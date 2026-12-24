@@ -120,9 +120,9 @@ start_service() {
   work=${4:-$WORK}
   restore=${5:-$RESTORE}
   # shellcheck disable=SC2086
-  "$WRAPPER" --service socket --runtime-dir "$runtime" --work "$work" \
+  ( cd "$work" && exec "$WRAPPER" --service socket --runtime-dir "$runtime" \
     --context-id ctx-m4-combined --role command --subscribe-queue 8 --response-queue 64 \
-    --opencode-fixture "$FIXTURE" --restore-file "$restore" $extra \
+    --opencode-fixture "$FIXTURE" --restore-file "$restore" $extra ) \
     >"$TMP/svc-$(basename "$runtime").out" 2>"$TMP/svc-$(basename "$runtime").err" &
   SVC_PID=$!
   i=0
@@ -158,14 +158,14 @@ run_host() {
     esac
   done
   set -- --socket "$sock" --token-file "$token" --role edit \
-    --exit-after-ready --work "$work" --script "$script" --width 800 --height 400
+    --exit-after-ready --script "$script" --width 800 --height 400
   if [ -n "$steps" ]; then set -- "$@" --ppm-step-dir "$steps"; fi
   if [ -n "$nosyntax" ]; then set -- "$@" --no-syntax; fi
   if [ -n "$profile" ]; then set -- "$@" --profile-config "$profile"; fi
   set -- "$@" --ppm "$TMP/$name.ppm"
   set +e
-  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-m4 \
-    timeout 25 "$BIN" "$@" >"$TMP/$name.out" 2>"$TMP/$name.err"
+  ( cd "$work" && XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-m4 \
+      timeout 25 "$BIN" "$@" ) >"$TMP/$name.out" 2>"$TMP/$name.err"
   rc=$?
   set -e
   [ "$rc" -eq 0 ] || { cat "$TMP/$name.out" "$TMP/$name.err" >&2 || true; fail "host $name exited $rc"; }
@@ -875,12 +875,12 @@ cat >"$PROFILE6_DOCTOR_DIR/init.json" <<EOF
 }
 EOF
 chmod 600 "$PROFILE6_DOCTOR_DIR/init.json"
-if ! env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR -u TRICH_NATIVE_PROFILE_DIR \
+if ! ( cd "$WORK6" && env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR -u TRICH_NATIVE_PROFILE_DIR \
     HOME="$PROFILE6_HOME" XDG_CONFIG_HOME="$PROFILE6_XDG" \
     TRICH_PROFILE_SECRET="$PROFILE6_SECRET" \
     timeout 15 "$REPO_ROOT/bin/trich" doctor \
     --runtime "$PROFILE6_DOCTOR_RT" --profile Work \
-    --profile-dir "$PROFILE6_DOCTOR_DIR" --work "$WORK6" \
+    --profile-dir "$PROFILE6_DOCTOR_DIR" ) \
     >"$TMP/phase6-doctor.out" 2>"$TMP/phase6-doctor.err"; then
   cat "$TMP/phase6-doctor.out" "$TMP/phase6-doctor.err" >&2 || true
   fail "phase6 profile doctor diagnostics failed"
