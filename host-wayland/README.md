@@ -228,8 +228,9 @@ no new dependencies.
   `C-x C-j` parent no-op at `/`, PPM/status evidence, visible structured OS
   errors for missing/non-directory absolute paths, and token non-leak.
 - `tests/131-top-processes.sh` — built-in top/processes host UI coverage:
-  A-x palette / registry / script `top` open, summary header + sortable columns
-  + cursor/scroll/click (row select + header sort), filter prompt, tab/split
+  A-x palette / registry / script `top` open, procps multi-line summary header
+  + sortable columns + cursor/scroll/click (row select + column-header sort with
+  multi-line header geometry), filter prompt, tab/split
   occurrences (vertical/horizontal), theme/font/zoom/resize, windowed
   `processes-update` live fixture updates, per-connection redaction/denial
   (no host token, read-only, `--processes-access off`), unreadable proc-root
@@ -240,6 +241,15 @@ no new dependencies.
   command-list keys, A-x search, `describe-key` resolution, unbound `s n`/`s t`
   no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
   PPM/log evidence.
+- `tests/144-top-layout-cmdline.sh` — focused todo 120 procps layout and
+  full-command coverage: multi-line summary band ink (title/Tasks/per-CPU/
+  Mem/Swap/state/header), header-aware column-header click at row 7, inert
+  summary-row click, table row click, scroll window row_start, default
+  full-command mode with bounded/redacted/truncated fixture cmdline,
+  `c`/rawkey evdev/`top toggle command` command/script/A-x/describe-key
+  discoverability (processes-scoped only), per-view state preserved across
+  sort/filter/clear/move/tick/refresh/scroll, PPM frame/selection changes, and
+  sentinel/token non-leak in logs/PPMs.
 - `test-keys.sh` — focused headless acceptance test for the live xkb
   `handle_key_event` path using synthetic evdev keycodes/modifier state
   (`rawkey`): live `C-x A-b` from Dir/editable/Options/Buffers/Man/Code,
@@ -5004,17 +5014,29 @@ baseline feature scripts + 4 baseline top-level suites mapped; 68 feature +
 
 The service-owned singleton `processes` view (`kind:"processes"`,
 `surface:"top"`, read-only) is rendered by `host_processes.c` through the
-normal pane/area-tab/split machinery: a two-row summary header (load, CPU,
-memory, swap, uptime, task counts, state/error), sortable column header with
-active sort direction marker, windowed table rows from the service payload,
-cursor highlight on the selected row, and a redacted placeholder for
-unauthorized/off connections. Header row 1 click sorts by the clicked column;
-table row clicks send `processes action:"select"`. `top filter` opens the
+normal pane/area-tab/split machinery: a procps-like multi-line summary block
+(`top - HH:MM:SS up ..., N users, load average: ...`; `Tasks:`; one `%CpuN :
+us, sy, ni, id, wa, hi, si, st` line per sampled CPU with aggregate fallback;
+`MiB Mem : ... buff/cache`; `MiB Swap: ... avail Mem`; compact `state`/error/
+`trich` attribution line), sortable column header (`PID USER PR NI VIRT RES SHR
+S %CPU %MEM TIME+ COMMAND` plus trailing attribution columns when pane width
+allows) with active sort direction marker, windowed table rows from the
+service payload (header rows count as pane viewport overhead for scroll/window
+geometry, never selectable process rows), cursor highlight on the selected row,
+and a redacted placeholder for unauthorized/off connections. Column-header-row
+click sorts by the clicked column; summary lines are inert; table row clicks
+send `processes action:"select"`. `top` starts in full-command mode showing
+bounded/redacted `cmdline` (fallback `comm` when empty/unreadable); `c` /
+surface-scoped `top toggle command` (no global default binding) toggles full
+command vs short `comm`, preserved per view across ticks/sort/filter/cursor/
+scroll; script `top-toggle-command [full|comm]`, command-list/A-x/describe-key
+and `processes action:"toggle-command"` expose it. `top filter` opens the
 existing prompt infrastructure (kind `top-filter`, prefill/current filter,
 Enter submits `processes action:"filter"`, Escape/C-g cancels; prompt text is
 redacted in logs) and `top clear filter`, `top next/previous`, `top sort
-cpu|mem|pid|comm`, `top refresh`, `top close` are surface-scoped registry
-commands available only on the `processes` surface, while global `top` is
+cpu|mem|pid|comm`, `top refresh`, `top toggle command` (key `c`), `top close`
+are surface-scoped registry commands available only on the `processes`
+surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook
 `top [split]`. Focused top/processes keyboard sorting matches Dir's `s`
 pending-prefix chord style: `s p` sorts by `cpu_pct` and `s m` by `mem_pct`

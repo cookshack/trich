@@ -204,7 +204,7 @@ STAGE_NAMES=(
   "native split pane resize ratios/addressing/clamp/close-split-max/restore checks"
   "service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open)"
   "focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore)"
-  "todo 059 processes surface, procfs sampler and top checks"
+  "todo 059/120 processes surface, procfs sampler, procps layout/cmdline top checks"
   "todo 066 tags++ provider: cached async multi-root symbol candidates, host picker service checks"
   "todo 039 bounded async VC/Git read service diff/status/log/hunks checks"
   "todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks"

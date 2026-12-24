@@ -818,8 +818,21 @@ trich-service --help
   `host_token` for sockets by default). The context service owns one background
   sampler per processes view; `top` opens/focuses the singleton surface and
   `processes` drives sort/filter/cursor/scroll/refresh/tick/close (see
-  `PROTOCOL.md` and `processes-check.mjs`). `/proc/<pid>/environ` and `cmdline`
-  are never read; no secrets appear in logs, state/frame, restore or trace.
+  `PROTOCOL.md` and `processes-check.mjs`). Todo 120 adds the owner-liked
+  procps-like multi-line summary (`top - HH:MM:SS up ..., users, load average`,
+  `Tasks:`, per-CPU `%CpuN`, `MiB Mem`/`MiB Swap`, compact state/attribution
+  line) and procps table columns (`PID USER PR NI VIRT RES SHR S %CPU %MEM
+  TIME+ COMMAND` followed by trailing attribution columns), with header rows
+  excluded from selection/scroll/viewport geometry. `/proc/<pid>/environ` is
+  never read; `/proc/<pid>/cmdline` is read bounded (`processesMaxCmdlineBytes+1`)
+  and rendered redacted by default (`command_mode:"full"`; `c` /
+  `processes action:"toggle-command"` toggles to short `comm` and back);
+  secret flags/values/JWT/hex/base64/URL-userinfo are `[redacted]`, raw
+  cmdlines/environ/process rows never appear in logs, state/frame, restore,
+  trace or bench, and restored views resume default full mode without persisted
+  cmdline/display state. `summary.clock_time` is sample-relative deterministic;
+  `summary.users` counts distinct real uids from bounded `/proc/<pid>/status`
+  `Uid:` with capped `/etc/passwd` account lookup (no secret/login files).
   The `trich` launcher forwards `--proc-root`/`--proc-tick-ms` only when
   explicitly supplied (when starting a new service, matching reuse checks);
   `--proc-manual-tick`/`--processes-access` remain direct service/test flags.

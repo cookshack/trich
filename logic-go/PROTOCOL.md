@@ -2324,14 +2324,24 @@ unchanged.
   denied process data/ops (`capability_denied` with role/op).
 - New `processes` SurfaceView kind: non-editable, singleton record per context,
   `surface:"top"`, `title:"top"`, payload under `processes` (§1.3), bounded
-  row window (`overscan:4`, max 256 rows, 256 KiB), stable ids
-  `<pid>:<starttime>`. Unauthorized connections receive the redacted
+  row window (`overscan:4`, max 256 rows, 256 KiB; gated by the multi-line
+  procps summary/column header rows `6 + max(1, per_cpu)`, which are excluded
+  from selectable rows and scroll viewport), stable ids
+  `<pid>:<starttime>`. Todo 120 adds procps summary fields (`clock_time`,
+  `users`, `cpu.per_cpu[]`, `memory.buff_cache_bytes`), procps row fields
+  (`user`, `uid`, `pr`, `ni`, `virt_bytes`, `shr_bytes`, `time_ticks`,
+  default bounded/redacted `cmdline` + `cmdline_truncated`, `command_mode`)
+  and procps columns (`PID USER PR NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND`)
+  followed by the four attribution columns. Unauthorized connections receive the redacted
   `{kind:"processes",available:false,reason:"capability_denied|processes_disabled"}`
   placeholder and no process counts/PIDs/revision. `state`/`frame` canonical
   outputs never include process data.
 - Ops: `top` (optional `open_in:"current"|"split"`, `orientation`);
-  `processes` actions `sort`, `filter`, `clear-filter`, `move`, `select`,
-  `scroll`, `refresh`, `tick` (only with `--proc-manual-tick`), `close`.
+  `processes` actions `sort`, `filter`, `clear-filter`, `toggle-command`
+  (optional `mode:"full"|"comm"`, `toggle`; per-view command display, default
+  `full`, preserved across refresh/tick/filter/sort/cursor/scroll), `move`,
+  `select`, `scroll`, `refresh`, `tick` (only with `--proc-manual-tick`),
+  `close`.
   Batch layout ops include processes tabs/panes; last occurrence removal
   destroys the ephemeral process view and stops its sampler. `view-scroll` on a
   processes pane clamps to filtered row count and requires the processes
@@ -2362,7 +2372,17 @@ unchanged.
   service/host argv or logs). Service flags: `--proc-root PATH` (default
   `/proc`), `--proc-tick-ms N` (default 1000; 1..60000), `--proc-manual-tick`
   (test-only deterministic virtual clock), `--processes-access host|socket|off`.
-- `/proc/<pid>/environ` and `/proc/<pid>/cmdline` are never opened in v1.
+- `/proc/<pid>/environ` is never opened. Todo 120 supersedes v1 cmdline-off:
+  `/proc/<pid>/cmdline` is read bounded (`processesMaxCmdlineBytes+1` bytes) by
+  default and rendered redacted (`PROCESSES.md` §6.2: NUL split/join, control/
+  invalid UTF-8 sanitize, UTF-8 boundary truncation + `cmdline_truncated`,
+  secret flag/token/JWT/hex/base64/URL-userinfo values -> `[redacted]`, raw
+  cmdlines never logged/persisted; missing/empty falls back to `comm`).
+  Host-scoped `top toggle command` is bound to `c` in processes mode only (no
+  new global default binding); script `top-toggle-command [full|comm]`.
+  Restored views resume default `full` display without persisting cmdline
+  text or `command_mode`; bounded uid/user lookup reads `/proc/<pid>/status`
+  `Uid:` plus capped `/etc/passwd` (never secrets/utmp/environ/arbitrary files).
 
 ## Persistent built-in surfaces (`builtin`, additive todo 098)
 
@@ -2445,9 +2465,11 @@ files/logs/restore/env/cmdline/arbitrary files are never opened. Missing,
 unsafe, symlinked or loose-mode metadata is skipped as counts only with no
 errors or leaks. Role/visibility redaction is unchanged (no attribution data
 in unauthorized placeholders, canonical state/frame, logs, traces or restore).
-Host `top` additively renders the columns and attribution summary header and
-exposes `top sort kind|profile|context|ref` processes-scoped commands; filters
-use the existing top filter prompt/script path.
+Host `top` additively renders the trailing attribution columns (after the
+procps 12-column table, visible when pane width allows) and the compact
+attribution count part of the status line, and exposes `top sort
+kind|profile|context|ref` processes-scoped commands; filters use the existing
+top filter prompt/script path.
 
 ## Process row detail overlay and safe actions (additive, todo 063)
 
@@ -2457,9 +2479,9 @@ Authoritative contract: [`PROCESSES.md`](PROCESSES.md) §1.6/§2.2. Granted
 `mem_pct`, `starttime`, `age_seconds`, bounded `children` (`<=32` with
 `children_truncated`), and the existing safe `trich` attribution. `detail` is
 derived from the bounded sample rows/summary/attribution (no extra procfs
-reads; `environ`/`cmdline`/fds never opened), is `null` when no row is
-selected, and is excluded from redacted placeholders and every persisted/
-canonical artifact.
+reads; `environ`/fds never opened and detail does not add/duplicate cmdline),
+is `null` when no row is selected, and is excluded from redacted placeholders
+and every persisted/canonical artifact.
 
 - **Capability:** `hello` advertises `"process-actions"` and accepts it in
   `capabilities` separately from `"processes"`. Response adds

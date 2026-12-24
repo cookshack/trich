@@ -1,7 +1,10 @@
 # Built-in `top` process monitor — normative contract (todo 058)
 
-Status: normative draft, owner-approved staged direction 2026-12-22.
-Applies to todo 059-064. `PROTOCOL.md` and `README.md` may summarize or link
+Status: normative draft, owner-approved staged direction 2026-12-22; todo 120
+(owner feedback 2026-12-24) adds the procps-like multi-line summary/table
+layout and default full-command `c` toggle, explicitly superseding the v1
+cmdline-off rule while preserving all other §6.2 security rules.
+Applies to todo 059-064 and todo 120. `PROTOCOL.md` and `README.md` may summarize or link
 this file; where a summary and this file disagree, this file is authoritative
 for the `processes` surface and `top`/`processes` operations until Stage 1
 merges the additive protocol section.
@@ -52,13 +55,29 @@ These constants are normative and reported/observable:
 | `processesMaxWindowBytes` | `262144` | Shared per-view snapshot byte budget for bounded display payloads (256 KiB, same as `viewWindowMaxBytes`); when exceeded, `processes.window.truncated: true` and rows are cut at a row boundary. |
 | `processesMaxCommBytes` | `64` | Display truncation for `comm` at a UTF-8 rune boundary; control bytes (`< 0x20`, `0x7f`), NUL, and invalid UTF-8 are replaced with `?`/space as appropriate. |
 | `processesMaxFilterBytes` | `128` | Filter string cap (UTF-8 rune boundary; control/NUL rejected as `invalid_request`). |
-| `processesMaxCmdlineBytes` | `256` | Only relevant if/where cmdline is later explicitly enabled (default off here; see §6). |
+| `processesMaxCmdlineBytes` | `256` | Maximum displayed command-line bytes (read at most `max+1` bytes from `/proc/<pid>/cmdline`; default full-command display is bounded/redacted; see §6.2 and todo 120). |
 | `USER_HZ` | `100` | Fixed Linux procfs clock-tick assumption for `utime`/`stime` deltas (reported as `summary.user_hz: 100`). |
 | page size | `os.Getpagesize()` | Pages-to-bytes factor for RSS (`statm` resident pages); reported as `summary.page_size_bytes`. Fixture expectations use the reported page size (4096 on the target Linux hosts). |
 
 All computed percentage/float fields are rounded to **two decimal places**
 (`round(x*100)/100`) for deterministic traces. Negative deltas or divide-by-
 zero produce `0`.
+
+**Summary/header geometry (todo 120):** the host renders a procps-like
+multi-line summary block: title (`top - HH:MM:SS up ..., N users, load average:
+a, b, c`), `Tasks:`, one `%CpuN : us, sy, ni, id, wa, hi, si, st` line per
+sampled CPU (or one aggregate `%Cpu(s):` fallback when no per-CPU entries are
+available), `MiB Mem : total, free, used, buff/cache`, `MiB Swap: total, free,
+used, avail Mem`, a compact `state ... [err ...] [| trich S H C A O]` line,
+then the sortable column header row. The number of header rows is therefore
+`processesHeaderRows = 6 + max(1, len(summary.cpu.per_cpu))` (5 summary lines
+plus the CPU line count plus the column header row). Those header rows are
+excluded from selectable process rows and count as viewport overhead: table
+rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
+`max(0, N - tableRows)`; row-window ideal limit is `tableRows + 2*overscan`;
+header-row clicks are inert except the column header row, which sorts by the
+clicked column. Summary lines are pane-width clipped (no overflow into other
+panes/status).
 
 ### 1.3 Payload shape
 
@@ -97,17 +116,30 @@ Minimum payload for an authorized `SurfaceView` of kind `processes`:
       "sample": 1,
       "interval_ms": 1000,
       "uptime_seconds": 100.50,
+      "clock_time": "00:00:00",
+      "users": 1,
       "loadavg": [0.25, 0.50, 0.75],
       "cpu": {
         "count": 2, "ready": true,
         "user_pct": 1.00, "nice_pct": 0.00, "system_pct": 0.50,
         "idle_pct": 98.00, "iowait_pct": 0.25, "irq_pct": 0.00,
-        "softirq_pct": 0.25, "steal_pct": 0.00, "busy_pct": 2.00
+        "softirq_pct": 0.25, "steal_pct": 0.00, "busy_pct": 2.00,
+        "per_cpu": [
+          {"index": 0, "ready": true, "user_pct": 1.00, "nice_pct": 0.00,
+           "system_pct": 0.50, "idle_pct": 98.00, "iowait_pct": 0.25,
+           "irq_pct": 0.00, "softirq_pct": 0.25, "steal_pct": 0.00,
+           "busy_pct": 2.00},
+          {"index": 1, "ready": true, "user_pct": 1.00, "nice_pct": 0.00,
+           "system_pct": 0.50, "idle_pct": 98.00, "iowait_pct": 0.00,
+           "irq_pct": 0.00, "softirq_pct": 0.00, "steal_pct": 0.00,
+           "busy_pct": 2.00}
+        ]
       },
       "memory": {
         "total_bytes": 4194304000, "free_bytes": 1048576000,
         "available_bytes": 2097152000, "used_bytes": 2097152000,
-        "buffers_bytes": 104857600, "cached_bytes": 524288000
+        "buffers_bytes": 104857600, "cached_bytes": 524288000,
+        "buff_cache_bytes": 629145600
       },
       "swap": {"total_bytes": 104857600, "free_bytes": 52428800,
                "used_bytes": 52428800},
@@ -122,20 +154,32 @@ Minimum payload for an authorized `SurfaceView` of kind `processes`:
     },
     "columns": [
       {"key": "pid", "title": "PID", "align": "right", "sortable": true},
-      {"key": "ppid", "title": "PPID", "align": "right", "sortable": true},
-      {"key": "comm", "title": "COMMAND", "align": "left", "sortable": true},
-      {"key": "state", "title": "STAT", "align": "left", "sortable": true},
+      {"key": "user", "title": "USER", "align": "left", "sortable": true},
+      {"key": "pr", "title": "PR", "align": "right", "sortable": true},
+      {"key": "ni", "title": "NI", "align": "right", "sortable": true},
+      {"key": "virt_bytes", "title": "VIRT", "align": "right", "sortable": true},
+      {"key": "rss_bytes", "title": "RES", "align": "right", "sortable": true},
+      {"key": "shr_bytes", "title": "SHR", "align": "right", "sortable": true},
+      {"key": "state", "title": "S", "align": "left", "sortable": true},
       {"key": "cpu_pct", "title": "%CPU", "align": "right", "sortable": true},
-      {"key": "rss_bytes", "title": "RSS", "align": "right", "sortable": true},
       {"key": "mem_pct", "title": "%MEM", "align": "right", "sortable": true},
-      {"key": "threads", "title": "THR", "align": "right", "sortable": true}
+      {"key": "time", "title": "TIME+", "align": "right", "sortable": true},
+      {"key": "comm", "title": "COMMAND", "align": "left", "sortable": true},
+      {"key": "profile", "title": "PROFILE", "align": "left", "sortable": true},
+      {"key": "context", "title": "CTX", "align": "left", "sortable": true},
+      {"key": "kind", "title": "KIND", "align": "left", "sortable": true},
+      {"key": "ref", "title": "REF", "align": "left", "sortable": true}
     ],
+    "command_mode": "full",
     "rows": [
       {
-        "id": "1001:500", "pid": 1001, "ppid": 1, "comm": "proc one",
-        "state": "S", "cpu_pct": 12.50, "cpu_pct_ready": true,
-        "rss_bytes": 1048576, "mem_pct": 0.26, "threads": 2,
-        "starttime": 500
+        "id": "1001:500", "pid": 1001, "ppid": 1, "user": "root", "uid": 0,
+        "pr": 20, "ni": 0, "comm": "proc one", "state": "S",
+        "cpu_pct": 12.50, "cpu_pct_ready": true,
+        "virt_bytes": 4194304, "rss_bytes": 1048576, "shr_bytes": 524288,
+        "mem_pct": 0.26, "threads": 2, "time_ticks": 150, "starttime": 500,
+        "cmdline": "proc-1001 --password=[redacted]",
+        "cmdline_truncated": false
       },
       {
         "id": "1:100", "pid": 1, "ppid": 0, "comm": "init",
@@ -178,17 +222,30 @@ Field rules:
   field 1 and `starttime` is field 22 (integer clock ticks since boot). The id
   survives sorting/filtering and changes if a PID is reused. Ties in any sort
   key are broken by `id` ascending (numeric PID ascending, then `starttime`).
-- **Row fields** (normative): `id`, `pid`, `ppid`, `comm`, `state` (single
+- **Row fields** (normative): `id`, `pid`, `ppid`, `user` (bounded uid/account
+  lookup; `"-"` when `Uid:` is unavailable), `uid` (real uid from bounded
+  `/proc/<pid>/status` `Uid:`; `-1` when unknown), `pr` (`priority`, stat field
+  18), `ni` (`nice`, stat field 19), `comm`, `state` (single
   `/proc/<pid>/stat` state char, e.g. `R`, `S`, `D`, `T`, `t`, `Z`, `I`),
   `cpu_pct` (number >= 0, may exceed 100 for a multi-threaded process; 0 when
   `cpu_pct_ready:false`), `cpu_pct_ready` (false on the first observation of a
-  given stable id and whenever no positive delta baseline exists), `rss_bytes`
-  (resident pages × `page_size_bytes`), `mem_pct` (`100 * rss_bytes /
+  given stable id and whenever no positive delta baseline exists), `virt_bytes`
+  (`statm` virtual-size pages × `page_size_bytes`, fallback stat field 23 vsize
+  bytes), `rss_bytes` (resident pages × `page_size_bytes`), `shr_bytes` (`statm`
+  shared pages × `page_size_bytes`), `mem_pct` (`100 * rss_bytes /
   memory.total_bytes`, 0 if total is 0), `threads` (`num_threads`, field 20),
-  `starttime` (field 22). Optional `cmdline` is **never** present in v1 (§6).
-  Todo 062 appends a `trich` object and four attribution columns additively (§1.5).
+  `time_ticks` (`utime + stime` clock ticks; host formats `TIME+` as
+  `M:SS.cc` using `user_hz`), `starttime` (field 22), `cmdline` (bounded,
+  redacted full command line; empty string when missing/unreadable/empty,
+  rendered with deterministic fallback to `comm`), `cmdline_truncated` (bool,
+  true when bounded read/UTF-8 truncation applied). Todo 120 makes `cmdline`
+  present by default and adds the procps row fields; todo 062 appends a
+  `trich` object and four trailing attribution columns additively (§1.5).
 - **Sort/filter fields:** `sort: {"key": "<one of the column keys>", "direction": "asc"|"desc"}`.
-  Default is `cpu_pct` descending (top-like). `filter` is a display filter:
+  Default is `cpu_pct` descending (top-like). Valid keys include the original
+  keys plus additive `user`, `pr`, `ni`, `virt_bytes`, `shr_bytes`, `time`
+  (`time_ticks` numeric) and attribution keys; numeric keys default `desc`,
+  text keys `asc`, ties break by stable id. `filter` is a display filter:
   case-insensitive substring match against `comm`; if the whole filter is
   decimal digits, it also matches a `pid` whose decimal text equals or starts
   with the filter. Empty `filter` matches all. Filtering never changes
@@ -209,8 +266,10 @@ Field rules:
   filtered rows; `N == processes.filtered_count`) and `s = row_start` (the
   0-based filtered-row index of the first returned row, `0 <= s <= max(0,N-1)`,
   and `s == 0` when `N == 0`). The exact invariants are:
-  - Ideal window count `W = min(N - s, max(0, viewport.rows + 2 * processesOverscan), processesMaxWindowRows)`;
-    before the byte budget, `len(processes.rows) == W`.
+  - Ideal window count `W = min(N - s, max(0, tableRows + 2 * processesOverscan), processesMaxWindowRows)`
+    where `tableRows = max(1, viewport.rows - processesHeaderRows)` and
+    `processesHeaderRows = 6 + max(1, len(summary.cpu.per_cpu))`; before the
+    byte budget, `len(processes.rows) == W`.
   - The byte budget may only truncate to the largest prefix of those rows that
     fits `processesMaxWindowBytes` at a row boundary, so
     `len(processes.rows) <= W` (and `>= 1` whenever `N > s`); it never splits a
@@ -220,7 +279,9 @@ Field rules:
     same order and row ids (generic `SurfaceView.rows` are display rows/cells
     over the same window).
   - `SurfaceView.line_count == processes.row_count == processes.filtered_count == N`
-    (minimum 0; an empty table still renders a header state).
+    (minimum 0; an empty table still renders a header state). Scroll is clamped
+    against `max(0, N - tableRows)`, and pane/header geometry uses the same
+    `processesHeaderRows` count.
   - `processes.window.start_row == row_start`,
     `processes.window.row_count == len(processes.rows)`,
     `window.overscan == 4`, `window.max_rows == 256`, and
@@ -232,6 +293,18 @@ Field rules:
 - **Summary:** `sampled_at` is the sampler's monotonic virtual/real clock in
   milliseconds (starts at `0` for the first sample; advances by `interval_ms`
   per manual tick; live mode uses elapsed monotonic ms since sampler start).
+  Additive todo-120 summary fields: `clock_time` is deterministic sample-relative
+  wall clock `HH:MM:SS` derived from `sampled_at` (manual fixture `0` ->
+  `00:00:00`); `users` is the count of distinct non-negative real uids among
+  sampled rows (bounded `/proc/<pid>/status` `Uid:`; no utmp/login/secret files
+  or environ are read); `cpu.per_cpu` has one `{index,ready,user_pct,
+  nice_pct,system_pct,idle_pct,iowait_pct,irq_pct,softirq_pct,steal_pct,
+  busy_pct}` entry per valid `cpuN` `/proc/stat` line sorted by index (per-CPU
+  `user_pct` is raw user excluding nice; first sample/degraded CPU is
+  `ready:false` with zero percentages; malformed cpuN lines degrade by omission
+  without failing the aggregate); `memory.buff_cache_bytes = buffers_bytes +
+  cached_bytes` (clamped to total). `cpu.count` remains the number of `cpuN`
+  lines (or NumCPU fallback).
   `sample` is the 0-based index of the last successfully applied sample
   (`-1` while `state:"pending"` before the first sample). `state` is one of
   `pending` (first live sample not applied yet), `ok`, `stale` (a later scan
@@ -251,7 +324,8 @@ Field rules:
   busy CPU; do not divide by CPU count).
 - **Memory/swap/tasks:** `/proc/meminfo` values are KiB; convert `× 1024` to
   bytes. `memory.used_bytes = max(0, total_bytes - available_bytes)`;
-  `cached_bytes = Cached × 1024`; `swap.used_bytes = max(0, SwapTotal - SwapFree)`.
+  `cached_bytes = Cached × 1024`; `buff_cache_bytes = buffers_bytes + cached_bytes`;
+  `swap.used_bytes = max(0, SwapTotal - SwapFree)`.
   Missing `MemAvailable` falls back to `free+buffers+cached` (bounded to total).
   `tasks` counts scanned rows by stat state: `running` = `R`; `sleeping` =
   `S`, `D`, `I`; `stopped` = `T`, `t`; `zombie` = `Z`; `total` = all kept
@@ -394,6 +468,7 @@ both source and new panes.
 | `sort` | yes | `key` (required, one of `pid`,`ppid`,`comm`,`state`,`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`), optional `direction: "asc"\|"desc"`, optional `toggle: true` | Set sort key/direction. `toggle:true` flips direction when the same key is already active; otherwise default direction is `desc` for numeric keys (`cpu_pct`,`rss_bytes`,`mem_pct`,`threads`,`pid`,`ppid`) and `asc` for text keys (`comm`,`state`). Unknown key/direction or non-bool toggle returns `invalid_request` no-op. Cursor reconciles by `row_id` else clamps; `revision++`, publish. |
 | `filter` | yes | `value` (string, <=128 bytes, no NUL/control; empty clears) | Set display filter (§1.3). Cursor/selection reconcile by id else clamp; `revision++`, publish. Host filter prompt sends this on accept. |
 | `clear-filter` | yes | — | Set `filter:""` (no-op `changed:false,no_mutation:true` if already empty). |
+| `toggle-command` | yes | optional `mode:"full"\|"comm"`, optional `toggle:true` (default true) | Todo 120 `c` display toggle: switch per-view `command_mode` between full bounded/redacted command line (`full`, default) and short `comm` (`comm`); omitted `mode` toggles current mode; explicit same mode returns `changed:false,no_mutation:true` no seq bump; invalid mode/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, publishes snapshot, and returns `action:"toggle-command"`, `command_mode`, `view_id`, `revision`; state is per view (shared by all pane occurrences) and preserved across refresh/tick/filter/sort/cursor/scroll. |
 | `move` | yes | one of `delta` (int, clamped), `index`/`row` (non-negative int, clamped), `row_id`/`id` (string; if absent falls back to delta/index behavior), optional `to:"top"\|"bottom"` | Move cursor to deterministic clamped row; selection follows cursor. Out-of-range index clamps; unknown explicit `row_id` returns `row_not_found` no-op. `revision` unchanged (only cursor/selection), `seq++`/publish. |
 | `select` | yes | `row`/`index` or `row_id`/`id` | Explicitly select that row (same clamping/`row_not_found` rules); selection follows cursor. |
 | `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - pane_rows)`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
@@ -423,15 +498,18 @@ Notes:
   `top next`, `top previous`, `top sort cpu`, `top sort mem`, `top sort pid`,
   `top sort comm`, `top filter` (opens the existing host prompt; on accept it
   sends `processes action:"filter", value:<text>`; empty/cancel is a no-op),
-  `top clear filter`, `top refresh`, and `top close`. They are available only
-  while a `processes` view is focused; `top` itself is global in every profile.
+  `top clear filter`, `top refresh`, `top toggle command`, and `top close`.
+  They are available only while a `processes` view is focused; `top` itself is
+  global in every profile. No new default global binding is added: `top toggle
+  command` is processes-scoped and bound to `c` in processes mode (so ordinary
+  Dir/editor `c` bindings are unaffected), shown by command-list/A-x/describe-key.
 - **Script/headless names** (normative for 060 host scripts and 059 checks):
   service ops are `top` and `processes` (with the actions above). Host script
   commands mirror the registry: `top` (optional argument `split` ->
   `open_in:"split"`), `top-sort <key> [asc|desc]`,
   `top-filter <text>`, `top-clear-filter`, `top-move <delta>`,
   `top-select <row|id:<row_id>>`, `top-refresh`, `top-tick` (only with manual
-  fixture mode), `top-close`. Script commands send the same service ops with
+  fixture mode), `top-toggle-command [full|comm]`, `top-close`. Script commands send the same service ops with
   `source:"script"`/`actor:"script"` audit and deterministic `base_seq`.
 - `processes`/`top` require the `edit` role (command also satisfies it);
   `read-only` receives `capability_denied` (`role`, `op`) before capability
@@ -644,16 +722,22 @@ explicit owner decision.
   `cpu_pct_ready:true`. A process absent for one sample loses its baseline and
   starts again at not-ready on reappearance. Summary CPU uses the same
   first-sample blank/zero `ready:false` rule.
-- **Parsing sources:** `/proc/stat` (`cpu ` aggregate and `cpuN` count),
-  `/proc/loadavg`, `/proc/meminfo`, `/proc/uptime`, per-PID `stat` (authoritative
-  pid/comm/state/ppid/utime/stime/threads/starttime/rss fallback), `statm`
-  (resident pages field 2 for RSS; fallback `/proc/<pid>/stat` field 24 rss
-  pages), `status` (`Name:` fallback if comm unavailable; `VmRSS:` KiB
-  fallback if both statm and stat rss unavailable), `comm` (trimmed newline
-  fallback when stat comm is missing/empty). Parse `stat` by locating the
-  **last `)`** in the line to delimit the parenthesized comm (so comm may
+- **Parsing sources:** `/proc/stat` (`cpu ` aggregate and per-`cpuN` deltas;
+  malformed per-CPU lines degrade by omission), `/proc/loadavg`, `/proc/meminfo`,
+  `/proc/uptime`, per-PID `stat` (authoritative pid/comm/state/ppid/priority/
+  nice/utime/stime/threads/starttime/vsize/rss fallback), `statm` (virtual-size
+  pages field 1 for VIRT, resident pages field 2 for RSS, shared pages field 3
+  for SHR; RSS falls back to stat field 24 pages, VIRT to stat field 23 bytes),
+  `status` (`Name:` fallback if comm unavailable; `VmRSS:` KiB fallback if both
+  statm and stat rss unavailable; `Uid:` real uid for bounded `user` lookup),
+  `comm` (trimmed newline fallback when stat comm is missing/empty), and
+  bounded `cmdline` (`processesMaxCmdlineBytes+1` bytes, redacted; §6.2).
+  Account names use a bounded cached `/etc/passwd` parse (64 KiB cap, 4096
+  entries, safe charset) with numeric fallback and uid 0 -> `root`; no other
+  login/account/secret files, utmp, environ, or arbitrary files are read.
+  `/proc/<pid>/environ` is never opened (hard rule). Parse `stat` by locating
+  the **last `)`** in the line to delimit the parenthesized comm (so comm may
   contain spaces and `)`); malformed fields/negative pid are skipped.
-  `/proc/<pid>/environ` is never opened (hard rule).
 
 ---
 
@@ -674,7 +758,7 @@ logic-go/fixtures/procfs/
     1/
       stat        # "1 (init) S 0 1 1 0 -1 ..." deterministic fields
       statm       # "<size> <resident> <shared> ..." pages
-      status      # "Name:\tinit\nVmRSS:\t 1024 kB\n..."
+      status      # "Name:\tinit\nUid:\t0\t0\t0\t0\nVmRSS:\t 1024 kB\n..."
       comm        # "init\n"
     1001/
       stat        # comm with a space: "1001 (proc one) S 1 ... 10 5 ... 2 ... 500 ... 256 ..."
@@ -693,7 +777,7 @@ logic-go/fixtures/procfs/
   large/   # optional generated root, not checked in; see generator below
 ```
 
-- All fixture file contents are ASCII/UTF-8 deterministic with trailing newline;
+- All fixture file contents are ASCII/UTF-8 deterministic with trailing newline (including `Uid:` in `status`);
   `stat` lines follow the real `/proc/<pid>/stat` field order (field 1 pid,
   field 2 `(comm)`, field 3 state, field 4 ppid, field 14 utime, field 15 stime,
   field 20 threads, field 22 starttime, field 24 rss pages). `meminfo` values
@@ -713,7 +797,8 @@ logic-go/fixtures/procfs/
   state/utime/stime/starttime/threads/rss values (e.g. state `R` when
   `pid % 37 == 0`, `Z` when `pid % 101 == 0`, else `S`; `utime = pid % 50`,
   `stime = pid % 7`, `starttime = 500 + pid`, `threads = 1 + (pid % 8)`,
-  `rss` pages = `(pid % 64) + 1`) and matching `statm`/`status`/`comm`. Go tests
+  `rss` pages = `(pid % 64) + 1`) and matching `statm`/`status` (including
+  `Uid: 0`) / `comm`. Go tests
   may use an equivalent Go helper with the same template; the large fixture
   must exceed the viewport+overscan and cap tests (1024 processes) so windowed
   payload assertions are meaningful.
@@ -721,9 +806,12 @@ logic-go/fixtures/procfs/
   containing `TRICH_SECRET_SHOULD_NOT_BE_READ=<unique sentinel>` (the decoy is
   never read; tests assert the sampler never opens any `*/environ` path and
   the sentinel never appears in any response, event, state/frame, log, trace,
-  restore, or check output). `basic`/`tricky` may also include a decoy
-  `cmdline` containing `--password=TRICH_SECRET_SHOULD_NOT_BE_READ`; because
-  cmdline is off in v1, the decoy must not appear either.
+  restore, or check output). Each PID directory also has a bounded `cmdline`
+  decoy such as `proc-<pid>\0--password=TRICH_SECRET_SHOULD_NOT_BE_READ-cmdline-decoy`;
+  todo 120 reads it by default under §6.2 redaction, so raw
+  `TRICH_SECRET...`/`cmdline-decoy`/`--password=...` must never appear while
+  the redacted `--password=[redacted]` form may. Fixture `status` files include
+  `Uid:\t0\t0\t0\t0` so `user` resolves deterministically to `root`.
 - Stage 1 ships `fixtures/procfs/basic`, `tricky`, `README.md`, and the
   generator; no fixture contains real host data or real secrets.
 
@@ -806,20 +894,28 @@ granted by ordinary role negotiation alone:
 - **Never read `/proc/<pid>/environ`** (or the fixture `environ`) in any code
   path. No environment values, tokens, or secrets are read, stored, logged, or
   exposed.
-- **Command lines are off by default in v1:** row payloads have no `cmdline`
-  field and the sampler does not read `/proc/<pid>/cmdline`. If a later card
-  (064) enables an opt-in cmdline display, the normative redaction rule is:
-  read at most `processesMaxCmdlineBytes+1` bytes from `/proc/<pid>/cmdline`,
-  split on NUL, join with single spaces, replace control/NUL bytes and invalid
-  UTF-8 deterministically, truncate to 256 bytes at a UTF-8 boundary and mark
-  `cmdline_truncated:true`; redact any argument whose key or whole token
-  matches (case-insensitive) `pass(word|wd)?`, `secret`, `token`, `auth`,
-  `credential`, `api[-_]?key`, `key`, `session`, `cookie`, `bearer`,
-  `private`, or `password`-style flags (`--password X`, `--token=X`), or whose
-  value looks like a high-entropy token/JWT/hex/base64 credential or URL with
-  userinfo: replace the value with `[redacted]` (and drop standalone secret
-  values). Raw unmatched command lines are still never written to logs,
-  traces, restore, errors, or bench artifacts.
+- **Command lines: default full-command display with bounded/redacted
+  sampling (todo 120 supersedes v1 cmdline-off by owner request):** the
+  sampler reads at most `processesMaxCmdlineBytes+1` (257) bytes from
+  `/proc/<pid>/cmdline` (same bounded O_NOFOLLOW dirfd reader, fixture roots
+  supported; missing/denied/empty falls back to `comm`). Row payloads always
+  include `cmdline` (redacted display string) and `cmdline_truncated` (bool),
+  with `processes.command_mode` `"full"` by default and `"comm"` after `c` /
+  `processes action:"toggle-command"`; toggling never changes sampling or
+  persisted state. The normative redaction transform is: split on NUL, join
+  with single spaces, replace control/NUL bytes and invalid UTF-8
+  deterministically (NUL delimiters split; controls/invalid bytes -> `?`),
+  trim trailing NUL/CR/LF, truncate to 256 bytes at a UTF-8 boundary and mark
+  `cmdline_truncated:true` when the bounded read or truncation cut bytes.
+  Redact any argument whose key or whole token matches (case-insensitive)
+  `pass(word|wd)?`, `secret`, `token`, `auth`, `credential`, `api[-_]?key`,
+  `key`, `session`, `cookie`, `bearer`, `private`, or `password`-style flags
+  (`--password X`, `--token=X`), or whose value looks like a high-entropy
+  token/JWT/hex/base64 credential or URL with userinfo: replace the value(s)
+  with `[redacted]` (keeping a sensitive `key=` prefix; dropping standalone
+  secret values; bare secret flags consume/redact the following value). Raw
+  unmatched command lines are still never written to logs, traces, restore,
+  errors, or bench artifacts, and `/proc/<pid>/environ` is never read.
 - **Action audit logging:** safe additive logs (`process_action` service stderr
   and `host_processes_action` host stdout) carry only action name, result/ok,
   source/actor, target attribution `kind`/`profile`/`context` where safe,
@@ -915,10 +1011,13 @@ JSON key, which is always `"processes"`):
   `cursor`, optional `selected_id`). `restore-save` writes the current sort/
   filter/cursor/selected row id configuration.
 - **Never persisted:** `summary`, `sampled_at`, `sample`, `revision`, `rows`,
-  `columns` (recomputed deterministic), `detail`/children, `pid`/`ppid`/`comm`/
-  `state`/CPU/RSS/memory/task/scan counters, command lines, environment, action
-  target identity, log overlay contents, errors, `host_token` or any token,
-  sampled rows/events. Process data and summary/rows are absent
+  `columns` (recomputed deterministic), `detail`/children, `pid`/`ppid`/`user`/
+  `uid`/`pr`/`ni`/`comm`/`state`/`cmdline`/`cmdline_truncated`/CPU/RSS/VIRT/
+  SHR/TIME+/memory/task/scan counters, command lines, `command_mode`, environment,
+  action target identity, log overlay contents, errors, `host_token` or any
+  token, sampled rows/events. Restored processes views resume the default
+  full-command display mode (`command_mode:"full"`) without persisting any
+  sampled cmdline text or display-mode state. Process data and summary/rows are absent
   from the restore file even if a sample was visible when saved.
 - **On load:** restore creates/recreates the single `processes` view record in
   the saved layout. The same view id may be referenced by multiple pane/tab
@@ -983,7 +1082,11 @@ JSON key, which is always `"processes"`):
    appear in state/frame/trace/view/events/logs/stderr/errors/restore/bench
    outputs, and restore-save contains only view config (the `"processes"` JSON
    key with `sort`/`filter`/`cursor`/optional `selected_id`, no rows/summary).
-   Includes cmdline-off assertion (no `cmdline` in v1 rows).
+   Includes default full-command bounded/redacted `cmdline` assertions,
+   truncation/UTF-8 boundary, missing/empty fallback, secret-pattern redaction
+   (password/token/api-key/bearer/JWT/hex/base64/URL userinfo), and no raw
+   cmdline/`--password=`/`cmdline-decoy` leaks; `c`/`toggle-command` default
+   full and toggle back/forth state preservation plus restore default full.
 3. **Role/visibility denial test:** in `processes-check.mjs` (stdio + socket
    modes): `read-only` gets `capability_denied` for `top`/`processes`
    (no seq bump/sampling) and redacted placeholder in `view` even after an
