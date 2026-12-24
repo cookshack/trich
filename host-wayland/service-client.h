@@ -561,6 +561,12 @@ typedef struct {
   int first_line;
   int viewport_cols;
   int viewport_rows;
+  /* Additive per-pane content geometry from layout pane viewport metadata
+   * (todo 127): raw rows stay in rows/viewport_rows; modeline_rows is the
+   * top modeline chrome and content_rows the rows below it. -1 means absent/
+   * invalid and host derives the legacy one-row-modeline values. */
+  int modeline_rows;
+  int content_rows;
 } ServicePane;
 
 /* Additive area/window-level tab descriptor parsed from layout.tabs. Each

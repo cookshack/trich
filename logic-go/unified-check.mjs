@@ -440,7 +440,9 @@ async function testStdioUnified(tempRoot) {
           v.layout.active_tab_index === 0 &&
           v.layout.root.view === mainView.id &&
           v.layout.root.tabs === undefined &&
-          v.layout.root.viewport.rows === 22,
+          v.layout.root.viewport.rows === 22 &&
+          v.layout.root.viewport.modeline_rows === 1 &&
+          v.layout.root.viewport.content_rows === 21,
           'initial layout mismatch: ' + JSON.stringify(v.layout))
     check(v.domain && v.domain.context.id === 'ctx-unified' &&
           v.domain.workspace.kind === 'workspace' &&

@@ -205,9 +205,13 @@ func TestOpenDirRevealSelectsAndScrolls(t *testing.T) {
 		t.Fatalf("viewport did not follow selection: first_line=%d scroll_y=%d cursor=%d rows=%d",
 			vp.FirstLine, pane.ScrollY, rec.Dir.Cursor, vp.Rows)
 	}
-	if rec.Dir.Cursor < vp.FirstLine || rec.Dir.Cursor >= vp.FirstLine+vp.Rows {
+	if vp.ModelineRows != paneModelineRows || vp.ContentRows != vp.Rows-paneModelineRows {
+		t.Fatalf("pane content/modeline geometry mismatch: %+v", vp)
+	}
+	visibleRows := paneTableRowsFor(rec, vp.Rows)
+	if rec.Dir.Cursor < vp.FirstLine || rec.Dir.Cursor >= vp.FirstLine+visibleRows {
 		t.Fatalf("selected cursor %d outside viewport [%d,%d)",
-			rec.Dir.Cursor, vp.FirstLine, vp.FirstLine+vp.Rows)
+			rec.Dir.Cursor, vp.FirstLine, vp.FirstLine+visibleRows)
 	}
 
 	// Split open-dir reveal targets the new pane of the active tab and leaves

@@ -1085,11 +1085,31 @@ int host_pane_base_rows(const ServicePane *p) {
 }
 
 
-/* Content rows below the pane's own top modeline row (host geometry; service
- * pane rect rows/viewport_rows keep their wire meaning). */
-int host_pane_content_rows(const ServicePane *p) {
-  int rows = host_pane_base_rows(p) - HOST_PANE_MODELINE_ROWS;
+/* Validated per-pane modeline row count from additive layout viewport
+ * metadata, falling back to the fixed host modeline row when absent/invalid.
+ * The host always draws exactly HOST_PANE_MODELINE_ROWS top modeline row. */
+int host_pane_modeline_rows(const ServicePane *p) {
+  int base = host_pane_base_rows(p);
 
+  if (p && p->modeline_rows == HOST_PANE_MODELINE_ROWS &&
+      base >= HOST_PANE_MODELINE_ROWS)
+    return p->modeline_rows;
+  return base >= HOST_PANE_MODELINE_ROWS ? HOST_PANE_MODELINE_ROWS : base;
+}
+
+
+/* Content rows below the pane's own top modeline row (host geometry; service
+ * pane rect rows/viewport_rows keep their wire meaning). Consumes validated
+ * additive content_rows metadata when it partitions base rows consistently,
+ * else derives the legacy rows-minus-modeline value. */
+int host_pane_content_rows(const ServicePane *p) {
+  int base = host_pane_base_rows(p);
+  int mr = host_pane_modeline_rows(p);
+  int rows = base - mr;
+
+  if (p && p->content_rows >= 0 && p->content_rows <= base &&
+      p->content_rows == base - mr)
+    rows = p->content_rows;
   return rows > 0 ? rows : 1;
 }
 
@@ -1103,8 +1123,8 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
 
   if (!p || (h && h->line_h <= 0))
     return 0;
-  rows = host_pane_base_rows(p) - HOST_PANE_MODELINE_ROWS;
-  avail = p->rows - HOST_PANE_MODELINE_ROWS;
+  rows = host_pane_base_rows(p) - host_pane_modeline_rows(p);
+  avail = p->rows - host_pane_modeline_rows(p);
   if (avail < 0)
     avail = 0;
   if (rows > avail)

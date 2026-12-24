@@ -628,7 +628,11 @@ async function runLargeSequence(opts) {
     seq = r.seq
     const pane = collectPaneNodes(r.view.layout.root)
       .find(p => p.view === viewID)
-    const paneRows = pane.viewport.rows
+
+    check(pane.viewport.modeline_rows === 1 &&
+      pane.viewport.content_rows === Math.max(0, pane.viewport.rows - 1),
+      label + ': pane content/modeline geometry mismatch ' + JSON.stringify(pane.viewport))
+    const paneRows = pane.viewport.content_rows || Math.max(1, pane.viewport.rows - 1)
 
     check(r.scroll.y === Math.min(500, Math.max(0, editedLines - paneRows)),
       label + ': scroll y mismatch ' + JSON.stringify(r.scroll))

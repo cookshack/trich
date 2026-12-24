@@ -150,6 +150,7 @@ function contentAt(p, row) {
 const meta = {
   scale, cell, lineH, top, margin,
   alphaId, dirId, codeId, procId,
+  alphaLines: Fs.readFileSync(dir + '/work/alpha.txt', 'utf8').split('\n').length,
   panes,
   alphaMode: modelineAt(panes[alphaId]),
   dirMode: modelineAt(panes[dirId]),
@@ -177,6 +178,8 @@ Fs.writeFileSync(dir + '/main.txt', [
   meta.alphaMode,                    // 15 focus editable
   'scroll -100',                     // 16 return scroll top
   'cursor-probe 0 0',                // 17 final frame for disk comparison
+  'scroll 100000',                   // 18 editable bottom-end clamp reaches final line
+  'scroll -100000',                  // 19 restore top scroll for disk comparison frame
 ].join('\n') + '\n')
 NODE
 
@@ -340,6 +343,22 @@ one(step(15).layouts, new RegExp(' active_pane=' + meta.alphaId + ' '), 'step15 
 // Step 16 scroll back top; all four pane modelines remain present.
 one(step(16).reqs, new RegExp('op=view-scroll .*"pane":"' + meta.alphaId + '","y":0|op=view-scroll .*"pane":"' + meta.alphaId + '","dy":-100'), 'step16 scroll top request')
 one(step(16).panes, new RegExp('pane=' + meta.alphaId + ' first_line=0 '), 'step16 alpha scroll top')
+// Step 18: explicit bottom-end scroll uses content rows below the pane
+// modeline (raw pane rect rows minus one modeline row), so the final line is
+// reachable; old raw-row clamping would stop one row short.
+const alphaRawRows = meta.panes[meta.alphaId].rows
+const alphaContentRows = alphaRawRows - 1
+const alphaBottom = Math.max(0, meta.alphaLines - alphaContentRows)
+const alphaOldBottom = Math.max(0, meta.alphaLines - alphaRawRows)
+if (!(alphaBottom > alphaOldBottom))
+  fail('step18 fixture cannot distinguish bottom clamp: ' + JSON.stringify({
+    alphaLines: meta.alphaLines, alphaRawRows, alphaBottom, alphaOldBottom }))
+one(step(18).reqs, new RegExp('op=view-scroll .*"pane":"' + meta.alphaId + '","dy":100000'), 'step18 bottom scroll request')
+one(step(18).panes, new RegExp('pane=' + meta.alphaId + ' first_line=' + alphaBottom +
+                               ' '), 'step18 editable bottom clamp reaches final line')
+for (const p of [meta.dirId, meta.codeId, meta.procId])
+  one(step(18).panes, new RegExp('pane=' + p + ' first_line=0 '), 'step18 other pane scroll unchanged')
+one(step(19).panes, new RegExp('pane=' + meta.alphaId + ' first_line=0 '), 'step19 alpha scroll back to top')
 for (const [pane, surf] of [ [meta.alphaId, 'editable'], [meta.dirId, 'dir'],
                              [meta.codeId, 'code'], [meta.procId, 'processes'] ])
   checkPaneGeometry(17, pane, surf)
@@ -399,6 +418,16 @@ for (const [x, y] of d) {
     fail('pane scroll redrew modeline row at ' + x + ',' + y)
   if (!inPane(apx, apy, apw, aph, x, y, meta.scale))
     fail('pane scroll changed pixels outside owning pane at ' + x + ',' + y)
+}
+// Bottom-end scroll damage stays inside pane content and leaves modeline intact.
+d = diffs(dir + '/steps/main/step-17.ppm', dir + '/steps/main/step-18.ppm')
+if (!d.length) fail('bottom scroll did not change PPM')
+for (const [x, y] of d) {
+  const sx = x * meta.scale, sy = y * meta.scale
+  if (sy >= ary && sy < ary + arh)
+    fail('bottom scroll redrew modeline row at ' + x + ',' + y)
+  if (!inPane(apx, apy, apw, aph, x, y, meta.scale))
+    fail('bottom scroll changed pixels outside owning pane at ' + x + ',' + y)
 }
 console.log('  pane modelines/focus/edit/save/undo/scroll/damage PASS')
 NODE

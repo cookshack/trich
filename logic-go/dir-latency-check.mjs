@@ -285,7 +285,9 @@ async function testSortMoveScroll(root) {
     let pane = rootPane(r)
 
     listing = viewListing(r, id)
-    const rows = pane.viewport.rows
+    const contentRows = pane.viewport.content_rows ||
+      Math.max(0, pane.viewport.rows - (pane.viewport.modeline_rows || 0))
+    const rows = Math.max(1, contentRows - 1) // Dir pinned path header row
 
     check(pane.viewport.first_line > 0 &&
       listing.cursor >= pane.viewport.first_line &&

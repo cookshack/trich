@@ -548,7 +548,11 @@ function checkProcessInvariants(sv, proc, paneRows) {
       ? 1 : Math.max(1, (proc.summary.cpu.per_cpu || []).length)
     const memLines = proc.show_mem_lines === false ? 0 : 2
     const headerRows = 3 + cpuLines + memLines + 1
-    const tableRows = Math.max(1, (paneRows || sv.viewport.rows) - headerRows)
+    const rawPaneRows = paneRows || sv.viewport.rows
+    const contentRows = typeof sv.viewport.content_rows === 'number' &&
+      sv.viewport.content_rows <= rawPaneRows
+      ? sv.viewport.content_rows : Math.max(1, rawPaneRows - 1)
+    const tableRows = Math.max(1, Math.max(1, contentRows) - headerRows)
     const limit = Math.max(0, tableRows + 8)
     const ideal = Math.min(avail, limit)
     const W = Math.min(ideal, 256)

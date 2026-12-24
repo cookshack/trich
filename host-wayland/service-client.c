@@ -1182,11 +1182,26 @@ static void parse_layout_node(ServiceView *v, const JVal *node,
       p->scroll_x = (int)jint(scroll, "x", 0);
       p->scroll_y = (int)jint(scroll, "y", 0);
     }
+    p->modeline_rows = -1;
+    p->content_rows = -1;
     viewport = jget(node, "viewport");
     if (viewport && viewport->kind == J_OBJ) {
+      long long base_rows;
+      long long mr;
+      long long cr;
+
       p->viewport_cols = (int)jint(viewport, "cols", p->cols);
       p->viewport_rows = (int)jint(viewport, "rows", p->rows);
       p->first_line = (int)jint(viewport, "first_line", 0);
+      base_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+      if (base_rows < 1)
+        base_rows = 1;
+      mr = jint(viewport, "modeline_rows", -1);
+      cr = jint(viewport, "content_rows", -1);
+      if (mr >= 0 && mr <= 16 && mr <= base_rows)
+        p->modeline_rows = (int)mr;
+      if (cr >= 0 && cr <= 1000000 && cr <= base_rows)
+        p->content_rows = (int)cr;
     }
   }
 }

@@ -513,6 +513,11 @@ async function helloSession(client, extra = {}) {
 function checkEntryWindows(view, context) {
   check(view && view.view_schema === 2, context + ': expected view_schema 2')
   for (const e of view.views || []) {
+    if (e.viewport) {
+      check(e.viewport.modeline_rows === 1 &&
+        e.viewport.content_rows === Math.max(0, e.viewport.rows - 1),
+        context + ': bad pane content/modeline geometry ' + JSON.stringify(e.viewport))
+    }
     if (e.window) {
       const w = e.window
 

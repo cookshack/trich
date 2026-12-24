@@ -1029,11 +1029,15 @@ M3-T6 rendering and routing:
   rows and the top pane modeline starts at `content_top`; with the bar visible
   panes start at `y=1` and the modeline is the first row inside each pane.
   Core/no-service renders one non-clickable modeline row at `content_top` (no
-  tab bar). Known residual (pending logic change): the service `view-scroll`
-  clamp for editable panes still uses the wire pane row count while the host
-  reserves the modeline row, so editable bottom-end scroll can stop one row
-  short until the service clamp is updated; host-side content/scroll geometry
-  already subtracts the modeline row. The global top status line still has no
+  tab bar). The service `view-scroll`/reveal/window row math accounts for the
+  per-pane modeline row through additive `modeline_rows`/`content_rows`
+  viewport geometry (raw pane rect `rows`/`viewport.rows` stay unchanged,
+  `modeline_rows=1`, `content_rows=rows-modeline_rows`): editable bottom-end
+  scroll reaches the final line, Dir subtracts its pinned path header and
+  processes subtracts its fixed header rows from content rows, and split panes
+  clamp independently. Host validates the additive metadata and falls back to
+  its one-row modeline geometry; canonical `.state`/`.frame` contracts are
+  unchanged. The global top status line still has no
   save/mode icon slots (no clickable modeline icon): status/echo/prompt/yell/
   execute text starts at the left margin, and a top-bar click outside window
   controls opens A-x.
@@ -2920,8 +2924,9 @@ save-as/revert log transitions, PPM area-tab and per-pane modeline save-icon
 slot pixels, topbar plain-status pixels (no icon or `[+]` change across
 clean/edit/undo for core and service), plus token non-leak. `tests/161-per-pane-modelines.sh`
 covers per-pane edit/undo/save/disk ownership, modeline/pointer geometry,
-pane-local scroll/damage, hidden-tab/core blank geometry and partial/full
-redraw parity.
+pane-local scroll/damage, editable bottom-end content-row scroll clamp
+reaching the final line without redrawing the modeline row, hidden-tab/core
+blank geometry and partial/full redraw parity.
 
 ## Run-this-line / run-code / run-region (host commands + script hooks)
 
@@ -4396,6 +4401,13 @@ pane_w=... pane_h=... row_y=... row_h=... focused=0|1 source=modeline`.
 Service panes emit one row per pane with `clickable=1` and geometry clipped to
 the owning pane; core/no-service emits one `surface=core pane=- clickable=0`
 row; missing/invalid metadata uses zero geometry and `source=modeline`.
+Layout and surface pane viewports additionally carry the additive per-pane
+content geometry (`modeline_rows=1`, `content_rows=rows-modeline_rows`); raw
+`rows` stay unchanged, host validates the fields (bounded non-negative,
+partitioning raw rows) and falls back to its fixed one-row modeline when
+absent/invalid; service scroll/reveal/window math uses content rows below the
+modeline (and fixed Dir/processes header rows) so bottom-end editable scroll
+reaches the final line.
 `row_y` is the modeline row top, `row_h` its clipped height, `pane_y` the pane
 rect top, `slot` the icon slot width, and `save_x/y/w/h` the modified save
 slot geometry; `modified`/`disk` are pane-local. A modeline pointer click logs
