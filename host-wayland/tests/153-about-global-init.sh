@@ -397,7 +397,8 @@ for (const [ name, scale ] of [ [ 'dark', 1 ], [ 'light', 1 ], [ 'scale', 2 ] ])
   const ppm = parsePpm(dir + '/' + name + '.ppm')
   if (ppm.w !== 800 * scale || ppm.h !== 400 * scale)
     fail(name + ' PPM dims ' + ppm.w + 'x' + ppm.h)
-  const y0 = top + row * lineH
+  // 127 per-pane modelines reserve one row above About content.
+  const y0 = top + (1 + row) * lineH
   const y1 = Math.min(ppm.h, y0 + lineH)
   let violet = 0
   for (let y = Math.max(0, y0); y < y1; y++)
