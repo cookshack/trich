@@ -510,7 +510,7 @@ node bench/build-loop.mjs \
 node bench/check-build-provenance.mjs
 
 # Reproducible routine capture (default; one m5/check + nested timing JSON,
-# no duplicated full host + logic-go run): host runs 99 features + 5 top-level
+# no duplicated full host + logic-go run): host runs 101 features + 5 top-level
 # scripts via runner --with-toplevel, logic-go emits 60 stage timings, m5/check
 # emits stage wall_ms and records cpuAffinity/perfAffinity/host_jobs.
 # TRICH_M5_PERF_AFFINITY pins only the unchanged m5-perf budget stage to one
@@ -694,12 +694,12 @@ node bench/perf-gate.mjs \
   --current /tmp/opencode/test-gate-full.json
 ```
 
-- Tiers: host fast 97/105 scripts (runner-native `# fast: 0` exclusions
-  077/078/101; full = all 99 feature + 5 top-level scripts), logic-go 27/60
+- Tiers: host fast 98/106 scripts (runner-native `# fast: 0` exclusions
+  077/078/101; full = all 101 feature + 5 top-level scripts), logic-go 27/60
   fast stages (full 60/60), m5 4/11 fast stages (`build`, `fixture`,
   `agent-cli-demo`, `contracts`; full 11/11 with `logic-go-test`/
   `host-wayland-check` explicitly replaced by orchestrator stages). Total
-  mapped entries: 176 full / 128 fast; `TEST-TIERS.md` is the committed count
+  mapped entries: 177 full / 129 fast; `TEST-TIERS.md` is the committed count
   matrix and `test-coverage.mjs` fails if live runners drift from the manifest
   or if fast references anything outside full / full skips anything silently.
 - Orchestration: one `build` prerequisite then longest-first bounded CPU-slot
@@ -803,10 +803,11 @@ legacy `base:"workspace"` fixture updates from the per-buffer-cwd work), plus
 focused 17/25/60/113 fixture updates. Those deterministic fixture/cwd failures
 are owned by the recovery/owner cards. Todo 112 phase-A coverage prep has now
 refreshed `test-tiers.json`/`TEST-TIERS.md`/coverage selftest expectations for
-the landed host scripts 144–162 (no 154 yet) and logic stage 55 name: coverage
-parity and `test-gate-selftest.mjs` pass (176 full / 128 fast mapped entries);
-follow-up when it lands must add 154 `per-buffer-cwd` host test plus negative
-coverage. Committed forward/latency/build/launcher
+the landed host scripts 144–162 (including recovered 154 `per-buffer-cwd`) and
+logic stage 55 name: coverage parity and `test-gate-selftest.mjs` pass
+(177 full / 129 fast mapped entries); future host test additions must refresh
+manifest/matrix/selftest counts with negative coverage. Committed
+forward/latency/build/launcher
 benchmark artifacts still predate the drained repo history, so
 `check-perf-provenance.mjs`, `check-build-provenance.mjs`,
 `check-launcher-provenance.mjs`, `perf-gate-selftest.mjs` and phase-B capture

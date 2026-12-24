@@ -141,6 +141,15 @@ no new dependencies.
   footer scroll separation, multi-segment Dir links, non-git fallback no-op,
   light/dark/scale PPM evidence, bounded safe footer/action logs and token/
   remote-URL/branch/path/buffer-content non-leak.
+- `tests/154-buffer-cwd.sh` — todo 106 host per-buffer current-directory
+  coverage: Dir buffer cwd follows the listed directory (`C-x C-f` prompt
+  display/completion and relative open, open-dir relative resolution); editable
+  file cwd is the parent (`C-x C-f`/save-as defaults and relative save-as
+  target); split panes with different cwds resolve independently; switching or
+  burying preserves each buffer's cwd; Dir buffers in two git repos target the
+  active Dir repository for VC status/equal/log/info rather than startup
+  `--work`; Assist Dir footer and additive `current_dir` logs/script hook agree;
+  PPM evidence and token/path non-leak.
 - `tests/161-per-pane-modelines.sh` — todo 127 per-pane modeline coverage:
   every pane in single/vertical/horizontal splits with distinct
   Dir/editable/Code/processes buffers renders its own top modeline row inside
@@ -5614,8 +5623,8 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
 original baseline feature scripts + 4 baseline top-level suites remain mapped;
-current main has 100 feature scripts and 5 scheduled top-level cases — 105
-full host cases, 97 fast features — and mapped coverage totals 176 full / 128
+current main has 101 feature scripts and 5 scheduled top-level cases — 106
+full host cases, 98 fast features — and mapped coverage totals 177 full / 129
 fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in

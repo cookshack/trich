@@ -113,6 +113,7 @@
       "151-touchpad-bounds.sh",
       "152-tabbar-emph.sh",
       "153-about-global-init.sh",
+      "154-buffer-cwd.sh",
       "155-color-themes.sh",
       "156-code-enter-prompt.sh",
       "157-dir-header-absolute.sh",
@@ -219,6 +220,7 @@
       "151-touchpad-bounds.sh",
       "152-tabbar-emph.sh",
       "153-about-global-init.sh",
+      "154-buffer-cwd.sh",
       "155-color-themes.sh",
       "156-code-enter-prompt.sh",
       "157-dir-header-absolute.sh",
@@ -230,10 +232,10 @@
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 100,
+      "feature": 101,
       "toplevel": 5,
-      "full": 105,
-      "fast": 97
+      "full": 106,
+      "fast": 98
     }
   },
   "logic_go": {
