@@ -177,7 +177,7 @@ Options:
     `global`; `d`/`options delete <key>` resets the key in the target layer so
     the value falls back profile -> global init -> global -> default; script
     `options set <key> <json>` sets the target layer. Bool toggles,
-    `core.theme.mode`, array/struct detail expansion and `g` refresh keep
+    `core.theme.mode` / `core.theme.palette`, array/struct detail expansion and `g` refresh keep
     working. Effective options follow schema defaults < global opt < global
     init < profile opt < profile init config options (`init.json`; legacy
     `init.mjs` triggers an actionable conversion warning without evaluation;
@@ -450,7 +450,7 @@ fresh prebuilt host). Preflight mirrors the wrapper's rebuild check at launch
 time and cannot prevent a source merge racing with service start. Native has no
 secrets reader yet (Electron init secrets are not wired natively; never put
 secrets in global/profile opt tables). Dynamic option defaults (`core.fontSize`
-from `--size`/display/saved zoom, `core.theme.mode` host default, and the
+from `--size`/display/saved zoom, `core.theme.mode` / `core.theme.palette` host default, and the
 `code.mounts.extra` empty-list fallback) stay metadata-only so explicit CLI and
 derived behavior win; options outside the known schema remain opaque and
 read-only in the overlay until a component consumes them. One context
@@ -545,6 +545,7 @@ native options:
 | --- | --- | --- | --- |
 | `core.fontSize` | int | 6..128 | dynamic (host `--size`/display/saved zoom) |
 | `core.theme.mode` | str | enum `dark|light` | dynamic (host default/`--theme`) |
+| `core.theme.palette` | str | enum `solarized|modern` | dynamic (host palette family default `solarized`/`--theme` modern-dark/modern-light) |
 | `code.mounts.extra` | array | default `[]` | dynamic; launcher mount validation stays authoritative |
 | `core.throwOnWarn.enabled` | bool | `false` | static default |
 | `minimap.enabled` | bool | `true` | static default |
@@ -557,7 +558,11 @@ native options:
 | `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
 | `query.model.local` | str | default `mistral` | |
 
-Static defaults materialize into effective `options` (so `trich-profile-config`
+`core.theme.palette` is the additive palette-family selection for the host
+named theme families (`solarized` legacy dark/light + `modern` modern-dark/
+modern-light); `core.theme.mode` remains the dark/light polarity and both are
+dynamic host defaults (not materialized statically) with profile/global layer
+precedence preserved. Static defaults materialize into effective `options` (so `trich-profile-config`
 and the launcher expose the default layer). Dynamic defaults are marked
 `dynamic: true` in `option_meta` and are never materialized statically, so they
 cannot override CLI flags or host derivation. `trich-profile opt set` rejects a

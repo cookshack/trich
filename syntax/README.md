@@ -16,8 +16,9 @@ renderer/event loop to the bridge after merge.
 
 The engine emits UTF-8 byte spans + the 14 deterministic token classes only.
 The bridge exposes theme-independent class spans (no colours/fonts/rendering):
-the host maps classes through `trich_host_palette_get()` (M7-T25 Solarized
-dark/light RGB + style flag) and keeps the classic M7-T13 diff
+the host maps classes through `trich_host_palette_get_id()` /
+`trich_host_palette_get()` (shared registry: Solarized dark/light legacy IDs +
+modern-dark/modern-light RGB + style flag) and keeps the classic M7-T13 diff
 add/del/header/hunk treatment separate. The host still owns pixel/font mapping
 and fallback rendering.
 
@@ -60,8 +61,8 @@ and fallback rendering.
   palette).
 - `host_bridge.c` — bridge implementation (one bounded worker, latest-only
   coalescing, stale drop, single-entry cache, caps/fallback, window mapping).
-- `engine/host_bridge_test.c` — bridge unit tests, `--bench`, `--palette`
-  dump and `--dump` helper.
+- `engine/host_bridge_test.c` — bridge unit tests, `--bench`,
+  `--palette` / `--palette-ui` dumps and `--dump` helper.
 - `engine/acceptance_test.c` — M7-T18 public-API acceptance matrix/benchmark
   (`--dump-matrix`, `--palette`, functional + window/RSS lifecycle metrics).
 - `host_bridge_check.sh` — bridge unit/bench/palette/SHA check (also invoked
@@ -78,9 +79,18 @@ and fallback rendering.
   (`small.xml`, `broken_xml.xml`), Make (`Makefile`, `broken_make.mk`),
   CMake (`CMakeLists.txt`, `broken_cmake.cmake`) and CSS (`small.css`,
   `broken_css.css`) fixtures.
+- `palette/palette_data.h` — single shared palette registry consumed by
+  `host_bridge.c` and `host-wayland/host_render.c`: Solarized dark/light
+  (legacy aliases `dark`/`light`) and modern dark/light, UI slots + 17 lexical
+  classes + 14 tree-sitter token classes + backgrounds.
 - `palette/solarized_tokens.json` — approved M7-T25 Solarized dark/light
-  14-class palette proposal; `host_bridge.c` embeds the matching C table and
-  `host_bridge_check.sh` asserts JSON/C parity + WCAG contrast/distinctness.
+  14-class palette (legacy parity), `palette/modern_tokens.json` — modern
+  dark/light accessible 14-class token palette (>=4.5:1 body floor),
+  `palette/palette_ui.json` — UI/lexical metadata for all four palettes.
+- `palette/check_palette.py` — JSON/C parity, WCAG contrast against every
+  background, duplicate-color and pairwise RGB distinctness checks for all
+  four palettes + UI/lexical metadata (used by both bridge and acceptance
+  checks).
 - `Makefile`, `syntax_check.sh` — cached `-O2` static build and full check.
 - `build/` — untracked local cache (`build/libtrich_syntax.a`, objects, test
   binaries and check temp dirs).
@@ -402,16 +412,27 @@ is a blocking test/convenience helper (`0` ready, `1` timeout, `-1` none).
 `pending`/`running`/`ready`/`has_result`/`worker_busy`, and counters
 `requests`/`completions`/`coalesced`/`cache_hits`/`cancels`.
 
-### Palette (`trich_host_palette_get`)
+### Palette (`trich_host_palette_get` / `trich_host_palette_get_id`)
 
-`trich_host_palette_get(TRICH_HOST_THEME_DARK|TRICH_HOST_THEME_LIGHT)` returns a
-static 14-class table in `trich_syntax_class` order with RGB and `italic` flag
-(always 0: native renders comments upright), plus background primary/extra RGB
-(light extra `#eee8d5`). It is kept in sync with
-`palette/solarized_tokens.json`; `host_bridge_check.sh` parses the C output
-and asserts byte-exact color/style/background parity plus WCAG contrast
->=3.5:1 against every theme background and pairwise RGB distinctness >=20.
-Diff colors remain host/M7-T13 classic green/red/yellow/blue, not this table.
+`trich_host_palette_get(TRICH_HOST_THEME_DARK|TRICH_HOST_THEME_LIGHT)` remains
+the Solarized compatibility API; `trich_host_palette_get_id()` accepts stable
+ids `TRICH_HOST_PALETTE_{SOLARIZED_DARK,SOLARIZED_LIGHT,MODERN_DARK,
+MODERN_LIGHT}` and `trich_host_palette_name()` returns the legacy/log name
+(`dark`/`light`/`modern-dark`/`modern-light`). Each returns a static 14-class
+table in `trich_syntax_class` order with RGB and `italic` flag (always 0:
+native renders comments upright), plus background primary/extra RGB
+(Solarized light extra `#eee8d5`, modern dark `#161b22`, modern light
+`#f6f8fa`). Both APIs are generated at runtime from the single registry
+`palette/palette_data.h`; there is no duplicate hardcoded table in
+`host_bridge.c`. The JSON mirrors `palette/solarized_tokens.json` and
+`palette/modern_tokens.json` plus UI/lexical `palette/palette_ui.json` are
+verified by `palette/check_palette.py` from `--palette` / `--palette-ui`
+dumps: byte-exact color/style/background/UI/lexical parity, WCAG contrast
+>=3.5:1 for all 14 classes against every background (modern body plain
+>=4.5:1 and actual min 5.16/4.63), duplicate-color checks, pairwise RGB
+distinctness >=20 (modern min 35.6/29.1), modern neutral non-cream light
+surface, and distinct Dir accents/body/secondary UI contrast floors. Diff
+colors remain host/M7-T13 classic green/red/yellow/blue, not this table.
 
 ### Host event-loop integration outline (M7-T18)
 
@@ -441,8 +462,9 @@ Diff colors remain host/M7-T13 classic green/red/yellow/blue, not this table.
    worker times out, the engine state is reset and the next request is clean.
 5. **Theme recolor from cached spans:** keep the bridge's class spans in the
    host's per-line cache keyed by doc/view + revision + window; on theme
-   switch swap `trich_host_palette_get(theme)` and redraw from cached spans with
-   no syntax request/parse. Ignore the palette style flag: native renders all classes upright
+   switch swap `trich_host_palette_get_id(palette_id)` and redraw from cached
+   spans with no syntax request/parse. Ignore the palette style flag: native
+   renders all classes upright
    (no italic/shear).
 
 ### Bridge metrics/limits (shared container, 2026-12-20)
@@ -568,7 +590,8 @@ checks, and `host_bridge_check.sh`
 Make/CMake/CSS valid/broken/random/invalid UTF-8/CRLF/long-line, windowed global
 mapping including SQL/CSS, new allowlist disables, revision stale
 drop, cache, coalescing, timeout/cancel, destroy pending, 11 concurrent
-bridges, 64-cycle RSS, 1MB/10MB window bench, palette JSON/C parity + contrast,
+bridges, 64-cycle RSS, 1MB/10MB window bench, palette JSON/C parity + contrast
+(all four palettes + UI/lexical metadata),
 deterministic dump SHA-256 repeats). `SYNTAX_CLEAN_BUILD=1 ./syntax_check.sh`
 cleans first. The Go/JSON/C pilot oracle is compiled into
 `build/syntax-check/pilot/`; `syntax-pilot/` itself is never written.
@@ -612,10 +635,13 @@ concise metric line per check:
   `full_doc` over threshold, window lines/bytes
   caps and line bytes cap all return FALLBACK with `span_count=0`,
   `spans=NULL`; timeout/cancel also assert zero spans.
-- **Palette/theme:** C table vs `palette/solarized_tokens.json` byte-exact
-  parity, dark/light WCAG contrast >=3.5:1 on all backgrounds, pairwise RGB
-  distance >=20, no italic styling; cached spans keep the same
-  SHA after a dark/light palette switch (`cache_hit=1`, no reparse).
+- **Palette/theme:** shared registry vs `palette/solarized_tokens.json`,
+  `palette/modern_tokens.json` and `palette/palette_ui.json` byte-exact parity
+  for Solarized dark/light and modern-dark/modern-light, WCAG contrast
+  >=3.5:1 on all backgrounds (modern body >=4.5:1, min 5.16/4.63), duplicate
+  color rejection, pairwise RGB distinctness >=20 (modern min 35.6/29.1), no
+  italic styling; cached spans keep the same SHA after a dark/light or
+  Solarized<->modern palette switch (`cache_hit=1`, no reparse).
 - **Window benchmark:** synthetic Go 1MB/10MB source, 64-line middle window
   (`sync_max_bytes=0`), async arrival (`PENDING` or already `READY` if the
   worker completed before the first poll), window spans dense and
@@ -641,7 +667,7 @@ overrides in `acceptance_check.sh`):
 | timeout / cancel wall | <= 2000 / <= 1000 ms | 5.016 / 3.629 ms |
 | destroy worst (8 cycles), wall | <= 1000 ms | 2.841 ms, threads 1->1 |
 | lifecycle RSS delta (64 cycles) | <= 8,192 KiB | 0 KiB, threads 1->1 |
-| palette min contrast / distance | >= 3.5 / >= 20 | 3.57 / 23.1 |
+| palette min contrast / distance | >= 3.5 / >= 20 | Solarized 3.57/23.1; modern 4.63/29.1 (dark 5.16/35.6) |
 | clean build CPU / max RSS | <= 30 s / <= 320 MiB | 13.68 s CPU / 217,780 KiB (2026-12-24; earlier 22.52–23.11 s CPU / 217,656–217,740 KiB two 2026-12-20 runs) |
 | incremental / no-op CPU | <= 4 s / <= 2 s | 0.38 s / 0.00 s (2026-12-24) |
 | `libtrich_syntax.a` size | <= 7,000,000 B | 5,302,030 B |
@@ -750,7 +776,7 @@ $(BIN): $(HOST_OBJ) $(CLIENT_OBJ) $(PROTO_OBJ) $(CORE_OBJS) $(SYNTAX_LIB)
   (`trich_host_poll`/`trich_host_take`), cancel stale work on newer edits or
   destroy the bridge on buffer close; map returned line-relative byte spans
   through `expand_line`/glyph clusters and map classes via
-  `trich_host_palette_get(theme)`. On FALLBACK keep the M7-T13 lexical/plain
+  `trich_host_palette_get_id(palette_id)`. On FALLBACK keep the M7-T13 lexical/plain
   path. The bridge is theme-independent, so theme switches recolour cached
   class spans without reparsing.
 
@@ -790,8 +816,9 @@ $(BIN): $(HOST_OBJ) $(CLIENT_OBJ) $(PROTO_OBJ) $(CORE_OBJS) $(SYNTAX_LIB)
   files synchronously for first frame (confirmed: 10 MB parse ~1.8 s/442 MB
   Go, ~1.95 s/453 MB JS, ~2.88 s/505 MB Python under shared load; 64-line
   windows stay ~3–13 ms and ~1–2 MiB RSS delta).
-- **Priority/colors:** M7-T25 Solarized 14-class palette JSON copied under
-  `palette/` and mirrored as the `host_bridge.c` C table (JSON/C parity +
+- **Priority/colors:** M7-T25 Solarized 14-class palette JSON plus modern
+  family and shared `palette/palette_data.h` registry mirrored by JSON
+  metadata (JSON/C parity +
   contrast checked); engine/bridge output only class enums + style flag (0)
   flag. Diff classic treatment stays host/M7-T13. Host pixel validation
   remains M7-T18.

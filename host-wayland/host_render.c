@@ -138,6 +138,12 @@ int host_theme_apply(Host *h, const char *theme, const char *source) {
   else if (strcmp(theme, "previous") == 0 || strcmp(theme, "prev") == 0) {
     id = (cur + TRICH_PALETTE_COUNT - 1) % TRICH_PALETTE_COUNT;
   }
+  else if (strcmp(theme, "solarized") == 0) {
+    id = (cur % 2);
+  }
+  else if (strcmp(theme, "modern") == 0) {
+    id = 2 + (cur % 2);
+  }
   else {
     id = host_theme_resolve_name(theme);
     if (id < 0)

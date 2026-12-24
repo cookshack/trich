@@ -200,7 +200,7 @@ grep -q '^info options_scope ok=1 scope=profile previous=global active=1 source=
 }
 grep -q '^info options_refresh ok=1 ' "$OS_DIR/run.out" \
   || { echo "test: options refresh missing" >&2; exit 1; }
-grep -q '^info options_status active=0 count=8 ' "$OS_DIR/run.out" \
+grep -q '^info options_status active=0 count=9 ' "$OS_DIR/run.out" \
   || { echo "test: options Escape close missing" >&2; exit 1; }
 grep -q '^info host_status text="Options" theme=' "$OS_DIR/run.out" \
   || { echo "test: clean Options status missing" >&2; exit 1; }

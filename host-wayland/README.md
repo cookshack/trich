@@ -407,9 +407,11 @@ Options:
 - `--exit-after-ready` — present first frame and exit (benchmark/demo).
 - `--text STRING` — scratch buffer text (default `Trich native host — shaping ok 0123`).
 - `--font FAMILY` — fontconfig family (default `DejaVu Sans Mono`).
-- `--theme dark|light` — host color theme (default `dark`; M7-T12). The
-  palette is per-host-window/session only (no persistence; switching does not
-  touch service context state or canonical v0 contracts).
+- `--theme NAME` — host color palette (default Solarized `dark`; legacy
+  `dark|light` Solarized aliases, `solarized-dark|solarized-light`,
+  `modern-dark|modern-light`; unknown names rejected with exit 2; M7-T12/todo
+  124). The palette is per-host-window/session only (no persistence; switching
+  does not touch service context state or canonical v0 contracts).
 - `--no-syntax` — disable all syntax coloring and render buffer text plain
   (same pixels as an unknown-language/plain buffer; log `engine=plain`).
 - `--lexical-syntax` — force the M7-T13 bounded lexical fallback baseline
@@ -1892,90 +1894,136 @@ sort requests with `toggle:true` and repeated direction toggles (listing sort
 `time-desc`/`time-asc`, `name-desc`, `size-asc`), PPM change/ink checks, and
 capability-token non-leak.
 
-## M7-T12 — host light/dark theme
+## M7-T12 — host color themes and named palettes
 
-The renderer draws through a `HostPalette` table (`host_palettes[2]` in
-`wayland-host.c`) instead of hardcoded RGB values. Dark preserves the pre-theme
-renderer bytes exactly (default `--theme dark`, so existing PPM/ink tests and
-screenshots are byte/pixel-identical); light is derived from Electron Bred's
-Solarized light theme (`js/theme-solarized-light.mjs`,
-`js/theme-solarized.js`, `css/bred.css`). A theme is per host window/session
-only: no persistence, no service context/`apply` request, no seq bump, and no
-change to canonical v0 `.state`/`.frame`/`.trace` or Dir/Code metadata.
+The renderer draws through `host_palette(h)`, generated from the single shared
+palette registry in `syntax/palette/palette_data.h` (also consumed by the
+tree-sitter bridge in `syntax/host_bridge.c`). The registry contains four
+built-in palettes in stable id order: Solarized dark (legacy `dark` /
+`solarized-dark`, id 0), Solarized light (legacy `light` / `solarized-light`,
+id 1), modern dark (`modern-dark`, id 2) and modern light (`modern-light`,
+id 3). Solarized preserves all existing default dark/light renderer bytes and
+PPM/tests; modern is a neutral layered accessible family (GitHub Primer-like
+surfaces, white/neutral dark/light backgrounds, not cream). The same
+family/mode drives UI slots, lexical syntax (`HostPalette.syntax`), Markdown/
+Man/VC/top/Dir/Code/prompts/overlays/tabs/top bar/gutters, and tree-sitter
+token classes via `trich_host_palette_get_id()`; there is no independent
+tree-sitter palette table. JSON mirrors/metadata live in
+`syntax/palette/{solarized_tokens,modern_tokens,palette_ui}.json` and are
+checked against the C registry by `syntax/palette/check_palette.py` (JSON/C
+parity, WCAG contrast against every background, pairwise distinctness,
+duplicate-color checks, modern neutral-light check).
 
-| Palette field | Dark (preserves old renderer) | Light (Solarized light) |
-| --- | --- | --- |
-| `background` | `#1e1e1e` (30,30,30) | `#fdf6e3` base3 |
-| `top_bar_bg` | `#282828` | `#eee8d5` base2 |
-| `top_bar_border` | `#3a3a3a` | `#93a1a1` base1 |
-| `top_bar_close` | `#e07060` | `#dc322f` red |
-| `top_bar_control` | `#c0c0c0` | `#586e75` base01 |
-| `status_bg` | `#282828` | `#eee8d5` base2 |
-| `status_border` | `#3a3a3a` | `#93a1a1` base1 |
-| `prompt_bg` | `#282828` | `#e8ead8` cyanVeryLight |
-| `prompt_border` | `#3a3a3a` | `#268bd2` blue |
-| `pane_divider` | `#443a3a` | `#93a1a1` base1 |
-| `tab_bg` | `#15414b` base02Light | `#eee8d5` base2 |
-| `tab_bg_focused` | `#083e55` blueLight | `#cbe1df` blueLight |
-| `pane_focus_border` | `#268bd2` blue | `#268bd2` blue |
-| `pane_focus_top` | `#268bd2` nb0 blue | `#268bd2` nb0 blue |
-| `text_primary` (buffer/panes) | `#e6e6e6` | `#586e75` base01 |
-| `text_dim` (title/status) | `#d8d8d8` | `#657b83` base00 |
-| `text_emph` (active tab title/Dir icon/label/close target, save icon, overlay) | `#fdf6e3` base3 | `#002b36` base03 |
-| `tab_text` (inactive tab title/Dir icon/label) | `#839496` base0 | `#657b83` base00 |
-| `cursor` | `#e6b060` | `#268bd2` blue |
-| `dir_selected_bg` | `#384656` | `#cbe1df` blueLight |
-| `code_selected_bg` | `#58452c` | `#cbe1df` blueLight |
-| `diff_add_bg` | `#1e1e1e` (same as bg; no visible change) | `#cedbcb` cyanLight |
-| `diff_del_bg` | `#1e1e1e` (same as bg; no visible change) | `#f3bbad` redLight |
-| `diff_replace_bg` | `#1e1e1e` (same as bg; no visible change) | `#efe0b6` yellow 20% on base3 |
-| `overlay_bg` | `#322622` | `#eee8d5` base2 |
-| `overlay_border` | `#806050` | `#268bd2` blue |
-| `overlay_selected_bg` | `#58452c` | `#cbe1df` blueLight |
+A theme is per host window/session only: no persistence, no service context/
+`apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
+`.trace` or Dir/Code metadata. Host palette identity is `Host.palette_id`
+(family + polarity); `host_theme_is_light`/`host_theme_mode_name`/
+`host_theme_family_name` provide polarity/palette helpers and visual/assist
+cache keys include the palette id so switching invalidates redraw/hash/cache
+state without reparsing theme-independent syntax spans.
 
-Dark diff backgrounds equal the dark background so existing render output stays
-byte-identical; light draws diff add/delete/replace row fills (Code fixture rows
-`diff-add`/`diff-del`; `diff-replace` is in the palette for future patch kinds).
-Focused Dir rows, Code selected rows, host prompts (status fill + top border),
-execute/session-picker/attention overlays, the area tab bar, pane focus borders,
-dividers, split panes, zoom and cursor all use the active palette. The area
-tab bar uses `tab_bg_focused` for its row fill, `text_emph` for the active tab
-title/close target and save icon, and `tab_text` for every non-current tab
-title/close target (dark/light both visibly distinguish active vs inactive);
-tab labels draw no `[ ]` brackets, and hit-testing follows the same
-leading-padding + title/icon + trailing-cell entry grid (the active trailing
-cell is the close target).
+| Palette field | Solarized dark (`dark`) | Solarized light (`light`) | Modern dark (`modern-dark`) | Modern light (`modern-light`) |
+| --- | --- | --- | --- | --- |
+| `background` | `#002b36` | `#fdf6e3` | `#0d1117` | `#ffffff` |
+| `status_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `status_border` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
+| `prompt_bg` | `#084048` | `#e8ead8` | `#1c2128` | `#f6f8fa` |
+| `prompt_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `pane_divider` | `#586e75` | `#93a1a1` | `#30363d` | `#d0d7de` |
+| `tab_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `tab_bg_focused` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `pane_focus_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `pane_focus_top` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `text_primary` | `#93a1a1` | `#586e75` | `#c9d1d9` | `#24292f` |
+| `text_dim` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
+| `text_emph` | `#fdf6e3` | `#002b36` | `#f0f6fc` | `#1f2328` |
+| `tab_text` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
+| `cursor` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `dir_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `code_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `selection_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `diff_add_bg` | `#10585b` | `#cedbcb` | `#163a2a` | `#dafbe1` |
+| `diff_del_bg` | `#842f32` | `#f3bbad` | `#4a1d22` | `#ffebe9` |
+| `diff_replace_bg` | `#243e2b` | `#efe0b6` | `#3d2e0a` | `#fff8c5` |
+| `overlay_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `overlay_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `overlay_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
+| `active_line` | `#6e2f33` | `#ed9489` | `#21262d` | `#eaeef2` |
+| `active_line_dim` | `#212c35` | `#f8d9c8` | `#12171e` | `#f6f8fa` |
+| `gutter_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
+| `gutter_fg` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
+| `gutter_border` | `#244d56` | `#efe9d8` | `#30363d` | `#d0d7de` |
+| `gutter_active_bg` | `#002b36` | `#fdf6e3` | `#0d1117` | `#ffffff` |
+| `gutter_active_fg` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
+| `gutter_active_dim_fg` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `dir_dir` | `#2aa198` | `#2aa198` | `#79c0ff` | `#0969da` |
+| `dir_file` | `#859900` | `#859900` | `#7ee787` | `#1a7f37` |
+| `dir_link` | `#6c71c4` | `#6c71c4` | `#d2a8ff` | `#8250df` |
+| `dir_link_broken` | `#dc322f` | `#dc322f` | `#ff7b72` | `#cf222e` |
 
-Trich's current-pane emphasis (`css/bred.css` `.frame.current > .paneWW.current`
-inset `0 0.2rem var(--clr-nb0)`) is drawn as `pane_focus_top`: an nb0 blue bar
-across the focused pane's top edge inside its rect (height
-`round(0.2 * font_px * scale)`, minimum 1px, clamped to the pane), in single-pane
-and split layouts and for core-mode buffers too. Panes below the area tab bar
-start on the row after the tab strip; panes never reserve a row when tabs are
-hidden. The focused pane keeps its `pane_focus_border` left border, unfocused
-split panes only keep the shared `pane_divider` edge, and the highlight moves
-with active-pane focus/tabs/splits/zoom. Focus chrome is drawn after pane-local
-overlays/prompts (and top-row window controls) so execute/goto/file/prompt
-overlays cannot erase the top bar; pane focus changes dirty the affected top
-rows through the per-pane focused visual hash. Dark and light themes both use
-Solarized blue `#268bd2` (nb0), matching Electron Bred.
+Modern contrast (checked in `syntax/host_bridge_check.sh` and
+`syntax/acceptance_check.sh`): syntax token minimum contrast 5.16:1
+(modern-dark) and 4.63:1 (modern-light) against primary+extra backgrounds,
+with pairwise token RGB distance >=35.6 and >=29.1; modern body
+`text_primary`/`text_emph` >=12.26:1 / >=14.65:1, secondary text >=5.62:1 /
+>=6.00:1, and Dir accents >=7.51:1 / >=5.03:1. Solarized dark/light token
+minimum contrast remains 3.74:1 / 3.57:1 (threshold 3.5:1). Modern background
+is `#0d1117`/`#ffffff` with `#161b22`/`#f6f8fa` layered surfaces.
 
-Input/flags/commands/script/logs:
+Photorealism/behavior notes: focused Dir rows, Code selected rows, host prompts
+(status fill + top border), execute/session-picker/attention overlays, the
+area tab bar, pane focus borders, dividers, split panes, zoom and cursor all use
+the active palette. The area tab bar uses `tab_bg_focused` for its row fill,
+`text_emph` for the active tab title/close target and save icon, and `tab_text`
+for non-current tab titles (active vs inactive visibly distinct; no `[ ]`
+brackets). Dark diff backgrounds equal the dark background on Solarized so
+existing render output stays byte-identical; modern dark/light draw visible
+diff add/delete/replace fills (`diff_add_bg`/`diff_del_bg`/`diff_replace_bg`)
+for Code and VC rows. Current-pane emphasis is `pane_focus_top` (height
+`round(0.2 * font_px * scale)`, minimum 1px, clamped to pane) drawn after
+pane-local overlays/prompts so overlays cannot erase it; focused panes keep
+`pane_focus_border`, unfocused panes keep shared `pane_divider` edges.
 
-- `--theme dark|light` flag (default `dark`, invalid values rejected).
-- Commands in the M7-T14 registry (available in service **and** core modes,
-  runnable via `A-x light mode` / `A-x dark mode` / `A-x toggle theme`, script
-  `command run ...`, or direct execution): `light mode`, `dark mode`,
-  `toggle theme`. Command-only; no direct key alias is bound.
-- Script command (service client mode): `theme dark|light|toggle`.
-- Additive logs: `info host_theme theme=dark|light source=flag|command|script`
-  (a `key` source is reserved if a key alias is ever added) on initialization
-  and every effective change; the existing `host_status` line keeps its
-  quoted `text="..."` unchanged and appends `theme=<name>` (so existing status
-  regexes keep matching). Standard `host_command`/`host_prompt_result` logs
-  cover the theme commands.
-- `A-x light mode` / `A-x dark mode` redraw immediately, reuse the existing
-  shm buffers, and leave service state/seq and canonical v0 output untouched.
+Input/flags/commands/script/logs/options:
+
+- `--theme` accepts legacy `dark|light` (Solarized aliases) and named
+  `solarized-dark|solarized-light|modern-dark|modern-light`; unknown values are
+  rejected before display with exit 2 and an `unsupported --theme` message.
+  `solarized-*` aliases normalize to the legacy `dark`/`light` log names.
+- Commands in the M7-T14 registry (service and core, runnable via `A-x`, script
+  `command run ...`, or direct execution; no new default key bindings):
+  `dark mode` / `light mode` switch polarity within the active palette family,
+  `toggle theme` flips polarity within the active family, `modern theme` /
+  `solarized theme` switch family preserving polarity, and `next theme` /
+  `previous theme` cycle the four built-in palettes. `A-x light` still filters
+  uniquely to `light mode`.
+- Script command: `theme dark|light|solarized-dark|solarized-light|
+  modern-dark|modern-light|toggle|next|previous`. `theme dark|light` stay
+  legacy Solarized aliases; `toggle` flips polarity in the active family.
+- No `--theme` option persists between sessions: a new host session starts at
+  Solarized dark (or the profile/global `core.theme.palette` +
+  `core.theme.mode` options), unaffected by another session's switches.
+- Options overlay adds the dynamic built-in `core.theme.palette` enum
+  `[solarized, modern]` (default Solarized, host family effective value)
+  alongside `core.theme.mode` `[dark, light]`. `Enter` toggles either option
+  immediately with redraw and `host_theme ... source=options`; profile/global
+  layer precedence (`init > profile > global > default`) and the
+  `option_changes` bridge map are preserved. Profile startup applies
+  `core.theme.palette` + `core.theme.mode` together (`--theme` overrides both);
+  invalid values warn and are ignored.
+- Additive logs: `info host_theme theme=dark|light source=flag|command|script|
+  options|profile` (exact legacy contract) for Solarized; for named modern
+  palettes `theme=modern-dark|modern-light` plus `palette=modern mode=dark|light`
+  fields. `host_status` keeps the quoted `text="..."` and appends
+  `theme=<name>` (default Solarized unchanged); modern adds additive
+  `palette=modern mode=...`. `host_assist` logs the canonical theme name and its
+  cache key changes with palette id. Window-state bridge keeps legacy
+  `"theme":"dark|light"` polarity and adds additive
+  `"theme_palette":"solarized|modern"`; `option_changes` carries palette/mode
+  layer edits for the generic launcher store.
+- `A-x` theme changes redraw immediately, reuse shm buffers, invalidate
+  visual/assist hashes, and leave service state/seq and canonical v0 outputs
+  untouched.
 
 M7-T14's split-pane headless checks extend the execute overlay coverage:
 `open-dir .` + `pane split vertical parser.go` produces a Dir left pane and an
@@ -1999,6 +2047,14 @@ border/tab fill, zoom in/out, per-session (new host defaults dark after a light
 script), light scenario canonical v0 contracts unchanged, focused-pane top nb0
 bar in single-pane core/service and split layouts (active pane only, preserved
 under overlays, moved on pane focus; dark and light), and token non-leak.
+`tests/155-color-themes.sh` covers modern-dark/modern-light flag/alias/unknown
+rejection, script/`A-x` palette switching (family/mode/cycle/filter),
+Options `core.theme.palette`/`core.theme.mode` toggles and bridge metadata,
+profile/global palette precedence + `--theme` override, per-session isolation,
+`--no-syntax`, and modern palette PPM probes across editor tree-sitter/lexical,
+Dir/selected rows, split panes/divider/focus top bar, execute overlay and
+open-file prompt, Man, Markdown, Code diff/selected rows, VC diff/log,
+top/processes, Assist sidebar/footer, and token non-leak.
 
 ## M7-T13 — token-span renderer + bounded lexical fallback
 
@@ -2027,43 +2083,56 @@ legacy dark/light PPMs and plain text pixels remain byte-identical (verified
 against pre-change PPMs). Theme switches recolor from cached spans without
 re-lexing (cache key excludes theme).
 
-### Token classes and palette mapping (Electron Solarized)
+### Token classes and palette mapping (shared registry)
 
-Palette fields live in `HostPalette.syntax[SYN_CLASS_COUNT]`. Token colors are
-the Electron Solarized shared accent values used by
-`js/theme-solarized.js`/`js/theme-solarized-{dark,light}.mjs` and
-`js/wode-theme.mjs`; both host dark/light palettes use the same accent values
-(plain/operator/context and preprocessor use the active theme's text/base
-tones). Plain text keeps the M7-T12 `text_primary` color. Operator/punctuation
-uses `text_primary` because Electron maps `operators`/`delimiter` to
-`meanings.text`. Preprocessor/meta uses base0 (dark) / base00 (light) because
-Electron's `meta` rule is a background fill that foreground-only spans do not
-reproduce. Constants/booleans/null use `syntax4` yellow (Electron maps bool/null
-to `variable.name` violet like numbers; yellow keeps the class distinguishable
-from numbers). Diff colors explicitly choose classic unified-diff semantics
-from Solarized accents (green add, red del, yellow header, blue hunk,
-text_primary context) rather than silently mixing with Electron's background-
-fill patch meta; M7-T12's separate row-background fills are unchanged.
+Palette fields live in the shared registry (`syntax/palette/palette_data.h`,
+mirrored by `syntax/palette/palette_ui.json`) with `HostPalette.syntax` for
+lexical fallback and `trich_host_palette_get_id()` for tree-sitter classes.
+Solarized dark/light preserve the legacy Electron Solarized lexical mapping
+and the M7-T25 tree-sitter token palette; modern dark/light use the same
+accessible token colors for lexical and tree-sitter classes. Diff colors keep
+classic unified-diff semantics (green add, red del, yellow header, blue hunk,
+text_primary context) and M7-T12 row-background fills remain separate.
 
-| Class | Dark RGB / hex | Light RGB / hex | Electron Solarized source |
-| --- | --- | --- | --- |
-| plain | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | M7-T12 `text_primary` |
-| comment/doc | `(211,54,130)` `#d33682` | same | `comment`/`comment.doc` = `nb2` magenta |
-| keyword | `(42,161,152)` `#2aa198` | same | `keyword` = `syntax1` cyan |
-| string | `(133,153,0)` `#859900` | same | `string` = `syntax0` green |
-| number | `(108,113,196)` `#6c71c4` | same | `number` = `syntax3` violet |
-| type/class | `(38,139,210)` `#268bd2` | same | `type.identifier` = `syntax2` blue |
-| function/variable/property | `(203,75,22)` `#cb4b16` | same | `function.name.def` = `syntax5` orange |
-| constant/boolean/null | `(181,137,0)` `#b58900` | same | `syntax4` yellow (see note) |
-| regexp | `(38,139,210)` `#268bd2` | same | `regexp` = `syntax2` blue |
-| preprocessor/meta | `(131,148,150)` `#839496` | `(101,123,131)` `#657b83` | base0 dark / base00 light |
-| operator/punctuation | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | `operators`/`delimiter` = `text` |
-| error | `(220,50,47)` `#dc322f` | same | `invalid` = `nb3` red |
-| diff-add | `(133,153,0)` `#859900` | same | classic diff green |
-| diff-del | `(220,50,47)` `#dc322f` | same | classic diff red |
-| diff-header | `(181,137,0)` `#b58900` | same | classic diff header yellow |
-| diff-hunk | `(38,139,210)` `#268bd2` | same | classic diff hunk blue |
-| diff-context | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | M7-T12 `text_primary` |
+| Class | Solarized dark | Solarized light | Modern dark | Modern light |
+| --- | --- | --- | --- | --- |
+| `plain` | `#93a1a1` | `#586e75` | `#c9d1d9` | `#24292f` |
+| `comment` | `#d33682` | `#d33682` | `#8b949e` | `#57606a` |
+| `keyword` | `#2aa198` | `#2aa198` | `#ff7b72` | `#cf222e` |
+| `string` | `#859900` | `#859900` | `#7ee787` | `#116329` |
+| `number` | `#6c71c4` | `#6c71c4` | `#79c0ff` | `#6639ba` |
+| `type` | `#268bd2` | `#268bd2` | `#56d4dd` | `#1b7c83` |
+| `function` | `#cb4b16` | `#cb4b16` | `#d29922` | `#953800` |
+| `constant` | `#b58900` | `#b58900` | `#f2cc60` | `#7d4e00` |
+| `regexp` | `#268bd2` | `#268bd2` | `#a5d6ff` | `#0550ae` |
+| `preprocessor` | `#839496` | `#657b83` | `#d2a8ff` | `#8250df` |
+| `operator` | `#93a1a1` | `#586e75` | `#ffa657` | `#5a3e1b` |
+| `error` | `#dc322f` | `#dc322f` | `#f85149` | `#b31d28` |
+| `diff_add` | `#859900` | `#859900` | `#7ee787` | `#116329` |
+| `diff_del` | `#dc322f` | `#dc322f` | `#f85149` | `#b31d28` |
+| `diff_header` | `#b58900` | `#b58900` | `#f2cc60` | `#7d4e00` |
+| `diff_hunk` | `#268bd2` | `#268bd2` | `#79c0ff` | `#6639ba` |
+| `context` | `#93a1a1` | `#586e75` | `#c9d1d9` | `#24292f` |
+
+Tree-sitter token classes (all four modes; Solarized values preserve the
+existing bridge palette exactly, modern values match modern lexical classes):
+
+| Token class | Solarized dark | Solarized light | Modern dark | Modern light |
+| --- | --- | --- | --- | --- |
+| `plain` | `#93a1a1` | `#586e75` | `#c9d1d9` | `#24292f` |
+| `comment` | `#d84d8e` | `#657b83` | `#8b949e` | `#57606a` |
+| `keyword` | `#2aa198` | `#1b6ea3` | `#ff7b72` | `#cf222e` |
+| `string` | `#859900` | `#5d7810` | `#7ee787` | `#116329` |
+| `number` | `#7d81c8` | `#7f6d10` | `#79c0ff` | `#6639ba` |
+| `type` | `#268bd2` | `#1d7e7b` | `#56d4dd` | `#1b7c83` |
+| `function` | `#d1602f` | `#cb4b16` | `#d29922` | `#953800` |
+| `variable` | `#839496` | `#073642` | `#e6edf3` | `#0a3069` |
+| `constant` | `#b58900` | `#d33682` | `#f2cc60` | `#7d4e00` |
+| `regexp` | `#66abd7` | `#6c71c4` | `#a5d6ff` | `#0550ae` |
+| `preprocessor` | `#b07bd0` | `#893267` | `#d2a8ff` | `#8250df` |
+| `meta` | `#9899cd` | `#465892` | `#bc8cff` | `#9a1b8f` |
+| `operator` | `#c0c0c0` | `#425f68` | `#ffa657` | `#5a3e1b` |
+| `error` | `#e04a45` | `#dc322f` | `#f85149` | `#b31d28` |
 
 ### Language detection and lexer scope
 
@@ -2501,9 +2570,10 @@ multi-row red blocks up to 6770 error-palette pixels).
 
 Ready class spans are cached theme-independently (14 `trich_syntax_class`
 values per line/window); rendering maps them through
-`trich_host_palette_get(dark|light)` (M7-T25 Solarized palette, no italic
-styling) so theme switches recolour cached spans with no new request or
-parse. Diff/Code rows keep their classic M7-T13 lexical colors. Unsupported
+`trich_host_palette_get_id(palette_id)` (shared registry, which keeps
+`trich_host_palette_get(dark|light)` as the Solarized compatibility API; no
+italic styling) so palette switches recolour cached spans with no new request
+or parse. Diff/Code rows keep their classic M7-T13 lexical colors. Unsupported
 languages, `--no-syntax`, pending/broken/random/oversize input, timeouts,
 bridge fallback/error and precheck-degraded lines (invalid UTF-8/C0, >4096
 bytes, >1024 display columns, >128 spans/line) keep the existing bounded
@@ -3783,8 +3853,8 @@ view uses its source path to open/reveal the parent Dir (including `@samples`).
 
 Host rendering lives in `host_markdown.c` from the service snapshot's rendered
 `lines` plus additive `markdown.spans[]`/`line_scales[]`/`links[]`/`anchors[]`/
-`code_blocks[]`: style tokens map to the existing light/dark Trich/Solarized
-palette (all `h1..h6`/`heading` tokens use the same `text_emph` emphasis color
+`code_blocks[]`: style tokens map to the active palette family/mode
+(all `h1..h6`/`heading` tokens use the same `text_emph` emphasis color
 with hierarchy carried by Trich-like glyph sizes from `line_scales[]` — h1 2.0,
 h2 1.75, h3 1.5, h4 1.25, h5 1.125, h6 1.0625 — plus spacer grid rows from the
 service; `bold` emphasis, `italic`/`strike` dim, `link` violet, inline `code`/
@@ -3918,16 +3988,19 @@ concise `Options  target: <profile|global>` header and status (no
 name/value/type/scope rows without a leading selection glyph (selection uses
 background fill), and bounded scrolling (`Up`/`Down`/`j`/`k`/`n`/`p`/`C-n`/`C-p`, `Home`/`End`,
 `Page_Down`/`Space`/`C-v`, `Page_Up`/`Backspace`/`A-v`; wheel scrolls it).
-Built-ins `core.fontSize` (int) and `core.theme.mode` (str) always show their
-current effective host values/types, alongside bounded (max 64) profile-config
+Built-ins `core.fontSize` (int), `core.theme.mode` (str, enum dark/light) and
+`core.theme.palette` (str, enum solarized/modern) always show their current
+effective host values/types, alongside bounded (max 64) profile-config
 options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
 `struct`). The scope column shows the effective source (`default`, `global`,
 `profile`, `init`) plus `*` when a lower explicit layer is shadowed; commands
 `options profile`/`options global` open the buffer targeting that layer.
 
 `Enter` or a pointer click toggles a boolean option (`true`/`false`), toggles
-`core.theme.mode` between `dark`/`light` (applying the host palette), and
-expands/collapses array/struct rows into indented pretty-printed JSON detail
+`core.theme.mode` between `dark`/`light` or `core.theme.palette` between
+`solarized`/`modern` (applying the combined host palette family/mode
+immediately with redraw and logs), and expands/collapses array/struct rows into
+indented pretty-printed JSON detail
 (bounded to 2 KiB / 24 lines with safe truncation). `t` switches the edit
 target layer between `profile` (default) and `global`; `d` deletes/resets the
 selected key in the target layer so the effective value falls back
@@ -3980,7 +4053,9 @@ oversized pending map is rejected cleanly with `options_bridge ok=0
 reason=too_large`, removing any stale bridge instead of writing partial JSON.
 On the next launch `trich-profile-config` still applies `init.mjs` options over
 persisted values. The normal bridge keys (`width`, `height`, `size_px`,
-`theme`, ...) remain unchanged; when `option_changes` owns `core.theme.mode`
+`theme`, `theme_palette`, ...) remain compatible (`theme` stays dark/light
+polarity; `theme_palette` is additive metadata); when `option_changes` owns
+`core.theme.mode` or `core.theme.palette`
 or `core.fontSize` the launcher skips the top-level profile write so global
 edits/deletes stay in their layer, and it also skips a top-level theme/size_px
 value that only echoes an inherited effective global-layer value (no profile

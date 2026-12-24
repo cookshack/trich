@@ -34,7 +34,9 @@ canonical relative-path fixtures stay unchanged.
 - `profile_store.go` / `option_schema.go` — stdlib-only versioned JSON
   profile/global store (`trich-profile-store/v1`, lock+atomic writes, safety
   bounds) and shared option schema/layer merge mirrors of
-  `bin/trich-option-schema.mjs`; parity fixtures under `fixtures/option_schema_*`
+  `bin/trich-option-schema.mjs` (including additive `core.theme.palette`
+  `solarized|modern` metadata alongside legacy `core.theme.mode`); parity
+  fixtures under `fixtures/option_schema_*`
   and tests (`profile_store_test.go`, `option_schema_test.go`) support the
   085 Node-free launcher. See `../bin/PROFILE-STORE.md`.
 - `cmd/logic-go/` + `internal/launcher/` — todo 085 stdlib-only Go launcher
