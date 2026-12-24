@@ -1,13 +1,9 @@
 # 112 — Refresh committed test-gate/bench baselines and provenance after the 034–111 test additions
 
-Status: queued: ready only in a quiet host window after the active owner-feedback
-cards (099/100/102/etc.) merge; their test additions will change live stage
-counts again.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-112-prep` has WIP `54cb149` (phase A host tier manifest refresh for 144-155 and logic stage 55, not yet merged into main); other worktrees are prunable. Lead should integrate this branch/clear its edits before starting another 112 capture; no active planner changes to bench/test-tier files.
 Priority: p1
 Area: test baseline / forward perf artifacts / provenance / coverage parity / timing docs
-Verified against: main `cc397c19d` (2026-12-24; coverage manifest refreshed at
-`89dddfcc2` for host 78/86, logic 27/60, m5 4/11 = 157 full / 109 fast, but
-active owner cards will add more tests).
+Verified against: main `386633a` (2026-12-24; 106 fixture timing/restore compatibility fixes on main; active 112 branch `agent/trich-todo-112-prep` WIP `54cb149` phase A; main includes 099/101/111/114/115/063/123 and earlier WIP 116/120/121/122/124/106/108/113)
 Touches: `bench/results/*current*.json`,
 `bench/{README.md,LATENCY.md,test-tiers.json,TEST-TIERS.md,test-tier-config.mjs,test-gate.mjs,test-gate-selftest.mjs,check-perf-provenance.mjs}`,
 `logic-go/README.md` only for current count/timing wording, optional
