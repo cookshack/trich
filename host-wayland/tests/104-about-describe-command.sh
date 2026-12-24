@@ -464,10 +464,10 @@ set -e
   cat "$ADC_DIR/small.out" "$ADC_DIR/small.err" >&2 || true
   exit 1
 }
-if grep -E '^info window_request .* op=(builtin|view-scroll|close-buffer) ' "$ADC_DIR/small.out" >/dev/null; then
+if grep -E '^info window_request .* op=(builtin|view-scroll|close-buffer|bury) ' "$ADC_DIR/small.out" >/dev/null; then
   :
 fi
-if grep -vE '^info window_request .* op=(builtin|view-scroll|close-buffer) ' "$ADC_DIR/small.out" | grep -q '^info window_request '; then
+if grep -vE '^info window_request .* op=(builtin|view-scroll|close-buffer|bury) ' "$ADC_DIR/small.out" | grep -q '^info window_request '; then
   echo "test: ADC small describe view sent unexpected request" >&2
   grep '^info window_request ' "$ADC_DIR/small.out" >&2 || true
   exit 1

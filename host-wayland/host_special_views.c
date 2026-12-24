@@ -6811,11 +6811,33 @@ void host_builtin_transition_ui(Host *h, int kind, const char *source,
 
 /* Explicit normal close: log/reset the host surface then remove the
  * persistent built-in record from the service (close-buffer semantics). */
+static int host_builtin_close_would_drop_tab(Host *h,
+                                             const char *view_id) {
+  const ServiceView *v;
+  int i;
+  int other = 0;
+
+  if (!h || !h->svc || !view_id || !view_id[0])
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_tabs <= 1 || v->n_panes <= 0)
+    return 0;
+  for (i = 0; i < v->n_panes; i++) {
+    if (v->panes[i].view && v->panes[i].view[0] &&
+        strcmp(v->panes[i].view, view_id) != 0) {
+      other = 1;
+      break;
+    }
+  }
+  return !other;
+}
+
 void host_builtin_close_ui(Host *h, int kind, const char *source,
                            const char *action) {
   char view_id[HOST_BUFFERS_VIEW_CAP] = "";
   char fields[256];
   int was_focused;
+  int drop_tab;
 
   if (!h)
     return;
@@ -6826,6 +6848,7 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
   was_focused = host_special_focused_builtin_kind(h) == kind;
   snprintf(view_id, sizeof(view_id), "%s",
            host_special_builtin_view_id(h, kind));
+  drop_tab = was_focused && host_builtin_close_would_drop_tab(h, view_id);
   if (kind == HOST_SPECIAL_VIEW_VC)
     h->vc_return_focus[0] = '\0';
   if (h->special.active && h->special.kind == kind) {
@@ -6836,9 +6859,9 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
   }
   if (view_id[0]) {
     /* Return focus to the previous ring view before removing the record so
-     * closing a builtin that replaced a tab's only view does not drop the
-     * user's underlying buffer/tab. */
-    if (was_focused)
+     * closing a builtin that is the only view in its own area tab does not
+     * drop the user's underlying buffer/tab. */
+    if (drop_tab)
       (void)host_send_window_request(h, "bury", "");
     snprintf(fields, sizeof(fields), "\"view\":\"%s\"", view_id);
     (void)host_send_window_request(h, "close-buffer", fields);
