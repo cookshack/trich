@@ -555,6 +555,7 @@ done
 }
 cat >"$M161_DIR/zero.txt" <<'SCRIPT'
 command run close tab
+key C-t
 open-dir .
 SCRIPT
 set +e
