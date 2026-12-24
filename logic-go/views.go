@@ -1982,7 +1982,20 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					}
 				} else {
 					lines := vm.viewLineCountForCols(core, rec, rect.Cols)
-					maxScroll := lines - paneRows
+					tableRows := paneRows
+					if rec.Kind == viewKindProcesses {
+						hdr := 0
+						if rec.Processes != nil {
+							hdr = processesHeaderRows(&rec.Processes.Summary)
+						} else {
+							hdr = processesHeaderRows(nil)
+						}
+						tableRows = paneRows - hdr
+						if tableRows < 1 {
+							tableRows = 1
+						}
+					}
+					maxScroll := lines - tableRows
 					if maxScroll < 0 {
 						maxScroll = 0
 					}

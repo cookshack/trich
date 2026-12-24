@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func procFixturePath(t *testing.T, name string) string {
@@ -87,8 +88,22 @@ func TestProcessesNoEnvironReadAndTrickyParse(t *testing.T) {
 	for _, it := range rows {
 		row := it.(map[string]any)
 		byPid[row["pid"].(float64)] = row
-		if _, has := row["cmdline"]; has {
-			t.Fatalf("row leaked cmdline: %v", row)
+		cmd, has := row["cmdline"].(string)
+		if !has {
+			t.Fatalf("row missing cmdline: %v", row)
+		}
+		if strings.Contains(cmd, "BRED_SECRET") || strings.Contains(cmd, "TRICH_SECRET") ||
+			strings.Contains(cmd, "cmdline-decoy") || strings.Contains(cmd, "--password=BRED") {
+			t.Fatalf("row leaked raw cmdline: %v", row)
+		}
+		if !strings.Contains(cmd, "--password=[redacted]") {
+			t.Fatalf("cmdline password value not redacted: %v", cmd)
+		}
+		if row["cmdline_truncated"] != false {
+			t.Fatalf("short fixture cmdline marked truncated: %v", row)
+		}
+		if row["user"] != "root" || row["uid"].(float64) != 0 {
+			t.Fatalf("fixture user/uid mapping: %v", row)
 		}
 	}
 	if byPid[10]["comm"] != "weird (proc) name )" {
@@ -106,11 +121,18 @@ func TestProcessesNoEnvironReadAndTrickyParse(t *testing.T) {
 	if tick["ok"] != true {
 		t.Fatalf("tick failed: %v", tick)
 	}
+	sawCmdline := false
 	for _, rel := range opened {
 		low := strings.ToLower(rel)
-		if strings.Contains(low, "environ") || strings.Contains(low, "cmdline") {
+		if strings.Contains(low, "environ") {
 			t.Fatalf("sampler opened forbidden path: %s", rel)
 		}
+		if strings.Contains(low, "cmdline") {
+			sawCmdline = true
+		}
+	}
+	if !sawCmdline {
+		t.Fatal("sampler did not read bounded cmdline")
 	}
 	if len(opened) == 0 {
 		t.Fatal("open observer saw no proc reads")
@@ -121,6 +143,7 @@ func TestProcessesNoEnvironReadAndTrickyParse(t *testing.T) {
 	frameText, _ := state["frame"].(string)
 	all += stateText + frameText + ioc.allText()
 	if strings.Contains(all, "TRICH_SECRET_SHOULD_NOT_BE_READ") ||
+		strings.Contains(all, "BRED_SECRET_SHOULD_NOT_BE_READ") ||
 		strings.Contains(all, "ENV-DECOY") || strings.Contains(all, "cmdline-decoy") {
 		t.Fatal("secret sentinel or decoy leaked into outputs")
 	}
@@ -181,6 +204,21 @@ func TestProcessesCPUDeltaAndVanish(t *testing.T) {
 		fields[i+1] = itoa64(v + int64(deltas[i]))
 	}
 	lines[0] = strings.Join(fields, " ")
+	// Per-CPU deltas: cpu0 user+10 idle+80 softirq+10; cpu1 system+5 idle+95.
+	for _, spec := range []struct {
+		line int
+		add  [8]int64
+	}{
+		{1, [8]int64{10, 0, 0, 80, 0, 0, 10, 0}},
+		{2, [8]int64{0, 0, 5, 95, 0, 0, 0, 0}},
+	} {
+		f := strings.Fields(lines[spec.line])
+		for i := 0; i < 8; i++ {
+			v, _ := parseDecimalNonNeg(f[i+1])
+			f[i+1] = itoa64(v + spec.add[i])
+		}
+		lines[spec.line] = strings.Join(f, " ")
+	}
 	os.WriteFile(sysPath, []byte(strings.Join(lines, "\n")), 0644)
 	if err := os.RemoveAll(filepath.Join(root, "17")); err != nil {
 		t.Fatal(err)
@@ -207,6 +245,20 @@ func TestProcessesCPUDeltaAndVanish(t *testing.T) {
 	if cpu["ready"] != true || cpu["user_pct"].(float64) != 10 || cpu["system_pct"].(float64) != 5 ||
 		cpu["idle_pct"].(float64) != 80 || cpu["softirq_pct"].(float64) != 5 || cpu["busy_pct"].(float64) != 20 {
 		t.Fatalf("summary cpu delta wrong: %v", cpu)
+	}
+	perCPU, _ := cpu["per_cpu"].([]any)
+	if len(perCPU) != 2 {
+		t.Fatalf("per_cpu entries missing: %v", cpu["per_cpu"])
+	}
+	c0 := perCPU[0].(map[string]any)
+	c1 := perCPU[1].(map[string]any)
+	if c0["index"].(float64) != 0 || c0["ready"] != true || c0["user_pct"].(float64) != 10 ||
+		c0["idle_pct"].(float64) != 80 || c0["softirq_pct"].(float64) != 10 || c0["busy_pct"].(float64) != 20 {
+		t.Fatalf("cpu0 delta wrong: %v", c0)
+	}
+	if c1["index"].(float64) != 1 || c1["ready"] != true || c1["system_pct"].(float64) != 5 ||
+		c1["idle_pct"].(float64) != 95 || c1["busy_pct"].(float64) != 5 {
+		t.Fatalf("cpu1 delta wrong: %v", c1)
 	}
 	// Reappearance resets baseline.
 	copyProcTree(t, filepath.Join(procFixturePath(t, "tricky"), "17"), filepath.Join(root, "17"))
@@ -583,4 +635,156 @@ func TestProcessesRestoreDefaultsClampAndUnavailable(t *testing.T) {
 		pRecovered["row_count"].(float64) != 3 {
 		t.Fatalf("proc root recovery mismatch: %v", sum)
 	}
+}
+
+func TestProcessesCmdlineRedactionAndBounds(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  []byte
+		want string
+	}{
+		{"nul-join", []byte("prog\x00--flag\x00value\x00"), "prog --flag value"},
+		{"password-eq", []byte("prog\x00--password=SENTINEL_SECRET_VALUE"), "prog --password=[redacted]"},
+		{"password-space", []byte("prog\x00--password\x00SENTINEL_VALUE\x00"), "prog --password [redacted]"},
+		{"token-eq", []byte("prog\x00--token=abc123"), "prog --token=[redacted]"},
+		{"api-key", []byte("prog\x00--api-key=abc"), "prog --api-key=[redacted]"},
+		{"env-key", []byte("API_KEY=abc"), "API_KEY=[redacted]"},
+		{"jwt", []byte("prog\x00eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456"), "prog [redacted]"},
+		{"hex", []byte("prog\x00--header\x00deadbeefcafebabe0123456789abcdef"), "prog --header [redacted]"},
+		{"base64", []byte("prog\x00QWxhZGRpbjpvcGVuIHNlc2FtZQ==\x00"), "prog [redacted]"},
+		{"url-userinfo", []byte("prog\x00https://user:SENTINEL@example.test/path"), "prog [redacted]"},
+		{"bearer", []byte("prog\x00Bearer\x00SENTINEL_TOKEN"), "prog [redacted] [redacted]"},
+		{"control-invalid", []byte("prog\x00a\x01b\xffc"), "prog a?b?c"},
+		{"empty", []byte("\x00\x00"), ""},
+	}
+	for _, tc := range cases {
+		got, truncated := redactProcCmdline(tc.raw)
+		if got != tc.want {
+			t.Fatalf("%s: got %q want %q", tc.name, got, tc.want)
+		}
+		if tc.name == "empty" {
+			if truncated {
+				t.Fatalf("empty cmdline marked truncated")
+			}
+		}
+		if strings.Contains(got, "SENTINEL") {
+			t.Fatalf("%s leaked sentinel in %q", tc.name, got)
+		}
+	}
+	// Bounded read (max+1 bytes) truncates at a UTF-8 boundary.
+	long := []byte("prog\x00" + strings.Repeat("a", 300) + "\xe2\x82\xac")
+	got, truncated := redactProcCmdline(long)
+	if !truncated || len(got) > processesMaxCmdlineBytes || !utf8.ValidString(got) {
+		t.Fatalf("long cmdline truncation: len=%d truncated=%v valid=%v", len(got), truncated, utf8.ValidString(got))
+	}
+	// Truncation boundary never splits a multi-byte rune.
+	prefix := []byte("prog\x00" + strings.Repeat("x", 252) + "\xe2\x82\xac")
+	got2, truncated2 := redactProcCmdline(prefix)
+	if !truncated2 || len(got2) > processesMaxCmdlineBytes || !utf8.ValidString(got2) {
+		t.Fatalf("utf8 boundary truncation: len=%d truncated=%v valid=%v", len(got2), truncated2, utf8.ValidString(got2))
+	}
+}
+
+func TestProcessesFullCommandDefaultToggleAndFallback(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "basic")
+	copyProcTree(t, procFixturePath(t, "basic"), root)
+	work := t.TempDir()
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	svc, ioc := newProcTestService(t, work, root, "command", "host", true)
+	defer svc.closeAsync()
+	svc.restorePath = restorePath
+	// pid1002: missing cmdline -> empty/fallback; pid1: empty cmdline -> fallback.
+	os.Remove(filepath.Join(root, "1002", "cmdline"))
+	os.WriteFile(filepath.Join(root, "1", "cmdline"), []byte("\x00\n"), 0644)
+	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	p := r["processes"].(map[string]any)
+	if p["command_mode"] != "full" {
+		t.Fatalf("default command mode not full: %v", p["command_mode"])
+	}
+	rows := p["rows"].([]any)
+	byPID := map[float64]map[string]any{}
+	for _, it := range rows {
+		row := it.(map[string]any)
+		byPID[row["pid"].(float64)] = row
+	}
+	if byPID[1002]["cmdline"] != "" || byPID[1]["cmdline"] != "" {
+		t.Fatalf("missing/empty cmdline should be empty fallback: %v / %v", byPID[1002]["cmdline"], byPID[1]["cmdline"])
+	}
+	if !strings.HasPrefix(byPID[1001]["cmdline"].(string), "proc-1001 --password=[redacted]") {
+		t.Fatalf("1001 cmdline redaction mismatch: %v", byPID[1001]["cmdline"])
+	}
+	// Surface cells reflect full command mode by default.
+	sv := r["view"].(map[string]any)["views"].([]any)[0].(map[string]any)
+	srows := sv["rows"].([]any)
+	for _, it := range srows {
+		sr := it.(map[string]any)
+		if sr["id"] == "1001:500" {
+			cells := sr["cells"].([]any)
+			if len(cells) != 16 {
+				t.Fatalf("cells count want 16 got %d", len(cells))
+			}
+			cmdCell := cells[11].(map[string]any)["text"].(string)
+			if !strings.Contains(cmdCell, "proc-1001 --password=[redacted]") {
+				t.Fatalf("default full command cell missing cmdline: %q", cmdCell)
+			}
+		}
+	}
+	seqBefore := r["seq"].(float64)
+	revBefore := p["revision"].(float64)
+	tog := procCall(t, svc, ioc, `{"v":1,"id":"tog","op":"processes","action":"toggle-command"}`)
+	if tog["ok"] != true || tog["changed"] != true || tog["command_mode"] != "comm" ||
+		tog["seq"].(float64) != seqBefore+1 || tog["revision"].(float64) != revBefore+1 {
+		t.Fatalf("toggle-command to comm mismatch: %v", tog)
+	}
+	p2 := procPayloadFromResp(t, tog)
+	sv2 := tog["view"].(map[string]any)["views"].([]any)[0].(map[string]any)
+	for _, it := range sv2["rows"].([]any) {
+		sr := it.(map[string]any)
+		if sr["id"] == "1001:500" {
+			cmdCell := sr["cells"].([]any)[11].(map[string]any)["text"].(string)
+			if cmdCell != "proc one" {
+				t.Fatalf("comm mode cell should be short comm, got %q", cmdCell)
+			}
+		}
+	}
+	// State survives tick/filter/sort/cursor/scroll.
+	for _, line := range []string{
+		`{"v":1,"id":"t1","op":"processes","action":"tick"}`,
+		`{"v":1,"id":"s1","op":"processes","action":"sort","key":"pid","direction":"asc"}`,
+		`{"v":1,"id":"f1","op":"processes","action":"filter","value":"proc"}`,
+		`{"v":1,"id":"c1","op":"processes","action":"clear-filter"}`,
+		`{"v":1,"id":"m1","op":"processes","action":"move","delta":1}`,
+		`{"v":1,"id":"sc1","op":"processes","action":"scroll","y":0}`,
+	} {
+		resp := procCall(t, svc, ioc, line)
+		pp := procPayloadFromResp(t, resp)
+		if pp["command_mode"] != "comm" {
+			t.Fatalf("command_mode lost after %s: %v", line, pp["command_mode"])
+		}
+	}
+	// No-op toggle with explicit current mode; back to full.
+	noop := procCall(t, svc, ioc, `{"v":1,"id":"n","op":"processes","action":"toggle-command","mode":"comm"}`)
+	if noop["changed"] != false || noop["no_mutation"] != true {
+		t.Fatalf("explicit same mode should no-op: %v", noop)
+	}
+	back := procCall(t, svc, ioc, `{"v":1,"id":"back","op":"processes","action":"toggle-command","mode":"full"}`)
+	if back["ok"] != true || back["changed"] != true || back["command_mode"] != "full" {
+		t.Fatalf("explicit full mode failed: %v", back)
+	}
+	// Restore saves config only (never cmdline text or command_mode).
+	save := procCall(t, svc, ioc, `{"v":1,"id":"rs","op":"restore-save"}`)
+	if save["ok"] != true {
+		t.Fatalf("restore-save failed: %v", save)
+	}
+	data, err := os.ReadFile(restorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if strings.Contains(text, "command_mode") || strings.Contains(text, "cmdline") ||
+		strings.Contains(text, "proc-1001") || strings.Contains(text, "[redacted]") ||
+		strings.Contains(text, "BRED_SECRET") || strings.Contains(text, "TRICH_SECRET") {
+		t.Fatalf("restore leaked cmdline/display state: %s", text)
+	}
+	_ = p2
 }

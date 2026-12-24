@@ -443,9 +443,7 @@ func processesFilteredSorted(st *processesState) []processesRow {
 	for _, r := range st.Rows {
 		if filter != "" {
 			match := false
-			if strings.Contains(strings.ToLower(r.Comm), lower) ||
-				strings.Contains(strings.ToLower(r.Cmdline), lower) ||
-				strings.Contains(strings.ToLower(r.User), lower) {
+			if strings.Contains(strings.ToLower(r.Comm), lower) {
 				match = true
 			}
 			if !match {
@@ -1090,6 +1088,21 @@ func validProcUserName(s string) bool {
 	return true
 }
 
+func validProcNameChars(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func procSensitiveKey(key string) bool {
 	k := strings.ToLower(strings.TrimSpace(key))
 	k = strings.TrimLeft(k, "-")
@@ -1155,6 +1168,9 @@ func procValueLooksSecret(val string) (redacted bool) {
 		}
 	}
 	// Base64/high-entropy token.
+	if len(v) >= 16 && strings.HasSuffix(v, "=") && isProcTokenChars(v) {
+		return true
+	}
 	if len(v) >= 20 && isProcTokenChars(v) {
 		var hasUpper, hasLower, hasDigit bool
 		counts := [256]int{}
@@ -1178,7 +1194,7 @@ func procValueLooksSecret(val string) (redacted bool) {
 					entropy -= p * math.Log2(p)
 				}
 			}
-			if entropy >= 3.4 {
+			if entropy >= 3.0 {
 				return true
 			}
 		}
@@ -1243,12 +1259,20 @@ func redactProcCmdline(data []byte) (string, bool) {
 		if eq := strings.IndexByte(arg, '='); eq > 0 {
 			key := arg[:eq]
 			val := arg[eq+1:]
-			if procSensitiveKey(key) || procValueLooksSecret(val) {
-				out = append(out, key+"=[redacted]")
-			} else {
-				out = append(out, arg)
+			keyLike := validProcNameChars(key)
+			if keyLike && len(key) >= 16 && strings.ContainsAny(key, "abcdefghijklmnopqrstuvwxyz") &&
+				strings.ContainsAny(key, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") &&
+				!strings.ContainsAny(key, "-_") {
+				keyLike = false
 			}
-			continue
+			if keyLike {
+				if procSensitiveKey(key) || (val != "" && procValueLooksSecret(val)) {
+					out = append(out, key+"=[redacted]")
+				} else {
+					out = append(out, arg)
+				}
+				continue
+			}
 		}
 		if procSensitiveKey(arg) {
 			if strings.HasPrefix(arg, "-") {

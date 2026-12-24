@@ -8,7 +8,8 @@
 // correctness, large fixture windowed bounds/caps, role/capability/redaction
 // over stdio+socket (host/socket/off), background sampler lifecycle,
 // restore config + transactional validation, secret non-leak, and a strace
-// assertion that no /environ or /cmdline path is ever opened.
+// assertion that no /environ path is ever opened (bounded/redacted /cmdline
+// is allowed).
 
 import { spawn, spawnSync } from 'node:child_process'
 import Fs from 'node:fs'
@@ -501,13 +502,23 @@ function checkRowShape(r, proc) {
   check(typeof r.rss_bytes === 'number' && r.rss_bytes >= 0, 'row rss_bytes')
   check(typeof r.mem_pct === 'number' && r.mem_pct >= 0, 'row mem_pct')
   check(typeof r.threads === 'number' && typeof r.starttime === 'number', 'row threads/starttime')
+  check(typeof r.user === 'string' && r.user.length > 0 && typeof r.uid === 'number', 'row user/uid')
+  check(typeof r.pr === 'number' && typeof r.ni === 'number', 'row pr/ni')
+  check(typeof r.virt_bytes === 'number' && r.virt_bytes >= 0 &&
+        typeof r.shr_bytes === 'number' && r.shr_bytes >= 0, 'row virt/shr bytes')
+  check(typeof r.time_ticks === 'number' && r.time_ticks >= 0, 'row time_ticks')
+  check(typeof r.cmdline === 'string' && typeof r.cmdline_truncated === 'boolean',
+        'row cmdline fields missing')
+  check(!r.cmdline.includes(SENTINEL) && !r.cmdline.includes('ENV-DECOY') &&
+        !r.cmdline.includes('cmdline-decoy') && !r.cmdline.includes('--password=BRED') &&
+        !r.cmdline.includes('--password=TRICH'),
+        'row leaked raw cmdline/secret: ' + r.cmdline)
   check(r.trich && typeof r.trich === 'object' && !Array.isArray(r.trich), 'row trich object missing')
   check([ 'service', 'host', 'container', 'agent', 'other' ].includes(r.trich.kind),
         'row trich.kind invalid: ' + r.trich.kind)
   for (const key of [ 'profile', 'context', 'container', 'session' ])
     if (Object.hasOwn(r.trich, key))
       check(typeof r.trich[ key ] === 'string' && r.trich[ key ].length > 0, 'row trich.' + key + ' type')
-  check(!Object.hasOwn(r, 'cmdline'), 'row must not contain cmdline in v1')
   const expectedMem = proc.summary.memory.total_bytes > 0
     ? round2(100 * r.rss_bytes / proc.summary.memory.total_bytes)
     : 0
@@ -533,7 +544,9 @@ function checkProcessInvariants(sv, proc, paneRows) {
   check(proc.rows.length <= 256, 'window rows exceed 256')
   if (N > proc.row_start) {
     const avail = N - proc.row_start
-    const limit = Math.max(0, (paneRows || sv.viewport.rows) + 8)
+    const headerRows = 6 + Math.max(1, (proc.summary.cpu.per_cpu || []).length)
+    const tableRows = Math.max(1, (paneRows || sv.viewport.rows) - headerRows)
+    const limit = Math.max(0, tableRows + 8)
     const ideal = Math.min(avail, limit)
     const W = Math.min(ideal, 256)
 
@@ -551,9 +564,12 @@ function checkProcessInvariants(sv, proc, paneRows) {
     check(sr.kind === 'process' && typeof sr.text === 'string' && Array.isArray(sr.cells),
           'surface process row shape')
     check(sr.row === proc.row_start + i, 'surface row index global mismatch')
-    check(sr.cells.length === 12, 'row cells count')
+    check(sr.cells.length === 16, 'row cells count')
     check(sr.cells[ 0 ].text === String(proc.rows[ i ].pid) && sr.cells[ 0 ].x === 0,
           'row pid cell x/text mismatch')
+    const cmdText = proc.command_mode === 'full' && proc.rows[ i ].cmdline
+      ? proc.rows[ i ].cmdline : proc.rows[ i ].comm
+    check(sr.cells[ 11 ].text === cmdText, 'row command cell mode text mismatch')
   }
   for (const r of proc.rows)
     checkRowShape(r, proc)
@@ -610,6 +626,9 @@ async function testBasicManual(work) {
           'summary state ok')
     check(proc.summary.sampled_at === 0 && proc.summary.sample === 0 && proc.summary.interval_ms === 1000,
           'summary sample clock/index')
+    check(proc.summary.clock_time === '00:00:00' && proc.summary.users === 1,
+          'summary procps clock/users mismatch')
+    check(proc.command_mode === 'full', 'default command_mode should be full')
     check(proc.summary.uptime_seconds === 100.5, 'uptime_seconds mismatch')
     check(JSON.stringify(proc.summary.loadavg) === JSON.stringify([ 0.25, 0.5, 0.75 ]), 'loadavg mismatch')
     check(proc.summary.memory.total_bytes === 4194304000 &&
@@ -617,7 +636,8 @@ async function testBasicManual(work) {
           proc.summary.memory.available_bytes === 2097152000 &&
           proc.summary.memory.used_bytes === 2097152000 &&
           proc.summary.memory.buffers_bytes === 104857600 &&
-          proc.summary.memory.cached_bytes === 524288000, 'memory summary mismatch')
+          proc.summary.memory.cached_bytes === 524288000 &&
+          proc.summary.memory.buff_cache_bytes === 629145600, 'memory summary mismatch')
     check(proc.summary.swap.total_bytes === 104857600 && proc.summary.swap.free_bytes === 52428800 &&
           proc.summary.swap.used_bytes === 52428800, 'swap summary mismatch')
     check(proc.summary.tasks.total === 3 && proc.summary.tasks.running === 1 &&
@@ -638,8 +658,14 @@ async function testBasicManual(work) {
     check(pageSize > 0, 'page_size_bytes missing')
     check(proc.summary.cpu.count === 2 && proc.summary.cpu.ready === false, 'first sample CPU summary should be not-ready')
     check(proc.summary.cpu.busy_pct === 0, 'first sample busy_pct zero')
-    check(proc.columns.length === 12 && proc.columns.map(c => c.key).join(',') ===
-          'pid,ppid,comm,state,cpu_pct,rss_bytes,mem_pct,threads,profile,context,kind,ref',
+    check(Array.isArray(proc.summary.cpu.per_cpu) && proc.summary.cpu.per_cpu.length === 2 &&
+          proc.summary.cpu.per_cpu[ 0 ].index === 0 && proc.summary.cpu.per_cpu[ 1 ].index === 1 &&
+          proc.summary.cpu.per_cpu.every(c => c.ready === false && c.user_pct === 0),
+          'first sample per-cpu summary mismatch')
+    check(proc.columns.length === 16 && proc.columns.map(c => c.key).join(',') ===
+          'pid,user,pr,ni,virt_bytes,rss_bytes,shr_bytes,state,cpu_pct,mem_pct,time,comm,profile,context,kind,ref' &&
+          proc.columns.map(c => c.title).join(',') ===
+          'PID,USER,PR,NI,VIRT,RES,SHR,S,%CPU,%MEM,TIME+,COMMAND,PROFILE,CTX,KIND,REF',
           'columns mismatch')
     check(proc.row_count === 3 && proc.filtered_count === 3 && proc.rows.length === 3 &&
           proc.row_start === 0, 'basic row counts')
@@ -654,13 +680,22 @@ async function testBasicManual(work) {
 
     check(map[ '1:100' ].comm === 'init' && map[ '1:100' ].ppid === 0 && map[ '1:100' ].threads === 1 &&
           map[ '1:100' ].rss_bytes === 1 * pageSize && map[ '1:100' ].cpu_pct === 0 &&
-          map[ '1:100' ].cpu_pct_ready === false, 'pid1 row mismatch')
+          map[ '1:100' ].cpu_pct_ready === false && map[ '1:100' ].user === 'root' &&
+          map[ '1:100' ].uid === 0 && map[ '1:100' ].pr === 20 && map[ '1:100' ].ni === 0 &&
+          map[ '1:100' ].virt_bytes === 256 * pageSize && map[ '1:100' ].shr_bytes === 128 * pageSize &&
+          map[ '1:100' ].time_ticks === 15 && map[ '1:100' ].cmdline === 'proc-1 --password=[redacted]',
+          'pid1 row mismatch')
     check(map[ '1001:500' ].comm === 'proc one' && map[ '1001:500' ].ppid === 1 &&
           map[ '1001:500' ].rss_bytes === 256 * pageSize &&
-          map[ '1001:500' ].cpu_pct_ready === false && map[ '1001:500' ].threads === 2,
+          map[ '1001:500' ].cpu_pct_ready === false && map[ '1001:500' ].threads === 2 &&
+          map[ '1001:500' ].virt_bytes === 1024 * pageSize &&
+          map[ '1001:500' ].shr_bytes === 128 * pageSize &&
+          map[ '1001:500' ].time_ticks === 150 &&
+          map[ '1001:500' ].cmdline === 'proc-1001 --password=[redacted]',
           'pid1001 row mismatch')
     check(map[ '1002:600' ].comm === 'worker' && map[ '1002:600' ].state === 'R' &&
-          map[ '1002:600' ].rss_bytes === 128 * pageSize, 'pid1002 row mismatch')
+          map[ '1002:600' ].rss_bytes === 128 * pageSize && map[ '1002:600' ].time_ticks === 25 &&
+          map[ '1002:600' ].cmdline === 'proc-1002 --password=[redacted]', 'pid1002 row mismatch')
     for (const row of proc.rows)
       check(JSON.stringify(row.trich) === JSON.stringify({ kind: 'other' }),
             'unknown pid must fall back to stable other: ' + JSON.stringify(row.trich))
@@ -679,9 +714,11 @@ async function testBasicManual(work) {
           'canonical state/frame leaked process data')
     trace('basic', 'top', {
       created: r.created, view_id: r.view_id, focus: r.focus, pane: r.pane,
-      summary: proc.summary, columns: proc.columns,
-      rows: proc.rows.map(x => [ x.id, x.pid, x.ppid, x.comm, x.state, x.cpu_pct, x.cpu_pct_ready,
-                                 x.rss_bytes, x.mem_pct, x.threads, x.starttime, x.trich ]),
+      summary: proc.summary, columns: proc.columns, command_mode: proc.command_mode,
+      rows: proc.rows.map(x => [ x.id, x.pid, x.ppid, x.user, x.uid, x.pr, x.ni, x.comm,
+                                 x.state, x.cpu_pct, x.cpu_pct_ready, x.virt_bytes, x.rss_bytes,
+                                 x.shr_bytes, x.mem_pct, x.threads, x.time_ticks, x.starttime,
+                                 x.cmdline, x.cmdline_truncated, x.trich ]),
       row_start: proc.row_start, row_count: proc.row_count, filtered_count: proc.filtered_count,
       revision: proc.revision, sort: proc.sort, filter: proc.filter,
       cursor: proc.cursor, selection: proc.selection, window: proc.window,
@@ -949,6 +986,18 @@ async function testTrickyManual(work) {
     mutateProcTicks(root, 10, 25, 7)
     mutateProcTicks(root, 12, 6, 1)
     mutateCpuStat(root, 10, 0, 5, 80, 0, 0, 5, 0)
+    {
+      const statPath = Path.join(root, 'stat')
+      const lines = Fs.readFileSync(statPath, 'utf8').split('\n')
+      for (const [ idx, deltas ] of [ [ 1, [ 10, 0, 0, 80, 0, 0, 10, 0 ] ],
+                                      [ 2, [ 0, 0, 5, 95, 0, 0, 0, 0 ] ] ]) {
+        const fields = lines[ idx ].trim().split(/\s+/)
+        for (let i = 0; i < 8; i++)
+          fields[ i + 1 ] = String(Number(fields[ i + 1 ]) + deltas[ i ])
+        lines[ idx ] = fields.join(' ')
+      }
+      Fs.writeFileSync(statPath, lines.join('\n'))
+    }
     Fs.rmSync(Path.join(root, '17'), { recursive: true })
 
     r = await s.request('processes', { action: 'tick' })
@@ -975,6 +1024,16 @@ async function testTrickyManual(work) {
           proc.summary.cpu.irq_pct === 0 && proc.summary.cpu.softirq_pct === 5 &&
           proc.summary.cpu.steal_pct === 0 && proc.summary.cpu.busy_pct === 20,
           'summary CPU delta percentages: ' + JSON.stringify(proc.summary.cpu))
+    check(proc.summary.cpu.per_cpu.length === 2 &&
+          proc.summary.cpu.per_cpu[ 0 ].ready === true &&
+          proc.summary.cpu.per_cpu[ 0 ].user_pct === 10 &&
+          proc.summary.cpu.per_cpu[ 0 ].idle_pct === 80 &&
+          proc.summary.cpu.per_cpu[ 0 ].softirq_pct === 10 &&
+          proc.summary.cpu.per_cpu[ 1 ].ready === true &&
+          proc.summary.cpu.per_cpu[ 1 ].system_pct === 5 &&
+          proc.summary.cpu.per_cpu[ 1 ].idle_pct === 95 &&
+          proc.summary.cpu.per_cpu[ 1 ].busy_pct === 5,
+          'per-CPU delta percentages: ' + JSON.stringify(proc.summary.cpu.per_cpu))
     check(proc.summary.tasks.total === 3 && proc.summary.tasks.running === 0 &&
           proc.summary.tasks.sleeping === 2 && proc.summary.tasks.zombie === 1, 'tick1 tasks')
     trace('tricky', 'tick1', {
@@ -1156,29 +1215,29 @@ async function testLargeWindows(work) {
           proc.summary.tasks.total === 1024, 'large fixture summary')
     check(proc.row_count === 1024 && proc.filtered_count === 1024 && sv.line_count === 1024,
           'large counts')
-    check(proc.rows.length === 30, 'large initial window rows (viewport 22 + overscan 8)')
-    check(proc.window.start_row === 0 && proc.window.row_count === 30 &&
+    check(proc.rows.length === 22, 'large initial window rows (table 14 + overscan 8)')
+    check(proc.window.start_row === 0 && proc.window.row_count === 22 &&
           proc.window.truncated === false, 'large initial window metadata')
-    check(proc.rows[ 0 ].id === '1000:1500' && proc.rows[ 29 ].id === '1029:1529',
+    check(proc.rows[ 0 ].id === '1000:1500' && proc.rows[ 21 ].id === '1021:1521',
           'large initial sorted ids')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
     check(!JSON.stringify(r).includes(SENTINEL), 'large sentinel leak')
 
     r = await s.request('processes', { action: 'scroll', y: 500 })
     ;({ sv, proc } = payloadOfResponse(r))
-    check(proc.row_start === 500 && proc.window.start_row === 500 && proc.rows.length === 30 &&
+    check(proc.row_start === 500 && proc.window.start_row === 500 && proc.rows.length === 22 &&
           proc.rows[ 0 ].id === '1500:2000' && r.scroll.y === 500, 'large scroll y=500 window')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
 
     r = await s.request('processes', { action: 'scroll', y: 2000 })
     ;({ sv, proc } = payloadOfResponse(r))
-    check(r.scroll.y === 1002 && proc.row_start === 1002 && proc.rows.length === 22 &&
-          proc.rows[ 0 ].id === '2002:2502', 'large scroll clamp to max')
+    check(r.scroll.y === 1010 && proc.row_start === 1010 && proc.rows.length === 14 &&
+          proc.rows[ 0 ].id === '2010:2510', 'large scroll clamp to max')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
 
     r = await s.request('processes', { action: 'scroll', y: 0 })
     ;({ proc } = payloadOfResponse(r))
-    check(proc.row_start === 0 && proc.rows.length === 30, 'large scroll back to 0')
+    check(proc.row_start === 0 && proc.rows.length === 22, 'large scroll back to 0')
 
     // Window cap 256 with truncated true at a tall viewport (rows=300).
     r = await s.request('apply', { event: [ 'resize', 80, 300 ] })
@@ -1508,7 +1567,8 @@ async function testOffModeAndRestore(work) {
 
       check(!savedText.includes(SENTINEL), 'restore file sentinel leak')
       for (const key of [ 'summary', 'columns', 'revision', 'scan', 'tasks', 'sampled_at',
-                          'window', 'cpu_pct', 'rss_bytes', 'comm' ])
+                          'window', 'cpu_pct', 'rss_bytes', 'comm', 'cmdline', 'cmdline_truncated',
+                          'command_mode', 'user', 'virt_bytes', 'shr_bytes', 'time_ticks' ])
         check(!savedText.includes('"' + key + '"'), 'restore file persisted live process payload key ' + key)
       check(!savedText.includes('proc one') && !savedText.includes('worker'), 'restore file leaked comm')
     }
@@ -1705,7 +1765,8 @@ async function testRestoreScrollLiveAndStale(work) {
 
   check(paneScroll && paneScroll.y === 5, 'scroll restore saved pane scroll')
   for (const key of [ 'summary', 'columns', 'revision', 'scan', 'tasks', 'sampled_at',
-                      'sample', 'window', 'cpu_pct', 'rss_bytes', 'comm', 'row_count' ])
+                      'sample', 'window', 'cpu_pct', 'rss_bytes', 'comm', 'row_count',
+                      'cmdline', 'cmdline_truncated', 'command_mode', 'user', 'virt_bytes' ])
     check(!savedText.includes('"' + key + '"'), 'scroll restore persisted live payload key ' + key)
   check(!savedText.includes('"rows":['), 'scroll restore persisted process rows array')
   check(!savedText.includes(SENTINEL), 'scroll restore leaked sentinel')
@@ -1725,7 +1786,7 @@ async function testRestoreScrollLiveAndStale(work) {
 
       check(proc.summary.state === 'ok' && proc.summary.sample === 0 && proc.summary.sampled_at === 0,
             'scroll restore manual immediate sample')
-      check(proc.row_count === 60 && proc.row_start === 5 && proc.rows.length === 30,
+      check(proc.row_count === 60 && proc.row_start === 5 && proc.rows.length === 22,
             'scroll restore pane scroll window: ' + proc.row_start)
       check(proc.filter === 'proc-1' && proc.sort.key === 'pid' && proc.sort.direction === 'asc',
             'scroll restore config')
@@ -1808,7 +1869,7 @@ async function testRestoreScrollLiveAndStale(work) {
             proc.row_count === 60, 'restore null processes defaults')
       const ps = findPaneScroll(r.view.layout.root, pv.id)
 
-      check(ps && ps.y === 38, 'restore pane scroll clamp to row_count - viewport: ' + JSON.stringify(ps))
+      check(ps && ps.y === 46, 'restore pane scroll clamp to row_count - table rows: ' + JSON.stringify(ps))
     }
     finally {
       await s.close()
@@ -1937,6 +1998,125 @@ async function testLiveLifecycle(work) {
   }
 }
 
+async function testCmdlineToggle(work) {
+  const root = copyFixture('basic', work)
+  // Long/truncated + secret patterns drive bounded/redacted cmdline tests.
+  Fs.writeFileSync(Path.join(root, '1001', 'cmdline'),
+    'proc-1001\u0000--token=SENTINEL_TOKEN_VALUE\u0000--password\u0000' +
+    'SENTINEL_PASSWORD_VALUE\u0000https://user:SENTINEL_URL_PASS@example.test/path\u0000' +
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF1234567890\u0000' +
+    'x'.repeat(300))
+  Fs.writeFileSync(Path.join(root, '1002', 'cmdline'),
+    'proc-1002\u0000--flag\u0000value\u0000abcdef1234567890abcdef1234567890\u0000')
+  Fs.rmSync(Path.join(root, '1', 'cmdline'))
+  const s = new StdioSession(stdioArgs(work, root), 'cmdline-toggle')
+
+  try {
+    await helloEdit(s)
+    let r = await s.request('top')
+    let { sv, proc } = payloadOfResponse(r)
+    const map = rowMap(proc)
+
+    check(proc.command_mode === 'full', 'initial command_mode full')
+    check(map[ '1:100' ].cmdline === '', 'missing cmdline falls back empty')
+    check(map[ '1001:500' ].cmdline_truncated === true &&
+          map[ '1001:500' ].cmdline.length <= 256 &&
+          map[ '1001:500' ].cmdline.startsWith('proc-1001 --token=[redacted] --password [redacted]'),
+          'long/redacted cmdline mismatch: ' + map[ '1001:500' ].cmdline)
+    check(map[ '1002:600' ].cmdline === 'proc-1002 --flag value [redacted]' &&
+          map[ '1002:600' ].cmdline_truncated === false,
+          'redaction/fixture cmdline mismatch: ' + map[ '1002:600' ].cmdline)
+    const text = jsonNoSecrets(r, 'cmdline top response')
+
+    for (const leak of [ 'SENTINEL_TOKEN_VALUE', 'SENTINEL_PASSWORD_VALUE',
+                         'SENTINEL_URL_PASS', 'eyJhbGci', 'abcdef1234567890' ])
+      check(!text.includes(leak), 'cmdline response leaked raw value ' + leak)
+    let svCell = sv.rows.find(x => x.id === '1002:600').cells[ 11 ].text
+
+    check(svCell === 'proc-1002 --flag value [redacted]', 'full command cell mismatch: ' + svCell)
+    const rev0 = proc.revision
+    const seq0 = r.seq
+    r = await s.request('processes', { action: 'toggle-command' })
+    check(r.ok === true && r.changed === true && r.command_mode === 'comm' &&
+          r.seq === seq0 + 1, 'toggle-command to comm mismatch: ' + JSON.stringify(r).slice(0, 200))
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(proc.revision === rev0 + 1 && proc.command_mode === 'comm', 'toggle revision/mode')
+    svCell = sv.rows.find(x => x.id === '1002:600').cells[ 11 ].text
+    check(svCell === 'worker', 'comm mode should show short comm: ' + svCell)
+    // State survives sample/config/cursor/scroll operations.
+    for (const [op, req] of [
+      [ 'refresh', { action: 'refresh' } ],
+      [ 'tick', { action: 'tick' } ],
+      [ 'sort', { action: 'sort', key: 'pid', direction: 'asc' } ],
+      [ 'filter', { action: 'filter', value: 'proc' } ],
+      [ 'clear', { action: 'clear-filter' } ],
+      [ 'move', { action: 'move', delta: 1 } ],
+      [ 'scroll', { action: 'scroll', y: 0 } ],
+    ]) {
+      r = await s.request('processes', req)
+      check(r.ok === true, 'cmdline mode preservation ' + op + ' failed')
+      if (payloadOfResponse(r).proc.command_mode !== 'comm')
+        fail('command_mode lost after ' + op)
+    }
+    r = await s.request('processes', { action: 'toggle-command', mode: 'comm' })
+    check(r.ok === true && r.changed === false && r.no_mutation === true,
+          'same-mode toggle no-op')
+    r = await s.request('processes', { action: 'toggle-command', mode: 'bogus' })
+    check(r.ok === false && r.code === 'invalid_request' && r.no_mutation === true,
+          'invalid toggle mode rejected')
+    r = await s.request('processes', { action: 'toggle-command', mode: 'full' })
+    check(r.ok === true && r.changed === true && r.command_mode === 'full',
+          'explicit full mode toggle')
+    const state = await s.request('state')
+    check(!(state.state || '').includes('SENTINEL') &&
+          !(state.frame || '').includes('proc-1002') &&
+          !JSON.stringify(state).includes('SENTINEL'),
+          'canonical state leaked cmdline/process data')
+    // Restore is config-only; restored views resume default full mode.
+    const restorePath = Path.join(work, 'restore.json')
+    const s2 = new StdioSession(stdioArgs(work, root,
+      [ '--role', 'command', '--restore-file', restorePath ]), 'cmdline-restore')
+
+    try {
+      await s2.request('hello', { protocol: 'trich-context', protocol_version: 1,
+                                  role: 'command', capabilities: [ 'processes' ] })
+      await s2.request('top')
+      await s2.request('processes', { action: 'toggle-command', mode: 'comm' })
+      const save = await s2.request('restore-save')
+
+      check(save.ok === true, 'cmdline restore-save failed')
+      const savedText = Fs.readFileSync(restorePath, 'utf8')
+
+      for (const leak of [ 'SENTINEL', 'SENTINEL_TOKEN', 'SENTINEL_URL',
+                           'proc-1001', '--token', '[redacted]', 'cmdline', 'command_mode' ])
+        check(!savedText.includes(leak), 'cmdline restore leaked ' + leak)
+    }
+    finally {
+      await s2.close()
+    }
+    const s3 = new StdioSession(stdioArgs(work, root,
+      [ '--role', 'command', '--restore-file', restorePath ]), 'cmdline-restore-load')
+
+    try {
+      await s3.request('hello', { protocol: 'trich-context', protocol_version: 1,
+                                  role: 'command', capabilities: [ 'processes' ] })
+      const v = await s3.request('view')
+      const rp = v.view.views.find(x => x.kind === 'processes').processes
+
+      check(rp.command_mode === 'full', 'restored command_mode should default full')
+      check(rp.rows.every(x => x.cmdline_truncated === false ||
+            x.cmdline.length <= 256), 'restored bounded cmdline')
+    }
+    finally {
+      await s3.close()
+    }
+    check(!s.stderr.includes('SENTINEL'), 'cmdline stderr leaked sentinel')
+  }
+  finally {
+    await s.close()
+  }
+}
+
 async function testAttributionOverlay(work) {
   const attrRoot = copyAttributionFixture(work, 'attrib-meta')
   const procRoot = Path.join(fixturesDir, 'attribution')
@@ -1949,9 +2129,9 @@ async function testAttributionOverlay(work) {
     check(r.ok === true && r.created === true, 'attribution top failed')
     const { sv, proc } = payloadOfResponse(r)
 
-    check(proc.columns.length === 12 &&
+    check(proc.columns.length === 16 &&
           proc.columns.map(c => c.key).join(',') ===
-          'pid,ppid,comm,state,cpu_pct,rss_bytes,mem_pct,threads,profile,context,kind,ref',
+          'pid,user,pr,ni,virt_bytes,rss_bytes,shr_bytes,state,cpu_pct,mem_pct,time,comm,profile,context,kind,ref',
           'attribution columns mismatch')
     check(proc.row_count === 9 && proc.filtered_count === 9, 'attribution row count')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
@@ -1983,10 +2163,10 @@ async function testAttributionOverlay(work) {
       }
       const cells = sv.rows.find(x => x.id === id).cells
 
-      check(cells[ 8 ].text === (row.trich.profile || '') &&
-            cells[ 9 ].text === (row.trich.context || '') &&
-            cells[ 10 ].text === row.trich.kind &&
-            cells[ 11 ].text === (row.trich.session || row.trich.container || ''),
+      check(cells[ 12 ].text === (row.trich.profile || '') &&
+            cells[ 13 ].text === (row.trich.context || '') &&
+            cells[ 14 ].text === row.trich.kind &&
+            cells[ 15 ].text === (row.trich.session || row.trich.container || ''),
             'row ' + id + ' attribution cells mismatch')
     }
     const attrs = proc.summary.attribution
@@ -2268,13 +2448,17 @@ async function testStraceNoEnviron(work) {
   check(res.status === 0, 'strace run failed: ' + (res.stderr || '').slice(0, 200))
   const traceText = Fs.readFileSync(log, 'utf8')
 
+  let sawCmdline = false;
   for (const line of traceText.split('\n')) {
-    if (!line.includes(root + '/'))
-      continue
-    check(!line.includes('/environ'), 'sampler opened environ: ' + line.slice(0, 200))
-    check(!line.includes('/cmdline'), 'sampler opened cmdline: ' + line.slice(0, 200))
-    check(!line.includes('/fd/') && !line.includes('/mem'), 'sampler read forbidden proc path: ' + line.slice(0, 200))
+    check(!line.includes('/environ') && !line.includes('"environ"'),
+          'sampler opened environ: ' + line.slice(0, 200))
+    if (line.includes('/cmdline') || line.includes('"cmdline"'))
+      sawCmdline = true
+    if (line.includes(root + '/'))
+      check(!line.includes('/fd/') && !line.includes('/mem'),
+            'sampler read forbidden proc path: ' + line.slice(0, 200))
   }
+  check(sawCmdline, 'sampler never opened bounded /cmdline path')
 }
 
 async function main() {
@@ -2282,6 +2466,7 @@ async function main() {
 
   await testBasicManual(Path.join(work, 'basic-work'))
   await testTrickyManual(Path.join(work, 'tricky-work'))
+  await testCmdlineToggle(Path.join(work, 'cmdline-work'))
   await testTopPlacement(Path.join(work, 'place-work'))
   await testLargeWindows(Path.join(work, 'large-work'))
   await testReadOnlySTDIO(Path.join(work, 'ro-work'))
