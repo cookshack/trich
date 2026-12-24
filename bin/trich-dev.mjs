@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url'
 
 const DEFAULT_STATUSES = [ 'proposed', 'ready', 'active', 'blocked', 'done', 'cut' ]
 const REQUIRED_CARD_STATUSES = new Set([ 'ready', 'active', 'blocked' ])
-const TASK_ID_RE = /^M\d+-T\d+$/
+const TASK_ID_RE = /^M\d+-T\d+(?:\/[A-Za-z0-9._-]+)?$/
+const TASK_MILESTONE_RE = /^(M\d+)-T\d+/
+const TODO_ROW_ID_RE = /^todo (\d+)$/
+const TODO_QUEUE_STATUSES = new Set([ 'queued' ])
 const MILESTONE_ID_RE = /^M\d+$/
 const SCHEMA = 'trich-dev-status/v0'
 const WATCH_SCHEMA = 'trich-dev-watch/v1'
@@ -200,6 +203,7 @@ function makeState(root) {
       found: false,
       statuses: new Set(DEFAULT_STATUSES),
       milestones: new Map(),
+      sectionMilestones: new Set(),
       taskRows: [],
       rowsById: new Map()
     },
@@ -341,6 +345,10 @@ function parseLedger(state) {
 
     if (/^#{1,6}\s+/.test(line)) {
       heading = line.replace(/^#{1,6}\s+/, '').trim()
+      const headingMilestone = heading.match(/^(M\d+)\b/)
+
+      if (headingMilestone && MILESTONE_ID_RE.test(headingMilestone[1]))
+        ledger.sectionMilestones.add(headingMilestone[1])
       i++
       continue
     }
@@ -361,12 +369,58 @@ function parseLedger(state) {
   }
 
   for (const row of ledger.taskRows) {
-    const milestone = row.id.split('-')[0]
+    if (row.externalTodo) {
+      validateTodoRow(state, row)
+      continue
+    }
 
-    if (ledger.milestones.size > 0 && !ledger.milestones.has(milestone))
+    const milestoneMatch = row.id.match(TASK_MILESTONE_RE)
+    const milestone = milestoneMatch ? milestoneMatch[1] : row.id.split('-')[0]
+
+    if (ledger.milestones.size > 0 &&
+        !ledger.milestones.has(milestone) &&
+        !ledger.sectionMilestones.has(milestone))
       addError(state, 'LEDGER.md', row.line,
         'task ' + row.id + ' references unknown milestone ' + milestone)
   }
+}
+
+function validateTodoRow(state, row) {
+  const match = row.id.match(TODO_ROW_ID_RE)
+
+  if (!match)
+    return
+
+  const todoDir = path.join(state.root, 'todo')
+  const num = match[1]
+
+  if (!fs.existsSync(todoDir) || !fs.statSync(todoDir).isDirectory()) {
+    addError(state, 'LEDGER.md', row.line,
+      'todo row ' + row.id + ' has no todo/ card directory')
+    return
+  }
+
+  let entries = []
+
+  try {
+    entries = fs.readdirSync(todoDir, { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.startsWith(num + '-') &&
+        entry.name.endsWith('.md'))
+      .map(entry => entry.name)
+      .sort()
+  }
+  catch (err) {
+    addError(state, 'LEDGER.md', row.line,
+      'todo row ' + row.id + ' cannot list todo/: ' + err.message)
+    return
+  }
+
+  if (entries.length === 0)
+    addError(state, 'LEDGER.md', row.line,
+      'todo row ' + row.id + ' references no card under todo/' + num + '-*.md')
+  else if (entries.length > 1)
+    addError(state, 'LEDGER.md', row.line,
+      'todo row ' + row.id + ' matches multiple cards: ' + entries.join(', '))
 }
 
 function parseLedgerTable(state, block, heading, seenTaskIds) {
@@ -473,11 +527,15 @@ function parseLedgerTable(state, block, heading, seenTaskIds) {
       addError(state, 'LEDGER.md', entry.line, 'task row has an empty ID')
       continue
     }
-    if (!TASK_ID_RE.test(id))
+
+    const externalTodo = TODO_ROW_ID_RE.test(id)
+
+    if (!externalTodo && !TASK_ID_RE.test(id))
       addError(state, 'LEDGER.md', entry.line, 'malformed task ID "' + id + '"')
     if (!status)
       addError(state, 'LEDGER.md', entry.line, 'task ' + id + ' has an empty status')
-    else if (!ledger.statuses.has(status))
+    else if (!ledger.statuses.has(status) &&
+             !(externalTodo && TODO_QUEUE_STATUSES.has(status)))
       addError(state, 'LEDGER.md', entry.line,
         'task ' + id + ' has unknown status "' + status + '"')
     if (!owner)
@@ -502,7 +560,8 @@ function parseLedgerTable(state, block, heading, seenTaskIds) {
       gate,
       line: entry.line,
       heading,
-      taskCard: null
+      taskCard: null,
+      externalTodo
     }
 
     ledger.taskRows.push(row)

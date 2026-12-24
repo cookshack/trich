@@ -254,6 +254,94 @@ grep -qF -- 'check: ok' "$TMP/status-check.txt" ||
   fail "status --check regression"
 pass "human output, counts, --hide-stale, status --check"
 
+write_check_root() {
+  dir=$1
+  mkdir -p "$dir/tasks" "$dir/todo"
+  cat >"$dir/todo/048-demo.md" <<'EOF'
+# 048 demo queue card
+
+Status: queued
+Owner: lead
+EOF
+  cat >"$dir/LEDGER.md" <<'EOF'
+Statuses: `proposed`, `ready`, `active`, `blocked`, `done`, `cut`.
+
+## Milestones
+
+| Milestone | Goal | Gate |
+| --- | --- | --- |
+| M0 Baseline | goal | gate |
+
+## M0 tasks
+
+| ID | Status | Owner | Task | Gate / evidence |
+| --- | --- | --- | --- | --- |
+| M0-T1 | done | agent | base task | gate |
+| M0-T2/service | done | agent | subtask | gate |
+
+## M8 recorded path
+
+| ID | Status | Owner | Task | Gate / evidence |
+| --- | --- | --- | --- | --- |
+| M8-T1 | done | agent | section milestone task | gate |
+| todo 048 | queued | — | queue reference | `todo/048-demo.md` |
+EOF
+}
+
+CHECK_OK_ROOT="$TMP/check-ok"
+write_check_root "$CHECK_OK_ROOT"
+"$CLI" status --check --root "$CHECK_OK_ROOT" >"$TMP/check-ok.txt" 2>"$TMP/check-ok.err" \
+  || { cat "$TMP/check-ok.txt" "$TMP/check-ok.err" >&2; fail "valid ledger fixture rejected"; }
+grep -qF -- 'check: ok' "$TMP/check-ok.txt" \
+  || fail "valid ledger fixture did not report check: ok"
+[ ! -s "$TMP/check-ok.err" ] || fail "valid ledger fixture wrote stderr"
+pass "ledger check accepts subtask IDs, section milestones, todo references"
+
+check_bad_ledger() {
+  label=$1
+  id=$2
+  status=$3
+  want=$4
+  dir="$TMP/check-bad-$label"
+  mkdir -p "$dir/tasks" "$dir/todo"
+  cat >"$dir/todo/048-demo.md" <<'EOF'
+# 048 demo queue card
+
+Status: queued
+Owner: lead
+EOF
+  cat >"$dir/LEDGER.md" <<EOF
+Statuses: \`proposed\`, \`ready\`, \`active\`, \`blocked\`, \`done\`, \`cut\`.
+
+## Milestones
+
+| Milestone | Goal | Gate |
+| --- | --- | --- |
+| M0 Baseline | goal | gate |
+
+## M0 tasks
+
+| ID | Status | Owner | Task | Gate / evidence |
+| --- | --- | --- | --- | --- |
+| M0-T1 | done | agent | base task | gate |
+| $id | $status | agent | bad row | gate |
+EOF
+  set +e
+  "$CLI" status --check --root "$dir" >"$TMP/check-bad-$label.txt" \
+    2>"$TMP/check-bad-$label.err"
+  BadRC=$?
+  set -e
+  [ "$BadRC" -eq 1 ] || fail "bad ledger fixture ($label) exit $BadRC (want 1)"
+  grep -qF -- "$want" "$TMP/check-bad-$label.txt" \
+    || { cat "$TMP/check-bad-$label.txt" >&2; fail "bad ledger fixture ($label) missing: $want"; }
+}
+
+check_bad_ledger malformed-id 'M0-T9/bad id' done 'malformed task ID "M0-T9/bad id"'
+check_bad_ledger unknown-status 'M0-T3' mystery 'unknown status "mystery"'
+check_bad_ledger unknown-milestone 'M9-T1' done 'references unknown milestone M9'
+check_bad_ledger missing-todo 'todo 999' queued 'references no card under todo/999-*.md'
+pass "ledger check still rejects malformed IDs, statuses, milestones, todo refs"
+
 node - <<'EOF'
 import Fs from 'node:fs'
 import Path from 'node:path'
