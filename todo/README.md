@@ -1022,7 +1022,7 @@ to startup Dir, cwd-relative ops, open-file replacement); old
 *Updated 2026-12-24 per investigator feedback: shared-file breadth is not a hard conflict.*
 
 - **Priority order = launch order, not a global barrier.** When a worker slot
-  (2-3 max total) is free, launch the highest-priority eligible `ready` card
+  (4 max total) is free, launch the highest-priority eligible `ready` card
   first, then fill remaining slots with other ready cards whose **production
   code files are disjoint**. A broad top-priority card (e.g. 070/118) must
   not leave slots idle while disjoint cards can run.
