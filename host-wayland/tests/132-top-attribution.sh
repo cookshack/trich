@@ -333,9 +333,10 @@ check(differ(chordCpuStep, chordCpu2Step), 'attribution s p toggle did not chang
 check(stepFile(chordMem2Step) && stepFile(chordCpu2Step), 'chord step PPM files missing')
 const opened = readPpm(Path.join(stepDir, stepFile(openedStep)))
 const rowH = 20
-const headerInk = count(opened, 0, 20, opened.w, 20 + 2 * rowH,
+const headerRows = 8
+const headerInk = count(opened, 0, 20, opened.w, 20 + headerRows * rowH,
   (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
-const tableInk = count(opened, 0, 20 + 2 * rowH, opened.w, opened.h - 20,
+const tableInk = count(opened, 0, 20 + headerRows * rowH, opened.w, opened.h - 20,
   (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
 check(headerInk > 400, 'attribution summary/column header ink missing: ' + headerInk)
 check(tableInk > 800, 'attribution table row ink missing: ' + tableInk)

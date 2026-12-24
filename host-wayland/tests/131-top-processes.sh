@@ -62,11 +62,11 @@ top-select 5
 top-filter proc-101
 top-clear-filter
 command run top sort mem
-click active 1 10
+click active 7 2
 command run top filter
 text proc-101
 key Enter
-click active 4 5
+click active 10 5
 top-clear-filter
 scroll 5
 command run top next
@@ -255,6 +255,8 @@ check(procViews.length > 0, 'no service_processes view logs')
 const okView = procViews.find(l => /available=1 /.test(l) && /state=ok /.test(l))
 check(okView, 'no ok processes view')
 check(/rows=\d+ /.test(okView) && !/rows=0 /.test(okView), 'process view has no rows: ' + okView)
+check(/command_mode=full /.test(okView) && /users=1 /.test(okView) && /cpus=2 /.test(okView),
+  'process view missing procps summary/command-mode fields: ' + okView)
 check(!/proc-\d/.test(okView), 'comm leaked into service_processes log: ' + okView)
 check(main.some(l => /active_kind=processes .*active_title="top"/.test(l)),
   'processes surface not active after top')
@@ -273,7 +275,7 @@ check(main.some(l => /host_prompt_result kind=top-filter action=submit ok=1 resp
 check(main.some(l => /host_processes action=move source=(command|direct)/.test(l)), 'move action missing')
 check(main.some(l => /host_processes action=refresh source=(command|direct)/.test(l)), 'refresh action missing')
 check(main.some(l => /host_processes action=tick source=script/.test(l)), 'tick action missing')
-check(main.some(l => /host_processes_click kind=header column=ppid hit=1/.test(l)), 'header click missing')
+check(main.some(l => /host_processes_click kind=header column=pid hit=1/.test(l)), 'header click missing')
 check(main.some(l => /host_processes_click kind=row row=\d+ hit=1/.test(l)), 'row click missing')
 check(main.some(l => /host_processes_click kind=row .*row=2 /.test(l)) ||
   main.some(l => /host_processes_click kind=row row=2 hit=1/.test(l)), 'row click index missing')
@@ -348,8 +350,10 @@ check(stepFiles.length >= 28, 'missing step PPMs ' + stepFiles.length)
 // step 2 = top opened (after command list step 1)
 const opened = readPpm(Path.join(stepDir, 'step-02.ppm'))
 const rowH = 20
-const headerInk = count(opened, 0, 25, opened.w, 25 + 2 * rowH, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
-const tableInk = count(opened, 0, 25 + 2 * rowH, opened.w, opened.h - 20, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
+// Procps multi-line summary (2 CPUs => 7 summary lines) + column header row.
+const headerRows = 8
+const headerInk = count(opened, 0, 25, opened.w, 25 + headerRows * rowH, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
+const tableInk = count(opened, 0, 25 + headerRows * rowH, opened.w, opened.h - 20, (r, g, b) => !isBg(r, g, b) && !isSel(r, g, b))
 const selFill = count(opened, 0, 25, opened.w, opened.h - 20, isSel)
 check(headerInk > 400, 'summary/column header ink missing: ' + headerInk)
 check(tableInk > 600, 'process table row ink missing: ' + tableInk)
@@ -367,7 +371,7 @@ const moveStep = findStepNum('command=top-move 3')
 const filterStep = findStepNum('command=top-filter')
 const clearStep = findStepNum('command=top-clear-filter')
 const sortStep = findStepNum('top sort mem')
-const headerClickStep = findStepNum('command=click active 1 10')
+const headerClickStep = findStepNum('command=click active 7 2')
 const clear2Step = findStepNum('command=top-clear-filter', filterStep)
 const scrollStep = findStepNum('command=scroll 5')
 const beforeScroll = scrollStep - 1
@@ -1190,7 +1194,7 @@ function findPane(node) {
   return null
 }
 const pane = findPane(saved.layout.root)
-check(pane && pane.scroll && pane.scroll.y === 5, 'restore pane scroll mismatch: ' + JSON.stringify(pane && pane.scroll))
+check(pane && pane.scroll && pane.scroll.y === 6, 'restore pane scroll mismatch: ' + JSON.stringify(pane && pane.scroll))
 for (const key of [ 'summary', 'columns', 'revision', 'scan', 'tasks', 'sampled_at', 'sample', 'window',
                     'cpu_pct', 'rss_bytes', 'comm', 'row_count' ])
   check(!text.includes('"' + key + '"'), 'restore persisted live process field ' + key)
@@ -1207,7 +1211,7 @@ const reattachLines = Fs.readFileSync(Path.join(dir, 'reattach.out'), 'utf8').sp
 check(configLines.some(l => /active_kind=processes .*active_title="top"/.test(l)),
       'config host did not activate top')
 check(reattachLines.some(l => /service_layout .*active_kind=processes .*active_title="top"/.test(l) &&
-      /scroll_y=5 /.test(l)), 'reattach host did not show top scroll=5')
+      /scroll_y=6 /.test(l)), 'reattach host did not show top scroll=6')
 check(reattachLines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*row_count=80 .*cursor=10 .*sort_key=pid .*sort_dir=asc filter_set=1/.test(l)),
       'reattach host did not show restored config')
 for (const f of [ 'config.out', 'config.err', 'reattach.out', 'reattach.err', 'save.out', 'save.err', 'svc.out', 'svc.err' ]) {
@@ -1245,7 +1249,7 @@ function fail(m) { console.error('test: top restore restart ' + m); process.exit
 function check(c, m) { if (!c) fail(m) }
 const lines = Fs.readFileSync(Path.join(dir, 'restored.out'), 'utf8').split('\n')
 check(lines.some(l => /service_layout .*active_kind=processes .*active_title="top"/.test(l) &&
-      /scroll_y=5 /.test(l)), 'restarted host did not reopen top tab with scroll=5')
+      /scroll_y=6 /.test(l)), 'restarted host did not reopen top tab with scroll=6')
 check(lines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*revision=1 .*filtered_count=80 .*cursor=10 .*sort_key=pid .*sort_dir=asc filter_set=1/.test(l)),
       'restarted host did not show restored config + fresh sample')
 check(lines.some(l => /service_processes view=view-[0-9]+ available=1 .*state=ok .*rows=\d+ .*row_count=80/.test(l)),
