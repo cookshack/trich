@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: About link to global declarative config (`${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`); 035/100/101/106/111/116/127/070 merged baselines; active 064 WIP `14dde0e`; no active 108 worker
 Priority: p2
 Area: host About locations / path links / profile+global init config
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches: `host-wayland/{host_special_views.c,host_internal.h if a
 path field/host option is needed,host_commands.c if path resolution/script
 hook is shared,README.md,tests/104-about-describe-command.sh,new focused

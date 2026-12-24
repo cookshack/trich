@@ -3,7 +3,7 @@
 Status: queued: ready (owner direction 2026-12-24) — unify duplicate UI/tree-sitter palettes, accessible modern dark/light family keeping Solarized default/aliases, extend `--theme`/commands/script/Options with palette+light/dark switching; 063/111/106/114/115/116/120/121/125/127/070 merged baselines; active 064 WIP `14dde0e`; no active 124 worker
 Priority: p1
 Area: host palette/theme system / syntax palette unification / Options+command UI / CLI+script / profile option / tests+docs
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches:
 `host-wayland/{host_render.c,host_internal.h,wayland-host.c,host_commands.c,host_special_views.c,host_assist.c,host_input.c,host_prompts.c,host_vc.c,host_processes.c,host_markdown.c,host_platform.c,README.md,TEST-COVERAGE.md,tests/*.sh}`;
 `syntax/{host_bridge.c,host_bridge.h,host_bridge_check.sh,engine/host_bridge_test.c,engine/acceptance_test.c,palette/*,README.md}`;

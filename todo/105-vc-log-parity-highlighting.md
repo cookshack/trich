@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: VC log/one-line parity, all commits, search keys, highlighting; 039/069/111/106/070 merged baselines; active 064 WIP `14dde0e`; no active 105 worker
 Priority: p1
 Area: VC/Git log service + host VC log view / highlighting / command keymap
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches: `logic-go/{vc.go,service.go,PROTOCOL.md,*_test.go,vc-check.mjs}`;
 `host-wayland/{host_vc.c,host_commands.c,host_input.c,host_special_views.c,service-client.c,service-client.h,host_render.c,README.md,tests/138-vc.sh,new focused vc log tests}`.
 No mutations/commit/push/pull actions (remain read-only per 039) and no

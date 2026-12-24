@@ -4,7 +4,7 @@ Status: queued: ready — owner feedback 2026-12-24: touchpad scroll stuck at to
 Priority: p1
 Area: host pointer touchpad/axis async scroll pipeline / boundary clamp /
 frame-sent unstick / tests
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches: `host-wayland/{host_input.c,wayland-host.c,
 host_render.c if redraw scheduling helper,host_internal.h if helper/state
 field,README.md,tests/082-m8-touch-scroll.sh,tests/070-m7-touch.sh,

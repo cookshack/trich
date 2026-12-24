@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: highlight current pane's top border like Bred's nb0 bar; 099/101/106/111/116/120/121/125/127/070 merged baselines; active 064 WIP `14dde0e`; no active 117 worker
 Priority: p1
 Area: host pane chrome / active-pane focus highlight / dark+light renderer
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches: `host-wayland/{host_render.c,host_internal.h if a
 palette field/geometry helper is added,wayland-host.c if palette changes,
 README.md,tests/073-m7-commands.sh,tests/075-m7-theme.sh,new focused PPM/

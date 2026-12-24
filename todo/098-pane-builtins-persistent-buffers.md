@@ -3,7 +3,7 @@
 Status: queued: ready (service slice) — owner feedback 2026-12-24; service-owned persistent view/buffer model and protocol/restore contract for built-in pane-filling surfaces; host flows split to 118 (blocked on this contract); 111/106/102/112/070 merged; active 064 WIP `14dde0e`; no active 098 worker
 Priority: p1
 Area: layout / buffers / Go service view+ring/restore model
-Verified against: main `42a7704` (2026-12-25; includes 070 merged `b628c8d..42a7704`, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
+Verified against: main `ec9ea09` (2026-12-25; includes 070 merged `b628c8d..42a7704` + ec9ea09 112/070 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 WIP `14dde0e`)
 Touches: `logic-go/{views.go,view_ops.go,service.go,restore.go,
 PROTOCOL.md,*_test.go,*check.mjs,test.sh}`; additive
 `agent-cli/` docs/demos only if new buffer/ring ops become public.
