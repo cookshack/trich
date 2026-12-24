@@ -1,15 +1,9 @@
 # 107 — Incremental search exits on non-search keys/commands like Trich (e.g. `C-f` ends isearch and moves forward)
 
-Status: queued: ready — owner feedback 2026-12-24: exiting isearch should
-work like Trich; for example pressing `C-f` while isearch is active should end
-isearch and run `forward` in the buffer.
+Status: queued: ready — owner feedback 2026-12-24: isearch exits on non-search keys/commands like Trich (`C-f` ends isearch and moves forward); 099/101/106/111/116/120/121/125/127 merged baselines; active 064/070; no active 107 worker
 Priority: p1
 Area: editor incremental search / prompt key dispatch / keymap parity
-Verified against: main `38b6342ef` (2026-12-24; `logic-go/core.go`
-`handlePromptKey` currently routes `C-f`/arrows/Home/End/C-u/C-w to
-prompt-cursor editing while `PromptKind=="search"`; `editor-keymap-check.mjs`
-asserts search prompt cursor editing; Electron `js/bred.mjs initSearch`
-intercepts only search-mapped keys and falls back to regular Em)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `logic-go/{core.go,editkeys.go,editops.go if needed,PROTOCOL.md,README.md,*_test.go,editor-keymap-check.mjs,test.sh}`;
 `host-wayland/{host_input.c,host_render.c if status/settle needs
 adjustment,README.md,tests/010-core-host.sh,test-keys.sh,affected tests}`;
@@ -18,27 +12,7 @@ canonical search-forward expectations intentionally change (avoid changing the
 existing scenario/canonical v0 output; add separate focused coverage). No
 service/protocol schema changes unless an additive search effect is needed;
 no launcher/opt/bench changes, no `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with active **111**
-(069 is merged; 107 owns core.go/editkeys/editops search state and host
-isearch key dispatch; 111 owns restore/service/socket; PROTOCOL/test.sh/README
-test numbering doc-only) or merged **101** (`f160d4391`) unless host_render status/settle
-needs edits — split required there (101 owns Man draw/palette; 107 owns
-isearch status if any). **Split required (not hard)** with merged **099** (`14e3bfa26`)
-(host_input.c top key/process handling; 107 owns isearch exit key dispatch)
-and **111** docs/test.sh. Queued **098/103/105/106/108/109/110/115/116/117/
-118/119** touch shared PROTOCOL/test.sh or host_input/render files in
-different functions/sections; assign named function/hunk ownership or
-serialize. **Doc-only coordination:** README/PROTOCOL/test.sh/editor keymap
-docs/test numbering; lead integrates docs. **Parallel-safe with:** active
-**111** (production disjoint; docs/test.sh doc-only), active **099/101** when
-107 stays within core/editkeys and host isearch key dispatch named-split/does
-not need host_render; queued **098** (logic core/editkeys vs service view/ring
-handlers; PROTOCOL/test numbering doc-only), **114** (samples/tests096/142
-disjoint production; docs only), **119** if host_input is named-split (107 owns
-isearch/key dispatch; 119 owns axis/scroll). Preserve search match/point/
-cancel semantics, canonical `.state`/`.frame`/`.trace` fixtures for existing
-`search-forward`, prompt/overlay precedence, redaction, and no buffer mutation
-from search itself. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** owns top/processes/options host_input/commands/render/tests sections and active **070** WIP symbol-index/LSP/service.go symbol handler (host UX polish later) — 107 owns core/editkeys/editops search state and host isearch key dispatch in `host_input.c`/optional render status: split named host_input/render/service.go hunks or serialize; PROTOCOL/test.sh/README docs only. **Split required (named sections):** **103/105** VC keys in `host_input.c` (107 owns isearch key dispatch; VC cards own VC keys); **104** render/status hints; **108** host_input/commands About hook; **109** pointer/PRIMARY input; **110** Assist input; **117** render status if needed; **118** persistent special input/commands; **119** touchpad axis/scroll in `host_input.c` (107 owns key/isearch dispatch; 119 owns axis/scroll queue/pump); **122** tab-bar render/commands; **124** host_input/render theme/options sections; **098** logic service views/ring production disjoint (PROTOCOL/test docs only). Merged **099/101/106/111/116/120/121/125/127** preserve existing keymap/search/palette/current-dir/modeline/tab/display behavior. **Doc-only coordination:** README/PROTOCOL/test.sh/editor keymap docs/test numbering; lead integrates docs. **Parallel-safe with:** **098** (logic core/editkeys vs service views/ring; PROTOCOL/test docs only), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **117** if no `host_render` hunk is needed, **108** host special_views/commands vs 107 host_input/core (disjoint production), **119** if host_input split; otherwise named splits/avoid. Preserve search match/point/cancel semantics, existing `search-forward` canonical fixtures, prompt/overlay precedence, redaction, and no buffer mutation from search itself. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

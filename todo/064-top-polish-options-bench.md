@@ -1,15 +1,15 @@
 # 064 — `top` polish, options/opt integration, bench and full regression gate
 
-Status: queued: in-flight branch observed at base — branch `agent/trich-todo-064` at `939c964` has no WIP commits yet (likely worker launched from pre-112-phase-B base; avoid duplicate launch/edits; lead integrate/rebase onto current main `b5797be`).
+Status: queued: in-flight branch `agent/trich-todo-064` at base `939c964` (no WIP commits observed yet); 060-063/099/120 merged; avoid duplicate launch; lead rebase/integrate on main `0e582ec`
 Priority: p2
 Area: options/opt / UI polish / bench / docs / regression
-Verified against: main `b5797be` (2026-12-25; 112 phase B merged; 064 branch `agent/trich-todo-064` at base `939c964` no WIP yet)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `logic-go/` (option plumbing if needed, checks); `
 host-wayland/` (columns/sort presets/filter history/keymap/options overlay/
 render/tests/README); `bench/` results/docs and perf checks;
 `bin/` option schema/README only if new opt keys need schema/
 defaults; docs.
-Conflicts: **Hard deps:** 060-063 (blocked; can start after 060 for options/polish if disjoint; destructive actions not required). **Hard file conflicts:** logic-go/host files serialize with active 059/036 and queued cards; launcher/opt serialize with any launcher card and the profiles opt schema; bench docs/results add with 082/086/091/093 baseline; preserve 058 security/visibility and 063 action policy. **Doc-only coordination:** README/test numbering. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none (060-063/099/120 merged; 064 keeps remaining options/polish/bench/full-gate work). **Hard file conflicts:** active **070** broader symbol/workspace UX/bench polish (WIP currently logic symbol/LSP files) and active **064** own option/bench/proc UI areas; split named sections with live 103/104/105/107/108/109/110/113/117/119/122/124 on shared host_processes/commands/input/render/special_views/README/tests and with 098/070 on shared logic/protocol/bench docs — 064 owns top/processes/options/columns/polish/bench sections; others own their feature sections; serialize if unresolved. **Split required:** live 098 owns view/ring/restore handlers in `service.go`; 064 option plumbing/checks use named hunks or serialize; 113 test runner production files disjoint (README/timing docs only); 124 option schema/palette UI splits `bin`/host options/theme hunks or serialize. **Doc-only coordination:** README/PROTOCOL/PROCESSES/test.sh/test numbering/timing/bench docs; lead integrates docs. **Parallel-safe with:** 113 (production runner files disjoint; timing/bench docs only), 098 (logic service views/ring vs 064 options/checks with named split), 117 (pane chrome vs 064 top/processes/options render sections named split or avoid), host cards avoiding 064's production files. Preserve 058/062/063 security/visibility/no-environ/no-persist/no-log/safe-actions policy, 075 path-attempt policy, 112 quiet capture, 124 option/palette coordination, 127 per-pane modelines, active 103/104/105/107/108/109/110/113/117/119/122/124 current-dir/tab contracts. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

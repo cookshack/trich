@@ -1,46 +1,14 @@
 # 104 — Remove visible key-hint/legend text from host UI (VC log footer first)
 
-Status: queued: ready — owner feedback 2026-12-24: VC log/footer is telling
-the owner what keys do; remove that everywhere in the visible UI.
+Status: queued: ready — owner feedback 2026-12-24: remove visible key-hint/legend text (VC log footer first); 100/101/106/111/116/120/121/125/127 merged baselines; active 064/070; no active 104 worker
 Priority: p1
 Area: host UI clean display / headers, footers, overlays, Assist
-Verified against: main `782c9d443` (2026-12-24; host VC view, symbol overlays,
-buffers/options/search/assist status strings present; 069 merged `ccb8c9c89`)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_vc.c,host_render.c,host_prompts.c,host_assist.c,host_special_views.c,host_internal.h,README.md,tests/138-vc.sh,tests/136-goto-picker.sh,tests/141-symbol-ux.sh,tests/129-code-mounts.sh,tests/095-buffers-modehelp.sh,tests/062-m6-session-attention.sh,test-headless.sh}`;
 other host tests asserting visible status/header/footer strings as affected.
 No logic-go/service/protocol/launcher/bench behavior changes (keep logs and
 key behavior intact; only visible text/geometry changes).
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with active
-**099** (099 top sort/process commands/input/tests131-132; 104 host hint/legend
-display files incl host_vc/render/prompts/assist/special_views, tests062/095/
-129/136/138/141/test-headless; disjoint production/tests except README doc-
-only) or active **111** (logic restore/service only; 104 host-only).
-**Split required (not hard)** where shared large host files overlap queued
-cards by different sections: merged **101** (`f160d4391`) owns Man heading draw/palette in
-`host_render.c`/`host_internal.h` — 104 owns visible key-hint/legend/header/
-footer removal hunks; assign named split or serialize. Queued **103/105** own
-VC diff/log logic/view/key actions in `host_vc.c`/commands/input/tests138 —
-104 owns hint/footer text/geometry removal; named split or serialize.
-Queued **107** owns isearch exit/search status in host_input/render; split if
-render/status overlaps. **108** owns About global config link in
-host_special_views; split render/special-view hunks. **109** owns pointer/
-PRIMARY clipboard/prompt paste; split prompt/test hunks. **110** owns Assist
-pinned footer/link geometry; 104 owns hint text removal in assist; named split
-or serialize. **115** owns symbol `A-g` command table/tests141; only shared
-test141 hunk/test numbering doc-only (production disjoint). **116** owns Dir
-rows/header in host_render/commands/input; split host_render hunks. **117**
-owns pane top-bar chrome in host_render/internal; split palette/draw hunks.
-**118** owns built-in persistent buffer lifecycle/special-view render/routing;
-split named hunks or serialize. **119** owns touchpad scroll host_input/
-trich-host; production disjoint from 104 except README. **Doc-only
-coordination:** README/PROTOCOL/test numbering/PPM baselines/test hunk merges;
-lead integrates docs. **Parallel-safe with:** merged **099** (`14e3bfa26`), active **111**,
-queued **114** (samples/tests096/142 disjoint production), **115** (production
-host_commands/input/tests141/136/099 vs 104; test141 hunk/doc coordination
-only). Preserve all key bindings, prompt/overlay semantics, palette/geometry,
-redaction/non-leak, and y/n lowercase choice buttons (card 100 merged; emphasized
-`y`/`n`/`c` letters are button labels, not a hint line). Do not edit
-`LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** owns top/processes/options host_processes/commands/input/render/tests sections and active **070** broader host UX polish (WIP currently logic symbol files) overlap shared host files; 104 owns visible key-hint/legend/header/footer text removal in `host_vc.c`/`host_render.c`/`host_prompts.c`/`host_assist.c`/`host_special_views.c`/`host_internal.h`/tests — named function/hunk split with 064/070 or serialize. **Split required (named hunks):** **103/105** VC view/keys vs 104 hint/footer text; **107** isearch render/status; **108** About link in `host_special_views.c`; **109** prompt paste/tests; **110** Assist pinned footer/link geometry; **117** pane chrome; **118** persistent special-view lifecycle; **119** host_input/wayland (production disjoint except README); **122** tab-bar draw; **124** palette/theme/options sections. Merged baselines **099/100/101/106/111/116/120/121/125/127** preserve key bindings, y/n button labels (not hints), prompt/overlay semantics, palette/geometry, current-dir/modeline layouts, and tests. **Doc-only coordination:** README/PROTOCOL/test numbering/PPM baselines/test hunk merges/test-headless coordinator; lead integrates docs. **Parallel-safe with:** **098** (logic-only service production files disjoint), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **124** logic/syntax/option fixtures only with schema/fixture coordination; host cards avoiding 104's production files or with named splits. Preserve all key bindings, prompt/overlay semantics, palette/geometry, redaction/non-leak, and y/n lowercase choice buttons. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

@@ -1,40 +1,14 @@
 # 105 — VC log parity: full `vc log` vs `vc log one-line`, all commits, search/keys, and syntax highlighting
 
-Status: queued: ready — owner feedback 2026-12-24: native only has one compact
-`vc log` (capped at 20) and `C-x v l` is bound to it; missing Trich's full vs
-one-line commands, all-commit log, highlighting, and log navigation/actions.
+Status: queued: ready — owner feedback 2026-12-24: VC log/one-line parity, all commits, search keys, highlighting; 039/069/111/106 merged baselines; active 064/070; no active 105 worker
 Priority: p1
 Area: VC/Git log service + host VC log view / highlighting / command keymap
-Verified against: main `782c9d443` (2026-12-24; 039 merged `7feddfecd`;
-`logic-go/vc.go` `vcRunLog` limit default 20/max 100; host `host_vc.c` renders
-plain commit rows; 069 merged `ccb8c9c89`)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `logic-go/{vc.go,service.go,PROTOCOL.md,*_test.go,vc-check.mjs}`;
 `host-wayland/{host_vc.c,host_commands.c,host_input.c,host_special_views.c,service-client.c,service-client.h,host_render.c,README.md,tests/138-vc.sh,new focused vc log tests}`.
 No mutations/commit/push/pull actions (remain read-only per 039) and no
 launcher/opt/bench changes. No `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none (039 merged; 069 merged `ccb8c9c89`).
-**Hard file conflicts:** queued **103** owns VC equal/diff/commit-step
-handlers and host `host_vc.c`/commands/input/service-client/tests138 — 105
-owns VC log full/one-line/highlight/search/commit-open in the same VC service
-and host VC view/keys: true same-area conflict; serialize 103 and 105 or assign
-explicit named function ownership across both (unlikely clean). **Split
-required (not hard)** with active **111** (restore/startup handlers in
-`service.go`/`PROTOCOL.md`/`test.sh` vs 105 VC log handlers — named split,
-docs/test numbering doc-only). Active **101** owns Man heading draw/palette in
-`host_render.c`/`host_internal.h`; 105 owns VC log highlight render if in
-host_render — named split or serialize. Active **099** owns top sort/process
-keys in `host_commands.c`/`host_input.c`; 105 owns VC log keys — split or
-serialize. Queued **104** edits `host_vc.c`/tests138 key-hint/footer text; 105
-owns VC log content/highlighting/keys — split named sections or serialize.
-Queued **098/106/107/108/109/110/115/116/117/118/119** touch shared
-service/host files in different functions; assign named splits or serialize.
-**Doc-only coordination:** README/PROTOCOL/test.sh/test numbering/138-vc;
-lead integrates docs. **Parallel-safe with:** queued **114** (samples/tests096/
-142 disjoint) and **119** if 105 avoids host_input/wayland scroll sections
-(otherwise split); 099 (merged `14e3bfa26`)/101/111 require named file splits above. Preserve
-075 path attempts, read-only/no-mutation/no-seq/no-restore, argv-only git/
-filtered env/bounds/timeout/cancel, and redaction/non-leak. Do not edit
-`LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none (039 `7feddfecd` and 069 `ccb8c9c89`; 111 `751437f74`; 106 `3674d3a`). **Hard file conflicts:** queued **103** owns VC equal/diff/commit-step handlers and host `host_vc.c`/commands/input/service-client/tests138 — 105 owns VC log full/one-line/highlight/search/commit-open in the same VC service and host VC view/keys: true same-area conflict; serialize 103/105 (or explicit named function split only if lead assigns). Active **070** edits `service.go` symbol handler/symbol files — 105 owns VC log handlers: split `service.go` named hunk or serialize. Active **064** owns top/processes/options host_processes/commands/input/render/tests sections — 105 owns VC log content/highlight/keys in host_vc/commands/input/render/tests138: named function/hunk split or serialize. **Split required (named sections):** live **098** view/ring handlers in `service.go`/PROTOCOL; **107** isearch key dispatch in `host_input.c`; **108/109/110/117/118/119/122/124** shared host commands/input/render/special_views/README/tests — named function/hunk ownership or serialize; merged **101/106/111/116/120/121/125/127** baselines preserve Man palette/current-dir/modeline/tab/display behavior. **Doc-only coordination:** README/PROTOCOL/test.sh/test numbering/138-vc hunks; lead integrates docs. **Parallel-safe with:** **113** (test runner files disjoint; docs/timing coordination with 064/070 bench docs), **098** with named `service.go` handler split, **119** with named host_input/wayland scroll split, **117** if host_render highlight hunks are named-split; otherwise otherwise named splits/avoid 105's production files. Preserve 075 path attempts, read-only/no-mutation/no-seq/no-restore, argv-only git/filtered env/bounds/timeout/cancel, and redaction/non-leak. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

@@ -1,43 +1,16 @@
 # 098 — Logic-go persistent buffer/view model for pane-filling built-in surfaces (About, Options, Samples, Man, Buffers, Describe, Messages, VC, top)
 
-Status: queued: ready (service slice) — owner feedback 2026-12-24; service-owned
-persistent view/buffer model and protocol/restore contract for built-in
-pane-filling surfaces, using `top` (processes view) as the reference. Host
-special-view promotion/UI flows are split to card **118** (blocked on this
-contract) so this logic-only slice can run beside host cards.
+Status: queued: ready (service slice) — owner feedback 2026-12-24; service-owned persistent view/buffer model and protocol/restore contract for built-in pane-filling surfaces; host flows split to 118 (blocked on this contract); 111/106/102/112 merged; active 064/070; no active 098 worker
 Priority: p1
 Area: layout / buffers / Go service view+ring/restore model
-Verified against: main `fb2d95e1c` (2026-12-24; 069 LSP merged `ccb8c9c89`;
-100 merged `84662644a`; 102 merged `759f9d19c`; 099/101/111 active; 060/061/
-062/067/068/076 merged; top processes view and host special views present)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `logic-go/{views.go,view_ops.go,service.go,restore.go,
 PROTOCOL.md,*_test.go,*check.mjs,test.sh}`; additive
 `agent-cli/` docs/demos only if new buffer/ring ops become public.
 **Does not touch host-wayland** (host flows/tests are card 118). No launcher/
 profile/container/bench behavior changes and no `LEDGER.md`/`STATUS.md`/
 `DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none isolated to this
-slice; **split required** where same logic-go files are active/queued:
-- active **111** owns restore load/validation/salvage/startup handlers in
-  `restore.go`/`service.go`/`socket.go`; 098 owns new view-kind records, ring/
-  MRU/switch/bury/layout handlers/fields and additive restore encoding for
-  built-ins. Lead assigns these function/hunk ranges or waits for 111.
-- queued **103/105** own VC diff/log request handlers and `vc.go`; 098 owns
-  view-kind/ring handlers and built-in view records. Split `service.go`/
-  `PROTOCOL.md` hunks or serialize.
-- queued **106** owns per-buffer cwd fields/path resolution across views/dir/
-  save/restore; 098 owns persistent built-in view identity/ring/restore model.
-  Split `views.go`/`view_ops.go`/`service.go`/`restore.go` hunks or serialize.
-- queued **107** owns core/editkeys search state; production files disjoint
-  from 098 (only README/PROTOCOL/test.sh/test numbering coordination).
-**Doc-only coordination:** README/PROTOCOL/test.sh/*check.mjs/test numbering
-and canonical fixture updates; lead integrates doc hunks.
-**Parallel-safe with (disjoint production files):** merged **099** (`14e3bfa26`) and **101**
-(host-only); queued host-only **104, 108, 109, 110, 114, 115, 117** and
-samples/content cards; **118** is the dependent host follow-up, not parallel.
-Preserve the C host + Go logic service split, canonical v0/protocol/restore
-contracts, 075 path-attempt policy, read-only role checks, and secret/token/
-path redaction.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **070** owns symbol-index/LSP service handlers in `service.go`/`symbol_index*.go`/`lsp*.go`; 098 owns view-kind/ring/MRU/switch/bury/layout handlers and built-in view records — named function/hunk split in `service.go` or serialize. Active **064** host/proc/options/bench production files are disjoint from 098 logic service (README/PROTOCOL/test.sh docs only). Merged **111** (`751437f74`, restore salvage/startup), **106** (`3674d3a`, per-buffer cwd/path model), **102** (`759f9d19c`, dynamic buffers), **112** (`2afcc33`/`b5797be`, tier/capture baseline) are preserve-only baselines. **Split required:** live 103/105 own VC diff/log handlers (`vc.go`/`service.go`); 098 owns view-kind/ring handlers and built-in view records — named function/hunk split or serialize; live 107 owns core/editkeys search state (disjoint production; only PROTOCOL/test docs); live 116/120/121/125/127 merged Dir/top/tab/display/modeline behavior preserve-only. **Doc-only coordination:** README/PROTOCOL/test.sh/*check.mjs/test numbering/canonical fixtures; lead integrates docs. **Parallel-safe with (disjoint production files):** host-only 104/108/109/110/117/119/122 (named host_render/internal split where needed), 113 (test runner files disjoint; docs/timing coordination), 124 (host/syntax/option fixtures; verify option-schema/fixture coordination), 064 (host/proc/options production disjoint; docs only); 070 only with named `service.go` split. **118** is the dependent host follow-up, not parallel. Preserve C host + Go logic service split, canonical v0/protocol/restore contracts, 075 path-attempt policy, role checks, and token/path/secret redaction. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

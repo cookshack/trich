@@ -1,19 +1,15 @@
 # 124 — Named color themes and modern palette trial with light/dark UI
 
-Status: queued: ready (owner direction 2026-12-24)
+Status: queued: ready (owner direction 2026-12-24) — unify duplicate UI/tree-sitter palettes, accessible modern dark/light family keeping Solarized default/aliases, extend `--theme`/commands/script/Options with palette+light/dark switching; 063/111/106/114/115/116/120/121/125/127 merged baselines; active 064/070; no active 124 worker
 Priority: p1
 Area: host palette/theme system / syntax palette unification / Options+command UI / CLI+script / profile option / tests+docs
-Verified against: main `be9e0ca06` (2026-12-24)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches:
 `host-wayland/{host_render.c,host_internal.h,wayland-host.c,host_commands.c,host_special_views.c,host_assist.c,host_input.c,host_prompts.c,host_vc.c,host_processes.c,host_markdown.c,host_platform.c,README.md,TEST-COVERAGE.md,tests/*.sh}`;
 `syntax/{host_bridge.c,host_bridge.h,host_bridge_check.sh,engine/host_bridge_test.c,engine/acceptance_test.c,palette/*,README.md}`;
 `bin/{trich-option-schema.mjs,README.md,*-check.sh}`;
 `logic-go/fixtures/option_schema_manifest.json`, `option_schema_parity*.json` if option schema/parity touched, option docs/changelog only as additive.
-Conflicts:
-**Hard deps:** none.
-**Hard conflicts:** active 063/111 logic restore/service vs host/options; any active host card editing `host_render.c`/`host_internal.h`/`host_commands.c`/`host_special_views.c`/`wayland-host.c`/`README.md`/`075-m7-theme.sh` — serialize or assign explicit named file/section split. Queued 104/105/106/107/108/109/110/116/117/118/119/120/121/122 touch shared host files/README/PPM tests; 112/113 wait. **Doc-only:** README/TEST-COVERAGE/test numbering/PPM/test-hunk merges.
-**Parallel-safe with:** logic-only cards avoiding option schema/fixtures; verify active list before launch.
-Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** owns top/processes/options/UI polish host_processes/commands/input/render/special_views/README/tests and active **070** owns broader symbol/workspace/options/bench polish (WIP currently logic symbol/LSP files); 124 owns unified palette/theme registry, `--theme`/command/script/profile option/Options theme controls, syntax bridge palette/acceptance fixtures, and option schema/parity fixtures — named file/section ownership or serialize with 064/070 on shared host files, options, and bench/docs. **Split required (exact named file-section ownership):** live **104/105/107/108/109/110/117/119/122** own their feature sections in shared host files (hint text, VC log highlight, isearch, About/special views, input/PRIMARY, Assist, pane chrome, scroll pipeline, tab-bar geometry/colors) — assign named function/hunk ownership or serialize; **098** owns logic service views/ring production (option schema/fixtures coordinate with 124's option schema work); **113** runner files production disjoint (docs/timing only); **064** option/palette/theme sections named split or serialize. Merged **063/106/111/114/115/116/120/121/125/127** baselines preserve safe actions, current-dir/modelines, hidden-tab geometry, top/display keys, Man/samples/symbol keymap behavior. **Doc-only coordination:** README/TEST-COVERAGE/test numbering/PPM/test-hunk merges; lead integrates docs. **Parallel-safe with:** **098** (logic-only service production; only option fixtures/docs beside 124's option schema work — verify disjoint), **113** (runner files disjoint; docs/timing coordination), **117/119** only with named host_render/internal/theme splits or avoid; verify active 064/070 before launch. Preserve Solarized default/aliases and existing theme behavior, 075 path-attempt policy, accessibility/contrast budgets, canonical syntax fixtures, and redaction; no full theme-file engine. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Owner direction / current state
 

@@ -1,48 +1,15 @@
 # 117 — Highlight the current pane's top border like Trich
 
-Status: queued: ready — owner feedback 2026-12-24: "highlight top border of
-current pane like trich does".
+Status: queued: ready — owner feedback 2026-12-24: highlight current pane's top border like Bred's nb0 bar; 099/101/106/111/116/120/121/125/127 merged baselines; active 064/070; no active 117 worker
 Priority: p1
 Area: host pane chrome / active-pane focus highlight / dark+light renderer
-Verified against: main `0633e2dc4` (2026-12-24; Electron `css/bred.css`
-`.frame.current > .paneWW.current` uses
-`box-shadow: inset 0 0.2rem var(--clr-nb0), inset -1px -1px var(--clr-text-light)`
-— a top nb0 bar on the current pane; `--clr-nb0` is Solarized blue. Native
-`host_render.c` only draws a left focus border (`pane_focus_border`) on the
-focused pane and divider borders when split; there is no top highlight bar on
-the current pane, including single-pane layouts)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_render.c,host_internal.h if a
 palette field/geometry helper is added,wayland-host.c if palette changes,
 README.md,tests/073-m7-commands.sh,tests/075-m7-theme.sh,new focused PPM/
 chrome test or existing pane/theme tests}`; no service/protocol/launcher/bench
 production changes and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with merged **099** (`14e3bfa26`)
-(top sort/process host commands/input/processes/tests131-132 vs 117
-host_render/internal/trich-host pane chrome; README doc-only) or active
-**111** (logic restore/service/socket; 117 host-only; README/test numbering
-doc-only). Active **101** owns Man heading draw/palette in `host_render.c`/
-`host_internal.h` — 117 owns pane focus top-bar chrome in `host_render.c`/
-`host_internal.h` (and trich-host palette if added): **split required**
-named host_render/internal sections (101 Man palette/draw; 117 pane focus
-chrome/geometry) or serialize; tests135/088 disjoint from tests073/075.
-Queued **104/105/107/110/116/118/119** touch `host_render.c`/`host_internal.h`/
-`wayland-host.c` in different sections (hint removal, VC log highlight,
-isearch status, Assist partial geometry, Dir header/row draw, persistent
-special views, touchpad scroll) — assign named function/hunk splits or
-serialize; **098** is logic-only (disjoint production), **103** host_vc/keys
-(host_render disjoint unless 103 adds render hunk — coordinate), **108** host
-special/commands (disjoint production except internal palette if added —
-split), **109** pointer/clipboard host_input/trich-host (split trich-host
-if palette/debug overlap), **114** samples/tests096/142 disjoint production
-from 117 tests073/075/README docs => parallel-safe, **115** host commands/
-input/tests symbol keymap disjoint production from host_render/internal =>
-parallel-safe. **Doc-only coordination:** host README palette/chrome docs,
-test numbering/PPM baselines; lead integrates docs. **Parallel-safe with:**
-merged **099** (`14e3bfa26`), active **111**, queued **098** (logic-only), **103** (unless
-render hunk added), **108** (unless palette internal hunk overlaps), **114**,
-**115**. Preserve pane divider/split geometry, focused left border, tab/status/
-focus behavior, overlay clipping, dirty-row hashing and zoom/scale. Do not edit
-`LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** top/processes/options host_processes/commands/input/render/tests sections and active **070** host UX polish (WIP currently logic symbol files) overlap shared host files; 117 owns current-pane top-border chrome in `host_render.c`/`host_internal.h`/`wayland-host.c`/tests073/075/new focused test — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **104** hint/footer render hunks; **105** VC log highlight if `host_render.c` touched; **107** isearch status render if needed; **108** host_internal palette/resolver hook; **110** Assist partial geometry; **118** persistent special-view render/lifecycle; **119** scroll/redraw helper/internal; **122** tab-bar visibility/colors/geometry; **124** palette/theme/chrome sections; **098** logic-only service production disjoint (docs only). Merged **099/101/106/111/116/120/121/125/127** preserve Man palette, pane/modeline geometry, hidden-tab layout, display keys, current-dir/Dir header, top layout. **Doc-only coordination:** host README palette/chrome docs/test numbering/PPM baselines; lead integrates docs. **Parallel-safe with:** **098** (logic-only), **103** (host_vc/commands/input; 117 avoids those unless named split), **107** if no `host_render` status hunk, **108** if no internal palette hunk, **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **119** if host_render/internal split; otherwise named splits/avoid. Preserve dark/light/scale/theme palette, single/split pane geometry, per-pane modelines, partial redraw/hit-testing, and redaction. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

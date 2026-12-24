@@ -1,44 +1,15 @@
 # 109 — Middle-click paste from PRIMARY selection in editable buffers (and publish selected text to PRIMARY)
 
-Status: queued: ready — owner feedback 2026-12-24: middle-click paste is
-missing in native Trich.
+Status: queued: ready — owner feedback 2026-12-24: middle-click paste from PRIMARY and publish selection as PRIMARY; 101/106/111/116/120/121/125/127 merged baselines; active 064/070; no active 109 worker
 Priority: p1
 Area: host pointer input / clipboard+PRIMARY selection / editable insert
-Verified against: main `38b6342ef` (2026-12-24; `host_input.c`
-`pointer_button` handles only `BTN_LEFT`; `host_clipboard.c` binds only
-`wl_data_device` selection and publishes PRIMARY only from `--primary-text`;
-Electron `js/wode-view.mjs` middle-click lets CodeMirror paste and
-`js/bred.mjs` `clickAux`/`primary.mjs` publish selection; 069 merged `ccb8c9c89`
-worker)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_input.c,host_platform.c,host_clipboard.c,host_internal.h,host_prompts.c if prompt paste,host_commands.c if script hooks,wayland-host.c,README.md,tests/*.sh,test-keys.sh or new pointer/primary test}`;
 no logic-go/service/protocol production changes unless an additive
 `yank-text`/insert op is needed (existing clipboard/yank-text/paste paths should
 suffice); no launcher/opt/bench changes. No `LEDGER.md`/`STATUS.md`/
 `DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with merged **101** (`f160d4391`)
-(101 host_render Man palette/man.go; 109 pointer/PRIMARY clipboard input/
-prompts/trich-host; no host_render production; README/test numbering doc-
-only) or active **111** (logic restore/service; 109 host-only). Active **099**
-owns top sort keys in `host_input.c`/commands; 109 owns pointer button/
-PRIMARY clipboard path in host_input/platform/clipboard/trich-host —
-different functions, **split required** named sections (099 top keys; 109
-BTN_MIDDLE/PRIMARY/selection) or serialize; tests: 099 tests131/132 vs 109
-new pointer/primary/test-keys disjoint. **Split required (not hard)** with
-queued cards sharing host_input/prompts/internal/trich-host/README/test-keys
-in different areas: **104** (hint/display text; split), **106** (cwd prompts/
-path; split), **107** (isearch exit key dispatch/test-keys; split), **108**
-(host commands/internal About link; split), **110** (assist link/input; split),
-**115** (symbol keymap/input/test-keys; split), **116** (Dir header/click
-input; split), **118** (persistent buffer special-view input/commands; split),
-**119** (touchpad axis/scroll host_input/trich-host; split), **103/105** (VC
-commands/input; split). **Doc-only coordination:** README/clipboard/pointer
-test numbering and PPM/primary test fixtures; lead integrates docs.
-**Parallel-safe with:** merged **101** (`f160d4391`), active **111**, queued **114** (samples
-content/tests096/142 disjoint production; docs only). Preserve Wayland fd/
-event-loop nonblocking rules, declared `--primary-text`/`--clipboard-text` test
-flags, 058/token/path redaction, prompt/overlay precedence, read-only role
-checks, and canonical contracts. Do not edit `LEDGER.md`/`STATUS.md`/
-`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** top/processes/options host_input/commands/render/tests sections and active **070** host UX polish (WIP currently logic symbol files) overlap shared host files; 109 owns pointer button/PRIMARY clipboard path in `host_input.c`/`host_platform.c`/`host_clipboard.c`/`host_prompts.c`/`wayland-host.c` — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **103/105** VC commands/input hunks; **104** host_prompts/internal hint/paste hunks; **107** host_input isearch key dispatch vs 109 BTN_MIDDLE/PRIMARY; **108** host_internal/commands About hook; **110** Assist link/input routing; **117** host_internal/wayland palette sections; **118** persistent special-view input/commands; **119** host_input/wayland-host touchpad axis/scroll (109 owns BTN_MIDDLE/PRIMARY; 119 owns axis/scroll queue/pump); **122** tab keys/input; **124** host_internal/wayland-host/platform/prompts theme sections; **098** logic-only service production disjoint (docs only). Merged **101/106/111/116/120/121/125/127** preserve Man palette/current-dir/modeline/tab/display behavior. **Doc-only coordination:** README/clipboard/pointer test numbering and PPM/primary test fixtures; lead integrates docs. **Parallel-safe with:** **098** (logic-only service), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **117** (host_render/internal pane chrome if 109 avoids wayland palette hunk), **119** with named host_input split; otherwise named splits/avoid. Preserve Wayland fd/event-loop nonblocking rules, declared `--primary-text`/`--clipboard-text` test flags, 058/token/path redaction, prompt/overlay precedence, read-only role checks, and canonical contracts. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

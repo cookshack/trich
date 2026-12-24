@@ -1,72 +1,17 @@
 # 118 — Host promotion of built-in surfaces to persistent buffers (About, Options, Samples, Man, Buffers, Describe, Messages, VC)
 
-Status: queued: blocked — **Hard dep: 098** (logic-go persistent view/buffer
-model/protocol contract) must land or its contract be agreed before launch;
-host-only slice split from 098 so the logic work can run beside host cards.
+Status: queued: blocked — **Hard dep: 098** (logic-go persistent view/buffer model/protocol contract) must land or its contract be agreed before launch; host-only slice split from 098; 106/111/127 merged baselines; active 064/070; no active 118 worker
 Priority: p1
 Area: host-wayland special-view lifecycle / buffer-list + focus flows / render/
 input/tests
-Verified against: main `fb2d95e1c` (2026-12-24; native host specials are
-host-only singletons in `host_special_views.c` `HostSpecialView`/`Host.special`;
-`host_buffers_collect()` lists only service `v->ring` + pseudo Options row;
-About path links send `open-dir`/`open-file` with `replace:true` and dismiss
-the host special via `host_special_after_pane_request`/
-`host_special_dismiss_active`; `host_service_bury_action` dismisses specials;
-Electron Bred keeps About/Options/Man/Samples as real buffers in the shared
-ring)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_special_views.c,host_internal.h,
 host_commands.c,host_input.c,host_render.c,host_prompts.c,host_assist.c,
 wayland-host.c,README.md,tests/*.sh,new focused tests}`; additive
 `agent-cli/` docs/demos only if new buffer/ring ops become public.
 No logic-go production changes (098 owns them), no launcher/bench changes and
 no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** **098** (service persistent buffer/view model and
-protocol/restore contract; do not launch until 098 lands or lead approves a
-named contract). **Hard file conflicts:** none isolated; **split required**
-where shared host files overlap active/queued cards:
-- merged **099** (`14e3bfa26`) owns top sort key handling/process command+input sections;
-  118 owns special-view lifetime/buffer-list/About link/dismissal routing in
-  `host_commands.c`/`host_input.c` (named function split) + doc README/test
-  numbering.
-- merged **101** (`f160d4391`) owns Man heading color draw/palette functions in
-  `host_render.c`/`host_internal.h`; 118 owns special-view surface promotion/
-  lifecycle rendering/routing (split `host_render.c`/`host_internal.h` hunks).
-- queued **104** owns key-hint/legend/footer text removal across host_special_
-  views/render/prompts/assist; 118 owns persistent buffer state/lifecycle/
-  routing/render structure (split named sections or serialize).
-- queued **106** owns per-buffer cwd/path resolution/Assist Dir footer data;
-  118 owns built-in view promotion/lifecycle (split host commands/input/
-  special_views/assist hunks or serialize).
-- queued **108** adds the About global-config link in About
-  `host_special_views.c`/tests; 118 owns About as a persistent buffer model/
-  link->Dir->bury flow — same About fields/render/link functions expected:
-  **hard file conflict with 108**; serialize 108 after/make 118 own buffer
-  structure and 108 add its link field/row in a named split.
-- queued **109** owns pointer/PRIMARY input+clipboard/prompt paste paths;
-  118 owns special-view click/key routing (split `host_input.c`/prompts hunks).
-- queued **110** owns Assist footer pin/link geometry/rendering; 118 owns
-  special-view lifecycle/render (split `host_assist.c`/`host_input.c`/
-  `host_render.c` partial hunks).
-- queued **103/105** own VC diff/log service+host VC view/commands/keys; 118
-  owns built-in view promotion/ring/About etc (split `host_vc.c`? 118 should
-  not edit host_vc internals; split `host_commands.c`/`host_input.c`/
-  `host_special_views.c` named sections or serialize).
-- queued **115** owns symbol command table A-g default keys in
-  `host_commands.c`/`host_input.c`/tests; 118 owns special-view lifecycle
-  routing (named split or serialize).
-- queued **116** owns Dir row/parent removal/path header in `host_render.c`/
-  `host_commands.c`/`host_input.c`; 118 owns built-in buffer promotion/routing
-  (split shared files or serialize); **117** owns pane focus top-bar chrome
-  in `host_render.c`/`host_internal.h`; split or serialize.
-**Doc-only coordination:** README/PROTOCOL/test numbering/host test hunk
-merges; lead integrates docs. **Parallel-safe with:** **114** (sample content
-and sample-specific tests/README docs disjoint; ensure test hunk coordination),
-**098** is a prerequisite not parallel; host active cards require the named
-splits above. Preserve existing About/Options/Man/Samples/Buffers/Describe/
-Messages/VC behavior, keys/logs/read-only checks, async bounded reads,
-prompt/overlay precedence, 075 path policy, dark/light palettes/geometry,
-redaction/non-leak, and canonical fixtures. Do not edit `LEDGER.md`/`STATUS.md`/
-`DECISIONS.md`.
+Conflicts: **Hard deps:** **098** (service persistent buffer/view model and protocol/restore contract; do not launch until 098 lands or lead approves a named contract). **Hard file conflicts:** queued **108** (About global config link) edits the same `host_special_views.c` About fields/locations/link functions and tests — true same-area conflict; serialize (118 owns buffer structure, 108 adds link row/field) or lead named split. Active **064** options/opt/polish host_special_views/commands/input/render/tests sections and active **070** broader host UX polish (WIP currently logic symbol files) overlap shared host files; 118 owns persistent built-in buffer lifecycle/dismissal/routing and special-view promotion — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **104** hint/footer text removal across host_special_views/render/prompts/assist; **107** host_input/render; **109** pointer/PRIMARY input/commands; **110** Assist link/pinned footer geometry; **117** host_render/internal/wayland pane chrome; **119** scroll/input; **122** tab-bar/commands/input; **124** theme/palette/options UI; **103/105** VC host_special_views/commands/input/service-client hunks — named function/hunk ownership or serialize; merged **099/101/106/111/116/120/121/125/126/127** baselines preserve behavior (current-dir, modelines, hidden-tab, display keys, restore). **Doc-only coordination:** README/PROTOCOL/test numbering/PPM/test hunk merges; lead integrates docs. **Parallel-safe with:** none guaranteed until **098** lands; 098 is a prerequisite, not parallel; after 098, 113 test runner production files disjoint (docs/timing only) and host-only cards with named splits/avoidance. Preserve C host + Go service split, 040 cached async VC snapshot, About/Options/Man/Samples link->open/restore semantics, 075 path-attempt policy, security/redaction, per-pane modelines/geometry, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
 ## Goal
 

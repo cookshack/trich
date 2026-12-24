@@ -1,51 +1,17 @@
 # 122 — Tab bar current tab uses emph color, other tabs regular text; remove `[ ]` brackets around current tab
 
-Status: queued: ready — owner feedback 2026-12-24: "the current tab in the tab
-bar should be emph, whereas the others should be regular text, drop the [ ]
-around the current tab".
+Status: queued: ready — owner feedback 2026-12-24: current tab uses emph color, others regular text, drop `[ ]` brackets around current tab; 121/125/127 merged baselines; active 064/070; no active 122 worker
 Priority: p1
 Area: host area tab bar typography/colors / bracket removal / tab geometry+hit
 / PPM+docs tests
-Verified against: main `9dc2d7da6` (2026-12-24; `host_render.c`
-`draw_area_tab_bar()` uses one `HostColor tab_fg = pal->text_emph` for every
-tab title/icon/close; active tab draws leading `[` and trailing `] ` bracket
-chars; `host_tab_entry_cells()` counts active `cells + 3` vs inactive
-`cells + 2`; palette has `text_emph` (focused tab/overlay) and unused
-`tab_text` (unfocused) documented in host README; Electron `css/bred.css`
-`.tabbar-tab { color: var(--clr-text) }`, `.tabbar-tab.current { color:
-var(--clr-emph); background: var(--clr-bg) }` with no bracket text around tab
-titles)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_render.c,host_internal.h if helper,
 host_commands.c if tab click-close geometry helpers/hit handling,README.md,
 tests/106-add-tab.sh,tests/073-m7-commands.sh if tab color/bracket assertions,
 affected tab PPM tests,new focused tab-bar test}`; no logic-go/service/
 protocol/launcher/bench production changes and no
 `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with active
-**114** (samples/tests096/142 disjoint; README doc-only) or active **111**
-(logic-go restore/service; 122 host-only). **Split required (not hard):**
-active **115** owns symbol `A-g` command-table keymap sections in
-`host_commands.c`/`host_input.c`/tests141/136/099; 122 owns tab-bar
-render/geometry/click-close sections in `host_render.c`/`host_commands.c`/
-`host_input.c`/tests106/073 — named split or serialize. Queued **121**
-(last-tab close/hide tab bar) owns tab-bar visibility/0-tab geometry in
-`host_render.c`/`host_commands.c`/tests106; 122 owns tab bar colors/brackets/
-entry geometry while bar is visible — named function/hunk split (121 visibility/
-0-tab, 122 visible-tab draw/typography/cells) or serialize 121/122. Queued
-**116/117/118/119/120/103-110/112/113** touch shared host_render/commands/
-input/README/tests sections in other functions; assign named splits or
-serialize; **098** is logic-only. **Doc-only coordination:** host README tab
-bar/palette docs, test numbering/PPM baselines and shared tab PPM/test hunks
-(`tests/106-add-tab.sh`, `tests/073-m7-commands.sh`); lead integrates docs.
-**Parallel-safe with:** active **111** (logic-only), active **114** (samples
-content/tests096/142 disjoint production), active **115** only with named
-`host_commands.c`/`host_input.c` split, queued **120** only with named
-commands/input/README split; other cards avoiding tab-bar draw/geometry/click
-sections. Preserve one top tab bar for n_tabs >= 1, tab-bar hidden geometry at
-0 tabs (card 121), active/close click behavior and tab IDs/select/close
-actions, Dir folder icon/label replacement, modified save-icon slot, dark/
-light palettes, scale/zoom, partial-redraw visual hashing/windowed parity, and
-redaction/non-leak. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** top/processes/options host_processes/commands/input/render/tests sections and active **070** host UX polish (WIP currently logic symbol files) overlap shared host files; 122 owns visible tab-bar draw/colors/bracket removal/entry geometry/click-close sections in `host_render.c`/`host_internal.h`/`host_commands.c`/`host_input.c`/tests106/073/new focused test — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **103/105** VC host commands/input/render hunks; **104** hint/footer render; **107** isearch render/input; **108** commands/input About hook; **109** host_input tests; **110** assist render/geometry; **117** pane chrome/tab-bar draw; **118** persistent render/lifecycle; **119** host_input/render scroll; **124** palette/theme/tab colors; **098** logic-only service production disjoint. Merged **121** hidden-bar/0-tab geometry, **125** display-buffer keys, **127** per-pane modelines, **120** top layout, **116** Dir header, **114/115** samples/symbol keymap baselines preserve geometry/hit/behavior. **Doc-only coordination:** host README tab-bar/palette docs, test numbering/PPM baselines and shared tab PPM/test hunks (`tests/106-add-tab.sh`, `tests/073-m7-commands.sh`); lead integrates docs. **Parallel-safe with:** **098** (logic-only), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **108** (host special_views/commands if named split), **119** if host_input/render split; otherwise named splits/avoid. Preserve one top tab bar for n_tabs >= 1, 0-tab hidden geometry, tab click-close/select/IDs, area/window tab ownership, dark/light palettes, scale/zoom, partial-redraw visual hashing/windowed parity, and no bracket remnants in visible cells. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

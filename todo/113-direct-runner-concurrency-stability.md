@@ -1,17 +1,16 @@
 # 113 — Direct host/logic runner concurrency defaults and timing-flake policy
 
-Status: queued: ready after active host/logic test-editing cards merge (do not
-edit `logic-go/test.sh` or `host-wayland/tests/*` while they are active).
+Status: queued: ready now — all active host/logic test-editing cards merged (099/101/106/111/116/120/121/125/126/127; 112 phase A/B merged); active 064/070 are bench/docs/polish only; production test-runner files disjoint; serialize quiet capture/timing docs if lead recaptures 112 again
 Priority: p1
 Area: test reliability / direct runner defaults / timing-sensitive flakes /
 worker runbook
-Verified against: main `cc397c19d` (2026-12-24).
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`,
 `logic-go/{test.sh,README.md}`, `bench/{README.md,TEST-TIERS.md,timing wording}`;
 optional `m5/check.mjs` only if a verified orchestration bug.
 No production behavior changes, no deleting assertions, no loosening timing
 bounds or silently hiding failed stages.
-Conflicts: **Ready condition:** active host/logic test-editing cards **099/101/111** (and queued test-editing work) must merge first so runner defaults/flake policy are evaluated against a settled test set; 069 merged, 100/102 merged (stale refs cleared). **Hard file conflicts:** this card edits `host-wayland/{Makefile,test-headless.sh,tests/run.sh}` and `logic-go/{test.sh}`; active **099/101/111** edit host test scripts/logic test.sh or README in different files/sections — **test.sh/test numbering are doc-only coordination per taxonomy**, not hard launch locks; do not change assertion expectations in worker test files, leave shared README docs to lead unless split. Optional m5/check.mjs only for verified orchestration bug; coordinate with 112 capture window. **Doc-only coordination:** host/logic/bench READMEs, timing docs; lead integrates docs. **Parallel-safe with:** none guaranteed while active test-editing cards are merging; after they merge this can run alongside **112**? No — 112 capture requires quiet host and timing docs conflict: serialize 112/113 timing docs/capture or lead integrates wording. Production-disjoint from logic service features/114 samples etc, but 113 should run after active test set settles.
+Conflicts: **Ready condition met:** active test-editing cards 099/101/106/111/116/120/121/125/126/127 and 112 phases A/B are merged; active **064** and **070** are bench/docs/polish/options (070 WIP is logic symbol files) with no production test-runner edits. **Hard file conflicts:** none production; this card edits `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`, `logic-go/{test.sh,README.md}`, and `bench/{README.md,TEST-TIERS.md}` timing wording; optional `m5/check.mjs` only for a verified orchestration bug. **Doc-only coordination:** host/logic/bench READMEs, timing/bench docs, test numbering; lead integrates wording/counts. **Parallel-safe with:** **098** (logic service production files), **103/104/105/107/108/109/110/117/119/122/124** (host production files disjoint; README/docs only), **064/070** (production files disjoint; timing/bench docs doc-only coordination); serialize only quiet capture/timing docs with any future 112 recapture window. Preserve all assertions/timing bounds/coverage; do not delete tests or silently hide failed stages. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Current state
 

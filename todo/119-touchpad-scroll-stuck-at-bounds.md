@@ -1,23 +1,10 @@
 # 119 — Touchpad scroll stops after reaching top/bottom (cannot reverse/hold)
 
-Status: queued: ready — owner feedback 2026-12-24: "once i reach the top/bottom
-with touchpad scroll it stop moving (whatever direction i try scroll)".
+Status: queued: ready — owner feedback 2026-12-24: touchpad scroll stuck at top/bottom bounds (cannot reverse/hold); 101/106/111/116/120/121/125/127 merged baselines; active 064/070; no active 119 worker
 Priority: p1
 Area: host pointer touchpad/axis async scroll pipeline / boundary clamp /
 frame-sent unstick / tests
-Verified against: main `fb2d95e1c` (2026-12-24; in `host_input.c`
-`host_scroll_async_dispatch()` sets `h->scroll_async_frame_sent = 1` when it
-sends `view-scroll`; `host_scroll_async_pump()` returns early while
-`scroll_async_frame_sent` is set; `host_platform.c` resets
-`scroll_async_frame_sent = 0` only in `present_frame()`; a boundary
-`view-scroll` clamps to the same `y` in `logic-go/view_ops.go`
-`handleViewScroll()`, so the service response's visible hash can be unchanged,
-`host_pump_service()` skips redraw, no present happens, and
-`scroll_async_frame_sent` remains stuck at 1. Subsequent touchpad/axis deltas
-including reverse direction queue into `scroll_async_pending_dy` but cannot
-dispatch until an unrelated redraw/present, matching the reported stuck-at-
-top/bottom behavior. Existing `tests/082-m8-touch-scroll.sh` covers fling
-stopping at bounds but not reversing/continuing after a boundary no-op reply.)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_input.c,wayland-host.c,
 host_render.c if redraw scheduling helper,host_internal.h if helper/state
 field,README.md,tests/082-m8-touch-scroll.sh,tests/070-m7-touch.sh,
@@ -26,36 +13,7 @@ scroll test}`; optional `logic-go/view_ops.go` only if the boundary reply/
 semantics need an additive no-op indication (no protocol mutation unless
 documented/validated). No launcher/bench/Electron changes and no
 `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** merged **099** (`14e3bfa26`) owns
-top sort key handling/process commands/input/tests131-132; touchpad axis async
-scroll recovery is in host_input.c `host_scroll_async_*`/axis handlers and
-wayland-host.c service scroll plumbing, not top keymap functions — named
-split required if 099 touches `host_input.c` around scroll (it should not);
-README test numbering doc-only. Active **101** owns Man heading draw/palette in
-host_render.c/host_internal.h; 119 only touches host_render if a scroll redraw
-helper is needed — split required for host_render/internal hunks; docs only.
-Active **111** touches logic-go restore/service/socket/PROTOCOL/test.sh; 119 is
-host scroll only (optional view_ops.go boundary reply additive) — production
-disjoint (doc/test numbering only). Queued **107** touches `host_input.c`
-isearch exit/status and `host_render.c`; split required if both edit
-host_input.c (107 owns overall key/isearch dispatch; 119 owns pointer
-axis/async scroll queue/pump/handlers), else serialize. Queued **109** owns
-host_input/trich-host pointer button/PRIMARY clipboard path; split required
-named (109 owns BTN_MIDDLE/clipboard; 119 owns axis/touchpad async scroll
-queue/frame-sent/pump); tests coordination. Queued **110/115/116/118** touch
-`host_input.c`/`wayland-host.c`/`host_render.c`/README/tests for assist/keys/
-Dir; split required named sections or serialize. **Doc-only coordination:**
-host README/scroll docs and test numbering/PPM baselines. **Parallel-safe
-with:** merged **101** (`f160d4391`), **111** (production disjoint; README/test numbering
-only); queued **098** (logic-only view model except optional view_ops boundary
-reply coordinate), **114** (sample content/test096/142 disjoint), **117**
-(pane chrome host_render/internal palette if split; otherwise coordinate),
-and host cards that do not edit host_input.c/wayland-host.c scroll paths.
-Preserve touchpad/wheel/high-res axis accumulation, burst clamps, fling
-velocity/bounds/distance/time caps, cancel-on-new-input/button/key, horizontal
-safety, async scroll coalescing/one-inflight conflict retry, service
-`view-scroll` bounds/clamping and logs, canonical fixtures, and redaction/
-non-leak. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** active **064** top/processes/options host_input/commands/render/tests sections and active **070** host UX polish (WIP currently logic symbol files) overlap shared host files; 119 owns `host_input.c` `host_scroll_async_*`/axis handlers, `wayland-host.c` service scroll plumbing, optional redraw helper/internal field/tests082/070/091/new focused test — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **103/105** VC command/input/scroll keys; **104** host_render/internal hint/scroll hunks; **107** host_input isearch key dispatch vs 119 axis/scroll async queue/pump/handlers; **108** host_internal/commands About hook; **109** host_input/wayland pointer/PRIMARY vs axis/scroll; **110** Assist scroll/partial geometry; **117** host_render/internal/wayland palette/scroll helper; **118** persistent view/input scroll; **122** host_input/render/commands tab sections; **124** host_internal/render/wayland theme sections; **098** logic-only service files (optional additive `view_ops.go` boundary reply coordinate with 098; production otherwise disjoint; docs/test numbering only). Merged **101/106/111/116/120/121/125/127** preserve scroll/modeline/current-dir/tab/display behavior. **Doc-only coordination:** README/scroll docs/test numbering/PPM baselines; lead integrates docs. **Parallel-safe with:** **098** (logic-only service files; optional `view_ops.go` additive reply coordinate), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **108** (host special_views/commands vs 119 host_input/wayland scroll disjoint), **117** if host_render/internal named split/avoided, **103** if host_input split; otherwise named splits/avoid. Preserve async scroll coalescing, frame_sent/present ordering, boundary no-op semantics, read-only/redaction, and canonical scroll tests. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

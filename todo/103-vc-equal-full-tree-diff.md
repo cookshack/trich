@@ -1,42 +1,14 @@
 # 103 — `vc equal` (`C-x v =`) parity: full working-tree/branch diff, not only the focused file
 
-Status: queued: ready — owner feedback 2026-12-24; `C-x v =` currently shows
-only the focused editable file's diff.
+Status: queued: ready — owner feedback 2026-12-24; `C-x v =` currently shows only the focused editable file's diff; 039/069/111/106 are merged baselines; active 064/070; no active 103 worker
 Priority: p1
 Area: VC/Git diff service + host VC view / command mapping
-Verified against: main `782c9d443` (2026-12-24; 039 merged `7feddfecd`;
-069 merged `ccb8c9c89`; `logic-go/vc.go` and host VC view present)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `logic-go/{vc.go,service.go,PROTOCOL.md,*_test.go,vc-check.mjs}`;
 `host-wayland/{host_vc.c,host_commands.c,host_input.c,host_special_views.c,service-client.c,service-client.h,README.md,tests/138-vc.sh,new focused vc tests}`.
 No launcher/opt/bench changes and no mutations/commit support (remain read-only
 per 039). No `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none (039 merged). **Hard file conflicts:** queued
-**105** edits the same VC service operations (`vc.go`/`service.go`/PROTOCOL) and
-host `host_vc.c`/`host_commands.c`/`host_input.c`/`service-client.*`/`138-vc`
-diff/log view and key paths — true same-area conflict: serialize 103 and 105.
-**Split required (not hard)** where large/shared files differ by function:
-active **111** owns restore load/salvage/startup handlers in `service.go`/
-`PROTOCOL.md`/`test.sh`; 103 owns VC diff/equal/commit-step handlers (`vc.go`/
-`service.go`), 111 owns restore/startup — named function split + doc/test.sh
-coordination. Active **099** owns top sort key/process sections in
-`host_commands.c`/`host_input.c`; 103 owns VC key/command sections — split or
-serialize. Active **101** owns host_render/man drawing — production disjoint
-(103 does not edit host_render) except README/test numbering doc-only.
-Queued **104** edits `host_vc.c`/tests138 visible key-hint footers; 103 owns
-VC equal/diff/commit-step view/actions — split `host_vc.c`/tests138 named
-sections or serialize. Queued **098/106/107/108/109/110/115/116/117/118/119**
-touch shared service/host files in different functions/sections; assign named
-splits or serialize. **Doc-only coordination:** README/PROTOCOL/test.sh/
-test numbering/138-vc hunks; lead integrates docs. **Parallel-safe with:**
-merged **101** (`f160d4391`), active **111** (with named service split), queued **114**
-(samples/test096/142 disjoint), **117** (host_render/wayland palette project;
-103's host_vc path disjoint from 117 host_render unless 103 needs render
-hunk — coordinate), **118** (dependent host promotion only after 098),
-**119** (touchpad scroll host_input/trich-host; split host_input if both).
-Preserve 075 path-attempt policy, read-only role denials/no mutation/no seq/
-restore changes, argv-only git/no-shell, bounded caps/timeouts/cancel, and
-token/secret/path/commit-subject non-leak rules. Do not edit `LEDGER.md`/
-`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none (039 merged `7feddfecd`; 069 `ccb8c9c89`; 111 `751437f74`; 106 `3674d3a`). **Hard file conflicts:** queued **105** edits the same VC service operations (`vc.go`/`service.go`/PROTOCOL) and host `host_vc.c`/`host_commands.c`/`host_input.c`/`service-client.*`/tests138 diff/log view and key paths — true same-area conflict: serialize 103 and 105 (or explicit named function split only if lead assigns). Active **070** edits `service.go` symbol handler/symbol files — 103 owns VC diff/equal/commit-step handlers: split `service.go` named function/hunks or serialize. Active **064** owns top/processes/options host_processes/commands/input/render/tests sections — 103 owns VC host_vc/commands/input/service-client/tests138 sections: named function/hunk split or serialize. **Split required (named sections):** live **098** view/ring model in `service.go`/PROTOCOL (103 owns VC handlers); live **107** isearch key dispatch in `host_input.c` (103 owns VC keys); live **104** host_vc hint/footer text vs 103 VC view/actions; live **108/109/110/117/118/119/122/124** shared host commands/input/render/special_views/service-client/README/tests hunks — assign named ownership or serialize; merged **106/111/116/120/121/125/127** baselines preserve current-dir/modeline/tab/display behavior. **Doc-only coordination:** README/PROTOCOL/test.sh/test numbering/138-vc hunks; lead integrates docs. **Parallel-safe with:** **117** (host_render/internal/wayland pane chrome vs 103 host_vc/commands/input; 103 avoids render hunks), **113** (test runner files disjoint; docs/timing coordination with 064/070 bench docs), **098** (logic service views/ring vs VC handlers with named `service.go` split; PROTOCOL/test docs only), **122** tab-bar sections with named host commands/render split if needed; otherwise avoid 103's production files. Preserve 075 path-attempt policy, read-only role denials/no mutation/no seq/no restore changes, argv-only git/no-shell, bounded caps/timeouts/cancel, and token/secret/path/commit-subject non-leak rules. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 

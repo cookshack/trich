@@ -1,49 +1,15 @@
 # 110 — Assist sidebar: pin VC + Dir footer to the bottom of the pane and make them Trich-style links
 
-Status: queued: ready — owner feedback 2026-12-24: assist sidebar Dir and VC
-info should be at the bottom of the assist bar/pane like Trich (currently only
-at the bottom of the other info) and should be links like Trich.
+Status: queued: ready — owner feedback 2026-12-24: pin Assist VC/Dir footer to pane bottom and make them Bred-style links; 040/100/106/111/116/127 merged baselines; active 064/070; no active 110 worker
 Priority: p1
 Area: host Assist sidebar layout / pinned footer / clickable link rows
-Verified against: main `0c3491b87` (2026-12-24; `host_assist.c`
-`assist_add_footers`/`assist_add_vc_footer`/`assist_add_dir_footer`; 040
-Assist VC/Dir footer merged; 069 merged `ccb8c9c89`)
+Verified against: main `0e582ec` (2026-12-25; 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; active 064 branch base `939c964`, 070 WIP `fbd98ec`)
 Touches: `host-wayland/{host_assist.c,host_internal.h,host_input.c,host_render.c if partial/redraw geometry,README.md,tests/140-assist-vc.sh,tests/116-assist-sidebar.sh,tests/120-assist-extras.sh,other assist PPM tests affected}`;
 no logic-go/service/protocol production changes (reuse existing VC
 status/log/read-only actions and open-dir requests; if a link needs an additive
 host action only, keep it local), no launcher/profile/opt/bench changes. No
 `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none (040 merged). **Hard file conflicts:** active
-**111** logic-go restore/service is disjoint from 110 host-only => production
-parallel-safe (docs/test numbering only). Active **099** top keys/process in
-host_input/commands vs 110 Assist link clicks/geometry in host_assist/internal/
-host_input/render partial — **split required** named host_input.c hunks
-(099 top keys; 110 assist click/link routing), tests 099 tests131/132 vs 110
-tests140/116/120 disjoint. Active **101** owns Man heading draw/palette in
-host_render.c/internal; 110 only touches host_render if partial/redraw geometry
-needed — split required named host_render hunks (101 Man draw; 110 assist
-partial geometry), README docs only. **Split required (not hard)** with queued
-cards sharing host_assist/internal/input/render/README/tests in different
-areas: **104** (hint/footer text removal in assist vs 110 pinned footer/link
-geometry/click — named split or serialize), **106** (Assist Dir footer data/
-cwd vs 110 layout/link render — split), **107** (isearch status/input vs 110
-assist input/render — split), **108** (internal/commands About link vs 110
-assist — split), **109** (pointer/PRIMARY host_input vs 110 assist clicks —
-split), **115** (symbol keymap/input vs 110 assist input — split), **116**
-(Dir header/rows host_render/commands/input vs 110 assist — split), **118**
-(host special/persistent buffers + render/input/assist overlap — split named or
-serialize), **119** (touchpad scroll host_input/wayland vs 110 assist scroll?
-split if input/render), **103/105** (VC service/view actions vs 110 assist
-link actions — production host_vc/service-client overlap? 110 reuses existing
-VC actions/local host action; split if commands/input hooks). **Doc-only
-coordination:** README Assist section, test numbering and PPM baselines; lead
-integrates docs. **Parallel-safe with:** active **111**, queued **114**
-(samples/tests096/142 disjoint production; docs only), merged **101** (`f160d4391`) if only
-host_render partial geometry is named-split or avoided. Preserve 040 cached
-async VC snapshot/no host git, 027 section scroll/actions, bounded/column-fit/
-UTF-8 rows, secret/token/path non-leak (logs never verbatim branch/path;
-structural lengths/fp only), dark/light/scale/partial redraw. Do not edit
-`LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none (040 merged). **Hard file conflicts:** active **064** top/processes/options host_input/commands/render/tests sections and active **070** broader host UX polish (WIP currently logic symbol files) overlap shared host files; 110 owns Assist footer pin/data geometry/link click routing in `host_assist.c`/`host_internal.h`/`host_input.c`/partial `host_render.c`/tests140/116/120 — named function/hunk split with 064/070 or serialize. **Split required (named sections):** **104** hint/footer text removal in assist vs 110 pinned footer/link geometry; **107** isearch input/render vs 110 assist input/render; **108** host_internal/commands About link vs 110 assist; **109** pointer/PRIMARY host_input vs 110 assist click/link routing; **117** host_render/internal/wayland pane chrome vs 110 Assist partial geometry; **118** persistent special lifecycle/assist overlap; **119** scroll/input vs 110 assist scroll; **122** host commands/input/render tab sections; **124** host palette/theme/options sections; **103/105** VC actions/service-client hooks vs 110 assist link actions (named host_vc/service-client split if shared); merged **040/100/106/111/116/127** preserve cached async VC snapshot/no host git, current-dir/modeline/tab/display behavior. **Doc-only coordination:** README Assist section/test numbering/PPM baselines; lead integrates docs. **Parallel-safe with:** **098** (logic-only service), **113** (runner files disjoint; docs/timing coordination with 064/070 bench docs), **117** (host_render/internal pane chrome if named-split/avoided), **119** (host_input/wayland scroll if named split/avoided), **108** (special_views/commands vs Assist production disjoint), host cards avoiding 110's production files. Preserve 040 cached async VC snapshot/no host git, 027 section scroll/actions, bounded/column-fit/UTF-8 rows, secret/token/path non-leak (logs lengths/fingerprints only), dark/light/scale/partial redraw. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Goal
 
