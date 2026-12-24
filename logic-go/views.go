@@ -1146,6 +1146,23 @@ func tabContainsView(t *areaTab, viewID string) bool {
 	return false
 }
 
+// resetBlankZeroTabArea clears the area tab list and installs a fresh blank
+// pane layout for a 0-tab area (the documented blank area state). nextTab and
+// nextPane are never rewound, so IDs belonging to closed tabs/panes are not
+// reused.
+func (vm *viewManager) resetBlankZeroTabArea() {
+	if vm == nil {
+		return
+	}
+	pane := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
+	vm.nextPane++
+	vm.root = &treeNode{Pane: pane}
+	vm.activePane = pane.ID
+	vm.focus = ""
+	vm.tabs = nil
+	vm.activeTab = -1
+}
+
 // ensureActiveTab converts the initial blank 0-tab layout into the first area
 // tab without allocating a new pane. Returns the active tab.
 func (vm *viewManager) ensureActiveTab() *areaTab {

@@ -647,11 +647,44 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 	case "add":
 		s.vm.syncActiveTab()
 		if len(s.vm.tabs) == 0 || s.vm.activeTab < 0 || s.vm.activeTab >= len(s.vm.tabs) {
-			s.respondError(id, "event_failed", "area has no active tab to add",
-				audit, map[string]any{
-					"action": "add", "pane": responsePane(), "no_mutation": true,
-				})
-			return
+			// 0-tab area: `tab add` / C-t / `add tab opens a fresh tab with a
+			// blank *scratch* editable view (fresh tab/pane/view/buffer IDs,
+			// active and focused) so the tab bar reappears normally.
+			if s.core == nil {
+				s.respondError(id, "event_failed", "cannot add tab without a core",
+					audit, map[string]any{
+						"action": "add", "pane": responsePane(), "no_mutation": true,
+					})
+				return
+			}
+			name := "*scratch*"
+			for n := 2; findBuffer(s.core, name) >= 0; n++ {
+				name = fmt.Sprintf("*scratch*-%d", n)
+			}
+			b := createBuffer(s.core, name, "")
+			if b == nil {
+				s.respondError(id, "event_failed", "cannot create tab buffer",
+					audit, map[string]any{
+						"action": "add", "pane": responsePane(), "no_mutation": true,
+					})
+				return
+			}
+			rec := s.vm.newView(viewKindEditable, "document", b.Name)
+			rec.BufferID = b.ID
+			s.vm.byBufferID[b.ID] = rec
+			s.core.Current = findBuffer(s.core, b.Name)
+			s.vm.newAreaTabWithPane(rec.ID)
+			addedIndex = len(s.vm.tabs) - 1
+			s.vm.activeTab = addedIndex
+			s.vm.loadActiveTab()
+			s.vm.focus = rec.ID
+			s.vm.syncActiveTab()
+			s.vm.ringMoveFront(rec.ID)
+			if p := s.vm.activePaneState(); p != nil {
+				s.vm.pushHistory(p, rec.ID)
+			}
+			tabID = nil
+			break
 		}
 		active := s.vm.tabs[s.vm.activeTab]
 		if active == nil || areaTabPrimaryView(active) == "" {
@@ -798,25 +831,10 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 		closedTabID = t.ID
 		closedTarget = target
 		closedTabIndex = idx
-		// Electron Bred Tab.close refuses to close the last tab of an area:
-		// never remove the only tab, keep focus/history intact, do not bump
-		// seq or publish.
-		if len(s.vm.tabs) <= 1 {
-			pane := responsePane()
-			if p := firstPaneByID(t.Root, t.ActivePane); p != nil {
-				pane = p.ID
-			}
-			snap := s.makeSnapshot(audit)
-			s.respond(id, map[string]any{
-				"ok": true, "view": s.snapView(&snap), "action": "close",
-				"changed": false, "reason": "last_tab", "focus": s.vm.focus,
-				"pane": pane, "tab": target, "tab_id": t.ID,
-				"tab_index": idx, "tabs": len(s.vm.tabs), "no_mutation": true,
-			}, audit)
-			return
-		}
-		// Collect views shown in the closed tab before removal so ring cleanup
-		// can drop ids no longer displayed anywhere (view records stay live).
+		// Closing the last/only area tab succeeds: the tab is removed, views
+		// shown only by it stay live for reopen but drop out of the MRU ring,
+		// and the service VM returns to the blank 0-tab area layout (absent
+		// active tab, fresh blank pane, no stale tab/pane references).
 		tabViews := make([]string, 0)
 		for _, p := range walkPanes(t.Root) {
 			if p != nil && p.View != "" {
@@ -826,7 +844,9 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 		s.vm.syncActiveTab()
 		wasActive := s.vm.activeTab == idx
 		s.vm.tabs = append(s.vm.tabs[:idx], s.vm.tabs[idx+1:]...)
-		if wasActive {
+		if len(s.vm.tabs) == 0 {
+			s.vm.resetBlankZeroTabArea()
+		} else if wasActive {
 			nidx := idx
 			if nidx >= len(s.vm.tabs) {
 				nidx = len(s.vm.tabs) - 1
@@ -1230,7 +1250,13 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 	}
 	fallback := ""
 	createdFallback := false
-	if len(emptyPanes) > 0 {
+	zeroArea := false
+	if len(s.vm.views) == 0 {
+		// Closing the last buffer/view leaves no live views at all: do not
+		// synthesize a scratch tab; the area becomes a hidden-bar 0-tab area.
+		zeroArea = true
+	}
+	if len(emptyPanes) > 0 && !zeroArea {
 		for _, vid := range s.vm.ringSnapshot() {
 			if vid != "" && s.vm.byID[vid] != nil {
 				fallback = vid
@@ -1246,32 +1272,25 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			}
 		}
 		if fallback == "" {
-			name := "*scratch*"
-			for n := 2; findBuffer(s.core, name) >= 0; n++ {
-				name = fmt.Sprintf("*scratch*-%d", n)
-			}
-			b := createBuffer(s.core, name, "")
-			if b == nil {
-				s.respondError(id, "event_failed", "cannot create fallback buffer", audit, nil)
-				return
-			}
-			rec := s.vm.newView(viewKindEditable, "document", b.Name)
-			rec.BufferID = b.ID
-			s.vm.byBufferID[b.ID] = rec
-			fallback = rec.ID
-			createdFallback = true
-			s.core.Current = len(s.core.Buffers) - 1
+			zeroArea = true
 		}
-		for _, er := range emptyPanes {
-			p := er.pane
-			p.View = fallback
-			if len(p.History) == 0 {
-				p.History = []string{fallback}
-				p.HistoryIndex = 0
-			} else if p.HistoryIndex < 0 {
-				p.HistoryIndex = 0
+		if !zeroArea {
+			for _, er := range emptyPanes {
+				p := er.pane
+				p.View = fallback
+				if len(p.History) == 0 {
+					p.History = []string{fallback}
+					p.HistoryIndex = 0
+				} else if p.HistoryIndex < 0 {
+					p.HistoryIndex = 0
+				}
 			}
 		}
+	}
+	if zeroArea {
+		s.vm.resetBlankZeroTabArea()
+		s.vm.ringPrune()
+		emptyPanes = nil
 	}
 
 	// Ensure every tab has a valid active pane and focus reference; the active
