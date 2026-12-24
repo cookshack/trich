@@ -1,0 +1,603 @@
+package logic
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func cdReq(t *testing.T, svc *contextService, ioc *revealCaptureIO, req map[string]any) map[string]any {
+	t.Helper()
+	base := map[string]any{
+		"v": 1, "id": "cd-req", "source": "agent", "actor": "cd-test",
+	}
+	for k, v := range req {
+		base[k] = v
+	}
+	line, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.handleLine(string(line))
+	return ioc.lastResponse(t)
+}
+
+func cdViewField(t *testing.T, r map[string]any, viewID, field string) any {
+	t.Helper()
+	view, _ := r["view"].(map[string]any)
+	if view == nil {
+		t.Fatalf("response missing view: %v", r)
+	}
+	views, _ := view["views"].([]any)
+	for _, raw := range views {
+		e, _ := raw.(map[string]any)
+		if e == nil {
+			continue
+		}
+		if viewID == "" || e["id"] == viewID {
+			if field == "current_dir" {
+				return e["current_dir"]
+			}
+			if field == "view_id" {
+				return e["id"]
+			}
+			if field == "title" {
+				return e["title"]
+			}
+		}
+	}
+	t.Fatalf("view %q not found in response: %v", viewID, r)
+	return nil
+}
+
+func cdCurrentDir(t *testing.T, r map[string]any, viewID string) string {
+	t.Helper()
+	if viewID == "" {
+		if vid, _ := r["view_id"].(string); vid != "" {
+			viewID = vid
+		}
+	}
+	v := cdViewField(t, r, viewID, "current_dir")
+	s, _ := v.(string)
+	return s
+}
+
+func TestPerBufferCurrentDirectoryModel(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"sub", "sub/inner", "sub/md", "other"} {
+		if err := os.MkdirAll(filepath.Join(work, filepath.FromSlash(d)), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{
+		"root.txt":      "root\n",
+		"sub/a.txt":     "alpha\n",
+		"sub/b.txt":     "beta\n",
+		"other/c.txt":   "other\n",
+		"sub/md/doc.md": "# Doc\n\nbody\n",
+	} {
+		if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(p)), []byte(body), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+
+	// Editable file-backed buffer current dir is its parent; relative
+	// open-file/open-file create/save-as resolve there.
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "sub/a.txt"})
+	if r["ok"] != true {
+		t.Fatalf("open-file sub/a.txt failed: %v", r)
+	}
+	viewA := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, viewA); got != "sub" {
+		t.Fatalf("editable current_dir = %q, want sub", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "b.txt"})
+	if r["ok"] != true || r["path"] != "sub/b.txt" {
+		t.Fatalf("relative open-file from editable cwd = %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != "sub" {
+		t.Fatalf("opened relative buffer current_dir = %q, want sub", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "created.txt", "create": true})
+	if r["ok"] != true || r["path"] != "sub/created.txt" || r["created"] != true {
+		t.Fatalf("relative open-file create from editable cwd = %v", r)
+	}
+	if data, err := os.ReadFile(filepath.Join(work, "sub", "created.txt")); err != nil || string(data) != "" {
+		t.Fatalf("created file mismatch: %q err=%v", string(data), err)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "save-as", "path": "saved.txt"})
+	if r["ok"] != true || r["path"] != "sub/saved.txt" {
+		t.Fatalf("relative save-as from editable cwd = %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(work, "sub", "saved.txt")); err != nil {
+		t.Fatalf("save-as target missing in editable cwd: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "saved.txt")); !os.IsNotExist(err) {
+		t.Fatalf("save-as wrote outside editable cwd")
+	}
+	viewSaved := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, viewSaved); got != "sub" {
+		t.Fatalf("saved editable current_dir = %q, want sub", got)
+	}
+	// Explicit workspace base preserves workspace-root semantics.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "root.txt", "base": "workspace"})
+	if r["ok"] != true || r["path"] != "root.txt" {
+		t.Fatalf("workspace-base open-file = %v", r)
+	}
+	viewRoot := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, viewRoot); got != "." {
+		t.Fatalf("root file current_dir = %q, want .", got)
+	}
+	// Explicit target view selects that target's current dir while another
+	// view is focused.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "explicit.txt",
+		"create": true, "view": viewSaved})
+	if r["ok"] != true || r["path"] != "sub/explicit.txt" {
+		t.Fatalf("explicit view target open-file = %v", r)
+	}
+
+	// Dir listing buffer current dir is the exact listed directory and
+	// updates on navigation (enter/up/back/navigate/root).
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "."})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("open-dir from editable cwd should open sub: %v", r)
+	}
+	dirSub := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, dirSub); got != "sub" {
+		t.Fatalf("Dir sub current_dir = %q, want sub", got)
+	}
+	// Relative open-file from Dir buffer resolves in listed dir.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "dirrel.txt", "create": true})
+	if r["ok"] != true || r["path"] != "sub/dirrel.txt" {
+		t.Fatalf("relative open-file from Dir cwd = %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(work, "sub", "dirrel.txt")); err != nil {
+		t.Fatalf("Dir relative create missing: %v", err)
+	}
+	// Focus the Dir sub view again (open-file focus changed to editable).
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": dirSub})
+	if r["ok"] != true {
+		t.Fatalf("focus dir failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "up"})
+	if r["ok"] != true || r["path"] != "." {
+		t.Fatalf("dir up from sub failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, dirSub); got != "." {
+		t.Fatalf("Dir after up current_dir = %q, want .", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "navigate", "path": "sub"})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("dir navigate sub failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, dirSub); got != "sub" {
+		t.Fatalf("Dir after navigate current_dir = %q, want sub", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "navigate", "path": "sub/inner"})
+	if r["ok"] != true || r["path"] != "sub/inner" {
+		t.Fatalf("dir navigate sub/inner failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, dirSub); got != "sub/inner" {
+		t.Fatalf("Dir nested current_dir = %q, want sub/inner", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "dir", "action": "back"})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("dir back failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, dirSub); got != "sub" {
+		t.Fatalf("Dir after back current_dir = %q, want sub", got)
+	}
+	// Relative open-dir from Dir cwd resolves in the listed dir.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "inner"})
+	if r["ok"] != true || r["path"] != "sub/inner" {
+		t.Fatalf("relative open-dir from Dir sub = %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != "sub/inner" {
+		t.Fatalf("Dir inner current_dir = %q, want sub/inner", got)
+	}
+	// Relative open-dir ".." from sub/inner climbs to sub.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": ".."})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("relative open-dir .. from sub/inner = %v", r)
+	}
+	// open-dir command docs: workspace base explicit.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": ".", "base": "workspace"})
+	if r["ok"] != true || r["path"] != "." {
+		t.Fatalf("workspace-base open-dir = %v", r)
+	}
+
+	// Output/shell view current dir is command cwd (or shell-run default from
+	// active buffer current dir); compile/runline source uses buffer parent.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": dirSub})
+	if r["ok"] != true {
+		t.Fatalf("focus dir sub failed: %v", r)
+	}
+	outID, r := shellRun(t, svc, ioc, map[string]any{"op": "shell-run", "command": "printf ok"})
+	_ = r
+	out := waitShellDone(t, svc, outID)
+	if out.Cwd != "sub" {
+		t.Fatalf("shell-run from Dir cwd Cwd = %q, want sub", out.Cwd)
+	}
+	// Output view current_dir is its command cwd.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": outID})
+	if r["ok"] != true {
+		t.Fatalf("focus output failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, outID); got != "sub" {
+		t.Fatalf("output current_dir = %q, want sub", got)
+	}
+	// Shell from output view keeps its cwd as active current dir.
+	out2ID, _ := shellRun(t, svc, ioc, map[string]any{"op": "shell-run", "command": "printf again"})
+	out2 := waitShellDone(t, svc, out2ID)
+	if out2.Cwd != "sub" {
+		t.Fatalf("shell-run from output cwd Cwd = %q, want sub", out2.Cwd)
+	}
+	// Explicit cwd resolves relative to active current dir.
+	out3ID, _ := shellRun(t, svc, ioc, map[string]any{"op": "shell-run", "command": "printf cwd", "cwd": "../other"})
+	out3 := waitShellDone(t, svc, out3ID)
+	if out3.Cwd != "other" {
+		t.Fatalf("explicit relative cwd from output view = %q, want other", out3.Cwd)
+	}
+
+	// Markdown current dir is the source parent (relative markdown open
+	// resolves against active view current dir).
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": dirSub})
+	if r["ok"] != true {
+		t.Fatalf("focus dir sub failed: %v", r)
+	}
+	if err := os.MkdirAll(filepath.Join(work, "sub", "md"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "markdown", "action": "open", "path": "md/doc.md"})
+	if r["ok"] != true || r["path"] != "sub/md/doc.md" {
+		t.Fatalf("relative markdown open from Dir cwd = %v", r)
+	}
+	mdID := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, mdID); got != "sub/md" {
+		t.Fatalf("markdown current_dir = %q, want sub/md", got)
+	}
+
+	// Code/external current dir is its worktree/bufferWork when known.
+	ext := newExternalViewState("ext-cd", "ses-cd", "", "main", "main", "Code cd", "build")
+	ext.bufferWork = "other"
+	extRec := svc.vm.newView(viewKindExternal, "code-session", "Code cd")
+	extRec.External = ext
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": extRec.ID})
+	if r["ok"] != true {
+		t.Fatalf("focus external failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, extRec.ID); got != "other" {
+		t.Fatalf("Code view current_dir = %q, want other", got)
+	}
+	// Relative open-file from Code view resolves its worktree.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "code-rel.txt", "create": true})
+	if r["ok"] != true || r["path"] != "other/code-rel.txt" {
+		t.Fatalf("open-file from Code cwd = %v", r)
+	}
+
+	// Scratch/unnamed editable views persist an explicit current-dir origin
+	// through restore as a canonical relative safe path; default fallback is
+	// the workspace root ".".
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": dirSub})
+	if r["ok"] != true {
+		t.Fatalf("focus dir sub failed: %v", r)
+	}
+	scratchBuf := createBuffer(svc.core, "*scratch-cd*", "scratch\n")
+	if scratchBuf == nil {
+		t.Fatal("cannot create scratch buffer")
+	}
+	scratchRec := svc.vm.newView(viewKindEditable, "document", scratchBuf.Name)
+	scratchRec.BufferID = scratchBuf.ID
+	scratchRec.currentDir = "sub"
+	svc.vm.byBufferID[scratchBuf.ID] = scratchRec
+	scratchID := scratchRec.ID
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": scratchID})
+	if r["ok"] != true {
+		t.Fatalf("focus scratch failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, scratchID); got != "sub" {
+		t.Fatalf("scratch current_dir = %q, want sub", got)
+	}
+	rf := svc.buildRestoreFile()
+	data, err := json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"current_dir":"sub"`) {
+		t.Fatalf("restore did not persist scratch current_dir: %s", string(data))
+	}
+	svc2, ioc2 := newShellTestService(t, work, "edit")
+	if err := svc2.loadRestoreBytes(data); err != nil {
+		t.Fatalf("restore load failed: %v", err)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "view"})
+	if got := cdCurrentDir(t, r, scratchID); got != "sub" {
+		t.Fatalf("restored scratch current_dir = %q, want sub", got)
+	}
+
+	_ = viewRoot
+	_ = viewA
+}
+
+func TestCurrentDirSplitTargetsAndBuryPreserve(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"sub", "other"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, body := range map[string]string{"sub/a.txt": "a\n", "other/b.txt": "b\n"} {
+		if err := os.WriteFile(filepath.Join(work, filepath.FromSlash(p)), []byte(body), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "sub/a.txt"})
+	if r["ok"] != true {
+		t.Fatalf("open sub/a failed: %v", r)
+	}
+	viewSub := r["view_id"].(string)
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "other/b.txt", "base": "workspace", "open_in": "split", "orientation": "horizontal"})
+	if r["ok"] != true {
+		t.Fatalf("split open other/b failed: %v", r)
+	}
+	viewOther := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, viewSub); got != "sub" {
+		t.Fatalf("pane1 sub view current_dir = %q, want sub", got)
+	}
+	if got := cdCurrentDir(t, r, viewOther); got != "other" {
+		t.Fatalf("pane2 other view current_dir = %q, want other", got)
+	}
+	// Focus each pane's view and verify independent relative open-file.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewSub})
+	if r["ok"] != true {
+		t.Fatalf("focus sub failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "pane1.txt", "create": true})
+	if r["ok"] != true || r["path"] != "sub/pane1.txt" {
+		t.Fatalf("pane1 relative open-file = %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewOther})
+	if r["ok"] != true {
+		t.Fatalf("focus other failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "pane2.txt", "create": true})
+	if r["ok"] != true || r["path"] != "other/pane2.txt" {
+		t.Fatalf("pane2 relative open-file = %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(work, "sub", "pane1.txt")); err != nil {
+		t.Fatalf("pane1 file missing: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "other", "pane2.txt")); err != nil {
+		t.Fatalf("pane2 file missing: %v", err)
+	}
+	// Explicit pane target selects that pane's buffer current dir even while
+	// another pane is focused.
+	paneSub := svc.vm.paneContaining(viewSub)
+	if paneSub == nil {
+		t.Fatal("missing pane showing sub view")
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "pane-target.txt",
+		"create": true, "pane": paneSub.ID})
+	if r["ok"] != true || r["path"] != "sub/pane-target.txt" {
+		t.Fatalf("explicit pane target open-file = %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(work, "other", "pane-target.txt")); !os.IsNotExist(err) {
+		t.Fatalf("pane target resolved against focused pane instead of target")
+	}
+	// Bury/switch preserves each buffer's current dir.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewSub})
+	if r["ok"] != true {
+		t.Fatalf("focus sub again failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "bury"})
+	if r["ok"] != true {
+		t.Fatalf("bury failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewSub})
+	if r["ok"] != true {
+		t.Fatalf("focus sub after bury failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, viewSub); got != "sub" {
+		t.Fatalf("sub current_dir after bury/switch = %q, want sub", got)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewOther})
+	if r["ok"] != true {
+		t.Fatalf("focus other after bury failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, viewOther); got != "other" {
+		t.Fatalf("other current_dir after switch = %q, want other", got)
+	}
+}
+
+func TestCurrentDirWorkspaceSearchAndVCDirRepo(t *testing.T) {
+	if _, err := os.Stat("/usr/bin/git"); err != nil {
+		if _, lerr := exec.LookPath("git"); lerr != nil {
+			t.Skip("git unavailable")
+		}
+	}
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	repoB := filepath.Join(root, "repoB")
+	for _, d := range []string{filepath.Join(work, "sub"), filepath.Join(work, "other"), repoB} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "sub", "a.txt"), []byte("needle sub target\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "other", "c.txt"), []byte("needle other target\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	// repoB is the active Dir's repository; work itself is a different repo.
+	vcGitRun(t, work, "init", "-q", "-b", "main")
+	vcGitRun(t, work, "config", "user.name", "VC Test")
+	vcGitRun(t, work, "config", "user.email", "vc@example.test")
+	vcWrite(t, work, "workfile.txt", "one\ntwo\n")
+	vcGitRun(t, work, "add", "workfile.txt")
+	vcGitRun(t, work, "commit", "-q", "-m", "work commit")
+	vcWrite(t, work, "workfile.txt", "one\nWORK_REPO_CHANGE\n")
+
+	vcGitRun(t, repoB, "init", "-q", "-b", "main")
+	vcGitRun(t, repoB, "config", "user.name", "VC Test")
+	vcGitRun(t, repoB, "config", "user.email", "vc@example.test")
+	vcWrite(t, repoB, "b.txt", "one\ntwo\n")
+	vcGitRun(t, repoB, "add", "b.txt")
+	vcGitRun(t, repoB, "commit", "-q", "-m", "repoB commit")
+	vcWrite(t, repoB, "b.txt", "one\nREPO_B_DIR_CHANGE\n")
+
+	svc, ioc := newShellTestService(t, work, "edit")
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "sub/a.txt"})
+	if r["ok"] != true {
+		t.Fatalf("open sub/a failed: %v", r)
+	}
+	subView := r["view_id"].(string)
+	// workspace-search default path "." resolves against active buffer cwd.
+	res := wsSearch(t, svc, ioc, map[string]any{"id": "ws-sub", "op": "workspace-search", "query": "needle"})
+	if res["ok"] != true || res["path"] != "sub" {
+		t.Fatalf("workspace-search from editable cwd = %v", res)
+	}
+	joinedMatches := ""
+	for _, m := range res["matches"].([]any) {
+		mm, _ := m.(map[string]any)
+		if mm != nil {
+			p, _ := mm["path"].(string)
+			joinedMatches += p + "\n"
+		}
+	}
+	if !strings.Contains(joinedMatches, "a.txt") || strings.Contains(joinedMatches, "other/c.txt") {
+		t.Fatalf("workspace-search cwd results leaked outside sub: %q", joinedMatches)
+	}
+	// Explicit view target selects target's current dir while another is focused.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "other/c.txt", "base": "workspace"})
+	if r["ok"] != true {
+		t.Fatalf("open other/c failed: %v", r)
+	}
+	res = wsSearch(t, svc, ioc, map[string]any{"id": "ws-view", "op": "workspace-search", "query": "needle", "view": subView})
+	if res["ok"] != true || res["path"] != "sub" {
+		t.Fatalf("workspace-search explicit view cwd = %v", res)
+	}
+	// Default search from other/c.txt resolves other.
+	res = wsSearch(t, svc, ioc, map[string]any{"id": "ws-other", "op": "workspace-search", "query": "needle"})
+	if res["ok"] != true || res["path"] != "other" {
+		t.Fatalf("workspace-search from other cwd = %v", res)
+	}
+
+	// Divert the active Dir to a different repository via relative open-dir
+	// from the work root, then verify VC defaults query repoB not startup work.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": ".", "base": "workspace"})
+	if r["ok"] != true || r["path"] != "." {
+		t.Fatalf("open workspace root dir failed: %v", r)
+	}
+	relRepoB, err := filepath.Rel(work, repoB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": filepath.ToSlash(relRepoB)})
+	if r["ok"] != true {
+		t.Fatalf("open-dir repoB failed: %v", r)
+	}
+	dirB := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, dirB); got != filepath.ToSlash(relRepoB) {
+		t.Fatalf("Dir repoB current_dir = %q, want %s", got, filepath.ToSlash(relRepoB))
+	}
+	status := vcRead(t, svc, ioc, map[string]any{"id": "vc-status", "op": "vc", "action": "status"})
+	if status["ok"] != true || status["root"] != filepath.Clean(repoB) {
+		t.Fatalf("vc status from active Dir repoB root=%v", status["root"])
+	}
+	logr := vcRead(t, svc, ioc, map[string]any{"id": "vc-log", "op": "vc", "action": "log"})
+	if logr["ok"] != true || logr["root"] != filepath.Clean(repoB) ||
+		!strings.Contains(strings.Join(vcLines(t, logr), "\n"), "repoB commit") {
+		t.Fatalf("vc log from active Dir repoB mismatch: %v", logr)
+	}
+	diff := vcRead(t, svc, ioc, map[string]any{"id": "vc-diff", "op": "vc", "action": "diff", "scope": "worktree"})
+	diffJoined := strings.Join(vcLines(t, diff), "\n")
+	if diff["ok"] != true || diff["root"] != filepath.Clean(repoB) ||
+		!strings.Contains(diffJoined, "+REPO_B_DIR_CHANGE") ||
+		strings.Contains(diffJoined, "+WORK_REPO_CHANGE") {
+		t.Fatalf("vc diff from active Dir repoB mismatch root=%v lines=%q", diff["root"], diffJoined)
+	}
+	// Explicit relative vc path resolves against active Dir cwd too.
+	diffRel := vcRead(t, svc, ioc, map[string]any{"id": "vc-diff-rel", "op": "vc", "action": "diff", "path": "b.txt", "mode": "head"})
+	if diffRel["ok"] != true || !strings.Contains(strings.Join(vcLines(t, diffRel), "\n"), "+REPO_B_DIR_CHANGE") {
+		t.Fatalf("vc explicit relative path from Dir cwd mismatch: %v", diffRel)
+	}
+	// Explicit workspace base preserves startup workspace query.
+	workStatus := vcRead(t, svc, ioc, map[string]any{"id": "vc-status-ws", "op": "vc", "action": "status", "base": "workspace"})
+	if workStatus["ok"] != true {
+		t.Fatalf("vc workspace-base status failed: %v", workStatus)
+	}
+	// Explicit service dir path even bypasses stale focus.
+	explicitDir := vcRead(t, svc, ioc, map[string]any{"id": "vc-status-rel", "op": "vc", "action": "status", "path": filepath.ToSlash(relRepoB)})
+	if explicitDir["ok"] != true || explicitDir["root"] != filepath.Clean(repoB) {
+		t.Fatalf("vc explicit relative dir status mismatch: %v", explicitDir)
+	}
+}
+
+func TestCurrentDirSymbolDiskPathResolution(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"sub", "aaa"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "sub", "a.txt"), []byte("sub active\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "sub", "snippet.c"), []byte("int pick(void) { return 1; }\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "aaa", "pick.c"), []byte("int pick(void) { return 2; }\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+	// Focus a Dir listing at sub so active current dir is sub, then an
+	// explicit symbol query with relative origin path resolves against it.
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "sub"})
+	if r["ok"] != true {
+		t.Fatalf("open-dir sub failed: %v", r)
+	}
+	dirSub := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, dirSub); got != "sub" {
+		t.Fatalf("Dir sub current_dir = %q, want sub", got)
+	}
+	req, msg := jsonParseText(`{"op":"definition","symbol":"pick","path":"snippet.c"}`)
+	if req == nil {
+		t.Fatalf("parse request failed: %s", msg)
+	}
+	resolved, _, code, emsg := svc.requestPathAttempt(req, "snippet.c")
+	if code != "" || resolved != "sub/snippet.c" {
+		t.Fatalf("symbol request path resolution = %q code=%s msg=%s, want sub/snippet.c", resolved, code, emsg)
+	}
+	beforeResp := ioc.responseCount()
+	symbolSendRaw(t, svc, map[string]any{
+		"id": "sym-cwd", "op": "definition", "symbol": "pick", "path": "snippet.c",
+	})
+	if ioc.responseCount() == beforeResp {
+		ev := drainSymbolEvent(t, svc, 5*time.Second)
+		svc.handleSymbolEvent(ev)
+	}
+	r = ioc.lastResponse(t)
+	if r["ok"] != true || r["status"] != "ok" {
+		t.Fatalf("symbol definition from Dir cwd = %v", r)
+	}
+	cands := candidateList(t, r)
+	if len(cands) < 1 {
+		t.Fatalf("symbol candidates missing: %v", r)
+	}
+	if p, _ := cands[0]["path"].(string); p != "sub/snippet.c" {
+		t.Fatalf("symbol origin cwd rank1 path = %q, want sub/snippet.c (cands=%v)", p, cands)
+	}
+	// Explicit workspace base bypasses active cwd.
+	req, _ = jsonParseText(`{"op":"definition","symbol":"pick","path":"snippet.c","base":"workspace"}`)
+	resolved, _, code, emsg = svc.requestPathAttempt(req, "snippet.c")
+	if code != "" || resolved != "snippet.c" {
+		t.Fatalf("symbol workspace-base path resolution = %q code=%s msg=%s", resolved, code, emsg)
+	}
+}
