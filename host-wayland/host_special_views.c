@@ -9904,6 +9904,83 @@ typedef struct {
   int n_links;
 } HostAboutModel;
 
+/* Mirror the launcher/JS config-home resolution without spawning Node/Go:
+ * prefer XDG_CONFIG_HOME when it is a bounded absolute path, otherwise
+ * $HOME/.config. Normalize lexically (as the launcher's filepath.Join/Node
+ * Path.join do), reject relative or control-bearing env values, and never
+ * read or display anything beyond the resulting safe path. */
+static int host_about_abs_norm(const char *raw, char *out, size_t cap) {
+  char work[HOST_ABOUT_PATH_CAP];
+  char *save = NULL;
+  char *tok;
+  size_t used = 0;
+  size_t len;
+  int n;
+
+  if (!raw || raw[0] != '/' || host_file_path_has_control(raw) || cap < 2)
+    return 0;
+  n = snprintf(work, sizeof(work), "%s", raw);
+  if (n <= 0 || (size_t)n >= sizeof(work))
+    return 0;
+  out[0] = '\0';
+  for (tok = strtok_r(work, "/", &save); tok; tok = strtok_r(NULL, "/", &save)) {
+    if (strcmp(tok, ".") == 0 || !tok[0])
+      continue;
+    if (strcmp(tok, "..") == 0) {
+      if (used > 0) {
+        while (used > 0 && out[used - 1] != '/')
+          used--;
+        if (used > 0)
+          used--;
+        out[used] = '\0';
+      }
+      continue;
+    }
+    len = strlen(tok);
+    if (used + 1 + len + 1 >= cap)
+      return 0;
+    out[used++] = '/';
+    memcpy(out + used, tok, len);
+    used += len;
+    out[used] = '\0';
+  }
+  if (used == 0)
+    snprintf(out, cap, "/");
+  return 1;
+}
+
+static int host_about_global_init_path(char *out, size_t cap) {
+  char base[HOST_ABOUT_PATH_CAP];
+  char joined[HOST_ABOUT_PATH_CAP];
+  const char *xdg = getenv("XDG_CONFIG_HOME");
+  const char *home = getenv("HOME");
+  int n;
+
+  if (!out || cap < 2)
+    return 0;
+  out[0] = '\0';
+  if (xdg && xdg[0] && host_about_abs_norm(xdg, base, sizeof(base))) {
+    if (strcmp(base, "/") == 0)
+      n = snprintf(joined, sizeof(joined), "/trich/init.json");
+    else
+      n = snprintf(joined, sizeof(joined), "%s/trich/init.json", base);
+    if (n > 0 && (size_t)n < sizeof(joined) &&
+        host_about_abs_norm(joined, out, cap))
+      return 1;
+  }
+  if (home && home[0] && host_about_abs_norm(home, base, sizeof(base))) {
+    if (strcmp(base, "/") == 0)
+      n = snprintf(joined, sizeof(joined), "/.config/trich/init.json");
+    else
+      n = snprintf(joined, sizeof(joined), "%s/.config/trich/init.json",
+                   base);
+    if (n > 0 && (size_t)n < sizeof(joined) &&
+        host_about_abs_norm(joined, out, cap))
+      return 1;
+  }
+  return 0;
+}
+
 /* Resolve the Trich app/checkout root from the running host executable without
  * spilling the path into logs (A-g e / goto trich uses the same rule in
  * host_commands.c; kept local so the About work stays host-only). */
@@ -10044,9 +10121,11 @@ static int host_about_build_model(Host *h, HostAboutModel *m) {
   const char *service;
   char app_dir[4096];
   char copying[4104];
+  char global_init[HOST_ABOUT_PATH_CAP];
   int app_ok;
   int schema = 0;
   int cfg_ok;
+  int global_ok;
   int workspace_ok;
   int working_ok;
 
@@ -10069,6 +10148,9 @@ static int host_about_build_model(Host *h, HostAboutModel *m) {
   working_ok = h->opt.work_dir && h->opt.work_dir[0];
   app_dir[0] = '\0';
   app_ok = host_about_app_dir_resolve(app_dir, sizeof(app_dir));
+  global_ok = host_about_global_init_path(global_init, sizeof(global_init));
+  if (!global_ok)
+    snprintf(global_init, sizeof(global_init), "%s", "(unavailable)");
   if (app_ok)
     snprintf(copying, sizeof(copying), "%s/COPYING", app_dir);
   else
@@ -10111,6 +10193,8 @@ static int host_about_build_model(Host *h, HostAboutModel *m) {
                            HOST_ABOUT_LINK_FILE, "profile_config", cfg_ok);
   host_about_add_path_line(m, "Init File", profile_cfg,
                            HOST_ABOUT_LINK_FILE, "init_file", cfg_ok);
+  host_about_add_path_line(m, "Global Init", global_init,
+                           HOST_ABOUT_LINK_FILE, "global_init", global_ok);
   host_about_add_path_line(m, "Workspace Root", workspace,
                            HOST_ABOUT_LINK_DIR, "workspace_root",
                            workspace_ok);
