@@ -186,7 +186,7 @@ async function testStdioOps(root) {
     const hello = await session.request(helloReq('command'))
 
     check(hello.ok === true, 'hello failed: ' + JSON.stringify(hello).slice(0, 300))
-    let r = await session.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    let r = await session.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
 
     check(r.ok === true && r.view_id, 'open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
@@ -536,7 +536,7 @@ async function testSocketToken(root) {
     check(hello.ok === true, 'socket hello failed: ' + JSON.stringify(hello).slice(0, 300))
     const seq0 = hello.seq
     const off = session.onEvent(ev => events.push(ev))
-    let r = await session.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base_seq: seq0 })
+    let r = await session.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.', base_seq: seq0 })
     let linkRes = null
 
     responses.push(r)

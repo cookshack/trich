@@ -1315,7 +1315,20 @@ async function watcherScenario(client, root, work, label, interval, token) {
   Fs.writeFileSync(Path.join(work, 'swap', 'inner.txt'), 'inner\n', 'utf8')
   let r = await client.request(helloReq('command', 'h', token === undefined ? {} : { token }))
   check(r.ok === true, label + ': hello failed')
-  r = await client.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+  if (token !== undefined) {
+    // Socket startup creates an aa0620d launch-dir Dir tab; close it so the
+    // legacy watcher scenario has only the Dir views it explicitly opens.
+    const sv = await client.request({ v: 1, id: 'startup-view', op: 'view' })
+    const startup = sv && sv.view && sv.view.views &&
+      sv.view.views.find(e => e.kind === 'listing' && e.listing)
+    if (startup) {
+      const cl = await client.request({
+        v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+      })
+      check(cl.ok === true && cl.tabs === 0, label + ': startup close failed')
+    }
+  }
+  r = await client.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base: 'workspace' })
   check(r.ok === true && r.view_id, label + ': open-dir failed: ' + JSON.stringify(r).slice(0, 300))
   const dirID = r.view_id
   let seq = r.seq
@@ -1419,7 +1432,7 @@ async function watcherScenario(client, root, work, label, interval, token) {
   seq = ev.seq
 
   // Watched directory deleted then recreated is graceful and detected.
-  r = await client.request({ v: 1, id: 'od-eph', op: 'open-dir', path: 'ephemeral', base_seq: seq })
+  r = await client.request({ v: 1, id: 'od-eph', op: 'open-dir', path: 'ephemeral', base: 'workspace', base_seq: seq })
   check(r.ok === true && r.view_id, label + ': open ephemeral failed')
   const ephID = r.view_id
   seq = r.seq
@@ -1478,7 +1491,7 @@ async function watcherScenario(client, root, work, label, interval, token) {
   // A watched directory replaced by an outside-pointing symlink follows the
   // OS-resolved directory (path policy 075) and watches its entries without
   // leaking file contents or the capability token.
-  r = await client.request({ v: 1, id: 'od-swap', op: 'open-dir', path: 'swap', base_seq: seq })
+  r = await client.request({ v: 1, id: 'od-swap', op: 'open-dir', path: 'swap', base: 'workspace', base_seq: seq })
   check(r.ok === true && r.view_id, label + ': open swap failed')
   const swapID = r.view_id
   seq = r.seq
@@ -1589,7 +1602,7 @@ async function testWatcherSoak(root) {
       let r = await c.request(helloReq('command', 'h'))
 
       check(r.ok === true, 'watch-disabled hello failed')
-      r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+      r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base: 'workspace' })
       const dirID = r.view_id
       let seq = r.seq
       r = await c.request({ v: 1, id: 'sub', op: 'subscribe', since_seq: seq })
@@ -1652,7 +1665,7 @@ async function testDirFileSecurity(root) {
     let r = await c.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'dirsec hello failed')
-    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base: 'workspace' })
     check(r.ok === true && r.view_id, 'dirsec open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -1791,7 +1804,7 @@ async function testDirFileSecurity(root) {
     check(r.marks.length === 0, 'clear marks failed')
 
     // reveal/open-dir through symlink target.
-    r = await c.request({ v: 1, id: 'od-escape', op: 'open-dir', path: 'escape-dir', base_seq: seq })
+    r = await c.request({ v: 1, id: 'od-escape', op: 'open-dir', path: 'escape-dir', base: 'workspace', base_seq: seq })
     check(r.ok === true && r.seq === seq + 1, 'open-dir symlink failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     const escView = r.view.views.find(v => v.id === r.view_id)
@@ -1810,7 +1823,7 @@ async function testDirFileSecurity(root) {
       [ 'openfile-sym-file', 'open-file', 'escape-file' ],
       [ 'openfile-sym-parent', 'open-file', 'escape-dir/secret.txt' ],
     ]) {
-      const res = await c.request({ v: 1, id, op, path, base_seq: seq })
+      const res = await c.request({ v: 1, id, op, path, base: 'workspace', base_seq: seq })
 
       check(res.ok === true && res.seq === seq + 1 &&
             res.view.buffer && res.view.buffer.text === 'OUTSIDE-DIR-SECRET\n',
@@ -1819,7 +1832,7 @@ async function testDirFileSecurity(root) {
     }
     r = await c.request({
       v: 1, id: 'openfile-create-sym', op: 'open-file', path: 'escape-dir/new.txt',
-      create: true, base_seq: seq,
+      create: true, base: 'workspace', base_seq: seq,
     })
     check(r.ok === true && r.seq === seq + 1 && r.created === true &&
           Fs.existsSync(Path.join(outside, 'new.txt')),
@@ -1843,7 +1856,7 @@ async function testDirFileSecurity(root) {
     }
 
     // Recursive delete of dir containing an outside symlink removes only the link.
-    r = await c.request({ v: 1, id: 'od-root2', op: 'open-dir', path: '.', base_seq: seq })
+    r = await c.request({ v: 1, id: 'od-root2', op: 'open-dir', path: '.', base: 'workspace', base_seq: seq })
     check(r.ok === true && r.seq === seq + 1, 'dirsec reopen root failed')
     const rootDirID = r.view_id
     seq = r.seq
@@ -1856,23 +1869,23 @@ async function testDirFileSecurity(root) {
 
     // save through symlink file/dir targets writes OS targets; non-directory
     // parent still fails without partial writes.
-    r = await c.request({ v: 1, id: 'open-a', op: 'open', path: 'a.txt', base_seq: seq })
+    r = await c.request({ v: 1, id: 'open-a', op: 'open', path: 'a.txt', base: 'workspace', base_seq: seq })
     check(r.ok === true, 'open a.txt failed')
     seq = r.seq
     r = await c.request({ v: 1, id: 'edit-a', op: 'apply', event: [ 'type', 'MOD' ], base_seq: seq })
     check(r.ok === true, 'edit a.txt failed')
     seq = r.seq
-    r = await c.request({ v: 1, id: 'save-sym-file', op: 'save', path: 'escape-file', base_seq: seq })
+    r = await c.request({ v: 1, id: 'save-sym-file', op: 'save', path: 'escape-file', base: 'workspace', base_seq: seq })
     check(r.ok === true && Fs.readFileSync(Path.join(outside, 'secret.txt'), 'utf8') === 'MODA\n',
           'save through symlink file failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
-    r = await c.request({ v: 1, id: 'save-sym-parent', op: 'save', path: 'escape-dir/pwn.txt', base_seq: seq })
+    r = await c.request({ v: 1, id: 'save-sym-parent', op: 'save', path: 'escape-dir/pwn.txt', base: 'workspace', base_seq: seq })
     check(r.ok === true && Fs.readFileSync(Path.join(outside, 'pwn.txt'), 'utf8') === 'MODA\n',
           'save through symlink parent failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     const beforeFailWork = snapshotTree(work)
     const beforeFailOut = snapshotTree(outside)
-    const failRes = await c.request({ v: 1, id: 'save-sym-file-child', op: 'save', path: 'escape-file/x', base_seq: seq })
+    const failRes = await c.request({ v: 1, id: 'save-sym-file-child', op: 'save', path: 'escape-file/x', base: 'workspace', base_seq: seq })
 
     check(failRes.ok === false && failRes.seq === seq &&
           [ 'event_failed', 'invalid_event', 'invalid_request' ].includes(failRes.code) &&
@@ -1933,11 +1946,23 @@ async function testRestoreAdversarial(root) {
 
     check(h.res.ok === true, 'restore build hello failed')
     const c = h.c
-    let r = await c.request({ v: 1, id: 'open', op: 'open', path: 'a.txt', base_seq: 0 })
+    let r = await c.request({ v: 1, id: 'open', op: 'open', path: 'a.txt', base: 'workspace', base_seq: 0 })
 
     check(r.ok === true, 'restore build open failed')
     let seq = r.seq
-    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base_seq: seq })
+    // Close the aa0620d socket startup Dir view so restore fixtures contain
+    // only the listing view this legacy scenario explicitly opens/marks.
+    {
+      const sv = await c.request({ v: 1, id: 'startup-view', op: 'view' })
+      const startup = sv && sv.view && sv.view.views &&
+        sv.view.views.find(e => e.kind === 'listing' && e.listing)
+      if (startup) {
+        const cl = await c.request({ v: 1, id: 'startup-close', op: 'close-buffer', view: startup.id })
+        check(cl.ok === true, 'restore build startup close failed: ' + JSON.stringify(cl).slice(0, 250))
+        seq = cl.seq
+      }
+    }
+    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base: 'workspace', base_seq: seq })
     check(r.ok === true, 'restore build open-dir failed')
     seq = r.seq
     r = await c.request({ v: 1, id: 'mark', op: 'dir', action: 'mark', path: 'a.txt', base_seq: seq })

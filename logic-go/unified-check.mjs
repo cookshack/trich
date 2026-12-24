@@ -887,7 +887,7 @@ async function testSocketUnified(tempRoot) {
     const C = await connect('read-only', 'h-ro')
     let seq = A.hello.seq
     let r = await A.c.request({ v: 1, id: 'vw0', op: 'view' })
-    check(r.ok === true && r.seq === seq && r.view.views.length === 2,
+    check(r.ok === true && r.seq === seq && r.view.views.length === 3,
           'socket initial view mismatch')
     const mainView = r.view.views.find(x => x.kind === 'external-stream' &&
                                             x.external.session_id === 'ses_main')
@@ -910,7 +910,7 @@ async function testSocketUnified(tempRoot) {
           'subscriber update inconsistent: ' + JSON.stringify(ev).slice(0, 280))
     r = await A.c.request({ v: 1, id: 'vw1', op: 'view' })
     check(r.ok === true && r.seq === newSeq && r.view.layout.focus === fileView &&
-          r.view.views.length === 3,
+          r.view.views.length === 4,
           'client A and B not consistent after B mutation')
 
     // Read-only role: all surface/layout/code/dir mutations fail capability_denied.
@@ -975,7 +975,7 @@ async function testSocketUnified(tempRoot) {
     const D = await connect('read-only', 'h-again')
     r = await D.c.request({ v: 1, id: 'again', op: 'view' })
     check(r.ok === true && r.seq === seq && r.view.layout.focus === fileView &&
-          r.view.views.length === 3 && r.view.domain.workspace.kind === 'workspace',
+          r.view.views.length === 4 && r.view.domain.workspace.kind === 'workspace',
           'reattach view mismatch after detach')
     // Command role sees adapter stats and cleanly quits.
     const E = await connect('command', 'h-cmd')

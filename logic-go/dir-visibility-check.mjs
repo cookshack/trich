@@ -388,7 +388,7 @@ async function testStdioVisibility(root) {
 
     check(r.ok === true, 'stdio hello failed: ' + JSON.stringify(r).slice(0, 300))
     let seq = r.seq
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base_seq: seq })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.', base_seq: seq })
     check(r.ok === true, 'open-dir default failed: ' + JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
     let listing = viewListing(r, dirID)
@@ -408,7 +408,7 @@ async function testStdioVisibility(root) {
           'visible entry flags mismatch')
 
     // Listings are entry-only and a synthetic parent row never appears.
-    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', path: 'sub', base_seq: seq })
+    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', base: 'workspace', path: 'sub', base_seq: seq })
     check(r.ok === true, 'open-dir sub failed')
     const subID = r.view_id
     seq = r.seq
@@ -584,7 +584,7 @@ async function testStdioVisibility(root) {
           ' rows=' + rows.join(',') + ' sel=' + JSON.stringify(listing.selection))
 
     // open-dir request visibility flags + reveal on hidden.
-    r = await svc.request({ v: 1, id: 'od-rev-off', op: 'open-dir', path: 'sub',
+    r = await svc.request({ v: 1, id: 'od-rev-off', op: 'open-dir', base: 'workspace', path: 'sub',
                             reveal: 'sub/.subhidden', show_hidden: false,
                             show_backups: false, base_seq: seq })
     check(r.ok === true && r.show_hidden === false && r.show_backups === false,
@@ -593,7 +593,7 @@ async function testStdioVisibility(root) {
     listing = viewListing(r, subID)
     check(!listing.selection || listing.selection.path !== 'sub/.subhidden',
       'open-dir reveal selected hidden off: ' + JSON.stringify(listing.selection))
-    r = await svc.request({ v: 1, id: 'od-rev-on', op: 'open-dir', path: 'sub',
+    r = await svc.request({ v: 1, id: 'od-rev-on', op: 'open-dir', base: 'workspace', path: 'sub',
                             reveal: 'sub/.subhidden', show_hidden: true,
                             show_backups: true, base_seq: seq })
     check(r.ok === true && r.show_hidden === true && r.show_backups === true,
@@ -772,7 +772,19 @@ async function testSocketVisibility(root) {
 
     clients.push(edit.c, ro.c, cmd.c)
     let seq = edit.res.seq
-    let r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base_seq: seq })
+    {
+      const sv = await edit.c.request({ v: 1, id: 'startup-view', op: 'view' })
+      const startup = sv && sv.view && sv.view.views &&
+        sv.view.views.find(e => e.kind === 'listing' && e.listing)
+      if (startup) {
+        const cl = await edit.c.request({
+          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+        })
+        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+        seq = cl.seq
+      }
+    }
+    let r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.', base_seq: seq })
 
     check(r.ok === true, 'socket open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
@@ -923,7 +935,7 @@ async function testAgentCLIStdin(root) {
   let r = await send({ op: 'hello' })
 
   check(r.ok === true, 'cli hello failed')
-  r = await send({ op: 'open-dir', path: '.' })
+  r = await send({ op: 'open-dir', base: 'workspace', path: '.' })
   check(r.ok === true, 'cli open-dir failed: ' + JSON.stringify(r).slice(0, 300))
   const dirID = r.view_id
   let listing = viewListing(r, dirID)
@@ -949,7 +961,7 @@ async function testAgentCLIStdin(root) {
   r = await send({ op: 'dir', view: dirID, action: 'show-hidden', show_hidden: 'VIS_BAD_VALUE' })
   check(r.ok === false && r.type === 'cli_error' && r.code === 'cli_invalid_command',
         'cli invalid show_hidden mismatch: ' + JSON.stringify(r).slice(0, 300))
-  r = await send({ op: 'open-dir', path: '.', show_hidden: true, show_backups: false })
+  r = await send({ op: 'open-dir', base: 'workspace', path: '.', show_hidden: true, show_backups: false })
   check(r.ok === true && r.show_hidden === true && r.show_backups === false &&
         hasEntry(viewListing(r, dirID), '.hidden') &&
         hasEntry(viewListing(r, dirID), 'backup~') == false,

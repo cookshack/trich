@@ -557,7 +557,7 @@ async function testStdioSort(root) {
     const frame0 = r.frame
 
     contractCheck(root, 'sort-baseline', r)
-    r = await svc.request('open-dir', { path: '.' })
+    r = await svc.request('open-dir', { base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'open-dir failed: ' +
       JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
@@ -732,7 +732,7 @@ async function testConfine(root) {
   const svc = await openStdio(work, { contextID: 'ctx-dir-sort-confine' })
 
   try {
-    let r = await svc.request('open-dir', { path: 'live' })
+    let r = await svc.request('open-dir', { base: 'workspace', path: 'live' })
     const dirID = r.view_id
     let seq = r.seq
 
@@ -801,7 +801,7 @@ async function testRestore(root) {
   let svc = await openStdio(work, { contextID, restoreFile })
 
   try {
-    let r = await svc.request('open-dir', { path: '.' })
+    let r = await svc.request('open-dir', { base: 'workspace', path: '.' })
     const dirID = r.view_id
     let seq = r.seq
 
@@ -972,7 +972,7 @@ async function testWatcherPreserve(root) {
     })
 
     check(r.ok === true, 'socket hello failed: ' + JSON.stringify(r).slice(0, 300))
-    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'socket open-dir failed: ' +
       JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id

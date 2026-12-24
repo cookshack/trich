@@ -355,7 +355,7 @@ async function testStdioWatcherMarks(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'marks hello failed: ' + JSON.stringify(r).slice(0, 300))
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'open-dir root failed: ' + JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
     let seq = r.seq
@@ -527,12 +527,12 @@ async function testClosedReopen(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'closed hello failed')
-    r = await svc.request({ v: 1, id: 'od-open', op: 'open-dir', path: 'open' })
+    r = await svc.request({ v: 1, id: 'od-open', op: 'open-dir', base: 'workspace', path: 'open' })
     check(r.ok === true && r.view_id, 'open-dir open failed')
     const openID = r.view_id
     let seq = r.seq
 
-    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
     check(r.ok === true && r.view_id, 'open-dir closed failed')
     const closedID = r.view_id
     seq = r.seq
@@ -573,7 +573,7 @@ async function testClosedReopen(root) {
 
     // Reopen normalizes/prunes marks immediately (descendant mark gone, valid
     // mark kept), and the catch-up watcher tick refreshes entries once.
-    r = await svc.request({ v: 1, id: 'reopen', op: 'open-dir', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'closed' })
     check(r.ok === true && r.view_id === closedID, 'reopen closed failed: ' + JSON.stringify(r).slice(0, 300))
     const reopened = viewListing(r, closedID)
 
@@ -629,7 +629,7 @@ async function testRestoreMarks(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'restore first hello failed')
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'restore open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -708,7 +708,7 @@ async function testDisabled(root) {
     check(r.dir_watch.enabled === false && r.dir_watch.interval_ms === 0 &&
           r.dir_watch.watched === 0,
           'disabled status mismatch: ' + JSON.stringify(r.dir_watch))
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'disabled open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -803,11 +803,22 @@ async function testSocket(root) {
     check(r.ok === true, 'socket hello failed: ' + JSON.stringify(r).slice(0, 300))
     check(Array.isArray(r.capabilities) && r.capabilities.includes('dir-watch'),
           'socket hello missing dir-watch capability')
+    {
+      const sv = await c.request({ v: 1, id: 'startup-view', op: 'view' })
+      const startup = sv && sv.view && sv.view.views &&
+        sv.view.views.find(e => e.kind === 'listing' && e.listing)
+      if (startup) {
+        const cl = await c.request({
+          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+        })
+        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+      }
+    }
     r = await status(c, 'st0')
     check(r.dir_watch.enabled === true && r.dir_watch.interval_ms === interval &&
           r.dir_watch.watched === 0,
           'socket initial dir_watch mismatch: ' + JSON.stringify(r.dir_watch))
-    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'socket open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const dirID = r.view_id
     let seq = r.seq

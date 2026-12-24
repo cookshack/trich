@@ -244,7 +244,7 @@ async function main() {
 
     // 1. Multi-root gvmd+gvm-libs via live index (definitions/hover/refs/workspace).
     {
-      const r = await client.request({ op: 'definition', symbol: 'foo', path: 'src/main.c' })
+      const r = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
 
       check(r.ok === true && r.status === 'ok' && r.candidates.length === 2,
             'symbols-multiroot index foo query failed: ' + JSON.stringify(r).slice(0, 300))
@@ -260,13 +260,13 @@ async function main() {
             providerState(r, 'tags') === 'skipped/higher_tier',
             'symbols-multiroot index provider states')
       noAbs(r, [ root ], 'index foo')
-      const dup = await client.request({ op: 'definition', symbol: 'dup_fn', path: 'src/main.c' })
+      const dup = await client.request({ op: 'definition', base: 'workspace', symbol: 'dup_fn', path: 'src/main.c' })
 
       check(dup.ok === true && dup.status === 'ok' && dup.candidates.length >= 2 &&
             dup.candidates[0].path === 'src/local.c', 'symbols-multiroot index dup_fn failed')
       check(dup.candidates.some(c => c.path === '../gvm-libs/src/dup.c'),
             'symbols-multiroot index cross-root duplicate missing')
-      const cb = await client.request({ op: 'definition', symbol: 'gvmd_callback', path: '../gvm-libs/src/callback.c' })
+      const cb = await client.request({ op: 'definition', base: 'workspace', symbol: 'gvmd_callback', path: '../gvm-libs/src/callback.c' })
 
       check(cb.ok === true && cb.candidates[0].path === 'src/callback.c' &&
             cb.candidates[0].root_id === 'root-0', 'symbols-multiroot index cross-root include')
@@ -279,15 +279,15 @@ async function main() {
 
     // 2. Unsaved buffer overlay + revert/close + references/workspace.
     {
-      await client.request({ op: 'open-file', path: '../gvm-libs/src/foo.c', line: 1, col: 1 })
-      const before = await client.request({ op: 'definition', symbol: 'foo', path: 'src/main.c' })
+      await client.request({ op: 'open-file', base: 'workspace', path: '../gvm-libs/src/foo.c', line: 1, col: 1 })
+      const before = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
 
       let r = await client.request({ op: 'apply', event: [ 'command', 'set-point', '0' ] })
 
       check(r.ok === true, 'symbols-unsaved set-point failed')
       r = await client.request({ op: 'apply', event: [ 'type', '// unsaved line\n' ] })
       check(r.ok === true, 'symbols-unsaved insert failed: ' + JSON.stringify(r).slice(0, 200))
-      const unsaved = await client.request({ op: 'definition', symbol: 'foo', path: 'src/main.c' })
+      const unsaved = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
       const udef = unsaved.candidates.find(c => c.path === '../gvm-libs/src/foo.c')
 
       check(udef && udef.line === 2 && udef.buffer === true,
@@ -296,7 +296,7 @@ async function main() {
             'symbols-unsaved index_revision did not advance')
       check(Fs.readFileSync(Path.join(gvmLibs, 'src', 'foo.c'), 'utf8').startsWith('int foo'),
             'symbols-unsaved query modified disk')
-      const sap = await client.request({ op: 'open-file', path: 'src/main.c', line: 4, col: 3 })
+      const sap = await client.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 4, col: 3 })
 
       check(sap.ok === true, 'open main failed')
       const occ = await client.request({ op: 'symbol-at-point' })
@@ -304,27 +304,27 @@ async function main() {
       check(occ.ok === true && occ.word === 'foo' && occ.candidates.length > 0 &&
             occ.occurrence && occ.occurrence.kind === 'reference' && occ.occurrence.scope === 'use',
             'symbols-unsaved symbol-at-point occurrence: ' + JSON.stringify(occ).slice(0, 300))
-      const focus = await client.request({ op: 'open-file', path: '../gvm-libs/src/foo.c', line: 1, col: 1 })
+      const focus = await client.request({ op: 'open-file', base: 'workspace', path: '../gvm-libs/src/foo.c', line: 1, col: 1 })
 
       check(focus.ok === true, 'symbols-unsaved refocus failed')
       let rv = await client.request({ op: 'revert-buffer' })
 
       check(rv.ok === true, 'symbols-unsaved revert failed: ' + JSON.stringify(rv).slice(0, 200))
-      const reverted = await client.request({ op: 'definition', symbol: 'foo', path: 'src/main.c' })
+      const reverted = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
       const rdef = reverted.candidates.find(c => c.path === '../gvm-libs/src/foo.c')
 
       check(rdef && rdef.line === 1, 'symbols-unsaved revert did not restore disk symbol: ' + JSON.stringify(rdef))
       const cl = await client.request({ op: 'close-buffer' })
 
       check(cl.ok === true, 'symbols-unsaved close failed')
-      const closed = await client.request({ op: 'definition', symbol: 'foo', path: 'src/main.c' })
+      const closed = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
       const cdef = closed.candidates.find(c => c.path === '../gvm-libs/src/foo.c')
 
       check(cdef && cdef.line === 1 && cdef.buffer === false, 'symbols-unsaved close disk symbol')
       console.log('symbol-index-check: PASS symbols-unsaved-buffer')
     }
     {
-      const refs = await client.request({ op: 'references', symbol: 'foo', path: 'src/main.c' })
+      const refs = await client.request({ op: 'references', base: 'workspace', symbol: 'foo', path: 'src/main.c' })
 
       check(refs.ok === true && refs.status === 'ok' && refs.candidates.length === 1 &&
             refs.candidates[0].path === 'src/main.c' && refs.candidates[0].role === 'reference' &&
@@ -332,7 +332,7 @@ async function main() {
             typeof refs.files_scanned === 'number' && typeof refs.bytes_scanned === 'number',
             'symbols-references foo failed: ' + JSON.stringify(refs).slice(0, 300))
       const refsDecl = await client.request({
-        op: 'references', symbol: 'foo', path: 'src/main.c', include_declaration: true,
+        op: 'references', base: 'workspace', symbol: 'foo', path: 'src/main.c', include_declaration: true,
       })
 
       check(refsDecl.ok === true && refsDecl.candidates.length >= 3 &&
@@ -353,7 +353,7 @@ async function main() {
 
       check(wsf.ok === true && wsf.candidates.length === 1 &&
             wsf.candidates[0].root_id === 'root-1' && wsf.candidates[0].kind === 'function' &&
-            wsf.truncated === true, 'workspace-symbol filters/limits failed')
+            wsf.truncated === true, 'workspace-symbol filters/limits failed: ' + JSON.stringify(wsf).slice(0, 600))
       const bad = await client.request({
         op: 'workspace-symbol', query: 'foo', path: 'src/main.c',
       })
@@ -371,30 +371,30 @@ async function main() {
     // 3. External watcher/incremental create/modify/rename/delete + skip rules.
     {
       writeFile(Path.join(work, 'src', 'extra.c'), 'int extra_fn(void) {\n  return 0;\n}\n')
-      let r = await client.request({ op: 'definition', symbol: 'extra_fn', path: 'src/main.c' })
+      let r = await client.request({ op: 'definition', base: 'workspace', symbol: 'extra_fn', path: 'src/main.c' })
 
       check(r.ok === true && r.status === 'ok' &&
             r.candidates.some(c => c.path === 'src/extra.c' && c.line === 1),
             'index external create failed: ' + JSON.stringify(r).slice(0, 300))
       const rev1 = r.index_revision
       writeFile(Path.join(work, 'src', 'extra.c'), '// moved\nint extra_fn(void) {\n  return 0;\n}\n')
-      r = await client.request({ op: 'definition', symbol: 'extra_fn', path: 'src/main.c' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'extra_fn', path: 'src/main.c' })
 
       check(r.ok === true && r.candidates[0].path === 'src/extra.c' && r.candidates[0].line === 2 &&
             r.index_revision > rev1, 'index external modify failed')
       Fs.renameSync(Path.join(work, 'src', 'extra.c'), Path.join(work, 'src', 'renamed.c'))
-      r = await client.request({ op: 'definition', symbol: 'extra_fn', path: 'src/main.c' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'extra_fn', path: 'src/main.c' })
 
       check(r.candidates.length === 1 && r.candidates[0].path === 'src/renamed.c',
             'index external rename failed: ' + JSON.stringify(r.candidates))
       Fs.rmSync(Path.join(work, 'src', 'renamed.c'))
-      r = await client.request({ op: 'definition', symbol: 'extra_fn', path: 'src/main.c' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'extra_fn', path: 'src/main.c' })
 
       check(r.candidates.length === 0 && r.status === 'no_result', 'index external delete failed')
       // Unmodified open buffer refreshes from disk.
-      await client.request({ op: 'open-file', path: '../gvm-libs/src/dup.c', line: 1, col: 1 })
+      await client.request({ op: 'open-file', base: 'workspace', path: '../gvm-libs/src/dup.c', line: 1, col: 1 })
       writeFile(Path.join(gvmLibs, 'src', 'dup.c'), '// disk line\nint dup_fn(int x) {\n  return x;\n}\n')
-      r = await client.request({ op: 'definition', symbol: 'dup_fn', path: 'src/main.c' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'dup_fn', path: 'src/main.c' })
       const dep = r.candidates.find(c => c.path === '../gvm-libs/src/dup.c')
 
       check(dep && dep.line === 2 && dep.buffer === false,
@@ -428,7 +428,7 @@ async function main() {
         const rh = await rs.request(helloReq(rsStarted.token))
 
         check(rh.ok === true, 'rs hello failed')
-        await rs.request({ op: 'open-file', path: 'use.rs', line: 1, col: 1 })
+        await rs.request({ op: 'open-file', base: 'workspace', path: 'use.rs', line: 1, col: 1 })
         const r = await rs.request({ op: 'goto-definition' })
 
         check(r.ok === true && r.provider === 'tags' && r.path === 'src/a.rs' &&
@@ -455,7 +455,7 @@ async function main() {
       const secret = 'SYMBOL_SECRET_067'
 
       writeFile(Path.join(outside, 'ext.c'), 'int ext_fn(void) {\n  return 0; // ' + secret + '\n}\n')
-      let r = await client.request({ op: 'open-file', path: '../outside/ext.c', line: 1, col: 5 })
+      let r = await client.request({ op: 'open-file', base: 'workspace', path: '../outside/ext.c', line: 1, col: 5 })
 
       check(r.ok === true, 'outside open attempt failed: ' + JSON.stringify(r).slice(0, 200))
       const sap = await client.request({ op: 'symbol-at-point' })
@@ -465,10 +465,10 @@ async function main() {
             'outside overlay symbol-at-point failed: ' + JSON.stringify(sap).slice(0, 300))
       check(!JSON.stringify(sap).includes(secret), 'outside secret leaked')
       await client.request({ op: 'close-buffer' })
-      r = await client.request({ op: 'definition', symbol: 'SECRET_SYMBOL_067!' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'SECRET_SYMBOL_067!' })
       check(r.ok === false && r.code === 'invalid_request' && !JSON.stringify(r).includes('SECRET_SYMBOL'),
             'invalid symbol echoed')
-      r = await client.request({ op: 'definition', symbol: 'foo', path: 'bad\u0000SECRET_PATH' })
+      r = await client.request({ op: 'definition', base: 'workspace', symbol: 'foo', path: 'bad\u0000SECRET_PATH' })
       check(r.ok === false && r.code === 'invalid_path' && !JSON.stringify(r).includes('SECRET_PATH'),
             'invalid path echoed')
       // Read-only denial for every symbol op (no query_id/seq mutation).
@@ -528,7 +528,7 @@ async function main() {
       check(ph.ok === true, 'perf hello failed')
       const cold0 = Date.now()
       const cold = await perfClient.request({
-        id: 'perf-cold', op: 'definition', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
+        id: 'perf-cold', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
       }, 15000)
       const coldWall = Date.now() - cold0
 
@@ -540,7 +540,7 @@ async function main() {
       for (let i = 0; i < 20; i++) {
         const t0 = Date.now()
         const w = await perfClient.request({
-          id: 'perf-def-' + i, op: 'definition', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
+          id: 'perf-def-' + i, op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
         }, 10000)
 
         check(w.ok === true && w.status === 'ok', 'perf warm definition failed')
@@ -551,7 +551,7 @@ async function main() {
       for (let i = 0; i < 10; i++) {
         const t0 = Date.now()
         const w = await perfClient.request({
-          id: 'perf-ref-' + i, op: 'references', symbol: 'fn_0', path: 'src/d0/f0.c', limit: 50,
+          id: 'perf-ref-' + i, op: 'references', base: 'workspace', symbol: 'fn_0', path: 'src/d0/f0.c', limit: 50,
         }, 10000)
 
         check(w.ok === true, 'perf references failed')
@@ -571,7 +571,7 @@ async function main() {
       const inc0 = Date.now()
       writeFile(Path.join(perfWork, 'src', 'd0', 'incremental.c'), 'int incremental_fn(int z) {\n  return z;\n}\n')
       const inc = await perfClient.request({
-        id: 'perf-inc', op: 'definition', symbol: 'incremental_fn', path: 'src/d0/f0.c',
+        id: 'perf-inc', op: 'definition', base: 'workspace', symbol: 'incremental_fn', path: 'src/d0/f0.c',
       }, 10000)
       const incWall = Date.now() - inc0
 
@@ -632,7 +632,7 @@ async function main() {
       check(p2h.ok === true, 'perf warm hello failed')
       const warm0 = Date.now()
       const warm = await perfClient2.request({
-        id: 'perf-cache-warm', op: 'definition', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
+        id: 'perf-cache-warm', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
       }, 10000)
       const warmWall = Date.now() - warm0
 
@@ -647,7 +647,7 @@ async function main() {
 
       try {
         check((await p3.request(helloReq(p3Started.token))).ok === true, 'perf corrupt hello failed')
-        const r = await p3.request({ id: 'perf-corrupt', op: 'definition', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c' }, 15000)
+        const r = await p3.request({ id: 'perf-corrupt', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c' }, 15000)
 
         check(r.ok === true && r.status === 'ok', 'corrupt cache rebuild failed')
       }
@@ -671,7 +671,7 @@ async function main() {
         check((await c.request(helloReq(cStarted.token))).ok === true, 'cold hello failed')
         const seq0 = (await c.request({ id: 'cold-seq', op: 'state' })).seq
         const tmo = await c.request({
-          id: 'cold-tmo', op: 'definition', symbol: 'cold_fn_399', path: 'src/d0/f0.c',
+          id: 'cold-tmo', op: 'definition', base: 'workspace', symbol: 'cold_fn_399', path: 'src/d0/f0.c',
           timeout_ms: 1, open: true,
         }, 10000)
 
@@ -681,7 +681,7 @@ async function main() {
         check((await c.request({ id: 'cold-seq2', op: 'state' })).seq === seq0,
               'timed-out index query mutated seq')
         // Cancel an in-flight cold query.
-        const inflight = c.request({ id: 'cold-inflight', op: 'definition', symbol: 'cold_fn_399', path: 'src/d0/f0.c', timeout_ms: 30000, open: true })
+        const inflight = c.request({ id: 'cold-inflight', op: 'definition', base: 'workspace', symbol: 'cold_fn_399', path: 'src/d0/f0.c', timeout_ms: 30000, open: true })
         const cancel = await c.request({ id: 'cold-cancel', op: 'symbol-cancel', request_id: 'cold-inflight' })
 
         check(cancel.ok === true && cancel.cancelled === true && cancel.cancelled_count === 1,

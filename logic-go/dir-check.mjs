@@ -963,6 +963,20 @@ async function testSocket(root) {
     check(edit.res.capabilities.includes('dir-watch') &&
           ro.res.capabilities.includes('dir-watch'), 'socket hello missing dir-watch')
     let seq = edit.res.seq
+    // Close the aa0620d startup Dir tab so this legacy socket watcher fixture
+    // exercises the blank 0-tab baseline it was written for.
+    {
+      const sv = await edit.c.request({ v: 1, id: 'startup-view', op: 'view' })
+      const startup = sv && sv.view && sv.view.views &&
+        sv.view.views.find(e => e.kind === 'listing' && e.listing)
+      if (startup) {
+        const cl = await edit.c.request({
+          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+        })
+        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+        seq = cl.seq
+      }
+    }
     let r = await cmd.c.request({ v: 1, id: 'st', op: 'lifecycle', action: 'status' })
 
     check(r.ok === true && r.dir_watch && r.dir_watch.enabled === true &&

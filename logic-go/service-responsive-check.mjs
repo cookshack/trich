@@ -383,7 +383,7 @@ async function deepTreeSoak() {
     })
 
     check(h.ok === true, 'deep tree hello failed')
-    let r = await c.request('open-dir', { path: '.' })
+    let r = await c.request('open-dir', { path: '.', base: 'workspace' })
 
     check(r.ok === true, 'deep tree open-dir failed')
     const dirID = r.view_id
@@ -531,7 +531,7 @@ async function main() {
     }, 'Code session discovery', 4000, 5)
 
     const openStart = performance.now()
-    r = await c.request('open-dir', { path: '.' })
+    r = await c.request('open-dir', { path: '.', base: 'workspace' })
     const openMs = performance.now() - openStart
 
     check(r.ok === true, 'large open-dir failed: ' + JSON.stringify(r).slice(0, 200))
@@ -542,7 +542,7 @@ async function main() {
       'large open-dir final entries_total mismatch: ' + openListing.entries_total +
       ' want ' + rootTotal)
     check(JSON.stringify(r.view).length < 96 * 1024, 'large open-dir payload unbounded')
-    r = await c.request('open-file', { path: 'edit.txt' })
+    r = await c.request('open-file', { path: 'edit.txt', base: 'workspace' })
     check(r.ok === true, 'open edit.txt failed')
     const seq0 = (await c.request('view')).seq
 
@@ -626,7 +626,7 @@ async function main() {
         'reveal sub setup failed')
     }
     const focusEdit = async () => {
-      const er = await c.request('open-file', { path: 'edit.txt' })
+      const er = await c.request('open-file', { path: 'edit.txt', base: 'workspace' })
 
       check(er.ok === true, 'open edit.txt failed')
     }
@@ -775,7 +775,7 @@ async function main() {
     }
 
     // Large new open-dir off the loop while typing and status requests run.
-    const openBigP = c.send('open-dir', { path: 'big' })
+    const openBigP = c.send('open-dir', { path: 'big', base: 'workspace' })
     const bigStatusP = c.send('lifecycle', { action: 'status' })
     const bigTypeP = c.send('apply', { event: [ 'type', 'z' ] })
     const [ openBigR, bigStatusR, bigTypeR ] = await Promise.all([
@@ -796,7 +796,7 @@ async function main() {
       'large concurrent open-dir entries_total mismatch: ' + bigListing.entries_total)
     check(JSON.stringify(openBigR.v.view).length < 96 * 1024,
       'large concurrent open-dir payload unbounded')
-    await c.request('open-file', { path: 'edit.txt' })
+    await c.request('open-file', { path: 'edit.txt', base: 'workspace' })
 
     // Large-file open timing and service-loop stall measured with a pipelined
     // view-range request behind the open.
@@ -805,7 +805,7 @@ async function main() {
     })
 
     check(beforeEditRange.ok === true, 'edit buffer probe before large-file open failed')
-    const openLargeP = c.send('open-file', { path: 'large.txt' })
+    const openLargeP = c.send('open-file', { path: 'large.txt', base: 'workspace' })
     const probeP = c.send('view-range', { path: 'edit.txt', start_line: 0, count: 1 })
     const [ openLargeR, probeR ] = await Promise.all([ openLargeP, probeP ])
 
@@ -830,7 +830,7 @@ async function main() {
     // 4.5k root is detected by the throttled quick poll, the watcher refresh
     // runs off-loop, and typing continues to respond without stall while the
     // final listing/event carries the new entry and bounded payload.
-    const openEdit2 = await c.request('open-file', { path: 'edit2.txt' })
+    const openEdit2 = await c.request('open-file', { path: 'edit2.txt', base: 'workspace' })
 
     check(openEdit2.ok === true, 'open edit2.txt failed')
     const seqWatch = (await c.request('view')).seq

@@ -276,6 +276,7 @@ async function main() {
       '--context-id', 'ctx-m3t3-socket',
       '--role', 'command',
       '--subscribe-queue', '4',
+      '--dir-watch-interval', '0',
     ]
 
     proc = spawn(bin, serviceArgs, { stdio: [ 'ignore', 'pipe', 'pipe' ] })

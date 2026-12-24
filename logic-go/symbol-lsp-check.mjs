@@ -532,9 +532,9 @@ async function main() {
             'denied_capabilities changed')
       const seq0 = (await c.request({ id: 'seq0', op: 'state' })).seq
 
-      await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
       const q0 = nowMs()
-      const r = await c.request({ id: 'none-def', op: 'definition', timeout_ms: 3000 })
+      const r = await c.request({ id: 'none-def', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
       unconfiguredQueryMs = nowMs() - q0
       check(r.ok === true && r.status === 'ok' && candsOf(r).length > 0 &&
@@ -573,9 +573,9 @@ async function main() {
       check(h.ok === true && h.capabilities.includes('symbol-navigation') && h.capabilities.includes('symbol-lsp'),
             'configured host hello missing symbol-lsp: ' + JSON.stringify(h.capabilities))
       check(!Fs.existsSync(pidFile), 'LSP spawned before first symbol query (lazy lifecycle)')
-      await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
       const tf = nowMs()
-      const def = await c.request({ id: 'ok-def', op: 'definition', timeout_ms: 4000 })
+      const def = await c.request({ id: 'ok-def', op: 'definition', base: 'workspace', timeout_ms: 4000 })
 
       firstSpawnQueryMs = nowMs() - tf
       check(def.ok === true && def.status === 'ok' && candsOf(def).length > 0 &&
@@ -590,13 +590,13 @@ async function main() {
 
       // Explicit symbol definition/ref/workspace via mock LSP.
       const explicit = await c.request({
-        id: 'ok-def-sym', op: 'definition', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
+        id: 'ok-def-sym', op: 'definition', base: 'workspace', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
       })
       check(explicit.ok === true && explicit.status === 'ok' &&
             candsOf(explicit).some(x => x.provider === 'lsp' && x.role === 'definition' &&
                                         x.path === 'src/lsp_target.c'),
             'LSP explicit definition failed: ' + JSON.stringify(explicit).slice(0, 400))
-      const refs = await c.request({ id: 'ok-refs', op: 'references', timeout_ms: 4000 })
+      const refs = await c.request({ id: 'ok-refs', op: 'references', base: 'workspace', timeout_ms: 4000 })
       check(refs.ok === true && refs.status === 'ok' && candsOf(refs).length === 1 &&
             candsOf(refs)[0].provider === 'lsp' && candsOf(refs)[0].role === 'reference' &&
             candsOf(refs)[0].path === 'src/main.c' && candsOf(refs)[0].line === 3 &&
@@ -605,7 +605,7 @@ async function main() {
             providerState(refs, 'tags') === 'skipped/unsupported',
             'LSP references failed: ' + JSON.stringify(refs).slice(0, 400))
       const refsDecl = await c.request({
-        id: 'ok-refs-decl', op: 'references', path: 'src/main.c', line: 3, col: 12,
+        id: 'ok-refs-decl', op: 'references', base: 'workspace', path: 'src/main.c', line: 3, col: 12,
         include_declaration: true, timeout_ms: 4000,
       })
       check(refsDecl.ok === true &&
@@ -622,13 +622,13 @@ async function main() {
       noAbs(ws, [ root ], 'lsp workspace-symbol')
 
       // Unsaved buffer overlay: didOpen/didChange carries unsaved text.
-      await c.request({ op: 'open-file', path: 'src/lsp_target.c', line: 1, col: 1 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'src/lsp_target.c', line: 1, col: 1 })
       await c.request({ op: 'apply', event: [ 'command', 'set-point', '0' ] })
       const ins = await c.request({ op: 'apply', event: [ 'type', '// unsaved line\n' ] })
 
       check(ins.ok === true, 'unsaved insert failed')
       const unsaved = await c.request({
-        id: 'ok-unsaved', op: 'definition', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
+        id: 'ok-unsaved', op: 'definition', base: 'workspace', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
       })
       check(unsaved.ok === true &&
             candsOf(unsaved).some(x => x.provider === 'lsp' && x.path === 'src/lsp_target.c' &&
@@ -638,7 +638,7 @@ async function main() {
             'unsaved LSP query modified disk')
       await c.request({ id: 'ok-rev', op: 'revert-buffer' })
       const reverted = await c.request({
-        id: 'ok-rev-def', op: 'definition', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
+        id: 'ok-rev-def', op: 'definition', base: 'workspace', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 4000,
       })
       check(reverted.ok === true &&
             candsOf(reverted).some(x => x.provider === 'lsp' && x.path === 'src/lsp_target.c' && x.line === 1),
@@ -651,20 +651,20 @@ async function main() {
       writeFile(Path.join(outside, 'caller.c'), 'int lsp_out(int);\nint use(void) {\n  return lsp_out(2);\n}\n')
       if (!Fs.existsSync(Path.join(work, 'linkout')))
         Fs.symlinkSync(outside, Path.join(work, 'linkout'))
-      await c.request({ op: 'open-file', path: '../outside/caller.c', line: 3, col: 12 })
-      await c.request({ op: 'open-file', path: '../outside/lsp_out.c', line: 1, col: 1 })
-      await c.request({ op: 'open-file', path: '../outside/caller.c', line: 3, col: 12 })
-      const outDef = await c.request({ id: 'ok-out', op: 'definition', timeout_ms: 4000 })
+      await c.request({ op: 'open-file', base: 'workspace', path: '../outside/caller.c', line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: '../outside/lsp_out.c', line: 1, col: 1 })
+      await c.request({ op: 'open-file', base: 'workspace', path: '../outside/caller.c', line: 3, col: 12 })
+      const outDef = await c.request({ id: 'ok-out', op: 'definition', base: 'workspace', timeout_ms: 4000 })
 
       check(outDef.ok === true && providerState(outDef, 'lsp') === 'used/ok' &&
             candsOf(outDef).some(x => x.provider === 'lsp' && x.path === '../outside/lsp_out.c'),
             'outside-root LSP attempt failed: ' + JSON.stringify(outDef).slice(0, 400))
       noAbs(outDef, [ root ], 'outside relative attempt')
       // Symlink attempt.
-      await c.request({ op: 'open-file', path: 'linkout/caller.c', line: 3, col: 12 })
-      await c.request({ op: 'open-file', path: 'linkout/lsp_out.c', line: 1, col: 1 })
-      await c.request({ op: 'open-file', path: 'linkout/caller.c', line: 3, col: 12 })
-      const linkDef = await c.request({ id: 'ok-link', op: 'definition', timeout_ms: 4000 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'linkout/caller.c', line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'linkout/lsp_out.c', line: 1, col: 1 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'linkout/caller.c', line: 3, col: 12 })
+      const linkDef = await c.request({ id: 'ok-link', op: 'definition', base: 'workspace', timeout_ms: 4000 })
 
       check(linkDef.ok === true && providerState(linkDef, 'lsp') === 'used/ok' &&
             candsOf(linkDef).some(x => x.provider === 'lsp' &&
@@ -673,10 +673,10 @@ async function main() {
       // Absolute attempted path echoed only when explicitly absolute.
       const absCaller = Path.join(outside, 'caller.c')
       const absOut = Path.join(outside, 'lsp_out.c')
-      await c.request({ op: 'open-file', path: absCaller, line: 3, col: 12 })
-      await c.request({ op: 'open-file', path: absOut, line: 1, col: 1 })
-      await c.request({ op: 'open-file', path: absCaller, line: 3, col: 12 })
-      const absDef = await c.request({ id: 'ok-abs', op: 'definition', timeout_ms: 4000 })
+      await c.request({ op: 'open-file', base: 'workspace', path: absCaller, line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: absOut, line: 1, col: 1 })
+      await c.request({ op: 'open-file', base: 'workspace', path: absCaller, line: 3, col: 12 })
+      const absDef = await c.request({ id: 'ok-abs', op: 'definition', base: 'workspace', timeout_ms: 4000 })
 
       check(absDef.ok === true && providerState(absDef, 'lsp') === 'used/ok' &&
             candsOf(absDef).some(x => x.provider === 'lsp' &&
@@ -690,10 +690,10 @@ async function main() {
       // Warm query latency.
       const warmTimes = []
 
-      await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+      await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
       for (let i = 0; i < 12; i++) {
         const t = nowMs()
-        const w = await c.request({ id: 'warm-' + i, op: 'definition', timeout_ms: 4000 })
+        const w = await c.request({ id: 'warm-' + i, op: 'definition', base: 'workspace', timeout_ms: 4000 })
 
         check(w.ok === true && w.status === 'ok' && candsOf(w)[0].provider === 'lsp',
               'warm LSP query failed')
@@ -744,10 +744,10 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, tc.name + ' hello failed')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
         const seq0 = (await c.request({ id: 'seq0', op: 'state' })).seq
         const t = nowMs()
-        const r = await c.request({ id: 'q', op: 'definition', timeout_ms: 3000 })
+        const r = await c.request({ id: 'q', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
         fallbackTimes[tc.name] = nowMs() - t
         check(r.ok === true && r.status === tc.status && r.opened === undefined &&
@@ -787,9 +787,9 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'missing cmd hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
         const t = nowMs()
-        const r = await c.request({ id: 'miss', op: 'definition', timeout_ms: 3000 })
+        const r = await c.request({ id: 'miss', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
         fallbackTimes.missing = nowMs() - t
         check(r.ok === true && r.status === 'partial' &&
@@ -813,10 +813,10 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'whole timeout hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
         const seq0 = (await c.request({ id: 's0', op: 'state' })).seq
         const t = nowMs()
-        const r = await c.request({ id: 'wt', op: 'definition', open: true, timeout_ms: 120 })
+        const r = await c.request({ id: 'wt', op: 'definition', base: 'workspace', open: true, timeout_ms: 120 })
 
         const wall = nowMs() - t
 
@@ -848,10 +848,10 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'cancel hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
         const seq0 = (await c.request({ id: 's0', op: 'state' })).seq
         const t = nowMs()
-        const pending = c.request({ id: 'cancel-me', op: 'definition', open: true, timeout_ms: 5000 })
+        const pending = c.request({ id: 'cancel-me', op: 'definition', base: 'workspace', open: true, timeout_ms: 5000 })
 
         await sleep(120)
         const cancel = await c.request({ id: 'cancel', op: 'symbol-cancel', request_id: 'cancel-me' })
@@ -889,11 +889,11 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'restart hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
         const seen = new Set()
 
         for (let i = 0; i < 6; i++) {
-          const r = await c.request({ id: 'rs-' + i, op: 'definition', timeout_ms: 3000 })
+          const r = await c.request({ id: 'rs-' + i, op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
           check(r.ok === true && providerState(r, 'index') === 'used/ok',
                 'restart fallback failed: ' + JSON.stringify(r).slice(0, 300))
@@ -923,8 +923,8 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'rss hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
-        const r = await c.request({ id: 'rss', op: 'definition', timeout_ms: 3000 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
+        const r = await c.request({ id: 'rss', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
         check(r.ok === true && r.status === 'partial' &&
               providerState(r, 'lsp') === 'failed/provider_error' &&
@@ -948,8 +948,8 @@ async function main() {
 
         activeClients.push(c)
         check((await c.request(helloReq(started.token))).ok === true, 'idle hello')
-        await c.request({ op: 'open-file', path: 'src/main.c', line: 3, col: 12 })
-        const r1 = await c.request({ id: 'idle1', op: 'definition', timeout_ms: 3000 })
+        await c.request({ op: 'open-file', base: 'workspace', path: 'src/main.c', line: 3, col: 12 })
+        const r1 = await c.request({ id: 'idle1', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
         check(r1.ok === true && providerState(r1, 'lsp') === 'used/ok', 'idle first query failed')
         const pid1 = readPid(pidFile)
@@ -958,7 +958,7 @@ async function main() {
         check(await waitPidGone(pidFile, 3500), 'idle stop did not stop server within 3.5s')
         check(!pidAlive(pid1), 'idle stopped pid alive')
         // Re-query spawns a fresh process and answers.
-        const r2 = await c.request({ id: 'idle2', op: 'definition', timeout_ms: 3000 })
+        const r2 = await c.request({ id: 'idle2', op: 'definition', base: 'workspace', timeout_ms: 3000 })
 
         check(r2.ok === true && providerState(r2, 'lsp') === 'used/ok', 'idle re-query failed')
         const pid2 = readPid(pidFile)
@@ -1011,7 +1011,7 @@ async function main() {
               !ah.capabilities.includes('symbol-lsp'),
               'agent socket advertised symbol-lsp: ' + JSON.stringify(ah.capabilities))
         const ar = await agent.request({
-          id: 'agent-def', op: 'definition', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 2500,
+          id: 'agent-def', op: 'definition', base: 'workspace', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 2500,
         }, 8000)
 
         check(ar.ok === true && providerState(ar, 'lsp') === 'denied/not_host_authorized' &&
@@ -1031,7 +1031,7 @@ async function main() {
         check(hh.ok === true && hh.capabilities.includes('symbol-lsp'),
               'host socket hello missing symbol-lsp: ' + JSON.stringify(hh.capabilities))
         const hr = await host.request({
-          id: 'host-def', op: 'definition', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 3000,
+          id: 'host-def', op: 'definition', base: 'workspace', symbol: 'lsp_target', path: 'src/main.c', timeout_ms: 3000,
         }, 8000)
 
         check(hr.ok === true && providerState(hr, 'lsp') === 'used/ok' &&

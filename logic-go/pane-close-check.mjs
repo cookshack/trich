@@ -527,7 +527,7 @@ async function testCloseErrorsAndTargets(root) {
 
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     check(r.ok === true && r.seq === seq + 1, 'open alpha failed: ' +
       JSON.stringify(r).slice(0, 300))
@@ -535,14 +535,14 @@ async function testCloseErrorsAndTargets(root) {
     const alphaID = r.view_id
 
     r = await svc.request('open-file', {
-      path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     check(r.ok === true, 'open beta split failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     const betaID = r.view_id
 
     r = await svc.request('open-file', {
-      path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     check(r.ok === true, 'open gamma split failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
@@ -724,16 +724,16 @@ async function testNestedActiveClose(root) {
 
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     seq = r.seq
     const alphaID = r.view_id
     r = await svc.request('open-file', {
-      path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     seq = r.seq
     r = await svc.request('open-file', {
-      path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     seq = r.seq
     check(r.ok === true, 'nested setup failed: ' + JSON.stringify(r).slice(0, 300))
@@ -816,7 +816,7 @@ async function testEmptyNeighborFallback(root) {
     seq = r.seq
     assertLayoutValid(r.view, 'empty split setup')
 
-    r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
     check(r.ok === true, 'empty neighbor open alpha failed')
     seq = r.seq
     const alphaID = r.view_id
@@ -878,20 +878,20 @@ async function testMax(root) {
 
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     seq = r.seq
     const alphaID = r.view_id
     r = await svc.request('open-file', {
-      path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     seq = r.seq
     r = await svc.request('open-file', {
-      path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     seq = r.seq
     const gammaID = r.view_id
-    r = await svc.request('open-file', { path: 'delta.txt', base_seq: seq })
+    r = await svc.request('open-file', { base: 'workspace', path: 'delta.txt', base_seq: seq })
     seq = r.seq
     const deltaID = r.view_id
     // Return to the split alpha/beta/gamma tab (tab 0).
@@ -947,16 +947,16 @@ async function testMax(root) {
   svc = await openStdio(work, { contextID: 'ctx-pane-close-max-active' })
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     seq = r.seq
     r = await svc.request('open-file', {
-      path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     seq = r.seq
     const betaID = r.view_id
     r = await svc.request('open-file', {
-      path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     seq = r.seq
     const gammaID = r.view_id
@@ -1013,12 +1013,12 @@ async function testDirAndCodeReopen(root) {
 
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     seq = r.seq
     const alphaID = r.view_id
     r = await svc.request('open-dir', {
-      path: '.', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: '.', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     check(r.ok === true, 'open-dir split failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
@@ -1044,7 +1044,7 @@ async function testDirAndCodeReopen(root) {
 
     // Reopen the detached listing via existing open-dir current path: it opens
     // in a fresh area tab, leaving the alpha tab layout untouched.
-    r = await svc.request('open-dir', { path: '.', base_seq: seq })
+    r = await svc.request('open-dir', { base: 'workspace', path: '.', base_seq: seq })
     check(r.ok === true && r.view_id === listingID && r.seq === seq + 1,
       'reopen closed Dir view failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
@@ -1061,7 +1061,7 @@ async function testDirAndCodeReopen(root) {
 
     // Split it out again and close via dir target field.
     r = await svc.request('open-dir', {
-      path: '.', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: '.', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     check(r.ok === true && r.seq === seq + 1,
       'split reopened Dir view failed: ' + JSON.stringify(r).slice(0, 300))
@@ -1114,7 +1114,7 @@ async function testDirAndCodeReopen(root) {
     const mainID = main0.id
     const permissionsBefore = JSON.stringify(main0.external.permissions)
 
-    r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
     check(r.ok === true, 'code setup open alpha failed')
     seq = r.seq
     const alphaID = r.view_id
@@ -1228,16 +1228,16 @@ async function testRestoreAfterClose(root) {
 
   try {
     let seq = svc.hello.seq
-    let r = await svc.request('open-file', { path: 'alpha.txt', base_seq: seq })
+    let r = await svc.request('open-file', { base: 'workspace', path: 'alpha.txt', base_seq: seq })
 
     seq = r.seq
     r = await svc.request('open-file', {
-      path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
+      base: 'workspace', path: 'beta.txt', open_in: 'split', orientation: 'vertical', base_seq: seq,
     })
     seq = r.seq
     betaID = r.view_id
     r = await svc.request('open-file', {
-      path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
+      base: 'workspace', path: 'gamma.txt', open_in: 'split', orientation: 'horizontal', base_seq: seq,
     })
     seq = r.seq
     gammaID = r.view_id
@@ -1486,7 +1486,7 @@ async function testSocket(root) {
 
     r = await c.request({ v: 1, id: 'close-active', op: 'pane', action: 'close', base_seq: seq })
     check(r.ok === true && r.action === 'close' && r.seq === seq + 1 &&
-      r.closed_pane === 'pane-2' && r.pane === 'pane-1' && r.focus === betaID,
+      r.closed_pane === 'pane-3' && r.pane === 'pane-2' && r.focus === betaID,
       'socket close active failed: ' + JSON.stringify(r).slice(0, 400))
     const closeSeq = r.seq
 
@@ -1494,14 +1494,14 @@ async function testSocket(root) {
     assertLayoutValid(r.view, 'socket close')
     check(r.view.layout.root.kind === 'split' &&
       r.view.layout.root.orientation === 'vertical' &&
-      layoutPanes(r.view).map(p => p.id).join(',') === 'pane-0,pane-1',
+      layoutPanes(r.view).map(p => p.id).join(',') === 'pane-1,pane-2',
       'socket close collapse mismatch: ' + JSON.stringify(r.view.layout))
     const ev = await c.waitEvent(e => e.seq === closeSeq && e.event === 'update' &&
       e.view.layout.root.kind === 'split' &&
-      layoutPanes(e.view).map(p => p.id).join(',') === 'pane-0,pane-1',
+      layoutPanes(e.view).map(p => p.id).join(',') === 'pane-1,pane-2',
       'socket close update event', 3000)
 
-    check(ev.view.layout.focus === betaID && ev.view.layout.active_pane === 'pane-1',
+    check(ev.view.layout.focus === betaID && ev.view.layout.active_pane === 'pane-2',
       'socket close event focus mismatch: ' + JSON.stringify(ev.view.layout))
 
     // Read-only socket denial and stale conflict leave seq/layout unchanged.
@@ -1527,13 +1527,13 @@ async function testSocket(root) {
 
     r = await c.request({ v: 1, id: 'max', op: 'pane', action: 'max', base_seq: seq })
     check(r.ok === true && r.changed === true && r.seq === seq + 1 &&
-      r.pane === 'pane-1' && r.focus === betaID &&
-      r.closed_panes.join(',') === 'pane-0',
+      r.pane === 'pane-2' && r.focus === betaID &&
+      r.closed_panes.join(',') === 'pane-1',
       'socket max failed: ' + JSON.stringify(r).slice(0, 400))
     seq = r.seq
     assertLayoutValid(r.view, 'socket max')
     check(r.view.layout.root.kind === 'pane' &&
-      r.view.layout.root.id === 'pane-1' &&
+      r.view.layout.root.id === 'pane-2' &&
       paneTabs(r.view.layout.root).join(',') === betaID &&
       r.view.layout.focus === betaID &&
       editableView(r.view, 'alpha.txt') &&

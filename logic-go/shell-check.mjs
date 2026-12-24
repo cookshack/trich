@@ -38,6 +38,7 @@ Fs.mkdirSync(Path.join(work, 'sub'), { recursive: true })
 Fs.mkdirSync(runtime, { recursive: true })
 Fs.chmodSync(runtime, 0o700)
 Fs.writeFileSync(Path.join(work, 'sub', 'a.txt'), 'alpha\n')
+Fs.writeFileSync(Path.join(work, 'root.txt'), 'root\n')
 Fs.mkdirSync(Path.join(work, 'runline'), { recursive: true })
 Fs.writeFileSync(Path.join(work, 'runline', 'lines.sh'),
   "printf 'runline-one\\n'\n# comment line\n   \necho runline-err; exit 7\n")
@@ -202,7 +203,7 @@ try {
 
   // Selected file directory cwd, stdout/stderr combined, exit status, events.
   {
-    const open = await edit.request({ op: 'open-file', path: 'sub/a.txt' })
+    const open = await edit.request({ op: 'open-file', base: 'workspace', path: 'sub/a.txt' })
     check(open.ok === true, 'open-file sub/a.txt failed')
     const sub = await edit.request({ op: 'subscribe', since_seq: open.seq })
     check(sub.ok === true, 'subscribe failed')
@@ -245,6 +246,13 @@ try {
       check(rr.ok === false && rr.code === 'read_only_view',
             'output view not read-only for ' + req.op + ': ' + JSON.stringify(rr).slice(0, 250))
     }
+    // Reset active current dir to workspace root for the remaining legacy
+    // workspace-relative shell/compile fixtures (per-buffer cwd persists on
+    // output views created from the selected subdirectory).
+    const rootOpen = await edit.request({
+      op: 'open-file', base: 'workspace', path: 'root.txt',
+    })
+    check(rootOpen.ok === true, 'open workspace root reset file failed')
   }
 
   // Async liveness: shell-run returns immediately, view responds while running.
@@ -525,18 +533,19 @@ try {
     check(surface.ok === false && surface.code === 'invalid_request', 'bad surface accepted')
     const timeout = await edit.request({ op: 'shell-run', command: 'echo x', timeout_ms: 999999 })
     check(timeout.ok === false && timeout.code === 'invalid_request', 'bad timeout accepted')
-    const cwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: '..' })
-    check(cwd.ok === true, 'outside cwd not attempted: ' + JSON.stringify(cwd).slice(0, 250))
-    const cwdDone = await waitDone(edit, cwd.view_id)
-    check(cwdDone.entry.lines.join('\n').trim().split('\n').pop() === tmp,
-          'outside cwd pwd mismatch: ' + JSON.stringify(cwdDone.entry.lines))
-    const absCwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: tmp })
-    check(absCwd.ok === true, 'absolute cwd not attempted: ' + JSON.stringify(absCwd).slice(0, 250))
-    const absDone = await waitDone(edit, absCwd.view_id)
-    check(absDone.entry.lines.join('\n').trim().split('\n').pop() === tmp,
-          'absolute cwd pwd mismatch: ' + JSON.stringify(absDone.entry.lines))
-    const badCwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: 'bad\u0000cwd' })
-    check(badCwd.ok === false && badCwd.code === 'invalid_request', 'invalid cwd accepted')
+    // Commands always use the owning buffer current directory; explicit
+    // shell-run cwd overrides are refused with no mutation in the per-buffer
+    // cwd model (todo 106 / aa0620d).
+    const beforeCwdSeq = (await edit.request({ op: 'view' })).seq
+    for (const [ label, cw ] of [
+      [ 'outside', '..' ], [ 'absolute', tmp ], [ 'nul', 'bad\u0000cwd' ],
+    ]) {
+      const resp = await edit.request({ op: 'shell-run', command: 'pwd', cwd: cw })
+      check(resp.ok === false && resp.code === 'invalid_request' &&
+            resp.no_mutation === true && resp.seq === beforeCwdSeq,
+            label + ' cwd override not refused no-mutation: ' +
+            JSON.stringify(resp).slice(0, 250))
+    }
     const longcmd = await edit.request({ op: 'shell-run', command: 'x'.repeat(5000) })
     check(longcmd.ok === false && longcmd.code === 'invalid_request', 'long command accepted')
   }
@@ -575,7 +584,7 @@ try {
   // command from the focused editable buffer; cwd follows source buffer dir).
   {
     let open = await edit.request({
-      op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1,
+      op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 1, col: 1,
     })
     check(open.ok === true, 'runline open-file failed: ' + JSON.stringify(open).slice(0, 250))
     let r = await edit.request({
@@ -597,7 +606,7 @@ try {
           'runline line output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
 
     // Comment line runs (exit 0), whitespace is rejected no-op, error exit 7.
-    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 2, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 2, col: 1 })
     r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
     check(r.ok === true, 'runline comment run failed: ' + JSON.stringify(r).slice(0, 250))
     done = await waitDone(edit, r.view_id)
@@ -606,7 +615,7 @@ try {
           done.entry.output.exit_code === 0,
           'runline comment mismatch: ' + JSON.stringify(done.entry.output))
     const seqBefore = (await edit.request({ op: 'view' })).seq
-    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 3, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 3, col: 1 })
     const seqEditable = (await edit.request({ op: 'view' })).seq
     const blank = await edit.request({
       op: 'shell-run', surface: 'shell', command_source: 'line',
@@ -614,7 +623,7 @@ try {
     })
     check(blank.ok === false && blank.code === 'invalid_request' && blank.seq === seqEditable,
           'runline whitespace line not rejected cleanly: ' + JSON.stringify(blank).slice(0, 250))
-    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 4, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 4, col: 1 })
     r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
     check(r.ok === true, 'runline error-line run failed')
     done = await waitDone(edit, r.view_id)
@@ -625,7 +634,7 @@ try {
           'runline error exit mismatch: ' + JSON.stringify(done.entry.output))
 
     // Region line range (multiline comment/whitespace/command), mark selection.
-    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 1, col: 1 })
     r = await edit.request({
       op: 'shell-run', surface: 'shell', command_source: 'region',
       start_line: 0, end_line: 1,
@@ -640,7 +649,7 @@ try {
           'runline region output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
 
     // Mark/point selection (no explicit line range) through editor commands.
-    await edit.request({ op: 'open-file', path: 'runline/sel.sh', line: 1, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/sel.sh', line: 1, col: 1 })
     await edit.request({ op: 'apply', event: [ 'command', 'set-point', 0 ] })
     await edit.request({ op: 'apply', event: [ 'command', 'set-mark' ] })
     await edit.request({ op: 'apply', event: [ 'command', 'set-point', 17 ] })
@@ -653,7 +662,7 @@ try {
           'runline mark region output mismatch')
 
     // Code at point: fenced block, inline span, plain text reject, range.
-    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 3, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/notes.md', line: 3, col: 1 })
     r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
     check(r.ok === true &&
           r.shell.command === "echo code-one\n# code comment\nprintf 'code-two\\n'",
@@ -663,17 +672,17 @@ try {
           done.entry.lines.join('\n').includes('code-one') &&
           done.entry.lines.join('\n').includes('code-two'),
           'runline fenced output mismatch')
-    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 8, col: 10 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/notes.md', line: 8, col: 10 })
     r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
     check(r.ok === true && r.shell.command === "printf 'inline-ok\\n'",
           'runline inline code mismatch: ' + JSON.stringify(r).slice(0, 300))
     done = await waitDone(edit, r.view_id)
     check(done.entry.lines.join('\n').includes('inline-ok'), 'runline inline output mismatch')
-    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 7, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/notes.md', line: 7, col: 1 })
     const nocode = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
     check(nocode.ok === false && nocode.code === 'invalid_request',
           'runline plain text code not rejected: ' + JSON.stringify(nocode).slice(0, 250))
-    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 1, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/notes.md', line: 1, col: 1 })
     r = await edit.request({
       op: 'shell-run', surface: 'shell', command_source: 'code',
       start_line: 2, end_line: 4,
@@ -705,7 +714,7 @@ try {
 
     // Source-run secret filtering + restore metadata (buffer text is not a
     // command field; output view command/output never persisted).
-    await edit.request({ op: 'open-file', path: 'runline/sec.txt', line: 1, col: 1 })
+    await edit.request({ op: 'open-file', base: 'workspace', path: 'runline/sec.txt', line: 1, col: 1 })
     r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
     check(r.ok === true, 'runline secret source failed')
     done = await waitDone(edit, r.view_id)
@@ -738,7 +747,7 @@ try {
     check(hw.ok === true && hw.view_schema === 2,
           'runline windowed hello mismatch: ' + JSON.stringify(hw).slice(0, 250))
     let open = await win.request({
-      op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1,
+      op: 'open-file', base: 'workspace', path: 'runline/lines.sh', line: 1, col: 1,
     })
     check(open.ok === true, 'runline windowed open-file failed')
     const wr = await win.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
@@ -807,7 +816,7 @@ try {
     ], {
       encoding: 'utf8',
       input: [
-        JSON.stringify({ id: 'o', op: 'open-file', path: 'runline/lines.sh',
+        JSON.stringify({ id: 'o', op: 'open-file', path: Path.join(work, 'runline', 'lines.sh'),
                          line: 1, col: 1 }),
         JSON.stringify({ id: 'r', op: 'shell-run', surface: 'shell',
                          command_source: 'line' }),
@@ -817,10 +826,10 @@ try {
     const sol = (r.stdout || '').trim().split('\n').map(l => JSON.parse(l))
     const ropen = sol.find(x => x.id === 'o')
     const rrun = sol.find(x => x.id === 'r')
-    check(ropen && ropen.ok === true, 'runline agent-cli open-file failed')
+    check(ropen && ropen.ok === true, 'runline agent-cli open-file failed: ' + JSON.stringify(ropen))
     check(rrun && rrun.ok === true && rrun.shell &&
           rrun.shell.command === "printf 'runline-one\\n'",
-          'runline agent-cli semantic mismatch: ' + JSON.stringify(rrun).slice(0, 500))
+          'runline agent-cli semantic mismatch: ' + JSON.stringify(sol) + ' err=' + r.stderr)
   }
 
   // Quit via command role cleans up.

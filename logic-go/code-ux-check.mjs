@@ -562,7 +562,7 @@ async function testFixtureAttention(tempRoot) {
     // open-file create: new file edit/save, existing file, conflicts, escapes.
     const preCreate = await svc.request('state')
 
-    r = await svc.request({ v: 1, id: 'create-new', op: 'open-file',
+    r = await svc.request({ v: 1, id: 'create-new', op: 'open-file', base: 'workspace',
       path: 'created.txt', create: true, base_seq: preCreate.seq })
     check(r.ok === true && r.created === true && r.path === 'created.txt' &&
       r.seq === preCreate.seq + 1 &&
@@ -581,14 +581,14 @@ async function testFixtureAttention(tempRoot) {
       event: [ 'type', 'created body\n' ], base_seq: cur })
     check(r.ok === true, 'edit created file failed: ' + JSON.stringify(r).slice(0, 250))
     cur = r.seq
-    r = await svc.request({ v: 1, id: 'create-save', op: 'save', base_seq: cur })
+    r = await svc.request({ v: 1, id: 'create-save', op: 'save', base: 'workspace', base_seq: cur })
     check(r.ok === true && Fs.readFileSync(Path.join(work, 'created.txt'), 'utf8') === 'created body\n',
       'save created file failed: ' + JSON.stringify(r).slice(0, 250))
     cur = r.seq
 
     const notes = 'note\n'
     Fs.writeFileSync(Path.join(work, 'notes.txt'), notes, 'utf8')
-    r = await svc.request({ v: 1, id: 'create-existing', op: 'open-file',
+    r = await svc.request({ v: 1, id: 'create-existing', op: 'open-file', base: 'workspace',
       path: 'notes.txt', create: true, base_seq: cur })
     check(r.ok === true && r.created === false &&
       r.view.views.find(v => v.id === r.view_id).buffer.text === notes,
@@ -598,12 +598,12 @@ async function testFixtureAttention(tempRoot) {
     cur = r.seq
 
     // Stale base_seq must not create the file.
-    r = await svc.request({ v: 1, id: 'create-conflict', op: 'open-file',
+    r = await svc.request({ v: 1, id: 'create-conflict', op: 'open-file', base: 'workspace',
       path: 'conflict-new.txt', create: true, base_seq: cur - 1 })
     check(r.ok === false && r.code === 'conflict' &&
       !Fs.existsSync(Path.join(work, 'conflict-new.txt')),
       'stale create conflicted but created file: ' + JSON.stringify(r).slice(0, 250))
-    r = await svc.request({ v: 1, id: 'create-bad-type', op: 'open-file',
+    r = await svc.request({ v: 1, id: 'create-bad-type', op: 'open-file', base: 'workspace',
       path: 'bad-type.txt', create: 'yes', base_seq: cur })
     check(r.ok === false && r.code === 'invalid_request' &&
       !Fs.existsSync(Path.join(work, 'bad-type.txt')),
@@ -621,7 +621,7 @@ async function testFixtureAttention(tempRoot) {
       [ 'create-abs-escape', outsideAbs, outsideAbs ],
       [ 'create-symlink-escape', 'escape-link/escaped.txt', Path.join(outsideDir, 'escaped.txt') ],
     ]) {
-      const cr = await svc.request({ v: 1, id, op: 'open-file',
+      const cr = await svc.request({ v: 1, id, op: 'open-file', base: 'workspace',
         path, create: true, base_seq: cur })
 
       check(cr.ok === true && cr.created === true && cr.seq === cur + 1 &&
@@ -635,7 +635,7 @@ async function testFixtureAttention(tempRoot) {
       [ 'create-dir', 'adir', 'event_failed' ],
       [ 'create-missing-parent', 'missingdir/nope.txt', 'event_failed' ],
     ]) {
-      const cr = await svc.request({ v: 1, id, op: 'open-file',
+      const cr = await svc.request({ v: 1, id, op: 'open-file', base: 'workspace',
         path, create: true, base_seq: cur })
 
       check(cr.ok === false && cr.code === wantCode && cr.seq === cur,
@@ -646,7 +646,7 @@ async function testFixtureAttention(tempRoot) {
       'rejected create wrote or removed files')
 
     // Default missing-file behavior remains compatible.
-    r = await svc.request({ v: 1, id: 'open-missing-default', op: 'open-file',
+    r = await svc.request({ v: 1, id: 'open-missing-default', op: 'open-file', base: 'workspace',
       path: 'still-missing.txt', base_seq: cur })
     check(r.ok === false && r.code === 'event_failed' &&
       !Fs.existsSync(Path.join(work, 'still-missing.txt')),

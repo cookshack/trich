@@ -350,7 +350,7 @@ async function testMarkConsistency(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'mark consistency hello failed')
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'mark consistency open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -389,7 +389,7 @@ async function testMarkConsistency(root) {
     seq = r.seq
 
     // Rename from one listing view remaps marks stored in another view too.
-    r = await svc.request({ v: 1, id: 'odx', op: 'open-dir', path: 'xdir' })
+    r = await svc.request({ v: 1, id: 'odx', op: 'open-dir', base: 'workspace', path: 'xdir' })
     check(r.ok === true && r.view_id, 'open-dir xdir failed')
     const xID = r.view_id
     seq = r.seq
@@ -509,7 +509,7 @@ async function testBulkOps(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'bulk hello failed')
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'bulk open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -783,7 +783,7 @@ async function testWatcherRestore(root) {
     let r = await svc.request(helloReq('command', 'h'))
 
     check(r.ok === true, 'watcher/restore hello failed')
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'watcher/restore open-dir failed')
     const dirID = r.view_id
     let seq = r.seq
@@ -938,7 +938,7 @@ async function testSocketToken(root) {
     const state0 = r.state
     const frame0 = r.frame
 
-    r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', path: '.' })
+    r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.' })
     check(r.ok === true && r.view_id, 'socket open-dir failed')
     const dirID = r.view_id
 

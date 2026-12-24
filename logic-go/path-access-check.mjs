@@ -417,109 +417,109 @@ async function main() {
       [ 'openfile-sym-file', 'open-file', 'link-out-file', secret ],
       [ 'openfile-sym-dir', 'open-file', 'link-out-dir/deep.txt', 'DEEP-OUT\n' ],
     ]) {
-      const res = await reqOk(label, { op, path })
+      const res = await reqOk(label, { op, path, base: 'workspace' })
 
       check(res.view && res.view.buffer && res.view.buffer.text === text,
             label + ': buffer text mismatch')
     }
     {
       const res = await reqOk('openfile-create-sym', {
-        op: 'open-file', path: 'link-out-dir/created-via-link.txt', create: true,
+        op: 'open-file', base: 'workspace', path: 'link-out-dir/created-via-link.txt', create: true,
       })
 
       check(res.created === true &&
             Fs.readFileSync(Path.join(outside, 'outside-dir', 'created-via-link.txt'), 'utf8') === '',
             'open-file create through symlink dir failed')
     }
-    await reqErr('open-missing-outside', { op: 'open', path: '../outside/missing.txt' },
+    await reqErr('open-missing-outside', { op: 'open', base: 'workspace', path: '../outside/missing.txt' },
                  [ 'event_failed', 'invalid_event' ], { noMutation: true })
-    await reqErr('open-dir-as-file', { op: 'open', path: 'link-out-dir' },
+    await reqErr('open-dir-as-file', { op: 'open', base: 'workspace', path: 'link-out-dir' },
                  [ 'event_failed' ], { noMutation: true })
-    await reqErr('openfile-missing-outside', { op: 'open-file', path: '../outside/missing2.txt' },
+    await reqErr('openfile-missing-outside', { op: 'open-file', base: 'workspace', path: '../outside/missing2.txt' },
                  [ 'event_failed' ], { noMutation: true })
-    await reqErr('openfile-dir', { op: 'open-file', path: 'link-out-dir' },
+    await reqErr('openfile-dir', { op: 'open-file', base: 'workspace', path: 'link-out-dir' },
                  [ 'event_failed' ], { noMutation: true })
-    await reqErr('open-nul', { op: 'open', path: 'bad\u0000.txt' },
+    await reqErr('open-nul', { op: 'open', base: 'workspace', path: 'bad\u0000.txt' },
                  [ 'invalid_request', 'invalid_event' ], { noMutation: true })
 
     // 2. save / save-as / revert-buffer outside paths.
     {
-      await reqOk('open-a', { op: 'open', path: 'a.txt' })
+      await reqOk('open-a', { op: 'open', base: 'workspace', path: 'a.txt' })
       await reqOk('edit-a', { op: 'apply', event: [ 'type', 'EDIT-' ] })
-      await reqOk('save-trav', { op: 'save', path: '../outside/saved-trav.txt' })
+      await reqOk('save-trav', { op: 'save', base: 'workspace', path: '../outside/saved-trav.txt' })
       check(Fs.readFileSync(Path.join(root, 'outside', 'saved-trav.txt'), 'utf8') === 'EDIT-alpha\n',
             'save traversal content mismatch')
-      await reqOk('save-abs', { op: 'save', path: Path.join(outside, 'saved-abs.txt') })
+      await reqOk('save-abs', { op: 'save', base: 'workspace', path: Path.join(outside, 'saved-abs.txt') })
       check(Fs.readFileSync(Path.join(outside, 'saved-abs.txt'), 'utf8') === 'EDIT-alpha\n',
             'save absolute content mismatch')
-      await reqOk('save-sym-file', { op: 'save', path: 'link-mut' })
+      await reqOk('save-sym-file', { op: 'save', base: 'workspace', path: 'link-mut' })
       check(Fs.readFileSync(Path.join(outside, 'mutable.txt'), 'utf8') === 'EDIT-alpha\n' &&
             Fs.lstatSync(Path.join(work, 'link-mut')).isSymbolicLink(),
             'save through symlink file did not write OS target')
-      await reqOk('save-sym-dir', { op: 'save', path: 'link-out-dir/saved-link.txt' })
+      await reqOk('save-sym-dir', { op: 'save', base: 'workspace', path: 'link-out-dir/saved-link.txt' })
       check(Fs.readFileSync(Path.join(outside, 'outside-dir', 'saved-link.txt'), 'utf8') === 'EDIT-alpha\n',
             'save through symlink dir did not write OS target')
-      await reqOk('save-default-outside', { op: 'save', path: '../outside/default-save-trav.txt' })
+      await reqOk('save-default-outside', { op: 'save', base: 'workspace', path: '../outside/default-save-trav.txt' })
       check(Fs.readFileSync(Path.join(outside, 'default-save-trav.txt'), 'utf8') === 'EDIT-alpha\n',
             'save default outside path mismatch')
 
       // Default save of a buffer whose own path is outside.
-      await reqOk('open-outside-buffer', { op: 'open-file', path: '../outside/default-save.txt' })
+      await reqOk('open-outside-buffer', { op: 'open-file', base: 'workspace', path: '../outside/default-save.txt' })
       await reqOk('edit-outside-buffer', { op: 'apply', event: [ 'type', 'NEW-' ] })
       await reqOk('apply-default-save-outside', { op: 'apply', event: [ 'save' ] })
       check(Fs.readFileSync(Path.join(outside, 'default-save.txt'), 'utf8') === 'NEW-OLD\n',
             'default save of outside buffer did not update OS file')
 
       writeFile(Path.join(work, 'notdir.txt'), 'FILE\n')
-      await reqErr('save-file-parent', { op: 'save', path: 'notdir.txt/x' },
+      await reqErr('save-file-parent', { op: 'save', base: 'workspace', path: 'notdir.txt/x' },
                    [ 'event_failed', 'invalid_event' ], { noMutation: true })
-      await reqErr('save-nul', { op: 'save', path: 'bad\u0000name' },
+      await reqErr('save-nul', { op: 'save', base: 'workspace', path: 'bad\u0000name' },
                    [ 'invalid_request', 'invalid_event' ], { noMutation: true })
     }
     {
       writeFile(Path.join(work, 'saveas-src.txt'), 'SAVEAS\n')
-      await reqOk('open-a-sa', { op: 'open-file', path: 'saveas-src.txt' })
-      await reqOk('saveas-trav', { op: 'save-as', path: '../outside/saveas-trav.txt' })
+      await reqOk('open-a-sa', { op: 'open-file', base: 'workspace', path: 'saveas-src.txt' })
+      await reqOk('saveas-trav', { op: 'save-as', base: 'workspace', path: '../outside/saveas-trav.txt' })
       check(Fs.readFileSync(Path.join(root, 'outside', 'saveas-trav.txt'), 'utf8') === 'SAVEAS\n',
             'save-as traversal content mismatch')
-      await reqOk('saveas-abs', { op: 'save-as', path: Path.join(outside, 'saveas-abs.txt') })
+      await reqOk('saveas-abs', { op: 'save-as', base: 'workspace', path: Path.join(outside, 'saveas-abs.txt') })
       check(Fs.readFileSync(Path.join(outside, 'saveas-abs.txt'), 'utf8') === 'SAVEAS\n',
             'save-as absolute content mismatch')
-      await reqOk('saveas-sym-file', { op: 'save-as', path: 'link-saveas', overwrite: true })
+      await reqOk('saveas-sym-file', { op: 'save-as', base: 'workspace', path: 'link-saveas', overwrite: true })
       check(Fs.readFileSync(Path.join(outside, 'saveas-sym.txt'), 'utf8') === 'SAVEAS\n' &&
             Fs.lstatSync(Path.join(work, 'link-saveas')).isSymbolicLink(),
             'save-as through symlink file did not update OS target')
-      await reqOk('saveas-sym-dir', { op: 'save-as', path: 'link-out-dir/saveas-link.txt' })
+      await reqOk('saveas-sym-dir', { op: 'save-as', base: 'workspace', path: 'link-out-dir/saveas-link.txt' })
       check(Fs.readFileSync(Path.join(outside, 'outside-dir', 'saveas-link.txt'), 'utf8') === 'SAVEAS\n',
             'save-as through symlink dir did not write OS target')
-      await reqOk('saveas-dangle', { op: 'save-as', path: 'dangle-out', overwrite: true })
+      await reqOk('saveas-dangle', { op: 'save-as', base: 'workspace', path: 'dangle-out', overwrite: true })
       check(Fs.readFileSync(Path.join(outside, 'outside-dir', 'new-target.txt'), 'utf8') === 'SAVEAS\n' &&
             Fs.lstatSync(Path.join(work, 'dangle-out')).isSymbolicLink(),
             'save-as through dangling symlink did not write OS target')
-      await reqErr('saveas-directory', { op: 'save-as', path: 'sub', overwrite: true },
+      await reqErr('saveas-directory', { op: 'save-as', base: 'workspace', path: 'sub', overwrite: true },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('saveas-missing-parent', { op: 'save-as', path: 'missingdir/x.txt', overwrite: true },
+      await reqErr('saveas-missing-parent', { op: 'save-as', base: 'workspace', path: 'missingdir/x.txt', overwrite: true },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('saveas-loop', { op: 'save-as', path: 'loop', overwrite: true },
+      await reqErr('saveas-loop', { op: 'save-as', base: 'workspace', path: 'loop', overwrite: true },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('saveas-nul', { op: 'save-as', path: 'bad\u0000name', overwrite: true },
+      await reqErr('saveas-nul', { op: 'save-as', base: 'workspace', path: 'bad\u0000name', overwrite: true },
                    [ 'invalid_request' ], { noMutation: true })
     }
     {
-      await reqOk('open-revert', { op: 'open-file', path: '../outside/revert.txt' })
+      await reqOk('open-revert', { op: 'open-file', base: 'workspace', path: '../outside/revert.txt' })
       await reqOk('edit-revert', { op: 'apply', event: [ 'type', 'CHANGED-' ] })
       writeFile(Path.join(outside, 'revert.txt'), 'DISK-CHANGED\n')
       let res = await reqOk('revert-trav', { op: 'revert-buffer' })
 
       check(res.view && res.view.buffer && res.view.buffer.text === 'DISK-CHANGED\n',
             'revert traversal did not reload outside file')
-      await reqOk('open-revert-sym', { op: 'open-file', path: 'link-revert' })
+      await reqOk('open-revert-sym', { op: 'open-file', base: 'workspace', path: 'link-revert' })
       await reqOk('edit-revert-sym', { op: 'apply', event: [ 'type', 'CHANGED-' ] })
       writeFile(Path.join(outside, 'revert-sym.txt'), 'SYM2\n')
       res = await reqOk('revert-sym', { op: 'revert-buffer' })
       check(res.view && res.view.buffer && res.view.buffer.text === 'SYM2\n',
             'revert symlink did not reload outside file')
-      await reqOk('open-revert-abs', { op: 'open-file', path: Path.join(outside, 'revert-trav.txt') })
+      await reqOk('open-revert-abs', { op: 'open-file', base: 'workspace', path: Path.join(outside, 'revert-trav.txt') })
       await reqOk('edit-revert-abs', { op: 'apply', event: [ 'type', 'CHANGED-' ] })
       writeFile(Path.join(outside, 'revert-trav.txt'), 'TRAV2\n')
       res = await reqOk('revert-abs', { op: 'revert-buffer' })
@@ -527,7 +527,7 @@ async function main() {
             'revert absolute did not reload outside file')
 
       writeFile(Path.join(outside, 'revert-gone.txt'), 'GONE\n')
-      await reqOk('open-revert-gone', { op: 'open-file', path: '../outside/revert-gone.txt' })
+      await reqOk('open-revert-gone', { op: 'open-file', base: 'workspace', path: '../outside/revert-gone.txt' })
       Fs.rmSync(Path.join(outside, 'revert-gone.txt'))
       await reqErr('revert-gone', { op: 'revert-buffer' }, null)
     }
@@ -535,7 +535,7 @@ async function main() {
     // 3. open-dir and Dir operations on outside paths/symlinks.
     let rootDirID
     {
-      let r = await reqOk('open-root-dir', { op: 'open-dir', path: '.' })
+      let r = await reqOk('open-root-dir', { op: 'open-dir', base: 'workspace', path: '.' })
 
       rootDirID = r.view_id
       for (const [ label, path, expectName ] of [
@@ -543,7 +543,7 @@ async function main() {
         [ 'od-abs', outside, 'secret.txt' ],
         [ 'od-sym', 'link-out-dir', 'deep.txt' ],
       ]) {
-        r = await reqOk(label, { op: 'open-dir', path }, { noSecret: true })
+        r = await reqOk(label, { op: 'open-dir', base: 'workspace', path }, { noSecret: true })
         const listing = r.view.views.find(v => v.id === r.view_id).listing
 
         check(listing.entries.some(e => e.name === expectName),
@@ -553,11 +553,11 @@ async function main() {
       check(r.path === '..', 'up from base did not attempt parent: ' + JSON.stringify(r).slice(0, 240))
       r = await reqOk('dir-back-root', { op: 'dir', view: rootDirID, action: 'back' })
       check(r.path === '.', 'back to base failed: ' + JSON.stringify(r).slice(0, 240))
-      await reqErr('od-missing', { op: 'open-dir', path: '../outside/missing' },
+      await reqErr('od-missing', { op: 'open-dir', base: 'workspace', path: '../outside/missing' },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('od-file', { op: 'open-dir', path: 'a.txt' },
+      await reqErr('od-file', { op: 'open-dir', base: 'workspace', path: 'a.txt' },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('od-loop', { op: 'open-dir', path: 'loop' },
+      await reqErr('od-loop', { op: 'open-dir', base: 'workspace', path: 'loop' },
                    [ 'event_failed' ], { noMutation: true })
     }
     {
@@ -695,7 +695,7 @@ async function main() {
             'Dir reveal outside mismatch: ' + JSON.stringify(r).slice(0, 280))
     }
     {
-      const base = await reqOk('open-base-dir-again', { op: 'open-dir', path: '.' })
+      const base = await reqOk('open-base-dir-again', { op: 'open-dir', base: 'workspace', path: '.' })
       const baseDirID = base.view_id
       const badDirCases = [
         [ 'dir-create-missing-parent', { action: 'create', name: '../no-such-dir/x.txt' }, [ 'not_found' ] ],
@@ -718,7 +718,7 @@ async function main() {
       Fs.chmodSync(Path.join(outside, 'ro-dir'), 0o555)
       Fs.chmodSync(Path.join(outside, 'ro-file.txt'), 0o000)
       try {
-        await reqErr('open-permission-denied', { op: 'open-file', path: '../outside/ro-file.txt' },
+        await reqErr('open-permission-denied', { op: 'open-file', base: 'workspace', path: '../outside/ro-file.txt' },
                      [ 'event_failed' ], { noMutation: true })
         await reqErr('dir-create-permission-denied', {
           op: 'dir', view: rootDirID, action: 'create', name: '../outside/ro-dir/new.txt',
@@ -739,7 +739,7 @@ async function main() {
     //     absolute-path watcher canonical paths.
     let rootSlashID
     {
-      let r = await reqOk('od-root-slash', { op: 'open-dir', path: '/' })
+      let r = await reqOk('od-root-slash', { op: 'open-dir', base: 'workspace', path: '/' })
 
       rootSlashID = r.view_id
       check(r.path === '/', 'root open-dir path mismatch: ' + JSON.stringify(r).slice(0, 200))
@@ -839,15 +839,15 @@ async function main() {
             listing.entries.every(e => e.path === revealDir + '/' + e.name && !e.path.includes('//')),
             'root absolute reveal listing not canonical: ' + JSON.stringify(listing).slice(0, 300))
 
-      await reqErr('od-root-missing', { op: 'open-dir', path: Path.join(root, 'no-such-root-dir') },
+      await reqErr('od-root-missing', { op: 'open-dir', base: 'workspace', path: Path.join(root, 'no-such-root-dir') },
                    [ 'event_failed' ], { noMutation: true })
-      await reqErr('od-root-file', { op: 'open-dir', path: Path.join(work, 'a.txt') },
+      await reqErr('od-root-file', { op: 'open-dir', base: 'workspace', path: Path.join(work, 'a.txt') },
                    [ 'event_failed' ], { noMutation: true })
       if (Process.getuid && Process.getuid() !== 0)
-        await reqErr('od-root-denied', { op: 'open-dir', path: '/root' },
+        await reqErr('od-root-denied', { op: 'open-dir', base: 'workspace', path: '/root' },
                      [ 'event_failed' ], { noMutation: true })
 
-      r = await reqOk('od-root-slash-reopen', { op: 'open-dir', path: '/' })
+      r = await reqOk('od-root-slash-reopen', { op: 'open-dir', base: 'workspace', path: '/' })
       listing = r.view.views.find(v => v.id === r.view_id).listing
       check(r.path === '/' && listing.path === '/' &&
             (listing.parent === undefined || listing.parent === '') &&
@@ -867,7 +867,7 @@ async function main() {
       check(roHello.ok === true && roHello.context && roHello.context.role === 'read-only',
             'root read-only hello failed: ' + JSON.stringify(roHello).slice(0, 200))
       const roRes = await rootReadOnly.request({
-        v: 1, id: 'ro-open-root', op: 'open-dir', path: '/', base_seq: roHello.seq,
+        v: 1, id: 'ro-open-root', op: 'open-dir', base: 'workspace', path: '/', base_seq: roHello.seq,
       })
 
       check(roRes.ok === false && roRes.code === 'capability_denied' && roRes.seq === roHello.seq,
@@ -898,7 +898,7 @@ async function main() {
       check(ah.ok === true, 'absolute watcher hello failed')
       let aseq = ah.seq
       const aod = await absWatcher.request({
-        v: 1, id: 'abs-watch-open', op: 'open-dir', path: absWatchDir, base_seq: aseq,
+        v: 1, id: 'abs-watch-open', op: 'open-dir', base: 'workspace', path: absWatchDir, base_seq: aseq,
       })
 
       check(aod.ok === true && aod.view_id, 'absolute watcher open-dir failed: ' +
@@ -945,62 +945,58 @@ async function main() {
       absWatcher = null
     }
 
-    // 4. Shell cwd outside paths.
+    // 4. Shell cwd outside paths: per-buffer cwd model refuses all explicit
+    // shell-run cwd overrides with structured no-mutation errors (aa0620d).
     {
-      const travRun = await reqOk('shell-cwd-trav', {
-        op: 'shell-run', surface: 'shell', command: 'printf x > cwd-proof.txt', cwd: '../outside',
-      })
-      await waitForExist(Path.join(outside, 'cwd-proof.txt'))
-      seq = Math.max(seq, await waitShellDone(client, travRun.view_id))
-      const absRun = await reqOk('shell-cwd-abs', {
-        op: 'shell-run', surface: 'shell', command: 'printf x > cwd-abs-proof.txt',
-        cwd: Path.join(outside, 'outside-dir'),
-      })
-      await waitForExist(Path.join(outside, 'outside-dir', 'cwd-abs-proof.txt'))
-      seq = Math.max(seq, await waitShellDone(client, absRun.view_id))
-      await reqErr('shell-cwd-missing', {
-        op: 'shell-run', surface: 'shell', command: 'pwd', cwd: '../outside/missing-dir',
-      }, [ 'invalid_request' ])
-      await reqErr('shell-cwd-file', {
-        op: 'shell-run', surface: 'shell', command: 'pwd', cwd: 'a.txt',
-      }, [ 'invalid_request' ])
-      await reqErr('shell-cwd-nul', {
-        op: 'shell-run', surface: 'shell', command: 'pwd', cwd: 'bad\u0000cwd',
-      }, [ 'invalid_request' ])
+      for (const [ label, cwd ] of [
+        [ 'shell-cwd-trav', '../outside' ],
+        [ 'shell-cwd-abs', Path.join(outside, 'outside-dir') ],
+        [ 'shell-cwd-missing', '../outside/missing-dir' ],
+        [ 'shell-cwd-file', 'a.txt' ],
+        [ 'shell-cwd-nul', 'bad\u0000cwd' ],
+      ]) {
+        const r = await reqErr(label, {
+          op: 'shell-run', surface: 'shell', command: 'pwd', cwd,
+        }, [ 'invalid_request' ], { noMutation: true })
+        check(r.no_mutation === true, label + ' missing no_mutation')
+      }
+      check(!Fs.existsSync(Path.join(outside, 'cwd-proof.txt')) &&
+            !Fs.existsSync(Path.join(outside, 'outside-dir', 'cwd-abs-proof.txt')),
+            'refused shell cwd override wrote outside files')
     }
 
     // 5. workspace-search outside paths.
     {
       let r = await reqOk('search-trav', {
-        op: 'workspace-search', query: 'NEEDLE', path: '../outside/search-dir',
+        op: 'workspace-search', base: 'workspace', query: 'NEEDLE', path: '../outside/search-dir',
       }, { stableSeq: true })
 
       check(r.match_count === 1 && r.matches.some(m => m.path.endsWith('needle.txt')),
             'workspace-search traversal mismatch: ' + JSON.stringify(r).slice(0, 300))
       r = await reqOk('search-abs', {
-        op: 'workspace-search', query: 'NEEDLE', path: Path.join(outside, 'search-dir'),
+        op: 'workspace-search', base: 'workspace', query: 'NEEDLE', path: Path.join(outside, 'search-dir'),
       }, { stableSeq: true })
       check(r.match_count === 1, 'workspace-search absolute mismatch')
       r = await reqOk('search-sym', {
-        op: 'workspace-search', query: 'DEEP-OUT', path: 'link-out-dir',
+        op: 'workspace-search', base: 'workspace', query: 'DEEP-OUT', path: 'link-out-dir',
       }, { stableSeq: true })
       check(r.match_count === 1 && r.matches.some(m => m.path.endsWith('deep.txt')),
             'workspace-search symlink mismatch: ' + JSON.stringify(r).slice(0, 300))
       await reqErr('search-missing', {
-        op: 'workspace-search', query: 'NEEDLE', path: '../outside/missing-dir',
+        op: 'workspace-search', base: 'workspace', query: 'NEEDLE', path: '../outside/missing-dir',
       }, [ 'not_found' ])
       await reqErr('search-file', {
-        op: 'workspace-search', query: 'NEEDLE', path: 'a.txt',
+        op: 'workspace-search', base: 'workspace', query: 'NEEDLE', path: 'a.txt',
       }, [ 'invalid_request' ])
       await reqErr('search-nul', {
-        op: 'workspace-search', query: 'NEEDLE', path: 'bad\u0000path',
+        op: 'workspace-search', base: 'workspace', query: 'NEEDLE', path: 'bad\u0000path',
       }, [ 'invalid_path' ])
     }
 
     // 6. goto-definition outside tag targets.
     {
       let r = await reqOk('goto-open', {
-        op: 'open-file', path: 'goto-use.txt', line: 1, col: 1,
+        op: 'open-file', base: 'workspace', path: 'goto-use.txt', line: 1, col: 1,
       })
 
       r = await reqOk('goto-outside', { op: 'goto-definition' })
@@ -1008,21 +1004,21 @@ async function main() {
             r.view && r.view.buffer && r.view.buffer.text === secret,
             'goto-definition traversal tag mismatch: ' + JSON.stringify(r).slice(0, 300))
       await reqOk('goto-open-abs', {
-        op: 'open-file', path: 'goto-use-abs.txt', line: 1, col: 1,
+        op: 'open-file', base: 'workspace', path: 'goto-use-abs.txt', line: 1, col: 1,
       })
       r = await reqOk('goto-abs', { op: 'goto-definition' })
       check(r.path === Path.join(outside, 'outside-dir', 'deep.txt') &&
             r.view && r.view.buffer && r.view.buffer.text === 'DEEP-OUT\n',
             'goto-definition absolute tag mismatch')
       await reqOk('goto-open-sym', {
-        op: 'open-file', path: 'goto-use-sym.txt', line: 1, col: 1,
+        op: 'open-file', base: 'workspace', path: 'goto-use-sym.txt', line: 1, col: 1,
       })
       r = await reqOk('goto-sym', { op: 'goto-definition' })
       check(r.path === 'link-out-file' && r.view && r.view.buffer &&
             r.view.buffer.text === secret,
             'goto-definition symlink tag mismatch')
       await reqOk('goto-open-missing', {
-        op: 'open-file', path: 'goto-use-missing.txt', line: 1, col: 1,
+        op: 'open-file', base: 'workspace', path: 'goto-use-missing.txt', line: 1, col: 1,
       })
       await reqErr('goto-missing-target', { op: 'goto-definition' }, [ 'tag_unreadable' ])
     }
@@ -1072,7 +1068,7 @@ async function main() {
       check(wh.ok === true, 'watcher hello failed')
       let wseq = wh.seq
       const od = await watcher.request({
-        v: 1, id: 'watch-open', op: 'open-dir', path: 'watch-link', base_seq: wseq,
+        v: 1, id: 'watch-open', op: 'open-dir', base: 'workspace', path: 'watch-link', base_seq: wseq,
       })
 
       check(od.ok === true && od.view_id, 'watcher open outside symlink failed')

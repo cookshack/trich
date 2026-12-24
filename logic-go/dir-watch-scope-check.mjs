@@ -334,7 +334,7 @@ async function testStdioScope(root) {
           'initial scope status mismatch: ' + JSON.stringify(r.dir_watch))
 
     // Open the live Dir listing and mark/select an entry.
-    r = await svc.request({ v: 1, id: 'od-live', op: 'open-dir', path: 'live' })
+    r = await svc.request({ v: 1, id: 'od-live', op: 'open-dir', base: 'workspace', path: 'live' })
     check(r.ok === true && r.view_id, 'open live failed: ' + JSON.stringify(r).slice(0, 300))
     const liveID = r.view_id
     let seq = r.seq
@@ -355,7 +355,7 @@ async function testStdioScope(root) {
     check(r.ok === true && r.subscriber, 'subscribe failed: ' + JSON.stringify(r).slice(0, 300))
 
     // Open a second Dir tab in a disjoint subtree, then close it.
-    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
     check(r.ok === true && r.view_id, 'open closed failed: ' + JSON.stringify(r).slice(0, 300))
     const closedID = r.view_id
 
@@ -386,7 +386,7 @@ async function testStdioScope(root) {
           'closed Dir listing refreshed while closed')
 
     // Reopen re-attaches and resumes watching (catch-up watcher refresh).
-    r = await svc.request({ v: 1, id: 'reopen-closed', op: 'open-dir', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'reopen-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
     check(r.ok === true && r.view_id === closedID, 'reopen closed view mismatch: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st4')
@@ -402,7 +402,7 @@ async function testStdioScope(root) {
     seq = ev.seq
 
     // Open a nested Dir view alongside the parent; rapid nested burst coalesces.
-    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', path: 'live/sub' })
+    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', base: 'workspace', path: 'live/sub' })
     check(r.ok === true && r.view_id, 'open live/sub failed: ' + JSON.stringify(r).slice(0, 300))
     const subID = r.view_id
 
@@ -557,7 +557,7 @@ async function testDisabled(root) {
     check(r.dir_watch.enabled === false && r.dir_watch.interval_ms === 0 &&
           r.dir_watch.watched === 0,
           'disabled status mismatch: ' + JSON.stringify(r.dir_watch))
-    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', path: 'live' })
+    r = await svc.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: 'live' })
     check(r.ok === true && r.view_id, 'disabled open-dir failed')
     const liveID = r.view_id
     let seq = r.seq
@@ -647,11 +647,22 @@ async function testSocket(root) {
     check(r.ok === true, 'socket hello failed: ' + JSON.stringify(r).slice(0, 300))
     check(Array.isArray(r.capabilities) && r.capabilities.includes('dir-watch'),
           'socket hello missing dir-watch capability')
+    {
+      const sv = await c.request({ v: 1, id: 'startup-view', op: 'view' })
+      const startup = sv && sv.view && sv.view.views &&
+        sv.view.views.find(e => e.kind === 'listing' && e.listing)
+      if (startup) {
+        const cl = await c.request({
+          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+        })
+        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+      }
+    }
     r = await status(c, 'st0')
     check(r.dir_watch.enabled === true && r.dir_watch.interval_ms === interval &&
           r.dir_watch.watched === 0,
           'socket initial dir_watch mismatch: ' + JSON.stringify(r.dir_watch))
-    r = await c.request({ v: 1, id: 'od', op: 'open-dir', path: 'live' })
+    r = await c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: 'live' })
     check(r.ok === true && r.view_id, 'socket open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const liveID = r.view_id
     let seq = r.seq
@@ -688,7 +699,7 @@ async function testSocket(root) {
     check(r.seq === seq && c.events.length === before,
           'socket closed Dir view emitted update')
 
-    r = await c.request({ v: 1, id: 'reopen', op: 'open-dir', path: 'live' })
+    r = await c.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'live' })
     check(r.ok === true && r.view_id === liveID, 'socket reopen failed')
     r = await status(c, 'st3')
     check(r.dir_watch.watched === 1, 'socket reopen not watched: ' + JSON.stringify(r.dir_watch))

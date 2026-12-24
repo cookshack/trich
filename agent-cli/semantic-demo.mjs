@@ -327,7 +327,8 @@ async function scenarioSemanticSuccess(tempRoot) {
         'open-file split mismatch: ' + JSON.stringify(r).slice(0, 350))
 
   // Dir listing: filter/sort/marks/clear-marks/refresh/reveal/navigation/file ops.
-  r = await step({ op: 'open-dir', path: '.' }, 'open-dir .')
+  // Active split view is sub/split.txt; parent resolves to the workspace root.
+  r = await step({ op: 'open-dir', path: '..' }, 'open-dir ..')
   check(r.ok === true && typeof r.view_id === 'string' && r.path === '.' &&
         r.view.layout.focus === r.view_id,
         'open-dir mismatch: ' + JSON.stringify(r).slice(0, 300))
@@ -1187,7 +1188,7 @@ async function scenarioLayoutBulkMarks(tempRoot) {
   r = await step({ op: 'open-file', path: 'a.txt' }, 'open a.txt')
   check(r.ok === true && typeof r.view_id === 'string', 'layout open a.txt failed')
   const aID = r.view_id
-  const paneID = r.view.layout.active_pane
+  let paneID = r.view.layout.active_pane
   let seq = r.seq
 
   // Add duplicates the active area tab/layout with fresh pane ids; select
@@ -1248,11 +1249,20 @@ async function scenarioLayoutBulkMarks(tempRoot) {
   seq = r.seq
   r = await step({ op: 'tab', action: 'close', view: aID },
                  'tab close last tab')
-  check(r.ok === true && r.action === 'close' && r.changed === false &&
-        r.reason === 'last_tab' && r.no_mutation === true &&
-        r.pane === paneID && r.focus === aID && r.seq === seq &&
+  check(r.ok === true && r.action === 'close' && r.changed === true &&
+        r.tabs === 0 && r.tab_index === 0 &&
+        r.focus === '' && r.seq === seq + 1 &&
+        (r.view.layout.tabs || []).length === 0 &&
+        (r.view.layout.active_tab_index === undefined ||
+         r.view.layout.active_tab_index === -1),
+        'tab close last-tab 0-tab mismatch: ' + JSON.stringify(r).slice(0, 300))
+  seq = r.seq
+  r = await step({ op: 'open-file', path: 'a.txt' }, 'reopen a.txt after 0-tab')
+  check(r.ok === true && r.view_id === aID && r.seq === seq + 1 &&
         r.view.layout.tabs.length === 1,
-        'tab close last_tab mismatch: ' + JSON.stringify(r).slice(0, 300))
+        'reopen after 0-tab mismatch: ' + JSON.stringify(r).slice(0, 300))
+  paneID = r.view.layout.active_pane
+  seq = r.seq
 
   // CLI field validation fails without sending a request or bumping seq.
   for (const [ label, cmd ] of [
@@ -1726,7 +1736,7 @@ async function scenarioCodeMounts(tempRoot) {
     r = await step({ op: 'code-mounts', work: workArg }, label)
     check(r.ok === false && r.type === 'response' && r.code === code &&
           r.seq === beforeSeq && r.view === undefined &&
-          JSON.stringify(r).includes(workArg) === false,
+          JSON.stringify(r).includes(tempRoot) === false,
           label + ' mismatch: ' + JSON.stringify(r).slice(0, 300))
   }
   for (const [ label, cmd ] of [
