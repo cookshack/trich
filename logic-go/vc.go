@@ -29,6 +29,8 @@ const (
 	vcMaxDiffLineBytes = 512
 	vcMaxHunks         = 512
 	vcMaxDiffFileBytes = 2 << 20
+	vcMaxTreeOutputBytes = 2 << 20
+	vcMaxUntrackedBytes  = 1 << 20
 	vcMaxStatusFiles   = 512
 	vcMaxStatusBytes   = 512 << 10
 	vcMaxPathBytes     = 1024
@@ -48,10 +50,16 @@ const (
 	vcModeHead     = "head"
 	vcModeUnstaged = "unstaged"
 	vcModeStaged   = "staged"
+
+	vcScopeFile     = "file"
+	vcScopeWorktree = "worktree"
+	vcScopeBranch   = "branch"
+	vcScopeCommit   = "commit"
 )
 
 type vcHunk struct {
 	Index        int    `json:"index"`
+	Path         string `json:"path,omitempty"`
 	OldStart     int    `json:"old_start"`
 	OldLines     int    `json:"old_lines"`
 	NewStart     int    `json:"new_start"`
@@ -75,6 +83,9 @@ type vcFile struct {
 	Conflicted     bool   `json:"conflicted"`
 	Deleted        bool   `json:"deleted,omitempty"`
 	Renamed        bool   `json:"renamed,omitempty"`
+	Hunks          int    `json:"hunks,omitempty"`
+	Binary         bool   `json:"binary,omitempty"`
+	Large          bool   `json:"large,omitempty"`
 }
 
 type vcCommit struct {
@@ -90,6 +101,10 @@ type vcResult struct {
 	Status        string
 	Path          string
 	Mode          string
+	Scope         string
+	Commit        string
+	CommitShort   string
+	Base          string
 	Repository    bool
 	Root          string
 	Branch        string
@@ -114,6 +129,7 @@ type vcResult struct {
 	StagedCount   int
 	UnstagedCount int
 	Untracked     int
+	UntrackedSkipped int
 	Conflicted    int
 	Limit         int
 	Lines         []string
@@ -704,6 +720,28 @@ func vcLineKind(line string) string {
 	}
 }
 
+func vcSanitizeDiffLine(rawLine string) (string, bool) {
+	rawLine = strings.TrimSuffix(rawLine, "\r")
+	line := strings.ToValidUTF8(rawLine, "\uFFFD")
+	var b strings.Builder
+	for _, r := range line {
+		if r == '\t' {
+			b.WriteRune('\t')
+		} else if r < 0x20 || r == 0x7f {
+			b.WriteRune('?')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	line = b.String()
+	widthTrunc := false
+	if len(line) > vcMaxDiffLineBytes {
+		line = truncManUTF8(line, vcMaxDiffLineBytes-3) + "..."
+		widthTrunc = true
+	}
+	return line, widthTrunc
+}
+
 func vcApplyDiffResult(res *vcResult, raw string, rawTruncated bool) {
 	lines := make([]string, 0, 64)
 	kinds := make([]string, 0, 64)
@@ -716,21 +754,8 @@ func vcApplyDiffResult(res *vcResult, raw string, rawTruncated bool) {
 		rawLines = rawLines[:len(rawLines)-1]
 	}
 	for _, rawLine := range rawLines {
-		rawLine = strings.TrimSuffix(rawLine, "\r")
-		line := strings.ToValidUTF8(rawLine, "\uFFFD")
-		var b strings.Builder
-		for _, r := range line {
-			if r == '\t' {
-				b.WriteRune('\t')
-			} else if r < 0x20 || r == 0x7f {
-				b.WriteRune('?')
-			} else {
-				b.WriteRune(r)
-			}
-		}
-		line = b.String()
-		if len(line) > vcMaxDiffLineBytes {
-			line = truncManUTF8(line, vcMaxDiffLineBytes-3) + "..."
+		line, lineWidthTrunc := vcSanitizeDiffLine(rawLine)
+		if lineWidthTrunc {
 			widthTrunc = true
 		}
 		if len(lines) >= vcMaxDiffLines {
@@ -959,6 +984,8 @@ func vcRunDiff(args struct {
 	rawPath   string
 	pathGiven bool
 	mode      string
+	scope     string
+	untracked bool
 	timeoutMs int
 }, cancel, stop <-chan struct{}) vcOutcome {
 	res := vcResult{Action: "diff", Status: vcStatusOK, Mode: args.mode,
@@ -975,6 +1002,14 @@ func vcRunDiff(args struct {
 	if out, failed := vcLoadBasics(root, &res, d); failed {
 		return out
 	}
+	scope := args.scope
+	if scope == "" {
+		scope = vcScopeFile
+	}
+	if scope == vcScopeWorktree || scope == vcScopeBranch {
+		return vcRunTreeDiff(root, &res, d, scope, args.untracked)
+	}
+	res.Scope = vcScopeFile
 	// Resolve symlinked directories in the parent so a path attempt through a
 	// symlink into the repository is compared with the physical repo root
 	// (todo 075: symlink paths are attempted with normal OS semantics).
@@ -1079,6 +1114,595 @@ func vcRunDiff(args struct {
 	return vcOutcome{result: res}
 }
 
+func vcDiffPathValue(raw string) string {
+	v := strings.TrimSpace(raw)
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		v = v[1 : len(v)-1]
+		v = strings.ReplaceAll(v, "\\\"", "\"")
+		v = strings.ReplaceAll(v, "\\\\", "\\")
+	}
+	if i := strings.IndexByte(v, '\t'); i >= 0 {
+		v = v[:i]
+	}
+	if v == "/dev/null" {
+		return ""
+	}
+	return v
+}
+
+func vcTreeBlockPath(lines []string) (path, orig string) {
+	for _, raw := range lines {
+		line := strings.TrimSuffix(raw, "\r")
+		if strings.HasPrefix(line, "+++ ") && path == "" {
+			path = vcDiffPathValue(line[4:])
+		} else if strings.HasPrefix(line, "--- ") && orig == "" {
+			orig = vcDiffPathValue(line[4:])
+		}
+	}
+	if path == "" {
+		path = orig
+	}
+	if path == "" && len(lines) > 0 {
+		head := strings.TrimSpace(strings.TrimSuffix(lines[0], "\r"))
+		if strings.HasPrefix(head, "diff --git ") {
+			fields := strings.Fields(head)
+			if len(fields) >= 4 {
+				cand := vcDiffPathValue(fields[len(fields)-1])
+				if cand != "" {
+					path = cand
+				}
+			}
+		}
+	}
+	if path != "" {
+		path = vcSafePath(path)
+	}
+	if orig != "" {
+		orig = vcSafePath(orig)
+	}
+	return path, orig
+}
+
+type vcTreeBuilder struct {
+	lines     []string
+	kinds     []string
+	hunks     []vcHunk
+	files     []vcFile
+	fileIndex map[string]int
+	status    map[string]vcFile
+	total     int
+	truncated bool
+	stopped   bool
+	defaultState string
+}
+
+func newVCTreeBuilder(preload []vcFile, defaultState string) *vcTreeBuilder {
+	b := &vcTreeBuilder{
+		lines: make([]string, 0, 64),
+		kinds: make([]string, 0, 64),
+		hunks: make([]vcHunk, 0, 8),
+		files: make([]vcFile, 0, 8),
+		fileIndex: make(map[string]int),
+		status: make(map[string]vcFile),
+		defaultState: defaultState,
+	}
+	for _, f := range preload {
+		if f.Path == "" {
+			continue
+		}
+		b.status[f.Path] = f
+		if f.OrigPath != "" {
+			b.status[f.OrigPath] = f
+		}
+		idx := len(b.files)
+		b.files = append(b.files, f)
+		b.fileIndex[f.Path] = idx
+		if f.OrigPath != "" {
+			b.fileIndex[f.OrigPath] = idx
+		}
+	}
+	return b
+}
+
+func (b *vcTreeBuilder) appendLine(kind, line string) bool {
+	if b == nil || b.stopped {
+		return false
+	}
+	sep := 0
+	if len(b.lines) > 0 {
+		sep = 1
+	}
+	if len(b.lines) >= vcMaxDiffLines ||
+		b.total+sep+len(line) > vcMaxTreeOutputBytes {
+		b.truncated = true
+		b.stopped = true
+		return false
+	}
+	b.lines = append(b.lines, line)
+	b.kinds = append(b.kinds, kind)
+	b.total += sep + len(line)
+	return true
+}
+
+func (b *vcTreeBuilder) appendNote(raw string) {
+	if b == nil || b.stopped {
+		return
+	}
+	line, _ := vcSanitizeDiffLine(raw)
+	b.appendLine("meta", line)
+}
+
+func (b *vcTreeBuilder) appendBlock(rawBlock []string) {
+	if b == nil || b.stopped || len(rawBlock) == 0 {
+		return
+	}
+	sanitized := make([]string, 0, len(rawBlock))
+	kinds := make([]string, 0, len(rawBlock))
+	localHunks := 0
+	widthTrunc := false
+	for _, raw := range rawBlock {
+		line, wt := vcSanitizeDiffLine(raw)
+		if wt {
+			widthTrunc = true
+		}
+		kind := vcLineKind(line)
+		if kind == "hunk" {
+			localHunks++
+		}
+		sanitized = append(sanitized, line)
+		kinds = append(kinds, kind)
+	}
+	sep := 0
+	if len(b.lines) > 0 {
+		sep = 1
+	}
+	bytesNeeded := 0
+	for i, line := range sanitized {
+		if i > 0 {
+			bytesNeeded++
+		}
+		bytesNeeded += len(line)
+	}
+	if len(b.lines)+len(sanitized) > vcMaxDiffLines ||
+		len(b.hunks)+localHunks > vcMaxHunks ||
+		b.total+sep+bytesNeeded > vcMaxTreeOutputBytes {
+		b.truncated = true
+		b.stopped = true
+		return
+	}
+	path, orig := vcTreeBlockPath(rawBlock)
+	binary := false
+	for _, line := range sanitized {
+		if strings.Contains(line, "Binary files ") ||
+			strings.Contains(line, "GIT binary patch") {
+			binary = true
+		}
+	}
+	blockHunks := 0
+	for i, line := range sanitized {
+		kind := kinds[i]
+		globalLine := len(b.lines)
+		if kind == "hunk" && len(b.hunks) < vcMaxHunks {
+			if m := vcHunkRe.FindStringSubmatch(line); m != nil {
+				oldStart, _ := strconv.Atoi(m[1])
+				oldLines := 1
+				if m[2] != "" {
+					oldLines, _ = strconv.Atoi(m[2])
+				}
+				newStart, _ := strconv.Atoi(m[3])
+				newLines := 1
+				if m[4] != "" {
+					newLines, _ = strconv.Atoi(m[4])
+				}
+				openLine := newStart
+				if openLine < 1 {
+					openLine = 1
+				}
+				b.hunks = append(b.hunks, vcHunk{
+					Index: len(b.hunks), Path: path,
+					OldStart: oldStart, OldLines: oldLines,
+					NewStart: newStart, NewLines: newLines,
+					Header: line, Line: globalLine,
+					OpenLine: openLine, OriginalLine: oldStart,
+					Action: "open-file",
+				})
+				blockHunks++
+			}
+		}
+		if b.appendLine(kind, line) == false {
+			return
+		}
+	}
+	if widthTrunc {
+		b.truncated = true
+	}
+	if path != "" {
+		idx, ok := b.fileIndex[path]
+		if !ok && orig != "" {
+			idx, ok = b.fileIndex[orig]
+		}
+		if !ok {
+			f := vcFile{Path: path, OrigPath: orig, State: b.defaultState}
+			if f.State == "" {
+				f.State = "modified"
+			}
+			if st, ok := b.status[path]; ok {
+				f = st
+				if path != "" {
+					f.Path = path
+				}
+				if orig != "" {
+					f.OrigPath = orig
+				}
+			} else if st, ok := b.status[orig]; ok {
+				f = st
+				if path != "" {
+					f.Path = path
+				}
+				if orig != "" {
+					f.OrigPath = orig
+				}
+			}
+			idx = len(b.files)
+			b.files = append(b.files, f)
+		} else {
+			f := &b.files[idx]
+			if f.Path == "" && path != "" {
+				f.Path = path
+			}
+			if f.OrigPath == "" && orig != "" {
+				f.OrigPath = orig
+			}
+			if st, ok := b.status[path]; ok && f.State == "" {
+				f.State = st.State
+			}
+		}
+		b.fileIndex[path] = idx
+		if orig != "" {
+			b.fileIndex[orig] = idx
+		}
+		f := &b.files[idx]
+		f.Hunks += blockHunks
+		if binary {
+			f.Binary = true
+		}
+	}
+}
+
+func (b *vcTreeBuilder) appendRaw(raw string, rawTruncated bool) {
+	if b == nil || b.stopped {
+		return
+	}
+	rawLines := strings.Split(raw, "\n")
+	if len(rawLines) > 0 && rawLines[len(rawLines)-1] == "" {
+		rawLines = rawLines[:len(rawLines)-1]
+	}
+	var preamble []string
+	blocks := make([][]string, 0, 4)
+	for _, line := range rawLines {
+		if strings.HasPrefix(line, "diff --git ") {
+			blocks = append(blocks, []string{line})
+		} else if len(blocks) > 0 {
+			blocks[len(blocks)-1] = append(blocks[len(blocks)-1], line)
+		} else {
+			preamble = append(preamble, line)
+		}
+	}
+	if rawTruncated && len(blocks) > 0 {
+		blocks = blocks[:len(blocks)-1]
+		b.truncated = true
+	}
+	for _, line := range preamble {
+		if b.stopped {
+			b.truncated = true
+			break
+		}
+		s, _ := vcSanitizeDiffLine(line)
+		b.appendLine("meta", s)
+	}
+	for _, block := range blocks {
+		if b.stopped {
+			b.truncated = true
+			break
+		}
+		b.appendBlock(block)
+	}
+	if rawTruncated {
+		b.truncated = true
+	}
+}
+
+func (b *vcTreeBuilder) finish(res *vcResult, treeTruncated bool) {
+	if b == nil || res == nil {
+		return
+	}
+	truncated := b.truncated || treeTruncated
+	if truncated {
+		marker := "diff --git a/(diff truncated) b/(diff truncated)"
+		note := "# bred: diff truncated at " + strconv.Itoa(vcMaxTreeOutputBytes>>20) +
+			" MB - see the rest with git diff in a shell"
+		sep := 0
+		if len(b.lines) > 0 {
+			sep = 1
+		}
+		room := len(b.lines)+2 <= vcMaxDiffLines &&
+			b.total+sep+len(marker)+1+len(note) <= vcMaxTreeOutputBytes
+		if room {
+			b.lines = append(b.lines, marker, note)
+			b.kinds = append(b.kinds, "truncated", "truncated")
+		} else if len(b.lines) > 0 {
+			b.lines[len(b.lines)-1] = marker
+			b.kinds[len(b.kinds)-1] = "truncated"
+		} else {
+			b.lines = append(b.lines, marker)
+			b.kinds = append(b.kinds, "truncated")
+		}
+	}
+	res.Lines = nonNilStrings(b.lines)
+	res.LineKinds = nonNilStrings(b.kinds)
+	res.Hunks = b.hunks
+	if res.Hunks == nil {
+		res.Hunks = []vcHunk{}
+	}
+	res.Files = b.files
+	if res.Files == nil {
+		res.Files = []vcFile{}
+	}
+	res.LineCount = len(res.Lines)
+	res.HunkCount = len(res.Hunks)
+	res.FileCount = len(res.Files)
+	res.Truncated = res.Truncated || truncated
+	res.OutputBytes = len(strings.Join(res.Lines, "\n"))
+	res.Empty = len(res.Lines) == 0 && len(res.Files) == 0 &&
+		!res.Binary && !res.Large
+}
+
+func vcRunTreeDiff(root string, res *vcResult, d *vcDeadline, scope string, untracked bool) vcOutcome {
+	worktree := scope == vcScopeWorktree
+	var statusFiles []vcFile
+	if worktree {
+		if out, failed := vcRunStatus(root, res, d, true); failed {
+			return out
+		}
+		for _, f := range res.Files {
+			if !untracked && f.Untracked {
+				continue
+			}
+			statusFiles = append(statusFiles, f)
+		}
+	}
+	b := newVCTreeBuilder(statusFiles, "")
+	res.Scope = scope
+	var notes []string
+	var untrackedSmall []string
+	var skipped []string
+	if worktree && untracked {
+		ls := d.git(root, "ls-files", "-z", "--others", "--exclude-standard")
+		if out := vcResultForGitStatus(*res, ls.status); out.code != "" || out.stopped || out.result.Status != "" {
+			return out
+		}
+		if ls.truncated || len(ls.stdout) > vcMaxStatusBytes {
+			b.truncated = true
+		}
+		raw := ls.stdout
+		if len(raw) > vcMaxStatusBytes {
+			raw = raw[:vcMaxStatusBytes]
+		}
+		count := 0
+		for _, tok := range strings.Split(raw, "\x00") {
+			if tok == "" {
+				continue
+			}
+			count++
+			if count > vcMaxStatusFiles {
+				b.truncated = true
+				break
+			}
+			rel := vcSafePath(tok)
+			if rel == "" {
+				continue
+			}
+			full := filepath.Join(root, filepath.FromSlash(tok))
+			fi, err := os.Stat(full)
+			if err != nil || !fi.Mode().IsRegular() {
+				continue
+			}
+			if fi.Size() > vcMaxUntrackedBytes {
+				mb := (fi.Size() + 524288) / 1048576
+				skipped = append(skipped, rel+": "+strconv.FormatInt(mb, 10)+" MB")
+				res.UntrackedSkipped++
+				if idx, ok := b.fileIndex[rel]; ok {
+					b.files[idx].Large = true
+				}
+				continue
+			}
+			untrackedSmall = append(untrackedSmall, tok)
+		}
+		if ls.exitCode != 0 {
+			return vcOutcome{code: "vc_failed", message: "cannot list untracked files",
+				extra: map[string]any{"no_mutation": true}}
+		}
+		if len(skipped) > 0 {
+			notes = append(notes, fmt.Sprintf("# bred: not showing %d untracked file(s) over 1 MB:",
+				len(skipped)))
+			maxNotes := len(skipped)
+			if maxNotes > 64 {
+				maxNotes = 64
+			}
+			for i := 0; i < maxNotes; i++ {
+				notes = append(notes, "#   "+skipped[i])
+			}
+			if len(skipped) > maxNotes {
+				notes = append(notes, fmt.Sprintf("#   ... %d more", len(skipped)-maxNotes))
+			}
+			notes = append(notes, "# (gitignore them, or diff them in a shell)")
+		}
+	}
+	for _, note := range notes {
+		b.appendNote(note)
+	}
+	var trackedArgs []string
+	if worktree {
+		if res.NoHead {
+			trackedArgs = []string{"diff", "--no-prefix", "--no-ext-diff", "--no-textconv",
+				"--no-color", "--unified=3", "--cached", "--"}
+		} else {
+			trackedArgs = []string{"diff", "--no-prefix", "--no-ext-diff", "--no-textconv",
+				"--no-color", "--unified=3", "HEAD", "--"}
+		}
+	} else {
+		mb := d.git(root, "merge-base", "origin/main", "HEAD")
+		if out := vcResultForGitStatus(*res, mb.status); out.code != "" || out.stopped || out.result.Status != "" {
+			return out
+		}
+		base := ""
+		if mb.exitCode == 0 {
+			base = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(mb.stdout, "\n"), "\r"))
+		}
+		if base != "" {
+			res.Base = vcSafeRef(base, vcMaxRefBytes)
+			trackedArgs = []string{"diff", "--no-prefix", "--no-ext-diff", "--no-textconv",
+				"--no-color", "--unified=3", base, "--"}
+		} else {
+			res.Base = "index"
+			trackedArgs = []string{"diff", "--no-prefix", "--no-ext-diff", "--no-textconv",
+				"--no-color", "--unified=3", "--"}
+		}
+	}
+	dr := d.git(root, trackedArgs...)
+	if out := vcResultForGitStatus(*res, dr.status); out.code != "" || out.stopped || out.result.Status != "" {
+		return out
+	}
+	if dr.exitCode != 0 {
+		return vcOutcome{code: "vc_failed", message: "cannot compute diff",
+			extra: map[string]any{"no_mutation": true}}
+	}
+	if dr.truncated || len(dr.stdout) > vcMaxRawBytes {
+		b.truncated = true
+	}
+	b.appendRaw(dr.stdout, dr.truncated)
+	if worktree && res.NoHead && !b.stopped {
+		un := d.git(root, "diff", "--no-prefix", "--no-ext-diff", "--no-textconv",
+			"--no-color", "--unified=3", "--")
+		if out := vcResultForGitStatus(*res, un.status); out.code != "" || out.stopped || out.result.Status != "" {
+			return out
+		}
+		if un.exitCode == 0 {
+			b.appendRaw(un.stdout, un.truncated)
+		}
+	}
+	if worktree && untracked {
+		for _, rel := range untrackedSmall {
+			if b.stopped {
+				b.truncated = true
+				break
+			}
+			ur := d.git(root, "diff", "--no-index", "--no-prefix", "--no-ext-diff",
+				"--no-textconv", "--no-color", "--unified=3", "--", os.DevNull, rel)
+			if out := vcResultForGitStatus(*res, ur.status); out.code != "" || out.stopped || out.result.Status != "" {
+				return out
+			}
+			if ur.exitCode != 0 && ur.exitCode != 1 {
+				continue
+			}
+			b.appendRaw(ur.stdout, ur.truncated)
+		}
+	}
+	b.finish(res, b.truncated)
+	res.Action = "diff"
+	res.Status = vcStatusOK
+	res.Scope = scope
+	return vcOutcome{result: *res}
+}
+
+var vcCommitRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/~^-]{0,127}$`)
+
+func vcCommitRefOK(raw string) bool {
+	if raw == "" || !vcCommitRefRe.MatchString(raw) {
+		return false
+	}
+	if strings.Contains(raw, "..") {
+		return false
+	}
+	return true
+}
+
+func vcRunShow(args struct {
+	workRoot  string
+	rawPath   string
+	pathGiven bool
+	commit    string
+	timeoutMs int
+}, cancel, stop <-chan struct{}) vcOutcome {
+	res := vcResult{Action: "show", Status: vcStatusOK, Scope: vcScopeCommit,
+		TimeoutMs: args.timeoutMs, Lines: []string{}, LineKinds: []string{},
+		Hunks: []vcHunk{}, Files: []vcFile{}, Commits: []vcCommit{}}
+	d := newVCDeadline(args.timeoutMs, cancel, stop)
+	_, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
+	root, out, failed := vcDiscover(dir, d)
+	if failed {
+		return out
+	}
+	res.Repository = true
+	res.Root = vcSafePath(root)
+	if out, failed := vcLoadBasics(root, &res, d); failed {
+		return out
+	}
+	ref := args.commit
+	if ref == "" {
+		ref = "HEAD"
+	}
+	meta := d.git(root, "show", "-s", "--no-show-signature", "--date=short",
+		"--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s", ref, "--")
+	if out := vcResultForGitStatus(res, meta.status); out.code != "" || out.stopped || out.result.Status != "" {
+		return out
+	}
+	if meta.exitCode != 0 {
+		return vcOutcome{code: "not_found", message: "commit not found",
+			extra: map[string]any{"no_mutation": true, "repository": true}}
+	}
+	parts := strings.Split(strings.TrimSpace(strings.TrimSuffix(meta.stdout, "\n")), "\x1f")
+	if len(parts) >= 5 {
+		cm := vcCommit{
+			Hash:     vcSafeRef(strings.TrimSpace(parts[0]), 64),
+			FullHash: vcSafeRef(strings.TrimSpace(parts[1]), 64),
+			Author:   vcSanitizeText(strings.TrimSpace(parts[2]), 80),
+			Date:     vcSanitizeText(strings.TrimSpace(parts[3]), 32),
+			Subject:  vcSanitizeText(strings.TrimSpace(parts[4]), 160),
+		}
+		// Reuse log fields: Hash is short, FullHash is full.
+		if len(cm.Hash) > 12 {
+			cm.Hash = cm.Hash[:12]
+		}
+		res.Commit = cm.Hash
+		res.CommitShort = cm.Hash
+		if len(cm.FullHash) > 0 {
+			res.Commit = vcSafeRef(cm.FullHash, 64)
+		}
+		res.Commits = []vcCommit{cm}
+		res.CommitCount = 1
+	}
+	patch := d.git(root, "show", "--no-prefix", "--no-ext-diff", "--no-textconv",
+		"--no-color", "--unified=3", "--date=short", "--pretty=medium", ref, "--")
+	if out := vcResultForGitStatus(res, patch.status); out.code != "" || out.stopped || out.result.Status != "" {
+		return out
+	}
+	if patch.exitCode != 0 {
+		return vcOutcome{code: "vc_failed", message: "cannot read commit patch",
+			extra: map[string]any{"no_mutation": true}}
+	}
+	b := newVCTreeBuilder(nil, "")
+	if patch.truncated || len(patch.stdout) > vcMaxRawBytes {
+		b.truncated = true
+	}
+	b.appendRaw(patch.stdout, patch.truncated)
+	b.finish(&res, b.truncated)
+	res.Action = "show"
+	res.Scope = vcScopeCommit
+	res.Status = vcStatusOK
+	return vcOutcome{result: res}
+}
+
 func (s *contextService) sendVCEvent(ev vcEvent) {
 	if s == nil {
 		return
@@ -1138,6 +1762,11 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 		"vc_id":            ev.vcID,
 		"action":           res.Action,
 		"status":           res.Status,
+		"scope":            res.Scope,
+		"commit":           res.Commit,
+		"commit_short":     res.CommitShort,
+		"base":             res.Base,
+		"untracked_skipped": res.UntrackedSkipped,
 		"repository":       res.Repository,
 		"root":             res.Root,
 		"branch":           res.Branch,
@@ -1177,6 +1806,8 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 			"max_diff_line_bytes": vcMaxDiffLineBytes,
 			"max_hunks":           vcMaxHunks,
 			"max_diff_file_bytes": vcMaxDiffFileBytes,
+			"max_tree_output_bytes": vcMaxTreeOutputBytes,
+			"max_untracked_bytes":   vcMaxUntrackedBytes,
 			"max_status_files":    vcMaxStatusFiles,
 			"max_commits":         vcMaxCommits,
 			"max_concurrent":      vcMaxRunning,
@@ -1217,13 +1848,38 @@ var vcMutationActions = map[string]bool{
 	"stash": true, "checkout": true, "branch": true, "merge": true,
 }
 
-func (s *contextService) vcFocusedEditablePath() (string, bool) {
+func (s *contextService) vcActiveTargetPath() (string, bool) {
 	if s == nil || s.vm == nil {
 		return "", false
 	}
 	rec := s.vm.byID[s.vm.focus]
-	if rec == nil || rec.Kind != viewKindEditable {
-		if rec != nil {
+	if rec != nil {
+		switch rec.Kind {
+		case viewKindEditable:
+			// handled below via buffer lookup
+		case viewKindListing:
+			if rec.Dir != nil && rec.Dir.Path != "" && pathAttemptOK(rec.Dir.Path) {
+				return rec.Dir.Path, true
+			}
+			return "", false
+		case viewKindOutput:
+			if rec.Output != nil && rec.Output.Cwd != "" && pathAttemptOK(rec.Output.Cwd) {
+				return rec.Output.Cwd, true
+			}
+			return "", false
+		case viewKindMarkdown:
+			if rec.Markdown != nil && rec.Markdown.SourcePath != "" &&
+				pathAttemptOK(rec.Markdown.SourcePath) {
+				return rec.Markdown.SourcePath, true
+			}
+			return "", false
+		case viewKindExternal:
+			if rec.External != nil && rec.External.bufferWork != "" &&
+				pathAttemptOK(rec.External.bufferWork) {
+				return rec.External.bufferWork, true
+			}
+			return "", false
+		default:
 			return "", false
 		}
 	}
@@ -1256,7 +1912,7 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 	}
 	action := actVal.Str
 	switch action {
-	case "info", "status", "log", "diff":
+	case "info", "status", "log", "diff", "show":
 	case "":
 		s.respondError(id, "invalid_request", "vc needs a string action", audit, nil)
 		return
@@ -1275,7 +1931,7 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 			return
 		}
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown vc action: %s (supported: info, status, log, diff)", TruncBytes(action, 80)),
+			fmt.Sprintf("unknown vc action: %s (supported: info, status, log, diff, show)", TruncBytes(action, 80)),
 			audit, nil)
 		return
 	}
@@ -1298,7 +1954,7 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 		pathGiven = true
 	}
 	if !pathGiven {
-		if p, ok := s.vcFocusedEditablePath(); ok {
+		if p, ok := s.vcActiveTargetPath(); ok {
 			rawPath = p
 			pathGiven = true
 		}
@@ -1310,6 +1966,56 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 			return
 		}
 		mode = v.Str
+	}
+	scope := vcScopeFile
+	if v := jsonGet(req, "scope"); v != nil && v.Kind != JSONNull {
+		if action != "diff" {
+			s.respondError(id, "invalid_request", "vc scope is only supported for diff", audit, nil)
+			return
+		}
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "vc scope must be file, worktree, or branch", audit, nil)
+			return
+		}
+		switch v.Str {
+		case vcScopeFile:
+			scope = vcScopeFile
+		case vcScopeWorktree, "all":
+			scope = vcScopeWorktree
+		case vcScopeBranch:
+			scope = vcScopeBranch
+		default:
+			s.respondError(id, "invalid_request", "vc scope must be file, worktree, or branch", audit, nil)
+			return
+		}
+	}
+	untracked := true
+	if v := jsonGet(req, "untracked"); v != nil && v.Kind != JSONNull {
+		if action != "diff" {
+			s.respondError(id, "invalid_request", "vc untracked is only supported for diff", audit, nil)
+			return
+		}
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "vc untracked must be a boolean", audit, nil)
+			return
+		}
+		untracked = v.Boolean
+	}
+	commitRef := ""
+	if v := jsonGet(req, "commit"); v != nil && v.Kind != JSONNull {
+		if action != "show" {
+			s.respondError(id, "invalid_request", "vc commit is only supported for show", audit, nil)
+			return
+		}
+		if v.Kind != JSONString || !vcCommitRefOK(v.Str) {
+			s.respondError(id, "invalid_request", "invalid vc commit reference",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		commitRef = v.Str
+	}
+	if action == "show" && commitRef == "" {
+		commitRef = "HEAD"
 	}
 	limit := vcDefaultCommits
 	if v := jsonGet(req, "limit"); v != nil && v.Kind != JSONNull {
@@ -1389,8 +2095,18 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 				rawPath   string
 				pathGiven bool
 				mode      string
+				scope     string
+				untracked bool
 				timeoutMs int
-			}{workRoot, rawPath, pathGiven, mode, timeoutMs}, cancelCh, s.stopCh)
+			}{workRoot, rawPath, pathGiven, mode, scope, untracked, timeoutMs}, cancelCh, s.stopCh)
+		case "show":
+			outcome = vcRunShow(struct {
+				workRoot  string
+				rawPath   string
+				pathGiven bool
+				commit    string
+				timeoutMs int
+			}{workRoot, rawPath, pathGiven, commitRef, timeoutMs}, cancelCh, s.stopCh)
 		}
 		if outcome.stopped {
 			return
