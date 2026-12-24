@@ -229,9 +229,14 @@ type ServiceLayout struct {
 	Tabs       []viewLayoutTab `json:"tabs,omitempty"`
 	// ActiveTab is the active area tab ID; ActiveTabIndex is its index in
 	// Tabs (emitted whenever the area has at least one tab).
-	ActiveTab      string          `json:"active_tab,omitempty"`
-	ActiveTabIndex *int            `json:"active_tab_index,omitempty"`
-	Root           *layoutNodeView `json:"root"`
+	ActiveTab      string `json:"active_tab,omitempty"`
+	ActiveTabIndex *int   `json:"active_tab_index,omitempty"`
+	// TabBarHidden is the additive hidden-bar/tabless state: the live tab(s)
+	// and panes stay intact but only the tab-bar chrome is hidden (no reserved
+	// row: panes start at y:0, full content rows). Distinct from legacy 0-tab
+	// blank layouts (tabs empty/active tab absent).
+	TabBarHidden bool            `json:"tab_bar_hidden,omitempty"`
+	Root         *layoutNodeView `json:"root"`
 }
 
 type viewCursorState struct {
@@ -460,11 +465,16 @@ type viewManager struct {
 	byBuiltin        map[string]*serviceViewRec
 	// root/activePane/focus mirror the active area tab (or a blank 0-tab
 	// layout before the first view is opened). tabs owns the area tab list.
-	root           *treeNode
-	activePane     string
-	focus          string
-	tabs           []*areaTab
-	activeTab      int
+	root       *treeNode
+	activePane string
+	focus      string
+	tabs       []*areaTab
+	activeTab  int
+	// tabBarHidden is the live-area hidden-bar/tabless state (last-tab close
+	// or implicit blank-startup content): tabs/layout/panes/ring stay live,
+	// only the tab-bar chrome is hidden with no reserved row. Cleared when a
+	// new tab explicitly opens.
+	tabBarHidden   bool
 	nextTab        int
 	nextView       int
 	nextPane       int
@@ -1072,6 +1082,8 @@ func (vm *viewManager) replaceActiveTab(core *SliceCore, p *paneState, viewID st
 // newAreaTabWithPane appends a new area tab whose layout is a single fresh
 // pane showing viewID (or "" for an empty pane) and makes it active.
 func (vm *viewManager) newAreaTabWithPane(viewID string) *areaTab {
+	// Opening a new area tab always reveals the tab bar.
+	vm.tabBarHidden = false
 	pane := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
 	vm.nextPane++
 	if viewID != "" {
@@ -1156,6 +1168,7 @@ func (vm *viewManager) cloneActiveTabAsNewTab(core *SliceCore) (*areaTab, bool) 
 	vm.nextTab++
 	vm.tabs = append(vm.tabs, t)
 	vm.activeTab = len(vm.tabs) - 1
+	vm.tabBarHidden = false
 	vm.loadActiveTab()
 	if p := vm.activePaneState(); p != nil && p.View != "" && vm.byID[p.View] != nil {
 		vm.activateView(core, p, p.View, true)
@@ -1177,6 +1190,13 @@ func tabContainsView(t *areaTab, viewID string) bool {
 	return false
 }
 
+// isTabBarHidden reports whether the live area is in the hidden-bar/tabless
+// state: at least one live implicit tab/layout remains but the tab-bar chrome
+// is hidden with no reserved row.
+func (vm *viewManager) isTabBarHidden() bool {
+	return vm != nil && vm.tabBarHidden && len(vm.tabs) > 0
+}
+
 // resetBlankZeroTabArea clears the area tab list and installs a fresh blank
 // pane layout for a 0-tab area (the documented blank area state). nextTab and
 // nextPane are never rewound, so IDs belonging to closed tabs/panes are not
@@ -1192,6 +1212,7 @@ func (vm *viewManager) resetBlankZeroTabArea() {
 	vm.focus = ""
 	vm.tabs = nil
 	vm.activeTab = -1
+	vm.tabBarHidden = false
 }
 
 // ensureActiveTab converts the initial blank 0-tab layout into the first area
@@ -1220,6 +1241,7 @@ func (vm *viewManager) ensureActiveTab() *areaTab {
 	vm.nextTab++
 	vm.tabs = append(vm.tabs, t)
 	vm.activeTab = 0
+	vm.tabBarHidden = false
 	return t
 }
 
@@ -2149,8 +2171,9 @@ func (vm *viewManager) buildLayout(core *SliceCore) (ServiceLayout, map[string]*
 		contentRows = 1
 	}
 	vm.syncActiveTab()
+	hiddenBar := vm.tabBarHidden && len(vm.tabs) > 0
 	tabRows := 0
-	if len(vm.tabs) > 0 {
+	if len(vm.tabs) > 0 && !hiddenBar {
 		tabRows = 1
 	}
 	layoutRows := contentRows - tabRows
@@ -2162,10 +2185,11 @@ func (vm *viewManager) buildLayout(core *SliceCore) (ServiceLayout, map[string]*
 	root := vm.buildLayoutTree(core, vm.root, viewRect{X: 0, Y: tabRows, Cols: cols, Rows: layoutRows}, viewports, scrolls)
 	tabs := vm.areaTabEntries()
 	layout := ServiceLayout{
-		ActivePane: vm.activePane,
-		Focus:      vm.focus,
-		Tabs:       tabs,
-		Root:       root,
+		ActivePane:   vm.activePane,
+		Focus:        vm.focus,
+		Tabs:         tabs,
+		TabBarHidden: hiddenBar,
+		Root:         root,
 	}
 	if len(tabs) > 0 {
 		idx := vm.activeTab

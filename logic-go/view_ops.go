@@ -666,6 +666,18 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 	}
 	hasViewTarget := jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
 		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir")
+	if action != "add" && s.vm.isTabBarHidden() {
+		// Hidden-bar/tabless state keeps the live tab/layout underneath; tab
+		// select/next/prev/close are deterministic safe no-ops without
+		// mutation until a new tab explicitly reveals the bar again.
+		s.respondError(id, "event_failed",
+			"tab bar is hidden; open a new tab to show tabs", audit,
+			map[string]any{
+				"action": action, "pane": responsePane(),
+				"reason": "tab_bar_hidden", "no_mutation": true,
+			})
+		return
+	}
 	addedIndex := -1
 	closedTabID := ""
 	closedTarget := ""
@@ -862,10 +874,6 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 		closedTabID = t.ID
 		closedTarget = target
 		closedTabIndex = idx
-		// Closing the last/only area tab succeeds: the tab is removed, views
-		// shown only by it stay live for reopen but drop out of the MRU ring,
-		// and the service VM returns to the blank 0-tab area layout (absent
-		// active tab, fresh blank pane, no stale tab/pane references).
 		tabViews := make([]string, 0)
 		for _, p := range walkPanes(t.Root) {
 			if p != nil && p.View != "" {
@@ -874,41 +882,53 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 		}
 		s.vm.syncActiveTab()
 		wasActive := s.vm.activeTab == idx
-		s.vm.tabs = append(s.vm.tabs[:idx], s.vm.tabs[idx+1:]...)
-		if len(s.vm.tabs) == 0 {
-			s.vm.resetBlankZeroTabArea()
-		} else if wasActive {
-			nidx := idx
-			if nidx >= len(s.vm.tabs) {
-				nidx = len(s.vm.tabs) - 1
-			}
-			if nidx < 0 {
-				nidx = 0
-			}
-			s.vm.activeTab = nidx
-			s.vm.loadActiveTab()
-			s.vm.activateAreaTab(s.core, nidx, true)
+		if len(s.vm.tabs) == 1 {
+			// Owner-clarified last-tab close: only the tab-bar chrome is
+			// removed. The tab, its layout/panes, views, focus, scroll,
+			// history and MRU ring stay exactly live as the implicit tabless
+			// hidden-bar area (always at least one live tab underneath).
+			s.vm.tabBarHidden = true
+			s.vm.syncActiveTab()
 		} else {
-			if s.vm.activeTab > idx {
-				s.vm.activeTab--
-			}
-			s.vm.syncActiveTab()
-		}
-		for _, vid := range tabViews {
-			if s.vm.paneContaining(vid) == nil {
-				s.vm.ringRemove(vid)
-			}
-		}
-		if target != "" && s.vm.focus == target && s.vm.paneContaining(target) == nil {
-			if p := s.vm.activePaneState(); p != nil && p.View != "" &&
-				s.vm.byID[p.View] != nil {
-				s.vm.focus = p.View
+			// Closing a non-last area tab removes only it; views shown only by
+			// it stay live for reopen but drop out of the MRU ring, and the
+			// deterministic neighbor becomes active when it was active. The
+			// bar remains visible down to one visible tab.
+			s.vm.tabs = append(s.vm.tabs[:idx], s.vm.tabs[idx+1:]...)
+			s.vm.tabBarHidden = false
+			if wasActive {
+				nidx := idx
+				if nidx >= len(s.vm.tabs) {
+					nidx = len(s.vm.tabs) - 1
+				}
+				if nidx < 0 {
+					nidx = 0
+				}
+				s.vm.activeTab = nidx
+				s.vm.loadActiveTab()
+				s.vm.activateAreaTab(s.core, nidx, true)
 			} else {
-				s.vm.focus = ""
+				if s.vm.activeTab > idx {
+					s.vm.activeTab--
+				}
+				s.vm.syncActiveTab()
 			}
-			s.vm.syncActiveTab()
+			for _, vid := range tabViews {
+				if s.vm.paneContaining(vid) == nil {
+					s.vm.ringRemove(vid)
+				}
+			}
+			if target != "" && s.vm.focus == target && s.vm.paneContaining(target) == nil {
+				if p := s.vm.activePaneState(); p != nil && p.View != "" &&
+					s.vm.byID[p.View] != nil {
+					s.vm.focus = p.View
+				} else {
+					s.vm.focus = ""
+				}
+				s.vm.syncActiveTab()
+			}
+			s.cleanupUnreferencedProcessesViews()
 		}
-		s.cleanupUnreferencedProcessesViews()
 	default:
 		s.respondError(id, "invalid_request",
 			fmt.Sprintf("unknown tab action: %s (supported: add, select, next, prev, close)", TruncBytes(action, 40)),
@@ -921,6 +941,7 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 		"ok": true, "view": s.snapView(&snap), "action": action,
 		"focus": s.vm.focus, "pane": responsePane(),
 		"tabs": len(s.vm.tabs), "active_tab_index": s.vm.activeTab,
+		"tab_bar_hidden": s.vm.isTabBarHidden(),
 	}
 	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
 		fields["tab_id"] = s.vm.tabs[s.vm.activeTab].ID

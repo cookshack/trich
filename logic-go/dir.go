@@ -1419,7 +1419,7 @@ func (s *contextService) ensureStartupDirView(dir string) error {
 	if s == nil || s.vm == nil || s.core == nil {
 		return nil
 	}
-	if len(s.vm.views) > 0 {
+	if len(s.vm.views) > 0 || s.restoreLoaded {
 		return nil
 	}
 	abs, ok := absCwdForAttempt("", dir)
@@ -1448,6 +1448,10 @@ func (s *contextService) ensureStartupDirView(dir string) error {
 	s.vm.appendViewAsTab(s.core, rec.ID, true)
 	s.vm.focus = rec.ID
 	s.vm.ringMoveFront(rec.ID)
+	// Blank startup hides the tab bar: the implicit initial Dir tab stays live
+	// in the hidden-bar/tabless state with no reserved row until an explicit
+	// new tab/file/Dir opens and reveals the bar normally.
+	s.vm.tabBarHidden = true
 	return nil
 }
 

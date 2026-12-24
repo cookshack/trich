@@ -5433,10 +5433,11 @@ static void host_tab_ok_log(const char *action, const char *pane,
 void host_log_tab_bar(const char *event, const char *action,
                       const ServiceView *v) {
   printf("info host_tab_bar event=%s action=%s visible=%d tabs=%d "
-         "active_tab_index=%d panes=%d\n",
+         "active_tab_index=%d panes=%d tab_bar_hidden=%d\n",
          event ? event : "", action ? action : "",
          host_area_tab_bar_visible(v) ? 1 : 0, v ? v->n_tabs : 0,
-         v ? v->active_tab_index : -1, v ? v->n_panes : 0);
+         v ? v->active_tab_index : -1, v ? v->n_panes : 0,
+         v && v->tab_bar_hidden ? 1 : 0);
   fflush(stdout);
 }
 
@@ -5496,6 +5497,14 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
                     host_tab_active_view(nv), 0, 0);
     host_log_tab_bar("ok", "add", nv);
     return HOST_TAB_OK;
+  }
+  if (v->tab_bar_hidden) {
+    /* Hidden-bar/tabless live area: select/next/prev/close are safe no-ops
+     * without sending a request; add/C-t above still reveals the bar. */
+    host_tab_noop_log(action, index, strcmp(action, "switch") == 0,
+                      "tab_bar_hidden");
+    host_log_tab_bar("no_tab", action, v);
+    return HOST_TAB_NOOP;
   }
   if (v->n_tabs <= 0) {
     host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");

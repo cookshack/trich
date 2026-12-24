@@ -1845,6 +1845,8 @@ struct Host {
   /* M3-T3 service client mode (context/buffers live in the Go service). */
   ServiceClient *svc;
   int svc_req_cols;
+  /* One-shot startup tab-bar visibility evidence logged on first render. */
+  int tab_bar_seen;
   int svc_req_rows;
   int external_update;
   double exit_deadline_ms;

@@ -624,6 +624,8 @@ typedef struct {
   int n_tabs;
   char *active_tab;
   int active_tab_index;
+  /* Additive hidden-bar/tabless live-area flag from layout.tab_bar_hidden. */
+  int tab_bar_hidden;
   char *context_id;
   ServiceSplit *splits;
   int n_splits;

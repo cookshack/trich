@@ -1318,7 +1318,9 @@ int host_tab_title_cells(const char *title) {
 
 
 int host_area_tab_bar_visible(const ServiceView *v) {
-  return v && v->n_tabs > 0;
+  /* Hidden-bar/tabless live area (tab_bar_hidden) and legacy 0-tab blank areas
+   * both hide the tab bar completely with no reserved row. */
+  return v && v->n_tabs > 0 && !v->tab_bar_hidden;
 }
 
 
@@ -8348,7 +8350,7 @@ static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
   int bar_modified = host_entry_is_editable(aae) && aae->modified;
   double baseline;
 
-  if (!v || v->n_tabs <= 0)
+  if (!v || v->n_tabs <= 0 || v->tab_bar_hidden)
     return;
   x0 = h->margin_px;
   x1 = v->cols > 0
@@ -8656,6 +8658,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
   host_special_sync_ui(h);
   v = service_client_view(h->svc);
 
+  if (!h->tab_bar_seen) {
+    h->tab_bar_seen = 1;
+    host_log_tab_bar("startup", "render", v);
+  }
   if (host_area_tab_bar_visible(v))
     draw_area_tab_bar(h, b, v);
   h->cursor_x = 0;
@@ -10541,6 +10547,7 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, v->n_tabs);
   ph = host_visual_hash_i64(ph, v->active_tab_index);
   ph = host_visual_hash_str(ph, v->active_tab);
+  ph = host_visual_hash_i64(ph, v->tab_bar_hidden);
   for (i = 0; i < v->n_tabs; i++) {
     ph = host_visual_hash_str(ph, v->tabs[i].id);
     ph = host_visual_hash_str(ph, v->tabs[i].view);
@@ -10864,6 +10871,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0)
     return;
+  for (i = 0; i < n; i++)
+    out[i] = host_visual_hash_i64(out[i], v->tab_bar_hidden);
   if (host_area_tab_bar_visible(v)) {
     int br = h->content_top / row_h;
     uint64_t ah = base;

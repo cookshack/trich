@@ -362,6 +362,11 @@ type restoreLayout struct {
 	Tabs           []restoreAreaTab `json:"tabs,omitempty"`
 	ActiveTab      string           `json:"active_tab,omitempty"`
 	ActiveTabIndex *int             `json:"active_tab_index,omitempty"`
+	// TabBarHidden is the additive hidden-bar/tabless live-area state: Tabs
+	// and their roots/views stay live while only the tab-bar chrome is hidden
+	// with no reserved row. Omitted/false is the normal visible bar; legacy
+	// 0-tab blank files remain Tabs empty with no active tab.
+	TabBarHidden bool `json:"tab_bar_hidden,omitempty"`
 }
 
 type restoreSessionRef struct {
@@ -960,6 +965,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			Tabs:           areaTabs,
 			ActiveTab:      activeTabID,
 			ActiveTabIndex: activeTabIdx,
+			TabBarHidden:   s.vm.isTabBarHidden(),
 		}
 		if len(skippedAliasViews) > 0 {
 			filterRestoreLayoutAll(&restoreLayoutValue, skippedAliasViews)
@@ -2274,6 +2280,7 @@ func (s *contextService) repairRestoreLegacyLayoutForLoad(layout *restoreLayout,
 	// valid as-is: do not synthesize a fallback scratch tab/view. Detached live
 	// view records may still exist in the restore file.
 	if restoreLayoutIsBlankZeroTab(*layout) {
+		layout.TabBarHidden = false
 		if restoreFirstPaneID(layout.Root) == "" {
 			return fmt.Errorf("restore layout has no panes")
 		}
@@ -2329,6 +2336,7 @@ func (s *contextService) repairRestoreLegacyLayoutForLoad(layout *restoreLayout,
 		layout.ActiveTabIndex = nil
 		report.repairLayout("active_tab_repaired")
 	}
+	layout.TabBarHidden = false
 	return nil
 }
 
@@ -2525,6 +2533,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.vm.nextTab = 0
 	s.vm.tabs = nil
 	s.vm.activeTab = -1
+	s.vm.tabBarHidden = false
 	s.vm.activePane = ""
 	s.vm.focus = ""
 	s.core.Buffers = nil
@@ -3281,11 +3290,14 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			activeIdx = 0
 		}
 		s.vm.activeTab = activeIdx
+		s.vm.tabBarHidden = rf.Layout.TabBarHidden
 		s.vm.loadActiveTab()
 	} else {
-		// 0-tab area: wrap the blank restored layout without a visible tab.
+		// Legacy 0-tab area: wrap the blank restored layout without a visible
+		// tab; hidden-bar-with-live-layout uses tabs above + TabBarHidden.
 		s.vm.tabs = nil
 		s.vm.activeTab = -1
+		s.vm.tabBarHidden = false
 		if legacyRoot, lerr := s.restoreBlankRoot(rf.Layout.Root, viewIDs); lerr == nil && legacyRoot != nil {
 			s.vm.root = legacyRoot
 		}
@@ -3804,6 +3816,9 @@ func filterRestoreLayoutAll(layout *restoreLayout, skipped map[string]bool) {
 		layout.Tabs = tabs
 		layout.ActiveTab = id
 		layout.ActiveTabIndex = idx
+		if len(tabs) == 0 {
+			layout.TabBarHidden = false
+		}
 		if len(tabs) > 0 && idx != nil && *idx >= 0 && *idx < len(tabs) {
 			at := tabs[*idx]
 			if layout.ActivePane == "" || !restoreNodeContainsPane(at.Root, layout.ActivePane) {

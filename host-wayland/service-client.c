@@ -2495,6 +2495,7 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
     v->focus = dup_json_str(x, "focus");
     v->active_tab = dup_json_str(x, "active_tab");
     v->active_tab_index = (int)jint(x, "active_tab_index", -1);
+    v->tab_bar_hidden = jbool(x, "tab_bar_hidden", 0);
     tabs = jget(x, "tabs");
     if (tabs && tabs->kind == J_ARR && tabs->len > 0) {
       int i;
