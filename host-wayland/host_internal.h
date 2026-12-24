@@ -828,6 +828,7 @@ typedef struct {
   HostColor tab_bg;
   HostColor tab_bg_focused;
   HostColor pane_focus_border;
+  HostColor pane_focus_top;
   HostColor text_primary;
   HostColor text_dim;
   HostColor text_emph;

@@ -704,6 +704,7 @@ if (!(yesX >= boxX && yesX + yesW <= boxX + boxW && yesY >= boxY &&
 if (!/ selected=yes selection=0 /.test(dlg)) fail('default selection not Yes')
 
 const backgroundDark = [ 0, 43, 54 ], borderBlue = [ 38, 139, 210 ]
+const focusTopH = Math.max(1, Math.round(16 * 0.2 * scale))
 const selectedDark = [ 8, 62, 85 ], textLight = [ 253, 246, 227 ]
 const textPrimaryDark = [ 147, 161, 161 ]
 const step = n => readPPM(steps + '/step-' + String(n).padStart(2, '0') + '.ppm')
@@ -715,7 +716,10 @@ if (count(open, borderBlue, boxX, boxY + boxH - 3 * scale,
           boxX + boxW, boxY + boxH) < boxW * scale)
   fail('inline prompt bottom accent border missing')
 if (count(open, borderBlue, boxX, boxY, boxX + boxW,
-          boxY + 2 * scale) > 10 * scale)
+          boxY + focusTopH) < boxW * focusTopH * 0.9)
+  fail('inline prompt erased focused pane top bar')
+if (count(open, borderBlue, boxX, boxY + focusTopH, boxX + boxW,
+          boxY + focusTopH + 2 * scale) > 10 * scale)
   fail('inline prompt still has a modal top border')
 if (count(open, selectedDark, yesX, yesY, yesX + yesW, yesY + yesH) < 600)
   fail('selected yes fill missing')

@@ -481,16 +481,63 @@ function count(im, color, x0, y0, x1, y1) {
 }
 const lines = fs.readFileSync(path.join(dir, 'run.out'), 'utf8').split('\n')
 const overlaysByStep = {}
+const panesByStep = {}
+let vp = null
 let pendingOverlay = ''
+let pendingPanes = []
 for (const line of lines) {
-  if (line.startsWith('info execute_overlay ')) pendingOverlay = line
+  if (line.startsWith('info viewport ')) {
+    const m = line.match(/scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+    if (m)
+      vp = { scale: Number(m[1]), cell: Number(m[2]), line_h: Number(m[3]),
+             content_top: Number(m[4]), status_top: Number(m[5]) }
+  }
+  else if (line.startsWith('info execute_overlay ')) pendingOverlay = line
+  else if (line.startsWith('info service_pane ')) pendingPanes.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+) /)
     if (m) {
       if (pendingOverlay) overlaysByStep[ Number(m[1]) ] = pendingOverlay
       pendingOverlay = ''
+      if (pendingPanes.length) panesByStep[ Number(m[1]) ] = pendingPanes
+      pendingPanes = []
     }
   }
+}
+if (!vp) fail('missing viewport log for pane focus chrome probes')
+const marginPx = 8 * vp.scale
+const focusTopH = Math.max(1, Math.round(16 * 0.2 * vp.scale))
+function panesOf(n) {
+  const out = []
+  for (const l of panesByStep[ n ] || []) {
+    const m = l.match(/ pane=(\S+) .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) .* active=(\d+)$/)
+    if (!m) fail('bad service_pane log at step ' + n + ': ' + l)
+    const p = { id: m[1], x: Number(m[2]), y: Number(m[3]), cols: Number(m[4]),
+                rows: Number(m[5]), active: m[6] === '1' }
+    p.x0 = marginPx + Math.round(p.x * vp.cell)
+    p.x1 = marginPx + Math.round((p.x + p.cols) * vp.cell)
+    p.y0 = vp.content_top + p.y * vp.line_h
+    p.y1 = vp.content_top + (p.y + p.rows) * vp.line_h
+    out.push(p)
+  }
+  if (!out.length) fail('missing pane logs at step ' + n)
+  return out
+}
+function onlyActive(n) {
+  const ps = panesOf(n).filter(p => p.active)
+  if (ps.length !== 1) fail('expected one active pane at step ' + n + ': ' + JSON.stringify(panesOf(n)))
+  return ps[0]
+}
+function assertFocusedTopBar(im, p, label) {
+  for (let y = p.y0; y < p.y0 + focusTopH; y++)
+    for (let x = p.x0; x < p.x1; x++) {
+      if (!eq(px(im, x, y), blue))
+        fail(label + ' focused pane top focus bar missing at ' + x + ',' + y +
+             ' want ' + blue + ' got ' + px(im, x, y))
+    }
+}
+function unfocusedTopBlue(im, p) {
+  return count(im, blue, p.x0, p.y0, p.x1, p.y0 + focusTopH)
 }
 const overlay80 = overlaysByStep[ 81 ] || ''
 const overlay82 = overlaysByStep[ 83 ] || ''
@@ -548,7 +595,41 @@ if (!eq(px(s82, gR.x + gR.w - 10, gR.y + gR.h - 10), darkBg))
 const rightFill82 = count(s82, overlayBg, gR.x + 2, gR.y + 2, gR.x + gR.w - 2, gR.y + gR.h - 2)
 if (rightFill82 >= rightFill80 / 2)
   fail('right pane still covered by overlay fill after pane switch: ' + rightFill82 + ' vs ' + rightFill80)
+
+// Trich current-pane top nb0 bar: single-pane step 2, vertical split step 79
+// (right focused), step 81 (overlay still keeps right top bar), swap to left
+// at step 83 (bar moves, old right pane loses it), and horizontal split step 13.
+const s2 = step(2)
+assertFocusedTopBar(s2, onlyActive(2), 'step2 single pane')
+const verticalPanes = panesOf(79)
+if (verticalPanes.length !== 2)
+  fail('step79 expected two split panes: ' + JSON.stringify(verticalPanes))
+const vRight = verticalPanes.find(p => p.active)
+const vLeft = verticalPanes.find(p => !p.active)
+if (!vRight || !vLeft || vRight.x0 <= vLeft.x0)
+  fail('step79 vertical split active/non-active geometry wrong: ' + JSON.stringify(verticalPanes))
+assertFocusedTopBar(s78, vRight, 'step79 vertical split')
+if (unfocusedTopBlue(s78, vLeft) !== 0)
+  fail('step79 unfocused pane has top focus bar blue pixels: ' + unfocusedTopBlue(s78, vLeft))
+assertFocusedTopBar(s80, vRight, 'step81 overlay')
+if (unfocusedTopBlue(s80, vLeft) !== 0)
+  fail('step81 unfocused pane top bar appeared under right overlay')
+assertFocusedTopBar(s82, vLeft, 'step83 focused left pane')
+if (unfocusedTopBlue(s82, vRight) !== 0)
+  fail('step83 old focused right pane kept top focus bar: ' + unfocusedTopBlue(s82, vRight))
+const s13 = step(13)
+const horizontalPanes = panesOf(13)
+if (horizontalPanes.length !== 2)
+  fail('step13 expected two horizontal panes: ' + JSON.stringify(horizontalPanes))
+const hActive = horizontalPanes.find(p => p.active)
+const hInactive = horizontalPanes.find(p => !p.active)
+if (!hActive || !hInactive || hActive.y0 <= hInactive.y0)
+  fail('step13 horizontal split active/non-active geometry wrong: ' + JSON.stringify(horizontalPanes))
+assertFocusedTopBar(s13, hActive, 'step13 horizontal split')
+if (unfocusedTopBlue(s13, hInactive) !== 0)
+  fail('step13 unfocused top pane has top focus bar blue pixels: ' + unfocusedTopBlue(s13, hInactive))
 console.log('  m7t14 pane-local split PPM probes PASS')
+console.log('  m7t14 focused pane top focus bar single/split/overlay PPM probes PASS')
 NODE
 
 # Core-mode execute overlay (window UI only) via --send-key A-x/M-x.

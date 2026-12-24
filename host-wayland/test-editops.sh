@@ -1432,8 +1432,21 @@ if (mode === 'windowed') {
   if (!step(17).clicks.some(l => /line=1 col=70 offset=307 ok=1$/.test(l)))
     fail('windowed click step 17 line/col/offset wrong: ' + JSON.stringify(step(17).clicks))
 }
-// PPM cursor-color probe on row 0 (dark theme cursor = 38,139,210);
-// exclude the focus border at the pane's left edge.
+// PPM cursor-color probe below the focused pane's top nb0 bar and right of
+// the left focus border (dark cursor = 38,139,210).
+let cursorVp = null
+let cursorPaneY = 0
+for (const line of lines) {
+  const vm = line.match(/^info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+)/)
+  if (vm) cursorVp = { scale: Number(vm[1]), lineH: Number(vm[3]), contentTop: Number(vm[4]) }
+  if (line.startsWith('info service_pane ')) {
+    const pm = line.match(/ x=(-?\d+) y=(-?\d+) cols=\d+ rows=\d+ .* active=(\d+)$/)
+    if (pm && pm[3] === '1') cursorPaneY = Number(pm[2])
+  }
+}
+if (!cursorVp) fail('missing viewport metrics')
+const cursorTopBarY0 = cursorVp.contentTop + cursorPaneY * cursorVp.lineH
+const cursorTopBarH = Math.max(1, Math.round(16 * 0.2 * cursorVp.scale))
 function readPpm(file) {
   const b = Fs.readFileSync(file)
   let p = 0
@@ -1454,6 +1467,8 @@ function cursorPixels(file) {
   const im = readPpm(file)
   let n = 0
   for (let y = 0; y < im.h - 20; y++) {
+    if (y >= cursorTopBarY0 && y < cursorTopBarY0 + cursorTopBarH)
+      continue
     for (let x = 12; x < im.w - 8; x++) {
       const i = (y * im.w + x) * 3
       if (im.data[i] === 38 && im.data[i + 1] === 139 && im.data[i + 2] === 210)
@@ -1667,10 +1682,15 @@ let pending = { applies: [], clicks: [] }
 const steps = {}
 const gutters = []
 let vp = null
+let cursorPaneY = 0
 for (const line of lines) {
-  const vm = line.match(/^info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+)/)
+  const vm = line.match(/^info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+)/)
   if (vm) vp = { scale: Number(vm[3]), cell: Number(vm[4]),
-    lineH: Number(vm[5]) }
+    lineH: Number(vm[5]), contentTop: Number(vm[6]) }
+  if (line.startsWith('info service_pane ')) {
+    const pm = line.match(/ x=(-?\d+) y=(-?\d+) cols=\d+ rows=\d+ .* active=(\d+)$/)
+    if (pm && pm[3] === '1') cursorPaneY = Number(pm[2])
+  }
   const gm = line.match(/^info gutter surface=editable .* x0=(\d+) gutter_right=(\d+)/)
   if (gm && !gutters.some(g => g.x0 === Number(gm[1]) && g.right === Number(gm[2])))
     gutters.push({ x0: Number(gm[1]), right: Number(gm[2]) })
@@ -1732,7 +1752,11 @@ for (let i = 0; i < exp.length; i++) {
     if (b[p] === 13 && b[p + 1] === 10) p += 2
     else p++
     const colCount = new Array(w).fill(0)
+    const focusTopY0 = vp.contentTop + cursorPaneY * vp.lineH
+    const focusTopH = Math.max(1, Math.round(16 * 0.2 * vp.scale))
     for (let y = 0; y < h - 20; y++) {
+      if (y >= focusTopY0 && y < focusTopY0 + focusTopH)
+        continue
       for (let x = 12; x < w; x++) {
         // Inactive-line gutter numbers use the same blue as the cursor;
         // mask the gutter rects found in the info gutter logs.

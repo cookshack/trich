@@ -28,6 +28,7 @@ static const HostPalette host_palettes[2] = {
     .tab_bg = HOST_RGB(0x15, 0x41, 0x4b),          /* base02Light */
     .tab_bg_focused = HOST_RGB(0x08, 0x3e, 0x55),  /* blueLight */
     .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
+    .pane_focus_top = HOST_RGB(0x26, 0x8b, 0xd2),    /* nb0 blue */
     .text_primary = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
     .text_dim = HOST_RGB(0x83, 0x94, 0x96),        /* base0 */
     .text_emph = HOST_RGB(0xfd, 0xf6, 0xe3),       /* base3 */
@@ -84,6 +85,7 @@ static const HostPalette host_palettes[2] = {
     .tab_bg = HOST_RGB(0xee, 0xe8, 0xd5),          /* base2 */
     .tab_bg_focused = HOST_RGB(0xcb, 0xe1, 0xdf),  /* blueLight */
     .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
+    .pane_focus_top = HOST_RGB(0x26, 0x8b, 0xd2),    /* nb0 blue */
     .text_primary = HOST_RGB(0x58, 0x6e, 0x75),    /* base01 */
     .text_dim = HOST_RGB(0x65, 0x7b, 0x83),        /* base00 */
     .text_emph = HOST_RGB(0x00, 0x2b, 0x36),       /* base03 */
@@ -8333,6 +8335,102 @@ static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
 }
 
 
+/* Trich's active pane draws an inset nb0 top bar (Electron Bred
+ * `.frame.current > .paneWW.current { box-shadow: inset 0 0.2rem var(--clr-nb0) }`).
+ * Approximate 0.2rem from the scaled host font size, minimum 1px. */
+static int host_pane_focus_top_height(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int font_px = h && h->opt.size_px > 0 ? h->opt.size_px : 16;
+  int top = (int)llround((double)font_px * 0.2 * (double)s);
+
+  return top > 0 ? top : 1;
+}
+
+
+/* Draw the focused pane's top focus bar and left border after pane-local
+ * overlays/prompts so overlay content cannot erase the top highlight. Pane
+ * rects are clipped like draw_service_panes: inside the content area, below
+ * the area tab bar and above the top status/echo row, and only across the
+ * focused pane (unfocused split panes keep only the shared divider edge). */
+static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *v;
+  int s;
+  int top_h;
+  int i;
+
+  if (!h || !b || !pal)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  top_h = host_pane_focus_top_height(h);
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->n_panes > 0) {
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *p = &v->panes[i];
+      int x0, y0, x1, y1;
+      int th;
+
+      if (p->cols <= 0 || p->rows <= 0)
+        continue;
+      if (!(p->id && v->active_pane &&
+            strcmp(p->id, v->active_pane) == 0))
+        continue;
+      x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      y0 = h->content_top + p->y * h->line_h;
+      x1 = h->margin_px +
+           (int)llround((double)(p->x + p->cols) * h->cell_w);
+      y1 = h->content_top + (p->y + p->rows) * h->line_h;
+      if (x0 < 0)
+        x0 = 0;
+      if (x1 > b->w)
+        x1 = b->w;
+      if (y0 < h->content_top)
+        y0 = h->content_top;
+      if (y1 > h->status_top)
+        y1 = h->status_top;
+      if (y1 > b->h)
+        y1 = b->h;
+      if (x1 <= x0 || y1 <= y0)
+        continue;
+      th = top_h;
+      if (th > y1 - y0)
+        th = y1 - y0;
+      if (th > 0)
+        buf_fill_color(b, x0, y0, x1, y0 + th, pal->pane_focus_top);
+      buf_fill_color(b, x0, y0, x0 + s, y1, pal->pane_focus_border);
+    }
+    return;
+  }
+  if (h->svc) {
+    if (!v || !v->has_buffer)
+      return;
+  }
+  else if (!h->core)
+    return;
+  {
+    int x0 = h->margin_px;
+    int x1 = b->w - h->margin_px;
+    int y0 = h->content_top;
+    int y1 = h->status_top;
+    int th;
+
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > b->w)
+      x1 = b->w;
+    if (y1 > b->h)
+      y1 = b->h;
+    if (x1 <= x0 || y1 <= y0)
+      return;
+    th = top_h;
+    if (th > y1 - y0)
+      th = y1 - y0;
+    if (th > 0)
+      buf_fill_color(b, x0, y0, x1, y0 + th, pal->pane_focus_top);
+  }
+}
+
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v = service_client_view(h->svc);
@@ -11364,6 +11462,10 @@ void render_buffer(Host *h, ShmBuffer *b) {
     draw_file_prompt_overlay(h, cb);
   draw_status(h, cb);
   draw_window_controls(h, cb);
+  /* Keep the focused pane's top focus bar above top-row chrome/overlays so
+   * window-control/toolbar buttons extending onto the pane's first pixels do
+   * not punch holes in the highlight. */
+  draw_focused_pane_focus_chrome(h, cb);
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
     host_log_modeline(h);

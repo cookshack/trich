@@ -1802,7 +1802,8 @@ change to canonical v0 `.state`/`.frame`/`.trace` or Dir/Code metadata.
 | `pane_divider` | `#443a3a` | `#93a1a1` base1 |
 | `tab_bg` | `#2c2828` | `#eee8d5` base2 |
 | `tab_bg_focused` | `#423836` | `#cbe1df` blueLight |
-| `pane_focus_border` | `#c09070` | `#268bd2` blue |
+| `pane_focus_border` | `#268bd2` blue | `#268bd2` blue |
+| `pane_focus_top` | `#268bd2` nb0 blue | `#268bd2` nb0 blue |
 | `text_primary` (buffer/panes) | `#e6e6e6` | `#586e75` base01 |
 | `text_dim` (title/status) | `#d8d8d8` | `#657b83` base00 |
 | `text_emph` (focused tab/overlay) | `#f0f0f0` | `#002b36` base03 |
@@ -1823,6 +1824,20 @@ byte-identical; light draws diff add/delete/replace row fills (Code fixture rows
 Focused Dir rows, Code selected rows, host prompts (status fill + top border),
 execute/session-picker/attention overlays, the area tab bar, pane focus borders,
 dividers, split panes, zoom and cursor all use the active palette.
+
+Trich's current-pane emphasis (`css/bred.css` `.frame.current > .paneWW.current`
+inset `0 0.2rem var(--clr-nb0)`) is drawn as `pane_focus_top`: an nb0 blue bar
+across the focused pane's top edge inside its rect (height
+`round(0.2 * font_px * scale)`, minimum 1px, clamped to the pane), in single-pane
+and split layouts and for core-mode buffers too. Panes below the area tab bar
+start on the row after the tab strip; panes never reserve a row when tabs are
+hidden. The focused pane keeps its `pane_focus_border` left border, unfocused
+split panes only keep the shared `pane_divider` edge, and the highlight moves
+with active-pane focus/tabs/splits/zoom. Focus chrome is drawn after pane-local
+overlays/prompts (and top-row window controls) so execute/goto/file/prompt
+overlays cannot erase the top bar; pane focus changes dirty the affected top
+rows through the per-pane focused visual hash. Dark and light themes both use
+Solarized blue `#268bd2` (nb0), matching Electron Bred.
 
 Input/flags/commands/script/logs:
 
@@ -1860,7 +1875,9 @@ list/filter/select/submit for `light mode`/`dark mode`/`toggle theme`, script
 selected row, Code `diff-add`/`diff-del` and selected row, host prompt status
 fill/border, execute overlay fill/border/selection, split panes/divider/focus
 border/tab fill, zoom in/out, per-session (new host defaults dark after a light
-script), light scenario canonical v0 contracts unchanged, and token non-leak.
+script), light scenario canonical v0 contracts unchanged, focused-pane top nb0
+bar in single-pane core/service and split layouts (active pane only, preserved
+under overlays, moved on pane focus; dark and light), and token non-leak.
 
 ## M7-T13 — token-span renderer + bounded lexical fallback
 

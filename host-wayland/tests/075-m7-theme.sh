@@ -475,6 +475,88 @@ const promptBg = [ 232, 234, 216 ], blue = [ 38, 139, 210 ], border = [ 147, 161
 const selectBg = [ 203, 225, 223 ], diffAdd = [ 206, 219, 203 ], diffDel = [ 243, 187, 173 ]
 const darkPrompt = [ 8, 64, 72 ], oldDarkPrompt = [ 50, 38, 34 ]
 
+// Focused current-pane top nb0 bar probes: geometry comes from the renderer's
+// viewport/service_pane logs so the bar is checked across the exact pane top
+// edge in single-pane (core + service) and split layouts.
+function fileLines(name) {
+  return fs.readFileSync(path.join(dir, name), 'utf8').split('\n')
+}
+function parseViewport(name, label) {
+  let vp = null
+  for (const line of fileLines(name)) {
+    const m = line.match(/^info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+    if (m)
+      vp = { scale: Number(m[1]), cell: Number(m[2]), line_h: Number(m[3]),
+             content_top: Number(m[4]), status_top: Number(m[5]) }
+  }
+  if (!vp) fail('missing viewport log for ' + label)
+  return vp
+}
+function paneRect(vp, p) {
+  const margin = 8 * vp.scale
+  return {
+    x0: margin + Math.round(p.x * vp.cell),
+    x1: margin + Math.round((p.x + p.cols) * vp.cell),
+    y0: vp.content_top + p.y * vp.line_h,
+    y1: vp.content_top + (p.y + p.rows) * vp.line_h
+  }
+}
+function parsePaneLine(line, label) {
+  const m = line.match(/ pane=(\S+) .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) .* active=(\d+)$/)
+  if (!m) fail('bad service_pane log for ' + label + ': ' + line)
+  return { id: m[1], x: Number(m[2]), y: Number(m[3]), cols: Number(m[4]),
+           rows: Number(m[5]), active: m[6] === '1' }
+}
+function lastActivePane(name, label) {
+  const ps = fileLines(name)
+    .filter(l => l.startsWith('info service_pane '))
+    .map(l => parsePaneLine(l, label))
+    .filter(p => p.active)
+  if (!ps.length) fail('missing active service_pane log for ' + label)
+  return ps[ps.length - 1]
+}
+function paneSnapshotsByStep(name) {
+  const out = {}
+  let pending = []
+  for (const line of fileLines(name)) {
+    if (line.startsWith('info service_pane '))
+      pending.push(parsePaneLine(line, name))
+    else if (line.startsWith('info script_step ')) {
+      const m = line.match(/index=(\d+) /)
+      if (m) {
+        if (pending.length) out[ Number(m[1]) ] = pending
+        pending = []
+      }
+    }
+  }
+  return out
+}
+function focusTopHeight(vp) {
+  return Math.max(1, Math.round(16 * 0.2 * vp.scale))
+}
+function assertFocusedTopBand(im, rect, vp, label) {
+  const th = focusTopHeight(vp)
+  for (let y = rect.y0; y < rect.y0 + th; y++)
+    for (let x = rect.x0; x < rect.x1; x++) {
+      const got = px(im, x, y)
+      if (!eq(got, blue))
+        fail(label + ' focused top bar missing at ' + x + ',' + y + ' want ' + blue + ' got ' + got)
+    }
+}
+function countTopBand(im, rect, vp, color) {
+  return count(im, color, rect.x0, rect.y0, rect.x1, rect.y0 + focusTopHeight(vp))
+}
+function assertCoreTopBar(im, vp, label) {
+  const margin = 8 * vp.scale
+  assertFocusedTopBand(im, { x0: margin, x1: im.w - margin, y0: vp.content_top },
+                       vp, label)
+}
+function assertServiceTopBar(im, logName, label) {
+  const vp = parseViewport(logName, label)
+  const p = lastActivePane(logName, label)
+  assertFocusedTopBand(im, paneRect(vp, p), vp, label)
+}
+
 const dc = readPPM(path.join(dir, 'dark-core.ppm'))
 assertPx(dc, 795, 100, darkBg, 'dark core background')
 assertPx(dc, 5, 5, darkBar, 'dark core top status bar')
@@ -518,6 +600,10 @@ if (count(sl, oldDarkBg, 0, 0, sl.w, sl.h) !== 0 ||
     count(sl, oldDarkBar, 0, 0, sl.w, sl.h) !== 0 ||
     count(sl, darkBar, 0, 0, sl.w, sl.h) !== 0)
   fail('service light contains dark leftovers')
+assertCoreTopBar(dc, parseViewport('dark-core.out', 'dark core'), 'dark core')
+assertCoreTopBar(lc, parseViewport('light-core.out', 'light core'), 'light core')
+assertServiceTopBar(sd, 'service-dark.out', 'service dark')
+assertServiceTopBar(sl, 'service-light-base.out', 'service light')
 
 function step(n) { return readPPM(path.join(dir, 'steps2', 'step-' + String(n).padStart(2, '0') + '.ppm')) }
 const dirShot = step(2)
@@ -573,6 +659,18 @@ if (count(splitShot, border, 0, 20, splitShot.w, splitShot.h) < 100)
   fail('light split pane divider/border fill missing')
 if (count(splitShot, blue, 0, 20, splitShot.w, splitShot.h) < 100)
   fail('light split focused pane border missing')
+const splitVp = parseViewport('script2.out', 'light split')
+const splitPanes = paneSnapshotsByStep('script2.out')[ 10 ] || []
+if (splitPanes.length !== 2)
+  fail('light split step10 expected two panes: ' + JSON.stringify(splitPanes))
+const splitActive = splitPanes.find(p => p.active)
+const splitInactive = splitPanes.find(p => !p.active)
+if (!splitActive || !splitInactive)
+  fail('light split step10 missing active/inactive pane')
+assertFocusedTopBand(splitShot, paneRect(splitVp, splitActive), splitVp,
+                     'light split active pane')
+if (countTopBand(splitShot, paneRect(splitVp, splitInactive), splitVp, blue) !== 0)
+  fail('light split unfocused pane has focused top bar blue pixels')
 if (count(splitShot, selectBg, 0, 20, splitShot.w, splitShot.h) < 1000)
   fail('light split focused tab fill missing')
 if (count(splitShot, oldDarkBg, 0, 0, splitShot.w, splitShot.h) !== 0 ||
