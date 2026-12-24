@@ -82,9 +82,25 @@ if [ -z "$go_bin" ]; then
 fi
 
 echo "trich-merge-build: rebuilding canonical binaries in $repo"
-if ! GO="$go_bin" make -C "$repo/logic-go" build; then
-  echo "trich-merge-build: logic-go build failed" >&2
-  exit 1
+
+# A Makefile-only timestamp change still makes the binaries stale to
+# bin/trich-build --check, but host-wayland's link target does not list its
+# Makefile as a prerequisite, so plain make reports "up to date". Force the
+# target rebuild whenever the Makefile is newer than the existing binary.
+makefile_newer_than_bin() {
+  [ -f "$2" ] && [ "$1" -nt "$2" ]
+}
+
+if makefile_newer_than_bin "$repo/logic-go/Makefile" "$repo/logic-go/.build/trich-service"; then
+  if ! GO="$go_bin" make -C "$repo/logic-go" -B build; then
+    echo "trich-merge-build: logic-go build failed" >&2
+    exit 1
+  fi
+else
+  if ! GO="$go_bin" make -C "$repo/logic-go" build; then
+    echo "trich-merge-build: logic-go build failed" >&2
+    exit 1
+  fi
 fi
 
 if ! command -v make >/dev/null 2>&1; then
@@ -92,9 +108,16 @@ if ! command -v make >/dev/null 2>&1; then
   [ "$mode" = "--post-merge" ] && exit 0
   exit 1
 fi
-if ! make -C "$repo/host-wayland" trich-host; then
-  echo "trich-merge-build: host-wayland build failed" >&2
-  exit 1
+if makefile_newer_than_bin "$repo/host-wayland/Makefile" "$repo/host-wayland/trich-host"; then
+  if ! make -C "$repo/host-wayland" -B trich-host; then
+    echo "trich-merge-build: host-wayland build failed" >&2
+    exit 1
+  fi
+else
+  if ! make -C "$repo/host-wayland" trich-host; then
+    echo "trich-merge-build: host-wayland build failed" >&2
+    exit 1
+  fi
 fi
 
 if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then

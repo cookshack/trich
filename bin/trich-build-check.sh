@@ -660,4 +660,94 @@ assert_contains "final service fresh" "$LAST_OUT" 'service: fresh'
 assert_contains "final host fresh" "$LAST_OUT" 'host: fresh'
 pass "real container builds, stale detection/rebuild, freshness, read-only check"
 
+# Canonical post-merge rebuild: Makefile-only timestamp changes still make
+# binaries stale to --check, but plain host make reports up to date because
+# the link target does not depend on its Makefile. trich-merge-build must force
+# the rebuild and leave both targets fresh.
+MERGE="$TMP/merge-root"
+seed_host_tree "$MERGE"
+seed_service_tree "$MERGE"
+mkdir -p "$MERGE/bin"
+cp "$HERE/trich-merge-build" "$MERGE/bin/trich-merge-build"
+cp "$BIN" "$MERGE/bin/trich-build"
+cp "$MOD" "$MERGE/bin/trich-build.mjs"
+chmod +x "$MERGE/bin/trich-merge-build" "$MERGE/bin/trich-build"
+cat >"$MERGE/logic-go/Makefile" <<'EOF'
+NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
+all: build
+build: .build/trich-service .build/trich
+.build/trich-service: go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p .build
+	@printf '#!/bin/sh\necho "trich-service build_key=v1-merge-fixture protocol=1 warm_pool_protocol=1"\n' > $@
+	@chmod +x $@
+.build/trich: go.mod Makefile $(NON_TEST_SRC)
+	@mkdir -p .build
+	@printf '#!/bin/sh\nexit 0\n' > $@
+	@chmod +x $@
+EOF
+cat >>"$MERGE/host-wayland/Makefile" <<'EOF'
+$(BIN): $(HOST_SOURCES) $(HOST_HEADERS) $(CLIENT_SOURCE)
+	@printf '#!/bin/sh\nexit 0\n' > $@
+	@chmod +x $@
+EOF
+cat >"$MERGE/logic-go/.build/trich-service" <<'EOF'
+#!/bin/sh
+echo 'trich-service build_key=v1-merge-fixture protocol=1 warm_pool_protocol=1'
+EOF
+printf '#!/bin/sh\nexit 0\n' >"$MERGE/logic-go/.build/trich"
+printf '#!/bin/sh\nexit 0\n' >"$MERGE/host-wayland/trich-host"
+chmod +x "$MERGE/logic-go/.build/trich-service" "$MERGE/logic-go/.build/trich" \
+  "$MERGE/host-wayland/trich-host"
+
+MERGE_BASE_TS='2019-01-01 00:00:00 UTC'
+MERGE_ARCHIVE_TS='2020-01-01 00:00:00 UTC'
+MERGE_BIN_TS='2021-01-01 00:00:00 UTC'
+MERGE_MAKE_TS='2022-01-01 00:00:00 UTC'
+find "$MERGE/logic-go" "$MERGE/host-wayland" "$MERGE/slice" "$MERGE/syntax" "$MERGE/protocols" \
+  -type f ! -path "$MERGE/logic-go/.build/*" ! -name trich-host \
+  -exec touch -d "$MERGE_BASE_TS" {} +
+touch -d "$MERGE_ARCHIVE_TS" "$MERGE/syntax/build/libtrich_syntax.a"
+touch -d "$MERGE_BIN_TS" "$MERGE/logic-go/.build/trich-service" \
+  "$MERGE/logic-go/.build/trich" "$MERGE/host-wayland/trich-host"
+touch -d "$MERGE_MAKE_TS" "$MERGE/logic-go/Makefile" "$MERGE/host-wayland/Makefile"
+
+cli_merge_check() {
+  env TRICH_BUILD_ROOT="$MERGE" WAYLAND_PROTOCOLS_DIR="$MERGE/protocols" \
+    "$MERGE/bin/trich-build" "$@"
+}
+
+expect_exit 1 "merge fixture stale check exits 1" cli_merge_check --check
+assert_contains "merge fixture service stale on Makefile" "$LAST_OUT" 'service: stale'
+assert_contains "merge fixture service newest is Makefile" "$LAST_OUT" \
+  "newest_source=$MERGE/logic-go/Makefile"
+assert_contains "merge fixture host stale on Makefile" "$LAST_OUT" 'host: stale'
+assert_contains "merge fixture host newest is Makefile" "$LAST_OUT" \
+  "newest_source=$MERGE/host-wayland/Makefile"
+
+MERGE_HOST_BEFORE=$(stat -c '%Y' "$MERGE/host-wayland/trich-host")
+expect_ok "merge fixture plain host make reports up to date" \
+  make -C "$MERGE/host-wayland" trich-host
+assert_contains "merge fixture plain host make is up to date" "$LAST_OUT" \
+  "'trich-host' is up to date"
+assert_eq "merge fixture plain host make leaves binary mtime" \
+  "$(stat -c '%Y' "$MERGE/host-wayland/trich-host")" "$MERGE_HOST_BEFORE"
+
+expect_ok "merge fixture Makefile-only rebuild succeeds" \
+  env GO="$REAL_GO" WAYLAND_PROTOCOLS_DIR="$MERGE/protocols" \
+    "$MERGE/bin/trich-merge-build"
+assert_contains "merge fixture reports canonical binaries fresh" "$LAST_OUT" \
+  "canonical binaries fresh ($MERGE)"
+MERGE_HOST_AFTER=$(stat -c '%Y' "$MERGE/host-wayland/trich-host")
+[ "$MERGE_HOST_AFTER" -gt "$MERGE_HOST_BEFORE" ] \
+  || fail "merge fixture host binary mtime was not refreshed"
+[ "$MERGE/host-wayland/trich-host" -nt "$MERGE/host-wayland/Makefile" ] \
+  || fail "merge fixture host binary is still older than Makefile"
+[ "$MERGE/logic-go/.build/trich-service" -nt "$MERGE/logic-go/Makefile" ] \
+  || fail "merge fixture service binary is still older than Makefile"
+
+expect_ok "merge fixture fresh check after rebuild" cli_merge_check --check
+assert_contains "merge fixture service fresh after rebuild" "$LAST_OUT" 'service: fresh'
+assert_contains "merge fixture host fresh after rebuild" "$LAST_OUT" 'host: fresh'
+pass "merge-build forces Makefile-only rebuilds and leaves binaries fresh"
+
 echo "check: PASS all trich-build tests"
