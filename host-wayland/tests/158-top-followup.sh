@@ -183,6 +183,9 @@ pointer-down 782 487
 pointer-up 782 487
 key 1
 key m
+pointer-move 782 300
+axis-source wheel
+axis vertical -15
 XEOF
 run_tf_host scroll "$TF_DIR/scroll.txt"
 
@@ -529,6 +532,14 @@ check(viewField(sK1c.step, 'row_start') === '21', 'both-hidden toggle clamps scr
 let sUp4 = stepEnv(sc, 'command=scroll -5', sK1c.idx + 1)
 let sBot4 = stepEnv(sc, 'command=pointer-down 782 487', sUp4.idx + 1, 'bottom arrow both hidden')
 has(sBot4.step, /host_scrollbar action=bottom .*max=21 moved=1/, 'bottom arrow max21 both-hidden')
+let sBot4Up = stepEnv(sc, 'command=pointer-up 782 487', sBot4.idx + 1)
+let sRestore1 = stepEnv(sc, 'command=key 1', sBot4Up.idx + 1, 'scroll final key1 restore')
+let sRestoreM = stepEnv(sc, 'command=key m', sRestore1.idx + 1, 'scroll final keym restore')
+let sPmove = stepEnv(sc, 'command=pointer-move 782 300', sRestoreM.idx + 1, 'wheel pointer move')
+let sAxisSrc = stepEnv(sc, 'command=axis-source wheel', sPmove.idx + 1, 'wheel axis source')
+let sWheelAxis = stepEnv(sc, 'command=axis vertical -15', sAxisSrc.idx + 1, 'wheel axis vertical')
+has(sWheelAxis.step, /window_request .*op=view-scroll .*"dy":-1/, 'wheel sends view-scroll dy -1')
+check(viewField(sWheelAxis.step, 'row_start') === '20', 'wheel should scroll process rows to row_start 20')
 const scSteps = [ sHdrUp.idx, sK1.idx, sKm.idx, sK1c.idx ]
 const scExpected = [ contentTop + 8 * rowH, contentTop + 7 * rowH,
                      contentTop + 6 * rowH, contentTop + 5 * rowH ]
