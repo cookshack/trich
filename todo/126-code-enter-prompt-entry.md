@@ -1,9 +1,9 @@
 # 126 — Code buffer `Enter` opens a new prompt entry (`code-prompt`) for the active/selected Code session
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-126-code-enter-prompt` has WIP `47acde5` ("WIP 126: align 112 Code pointer test with startup Dir/current panes", not yet merged into main); avoid duplicate planner edits/launch; lead integrates when ready.
+Status: done 2026-12-24 — merged `6628ebb` ("todo 126: Code buffer Enter opens Code prompt entry"; `host-wayland/host_commands.c`, README, tests/156-code-enter-prompt.sh + updated 050/061/103/112 Code tests; branch `agent/trich-todo-126-code-enter-prompt` removed).
 Priority: p1
 Area: Code cockpit / prompt entry / host key dispatch / command mapping / tests+docs
-Verified against: main `e5c5a92` (2026-12-24; 106 fixture timing/restore commits through `386633a`; in-flight branch `agent/trich-todo-126-code-enter-prompt` WIP `47acde5`; no active non-prunable worktrees)
+Verified against: main `6628ebb` (2026-12-24; 126 merged; 106 fixture timing/restore commits through `386633a`; 116 follow-up WIP `0f18f2d` and 112 phase A WIP `54cb149` unmerged; branch `agent/trich-todo-120-top-followup` created at main with no WIP commits yet)
 Touches: `host-wayland/{host_commands.c,host_input.c,host_prompts.c if
 prompt open/history,host_vc.c if shared Code/VC key dispatch,host_internal.h if
 helper,README.md,tests/112-code-click-rows.sh,tests/111-code-prompt-history.sh,
