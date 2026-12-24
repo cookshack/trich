@@ -213,6 +213,18 @@ done
   exit 1
 }
 M7T13_TOKEN_VALUE=$(cat "$M7T13_TOKEN")
+cat >"$M7T13_DIR/prep-close-dir.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"tab","action":"close"}}
+EOF
+node "$AGENT_CLI" --socket "$M7T13_SOCK" --token-file "$M7T13_TOKEN" --role command \
+  --session ses_m7t13_prep_close <"$M7T13_DIR/prep-close-dir.jsonl" \
+  >"$M7T13_DIR/prep-close-dir.out" 2>"$M7T13_DIR/prep-close-dir.err"
+grep -q '"ok":true' "$M7T13_DIR/prep-close-dir.out" || {
+  echo "test: M7-T13 prep close startup Dir tab failed" >&2
+  cat "$M7T13_DIR/prep-close-dir.out" "$M7T13_DIR/prep-close-dir.err" >&2 || true
+  exit 1
+}
 
 run_m7t13_service() {
   name=$1

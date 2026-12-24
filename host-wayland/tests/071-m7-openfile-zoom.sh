@@ -120,7 +120,7 @@ function none(list, re, desc) {
 }
 one(step(1).prompts, /^info host_prompt active=1 kind=open-file target= session= text="" event=open$/, 'step 1 Code C-x C-f prompt')
 none(step(1).applies, /\[\"key\",\"C-x C-f\"\]/, 'step 1 forwarded key')
-one(step(3).reqs, /op=open-file .*"path":"parser.go","create":true/, 'step 3 open existing file')
+one(step(3).reqs, /op=open-file .*"path":"parser.go","replace":true/, 'step 3 open existing file')
 if (!/active_kind=editable active_title="parser.go"/.test(step(3).line))
   fail('step 3 did not focus parser.go editable: ' + step(3).line)
 one(step(4).prompts, /^info host_prompt active=1 kind=open-file target= session= text="" event=open$/, 'step 4 editable C-x C-f prompt')

@@ -61,7 +61,7 @@ pane close
 pane split vertical parser.go
 pane close
 open-dir .
-focus .
+focus view-0
 key s t
 key s t
 key s n
@@ -98,6 +98,8 @@ M7T10_TOKEN_VALUE="$M7T10_TOKEN_VALUE" node - "$M7T10_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
+const work = process.env.M7T10_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = []
 let pending = blank()
 function blank() {
@@ -282,7 +284,7 @@ if (pane12.id !== pane8.id)
   fail('active pane close did not collapse to sibling ' + pane8.id + ': ' + pane12.raw)
 
 // Focused Dir s t time sort with toggle:true and repeated s n/s s/s t toggles.
-one([ step(14).line ], /active_kind=listing active_title="Dir \."/, 'focus Dir .')
+one([ step(14).line ], new RegExp('active_kind=listing active_title="Dir ' + wesc + '"'), 'focus Dir root')
 if (listing(14).sort !== 'time-desc')
   fail('initial Dir sort want time-desc got ' + listing(14).sort)
 one(step(15).reqs, /op=dir .*"action":"sort","value":"time","view":"view-\d+","toggle":true/, 'key s t time sort toggle request')

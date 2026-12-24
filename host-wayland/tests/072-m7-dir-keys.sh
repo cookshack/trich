@@ -45,7 +45,7 @@ done
   exit 1
 }
 M7T5_TOKEN_VALUE=$(cat "$M7T5_TOKEN")
-cat >"$M7T5_DIR/script.txt" <<'EOF'
+cat >"$M7T5_DIR/script.txt" <<EOF
 open-dir .
 key n
 key p
@@ -89,7 +89,7 @@ key U
 key Space
 key Backspace
 key q
-focus .
+focus view-0
 key f
 key r
 key Escape
@@ -119,9 +119,9 @@ key d
 key y
 dir reveal parser.go
 key e
-focus .
+focus view-0
 key o
-focus .
+focus view-0
 key C-x C-j
 open-file sub/util.go 1 1
 key C-x C-j
@@ -165,6 +165,9 @@ M7T5_DIR="$M7T5_DIR" M7T5_WORK="$M7T5_WORK" \
 M7T5_TOKEN_VALUE="$M7T5_TOKEN_VALUE" node - "$M7T5_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
+const work = process.env.M7T5_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const fileAbs = (sub) => (work + '/' + sub).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 const blank = () => ({
@@ -235,13 +238,13 @@ req(6, /op=dir .*"action":"move","delta":1/, 'key C-n move')
 req(7, /op=dir .*"action":"move","delta":-1/, 'key C-p move')
 none(step(8).reqs, /op=dir /, 'removed key j')
 none(step(9).reqs, /op=dir /, 'removed key k')
-one([ step(10).line ], /command=key Enter .*active_title="Dir sub"/, 'Enter open sub')
+one([ step(10).line ], new RegExp('command=key Enter .*active_title="Dir ' + fileAbs('sub') + '"'), 'Enter open sub')
 req(11, /op=dir .*"action":"up"/, 'key ^ up')
-one([ step(11).line ], /command=key \^ .*active_title="Dir \."/, 'key ^ back to root')
+one([ step(11).line ], new RegExp('command=key \\^ .*active_title="Dir ' + wesc + '"'), 'key ^ back to root')
 req(12, /op=dir .*"action":"refresh"/, 'key g refresh')
 
 // Filter moved to F; old f is no-op (and never opens dir-filter).
-one(step(13).prompts, /kind=dir-filter target=\. .*text="" event=open$/, 'F filter prompt open')
+one(step(13).prompts, new RegExp('kind=dir-filter target=' + wesc + ' .*text="" event=open$'), 'F filter prompt open')
 one(step(15).prompts, /kind=dir-filter .*text="txt" event=submit$/, 'F filter submit')
 req(15, /op=dir .*"action":"filter","value":"txt"/, 'filter request')
 eq(field(listing(15), 'filter'), 'txt', 'filter applied')
@@ -272,20 +275,20 @@ eq(field(listing(29), 'sort'), 'name', 'pending s n listing')
 req(30, /op=dir .*"action":"select","index":1/, 'select notes')
 req(31, /op=dir .*"action":"mark".*"view":"view-\d+"/, 'm mark notes')
 eq(markCount(31), 1, 'm mark count')
-eq(field(listing(31), 'marks'), 'notes.txt', 'm marks notes')
+eq(field(listing(31), 'marks'), work + '/notes.txt', 'm marks notes')
 eq(markCount(32), 0, 'm on marked row no-op')
-eq(field(listing(32), 'marks'), 'notes.txt', 'm idempotent marks')
+eq(field(listing(32), 'marks'), work + '/notes.txt', 'm idempotent marks')
 req(33, /op=dir .*"action":"mark"/, 'u unmark notes')
 eq(markCount(33), 1, 'u unmark request count')
 eq(field(listing(33), 'marks'), '', 'u clears current mark')
 eq(markCount(34), 0, 'u on unmarked row no-op')
 req(36, /op=dir .*"action":"mark"/, 'm mark sub')
-eq(field(listing(36), 'marks'), 'sub', 'start sub mark')
+eq(field(listing(36), 'marks'), work + '/sub', 'start sub mark')
 req(37, /op=dir .*"action":"select","index":2/, 'select parser')
 req(38, /op=dir .*"action":"mark"/, 'm mark parser')
-eq(field(listing(38), 'marks'), 'parser.go,sub', 'two marks')
+eq(field(listing(38), 'marks'), work + '/parser.go,' + work + '/sub', 'two marks')
 eq(markCount(39), 3, 't toggle visible rows')
-eq(field(listing(39), 'marks'), 'notes.txt', 't toggles all visible marks')
+eq(field(listing(39), 'marks'), work + '/notes.txt', 't toggles all visible marks')
 req(40, /op=dir .*"action":"clear-marks"/, 'U clear marks')
 eq(field(listing(40), 'marks'), '', 'U clears all marks')
 
@@ -306,42 +309,42 @@ none(step(43).prompts, /dir-/, 'q no prompt')
 one(step(44).reqs, /op=focus /, 'refocus Dir after q bury')
 none(step(45).reqs, /op=dir /, 'old f filter no-op')
 none(step(45).prompts, /kind=dir-filter/, 'old f does not open filter')
-one(step(46).prompts, /kind=dir-rename .*target=parser.go .*event=open$/, 'r rename prompt')
+one(step(46).prompts, new RegExp('kind=dir-rename .*target=' + fileAbs('parser.go') + ' .*event=open$'), 'r rename prompt')
 none(step(46).reqs, /op=dir /, 'rename prompt no immediate request')
 one(step(47).prompts, /kind=dir-rename .*event=cancel$/, 'rename Escape cancel')
 none(step(48).reqs, /op=dir /, 'old R no-op')
 none(step(48).prompts, /dir-/, 'old R no prompt')
 none(step(49).reqs, /op=dir /, 'old C no-op')
 none(step(49).prompts, /dir-/, 'old C no prompt')
-one(step(50).prompts, /kind=dir-copy .*target=parser.go .*event=open$/, 'c copy prompt')
+one(step(50).prompts, new RegExp('kind=dir-copy .*target=' + fileAbs('parser.go') + ' .*event=open$'), 'c copy prompt')
 one(step(51).prompts, /kind=dir-copy .*event=cancel$/, 'copy Escape cancel')
 none(step(52).reqs, /op=dir /, 'old x no-op')
 none(step(52).prompts, /dir-delete-confirm/, 'old x no delete prompt')
-one(step(53).prompts, /kind=dir-delete-confirm .*target=parser.go .*text="parser.go" event=open$/, 'd delete prompt')
+one(step(53).prompts, new RegExp('kind=dir-delete-confirm .*target=' + fileAbs('parser.go') + ' .*text="' + fileAbs('parser.go') + '" event=open$'), 'd delete prompt')
 one(step(54).prompts, /kind=dir-delete-confirm .*event=cancel$/, 'd n cancel')
-one(step(55).prompts, /kind=dir-delete-confirm .*target=parser.go .*event=open$/, 'D delete prompt')
+one(step(55).prompts, new RegExp('kind=dir-delete-confirm .*target=' + fileAbs('parser.go') + ' .*event=open$'), 'D delete prompt')
 one(step(56).prompts, /kind=dir-delete-confirm .*event=cancel$/, 'D n cancel')
 req(57, /op=dir .*"action":"mark"/, 'm mark after clear')
-eq(field(listing(57), 'marks'), 'parser.go', 'm marks parser')
+eq(field(listing(57), 'marks'), work + '/parser.go', 'm marks parser')
 
 // + mkdir, T create, r rename, c copy, d/D delete confirm.
-one(step(58).prompts, /kind=dir-mkdir target=\. .*event=open$/, '+ mkdir prompt')
+one(step(58).prompts, new RegExp('kind=dir-mkdir target=' + wesc + ' .*event=open$'), '+ mkdir prompt')
 one(step(60).prompts, /kind=dir-mkdir .*text="keydir2" event=submit$/, '+ mkdir submit')
 req(60, /op=dir .*"action":"mkdir","name":"keydir2"/, 'mkdir request')
 if (!fs.statSync(process.env.M7T5_WORK + '/keydir2').isDirectory()) fail('mkdir keydir2 missing')
-one(step(61).prompts, /kind=dir-create target=\. .*event=open$/, 'create file command prompt')
+one(step(61).prompts, new RegExp('kind=dir-create target=' + wesc + ' .*event=open$'), 'create file command prompt')
 one(step(63).prompts, /kind=dir-create .*text="keynew.txt" event=submit$/, 'create file submit')
 req(63, /op=dir .*"action":"create","name":"keynew.txt"/, 'create request')
-one(step(64).prompts, /kind=dir-rename .*target=keynew.txt .*event=open$/, 'r rename prompt keynew')
+one(step(64).prompts, new RegExp('kind=dir-rename .*target=' + fileAbs('keynew.txt') + ' .*event=open$'), 'r rename prompt keynew')
 one(step(66).prompts, /kind=dir-rename .*text="keyrenamed.txt" event=submit$/, 'r rename submit')
-req(66, /op=dir .*"action":"rename","from":"keynew.txt","to":"keyrenamed.txt"/, 'rename request')
+req(66, new RegExp('op=dir .*"action":"rename","from":"' + fileAbs('keynew.txt') + '","to":"keyrenamed.txt"'), 'rename request')
 if (!fs.existsSync(process.env.M7T5_WORK + '/keyrenamed.txt') || fs.existsSync(process.env.M7T5_WORK + '/keynew.txt')) fail('rename keynew->keyrenamed failed')
-one(step(67).prompts, /kind=dir-copy .*target=keyrenamed.txt .*event=open$/, 'c copy prompt keyrenamed')
+one(step(67).prompts, new RegExp('kind=dir-copy .*target=' + fileAbs('keyrenamed.txt') + ' .*event=open$'), 'c copy prompt keyrenamed')
 one(step(69).prompts, /kind=dir-copy .*text="keycopied.txt" event=submit$/, 'c copy submit')
-req(69, /op=dir .*"action":"copy","from":"keyrenamed.txt","to":"keycopied.txt"/, 'copy request')
-one(step(70).prompts, /kind=dir-delete-confirm .*target=keycopied.txt .*text="keycopied.txt" event=open$/, 'd delete prompt keycopied')
-one(step(71).prompts, /kind=dir-delete-confirm .*text="keycopied.txt" event=submit$/, 'd y delete submit')
-req(71, /op=dir .*"action":"delete","path":"keycopied.txt","recursive":true/, 'delete request')
+req(69, new RegExp('op=dir .*"action":"copy","from":"' + fileAbs('keyrenamed.txt') + '","to":"keycopied.txt","recursive":true'), 'copy request')
+one(step(70).prompts, new RegExp('kind=dir-delete-confirm .*target=' + fileAbs('keycopied.txt') + ' .*text="' + fileAbs('keycopied.txt') + '" event=open$'), 'd delete prompt keycopied')
+one(step(71).prompts, new RegExp('kind=dir-delete-confirm .*text="' + fileAbs('keycopied.txt') + '" event=submit$'), 'd y delete submit')
+req(71, new RegExp('op=dir .*"action":"delete","path":"' + fileAbs('keycopied.txt') + '","recursive":true'), 'delete request')
 if (fs.existsSync(process.env.M7T5_WORK + '/keycopied.txt')) fail('delete keycopied failed')
 
 // e open/edit, o open in split.
@@ -355,12 +358,12 @@ one([ step(75).line ], /panes=2 .*active_kind=editable active_title="parser.go"/
 // C-x d opens the open-dir prompt with no direct request.
 req(77, /op=open-dir .*"path":"\."/, 'C-x C-j Dir root')
 none(step(77).reqs, /"action":"reveal"/, 'C-x C-j Dir no reveal')
-req(79, /op=open-dir .*"path":"sub","replace":true,"reveal":"sub\/util.go"/, 'C-x C-j editable parent combined open-dir reveal')
+req(79, /op=open-dir .*"path":"\.","replace":true,"reveal":"sub\/util.go"/, 'C-x C-j editable parent combined open-dir reveal')
 none(step(79).reqs, /op=dir .*"action":"reveal"/, 'C-x C-j editable no redundant legacy reveal')
 one([ step(79).line ], /active_kind=listing active_title="Dir sub"/, 'C-x C-j editable opens Dir sub')
 req(81, /op=open-dir .*"path":"\."/, 'C-x C-j Code root')
 none(step(81).reqs, /"action":"reveal"/, 'C-x C-j Code no reveal')
-one([ step(81).line ], /active_kind=listing active_title="Dir \."/, 'C-x C-j Code opens Dir .')
+one([ step(81).line ], new RegExp('active_kind=listing active_title="Dir ' + wesc + '"'), 'C-x C-j Code opens Dir root')
 one(step(83).prompts, /host_prompt active=1 kind=open-dir .*event=open$/, 'C-x d opens open-dir prompt')
 none(step(83).reqs, /./, 'C-x d prompt no direct request')
 one(step(84).prompts, /host_prompt active=1 kind=open-dir .*event=cancel$/, 'C-x d prompt Escape cancel')

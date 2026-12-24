@@ -359,7 +359,7 @@ if cmp -s "$M7T12_DIR/service-dark.ppm" "$M7T12_DIR/service-light-base.ppm"; the
 fi
 cat >"$M7T12_DIR/script2.txt" <<'EOF'
 open-dir .
-focus .
+focus view-0
 key C-x C-f
 key Escape
 key A-x
