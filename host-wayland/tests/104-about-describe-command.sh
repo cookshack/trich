@@ -236,6 +236,12 @@ one(step(3).aboutLines, /App Dir: \//, 'about app dir')
 one(step(3).aboutLines, /text="  COPYING: \//, 'about copying path row')
 one(step(3).aboutLines, /CC0 1\.0 Universal/, 'about licence')
 one(step(3).aboutLines, /COPYING/, 'about licence COPYING')
+// Todo 104: About Options row has no parenthetical key legend.
+for (const l of step(3).aboutLines) {
+  if (/\(A-x options\)|Enter open|Esc cancel|Up\/Down select/.test(l))
+    fail('removed About key legend leaked: ' + l)
+}
+one(step(3).aboutLines, /text="  Options: Options buffer"/, 'about options row clean')
 one(step(4).statuses, /host_status text="Help: About Trich"/, 'about status visible')
 one(step(4).aboutStatus, /^info about_status active=1 pane=[^ ]+ lines=[0-9]+ scroll=0 rows=/, 'about status log')
 one(step(5).aboutScroll, /action=scroll .*moved=1 source=script/, 'about page-down scrolled')

@@ -4149,11 +4149,11 @@ void draw_code_mounts_overlay(Host *h, ShmBuffer *b) {
     scroll = 0;
   h->host_prompt_mounts_scroll = scroll;
   snprintf(header, sizeof(header),
-           "Mounts (%d/%d)  Tab: %s  Space: toggle  Enter: create  "
-           "Esc: cancel%s",
+           "Mounts (%d/%d)  %s%s",
            host_code_mounts_selected_count(h), count,
            h->host_prompt_mounts_focus ? "title" : "mounts",
            h->host_prompt_mounts_truncated ? "  [truncated]" : "");
+  host_ui_text_log(h, "code-mounts", header);
   draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
                 (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
                 pal->text_emph, 0);
@@ -7342,8 +7342,8 @@ void host_code_picker_draw(Host *h, ShmBuffer *b) {
     char title[400];
     double baseline = (double)y0 + (double)h->ascent_px;
 
-    snprintf(title, sizeof(title), "%s  (%d items, Enter select, Esc/C-g cancel)",
-             header, count);
+    snprintf(title, sizeof(title), "%s  (%d items)", header, count);
+    host_ui_text_log(h, "code-picker", title);
     draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s), baseline,
                   x0, y0, x1, y1, pal->text_emph, 0);
   }

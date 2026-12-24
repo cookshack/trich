@@ -1540,7 +1540,9 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
               buf[0] ? buf : "idle");
   assist_addf(a, HOST_ASSIST_LINE_TEXT, "Sessions: %d", sessions);
   if (e->prompt_active)
-    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Prompt: active (C-x v steer)");
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Prompt: active");
+  if (e->prompt_active)
+    host_ui_text_log(h, "assist-prompt", "Prompt: active");
   {
     AssistSec sec;
     char trow[HOST_ASSIST_LINE_CAP];
@@ -1616,24 +1618,40 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   if ((e->pending_permission && e->pending_permission[0]) ||
       (e->pending_question && e->pending_question[0]) ||
       (v && v->n_attention > 0) || (e->error && e->error[0])) {
+    char summary[512];
+    size_t used = 0;
+
+    summary[0] = '\0';
     assist_add_section(a, "Pending");
-    if (e->pending_permission && e->pending_permission[0])
+    if (e->pending_permission && e->pending_permission[0]) {
       assist_add_line(a, HOST_ASSIST_LINE_TEXT,
-                      "Permission: pending (y allow, a always, n reject)");
+                      "Permission: pending");
+      if (used + 24 < sizeof(summary))
+        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
+                                 "%sPermission: pending", used ? " | " : "");
+    }
     if (e->pending_question && e->pending_question[0]) {
       if (e->pending_question_title && e->pending_question_title[0]) {
         assist_clean_copy(e->pending_question_title, buf, sizeof(buf));
-        assist_addf(a, HOST_ASSIST_LINE_TEXT, "Question: %s (q answer)",
-                    buf);
+        assist_addf(a, HOST_ASSIST_LINE_TEXT, "Question: %s", buf);
       }
       else
         assist_add_line(a, HOST_ASSIST_LINE_TEXT,
-                        "Question: pending (q answer)");
+                        "Question: pending");
+      if (used + 24 < sizeof(summary))
+        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
+                                 "%sQuestion: pending", used ? " | " : "");
     }
-    if (v && v->n_attention > 0)
+    if (v && v->n_attention > 0) {
       assist_addf(a, HOST_ASSIST_LINE_TEXT,
-                  "Attention: %d pending (C-x g next, C-x a show)",
-                  v->n_attention);
+                  "Attention: %d pending", v->n_attention);
+      if (used + 48 < sizeof(summary))
+        used += (size_t)snprintf(summary + used, sizeof(summary) - used,
+                                 "%sAttention: %d pending",
+                                 used ? " | " : "", v->n_attention);
+    }
+    if (summary[0])
+      host_ui_text_log(h, "assist-status", summary);
     if (e->error && e->error[0]) {
       assist_clean_copy(e->error, buf, sizeof(buf));
       if (strlen(buf) > 100)
@@ -1702,7 +1720,6 @@ static void assist_build_output(Host *h, HostAssist *a,
                 e->output_diagnostic_count > 0
                     ? e->output_diagnostic_count
                     : e->output_diagnostic_limit);
-    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Keys: n next, p prev");
     if (e->output_error && e->output_error[0]) {
       assist_clean_copy(e->output_error, buf, sizeof(buf));
       if (strlen(buf) > 100)

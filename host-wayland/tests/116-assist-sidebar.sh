@@ -191,6 +191,14 @@ must(/^info host_assist .* surface=man .* mode=man .* text="Assist Man: Page, Se
 must(/^info host_assist .* surface=man .* text="Assist Man: Page, Sections"/, 'Man sidebar')
 must(/^info host_assist .* visible=1 enabled=1 .* theme=light /, 'light theme sidebar log')
 must(/^info host_assist .* visible=1 enabled=1 .* theme=dark /, 'dark theme sidebar log')
+// Todo 104: Assist rows keep concise state labels only; no parenthetical key
+// legends or Keys cheat-sheet lines, logged as clean render-time evidence.
+must(/^info host_ui_text kind=assist-prompt text="Prompt: active" source=render$/, 'clean Assist prompt line')
+must(/^info host_ui_text kind=assist-status text="[^"]*Permission: pending[^"]*Question: pending[^"]*" source=render$/, 'clean Assist pending lines')
+for (const l of lines) {
+  if (/C-x v steer|y allow|q answer|C-x g next|C-x a show|Keys: n next, p prev|Up\/Down\/Page scroll/.test(l))
+    fail('removed Assist key hint leaked in log: ' + l)
+}
 must(/^info host_assist action=click in_sidebar=1 consumed=1 source=pointer /, 'sidebar click consumed')
 must(/^info topbar_click action=execute source=pointer /, 'topbar click-to-execute preserved')
 must(/^info host_status text="Execute" theme=dark$/, 'topbar prompt with assist')

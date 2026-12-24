@@ -29,6 +29,26 @@ mkdir -p "$SU_RUNTIME" "$SU_RUNTIME2" "$SU_DIR" "$SU_STEPS"
 chmod 700 "$SU_RUNTIME" "$SU_RUNTIME2"
 cp -R "$ROOT/logic-go/fixtures/symbols/gvmd-gvm-libs/gvmd" "$SU_WORK"
 cp -R "$ROOT/logic-go/fixtures/symbols/gvmd-gvm-libs/gvm-libs" "$SU_LIBS"
+# TAGS.mjs is git-ignored upstream; recreate the fixture tag file expected by
+# the multi-root symbol scenario (matching expected-workspace-symbols.json).
+cat >"$SU_WORK/TAGS.mjs" <<'TAGS'
+export let tags = [
+{"_type": "tag", "name": "foo", "path": "../gvm-libs/src/foo.c", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 1, "col": 5},
+{"_type": "tag", "name": "foo", "path": "../gvm-libs/include/gvm/base/foo.h", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 1, "col": 5},
+{"_type": "tag", "name": "dup_fn", "path": "src/local.c", "kind": "function", "line": 1, "col": 1},
+{"_type": "tag", "name": "dup_fn", "path": "include/local_dup.h", "kind": "function", "line": 1, "col": 1},
+{"_type": "tag", "name": "dup_fn", "path": "../gvm-libs/src/dup.c", "kind": "function", "line": 1, "col": 5},
+{"_type": "tag", "name": "gvmd_callback", "path": "src/callback.c", "kind": "function", "line": 1, "col": 1},
+{"_type": "tag", "name": "gvmd_callback", "path": "include/gvmd/callback.h", "kind": "function", "line": 1, "col": 1}
+]
+TAGS
+cat >"$SU_LIBS/TAGS.mjs" <<'TAGS'
+export let tags = [
+{"_type": "tag", "name": "foo", "path": "src/foo.c", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 1, "col": 5},
+{"_type": "tag", "name": "foo", "path": "include/gvm/base/foo.h", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 1, "col": 5},
+{"_type": "tag", "name": "dup_fn", "path": "src/dup.c", "kind": "function", "line": 1, "col": 5}
+]
+TAGS
 printf '// %s\nint untouched_secret(void) { return 0; }\n' "$SU_SOURCE_SECRET" \
   >"$SU_WORK/src/secret.c"
 cat >"$SU_CFG" <<EOF
@@ -431,6 +451,23 @@ check(ppm(5) !== ppm(8), 'workspace-symbol activation PPM did not change')
 check(ppm(49) !== ppm(51), 'workspace-symbol split activation PPM did not change')
 check(ppm(47) !== ppm(49), 'workspace-symbol overlay PPM did not change')
 
+// Todo 104: clean symbol overlay headers (counts/states only, no key legends)
+// and no removed hint text anywhere in visible status/header logs.
+const uiTexts = lines.filter(l => l.startsWith('info host_ui_text '))
+for (const re of [
+  /^info host_ui_text kind=workspace-symbol text="Workspace symbols  \(2 symbols\)" source=render$/,
+  /^info host_ui_text kind=workspace-symbol text="Workspace symbols  \(5 symbols\)" source=render$/,
+  /^info host_ui_text kind=references text="References  \(1 results\)" source=render$/,
+  /^info host_ui_text kind=references text="References  \(3 results\)" source=render$/,
+  /^info host_ui_text kind=goto-picker text="Goto definition  \(3 candidates\)" source=render$/,
+]) {
+  check(uiTexts.some(l => re.test(l)), 'clean symbol header missing ' + re + ' in ' + JSON.stringify(uiTexts.slice(0, 12)))
+}
+for (const line of lines) {
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select/.test(line))
+    fail('removed symbol key legend leaked in log: ' + line)
+}
+
 // Global non-leak: no token, no absolute work/root path, no profile/source/query secrets.
 const work = env.SU_WORK
 const libs = env.SU_LIBS
@@ -605,7 +642,7 @@ check(edit[7].ok === true && !('query' in edit[7]) &&
       'agent workspace-symbol parity mismatch')
 check(edit[8].ok === true && edit[8].candidates.length === 1 &&
       edit[8].candidates[0].root_id === 'root-1' && edit[8].truncated === true,
-      'agent workspace-symbol filter/limit mismatch')
+      'agent workspace-symbol filter/limit mismatch ' + JSON.stringify(edit[8]).slice(0, 800))
 check(edit[9].ok === true && edit[9].cancelled === false &&
       edit[9].cancelled_count === 0 && Array.isArray(edit[9].query_ids) &&
       edit[9].query_id === undefined, 'agent symbol-cancel mismatch')

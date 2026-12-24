@@ -539,7 +539,6 @@ static int proc_detail_build_lines(const ServiceViewEntry *ae,
     PROC_DETAIL_LINE("  ... children truncated");
   if (d->n_children == 0)
     PROC_DETAIL_LINE("  (none)");
-  PROC_DETAIL_LINE("Up/Down/Page scroll - d/Escape close");
 #undef PROC_DETAIL_LINE
   return n;
 }

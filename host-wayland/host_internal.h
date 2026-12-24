@@ -1791,6 +1791,9 @@ struct Host {
   char host_quit_list[HOST_QUIT_LIST_MAX][HOST_QUIT_ITEM_CAP];
   /* Additive render log key for the inline goto-line prompt band. */
   char host_prompt_band_log_key[512];
+  /* Additive render log key for clean visible overlay/header/footer/Assist
+   * text evidence (bounded sanitized text, kind|text key). */
+  char host_ui_text_log_key[1200];
   /* Window-only Code agent/model chooser state + remembered new-session
    * selections (bounded locally; never persisted or workspace state). */
   HostCodeAgentItem code_agents[HOST_CODE_AGENT_CAP];
@@ -2379,6 +2382,10 @@ void mark(Timings *t, const char *name);
 void log_escape_text_limit(const char *src, char *dst, size_t cap,
                                   size_t limit);
 void log_escape_text(const char *src, char *dst, size_t cap);
+/* Additive render-time evidence for clean visible UI labels/headers/footers.
+ * Logs a bounded sanitized text once per distinct kind/text pair so tests can
+ * assert removed key legends do not reappear without spamming frames. */
+void host_ui_text_log(Host *h, const char *kind, const char *text);
 const char *host_action_source(const Host *h, const char *fallback);
 void host_key_noop_log(Host *h, const char *key, const char *command,
                               const char *reason, const char *source);

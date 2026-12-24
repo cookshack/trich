@@ -1509,8 +1509,8 @@ M6 host addition: focused Dir `F` filter prompt + `s n`/`s s`/`s t` sort chords 
 
 M6-T2 host: `C-x n` opens code-new prompt; script `code-new [title...]`; sends `code-session` create with default `agent:"build"` and no model fields until a selection is chosen. M8-T23 host agent/model selection remembers the last successful agent/model/provider/variant selection as defaults for new sessions (while an untouched host still sends exactly `agent:"build"`), and never switches unrelated sessions or subagent lanes.
 
-Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, `C-x n`/`new code session`/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist overlay over the active pane with clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` cancels. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), title, and normal agent/model defaults; clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
-M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agent planner`, `toggle code agent`, chooser `set agent`, and `set code model` (provider -> model -> variant); script `code-config list [agents|models|all]`, `status`, `agent <id>`, `model <provider> <id> [variant] [session <id>|view <id>]` targeting the focused/explicit Code session; bounded agent/model picker overlay with Up/Down/j/k/C-n/C-p/n/p/Page/Home/End, Enter select, Escape/`C-g` cancel, current/selected markers and PPM evidence; additive `host_code_config`/`code_picker`/`service_code_config` logs and Code status `agent=... model=provider/model variant=...` plus conditional `service_external`/`service_session`/`service_switcher_item` fields. Errors (`agent_not_found`, `model_not_found`, `variant_unsupported`, `model_unavailable`, `subagent_lane`, no-session/no-adapter) are structured with no mutation; token/path non-leak covered by `tests/103-code-config.sh` and live key-path coverage in `test-keys.sh`.
+Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, `C-x n`/`new code session`/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist overlay over the active pane with a concise `Mounts (selected/count)  title|mounts` header (no key legend), clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` cancels. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), title, and normal agent/model defaults; clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
+M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agent planner`, `toggle code agent`, chooser `set agent`, and `set code model` (provider -> model -> variant); script `code-config list [agents|models|all]`, `status`, `agent <id>`, `model <provider> <id> [variant] [session <id>|view <id>]` targeting the focused/explicit Code session; bounded agent/model picker overlay with Up/Down/j/k/C-n/C-p/n/p/Page/Home/End, Enter select, Escape/`C-g` cancel, current/selected markers, concise visible header `<label>  (N items)` without key legends, and PPM evidence; additive `host_code_config`/`code_picker`/`service_code_config` logs and Code status `agent=... model=provider/model variant=...` plus conditional `service_external`/`service_session`/`service_switcher_item` fields. Errors (`agent_not_found`, `model_not_found`, `variant_unsupported`, `model_unavailable`, `subagent_lane`, no-session/no-adapter) are structured with no mutation; token/path non-leak covered by `tests/103-code-config.sh` and live key-path coverage in `test-keys.sh`.
 M6-T14 host: focused Code `q` question-answer prompt (single-field plain text/`key=value`, multi-field `key=value;...`, `multiple` comma-list, option token resolves value then label, custom pass-through; malformed leaves prompt open), Escape/`C-g` prompt-cancel plus explicit cancel, script `code-question-answer <session> <form_id> key=value ...` and `code-question-cancel <session> [form_id]`, shared editor-backed prompt editing (todo 087), M6Q headless Weston section.
 M6-T15 host: focused Code `[`/`]` row move, `Space` row select, `Enter` activate selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
 M6-T20 host: `C-x j`/`k` cycle Code sessions, `C-x l` session picker overlay (1-based index/exact id/title input, concise `Sessions` header and title/id/agent rows with selection fill and `[active]`, Enter/Escape/`C-g`, cursor editing); script `session next|prev|select <idx|id|title>|picker`; additive `service_switcher`/`switch` logs and M6-T20 headless Weston section/PPM/token checks.
@@ -3235,7 +3235,8 @@ stderr/path leak.
 
 The view renders a visible `VC: diff ... hunk X/Y lines A-B of N` /
 `VC: status ... N changed` / `VC: log ... N commits` header with colorized
-diff add/del/context/header rows, footer hunk/summary and key hints, scrollbar
+diff add/del/context/header rows, one concise footer hunk/file/commit/status
+summary row (no second key-hint footer row or `footer_keys` region), scrollbar
 and body scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End),
 hunk navigation (`n`/p/Tab/Shift-Tab, `vc next/prev/hunk <n>`), `Enter`/`o`
 to open the selected hunk's source line via `open-file` (line = hunk
@@ -4475,7 +4476,19 @@ ordinals and parenthetical key legends such as `(Up/Down select, Enter open,
 Esc cancel)` in Buffers, Switch to Buffer, Options, Help: Buffer, search
 results, execute, man, attention, session picker, file prompts or
 confirmation prompts; essential prompt labels and emphasized shortcut letters
-remain. Full counts, selection indices, filters, modes and states stay in the
+remain. Todo 104 also removes the remaining visible key-hint/legend sites:
+the VC second footer row (`n/p hunk ...` / `footer_keys` hit region), goto/
+workspace-symbol/references overlay `(..., Enter open, Esc/C-g cancel)`
+legends, the Code-new mount checklist `Tab/Space/Enter/Esc` header legend and
+Code agent/model picker `(..., Enter select, Esc/C-g cancel)` legend, Assist
+pending-row parenthetical key hints and `Keys:` cheat-sheet row, the About
+`Options buffer (A-x options)` legend, and the processes detail footer
+`Up/Down/Page scroll - d/Escape close` line. Key bindings/input behavior are
+unchanged and remain discoverable via `describe-key`/A-x/command docs.
+Additive clean render-time evidence `info host_ui_text kind=... text="..."`
+records the concise visible overlay headers, VC footer summary, and Assist
+state labels once per distinct text so tests can assert removed hints stay
+gone. Full counts, selection indices, filters, modes and states stay in the
 additive logs/evidence, and PPM/test assertions were updated intentionally for
 the clean display; the focused clean A-x/list regression section checks the
 visible status evidence and rendered frames.
@@ -4636,12 +4649,12 @@ pane. Summary sections are human-readable, not raw telemetry:
   sort mode, filter, hidden/backups state, bounded mark count/names (no raw
   revision/cursor internals).
 - **Code/external**: session id/title, lane/agent/model if present,
-  busy/idle/done/error status, session count, pending
-  permission/question/attention summary with existing keys (`y`/`a`/`n`,
-  `q`, `C-x g`/`C-x a`, `C-x v` steer), bounded error text.
+  busy/idle/done/error status, session count, concise pending
+  permission/question/attention state rows without parenthetical key hints,
+  bounded error text.
 - **Output**: bounded command, cwd when present, status/exit code,
   running/restored/truncated state, bytes/limit, diagnostic count/index and
-  `n`/`p` keys, bounded error text.
+  bounded error text (no visible `Keys:` hint line).
 - **Man/host special**: page/section/line summary, visible section/link counts
   and truncation state from host Man state; Options/Buffers/About/Describe/
   Messages show the special kind summary.
@@ -4958,8 +4971,9 @@ MEM%, start/age, bounded children <=32, and safe trich attribution kind/profile/
 context/container/session — never cmdline/environ/fds or arbitrary files).
 Detail follows the selected stable row id and refreshes with each sample/
 selection change; Up/Down/PageUp/PageDown scroll the bounded line list and
-Escape/q/d closes; missing/vanished/stale/malformed selections degrade to a
-clear unavailable line. The overlay is ephemeral window UI only (never
+Escape/q/d closes; the detail text has no visible key-hint footer line;
+missing/vanished/stale/malformed selections degrade to a clear unavailable
+line. The overlay is ephemeral window UI only (never
 persisted to restore, logs, traces, bench or canonical state/frame).
 
 Only the owner-approved safe actions are reachable, gated by the separate

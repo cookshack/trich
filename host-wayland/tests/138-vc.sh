@@ -156,7 +156,7 @@ const body = [
   'click-at ' + at(xHunk, yHunk),
   'cursor-probe ' + at(xHeader, yHeader),
   'click-at ' + at(xHeader, yHeader),
-  'click-at ' + at(xHeader, yRow(contentRows - 2)),
+  'click-at ' + at(xHeader, yRow(contentRows - 1)),
 ]
 fs.writeFileSync(Path.join(dir, 'pointer.txt'), body.join('\n') + '\n')
 NODE
@@ -335,6 +335,9 @@ function hasAll(re, desc) {
   if (!found.length) fail(desc + ' missing ' + re)
   return found
 }
+function none(re, desc) {
+  if (lines.some(l => re.test(l))) fail(desc + ' unexpected ' + re)
+}
 // Command registry entries.
 for (const [ name, key, desc ] of [
   [ 'vc diff', 'C-x v =', 'Diff current file or buffer against Git' ],
@@ -381,6 +384,18 @@ has(/^info vc_status active=1 .* ok=1 action=log status=ok .* files=0 commits=1 
 has(/^info host_status text="VC: diff .* hunk 1\/3 /, 'diff visible status')
 has(/^info host_status text="VC: status  3 changed" theme=/, 'status visible clean')
 has(/^info host_status text="VC: log  1 commits" theme=/, 'log visible clean')
+has(/^info host_status text="VC: repository  dirty" theme=/, 'info visible clean')
+// Todo 104: one concise footer summary row (no second key-hint row) and no
+// removed key legends in any visible/log render text.
+has(/^info host_ui_text kind=vc-footer text="Hunk 1\/3  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'diff clean footer')
+has(/^info host_ui_text kind=vc-footer text="Staged 1  Unstaged 1  Untracked 1  Conflicted 0"/, 'status clean footer')
+has(/^info host_ui_text kind=vc-footer text="Commits 1 \(limit /, 'log clean footer')
+has(/^info host_ui_text kind=vc-footer text="Repository info"/, 'info clean footer')
+none(/footer_keys/, 'removed footer_keys hit/log region')
+for (const l of lines) {
+  if (/n\/p hunk|Enter open|g refresh|q bury|Esc close|Esc\/C-g cancel/.test(l))
+    fail('removed key hint/legend leaked in log: ' + l)
+}
 // Hunk navigation and scroll.
 has(/^info vc_hunk action=next index=1 count=3 /, 'hunk next')
 has(/^info vc_hunk action=prev index=0 count=3 /, 'hunk prev')

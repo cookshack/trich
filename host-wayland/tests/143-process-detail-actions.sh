@@ -409,6 +409,9 @@ check(/host_processes_action action=focus-session result=stale ok=0 response_ok=
 check(!/window_request .*op=processes/.test(stepLogs(staleKeyIdx)),
   'stale confirm sent service request')
 
+// Todo 104: removed process-detail key hint line never in visible/log render.
+if (/Up\/Down\/Page scroll|d\/Escape close/.test(main.join('\n')))
+  fail('removed process detail key hint leaked in log')
 // 9. Live refresh detail overlay and vanished-row degradation.
 const liveLines = linesOf('live.out')
 check(liveLines.some(l => /service_processes .*available=1/.test(l)), 'live view log missing')

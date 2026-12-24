@@ -247,6 +247,13 @@ if (!lines.some(l => /^info buffers_close action=close .* source=key$/.test(l)))
 }
 if (!steps.some(l => /command=buffers filter <redacted>/.test(l))) fail('buffers script step not redacted')
 if (!steps.some(l => /command=text <redacted>/.test(l))) fail('buffers text step not redacted')
+// Todo 104: clean visible Buffers/status headers and no removed key legends.
+const hostStatuses = lines.filter(l => l.startsWith('info host_status '))
+if (!hostStatuses.some(l => /^info host_status text="Buffers"/.test(l))) fail('clean Buffers status missing')
+for (const l of lines) {
+  if (/Host prompt \[buffers|Up\/Down select|Enter open, Esc cancel|Enter select, Esc\/C-g cancel/.test(l))
+    fail('removed buffers key legend leaked: ' + l)
+}
 console.log('  buffers list assertions PASS')
 NODE
 check_ppm_ink "$BUF_STEPS/step-18.ppm" 800 400 100
@@ -472,7 +479,11 @@ if (!lines.some(l => /^info options_open ok=1 .* source=command$/.test(l))) fail
 for (const l of lines) {
   if (l.startsWith('info script_step ') && /filter /.test(l) && !/<redacted>/.test(l))
     fail('switch filter script step not redacted: ' + l)
+  if (/Lettered|Up\/Down select|Enter open, Esc cancel|Enter select, Esc\/C-g cancel|\(.*select,.*cancel\)/.test(l))
+    fail('removed switch/prompt key legend leaked: ' + l)
 }
+if (!lines.some(l => /^info host_status text="Switch to Buffer/.test(l)))
+  fail('clean Switch to Buffer status missing')
 console.log('  switch to buffer assertions PASS')
 NODE
 if cmp -s "$BUF_DIR/switch-steps/step-08.ppm" "$BUF_DIR/switch-steps/step-09.ppm"; then

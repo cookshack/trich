@@ -791,6 +791,10 @@ for (const name of fs.readdirSync(dir)) {
     if (!l.startsWith('info host_assist_action ')) continue
     if (l.length > 400) fails.push(name + ': action log unbounded')
   }
+  for (const l of lines) {
+    if (/C-x v steer|y allow|q answer|C-x g next|C-x a show|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
+      fails.push(name + ': removed visible key hint leaked: ' + l)
+  }
 }
 if (fails.length) {
   console.error('test: 120 log safety: ' + fails.slice(0, 4).join('; '))

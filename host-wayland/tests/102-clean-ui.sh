@@ -84,7 +84,19 @@ for (const l of statuses) {
     fail('diagnostic telemetry in visible status evidence: ' + l)
   if (/Host prompt \[execute\]:/.test(l))
     fail('old execute diagnostic prompt status: ' + l)
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|C-x g next|C-x v steer/.test(l))
+    fail('removed key hint/legend in visible status: ' + l)
 }
+for (const l of lines) {
+  if (!/^info (host_ui_text|host_status|host_prompt_dialog|host_assist) /.test(l)) continue
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select|Enter select|n\/p hunk|Tab: |Space: toggle|Enter: create|Esc: cancel|C-x g next|C-x a show|C-x v steer|y allow|q answer|Keys: n next|Up\/Down\/Page scroll|\(A-x options\)/.test(l))
+    fail('removed visible key legend in render/log: ' + l)
+}
+const ui = lines.filter(l => l.startsWith('info host_ui_text '))
+if (!ui.some(l => /^info host_ui_text kind=session-picker text="Sessions" source=render$/.test(l)))
+  fail('clean session picker header missing')
+if (!ui.some(l => /^info host_ui_text kind=attention text="Attention" source=render$/.test(l)))
+  fail('clean attention header missing')
 function has(re, desc) {
   if (!statuses.some(l => re.test(l)))
     fail(desc + ' missing in ' + JSON.stringify(statuses.slice(-12)))

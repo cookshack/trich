@@ -289,6 +289,15 @@ one(step(15).reqs, /op=code-session /, 'step15 create request')
 one(step(18).mounts, /action=cancel source=key .*focus=title count=3 selected=2 .*no_mutation=1/, 'step18 cancel log')
 none(step(18).reqs, /./, 'step18 cancel sent request')
 none(step(18).prompts, /event=submit/, 'step18 cancel submitted')
+// Todo 104: clean Mounts header has counts/focus only (no key legend) and no
+// removed key-hint text appears in visible header/status logs.
+const uiTexts = lines.filter(l => l.startsWith('info host_ui_text '))
+one(uiTexts, /^info host_ui_text kind=code-mounts text="Mounts \(2\/3\)  title" source=render$/, 'clean mounts title-focus header')
+one(uiTexts, /^info host_ui_text kind=code-mounts text="Mounts \([0-9]+\/3\)  mounts" source=render$/, 'clean mounts list-focus header')
+for (const line of lines) {
+  if (/Tab: |Space: toggle|Enter: create|Esc: cancel|Enter select|Esc\/C-g cancel/.test(line))
+    fail('removed mounts key legend leaked in log: ' + line)
+}
 // New code_mounts logs never contain candidate labels/paths.
 const mountLogs = lines.filter(l => l.startsWith('info code_mounts ') || l.startsWith('info code_mounts_render ')).join('\n')
 for (const leak of ['~/alpha', '~/beta', '~/gamma', A, B, C])

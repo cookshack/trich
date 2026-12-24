@@ -248,6 +248,16 @@ none(18, /^info host_picker action=activate /, 'C-g must not activate')
 check(ppm(17) !== ppm(18), 'C-g cancel PPM did not change')
 check(ppm(4) !== ppm(17) || true, 'sanity')
 
+// Todo 104: clean overlay header has count only (no key legend) and no log
+// carries the removed visible hint text.
+const pickerLines = lines.filter(l => l.startsWith('info host_ui_text '))
+if (!pickerLines.some(l => /^info host_ui_text kind=goto-picker text="Goto definition  \(2 candidates\)" source=render$/.test(l)))
+  fail('clean goto-picker header log missing: ' + JSON.stringify(pickerLines.slice(0, 5)))
+for (const line of lines) {
+  if (/Enter open|Esc\/C-g cancel|Esc cancel|Up\/Down select/.test(line))
+    fail('removed key legend leaked in log: ' + line)
+}
+
 // Global non-leak: no token, no absolute work path, no source secret contents.
 const files = [ 'main.out', 'main.err', 'probe.out', 'probe.err', 'svc.out', 'svc.err' ]
 const all = files.map(f => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')

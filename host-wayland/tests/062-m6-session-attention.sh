@@ -183,6 +183,13 @@ for (const n of [3, 5, 7]) {
   req(n, /op=focus base_seq=\d+ fields="session":"ses_main"$/)
   focusLine(n, /action=(next|prev) session=ses_main view=view-0 ok=1 .*no_mutation=0 source=window actor=window$/)
 }
+// Todo 104: clean Sessions header, no key legends in status/prompt/overlay logs.
+if (!lines.some(l => /^info host_ui_text kind=session-picker text="Sessions" source=render$/.test(l)))
+  fail('clean Sessions header log missing')
+for (const l of lines) {
+  if (/Enter select|Esc\/C-g cancel|Esc cancel|Up\/Down select/.test(l))
+    fail('removed session-picker key legend leaked: ' + l)
+}
 // Picker opens with active selection, highlights numeric/id/title matches.
 prompt(8, /^info host_prompt active=1 kind=session-picker target= session=ses_main text="" event=open$/)
 one(allItems, /index=0 id=ses_main title="Fix parser" agent=build lane=main lane_kind=main view=view-0 status=busy active=1/, 'initial main switcher item')
@@ -671,6 +678,13 @@ function noReq(n) { none(step(n).reqs, /op=attention/, 'step ' + n + ' attention
 function overlay(n, re) { one(step(n).overlays, re, 'step ' + n + ' attention_overlay') }
 function focusLine(n, re) { one(step(n).focus, re, 'step ' + n + ' attention_focus') }
 function status(n, re) { one(step(n).statuses, re, 'step ' + n + ' host_status') }
+// Todo 104: clean attention header and no removed key legends in visible logs.
+if (!lines.some(l => /^info host_ui_text kind=attention text="Attention" source=render$/.test(l)))
+  fail('clean attention header log missing')
+for (const l of lines) {
+  if (/Enter focus|Enter select|Esc cancel|Esc\/C-g cancel|Up\/Down select/.test(l))
+    fail('removed attention key legend leaked: ' + l)
+}
 for (let n = 1; n <= 27; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)

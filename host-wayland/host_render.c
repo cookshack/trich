@@ -9006,6 +9006,25 @@ static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
 }
 
 
+void host_ui_text_log(Host *h, const char *kind, const char *text) {
+  char kbuf[64];
+  char esc[800];
+  char key[1200];
+
+  if (!h || !kind || !kind[0] || !text || !text[0])
+    return;
+  log_escape_text_limit(kind, kbuf, sizeof(kbuf), 48);
+  log_escape_text_limit(text, esc, sizeof(esc), 600);
+  snprintf(key, sizeof(key), "%s|%s", kbuf, esc);
+  if (strcmp(key, h->host_ui_text_log_key) == 0)
+    return;
+  snprintf(h->host_ui_text_log_key, sizeof(h->host_ui_text_log_key), "%s",
+           key);
+  printf("info host_ui_text kind=%s text=\"%s\" source=render\n", kbuf, esc);
+  fflush(stdout);
+}
+
+
 static void host_text_append(char *out, size_t cap, size_t *used,
                              const char *fmt, ...) {
   va_list ap;
@@ -9065,6 +9084,8 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
     sel = 0;
   if (count > 0 && sel >= count)
     sel = count - 1;
+  snprintf(title, sizeof(title), "Goto definition  (%d candidates)", count);
+  host_ui_text_log(h, "goto-picker", title);
   if (count > 0 && c->items && sel < c->n_candidates) {
     const ServiceCandidate *ps = &c->items[sel];
     char pbuf[256];
@@ -9073,18 +9094,13 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
     log_escape_text_limit(ps->path ? ps->path : "", pbuf, sizeof(pbuf), 80);
     log_escape_text_limit(ps->root_path ? ps->root_path : "", rbuf,
                           sizeof(rbuf), 40);
-    snprintf(title, sizeof(title),
-             "Goto definition  (%d candidates, Enter open, Esc/C-g cancel)  "
-             "%s [%s/%s] %s:%d %s root=%s",
-             count, ps->name ? ps->name : "",
+    snprintf(title + strlen(title), sizeof(title) - strlen(title),
+             "  %s [%s/%s] %s:%d %s root=%s",
+             ps->name ? ps->name : "",
              ps->kind ? ps->kind : "unknown",
              ps->role ? ps->role : "", pbuf, ps->line,
              ps->provider ? ps->provider : "index", rbuf);
   }
-  else
-    snprintf(title, sizeof(title),
-             "Goto definition  (%d candidates, Enter open, Esc/C-g cancel)",
-             count);
   {
     double baseline = (double)y0 + (double)h->ascent_px;
 
@@ -9233,8 +9249,9 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
       state = "(truncated)";
   }
   snprintf(title, sizeof(title),
-           "Workspace symbols  (%d symbols, Enter open, Esc/C-g cancel)%s%s",
+           "Workspace symbols  (%d symbols)%s%s",
            count, state[0] ? "  " : "", state);
+  host_ui_text_log(h, "workspace-symbol", title);
   draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
                 (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
                 pal->text_emph, 0);
@@ -9332,8 +9349,9 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
       state = "(truncated)";
   }
   snprintf(title, sizeof(title),
-           "References  (%d results, Enter open, Esc/C-g cancel)%s%s",
+           "References  (%d results)%s%s",
            count, state[0] ? "  " : "", state);
+  host_ui_text_log(h, "references", title);
   draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
                 (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
                 pal->text_emph, 0);
@@ -9401,6 +9419,7 @@ static void draw_session_picker_overlay(Host *h, ShmBuffer *b) {
     double baseline = (double)y0 + (double)h->ascent_px;
 
     snprintf(header, sizeof(header), "Sessions");
+    host_ui_text_log(h, "session-picker", header);
     draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
                   baseline, x0, y0, x1, y1, pal->text_emph, 0);
     row++;
@@ -9465,6 +9484,7 @@ static void draw_attention_overlay(Host *h, ShmBuffer *b) {
       snprintf(header, sizeof(header), "Attention");
     else
       snprintf(header, sizeof(header), "Attention: no pending attention");
+    host_ui_text_log(h, "attention", header);
     draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
                   baseline, x0, y0, x1, y1, pal->text_emph, 0);
     row++;

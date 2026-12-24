@@ -9248,8 +9248,7 @@ static int host_about_build_model(Host *h, HostAboutModel *m) {
   host_about_add_path_line(m, "App Dir",
                            app_ok ? app_dir : "(unavailable)",
                            HOST_ABOUT_LINK_DIR, "app_dir", app_ok);
-  host_about_add_line(m, "  Options: Options buffer "
-                      "(A-x options)");
+  host_about_add_line(m, "  Options: Options buffer");
   host_about_add_line(m, "%s", "");
   host_about_add_line(m, "%s", "Licence");
   host_about_add_path_line(m, "COPYING", copying,

@@ -462,11 +462,9 @@ int host_vc_page_rows(const Host *h) {
     total = (h->status_top - h->content_top) / h->line_h;
   if (total < 1)
     total = 1;
-  if (total >= 4)
-    return total - 3;
-  if (total > 1)
-    return total - 1;
-  return 1;
+  if (total < 3)
+    return total > 1 ? total - 1 : 1;
+  return total - 2;
 }
 
 static int host_vc_pane_rows_for(const Host *h, const ServicePane *p) {
@@ -484,11 +482,9 @@ static int host_vc_pane_rows_for(const Host *h, const ServicePane *p) {
 static int host_vc_page_rows_pane(const Host *h, const ServicePane *p) {
   int total = host_vc_pane_rows_for(h, p);
 
-  if (total >= 4)
-    return total - 3;
-  if (total > 1)
-    return total - 1;
-  return 1;
+  if (total < 3)
+    return total > 1 ? total - 1 : 1;
+  return total - 2;
 }
 
 void host_vc_scroll_to(Host *h, int top, const char *action,
@@ -812,7 +808,7 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
     content_bottom = y1;
   if (x1 <= x0 || content_bottom <= content_y0 || total_rows < 1)
     return;
-  page_rows = total_rows >= 4 ? total_rows - 3
+  page_rows = total_rows >= 3 ? total_rows - 2
                               : (total_rows > 1 ? total_rows - 1 : 1);
   if (page_rows < 1)
     page_rows = 1;
@@ -959,12 +955,10 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
                   (double)row_y + (double)h->ascent_px, x0, content_y0, x1,
                   content_bottom, pal->text_dim, 0);
   }
-  if (total_rows >= 4) {
+  if (total_rows >= 3) {
     char foot1[1024];
-    char foot2[512];
 
     foot1[0] = '\0';
-    foot2[0] = '\0';
     if (h->vc.have_result && r->ok) {
       if (strcmp(r->action, "diff") == 0) {
         if (r->n_hunks > 0 && h->vc.hunk_index >= 0 &&
@@ -995,25 +989,21 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
       else {
         snprintf(foot1, sizeof(foot1), "Repository info");
       }
+      host_ui_text_log(h, "vc-footer", foot1);
     }
-    snprintf(foot2, sizeof(foot2),
-             "n/p hunk  Enter open  g refresh  q bury  Esc close");
     {
-      int f1_y = content_y0 + (total_rows - 2) * row_h;
-      int f2_y = content_y0 + (total_rows - 1) * row_h;
+      int f1_y = content_y0 + (total_rows - 1) * row_h;
 
-      draw_text_run(h, b, foot1, strlen(foot1), (double)(x0 + 6 * s),
-                    (double)f1_y + (double)h->ascent_px, x0, content_y0,
-                    x1, content_bottom, pal->text_dim, 0);
-      draw_text_run(h, b, foot2, strlen(foot2), (double)(x0 + 6 * s),
-                    (double)f2_y + (double)h->ascent_px, x0, content_y0,
-                    x1, content_bottom, pal->text_dim, 0);
+      if (foot1[0])
+        draw_text_run(h, b, foot1, strlen(foot1), (double)(x0 + 6 * s),
+                      (double)f1_y + (double)h->ascent_px, x0, content_y0,
+                      x1, content_bottom, pal->text_dim, 0);
     }
   }
   if (h->vc.have_result && r->ok && host_vc_body_lines(h) > 0) {
     HostScrollbarGeom gv;
     int body_y0 = content_y0 + row_h;
-    int body_y1 = total_rows >= 4 ? content_bottom - 2 * row_h
+    int body_y1 = total_rows >= 3 ? content_bottom - row_h
                                   : content_bottom;
 
     if (body_y1 > body_y0 &&
@@ -1282,10 +1272,9 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
     fflush(stdout);
     return 1;
   }
-  if (g.total_rows >= 4 && row >= g.total_rows - 2) {
-    printf("info vc_pointer action=noop source=%s region=%s "
+  if (g.total_rows >= 3 && row >= g.total_rows - 1) {
+    printf("info vc_pointer action=noop source=%s region=footer_info "
            "reason=footer hunk_index=-1 hunk_count=%d\n", src,
-           row == g.total_rows - 2 ? "footer_info" : "footer_keys",
            h->vc.have_result ? h->vc.result.n_hunks : 0);
     fflush(stdout);
     return 1;
