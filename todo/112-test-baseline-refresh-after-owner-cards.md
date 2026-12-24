@@ -1,9 +1,9 @@
 # 112 — Refresh committed test-gate/bench baselines and provenance after the 034–111 test additions
 
-Status: done phase A merged `2afcc33` (host tier manifest 144-159/logic 55, coverage/provenance/selftest/docs/capture metadata, test160 tiers; branch `agent/trich-todo-112-prep` removed). Follow-up phase B in-flight: branch `agent/trich-todo-112-phase-b` has WIP `71227fa` ("WIP 112 phase B: extend quiet-tail settle before m5-perf to 40s"; earlier `af26c87`, `36d8edd`, `ff52472`), not yet merged; avoid duplicate bench/tier/harness/capture edits.
+Status: done 2026-12-24 — phase A merged `2afcc33` (tier manifest 144-159/logic 55, coverage/provenance/selftest/docs/test160), phase B merged `b5797be` (translated m4/m5 --work harness calls to process cwd, adapted headless fixtures to process-cwd/current paths, settled before timing-sensitive m5-perf, isolated latency fixture/watcher roots, extended quiet-tail settle to 40s; branch `agent/trich-todo-112-phase-b` removed).
 Priority: p1
 Area: test baseline / forward perf artifacts / provenance / coverage parity / timing docs
-Verified against: main `f3c0a3a` (2026-12-24; 106 merged `3674d3a`; in-flight 112 phase B WIP `71227fa`)
+Verified against: main `b5797be` (2026-12-25; 112 phase B merged through `b5797be`; in-flight 064/070 branches at base `939c964` with no WIP commits yet)
 Touches: `bench/results/*current*.json`,
 `bench/{README.md,LATENCY.md,test-tiers.json,TEST-TIERS.md,test-tier-config.mjs,test-gate.mjs,test-gate-selftest.mjs,check-perf-provenance.mjs}`,
 `logic-go/README.md` only for current count/timing wording, optional

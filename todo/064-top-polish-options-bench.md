@@ -1,9 +1,9 @@
 # 064 — `top` polish, options/opt integration, bench and full regression gate
 
-Status: queued: blocked on 060-063 (can start after 060 for options/polish if disjoint; destructive actions not required)
+Status: queued: in-flight branch observed at base — branch `agent/trich-todo-064` at `939c964` has no WIP commits yet (likely worker launched from pre-112-phase-B base; avoid duplicate launch/edits; lead integrate/rebase onto current main `b5797be`).
 Priority: p2
 Area: options/opt / UI polish / bench / docs / regression
-Verified against: main `4b8eb60d3` (2026-12-23; 048/089/090/091/094 merged baselines; active 059 WIP `ebbaa6a4b` until this card unblocks)
+Verified against: main `b5797be` (2026-12-25; 112 phase B merged; 064 branch `agent/trich-todo-064` at base `939c964` no WIP yet)
 Touches: `logic-go/` (option plumbing if needed, checks); `
 host-wayland/` (columns/sort presets/filter history/keymap/options overlay/
 render/tests/README); `bench/` results/docs and perf checks;

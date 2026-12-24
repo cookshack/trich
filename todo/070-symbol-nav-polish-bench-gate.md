@@ -1,9 +1,9 @@
 # 070 — Symbol navigation polish, workspace configuration, bench evidence, and full regression gate
 
-Status: queued: ready — 066-069 merged (`19eac3649`/`116d05b13`/`718de1a19`/`ccb8c9c89`); p2 owner/symbol polish/workspace config/bench/full gate; launch after active owner cards or disjoint split (overlaps host top/render and logic README/bench/docs)
+Status: queued: in-flight branch observed at base — branch `agent/trich-todo-070` at `939c964` has no WIP commits yet (likely worker launched from pre-112-phase-B base; avoid duplicate launch/edits; lead integrate/rebase onto current main `b5797be`).
 Priority: p2
 Area: options/workspace UX / bench / docs / regression / omnisearch handoff
-Verified against: main `4b8eb60d3` (2026-12-23; 065/075/033/082/088 merged; 081 merged `0b73f9e89`; 086/091/093 bench baselines merged; 059/036 merged (historical baseline))
+Verified against: main `b5797be` (2026-12-25; 112 phase B merged; 070 branch `agent/trich-todo-070` at base `939c964` no WIP yet)
 Touches: `logic-go/` (cache/root/option polish if needed, checks,
 PROTOCOL/README/SYMBOLS); `host-wayland/` (UX polish/tests/README);
 `agent-cli/` (docs/demos if needed); `bin/` (roots/
