@@ -205,10 +205,9 @@ static int axis_scroll_at_bound(Host *h, int direction) {
         return 0;
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
       lines = host_code_row_count(e);
-      rows = p->rows > 0 ? p->rows : h->vis_rows;
+      rows = host_pane_content_rows(p);
       if (e && host_entry_is_processes(e))
-        rows = host_processes_table_rows(
-            &e->processes, p->viewport_rows > 0 ? p->viewport_rows : rows);
+        rows = host_processes_table_rows(&e->processes, rows);
       if (lines <= 0 || rows <= 0)
         return 0;
       max_scroll = lines > rows ? lines - rows : 0;
@@ -226,7 +225,11 @@ static int axis_scroll_at_bound(Host *h, int direction) {
     else
       lines = v->has_buffer && v->buffer_text
                   ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
-    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    {
+      int local_rows = host_local_content_rows(h);
+
+      max_scroll = lines > local_rows ? lines - local_rows : 0;
+    }
     if (direction > 0 && h->scroll_top >= max_scroll)
       return 1;
     if (direction < 0 && h->scroll_top <= 0)
@@ -1050,6 +1053,11 @@ void layout_sync(Host *h) {
     h->content_top = h->status_top;
   content_h = h->status_top - h->content_top;
   rows = content_h / h->line_h;
+  /* Core/legacy single pane reserves its top row for the per-buffer
+   * modeline; service pane layouts carry per-pane modeline rows inside each
+   * pane rect and keep the full content-area row span. */
+  if (!h->svc && rows > HOST_PANE_MODELINE_ROWS)
+    rows -= HOST_PANE_MODELINE_ROWS;
   if (rows < 1)
     rows = 1;
   frame_cols = (int)((double)(W - 2 * h->margin_px) / h->cell_w);
@@ -4686,9 +4694,8 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
           strcmp(want_pane, pane_id) != 0)
         return 0;
       has_tabs = 0;
-      if (has_tabs && cell_row == p->y)
-        return 0;
-      content_start = p->y + (has_tabs ? 1 : 0);
+      (void)has_tabs;
+      content_start = p->y + HOST_PANE_MODELINE_ROWS;
       if (cell_row < content_start || cell_row >= p->y + p->rows)
         return 0;
       ae = p->view ? service_view_find_entry(v, p->view) : NULL;
@@ -4750,7 +4757,7 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       if (drag && want_view && want_view[0] && view_id[0] &&
           strcmp(want_view, view_id) != 0)
         return 0;
-      row = h->scroll_top + (by - h->content_top) / h->line_h;
+      row = h->scroll_top + (by - host_local_content_y0(h)) / h->line_h;
       if (row < 0)
         row = 0;
       gutter_cols = host_service_local_gutter_cols(h, v);
@@ -4792,7 +4799,7 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       return 0;
     if (drag && want_view && want_view[0])
       return 0;
-    row = h->scroll_top + (by - h->content_top) / h->line_h;
+    row = h->scroll_top + (by - host_local_content_y0(h)) / h->line_h;
     if (row < 0)
       row = 0;
     gutter_cols = host_core_gutter_cols(h);
@@ -5565,8 +5572,9 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
           x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           x1 = h->margin_px +
                (int)llround((double)(p->x + p->cols) * h->cell_w);
-          content_y0 = h->content_top + p->y * h->line_h;
-          content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+          content_y0 = h->content_top + p->y * h->line_h +
+                       HOST_PANE_MODELINE_ROWS * h->line_h;
+          content_rows = host_pane_content_rows(p);
           if (x0 < 0)
             x0 = 0;
           if (x1 > W)
@@ -5597,7 +5605,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
       if (!handled_pane) {
         int x0 = h->margin_px;
         int x1 = W - h->margin_px;
-        int content_y0 = h->content_top;
+        int content_y0 = host_local_content_y0(h);
         int content_bottom = h->status_top;
         int content_rows = (content_bottom - content_y0) / row_h;
         int page_rows;
@@ -5646,8 +5654,9 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
           x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           x1 = h->margin_px +
                (int)llround((double)(p->x + p->cols) * h->cell_w);
-          content_y0 = h->content_top + p->y * h->line_h;
-          content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+          content_y0 = h->content_top + p->y * h->line_h +
+                       HOST_PANE_MODELINE_ROWS * h->line_h;
+          content_rows = host_pane_content_rows(p);
           if (x0 < 0)
             x0 = 0;
           if (x1 > W)
@@ -5678,7 +5687,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
       if (!handled_pane) {
         int x0 = h->margin_px;
         int x1 = W - h->margin_px;
-        int content_y0 = h->content_top;
+        int content_y0 = host_local_content_y0(h);
         int content_bottom = h->status_top;
         int content_rows = (content_bottom - content_y0) / row_h;
         int page_rows, body_y0, body_y1;
@@ -5750,11 +5759,11 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
           continue;
         ae = p->view ? service_view_find_entry(v, p->view) : NULL;
         has_tabs = 0;
-        content_rows = p->viewport_rows > 0 ? p->viewport_rows
-                                            : p->rows - (has_tabs ? 1 : 0);
+        (void)has_tabs;
+        content_rows = host_pane_content_rows(p);
         if (content_rows < 1)
           content_rows = 1;
-        content_y0 = y0 + (has_tabs ? h->line_h : 0);
+        content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
         {
           int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
           int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
@@ -5803,7 +5812,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
     {
       int x0 = h->margin_px;
       int x1 = W - h->margin_px;
-      int y0 = h->content_top;
+      int y0 = host_local_content_y0(h);
       int y1 = h->status_top;
       int total;
       int max_x;
@@ -5822,7 +5831,8 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
                     ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
       memset(&gv, 0, sizeof(gv));
       memset(&gh, 0, sizeof(gh));
-      has_v = host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows,
+      has_v = host_sb_v_geom(s, x0, y0, x1, y1, total,
+                             host_local_content_rows(h),
                              h->scroll_top, 0, 0, &gv);
       text_x1 = has_v ? x1 - SCROLLBAR_W_LOGICAL * s : x1;
       if (has_v &&
@@ -5841,7 +5851,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
   if (h->core && slice_current_index(h->core) >= 0) {
     int x0 = h->margin_px;
     int x1 = W - h->margin_px;
-    int y0 = h->content_top;
+    int y0 = host_local_content_y0(h);
     int y1 = h->status_top;
     int total = count_lines(slice_current_text(h->core),
                             strlen(slice_current_text(h->core)));
@@ -6931,12 +6941,13 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
   if (y1 > h->status_top)
     y1 = h->status_top;
   has_tabs = 0;
-  content_rows = p->viewport_rows > 0
-                     ? p->viewport_rows
-                     : p->rows - (has_tabs ? 1 : 0);
+  (void)has_tabs;
+  content_rows = host_pane_content_rows(p);
   if (content_rows < 1)
     content_rows = 1;
-  content_y0 = y0 + (has_tabs ? h->line_h : 0);
+  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  if (content_y0 > y1)
+    content_y0 = y1;
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
       p == host_confirm_pane(h)) {
     int shift = host_confirm_shift_rows(h, p);
@@ -7536,10 +7547,46 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       }
       if (p && by >= h->content_top && by < h->status_top) {
         int has_tabs = 0;
-        const ServiceViewEntry *tab_ae =
-            p->view ? service_view_find_entry(v, p->view) : NULL;
-        int pane_is_code = tab_ae && host_entry_is_code(tab_ae);
+        int content_start = p->y + HOST_PANE_MODELINE_ROWS;
 
+        (void)has_tabs;
+        if (cell_row < content_start) {
+          HostModeInfo ml_mi;
+          const ServiceViewEntry *ml_ae =
+              p->view ? service_view_find_entry(v, p->view) : NULL;
+          char ml_view[160] = "-";
+          int focused = p->id && v->active_pane &&
+                        strcmp(p->id, v->active_pane) == 0;
+
+          if (ml_ae) {
+            host_mode_info_for_entry(ml_ae, &ml_mi);
+            if (ml_ae->id)
+              log_escape_text(ml_ae->id, ml_view, sizeof(ml_view));
+          }
+          else if (p->view)
+            log_escape_text(p->view, ml_view, sizeof(ml_view));
+          else
+            memset(&ml_mi, 0, sizeof(ml_mi));
+          if (!focused && p->id && p->id[0]) {
+            char fields[256];
+
+            snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", p->id);
+            host_send_window_request(h, "focus", fields);
+            printf("info host_modeline_pointer action=focus pane=%s view=\"%s\" "
+                   "mode_key=%s source=pointer\n",
+                   p->id, ml_view,
+                   ml_mi.valid ? ml_mi.mode_key : "-");
+            fflush(stdout);
+          }
+          else {
+            printf("info host_modeline_pointer action=noop pane=%s view=\"%s\" "
+                   "mode_key=%s source=pointer\n",
+                   p->id ? p->id : "-", ml_view,
+                   ml_mi.valid ? ml_mi.mode_key : "-");
+            fflush(stdout);
+          }
+          return;
+        }
         if (p->id && v->active_pane && strcmp(p->id, v->active_pane) != 0) {
           char fields[256];
 
@@ -7558,7 +7605,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         if (p) {
           const ServiceViewEntry *ae = p->view
               ? service_view_find_entry(v, p->view) : NULL;
-          int content_start = p->y + (has_tabs ? 1 : 0);
+          content_start = p->y + HOST_PANE_MODELINE_ROWS;
 
           if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
             int row_offset = cell_row - content_start;
@@ -7673,7 +7720,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       return;
     }
     if (by >= h->content_top && by < h->status_top) {
-      int row = h->scroll_top + (by - h->content_top) / h->line_h;
+      int local_y0 = host_local_content_y0(h);
+      int row;
       const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
       int gutter_cols = h->svc ? host_service_local_gutter_cols(h, sv)
                                : host_core_gutter_cols(h);
@@ -7687,6 +7735,13 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
 
       if (bx < h->margin_px || bx >= h->width * s - h->margin_px)
         return;
+      if (by < local_y0) {
+        printf("info host_modeline_pointer action=noop pane=- view=- "
+               "mode_key=- source=pointer\n");
+        fflush(stdout);
+        return;
+      }
+      row = h->scroll_top + (by - local_y0) / h->line_h;
       if (gutter_cols > 0 && bx < gutter_right) {
         printf("info gutter_click surface=%s pane=- line=%d col=none "
                "action=none set_point=0\n",
@@ -7886,13 +7941,17 @@ static int host_cursor_desired_kind(Host *h) {
       }
       if (!p || by < h->content_top || by >= h->status_top)
         return HOST_CURSOR_KIND_DEFAULT;
+      if (cell_row < p->y + HOST_PANE_MODELINE_ROWS)
+        return p->id && p->id[0] ? HOST_CURSOR_KIND_POINTER
+                                  : HOST_CURSOR_KIND_DEFAULT;
       {
         int has_tabs = 0;
         const ServiceViewEntry *ae;
 
+        (void)has_tabs;
         ae = p->view ? service_view_find_entry(v, p->view) : NULL;
         if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
-          int content_start = p->y + (has_tabs ? 1 : 0);
+          int content_start = p->y + HOST_PANE_MODELINE_ROWS;
           int row_offset = cell_row - content_start;
           int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           int text_x0 = x0 + 4 * s;
@@ -7943,7 +8002,7 @@ static int host_cursor_desired_kind(Host *h) {
                      ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_processes(ae)) {
-          int content_start = p->y + (has_tabs ? 1 : 0);
+          int content_start = p->y + HOST_PANE_MODELINE_ROWS;
           int row = cell_row - content_start;
 
           if (row >= 1 && ae->processes.n_rows > 0)

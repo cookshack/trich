@@ -2540,6 +2540,287 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
 }
 
 
+int host_mode_info_for_service_pane(const ServiceView *v,
+                                          const ServicePane *p,
+                                          HostModeInfo *mi,
+                                          int *out_focused) {
+  const ServiceViewEntry *e;
+
+  if (out_focused)
+    *out_focused = 0;
+  if (mi)
+    memset(mi, 0, sizeof(*mi));
+  if (!v || !p)
+    return 0;
+  if (out_focused)
+    *out_focused = p->id && v->active_pane &&
+                   strcmp(p->id, v->active_pane) == 0 ? 1 : 0;
+  e = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (e) {
+    host_mode_info_for_entry(e, mi);
+    return mi && mi->valid ? 1 : 0;
+  }
+  if (v->n_panes == 0 && v->has_buffer) {
+    host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+                          "editable", v->modified ? 1 : 0, mi);
+    return mi && mi->valid ? 1 : 0;
+  }
+  return 0;
+}
+
+
+/* Bounded UTF-8-safe, control-free modeline text (mode name + buffer title/
+ * name) so narrow panes truncate cleanly and logs/PPM never carry controls. */
+static void host_modeline_append_text(char *out, size_t cap, size_t *used,
+                                      const char *src, size_t max_bytes) {
+  const unsigned char *p = (const unsigned char *)(src ? src : "");
+
+  if (!out || !used || cap == 0)
+    return;
+  while (*p && *used + 1 < cap && *used < max_bytes) {
+    unsigned char c = *p;
+    size_t seq = 1;
+    size_t i;
+
+    if (c < 0x20 || c == 0x7f) {
+      p++;
+      continue;
+    }
+    if ((c & 0xe0) == 0xc0)
+      seq = 2;
+    else if ((c & 0xf0) == 0xe0)
+      seq = 3;
+    else if ((c & 0xf8) == 0xf0)
+      seq = 4;
+    if (*used + seq >= cap || *used + seq > max_bytes)
+      break;
+    for (i = 1; i < seq; i++) {
+      if ((p[i] & 0xc0) != 0x80) {
+        seq = 1;
+        break;
+      }
+    }
+    if (seq == 1 && c >= 0x80) {
+      p++;
+      continue;
+    }
+    if (seq > 1 && p[seq] == 0)
+      break;
+    memcpy(out + *used, p, seq);
+    *used += seq;
+    p += seq;
+  }
+  out[*used] = '\0';
+}
+
+
+void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
+                         size_t cap) {
+  size_t used = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!mi || !mi->valid)
+    return;
+  if (mi->mode_name[0]) {
+    size_t n = strlen(mi->mode_name);
+
+    if (n > 32)
+      n = 32;
+    if (n + 1 >= cap)
+      n = cap - 1;
+    memcpy(out, mi->mode_name, n);
+    out[n] = '\0';
+    used = n;
+  }
+  if (name && name[0]) {
+    if (used + 2 < cap) {
+      memcpy(out + used, "  ", 2);
+      used += 2;
+      out[used] = '\0';
+    }
+    if (used + 1 < cap)
+      host_modeline_append_text(out, cap, &used, name, 200);
+  }
+}
+
+
+int host_pane_modeline_geom(const Host *h, const ServiceView *v,
+                            const ServicePane *p, int pane_x0, int pane_y0,
+                            int pane_x1, int pane_y1,
+                            HostModelineGeom *g) {
+  int s;
+  int line_h;
+  int slot;
+  int left;
+  int icon_size;
+  int row_h;
+  int sep;
+  int i;
+
+  if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  if (pane_x0 > pane_x1)
+    pane_x0 = pane_x1;
+  if (pane_y0 > pane_y1)
+    pane_y0 = pane_y1;
+  if (pane_x0 < 0)
+    pane_x0 = 0;
+  if (pane_y0 < 0)
+    pane_y0 = 0;
+  row_h = pane_y1 - pane_y0;
+  if (row_h < 1)
+    return 0;
+  line_h = h->line_h;
+  if (pane_y0 + line_h < pane_y1)
+    pane_y1 = pane_y0 + line_h;
+  else
+    line_h = pane_y1 - pane_y0;
+  if (pane_x1 <= pane_x0 || pane_y1 <= pane_y0 || line_h < 2 * 1)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  slot = host_modified_slot_px(h);
+  if (slot < 2 * s)
+    slot = (int)llround((double)HOST_ML_ICON_COLS * h->cell_w);
+  if (slot < 1)
+    slot = 1;
+  memset(g, 0, sizeof(*g));
+  g->pane_x0 = pane_x0;
+  g->pane_y0 = pane_y0;
+  g->pane_x1 = pane_x1;
+  g->pane_y1 = pane_y1;
+  g->row_y0 = pane_y0;
+  g->row_y1 = pane_y1;
+  g->slot_px = slot;
+  if (v) {
+    for (i = 0; i < v->n_panes; i++) {
+      if (&v->panes[i] == p) {
+        g->pane_index = i;
+        break;
+      }
+    }
+  }
+  left = pane_x0 + 4 * s;
+  sep = s > 0 ? s : 1;
+  icon_size = h->line_h - 6 * s;
+  if (icon_size < 6)
+    icon_size = 6;
+  if (icon_size > line_h - 2 * sep)
+    icon_size = line_h - 2 * sep;
+  if (icon_size < 1)
+    icon_size = 1;
+  g->icon_w = left + slot <= pane_x1 ? icon_size : 0;
+  g->icon_h = g->icon_w > 0 && icon_size <= pane_y1 - pane_y0 ? icon_size : 0;
+  if (g->icon_h <= 0)
+    g->icon_w = 0;
+  if (g->icon_w > 0) {
+    g->icon_x = left + (slot - icon_size) / 2;
+    if (g->icon_x < pane_x0)
+      g->icon_x = pane_x0;
+    if (g->icon_x + g->icon_w > pane_x1)
+      g->icon_w = pane_x1 - g->icon_x;
+    g->icon_y = pane_y0 + (line_h - icon_size) / 2;
+  }
+  else {
+    g->icon_x = pane_x1;
+    g->icon_y = pane_y0;
+  }
+  g->save_x = left + slot;
+  g->save_w = g->save_x + slot <= pane_x1 ? g->icon_w : 0;
+  g->save_h = g->save_w > 0 ? g->icon_h : 0;
+  if (g->save_w > 0) {
+    g->save_x = left + slot + (slot - icon_size) / 2;
+    g->save_y = g->icon_y;
+  }
+  else {
+    g->save_x = pane_x1;
+    g->save_y = pane_y0;
+  }
+  g->text_x = left + 2 * slot + 2 * s;
+  if (g->text_x > pane_x1)
+    g->text_x = pane_x1;
+  g->text_x1 = pane_x1 - 2 * s;
+  if (g->text_x1 < g->text_x)
+    g->text_x1 = g->text_x;
+  g->clickable = p->id && p->id[0] ? 1 : 0;
+  return 1;
+}
+
+
+int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
+  int s;
+  int W;
+  int x0;
+  int x1;
+  ServicePane synth;
+
+  if (!h || !g || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  x0 = h->margin_px;
+  x1 = W - h->margin_px;
+  if (x1 > W)
+    x1 = W;
+  memset(&synth, 0, sizeof(synth));
+  synth.x = 0;
+  synth.y = 0;
+  synth.cols = h->vis_cols > 0 ? h->vis_cols : 80;
+  synth.rows = 1;
+  if (!host_pane_modeline_geom(h, NULL, &synth, x0, h->content_top, x1,
+                               h->status_top, g))
+    return 0;
+  g->clickable = 0;
+  g->pane_index = -1;
+  return 1;
+}
+
+
+void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
+                            const HostModelineGeom *g, int focused,
+                            const char *label) {
+  const HostPalette *pal;
+  int s;
+  HostColor fg;
+  HostColor icon_color;
+  HostColor bg;
+  int shadow;
+
+  if (!h || !b || !g || g->row_y1 <= g->row_y0 || g->pane_x1 <= g->pane_x0)
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  bg = pal->status_bg;
+  buf_fill_color(b, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1, bg);
+  if (g->row_y1 - s >= g->row_y0)
+    buf_fill_color(b, g->pane_x0, g->row_y1 - s, g->pane_x1, g->row_y1,
+                   focused ? pal->pane_focus_border : pal->status_border);
+  fg = focused ? pal->text_emph : pal->text_primary;
+  icon_color = focused ? pal->text_emph : pal->text_primary;
+  if (mi && mi->valid) {
+    if (g->icon_w >= 6 && g->icon_h >= 6)
+      host_draw_mode_icon(h, b, mi->icon_kind, mi->icon_name,
+                          mi->badge[0] ? mi->badge : NULL, g->icon_x,
+                          g->icon_y, g->icon_w, s, icon_color, g->pane_x0,
+                          g->row_y0, g->pane_x1, g->row_y1);
+    if (mi->modified && g->save_w >= 6 && g->save_h >= 6)
+      host_draw_save_icon(b, g->save_x, g->save_y, g->save_w, s,
+                          pal->text_emph, g->pane_x0, g->row_y0,
+                          g->pane_x1, g->row_y1);
+  }
+  if (label && label[0] && g->text_x1 > g->text_x) {
+    double baseline = (double)g->row_y0 + (double)h->ascent_px;
+
+    shadow = g->row_y0 + h->line_h;
+    if (shadow > g->row_y1)
+      shadow = g->row_y1;
+    draw_text_run(h, b, label, strlen(label), (double)g->text_x, baseline,
+                  g->text_x, g->row_y0, g->text_x1, shadow, fg, 0);
+  }
+}
+
+
 static const char *host_mode_icon_kind_name(int kind) {
   switch (kind) {
   case HOST_MODE_ICON_TEXT:
@@ -7100,21 +7381,25 @@ void update_scroll(Host *h) {
       return;
     }
     line = v->point_line;
-    if (line < h->scroll_top)
-      h->scroll_top = line;
-    if (h->vis_rows > 0 && line >= h->scroll_top + h->vis_rows)
-      h->scroll_top = line - h->vis_rows + 1;
-    if (h->scroll_top < 0)
-      h->scroll_top = 0;
-    if (h->windowed_on) {
-      const ServiceViewEntry *ae = service_active_entry(v);
+    {
+      int local_rows = host_local_content_rows(h);
 
-      lines = ae ? service_entry_line_count(ae) : 1;
+      if (line < h->scroll_top)
+        h->scroll_top = line;
+      if (local_rows > 0 && line >= h->scroll_top + local_rows)
+        h->scroll_top = line - local_rows + 1;
+      if (h->scroll_top < 0)
+        h->scroll_top = 0;
+      if (h->windowed_on) {
+        const ServiceViewEntry *ae = service_active_entry(v);
+
+        lines = ae ? service_entry_line_count(ae) : 1;
+      }
+      else
+        lines = v->has_buffer && v->buffer_text
+                    ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+      max_scroll = lines > local_rows ? lines - local_rows : 0;
     }
-    else
-      lines = v->has_buffer && v->buffer_text
-                  ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
-    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
     if (h->scroll_top > max_scroll)
       h->scroll_top = max_scroll;
     max_x = host_service_local_max_scroll_x(h, v);
@@ -7231,7 +7516,11 @@ int host_scroll_by(Host *h, int delta) {
     else
       lines = v->has_buffer && v->buffer_text
                   ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
-    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    {
+      int local_rows = host_local_content_rows(h);
+
+      max_scroll = lines > local_rows ? lines - local_rows : 0;
+    }
     before = h->scroll_top;
     h->scroll_top += delta;
     if (h->scroll_top < 0)
@@ -7318,13 +7607,13 @@ int host_service_edit_point_state(Host *h, const ServiceView *v,
     if (!host_entry_is_editable(ae))
       return 0;
     rows = (v->n_panes > 0 && p) ? host_pane_content_rows(p)
-                                 : (h->vis_rows > 0 ? h->vis_rows : 1);
+                                 : host_local_content_rows(h);
     lines = service_entry_line_count(ae);
     if (ae->has_buffer_text && ae->text)
       text = ae->text;
   }
   else if (v->n_panes == 0 && v->has_buffer) {
-    rows = h->vis_rows > 0 ? h->vis_rows : 1;
+    rows = host_local_content_rows(h);
     if (v->has_buffer_text && v->buffer_text)
       text = v->buffer_text;
   }
@@ -7373,7 +7662,7 @@ static HostPageTarget host_page_target_build(Host *h, int dir) {
   int rows;
 
   memset(&pt, 0, sizeof(pt));
-  rows = h && h->vis_rows > 0 ? h->vis_rows : 1;
+  rows = h ? host_local_content_rows(h) : 1;
   pt.rows = rows;
   pt.page = rows > 1 ? rows - 1 : 1;
   pt.has_offset = 0;
@@ -7525,7 +7814,9 @@ int host_scroll_page_dir(Host *h, int dir, const char *source,
   if (!h || dir == 0)
     return 0;
   pt = host_page_target_build(h, dir);
-  page = pt.editable ? pt.page : (h->vis_rows > 1 ? h->vis_rows - 1 : 1);
+  page = pt.editable ? pt.page
+                     : (host_local_content_rows(h) > 1
+                            ? host_local_content_rows(h) - 1 : 1);
   if (page < 1)
     page = 1;
   h->axis_pending_dy = 0;
@@ -7617,7 +7908,7 @@ HostCmdResult host_recenter_action(Host *h, const char *source,
       int pane_first = (v->n_panes > 0 && p) ? p->first_line : h->scroll_top;
       int pane_rows = (v->n_panes > 0 && p)
                           ? host_pane_content_rows(p)
-                          : (h->vis_rows > 0 ? h->vis_rows : 0);
+                          : host_local_content_rows(h);
 
       printf("info host_recenter source=%s seq=%s mode=%s editable=0 line=-1 "
              "rows=%d old_first=%d first=%d moved=0 result=noop "
@@ -7752,7 +8043,8 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
       y0 = h->content_top;
     if (y1 > h->status_top)
       y1 = h->status_top;
-    y_start = y0 + (has_tabs ? h->line_h : 0) + shift * h->line_h;
+    (void)has_tabs;
+    y_start = y0 + HOST_PANE_MODELINE_ROWS * h->line_h + shift * h->line_h;
     avail = (y1 - y_start) / h->line_h;
     if (avail < 1)
       avail = 1;
@@ -8717,6 +9009,11 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int is_dir = 0;
     int body_y0;
     char pane_key[96];
+    HostModeInfo ml_mi;
+    HostModelineGeom ml_g;
+    char ml_label[256];
+    int ml_ok;
+    int ml_label_ok;
 
     if (p->cols <= 0 || p->rows <= 0)
       continue;
@@ -8735,11 +9032,27 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (x1 <= x0 || y1 <= y0)
       continue;
     ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+    focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
     has_tabs = 0;
-    content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows - (has_tabs ? 1 : 0);
+    content_rows = host_pane_render_rows(h, p);
+    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    if (content_y0 > y1)
+      content_y0 = y1;
+    ml_ok = host_mode_info_for_service_pane(v, p, &ml_mi, NULL);
+    ml_label_ok = ml_ok &&
+        host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml_g);
+    if (ml_label_ok) {
+      const char *nm = ae && ae->buffer_name && ae->buffer_name[0]
+                           ? ae->buffer_name
+                           : (ae && ae->title && ae->title[0]
+                                  ? ae->title
+                                  : (v->buffer_name ? v->buffer_name : ""));
+
+      host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+      host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label);
+    }
     if (content_rows < 1)
-      content_rows = 1;
-    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+      continue;
     is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
         p == host_confirm_pane(h)) {
@@ -8763,7 +9076,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     content_bottom = body_y0 + content_rows * h->line_h;
     if (content_bottom > y1)
       content_bottom = y1;
-    focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
     scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
@@ -10384,12 +10696,141 @@ static void draw_search_overlay(Host *h, ShmBuffer *b) {
 
 
 int host_modeline_icon_hit(Host *h, double lx, double ly) {
-  /* Top-bar status text starts at the left margin again: there is no
-   * clickable mode-modeline icon slot to intercept pointer clicks/cursors. */
-  (void)h;
-  (void)lx;
-  (void)ly;
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int W;
+  int i;
+
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    HostModelineGeom g;
+    int x0, y0, x1, y1;
+
+    if (!p->id || !p->id[0] || p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+      continue;
+    if (by < g.row_y0 || by >= g.row_y1)
+      continue;
+    if (g.icon_w > 0 && bx >= g.icon_x &&
+        bx < g.icon_x + g.icon_w)
+      return 1;
+    if (g.save_w > 0 && bx >= g.save_x &&
+        bx < g.save_x + g.save_w)
+      return 1;
+  }
   return 0;
+}
+
+
+/* Find the pane whose per-buffer modeline row contains the pointer; returns
+ * pane index in *out_index (or -1). Used by click targeting/focus. */
+int host_modeline_pane_at(const Host *h, double lx, double ly,
+                          int *out_index) {
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int W;
+  int i;
+
+  if (out_index)
+    *out_index = -1;
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    HostModelineGeom g;
+    int x0, y0, x1, y1;
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+      continue;
+    if (bx >= x0 && bx < x1 && by >= g.row_y0 && by < g.row_y1) {
+      if (out_index)
+        *out_index = i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+
+static void host_log_modeline_line(const char *surface,
+                                   const char *pane, const char *view_esc,
+                                   const HostModeInfo *mi, int modified,
+                                   const HostModelineGeom *g, int focused,
+                                   int clickable) {
+  if (!mi || !mi->valid) {
+    printf("info host_modeline surface=%s pane=%s view=- mode_key=- "
+           "mode_name=- lang=- icon=blank icon_kind=none modified=0 "
+           "clickable=0 icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 "
+           "save_x=0 save_y=0 save_w=0 save_h=0 pane_x=0 pane_y=0 pane_w=0 "
+           "pane_h=0 row_y=0 row_h=0 focused=%d source=modeline\n",
+           surface ? surface : "", pane && pane[0] ? pane : "-", focused);
+    fflush(stdout);
+    return;
+  }
+  printf("info host_modeline surface=%s pane=%s view=\"%s\" mode_key=%s "
+         "mode_name=%s lang=%s icon=%s icon_kind=%s modified=%d clickable=%d "
+         "icon_x=%d icon_y=%d icon_w=%d icon_h=%d slot=%d save_x=%d "
+         "save_y=%d save_w=%d save_h=%d pane_x=%d pane_y=%d pane_w=%d "
+         "pane_h=%d row_y=%d row_h=%d focused=%d source=modeline\n",
+         mi->surface, pane && pane[0] ? pane : "-", view_esc ? view_esc : "-",
+         mi->mode_key, mi->mode_name, mi->lang[0] ? mi->lang : "-",
+         mi->icon_name, host_mode_icon_kind_name(mi->icon_kind), modified,
+         clickable, g ? g->icon_x : 0, g ? g->icon_y : 0,
+         g ? g->icon_w : 0, g ? g->icon_h : 0, g ? g->slot_px : 0,
+         g ? g->save_x : 0, g ? g->save_y : 0, g ? g->save_w : 0,
+         g ? g->save_h : 0, g ? g->pane_x0 : 0, g ? g->pane_y0 : 0,
+         g ? g->pane_x1 - g->pane_x0 : 0, g ? g->pane_y1 - g->pane_y0 : 0,
+         g ? g->row_y0 : 0, g ? g->row_y1 - g->row_y0 : 0, focused);
+  fflush(stdout);
 }
 
 
@@ -10397,44 +10838,109 @@ static void host_log_modeline(Host *h) {
   HostModeInfo mi;
   const ServiceViewEntry *e = NULL;
   const ServicePane *p = NULL;
-  char vbuf[160] = "-";
-  char pane[96] = "-";
+  char vbuf[160];
+  char pane[96];
+  int s;
+  int W;
+  int H;
 
   if (!h)
     return;
-  if (!host_mode_info_current(h, &mi, &e, &p)) {
-    if (!h->svc && !h->core)
-      return;
-    printf("info host_modeline surface=%s pane=- view=- mode_key=- "
-           "mode_name=- lang=- icon=blank icon_kind=none modified=0 "
-           "clickable=0 icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 "
-           "source=status\n",
-           h->svc ? "service" : "core");
-    fflush(stdout);
-    return;
-  }
-  if (e && e->id)
-    log_escape_text(e->id, vbuf, sizeof(vbuf));
-  else if (mi.surface[0] && strcmp(mi.surface, "core") == 0) {
-    const char *name = h->core ? slice_current_name(h->core) : "";
-
-    log_escape_text(name ? name : "", vbuf, sizeof(vbuf));
-  }
-  else if (h->svc) {
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  H = h->height * s;
+  if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
 
-    if (v && v->n_panes == 0 && v->buffer_name)
-      log_escape_text(v->buffer_name, vbuf, sizeof(vbuf));
+    if (v && v->n_panes > 0) {
+      int i;
+
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+        const ServiceViewEntry *qe = q->view
+            ? service_view_find_entry(v, q->view) : NULL;
+        HostModelineGeom g;
+        int x0, y0, x1, y1;
+        int focused = 0;
+        int ok;
+
+        vbuf[0] = '\0';
+        pane[0] = '\0';
+        if (qe && qe->id)
+          log_escape_text(qe->id, vbuf, sizeof(vbuf));
+        else if (q->view)
+          log_escape_text(q->view, vbuf, sizeof(vbuf));
+        if (q->id)
+          log_escape_text(q->id, pane, sizeof(pane));
+        x0 = h->margin_px + (int)llround((double)q->x * h->cell_w);
+        x1 = h->margin_px +
+             (int)llround((double)(q->x + q->cols) * h->cell_w);
+        y0 = h->content_top + q->y * h->line_h;
+        y1 = h->content_top + (q->y + q->rows) * h->line_h;
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        memset(&g, 0, sizeof(g));
+        ok = (q->cols > 0 && q->rows > 0 && x1 > x0 && y1 > y0) &&
+             host_pane_modeline_geom(h, v, q, x0, y0, x1, y1, &g);
+        ok = ok && host_mode_info_for_service_pane(v, q, &mi, &focused);
+        if (!ok) {
+          memset(&mi, 0, sizeof(mi));
+          focused = q->id && v->active_pane &&
+                    strcmp(q->id, v->active_pane) == 0;
+        }
+        host_log_modeline_line("service", pane, vbuf[0] ? vbuf : "-",
+                               &mi, ok ? mi.modified : 0,
+                               ok ? &g : NULL, focused,
+                               ok ? g.clickable : 0);
+      }
+      return;
+    }
+    if (v && v->n_panes == 0 && v->has_buffer) {
+      HostModelineGeom g;
+      int have_g;
+
+      memset(&mi, 0, sizeof(mi));
+      host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+                            "service", v->modified ? 1 : 0, &mi);
+      vbuf[0] = '\0';
+      if (v->buffer_name)
+        log_escape_text(v->buffer_name, vbuf, sizeof(vbuf));
+      memset(&g, 0, sizeof(g));
+      have_g = host_core_modeline_geom(h, &g);
+      host_log_modeline_line("service", "-", vbuf[0] ? vbuf : "-", &mi,
+                             mi.modified, have_g ? &g : NULL, 1,
+                             have_g ? g.clickable : 0);
+      return;
+    }
+    host_log_modeline_line("service", "-", "-", NULL, 0, NULL, 0, 0);
+    return;
   }
-  if (p && p->id)
-    log_escape_text(p->id, pane, sizeof(pane));
-  printf("info host_modeline surface=%s pane=%s view=\"%s\" mode_key=%s "
-         "mode_name=%s lang=%s icon=%s icon_kind=%s modified=%d clickable=0 "
-         "icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status\n",
-         mi.surface, pane, vbuf, mi.mode_key, mi.mode_name,
-         mi.lang[0] ? mi.lang : "-", mi.icon_name,
-         host_mode_icon_kind_name(mi.icon_kind), mi.modified);
-  fflush(stdout);
+  if (h->core && host_mode_info_current(h, &mi, &e, &p)) {
+    HostModelineGeom g;
+    int have_g;
+
+    vbuf[0] = '\0';
+    {
+      const char *name = slice_current_name(h->core);
+
+      log_escape_text(name ? name : "", vbuf, sizeof(vbuf));
+    }
+    memset(&g, 0, sizeof(g));
+    have_g = host_core_modeline_geom(h, &g);
+    host_log_modeline_line("core", "-", vbuf[0] ? vbuf : "-", &mi,
+                           mi.modified, have_g ? &g : NULL, 1,
+                           have_g ? g.clickable : 0);
+    return;
+  }
+  if (!h->core)
+    return;
+  host_log_modeline_line("core", "-", "-", NULL, 0, NULL, 0, 0);
 }
 
 
@@ -10596,13 +11102,26 @@ uint64_t host_view_visual_hash(const Host *h) {
     const ServicePane *p = &v->panes[i];
     const ServiceViewEntry *ae = p->view
         ? service_view_find_entry(v, p->view) : NULL;
-    int has_tabs = 0;
-    int content_rows = p->viewport_rows > 0 ? p->viewport_rows
-                                            : p->rows - (has_tabs ? 1 : 0);
+    HostModeInfo pmi;
+    int pfocused = 0;
+    int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, &pfocused);
+    int content_rows = host_pane_content_rows(p);
     int t;
 
     if (content_rows < 1)
       content_rows = 1;
+    ph = host_visual_hash_i64(ph, pml_ok);
+    if (pml_ok) {
+      ph = host_visual_hash_str(ph, pmi.surface);
+      ph = host_visual_hash_str(ph, pmi.mode_key);
+      ph = host_visual_hash_str(ph, pmi.mode_name);
+      ph = host_visual_hash_str(ph, pmi.lang);
+      ph = host_visual_hash_str(ph, pmi.icon_name);
+      ph = host_visual_hash_i64(ph, pmi.icon_kind);
+      ph = host_visual_hash_i64(ph, pmi.modified);
+    }
+    ph = host_visual_hash_i64(ph, pfocused);
+    ph = host_visual_hash_i64(ph, HOST_PANE_MODELINE_ROWS);
     ph = host_visual_hash_str(ph, p->id);
     ph = host_visual_hash_i64(ph, p->x);
     ph = host_visual_hash_i64(ph, p->y);
@@ -10978,11 +11497,10 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       continue;
     ae = p->view ? service_view_find_entry(v, p->view) : NULL;
     has_tabs = 0;
-    content_rows = p->viewport_rows > 0 ? p->viewport_rows
-                                        : p->rows - (has_tabs ? 1 : 0);
+    content_rows = host_pane_content_rows(p);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
     is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     body_y0 = content_y0 + (is_dir ? row_h : 0);
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
@@ -11048,6 +11566,40 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, content_y0);
     pbase = host_visual_hash_i64(pbase, content_rows);
     pbase = host_visual_hash_i64(pbase, has_tabs);
+    pbase = host_visual_hash_i64(pbase, HOST_PANE_MODELINE_ROWS);
+    {
+      HostModeInfo pmi;
+      int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, NULL);
+      HostModelineGeom pml_g;
+      int pml_geom = host_pane_modeline_geom(h, v, p, x0, y0, x1, y1,
+                                            &pml_g);
+
+      pbase = host_visual_hash_i64(pbase, pml_ok);
+      pbase = host_visual_hash_i64(pbase, pml_geom);
+      if (pml_ok) {
+        pbase = host_visual_hash_str(pbase, pmi.surface);
+        pbase = host_visual_hash_str(pbase, pmi.mode_key);
+        pbase = host_visual_hash_str(pbase, pmi.mode_name);
+        pbase = host_visual_hash_str(pbase, pmi.lang);
+        pbase = host_visual_hash_str(pbase, pmi.icon_name);
+        pbase = host_visual_hash_str(pbase, pmi.badge);
+        pbase = host_visual_hash_i64(pbase, pmi.icon_kind);
+        pbase = host_visual_hash_i64(pbase, pmi.modified);
+      }
+      if (pml_geom) {
+        pbase = host_visual_hash_i64(pbase, pml_g.row_y0);
+        pbase = host_visual_hash_i64(pbase, pml_g.row_y1);
+        pbase = host_visual_hash_i64(pbase, pml_g.icon_x);
+        pbase = host_visual_hash_i64(pbase, pml_g.icon_y);
+        pbase = host_visual_hash_i64(pbase, pml_g.icon_w);
+        pbase = host_visual_hash_i64(pbase, pml_g.icon_h);
+        pbase = host_visual_hash_i64(pbase, pml_g.save_x);
+        pbase = host_visual_hash_i64(pbase, pml_g.save_y);
+        pbase = host_visual_hash_i64(pbase, pml_g.save_w);
+        pbase = host_visual_hash_i64(pbase, pml_g.save_h);
+        pbase = host_visual_hash_i64(pbase, pml_g.clickable);
+      }
+    }
     pbase = host_visual_hash_i64(pbase, editable_gutter);
     pbase = host_visual_hash_i64(pbase, gutter_left);
     pbase = host_visual_hash_i64(pbase, gutter_right);
@@ -11111,7 +11663,24 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       int py = g * row_h;
       uint64_t rh = pbase;
 
-      if (is_dir && py == content_y0) {
+      if (py == y0) {
+        HostModeInfo pmi;
+        int pml_ok = host_mode_info_for_service_pane(v, p, &pmi, NULL);
+
+        rh = host_visual_hash_i64(rh, 4);
+        rh = host_visual_hash_i64(rh, pml_ok);
+        if (pml_ok) {
+          rh = host_visual_hash_str(rh, pmi.mode_key);
+          rh = host_visual_hash_str(rh, pmi.mode_name);
+          rh = host_visual_hash_str(rh, pmi.lang);
+          rh = host_visual_hash_str(rh, pmi.icon_name);
+          rh = host_visual_hash_str(rh, pmi.badge);
+          rh = host_visual_hash_i64(rh, pmi.icon_kind);
+          rh = host_visual_hash_i64(rh, pmi.modified);
+        }
+        rh = host_visual_hash_i64(rh, focused);
+      }
+      else if (is_dir && py == content_y0) {
         HostDirHeaderGeom hg;
         int hi;
 
@@ -11704,7 +12273,28 @@ void render_buffer(Host *h, ShmBuffer *b) {
     int saved_content_top = h->content_top;
     int saved_vis_rows = h->vis_rows;
     int shift_rows = 0;
+    HostModeInfo ml_mi;
+    HostModelineGeom ml_g;
+    char ml_label[256];
+    const char *ml_name = "";
 
+    if (host_mode_info_current(h, &ml_mi, NULL, NULL) &&
+        host_core_modeline_geom(h, &ml_g)) {
+      if (h->svc) {
+        const ServiceView *lv = service_client_view(h->svc);
+
+        ml_name = lv && lv->buffer_name ? lv->buffer_name : "";
+      }
+      else if (h->core)
+        ml_name = slice_current_name(h->core);
+      host_modeline_label(&ml_mi, ml_name, ml_label, sizeof(ml_label));
+      host_draw_modeline_row(h, cb, &ml_mi, &ml_g, 1, ml_label);
+    }
+    h->content_top += HOST_PANE_MODELINE_ROWS * h->line_h;
+    if (h->content_top > h->status_top)
+      h->content_top = h->status_top;
+    if (h->svc && h->vis_rows > 1)
+      h->vis_rows -= 1;
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
       shift_rows = host_confirm_shift_rows(h, NULL);
     else if (host_prompt_inline_goto_line(h))
@@ -11720,8 +12310,6 @@ void render_buffer(Host *h, ShmBuffer *b) {
     }
     draw_buffer_rows(h, cb);
     draw_cursor(h, cb);
-    h->content_top = saved_content_top;
-    h->vis_rows = saved_vis_rows;
     if (host_describe_active(h))
       host_describe_draw_core(h, cb);
     if (host_about_active(h))
@@ -11776,6 +12364,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
       host_vc_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows, 0,
                         1);
     }
+    h->content_top = saved_content_top;
+    h->vis_rows = saved_vis_rows;
   }
   host_assist_draw(h, cb);
   if (host_prompt_inline_goto_line(h))

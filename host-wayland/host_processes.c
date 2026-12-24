@@ -1679,7 +1679,7 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
   if (h->proc_detail_open || h->proc_log_open)
     return 0;
   pr = &ae->processes;
-  content_start = p->y;
+  content_start = p->y + HOST_PANE_MODELINE_ROWS;
   table_row = cell_row - content_start;
   if (table_row < 0)
     return 0;

@@ -487,11 +487,11 @@ int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
     int py0 = h->content_top + p->y * h->line_h;
     int py1 = h->content_top + (p->y + p->rows) * h->line_h;
     int has_tabs = 0;
-    int content_rows = p->viewport_rows > 0
-                           ? p->viewport_rows : p->rows;
+    int content_rows = host_pane_content_rows(p);
     int content_y0;
     int content_bottom;
 
+    (void)has_tabs;
     if (px0 < 0)
       px0 = 0;
     if (px1 > win_w)
@@ -502,7 +502,7 @@ int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
       py1 = h->status_top;
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = py0 + (has_tabs ? h->line_h : 0);
+    content_y0 = py0 + HOST_PANE_MODELINE_ROWS * h->line_h;
     content_bottom = content_y0 + content_rows * h->line_h;
     if (content_bottom > py1)
       content_bottom = py1;
@@ -519,7 +519,7 @@ int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
   }
   g->x0 = h->margin_px;
   g->x1 = win_w - h->margin_px;
-  g->y0 = h->content_top;
+  g->y0 = host_local_content_y0(h);
   g->y1 = h->status_top;
   if (g->x0 < 0)
     g->x0 = 0;
@@ -1073,7 +1073,7 @@ int host_open_describe_key(Host *h) {
 }
 
 
-int host_pane_content_rows(const ServicePane *p) {
+int host_pane_base_rows(const ServicePane *p) {
   int rows;
 
   if (!p)
@@ -1082,6 +1082,68 @@ int host_pane_content_rows(const ServicePane *p) {
   if (rows < 1)
     rows = 1;
   return rows;
+}
+
+
+/* Content rows below the pane's own top modeline row (host geometry; service
+ * pane rect rows/viewport_rows keep their wire meaning). */
+int host_pane_content_rows(const ServicePane *p) {
+  int rows = host_pane_base_rows(p) - HOST_PANE_MODELINE_ROWS;
+
+  return rows > 0 ? rows : 1;
+}
+
+
+/* Rows actually available to render below the modeline inside the clipped pane
+ * rect; zero for tiny one-row panes so the modeline is still visible without
+ * overlapping content. */
+int host_pane_render_rows(const Host *h, const ServicePane *p) {
+  int rows;
+  int avail;
+
+  if (!p || (h && h->line_h <= 0))
+    return 0;
+  rows = host_pane_base_rows(p) - HOST_PANE_MODELINE_ROWS;
+  avail = p->rows - HOST_PANE_MODELINE_ROWS;
+  if (avail < 0)
+    avail = 0;
+  if (rows > avail)
+    rows = avail;
+  return rows > 0 ? rows : 0;
+}
+
+
+int host_local_content_rows(const Host *h) {
+  int rows = h && h->vis_rows > 0 ? h->vis_rows : 1;
+
+  if (h && h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes == 0 && rows > HOST_PANE_MODELINE_ROWS)
+      rows -= HOST_PANE_MODELINE_ROWS;
+  }
+  return rows > 0 ? rows : 1;
+}
+
+
+int host_local_content_y0(const Host *h) {
+  if (!h)
+    return 0;
+  return h->content_top + HOST_PANE_MODELINE_ROWS * h->line_h;
+}
+
+
+int host_pane_modeline_y0(const Host *h, const ServicePane *p) {
+  int y;
+
+  if (!h)
+    return 0;
+  if (!p)
+    return h->content_top;
+  y = h->content_top + p->y * h->line_h;
+  if (y < h->content_top)
+    y = h->content_top;
+  return y;
 }
 
 
@@ -1562,7 +1624,11 @@ static int host_scroll_to_edge(Host *h, int end) {
     else
       lines = v->has_buffer && v->buffer_text
                   ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
-    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    {
+      int local_rows = host_local_content_rows(h);
+
+      max_scroll = lines > local_rows ? lines - local_rows : 0;
+    }
     h->scroll_top = end ? max_scroll : 0;
     h->redraw_needed = 1;
     return 1;
@@ -2520,7 +2586,8 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
       strcmp(tok, "C-v") == 0 || strcmp(tok, "Page_Up") == 0 ||
       strcmp(tok, "PageUp") == 0 || strcmp(tok, "A-v") == 0) {
     const ServicePane *p = host_pane_for_entry(service_client_view(h->svc), e);
-    int rows = p ? host_pane_content_rows(p) : h->vis_rows;
+    int rows = p ? host_pane_content_rows(p)
+                 : host_local_content_rows(h);
     int page = rows > 1 ? rows - 1 : 1;
     int down = strcmp(tok, "Page_Down") == 0 ||
                strcmp(tok, "PageDown") == 0 || strcmp(tok, "C-v") == 0;
@@ -9493,17 +9560,44 @@ void host_profile_bridge_apply(Host *h) {
 
 
 int host_modeline_icon_click(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
   HostModeInfo mi;
+  char viewbuf[160] = "-";
+  int index = -1;
+  int focused = 0;
+  int ok;
 
-  if (!host_modeline_icon_hit(h, h->pointer_x, h->pointer_y))
+  if (!h || !host_modeline_icon_hit(h, h->pointer_x, h->pointer_y))
     return 0;
-  (void)host_mode_info_current(h, &mi, NULL, NULL);
-  printf("info host_modeline_click ok=1 action=\"describe buffer\" "
+  if (!host_modeline_pane_at(h, h->pointer_x, h->pointer_y, &index))
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || index < 0 || index >= v->n_panes)
+    return 0;
+  p = &v->panes[index];
+  ok = host_mode_info_for_service_pane(v, p, &mi, &focused);
+  if (p->view) {
+    const ServiceViewEntry *e = service_view_find_entry(v, p->view);
+
+    log_escape_text(e && e->id ? e->id : p->view, viewbuf,
+                    sizeof(viewbuf));
+  }
+  if (!focused && p->id && p->id[0]) {
+    char fields[256];
+
+    snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", p->id);
+    (void)host_send_window_request(h, "focus", fields);
+  }
+  printf("info host_modeline_click ok=1 action=%s pane=%s view=\"%s\" "
          "icon=%s mode_key=%s source=%s\n",
-         mi.icon_name[0] ? mi.icon_name : "-",
-         mi.mode_key[0] ? mi.mode_key : "-", source ? source : "");
+         focused ? "noop" : "focus", p->id ? p->id : "-", viewbuf,
+         ok && mi.icon_name[0] ? mi.icon_name : "-",
+         ok && mi.mode_key[0] ? mi.mode_key : "-",
+         source ? source : "pointer");
   fflush(stdout);
-  return host_describe_buffer_open(h, source ? source : "pointer");
+  h->redraw_needed = 1;
+  return 1;
 }
 
 

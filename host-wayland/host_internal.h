@@ -174,6 +174,10 @@ typedef struct {
  * and the status line, mirroring Electron Bred's blank/save .edMl-mod icon. */
 #define HOST_ML_ICON_COLS 2
 
+/* Every pane renders one per-buffer modeline row at its top, above that
+ * pane's content rows (both service split panes and core/legacy fallback). */
+#define HOST_PANE_MODELINE_ROWS 1
+
 /* Electron Bred U.shrug (js/common-util.mjs): shown in the top status line
  * when a complete key sequence has no command in the active mode. */
 #define HOST_SHRUG_TEXT "\xC2\xAF\\_(\xE3\x83\x84)_/\xC2\xAF"
@@ -2192,6 +2196,19 @@ typedef struct {
   int modified;
 } HostModeInfo;
 
+/* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
+ * and pointer hit-testing. All coordinates are clipped to the owning pane. */
+typedef struct {
+  int pane_x0, pane_y0, pane_x1, pane_y1;
+  int row_y0, row_y1;
+  int icon_x, icon_y, icon_w, icon_h;
+  int save_x, save_y, save_w, save_h;
+  int text_x, text_x1;
+  int slot_px;
+  int clickable;
+  int pane_index;
+} HostModelineGeom;
+
 
 typedef enum {
   HOST_CMD_OK = 0,
@@ -2681,6 +2698,22 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
 int host_mode_info_current(Host *h, HostModeInfo *mi,
                                   const ServiceViewEntry **out_entry,
                                   const ServicePane **out_pane);
+int host_mode_info_for_service_pane(const ServiceView *v,
+                                    const ServicePane *p,
+                                    HostModeInfo *mi, int *out_focused);
+int host_pane_base_rows(const ServicePane *p);
+int host_pane_render_rows(const Host *h, const ServicePane *p);
+int host_pane_modeline_y0(const Host *h, const ServicePane *p);
+int host_local_content_rows(const Host *h);
+int host_local_content_y0(const Host *h);
+int host_pane_modeline_geom(const Host *h, const ServiceView *v,
+                            const ServicePane *p, int pane_x0, int pane_y0,
+                            int pane_x1, int pane_y1,
+                            HostModelineGeom *g);
+int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
+void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
+                            const HostModelineGeom *g, int focused,
+                            const char *label);
 void host_mode_comment_tokens(const char *lang, char *line,
                                      size_t linecap, char *block,
                                      size_t blockcap);
@@ -2889,6 +2922,10 @@ void host_assist_control_center(const Host *h, double *lx, double *ly);
 int host_assist_control_action(Host *h, const char *source);
 void draw_window_controls(Host *h, ShmBuffer *b);
 int host_modeline_icon_hit(Host *h, double lx, double ly);
+int host_modeline_pane_at(const Host *h, double lx, double ly,
+                          int *out_index);
+void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
+                         size_t cap);
 void render_buffer(Host *h, ShmBuffer *b);
 int write_ppm(const ShmBuffer *b, const char *path);
 const char *host_cursor_kind_name(int kind);

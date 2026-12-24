@@ -445,8 +445,8 @@ static int host_markdown_hit_active(Host *h, double lx, double ly,
     x0 = 0;
   if (x1 > h->width * s)
     x1 = h->width * s;
-  content_y0 = y0;
-  content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_rows = host_pane_content_rows(p);
   if (content_rows < 1)
     content_rows = 1;
   if (by < content_y0 || by >= content_y0 + content_rows * h->line_h ||

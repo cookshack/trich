@@ -795,7 +795,7 @@ int host_confirm_shift_rows(const Host *h, const ServicePane *p) {
   if (p)
     avail = host_pane_content_rows(p);
   else
-    avail = h && h->vis_rows > 0 ? h->vis_rows : 1;
+    avail = h ? host_local_content_rows(h) : 1;
   rows = HOST_CONFIRM_INLINE_ROWS;
   if (h && h->host_prompt_active && host_quit_kind(h->host_prompt_kind) &&
       h->host_quit_list_count > 0)
@@ -1026,8 +1026,9 @@ int host_confirm_dialog_geom(const Host *h, int W, int H,
       y1 = h->status_top;
     if (has_tabs)
       y0 += h->line_h;
-    if (y0 < h->content_top)
-      y0 = h->content_top;
+    y0 += HOST_PANE_MODELINE_ROWS * h->line_h;
+    if (y0 > y1)
+      y0 = y1;
     px0 = x0;
     px1 = x1;
     py0 = y0;
@@ -1036,7 +1037,9 @@ int host_confirm_dialog_geom(const Host *h, int W, int H,
   else {
     px0 = margin;
     px1 = W - margin;
-    py0 = h->content_top > 0 ? h->content_top : 0;
+    py0 = host_local_content_y0(h);
+    if (py0 < 0)
+      py0 = 0;
     py1 = (h->status_top > 0 && h->status_top < H) ? h->status_top : H;
     if (px1 - px0 < 20 * s) {
       px0 = 0;

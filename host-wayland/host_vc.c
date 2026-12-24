@@ -1211,11 +1211,10 @@ int host_vc_page_rows(const Host *h) {
 
   if (h && h->svc && h->vc.active)
     p = host_special_pane_at((Host *)h, h->pointer_x, h->pointer_y, NULL);
-  if (p) {
-    total = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
-  }
-  else if (h && h->line_h > 0)
-    total = (h->status_top - h->content_top) / h->line_h;
+  if (p)
+    total = host_pane_content_rows(p);
+  else
+    total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
     total = 1;
   if (total < 3)
@@ -1227,9 +1226,9 @@ static int host_vc_pane_rows_for(const Host *h, const ServicePane *p) {
   int total = 0;
 
   if (p)
-    total = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
-  else if (h && h->line_h > 0)
-    total = (h->status_top - h->content_top) / h->line_h;
+    total = host_pane_content_rows(p);
+  else
+    total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
     total = 1;
   return total;
@@ -2238,10 +2237,10 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   if (!p)
     return 0;
   y0 = h->content_top + p->y * h->line_h;
-  content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+  content_rows = host_pane_content_rows(p);
   if (content_rows < 1)
     content_rows = 1;
-  content_y0 = y0;
+  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
   content_bottom = content_y0 + content_rows * h->line_h;
   if (content_bottom > h->status_top)
     content_bottom = h->status_top;
@@ -2332,20 +2331,20 @@ static int host_vc_pane_geom(Host *h, double lx, double ly,
          (int)llround((double)(p->x + p->cols) * h->cell_w);
     y0 = h->content_top + p->y * h->line_h;
     y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+    content_rows = host_pane_content_rows(p);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0;
+    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
   }
   else {
     x0 = h->margin_px;
     x1 = W - h->margin_px;
     y0 = h->content_top;
     y1 = h->status_top;
-    content_rows = (y1 - y0) / h->line_h;
+    content_y0 = host_local_content_y0(h);
+    content_rows = host_local_content_rows(h);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0;
   }
   if (x0 < 0)
     x0 = 0;
