@@ -74,14 +74,23 @@ no new dependencies.
   confirm/cancel, external disk reload/point/no-write, clean/missing errors,
   legacy/windowed views, PPM/logs and token non-leak.
 - `tests/138-vc.sh` — todo 039/103 native VC/Git host coverage: `C-x v` prefix
-  commands (`=`, `v`, `l`, `r`, `n`, `p`, `o`, `q`) + command registry/A-x/
-  profile bindings/describe-key/script hooks, bounded async diff/status/log/
-  info viewer with branch/HEAD/remote-name summary, multi-file equal tree
+  commands (`=`, `v`, `L`, `l`, `S`, `s`, `r`, `n`, `p`, `o`, `q`) + command
+  registry/A-x/profile bindings/describe-key/script hooks, bounded async
+  diff/status/log (full/one-line)/info viewer with branch/HEAD/remote-name summary, multi-file equal tree
   hunks/line navigation, source open via `open-file`, pointer hunk
   hit-testing/cursor, refresh/close/cancel, non-git error UX,
   timeout/cancel/stale isolation against a fake slow git, light/dark/scale +
   partial-vs-full redraw PPM parity, and safe logs (no raw diff content/remote
   URL/credential/capability token leak).
+- `tests/145-vc-log.sh` — todo 105 VC log parity: `C-x v L` full `vc log`,
+  `C-x v l` `vc log one-line`, `C-x v S`/`C-x v s` `vc log search` variants
+  with prompt/history and redacted term, all 55 commits without an implicit 20
+  cap plus explicit-limit truncation markers/footers, multiline body rows,
+  highlighted full/one-line rows with clickable accented hashes and selection
+  cursor, `n`/`p`/`Tab`/`C-Tab` commit navigation, `Enter`/`e`/`=`/click
+  commit-patch open read-only, `<`/`>` log stepping, `L` full conversion,
+  `g`/`l` refresh, PPM dark/light/scale + partial/full redraw parity, and
+  no subject/body/search-term/remote/token leaks.
 - `tests/144-vc-equal.sh` — todo 103 `vc equal` parity: whole-tree working
   diff across modified/staged/untracked/large/binary files (not only the open
   file), per-file hunk path open-source, `<`/`>` HEAD/log commit stepping with
@@ -1638,7 +1647,9 @@ Commands:
   `vc equal` (`C-x v =`; plain full working-tree diff, `C-u C-x v =` /
   `vc equal branch` merge-base branch mode), `vc diff` (unbound; explicit
   single-file `path`/`mode` against Git), `vc status` (`C-x v v`), `vc log`
-  (`C-x v l`), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+  (`C-x v L` full; `vc log one-line` `C-x v l` compact), `vc log search`
+  (`C-x v S` full pickaxe prompt), `vc log search one-line` (`C-x v s`
+  one-line pickaxe prompt), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
   `vc prev hunk` (`C-x v p`), `vc next commit` (`>` in Equal patches),
   `vc previous commit` (`<` in Equal patches), `vc open` (`C-x v o`),
   `vc close` (`C-x v q`; on focused Code the exact `C-x v` code-steer binding
@@ -3256,7 +3267,10 @@ with `capability_denied`, edit/command return structured `unsupported` with
 `no_mutation:true`). Commands `vc equal` (`C-x v =`), `vc equal branch`
 (unbound command; `C-u C-x v =` universal-argument key path), `vc diff`
 (unbound; explicit single-file `path`/`mode`), `vc status` (`C-x v v`),
-`vc log` (`C-x v l`), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+`vc log` (`C-x v L`, full multi-line log), `vc log one-line` (`C-x v l`,
+compact hash+subject log), `vc log search` (`C-x v S`, full `-S` pickaxe
+prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
+`vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
 `vc prev hunk` (`C-x v p`), `vc next commit` (`>`), `vc previous commit`
 (`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
 all service surfaces and work through A-x, script, profile bindings, and
@@ -3288,8 +3302,20 @@ base). `vc diff` keeps the explicit single-file/subtree `path`/`mode`
 script `vc open diff <path> <mode>` path, with the existing binary/large/
 256 KiB/4000-line/512-byte/512-hunk caps. `vc status` shows
 branch/detached/no-HEAD + changed files with staged/unstaged/staged+unstaged/
-untracked/conflicted state; `vc log` shows bounded commit summaries (or
-no-HEAD); `info` returns repository branch/HEAD/upstream/dirty counts and
+untracked/conflicted state; `vc log` / `vc log one-line` request
+`action:"log"` with additive `format:"full"`/`"one-line"` and show **all**
+commits by default (no implicit 20 limit; bounded by the service's 500-commit,
+256 KiB, 4000-row safety caps with visible `(truncated)` title/footer and
+`... (log truncated)` row; explicit `limit` still caps and marks truncated),
+multiline commit bodies, refs/author/date/subject rows, and status `no_head`
+for unborn repositories. `vc log search` / `vc log search one-line` open the
+`vc-log-search` prompt (history recall via Up/Down, empty or over-128-byte
+terms reject with `host_prompt_error` and send no service request, terms are
+redacted in prompt/status/script-step logs and never sent in logs) and
+request `search:"<term>"` (`git log -S`, full or one-line). The protocol also
+supports an optional safe `range` (for example `main..HEAD`); the native host
+currently keeps log queries repository-wide with no UI range binding/path
+filter. `info` returns repository branch/HEAD/upstream/dirty counts and
 configured remote **name** only (never remote URL or credential material).
 Path/worktree discovery attempts absolute/`..`/symlink paths per todo 075 (no
 app-level workspace confinement; symlinked directories are resolved for repo
@@ -3315,15 +3341,24 @@ patches preserve hunk navigation and open-source path/line mapping (per-hunk
 
 The view renders a visible `VC: equal  N files  hunk X/Y lines A-B of M` /
 `VC: equal branch ...` / `VC: show ...` / `VC: diff ...` / `VC: status ...
-N changed` / `VC: log ... N commits` header with colorized diff add/del/
-context/header rows, one concise footer hunk/file/commit/status summary row
-(no second key-hint footer row or `footer_keys` region), scrollbar and body
-scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End), hunk
-navigation (`n`/p/Tab/Shift-Tab, `vc next/prev/hunk <n>`), `Enter`/`o` to
-open the selected hunk's source line via `open-file` (line = hunk
-`open_line`, path from hunk `path`/root when multi-file), `g` refresh, `q`
-bury, Escape/C-g close/cancel, footer/header/outside click no-ops and body
-hunk/log click selection with hand cursor on hunk rows. Request-id stale
+N changed` / `VC: log [one-line]  N commits [ (search)] [ (truncated)]`
+header with colorized diff add/del/context/header rows and highlighted log
+rows (hash/one-line hash in the comment/accent color and clickable, refs in
+constant yellow, author in type blue, date in keyword cyan, subject emphasis,
+body primary; plain blank/separator rows; selected commit rows use the
+selection background), one concise footer hunk/file/commit/status summary row
+(`Commits N (all)` or `Commits N (limit L)` plus `(truncated)`; no second
+key-hint footer row or `footer_keys` region), scrollbar and body
+scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End), hunk/commit
+navigation (`n`/p/Tab/Shift-Tab/C-Tab, `vc next/prev/hunk <n>`), log
+`Enter`/`e`/`=`/`o` or clicking the hash row to open the selected commit
+patch read-only (same `show` patch view/hunk navigation/open-source/back
+behavior), `<`/`>` commit stepping from the originating log list, `L`
+converting a one-line log to full (preserving search/range), `g` refresh
+(and `l` in log views), `q` bury, Escape/C-g close/cancel, footer/header/
+outside click no-ops and body hunk/log click selection with hand cursor on
+hunk/log rows (clicking a non-hash commit row selects it). Logs never print
+commit subjects/body text or the pickaxe search term. Request-id stale
 isolation ignores cancelled/superseded responses; in-flight cancel sends
 `vc-cancel` and kills the git process group; partial dirty-row scene hashing
 supports partial-vs-full redraw PPM parity across light/dark/scale. Logs

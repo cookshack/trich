@@ -297,8 +297,17 @@ try {
   r = await ro.request({ id: 'log', op: 'vc', action: 'log', limit: 5 })
   check(r.ok === true && r.action === 'log' && r.commit_count === 1 &&
         r.commits.length === 1 && r.commits[0].subject === 'initial commit' &&
-        r.commits[0].author === 'VC Check' && /^[0-9a-f]{7,}$/.test(r.commits[0].hash),
+        r.commits[0].author === 'VC Check' && /^[0-9a-f]{7,}$/.test(r.commits[0].hash) &&
+        r.limit === 5 && r.format === 'full' && r.log_lines.length > 1,
         'log mismatch: ' + JSON.stringify(r).slice(0, 400))
+  r = await ro.request({ id: 'log-ro-search', op: 'vc', action: 'log',
+    format: 'one-line', search: 'SECRET_DELETED_TOKEN_XYZ' })
+  const logRoRaw = JSON.stringify(r)
+  check(r.ok === true && r.action === 'log' && r.format === 'one-line' &&
+        r.search === true && r.commit_count === 1 && r.log_lines.length === 1 &&
+        r.seq === 0 && !logRoRaw.includes('SECRET_DELETED_TOKEN_XYZ') &&
+        !logRoRaw.includes('SECRET_REMOTE_TOKEN') && !logRoRaw.includes('https://'),
+        'read-only log search mismatch: ' + logRoRaw.slice(0, 400))
   r = await ro.request({ id: 'diff', op: 'vc', action: 'diff', path: 'a.txt', mode: 'head' })
   check(r.ok === true && r.action === 'diff' && r.path === 'a.txt' && r.mode === 'head' &&
         r.binary === false && r.large === false && r.truncated === false &&
