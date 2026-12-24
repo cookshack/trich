@@ -1,13 +1,9 @@
 # 106 — Per-buffer current directory (`buf.dir`): prompts, commands, and Dir buffers use the active buffer's dir
 
-Status: queued: ready — owner feedback 2026-12-24: current dir concept is
-broken; every buffer needs a current dir, commands such as `open file` must
-use that dir, and a Dir buffer's current dir is the directory it is showing.
+Status: queued: in-flight — main `c22faff` already contains WIP 106 model/startup Dir/host prompts/regression matrix/fixture adaptations (`26aa988`..`386633a`), and branch `agent/trich-fix-106-host-fixtures` has WIP `55b385f` ("host fixtures: adapt M7 tests to startup Dir, cwd-relative ops, and open-file replacement"), not yet merged; avoid duplicate launch/edits; lead integrates/clears fixtures when ready.
 Priority: p1
 Area: workspace/current-directory model / service paths / host prompts+Assist
-Verified against: main `782c9d443` (2026-12-24; 040 Assist Dir/VC footer
-merged `b59d2c3ca`; host `host_file_root_init` global prompt root and service
-`resolveCoreFilePath`/`resolveWorkPath` present; 069 merged `ccb8c9c89`)
+Verified against: main `c22faff` (2026-12-24; 126 `6628ebb` + 116 `0f18f2d` merged; WIP 106 in main through `386633a`; active fixture branch `agent/trich-fix-106-host-fixtures` WIP `55b385f`; in-flight 120 WIP `ea1992f`, 121 WIP `93fd995`, 112 WIP `54cb149`)
 Touches: `logic-go/{views.go,view_ops.go,service.go,dir.go,dir_file_ops.go,save.go,saveas.go,shell.go,runline.go,vc.go,symbols*.go,restore.go,PROTOCOL.md,*_test.go,*check.mjs,test.sh}`;
 `host-wayland/{host_prompts.c,host_commands.c,host_input.c,host_special_views.c,host_assist.c,host_internal.h,wayland-host.c,README.md,tests/*.sh}`;
 `agent-cli/` only if new path/dir fields/ops need docs/demos.
