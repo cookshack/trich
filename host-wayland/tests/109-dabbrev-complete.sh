@@ -230,10 +230,11 @@ grep -q '^info edit_command command="complete" source=key key=A-/ ok=1 response_
   exit 1
 }
 
-DC_DIR="$DC_DIR" DC_TOKEN_VALUE="$DC_TOKEN_VALUE" node - "$DC_DIR/main.out" <<'NODE'
+DC_DIR="$DC_DIR" DC_WORK="$DC_WORK" DC_TOKEN_VALUE="$DC_TOKEN_VALUE" node - "$DC_DIR/main.out" <<'NODE'
 const Fs = require('fs')
 const file = process.argv[2]
 const lines = Fs.readFileSync(file, 'utf8').split('\n')
+const work = process.env.DC_WORK
 function fail(m) { console.error('test: dabbrev ' + m); process.exit(1) }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
@@ -254,7 +255,7 @@ one(lines, /^info window_event .*event=\["key","M-\/"\]/, 'M-\/ redo service key
 const guards = lines.filter(l => /^info edit_command command="complete" source=key key=A-\/ ok=0 reason=not_editable no_mutation=1$/.test(l))
 if (guards.length < 2)
   fail('Dir/Code not_editable guards missing: ' + guards.length)
-const dirStep = lines.find(l => /active_kind=listing active_title="Dir \."/.test(l))
+const dirStep = lines.find(l => l.includes('active_kind=listing active_title="Dir ' + work + '"'))
 if (!dirStep) fail('Dir focus step missing')
 const codeStep = lines.find(l => /active_kind=external-stream active_title="Code: Fix parser"/.test(l))
 if (!codeStep) fail('Code focus step missing')

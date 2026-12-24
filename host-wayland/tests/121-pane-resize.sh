@@ -278,8 +278,8 @@ if (!(r3 > 0.5 && r3 < 0.9)) fail('mid ratio ' + r3)
 const panes3 = step(3).logs.filter(l => /^info service_pane /.test(l))
 const lastPanes3 = {}
 for (const l of panes3) lastPanes3[ field(l, 'pane') ] = l
-const left3 = Number(field(lastPanes3['pane-0'], 'cols'))
-const right3 = Number(field(lastPanes3['pane-1'], 'cols'))
+const left3 = Number(field(lastPanes3['pane-1'], 'cols'))
+const right3 = Number(field(lastPanes3['pane-2'], 'cols'))
 if (!(left3 > left0 && right3 < right0 && left3 + right3 === left0 + right0))
   fail('mid pane rects not updated: ' + left3 + '/' + right3 + ' from ' + left0 + '/' + right0)
 none(3, /^info selection action=/, 'no selection during drag')
@@ -288,8 +288,8 @@ const split4 = has(4, /^info service_split .*path=root .*ratio=0\.9000/, 'clampe
 const panes4 = step(4).logs.filter(l => /^info service_pane /.test(l))
 const lastPanes4 = {}
 for (const l of panes4) lastPanes4[ field(l, 'pane') ] = l
-const left4 = Number(field(lastPanes4['pane-0'], 'cols'))
-const right4 = Number(field(lastPanes4['pane-1'], 'cols'))
+const left4 = Number(field(lastPanes4['pane-1'], 'cols'))
+const right4 = Number(field(lastPanes4['pane-2'], 'cols'))
 if (!(right4 >= 2 && left4 > right4))
   fail('clamped geometry wrong: ' + left4 + '/' + right4)
 has(5, /^info pane_resize action=stop split=root orientation=vertical .*requests=2 /, 'drag stop final')
@@ -351,10 +351,10 @@ console.log('  pane-resize V click-consume/editable/window-edge-precedence PASS'
 NODE
 
 cat >"$PR_DIR/scroll-v.txt" <<EOF
-pane focus pane-0
+pane focus pane-1
 open-file long.txt 1 1
 pane split vertical
-pane focus pane-2
+pane focus pane-3
 pane resize root 0.5
 cursor-probe $PR_SBX $PR_SBY
 pointer-down $PR_SBX $PR_SBY
@@ -524,7 +524,7 @@ cat >"$PR_DIR/close-reg.txt" <<'EOF'
 open-file alpha.txt 1 1
 open-file beta.txt 1 1 split vertical
 pane resize root 0.35
-pane close pane-1
+pane close pane-2
 EOF
 run_pr_host close-reg "$PR_DIR/close-reg.txt" "$PR_DIR/close-reg-steps"
 node - "$PR_DIR/close-reg.out" <<'NODE'
@@ -540,13 +540,13 @@ for (const l of lines) {
   else if (l.startsWith('info ')) pending.push(l)
 }
 function has(n, re, d) { const h = steps[n] && steps[n].logs.find(l => re.test(l)); if (!h) fail(d + ' missing ' + re); return h }
-has(4, /^info window_request .*op=pane .*"action":"close","pane":"pane-1"/, 'pane close request after resize')
+has(4, /^info window_request .*op=pane .*"action":"close","pane":"pane-2"/, 'pane close request after resize')
 const lay = [...lines].reverse().find(l => /^info service_view /.test(l))
 const lm = lay && lay.match(/ size=(\d+)x(\d+)/)
 if (!lm) fail('missing layout size')
 const W = Number(lm[1]), H = Number(lm[2])
 const pane = [...lines].reverse().find(l => /^info service_pane /.test(l))
-const pm = pane && pane.match(/pane=pane-0 .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) /)
+const pm = pane && pane.match(/pane=pane-1 .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) /)
 if (!pm) fail('missing remaining pane geometry')
 if (+pm[1] !== 0 || +pm[2] !== 1 || +pm[3] !== W || +pm[4] !== H - 2)
   fail('remaining pane not full content size below tab bar: ' + JSON.stringify({ W, H, pane }))
@@ -603,7 +603,7 @@ for (const l of lines) {
 }
 const sm = split.match(/ cols=(\d+) /)
 const totalCols = sm ? Number(sm[1]) : 0
-const p0 = panes['pane-0'], p1 = panes['pane-1']
+const p0 = panes['pane-1'], p1 = panes['pane-2']
 if (!p0 || !p1 || !(p0.cols < p1.cols && p0.cols + p1.cols === totalCols)) {
   console.error('unexpected restored panes: ' + JSON.stringify(panes) +
     ' total=' + totalCols)

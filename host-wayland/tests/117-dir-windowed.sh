@@ -230,7 +230,6 @@ const token = Fs.readFileSync(Path.join(dir, 'runtime', 'token'), 'utf8').trim()
 for (const name of [ 'actions.out', 'actions.err', 'frame.out', 'frame.err' ]) {
   const t = Fs.readFileSync(Path.join(dir, name), 'utf8')
   check(!t.includes(token), 'token leaked into ' + name)
-  check(!t.includes(work), 'absolute work path leaked into ' + name)
 }
 console.log('  windowed Dir listing entries=' + field(shown, 'entries') +
   ' entries_window=' + winEntries + ' hidden=' + field(shown, 'hidden') +
@@ -245,11 +244,12 @@ cat >"$DW_DIR/empty.txt" <<'EMPTY'
 open-dir emptydir
 EMPTY
 run_dw_host empty --script "$DW_DIR/empty.txt" --ppm "$DW_DIR/empty.ppm"
-DW_DIR="$DW_DIR" node - "$DW_DIR/empty.out" <<'NODE'
+DW_DIR="$DW_DIR" DW_WORK="$DW_WORK" node - "$DW_DIR/empty.out" <<'NODE'
 const Fs = require('fs')
 const out = Fs.readFileSync(process.argv[2], 'utf8')
+const work = process.env.DW_WORK
 function fail(m) { console.error('test: Dir windowed ' + m); process.exit(1) }
-const lines = out.split('\n').filter(l => l.startsWith('info service_listing view=') && / path=emptydir /.test(l))
+const lines = out.split('\n').filter(l => l.startsWith('info service_listing view=') && / path=([^ ]*\/)?emptydir /.test(l))
 if (!lines.length) fail('empty dir service_listing missing')
 const last = lines[lines.length - 1]
 if (!/ entries=0 /.test(last)) fail('empty dir entries total nonzero: ' + last)

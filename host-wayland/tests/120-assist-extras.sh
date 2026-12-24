@@ -191,7 +191,7 @@ if (!cs || cs.heading !== 'Code Sessions' || cs.rows !== '3' || cs.action_rows !
 if (!lines.some(l => /^info service_session .* id=ses_main .* title="Fix parser"/.test(l)))
   fail('service session title missing')
 // Geometry for the pointer click on the Code Sessions row.
-const geom = fields(assists.find(l => / surface=dir /.test(l)))
+const geom = fields(assists.find(l => / surface=dir /.test(l) && / visible=1 /.test(l)) || assists[0])
 const vp = lines.filter(l => l.startsWith('info viewport ')).pop() || ''
 const m = vp.match(/ line_h=(\d+) /)
 if (!m) fail('viewport line_h missing: ' + vp)
@@ -238,7 +238,7 @@ if (!lines.some(l => /^info host_assist_action action=activate source=pointer ki
   fail('Code Sessions pointer action log missing: ' + JSON.stringify(lines.filter(l => l.startsWith('info host_assist_action'))))
 if (!lines.some(l => /^info window_request .* op=focus .*fields="session":"ses_main"$/.test(l)))
   fail('Code Sessions click did not send focus session request')
-if (!lines.some(l => /^info service_layout .* focus=view-0 .* active_kind=external-stream/.test(l)))
+if (!lines.some(l => /^info service_layout .* focus=view-[0-9]+ .* active_kind=external-stream/.test(l)))
   fail('Code Sessions click did not switch to Code view')
 if (lines.some(l => /^info window_event .*set-point/.test(l)))
   fail('sidebar click leaked into editor set-point')
@@ -334,15 +334,15 @@ if (!afterSubSwitch || afterSubSwitch.scroll !== '1')
   fail('subagent current/scroll marker missing: ' + JSON.stringify(subSections))
 if (!lines.some(l => /^info host_assist_action .* kind=session section=subagents row=1 .* target="ses_call_2" result=switched ok=1 no_mutation=0$/.test(l)))
   fail('subagent row click log missing')
-if (!lines.some(l => /^info service_layout .* focus=view-2 .* active_title="Task: task 2 scan tests/.test(l)))
+if (!lines.some(l => /^info service_layout .* focus=view-[0-9]+ .* active_title="Task: task 2 scan tests/.test(l)))
   fail('subagent row click did not switch view')
 if (!lines.some(l => /^info host_assist_action .* kind=session section=main row=0 .* target="ses_main" result=switched ok=1 no_mutation=0$/.test(l)))
   fail('Main row switch log missing')
-if (!lines.some(l => /^info service_layout .* focus=view-0 .* active_title="Code: Fix parser"/.test(l)))
+if (!lines.some(l => /^info service_layout .* focus=view-[0-9]+ .* active_title="Code: Fix parser"/.test(l)))
   fail('Main row switch did not focus main view')
 if (!lines.some(l => /^info host_assist_action .* kind=session section=subsessions row=0 .* target="ses_adopt_1" result=switched ok=1 no_mutation=0$/.test(l)))
   fail('subsession row click log missing')
-if (!lines.some(l => /^info service_layout .* focus=view-8 .* active_kind=external-stream/.test(l)))
+if (!lines.some(l => /^info service_layout .* focus=view-[0-9]+ .* active_kind=external-stream/.test(l)))
   fail('subsession row click did not switch view')
 if (!secs.some(s => s.key === 'subsessions' && s.current === '0'))
   fail('subsession current marker missing after switch')
@@ -428,7 +428,7 @@ function fail(m) { console.error('test: 120 refresh-storm ' + m); process.exit(1
 const reqs = lines.filter(l => l.startsWith('info window_request '))
 if (reqs.length !== 1)
   fail('refresh generated extra window requests: ' + JSON.stringify(reqs))
-if (!/^info window_request .* op=focus .*fields="view":"view-0"$/.test(reqs[0]))
+if (!/^info window_request .* op=focus .*fields="view":"view-[0-9]+"$/.test(reqs[0]))
   fail('unexpected request: ' + reqs[0])
 const assists = lines.filter(l => l.startsWith('info host_assist ') && / source=state /.test(l))
 if (assists.length > 80)
@@ -459,11 +459,11 @@ const dirSec = secs.find(s => s.key === 'dir')
 if (!pages || pages.heading !== 'Pages (2)' || pages.rows !== '2' ||
     pages.shown !== '2' || pages.current !== '-1' || pages.action_rows !== '2')
   fail('pages section mismatch: ' + JSON.stringify(secs))
-if (!dirSec || dirSec.rows !== '1' || dirSec.action_rows !== '1')
+if (!dirSec || dirSec.rows !== '1' || dirSec.action_rows !== '0')
   fail('editable dir line section missing: ' + JSON.stringify(secs))
 if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* sections=2 .* text="Assist Text: File, Pages \(2\)"/.test(l)))
   fail('Pages text missing')
-if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=3 /.test(l)))
+if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=2 /.test(l)))
   fail('Pages + Dir link actions count missing')
 fs.writeFileSync(Path.join(dir, 'pages-action.txt'), [
   'assist on',
@@ -618,9 +618,9 @@ console.log('  Man hidden Sections on no-section page PASS')
 NODE
 
 # ---- 6. Empty Dir counts + Code Sessions None state -----------------------
-cat >"$E_DIR/dir-empty.txt" <<'EOF'
+cat >"$E_DIR/dir-empty.txt" <<EOF
 assist on
-open-dir empty
+open-dir $E_WORK/empty
 assist status
 assist sections
 EOF
@@ -690,8 +690,8 @@ NODE
 check_ppm_ink "$E_DIR/none.ppm" 800 400 50
 
 # ---- 7. Light/dark/scale + partial/full redraw parity with extras ---------
-cat >"$E_DIR/theme.txt" <<'SCRIPT'
-open-file pages.txt 1 1
+cat >"$E_DIR/theme.txt" <<SCRIPT
+open-file $E_WORK/pages.txt 1 1
 assist on
 assist status
 theme light

@@ -491,7 +491,7 @@ for (let n = 2; n <= 7; n++) {
     fail('Dir step ' + n + ' sent service request/event')
   has(n, /^info host_command kind=execute command="(top|bottom) of pane" .*context=service ok=0 result=context_mismatch /, 'Dir step ' + n + ' context mismatch')
 }
-if (!/ active_kind=listing active_title="Dir \." /.test(step(1).logs.find(l => l.startsWith('info service_view ')) ? step(7).line : ''))
+if (!/ active_kind=listing active_title="Dir \//.test(step(1).logs.find(l => l.startsWith('info service_view ')) ? step(7).line : ''))
   fail('Dir title missing')
 const codeSeq = seq(8)
 if (!/ active_kind=external-stream active_title="Code:/.test(step(8).line))

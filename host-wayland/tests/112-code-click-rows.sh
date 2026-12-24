@@ -46,6 +46,18 @@ done
   exit 1
 }
 C112_TOKEN_VALUE=$(cat "$C112_TOKEN")
+cat >"$C112_DIR/prep-close-dir.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"tab","action":"close"}}
+EOF
+node "$AGENT_CLI" --socket "$C112_SOCK" --token-file "$C112_TOKEN" --role command \
+  --session ses_112_prep_close <"$C112_DIR/prep-close-dir.jsonl" \
+  >"$C112_DIR/prep-close-dir.out" 2>"$C112_DIR/prep-close-dir.err"
+grep -q '"ok":true' "$C112_DIR/prep-close-dir.out" || {
+  echo "test: 112 prep close startup Dir tab failed" >&2
+  cat "$C112_DIR/prep-close-dir.out" "$C112_DIR/prep-close-dir.err" >&2 || true
+  exit 1
+}
 
 run_c112_host() {
   name=$1
