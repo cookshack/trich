@@ -508,24 +508,27 @@ async function testStdioScope(root) {
     r = await svc.request({ v: 1, id: 'focus-old', op: 'pane', action: 'focus', pane: paneBefore })
     check(r.ok === true, 'focus old pane failed')
     seq = r.seq
-    // Closing the area's last tab is now allowed: the Dir view detaches from
-    // all panes, the area becomes 0 tabs, and the view stays live but stops
-    // watching until reopened.
+    // Closing the area's last tab hides the bar but keeps the live Dir tab,
+    // panes, view and watcher attached underneath (always one implicit tab).
     r = await svc.request({ v: 1, id: 'close-last', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true && r.changed === true && r.tabs === 0 &&
-          r.active_tab_index === -1,
+    check(r.ok === true && r.changed === true && r.tabs === 1 &&
+          r.active_tab_index === 0 && r.tab_bar_hidden === true &&
+          r.view.layout.tab_bar_hidden === true,
           'close last live tab failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st9')
-    check(r.dir_watch.watched === 0, 'all Dir tabs closed but watched != 0: ' + JSON.stringify(r.dir_watch))
-
-    const detachedEvents = svc.events.length
+    check(r.dir_watch.watched === 1, 'hidden live Dir tab stopped watching: ' + JSON.stringify(r.dir_watch))
 
     Fs.writeFileSync(Path.join(work, 'live', 'sub', 'after-close.txt'), 'after\n', 'utf8')
-    await sleep(interval * 4 + 60)
-    r = await svc.request({ v: 1, id: 'view-detached-quiet', op: 'view' })
-    check(r.seq === seq && svc.events.length === detachedEvents,
-          'detached Dir view still watched after last close')
+    const hiddenEv = await svc.waitEvent(e => e.seq === seq + 1 && e.audit &&
+      e.audit.source === 'dir-watch' &&
+      e.view.views.some(v => v.id === liveID && v.listing &&
+        v.listing.entries.some(x => x.name === 'after-close.txt')),
+      'hidden-bar live Dir watch event', 2500)
+    check(hiddenEv.view.layout.tab_bar_hidden === true &&
+          hiddenEv.view.layout.tabs.length === 1,
+          'hidden-bar live event lost tab_bar_hidden/live tab')
+    seq = hiddenEv.seq
 
     r = await svc.request({ v: 1, id: 'quit', op: 'quit' })
     check(r.ok === true && r.quitting === true, 'quit failed: ' + JSON.stringify(r).slice(0, 300))
@@ -647,15 +650,19 @@ async function testSocket(root) {
     check(r.ok === true, 'socket hello failed: ' + JSON.stringify(r).slice(0, 300))
     check(Array.isArray(r.capabilities) && r.capabilities.includes('dir-watch'),
           'socket hello missing dir-watch capability')
+    let startupSeedID = ''
     {
       const sv = await c.request({ v: 1, id: 'startup-view', op: 'view' })
       const startup = sv && sv.view && sv.view.views &&
         sv.view.views.find(e => e.kind === 'listing' && e.listing)
       if (startup) {
+        const seed = await c.request({ v: 1, id: 'startup-seed', op: 'open-file', path: 'live/keep.txt' })
+        check(seed.ok === true, 'startup seed open failed: ' + JSON.stringify(seed).slice(0, 200))
+        startupSeedID = seed.view_id || ''
         const cl = await c.request({
-          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+          v: 1, id: 'startup-close', op: 'close-buffer', view: startup.id,
         })
-        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+        check(cl.ok === true, 'startup close failed: ' + JSON.stringify(cl).slice(0, 200))
       }
     }
     r = await status(c, 'st0')
@@ -666,6 +673,11 @@ async function testSocket(root) {
     check(r.ok === true && r.view_id, 'socket open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const liveID = r.view_id
     let seq = r.seq
+    if (startupSeedID) {
+      r = await c.request({ v: 1, id: 'startup-seed-close', op: 'close-buffer', view: startupSeedID })
+      check(r.ok === true, 'socket startup seed close failed: ' + JSON.stringify(r).slice(0, 200))
+      seq = r.seq
+    }
 
     r = await status(c, 'st1')
     check(r.dir_watch.watched === 1, 'socket watched want 1 got ' + JSON.stringify(r.dir_watch))
@@ -682,22 +694,27 @@ async function testSocket(root) {
           'socket watch invalidation mismatch')
     seq = ev.seq
 
-    // Closing the last Dir tab is allowed and leaves 0 tabs; verify the
-    // detached Dir view stops watching until reopened.
+    // Last-tab close hides the bar but keeps the live Dir tab/watcher attached
+    // and responsive (always one implicit live tab underneath).
     r = await c.request({ v: 1, id: 'close', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true && r.changed === true && r.tabs === 0 &&
-          r.active_tab_index === -1,
+    check(r.ok === true && r.changed === true && r.tabs === 1 &&
+          r.active_tab_index === 0 && r.tab_bar_hidden === true &&
+          r.view.layout.tab_bar_hidden === true,
           'socket close last tab failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(c, 'st2')
-    check(r.dir_watch.watched === 0, 'socket closed tab still watched: ' + JSON.stringify(r.dir_watch))
-    const before = c.events.length
+    check(r.dir_watch.watched === 1, 'socket hidden live tab stopped watching: ' + JSON.stringify(r.dir_watch))
 
     Fs.writeFileSync(Path.join(ctx.work, 'live', 'ignored.txt'), 'IGNORED-SOCKET-SECRET\n', 'utf8')
-    await sleep(interval * 4 + 60)
-    r = await c.request({ v: 1, id: 'v0', op: 'view' })
-    check(r.seq === seq && c.events.length === before,
-          'socket closed Dir view emitted update')
+    const hiddenEv = await c.waitEvent(e => e.seq === seq + 1 && e.audit &&
+      e.audit.source === 'dir-watch' && e.audit.actor === 'watcher' &&
+      e.view.views.some(v => v.id === liveID && v.listing &&
+        v.listing.entries.some(x => x.name === 'ignored.txt')),
+      'socket hidden-bar Dir watch event', 2500)
+    check(hiddenEv.view.layout.tab_bar_hidden === true &&
+          hiddenEv.view.layout.tabs.length === 1,
+          'socket hidden-bar live event lost hidden state')
+    seq = hiddenEv.seq
 
     r = await c.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'live' })
     check(r.ok === true && r.view_id === liveID, 'socket reopen failed')

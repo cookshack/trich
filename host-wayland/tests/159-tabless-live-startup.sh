@@ -460,8 +460,13 @@ one(s1.panes, / x=\d+ y=1 cols=\d+ rows=18 /, 'legacy 0-tab C-t visible pane y=1
 console.log('  legacyzero: 0-tab hidden blank y=0 startup + C-t first visible tab PASS')
 NODE
 if grep -Fq "$TL_LZ_TOKEN_VALUE" "$TL_DIR/legacyzero.out" "$TL_DIR/legacyzero.err" \
-    "$TL_DIR"/svc-legacyzero-r.* 2>/dev/null; then
+    "$TL_DIR"/svc-legacyzero-r.* "$TL_WORK"/* 2>/dev/null; then
   echo "test: 159 legacyzero token leaked" >&2
+  exit 1
+fi
+if grep -aFq "$TL_LZ_TOKEN_VALUE" "$TL_DIR/legacyzero.ppm" \
+    "$TL_DIR"/zero-steps/*.ppm 2>/dev/null; then
+  echo "test: 159 legacyzero token leaked into PPM" >&2
   exit 1
 fi
 check_ppm_ink "$TL_DIR/zero-steps/step-01.ppm" 800 400 100

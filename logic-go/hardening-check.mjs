@@ -1322,10 +1322,12 @@ async function watcherScenario(client, root, work, label, interval, token) {
     const startup = sv && sv.view && sv.view.views &&
       sv.view.views.find(e => e.kind === 'listing' && e.listing)
     if (startup) {
+      const seed = await client.request({ v: 1, id: 'startup-seed', op: 'open-file', path: 'a.txt' })
+      check(seed.ok === true, label + ': startup seed open failed: ' + JSON.stringify(seed).slice(0, 200))
       const cl = await client.request({
-        v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+        v: 1, id: 'startup-close', op: 'close-buffer', view: startup.id,
       })
-      check(cl.ok === true && cl.tabs === 0, label + ': startup close failed')
+      check(cl.ok === true, label + ': startup close failed: ' + JSON.stringify(cl).slice(0, 200))
     }
   }
   r = await client.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base: 'workspace' })

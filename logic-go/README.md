@@ -493,20 +493,23 @@ canonical relative-path fixtures stay unchanged.
 - `view_ops.go` — M3-T6 semantic op handlers (`open-file`, `focus` including
   explicit `pane` + view targeting, `tab` area/window operations
   add/select/next/prev/close with cloned per-tab layouts, `tab_id`/`tab_index`;
-  closing the last/only area tab succeeds (`changed:true`, seq bump/publish)
-  and returns the blank 0-tab area layout with fresh blank pane/focus/ring
-  cleanup while live view records stay reopenable; `tab add` on a 0-tab area
-  creates a fresh `*scratch*` tab/view/buffer with fresh IDs so the bar
-  reappears; 0-tab select/next/prev/close stay structured no-ops/errors with no
-  mutation; `tab_close_test.go`/`add_tab_test.go` cover sole/last/split/0-tab
-  add/reopen/restore), view-scroll targeting the pane showing the view across area
+  closing the last/only visible area tab succeeds (`changed:true`, seq
+  bump/publish) and keeps that tab's layout/panes/views/focus/scroll/history/
+  ring live in the hidden-bar/tabless state (`layout.tab_bar_hidden:true`,
+  panes at `y:0` full rows), while hidden select/next/prev/repeat-close are
+  structured `tab_bar_hidden` no-ops and the bar returns only when a new tab
+  opens; legacy 0-tab areas still accept `tab add` to create a fresh
+  `*scratch*` tab/view/buffer that reveals the bar; `tab_close_test.go`/
+  `add_tab_test.go` cover sole/last/split/hidden-live/0-tab add/reopen/restore
+  and hidden startup Dir), view-scroll targeting the pane showing the view across area
   tabs, `history` per pane,
   `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
   its views, or a Dir listing view and its path/watch indexes, plus pane
   layouts/history, area-tab placement, focus and MRU ring entries; other live
-  views get deterministic ring/stable fallback, while closing the last
-  buffer/view with no live views leaves the blank hidden-bar 0-tab area with no
-  synthetic scratch tab/buffer and no stale refs; structured
+  views get deterministic ring/stable fallback in the hidden-bar/tabless final
+  tab without blanking panes or resurrecting the bar, while closing the truly
+  last remaining buffer/view keeps the safe `last_buffer` refusal; legacy
+  blank 0-tab restore areas remain compatible; structured
   `unsupported_view_kind` no-op for Code/output/special views and
   `view_not_found`/`conflict` no-mutation errors; `close_buffer_test.go` covers
   inactive/multi-view/split/last-buffer and Dir/last-Dir 0-tab behavior,
@@ -1151,10 +1154,11 @@ and compares:
   history/pane-close/surface-publication targeting and restore round-trip.
 - Go unit tests `add_tab_test.go`/`area_tabs_test.go`/`tab_close_test.go`:
   area tab add/select/next/prev/close, cloned independent tab layouts, split in
-  active tab, pane max, last-tab close to hidden-bar 0-tab blank layout + split
-  last close, 0-tab add/reopen/structured no-ops, stale `base_seq` and read-only
-  no-mutation, 0-tab + multi-tab restore round-trip (canonical blank 0-tab
-  layout round-trips with no synthetic fallback; tab add restores the bar), and
+  active tab, pane max, last-tab close to hidden-bar/tabless live area keeping
+  split panes/views/focus/ring + hidden repeat/select/next/prev no-ops, hidden
+  startup Dir, 0-tab add/reopen/structured no-ops, stale `base_seq` and
+  read-only no-mutation, hidden-bar + multi-tab restore round-trip and legacy
+  canonical 0-tab restore (no synthetic fallback; tab add restores the bar), and
   deterministic migration of legacy v1 single-pane/split per-pane-tab layouts.
 - `duplicate-view-check.mjs` focused duplicate-view matrix over split panes:
   focus, tab select/next/prev/close, per-pane history, view-scroll, pane

@@ -224,11 +224,11 @@ no new dependencies.
   say/yell/messages and direct-code feedback coverage (bounded redacting
   message log, pane-local Messages special view split/bury/scrolling/global
   keys/timeout, hot/quiet/cleared status PPM, direct `code` focus/create and
-  `code_unavailable` failure yell/no-blank, last-tab close to hidden-bar 0-tab
-  state legacy and windowed), plus close-buffer parity coverage (`C-x k`/
+  `code_unavailable` failure yell/no-blank, last-tab close to hidden-bar/tabless live
+  tab state legacy and windowed), plus close-buffer parity coverage (`C-x k`/
   `close buffer` removes the buffer and all views, close-tab still closes only
   a tab, dirty `y`/`n`/Esc/save-failure/read-only discard prompt evidence,
-  last-buffer/scratch close to 0-tab hidden-bar state, split/multi-view
+  hidden-bar/tabless close-buffer fallback and legacy 0-tab restore state, split/multi-view
   fallback, key metadata/describe-key/A-x, PPM and token non-leak), plus
   external file-change guard coverage (`--file-watch-
   interval` watcher flag + additive `modified_on_disk` logs, focused status
@@ -938,8 +938,9 @@ M3-T6 rendering and routing:
   `service_external`, `service_listing`, and `service_surface`.
 - One area/window tab bar renders at the top of the content area (below the
   top status/minibuffer bar, spanning the full content width above the pane
-  layout) whenever `layout.tabs` is non-empty; with 0 tabs the bar is hidden
-  completely with no reserved row (panes start at content row 0). Tab IDs and
+  layout) whenever `layout.tabs` is non-empty and `layout.tab_bar_hidden` is
+  false; with `tab_bar_hidden:true` (hidden-bar/tabless live tab) or 0 tabs the
+  bar is hidden completely with no reserved row (panes start at content row 0). Tab IDs and
   active tab/index come from the service layout; entries render clean titles
   with no `[ ]` bracket glyphs: one leading padding cell, the title/icon cells
   and one trailing cell, with identical active/inactive entry widths and
@@ -4742,23 +4743,33 @@ attention paths, and apply paths surface through Yell using the new borrowed
 `code` create/focus yells the sanitized error code/message and leaves the
 existing pane/view intact (no blank buffer).
 
-Closing the last open tab hides the tab bar: the host precheck and the Go
-service both allow closing an area's only/last tab (`host_tab_action action=close
-ok=1 ... no_mutation=0`; service `ok:true, changed:true` with normal seq
-bump/publication). After that close the area has 0 tabs, the service VM sits
-in the blank 0-tab layout (absent active tab/index, fresh blank pane at `y:0`,
-empty focus, views live for reopen and pruned from the MRU ring), and the host
-hides the area tab bar completely with no reserved row: panes/content start at
-content row 0, `host_area_tab_bar_visible(v)` is false (`v->n_tabs == 0`), tab
-hit-testing consumes nothing, stale tab-coordinate clicks reach the blank pane
-without a tab request, and status/prompt/overlay/assist geometry, dirty
-visual hashes and partial redraws follow the hidden-bar layout. The bar stays
-hidden across unrelated redraw/focus/status/scroll/no-op actions and reappears
-only when a tab opens (`tab add`/`C-t`, open-file/Dir, or restored >=1 tabs),
-exactly as the one-tab-bar geometry before. `info host_tab_bar event=...
-action=... visible=... tabs=... active_tab_index=... panes=...` records tab-bar
-visibility on tab/close-buffer actions (and `service_pane` logs show pane
-`y:0`/larger rows for 0 tabs vs `y:1` for 1+ tabs).
+Closing the last open tab hides only the tab-bar chrome while keeping the live
+tab: the host precheck and the Go service both allow closing an area's
+only/last visible tab (`host_tab_action action=close ok=1 ... no_mutation=0`;
+service `ok:true, changed:true`, `tabs:1`, `tab_bar_hidden:true`, same tab/
+pane/views/focus/history/ring with normal seq bump/publication). The service
+layout keeps `layout.tabs[0]` and active tab/index live with additive
+`layout.tab_bar_hidden:true` (panes stay at `y:0` with full content rows); the
+host parses it and hides the bar completely with no reserved row:
+`host_area_tab_bar_visible(v)` is false for `v->tab_bar_hidden` (and for
+legacy 0-tab `n_tabs == 0`), tab hit-testing consumes nothing so stale
+tab-coordinate clicks reach the live pane content without a tab request, and
+status/prompt/overlay/assist geometry, dirty visual hashes and partial redraws
+follow the hidden-bar layout. The bar stays hidden across redraw/focus/status/
+scroll no-ops, open-file-in-current-pane and close-buffer fallback; hidden
+`select`/`next`/`prev`/repeat-close are safe `reason=tab_bar_hidden` no-ops
+without service requests (the service also returns structured
+`event_failed`/`reason:"tab_bar_hidden"`/`no_mutation:true`), and the bar
+reappears only when a new tab explicitly opens (`tab add`/`C-t` clones the live
+hidden tab into a fresh visible tab preserving the original, open-file/Dir new
+tab, or restored >=1 tabs), with one-tab-bar geometry again. Blank startup also
+hides the bar: the implicit launch-dir Dir tab is created in hidden-bar state
+(`tabs:1`, `tab_bar_hidden:true`, `y:0`); fresh blank 0-tab/legacy-restore
+layouts remain hidden by `n_tabs == 0` (`y:0`). `info host_tab_bar event=...
+action=... visible=... tabs=... active_tab_index=... panes=... tab_bar_hidden=...`
+records tab-bar visibility on tab/close-buffer actions and one-shot
+`event=startup action=render` on first render (and `service_pane` logs show
+pane `y:0`/larger rows for hidden/0 tabs vs `y:1` for visible tabs).
 
 Tabs belong to the area/window: the service emits one ordered `layout.tabs`
 list with `active_tab`/`active_tab_index`, and the host renders one area tab
@@ -4773,17 +4784,18 @@ one shared service view/buffer per view (editable text/undo/modified and
 Code/Dir view identity are shared), keeps the MRU ring deduplicated, and never
 mutates the source or other area-tab layouts. `tab select` switches by
 `tab_id`, 0-based `tab_index`, or view target; `next`/`prev` cycle area tabs
-with wrap-around; `close` removes the area tab (including last/only tab above),
-leaves view records live for reopen, and activates the deterministic neighbor
-for non-last closes. Host tab-bar clicks, `A-1..A-9` and `close tab` send
+with wrap-around; `close` removes a non-last area tab, leaves view records live for reopen, and
+activates the deterministic neighbor; closing the last/only visible tab keeps
+its layout/panes/views/focus/ring live in hidden-bar state (`tab_bar_hidden`). Host tab-bar clicks, `A-1..A-9` and `close tab` send
 area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
 payloads without IDs); clicking the trailing close-hit cell after the active
 tab title sends `tab close` (active title/leading clicks are a safe no-op and
 any non-active entry cell selects), empty bar space is consumed as a safe
 no-op, and stale tab indices/clicks are safe no-ops. Close buffer
-(`C-x k`/close-buffer) removing the
-last buffer/view with no live views also leaves the blank hidden-bar 0-tab
-area (no synthetic scratch tab); other live views keep fallback. The area tab
+(`C-x k`/close-buffer) in a hidden-bar final tab keeps deterministic live
+fallback on screen without blanking panes or resurrecting the bar; closing the
+truly last remaining buffer/view remains a safe `last_buffer` refusal; legacy
+blank 0-tab restore areas remain compatible. The area tab
 bar renders a two-cell save-icon slot for the active pane's editable modified
 state and replaces `Dir ` with the folder icon/label;
 `host_area_tab_bar_visible`/geometry helpers drive render, hit-testing,
@@ -4799,8 +4811,14 @@ snapshots (panes carry no tab fields), one-tab-bar/0-tab PPM geometry with/witho
 bar, restore roundtrip, command/describe-key metadata, and token non-leak;
 `tests/080-m8-feedback-close.sh` covers tab/close-buffer last-tab 0-tab state;
 `tests/149-tab-bar-zero.sh` covers active trailing close-hit cell last-tab
-click, hidden bar/no reserved row, stale clicks/redraw/scroll/no-op stability
-and reopen geometry in legacy dark + windowed light zoomed modes;
+click keeping live content, hidden bar/no reserved row, stale clicks/redraw/
+scroll/no-op stability and C-t/new-file reopen geometry in legacy dark +
+windowed light zoomed modes; `tests/159-tabless-live-startup.sh` covers fresh
+blank startup hidden bar (legacy + windowed light/zoomed PPM/log/geometry),
+nontrivial hidden last-tab (split/two buffers/unsaved/scroll/focus) retained
+across no-ops/scroll/open-file-in-current-pane/close-buffer fallback, C-t/new
+file reveal preserving the original hidden tab + fresh IDs, and legacy 0-tab
+restore compatibility;
 `tests/152-tabbar-emph.sh` covers active `text_emph` vs inactive `tab_text`
 title and Dir icon/label colors, no-bracket padding cells and active-close /
 inactive-select hit geometry across legacy dark/light, windowed light zoomed

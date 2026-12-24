@@ -470,23 +470,33 @@ async function testEditableFocusTabTargeting(root) {
     assertAllViewsPresent(r.view, [ aID, bID ], [ 'alpha.txt', 'beta.txt' ],
       'tab close active')
 
-    // Last remaining functional area tab closes successfully: area reaches
-    // 0 tabs with absent active tab/index and blank pane layout, while live
-    // view records/buffers survive for reopen.
+    // Last remaining functional area tab closes into hidden-bar/tabless live
+    // state: the tab/split panes/views stay exactly live beneath the hidden
+    // bar (always one implicit tab), bar visible false/no reserved row.
     const lastClose = await op(svc, 'tab', { action: 'close' })
     check(lastClose.ok === true && lastClose.changed === true &&
-      lastClose.tabs === 0 && lastClose.active_tab_index === -1 &&
-      lastClose.closed_tab_id && lastClose.focus === '' &&
-      (lastClose.view.layout.tabs || []).length === 0 &&
-      lastClose.view.layout.active_tab === undefined &&
-      lastClose.view.layout.active_tab_index === undefined &&
-      lastClose.view.layout.root.kind === 'pane' &&
-      !lastClose.view.layout.root.view &&
-      lastClose.view.layout.root.id !== splitPaneID,
-      'close last area tab 0-tab response mismatch: ' +
+      lastClose.tabs === 1 && lastClose.active_tab_index === 0 &&
+      lastClose.tab_bar_hidden === true &&
+      lastClose.closed_tab_id && lastClose.focus === aID &&
+      (lastClose.view.layout.tabs || []).length === 1 &&
+      lastClose.view.layout.active_tab !== undefined &&
+      lastClose.view.layout.active_tab_index === 0 &&
+      lastClose.view.layout.tab_bar_hidden === true &&
+      lastClose.view.layout.root.kind === 'split' &&
+      lastClose.view.layout.root.rect.y === 0 &&
+      lastClose.view.layout.root.children.length === 2 &&
+      lastClose.view.layout.root.children[1].view === aID,
+      'close last area tab hidden-live response mismatch: ' +
       JSON.stringify(lastClose).slice(0, 400))
     assertAllViewsPresent(lastClose.view, [ aID, bID ],
       [ 'alpha.txt', 'beta.txt' ], 'close last tab')
+    const hiddenPrev = await svc.request('tab', { action: 'prev' })
+    const hiddenAfter = await op(svc, 'view')
+    check(hiddenPrev.ok === false && hiddenPrev.reason === 'tab_bar_hidden' &&
+      hiddenPrev.no_mutation === true &&
+      hiddenAfter.view.layout.tab_bar_hidden === true &&
+      (hiddenAfter.view.layout.tabs || []).length === 1,
+      'hidden-bar prev no-op mismatch: ' + JSON.stringify(hiddenPrev).slice(0, 400))
     console.log('duplicate-view-check: PASS focus/tab select-next-prev-close targeting')
   }
   finally {

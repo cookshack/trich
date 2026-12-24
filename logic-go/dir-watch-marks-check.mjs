@@ -808,10 +808,12 @@ async function testSocket(root) {
       const startup = sv && sv.view && sv.view.views &&
         sv.view.views.find(e => e.kind === 'listing' && e.listing)
       if (startup) {
+        const seed = await c.request({ v: 1, id: 'startup-seed', op: 'open-file', path: 'del.txt' })
+        check(seed.ok === true, 'startup seed open failed: ' + JSON.stringify(seed).slice(0, 200))
         const cl = await c.request({
-          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+          v: 1, id: 'startup-close', op: 'close-buffer', view: startup.id,
         })
-        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+        check(cl.ok === true, 'startup close failed: ' + JSON.stringify(cl).slice(0, 200))
       }
     }
     r = await status(c, 'st0')

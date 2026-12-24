@@ -307,8 +307,6 @@ if (samePpm(dir + '/steps/step-11.ppm', dir + '/steps/step-12.ppm'))
   fail('closing final visible b did not change PPM to hidden bar')
 if (samePpm(dir + '/before.ppm', dir + '/steps/step-01.ppm'))
   fail('last-tab close did not change PPM from visible bar frame')
-if (!samePpm(dir + '/steps/step-02.ppm', dir + '/steps/step-02.ppm'))
-  fail('internal')
 console.log('  149 ' + mode + ': hidden-bar last-tab keeps live content rows ' +
   hiddenRows + ', visible rows ' + visibleRows + ', no-op/stale safe, C-t/open reveal PASS')
 NODE

@@ -963,17 +963,21 @@ async function testSocket(root) {
     check(edit.res.capabilities.includes('dir-watch') &&
           ro.res.capabilities.includes('dir-watch'), 'socket hello missing dir-watch')
     let seq = edit.res.seq
-    // Close the aa0620d startup Dir tab so this legacy socket watcher fixture
-    // exercises the blank 0-tab baseline it was written for.
+    // Remove the hidden-bar startup Dir view record while keeping a live
+    // editable view (last-tab close now keeps the live tab; close-buffer
+    // removes the Dir view once another live view exists).
     {
       const sv = await edit.c.request({ v: 1, id: 'startup-view', op: 'view' })
       const startup = sv && sv.view && sv.view.views &&
         sv.view.views.find(e => e.kind === 'listing' && e.listing)
       if (startup) {
+        const seed = await edit.c.request({ v: 1, id: 'startup-seed', op: 'open-file', path: 'parser.go' })
+        check(seed.ok === true, 'startup seed open failed: ' + JSON.stringify(seed).slice(0, 200))
+        if (seed.seq > seq) seq = seed.seq
         const cl = await edit.c.request({
-          v: 1, id: 'startup-close', op: 'tab', action: 'close', view: startup.id,
+          v: 1, id: 'startup-close', op: 'close-buffer', view: startup.id,
         })
-        check(cl.ok === true && cl.tabs === 0, 'startup close failed')
+        check(cl.ok === true, 'startup close failed: ' + JSON.stringify(cl).slice(0, 200))
         seq = cl.seq
       }
     }
@@ -982,7 +986,7 @@ async function testSocket(root) {
     check(r.ok === true && r.dir_watch && r.dir_watch.enabled === true &&
           r.dir_watch.interval_ms === 50 && r.dir_watch.watched === 0,
           'socket status dir_watch mismatch: ' + JSON.stringify(r.dir_watch))
-    r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', path: '.', base_seq: seq })
+    r = await edit.c.request({ v: 1, id: 'od', op: 'open-dir', base: 'workspace', path: '.', base_seq: seq })
     check(r.ok === true, 'socket open-dir failed: ' + JSON.stringify(r).slice(0, 300))
     const dirViewID = r.view_id
 
@@ -1014,7 +1018,7 @@ async function testSocket(root) {
     const frame0 = r.frame
 
     r = await edit.c.request({ v: 1, id: 'create', op: 'dir', action: 'create', name: 'sock-file.txt', content: 'sock\n', base_seq: seq })
-    check(r.ok === true && r.target === 'sock-file.txt' && r.seq === seq + 1, 'socket create failed')
+    check(r.ok === true && r.target === 'sock-file.txt' && r.seq === seq + 1, 'socket create failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await edit.c.request({ v: 1, id: 'mark', op: 'dir', action: 'mark', path: 'sock-file.txt', base_seq: seq })
     check(r.ok === true && r.marks.includes('sock-file.txt'), 'socket mark failed')
