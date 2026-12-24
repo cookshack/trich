@@ -721,3 +721,391 @@ func TestVCStatusConflictedDeletedRenamed(t *testing.T) {
 		t.Fatalf("conflict diff mismatch: %v", cdiff)
 	}
 }
+
+func vcFilePaths(t *testing.T, r map[string]any) map[string]map[string]any {
+	t.Helper()
+	out := map[string]map[string]any{}
+	for _, f := range vcMapList(t, r, "files") {
+		out[fmt.Sprint(f["path"])] = f
+	}
+	return out
+}
+
+func vcHunkPaths(t *testing.T, r map[string]any) map[string]bool {
+	t.Helper()
+	out := map[string]bool{}
+	for _, h := range vcMapList(t, r, "hunks") {
+		p := fmt.Sprint(h["path"])
+		if p != "" && p != "<nil>" {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	work := vcRepoFixture(t)
+	vcGitRun(t, work, "remote", "add", "origin", "https://user:TREE_REMOTE_SECRET@example.com/repo.git")
+	vcWrite(t, work, "r.txt", "rename me\n")
+	vcGitRun(t, work, "add", "r.txt")
+	vcGitRun(t, work, "commit", "-q", "-m", "add rename source")
+	vcGitRun(t, work, "mv", "r.txt", "r2.txt")
+	vcGitRun(t, work, "mv", "b.txt", "b2.txt")
+	vcWrite(t, work, "a.txt", "one\ntwo changed tree\nthree\nfour\nfive\n")
+	vcWrite(t, work, "b2.txt", "alpha\nbeta staged tree\n")
+	vcGitRun(t, work, "add", "b2.txt")
+	vcGitRun(t, work, "rm", "-q", "sub/c.txt")
+	vcWrite(t, work, "new.txt", "new tree line one\nnew tree line two TREE_SECRET_LINE\n")
+	vcWrite(t, work, "sub/nested-new.txt", "nested untracked\n")
+	vcWrite(t, work, "bin.dat", "abc\x00changed-tree")
+	vcWrite(t, work, "big.log", strings.Repeat("untracked-big-line\n", 70000))
+	svc, ioc := newShellTestService(t, work, "edit")
+	before := svc.seq
+	eventsBefore := ioc.eventCount()
+
+	// Plain vc equal (scope=worktree) from an editable file path diffs the whole
+	// repository tree, not only that file.
+	tree := vcRead(t, svc, ioc, map[string]any{
+		"id": "tree", "op": "vc", "action": "diff", "path": "a.txt", "scope": "worktree",
+	})
+	if tree["ok"] != true || tree["action"] != "diff" || tree["scope"] != "worktree" ||
+		tree["truncated"] != false || tree["repository"] != true {
+		t.Fatalf("tree summary mismatch: %v", tree)
+	}
+	if int(tree["untracked_skipped"].(float64)) != 1 {
+		t.Fatalf("tree untracked skip count mismatch: %v", tree["untracked_skipped"])
+	}
+	lines := vcLines(t, tree)
+	joined := strings.Join(lines, "\n")
+	for _, want := range []string{
+		"diff --git a.txt a.txt", "+two changed tree",
+		"diff --git b2.txt b2.txt", "+beta staged tree",
+		"diff --git sub/c.txt sub/c.txt", "-nested one",
+		"diff --git new.txt new.txt", "+new tree line one",
+		"diff --git sub/nested-new.txt sub/nested-new.txt", "+nested untracked",
+		"# bred: not showing 1 untracked file(s) over 1 MB:",
+		"#   big.log: 1 MB",
+		"Binary files",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("tree diff missing %q:\n%s", want, joined[:min(len(joined), 2000)])
+		}
+	}
+	if strings.Contains(joined, "untracked-big-line") {
+		t.Fatalf("oversized untracked file content was diffed")
+	}
+	raw, _ := json.Marshal(tree)
+	for _, bad := range []string{"TREE_REMOTE_SECRET", "https://", "user:"} {
+		if strings.Contains(string(raw), bad) {
+			t.Fatalf("tree diff leaked %q: %s", bad, raw[:300])
+		}
+	}
+	files := vcFilePaths(t, tree)
+	if len(files) < 7 {
+		t.Fatalf("tree files count too low: %v", files)
+	}
+	for _, path := range []string{"a.txt", "b2.txt", "r2.txt", "sub/c.txt", "new.txt", "sub/nested-new.txt", "bin.dat", "big.log"} {
+		if _, ok := files[path]; !ok {
+			t.Fatalf("tree files missing %q: %v", path, files)
+		}
+	}
+	if files["r2.txt"]["renamed"] != true || files["r2.txt"]["orig_path"] != "r.txt" ||
+		!strings.Contains(joined, "rename to r2.txt") {
+		t.Fatalf("tree rename metadata mismatch: %v", files["r2.txt"])
+	}
+	if files["sub/c.txt"]["deleted"] != true {
+		t.Fatalf("tree delete metadata mismatch: %v", files["sub/c.txt"])
+	}
+	if files["new.txt"]["untracked"] != true || files["big.log"]["large"] != true {
+		t.Fatalf("tree untracked metadata mismatch: new=%v big=%v", files["new.txt"], files["big.log"])
+	}
+	if files["bin.dat"]["binary"] != true {
+		t.Fatalf("tree binary metadata mismatch: %v", files["bin.dat"])
+	}
+	hunkPaths := vcHunkPaths(t, tree)
+	for _, path := range []string{"a.txt", "b2.txt", "new.txt", "sub/nested-new.txt"} {
+		if !hunkPaths[path] {
+			t.Fatalf("tree hunks missing path %q: %v", path, hunkPaths)
+		}
+	}
+	for _, h := range vcMapList(t, tree, "hunks") {
+		if h["action"] != "open-file" || h["open_line"].(float64) < 1 ||
+			h["line"].(float64) < 0 {
+			t.Fatalf("tree hunk mapping mismatch: %v", h)
+		}
+	}
+
+	// Untracked sweep disabled keeps tracked changes only.
+	noUntracked := vcRead(t, svc, ioc, map[string]any{
+		"id": "tree-nountracked", "op": "vc", "action": "diff", "path": "a.txt",
+		"scope": "worktree", "untracked": false,
+	})
+	nuJoined := strings.Join(vcLines(t, noUntracked), "\n")
+	if noUntracked["ok"] != true || strings.Contains(nuJoined, "new.txt") ||
+		strings.Contains(nuJoined, "big.log") || int(noUntracked["untracked_skipped"].(float64)) != 0 {
+		t.Fatalf("untracked=false leaked untracked tree diff: %v", noUntracked["files"])
+	}
+	if !strings.Contains(nuJoined, "+two changed tree") || !strings.Contains(nuJoined, "+beta staged tree") {
+		t.Fatalf("untracked=false lost tracked/staged diff")
+	}
+
+	// Explicit file scope preserves the old single-file response shape.
+	single := vcRead(t, svc, ioc, map[string]any{
+		"id": "single", "op": "vc", "action": "diff", "path": "a.txt", "mode": "head",
+	})
+	if single["ok"] != true || single["scope"] != "file" ||
+		int(single["file_count"].(float64)) != 0 || len(vcMapList(t, single, "files")) != 0 ||
+		!strings.Contains(strings.Join(vcLines(t, single), "\n"), "+two changed tree") ||
+		strings.Contains(strings.Join(vcLines(t, single), "\n"), "+new tree line one") {
+		t.Fatalf("single-file diff shape changed: %v", single)
+	}
+
+	// Dir listing active view selects its own repository, not WorkRoot.
+	repoB := vcRepoFixture(t)
+	vcWrite(t, repoB, "a.txt", "one\nREPO_B_DIR_CHANGE\nthree\nfour\nfive\n")
+	dirRec := svc.vm.newView(viewKindListing, "dir", "dir")
+	dirRec.Dir = &dirViewState{Path: repoB}
+	svc.vm.focus = dirRec.ID
+	activeDir := vcRead(t, svc, ioc, map[string]any{
+		"id": "dir-tree", "op": "vc", "action": "diff", "scope": "worktree",
+	})
+	dirJoined := strings.Join(vcLines(t, activeDir), "\n")
+	if activeDir["ok"] != true || fmt.Sprint(activeDir["root"]) != filepath.Clean(repoB) ||
+		!strings.Contains(dirJoined, "+REPO_B_DIR_CHANGE") ||
+		strings.Contains(dirJoined, "+two changed tree") {
+		t.Fatalf("Dir active repo worktree mismatch root=%v", activeDir["root"])
+	}
+
+	// Code/external active view uses its worktree/bufferWork path.
+	extRec := svc.vm.newView(viewKindExternal, "code", "Code: worktree")
+	extRec.External = &externalViewState{bufferWork: repoB}
+	svc.vm.focus = extRec.ID
+	activeCode := vcRead(t, svc, ioc, map[string]any{
+		"id": "code-tree", "op": "vc", "action": "diff", "scope": "worktree",
+	})
+	if activeCode["ok"] != true || fmt.Sprint(activeCode["root"]) != filepath.Clean(repoB) ||
+		!strings.Contains(strings.Join(vcLines(t, activeCode), "\n"), "+REPO_B_DIR_CHANGE") {
+		t.Fatalf("Code active repo worktree mismatch root=%v", activeCode["root"])
+	}
+	if svc.seq != before || ioc.eventCount() != eventsBefore {
+		t.Fatalf("vc equal reads mutated seq/events: seq=%d events=%d", svc.seq, ioc.eventCount()-eventsBefore)
+	}
+
+	// Non-repo workspace scope fails structured without leak.
+	nonRepoDir := t.TempDir()
+	vcWrite(t, nonRepoDir, "x.txt", "x\n")
+	ro, roIoc := newShellTestService(t, nonRepoDir, "edit")
+	ng := vcRead(t, ro, roIoc, map[string]any{
+		"id": "tree-nongit", "op": "vc", "action": "diff", "scope": "worktree",
+	})
+	if ng["ok"] != false || ng["code"] != "not_repository" || ng["no_mutation"] != true {
+		t.Fatalf("non-repo worktree mismatch: %v", ng)
+	}
+	if raw, _ := json.Marshal(ng); strings.Contains(string(raw), nonRepoDir) {
+		t.Fatalf("non-repo error leaked path: %s", raw)
+	}
+
+	// Complete-file boundary truncation under the shared line/byte caps.
+	capRepo := t.TempDir()
+	vcGitRun(t, capRepo, "init", "-q", "-b", "main")
+	vcGitRun(t, capRepo, "config", "user.name", "VC Test")
+	vcGitRun(t, capRepo, "config", "user.email", "vc@example.test")
+	for _, name := range []string{"f1.txt", "f2.txt", "f3.txt"} {
+		vcWrite(t, capRepo, name, "base\n")
+	}
+	vcGitRun(t, capRepo, "add", ".")
+	vcGitRun(t, capRepo, "commit", "-q", "-m", "cap base")
+	var many strings.Builder
+	for i := 0; i < 2500; i++ {
+		fmt.Fprintf(&many, "line %05d changed\n", i)
+	}
+	for _, name := range []string{"f1.txt", "f2.txt", "f3.txt"} {
+		vcWrite(t, capRepo, name, many.String())
+	}
+	capSvc, capIoc := newShellTestService(t, capRepo, "edit")
+	capped := vcRead(t, capSvc, capIoc, map[string]any{
+		"id": "tree-cap", "op": "vc", "action": "diff", "scope": "worktree",
+	})
+	capLines := vcLines(t, capped)
+	capJoined := strings.Join(capLines, "\n")
+	if capped["ok"] != true || capped["truncated"] != true ||
+		int(capped["line_count"].(float64)) != len(capLines) ||
+		len(capLines) > vcMaxDiffLines ||
+		int(capped["output_bytes"].(float64)) > vcMaxTreeOutputBytes {
+		t.Fatalf("tree caps mismatch: %v len=%d", capped["truncated"], len(capLines))
+	}
+	if !strings.Contains(capJoined, "diff --git f1.txt f1.txt") ||
+		strings.Contains(capJoined, "diff --git f2.txt f2.txt") {
+		t.Fatalf("tree cap did not stop at complete file boundary")
+	}
+	if !strings.Contains(capLines[len(capLines)-1], "truncated") {
+		t.Fatalf("tree cap missing truncation marker: %q", capLines[len(capLines)-1])
+	}
+}
+
+func TestVCBranchScopeMergeBaseAndFallback(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	work := t.TempDir()
+	vcGitRun(t, work, "init", "-q", "-b", "main")
+	vcGitRun(t, work, "config", "user.name", "VC Test")
+	vcGitRun(t, work, "config", "user.email", "vc@example.test")
+	vcWrite(t, work, "a.txt", "base\n")
+	vcWrite(t, work, "b.txt", "b base\n")
+	vcWrite(t, work, "d.txt", "d base\n")
+	vcGitRun(t, work, "add", ".")
+	vcGitRun(t, work, "commit", "-q", "-m", "base commit")
+	baseHash := vcGitRun(t, work, "rev-parse", "HEAD")
+	vcWrite(t, work, "a.txt", "main commit change\n")
+	vcGitRun(t, work, "commit", "-q", "-am", "main commit")
+	vcGitRun(t, work, "update-ref", "refs/remotes/origin/main", baseHash)
+
+	vcWrite(t, work, "b.txt", "b worktree change\n")
+	vcWrite(t, work, "new.txt", "branch untracked ignored\n")
+	svc, ioc := newShellTestService(t, work, "edit")
+	br := vcRead(t, svc, ioc, map[string]any{
+		"id": "branch", "op": "vc", "action": "diff", "scope": "branch", "path": "a.txt",
+	})
+	brLines := strings.Join(vcLines(t, br), "\n")
+	if br["ok"] != true || br["scope"] != "branch" || fmt.Sprint(br["base"]) != baseHash ||
+		!strings.Contains(brLines, "+main commit change") ||
+		!strings.Contains(brLines, "+b worktree change") ||
+		strings.Contains(brLines, "new.txt") {
+		t.Fatalf("branch merge-base diff mismatch: base=%v\n%s", br["base"], brLines)
+	}
+	if _, ok := vcHunkPaths(t, br)["a.txt"]; !ok {
+		t.Fatalf("branch diff missing hunk path a.txt: %v", vcHunkPaths(t, br))
+	}
+
+	// No origin/main merge base: fall back to index (worktree vs index).
+	vcGitRun(t, work, "update-ref", "-d", "refs/remotes/origin/main")
+	vcWrite(t, work, "d.txt", "d staged only\n")
+	vcGitRun(t, work, "add", "d.txt")
+	vcWrite(t, work, "b.txt", "b current worktree change\n")
+	fb := vcRead(t, svc, ioc, map[string]any{
+		"id": "branch-fallback", "op": "vc", "action": "diff", "scope": "branch", "path": "a.txt",
+	})
+	fbLines := strings.Join(vcLines(t, fb), "\n")
+	if fb["ok"] != true || fb["scope"] != "branch" || fmt.Sprint(fb["base"]) != "index" ||
+		!strings.Contains(fbLines, "+b current worktree change") ||
+		strings.Contains(fbLines, "+d staged only") {
+		t.Fatalf("branch fallback diff mismatch: base=%v\n%s", fb["base"], fbLines)
+	}
+}
+
+func TestVCShowCommitPatchHunksCapsBoundariesAndErrors(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	work := vcRepoFixture(t)
+	svc, ioc := newShellTestService(t, work, "edit")
+	before := svc.seq
+	eventsBefore := ioc.eventCount()
+	vcWrite(t, work, "a.txt", "one\nsecond commit change\nthree\nfour\nfive\n")
+	vcGitRun(t, work, "commit", "-q", "-am", "second commit SECRET_COMMIT_SUBJECT")
+	vcWrite(t, work, "sub/c.txt", "nested one\nthird commit change\n")
+	vcGitRun(t, work, "commit", "-q", "-am", "third commit")
+
+	show := vcRead(t, svc, ioc, map[string]any{
+		"id": "show", "op": "vc", "action": "show", "commit": "HEAD~1", "path": "a.txt",
+	})
+	showLines := strings.Join(vcLines(t, show), "\n")
+	if show["ok"] != true || show["action"] != "show" || show["scope"] != "commit" ||
+		fmt.Sprint(show["commit_short"]) == "" ||
+		!strings.Contains(showLines, "+second commit change") ||
+		!strings.Contains(showLines, "SECRET_COMMIT_SUBJECT") ||
+		strings.Contains(showLines, "third commit change") {
+		t.Fatalf("show patch mismatch: %v\n%s", show, showLines[:min(len(showLines), 1200)])
+	}
+	if fmt.Sprint(show["commit"]) == "" || len(fmt.Sprint(show["commit"])) < 12 {
+		t.Fatalf("show commit hash missing: %v", show["commit"])
+	}
+	hunkPaths := vcHunkPaths(t, show)
+	if !hunkPaths["a.txt"] || len(vcMapList(t, show, "hunks")) < 1 {
+		t.Fatalf("show hunk path mismatch: %v", hunkPaths)
+	}
+	sfiles := vcFilePaths(t, show)
+	if _, ok := sfiles["a.txt"]; !ok {
+		t.Fatalf("show files mismatch: %v", sfiles)
+	}
+	if show["truncated"] != false || int(show["untracked_skipped"].(float64)) != 0 {
+		t.Fatalf("show flags mismatch: %v", show)
+	}
+
+	// Default commit is HEAD, and metadata commits[] carries bounded subject.
+	headShow := vcRead(t, svc, ioc, map[string]any{
+		"id": "show-head", "op": "vc", "action": "show",
+	})
+	if headShow["ok"] != true || !strings.Contains(strings.Join(vcLines(t, headShow), "\n"), "+third commit change") ||
+		int(headShow["commit_count"].(float64)) != 1 {
+		t.Fatalf("show default HEAD mismatch: %v", headShow)
+	}
+
+	// Missing commit is structured boundary error with no echo/leak.
+	missing := vcRead(t, svc, ioc, map[string]any{
+		"id": "show-missing", "op": "vc", "action": "show", "commit": "HEAD~99",
+	})
+	if missing["ok"] != false || missing["code"] != "not_found" || missing["no_mutation"] != true {
+		t.Fatalf("show missing commit mismatch: %v", missing)
+	}
+	if raw, _ := json.Marshal(missing); strings.Contains(string(raw), "HEAD~99") ||
+		strings.Contains(string(raw), work) {
+		t.Fatalf("show missing commit leaked ref/path: %s", raw)
+	}
+
+	// Invalid commit refs and scope misuse reject before any job.
+	for i, req := range []map[string]any{
+		{"op": "vc", "action": "show", "commit": "--stat"},
+		{"op": "vc", "action": "show", "commit": "HEAD..HEAD~1"},
+		{"op": "vc", "action": "show", "commit": "bad\x00ref"},
+		{"op": "vc", "action": "diff", "scope": "bogus"},
+		{"op": "vc", "action": "info", "scope": "worktree"},
+		{"op": "vc", "action": "diff", "untracked": "yes"},
+		{"op": "vc", "action": "diff", "commit": "HEAD"},
+	} {
+		req["id"] = fmt.Sprintf("show-bad-%d", i)
+		res := vcImmediate(t, svc, ioc, req)
+		if res["ok"] != false || res["code"] != "invalid_request" {
+			t.Fatalf("show validation %d mismatch: %v", i, res)
+		}
+	}
+
+	// Show caps/complete-file boundary across a large commit.
+	capRepo := t.TempDir()
+	vcGitRun(t, capRepo, "init", "-q", "-b", "main")
+	vcGitRun(t, capRepo, "config", "user.name", "VC Test")
+	vcGitRun(t, capRepo, "config", "user.email", "vc@example.test")
+	vcWrite(t, capRepo, "init.txt", "init\n")
+	vcGitRun(t, capRepo, "add", ".")
+	vcGitRun(t, capRepo, "commit", "-q", "-m", "init")
+	var many strings.Builder
+	for i := 0; i < 2500; i++ {
+		fmt.Fprintf(&many, "show line %05d changed\n", i)
+	}
+	for _, name := range []string{"g1.txt", "g2.txt", "g3.txt"} {
+		vcWrite(t, capRepo, name, many.String())
+	}
+	vcGitRun(t, capRepo, "add", ".")
+	vcGitRun(t, capRepo, "commit", "-q", "-m", "big commit")
+	capSvc, capIoc := newShellTestService(t, capRepo, "edit")
+	bigShow := vcRead(t, capSvc, capIoc, map[string]any{
+		"id": "show-big", "op": "vc", "action": "show",
+	})
+	bigLines := vcLines(t, bigShow)
+	bigJoined := strings.Join(bigLines, "\n")
+	if bigShow["ok"] != true || bigShow["truncated"] != true ||
+		len(bigLines) > vcMaxDiffLines ||
+		!strings.Contains(bigJoined, "diff --git g1.txt g1.txt") ||
+		strings.Contains(bigJoined, "diff --git g2.txt g2.txt") ||
+		!strings.Contains(bigLines[len(bigLines)-1], "truncated") {
+		t.Fatalf("show caps boundary mismatch: %v len=%d", bigShow["truncated"], len(bigLines))
+	}
+
+	if svc.seq != before || ioc.eventCount() != eventsBefore {
+		t.Fatalf("vc show mutated seq/events: seq=%d events=%d", svc.seq, ioc.eventCount()-eventsBefore)
+	}
+}

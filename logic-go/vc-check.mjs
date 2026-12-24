@@ -397,6 +397,133 @@ try {
           bytes: r.output_bytes, truncated: r.truncated }).slice(0, 300))
   await edit.close()
 
+  // Todo 103: vc equal whole-tree/branch multi-file diff and show action.
+  const tree = makeRepo('tree')
+  writeFile(tree, 'a.txt', 'original 01\noriginal 02\nchanged tree a\n')
+  writeFile(tree, 'b.txt', 'alpha\nbeta staged tree\n')
+  git(tree, [ 'add', 'b.txt' ])
+  writeFile(tree, 'new.txt', 'new untracked tree\n')
+  writeFile(tree, 'big.log', ('tree-big-line\n').repeat(90000))
+  const treeSvc = new StdioService([ '--work', tree, '--role', 'edit' ])
+  await treeSvc.hello('edit')
+  r = await treeSvc.request({ id: 'tree-equal', op: 'vc', action: 'diff',
+    path: 'a.txt', scope: 'worktree' })
+  const treeRaw = JSON.stringify(r)
+  check(r.ok === true && r.action === 'diff' && r.scope === 'worktree' &&
+        r.truncated === false && r.untracked_skipped === 1 &&
+        Array.isArray(r.files) && r.file_count >= 4 &&
+        r.files.some(f => f.path === 'a.txt' && f.state === 'unstaged') &&
+        r.files.some(f => f.path === 'b.txt' && f.state === 'staged') &&
+        r.files.some(f => f.path === 'new.txt' && f.untracked === true) &&
+        r.files.some(f => f.path === 'big.log' && f.large === true) &&
+        r.lines.join('\n').includes('+changed tree a') &&
+        r.lines.join('\n').includes('+beta staged tree') &&
+        r.lines.join('\n').includes('+new untracked tree') &&
+        r.lines.join('\n').includes('not showing 1 untracked file') &&
+        !r.lines.join('\n').includes('tree-big-line') &&
+        r.hunks.some(h => h.path === 'a.txt' && h.open_line >= 1) &&
+        r.hunks.some(h => h.path === 'new.txt' && h.action === 'open-file') &&
+        !treeRaw.includes('SECRET_REMOTE_TOKEN') && !treeRaw.includes('https://'),
+        'worktree equal mismatch: ' + treeRaw.slice(0, 500))
+  r = await treeSvc.request({ id: 'tree-file', op: 'vc', action: 'diff',
+    path: 'a.txt', mode: 'head' })
+  check(r.ok === true && r.scope === 'file' && r.file_count === 0 &&
+        r.files.length === 0 && r.lines.join('\n').includes('+changed tree a') &&
+        !r.lines.join('\n').includes('+new untracked tree'),
+        'single-file scope shape mismatch: ' + JSON.stringify(r).slice(0, 300))
+  r = await treeSvc.request({ id: 'tree-no-untracked', op: 'vc', action: 'diff',
+    path: 'a.txt', scope: 'worktree', untracked: false })
+  check(r.ok === true && r.untracked_skipped === 0 &&
+        !r.lines.join('\n').includes('new.txt') &&
+        r.lines.join('\n').includes('+beta staged tree'),
+        'untracked=false equal mismatch')
+  // Dir/other repo active view selection without explicit path: open-dir on
+  // another repo and query worktree equal via service default path.
+  const repoB = makeRepo('repo-b')
+  writeFile(repoB, 'a.txt', 'original 01\noriginal 02\nREPO_B_ACTIVE_CHANGE\n')
+  let od = await treeSvc.request({ id: 'od-b', op: 'open-dir', path: repoB })
+  check(od.ok === true, 'open-dir repo B failed: ' + JSON.stringify(od).slice(0, 200))
+  r = await treeSvc.request({ id: 'tree-dir', op: 'vc', action: 'diff',
+    scope: 'worktree' })
+  check(r.ok === true && r.root === repoB &&
+        r.lines.join('\n').includes('+REPO_B_ACTIVE_CHANGE') &&
+        !r.lines.join('\n').includes('+changed tree a'),
+        'Dir active repo worktree mismatch: ' + JSON.stringify(r).slice(0, 400))
+
+  // Branch scope merge-base and index fallback.
+  const branch = Fs.mkdtempSync(Path.join(tmp, 'branch-'))
+  git(branch, [ 'init', '-q', '-b', 'main' ])
+  git(branch, [ 'config', 'user.name', 'VC Check' ])
+  git(branch, [ 'config', 'user.email', 'vc@example.test' ])
+  writeFile(branch, 'a.txt', 'base\n')
+  writeFile(branch, 'b.txt', 'b base\n')
+  git(branch, [ 'add', '.' ])
+  git(branch, [ 'commit', '-q', '-m', 'base' ])
+  const base = git(branch, [ 'rev-parse', 'HEAD' ])
+  writeFile(branch, 'a.txt', 'branch commit change\n')
+  git(branch, [ 'commit', '-q', '-am', 'main commit' ])
+  git(branch, [ 'update-ref', 'refs/remotes/origin/main', base ])
+  writeFile(branch, 'b.txt', 'b worktree change\n')
+  writeFile(branch, 'new.txt', 'branch untracked ignored\n')
+  const branchSvc = new StdioService([ '--work', branch, '--role', 'edit' ])
+  await branchSvc.hello('edit')
+  r = await branchSvc.request({ id: 'branch-eq', op: 'vc', action: 'diff',
+    scope: 'branch', path: 'a.txt' })
+  check(r.ok === true && r.scope === 'branch' && r.base === base &&
+        r.lines.join('\n').includes('+branch commit change') &&
+        r.lines.join('\n').includes('+b worktree change') &&
+        !r.lines.join('\n').includes('new.txt') &&
+        r.hunks.some(h => h.path === 'a.txt'),
+        'branch merge-base mismatch: ' + JSON.stringify(r).slice(0, 400))
+  git(branch, [ 'update-ref', '-d', 'refs/remotes/origin/main' ])
+  writeFile(branch, 'c.txt', 'c staged only\n')
+  git(branch, [ 'add', 'c.txt' ])
+  writeFile(branch, 'b.txt', 'b fallback worktree\n')
+  r = await branchSvc.request({ id: 'branch-fb', op: 'vc', action: 'diff',
+    scope: 'branch', path: 'a.txt' })
+  check(r.ok === true && r.base === 'index' &&
+        r.lines.join('\n').includes('+b fallback worktree') &&
+        !r.lines.join('\n').includes('+c staged only'),
+        'branch fallback mismatch: ' + JSON.stringify(r).slice(0, 400))
+
+  // Show commit patch + boundary/error handling.
+  const showRepo = makeRepo('show')
+  writeFile(showRepo, 'a.txt', 'original 01\nsecond commit change\n')
+  git(showRepo, [ 'commit', '-q', '-am', 'second commit SECRET_SHOW_SUBJECT' ])
+  writeFile(showRepo, 'b.txt', 'alpha\nthird commit change\n')
+  git(showRepo, [ 'commit', '-q', '-am', 'third commit' ])
+  const showSvc = new StdioService([ '--work', showRepo, '--role', 'edit' ])
+  await showSvc.hello('edit')
+  r = await showSvc.request({ id: 'show-prev', op: 'vc', action: 'show',
+    commit: 'HEAD~1', path: 'a.txt' })
+  check(r.ok === true && r.action === 'show' && r.scope === 'commit' &&
+        r.commit_short.length >= 7 && r.commit.length >= 7 &&
+        r.lines.join('\n').includes('+second commit change') &&
+        r.lines.join('\n').includes('SECRET_SHOW_SUBJECT') &&
+        !r.lines.join('\n').includes('+third commit change') &&
+        r.hunks.some(h => h.path === 'a.txt' && h.open_line >= 1) &&
+        r.files.some(f => f.path === 'a.txt') && r.commit_count === 1,
+        'show mismatch: ' + JSON.stringify(r).slice(0, 500))
+  r = await showSvc.request({ id: 'show-missing', op: 'vc', action: 'show',
+    commit: 'HEAD~99' })
+  check(r.ok === false && r.code === 'not_found' && r.no_mutation === true &&
+        !JSON.stringify(r).includes('HEAD~99') && !JSON.stringify(r).includes(showRepo),
+        'show missing mismatch: ' + JSON.stringify(r))
+  for (const [ i, req ] of [
+    { op: 'vc', action: 'show', commit: '--stat' },
+    { op: 'vc', action: 'show', commit: 'HEAD..HEAD~1' },
+    { op: 'vc', action: 'diff', scope: 'bogus' },
+    { op: 'vc', action: 'info', scope: 'worktree' },
+    { op: 'vc', action: 'diff', commit: 'HEAD' },
+  ].entries()) {
+    r = await showSvc.request({ id: 'show-bad' + i, ...req })
+    check(r.ok === false && r.code === 'invalid_request',
+          'show bad ' + i + ' mismatch: ' + JSON.stringify(r))
+  }
+  await showSvc.close()
+  await branchSvc.close()
+  await treeSvc.close()
+
   // Fake slow git: timeout/cancel/bounds/disconnect/shutdown.
   const realGit = spawnSync('sh', [ '-c', 'command -v git' ], { encoding: 'utf8' }).stdout.trim()
   const fakeBin = Path.join(tmp, 'bin')

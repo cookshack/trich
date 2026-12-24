@@ -30,6 +30,8 @@ const (
 	vcMaxHunks         = 512
 	vcMaxDiffFileBytes = 2 << 20
 	vcMaxTreeOutputBytes = 2 << 20
+	vcTreeMarkerReserveLines = 2
+	vcTreeMarkerReserveBytes = 256
 	vcMaxUntrackedBytes  = 1 << 20
 	vcMaxStatusFiles   = 512
 	vcMaxStatusBytes   = 512 << 10
@@ -1137,6 +1139,10 @@ func vcTreeBlockPath(lines []string) (path, orig string) {
 			path = vcDiffPathValue(line[4:])
 		} else if strings.HasPrefix(line, "--- ") && orig == "" {
 			orig = vcDiffPathValue(line[4:])
+		} else if strings.HasPrefix(line, "rename to ") {
+			path = vcDiffPathValue(line[len("rename to "):])
+		} else if strings.HasPrefix(line, "rename from ") {
+			orig = vcDiffPathValue(line[len("rename from "):])
 		}
 	}
 	if path == "" {
@@ -1212,8 +1218,8 @@ func (b *vcTreeBuilder) appendLine(kind, line string) bool {
 	if len(b.lines) > 0 {
 		sep = 1
 	}
-	if len(b.lines) >= vcMaxDiffLines ||
-		b.total+sep+len(line) > vcMaxTreeOutputBytes {
+	if len(b.lines)+vcTreeMarkerReserveLines > vcMaxDiffLines ||
+		b.total+sep+len(line) > vcMaxTreeOutputBytes-vcTreeMarkerReserveBytes {
 		b.truncated = true
 		b.stopped = true
 		return false
@@ -1263,9 +1269,9 @@ func (b *vcTreeBuilder) appendBlock(rawBlock []string) {
 		}
 		bytesNeeded += len(line)
 	}
-	if len(b.lines)+len(sanitized) > vcMaxDiffLines ||
+	if len(b.lines)+len(sanitized)+vcTreeMarkerReserveLines > vcMaxDiffLines ||
 		len(b.hunks)+localHunks > vcMaxHunks ||
-		b.total+sep+bytesNeeded > vcMaxTreeOutputBytes {
+		b.total+sep+bytesNeeded > vcMaxTreeOutputBytes-vcTreeMarkerReserveBytes {
 		b.truncated = true
 		b.stopped = true
 		return
@@ -1425,6 +1431,7 @@ func (b *vcTreeBuilder) finish(res *vcResult, treeTruncated bool) {
 		if len(b.lines) > 0 {
 			sep = 1
 		}
+		_ = sep
 		room := len(b.lines)+2 <= vcMaxDiffLines &&
 			b.total+sep+len(marker)+1+len(note) <= vcMaxTreeOutputBytes
 		if room {
@@ -1653,7 +1660,7 @@ func vcRunShow(args struct {
 		ref = "HEAD"
 	}
 	meta := d.git(root, "show", "-s", "--no-show-signature", "--date=short",
-		"--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s", ref, "--")
+		"--format=%h%x1f%H%x1f%an%x1f%ad%x1f%s", ref, "--")
 	if out := vcResultForGitStatus(res, meta.status); out.code != "" || out.stopped || out.result.Status != "" {
 		return out
 	}
@@ -1662,23 +1669,23 @@ func vcRunShow(args struct {
 			extra: map[string]any{"no_mutation": true, "repository": true}}
 	}
 	parts := strings.Split(strings.TrimSpace(strings.TrimSuffix(meta.stdout, "\n")), "\x1f")
-	if len(parts) >= 5 {
+	// Accept both %h%x1f%H and %H%x1f%h metadata orders defensively.
+	if len(parts) >= 5 && len(parts[0]) > 0 && len(parts[1]) > 0 {
+		first := vcSafeRef(strings.TrimSpace(parts[0]), 64)
+		second := vcSafeRef(strings.TrimSpace(parts[1]), 64)
+		shortHash, fullHash := first, second
+		if len(first) > len(second) && len(second) >= 7 {
+			shortHash, fullHash = second, first
+		}
 		cm := vcCommit{
-			Hash:     vcSafeRef(strings.TrimSpace(parts[0]), 64),
-			FullHash: vcSafeRef(strings.TrimSpace(parts[1]), 64),
+			Hash:     shortHash,
+			FullHash: fullHash,
 			Author:   vcSanitizeText(strings.TrimSpace(parts[2]), 80),
 			Date:     vcSanitizeText(strings.TrimSpace(parts[3]), 32),
 			Subject:  vcSanitizeText(strings.TrimSpace(parts[4]), 160),
 		}
-		// Reuse log fields: Hash is short, FullHash is full.
-		if len(cm.Hash) > 12 {
-			cm.Hash = cm.Hash[:12]
-		}
-		res.Commit = cm.Hash
-		res.CommitShort = cm.Hash
-		if len(cm.FullHash) > 0 {
-			res.Commit = vcSafeRef(cm.FullHash, 64)
-		}
+		res.Commit = fullHash
+		res.CommitShort = shortHash
 		res.Commits = []vcCommit{cm}
 		res.CommitCount = 1
 	}
