@@ -149,6 +149,16 @@ no new dependencies.
   scroll/damage, edit/undo/save and `[disk]` suffix only in the owning pane,
   dark/light/windowed/scale/tiny PPMs, hidden-tab-bar/blank startup geometry,
   partial/full redraw parity and token non-leak.
+- `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
+  resolution follows the active buffer current directory (not the host
+  `--work` root): custom profile `go`/place commands (home `:tmp/` place vs
+  root `/tmp/` absolute `resolved_path`; `A-g t`/`A-g T`-style bindings,
+  `C-c t`/`C-c T` in the test) from a focused Dir outside `--work` send
+  distinct correct active-relative `open-dir` paths (`tmp` vs
+  `../../root/tmp`, `replace:true`), log
+  `info host_profile_command ... target="..." ok=1`, and preserve
+  absolute/alias fallback; `tests/085-profile-config.sh` carries the matching
+  active-cwd profile config case.
 - `test-headless.sh` + `tests/` — full headless Weston acceptance suite
   (`make check`): `test-headless.sh` is a thin deterministic aggregator over
   feature scripts `tests/NNN-*.sh` with shared setup/helpers in
@@ -1895,6 +1905,22 @@ sends vertical `frame split` (side-by-side frames), and `C-x 0`/`C-x 1` send
 (`query-replace`); the C slice core baseline has no query-replace, so core mode
 reports it as a structured unsupported no-op. Search backward is likewise
 unsupported in the C slice core baseline.
+
+Profile config commands (`trich-init/v1` `commands[]` with `kind:"go"` and
+`places[]`) register through this same dispatch/binding path without adding
+default `A-g` bindings. Profile `go`/place targets resolve their
+`resolved_path` into an `open-dir`/`open-file` request relative to the active
+buffer's current directory rather than the host `--work` root, so home
+`~`/`:tmp/` places and root `/tmp/` targets produce distinct active-relative
+paths (for example `tmp` vs `../../root/tmp` from a focused Dir outside
+`--work`, including custom `A-g t`/`A-g T`/`A-g L`-style profile bindings);
+alias current dirs (`@home`/`@samples`) fall back to the absolute resolved
+path for service handling, and the relative base falls back to `--work` when
+no active cwd is available. Additive `info host_profile_command` evidence
+(`name="..." kind=go action=open-dir|open-file target="..." ok=1`) logs the
+safe relative target. `tests/085-profile-config.sh` and
+`tests/162-profile-go-cwd.sh` pin profile places/commands/bindings and
+active-cwd target resolution.
 
 `A-x` (and `M-x` as an alias token) opens the execute overlay when no host
 prompt is active. `format_alt_token` emits `A-<letter>` for real Alt+letter
@@ -5576,8 +5602,8 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
 original baseline feature scripts + 4 baseline top-level suites remain mapped;
-current main has 99 feature scripts and 5 scheduled top-level cases — 104
-full host cases, 96 fast features — and mapped coverage totals 175 full / 127
+current main has 100 feature scripts and 5 scheduled top-level cases — 105
+full host cases, 97 fast features — and mapped coverage totals 176 full / 128
 fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in
