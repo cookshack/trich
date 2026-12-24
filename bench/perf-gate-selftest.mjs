@@ -939,14 +939,24 @@ function mutateLauncherResult(dir, base, fn) {
 
   delete m.meta.loadavgAtEnd
   Fs.writeFileSync(Path.join(dir, 'm5-perf-current.json'), JSON.stringify(m, null, 2) + '\n')
+  const tf = readJson(Path.join(dir, 'test-gate-fast-current.json'))
+
+  tf.coverage.verified_counts.host_selected = 78
+  Fs.writeFileSync(Path.join(dir, 'test-gate-fast-current.json'), JSON.stringify(tf, null, 2) + '\n')
+  const tfull = readJson(Path.join(dir, 'test-gate-full-current.json'))
+
+  tfull.coverage.verified_counts.host_selected = 86
+  Fs.writeFileSync(Path.join(dir, 'test-gate-full-current.json'), JSON.stringify(tfull, null, 2) + '\n')
   const r = spawnSync(Process.execPath, [ provenanceCheck, '--results-dir', dir ], {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024
   })
 
-  check('forward artifact dirty status/missing loadavg fails provenance',
+  check('forward artifact dirty status/missing loadavg/stale coverage counts fail provenance',
     r.status == 1 &&
     /FAIL build-loop-current\.json: meta\.gitStatus is clean/.test(r.stderr || '') &&
-    /FAIL m5-perf-current\.json: loadavg start\/end recorded/.test(r.stderr || ''),
+    /FAIL m5-perf-current\.json: loadavg start\/end recorded/.test(r.stderr || '') &&
+    /FAIL test-gate-fast-current\.json: fast selected counts \(host 94 \/ logic 27 \/ m5 4, 7 documented skips\)/.test(r.stderr || '') &&
+    /FAIL test-gate-full-current\.json: full selected counts \(host 102 \/ logic 60 \/ m5 9, 2 replaced skips\)/.test(r.stderr || ''),
     'status=' + r.status + ' stderr=' + String(r.stderr || '').slice(-300))
 }
 

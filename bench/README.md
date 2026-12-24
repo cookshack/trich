@@ -510,7 +510,7 @@ node bench/build-loop.mjs \
 node bench/check-build-provenance.mjs
 
 # Reproducible routine capture (default; one m5/check + nested timing JSON,
-# no duplicated full host + logic-go run): host runs 82 features + 5 top-level
+# no duplicated full host + logic-go run): host runs 97 features + 5 top-level
 # scripts via runner --with-toplevel, logic-go emits 60 stage timings, m5/check
 # emits stage wall_ms and records cpuAffinity/perfAffinity/host_jobs.
 # TRICH_M5_PERF_AFFINITY pins only the unchanged m5-perf budget stage to one
@@ -694,12 +694,12 @@ node bench/perf-gate.mjs \
   --current /tmp/opencode/test-gate-full.json
 ```
 
-- Tiers: host fast 79/87 scripts (runner-native `# fast: 0` exclusions
-  077/078/101; full = all 82 feature + 5 top-level scripts), logic-go 27/60
+- Tiers: host fast 94/102 scripts (runner-native `# fast: 0` exclusions
+  077/078/101; full = all 97 feature + 5 top-level scripts), logic-go 27/60
   fast stages (full 60/60), m5 4/11 fast stages (`build`, `fixture`,
   `agent-cli-demo`, `contracts`; full 11/11 with `logic-go-test`/
   `host-wayland-check` explicitly replaced by orchestrator stages). Total
-  mapped entries: 158 full / 110 fast; `TEST-TIERS.md` is the committed count
+  mapped entries: 173 full / 125 fast; `TEST-TIERS.md` is the committed count
   matrix and `test-coverage.mjs` fails if live runners drift from the manifest
   or if fast references anything outside full / full skips anything silently.
 - Orchestration: one `build` prerequisite then longest-first bounded CPU-slot
@@ -795,17 +795,22 @@ plus the target run. Exact logs from the verification session were kept under
 | Focused host `--only 088,118 --jobs 4` | 5/5 PASS | 5/5 PASS | none (timing-sensitive scripts stable; `113-render-hotpath` still has its pre-existing deterministic PPM-step failure on `aa0620d`) |
 | Focused logic `--only 54 --jobs 3` | 3/3 PASS | 3/3 PASS | none (stages 17/25/60/53 have pre-existing deterministic fixture/cwd failures on `aa0620d`) |
 
-Limit/caveat honestly recorded: on `aa0620d` the direct full suites are **not
-baseline-green** for reasons unrelated to concurrency: `078` pane-close
+Limit/caveat honestly recorded: on `aa0620d` the direct full suites were
+**not baseline-green** for reasons unrelated to concurrency: `078` pane-close
 expectation, logic stage 2 symbol fixture/index assertions, stage 11 socket
 demo expectations/seq, stage 53 workspace-relative path resolution (missing
 legacy `base:"workspace"` fixture updates from the per-buffer-cwd work), plus
-focused 17/25/60/113 fixture updates. `112`/owner integration is expected to
-refresh/land those test fixture updates and the committed `test-tiers.json`
-manifest (currently 11 new host scripts 144–155 are unlisted and logic stage
-55's description differs), so `test-coverage.mjs`, `test-gate-selftest.mjs`,
-`test-gate --fast/--full`, `perf-gate-selftest.mjs` and the provenance checks
-remain red/stale on `aa0620d` (pre-existing before this card; no baselines were
-recaptured and no 112 artifacts changed here). The conservative defaults above
+focused 17/25/60/113 fixture updates. Those deterministic fixture/cwd failures
+are owned by the recovery/owner cards. Todo 112 phase-A coverage prep has now
+refreshed `test-tiers.json`/`TEST-TIERS.md`/coverage selftest expectations for
+the landed host scripts 144–159 (no 154 yet) and logic stage 55 name: coverage
+parity and `test-gate-selftest.mjs` pass (173 full / 125 fast mapped entries);
+follow-up when they land must add 154 `per-buffer-cwd` and 160 display-keys
+host tests plus negative coverage. Committed forward/latency/build/launcher
+benchmark artifacts still predate the drained repo history, so
+`check-perf-provenance.mjs`, `check-build-provenance.mjs`,
+`check-launcher-provenance.mjs`, `perf-gate-selftest.mjs` and phase-B capture
+remain pending on a clean reachable post-recovery commit; no provenance check,
+budget or assertion was weakened or faked. The conservative defaults above
 match the already-stable explicit gate settings (host 4 / logic 3) and are the
 chosen policy; no retry masking was introduced.

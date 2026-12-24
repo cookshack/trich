@@ -64,8 +64,9 @@ Options:
                     isolated re-runs host features, top-level scripts,
                     logic-go/test.sh, m5/perf.mjs and m5/check.mjs separately
                     (legacy comprehensive capture, ~2x wall).
-  --host-jobs N     bounded host runner jobs (1-3; default: runner default 1,
-                    or inherited TRICH_HOST_TEST_JOBS)
+  --host-jobs N     bounded host runner jobs (1-3; default: inherited
+                    HOST_TEST_JOBS/TRICH_HOST_TEST_JOBS, else m5/check nested
+                    host default 3)
   --help            this message
 
 Runs under the shared heavy lock (with-heavy-lock), records wall times,
@@ -582,7 +583,7 @@ function mainRoutine
       env.HOST_TEST_JOBS = String(opts.hostJobs)
     const hostJobs = opts.hostJobs != null
       ? opts.hostJobs
-      : (Process.env.HOST_TEST_JOBS || Process.env.TRICH_HOST_TEST_JOBS || '1')
+      : (Process.env.HOST_TEST_JOBS || Process.env.TRICH_HOST_TEST_JOBS || '3')
     const m5Start = Os.loadavg()
     const m5CheckRun = runCmd('m5-check-routine', Process.execPath,
       [ Path.join(repoRoot, 'm5', 'check.mjs'), '--json', m5Tmp ],
