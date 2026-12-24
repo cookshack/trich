@@ -118,7 +118,8 @@
       "157-dir-header-absolute.sh",
       "158-top-followup.sh",
       "159-tabless-live-startup.sh",
-      "160-display-buffer-keys.sh"
+      "160-display-buffer-keys.sh",
+      "161-per-pane-modelines.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -222,14 +223,15 @@
       "157-dir-header-absolute.sh",
       "158-top-followup.sh",
       "159-tabless-live-startup.sh",
-      "160-display-buffer-keys.sh"
+      "160-display-buffer-keys.sh",
+      "161-per-pane-modelines.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 98,
+      "feature": 99,
       "toplevel": 5,
-      "full": 103,
-      "fast": 95
+      "full": 104,
+      "fast": 96
     }
   },
   "logic_go": {

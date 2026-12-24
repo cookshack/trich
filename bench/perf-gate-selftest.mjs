@@ -955,8 +955,8 @@ function mutateLauncherResult(dir, base, fn) {
     r.status == 1 &&
     /FAIL build-loop-current\.json: meta\.gitStatus is clean/.test(r.stderr || '') &&
     /FAIL m5-perf-current\.json: loadavg start\/end recorded/.test(r.stderr || '') &&
-    /FAIL test-gate-fast-current\.json: fast selected counts \(host 95 \/ logic 27 \/ m5 4, 7 documented skips\)/.test(r.stderr || '') &&
-    /FAIL test-gate-full-current\.json: full selected counts \(host 103 \/ logic 60 \/ m5 9, 2 replaced skips\)/.test(r.stderr || ''),
+    /FAIL test-gate-fast-current\.json: fast selected counts \(host 96 \/ logic 27 \/ m5 4, 7 documented skips\)/.test(r.stderr || '') &&
+    /FAIL test-gate-full-current\.json: full selected counts \(host 104 \/ logic 60 \/ m5 9, 2 replaced skips\)/.test(r.stderr || ''),
     'status=' + r.status + ' stderr=' + String(r.stderr || '').slice(-300))
 }
 

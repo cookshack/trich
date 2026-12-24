@@ -457,7 +457,7 @@ export function markdownMatrix(manifest = readManifest(),
   lines.push('  failures on `aa0620d`, so historical timing flake rates could not be')
   lines.push('  independently reproduced on this baseline.')
   lines.push('- Todo 112 phase-A coverage refresh note: current main now maps host')
-  lines.push('  scripts 144–160 (no 154 on this base) and logic stage 55/120 prose in')
+  lines.push('  scripts 144–161 (no 154 on this base) and logic stage 55/120 prose in')
   lines.push('  `test-tiers.json`; coverage parity and `test-gate-selftest.mjs` expected')
   lines.push('  counts are refreshed to ' + cov.counts.full_total + '/' + cov.counts.fast_total +
     ' full/fast. Follow-up when it lands:')
