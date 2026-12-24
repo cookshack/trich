@@ -187,11 +187,13 @@ if grep -q 'script_step .*response_ok=0' "$WS_DIR/run.out"; then
   grep 'script_step .*response_ok=0' "$WS_DIR/run.out" >&2 || true
   exit 1
 fi
-WS_DIR="$WS_DIR" node - "$WS_DIR/run.out" <<'NODE'
+WS_DIR="$WS_DIR" WS_WORK="$WS_WORK" node - "$WS_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = []
+const work = process.env.WS_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const all = []
 let pending = blank()
 function blank() {
@@ -263,7 +265,7 @@ function oneLine(re, desc) {
 const listLines = step(1).lists
 for (const name of ['search files', 'search files recursively', 'match files', 'match files recursively'])
   one(listLines, new RegExp(' host_command_list index=\\d+ name="' + name + '" key="" contexts=service description="[^"]+"'), 'command list ' + name)
-one(step(2).overlays, /execute_overlay active=1 kind=execute needle="search" .*results="search files\|search files recursively\|vc log search\|vc log search one-line" .*event=open mode=global/, 'A-x search overlay')
+one(step(2).overlays, /execute_overlay active=1 kind=execute needle="search" .*results="search files\|search files recursively\|vc log search\|vc log search one-line" .*event=open mode=dir/, 'A-x search overlay')
 one(step(3).overlays, /execute_overlay .*selection=\d+ command="search files"/, 'execute select search files')
 one(step(4).commands, /host_command kind=execute command="search files" source=prompt context=service ok=1/, 'execute submit search files')
 one(step(4).prompts, /host_prompt active=1 kind=search-query .*event=open/, 'search files opens prompt')
@@ -282,7 +284,7 @@ if (seqOf(9) !== seqOf(10) || seqOf(10) !== seqOf(11) || seqOf(11) !== seqOf(12)
   fail('search mutated seq ' + seqOf(9) + ' ' + seqOf(10) + ' ' + seqOf(11) + ' ' + seqOf(12))
 none(step(12).misc, /host_prompt_result/, 'search has no prompt result')
 one(step(13).searches, /^info search_cancel kind=search-results in_flight=0 ok=1 source=script$/, 'close results')
-one([step(13).line], /views=0 /, 'search overlay left views unchanged')
+one([step(13).line], /views=1 /, 'search overlay left views unchanged')
 // No matches and empty query.
 one(step(16).searches, /^info search_request id=w\d+ op=workspace-search ok=1 mode=literal path="\." /, 'nomatch request')
 const nomatchId = searchId(16)
@@ -328,13 +330,13 @@ one(step(81).selects, /^info search_select action=select index=2 count=3 event=s
 one(step(82).searches, /^info search_status .*selection=2 /, 'selection status')
 // Open result exact line/col via script and Enter key.
 one(step(83).opens, /^info search_open_result index=0 line=3 col=4 ok=1 response_ok=1 code= source=script$/, 'open result script log')
-one(step(83).reqs, /op=open-file .*"path":"nav\.txt","line":3,"col":4,"replace":true/, 'open result request')
-one([step(83).line], /active_kind=editable active_title="nav\.txt".*cursor_col=3 cursor_line=2/, 'open result cursor exact')
+one(step(83).reqs, new RegExp('op=open-file .*"path":"' + wesc + '/nav\\.txt","line":3,"col":4,"replace":true'), 'open result request')
+one([step(83).line], new RegExp('active_kind=editable active_title="' + wesc + '/nav\\.txt".*cursor_col=3 cursor_line=2'), 'open result cursor exact')
 one(step(84).searches, /^info search_status active=0 .*have_result=1 .*selection=0 /, 'open result closed overlay')
 one(step(89).selects, /^info search_select action=select index=2 count=3 event=script$/, 'select before Enter')
 one(step(90).opens, /^info search_open_result index=2 line=1 col=3 ok=1 /, 'Enter open result log')
-one(step(90).reqs, /op=open-file .*"path":"nav2\.txt","line":1,"col":3,"replace":true/, 'Enter open file request')
-one([step(90).line], /active_kind=editable active_title="nav2\.txt".*cursor_col=2 cursor_line=0/, 'Enter open result cursor')
+one(step(90).reqs, new RegExp('op=open-file .*"path":"' + wesc + '/nav2\\.txt","line":1,"col":3,"replace":true'), 'Enter open file request')
+one([step(90).line], new RegExp('active_kind=editable active_title="' + wesc + '/nav2\\.txt".*cursor_col=2 cursor_line=0'), 'Enter open result cursor')
 // Error result, Escape/C-g close.
 const badReId = searchId(94)
 oneLine(new RegExp('^info service_search_response id=' + badReId + ' ok=0 status=error count=0 matches=0 .* code=invalid_request$'), 'invalid regex service response')

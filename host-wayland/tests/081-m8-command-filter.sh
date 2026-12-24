@@ -145,9 +145,11 @@ grep -Fq '// m8t18' "$M8T18_WORK/parser.go" || {
   cat "$M8T18_WORK/parser.go" >&2 || true
   exit 1
 }
-M8T18_DIR="$M8T18_DIR" node - "$M8T18_DIR/run.out" <<'NODE'
+M8T18_DIR="$M8T18_DIR" M8T18_WORK="$M8T18_WORK" node - "$M8T18_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.M8T18_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = []
 let pending = blank()
 function blank() {
@@ -267,7 +269,7 @@ none(step(19).reqs, /./, 'editable direct code row no request')
 none(step(19).events, /./, 'editable direct code row no event')
 
 // Dir focus.
-one([ step(20).line ], /active_kind=listing active_title="Dir \."/, 'open-dir Dir focus')
+one([ step(20).line ], new RegExp('active_kind=listing active_title="Dir ' + wesc + '"'), 'open-dir Dir focus')
 one(step(21).overlays, /execute_overlay active=1 kind=execute needle="pane" count=5 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|dir open other pane" .*mode=dir$/, 'Dir pane overlay filter')
 const dirFull = namesFromOverlay(step(23).overlays, 'Dir full overlay')
 if (dirFull.length < 55)
@@ -413,6 +415,18 @@ done
   exit 1
 }
 M8T18G_TOKEN_VALUE=$(cat "$M8T18G_TOKEN")
+cat >"$M8T18G_DIR/prep-close-dir.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"tab","action":"close"}}
+EOF
+node "$AGENT_CLI" --socket "$M8T18G_SOCK" --token-file "$M8T18G_TOKEN" --role command \
+  --session ses_m8t18g_prep <"$M8T18G_DIR/prep-close-dir.jsonl" \
+  >"$M8T18G_DIR/prep-close-dir.out" 2>"$M8T18G_DIR/prep-close-dir.err"
+grep -q '"ok":true' "$M8T18G_DIR/prep-close-dir.out" || {
+  echo "test: M8-T18 global prep close startup Dir tab failed" >&2
+  cat "$M8T18G_DIR/prep-close-dir.out" "$M8T18G_DIR/prep-close-dir.err" >&2 || true
+  exit 1
+}
 cat >"$M8T18G_DIR/script.txt" <<'EOF'
 command open pane
 command cancel

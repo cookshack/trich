@@ -72,7 +72,7 @@ key Enter
 describe-key key C-x C-f
 command run describe key
 describe-key key C-x C-b
-focus .
+focus view-0
 describe-key open
 describe-key key q
 describe-key open
@@ -111,6 +111,8 @@ M8T20_DIR="$M8T20_DIR" M8T20_WORK="$M8T20_WORK" M8T20_TOKEN_VALUE="$M8T20_TOKEN_
 const Fs = require('fs')
 const file = process.argv[2]
 const lines = Fs.readFileSync(file, 'utf8').split('\n')
+const work = process.env.M8T20_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = []
 let pending = blank()
 let currentRing = []
@@ -242,7 +244,7 @@ if (step(6).ring[0] !== aID || step(6).ring[step(6).ring.length - 1] !== bID)
   fail('command bury ring order: ' + step(6).ring)
 // 7-8: Dir enters ring front; q buries Dir away.
 const dirID = step(7).focus
-if (!dirID || step(7).kind !== 'listing' || step(7).title !== 'Dir .') fail('open-dir active state')
+if (!dirID || step(7).kind !== 'listing' || step(7).title !== 'Dir ' + work) fail('open-dir active state')
 if (step(7).ring[0] !== dirID) fail('Dir not at ring front')
 one(step(8).reqs, /op=bury /, 'Dir q bury request')
 none(step(8).reqs, /op=dir /, 'Dir q no dir request')
@@ -325,7 +327,7 @@ one(step(41).commands, /^info host_command kind=execute command="describe key" s
 one(step(41).prompts, /^info host_prompt active=1 kind=describe-key .*event=open$/, 'direct describe key opens prompt')
 one(step(42).descs, /^info describe_key key="C-x C-b" command="bury" .*mode=editable found=1$/, 'direct describe key capture')
 // 43-51 Dir surface describe: q->bury, F->dir filter, C-x C-b, s n.
-if (step(43).title !== 'Dir .') fail('focus Dir for describe')
+if (step(43).title !== 'Dir ' + work) fail('focus Dir for describe')
 one(step(45).descs, /^info describe_key key="q" command="bury" desc="Bury current buffer and switch to next" context="service" mode=dir found=1$/, 'describe Dir q')
 none(step(45).reqs, /./, 'describe Dir q no bury request')
 none(step(45).buries, /^info host_bury /, 'describe Dir q no host_bury')
@@ -413,15 +415,15 @@ while [ ! -S "$M8T20S_SOCK" ] && [ "$i" -lt 300 ]; do
 done
 [ -S "$M8T20S_SOCK" ] || { cat "$M8T20S_DIR/svc.err" >&2; exit 1; }
 M8T20S_TOKEN_VALUE=$(cat "$M8T20S_TOKEN")
-cat >"$M8T20S_DIR/script.txt" <<'SCRIPT'
+cat >"$M8T20S_DIR/script.txt" <<SCRIPT
 open-dir .
 key q
 open-file a.txt 1 1
-tab close .
+tab close view-0
 command run bury
 open-dir .
 key q
-focus .
+focus $M8T20S_WORK
 command run bury
 SCRIPT
 set +e
@@ -436,9 +438,10 @@ set -e
 if grep -q 'response_ok=0' "$M8T20S_DIR/run.out"; then
   echo "M8-T20 sole rejected action" >&2; grep 'script_step .*response_ok=0' "$M8T20S_DIR/run.out" >&2; exit 1
 fi
-M8T20S_DIR="$M8T20S_DIR" node - "$M8T20S_DIR/run.out" <<'NODE'
+M8T20S_DIR="$M8T20S_DIR" M8T20S_WORK="$M8T20S_WORK" node - "$M8T20S_DIR/run.out" <<'NODE'
 const Fs = require('fs')
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.M8T20S_WORK
 const steps = []
 let pending = blank()
 let ring = []
@@ -490,7 +493,7 @@ if (step(6).kind !== 'listing' || step(6).ring.length !== 2) fail('reopen Dir ri
 one(step(7).reqs, /op=bury /, 'multi Dir q request')
 one(step(7).buries, /^info host_bury action=bury source=key ok=1 result=ok/, 'multi Dir q host_bury')
 if (step(7).title !== 'a.txt') fail('multi Dir q focus')
-if (step(8).title !== 'Dir .' || step(8).ring[0] !== step(6).focus) fail('refocus Dir')
+if (step(8).title !== 'Dir ' + work || step(8).ring[0] !== step(6).focus) fail('refocus Dir')
 one(step(9).reqs, /op=bury /, 'multi Dir command bury request')
 one(step(9).buries, /^info host_bury action=bury source=command ok=1 result=ok/, 'multi Dir command host_bury')
 if (step(9).title !== 'a.txt') fail('multi Dir command focus')
@@ -623,7 +626,7 @@ grep -q '^stage ready ' "$M8UI_DIR/run.err" || {
   cat "$M8UI_DIR/run.err" >&2 || true
   exit 1
 }
-grep -q 'window_request .*op=open-file .*fields="path":"c.txt","create":true,"replace":true' "$M8UI_DIR/run.out" || {
+grep -q 'window_request .*op=open-file .*fields="path":"c.txt","replace":true' "$M8UI_DIR/run.out" || {
   echo "test: M8-T21 interactive open-file prompt missing replace" >&2
   grep 'op=open-file' "$M8UI_DIR/run.out" >&2 || true
   exit 1
@@ -644,7 +647,7 @@ grep -q 'window_request .*op=focus .*fields="pane":"pane-[0-9][0-9]*"' "$M8UI_DI
   exit 1
 }
 LAST_LAYOUT=$(grep 'service_layout' "$M8UI_DIR/run.out" | tail -1)
-printf '%s\n' "$LAST_LAYOUT" | grep -q 'active_pane=pane-[0-9][0-9]* .*panes=2 .*active_title="sub/d.txt"' || {
+printf '%s\n' "$LAST_LAYOUT" | grep -q "active_pane=pane-[0-9][0-9]* .*panes=2 .*active_title=\"$M8UI_WORK/sub/d.txt\"" || {
   echo "test: M8-T21 Dir o multi-pane final layout wrong: $LAST_LAYOUT" >&2
   exit 1
 }
@@ -699,8 +702,8 @@ for (let y = y0; y < y1; y++)
 if (controlInk < 500)
   process.exit(1)
 NODE
-cat >"$M8UI_DIR/bin-script.txt" <<'SCRIPT'
-open-file shot.png 1 1
+cat >"$M8UI_DIR/bin-script.txt" <<SCRIPT
+open-file $M8UI_WORK/shot.png 1 1
 SCRIPT
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
@@ -714,7 +717,7 @@ set -e
   cat "$M8UI_DIR/bin.out" "$M8UI_DIR/bin.err" >&2 || true
   exit 1
 }
-grep -q 'window_request .*op=open-file .*fields="path":"shot.png"' "$M8UI_DIR/bin.out" || {
+grep -q "window_request .*op=open-file .*fields=\"path\":\"$M8UI_WORK/shot.png\"" "$M8UI_DIR/bin.out" || {
   echo "test: M8-T21 binary guard request missing" >&2
   cat "$M8UI_DIR/bin.out" >&2 || true
   exit 1

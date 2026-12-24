@@ -150,6 +150,7 @@ const Fs = require('fs')
 const file = process.argv[2]
 const text = Fs.readFileSync(file, 'utf8')
 const lines = text.split('\n')
+const work = process.env.EHK_WORK
 function fail(msg) { console.error('test: editkeys ' + msg); process.exit(1) }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
@@ -183,7 +184,7 @@ one(lines, /^info host_command kind=execute command="count region" source=key co
 one(lines, /^info host_status text="Region has 1 lines, 2 words, 7 characters/, 'count echo status')
 one(lines, /^info edit_command command="count region" source=key key=A-= ok=1 response_ok=1/, 'count key log')
 one(lines, /^info window_event .*event=\["key","A-d"\]/, 'A-d editable key event')
-const dirStep = lines.find(l => /active_kind=listing active_title="Dir \."/.test(l))
+const dirStep = lines.find(l => l.includes('active_kind=listing active_title="Dir ' + work + '"'))
 if (!dirStep) fail('Dir focus step missing')
 const codeStep = lines.find(l => /active_kind=external-stream active_title="Code: Fix parser"/.test(l))
 if (!codeStep) fail('Code focus step missing')

@@ -46,7 +46,9 @@ cat >"$PC_DIR/script.txt" <<'SCRIPT'
 open-file a.txt 1 1
 command list
 command run go notes
+focus a.txt
 key C-c n
+focus a.txt
 describe-key open
 describe-key key C-c n
 open-file a.txt 1 1

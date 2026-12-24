@@ -174,6 +174,7 @@ const fs = require('fs')
 const path = require('path')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const work = process.env.HDO_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = {}
 const blank = () => ({
   reqs: [], prompts: [], errors: [], statuses: [], listings: [],
@@ -327,9 +328,9 @@ eq(field(listing(16), 'entries'), '6', 'script show-hidden toggle entries')
 
 // Touch selected (visible.txt) then marked (old.txt + sub).
 req(17, /op=dir .*"action":"select","index":5/, 'select visible')
-req(18, /op=dir .*"action":"touch","path":"visible.txt","view":"view-\d+"/, 'T selected touch request')
-one(step(18).dirresp, /service_dir_response .* action=touch .*target="visible.txt"/, 'selected touch response target')
-one(step(18).dirops, /host_dir_op action=touch source=key target="visible.txt" .*response_ok=1/, 'selected touch log')
+req(18, new RegExp('op=dir .*"action":"touch","path":"' + wesc + '/visible.txt","view":"view-\\d+"'), 'T selected touch request')
+one(step(18).dirresp, new RegExp('service_dir_response .* action=touch .*target="' + wesc + '/visible.txt"'), 'selected touch response target')
+one(step(18).dirops, new RegExp('host_dir_op action=touch source=key target="' + wesc + '/visible.txt" .*response_ok=1'), 'selected touch log')
 req(19, /op=dir .*"action":"select","index":4/, 'select old')
 req(20, /op=dir .*"action":"mark"/, 'mark old')
 req(21, /op=dir .*"action":"select","index":0/, 'select sub')
@@ -340,22 +341,22 @@ if (!touchReqs.some(x => /"path":"old.txt"/.test(x))) fail('marked touch missing
 if (!touchReqs.some(x => /"path":"sub"/.test(x))) fail('marked touch missing sub')
 const touchOps = step(23).dirops.filter(x => /host_dir_op action=touch/.test(x))
 eq(touchOps.length, 2, 'marked touch host_dir_op count')
-one(step(23).dirops, /host_dir_op action=touch source=key target="old.txt" .*response_ok=1/, 'marked touch old log')
-one(step(23).dirops, /host_dir_op action=touch source=key target="sub" .*response_ok=1/, 'marked touch sub log')
+one(step(23).dirops, new RegExp('host_dir_op action=touch source=key target="' + wesc + '/old.txt" .*response_ok=1'), 'marked touch old log')
+one(step(23).dirops, new RegExp('host_dir_op action=touch source=key target="' + wesc + '/sub" .*response_ok=1'), 'marked touch sub log')
 req(24, /op=dir .*"action":"clear-marks"/, 'U clear marks before chmod')
 
 // Chmod prompt on a dangling escape symlink: empty prefill, service error.
 req(25, /op=dir .*"action":"select","index":3/, 'select badlink')
-one(step(26).prompts, /host_prompt active=1 kind=dir-chmod target=badlink .*text="" event=open$/, 'chmod prompt open badlink')
+one(step(26).prompts, new RegExp('host_prompt active=1 kind=dir-chmod target=' + wesc + '/badlink .*text="" event=open$'), 'chmod prompt open badlink')
 none(step(26).reqs, /op=dir /, 'chmod prompt open no request')
-one(step(26).dirops, /host_dir_op action=chmod source=key target="badlink" mode= .*reason=prompt_open/, 'chmod prompt open log empty prefill')
+one(step(26).dirops, new RegExp('host_dir_op action=chmod source=key target="' + wesc + '/badlink" mode= .*reason=prompt_open'), 'chmod prompt open log empty prefill')
 // text step is redacted in script_step and host_prompt for dir-chmod.
 if (/command=text /.test(step(27).line) && /0600/.test(step(27).line))
   fail('chmod prompt text leaked in script_step: ' + step(27).line)
 one(step(27).prompts, /host_prompt active=1 kind=dir-chmod .*text="<redacted>" event=edit$/, 'chmod prompt text redacted')
-req(28, /op=dir .*"action":"chmod","path":"badlink","mode":"0600","view":"view-\d+"/, 'chmod badlink request')
-one(step(28).results, /host_prompt_result kind=dir-chmod action=submit target="badlink" mode=0600 ok=1 response_ok=0 code=not_found count=1/, 'chmod badlink error result')
-one(step(28).dirops, /host_dir_op action=chmod source=prompt target="badlink" mode=0600 .*response_ok=0 code=not_found/, 'chmod badlink error host_dir_op')
+req(28, new RegExp('op=dir .*"action":"chmod","path":"' + wesc + '/badlink","mode":"0600","view":"view-\\d+"'), 'chmod badlink request')
+one(step(28).results, new RegExp('host_prompt_result kind=dir-chmod action=submit target="' + wesc + '/badlink" mode=0600 ok=1 response_ok=0 code=not_found count=1'), 'chmod badlink error result')
+one(step(28).dirops, new RegExp('host_dir_op action=chmod source=prompt target="' + wesc + '/badlink" mode=0600 .*response_ok=0 code=not_found'), 'chmod badlink error host_dir_op')
 
 // Chmod prompt selected visible.txt: prefill 0644, edit/cancel, local
 // validation keeps prompt open, octal success, prefill refresh, symbolic success.
