@@ -1987,8 +1987,9 @@ async function scenarioTopProcesses(tempRoot) {
   check(proc.summary.user_hz === 100 && proc.summary.page_size_bytes > 0,
         'fixture unit metadata mismatch')
   check(proc.columns.map(c => c.key).join(',') ===
-        'pid,ppid,comm,state,cpu_pct,rss_bytes,mem_pct,threads,profile,context,kind,ref',
+        'pid,user,pr,ni,virt_bytes,rss_bytes,shr_bytes,state,cpu_pct,mem_pct,time,comm,profile,context,kind,ref',
         'columns mismatch')
+  check(proc.command_mode === 'full', 'default command_mode must be full')
   check(proc.row_count === 3 && proc.filtered_count === 3 && proc.rows.length === 3 &&
         proc.row_start === 0, 'fixture row counts mismatch')
   check(JSON.stringify(proc.rows.map(x => x.id)) ===
@@ -2008,9 +2009,14 @@ async function scenarioTopProcesses(tempRoot) {
   check(byId[ '1002:600' ].comm === 'worker' && byId[ '1002:600' ].state === 'R' &&
         byId[ '1002:600' ].rss_bytes === 128 * pageSize, 'fixture pid1002 row mismatch')
   for (const row of proc.rows) {
-    check(Object.prototype.hasOwnProperty.call(row, 'cmdline') === false &&
+    check(Object.prototype.hasOwnProperty.call(row, 'cmdline') === true &&
+          typeof row.cmdline === 'string' &&
+          row.cmdline.includes('--password=[redacted]') &&
+          !row.cmdline.includes(procSecret) && !row.cmdline.includes('cmdline-decoy') &&
           Object.prototype.hasOwnProperty.call(row, 'environ') === false,
-          'process row must not expose cmdline/environ')
+          'process row must expose only bounded/redacted cmdline, never environ')
+    check(Object.prototype.hasOwnProperty.call(row, 'cmdline_truncated') === true,
+          'process row must include cmdline_truncated')
     check(row.trich && row.trich.kind === 'other', 'unknown process row must fall back to other')
   }
   check(proc.revision === 1 && proc.sort.key === 'cpu_pct' &&

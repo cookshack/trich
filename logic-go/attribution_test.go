@@ -101,14 +101,14 @@ func TestAttributionMappingSecurityAndFilters(t *testing.T) {
 		t.Fatalf("attribution fixture rows: %v", p["row_count"])
 	}
 	cols := p["columns"].([]any)
-	if len(cols) != 12 {
-		t.Fatalf("expected 12 additive columns, got %d", len(cols))
+	if len(cols) != 16 {
+		t.Fatalf("expected 12 procps + 4 additive columns, got %d", len(cols))
 	}
 	wantKeys := []string{"profile", "context", "kind", "ref"}
 	for i, key := range wantKeys {
-		c := cols[8+i].(map[string]any)
+		c := cols[12+i].(map[string]any)
 		if c["key"] != key {
-			t.Fatalf("column %d key=%v want=%s", 8+i, c["key"], key)
+			t.Fatalf("column %d key=%v want=%s", 12+i, c["key"], key)
 		}
 	}
 	rows := procRowsByPID(t, p)
@@ -266,7 +266,7 @@ func TestAttributionMappingSecurityAndFilters(t *testing.T) {
 	for _, rel := range append(append([]string{}, attrOpened...), procOpened...) {
 		low := strings.ToLower(rel)
 		for _, bad := range []string{
-			"token", "password", "auth", "secret", "environ", "cmdline", "service.log",
+			"token", "password", "auth", "secret", "environ", "service.log",
 			"restore", "credential",
 		} {
 			if strings.Contains(low, bad) {
@@ -418,7 +418,7 @@ func TestAttributionMissingUnsafeAndSymlinkRefusal(t *testing.T) {
 		}
 		for _, rel := range append(append([]string{}, attrOpened...), procOpened...) {
 			low := strings.ToLower(rel)
-			for _, bad := range []string{"token", "password", "auth", "secret", "environ", "cmdline", "escape-target"} {
+			for _, bad := range []string{"token", "password", "auth", "secret", "environ", "escape-target"} {
 				if strings.Contains(low, bad) {
 					t.Fatalf("unsafe test opened forbidden path %q", rel)
 				}
