@@ -75,21 +75,21 @@ Fill from `bench/results/symbol-bench.json` after the clean capture below.
 
 | Metric | Measured (ms unless noted) | Budget |
 | --- | --- | --- |
-| Index cold build (first definition query) | 127.638 | ≤5000 |
-| Index warm definition p50 / p95 / max | 2.129 / 4.485 / 5.339 | ≤10 / ≤50 / ≤250 |
-| Index warm references p50 / p95 / max | 1.625 / 3.283 / 3.630 | ≤50 / ≤250 / ≤1000 |
-| Index warm workspace-symbol p50 / p95 / max | 1.258 / 2.758 / 3.022 | ≤50 / ≤250 / ≤1000 |
-| Incremental single-file update p50 / p95 / max | 11.459 / 29.277 / 29.277 | p95 ≤50 |
-| Cache warm start (fresh service, persisted cache) | 61.952 | ≤500 |
+| Index cold build (first definition query) | 51.955 | ≤5000 |
+| Index warm definition p50 / p95 / max | 0.970 / 1.614 / 1.860 | ≤10 / ≤50 / ≤250 |
+| Index warm references p50 / p95 / max | 0.780 / 1.106 / 1.180 | ≤50 / ≤250 / ≤1000 |
+| Index warm workspace-symbol p50 / p95 / max | 0.539 / 0.797 / 0.806 | ≤50 / ≤250 / ≤1000 |
+| Incremental single-file update p50 / p95 / max | 6.501 / 10.043 / 10.043 | p95 ≤50 |
+| Cache warm start (fresh service, persisted cache) | 35.153 | ≤500 |
 | Cache file bytes / owner-only modes | 888,205 B / 0700+0600 | ≤16 MiB; 0700/0600 |
-| TAGS cold load (50k entries, 7,027,920 B) | 109.329 | ≤500 |
-| TAGS warm definition p50 / p95 / max | 1.310 / 1.396 / 1.596 | ≤10 / ≤20 / ≤100 |
-| TAGS invalidation after rewrite (line 4 verified) | 110.028 | ≤150 |
-| Service idle RSS / CPU | 17,004 KiB / 0.00% | bounded; idle CPU ≈0 |
-| Service active RSS / CPU (20-query batch 32.155 ms) | 17,564 KiB / 93.30% | bounded; within caps |
-| Startup spawn+hello configured-unused vs control | 3.398 vs 3.503 | unaffected (delta ≤25 ms) |
-| Startup first view configured-unused vs control | 0.398 vs 0.465 | unaffected |
-| Startup RSS configured-unused vs control | 9,744 KiB vs 9,616 KiB | unaffected; no cache dir created |
-| Git provenance / loadavg | `daf7d0113cfa7a23803c94c4e26f235d8cbe6d14` clean; `0.48/0.81/1.40` → `0.48/0.81/1.40` | clean reachable commit |
+| TAGS cold load (50k entries, 7,027,920 B) | 138.926 | ≤500 |
+| TAGS warm definition p50 / p95 / max | 1.558 / 2.232 / 2.529 | ≤10 / ≤20 / ≤100 |
+| TAGS invalidation after rewrite (line 4 verified) | 134.841 | ≤150 |
+| Service idle RSS / CPU | 18,444 KiB / 0.00% | bounded; idle CPU ≈0 |
+| Service active RSS / CPU (20-query batch 20.582 ms) | 18,036 KiB / 97.17% | bounded; within caps |
+| Startup spawn+hello configured-unused vs control | 4.378 vs 4.421 | unaffected (delta ≤25 ms) |
+| Startup first view configured-unused vs control | 0.445 vs 0.487 | unaffected |
+| Startup RSS configured-unused vs control | 9,768 KiB vs 9,712 KiB | unaffected; no cache dir created |
+| Git provenance / loadavg | `9015e0e19c96894809a7dd7c3f2ba9ac90fb771b` clean; `1.04/1.67/1.79` → `1.12/1.68/1.79` | clean reachable commit |
 
 All 23 budget gates in `metrics.gates` pass for the capture; residual

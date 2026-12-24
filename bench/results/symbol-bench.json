@@ -1,7 +1,7 @@
 {
   "schema": "trich-symbol-bench/v1",
   "meta": {
-    "timestamp": "2026-12-24T23:24:33.206Z",
+    "timestamp": "2026-12-24T23:49:04.925Z",
     "platform": "linux",
     "release": "7.0.0-48-generic",
     "arch": "x64",
@@ -10,16 +10,16 @@
     "memBytes": 16395165696,
     "node": "v24.24.0",
     "loadavgAtStart": [
-      0.48,
-      0.81,
-      1.4
+      1.04,
+      1.67,
+      1.79
     ],
     "loadavgAtEnd": [
-      0.48,
-      0.81,
-      1.4
+      1.12,
+      1.68,
+      1.79
     ],
-    "gitHead": "daf7d0113cfa7a23803c94c4e26f235d8cbe6d14",
+    "gitHead": "9015e0e19c96894809a7dd7c3f2ba9ac90fb771b",
     "gitStatus": "clean",
     "harnessArgs": [
       "node bench/symbol-bench.mjs",
@@ -54,42 +54,42 @@
   },
   "metrics": {
     "index": {
-      "cold_build_ms": 127.638,
+      "cold_build_ms": 51.955,
       "cold_index_revision": 1,
       "warm": {
         "definition": {
           "n": 20,
-          "p50_ms": 2.129,
-          "p95_ms": 4.485,
-          "max_ms": 5.339
+          "p50_ms": 0.97,
+          "p95_ms": 1.614,
+          "max_ms": 1.86
         },
         "references": {
           "n": 20,
-          "p50_ms": 1.625,
-          "p95_ms": 3.283,
-          "max_ms": 3.63
+          "p50_ms": 0.78,
+          "p95_ms": 1.106,
+          "max_ms": 1.18
         },
         "workspace_symbol": {
           "n": 20,
-          "p50_ms": 1.258,
-          "p95_ms": 2.758,
-          "max_ms": 3.022
+          "p50_ms": 0.539,
+          "p95_ms": 0.797,
+          "max_ms": 0.806
         }
       },
       "incremental": {
         "n": 5,
-        "p50_ms": 11.459,
-        "p95_ms": 29.277,
-        "max_ms": 29.277
+        "p50_ms": 6.501,
+        "p95_ms": 10.043,
+        "max_ms": 10.043
       },
       "idle": {
-        "rss_kb": 17004,
+        "rss_kb": 18444,
         "cpu_pct": 0
       },
       "active": {
-        "rss_kb": 17564,
-        "cpu_pct": 93.3,
-        "query_batch_ms": 32.155
+        "rss_kb": 18036,
+        "cpu_pct": 97.17,
+        "query_batch_ms": 20.582
       },
       "index_stats": {
         "active": true,
@@ -105,33 +105,33 @@
         "file_bytes": 888205,
         "dir_mode_owner_only": true,
         "file_mode_owner_only": true,
-        "warm_start_ms": 61.952,
+        "warm_start_ms": 35.153,
         "warm_cache_used": true
       }
     },
     "tags": {
       "tags_file_bytes": 7027920,
       "tags_entries": 50000,
-      "cold_load_ms": 109.329,
+      "cold_load_ms": 138.926,
       "warm": {
         "n": 20,
-        "p50_ms": 1.31,
-        "p95_ms": 1.396,
-        "max_ms": 1.596
+        "p50_ms": 1.558,
+        "p95_ms": 2.232,
+        "max_ms": 2.529
       },
-      "invalidation_ms": 110.028,
+      "invalidation_ms": 134.841,
       "invalidation_line_ok": true
     },
     "startup": {
       "unconfigured": {
-        "spawn_hello_ms": 3.503,
-        "first_view_ms": 0.465,
-        "rss_kb": 9616
+        "spawn_hello_ms": 4.421,
+        "first_view_ms": 0.487,
+        "rss_kb": 9712
       },
       "configured_unused": {
-        "spawn_hello_ms": 3.398,
-        "first_view_ms": 0.398,
-        "rss_kb": 9744
+        "spawn_hello_ms": 4.378,
+        "first_view_ms": 0.445,
+        "rss_kb": 9768
       },
       "configured_unused_cache_dir_created": false,
       "configured_unused_index_untouched": true

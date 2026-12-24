@@ -740,10 +740,13 @@ unknown keys remain allowed and preserved by `trich-profile`, while the Go
 parser validates/defaults them safely. Proposed schema entries to add there:
 `symbols.cache.enabled` (`bool`, static default `true`, source
 `logic-go/lsp_config.go`), `symbols.providers` (`array`, static default
-`["lsp","index","tags","fallback"]`, source `logic-go/lsp_config.go`), and
-`symbols.lsp.enabled` (`bool`, static default `false`, source
-`logic-go/lsp_config.go`; keep `symbols.lsp` struct/server JSON dynamic so no
-default struct is materialized and `configured` stays false unless configured).
+`["lsp","index","tags","fallback"]`, source `logic-go/lsp_config.go`),
+`symbols.lsp.enabled` (`bool`, default `false`, `dynamic: true`, source
+`logic-go/lsp_config.go`; dynamic so the default is not materialized and
+lifecycle `configured` stays false unless configured), and optional
+`symbols.lsp` (`struct`, no static default, source `logic-go/lsp_config.go`)
+for top-level shape validation; keep server/tier details validated by the Go
+parser/unknown-key preservation.
 Index limits (`max_files`/`max_symbols`/64 MiB estimate/16 MiB file/64 MiB
 dir cache) and the v1 language scope remain contract-fixed in `SYMBOLS.md`
 §5/§6 (no unapproved overrides); provider-tier disable covers the approved
