@@ -2217,9 +2217,10 @@ int host_send_window_request(Host *h, const char *op,
       return 0;
     if (service_client_last_ok(h->svc)) {
       int preserve = 0;
+      int suppress_transition = host_special_suppress_close(h);
 
       host_reveal_after_op(h, op, fields_json);
-      if (h->svc && old_special_active &&
+      if (h->svc && old_special_active && !suppress_transition &&
           old_special_kind != HOST_SPECIAL_VIEW_NONE) {
         int new_kind;
 
@@ -2253,7 +2254,7 @@ int host_send_window_request(Host *h, const char *op,
         preserve = 1;
       if (!h->svc && !preserve && host_special_suppress_close(h) == 0)
         host_special_dismiss_active(h, "service", "close");
-      if (h->svc)
+      if (h->svc && !suppress_transition)
         host_special_sync_ui(h);
       return 1;
     }

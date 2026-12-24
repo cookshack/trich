@@ -8,6 +8,8 @@ static void host_man_bury_ui(Host *h, const char *source);
 static void host_samples_log_status(Host *h, const char *source);
 static void host_options_log_status(Host *h, const char *source);
 static int host_options_reload(Host *h, const char *source);
+static void host_options_ensure_visible(Host *h);
+static int host_builtin_entry_kind(const ServiceViewEntry *e);
 static void host_options_close_ui(Host *h, const char *source,
                                   const char *action);
 static const ServicePane *host_special_target_pane(Host *h);
@@ -1999,6 +2001,25 @@ static void host_man_attach_active_pane(Host *h) {
 
   if (!h)
     return;
+  if (h->svc) {
+    if (host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_MAN) {
+      host_special_sync_ui(h);
+    }
+    else {
+      (void)host_builtin_open_ui(h, HOST_SPECIAL_VIEW_MAN, "man", "open", 0);
+    }
+    v = service_client_view(h->svc);
+    if (v)
+      p = service_active_pane(v);
+    if (p && p->id && p->id[0]) {
+      if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MAN) {
+        host_special_add_pane(h, p->id);
+        snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+      }
+    }
+    h->man.active = 1;
+    return;
+  }
   v = h->svc ? service_client_view(h->svc) : NULL;
   if (v)
     p = service_active_pane(v);
@@ -2095,6 +2116,10 @@ static void host_man_apply_result(Host *h, ServiceManResult *res,
   h->man.scroll_top = 0;
   h->man.section_index = h->man.result.n_sections > 0 ? 0 : -1;
   h->man.link_index = h->man.result.n_links > 0 ? 0 : -1;
+  if (h->svc && host_man_active(h)) {
+    host_builtin_scroll_sync_ui(h, 0, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MAN);
+  }
   host_man_log_result(h, &h->man.result, source);
   h->redraw_needed = 1;
 }
@@ -2333,6 +2358,10 @@ void host_man_scroll_to(Host *h, int top, const char *action,
   if (top > max_top)
     top = max_top;
   h->man.scroll_top = top;
+  if (h->svc) {
+    host_builtin_scroll_sync_ui(h, h->man.scroll_top, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MAN);
+  }
   printf("info man_scroll action=%s delta=%d line_index=%d max_line=%d "
          "line_count=%d rows=%d source=%s\n",
          action ? action : "move", delta, h->man.scroll_top, max_top, lines,
@@ -2377,6 +2406,8 @@ void host_man_section_move(Host *h, int delta, const char *source) {
          delta >= 0 ? "next" : "prev", sel, count, h->man.scroll_top,
          source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MAN);
 }
 
 
@@ -4324,22 +4355,40 @@ int host_options_open(Host *h, const char *source) {
     host_describe_command_close_ui(h, source ? source : "options", "close");
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "options", "close");
+  {
+    int was = h->svc
+                  ? host_special_builtin_live(h, HOST_SPECIAL_VIEW_OPTIONS)
+                  : host_options_active(h);
+
   if (h->svc) {
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+    if (p && p->id)
+      pane_id = p->id;
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_OPTIONS, source, "open",
+                              0)) {
+      printf("info options_open ok=0 active=0 reason=service_error "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
     v = service_client_view(h->svc);
     p = service_active_pane(v);
     if (p && p->id)
       pane_id = p->id;
   }
   host_options_sync_effective_values(h);
-  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
+  if (!h->svc) {
+    if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
+      if (pane_id[0])
+        host_special_add_pane(h, pane_id);
+    }
+    else
+      host_special_begin(h, HOST_SPECIAL_VIEW_OPTIONS,
+                         pane_id[0] ? pane_id : NULL);
     if (pane_id[0])
-      host_special_add_pane(h, pane_id);
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
   }
-  else
-    host_special_begin(h, HOST_SPECIAL_VIEW_OPTIONS,
-                       pane_id[0] ? pane_id : NULL);
-  if (pane_id[0])
-    snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
   h->options.active = 1;
   h->options.suppress_close = 0;
   if (h->options.count <= 0)
@@ -4348,8 +4397,15 @@ int host_options_open(Host *h, const char *source) {
     h->options.selection = 0;
   if (h->options.selection >= h->options.count && h->options.count > 0)
     h->options.selection = h->options.count - 1;
-  h->options.scroll = h->options.selection;
+  if (!was || !h->svc) {
+    h->options.scroll = h->options.selection;
+    if (h->svc)
+      host_builtin_scroll_sync_ui(h, h->options.scroll, source);
+  }
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_OPTIONS);
   h->pending_prefix[0] = '\0';
+  }
   printf("info options_open ok=1 active=1 count=%d selection=%d scroll=%d "
          "pending=%d truncated=%d target=%s pane=%s source=%s\n",
          h->options.count, h->options.selection, h->options.scroll,
@@ -4624,6 +4680,8 @@ static void host_options_toggle_detail(Host *h, int idx, const char *source) {
          nbuf, o->type, o->expanded, lines, o->sensitive,
          source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_OPTIONS);
   h->redraw_needed = 1;
 }
 
@@ -4685,6 +4743,14 @@ static void host_options_select_index(Host *h, int index, const char *action,
          o ? o->type : "-", action ? action : "select",
          source ? source : "");
   fflush(stdout);
+  if (h->svc) {
+    int before_scroll = h->options.scroll;
+
+    host_options_ensure_visible(h);
+    if (h->options.scroll != before_scroll)
+      host_builtin_scroll_sync_ui(h, h->options.scroll, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_OPTIONS);
+  }
   h->redraw_needed = 1;
 }
 
@@ -4734,6 +4800,10 @@ static int host_options_refresh(Host *h, const char *source) {
   if (h->options.selection < 0)
     h->options.selection = 0;
   h->options.scroll = h->options.selection;
+  if (h->svc) {
+    host_builtin_scroll_sync_ui(h, h->options.scroll, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_OPTIONS);
+  }
   printf("info options_refresh ok=%d count=%d selection=%d scroll=%d "
          "pending=%d truncated=%d source=%s\n",
          ok, h->options.count, h->options.selection, h->options.scroll,
@@ -5431,7 +5501,10 @@ int host_options_script(Host *h, char *rest) {
     (void)host_options_refresh(h, "script");
   }
   else if (strcmp(action, "close") == 0) {
-    host_options_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_OPTIONS, "script", "close");
+    else
+      host_options_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "bury") == 0) {
     HostCmdResult br = host_service_bury_action(h, "script");
@@ -5579,25 +5652,54 @@ int host_messages_open(Host *h, const char *source) {
     host_about_close_ui(h, source ? source : "messages", "close");
   if (host_describe_command_active(h))
     host_describe_command_close_ui(h, source ? source : "messages", "close");
-  if (h->svc) {
-    v = service_client_view(h->svc);
-    p = v ? service_active_pane(v) : NULL;
-    if (p && p->id)
-      pane_id = p->id;
-  }
-  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MESSAGES) {
-    if (pane_id[0])
-      host_special_add_pane(h, pane_id);
-  }
-  else
-    host_special_begin(h, HOST_SPECIAL_VIEW_MESSAGES,
-                       pane_id[0] ? pane_id : NULL);
-  if (pane_id[0])
-    snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
+  {
+    int was = h->svc
+                  ? host_special_builtin_live(h, HOST_SPECIAL_VIEW_MESSAGES)
+                  : host_messages_active(h);
+
+    if (h->svc) {
+      v = service_client_view(h->svc);
+      p = v ? service_active_pane(v) : NULL;
+      if (!p || !p->id || !p->id[0]) {
+        printf("info messages_open ok=0 active=0 reason=no_pane source=%s\n",
+               source ? source : "");
+        fflush(stdout);
+        return 0;
+      }
+      if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_MESSAGES, source,
+                                "open", 0)) {
+        printf("info messages_open ok=0 active=0 reason=service_error "
+               "source=%s\n", source ? source : "");
+        fflush(stdout);
+        return 0;
+      }
+      v = service_client_view(h->svc);
+      p = v ? service_active_pane(v) : NULL;
+      if (p && p->id)
+        pane_id = p->id;
+    }
+    else {
+      if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MESSAGES) {
+        if (pane_id[0])
+          host_special_add_pane(h, pane_id);
+      }
+      else
+        host_special_begin(h, HOST_SPECIAL_VIEW_MESSAGES,
+                           pane_id[0] ? pane_id : NULL);
+      if (pane_id[0])
+        snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
+    }
   h->messages.suppress_close = 0;
-  h->messages.scroll = 0x7fffffff;
+  if (!was || !h->svc) {
+    h->messages.scroll = 0x7fffffff;
+  }
   h->pending_prefix[0] = '\0';
   host_messages_clamp(h, &count, &scroll, &rows);
+  if (h->svc && (!was || h->messages.scroll != scroll))
+    host_builtin_scroll_sync_ui(h, h->messages.scroll, source);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MESSAGES);
+  }
   printf("info messages_open ok=1 active=1 pane=%s entries=%d scroll=%d "
          "rows=%d source=%s\n",
          h->special.pane[0] ? h->special.pane : "-", count, scroll, rows,
@@ -5652,12 +5754,16 @@ int host_messages_scroll_by(Host *h, int delta, const char *source) {
     want = 0x7fffffff;
   h->messages.scroll = (int)want;
   host_messages_clamp(h, &count, &scrolled, &rows);
+  if (h->svc)
+    host_builtin_scroll_sync_ui(h, h->messages.scroll, source);
   printf("info messages_scroll action=%s delta=%d entries=%d scroll=%d "
          "old_scroll=%d rows=%d moved=%d source=%s\n",
          delta >= 0 ? "down" : "up", delta, count, h->messages.scroll,
          before, rows, h->messages.scroll != before ? 1 : 0,
          source ? source : "key");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MESSAGES);
   if (h->messages.scroll != before)
     h->redraw_needed = 1;
   return h->messages.scroll != before;
@@ -5673,6 +5779,10 @@ static int host_messages_refresh(Host *h, const char *source) {
     return 0;
   h->messages.scroll = 0x7fffffff;
   host_messages_clamp(h, &count, &scroll, &rows);
+  if (h->svc) {
+    host_builtin_scroll_sync_ui(h, h->messages.scroll, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_MESSAGES);
+  }
   printf("info messages_refresh ok=1 pane=%s entries=%d scroll=%d rows=%d "
          "source=%s\n",
          h->special.pane[0] ? h->special.pane : "-", count, scroll, rows,
@@ -5851,7 +5961,10 @@ int host_messages_script(Host *h, char *rest) {
     (void)host_messages_open(h, "script");
   }
   else if (strcmp(action, "close") == 0) {
-    host_messages_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_MESSAGES, "script", "close");
+    else
+      host_messages_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "bury") == 0) {
     if (h->svc) {
@@ -5933,7 +6046,11 @@ static void host_options_pseudo_activate(Host *h) {
 
 int host_buffers_default_pseudo(Host *h, HostPseudoBuffer *out,
                                        int max) {
-  (void)h;
+  /* Persistent service-backed built-ins now appear directly in the shared
+   * ring/list; the legacy pseudo Options row is only kept for core/no-service
+   * callers. */
+  if (h && h->svc)
+    return 0;
   /* Extensible provider for host normal-buffer entries. Options is a
    * singleton host buffer, listed as an openable pseudo row alongside service
    * views without entering the service ring or restore state. */
@@ -6077,6 +6194,14 @@ static void host_buffers_fill_row(const ServiceViewEntry *e,
                    : (e->buffer_name ? e->buffer_name : name);
     r->modified = e->modified ? 1 : 0;
     host_buffers_copy_safe(r->kind, sizeof(r->kind), "editable");
+  }
+  else if (host_builtin_entry_kind(e) != HOST_SPECIAL_VIEW_NONE) {
+    mode = "View";
+    icon = 'V';
+    path = "";
+    name = e->title ? e->title : name;
+    r->modified = 0;
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "builtin");
   }
   else {
     mode = "View";
@@ -6680,6 +6805,13 @@ static void host_special_begin(Host *h, int kind, const char *pane_id) {
 }
 
 void host_special_begin_ui(Host *h, int kind, const char *pane_id) {
+  if (h && h->svc) {
+    if (host_special_focused_builtin_kind(h) == kind)
+      host_special_sync_ui(h);
+    else
+      (void)host_builtin_open_ui(h, kind, "ui", "open", 0);
+    return;
+  }
   host_special_begin(h, kind, pane_id);
 }
 
@@ -6697,17 +6829,23 @@ void host_special_attach_ui(Host *h, int kind) {
 
   if (!h || !h->svc)
     return;
-  v = service_client_view(h->svc);
-  if (v)
-    p = service_active_pane(v);
-  if (h->special.active && h->special.kind == kind) {
+  if (host_special_focused_builtin_kind(h) == kind) {
+    host_special_sync_ui(h);
+    v = service_client_view(h->svc);
+    if (v)
+      p = service_active_pane(v);
     if (p && p->id && p->id[0]) {
-      host_special_add_pane(h, p->id);
       snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
     }
+    return;
   }
-  else
-    host_special_begin(h, kind, p && p->id && p->id[0] ? p->id : NULL);
+  if (host_builtin_open_ui(h, kind, "ui", "open", 0)) {
+    v = service_client_view(h->svc);
+    if (v)
+      p = service_active_pane(v);
+    if (p && p->id && p->id[0])
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  }
 }
 
 
@@ -7639,7 +7777,22 @@ static int host_buffers_open_impl(Host *h, const char *source,
     fflush(stdout);
     return 0;
   }
-  was = host_buffers_active(h);
+  was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_BUFFERS);
+  if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_BUFFERS, source, "open",
+                            0)) {
+    printf("info buffers_open ok=0 active=0 reason=service_error source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  v = service_client_view(h->svc);
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0]) {
+    printf("info buffers_open ok=0 active=0 reason=no_pane source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
   if (!was || prompt_mode || h->buflist.prompt_mode != prompt_mode) {
     h->buflist.selection = 0;
     h->buflist.scroll = 0;
@@ -7648,6 +7801,7 @@ static int host_buffers_open_impl(Host *h, const char *source,
     h->buflist.filter_edit = prompt_mode ? 1 : 0;
     h->buflist.prompt_mode = prompt_mode ? 1 : 0;
     h->buflist.suppress_close = 0;
+    host_builtin_scroll_sync_ui(h, 0, source);
   }
   if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_BUFFERS)
     host_special_add_pane(h, p->id);
@@ -7656,6 +7810,8 @@ static int host_buffers_open_impl(Host *h, const char *source,
   snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
   h->pending_prefix[0] = '\0';
   (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_BUFFERS);
   printf("info buffers_open ok=1 active=1 pane=%s total=%d count=%d "
          "selection=%d scroll=%d filter_active=%d filter_len=%zu "
          "truncated=%d prompt_mode=%d refreshed=%d source=%s\n",
@@ -7695,6 +7851,8 @@ static void host_buffers_log_select(Host *h, const HostBuffersRow *row,
          index, vbuf, row ? row->kind : "-", row ? row->mode : "-", count,
          action ? action : "select", source ? source : "");
   fflush(stdout);
+  if (h && h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_BUFFERS);
 }
 
 
@@ -8299,12 +8457,16 @@ int host_buffers_scroll_by(Host *h, int delta, const char *source) {
     h->buflist.selection = 0;
   if (h->buflist.selection >= count)
     h->buflist.selection = count - 1;
+  if (h->svc && h->buflist.scroll != before)
+    host_builtin_scroll_sync_ui(h, h->buflist.scroll, source);
   printf("info buffers_scroll action=scroll delta=%d total=%d count=%d "
          "scroll=%d old_scroll=%d selection=%d rows=%d moved=%d source=%s\n",
          delta, total, count, h->buflist.scroll, before,
          h->buflist.selection, body, h->buflist.scroll != before ? 1 : 0,
          source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_BUFFERS);
   if (h->buflist.scroll != before)
     h->redraw_needed = 1;
   return h->buflist.scroll != before;
@@ -8410,7 +8572,10 @@ int host_buffers_script(Host *h, char *rest) {
     (void)host_buffers_open_switch(h, "script");
   }
   else if (strcmp(action, "close") == 0) {
-    host_buffers_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_BUFFERS, "script", "close");
+    else
+      host_buffers_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "list") == 0) {
     host_buffers_log_list(h, "script");
@@ -8947,6 +9112,8 @@ int host_describe_buffer_open(Host *h, const char *source) {
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "describe", "close");
   if (h->svc) {
+    char target_id[HOST_BUFFERS_VIEW_CAP] = "";
+
     v = service_client_view(h->svc);
     if (!v)
       return 0;
@@ -8958,32 +9125,48 @@ int host_describe_buffer_open(Host *h, const char *source) {
       fflush(stdout);
       return 0;
     }
+    if (e && host_builtin_entry_kind(e) == HOST_SPECIAL_VIEW_DESCRIBE)
+      snprintf(target_id, sizeof(target_id), "%s", h->describe.target_view);
+    else if (e && e->id)
+      snprintf(target_id, sizeof(target_id), "%s", e->id);
+    was = host_special_builtin_live(h, HOST_SPECIAL_VIEW_DESCRIBE);
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DESCRIBE, source,
+                              "open", 0)) {
+      printf("info describe_buffer_open ok=0 active=0 reason=service_error "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    snprintf(h->describe.target_view, sizeof(h->describe.target_view), "%s",
+             target_id);
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
   }
-  was = host_describe_active(h);
+  else {
+    was = host_describe_active(h);
+    if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE) {
+      if (p && p->id)
+        host_special_add_pane(h, p->id);
+    }
+    else
+      host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE,
+                         p && p->id ? p->id : NULL);
+    if (p && p->id)
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    else
+      h->special.pane[0] = '\0';
+    h->describe.target_view[0] = '\0';
+  }
   if (!was)
     h->describe.scroll = 0;
   h->describe.suppress_close = 0;
-  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE) {
-    if (p && p->id)
-      host_special_add_pane(h, p->id);
-  }
-  else
-    host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE,
-                       p && p->id ? p->id : NULL);
-  if (p && p->id)
-    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
-  else
-    h->special.pane[0] = '\0';
-  if (h->svc) {
-    snprintf(h->describe.target_view, sizeof(h->describe.target_view), "%s",
-             e && e->id ? e->id : "");
-  }
-  else
-    h->describe.target_view[0] = '\0';
   h->pending_prefix[0] = '\0';
   n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
   if (n <= 0) {
-    host_describe_close_ui(h, source, "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_DESCRIBE, source, "close");
+    else
+      host_describe_close_ui(h, source, "close");
     printf("info describe_buffer_open ok=0 active=0 reason=no_buffer "
            "source=%s\n", source ? source : "");
     fflush(stdout);
@@ -9007,6 +9190,8 @@ int host_describe_buffer_open(Host *h, const char *source) {
          h->describe.scroll, rows, was ? 1 : 0, source ? source : "");
   fflush(stdout);
   host_describe_log_lines(h, source ? source : "open");
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE);
   (void)e;
   h->redraw_needed = 1;
   return 1;
@@ -9063,11 +9248,15 @@ int host_describe_scroll_by(Host *h, int delta, const char *source) {
     h->describe.scroll = 0;
   if (h->describe.scroll > max_scroll)
     h->describe.scroll = max_scroll;
+  if (h->svc)
+    host_builtin_scroll_sync_ui(h, h->describe.scroll, source);
   printf("info describe_buffer_scroll action=scroll delta=%d lines=%d "
          "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
          delta, n, h->describe.scroll, before, rows, max_scroll,
          h->describe.scroll != before ? 1 : 0, source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE);
   if (h->describe.scroll != before)
     h->redraw_needed = 1;
   return h->describe.scroll != before;
@@ -9172,7 +9361,11 @@ int host_describe_script(Host *h, char *rest) {
       return -1;
   }
   else if (strcmp(action, "close") == 0) {
-    host_describe_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_DESCRIBE, "script",
+                            "close");
+    else
+      host_describe_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "bury") == 0) {
     if (h->svc) {
@@ -9785,22 +9978,36 @@ int host_about_open(Host *h, const char *source) {
       return 0;
     }
   }
-  was = host_about_active(h);
+  was = h->svc ? host_special_builtin_live(h, HOST_SPECIAL_VIEW_ABOUT)
+               : host_about_active(h);
+  if (h->svc) {
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_ABOUT, source, "open",
+                              0)) {
+      printf("info about_open ok=0 active=0 reason=service_error source=%s\n",
+             source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+  }
+  else {
+    if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_ABOUT) {
+      if (p && p->id)
+        host_special_add_pane(h, p->id);
+    }
+    else
+      host_special_begin(h, HOST_SPECIAL_VIEW_ABOUT,
+                         p && p->id ? p->id : NULL);
+    if (p && p->id)
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    else
+      h->special.pane[0] = '\0';
+  }
   if (!was) {
     h->about.scroll = 0;
     h->about.suppress_close = 0;
   }
-  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_ABOUT) {
-    if (p && p->id)
-      host_special_add_pane(h, p->id);
-  }
-  else
-    host_special_begin(h, HOST_SPECIAL_VIEW_ABOUT,
-                       p && p->id ? p->id : NULL);
-  if (p && p->id)
-    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
-  else
-    h->special.pane[0] = '\0';
   h->pending_prefix[0] = '\0';
   n = host_about_build_model(h, &m);
   h->about.last_lines = n;
@@ -9853,11 +10060,15 @@ int host_about_scroll_by(Host *h, int delta, const char *source) {
     h->about.scroll = 0;
   if (h->about.scroll > max_scroll)
     h->about.scroll = max_scroll;
+  if (h->svc)
+    host_builtin_scroll_sync_ui(h, h->about.scroll, source);
   printf("info about_scroll action=scroll delta=%d lines=%d scroll=%d "
          "old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
          delta, n, h->about.scroll, before, rows, max_scroll,
          h->about.scroll != before ? 1 : 0, source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_ABOUT);
   if (h->about.scroll != before)
     h->redraw_needed = 1;
   return h->about.scroll != before;
@@ -9961,7 +10172,10 @@ int host_about_script(Host *h, char *rest) {
       return -1;
   }
   else if (strcmp(action, "close") == 0) {
-    host_about_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_ABOUT, "script", "close");
+    else
+      host_about_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "bury") == 0) {
     if (h->svc) {
@@ -10769,25 +10983,48 @@ int host_describe_command_open(Host *h, const char *name,
   if (host_messages_active(h))
     host_messages_close_ui(h, source ? source : "describe-command",
                            "close");
-  was = host_describe_command_active(h);
-  if (!was || strcmp(h->dcmd.command, cmd->name) != 0) {
-    h->dcmd.command[0] = '\0';
-    snprintf(h->dcmd.command, sizeof(h->dcmd.command), "%s", cmd->name);
-    h->dcmd.scroll = 0;
-    h->dcmd.suppress_close = 0;
+  was = h->svc
+            ? host_special_builtin_live(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND)
+            : host_describe_command_active(h);
+  if (h->svc) {
+    int same = h->dcmd.command[0] &&
+               strcmp(h->dcmd.command, cmd->name) == 0;
+
+    if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND, source,
+                              "open", 0)) {
+      printf("info describe_command_open ok=0 active=0 reason=service_error "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    if (!was || !same) {
+      snprintf(h->dcmd.command, sizeof(h->dcmd.command), "%s", cmd->name);
+      h->dcmd.scroll = 0;
+      h->dcmd.suppress_close = 0;
+    }
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
   }
-  if (h->special.active &&
-      h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_COMMAND) {
+  else {
+    if (!was || strcmp(h->dcmd.command, cmd->name) != 0) {
+      h->dcmd.command[0] = '\0';
+      snprintf(h->dcmd.command, sizeof(h->dcmd.command), "%s", cmd->name);
+      h->dcmd.scroll = 0;
+      h->dcmd.suppress_close = 0;
+    }
+    if (h->special.active &&
+        h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_COMMAND) {
+      if (p && p->id)
+        host_special_add_pane(h, p->id);
+    }
+    else
+      host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
+                         p && p->id ? p->id : NULL);
     if (p && p->id)
-      host_special_add_pane(h, p->id);
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    else
+      h->special.pane[0] = '\0';
   }
-  else
-    host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
-                       p && p->id ? p->id : NULL);
-  if (p && p->id)
-    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
-  else
-    h->special.pane[0] = '\0';
   h->pending_prefix[0] = '\0';
   n = host_describe_command_build_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
   h->dcmd.last_lines = n;
@@ -10798,6 +11035,8 @@ int host_describe_command_open(Host *h, const char *name,
          source ? source : "");
   fflush(stdout);
   host_describe_command_log_lines(h, source ? source : "open");
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND);
   h->redraw_needed = 1;
   return 1;
 }
@@ -10843,11 +11082,15 @@ int host_describe_command_scroll_by(Host *h, int delta,
     h->dcmd.scroll = 0;
   if (h->dcmd.scroll > max_scroll)
     h->dcmd.scroll = max_scroll;
+  if (h->svc)
+    host_builtin_scroll_sync_ui(h, h->dcmd.scroll, source);
   printf("info describe_command_scroll action=scroll delta=%d lines=%d "
          "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
          delta, n, h->dcmd.scroll, before, rows, max_scroll,
          h->dcmd.scroll != before ? 1 : 0, source ? source : "");
   fflush(stdout);
+  if (h->svc)
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND);
   if (h->dcmd.scroll != before)
     h->redraw_needed = 1;
   return h->dcmd.scroll != before;
@@ -11015,7 +11258,11 @@ int host_describe_command_script(Host *h, char *rest) {
     host_prompt_clear(h, "cancel");
   }
   else if (strcmp(action, "close") == 0) {
-    host_describe_command_close_ui(h, "script", "close");
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND, "script",
+                            "close");
+    else
+      host_describe_command_close_ui(h, "script", "close");
   }
   else if (strcmp(action, "bury") == 0) {
     if (h->svc) {
@@ -11153,4 +11400,225 @@ void host_describe_command_status_text(Host *h, char *out, size_t cap,
     snprintf(out, cap, "Help: Describe Cmd  %s", h->dcmd.command);
   else
     snprintf(out, cap, "Help: Describe Cmd");
+}
+
+
+/* Minimal host-rendered Samples surface (todo 118): the existing `samples`
+ * command keeps opening the bounded service Dir listing; this renders the
+ * persistent service kind:"builtin" samples record if focused/restored. */
+static int host_samples_model_lines(Host *h, char lines[][HOST_DESCRIBE_LINE_CAP],
+                                    int max) {
+  char resolved[HOST_SAMPLES_DIR_CAP];
+  const char *reason = NULL;
+  DIR *d;
+  struct dirent *de;
+  int n = 0;
+  int count = 0;
+  char names[64][HOST_DESCRIBE_LINE_CAP];
+
+  if (!h || !lines || max <= 0)
+    return 0;
+  host_describe_add_line(lines, max, &n, "%s", "Samples");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  if (!host_samples_resolve_dir(h, resolved, sizeof(resolved), &reason)) {
+    host_describe_add_line(lines, max, &n, "(samples unavailable: %s)",
+                           reason ? reason : "unavailable");
+    return n;
+  }
+  d = opendir(resolved);
+  if (!d) {
+    host_describe_add_line(lines, max, &n, "(samples unavailable)");
+    return n;
+  }
+  while ((de = readdir(d)) != NULL && count < 64) {
+    const char *nm = de->d_name;
+
+    if (!nm || !nm[0] || nm[0] == '.')
+      continue;
+    if (host_file_path_has_control(nm))
+      continue;
+    snprintf(names[count], sizeof(names[count]), "%s", nm);
+    count++;
+  }
+  closedir(d);
+  /* Deterministic lexical order without leaking the absolute samples path. */
+  {
+    int i;
+    int j;
+
+    for (i = 0; i < count; i++) {
+      for (j = i + 1; j < count; j++) {
+        if (strcmp(names[j], names[i]) < 0) {
+          char tmp[HOST_DESCRIBE_LINE_CAP];
+
+          snprintf(tmp, sizeof(tmp), "%s", names[i]);
+          snprintf(names[i], sizeof(names[i]), "%s", names[j]);
+          snprintf(names[j], sizeof(names[j]), "%s", tmp);
+        }
+      }
+    }
+    for (i = 0; i < count && n < max; i++)
+      host_describe_add_line(lines, max, &n, "  %s", names[i]);
+  }
+  if (count == 0)
+    host_describe_add_line(lines, max, &n, "(no samples)");
+  return n;
+}
+
+void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                            int x0, int y0, int x1, int y1,
+                            int content_y0, int content_rows,
+                            int has_tabs, int focused) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+
+  if (!h || !b || !p || !host_special_can_draw_pane(h, p,
+                                                     HOST_SPECIAL_VIEW_SAMPLES))
+    return;
+  (void)has_tabs;
+  (void)focused;
+  n = host_samples_model_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+  scroll = p->first_line;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > n - 1 && n > 0)
+    scroll = n - 1;
+  if (scroll < 0)
+    scroll = 0;
+  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, content_y0,
+                       content_rows, 0);
+}
+
+/* ---------- live-only builtin selection/cursor/line_count sync (todo 118) ---------- */
+
+static void host_builtin_selected_clean(const char *in, char *out, size_t cap) {
+  const unsigned char *p = (const unsigned char *)(in ? in : "");
+  size_t n = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  while (*p && n + 1 < cap && n < 127) {
+    unsigned char c = *p++;
+
+    if (c < 0x20 || c == 0x7f)
+      continue;
+    out[n++] = (char)c;
+  }
+  out[n] = '\0';
+}
+
+void host_builtin_selection_sync_ui(Host *h, int kind) {
+  const ServiceViewEntry *e;
+  char selected[160] = "";
+  char esc_sel[320] = "";
+  char esc_surface[64] = "";
+  char fields[640];
+  int cursor = 0;
+  int line_count = 0;
+
+  if (!h || !h->svc || kind == HOST_SPECIAL_VIEW_NONE)
+    return;
+  e = host_special_builtin_entry(h, kind);
+  if (!e)
+    return;
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT: {
+    int n = h->about.last_lines;
+
+    if (n <= 0) {
+      HostAboutModel m;
+
+      n = host_about_build_model(h, &m);
+    }
+    cursor = h->about.scroll;
+    line_count = n;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    cursor = h->describe.scroll;
+    line_count = h->describe.last_lines;
+    snprintf(selected, sizeof(selected), "%s", h->describe.target_view);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    cursor = h->dcmd.scroll;
+    line_count = h->dcmd.last_lines;
+    snprintf(selected, sizeof(selected), "%s", h->dcmd.command);
+    break;
+  case HOST_SPECIAL_VIEW_BUFFERS: {
+    HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+    int total = 0;
+    int truncated = 0;
+    int count;
+    int sel;
+
+    count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                                 &truncated);
+    sel = h->buflist.selection;
+    cursor = sel;
+    line_count = count;
+    if (count > 0 && sel >= 0 && sel < count)
+      snprintf(selected, sizeof(selected), "%s", rows[sel].view);
+    break;
+  }
+  case HOST_SPECIAL_VIEW_OPTIONS: {
+    int lines = 0;
+
+    if (h->options.count > 0)
+      lines = host_options_span_lines(h, 0, h->options.count - 1);
+    cursor = h->options.selection;
+    line_count = lines;
+    if (h->options.selection >= 0 &&
+        h->options.selection < h->options.count)
+      snprintf(selected, sizeof(selected), "%s",
+               h->options.items[h->options.selection].name);
+    break;
+  }
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    cursor = h->messages.scroll;
+    line_count = h->msglog.count;
+    break;
+  case HOST_SPECIAL_VIEW_MAN:
+    cursor = h->man.scroll_top;
+    if (h->man.have_result && h->man.result.ok) {
+      line_count = h->man.result.n_lines;
+      if (h->man.section_index >= 0 &&
+          h->man.section_index < h->man.result.n_sections &&
+          h->man.result.sections[h->man.section_index].title)
+        snprintf(selected, sizeof(selected), "%s",
+                 h->man.result.sections[h->man.section_index].title);
+    }
+    break;
+  case HOST_SPECIAL_VIEW_VC:
+    cursor = h->vc.scroll_top;
+    line_count = host_vc_body_lines(h);
+    snprintf(selected, sizeof(selected), "%s",
+             h->vc.action[0] ? h->vc.action : "vc");
+    break;
+  case HOST_SPECIAL_VIEW_SAMPLES:
+    break;
+  default:
+    return;
+  }
+  host_builtin_selected_clean(selected, selected, sizeof(selected));
+  if (e->has_builtin && e->builtin_cursor == cursor &&
+      e->builtin_line_count == line_count &&
+      strcmp(e->builtin_selected ? e->builtin_selected : "", selected) == 0)
+    return;
+  {
+    const char *surface = host_special_surface_for_kind(kind);
+
+    if (!surface || !surface[0])
+      return;
+    if (json_escape_string(surface, esc_surface, sizeof(esc_surface)) != 0)
+      return;
+    if (json_escape_string(selected, esc_sel, sizeof(esc_sel)) != 0)
+      return;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"select\",\"surface\":\"%s\",\"cursor\":%d,"
+             "\"selected\":\"%s\",\"line_count\":%d",
+             esc_surface, cursor, esc_sel, line_count);
+    (void)host_send_window_request(h, "builtin", fields);
+  }
 }

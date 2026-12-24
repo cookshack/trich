@@ -3171,6 +3171,10 @@ void host_builtin_selection_sync_ui(Host *h, int kind);
 int host_builtin_open_kind_from_view(const ServiceView *v,
                                      const ServiceViewEntry *e);
 int host_builtin_pane_scroll_y(Host *h, const ServicePane *p);
+void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
+                            int x0, int y0, int x1, int y1,
+                            int content_y0, int content_rows,
+                            int has_tabs, int focused);
 int host_buffers_open(Host *h, const char *source);
 int host_buffers_open_switch(Host *h, const char *source);
 void host_buffers_move(Host *h, int delta, const char *action,

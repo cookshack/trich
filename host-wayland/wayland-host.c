@@ -2163,7 +2163,10 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
     }
     else if (strcmp(action, "cancel") == 0 ||
              strcmp(action, "close") == 0) {
-      host_vc_cancel_ui(h, "script");
+      if (h->svc)
+        host_builtin_close_ui(h, HOST_SPECIAL_VIEW_VC, "script", "close");
+      else
+        host_vc_cancel_ui(h, "script");
     }
     else if (strcmp(action, "bury") == 0) {
       host_special_dismiss_active(h, "script", "bury");
@@ -2390,7 +2393,10 @@ vc_script_done:
     }
     else if (strcmp(action, "cancel") == 0 ||
              strcmp(action, "close") == 0) {
-      host_man_cancel_ui(h, "script");
+      if (h->svc)
+        host_builtin_close_ui(h, HOST_SPECIAL_VIEW_MAN, "script", "close");
+      else
+        host_man_cancel_ui(h, "script");
     }
     else if (strcmp(action, "bury") == 0) {
       host_special_dismiss_active(h, "script", "bury");

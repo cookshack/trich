@@ -3027,7 +3027,10 @@ static int host_global_key_apply(Host *h, const char *seq) {
         kind = "messages";
       host_close_buffer_result_log(h, "close", "key", "close", "none",
                                    "special", kind, 1, 1, "closed_special", 0);
-      host_special_close_ui(h, "key", "close");
+      if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE)
+        host_builtin_close_ui(h, h->special.kind, "key", "close");
+      else
+        host_special_close_ui(h, "key", "close");
       return 1;
     }
     return 0;

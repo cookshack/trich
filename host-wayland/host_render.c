@@ -8431,6 +8431,129 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
 }
 
 
+static int host_builtin_scroll_field_get(const Host *h, int kind) {
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    return h->about.scroll;
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    return h->options.scroll;
+  case HOST_SPECIAL_VIEW_MAN:
+    return h->man.scroll_top;
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    return h->buflist.scroll;
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    return h->describe.scroll;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    return h->dcmd.scroll;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    return h->messages.scroll;
+  case HOST_SPECIAL_VIEW_VC:
+    return h->vc.scroll_top;
+  default:
+    return 0;
+  }
+}
+
+static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    h->about.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    h->options.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_MAN:
+    h->man.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    h->buflist.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    h->describe.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    h->dcmd.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    h->messages.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_VC:
+    h->vc.scroll_top = v;
+    break;
+  default:
+    break;
+  }
+}
+
+static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
+                                       const ServicePane *p, int kind,
+                                       int x0, int y0, int x1, int y1,
+                                       int content_y0, int content_rows,
+                                       int has_tabs, int focused) {
+  HostSpecialView saved = h->special;
+  int saved_scroll;
+  int pane_scroll = p && p->first_line > 0 ? p->first_line : 0;
+
+  if (!h || !b || !p || kind == HOST_SPECIAL_VIEW_NONE)
+    return;
+  saved_scroll = host_builtin_scroll_field_get(h, kind);
+  if (h->svc) {
+    h->special.active = 1;
+    h->special.kind = kind;
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s",
+             p->id ? p->id : "");
+    h->special.n_panes = 1;
+    memset(h->special.panes, 0, sizeof(h->special.panes));
+    if (p->id)
+      snprintf(h->special.panes[0], sizeof(h->special.panes[0]), "%s", p->id);
+    host_builtin_scroll_field_set(h, kind, pane_scroll);
+  }
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    host_about_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                         has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    host_describe_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                            content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    host_describe_command_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                    content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    host_buffers_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                           has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    host_options_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                           has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_MAN:
+    host_man_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                       has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_VC:
+    host_vc_draw_pane(h, b, p, x0, y0, x1, y1, content_y0, content_rows,
+                      has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    host_messages_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                            content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_SAMPLES:
+    host_samples_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                           content_rows, has_tabs, focused);
+    break;
+  default:
+    break;
+  }
+  if (h->svc) {
+    host_builtin_scroll_field_set(h, kind, saved_scroll);
+    h->special = saved;
+  }
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -8570,8 +8693,18 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (focused)
       buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
                      pal->pane_focus_border);
-    if (h->special.active && p->id &&
-        host_special_has_pane(h, p->id)) {
+    if (h->svc) {
+      int bkind = host_special_pane_builtin_kind(h, p);
+
+      if (bkind != HOST_SPECIAL_VIEW_NONE) {
+        host_draw_builtin_pane_for(h, b, p, bkind, x0, y0, x1, y1,
+                                   content_y0, content_rows, has_tabs,
+                                   focused);
+        continue;
+      }
+    }
+    else if (h->special.active && p->id &&
+             host_special_has_pane(h, p->id)) {
       if (host_describe_active(h)) {
         host_describe_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                                 content_rows, has_tabs, focused);
