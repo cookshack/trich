@@ -1,10 +1,10 @@
 # 127 — Per-buffer modelines belong at the top of the pane holding that buffer, not once at the top of the frame/window
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-127-pane-modelines` has WIP `d63e63f` ("WIP 127: per-pane modeline redraw/damage, special-view geometry, disk suffix"; earlier `b06b45d`), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
+Status: done 2026-12-24 — merged `c330f11` (127 per-pane modeline row geometry/draw/log/hash/redraw/damage/special-view geometry/disk suffix, tests/161 per-pane-modelines + pointer/modeline fixes, host WAYLAND docs + README; docs test coverage refresh and 112 tier test161 in main; branch `agent/trich-todo-127-pane-modelines` removed).
 Priority: p1
 Area: host pane chrome / per-pane modeline rendering / layout geometry /
 focus+pointer / status surfaces / tests+docs
-Verified against: main `b1de9fa` (2026-12-24; 121/125/112 merged in `2afcc33`; in-flight 127 WIP `d63e63f`, 106 fixtures WIP `2e057ef`, docs/test-coverage branch WIP `296a344`)
+Verified against: main `c330f11` (2026-12-24; 127 merged through `c330f11`/`1c1c146`; 106 profile go targets current-dir commit `cdb9204`; in-flight 106 fixtures WIP `515920a`, symbol baseline WIP `a1deaad`)
 Touches: `host-wayland/{host_render.c,host_internal.h,host_input.c if
 hit-testing/scroll/assist geometry,host_commands.c if pane/modeline helpers or
 focus/scroll/status logs,host_platform.c if geometry/hash fields,host_assist.c
