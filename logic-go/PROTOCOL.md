@@ -706,7 +706,9 @@ Profile config (`trich-init/v1` profile `options`) keys:
   are dropped; service `TRICH_*`/token/secret env filtered like shell/man).
 - `symbols.providers` (or `symbols.order`) may omit tiers to disable them
   (e.g. `["index","tags"]` disables LSP); relative order remains fixed
-  `lsp > index > tags > fallback`.
+  `lsp > index > tags > fallback`. Default (option absent) enables all four;
+  invalid entries are ignored and an unusable list falls back to the default.
+  Reset by deleting the option (`trich-profile opt delete symbols.providers`).
 - Supported server command examples (explicit absolute paths only; only the
   mock fixture and `/usr/bin/clangd` are provisioned in this container):
   C `/usr/bin/clangd --log=error`; Go `/usr/bin/gopls` (or configured path);
@@ -764,6 +766,40 @@ Profile config (`trich-init/v1` profile `options`) keys:
   env-redaction, timeout/cancel/restart/RSS/idle-stop/process-group cleanup,
   and SIGTERM; Go `lsp_test.go` covers config/validation/URI-mapping/unit and
   mock service flows.
+
+## Symbol workspace options, cache, and omnisearch handoff (todo 070)
+
+Symbol provider/cache options use the existing profile option layers
+(`defaults < global opt < global init < profile opt < profile init`); option
+values are never logged or included in lifecycle diagnostics, and deleting a
+key resets to the lower layer/default.
+
+| Option | Type/default | Behavior |
+| --- | --- | --- |
+| `symbols.providers` (alias `symbols.order`) | array of tier ids; default all four | Enables/disables tiers while preserving fixed relative order `lsp > index > tags > fallback`; unknown entries are ignored, invalid/unusable lists fall back to default. |
+| `symbols.lsp` / flat `symbols.lsp.*` | struct / flat keys; disabled default | Opt-in host-authorized LSP server config per the section above; invalid servers are ignored without spawning; `symbols.lsp.enabled=false` or omitting `lsp` from `symbols.providers` disables the tier. |
+| `symbols.cache.enabled` (or `symbols.cache: {"enabled": bool}`) | bool; default `true` | `false` keeps the live index in memory only: no cache directory creation/read/write; queries still work, stale/prune/cleanup diagnostics stay count-only. |
+
+Cache lifecycle is lazy (no cache read/write/index work at startup, warm,
+restore, or when symbols are unused). On the index path, corrupt, version/
+schema-mismatched, or oversized regular cache files are discarded without
+following symlinks; stale temp files (`.`-prefixed `.tmp` older than one hour)
+and over-budget least-recently-used context files are pruned deterministically
+before writes; deleted/renamed source entries are pruned from the index and
+the next cache write. `lifecycle status` exposes additive safe
+`symbol_index:{active,revision,files,symbols,bytes_scanned,truncated,
+cache_enabled,cache_warm,cache_removed,skipped?}` counts only (no absolute
+paths, option values, source, query text, or secret/token data).
+
+The gvmd+gvm-libs cross-repo workspace recipe (profile `root()`/declarative
+`roots` via `trich-profile-config`, safe root/root-path display, cross-root
+definition/references, save/restore, provider coverage/fallbacks, and the 075
+security boundary) is documented in `README.md` and the multi-root fixture
+`fixtures/symbols/gvmd-gvm-libs/`. The stable headless query surface,
+internal `SymbolProvider`/candidate contract, and deterministic fixture
+snapshot (`fixtures/symbols/gvmd-gvm-libs/expected-workspace-symbols.json`)
+for a future omnisearch queue are specified in
+[`OMNISEARCH-HANDOFF.md`](OMNISEARCH-HANDOFF.md); no omnisearch UI is built.
 
 ## Operations (v1)
 

@@ -57,6 +57,28 @@ service `definition`/`goto-definition` current-placement opens now use
 `open-file` replace semantics for origin history, and restore validation
 accepts active-profile-root leading-`..` safe paths while still rejecting
 absolute/outside/path-syntax violations.
+**Implementation status (todo 070, 2026-12-25):** symbol-navigation polish,
+workspace configuration docs, bench evidence, and omnisearch handoff are
+complete: additive `symbols.cache.enabled` option (default true; false keeps
+the index in memory only and never creates/reads/writes the cache directory),
+bounded stale-temp cleanup and corrupt/oversized cache-file removal with
+safe count-only `lifecycle status` `symbol_index` diagnostics (`active`,
+`revision`, `files`, `symbols`, `bytes_scanned`, `truncated`, `cache_enabled`,
+`cache_warm`, `cache_removed`, `skipped` counts; no paths/options/query text);
+goto-picker/workspace-symbol/references overlays truncate titles/input/rows at
+UTF-8 rune boundaries with `...` using live font/scale geometry, keep
+pointer/keyboard select/activate parity, expose in-flight `searching` no-op
+messages, and render under light/modern themes and font zoom
+(`host-wayland/tests/164-symbol-polish.sh`); reproducible symbol bench
+artifacts/docs live under `bench/symbol-bench.mjs`, `bench/SYMBOL-NAV.md`, and
+`bench/results/symbol-bench.json`; the stable omnisearch API/provider/fixture
+contract is in [`OMNISEARCH-HANDOFF.md`](OMNISEARCH-HANDOFF.md), and
+`symbol-index-check.mjs` (stage 58) now also verifies the fixture's
+`expected-workspace-symbols.json` snapshot (`symbols-omnisearch-fixture`) and
+cache-disable/lifecycle behavior. The shared option schema
+(`bin/trich-option-schema.mjs`/`option_schema.go`) is owned by parallel card
+064/lead; exact symbol option schema/default/type proposals are reported there
+rather than edited here.
 
 ---
 
@@ -732,6 +754,17 @@ Tier selection by op:
   primary ordering key. Timeout/failure in one tier never suppresses
   candidates from other tiers; `status:"partial"` if any eligible tier
   failed/timed out and candidates exist.
+- **Provider options (todo 069/070):** tier enable/disable via profile option
+  `symbols.providers` (or alias `symbols.order`) preserves the fixed relative
+  order `lsp > index > tags > fallback`; omit a tier to disable it (default
+  enables all four; invalid entries are ignored, and an unusable list falls
+  back to the all-enabled default). Delete/reset the option (`trich-profile
+  opt delete`) to restore defaults. `symbols.lsp` config is opt-in per §7.
+- **Cache option (todo 070):** `symbols.cache.enabled` (bool, default true;
+  object form `symbols.cache: {"enabled": false}` also accepted, flat form
+  wins) disables persistent cache read/write; the index remains in memory
+  only and never creates the cache directory. Cache lifecycle remains lazy;
+  cleanup (`cache_removed`/prune) never logs paths/values.
 - `symbol-at-point` returns the definition candidates from the same selection
   plus the occurrence classification.
 
@@ -1255,7 +1288,16 @@ note gives the root metadata differences for that variant):
   on shutdown/cleanup and at most on bounded dirty checkpoints; temporary
   files cleaned; never read during restore, never included in restore-save,
   and never containing secrets/absolute paths/query text. Todo 070 owns
-  stale/prune diagnostics/options and bench numbers.
+  stale/prune diagnostics/options and bench numbers: `symbols.cache.enabled`
+  (see §3.1) disables the cache entirely; corrupt/version-mismatched/
+  oversized regular cache files are removed without following symlinks;
+  stale temp files older than one hour and over-budget least-recently-used
+  context files are removed deterministically before writing; deleted/
+  renamed entries are pruned from the in-memory index and next cache write.
+  `lifecycle status` exposes safe additive `symbol_index` counts/flags only
+  (`active`, `revision`, `files`, `symbols`, `bytes_scanned`, `truncated`,
+  `cache_enabled`, `cache_warm`, `cache_removed`, optional `skipped` reason
+  counts) — never absolute paths, option values, query text, or source.
 
 ### 5.4 Memory/process/cleanup bounds
 
@@ -1423,6 +1465,12 @@ stable surface without reopening symbol ops/fixtures:
   declaration/definition candidates with provider/provenance. No new
   `workspace-symbol` field or op is reserved for omnisearch beyond this
   contract; any future additive field is opt-in and backward compatible.
+  **Todo 070 handoff:** the concrete integration contract (request/response
+  fields, headless/agent-cli usage, internal Go provider seam, fixture
+  snapshot verification, security boundary, non-goals) lives in
+  [`OMNISEARCH-HANDOFF.md`](OMNISEARCH-HANDOFF.md); stage-58
+  `symbol-index-check.mjs` compares the expected snapshot headlessly and
+  `symbols-demo.mjs` proves the agent-cli wrapper.
 
 ---
 
@@ -1460,24 +1508,20 @@ stable surface without reopening symbol ops/fixtures:
   `symbols-tags-stale-index`, `symbols-unsaved-buffer`,
   `symbols-references-workspace`, `symbols-lsp-fallback`,
   `symbols-security-role`, `symbols-legacy-goto`, `symbols-perf`,
-  `symbols-cache-warm`.
-- Host checks: new scripts created by 066/068 under
-  `host-wayland/tests/NNN-symbol-*.sh`, where `NNN` is chosen from
-  the next free numbers at implementation time, verified against
-  `tests/run.sh --list` and active host worktrees before hardcoding (do not
-  hard-code the example numbers from this contract). At this contract's
-  writing 123 is occupied by merged 045's `123-option-scope.sh`, 126-128 by
-  merged 054's shell-runner wrappers, and active 048 uses 129 for
-  `129-code-mounts.sh`, so 124/125 are free; the illustrative
-  names `124-symbol-definition-picker.sh` (066: `A-g d` single/ambiguous
-  picker, selection/cancel, legacy log lines, safe paths, script steps) and
-  `125-symbol-workspace-references.sh` (068: `workspace symbols` and
-  `find references` unbound default commands via A-x/script/profile,
-  filter/select/jump/history, cross-root open/save/restore,
-  role denial, no-secret/no-absolute-path assertions, PPM/frame checks) are
-  placeholders subject to that verification. Both use headless Weston fixture
-  service/profile config and must pass twice (`make -C
-  host-wayland check` once when wired).
+  `symbols-cache-warm`; todo 067/070 `symbol-index-check.mjs` stage 58 adds
+  `symbols-omnisearch-fixture` and `symbols-cache-disable-lifecycle`, and
+  `symbol-lsp-check.mjs` stage 60 adds the LSP fallback/perf steps.
+- Host checks: implemented as `host-wayland/tests/136-goto-picker.sh` (task
+  066: `A-g d` single/ambiguous picker, selection/cancel, legacy log lines,
+  safe paths, script steps), `host-wayland/tests/141-symbol-ux.sh` (task 068:
+  `workspace symbols` and `find references` unbound default commands via
+  A-x/script/profile, filter/select/jump/history, cross-root open/save/restore,
+  role denial, no-secret/no-absolute-path assertions, PPM/frame checks), and
+  `host-wayland/tests/164-symbol-polish.sh` (task 070: long name/path
+  rune-boundary truncation, pointer/keyboard parity, in-flight searching and
+  references timeout messages, light-theme/font-zoom overlays, clean headers,
+  PPM and non-leak); all use headless Weston fixture service/profile config
+  and pass twice through the host runner.
 - Agent-cli checks/demos: extend `agent-cli/semantic-demo.mjs` or add
   `agent-cli/symbols-demo.mjs` (068) for symbol-at-point/definition/
   references/workspace-symbol/cancel structured responses and role/LSP

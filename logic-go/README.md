@@ -415,21 +415,26 @@ canonical relative-path fixtures stay unchanged.
   hashed per-context cache under `$XDG_CACHE_HOME/trich/symbols` (versioned
   schema/provider/parser keys, atomic temp+fsync+rename, 16 MiB file/64 MiB
   directory bounds, corruption/version fallback cold rebuild, never in
-  restore/state, no absolute paths/source/secrets).
-- `symbol-index_test.go` — todo 067 Go tests: C/Go/JS/Python parser/scope/
+  restore/state, no absolute paths/source/secrets; todo 070 adds additive
+  `symbols.cache.enabled` disable (in-memory only, no cache dir), bounded
+  stale-temp cleanup/oversized corrupt file removal, and safe count-only
+  `symbol_index` lifecycle status).
+- `symbol-index_test.go` — todo 067/070 Go tests: C/Go/JS/Python parser/scope/
   import/reference fixtures, multi-root gvmd+gvm-libs ranking, duplicate names,
   scope/shadowing, unsaved overlay/revert/close, external create/modify/
   rename/delete and skip rules, references/workspace-symbol filters/limits/
   truncation, parent-root variant, outside-root/absolute/`..` attempts,
   unnamed-buffer handling, role denial, cache warm load/corruption/version
-  mismatch/owner-only permissions, TAGS fallback, cancel/timeout/cold-build
-  perf.
+  mismatch/owner-only permissions, cache-disable/lifecycle/cleanup counts,
+  TAGS fallback, cancel/timeout/cold-build perf.
 - `symbol-index-check.mjs` — stage 58 service check against the built binary:
-  live index multi-root jumps, unsaved buffer overlay/reload, references and
-  workspace-symbol filters/limits, external watcher incremental updates,
-  vendor/binary/large skip rules, TAGS fallback, outside-path/secret/role
-  denial, cold/warm/incremental/cache-warm perf and RSS metrics, corruption
-  rebuild, timeout/cancel/concurrency, and clean shutdown.
+  live index multi-root jumps, omnisearch fixture expected-workspace-symbols
+  snapshot (`symbols-omnisearch-fixture`), unsaved buffer overlay/reload,
+  references/workspace-symbol filters/limits, external watcher incremental
+  updates, vendor/binary/large skip rules, TAGS fallback, outside-path/secret/
+  role denial, cold/warm/incremental/cache-warm perf and RSS metrics,
+  corruption rebuild, cache-disable/lifecycle (`symbols-cache-disable-lifecycle`),
+  timeout/cancel/concurrency, and clean shutdown.
 - `lsp_config.go` / `lsp_client.go` / `lsp_provider.go` — todo 069 opt-in
   host-authorized LSP tier: profile option parsing (`symbols.lsp` enabled/
   servers/id/timeouts/RSS/roots/safe env; `symbols.providers` tier enable/
@@ -441,7 +446,11 @@ canonical relative-path fixtures stay unchanged.
   timeout/backoff/restart-cap/RSS/idle-stop, graceful shutdown+SIGKILL group
   cleanup, URI/path mapping under 075 attempt policy, candidate mapping/enrich/
   ranking/provenance, host-token/stdio authorization and hello `symbol-lsp`
-  capability, lifecycle status counts; `lsp_test.go` Go unit/mock service tests.
+  capability, lifecycle status counts; todo 070 adds profile option
+  `symbols.cache.enabled` (bool default true), safe `symbol_index` lifecycle
+  counts, cache stale/prune cleanup, and option/default/reset coverage in
+  `lsp_test.go`/`symbol_index_test.go`; `lsp_test.go` Go unit/mock service
+  tests.
 - `fixtures/mock-lsp/server.mjs` — test-only deterministic stdio JSON-RPC mock
   LSP fixture (`ok`/`empty`/`unsupported`/`hang`/`crash`/`deny`, optional
   pid/child-pid/env-out/stderr harness) documented in `fixtures/mock-lsp/README.md`.
@@ -570,7 +579,11 @@ canonical relative-path fixtures stay unchanged.
   (`symbol-at-point`/`definition`/`references`/`workspace-symbol`/
   `symbol-cancel`), multi-root profile-root workspace, providers/cache,
   pure-Go v1 engine decision, host-authorized LSP boundary, omnisearch
-  handoff, and acceptance scenarios (todo 065).
+  handoff, and acceptance scenarios (todo 065; updated by 067/068/069/070).
+- `OMNISEARCH-HANDOFF.md` — todo 070 concrete omnisearch handoff: stable
+  headless query surface/fields, internal `SymbolProvider` seam, deterministic
+  gvmd+gvm-libs fixture snapshot contract, reproduction commands, security
+  boundary and non-goals (no omnisearch UI).
 - `trich-service` — executable wrapper that runs `go build` on demand (when
   the binary is missing or sources are newer) and executes the binary.
 - `Makefile` — `build`, `test`, `clean` targets.
@@ -687,6 +700,129 @@ canonical relative-path fixtures stay unchanged.
 todo 067 `symbol-index-check.mjs` live pure-Go symbol index checks (stage 58),
 and todo 069 `symbol-lsp-check.mjs` opt-in LSP provider mock/security/fallback/
 lifecycle/perf checks (stage 60; optional `lsp-real-smoke.mjs` with clangd).
+
+### Todo 070 symbol navigation quickstart, workspace recipe, options, and security
+
+**Options/config (existing profile option layers).** Static option layers are
+`defaults < global opt < global init < profile opt < profile init`; explicit
+CLI flags still win, and deleting a key with `trich-profile opt delete KEY`
+resets to the lower layer/default. Symbol options are accepted in
+`profile-config.json` `options` and the profile/global opt stores:
+
+```sh
+# Provider enable/order (default all four; fixed relative order preserved)
+trich-profile --profile Work opt set symbols.providers '["lsp","index","tags","fallback"]'
+trich-profile --profile Work opt set symbols.providers '["index","tags"]'  # disable lsp/fallback
+trich-profile --profile Work opt delete symbols.providers                 # reset defaults
+
+# Persistent index cache (default true; false = in-memory only, no cache dir)
+trich-profile --profile Work opt set symbols.cache.enabled false
+trich-profile --profile Work opt delete symbols.cache.enabled
+
+# Opt-in LSP server config (disabled/no spawn unless explicit + host-authorized)
+trich-profile --profile Work opt set symbols.lsp.enabled true
+trich-profile --profile Work opt set symbols.lsp.servers \
+  '[{"id":"clangd","languages":["c"],"command":"/usr/bin/clangd","args":["--log=error"],"idle_stop_ms":60000}]'
+```
+
+`symbols.providers` (alias `symbols.order`) only enables/disables tiers while
+keeping the normative `lsp > index > tags > fallback` order; unknown entries
+are ignored and an unusable list falls back to the all-enabled default.
+`symbols.lsp`/flat `symbols.lsp.*` validation is in `lsp_config.go`
+(`symbols.lsp.enabled` default false, max 16 safe servers, explicit absolute
+command, argv-only args, safe env allowlist, bounded timeouts/RSS; invalid
+entries never spawn). `symbols.cache.enabled` (or
+`symbols.cache: {"enabled": bool}`; flat wins) disables cache read/write and
+directory creation, keeping the index in memory only. Note: the shared option
+schema (`bin/trich-option-schema.mjs`/`option_schema.go`, owned by the parallel
+option/top card/lead) does not yet list symbol keys; until those entries land,
+unknown keys remain allowed and preserved by `trich-profile`, while the Go
+parser validates/defaults them safely. Proposed schema entries to add there:
+`symbols.cache.enabled` (`bool`, static default `true`, source
+`logic-go/lsp_config.go`), `symbols.providers` (`array`, static default
+`["lsp","index","tags","fallback"]`, source `logic-go/lsp_config.go`), and
+`symbols.lsp.enabled` (`bool`, static default `false`, source
+`logic-go/lsp_config.go`; keep `symbols.lsp` struct/server JSON dynamic so no
+default struct is materialized and `configured` stays false unless configured).
+Index limits (`max_files`/`max_symbols`/64 MiB estimate/16 MiB file/64 MiB
+dir cache) and the v1 language scope remain contract-fixed in `SYMBOLS.md`
+§5/§6 (no unapproved overrides); provider-tier disable covers the approved
+index/tags/fallback enable/disable knob. Cache stale/prune/cleanup behavior:
+corrupt/version-mismatched/oversized regular cache files are removed safely
+(no symlink follow), stale temp files (>1 h) and over-budget LRU context files
+are pruned deterministically, deleted/renamed entries are pruned from the
+index and next cache write. `lifecycle action:"status"` exposes additive safe
+`symbol_index:{active,revision,files,symbols,bytes_scanned,truncated,
+cache_enabled,cache_warm,cache_removed,skipped?}` counts only — no absolute
+paths, option values, query text, or source/secrets.
+
+**Profile roots workflow for gvmd + gvm-libs (cross-repo navigation).**
+1. Create a profile declarative `init.json` (preferred; parsed as JSON, no
+   Node) in the profile dir:
+
+   ```json
+   {"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}
+   ```
+
+   Legacy `init.mjs` with `export function init(api) { api.root("/abs/path/to/gvm-libs"); }`
+   is equivalent (convert offline with `trich-init --to-declarative`); a profile
+   binding for `C-c w` -> `workspace symbols` / `C-c f` -> `find references`
+   can be added in `bindings` if desired.
+2. Generate the effective service/host config:
+   `node bin/trich-profile-config.mjs --profile Main --profile-dir DIR --json`
+   (or `trich-profile-config --profile Main --profile-dir DIR --json`) and pass
+   the resulting `trich-init/v1` JSON via `--profile-config FILE` to both the
+   context service and `trich-host` (the launcher does this automatically for
+   the active profile).
+3. Launch/open the context with work root `.../gvmd`. Active roots display as
+   `root-0` / `root_path "."` (gvm-libs root is `root-1` /
+   `root_path "../gvm-libs"`); candidate/open/save/restore titles and paths are
+   safe work-root-relative paths (`../gvm-libs/src/foo.c`, never absolute root
+   paths). The `gvmd_gvm-libs` fixture reproduces this layout
+   (`logic-go/fixtures/symbols/gvmd-gvm-libs/`).
+4. Use `A-g d` / `goto definition` on `foo` in `src/main.c` (cross-root
+   `../gvm-libs/src/foo.c` definition, declaration `../gvm-libs/include/gvm/base/foo.h`),
+   `workspace symbols` (`A-x`/command/script/profile, unbound by default) for
+   `foo`/`dup_fn` (duplicate candidates across both roots, picker/preview),
+   and `find references` (`include_declaration` toggle) for `foo`; open/edit/
+   save across roots, `history back` returns to the origin view; `restore-save`
+   persists canonical safe relative paths and `--restore-file` revalidates
+   them against active profile roots. Service/agent headless equivalents:
+   `definition`/`references`/`workspace-symbol`/`symbol-at-point` ops and
+   `agent-cli/symbols-demo.mjs`.
+
+**Provider coverage, fallbacks, determinism, and security boundary.** Tiers
+run in fixed order `lsp` (opt-in host-authorized) > `index` (pure-Go stdlib
+live syntactic index: C, Go, JS/TS best-effort, Python; unsaved overlays,
+incremental watcher updates, owner-only cache) > `tags` (cached multi-root
+`TAGS.mjs`/`tags`/`TAGS`) > `fallback` (bounded textual scan tier; v1 keeps
+the built-in fallback tier disabled and reports `unavailable/disabled`).
+Unsupported languages/no-index results fall through to cached tags; provider
+errors/timeouts/crashes fall back within the query deadline with safe
+`providers[]` statuses (`partial` when a merged source failed), while
+cancellation never falls through. Candidates are deterministically ranked/
+deduped with `also_from` provenance and stable content-derived ids; identical
+snapshots/fixtures produce byte-identical normalized candidate JSON and
+`query_id` sequences (`elapsed_ms` excluded from comparisons). Active/profile
+roots are default search/index bases, not security allow-lists: live path
+attempts follow todo 075 (OS permissions, mounts, and container mount policy
+decide; invalid syntax/control/drive paths rejected; normal OS errors returned
+without content/secrets). Responses/views/restore/logs/cache use safe
+work-root-relative paths and never include absolute roots, option values,
+queries, source text/comments/literals, tokens/secrets, or LSP
+argv/env/stderr; LSP remains disabled by default and host-authorized only
+(agent/container clients get `denied/not_host_authorized`, never spawn); no
+index/cache/LSP work occurs at startup/warm/restore when symbols are unused.
+`trich-profile` option stores are owner-only (`0600`/`0700`) and never store
+secrets. See `PROTOCOL.md` for option/lifecycle details,
+`host-wayland/README.md` for host keys/commands/recipe, and
+`OMNISEARCH-HANDOFF.md` for the stable omnisearch handoff surface.
+
+**Bench evidence.** Reproducible path/token-free numbers and provenance live
+in `bench/SYMBOL-NAV.md` and `bench/results/symbol-bench.json`; generate with
+`node bench/symbol-bench.mjs --json bench/results/symbol-bench.json` and
+validate with `node bench/check-symbol-provenance.mjs` (see the bench doc for
+exact fixture/provenance/command details).
 
 ### Todo 069 opt-in LSP provider measured numbers (this worktree, shared host)
 

@@ -4797,6 +4797,16 @@ special-buffer split/dismiss semantics:
   service `restore-save`/`--restore-file` round-trip keeps the cross-root safe
   path and drops absolute roots/profile secrets. `tests/141-symbol-ux.sh`
   pins this whole flow (including `open-file` split and history back).
+  Profile option layers can also enable/disable provider tiers
+  (`symbols.providers`), opt into host-authorized LSP servers
+  (`symbols.lsp`/`symbols.lsp.*`), or keep the index in memory only
+  (`symbols.cache.enabled: false`); delete/reset a key to fall back to
+  defaults. See `logic-go/README.md` §"Todo 070 symbol navigation quickstart,
+  workspace recipe, options, and security" for the full cross-repo recipe,
+  provider coverage/fallback/determinism table, cache stale/prune diagnostics
+  (`lifecycle status symbol_index`), 075 security boundary, and
+  `logic-go/OMNISEARCH-HANDOFF.md` for the headless query/provider/fixture
+  handoff.
 
 - **Symbol overlay polish (todo 070):** goto-picker, workspace-symbol and
   references overlays truncate titles, editable query input and candidate rows

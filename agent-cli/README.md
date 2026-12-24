@@ -126,7 +126,11 @@ another binary path for stdio mode.
   (query never echoed, kind array/root/scope/limit/truncation, secret query
   empty, position-field/type/unknown-field CLI validation), `symbol-cancel`
   (all + unknown), read-only denials, and no absolute path/secret/token
-  leakage. Run `node agent-cli/symbols-demo.mjs`.
+  leakage. Run `node agent-cli/symbols-demo.mjs`. This is the headless
+  agent/CLI path used by the omnisearch handoff
+  (`logic-go/OMNISEARCH-HANDOFF.md`); the same service `workspace-symbol` op
+  is also exercised headlessly against the deterministic expected snapshot by
+  `logic-go/symbol-index-check.mjs`.
 - `socket-demo.mjs` — repeatable socket proof: headless context service +
   agent CLI over the socket edit/search/save with contract check, wrong
   token/role denial, a separate window connection causing a structured

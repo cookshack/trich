@@ -277,6 +277,41 @@ async function main() {
       console.log('symbol-index-check: PASS symbols-multiroot-gvmd-gvm-libs')
     }
 
+    // 1b. Omnisearch handoff fixture contract: deterministic normalized
+    // workspace-symbol candidates match the committed expected snapshot.
+    {
+      const expectedPath = Path.join(fixture, 'expected-workspace-symbols.json')
+      const expected = JSON.parse(Fs.readFileSync(expectedPath, 'utf8'))
+      const norm = (value) => {
+        if (Array.isArray(value))
+          return value.map(norm)
+        if (value && typeof value === 'object') {
+          const out = {}
+          for (const key of Object.keys(value).sort())
+            out[key] = norm(value[key])
+          return out
+        }
+        return value
+      }
+      for (const eq of expected.queries) {
+        const ws = await client.request({ id: 'omni-' + eq.query, op: 'workspace-symbol', query: eq.query, limit: 50 })
+
+        check(ws.ok === true && ws.status === eq.status,
+              'omnisearch fixture query ' + eq.query + ' status: ' + JSON.stringify(ws).slice(0, 300))
+        check(!Object.prototype.hasOwnProperty.call(ws, 'query'),
+              'omnisearch fixture query echoed: ' + eq.query)
+        const gotCands = ws.candidates.map(c => norm(c))
+        const wantCands = norm(eq.candidates)
+
+        check(JSON.stringify(gotCands) === JSON.stringify(wantCands),
+              'omnisearch fixture snapshot mismatch for ' + eq.query +
+              '\nGOT ' + JSON.stringify(gotCands).slice(0, 1200) +
+              '\nWANT ' + JSON.stringify(wantCands).slice(0, 1200))
+        noAbs(ws, [ root ], 'omnisearch fixture ' + eq.query)
+      }
+      console.log('symbol-index-check: PASS symbols-omnisearch-fixture')
+    }
+
     // 2. Unsaved buffer overlay + revert/close + references/workspace.
     {
       await client.request({ op: 'open-file', base: 'workspace', path: '../gvm-libs/src/foo.c', line: 1, col: 1 })

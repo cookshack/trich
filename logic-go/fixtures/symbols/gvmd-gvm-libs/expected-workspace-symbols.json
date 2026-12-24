@@ -12,7 +12,7 @@
       "status": "ok",
       "candidates": [
         {
-          "id": "cand-aada4bf00e9c350e",
+          "id": "cand-1c9c085931fbb607",
           "name": "foo",
           "kind": "function",
           "role": "definition",
@@ -36,7 +36,7 @@
           ]
         },
         {
-          "id": "cand-60b6c8ecbbe6edea",
+          "id": "cand-7d5f47fad8e30798",
           "name": "foo",
           "kind": "function",
           "role": "declaration",
@@ -66,7 +66,7 @@
       "status": "ok",
       "candidates": [
         {
-          "id": "cand-fa7078d79be5882f",
+          "id": "cand-981eea7019e4227f",
           "name": "dup_fn",
           "kind": "function",
           "role": "definition",
@@ -87,7 +87,7 @@
           "buffer": false
         },
         {
-          "id": "cand-afb1c4955ebf433a",
+          "id": "cand-9f7d8d0c4959d3d7",
           "name": "dup_fn",
           "kind": "function",
           "role": "declaration",
@@ -108,7 +108,7 @@
           "buffer": false
         },
         {
-          "id": "cand-512dca02516d9148",
+          "id": "cand-122331422484304e",
           "name": "dup_fn",
           "kind": "function",
           "role": "definition",
@@ -132,7 +132,7 @@
           ]
         },
         {
-          "id": "cand-9aafd23a2f6be1e4",
+          "id": "cand-53dc955edd39197a",
           "name": "dup_fn",
           "kind": "function",
           "role": "definition",
@@ -151,7 +151,7 @@
           "buffer": false
         },
         {
-          "id": "cand-38eac49a28b68167",
+          "id": "cand-daadf083a3d834db",
           "name": "dup_fn",
           "kind": "function",
           "role": "definition",
@@ -176,7 +176,7 @@
       "status": "ok",
       "candidates": [
         {
-          "id": "cand-15303e15716c2817",
+          "id": "cand-3fd2b293987e1ab0",
           "name": "gvmd_callback",
           "kind": "function",
           "role": "definition",
@@ -197,7 +197,7 @@
           "buffer": false
         },
         {
-          "id": "cand-46330cbf2daa56f6",
+          "id": "cand-d6af7050c70c6bf0",
           "name": "gvmd_callback",
           "kind": "function",
           "role": "declaration",
@@ -218,7 +218,7 @@
           "buffer": false
         },
         {
-          "id": "cand-60080656fbe36956",
+          "id": "cand-1fae18a23da2df1f",
           "name": "gvmd_callback",
           "kind": "function",
           "role": "definition",
@@ -237,7 +237,7 @@
           "buffer": false
         },
         {
-          "id": "cand-249d7e0a6aee0316",
+          "id": "cand-3c47d24203526f65",
           "name": "gvmd_callback",
           "kind": "function",
           "role": "definition",
