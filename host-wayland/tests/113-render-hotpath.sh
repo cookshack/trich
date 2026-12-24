@@ -125,6 +125,7 @@ run_hot_case() {
   "$GO_WRAPPER" --service socket --runtime-dir "$hrt" \
     --work "$hwork" --context-id "ctx-hot-$hname" --role command \
     --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+    --file-watch-interval 0 \
     >"$hdir/svc.out" 2>"$hdir/svc.err" &
   SVC_PID=$!
   i=0
