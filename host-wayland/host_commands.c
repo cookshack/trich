@@ -5804,8 +5804,11 @@ static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
     fflush(stdout);
     return HOST_CMD_OK;
   }
-  return host_close_buffer_send(h, e->id, safe, source, "direct", "none")
-             ? HOST_CMD_OK : HOST_CMD_FAILED;
+  if (host_close_buffer_send(h, e->id, safe, source, "direct", "none")) {
+    host_tab_bar_log("ok", "close-buffer", service_client_view(h->svc));
+    return HOST_CMD_OK;
+  }
+  return HOST_CMD_FAILED;
 }
 
 

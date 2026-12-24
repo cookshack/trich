@@ -531,7 +531,7 @@ command run close tab
 command run close tab
 command run close tab
 scroll 1
-pane focus pane-0
+key A-1
 open-dir .
 EOF
 run_fb_host_at "$FBT_SOCK" "$FBT_TOKEN" tabs-legacy edit \
@@ -662,10 +662,11 @@ function fail(msg) { console.error('test: host feedback tabs ' + msg); process.e
 function parse(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n')
   const steps = []
-  let pending = { reqs: [], tabs: [], cmds: [], prompts: [], results: [], layouts: [], panes: [], events: [] }
+  let pending = { reqs: [], tabs: [], bars: [], cmds: [], prompts: [], results: [], layouts: [], panes: [], events: [] }
   for (const l of lines) {
     if (l.startsWith('info window_request ')) pending.reqs.push(l)
     else if (l.startsWith('info host_tab_action ')) pending.tabs.push(l)
+    else if (l.startsWith('info host_tab_bar ')) pending.bars.push(l)
     else if (l.startsWith('info host_command kind=')) pending.cmds.push(l)
     else if (l.startsWith('info host_prompt ')) pending.prompts.push(l)
     else if (l.startsWith('info host_prompt_result ')) pending.results.push(l)
@@ -676,7 +677,7 @@ function parse(file) {
       const m = l.match(/index=(\d+)/)
       if (m) {
         steps[Number(m[1])] = { line: l, ...pending }
-        pending = { reqs: [], tabs: [], cmds: [], prompts: [], results: [], layouts: [], panes: [], events: [] }
+        pending = { reqs: [], tabs: [], bars: [], cmds: [], prompts: [], results: [], layouts: [], panes: [], events: [] }
       }
     }
   }
@@ -761,25 +762,27 @@ function seqOf(st) {
   req(21, steps[21], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close tab command active tab')
   if (!/active_title="parser\.go"/.test(steps[21].line))
     fail('close tab command did not activate parser.go')
-  none(steps[22].reqs, /op=tab /, 'last tab close refused no request')
-  if (!/active_title="parser\.go"/.test(steps[22].line) || !/panes=1 /.test(steps[22].line))
-    fail('last tab close did not keep parser.go: ' + steps[22].line)
-  tabLog(22, steps[22], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'last tab close refusal log')
-  if (seqOf(steps[22]) !== seqOf(steps[21]))
-    fail('last tab close changed seq')
-  none(steps[23].reqs, /op=tab /, 'repeat last tab close no request')
+  req(22, steps[22], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close last tab request')
+  tabLog(22, steps[22], /host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0/, 'last tab close ok log')
+  one(steps[22].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'last tab close hidden bar log')
+  if (seqOf(steps[22]) !== seqOf(steps[21]) + 1)
+    fail('last tab close did not bump seq: ' + seqOf(steps[21]) + '->' + seqOf(steps[22]))
+  if (!/panes=1 /.test(steps[22].line) || /active_title="parser\.go"/.test(steps[22].line))
+    fail('last tab close did not leave blank 0-tab layout: ' + steps[22].line)
+  none(steps[23].reqs, /op=tab /, 'repeat close on 0 tabs no request')
   if (seqOf(steps[23]) !== seqOf(steps[22]))
-    fail('repeat last tab close changed seq')
-  if (!/active_title="parser\.go"/.test(steps[23].line))
-    fail('repeat last tab close lost parser.go: ' + steps[23].line)
-  tabLog(23, steps[23], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'repeat last tab close log')
-  none(steps[24].reqs, /./, 'kept parser pointer no request')
-  req(25, steps[25], /op=view-scroll .*"pane":"pane-0","dy":1$/, 'kept parser scroll request safe')
-  req(26, steps[26], /op=open-dir .*fields="path":"\."$/, 'open dir after last-tab refusal')
+    fail('repeat close on 0 tabs changed seq')
+  if (/active_title="parser\.go"/.test(steps[23].line))
+    fail('repeat close on 0 tabs resurrected parser: ' + steps[23].line)
+  tabLog(23, steps[23], /host_tab_action action=close ok=0 reason=no_tab no_mutation=1/, 'repeat 0-tab close no-op log')
+  one(steps[23].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=0 active_tab_index=-1 /, '0-tab close bar hidden log')
+  none(steps[24].reqs, /./, '0-tab pointer click no request')
+  req(25, steps[25], /op=view-scroll .*"pane":"pane-[0-9]+","dy":1$/, 'blank 0-tab pane scroll request safe')
+  req(26, steps[26], /op=open-dir .*fields="path":"\."$/, 'open dir from 0-tab area')
   if (!/active_kind=listing active_title="Dir \."/.test(steps[26].line))
-    fail('open-dir after last-tab refusal did not activate Dir')
+    fail('open-dir after 0-tab close did not activate Dir')
   if (!/active_kind=editable active_title="notes\.txt"/.test(steps[27].line))
-    fail('open notes after last-tab refusal did not activate notes.txt')
+    fail('open notes after 0-tab close did not activate notes.txt')
   if (fs.readFileSync(path.join(process.env.FB_WORK, 'notes.txt'), 'utf8') !== 'notes\n')
     fail('modified buffer unexpectedly changed workspace before close')
   req(29, steps[29], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close modified editable request')
@@ -793,21 +796,23 @@ function seqOf(st) {
   if (!/active_kind=listing active_title="Dir \."/.test(steps[32].line))
     fail('closing util area tab did not return to Dir: ' + steps[32].line)
   req(33, steps[33], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close Dir split area tab')
-  tabLog(33, steps[33], /host_tab_action action=close ok=1 .*view=view-\d+ no_mutation=0/, 'close Dir split area tab log')
-  if (!/active_kind=editable active_title="parser\.go"/.test(steps[33].line))
-    fail('closing Dir split area tab did not return to parser.go: ' + steps[33].line)
-  none(steps[34].reqs, /op=tab /, 'last tab close refused no request')
-  tabLog(34, steps[34], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'last tab close refusal log')
+  tabLog(33, steps[33], /host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0/, 'close Dir split area tab log')
+  one(steps[33].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'Dir last close hidden bar log')
+  if (!/panes=1 /.test(steps[33].line) || /active_title="Dir \."/.test(steps[33].line))
+    fail('closing Dir split last tab did not leave blank 0-tab layout: ' + steps[33].line)
+  none(steps[34].reqs, /op=tab /, 'last tab close after Dir no request')
+  tabLog(34, steps[34], /host_tab_action action=close ok=0 reason=no_tab no_mutation=1/, '0-tab close log after Dir')
   if (seqOf(steps[34]) !== seqOf(steps[33]))
-    fail('last tab close changed seq')
-  one(steps[35].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, 'last tab close command noop')
-  none(steps[35].reqs, /op=tab /, 'last tab close command no request')
+    fail('0-tab close changed seq')
+  one(steps[35].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, '0-tab close tab command noop')
+  none(steps[35].reqs, /op=tab /, '0-tab close tab command no request')
   if (seqOf(steps[35]) !== seqOf(steps[34]))
-    fail('last tab close command changed seq')
-  req(36, steps[36], /op=view-scroll .*"pane":"pane-0","dy":1$/, 'kept parser scroll request safe')
-  req(37, steps[37], /op=pane .*fields="action":"focus","pane":"pane-0"$/, 'focus parser pane after close')
-  if (!/active_kind=editable active_title="parser\.go"/.test(steps[37].line))
-    fail('focus parser pane lost parser view: ' + steps[37].line)
+    fail('0-tab close tab command changed seq')
+  req(36, steps[36], /op=view-scroll .*"pane":"pane-[0-9]+","dy":1$/, 'blank 0-tab pane scroll after Dir close')
+  none(steps[37].reqs, /op=tab /, 'A-1 on 0-tab area no request')
+  tabLog(37, steps[37], /host_tab_action action=switch index=1 ok=0 reason=no_tab no_mutation=1/, 'A-1 on 0-tab area log')
+  if (seqOf(steps[37]) !== seqOf(steps[36]))
+    fail('A-1 on 0-tab area changed seq')
   req(38, steps[38], /op=open-dir .*fields="path":"\."$/, 'open dir after area tab close')
   if (!/active_kind=listing active_title="Dir \."/.test(steps[38].line))
     fail('open-dir after area tab close failed')
@@ -821,22 +826,30 @@ function seqOf(st) {
   req(1, steps[1], /op=open-dir .*fields="path":"\."$/, 'windowed fresh open-dir')
   if (!/active_kind=listing active_title="Dir \."/.test(steps[1].line))
     fail('windowed fresh open-dir did not activate Dir: ' + steps[1].line)
-  none(steps[2].reqs, /op=tab /, 'windowed last tab close refused no request')
-  tabLog(2, steps[2], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'windowed last tab close refusal log')
-  if (!/active_kind=listing active_title="Dir \."/.test(steps[2].line))
-    fail('windowed last tab close did not keep Dir: ' + steps[2].line)
-  if (seqOf(steps[2]) !== seqOf(steps[1]))
-    fail('windowed last tab close changed seq')
-  none(steps[3].reqs, /op=tab /, 'windowed repeat last tab close no request')
-  tabLog(3, steps[3], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'windowed repeat last tab close log')
+  req(2, steps[2], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close last Dir request')
+  tabLog(2, steps[2], /host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0/, 'windowed last tab close log')
+  one(steps[2].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'windowed last tab close hidden bar log')
+  if (!/panes=1 /.test(steps[2].line) || /active_title="Dir \."/.test(steps[2].line))
+    fail('windowed last tab close did not leave blank 0-tab layout: ' + steps[2].line)
+  if (seqOf(steps[2]) !== seqOf(steps[1]) + 1)
+    fail('windowed last tab close did not bump seq: ' + seqOf(steps[1]) + '->' + seqOf(steps[2]))
+  none(steps[3].reqs, /op=tab /, 'windowed repeat 0-tab close no request')
+  tabLog(3, steps[3], /host_tab_action action=close ok=0 reason=no_tab no_mutation=1/, 'windowed repeat 0-tab close log')
+  one(steps[3].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=0 active_tab_index=-1 /, 'windowed repeat 0-tab bar log')
   if (seqOf(steps[3]) !== seqOf(steps[2]))
-    fail('windowed repeat last tab close changed seq')
+    fail('windowed repeat 0-tab close changed seq')
+  req(4, steps[4], /op=open-file .*fields="path":"parser\.go"/, 'windowed open parser from 0 tabs')
+  if (!/active_kind=editable active_title="parser\.go"/.test(steps[4].line))
+    fail('windowed open parser from 0 tabs did not activate parser: ' + steps[4].line)
+  if (!/active_kind=editable active_title="notes\.txt"/.test(steps[5].line))
+    fail('windowed open notes did not activate notes: ' + steps[5].line)
   req(6, steps[6], /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'windowed A-2 select')
-  if (!/active_title="parser\.go"/.test(steps[6].line))
-    fail('windowed A-2 did not select parser.go')
-  req(7, steps[7], /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'windowed A-3 select')
+  if (!/active_title="notes\.txt"/.test(steps[6].line))
+    fail('windowed A-2 did not select notes.txt')
+  none(steps[7].reqs, /op=tab /, 'windowed A-3 out of range no request')
+  tabLog(7, steps[7], /host_tab_action action=switch index=3 ok=0 reason=out_of_range no_mutation=1/, 'windowed A-3 out of range log')
   if (!/active_title="notes\.txt"/.test(steps[7].line))
-    fail('windowed A-3 did not select notes.txt')
+    fail('windowed A-3 changed active tab')
   req(8, steps[8], /op=tab .*fields="action":"prev"$/, 'windowed C-x C-p')
   if (!/active_title="parser\.go"/.test(steps[8].line))
     fail('windowed C-x C-p did not select parser.go')
@@ -846,19 +859,22 @@ function seqOf(st) {
   req(10, steps[10], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close notes')
   if (!/active_title="parser\.go"/.test(steps[10].line))
     fail('windowed closing notes did not return to parser.go')
-  req(11, steps[11], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close parser')
-  if (!/active_kind=listing active_title="Dir \."/.test(steps[11].line))
-    fail('windowed closing parser did not return to Dir: ' + steps[11].line)
-  none(steps[12].reqs, /op=tab /, 'windowed close Dir last tab no request')
-  tabLog(12, steps[12], /host_tab_action action=close ok=0 reason=last_tab no_mutation=1/, 'windowed close Dir last tab no-op')
-  if (!/active_kind=listing active_title="Dir \."/.test(steps[12].line))
-    fail('windowed last tab close lost Dir: ' + steps[12].line)
+  req(11, steps[11], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close parser last')
+  tabLog(11, steps[11], /host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0/, 'windowed close parser last log')
+  one(steps[11].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'windowed close parser hidden bar log')
+  if (!/panes=1 /.test(steps[11].line) || /active_title="parser\.go"/.test(steps[11].line))
+    fail('windowed closing parser last did not leave blank 0-tab layout: ' + steps[11].line)
+  if (seqOf(steps[11]) !== seqOf(steps[10]) + 1)
+    fail('windowed close parser last did not bump seq')
+  none(steps[12].reqs, /op=tab /, 'windowed close on 0 tabs no request')
+  tabLog(12, steps[12], /host_tab_action action=close ok=0 reason=no_tab no_mutation=1/, 'windowed close on 0 tabs no-op')
+  one(steps[12].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=0 active_tab_index=-1 /, 'windowed 0-tab bar hidden log')
   if (seqOf(steps[12]) !== seqOf(steps[11]))
-    fail('windowed last tab close changed seq')
-  req(13, steps[13], /op=open-dir .*fields="path":"\."$/, 'windowed open-dir after last-tab refusal')
+    fail('windowed 0-tab close changed seq')
+  req(13, steps[13], /op=open-dir .*fields="path":"\."$/, 'windowed open-dir after 0-tab close')
   if (!/active_kind=listing active_title="Dir \."/.test(steps[13].line))
-    fail('windowed open-dir after last-tab refusal failed')
-  console.log('  host feedback tab keymap/last-tab-refusal windowed assertions PASS')
+    fail('windowed open-dir after 0-tab close failed')
+  console.log('  host feedback tab keymap/0-tab-close windowed assertions PASS')
 }
 NODE
 check_ppm_ink "$FBT_DIR/tabs-legacy.ppm" 800 400 100
@@ -1082,6 +1098,7 @@ CS_TOKEN_VALUE=$(cat "$CS_TOKEN")
 cat >"$CB_DIR/scratch.txt" <<'EOF'
 open-file gamma.txt 1 1
 key C-x k
+key C-t
 key C-x k
 EOF
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -1130,7 +1147,7 @@ function parse(file) {
   const steps = []
   let pending = blank()
   function blank() {
-    return { reqs: [], events: [], prompts: [], results: [], commands: [], list: [], items: [], dialogs: [], closeLogs: [], describe: [], overlays: [], statuses: [], tab: [] }
+    return { reqs: [], events: [], prompts: [], results: [], commands: [], list: [], items: [], dialogs: [], closeLogs: [], describe: [], overlays: [], statuses: [], tab: [], bars: [] }
   }
   for (const line of lines) {
     if (line.startsWith('info window_request ')) pending.reqs.push(line)
@@ -1146,6 +1163,7 @@ function parse(file) {
     else if (line.startsWith('info execute_overlay ')) pending.overlays.push(line)
     else if (line.startsWith('info buffer_status ') || line.startsWith('info host_status ')) pending.statuses.push(line)
     else if (line.startsWith('info host_tab_action ')) pending.tab.push(line)
+    else if (line.startsWith('info host_tab_bar ')) pending.bars.push(line)
     else if (line.startsWith('info script_step ')) {
       const m = line.match(/index=(\d+)/)
       if (m) {
@@ -1294,18 +1312,25 @@ function seqOf(st) {
   if (!gammaView) fail('scratch missing gamma view id')
   one(step(steps, 2, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + gammaView + '"$'), 'last buffer close request')
   one(step(steps, 2, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'last buffer close log')
-  if (!/active_title="\*scratch\*"/.test(step(steps, 2, 'scratch').line))
-    fail('last buffer close did not boot scratch: ' + step(steps, 2, 'scratch').line)
-  const scratchView = focusOf(step(steps, 2, 'scratch'))
-  if (!scratchView || scratchView === gammaView) fail('last buffer boot scratch view id wrong')
+  if (/active_title="\*scratch\*"/.test(step(steps, 2, 'scratch').line) ||
+      /active_title="gamma\.txt"/.test(step(steps, 2, 'scratch').line) ||
+      focusOf(step(steps, 2, 'scratch')))
+    fail('last buffer close did not leave blank 0-tab area: ' + step(steps, 2, 'scratch').line)
+  one(step(steps, 2, 'scratch').bars, /^info host_tab_bar event=ok action=close-buffer visible=0 tabs=0 active_tab_index=-1 /, 'last buffer close hidden bar log')
+  one(step(steps, 3, 'scratch').reqs, /op=tab .*fields="action":"add"$/, 'C-t after last-buffer close request')
   if (!/active_title="\*scratch\*"/.test(step(steps, 3, 'scratch').line))
-    fail('scratch close direct did not land on new scratch: ' + step(steps, 3, 'scratch').line)
-  one(step(steps, 3, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + scratchView + '"$'), 'scratch direct close request')
-  none(step(steps, 3, 'scratch').prompts, /host_prompt active=1 kind=close-buffer /, 'scratch close must not prompt')
-  one(step(steps, 3, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'scratch direct close log')
-  if (focusOf(step(steps, 3, 'scratch')) === scratchView)
-    fail('scratch close did not rotate fallback view')
-  console.log('  close-buffer last-buffer/scratch direct assertions PASS')
+    fail('C-t after last-buffer close did not open scratch tab: ' + step(steps, 3, 'scratch').line)
+  one(step(steps, 3, 'scratch').bars, /^info host_tab_bar event=ok action=add visible=1 tabs=1 active_tab_index=0 /, 'C-t after last-buffer close shows bar')
+  const scratchView = focusOf(step(steps, 3, 'scratch'))
+  if (!scratchView || scratchView === gammaView) fail('fresh scratch tab view id wrong')
+  one(step(steps, 4, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + scratchView + '"$'), 'scratch direct close request')
+  none(step(steps, 4, 'scratch').prompts, /host_prompt active=1 kind=close-buffer /, 'scratch close must not prompt')
+  one(step(steps, 4, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'scratch direct close log')
+  if (/active_title="\*scratch\*"/.test(step(steps, 4, 'scratch').line) ||
+      focusOf(step(steps, 4, 'scratch')))
+    fail('scratch close did not return to blank 0-tab area: ' + step(steps, 4, 'scratch').line)
+  one(step(steps, 4, 'scratch').bars, /^info host_tab_bar event=ok action=close-buffer visible=0 tabs=0 active_tab_index=-1 /, 'scratch close hidden bar log')
+  console.log('  close-buffer last-buffer/scratch 0-tab assertions PASS')
 }
 NODE
 
