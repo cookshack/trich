@@ -51,7 +51,7 @@ node m5/check.mjs --with-workflow
   cache (owner-only mode/size and `cache_warm` status also checked). Cache is
   enabled (default) for this benchmark; cache-disable is covered by
   `symbol_index_test.go`/`symbol-index-check.mjs`.
-- **TAGS fixture:** deterministic 50,000-entry `TAGS.mjs` (~5.8 MiB, under the
+- **TAGS fixture:** deterministic 50,000-entry `TAGS.mjs` (~6.7 MiB, under the
   8 MiB cap) with `symbols.providers:["tags"]` (index/LSP disabled) measuring
   cold parse/load via first query, warm query samples, and invalidation after
   rewriting the tag file's line number and source line (line expected 4).
@@ -75,24 +75,21 @@ Fill from `bench/results/symbol-bench.json` after the clean capture below.
 
 | Metric | Measured (ms unless noted) | Budget |
 | --- | --- | --- |
-| Index cold build (first definition query) | pending | ≤5000 |
-| Index warm definition p50 / p95 / max | pending | ≤10 / ≤50 / ≤250 |
-| Index warm references p50 / p95 / max | pending | ≤50 / ≤250 / ≤1000 |
-| Index warm workspace-symbol p50 / p95 / max | pending | ≤50 / ≤250 / ≤1000 |
-| Incremental single-file update p50 / p95 / max | pending | p95 ≤50 |
-| Cache warm start (fresh service, persisted cache) | pending | ≤500 |
-| Cache file bytes / owner-only modes | pending | ≤16 MiB; 0700/0600 |
-| TAGS cold load (50k entries) | pending | ≤500 |
-| TAGS warm definition p50 / p95 / max | pending | ≤10 / ≤20 / ≤100 |
-| TAGS invalidation after rewrite | pending | ≤150 |
-| Service idle RSS / CPU | pending | bounded; idle CPU ≈0 |
-| Service active RSS / CPU | pending | bounded; within caps |
-| Startup spawn+hello configured-unused vs control | pending | unaffected (delta ≤25 ms) |
-| Startup first view configured-unused vs control | pending | unaffected |
-| Git provenance / loadavg | pending | clean reachable commit |
+| Index cold build (first definition query) | 127.638 | ≤5000 |
+| Index warm definition p50 / p95 / max | 2.129 / 4.485 / 5.339 | ≤10 / ≤50 / ≤250 |
+| Index warm references p50 / p95 / max | 1.625 / 3.283 / 3.630 | ≤50 / ≤250 / ≤1000 |
+| Index warm workspace-symbol p50 / p95 / max | 1.258 / 2.758 / 3.022 | ≤50 / ≤250 / ≤1000 |
+| Incremental single-file update p50 / p95 / max | 11.459 / 29.277 / 29.277 | p95 ≤50 |
+| Cache warm start (fresh service, persisted cache) | 61.952 | ≤500 |
+| Cache file bytes / owner-only modes | 888,205 B / 0700+0600 | ≤16 MiB; 0700/0600 |
+| TAGS cold load (50k entries, 7,027,920 B) | 109.329 | ≤500 |
+| TAGS warm definition p50 / p95 / max | 1.310 / 1.396 / 1.596 | ≤10 / ≤20 / ≤100 |
+| TAGS invalidation after rewrite (line 4 verified) | 110.028 | ≤150 |
+| Service idle RSS / CPU | 17,004 KiB / 0.00% | bounded; idle CPU ≈0 |
+| Service active RSS / CPU (20-query batch 32.155 ms) | 17,564 KiB / 93.30% | bounded; within caps |
+| Startup spawn+hello configured-unused vs control | 3.398 vs 3.503 | unaffected (delta ≤25 ms) |
+| Startup first view configured-unused vs control | 0.398 vs 0.465 | unaffected |
+| Startup RSS configured-unused vs control | 9,744 KiB vs 9,616 KiB | unaffected; no cache dir created |
+| Git provenance / loadavg | `daf7d0113cfa7a23803c94c4e26f235d8cbe6d14` clean; `0.48/0.81/1.40` → `0.48/0.81/1.40` | clean reachable commit |
 
-All 22 budget gates in `metrics.gates` pass for the capture; residual
-limitations are shared-host timing variance (numbers are medians/percentiles
-on the container's virtual CPUs), small generated source bodies (file-count/
-multi-root scale, not 32 MiB byte volume), and Linux `/proc` sampling for
-RSS/CPU.
+All 23 budget gates in `metrics.gates` pass for the capture; residual

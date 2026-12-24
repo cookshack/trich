@@ -1,0 +1,165 @@
+{
+  "schema": "trich-symbol-bench/v1",
+  "meta": {
+    "timestamp": "2026-12-24T23:24:33.206Z",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memBytes": 16395165696,
+    "node": "v24.24.0",
+    "loadavgAtStart": [
+      0.48,
+      0.81,
+      1.4
+    ],
+    "loadavgAtEnd": [
+      0.48,
+      0.81,
+      1.4
+    ],
+    "gitHead": "daf7d0113cfa7a23803c94c4e26f235d8cbe6d14",
+    "gitStatus": "clean",
+    "harnessArgs": [
+      "node bench/symbol-bench.mjs",
+      "--samples",
+      "20",
+      "--startup-runs",
+      "5",
+      "--json",
+      "<json>"
+    ]
+  },
+  "config": {
+    "samples": 20,
+    "startupRuns": 5
+  },
+  "fixture": {
+    "generator": "logic-go/fixtures/symbols/perf/gen.mjs",
+    "root0SourceFiles": 750,
+    "root1SourceFiles": 250,
+    "totalSourceFiles": 1000,
+    "root0Bytes": 75367,
+    "root1Bytes": 24867,
+    "totalBytes": 100234,
+    "tagsEntries": 50000,
+    "tagsBytes": 7027920,
+    "deterministic": true
+  },
+  "commands": {
+    "generate": "node logic-go/fixtures/symbols/perf/gen.mjs <tmp-root> <count>",
+    "bench": "node bench/symbol-bench.mjs --json <json>",
+    "provenance": "node bench/check-symbol-provenance.mjs"
+  },
+  "metrics": {
+    "index": {
+      "cold_build_ms": 127.638,
+      "cold_index_revision": 1,
+      "warm": {
+        "definition": {
+          "n": 20,
+          "p50_ms": 2.129,
+          "p95_ms": 4.485,
+          "max_ms": 5.339
+        },
+        "references": {
+          "n": 20,
+          "p50_ms": 1.625,
+          "p95_ms": 3.283,
+          "max_ms": 3.63
+        },
+        "workspace_symbol": {
+          "n": 20,
+          "p50_ms": 1.258,
+          "p95_ms": 2.758,
+          "max_ms": 3.022
+        }
+      },
+      "incremental": {
+        "n": 5,
+        "p50_ms": 11.459,
+        "p95_ms": 29.277,
+        "max_ms": 29.277
+      },
+      "idle": {
+        "rss_kb": 17004,
+        "cpu_pct": 0
+      },
+      "active": {
+        "rss_kb": 17564,
+        "cpu_pct": 93.3,
+        "query_batch_ms": 32.155
+      },
+      "index_stats": {
+        "active": true,
+        "files": 1003,
+        "symbols": 3008,
+        "bytes_scanned": 100282,
+        "cache_enabled": true,
+        "cache_warm": false,
+        "revision": 6
+      },
+      "cross_root_candidates": 1,
+      "cache": {
+        "file_bytes": 888205,
+        "dir_mode_owner_only": true,
+        "file_mode_owner_only": true,
+        "warm_start_ms": 61.952,
+        "warm_cache_used": true
+      }
+    },
+    "tags": {
+      "tags_file_bytes": 7027920,
+      "tags_entries": 50000,
+      "cold_load_ms": 109.329,
+      "warm": {
+        "n": 20,
+        "p50_ms": 1.31,
+        "p95_ms": 1.396,
+        "max_ms": 1.596
+      },
+      "invalidation_ms": 110.028,
+      "invalidation_line_ok": true
+    },
+    "startup": {
+      "unconfigured": {
+        "spawn_hello_ms": 3.503,
+        "first_view_ms": 0.465,
+        "rss_kb": 9616
+      },
+      "configured_unused": {
+        "spawn_hello_ms": 3.398,
+        "first_view_ms": 0.398,
+        "rss_kb": 9744
+      },
+      "configured_unused_cache_dir_created": false,
+      "configured_unused_index_untouched": true
+    },
+    "gates": {
+      "cold_index_ms_under_5000": true,
+      "warm_definition_p50_under_10": true,
+      "warm_definition_p95_under_50": true,
+      "warm_definition_max_under_250": true,
+      "references_p50_under_50": true,
+      "references_p95_under_250": true,
+      "references_max_under_1000": true,
+      "workspace_p50_under_50": true,
+      "workspace_p95_under_250": true,
+      "workspace_max_under1000": true,
+      "incremental_p95_under_50": true,
+      "cache_warm_under_500": true,
+      "cache_owner_only": true,
+      "tags_cold_under_500": true,
+      "tags_warm_p50_under_10": true,
+      "tags_warm_p95_under_20": true,
+      "tags_warm_max_under_100": true,
+      "tags_invalidation_ok": true,
+      "tags_invalidation_under_150": true,
+      "idle_cpu_under_2pct": true,
+      "active_rss_under_256mib": true,
+      "startup_cache_untouched": true,
+      "startup_delta_under_25ms": true
+    }
+  }
+}
