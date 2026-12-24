@@ -9736,6 +9736,77 @@ static void host_text_append(char *out, size_t cap, size_t *used,
 }
 
 
+static int host_symbol_overlay_cols(const Host *h, int x0, int x1, int s) {
+  double cw = h && h->cell_w > 0.01 ? h->cell_w : 9.0 * (double)(s > 0 ? s : 1);
+  int cols = (int)((double)(x1 - x0 - 12 * s) / cw);
+
+  if (cols < 8)
+    cols = 8;
+  return cols;
+}
+
+/* Truncate one symbol-overlay line at a UTF-8 rune boundary with the host's
+ * existing "..." ellipsis convention so long names/paths never bleed outside
+ * the overlay or split a multibyte sequence. Returns 1 when truncated. */
+static int host_symbol_fit_cols(const char *src, char *dst, size_t cap,
+                                int max_cols) {
+  size_t len;
+  size_t pos = 0;
+  size_t used = 0;
+  int cols = 0;
+  int budget;
+  int suffix_cols;
+  const char *suffix;
+
+  if (!dst || cap == 0)
+    return 0;
+  dst[0] = '\0';
+  if (!src)
+    return 0;
+  len = strlen(src);
+  if (max_cols < 1)
+    max_cols = 1;
+  if (display_width_segment(src, len, NULL) <= max_cols) {
+    if (len >= cap) {
+      len = cap - 1;
+      while (len > 0 && (((unsigned char)src[len]) & 0xc0) == 0x80)
+        len--;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+    return 0;
+  }
+  suffix_cols = max_cols >= 3 ? 3 : max_cols;
+  suffix = suffix_cols == 3 ? "..." : (suffix_cols == 2 ? ".." : ".");
+  budget = max_cols - suffix_cols;
+  if (budget < 0)
+    budget = 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(src, len, pos, &cp, &valid);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = host_cp_display_width(cp, valid);
+    if (cols + w > budget)
+      break;
+    if (used + step + (size_t)suffix_cols + 1 > cap)
+      break;
+    memcpy(dst + used, src + pos, step);
+    used += step;
+    cols += w;
+    pos += step;
+  }
+  if (used + (size_t)suffix_cols + 1 <= cap) {
+    memcpy(dst + used, suffix, (size_t)suffix_cols);
+    used += (size_t)suffix_cols;
+  }
+  dst[used] = '\0';
+  return 1;
+}
+
 static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
   const HostPalette *pal;
   const ServiceCandidates *c;
@@ -9751,6 +9822,8 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
   int scroll;
   int i;
   char title[1024];
+  char draw_title[1024];
+  int max_cols;
 
   if (!h || !b || !h->host_prompt_active ||
       strcmp(h->host_prompt_kind, "goto-picker") != 0 || !h->svc)
@@ -9766,6 +9839,7 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
   y1 = h->status_top;
   if (x1 <= x0 || y1 <= y0)
     return;
+  max_cols = host_symbol_overlay_cols(h, x0, x1, s);
   buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
   buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
   buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
@@ -9794,11 +9868,13 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
              ps->role ? ps->role : "", pbuf, ps->line,
              ps->provider ? ps->provider : "index", rbuf);
   }
+  host_symbol_fit_cols(title, draw_title, sizeof(draw_title), max_cols);
   {
     double baseline = (double)y0 + (double)h->ascent_px;
 
-    draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1, pal->text_emph, 0);
+    draw_text_run(h, b, draw_title, strlen(draw_title),
+                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                  pal->text_emph, 0);
   }
   available = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
   if (available < 1)
@@ -9816,6 +9892,7 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
     int row_y = y0 + (1 + i) * h->line_h;
     char label[1600];
     char line[1664];
+    char draw_line[1664];
     const ServiceCandidate *it;
     const char *role = "";
     double baseline;
@@ -9851,9 +9928,10 @@ static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
                it->provider ? it->provider : "tags");
     }
     snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    host_symbol_fit_cols(line, draw_line, sizeof(draw_line), max_cols);
     baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1,
+    draw_text_run(h, b, draw_line, strlen(draw_line),
+                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
                   idx == sel ? pal->text_emph : pal->text_dim, 0);
   }
 }
@@ -9913,6 +9991,8 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
   int scroll = h->wsym.scroll_top;
   int i;
   char title[512];
+  char draw_title[512];
+  int max_cols;
   const char *state = "";
 
   if (!h || !b || !h->host_prompt_active ||
@@ -9920,6 +10000,7 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
     return;
   if (x1 <= x0 || y1 <= y0)
     return;
+  max_cols = host_symbol_overlay_cols(h, x0, x1, s);
   buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
   buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
   buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
@@ -9945,18 +10026,22 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
            "Workspace symbols  (%d symbols)%s%s",
            count, state[0] ? "  " : "", state);
   host_ui_text_log(h, "workspace-symbol", title);
-  draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
+  host_symbol_fit_cols(title, draw_title, sizeof(draw_title), max_cols);
+  draw_text_run(h, b, draw_title, strlen(draw_title), (double)(x0 + 6 * s),
                 (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
                 pal->text_emph, 0);
   {
     int iy = y0 + h->line_h;
     char input[2200];
+    char draw_input[2200];
     double baseline = (double)iy + (double)h->ascent_px;
 
     if (iy + h->line_h <= y1) {
       snprintf(input, sizeof(input), "> %.1024s", h->host_prompt_text);
-      draw_text_run(h, b, input, strlen(input), (double)(x0 + 6 * s),
-                    baseline, x0, y0, x1, y1, pal->text_emph, 0);
+      host_symbol_fit_cols(input, draw_input, sizeof(draw_input), max_cols);
+      draw_text_run(h, b, draw_input, strlen(draw_input),
+                    (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                    pal->text_emph, 0);
     }
   }
   if (count <= 0)
@@ -9979,6 +10064,7 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
     int row_y = y0 + (2 + i) * h->line_h;
     char label[1600];
     char line[1664];
+    char draw_line[1664];
     const ServiceCandidate *it;
     double baseline;
 
@@ -9991,9 +10077,10 @@ static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
     label[0] = '\0';
     host_symbol_row_label(it, label, sizeof(label));
     snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    host_symbol_fit_cols(line, draw_line, sizeof(draw_line), max_cols);
     baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1,
+    draw_text_run(h, b, draw_line, strlen(draw_line),
+                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
                   idx == sel ? pal->text_emph : pal->text_dim, 0);
   }
 }
@@ -10013,6 +10100,8 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
   int scroll = h->refs.scroll_top;
   int i;
   char title[512];
+  char draw_title[512];
+  int max_cols;
   const char *state = "";
 
   if (!h || !b || !h->host_prompt_active ||
@@ -10020,6 +10109,7 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
     return;
   if (x1 <= x0 || y1 <= y0)
     return;
+  max_cols = host_symbol_overlay_cols(h, x0, x1, s);
   buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
   buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
   buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
@@ -10045,7 +10135,8 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
            "References  (%d results)%s%s",
            count, state[0] ? "  " : "", state);
   host_ui_text_log(h, "references", title);
-  draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
+  host_symbol_fit_cols(title, draw_title, sizeof(draw_title), max_cols);
+  draw_text_run(h, b, draw_title, strlen(draw_title), (double)(x0 + 6 * s),
                 (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
                 pal->text_emph, 0);
   if (count <= 0)
@@ -10068,6 +10159,7 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
     int row_y = y0 + (1 + i) * h->line_h;
     char label[1600];
     char line[1664];
+    char draw_line[1664];
     const ServiceCandidate *it;
     double baseline;
 
@@ -10080,9 +10172,10 @@ static void draw_references_overlay(Host *h, ShmBuffer *b) {
     label[0] = '\0';
     host_symbol_row_label(it, label, sizeof(label));
     snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    host_symbol_fit_cols(line, draw_line, sizeof(draw_line), max_cols);
     baseline = (double)row_y + (double)h->ascent_px;
-    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1,
+    draw_text_run(h, b, draw_line, strlen(draw_line),
+                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
                   idx == sel ? pal->text_emph : pal->text_dim, 0);
   }
 }

@@ -961,7 +961,18 @@ static int host_symbol_activate_log(Host *h, int wsym, const char *opname,
   int response_ok = 0;
   const char *code = "";
   int ok;
+  int in_flight = wsym ? h->wsym.in_flight : h->refs.in_flight;
 
+  if (in_flight) {
+    snprintf(msg, sizeof(msg), "%s: searching",
+             wsym ? "workspace symbols" : "find references");
+    printf("info %s action=activate source=%s selection=%d count=%d ok=0 "
+           "response_ok=0 reason=searching no_mutation=1\n",
+           opname, source ? source : "", sel, count);
+    fflush(stdout);
+    host_yell(h, source ? source : "command", msg);
+    return 0;
+  }
   if (!host_symbol_result_is_openable(c)) {
     const char *reason = "no_result";
 
@@ -1322,7 +1333,8 @@ void host_symbols_poll(Host *h) {
       fflush(stdout);
       if (h->host_prompt_active &&
           strcmp(h->host_prompt_kind, "workspace-symbol") == 0 &&
-          (h->wsym.result.candidates.timed_out ||
+          (!h->wsym.result.candidates.ok ||
+           h->wsym.result.candidates.timed_out ||
            h->wsym.result.candidates.cancelled ||
            h->wsym.result.candidates.stale)) {
         char ymsg[96];

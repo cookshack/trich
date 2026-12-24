@@ -4798,6 +4798,26 @@ special-buffer split/dismiss semantics:
   path and drops absolute roots/profile secrets. `tests/141-symbol-ux.sh`
   pins this whole flow (including `open-file` split and history back).
 
+- **Symbol overlay polish (todo 070):** goto-picker, workspace-symbol and
+  references overlays truncate titles, editable query input and candidate rows
+  at UTF-8 rune boundaries with the host `...` ellipsis convention using the
+  current font/cell/scale geometry (`host_symbol_overlay_cols`/
+  `host_symbol_fit_cols`), so long names and cross-root paths never split a
+  multibyte glyph or bleed outside the overlay. Pointer click select/activate
+  stays parity with keyboard `Up`/`Down`/`Enter` for all three overlays
+  (single click selects, second click on the selected row activates; shared
+  row index), and overlays render with the active theme/palette and font
+  zoom (`--theme light`, `--size`/zoom). Activating while a workspace-symbol
+  or references query is still running is a bounded no-op
+  (`reason=searching no_mutation=1`, visible `workspace symbols: searching`/
+  `find references: searching` yell) with no request/open/`seq` bump; failed
+  workspace-symbol results show a bounded yell in addition to the overlay
+  `(failed)` state, and stale/cancelled/timed-out results still no-op with
+  their existing messages. Logs remain query/name/secret/absolute-path-free.
+  `tests/164-symbol-polish.sh` covers long truncation, pointer/keyboard
+  parity, in-flight activation and references timeout messages, light-theme
+  zoomed PPMs, clean headers and non-leak.
+
 Focused coverage lives in `test-headless.sh` (script path: command list,
 Options/describe/prompt routing, goto-line inline band/status/offsets/clamps/
 errors/cancel, profile bindings, C-o split/next/direct, A-g home/bounded alias
