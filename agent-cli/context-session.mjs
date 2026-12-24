@@ -11,6 +11,7 @@ export class ContextSession {
   constructor(opts = {}) {
     this.source = opts.source
     this.actor = opts.actor
+    this.cwd = opts.cwd
     this.timeoutMs = opts.timeoutMs || 30000
     this.counter = 0
     this.pending = []
@@ -67,7 +68,9 @@ export class ContextSession {
     this.args = opts.args || []
     this.readyPromise = Promise.resolve()
 
-    this.child = spawn(this.bin, this.args, { stdio: [ 'pipe', 'pipe', 'pipe' ] })
+    this.child = spawn(this.bin, this.args, {
+      cwd: this.cwd, stdio: [ 'pipe', 'pipe', 'pipe' ],
+    })
     this.child.stdin.on('error', () => {})
     this.child.stdout.setEncoding('utf8')
     this.child.stderr.setEncoding('utf8')

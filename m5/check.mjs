@@ -238,7 +238,8 @@ async function checkFixture(tempRoot) {
   Fs.writeFileSync(Path.join(work, 'parser.go'), 'package parser\n', 'utf8')
   const c = new ContextSession({
     bin: binary,
-    args: [ '--service', 'stdio', '--work', work, '--role', 'command',
+    cwd: work,
+    args: [ '--service', 'stdio', '--role', 'command',
             '--opencode-fixture', fixture ],
   })
 
@@ -331,7 +332,8 @@ async function detectM5ServiceFeatures() {
   Fs.mkdirSync(work, { recursive: true })
   const c = new ContextSession({
     bin: binary,
-    args: [ '--service', 'stdio', '--work', work, '--role', 'command',
+    cwd: work,
+    args: [ '--service', 'stdio', '--role', 'command',
             '--opencode-fixture', fixture ],
   })
 

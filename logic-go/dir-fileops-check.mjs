@@ -176,9 +176,10 @@ async function testStdioOps(root) {
   writeTree(work, outside)
   const session = new ContextSession({
     bin: binary,
+    cwd: work,
     args: [
       '--protocol', 'stdio', '--protocol-version', '1',
-      '--work', work, '--role', 'command', '--dir-watch-interval', '50',
+      '--role', 'command', '--dir-watch-interval', '50',
     ],
   })
 
@@ -460,9 +461,10 @@ async function testStdioOps(root) {
   const beforeOutside = snapshotTree(outside)
   const ro = new ContextSession({
     bin: binary,
+    cwd: work,
     args: [
       '--protocol', 'stdio', '--protocol-version', '1',
-      '--work', work, '--role', 'read-only', '--dir-watch-interval', '0',
+      '--role', 'read-only', '--dir-watch-interval', '0',
     ],
   })
 
