@@ -715,8 +715,11 @@ if (count(open, backgroundDark, boxX, boxY, boxX + boxW, boxY + boxH) < 30000)
 if (count(open, borderBlue, boxX, boxY + boxH - 3 * scale,
           boxX + boxW, boxY + boxH) < boxW * scale)
   fail('inline prompt bottom accent border missing')
-if (count(open, borderBlue, boxX, boxY, boxX + boxW,
-          boxY + focusTopH) < boxW * focusTopH * 0.9)
+// 127 per-pane modelines reserve the top row of the pane; the focused-pane
+// top bar stays at the pane's raw top (contentTop), above the modeline and
+// above the inline prompt band that starts below the modeline.
+if (count(open, borderBlue, boxX, contentTop, boxX + boxW,
+          contentTop + focusTopH) < boxW * focusTopH * 0.9)
   fail('inline prompt erased focused pane top bar')
 if (count(open, borderBlue, boxX, boxY + focusTopH, boxX + boxW,
           boxY + focusTopH + 2 * scale) > 10 * scale)

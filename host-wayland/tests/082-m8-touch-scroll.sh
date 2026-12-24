@@ -471,7 +471,9 @@ const stops = lines.filter(l => l.startsWith('info pointer axis_fling start=0 ')
 if (stops.length !== 1 || !/reason=bounds /.test(stops[0]))
   fail('fling did not stop cleanly at bounds: ' + JSON.stringify(stops))
 const panes = lines.filter(l => l.startsWith('info service_pane ') && /pane=pane-[0-9]+ /.test(l))
-if (!panes.length || !/first_line=7 /.test(panes[panes.length - 1]))
+// 25 logical lines (24 written lines + trailing newline) minus 17 content
+// rows below the per-pane modeline clamps the bottom start at 8.
+if (!panes.length || !/first_line=8 /.test(panes[panes.length - 1]))
   fail('bounded pane final first_line mismatch: ' + JSON.stringify(panes.slice(-3)))
 NODE
 check_ppm_ink "$M8_DIR/bounds.ppm" 800 400 100
