@@ -12,7 +12,7 @@
 // non-leak. With --bench it skips the coalescing/publish-count assertions so
 // it can also profile a baseline binary for before/after numbers.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

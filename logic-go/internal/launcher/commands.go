@@ -311,11 +311,7 @@ func statusJsonCmd(cfg *launcherConfig, out io.Writer, stderr io.Writer) (int, e
 	obj["pid"] = pidVal
 	obj["pidVerified"] = pidVerified
 	obj["pidNote"] = pidNote
-	if w, ok := findArgValue(argv, "--work"); ok && w != "" {
-		obj["work"] = w
-	} else {
-		obj["work"] = nil
-	}
+	obj["work"] = nil
 	if r, ok := findArgValue(argv, "--restore-file"); ok && r != "" {
 		obj["restore"] = r
 	} else {
@@ -433,9 +429,6 @@ func statusCmd(cfg *launcherConfig, out io.Writer, stderr io.Writer) (int, error
 	}
 	argv := readArgv(cfg, pid)
 	work := "-"
-	if w, ok := findArgValue(argv, "--work"); ok && w != "" {
-		work = w
-	}
 	restore := cfg.restoreFile
 	if r, ok := findArgValue(argv, "--restore-file"); ok && r != "" {
 		restore = r

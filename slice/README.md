@@ -44,12 +44,12 @@ From the repository root:
 ```sh
 make -C slice
 
-rm -rf /tmp/opencode/trich-slice-check && mkdir -p /tmp/opencode/trich-slice-check
-slice/trich-slice run scenarios/open-edit-save.scn \
-  --work /tmp/opencode/trich-slice-check/work \
+rm -rf /tmp/opencode/trich-slice-check && mkdir -p /tmp/opencode/trich-slice-check/work
+(cd /tmp/opencode/trich-slice-check/work && "$OLDPWD/slice/trich-slice" \
+  run "$OLDPWD/scenarios/open-edit-save.scn" \
   --state /tmp/opencode/trich-slice-check/open-edit-save.state \
   --frame /tmp/opencode/trich-slice-check/open-edit-save.frame \
-  --trace /tmp/opencode/trich-slice-check/open-edit-save.trace
+  --trace /tmp/opencode/trich-slice-check/open-edit-save.trace)
 
 node contracts/trich-contract.mjs check \
   /tmp/opencode/trich-slice-check/open-edit-save.state \
@@ -69,14 +69,13 @@ structured `REPLAY_EXPECT_FAILED` errors.
 ## CLI
 
 ```
-trich-slice run <scenario.scn> [--work DIR] [--state PATH] [--frame PATH] [--trace PATH]
-trich-slice --protocol stdio [--work DIR]
+trich-slice run <scenario.scn> [--state PATH] [--frame PATH] [--trace PATH]
+trich-slice --protocol stdio
 trich-slice --help
 ```
 
-- `--work DIR` uses `DIR` as the fixture/save workspace and keeps it; otherwise
-  a temporary workspace is created and removed after the run (or after the
-  stdio session ends).
+- The process current directory is the fixture/save workspace for both
+  scenario and stdio mode (there is no workspace flag).
 - `--state`, `--frame`, `--trace` choose output paths; defaults are
   `./<scenario-name>.state`, `.frame`, `.trace`.
 - Exit status: `0` pass, `1` scenario/expectation/parse failure, `2` CLI usage.
@@ -85,13 +84,13 @@ trich-slice --help
 
 ## Stdio protocol (M2-T0)
 
-`trich-slice --protocol stdio [--work DIR]` is headless and line-delimited:
+`trich-slice --protocol stdio` is headless and line-delimited:
 stdin carries one JSON request object per line, stdout writes exactly one JSON
 response object per line (flushed), and EOF exits `0`. No socket, timestamps,
 or randomness are involved. Per-request errors return `{"ok":false,"error":"..."}`
 and the process stays alive for the next line; malformed JSON likewise returns
-a structured error. `--work DIR` is the workspace root; without it a temporary
-workspace is created and removed on exit (pass `--work` to keep saved files).
+a structured error. The process current directory is the workspace root and
+saved files stay there.
 
 Requests:
 
@@ -128,7 +127,7 @@ event forms:
 | `(inject shell "sh-1" "build ok\n")` | `["inject","shell","sh-1","build ok\n"]` |
 | `(inject lsp "lsp-1" "method" "{}")` | `["inject","lsp","lsp-1","method","{}"]` |
 
-Example session (`--work DIR` containing `a.txt` = `alpha\n`):
+Example session (run in a directory containing `a.txt` = `alpha\n`):
 
 ```jsonl
 {"op":"open","path":"a.txt"}

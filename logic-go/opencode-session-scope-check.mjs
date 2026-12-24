@@ -11,7 +11,7 @@
 // - lifecycle status / adapters expose sanitized discovery/SSE diagnostics and
 //   never leak tokens, auth headers, URL userinfo or raw secrets.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import { deepStrictEqual } from 'node:assert'
 import Fs from 'node:fs'
 import Http from 'node:http'

@@ -20,7 +20,7 @@
 //   --skip-components  skip isolated persistence/startup/parity components
 //   --components-runs N (default 5)
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Crypto from 'node:crypto'
 import Fs from 'node:fs'
 import Os from 'node:os'

@@ -8,7 +8,7 @@
 // create new/existing/conflict/escape/dir semantics, canonical state/frame
 // stability for Code ops, and fixture + mock opencode v2 HTTP/SSE paths.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

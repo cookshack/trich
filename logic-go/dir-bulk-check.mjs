@@ -6,7 +6,7 @@
 // survive watcher/restore, canonical state/frame unchanged, token/secret
 // non-leak, clean shutdown.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

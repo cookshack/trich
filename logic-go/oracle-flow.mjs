@@ -7,7 +7,7 @@
 // workspace-relative without `..` resolution (documented slice limitation), so
 // open-file-prompt's Electron `../work/prompt.txt` maps to `prompt.txt`.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

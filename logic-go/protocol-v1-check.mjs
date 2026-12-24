@@ -5,7 +5,7 @@
 // source/actor audit isolation, legacy v0 compatibility, and canonical
 // .state/.frame byte-parity against the C baseline scenarios.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

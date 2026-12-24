@@ -119,8 +119,8 @@ current. Set `TRICH_NATIVE_TIMING=1` to emit additive launcher stage lines
 ```sh
 cd ~/src/trich
 ./bin/trich                    # start/reuse service + host
-./bin/trich --work ~/src/proj   # service workspace root
-./bin/trich --runtime /tmp/opencode/trich-session-1
+./bin/trich --runtime /tmp/opencode/trich-session-0  # start from current directory
+
 ./bin/trich status             # running pid/socket/log/argv
 ./bin/trich status --json      # stable JSON probe
 ./bin/trich logs               # last 80 service log lines
@@ -130,16 +130,16 @@ cd ~/src/trich
 ./bin/trich stop               # stop verified service pid
 ./bin/trich restart            # stop + start service + host
 ./bin/trich --restart --width 1200 --height 700
-./bin/trich --profile Monitor --runtime ~/src/trich/out/monitor \
-  --work ~/src/trich --open top                   # separate monitor trich with top open
+(cd ~/src/trich && ./bin/trich --profile Monitor \
+  --runtime ~/src/trich/out/monitor --open top)    # separate monitor trich with top open
 ./bin/trich --help
 ```
 
 Options:
 
 - **Launcher**: `--runtime DIR` (or `--runtime-dir DIR`; default gitignored
-  `<checkout>/out/session/`), `--work DIR` (default current
-  directory), `--no-build` (skip incremental host `make`), `--open top`
+  `<checkout>/out/session/`), `--no-build` (skip incremental host `make`),
+  `--open top`
   (launch/restart only; validated, only `top` accepted) opens/focuses the
   built-in `top` processes tab in the context service before the window
   attaches. It is launcher-only (no service/host argv or config layer): the
@@ -229,8 +229,9 @@ Options:
     appended data in bounded chunks with truncation/rotation handling), so
     small tails on large logs do not read or allocate the whole file. `doctor`
     is read-only diagnostics + next steps (exit `0` unless a real blocker).
-    Live reuse probes protocol health and requires matching effective `--work`
-    (default cwd) and explicit context service options; mismatch exits `2`,
+    Live reuse probes protocol health and requires matching launch cwd (the
+    launcher process current directory) and explicit context service options;
+    mismatch exits `2`,
     and a wedged socket is refused without unlinking a live service.
 
 Runtime layout (directory mode `0700`, created safely; non-symlink owned dir):
@@ -264,14 +265,15 @@ Lifecycle:
   path), before creating the runtime dir or touching pid/log/argv/stale
   artifacts. The preflight is skipped for live reuse and `status`/`stop`.
 - **First invocation** prepares the runtime dir, starts the detached
-  `trich-service --service socket --runtime-dir RUNTIME --work WORK --role
-  command ...` when no live service answers on the socket, waits for the
+  `trich-service --service socket --runtime-dir RUNTIME --role
+  command ...` (spawned with its current directory set to the launcher's
+  launch cwd) when no live service answers on the socket, waits for the
   socket/token/pid (and service `info` readiness), then runs `trich-host
   --socket SOCKET --token-file TOKEN --role edit` in the foreground.
 - **Live service reuse**: if the socket answers a bounded unauthenticated
   protocol hello and the token file is valid, a new invocation attaches a new
   host instead of failing (`socket already in use` is avoided); the existing
-  pid/context/work are kept. Effective `--work` (default cwd) and explicit
+  pid/context/launch-cwd are kept. The launch cwd and explicit
   service options must match the live service, otherwise reuse fails with exit
   `2`. A connected but unresponsive service is reported wedged and refused
   (stop/restart), never silently attached or unlinked. Reuse skips the Go
@@ -283,7 +285,7 @@ Lifecycle:
   (the host restart titlebar control/command) triggers the interactive restart
   loop in the same launcher process: sync/save the window-state bridge,
   auto-save restore, stop the verified service, regenerate profile config,
-  start a fresh service (new token, same work/restore/container options), and
+  start a fresh service (new token, same launch-cwd/restore/container options), and
   relaunch the host with the same host options. `--no-restore-save` skips the
   restore save in this loop too; notices stay concise and never include the
   token or profile option values. Unless `--exit-after-ready` is used, the
@@ -305,7 +307,7 @@ Lifecycle:
 
 There is no special "monitor mode" or monitor daemon: a durable monitor is a
 normal trich/profile whose **own context service** has `top` open on its own
-workspace (D17: the context service owns the background sampler; the window is
+working directory (D17: the context service owns the background sampler; the window is
 only a client). A separate monitor trich therefore needs its own service/context
 - use a dedicated `--runtime DIR` (profile optional for window state/options):
 
@@ -313,13 +315,13 @@ only a client). A separate monitor trich therefore needs its own service/context
 # Recipe for the owner's GNOME workspace: a separate Monitor profile/runtime
 # whose service keeps sampling even when other trichs restart or their windows
 # close. Bind this to a GNOME custom shortcut / .desktop launcher or alias:
-alias trich-monitor='~/src/trich/bin/trich --profile Monitor \
-  --runtime ~/src/trich/out/monitor --work ~/src/trich --open top'
+alias trich-monitor='(cd ~/src/trich && exec ~/src/trich/bin/trich --profile Monitor \
+  --runtime ~/src/trich/out/monitor --open top)'
 # GNOME custom shortcut Exec= (one line):
-# /home/matt/src/trich/bin/trich --profile Monitor --runtime /home/matt/src/trich/out/monitor --work /home/matt/src/trich --open top
+# sh -c 'cd /home/matt/src/trich && exec /home/matt/src/trich/bin/trich --profile Monitor --runtime /home/matt/src/trich/out/monitor --open top'
 ```
 
-A GNOME `.desktop` file works the same way (`Exec=<path>/bin/trich --profile Monitor --runtime <path>/out/monitor --work <path> --open top`).
+A GNOME `.desktop` file works the same way (`Exec=sh -c 'cd <path> && exec <path>/bin/trich --profile Monitor --runtime <path>/out/monitor --open top'`).
 The same `top` command (`A-x top` or `command run top`) remains available in
 every trich.
 

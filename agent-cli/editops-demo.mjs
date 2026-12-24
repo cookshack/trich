@@ -6,7 +6,7 @@
 // argument validation, regex-error redaction, base_seq/audit handling,
 // read-only denial, and the same commands over a real --runtime socket.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

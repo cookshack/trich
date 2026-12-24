@@ -8,7 +8,7 @@
 // editor availability while one adapter is unreachable, legacy refs, and
 // token/secret non-leak.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

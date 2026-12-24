@@ -10,7 +10,8 @@ set -eu
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$HERE/.." && pwd)
 ROOT=$REPO_ROOT
-LAUNCHER="$HERE/trich"
+REAL_LAUNCHER="$HERE/trich"
+LAUNCHER="$HERE/trich-test-shim.sh"
 WRAPPER="$REPO_ROOT/logic-go/trich-service"
 FIXTURE="$REPO_ROOT/logic-go/fixtures/opencode-session.events.jsonl"
 
@@ -62,6 +63,8 @@ copy_logic_go_sources() {
 copy_launcher() {
   dest=$1
   mkdir -p "$(dirname "$dest")" "$(dirname "$dest")/../logic-go/.build"
+  cp "$REAL_LAUNCHER" "$dest.real"
+  chmod +x "$dest.real"
   cp "$LAUNCHER" "$dest"
   chmod +x "$dest"
   cp "$REPO_ROOT/logic-go/.build/trich" "$(dirname "$dest")/../logic-go/.build/trich"
@@ -259,7 +262,7 @@ export WAYLAND_DISPLAY=wayland-test
 # 1. --help
 "$LAUNCHER" --help >"$TMP/help.out" 2>"$TMP/help.err" || fail "--help exited nonzero"
 grep -q '^usage: trich ' "$TMP/help.out" || fail "--help missing usage"
-for opt in --runtime --work --profile --profile-dir --no-restore-save \
+for opt in --runtime --profile --profile-dir --no-restore-save \
            --status --stop --restart \
            --opencode-fixture --opencode-supervisor --opencode-runtime-kind \
            --opencode-image --opencode-mounts-extra \
@@ -372,7 +375,7 @@ tr '\0' ' ' <"/proc/$PID1/cmdline" | grep -q 'trich-service --service socket' ||
 grep -Fq -- '"--role","command"' "$SESS1/service.argv" || fail "service role=command not recorded"
 grep -Fq -- "$FIXTURE" "$SESS1/service.argv" || fail "opencode fixture not recorded"
 grep -Fq -- "$RESTORE1" "$SESS1/service.argv" || fail "custom restore file not recorded"
-grep -Fq -- "$WORK1" "$SESS1/service.argv" || fail "work dir not recorded"
+[ "$(readlink "/proc/$PID1/cwd")" = "$WORK1" ] || fail "launch cwd not recorded"
 grep -Fq -- '"ctx-m7t8"' "$SESS1/service.argv" || fail "context id not recorded"
 pass "one-command startup, files/modes, service/host option forwarding"
 
@@ -401,7 +404,7 @@ env -u WAYLAND_DISPLAY -u XDG_RUNTIME_DIR timeout 10 "$LAUNCHER" status --runtim
 rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "status exit $rc != 0"
-grep -q "^running pid=$PID1 runtime=$SESS1 socket=$SESS1/context.sock token-file=$SESS1/token log=$SESS1/service.log work=$WORK1 restore=$RESTORE1 context=ctx-m7t8$" \
+grep -q "^running pid=$PID1 runtime=$SESS1 socket=$SESS1/context.sock token-file=$SESS1/token log=$SESS1/service.log work=- restore=$RESTORE1 context=ctx-m7t8$" \
   "$TMP/status.out" || {
   cat "$TMP/status.out" >&2 || true
   fail "status fields/pid mismatch"
@@ -1428,7 +1431,7 @@ if (j.pidVerified !== true) fail("pidVerified != true")
 if (j.socket !== runtime + "/context.sock") fail("socket mismatch")
 if (j.tokenFile !== runtime + "/token") fail("tokenFile mismatch")
 if (j.logFile !== runtime + "/service.log") fail("logFile mismatch")
-if (j.work !== work) fail("work mismatch")
+if (j.work !== null) fail("work mismatch")
 if (j.restore !== restore) fail("restore mismatch")
 if (j.context !== "ctx-json") fail("context mismatch")
 if (!Array.isArray(j.argv) || !j.argv.includes("--opencode-fixture")
@@ -3386,7 +3389,7 @@ set -e
   cat "$TMP/doctor-ct.out" "$TMP/doctor-ct.err" >&2 || true
   fail "doctor no-docker container readiness exit $rc != 0"
 }
-[ ! -s "$TMP/doctor-ct.err" ] || fail "doctor no-docker wrote stderr"
+[ ! -s "$TMP/doctor-ct.err" ] || { cat "$TMP/doctor-ct.err" >&2 || true; fail "doctor no-docker wrote stderr"; }
 grep -q '^\[warn\] container runtime: unavailable' "$TMP/doctor-ct.out" \
   || { cat "$TMP/doctor-ct.out" >&2 || true; fail "doctor no-docker runtime warning missing"; }
 grep -q 'install docker or podman\|install/provide docker or podman' "$TMP/doctor-ct.out" \
@@ -4924,7 +4927,7 @@ grep -Fq -- '--profile-config' "$FAKE_SVC1" || fail "service argv missing --prof
 grep -Fq -- "$LA_SESS/profile-config.json" "$FAKE_SVC1" || fail "service argv missing profile config path"
 grep -Fq -- '"--profile-config"' "$LA_SESS/service.argv" || fail "service.argv missing --profile-config"
 grep -Fq -- '--profile-config' "$FAKE_HOST1" || fail "host argv missing --profile-config"
-grep -Fq -- '--work' "$FAKE_HOST1" || fail "host argv missing --work for place navigation"
+! grep -Fq -- '--work' "$FAKE_HOST1" || fail "host argv retained removed --work flag"
 grep -Fq -- '--theme' "$FAKE_HOST1" || fail "host argv missing explicit --theme"
 node - "$FAKE_HOST1" "$TMP/la-run1.out" "$FAKE_CFG_COPY" "$LA_SECRET" <<'NODE'
 const fs = require('fs')
@@ -5641,10 +5644,8 @@ grep -Fq -- '--profile-config' "$SESS_RED/host.log" \
   || fail "host.log missing profile-config forwarding"
 grep -Fq -- "$SESS_RED/profile-config.json" "$SESS_RED/host.log" \
   || fail "host.log missing managed profile-config path"
-grep -Fq -- '--work' "$SESS_RED/host.log" \
-  || fail "host.log missing work forwarding"
-grep -Fq -- "$RED_WORK" "$SESS_RED/host.log" \
-  || fail "host.log missing work path"
+! grep -Fq -- '--work' "$SESS_RED/host.log" \
+  || fail "host.log retained removed --work flag"
 [ ! -e "$SESS_RED/profile-config.json" ] \
   || fail "redaction launch left managed profile-config.json"
 grep -Fq -- '"--profile-config"' "$SESS_RED/service.argv" \
@@ -6690,7 +6691,7 @@ for (let i = 3; i < process.argv.length; i += 3)
 NODE
 }
 gl_check_args "$TMP/gl-host1.txt" "global launch host argv" \
-  --size 18 1 --profile-config - 1 --work "$GL_WORK" 1
+  --size 18 1 --profile-config - 1 --work - 0
 GL_CFG1="$TMP/gl-config1.json" GL_MOUNTS="$GL_SESS/opencode-mounts-extra.json" \
   GL_SECRET="$GL_SECRET" GL_WORK="$GL_WORK" GL_SVC_ARGV="$GL_SVC_LOG" \
   node --input-type=module -e '
@@ -7022,7 +7023,7 @@ fi
 [ ! -e "$GL_FAST_XDG/trich/global.json" ] \
   || fail "absent-global launch created global store"
 gl_check_args "$TMP/gl-fast-host.txt" "fast path host argv" \
-  --profile-config - 1 --work "$GL_WORK" 1
+  --profile-config - 1 --work - 0
 GL_FAST_CFG="$TMP/gl-fast-config.json" node --input-type=module -e '
 import Fs from "node:fs"
 const d = JSON.parse(Fs.readFileSync(process.env.GL_FAST_CFG, "utf8"))

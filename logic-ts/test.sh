@@ -61,17 +61,16 @@ check_scenario() {
   local crc=0 trc=0
 
   mkdir -p "$dir/c" "$dir/ts"
-  "$C_BIN" run "$scn" \
-    --work "$dir/c/work" \
+  mkdir -p "$dir/c/work" "$dir/ts/work"
+  (cd "$dir/c/work" && "$C_BIN" run "$scn" \
     --state "$dir/c/$name.state" \
     --frame "$dir/c/$name.frame" \
-    --trace "$dir/c/$name.trace" \
+    --trace "$dir/c/$name.trace") \
     >"$dir/c/out" 2>"$dir/c/err" || crc=$?
-  "$TS_BIN" run "$scn" \
-    --work "$dir/ts/work" \
+  (cd "$dir/ts/work" && "$TS_BIN" run "$scn" \
     --state "$dir/ts/$name.state" \
     --frame "$dir/ts/$name.frame" \
-    --trace "$dir/ts/$name.trace" \
+    --trace "$dir/ts/$name.trace") \
     >"$dir/ts/out" 2>"$dir/ts/err" || trc=$?
 
   if [ "$crc" != "$trc" ]; then
@@ -120,12 +119,13 @@ cat >"$FAIL_SCN" <<'EOF'
 EOF
 mkdir -p "$TMP_ROOT/fail-c" "$TMP_ROOT/fail-ts"
 crc=0; trc=0
-"$C_BIN" run "$FAIL_SCN" --work "$TMP_ROOT/fail-c/work" \
+mkdir -p "$TMP_ROOT/fail-c/work" "$TMP_ROOT/fail-ts/work"
+(cd "$TMP_ROOT/fail-c/work" && "$C_BIN" run "$FAIL_SCN" \
   --state "$TMP_ROOT/fail-c/f.state" --frame "$TMP_ROOT/fail-c/f.frame" \
-  --trace "$TMP_ROOT/fail-c/f.trace" >"$TMP_ROOT/fail-c/out" 2>"$TMP_ROOT/fail-c/err" || crc=$?
-"$TS_BIN" run "$FAIL_SCN" --work "$TMP_ROOT/fail-ts/work" \
+  --trace "$TMP_ROOT/fail-c/f.trace") >"$TMP_ROOT/fail-c/out" 2>"$TMP_ROOT/fail-c/err" || crc=$?
+(cd "$TMP_ROOT/fail-ts/work" && "$TS_BIN" run "$FAIL_SCN" \
   --state "$TMP_ROOT/fail-ts/f.state" --frame "$TMP_ROOT/fail-ts/f.frame" \
-  --trace "$TMP_ROOT/fail-ts/f.trace" >"$TMP_ROOT/fail-ts/out" 2>"$TMP_ROOT/fail-ts/err" || trc=$?
+  --trace "$TMP_ROOT/fail-ts/f.trace") >"$TMP_ROOT/fail-ts/out" 2>"$TMP_ROOT/fail-ts/err" || trc=$?
 if [ "$crc" != "1" ] || [ "$trc" != "1" ] || ! cmp -s "$TMP_ROOT/fail-c/err" "$TMP_ROOT/fail-ts/err"; then
   echo "FAIL scenario failure parity (C=$crc TS=$trc)" >&2
   diff -u "$TMP_ROOT/fail-c/err" "$TMP_ROOT/fail-ts/err" >&2 || true

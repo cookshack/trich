@@ -274,8 +274,8 @@ Revised M4 (replaces the single-file-only dogfood gate in D15):
 ### D19 — Generic surface/domain model + surface authority/oracle boundaries; Dir in M3-T6/M4 (owner/planner clarification, 2026-12-19)
 
 The M3-T1/M3-T3 protocol/view/layout model is text-slice-shaped (one
-workspace-relative editable buffer, point/echo/prompt, single view, `--work`
-confinement) and must not harden into the final app model. The
+workspace-relative editable buffer, point/echo/prompt, single view, working-
+directory scope) and must not harden into the final app model. The
 service/socket/protocol foundation stays; the view/domain model gets one
 deliberate generic pass in M3-T6 before host renderer/layout assumptions set.
 Do not stretch canonical editor `.state`/`.frame`/`.trace` into a universal

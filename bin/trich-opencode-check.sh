@@ -638,7 +638,7 @@ node --check "$MJS" || fail "node --check failed"
 bash -n "$LAUNCHER" || fail "bash -n wrapper failed"
 "$LAUNCHER" --help >"$TMP/help.out" || fail "--help exited nonzero"
 grep -q '^usage: trich-opencode ' "$TMP/help.out" || fail "--help missing usage"
-for opt in run status stop logs --runtime --work --context-id --port \
+for opt in run status stop logs --runtime --cwd --context-id --port \
            --runtime-kind --image --native-bin --opencode-bin --json -n --help; do
   grep -q -- "$opt" "$TMP/help.out" || fail "--help missing $opt"
 done
@@ -650,7 +650,7 @@ chmod 700 "$TMP/rt-link-target"
 ln -s "$TMP/rt-link-target" "$TMP/rt-link"
 set +e
 FAKE_RUNTIME_STATE_DIR="$TMP/state-sec" FAKE_NATIVE_OUT="$TMP/native-sec" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$TMP/rt-link" --work "$WORK" -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$TMP/rt-link" --cwd "$WORK" -- --exit-after-ready \
   >"$TMP/lnk.out" 2>"$TMP/lnk.err"
 rc=$?
 set -e
@@ -661,7 +661,7 @@ mkdir -p "$TMP/rt-mode"
 chmod 755 "$TMP/rt-mode"
 set +e
 FAKE_RUNTIME_STATE_DIR="$TMP/state-sec" FAKE_NATIVE_OUT="$TMP/native-sec" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$TMP/rt-mode" --work "$WORK" -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$TMP/rt-mode" --cwd "$WORK" -- --exit-after-ready \
   >"$TMP/mode.out" 2>"$TMP/mode.err"
 rc=$?
 set -e
@@ -688,7 +688,7 @@ set +e
 HOME="$HOME_FAKE" PATH="$MINBIN" FAKE_RUNTIME_STATE_DIR="$TMP/state-noruntime" \
   FAKE_NATIVE_OUT="$TMP/native-noruntime" \
   "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$TMP/rt-noruntime" \
-  --work "$WORK" --context-id ctx-nort -- --exit-after-ready \
+  --cwd "$WORK" --context-id ctx-nort -- --exit-after-ready \
   >"$TMP/noruntime.out" 2>"$TMP/noruntime.err"
 rc=$?
 set -e
@@ -721,7 +721,7 @@ LOG_FILE="$RT1/opencode/opencode.log"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE1" FAKE_NATIVE_OUT="$NATIVE1" \
   FAKE_INFO_FAILS=2 FAKE_PREBUILT_CRED=cred_legacy_test \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --work "$WORK" --context-id ctx-a -- --exit-after-ready --width 640 \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --cwd "$WORK" --context-id ctx-a -- --exit-after-ready --width 640 \
   >"$TMP/run1.out" 2>"$TMP/run1.err"
 rc=$?
 set -e
@@ -877,7 +877,7 @@ const args = lines.filter(l => l.startsWith('ARG ')).map(l => l.slice(4))
 const meta = JSON.parse(fs.readFileSync(serverPath, 'utf8'))
 if (env !== 'opencode:' + password) fail('TRICH_OPENCODE_AUTH mismatch')
 if (hasPw !== 'no') fail('OPENCODE_PASSWORD leaked into native env')
-const expectPrefix = [ '--runtime', rt, '--work', work, '--opencode-url', meta.url, '--opencode-token-env', 'TRICH_OPENCODE_AUTH' ]
+const expectPrefix = [ '--runtime', rt, '--cwd', work, '--opencode-url', meta.url, '--opencode-token-env', 'TRICH_OPENCODE_AUTH' ]
 for (let i = 0; i < expectPrefix.length; i++)
   if (args[i] !== expectPrefix[i]) fail('native arg ' + i + ' mismatch: ' + args[i])
 if (args.slice(expectPrefix.length).join(' ') !== '--exit-after-ready --width 640') fail('forwarded args mismatch: ' + args.join(' '))
@@ -951,13 +951,13 @@ check_mismatch() {
   [ "$(sha256sum "$PASSWORD_FILE" | awk '{print $1}')" = "$PW_BEFORE" ] || fail "$label mismatch changed password"
   assert_no_secrets "$label mismatch" "$TMP/mm-$label.out" "$TMP/mm-$label.err"
 }
-check_mismatch work --work "$TMP/work-other"
-check_mismatch image --work "$WORK" --image custom-image
-check_mismatch port --work "$WORK" --port 4444
+check_mismatch work --cwd "$TMP/work-other"
+check_mismatch image --cwd "$WORK" --image custom-image
+check_mismatch port --cwd "$WORK" --port 4444
 # Context mismatch needs a separate invocation with different context id.
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE1" FAKE_NATIVE_OUT="$TMP/native-mismatch" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --work "$WORK" --context-id ctx-b -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --cwd "$WORK" --context-id ctx-b -- --exit-after-ready \
   >"$TMP/mm-context.out" 2>"$TMP/mm-context.err"
 rc=$?
 set -e
@@ -971,7 +971,7 @@ assert_no_secrets "context mismatch" "$TMP/mm-context.out" "$TMP/mm-context.err"
 # Runtime-kind mismatch (explicit podman while live is docker).
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE1" FAKE_NATIVE_OUT="$TMP/native-mismatch" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --work "$WORK" --context-id ctx-a --runtime-kind podman -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT1" --cwd "$WORK" --context-id ctx-a --runtime-kind podman -- --exit-after-ready \
   >"$TMP/mm-rkind.out" 2>"$TMP/mm-rkind.err"
 rc=$?
 set -e
@@ -1080,7 +1080,7 @@ NATIVE2="$TMP/native2"
 mkdir -p "$STATE2"
 chmod 700 "$STATE2"
 FAKE_RUNTIME_STATE_DIR="$STATE2" FAKE_NATIVE_OUT="$NATIVE2" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT2" --work "$WORK" --context-id ctx-stale -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT2" --cwd "$WORK" --context-id ctx-stale -- --exit-after-ready \
   >"$TMP/stale-run1.out" 2>"$TMP/stale-run1.err" || fail "stale setup run failed"
 CONTAINER2=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$RT2/opencode/server.json")
 OLD_PW=$(cat "$RT2/opencode/password")
@@ -1095,7 +1095,7 @@ fs.writeFileSync(file, JSON.stringify(c, null, 2) + '\n')
 EOF
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE2" FAKE_NATIVE_OUT="$NATIVE2" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT2" --work "$WORK" --context-id ctx-stale -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT2" --cwd "$WORK" --context-id ctx-stale -- --exit-after-ready \
   >"$TMP/stale-run2.out" 2>"$TMP/stale-run2.err"
 rc=$?
 set -e
@@ -1113,7 +1113,7 @@ NATIVE3="$TMP/native3"
 mkdir -p "$STATE3"
 chmod 700 "$STATE3"
 FAKE_RUNTIME_STATE_DIR="$STATE3" FAKE_NATIVE_OUT="$NATIVE3" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT3" --work "$WORK" --context-id ctx-stale-stop -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT3" --cwd "$WORK" --context-id ctx-stale-stop -- --exit-after-ready \
   >/dev/null 2>&1 || fail "stale stop setup run failed"
 CONTAINER3=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$RT3/opencode/server.json")
 node - "$STATE3/containers.json" "$CONTAINER3" <<'EOF'
@@ -1228,7 +1228,7 @@ if (calls.some(x => (x.argv[0] === 'stop' || x.argv[0] === 'rm') && x.argv.inclu
 EOF
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE4" FAKE_NATIVE_OUT="$TMP/native-foreign" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT4" --work "$WORK" --context-id "$CTX4" -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT4" --cwd "$WORK" --context-id "$CTX4" -- --exit-after-ready \
   >"$TMP/foreign-run.out" 2>"$TMP/foreign-run.err"
 rc=$?
 set -e
@@ -1253,7 +1253,7 @@ mkdir -p "$STATE5"
 chmod 700 "$STATE5"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE5" FAKE_NATIVE_OUT="$TMP/native5" FAKE_BUILD_FAIL=1 \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT5" --work "$WORK" --context-id ctx-buildfail -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT5" --cwd "$WORK" --context-id ctx-buildfail -- --exit-after-ready \
   >"$TMP/buildfail.out" 2>"$TMP/buildfail.err"
 rc=$?
 set -e
@@ -1272,7 +1272,7 @@ mkdir -p "$STATE6"
 chmod 700 "$STATE6"
 set +e
 HOME="$HOME_FAKE" PATH="$PODDIR:$MINBIN" FAKE_RUNTIME_STATE_DIR="$STATE6" FAKE_NATIVE_OUT="$NATIVE6" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT6" --work "$WORK" --context-id ctx-podman -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT6" --cwd "$WORK" --context-id ctx-podman -- --exit-after-ready \
   >"$TMP/podman-run.out" 2>"$TMP/podman-run.err"
 rc=$?
 set -e
@@ -1320,7 +1320,7 @@ mkdir -p "$STATE7"
 chmod 700 "$STATE7"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE7" FAKE_NATIVE_OUT="$NATIVE7" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT7" --work "$WORK" --context-id ctx-custom \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT7" --cwd "$WORK" --context-id ctx-custom \
   --image custom-opencode --opencode-bin /usr/local/bin/opencode-x -- --exit-after-ready \
   >"$TMP/custom-run.out" 2>"$TMP/custom-run.err"
 rc=$?
@@ -1351,7 +1351,7 @@ mkdir -p "$STATE8"
 chmod 700 "$STATE8"
 FIXPORT=$(node -e 'const net=require("net");const s=net.createServer();s.listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>process.stdout.write(String(p)))})')
 FAKE_RUNTIME_STATE_DIR="$STATE8" FAKE_NATIVE_OUT="$NATIVE8" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT8" --work "$WORK" --context-id ctx-port --port "$FIXPORT" -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT8" --cwd "$WORK" --context-id ctx-port --port "$FIXPORT" -- --exit-after-ready \
   >"$TMP/port-run.out" 2>"$TMP/port-run.err" || fail "fixed port run failed"
 node - "$STATE8/calls.jsonl" "$RT8/opencode/server.json" "$FIXPORT" <<'EOF' || fail "fixed port publish/discovery mismatch"
 const fs = require('fs')
@@ -1371,7 +1371,7 @@ mkdir -p "$STATE9"
 chmod 700 "$STATE9"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE9" FAKE_NATIVE_OUT="$TMP/native9" FAKE_BAD_PORT=1 \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT9" --work "$WORK" --context-id ctx-badport -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT9" --cwd "$WORK" --context-id ctx-badport -- --exit-after-ready \
   >"$TMP/badport-run.out" 2>"$TMP/badport-run.err"
 rc=$?
 set -e
@@ -1392,7 +1392,7 @@ mkdir -p "$STATE10"
 chmod 700 "$STATE10"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE10" FAKE_NATIVE_OUT="$NATIVE10" FAKE_NATIVE_EXIT=7 \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT10" --work "$WORK" --context-id ctx-exit -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT10" --cwd "$WORK" --context-id ctx-exit -- --exit-after-ready \
   >"$TMP/exit-run.out" 2>"$TMP/exit-run.err"
 rc=$?
 set -e
@@ -1408,7 +1408,7 @@ WAITMARK="$TMP/native11.term"
 mkdir -p "$STATE11"
 chmod 700 "$STATE11"
 FAKE_RUNTIME_STATE_DIR="$STATE11" FAKE_NATIVE_OUT="$NATIVE11" FAKE_NATIVE_WAIT="$WAITMARK" \
-  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT11" --work "$WORK" --context-id ctx-signal -- --exit-after-ready \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT11" --cwd "$WORK" --context-id ctx-signal -- --exit-after-ready \
   >"$TMP/signal-run.out" 2>"$TMP/signal-run.err" &
 SIG_PID=$!
 i=0
@@ -1479,7 +1479,7 @@ SELECTED_B_INLINE=$(cat "$SELECTED_B_FILE")
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_B" \
   "$LAUNCHER" ensure --buffer-id buf-a --workspace-id ws-a --runtime "$RT_B" \
-  --work "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
+  --cwd "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" --opencode-bin /usr/local/bin/oc-a \
   --extra "$EXTRA_A_JSON" >"$TMP/ensure-a.json" 2>"$TMP/ensure-a.err"
 rc=$?
@@ -1488,7 +1488,7 @@ set -e
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_B" \
   "$LAUNCHER" ensure --buffer-id buf-b --workspace-id ws-b --runtime "$RT_B" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
   --extra-json "$EXTRA_B_FILE" --selected "$SELECTED_B_FILE" --json \
   >"$TMP/ensure-b.json" 2>"$TMP/ensure-b.err"
 rc=$?
@@ -1704,7 +1704,7 @@ pass "per-buffer ensure: two containers, disjoint mounts/privacy, ro, selected d
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_B" \
   "$LAUNCHER" ensure --buffer-id buf-a --workspace-id ws-a --runtime "$RT_B" \
-  --work "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
+  --cwd "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" --opencode-bin /usr/local/bin/oc-a \
   --extra "$EXTRA_A_JSON" --json >"$TMP/reuse-a.json" 2>"$TMP/reuse-a.err"
 rc=$?
@@ -1714,7 +1714,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_B" \
   "$LAUNCHER" ensure --buffer-id buf-b --workspace-id ws-b --runtime "$RT_B" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
   --extra-json "$EXTRA_B_FILE" --selected "$SELECTED_B_INLINE" --json \
   >"$TMP/reuse-b.json" 2>"$TMP/reuse-b.err"
 rc=$?
@@ -1736,7 +1736,7 @@ check_buf_mismatch() {
   set +e
   FAKE_RUNTIME_STATE_DIR="$STATE_B" \
     "$LAUNCHER" ensure --buffer-id buf-a --workspace-id ws-a --runtime "$RT_B" \
-    --work "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
+    --cwd "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
     --auth-path "$AUTH_B" --home "$HOME_FAKE" --opencode-bin /usr/local/bin/oc-a \
     --extra "$EXTRA_A_JSON" "$@" --json \
     >"$TMP/buf-$label.out" 2>"$TMP/buf-$label.err"
@@ -1751,13 +1751,13 @@ check_buf_mismatch() {
   [ "$(wc -l <"$STATE_B/calls.jsonl")" = "$CALLS_A_BEFORE" ] || fail "$label mismatch touched runtime"
   scan_buf_secrets "$label mismatch" "$TMP/buf-$label.out" "$TMP/buf-$label.err"
 }
-check_buf_mismatch work --work "$WORK_B"
+check_buf_mismatch work --cwd "$WORK_B"
 check_buf_mismatch image --image custom-image-b
 check_buf_mismatch mounts --selected "[\"$EXTRA_A\",\"$EXTRA_B\"]"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_B" \
   "$LAUNCHER" ensure --buffer-id buf-a --workspace-id ws-wrong --runtime "$RT_B" \
-  --work "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
+  --cwd "$WORK_A" --worktree-dir "$WT_A" --data-dir "$DATA_A" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" --extra "$EXTRA_A_JSON" --json \
   >"$TMP/buf-ws.out" 2>"$TMP/buf-ws.err"
 rc=$?
@@ -1928,7 +1928,7 @@ mkdir -p "$STATE_D"
 chmod 700 "$STATE_D"
 FAKE_RUNTIME_STATE_DIR="$STATE_D" \
   "$LAUNCHER" up --buffer-id buf-u --workspace-id ws-u --runtime "$RT_D" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
   >"$TMP/up-d.json" 2>"$TMP/up-d.err" || { cat "$TMP/up-d.err" >&2; fail "up alias failed"; }
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(j.buffer_id!=="buf-u"||j.action!=="started") process.exit(1)' \
   "$TMP/up-d.json" || fail "up alias json"
@@ -1948,7 +1948,7 @@ mkdir -p "$STATE_F"
 chmod 700 "$STATE_F"
 FAKE_RUNTIME_STATE_DIR="$STATE_F" \
   "$LAUNCHER" ensure --buffer-id buf-f --workspace-id ws-f --runtime "$RT_F" \
-  --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+  --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
   >"$TMP/ensure-f.json" 2>"$TMP/ensure-f.err" || fail "foreign setup ensure failed"
 CONTAINER_F=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$TMP/ensure-f.json")
 node - "$STATE_F/containers.json" "$CONTAINER_F" <<'EOF'
@@ -1982,7 +1982,7 @@ EOF
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_F" \
   "$LAUNCHER" ensure --buffer-id buf-f --workspace-id ws-f --runtime "$RT_F" \
-  --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+  --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
   >"$TMP/foreign-buf-ensure.json" 2>"$TMP/foreign-buf-ensure.err"
 rc=$?
 set -e
@@ -2024,7 +2024,7 @@ mkdir -p "$STATE_S"
 chmod 700 "$STATE_S"
 FAKE_RUNTIME_STATE_DIR="$STATE_S" \
   "$LAUNCHER" ensure --buffer-id buf-s --workspace-id ws-s --runtime "$RT_S" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
   >"$TMP/stale-buf1.json" 2>"$TMP/stale-buf1.err" || fail "stale buffer setup failed"
 OLD_PW_S=$(cat "$RT_S/opencode/buffers/buf-s/password")
 STALE_NAME_S=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$TMP/stale-buf1.json")
@@ -2039,7 +2039,7 @@ fs.writeFileSync(f, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
 EOF
 FAKE_RUNTIME_STATE_DIR="$STATE_S" \
   "$LAUNCHER" ensure --buffer-id buf-s --workspace-id ws-s --runtime "$RT_S" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
   >"$TMP/stale-buf2.json" 2>"$TMP/stale-buf2.err" || { cat "$TMP/stale-buf2.err" >&2; fail "stale buffer replace failed"; }
 NEW_PW_S=$(cat "$RT_S/opencode/buffers/buf-s/password")
 [ "$NEW_PW_S" != "$OLD_PW_S" ] || fail "stale buffer cleanup reused password"
@@ -2065,7 +2065,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 [ -f "$RT_S/opencode/buffers/buf-s/opencode.log" ] || fail "stale buffer stop removed log"
 
 set +e
-"$LAUNCHER" ensure --buffer-id '../evil' --runtime "$TMP/rt-badid" --work "$WORK_A" \
+"$LAUNCHER" ensure --buffer-id '../evil' --runtime "$TMP/rt-badid" --cwd "$WORK_A" \
   >"$TMP/badid.out" 2>"$TMP/badid.err"
 rc=$?
 set -e
@@ -2073,14 +2073,14 @@ set -e
 grep -q 'buffer-id\|workspace-id' "$TMP/badid.err" || fail "invalid buffer id message"
 [ ! -e "$TMP/rt-badid" ] || fail "invalid buffer id created runtime"
 set +e
-"$LAUNCHER" ensure --runtime "$TMP/rt-badid" --work "$WORK_A" >"$TMP/noid.out" 2>"$TMP/noid.err"
+"$LAUNCHER" ensure --runtime "$TMP/rt-badid" --cwd "$WORK_A" >"$TMP/noid.out" 2>"$TMP/noid.err"
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || fail "missing ensure id exit $rc != 2"
 grep -q 'buffer-id\|workspace-id' "$TMP/noid.err" || fail "missing ensure id message"
 [ ! -e "$TMP/rt-badid" ] || fail "missing ensure id created runtime"
 set +e
-"$LAUNCHER" ensure --buffer-id buf-m --runtime "$TMP/rt-mode" --work "$WORK_A" \
+"$LAUNCHER" ensure --buffer-id buf-m --runtime "$TMP/rt-mode" --cwd "$WORK_A" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" >"$TMP/bufmode.out" 2>"$TMP/bufmode.err"
 rc=$?
 set -e
@@ -2099,7 +2099,7 @@ set -e
 grep -q 'permissions\|group/other' "$TMP/badmode.err" || fail "metadata mode refusal message"
 ln -s "$RT_M/opencode/buffers/buf-m" "$RT_M/opencode/buffers/buf-link"
 set +e
-"$LAUNCHER" ensure --buffer-id buf-link --runtime "$RT_M" --work "$WORK_A" \
+"$LAUNCHER" ensure --buffer-id buf-link --runtime "$RT_M" --cwd "$WORK_A" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" >"$TMP/buflink.out" 2>"$TMP/buflink.err"
 rc=$?
 set -e
@@ -2116,7 +2116,7 @@ chmod 700 "$STATE_R"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_R" FAKE_NATIVE_OUT="$NATIVE_R" \
   "$LAUNCHER" run --buffer-id buf-run --workspace-id ws-run --runtime "$RT_R" \
-  --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+  --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
   --native-bin "$TMP/fake-native" --extra "$EXTRA_A_JSON" \
   -- --exit-after-ready --width 800 >"$TMP/runbuf.out" 2>"$TMP/runbuf.err"
 rc=$?
@@ -2134,7 +2134,7 @@ const pw = fs.readFileSync(pwFile, 'utf8').trim()
 const fail = m => { console.error(m); process.exit(1) }
 if (env !== 'opencode:' + pw) fail('auth env mismatch')
 if (hasPw !== 'no') fail('OPENCODE_PASSWORD leaked into native env')
-const expect = [ '--runtime', rt, '--work', work, '--opencode-url', meta.url, '--opencode-token-env', 'TRICH_OPENCODE_AUTH' ]
+const expect = [ '--runtime', rt, '--cwd', work, '--opencode-url', meta.url, '--opencode-token-env', 'TRICH_OPENCODE_AUTH' ]
 for (let i = 0; i < expect.length; i++)
   if (args[i] !== expect[i]) fail('native arg ' + i + ' mismatch: ' + args[i])
 if (args.slice(expect.length).join(' ') !== '--exit-after-ready --width 800') fail('forwarded args mismatch')
@@ -2173,14 +2173,14 @@ CAND_EXTRA_FILE="$TMP/cand-extra.json"
 printf '%s\n' "$CAND_EXTRA_JSON" >"$CAND_EXTRA_FILE"
 chmod 600 "$CAND_EXTRA_FILE"
 FAKE_RUNTIME_STATE_DIR="$TMP/state-cand" \
-  "$LAUNCHER" candidates --work "$WORK_CAND" --home "$HOME_CAND" \
+  "$LAUNCHER" candidates --cwd "$WORK_CAND" --home "$HOME_CAND" \
   --extra "$CAND_EXTRA_JSON" --json >"$TMP/cand1.json" 2>"$TMP/cand1.err" \
   || { cat "$TMP/cand1.err" >&2; fail "candidates inline failed"; }
 FAKE_RUNTIME_STATE_DIR="$TMP/state-cand" \
-  "$LAUNCHER" candidates --work "$WORK_CAND" --home "$HOME_CAND" \
+  "$LAUNCHER" candidates --cwd "$WORK_CAND" --home "$HOME_CAND" \
   --extra-json "$CAND_EXTRA_FILE" --json >"$TMP/cand2.json" 2>"$TMP/cand2.err" \
   || { cat "$TMP/cand2.err" >&2; fail "candidates file failed"; }
-node "$HERE/trich-mounts.mjs" candidates --work "$WORK_CAND" --home "$HOME_CAND" \
+node "$HERE/trich-mounts.mjs" candidates --cwd "$WORK_CAND" --home "$HOME_CAND" \
   --extra "$CAND_EXTRA_JSON" --json >"$TMP/cand-mounts.json" 2>"$TMP/cand-mounts.err" \
   || { cat "$TMP/cand-mounts.err" >&2; fail "trich-mounts candidates failed"; }
 node - "$TMP/cand1.json" "$TMP/cand2.json" "$TMP/cand-mounts.json" \
@@ -2237,15 +2237,15 @@ FAKE_RUNTIME_STATE_DIR="$TMP/state-cand" "$LAUNCHER" candidates --home "$HOME_CA
   >"$TMP/cand-nowork.out" 2>"$TMP/cand-nowork.err"
 rc=$?
 set -e
-[ "$rc" -eq 2 ] || fail "candidates missing --work exit $rc != 2"
-grep -q -- '--work' "$TMP/cand-nowork.err" || fail "candidates missing --work message"
+[ "$rc" -eq 2 ] || fail "candidates missing --cwd exit $rc != 2"
+grep -q -- '--cwd' "$TMP/cand-nowork.err" || fail "candidates missing --cwd message"
 set +e
 FAKE_RUNTIME_STATE_DIR="$TMP/state-cand" "$LAUNCHER" candidates \
-  --work "$TMP/no-such-work-dir" --home "$HOME_CAND" --json \
+  --cwd "$TMP/no-such-work-dir" --home "$HOME_CAND" --json \
   >"$TMP/cand-badwork.out" 2>"$TMP/cand-badwork.err"
 rc=$?
 set -e
-[ "$rc" -eq 2 ] || fail "candidates bad --work exit $rc != 2"
+[ "$rc" -eq 2 ] || fail "candidates bad --cwd exit $rc != 2"
 [ ! -e "$TMP/state-cand" ] || fail "candidates error touched runtime state"
 pass "candidates JSON/defaultSelection/extra/ro/exclusion + trich-mounts parity + no runtime/auth/config reads"
 
@@ -2279,7 +2279,7 @@ PORT_RES_BAD=$(node -e 'const p=Number(process.argv[1]);process.stdout.write(Str
 AUTH_HASH_BEFORE=$(sha256sum "$AUTH_B" | awk '{print $1}')
 FAKE_RUNTIME_STATE_DIR="$STATE_RES" \
   "$LAUNCHER" ensure --buffer-id buf-res --workspace-id ws-res --context-id ctx-res \
-  --runtime "$RT_RES" --work "$WORK_RES" --worktree-dir "$WT_RES" --data-dir "$DATA_RES" \
+  --runtime "$RT_RES" --cwd "$WORK_RES" --worktree-dir "$WT_RES" --data-dir "$DATA_RES" \
   --auth-path "$AUTH_B" --home "$HOME_FAKE" --image resume-image \
   --opencode-bin /usr/local/bin/oc-resume --runtime-kind docker --port "$PORT_RES" \
   --extra "$EXTRA_RES_JSON" --json >"$TMP/res-ensure.json" 2>"$TMP/res-ensure.err" \
@@ -2498,7 +2498,7 @@ FAKE_RUNTIME_STATE_DIR="$STATE_RES" \
   >"$TMP/res-reuse.json" 2>"$TMP/res-reuse.err" \
   || { cat "$TMP/res-reuse.json" "$TMP/res-reuse.err" >&2; fail "resume running reuse failed"; }
 FAKE_RUNTIME_STATE_DIR="$STATE_RES" \
-  "$LAUNCHER" resume --runtime "$RT_RES" --buffer-id buf-res --work "$WORK_RES" \
+  "$LAUNCHER" resume --runtime "$RT_RES" --buffer-id buf-res --cwd "$WORK_RES" \
   --extra "$EXTRA_RES_JSON" --json >"$TMP/res-reuse2.json" 2>"$TMP/res-reuse2.err" \
   || { cat "$TMP/res-reuse2.json" "$TMP/res-reuse2.err" >&2; fail "resume explicit matching reuse failed"; }
 node - "$TMP/res-reuse.json" "$TMP/res-reuse2.json" "$CONTAINER_RES" "$PW_RES_FILE" \
@@ -2558,7 +2558,7 @@ check_res_mismatch() {
   [ "$(sha256sum "$PW_RES_FILE" | awk '{print $1}')" = "$P_BEFORE" ] || fail "resume $label mismatch changed password"
   [ "$(wc -l <"$STATE_RES/calls.jsonl")" = "$C_BEFORE" ] || fail "resume $label mismatch called runtime"
 }
-check_res_mismatch work --work "$WORK_B"
+check_res_mismatch work --cwd "$WORK_B"
 check_res_mismatch context --context-id ctx-other
 check_res_mismatch mounts --extra "$EXTRA_RES_JSON" --selected "[\"$EXTRA_RES_B\"]"
 check_res_mismatch workspace --workspace-id ws-other
@@ -2786,7 +2786,7 @@ mkdir -p "$STATE_OLD"
 chmod 700 "$STATE_OLD"
 FAKE_RUNTIME_STATE_DIR="$STATE_OLD" \
   "$LAUNCHER" ensure --buffer-id buf-old --workspace-id ws-old --runtime "$RT_OLD" \
-  --work "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+  --cwd "$WORK_B" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
   --extra "$EXTRA_RES_JSON" --json >"$TMP/old-ensure.json" 2>"$TMP/old-ensure.err" \
   || { cat "$TMP/old-ensure.err" >&2; fail "old metadata setup ensure failed"; }
 OLD_NAME=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$TMP/old-ensure.json")
@@ -2849,7 +2849,7 @@ chmod 700 "$STATE_P"
 for spec in live stopped absent foreign; do
   FAKE_RUNTIME_STATE_DIR="$STATE_P" \
     "$LAUNCHER" ensure --buffer-id "buf-$spec" --workspace-id "ws-$spec" \
-    --runtime "$RT_P" --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+    --runtime "$RT_P" --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
     --image prune-image --json >"$TMP/prune-setup-$spec.json" 2>"$TMP/prune-setup-$spec.err" \
     || { cat "$TMP/prune-setup-$spec.err" >&2; fail "prune setup $spec failed"; }
 done
@@ -3050,7 +3050,7 @@ mkdir -p "$STATE_A"
 chmod 700 "$STATE_A"
 FAKE_RUNTIME_STATE_DIR="$STATE_A" \
   "$LAUNCHER" buffer ensure --buffer-id buf-alias --workspace-id ws-alias \
-  --runtime "$RT_A" --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+  --runtime "$RT_A" --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
   --image alias-image --extra "$EXTRA_RES_JSON" --json \
   >"$TMP/alias-ensure.json" 2>"$TMP/alias-ensure.err" \
   || { cat "$TMP/alias-ensure.json" "$TMP/alias-ensure.err" >&2; fail "buffer ensure failed"; }
@@ -3061,7 +3061,7 @@ ALIAS_PW=$(cat "$RT_A/opencode/buffers/buf-alias/password")
 for sub in start up; do
   FAKE_RUNTIME_STATE_DIR="$STATE_A" \
     "$LAUNCHER" buffer "$sub" --buffer-id buf-alias --workspace-id ws-alias \
-    --runtime "$RT_A" --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
+    --runtime "$RT_A" --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" \
     --image alias-image --extra "$EXTRA_RES_JSON" --json \
     >"$TMP/alias-$sub.json" 2>"$TMP/alias-$sub.err" \
     || { cat "$TMP/alias-$sub.err" >&2; fail "buffer $sub failed"; }
@@ -3082,7 +3082,7 @@ node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
 FAKE_RUNTIME_STATE_DIR="$STATE_A" "$LAUNCHER" buffer logs --runtime "$RT_A" --buffer-id buf-alias -n 50 \
   >"$TMP/alias-logs.out" 2>"$TMP/alias-logs.err" || fail "buffer logs failed"
 grep -Fq 'buffer=buf-alias' "$TMP/alias-logs.out" || fail "buffer logs content"
-FAKE_RUNTIME_STATE_DIR="$STATE_A" "$LAUNCHER" buffer candidates --work "$WORK_A" --home "$HOME_FAKE" --json \
+FAKE_RUNTIME_STATE_DIR="$STATE_A" "$LAUNCHER" buffer candidates --cwd "$WORK_A" --home "$HOME_FAKE" --json \
   >"$TMP/alias-cand.json" 2>"$TMP/alias-cand.err" || fail "buffer candidates failed"
 node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(j.schema!=="trich-opencode-candidates/v1")process.exit(1)' \
   "$TMP/alias-cand.json" || fail "buffer candidates JSON"
@@ -3172,7 +3172,7 @@ refuse_h() {
 }
 
 BASE_H=(ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-        --work "$WORK_H" --home "$HOME_H" --auth-path "$AUTH_H")
+        --cwd "$WORK_H" --home "$HOME_H" --auth-path "$AUTH_H")
 # Selected privacy wall: only known Trich candidates; no arbitrary host paths.
 refuse_h sel-home "${BASE_H[@]}" --selected '["/home/matt"]' --json
 grep -Eqi 'known trich candidate|overlaps|refusing' "$TMP/h-sel-home.err" || fail "selected unknown message"
@@ -3188,7 +3188,7 @@ grep -qi 'known trich candidate\|overlaps' "$TMP/h-sel-unknown.err" || fail "sel
 
 # Colon, control/NUL, root, traversal refusals across fields/inputs.
 refuse_h colon-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$TMP/work:bad" --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$TMP/work:bad" --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -q "':'" "$TMP/h-colon-work.err" || fail "colon work message"
 refuse_h colon-wt "${BASE_H[@]}" --worktree-dir "$TMP/wt:bad" --json
 grep -q "':'" "$TMP/h-colon-wt.err" || fail "colon worktree message"
@@ -3197,7 +3197,7 @@ grep -q "':'" "$TMP/h-colon-data.err" || fail "colon data message"
 refuse_h colon-auth "${BASE_H[@]}" --auth-path "$TMP/auth:bad" --json
 grep -q "':'" "$TMP/h-colon-auth.err" || fail "colon auth message"
 refuse_h colon-home ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$WORK_H" --home "$TMP/home:bad" --auth-path "$AUTH_H" --json
+  --cwd "$WORK_H" --home "$TMP/home:bad" --auth-path "$AUTH_H" --json
 grep -q "':'" "$TMP/h-colon-home.err" || fail "colon home message"
 refuse_h colon-extra "${BASE_H[@]}" --extra "[\"$TMP/extra:bad\"]" --json
 grep -q "':'" "$TMP/h-colon-extra.err" || fail "colon extra message"
@@ -3205,12 +3205,12 @@ refuse_h colon-selected "${BASE_H[@]}" --extra "[\"$EXTRA_H\"]" \
   --selected "[\"$TMP/extra:bad\"]" --json
 grep -q "':'" "$TMP/h-colon-selected.err" || fail "colon selected message"
 refuse_h control-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$CONTROL_PATH" --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$CONTROL_PATH" --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -qi 'control' "$TMP/h-control-work.err" || fail "control work message"
 refuse_h control-extra "${BASE_H[@]}" --extra-json "$CONTROL_EXTRA_JSON" --json
 grep -qi 'control' "$TMP/h-control-extra.err" || fail "control extra message"
 refuse_h root-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work / --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd / --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -qi 'root' "$TMP/h-root-work.err" || fail "root work message"
 refuse_h root-wt "${BASE_H[@]}" --worktree-dir / --json
 grep -qi 'root' "$TMP/h-root-wt.err" || fail "root worktree message"
@@ -3219,14 +3219,14 @@ grep -qi 'root' "$TMP/h-root-data.err" || fail "root data message"
 refuse_h root-auth "${BASE_H[@]}" --auth-path / --json
 grep -qi 'root' "$TMP/h-root-auth.err" || fail "root auth message"
 refuse_h root-home ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$WORK_H" --home / --auth-path "$AUTH_H" --json
+  --cwd "$WORK_H" --home / --auth-path "$AUTH_H" --json
 grep -qi 'root' "$TMP/h-root-home.err" || fail "root home message"
 refuse_h root-extra "${BASE_H[@]}" --extra '["/"]' --json
 grep -qi 'root' "$TMP/h-root-extra.err" || fail "root extra message"
 refuse_h root-selected "${BASE_H[@]}" --extra "[\"$EXTRA_H\"]" --selected '["/"]' --json
 grep -qi 'root' "$TMP/h-root-selected.err" || fail "root selected message"
 refuse_h trav-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$WORK_H/../work" --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$WORK_H/../work" --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -q '\.\.' "$TMP/h-trav-work.err" || fail "traversal work message"
 refuse_h trav-wt "${BASE_H[@]}" --worktree-dir "$TMP/../wt" --json
 grep -q '\.\.' "$TMP/h-trav-wt.err" || fail "traversal worktree message"
@@ -3242,7 +3242,7 @@ grep -q '\.\.' "$TMP/h-trav-selected.err" || fail "traversal selected message"
 
 # Symlink source and parent refusals.
 refuse_h sym-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$LINK_DIR_H" --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$LINK_DIR_H" --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -qi 'symlink' "$TMP/h-sym-work.err" || fail "symlink work message"
 refuse_h sym-wt "${BASE_H[@]}" --worktree-dir "$LINK_DIR_H/wt" --json
 grep -qi 'symlink' "$TMP/h-sym-wt.err" || fail "symlink worktree parent message"
@@ -3253,7 +3253,7 @@ grep -qi 'symlink' "$TMP/h-sym-auth.err" || fail "symlink auth message"
 refuse_h sym-auth-parent "${BASE_H[@]}" --auth-path "$LINK_PARENT_H/auth.json" --json
 grep -qi 'symlink' "$TMP/h-sym-auth-parent.err" || fail "symlink auth parent message"
 refuse_h sym-home ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$WORK_H" --home "$LINK_HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$WORK_H" --home "$LINK_HOME_H" --auth-path "$AUTH_H" --json
 grep -qi 'symlink' "$TMP/h-sym-home.err" || fail "symlink home message"
 refuse_h sym-extra "${BASE_H[@]}" --extra "[\"$LINK_DIR_H\"]" --json
 grep -qi 'symlink' "$TMP/h-sym-extra.err" || fail "symlink extra message"
@@ -3263,7 +3263,7 @@ grep -qi 'symlink' "$TMP/h-sym-selected.err" || fail "symlink selected message"
 
 # Existing path type mismatches refused.
 refuse_h type-work ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-  --work "$TMP/hard-work-file" --home "$HOME_H" --auth-path "$AUTH_H" --json
+  --cwd "$TMP/hard-work-file" --home "$HOME_H" --auth-path "$AUTH_H" --json
 grep -qi 'not a directory' "$TMP/h-type-work.err" || fail "work file type message"
 refuse_h type-data "${BASE_H[@]}" --data-dir "$TMP/hard-data-file" --json
 grep -qi 'not a directory' "$TMP/h-type-data.err" || fail "data file type message"
@@ -3287,7 +3287,7 @@ grep -qi 'overlap\|duplicate' "$TMP/h-overlap-wt.err" || fail "overlap worktree 
 #   --data-dir "$TMP/ov-wt/data" --json
 # grep -qi 'overlap\|duplicate' "$TMP/h-overlap-wt-data.err" || fail "overlap worktree/data message"
 # nested worktree root allowed: refuse_h overlap-worktree-root ensure --buffer-id buf-hard --workspace-id ws-hard --runtime "$RT_H" \
-#   --work "$TMP/ov-root/work" --worktree-dir "$TMP/ov-root" \
+#   --cwd "$TMP/ov-root/work" --worktree-dir "$TMP/ov-root" \
 #   --home "$HOME_H" --auth-path "$AUTH_H" --json
 # grep -qi 'overlap\|duplicate' "$TMP/h-overlap-worktree-root.err" || fail "overlap worktree root message"
 
@@ -3349,7 +3349,7 @@ pass "hardening selected allowlist + colon/control/root/traversal/symlink/overla
 
 # Disabled extra candidates (value:0) are never mounted; stale symlink or non-dir
 # paths in code.mounts.extra must not block candidates or Code container startup.
-FAKE_RUNTIME_STATE_DIR="$STATE_H" "$LAUNCHER" candidates --work "$WORK_H" --home "$HOME_H" \
+FAKE_RUNTIME_STATE_DIR="$STATE_H" "$LAUNCHER" candidates --cwd "$WORK_H" --home "$HOME_H" \
   --extra "[{\"path\":\"$LINK_DIR_H\",\"value\":0},{\"path\":\"$TMP/hard-extra-file\",\"value\":0}]" --json \
   >"$TMP/h-disabled-extra.json" 2>"$TMP/h-disabled-extra.err" \
   || { cat "$TMP/h-disabled-extra.json" "$TMP/h-disabled-extra.err" >&2; fail "disabled symlink extra candidates failed"; }
@@ -3361,7 +3361,7 @@ const paths = (j.candidates || []).map(c => c.path)
 if (paths.includes(link) || paths.includes(file)) process.exit(1)
 EOF
 FAKE_RUNTIME_STATE_DIR="$STATE_H" "$LAUNCHER" ensure --buffer-id buf-disabled-extra \
-  --workspace-id ws-disabled-extra --runtime "$RT_H" --work "$WORK_H" \
+  --workspace-id ws-disabled-extra --runtime "$RT_H" --cwd "$WORK_H" \
   --home "$HOME_H" --auth-path "$AUTH_H" \
   --extra "[{\"path\":\"$LINK_DIR_H\",\"value\":0}]" --json \
   >"$TMP/h-disabled-extra-ensure.json" 2>"$TMP/h-disabled-extra-ensure.err" \
@@ -3408,7 +3408,7 @@ for spec in "w755:$WT_755:755" "w775:$WT_775:775" "w700:$WT_700:700"; do
   wt=${rest%%:*}
   mode=${rest##*:}
   FAKE_RUNTIME_STATE_DIR="$STATE_W" "$LAUNCHER" ensure --buffer-id "buf-$id" \
-    --workspace-id "ws-$id" --runtime "$RT_W" --work "$WORK_W" \
+    --workspace-id "ws-$id" --runtime "$RT_W" --cwd "$WORK_W" \
     --worktree-dir "$wt" --auth-path "$AUTH_W" --home "$HOME_W" --json \
     >"$TMP/wt-$id.json" 2>"$TMP/wt-$id.err" \
     || { cat "$TMP/wt-$id.err" >&2; fail "worktree mode $mode ensure failed"; }
@@ -3422,7 +3422,7 @@ if (!c || !c.volumes.includes(wt + ':' + wt)) process.exit(1)
 EOF
 done
 FAKE_RUNTIME_STATE_DIR="$STATE_W" "$LAUNCHER" ensure --buffer-id buf-wnew \
-  --workspace-id ws-wnew --runtime "$RT_W" --work "$WORK_W" \
+  --workspace-id ws-wnew --runtime "$RT_W" --cwd "$WORK_W" \
   --worktree-dir "$WT_NEW" --auth-path "$AUTH_W" --home "$HOME_W" --json \
   >"$TMP/wt-wnew.json" 2>"$TMP/wt-wnew.err" \
   || { cat "$TMP/wt-wnew.err" >&2; fail "new worktree root ensure failed"; }
@@ -3449,7 +3449,7 @@ CONTAINERS_W_BEFORE=$(node -e 'console.log(Object.keys(JSON.parse(require("fs").
 RUNS_W_BEFORE=$(node -e 'const fs=require("fs");const l=fs.readFileSync(process.argv[1],"utf8").trim().split("\n").filter(Boolean).map(JSON.parse);console.log(l.filter(c=>c.argv[0]==="run").length)' "$STATE_W/calls.jsonl")
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_W" "$LAUNCHER" ensure --buffer-id buf-wlink \
-  --workspace-id ws-wlink --runtime "$RT_W" --work "$WORK_W" \
+  --workspace-id ws-wlink --runtime "$RT_W" --cwd "$WORK_W" \
   --worktree-dir "$WT_LINK" --auth-path "$AUTH_W" --home "$HOME_W" --json \
   >"$TMP/wt-link.out" 2>"$TMP/wt-link.err"
 rc=$?
@@ -3458,7 +3458,7 @@ set -e
 grep -qi 'symlink' "$TMP/wt-link.err" || fail "symlink worktree root message"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_W" "$LAUNCHER" ensure --buffer-id buf-w777 \
-  --workspace-id ws-w777 --runtime "$RT_W" --work "$WORK_W" \
+  --workspace-id ws-w777 --runtime "$RT_W" --cwd "$WORK_W" \
   --worktree-dir "$WT_777" --auth-path "$AUTH_W" --home "$HOME_W" --json \
   >"$TMP/wt-777.out" 2>"$TMP/wt-777.err"
 rc=$?
@@ -3467,7 +3467,7 @@ set -e
 grep -qi 'permission' "$TMP/wt-777.err" || fail "world-writable worktree root message"
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_W" "$LAUNCHER" ensure --buffer-id buf-wfile \
-  --workspace-id ws-wfile --runtime "$RT_W" --work "$WORK_W" \
+  --workspace-id ws-wfile --runtime "$RT_W" --cwd "$WORK_W" \
   --worktree-dir "$WT_FILE" --auth-path "$AUTH_W" --home "$HOME_W" --json \
   >"$TMP/wt-file.out" 2>"$TMP/wt-file.err"
 rc=$?
@@ -3497,7 +3497,7 @@ printf '{"custom":{"type":"api","key":"sk-custom-sentinel-9c1d"}}\n' >"$CUSTOM_A
 chmod 700 "$STATE_X" "$HOME_X" "$WORK_X"
 chmod 600 "$AUTH_X" "$CUSTOM_AUTH_X"
 FAKE_RUNTIME_STATE_DIR="$STATE_X" "$LAUNCHER" ensure --buffer-id buf-mix \
-  --workspace-id ws-mix --runtime "$RT_X" --work "$WORK_X" \
+  --workspace-id ws-mix --runtime "$RT_X" --cwd "$WORK_X" \
   --auth-path "$AUTH_X" --home "$HOME_X" --json \
   >"$TMP/mix-ensure.json" 2>"$TMP/mix-ensure.err" \
   || { cat "$TMP/mix-ensure.err" >&2; fail "mixed flag setup ensure failed"; }
@@ -3575,7 +3575,7 @@ EOF
 
 # Missing metadata but owned labels: single stop scans and removes owned container.
 FAKE_RUNTIME_STATE_DIR="$STATE_X" "$LAUNCHER" ensure --buffer-id buf-orph \
-  --workspace-id ws-orph --runtime "$RT_X" --work "$WORK_X" \
+  --workspace-id ws-orph --runtime "$RT_X" --cwd "$WORK_X" \
   --auth-path "$AUTH_X" --home "$HOME_X" --json \
   >"$TMP/orph-ensure.json" 2>"$TMP/orph-ensure.err" \
   || { cat "$TMP/orph-ensure.err" >&2; fail "orphan setup ensure failed"; }
@@ -3595,7 +3595,7 @@ EOF
 
 # Runtime-wide orphan container with metadata dir removed: stop-all scans owned labels.
 FAKE_RUNTIME_STATE_DIR="$STATE_X" "$LAUNCHER" ensure --buffer-id buf-od \
-  --workspace-id ws-od --runtime "$RT_X" --work "$WORK_X" \
+  --workspace-id ws-od --runtime "$RT_X" --cwd "$WORK_X" \
   --auth-path "$AUTH_X" --home "$HOME_X" --json \
   >"$TMP/od-ensure.json" 2>"$TMP/od-ensure.err" \
   || fail "orphan-dir setup ensure failed"
@@ -3614,7 +3614,7 @@ EOF
 
 # Foreign/mismatched labels with missing metadata are refused and never stopped.
 FAKE_RUNTIME_STATE_DIR="$STATE_X" "$LAUNCHER" ensure --buffer-id buf-for \
-  --workspace-id ws-for --runtime "$RT_X" --work "$WORK_X" \
+  --workspace-id ws-for --runtime "$RT_X" --cwd "$WORK_X" \
   --auth-path "$AUTH_X" --home "$HOME_X" --json \
   >"$TMP/for-ensure.json" 2>"$TMP/for-ensure.err" \
   || fail "foreign-orphan setup ensure failed"
@@ -3658,7 +3658,7 @@ chmod 700 "$STATE_XL" "$HOME_XL" "$HOME_XL/.local/share/opencode" "$WORK_XL"
 chmod 600 "$HOME_XL/.local/share/opencode/auth.json"
 HOME="$HOME_XL" FAKE_RUNTIME_STATE_DIR="$STATE_XL" FAKE_NATIVE_OUT="$TMP/xl-native" \
   "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT_XL" \
-  --work "$WORK_XL" -- --exit-after-ready >"$TMP/xl-run.out" 2>"$TMP/xl-run.err" \
+  --cwd "$WORK_XL" -- --exit-after-ready >"$TMP/xl-run.out" 2>"$TMP/xl-run.err" \
   || { cat "$TMP/xl-run.err" >&2; fail "legacy corrupt metadata setup failed"; }
 XL_NAME=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$RT_XL/opencode/server.json")
 printf '{corrupt-legacy\n' >"$RT_XL/opencode/server.json"
@@ -3690,7 +3690,7 @@ CUSTOM_SENTINEL='sk-custom-sentinel-9c1d'
 for id in c1 c2; do
   FAKE_RUNTIME_STATE_DIR="$STATE_X" FAKE_LOG_SECRET="$CUSTOM_SENTINEL" \
     "$LAUNCHER" ensure --buffer-id "buf-$id" --workspace-id "ws-$id" \
-    --runtime "$RT_X" --work "$WORK_X" --auth-path "$CUSTOM_AUTH_X" --home "$HOME_X" --json \
+    --runtime "$RT_X" --cwd "$WORK_X" --auth-path "$CUSTOM_AUTH_X" --home "$HOME_X" --json \
     >"$TMP/custom-$id.json" 2>"$TMP/custom-$id.err" \
     || { cat "$TMP/custom-$id.json" "$TMP/custom-$id.err" >&2; fail "custom auth ensure $id failed"; }
 done
@@ -3762,7 +3762,7 @@ printf '{"test":{"type":"api","key":"sk-conc-default"}}\n' >"$AUTH_C"
 chmod 700 "$STATE_C" "$HOME_C" "$WORK_CA" "$WORK_CB"
 chmod 600 "$AUTH_C"
 CONC_ARGS=(ensure --buffer-id buf-con --workspace-id ws-con --runtime "$RT_C" \
-           --work "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json)
+           --cwd "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json)
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_C" FAKE_INFO_FAILS=2 \
   "$LAUNCHER" "${CONC_ARGS[@]}" >"$TMP/conc-1.json" 2>"$TMP/conc-1.err" &
@@ -3808,9 +3808,9 @@ EOF
 # Concurrent same-buffer different-work race: one wins, loser refuses mismatch,
 # winner container/metadata never removed by the loser.
 RACE_ARGS_A=(ensure --buffer-id buf-race --workspace-id ws-race --runtime "$RT_C" \
-             --work "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json)
+             --cwd "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json)
 RACE_ARGS_B=(ensure --buffer-id buf-race --workspace-id ws-race --runtime "$RT_C" \
-             --work "$WORK_CB" --auth-path "$AUTH_C" --home "$HOME_C" --json)
+             --cwd "$WORK_CB" --auth-path "$AUTH_C" --home "$HOME_C" --json)
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_C" FAKE_INFO_FAILS=2 \
   "$LAUNCHER" "${RACE_ARGS_A[@]}" >"$TMP/race-a.json" 2>"$TMP/race-a.err" &
@@ -3852,7 +3852,7 @@ EOF
 # Failed health start cleans only its own container; other live containers survive.
 FAKE_RUNTIME_STATE_DIR="$STATE_C" TRICH_OPENCODE_HEALTH_TIMEOUT_MS=300 FAKE_INFO_FAILS=9999 \
   "$LAUNCHER" ensure --buffer-id buf-fail --workspace-id ws-fail --runtime "$RT_C" \
-  --work "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json \
+  --cwd "$WORK_CA" --auth-path "$AUTH_C" --home "$HOME_C" --json \
   >"$TMP/fail-ensure.json" 2>"$TMP/fail-ensure.err" && fail "health-failing ensure unexpectedly succeeded" || true
 node - "$STATE_C/containers.json" "$TMP/conc-1.json" "$RT_C" <<'EOF' || fail "failed ensure cleanup touched wrong state"
 const fs = require('fs')
@@ -3879,7 +3879,7 @@ printf '{"test":{"type":"api","key":"sk-mis-default"}}\n' >"$AUTH_M"
 chmod 700 "$STATE_M" "$HOME_M" "$WORK_MA" "$WORK_MB"
 chmod 600 "$AUTH_M"
 FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" ensure --buffer-id buf-abs \
-  --workspace-id ws-abs --runtime "$RT_M" --work "$WORK_MA" \
+  --workspace-id ws-abs --runtime "$RT_M" --cwd "$WORK_MA" \
   --auth-path "$AUTH_M" --home "$HOME_M" --json \
   >"$TMP/mis-abs1.json" 2>"$TMP/mis-abs1.err" \
   || { cat "$TMP/mis-abs1.err" >&2; fail "mismatch absent setup failed"; }
@@ -3887,7 +3887,7 @@ ABS_NAME=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.ar
 ABS_PW1=$(cat "$RT_M/opencode/buffers/buf-abs/password")
 set +e
 FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" ensure --buffer-id buf-abs \
-  --workspace-id ws-abs --runtime "$RT_M" --work "$WORK_MB" \
+  --workspace-id ws-abs --runtime "$RT_M" --cwd "$WORK_MB" \
   --auth-path "$AUTH_M" --home "$HOME_M" --json \
   >"$TMP/mis-live.json" 2>"$TMP/mis-live.err"
 rc=$?
@@ -3913,7 +3913,7 @@ fs.writeFileSync(f, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
 EOF
 sleep 0.2
 FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" ensure --buffer-id buf-abs \
-  --workspace-id ws-abs --runtime "$RT_M" --work "$WORK_MB" --image image-b \
+  --workspace-id ws-abs --runtime "$RT_M" --cwd "$WORK_MB" --image image-b \
   --auth-path "$AUTH_M" --home "$HOME_M" --json \
   >"$TMP/mis-abs2.json" 2>"$TMP/mis-abs2.err" \
   || { cat "$TMP/mis-abs2.json" "$TMP/mis-abs2.err" >&2; fail "absent stale mismatch did not start new"; }
@@ -3933,7 +3933,7 @@ if (!c || c.status !== 'running' || c.labels['trich.work'] !== workB || c.image 
 EOF
 # Stopped stale container with mismatched requested spec: remove stale owned, start new.
 FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" ensure --buffer-id buf-stop \
-  --workspace-id ws-stop --runtime "$RT_M" --work "$WORK_MA" \
+  --workspace-id ws-stop --runtime "$RT_M" --cwd "$WORK_MA" \
   --auth-path "$AUTH_M" --home "$HOME_M" --json \
   >"$TMP/mis-stop1.json" 2>"$TMP/mis-stop1.err" \
   || fail "stopped mismatch setup failed"
@@ -3952,7 +3952,7 @@ fs.writeFileSync(f, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
 EOF
 sleep 0.2
 FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" ensure --buffer-id buf-stop \
-  --workspace-id ws-stop --runtime "$RT_M" --work "$WORK_MB" \
+  --workspace-id ws-stop --runtime "$RT_M" --cwd "$WORK_MB" \
   --auth-path "$AUTH_M" --home "$HOME_M" --json \
   >"$TMP/mis-stop2.json" 2>"$TMP/mis-stop2.err" \
   || { cat "$TMP/mis-stop2.json" "$TMP/mis-stop2.err" >&2; fail "stopped stale mismatch did not start new"; }
@@ -3992,7 +3992,7 @@ run_limit_case() {
     set +e
     env -u TRICH_CODE_MEMORY -u TRICH_CODE_SWAP -u TRICH_CODE_PIDS \
       "$@" FAKE_RUNTIME_STATE_DIR="$d/state" FAKE_NATIVE_OUT="$d/native" \
-      "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$rt" --work "$WORK" \
+      "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$rt" --cwd "$WORK" \
       --context-id "ctx-limits-$label" -- --exit-after-ready \
       >"$d/out" 2>"$d/err"
     rc=$?
@@ -4004,7 +4004,7 @@ run_limit_case() {
     env -u TRICH_CODE_MEMORY -u TRICH_CODE_SWAP -u TRICH_CODE_PIDS \
       "$@" FAKE_RUNTIME_STATE_DIR="$d/state" \
       "$LAUNCHER" ensure --buffer-id "buf-limits-$label" --workspace-id "ws-limits-$label" \
-      --runtime "$rt" --work "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
+      --runtime "$rt" --cwd "$WORK_A" --auth-path "$AUTH_B" --home "$HOME_FAKE" --json \
       >"$d/ensure.json" 2>"$d/err"
     rc=$?
     set -e
@@ -4056,7 +4056,7 @@ if [ "$REAL_SMOKE" = "1" ] && command -v docker >/dev/null 2>&1 \
   NATIVE_REAL="$TMP/native-real"
   mkdir -p "$STATE_REAL"
   chmod 700 "$STATE_REAL"
-  FAKE_NATIVE_OUT="$NATIVE_REAL" "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT_REAL" --work "$WORK" \
+  FAKE_NATIVE_OUT="$NATIVE_REAL" "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT_REAL" --cwd "$WORK" \
     --context-id ctx-real -- --exit-after-ready >"$TMP/real.out" 2>"$TMP/real.err" \
     || { cat "$TMP/real.err" >&2; fail "real docker smoke failed"; }
   "$LAUNCHER" status --runtime "$RT_REAL" --json >"$TMP/real-status.json" \

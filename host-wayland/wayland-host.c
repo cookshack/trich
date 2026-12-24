@@ -1023,7 +1023,6 @@ static void usage(const char *argv0) {
           "  --primary-text TEXT  offer TEXT as PRIMARY selection while focused\n"
           "  --clipboard-text TEXT preseed CLIPBOARD text (fallback/headless)\n"
           "  --scenario FILE      run v0 scenario through host+core, presenting frames\n"
-          "  --work DIR           scenario workspace directory (default: temp dir)\n"
           "  --state PATH         write canonical .state after a scenario\n"
           "  --frame PATH         write canonical .frame after a scenario\n"
           "  --trace PATH         write canonical .trace after a scenario\n"
@@ -1209,8 +1208,6 @@ static int parse_args(int argc, char **argv, Options *o) {
       o->clipboard_text = argv[++i];
     else if (strcmp(argv[i], "--scenario") == 0 && i + 1 < argc)
       o->scenario_path = argv[++i];
-    else if (strcmp(argv[i], "--work") == 0 && i + 1 < argc)
-      o->work_dir = argv[++i];
     else if (strcmp(argv[i], "--state") == 0 && i + 1 < argc)
       o->state_path = argv[++i];
     else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc)
@@ -5707,8 +5704,6 @@ static int init_core(Host *h) {
     return init_service_client(h);
   slice_result_init(&res);
   if (h->opt.scenario_path) {
-    if (!h->opt.work_dir && make_temp_work(h) != 0)
-      return -1;
     h->core = slice_new(h->opt.work_dir);
     h->scenario_mode = 1;
     ok = h->core != NULL;
@@ -5787,6 +5782,10 @@ int main(int argc, char **argv) {
   if (parse_args(argc, argv, &h->opt) != 0) {
     free(h);
     return 2;
+  }
+  if (h->opt.work_dir == NULL || h->opt.work_dir[0] == '\0') {
+    if (getcwd(h->launch_cwd, sizeof(h->launch_cwd)) != NULL)
+      h->opt.work_dir = h->launch_cwd;
   }
   if (host_latency_init(h) != 0) {
     free(h);

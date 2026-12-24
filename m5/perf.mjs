@@ -17,7 +17,7 @@
 //   restore first frame <= 100 ms median, full agent reattach <= 2000 ms,
 //          usable agent context <= 2000 ms, open/edit/save <= 500 ms
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

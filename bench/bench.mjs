@@ -11,7 +11,7 @@
 // The harness never fabricates a measurement. Presets whose implementation does
 // not exist yet report `blocked` with the reason and the paths checked.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Crypto from 'node:crypto'
 import Fs from 'node:fs'
 import Os from 'node:os'

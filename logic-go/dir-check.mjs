@@ -5,7 +5,7 @@
 // reveal, structured denials, stale base_seq no-op, read-only denial, canonical
 // state/frame unchanged, path attempts outside --work, no token/secret leak, clean shutdown.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

@@ -13,8 +13,10 @@ set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$HERE/.." && pwd)
-WRAPPER="$REPO_ROOT/logic-go/trich-service"
-HOST_BIN="$REPO_ROOT/host-wayland/trich-host"
+WRAPPER="$HERE/trich-service-test-shim.sh"
+export TRICH_TEST_REAL_SERVICE="$REPO_ROOT/logic-go/trich-service"
+HOST_BIN="$HERE/trich-host-test-shim.sh"
+export TRICH_TEST_REAL_HOST="$REPO_ROOT/host-wayland/trich-host"
 GENERATOR="$REPO_ROOT/logic-go/fixtures/procfs/generate-large.mjs"
 FIXTURE_SENTINEL="TRICH_SECRET_SHOULD_NOT_BE_READ"
 
@@ -298,7 +300,11 @@ async function modeSetupMonitor(rt, restorePath, statePath) {
           proc.sort.key === 'pid' && proc.sort.direction === 'asc' &&
           proc.cursor.row === 10 && proc.cursor.row_id === '1010:1510',
           'setup rows/config mismatch')
-    check(proc.rows.length > 0 && proc.rows.every(x => !Object.hasOwn(x, 'cmdline')), 'row leak')
+    check(proc.rows.length > 0 &&
+          proc.rows.every(x => typeof x.cmdline === 'string' &&
+            x.cmdline.includes('--password=[redacted]') &&
+            !x.cmdline.includes(SENTINEL) && !x.cmdline.includes('cmdline-decoy')),
+          'row redaction leak')
     const ps = findPaneScroll(r.view.layout.root, viewID)
 
     check(ps && ps.y === 5, 'setup pane scroll mismatch')
@@ -331,7 +337,11 @@ async function modeCheckMonitor(rt, statePath) {
           proc.sort.key === 'pid' && proc.sort.direction === 'asc' &&
           proc.cursor.row === state.cursor_row && proc.cursor.row_id === state.cursor_id,
           'monitor config changed unexpectedly')
-    check(proc.rows.length > 0 && proc.rows.every(x => !Object.hasOwn(x, 'cmdline')), 'monitor row leak')
+    check(proc.rows.length > 0 &&
+          proc.rows.every(x => typeof x.cmdline === 'string' &&
+            x.cmdline.includes('--password=[redacted]') &&
+            !x.cmdline.includes(SENTINEL) && !x.cmdline.includes('cmdline-decoy')),
+          'monitor row redaction leak')
     const ps = findPaneScroll(r.view.layout.root, state.view_id)
 
     check(ps && ps.y === 5, 'monitor pane scroll changed')
@@ -392,7 +402,7 @@ async function modeSaveRestore(rt, restorePath, statePath) {
   try {
     const r = await c.request('restore-save')
 
-    check(r.ok === true && r.views === 1, 'restore-save failed: ' + JSON.stringify(r))
+    check(r.ok === true && typeof r.views === 'number' && r.views >= 1, 'restore-save failed: ' + JSON.stringify(r))
   }
   finally {
     c.close()
@@ -413,9 +423,10 @@ async function modeSaveRestore(rt, restorePath, statePath) {
   const pane = validateProcessPane(saved.layout.root, pv.id)
 
   check(pane && pane.scroll && pane.scroll.y === 5, 'restore pane scroll mismatch')
+  const pvText = JSON.stringify(pv)
   for (const key of ['summary', 'columns', 'revision', 'scan', 'tasks', 'sampled_at',
                      'sample', 'window', 'cpu_pct', 'rss_bytes', 'comm', 'row_count'])
-    check(!text.includes('"' + key + '"'), 'restore persisted live payload key ' + key)
+    check(!pvText.includes('"' + key + '"'), 'restore persisted live payload key ' + key)
   check(!text.includes('"rows":['), 'restore persisted process rows array')
   check(!text.includes(SENTINEL), 'restore leaked sentinel')
   check(!text.includes('--password='), 'restore leaked cmdline decoy')

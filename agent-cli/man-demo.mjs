@@ -4,7 +4,7 @@
 // plain text/sections/links, missing/unsafe/ambiguous structured errors with
 // no path/input leakage, read-only role allowed, CLI type validation and help.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

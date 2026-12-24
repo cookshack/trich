@@ -13,9 +13,9 @@ export TRICH_HOST_TEST_FAST_STEPS="${TRICH_HOST_TEST_FAST_STEPS:-1}"
 cd "$(dirname "$0")"
 SCRIPT_DIR=$(pwd)
 ROOT=${ROOT:-$(cd .. && pwd)}
-BIN=${BIN:-./trich-host}
-GO_WRAPPER=${GO_WRAPPER:-$ROOT/logic-go/trich-service}
-AGENT_CLI=${AGENT_CLI:-$ROOT/agent-cli/agent-cli.mjs}
+BIN=${BIN:-$SCRIPT_DIR/tests/host-shim.sh}
+GO_WRAPPER=${GO_WRAPPER:-$SCRIPT_DIR/tests/go-shim.sh}
+AGENT_CLI=${AGENT_CLI:-$SCRIPT_DIR/tests/agent-shim.mjs}
 
 if [ ! -x "$BIN" ]; then
   make

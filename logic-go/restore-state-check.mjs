@@ -8,7 +8,7 @@
 // malformed/escape rejection, no secret/token leaks, and unchanged canonical
 // .state/.frame. Stdlib Node only; accepts the service binary path.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import { deepStrictEqual } from 'node:assert/strict'
 import Fs from 'node:fs'
 import Net from 'node:net'

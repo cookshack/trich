@@ -18,7 +18,7 @@
 // - canonical state/frame/trace parity vs the C baseline on existing fixtures;
 // - socket token non-leak through responses/events/restore/logs.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

@@ -12,7 +12,7 @@
 // check.mjs; this script prints an honest report of what was exercised on the
 // real server.
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Path from 'node:path'
 import Process from 'node:process'

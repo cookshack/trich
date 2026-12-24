@@ -7,7 +7,7 @@
 // subscriptions/coalescing, nonblocking slow subscriber, disconnect survival,
 // explicit quit/SIGTERM cleanup, token never in logs/contracts/responses.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

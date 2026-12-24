@@ -123,7 +123,6 @@ type launcherServiceExplicit struct {
 type parsedArgs struct {
 	cmd           string
 	runtime       *string
-	work          *string
 	profile       string
 	profileDir    *string
 	open          string
@@ -173,7 +172,7 @@ type launcherConfig struct {
 	mountsText      *string
 	profileConfig   string
 	profileText     *string
-	work            string
+	launchDir       string
 	profile         string
 	profileDir      *string
 	open            string
@@ -269,7 +268,6 @@ status options:
 launcher options:
   --runtime DIR          runtime state dir (default: __DEFAULT_RUNTIME__)
   --runtime-dir DIR      alias for --runtime
-  --work DIR             launch cwd seed for the first Dir buffer (default: current directory; startup only)
   --profile NAME         profile name matching ^[A-Z][a-z]+$ (default: __PROFILE_DEFAULT__);
                          selects saved window state, zoom, code.mounts.extra
                          mounts, and declarative init.json/init.mjs config from
@@ -808,15 +806,6 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 			i++
 			continue
 		}
-		if arg == "--work" {
-			raw, err := need(i, arg)
-			if err != nil {
-				return nil, err
-			}
-			opts.work = strPtr(raw)
-			i++
-			continue
-		}
 		if arg == "--profile" || strings.HasPrefix(arg, "--profile=") {
 			var raw string
 			if arg == "--profile" {
@@ -1179,11 +1168,9 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 	if opts.runtime != nil {
 		runtimePath = absClean(*opts.runtime)
 	}
-	workPath := absClean(".")
-	if opts.work != nil {
-		workPath = absClean(*opts.work)
-	} else if cwd, err := os.Getwd(); err == nil {
-		workPath = cwd
+	launchPath := absClean(".")
+	if cwd, err := os.Getwd(); err == nil {
+		launchPath = absClean(cwd)
 	}
 	cfg := &launcherConfig{
 		cmd: opts.cmd, runtime: runtimePath,
@@ -1196,7 +1183,7 @@ func resolveLauncherConfig(opts *parsedArgs, env map[string]string, exe string) 
 		hostLog:        filepath.Join(runtimePath, "host.log"),
 		mountsExtra:    filepath.Join(runtimePath, MountsExtraFile),
 		profileConfig:  filepath.Join(runtimePath, ProfileConfigFile),
-		work:           workPath,
+		launchDir:      launchPath,
 		profile:        opts.profile,
 		open:           opts.open,
 		noBuild:        opts.noBuild,

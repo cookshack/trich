@@ -19,7 +19,7 @@ import (
 // Descriptor-based filesystem helpers for the service file operations.
 //
 // A confinedRoot (the name is retained for compatibility) opens a base
-// directory (normally --work) and walks user-supplied paths with openat,
+// directory (the launch cwd) and walks user-supplied paths with openat,
 // resolving absolute paths, `..` and symlinks with normal OS semantics.
 // Access is controlled by OS permissions, filesystem mounts and container
 // mount selection (D25), not by an app-level workspace allow-list. Mutating

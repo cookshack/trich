@@ -1527,7 +1527,7 @@ func pathInsideRoot(baseRoot, target string) bool {
 }
 
 // dirConfine resolves a workspace-relative path and verifies that both its
-// parent chain and (when it exists) the target itself stay inside --work after
+// parent chain and (when it exists) the target itself stay inside the launch cwd after
 // symlink resolution. It returns exists=false for a missing target when its
 // parent is a confined directory.
 func (s *contextService) dirConfine(relNorm string) (string, bool, error) {
@@ -3013,7 +3013,7 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 	case "up":
 		parent, hasParent := s.dirParentTarget(d)
 		if hasParent == false && (d.Path == "." || d.Path == "") {
-			// --work is the default/base directory, not a navigation boundary:
+			// launch cwd is the default/base directory, not a navigation boundary:
 			// up from the base attempts the OS parent directory.
 			parent, hasParent = "..", true
 		}

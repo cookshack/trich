@@ -9,7 +9,7 @@
 // keep valid marks through restore, stay disabled at interval 0, and keep the
 // socket token/secret out of output with clean shutdown.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

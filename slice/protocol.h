@@ -6,8 +6,8 @@
 #ifndef TRICH_SLICE_PROTOCOL_H
 #define TRICH_SLICE_PROTOCOL_H
 
-/* Run until stdin EOF. work_arg is the workspace root; NULL creates a
- * temporary workspace removed on exit (same behaviour as scenario mode).
+/* Run until stdin EOF using work_arg when set for internal legacy fixtures,
+ * otherwise the process current directory as the workspace.
  * Returns process exit status (0 on clean EOF, 2 on setup failure). */
 int slice_protocol_run(const char *work_arg);
 

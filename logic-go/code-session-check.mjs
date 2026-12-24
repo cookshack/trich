@@ -7,7 +7,7 @@
 // canonical state/frame stability, restore-save refs, Basic/Bearer auth
 // forwarding, adapter failure handling, and secret non-leak.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

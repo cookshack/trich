@@ -9,7 +9,7 @@
 // restore-save/reload with async reattach, read-only denial/no mutation, and
 // canonical .state/.frame stability.
 
-import { spawn } from 'node:child_process'
+import { spawn } from '../logic-go/test-spawn.mjs'
 import { deepStrictEqual } from 'node:assert/strict'
 import Fs from 'node:fs'
 import Net from 'node:net'

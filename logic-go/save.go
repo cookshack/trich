@@ -132,7 +132,7 @@ func resolveFollowPathAllowMissing(abs string) (string, error) {
 }
 
 // resolveSaveTarget resolves the save target with normal OS symlink semantics
-// (absolute paths, `..`, and symlinks outside --work are followed). Missing
+// (absolute paths, `..`, and symlinks outside the launch cwd are followed). Missing
 // intermediate directories are created as the historical core save path did
 // (0777 subject to umask). The final component is re-opened without following
 // a symlink so a swap race is detected rather than written through.

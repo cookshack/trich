@@ -1,1 +1,1 @@
-["/opt/logic-go/trich-service","--service","socket","--runtime-dir","/home/person/ATTRIB_PATH_SENTINEL/work-rt","--context-id","ctx-work","--work","/home/person/ATTRIB_PATH_SENTINEL/work2"]
+["/opt/logic-go/trich-service","--service","socket","--runtime-dir","/home/person/ATTRIB_PATH_SENTINEL/work-rt","--context-id","ctx-work"]

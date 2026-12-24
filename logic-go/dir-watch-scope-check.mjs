@@ -6,7 +6,7 @@
 // marks/selection survive; status matches live attached listings; disabled
 // interval 0 stays quiet; clean stdio quit and socket SIGTERM; no token leak.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

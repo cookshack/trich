@@ -63,7 +63,7 @@ func prepareGoProfileConfigForParity(t *testing.T, home, xdg, prof string) strin
 		hostLog: filepath.Join(base, "rt", "host.log"), restoreFile: filepath.Join(base, "rt", "restore.json"),
 		mountsExtra:   filepath.Join(base, "rt", MountsExtraFile),
 		profileConfig: filepath.Join(base, "rt", ProfileConfigFile),
-		work:          base, lines: 80, repoRoot: base, root: base,
+		launchDir:          base, lines: 80, repoRoot: base, root: base,
 	}
 	var stderr bytes.Buffer
 	lp, err := loadLaunchProfileState(cfg, &stderr)

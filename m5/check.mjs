@@ -24,7 +24,7 @@
 //      present (or --with-workflow); otherwise SKIPPED with a note. --skip-
 //      workflow always skips.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

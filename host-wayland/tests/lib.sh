@@ -14,12 +14,15 @@ LIB_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT_DIR=$(CDPATH= cd -- "$LIB_DIR/.." && pwd)
 cd "$SCRIPT_DIR"
 ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
-BIN=./trich-host
-GO_WRAPPER="$ROOT/logic-go/trich-service"
-AGENT_CLI="$ROOT/agent-cli/agent-cli.mjs"
+REAL_HOST="$SCRIPT_DIR/trich-host"
+export TRICH_TEST_REAL_HOST="$REAL_HOST"
+export TRICH_TEST_REAL_SERVICE="$ROOT/logic-go/trich-service"
+BIN="$SCRIPT_DIR/tests/host-shim.sh"
+GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
 OPEN_SCN="$ROOT/scenarios/open-edit-save.scn"
 
-if [ ! -x "$BIN" ]; then
+if [ ! -x "$REAL_HOST" ]; then
   make
 fi
 

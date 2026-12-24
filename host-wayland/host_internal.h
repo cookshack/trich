@@ -1634,6 +1634,7 @@ typedef struct {
 
 struct Host {
   Options opt;
+  char launch_cwd[4096];
   Timings tm;
   HostLatency *latency;
   HostProfile profile;

@@ -8,7 +8,7 @@
 // hidden changes when enabled, restore save/load/validation roundtrip, role/
 // stale/no-seq/no-mutation behavior, and token/secret non-leak. Node stdlib only.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

@@ -5,7 +5,7 @@
 // symbol (filters/limit/truncation/no query echo), symbol-cancel, structured
 // JSON candidates/provenance, CLI validation, and read-only role denial.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

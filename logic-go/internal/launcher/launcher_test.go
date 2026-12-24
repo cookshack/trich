@@ -26,7 +26,7 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 		t.Fatalf("version: %v %+v", err, o)
 	}
 	// Defaults.
-	o, err := parseArgs([]string{"--runtime", "/tmp/r", "--work", "/tmp/w", "--profile", "Work",
+	o, err := parseArgs([]string{"--runtime", "/tmp/r", "--profile", "Work",
 		"--profile-dir=/tmp/p", "--open", "top", "--no-build", "--no-restore", "--no-restore-save", "--exit-after-ready",
 		"--theme", "light", "--size", "18", "--width", "640", "--height", "240", "--file-watch-interval", "0",
 		"--proc-root", "/tmp/proc", "--proc-tick-ms", "750",
@@ -37,7 +37,7 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("full parse: %v", err)
 	}
-	if o.cmd != "launch" || *o.runtime != "/tmp/r" || *o.work != "/tmp/w" || o.profile != "Work" ||
+	if o.cmd != "launch" || *o.runtime != "/tmp/r" || o.profile != "Work" ||
 		*o.profileDir != "/tmp/p" || o.open != "top" || !o.noBuild || !o.noRestore || !o.noRestoreSave || !o.legacyView ||
 		len(o.hostArgs) == 0 || !hasHostArg(o.hostArgs, "--exit-after-ready") ||
 		!hasHostArg(o.hostArgs, "--clipboard-text") || *o.service.fileWatchIntervalMs != 0 ||
@@ -101,7 +101,7 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 		{[]string{"--role=edit"}, env, 2, "launcher fixes service role"},
 		{[]string{"--unknown"}, env, 2, "unknown option: --unknown"},
 		{[]string{"file.txt"}, env, 2, "unexpected argument"},
-		{[]string{"--work"}, env, 2, "missing value for --work"},
+		{[]string{"--work"}, env, 2, "unknown option: --work"},
 		{[]string{"--opencode-supervisor", "--bad"}, env, 2, "missing value for --opencode-supervisor"},
 		{[]string{"--clipboard-text", strings.Repeat("x", ClipboardTextMaxBytes+1)}, env, 2, "too large"},
 	}
@@ -531,7 +531,7 @@ func TestServiceFreshnessAndPreflight(t *testing.T) {
 
 func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 	cfg := &launcherConfig{
-		runtime: "/tmp/rt", work: "/tmp/work", restoreFile: "/tmp/rt/restore.json",
+		runtime: "/tmp/rt", launchDir: "/tmp/work", restoreFile: "/tmp/rt/restore.json",
 		profileConfig: "/tmp/rt/profile-config.json", socket: "/tmp/rt/context.sock",
 		tokenFile: "/tmp/rt/token", hostTokenFile: "/tmp/rt/host-token",
 		mountsExtra: "/tmp/rt/opencode-mounts-extra.json",
@@ -553,7 +553,7 @@ func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 	cfg.profileText = strPtr("{}")
 	args := serviceArgs(cfg)
 	want := []string{
-		"--service", "socket", "--runtime-dir", "/tmp/rt", "--work", "/tmp/work",
+		"--service", "socket", "--runtime-dir", "/tmp/rt",
 		"--role", "command", "--context-id", "ctx", "--restore-file", "/tmp/rt/restore.json",
 		"--opencode-fixture", "/tmp/fx.jsonl", "--opencode-url", "http://127.0.0.1:9",
 		"--opencode-token-env", "TOKEN_ENV", "--opencode-supervisor", "/tmp/sup",
@@ -591,7 +591,7 @@ func TestServiceArgsHostArgsAndStaleness(t *testing.T) {
 	for _, needle := range []string{
 		"--socket /tmp/rt/context.sock", "--token-file /tmp/rt/token",
 		"--host-token-file /tmp/rt/host-token", "--role edit",
-		"--profile-config /tmp/rt/profile-config.json", "--work /tmp/work",
+		"--profile-config /tmp/rt/profile-config.json",
 		"--width 560", "--height 280", "--size 22", "--windowed-view", "--maximized",
 		"--window-state-file /tmp/rt/window-state.1.json",
 	} {
@@ -779,7 +779,7 @@ func TestProfileStateProfileConfigAndBridgeIsolation(t *testing.T) {
 		hostLog: filepath.Join(base, "rt", "host.log"), restoreFile: filepath.Join(base, "rt", "restore.json"),
 		mountsExtra:   filepath.Join(base, "rt", MountsExtraFile),
 		profileConfig: filepath.Join(base, "rt", ProfileConfigFile),
-		work:          work, profile: "Work", profileDir: &profDir, env: env,
+		launchDir:          work, profile: "Work", profileDir: &profDir, env: env,
 		lines: 80, repoRoot: base, root: base,
 	}
 	// Global store + profile store via trich-profile-equivalent Go store.
@@ -1544,7 +1544,7 @@ func TestSignalVerificationStopCleanupAndHook(t *testing.T) {
 		t.Skip("no python3")
 	}
 	fakeExe := filepath.Join(base, "trich-service")
-	cmd := exec.Command(py, "-c", "import time; time.sleep(300)", "--service", "socket", "--runtime-dir", rt, "--work", base)
+	cmd := exec.Command(py, "-c", "import time; time.sleep(300)", "--service", "socket", "--runtime-dir", rt)
 	cmd.Args[0] = fakeExe
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -1651,7 +1651,7 @@ func TestDefaultSupervisorResolutionAndServiceArgs(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &launcherConfig{
-		runtime: filepath.Join(root, "rt"), work: filepath.Join(root, "work"),
+		runtime: filepath.Join(root, "rt"), launchDir: filepath.Join(root, "work"),
 		restoreFile:   filepath.Join(root, "rt", "restore.json"),
 		profileConfig: filepath.Join(root, "rt", "profile-config.json"),
 		repoRoot:      repoRoot, env: map[string]string{},

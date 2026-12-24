@@ -17,11 +17,13 @@ MOUNTS_BIN="$HERE/trich-mounts"
 MOUNTS_MJS="$HERE/trich-mounts.mjs"
 OPENCODE_BIN="$HERE/trich-opencode"
 OPENCODE_MJS="$HERE/trich-opencode.mjs"
-LAUNCHER="$HERE/trich"
-SERVICE_WRAPPER="$REPO_ROOT/logic-go/trich-service"
+LAUNCHER="$HERE/trich-test-shim.sh"
+SERVICE_WRAPPER="$HERE/trich-service-test-shim.sh"
+export TRICH_TEST_REAL_SERVICE="$REPO_ROOT/logic-go/trich-service"
 AGENT_CLI="$REPO_ROOT/agent-cli/agent-cli.mjs"
 HOST_DIR="$REPO_ROOT/host-wayland"
-HOST_BIN="$HOST_DIR/trich-host"
+HOST_BIN="$HERE/trich-host-test-shim.sh"
+export TRICH_TEST_REAL_HOST="$HOST_DIR/trich-host"
 
 cd "$ROOT"
 
@@ -132,7 +134,7 @@ node --check "$PROFILE_INIT_MJS"
 node --check "$PROFILE_MJS"
 node --check "$MOUNTS_MJS"
 node --check "$OPENCODE_MJS"
-sh -n "$LAUNCHER"
+bash -n "$LAUNCHER"
 node --check "$AGENT_CLI"
 bash -n "$PROFILE_CONFIG"
 bash -n "$PROFILE_BIN"
@@ -506,14 +508,14 @@ H_REAL=$(cd "$H" && pwd -P)
 WORK_REAL=$(cd "$WORK" && pwd -P)
 
 env -u TRICH_MOUNTS_EXTRA -u TRICH_OPENCODE_PASSWORD -u TRICH_OPENCODE_AUTH \
-  "$OPENCODE_BIN" candidates --work "$WORK_REAL" --home "$H_REAL" \
+  "$OPENCODE_BIN" candidates --cwd "$WORK_REAL" --home "$H_REAL" \
   --extra-json "$MOUNTS_FILE" --json >"$TMP/opencode-candidates.json" 2>"$TMP/opencode-candidates.err" \
   || { cat "$TMP/opencode-candidates.err" >&2 || true; fail "trich-opencode candidates failed"; }
 [ ! -s "$TMP/opencode-candidates.err" ] \
   || { cat "$TMP/opencode-candidates.err" >&2; fail "trich-opencode candidates wrote stderr"; }
 
 env -u TRICH_MOUNTS_EXTRA -u TRICH_OPENCODE_PASSWORD -u TRICH_OPENCODE_AUTH \
-  "$MOUNTS_BIN" candidates --work "$WORK_REAL" --home "$H_REAL" \
+  "$MOUNTS_BIN" candidates --cwd "$WORK_REAL" --home "$H_REAL" \
   --extra-file "$MOUNTS_FILE" --json >"$TMP/mounts-candidates.json" 2>"$TMP/mounts-candidates.err" \
   || { cat "$TMP/mounts-candidates.err" >&2 || true; fail "trich-mounts candidates failed"; }
 [ ! -s "$TMP/mounts-candidates.err" ] \
@@ -603,16 +605,15 @@ SVC_TOKEN=$(tr -d '\r\n' <"$SVC_RT/token")
 
 cat >"$TMP/agent-service.jsonl" <<'EOF'
 {"id":"open-work","op":"open-dir","path":"."}
-{"id":"up-place","op":"dir","action":"up"}
-{"id":"up-stop-a","op":"dir","action":"up"}
-{"id":"up-stop-b","op":"dir","action":"up"}
 {"id":"open-sub","op":"open-dir","path":"sub"}
 {"id":"up-work","op":"dir","action":"up"}
-{"id":"up-place-b","op":"dir","action":"up"}
-{"id":"mkdir-root","op":"dir","action":"mkdir","name":"made-above-work"}
-{"id":"create-root","op":"dir","action":"create","path":"file-above-work.txt","content":"ok\n"}
+{"id":"up-place","op":"dir","action":"up"}
+{"id":"mkdir-above","op":"dir","action":"mkdir","name":"made-above-work"}
+{"id":"create-above","op":"dir","action":"create","path":"file-above-work.txt","content":"ok\n"}
 {"id":"escape-mkdir","op":"dir","action":"mkdir","path":"../escaped"}
 {"id":"escape-link-create","op":"dir","action":"create","path":"escape-link/pwn.txt","content":"owned\n"}
+{"id":"up-tmp","op":"dir","action":"up"}
+{"id":"up-open","op":"dir","action":"up"}
 {"id":"escape-abs","op":"open-dir","path":"/tmp"}
 EOF
 
@@ -626,11 +627,11 @@ env -u TRICH_AGENT_RUNTIME -u TRICH_AGENT_SOCKET -u TRICH_AGENT_TOKEN_FILE \
   >"$TMP/agent-service.out" 2>"$TMP/agent-service.err"
 AGENT_RC=$?
 set -e
-if [ "$AGENT_RC" -ne 3 ]; then
+if [ "$AGENT_RC" -ne 0 ]; then
   cat "$TMP/agent-service.out" >&2 || true
   cat "$TMP/agent-service.err" >&2 || true
   cat "$SVC_LOG" >&2 || true
-  fail "agent-cli exit $AGENT_RC != 3"
+  fail "agent-cli exit $AGENT_RC != 0"
 fi
 
 export AGENT_OUT="$TMP/agent-service.out"
@@ -657,12 +658,10 @@ const lines = Fs.readFileSync(process.env.AGENT_OUT, 'utf8')
     }
   })
 const byId = new Map(lines.map(r => [ r.id, r ]))
-const ids = [
-  'open-work', 'up-place', 'up-stop-a', 'up-stop-b',
-  'open-sub', 'up-work', 'up-place-b', 'mkdir-root', 'create-root',
-  'escape-mkdir', 'escape-link-create', 'escape-abs',
-]
-for (const id of ids)
+
+for (const id of [ 'open-work', 'open-sub', 'up-work', 'up-place', 'mkdir-above',
+                   'create-above', 'escape-mkdir', 'escape-link-create',
+                   'up-tmp', 'up-open', 'escape-abs' ])
   if (!byId.has(id))
     fail('missing response ' + id)
 
@@ -682,81 +681,63 @@ function listingOf(r, label) {
   return { view: v, listing: v.listing }
 }
 
-function hasParentRow(view) {
-  return Array.isArray(view.rows) && view.rows.some(row => row.kind === 'parent')
-}
+const place = process.env.SVC_FIXTURE_PLACE
+const outside = process.env.SVC_FIXTURE_OUTSIDE
+const tmp = process.env.SVC_FIXTURE_TMP
+const work = place + '/work'
 
 let r = ok('open-work')
-if (r.path !== '.')
+if (r.path !== work)
   fail('open-work path=' + r.path)
 let l = listingOf(r, 'open-work')
-if (l.listing.path !== '.' || l.listing.parent !== '..')
+if (l.listing.path !== work || l.listing.parent !== place)
   fail('open-work listing parent/path=' + JSON.stringify({ path: l.listing.path, parent: l.listing.parent }))
-if (!hasParentRow(l.view))
-  fail('open-work listing missing parent row at place root above work')
-
-r = ok('up-place')
-if (r.path !== '..')
-  fail('up-place path=' + r.path)
-l = listingOf(r, 'up-place')
-if (l.listing.path !== '..')
-  fail('up-place listing path=' + l.listing.path)
-if (hasParentRow(l.view))
-  fail('up-place listing still has parent row at root')
-
-for (const id of [ 'up-stop-a', 'up-stop-b' ]) {
-  r = ok(id)
-  if (r.path !== '..')
-    fail(id + ' climbed past configured root, path=' + r.path)
-  l = listingOf(r, id)
-  if (l.listing.path !== '..')
-    fail(id + ' listing changed past configured root')
-  if (hasParentRow(l.view))
-    fail(id + ' listing still has parent row at root')
-}
+if (l.view.rows.some(row => row.kind === 'parent'))
+  fail('per-buffer cwd listing unexpectedly synthesized a parent row')
 
 r = ok('open-sub')
-if (r.path !== 'sub')
+if (r.path !== work + '/sub')
   fail('open-sub path=' + r.path)
 l = listingOf(r, 'open-sub')
-if (l.listing.path !== 'sub' || l.listing.parent !== '.')
+if (l.listing.path !== work + '/sub' || l.listing.parent !== work)
   fail('open-sub listing parent/path mismatch')
 
 r = ok('up-work')
-if (r.path !== '.')
+if (r.path !== work)
   fail('up-work path=' + r.path)
-r = ok('up-place-b')
-if (r.path !== '..')
-  fail('up-place-b path=' + r.path)
+r = ok('up-place')
+if (r.path !== place)
+  fail('up-place path=' + r.path)
 
-r = ok('mkdir-root')
-if (r.action !== 'mkdir' || r.target !== '../made-above-work' || r.path !== '..')
-  fail('mkdir-root response=' + JSON.stringify({ action: r.action, target: r.target, path: r.path }))
-if (!Fs.statSync(process.env.SVC_FIXTURE_PLACE + '/made-above-work').isDirectory())
-  fail('mkdir-root did not create dir inside configured root above work')
+r = ok('mkdir-above')
+if (r.action !== 'mkdir' || r.target !== place + '/made-above-work')
+  fail('mkdir-above response=' + JSON.stringify({ action: r.action, target: r.target }))
+if (!Fs.statSync(place + '/made-above-work').isDirectory())
+  fail('mkdir-above did not create dir above cwd under normal OS semantics')
 
-r = ok('create-root')
-if (r.action !== 'create' || r.target !== '../file-above-work.txt' || r.path !== '..')
-  fail('create-root response=' + JSON.stringify({ action: r.action, target: r.target, path: r.path }))
-if (Fs.readFileSync(process.env.SVC_FIXTURE_PLACE + '/file-above-work.txt', 'utf8') !== 'ok\n')
-  fail('create-root did not write file inside configured root above work')
+r = ok('create-above')
+if (r.action !== 'create' || r.target !== place + '/file-above-work.txt')
+  fail('create-above response=' + JSON.stringify({ action: r.action, target: r.target }))
+if (Fs.readFileSync(place + '/file-above-work.txt', 'utf8') !== 'ok\n')
+  fail('create-above did not write file above cwd under normal OS semantics')
 
-function rejected(id) {
-  const rr = byId.get(id)
-  if (rr.ok !== false)
-    fail(id + ' unexpectedly succeeded')
-  if (rr.code !== 'invalid_path' && rr.code !== 'event_failed')
-    fail(id + ' code=' + rr.code)
-  return rr
-}
+ok('escape-mkdir')
+if (!Fs.statSync(tmp + '/escaped').isDirectory())
+  fail('escape-mkdir did not climb to parent directory under normal OS semantics')
+ok('escape-link-create')
+if (Fs.readFileSync(outside + '/pwn.txt', 'utf8') !== 'owned\n')
+  fail('symlink create outside cwd did not follow normal OS semantics')
 
-rejected('escape-mkdir')
-if (Fs.existsSync(process.env.SVC_FIXTURE_TMP + '/escaped'))
-  fail('escape-mkdir wrote outside configured roots')
-rejected('escape-link-create')
-if (Fs.existsSync(process.env.SVC_FIXTURE_OUTSIDE + '/pwn.txt'))
-  fail('symlink escape create wrote outside configured roots')
-rejected('escape-abs')
+r = ok('up-tmp')
+if (r.path !== tmp)
+  fail('up-tmp path=' + r.path)
+r = ok('up-open')
+if (r.path !== tmp.replace(/\/[^/]+$/, ''))
+  fail('up-open did not climb past configured roots, path=' + r.path)
+
+r = ok('escape-abs')
+if (r.path !== '/tmp')
+  fail('escape-abs path=' + r.path)
 NODE
 
 assert_no_secret "Go service config secret" "$CONFIG_SECRET" \
@@ -770,7 +751,7 @@ stop_service
 [ ! -e "$SVC_RT/context.sock" ] || fail "Go service left context.sock after stop"
 assert_no_secret "Go service shutdown token" "$SVC_TOKEN" "$SVC_LOG"
 assert_no_secret "Go service shutdown config secret" "$CONFIG_SECRET" "$SVC_LOG"
-pass "Go service place-root Dir navigation/confinement/secret+token non-leak"
+pass "Go service per-buffer cwd Dir navigation/OS-semantics-secret+token non-leak"
 
 # ---------------------------------------------------------------------------
 # 4. launcher integration under private headless Weston (optional)
@@ -832,8 +813,9 @@ if [ "$run_launcher" -eq 1 ]; then
   LA_PROF="$TMP/launcher-profile"
   mkdir -p "$LA_PROF"
   chmod 700 "$LA_PROF"
-  cp -p "$TMP/init-valid.mjs" "$LA_PROF/init.mjs"
-  chmod 600 "$LA_PROF/init.mjs"
+  "$HERE/trich-init" --profile Work --init "$TMP/init-valid.mjs"     --to-declarative "$LA_PROF/init.json" >"$TMP/la-init-convert.out" 2>"$TMP/la-init-convert.err" \
+    || { cat "$TMP/la-init-convert.err" >&2 || true; fail "declarative init conversion failed"; }
+  chmod 600 "$LA_PROF/init.json"
 
   LR1="$TMP/launcher-runtime"
   LAUNCHER_RUNTIMES+=("$LR1")
@@ -885,7 +867,7 @@ if [ "$run_launcher" -eq 1 ]; then
   assert_contains "service.argv profile-config path" "$LR1/service.argv" "$LR1/profile-config.json"
   assert_contains "host.log --profile-config" "$LR1/host.log" '--profile-config'
   assert_contains "host.log profile-config path" "$LR1/host.log" "$LR1/profile-config.json"
-  assert_contains "host.log --work" "$LR1/host.log" '--work'
+  assert_contains "host.log ready" "$LR1/host.log" 'stage ready'
   assert_contains "host.log profile config loaded" "$LR1/host.log" \
     'info profile_config loaded=1 profile=Work '
   assert_contains "host.log profile fontSize applied" "$LR1/host.log" 'font_size_applied=1'

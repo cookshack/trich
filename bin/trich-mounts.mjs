@@ -1140,7 +1140,7 @@ commands:
   args                docker -v arg tokens only
 
 options:
-  --work DIR          working directory (required; absolute or ~/)
+  --cwd DIR           working directory (required; absolute or ~/)
   --home DIR          home directory (default: $HOME)
   --data-dir DIR      private data dir (default: Electron code-data path)
   --auth-path PATH    auth mount path; never read (default: ~/.local/share/opencode/auth.json)
@@ -1193,7 +1193,7 @@ function parseArgs
       opts.json = 1
       continue
     }
-    if (arg == '--work' || arg == '--working-dir') {
+    if (arg == '--cwd') {
       opts.work = need(i, arg)
       i += 1
       continue
@@ -1635,8 +1635,8 @@ function compute
   const home = validateMountPath(homeRaw, homeLabel, baseHome)
 
   if (opts.work == null)
-    throw new CliError('missing --work DIR', 2)
-  const workingDir = validateMountPath(opts.work, '--work', home)
+    throw new CliError('missing --cwd DIR', 2)
+  const workingDir = validateMountPath(opts.work, '--cwd', home)
   const authPath = opts.authPath != null
                      ? validateMountPath(opts.authPath, '--auth-path', home)
                      : validateMountPath(home + '/.local/share/opencode/auth.json',

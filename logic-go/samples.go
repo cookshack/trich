@@ -15,7 +15,7 @@ import (
 // open as normal editable file views and every global editor command works on
 // them. Directories inside the workspace use the existing workspace-relative
 // Dir path directly. An external samples root (for example the app tree
-// samples when --work is elsewhere) is exposed through one
+// samples when the launch cwd is elsewhere) is exposed through one
 // bounded, read-only alias rooted at the canonical samples directory: only
 // regular, owned, readable files are listed (at most 64, sorted by name), and
 // every file operation resolves through the confined root so symlinks can

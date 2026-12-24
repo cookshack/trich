@@ -155,7 +155,6 @@ console.log(JSON.stringify([
   '/home/matt/src/trich/logic-go/trich-service',
   '--service', 'socket',
   '--runtime-dir', rt,
-  '--work', '/work/live-project',
   '--role', 'command',
   '--context-id', 'live-ctx',
   '--restore-file', rt + '/restore.json',
@@ -193,7 +192,6 @@ console.log(JSON.stringify([
   '/home/matt/src/trich/logic-go/trich-service',
   '--service', 'socket',
   '--runtime-dir', rt,
-  '--work', '/work/stale-project',
   '--role', 'command',
   '--context-id', 'stale-ctx',
   '--restore-file', rt + '/restore.json',
@@ -529,7 +527,7 @@ assert(live.state === 'live', 'live state: ' + live.state)
 assert(live.pid === Number(env.LIVE_PID), 'live pid mismatch')
 assert(live.pidVerified === true, 'live pid not verified')
 assert(live.pidNote === 'verified', 'live pidNote: ' + live.pidNote)
-assert(live.work === '/work/live-project', 'live work: ' + live.work)
+assert(live.work === null, 'live work: ' + live.work)
 assert(live.contextId === 'live-ctx', 'live context: ' + live.contextId)
 assert(live.adapter === 'fixture', 'live adapter: ' + live.adapter)
 assert(live.fixture === env.FIXTURE, 'live fixture: ' + live.fixture)
@@ -621,7 +619,7 @@ assert(!('auth_mount_ro' in liveBuf.server) && !('auth_mount_deny' in liveBuf.se
 const stale = byPath(env.STALE)
 assert(stale.state === 'stale', 'stale state: ' + stale.state)
 assert(stale.adapter === 'http-opencode', 'stale adapter: ' + stale.adapter)
-assert(stale.work === '/work/stale-project', 'stale work: ' + stale.work)
+assert(stale.work === null, 'stale work: ' + stale.work)
 assert(stale.contextId === 'stale-ctx', 'stale context: ' + stale.contextId)
 assert(stale.opencodeTokenEnv === 'TRICH_OPENCODE_TOKEN', 'stale token env name')
 assert(stale.opencodeUrl != null && stale.opencodeUrl.includes('redacted@127.0.0.1:4096'), 'stale URL redaction: ' + stale.opencodeUrl)
@@ -854,7 +852,7 @@ assert(!human.includes(process.env.MANAGEDSECRET), 'managed option/mount value s
 assert(!human.includes('wrong-mode-container'), 'wrong-mode metadata leaked in human')
 assert(!human.includes('wrong-dir-container'), 'wrong-dir-mode metadata leaked in human')
 assert(human.includes('state: live'), 'human missing live state')
-assert(human.includes('work: /work/live-project'), 'human missing live work')
+assert(human.includes('work: -'), 'human missing live work placeholder')
 assert(human.includes('context: live-ctx'), 'human missing live context')
 assert(human.includes('adapter: fixture'), 'human missing fixture adapter')
 assert(human.includes('opencode-url: http://redacted@127.0.0.1:4096/session'), 'human missing redacted URL')

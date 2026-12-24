@@ -12,25 +12,23 @@
 static void usage(FILE *out, const char *argv0)
 {
   fprintf(out,
-          "usage: %s run <scenario.scn> [--work DIR] [--state PATH] "
+          "usage: %s run <scenario.scn> [--state PATH] "
           "[--frame PATH] [--trace PATH]\n"
-          "       %s --protocol stdio [--work DIR]\n"
+          "       %s --protocol stdio\n"
           "       %s --help\n"
           "\n"
-          "Runs a trich v0 event scenario headlessly. Fixture files are\n"
-          "written into --work (or a temporary workspace), events feed the\n"
-          "slice core, and canonical .state/.frame/.trace files are emitted.\n"
-          "Outputs default to ./<scenario-name>.{state,frame,trace}.\n"
+          "Runs a trich v0 event scenario headlessly in the process current\n"
+          "directory; events feed the slice core, and canonical .state/.frame/.trace\n"
+          "files are emitted. Outputs default to ./<scenario-name>.{state,frame,trace}.\n"
           "\n"
           "--protocol stdio serves line-delimited JSON requests on stdin and\n"
-          "one JSON response per line on stdout until EOF. --work sets the\n"
-          "workspace root; without it a temporary workspace is removed on exit.\n",
+          "one JSON response per line on stdout until EOF using the process\n"
+          "current directory as the buffer workspace.\n",
           argv0, argv0, argv0);
 }
 
 static int protocol_main(int argc, char **argv)
 {
-  const char *work_arg = NULL;
   int i;
 
   if (argc < 3) {
@@ -44,9 +42,7 @@ static int protocol_main(int argc, char **argv)
     return 2;
   }
   for (i = 3; i < argc; i++) {
-    if (strcmp(argv[i], "--work") == 0 && i + 1 < argc)
-      work_arg = argv[++i];
-    else if (argv[i][0] == '-') {
+    if (argv[i][0] == '-') {
       fprintf(stderr, "trich-slice: unknown or incomplete option: %s\n",
               argv[i]);
       usage(stderr, argv[0]);
@@ -57,7 +53,7 @@ static int protocol_main(int argc, char **argv)
       return 2;
     }
   }
-  return slice_protocol_run(work_arg);
+  return slice_protocol_run(NULL);
 }
 
 int main(int argc, char **argv)
@@ -81,9 +77,7 @@ int main(int argc, char **argv)
   }
   opt.emit_defaults = 1;
   for (i = 2; i < argc; i++) {
-    if (strcmp(argv[i], "--work") == 0 && i + 1 < argc)
-      opt.work_arg = argv[++i];
-    else if (strcmp(argv[i], "--state") == 0 && i + 1 < argc)
+    if (strcmp(argv[i], "--state") == 0 && i + 1 < argc)
       opt.state_arg = argv[++i];
     else if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc)
       opt.frame_arg = argv[++i];

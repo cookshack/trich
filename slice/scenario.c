@@ -204,32 +204,27 @@ static void remove_tree(const char *path)
 
 int slice_work_init(const char *work_arg, char **out_work, int *out_temp)
 {
+  char *work;
+  size_t cap;
   if (work_arg != NULL) {
-    char *work = xstrdup(work_arg);
-
+    work = xstrdup(work_arg);
     mkdir_p(work);
     *out_work = work;
-    if (out_temp != NULL)
-      *out_temp = 0;
+    if (out_temp != NULL) *out_temp = 0;
     return 1;
   }
-  {
-    char tmpl[] = "/tmp/opencode/trich-slice-XXXXXX";
-    char tmpl2[] = "/tmp/trich-slice-XXXXXX";
-    char *work;
-
-    mkdir_p("/tmp/opencode");
-    if (mkdtemp(tmpl) != NULL)
-      work = xstrdup(tmpl);
-    else if (mkdtemp(tmpl2) != NULL)
-      work = xstrdup(tmpl2);
-    else
-      return 0;
-    *out_work = work;
-    if (out_temp != NULL)
-      *out_temp = 1;
-    return 1;
+  cap = 4096;
+  for (;;) {
+    work = malloc(cap);
+    if (!work) return 0;
+    if (getcwd(work, cap) != NULL) break;
+    free(work);
+    if (errno != ERANGE || cap >= (1u << 20)) return 0;
+    cap *= 2;
   }
+  *out_work = work;
+  if (out_temp != NULL) *out_temp = 0;
+  return 1;
 }
 
 void slice_work_cleanup(char *work, int temp)

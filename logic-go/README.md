@@ -732,20 +732,20 @@ warm pool and bypasses warm standbys (cold).
 ## CLI
 
 ```
-trich-service run <scenario.scn> [--work DIR] [--state PATH] [--frame PATH] [--trace PATH]
-trich-service --protocol stdio [--protocol-version 0|1] [--work DIR]
+trich-service run <scenario.scn> [--state PATH] [--frame PATH] [--trace PATH]
+trich-service --protocol stdio [--protocol-version 0|1]
               [--context-id ID] [--role ROLE] [--subscribe-queue N]
               [--token-file PATH | --token-env VAR] [--restore-file PATH] [--no-restore]
               [--opencode-reattach-delay MS] [--opencode-reattach-timeout MS]
               [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
-trich-service --service stdio [--work DIR] [--context-id ID] [--role ROLE]
+trich-service --service stdio [--context-id ID] [--role ROLE]
               [--subscribe-queue N] [--token-file PATH | --token-env VAR]
               [--restore-file PATH] [--no-restore] [--opencode-reattach-delay MS]
               [--opencode-reattach-timeout MS]
               [--proc-root PATH] [--attrib-root PATH] [--proc-tick-ms N]
               [--proc-manual-tick] [--processes-access host|socket|off]
               [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
-trich-service --service socket [--work DIR] [--runtime-dir DIR] [--socket PATH]
+trich-service --service socket [--runtime-dir DIR] [--socket PATH]
               [--token-file PATH | --token-env VAR] [--context-id ID]
               [--role ROLE] [--subscribe-queue N] [--response-queue N]
               [--restore-file PATH] [--no-restore] [--opencode-reattach-delay MS]
@@ -761,8 +761,8 @@ trich-service --version
 trich-service --help
 ```
 
-- `--work DIR` is the fixture/save workspace and is kept; without it a
-  temporary workspace is created and removed on exit (same as C).
+- The process current directory is the fixture/save workspace (there is no
+  workspace flag; saved files stay in the launch cwd).
 - Outputs default to `./<scenario-name>.{state,frame,trace}`; exit status is
   `0` pass, `1` scenario/expectation/parse failure, `2` CLI usage.
 - Legacy protocol v0 (default for `--protocol stdio`, or
@@ -979,7 +979,7 @@ non-regular path is refused, and clean exit/SIGTERM/quit removes socket, token,
 pid file, and temp runtime dir only when still the same inode.
 
 **CLI helper / activation protocol.** `node logic-go/warm-launch.mjs
---runtime-dir DIR --work DIR --context-id ID --role command [--pool-dir DIR]
+--runtime-dir DIR --context-id ID --role command [--pool-dir DIR]
 [--bin PATH]` (or `--no-warm`) prints one JSON summary line for warm or cold
 fallback; the pool control socket protocol is documented in
 [`PROTOCOL.md`](PROTOCOL.md#warm-standby-pool-m3-t4). A real host/client

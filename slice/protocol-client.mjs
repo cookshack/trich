@@ -4,7 +4,7 @@
 // `trich-slice --protocol stdio` and compare its workspace files and canonical
 // .state/.frame output byte-for-byte with direct scenario mode.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

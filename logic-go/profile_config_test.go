@@ -397,13 +397,13 @@ func TestDirProfileRootConfinementAndSymlinkEscapes(t *testing.T) {
 		t.Fatalf("file symlink open-dir response = %v", r)
 	}
 	// Reopen the place view before checking relative operations inside the
-	// configured root above --work.
+	// configured root above the launch cwd.
 	r = profileOpenDir(t, svc, ioc, "reopen-place", "..")
 	if r["ok"] != true || r["path"] != ".." {
 		t.Fatalf("reopen place failed: %v", r)
 	}
 	viewID = r["view_id"].(string)
-	// Operations inside the configured root above --work still work.
+	// Operations inside the configured root above the launch cwd still work.
 	seq := svc.seq
 	r = profileReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"create-ok","op":"dir","view":%q,"action":"mkdir","path":"newdir"}`, viewID))
 	if r["ok"] != true {

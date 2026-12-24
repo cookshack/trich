@@ -179,22 +179,22 @@ function tryMakeTemp(base, pid) {
 }
 
 // Matches scenario.c slice_work_init(): a supplied directory is created (best
-// effort) and kept; otherwise a temporary workspace is created and removed on
-// cleanup.
+// effort) and kept; otherwise the process current directory is the workspace.
 export function workInit(workArg) {
   if (workArg != null) {
     mkdirP(workArg)
     return { ok: true, work: String(workArg), temp: 0 }
   }
-  mkdirP('/tmp/opencode')
-  const pid = os.getpid()
-  let work = tryMakeTemp('/tmp/opencode', pid)
-
-  if (work == null)
-    work = tryMakeTemp('/tmp', pid)
-  if (work == null)
-    return { ok: false, errno: 13 }
-  return { ok: true, work: work, temp: 1 }
+  let cwd = null
+  try {
+    cwd = os.getcwd()
+  }
+  catch (e) {
+    cwd = null
+  }
+  if (cwd == null || cwd.length == 0)
+    return { ok: false, errno: 2 }
+  return { ok: true, work: String(cwd), temp: 0 }
 }
 
 export function workCleanup(work, temp) {

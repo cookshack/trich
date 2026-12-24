@@ -177,7 +177,7 @@ another binary path for stdio mode.
 
 ```sh
 # Spawn a stdio service (M3-T2 mode):
-node agent-cli/agent-cli.mjs --work DIR --session ses_123 [script.jsonl|-]
+node agent-cli/agent-cli.mjs --session ses_123 [script.jsonl|-]
 
 # Connect to an existing per-context socket (M3-T3 mode):
 node agent-cli/agent-cli.mjs --socket PATH --token-file TOKEN \
@@ -196,7 +196,6 @@ Options:
 
 | option | meaning |
 | --- | --- |
-| `--work DIR` | workspace root passed to the spawned stdio service (`--work`) |
 | `--bin PATH` | `trich-service` / wrapper path for stdio mode (env `TRICH_AGENT_BIN`; default `logic-go/trich-service`) |
 | `--runtime DIR` | socket-mode shortcut for a live `trich` runtime layout: socket `DIR/context.sock`, token file `DIR/token` (alias `--runtime-dir`; env `TRICH_AGENT_RUNTIME`) |
 | `--socket PATH` | connect to an existing context socket instead of spawning stdio (env `TRICH_AGENT_SOCKET`) |
@@ -226,14 +225,15 @@ Options:
 is a usage error (exit `2`) to combine it with `--socket`, `--token-file`, or
 `--token-env` (including their `TRICH_AGENT_SOCKET` / `TRICH_AGENT_TOKEN_FILE` /
 `TRICH_AGENT_TOKEN_ENV` environment forms), a non-empty `TRICH_AGENT_TOKEN`, or
-the stdio-only launch options (`--work`, `--bin`, `--context-id`,
+the stdio-only launch options (`--bin`, `--context-id`,
 `--subscribe-queue`, `--dir-watch-interval`, `--profile-config`,
 `--opencode-*`, `--proc-root`, `--proc-tick-ms`, `--proc-manual-tick`,
 `--processes-access`). Missing/unsafe
 runtime state (missing directory/socket/token, non-regular/symlink token file,
 wrong owner, group/other token permissions) is also a clear usage error; token
-values are never printed. `--work` and the other service launch options remain
-stdio-only as before.
+values are never printed. Stdio mode spawns the service with the agent-cli
+process current directory as the buffer launch cwd; the remaining service launch
+options remain stdio-only as before.
 
 Commands are JSON objects with a string `op`. Optional `id` is forwarded to the
 service and echoed in the response. Blank input lines are ignored. EOF closes
@@ -869,7 +869,7 @@ seq 7, workspace bytes written); `--runtime-dir` alias and `TRICH_AGENT_RUNTIME`
 env; wrong token rejected (`auth_failed`, exit 2, service alive); token mode
 0644, token symlink, missing token/socket/runtime usage errors (exit 2, token
 never printed); conflicting `--socket`/`--token-file`/`--token-env`/
-`TRICH_AGENT_TOKEN`/`TRICH_AGENT_*`/`--work` combinations rejected with exit 2
+`TRICH_AGENT_TOKEN`/`TRICH_AGENT_*` combinations rejected with exit 2
 and secret values absent from all output; command-role `lifecycle status` +
 explicit `quit` exits 0 and cleans socket/token. Temp dir and service process
 are cleaned up in `finally`.

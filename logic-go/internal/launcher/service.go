@@ -589,7 +589,6 @@ func serviceArgs(cfg *launcherConfig) []string {
 	args := []string{
 		"--service", "socket",
 		"--runtime-dir", cfg.runtime,
-		"--work", cfg.work,
 		"--role", "command",
 		"--context-id", cfg.service.contextId,
 		"--restore-file", cfg.restoreFile,
@@ -759,7 +758,7 @@ func startService(cfg *launcherConfig, state *launcherState, write func(string))
 		}
 	}
 	cmd := exec.Command(cfg.serviceWrapper, args...)
-	cmd.Dir = cfg.root
+	cmd.Dir = cfg.launchDir
 	cmd.Env = envSlice(cfg.env)
 	cmd.Stdin = nil
 	cmd.Stdout = logFile
@@ -2322,7 +2321,6 @@ func buildHostArgs(cfg *launcherConfig, saved *savedWindow, savedZoom *float64, 
 	}
 	if cfg.profileText != nil {
 		args = append(args, "--profile-config", cfg.profileConfig)
-		args = append(args, "--work", cfg.work)
 	}
 	if explicit.width == nil && saved != nil && saved.width != nil {
 		args = append(args, "--width", strconv.Itoa(*saved.width))

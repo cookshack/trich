@@ -6,7 +6,7 @@
 // base_seq no-op, read-only denial, path/symlink escapes, invalid/control
 // inputs, no state/seq bump on errors, and no capability-token/secret leaks.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

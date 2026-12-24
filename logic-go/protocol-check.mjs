@@ -5,7 +5,7 @@
 // point/file values, verify structured error probes keep the session alive, and
 // run the contract checker on the emitted state/frame text.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

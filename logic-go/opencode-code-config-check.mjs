@@ -8,7 +8,7 @@
 // proves GET/POST paths/bodies/auth, variants parsing, 503/404/400 errors,
 // redaction/no token leaks and create+switchModel sequencing.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

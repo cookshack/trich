@@ -6,7 +6,7 @@
 // scenario mode (and to the C baseline when available), point offsets,
 // structured error probes, continued session liveness, contract check.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

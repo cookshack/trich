@@ -7,7 +7,7 @@
 // stdio service with the deterministic opencode fixture plus a command-role
 // socket runtime for lifecycle/restore-save; no network or Docker needed.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

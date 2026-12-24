@@ -6,7 +6,7 @@
 // role denial/path attempts, cancel/timeout, and cold/warm/incremental perf
 // against the built Go service.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

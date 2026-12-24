@@ -12,15 +12,15 @@ are used by the backend; only QuickJS's built-in `std` and `os` modules.
   `/home/matt/tools/m2/quickjs-2025-09-13/qjs`; clear error if missing;
   invokes `qjs trich-service.mjs "$@"`).
 - `trich-service.mjs` — CLI entry point:
-  - `run <scenario.scn> [--work DIR] [--state PATH] [--frame PATH] [--trace PATH]`
-  - `--protocol stdio [--work DIR]`
+  - `run <scenario.scn> [--state PATH] [--frame PATH] [--trace PATH]`
+  - `--protocol stdio`
   - `--help`
 - `lib/utf8.mjs` — UTF-8 encode/decode, byte-offset movement, byte search and
   comparison. Buffer text is held as byte arrays; invalid UTF-8 bytes round-trip
   through a surrogateescape mapping so emitted files stay byte-identical to C
   even when a byte offset splits a multibyte code point.
-- `lib/fs.mjs` — `std`/`os` file and directory helpers, temp workspace
-  create/remove, stderr/stdout byte-exact writers with per-line flushes.
+- `lib/fs.mjs` — `std`/`os` file and directory helpers, process-cwd workspace
+  resolution, stderr/stdout byte-exact writers with per-line flushes.
 - `lib/sexpr.mjs` — S-expression AST, parser, and canonical v0 pretty-printer
   (72-column wrap heuristic, same as `sexpr.c` / `contracts/sexpr.mjs`).
 - `lib/json.mjs` — minimal JSON parser/writer matching `protocol.c` (including
@@ -48,24 +48,25 @@ are used by the backend; only QuickJS's built-in `std` and `os` modules.
 ## Usage
 
 ```sh
-logic-ts/trich-service-ts run scenarios/open-edit-save.scn \
-  --work /tmp/opencode/ts-work \
+mkdir -p /tmp/opencode/ts-work
+(cd /tmp/opencode/ts-work && "$OLDPWD/logic-ts/trich-service-ts" \
+  run "$OLDPWD/scenarios/open-edit-save.scn" \
   --state /tmp/opencode/open-edit-save.state \
   --frame /tmp/opencode/open-edit-save.frame \
-  --trace /tmp/opencode/open-edit-save.trace
+  --trace /tmp/opencode/open-edit-save.trace)
 
 node contracts/trich-contract.mjs check \
   /tmp/opencode/open-edit-save.state \
   /tmp/opencode/open-edit-save.frame \
   /tmp/opencode/open-edit-save.trace
 
-printf '%s\n' \
+(cd /tmp/opencode/ts-work && printf '%s\n' \
   '{"op":"open","path":"a.txt"}' \
   '{"op":"apply","event":["key","A->"]}' \
   '{"op":"apply","event":["type","beta\n"]}' \
   '{"op":"apply","event":["key","C-x C-s"]}' \
   '{"op":"state"}' |
-  logic-ts/trich-service-ts --protocol stdio --work /tmp/opencode/ts-work
+  "$OLDPWD/logic-ts/trich-service-ts" --protocol stdio)
 
 make -C logic-ts check
 ```
@@ -92,7 +93,7 @@ tests. The QuickJS binary is not committed.
   marks, multi-buffer sorting, resize, inject, unicode, and error paths).
 - Protocol requests `open`/`apply`/`save`/`state` with `{"ok":true}`,
   `{"ok":false,"error":"..."}` structured errors, per-line flushed output, and
-  EOF exit 0. `--work DIR` workspace handling and relative-path checks match C.
+  EOF exit 0. Process-cwd workspace handling and relative-path checks match C.
 
 ## Test evidence
 

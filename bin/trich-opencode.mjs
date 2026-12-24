@@ -99,7 +99,7 @@ commands:
         per-buffer: reuse running container, or restart from saved server.json
         spec (fresh password, exact saved work/mounts/ro/data/worktree/image/
         runtime/entrypoint/port); no work/mounts flags needed
-  candidates --work DIR [--extra JSON|--extra-json FILE] [--home DIR] [--json]
+  candidates --cwd DIR [--extra JSON|--extra-json FILE] [--home DIR] [--json]
         read-only list of Trich-style mount candidates and defaultSelection
   prune [--runtime DIR] [--context-id ID] [--json]
         remove stale owned per-buffer containers/metadata and orphan dirs;
@@ -122,7 +122,7 @@ candidates/prune (e.g. trich-opencode buffer ensure ...).
 
 container options:
   --runtime DIR           runtime dir (default: ${DEFAULT_RUNTIME})
-  --work DIR              workspace dir (default: current directory)
+  --cwd DIR               buffer current dir (default: current directory)
   --context-id ID         native context id (default: ctx)
   --port N                fixed loopback host port (default: ephemeral)
   --runtime-kind KIND     auto|docker|podman (default: auto)
@@ -857,7 +857,7 @@ function buildBufferMountList(o) {
   const baseHome = o.home != null ? o.home : (Process.env.HOME || CONTAINER_HOME)
   const home = canonicalizeHostPath(baseHome, '--home', Process.env.HOME || CONTAINER_HOME,
                                     { kind: 'dir' }).path
-  const workInfo = canonicalizeHostPath(o.work, '--work', home,
+  const workInfo = canonicalizeHostPath(o.work, '--cwd', home,
                                         { mustExist: true, kind: 'dir' })
   const work = workInfo.path
   const dataInfo = canonicalizeHostPath(o.dataDir, '--data-dir', home, { kind: 'dir' })
@@ -2507,7 +2507,7 @@ function parseContainerArgs(argv, mode) {
       throw new CliError('missing value for ' + arg, 2)
     return argv[ i + 1 ]
   }
-  const owned = new Set([ '--runtime', '--runtime-dir', '--work', '--opencode-url',
+  const owned = new Set([ '--runtime', '--runtime-dir', '--cwd', '--opencode-url',
     '--opencode-token-env', '--buffer-id', '--workspace-id', '--worktree-dir',
     '--data-dir', '--auth-path', '--home', '--extra', '--extra-json', '--selected' ])
   let i = 0
@@ -2526,7 +2526,7 @@ function parseContainerArgs(argv, mode) {
       i += 2
       continue
     }
-    if (arg == '--work') {
+    if (arg == '--cwd') {
       opts.work = need(i, arg)
       opts.workProvided = 1
       i += 2
@@ -2771,7 +2771,7 @@ function parseCandidatesArgs(argv) {
       opts.json = 1
       continue
     }
-    if (arg == '--work') {
+    if (arg == '--cwd') {
       opts.work = need(i, arg)
       i += 1
       continue
@@ -2798,7 +2798,7 @@ function parseCandidatesArgs(argv) {
     throw new CliError('unexpected argument: ' + arg + ' (see --help)', 2)
   }
   if (opts.help == 0 && opts.work == null)
-    throw new CliError('missing --work DIR for candidates', 2)
+    throw new CliError('missing --cwd DIR for candidates', 2)
   return opts
 }
 
@@ -2858,12 +2858,12 @@ function validateWork(value, homeOpt) {
   let info
 
   try {
-    info = canonicalizeHostPath(raw, '--work', baseHome, { mustExist: true, kind: 'dir' })
+    info = canonicalizeHostPath(raw, '--cwd', baseHome, { mustExist: true, kind: 'dir' })
   }
   catch (err) {
     if (err instanceof CliError)
       throw err
-    throw new CliError('--work is not accessible: ' + raw + ' (' + err.message + ')', 2)
+    throw new CliError('--cwd is not accessible: ' + raw + ' (' + err.message + ')', 2)
   }
   return info.path
 }
@@ -2945,7 +2945,7 @@ async function launchNative(o) {
     throw new CliError('native launcher is not executable: ' + nativeBin, 1)
   const args = [
     '--runtime', o.runtime,
-    '--work', o.work,
+    '--cwd', o.work,
     '--opencode-url', o.url,
     '--opencode-token-env', AUTH_ENV,
     ...o.forwarded,

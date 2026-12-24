@@ -8,7 +8,8 @@ set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "$HERE/.." && pwd)
 ROOT=$REPO_ROOT
-LAUNCHER="$HERE/trich"
+REAL_LAUNCHER="$HERE/trich"
+LAUNCHER="$HERE/trich-test-shim.sh"
 PROF_CLI="$HERE/trich-profile"
 WRAPPER="$REPO_ROOT/logic-go/trich-service"
 OPENCODE_MJS="$HERE/trich-opencode.mjs"
@@ -91,6 +92,7 @@ SB_WRAPPER="$SB/logic-go/trich-service"
 SB_BIN="$SB/logic-go/.build/trich-service"
 mkdir -p "$SB/bin" "$SB/logic-go/.build" \
   "$SB/host-wayland"
+cp "$REAL_LAUNCHER" "$SB_LAUNCHER.real"
 cp "$LAUNCHER" "$SB_LAUNCHER"
 cp "$HERE/trich-profile.mjs" "$SB/bin/trich-profile.mjs"
 cp "$HERE/trich-profile-store.mjs" "$SB/bin/trich-profile-store.mjs"
@@ -230,7 +232,7 @@ profile_set Prof "$PDIR1" "$PROF1"
 R1="$TMP/runtime-one"
 RUNTIMES+=("$R1")
 launch "$TMP/r1.out" "$TMP/r1.err" \
-  --runtime "$R1" --work "$WORK" --profile Prof --profile-dir "$PDIR1" || {
+  --runtime "$R1" --cwd "$WORK" --profile Prof --profile-dir "$PDIR1" || {
   cat "$TMP/r1.out" "$TMP/r1.err" >&2 || true
   fail "profile mounts launch failed"
 }
@@ -267,10 +269,10 @@ no_secret "status --json" "$TMP/r1-status.json" "$TMP/r1-status.err"
 [ "$(argv_flag_value "$TMP/r1-status.json" status --opencode-mounts-extra)" = "$MANAGED1" ] \
   || fail "status argv missing managed --opencode-mounts-extra path"
 
-node "$OPENCODE_MJS" candidates --work "$WORK" --home "$H" \
+node "$OPENCODE_MJS" candidates --cwd "$WORK" --home "$H" \
   --extra-json "$MANAGED1" --json >"$TMP/r1-opencode-cand.json" 2>"$TMP/r1-opencode-cand.err" \
   || { cat "$TMP/r1-opencode-cand.err" >&2 || true; fail "trich-opencode candidates rejected managed file"; }
-node "$MOUNTS_MJS" candidates --work "$WORK" --home "$H" \
+node "$MOUNTS_MJS" candidates --cwd "$WORK" --home "$H" \
   --extra-file "$MANAGED1" --json >"$TMP/r1-mounts-cand.json" 2>"$TMP/r1-mounts-cand.err" \
   || { cat "$TMP/r1-mounts-cand.err" >&2 || true; fail "trich-mounts candidates rejected managed file"; }
 node - "$TMP/r1-opencode-cand.json" "$TMP/r1-mounts-cand.json" "$H" "$SECRET" <<'EOF' \
@@ -307,7 +309,7 @@ ARGV1=$(cat "$R1/service.argv")
 BEFORE1=$(cat "$MANAGED1")
 before_files=$(cd "$R1" && ls -1A | sort | tr '\n' ' ')
 launch "$TMP/r1-reuse.out" "$TMP/r1-reuse.err" \
-  --runtime "$R1" --work "$WORK" --profile Prof --profile-dir "$PDIR1" || {
+  --runtime "$R1" --cwd "$WORK" --profile Prof --profile-dir "$PDIR1" || {
   cat "$TMP/r1-reuse.out" "$TMP/r1-reuse.err" >&2 || true
   fail "profile mounts reuse match failed"
 }
@@ -321,7 +323,7 @@ grep -q "^trich: reusing service pid=$PID1 " "$TMP/r1-reuse.err" \
 # Profile config change while service is live -> mismatch exit 2, untouched.
 profile_set Prof "$PDIR1" "[ {\"path\": \"~/src/profile-only\"} ]"
 launch "$TMP/r1-mismatch.out" "$TMP/r1-mismatch.err" \
-  --runtime "$R1" --work "$WORK" --profile Prof --profile-dir "$PDIR1" || rc=$?
+  --runtime "$R1" --cwd "$WORK" --profile Prof --profile-dir "$PDIR1" || rc=$?
 if [ "${rc:-0}" -ne 2 ]; then
   cat "$TMP/r1-mismatch.out" "$TMP/r1-mismatch.err" >&2 || true
   fail "profile mounts mismatch exit ${rc:-0} != 2"
@@ -343,7 +345,7 @@ after_files=$(cd "$R1" && ls -1A | sort | tr '\n' ' ')
 
 # Restart with changed profile config replaces service and updates managed file.
 launch "$TMP/r1-restart.out" "$TMP/r1-restart.err" \
-  --restart --no-restore-save --runtime "$R1" --work "$WORK" \
+  --restart --no-restore-save --runtime "$R1" --cwd "$WORK" \
   --profile Prof --profile-dir "$PDIR1" || {
   cat "$TMP/r1-restart.out" "$TMP/r1-restart.err" >&2 || true
   fail "profile mounts restart failed"
@@ -390,7 +392,7 @@ chmod 600 "$EXPLICIT"
 R2="$TMP/runtime-two"
 RUNTIMES+=("$R2")
 launch "$TMP/r2.out" "$TMP/r2.err" \
-  --runtime "$R2" --work "$WORK" --profile Second --profile-dir "$PDIR2" \
+  --runtime "$R2" --cwd "$WORK" --profile Second --profile-dir "$PDIR2" \
   --opencode-mounts-extra "$EXPLICIT" || {
   cat "$TMP/r2.out" "$TMP/r2.err" >&2 || true
   fail "profile+explicit merge launch failed"
@@ -415,7 +417,7 @@ if (!a.some(x => x === "~/src/explicit-only")) process.exit(1)
 if (!paths.includes("~/src/profile-only") || !paths.includes("~/src/extra-ro")) process.exit(1)
 if (a[0].path !== "~/src/shared" || a[1] !== "~/src/explicit-only") process.exit(1)
 EOF
-node "$MOUNTS_MJS" candidates --work "$WORK" --home "$H" \
+node "$MOUNTS_MJS" candidates --cwd "$WORK" --home "$H" \
   --extra-file "$MANAGED2" --json >"$TMP/r2-mounts-cand.json" 2>/dev/null \
   || fail "trich-mounts rejected merged file"
 node - "$TMP/r2-mounts-cand.json" "$H/src/shared" <<'EOF' \
@@ -428,7 +430,7 @@ if (j.defaultSelection.includes(process.argv[3])) process.exit(1)
 EOF
 PID_R2=$(cat "$R2/service.pid")
 launch "$TMP/r2-reuse.out" "$TMP/r2-reuse.err" \
-  --runtime "$R2" --work "$WORK" --profile Second --profile-dir "$PDIR2" \
+  --runtime "$R2" --cwd "$WORK" --profile Second --profile-dir "$PDIR2" \
   --opencode-mounts-extra "$EXPLICIT" || fail "merged mounts reuse match failed"
 grep -q "^trich: reusing service pid=$PID_R2 " "$TMP/r2-reuse.err" \
   || fail "merged mounts reuse match did not reuse"
@@ -437,7 +439,7 @@ grep -q "^trich: reusing service pid=$PID_R2 " "$TMP/r2-reuse.err" \
 printf '[\n  "~/src/explicit-only"\n]\n' >"$EXPLICIT"
 chmod 600 "$EXPLICIT"
 launch "$TMP/r2-mismatch.out" "$TMP/r2-mismatch.err" \
-  --runtime "$R2" --work "$WORK" --profile Second --profile-dir "$PDIR2" \
+  --runtime "$R2" --cwd "$WORK" --profile Second --profile-dir "$PDIR2" \
   --opencode-mounts-extra "$EXPLICIT" || rc=$?
 if [ "${rc:-0}" -ne 2 ]; then
   cat "$TMP/r2-mismatch.out" "$TMP/r2-mismatch.err" >&2 || true
@@ -456,7 +458,7 @@ chmod 600 "$EXPLICIT_ONLY"
 R3="$TMP/runtime-three"
 RUNTIMES+=("$R3")
 launch "$TMP/r3.out" "$TMP/r3.err" \
-  --runtime "$R3" --work "$WORK" --opencode-mounts-extra "$EXPLICIT_ONLY" || {
+  --runtime "$R3" --cwd "$WORK" --opencode-mounts-extra "$EXPLICIT_ONLY" || {
   cat "$TMP/r3.out" "$TMP/r3.err" >&2 || true
   fail "explicit-only mounts launch failed"
 }
@@ -534,7 +536,7 @@ NODE
 RT_SEED="$TMP/runtime-seeded-bad"
 RUNTIMES+=("$RT_SEED")
 launch "$TMP/seed-bad.out" "$TMP/seed-bad.err" \
-  --runtime "$RT_SEED" --work "$WORK" --profile Seeded --profile-dir "$PDIR_SEEDED" || {
+  --runtime "$RT_SEED" --cwd "$WORK" --profile Seeded --profile-dir "$PDIR_SEEDED" || {
   cat "$TMP/seed-bad.out" "$TMP/seed-bad.err" >&2 || true
   fail "seeded invalid profile mounts launch failed"
 }
@@ -557,7 +559,7 @@ chmod 600 "$BAD_EXPLICIT"
 RT_BAD_EX="$TMP/bad-explicit-rt"
 set +e
 launch "$TMP/bad-ex.out" "$TMP/bad-ex.err" \
-  --runtime "$RT_BAD_EX" --work "$WORK" --profile Good --profile-dir "$PDIR_GOOD" \
+  --runtime "$RT_BAD_EX" --cwd "$WORK" --profile Good --profile-dir "$PDIR_GOOD" \
   --opencode-mounts-extra "$BAD_EXPLICIT"
 rc=$?
 set -e
@@ -572,7 +574,7 @@ ln -s "$EXPLICIT_ONLY" "$SYM_EXPLICIT"
 RT_SYM_EX="$TMP/symlink-explicit-rt"
 set +e
 launch "$TMP/sym-ex.out" "$TMP/sym-ex.err" \
-  --runtime "$RT_SYM_EX" --work "$WORK" --profile Good --profile-dir "$PDIR_GOOD" \
+  --runtime "$RT_SYM_EX" --cwd "$WORK" --profile Good --profile-dir "$PDIR_GOOD" \
   --opencode-mounts-extra "$SYM_EXPLICIT"
 rc=$?
 set -e
@@ -587,7 +589,7 @@ RT_FAIL="$TMP/runtime-fail"
 RUNTIMES+=("$RT_FAIL")
 set +e
 FAKE_TRICH_SERVICE_FAIL=1 launch "$TMP/rfail.out" "$TMP/rfail.err" \
-  --runtime "$RT_FAIL" --work "$WORK" --profile Good --profile-dir "$PDIR_GOOD"
+  --runtime "$RT_FAIL" --cwd "$WORK" --profile Good --profile-dir "$PDIR_GOOD"
 rc=$?
 set -e
 [ "$rc" -ne 0 ] || fail "failed service start unexpectedly succeeded"

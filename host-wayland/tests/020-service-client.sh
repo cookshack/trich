@@ -7,8 +7,8 @@ set -eu
 #    attach/render structured view, host resize/window event, agent socket
 #    edits visible live and after reattach, window close/detach survival,
 #    token/role denial, conflict no-op, explicit lifecycle quit cleanup.
-GO_WRAPPER="$ROOT/logic-go/trich-service"
-AGENT_CLI="$ROOT/agent-cli/agent-cli.mjs"
+GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
+AGENT_CLI="$SCRIPT_DIR/tests/agent-shim.mjs"
 CLIENT_DIR="$TMP/client"
 CRUNTIME="$CLIENT_DIR/runtime"
 CWORK="$CLIENT_DIR/work"

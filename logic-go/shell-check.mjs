@@ -5,7 +5,7 @@
 // command history-free protocol behavior, restore metadata and secret
 // non-leakage (capability token, env secrets, output/command not persisted).
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Path from 'node:path'

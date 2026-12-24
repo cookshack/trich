@@ -235,7 +235,7 @@ func shellDiagExists(root, rel string) bool {
 }
 
 // resolveShellDiagPath converts a parsed diagnostic path into a path value.
-// Paths inside --work stay workspace-relative; paths outside (absolute, `..`,
+// Paths inside the launch cwd stay cwd-relative; paths outside (absolute, `..`,
 // or relative to an outside cwd) are returned as absolute paths so OS access
 // controls whether open-file succeeds.
 func resolveShellDiagPath(root, cwd, raw string) (string, bool) {

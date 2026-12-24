@@ -8,7 +8,7 @@
 //      retry succeed; stale save conflict also leaves the workspace untouched;
 //   3. quit command closes the session; CLI-level errors are machine-readable.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

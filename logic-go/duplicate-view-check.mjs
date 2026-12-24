@@ -18,7 +18,7 @@
 //     scroll and post-restore duplicate targeting
 // Node stdlib only; accepts the service binary path.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

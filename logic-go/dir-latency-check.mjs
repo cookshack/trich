@@ -7,7 +7,7 @@
 // tree while the async watcher scans off the serialized service loop, and the
 // watcher still detects nested subtree changes.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

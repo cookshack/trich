@@ -6,7 +6,7 @@
 // - bounded live tool metadata + permission resources/save sanitization
 // - restore duplicate/alias collision rejection and attention focus ambiguity
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import { deepStrictEqual } from 'node:assert'
 import Fs from 'node:fs'
 import Http from 'node:http'

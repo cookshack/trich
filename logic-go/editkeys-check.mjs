@@ -8,7 +8,7 @@
 // rejection with no seq bump, canonical contract checks, and C baseline byte
 // parity for existing fixtures. Node stdlib only.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

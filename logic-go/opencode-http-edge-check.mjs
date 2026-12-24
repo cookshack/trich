@@ -10,7 +10,7 @@
 // seq/view/state mutation on failed ops, and token/password non-leak in
 // errors/logs/state/restore.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

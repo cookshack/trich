@@ -7,7 +7,7 @@
 // timeout/cancel/concurrency, socket delivery/disconnect cleanup, and no
 // token/secret/URL/stderr leakage.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

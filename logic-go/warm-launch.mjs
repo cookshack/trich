@@ -228,7 +228,6 @@ function coldArgs(options) {
 
   add('--runtime-dir', resolvePath(options.runtimeDir))
   add('--socket', resolvePath(options.socket))
-  add('--work', resolvePath(options.work))
   add('--context-id', options.contextId || 'ctx')
   add('--role', options.role || 'edit')
   add('--subscribe-queue', options.queueBound == null ? 4 : options.queueBound)
@@ -294,6 +293,9 @@ async function launchCold(options) {
   const tokenPath = options.tokenFile ? resolvePath(options.tokenFile)
     : (options.tokenEnv ? null : Path.join(runtimeDir, 'token'))
   const args = coldArgs(options)
+  const childCwd = options.work ? resolvePath(options.work) : Process.cwd()
+  if (options.work && !Fs.existsSync(childCwd))
+    Fs.mkdirSync(childCwd, { recursive: true })
 
   // The cold service logs its startup info line to stderr. Redirect it to a
   // private temp file that we unlink once ready, so neither the launcher exit
@@ -305,6 +307,7 @@ async function launchCold(options) {
     '.cold-launch-' + Process.pid + '-' + Date.now() + '-' + Math.random().toString(36).slice(2))
   const logFd = Fs.openSync(logPath, 'w+', 0o600)
   const child = spawn(binary, args, {
+    cwd: childCwd,
     detached: true,
     stdio: [ 'ignore', 'ignore', logFd ],
     env: Process.env,
@@ -432,7 +435,6 @@ function usage() {
     `  --pool-dir DIR              warm pool dir (default: /tmp/opencode/trich-warm-<uid>)\n` +
     `  --runtime-dir DIR           per-context runtime dir (required)\n` +
     `  --socket PATH               socket path (default: RUNTIME/context.sock)\n` +
-    `  --work DIR                  workspace root\n` +
     `  --context-id ID --role ROLE\n` +
     `  --token-file PATH | --token-env VAR\n` +
     `  --subscribe-queue N --response-queue N\n` +
@@ -450,7 +452,6 @@ function parseCli(argv) {
     [ '--pool-dir', 'poolDir' ],
     [ '--runtime-dir', 'runtimeDir' ],
     [ '--socket', 'socket' ],
-    [ '--work', 'work' ],
     [ '--context-id', 'contextId' ],
     [ '--role', 'role' ],
     [ '--token-file', 'tokenFile' ],
@@ -496,6 +497,8 @@ function parseCli(argv) {
       opts[ field ] = raw
     }
   }
+  if (!opts.work)
+    opts.work = Process.cwd()
   return opts
 }
 

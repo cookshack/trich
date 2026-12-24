@@ -7,7 +7,7 @@
 // and asserts bounded payloads, deterministic final state, additive async
 // status fields, canonical/legacy safety, and no secret/path leakage.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Path from 'node:path'

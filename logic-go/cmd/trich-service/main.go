@@ -12,15 +12,15 @@ import (
 
 func usage(out *os.File, argv0 string) {
 	fmt.Fprintf(out,
-		"usage: %s run <scenario.scn> [--work DIR] [--state PATH] [--frame PATH] [--trace PATH]\n"+
-			"       %s --protocol stdio [--protocol-version 0|1] [--work DIR]\n"+
+		"usage: %s run <scenario.scn> [--state PATH] [--frame PATH] [--trace PATH]\n"+
+			"       %s --protocol stdio [--protocol-version 0|1]\n"+
 			"              [--context-id ID] [--role ROLE] [--subscribe-queue N]\n"+
 			"              [--dir-watch-interval MS] [--file-watch-interval MS] [--profile-config FILE]\n"+
 			"              [--token-file PATH | --token-env VAR]\n"+
-			"       %s --service stdio [--work DIR] [--context-id ID] [--role ROLE]\n"+
+			"       %s --service stdio [--context-id ID] [--role ROLE]\n"+
 			"              [--subscribe-queue N] [--dir-watch-interval MS] [--file-watch-interval MS]\n"+
 			"              [--profile-config FILE] [--token-file PATH | --token-env VAR]\n"+
-			"       %s --service socket [--work DIR] [--runtime-dir DIR] [--socket PATH]\n"+
+			"       %s --service socket [--runtime-dir DIR] [--socket PATH]\n"+
 			"              [--token-file PATH | --token-env VAR] [--context-id ID]\n"+
 			"              [--role ROLE] [--subscribe-queue N] [--response-queue N]\n"+
 			"              [--dir-watch-interval MS] [--file-watch-interval MS] [--profile-config FILE]\n"+
@@ -37,13 +37,13 @@ func usage(out *os.File, argv0 string) {
 			"       %s --help\n"+
 			"\n"+
 			"Runs a trich v0 event scenario headlessly. Fixture files are\n"+
-			"written into --work (or a temporary workspace), events feed the\n"+
+			"written into the service current directory, events feed the\n"+
 			"slice core, and canonical .state/.frame/.trace files are emitted.\n"+
 			"Outputs default to ./<scenario-name>.{state,frame,trace}.\n"+
 			"\n"+
 			"--protocol stdio serves line-delimited JSON requests on stdin and\n"+
-			"one JSON response per line on stdout until EOF. --work sets the\n"+
-			"workspace root; without it a temporary workspace is removed on exit.\n"+
+			"one JSON response per line on stdout until EOF using the process\n"+
+			"current directory as the buffer workspace.\n"+
 			"Default protocol version 0 is the legacy M2-T0 compatibility mode.\n"+
 			"--protocol-version 1 (or --service stdio) starts the headless context\n"+
 			"service with the typed protocol v1 envelope (see PROTOCOL.md).\n"+
@@ -91,7 +91,6 @@ func usage(out *os.File, argv0 string) {
 }
 
 func protocolMain(args []string, defaultVersion int) int {
-	var workArg *string
 	version := defaultVersion
 	versionSet := false
 	contextID := "ctx"
@@ -148,13 +147,6 @@ func protocolMain(args []string, defaultVersion int) int {
 	}
 	for i := 3; i < len(args); i++ {
 		switch args[i] {
-		case "--work":
-			if !needValue(i, args[i]) {
-				return 2
-			}
-			s := args[i+1]
-			workArg = &s
-			i++
 		case "--protocol-version":
 			if !needValue(i, args[i]) {
 				return 2
@@ -480,7 +472,7 @@ func protocolMain(args []string, defaultVersion int) int {
 			fmt.Fprintf(os.Stderr, "trich-slice: warm pool supports protocol version 1 only\n")
 			return 2
 		}
-		if workArg != nil || contextID != "ctx" || role != "edit" || queueBound != logic.DefaultSubscribeQueue ||
+		if contextID != "ctx" || role != "edit" || queueBound != logic.DefaultSubscribeQueue ||
 			responseQueue != logic.DefaultResponseQueue || runtimeDir != "" || socketPath != "" ||
 			tokenFile != "" || tokenEnv != "" || restoreFile != "" || reattachDelaySet || reattachTimeoutSet ||
 			dirWatchSet || fileWatchSet || profileConfigSet || ocOpts.FixturePath != "" || ocOpts.URL != "" || ocOpts.TokenEnv != "" ||
@@ -558,7 +550,7 @@ func protocolMain(args []string, defaultVersion int) int {
 			fmt.Fprintf(os.Stderr, "trich-slice: processes options are only supported for v1 service mode\n")
 			return 2
 		}
-		return logic.ProtocolRun(workArg)
+		return logic.ProtocolRun(nil)
 	}
 	if version != logic.ServiceProtocolVer {
 		fmt.Fprintf(os.Stderr, "trich-slice: unsupported protocol version: %d (supported: 0, 1)\n", version)
@@ -579,7 +571,6 @@ func protocolMain(args []string, defaultVersion int) int {
 	}
 	if transport == "socket" {
 		return logic.ProtocolRunSocket(logic.SocketServiceOptions{
-			WorkArg:             workArg,
 			ContextID:           contextID,
 			Role:                role,
 			QueueBound:          queueBound,
@@ -609,9 +600,9 @@ func protocolMain(args []string, defaultVersion int) int {
 			fmt.Fprintf(os.Stderr, "trich-slice: capability token: %s\n", logic.StrerrorLike(err))
 			return 2
 		}
-		return logic.ProtocolRunV1(workArg, contextID, role, queueBound, true, token, ocOpts, restoreFile, noRestore, reattachDelayMs, reattachTimeoutMs, dirWatchIntervalMs, fileWatchIntervalMs, profileCfg, procOpts)
+		return logic.ProtocolRunV1(nil, contextID, role, queueBound, true, token, ocOpts, restoreFile, noRestore, reattachDelayMs, reattachTimeoutMs, dirWatchIntervalMs, fileWatchIntervalMs, profileCfg, procOpts)
 	}
-	return logic.ProtocolRunV1(workArg, contextID, role, queueBound, false, "", ocOpts, restoreFile, noRestore, reattachDelayMs, reattachTimeoutMs, dirWatchIntervalMs, fileWatchIntervalMs, profileCfg, procOpts)
+	return logic.ProtocolRunV1(nil, contextID, role, queueBound, false, "", ocOpts, restoreFile, noRestore, reattachDelayMs, reattachTimeoutMs, dirWatchIntervalMs, fileWatchIntervalMs, profileCfg, procOpts)
 }
 
 func cliMain(args []string) int {
@@ -646,11 +637,7 @@ func cliMain(args []string) int {
 	opt.EmitDefaults = true
 	haveScenario := false
 	for i := 2; i < len(args); i++ {
-		if args[i] == "--work" && i+1 < len(args) {
-			s := args[i+1]
-			opt.WorkArg = &s
-			i++
-		} else if args[i] == "--state" && i+1 < len(args) {
+		if args[i] == "--state" && i+1 < len(args) {
 			s := args[i+1]
 			opt.StateArg = &s
 			i++

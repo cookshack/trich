@@ -470,13 +470,13 @@ expect_exit2() {
 }
 
 # CLI candidates: --extra-file, trailing slashes, JSON + human, determinism.
-"$CLI" candidates --work "$W/" --home "$H/" --extra-file "$FX/extras.json" --json \
+"$CLI" candidates --cwd "$W/" --home "$H/" --extra-file "$FX/extras.json" --json \
   > "$OUT/cand.json" 2> "$OUT/cand.err"
 [ ! -s "$OUT/cand.err" ] || fail "candidates wrote stderr"
-"$CLI" candidates --work "$W/" --home "$H/" --extra-file "$FX/extras.json" --json \
+"$CLI" candidates --cwd "$W/" --home "$H/" --extra-file "$FX/extras.json" --json \
   > "$OUT/cand2.json"
 cmp -s "$OUT/cand.json" "$OUT/cand2.json" || fail "candidates JSON not deterministic"
-"$CLI" candidates --work "$W/" --home "$H/" --extra-file "$FX/extras.json" \
+"$CLI" candidates --cwd "$W/" --home "$H/" --extra-file "$FX/extras.json" \
   > "$OUT/cand.human"
 grep -q 'candidate ' "$OUT/cand.human" || fail "candidates human missing lines"
 grep -q 'default ' "$OUT/cand.human" || fail "candidates human missing default"
@@ -487,12 +487,12 @@ pass "candidates CLI JSON/human deterministic"
 
 # CLI env extras and explicit-flag precedence.
 TRICH_MOUNTS_EXTRA='[{"path":"~/src/sync","value":0},{"path":"~/src/infra","ro":1}]' \
-  "$CLI" candidates --work "$W" --home "$H" --json > "$OUT/cand-env.json"
+  "$CLI" candidates --cwd "$W" --home "$H" --json > "$OUT/cand-env.json"
 TRICH_MOUNTS_EXTRA='not-json' \
-  "$CLI" candidates --work "$W" --home "$H" --extra-json '[]' --json \
+  "$CLI" candidates --cwd "$W" --home "$H" --extra-json '[]' --json \
   > "$OUT/cand-env-ignored.json"
 set +e
-TRICH_MOUNTS_EXTRA='not-json' "$CLI" candidates --work "$W" --home "$H" --json \
+TRICH_MOUNTS_EXTRA='not-json' "$CLI" candidates --cwd "$W" --home "$H" --json \
   > "$OUT/env-bad.out" 2> "$OUT/env-bad.err"
 env_bad_code=$?
 set -e
@@ -500,30 +500,30 @@ set -e
 pass "extras from env and explicit flag precedence"
 
 # CLI init.mjs literal extractor.
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init.mjs" --json \
   > "$OUT/cand-init.json"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-declare.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-declare.mjs" --json \
   > "$OUT/cand-init-declare.json"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-empty.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-empty.mjs" --json \
   > "$OUT/cand-init-empty.json"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-tricky.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-tricky.mjs" --json \
   > "$OUT/cand-init-tricky.json"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-fn.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-fn.mjs" --json \
   > "$OUT/cand-init-fn.json" 2> "$OUT/cand-init-fn.err"
 [ ! -s "$OUT/cand-init-fn.err" ] || fail "valid init function wrote stderr"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-conditional.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-conditional.mjs" --json \
   > "$OUT/cand-init-conditional.json" 2> "$OUT/cand-init-conditional.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-fn-conditional.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-fn-conditional.mjs" --json \
   > "$OUT/cand-init-fn-conditional.json" 2> "$OUT/cand-init-fn-conditional.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-early.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-early.mjs" --json \
   > "$OUT/cand-init-early.json" 2> "$OUT/cand-init-early.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-ternary.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-ternary.mjs" --json \
   > "$OUT/cand-init-ternary.json" 2> "$OUT/cand-init-ternary.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-never.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-never.mjs" --json \
   > "$OUT/cand-init-never.json" 2> "$OUT/cand-init-never.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-dead.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-dead.mjs" --json \
   > "$OUT/cand-init-dead.json" 2> "$OUT/cand-init-dead.err"
-"$CLI" candidates --work "$W" --home "$H" --extra-init "$FX/init-conflict.mjs" --json \
+"$CLI" candidates --cwd "$W" --home "$H" --extra-init "$FX/init-conflict.mjs" --json \
   > "$OUT/cand-init-conflict.json" 2> "$OUT/cand-init-conflict.err"
 grep -q 'ignored' "$OUT/cand-init-conditional.err" || fail "conditional init warning missing"
 grep -q 'conflicting' "$OUT/cand-init-conflict.err" || fail "conflicting init warning missing"
@@ -531,123 +531,123 @@ pass "init.mjs literal array extraction (Opt.set/Opt.declare, no execution)"
 
 # CLI references: default, inline selected JSON, selected file, determinism.
 SEL_INLINE=$(printf '["%s/4","%s/src/opencode","%s/src/infra"]' "$H" "$H" "$H")
-"$CLI" references --work "$W" --home "$H" --extra-file "$FX/extras.json" --json \
+"$CLI" references --cwd "$W" --home "$H" --extra-file "$FX/extras.json" --json \
   > "$OUT/refs-default.json" 2> "$OUT/refs-default.err"
 [ ! -s "$OUT/refs-default.err" ] || fail "references wrote stderr"
-"$CLI" references --work "$W" --home "$H" --extra-file "$FX/extras.json" --json \
+"$CLI" references --cwd "$W" --home "$H" --extra-file "$FX/extras.json" --json \
   > "$OUT/refs-default2.json"
 cmp -s "$OUT/refs-default.json" "$OUT/refs-default2.json" \
   || fail "references JSON not deterministic"
-"$CLI" references --work "$W" --home "$H" --extra-file "$FX/extras.json" \
+"$CLI" references --cwd "$W" --home "$H" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" --json > "$OUT/refs-inline.json"
-"$CLI" references --work "$W" --home "$H" --extra-file "$FX/extras.json" \
+"$CLI" references --cwd "$W" --home "$H" --extra-file "$FX/extras.json" \
   --selected "$FX/selected.json" --json > "$OUT/refs-file.json"
-"$CLI" references --work "$W" --home "$H" --extra-file "$FX/extras.json" \
+"$CLI" references --cwd "$W" --home "$H" --extra-file "$FX/extras.json" \
   > "$OUT/refs.human"
 grep -q 'reference ' "$OUT/refs.human" || fail "references human missing lines"
 pass "references CLI selected JSON/file/default"
 
 # CLI mounts/args: structured mounts, exact -v args, determinism, human.
-"$CLI" mounts --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" mounts --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" --json > "$OUT/mounts.json" 2> "$OUT/mounts.err"
 [ ! -s "$OUT/mounts.err" ] || fail "mounts wrote stderr"
-"$CLI" mounts --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" mounts --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" --json > "$OUT/mounts2.json"
 cmp -s "$OUT/mounts.json" "$OUT/mounts2.json" || fail "mounts JSON not deterministic"
-"$CLI" mounts --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" mounts --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" > "$OUT/mounts.human"
-"$CLI" args --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" args --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" --json > "$OUT/args.json"
-"$CLI" args --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" args --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected "$SEL_INLINE" > "$OUT/args.human"
-"$CLI" mounts --work "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
+"$CLI" mounts --cwd "$W" --home "$H" --data-dir "$D" --auth-path "$A" \
   --worktree-dir "$WT" --extra-file "$FX/extras.json" \
   --selected '[]' --json > "$OUT/mounts-empty.json"
-"$CLI" mounts --work "$W2" --home "$H2" --data-dir "$D" --auth-path "$A" --json \
+"$CLI" mounts --cwd "$W2" --home "$H2" --data-dir "$D" --auth-path "$A" --json \
   > "$OUT/mounts-h2.json"
-"$CLI" mounts --work "$W" --home "$H" --auth-path "$A" --json \
+"$CLI" mounts --cwd "$W" --home "$H" --auth-path "$A" --json \
   > "$OUT/mounts-defaultdata.json"
-"$CLI" mounts --work "$W" --home "$H" --json > "$OUT/mounts-defaults.json"
+"$CLI" mounts --cwd "$W" --home "$H" --json > "$OUT/mounts-defaults.json"
 pass "mounts/args CLI JSON/human deterministic"
 
 # CLI errors and path safety.
 expect_exit2 missing-work "$CLI" candidates --home "$H"
-expect_exit2 missing-work-value "$CLI" candidates --work
-expect_exit2 unknown-command "$CLI" bogus --work "$W"
+expect_exit2 missing-work-value "$CLI" candidates --cwd
+expect_exit2 unknown-command "$CLI" bogus --cwd "$W"
 expect_exit2 unknown-option "$CLI" candidates --bogus
-expect_exit2 relative-work "$CLI" candidates --work relative --home "$H"
-expect_exit2 relative-home "$CLI" candidates --work "$W" --home relative
-expect_exit2 root-work "$CLI" candidates --work / --home "$H"
-expect_exit2 colon-work "$CLI" candidates --work "$FX/a:b" --home "$H"
-expect_exit2 newline-work "$CLI" candidates --work "$FX/a"$'\n'"b" --home "$H"
-expect_exit2 relative-extra-json "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 relative-work "$CLI" candidates --cwd relative --home "$H"
+expect_exit2 relative-home "$CLI" candidates --cwd "$W" --home relative
+expect_exit2 root-work "$CLI" candidates --cwd / --home "$H"
+expect_exit2 colon-work "$CLI" candidates --cwd "$FX/a:b" --home "$H"
+expect_exit2 newline-work "$CLI" candidates --cwd "$FX/a"$'\n'"b" --home "$H"
+expect_exit2 relative-extra-json "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-json '[{"path":"relative/extra"}]'
-expect_exit2 colon-extra-json "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 colon-extra-json "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-json '[{"path":"/tmp/a:b"}]'
-expect_exit2 bad-extra-json "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 bad-extra-json "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-json "[$SENTINEL"
-expect_exit2 extra-json-not-array "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 extra-json-not-array "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-json '{"path":"~/src/sync"}'
-expect_exit2 bad-extra-entry "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 bad-extra-entry "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-json '[123]'
-expect_exit2 missing-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 missing-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/nope.json"
-expect_exit2 dir-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 dir-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX"
-expect_exit2 nonliteral-init "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 nonliteral-init "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-init "$FX/init-nonliteral.mjs"
-expect_exit2 missing-init "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 missing-init "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-init "$FX/nope.mjs"
-expect_exit2 bad-selected-json "$CLI" references --work "$W" --home "$H" \
+expect_exit2 bad-selected-json "$CLI" references --cwd "$W" --home "$H" \
   --selected "[$SENTINEL"
-expect_exit2 selected-not-array "$CLI" references --work "$W" --home "$H" \
+expect_exit2 selected-not-array "$CLI" references --cwd "$W" --home "$H" \
   --selected "$FX/selected-object.json"
-expect_exit2 selected-non-string "$CLI" references --work "$W" --home "$H" \
+expect_exit2 selected-non-string "$CLI" references --cwd "$W" --home "$H" \
   --selected '[123]'
-expect_exit2 selected-relative "$CLI" references --work "$W" --home "$H" \
+expect_exit2 selected-relative "$CLI" references --cwd "$W" --home "$H" \
   --selected '["relative/path"]'
-expect_exit2 selected-missing-file "$CLI" references --work "$W" --home "$H" \
+expect_exit2 selected-missing-file "$CLI" references --cwd "$W" --home "$H" \
   --selected "$FX/nope-sel.json"
-expect_exit2 auth-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 auth-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --auth-path "$A" --extra-file "$A"
-expect_exit2 auth-extra-init "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 auth-extra-init "$CLI" candidates --cwd "$W" --home "$H" \
   --auth-path "$A" --extra-init "$A"
-expect_exit2 auth-selected-file "$CLI" references --work "$W" --home "$H" \
+expect_exit2 auth-selected-file "$CLI" references --cwd "$W" --home "$H" \
   --auth-path "$A" --selected "$A"
-expect_exit2 relative-data-dir "$CLI" mounts --work "$W" --home "$H" \
+expect_exit2 relative-data-dir "$CLI" mounts --cwd "$W" --home "$H" \
   --data-dir relative/data
-expect_exit2 relative-auth-path "$CLI" mounts --work "$W" --home "$H" \
+expect_exit2 relative-auth-path "$CLI" mounts --cwd "$W" --home "$H" \
   --data-dir "$D" --auth-path relative/auth
-expect_exit2 relative-worktree-dir "$CLI" mounts --work "$W" --home "$H" \
+expect_exit2 relative-worktree-dir "$CLI" mounts --cwd "$W" --home "$H" \
   --data-dir "$D" --auth-path "$A" --worktree-dir relative/wt
-expect_exit2 missing-selected-value "$CLI" references --work "$W" --home "$H" \
+expect_exit2 missing-selected-value "$CLI" references --cwd "$W" --home "$H" \
   --selected
-expect_exit2 symlink-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 symlink-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/extras-symlink.json"
-expect_exit2 symlink-auth-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 symlink-auth-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --auth-path "$A" --extra-file "$FX/auth-symlink.json"
-expect_exit2 hardlink-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 hardlink-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/hardlink-input.json"
-expect_exit2 auth-hardlink-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 auth-hardlink-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --auth-path "$A" --extra-file "$FX/auth-hardlink.json"
-expect_exit2 unsafe-mode-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 unsafe-mode-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/unsafe-mode.json"
-expect_exit2 oversized-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 oversized-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/oversized.json"
-expect_exit2 binary-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 binary-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/binary.json"
-expect_exit2 invalid-utf8-extra-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 invalid-utf8-extra-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/invalid-utf8.json"
-expect_exit2 bad-json-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 bad-json-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-file "$FX/bad-json-file.json"
-expect_exit2 symlink-selected-file "$CLI" references --work "$W" --home "$H" \
+expect_exit2 symlink-selected-file "$CLI" references --cwd "$W" --home "$H" \
   --selected "$FX/extras-symlink.json"
-expect_exit2 symlink-init-file "$CLI" candidates --work "$W" --home "$H" \
+expect_exit2 symlink-init-file "$CLI" candidates --cwd "$W" --home "$H" \
   --extra-init "$FX/extras-symlink.json"
 
 grep -q 'literal' "$OUT/err-nonliteral-init.err" || fail "nonliteral init message not actionable"

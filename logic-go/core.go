@@ -345,7 +345,7 @@ func sliceSafeRelPath(p string) bool {
 }
 
 // workspaceConfineTarget maps a symlink target that lies under the workspace
-// alias path (when --work itself goes through a symlink) onto rootReal.
+// alias path (when the launch cwd itself goes through a symlink) onto rootReal.
 func workspaceConfineTarget(rootReal, baseAbs, target string) (string, bool) {
 	target = filepath.Clean(target)
 	if pathInsideRoot(rootReal, target) {
@@ -425,15 +425,11 @@ func workInit(workArg *string) (string, bool, error) {
 		mkdirP(work)
 		return work, false, nil
 	}
-	mkdirP("/tmp/opencode")
-	work, err := os.MkdirTemp("/tmp/opencode", "trich-slice-")
+	work, err := os.Getwd()
 	if err != nil {
-		work, err = os.MkdirTemp("/tmp", "trich-slice-")
-		if err != nil {
-			return "", false, err
-		}
+		return "", false, err
 	}
-	return work, true, nil
+	return filepath.Clean(work), false, nil
 }
 
 func workCleanup(work string, temp bool) {

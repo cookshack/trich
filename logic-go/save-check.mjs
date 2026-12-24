@@ -7,7 +7,7 @@
 // Dir/read-only-view gating, windowed content_revision/dirty/undo semantics,
 // error sanitization, and no token/secret leak in responses or restore.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

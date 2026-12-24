@@ -6,7 +6,7 @@
 // config stdio pass-through, strict CLI validation/read-only denials, and the
 // same semantic commands over a real socket runtime.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

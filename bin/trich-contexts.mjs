@@ -1802,14 +1802,13 @@ async function inspectRuntime
   }
 
   if (argsKnown) {
-    const work = findArgValue(args, '--work')
     const contextId = findArgValue(args, '--context-id')
     const fixture = findArgValue(args, '--opencode-fixture')
     const opencodeUrl = findArgValue(args, '--opencode-url')
     const tokenEnv = findArgValue(args, '--opencode-token-env')
     const restoreArg = findArgValue(args, '--restore-file')
 
-    result.work = work != null ? work : null
+    result.work = null
     result.contextId = contextId != null ? contextId : null
     result.fixture = fixture != null ? fixture : null
     result.opencodeUrl = opencodeUrl != null ? redactUrl(opencodeUrl) : null

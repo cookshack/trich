@@ -62,8 +62,8 @@ absolute/outside/path-syntax violations.
 
 ## 0. Scope, terms, and staging
 
-- **Context / workspace root**: the context service's `--work` directory,
-  canonicalized as `root-0`.
+- **Context / workspace root**: the context service's launch cwd (process
+  current directory at startup), canonicalized as `root-0`.
 - **Active roots**: `root-0` plus the configured profile `roots` (from
   `trich-init/v1` `root()`/derived command/place roots) that are safe,
   normalized directories and pass the root validation in §4.
@@ -909,7 +909,7 @@ keys, never by map order.
 
 ### 4.1 Active roots and root identity
 
-- The context work root (`--work`) is canonicalized with
+- The context work root (service process current directory) is canonicalized with
   `resolveCanonicalAllowMissing` (existing `dir_place.go` rules) and is
   `root_id:"root-0"`, `root_path:"."`.
 - Configured profile `roots` (from `ProfileConfig.Roots`, produced by
@@ -958,7 +958,7 @@ work-root-relative safe paths for files under active roots per §2.1:
   normalized path resolves inside an active root; no `..` after a normal
   segment (same `dirRelPathSegmentsValid` rule); `.` only for the work root
   itself.
-- Active roots (`--work` plus configured profile roots) are default
+- Active roots (the launch cwd plus configured profile roots) are default
   search/index/index-root scopes and bases for relative candidate paths, not
   security allow-lists (todo 075 supersedes earlier workspace-confinement
   wording; 037/066 implement the attempt policy below). Live file/Dir access
@@ -1069,7 +1069,7 @@ work-root-relative safe paths for files under active roots per §2.1:
 Fixture tree: `logic-go/fixtures/symbols/gvmd-gvm-libs/` with:
 
 ```text
-gvmd/                              (context --work / root-0, root_path ".")
+gvmd/                              (context launch cwd / root-0, root_path ".")
   TAGS.mjs                         (JSON-line tags, includes duplicate names from both roots)
   include/local_dup.h              (declaration: int dup_fn(int);)
   include/gvmd/callback.h          (declaration: void gvmd_callback(void);)
@@ -1084,10 +1084,10 @@ gvm-libs/                          (configured profile root / root-1, root_path 
   src/callback.c                   (#include <gvmd/callback.h>; void use(void){ gvmd_callback(); })
 ```
 
-A context started with `--work .../gvmd` and profile config containing
+A context launched in `.../gvmd` (process cwd) with profile config containing
 `root()` for `.../gvm-libs` (and the equivalent variant where the configured
 root is the parent `.../` containing both `gvmd` and `gvm-libs`), plus the
-symmetric work-root variant `--work .../gvm-libs` with configured root
+symmetric work-root variant launched in `.../gvm-libs` with configured root
 `.../gvmd`, must (all candidate paths are safe work-root-relative paths per
 §2.1/§4.2, never fixture-root-prefixed; items 1-2 examples use the work root
 `gvmd` with configured root `.../gvm-libs` variant, and item 3's parent-root
@@ -1120,7 +1120,7 @@ note gives the root metadata differences for that variant):
    metadata follow the work-root variant table (include resolution per §4.3;
    safe paths per §2.1/§4.2; root ids/aliases per §4.1):
 
-   | Work root (`--work`) | Origin file (`root_id` / `root_path` / `path`) | Include `<gvmd/callback.h>` resolves to (`root_id` / `root_path` / `path`) | Definition candidate (`root_id` / `root_path` / `path` / `root_rel_path`) | Expected open/save/restore path |
+   | Work root (launch cwd) | Origin file (`root_id` / `root_path` / `path`) | Include `<gvmd/callback.h>` resolves to (`root_id` / `root_path` / `path`) | Definition candidate (`root_id` / `root_path` / `path` / `root_rel_path`) | Expected open/save/restore path |
    | --- | --- | --- | --- | --- |
    | `gvmd` (`root-0`, `.`) | `root-1` / `../gvm-libs` / `../gvm-libs/src/callback.c` | `root-0` / `.` / `include/gvmd/callback.h` | `root-0` / `.` / `src/callback.c` / `src/callback.c` | `src/callback.c` |
    | `gvm-libs` (`root-0`, `.`) | `root-0` / `.` / `src/callback.c` | `root-1` / `../gvmd` / `../gvmd/include/gvmd/callback.h` | `root-1` / `../gvmd` / `../gvmd/src/callback.c` / `src/callback.c` | `../gvmd/src/callback.c` |
@@ -1130,7 +1130,7 @@ note gives the root metadata differences for that variant):
    dependency-root buffer), with no absolute path or wrong-work-root prefix;
    restore persists that canonical work-root-relative path and revalidates it
    against active roots on load per §4.2. In the parent-root variant
-   (`--work .../gvmd`, configured root `.../`, the directory containing both
+   (launched in `.../gvmd`, configured root `.../`, the directory containing both
    `gvmd` and `gvm-libs`), active roots are `root-0` (`gvmd`, `.`) and
    `root-1` (`..`, with `root_rel_path` including `gvm-libs/...`), but the
    `gvmd` work-root row's safe paths remain `../gvm-libs/src/callback.c` for

@@ -13,7 +13,7 @@
 // samples complete, injected input counts match, no dropped inputs/frames,
 // repeat runs succeed, and no typed text/paths/secrets leak into samples.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

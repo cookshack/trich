@@ -657,11 +657,10 @@ async function scenarioRun
 
   result = await runProcess(job,
                             [ bin, '--scenario', spec.scenarioPath,
-                              '--work', work,
                               '--state', state, '--frame', frame, '--trace', trace,
                               '--ppm', ppm,
                               '--width', String(spec.width), '--height', String(spec.height) ],
-                            { cwd: checkout, timeoutMs: 30000 })
+                            { cwd: work, timeoutMs: 30000 })
   outLines = result.stdout.split('\n')
   errLines = result.stderr.split('\n')
   pass = (result.code == 0) ? 1 : 0

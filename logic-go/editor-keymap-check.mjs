@@ -9,7 +9,7 @@
 // edit/save effects, canonical state/frame contract validity, and byte parity
 // of existing fixtures against the C baseline. Node stdlib only.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

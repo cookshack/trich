@@ -10,7 +10,7 @@
 // 5+ run cold/warm/restore measurements (separately per D9) with a cold
 // startup stage breakdown.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

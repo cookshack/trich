@@ -8,7 +8,7 @@
 // denial, token non-leakage, and byte parity of existing fixtures vs the C
 // baseline. Node stdlib only.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

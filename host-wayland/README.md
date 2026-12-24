@@ -469,11 +469,11 @@ Options:
   it (off by default); without that protocol it retains the bounded internal
   own-selection cache and legacy data-device fallback described below.
 - `--scenario FILE` — run a v0 scenario through host+core (see below).
-- `--work DIR` — scenario workspace/fixture directory (default temp dir removed
-  on exit). In `--socket` service mode it also sets the host's workspace root
-  for open-file/open-dir prompt completion and suggestions (default: the host
-  process cwd); absolute, `..`, and symlink submissions are sent to the
-  service and OS permissions/mounts decide access.
+- The host process current directory is its launch cwd: scenario fixtures and
+  saved files use it (there is no workspace flag), and in `--socket` service
+  mode it seeds open-file/open-dir prompt completion and suggestions. Absolute,
+  `..`, and symlink submissions are sent to the service and OS
+  permissions/mounts decide access.
 - `--state PATH`, `--frame PATH`, `--trace PATH` — write canonical v0 contract
   files after a scenario.
 - `--socket PATH` — M3-T3 client mode: attach to an existing Go context
@@ -659,12 +659,12 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
 ./trich-host ~/notes/todo.txt
 
 # Deterministic host+core scenario with rendered frames + contracts + PPM:
-./trich-host --scenario ../../scenarios/open-edit-save.scn \
-  --work /tmp/opencode/open-work \
+(cd /tmp/opencode/open-work && "$OLDPWD/trich-host" \
+  --scenario "$OLDPWD/../../scenarios/open-edit-save.scn" \
   --state /tmp/opencode/open.state \
   --frame /tmp/opencode/open.frame \
   --trace /tmp/opencode/open.trace \
-  --ppm /tmp/opencode/open.ppm --width 800 --height 320
+  --ppm /tmp/opencode/open.ppm --width 800 --height 320)
 ```
 
 ## Host window and core integration
@@ -1337,7 +1337,8 @@ the socket, then runs under `WAYLAND_DISPLAY=wayland-test`:
    (480015 bytes) with non-background pixels in the buffer region, and
    `app_id=trich`.
 2. **`open-edit-save`** (from `../scenarios/open-edit-save.scn`): runs through
-   host+core with `--work`, `--state/--frame/--trace`, `--ppm`, 800x320.
+   host+core from the scenario working directory with `--state/--frame/--trace`,
+   `--ppm`, 800x320.
    Host presents a real frame after every scenario event (`present_sync` waits
    for the compositor frame callback); verifies `PASS`, stage/`scenario`
    timings, every rendered frame's `buffer_ink_pixels` (final 478, PPM buffer
@@ -1644,7 +1645,7 @@ M6-T20 host: `C-x j`/`k` cycle Code sessions, `C-x l` session picker overlay (1-
 M6-T21 host: `C-x a` attention overlay/list prompt (0-based index or id/row_id/kind input, concise `Attention` header and kind/title/message/id rows with selection fill, Enter one-shot `attention focus`, Escape/`C-g` cancel, empty/no-match/stale no-op); script `attention-overlay open|list|select|submit|cancel`; additive `service_attention_entry`/overlay focus logs + M6-T21 headless Weston section/PPM/token checks.
 M7-T5 host: Dir/View keymap aligned with Electron Bred (`js/dir.mjs`, `js/dir-ops.mjs`, `js/view-mode.mjs`) and global `C-x C-j` Parent alias while `C-x d`/`C-x C-d` open the open-dir prompt (`open dir` remains an unbound direct workspace-root command); see the Focused Dir list above. Implementation reuses service dir ops: `m`/`u` read listing marks before issuing the toggle-style `dir mark` for the current row, `t` toggles each visible row via `dir mark` (preserving marks outside the current filter/listing), `U` sends `dir clear-marks`, `s n`/`s s`/`s t` send `dir sort` (M7-T10 adds time and repeated-press `toggle:true`), `e`/Enter send `dir open`, `o` sends `dir open` with `open_in:"split"` (or `open-dir` split for a selected dir), and rename/copy/delete/create/mkdir/filter prompts send child-relative paths (service joins them onto the current listing path). Service gaps left unbound/local no-op and documented: single-action unmark/toggle-all/invert marks (host composes current mark/clear-marks), bury/close Dir, and shell/browser/equal/show-in-folder. `m`/`u` operate on the current row without Electron's post-mark cursor advance. Headless Weston M7-T5 section covers every implemented key/chord, prompt ops, marks m/u/U/t, old invented-key no-collision, Space/Backspace scroll, C-x C-j editable-parent reveal + Code/Dir root, C-x d open-dir prompt/cancel with no direct request, PPM/token checks.
 
-Host Dir service operations (hidden/backups/chmod/link/touch): `service_listing` parses and logs additive `show_hidden`/`show_backups` listing flags plus hidden/backup entry counts before `sort=`/`filter=` (preserving existing log suffixes), visible dir status shows only the concise title and active filter text (full flags remain in logs), and responses parse/log `service_dir_response` (id/ok/action/path/target/mode/link_target/show_hidden/show_backups) alongside `host_dir_op` and `host_prompt_result`. `s h`/`s b` keys, `show hidden`/`show backups` commands, and `dir show-hidden [bool]`/`dir show-backups [bool]` scripts send service `dir` visibility actions; hidden/backups are absent by default and shown/toggled after the request. `M`/`chmod` opens a `dir-chmod` prompt prefilled from the host file mode only when `--work` was explicitly passed (selected entry; marked entries prompt `target=marks` and apply sequentially). The host validates 1-4 octal digits or permissive symbolic mode syntax locally, keeps invalid input open with `invalid_mode`, redacts raw prompt mode text in `host_prompt`/`host_status` log mode and script `text` steps, sends `dir chmod` with path/selected and `base_seq`, logs validated/derived mode/target, and reopens the prompt with the original text on service `invalid_request`. `l`/`link` opens a `dir-link` prompt for a destination relative to the selected target, rejects empty destinations safely and visibly (prompt cancels, no request), refuses while marks exist (`clear_marks_first`), sends `dir link`, logs target/link_target plus service errors (e.g. `already_exists`) without changing state, and selects/opens the new symlink on success. `T`/`touch` sends `dir touch` for the selected entry or each marked entry (real atime/mtime update, content preserved); `create file` retains the old file-create prompt. Script hooks and the headless Weston Dir service ops section cover chords/commands/script, default-absent then shown hidden/backups, mode prefill/edit/cancel/local validation/octal+symbolic/fs changes/service errors, link create/listing/open/existing/marks errors, touch selected/marked mtime, create-file command, PPM/status/token and raw-mode non-leak.
+Host Dir service operations (hidden/backups/chmod/link/touch): `service_listing` parses and logs additive `show_hidden`/`show_backups` listing flags plus hidden/backup entry counts before `sort=`/`filter=` (preserving existing log suffixes), visible dir status shows only the concise title and active filter text (full flags remain in logs), and responses parse/log `service_dir_response` (id/ok/action/path/target/mode/link_target/show_hidden/show_backups) alongside `host_dir_op` and `host_prompt_result`. `s h`/`s b` keys, `show hidden`/`show backups` commands, and `dir show-hidden [bool]`/`dir show-backups [bool]` scripts send service `dir` visibility actions; hidden/backups are absent by default and shown/toggled after the request. `M`/`chmod` opens a `dir-chmod` prompt prefilled from the host file mode when the host has a captured launch cwd (its process cwd) (selected entry; marked entries prompt `target=marks` and apply sequentially). The host validates 1-4 octal digits or permissive symbolic mode syntax locally, keeps invalid input open with `invalid_mode`, redacts raw prompt mode text in `host_prompt`/`host_status` log mode and script `text` steps, sends `dir chmod` with path/selected and `base_seq`, logs validated/derived mode/target, and reopens the prompt with the original text on service `invalid_request`. `l`/`link` opens a `dir-link` prompt for a destination relative to the selected target, rejects empty destinations safely and visibly (prompt cancels, no request), refuses while marks exist (`clear_marks_first`), sends `dir link`, logs target/link_target plus service errors (e.g. `already_exists`) without changing state, and selects/opens the new symlink on success. `T`/`touch` sends `dir touch` for the selected entry or each marked entry (real atime/mtime update, content preserved); `create file` retains the old file-create prompt. Script hooks and the headless Weston Dir service ops section cover chords/commands/script, default-absent then shown hidden/backups, mode prefill/edit/cancel/local validation/octal+symbolic/fs changes/service errors, link create/listing/open/existing/marks errors, touch selected/marked mtime, create-file command, PPM/status/token and raw-mode non-leak.
 
 ## Host file prompt completion, suggestions and recents
 
@@ -1657,8 +1658,8 @@ header shows only the clean prompt label and typed needle (`Open file:
 <needle>`, `Open recent: ...`, `Open directory: ...`; log-safe
 `host_status` keeps the diagnostic `Host prompt [kind]: ...` form). The
 prompt's current path segment is
-completed against the workspace root (`--work` in service mode, otherwise host
-cwd), mirroring Electron Bred's `js/prompt-file.mjs`: Tab completes a single
+completed against the current workspace root (the service-provided current
+directory in service mode, otherwise host cwd), mirroring Electron Bred's `js/prompt-file.mjs`: Tab completes a single
 match (directories with trailing `/`), extends the shared prefix across all
 matches for multiple candidates, then cycles via Tab/Down/`C-n`/Up/`C-p`; when
 the typed segment is already the whole match (or a same-length case variant),
@@ -4339,7 +4340,7 @@ stale/no-service clicks are safe consumed no-ops). Directory rows (`Workspace
 Root`, `Working Dir`, `App Dir`) click through `open-dir` with `replace:true`;
 file rows (`Profile Config`, `Init File`, `Global Init`, `COPYING`) click
 through `open-file` with `line:1, col:1, replace:true` (`about_link` target
-`global_init` for the global declarative init row). Absolute, `..`, symlink and outside-`--work`
+`global_init` for the global declarative init row). Absolute, `..`, symlink and outside-launch-cwd
 paths are attempted with normal 075 OS/service semantics rather than rejected
 by host confinement; denied/missing targets report the normal structured
 service error/yell and leave About usable. Each click logs bounded safe
@@ -4587,7 +4588,7 @@ special-buffer split/dismiss semantics:
   close` and PPM steps. See `tests/141-symbol-ux.sh`.
 
 - **Multi-root gvmd + gvm-libs workspace recipe:** a context can search, jump,
-  edit, save and restore symbols across `--work` plus configured profile roots
+  edit, save and restore symbols across the launch cwd plus configured profile roots
   without extra schema. Create a profile `init.json` (preferred, declarative
   `trich-init-input/v1`): `{"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}`
   (or legacy `init.mjs` with `export function init(api) {
@@ -4595,7 +4596,7 @@ special-buffer split/dismiss semantics:
   `node bin/trich-profile-config.mjs --profile Main --profile-dir DIR`
   to emit the `trich-init/v1` profile config JSON, and pass
   `--profile-config FILE` to both the context service and `trich-host`.
-  Active roots become `root-0` (`--work`, root_path `.`) and `root-1`
+  Active roots become `root-0` (launch cwd, root_path `.`) and `root-1`
   (`../gvm-libs`); candidates/open/save/restore use safe work-root-relative
   paths such as `../gvm-libs/src/foo.c` (never absolute root paths), while
   live path attempts follow the 075 OS policy. With the normative fixture

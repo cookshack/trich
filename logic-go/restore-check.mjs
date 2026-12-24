@@ -8,7 +8,7 @@
 // 3-4 context isolation/context-id mismatch, schema version gate, token leak
 // checks, canonical contract check on restored state, and repeatable metrics.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Net from 'node:net'

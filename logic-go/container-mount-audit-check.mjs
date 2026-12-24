@@ -6,7 +6,7 @@
 // extra/mount config entries, symlink/hardlink/mode/binary rejection, and
 // secret non-leak without requiring Docker/Podman.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'
@@ -74,7 +74,7 @@ function main() {
 
     const baseArgs = [
       '--buffer-id', 'buf-a', '--workspace-id', 'ws-a',
-      '--runtime', rt, '--work', work, '--home', home,
+      '--runtime', rt, '--cwd', work, '--home', home,
       '--worktree-dir', wt, '--data-dir', data, '--auth-path', auth,
       '--extra-json', profileFile,
     ]
@@ -182,7 +182,7 @@ function main() {
     // Explicit selection may mount value:0 entries while preserving ro.
     const explicit = Oc.parseContainerArgs([
       '--buffer-id', 'buf-b', '--workspace-id', 'ws-b',
-      '--runtime', rt, '--work', work, '--home', home,
+      '--runtime', rt, '--cwd', work, '--home', home,
       '--auth-path', auth, '--extra-json', profileFile,
       '--selected', JSON.stringify([ extraOff, extraRo ]),
     ], 'ensure')
@@ -200,11 +200,11 @@ function main() {
 
     // Profile file format parity with trich-mounts resolver.
     const mCands = runCli(MOUNTS_BIN, [
-      'candidates', '--work', work, '--home', home, '--extra-file', profileFile, '--json',
+      'candidates', '--cwd', work, '--home', home, '--extra-file', profileFile, '--json',
     ])
     check(mCands.status === 0, 'trich-mounts rejected profile file: ' + mCands.stderr)
     const oCands = runCli(OC_BIN, [
-      'candidates', '--work', work, '--home', home, '--extra-json', profileFile, '--json',
+      'candidates', '--cwd', work, '--home', home, '--extra-json', profileFile, '--json',
     ])
     check(oCands.status === 0, 'trich-opencode rejected profile file: ' + oCands.stderr)
     const mj = JSON.parse(mCands.stdout)
@@ -247,14 +247,14 @@ function main() {
     for (const [ label, json ] of badInline) {
       const r = runCli(OC_BIN, [
         'ensure', '--buffer-id', 'buf-bad', '--workspace-id', 'ws-bad',
-        '--runtime', rt, '--work', work, '--home', home,
+        '--runtime', rt, '--cwd', work, '--home', home,
         '--auth-path', auth, '--extra', json,
       ])
       check(r.status === 2, label + ' exit=' + r.status + ' stderr=' + r.stderr)
       check(r.stdout === '', label + ' wrote stdout on error')
       check(r.stderr.includes(SECRET) === false, label + ' leaked secret in error')
       const mr = runCli(MOUNTS_BIN, [
-        'candidates', '--work', work, '--home', home, '--extra-json', json, '--json',
+        'candidates', '--cwd', work, '--home', home, '--extra-json', json, '--json',
       ])
       check(mr.status === 2, 'trich-mounts ' + label + ' exit=' + mr.status)
       check(mr.stderr.includes(SECRET) === false, 'trich-mounts ' + label + ' leaked secret')
@@ -284,7 +284,7 @@ function main() {
     ]) {
       const r = runCli(OC_BIN, [
         'ensure', '--buffer-id', 'buf-bad', '--workspace-id', 'ws-bad',
-        '--runtime', rt, '--work', work, '--home', home,
+        '--runtime', rt, '--cwd', work, '--home', home,
         '--auth-path', auth, '--extra-json', file,
       ])
       check(r.status === 2, 'file ' + label + ' exit=' + r.status + ' stderr=' + r.stderr)

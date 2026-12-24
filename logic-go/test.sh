@@ -401,12 +401,12 @@ check_scenario() {
   local case_dir="$tmp/scenario-$name"
   mkdir -p "$case_dir/cwork" "$case_dir/gwork"
   set +e
-  "$cbin" run "$scn" --work "$case_dir/cwork" \
-    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace" \
+  (cd "$case_dir/cwork" && "$cbin" run "$scn" \
+    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace") \
     >"$case_dir/c.out" 2>"$case_dir/c.err"
   local crc=$?
-  "$gobin" run "$scn" --work "$case_dir/gwork" \
-    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace" \
+  (cd "$case_dir/gwork" && "$gobin" run "$scn" \
+    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace") \
     >"$case_dir/g.out" 2>"$case_dir/g.err"
   local grc=$?
   set -e
@@ -445,12 +445,12 @@ check_failure_parity() {
   local case_dir="$tmp/fail-$name"
   mkdir -p "$case_dir/cwork" "$case_dir/gwork"
   set +e
-  "$cbin" run "$scn" --work "$case_dir/cwork" \
-    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace" \
+  (cd "$case_dir/cwork" && "$cbin" run "$scn" \
+    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace") \
     >"$case_dir/c.out" 2>"$case_dir/c.err"
   local crc=$?
-  "$gobin" run "$scn" --work "$case_dir/gwork" \
-    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace" \
+  (cd "$case_dir/gwork" && "$gobin" run "$scn" \
+    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace") \
     >"$case_dir/g.out" 2>"$case_dir/g.err"
   local grc=$?
   set -e
@@ -641,10 +641,10 @@ not json
 {"op":"state"}
 EOF
 set +e
-"$cbin" --protocol stdio --work "$tmp/proto/cwork" < "$tmp/proto/requests.jsonl" \
+(cd "$tmp/proto/cwork" && "$cbin" --protocol stdio < "$tmp/proto/requests.jsonl") \
   >"$tmp/proto/c.out" 2>"$tmp/proto/c.err"
 crc=$?
-"$gobin" --protocol stdio --work "$tmp/proto/gwork" < "$tmp/proto/requests.jsonl" \
+(cd "$tmp/proto/gwork" && "$gobin" --protocol stdio < "$tmp/proto/requests.jsonl") \
   >"$tmp/proto/g.out" 2>"$tmp/proto/g.err"
 grc=$?
 set -e
@@ -653,7 +653,7 @@ set -e
 cmp -s "$tmp/proto/c.out" "$tmp/proto/g.out" || fail "protocol transcript differs from C baseline"
 cmp -s "$tmp/proto/c.err" "$tmp/proto/g.err" || fail "protocol stderr differs from C baseline"
 diff -ru "$tmp/proto/cwork" "$tmp/proto/gwork" >/dev/null || fail "protocol workspace differs from C baseline"
-printf '{"op":"state"}\n' | "$gobin" --protocol stdio >/dev/null || fail "protocol without --work failed"
+printf '{"op":"state"}\n' | "$gobin" --protocol stdio >/dev/null || fail "protocol without workspace flag failed"
 echo "test.sh: PASS raw protocol parity vs C baseline ($(wc -l < "$tmp/proto/g.out") response lines)"
 }
 
@@ -960,7 +960,7 @@ run_parallel() {
 # - 1 (wrapper build), 2 (sharded Go tests), 3 (C baseline), 26 (contracts) and
 #   42 (container mount audit) are prerequisites/fast leaf checks and run as
 #   one bounded phase; every later stage consumes the built Go/C binaries.
-# - Scenarios run without --work create random `trich-slice-XXXXXX` temp
+# - Scenarios run without a workspace flag use process cwd (legacy temp path removed)
 #   workspaces; stages 10/19 snapshot only those while concurrent checks own
 #   `trich-service-*` roots, so they no longer require a global barrier.
 # - All remaining stages own per-stage temp dirs/runtime sockets and may run

@@ -19,7 +19,7 @@
 // server process. No Docker/Podman is required; real-container validation gap
 // is documented in m4/README.md.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Net from 'node:net'

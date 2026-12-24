@@ -8,7 +8,7 @@
 // is checked for C parity/limitation, plus a workspace-relative prompt-open
 // equivalent that opens the fixture.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

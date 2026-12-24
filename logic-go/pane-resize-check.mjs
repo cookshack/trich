@@ -6,7 +6,7 @@
 // max interactions, restore old/new roundtrip + invalid restore ratio
 // rejection, canonical .state/.frame unchanged by resize, and token non-leak.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

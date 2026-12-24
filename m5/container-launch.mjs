@@ -30,7 +30,7 @@
 // `--stop NAME` or `--kill NAME` (NAME is the container name or id from the
 // summary; validated before use and passed in an argv array, never a shell).
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Crypto from 'node:crypto'
 import Fs from 'node:fs'
 import Os from 'node:os'

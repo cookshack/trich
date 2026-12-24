@@ -7,19 +7,19 @@ import { runScenario } from './lib/scenario.mjs'
 import { runProtocol } from './lib/protocol.mjs'
 
 function usageText(argv0) {
-  return 'usage: ' + argv0 + ' run <scenario.scn> [--work DIR] [--state PATH] ' +
+  return 'usage: ' + argv0 + ' run <scenario.scn> [--state PATH] ' +
     '[--frame PATH] [--trace PATH]\n' +
-    '       ' + argv0 + ' --protocol stdio [--work DIR]\n' +
+    '       ' + argv0 + ' --protocol stdio\n' +
     '       ' + argv0 + ' --help\n' +
     '\n' +
     'Runs a trich v0 event scenario headlessly. Fixture files are\n' +
-    'written into --work (or a temporary workspace), events feed the\n' +
+    'written into the process current directory, events feed the\n' +
     'slice core, and canonical .state/.frame/.trace files are emitted.\n' +
     'Outputs default to ./<scenario-name>.{state,frame,trace}.\n' +
     '\n' +
     '--protocol stdio serves line-delimited JSON requests on stdin and\n' +
-    'one JSON response per line on stdout until EOF. --work sets the\n' +
-    'workspace root; without it a temporary workspace is removed on exit.\n'
+    'one JSON response per line on stdout until EOF using the process\n' +
+    'current directory as the buffer workspace.\n'
 }
 
 function protocolMain(argv, argv0) {
@@ -35,14 +35,10 @@ function protocolMain(argv, argv0) {
     writeErr(usageText(argv0))
     return 2
   }
-  let workArg = null
-
   for (let i = 1; i < args.length; i++) {
     const a = args[i]
 
-    if (a == '--work' && i + 1 < args.length)
-      workArg = args[++i]
-    else if (a[0] == '-') {
+    if (a[0] == '-') {
       writeErr('trich-slice: unknown or incomplete option: ' + a + '\n')
       writeErr(usageText(argv0))
       return 2
@@ -52,7 +48,7 @@ function protocolMain(argv, argv0) {
       return 2
     }
   }
-  return runProtocol(workArg)
+  return runProtocol(null)
 }
 
 function main(argv) {
@@ -78,7 +74,6 @@ function main(argv) {
   }
   const opt = {
     scenarioPath: null,
-    workArg: null,
     stateArg: null,
     frameArg: null,
     traceArg: null,
@@ -89,9 +84,7 @@ function main(argv) {
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i]
 
-    if (a == '--work' && i + 1 < argv.length)
-      opt.workArg = argv[++i]
-    else if (a == '--state' && i + 1 < argv.length)
+    if (a == '--state' && i + 1 < argv.length)
       opt.stateArg = argv[++i]
     else if (a == '--frame' && i + 1 < argv.length)
       opt.frameArg = argv[++i]

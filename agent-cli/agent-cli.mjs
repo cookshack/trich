@@ -28,7 +28,6 @@ context service. The "quit" command applies the headless quit event and closes
 the session.
 
 options:
-  --work DIR              workspace root passed to the service (stdio mode)
   --bin PATH              trich-service (or wrapper) path [env: TRICH_AGENT_BIN]
   --runtime DIR           connect via a trich runtime layout:
                           DIR/context.sock + DIR/token (alias: --runtime-dir)
@@ -77,8 +76,9 @@ host_token (which this CLI never reads), read-only is always denied, and
 
 --runtime is a shortcut for --socket DIR/context.sock --token-file DIR/token.
 It cannot be combined with --socket, --token-file, --token-env, or a non-empty
-TRICH_AGENT_TOKEN (including the TRICH_AGENT_* environment forms), and --work and
-the other service launch options remain stdio-only. Token values are never
+TRICH_AGENT_TOKEN (including the TRICH_AGENT_* environment forms), and the other
+service launch options remain stdio-only. The service uses the CLI process
+current directory as its initial buffer workspace. Token values are never
 printed.
 
 commands (JSON object with string "op"; optional "base_seq" on mutations,
@@ -333,13 +333,6 @@ function parseArgs(argv) {
 
     if (name == '--help' || name == '-h')
       opts.help = true
-    else if (name == '--work') {
-      let v
-
-      ;[ v, i ] = takeValue(i, arg)
-      opts.work = v
-      explicit.add('--work')
-    }
     else if (name == '--bin') {
       let v
 
@@ -531,7 +524,6 @@ function parseArgs(argv) {
         Process.env.TRICH_AGENT_TOKEN.trim() != '')
       throw new UsageError('--runtime cannot be combined with TRICH_AGENT_TOKEN')
     for (const flag of [
-      '--work',
       '--bin',
       '--context-id',
       '--subscribe-queue',
@@ -1017,8 +1009,6 @@ async function main() {
 
   const serviceArgs = [ '--protocol', 'stdio', '--protocol-version', '1' ]
 
-  if (opts.work != null)
-    serviceArgs.push('--work', opts.work)
   if (opts.contextId != null)
     serviceArgs.push('--context-id', opts.contextId)
   if (opts.role != null)

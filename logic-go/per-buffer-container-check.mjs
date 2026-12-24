@@ -8,7 +8,7 @@
 // quit-leaves-containers (D18), restore resume/foreign isolation, validation,
 // roles/base_seq, and secret/URL/abs-path non-leak.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Http from 'node:http'
 import Os from 'node:os'

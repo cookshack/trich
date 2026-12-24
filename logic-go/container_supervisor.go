@@ -354,7 +354,7 @@ func (c *supervisorClient) buildArgs(action string, req containerSupervisorReque
 		args = append(args, cmd)
 		args = withRuntime(args)
 		args = append(args,
-			"--work", req.Work,
+			"--cwd", req.Work,
 			"--context-id", req.ContextID,
 			"--buffer-id", req.BufferID,
 			"--workspace-id", req.WorkspaceID,
@@ -383,7 +383,7 @@ func (c *supervisorClient) buildArgs(action string, req containerSupervisorReque
 		// trich-opencode calls its file-backed extra option --extra-json
 		// (trich-mounts uses --extra-file); passing the wrong flag makes the
 		// supervisor reject the profile mounts config.
-		args = append(args, "candidates", "--work", req.Work, "--json")
+		args = append(args, "candidates", "--cwd", req.Work, "--json")
 		if c.cfg.mountsExtra != "" {
 			args = append(args, "--extra-json", c.cfg.mountsExtra)
 		}
@@ -767,7 +767,7 @@ func (c *supervisorClient) listMountCandidates(parent context.Context, workAbs s
 		}
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
-		args := []string{"candidates", "--json", "--work", workAbs}
+		args := []string{"candidates", "--json", "--cwd", workAbs}
 		if c.cfg.mountsExtra != "" {
 			args = append(args, "--extra-file", c.cfg.mountsExtra)
 		}

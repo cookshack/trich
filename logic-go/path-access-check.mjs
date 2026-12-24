@@ -8,7 +8,7 @@
 // mark-copy-delete-chmod-touch-link/reveal/watcher/shell cwd/workspace-search/
 // goto-definition plus legacy v0 path attempts and token non-leak.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

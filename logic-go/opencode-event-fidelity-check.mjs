@@ -13,7 +13,7 @@
 // read-only denial/no mutation, and canonical .state/.frame stability. Stdlib
 // Node only; accepts the service binary path.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import { deepStrictEqual } from 'node:assert/strict'
 import Fs from 'node:fs'
 import Http from 'node:http'

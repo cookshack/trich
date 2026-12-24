@@ -11,7 +11,7 @@
 // runtime refusal, invalid env-file refusal, sanitized refs, timeout cleanup,
 // and no leaked helper processes or temp dirs.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

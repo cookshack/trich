@@ -58,7 +58,7 @@ func (e *globalInitTestEnv) config() *launcherConfig {
 		hostLog: filepath.Join(e.base, "rt", "host.log"), restoreFile: filepath.Join(e.base, "rt", "restore.json"),
 		mountsExtra:   filepath.Join(e.base, "rt", MountsExtraFile),
 		profileConfig: filepath.Join(e.base, "rt", ProfileConfigFile),
-		work:          e.base, lines: 80, repoRoot: e.base, root: e.base,
+		launchDir:          e.base, lines: 80, repoRoot: e.base, root: e.base,
 	}
 }
 

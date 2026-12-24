@@ -11,7 +11,7 @@
 // 1 while any blocker remains. Never runs docker info subcommands that could
 // reach a daemon, and never reads auth.json or provider config contents.
 
-import { spawnSync } from 'node:child_process'
+import { spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Path from 'node:path'
 import Process from 'node:process'

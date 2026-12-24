@@ -4,7 +4,7 @@
 // baseline using the v0 scenario/contract formats and the M2-T0 JSONL stdio
 // protocol. Node stdlib only; no npm installs.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import { createHash } from 'node:crypto'
 import Fs from 'node:fs'
 import Os from 'node:os'

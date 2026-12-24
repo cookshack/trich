@@ -8,7 +8,8 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 CLI="$HERE/trich-session"
 MJS="$HERE/trich-session.mjs"
 AGENT_CLI="$HERE/../agent-cli/agent-cli.mjs"
-WRAPPER="$HERE/../logic-go/trich-service"
+WRAPPER="$HERE/trich-service-test-shim.sh"
+export TRICH_TEST_REAL_SERVICE="$HERE/../logic-go/trich-service"
 BUILT="$HERE/../logic-go/.build/trich-service"
 
 BASE_TMP="${TMPDIR:-/tmp}"
@@ -124,13 +125,13 @@ function combined(r) {
 }
 
 class Service {
-  constructor(name, args) {
+  constructor(name, args, cwd) {
     this.name = name
     this.args = args
     this.out = ''
     this.err = ''
     this.exited = null
-    const proc = spawn(serviceBin, args, { stdio: [ 'ignore', 'pipe', 'pipe' ] })
+    const proc = spawn(serviceBin, args, { cwd, stdio: [ 'ignore', 'pipe', 'pipe' ] })
 
     this.proc = proc
     procs.push(this)
@@ -202,7 +203,6 @@ async function startService(name, runtime, work, opts = {}) {
   const args = [
     '--service', 'socket',
     '--runtime-dir', runtime,
-    '--work', work,
     '--context-id', opts.contextId || 'ctx-trich-session',
     '--role', 'command',
     '--subscribe-queue', '4',
@@ -212,7 +212,7 @@ async function startService(name, runtime, work, opts = {}) {
 
   if (opts.restoreFile)
     args.push('--restore-file', opts.restoreFile)
-  const svc = new Service(name, args)
+  const svc = new Service(name, args, work)
   const ctx = {
     svc,
     runtime,

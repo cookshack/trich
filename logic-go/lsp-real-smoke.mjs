@@ -14,7 +14,7 @@
 // roots:["root-0"], init_timeout_ms:8000, request_timeout_ms:5000,
 // idle_stop_ms:60000}]} passed as --profile-config FILE to a v1 service.
 
-import { spawn } from 'node:child_process'
+import { spawn } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Os from 'node:os'
 import Path from 'node:path'

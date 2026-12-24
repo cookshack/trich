@@ -5,7 +5,7 @@
 // enforcement, conflict handling against a separate window client connection,
 // contract-valid state/frame, and explicit context quit.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from '../logic-go/test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'

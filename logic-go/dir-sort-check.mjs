@@ -9,7 +9,7 @@
 // canonical scenario parity vs C baseline, and token non-leak. Node stdlib
 // only.
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
 import Net from 'node:net'
 import Os from 'node:os'
