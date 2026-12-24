@@ -6815,7 +6815,7 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
                            const char *action) {
   char view_id[HOST_BUFFERS_VIEW_CAP] = "";
   char fields[256];
-  char vc_restore[HOST_BUFFERS_VIEW_CAP] = "";
+  int was_focused;
 
   if (!h)
     return;
@@ -6823,27 +6823,23 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
     host_special_close_ui(h, source, action);
     return;
   }
+  was_focused = host_special_focused_builtin_kind(h) == kind;
   snprintf(view_id, sizeof(view_id), "%s",
            host_special_builtin_view_id(h, kind));
   if (kind == HOST_SPECIAL_VIEW_VC)
-    snprintf(vc_restore, sizeof(vc_restore), "%s", h->vc_return_focus);
+    h->vc_return_focus[0] = '\0';
   if (h->special.active && h->special.kind == kind) {
     h->builtin_hard_close = 1;
     host_special_close_ui(h, source ? source : "key",
                           action ? action : "close");
     h->builtin_hard_close = 0;
   }
-  if (kind == HOST_SPECIAL_VIEW_VC && vc_restore[0]) {
-    const ServiceView *sv = service_client_view(h->svc);
-    const ServiceViewEntry *re =
-        sv ? service_view_find_entry(sv, vc_restore) : NULL;
-
-    h->vc_return_focus[0] = '\0';
-    if (re && strcmp(vc_restore, view_id) != 0) {
-      (void)host_send_window_request(h, "bury", "");
-    }
-  }
   if (view_id[0]) {
+    /* Return focus to the previous ring view before removing the record so
+     * closing a builtin that replaced a tab's only view does not drop the
+     * user's underlying buffer/tab. */
+    if (was_focused)
+      (void)host_send_window_request(h, "bury", "");
     snprintf(fields, sizeof(fields), "\"view\":\"%s\"", view_id);
     (void)host_send_window_request(h, "close-buffer", fields);
   }
