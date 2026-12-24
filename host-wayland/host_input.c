@@ -6526,7 +6526,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   }
   /* Chrome/controls/dialogs never trigger their left-click actions. */
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-      host_assist_control_at(h, h->pointer_x, h->pointer_y) >= 0) {
+      host_assist_control_at(h, h->pointer_x, h->pointer_y)) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
                            "chrome_control", 1, src);
     return;

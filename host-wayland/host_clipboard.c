@@ -578,6 +578,163 @@ static int host_primary_publish_text(Host *h, const char *text, size_t len,
   return 0;
 }
 
+/* Best-effort windowed view_schema 2 selection reconstruction: full
+ * buffer.text is intentionally not shipped, so animate only when both
+ * endpoints fall inside the active entry's untruncated window lines anchored
+ * at the known point offset. */
+static int host_primary_windowed_selection_text(
+    Host *h, const ServiceViewEntry *e, int mark, int point, char **out,
+    size_t *outlen, int *truncated) {
+  long long *starts = NULL;
+  char *joined = NULL;
+  size_t joined_len = 0;
+  size_t joined_cap = 1;
+  int idx;
+  int i;
+  int byte_col = 0;
+  long long point_start;
+  long long win_start;
+  long long win_end;
+  size_t lo;
+  size_t hi;
+  size_t len;
+  char *copy;
+
+  (void)h;
+  if (!e || !e->has_window || e->window_truncated || e->n_lines <= 0 ||
+      !e->lines || e->window_line_count <= 0)
+    return 0;
+  idx = e->point_line - e->window_start_line;
+  if (idx < 0 || idx >= e->n_lines || !e->lines[idx])
+    return 0;
+  {
+    const unsigned char *p = (const unsigned char *)e->lines[idx];
+    size_t plen = strlen(e->lines[idx]);
+    int col = e->point_col > 0 ? e->point_col : 0;
+    size_t pos = 0;
+
+    while (col > 0 && pos < plen) {
+      size_t step = 1;
+
+      if ((p[pos] & 0xe0) == 0xc0)
+        step = 2;
+      else if ((p[pos] & 0xf0) == 0xe0)
+        step = 3;
+      else if ((p[pos] & 0xf8) == 0xf0)
+        step = 4;
+      if (pos + step > plen)
+        step = 1;
+      pos += step;
+      col--;
+    }
+    if (col > 0 || pos > (size_t)e->point_offset)
+      return 0;
+    byte_col = (int)pos;
+  }
+  starts = calloc((size_t)e->n_lines, sizeof(*starts));
+  if (!starts)
+    return 0;
+  point_start = (long long)e->point_offset - byte_col;
+  if (point_start < 0) {
+    free(starts);
+    return 0;
+  }
+  starts[idx] = point_start;
+  for (i = idx - 1; i >= 0; i--) {
+    size_t len_i = e->lines[i] ? strlen(e->lines[i]) : 0;
+
+    starts[i] = starts[i + 1] - (long long)len_i - 1;
+    if (starts[i] < 0) {
+      free(starts);
+      return 0;
+    }
+  }
+  for (i = idx + 1; i < e->n_lines; i++) {
+    size_t len_prev = e->lines[i - 1] ? strlen(e->lines[i - 1]) : 0;
+    int prev_line = e->window_start_line + i - 1;
+
+    starts[i] = starts[i - 1] + (long long)len_prev +
+                (prev_line < e->window_line_count - 1 ? 1 : 0);
+  }
+  win_start = starts[0];
+  win_end = starts[e->n_lines - 1] +
+            (long long)(e->lines[e->n_lines - 1]
+                            ? strlen(e->lines[e->n_lines - 1]) : 0) +
+            ((e->window_start_line + e->n_lines - 1 <
+              e->window_line_count - 1) ? 1 : 0);
+  if (mark < 0)
+    mark = 0;
+  if (point < 0)
+    point = 0;
+  lo = (size_t)(mark < point ? mark : point);
+  hi = (size_t)(mark < point ? point : mark);
+  if (hi <= lo || (long long)lo < win_start || (long long)hi > win_end) {
+    free(starts);
+    return 0;
+  }
+  for (i = 0; i < e->n_lines; i++) {
+    size_t len_i = e->lines[i] ? strlen(e->lines[i]) : 0;
+    int has_nl = (e->window_start_line + i < e->window_line_count - 1);
+
+    joined_cap += len_i + (has_nl ? 1 : 0);
+  }
+  joined = malloc(joined_cap);
+  if (!joined) {
+    free(starts);
+    return 0;
+  }
+  for (i = 0; i < e->n_lines; i++) {
+    size_t len_i = e->lines[i] ? strlen(e->lines[i]) : 0;
+    int has_nl = (e->window_start_line + i < e->window_line_count - 1);
+
+    if (len_i > 0) {
+      memcpy(joined + joined_len, e->lines[i], len_i);
+      joined_len += len_i;
+    }
+    if (has_nl)
+      joined[joined_len++] = '\n';
+  }
+  joined[joined_len] = '\0';
+  free(starts);
+  lo -= (size_t)win_start;
+  hi -= (size_t)win_start;
+  if (hi > joined_len || hi <= lo) {
+    free(joined);
+    return 0;
+  }
+  len = hi - lo;
+  if (len > HOST_CLIPBOARD_MAX_BYTES) {
+    len = HOST_CLIPBOARD_MAX_BYTES;
+    while (len > 0 && (((unsigned char)joined[lo + len]) & 0xc0) == 0x80)
+      len--;
+    if (len == 0) {
+      free(joined);
+      return 0;
+    }
+    if (truncated)
+      *truncated = 1;
+  }
+  if (!host_text_utf8_valid(joined + lo, len)) {
+    free(joined);
+    return 0;
+  }
+  copy = malloc(len + 1);
+  if (!copy) {
+    free(joined);
+    return 0;
+  }
+  memcpy(copy, joined + lo, len);
+  copy[len] = '\0';
+  free(joined);
+  if (out)
+    *out = copy;
+  else
+    free(copy);
+  if (outlen)
+    *outlen = len;
+  return 1;
+}
+
 /* Extract bounded selected text from the focused editable core/service view.
  * Active selections only (mark_active && mark != point); bounded to
  * HOST_CLIPBOARD_MAX_BYTES on a UTF-8 boundary. */
@@ -678,7 +835,8 @@ int host_primary_selection_text(Host *h, char **out, size_t *outlen,
              (!v->active_view || (e->id && strcmp(v->active_view, e->id) == 0)))
       text = v->buffer_text;
     if (!text)
-      return 0;
+      return host_primary_windowed_selection_text(h, e, mark, point, out,
+                                                  outlen, truncated);
     total = strlen(text);
     if (mark < 0)
       mark = 0;
@@ -742,11 +900,14 @@ int host_primary_sync(Host *h, const char *source) {
     text_source = "flag";
   }
   else {
-    if (!host_primary_selection_text(h, &sel, &len, &truncated))
+    if (!host_primary_selection_text(h, &sel, &len, &truncated)) {
+      h->primary_pub_sig_valid = 0;
       return 0;
+    }
     text = sel;
   }
   if (!text || len == 0) {
+    h->primary_pub_sig_valid = 0;
     free(sel);
     return 0;
   }
@@ -764,13 +925,21 @@ int host_primary_sync(Host *h, const char *source) {
     free(sel);
     return 0;
   }
-  if (h->primary_own_valid && h->primary_own_len == len &&
-      h->primary_own_text &&
-      memcmp(h->primary_own_text, text, len) == 0 &&
-      (h->primary_sel_published ||
-       !(h->primary_sel_manager && h->primary_sel_device))) {
-    free(sel);
-    return 0;
+  {
+    uint64_t sig = 1469598103934665603ULL;
+    size_t i;
+
+    for (i = 0; i < len; i++) {
+      sig ^= (unsigned char)text[i];
+      sig *= 1099511628211ULL;
+    }
+    sig ^= (uint64_t)(strcmp(text_source, "flag") == 0 ? 0x9e3779b9U : 0U);
+    if (h->primary_pub_sig_valid && h->primary_pub_sig == sig) {
+      free(sel);
+      return 0;
+    }
+    h->primary_pub_sig = sig;
+    h->primary_pub_sig_valid = 1;
   }
   ok = host_primary_publish_text(h, text, len, text_source);
   if (sel)
@@ -819,6 +988,7 @@ void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source) {
   }
   primary_own_clear(h);
   h->primary_sel_sync_pending = 0;
+  h->primary_pub_sig_valid = 0;
   printf("info primary action=unfocus source=%s\n",
          source ? source : "unfocus");
   fflush(stdout);

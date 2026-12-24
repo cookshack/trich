@@ -306,6 +306,59 @@ static void test_icon_font(void) {
     FT_Done_FreeType(h.ft);
 }
 
+static void test_primary_helpers(void) {
+  Host h;
+  SliceCore *core;
+  SliceResult res;
+  char *out = NULL;
+  size_t len = 0;
+  int trunc = 0;
+
+  CHECK(host_text_utf8_valid("abc", 3), "utf8 ASCII valid");
+  CHECK(host_text_utf8_valid("a\xc3\xa9z", 4), "utf8 2-byte valid");
+  CHECK(host_text_utf8_valid("\xe4\xb8\xad", 3), "utf8 3-byte valid");
+  CHECK(host_text_utf8_valid("\xf0\x9f\x98\x80", 4), "utf8 4-byte valid");
+  CHECK(!host_text_utf8_valid("a\xc3", 2), "utf8 truncated rejected");
+  CHECK(!host_text_utf8_valid("a\xffb", 3), "utf8 invalid byte rejected");
+  CHECK(!host_text_utf8_valid("\xc0\xaf", 2), "utf8 overlong rejected");
+  CHECK(!host_text_utf8_valid("\xed\xa0\x80", 3), "utf8 surrogate rejected");
+  CHECK(!host_text_utf8_valid("a\0b", 3), "utf8 NUL rejected");
+
+  memset(&h, 0, sizeof(h));
+  core = slice_new(NULL);
+  CHECK(core != NULL, "primary unit slice_new");
+  if (!core)
+    return;
+  slice_result_init(&res);
+  CHECK(slice_open_text(core, "*primary-unit*", "alpha beta\nsecond\n", &res),
+        "primary unit open_text");
+  slice_result_free(&res);
+  h.core = core;
+  slice_result_init(&res);
+  (void)slice_key(core, "C-space", &res);
+  slice_result_free(&res);
+  {
+    const char *args[1] = { "5" };
+    slice_result_init(&res);
+    (void)slice_command(core, "set-point", args, 1, &res);
+    slice_result_free(&res);
+  }
+  CHECK_INT(host_primary_selection_text(&h, &out, &len, &trunc), 1,
+            "primary unit selection extracted");
+  CHECK_INT((int)len, 5, "primary unit selection length");
+  CHECK(out && strcmp(out, "alpha") == 0, "primary unit selection text");
+  CHECK_INT(trunc, 0, "primary unit selection not truncated");
+  free(out);
+  out = NULL;
+  slice_result_init(&res);
+  (void)slice_key(core, "C-g", &res);
+  slice_result_free(&res);
+  CHECK_INT(host_primary_selection_text(&h, &out, &len, &trunc), 0,
+            "primary unit cleared selection none");
+  free(out);
+  slice_free(core);
+}
+
 int main(void) {
   test_command_canon();
   test_display_metrics();
@@ -314,6 +367,7 @@ int main(void) {
   test_escapes_axes();
   test_ppm_writer();
   test_icon_font();
+  test_primary_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

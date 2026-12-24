@@ -1624,6 +1624,8 @@ struct Host {
   int primary_own_valid;
   uint32_t primary_sel_serial;
   int primary_sel_sync_pending;
+  uint64_t primary_pub_sig;
+  int primary_pub_sig_valid;
   /* Test/script-only fake incoming PRIMARY offer (never used by real
    * compositor paths; deterministic when headless has no primary protocol). */
   int primary_fake_valid;

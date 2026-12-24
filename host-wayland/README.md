@@ -432,8 +432,11 @@ Options:
 - `--width N --height N` — preferred logical surface size (default 800x200).
 - `--ppm PATH` — dump presented surface as P6 PPM (first frame normally, final
   frame in scenario mode).
-- `--primary-text TEXT` — offer `TEXT` as PRIMARY selection only while keyboard
-  focused (off by default).
+- `--primary-text TEXT` — explicit test override for focused PRIMARY
+  publication: offers `TEXT` as PRIMARY while keyboard focused on the
+  `zwp_primary_selection_unstable_v1` protocol when the compositor advertises
+  it (off by default); without that protocol it retains the bounded internal
+  own-selection cache and legacy data-device fallback described below.
 - `--scenario FILE` — run a v0 scenario through host+core (see below).
 - `--work DIR` — scenario workspace/fixture directory (default temp dir removed
   on exit). In `--socket` service mode it also sets the host's workspace root
@@ -586,8 +589,10 @@ Options:
   [shift]`, `pointer-up <x> <y> [time] [shift]`,
   `drag-at <x1> <y1> <x2> <y2> [time] [shift]` (press, move, release),
   `shift-click-at <x> <y> [time] [shift]`, `double-click-at`/
-  `triple-click-at <x> <y> [time] [shift]`, and
-  `multi-click-at <x> <y> <count> [time] [shift]` (`count` 1..3). They inject
+  `triple-click-at <x> <y> [time] [shift]`,
+  `multi-click-at <x> <y> <count> [time] [shift]` (`count` 1..3), and
+  BTN_MIDDLE hooks `middle-click-at <x> <y> [time]`,
+  `middle-down-at <x> <y> [time]`, `middle-up-at <x> <y> [time]`. They inject
   through the same press/motion/release path as real Wayland pointer events at
   logical window coordinates (pointer-down/move/up also drive split-divider
   drags; script `pane resize <split> <ratio>` and `pane resize-pane <pane>
@@ -762,7 +767,10 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
 - **Pointer/touch**: pointer click in the buffer pane computes a cell,
   clears any active mark/selection and sends `set-point`; press+drag,
   shift-click and double/triple-click perform editable text selection (see
-  "Mouse text selection" below); wheel scrolls the viewport; top-bar
+  "Mouse text selection" below); Wayland `BTN_MIDDLE` focuses the pane/view
+  under the pointer and pastes PRIMARY selection at the clicked point (see
+  "Middle-click PRIMARY paste and selection publication" below) without
+  running left-click actions; wheel scrolls the viewport; top-bar
   controls (restart/minimize/maximize/close left-to-right) and edge resize
   use xdg_toplevel requests / host restart; touch events are still logged
   (real touch verification pending on g). The pointer cursor is loaded lazily
@@ -1376,12 +1384,26 @@ exercises output scale ->
   selection offers off the first-paint path (they still work identically once
   the event loop starts).
 - Clipboard/primary: binds `wl_data_device_manager`, creates a non-blocking
-  `wl_data_device` when a seat exists, listens for incoming offers/selection
-  (logs mime types; never blocks reading data), and creates a `wl_data_source`
-  for `--primary-text`. PRIMARY is published via `wl_data_device.set_selection`
-  only on `wl_keyboard.enter` while focused, and cleared on
-  `wl_keyboard.leave`; `send` writes the text to the passed fd and closes it;
-  `cancelled` destroys the source. Defaults do not clobber the user's PRIMARY.
+  `wl_data_device` when a seat exists, listens for incoming CLIPBOARD offers
+  (logs mime types; bounded pipe reads never dispatch/block the event loop),
+  and publishes the editable clipboard mirror via `wl_data_source`. It also
+  binds `zwp_primary_selection_device_manager_v1` (`primary-selection-unstable-v1.xml`
+  generated into `build/primary-selection-protocol.c`/header with Makefile
+  deps) when the compositor advertises it, creates a seat-bound
+  `zwp_primary_selection_device_v1`, tracks incoming PRIMARY offers with the
+  shared text MIME preference (`text/plain;charset=utf-8`, `UTF8_STRING`,
+  `text/plain`), and creates `zwp_primary_selection_source_v1` sources offering
+  those three MIMEs. Focused active selections are published as PRIMARY
+  (64-bit content signature dedupe, bounded 256 KiB cap on a UTF-8 boundary);
+  empty selections do not clobber PRIMARY, another client's cancellation stops
+  republishing unchanged text, focus loss clears our source, and `send` writes
+  bounded text to the passed fd then closes it. `--primary-text` remains an
+  explicit focused override. When the compositor lacks the primary-selection
+  protocol (including headless Weston in this container) incoming PRIMARY
+  reads are a documented no-op, while the host keeps a bounded internal
+  own-selection cache for same-process middle paste and script/unit testing;
+  `--primary-text` additionally retains the legacy data-device source fallback
+  for tests. Defaults do not clobber the user's PRIMARY.
 
 ## Real-display runner and first g measurement
 
@@ -1524,7 +1546,9 @@ session (Ubuntu 26.04 GNOME on h, touch on g):
 - Pointer in the buffer pane (click `set-point`) and wheel/PageUp/PageDown
   scroll; touch down/up/motion/cancel on g.
 - Clipboard/PRIMARY: incoming selection offers and outgoing transfer to another
-  client; focus loss clearing PRIMARY; drag/drop offer handling is minimal/log
+  client over `zwp_primary_selection_unstable_v1` (real BTN_MIDDLE paste and
+  focused selection publication wire transfer); focus loss clearing PRIMARY;
+  scripted fallback covers headless; drag/drop offer handling is minimal/log
   only.
 - Large-buffer shaping performance/caching; current slice renders per-line
   HarfBuzz shaping each frame and clips at the pane edge (wide-character display
@@ -2488,8 +2512,13 @@ kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
   and editing still works from the kill ring. Logs never include clipboard or
   buffer text.
 - Script hooks: `clipboard set TEXT` / `clipboard write TEXT`,
-  `clipboard clear`, `clipboard read`, `clipboard status`, and
-  `clipboard paste`. `script_step` redacts clipboard set/write text.
+  `clipboard clear`, `clipboard read`, `clipboard status`,
+  `clipboard paste`, and PRIMARY test hooks `clipboard primary-set <mime>
+  TEXT`, `primary-empty <mime>`, `primary-big <bytes>`, `primary-invalid`,
+  `primary-clear`, `primary-status`, `primary-focus [serial]`,
+  `primary-unfocus [serial]`, `primary-read`, `primary-send <mime> <path>`,
+  `primary-cancel`. `script_step` redacts clipboard set/write/primary-set
+  text.
 - The structured `view`/surface `buffer` adds additive `mark_active` (bool,
   false when `A-w` copied and hid the selection while `mark` still holds the
   last mark); canonical v0 `.state`/`.frame`/restore contracts and the `mark`
@@ -3515,6 +3544,59 @@ drag/shift/word/line/clear/outside/wide/tab/combining/scroll/start_line/copy/
 cut/PPM, margin and deterministic multi-click time checks, Dir non-editable
 regression) plus existing pointer/Dir/Code/execute/prompt scripts run by
 `make check`.
+
+## Middle-click PRIMARY paste and selection publication
+
+Wayland `BTN_MIDDLE` press/release (and script `middle-click-at`/
+`middle-down-at`/`middle-up-at`) implements Linux/Trich middle-click paste
+without disturbing left/right clicks, drags, hover, touch, wheel/touchpad
+scroll or prompt/overlay precedence:
+
+- On press (release only logs `phase=release` and never pastes) the host
+  focuses the service pane under the pointer (same `focus` window request as
+  left click, without tab/row/activation actions), then resolves the editable
+  target with the same scaled/gutter/scroll geometry as left click. If the
+  target is an editable buffer it reads PRIMARY first; missing, empty,
+  oversized (>256 KiB) or non-UTF-8 PRIMARY is a safe no-op that leaves point,
+  mark and buffer untouched. On success it sends `set-point` at the clicked
+  byte offset and reuses the existing `yank-text` insert path so the paste is
+  one bounded edit/undo with normal point/mark (persistent inactive mark at the
+  insert start), modified/seq/publish/redraw behavior. Service `--role
+  read-only` and non-editable Dir/Code/Markdown/output/special views only
+  focus/no-op.
+- Active editable prompts/overlays paste at the prompt cursor through the
+  existing prompt-editor normalization/caps (control bytes normalized to
+  spaces, prompt text cap, invalid UTF-8 bytes fall back to `?`; no prompt
+  kill-ring fallback). Yes/no confirmations and non-editable pickers are
+  no-ops so middle click never activates y/n buttons.
+- While keyboard focused, active editable buffer selections (core, service
+  legacy, and best-effort windowed when both endpoints lie inside an
+  untruncated active window) are published as PRIMARY; unfocus clears our
+  source/cache, cancellation stops republishing unchanged selection text, and
+  `--primary-text` overrides with explicit test text. Under headless Weston
+  (no `wl_seat`/primary protocol) selected text is kept in the bounded internal
+  cache and script `clipboard primary-focus|unfocus|status|send|cancel|read`
+  verifies publish/send/cancel/focus lifecycle without wire access; real
+  compositor PRIMARY offer/source transfer remains a real-display check.
+- Additive logs are metadata-only (source/target/view/pane/offset/bytes/status/
+  reason, never PRIMARY text; `window_event` redacts `yank-text`/`paste-text`
+  payloads): `info pointer_middle phase=press|release ...`,
+  `info pointer_middle action=paste|noop ... bytes=... origin=... reason=...
+  no_mutation=...`, `info primary action=publish|read|send|clear|focus|
+  unfocus|cancel|status ...`. Script `clipboard primary-set
+  <mime>[,<mime>] TEXT`, `primary-empty`, `primary-big <bytes>`,
+  `primary-invalid`, `primary-clear`, `primary-status`, `primary-focus [serial]`,
+  `primary-unfocus [serial]`, `primary-read`, `primary-send <mime> <path>`,
+  `primary-cancel` provide deterministic fake offers/lifecycle hooks; text is
+  redacted in `script_step` logs.
+- Headless coverage: `tests/147-middle-primary.sh` (core + service legacy/
+  windowed at clicked cells, MIME variants/caps/invalid UTF-8, single undo,
+  mark semantics, focus switch with inactive pane, Dir read-only, y/n dialog,
+  prompt normalization/fallback, publish/focus/unfocus/send/cancel/
+  `--primary-text`, dark/light/scale=2 PPM and token/secret non-leak) plus
+  `host-unit-tests` UTF-8/selection helper checks. Headless Weston advertises
+  neither `wl_seat` nor `zwp_primary_selection_device_manager_v1`, so real
+  seat/PRIMARY wire transfer is exercised on a live Wayland session (`h`/`g`).
 
 ## Trich-style scrollbars and selection/edit redraw
 
