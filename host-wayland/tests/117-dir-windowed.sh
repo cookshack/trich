@@ -48,36 +48,36 @@ done
 }
 DW_TOKEN_VALUE=$(cat "$DW_TOKEN")
 
-cat >"$DW_DIR/actions.txt" <<'ACTIONS'
+cat >"$DW_DIR/actions.txt" <<ACTIONS
 open-dir .
 dir sort name-desc
 dir show-hidden
 dir show-backups
-dir reveal visible.txt
+dir reveal $DW_WORK/visible.txt
 key m
 key U
-dir reveal visible.txt
+dir reveal $DW_WORK/visible.txt
 key T
 key M
 key C-u
 text 0600
 key Enter
-dir reveal old.txt
+dir reveal $DW_WORK/old.txt
 key l
 text wlink.txt
 key Enter
 command run create file
 text wnew.txt
 key Enter
-dir reveal sub
+dir reveal $DW_WORK/sub
 key ^
 dir back
 dir up
-dir reveal visible.txt
+dir reveal $DW_WORK/visible.txt
 key m
 key t
 key U
-dir reveal visible.txt
+dir reveal $DW_WORK/visible.txt
 key Enter
 ACTIONS
 
@@ -107,12 +107,12 @@ run_dw_host() {
 
 run_dw_host actions --script "$DW_DIR/actions.txt" \
   --ppm-step-dir "$DW_STEPS" --ppm "$DW_DIR/actions.ppm"
-cat >"$DW_DIR/frame.txt" <<'FRAME'
+cat >"$DW_DIR/frame.txt" <<FRAME
 open-dir .
 dir sort name-desc
 dir show-hidden
 dir show-backups
-dir reveal visible.txt
+dir reveal $DW_WORK/visible.txt
 FRAME
 run_dw_host frame --script "$DW_DIR/frame.txt" --ppm "$DW_DIR/frame.ppm"
 
@@ -121,6 +121,7 @@ const Fs = require('fs')
 const Path = require('path')
 const dir = process.env.DW_DIR
 const work = process.env.DW_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 function fail(msg) { console.error('test: Dir windowed ' + msg); process.exit(1) }
 function check(cond, msg) { if (!cond) fail(msg) }
 const actionLines = Fs.readFileSync(Path.join(dir, 'actions.out'), 'utf8').split('\n')
@@ -135,7 +136,7 @@ check(!actionLines.some(l => l.startsWith('info service_response ') && / ok=0 /.
 // Windowed listing logs carry full entries total + bounded window subset and
 // full hidden/backup counts even when hidden/backup entries are offscreen.
 const listings = frameLines.filter(l => l.startsWith('info service_listing view=') &&
-  / path=\. /.test(l) && / has_window=1 /.test(l))
+  l.includes(' path=' + work + ' ') && / has_window=1 /.test(l))
 check(listings.length > 0, 'no active windowed frame service_listing log')
 const shown = listings.find(l => / show_hidden=1 show_backups=1 /.test(l))
 check(shown, 'no active listing with hidden+backups shown: ' + JSON.stringify(listings.slice(-3)))
@@ -154,7 +155,7 @@ check(field(shown, 'hidden') === '1', 'hidden count not preserved in windowed li
 check(field(shown, 'backup') === '1', 'backup count not preserved in windowed listing: ' + shown)
 check(field(shown, 'window_start_line') === '0', 'window start mismatch: ' + shown)
 check(Number(field(shown, 'line_count')) === expectedEntries, 'listing line_count mismatch: ' + shown)
-check(/ selection=visible\.txt /.test(shown), 'selection metadata mismatch: ' + shown)
+check(shown.includes(' selection=' + work + '/visible.txt '), 'selection metadata mismatch: ' + shown)
 
 // Rich Dir actions on windowed rows.
 function req(re, desc) {
@@ -164,9 +165,9 @@ function req(re, desc) {
 req(/"action":"sort","value":"name-desc"/, 'sort')
 req(/"action":"show-hidden"/, 'show-hidden')
 req(/"action":"show-backups"/, 'show-backups')
-req(/"action":"touch","path":"visible\.txt","view":"view-\d+"/, 'touch selected')
-req(/"action":"chmod".*"path":"visible\.txt".*"mode":"0600"/, 'chmod')
-req(/"action":"link","target":"old\.txt","to":"wlink\.txt","view":"view-\d+"/, 'link')
+req(new RegExp('"action":"touch","path":"' + wesc + '/visible\\.txt","view":"view-\\d+"'), 'touch selected')
+req(new RegExp('"action":"chmod".*"path":"' + wesc + '/visible\\.txt".*"mode":"0600"'), 'chmod')
+req(new RegExp('"action":"link","target":"' + wesc + '/old\\.txt","to":"wlink\\.txt","view":"view-\\d+"'), 'link')
 req(/"action":"create","name":"wnew\.txt"/, 'create file')
 req(/"action":"up"/, 'up')
 req(/"action":"back"/, 'back')
@@ -177,10 +178,10 @@ const toggleMarks = actionLines.filter(l => l.startsWith('info window_request ')
 check(toggleMarks.length > 2 && toggleMarks.length <= 50,
   'windowed viewport mark toggle count unexpected: ' + toggleMarks.length)
 const frame = actionLines.filter(l => l.startsWith('info script_step '))
-check(frame.some(l => /active_kind=editable .*active_title="visible\.txt"/.test(l)),
+check(frame.some(l => l.includes('active_kind=editable') && l.includes('active_title="' + work + '/visible.txt"')),
   'windowed Enter did not open selected file')
-check(frame.some(l => /active_title="Dir sub"/.test(l)), 'windowed dir open did not enter sub')
-check(frame.some(l => /active_title="Dir \."/.test(l)), 'windowed Dir did not return to root')
+check(frame.some(l => l.includes('active_title="Dir ' + work + '/sub"')), 'windowed dir open did not enter sub')
+check(frame.some(l => l.includes('active_title="Dir ' + work + '"')), 'windowed Dir did not return to root')
 
 // Filesystem effects.
 const mode = p => Fs.statSync(Path.join(work, p)).mode & 0o777
@@ -225,11 +226,13 @@ const selFill = count(0, 0, w, h - 20,
   (r, g, b) => Math.abs(r - 8) <= 2 && Math.abs(g - 62) <= 2 && Math.abs(b - 85) <= 2)
 check(selFill > 1000, 'windowed Dir selected-row fill missing: ' + selFill)
 
-// Token/absolute-path non-leak in host output and logs.
+// Token non-leak in host output/logs; absolute work path is only expected in
+// explicit title/listing/session disclosures, never in stderr logs.
 const token = Fs.readFileSync(Path.join(dir, 'runtime', 'token'), 'utf8').trim()
 for (const name of [ 'actions.out', 'actions.err', 'frame.out', 'frame.err' ]) {
   const t = Fs.readFileSync(Path.join(dir, name), 'utf8')
   check(!t.includes(token), 'token leaked into ' + name)
+  if (name.endsWith('.err')) check(!t.includes(work), 'work path leaked into ' + name)
 }
 console.log('  windowed Dir listing entries=' + field(shown, 'entries') +
   ' entries_window=' + winEntries + ' hidden=' + field(shown, 'hidden') +

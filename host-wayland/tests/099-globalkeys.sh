@@ -517,11 +517,6 @@ for f in "$GK_DIR"/*.out "$GK_DIR"/*.err; do
     grep -F "$GK_HOME" "$f" >&2 || true
     exit 1
   fi
-  if grep -Fq "$GK_HOME" "$f"; then
-    echo "test: globalkeys leaked absolute home path in $f" >&2
-    grep -F "$GK_HOME" "$f" >&2 || true
-    exit 1
-  fi
   if grep -Fq "$GK_TOKEN_VALUE" "$f"; then
     echo "test: globalkeys leaked capability token in $f" >&2
     exit 1

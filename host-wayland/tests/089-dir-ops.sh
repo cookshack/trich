@@ -56,7 +56,7 @@ for help_tok in show-hidden show-backups chmod link touch 'create file'; do
     exit 1
   fi
 done
-cat >"$HDO_DIR/script.txt" <<'EOF'
+cat >"$HDO_DIR/script.txt" <<EOF
 command list
 open-dir .
 key s
@@ -85,7 +85,7 @@ dir select 3
 key M
 text 0600
 key Enter
-dir reveal visible.txt
+dir reveal $HDO_WORK/visible.txt
 key M
 key Backspace
 key Escape
@@ -112,8 +112,8 @@ key l
 text linked.txt
 key Enter
 key Enter
-focus .
-dir reveal visible.txt
+focus $HDO_WORK
+dir reveal $HDO_WORK/visible.txt
 key l
 text linked.txt
 key Enter
@@ -121,7 +121,7 @@ dir select 3
 key m
 key l
 key U
-dir reveal visible.txt
+dir reveal $HDO_WORK/visible.txt
 command run touch
 command run create file
 text created.txt
@@ -143,7 +143,7 @@ key s
 key h
 key s
 key b
-dir reveal visible.txt
+dir reveal $HDO_WORK/visible.txt
 key M
 key C-u
 text u+r,u
@@ -360,72 +360,72 @@ one(step(28).dirops, new RegExp('host_dir_op action=chmod source=prompt target="
 
 // Chmod prompt selected visible.txt: prefill 0644, edit/cancel, local
 // validation keeps prompt open, octal success, prefill refresh, symbolic success.
-req(29, /op=dir .*"action":"reveal","path":"visible.txt"/, 'reveal visible')
-one(step(30).prompts, /host_prompt active=1 kind=dir-chmod target=visible.txt .*text="<redacted>" event=open$/, 'chmod prompt open visible')
-one(step(30).dirops, /host_dir_op action=chmod source=key target="visible.txt" mode=0644 .*reason=prompt_open/, 'chmod prefill 0644 log')
+req(29, /op=dir .*"action":"reveal","path":"[^"]*\/visible\.txt"/, 'reveal visible')
+one(step(30).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*text="<redacted>" event=open$/, 'chmod prompt open visible')
+one(step(30).dirops, /host_dir_op action=chmod source=key target="[^"]*\/visible\.txt" mode=0644 .*reason=prompt_open/, 'chmod prefill 0644 log')
 none(step(30).reqs, /op=dir /, 'chmod prompt open visible no request')
 one(step(31).prompts, /host_prompt active=1 kind=dir-chmod .*text="<redacted>" event=edit$/, 'chmod backspace edit redacted')
 none(step(31).reqs, /op=dir /, 'chmod edit no request')
 one(step(32).prompts, /host_prompt active=1 kind=dir-chmod .*text="<redacted>" event=cancel$/, 'chmod prompt Escape cancel')
 none(step(32).reqs, /op=dir /, 'chmod cancel no request')
-one(step(33).dirops, /host_dir_op action=chmod source=key target="visible.txt" mode=0644 .*reason=prompt_open/, 'chmod second prefill')
+one(step(33).dirops, /host_dir_op action=chmod source=key target="[^"]*\/visible\.txt" mode=0644 .*reason=prompt_open/, 'chmod second prefill')
 one(step(35).prompts, /host_prompt active=1 kind=dir-chmod .*text="<redacted>" event=edit$/, 'chmod invalid text edit redacted')
-one(step(36).errors, /host_prompt_error kind=dir-chmod target=visible.txt reason=invalid_mode/, 'chmod local invalid_mode error')
-one(step(36).dirops, /host_dir_op action=chmod source=prompt target="visible.txt" mode= .*ok=0 response_ok=0 .*reason=invalid_mode/, 'chmod local invalid log')
+one(step(36).errors, /host_prompt_error kind=dir-chmod target=[^ ]*\/visible\.txt reason=invalid_mode/, 'chmod local invalid_mode error')
+one(step(36).dirops, /host_dir_op action=chmod source=prompt target="[^"]*\/visible\.txt" mode= .*ok=0 response_ok=0 .*reason=invalid_mode/, 'chmod local invalid log')
 none(step(36).reqs, /op=dir /, 'chmod local invalid no request')
 one(step(37).prompts, /host_prompt active=1 kind=dir-chmod .*text="" event=edit$/, 'chmod prompt remains active after invalid')
-req(39, /op=dir .*"action":"chmod","path":"visible.txt","mode":"0600","view":"view-\d+"/, 'chmod octal request')
-one(step(39).dirresp, /service_dir_response .* action=chmod .*target="visible.txt" mode=0600/, 'chmod octal response fields')
-one(step(39).dirops, /host_dir_op action=chmod source=prompt target="visible.txt" mode=0600 .*response_ok=1/, 'chmod octal host_dir_op')
-one(step(39).results, /host_prompt_result kind=dir-chmod action=submit target="visible.txt" mode=0600 ok=1 response_ok=1 code= count=1/, 'chmod octal result')
-one(step(39).prompts, /host_prompt active=1 kind=dir-chmod target=visible.txt .*text="<redacted>" event=submit$/, 'chmod submit log redacted')
-one(step(40).dirops, /host_dir_op action=chmod source=key target="visible.txt" mode=0600 .*reason=prompt_open/, 'chmod prefill updates to 0600')
-req(43, /op=dir .*"action":"chmod","path":"visible.txt","mode":"u\+rw,g\+r,o\+r"/, 'chmod symbolic request')
-one(step(43).dirresp, /service_dir_response .* action=chmod .*target="visible.txt" mode=0644/, 'chmod symbolic response mode')
-one(step(43).results, /host_prompt_result kind=dir-chmod action=submit target="visible.txt" mode=0644 ok=1 response_ok=1 code= count=1/, 'chmod symbolic result')
+req(39, /op=dir .*"action":"chmod","path":"[^"]*\/visible\.txt","mode":"0600","view":"view-\d+"/, 'chmod octal request')
+one(step(39).dirresp, /service_dir_response .* action=chmod .*target="[^"]*\/visible\.txt" mode=0600/, 'chmod octal response fields')
+one(step(39).dirops, /host_dir_op action=chmod source=prompt target="[^"]*\/visible\.txt" mode=0600 .*response_ok=1/, 'chmod octal host_dir_op')
+one(step(39).results, /host_prompt_result kind=dir-chmod action=submit target="[^"]*\/visible\.txt" mode=0600 ok=1 response_ok=1 code= count=1/, 'chmod octal result')
+one(step(39).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*text="<redacted>" event=submit$/, 'chmod submit log redacted')
+one(step(40).dirops, /host_dir_op action=chmod source=key target="[^"]*\/visible\.txt" mode=0600 .*reason=prompt_open/, 'chmod prefill updates to 0600')
+req(43, /op=dir .*"action":"chmod","path":"[^"]*\/visible\.txt","mode":"u\+rw,g\+r,o\+r"/, 'chmod symbolic request')
+one(step(43).dirresp, /service_dir_response .* action=chmod .*target="[^"]*\/visible\.txt" mode=0644/, 'chmod symbolic response mode')
+one(step(43).results, /host_prompt_result kind=dir-chmod action=submit target="[^"]*\/visible\.txt" mode=0644 ok=1 response_ok=1 code= count=1/, 'chmod symbolic result')
 
 // Script chmod error and success hooks.
 req(44, /op=dir .*"action":"chmod","mode":"0600","path":"missing.txt"/, 'script chmod missing request')
 one(step(44).dirops, /host_dir_op action=chmod source=script target="missing.txt" mode=0600 .*response_ok=0 code=not_found/, 'script chmod missing error log')
 req(45, /op=dir .*"action":"chmod","mode":"0640","path":"old.txt"/, 'script chmod old request')
-one(step(45).dirresp, /service_dir_response .* action=chmod .*target="old.txt" mode=0640/, 'script chmod old response')
-one(step(45).dirops, /host_dir_op action=chmod source=script target="old.txt" mode=0640 .*response_ok=1/, 'script chmod old log')
+one(step(45).dirresp, /service_dir_response .* action=chmod .*target="[^"]*\/old\.txt" mode=0640/, 'script chmod old response')
+one(step(45).dirops, /host_dir_op action=chmod source=script target="[^"]*\/old\.txt" mode=0640 .*response_ok=1/, 'script chmod old log')
 
 // Commands open prompts; cancel leaves no request.
 one(step(46).commands, /host_command kind=execute command="chmod" source=direct context=service ok=1/, 'chmod command')
-one(step(46).prompts, /host_prompt active=1 kind=dir-chmod target=old.txt .*event=open$/, 'chmod command prompt')
-one(step(46).dirops, /host_dir_op action=chmod source=command target="old.txt" mode=0640 .*reason=prompt_open/, 'chmod command prefill')
+one(step(46).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/old\.txt .*event=open$/, 'chmod command prompt')
+one(step(46).dirops, /host_dir_op action=chmod source=command target="[^"]*\/old\.txt" mode=0640 .*reason=prompt_open/, 'chmod command prefill')
 one(step(47).prompts, /host_prompt active=1 kind=dir-chmod .*event=cancel$/, 'chmod command Escape')
 none(step(47).reqs, /op=dir /, 'chmod command cancel no request')
 one(step(48).commands, /host_command kind=execute command="link" source=direct context=service ok=1/, 'link command')
-one(step(48).prompts, /host_prompt active=1 kind=dir-link target=old.txt .*event=open$/, 'link command prompt')
+one(step(48).prompts, /host_prompt active=1 kind=dir-link target=[^ ]*\/old\.txt .*event=open$/, 'link command prompt')
 one(step(49).prompts, /host_prompt active=1 kind=dir-link .*event=cancel$/, 'link command Escape')
 none(step(49).reqs, /op=dir /, 'link command cancel no request')
 
 // Link prompt: empty rejected safely, success creates workspace symlink and
 // selects it, Enter opens it; existing destination is a safe service error.
-one(step(50).prompts, /host_prompt active=1 kind=dir-link target=old.txt .*text="" event=open$/, 'l link prompt')
+one(step(50).prompts, /host_prompt active=1 kind=dir-link target=[^ ]*\/old\.txt .*text="" event=open$/, 'l link prompt')
 one(step(50).statuses, /Host prompt \[dir-link\]: Link from: .*old\.txt/, 'link prompt status Link from')
-one(step(51).errors, /host_prompt_error kind=dir-link target=old.txt reason=empty_destination/, 'link empty destination error')
+one(step(51).errors, /host_prompt_error kind=dir-link target=[^ ]*\/old\.txt reason=empty_destination/, 'link empty destination error')
 one(step(51).prompts, /host_prompt active=1 kind=dir-link .*event=cancel$/, 'link empty cancels')
 none(step(51).reqs, /op=dir /, 'link empty no request')
-one(step(52).prompts, /host_prompt active=1 kind=dir-link target=old.txt .*event=open$/, 'l link prompt again')
+one(step(52).prompts, /host_prompt active=1 kind=dir-link target=[^ ]*\/old\.txt .*event=open$/, 'l link prompt again')
 one(step(53).prompts, /host_prompt active=1 kind=dir-link .*text="linked.txt" event=edit$/, 'link destination edit')
-req(54, /op=dir .*"action":"link","target":"old.txt","to":"linked.txt","view":"view-\d+"/, 'link request')
-one(step(54).dirresp, /service_dir_response .* action=link .*target="linked.txt" .*link_target="old.txt"/, 'link response fields')
-one(step(54).dirops, /host_dir_op action=link source=prompt target="linked.txt" .*link_target="old.txt" .*response_ok=1/, 'link host_dir_op')
-one(step(54).results, /host_prompt_result kind=dir-link action=submit target="linked.txt" link_target="old.txt" destination="linked.txt" ok=1 response_ok=1 code=/, 'link result')
-eq(field(listing(54), 'selection'), 'linked.txt', 'link selects destination')
+req(54, /op=dir .*"action":"link","target":"[^"]*\/old\.txt","to":"linked.txt","view":"view-\d+"/, 'link request')
+one(step(54).dirresp, /service_dir_response .* action=link .*target="[^"]*\/linked\.txt" .*link_target="[^"]*\/old\.txt"/, 'link response fields')
+one(step(54).dirops, /host_dir_op action=link source=prompt target="[^"]*\/linked\.txt" .*link_target="[^"]*\/old\.txt" .*response_ok=1/, 'link host_dir_op')
+one(step(54).results, /host_prompt_result kind=dir-link action=submit target="[^"]*\/linked\.txt" link_target="[^"]*\/old\.txt" destination="linked.txt" ok=1 response_ok=1 code=/, 'link result')
+eq(field(listing(54), 'selection'), work + '/linked.txt', 'link selects destination')
 eq(field(listing(54), 'entries'), '7', 'link listing entries')
 req(55, /op=dir .*"action":"open".*"view":"view-\d+"/, 'Enter open linked entry')
 one([ step(55).line ], /active_kind=editable/, 'Enter opens linked file editable')
 req(56, /op=focus .*"view":"view-\d+"/, 'focus Dir after open')
-req(57, /op=dir .*"action":"reveal","path":"visible.txt"/, 'reveal visible for existing link')
-one(step(58).prompts, /host_prompt active=1 kind=dir-link target=visible.txt .*event=open$/, 'link prompt visible')
+req(57, /op=dir .*"action":"reveal","path":"[^"]*\/visible\.txt"/, 'reveal visible for existing link')
+one(step(58).prompts, /host_prompt active=1 kind=dir-link target=[^ ]*\/visible\.txt .*event=open$/, 'link prompt visible')
 one(step(59).prompts, /host_prompt active=1 kind=dir-link .*text="linked.txt" event=edit$/, 'link existing destination edit')
-req(60, /op=dir .*"action":"link","target":"visible.txt","to":"linked.txt"/, 'link existing request')
-one(step(60).results, /host_prompt_result kind=dir-link action=submit target="linked.txt" link_target="visible.txt" destination="linked.txt" ok=1 response_ok=0 code=already_exists/, 'link existing error result')
-one(step(60).dirops, /host_dir_op action=link source=prompt target="linked.txt" .*link_target="visible.txt" .*response_ok=0 code=already_exists/, 'link existing error host_dir_op')
+req(60, /op=dir .*"action":"link","target":"[^"]*\/visible\.txt","to":"linked.txt"/, 'link existing request')
+one(step(60).results, /host_prompt_result kind=dir-link action=submit target="linked.txt" link_target="[^"]*\/visible\.txt" destination="linked.txt" ok=1 response_ok=0 code=already_exists/, 'link existing error result')
+one(step(60).dirops, /host_dir_op action=link source=prompt target="linked.txt" .*link_target="[^"]*\/visible\.txt" .*response_ok=0 code=already_exists/, 'link existing error host_dir_op')
 
 // Link with marks rejects cleanly; clear marks then touch via command.
 req(61, /op=dir .*"action":"select","index":3/, 'select badlink for mark')
@@ -434,26 +434,26 @@ one(step(63).dirops, /host_dir_op action=link source=key .*ok=0 response_ok=0 .*
 none(step(63).prompts, /kind=dir-link .*event=open/, 'link marks no prompt')
 none(step(63).reqs, /op=dir /, 'link marks no request')
 req(64, /op=dir .*"action":"clear-marks"/, 'U clear marks after link reject')
-req(65, /op=dir .*"action":"reveal","path":"visible.txt"/, 'reveal visible before touch command')
+req(65, /op=dir .*"action":"reveal","path":"[^"]*\/visible\.txt"/, 'reveal visible before touch command')
 one(step(66).commands, /host_command kind=execute command="touch" source=direct context=service ok=1/, 'touch command')
-req(66, /op=dir .*"action":"touch","path":"visible.txt"/, 'touch command request')
-one(step(66).dirops, /host_dir_op action=touch source=command target="visible.txt" .*response_ok=1/, 'touch command log')
+req(66, /op=dir .*"action":"touch","path":"[^"]*\/visible\.txt"/, 'touch command request')
+one(step(66).dirops, /host_dir_op action=touch source=command target="[^"]*\/visible\.txt" .*response_ok=1/, 'touch command log')
 
 // Create-file command retained; script touch/link hooks.
 one(step(67).commands, /host_command kind=execute command="create file" source=direct context=service ok=1/, 'create file command')
-one(step(67).prompts, /host_prompt active=1 kind=dir-create target=\. .*event=open$/, 'create file command prompt')
+one(step(67).prompts, new RegExp('host_prompt active=1 kind=dir-create target=' + wesc + ' .*event=open$'), 'create file command prompt')
 req(69, /op=dir .*"action":"create","name":"created.txt"/, 'create file request')
 one(step(68).prompts, /host_prompt active=1 kind=dir-create .*text="created.txt" event=edit$/, 'create file text edit')
 req(70, /op=dir .*"action":"touch","path":"sub"/, 'script touch sub request')
-one(step(70).dirops, /host_dir_op action=touch source=script target="sub" .*response_ok=1/, 'script touch sub log')
+one(step(70).dirops, /host_dir_op action=touch source=script target="[^"]*\/sub" .*response_ok=1/, 'script touch sub log')
 req(71, /op=dir .*"action":"touch","path":"created.txt"/, 'script touch created.txt request')
-one(step(71).dirops, /host_dir_op action=touch source=script target="created.txt" .*response_ok=1/, 'script touch created log')
+one(step(71).dirops, /host_dir_op action=touch source=script target="[^"]*\/created\.txt" .*response_ok=1/, 'script touch created log')
 req(72, /op=dir .*"action":"link","target":"visible.txt","to":"scriptlink.txt"/, 'script link request')
-one(step(72).dirresp, /service_dir_response .* action=link .*target="scriptlink.txt" .*link_target="visible.txt"/, 'script link response')
-one(step(72).dirops, /host_dir_op action=link source=script target="scriptlink.txt" .*link_target="visible.txt" .*response_ok=1/, 'script link log')
+one(step(72).dirresp, /service_dir_response .* action=link .*target="[^"]*\/scriptlink\.txt" .*link_target="[^"]*\/visible\.txt"/, 'script link response')
+one(step(72).dirops, /host_dir_op action=link source=script target="[^"]*\/scriptlink\.txt" .*link_target="[^"]*\/visible\.txt" .*response_ok=1/, 'script link log')
 eq(field(listing(72), 'entries'), '9', 'script link entries')
-eq(field(listing(72), 'selection'), 'scriptlink.txt', 'script link selection')
-one(step(72).statuses, /status: Dir \./, 'dir status clean')
+eq(field(listing(72), 'selection'), work + '/scriptlink.txt', 'script link selection')
+one(step(72).statuses, new RegExp('status: Dir ' + wesc + '(?:[" ]|$)'), 'dir status clean')
 
 // s prefix remains intact for s b/s h/s s/s t/s n after new chords.
 one(step(73).pending, /^info core pending=s$/, 'pending s before final s b')
@@ -477,17 +477,17 @@ eq(field(l, 'show_backups'), '1', 'final show_backups')
 eq(field(l, 'hidden'), '1', 'final hidden count')
 eq(field(l, 'backup'), '1', 'final backup count')
 eq(field(l, 'entries'), '9', 'final entries')
-one(step(86).statuses, /status: Dir \./, 'final dir status clean')
+one(step(86).statuses, new RegExp('status: Dir ' + wesc + '(?:[" ]|$)'), 'final dir status clean')
 
 // Service invalid_request reopens the chmod prompt with original text
 // (redacted in logs); Escape then cancels with no further request.
-req(87, /op=dir .*"action":"reveal","path":"visible.txt"/, 'reveal visible final chmod')
-one(step(88).prompts, /host_prompt active=1 kind=dir-chmod target=visible.txt .*text="<redacted>" event=open$/, 'chmod final prompt open')
-one(step(91).prompts, /host_prompt active=1 kind=dir-chmod target=visible.txt .*text="<redacted>" event=open$/, 'chmod invalid_request reopen prompt')
-one(step(91).errors, /host_prompt_error kind=dir-chmod target=visible.txt reason=invalid_mode/, 'chmod invalid_request error log')
-one(step(91).results, /host_prompt_result kind=dir-chmod action=submit target="visible.txt" mode=u\+r,u ok=1 response_ok=0 code=invalid_request count=1/, 'chmod invalid_request result')
-one(step(91).dirops, /host_dir_op action=chmod source=prompt target="visible.txt" mode=u\+r,u .*response_ok=0 code=invalid_request/, 'chmod invalid_request host_dir_op')
-one(step(92).prompts, /host_prompt active=1 kind=dir-chmod target=visible.txt .*event=cancel$/, 'chmod reopened prompt Escape')
+req(87, /op=dir .*"action":"reveal","path":"[^"]*\/visible\.txt"/, 'reveal visible final chmod')
+one(step(88).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*text="<redacted>" event=open$/, 'chmod final prompt open')
+one(step(91).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*text="<redacted>" event=open$/, 'chmod invalid_request reopen prompt')
+one(step(91).errors, /host_prompt_error kind=dir-chmod target=[^ ]*\/visible\.txt reason=invalid_mode/, 'chmod invalid_request error log')
+one(step(91).results, /host_prompt_result kind=dir-chmod action=submit target="[^"]*\/visible\.txt" mode=u\+r,u ok=1 response_ok=0 code=invalid_request count=1/, 'chmod invalid_request result')
+one(step(91).dirops, /host_dir_op action=chmod source=prompt target="[^"]*\/visible\.txt" mode=u\+r,u .*response_ok=0 code=invalid_request/, 'chmod invalid_request host_dir_op')
+one(step(92).prompts, /host_prompt active=1 kind=dir-chmod target=[^ ]*\/visible\.txt .*event=cancel$/, 'chmod reopened prompt Escape')
 none(step(92).reqs, /op=dir /, 'chmod reopened cancel no request')
 
 // Actual filesystem effects.

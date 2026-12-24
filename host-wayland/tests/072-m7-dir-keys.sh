@@ -117,13 +117,13 @@ text keycopied.txt
 key Enter
 key d
 key y
-dir reveal parser.go
+dir reveal $M7T5_WORK/parser.go
 key e
 focus view-0
 key o
 focus view-0
 key C-x C-j
-open-file sub/util.go 1 1
+open-file $M7T5_WORK/sub/util.go 1 1
 key C-x C-j
 focus ses_main
 key C-x C-j
@@ -166,7 +166,9 @@ M7T5_TOKEN_VALUE="$M7T5_TOKEN_VALUE" node - "$M7T5_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
 const work = process.env.M7T5_WORK
+const parent = require('path').dirname(work)
 const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const pesc = parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const fileAbs = (sub) => (work + '/' + sub).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
@@ -348,19 +350,21 @@ req(71, new RegExp('op=dir .*"action":"delete","path":"' + fileAbs('keycopied.tx
 if (fs.existsSync(process.env.M7T5_WORK + '/keycopied.txt')) fail('delete keycopied failed')
 
 // e open/edit, o open in split.
-req(72, /op=dir .*"action":"reveal","path":"parser.go"/, 'reveal parser')
+req(72, new RegExp('op=dir .*"action":"reveal","path":"' + fileAbs('parser.go') + '"'), 'reveal parser')
 req(73, /op=dir .*"action":"open".*"view":"view-\d+"/, 'e open selected')
-one([ step(73).line ], /active_kind=editable active_title="parser.go"/, 'e opens parser.go')
+one([ step(73).line ], new RegExp('active_kind=editable active_title="' + fileAbs('parser.go') + '"'), 'e opens parser.go')
 req(75, /op=dir .*"action":"open".*"open_in":"split".*"orientation":"horizontal"/, 'o open split')
-one([ step(75).line ], /panes=2 .*active_kind=editable active_title="parser.go"/, 'o splits parser.go')
+one([ step(75).line ], new RegExp('panes=2 .*active_kind=editable active_title="' + fileAbs('parser.go') + '"'), 'o splits parser.go')
 
-// C-x C-j Parent alias: workspace root from Dir/Code, editable parent reveal;
-// C-x d opens the open-dir prompt with no direct request.
-req(77, /op=open-dir .*"path":"\."/, 'C-x C-j Dir root')
-none(step(77).reqs, /"action":"reveal"/, 'C-x C-j Dir no reveal')
-req(79, /op=open-dir .*"path":"\.","replace":true,"reveal":"sub\/util.go"/, 'C-x C-j editable parent combined open-dir reveal')
+// C-x C-j Parent alias: actual parent+reveal for canonical absolute Dir and
+// editable paths; Code falls back to workspace-root open-dir; C-x d opens the
+// open-dir prompt with no direct request.
+req(77, new RegExp('op=open-dir .*"path":"' + pesc + '","replace":true,"reveal":"' + wesc + '"$'), 'C-x C-j Dir actual parent reveal')
+none(step(77).reqs, /op=dir .*"action":"reveal"/, 'C-x C-j Dir no redundant legacy reveal')
+one([ step(77).line ], new RegExp('active_kind=listing active_title="Dir ' + pesc + '"'), 'C-x C-j Dir opens parent Dir')
+req(79, new RegExp('op=open-dir .*"path":"' + fileAbs('sub') + '","replace":true,"reveal":"' + fileAbs('sub/util.go') + '"$'), 'C-x C-j editable parent combined open-dir reveal')
 none(step(79).reqs, /op=dir .*"action":"reveal"/, 'C-x C-j editable no redundant legacy reveal')
-one([ step(79).line ], /active_kind=listing active_title="Dir sub"/, 'C-x C-j editable opens Dir sub')
+one([ step(79).line ], new RegExp('active_kind=listing active_title="Dir ' + fileAbs('sub') + '"'), 'C-x C-j editable opens Dir sub')
 req(81, /op=open-dir .*"path":"\."/, 'C-x C-j Code root')
 none(step(81).reqs, /"action":"reveal"/, 'C-x C-j Code no reveal')
 one([ step(81).line ], new RegExp('active_kind=listing active_title="Dir ' + wesc + '"'), 'C-x C-j Code opens Dir root')

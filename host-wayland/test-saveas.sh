@@ -345,18 +345,18 @@ grep -q "host_prompt_result kind=save-as action=submit path=\"via-ax.txt\" ok=1 
 cmp -s "$WORK/via-ax.txt" "$TMP/expect-a" || fail "via-ax.txt bytes mismatch"
 
 # 5. Script hook + outside save-as attempts + invalid/binary/symlink safety.
-cat >"$TMP/invalid.txt" <<'EOF'
+cat >"$TMP/invalid.txt" <<EOF
 open-file a.txt 1 1
-save-as ../outside.txt
-save-as escape-file
-save-as escape-dir/new.txt
-save-as ../outside-created.txt
-save-as dangle-out
-save-as loop
-save-as shot.png overwrite
-save-as sub
-save-as missingdir/x.txt
-save-as .
+save-as $TMP/outside.txt
+save-as $WORK/escape-file
+save-as $WORK/escape-dir/new.txt
+save-as $TMP/outside-created.txt
+save-as $WORK/dangle-out
+save-as $WORK/loop
+save-as $WORK/shot.png overwrite
+save-as $WORK/sub
+save-as $WORK/missingdir/x.txt
+save-as $WORK/.
 EOF
 run_host invalid-paths "$SOCK" "$TOKEN" edit --script "$TMP/invalid.txt"
 IOUT="$TMP/invalid-paths.out"
@@ -371,7 +371,7 @@ printf 'OUTSIDE-SECRET\n' >"$TMP/expect-outside"
 cmp -s "$TMP/outside.txt" "$TMP/expect-outside" || fail "outside secret changed"
 printf '\211PNG\r\n\032\n\000\000binary' >"$TMP/expect-png"
 cmp -s "$WORK/shot.png" "$TMP/expect-png" || fail "binary file modified"
-grep -q 'service_layout .*active_title="../outside-created.txt"' "$IOUT" || fail "failed save-as changed active title"
+grep -q "service_layout .*active_title=\"$TMP/outside-created.txt\"" "$IOUT" || fail "failed save-as changed active title"
 if find "$WORK" "$TMP" -name '.trich-save-*' | grep -q .; then
   fail "temp file left after save-as attempts"
 fi

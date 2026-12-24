@@ -1959,12 +1959,16 @@ static void host_dir_mode_prefill(Host *h, const ServiceViewEntry *e,
     return;
   out[0] = '\0';
   (void)e;
-  if (!h || !h->opt.work_dir || !h->opt.work_dir[0])
+  if (!h || !sel_ws || !sel_ws[0])
     return;
-  if (!sel_ws || !sel_ws[0] || !h->host_file_root[0])
-    return;
-  if (host_path_join(full, sizeof(full), h->host_file_root, sel_ws) != 0)
-    return;
+  if (sel_ws[0] == '/')
+    snprintf(full, sizeof(full), "%s", sel_ws);
+  else {
+    if (!h->opt.work_dir || !h->opt.work_dir[0] || !h->host_file_root[0])
+      return;
+    if (host_path_join(full, sizeof(full), h->host_file_root, sel_ws) != 0)
+      return;
+  }
   if (stat(full, &st) == 0)
     snprintf(out, cap, "%04o", (unsigned)(st.st_mode & 07777));
 }

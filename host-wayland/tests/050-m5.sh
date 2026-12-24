@@ -288,7 +288,7 @@ fi
 echo "test: PASS M5 attention/diff/Code quick actions/host prompts/keymap under Weston"
 
 M5_STEPS_B="$M5_DIR/steps-b"
-cat >"$M5_DIR/script-b.txt" <<'EOF'
+cat >"$M5_DIR/script-b.txt" <<EOF
 open-file-new m5scriptnew.txt
 focus ses_main
 open-dir .
@@ -300,7 +300,7 @@ dir mark m5renamed.txt
 dir mark m5copy.txt
 dir clear-marks
 dir mark m5copy.txt
-dir reveal m5copy.txt
+dir reveal $M5_WORK/m5copy.txt
 dir delete m5copy.txt
 dir delete m5dir recursive
 EOF
@@ -324,14 +324,14 @@ grep -q "^info service_listing .*revision=[0-9][0-9]* invalidation=refresh marks
   grep '^info service_listing ' "$M5_DIR/m5b.out" | head -20 >&2 || true
   exit 1
 }
-grep -q '^info service_listing .*selection=m5copy.txt' "$M5_DIR/m5b.out" || {
+grep -q "^info service_listing .*selection=$M5_WORK/m5copy.txt " "$M5_DIR/m5b.out" || {
   echo "test: M5 Dir listing selection parse/log missing" >&2
   grep '^info service_listing ' "$M5_DIR/m5b.out" >&2 || true
   exit 1
 }
 for act in 'dir mkdir m5dir' 'dir create m5file.txt' 'dir rename m5file.txt m5renamed.txt' \
            'dir copy m5renamed.txt m5copy.txt' 'dir mark m5copy.txt' 'dir clear-marks' \
-           'dir reveal m5copy.txt' 'dir delete m5copy.txt' 'dir delete m5dir recursive'; do
+           "dir reveal $M5_WORK/m5copy.txt" 'dir delete m5copy.txt' 'dir delete m5dir recursive'; do
   grep -q "script_step .*command=$act .*response_ok=1" "$M5_DIR/m5b.out" || {
     echo "test: M5 script step failed: $act" >&2
     grep 'script_step ' "$M5_DIR/m5b.out" >&2 || true
@@ -371,12 +371,12 @@ text keydir
 key Enter
 EOF
 run_m5_host m5c "$M5_DIR/script-c.txt" "$M5_STEPS_C"
-grep -q 'script_step .*command=key Enter .*active_title="Dir sub"' "$M5_DIR/m5c.out" || {
+grep -q "script_step .*command=key Enter .*active_title=\"Dir $M5_WORK/sub\"" "$M5_DIR/m5c.out" || {
   echo "test: M5 Dir key Enter did not enter sub" >&2
   grep 'script_step ' "$M5_DIR/m5c.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key \^ .*active_title="Dir \."' "$M5_DIR/m5c.out" || {
+grep -q "script_step .*command=key \^ .*active_title=\"Dir $M5_WORK\"" "$M5_DIR/m5c.out" || {
   echo "test: M5 Dir key ^ did not go up" >&2
   grep 'script_step ' "$M5_DIR/m5c.out" >&2 || true
   exit 1

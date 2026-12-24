@@ -481,9 +481,17 @@ for (const [ label, secret ] of [
   check(!all.includes(secret), label + ' leaked into host/service logs')
 }
 check(!all.includes(env.SU_TOKEN_VALUE), 'capability token leaked into logs')
+for (const f of [ 'main.err', 'svc-main.err' ]) {
+  const t = fs.readFileSync(path.join(dir, f), 'utf8')
+  check(!t.includes(work) && !t.includes(libs),
+        'absolute workspace/root path leaked into stderr ' + f)
+}
 const newLogs = all.split('\n').filter(l =>
   l.startsWith('info host_workspace_symbol') || l.startsWith('info host_references') ||
   l.startsWith('info host_symbol_') || l.startsWith('info host_picker_preview'))
+for (const l of newLogs)
+  check(!l.includes(work) && !l.includes(libs),
+        'absolute workspace/root path leaked into symbol protocol log: ' + l)
 check(!newLogs.some(l => l.includes('SYMBOL_')) && !newLogs.some(l => l.includes('dup_fn')) &&
       !newLogs.some(l => l.includes('gvmd_callback')), 'symbol names/query leaked in new symbol logs')
 const saved = fs.readFileSync(path.join(libs, 'src', 'foo.c'), 'utf8')

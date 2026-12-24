@@ -272,8 +272,10 @@ function checkStep(stepNum, activeIdx) {
         fail('step ' + stepNum + ' inactive tab ' + tab.name +
           ' has emphasis ink ' + JSON.stringify(title))
     }
-    // No bracket glyphs: leading padding cell and trailing close/trailing
-    // padding cell must be pure tab-bar background in every entry.
+    // No bracket glyphs: leading padding and trailing close/trailing padding
+    // cells must be tab-bar background in every entry. Allow at most one
+    // anti-aliased fringe pixel from the adjacent title glyph (never the
+    // multi-pixel ink a removed `[`/`]` bracket would leave).
     for (const padOff of [ tab.start, tab.start + tab.titleCells + 1 ]) {
       const pad = regionStats(im, padOff, padOff + 1)
       if (pad.bg < pad.area - 1 || pad.other > 1)
