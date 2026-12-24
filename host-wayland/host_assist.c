@@ -502,6 +502,24 @@ static void assist_vc_target_dir(Host *h, char *out, size_t cap) {
   if (!out || cap == 0)
     return;
   out[0] = '\0';
+  if (!special && h &&
+      host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_VC &&
+      h->vc_return_focus[0] && h->svc) {
+    const ServiceViewEntry *re =
+        service_view_find_entry(v, h->vc_return_focus);
+
+    if (re && host_entry_is_editable(re)) {
+      char raw[1024], name[256], dir[768];
+      const char *src = re->buffer_name && re->buffer_name[0]
+                            ? re->buffer_name
+                            : (re->title ? re->title : "");
+
+      assist_clean_copy(src, raw, sizeof(raw));
+      assist_split_path(raw, name, sizeof(name), dir, sizeof(dir));
+      snprintf(out, cap, "%s", dir[0] ? dir : ".");
+      return;
+    }
+  }
   if (!special && e) {
     if (host_entry_is_editable(e)) {
       char raw[1024], name[256], dir[768];

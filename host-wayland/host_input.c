@@ -3132,8 +3132,14 @@ static int host_global_key_apply(Host *h, const char *seq) {
         (host_options_active(h) || host_buffers_active(h) ||
          host_describe_active(h) || host_about_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
-         host_vc_active(h) || host_messages_active(h)))
-      host_special_dismiss_active(h, "key", "close");
+         host_vc_active(h) || host_messages_active(h))) {
+      if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE) {
+        host_builtin_transition_ui(h, h->special.kind, "key", "close");
+        (void)host_send_window_request(h, "bury", "");
+      }
+      else
+        host_special_dismiss_active(h, "key", "close");
+    }
     (void)host_execute_named(h, cmd, "key", "run");
     return 1;
   }
@@ -3278,6 +3284,7 @@ int host_apply_key_seq(Host *h, const char *seq) {
 
   if (!h)
     return 0;
+  host_vc_commit_pending_ui(h);
   host_special_sync_ui(h);
   host_shrug_clear(h);
   host_message_echo_clear(h);

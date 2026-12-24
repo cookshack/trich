@@ -3115,6 +3115,15 @@ int host_service_parent_action(Host *h) {
   dir[0] = '\0';
   reveal[0] = '\0';
   e = host_focused_entry(h);
+  if (host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_DESCRIBE &&
+      h->describe.target_view[0]) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *target =
+        v ? service_view_find_entry(v, h->describe.target_view) : NULL;
+
+    if (target)
+      e = target;
+  }
   if (host_entry_is_dir(e)) {
     snprintf(listing, sizeof(listing), "%s",
              e->listing_path && e->listing_path[0] ? e->listing_path : ".");
@@ -5389,6 +5398,7 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
   }
   base_seq = v->seq;
   (void)host_send_window_request(h, "bury", "");
+  host_builtin_restore_host_scroll(h, source);
   v = service_client_view(h->svc);
   ok = service_client_last_ok(h->svc);
   code = service_client_last_code(h->svc);

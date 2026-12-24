@@ -486,19 +486,19 @@ grep -q '^info host_bury action=bury source=key ok=1 result=ok ' "$PC_OPT_DIR/lo
   grep 'host_bury' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
-grep -q '^info buffers_item .* view="Options" kind=pseudo mode=view .* pseudo=1 ' "$PC_OPT_DIR/local.out" || {
-  echo "test: Buffers list missing Options pseudo row" >&2
+grep -q '^info buffers_item .* kind=builtin mode=View marker=none icon=V modified=0 selected=1 .*pseudo=0 name_len=7 path_len=0 .*' "$PC_OPT_DIR/local.out" || {
+  echo "test: Buffers list missing selected Options builtin row" >&2
   grep 'buffers_item' "$PC_OPT_DIR/local.out" | tail -10 >&2 || true
   exit 1
 }
-grep -q '^info buffers_activate ok=1 action=activate .* view="Options" .*pseudo=1 source=script$' "$PC_OPT_DIR/local.out" || {
+grep -q '^info buffers_activate ok=1 action=activate .* view="view-[0-9]\+" kind=builtin mode=View .*op=\(tab\|focus\) response_ok=1 .* source=script$' "$PC_OPT_DIR/local.out" || {
   echo "test: Buffers list Options activation missing" >&2
   grep 'buffers_activate' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
-grep -q '^info options_open ok=1 active=1 count=6 .* pane=pane-[0-9]\+ source=buffers$' "$PC_OPT_DIR/local.out" || {
-  echo "test: opening Options from Buffers list missing" >&2
-  grep 'options_open' "$PC_OPT_DIR/local.out" >&2 || true
+grep -q '^info options_status active=1 .* source=script$' "$PC_OPT_DIR/local.out" || {
+  echo "test: Options not active after Buffers builtin activation" >&2
+  grep 'options_status' "$PC_OPT_DIR/local.out" >&2 || true
   exit 1
 }
 grep -q '^info describe_key key="C-x A-b" command="buffers" .*found=1$' "$PC_OPT_DIR/local.out" || {
@@ -548,7 +548,7 @@ if grep -Fq "$PC_TOKEN_VALUE" "$PC_OPT_DIR/local.out" "$PC_OPT_DIR/local.err" \
 fi
 check_ppm_ink "$PC_OPT_LOCAL_STEPS/step-03.ppm" 800 400 100
 check_ppm_halves_ink "$PC_OPT_LOCAL_STEPS/step-36.ppm" 800 400 1000
-echo "test: PASS options buffer pane-local/movement/refresh/bury/rewake/Buffers-pseudo/C-o-split/global-keys"
+echo "test: PASS options buffer pane-local/movement/refresh/bury/rewake/Buffers-builtin/C-o-split/global-keys"
 echo "test: PASS options overlay open/sorted/bool+theme toggle/detail/refresh/close/redaction/bridge"
 
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: profile config service died" >&2; exit 1; }

@@ -216,6 +216,17 @@ function seqSame(a, b, desc) {
   if (step(a).seq !== step(b).seq)
     fail(desc + ' seq changed ' + step(a).seq + ' -> ' + step(b).seq)
 }
+function lifecycleOnly(st, desc) {
+  for (const l of st.reqs) {
+    if (!/^info window_request .* op=(builtin|view-scroll|close-buffer|bury) /.test(l))
+      fail(desc + ' unexpected request ' + l)
+  }
+}
+function hasReq(st, re, desc) {
+  if (typeof st === 'number') st = step(st)
+  if (!st || !st.reqs.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(st ? st.reqs.slice(-8) : []))
+}
 
 // 1-9: C-h a opens About on editable, status/scroll/top/close are read-only.
 one(step(3).aboutOpens, /^info about_open ok=1 active=1 .*refreshed=0 source=key$/, 'C-h a about open')
@@ -248,14 +259,23 @@ one(step(5).aboutScroll, /action=scroll .*moved=1 source=script/, 'about page-do
 one(step(6).aboutScroll, /action=scroll .*scroll=0 .*source=script/, 'about top reset')
 one(step(8).aboutClose, /^info about_close action=close .*source=script/, 'about close')
 one(step(9).aboutStatus, /^info about_status active=0 /, 'about status closed')
+// Service-backed lifecycle: C-h a opens/focuses the persistent About record
+// (builtin op), scroll mirrors the per-pane service view-scroll, and close
+// uses normal close-buffer semantics.
+hasReq(step(3), /^info window_request .* op=builtin .*fields="action":"open","surface":"about"/, 'about builtin open')
+hasReq(step(5), /^info window_request .* op=view-scroll /, 'about scroll request')
+hasReq(step(6), /^info window_request .* op=view-scroll /, 'about top request')
+hasReq(step(8), /^info window_request .* op=close-buffer .*fields="view":"view-[0-9]+"/, 'about close-buffer')
+none(step(9).reqs, /./, 'about status closed no request')
 for (let n = 2; n <= 9; n++) {
-  none(step(n).reqs, /./, 'about step ' + n + ' request')
+  lifecycleOnly(step(n), 'about step ' + n)
   none(step(n).events, /./, 'about step ' + n + ' event')
-  seqSame(1, n, 'about read-only step ' + n)
 }
 // 10-13: C-h C-a reopens About; bury closes special via service ring.
 one(step(11).aboutOpens, /^info about_open ok=1 active=1 .*source=key$/, 'C-h C-a about open')
+hasReq(step(11), /^info window_request .* op=builtin .*surface":"about"/, 'about reopen builtin')
 one(step(12).aboutClose, /^info about_close action=bury .*source=script/, 'about bury via service')
+none(step(12).aboutClose, /action=close/, 'about bury single transition only')
 one(step(12).buries, /^info host_bury action=bury source=script ok=1 result=ok/, 'about bury host_bury')
 one(step(12).reqs, /op=bury /, 'about bury service request')
 one(step(13).aboutStatus, /^info about_status active=0 /, 'about closed after bury')
@@ -266,25 +286,30 @@ one(step(17).commands, /^info host_command kind=execute command="about" source=d
 one(step(17).aboutOpens, /^info about_open ok=1 active=1/, 'command run about opens')
 one(step(18).aboutStatus, /^info about_status active=1 /, 'about open after command run')
 one(step(19).aboutClose, /^info about_close action=close .*source=script/, 'about close hook')
+hasReq(step(14), /^info window_request .* op=builtin .*surface":"about"/, 'reopen builtin')
+hasReq(step(15), /^info window_request .* op=close-buffer /, 'Escape close-buffer')
+hasReq(step(17), /^info window_request .* op=builtin .*surface":"about"/, 'command open builtin')
+hasReq(step(19), /^info window_request .* op=close-buffer /, 'hook close-buffer')
 for (let n = 14; n <= 19; n++) {
-  none(step(n).reqs, /./, 'about reopen step ' + n + ' request')
+  lifecycleOnly(step(n), 'about reopen step ' + n)
   none(step(n).events, /./, 'about reopen step ' + n + ' event')
-  seqSame(13, n, 'about reopen read-only step ' + n)
 }
 // 20-24: About in Dir context.
 one([ step(20).line ], /active_kind=listing|active_title="Dir \./, 'Dir focus for about')
 one(step(22).aboutOpens, /^info about_open ok=1 active=1/, 'about opens on Dir')
-none(step(22).reqs, /./, 'about Dir open no request')
-seqSame(21, 22, 'about Dir open')
+hasReq(step(22), /^info window_request .* op=builtin .*surface":"about"/, 'about Dir builtin open')
+lifecycleOnly(step(22), 'about Dir open')
 one(step(23).aboutStatus, /^info about_status active=1 /, 'about status Dir')
 one(step(24).aboutClose, /^info about_close action=close /, 'about Dir close')
+hasReq(step(24), /^info window_request .* op=close-buffer /, 'about Dir close-buffer')
 // 25-29: About in Code context.
 one([ step(25).line ], /active_title="Code: Fix parser"/, 'Code focus for about')
 one(step(27).aboutOpens, /^info about_open ok=1 active=1/, 'about opens on Code')
-none(step(27).reqs, /./, 'about Code open no request')
-seqSame(26, 27, 'about Code open')
+hasReq(step(27), /^info window_request .* op=builtin .*surface":"about"/, 'about Code builtin open')
+lifecycleOnly(step(27), 'about Code open')
 one(step(28).aboutStatus, /^info about_status active=1 /, 'about status Code')
 one(step(29).aboutClose, /^info about_close action=close /, 'about Code close')
+hasReq(step(29), /^info window_request .* op=close-buffer /, 'about Code close-buffer')
 // 30-37: C-h c picker opens and Escape/C-g cancel with no mutation/seq bump.
 one([ step(30).line ], /active_title="a\.txt"/, 'editable focus for describe command')
 one(step(32).dcPrompts, /^info describe_command_prompt active=1 mode=editable context=service event=open source=key$/, 'C-h c prompt open')
@@ -316,10 +341,13 @@ one(step(41).dcLines, /Source Symbol: host_commands\[\]/, 'dcmd source symbol')
 one(step(42).dcStatus, /^info describe_command_status active=1 .*command="about" lines=[0-9]+/, 'describe view status about')
 one(step(45).dcStatus, /^info describe_command_status active=0 /, 'C-x k closes describe view')
 one(step(44).closes, /^info host_close_buffer phase=close source=key action=close choice=none view=special path="describe-command" /, 'C-x k close special log')
+hasReq(41, /^info window_request .* op=builtin .*surface":"describe-command"/, 'dcmd builtin open')
+hasReq(44, /^info window_request .* op=close-buffer /, 'dcmd C-x k close-buffer')
 for (let n = 38; n <= 45; n++) {
-  none(step(n).reqs, /./, 'dcmd view step ' + n + ' request')
+  lifecycleOnly(step(38), 'dcmd view step 38')
+  if (n !== 41 && n !== 44 && step(n) && step(n).reqs.length)
+    fail('dcmd view step ' + n + ' unexpected request: ' + step(n).reqs.join(' '))
   none(step(n).events, /./, 'dcmd view step ' + n + ' event')
-  seqSame(30, n, 'dcmd read-only step ' + n)
 }
 // 46-50: all registry commands are pickable even from editable (dir refresh).
 one(step(49).dcOpens, /^info describe_command_open ok=1 active=1 .*command="dir refresh"/, 'describe dir refresh open')
@@ -329,10 +357,13 @@ one(step(49).dcLines, /text="Contexts: service"/, 'dcmd dir refresh contexts')
 one(step(49).dcLines, /text="Surfaces: dir"/, 'dcmd dir refresh surfaces')
 one(step(50).dcStatus, /^info describe_command_status active=1 .*command="dir refresh"/, 'dcmd dir refresh status')
 one(step(51).dcClose, /^info describe_command_close action=close .*command="dir refresh"/, 'dcmd close hook')
+hasReq(49, /^info window_request .* op=builtin .*surface":"describe-command"/, 'dcmd picker2 builtin open')
+hasReq(51, /^info window_request .* op=close-buffer /, 'dcmd picker2 close-buffer')
 for (let n = 46; n <= 51; n++) {
-  none(step(n).reqs, /./, 'dcmd picker2 step ' + n + ' request')
+  lifecycleOnly(step(n), 'dcmd picker2 step ' + n)
+  if (n !== 49 && n !== 51 && step(n) && step(n).reqs.length)
+    fail('dcmd picker2 step ' + n + ' unexpected request')
   none(step(n).events, /./, 'dcmd picker2 step ' + n + ' event')
-  seqSame(30, n, 'dcmd picker2 step ' + n)
 }
 // 52-55: direct view hook, C-g close.
 one(step(52).dcOpens, /^info describe_command_open ok=1 active=1 .*command="about" .*source=script$/, 'direct view hook')
@@ -433,11 +464,24 @@ set -e
   cat "$ADC_DIR/small.out" "$ADC_DIR/small.err" >&2 || true
   exit 1
 }
-if grep -q '^info window_request ' "$ADC_DIR/small.out"; then
-  echo "test: ADC small describe view sent request" >&2
-  cat "$ADC_DIR/small.out" >&2
+if grep -E '^info window_request .* op=(builtin|view-scroll|close-buffer) ' "$ADC_DIR/small.out" >/dev/null; then
+  :
+fi
+if grep -vE '^info window_request .* op=(builtin|view-scroll|close-buffer) ' "$ADC_DIR/small.out" | grep -q '^info window_request '; then
+  echo "test: ADC small describe view sent unexpected request" >&2
+  grep '^info window_request ' "$ADC_DIR/small.out" >&2 || true
   exit 1
 fi
+grep -q '^info window_request .* op=builtin .*surface":"describe-command"' "$ADC_DIR/small.out" || {
+  echo "test: ADC small describe view missing builtin open request" >&2
+  cat "$ADC_DIR/small.out" >&2
+  exit 1
+}
+grep -q '^info window_request .* op=close-buffer ' "$ADC_DIR/small.out" || {
+  echo "test: ADC small describe view missing close-buffer request" >&2
+  cat "$ADC_DIR/small.out" >&2
+  exit 1
+}
 grep -q '^info describe_command_status active=1 .*command="about" lines=9 scroll=0 rows=[0-8]' "$ADC_DIR/small.out" || {
   echo "test: ADC small describe view rows/status wrong" >&2
   grep 'describe_command_status' "$ADC_DIR/small.out" >&2 || true
@@ -532,6 +576,8 @@ const script = [
   'about status',
   'click-at ' + f(ws.pathX) + ' ' + f(ws.y),
   'about status',
+  'key q',
+  'about status',
   'key C-h',
   'key a',
   'about bottom',
@@ -571,7 +617,7 @@ const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 const steps = []
 let pending = blank()
 function blank() {
-  return { cursors: [], links: [], opens: [], reqs: [], statuses: [], responses: [], yells: [] }
+  return { cursors: [], links: [], opens: [], reqs: [], statuses: [], responses: [], yells: [], buries: [] }
 }
 function fail(msg) { console.error('test: ADC about links ' + msg); process.exit(1) }
 function step(n) {
@@ -594,6 +640,7 @@ for (const line of lines) {
   else if (line.startsWith('info about_status ')) pending.statuses.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info host_yell ')) pending.yells.push(line)
+  else if (line.startsWith('info host_bury ')) pending.buries.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     const n = m ? Number(m[1]) : -1
@@ -617,24 +664,29 @@ one(step(9).cursors, /^info host_cursor kind=pointer .* source=probe /, 'app dir
 one(step(10).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=21 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'label click noop')
 none(step(10).reqs, /./, 'label click request')
 one(step(11).statuses, /^info about_status active=1 /, 'about still active after label click')
-// 12-13: Workspace Root path click sends open-dir replace and closes About.
+// 12-13: Workspace Root path click sends open-dir replace; About stays in
+// the shared ring while the focused pane becomes Dir.
 one(step(12).links, new RegExp('^info about_link action=select source=pointer region=link target=workspace_root kind=dir line=21 path="' + wsPath + '" ok=1 response_ok=1 code=$'), 'workspace link select')
 one(step(12).reqs, new RegExp('^info window_request .*op=open-dir .*fields="path":"' + wsPath + '","replace":true'), 'workspace open-dir request')
 one(step(12).responses, /^info service_response .*ok=1 /, 'workspace open-dir response')
-one(step(13).statuses, /^info about_status active=0 /, 'about closed after workspace open')
-// 14-20: reopen in Dir, Profile Config label no-op, path click opens file.
-one(step(15).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen in Dir')
-one(step(17).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=19 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'profile label click noop')
-none(step(17).reqs, /./, 'profile label click request')
-one(step(18).statuses, /^info about_status active=1 /, 'about still active after profile label click')
-one(step(19).links, new RegExp('^info about_link action=select source=pointer region=link target=profile_config kind=file line=19 path="' + cfgPath + '" ok=1 response_ok=1 code=$'), 'profile config link select')
-one(step(19).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + cfgPath + '","line":1,"col":1,"replace":true'), 'profile open-file request')
-one(step(20).statuses, /^info about_status active=0 /, 'about closed after profile open')
-// 21-25: reopen, COPYING path click opens the licence file outside --work.
-one(step(22).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen before COPYING')
-one(step(24).links, new RegExp('^info about_link action=select source=pointer region=link target=copying kind=file line=27 path="' + copyPath + '" ok=1 response_ok=1 code=$'), 'copying link select')
-one(step(24).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + copyPath + '","line":1,"col":1,"replace":true'), 'copying open-file request')
-one(step(25).statuses, /^info about_status active=0 /, 'about closed after COPYING open')
+one(step(13).statuses, /^info about_status active=0 /, 'about unfocused after workspace open')
+// 14-15: burying Dir returns to the same live About record with its scroll.
+one(step(14).reqs, /^info window_request .*op=bury /, 'Dir bury request returns About')
+one(step(14).buries, /^info host_bury action=bury source=key ok=1 result=ok /, 'Dir bury host_bury')
+one(step(15).statuses, /^info about_status active=1 .*lines=30 scroll=12 rows=18 /, 'about returns after bury Dir with scroll')
+// 16-22: re-focus About, Profile Config label no-op, path click opens file.
+one(step(17).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen after Dir')
+one(step(19).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=19 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'profile label click noop')
+none(step(19).reqs, /./, 'profile label click request')
+one(step(20).statuses, /^info about_status active=1 /, 'about still active after profile label click')
+one(step(21).links, new RegExp('^info about_link action=select source=pointer region=link target=profile_config kind=file line=19 path="' + cfgPath + '" ok=1 response_ok=1 code=$'), 'profile config link select')
+one(step(21).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + cfgPath + '","line":1,"col":1,"replace":true'), 'profile open-file request')
+one(step(22).statuses, /^info about_status active=0 /, 'about unfocused after profile open')
+// 23-27: re-focus, COPYING path click opens the licence file outside --work.
+one(step(24).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen before COPYING')
+one(step(26).links, new RegExp('^info about_link action=select source=pointer region=link target=copying kind=file line=27 path="' + copyPath + '" ok=1 response_ok=1 code=$'), 'copying link select')
+one(step(26).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + copyPath + '","line":1,"col":1,"replace":true'), 'copying open-file request')
+one(step(27).statuses, /^info about_status active=0 /, 'about unfocused after COPYING open')
 const outText = lines.join('\n')
 if (outText.indexOf(process.env.ADC_TOKEN_VALUE) >= 0)
   fail('capability token leaked into about link output')

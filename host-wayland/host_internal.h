@@ -1941,6 +1941,9 @@ struct Host {
    * transition behavior in the surface close helpers. */
   HostSpecialView special;
   int builtin_hard_close;
+  char builtin_return_focus[HOST_BUFFERS_VIEW_CAP];
+  int vc_builtin_pending;
+  char vc_return_focus[HOST_BUFFERS_VIEW_CAP];
   HostBuffers buflist;
   HostDescribe describe;
   HostAbout about;
@@ -2968,6 +2971,7 @@ int host_special_builtin_surface_has_view(const Host *h, int kind);
 const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind);
 const char *host_special_builtin_view_id(const Host *h, int kind);
 void host_special_sync_ui(Host *h);
+void host_vc_commit_pending_ui(Host *h);
 void host_special_begin_ui(Host *h, int kind, const char *pane_id);
 void host_special_attach_ui(Host *h, int kind);
 void host_special_reset_ui(Host *h);
@@ -3167,6 +3171,7 @@ void host_builtin_close_ui(Host *h, int kind, const char *source,
 void host_builtin_transition_ui(Host *h, int kind, const char *source,
                                 const char *action);
 void host_builtin_scroll_sync_ui(Host *h, int y, const char *source);
+void host_builtin_restore_host_scroll(Host *h, const char *source);
 void host_builtin_selection_sync_ui(Host *h, int kind);
 int host_builtin_open_kind_from_view(const ServiceView *v,
                                      const ServiceViewEntry *e);

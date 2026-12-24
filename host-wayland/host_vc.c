@@ -622,7 +622,24 @@ static int host_vc_start_impl(Host *h, const char *action, const char *path,
   h->vc.equal_pending = 0;
   h->vc.equal_pending_dir = 0;
   snprintf(h->vc.action, sizeof(h->vc.action), "%s", action);
-  snprintf(h->vc.path, sizeof(h->vc.path), "%s", pathcopy);
+  {
+    const char *use_path = path ? path : "";
+
+    /* Persistent VC builtin focus no longer leaves the source editable as
+     * the service focus; resolve an explicit empty-path request against the
+     * stored return-focus editable (todo 118 host integration). */
+    if (!use_path[0] && h->vc_return_focus[0] && h->svc) {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServiceViewEntry *re =
+          sv ? service_view_find_entry(sv, h->vc_return_focus) : NULL;
+
+      if (re && host_entry_is_editable(re) && re->buffer_name &&
+          re->buffer_name[0] && re->buffer_name[0] != '*')
+        use_path = re->buffer_name;
+    }
+    snprintf(pathcopy, sizeof(pathcopy), "%s", use_path);
+    snprintf(h->vc.path, sizeof(h->vc.path), "%s", pathcopy);
+  }
   snprintf(h->vc.mode, sizeof(h->vc.mode), "%s",
            mode && mode[0] ? mode : (is_diff ? "head" : ""));
   if (scope && scope[0])

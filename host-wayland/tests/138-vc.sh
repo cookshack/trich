@@ -463,14 +463,18 @@ for (const [ key, cmd ] of [
 // Non-git error UX.
 has(/^info vc_result .* ok=0 action=.* status=error .* code=not_repository /, 'non-git result')
 has(/^info host_status text="VC: not a git repository"/, 'non-git visible status')
-// VC read operations do not mutate seq until editor open-source.
-const vcReadSteps = lines.filter(l => l.startsWith('info script_step '))
-const firstRead = vcReadSteps.find(l => /command=vc wait <redacted>/.test(l))
-const seq0 = firstRead ? Number((firstRead.match(/ seq=(\d+)/) || [])[1]) : -1
-if (seq0 !== 4) fail('unexpected initial seq ' + seq0)
-const beforeOpen = lines.slice(0, lines.findIndex(l => l.startsWith('info vc_open_source ')))
-if (beforeOpen.some(l => l.startsWith('info script_step ') && / seq=([5-9]|\d{2,}) /.test(l)))
-  fail('vc read operations mutated seq before open source')
+// Persistent VC builtin lifecycle ops may mutate seq (open/close/scroll/
+// select); before editor open-source only those lifecycle requests appear,
+// never text apply mutations.
+const openIdx = lines.findIndex(l => l.startsWith('info vc_open_source '))
+const beforeOpen = lines.slice(0, openIdx)
+for (const l of beforeOpen) {
+  if (l.startsWith('info window_request ') &&
+      !/ op=(open-file|builtin|view-scroll|close-buffer|bury) /.test(l))
+    fail('vc unexpected request before open source: ' + l)
+  if (l.startsWith('info window_event ') && !/ type=resize /.test(l))
+    fail('vc read operation emitted apply event: ' + l)
+}
 // No raw diff content/secret/remote URL/token in logs.
 for (const line of lines) {
   if (line.includes(process.env.VC_SECRET)) fail('diff line content leaked: ' + line)

@@ -484,6 +484,21 @@ static void host_log_service_view(Host *h) {
                e->listing_hidden_entries, e->listing_backup_entries,
                sortbuf, filterbuf, lwsuffix, wsuffix);
       }
+      else if (e->has_builtin) {
+        char btitle[160];
+        char bmode[64];
+        char bpol[64];
+
+        log_escape_text(e->title, btitle, sizeof(btitle));
+        log_escape_text(e->builtin_mode, bmode, sizeof(bmode));
+        log_escape_text(e->builtin_restore_policy, bpol, sizeof(bpol));
+        printf("info service_builtin view=%s kind=builtin surface=%s title=\"%s\" "
+               "mode=%s restore_policy=%s editable=0%s\n",
+               e->id ? e->id : "",
+               e->builtin_surface ? e->builtin_surface
+                                  : (e->surface ? e->surface : ""),
+               btitle, bmode, bpol, wsuffix);
+      }
       else if (host_entry_is_processes(e)) {
         const ServiceProcesses *pp = &e->processes;
 
@@ -941,10 +956,15 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   host_symbols_poll(h);
   host_man_poll(h);
   host_vc_poll(h);
+  if (h->vc.have_result && h->vc.result.ok && h->vc.result.path &&
+      h->vc.result.path[0])
+    snprintf(h->vc.path, sizeof(h->vc.path), "%s", h->vc.result.path);
+
   if (service_client_view_updated(h->svc)) {
     uint64_t vh;
 
-    host_special_sync_ui(h);
+    if (host_special_suppress_close(h) == 0)
+      host_special_sync_ui(h);
     view_updated = 1;
     host_pending_check_context(h);
     host_log_service_view(h);
@@ -2077,6 +2097,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       }
       if (host_pump_service(h, 0, 0) != 0)
         return -1;
+      host_vc_commit_pending_ui(h);
       ok = !h->vc.in_flight &&
            (!h->svc || service_client_vc_pending(h->svc) == 0);
       printf("info vc_wait ok=%d pending=%d timeout_ms=%d source=script\n",
@@ -2175,6 +2196,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
              strcmp(action, "status-log") == 0) {
       if (host_pump_service(h, 0, 0) != 0)
         return -1;
+      host_vc_commit_pending_ui(h);
       host_vc_log_status(h, "script");
     }
     else if (strcmp(action, "diff") == 0 ||
@@ -2393,7 +2415,7 @@ vc_script_done:
     }
     else if (strcmp(action, "cancel") == 0 ||
              strcmp(action, "close") == 0) {
-      if (h->svc)
+      if (h->svc && (host_man_active(h) || h->man.in_flight))
         host_builtin_close_ui(h, HOST_SPECIAL_VIEW_MAN, "script", "close");
       else
         host_man_cancel_ui(h, "script");

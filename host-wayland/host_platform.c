@@ -2206,7 +2206,9 @@ int host_send_window_request(Host *h, const char *op,
       return 0;
     }
     if (strcmp(op, "samples-open") == 0 ||
-        strcmp(op, "processes") == 0)
+        strcmp(op, "processes") == 0 ||
+        (strcmp(op, "builtin") == 0 && fields_json &&
+         strstr(fields_json, "\"action\":\"select\"") != NULL))
       printf("info window_request id=w%d op=%s base_seq=%d fields=<redacted>\n",
              id, op, v->seq);
     else

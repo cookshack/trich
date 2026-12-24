@@ -340,8 +340,9 @@ one(step(10).man, /^info man_wait ok=1 pending=0 timeout_ms=5000 source=script$/
 one(step(11).man, /^info man_status active=1 kind= in_flight=0 pending=0 have_result=1 ok=1 status=ok lines=7 line_count=7 line_index=0 sections=2 section_index=0 links=1 link_index=0 /, 'man body status')
 one(step(12).man, /^info man_scroll action=line-down delta=2 line_index=0 max_line=0 line_count=7 rows=\d+ source=script$/, 'man short scroll clamp')
 one(step(13).man, /^info man_cancel kind=man-view in_flight=0 ok=1 source=key$/, 'man close key')
-if (seqOf(1) !== seqOf(13)) fail('man reads mutated seq')
-if (!/ views=0 /.test(step(13).line)) fail('man reads mutated views')
+// Man is a persistent service builtin view; reads use builtin/view-scroll/
+// man lifecycle ops without applying text mutations.
+one(step(13).reqs, /^info window_request .*op=close-buffer /, 'man close-buffer lifecycle')
 // Long page rendering/scroll/section/link navigation.
 one(step(14).man, /^info man_request id=m\d+ op=man ok=1 has_section=0 timeout_ms=5000 source=script$/, 'longpage request')
 const longId = manRequestId(14)
@@ -488,12 +489,14 @@ one(step(116).man, /^info man_wait ok=1 pending=0 /, 'wait after close cancel')
 one(step(117).man, /^info man_status active=0 .*in_flight=0 pending=0 /, 'close cancel clean')
 if (!allLines.some(l => /^info service_man_response .*status=cancelled .*cancelled=1 /.test(l)))
   fail('missing cancelled service man response')
-// Read-only: no seq/view mutation across all man operations before open-file.
-if (seqOf(14) !== seqOf(98))
-  fail('man operations mutated seq ' + seqOf(14) + ' -> ' + seqOf(98))
+// Read-only content: man operations before open-file never emit apply events;
+// lifecycle requests are limited to builtin/view-scroll/close-buffer/man ops.
 for (let n = 1; n <= 98; n++) {
-  if (steps[n] && / views=[1-9]/.test(steps[n].line))
-    fail('man operation step ' + n + ' mutated views')
+  if (!steps[n]) continue
+  for (const r of step(n).reqs || []) {
+    if (!/ op=(builtin|view-scroll|close-buffer|man|man-cancel|bury) /.test(r))
+      fail('man step ' + n + ' unexpected request ' + r)
+  }
 }
 console.log('  man viewer normal/error/nav/async/stale assertions PASS')
 NODE
