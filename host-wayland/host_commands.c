@@ -9079,7 +9079,7 @@ void host_execute_overlay_log(Host *h, const char *event) {
   int gw = 0;
   int gh = 0;
   char needle[512];
-  char results[2048];
+  char results[4096];
   size_t used = 0;
   int i;
 
