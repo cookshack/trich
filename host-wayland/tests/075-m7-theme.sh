@@ -561,11 +561,12 @@ const dc = readPPM(path.join(dir, 'dark-core.ppm'))
 assertPx(dc, 795, 100, darkBg, 'dark core background')
 assertPx(dc, 5, 5, darkBar, 'dark core top status bar')
 assertPx(dc, 5, 100, darkBg, 'dark core content below top bar')
-// The top status bar draws plain text without icon slots; check the content
-// area for light-background leftovers so status-bar ink is not misread.
-if (count(dc, lightBg, 0, 20, dc.w, dc.h) !== 0)
+// The top status bar and per-pane modeline row draw plain/emphasis text
+// using the active foreground; scan buffer content below both chrome rows
+// for light-background leftovers so chrome ink is not misread.
+if (count(dc, lightBg, 0, 38, dc.w, dc.h) !== 0)
   fail('dark core contains light background pixels')
-if (count(dc, darkBar, 40, 20, dc.w, dc.h) > dc.w * 2)
+if (count(dc, darkBar, 40, 38, dc.w, dc.h) > dc.w * 2)
   fail('dark core paints status bar outside top row')
 
 const lc = readPPM(path.join(dir, 'light-core.ppm'))
@@ -577,7 +578,7 @@ if (count(lc, oldDarkBg, 0, 0, lc.w, lc.h) !== 0)
 if (count(lc, oldDarkBar, 0, 0, lc.w, lc.h) !== 0 ||
     count(lc, darkBar, 0, 0, lc.w, lc.h) !== 0)
   fail('light core contains dark bar leftovers')
-if (count(lc, lightFill, 40, 20, lc.w, lc.h) > lc.w * 2)
+if (count(lc, lightFill, 40, 38, lc.w, lc.h) > lc.w * 2)
   fail('light core paints status bar outside top row')
 if (count(lc, lightText, 9, 20, lc.w - 9, lc.h - 10) < 40)
   fail('light core missing dark readable buffer text ink (base01)')

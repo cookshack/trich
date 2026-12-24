@@ -366,11 +366,14 @@ if (field(p8, 'action') !== 'down' || field(p8, 'source') !== 'key' ||
   fail('step 8 host_page mismatch: ' + p8)
 const pane8 = last(step(8).panes, / pane=pane-[0-9]+ /, 'step 8 pane')
 const ROWS = num(pane8, 'viewport_row_span')
+const SERVICE_ROWS = num(pane8, 'rows')
 if (!(ROWS >= 2) || ROWS !== PAGE + 1)
   fail('step 8 rows/page mismatch rows=' + ROWS + ' page=' + PAGE)
 if (num(pane8, 'first_line') !== PAGE)
   fail('step 8 pane first_line mismatch: ' + pane8)
-const MAXSCROLL = 81 - ROWS
+// Host pages by content rows below its per-pane modeline, while service
+// first_line clamps against the wire pane row count.
+const MAXSCROLL = 81 - SERVICE_ROWS
 function lineOff(line) { return line === 80 ? 880 : line * 11 + 6 }
 function lineDisp(line) { return line === 80 ? 0 : 6 }
 
