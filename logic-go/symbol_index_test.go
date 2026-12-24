@@ -681,10 +681,38 @@ func TestSymbolIndexCacheDisabledCleanupAndLifecycle(t *testing.T) {
 		t.Fatalf("fresh temp should be kept: %v", err)
 	}
 	_ = os.Remove(oldTmp)
+	cacheDirPath := filepath.Dir(cpath)
+	padOld := filepath.Join(cacheDirPath, "old-aaaa.json")
+	padNew := filepath.Join(cacheDirPath, "old-bbbb.json")
+	for name, age := range map[string]time.Duration{padOld: 4 * time.Hour, padNew: 2 * time.Hour} {
+		f, ferr := os.Create(name)
+		if ferr != nil {
+			t.Fatal(ferr)
+		}
+		if terr := f.Truncate(40 << 20); terr != nil {
+			_ = f.Close()
+			t.Fatal(terr)
+		}
+		_ = f.Close()
+		stamp := time.Now().Add(-age)
+		_ = os.Chtimes(name, stamp, stamp)
+	}
+	svc3.currentSymbolIndex().writeCache(nil)
+	if _, err := os.Lstat(padOld); !os.IsNotExist(err) {
+		t.Fatalf("over-budget oldest cache file not pruned: %v", err)
+	}
+	if _, err := os.Lstat(padNew); err != nil {
+		t.Fatalf("newer in-budget cache file should remain: %v", err)
+	}
+	st3 = svc3.currentSymbolIndex().statsSnapshot()
+	if st3["cache_removed"].(int) < 3 {
+		t.Fatalf("cache prune counter not updated: %v", st3)
+	}
+	_ = os.Remove(padNew)
 	status2 := gotoSend(t, svc3, ioc3, map[string]any{"id": "status-enabled", "op": "lifecycle", "action": "status"})
 	si2, ok := status2["symbol_index"].(map[string]any)
 	if !ok || si2["cache_enabled"] != true || si2["cache_warm"] != false ||
-		si2["cache_removed"].(float64) < 2 {
+		si2["cache_removed"].(float64) < 3 {
 		t.Fatalf("symbol_index enabled lifecycle status = %v", status2["symbol_index"])
 	}
 	if strings.Contains(fmtSprint(status2), cacheRoot) {
