@@ -658,6 +658,7 @@ done
 cat >"$A_DIR/dirlinks-probe.txt" <<'SCRIPT'
 assist on
 open-file main/sub/child.txt 1 1
+assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
@@ -693,6 +694,7 @@ const f = n => Number(n).toFixed(3)
 fs.writeFileSync(Path.join(dir, 'dirlinks.txt'), [
   'assist on',
   'open-file main/sub/child.txt 1 1',
+  'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
   'click-at ' + f(slash.x) + ' ' + f(slash.y),
@@ -700,6 +702,7 @@ fs.writeFileSync(Path.join(dir, 'dirlinks.txt'), [
   'click-at ' + f(mainC.x) + ' ' + f(mainC.y),
   'assist status',
   'open-file main/sub/child.txt 1 1',
+  'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
   'click-at ' + f(subC.x) + ' ' + f(subC.y),
@@ -741,6 +744,7 @@ check_ppm_ink "$A_DIR/dirlinks.ppm" 800 400 50
 cat >"$A_DIR/fallback-probe.txt" <<'SCRIPT'
 assist on
 open-file plain/file.txt 1 1
+assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
@@ -776,6 +780,7 @@ const f = n => Number(n).toFixed(3)
 fs.writeFileSync(Path.join(dir, 'fallback.txt'), [
   'assist on',
   'open-file plain/file.txt 1 1',
+  'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
   'cursor-probe ' + f(bodyX + percol * 1.5) + ' ' + f(vcY),
@@ -808,6 +813,7 @@ NODE
 cat >"$A_DIR/tiny.txt" <<'SCRIPT'
 assist on
 open-file main/clean.txt 1 1
+assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
@@ -851,6 +857,7 @@ check_ppm_ink "$A_DIR/tiny.ppm" 800 80 20
 cat >"$A_DIR/home.txt" <<'SCRIPT'
 assist on
 about open
+assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
