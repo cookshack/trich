@@ -2661,6 +2661,9 @@ void service_vc_result_free(ServiceVcResult *r) {
     return;
   free(r->request_id);
   free(r->vc_id);
+  free(r->commit);
+  free(r->commit_short);
+  free(r->base);
   free(r->root);
   free(r->branch);
   free(r->head);
@@ -2674,8 +2677,10 @@ void service_vc_result_free(ServiceVcResult *r) {
   }
   free(r->lines);
   free(r->line_kinds);
-  for (i = 0; i < r->n_hunks; i++)
+  for (i = 0; i < r->n_hunks; i++) {
     free(r->hunks[i].header);
+    free(r->hunks[i].path);
+  }
   free(r->hunks);
   for (i = 0; i < r->n_files; i++) {
     free(r->files[i].path);
@@ -3742,6 +3747,12 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
     snprintf(r->status, sizeof(r->status), "%.23s", status);
   else
     snprintf(r->status, sizeof(r->status), "%s", "ok");
+  snprintf(r->scope, sizeof(r->scope), "%.15s",
+           jstr(root, "scope") ? jstr(root, "scope") : "");
+  r->commit = xstrdup_cap(jstr(root, "commit"), 64);
+  r->commit_short = xstrdup_cap(jstr(root, "commit_short"), 64);
+  r->base = xstrdup_cap(jstr(root, "base"), SERVICE_CLIENT_VC_REF_CAP);
+  r->untracked_skipped = (int)jint(root, "untracked_skipped", 0);
   r->root = xstrdup_cap(jstr(root, "root"), SERVICE_CLIENT_VC_PATH_CAP);
   r->branch = xstrdup_cap(jstr(root, "branch"), SERVICE_CLIENT_VC_REF_CAP);
   r->head = xstrdup_cap(jstr(root, "head"), SERVICE_CLIENT_VC_REF_CAP);
@@ -3822,6 +3833,7 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
         h->original_line = (int)jint(it, "original_line", h->old_start);
         h->header = xstrdup_cap(jstr(it, "header"),
                                 SERVICE_CLIENT_VC_HUNK_HEADER_CAP);
+        h->path = xstrdup_cap(jstr(it, "path"), SERVICE_CLIENT_VC_PATH_CAP);
         r->n_hunks++;
       }
     }
@@ -3861,6 +3873,9 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
         f->conflicted = jbool(it, "conflicted", 0);
         f->deleted = jbool(it, "deleted", 0);
         f->renamed = jbool(it, "renamed", 0);
+        f->hunks = (int)jint(it, "hunks", 0);
+        f->binary = jbool(it, "binary", 0);
+        f->large = jbool(it, "large", 0);
         r->n_files++;
       }
     }
@@ -5158,9 +5173,11 @@ int service_client_man(ServiceClient *c, int *id_out, const char *page,
   return 0;
 }
 
-int service_client_vc(ServiceClient *c, int *id_out, const char *action,
-                       const char *path, const char *mode, int limit,
-                       int timeout_ms, char *errbuf, size_t errcap) {
+int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
+                          const char *path, const char *mode,
+                          const char *scope, const char *commit, int untracked,
+                          int limit, int timeout_ms, char *errbuf,
+                          size_t errcap) {
   StrBuf b;
   char idbuf[64];
   char nbuf[64];
@@ -5192,6 +5209,30 @@ int service_client_vc(ServiceClient *c, int *id_out, const char *action,
   if (mode && mode[0]) {
     if (sb_puts(&b, ",\"mode\":") != 0 ||
         sb_json_string(&b, mode) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (scope && scope[0]) {
+    if (sb_puts(&b, ",\"scope\":") != 0 ||
+        sb_json_string(&b, scope) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (commit && commit[0]) {
+    if (sb_puts(&b, ",\"commit\":") != 0 ||
+        sb_json_string(&b, commit) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (untracked >= 0) {
+    if (sb_puts(&b, untracked ? ",\"untracked\":true"
+                              : ",\"untracked\":false") != 0) {
       free(b.data);
       snprintf(errbuf, errcap, "out of memory");
       return -1;
@@ -5237,6 +5278,13 @@ int service_client_vc(ServiceClient *c, int *id_out, const char *action,
   if (id_out)
     *id_out = id;
   return 0;
+}
+
+int service_client_vc(ServiceClient *c, int *id_out, const char *action,
+                       const char *path, const char *mode, int limit,
+                       int timeout_ms, char *errbuf, size_t errcap) {
+  return service_client_vc_ext(c, id_out, action, path, mode, NULL, NULL, -1,
+                               limit, timeout_ms, errbuf, errcap);
 }
 
 static int wait_response_id(ServiceClient *c, const char *want_id,

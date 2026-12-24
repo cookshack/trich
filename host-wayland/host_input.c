@@ -2903,6 +2903,11 @@ static int host_key_global_prefix_token(const Host *h, const char *seq) {
     if (!e || !host_entry_is_code(e))
       return 1;
   }
+  if (h && h->svc && !h->host_prompt_active &&
+      !host_special_on_active_pane((Host *)h) &&
+      (strcmp(seq, "C-u") == 0 || strcmp(seq, "C-u C-x") == 0 ||
+       strcmp(seq, "C-u C-x v") == 0))
+    return 1;
   return host_profile_binding_prefix(h, seq) &&
          host_profile_binding_command(h, seq) == NULL;
 }
@@ -2920,6 +2925,8 @@ static int host_key_seq_prefixed(const Host *h, const char *seq) {
   first[n] = '\0';
   if (strcmp(first, "C-x") == 0 || strcmp(first, "C-h") == 0 ||
       strcmp(first, "C-c") == 0 || strcmp(first, "A-g") == 0)
+    return 1;
+  if (strcmp(first, "C-u") == 0 && h && h->svc)
     return 1;
   return host_profile_binding_prefix(h, first) ? 1 : 0;
 }
@@ -3012,6 +3019,25 @@ static int host_global_key_apply(Host *h, const char *seq) {
       return 1;
     }
     return 0;
+  }
+  if (strncmp(seq, "C-u ", 4) == 0) {
+    const char *rest = seq + 4;
+
+    if (strcmp(rest, "C-x v =") == 0) {
+      if (h->host_prompt_active &&
+          strcmp(h->host_prompt_kind, "describe-key") != 0)
+        host_prompt_clear(h, "cancel");
+      if (h->svc) {
+        (void)host_execute_named(h, "vc equal branch", "key", "run");
+        return 1;
+      }
+    }
+    if (strcmp(seq, "C-u C-x") == 0 || strcmp(seq, "C-u C-x v") == 0) {
+      host_pending_set(h, seq, "prefix");
+      return 1;
+    }
+    host_key_empty(h, seq, "key");
+    return 1;
   }
   if (strcmp(seq, "C-h k") == 0) {
     (void)host_open_describe_key(h);

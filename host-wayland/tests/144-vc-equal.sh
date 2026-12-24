@@ -1,0 +1,318 @@
+#!/bin/sh
+# weight: 3000 (runner scheduling hint; see tests/run.sh)
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 144. Todo 103 native VC equal parity:
+#   - C-x v = / vc equal diffs the whole working tree across all changed files
+#     (modified/staged/deleted/renamed/untracked; large untracked skip note),
+#     not just the focused file;
+#   - per-file hunk path mapping opens source lines across files;
+#   - < / > and vc previous/next commit walk HEAD~n and log picks with
+#     Start/End-of-log structured yells and return to the working-tree diff;
+#   - C-u C-x v = / vc equal branch diffs against origin/main merge base;
+#   - vc diff explicit path/mode single-file behavior remains available;
+#   - PPM/ink + log evidence, read-only/no secret or commit-subject leaks.
+
+VC_DIR="$TMP/vc-equal"
+VC_RUNTIME="$VC_DIR/runtime"
+VC_WORK="$VC_DIR/work"
+VC_SOCK="$VC_RUNTIME/context.sock"
+VC_TOKEN="$VC_RUNTIME/token"
+VC_STEPS="$VC_DIR/steps"
+VC_SECRET="VC_EQUAL_SECRET_LINE_4f9a1"
+VC_COMMIT_SECRET="SECRET_COMMIT_SUBJECT_103"
+VC_REMOTE_SECRET="VC_EQUAL_REMOTE_7c2d"
+mkdir -p "$VC_RUNTIME" "$VC_WORK" "$VC_STEPS"
+chmod 700 "$VC_RUNTIME"
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "test: 144 vc equal requires git" >&2
+  exit 1
+fi
+git -C "$VC_WORK" init -q -b main
+git -C "$VC_WORK" config user.name "VC Equal Test"
+git -C "$VC_WORK" config user.email "vc-equal@example.test"
+i=1
+: >"$VC_WORK/a.txt"
+while [ "$i" -le 60 ]; do
+  if [ "$i" -eq 5 ]; then
+    printf 'original line %02d %s\n' "$i" "$VC_SECRET" >>"$VC_WORK/a.txt"
+  else
+    printf 'original line %02d\n' "$i" >>"$VC_WORK/a.txt"
+  fi
+  i=$((i + 1))
+done
+printf 'alpha\nbeta\n' >"$VC_WORK/b.txt"
+mkdir -p "$VC_WORK/sub"
+printf 'nested one\nnested two\n' >"$VC_WORK/sub/c.txt"
+python3 - "$VC_WORK/bin.dat" <<'PY'
+import sys
+open(sys.argv[1], 'wb').write(b'abc\x00def')
+PY
+git -C "$VC_WORK" add a.txt b.txt sub/c.txt bin.dat
+git -C "$VC_WORK" commit -q -m "initial equal commit"
+BASE_HASH=$(git -C "$VC_WORK" rev-parse HEAD)
+git -C "$VC_WORK" update-ref refs/remotes/origin/main "$BASE_HASH"
+git -C "$VC_WORK" remote add origin "https://user:${VC_REMOTE_SECRET}@example.com/repo.git"
+python3 - "$VC_WORK/sub/c.txt" <<'PY2'
+import sys
+path = sys.argv[1]
+lines = open(path).read().splitlines()
+lines[1] = 'nested second commit change'
+open(path, 'w').write('\n'.join(lines) + '\n')
+PY2
+git -C "$VC_WORK" commit -q -am "second commit $VC_COMMIT_SECRET"
+python3 - "$VC_WORK/a.txt" <<'PY3'
+import sys
+path = sys.argv[1]
+lines = open(path).read().splitlines()
+lines[4] = 'changed equal line 05'
+open(path, 'w').write('\n'.join(lines) + '\n')
+PY3
+printf 'alpha\nbeta equal staged\n' >"$VC_WORK/b.txt"
+git -C "$VC_WORK" add b.txt
+python3 - "$VC_WORK/bin.dat" <<'PY4'
+import sys
+open(sys.argv[1], 'wb').write(b'abc\x00changed')
+PY4
+printf 'new equal untracked one\nnew equal untracked two\n' >"$VC_WORK/new.txt"
+printf 'nested untracked equal\n' >"$VC_WORK/sub/nested-new.txt"
+python3 - "$VC_WORK/big.log" <<'PY5'
+import sys
+open(sys.argv[1], 'w').write('big-equal-line\n' * 90000)
+PY5
+
+"$GO_WRAPPER" --service socket --runtime-dir "$VC_RUNTIME" \
+  --work "$VC_WORK" --context-id ctx-host-vc-equal --role command \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+  >"$VC_DIR/svc.out" 2>"$VC_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$VC_SOCK" ] && [ "$i" -lt 400 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: 144 vc equal service exited early" >&2
+    cat "$VC_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$VC_SOCK" ] || {
+  echo "test: 144 vc equal socket did not appear" >&2
+  cat "$VC_DIR/svc.err" >&2 || true
+  exit 1
+}
+VC_TOKEN_VALUE=$(cat "$VC_TOKEN")
+
+cat >"$VC_DIR/main.txt" <<'SCRIPT'
+command list
+open-file a.txt 1 1
+key C-x v =
+vc wait 5000
+vc status
+vc hunk 0
+key Enter
+vc wait 5000
+vc status
+key C-x v =
+vc wait 5000
+vc hunk 2
+key Enter
+vc wait 5000
+vc status
+key C-x v =
+vc wait 5000
+key <
+vc wait 5000
+vc status
+key <
+vc wait 5000
+vc status
+key <
+vc wait 5000
+vc status
+key >
+vc wait 5000
+vc status
+key >
+vc wait 5000
+vc status
+vc open log
+vc wait 5000
+key Enter
+vc wait 5000
+vc status
+key >
+vc wait 5000
+key <
+vc wait 5000
+key <
+vc wait 5000
+vc status
+key Escape
+vc status
+open-file a.txt 1 1
+key C-u
+key C-x
+key v
+key =
+vc wait 5000
+vc status
+key C-x
+key v
+key v
+vc wait 5000
+vc status
+key C-x
+key v
+key l
+vc wait 5000
+vc hunk 1
+key Enter
+vc wait 5000
+vc status
+SCRIPT
+
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
+  --socket "$VC_SOCK" --token-file "$VC_TOKEN" --role edit \
+  --work "$VC_WORK" --no-syntax --exit-after-ready --script "$VC_DIR/main.txt" \
+  --ppm-step-dir "$VC_STEPS" --ppm "$VC_DIR/main.ppm" \
+  --width 800 --height 400 \
+  >"$VC_DIR/main.out" 2>"$VC_DIR/main.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: 144 vc equal host exited $rc" >&2
+  cat "$VC_DIR/main.out" "$VC_DIR/main.err" >&2 || true
+  exit 1
+}
+grep -q '^stage ready ' "$VC_DIR/main.err" || {
+  echo "test: 144 vc equal host missing ready stage" >&2
+  cat "$VC_DIR/main.err" >&2 || true
+  exit 1
+}
+
+VC_WORK="$VC_WORK" node - "$VC_DIR/main.out" <<'NODE'
+const fs = require('fs')
+const outFile = process.argv[2]
+const lines = fs.readFileSync(outFile, 'utf8').split('\n')
+function fail(msg) { console.error('test: 144 vc equal ' + msg); process.exit(1) }
+function has(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+function hasAll(re, desc) {
+  const found = lines.filter(l => re.test(l))
+  if (!found.length) fail(desc + ' missing ' + re)
+  return found
+}
+// Command registry / key mappings.
+for (const [ name, key, desc ] of [
+  [ 'vc diff', '', 'Diff current file or buffer against Git' ],
+  [ 'vc equal', 'C-x v =', 'Diff working tree across all changed files' ],
+  [ 'vc equal branch', '', 'Diff working tree against merge base origin/main' ],
+  [ 'vc next commit', '>', 'Show next/newer commit patch' ],
+  [ 'vc previous commit', '<', 'Show previous/older commit patch' ],
+]) {
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  has(new RegExp('^info host_command_list index=\\d+ name="' + name + '" key="' + esc + '" contexts=service description="' + desc + '" modes=global$'), 'command list ' + name)
+}
+has(/^info host_command kind=execute command="vc equal" source=key .* ok=1 /, 'C-x v = executes vc equal')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'equal worktree request')
+// Whole-tree equal includes all changed files, not only the open a.txt.
+has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=6 file_count=6 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=4 hunk_count=4 truncated=0 binary=0 large=0 .* scope=worktree .*source=poll$/, 'equal tree result 6 files 4 hunks')
+has(/^info host_status text="VC: equal  6 files  hunk 1\/4 /, 'equal visible header files/hunks')
+has(/^info host_ui_text kind=vc-footer text="Hunk 1\/4  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal footer hunk')
+has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=\d+ hunk_index=0 hunk_count=4 response_ok=1 source=key$/, 'open source a.txt hunk')
+has(/^info window_request id=w\d+ op=open-file .*"path":"[^"]*\/a\.txt","line":\d+,"col":1/, 'open a.txt absolute path')
+has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=1 hunk_index=2 hunk_count=4 response_ok=1 source=key$/, 'open source new.txt hunk')
+has(/^info window_request id=w\d+ op=open-file .*"path":"[^"]*\/new\.txt","line":1,"col":1/, 'open new.txt multi-file path')
+// Working-tree commit navigation: < HEAD, < older HEAD~1, < End of log; > newer, > back to worktree.
+has(/^info vc_commit action=previous ok=1 target=head_num num=0 source=key$/, 'worktree < HEAD')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=show has_path=1 mode= scope=commit has_commit=1 untracked=-1 limit=0 timeout_ms=5000 source=key$/, 'show HEAD request')
+has(/^info vc_result id=v\d+ ok=1 action=show status=ok files=1 file_count=1 .* scope=commit commit_short=[0-9a-f]+ .*source=poll$/, 'show HEAD commit patch result')
+has(/^info host_status text="VC: show [0-9a-f]+  1 files  hunk 1\/1 /, 'show header commit target')
+has(/^info host_ui_text kind=vc-footer text="Commit [0-9a-f]+  Hunk 1\/1 /, 'show footer commit target')
+has(/^info vc_commit action=previous ok=1 target=head_num num=1 source=key$/, 'HEAD < older HEAD~1')
+has(/^info vc_result id=v\d+ ok=1 action=show status=ok files=4 file_count=4 .* scope=commit /, 'show older commit files')
+has(/^info vc_commit action=previous ok=0 result=end_of_log source=key$/, 'older than oldest boundary')
+has(/^info host_yell source=key .* text="End of log"/, 'End of log yell')
+has(/^info vc_commit action=next ok=1 target=head_num num=0 source=key$/, 'older > newer')
+has(/^info vc_commit action=next ok=1 target=worktree source=key$/, 'HEAD~0 > back to worktree')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'returned worktree request')
+// Log picks open commit patches; < / > walk the originating log list with boundaries.
+has(/^info vc_commit action=open ok=1 index=0 count=2 source=key$/, 'log Enter picks HEAD')
+has(/^info vc_commit action=next ok=0 result=start_of_log index=0 count=2 source=key$/, 'log newest > Start of log')
+has(/^info host_yell source=key .* text="Start of log"/, 'Start of log yell')
+has(/^info vc_commit action=previous ok=1 target=log index=1 count=2 source=key$/, 'log < older commit')
+has(/^info vc_commit action=previous ok=0 result=end_of_log index=1 count=2 source=key$/, 'log oldest < End of log')
+// C-u C-x v = branch mode versus origin/main merge base.
+has(/^info pending_sequence .*seq="C-u"/, 'C-u universal arg prefix')
+has(/^info pending_sequence .*seq="C-u C-x v"/, 'C-u C-x v prefix')
+has(/^info host_command kind=execute command="vc equal branch" source=key .* ok=1 /, 'C-u C-x v = executes vc equal branch')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=branch has_commit=0 untracked=0 limit=0 timeout_ms=5000 source=key$/, 'equal branch request')
+has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 .* hunks=3 hunk_count=3 .* scope=branch /, 'equal branch result excludes untracked')
+has(/^info host_status text="VC: equal branch  4 files  hunk 1\/3 /, 'equal branch visible header')
+has(/^info vc_hunk action=select index=1 count=2 .*log_index=1 .*source=script$/, 'log hunk select commit row')
+has(/^info vc_commit action=open ok=1 index=1 count=2 source=key$/, 'log second commit pick')
+// Read-only VC reads never mutate seq until a source open.
+const steps = lines.filter(l => l.startsWith('info script_step '))
+const firstWait = steps.find(l => /command=vc wait <redacted>/.test(l))
+const seq0 = firstWait ? Number((firstWait.match(/ seq=(\d+)/) || [])[1]) : -1
+if (seq0 < 0) fail('missing initial vc wait seq')
+const beforeOpen = lines.slice(0, lines.findIndex(l => l.startsWith('info vc_open_source ')))
+const readSteps = beforeOpen.filter(l => l.startsWith('info script_step '))
+const openIdx = readSteps.findIndex(l => /command=open-file /.test(l))
+if (openIdx >= 0 && readSteps.slice(openIdx).some(l => {
+  const m = l.match(/ seq=(\d+) /)
+  return !m || Number(m[1]) !== seq0
+}))
+  fail('vc equal read operations mutated seq before open source')
+console.log('  vc equal assertions PASS')
+NODE
+
+# PPM/log evidence: equal tree, HEAD patch, older patch, branch views all draw
+# ink and differ from one another; no raw diff/secret/subject/token leaks.
+check_ppm_ink "$VC_STEPS/step-05.ppm" 800 400 100
+check_ppm_ink "$VC_STEPS/step-20.ppm" 800 400 100
+check_ppm_ink "$VC_STEPS/step-23.ppm" 800 400 100
+check_ppm_ink "$VC_STEPS/step-53.ppm" 800 400 100
+if cmp -s "$VC_STEPS/step-05.ppm" "$VC_STEPS/step-20.ppm"; then
+  echo "test: 144 vc equal worktree/HEAD patch PPM identical" >&2
+  exit 1
+fi
+if cmp -s "$VC_STEPS/step-20.ppm" "$VC_STEPS/step-23.ppm"; then
+  echo "test: 144 vc equal commit patch PPM unchanged on <" >&2
+  exit 1
+fi
+if cmp -s "$VC_STEPS/step-05.ppm" "$VC_STEPS/step-53.ppm"; then
+  echo "test: 144 vc equal worktree/branch PPM identical" >&2
+  exit 1
+fi
+
+for f in "$VC_DIR"/*.out "$VC_DIR"/*.err "$VC_DIR"/svc.*; do
+  [ -f "$f" ] || continue
+  if grep -Fq "$VC_SECRET" "$f"; then
+    echo "test: 144 vc equal raw diff line leaked into $f" >&2
+    exit 1
+  fi
+  if grep -Fq "$VC_COMMIT_SECRET" "$f"; then
+    echo "test: 144 vc equal commit subject leaked into $f" >&2
+    exit 1
+  fi
+  if grep -Fq "$VC_REMOTE_SECRET" "$f" || grep -Fq "https://user:" "$f"; then
+    echo "test: 144 vc equal remote credential leaked into $f" >&2
+    exit 1
+  fi
+  if grep -Fq "$VC_TOKEN_VALUE" "$f"; then
+    echo "test: 144 vc equal capability token leaked into $f" >&2
+    exit 1
+  fi
+done
+if grep -Fq "$VC_TOKEN_VALUE" "$VC_DIR"/*.ppm "$VC_STEPS"/step-*.ppm 2>/dev/null; then
+  echo "test: 144 vc equal token leaked into PPM" >&2
+  exit 1
+fi
+echo "test: PASS vc equal full-tree/branch/commit navigation (todo 103)"

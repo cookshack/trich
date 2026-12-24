@@ -5515,7 +5515,7 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x p") == 0)
     return host_service_code_prompt_action(h, 0);
   if (strcmp(seq, "C-x v =") == 0) {
-    (void)host_execute_named(h, "vc diff", "key", "run");
+    (void)host_execute_named(h, "vc equal", "key", "run");
     return 1;
   }
   if (strcmp(seq, "C-x v v") == 0) {
@@ -7184,12 +7184,79 @@ static HostCmdResult host_cmd_top_close_log(Host *h, const char *arg) {
  * performed (no commit/revert/push). */
 static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
+  char path[HOST_VC_PATH_CAP];
+  char mode[16];
+  const char *p = NULL;
+  const char *m = NULL;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  path[0] = '\0';
+  mode[0] = '\0';
+  if (arg && arg[0]) {
+    const char *sp = strchr(arg, ' ');
+    size_t n = sp ? (size_t)(sp - arg) : strlen(arg);
+
+    if (n >= sizeof(path))
+      n = sizeof(path) - 1;
+    memcpy(path, arg, n);
+    path[n] = '\0';
+    if (sp && sp[1]) {
+      snprintf(mode, sizeof(mode), "%.15s", sp + 1);
+      if (strcmp(mode, "head") != 0 && strcmp(mode, "unstaged") != 0 &&
+          strcmp(mode, "staged") != 0)
+        return HOST_CMD_FAILED;
+    }
+    p = path;
+    m = mode[0] ? mode : NULL;
+  }
+  if (!p) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *e = service_active_entry(v);
+
+    if (e && host_entry_is_editable(e) &&
+        e->buffer_name && e->buffer_name[0] &&
+        strcmp(e->buffer_name, "*scratch*") != 0) {
+      snprintf(path, sizeof(path), "%s", e->buffer_name);
+      p = path;
+    }
+  }
+  return host_vc_start_ex_public(h, "diff", p ? p : "", m ? m : "head",
+                                 "file", "", -1, 0, src)
+             ? HOST_CMD_OK
+             : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_equal(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
 
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_action(h, "diff", src) ? HOST_CMD_OK
-                                                : HOST_CMD_FAILED;
+  return host_vc_request_equal(h, 0, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_equal_branch(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_equal(h, 1, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_commit(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int dir = arg && strcmp(arg, "prev") == 0 ? 1 : -1;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_vc_active(h)) {
+    host_yell(h, src, "VC: no view");
+    return HOST_CMD_NOOP;
+  }
+  (void)host_vc_commit_step(h, dir, src);
+  return HOST_CMD_OK;
 }
 
 static HostCmdResult host_cmd_vc_status(Host *h, const char *arg) {
@@ -7689,14 +7756,22 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "uppercase word", HOST_SURF_EDITABLE },
   { "vc close", "Close the VC/Git view", "C-x v q", HOST_CTX_SERVICE,
     host_cmd_vc_close, NULL, HOST_SURF_ALL },
-  { "vc diff", "Diff current file or buffer against Git", "C-x v =",
+  { "vc diff", "Diff current file or buffer against Git", "",
     HOST_CTX_SERVICE, host_cmd_vc_diff, NULL, HOST_SURF_ALL },
+  { "vc equal", "Diff working tree across all changed files", "C-x v =",
+    HOST_CTX_SERVICE, host_cmd_vc_equal, NULL, HOST_SURF_ALL },
+  { "vc equal branch", "Diff working tree against merge base origin/main", "",
+    HOST_CTX_SERVICE, host_cmd_vc_equal_branch, NULL, HOST_SURF_ALL },
   { "vc log", "Show bounded Git commit log", "C-x v l", HOST_CTX_SERVICE,
     host_cmd_vc_log, NULL, HOST_SURF_ALL },
+  { "vc next commit", "Show next/newer commit patch", ">", HOST_CTX_SERVICE,
+    host_cmd_vc_commit, "next", HOST_SURF_ALL },
   { "vc next hunk", "Jump to next diff hunk", "C-x v n", HOST_CTX_SERVICE,
     host_cmd_vc_hunk, "next", HOST_SURF_ALL },
   { "vc open", "Open source file at selected diff hunk line", "C-x v o",
     HOST_CTX_SERVICE, host_cmd_vc_open, NULL, HOST_SURF_ALL },
+  { "vc previous commit", "Show previous/older commit patch", "<",
+    HOST_CTX_SERVICE, host_cmd_vc_commit, "prev", HOST_SURF_ALL },
   { "vc prev hunk", "Jump to previous diff hunk", "C-x v p", HOST_CTX_SERVICE,
     host_cmd_vc_hunk, "prev", HOST_SURF_ALL },
   { "vc refresh", "Refresh the current VC/Git view", "C-x v r",

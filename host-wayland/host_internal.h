@@ -247,6 +247,8 @@ typedef struct {
 
 #define HOST_VC_MAX_LOG_LIMIT 100
 
+#define HOST_VC_COMMIT_CAP 128
+
 
 #define HOST_SAMPLES_DIR_CAP 4096
 
@@ -1077,10 +1079,29 @@ typedef struct {
   char action[16];
   char path[HOST_VC_PATH_CAP];
   char mode[16];
+  char scope[16];
+  char commit[HOST_VC_COMMIT_CAP];
+  int untracked;
   int limit;
   int timeout_ms;
   int scroll_top;
   int hunk_index;
+  /* Equal-mode commit navigation state: worktree (num -1), HEAD~n, or a
+   * commit picked from the originating log list walked with < and >. */
+  int equal_mode;
+  int equal_num;
+  char equal_hash[64];
+  char equal_log[HOST_VC_MAX_LOG_LIMIT][64];
+  int equal_log_count;
+  int equal_log_index;
+  int equal_pending;
+  int equal_pending_mode;
+  int equal_pending_num;
+  char equal_pending_hash[64];
+  int equal_pending_index;
+  int equal_pending_dir;
+  char equal_pending_source[16];
+  int log_index;
 } HostVc;
 
 
@@ -2830,9 +2851,18 @@ void host_vc_status_clean(const Host *h, char *out, size_t cap,
                                  int include_target);
 int host_vc_start(Host *h, const char *action, const char *path,
                          const char *mode, int limit, const char *source);
+int host_vc_start_ex_public(Host *h, const char *action, const char *path,
+                            const char *mode, const char *scope,
+                            const char *commit, int untracked, int limit,
+                            const char *source);
 int host_vc_request_action(Host *h, const char *action,
                                   const char *source);
 int host_vc_refresh(Host *h, const char *source);
+int host_vc_active_target_path(Host *h, char *out, size_t cap);
+int host_vc_request_equal(Host *h, int branch, const char *source);
+int host_vc_open_selected_commit(Host *h, int has_index, int index,
+                                 const char *source);
+int host_vc_commit_step(Host *h, int dir, const char *source);
 int host_vc_hunk_move(Host *h, int delta, const char *source);
 int host_vc_hunk_select(Host *h, int index, const char *source);
 int host_vc_open_source(Host *h, int index, int has_index,

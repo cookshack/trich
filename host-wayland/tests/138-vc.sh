@@ -340,12 +340,16 @@ function none(re, desc) {
 }
 // Command registry entries.
 for (const [ name, key, desc ] of [
-  [ 'vc diff', 'C-x v =', 'Diff current file or buffer against Git' ],
+  [ 'vc diff', '', 'Diff current file or buffer against Git' ],
+  [ 'vc equal', 'C-x v =', 'Diff working tree across all changed files' ],
+  [ 'vc equal branch', '', 'Diff working tree against merge base origin/main' ],
   [ 'vc status', 'C-x v v', 'Show Git working tree status' ],
   [ 'vc log', 'C-x v l', 'Show bounded Git commit log' ],
   [ 'vc refresh', 'C-x v r', 'Refresh the current VC/Git view' ],
+  [ 'vc next commit', '>', 'Show next/newer commit patch' ],
   [ 'vc next hunk', 'C-x v n', 'Jump to next diff hunk' ],
   [ 'vc prev hunk', 'C-x v p', 'Jump to previous diff hunk' ],
+  [ 'vc previous commit', '<', 'Show previous/older commit patch' ],
   [ 'vc open', 'C-x v o', 'Open source file at selected diff hunk line' ],
   [ 'vc close', 'C-x v q', 'Close the VC/Git view' ],
 ]) {
@@ -354,8 +358,8 @@ for (const [ name, key, desc ] of [
 // A-x / profile / command executions.
 has(/^info execute_overlay active=1 .*needle="vc diff".*command="vc diff"/, 'A-x vc diff overlay')
 has(/^info host_command kind=execute command="vc diff" source=prompt context=service ok=1/, 'A-x execute vc diff')
-has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=0 mode=head limit=0 timeout_ms=5000 source=prompt$/, 'A-x vc diff request')
-has(/^info host_command kind=execute command="vc diff" source=key .* ok=1 /, 'key vc diff command')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=file has_commit=0 untracked=-1 limit=0 timeout_ms=5000 source=prompt$/, 'A-x vc diff request')
+has(/^info host_command kind=execute command="vc equal" source=key .* ok=1 /, 'key vc equal command')
 has(/^info host_command kind=execute command="vc status" source=key .* ok=1 /, 'key vc status command')
 has(/^info host_command kind=execute command="vc log" source=key .* ok=1 /, 'key vc log command')
 has(/^info host_command kind=execute command="vc refresh" source=key .* ok=1 /, 'key vc refresh command')
@@ -367,27 +371,27 @@ has(/^info host_command kind=execute command="vc close" source=key .* ok=1 /, 'k
 has(/^info core pending=C-x$/, 'pending C-x')
 has(/^info core pending=C-x v$/, 'pending C-x v')
 // Requests and results for all actions.
-has(/^info vc_request id=v\d+ op=vc ok=1 action=diff .* source=key$/, 'C-x v = diff request')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'C-x v = equal request')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=status .* source=key$/, 'C-x v v status request')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* source=key$/, 'C-x v l log request')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* source=refresh$/, 'C-x v r refresh log request')
 has(/^info vc_refresh action=log .* source=key$/, 'refresh log line')
-has(/^info vc_refresh action=diff has_path=0 mode=head limit=0 source=script$/, 'script vc refresh line')
+has(/^info vc_refresh action=diff has_path=1 mode=head limit=0 scope=worktree has_commit=0 source=script$/, 'script vc refresh line')
 has(/^info vc_wait ok=1 pending=0 timeout_ms=5000 source=script$/, 'vc wait')
-has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=0 file_count=0 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=3 hunk_count=3 truncated=0 binary=0 large=0 .*hunk_index=0 source=poll$/, 'diff result')
+has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=3 file_count=3 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=5 hunk_count=5 truncated=0 binary=0 large=0 .* scope=worktree .*hunk_index=0 source=poll$/, 'equal tree result')
 has(/^info vc_result id=v\d+ ok=1 action=status status=ok files=3 file_count=3 commits=0 .*dirty=1 /, 'status result')
 has(/^info vc_result id=v\d+ ok=1 action=log status=ok files=0 .* commits=1 commit_count=1 /, 'log result')
 has(/^info vc_result id=v\d+ ok=1 action=info status=ok .*files=0 file_count=3.*commits=0.*dirty=1 /, 'info result')
-has(/^info vc_status active=1 kind= .* have_result=1 ok=1 action=diff status=ok lines=\d+ line_count=\d+ line_index=0 hunks=3 hunk_index=0 files=0 commits=0 /, 'diff status')
+has(/^info vc_status active=1 kind= .* have_result=1 ok=1 action=diff status=ok lines=\d+ line_count=\d+ line_index=0 hunks=5 hunk_index=0 files=3 commits=0 /, 'equal status')
 has(/^info vc_status active=1 .* ok=1 action=status status=ok .* files=3 commits=0 .*/, 'status status')
 has(/^info vc_status active=1 .* ok=1 action=log status=ok .* files=0 commits=1 /, 'log status')
-has(/^info host_status text="VC: diff .* hunk 1\/3 /, 'diff visible status')
+has(/^info host_status text="VC: equal  3 files  hunk 1\/5 /, 'equal visible status')
 has(/^info host_status text="VC: status  3 changed" theme=/, 'status visible clean')
 has(/^info host_status text="VC: log  1 commits" theme=/, 'log visible clean')
 has(/^info host_status text="VC: repository  dirty" theme=/, 'info visible clean')
 // Todo 104: one concise footer summary row (no second key-hint row) and no
 // removed key legends in any visible/log render text.
-has(/^info host_ui_text kind=vc-footer text="Hunk 1\/3  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'diff clean footer')
+has(/^info host_ui_text kind=vc-footer text="Hunk 1\/5  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal clean footer')
 has(/^info host_ui_text kind=vc-footer text="Staged 1  Unstaged 1  Untracked 1  Conflicted 0"/, 'status clean footer')
 has(/^info host_ui_text kind=vc-footer text="Commits 1 \(limit /, 'log clean footer')
 has(/^info host_ui_text kind=vc-footer text="Repository info"/, 'info clean footer')
@@ -397,12 +401,12 @@ for (const l of lines) {
     fail('removed key hint/legend leaked in log: ' + l)
 }
 // Hunk navigation and scroll.
-has(/^info vc_hunk action=next index=1 count=3 /, 'hunk next')
-has(/^info vc_hunk action=prev index=0 count=3 /, 'hunk prev')
-has(/^info vc_hunk action=next index=1 count=3 .* source=script$/, 'vc next script')
-has(/^info vc_hunk action=prev index=0 count=3 .* source=script$/, 'vc prev script')
-has(/^info vc_hunk action=select index=2 count=3 /, 'vc hunk 2')
-has(/^info vc_hunk action=select index=0 count=3 /, 'vc hunk 0')
+has(/^info vc_hunk action=next index=1 count=5 /, 'hunk next')
+has(/^info vc_hunk action=prev index=0 count=5 /, 'hunk prev')
+has(/^info vc_hunk action=next index=1 count=5 .* source=script$/, 'vc next script')
+has(/^info vc_hunk action=prev index=0 count=5 .* source=script$/, 'vc prev script')
+has(/^info vc_hunk action=select index=2 count=5 /, 'vc hunk 2')
+has(/^info vc_hunk action=select index=0 count=5 /, 'vc hunk 0')
 has(/^info vc_scroll action=page-down .* source=key$/, 'Page_Down scroll')
 has(/^info vc_scroll action=page-up .* source=key$/, 'Page_Up scroll')
 has(/^info vc_scroll action=page-down .* source=key$/, 'Space scroll')
@@ -414,11 +418,11 @@ has(/^info vc_scroll action=bottom .* source=key$/, 'End bottom')
 // Pointer cursor/click hit-testing.
 has(/^info host_cursor kind=pointer .* source=probe /, 'pointer cursor over hunk')
 has(/^info host_cursor kind=default .* source=probe /, 'default cursor over header')
-has(/^info vc_pointer action=select source=pointer region=body hunk_index=\d+ hunk_count=3 /, 'hunk click select')
+has(/^info vc_pointer action=select source=pointer region=body hunk_index=\d+ hunk_count=5 /, 'hunk click select')
 has(/^info vc_pointer action=noop source=pointer region=header reason=header /, 'header click noop')
 has(/^info vc_pointer action=noop source=pointer region=footer_info reason=footer /, 'footer click noop')
 // Open source via open-file, close/cancel, status/log/info script actions.
-has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=\d+ hunk_index=\d+ hunk_count=3 response_ok=1 source=key$/, 'vc open source')
+has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=\d+ hunk_index=\d+ hunk_count=5 response_ok=1 source=key$/, 'vc open source')
 has(/^info window_request id=w\d+ op=open-file .*"path":"a\.txt","line":\d+,"col":1/, 'open-file source line request')
 has(/^info vc_cancel kind=vc-view in_flight=0 ok=1 source=service$/, 'open-source auto-close')
 has(/^info vc_cancel kind=vc-view in_flight=0 ok=1 source=key$/, 'Escape close key')
@@ -429,7 +433,7 @@ has(/^info vc_request .* action=info .* source=script$/, 'vc open info request')
 has(/^info profile_binding key="C-c d" command="vc diff" source=key$/, 'profile binding vc diff')
 has(/^info profile_binding key="C-c s" command="vc status" source=key$/, 'profile binding vc status')
 for (const [ key, cmd ] of [
-  [ 'C-x v =', 'vc diff' ], [ 'C-x v v', 'vc status' ], [ 'C-x v l', 'vc log' ],
+  [ 'C-x v =', 'vc equal' ], [ 'C-x v v', 'vc status' ], [ 'C-x v l', 'vc log' ],
   [ 'C-x v r', 'vc refresh' ], [ 'C-x v n', 'vc next hunk' ],
   [ 'C-x v p', 'vc prev hunk' ], [ 'C-x v o', 'vc open' ], [ 'C-x v q', 'vc close' ],
 ]) {

@@ -823,6 +823,9 @@ typedef struct {
   int conflicted;
   int deleted;
   int renamed;
+  int hunks;
+  int binary;
+  int large;
 } ServiceVcFile;
 
 typedef struct {
@@ -835,6 +838,7 @@ typedef struct {
   int open_line;
   int original_line;
   char *header;
+  char *path;
 } ServiceVcHunk;
 
 typedef struct {
@@ -853,6 +857,11 @@ typedef struct {
   char action[24];
   char status[24];
   char code[64];
+  char scope[16];
+  char *commit;
+  char *commit_short;
+  char *base;
+  int untracked_skipped;
   char *root;
   char *branch;
   char *head;
@@ -898,6 +907,11 @@ void service_vc_result_free(ServiceVcResult *r);
 int service_client_vc(ServiceClient *c, int *id_out, const char *action,
                        const char *path, const char *mode, int limit,
                        int timeout_ms, char *errbuf, size_t errcap);
+int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
+                          const char *path, const char *mode,
+                          const char *scope, const char *commit, int untracked,
+                          int limit, int timeout_ms, char *errbuf,
+                          size_t errcap);
 int service_client_vc_pending(const ServiceClient *c);
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out);
 

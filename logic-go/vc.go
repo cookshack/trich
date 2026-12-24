@@ -1976,24 +1976,32 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 	}
 	scope := vcScopeFile
 	if v := jsonGet(req, "scope"); v != nil && v.Kind != JSONNull {
-		if action != "diff" {
-			s.respondError(id, "invalid_request", "vc scope is only supported for diff", audit, nil)
+		if action != "diff" && action != "show" {
+			s.respondError(id, "invalid_request", "vc scope is only supported for diff or show", audit, nil)
 			return
 		}
 		if v.Kind != JSONString {
 			s.respondError(id, "invalid_request", "vc scope must be file, worktree, or branch", audit, nil)
 			return
 		}
-		switch v.Str {
-		case vcScopeFile:
-			scope = vcScopeFile
-		case vcScopeWorktree, "all":
-			scope = vcScopeWorktree
-		case vcScopeBranch:
-			scope = vcScopeBranch
-		default:
-			s.respondError(id, "invalid_request", "vc scope must be file, worktree, or branch", audit, nil)
-			return
+		if action == "show" {
+			if v.Str != vcScopeCommit && v.Str != "" {
+				s.respondError(id, "invalid_request", "vc show scope must be commit", audit, nil)
+				return
+			}
+			scope = vcScopeCommit
+		} else {
+			switch v.Str {
+			case vcScopeFile:
+				scope = vcScopeFile
+			case vcScopeWorktree, "all":
+				scope = vcScopeWorktree
+			case vcScopeBranch:
+				scope = vcScopeBranch
+			default:
+				s.respondError(id, "invalid_request", "vc scope must be file, worktree, or branch", audit, nil)
+				return
+			}
 		}
 	}
 	untracked := true
