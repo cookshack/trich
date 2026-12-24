@@ -3041,8 +3041,18 @@ Interactive event-loop scrolls now use a nonblocking frame-paced pipeline:
 - Responses are completed out-of-line in `host_pump_service`
   (`host_scroll_async_complete`, matched by request id/outstanding sync count)
   with no wait; a `conflict` response requeues the delta for the next dispatch
-  using the refreshed view/`base_seq`. Any synchronous key/click/command/script
-  op that needs the service drains queued/in-flight scroll work first
+  using the refreshed view/`base_seq`. A completed scroll reply that needs no
+  visual redraw (for example a boundary-clamped `view-scroll` whose visible
+  hash is unchanged, or a reply that never updated the view) releases the
+  per-frame `scroll_async_frame_sent` gate via
+  `host_scroll_async_frame_release` instead of waiting for an unrelated
+  present; queued reverse/continuing deltas then dispatch immediately without
+  presenting an unchanged frame or spinning while pegged at a bound. A normal
+  visible reply keeps the gate until its frame is presented, and
+  `host_scroll_async_wake_needed` makes the event-loop poll return for ready
+  pending deltas without busy-looping while a frame gate or in-flight request
+  must wait. Any synchronous key/click/command/script op that needs the
+  service drains queued/in-flight scroll work first
   (`host_scroll_async_drain`) so base_seq serialization and controller behavior
   stay deterministic. Describe/Buffers/samples/options overlay scroll remains
   local and never enters the service pipeline.
@@ -3059,6 +3069,8 @@ Additive evidence logs (existing `window_request`, `pointer axis_flush`,
 and fields are unchanged): `info host_scroll_async action=send id=wN dy=...
 dx=... coalesced=N inflight=1`, `info host_scroll_async action=complete id=wN
 ok=0|1 wait_ms=... coalesced=N dy=... dx=... inflight=0`, `info
+host_scroll_async action=frame_release reason=no_visual_change|no_view_update|
+no_dirty_rows|script_frame pending_dy=... pending_dx=...`, `info
 host_scroll_settle ok=1 batches=... requests=... completed=... wait_ms=...
 max_wait_ms=... pending=... inflight=...`, and the exit summary `info
 host_scroll_summary mode=async batches=... requests=... coalesced=...
@@ -3074,7 +3086,13 @@ nonempty flushes and proves one coalesced `view-scroll` on `scroll-settle`
 pane `first_line=3`, PPM shift, token non-leak), then runs a live interactive
 fling showing multiple 8 ms `scroll_tick` flushes fold into fewer per-frame
 requests (`ticks > requests`, `requests <= frames + 1`, zero conflicts, timing
-summary, PPM/token checks).
+summary, PPM/token checks). `tests/151-touchpad-bounds.sh` covers touchpad
+axis scrolling to the top and bottom, continuing outward at the clamped bound
+(service `ok=1` no-op reply, `frame_release`, no stuck pending state and no
+busy redraw loop), then reversing/continuing in the valid direction for both
+sync and async event-loop paths, coalesced async deltas across a boundary
+no-op, fling stop-at-bound followed by a reverse gesture, PPM frame movement,
+token non-leak and bounded request/frame counters.
 
 ## Native ordered non-blocking interactive input pipeline (todo 012)
 

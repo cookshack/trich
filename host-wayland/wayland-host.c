@@ -925,6 +925,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   int r;
   int view_updated = 0;
   int external = 0;
+  int scroll_completed = 0;
   double pump_t0;
   double poll_t;
   double view_t;
@@ -951,7 +952,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
     fprintf(stderr, "host: service connection closed\n");
     return -1;
   }
-  (void)host_scroll_async_complete(h);
+  scroll_completed = host_scroll_async_complete(h);
   host_search_poll(h);
   host_symbols_poll(h);
   host_man_poll(h);
@@ -982,6 +983,9 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
       h->redraw_partial_ok = vh != 0 ? 1 : 0;
     }
   }
+  if (scroll_completed && h->scroll_async_frame_sent && !h->redraw_needed)
+    host_scroll_async_frame_release(h, view_updated ? "no_visual_change"
+                                                    : "no_view_update");
   if (service_client_external_event(h->svc)) {
     external = 1;
     h->external_update = 1;
@@ -4883,6 +4887,10 @@ static int run_host_script(Host *h) {
         fclose(f);
         return -1;
       }
+      /* The test-only fast step rendered its frame without commit; it still
+       * satisfies the per-frame async scroll gate (keep deterministic
+       * --async-scroll script sequences from wedging on frame_sent). */
+      host_scroll_async_frame_release(h, "script_frame");
       /* Match the original frame-wait settle window just enough for service
        * replies/events triggered by this step to be logged on this step. */
       if (h->svc) {
@@ -5054,8 +5062,15 @@ static int redraw_if_needed(Host *h) {
   host_scroll_flush(h);
   if (host_apply_pending_resize(h) != 0)
     return -1;
-  if (h->redraw_needed && host_present_ready(h))
-    return present_frame(h, 0, h->svc != NULL && h->opt.ppm_final);
+  if (h->redraw_needed && host_present_ready(h)) {
+    int pr = present_frame(h, 0, h->svc != NULL && h->opt.ppm_final);
+
+    if (pr != 0)
+      return pr;
+    if (!h->redraw_needed && h->scroll_async_frame_sent)
+      host_scroll_async_frame_release(h, "no_dirty_rows");
+    return 0;
+  }
   return 0;
 }
 
@@ -5148,6 +5163,8 @@ static int event_loop(Host *h) {
           timeout = ms;
       }
     }
+    if (host_scroll_async_wake_needed(h))
+      timeout = 0;
     host_latency_note_dispatch(h, timeout);
     r = host_dispatch(h, timeout);
     if (r < 0) {

@@ -646,6 +646,28 @@ int host_scroll_async_pump(Host *h) {
 }
 
 
+/* True when queued scroll work can dispatch without waiting for an unrelated
+ * event-loop wakeup. Keeps the exit/event-loop timeout from sleeping through
+ * ready pending deltas while still returning 0 when the frame gate or
+ * in-flight request (or input pipeline) must wait for a reply/frame. */
+int host_scroll_async_wake_needed(const Host *h) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!host_scroll_async_active(h) || h->scroll_inflight ||
+      h->scroll_async_frame_sent || host_input_inflight(h))
+    return 0;
+  if (h->scroll_async_pending_dy == 0 && h->scroll_async_pending_dx == 0 &&
+      h->axis_pending_dy == 0 && h->axis_pending_dx == 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  p = service_active_pane(v);
+  return p && p->id && p->id[0] ? 1 : 0;
+}
+
+
 int host_scroll_async_complete(Host *h) {
   const char *rid;
   char expect[32];
@@ -697,6 +719,22 @@ int host_scroll_async_complete(Host *h) {
   h->scroll_inflight_dx = 0;
   h->scroll_inflight_batches = 0;
   return 1;
+}
+
+
+/* Release the per-frame dispatch gate when a scroll reply needs no presented
+ * frame (for example a boundary-clamped view-scroll whose visible hash is
+ * unchanged). Without this, scroll_async_frame_sent would stay set until an
+ * unrelated redraw and queued reverse/continuing deltas could never dispatch. */
+void host_scroll_async_frame_release(Host *h, const char *reason) {
+  if (!h || !h->scroll_async_frame_sent)
+    return;
+  h->scroll_async_frame_sent = 0;
+  printf("info host_scroll_async action=frame_release reason=%s pending_dy=%d "
+         "pending_dx=%d\n",
+         reason ? reason : "unspecified", h->scroll_async_pending_dy,
+         h->scroll_async_pending_dx);
+  fflush(stdout);
 }
 
 

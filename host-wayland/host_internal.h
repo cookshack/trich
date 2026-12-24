@@ -2802,8 +2802,10 @@ void host_pointer_axis_event_script(Host *h, double vtime,
                                            wl_fixed_t value);
 int host_scroll_async_active(const Host *h);
 int host_scroll_async_pump(Host *h);
+int host_scroll_async_wake_needed(const Host *h);
 int host_scroll_async_complete(Host *h);
 int host_scroll_async_drain(Host *h);
+void host_scroll_async_frame_release(Host *h, const char *reason);
 void host_scroll_log_summary(Host *h);
 int host_scroll_flush(Host *h);
 /* Ordered non-blocking interactive input queue (host_input_queue.c). */
