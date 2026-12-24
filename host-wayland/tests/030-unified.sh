@@ -205,8 +205,8 @@ grep -q 'script_step .*command=dir enter .*active_kind=listing active_title="Dir
   grep 'script_step ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q '^info service_listing view=.* path=sub .*entries=1 lines=2' "$UNIFIED_DIR/script2.out" || {
-  echo "test: unified host Dir sub listing (parent + file) mismatch" >&2
+grep -q '^info service_listing view=.* path=sub .*entries=1 lines=1' "$UNIFIED_DIR/script2.out" || {
+  echo "test: unified host Dir sub listing (entry-only) mismatch" >&2
   grep '^info service_listing ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }

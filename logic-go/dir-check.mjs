@@ -787,7 +787,8 @@ async function testStdioOps(root) {
     check(r.ok === true && r.path === 'sub' && r.target === 'sub' &&
           viewListing(r, dirViewID).path === 'sub' &&
           viewListing(r, dirViewID).selection &&
-          viewListing(r, dirViewID).selection.kind === 'parent',
+          viewListing(r, dirViewID).selection.kind !== 'parent' &&
+          viewListing(r, dirViewID).selection.path === 'sub/util.go',
           'reveal from dir failed: ' + JSON.stringify(r).slice(0, 400))
     seq = r.seq
     await expectErr('reveal-missing', { action: 'reveal', view: dirViewID, path: 'nope', base_seq: seq },

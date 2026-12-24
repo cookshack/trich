@@ -341,13 +341,13 @@ cat >"$FB_DIR/prep-dir-follow.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"open-dir","path":"many"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
-{"op":"raw","request":{"op":"dir","action":"select","index":40}}
+{"op":"raw","request":{"op":"dir","action":"select","index":39}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
 EOF
 cat >"$FB_DIR/dir-follow.txt" <<'EOF'
 key n
 key p
-dir select 10
+dir select 9
 key p
 key n
 dir reveal many/f110.txt

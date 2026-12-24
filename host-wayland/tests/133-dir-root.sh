@@ -6,10 +6,10 @@ set -eu
 # Root/absolute Dir navigation under headless Weston: C-x d submit `/` opens
 # the filesystem root listing (not blank) with canonical `/...` paths, title
 # and status, host-prompt suggestions for `/`, key n/p/^/g navigation and
-# refresh at root, pointer click open/parent-up, Dir back history between
-# `/` and a child, C-x C-j parent no-op at `/`, visible rows/status/PPM, and
-# structured OS errors for missing/non-directory absolute paths with token
-# non-leak.
+# refresh at root, pointer click open and header root-segment navigation, Dir
+# back history between `/` and a child, C-x C-j parent no-op at `/`, visible
+# rows/status/PPM, and structured OS errors for missing/non-directory absolute
+# paths with token non-leak.
 DR_DIR="$TMP/dir-root"
 DR_RUNTIME="$DR_DIR/runtime"
 DR_WORK="$DR_DIR/work"
@@ -52,8 +52,8 @@ key Enter
 key s n
 key n
 key p
-click active 0 55
-click active 0 55
+click active 1 55
+click active 0 3
 dir back
 dir back
 key ^
@@ -139,8 +139,8 @@ function parseSteps(file) {
     else if (line.startsWith('info service_listing ')) pending.listings.push(line)
     else if (line.startsWith('info service_response ')) pending.responses.push(line)
     else if (line.startsWith('info dir_click ')) pending.clicks.push(line)
+    else if (line.startsWith('info dir_header_click ')) pending.clicks.push(line)
     else if (line.startsWith('info host_yell ')) pending.yells.push(line)
-    else if (line.startsWith('info dir_click ')) pending.clicks.push(line)
     else if (line.startsWith('info script_step ')) {
       const m = line.match(/index=(\d+)/)
       if (m) {
@@ -215,7 +215,8 @@ one(stepOf(nav, 6).reqs, /op=dir .*"action":"move","delta":-1/, 'step6 key p mov
 check(field(listing(nav, 5), 'path') === '/' && field(listing(nav, 6), 'path') === '/',
       'step5/6 movement left root')
 
-// step 7: pointer click name column opens the selected root child dir.
+// step 7: pointer click name column on the first listing row below the header
+// path chrome opens the selected root child dir.
 one(stepOf(nav, 7).clicks, /^info dir_click action=open source=pointer .*col=55 .*kind=/, 'step7 pointer open log')
 one(stepOf(nav, 7).reqs, /op=dir .*"action":"select","index":0/, 'step7 pointer select row 0')
 one(stepOf(nav, 7).reqs, /op=dir .*"action":"open","replace":true/, 'step7 pointer open request')
@@ -230,9 +231,10 @@ one(stepOf(nav, 7).reqs, /op=dir .*"action":"open","replace":true/, 'step7 point
         'step7 active title/path mismatch: ' + stepOf(nav, 7).line)
 }
 
-// step 8: pointer click on the `..` parent row returns to `/`.
-one(stepOf(nav, 8).clicks, /^info dir_click action=up source=pointer .*col=55/, 'step8 pointer parent up log')
-one(stepOf(nav, 8).reqs, /op=dir .*"action":"up"/, 'step8 pointer up request')
+// step 8: pointer click on the header root `/` path segment returns to `/`.
+one(stepOf(nav, 8).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\/"/, 'step8 pointer header root log')
+
+one(stepOf(nav, 8).reqs, /op=dir .*"action":"navigate","path":"\/"/, 'step8 pointer header root navigate request')
 checkCanonicalListing(listing(nav, 8), '/', 'step8 pointer root listing')
 
 // step 9-10: Dir back history between child and `/`.

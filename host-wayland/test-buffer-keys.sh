@@ -367,7 +367,7 @@ cat >"$TMP/prep-dir.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"open-dir","path":"many"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
-{"op":"raw","request":{"op":"dir","action":"select","index":40}}
+{"op":"raw","request":{"op":"dir","action":"select","index":39}}
 EOF
 run_agent dir <"$TMP/prep-dir.jsonl"
 cat >"$TMP/dir-script.txt" <<'EOF'
@@ -420,8 +420,8 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-const initial = step(1).listings.find(l => / path=many cursor=40 /.test(l))
-if (!initial) fail('initial middle cursor=40 missing')
+const initial = step(1).listings.find(l => / path=many cursor=39 /.test(l))
+if (!initial) fail('initial middle cursor=39 missing')
 if (!/ selection=many\/f039\.txt /.test(initial)) fail('initial middle selection missing: ' + initial)
 function checkEdge(n, end, desc) {
   const s = step(n)
@@ -436,7 +436,7 @@ function checkEdge(n, end, desc) {
     if (!/ selection=many\/f119\.txt /.test(listing)) fail(desc + ' last selection wrong: ' + listing)
   } else {
     if (cursor !== 0) fail(desc + ' cursor not 0: ' + cursor)
-    if (!/ selection=\. /.test(listing)) fail(desc + ' top selection wrong: ' + listing)
+    if (!/ selection=many\/f000\.txt /.test(listing)) fail(desc + ' top selection wrong: ' + listing)
   }
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
@@ -461,7 +461,7 @@ cat >"$TMP/prep-dirleg.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"open-dir","path":"many"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
-{"op":"raw","request":{"op":"dir","action":"select","index":40}}
+{"op":"raw","request":{"op":"dir","action":"select","index":39}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
 EOF
 run_agent dirleg <"$TMP/prep-dirleg.jsonl"
@@ -503,22 +503,22 @@ function any(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-const initial = step(1).listings.find(l => / path=many cursor=40 /.test(l))
-if (!initial) fail('legacy initial middle cursor=40 missing')
-if (!/ lines=121 /.test(initial)) fail('legacy listing lines missing: ' + initial)
+const initial = step(1).listings.find(l => / path=many cursor=39 /.test(l))
+if (!initial) fail('legacy initial middle cursor=39 missing')
+if (!/ lines=120 /.test(initial)) fail('legacy listing lines missing: ' + initial)
 function checkEdge(n, end, desc) {
   const s = step(n)
   const delta = end ? 1073741824 : -1073741824
   any(s.reqs, new RegExp('op=dir .*"action":"move","delta":' + delta + ',"view":"view-\\d+"$'), desc + ' dir move')
   const listing = last(s.listings, / path=many /, desc + ' listing')
   const cursor = Number(listing.match(/ cursor=(\d+) /)[1])
-  if (cursor !== (end ? 120 : 0)) fail(desc + ' cursor ' + cursor)
+  if (cursor !== (end ? 119 : 0)) fail(desc + ' cursor ' + cursor)
   if (end && !/ selection=many\/f119\.txt /.test(listing)) fail(desc + ' last selection wrong')
-  if (!end && !/ selection=\. /.test(listing)) fail(desc + ' top selection wrong')
+  if (!end && !/ selection=many\/f000\.txt /.test(listing)) fail(desc + ' top selection wrong')
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  const maxScroll = Math.max(0, 121 - (rows > 1 ? rows : 1))
+  const maxScroll = Math.max(0, 120 - (rows > 1 ? rows : 1))
   if (first !== (end ? maxScroll : 0))
     fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
 }

@@ -51,7 +51,7 @@ cat >"$SH_DIR/ws.txt" <<'SCRIPT'
 open-file a.txt 1 1
 samples open
 samples status
-dir select 1
+dir select 0
 key Enter
 samples status
 text X
@@ -82,7 +82,7 @@ const lines = text.split('\n')
 function fail(m) { console.error('test: samples ws ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
 one(/^info samples_open ok=1 active=1 mode=dir files=1 selection=0 source=script$/, 'workspace samples_open')
-one(/^info service_listing .* path=samples cursor=0 entries=1 .*/, 'workspace samples Dir')
+one(/^info service_listing .* path=samples cursor=0 entries=1 lines=1 .*/, 'workspace samples Dir')
 one(/^info service_surface .* kind=editable surface=document buffer=samples\/go\.go modified=1 /, 'workspace sample editable modified')
 one(/^info service_surface .* kind=editable surface=document buffer=samples\/go\.go modified=0 /, 'workspace sample editable saved')
 one(/^info service_listing .* path=samples .* selection=samples\/go\.go /, 'workspace sample reveal selection')

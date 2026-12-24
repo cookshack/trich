@@ -853,8 +853,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   selection background (`blueLight`), including selected newline cells. Dir
   rows are clickable: mark tick toggles that entry's mark without moving the
   row, the mode column opens the chmod prompt for that entry, and
-  user/group/size/date/name cells select and open the entry; the parent row
-  opens upward. Pointer hover/drag operates Trich-style scrollbars (see below).
+  user/group/size/date/name cells select and open the entry. Pointer hover/drag
+  operates Trich-style scrollbars (see below).
   Draggable split dividers are drawn from the service layout (`kind:"split"`
   rects/ratio: `vertical` side-by-side frame divider, `horizontal` stacked
   pane divider) with a small grab band; pressing a divider starts a divider
@@ -1096,22 +1096,45 @@ M5 host cockpit (M5-T3, pure service client):
   existing escaped `host_prompt`/`host_prompt_cursor` logs remain the UI trace.
   `host_prompt_result kind=code-prompt|code-steer action=submit session=...
   ok=... response_ok=... code=...` records submit outcome without text.
-- **Dir listing display:** when the service provides entry metadata, focused and
-  inactive Dir panes render Trich-like columns instead of the flat
-  `name  kind  size` rows: mark column (`✓` on marked rows), 10-char `ls` mode,
-  user, group, right-aligned size, `Mon DD, HHhMM` UTC date (from mtime), and
-  the name with a trailing `/` on directories. Names are colored like Trich
-  (cyan dirs, green files, violet symlinks), symlinks show `→ target` with a
-  red arrow when broken, selected rows use the pane selection background, and
-  marked rows share the fill background. Clicking the mark tick toggles that
-  row's mark without advancing; clicking the mode field opens chmod for that
-  entry; clicking the other row cells selects and opens the entry (`dir open
-  replace:true`), and clicking the parent row opens upward. An empty listing shows `Empty
-  directory`. The service rows/cells/actions contract is unchanged; the host
-  parses additive `listing.entries` metadata and falls back to the old line
-  text if it is absent. Editable panes draw Trich's thin active-line underline
-  under the cursor line (red-tinted, dimmer in inactive panes); core panes do
-  the same for their single cursor line.
+- **Dir listing display:** every Dir pane pins a Trich-style path header as
+  its first content row (chrome, never a selectable/markable/windowed listing
+  row; listing rows start below it and service viewport rows exclude it): the
+  Dir mode folder icon followed by clickable link-color breadcrumb segments
+  (`listing.header.segments`) separated by dim `/` separators, plus a right-
+  aligned `clear marks` link control. Clicking a path segment sends
+  `dir action:"navigate"` for that segment's canonical bounded target (root
+  `/`, workspace base/first segment, nested segment, `@samples`/`@home` alias
+  targets stay confined/read-only) and logs `info dir_header_click
+  action=navigate source=... view=... col=... segment=N label="..." path="..."`
+  before updating title/listing/cursor/history through normal Dir navigation;
+  clicking `clear marks` logs `action=clear-marks` and sends `dir
+  action:"clear-marks"`; blank header hits log `action=none
+  reason=no_segment`. Header clicks never trigger row mark/chmod/open. Narrow
+  panes clip path segments before the clear control/right edge and pointer hit
+  regions share the renderer geometry; scrollbars and row clicks account for
+  the header row above listing rows (the cursor linked to `dir_header_geom`/
+  `host_dir_header_hit`/`host_dir_header_click_request`). When the service
+  provides entry metadata, focused and inactive Dir panes render Trich-like
+  columns instead of the flat `name  kind  size` rows: mark column (`✓` on
+  marked rows), 10-char `ls` mode, user, group, right-aligned size,
+  `Mon DD, HHhMM` UTC date (from mtime), and the name with a trailing `/` on
+  directories. Names are colored like Trich (cyan dirs, green files, violet
+  symlinks), symlinks show `→ target` with a red arrow when broken, selected
+  rows use the pane selection background, and marked rows share the fill
+  background. Clicking the mark tick toggles that row's mark without advancing;
+  clicking the mode field opens chmod for that entry; clicking the other row
+  cells selects and opens the entry (`dir open replace:true`). Listings never
+  synthesize a `../` parent row; keyboard/actions retain parent navigation
+  (`^`, `dir up`, `C-x C-j`, and `back` history). An empty listing shows
+  `Empty directory` below the header. The service rows/cells/actions contract
+  is unchanged; the host parses additive `listing.entries`/`listing.header`
+  metadata and falls back to the old line text if it is absent. Editable panes
+  draw Trich's thin active-line underline under the cursor line (red-tinted,
+  dimmer in inactive panes); core panes do the same for their single cursor
+  line. `tests/150-dir-header.sh` covers workspace/root/nested/@samples header
+  clicks, row-click geometry below the header, clear-marks control, marks/
+  selection/scroll/windowed bounds, no parent row, dark/light PPM header link
+  color and redaction.
 - Service-mode keys (editable views keep core key behavior): `C-x g`/`h`
   attention next/prev, `C-x d` and `C-x C-d` open the host `open-dir` path
   prompt (existing validation/suggestions/recents; no direct service request

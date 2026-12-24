@@ -771,7 +771,8 @@ async function testStdioUnified(tempRoot) {
     check(r.ok === true && r.path === 'sub' &&
           r.view.views.find(x => x.id === dirViewID).listing.path === 'sub' &&
           r.view.views.find(x => x.id === dirViewID).listing.entries.some(e => e.name === 'util.go') &&
-          r.view.views.find(x => x.id === dirViewID).rows[ 0 ].kind === 'parent',
+          r.view.views.find(x => x.id === dirViewID).rows.every(row => row.kind !== 'parent') &&
+          r.view.views.find(x => x.id === dirViewID).rows.some(row => row.cells[ 0 ].text === 'util.go'),
           'dir enter failed: ' + JSON.stringify(r).slice(0, 280))
     seq = r.seq
     r = await request('dir', { action: 'up', base_seq: seq })

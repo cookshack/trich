@@ -807,10 +807,10 @@ NODE
 
 cat >"$M7T22_DIR/prep-dir-off.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"dir","action":"select","index":90}}
+{"op":"raw","request":{"op":"dir","action":"select","index":89}}
 {"op":"raw","request":{"op":"open-dir","path":"many"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
-{"op":"raw","request":{"op":"dir","action":"select","index":90}}
+{"op":"raw","request":{"op":"dir","action":"select","index":89}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
 EOF
 cat >"$M7T22_DIR/dir-off-script.txt" <<'EOF'
@@ -872,15 +872,15 @@ for (const mode of [ 'windowed' ]) {
   const out = Fs.readFileSync(Path.join(dir, 'dir-off-' + mode + '.out'), 'utf8')
   const lines = out.split('\n')
   const initial = lines.filter(l => l.startsWith('info service_listing view=') && l.includes('path=many'))
-  if (!initial.some(l => / cursor=90 .* selection=many\/f089\.txt /.test(l)))
+  if (!initial.some(l => / cursor=89 .* selection=many\/f089\.txt /.test(l)))
     fail(mode + ' Dir offscreen selection metadata missing: ' + JSON.stringify(initial.slice(0, 3)))
   if (mode === 'windowed') {
-    if (!initial.some(l => / cursor=90 .* selection=many\/f089\.txt /.test(l) &&
+    if (!initial.some(l => / cursor=89 .* selection=many\/f089\.txt /.test(l) &&
                            / line_count=121 /.test(l) && / window_start_line=0 /.test(l)))
       fail('Dir offscreen windowed metadata missing')
     if (!initial.some(l => {
       const m = l.match(/ window_lines=(\d+)/)
-      return m && Number(m[1]) < 90 && / cursor=90 /.test(l)
+      return m && Number(m[1]) < 89 && / cursor=89 /.test(l)
     }))
       fail('Dir offscreen selection was unexpectedly inside window')
   }
@@ -927,21 +927,21 @@ for (const mode of [ 'windowed' ]) {
   const p1 = paneAt(1)
   if (p1.first <= 0 || p1.first !== p1.scrollY)
     fail(mode + ' mark did not publish followed scroll first_line=' + p1.first + ' scroll_y=' + p1.scrollY)
-  if (!/ cursor=90 .* selection=many\/f089\.txt /.test(listingAt(1)))
+  if (!/ cursor=89 .* selection=many\/f089\.txt /.test(listingAt(1)))
     fail(mode + ' mark changed selection: ' + listingAt(1))
   const contentRows1 = p1.rows
-  if (90 < p1.first || 90 >= p1.first + contentRows1)
+  if (89 < p1.first || 89 >= p1.first + contentRows1)
     fail(mode + ' mark selection outside viewport')
-  // Step 2 explicit reveal jumps to f110 (row 111) with viewport follow.
+  // Step 2 explicit reveal jumps to f110 (row 110) with viewport follow.
   const p2 = paneAt(2)
   if (p2.first !== p2.scrollY || p2.first <= p1.first)
     fail(mode + ' reveal did not follow selection first_line=' + p2.first + ' prev=' + p1.first)
-  if (!/ cursor=111 .* selection=many\/f110\.txt /.test(listingAt(2)))
+  if (!/ cursor=110 .* selection=many\/f110\.txt /.test(listingAt(2)))
     fail(mode + ' reveal selection wrong: ' + listingAt(2))
   if (!steps[2].reqs.some(l => /op=dir .*fields="action":"reveal","path":"many\/f110\.txt"$/.test(l)))
     fail(mode + ' Dir explicit reveal request missing')
   const contentRows2 = p2.rows
-  if (111 < p2.first || 111 >= p2.first + contentRows2)
+  if (110 < p2.first || 110 >= p2.first + contentRows2)
     fail(mode + ' reveal selection outside viewport')
   if (!steps[2].reqs.some(l => /op=dir .*fields="action":"reveal"/.test(l)))
     fail(mode + ' missing reveal request at step 2')

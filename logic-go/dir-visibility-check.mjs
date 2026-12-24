@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 
 // Dir hidden/backup visibility acceptance check (stdio + socket + agent-cli
-// stdin): Electron-aligned defaults hide dotfiles and "~" backup names while
-// keeping the ".." parent row, show-hidden/show-backups toggles and explicit
-// show_hidden/show_backups request fields, listing/rows/cursor/selection/
-// marks/reveal/sort/filter consistency, watcher filtering + hidden changes
-// when enabled, restore save/load/validation roundtrip, role/stale/no-seq/no-
-// mutation behavior, and token/secret non-leak. Node stdlib only.
+// stdin): Electron-aligned defaults hide dotfiles and "~" backup names with
+// entry-only rows (no synthetic ".." parent row), show-hidden/show-backups
+// toggles and explicit show_hidden/show_backups request fields, listing/rows/
+// cursor/selection/marks/reveal/sort/filter consistency, watcher filtering +
+// hidden changes when enabled, restore save/load/validation roundtrip, role/
+// stale/no-seq/no-mutation behavior, and token/secret non-leak. Node stdlib only.
 
 import { spawn, spawnSync } from 'node:child_process'
 import Fs from 'node:fs'
@@ -116,12 +116,13 @@ function rowNames(response, viewID) {
 function assertListingRows(response, viewID, listing, label) {
   const rows = rowNames(response, viewID)
   const expectRows = listing.entries.map(e => e.name)
-  const offset = rows[0] === '..' ? 1 : 0
 
-  check(rows.length === offset + expectRows.length,
-    label + ': rows length ' + rows.length + ' want ' + (offset + expectRows.length) +
+  check(rows.every(name => name !== '..'),
+    label + ': synthesized parent row rows=' + rows.join(','))
+  check(rows.length === expectRows.length,
+    label + ': rows length ' + rows.length + ' want ' + expectRows.length +
     ' rows=' + rows.join(',') + ' entries=' + expectRows.join(','))
-  check(rows.slice(offset).join(',') === expectRows.join(','),
+  check(rows.join(',') === expectRows.join(','),
     label + ': rows/entries mismatch rows=' + rows.join(',') +
     ' entries=' + expectRows.join(','))
 }
@@ -406,13 +407,15 @@ async function testStdioVisibility(root) {
           entry(listing, 'alpha.txt').backup === false,
           'visible entry flags mismatch')
 
-    // Parent row is present and unaffected by visibility toggles.
+    // Listings are entry-only and a synthetic parent row never appears.
     r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', path: 'sub', base_seq: seq })
     check(r.ok === true, 'open-dir sub failed')
     const subID = r.view_id
     seq = r.seq
     listing = viewListing(r, subID)
-    check(rowNames(r, subID)[0] === '..' && hasEntry(listing, '.subhidden') == false &&
+    check(rowNames(r, subID).includes('child.txt') &&
+          !rowNames(r, subID).includes('..') &&
+          hasEntry(listing, '.subhidden') == false &&
           hasEntry(listing, 'backup2~') == false,
           'sub default listing/parent mismatch: ' + rowNames(r, subID).join(','))
     r = await svc.request({ v: 1, id: 'sub-hid', op: 'dir', view: subID,
@@ -420,7 +423,8 @@ async function testStdioVisibility(root) {
     check(r.ok === true && r.show_hidden === true && r.show_backups === false, 'sub show-hidden failed')
     seq = r.seq
     listing = viewListing(r, subID)
-    check(rowNames(r, subID)[0] === '..' && hasEntry(listing, '.subhidden') &&
+    check(rowNames(r, subID).includes('.subhidden') &&
+          !rowNames(r, subID).includes('..') &&
           entry(listing, '.subhidden').hidden === true &&
           hasEntry(listing, 'backup2~') == false,
           'sub show-hidden mismatch: ' + entryNames(listing).join(','))
@@ -429,7 +433,8 @@ async function testStdioVisibility(root) {
     check(r.ok === true && r.show_hidden === true && r.show_backups === true, 'sub show-backups failed')
     seq = r.seq
     listing = viewListing(r, subID)
-    check(rowNames(r, subID)[0] === '..' && hasEntry(listing, 'backup2~') &&
+    check(rowNames(r, subID).includes('backup2~') &&
+          !rowNames(r, subID).includes('..') &&
           entry(listing, 'backup2~').backup === true,
           'sub show-backups mismatch')
 
@@ -574,7 +579,7 @@ async function testStdioVisibility(root) {
     check(listing.cursor >= 0 && listing.cursor < rows.length &&
           hasEntry(listing, '.subhidden') == false &&
           (!listing.selection || listing.selection.path !== 'sub/.subhidden') &&
-          rows[0] === '..',
+          !rows.includes('..'),
           'hide selection/cursor/parent mismatch: cursor=' + listing.cursor +
           ' rows=' + rows.join(',') + ' sel=' + JSON.stringify(listing.selection))
 
@@ -705,7 +710,7 @@ async function testStdioVisibility(root) {
     try { svc.child.kill('SIGKILL') } catch {}
     throw err
   }
-  console.log('dir-visibility-check: PASS stdio defaults/toggles/sort/filter/marks/reveal/parent/selection/restore')
+  console.log('dir-visibility-check: PASS stdio defaults/toggles/sort/filter/marks/reveal/entry-only/selection/restore')
 }
 
 async function startSocketService(root, name) {

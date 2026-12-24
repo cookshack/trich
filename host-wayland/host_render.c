@@ -10878,6 +10878,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     int text_x1;
     int pane_total = 0;
     int p_max_x = 0;
+    int is_dir = 0;
+    int body_y0;
     uint64_t pbase;
     int g0;
     int g1;
@@ -10907,6 +10909,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
+    body_y0 = content_y0 + (is_dir ? row_h : 0);
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
     scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
     content_cols = host_pane_content_cols_for(h, p, ae);
@@ -10932,8 +10936,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     memset(&gv, 0, sizeof(gv));
     memset(&gh, 0, sizeof(gh));
     pane_total = ae ? service_entry_line_count(ae) : 0;
-    if (pane_total > 0 && content_y0 < y1)
-      has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+    if (pane_total > 0 && body_y0 < y1)
+      has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
                              content_rows, p->first_line, 0, 0, &gv);
     text_x1 = x1;
     if (has_v) {
@@ -10943,8 +10947,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     }
     if (ae) {
       p_max_x = host_pane_max_scroll_x(h, v, p, ae);
-      if (p_max_x > 0 && content_y0 < y1)
-        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
+      if (p_max_x > 0 && body_y0 < y1)
+        has_h = host_sb_h_geom(s, x0, body_y0, text_x1, y1, p_max_x,
                                content_cols, scroll_x, &gh);
     }
     content_cols_text = content_cols;
@@ -11023,9 +11027,28 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       int py = g * row_h;
       uint64_t rh = pbase;
 
-      if (py >= content_y0 &&
-          py < content_y0 + content_rows * row_h) {
-        int rr = (py - content_y0) / row_h;
+      if (is_dir && py == content_y0) {
+        HostDirHeaderGeom hg;
+        int hi;
+
+        rh = host_visual_hash_i64(rh, 3);
+        host_dir_header_geom(ae, content_cols_text, &hg);
+        rh = host_visual_hash_i64(rh, hg.clear_start);
+        rh = host_visual_hash_i64(rh, hg.n_segments);
+        rh = host_visual_hash_i64(rh, ae->n_listing_marks);
+        rh = host_visual_hash_str(rh, ae->listing_path);
+        for (hi = 0; hi < hg.n_segments; hi++) {
+          rh = host_visual_hash_str(rh,
+                                    host_dir_header_segment_label(ae, hi));
+          rh = host_visual_hash_str(rh,
+                                    host_dir_header_segment_path(ae, hi));
+          rh = host_visual_hash_str(rh,
+                                    host_dir_header_segment_kind(ae, hi));
+        }
+      }
+      else if (py >= body_y0 &&
+               py < body_y0 + content_rows * row_h) {
+        int rr = (py - body_y0) / row_h;
         int li = p->first_line + rr;
         const char *line = ae ? host_entry_line_for_render(h, ae, li) : NULL;
         int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
