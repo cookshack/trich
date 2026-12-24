@@ -1,9 +1,9 @@
 # 106 — Per-buffer current directory (`buf.dir`): prompts, commands, and Dir buffers use the active buffer's dir
 
-Status: queued: in-flight — main `ba09c53` has WIP 106 model/startup Dir/host prompts/matrix/fixtures plus profile-go/current-dir/test162 and modeline-aware rows through `330c28c`; branch `agent/trich-fix-106-host-fixtures` has WIP `6b26a00` (align 330c28c content-row clamp and review parent/markdown/save-as seams; earlier `755e694`, `25dd495`, `515920a`, `2e057ef`, `1ef9752`, `471c9dd`, `e9e7893`, `55b385f`), not yet merged; avoid duplicate launch/edits; lead integrates/clears when ready.
+Status: queued: in-flight — main `c10accd` has WIP 106 model/startup Dir/host prompts/matrix/fixtures plus profile-go/current-dir/test162 and modeline-aware rows through `330c28c`; branch `agent/trich-fix-106-host-fixtures` has WIP `191585b` (normalize parent/markdown/save-as/chmod expectations after 330c28c review; earlier `6b26a00`, `755e694`, `25dd495`, `515920a`, `2e057ef`, `1ef9752`, `471c9dd`, `e9e7893`, `55b385f`), not yet merged; avoid duplicate launch/edits; lead integrates/clears when ready.
 Priority: p1
 Area: workspace/current-directory model / service paths / host prompts+Assist
-Verified against: main `ba09c53` (2026-12-24; 127 follow-up merged through `330c28c`; in-flight 106 fixtures WIP `6b26a00`)
+Verified against: main `c10accd` (2026-12-24; 127 follow-up merged through `330c28c`; in-flight 106 fixtures WIP `191585b`)
 Touches: `logic-go/{views.go,view_ops.go,service.go,dir.go,dir_file_ops.go,save.go,saveas.go,shell.go,runline.go,vc.go,symbols*.go,restore.go,PROTOCOL.md,*_test.go,*check.mjs,test.sh}`;
 `host-wayland/{host_prompts.c,host_commands.c,host_input.c,host_special_views.c,host_assist.c,host_internal.h,wayland-host.c,README.md,tests/*.sh}`;
 `agent-cli/` only if new path/dir fields/ops need docs/demos.
