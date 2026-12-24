@@ -305,7 +305,7 @@ function headerBand(file, outFile, theme) {
   const paneLine = out.find(l => /^info service_pane .* y=\d+ cols=/.test(l)) || ''
   const pm = paneLine.match(/ y=(\d+) cols=/)
   check(pm, 'missing service_pane y in ' + outFile)
-  const contentTop = Number(vm[5]) + Number(pm[1]) * Number(vm[4])
+  const contentTop = Number(vm[5]) + (Number(pm[1]) + 1) * Number(vm[4])
   const lh = Number(vm[4])
   const im = readPPM(file)
   const link = [ 0x6c, 0x71, 0xc4 ]

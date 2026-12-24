@@ -1234,11 +1234,22 @@ typedef enum {
 
 
 typedef struct {
+  int kind;
+  char pane[HOST_SPECIAL_PANE_CAP];
+  int y;
+} HostSpecialScrollCache;
+
+typedef struct {
   int active;
   int kind;
   char pane[HOST_SPECIAL_PANE_CAP];
   int n_panes;
   char panes[HOST_SPECIAL_MAX_PANES][HOST_SPECIAL_PANE_CAP];
+  /* Window-only per-pane builtin scroll memory so a host-side bottom scroll
+   * (host content rows exclude the pane modeline row) survives pane focus
+   * round-trips even though the service clamps to its pane row count. */
+  HostSpecialScrollCache scroll_cache[HOST_SPECIAL_MAX_PANES];
+  int n_scroll_cache;
 } HostSpecialView;
 
 

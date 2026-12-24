@@ -7446,7 +7446,34 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     const ServiceView *pv = NULL;
     const ServicePane *sp = host_special_pane_at(h, h->pointer_x,
                                                  h->pointer_y, &pv);
+    int ml_index = -1;
 
+    if (sp && host_modeline_pane_at(h, h->pointer_x, h->pointer_y,
+                                    &ml_index)) {
+      HostModeInfo ml_mi;
+      char ml_view[160] = "-";
+      int focused = 0;
+      int ok = host_mode_info_for_service_pane(pv, sp, &ml_mi, &focused);
+
+      if (sp->view) {
+        const ServiceViewEntry *ml_e = service_view_find_entry(pv, sp->view);
+
+        log_escape_text(ml_e && ml_e->id ? ml_e->id : sp->view, ml_view,
+                        sizeof(ml_view));
+      }
+      if (!focused && sp->id && sp->id[0]) {
+        char fields[256];
+
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", sp->id);
+        host_send_window_request(h, "focus", fields);
+      }
+      printf("info host_modeline_pointer action=%s pane=%s view=\"%s\" "
+             "mode_key=%s source=pointer\n",
+             focused ? "noop" : "focus", sp->id ? sp->id : "-", ml_view,
+             ok && ml_mi.mode_key[0] ? ml_mi.mode_key : "-");
+      fflush(stdout);
+      return;
+    }
     if (sp) {
       if (sp->id && pv && pv->active_pane &&
           strcmp(sp->id, pv->active_pane) != 0) {
@@ -7839,6 +7866,8 @@ static int host_cursor_desired_kind(Host *h) {
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   if (h->svc && h->special.active &&
       host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL) {
+    if (host_modeline_pane_at(h, h->pointer_x, h->pointer_y, NULL))
+      return HOST_CURSOR_KIND_POINTER;
     if (host_man_active(h))
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_vc_active(h))
@@ -8027,8 +8056,12 @@ static int host_cursor_desired_kind(Host *h) {
       return HOST_CURSOR_KIND_DEFAULT;
     }
     if (by >= h->content_top && by < h->status_top) {
-      int gutter_cols = host_service_local_gutter_cols(h, v);
+      int gutter_cols;
       int gutter_right = h->margin_px;
+
+      if (by < host_local_content_y0(h))
+        return HOST_CURSOR_KIND_DEFAULT;
+      gutter_cols = host_service_local_gutter_cols(h, v);
 
       if (gutter_cols > 0)
         gutter_right += (int)llround((double)gutter_cols * h->cell_w);
@@ -8043,8 +8076,12 @@ static int host_cursor_desired_kind(Host *h) {
   if (h->core && slice_current_index(h->core) >= 0 &&
       by >= h->content_top && by < h->status_top && h->line_h > 0 &&
       h->cell_w > 0.0) {
-    int gutter_cols = host_core_gutter_cols(h);
+    int gutter_cols;
     int gutter_right = h->margin_px;
+
+    if (by < host_local_content_y0(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    gutter_cols = host_core_gutter_cols(h);
 
     if (gutter_cols > 0)
       gutter_right += (int)llround((double)gutter_cols * h->cell_w);

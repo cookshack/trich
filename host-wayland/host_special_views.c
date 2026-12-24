@@ -6657,6 +6657,54 @@ void host_vc_commit_pending_ui(Host *h) {
   host_special_sync_ui(h);
 }
 
+static int host_special_scroll_cache_get(const Host *h, int kind,
+                                         const char *pane, int *out_y) {
+  int i;
+
+  if (!h || !pane || !pane[0] || !out_y)
+    return 0;
+  for (i = 0; i < h->special.n_scroll_cache &&
+              i < HOST_SPECIAL_MAX_PANES; i++) {
+    const HostSpecialScrollCache *c = &h->special.scroll_cache[i];
+
+    if (c->kind == kind && c->pane[0] && strcmp(c->pane, pane) == 0) {
+      *out_y = c->y;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+
+static void host_special_scroll_cache_set(Host *h, int kind,
+                                          const char *pane, int y) {
+  int i;
+
+  if (!h || !pane || !pane[0] || kind == HOST_SPECIAL_VIEW_NONE)
+    return;
+  for (i = 0; i < h->special.n_scroll_cache &&
+              i < HOST_SPECIAL_MAX_PANES; i++) {
+    HostSpecialScrollCache *c = &h->special.scroll_cache[i];
+
+    if (c->kind == kind && c->pane[0] && strcmp(c->pane, pane) == 0) {
+      c->y = y;
+      return;
+    }
+  }
+  if (h->special.n_scroll_cache < HOST_SPECIAL_MAX_PANES) {
+    HostSpecialScrollCache *c =
+        &h->special.scroll_cache[h->special.n_scroll_cache++];
+
+    c->kind = kind;
+    snprintf(c->pane, sizeof(c->pane), "%s", pane);
+    c->y = y;
+  }
+}
+
+
+static int host_builtin_host_scroll(Host *h, int kind);
+
+
 void host_special_sync_ui(Host *h) {
   const ServiceView *v;
   const ServiceViewEntry *fe = NULL;
@@ -6758,15 +6806,40 @@ void host_special_sync_ui(Host *h) {
       (!prev_active || prev_kind != kind ||
        strcmp(prev_pane, ap->id ? ap->id : "") != 0)) {
     int py = ap->first_line;
+    const char *new_pane = ap->id ? ap->id : "";
+
+    if (prev_active && prev_kind == kind && prev_pane[0] &&
+        (!new_pane[0] || strcmp(prev_pane, new_pane) != 0))
+      host_special_scroll_cache_set(h, kind, prev_pane,
+                                    host_builtin_host_scroll(h, kind));
 
 #define HOST_SYNC_BUILTIN_SCROLL(field)                                      \
   do {                                                                       \
     int hy = (field);                                                        \
-    int keep_host_saved = (!prev_active ||                                \
-                            prev_kind == HOST_SPECIAL_VIEW_NONE) &&           \
-                          py == 0 && hy > 0 && hy <= 1000000;                 \
+    int cached = 0;                                                          \
+    int used_cache = 0;                                                      \
+    int reopening = (!prev_active ||                                         \
+                     prev_kind == HOST_SPECIAL_VIEW_NONE);                    \
+    int pane_changed = (!new_pane[0] || !prev_pane[0] ||                     \
+                        strcmp(prev_pane, new_pane) != 0);                    \
+    int keep_host_saved;                                                     \
+    if ((reopening || pane_changed) &&                                       \
+        host_special_scroll_cache_get(h, kind, new_pane, &cached) &&         \
+        cached > py && cached <= py + HOST_PANE_MODELINE_ROWS &&             \
+        cached <= 1000000) {                                                 \
+      hy = cached;                                                           \
+      used_cache = 1;                                                        \
+    }                                                                        \
+    keep_host_saved = (reopening || pane_changed) && hy > 0 &&               \
+                      hy <= 1000000 &&                                       \
+                      (used_cache || (reopening && py == 0) ||               \
+                       (py >= 0 && hy > py &&                                \
+                        hy <= py + HOST_PANE_MODELINE_ROWS));                \
     if (!keep_host_saved)                                                     \
       (field) = py;                                                          \
+    else                                                                      \
+      (field) = hy;                                                          \
+    host_special_scroll_cache_set(h, kind, new_pane, (field));               \
   } while (0)
     switch (kind) {
     case HOST_SPECIAL_VIEW_ABOUT:
@@ -6900,6 +6973,8 @@ void host_builtin_scroll_sync_ui(Host *h, int y, const char *source) {
   if (y > 1000000)
     y = 1000000;
   snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", p->id, y);
+  host_special_scroll_cache_set(h, host_special_focused_builtin_kind(h),
+                                p->id, y);
   (void)host_send_window_request(h, "view-scroll", fields);
   host_special_sync_ui(h);
   (void)source;

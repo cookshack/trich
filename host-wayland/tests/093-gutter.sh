@@ -50,17 +50,17 @@ run_gutter_core light "$GUTTER_DIR/core.txt" --theme light
 run_gutter_core scroll "$GUTTER_DIR/core.txt" --theme dark --send-key C-v
 run_gutter_core many "$GUTTER_DIR/many.txt" --theme dark
 
-grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=19 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#15414b fg=#839496 border=#244d56 active_bg=#002b36 active_fg=#dc322f$' "$GUTTER_DIR/core-dark.out" || {
+grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#15414b fg=#839496 border=#244d56 active_bg=#002b36 active_fg=#dc322f$' "$GUTTER_DIR/core-dark.out" || {
   echo "test: gutter core dark log mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-dark.out" >&2 || true
   exit 1
 }
-grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=19 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#eee8d5 fg=#657b83 border=#efe9d8 active_bg=#fdf6e3 active_fg=#dc322f$' "$GUTTER_DIR/core-light.out" || {
+grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 x0=8 gutter_right=37 text_x0=39 top=38 first_line=0 scroll_x=0 active_line=0 focused=1 blank_lines=empty bg=#eee8d5 fg=#657b83 border=#efe9d8 active_bg=#fdf6e3 active_fg=#dc322f$' "$GUTTER_DIR/core-light.out" || {
   echo "test: gutter core light log mismatch" >&2
   grep '^info gutter' "$GUTTER_DIR/core-light.out" >&2 || true
   exit 1
 }
-grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 .* first_line=8 ' "$GUTTER_DIR/core-scroll.out" || {
+grep -q '^info gutter surface=core pane=- view=core.txt lines=40 number_width=2 gutter_cols=3 .* first_line=7 ' "$GUTTER_DIR/core-scroll.out" || {
   echo "test: gutter core scroll offset log missing first_line=8" >&2
   grep '^info gutter' "$GUTTER_DIR/core-scroll.out" >&2 || true
   exit 1
@@ -168,8 +168,8 @@ for (const part of gm[1].split(' ')) {
   const i = part.indexOf('=')
   if (i > 0) gf[part.slice(0, i)] = part.slice(i + 1)
 }
-if (Number(gf.first_line) !== 8) {
-  console.error('test: gutter core scroll first_line=' + gf.first_line + ' want 8')
+if (Number(gf.first_line) !== 7) {
+  console.error('test: gutter core scroll first_line=' + gf.first_line + ' want 7')
   process.exit(1)
 }
 const lineH = Number(vm[1])

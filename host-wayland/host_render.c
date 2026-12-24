@@ -2761,6 +2761,9 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
   W = h->width * s;
   x0 = h->margin_px;
   x1 = W - h->margin_px;
+  if (h->assist.visible && h->assist.sep_x0 > x0 &&
+      h->assist.sep_x0 < x1)
+    x1 = h->assist.sep_x0;
   if (x1 > W)
     x1 = W;
   memset(&synth, 0, sizeof(synth));
@@ -9049,6 +9052,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                   : (v->buffer_name ? v->buffer_name : ""));
 
       host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+      if (ae && ae->modified_on_disk) {
+        size_t lu = strlen(ml_label);
+
+        if (lu + 8 < sizeof(ml_label))
+          strcat(ml_label, " [disk]");
+      }
       host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label);
     }
     if (content_rows < 1)
@@ -9272,8 +9281,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           h->window_render_payload += 3;
           draw_text_run(h, b, "\xe2\x80\xa6", 3, (double)text_x0,
                         baseline, text_x0, body_y0, text_x1,
-                        body_y0 + content_rows * h->line_h, pal->text_dim,
-                        0);
+                        content_bottom, pal->text_dim, 0);
           continue;
         }
         if (editable_gutter) {
@@ -9358,19 +9366,18 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (is_dir && dir_row)
             host_draw_dir_row(h, b, ae, dir_row, dir_entry, scroll_x,
                               text_x0, (int)llround(baseline), body_y0,
-                              body_y0 + content_rows * h->line_h, text_x1);
+                              content_bottom, text_x1);
           else if (is_dir && ae->listing_entries == 0 && line_len == 0 &&
                    li == 0)
             host_dir_draw_cell(h, b, "Empty directory", HOST_DIR_NAME_COL, 0,
                                0, scroll_x, text_x0, (int)llround(baseline),
-                               body_y0,
-                               body_y0 + content_rows * h->line_h, text_x1,
+                               body_y0, content_bottom, text_x1,
                                pal->text_dim);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
-                               body_y0 + content_rows * h->line_h, 1, spans,
-                               n_spans, ts_line, scroll_x);
+                               content_bottom, 1, spans, n_spans, ts_line,
+                               scroll_x);
         }
         if (is_code && li == code_sel && code_row &&
             code_row->n_actions > 0) {
@@ -10804,11 +10811,11 @@ int host_modeline_pane_at(const Host *h, double lx, double ly,
 static void host_log_modeline_line(const char *surface,
                                    const char *pane, const char *view_esc,
                                    const HostModeInfo *mi, int modified,
-                                   const HostModelineGeom *g, int focused,
-                                   int clickable) {
+                                   int disk, const HostModelineGeom *g,
+                                   int focused, int clickable) {
   if (!mi || !mi->valid) {
     printf("info host_modeline surface=%s pane=%s view=- mode_key=- "
-           "mode_name=- lang=- icon=blank icon_kind=none modified=0 "
+           "mode_name=- lang=- icon=blank icon_kind=none modified=0 disk=0 "
            "clickable=0 icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 "
            "save_x=0 save_y=0 save_w=0 save_h=0 pane_x=0 pane_y=0 pane_w=0 "
            "pane_h=0 row_y=0 row_h=0 focused=%d source=modeline\n",
@@ -10817,14 +10824,15 @@ static void host_log_modeline_line(const char *surface,
     return;
   }
   printf("info host_modeline surface=%s pane=%s view=\"%s\" mode_key=%s "
-         "mode_name=%s lang=%s icon=%s icon_kind=%s modified=%d clickable=%d "
+         "mode_name=%s lang=%s icon=%s icon_kind=%s modified=%d disk=%d "
+         "clickable=%d "
          "icon_x=%d icon_y=%d icon_w=%d icon_h=%d slot=%d save_x=%d "
          "save_y=%d save_w=%d save_h=%d pane_x=%d pane_y=%d pane_w=%d "
          "pane_h=%d row_y=%d row_h=%d focused=%d source=modeline\n",
          mi->surface, pane && pane[0] ? pane : "-", view_esc ? view_esc : "-",
          mi->mode_key, mi->mode_name, mi->lang[0] ? mi->lang : "-",
          mi->icon_name, host_mode_icon_kind_name(mi->icon_kind), modified,
-         clickable, g ? g->icon_x : 0, g ? g->icon_y : 0,
+         disk, clickable, g ? g->icon_x : 0, g ? g->icon_y : 0,
          g ? g->icon_w : 0, g ? g->icon_h : 0, g ? g->slot_px : 0,
          g ? g->save_x : 0, g ? g->save_y : 0, g ? g->save_w : 0,
          g ? g->save_h : 0, g ? g->pane_x0 : 0, g ? g->pane_y0 : 0,
@@ -10896,6 +10904,7 @@ static void host_log_modeline(Host *h) {
         }
         host_log_modeline_line("service", pane, vbuf[0] ? vbuf : "-",
                                &mi, ok ? mi.modified : 0,
+                               ok && qe && qe->modified_on_disk ? 1 : 0,
                                ok ? &g : NULL, focused,
                                ok ? g.clickable : 0);
       }
@@ -10914,11 +10923,11 @@ static void host_log_modeline(Host *h) {
       memset(&g, 0, sizeof(g));
       have_g = host_core_modeline_geom(h, &g);
       host_log_modeline_line("service", "-", vbuf[0] ? vbuf : "-", &mi,
-                             mi.modified, have_g ? &g : NULL, 1,
+                             mi.modified, 0, have_g ? &g : NULL, 1,
                              have_g ? g.clickable : 0);
       return;
     }
-    host_log_modeline_line("service", "-", "-", NULL, 0, NULL, 0, 0);
+    host_log_modeline_line("service", "-", "-", NULL, 0, 0, NULL, 0, 0);
     return;
   }
   if (h->core && host_mode_info_current(h, &mi, &e, &p)) {
@@ -10934,13 +10943,13 @@ static void host_log_modeline(Host *h) {
     memset(&g, 0, sizeof(g));
     have_g = host_core_modeline_geom(h, &g);
     host_log_modeline_line("core", "-", vbuf[0] ? vbuf : "-", &mi,
-                           mi.modified, have_g ? &g : NULL, 1,
+                           mi.modified, 0, have_g ? &g : NULL, 1,
                            have_g ? g.clickable : 0);
     return;
   }
   if (!h->core)
     return;
-  host_log_modeline_line("core", "-", "-", NULL, 0, NULL, 0, 0);
+  host_log_modeline_line("core", "-", "-", NULL, 0, 0, NULL, 0, 0);
 }
 
 
@@ -11701,7 +11710,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
                                     host_dir_header_segment_kind(ae, hi));
         }
       }
-      else if (py >= body_y0 &&
+      else if (py >= body_y0 && py < y1 &&
                py < body_y0 + content_rows * row_h) {
         int rr = (py - body_y0) / row_h;
         int li = p->first_line + rr;

@@ -546,7 +546,7 @@ if (!p) throw new Error('missing pane geometry')
 const px = Number(p[1]), py = Number(p[2]), prows = Number(p[4]), vprows = Number(p[6])
 const px0 = margin + Math.round(px * cell)
 const contentRows = vprows > 0 ? vprows : prows
-const contentY0 = top + py * lineH
+const contentY0 = top + (py + 1) * lineH
 const textX0 = px0 + 4 * scale
 if (contentRows < 4) throw new Error('unexpected content rows')
 const line = 2
