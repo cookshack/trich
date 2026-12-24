@@ -173,6 +173,7 @@ func TestAreaTabCloseLastTabHidesBarKeepsLiveTabAndReopens(t *testing.T) {
 		r["focus"] != aID {
 		t.Fatalf("close split pane last tab response = %v", r)
 	}
+	waitEventCount(t, ioc, events+1)
 	if svc.seq != seq+1 || ioc.eventCount() < events+1 {
 		t.Fatalf("close split pane last tab seq/events: seq=%d want=%d events=%d want>=%d",
 			svc.seq, seq+1, ioc.eventCount(), events+1)
@@ -201,8 +202,10 @@ func TestAreaTabCloseLastTabHidesBarKeepsLiveTabAndReopens(t *testing.T) {
 		r["tab_bar_hidden"] != false || r["focus"] != aID {
 		t.Fatalf("add from hidden response = %v", r)
 	}
+	waitEventCount(t, ioc, events+1)
 	if svc.seq != seq+1 || ioc.eventCount() < events+1 {
-		t.Fatalf("add from hidden seq/events seq=%d want=%d", svc.seq, seq+1)
+		t.Fatalf("add from hidden seq/events seq=%d want=%d events=%d want>=%d",
+			svc.seq, seq+1, ioc.eventCount(), events+1)
 	}
 	if len(svc.vm.tabs) != tabCount+1 || svc.vm.activeTab != 1 {
 		t.Fatalf("add from hidden state tabs=%d active=%d", len(svc.vm.tabs), svc.vm.activeTab)

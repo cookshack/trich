@@ -1192,7 +1192,8 @@ async function scenarioLayoutBulkMarks(tempRoot) {
   let seq = r.seq
 
   // Add duplicates the active area tab/layout with fresh pane ids; select
-  // and close area tabs by tab_index and keep last-tab no-op semantics.
+  // and close area tabs by tab_index; closing the last tab keeps the live
+  // tab in the hidden-bar/tabless state (no blank 0-tab area).
   r = await step({ op: 'tab', action: 'add' }, 'tab add duplicate 1')
   const firstAddedPane = r.pane
   check(r.ok === true && r.action === 'add' && r.pane !== paneID &&
@@ -1250,17 +1251,23 @@ async function scenarioLayoutBulkMarks(tempRoot) {
   r = await step({ op: 'tab', action: 'close', view: aID },
                  'tab close last tab')
   check(r.ok === true && r.action === 'close' && r.changed === true &&
-        r.tabs === 0 && r.tab_index === 0 &&
-        r.focus === '' && r.seq === seq + 1 &&
-        (r.view.layout.tabs || []).length === 0 &&
-        (r.view.layout.active_tab_index === undefined ||
-         r.view.layout.active_tab_index === -1),
-        'tab close last-tab 0-tab mismatch: ' + JSON.stringify(r).slice(0, 300))
+        r.tabs === 1 && r.tab_index === 0 && r.active_tab_index === 0 &&
+        r.tab_bar_hidden === true && r.tab === aID &&
+        typeof r.tab_id === 'string' && r.tab_id === r.closed_tab_id &&
+        r.focus === aID && r.seq === seq + 1 &&
+        r.view.layout.tabs.length === 1 &&
+        r.view.layout.tabs[0].view === aID &&
+        r.view.layout.active_tab_index === 0 &&
+        r.view.layout.tab_bar_hidden === true,
+        'tab close last-tab hidden-bar mismatch: ' + JSON.stringify(r).slice(0, 300))
   seq = r.seq
-  r = await step({ op: 'open-file', path: 'a.txt' }, 'reopen a.txt after 0-tab')
+  r = await step({ op: 'open-file', path: 'a.txt' }, 'reopen a.txt in hidden bar')
   check(r.ok === true && r.view_id === aID && r.seq === seq + 1 &&
-        r.view.layout.tabs.length === 1,
-        'reopen after 0-tab mismatch: ' + JSON.stringify(r).slice(0, 300))
+        r.view.layout.tabs.length === 1 &&
+        r.view.layout.tabs[0].view === aID &&
+        r.view.layout.active_tab_index === 0 &&
+        r.view.layout.tab_bar_hidden === true,
+        'reopen in hidden bar mismatch: ' + JSON.stringify(r).slice(0, 300))
   paneID = r.view.layout.active_pane
   seq = r.seq
 
