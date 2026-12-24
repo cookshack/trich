@@ -1608,6 +1608,18 @@ func restorePathAttemptOK(v string) bool {
 	return true
 }
 
+// restoreBufferPathValid accepts editable-buffer path attempts under the
+// per-buffer cwd model (todo 106): relative paths with leading `..` segments
+// are valid path attempts opened from a Dir/current-dir buffer (075 semantics),
+// so restore must round-trip them instead of rejecting the whole file.
+func (s *contextService) restoreBufferPathValid(v string, max int) bool {
+	if v == "" || len(v) > max || !validRestoreControlFree(v, max) ||
+		strings.ContainsRune(v, 0) || isEphemeralAliasPath(v) {
+		return false
+	}
+	return pathAttemptOK(v)
+}
+
 func (s *contextService) restoreFilePathValid(v string, max int) bool {
 	if v == "" || len(v) > max || !validRestoreControlFree(v, max) ||
 		strings.ContainsRune(v, 0) {
@@ -2557,7 +2569,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	skippedBuffers := make(map[string]bool)
 	for _, rb := range rf.Buffers {
 		name := rb.Name
-		if !s.restoreFilePathValid(name, 512) {
+		if !s.restoreBufferPathValid(name, 512) {
 			return fmt.Errorf("invalid restore buffer path")
 		}
 		if seenNames[name] {

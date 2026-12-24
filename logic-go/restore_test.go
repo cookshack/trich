@@ -654,6 +654,37 @@ func TestRestoreContainerMountExtrasPrivacyAndValidation(t *testing.T) {
 	}
 }
 
+func TestRestoreRelativeDotDotBufferPathFromCwdModel(t *testing.T) {
+	work := t.TempDir()
+	raw := `{
+		"schema":"trich-restore","version":1,"context_id":"ctx-restore-relbuf","seq":1,
+		"size":{"cols":80,"rows":24},
+		"current_buffer":"../outside/note.txt",
+		"buffers":[{"name":"../outside/note.txt","point":2,"modified":true,"text":"hi\n"}],
+		"views":[
+			{"id":"view-0","kind":"editable","surface":"document","title":"../outside/note.txt","buffer":"../outside/note.txt"}
+		],
+		"layout":{"active_pane":"pane-0","focus":"view-0",
+			"active_tab":"tab-0","active_tab_index":0,
+			"tabs":[{"id":"tab-0","view":"view-0","title":"../outside/note.txt","kind":"editable","active_pane":"pane-0","focus":"view-0",
+				"root":{"kind":"pane","id":"pane-0","view":"view-0","history":["view-0"],"history_index":0}}],
+			"root":{"kind":"pane","id":"pane-0","view":"view-0","history":["view-0"],"history_index":0}},
+		"ring":["view-0"]
+	}`
+	svc, _ := newRestoreAuditService(t, work, "command", "ctx-restore-relbuf", filepath.Join(t.TempDir(), "restore.json"), nil)
+	if err := svc.loadRestoreBytes([]byte(raw)); err != nil {
+		t.Fatalf("relative .. editable buffer restore failed: %v", err)
+	}
+	b := curBuf(svc.core)
+	if b == nil || b.Name != "../outside/note.txt" || !b.Modified || b.Text != "hi\n" ||
+		len(svc.restoreSalvage.Reasons) != 0 {
+		t.Fatalf("relative .. editable buffer mismatch: buf=%+v salvage=%+v", b, svc.restoreSalvage)
+	}
+	if svc.vm.byID["view-0"] == nil {
+		t.Fatalf("relative .. editable view missing")
+	}
+}
+
 func TestRestoreOldSchemaCompatibilityAndTransactionalIsolation(t *testing.T) {
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "old.txt"), []byte("old-disk\n"), 0666); err != nil {
@@ -724,7 +755,6 @@ func TestRestoreOldSchemaCompatibilityAndTransactionalIsolation(t *testing.T) {
 	badCases["bad-json"] = `{ not json`
 	badCases["wrong-version"] = `{"schema":"trich-restore","version":2,"context_id":"ctx-restore-iso"}`
 	badCases["unknown-field"] = `{"schema":"trich-restore","version":1,"context_id":"ctx-restore-iso","kill_ring":["RESTORE-ISOLATION-TOKEN-XYZ"]}`
-	badCases["bad-buffer-path"] = `{"schema":"trich-restore","version":1,"context_id":"ctx-restore-iso","seq":0,"size":{"cols":80,"rows":24},"buffers":[{"name":"../RESTORE-ISOLATION-TOKEN-XYZ","point":0,"modified":true,"text":"x"}],"views":[],"layout":{"active_pane":"pane-0","root":{"kind":"pane","id":"pane-0"}}}`
 	badCases["control-buffer-path"] = `{"schema":"trich-restore","version":1,"context_id":"ctx-restore-iso","seq":0,"size":{"cols":80,"rows":24},"buffers":[{"name":"a\u0001b.txt","point":0,"modified":true,"text":"x"}],"views":[],"layout":{"active_pane":"pane-0","root":{"kind":"pane","id":"pane-0"}}}`
 	badCases["duplicate-buffer"] = `{"schema":"trich-restore","version":1,"context_id":"ctx-restore-iso","seq":0,"size":{"cols":80,"rows":24},"buffers":[{"name":"a.txt","point":0,"modified":true,"text":"x"},{"name":"a.txt","point":0,"modified":true,"text":"y"}],"views":[],"layout":{"active_pane":"pane-0","root":{"kind":"pane","id":"pane-0"}}}`
 	deep := &restoreLayoutNode{Kind: "pane", ID: "pane-0"}

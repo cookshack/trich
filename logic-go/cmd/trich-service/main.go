@@ -361,7 +361,6 @@ func protocolMain(args []string, defaultVersion int) int {
 			i++
 		case "--no-restore":
 			noRestore = true
-			i++
 		case "--opencode-reattach-delay":
 			if !needValue(i, args[i]) {
 				return 2
