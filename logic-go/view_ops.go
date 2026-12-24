@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 )
 
 func (s *contextService) focusedNonEditable() *serviceViewRec {
@@ -931,16 +932,17 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			map[string]any{"op": "close-buffer", "no_mutation": true})
 		return
 	}
-	if target.Kind != viewKindEditable && target.Kind != viewKindListing && target.Kind != viewKindMarkdown {
+	if target.Kind != viewKindEditable && target.Kind != viewKindListing &&
+		target.Kind != viewKindMarkdown && target.Kind != viewKindBuiltin {
 		s.respondError(id, "unsupported_view_kind",
-			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing and rendered Markdown buffers only",
+			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing, rendered Markdown and persistent built-in buffers only",
 				target.ID, target.Kind),
 			audit, map[string]any{
 				"view_id":     target.ID,
 				"kind":        target.Kind,
 				"op":          "close-buffer",
 				"editable":    false,
-				"supported":   []string{viewKindEditable, viewKindListing, viewKindMarkdown},
+				"supported":   []string{viewKindEditable, viewKindListing, viewKindMarkdown, viewKindBuiltin},
 				"no_mutation": true,
 			})
 		return
@@ -994,9 +996,9 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			delete(s.fileBaselines, buf.ID)
 		}
 	} else {
-		// Dir listing views are Trich buffers too: closing one removes its view
-		// record/indexes and detaches its watcher state without touching
-		// document buffers or the filesystem.
+		// Dir listing and persistent built-in views are Trich buffers too:
+		// closing one removes its view record/indexes (and watcher state for
+		// Dir) without touching document buffers or the filesystem.
 		closedSet[target.ID] = true
 		closedIDs = append(closedIDs, target.ID)
 		s.vm.ensureRing()
@@ -1027,6 +1029,11 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 	for mp, rec := range s.vm.byMarkdownPath {
 		if rec == nil || closedSet[rec.ID] {
 			delete(s.vm.byMarkdownPath, mp)
+		}
+	}
+	for surface, rec := range s.vm.byBuiltin {
+		if rec == nil || closedSet[rec.ID] {
+			delete(s.vm.byBuiltin, surface)
 		}
 	}
 	if target.Kind == viewKindListing {
@@ -1350,12 +1357,359 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 		fields["closed_dir"] = TruncBytes(target.Dir.Path, 200)
 	} else if target.Markdown != nil {
 		fields["closed_markdown"] = TruncBytes(target.Markdown.SourcePath, 200)
+	} else if target.Kind == viewKindBuiltin && target.Builtin != nil {
+		fields["closed_builtin"] = target.Builtin.Surface
 	}
 	if p := s.vm.activePaneState(); p != nil {
 		fields["pane"] = p.ID
 	}
 	s.respond(id, fields, audit)
 	s.publish(snap)
+}
+
+func validBuiltinSelected(v string) bool {
+	if len(v) > builtinMaxSelectedBytes || !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// handleBuiltin implements additive todo 098 persistent built-in surface lifecycle:
+// action "open"/"focus" (reuse/focus the singleton surface record, preserving
+// per-view selection and per-pane scroll; optional open_in:"split" duplicates the
+// same view into a new pane) and action "select" (bounded live-only cursor/
+// selected/line_count state update). Host-rendered content is never stored or
+// returned by this op. Requires edit role (like top/processes).
+func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
+	if s.vm == nil {
+		s.respondError(id, "event_failed", "builtin needs a view manager", audit, nil)
+		return
+	}
+	action := "open"
+	if v := jsonGet(req, "action"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "builtin action must be a string", audit,
+				map[string]any{"op": "builtin", "no_mutation": true})
+			return
+		}
+		action = v.Str
+	}
+	switch action {
+	case "open", "focus", "select":
+	default:
+		s.respondError(id, "invalid_request", "unknown builtin action (supported: open, focus, select)", audit,
+			map[string]any{"op": "builtin", "action": TruncBytes(action, 40), "no_mutation": true})
+		return
+	}
+	rawSurface := ""
+	surfacePresent := false
+	for _, key := range []string{"surface", "builtin"} {
+		v := jsonGet(req, key)
+		if v == nil || v.Kind == JSONNull {
+			continue
+		}
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "builtin surface must be a string", audit,
+				map[string]any{"op": "builtin", "no_mutation": true})
+			return
+		}
+		if surfacePresent && v.Str != rawSurface {
+			s.respondError(id, "invalid_request", "builtin surface fields disagree", audit,
+				map[string]any{"op": "builtin", "no_mutation": true})
+			return
+		}
+		rawSurface = v.Str
+		surfacePresent = true
+	}
+	if action == "open" || action == "focus" {
+		if !surfacePresent {
+			s.respondError(id, "invalid_request", "builtin open needs a surface", audit,
+				map[string]any{"op": "builtin", "no_mutation": true})
+			return
+		}
+	}
+	var spec builtinSurfaceSpec
+	var surfaceOK bool
+	if surfacePresent {
+		spec, surfaceOK = normalizeBuiltinSurface(rawSurface)
+		if !surfaceOK {
+			s.respondError(id, "invalid_request",
+				"unknown builtin surface (supported: about, options, samples, man, buffers, describe, describe-command, messages, vc)",
+				audit, map[string]any{
+					"op": "builtin", "no_mutation": true,
+					"supported": append([]string(nil), builtinSurfaceOrder...),
+				})
+			return
+		}
+	}
+	openIn := "current"
+	if action == "open" || action == "focus" {
+		if v := jsonGet(req, "open_in"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "current" && v.Str != "split") {
+				s.respondError(id, "invalid_request", "open_in must be current or split", audit,
+					map[string]any{"op": "builtin", "no_mutation": true})
+				return
+			}
+			openIn = v.Str
+		}
+	}
+	orientation := "vertical"
+	if action == "open" || action == "focus" {
+		if v := jsonGet(req, "orientation"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "vertical" && v.Str != "horizontal") {
+				s.respondError(id, "invalid_request", "orientation must be vertical or horizontal", audit,
+					map[string]any{"op": "builtin", "no_mutation": true})
+				return
+			}
+			orientation = v.Str
+		}
+	}
+	replace := false
+	if action == "open" || action == "focus" {
+		if v := jsonGet(req, "replace"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONBool {
+				s.respondError(id, "invalid_request", "replace must be a boolean", audit,
+					map[string]any{"op": "builtin", "no_mutation": true})
+				return
+			}
+			replace = v.Boolean
+		}
+		if replace && openIn == "split" {
+			s.respondError(id, "invalid_request", "replace is not valid with open_in split", audit,
+				map[string]any{"op": "builtin", "no_mutation": true})
+			return
+		}
+	}
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if action == "select" {
+		rec := s.resolveBuiltinSelectTarget(req, spec, surfacePresent)
+		if rec == nil {
+			code := "builtin_not_found"
+			msg := "no matching built-in view"
+			if surfacePresent {
+				// spec always valid here; surfacePresent implies valid surface.
+				if r := s.vm.byBuiltin[spec.Surface]; r != nil && s.vm.byID[r.ID] == r {
+					rec = r
+				}
+			}
+			if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+				if v.Kind != JSONString {
+					s.respondError(id, "invalid_request", "view must be a string", audit,
+						map[string]any{"op": "builtin", "no_mutation": true})
+					return
+				}
+				r := s.vm.byID[v.Str]
+				if r == nil {
+					code = "view_not_found"
+					msg = "unknown view: " + TruncBytes(v.Str, 80)
+				} else if r.Kind != viewKindBuiltin {
+					code = "invalid_request"
+					msg = "view is not a built-in"
+				} else {
+					rec = r
+				}
+			}
+			if rec == nil {
+				// Focused built-in fallback when no explicit target was given.
+				if !surfacePresent && !jsonFieldPresent(req, "view") && s.vm.focus != "" {
+					if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindBuiltin {
+						rec = r
+					}
+				}
+				if rec == nil {
+					s.respondError(id, code, msg, audit,
+						map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+					return
+				}
+			}
+		}
+		if rec == nil || rec.Kind != viewKindBuiltin || rec.Builtin == nil {
+			s.respondError(id, "invalid_request", "target is not a built-in view", audit,
+				map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+			return
+		}
+		next := rec.Builtin.clone()
+		changed := false
+		provided := false
+		if v := jsonGet(req, "cursor"); v != nil && v.Kind != JSONNull {
+			n, ok := jsonIntStrict(v)
+			if !ok || n < 0 || n > builtinMaxLineCount {
+				s.respondError(id, "invalid_request",
+					fmt.Sprintf("cursor must be between 0 and %d", builtinMaxLineCount), audit,
+					map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+				return
+			}
+			provided = true
+			if next.Cursor != n {
+				next.Cursor = n
+				changed = true
+			}
+		}
+		if v := jsonGet(req, "selected"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || !validBuiltinSelected(v.Str) {
+				s.respondError(id, "invalid_request", "selected must be a bounded control-free string", audit,
+					map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+				return
+			}
+			provided = true
+			if next.Selected != v.Str {
+				next.Selected = v.Str
+				changed = true
+			}
+		}
+		if v := jsonGet(req, "line_count"); v != nil && v.Kind != JSONNull {
+			n, ok := jsonIntStrict(v)
+			if !ok || n < 0 || n > builtinMaxLineCount {
+				s.respondError(id, "invalid_request",
+					fmt.Sprintf("line_count must be between 0 and %d", builtinMaxLineCount), audit,
+					map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+				return
+			}
+			provided = true
+			if next.LineCount != n {
+				next.LineCount = n
+				changed = true
+			}
+		}
+		if !provided {
+			s.respondError(id, "invalid_request", "builtin select needs cursor, selected, or line_count", audit,
+				map[string]any{"op": "builtin", "action": "select", "no_mutation": true})
+			return
+		}
+		if !changed {
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{
+				"ok": true, "action": "select", "changed": false,
+				"view_id": rec.ID, "surface": next.Surface, "builtin": next,
+				"view": s.snapView(&snap),
+			}, audit)
+			return
+		}
+		rec.Builtin = next
+		rec.contentRev++
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "action": "select", "changed": true,
+			"view_id": rec.ID, "surface": next.Surface, "builtin": next,
+			"view": s.snapView(&snap),
+		}, audit)
+		s.publish(snap)
+		return
+	}
+	// open/focus
+	rec := s.vm.byBuiltin[spec.Surface]
+	if rec != nil && s.vm.byID[rec.ID] != rec {
+		rec = nil
+	}
+	created := rec == nil
+	if created {
+		rec = s.vm.builtinView(spec.Surface)
+		if rec == nil {
+			s.respondError(id, "event_failed", "cannot create built-in view", audit, nil)
+			return
+		}
+	}
+	if rec.Builtin == nil {
+		rec.Builtin = newBuiltinViewState(spec.Surface)
+	}
+	rec.Kind = viewKindBuiltin
+	rec.Surface = spec.Surface
+	rec.Title = spec.Title
+	rec.Builtin.Surface = spec.Surface
+	rec.Builtin.Mode = builtinModeReadOnly
+	rec.Builtin.RestorePolicy = spec.RestorePolicy
+	active := s.vm.activePaneState()
+	if active == nil {
+		if created {
+			s.vm.removeBuiltinRecord(rec)
+		}
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	var paneID string
+	if openIn == "split" {
+		p, ok := s.vm.splitPane(active.ID, orientation, rec.ID, s.core)
+		if !ok || p == nil {
+			if created {
+				s.vm.removeBuiltinRecord(rec)
+			}
+			s.respondError(id, "event_failed", "cannot split pane", audit, nil)
+			return
+		}
+		paneID = p.ID
+	} else if replace {
+		if !s.vm.activateView(s.core, active, rec.ID, true) {
+			if created {
+				s.vm.removeBuiltinRecord(rec)
+			}
+			s.respondError(id, "event_failed", "cannot activate built-in view", audit, nil)
+			return
+		}
+		paneID = active.ID
+	} else {
+		p := s.vm.paneShowingView(rec.ID)
+		if p == nil {
+			if len(s.vm.tabs) == 0 && s.vm.activeTab < 0 && active.View == "" {
+				// First view in an empty 0-tab area opens a normal area tab
+				// (matching open-file/top) so tab lifecycle works for built-ins.
+				if np := s.vm.appendViewAsTab(s.core, rec.ID, true); np != nil {
+					p = np
+				}
+			}
+			if p == nil {
+				p = active
+			}
+		}
+		if p == nil || !s.vm.activateView(s.core, p, rec.ID, true) {
+			if created {
+				s.vm.removeBuiltinRecord(rec)
+			}
+			s.respondError(id, "event_failed", "cannot focus built-in view", audit, nil)
+			return
+		}
+		paneID = p.ID
+	}
+	rec.contentRev++
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok":             true,
+		"action":         action,
+		"surface":        spec.Surface,
+		"kind":           viewKindBuiltin,
+		"title":          spec.Title,
+		"mode":           builtinModeReadOnly,
+		"restore_policy": spec.RestorePolicy,
+		"view_id":        rec.ID,
+		"created":        created,
+		"reused":         !created,
+		"focus":          s.vm.focus,
+		"pane":           paneID,
+		"builtin":        rec.Builtin.clone(),
+		"view":           s.snapView(&snap),
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+// resolveBuiltinSelectTarget resolves an explicit surface/builtin target (or a
+// view ID when handled by caller); it returns nil when not resolvable here.
+func (s *contextService) resolveBuiltinSelectTarget(req *JsonVal, spec builtinSurfaceSpec, surfacePresent bool) *serviceViewRec {
+	if surfacePresent {
+		if rec := s.vm.byBuiltin[spec.Surface]; rec != nil && s.vm.byID[rec.ID] == rec {
+			return rec
+		}
+		return nil
+	}
+	return nil
 }
 
 // handleBury hides/demotes the focused view to the bottom of the shared MRU
@@ -1856,13 +2210,21 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 		paneRows = vp.Rows
 	}
 	if rec := s.vm.byID[p.View]; rec != nil {
-		lines := s.vm.viewLineCount(s.core, rec)
-		maxScroll := lines - paneRows
-		if maxScroll < 0 {
-			maxScroll = 0
-		}
-		if y > maxScroll {
-			y = maxScroll
+		if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
+			// Host-rendered built-in content length is not known to the service;
+			// preserve per-pane scroll (bounded) so split panes stay independent.
+			if y > builtinMaxScroll {
+				y = builtinMaxScroll
+			}
+		} else {
+			lines := s.vm.viewLineCount(s.core, rec)
+			maxScroll := lines - paneRows
+			if maxScroll < 0 {
+				maxScroll = 0
+			}
+			if y > maxScroll {
+				y = maxScroll
+			}
 		}
 	} else {
 		y = 0

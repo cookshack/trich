@@ -26,7 +26,115 @@ const (
 	viewKindProcesses = "processes"
 	// viewKindMarkdown is the additive non-editable rendered markdown surface.
 	viewKindMarkdown = "markdown"
+	// viewKindBuiltin is the additive non-editable, service-owned persistent
+	// host-rendered built-in surface (todo 098): About, Options, Samples, Man,
+	// Buffers, Describe, Describe Command, Messages, VC.
+	viewKindBuiltin = "builtin"
 )
+
+// Persistent built-in surface metadata (todo 098). The service owns identity/
+// layout/ring/scroll/selection policy and restore identity only; host-rendered
+// content (About/Options/Man/VC/Messages/etc.) stays host-side per record.
+const (
+	builtinSurfaceAbout           = "about"
+	builtinSurfaceOptions         = "options"
+	builtinSurfaceSamples         = "samples"
+	builtinSurfaceMan             = "man"
+	builtinSurfaceBuffers         = "buffers"
+	builtinSurfaceDescribe        = "describe"
+	builtinSurfaceDescribeCommand = "describe-command"
+	builtinSurfaceMessages        = "messages"
+	builtinSurfaceVC              = "vc"
+
+	builtinModeReadOnly = "read-only"
+
+	// Restore policy: identity survives restore with canonical view identity/
+	// layout/ring/scroll; content is never persisted on the service side and
+	// host content is rebuilt (identity) or restored cleared (cleared, for
+	// transient Man/Messages/VC content).
+	builtinRestoreIdentity = "identity"
+	builtinRestoreCleared  = "cleared"
+
+	builtinMaxLineCount     = 1000000
+	builtinMaxScroll        = 1000000
+	builtinMaxSelectedBytes = 128
+)
+
+type builtinSurfaceSpec struct {
+	Surface       string
+	Title         string
+	RestorePolicy string
+}
+
+var builtinSurfaceOrder = []string{
+	builtinSurfaceAbout,
+	builtinSurfaceOptions,
+	builtinSurfaceSamples,
+	builtinSurfaceMan,
+	builtinSurfaceBuffers,
+	builtinSurfaceDescribe,
+	builtinSurfaceDescribeCommand,
+	builtinSurfaceMessages,
+	builtinSurfaceVC,
+}
+
+var builtinSurfaceSpecs = map[string]builtinSurfaceSpec{
+	builtinSurfaceAbout:           {Surface: builtinSurfaceAbout, Title: "About", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceOptions:         {Surface: builtinSurfaceOptions, Title: "Options", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceSamples:         {Surface: builtinSurfaceSamples, Title: "Samples", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceMan:             {Surface: builtinSurfaceMan, Title: "Man", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceBuffers:         {Surface: builtinSurfaceBuffers, Title: "Buffers", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceDescribe:        {Surface: builtinSurfaceDescribe, Title: "Describe Buffer", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceDescribeCommand: {Surface: builtinSurfaceDescribeCommand, Title: "Describe Cmd", RestorePolicy: builtinRestoreIdentity},
+	builtinSurfaceMessages:        {Surface: builtinSurfaceMessages, Title: "Messages", RestorePolicy: builtinRestoreCleared},
+	builtinSurfaceVC:              {Surface: builtinSurfaceVC, Title: "VC", RestorePolicy: builtinRestoreCleared},
+}
+
+// normalizeBuiltinSurface accepts the canonical built-in surface tokens plus
+// the two host-style aliases for Describe Buffer / Describe Command.
+func normalizeBuiltinSurface(raw string) (builtinSurfaceSpec, bool) {
+	surface := raw
+	switch raw {
+	case "describe-buffer":
+		surface = builtinSurfaceDescribe
+	case "describe-cmd":
+		surface = builtinSurfaceDescribeCommand
+	}
+	spec, ok := builtinSurfaceSpecs[surface]
+	return spec, ok
+}
+
+// builtinViewState is the bounded service-side metadata for one persistent
+// built-in view record. It never stores host-rendered content, paths, env, or
+// secrets; selection/cursor/line_count are live-only and never persisted.
+type builtinViewState struct {
+	Surface       string `json:"surface"`
+	Mode          string `json:"mode"`
+	RestorePolicy string `json:"restore_policy"`
+	Cursor        int    `json:"cursor"`
+	Selected      string `json:"selected,omitempty"`
+	LineCount     int    `json:"line_count,omitempty"`
+}
+
+func newBuiltinViewState(surface string) *builtinViewState {
+	spec, ok := normalizeBuiltinSurface(surface)
+	if !ok {
+		return nil
+	}
+	return &builtinViewState{
+		Surface:       spec.Surface,
+		Mode:          builtinModeReadOnly,
+		RestorePolicy: spec.RestorePolicy,
+	}
+}
+
+func (b *builtinViewState) clone() *builtinViewState {
+	if b == nil {
+		return nil
+	}
+	c := *b
+	return &c
+}
 
 // processesPayloadForState is implemented in processes.go; kept here as a
 // compile-time guard that the surface kind constant is shared.
@@ -198,6 +306,7 @@ type SurfaceView struct {
 	Output          *shellViewState    `json:"output,omitempty"`
 	Processes       *processesPayload  `json:"processes,omitempty"`
 	Markdown        map[string]any     `json:"markdown,omitempty"`
+	Builtin         *builtinViewState  `json:"builtin,omitempty"`
 }
 
 type domainContext struct {
@@ -269,6 +378,7 @@ type serviceViewRec struct {
 	Output    *shellViewState
 	Processes *processesState
 	Markdown  *markdownState
+	Builtin   *builtinViewState
 	// contentRev is a monotonic per-view content generation (>=1) used by
 	// view_schema 2 windows; contentGen tracks the buffer textGen last
 	// observed for editable views (0 = not yet synced, so newly created/
@@ -336,6 +446,7 @@ type viewManager struct {
 	byBufferID       map[int]*serviceViewRec
 	byDirPath        map[string]*serviceViewRec
 	byMarkdownPath   map[string]*serviceViewRec
+	byBuiltin        map[string]*serviceViewRec
 	// root/activePane/focus mirror the active area tab (or a blank 0-tab
 	// layout before the first view is opened). tabs owns the area tab list.
 	root           *treeNode
@@ -363,6 +474,7 @@ func newViewManager() *viewManager {
 		byBufferID:       make(map[int]*serviceViewRec),
 		byDirPath:        make(map[string]*serviceViewRec),
 		byMarkdownPath:   make(map[string]*serviceViewRec),
+		byBuiltin:        make(map[string]*serviceViewRec),
 		root:             &treeNode{Pane: p},
 		activePane:       p.ID,
 		activeTab:        -1,
@@ -813,6 +925,52 @@ func (vm *viewManager) newView(kind, surface, title string) *serviceViewRec {
 	vm.byID[rec.ID] = rec
 	vm.ringMoveFront(rec.ID)
 	return rec
+}
+
+// builtinView returns the single persistent record for a built-in surface,
+// reusing an existing restored/focused/detached record instead of duplicating.
+func (vm *viewManager) builtinView(surface string) *serviceViewRec {
+	if vm == nil {
+		return nil
+	}
+	spec, ok := normalizeBuiltinSurface(surface)
+	if !ok {
+		return nil
+	}
+	vm.ensureRing()
+	if rec := vm.byBuiltin[spec.Surface]; rec != nil && vm.byID[rec.ID] == rec {
+		return rec
+	}
+	if vm.byBuiltin == nil {
+		vm.byBuiltin = make(map[string]*serviceViewRec)
+	}
+	rec := vm.newView(viewKindBuiltin, spec.Surface, spec.Title)
+	rec.Builtin = newBuiltinViewState(spec.Surface)
+	vm.byBuiltin[spec.Surface] = rec
+	return rec
+}
+
+// removeBuiltinRecord drops one built-in view record from every index/ring
+// slot (used for rollback on failed creation and close-buffer teardown).
+func (vm *viewManager) removeBuiltinRecord(rec *serviceViewRec) {
+	if vm == nil || rec == nil {
+		return
+	}
+	kept := vm.views[:0]
+	for _, r := range vm.views {
+		if r == nil || r.ID == rec.ID {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	vm.views = kept
+	delete(vm.byID, rec.ID)
+	for surface, r := range vm.byBuiltin {
+		if r == nil || r.ID == rec.ID {
+			delete(vm.byBuiltin, surface)
+		}
+	}
+	vm.ringRemove(rec.ID)
 }
 
 func (vm *viewManager) pushHistory(p *paneState, viewID string) {
@@ -1702,6 +1860,11 @@ func (vm *viewManager) viewLineCountForCols(core *SliceCore, rec *serviceViewRec
 			return len(rec.Markdown.renderedFor(cols).Lines)
 		}
 		return 0
+	case viewKindBuiltin:
+		if rec.Builtin != nil && rec.Builtin.LineCount > 0 {
+			return rec.Builtin.LineCount
+		}
+		return 1
 	}
 	return 1
 }
@@ -2491,6 +2654,24 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.ContentRevision = 0
 				sv.Cursor = cur
 				sv.Selection = sel
+			}
+		case viewKindBuiltin:
+			// Host-rendered persistent built-in: service exposes only safe
+			// identity/mode/restore/selection metadata and never content.
+			sv.Title = rec.Title
+			sv.Editable = false
+			sv.Lines = nil
+			sv.ContentRevision = rec.contentRev
+			if rec.Builtin != nil {
+				b := rec.Builtin.clone()
+				sv.Builtin = b
+				sv.LineCount = b.LineCount
+			} else {
+				sv.Builtin = &builtinViewState{
+					Surface:       rec.Surface,
+					Mode:          builtinModeReadOnly,
+					RestorePolicy: builtinRestoreIdentity,
+				}
 			}
 		}
 		out = append(out, sv)

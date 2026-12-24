@@ -241,6 +241,15 @@ type restoreMarkdown struct {
 	SourcePath string `json:"source_path"`
 }
 
+// restoreBuiltin persists only safe built-in view identity/mode/policy
+// metadata (todo 098). Host-rendered content, paths, targets, secrets, and
+// live selection/cursor/line_count are never encoded.
+type restoreBuiltin struct {
+	Surface       string `json:"surface"`
+	Mode          string `json:"mode,omitempty"`
+	RestorePolicy string `json:"restore_policy,omitempty"`
+}
+
 type restoreView struct {
 	ID        string            `json:"id"`
 	Kind      string            `json:"kind"`
@@ -251,10 +260,13 @@ type restoreView struct {
 	Listing   *restoreListing   `json:"listing,omitempty"`
 	Processes *restoreProcesses `json:"processes,omitempty"`
 	Markdown  *restoreMarkdown  `json:"markdown,omitempty"`
-	// Presence markers distinguish absent from `null` for `processes`
-	// validation on non-processes views.
+	Builtin   *restoreBuiltin   `json:"builtin,omitempty"`
+	// Presence markers distinguish absent from `null` for `processes` and
+	// `builtin` validation on non-matching views.
 	processesPresent bool
 	processesNull    bool
+	builtinPresent   bool
+	builtinNull      bool
 }
 
 func (rv *restoreView) UnmarshalJSON(data []byte) error {
@@ -273,6 +285,17 @@ func (rv *restoreView) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("invalid restore processes field")
 		}
 	}
+	builtinPresent := false
+	builtinNull := false
+	if v, ok := raw["builtin"]; ok {
+		builtinPresent = true
+		trim := bytes.TrimSpace(v)
+		if bytes.Equal(trim, []byte("null")) {
+			builtinNull = true
+		} else if len(trim) == 0 || trim[0] != '{' {
+			return fmt.Errorf("invalid restore builtin field")
+		}
+	}
 	type alias restoreView
 	var a alias
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -283,6 +306,8 @@ func (rv *restoreView) UnmarshalJSON(data []byte) error {
 	*rv = restoreView(a)
 	rv.processesPresent = present
 	rv.processesNull = null
+	rv.builtinPresent = builtinPresent
+	rv.builtinNull = builtinNull
 	return nil
 }
 
@@ -445,7 +470,7 @@ func (r *restoreSalvageReport) note(action, detail, reason string) {
 func restoreSafeViewKind(kind string) string {
 	switch kind {
 	case viewKindEditable, viewKindExternal, viewKindOutput, viewKindListing,
-		viewKindProcesses, viewKindMarkdown:
+		viewKindProcesses, viewKindMarkdown, viewKindBuiltin:
 		return kind
 	}
 	return "unknown"
@@ -821,6 +846,24 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					}
 					rv.Surface = viewKindMarkdown
 					rv.Markdown = &restoreMarkdown{SourcePath: path}
+				}
+			case viewKindBuiltin:
+				spec, ok := normalizeBuiltinSurface(rec.Surface)
+				if rec.Builtin != nil {
+					if s2, ok2 := normalizeBuiltinSurface(rec.Builtin.Surface); ok2 {
+						spec, ok = s2, true
+					}
+				}
+				if !ok {
+					continue
+				}
+				rv.Kind = viewKindBuiltin
+				rv.Surface = spec.Surface
+				rv.Title = spec.Title
+				rv.Builtin = &restoreBuiltin{
+					Surface:       spec.Surface,
+					Mode:          builtinModeReadOnly,
+					RestorePolicy: spec.RestorePolicy,
 				}
 			}
 			rf.Views = append(rf.Views, rv)
@@ -2499,6 +2542,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.vm.byBufferID = make(map[int]*serviceViewRec)
 	s.vm.byDirPath = make(map[string]*serviceViewRec)
 	s.vm.byMarkdownPath = make(map[string]*serviceViewRec)
+	s.vm.byBuiltin = make(map[string]*serviceViewRec)
 	s.vm.nextView = 0
 	s.vm.nextPane = 0
 	s.vm.nextTab = 0
@@ -2610,6 +2654,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	seenBuffers := make(map[int]bool)
 	seenSessions := make(map[string]bool)
 	seenProcesses := false
+	seenBuiltins := make(map[string]bool)
 	for _, rv := range rf.Views {
 		n, ok := parseViewIDNum(rv.ID)
 		if !ok {
@@ -2646,6 +2691,20 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		if rv.Kind != viewKindMarkdown && rv.Markdown != nil {
 			skipView("invalid_markdown_field")
 			continue
+		}
+		if rv.Kind != viewKindBuiltin && rv.builtinPresent {
+			skipView("invalid_builtin_field")
+			continue
+		}
+		if rv.Kind == viewKindBuiltin {
+			if rv.builtinNull || rv.Builtin == nil {
+				skipView("malformed_builtin_view")
+				continue
+			}
+			if rv.Buffer != "" || rv.External != nil || rv.Listing != nil || rv.Processes != nil || rv.Markdown != nil {
+				skipView("malformed_builtin_view")
+				continue
+			}
 		}
 		switch rv.Kind {
 		case viewKindEditable:
@@ -3129,6 +3188,57 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			rec.Markdown = st
 			rec.Title = "Rich: " + st.Name
 			s.vm.byMarkdownPath[norm] = rec
+		case viewKindBuiltin:
+			b := rv.Builtin
+			if b == nil {
+				skipView("malformed_builtin_view")
+				continue
+			}
+			if !validRestoreText(b.Surface, 128) || !validRestoreText(b.Mode, 64) ||
+				!validRestoreText(b.RestorePolicy, 64) {
+				skipView("invalid_builtin_fields")
+				continue
+			}
+			surfaceRaw := b.Surface
+			if surfaceRaw == "" {
+				surfaceRaw = rec.Surface
+			}
+			spec, sok := normalizeBuiltinSurface(surfaceRaw)
+			if !sok {
+				skipView("invalid_builtin_surface")
+				continue
+			}
+			if rec.Surface != "" && rec.Surface != spec.Surface {
+				if _, aliasOK := normalizeBuiltinSurface(rec.Surface); !aliasOK {
+					skipView("invalid_builtin_surface")
+					continue
+				}
+				rec.Surface = spec.Surface
+				repairViewField("builtin_surface_default")
+			}
+			if b.Surface != "" && b.Surface != spec.Surface && b.Surface != surfaceRaw {
+				skipView("invalid_builtin_surface")
+				continue
+			}
+			if seenBuiltins[spec.Surface] {
+				skipView("duplicate_builtin_view")
+				continue
+			}
+			if b.Mode != "" && b.Mode != builtinModeReadOnly {
+				repairViewField("builtin_mode_default")
+			}
+			if b.RestorePolicy != "" && b.RestorePolicy != spec.RestorePolicy {
+				repairViewField("builtin_restore_policy_default")
+			}
+			if rec.Title != spec.Title {
+				rec.Title = spec.Title
+				repairViewField("builtin_title_default")
+			}
+			rec.Kind = viewKindBuiltin
+			rec.Surface = spec.Surface
+			rec.Builtin = newBuiltinViewState(spec.Surface)
+			seenBuiltins[spec.Surface] = true
+			s.vm.byBuiltin[spec.Surface] = rec
 		default:
 			skipView("invalid_view_kind")
 			continue
@@ -3399,10 +3509,16 @@ func (s *contextService) clampRestoredPaneScroll() {
 		}
 		maxScroll := 0
 		if rec := s.vm.byID[p.View]; rec != nil {
-			// Processes views have no rows until the restored sampler applies
-			// its first sample; afterRestoreProcesses clamps saved pane scroll
-			// against the fresh filtered row count once that sample arrives.
+			// Processes and host-rendered built-ins have no deterministic row
+			// count until the restored sampler/host renderer applies fresh
+			// state; clamp built-in scroll to the bounded safety cap and keep it.
 			if rec.Kind == viewKindProcesses {
+				continue
+			}
+			if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
+				if p.ScrollY > builtinMaxScroll {
+					p.ScrollY = builtinMaxScroll
+				}
 				continue
 			}
 			maxScroll = s.vm.viewLineCountForCols(s.core, rec, cols) - rows

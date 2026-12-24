@@ -36,7 +36,7 @@ var serviceCapabilities = []string{
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
 	"region-edit", "kill-ring", "shell-error", "workspace-search",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
-	"symbol-navigation",
+	"symbol-navigation", "builtin-buffers",
 }
 
 const (
@@ -86,7 +86,7 @@ func opAllowsRole(role, op string) bool {
 		"shell-error", "workspace-search", "workspace-search-cancel", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
-		"markdown", "markdown-link":
+		"markdown", "markdown-link", "builtin":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -1424,10 +1424,16 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	windowed, viewOnly, procRequested, capCode, capErr := parseHelloViewCapabilities(req)
 	procActionsRequested := helloRequestsProcessActions(req)
 	mdRequested := false
+	builtinRequested := false
 	if cv := jsonGet(req, "capabilities"); cv != nil && cv.Kind == JSONArray {
 		for _, it := range cv.Items {
-			if it != nil && it.Kind == JSONString && it.Str == "markdown" {
-				mdRequested = true
+			if it != nil && it.Kind == JSONString {
+				switch it.Str {
+				case "markdown":
+					mdRequested = true
+				case "builtin-buffers":
+					builtinRequested = true
+				}
 			}
 		}
 	}
@@ -1479,6 +1485,9 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	if procActionsRequested && actionsGranted {
 		negotiated = append(negotiated, processActionsCapability)
 	}
+	if builtinRequested {
+		negotiated = append(negotiated, "builtin-buffers")
+	}
 	schema := 1
 	if windowed {
 		schema = 2
@@ -1491,6 +1500,11 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		caps = append(caps, "code-containers")
 	}
 	surfaceKinds := []string{viewKindEditable, viewKindExternal, viewKindListing, viewKindOutput}
+	if builtinRequested {
+		// Appended before markdown/processes so processes stays last for
+		// legacy capability negotiation compatibility.
+		surfaceKinds = append(surfaceKinds, viewKindBuiltin)
+	}
 	if !procRequested || mdRequested {
 		surfaceKinds = append(surfaceKinds, viewKindMarkdown)
 	}
@@ -1690,7 +1704,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "markdown", "markdown-link":
+		"top", "processes", "markdown", "markdown-link", "builtin":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -1872,6 +1886,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleTop(req, id, audit)
 	case "processes":
 		s.handleProcessesOp(req, id, audit)
+	case "builtin":
+		s.handleBuiltin(req, id, audit)
 	case "samples-open":
 		s.handleSamplesOpen(req, id, audit)
 	case "goto-home":
