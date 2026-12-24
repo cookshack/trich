@@ -17,6 +17,8 @@ EM_DIR="$TMP/tabemph"
 EM_WORK="$EM_DIR/work"
 EM_FIXTURE="$EM_DIR/empty.events.jsonl"
 mkdir -p "$EM_DIR" "$EM_WORK"
+printf 'alpha\n' >"$EM_WORK/aa"
+printf 'beta\n' >"$EM_WORK/bb"
 printf 'alpha\n' >"$EM_WORK/a.txt"
 printf 'beta\n' >"$EM_WORK/b.txt"
 printf '{"type":"server.connected","data":{}}\n' >"$EM_FIXTURE"
@@ -150,12 +152,12 @@ run_mode() {
   em_geom_steps="$em_mode_dir/steps-geom"
   mkdir -p "$em_mode_dir" "$em_steps" "$em_geom_steps"
 
-  # Visual run: Dir + a.txt + b.txt area tabs (Dir entry cells=6, a/b=7
-  # after bracket removal), then select Dir (step 4) and b (step 5).
+  # Visual run: Dir + aa + bb area tabs (Dir entry width=dirCells+2,
+  # aa/bb=4 after bracket removal), then select Dir (step 4) and b (step 5).
   cat >"$em_mode_dir/visual.txt" <<'SCRIPT'
 open-dir .
-open-file a.txt 1 1
-open-file b.txt 1 1
+open-file aa 1 1
+open-file bb 1 1
 click-tab 0
 click-tab 2
 SCRIPT
@@ -235,14 +237,14 @@ function regionStats(im, off0, off1) {
   return { active, inactive, bg, other, area: Math.max(0, x1 - x0) * Math.max(0, Math.min(im.h, y1) - y0) }
 }
 
-// Entry cell offsets: Dir title cells=4 -> width 6 (title cells 1..4,
-// padding 0/5); a.txt/b.txt title cells=5 -> width 7 (title cells 1..5,
-// padding 0/6). Tab order after steps 1-3: Dir, a.txt, b.txt.
+// Entry cell offsets: Dir title cells=work.length+3 -> width dirCells+2
+// (padding 0/dirCells+1); aa/bb title cells=2 -> width 4 (padding 0/3).
+// Tab order after steps 1-3: Dir, aa, bb.
 const dirW = dirCells + 2
 const tabs = [
   { name: 'Dir', start: 0, titleCells: dirCells, width: dirW },
-  { name: 'a.txt', start: dirW, titleCells: 5, width: 7 },
-  { name: 'b.txt', start: dirW + 7, titleCells: 5, width: 7 },
+  { name: 'aa', start: dirW, titleCells: 2, width: 4 },
+  { name: 'bb', start: dirW + 4, titleCells: 2, width: 4 },
 ]
 
 function checkStep(stepNum, activeIdx) {
@@ -304,27 +306,27 @@ function at(startOffset, relCell) {
   const by = top + lineH / 2
   return (bx / scale).toFixed(3) + ' ' + (by / scale).toFixed(3)
 }
-// Initial tabs: Dir(0,w=dirCells+2), a(dirW,w7), b(dirW+7,w7).
+// Initial tabs: Dir(0,w=dirCells+2), aa(dirW,w4), bb(dirW+4,w4).
 const dirCells = work.length + 3
 const dirW = dirCells + 2
-const aStart = dirW, bStart = dirW + 7
+const aStart = dirW, bStart = dirW + 4
 const lines = {
-  bTitle: at(bStart, 3),
-  bClose: at(bStart, 6),
-  aTitle: at(aStart, 3),
+  bTitle: at(bStart, 1),
+  bClose: at(bStart, 3),
+  aTitle: at(aStart, 1),
   dirTrailing: at(0, dirCells + 1),
   dirTitle: at(0, 2),
   dirClose: at(0, dirCells + 1),
-  // After Dir closes only a.txt remains at entry offset 0 (w7).
-  soloATitle: at(0, 3),
-  soloAClose: at(0, 6),
+  // After Dir closes only aa remains at entry offset 0 (w4).
+  soloATitle: at(0, 1),
+  soloAClose: at(0, 3),
 }
 fs.writeFileSync(dir + '/coords.txt', Object.entries(lines).map(([ k, v ]) => k + ' ' + v + '\n').join(''))
 const coords = Object.fromEntries(Object.entries(lines))
 const script = [
   'open-dir .',
-  'open-file a.txt 1 1',
-  'open-file b.txt 1 1',
+  'open-file aa 1 1',
+  'open-file bb 1 1',
   'click-at ' + coords.bTitle,
   'click-at ' + coords.bClose,
   'click-at ' + coords.aTitle,
@@ -402,7 +404,7 @@ one(st(9).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 activ
 none(st(10).reqs, /./, 'active solo a title click must not send a request')
 // Step 11: click remaining active a trailing cell -> closes last tab, bar hides.
 one(st(11).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'last active close cell request')
-one(st(11).bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'last close hidden bar')
+one(st(11).bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'last close hidden bar keeps live world')
 console.log('  152 ' + mode + ': active title no-op / trailing close / inactive select / last close geometry PASS')
 NODE
 
