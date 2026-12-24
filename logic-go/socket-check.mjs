@@ -496,7 +496,14 @@ async function testAuthAndRoles(tempRoot) {
 }
 
 async function testMultiClientConflictAndSlow(tempRoot) {
-  const ctx = await startContext(tempRoot, 'multi')
+  // Disable the live watchers for this synthetic fixture: the startup Dir view
+  // legitimately publishes an async dir-watch seq bump after save changes
+  // a.txt on disk, which would race the bulk apply loop's strict seq checks.
+  // Watcher behavior is covered by the dedicated dir/file-watch stages.
+  const ctx = await startContext(tempRoot, 'multi', [
+    '--dir-watch-interval', '0',
+    '--file-watch-interval', '0',
+  ])
   const clients = []
 
   try {
