@@ -1109,3 +1109,242 @@ func TestVCShowCommitPatchHunksCapsBoundariesAndErrors(t *testing.T) {
 		t.Fatalf("vc show mutated seq/events: seq=%d events=%d", svc.seq, ioc.eventCount()-eventsBefore)
 	}
 }
+
+func TestVCLogFormatsAllCommitsSearchRangeShowAndNoLeak(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	work := t.TempDir()
+	vcGitRun(t, work, "init", "-q", "-b", "main")
+	vcGitRun(t, work, "config", "user.name", "VC Test")
+	vcGitRun(t, work, "config", "user.email", "vc@example.test")
+	vcWrite(t, work, "f.txt", "base line\n")
+	vcGitRun(t, work, "add", "f.txt")
+	vcGitRun(t, work, "commit", "-q", "-m", "commit 01")
+	const pickaxeTerm = "PICKAXE_SECRET_TERM_7a2f"
+	for i := 2; i <= 30; i++ {
+		body := fmt.Sprintf("line %02d\n", i)
+		if i >= 12 {
+			body += "PICKAXE_SECRET_TERM_7a2f\n"
+		}
+		if i == 12 {
+			vcWrite(t, work, "f.txt", body)
+			vcGitRun(t, work, "commit", "-q", "-am", "commit 12 SECRET_LOG_SUBJECT",
+				"-m", "body one SECRET_BODY_TOKEN\nbody two second line")
+			continue
+		}
+		vcWrite(t, work, "f.txt", body)
+		vcGitRun(t, work, "commit", "-q", "-am", fmt.Sprintf("commit %02d", i))
+	}
+	vcGitRun(t, work, "remote", "add", "origin", "https://user:SECRET_REMOTE_TERM@example.com/repo.git")
+	svc, ioc := newShellTestService(t, work, "edit")
+	before := svc.seq
+	eventsBefore := ioc.eventCount()
+
+	full := vcRead(t, svc, ioc, map[string]any{"id": "log-full", "op": "vc", "action": "log"})
+	if full["ok"] != true || full["action"] != "log" || full["format"] != "full" ||
+		full["limit"].(float64) != 0 || full["commit_count"].(float64) != 30 ||
+		full["truncated"] != false || full["search"] != false || full["range"] != "" {
+		t.Fatalf("full log default mismatch: %v", full)
+	}
+	commits := vcMapList(t, full, "commits")
+	if len(commits) != 30 || commits[0]["subject"] != "commit 30" ||
+		commits[29]["subject"] != "commit 01" ||
+		commits[0]["hash"] == "" || len(fmt.Sprint(commits[0]["full_hash"])) < 12 ||
+		commits[0]["author"] != "VC Test" || commits[0]["date"] == "" ||
+		fmt.Sprint(commits[0]["refs"]) == "" {
+		t.Fatalf("full commits mismatch: %v", len(commits))
+	}
+	body12 := commits[30-12]["body_lines"]
+	bodyRaw, _ := json.Marshal(body12)
+	if !strings.Contains(string(bodyRaw), "body one SECRET_BODY_TOKEN") ||
+		!strings.Contains(string(bodyRaw), "body two second line") {
+		t.Fatalf("multiline body lines missing: %s", bodyRaw)
+	}
+	logLines := vcMapList(t, full, "log_lines")
+	lines := vcLines(t, full)
+	if len(logLines) != len(lines) || int(full["log_line_count"].(float64)) != len(lines) ||
+		full["line_count"].(float64) != float64(len(lines)) {
+		t.Fatalf("log_lines/line_count mismatch: log_lines=%d lines=%d", len(logLines), len(lines))
+	}
+	kinds := map[string]int{}
+	commitsSeen := map[int]bool{}
+	for i, ll := range logLines {
+		kinds[fmt.Sprint(ll["kind"])]++
+		ci := int(ll["commit"].(float64))
+		if ci >= 0 && ci < 30 {
+			commitsSeen[ci] = true
+		}
+		if fmt.Sprint(ll["text"]) != lines[i] {
+			t.Fatalf("log line text mismatch at %d", i)
+		}
+	}
+	if kinds["commit-hash"] != 30 || kinds["author"] != 30 || kinds["date"] != 30 ||
+		kinds["subject"] != 30 || kinds["body"] < 2 || kinds["refs"] < 1 || len(commitsSeen) != 30 {
+		t.Fatalf("full log kinds/commit map mismatch: %v seen=%d", kinds, len(commitsSeen))
+	}
+	if !strings.HasPrefix(lines[0], "commit ") || !strings.HasPrefix(lines[1], "Author: ") &&
+		!strings.HasPrefix(lines[1], "Refs: ") {
+		t.Fatalf("full log prefix mismatch: %q %q", lines[0], lines[1])
+	}
+
+	one := vcRead(t, svc, ioc, map[string]any{"id": "log-one", "op": "vc", "action": "log", "format": "one-line"})
+	oneLines := vcMapList(t, one, "log_lines")
+	oneTexts := vcLines(t, one)
+	if one["ok"] != true || one["format"] != "one-line" || one["commit_count"].(float64) != 30 ||
+		len(oneLines) != 30 || len(oneTexts) != 30 || one["truncated"] != false {
+		t.Fatalf("one-line log mismatch: %v", one)
+	}
+	for i, ll := range oneLines {
+		want := fmt.Sprintf("commit %02d", 30-i)
+		if i == 18 {
+			want = "commit 12 SECRET_LOG_SUBJECT"
+		}
+		if fmt.Sprint(ll["kind"]) != "oneline" || int(ll["commit"].(float64)) != i ||
+			!strings.HasSuffix(oneTexts[i], want) {
+			t.Fatalf("one-line row %d mismatch: %v %q", i, ll, oneTexts[i])
+		}
+	}
+	oneCommits := vcMapList(t, one, "commits")
+	if oneCommits[0]["hash"] == "" || oneCommits[0]["full_hash"] == "" ||
+		oneCommits[0]["subject"] != "commit 30" {
+		t.Fatalf("one-line commit fields mismatch: %v", oneCommits[0])
+	}
+
+	limited := vcRead(t, svc, ioc, map[string]any{"id": "log-limit", "op": "vc", "action": "log", "limit": 7})
+	limitedLines := vcLines(t, limited)
+	if limited["ok"] != true || limited["limit"].(float64) != 7 ||
+		limited["commit_count"].(float64) != 7 || limited["truncated"] != true ||
+		len(vcMapList(t, limited, "commits")) != 7 || len(vcMapList(t, limited, "log_lines")) < 8 ||
+		!strings.Contains(limitedLines[len(limitedLines)-1], "truncated") {
+		t.Fatalf("explicit limit mismatch: %v", limited)
+	}
+
+	search := vcRead(t, svc, ioc, map[string]any{"id": "log-search", "op": "vc", "action": "log", "search": pickaxeTerm})
+	if search["ok"] != true || search["search"] != true || search["commit_count"].(float64) != 1 ||
+		search["format"] != "full" || vcMapList(t, search, "commits")[0]["subject"] != "commit 12 SECRET_LOG_SUBJECT" ||
+		search["truncated"] != false {
+		t.Fatalf("search full log mismatch: %v", search)
+	}
+	searchOne := vcRead(t, svc, ioc, map[string]any{"id": "log-search-one", "op": "vc", "action": "log",
+		"format": "one-line", "search": pickaxeTerm})
+	if searchOne["ok"] != true || searchOne["search"] != true || searchOne["format"] != "one-line" ||
+		searchOne["commit_count"].(float64) != 1 || len(vcMapList(t, searchOne, "log_lines")) != 1 {
+		t.Fatalf("search one-line log mismatch: %v", searchOne)
+	}
+	noHit := vcRead(t, svc, ioc, map[string]any{"id": "log-nohit", "op": "vc", "action": "log", "search": "NO_SUCH_TERM_ZZZ_9b1"})
+	if noHit["ok"] != true || noHit["search"] != true || noHit["commit_count"].(float64) != 0 ||
+		noHit["empty"] != true || len(vcMapList(t, noHit, "log_lines")) != 0 {
+		t.Fatalf("search no-hit mismatch: %v", noHit)
+	}
+
+	rangeLog := vcRead(t, svc, ioc, map[string]any{"id": "log-range", "op": "vc", "action": "log",
+		"range": "HEAD~5..HEAD", "format": "one-line"})
+	rangeCommits := vcMapList(t, rangeLog, "commits")
+	if rangeLog["ok"] != true || fmt.Sprint(rangeLog["range"]) != "HEAD~5..HEAD" ||
+		rangeLog["commit_count"].(float64) != 5 || len(rangeCommits) != 5 ||
+		rangeCommits[0]["subject"] != "commit 30" || rangeCommits[4]["subject"] != "commit 26" {
+		t.Fatalf("range log mismatch: %v", rangeLog)
+	}
+
+	// Show patch opens read-only from one-line full_hash.
+	oneFirst := oneCommits[0]
+	show := vcRead(t, svc, ioc, map[string]any{"id": "log-show", "op": "vc", "action": "show",
+		"commit": fmt.Sprint(oneFirst["full_hash"])})
+	if show["ok"] != true || show["action"] != "show" || show["scope"] != "commit" ||
+		!strings.Contains(strings.Join(vcLines(t, show), "\n"), "line 30") {
+		t.Fatalf("show from log commit mismatch: %v", show)
+	}
+	if svc.seq != before || ioc.eventCount() != eventsBefore || len(svc.vcJobs) != 0 {
+		t.Fatalf("vc log reads mutated seq/events/jobs")
+	}
+
+	// Search term must never be echoed in response or errors; remote URL never leaks.
+	for _, r := range []map[string]any{search, searchOne, noHit} {
+		raw, _ := json.Marshal(r)
+		if strings.Contains(string(raw), pickaxeTerm) || strings.Contains(string(raw), "SECRET_REMOTE_TERM") ||
+			strings.Contains(string(raw), "https://") {
+			t.Fatalf("search log response leaked input: %s", raw)
+		}
+	}
+	fullRaw, _ := json.Marshal(full)
+	if strings.Contains(string(fullRaw), "SECRET_REMOTE_TERM") ||
+		strings.Contains(string(fullRaw), "https://") {
+		t.Fatalf("full log response leaked remote/path: %s", fullRaw[:400])
+	}
+	if strings.Contains(string(fullRaw), pickaxeTerm) {
+		t.Fatalf("non-search log response leaked pickaxe term")
+	}
+
+	// Invalid log requests reject synchronously without echoing search/range.
+	for i, req := range []map[string]any{
+		{"op": "vc", "action": "log", "format": "oneline"},
+		{"op": "vc", "action": "log", "format": 5},
+		{"op": "vc", "action": "diff", "format": "full"},
+		{"op": "vc", "action": "log", "search": ""},
+		{"op": "vc", "action": "log", "search": "   "},
+		{"op": "vc", "action": "log", "search": strings.Repeat("x", vcMaxSearchBytes+1)},
+		{"op": "vc", "action": "log", "search": "BADTERM_SECRET\x00x"},
+		{"op": "vc", "action": "log", "search": "BADTERM_SECRET\nx"},
+		{"op": "vc", "action": "status", "search": "BADTERM_SECRET"},
+		{"op": "vc", "action": "log", "range": "HEAD.."},
+		{"op": "vc", "action": "log", "range": "BADRANGE_A..b..c"},
+		{"op": "vc", "action": "log", "range": "--BADRANGE"},
+		{"op": "vc", "action": "log", "range": "BADRANGE space"},
+		{"op": "vc", "action": "log", "range": strings.Repeat("a", vcMaxRangeBytes+1)},
+		{"op": "vc", "action": "diff", "range": "BADRANGE~1..HEAD"},
+		{"op": "vc", "action": "log", "limit": 0},
+		{"op": "vc", "action": "log", "limit": vcMaxCommits + 1},
+	} {
+		req["id"] = fmt.Sprintf("log-bad-%d", i)
+		res := vcImmediate(t, svc, ioc, req)
+		if res["ok"] != false || res["code"] != "invalid_request" || res["no_mutation"] != true {
+			t.Fatalf("invalid log request %d mismatch: %v", i, res)
+		}
+		raw, _ := json.Marshal(res)
+		if strings.Contains(string(raw), "BADTERM_SECRET") || strings.Contains(string(raw), "BADRANGE") ||
+			strings.Contains(string(raw), strings.Repeat("a", 20)) {
+			t.Fatalf("invalid log error echoed input %d: %s", i, raw)
+		}
+	}
+
+	// Large multiline body and long line caps: bounded body lines, marker.
+	hugeBody := strings.Repeat("body line with SECRET_HUGE_BODY_TOKEN\n", 40)
+	longLine := strings.Repeat("Z", 400)
+	vcWrite(t, work, "f.txt", "line 30\nchanged again\n")
+	vcGitRun(t, work, "commit", "-q", "-am", "commit 31 huge body", "-m", hugeBody+longLine)
+	big := vcRead(t, svc, ioc, map[string]any{"id": "log-bigbody", "op": "vc", "action": "log"})
+	bigCommits := vcMapList(t, big, "commits")
+	last := bigCommits[0]
+	if big["ok"] != true || big["commit_count"].(float64) != 31 || big["truncated"] != true ||
+		last["body_truncated"] != true || len(last["body_lines"].([]any)) > vcMaxCommitBodyLines {
+		t.Fatalf("large body log mismatch: truncated=%v body_trunc=%v", big["truncated"], last["body_truncated"])
+	}
+	bigLogLines := vcMapList(t, big, "log_lines")
+	bigLines := vcLines(t, big)
+	if len(bigLogLines) != len(bigLines) || len(bigLines) > vcMaxLogLines ||
+		int(big["output_bytes"].(float64)) > vcMaxCommitBytes {
+		t.Fatalf("large body log caps mismatch: lines=%d bytes=%v", len(bigLines), big["output_bytes"])
+	}
+	lastKind := fmt.Sprint(bigLogLines[len(bigLogLines)-1]["kind"])
+	if lastKind != "truncated" || !strings.Contains(bigLines[len(bigLines)-1], "truncated") {
+		t.Fatalf("large body missing truncation marker: tail=%v", bigLines[len(bigLines)-1])
+	}
+	for _, ln := range bigLines {
+		if len(ln) > vcMaxLogLineBytes {
+			t.Fatalf("log line over cap: %d", len(ln))
+		}
+	}
+
+	// Unborn/empty repo supports format fields and no_head with empty arrays.
+	empty := t.TempDir()
+	vcGitRun(t, empty, "init", "-q", "-b", "main")
+	emptySvc, emptyIoc := newShellTestService(t, empty, "edit")
+	elog := vcRead(t, emptySvc, emptyIoc, map[string]any{"id": "elog", "op": "vc", "action": "log",
+		"format": "one-line"})
+	if elog["ok"] != true || elog["status"] != "no_head" || elog["no_head"] != true ||
+		elog["format"] != "one-line" || elog["commit_count"].(float64) != 0 ||
+		len(vcMapList(t, elog, "commits")) != 0 || len(vcMapList(t, elog, "log_lines")) != 0 {
+		t.Fatalf("empty repo log format mismatch: %v", elog)
+	}
+}

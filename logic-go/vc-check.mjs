@@ -524,6 +524,120 @@ try {
   await branchSvc.close()
   await treeSvc.close()
 
+  // Todo 105: full vs one-line log, all commits >20, multiline body caps,
+  // -S search variants, range, commit show from log, validation/no leak.
+  const logRepo = makeRepo('logrepo')
+  const pickaxeTerm = 'SECRET_PICKAXE_TERM_9f3a'
+  for (let i = 2; i <= 55; i++) {
+    let content = `line ${String(i).padStart(2, '0')}\n`
+    if (i >= 20)
+      content += pickaxeTerm + '\n'
+    writeFile(logRepo, 'a.txt', content)
+    if (i === 30)
+      git(logRepo, [ 'commit', '-q', '-am', 'commit 30 SECRET_LOG_SUBJECT_105',
+        '-m', 'body line one SECRET_LOG_BODY_105\nbody line two' ])
+    else
+      git(logRepo, [ 'commit', '-q', '-am', `commit ${i}` ])
+  }
+  const logSvc = new StdioService([ '--work', logRepo, '--role', 'edit' ])
+  await logSvc.hello('edit')
+  r = await logSvc.request({ id: 'log-full', op: 'vc', action: 'log' })
+  let logRaw = JSON.stringify(r)
+  check(r.ok === true && r.action === 'log' && r.format === 'full' &&
+        r.limit === 0 && r.truncated === false && r.search === false &&
+        r.commit_count === 55 && r.commits.length === 55 &&
+        r.commits[0].subject === 'commit 55' && r.commits[54].subject === 'initial commit' &&
+        /^[0-9a-f]{7,}$/.test(r.commits[0].hash) && r.commits[0].refs &&
+        r.commits[0].author === 'VC Check' && r.commits[0].date.length > 0 &&
+        r.commits[54].refs === undefined &&
+        Array.isArray(r.log_lines) && r.log_lines.length > 55 &&
+        r.log_line_count === r.log_lines.length && r.lines.length === r.log_lines.length &&
+        r.line_kinds.length === r.log_lines.length &&
+        r.log_lines[0].kind === 'commit-hash' && r.log_lines[0].commit === 0 &&
+        r.log_lines.some(l => l.kind === 'refs' && l.text.includes('HEAD -> main')) &&
+        r.log_lines.filter(l => l.kind === 'body').length >= 2 &&
+        !logRaw.includes(pickaxeTerm) && !logRaw.includes('SECRET_REMOTE_TOKEN') &&
+        !logRaw.includes('https://'),
+        'full log mismatch: ' + logRaw.slice(0, 700))
+  check(JSON.stringify(r.commits[25]).includes('body line one SECRET_LOG_BODY_105') &&
+        JSON.stringify(r.commits[25]).includes('body line two'),
+        'full log multiline body missing')
+  r = await logSvc.request({ id: 'log-one', op: 'vc', action: 'log', format: 'one-line' })
+  check(r.ok === true && r.format === 'one-line' && r.commit_count === 55 &&
+        r.commits.length === 55 && r.log_lines.length === 55 &&
+        r.log_lines.every((l, i) => l.kind === 'oneline' && l.commit === i) &&
+        r.lines[0].includes('commit 55') && r.lines[0].startsWith(r.commits[0].hash) &&
+        r.truncated === false, 'one-line log mismatch: ' + JSON.stringify(r).slice(0, 500))
+  r = await logSvc.request({ id: 'log-limit', op: 'vc', action: 'log', limit: 7 })
+  check(r.ok === true && r.limit === 7 && r.commit_count === 7 &&
+        r.commits.length === 7 && r.truncated === true &&
+        r.lines[r.lines.length - 1].includes('truncated') &&
+        r.log_lines.length > 7, 'explicit limit log mismatch')
+  r = await logSvc.request({ id: 'log-search-full', op: 'vc', action: 'log', search: pickaxeTerm })
+  logRaw = JSON.stringify(r)
+  check(r.ok === true && r.search === true && r.format === 'full' &&
+        r.commit_count === 1 && r.commits[0].subject === 'commit 20' &&
+        r.truncated === false && !logRaw.includes(pickaxeTerm) &&
+        !logRaw.includes('SECRET_REMOTE_TOKEN') && !logRaw.includes('https://'),
+        'full search log mismatch: ' + logRaw.slice(0, 500))
+  r = await logSvc.request({ id: 'log-search-one', op: 'vc', action: 'log',
+    format: 'one-line', search: pickaxeTerm })
+  logRaw = JSON.stringify(r)
+  check(r.ok === true && r.search === true && r.format === 'one-line' &&
+        r.commit_count === 1 && r.log_lines.length === 1 &&
+        r.log_lines[0].kind === 'oneline' && !logRaw.includes(pickaxeTerm),
+        'one-line search log mismatch: ' + logRaw.slice(0, 400))
+  r = await logSvc.request({ id: 'log-nohit', op: 'vc', action: 'log', search: 'NO_SUCH_TERM_105' })
+  check(r.ok === true && r.search === true && r.commit_count === 0 &&
+        r.empty === true && r.log_lines.length === 0 &&
+        !JSON.stringify(r).includes('NO_SUCH_TERM_105'), 'no-hit search mismatch')
+  r = await logSvc.request({ id: 'log-range', op: 'vc', action: 'log',
+    range: 'HEAD~4..HEAD', format: 'one-line' })
+  check(r.ok === true && r.range === 'HEAD~4..HEAD' && r.commit_count === 4 &&
+        r.commits[0].subject === 'commit 55' && r.commits[3].subject === 'commit 52',
+        'log range mismatch: ' + JSON.stringify(r).slice(0, 400))
+  const logCommits = (await logSvc.request({ id: 'log-one2', op: 'vc', action: 'log', format: 'one-line' })).commits
+  r = await logSvc.request({ id: 'log-show', op: 'vc', action: 'show',
+    commit: logCommits[0].full_hash })
+  check(r.ok === true && r.action === 'show' && r.scope === 'commit' &&
+        r.lines.join('\n').includes('line 55') && r.commit_short.length >= 7,
+        'show from one-line log hash mismatch')
+  for (const [ i, req ] of [
+    { op: 'vc', action: 'log', format: 'oneline' },
+    { op: 'vc', action: 'log', format: 5 },
+    { op: 'vc', action: 'diff', format: 'full' },
+    { op: 'vc', action: 'log', search: '' },
+    { op: 'vc', action: 'log', search: 'x'.repeat(129) },
+    { op: 'vc', action: 'status', search: 'term' },
+    { op: 'vc', action: 'log', range: 'HEAD..' },
+    { op: 'vc', action: 'log', range: 'BADRANGE..x..y' },
+    { op: 'vc', action: 'log', range: '--stat' },
+    { op: 'vc', action: 'log' , limit: 0 },
+    { op: 'vc', action: 'log', limit: 501 },
+  ].entries()) {
+    r = await logSvc.request({ id: 'log-bad' + i, ...req })
+    check(r.ok === false && r.code === 'invalid_request' && r.no_mutation === true &&
+          !JSON.stringify(r).includes('BADRANGE') && !JSON.stringify(r).includes('stat'),
+          'log invalid ' + i + ' mismatch: ' + JSON.stringify(r))
+  }
+  const emptyLog = await (async () => {
+    const emptyRepo = makeRepo('logempty', { empty: true })
+    writeFile(emptyRepo, 'first.txt', 'first\n')
+    const es = new StdioService([ '--work', emptyRepo, '--role', 'edit' ])
+    await es.hello('edit')
+    const er = await es.request({ id: 'elog', op: 'vc', action: 'log', format: 'one-line' })
+    await es.close()
+    return er
+  })()
+  check(emptyLog.ok === true && emptyLog.status === 'no_head' && emptyLog.format === 'one-line' &&
+        emptyLog.commit_count === 0 && emptyLog.log_lines.length === 0,
+        'empty repo one-line log mismatch')
+  r = await logSvc.request({ id: 'log-view', op: 'view' })
+  check(r.ok === true && r.seq === 0, 'log reads mutated seq')
+  check(Fs.readFileSync(Path.join(logRepo, 'a.txt'), 'utf8').includes(pickaxeTerm),
+        'log reads changed file')
+  await logSvc.close()
+
   // Fake slow git: timeout/cancel/bounds/disconnect/shutdown.
   const realGit = spawnSync('sh', [ '-c', 'command -v git' ], { encoding: 'utf8' }).stdout.trim()
   const fakeBin = Path.join(tmp, 'bin')

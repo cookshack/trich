@@ -37,10 +37,18 @@ const (
 	vcMaxStatusBytes         = 512 << 10
 	vcMaxPathBytes           = 1024
 	vcMaxRefBytes            = 128
-	vcMaxCommits             = 100
-	vcDefaultCommits         = 20
+	vcMaxCommits             = 500
 	vcMaxCommitBytes         = 256 << 10
+	vcMaxLogLines            = 4000
+	vcMaxLogLineBytes        = 512
+	vcMaxCommitBodyLines     = 32
+	vcMaxCommitBodyLineBytes = 200
+	vcMaxSearchBytes         = 128
+	vcMaxRangeBytes          = 128
 	vcMaxRunning             = 4
+
+	vcLogFormatFull    = "full"
+	vcLogFormatOneLine = "one-line"
 
 	vcStatusOK        = "ok"
 	vcStatusTimedOut  = "timed_out"
@@ -91,11 +99,20 @@ type vcFile struct {
 }
 
 type vcCommit struct {
-	Hash     string `json:"hash"`
-	FullHash string `json:"full_hash"`
-	Author   string `json:"author"`
-	Date     string `json:"date"`
-	Subject  string `json:"subject"`
+	Hash          string   `json:"hash"`
+	FullHash      string   `json:"full_hash"`
+	Author        string   `json:"author"`
+	Date          string   `json:"date"`
+	Subject       string   `json:"subject"`
+	Refs          string   `json:"refs,omitempty"`
+	BodyLines     []string `json:"body_lines,omitempty"`
+	BodyTruncated bool     `json:"body_truncated,omitempty"`
+}
+
+type vcLogLine struct {
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	Commit int    `json:"commit"`
 }
 
 type vcResult struct {
@@ -107,6 +124,9 @@ type vcResult struct {
 	Commit           string
 	CommitShort      string
 	Base             string
+	Format           string
+	SearchApplied    bool
+	Range            string
 	Repository       bool
 	Root             string
 	Branch           string
@@ -136,6 +156,8 @@ type vcResult struct {
 	Limit            int
 	Lines            []string
 	LineKinds        []string
+	LogLines         []vcLogLine
+	LogLineCount     int
 	Hunks            []vcHunk
 	Files            []vcFile
 	Commits          []vcCommit
@@ -912,16 +934,151 @@ func vcRunStatusAction(args struct {
 	return vcOutcome{result: res}
 }
 
+var vcLogRangePartRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/~^-]{0,63}$`)
+
+func vcLogRangeOK(raw string) bool {
+	var parts []string
+
+	if raw == "" || len(raw) > vcMaxRangeBytes {
+		return false
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	if strings.Contains(raw, "...") {
+		p := strings.Split(raw, "...")
+		if len(p) != 2 {
+			return false
+		}
+		parts = p
+	} else if strings.Contains(raw, "..") {
+		p := strings.Split(raw, "..")
+		if len(p) != 2 {
+			return false
+		}
+		parts = p
+	} else {
+		parts = []string{raw}
+	}
+	for _, part := range parts {
+		if part == "" || len(part) > 64 || !vcLogRangePartRe.MatchString(part) ||
+			strings.Contains(part, "..") {
+			return false
+		}
+	}
+	return true
+}
+
+func vcNormalizeSearchTerm(raw string) (string, bool) {
+	term := strings.Trim(raw, " \t\r\n")
+	if term == "" || len(term) > vcMaxSearchBytes {
+		return "", false
+	}
+	term = strings.ToValidUTF8(term, "\uFFFD")
+	for _, r := range term {
+		if r < 0x20 || r == 0x7f {
+			return "", false
+		}
+	}
+	if len(term) > vcMaxSearchBytes {
+		return "", false
+	}
+	return term, true
+}
+
+func vcSanitizeLogLineText(raw string, max int) string {
+	s := vcSanitizeText(raw, max)
+	if len(s) > max {
+		s = truncManUTF8(s, max)
+	}
+	return s
+}
+
+type vcLogBuilder struct {
+	lines     []vcLogLine
+	texts     []string
+	kinds     []string
+	total     int
+	truncated bool
+}
+
+func (b *vcLogBuilder) add(kind, text string, commit int) bool {
+	if b == nil || b.truncated && kind != "truncated" {
+		return false
+	}
+	if len(text) > vcMaxLogLineBytes {
+		text = truncManUTF8(text, vcMaxLogLineBytes-3) + "..."
+		b.truncated = true
+	}
+	sep := 0
+	if len(b.lines) > 0 {
+		sep = 1
+	}
+	if len(b.lines)+vcTreeMarkerReserveLines > vcMaxLogLines ||
+		b.total+sep+len(text) > vcMaxCommitBytes-vcTreeMarkerReserveBytes {
+		b.truncated = true
+		return false
+	}
+	b.lines = append(b.lines, vcLogLine{Kind: kind, Text: text, Commit: commit})
+	b.texts = append(b.texts, text)
+	b.kinds = append(b.kinds, kind)
+	b.total += sep + len(text)
+	return true
+}
+
+func (b *vcLogBuilder) finish(res *vcResult) {
+	if b == nil || res == nil {
+		return
+	}
+	if b.truncated {
+		marker := "... (log truncated)"
+		if len(b.lines)+1 <= vcMaxLogLines &&
+			b.total+1+len(marker) <= vcMaxCommitBytes {
+			b.lines = append(b.lines, vcLogLine{Kind: "truncated", Text: marker,
+				Commit: -1})
+			b.texts = append(b.texts, marker)
+			b.kinds = append(b.kinds, "truncated")
+			b.total += len(marker)
+		} else if len(b.lines) > 0 {
+			b.lines[len(b.lines)-1] = vcLogLine{Kind: "truncated", Text: marker,
+				Commit: -1}
+			b.texts[len(b.texts)-1] = marker
+			b.kinds[len(b.kinds)-1] = "truncated"
+		}
+	}
+	res.LogLines = b.lines
+	if res.LogLines == nil {
+		res.LogLines = []vcLogLine{}
+	}
+	res.LogLineCount = len(res.LogLines)
+	res.Lines = nonNilStrings(b.texts)
+	res.LineKinds = nonNilStrings(b.kinds)
+	res.LineCount = len(res.Lines)
+	res.OutputBytes = b.total
+	res.Truncated = res.Truncated || b.truncated
+}
+
 func vcRunLog(args struct {
 	workRoot  string
 	rawPath   string
 	pathGiven bool
 	timeoutMs int
 	limit     int
+	format    string
+	search    string
+	rangeRef  string
 }, cancel, stop <-chan struct{}) vcOutcome {
+	format := args.format
+	if format == "" {
+		format = vcLogFormatFull
+	}
 	res := vcResult{Action: "log", Status: vcStatusOK, TimeoutMs: args.timeoutMs,
-		Limit: args.limit, Files: []vcFile{}, Lines: []string{}, LineKinds: []string{},
-		Hunks: []vcHunk{}, Commits: []vcCommit{}}
+		Limit: args.limit, Format: format, SearchApplied: args.search != "",
+		Range: args.rangeRef, Files: []vcFile{}, Lines: []string{},
+		LineKinds: []string{}, LogLines: []vcLogLine{}, Hunks: []vcHunk{},
+		Commits: []vcCommit{}}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	_, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
 	root, out, failed := vcDiscover(dir, d)
@@ -935,49 +1092,175 @@ func vcRunLog(args struct {
 	}
 	if res.NoHead {
 		res.Status = vcStatusNoHead
+		res.Empty = true
 		return vcOutcome{result: res}
 	}
-	limit := args.limit
-	lg := d.git(root, "log", "-n", strconv.Itoa(limit),
-		"--no-show-signature", "--date=short", "--decorate=no",
-		"--pretty=format:%h%x1f%H%x1f%an%x1f%ad%x1f%s%x1e")
+	capLimit := args.limit
+	if capLimit <= 0 {
+		capLimit = vcMaxCommits
+	}
+	if capLimit > vcMaxCommits {
+		capLimit = vcMaxCommits
+	}
+	fetchLimit := capLimit + 1
+	logArgs := []string{"log", "-n", strconv.Itoa(fetchLimit)}
+	if args.search != "" {
+		logArgs = append(logArgs, "-S"+args.search)
+	}
+	if format == vcLogFormatOneLine {
+		logArgs = append(logArgs,
+			"--no-show-signature", "--date=short", "--no-decorate",
+			"--pretty=format:%h%x1f%H%x1f%s%x1e")
+	} else {
+		logArgs = append(logArgs,
+			"--no-show-signature", "--date=short", "--decorate=short",
+			"--pretty=format:%h%x1f%H%x1f%an%x1f%ad%x1f%D%x1f%s%x1f%b%x1e")
+	}
+	if args.rangeRef != "" {
+		logArgs = append(logArgs, args.rangeRef)
+	}
+	logArgs = append(logArgs, "--")
+	lg := d.git(root, logArgs...)
 	if out := vcResultForGitStatus(res, lg.status); out.code != "" || out.stopped || out.result.Status != "" {
 		return out
 	}
 	if lg.exitCode != 0 {
-		return vcOutcome{code: "vc_failed", message: "cannot read commit log", extra: map[string]any{"no_mutation": true}}
+		return vcOutcome{code: "vc_failed", message: "cannot read commit log",
+			extra: map[string]any{"no_mutation": true}}
 	}
-	if lg.truncated || len(lg.stdout) > vcMaxCommitBytes {
-		res.Truncated = true
-	}
-	commits := make([]vcCommit, 0, limit)
+	truncated := lg.truncated
 	raw := lg.stdout
 	if len(raw) > vcMaxCommitBytes {
+		truncated = true
 		raw = raw[:vcMaxCommitBytes]
+		if idx := strings.LastIndexByte(raw, '\x1e'); idx >= 0 {
+			raw = raw[:idx+1]
+		} else {
+			raw = ""
+		}
 	}
+	candidates := make([]vcCommit, 0, 32)
 	for _, rec := range strings.Split(raw, "\x1e") {
 		rec = strings.Trim(rec, "\r\n")
 		if rec == "" {
 			continue
 		}
-		if len(commits) >= limit || len(commits) >= vcMaxCommits {
-			res.Truncated = true
+		if len(candidates) >= capLimit || len(candidates) >= vcMaxCommits {
+			truncated = true
 			break
 		}
-		parts := strings.Split(rec, "\x1f")
-		if len(parts) < 5 {
+		if format == vcLogFormatOneLine {
+			parts := strings.SplitN(rec, "\x1f", 3)
+			if len(parts) < 3 {
+				continue
+			}
+			cm := vcCommit{
+				Hash:     vcSafeRef(strings.TrimSpace(parts[0]), 64),
+				FullHash: vcSafeRef(strings.TrimSpace(parts[1]), 64),
+				Subject:  vcSanitizeText(strings.TrimSpace(parts[2]), 160),
+			}
+			if cm.Hash == "" {
+				continue
+			}
+			candidates = append(candidates, cm)
 			continue
 		}
-		commits = append(commits, vcCommit{
+		parts := strings.SplitN(rec, "\x1f", 7)
+		if len(parts) < 7 {
+			continue
+		}
+		cm := vcCommit{
 			Hash:     vcSafeRef(strings.TrimSpace(parts[0]), 64),
 			FullHash: vcSafeRef(strings.TrimSpace(parts[1]), 64),
 			Author:   vcSanitizeText(strings.TrimSpace(parts[2]), 80),
 			Date:     vcSanitizeText(strings.TrimSpace(parts[3]), 32),
-			Subject:  vcSanitizeText(strings.TrimSpace(parts[4]), 160),
-		})
+			Refs:     vcSanitizeText(strings.TrimSpace(parts[4]), 160),
+			Subject:  vcSanitizeText(strings.TrimSpace(parts[5]), 160),
+		}
+		if cm.Hash == "" {
+			continue
+		}
+		bodyRaw := strings.Trim(parts[6], "\r\n")
+		if bodyRaw != "" {
+			rawLines := strings.Split(bodyRaw, "\n")
+			for _, bl := range rawLines {
+				bl = strings.TrimSuffix(bl, "\r")
+				bl = strings.TrimSpace(bl)
+				if bl == "" {
+					continue
+				}
+				if len(cm.BodyLines) >= vcMaxCommitBodyLines {
+					cm.BodyTruncated = true
+					truncated = true
+					break
+				}
+				line := vcSanitizeText(bl, vcMaxCommitBodyLineBytes)
+				if line == "" {
+					continue
+				}
+				cm.BodyLines = append(cm.BodyLines, line)
+			}
+		}
+		candidates = append(candidates, cm)
 	}
+	b := &vcLogBuilder{}
+	commits := make([]vcCommit, 0, len(candidates))
+	for i := range candidates {
+		cm := candidates[i]
+		start := len(b.lines)
+		ok := true
+		if format == vcLogFormatOneLine {
+			text := strings.TrimSpace(cm.Hash + " " + cm.Subject)
+			ok = b.add("oneline", text, len(commits))
+		} else {
+			ok = b.add("commit-hash", "commit "+cm.Hash, len(commits))
+			if ok && cm.Refs != "" {
+				ok = b.add("refs", "Refs: "+cm.Refs, len(commits))
+			}
+			if ok {
+				ok = b.add("author", "Author: "+cm.Author, len(commits))
+			}
+			if ok {
+				ok = b.add("date", "Date: "+cm.Date, len(commits))
+			}
+			if ok {
+				ok = b.add("blank", "", len(commits))
+			}
+			if ok {
+				ok = b.add("subject", "    "+cm.Subject, len(commits))
+			}
+			for j := 0; ok && j < len(cm.BodyLines); j++ {
+				ok = b.add("body", "    "+cm.BodyLines[j], len(commits))
+			}
+			if ok {
+				ok = b.add("separator", "", len(commits))
+			}
+		}
+		if !ok {
+			b.lines = b.lines[:start]
+			b.texts = b.texts[:start]
+			b.kinds = b.kinds[:start]
+			b.total = 0
+			for _, t := range b.texts {
+				b.total += len(t)
+			}
+			if len(b.texts) > 1 {
+				b.total += len(b.texts) - 1
+			}
+			b.truncated = true
+			break
+		}
+		commits = append(commits, cm)
+	}
+	if truncated {
+		b.truncated = true
+	}
+	b.finish(&res)
 	res.Commits = commits
 	res.CommitCount = len(commits)
+	res.Status = vcStatusOK
+	res.Empty = len(commits) == 0
+	res.Truncated = res.Truncated || truncated
 	return vcOutcome{result: res}
 }
 
@@ -1764,6 +2047,9 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 	if res.Commits == nil {
 		res.Commits = []vcCommit{}
 	}
+	if res.LogLines == nil {
+		res.LogLines = []vcLogLine{}
+	}
 	fields := map[string]any{
 		"ok":                true,
 		"vc_id":             ev.vcID,
@@ -1773,6 +2059,9 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 		"commit":            res.Commit,
 		"commit_short":      res.CommitShort,
 		"base":              res.Base,
+		"format":            res.Format,
+		"search":            res.SearchApplied,
+		"range":             res.Range,
 		"untracked_skipped": res.UntrackedSkipped,
 		"repository":        res.Repository,
 		"root":              res.Root,
@@ -1794,6 +2083,8 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 		"mode":              res.Mode,
 		"lines":             res.Lines,
 		"line_kinds":        res.LineKinds,
+		"log_lines":         res.LogLines,
+		"log_line_count":    res.LogLineCount,
 		"hunks":             res.Hunks,
 		"line_count":        res.LineCount,
 		"hunk_count":        res.HunkCount,
@@ -1817,6 +2108,11 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 			"max_untracked_bytes":   vcMaxUntrackedBytes,
 			"max_status_files":      vcMaxStatusFiles,
 			"max_commits":           vcMaxCommits,
+			"max_log_lines":         vcMaxLogLines,
+			"max_log_line_bytes":    vcMaxLogLineBytes,
+			"max_commit_body_lines": vcMaxCommitBodyLines,
+			"max_search_bytes":      vcMaxSearchBytes,
+			"max_range_bytes":       vcMaxRangeBytes,
 			"max_concurrent":        vcMaxRunning,
 			"max_timeout_ms":        vcMaxTimeoutMs,
 		},
@@ -2032,12 +2328,62 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 	if action == "show" && commitRef == "" {
 		commitRef = "HEAD"
 	}
-	limit := vcDefaultCommits
+	logFormat := vcLogFormatFull
+	if v := jsonGet(req, "format"); v != nil && v.Kind != JSONNull {
+		if action != "log" {
+			s.respondError(id, "invalid_request", "vc format is only supported for log", audit,
+				map[string]any{"no_mutation": true})
+			return
+		}
+		if v.Kind != JSONString || (v.Str != vcLogFormatFull && v.Str != vcLogFormatOneLine) {
+			s.respondError(id, "invalid_request", "vc log format must be full or one-line", audit,
+				map[string]any{"no_mutation": true})
+			return
+		}
+		logFormat = v.Str
+	}
+	logSearch := ""
+	if v := jsonGet(req, "search"); v != nil && v.Kind != JSONNull {
+		if action != "log" {
+			s.respondError(id, "invalid_request", "vc search is only supported for log", audit,
+				map[string]any{"no_mutation": true})
+			return
+		}
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "vc search must be a string", audit,
+				map[string]any{"no_mutation": true})
+			return
+		}
+		term, ok := vcNormalizeSearchTerm(v.Str)
+		if !ok {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("vc search term must be 1..%d printable bytes", vcMaxSearchBytes),
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		logSearch = term
+	}
+	logRange := ""
+	if v := jsonGet(req, "range"); v != nil && v.Kind != JSONNull {
+		if action != "log" {
+			s.respondError(id, "invalid_request", "vc range is only supported for log", audit,
+				map[string]any{"no_mutation": true})
+			return
+		}
+		if v.Kind != JSONString || !vcLogRangeOK(v.Str) {
+			s.respondError(id, "invalid_request", "invalid vc log range",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		logRange = v.Str
+	}
+	limit := 0
 	if v := jsonGet(req, "limit"); v != nil && v.Kind != JSONNull {
 		n, ok := jsonIntStrict(v)
 		if !ok || n < 1 || n > vcMaxCommits {
 			s.respondError(id, "invalid_request",
-				fmt.Sprintf("vc limit must be between 1 and %d", vcMaxCommits), audit, nil)
+				fmt.Sprintf("vc limit must be between 1 and %d", vcMaxCommits), audit,
+				map[string]any{"no_mutation": true})
 			return
 		}
 		limit = n
@@ -2103,7 +2449,10 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 				pathGiven bool
 				timeoutMs int
 				limit     int
-			}{workRoot, rawPath, pathGiven, timeoutMs, limit}, cancelCh, s.stopCh)
+				format    string
+				search    string
+				rangeRef  string
+			}{workRoot, rawPath, pathGiven, timeoutMs, limit, logFormat, logSearch, logRange}, cancelCh, s.stopCh)
 		case "diff":
 			outcome = vcRunDiff(struct {
 				workRoot  string
