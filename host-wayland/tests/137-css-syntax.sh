@@ -284,7 +284,9 @@ function count(im, color, x0, y0, x1, y1) {
 }
 function bodyBytes(im) {
   const out = []
-  for (let y = 20; y < im.h; y++) {
+  // Skip the 127 per-pane modeline row (content_top 19 + row 19); its
+  // mode/file label legitimately differs across plain/scss/CSS fixtures.
+  for (let y = 38; y < im.h; y++) {
     const off = y * im.w * 3
     for (let x = 0; x < im.w * 3; x++) out.push(im.data[off + x])
   }

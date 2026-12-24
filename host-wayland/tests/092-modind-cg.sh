@@ -183,9 +183,10 @@ if grep -q '^info service_response .*ok=0' "$MODIND_DIR/run.out"; then
   grep '^info service_response .*ok=0' "$MODIND_DIR/run.out" >&2 || true
   exit 1
 fi
-MODIND_DIR="$MODIND_DIR" MODIND_STEPS="$MODIND_STEPS" node <<'NODE'
+MODIND_DIR="$MODIND_DIR" MODIND_STEPS="$MODIND_STEPS" MODIND_WORK="$MODIND_WORK" node <<'NODE'
 const fs = require('fs')
 const dir = process.env.MODIND_DIR
+const mod2Path = process.env.MODIND_WORK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/modind2\\.txt'
 const stepsDir = process.env.MODIND_STEPS
 const lines = fs.readFileSync(dir + '/run.out', 'utf8').split('\n')
 const steps = {}
@@ -235,16 +236,16 @@ want(3, 0, 'blank', 0, 0)
 want(4, 1, 'save', 1, 0)
 want(5, 0, 'blank', 0, 0)
 want(6, 1, 'save', 1, 0)
-want(7, 0, 'blank', 0, 0, 'modind2\\.txt')
-want(8, 1, 'save', 1, 0, 'modind2\\.txt')
-want(9, 1, 'save', 1, 0, 'modind2\\.txt')
-want(10, 0, 'blank', 0, 0, 'modind2\\.txt')
+want(7, 0, 'blank', 0, 0, mod2Path)
+want(8, 1, 'save', 1, 0, mod2Path)
+want(9, 1, 'save', 1, 0, mod2Path)
+want(10, 0, 'blank', 0, 0, mod2Path)
 surf(1, /buffer=modind\.txt modified=0 /, 'clean open surface modified=0')
 surf(2, /buffer=modind\.txt modified=1 /, 'edit surface modified=1')
 surf(3, /buffer=modind\.txt modified=0 /, 'undo surface modified=0')
 surf(5, /buffer=modind\.txt modified=0 /, 'save surface modified=0')
-surf(7, /buffer=modind2\.txt modified=0 /, 'save-as surface modified=0')
-surf(10, /buffer=modind2\.txt modified=0 /, 'revert surface modified=0')
+surf(7, new RegExp('buffer=' + mod2Path + ' modified=0 '), 'save-as surface modified=0')
+surf(10, new RegExp('buffer=' + mod2Path + ' modified=0 '), 'revert surface modified=0')
 status(1, /^info host_status text="status: modind\.txt" theme=dark$/, 'clean status no [+]')
 status(2, /^info host_status text="status: modind\.txt" theme=dark$/, 'modified status no [+]')
 status(5, /^info host_status text="Saved" theme=dark$/, 'save status clean no [+]')
