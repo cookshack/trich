@@ -739,16 +739,19 @@ int host_vc_request_log(Host *h, const char *format, const char *search,
                         const char *range, int limit, const char *source) {
   char target[HOST_VC_PATH_CAP];
   int has_target;
+  char searchcopy[HOST_VC_SEARCH_CAP];
+  char rangecopy[HOST_VC_RANGE_CAP];
   const char *fmt = format && format[0] ? format : "full";
 
   if (!h || !h->svc)
     return 0;
   if (strcmp(fmt, "one-line") != 0)
     fmt = "full";
+  snprintf(searchcopy, sizeof(searchcopy), "%s", search ? search : "");
+  snprintf(rangecopy, sizeof(rangecopy), "%s", range ? range : "");
   has_target = host_vc_active_target_path(h, target, sizeof(target));
   return host_vc_start_impl(h, "log", has_target ? target : "", "", "", "", -1,
-                            limit, fmt, search ? search : "",
-                            range ? range : "", source);
+                            limit, fmt, searchcopy, rangecopy, source);
 }
 
 int host_vc_open_log_search_prompt(Host *h, const char *format,
@@ -2301,7 +2304,8 @@ int host_vc_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "p") == 0 || strcmp(seq, "Shift-Tab") == 0 ||
-      strcmp(seq, "Backtab") == 0 || strcmp(seq, "ISO_Left_Tab") == 0) {
+      strcmp(seq, "Backtab") == 0 || strcmp(seq, "ISO_Left_Tab") == 0 ||
+      strcmp(seq, "C-Tab") == 0) {
     if (host_vc_is_log_result(h) || host_vc_have_diff(h))
       (void)host_vc_hunk_move(h, -1, "key");
     else
