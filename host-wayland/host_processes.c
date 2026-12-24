@@ -1378,6 +1378,52 @@ int host_processes_toggle_command(Host *h, const char *mode,
   return proc_send_fields(h, "toggle-command", NULL, NULL, source);
 }
 
+static void proc_log_layout_state(Host *h, const char *action, int ok,
+                                  const char *source) {
+  const ServiceViewEntry *e = h ? host_focused_entry(h) : NULL;
+  const ServiceProcesses *p = e && host_entry_is_processes(e)
+                                  ? &e->processes : NULL;
+
+  printf("info host_processes_layout action=%s source=%s ok=%d "
+         "show_per_cpu=%d show_mem_lines=%d header_rows=%d\n",
+         action ? action : "", source && source[0] ? source : "key", ok,
+         p ? p->show_per_cpu : -1, p ? p->show_mem_lines : -1,
+         p ? host_processes_header_rows(p) : -1);
+  fflush(stdout);
+}
+
+int host_processes_toggle_cpu_lines(Host *h, int visible, int has_visible,
+                                    const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_visible) {
+    snprintf(extra, sizeof(extra), "\"visible\":%s",
+             visible ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-cpu-lines", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-cpu-lines", NULL, NULL, source);
+  proc_log_layout_state(h, "toggle-cpu-lines", ok, source);
+  return ok;
+}
+
+int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
+                                    const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_visible) {
+    snprintf(extra, sizeof(extra), "\"visible\":%s",
+             visible ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-mem-lines", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-mem-lines", NULL, NULL, source);
   proc_log_layout_state(h, "toggle-mem-lines", ok, source);
   return ok;
 }
