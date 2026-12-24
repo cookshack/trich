@@ -1305,6 +1305,11 @@ int host_area_tab_bar_visible(const ServiceView *v) {
 }
 
 
+/* Tab bar entry geometry, in display cells: one leading padding cell, the
+ * title/icon cells, and one trailing cell. Active and inactive entries have
+ * the same width and spacing (no bracket glyphs). For the active entry the
+ * trailing cell after the title is its close hit target; inactive entries
+ * select on any entry cell. */
 int host_tab_entry_cells(const ServiceView *v, int t) {
   const char *title;
   int cells;
@@ -1313,7 +1318,7 @@ int host_tab_entry_cells(const ServiceView *v, int t) {
     return 0;
   title = v->tabs[t].title ? v->tabs[t].title : "?";
   cells = host_tab_title_cells(title);
-  return cells + (v->active_tab_index == t ? 3 : 2);
+  return cells + 2;
 }
 
 
@@ -8307,7 +8312,6 @@ static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
   const ServiceViewEntry *aae = ap && ap->view
       ? service_view_find_entry(v, ap->view) : NULL;
   int bar_modified = host_entry_is_editable(aae) && aae->modified;
-  HostColor tab_fg = pal->text_emph;
   double baseline;
 
   if (!v || v->n_tabs <= 0)
@@ -8339,17 +8343,14 @@ static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
     const char *title = v->tabs[t].title ? v->tabs[t].title : "?";
     int active = active_index == t;
     int title_cells = host_tab_title_cells(title);
-    int tab_start = tabs_x + (int)llround((double)acc * h->cell_w);
     int content_x = tabs_x + (int)llround((double)(acc + 1) * h->cell_w);
-    int close_x = tabs_x +
-        (int)llround((double)(acc + 1 + title_cells) * h->cell_w);
-    char lead[2];
-    const char *close = active ? "] " : " ";
+    HostColor tab_fg = active ? pal->text_emph : pal->tab_text;
 
-    lead[0] = active ? '[' : ' ';
-    lead[1] = '\0';
-    draw_text_run(h, b, lead, 1, (double)tab_start, baseline, tab_start,
-                  y0, x1, y0 + h->line_h, tab_fg, 0);
+    /* Clean labels: no bracket glyphs. Every entry reserves one leading
+     * padding cell and one trailing cell (the active close hit target), so
+     * entry geometry/spacing is identical for active and inactive tabs; only
+     * the active entry uses the emphasis color and the others regular tab
+     * text. The save icon keeps its own fixed slot and emphasis color. */
     if (host_tab_title_is_dir(title)) {
       const char *name = title + 4;
       int icon_size = h->line_h - 6 * s;
@@ -8387,8 +8388,6 @@ static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
       draw_text_run(h, b, title, strlen(title), (double)content_x,
                     baseline, content_x, y0, x1, y0 + h->line_h, tab_fg, 0);
     }
-    draw_text_run(h, b, close, strlen(close), (double)close_x, baseline,
-                  close_x, y0, x1, y0 + h->line_h, tab_fg, 0);
     acc += host_tab_entry_cells(v, t);
   }
 }

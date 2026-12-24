@@ -5935,10 +5935,13 @@ static void host_confirm_update_hover(Host *h, const char *source) {
 
 
 /* Handle a click on the single area/window tab bar row (hidden at 0 tabs).
- * Clicking a non-active entry selects it by tab_id; clicking the close bracket
- * of the active entry closes it (including the last open tab, which hides the
- * area tab bar). Empty bar space is consumed as a safe no-op. Returns 1 when
- * the row was consumed. */
+ * Tab entries have one leading padding cell, the title/icon cells and one
+ * trailing cell (no bracket glyphs). Clicking any cell of a non-active entry
+ * selects it by tab_id; on the active entry the title/leading cells are a
+ * safe no-op and the trailing cell after the title is the documented close
+ * hit target (including closing the last open tab, which hides the area tab
+ * bar). Empty bar space is consumed as a safe no-op. Returns 1 when the row
+ * was consumed. */
 static int host_area_tab_bar_click(Host *h, const ServiceView *v,
                                    int bx, int by) {
   int s = h->scale > 0 ? h->scale : 1;
