@@ -773,13 +773,13 @@ card. Workers do not edit this directory unless a card says so.
 | 061 | `top` restore + monitor-trich durability workflow + launch convenience | p1 | restore / workflow durability / launcher convenience | `logic-go/{restore.go,processes checks,PROTOCOL/README}`; host restore/tab tests; `bin/trich` + README small start-with-top flag/path; check/scenario scripts | **Hard deps:** 060 (blocked). **Hard file conflicts:** logic-go restore/views serialize with active 059/060 and queued logic-go cards; host restore/tests serialize with active 036 and queued host cards; launcher files serialize with any launcher card and preserve startup fast path; 048/089/090/091/094 merged baselines. **Doc-only coordination:** README/test numbering. | done: merged `a84da5038` (top restore config/scroll clamp + live/stale/error resample, durability-check editor A/B stop/restart/window-reattach/restore scenario, launcher `--open top`, host 131 restore tests, docs; processes-check + logic 55/55 + durability ALL PASS + launcher check ALL PASS + host 131 x2 + host check 75/75 PASS) |
 | 062 | Trich attribution overlay for `top` (profiles, services, windows, containers, agents) | p2 | logic-go / trich process attribution / host columns | `logic-go/` attribution+metadata readers+checks+docs; additive host columns/tests; fixture runtime/cgroup metadata | **Hard deps:** 060 (blocked). **Hard file conflicts:** logic-go source serializes with active 059/060 and queued logic-go cards; host files serialize with active 036 and queued host cards; never read token/env/credential files; preserve 058 visibility boundary. **Doc-only coordination:** README/test numbering. | done: merged `477565b33` (read-only secret-safe Trich attribution overlay: whitelisted metadata reader + kinds/profile/context/ref, additive processes/host columns/filter/sort/restore/summary + top sort, synthetic cgroup/runtime fixtures + security/non-leak tests, docs; processes-check + logic 55/55 + 131/132 x2 + full host 76/76 PASS) |
 | 063 | `top` process detail overlay and owner-approved safe actions | p2 | process detail / safe actions / safety policy | `logic-go/` detail/ops+safe-action policy/capability/checks; `host-wayland/` detail overlay/keys/y-n confirmation/tests/README | **Hard deps:** none (062 merged `477565b33`; 069/099/101/114/115 merged; owner decision 2026-12-24 recorded in card). **Hard conflicts:** none isolated. **Split required:** active 111 restore/startup service/PROTOCOL/test.sh vs 063 process detail/ops handlers; queued 120 processes layout+cmdline vs 063 detail overlay (named split/sequence + shared process fields/security); shared host prompt/input/render/tests sections with 104/109/110/115/116/117/118/119 and logic cards 098/103/105/106/107/108 — named split or serialize. **Doc-only:** README/PROTOCOL/PROCESSES/test.sh/test numbering/PPM. **Parallel-safe with:** active 111 only with named service split (host-only slice can run beside logic-only 111), 119 with split, 114 merged. Preserve 058/062 security/redaction; cmdline off here (120 owns cmdline). | done: merged `1d925639a` (detail overlay + owner-approved safe actions only: copy PID/detail, focus own existing Code session, open own bounded logs; host-window process-actions capability; destructive/deferred structured denial/no code paths; y/n confirm+stale pid/starttime; safe audit no leaks; 143 test + docs; logic 60/60 + focused 10 scripts x2 + host 87/87 PASS jobs2 123.1s unit101/0) |
-| 064 | `top` polish, options/opt integration, bench and full regression gate | p2 | options/opt / UI polish / bench / docs / regression | `logic-go/` option plumbing+checks; host columns/sort/filter/options/render/tests/README; `bench/` results/docs; opt schema/README if new keys | **Hard deps:** none (060-063/099/120 merged). **Split required:** active 070 symbol/bench polish and live 103/104/105/107/108/109/110/113/117/119/122/124 share host_processes/commands/input/render/special_views/README/tests or logic/service/PROTOCOL/bench docs; 064 owns top/processes/options/columns/polish/bench sections; 098 view/ring service handler split; 113 runner production disjoint; 124 option schema/palette split or serialize. **Doc-only:** README/PROTOCOL/PROCESSES/test.sh/test numbering/timing/bench docs. **Parallel-safe with:** 113 (runner files disjoint), 098 with named service split, 117 with named host_render/proc split or avoid; others named splits/avoid. Preserve 058/062/063 security/visibility/safe-actions, 075, 112 quiet capture, 127 modelines. | queued: in-flight branch `agent/trich-todo-064` at base `939c964` (no WIP yet); avoid duplicate launch; lead rebase/integrate on `2d2f199` |
+| 064 | `top` polish, options/opt integration, bench and full regression gate | p2 | options/opt / UI polish / bench / docs / regression | `logic-go/` option plumbing+checks; host columns/sort/filter/options/render/tests/README; `bench/` results/docs; opt schema/README if new keys | **Hard deps:** none (060-063/099/120 merged). **Hard file conflict:** queued 124 shares option schema/parity fixtures `bin/trich-option-schema.mjs` + `logic-go/fixtures/option_schema_manifest.json`/`option_schema_parity.json` with active 064 WIP — serialize 124 or named schema/fixture split. **Split required:** active 070 WIP symbol overlay/service handler/bench symbol files and live 103/104/105/107/108/109/110/113/117/118/119/122/124 share host_processes/commands/prompts/special_views/internal/README/tests or logic service/restore/PROTOCOL/bench docs; 064 WIP owns top option schema/overlay/processes/restore/service plumbing, host_processes/host_commands/host_prompts/host_special_views/host_internal/tests163, bin option schema/profile checks, bench top-bench, docs; 098 view/ring service/restore split; 113 runner production disjoint (adds tests163/profile checks; no runner/Makefile/test-headless/logic test.sh edits). **Doc-only:** README/PROTOCOL/PROCESSES/test.sh/test numbering/timing/bench docs. **Parallel-safe with:** 113 (runner files disjoint), 098/070 with named splits, 117/others named splits/avoid. Preserve 058/062/063 security/visibility/safe-actions, 075, 112 quiet capture, 127 modelines. | queued: in-flight branch `agent/trich-todo-064` WIP `f4a9bc4` (1ad5aad top option schema/layers/options overlay/filter/sort/test163; f4a9bc4 docs/options/keymap/monitor recipe/top polish + bench/top-bench.mjs); lead rebase/integrate on `55c650a` |
 | 065 | Symbol navigation: layered provider contract, multi-root workspace, and decision | p1 | symbol navigation contract / multi-root workspace / decisions | `logic-go/SYMBOLS.md` (new normative draft), `logic-go/README.md` link; report-only DECISIONS text | docs-only; coordinate `PROTOCOL.md`/`goto-definition`; do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md` | done: merged `bc21e1fec` (`SYMBOLS.md` + D27; 066–070 unblocked; 075 supersedes its confinement clauses) |
 | 066 | Tags++ provider: cached async multi-root tag lookup, scope-aware candidates, host picker | p1 | logic-go tag provider / multi-root / host candidate picker | `logic-go/{goto_definition.go or symbols*.go,service.go,PROTOCOL.md,README.md,SYMBOLS.md,checks,test.sh}`; `host-wayland/` response parsing/picker/logs/scripts/tests; `agent-cli/` additive only if needed | **Hard deps:** 081 merged `0b73f9e89` on main (satisfied); 065/075/033/082/088/089/090/091 merged. **Hard file conflicts:** active 059 logic-go `service.go`/`PROTOCOL.md`/`README.md`/`test.sh`; active 036 host `host_render.c`/`host_input.c`/`host_internal.h`/`wayland-host.c`/README/tests; wait/clear or explicit split. **Doc-only coordination:** bench/timing docs with merged 086/091/093. | done: merged `19eac3649` (Tags++ multi-root cached async symbol provider + candidates/ranking/075 path policy/roles/errors; host goto picker overlay/keys/click/scripts/logs + 136 test + docs/fixtures; logic 56/56 PASS 20.4s + perf cold ~136-202ms/warm ~1.3-1.8ms/invalidation ~113-256ms, path-access + parity-demo PASS, focused x2 + full host 81/81 PASS 42.1s unit 101/0; 067-070 unblocked; residual 067-070/LSP not implemented) |
 | 067 | Live syntactic symbol index provider (definitions, references, workspace symbols, unsaved buffers, multi-root) | p1 | logic-go symbol index / tree-sitter integration / watcher / cache | new `logic-go` index/provider files, watcher/cache/service ops, checks/fixtures; `syntax/` only if 065-approved engine needs additive symbol query; `bin/` opt schema only if needed | **Hard deps:** 066 (blocked). **Hard file conflicts:** active 059 logic-go service/views/PROTOCOL/README/test.sh; wait/clear or split new index files; active 036 host files if host work; 081 merged `0b73f9e89`; 089/090/091 merged test baselines. **Doc-only coordination:** README/bench docs. Syntax coordinate D22/acceptance; no CGO_ENABLED change without 065 approval. | done: merged `116d05b13` (pure-Go live syntactic symbol index C/Go/JS/Python, unsaved overlay, watcher/inotify, multi-root imports/ranking, references/workspace-symbol ops, owner-only hashed cache, TAGS fallback, 075 path policy; stage 58 symbol-index-check + fixtures/docs; logic 58/58 PASS 20.5s + perf 500f cold 29ms warm 13ms queries 1ms incremental 5ms RSS 15MiB; residual best-effort parsers, fallback tier off, inotify Linux) |
 | 068 | Symbol navigation UX and agent/script API: workspace symbols, references, jump history, multi-root profiles | p1 | host-wayland symbol UX / agent-cli / multi-root profile workflow | `host-wayland/` commands/keys/overlays/lists/render/tests/README; `agent-cli/` commands/docs/demos; `bin/`/docs small profile roots recipe; `logic-go/` additive fields if needed | **Hard deps:** 066/067 (blocked). **Hard file conflicts:** active 036 host input/render/trich-host/tests/README; active 059 logic-go service/PROTOCOL/README/test.sh if additive; host UI/tests serialize with all host cards; agent-cli disjoint/coordinate merged 052/072; 081 merged `0b73f9e89`; 089/090/091 merged test baselines. **Doc-only coordination:** README/bench docs. | done: merged `718de1a19` (host workspace-symbol/find-references UX + picker preview/split/back history + agent-cli semantic symbol commands/symbols-demo + cross-root open/restore path support + docs; logic 58/58 + 10 demos + focused 11 scripts x2 + full host 85/85 PASS 39.2s unit 101/0; residual best-effort markers/open-file/restore notes) |
 | 069 | Opt-in LSP provider behind the layered symbol resolver | p2 | logic-go LSP provider / capability security / process lifecycle | `logic-go/` LSP client/provider/process config/options/resolver/checks/mock fixture/docs; `bin/` option schema/config if needed; `host-wayland/` additive status only if needed | **Hard deps:** 067/068 (blocked). **Hard file conflicts:** active 059 logic-go service/PROTOCOL/README/test.sh; active 036 host files if status added; 081 merged `0b73f9e89`; 089/090/091 merged test baselines. **Doc-only coordination:** README/bench docs. Preserve 075 path-attempt policy and default-deny LSP/caps/process/spawn/startup budgets. | done: merged `ccb8c9c89` (opt-in host-authorized LSP tier default-deny/no-spawn, configured profile options, bounded stdio JSON-RPC client/lifecycle/caps/fallback, resolver LSP>index>tags>fallback, mock fixture + stage 60 + clangd smoke, security/leak/cleanup/perf PASS; logic 60/60 PASS 32.8s; residual clangd-only smoke/POSIX/Linux/log-only status) |
-| 070 | Symbol navigation polish, workspace configuration, bench evidence, and full regression gate | p2 | options/workspace UX / bench / docs / regression / omnisearch handoff | `logic-go/` cache/root/option polish+checks+docs; `host-wayland/` UX polish/tests/README; `agent-cli/` docs/demos; `bin/` roots/option docs/schema; `bench/` symbol results/docs | **Hard deps:** none (066-069 merged). Active 070 WIP owns logic-go symbol_index*/lsp*/service.go symbol handler/symbol-index-check.mjs, symbol-overlay draw helpers/functions in host_render.c (host_symbol_overlay_cols/host_symbol_fit_cols/draw_goto_picker_overlay/draw_workspace_symbol_overlay/draw_references_overlay), host_special_views.c symbol pointer parity, new host test164, docs PROTOCOL/SYMBOLS/OMNISEARCH-HANDOFF/READMEs, fixtures; active 064 owns top/processes/options host/proc. **Split required:** 098 view/ring service.go handler split; 103/105 VC service.go + host_render/special_views hunks split; 104/107/108/109/110/117/119/122 host_render/special_views/section hunks named ownership or serialize; 124 palette/theme/options/fixtures split; 113 runner files disjoint (new test164 only). **Doc-only:** README/PROTOCOL/SYMBOLS/OMNISEARCH-HANDOFF/test.sh/bench docs/test numbering. **Parallel-safe with:** 113 (runner disjoint), 098/064 with named splits; others named splits/avoid. Preserve 075 roots, 065/066-069 behavior, token/path redaction. | queued: in-flight branch `agent/trich-todo-070` WIP `a6084d5` (symbol cache disable/cleanup/lifecycle diagnostics; overlay truncation/pointer parity/host check 164; omnisearch handoff doc/fixture snapshot check/docs/recipe; host_render.c/host_special_views.c/tests164 + logic symbol/LSP/service.go + docs/fixtures); lead rebase/integrate on `2d2f199` |
+| 070 | Symbol navigation polish, workspace configuration, bench evidence, and full regression gate | p2 | options/workspace UX / bench / docs / regression / omnisearch handoff | `logic-go/` cache/root/option polish+checks+docs; `host-wayland/` UX polish/tests/README; `agent-cli/` docs/demos; `bin/` roots/option docs/schema; `bench/` symbol results/docs | **Hard deps:** none (066-069 merged). Active 070 own slice `fbd98ec..25f0cca` owns logic-go symbol_index*/lsp*/service.go symbol handler/symbol-index-check.mjs/symbol_index_test.go, host_render.c symbol-overlay functions/host_special_views.c pointer parity/tests164, bench/{SYMBOL-NAV.md,check-symbol-provenance.mjs,symbol-bench.mjs,results/symbol-bench.json}, docs PROTOCOL/SYMBOLS/OMNISEARCH-HANDOFF/READMEs/fixtures; branch tail `5f1b8d0..a0b4963` duplicates merged 112B — integrate only 070 slice or clean rebase onto 55c650a. Active 064 WIP owns top option schema/overlay/processes/restore/service/host_processes/host_commands/host_prompts/host_special_views/host_internal/bin option schema/profile checks/bench top-bench/tests163/docs. **Split required:** 098 service.go/restore.go view-ring vs 070 symbol handler vs 064 top-option plumbing split; 103/105 VC service.go + host_render/special_views hunks split; 104/107/108/109/110/117/119/122 host_render/special_views/section hunks named ownership or serialize; 124 palette/theme/options/fixtures split with 064 hard conflict; 113 runner files disjoint (new test164/bench files only). **Doc-only:** README/PROTOCOL/SYMBOLS/OMNISEARCH-HANDOFF/test.sh/bench docs/test numbering. **Parallel-safe with:** 113 (runner disjoint), 098/064 with named splits; others named splits/avoid. Preserve 075 roots, 065/066-069 behavior, token/path redaction. | queued: in-flight branch `agent/trich-todo-070` WIP head `a0b4963`; own 070 slice `fbd98ec..25f0cca` (overlay truncation/pointer parity/test164, symbol bench harness/results/provenance/doc, cache prune/fixture isolation, docs/fixtures); tail `5f1b8d0..a0b4963` duplicates merged 112B — integrate only 070 slice or clean rebase on `55c650a` |
 | 071 | Todo 058 `PROCESSES.md` contract consistency fixes | p1 | contract / processes surface / restore schema / host test numbering | `logic-go/PROCESSES.md` only (optional README link wording) | docs-only; coordinate wording with active 059/060 workers; do not change D26 direction/security boundary; no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits | done: merged `64bdd6154` (contract ambiguities resolved; 059 unblocked after 049) |
 | 072 | Bring agent-cli semantic commands up to date with layout, Dir, bury, and code-mounts ops | p2 | agent-cli / protocol consumer parity | `agent-cli/{agent-cli.mjs,README.md,semantic-demo.mjs,parity-demo.mjs}` | agent-cli only; disjoint from active 043/074/075 and merged 045/049/065/071; no service/protocol/host/launcher/bench edits | done: merged `ba5da83ac` (layout/pane/tab_index/bulk-marks/code-mounts semantic coverage; demos PASS) |
 | 073 | Expose top/processes surface ops in agent-cli after 059 | p2 | agent-cli / top process monitor consumer | `agent-cli/{agent-cli.mjs,README.md,semantic-demo.mjs,parity-demo.mjs}` | agent-cli only; **Hard deps:** 059 active (blocked until headless top/processes ops merge); preserve 058 visibility boundary and 063 action gate. Disjoint from active 059/036 source files. | done: merged `6e9774736` (agent-cli `top` + `processes` sort/filter/move/select/scroll/refresh/tick/close, capability/role/visibility denial, stdio proc-fixture pass-through, README + semantic/parity demo coverage, no cmdline/environ/secret leaks; --check + semantic/parity/demo/socket demos PASS) |
@@ -1193,6 +1193,40 @@ host + Go service split, canonical contracts, 089/090/091 tiers, 086/091/093/
 112 artifacts, owner D9 budgets, 058/062/063 security/actions, per-pane
 modeline/current-dir/hidden-tab contracts, and no `LEDGER.md`/`STATUS.md`/
 `DECISIONS.md` edits.
+
+**Planner sync (2026-12-25 #58, trich):** main unchanged at `55c650a`
+(production tree `0e582ec`; binaries fresh). Both active branches advanced:
+**064** `agent/trich-todo-064` now WIP `f4a9bc4` (`1ad5aad` top option
+schema/layers, options overlay edit/reset, filter history, sort commands,
+focused test163; `f4a9bc4` docs options/keymap/monitor recipe/top polish +
+`bench/top-bench.mjs`; touches `host_processes.c/.h`, `host_commands.c`,
+`host_prompts.c`, `host_special_views.c`, `host_internal.h`, bin option
+schema/profile checks, `logic-go/{option_schema.go,processes.go,restore.go,
+service.go,process_top_options_test.go,fixtures/option_schema_*}`, docs
+README/PROCESSES/PROTOCOL); **070** `agent/trich-todo-070` head `a0b4963`:
+own 070 slice `fbd98ec..25f0cca` adds symbol bench harness/provenance/doc/
+result (`bench/{SYMBOL-NAV.md,check-symbol-provenance.mjs,symbol-bench.mjs,
+results/symbol-bench.json}`), `logic-go/{symbol_index_test.go,
+symbol-index-check.mjs}` cache prune/invalidation/perf fixture fixes; branch
+tail `5f1b8d0..a0b4963` **duplicates already-merged 112 phase B commits** on an
+older base (`m4/combined-host.sh`, `m5/{check,workflow-host}.mjs`,
+`bench/latency.mjs`) — lead integrate only 070 slice `fbd98ec..25f0cca` or
+clean-rebase onto `55c650a`, never re-merge duplicate 112B. Swept live cards
+064/070/098/103-105/107-110/113/117-119/122/124 and README rows/active block:
+updated `Verified against` to `55c650a`, 070 WIP ref to `a0b4963`, refreshed
+`Parallel-safe with`/split ownership for 064's actual option-schema/
+host_processes/special_views/commands/prompts/internal/service/restore/bench
+hunks and 070's symbol-overlay/bench/result/fixture hunks; flagged 124's
+option-schema/parity-fixture collision with 064 as a hard file conflict
+(serialize or named schema/fixture split); 098 notes 3-way `service.go`/
+`restore.go` split (098 view/ring, 070 symbol/LSP, 064 top-option plumbing).
+No new cards. Suggested launch next: **098 + 113** (free slots 3-4), then one
+of **103/105**, then **117** and named-split host cards; **118** waits on
+**098**; **124** waits on 064 schema/fixture ownership or named split.
+Preserve 075 path-attempt policy, C host + Go service split, canonical
+contracts, 089/090/091 tiers, 086/091/093/112 artifacts, owner D9 budgets,
+058/062/063 security/actions, per-pane modeline/current-dir/hidden-tab
+contracts, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
 ## Conflict and serialization rules
 
@@ -1715,26 +1749,39 @@ full suite once.
 
 ## Active work already in flight (do not duplicate)
 
-Active workers as of planner sync 2026-12-25 #57 (main `2d2f199`, planner sync
-#56 on top of production tree `0e582ec` including merged 112 phase B
-`b5797be`): **064** in-flight branch `agent/trich-todo-064` at base `939c964`
-with no WIP commits observed yet (top polish/options/bench; lead
-rebase/integrate on `2d2f199`); **070** in-flight branch `agent/trich-todo-070`
-WIP `a6084d5` (commits `fbd98ec` symbol cache disable/cleanup counters/safe
-lifecycle diagnostics, `ea0c20d` symbol overlay truncation/pointer parity/
-in-flight messages/host test 164, `a6084d5` omnisearch handoff doc/fixture
-snapshot check/symbol docs/recipe; touched `logic-go/{lsp_config.go,
-lsp_test.go,service.go,symbol-index-check.mjs,symbol_index.go,
-symbol_index_service.go,symbol_index_test.go,PROTOCOL.md,SYMBOLS.md,
-README.md,OMNISEARCH-HANDOFF.md,fixtures/symbols/gvmd-gvm-libs/*}`,
+Active workers as of planner sync 2026-12-25 #58 (main `55c650a`, production
+tree `0e582ec` including merged 112 phase B `b5797be`): **064** in-flight
+branch `agent/trich-todo-064` WIP `f4a9bc4` on base `939c964` (commits `1ad5aad`
+top option schema/layers, options overlay edit/reset, filter history, sort
+commands, focused test163; `f4a9bc4` docs options/keymap/monitor recipe/top
+polish + `bench/top-bench.mjs`; touched `host-wayland/{host_processes.c,
+host_processes.h,host_commands.c,host_prompts.c,host_special_views.c,
+host_internal.h,tests/163-top-options-polish.sh}`, `bin/{trich-option-schema.mjs,
+trich-profile-check.sh,trich-profile-config-check.sh}`, `logic-go/{option_schema.go,
+processes.go,restore.go,service.go,process_top_options_test.go,
+cmd/trich-service/main.go,fixtures/option_schema_manifest.json,
+fixtures/option_schema_parity.json}`, `bench/top-bench.mjs`, docs
+README/PROCESSES/PROTOCOL; lead rebase/integrate on `55c650a`); **070**
+in-flight branch `agent/trich-todo-070` WIP head `a0b4963` on base `939c964`
+(own 070 slice `fbd98ec..25f0cca`: symbol cache disable/cleanup/lifecycle
+diagnostics, symbol overlay truncation/pointer parity/test164, omnisearch
+handoff doc/fixture snapshot check, symbol bench harness/provenance/doc/result,
+cache prune/invalidation gate, perf-cache fixture isolation; files
+`logic-go/{lsp_config.go,lsp_test.go,service.go,symbol-index-check.mjs,
+symbol_index.go,symbol_index_service.go,symbol_index_test.go,PROTOCOL.md,
+SYMBOLS.md,README.md,OMNISEARCH-HANDOFF.md,fixtures/symbols/gvmd-gvm-libs/*}`,
 `host-wayland/{host_render.c,host_special_views.c,README.md,
-tests/164-symbol-polish.sh}`, `agent-cli/README.md`; base `939c964`; lead
-rebase/integrate on `2d2f199`). No other active `agent/trich-*` worker
-branches. Recent merges: 112B `b5797be`, 112A/121/125 `2afcc33`, 106
-`3674d3a`, 127 `330c28c`/`c330f11`, 116 `0f18f2d`, 120 `ea2f773`, 126
-`6628ebb`, 123 `7826d931c`, 114 `7d04e110a`, 115 `fbf73b617`, 111
-`751437f74`, 102 `759f9d19c`, 101 `f160d4391`, 100 `84662644a`, 099
-`14e3bfa26`, 069 `ccb8c9c89`.
+tests/164-symbol-polish.sh}`, `bench/{SYMBOL-NAV.md,
+check-symbol-provenance.mjs,symbol-bench.mjs,results/symbol-bench.json}`,
+`agent-cli/README.md`; branch tail `5f1b8d0..a0b4963` duplicates already-merged
+112 phase B commits on older base — lead must integrate only the 070 slice or
+clean-rebase onto `55c650a`, never re-merge duplicate 112B; lead rebase/
+integrate on `55c650a`). No other active `agent/trich-*` worker branches.
+Recent merges: 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127
+`330c28c`/`c330f11`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123
+`7826d931c`, 114 `7d04e110a`, 115 `fbf73b617`, 111 `751437f74`, 102
+`759f9d19c`, 101 `f160d4391`, 100 `84662644a`, 099 `14e3bfa26`, 069
+`ccb8c9c89`.
 
 Ready queue (no hard deps): p1 **098** (logic-go persistent built-in
 buffer/view model; host follow-up 118 blocked on it), **103** (VC equal
@@ -1742,23 +1789,26 @@ full-tree diff + `<`/`>` commit step; serialize with 105), **104** (remove
 visible key hints), **105** (VC log parity; serialize with 103), **107**
 (isearch exit), **109** (middle-click PRIMARY paste), **110** (Assist pinned
 footer links), **113** (runner concurrency/flake defaults; all test-editing
-cards merged, active 064/070 production files disjoint), **117** (current-pane
-top border), **119** (touchpad scroll unstick), **122** (tabbar emph/no
-brackets), **124** (named themes/modern palette UI); p2 **108** (About global
-init link). **118** is blocked on **098**. **064/070** are active p2 branches
-occupying 2 of the 4 total worker slots. Suggested launch order: fill free
-slots with the highest-priority production-disjoint cards: **098**
-(logic-only service; with active 070 use named `service.go` symbol-handler
-split or serialize; host 064 disjoint) + **113** (test runner production
-files disjoint from 064/070; 070 adds new test164 but does not edit runner
-files; README/timing docs doc-only coordination); then one of **103** or
-**105** (serialize each other; named host commands/input/render/VC splits vs
-active 064/070 or wait); then **117** (host_render/internal pane chrome vs
-064 top/options render sections and 070 symbol-overlay functions named
-split), then **104/107/108/109/110/119/122/124** with named per-file
-section splits as annotated (070 WIP now owns symbol-overlay draw functions
-in `host_render.c` and `host_special_views.c` pointer parity + test164).
-Preserve 075 path-attempt policy, C host + Go service split, canonical
+cards merged, active 064/070 production runner files disjoint), **117**
+(current-pane top border), **119** (touchpad scroll unstick), **122** (tabbar
+emph/no brackets), **124** (named themes/modern palette UI — now hard
+option-schema/parity-fixture conflict with active 064, serialize or named
+schema/fixture split); p2 **108** (About global init link). **118** is blocked
+on **098**. **064/070** are active p2 branches occupying 2 of the 4 total
+worker slots. Suggested launch order: fill free slots with the
+highest-priority production-disjoint cards: **098** (logic-only service; with
+active 070/064 use named `service.go`/`restore.go` function/hunk splits for
+view-ring vs symbol/LSP vs top-option plumbing, or serialize) + **113** (test
+runner production files disjoint from 064/070; 064 adds tests163/profile
+checks/bench top-bench and 070 adds test164/symbol bench files but neither
+edits runner/Makefile/test-headless/logic test.sh; docs/timing doc-only).
+Then one of **103** or **105** (serialize each other; named host
+commands/input/render/VC splits vs active 064/070, or wait), then **117**
+(host_render/internal pane chrome vs 064 top/options sections and 070
+symbol-overlay functions named split), then **104/107/108/109/110/119/122**
+with named per-file section splits as annotated; **124** waits on 064's
+option schema/fixture ownership or gets a lead-assigned named schema/fixture
+split. Preserve 075 path-attempt policy, C host + Go service split, canonical
 contracts, 089/090/091 test-tier harness, 086/091/093/112 recaptured
 artifacts, owner D9 budgets, 058/062/063 security/safe-action boundaries, 106
 per-buffer cwd, 121/125/127 hidden-tab/display/modeline contracts, and no
