@@ -113,7 +113,11 @@
       "151-touchpad-bounds.sh",
       "152-tabbar-emph.sh",
       "153-about-global-init.sh",
-      "155-color-themes.sh"
+      "155-color-themes.sh",
+      "156-code-enter-prompt.sh",
+      "157-dir-header-absolute.sh",
+      "158-top-followup.sh",
+      "159-tabless-live-startup.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -212,14 +216,18 @@
       "151-touchpad-bounds.sh",
       "152-tabbar-emph.sh",
       "153-about-global-init.sh",
-      "155-color-themes.sh"
+      "155-color-themes.sh",
+      "156-code-enter-prompt.sh",
+      "157-dir-header-absolute.sh",
+      "158-top-followup.sh",
+      "159-tabless-live-startup.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 93,
+      "feature": 97,
       "toplevel": 5,
-      "full": 98,
-      "fast": 90
+      "full": 102,
+      "fast": 94
     }
   },
   "logic_go": {
