@@ -602,6 +602,10 @@ native options:
 | `top.showMemLines` | bool | `true` | initial `MiB Mem`/`MiB Swap` lines default |
 | `top.hiddenColumns` | array | default `[]`; items enum of process column keys | host-rendered visibility (payload columns unchanged) |
 | `top.units` | str | enum `human|bytes`, default `human` | host memory/size cell units |
+| `symbols.cache.enabled` | bool | default `true` | symbol index cache (todo 070); source `logic-go/lsp_config.go parseLSPConfig` |
+| `symbols.providers` | array | default `["lsp","index","tags","fallback"]` | symbol provider order (todo 070); source `logic-go/lsp_config.go lspParseProviderOrder` |
+| `symbols.lsp.enabled` | bool | default `false`, dynamic (not materialized) | opt-in LSP provider (todo 070); `configured` stays false unless enabled |
+| `symbols.lsp` | struct | no static default | top-level LSP config object (deep validation in Go `lsp_config.go`); `symbols.order` alias remains opaque/preserved |
 
 `core.theme.palette` is the additive palette-family selection for the host
 named theme families (`solarized` legacy dark/light + `modern` modern-dark/

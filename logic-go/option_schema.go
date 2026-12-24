@@ -97,6 +97,21 @@ var optionSchemaGo = map[string]OptionSpec{
 	"ruler.col": {
 		Type: "int", HasDefault: true, Default: 100, Source: "ext/ruler/ruler.mjs",
 	},
+	"symbols.cache.enabled": {
+		Type: "bool", HasDefault: true, Default: true,
+		Source: "logic-go/lsp_config.go parseLSPConfig",
+	},
+	"symbols.lsp": {
+		Type: "struct", Source: "logic-go/lsp_config.go",
+	},
+	"symbols.lsp.enabled": {
+		Type: "bool", HasDefault: true, Default: false, Dynamic: true,
+		Source: "logic-go/lsp_config.go",
+	},
+	"symbols.providers": {
+		Type: "array", HasDefault: true, Default: []any{"lsp", "index", "tags", "fallback"},
+		Source: "logic-go/lsp_config.go lspParseProviderOrder",
+	},
 	"top.commandMode": {
 		Type: "str", Enum: []string{"full", "comm"}, HasDefault: true, Default: "full",
 		Source: "built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md §6.2)",

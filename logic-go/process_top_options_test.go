@@ -66,6 +66,34 @@ func TestTopOptionSchemaValidation(t *testing.T) {
 	if strings.Contains(msg, secret) {
 		t.Fatalf("validation error leaked value: %q", msg)
 	}
+	symValid := []struct {
+		name  string
+		value any
+	}{
+		{"symbols.cache.enabled", false},
+		{"symbols.providers", []any{"index", "tags"}},
+		{"symbols.lsp.enabled", true},
+		{"symbols.lsp", map[string]any{"providers": []any{"lsp"}, "timeout_ms": json.Number("500")}},
+	}
+	for _, tc := range symValid {
+		if ok, code, msg := ValidateOptionValue(tc.name, tc.value); !ok {
+			t.Fatalf("expected valid %s=%v: %s %s", tc.name, tc.value, code, msg)
+		}
+	}
+	symInvalid := []struct {
+		name  string
+		value any
+	}{
+		{"symbols.cache.enabled", json.Number("1")},
+		{"symbols.providers", "lsp"},
+		{"symbols.lsp.enabled", "true"},
+		{"symbols.lsp", []any{"lsp"}},
+	}
+	for _, tc := range symInvalid {
+		if ok, code, msg := ValidateOptionValue(tc.name, tc.value); ok || code != OptionValueWarningCode || msg == "" {
+			t.Fatalf("expected invalid %s=%v, got ok=%v code=%q msg=%q", tc.name, tc.value, ok, code, msg)
+		}
+	}
 	// Static defaults materialize; the derived sort direction stays dynamic.
 	merged := MergeOptionLayers(map[string]any{"top.intervalMs": json.Number("500")}, nil, nil)
 	if merged.Options["top.intervalMs"] != json.Number("500") {

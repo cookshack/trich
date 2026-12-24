@@ -18,6 +18,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -154,6 +161,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -341,6 +385,13 @@
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 95,
           "shared.key": "init",
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -534,6 +585,43 @@
             "layers": {
               "init": true
             }
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -750,6 +838,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 90,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -892,6 +987,43 @@
               "profile": 90
             },
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -1070,6 +1202,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -1238,6 +1377,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -1549,6 +1725,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -1825,6 +2008,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -2859,42 +3079,6 @@
             "layers": {
               "global": 101
             }
-          },
-          "z.unknown.102": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 102
-            }
-          },
-          "z.unknown.103": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 103
-            }
-          },
-          "z.unknown.104": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 104
-            }
-          },
-          "z.unknown.105": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 105
-            }
           }
         },
         "layers": {
@@ -3071,6 +3255,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -3213,6 +3404,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -3364,6 +3592,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -3500,6 +3735,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",
@@ -3824,6 +4096,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
           "top.commandMode": "full",
           "top.hiddenColumns": [],
           "top.intervalMs": 1000,
@@ -3983,6 +4262,43 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
           },
           "top.commandMode": {
             "type": "str",

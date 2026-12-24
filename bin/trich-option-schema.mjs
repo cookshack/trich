@@ -105,6 +105,26 @@ export const OPTIONS_SCHEMA = Object.freeze({
     default: 100,
     source: 'ext/ruler/ruler.mjs',
   },
+  'symbols.cache.enabled': {
+    type: 'bool',
+    default: true,
+    source: 'logic-go/lsp_config.go parseLSPConfig',
+  },
+  'symbols.lsp': {
+    type: 'struct',
+    source: 'logic-go/lsp_config.go',
+  },
+  'symbols.lsp.enabled': {
+    type: 'bool',
+    default: false,
+    dynamic: true,
+    source: 'logic-go/lsp_config.go',
+  },
+  'symbols.providers': {
+    type: 'array',
+    default: [ 'lsp', 'index', 'tags', 'fallback' ],
+    source: 'logic-go/lsp_config.go lspParseProviderOrder',
+  },
   'top.commandMode': {
     type: 'str',
     enum: [ 'full', 'comm' ],

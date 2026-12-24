@@ -1221,6 +1221,11 @@ expect_ok "schema valid top show per cpu" sch_profile opt set top.showPerCpu fal
 expect_ok "schema valid top show mem lines" sch_profile opt set top.showMemLines false
 expect_ok "schema valid top hidden columns" sch_profile opt set top.hiddenColumns '["rss_bytes","shr_bytes"]'
 expect_ok "schema valid top units" sch_profile --string opt set top.units bytes
+expect_ok "schema valid symbols cache" sch_profile opt set symbols.cache.enabled false
+expect_ok "schema valid symbols providers" sch_profile opt set symbols.providers '["index","tags"]'
+expect_ok "schema valid symbols lsp enabled" sch_profile opt set symbols.lsp.enabled true
+expect_ok "schema valid symbols lsp struct" sch_profile opt set symbols.lsp '{"providers":["lsp"],"timeout_ms":500}'
+expect_ok "schema symbols.order alias preserved" sch_profile opt set symbols.order '["tags"]'
 expect_ok "schema unknown int allowed" sch_profile opt set custom.unknown 42
 expect_ok "schema unknown object allowed" sch_profile --global opt set custom.global.unknown '{"a":[1,2]}'
 expect_ok "schema unknown secret string allowed" sch_profile --string opt set auth.secret "$SCH_SECRET"
@@ -1259,7 +1264,11 @@ for bad_cmd in \
   'opt set top.showMemLines "true"' \
   'opt set top.hiddenColumns ["pid","bogus"]' \
   'opt set top.hiddenColumns "pid"' \
-  '--string opt set top.units mib'
+  '--string opt set top.units mib' \
+  'opt set symbols.cache.enabled 1' \
+  'opt set symbols.lsp.enabled "true"' \
+  'opt set symbols.providers "lsp"' \
+  'opt set symbols.lsp []'
 do
   set +e
   # shellcheck disable=SC2086,SC2090
