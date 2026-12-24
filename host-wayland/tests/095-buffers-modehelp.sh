@@ -418,9 +418,10 @@ if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/switch.out" "$BUF_DIR/switch.err" \
   echo "test: switch buffer leaked capability token" >&2
   exit 1
 fi
-node - "$BUF_DIR/switch.out" <<'NODE'
+BUF_WORK="$BUF_WORK" node - "$BUF_DIR/switch.out" <<'NODE'
 const Fs = require('fs')
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.BUF_WORK
 function fail(m) { console.error('test: switch buffer ' + m); process.exit(1) }
 const opens = lines.filter(l => l.startsWith('info buffers_open '))
 const filters = lines.filter(l => l.startsWith('info buffers_filter '))
@@ -453,7 +454,7 @@ if (!descs.some(l => / key="C-x b" command="switch to buffer" desc="Switch to an
 if (!reqs.some(l => /op=tab .*fields="action":"select","view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('tab select request missing')
 if (reqs.some(l => /op=tab .*fields="action":"next"/.test(l))) fail('C-x b regressed to next tab request')
 if (!steps.some(l => /command=key Enter /.test(l) && /active_title="f01\.txt"/.test(l))) fail('C-x b filter Enter did not select f01.txt')
-if (!steps.some(l => /command=key Enter /.test(l) && /active_title="Dir \."/.test(l))) fail('C-x b mode filter did not select Dir')
+if (!steps.some(l => l.includes('command=key Enter ') && l.includes('active_title="Dir ' + work + '"'))) fail('C-x b mode filter did not select Dir')
 if (!steps.some(l => /command=key C-g /.test(l) && /active_title="f03\.txt"/.test(l))) fail('C-x b C-g cancel changed active view')
 if (!steps.some(l => /command=text <redacted>/.test(l))) fail('switch prompt text step not redacted')
 if (!statuses.some(l => / active=1 .* filter_edit=1 /.test(l))) fail('switch prompt status filter_edit missing')
@@ -473,7 +474,7 @@ if (!lines.some(l => /^info options_open ok=1 .* source=command$/.test(l))) fail
   }
   if (!firstSel) fail('first prompt selected view missing')
   if (!/selected_view="view-\d+"/.test('selected_view="' + firstSel + '"')) fail('first prompt selected view not a view')
-  if (!steps.some(l => /active_title="Dir \."/.test(l)))
+  if (!steps.some(l => l.includes('active_title="Dir ' + work + '"')))
     fail('Dir active before switch prompt missing')
 }
 for (const l of lines) {
@@ -720,9 +721,11 @@ if grep -Fq "$MH_TOKEN_VALUE" "$MH_DIR/run.out" "$MH_DIR/run.err" \
   echo "test: modehelp leaked capability token" >&2
   exit 1
 fi
-node - "$MH_DIR/run.out" <<'NODE'
+MH_WORK="$MH_WORK" node - "$MH_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.MH_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 function fail(m) { console.error('test: modehelp ' + m); process.exit(1) }
 function has(re, what) {
   if (!lines.some(l => re.test(l))) fail(what + ' missing')
@@ -767,7 +770,7 @@ has(/^info describe_buffer_close action=bury .* source=key$/, 'describe q/C-x C-
 has(/^info describe_buffer_close action=close .* source=service$/, 'describe C-x C-j auto-close')
 has(/^info describe_buffer_close action=close .* source=key$/, 'describe Escape close')
 has(/^info describe_key key="C-x C-j" command="parent" desc="Open\/reveal parent Dir of current file" context="service" mode=service found=1$/, 'describe-key global C-x C-j')
-has(/^info window_request .* op=open-dir .* fields="path":"\.","replace":true,"reveal":"hello\.go"/, 'global parent request from describe')
+has(new RegExp('^info window_request .* op=open-dir .* fields="path":"' + wesc + '","replace":true,"reveal":"' + wesc + '/hello\\.go"'), 'global parent request from describe')
 if (lines.filter(l => /^info host_bury action=bury source=key ok=1 /.test(l)).length < 2)
   fail('expected service buries from describe q and C-x C-b')
 const dl = lines.filter(l => l.startsWith('info describe_buffer_line '))

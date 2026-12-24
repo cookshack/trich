@@ -54,7 +54,7 @@ text v
 key v
 command run save
 open-dir .
-focus .
+focus view-0
 key v
 key n
 key s
@@ -68,7 +68,7 @@ key z
 key Escape
 focus ses_main
 key z
-focus .
+focus view-0
 key C-x C-f
 text v
 key Escape
@@ -85,7 +85,7 @@ command run shrug
 describe-key open
 describe-key key C-c s
 key C-c s
-focus .
+focus view-0
 key C-x C-f
 text v
 key Escape

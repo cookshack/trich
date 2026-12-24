@@ -2012,8 +2012,13 @@ static int host_dir_chmod_prompt_entry(Host *h, const ServiceViewEntry *e,
 
   if (!h || !e || !le || !le->path || !le->path[0])
     return 0;
-  if (!host_dir_mark_child(e, le->path, child, sizeof(child)))
-    return 0;
+  if (!host_dir_mark_child(e, le->path, child, sizeof(child))) {
+    /* Listing entries carry child-relative paths (marks hold workspace-relative
+     * or absolute paths); accept a relative entry path as the child itself. */
+    if (le->path[0] == '/')
+      return 0;
+    snprintf(child, sizeof(child), "%s", le->path);
+  }
   prefill[0] = '\0';
   host_dir_mode_prefill(h, e, le->path, prefill, sizeof(prefill));
   host_prompt_open(h, "dir-chmod", child, e->id ? e->id : "", "", prefill);

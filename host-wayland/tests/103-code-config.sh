@@ -74,7 +74,7 @@ key p
 key b
 focus ses_main
 code-config status
-code-config agent build view view-0
+code-config agent build view view-1
 command run toggle code agent
 code-config model openai gpt-5 high
 code-config model openai gpt-5 bogus
@@ -225,7 +225,7 @@ none(step(2).reqs, /op=code-config/, 'default code-new sent code-config')
 req(2, /op=code-session .*fields="action":"create","agent":"build"$/, 'default create')
 status(2, /status: Code: New session  ses_created_1  idle  agent=build  model=-/)
 one(step(2).sessions, /id=ses_created_1 .*title="New session" agent=build$/)
-one(step(2).externals, /view=view-2 .*session=ses_created_1 .*agent=build$/)
+one(step(2).externals, /view=view-3 .*session=ses_created_1 .*agent=build$/)
 
 // 3-5: p/b target focused ses_main only.
 req(4, /op=code-config .*fields="action":"agent","session":"ses_main","agent":"planner"$/)
@@ -244,8 +244,8 @@ req(7, /op=code-permission .*"session":"ses_main","request_id":"perm_2","decisio
 noReq(7, /op=code-config/, 'n key sent code-config')
 
 // 8-10: agent chooser list open/current marker, move, submit.
-req(8, /op=code-config .*fields="action":"list","kind":"agents","session":"ses_main","view":"view-0"$/)
-one(step(8).configs, /host_code_config action=list kind=agents session=ses_main view=view-0 source=direct ok=1 response_ok=1 agents=4/)
+req(8, /op=code-config .*fields="action":"list","kind":"agents","session":"ses_main","view":"view-1"$/)
+one(step(8).configs, /host_code_config action=list kind=agents session=ses_main view=view-1 source=direct ok=1 response_ok=1 agents=4/)
 one(step(8).pickers, /code_picker kind=code-agent-picker stage=agent selection=0 count=2 selection_id=build current_agent=build .*event=open/)
 one(step(9).pickers, /code_picker kind=code-agent-picker stage=agent selection=1 count=2 selection_id=planner current_agent=build .*event=edit/)
 noReq(9, /op=code-config/, 'picker move hit service')
@@ -268,7 +268,7 @@ noReq(14, /op=code-config/, 'agent C-g cancel hit service')
 status(14, /status: Code: Fix parser  ses_main  busy  agent=planner  model=-/)
 
 // 15-18: model chooser cancel via Escape and C-g.
-req(15, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-0"$/)
+req(15, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-1"$/)
 one(step(15).pickers, /code_picker kind=code-model-picker stage=provider selection=0 count=2 selection_id=openai current_agent=planner current_model= current_provider= current_variant= event=open/)
 one(step(16).results, /kind=code-model-picker action=cancel ok=1 result=cancel no_mutation=1/)
 one(step(16).pickers, /event=cancel$/)
@@ -291,7 +291,7 @@ req(24, /op=code-config .*fields="action":"model","model":"claude-sonnet-4","pro
 one(step(24).configs, /host_code_config action=model provider=anthropic model=claude-sonnet-4 variant=high session=ses_main source=prompt mode=code ok=1/)
 one(step(24).results, /kind=code-model-picker action=submit provider=anthropic model=claude-sonnet-4 variant=high ok=1 response_ok=1/)
 status(24, /status: Code: Fix parser  ses_main  busy  agent=planner  model=anthropic\/claude-sonnet-4  variant=high/)
-one(step(24).externals, /view=view-0 session=ses_main .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
+one(step(24).externals, /view=view-1 session=ses_main .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
 one(step(24).sessions, /id=ses_main .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high$/)
 
 // 25: remembered defaults flow into new session creation.
@@ -308,8 +308,8 @@ one(step(28).configs, /host_code_config action=agent session=ses_sub source=key 
 status(27, /status: Task: scan tests \(explore agent\)  ses_sub  done  agent=explore  model=-/)
 
 // 29-33: status probe, explicit view target, toggle command, model switch.
-req(30, /op=code-config .*fields="action":"status","session":"ses_main","view":"view-0"$/)
-one(step(30).configs, /host_code_config action=status session=ses_main view=view-0 source=script mode=code ok=1 response_ok=1 .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
+req(30, /op=code-config .*fields="action":"status","session":"ses_main","view":"view-1"$/)
+one(step(30).configs, /host_code_config action=status session=ses_main view=view-1 source=script mode=code ok=1 response_ok=1 .*agent=planner model=claude-sonnet-4 provider=anthropic variant=high/)
 req(31, /op=code-config .*fields="action":"agent","session":"ses_main","agent":"build"$/)
 one(step(31).configs, /host_code_config action=agent agent=build session=ses_main source=script mode=code ok=1/)
 status(31, /status: Code: Fix parser  ses_main  busy  agent=build  model=anthropic\/claude-sonnet-4  variant=high/)
@@ -332,12 +332,12 @@ one(step(36).configs, /host_code_config action=agent agent=bogus session=ses_mai
 status(36, /host_status text="agent_not_found: opencode agent not found: bogus"/)
 
 // 37-39: script catalog probes.
-req(37, /op=code-config .*fields="action":"list","kind":"agents","session":"ses_main","view":"view-0"$/)
-one(step(37).configs, /host_code_config action=list kind=agents session=ses_main view=view-0 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=4 models=0/)
-req(38, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-0"$/)
-one(step(38).configs, /host_code_config action=list kind=models session=ses_main view=view-0 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=0 models=2/)
-req(39, /op=code-config .*fields="action":"list","session":"ses_main","view":"view-0"$/)
-one(step(39).configs, /host_code_config action=list kind=all session=ses_main view=view-0 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=4 models=2/)
+req(37, /op=code-config .*fields="action":"list","kind":"agents","session":"ses_main","view":"view-1"$/)
+one(step(37).configs, /host_code_config action=list kind=agents session=ses_main view=view-1 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=4 models=0/)
+req(38, /op=code-config .*fields="action":"list","kind":"models","session":"ses_main","view":"view-1"$/)
+one(step(38).configs, /host_code_config action=list kind=models session=ses_main view=view-1 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=0 models=2/)
+req(39, /op=code-config .*fields="action":"list","session":"ses_main","view":"view-1"$/)
+one(step(39).configs, /host_code_config action=list kind=all session=ses_main view=view-1 source=script mode=code ok=1 response_ok=1 adapter=fake-opencode adapter_id=default agents=4 models=2/)
 
 // 40-41: C-h k describes b on Code surface; prior selection/episode intact.
 one(step(40).prompts, /host_prompt active=1 kind=describe-key .*event=open/)
@@ -357,9 +357,9 @@ for (const l of lastExternals) {
   const m = l.match(/view=(\S+)/)
   if (m) finalView[m[1]] = l
 }
-one(Object.values(finalView), /view=view-0 session=ses_main .*agent=planner model=gpt-5 provider=openai variant=high/)
-one(Object.values(finalView), /view=view-1 session=ses_sub .*agent=explore$/)
-one(Object.values(finalView), /view=view-2 session=ses_created_1 .*agent=build$/)
+one(Object.values(finalView), /view=view-1 session=ses_main .*agent=planner model=gpt-5 provider=openai variant=high/)
+one(Object.values(finalView), /view=view-2 session=ses_sub .*agent=explore$/)
+one(Object.values(finalView), /view=view-3 session=ses_created_1 .*agent=build$/)
 const lastSessions = Object.values(steps).flatMap(s => s.sessions).slice(-8)
 one(lastSessions, /id=ses_main .*agent=planner model=gpt-5 provider=openai variant=high$/)
 one(lastSessions, /id=ses_sub .*agent=explore$/)

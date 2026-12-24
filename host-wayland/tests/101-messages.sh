@@ -238,18 +238,18 @@ if (!/active_kind=external-stream active_title="Code: New session"/.test(step(62
   fail('q did not bury Messages back to previous ring view: ' + step(62).line)
 one(step(63).opens, /^info messages_open ok=1 active=1 pane=pane-2 entries=38 .* source=script$/, 'messages reopen')
 one(step(64).reqs, /^info window_request .*op=pane .*fields="action":"split","orientation":"horizontal"/, 'C-o split request')
-if (!/active_pane=pane-3 panes=2 /.test(step(64).line))
-  fail('C-o split did not focus pane-3: ' + step(64).line)
-one(step(65).mstatus, /^info messages_status active=1 pane=pane-3 entries=38 /, 'messages visible split pane-3')
+if (!/active_pane=pane-4 panes=2 /.test(step(64).line))
+  fail('C-o split did not focus pane-4: ' + step(64).line)
+one(step(65).mstatus, /^info messages_status active=1 pane=pane-4 entries=38 /, 'messages visible split pane-4')
 one(step(66).reqs, /^info window_request .*op=focus .*fields="pane":"pane-2"$/, 'second C-o focus pane-2')
 if (!/active_pane=pane-2 /.test(step(66).line))
   fail('second C-o did not focus pane-2: ' + step(66).line)
 one(step(67).mstatus, /^info messages_status active=1 pane=pane-2 entries=38 /, 'messages visible pane-0')
 one(step(68).buries, /^info host_bury action=bury source=key ok=1 result=ok /, 'split q bury')
-one(step(69).mstatus, /^info messages_status active=1 pane=pane-3 entries=38 /, 'q leaves messages in pane-3')
-one(step(70).reqs, /^info window_request .*op=focus .*fields="pane":"pane-3"$/, 'third C-o focus pane-3')
-one(step(71).mstatus, /^info messages_status active=1 pane=pane-3 entries=38 /, 'messages visible focused pane-3')
-one(step(72).closes, /^info messages_close action=close pane=pane-3 entries=38 .* source=key$/, 'Escape closes last split messages')
+one(step(69).mstatus, /^info messages_status active=1 pane=pane-4 entries=38 /, 'q leaves messages in pane-4')
+one(step(70).reqs, /^info window_request .*op=focus .*fields="pane":"pane-4"$/, 'third C-o focus pane-4')
+one(step(71).mstatus, /^info messages_status active=1 pane=pane-4 entries=38 /, 'messages visible focused pane-4')
+one(step(72).closes, /^info messages_close action=close pane=pane-4 entries=38 .* source=key$/, 'Escape closes last split messages')
 one(step(73).mstatus, /^info messages_status active=0 pane=- entries=38 /, 'messages inactive after Escape')
 one(step(74).prompts, /^info host_prompt active=1 kind=execute .* event=open$/, 'execute overlay open')
 one(step(75).yells, /^info host_yell source=script .* text="Overlay prompt yell"$/, 'yell over prompt/overlay')
@@ -475,10 +475,11 @@ grep -q '^stage ready ' "$MYF_DIR/run.err" || {
   cat "$MYF_DIR/run.err" >&2 || true
   exit 1
 }
-MYF_DIR="$MYF_DIR" node <<'NODE'
+MYF_DIR="$MYF_DIR" MYF_WORK="$MYF_WORK" node <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.MYF_DIR
+const work = process.env.MYF_WORK
 const lines = fs.readFileSync(path.join(dir, 'run.out'), 'utf8').split('\n')
 const steps = {}
 function blank() {
@@ -521,7 +522,7 @@ one(step(2).reqs, /^info window_request .*op=code-session .*fields="action":"cre
 one(step(2).cmds, /^info host_command kind=execute command="code" source=direct context=service ok=0 result=error response_ok=0 .*reason=error .*mode=dir$/, 'code failure command log')
 one(step(2).yells, new RegExp('^info host_yell source=service op=code-session code=supervisor_unavailable context=service surface=dir mode=dir hot_ms=5000 entries=1 text="' + errRe + '"$'), 'code failure yell')
 one(step(2).statuses, new RegExp('^info host_status text="' + errRe + '" theme=dark$'), 'code failure status')
-if (!/active_pane=pane-0 panes=1 .*active_kind=listing active_title="Dir \." /.test(step(2).line))
+if (!new RegExp('active_pane=pane-0 panes=1 .*active_kind=listing active_title="Dir ' + work + '" ').test(step(2).line))
   fail('code failure left blank/changed pane: ' + step(2).line)
 none(step(3).statuses, /supervisor_unavailable/, 'next key did not clear failure yell')
 one(step(4).cmds, /^info host_command kind=execute command="messages" source=direct context=service ok=1 result=ok /, 'messages command log')

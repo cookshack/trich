@@ -291,11 +291,13 @@ for en_mode in legacy windowed; do
     grep '^info service_response .*ok=0' "$EN_MODE_DIR/run.out" >&2 || true
     exit 1
   fi
-  node - "$EN_MODE_DIR/run.out" "$en_mode" <<'NODE'
+  EN_WORK="$EN_WORK" node - "$EN_MODE_DIR/run.out" "$en_mode" <<'NODE'
 const Fs = require('fs')
 const [ out, mode ] = process.argv.slice(2)
 const text = Fs.readFileSync(out, 'utf8')
 const lines = text.split('\n')
+const work = process.env.EN_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 function fail(m) { console.error('test: editnav ' + mode + ' ' + m); process.exit(1) }
 function blank() {
   return { reqs: [], events: [], lists: [], overlays: [], descs: [], scrolls: [],
@@ -484,7 +486,7 @@ one(step(51).reqs, /op=dir .*"action":"move","delta":[1-9]/, 'Dir C-v dir move')
 const dirPage51 = step(51).dirpages.find(l => /^info host_dir_page /.test(l))
 const DIRPAGE = num(dirPage51, 'page')
 if (!(DIRPAGE > 0)) fail('Dir C-v page missing: ' + dirPage51)
-const dirListing51 = last(step(51).listings, / path=many /, 'step 51 Dir listing')
+const dirListing51 = last(step(51).listings, new RegExp(' path=' + wesc + '/many '), 'step 51 Dir listing')
 const dirCursor51 = num(dirListing51, 'cursor')
 if (dirCursor51 !== DIRPAGE)
   fail('Dir C-v cursor mismatch cursor=' + dirCursor51 + ' page=' + DIRPAGE +
@@ -503,7 +505,7 @@ const dirPage52 = step(52).dirpages.find(l => /^info host_dir_page /.test(l))
 const DIRPAGE_UP = num(dirPage52, 'page')
 if (DIRPAGE_UP !== DIRPAGE)
   fail('Dir A-v page mismatch up=' + DIRPAGE_UP + ' down=' + DIRPAGE)
-const dirListing52 = last(step(52).listings, / path=many /, 'step 52 Dir listing')
+const dirListing52 = last(step(52).listings, new RegExp(' path=' + wesc + '/many '), 'step 52 Dir listing')
 const dirCursor52 = num(dirListing52, 'cursor')
 if (dirCursor52 !== 0)
   fail('Dir A-v cursor mismatch cursor=' + dirCursor52 + ' want first entity row 0')
@@ -931,10 +933,10 @@ open-dir .
 dir select 1
 key Page_Down
 key Page_Up
-click active 1 0
-click active 1 2
+click active 2 0
+click active 2 2
 key Escape
-click active 1 55
+click active 2 55
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 35 "$BIN" \
