@@ -459,6 +459,31 @@ static void assist_workspace_dir(const Host *h, char *out, size_t cap) {
   assist_clean_copy(src, out, cap);
 }
 
+/* Resolve the Dir footer display directory from the shared per-view
+ * current-dir field (todo 106). Workspace-scope kinds keep the absolute
+ * workspace display when the current dir is the workspace fallback ".". */
+static void assist_footer_dir_for(const Host *h, const ServiceViewEntry *e,
+                                  const char *scope, const char *fallback,
+                                  char *out, size_t cap) {
+  char cur[1024];
+  int have = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (e)
+    have = host_entry_current_dir(h, e, cur, sizeof(cur));
+  if (!have || !cur[0])
+    snprintf(cur, sizeof(cur), "%s", fallback && fallback[0] ? fallback : ".");
+  if (strcmp(scope, "workspace") == 0 && strcmp(cur, ".") == 0) {
+    assist_workspace_dir(h, out, cap);
+    return;
+  }
+  assist_clean_copy(cur, out, cap);
+  if (out[0] == '\0')
+    snprintf(out, cap, "%s", ".");
+}
+
 static unsigned long long assist_vc_fingerprint(const HostAssist *a) {
   uint64_t fp = 1469598103934665603ULL;
 
@@ -499,6 +524,7 @@ static void assist_vc_target_dir(Host *h, char *out, size_t cap) {
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
   const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
   const char *special = h ? assist_special_kind(h) : NULL;
+  char cur[1024];
 
   if (!out || cap == 0)
     return;
@@ -509,19 +535,35 @@ static void assist_vc_target_dir(Host *h, char *out, size_t cap) {
     const ServiceViewEntry *re =
         service_view_find_entry(v, h->vc_return_focus);
 
-    if (re && host_entry_is_editable(re)) {
-      char raw[1024], name[256], dir[768];
-      const char *src = re->buffer_name && re->buffer_name[0]
-                            ? re->buffer_name
-                            : (re->title ? re->title : "");
+    if (re) {
+      if (host_entry_current_dir(h, re, cur, sizeof(cur)) ||
+          re->current_dir && re->current_dir[0]) {
+        if (!cur[0])
+          snprintf(cur, sizeof(cur), "%s", ".");
+        assist_clean_copy(cur, out, cap);
+        return;
+      }
+      if (host_entry_is_editable(re)) {
+        char raw[1024], name[256], dir[768];
+        const char *src = re->buffer_name && re->buffer_name[0]
+                              ? re->buffer_name
+                              : (re->title ? re->title : "");
 
-      assist_clean_copy(src, raw, sizeof(raw));
-      assist_split_path(raw, name, sizeof(name), dir, sizeof(dir));
-      snprintf(out, cap, "%s", dir[0] ? dir : ".");
-      return;
+        assist_clean_copy(src, raw, sizeof(raw));
+        assist_split_path(raw, name, sizeof(name), dir, sizeof(dir));
+        snprintf(out, cap, "%s", dir[0] ? dir : ".");
+        return;
+      }
     }
   }
   if (!special && e) {
+    if (host_entry_current_dir(h, e, cur, sizeof(cur)) ||
+        (e->current_dir && e->current_dir[0])) {
+      if (!cur[0])
+        snprintf(cur, sizeof(cur), "%s", ".");
+      assist_clean_copy(cur, out, cap);
+      return;
+    }
     if (host_entry_is_editable(e)) {
       char raw[1024], name[256], dir[768];
       const char *src = e->buffer_name && e->buffer_name[0]
@@ -1496,7 +1538,13 @@ static void assist_build_editable(Host *h, HostAssist *a,
               col + 1);
   if (a->enabled)
     assist_build_pages(h, a, body, line, target, mi);
-  assist_add_footers(h, a, dir[0] ? dir : ".", "file");
+  {
+    char fdir[1024];
+
+    assist_footer_dir_for(h, e, "file", dir[0] ? dir : ".", fdir,
+                          sizeof(fdir));
+    assist_add_footers(h, a, fdir, "file");
+  }
 }
 
 static int assist_session_is_main_code(const ServiceView *v,
@@ -1698,7 +1746,13 @@ static void assist_build_dir(Host *h, HostAssist *a, const ServiceView *v,
                      HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
     assist_sec_end(&sec);
   }
-  assist_add_footers(h, a, path[0] ? path : ".", "listing");
+  {
+    char fdir[1024];
+
+    assist_footer_dir_for(h, e, "listing", path[0] ? path : ".", fdir,
+                          sizeof(fdir));
+    assist_add_footers(h, a, fdir, "listing");
+  }
 }
 
 static const ServiceSession *assist_session_by_id(const ServiceView *v,
@@ -1964,14 +2018,8 @@ static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
   {
     char wdir[1024];
 
-    if (e->output_cwd && e->output_cwd[0]) {
-      assist_clean_copy(e->output_cwd, wdir, sizeof(wdir));
-      assist_add_footers(h, a, wdir, "cwd");
-    }
-    else {
-      assist_workspace_dir(h, wdir, sizeof(wdir));
-      assist_add_footers(h, a, wdir, "workspace");
-    }
+    assist_footer_dir_for(h, e, "workspace", ".", wdir, sizeof(wdir));
+    assist_add_footers(h, a, wdir, "workspace");
   }
 }
 
@@ -2038,15 +2086,10 @@ static void assist_build_output(Host *h, HostAssist *a,
   }
   {
     char wdir[1024];
+    const char *fb = e->output_cwd && e->output_cwd[0] ? e->output_cwd : ".";
 
-    if (e->output_cwd && e->output_cwd[0]) {
-      assist_clean_copy(e->output_cwd, wdir, sizeof(wdir));
-      assist_add_footers(h, a, wdir, "cwd");
-    }
-    else {
-      assist_workspace_dir(h, wdir, sizeof(wdir));
-      assist_add_footers(h, a, wdir, "workspace");
-    }
+    assist_footer_dir_for(h, e, "cwd", fb, wdir, sizeof(wdir));
+    assist_add_footers(h, a, wdir, "cwd");
   }
 }
 
@@ -2361,7 +2404,7 @@ static void host_assist_build_content(Host *h) {
                   e->surface ? e->surface : "view");
       if (e->status && e->status[0])
         assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s", e->status);
-      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_footer_dir_for(h, e, "workspace", ".", wdir, sizeof(wdir));
       assist_add_footers(h, a, wdir, "workspace");
     }
   }
@@ -3203,7 +3246,8 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
       code = "invalid_path";
     }
     else {
-      snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"replace\":true,\"base\":\"workspace\"",
                esc);
       ok = host_send_window_request(h, "open-dir", fields);
       response_ok = ok && service_client_last_ok(h->svc) ? 1 : 0;

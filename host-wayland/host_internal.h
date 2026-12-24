@@ -1856,7 +1856,11 @@ struct Host {
   char host_prompt_kind[32];
   char host_prompt_target[512];
   char host_prompt_view[96];
+  char host_prompt_pane[96];
   char host_prompt_session[160];
+  /* Current directory snapshot for file prompts (active/target view
+   * current_dir path attempt; window-only, never persisted). */
+  char host_prompt_dir[1024];
   char host_prompt_text[2048];
   size_t host_prompt_cursor;
   /* Window-owned transient prompt editor buffer (separate from the focused
@@ -2915,6 +2919,14 @@ int host_file_path_has_control(const char *s);
 int host_path_join(char *out, size_t cap, const char *a,
                           const char *b);
 void host_file_root_init(Host *h);
+int host_entry_current_dir(const Host *h, const ServiceViewEntry *e,
+                           char *out, size_t cap);
+int host_active_current_dir(const Host *h, char *out, size_t cap);
+int host_current_dir_abs(const Host *h, const char *cur, char *out,
+                         size_t cap);
+void host_current_dir_log(const Host *h, const char *kind, const char *source,
+                          const char *event);
+int host_current_dir_script(Host *h, char *rest);
 int host_recent_add_path(Host *h, int is_dir, const char *raw,
                                 const char *source);
 void host_prompt_clear(Host *h, const char *event);

@@ -913,6 +913,7 @@ static void entry_clear(ServiceViewEntry *e) {
     question_clear(&e->questions[i]);
   free(e->questions);
   free(e->prompt_last);
+  free(e->current_dir);
   free(e->listing_path);
   free(e->listing_parent);
   free(e->listing_sort);
@@ -1968,6 +1969,7 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
     e->kind = dup_json_str(o, "kind");
     e->surface = dup_json_str(o, "surface");
     e->title = dup_json_str(o, "title");
+    e->current_dir = dup_json_str(o, "current_dir");
     e->editable = jbool(o, "editable", 0);
     e->line_count = (int)jint(o, "line_count", 0);
     e->content_revision = (int)jint(o, "content_revision", 0);
@@ -5260,8 +5262,39 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
       sb_puts(&b, "\",\"op\":\"workspace-search\",\"query\":") != 0 ||
       sb_json_string(&b, query) != 0 ||
       sb_puts(&b, ",\"path\":") != 0 ||
-      sb_json_string(&b, path) != 0 ||
-      sb_puts(&b, ",\"regex\":") != 0 ||
+      sb_json_string(&b, path) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  {
+    const ServiceView *sv = service_client_view(c);
+    const ServiceViewEntry *ae = NULL;
+    const ServicePane *ap = sv ? service_active_pane(sv) : NULL;
+
+    if (sv && sv->focus && sv->focus[0])
+      ae = service_view_find_entry(sv, sv->focus);
+    if (!ae && ap && ap->view && ap->view[0])
+      ae = service_view_find_entry(sv, ap->view);
+    if (ae && ae->id && ae->id[0]) {
+      if (sb_puts(&b, ",\"view\":") != 0 ||
+          sb_json_string(&b, ae->id) != 0) {
+        free(b.data);
+        snprintf(errbuf, errcap, "out of memory");
+        return -1;
+      }
+    }
+    if (ap && ap->id && ap->id[0]) {
+      if (sb_puts(&b, ",\"pane\":") != 0 ||
+          sb_json_string(&b, ap->id) != 0) {
+        free(b.data);
+        snprintf(errbuf, errcap, "out of memory");
+        return -1;
+      }
+    }
+  }
+  if (sb_puts(&b, ",\"regex\":") != 0 ||
+      sb_puts(&b, regex ? "true" : "false") != 0 ||
       sb_puts(&b, regex ? "true" : "false") != 0 ||
       sb_puts(&b, ",\"case_sensitive\":") != 0 ||
       sb_puts(&b, case_sensitive ? "true" : "false") != 0 ||
@@ -5387,6 +5420,14 @@ int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
       snprintf(errbuf, errcap, "out of memory");
       return -1;
     }
+  }
+  /* Host VC target paths are workspace/canonical relative; resolve them from
+   * the workspace root while the service default path uses the active
+   * buffer's current directory (todo 106). */
+  if (sb_puts(&b, ",\"base\":\"workspace\"") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
   }
   if (mode && mode[0]) {
     if (sb_puts(&b, ",\"mode\":") != 0 ||

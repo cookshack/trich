@@ -1586,11 +1586,12 @@ int host_vc_open_source(Host *h, int index, int has_index, int other,
   }
   if (other)
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":1,\"open_in\":\"split\"",
-             esc, line);
+             "\"path\":\"%s\",\"line\":%d,\"col\":1,\"open_in\":\"split\","
+             "\"base\":\"workspace\"", esc, line);
   else
-    snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"line\":%d,\"col\":1",
-             esc, line);
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":1,"
+             "\"base\":\"workspace\"", esc, line);
   send_ok = host_send_window_request(h, "open-file", fields);
   response_ok = send_ok ? service_client_last_ok(h->svc) : 0;
   if (!response_ok) {

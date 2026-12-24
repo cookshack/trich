@@ -640,7 +640,7 @@ if (!lines.some(l => /^info host_assist_footer event=click source=pointer kind=o
   fail('Dir segment open-dir click safe logs missing: ' + JSON.stringify(lines.filter(l => l.startsWith('info host_assist_footer') || /op=open-dir/.test(l)).slice(-14)))
 if (!lines.some(l => /^info host_assist_action action=activate source=pointer kind=open-dir section=dir row=0 .* result=opened ok=1 no_mutation=1$/.test(l)))
   fail('Dir segment open-dir action log missing')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true$/.test(l)))
+if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true,"base":"workspace"$/.test(l)))
   fail('Dir segment click did not send open-dir request')
 if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === '4'))
   fail('Dir segment click did not open directory view')
@@ -723,8 +723,8 @@ if (!lines.some(l => /^info host_assist_footer event=click source=pointer kind=n
   fail('slash separator blank click not consumed no-op')
 const opens = lines.filter(l => /^info window_request .* op=open-dir /.test(l))
 if (opens.length !== 2) fail('expected 2 open-dir requests, got ' + JSON.stringify(opens))
-if (!opens.some(l => /fields="path":"main","replace":true$/.test(l)) ||
-    !opens.some(l => /fields="path":"main\/sub","replace":true$/.test(l)))
+if (!opens.some(l => /fields="path":"main","replace":true,"base":"workspace"$/.test(l)) ||
+    !opens.some(l => /fields="path":"main\/sub","replace":true,"base":"workspace"$/.test(l)))
   fail('open-dir paths wrong: ' + JSON.stringify(opens))
 if (!lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=4 target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1/.test(l)) ||
     !lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=8 target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1/.test(l)))
@@ -805,7 +805,7 @@ if (lines.some(l => /^info vc_request /.test(l)))
   fail('VC fallback click sent vc request')
 if (!lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=5 .* scope=file result=opened ok=1 no_mutation=1/.test(l)))
   fail('fallback Dir link click did not open directory')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"plain","replace":true$/.test(l)))
+if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"plain","replace":true,"base":"workspace"$/.test(l)))
   fail('fallback Dir click open-dir request missing')
 console.log('  non-git VC fallback no-op + Dir link assertions PASS')
 NODE
@@ -846,7 +846,7 @@ if (!head || head.visible !== '0') fail('clamped head row cell should be hidden:
 if (!dirCell || dirCell.visible !== '1') fail('clamped Dir row cell should remain visible: ' + JSON.stringify(cells))
 if (!lines.some(l => /^info host_assist_footer event=activate source=script kind=open-dir section=dir row=0 .* target_len=4 .* scope=file result=opened ok=1 no_mutation=1/.test(l)))
   fail('clamped tiny Dir link click failed')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true$/.test(l)))
+if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true,"base":"workspace"$/.test(l)))
   fail('clamped tiny Dir link did not send open-dir')
 if (!statuses.some(x => x.surface === 'dir' && x.dir_footer_scope === 'listing'))
   fail('clamped tiny Dir link did not open directory')
@@ -903,7 +903,7 @@ const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell
 if (cells.length !== 1 || cells[0].target_len !== String(Buffer.byteLength(work, 'utf8')) ||
     cells[0].scope !== 'workspace')
   fail('home ~ resolved target length wrong: ' + JSON.stringify(cells))
-if (!lines.some(l => /^info window_request .* op=open-dir .*"replace":true$/.test(l)) ||
+if (!lines.some(l => /^info window_request .* op=open-dir .*"replace":true,"base":"workspace"$/.test(l)) ||
     !lines.some(l => l.startsWith('info host_assist_footer event=activate ') &&
       /kind=open-dir section=dir row=0 /.test(l) &&
       /scope=workspace result=opened ok=1 no_mutation=1/.test(l)))

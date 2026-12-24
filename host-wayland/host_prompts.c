@@ -1419,7 +1419,11 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
       sel = 0;
     if (sel >= count)
       sel = count - 1;
-    snprintf(header, sizeof(header), "Host prompt [open-recent]");
+    if (h->host_prompt_dir[0] && strcmp(h->host_prompt_dir, ".") != 0)
+      snprintf(header, sizeof(header), "Host prompt [open-recent] in %s",
+               h->host_prompt_dir);
+    else
+      snprintf(header, sizeof(header), "Host prompt [open-recent]");
     draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
                   baseline, x0, y0, x1, y1, pal->text_emph, 0);
     row++;
@@ -1463,7 +1467,15 @@ void draw_file_prompt_overlay(Host *h, ShmBuffer *b) {
                is_dir ? h->host_recent_dirs[i] : h->host_recent_files[i]);
     snprintf(needle, sizeof(needle), "%.159s",
              h->host_prompt_text[0] ? h->host_prompt_text : "");
-    if (needle[0])
+    if (h->host_prompt_dir[0] && strcmp(h->host_prompt_dir, ".") != 0) {
+      if (needle[0])
+        snprintf(header, sizeof(header), "Host prompt [%s] in %s: %s",
+                 h->host_prompt_kind, h->host_prompt_dir, needle);
+      else
+        snprintf(header, sizeof(header), "Host prompt [%s] in %s",
+                 h->host_prompt_kind, h->host_prompt_dir);
+    }
+    else if (needle[0])
       snprintf(header, sizeof(header), "Host prompt [%s]: %s",
                h->host_prompt_kind, needle);
     else
@@ -2023,6 +2035,218 @@ void host_file_root_init(Host *h) {
 }
 
 
+/* ---------- per-buffer current directory helpers (todo 106) ---------- */
+
+static void host_parent_dir_copy(const char *path, char *out, size_t cap) {
+  const char *slash;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!path || !path[0]) {
+    snprintf(out, cap, "%s", ".");
+    return;
+  }
+  slash = strrchr(path, '/');
+  if (!slash) {
+    snprintf(out, cap, "%s", ".");
+  }
+  else if (slash == path) {
+    snprintf(out, cap, "%s", "/");
+  }
+  else {
+    size_t n = (size_t)(slash - path);
+
+    if (n >= cap)
+      n = cap - 1;
+    memcpy(out, path, n);
+    out[n] = '\0';
+  }
+}
+
+static int host_dir_normalize_copy(const char *raw, char *out, size_t cap) {
+  char norm[1024];
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!raw || !raw[0])
+    raw = ".";
+  if (host_file_path_normalize(raw, norm, sizeof(norm)) != HOST_PATH_OK) {
+    snprintf(out, cap, "%s", ".");
+    return 0;
+  }
+  snprintf(out, cap, "%s", norm[0] ? norm : ".");
+  return 1;
+}
+
+static int host_current_dir_from_entry(const Host *h,
+                                       const ServiceViewEntry *e, char *out,
+                                       size_t cap) {
+  char derived[1024];
+  const char *src = NULL;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!e) {
+    snprintf(out, cap, "%s", ".");
+    return 0;
+  }
+  if (e->current_dir && e->current_dir[0]) {
+    (void)host_dir_normalize_copy(e->current_dir, out, cap);
+    if (out[0])
+      return 1;
+  }
+  derived[0] = '\0';
+  if (host_entry_is_editable(e) && e->buffer_name && e->buffer_name[0] &&
+      e->buffer_name[0] != '*') {
+    host_parent_dir_copy(e->buffer_name, derived, sizeof(derived));
+  }
+  else if (host_entry_is_dir(e)) {
+    src = e->listing_path && e->listing_path[0]
+              ? e->listing_path
+              : (e->title ? e->title : ".");
+    snprintf(derived, sizeof(derived), "%s", src ? src : ".");
+  }
+  else if (host_entry_is_output(e) && e->output_cwd && e->output_cwd[0]) {
+    snprintf(derived, sizeof(derived), "%s", e->output_cwd);
+  }
+  else if (host_entry_is_markdown(e) && e->markdown.present &&
+           e->markdown.source_path && e->markdown.source_path[0]) {
+    host_parent_dir_copy(e->markdown.source_path, derived, sizeof(derived));
+  }
+  else {
+    snprintf(derived, sizeof(derived), "%s", ".");
+  }
+  (void)h;
+  (void)host_dir_normalize_copy(derived, out, cap);
+  return derived[0] && strcmp(derived, ".") != 0;
+}
+
+int host_entry_current_dir(const Host *h, const ServiceViewEntry *e,
+                           char *out, size_t cap) {
+  return host_current_dir_from_entry(h, e, out, cap);
+}
+
+int host_active_current_dir(const Host *h, char *out, size_t cap) {
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (e)
+    return host_current_dir_from_entry(h, e, out, cap);
+  if (v && v->has_buffer && v->buffer_name && v->buffer_name[0] &&
+      v->buffer_name[0] != '*') {
+    char derived[1024];
+
+    host_parent_dir_copy(v->buffer_name, derived, sizeof(derived));
+    (void)host_dir_normalize_copy(derived, out, cap);
+    return 1;
+  }
+  snprintf(out, cap, "%s", ".");
+  return 0;
+}
+
+int host_current_dir_abs(const Host *h, const char *cur, char *out,
+                         size_t cap) {
+  char norm[1024];
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!cur || !cur[0])
+    cur = ".";
+  (void)host_dir_normalize_copy(cur, norm, sizeof(norm));
+  if (norm[0] == '/') {
+    snprintf(out, cap, "%s", norm);
+    return 0;
+  }
+  if (strcmp(norm, ".") == 0) {
+    if (h && h->host_file_root[0])
+      snprintf(out, cap, "%s", h->host_file_root);
+    else
+      snprintf(out, cap, "%s", ".");
+    return 0;
+  }
+  if (!h || !h->host_file_root[0]) {
+    snprintf(out, cap, "%s", norm);
+    return 0;
+  }
+  if (host_path_join(out, cap, h->host_file_root, norm) != 0) {
+    snprintf(out, cap, "%s", h->host_file_root);
+    return -1;
+  }
+  return 0;
+}
+
+void host_current_dir_log(const Host *h, const char *kind,
+                          const char *source, const char *event) {
+  char dir[256];
+  char viewbuf[128];
+  char panebuf[128];
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServicePane *p = v ? service_active_pane(v) : NULL;
+  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+
+  if (!h)
+    return;
+  if (h->host_prompt_active && h->host_prompt_dir[0])
+    log_escape_text_limit(h->host_prompt_dir, dir, sizeof(dir), 180);
+  else {
+    char cur[1024];
+
+    (void)host_active_current_dir(h, cur, sizeof(cur));
+    log_escape_text_limit(cur, dir, sizeof(dir), 180);
+  }
+  log_escape_text_limit(h->host_prompt_view[0] ? h->host_prompt_view
+                                               : (e && e->id ? e->id : ""),
+                        viewbuf, sizeof(viewbuf), 120);
+  log_escape_text_limit(h->host_prompt_pane[0] ? h->host_prompt_pane
+                                               : (p && p->id ? p->id : ""),
+                        panebuf, sizeof(panebuf), 120);
+  printf("info host_current_dir kind=%s view=%s pane=%s current_dir=\"%s\" "
+         "source=%s event=%s\n",
+         kind ? kind : "", viewbuf, panebuf, dir[0] ? dir : ".",
+         source ? source : "", event ? event : "");
+  fflush(stdout);
+}
+
+int host_current_dir_script(Host *h, char *rest) {
+  const ServiceView *v;
+  int i;
+
+  (void)rest;
+  if (!h || !h->svc)
+    return -1;
+  v = service_client_view(h->svc);
+  if (!v)
+    return -1;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e =
+        p->view && p->view[0] ? service_view_find_entry(v, p->view) : NULL;
+    char dir[1024];
+    char dirbuf[256];
+    char viewbuf[128];
+    char panebuf[128];
+
+    (void)host_current_dir_from_entry(h, e, dir, sizeof(dir));
+    log_escape_text_limit(dir[0] ? dir : ".", dirbuf, sizeof(dirbuf), 180);
+    log_escape_text_limit(e && e->id ? e->id : (p->view ? p->view : ""),
+                          viewbuf, sizeof(viewbuf), 120);
+    log_escape_text_limit(p->id ? p->id : "", panebuf, sizeof(panebuf), 120);
+    printf("info host_current_dir kind=%s view=%s pane=%s current_dir=\"%s\" "
+           "active=%d source=script event=script_pane\n",
+           e && e->kind ? e->kind : "", viewbuf, panebuf, dirbuf,
+           v->active_pane && p->id && strcmp(v->active_pane, p->id) == 0);
+  }
+  host_current_dir_log(h, "active", "script", "script");
+  return 0;
+}
+
 /* Normalize a typed path attempt. `~`, `./`, `:` and `home:` name the
  * workspace base; absolute paths and `..` are preserved as path attempts and
  * sent to the service (OS permissions/mounts decide access). Control bytes,
@@ -2387,6 +2611,7 @@ static int host_file_prompt_build(Host *h, const char *text, int dirs_only,
                                   size_t pcap) {
   char names[256][HOST_FILE_NAME_CAP];
   char full[4096];
+  char base[4096];
   DIR *d;
   struct dirent *ent;
   int total = 0;
@@ -2400,11 +2625,16 @@ static int host_file_prompt_build(Host *h, const char *text, int dirs_only,
                                  dircap, partial, pcap);
   if (status != HOST_PATH_OK)
     return status;
+  (void)host_current_dir_abs(h,
+                             h->host_prompt_dir[0] ? h->host_prompt_dir : ".",
+                             base, sizeof(base));
+  if (!base[0])
+    snprintf(base, sizeof(base), "%s", h->host_file_root);
   if (strcmp(dirrel, ".") == 0)
-    snprintf(full, sizeof(full), "%s", h->host_file_root);
+    snprintf(full, sizeof(full), "%s", base);
   else if (dirrel[0] == '/')
     snprintf(full, sizeof(full), "%s", dirrel);
-  else if (host_path_join(full, sizeof(full), h->host_file_root, dirrel) != 0)
+  else if (host_path_join(full, sizeof(full), base, dirrel) != 0)
     return HOST_PATH_OK;
   d = opendir(full);
   if (!d)
@@ -2464,6 +2694,72 @@ static int host_file_prompt_build(Host *h, const char *text, int dirs_only,
 }
 
 
+static void host_append_prompt_target_fields(Host *h, char *fields,
+                                             size_t cap,
+                                             int workspace_base) {
+  size_t used;
+
+  if (!h || !fields || cap == 0)
+    return;
+  used = strlen(fields);
+  if (h->host_prompt_view[0] && used + 200 < cap) {
+    char esc[256];
+
+    if (json_escape_string(h->host_prompt_view, esc, sizeof(esc)) == 0)
+      used += (size_t)snprintf(fields + used, cap - used,
+                               ",\"view\":\"%s\"", esc);
+  }
+  if (h->host_prompt_pane[0] && used + 200 < cap) {
+    char esc[256];
+
+    if (json_escape_string(h->host_prompt_pane, esc, sizeof(esc)) == 0)
+      used += (size_t)snprintf(fields + used, cap - used,
+                               ",\"pane\":\"%s\"", esc);
+  }
+  if (workspace_base && used + 48 < cap)
+    (void)snprintf(fields + used, cap - used, ",\"base\":\"workspace\"");
+}
+
+/* Convert a prompt-relative path attempt into the workspace-relative/absolute
+ * key stored in bounded recents so opening it later from any buffer works. */
+static void host_prompt_effective_recent(Host *h, const char *rel, char *out,
+                                         size_t cap) {
+  char norm[2048];
+  char combined[4096];
+  char base[2048];
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!rel || !rel[0]) {
+    snprintf(out, cap, "%s", ".");
+    return;
+  }
+  if (host_file_path_normalize(rel, norm, sizeof(norm)) != HOST_PATH_OK) {
+    snprintf(out, cap, "%s", rel);
+    return;
+  }
+  base[0] = '\0';
+  if (h && h->host_prompt_dir[0])
+    snprintf(base, sizeof(base), "%s", h->host_prompt_dir);
+  else
+    snprintf(base, sizeof(base), "%s", ".");
+  if (norm[0] == '/' || (isalpha((unsigned char)norm[0]) && norm[1] == ':')) {
+    snprintf(out, cap, "%s", norm);
+    return;
+  }
+  if (strcmp(base, ".") == 0 || !base[0]) {
+    snprintf(out, cap, "%s", norm);
+    return;
+  }
+  snprintf(combined, sizeof(combined), "%s/%s", base, norm);
+  if (host_file_path_normalize(combined, norm, sizeof(norm)) == HOST_PATH_OK)
+    snprintf(out, cap, "%s", norm);
+  else
+    snprintf(out, cap, "%s", combined);
+}
+
+
 static void host_file_prompt_refresh(Host *h, const char *event) {
   char lead[2048];
   char dirrel[2048];
@@ -2502,6 +2798,7 @@ static void host_file_prompt_refresh(Host *h, const char *event) {
              sizeof(h->host_prompt_suggest_partial), "%s", partial);
   }
   host_file_prompt_log_suggest(h, event, dirrel, partial, status);
+  host_current_dir_log(h, h->host_prompt_kind, "host", event);
 }
 
 
@@ -3396,7 +3693,9 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_kind[0] = '\0';
   h->host_prompt_target[0] = '\0';
   h->host_prompt_view[0] = '\0';
+  h->host_prompt_pane[0] = '\0';
   h->host_prompt_session[0] = '\0';
+  h->host_prompt_dir[0] = '\0';
   h->host_prompt_text[0] = '\0';
   h->host_prompt_cursor = 0;
   h->host_prompt_history_index = -1;
@@ -3767,9 +4066,37 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
            target ? target : "");
   snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s",
            view ? view : "");
+  snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s", "");
   snprintf(h->host_prompt_session, sizeof(h->host_prompt_session), "%s",
            session ? session : "");
+  h->host_prompt_dir[0] = '\0';
   h->host_prompt_active = 1;
+  if (h->svc && h->host_prompt_kind[0] &&
+      (strcmp(h->host_prompt_kind, "open-file") == 0 ||
+       strcmp(h->host_prompt_kind, "open-dir") == 0 ||
+       strcmp(h->host_prompt_kind, "open-recent") == 0 ||
+       strcmp(h->host_prompt_kind, "save-as") == 0 ||
+       strcmp(h->host_prompt_kind, "save-as-overwrite") == 0 ||
+       strcmp(h->host_prompt_kind, "save-overwrite") == 0)) {
+    const ServiceView *sv = service_client_view(h->svc);
+    const ServicePane *ap = sv ? service_active_pane(sv) : NULL;
+    const ServiceViewEntry *te = NULL;
+
+    if (h->host_prompt_view[0]) {
+      te = service_view_find_entry(sv, h->host_prompt_view);
+    }
+    else if (sv) {
+      te = service_active_entry(sv);
+      if (te && te->id && te->id[0])
+        snprintf(h->host_prompt_view, sizeof(h->host_prompt_view), "%s",
+                 te->id);
+    }
+    if (ap && ap->id && ap->id[0])
+      snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s",
+               ap->id);
+    (void)host_entry_current_dir(h, te, h->host_prompt_dir,
+                                 sizeof(h->host_prompt_dir));
+  }
   host_prompt_set_text(h, text ? text : "",
                        strlen(text ? text : ""));
   h->host_prompt_history_index = -1;
@@ -3786,8 +4113,14 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   if (strcmp(h->host_prompt_kind, "open-file") == 0 ||
       strcmp(h->host_prompt_kind, "open-dir") == 0)
     host_file_prompt_refresh(h, "open");
-  else if (strcmp(h->host_prompt_kind, "open-recent") == 0)
+  else if (strcmp(h->host_prompt_kind, "open-recent") == 0) {
     h->host_prompt_recent_selection = h->host_recent_file_count > 0 ? 0 : -1;
+    host_current_dir_log(h, h->host_prompt_kind, "host", "open");
+  }
+  else if (strcmp(h->host_prompt_kind, "save-as") == 0 ||
+           strcmp(h->host_prompt_kind, "save-as-overwrite") == 0 ||
+           strcmp(h->host_prompt_kind, "save-overwrite") == 0)
+    host_current_dir_log(h, h->host_prompt_kind, "host", "open");
   h->redraw_needed = 1;
 }
 
@@ -5085,20 +5418,15 @@ int host_open_save_as_prompt(Host *h) {
     return 0;
   }
   default_path[0] = '\0';
-  if (e->buffer_name && e->buffer_name[0] && e->buffer_name[0] != '*')
-    snprintf(default_path, sizeof(default_path), "%s", e->buffer_name);
-  else
-    snprintf(default_path, sizeof(default_path), ".");
-  slash = strrchr(default_path, '/');
-  if (slash && slash != default_path) {
-    size_t n = (size_t)(slash - default_path);
-
-    if (n >= sizeof(default_dir))
-      n = sizeof(default_dir) - 1;
-    memcpy(default_dir, default_path, n);
-    default_dir[n] = '\0';
+  if (e->buffer_name && e->buffer_name[0] && e->buffer_name[0] != '*') {
+    slash = strrchr(e->buffer_name, '/');
+    snprintf(default_path, sizeof(default_path), "%s",
+             slash ? slash + 1 : e->buffer_name);
   }
   else
+    snprintf(default_path, sizeof(default_path), ".");
+  (void)host_entry_current_dir(h, e, default_dir, sizeof(default_dir));
+  if (!default_dir[0])
     snprintf(default_dir, sizeof(default_dir), ".");
   host_prompt_open(h, "save-as", "", e->id, "", default_path);
   log_escape_text(default_path, esc_path, sizeof(esc_path));
@@ -6534,7 +6862,8 @@ int host_prompt_submit(Host *h) {
     if (json_escape_string(path, esc1, sizeof(esc1)) != 0)
       return 0;
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"create\":true,\"replace\":true", esc1);
+             "\"path\":\"%s\",\"create\":true,\"replace\":true,"
+             "\"base\":\"workspace\"", esc1);
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "open-file", fields);
     if (ok && service_client_last_ok(h->svc))
@@ -6549,11 +6878,14 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "open-file") == 0) {
     char norm[2048];
     char full[4096];
+    char base[4096];
+    char recent_eff[2048];
     struct stat st;
     int stn;
     int exists = 0;
     int response_ok;
     int sel;
+    int recent_sel = h->host_prompt_recent_cursor >= 0;
 
     if (!h->host_prompt_text[0]) {
       host_prompt_clear(h, "cancel");
@@ -6575,13 +6907,17 @@ int host_prompt_submit(Host *h) {
       }
       if (json_escape_string(rel, esc1, sizeof(esc1)) != 0)
         return 0;
+      host_prompt_effective_recent(h, rel, recent_eff,
+                                   sizeof(recent_eff));
       snprintf(fields, sizeof(fields),
                "\"path\":\"%s\",\"replace\":true", esc1);
+      host_append_prompt_target_fields(h, fields, sizeof(fields),
+                                       recent_sel);
       host_prompt_clear(h, "submit");
       ok = host_send_window_request(h, "open-file", fields);
       response_ok = service_client_last_ok(h->svc);
       if (ok && response_ok)
-        (void)host_recent_add_path(h, 0, rel, "prompt");
+        (void)host_recent_add_path(h, 0, recent_eff, "prompt");
       printf("info host_prompt_result kind=open-file action=submit "
              "path=\"%s\" ok=%d response_ok=%d code=%s\n",
              esc1, ok, response_ok, service_client_last_code(h->svc));
@@ -6597,11 +6933,14 @@ int host_prompt_submit(Host *h) {
       host_prompt_error_log(h, "path_is_directory");
       return 1;
     }
+    (void)host_current_dir_abs(h,
+                               recent_sel ? "."
+                                          : (h->host_prompt_dir[0]
+                                                 ? h->host_prompt_dir : "."),
+                               base, sizeof(base));
     if (norm[0] == '/')
       snprintf(full, sizeof(full), "%s", norm);
-    else if (strcmp(norm, ".") == 0)
-      snprintf(full, sizeof(full), "%s", h->host_file_root);
-    else if (host_path_join(full, sizeof(full), h->host_file_root, norm) != 0) {
+    else if (host_path_join(full, sizeof(full), base, norm) != 0) {
       host_prompt_error_log(h, "invalid_path");
       return 1;
     }
@@ -6609,17 +6948,20 @@ int host_prompt_submit(Host *h) {
       exists = 1;
     if (json_escape_string(norm, esc1, sizeof(esc1)) != 0)
       return 0;
+    host_prompt_effective_recent(h, norm, recent_eff,
+                                 sizeof(recent_eff));
     if (exists)
       snprintf(fields, sizeof(fields),
                "\"path\":\"%s\",\"replace\":true", esc1);
     else
       snprintf(fields, sizeof(fields),
                "\"path\":\"%s\",\"create\":true,\"replace\":true", esc1);
+    host_append_prompt_target_fields(h, fields, sizeof(fields), recent_sel);
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "open-file", fields);
     response_ok = service_client_last_ok(h->svc);
     if (ok && response_ok)
-      (void)host_recent_add_path(h, 0, norm, "prompt");
+      (void)host_recent_add_path(h, 0, recent_eff, "prompt");
     printf("info host_prompt_result kind=open-file action=submit "
            "path=\"%s\" ok=%d response_ok=%d code=%s\n",
            esc1, ok, response_ok, service_client_last_code(h->svc));
@@ -6628,9 +6970,11 @@ int host_prompt_submit(Host *h) {
   }
   if (strcmp(kind, "open-dir") == 0) {
     char norm[2048];
+    char recent_eff[2048];
     int stn;
     int response_ok;
     int sel;
+    int recent_sel = h->host_prompt_recent_cursor >= 0;
 
     if (!h->host_prompt_text[0]) {
       host_prompt_clear(h, "cancel");
@@ -6656,13 +7000,17 @@ int host_prompt_submit(Host *h) {
       }
       if (json_escape_string(rel, esc1, sizeof(esc1)) != 0)
         return 0;
+      host_prompt_effective_recent(h, rel, recent_eff,
+                                   sizeof(recent_eff));
       snprintf(fields, sizeof(fields),
                "\"path\":\"%s\",\"replace\":true", esc1);
+      host_append_prompt_target_fields(h, fields, sizeof(fields),
+                                       recent_sel);
       host_prompt_clear(h, "submit");
       ok = host_send_window_request(h, "open-dir", fields);
       response_ok = service_client_last_ok(h->svc);
       if (ok && response_ok)
-        (void)host_recent_add_path(h, 1, rel, "prompt");
+        (void)host_recent_add_path(h, 1, recent_eff, "prompt");
       printf("info host_prompt_result kind=open-dir action=submit "
              "path=\"%s\" ok=%d response_ok=%d code=%s\n",
              esc1, ok, response_ok, service_client_last_code(h->svc));
@@ -6675,13 +7023,16 @@ int host_prompt_submit(Host *h) {
     }
     if (json_escape_string(norm, esc1, sizeof(esc1)) != 0)
       return 0;
+    host_prompt_effective_recent(h, norm, recent_eff,
+                                 sizeof(recent_eff));
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"replace\":true", esc1);
+    host_append_prompt_target_fields(h, fields, sizeof(fields), recent_sel);
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "open-dir", fields);
     response_ok = service_client_last_ok(h->svc);
     if (ok && response_ok)
-      (void)host_recent_add_path(h, 1, norm, "prompt");
+      (void)host_recent_add_path(h, 1, recent_eff, "prompt");
     printf("info host_prompt_result kind=open-dir action=submit "
            "path=\"%s\" ok=%d response_ok=%d code=%s\n",
            esc1, ok, response_ok, service_client_last_code(h->svc));

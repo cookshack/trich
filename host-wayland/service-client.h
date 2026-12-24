@@ -428,6 +428,7 @@ typedef struct {
   int prompt_active;
   char *prompt_last;
   int prompt_queued;
+  char *current_dir;
   char *listing_path;
   char *listing_parent;
   int listing_cursor;

@@ -1573,6 +1573,10 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
     if (!host_assist_script(h, rest, "script"))
       return -1;
   }
+  else if (strcmp(cmd, "current-dir") == 0) {
+    if (host_current_dir_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "syntax-cancel") == 0) {
     if (host_ts_cancel(h) != 0)
       return -1;
@@ -2920,6 +2924,8 @@ man_script_done:
 
       snprintf(fields + used, sizeof(fields) - used, ",\"create\":true");
     }
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"base\":\"workspace\"");
     if (!host_send_window_request(h, "open-file", fields))
       return -1;
     if (service_client_last_ok(h->svc))
@@ -2952,6 +2958,8 @@ man_script_done:
       snprintf(fields + used, sizeof(fields) - used, ",\"orientation\":\"%s\"",
                orient);
     }
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"base\":\"workspace\"");
     if (!host_send_window_request(h, "open-dir", fields))
       return -1;
     if (service_client_last_ok(h->svc))

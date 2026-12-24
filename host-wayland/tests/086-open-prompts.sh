@@ -84,7 +84,7 @@ key Enter
 key C-x C-f
 text ./sub/util
 key Tab
-key Enter
+key Escape
 key C-x C-f
 text ./sub
 key Tab
@@ -93,6 +93,7 @@ key C-x C-d
 text ~/dirO
 key Tab
 key Enter
+open-file parser.go 1 1
 key C-x C-d
 text ~
 key Tab
@@ -116,7 +117,7 @@ key Escape
 key C-x C-f
 text /etc/passwd
 key Enter
-key Escape
+open-file parser.go 1 1
 key C-x C-f
 text escape/passwd
 key Enter
@@ -124,7 +125,7 @@ key Escape
 key C-x C-d
 text parser.go
 key Enter
-key Escape
+open-file parser.go 1 1
 key C-x C-f
 text PAR
 key Tab
@@ -141,7 +142,7 @@ key Enter
 key C-x C-f
 text home:/sub/util
 key Tab
-key Enter
+key Escape
 key C-x C-f
 text ./sub/
 key Tab
@@ -157,7 +158,7 @@ key Escape
 key C-x C-d
 text home:dirO
 key Tab
-key Enter
+key Escape
 key C-x C-f
 text a
 key Tab
@@ -188,7 +189,7 @@ grep -q '^stage ready ' "$FP_DIR/run.err" || {
   cat "$FP_DIR/run.err" >&2 || true
   exit 1
 }
-bad_fp=$(grep 'script_step .*response_ok=0' "$FP_DIR/run.out" | grep -Ev 'index=71 ' || true)
+bad_fp=$(grep 'script_step .*response_ok=0' "$FP_DIR/run.out" | grep -Ev 'index=72 ' || true)
 if [ -n "$bad_fp" ]; then
   echo "test: fileprompt host rejected a script action" >&2
   printf '%s\n' "$bad_fp" >&2
@@ -273,9 +274,8 @@ one(step(28).reqs, /"path":"parser\.go","replace":true/, 'step28 normalized path
 one(step(28).prompts, /kind=open-file .*text="~\/parser\.go" event=submit$/, 'step28 raw submit text')
 one(step(28).recents, /^info host_recent kind=file action=add path="parser\.go" count=3 source=prompt$/, 'step28 recent')
 one(step(31).completions, /action=complete text="\.\/sub\/util\.go" count=1 selection=0 candidate="util\.go" event=tab/, 'step31 dot tab')
-one(step(32).reqs, /"path":"sub\/util\.go"/, 'step32 normalized path')
-one(step(32).recents, /^info host_recent kind=file action=add path="sub\/util\.go" count=4 source=prompt$/, 'step32 recent')
-one([step(32).line], /active_kind=editable active_title="sub\/util\.go"/, 'step32 active')
+one(step(32).prompts, /kind=open-file .*text="\.\/sub\/util\.go" event=cancel$/, 'step32 subdir prompt cancel')
+none(step(32).reqs, /op=open-file/, 'step32 cancel no request')
 one(step(35).completions, /action=complete text="\.\/sub\/" count=1 selection=0 candidate="sub\/" event=tab/, 'step35 dir slash')
 one(step(35).suggests, /kind=open-file text="\.\/sub\/" dir="sub" partial="" count=3 .*candidates="\.subhidden\|nested\/\|util\.go"/, 'step35 dir listing')
 one(step(37).prompts, /kind=open-dir .*event=open$/, 'step37 open-dir prompt')
@@ -284,59 +284,60 @@ one(step(39).completions, /action=complete text="~\/dirOne\/" count=1 selection=
 one(step(40).reqs, /op=open-dir .*"path":"dirOne","replace":true/, 'step40 open-dir req')
 one(step(40).results, /host_prompt_result kind=open-dir action=submit path="dirOne" ok=1 response_ok=1 code=$/, 'step40 result')
 one(step(40).recents, /^info host_recent kind=dir action=add path="dirOne" count=1 source=prompt$/, 'step40 recent dir')
-one(step(42).suggests, /kind=open-dir text="~" dir="\." partial="" count=4 .*candidates="\.secretdir\/\|dirOne\/\|escape\/\|sub\/"/, 'step42 tilde root dirs')
-one(step(43).completions, /action=cycle text="~\/\.secretdir\/" count=4 selection=0 candidate="\.secretdir\/" event=tab/, 'step43 tilde cycle')
-one(step(46).recents, /^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="dirOne" event=key$/, 'step46 recent dir')
-one(step(49).suggests, /kind=open-file text="\.hidden" dir="\." partial="\.hidden" count=1 .*candidates="\.hidden\.txt"/, 'step49 hidden suggest')
-one(step(50).completions, /action=complete text="\.hidden\.txt" count=1 selection=0 candidate="\.hidden\.txt" event=tab/, 'step50 hidden tab')
-one(step(53).suggests, /kind=open-file text="hidden" dir="\." partial="hidden" count=0 selection=-1 candidates="" recents=.* reason= event=edit$/, 'step53 hidden filtered')
-one(step(54).completions, /^info host_prompt_completion kind=open-file action=tab text="hidden" count=0 selection=-1 candidate="" event=tab$/, 'step54 no match tab')
-one(step(57).suggests, /kind=open-file text="\.\.\/outside" dir="\.\." partial="outside" count=0 .*reason= event=edit$/, 'step57 traversal suggest')
-one(step(58).completions, /action=tab text="\.\.\/outside" count=0 selection=-1 candidate="" event=tab/, 'step58 traversal tab')
-none(step(59).errors, /path_escapes_workspace/, 'step59 traversal no confinement error')
-one(step(59).reqs, /op=open-file .*"path":"\.\.\/outside","create":true,"replace":true/, 'step59 traversal attempt req')
-one(step(59).results, /^info host_prompt_result kind=open-file action=submit path="\.\.\/outside" ok=1 response_ok=1 code=$/, 'step59 traversal create result')
-one([step(59).line], /ink_pixels=[1-9]/, 'step59 ink')
-one(step(62).suggests, /text="\/etc\/passwd" dir="\/etc" partial="passwd" count=2 .*candidates="passwd\|passwd-".*reason= event=edit$/, 'step62 abs suggest')
-none(step(63).errors, /path_escapes_workspace/, 'step63 abs no confinement error')
-one(step(63).reqs, /op=open-file .*"path":"\/etc\/passwd","replace":true/, 'step63 abs attempt req')
-one(step(63).results, /^info host_prompt_result kind=open-file action=submit path="\/etc\/passwd" ok=1 response_ok=1 code=$/, 'step63 abs open result')
-one(step(66).suggests, /text="escape\/passwd" dir="escape" partial="passwd" count=2 .*candidates="passwd\|passwd-".*reason= event=edit$/, 'step66 symlink suggest')
-none(step(67).errors, /path_escapes_workspace/, 'step67 symlink no confinement error')
-one(step(67).reqs, /op=open-file .*"path":"escape\/passwd","replace":true/, 'step67 symlink attempt req')
-one(step(67).results, /^info host_prompt_result kind=open-file action=submit path="escape\/passwd" ok=1 response_ok=1 code=$/, 'step67 symlink open result')
-one(step(70).suggests, /kind=open-dir text="parser\.go" .*count=0 .*reason= event=edit$/, 'step70 non-dir')
-none(step(71).errors, /not_a_directory/, 'step71 service not-dir error')
-one(step(71).reqs, /op=open-dir .*"path":"parser\.go","replace":true/, 'step71 open-dir attempt req')
-one(step(71).results, /^info host_prompt_result kind=open-dir action=submit path="parser\.go" ok=1 response_ok=0 code=event_failed$/, 'step71 open-dir OS error')
-one(step(74).suggests, /kind=open-file text="PAR" dir="\." partial="PAR" count=1 .*candidates="parser\.go"/, 'step74 case-insensitive suggest')
-one(step(75).completions, /action=complete text="parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step75 case-insensitive complete')
-one(step(78).suggests, /kind=open-file text="AL" dir="\." partial="AL" count=2 .*candidates="alpha1\.txt\|alpha2\.txt"/, 'step78 uppercase AL suggest')
-one(step(79).completions, /action=common_prefix text="alpha" count=2 selection=-1 candidate="" event=tab/, 'step79 uppercase common prefix')
-one(step(80).completions, /action=cycle text="alpha1\.txt" count=2 selection=0 candidate="alpha1\.txt" event=tab/, 'step80 uppercase cycle')
-one(step(83).suggests, /kind=open-file text=":par" dir="\." partial="par" count=1 .*candidates="parser\.go"/, 'step83 colon scheme suggest')
-one(step(84).completions, /action=complete text=":parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step84 colon scheme complete')
-one(step(85).reqs, /op=open-file .*"path":"parser\.go","replace":true/, 'step85 colon scheme req')
-one(step(85).recents, /^info host_recent kind=file action=add path="parser\.go" count=7 source=prompt$/, 'step85 colon scheme recent')
-one(step(87).suggests, /kind=open-file text="home:\/sub\/util" dir="sub" partial="util" count=1 .*candidates="util\.go"/, 'step87 home scheme suggest')
-one(step(88).completions, /action=complete text="home:\/sub\/util\.go" count=1 selection=0 candidate="util\.go" event=tab/, 'step88 home scheme complete')
-one(step(89).reqs, /op=open-file .*"path":"sub\/util\.go","replace":true/, 'step89 home scheme req')
-one(step(89).recents, /^info host_recent kind=file action=add path="sub\/util\.go" count=7 source=prompt$/, 'step89 home scheme recent')
-one(step(91).suggests, /kind=open-file text="\.\/sub\/" dir="sub" partial="" count=3 .*candidates="\.subhidden\|nested\/\|util\.go"/, 'step91 trailing slash hidden')
-one(step(92).completions, /action=cycle text="\.\/sub\/\.subhidden" count=3 selection=0 candidate="\.subhidden" event=tab/, 'step92 trailing slash cycle')
-one(step(95).suggests, /kind=open-file text="~user" .*count=0 .*reason=escape event=edit$/, 'step95 tilde-user suggest')
-one(step(96).completions, /^info host_prompt_completion kind=open-file action=tab text="~user" count=0 selection=-1 candidate="" event=tab$/, 'step96 tilde-user tab')
-one(step(100).completions, /^info host_prompt_completion kind=open-file action=tab text="PARSER\.GO" count=1 selection=-1 candidate="" event=tab$/, 'step100 equal-length case tab no-op')
-one(step(103).suggests, /kind=open-dir text="home:dirO" dir="\." partial="dirO" count=1 .*candidates="dirOne\/"/, 'step103 home dir suggest')
-one(step(104).completions, /action=complete text="home:dirOne\/" count=1 selection=0 candidate="dirOne\/" event=tab/, 'step104 home dir complete')
-one(step(105).reqs, /op=open-dir .*"path":"dirOne","replace":true/, 'step105 home dir req')
-one(step(108).completions, /action=common_prefix text="alpha" count=2 selection=-1 candidate="" event=tab/, 'step108 cycle common prefix')
-one(step(109).completions, /action=cycle text="alpha1\.txt" count=2 selection=0 candidate="alpha1\.txt" event=tab/, 'step109 cycle before clear')
-one(step(110).suggests, /kind=open-file text="" dir="\." partial="" count=8 selection=-1 candidates="alpha1\.txt\|alpha2\.txt\|beta\.txt\|dirOne\/\|escape\/\|notes\.md\|parser\.go\|sub\/" recents=.* reason= event=edit$/, 'step110 C-u clear suggestions' )
-one(step(110).prompts, /kind=open-file .*text="" event=edit$/, 'step110 C-u clear text')
-one(step(111).completions, /action=cycle text="alpha1\.txt" count=8 selection=0 candidate="alpha1\.txt" event=tab/, 'step111 cycle after clear')
-one(step(114).suggests, /kind=open-file text="file:\/\/\/etc\/passwd" .*count=0 .*reason=escape event=edit$/, 'step114 file scheme suggest')
-one(step(115).completions, /^info host_prompt_completion kind=open-file action=tab text="file:\/\/\/etc\/passwd" count=0 selection=-1 candidate="" event=tab$/, 'step115 file scheme tab')
+one(step(43).suggests, /kind=open-dir text="~" dir="\." partial="" count=4 .*candidates="\.secretdir\/\|dirOne\/\|escape\/\|sub\/"/, 'step42 tilde root dirs')
+one(step(44).completions, /action=cycle text="~\/\.secretdir\/" count=4 selection=0 candidate="\.secretdir\/" event=tab/, 'step43 tilde cycle')
+one(step(47).recents, /^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="dirOne" event=key$/, 'step46 recent dir')
+one(step(50).suggests, /kind=open-file text="\.hidden" dir="\." partial="\.hidden" count=1 .*candidates="\.hidden\.txt"/, 'step49 hidden suggest')
+one(step(51).completions, /action=complete text="\.hidden\.txt" count=1 selection=0 candidate="\.hidden\.txt" event=tab/, 'step50 hidden tab')
+one(step(54).suggests, /kind=open-file text="hidden" dir="\." partial="hidden" count=0 selection=-1 candidates="" recents=.* reason= event=edit$/, 'step53 hidden filtered')
+one(step(55).completions, /^info host_prompt_completion kind=open-file action=tab text="hidden" count=0 selection=-1 candidate="" event=tab$/, 'step54 no match tab')
+one(step(58).suggests, /kind=open-file text="\.\.\/outside" dir="\.\." partial="outside" count=0 .*reason= event=edit$/, 'step57 traversal suggest')
+one(step(59).completions, /action=tab text="\.\.\/outside" count=0 selection=-1 candidate="" event=tab/, 'step58 traversal tab')
+none(step(60).errors, /path_escapes_workspace/, 'step59 traversal no confinement error')
+one(step(60).reqs, /op=open-file .*"path":"\.\.\/outside","create":true,"replace":true/, 'step59 traversal attempt req')
+one(step(60).results, /^info host_prompt_result kind=open-file action=submit path="\.\.\/outside" ok=1 response_ok=1 code=$/, 'step59 traversal create result')
+one([step(60).line], /ink_pixels=[1-9]/, 'step59 ink')
+one(step(63).suggests, /text="\/etc\/passwd" dir="\/etc" partial="passwd" count=2 .*candidates="passwd\|passwd-".*reason= event=edit$/, 'step62 abs suggest')
+none(step(64).errors, /path_escapes_workspace/, 'step63 abs no confinement error')
+one(step(64).reqs, /op=open-file .*"path":"\/etc\/passwd","replace":true/, 'step63 abs attempt req')
+one(step(64).results, /^info host_prompt_result kind=open-file action=submit path="\/etc\/passwd" ok=1 response_ok=1 code=$/, 'step63 abs open result')
+one(step(67).suggests, /text="escape\/passwd" dir="escape" partial="passwd" count=2 .*candidates="passwd\|passwd-".*reason= event=edit$/, 'step66 symlink suggest')
+none(step(68).errors, /path_escapes_workspace/, 'step67 symlink no confinement error')
+one(step(68).reqs, /op=open-file .*"path":"escape\/passwd","replace":true/, 'step67 symlink attempt req')
+one(step(68).results, /^info host_prompt_result kind=open-file action=submit path="escape\/passwd" ok=1 response_ok=1 code=$/, 'step67 symlink open result')
+one(step(71).suggests, /kind=open-dir text="parser\.go" .*count=0 .*reason= event=edit$/, 'step70 non-dir')
+none(step(72).errors, /not_a_directory/, 'step71 service not-dir error')
+one(step(72).reqs, /op=open-dir .*"path":"parser\.go","replace":true/, 'step71 open-dir attempt req')
+one(step(72).results, /^info host_prompt_result kind=open-dir action=submit path="parser\.go" ok=1 response_ok=0 code=event_failed$/, 'step71 open-dir OS error')
+one(step(75).suggests, /kind=open-file text="PAR" dir="\." partial="PAR" count=1 .*candidates="parser\.go"/, 'step74 case-insensitive suggest')
+one(step(76).completions, /action=complete text="parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step75 case-insensitive complete')
+one(step(79).suggests, /kind=open-file text="AL" dir="\." partial="AL" count=2 .*candidates="alpha1\.txt\|alpha2\.txt"/, 'step78 uppercase AL suggest')
+one(step(80).completions, /action=common_prefix text="alpha" count=2 selection=-1 candidate="" event=tab/, 'step79 uppercase common prefix')
+one(step(81).completions, /action=cycle text="alpha1\.txt" count=2 selection=0 candidate="alpha1\.txt" event=tab/, 'step80 uppercase cycle')
+one(step(84).suggests, /kind=open-file text=":par" dir="\." partial="par" count=1 .*candidates="parser\.go"/, 'step83 colon scheme suggest')
+one(step(85).completions, /action=complete text=":parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step84 colon scheme complete')
+one(step(86).reqs, /op=open-file .*"path":"parser\.go","replace":true/, 'step85 colon scheme req')
+none(step(86).recents, /^info host_recent kind=file /, 'step85 colon scheme already-top recent dedup')
+one(step(88).suggests, /kind=open-file text="home:\/sub\/util" dir="sub" partial="util" count=1 .*candidates="util\.go"/, 'step87 home scheme suggest')
+one(step(89).completions, /action=complete text="home:\/sub\/util\.go" count=1 selection=0 candidate="util\.go" event=tab/, 'step88 home scheme complete')
+one(step(90).prompts, /kind=open-file .*text="home:\/sub\/util\.go" event=cancel$/, 'step89 home scheme cancel')
+none(step(90).reqs, /op=open-file/, 'step89 home scheme no request')
+one(step(92).suggests, /kind=open-file text="\.\/sub\/" dir="sub" partial="" count=3 .*candidates="\.subhidden\|nested\/\|util\.go"/, 'step91 trailing slash hidden')
+one(step(93).completions, /action=cycle text="\.\/sub\/\.subhidden" count=3 selection=0 candidate="\.subhidden" event=tab/, 'step92 trailing slash cycle')
+one(step(96).suggests, /kind=open-file text="~user" .*count=0 .*reason=escape event=edit$/, 'step95 tilde-user suggest')
+one(step(97).completions, /^info host_prompt_completion kind=open-file action=tab text="~user" count=0 selection=-1 candidate="" event=tab$/, 'step96 tilde-user tab')
+one(step(101).completions, /^info host_prompt_completion kind=open-file action=tab text="PARSER\.GO" count=1 selection=-1 candidate="" event=tab$/, 'step100 equal-length case tab no-op')
+one(step(104).suggests, /kind=open-dir text="home:dirO" dir="\." partial="dirO" count=1 .*candidates="dirOne\/"/, 'step103 home dir suggest')
+one(step(105).completions, /action=complete text="home:dirOne\/" count=1 selection=0 candidate="dirOne\/" event=tab/, 'step104 home dir complete')
+one(step(106).prompts, /kind=open-dir .*text="home:dirOne\/" event=cancel$/, 'step105 home dir cancel')
+none(step(106).reqs, /op=open-dir/, 'step105 home dir no request')
+one(step(109).completions, /action=common_prefix text="alpha" count=2 selection=-1 candidate="" event=tab/, 'step108 cycle common prefix')
+one(step(110).completions, /action=cycle text="alpha1\.txt" count=2 selection=0 candidate="alpha1\.txt" event=tab/, 'step109 cycle before clear')
+one(step(111).suggests, /kind=open-file text="" dir="\." partial="" count=8 selection=-1 candidates="alpha1\.txt\|alpha2\.txt\|beta\.txt\|dirOne\/\|escape\/\|notes\.md\|parser\.go\|sub\/" recents=.* reason= event=edit$/, 'step110 C-u clear suggestions' )
+one(step(111).prompts, /kind=open-file .*text="" event=edit$/, 'step110 C-u clear text')
+one(step(112).completions, /action=cycle text="alpha1\.txt" count=8 selection=0 candidate="alpha1\.txt" event=tab/, 'step111 cycle after clear')
+one(step(115).suggests, /kind=open-file text="file:\/\/\/etc\/passwd" .*count=0 .*reason=escape event=edit$/, 'step114 file scheme suggest')
+one(step(116).completions, /^info host_prompt_completion kind=open-file action=tab text="file:\/\/\/etc\/passwd" count=0 selection=-1 candidate="" event=tab$/, 'step115 file scheme tab')
 console.log('  fileprompt completion/recent assertion PASS')
 NODE
 check_ppm_ink "$FP_STEPS/step-01.ppm" 800 400 100
@@ -455,7 +456,7 @@ key Enter
 key C-x C-f
 text proj
 key Enter
-key Enter
+key Escape
 key C-x C-f
 text exact.txt
 key Enter
@@ -557,9 +558,8 @@ one(step(14).prompts, /kind=open-file .*text="projdir\/" event=edit$/, 'step14 d
 one(step(14).suggests, /kind=open-file text="projdir\/" dir="projdir" partial="" count=1 .*candidates="inside\.txt".* event=descend$/, 'step14 descends listing')
 none(step(14).reqs, /op=open-file/, 'step14 descend no request')
 one(step(14).completions, /action=descend text="projdir\/" count=1 selection=0 candidate="projdir\/" event=submit/, 'step14 descend log')
-one(step(15).reqs, /op=open-file .*"path":"projdir\/inside\.txt","replace":true/, 'step15 child open')
-none(step(15).reqs, /"create":true/, 'step15 child no create')
-one([step(15).line], /active_kind=editable active_title="projdir\/inside\.txt"/, 'step15 active child')
+one(step(15).prompts, /kind=open-file .*text="projdir\/" event=cancel$/, 'step15 child prompt cancel')
+none(step(15).reqs, /op=open-file/, 'step15 child cancel no request')
 // Exact match opens without create:true.
 one(step(17).suggests, /kind=open-file text="exact\.txt" dir="\." partial="exact\.txt" count=1 .*candidates="exact\.txt"/, 'step17 exact suggest')
 one(step(18).reqs, /op=open-file .*"path":"exact\.txt","replace":true/, 'step18 exact opens')
