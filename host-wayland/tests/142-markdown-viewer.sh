@@ -452,12 +452,12 @@ NODE
 cat >"$M_TOP/script-dire.txt" <<'SCRIPT'
 open-dir docs
 dir sort name-asc
-dir select 8
+dir select 7
 key e
 markdown status
 key C-x C-j
 dir sort name-asc
-dir select 8
+dir select 7
 key Enter
 markdown status
 SCRIPT
