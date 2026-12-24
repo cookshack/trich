@@ -1,16 +1,9 @@
 # 126 — Code buffer `Enter` opens a new prompt entry (`code-prompt`) for the active/selected Code session
 
-Status: queued: ready — owner feedback 2026-12-24: "in Code buf enter should
-open new prompt entry". No active workers.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-126-code-enter-prompt` has WIP `47acde5` ("WIP 126: align 112 Code pointer test with startup Dir/current panes", not yet merged into main); avoid duplicate planner edits/launch; lead integrates when ready.
 Priority: p1
 Area: Code cockpit / prompt entry / host key dispatch / command mapping / tests+docs
-Verified against: main `4b0c00a` (2026-12-24; `host-wayland/host_commands.c`
-`host_code_key()` currently handles `Enter`/`Return` by selecting/activating the
-selected Code row or opening `action_open_path`, not by opening a prompt; the
-existing prompt-entry path is `host_service_code_prompt_action(h, steer)` ->
-`host_prompt_open(... "code-prompt" ...)` used by `code prompt` (`C-x p`) /
-`code steer` commands; Code prompt editing/history landed in 015/087 and click
-rows 014/112; no active workers)
+Verified against: main `e5c5a92` (2026-12-24; 106 fixture timing/restore commits through `386633a`; in-flight branch `agent/trich-todo-126-code-enter-prompt` WIP `47acde5`; no active non-prunable worktrees)
 Touches: `host-wayland/{host_commands.c,host_input.c,host_prompts.c if
 prompt open/history,host_vc.c if shared Code/VC key dispatch,host_internal.h if
 helper,README.md,tests/112-code-click-rows.sh,tests/111-code-prompt-history.sh,
