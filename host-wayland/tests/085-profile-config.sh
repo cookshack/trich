@@ -130,6 +130,7 @@ check_ppm_ink "$PC_DIR/steps/step-01.ppm" 800 400 50
 # must produce distinct correct relative requests.
 PC_HOME="$PC_DIR/cwd-home"
 PC_ROOT="$PC_DIR/cwd-root"
+PC_CFG_CWD="$PC_DIR/profile-cwd.json"
 mkdir -p "$PC_HOME/tmp" "$PC_ROOT/tmp"
 cat >"$PC_CFG_CWD" <<EOF
 {"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.mjs","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PC_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp"}],"roots":["$PC_HOME","$PC_ROOT"],"warnings":[]}
@@ -440,9 +441,9 @@ fi
 # still route first instead of being swallowed by Options.
 PC_OPT_LOCAL_STEPS="$PC_OPT_DIR/local-steps"
 mkdir -p "$PC_OPT_LOCAL_STEPS"
-cat >"$PC_OPT_DIR/local-script.txt" <<'SCRIPT'
-open-file a.txt 1 1
-open-file notes/n.txt 1 1
+cat >"$PC_OPT_DIR/local-script.txt" <<SCRIPT
+open-file $PC_WORK/a.txt 1 1
+open-file $PC_WORK/notes/n.txt 1 1
 command run options
 options status
 key n
