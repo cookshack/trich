@@ -1,9 +1,9 @@
 # 121 — Last-tab close / blank startup hide the tab bar while keeping live bufs/layout; bar returns when a new tab opens
 
-Status: queued: ready follow-up — main already contains the earlier WIP 121 0-tab-blank implementation (`5dee899`..`3e8ce68`, `tests/149-tab-bar-zero.sh`, blank 0-tab hidden bar), but owner feedback 2026-12-24 clarifies: closing the last tab must keep that tab's bufs/panes/layout live as the tabless area (always at least one implicit live tab, only the tab bar removed), and "when trich starts blank the tab bar should be hidden". No active workers.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-121-tabless-live` has WIP `93fd995` ("WIP 121: tabless hidden-bar state keeps last tab live; hidden startup Dir; restore/parse flags"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: area tab lifecycle / last-tab close / tab-bar visibility+geometry / startup blank state / host click+render / service hidden-bar state / tests+docs
-Verified against: main `4b0c00a` (2026-12-24; includes merged WIP 121 0-tab blank close, 116/120/122/124/106/108/113 etc; host `host_area_tab_bar_visible(v)` returns `v && v->n_tabs > 0`, `logic-go/view_ops.go` resets last-tab close to blank 0-tab, `newViewManager()` starts with `activeTab:-1`/no tabs + blank pane; tests/149-tab-bar-zero.sh covers old 0-tab hidden-bar geometry)
+Verified against: main `4762479` (2026-12-24; 116 `0f18f2d` and 126 `6628ebb` merged; in-flight 121 WIP `93fd995`, 120 WIP `ea1992f`, 112 WIP `54cb149`, 106 fixtures branch `1ab26cf`; no active non-prunable worktrees)
 Touches: `logic-go/{view_ops.go,views.go,restore.go if needed,
 tab_close_test.go,add_tab_test.go,PROTOCOL.md,README.md,test.sh,*check.mjs}`;
 `host-wayland/{host_commands.c,host_input.c,host_render.c if

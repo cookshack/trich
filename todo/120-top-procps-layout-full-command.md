@@ -1,10 +1,10 @@
 # 120 — `top`: procps-like multi-line summary/table layout + `c` full-command toggle (default full command)
 
-Status: queued: ready follow-up — main `4b0c00a` already contains old WIP 120 (`3b2d62d`..`7306dd7`: procps multi-line summary/table + `c` full-command toggle/default full command), but owner follow-up 2026-12-24 adds: `M`/`P` sort by memory/CPU, `1` hides the `%Cpu` lines, `m` toggles the two `MiB Mem`/`MiB Swap` lines, and the table scrollbar must align with the scrollable process-table viewport instead of the full pane edge. No active workers.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-120-top-followup` has WIP `ea1992f` ("WIP 120 follow-up: M/P sort, 1/m summary toggles, table-viewport scrollbar geometry"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: top/processes summary+table model / host custom renderer / keymap+command
 / bounded redacted cmdline sampling / tests+docs
-Verified against: main `4b0c00a` (2026-12-24; old WIP 120 merged: `host_processes_key` handles top `c`/`d`/`s m`/`s p` only — no direct `M`/`P`, `1`, or `m` toggles; `host_processes.c` procps summary always renders per-CPU `%CpuN` and `MiB Mem`/`MiB Swap` lines; generic scrollbar spans full pane content edge while only process table rows scroll; 063/111/099/101/069 merged baseline)
+Verified against: main `4762479` (2026-12-24; 116 `0f18f2d` and 126 `6628ebb` merged; in-flight 120 WIP `ea1992f`, 121 WIP `93fd995`, 112 WIP `54cb149`, 106 fixtures branch `1ab26cf`; no active non-prunable worktrees)
 Touches: `logic-go/{processes.go,processes_*_test.go,PROCESSES.md,
 PROTOCOL.md,README.md,test.sh,*check.mjs}`; `host-wayland/
 {host_processes.c,host_processes.h,host_commands.c,host_input.c,
