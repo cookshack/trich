@@ -5380,16 +5380,41 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
   int ok;
   const char *code;
   HostCmdResult r;
+  int was_builtin;
+  int was_builtin_kind;
 
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
   host_special_sync_ui(h);
-  if (h->special.active && h->special.kind != HOST_SPECIAL_VIEW_NONE)
-    host_builtin_transition_ui(h, h->special.kind, source, "bury");
+  was_builtin = h->special.active &&
+                h->special.kind != HOST_SPECIAL_VIEW_NONE;
+  was_builtin_kind = h->special.kind;
+  if (was_builtin)
+    host_builtin_transition_ui(h, was_builtin_kind, source, "bury");
   v = service_client_view(h->svc);
   snprintf(before, sizeof(before), "%s", v->focus ? v->focus : "");
   ring_before = v->n_ring;
   if (ring_before <= 1) {
+    if (was_builtin) {
+      base_seq = v->seq;
+      host_builtin_close_ui(h, was_builtin_kind, source, "bury");
+      v = service_client_view(h->svc);
+      ok = service_client_last_ok(h->svc);
+      code = service_client_last_code(h->svc);
+      snprintf(after, sizeof(after), "%s", v->focus ? v->focus : "");
+      r = ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+      printf("info host_bury action=bury source=%s ok=%d result=%s reason=%s "
+             "buried=%s focus=%s ring=%d base_seq=%d seq=%d no_mutation=%d\n",
+             source ? source : "", r == HOST_CMD_OK ? 1 : 0,
+             host_cmd_result_name(r),
+             ok == 0 ? (code && code[0] ? code : "service_error")
+                     : "closed_builtin",
+             before, after, v->n_ring, base_seq, v->seq,
+             r == HOST_CMD_OK ? 0 : 1);
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return r;
+    }
     printf("info host_bury action=bury source=%s ok=0 result=noop "
            "reason=single_buffer no_mutation=1 focus=%s ring=%d seq=%d\n",
            source ? source : "", before, ring_before, v->seq);
