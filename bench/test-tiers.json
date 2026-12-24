@@ -119,7 +119,8 @@
       "158-top-followup.sh",
       "159-tabless-live-startup.sh",
       "160-display-buffer-keys.sh",
-      "161-per-pane-modelines.sh"
+      "161-per-pane-modelines.sh",
+      "162-profile-go-cwd.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -224,14 +225,15 @@
       "158-top-followup.sh",
       "159-tabless-live-startup.sh",
       "160-display-buffer-keys.sh",
-      "161-per-pane-modelines.sh"
+      "161-per-pane-modelines.sh",
+      "162-profile-go-cwd.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 99,
+      "feature": 100,
       "toplevel": 5,
-      "full": 104,
-      "fast": 96
+      "full": 105,
+      "fast": 97
     }
   },
   "logic_go": {
