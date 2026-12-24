@@ -3892,6 +3892,8 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
   r->timed_out = jbool(root, "timed_out", 0);
   r->cancelled = jbool(root, "cancelled", 0);
   r->timeout_ms = (int)jint(root, "timeout_ms", 0);
+  r->applied = jbool(root, "applied", 0);
+  r->reverse = jbool(root, "reverse", 0);
   r->path = xstrdup_cap(jstr(root, "path"), SERVICE_CLIENT_VC_PATH_CAP);
   snprintf(r->mode, sizeof(r->mode), "%.15s",
            jstr(root, "mode") ? jstr(root, "mode") : "");
@@ -5463,6 +5465,111 @@ int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
     }
     snprintf(nbuf, sizeof(nbuf), "%d", timeout_ms);
     if (sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (sb_puts(&b, ",\"source\":\"window\",\"actor\":\"window\"}") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (send_async_request(c, b.data, idbuf, SERVICE_CLIENT_ASYNC_VC) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "cannot send vc");
+    return -1;
+  }
+  free(b.data);
+  if (id_out)
+    *id_out = id;
+  return 0;
+}
+
+int service_client_vc_apply(ServiceClient *c, int *id_out, const char *path,
+                            const char *mode, const char *scope,
+                            const char *commit, int hunk, int old_start,
+                            int new_start, int reverse, int timeout_ms,
+                            char *errbuf, size_t errcap) {
+  StrBuf b;
+  char idbuf[64];
+  char nbuf[64];
+  int id;
+
+  if (!c) {
+    snprintf(errbuf, errcap, "missing vc client");
+    return -1;
+  }
+  id = service_client_next_id(c);
+  snprintf(idbuf, sizeof(idbuf), "v%d", id);
+  memset(&b, 0, sizeof(b));
+  if (sb_puts(&b, "{\"v\":1,\"id\":\"") != 0 ||
+      sb_puts(&b, idbuf) != 0 ||
+      sb_puts(&b, "\",\"op\":\"vc\",\"action\":\"apply\"") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (path && path[0]) {
+    if (sb_puts(&b, ",\"path\":") != 0 || sb_json_string(&b, path) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (mode && mode[0]) {
+    if (sb_puts(&b, ",\"mode\":") != 0 || sb_json_string(&b, mode) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (scope && scope[0]) {
+    if (sb_puts(&b, ",\"scope\":") != 0 || sb_json_string(&b, scope) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (commit && commit[0]) {
+    if (sb_puts(&b, ",\"commit\":") != 0 || sb_json_string(&b, commit) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  snprintf(nbuf, sizeof(nbuf), "%d", hunk);
+  if (sb_puts(&b, ",\"hunk\":") != 0 || sb_puts(&b, nbuf) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (old_start > 0) {
+    snprintf(nbuf, sizeof(nbuf), "%d", old_start);
+    if (sb_puts(&b, ",\"old_start\":") != 0 || sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (new_start > 0) {
+    snprintf(nbuf, sizeof(nbuf), "%d", new_start);
+    if (sb_puts(&b, ",\"new_start\":") != 0 || sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (reverse) {
+    if (sb_puts(&b, ",\"reverse\":true") != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (timeout_ms > 0) {
+    snprintf(nbuf, sizeof(nbuf), "%d", timeout_ms);
+    if (sb_puts(&b, ",\"timeout_ms\":") != 0 || sb_puts(&b, nbuf) != 0) {
       free(b.data);
       snprintf(errbuf, errcap, "out of memory");
       return -1;

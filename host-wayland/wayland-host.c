@@ -2067,7 +2067,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
           idx = atoi(tok);
           has_idx = 1;
         }
-        (void)host_vc_open_source(h, idx, has_idx, "script");
+        (void)host_vc_open_source(h, idx, has_idx, 0, "script");
       }
       else
         return -1;

@@ -113,17 +113,34 @@ key C-x v =
 vc wait 5000
 vc status
 vc hunk 0
+key Down
+vc status
 key Enter
 vc wait 5000
 vc status
 key C-x v =
 vc wait 5000
+vc hunk 1
+key Enter
+vc wait 5000
+vc status
+key C-x v =
+vc wait 5000
+vc hunk 0
+key p
+vc status
 vc hunk 2
-key Enter
-vc wait 5000
+key n
 vc status
+vc hunk 0
 key C-x v =
 vc wait 5000
+key <
+vc wait 5000
+vc status
+key g
+vc wait 5000
+vc status
 key <
 vc wait 5000
 vc status
@@ -173,6 +190,32 @@ vc hunk 1
 key Enter
 vc wait 5000
 vc status
+open-file a.txt 1 1
+key C-x v =
+vc wait 5000
+key <
+vc wait 5000
+vc status
+vc hunk 0
+key a
+vc wait 5000
+vc status
+key n
+vc status
+open-file a.txt 1 1
+key C-x v =
+vc wait 5000
+vc status
+vc hunk 0
+key a
+vc wait 5000
+vc status
+key y
+vc wait 5000
+vc status
+key o
+vc wait 5000
+vc status
 SCRIPT
 
 set +e
@@ -194,6 +237,12 @@ grep -q '^stage ready ' "$VC_DIR/main.err" || {
   cat "$VC_DIR/main.err" >&2 || true
   exit 1
 }
+
+if grep -q 'changed equal line 05' "$VC_WORK/a.txt" || ! grep -q "$VC_SECRET" "$VC_WORK/a.txt"; then
+  echo "test: 144 vc equal apply hunk did not revert working file" >&2
+  grep -E 'vc_apply|vc_request .*action=apply|host_prompt.*vc-apply|host_yell|vc_result .*action=apply' "$VC_DIR/main.out" >&2 || true
+  exit 1
+fi
 
 VC_WORK="$VC_WORK" node - "$VC_DIR/main.out" <<'NODE'
 const fs = require('fs')
@@ -220,16 +269,23 @@ for (const [ name, key, desc ] of [
   has(new RegExp('^info host_command_list index=\\d+ name="' + name + '" key="' + esc + '" contexts=service description="' + desc + '" modes=global$'), 'command list ' + name)
 }
 has(/^info host_command kind=execute command="vc equal" source=key .* ok=1 /, 'C-x v = executes vc equal')
+has(/^info host_command_list index=\d+ name="vc apply hunk" key="a" contexts=service description="Apply selected diff hunk" modes=global$/, 'command list vc apply hunk')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'equal worktree request')
-// Whole-tree equal includes all changed files, not only the open a.txt.
-has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=6 file_count=6 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=4 hunk_count=4 truncated=0 binary=0 large=0 .* scope=worktree .*source=poll$/, 'equal tree result 6 files 4 hunks')
-has(/^info host_status text="VC: equal  6 files  hunk 1\/4 /, 'equal visible header files/hunks')
-has(/^info host_ui_text kind=vc-footer text="Hunk 1\/4  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal footer hunk')
-has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=\d+ hunk_index=0 hunk_count=4 response_ok=1 source=key$/, 'open source a.txt hunk')
-has(/^info window_request id=w\d+ op=open-file .*"path":"[^"]*\/a\.txt","line":\d+,"col":1/, 'open a.txt absolute path')
-has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=1 hunk_index=2 hunk_count=4 response_ok=1 source=key$/, 'open source new.txt hunk')
+// Bred parity: whole-tree equal diffs unstaged tracked + untracked files; the
+// staged-only b.txt change is excluded from equal (still in status).
+has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 commits=0 commit_count=0 lines=\d+ line_count=\d+ hunks=3 hunk_count=3 truncated=0 binary=0 large=0 .* scope=worktree .*source=poll$/, 'equal tree result 4 files 3 hunks')
+has(/^info host_status text="VC: equal  4 files  hunk 1\/3 /, 'equal visible header files/hunks')
+has(/^info host_ui_text kind=vc-footer text="Hunk 1\/3  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal footer hunk')
+has(/^info vc_cursor action=down line=\d+ line_count=\d+ hunk_index=0 source=key$/, 'diff line cursor Down')
+has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=2 hunk_index=0 hunk_count=3 response_ok=1 source=key$/, 'open source a.txt cursor-mapped line')
+has(/^info window_request id=w\d+ op=open-file .*"path":"[^"]*\/a\.txt","line":2,"col":1/, 'open a.txt absolute path/line 2')
+has(/^info vc_open_source ok=1 action=open-file path_len=\d+ line=1 hunk_index=1 hunk_count=3 response_ok=1 source=key$/, 'open source new.txt hunk')
 has(/^info window_request id=w\d+ op=open-file .*"path":"[^"]*\/new\.txt","line":1,"col":1/, 'open new.txt multi-file path')
-// Working-tree commit navigation: < HEAD, < older HEAD~1, < End of log; > newer, > back to worktree.
+// Hunk navigation does not wrap around.
+has(/^info vc_hunk action=prev index=0 count=3 .*result=boundary source=key$/, 'hunk prev boundary non-wrap')
+has(/^info vc_hunk action=next index=2 count=3 .*result=boundary source=key$/, 'hunk next boundary non-wrap')
+// Working-tree commit navigation: < HEAD, g returns to worktree, < older
+// HEAD~1, < End of log; > newer, > back to worktree.
 has(/^info vc_commit action=previous ok=1 target=head_num num=0 source=key$/, 'worktree < HEAD')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=show has_path=1 mode= scope=commit has_commit=1 untracked=-1 limit=0 timeout_ms=5000 source=key$/, 'show HEAD request')
 has(/^info vc_result id=v\d+ ok=1 action=show status=ok files=1 file_count=1 .* scope=commit commit_short=[0-9a-f]+ .*source=poll$/, 'show HEAD commit patch result')
@@ -242,6 +298,7 @@ has(/^info host_yell source=key .* text="End of log"/, 'End of log yell')
 has(/^info vc_commit action=next ok=1 target=head_num num=0 source=key$/, 'older > newer')
 has(/^info vc_commit action=next ok=1 target=worktree source=key$/, 'HEAD~0 > back to worktree')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'returned worktree request')
+has(/^info vc_equal_key action=worktree source=key$/, 'g in patch reruns vc equal worktree')
 // Log picks open commit patches; < / > walk the originating log list with boundaries.
 has(/^info vc_commit action=open ok=1 index=0 count=2 source=key$/, 'log Enter picks HEAD')
 has(/^info vc_commit action=next ok=0 result=start_of_log index=0 count=2 source=key$/, 'log newest > Start of log')
@@ -257,13 +314,27 @@ has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 .* 
 has(/^info host_status text="VC: equal branch  4 files  hunk 1\/3 /, 'equal branch visible header')
 has(/^info vc_hunk action=select index=1 count=2 .*log_index=1 .*source=script$/, 'log hunk select commit row')
 has(/^info vc_commit action=open ok=1 index=1 count=2 source=key$/, 'log second commit pick')
+// Show HEAD commit patch hunk is already in the worktree: `a` asks to reverse.
+has(/^info vc_apply id=v\d+ ok=1 action=apply status=already_applied applied=0 reverse=0 source=key$/, 'apply already-applied result')
+has(/^info host_prompt active=1 kind=vc-apply-reverse .*event=open$/, 'reverse prompt opened')
+has(/^info host_prompt_dialog_action active=1 kind=vc-apply-reverse action=cancel choice=no .*source=key$/, 'reverse prompt cancelled with n')
+// Worktree hunk is already applied to disk, so `a` prompts then reverse-applies.
+has(/^info vc_apply_request id=v\d+ op=vc ok=1 action=apply hunk=0 old_start=\d+ new_start=\d+ reverse=0 timeout_ms=5000 source=key$/, 'apply hunk request')
+has(/^info host_prompt_dialog_action active=1 kind=vc-apply-reverse action=submit choice=yes .*source=key$/, 'reverse prompt confirmed with y')
+has(/^info vc_apply_request id=v\d+ op=vc ok=1 action=apply hunk=0 old_start=\d+ new_start=\d+ reverse=1 timeout_ms=5000 source=prompt$/, 'reverse apply request')
+has(/^info vc_apply id=v\d+ ok=1 action=apply status=ok applied=1 reverse=1 source=prompt$/, 'reverse apply success')
+has(/^info host_yell source=prompt .* text="Reversed hunk"/, 'reversed hunk yell')
+has(/^info vc_refresh action=diff has_path=1 mode=head limit=0 scope=worktree has_commit=0 source=apply$/, 'apply refresh equal')
+has(/^info window_request id=w\d+ op=open-file .*"open_in":"split"/, 'o opens source in other pane')
 // Read-only VC service requests never mutate seq; persistent builtin open/close
 // lifecycle may bump seq outside the vc request itself.
 {
   let lastSeq = -1
   const pending = new Map()
   let vcCount = 0
-  for (const l of lines) {
+  const applyIdx = lines.findIndex(l => l.startsWith('info vc_apply_request '))
+  const readLines = applyIdx >= 0 ? lines.slice(0, applyIdx) : lines
+  for (const l of readLines) {
     const sr = l.match(/^info service_response id=([^ ]+) ok=\d+ seq=(\d+)/)
     if (sr) {
       if (pending.has(sr[1])) {

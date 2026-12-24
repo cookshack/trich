@@ -940,6 +940,8 @@ typedef struct {
   int timed_out;
   int cancelled;
   int timeout_ms;
+  int applied;
+  int reverse;
   char *path;
   char mode[16];
   char **lines;
@@ -984,6 +986,11 @@ int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
                            int untracked, int limit, int timeout_ms,
                            const char *format, const char *search,
                            const char *range, char *errbuf, size_t errcap);
+int service_client_vc_apply(ServiceClient *c, int *id_out, const char *path,
+                            const char *mode, const char *scope,
+                            const char *commit, int hunk, int old_start,
+                            int new_start, int reverse, int timeout_ms,
+                            char *errbuf, size_t errcap);
 int service_client_vc_pending(const ServiceClient *c);
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out);
 

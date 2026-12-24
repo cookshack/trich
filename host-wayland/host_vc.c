@@ -106,6 +106,12 @@ static const char *host_vc_error_text(const char *code) {
     return "invalid request";
   if (strcmp(code, "vc_failed") == 0)
     return "git failed";
+  if (strcmp(code, "apply_failed") == 0)
+    return "hunk does not apply";
+  if (strcmp(code, "stale_hunk") == 0)
+    return "hunk is stale";
+  if (strcmp(code, "unsaved_buffer") == 0)
+    return "please save first";
   return "unavailable";
 }
 
@@ -405,6 +411,14 @@ static void host_vc_reset_view(Host *h) {
   h->vc.equal_pending = 0;
   h->vc.equal_pending_dir = 0;
   h->vc.log_index = 0;
+  h->vc.cursor_line = 0;
+  h->vc.apply_pending = 0;
+  h->vc.apply_reverse = 0;
+  h->vc.apply_source[0] = '\0';
+  h->vc.apply_path[0] = '\0';
+  h->vc.apply_hunk = -1;
+  h->vc.apply_old_start = 0;
+  h->vc.apply_new_start = 0;
   h->vc.format[0] = '\0';
   h->vc.search[0] = '\0';
   h->vc.range[0] = '\0';
@@ -435,6 +449,46 @@ static void host_vc_apply_result(Host *h, ServiceVcResult *res,
   h->vc.in_flight = 0;
   h->vc.request_id = 0;
   h->vc.request_id_str[0] = '\0';
+  if (strcmp(res->action, "apply") == 0 ||
+      (h->vc.apply_pending && !res->ok)) {
+    int reverse = h->vc.apply_reverse;
+    const char *src = h->vc.apply_source[0] ? h->vc.apply_source
+                                            : (source ? source : "key");
+
+    h->vc.apply_pending = 0;
+    if (!res->ok) {
+      printf("info vc_apply id=%s ok=0 action=apply status=error code=%s "
+             "applied=0 reverse=%d source=%s\n",
+             res->request_id ? res->request_id : "", res->code, reverse, src);
+      fflush(stdout);
+      if (res->code[0] && strcmp(res->code, "unsaved_buffer") == 0)
+        host_yell(h, src, "Please save first");
+      else if (res->code[0] && strcmp(res->code, "stale_hunk") == 0)
+        host_yell(h, src, "Hunk is stale; refresh and try again");
+      else
+        host_yell(h, src, "Hunk did not apply");
+      host_vc_note_dirty(h);
+      return;
+    }
+    if (strcmp(res->status, "already_applied") == 0 && !reverse) {
+      printf("info vc_apply id=%s ok=1 action=apply status=already_applied "
+             "applied=0 reverse=0 source=%s\n",
+             res->request_id ? res->request_id : "", src);
+      fflush(stdout);
+      host_prompt_open(h, "vc-apply-reverse", "", "", "", "");
+      host_vc_note_dirty(h);
+      return;
+    }
+    printf("info vc_apply id=%s ok=1 action=apply status=%s applied=%d "
+           "reverse=%d source=%s\n",
+           res->request_id ? res->request_id : "",
+           res->status[0] ? res->status : "ok", res->applied ? 1 : 0,
+           res->reverse ? 1 : 0, src);
+    fflush(stdout);
+    host_yell(h, src, res->reverse ? "Reversed hunk" : "Applied hunk");
+    (void)host_vc_refresh(h, "apply");
+    return;
+  }
   if (!res->ok && res->code[0] && strcmp(res->code, "not_found") == 0 &&
       h->vc.equal_pending) {
     int dir = h->vc.equal_pending_dir;
@@ -491,6 +545,11 @@ static void host_vc_apply_result(Host *h, ServiceVcResult *res,
   if (h->vc.result.ok) {
     h->vc.scroll_top = 0;
     h->vc.hunk_index = h->vc.result.n_hunks > 0 ? 0 : -1;
+    if (host_vc_is_patch_result(&h->vc.result) && h->vc.result.n_lines > 0)
+      h->vc.cursor_line =
+          h->vc.result.n_hunks > 0 ? h->vc.result.hunks[0].line : 0;
+    else
+      h->vc.cursor_line = 0;
   }
   host_vc_log_result(h, &h->vc.result, source);
   host_vc_note_dirty(h);
@@ -853,12 +912,18 @@ void host_vc_submit_search_prompt(Host *h, const char *source) {
 int host_vc_request_equal(Host *h, int branch, const char *source) {
   char target[HOST_VC_PATH_CAP];
   int has_target;
+  int was_active;
   const char *scope = branch ? "branch" : "worktree";
   int ok;
 
   if (!h || !h->svc)
     return 0;
+  was_active = host_vc_active(h);
   has_target = host_vc_active_target_path(h, target, sizeof(target));
+  if (!has_target && was_active && h->vc.path[0]) {
+    snprintf(target, sizeof(target), "%s", h->vc.path);
+    has_target = 1;
+  }
   ok = host_vc_start_ex(h, "diff", has_target ? target : "", "head", scope,
                         "", branch ? 0 : 1, 0, source);
   if (ok) {
@@ -1211,6 +1276,51 @@ static void host_vc_ensure_line_visible(Host *h, int line) {
     h->vc.scroll_top = max_top;
 }
 
+static int host_vc_hunk_for_cursor(const Host *h, int line) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+  int found = 0;
+
+  if (!r || !r->ok || !host_vc_is_patch_result(r) || r->n_hunks <= 0)
+    return -1;
+  if (line <= r->hunks[0].line)
+    return 0;
+  for (i = 0; i < r->n_hunks; i++) {
+    if (line >= r->hunks[i].line)
+      found = i;
+  }
+  return found;
+}
+
+static int host_vc_cursor_move(Host *h, int delta, const char *source) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int line;
+  int hunk;
+
+  if (!h || !host_vc_active(h) || !r || !r->ok ||
+      !host_vc_is_patch_result(r) || r->n_lines <= 0)
+    return 0;
+  line = h->vc.cursor_line + delta;
+  if (line < 0)
+    line = 0;
+  if (line >= r->n_lines)
+    line = r->n_lines - 1;
+  if (line == h->vc.cursor_line)
+    return 0;
+  h->vc.cursor_line = line;
+  hunk = host_vc_hunk_for_cursor(h, line);
+  if (hunk >= 0)
+    h->vc.hunk_index = hunk;
+  host_vc_ensure_line_visible(h, line);
+  printf("info vc_cursor action=%s line=%d line_count=%d hunk_index=%d "
+         "source=%s\n",
+         delta >= 0 ? "down" : "up", h->vc.cursor_line, r->n_lines,
+         h->vc.hunk_index, source ? source : "key");
+  fflush(stdout);
+  host_vc_note_dirty(h);
+  return 1;
+}
+
 int host_vc_hunk_move(Host *h, int delta, const char *source) {
   int count;
   int sel;
@@ -1266,17 +1376,23 @@ int host_vc_hunk_move(Host *h, int delta, const char *source) {
   sel = h->vc.hunk_index;
   if (sel < 0)
     sel = delta >= 0 ? 0 : count - 1;
-  else if (delta > 0)
-    sel = (sel + 1) % count;
-  else if (delta < 0)
-    sel = (sel - 1 + count) % count;
-  if (sel < 0)
-    sel = 0;
-  if (sel >= count)
-    sel = count - 1;
+  else {
+    int next = sel + delta;
+
+    if (next < 0 || next >= count) {
+      printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=%d "
+             "result=boundary source=%s\n",
+             delta >= 0 ? "next" : "prev", sel, count, h->vc.scroll_top,
+             h->vc.result.hunks[sel].open_line, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    sel = next;
+  }
   h->vc.hunk_index = sel;
   line = h->vc.result.hunks[sel].line;
   open_line = h->vc.result.hunks[sel].open_line;
+  h->vc.cursor_line = line;
   host_vc_ensure_line_visible(h, line);
   printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=%d "
          "source=%s\n",
@@ -1333,6 +1449,7 @@ int host_vc_hunk_select(Host *h, int index, const char *source) {
   if (index >= count)
     index = count - 1;
   h->vc.hunk_index = index;
+  h->vc.cursor_line = h->vc.result.hunks[index].line;
   host_vc_ensure_line_visible(h, h->vc.result.hunks[index].line);
   printf("info vc_hunk action=select index=%d count=%d line=%d open_line=%d "
          "source=%s\n",
@@ -1343,7 +1460,63 @@ int host_vc_hunk_select(Host *h, int index, const char *source) {
   return 1;
 }
 
-int host_vc_open_source(Host *h, int index, int has_index,
+static int host_vc_hunk_abs_path(const Host *h, const ServiceVcHunk *hk,
+                                 char *out, size_t cap) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (hk && hk->path && hk->path[0]) {
+    if (hk->path[0] == '/')
+      snprintf(out, cap, "%s", hk->path);
+    else if (r->root && r->root[0])
+      snprintf(out, cap, "%s/%s", r->root, hk->path);
+    else
+      snprintf(out, cap, "%s", hk->path);
+    return out[0] ? 1 : 0;
+  }
+  if (r && r->path && r->path[0]) {
+    snprintf(out, cap, "%s", r->path);
+    return out[0] ? 1 : 0;
+  }
+  return 0;
+}
+
+static int host_vc_source_line_for_cursor(const ServiceVcResult *r,
+                                          int sel, int cursor) {
+  const ServiceVcHunk *hk;
+  int offset;
+  int first;
+  int i;
+  int line;
+
+  if (!r || !r->ok || sel < 0 || sel >= r->n_hunks)
+    return 1;
+  hk = &r->hunks[sel];
+  if (cursor < 0 || cursor >= r->n_lines || cursor <= hk->line)
+    return hk->open_line > 0 ? hk->open_line : 1;
+  offset = -1;
+  first = 1;
+  for (i = cursor; i > hk->line; i--) {
+    const char *text = r->lines && r->lines[i] ? r->lines[i] : "";
+
+    if (text[0] == '-') {
+      if (first)
+        offset++;
+    }
+    else {
+      offset++;
+    }
+    first = 0;
+  }
+  line = hk->new_start + offset;
+  if (line < 1)
+    line = 1;
+  return line;
+}
+
+int host_vc_open_source(Host *h, int index, int has_index, int other,
                                const char *source) {
   const ServiceVcResult *r;
   char fields[4600];
@@ -1387,32 +1560,20 @@ int host_vc_open_source(Host *h, int index, int has_index,
   if (sel >= count)
     sel = count - 1;
   h->vc.hunk_index = sel;
-  {
-    const char *hp = r->hunks[sel].path;
-
-    if (hp && hp[0]) {
-      if (hp[0] == '/') {
-        snprintf(pathbuf, sizeof(pathbuf), "%s", hp);
-      }
-      else if (r->root && r->root[0]) {
-        snprintf(pathbuf, sizeof(pathbuf), "%s/%s", r->root, hp);
-      }
-      else {
-        snprintf(pathbuf, sizeof(pathbuf), "%s", hp);
-      }
-      path = pathbuf;
-    }
-    else if (r->path && r->path[0]) {
-      path = r->path;
-    }
-  }
+  if (host_vc_hunk_abs_path(h, &r->hunks[sel], pathbuf, sizeof(pathbuf)))
+    path = pathbuf;
   if (!path || !path[0]) {
     printf("info vc_open_source ok=0 reason=no_path hunk_index=%d "
            "hunk_count=%d source=%s\n", sel, count, source ? source : "");
     fflush(stdout);
     return 0;
   }
-  line = r->hunks[sel].open_line > 0 ? r->hunks[sel].open_line : 1;
+  if (has_index)
+    line = r->hunks[sel].open_line > 0 ? r->hunks[sel].open_line : 1;
+  else
+    line = host_vc_source_line_for_cursor(r, sel, h->vc.cursor_line);
+  if (h->vc.cursor_line < 0)
+    line = r->hunks[sel].open_line > 0 ? r->hunks[sel].open_line : 1;
   path_len = strlen(path);
   if (json_escape_string(path, esc, sizeof(esc)) != 0) {
     printf("info vc_open_source ok=0 reason=escape_failed hunk_index=%d "
@@ -1420,8 +1581,13 @@ int host_vc_open_source(Host *h, int index, int has_index,
     fflush(stdout);
     return 0;
   }
-  snprintf(fields, sizeof(fields),
-           "\"path\":\"%s\",\"line\":%d,\"col\":1", esc, line);
+  if (other)
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":1,\"open_in\":\"split\"",
+             esc, line);
+  else
+    snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"line\":%d,\"col\":1",
+             esc, line);
   send_ok = host_send_window_request(h, "open-file", fields);
   response_ok = send_ok ? service_client_last_ok(h->svc) : 0;
   if (!response_ok) {
@@ -1437,6 +1603,90 @@ int host_vc_open_source(Host *h, int index, int has_index,
   printf("info vc_open_source ok=1 action=open-file path_len=%zu line=%d "
          "hunk_index=%d hunk_count=%d response_ok=1 source=%s\n",
          path_len, line, sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_vc_apply_hunk(Host *h, int reverse, const char *source) {
+  const ServiceVcResult *r;
+  const ServiceVcHunk *hk;
+  const char *src = source ? source : "key";
+  char pathbuf[HOST_VC_PATH_CAP * 2 + 4];
+  char err[256];
+  int sel;
+  int count;
+  int local;
+  int i;
+  int id = 0;
+
+  if (!h || !h->svc || !host_vc_active(h))
+    return 0;
+  if (!h->vc.have_result || !h->vc.result.ok) {
+    host_yell(h, src, "No hunk to apply");
+    return 0;
+  }
+  r = &h->vc.result;
+  if (!host_vc_is_patch_result(r) || r->n_hunks <= 0) {
+    host_yell(h, src, "No hunk to apply");
+    return 0;
+  }
+  count = r->n_hunks;
+  sel = h->vc.hunk_index;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  hk = &r->hunks[sel];
+  if (!host_vc_hunk_abs_path(h, hk, pathbuf, sizeof(pathbuf)) ||
+      !pathbuf[0]) {
+    host_yell(h, src, "No hunk to apply");
+    return 0;
+  }
+  local = 0;
+  for (i = 0; i < sel; i++) {
+    const char *hp = r->hunks[i].path ? r->hunks[i].path : "";
+    const char *sp = hk->path ? hk->path : "";
+
+    if (strcmp(hp, sp) == 0)
+      local++;
+  }
+  if (reverse) {
+    snprintf(h->vc.apply_source, sizeof(h->vc.apply_source), "%s", src);
+  }
+  else {
+    snprintf(h->vc.apply_source, sizeof(h->vc.apply_source), "%s", src);
+    snprintf(h->vc.apply_path, sizeof(h->vc.apply_path), "%s", pathbuf);
+    h->vc.apply_hunk = local;
+    h->vc.apply_old_start = hk->old_start;
+    h->vc.apply_new_start = hk->new_start;
+  }
+  h->vc.apply_reverse = reverse ? 1 : 0;
+  if (service_client_vc_apply(h->svc, &id, h->vc.apply_path, h->vc.mode,
+                              h->vc.scope, h->vc.commit, h->vc.apply_hunk,
+                              h->vc.apply_old_start, h->vc.apply_new_start,
+                              reverse, h->vc.timeout_ms > 0
+                                           ? h->vc.timeout_ms
+                                           : HOST_VC_DEFAULT_TIMEOUT_MS,
+                              err, sizeof(err)) != 0) {
+    printf("info vc_apply_request id=- op=vc ok=0 action=apply hunk=%d "
+           "reverse=%d reason=send_failed source=%s\n",
+           h->vc.apply_hunk, reverse, src);
+    fflush(stdout);
+    host_yell(h, src, "Cannot apply hunk");
+    return 0;
+  }
+  if (h->vc.in_flight)
+    (void)host_vc_cancel_inflight(h, src);
+  h->vc.in_flight = 1;
+  h->vc.apply_pending = 1;
+  h->vc.request_id = id;
+  snprintf(h->vc.request_id_str, sizeof(h->vc.request_id_str), "v%d", id);
+  printf("info vc_apply_request id=v%d op=vc ok=1 action=apply hunk=%d "
+         "old_start=%d new_start=%d reverse=%d timeout_ms=%d source=%s\n",
+         id, local, h->vc.apply_old_start, h->vc.apply_new_start, reverse,
+         h->vc.timeout_ms > 0 ? h->vc.timeout_ms : HOST_VC_DEFAULT_TIMEOUT_MS,
+         src);
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
@@ -1709,9 +1959,8 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
         host_vc_draw_line(h, b, text, kind, "", (double)(x0 + 6 * s),
                           baseline, x0, content_y0, x1, content_bottom, pal,
                           row_y, row_h,
-                          h->vc.hunk_index >= 0 &&
-                              h->vc.hunk_index < r->n_hunks &&
-                              i == r->hunks[h->vc.hunk_index].line);
+                          h->vc.cursor_line >= 0 &&
+                              i == h->vc.cursor_line);
       }
       else if (strcmp(r->action, "status") == 0) {
         if (r->n_files <= 0) {
@@ -2256,9 +2505,12 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
     hunk = host_vc_hunk_at_line(h, line);
     if (hunk >= 0) {
       h->vc.hunk_index = hunk;
+      if (line >= 0 && line < h->vc.result.n_lines)
+        h->vc.cursor_line = line;
       printf("info vc_pointer action=select source=%s region=body "
-             "hunk_index=%d hunk_count=%d line=%d\n",
-             src, hunk, h->vc.result.n_hunks, h->vc.scroll_top);
+             "hunk_index=%d hunk_count=%d line=%d cursor_line=%d\n",
+             src, hunk, h->vc.result.n_hunks, h->vc.scroll_top,
+             h->vc.cursor_line);
       fflush(stdout);
       host_vc_note_dirty(h);
       return 1;
@@ -2331,18 +2583,27 @@ int host_vc_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
-      strcmp(seq, "o") == 0 || strcmp(seq, "e") == 0 ||
-      strcmp(seq, "=") == 0) {
+      strcmp(seq, "e") == 0 || strcmp(seq, "=") == 0 ||
+      strcmp(seq, "o") == 0) {
+    int other = strcmp(seq, "o") == 0;
+
     if (host_vc_is_log_result(h)) {
       (void)host_vc_open_selected_commit(h, 0, 0, "key");
     }
-    else if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
-             strcmp(seq, "o") == 0) {
-      (void)host_vc_open_source(h, 0, 0, "key");
-    }
-    else {
+    else if (strcmp(seq, "=") == 0) {
       host_key_empty(h, seq, "key");
     }
+    else {
+      (void)host_vc_open_source(h, 0, 0, other, "key");
+    }
+    return 1;
+  }
+  if (strcmp(seq, "a") == 0) {
+    if (h->vc.have_result && h->vc.result.ok &&
+        host_vc_is_patch_result(&h->vc.result))
+      (void)host_vc_apply_hunk(h, 0, "key");
+    else
+      host_key_empty(h, seq, "key");
     return 1;
   }
   if (strcmp(seq, "<") == 0 || strcmp(seq, ">") == 0) {
@@ -2369,12 +2630,20 @@ int host_vc_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
       strcmp(seq, "j") == 0) {
-    host_vc_scroll_to(h, h->vc.scroll_top + 1, "line-down", 1, "key");
+    if (h->vc.have_result && h->vc.result.ok &&
+        host_vc_is_patch_result(&h->vc.result) && h->vc.result.n_lines > 0)
+      (void)host_vc_cursor_move(h, 1, "key");
+    else
+      host_vc_scroll_to(h, h->vc.scroll_top + 1, "line-down", 1, "key");
     return 1;
   }
   if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
       strcmp(seq, "k") == 0) {
-    host_vc_scroll_to(h, h->vc.scroll_top - 1, "line-up", -1, "key");
+    if (h->vc.have_result && h->vc.result.ok &&
+        host_vc_is_patch_result(&h->vc.result) && h->vc.result.n_lines > 0)
+      (void)host_vc_cursor_move(h, -1, "key");
+    else
+      host_vc_scroll_to(h, h->vc.scroll_top - 1, "line-up", -1, "key");
     return 1;
   }
   if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
@@ -2386,18 +2655,40 @@ int host_vc_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "L") == 0) {
+    if (host_vc_is_log_result(h) && host_vc_log_is_one_line(h, &h->vc.result)) {
+      (void)host_vc_request_log(h, "full", h->vc.search, h->vc.range,
+                                h->vc.limit, "key");
+      return 1;
+    }
     if (host_vc_is_log_result(h)) {
-      int limit = h->vc.result.limit;
-
-      (void)host_vc_request_log(h, "full", h->vc.search, h->vc.range, limit,
-                                "key");
+      (void)host_vc_refresh(h, "key");
       return 1;
     }
     host_key_empty(h, seq, "key");
     return 1;
   }
-  if (strcmp(seq, "g") == 0 ||
-      (strcmp(seq, "l") == 0 && host_vc_is_log_result(h))) {
+  if (strcmp(seq, "l") == 0) {
+    if (host_vc_is_log_result(h)) {
+      if (host_vc_log_is_one_line(h, &h->vc.result)) {
+        (void)host_vc_refresh(h, "key");
+      }
+      else {
+        (void)host_vc_request_log(h, "one-line", h->vc.search, h->vc.range,
+                                  h->vc.limit, "key");
+      }
+      return 1;
+    }
+    host_key_empty(h, seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    if (h->vc.have_result && h->vc.result.ok &&
+        host_vc_is_patch_result(&h->vc.result)) {
+      printf("info vc_equal_key action=worktree source=key\n");
+      fflush(stdout);
+      (void)host_vc_request_equal(h, 0, "key");
+      return 1;
+    }
     (void)host_vc_refresh(h, "key");
     return 1;
   }

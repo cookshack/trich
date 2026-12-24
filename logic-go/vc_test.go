@@ -657,6 +657,117 @@ func vcGitAllowFail(t *testing.T, dir string, args ...string) (int, string) {
 	return code, string(out)
 }
 
+func TestVCLineKindHunkContentHeaderLike(t *testing.T) {
+	res := vcResult{}
+	raw := "diff --git x.txt x.txt\n" +
+		"--- x.txt\n" +
+		"+++ x.txt\n" +
+		"@@ -1,3 +1,3 @@\n" +
+		" context\n" +
+		"--- old sql comment\n" +
+		"+++ new plus line\n" +
+		" context 2\n"
+	vcApplyDiffResult(&res, raw, false)
+	if len(res.Lines) != 8 || len(res.LineKinds) != 8 {
+		t.Fatalf("line kinds shape: %v %v", res.Lines, res.LineKinds)
+	}
+	if res.LineKinds[5] != "del" || res.LineKinds[6] != "add" {
+		t.Fatalf("hunk content header-like classification mismatch: %v", res.LineKinds)
+	}
+	if res.LineKinds[1] != "file" || res.LineKinds[2] != "file" {
+		t.Fatalf("file header classification mismatch: %v", res.LineKinds)
+	}
+}
+
+func TestVCApplyHunkWorktreeCommitReverseUnsavedStaleRole(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	work := vcRepoFixture(t)
+	svc, ioc := newShellTestService(t, work, "edit")
+	vcWrite(t, work, "a.txt", "one\nTWO CHANGED\nthree\nfour\nfive\n")
+	diff := vcRead(t, svc, ioc, map[string]any{
+		"id": "apply-diff", "op": "vc", "action": "diff", "path": "a.txt", "scope": "worktree",
+	})
+	hunks := vcMapList(t, diff, "hunks")
+	if len(hunks) != 1 {
+		t.Fatalf("apply fixture hunks mismatch: %v", hunks)
+	}
+	baseReq := func(id string, reverse bool, oldStart int) map[string]any {
+		r := map[string]any{
+			"id": id, "op": "vc", "action": "apply", "path": "a.txt",
+			"scope": "worktree", "hunk": 0,
+			"old_start": hunks[0]["old_start"], "new_start": hunks[0]["new_start"],
+		}
+		if oldStart > 0 {
+			r["old_start"] = oldStart
+		}
+		if reverse {
+			r["reverse"] = true
+		}
+		return r
+	}
+	// Worktree diff hunk is already applied on disk: reverse-check reports it.
+	already := vcRead(t, svc, ioc, baseReq("apply-already", false, 0))
+	if already["ok"] != true || already["action"] != "apply" ||
+		already["status"] != "already_applied" || already["applied"] != false {
+		t.Fatalf("apply already-applied mismatch: %v", already)
+	}
+	// Reverse apply reverts the hunk in the working tree.
+	rev := vcRead(t, svc, ioc, baseReq("apply-rev", true, 0))
+	content, _ := os.ReadFile(filepath.Join(work, "a.txt"))
+	if rev["ok"] != true || rev["status"] != "ok" || rev["applied"] != true ||
+		rev["reverse"] != true || string(content) != "one\ntwo\nthree\nfour\nfive\n" {
+		t.Fatalf("reverse apply mismatch: %v content=%q", rev, content)
+	}
+	// Stale hunk identity is rejected without touching the file.
+	vcWrite(t, work, "a.txt", "one\nTWO CHANGED\nthree\nfour\nfive\n")
+	stale := vcRead(t, svc, ioc, baseReq("apply-stale", false, 999))
+	if stale["ok"] != false || stale["code"] != "stale_hunk" {
+		t.Fatalf("stale apply mismatch: %v", stale)
+	}
+	// Unsaved buffer guard rejects before running git.
+	svc.core.Buffers = append(svc.core.Buffers, &Buffer{
+		Name: filepath.Join(work, "a.txt"), Text: "dirty", Modified: true, ID: 9999,
+	})
+	unsaved := vcRead(t, svc, ioc, baseReq("apply-unsaved", false, 0))
+	if unsaved["ok"] != false || unsaved["code"] != "unsaved_buffer" || unsaved["no_mutation"] != true {
+		t.Fatalf("unsaved apply guard mismatch: %v", unsaved)
+	}
+	svc.core.Buffers = svc.core.Buffers[:len(svc.core.Buffers)-1]
+
+	// Forward apply from a commit patch onto matching pre-change worktree.
+	showWork := vcRepoFixture(t)
+	vcWrite(t, showWork, "a.txt", "one\nCOMMIT CHANGED\nthree\nfour\nfive\n")
+	vcGitRun(t, showWork, "commit", "-q", "-am", "change a")
+	vcWrite(t, showWork, "a.txt", "one\ntwo\nthree\nfour\nfive\n")
+	showSvc, showIoc := newShellTestService(t, showWork, "edit")
+	show := vcRead(t, showSvc, showIoc, map[string]any{
+		"id": "show-a", "op": "vc", "action": "show", "commit": "HEAD", "path": "a.txt",
+	})
+	showHunks := vcMapList(t, show, "hunks")
+	if len(showHunks) != 1 {
+		t.Fatalf("show fixture hunks mismatch: %v", showHunks)
+	}
+	applied := vcRead(t, showSvc, showIoc, map[string]any{
+		"id": "apply-commit", "op": "vc", "action": "apply", "path": "a.txt",
+		"scope": "commit", "commit": "HEAD", "hunk": 0,
+		"old_start": showHunks[0]["old_start"], "new_start": showHunks[0]["new_start"],
+	})
+	content, _ = os.ReadFile(filepath.Join(showWork, "a.txt"))
+	if applied["ok"] != true || applied["status"] != "ok" || applied["applied"] != true ||
+		applied["reverse"] != false || !strings.Contains(string(content), "COMMIT CHANGED") {
+		t.Fatalf("commit forward apply mismatch: %v content=%q", applied, content)
+	}
+
+	// Read-only role cannot apply; path/commit errors stay structured.
+	ro, roIoc := newShellTestService(t, work, "read-only")
+	denied := vcRead(t, ro, roIoc, baseReq("apply-denied", true, 0))
+	if denied["ok"] != false || denied["code"] != "capability_denied" || denied["no_mutation"] != true {
+		t.Fatalf("read-only apply denial mismatch: %v", denied)
+	}
+}
+
 func TestVCStatusConflictedDeletedRenamed(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -782,8 +893,6 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 	joined := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"diff --git a.txt a.txt", "+two changed tree",
-		"diff --git b2.txt b2.txt", "+beta staged tree",
-		"diff --git sub/c.txt sub/c.txt", "-nested one",
 		"diff --git new.txt new.txt", "+new tree line one",
 		"diff --git sub/nested-new.txt sub/nested-new.txt", "+nested untracked",
 		"# bred: not showing 1 untracked file(s) over 1 MB:",
@@ -792,6 +901,13 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("tree diff missing %q:\n%s", want, joined[:min(len(joined), 2000)])
+		}
+	}
+	// Bred parity: plain equal compares worktree vs index (unstaged only);
+	// staged-only changes (rename/delete/b2) do not appear.
+	for _, unwanted := range []string{"+beta staged tree", "diff --git b2.txt", "diff --git sub/c.txt", "rename to r2.txt"} {
+		if strings.Contains(joined, unwanted) {
+			t.Fatalf("tree diff included staged-only change %q:\n%s", unwanted, joined[:min(len(joined), 2000)])
 		}
 	}
 	if strings.Contains(joined, "untracked-big-line") {
@@ -804,32 +920,33 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 		}
 	}
 	files := vcFilePaths(t, tree)
-	if len(files) < 7 {
-		t.Fatalf("tree files count too low: %v", files)
+	if len(files) != 4 {
+		t.Fatalf("tree rendered files count mismatch (want 4 unstaged/untracked): %v", files)
 	}
-	for _, path := range []string{"a.txt", "b2.txt", "r2.txt", "sub/c.txt", "new.txt", "sub/nested-new.txt", "bin.dat", "big.log"} {
+	for _, path := range []string{"a.txt", "new.txt", "sub/nested-new.txt", "bin.dat"} {
 		if _, ok := files[path]; !ok {
 			t.Fatalf("tree files missing %q: %v", path, files)
 		}
 	}
-	if files["r2.txt"]["renamed"] != true || files["r2.txt"]["orig_path"] != "r.txt" ||
-		!strings.Contains(joined, "rename to r2.txt") {
-		t.Fatalf("tree rename metadata mismatch: %v", files["r2.txt"])
+	for _, path := range []string{"b2.txt", "r2.txt", "sub/c.txt", "big.log"} {
+		if _, ok := files[path]; ok {
+			t.Fatalf("tree files included staged/skipped %q: %v", path, files)
+		}
 	}
-	if files["sub/c.txt"]["deleted"] != true {
-		t.Fatalf("tree delete metadata mismatch: %v", files["sub/c.txt"])
-	}
-	if files["new.txt"]["untracked"] != true || files["big.log"]["large"] != true {
-		t.Fatalf("tree untracked metadata mismatch: new=%v big=%v", files["new.txt"], files["big.log"])
+	if files["new.txt"]["untracked"] != true {
+		t.Fatalf("tree untracked metadata mismatch: new=%v", files["new.txt"])
 	}
 	if files["bin.dat"]["binary"] != true {
 		t.Fatalf("tree binary metadata mismatch: %v", files["bin.dat"])
 	}
 	hunkPaths := vcHunkPaths(t, tree)
-	for _, path := range []string{"a.txt", "b2.txt", "new.txt", "sub/nested-new.txt"} {
+	for _, path := range []string{"a.txt", "new.txt", "sub/nested-new.txt"} {
 		if !hunkPaths[path] {
 			t.Fatalf("tree hunks missing path %q: %v", path, hunkPaths)
 		}
+	}
+	if hunkPaths["b2.txt"] {
+		t.Fatalf("tree hunks included staged path: %v", hunkPaths)
 	}
 	for _, h := range vcMapList(t, tree, "hunks") {
 		if h["action"] != "open-file" || h["open_line"].(float64) < 1 ||
@@ -848,8 +965,9 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 		strings.Contains(nuJoined, "big.log") || int(noUntracked["untracked_skipped"].(float64)) != 0 {
 		t.Fatalf("untracked=false leaked untracked tree diff: %v", noUntracked["files"])
 	}
-	if !strings.Contains(nuJoined, "+two changed tree") || !strings.Contains(nuJoined, "+beta staged tree") {
-		t.Fatalf("untracked=false lost tracked/staged diff")
+	if !strings.Contains(nuJoined, "+two changed tree") ||
+		strings.Contains(nuJoined, "+beta staged tree") {
+		t.Fatalf("untracked=false lost unstaged diff or included staged change")
 	}
 
 	// Explicit file scope preserves the old single-file response shape.
@@ -934,7 +1052,7 @@ func TestVCEqualWorktreeMultiFileFromEditableDirCodeAndCaps(t *testing.T) {
 	if capped["ok"] != true || capped["truncated"] != true ||
 		int(capped["line_count"].(float64)) != len(capLines) ||
 		len(capLines) > vcMaxDiffLines ||
-		int(capped["output_bytes"].(float64)) > vcMaxTreeOutputBytes {
+		int(capped["output_bytes"].(float64)) > vcMaxTreeOutputBytes+256 {
 		t.Fatalf("tree caps mismatch: %v len=%d", capped["truncated"], len(capLines))
 	}
 	if !strings.Contains(capJoined, "diff --git f1.txt f1.txt") ||

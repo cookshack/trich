@@ -1133,6 +1133,14 @@ typedef struct {
   int timeout_ms;
   int scroll_top;
   int hunk_index;
+  int cursor_line;
+  int apply_pending;
+  int apply_reverse;
+  char apply_source[16];
+  char apply_path[HOST_VC_PATH_CAP];
+  int apply_hunk;
+  int apply_old_start;
+  int apply_new_start;
   /* Equal-mode commit navigation state: worktree (num -1), HEAD~n, or a
    * commit picked from the originating log list walked with < and >. */
   int equal_mode;
@@ -3000,8 +3008,9 @@ int host_vc_open_selected_commit(Host *h, int has_index, int index,
 int host_vc_commit_step(Host *h, int dir, const char *source);
 int host_vc_hunk_move(Host *h, int delta, const char *source);
 int host_vc_hunk_select(Host *h, int index, const char *source);
-int host_vc_open_source(Host *h, int index, int has_index,
+int host_vc_open_source(Host *h, int index, int has_index, int other,
                                const char *source);
+int host_vc_apply_hunk(Host *h, int reverse, const char *source);
 int host_vc_page_rows(const Host *h);
 void host_vc_scroll_to(Host *h, int top, const char *action,
                               int delta, const char *source);

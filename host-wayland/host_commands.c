@@ -7417,9 +7417,9 @@ static HostCmdResult host_cmd_top_close_log(Host *h, const char *arg) {
 }
 
 
-/* Todo 039 VC/Git command handlers: all dispatch to the bounded host VC
- * viewer which sends read-only service vc requests. Mutations are not
- * performed (no commit/revert/push). */
+/* Todo 039 VC/Git command handlers: dispatch to the bounded host VC viewer
+ * which sends read-only service vc requests; only the scoped single-hunk
+ * apply action mutates the worktree (no commit/revert/push/reset). */
 static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
   char path[HOST_VC_PATH_CAP];
@@ -7581,7 +7581,20 @@ static HostCmdResult host_cmd_vc_open(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_open_source(h, 0, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  return host_vc_open_source(h, 0, 0, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_apply(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_vc_active(h)) {
+    host_yell(h, src, "VC: no view");
+    return HOST_CMD_NOOP;
+  }
+  return host_vc_apply_hunk(h, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
 }
 
 static HostCmdResult host_cmd_vc_close(Host *h, const char *arg) {
@@ -8025,6 +8038,8 @@ static const HostCommand host_commands[] = {
     "undo", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "uppercase word", "Uppercase next word or group", "A-u",
     HOST_CTX_SERVICE, host_cmd_edit, "uppercase word", HOST_SURF_EDITABLE },
+  { "vc apply hunk", "Apply selected diff hunk", "a", HOST_CTX_SERVICE,
+    host_cmd_vc_apply, NULL, HOST_SURF_ALL },
   { "vc close", "Close the VC/Git view", "C-x v q", HOST_CTX_SERVICE,
     host_cmd_vc_close, NULL, HOST_SURF_ALL },
   { "vc diff", "Diff current file or buffer against Git", "",

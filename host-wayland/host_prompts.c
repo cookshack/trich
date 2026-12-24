@@ -847,6 +847,8 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Focus Code session for %s?", target);
   else if (strcmp(h->host_prompt_kind, "process-open-log") == 0)
     snprintf(out, cap, "Open instance logs for %s?", target);
+  else if (strcmp(h->host_prompt_kind, "vc-apply-reverse") == 0)
+    snprintf(out, cap, "Looks like hunk is already applied. Reverse it?");
   else
     snprintf(out, cap, "Confirm \"%s\"?", target);
 }
@@ -4754,6 +4756,7 @@ static int host_prompt_is_confirm(const char *kind) {
           strcmp(kind, "save-overwrite") == 0 ||
           strcmp(kind, "revert-buffer") == 0 ||
           strcmp(kind, "close-buffer") == 0 ||
+          strcmp(kind, "vc-apply-reverse") == 0 ||
           host_processes_confirm_kind(kind) ||
           host_quit_kind(kind));
 }
@@ -6180,6 +6183,11 @@ int host_prompt_submit(Host *h) {
   }
   if (strcmp(kind, "vc-log-search") == 0) {
     host_vc_submit_search_prompt(h, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-apply-reverse") == 0) {
+    host_prompt_clear(h, "submit");
+    (void)host_vc_apply_hunk(h, 1, "prompt");
     return 1;
   }
   if (strcmp(kind, "search-query") == 0) {

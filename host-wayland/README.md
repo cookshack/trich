@@ -91,8 +91,10 @@ no new dependencies.
   commit-patch open read-only, `<`/`>` log stepping, `L` full conversion,
   `g`/`l` refresh, PPM dark/light/scale + partial/full redraw parity, and
   no subject/body/search-term/remote/token leaks.
-- `tests/144-vc-equal.sh` — todo 103 `vc equal` parity: whole-tree working
-  diff across modified/staged/untracked/large/binary files (not only the open
+- `tests/144-vc-equal.sh` — todo 103/Bred parity `vc equal`: whole-tree working
+  diff across unstaged/untracked/large/binary files, staged-only excluded,
+  line cursor/goto-source mapping, non-wrapping hunk jumps, `o` split source,
+  `g` worktree rerun, `a` apply hunk with reverse prompt, log `l` conversion (not only the open
   file), per-file hunk path open-source, `<`/`>` HEAD/log commit stepping with
   Start/End-of-log yells and working-tree return, `C-u C-x v =` / `vc equal
   branch` merge-base mode, single-file `vc diff` compatibility, PPM ink/diff
@@ -3361,8 +3363,9 @@ interleaving, PPM/ink, and query/result/token non-leak).
 The native host provides a read-only VC/Git special view backed by the
 bounded async Go service ops `vc`/`vc-cancel` (`logic-go/PROTOCOL.md`). Truth
 is the filesystem/Git worktree via argv-exec `git` (no shell), never Electron
-UI state; mutations are not offered (read-only role rejects mutation actions
-with `capability_denied`, edit/command return structured `unsupported` with
+UI state; read actions are read-only, while the single scoped `apply` hunk
+action is allowed to edit/command roles (read-only rejects with
+`capability_denied`; all other mutations remain structured `unsupported` with
 `no_mutation:true`). Commands `vc equal` (`C-x v =`), `vc equal branch`
 (unbound command; `C-u C-x v =` universal-argument key path), `vc diff`
 (unbound; explicit single-file `path`/`mode`), `vc status` (`C-x v v`),
@@ -3370,7 +3373,8 @@ with `capability_denied`, edit/command return structured `unsupported` with
 compact hash+subject log), `vc log search` (`C-x v S`, full `-S` pickaxe
 prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
 `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
-`vc prev hunk` (`C-x v p`), `vc next commit` (`>`), `vc previous commit`
+`vc prev hunk` (`C-x v p`), `vc apply hunk` (`a` in patch views, scoped
+single-hunk apply/reverse), `vc next commit` (`>`), `vc previous commit`
 (`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
 all service surfaces and work through A-x, script, profile bindings, and
 `C-h k` describe-key. On focused Code the existing exact `C-x v` code-steer
@@ -3379,21 +3383,33 @@ prefix (`C-x v =`, etc.) with normal pending status display; `C-u` is a
 universal-argument pending prefix for `C-u C-x v =`. Opening the VC view is
 pane-local (same special buffer model as Man/Options/Buffers), keeps pane
 focus/split/bury semantics and editor editing keys intact outside the VC
-view; opening a source line or any successful non-preserve service op
-auto-closes it. A persistent service `kind:"builtin"` record (`surface:"vc"`, restore policy `cleared`) is rendered host-side: the first request keeps the source editable focused until the async result resolves the repo/file path, then the record is focused (the vc path/return focus are remembered for refresh/close), split duplicates the same view ID with independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and `Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus the remembered editable target; opening a source line or any successful non-preserve service op auto-closes it.
+view; the VC view is a persistent `kind:"builtin"` record (`surface:"vc"`,
+restore policy `cleared`) that stays around in the buffer ring across source
+opens/bury/focus switches like a normal Trich patch buffer. The first request
+keeps the source editable focused until the async result resolves the
+repo/file path, then the record is focused (the vc path/return focus are
+remembered for refresh/close), split duplicates the same view ID with
+independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and
+`Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus
+the remembered editable target.
 
-`vc equal` (`C-x v =`) diffs the whole repository working tree across all
-modified/staged/deleted/renamed tracked files plus non-ignored untracked
-files, selected from the active buffer/pane's current target (editable file
-parent/repo, Dir listing path, Code worktree, output cwd, markdown source,
-else workspace), not only the focused editable file. It requests
-`action:"diff", scope:"worktree"` and renders multi-file `diff --git` style
-sections/hunks with per-file paths; untracked files over 1 MiB are skipped
-with bounded notes (`# bred: not showing N untracked file(s) over 1 MB`, count
-in `untracked_skipped`), binary files show bounded markers without raw
-blobs, and truncation stops at a complete-file boundary at 2 MiB
-(`max_tree_output_bytes`), 4000 lines, 512 bytes/line, or 512 hunks with a
-visible `(diff truncated)` marker. `C-u C-x v =` / `vc equal branch` requests
+`vc equal` (`C-x v =`) diffs the whole repository working tree, Bred parity:
+unstaged tracked/deleted/renamed changes (worktree vs index via `git diff
+--no-prefix`; staged-only changes stay out of equal, matching `bin/git-eq`)
+plus non-ignored untracked files, selected from the active buffer/pane's
+current target (editable file parent/repo, Dir listing path, Code worktree,
+output cwd, markdown source, else workspace), not only the focused editable
+file. It requests `action:"diff", scope:"worktree"` and renders multi-file
+`diff --git` style sections/hunks with per-file paths; untracked files over
+1 MiB are skipped with bounded notes (`# bred: not showing N untracked
+file(s) over 1 MB`, count in `untracked_skipped`) and are not rendered file
+entries; `files[]`/`file_count` cover only rendered diff files; binary files
+show bounded markers without raw blobs; hunk content lines beginning `--`/`++`
+stay del/add (only pre-hunk block headers are file rows); and truncation stops
+at a complete-file boundary at 2 MiB (`max_tree_output_bytes`), 4000 lines,
+512 bytes/line, or 512 hunks with the visible `diff --git a/(diff truncated)
+b/(diff truncated)` + `# bred: diff truncated at 2 MB ...` marker/note
+appended like `bin/diff-cap`. `C-u C-x v =` / `vc equal branch` requests
 `scope:"branch"`: working tree vs `merge-base origin/main HEAD` (tracked
 multi-file bounded diff; fallback index with `base:"index"` when no merge
 base). `vc diff` keeps the explicit single-file/subtree `path`/`mode`
@@ -3423,7 +3439,20 @@ containment), surfacing structured
 clean human-readable status (`VC: not a git repository`, etc.) with no raw
 stderr/path leak.
 
-Equal-mode commit navigation matches Electron Bred: `<` (`vc previous commit`)
+Patch views add a diff-line cursor (`Down`/`Up`/`j`/`k`/`C-n`/`C-p`, click),
+line-scoped `Enter`/`e` goto-source using Bred's new-file line mapping over
+the cursor position inside the hunk (removed lines map to the next new line;
+hunk header opens `new_start`; `vc open <n>` uses that hunk's `open_line`),
+non-wrapping `n`/`p` hunk jumps with structured boundary no-ops, `o` = goto
+source in the other pane/split (`open_in:"split"`), `g` in any patch view =
+rerun `vc equal` worktree diff, and `a` = apply selected hunk: edit/command
+roles POST scoped `vc apply`; if the reverse-check detects the hunk already
+applied a y/n prompt (`Looks like hunk is already applied. Reverse it?`,
+`kind=vc-apply-reverse`) offers reverse apply; unsaved target buffer is
+rejected with `Please save first`; success yells `Applied hunk`/`Reversed
+hunk` and refreshes the VC view. Log key `l` converts full log to one-line
+(preserving search/range/limit), `L` converts one-line to full or refreshes
+full. Equal-mode commit navigation matches Electron Bred: `<` (`vc previous commit`)
 shows the previous/older commit patch and `>` (`vc next commit`) shows the
 next/newer commit, walking `HEAD~n` from the working-tree diff or the
 originating log commit list (selected from the log view with `Enter`/`o`,

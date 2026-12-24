@@ -420,13 +420,13 @@ try {
   const treeRaw = JSON.stringify(r)
   check(r.ok === true && r.action === 'diff' && r.scope === 'worktree' &&
         r.truncated === false && r.untracked_skipped === 1 &&
-        Array.isArray(r.files) && r.file_count >= 4 &&
+        Array.isArray(r.files) && r.file_count === 2 &&
         r.files.some(f => f.path === 'a.txt' && f.state === 'unstaged') &&
-        r.files.some(f => f.path === 'b.txt' && f.state === 'staged') &&
+        !r.files.some(f => f.path === 'b.txt') &&
         r.files.some(f => f.path === 'new.txt' && f.untracked === true) &&
-        r.files.some(f => f.path === 'big.log' && f.large === true) &&
+        !r.files.some(f => f.path === 'big.log') &&
         r.lines.join('\n').includes('+changed tree a') &&
-        r.lines.join('\n').includes('+beta staged tree') &&
+        !r.lines.join('\n').includes('+beta staged tree') &&
         r.lines.join('\n').includes('+new untracked tree') &&
         r.lines.join('\n').includes('not showing 1 untracked file') &&
         !r.lines.join('\n').includes('tree-big-line') &&
@@ -444,8 +444,31 @@ try {
     path: 'a.txt', scope: 'worktree', untracked: false })
   check(r.ok === true && r.untracked_skipped === 0 &&
         !r.lines.join('\n').includes('new.txt') &&
-        r.lines.join('\n').includes('+beta staged tree'),
+        !r.lines.join('\n').includes('+beta staged tree'),
         'untracked=false equal mismatch')
+  // Apply hunk (todo Bred parity): worktree hunk is already on disk, so plain
+  // apply reports already_applied; reverse apply reverts it in the worktree.
+  r = await treeSvc.request({ id: 'apply-diff-a', op: 'vc', action: 'diff',
+    path: 'a.txt', scope: 'worktree' })
+  const applyHunks = (r.hunks || []).filter(h => h.path === 'a.txt')
+  check(r.ok === true && applyHunks.length === 1,
+        'apply fixture hunk missing: ' + JSON.stringify(r).slice(0, 300))
+  r = await treeSvc.request({ id: 'apply-already', op: 'vc', action: 'apply',
+    path: 'a.txt', scope: 'worktree', hunk: 0,
+    old_start: applyHunks[0].old_start, new_start: applyHunks[0].new_start })
+  check(r.ok === true && r.action === 'apply' && r.status === 'already_applied' &&
+        r.applied === false, 'already applied mismatch: ' + JSON.stringify(r).slice(0, 300))
+  r = await treeSvc.request({ id: 'apply-rev', op: 'vc', action: 'apply',
+    path: 'a.txt', scope: 'worktree', hunk: 0, reverse: true,
+    old_start: applyHunks[0].old_start, new_start: applyHunks[0].new_start })
+  check(r.ok === true && r.action === 'apply' && r.status === 'ok' &&
+        r.applied === true && r.reverse === true &&
+        Fs.readFileSync(Path.join(tree, 'a.txt'), 'utf8').includes('original 03'),
+        'reverse apply mismatch: ' + JSON.stringify(r).slice(0, 300))
+  r = await treeSvc.request({ id: 'apply-ro', op: 'vc', action: 'apply',
+    path: 'a.txt', scope: 'worktree', hunk: 0, old_start: 999 })
+  check(r.ok === false && r.code === 'stale_hunk' && r.no_mutation === true,
+        'stale apply mismatch: ' + JSON.stringify(r).slice(0, 300))
   // Dir/other repo active view selection without explicit path: open-dir on
   // another repo and query worktree equal via service default path.
   const repoB = makeRepo('repo-b')
