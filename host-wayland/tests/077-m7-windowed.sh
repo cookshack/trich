@@ -884,8 +884,20 @@ for (const mode of [ 'windowed' ]) {
     }))
       fail('Dir offscreen selection was unexpectedly inside window')
   }
-  if (lines.some(l => l.startsWith('info window_request ') && /op=view-scroll/.test(l)))
-    fail(mode + ' Dir selection sent redundant view-scroll request')
+  const scrollReqs = lines.filter(l => l.startsWith('info window_request ') &&
+    /op=view-scroll/.test(l))
+  if (mode === 'windowed') {
+    // Modeline-aware host ensure-visible scrolls one row past service follow
+    // when the selected Dir row lands on the last service pane row.
+    if (scrollReqs.length !== 2 ||
+        !scrollReqs.some(l => /op=view-scroll .*"y":79$/.test(l)) ||
+        !scrollReqs.some(l => /op=view-scroll .*"y":100$/.test(l)))
+      fail(mode + ' Dir selection modeline-aware view-scroll requests mismatch: ' +
+        JSON.stringify(scrollReqs))
+  } else if (scrollReqs.length) {
+    fail(mode + ' Dir selection sent unexpected view-scroll request: ' +
+      JSON.stringify(scrollReqs))
+  }
   const markReq = lines.filter(l => l.startsWith('info window_request ') &&
     /op=dir .*fields="action":"mark","view":"view-[0-9]*"$/.test(l))
   if (markReq.length < 1)
