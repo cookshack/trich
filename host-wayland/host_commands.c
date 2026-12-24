@@ -844,6 +844,10 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "count region";
     else if (strcmp(key, "A-j") == 0 || strcmp(key, "M-j") == 0)
       alias = "new line";
+    else if (strcmp(surface, "code") == 0 &&
+             (strcmp(key, "Enter") == 0 || strcmp(key, "Return") == 0 ||
+              strcmp(key, "RET") == 0 || strcmp(key, "C-m") == 0))
+      alias = "code prompt";
     else if (strcmp(key, "C-m") == 0)
       alias = "new line and indent";
     else if (strcmp(key, "C-x C-d") == 0)
@@ -2677,6 +2681,101 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
 }
 
 
+/* Activate the focused Code view's selected row action (or offscreen row /
+ * surface open-file fallback). This is the explicit command/slow-path
+ * behavior; plain Enter now opens a fresh Code prompt entry instead. */
+static int host_code_row_activate_action(Host *h,
+                                         const ServiceViewEntry *e) {
+  char fields[1024];
+  char esc[512];
+  const ServiceRow *sr;
+  const char *selid;
+  int idx;
+
+  if (!h || !e)
+    return 0;
+  sr = host_code_selected_row(e);
+  selid = host_code_selected_row_id(e);
+  idx = host_code_row_selected_index(e);
+  if (!selid && sr && sr->id && sr->id[0])
+    selid = sr->id;
+  if (sr && sr->n_actions > 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"activate\"");
+    return host_send_window_request(h, "code-row", fields);
+  }
+  if (!sr && idx >= 0) {
+    /* Offscreen selected row: activate via global id/index; the service
+     * resolves the row globally and the host reveals/refetches it. */
+    if (selid && selid[0]) {
+      if (json_escape_string(selid, esc, sizeof(esc)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"activate\",\"row_id\":\"%s\"", esc);
+    }
+    else
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"activate\",\"index\":%d", idx);
+    return host_send_window_request(h, "code-row", fields);
+  }
+  if (e->action_open_path && e->action_open_path[0]) {
+    char recent_path[512];
+    int line = e->action_open_line > 0 ? e->action_open_line : 1;
+    int col = e->action_open_col > 0 ? e->action_open_col : 1;
+
+    /* host_send_window_request pumps a fresh view and frees e, so keep the
+     * path needed for recent-file bookkeeping in a local copy. */
+    snprintf(recent_path, sizeof(recent_path), "%s", e->action_open_path);
+    if (json_escape_string(recent_path, esc, sizeof(esc)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             esc, line, col);
+    if (!host_send_window_request(h, "open-file", fields))
+      return 0;
+    if (service_client_last_ok(h->svc))
+      (void)host_recent_add_path(h, 0, recent_path, "code-row");
+    return 1;
+  }
+  return 0;
+}
+
+/* Plain Enter/Return in a focused Code view opens a fresh Code prompt entry
+ * for the active/selected Code session through the existing editor-backed
+ * `code-prompt` host prompt path (same flow as C-x p / `code prompt`). */
+static int host_code_enter_prompt_action(Host *h, const char *source) {
+  char session[160];
+  char view[96];
+  char esc_s[360];
+  char esc_v[240];
+  const ServiceViewEntry *e;
+  const char *src = source && source[0] ? source : "key";
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active || host_special_on_active_pane(h))
+    return 1;
+  session[0] = '\0';
+  view[0] = '\0';
+  e = host_find_code_entry(h, NULL, session, sizeof(session), view,
+                           sizeof(view));
+  log_escape_text(session, esc_s, sizeof(esc_s));
+  log_escape_text(view, esc_v, sizeof(esc_v));
+  if (!e) {
+    printf("info host_code_prompt action=open kind=code-prompt session=%s "
+           "view=%s source=%s result=no_session no_mutation=1\n",
+           esc_s, esc_v, src);
+    fflush(stdout);
+    host_yell(h, src, "Code: no Code session for prompt");
+    return 1;
+  }
+  printf("info host_code_prompt action=open kind=code-prompt session=%s "
+         "view=%s source=%s result=ok no_mutation=0\n",
+         esc_s, esc_v, src);
+  fflush(stdout);
+  host_prompt_open(h, "code-prompt", session, view, session, "");
+  return 1;
+}
+
 static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   char esc[512];
@@ -2726,52 +2825,9 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     }
     return 1;
   }
-  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
-    const ServiceRow *sr = host_code_selected_row(e);
-    const char *selid = host_code_selected_row_id(e);
-    int idx = host_code_row_selected_index(e);
-
-    if (!selid && sr && sr->id && sr->id[0])
-      selid = sr->id;
-    if (sr && sr->n_actions > 0) {
-      snprintf(fields, sizeof(fields), "\"action\":\"activate\"");
-      return host_send_window_request(h, "code-row", fields);
-    }
-    if (!sr && idx >= 0) {
-      /* Offscreen selected row: activate via global id/index; the service
-       * resolves the row globally and the host reveals/refetches it. */
-      if (selid && selid[0]) {
-        if (json_escape_string(selid, esc, sizeof(esc)) != 0)
-          return 0;
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"activate\",\"row_id\":\"%s\"", esc);
-      }
-      else
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"activate\",\"index\":%d", idx);
-      return host_send_window_request(h, "code-row", fields);
-    }
-    if (e->action_open_path && e->action_open_path[0]) {
-      int line = e->action_open_line > 0 ? e->action_open_line : 1;
-      int col = e->action_open_col > 0 ? e->action_open_col : 1;
-      char recent_path[512];
-
-      /* host_send_window_request pumps a fresh view and frees e, so keep
-       * the path needed for recent-file bookkeeping in a local copy. */
-      snprintf(recent_path, sizeof(recent_path), "%s", e->action_open_path);
-      if (json_escape_string(recent_path, esc, sizeof(esc)) != 0)
-        return 0;
-      snprintf(fields, sizeof(fields),
-               "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
-               esc, line, col);
-      if (!host_send_window_request(h, "open-file", fields))
-        return 0;
-      if (service_client_last_ok(h->svc))
-        (void)host_recent_add_path(h, 0, recent_path, "code-row");
-      return 1;
-    }
-    return 1;
-  }
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0 ||
+      strcmp(tok, "RET") == 0 || strcmp(tok, "C-m") == 0)
+    return host_code_enter_prompt_action(h, "key");
   if (strcmp(tok, "b") == 0 || strcmp(tok, "p") == 0) {
     if (host_code_entry_subagent_lane(e)) {
       printf("info host_code_config action=agent session=%s source=key "
@@ -6951,15 +7007,27 @@ static HostCmdResult host_cmd_code_key(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   if (strcmp(tok, " ") == 0 && host_code_row_selected_index(e) < 0)
     return HOST_CMD_NOOP;
-  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
-    const ServiceRow *sr = host_code_selected_row(e);
-    int sel = host_code_row_selected_index(e);
-
-    if (!(sr && sr->n_actions > 0) && !(sr == NULL && sel >= 0) &&
-        !(e->action_open_path && e->action_open_path[0]))
-      return HOST_CMD_NOOP;
-  }
   return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_code_row_activate(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const ServiceRow *sr;
+  int sel;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  sr = host_code_selected_row(e);
+  sel = host_code_row_selected_index(e);
+  if (!(sr && sr->n_actions > 0) && !(sr == NULL && sel >= 0) &&
+      !(e->action_open_path && e->action_open_path[0]))
+    return HOST_CMD_NOOP;
+  return host_code_row_activate_action(h, e) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
 
@@ -7670,8 +7738,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
   { "code prompt", "Send prompt to Code session", "C-x p", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
-  { "code row activate", "Activate selected Code row", "Enter",
-    HOST_CTX_SERVICE, host_cmd_code_key, "Enter", HOST_SURF_CODE },
+  { "code row activate", "Activate selected Code row", "",
+    HOST_CTX_SERVICE, host_cmd_code_row_activate, NULL, HOST_SURF_CODE },
   { "code row next", "Move Code row cursor down", "]", HOST_CTX_SERVICE,
     host_cmd_code_key, "]", HOST_SURF_CODE },
   { "code row previous", "Move Code row cursor up", "[", HOST_CTX_SERVICE,

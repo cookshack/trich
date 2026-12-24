@@ -179,6 +179,7 @@ open-dir .
 key Enter
 focus ses_main
 key Enter
+key Escape
 key C-j
 key A-j
 key C-x C-f
@@ -246,7 +247,12 @@ one(lines, /^info host_command kind=execute command="new line and indent" source
 one(lines, /^info host_command kind=execute command="new line" source=direct context=service ok=1 result=ok/, 'command run new line')
 one(lines, /^info script_step .* command=text \/ .* active_kind=editable active_title="doc\.js"/, 'slash text on editable')
 one(non, /^info window_request .* op=dir .*"action":"open"/, 'Dir Enter routes to dir open')
-one(non, /^info window_request .* op=open-file .*fields="path":"parser\.go"/, 'Code Enter routes to code-row open')
+one(non, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-[0-9]+ source=key result=ok no_mutation=0$/, 'Code Enter opens code-prompt')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'Code Enter prompt open')
+one(non, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=cancel$/, 'Code Enter prompt Escape cancel')
+const nonLine = non
+if (nonLine.some(l => /^info window_request .* op=open-file .*fields="path":"parser\.go"/.test(l)))
+  fail('Code Enter sent row open-file request')
 one(non, /^info host_key_empty seq="C-j" .*surface=code mode=code reason=no_command/, 'Code C-j stays unbound')
 one(non, /^info host_key_empty seq="A-j" .*surface=code mode=code reason=no_command/, 'Code A-j stays unbound')
 one(non, /^info host_prompt_result kind=open-file action=submit path="crlf\.txt" ok=1 response_ok=1/, 'prompt Enter accepts path')

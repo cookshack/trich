@@ -136,7 +136,7 @@ grep -q '^info window_request .*op=code-session .*fields="action":"create","agen
   grep 'window_request .*op=code-session' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-for pair in 'view-2 ses_created_1' 'view-3 ses_created_2' 'view-4 ses_created_3' 'view-5 ses_created_4'; do
+for pair in 'view-3 ses_created_1' 'view-4 ses_created_2' 'view-5 ses_created_3' 'view-6 ses_created_4'; do
   set -- $pair
   grep -q "^info service_external view=$1 session=$2 parent= lane=main lane_kind=main status=idle .*surface=code-session" "$M6N_DIR/m6n.out" || {
     echo "test: M6N new Code view $1/$2 external log missing" >&2
@@ -144,42 +144,42 @@ for pair in 'view-2 ses_created_1' 'view-3 ses_created_2' 'view-4 ses_created_3'
     exit 1
   }
 done
-grep -q '^info service_layout .*focus=view-2 .*active_view=view-2 active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-3 .*active_view=view-3 active_kind=external-stream active_title="Code: Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N key-created view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-3 .*active_view=view-3 active_kind=external-stream active_title="Code: Script Session Title"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-4 .*active_view=view-4 active_kind=external-stream active_title="Code: Script Session Title"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script-created view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-4 .*active_view=view-4 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-5 .*active_view=view-5 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N default-title view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_layout .*focus=view-5 .*active_view=view-5 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_layout .*focus=view-6 .*active_view=view-6 active_kind=external-stream active_title="Code: New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N empty-prompt default view layout/focus/title missing" >&2
   grep '^info service_layout ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_1 parent= lane=main lane_kind=main .*view=view-2 title="Key Session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_1 parent= lane=main lane_kind=main .*view=view-3 title="Key Session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N key-created domain session/title missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_2 parent= lane=main lane_kind=main .*view=view-3 title="Script Session Title"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_2 parent= lane=main lane_kind=main .*view=view-4 title="Script Session Title"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script-created domain session/title missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_3 parent= lane=main lane_kind=main .*view=view-4 title="New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_3 parent= lane=main lane_kind=main .*view=view-5 title="New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N script default-title domain session missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
 }
-grep -q '^info service_session .*id=ses_created_4 parent= lane=main lane_kind=main .*view=view-5 title="New session"' "$M6N_DIR/m6n.out" || {
+grep -q '^info service_session .*id=ses_created_4 parent= lane=main lane_kind=main .*view=view-6 title="New session"' "$M6N_DIR/m6n.out" || {
   echo "test: M6N prompt default-title domain session missing" >&2
   grep '^info service_session ' "$M6N_DIR/m6n.out" >&2 || true
   exit 1
@@ -243,7 +243,7 @@ prompt(3, /kind=code-new .*text="Key Sessio" event=edit$/)
 prompt(4, /kind=code-new .*text="Key Session" event=edit$/)
 prompt(5, /kind=code-new .*text="Key Session" event=submit$/)
 req(5, /op=code-session .*"action":"create","title":"Key Session","agent":"build"/)
-stepLine(5, /focus=view-2 .*active_kind=external-stream active_title="Code: Key Session"/)
+stepLine(5, /focus=view-3 .*active_kind=external-stream active_title="Code: Key Session"/)
 status(5, /status: Code: Key Session  ses_created_1/)
 prompt(6, /kind=code-new .*text="" event=open$/)
 prompt(7, /kind=code-new .*text="discard-me" event=edit$/)
@@ -251,15 +251,15 @@ prompt(8, /kind=code-new .*text="discard-me" event=cancel$/)
 if (step(8).reqs.some(r => /op=code-session /.test(r)))
   fail('Escape cancel sent a code-session request')
 req(9, /op=code-session .*"action":"create","title":"Script Session Title","agent":"build"/)
-stepLine(9, /focus=view-3 .*active_kind=external-stream active_title="Code: Script Session Title"/)
+stepLine(9, /focus=view-4 .*active_kind=external-stream active_title="Code: Script Session Title"/)
 status(9, /status: Code: Script Session Title  ses_created_2/)
 req(10, /op=code-session .*fields="action":"create","agent":"build"$/)
-stepLine(10, /focus=view-4 .*active_kind=external-stream active_title="Code: New session"/)
+stepLine(10, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
 status(10, /status: Code: New session  ses_created_3/)
 prompt(11, /kind=code-new .*text="" event=open$/)
 prompt(12, /kind=code-new .*text="" event=submit$/)
 req(12, /op=code-session .*fields="action":"create","agent":"build"$/)
-stepLine(12, /focus=view-5 .*active_kind=external-stream active_title="Code: New session"/)
+stepLine(12, /focus=view-6 .*active_kind=external-stream active_title="Code: New session"/)
 status(12, /status: Code: New session  ses_created_4/)
 prompt(13, /kind=code-prompt target=ses_created_4 session=ses_created_4 text="" event=open$/)
 prompt(14, /kind=code-prompt .*text="prompt new session" event=edit$/)
@@ -292,12 +292,12 @@ if cmp -s "$M6N_STEPS/step-04.ppm" "$M6N_STEPS/step-05.ppm"; then
   echo "test: M6N code-new key submit PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-08.ppm" "$M6N_STEPS/step-09.ppm"; then
-  echo "test: M6N code-new script create PPM did not change" >&2
+if cmp -s "$M6N_STEPS/step-12.ppm" "$M6N_STEPS/step-13.ppm"; then
+  echo "test: M6N code-prompt open on new session PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$M6N_STEPS/step-09.ppm" "$M6N_STEPS/step-10.ppm"; then
-  echo "test: M6N code-new second session PPM did not change" >&2
+if cmp -s "$M6N_STEPS/step-13.ppm" "$M6N_STEPS/step-14.ppm"; then
+  echo "test: M6N code-prompt edit on new session PPM did not change" >&2
   exit 1
 fi
 if cmp -s "$M6N_STEPS/step-11.ppm" "$M6N_STEPS/step-12.ppm"; then
@@ -460,37 +460,37 @@ fi
   cat "$M6Q_WORK/cursor.txt" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-0 .*question=form_1 question_title="Choose scope" question_fields=1 question_options=2' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_external view=view-1 .*question=form_1 question_title="Choose scope" question_fields=1 question_options=2' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q service_external additive question field counts missing" >&2
   grep '^info service_external ' "$M6Q_DIR/m6q.out" | head -3 >&2 || true
   exit 1
 }
-grep -q '^info service_question view=view-0 session=ses_q id=form_1 pending=1 title="Choose scope" fields=1$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question view=view-1 session=ses_q id=form_1 pending=1 title="Choose scope" fields=1$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q pending question parse/log missing" >&2
   grep '^info service_question ' "$M6Q_DIR/m6q.out" | head -10 >&2 || true
   exit 1
 }
-grep -q '^info service_question_field view=view-0 id=form_1 index=0 key=scope title="" header="Scope" question="Which files?" description="" custom=0 multiple=0 options=2$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question_field view=view-1 id=form_1 index=0 key=scope title="" header="Scope" question="Which files?" description="" custom=0 multiple=0 options=2$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q question field parse/log mismatch" >&2
   grep '^info service_question_field ' "$M6Q_DIR/m6q.out" | head -10 >&2 || true
   exit 1
 }
-grep -q '^info service_question_option view=view-0 id=form_1 field=scope index=0 value="all" label="All" description="Everything"$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question_option view=view-1 id=form_1 field=scope index=0 value="all" label="All" description="Everything"$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q question option parse/log mismatch" >&2
   grep '^info service_question_option ' "$M6Q_DIR/m6q.out" | head -10 >&2 || true
   exit 1
 }
-grep -q '^info service_question_field view=view-0 id=form_2 index=0 key=Targets title="" header="Targets" question="Which targets?" description="" custom=1 multiple=1 options=2$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question_field view=view-1 id=form_2 index=0 key=Targets title="" header="Targets" question="Which targets?" description="" custom=1 multiple=1 options=2$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q question.v2 multiselect/custom field parse mismatch" >&2
   grep '^info service_question_field .*id=form_2 ' "$M6Q_DIR/m6q.out" >&2 || true
   exit 1
 }
-grep -q '^info service_question_field view=view-0 id=form_2 index=1 key=Note title="" header="Note" question="Add a note?" description="" custom=1 multiple=0 options=0$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question_field view=view-1 id=form_2 index=1 key=Note title="" header="Note" question="Add a note?" description="" custom=1 multiple=0 options=0$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q question.v2 note field parse mismatch" >&2
   grep '^info service_question_field .*id=form_2 ' "$M6Q_DIR/m6q.out" >&2 || true
   exit 1
 }
-grep -q '^info service_question_list view=view-0 session=ses_q count=6 ids=form_1,form_2,form_3,form_4,form_5,form_6$' "$M6Q_DIR/m6q.out" || {
+grep -q '^info service_question_list view=view-1 session=ses_q count=6 ids=form_1,form_2,form_3,form_4,form_5,form_6$' "$M6Q_DIR/m6q.out" || {
   echo "test: M6Q questions list parse/log missing" >&2
   grep '^info service_question_list ' "$M6Q_DIR/m6q.out" | head -5 >&2 || true
   exit 1
@@ -759,6 +759,8 @@ code-row move 2
 code-row select 4
 code-row select part:call_diff:diff:5
 key Enter
+key Escape
+command run code row activate
 scroll 7
 text /*edited*/
 save
@@ -798,9 +800,11 @@ const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
-let pending = { reqs: [], statuses: [], rows: [], cursors: [], rrows: [], responses: [] }
+let pending = { reqs: [], statuses: [], rows: [], cursors: [], rrows: [], responses: [], prompts: [], codePrompts: [] }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_code_prompt ')) pending.codePrompts.push(line)
   else if (line.startsWith('info host_status ')) pending.statuses.push(line)
   else if (line.startsWith('info service_row_cursor ')) pending.cursors.push(line)
   else if (line.startsWith('info service_row ')) pending.rows.push(line)
@@ -810,7 +814,7 @@ for (const line of lines) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { reqs: [], statuses: [], rows: [], cursors: [], rrows: [], responses: [] }
+      pending = { reqs: [], statuses: [], rows: [], cursors: [], rrows: [], responses: [], prompts: [], codePrompts: [] }
     }
   }
 }
@@ -831,12 +835,14 @@ function row(n, re) { one(step(n).rows, re, 'step ' + n + ' service_row') }
 function status(n, re) { one(step(n).statuses, re, 'step ' + n + ' host_status') }
 function req(n, re) { one(step(n).reqs, re, 'step ' + n + ' request') }
 function rrow(n, re) { one(step(n).rrows, re, 'step ' + n + ' response_row') }
-for (let n = 1; n <= 12; n++) {
+function prompt(n, re) { one(step(n).prompts, re, 'step ' + n + ' host_prompt') }
+function codePrompt(n, re) { one(step(n).codePrompts, re, 'step ' + n + ' host_code_prompt') }
+for (let n = 1; n <= 14; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
 status(1, /status: Code: Row actions  ses_main/)
-row(1, /^info service_row view=view-0 session=ses_main row=0 row_id=part:call_diff kind=tool cells=1 actions=1 selected=1 action_op=open-file label="Open parser.go at line 5"/)
+row(1, /^info service_row view=view-1 session=ses_main row=0 row_id=part:call_diff kind=tool cells=1 actions=1 selected=1 action_op=open-file label="Open parser.go at line 5"/)
 req(2, /op=code-row base_seq=\d+ fields="action":"move","delta":1$/)
 rrow(2, /action=move row=1 row_id=part:call_diff:diff:0 row_kind=diff-context/)
 row(2, /row=1 row_id=part:call_diff:diff:0 kind=diff-context cells=1 actions=1 selected=1 action_op=open-file/)
@@ -858,13 +864,24 @@ req(8, /op=code-row base_seq=\d+ fields="action":"select","row_id":"part:call_di
 rrow(8, /action=select row=6 row_id=part:call_diff:diff:5 row_kind=diff-add/)
 row(8, /row=6 row_id=part:call_diff:diff:5 kind=diff-add cells=1 actions=1 selected=1 action_op=open-file label="Open parser.go at line 25"/)
 status(8, /status: Code: Row actions  ses_main/)
-req(9, /op=code-row base_seq=\d+ fields="action":"activate"$/)
-notOne(step(9).reqs, /op=open-file /, 'step 9 Enter used code-row activate not surface fallback')
-rrow(9, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-2 opened_view_id=view-2 point_line=24 point_col=0/)
-if (!/focus=view-2 .*active_kind=editable active_title="parser.go"/.test(step(9).line))
-  fail('step 9 did not open parser.go: ' + step(9).line)
-if (!/active_kind=editable active_title="parser.go"/.test(step(12).line))
-  fail('step 12 save did not stay on parser.go: ' + step(12).line)
+// Plain Enter opens a fresh Code prompt entry without row activation/open-file.
+if (step(9).reqs.length)
+  fail('step 9 Enter prompt entry sent a request: ' + JSON.stringify(step(9).reqs))
+notOne(step(9).reqs, /op=code-row |op=open-file /, 'step 9 Enter prompt entry')
+prompt(9, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/)
+codePrompt(9, /^info host_code_prompt action=open kind=code-prompt session=ses_main view=view-1 source=key result=ok no_mutation=0$/)
+// Escape cancels the Enter-opened prompt with no mutation/request.
+if (step(10).reqs.length)
+  fail('step 10 Escape prompt cancel sent a request: ' + JSON.stringify(step(10).reqs))
+prompt(10, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=cancel$/)
+// Explicit `code row activate` command keeps exact-line diff activation.
+req(11, /op=code-row base_seq=\d+ fields="action":"activate"$/)
+notOne(step(11).reqs, /op=open-file /, 'step 11 command activate used code-row activate not surface fallback')
+rrow(11, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-3 opened_view_id=view-3 point_line=24 point_col=0/)
+if (!/focus=view-3 .*active_kind=editable active_title="parser.go"/.test(step(11).line))
+  fail('step 11 did not open parser.go: ' + step(11).line)
+if (!/active_kind=editable active_title="parser.go"/.test(step(14).line))
+  fail('step 14 save did not stay on parser.go: ' + step(14).line)
 NODE
 grep -q '^info service_response_row id=.* action=activate .*row_action=open-file path="parser.go" line=25 col=1 .*point_line=24 point_col=0' "$M6R_DIR/a.out" || {
   echo "test: M6R diff row activate exact line/col evidence missing" >&2
@@ -880,13 +897,9 @@ grep -q '^info service_response_row id=.* action=activate .*row_action=open-file
   echo "test: M6R diff activate touched wrong line" >&2
   exit 1
 }
-check_ppm_ink "$M6R_STEPS_A/step-01.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-02.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-08.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-09.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-10.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-11.ppm" 800 400 50
-check_ppm_ink "$M6R_STEPS_A/step-12.ppm" 800 400 50
+for f in 01 02 08 09 10 11 12 13 14; do
+  check_ppm_ink "$M6R_STEPS_A/step-$f.ppm" 800 400 50
+done
 check_ppm_ink "$M6R_DIR/m6r-a.ppm" 800 400 50
 if cmp -s "$M6R_STEPS_A/step-01.ppm" "$M6R_STEPS_A/step-02.ppm"; then
   echo "test: M6R row key ] selection highlight PPM did not change" >&2
@@ -897,14 +910,22 @@ if cmp -s "$M6R_STEPS_A/step-07.ppm" "$M6R_STEPS_A/step-08.ppm"; then
   exit 1
 fi
 if cmp -s "$M6R_STEPS_A/step-08.ppm" "$M6R_STEPS_A/step-09.ppm"; then
-  echo "test: M6R diff row activate open PPM did not change" >&2
+  echo "test: M6R Code Enter prompt open PPM did not change" >&2
   exit 1
 fi
 if cmp -s "$M6R_STEPS_A/step-09.ppm" "$M6R_STEPS_A/step-10.ppm"; then
-  echo "test: M6R offscreen edit scroll PPM did not change" >&2
+  echo "test: M6R Code prompt cancel PPM did not change" >&2
   exit 1
 fi
 if cmp -s "$M6R_STEPS_A/step-10.ppm" "$M6R_STEPS_A/step-11.ppm"; then
+  echo "test: M6R diff row activate open PPM did not change" >&2
+  exit 1
+fi
+if cmp -s "$M6R_STEPS_A/step-11.ppm" "$M6R_STEPS_A/step-12.ppm"; then
+  echo "test: M6R offscreen edit scroll PPM did not change" >&2
+  exit 1
+fi
+if cmp -s "$M6R_STEPS_A/step-12.ppm" "$M6R_STEPS_A/step-13.ppm"; then
   echo "test: M6R diff row edit PPM did not change" >&2
   exit 1
 fi
@@ -912,12 +933,12 @@ fi
 cat >"$M6R_DIR/script-b.txt" <<'EOF'
 focus ses_main
 code-row select permission:perm_1
-key Enter
+command run code row activate
 code-row select question:form_1
-key Enter
+command run code row activate
 focus ses_sub
 code-row select part:call_sub_err:tool-error
-key Enter
+command run code row activate
 focus ses_main
 key j
 key k
@@ -1005,29 +1026,29 @@ rrow(2, /session=ses_main action=select row=8 row_id=permission:perm_1 row_kind=
 row(2, /row=8 row_id=permission:perm_1 kind=permission cells=1 actions=3 selected=1 action_op=code-permission label="Allow once"/)
 status(2, /status: Code: Row actions  ses_main/)
 req(3, /op=code-row .*fields="action":"activate"$/)
-notOne(step(3).reqs, /op=code-permission /, 'permission row Enter')
-rrow(3, /session=ses_main action=activate row=8 row_id=permission:perm_1 row_kind=permission row_action=focus .*focus=view-0/)
+notOne(step(3).reqs, /op=code-permission /, 'permission row activate command')
+rrow(3, /session=ses_main action=activate row=8 row_id=permission:perm_1 row_kind=permission row_action=focus .*focus=view-1/)
 status(3, /status: Code: Row actions  ses_main/)
 req(4, /op=code-row .*fields="action":"select","row_id":"question:form_1"$/)
 rrow(4, /session=ses_main action=select row=11 row_id=question:form_1 row_kind=question/)
 row(4, /row=11 row_id=question:form_1 kind=question cells=1 actions=1 selected=1 action_op=code-question label="Skip"/)
 status(4, /status: Code: Row actions  ses_main/)
 req(5, /op=code-row .*fields="action":"activate"$/)
-notOne(step(5).reqs, /op=code-question /, 'question row Enter')
-rrow(5, /session=ses_main action=activate row=11 row_id=question:form_1 row_kind=question row_action=focus .*focus=view-0/)
+notOne(step(5).reqs, /op=code-question /, 'question row activate command')
+rrow(5, /session=ses_main action=activate row=11 row_id=question:form_1 row_kind=question row_action=focus .*focus=view-1/)
 status(5, /status: Code: Row actions  ses_main/)
-if (!/focus=view-1 .*active_kind=external-stream active_title="Subsession: scan tests \(explore agent\)"/.test(step(6).line))
+if (!/focus=view-2 .*active_kind=external-stream active_title="Subsession: scan tests \(explore agent\)"/.test(step(6).line))
   fail('step 6 subagent focus mismatch: ' + step(6).line)
 req(7, /op=code-row .*fields="action":"select","row_id":"part:call_sub_err:tool-error"$/)
 rrow(7, /session=ses_sub action=select row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error/)
 row(7, /row=3 row_id=part:call_sub_err:tool-error kind=tool-error cells=1 actions=1 selected=1 action_op=focus label="Focus session"/)
 status(7, /status: .*scan tests.*  ses_sub/)
 req(8, /op=code-row .*fields="action":"activate"$/)
-rrow(8, /session=ses_sub action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-1/)
-if (!/focus=view-1 .*active_kind=external-stream active_title="Subsession: scan tests \(explore agent\)"/.test(step(8).line))
+rrow(8, /session=ses_sub action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-2/)
+if (!/focus=view-2 .*active_kind=external-stream active_title="Subsession: scan tests \(explore agent\)"/.test(step(8).line))
   fail('step 8 tool-error activate focus mismatch: ' + step(8).line)
-req(10, /op=view-scroll .*fields="pane":"pane-0","dy":1$/)
-req(11, /op=view-scroll .*fields="pane":"pane-0","dy":-1$/)
+req(10, /op=view-scroll .*fields="pane":"pane-1","dy":1$/)
+req(11, /op=view-scroll .*fields="pane":"pane-1","dy":-1$/)
 req(12, /op=code-permission .*"session":"ses_main","request_id":"perm_1","decision":"once"/)
 if (!step(12).cursors.some(l => / selection_row_id=question:form_1 /.test(l)))
   fail('step 12 live permission removal did not preserve selected question row_id: ' +
@@ -1051,10 +1072,10 @@ grep -q '^info host_prompt active=1 kind=question-answer target=form_1 .*text=""
   grep '^info host_prompt ' "$M6R_DIR/b.out" | tail -5 >&2 || true
   exit 1
 }
-grep '^info service_external view=view-0 ' "$M6R_DIR/b.out" | tail -n 1 | \
+grep '^info service_external view=view-1 ' "$M6R_DIR/b.out" | tail -n 1 | \
   grep -q 'permission= prompt_active=1 .*question=form_1 question_title="Choose scope"' || {
   echo "test: M6R quick keys cleared permissions but lost pending question" >&2
-  grep '^info service_external view=view-0 ' "$M6R_DIR/b.out" | tail -2 >&2 || true
+  grep '^info service_external view=view-1 ' "$M6R_DIR/b.out" | tail -2 >&2 || true
   exit 1
 }
 for act in 'key y' 'key a' 'key n' 'key q' 'key Escape'; do
@@ -1227,13 +1248,13 @@ req(1, /op=focus /)
 req(2, /op=code-row .*fields="action":"select","row_id":"status"$/)
 rrow(2, /action=select row=10 row_id=status row_kind=status/)
 status(2, /status: Code: Row actions  ses_main/)
-cursor(3, /view=view-0 .*cursor_row=9 cursor_row_id=status selection_kind=row selection_row=9 selection_row_id=status selection_items=1 selection_item="status" selected=9 rows=10$/)
+cursor(3, /view=view-1 .*cursor_row=9 cursor_row_id=status selection_kind=row selection_row=9 selection_row_id=status selection_items=1 selection_item="status" selected=9 rows=10$/)
 status(3, /status: Code: Row actions  ses_main/)
 status(4, /status: Code: Row actions  ses_main/)
 req(5, /op=code-row .*fields="action":"select","row_id":"question:form_2"$/)
 rrow(5, /action=select row=8 row_id=question:form_2 row_kind=question/)
 status(5, /status: Code: Row actions  ses_main/)
-cursor(6, /view=view-0 .*cursor_row=8 cursor_row_id=status selection_kind=row selection_row=8 selection_row_id=status selection_items=1 selection_item="status" selected=8 rows=9$/)
+cursor(6, /view=view-1 .*cursor_row=8 cursor_row_id=status selection_kind=row selection_row=8 selection_row_id=status selection_items=1 selection_item="status" selected=8 rows=9$/)
 status(6, /status: Code: Row actions  ses_main/)
 status(7, /status: Code: Row actions  ses_main/)
 NODE

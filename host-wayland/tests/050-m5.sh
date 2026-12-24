@@ -90,7 +90,7 @@ code-cancel-question ses_main
 focus ses_sub
 key a
 focus ses_main
-key Enter
+command run code row activate
 focus ses_main
 key C-x C-f
 text m5new.txy
@@ -122,7 +122,7 @@ grep -q '^info service_domain attention=5 sessions=2 permission=3 question=2 too
   cat "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q '^info service_attention index=4 kind=permission id=perm_sub session=ses_sub view=view-1 action=edit row_id=permission:perm_sub title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
+grep -q '^info service_attention index=4 kind=permission id=perm_sub session=ses_sub view=view-2 action=edit row_id=permission:perm_sub title="Task: scan tests (explore agent)"' "$M5_DIR/m5a.out" || {
   echo "test: M5 domain attention subagent entry missing" >&2
   grep '^info service_attention ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
@@ -142,7 +142,7 @@ grep -q 'script_step .*command=key C-x h .*active_title="Code: Fix parser"' "$M5
   grep 'script_step .*command=key C-x h ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-0 .*question=form_1 question_title="Choose scope"' "$M5_DIR/m5a.out" || {
+grep -q '^info service_external view=view-1 .*question=form_1 question_title="Choose scope"' "$M5_DIR/m5a.out" || {
   echo "test: M5 external pending_question parse/log missing" >&2
   grep '^info service_external ' "$M5_DIR/m5a.out" | head -3 >&2 || true
   exit 1
@@ -174,14 +174,14 @@ grep -q 'window_request .*op=code-permission .*"session":"ses_sub","request_id":
   grep 'window_request .*op=code-permission' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q '^info service_action view=view-0 op=open-file path=parser.go line=4' "$M5_DIR/m5a.out" || {
+grep -q '^info service_action view=view-1 op=open-file path=parser.go line=4' "$M5_DIR/m5a.out" || {
   echo "test: M5 diff open-file action missing" >&2
   grep '^info service_action ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=key Enter .*active_kind=editable active_title="parser.go"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 Code quick Enter diff/open-file jump failed" >&2
-  grep 'script_step .*command=key Enter ' "$M5_DIR/m5a.out" >&2 || true
+grep -q 'script_step .*command=command run code row activate .*active_kind=editable active_title="parser.go"' "$M5_DIR/m5a.out" || {
+  echo "test: M5 Code row activate command diff/open-file jump failed" >&2
+  grep 'script_step .*command=command run code row activate ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
 grep -q 'script_step .*active_kind=external-stream active_title="Code: Fix parser"' "$M5_DIR/m5a.out" || {

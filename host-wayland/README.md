@@ -1216,10 +1216,18 @@ M5 host cockpit (M5-T3, pure service client):
   `m` mkdir, `R` rename, `C` copy, `x` delete) no longer collide. The `create file`
   command retains the old `T` file-create prompt (no Dir key). Focused Code:
   `j`/`k`/Down/Up scroll, `[`/`]`
-  previous/next `code-row` move, `Space` select current row, `Enter` activate
-  selected row via `code-row activate` when it has an action (diff row opens
-  exact new-file line/col; permission/question/tool-error focus fallback; else
-  surface open-file fallback), `b`/`p` switch the focused Code session to
+  previous/next `code-row` move, `Space` select current row, `Enter`/`Return`/
+  `C-m` open a fresh Code prompt entry (`code-prompt`, same editor-backed
+  prompt buffer and per-session Code prompt/steer history as `C-x p`/`code
+  prompt`; submits the normal `code-prompt` request to the active/selected
+  Code session, no `code-row activate`/`open-file` on plain Enter; logs
+  `info host_code_prompt action=open kind=code-prompt session=... view=...
+  source=key result=ok|no_session no_mutation=...` with a bounded Yell/no
+  request when no Code session resolves; prompt/overlay/question/y-n precedence
+  keeps Enter on the active prompt), explicit selected-row activation remains
+  available through the `code row activate` command (unbound default),
+  `code-row activate` script/action index, and pointer/action-chip clicks,
+  `b`/`p` switch the focused Code session to
   `build`/`planner` via `code-config action:"agent"` (blocked with structured
   `subagent_lane` no-op on subagent lanes), `y`/`a`/`n` permission
   once/always/reject, `q` opens question-answer prompt (Enter submits
@@ -1246,10 +1254,13 @@ M5 host cockpit (M5-T3, pure service client):
   ops log `action=noop reason=unknown_action no_mutation=1` without sending a
   request. Header/area-tab-bar blank, blank space, and no-row/offscreen clicks are
   consumed with no mutation; the pointer cursor is the hand over Code rows and
-  action chips and default over header/blank. Keyboard Code keys are unchanged.
-  Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
+  action chips and default over header/blank. Keyboard Code row navigation/
+  select/version/question/permission keys are unchanged; plain `Enter` opens
+  the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
   cursor probes, permission/question/open-file/focus/unknown-action and
-  token/path non-leak).
+  token/path non-leak) and `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
+  prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
+  history parity, command row activation, PPM/log/token non-leak).
 
 D19 boundary: this host renders and routes service surfaces but is not the
 oracle for text editing (Electron Bred remains the text-editing oracle) or for
@@ -1640,7 +1651,7 @@ M6-T2 host: `C-x n` opens code-new prompt; script `code-new [title...]`; sends `
 Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, `C-x n`/`new code session`/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist overlay over the active pane with a concise `Mounts (selected/count)  title|mounts` header (no key legend), clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` cancels. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), title, and normal agent/model defaults; clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
 M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agent planner`, `toggle code agent`, chooser `set agent`, and `set code model` (provider -> model -> variant); script `code-config list [agents|models|all]`, `status`, `agent <id>`, `model <provider> <id> [variant] [session <id>|view <id>]` targeting the focused/explicit Code session; bounded agent/model picker overlay with Up/Down/j/k/C-n/C-p/n/p/Page/Home/End, Enter select, Escape/`C-g` cancel, current/selected markers, concise visible header `<label>  (N items)` without key legends, and PPM evidence; additive `host_code_config`/`code_picker`/`service_code_config` logs and Code status `agent=... model=provider/model variant=...` plus conditional `service_external`/`service_session`/`service_switcher_item` fields. Errors (`agent_not_found`, `model_not_found`, `variant_unsupported`, `model_unavailable`, `subagent_lane`, no-session/no-adapter) are structured with no mutation; token/path non-leak covered by `tests/103-code-config.sh` and live key-path coverage in `test-keys.sh`.
 M6-T14 host: focused Code `q` question-answer prompt (single-field plain text/`key=value`, multi-field `key=value;...`, `multiple` comma-list, option token resolves value then label, custom pass-through; malformed leaves prompt open), Escape/`C-g` prompt-cancel plus explicit cancel, script `code-question-answer <session> <form_id> key=value ...` and `code-question-cancel <session> [form_id]`, shared editor-backed prompt editing (todo 087), M6Q headless Weston section.
-M6-T15 host: focused Code `[`/`]` row move, `Space` row select, `Enter` activate selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
+M6-T15/T126 host: focused Code `[`/`]` row move, `Space` row select, `Enter`/`Return`/`C-m` open a fresh Code prompt entry (`code-prompt`, `host_prompt_open`, same flow/history as `C-x p`/`code prompt`; structured `host_code_prompt` log, no Code session -> bounded Yell/no mutation, prompt/overlay/question/y-n precedence), while explicit `code row activate` command/script/action-index activates selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
 M6-T20 host: `C-x j`/`k` cycle Code sessions, `C-x l` session picker overlay (1-based index/exact id/title input, concise `Sessions` header and title/id/agent rows with selection fill and `[active]`, Enter/Escape/`C-g`, cursor editing); script `session next|prev|select <idx|id|title>|picker`; additive `service_switcher`/`switch` logs and M6-T20 headless Weston section/PPM/token checks.
 M6-T21 host: `C-x a` attention overlay/list prompt (0-based index or id/row_id/kind input, concise `Attention` header and kind/title/message/id rows with selection fill, Enter one-shot `attention focus`, Escape/`C-g` cancel, empty/no-match/stale no-op); script `attention-overlay open|list|select|submit|cancel`; additive `service_attention_entry`/overlay focus logs + M6-T21 headless Weston section/PPM/token checks.
 M7-T5 host: Dir/View keymap aligned with Electron Bred (`js/dir.mjs`, `js/dir-ops.mjs`, `js/view-mode.mjs`) and global `C-x C-j` Parent alias while `C-x d`/`C-x C-d` open the open-dir prompt (`open dir` remains an unbound direct workspace-root command); see the Focused Dir list above. Implementation reuses service dir ops: `m`/`u` read listing marks before issuing the toggle-style `dir mark` for the current row, `t` toggles each visible row via `dir mark` (preserving marks outside the current filter/listing), `U` sends `dir clear-marks`, `s n`/`s s`/`s t` send `dir sort` (M7-T10 adds time and repeated-press `toggle:true`), `e`/Enter send `dir open`, `o` sends `dir open` with `open_in:"split"` (or `open-dir` split for a selected dir), and rename/copy/delete/create/mkdir/filter prompts send child-relative paths (service joins them onto the current listing path). Service gaps left unbound/local no-op and documented: single-action unmark/toggle-all/invert marks (host composes current mark/clear-marks), bury/close Dir, and shell/browser/equal/show-in-folder. `m`/`u` operate on the current row without Electron's post-mark cursor advance. Headless Weston M7-T5 section covers every implemented key/chord, prompt ops, marks m/u/U/t, old invented-key no-collision, Space/Backspace scroll, C-x C-j editable-parent reveal + Code/Dir root, C-x d open-dir prompt/cancel with no direct request, PPM/token checks.
@@ -2321,8 +2332,9 @@ them through `service_client_server_view_schema()`,
   keeps relative `dy` and does not snap back. Reveals log
   `info service_reveal kind=cursor|dir|code pane=... view=...`.
 - Code/Dir offscreen paths use global metadata rather than the window subset:
-  Code selection/Enter/Space/activate use global `selection_row` /
-  `row_cursor_row` / row id and refetch after moving; Dir selection prefers
+  Code selection/Space/row activation use global `selection_row` /
+  `row_cursor_row` / row id and refetch after moving (plain Enter opens the
+  Code prompt entry for the active session independent of row visibility); Dir selection prefers
   `listing.selection`, toggle-marks filters to pane viewport rows and snapshots
   names before sending per-row `dir mark` requests, and offscreen
   select/mark/reveal/open work from metadata. Legacy behavior is unchanged.
@@ -2431,8 +2443,8 @@ long-line clip/save/PPM, invalid UTF-8/NUL/control sanitization and byte-exact
 save, pointer click with exact tab/UTF-8/wide/combining cells (local mapping +
 `view-point` fallback), cursor follow/no-snap,
 10 MiB/200k bounded payload/RSS vs legacy 1 MiB, Dir viewport mark toggle and
-offscreen selection/mark/reveal/open, Code offscreen selection/Space/Enter/
-diff-open, multi-pane independent windows/inactive metadata/budget
+offscreen selection/mark/reveal/open, Code offscreen selection/Space/row-
+activate/diff-open, Enter Code prompt entry, multi-pane independent windows/inactive metadata/budget
 truncation/`view-range` gap fill, additive logs and token non-leak.
 
 ## M7-T18 — tree-sitter host integration (host_bridge + libtrich_syntax.a)

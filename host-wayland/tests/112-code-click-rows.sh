@@ -123,6 +123,7 @@ const write = (name, lines) => fs.writeFileSync(Path.join(dir, name), lines.join
 write('script-a.txt', [
   'focus ses_main',
   'click-at ' + f(headerX) + ' ' + f(headerY),
+  'focus ses_main',
   'click active ' + blankRow + ' 1',
   'click-at ' + f(xAt(1)) + ' ' + f(yAt(blankRow)),
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(0)),
@@ -194,48 +195,49 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 12; n++) {
+for (let n = 1; n <= 13; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
 // Area tab-bar/blank/no-row clicks are consumed with no code-row request/mutation.
 none(step(2).reqs, /op=code-row /, 'step 2')
 if (step(2).pointers.length) fail('step 2 area-tab-bar click reached code pointer: ' + JSON.stringify(step(2).pointers))
-for (const n of [ 3, 4 ]) {
+if (step(3).pointers.length) fail('step 3 focus restore reached code pointer: ' + JSON.stringify(step(3).pointers))
+for (const n of [ 4, 5 ]) {
   none(step(n).reqs, /op=code-row /, 'step ' + n)
-  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-0 pane=pane-0 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row) no_mutation=1$/, 'step ' + n)
+  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-1 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row) no_mutation=1$/, 'step ' + n)
 }
-// Cursor probe: hand over code rows, default over header/blank.
-one(step(5).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 5')
-one(step(6).cursors, /^info host_cursor kind=default .* source=probe /, 'step 6')
-one(step(7).cursors, /^info host_cursor kind=default .* source=probe /, 'step 7')
-one(step(9).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 9')
+// Cursor probe: hand over code rows and clickable tab-strip/rows, default over blank.
+one(step(6).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 6')
+one(step(7).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 7')
+one(step(8).cursors, /^info host_cursor kind=default .* source=probe /, 'step 8')
+one(step(10).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 10')
 // Single click selects by row_id with source=pointer, moving the highlight.
-one(step(8).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:5"$/, 'step 8')
-one(step(8).pointers, /^info code_pointer action=select source=pointer view=view-0 pane=pane-0 row=6 row_id="part:call_diff:diff:5" click=1 /, 'step 8')
-one(step(8).rrows, /action=select row=6 row_id=part:call_diff:diff:5 row_kind=diff-add/, 'step 8')
-one(step(8).rows, /row=6 row_id=part:call_diff:diff:5 kind=diff-add .*selected=1/, 'step 8')
-one(step(10).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_1"$/, 'step 10')
-one(step(10).pointers, /^info code_pointer action=select source=pointer .* row=8 row_id="permission:perm_1" /, 'step 10')
-one(step(10).rrows, /action=select row=8 row_id=permission:perm_1 row_kind=permission/, 'step 10')
+one(step(9).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:5"$/, 'step 9')
+one(step(9).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-1 row=6 row_id="part:call_diff:diff:5" click=1 /, 'step 9')
+one(step(9).rrows, /action=select row=6 row_id=part:call_diff:diff:5 row_kind=diff-add/, 'step 9')
+one(step(9).rows, /row=6 row_id=part:call_diff:diff:5 kind=diff-add .*selected=1/, 'step 9')
+one(step(11).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_1"$/, 'step 11')
+one(step(11).pointers, /^info code_pointer action=select source=pointer .* row=8 row_id="permission:perm_1" /, 'step 11')
+one(step(11).rrows, /action=select row=8 row_id=permission:perm_1 row_kind=permission/, 'step 11')
 // Keyboard row navigation remains unchanged after pointer selection.
-one(step(11).reqs, /op=code-row .*fields="action":"move","delta":1$/, 'step 11')
-one(step(11).rrows, /action=move row=9 row_id=permission:perm_2 row_kind=permission/, 'step 11')
-one(step(12).reqs, /op=code-row .*fields="action":"move","delta":-1$/, 'step 12')
-one(step(12).rrows, /action=move row=8 row_id=permission:perm_1 row_kind=permission/, 'step 12')
+one(step(12).reqs, /op=code-row .*fields="action":"move","delta":1$/, 'step 12')
+one(step(12).rrows, /action=move row=9 row_id=permission:perm_2 row_kind=permission/, 'step 12')
+one(step(13).reqs, /op=code-row .*fields="action":"move","delta":-1$/, 'step 13')
+one(step(13).rrows, /action=move row=8 row_id=permission:perm_1 row_kind=permission/, 'step 13')
 NODE
-for f in 01 02 08 10 11 12; do
+for f in 01 02 09 11 12 13; do
   check_ppm_ink "$C112_DIR/a-steps/step-$f.ppm" 800 400 50
 done
-if cmp -s "$C112_DIR/a-steps/step-07.ppm" "$C112_DIR/a-steps/step-08.ppm"; then
+if cmp -s "$C112_DIR/a-steps/step-08.ppm" "$C112_DIR/a-steps/step-09.ppm"; then
   echo "test: codeclick A row select PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$C112_DIR/a-steps/step-09.ppm" "$C112_DIR/a-steps/step-10.ppm"; then
+if cmp -s "$C112_DIR/a-steps/step-10.ppm" "$C112_DIR/a-steps/step-11.ppm"; then
   echo "test: codeclick A second row select PPM did not change" >&2
   exit 1
 fi
-if cmp -s "$C112_DIR/a-steps/step-10.ppm" "$C112_DIR/a-steps/step-11.ppm"; then
+if cmp -s "$C112_DIR/a-steps/step-11.ppm" "$C112_DIR/a-steps/step-12.ppm"; then
   echo "test: codeclick A pointer-to-keyboard selection PPM did not change" >&2
   exit 1
 fi
@@ -301,7 +303,7 @@ one(step(10).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_d
 one(step(11).reqs, /op=code-row .*fields="action":"select","row_id":"question:form_2"$/, 'step 11')
 one(step(12).reqs, /op=code-row .*fields="action":"activate"$/, 'step 12')
 none(step(12).reqs, /op=code-question /, 'step 12')
-one(step(12).rrows, /session=ses_main action=activate row=8 row_id=question:form_2 row_kind=question row_action=focus .*focus=view-0/, 'step 12')
+one(step(12).rrows, /session=ses_main action=activate row=8 row_id=question:form_2 row_kind=question row_action=focus .*focus=view-1/, 'step 12')
 NODE
 for f in 01 02 03 05 07 09 11 12; do
   check_ppm_ink "$C112_DIR/b-steps/step-$f.ppm" 800 400 50
@@ -360,8 +362,8 @@ one(step(2).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_di
 one(step(2).reqs, /op=code-row .*fields="action":"activate"$/, 'step 2')
 if (count(step(2).rrows, /action=activate /) !== 1)
   fail('step 2 double-click activated more than once: ' + JSON.stringify(step(2).rrows))
-one(step(2).rrows, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-2 opened_view_id=view-2 point_line=24 point_col=0/, 'step 2')
-if (!/focus=view-2 .*active_kind=editable active_title="parser.go"/.test(step(2).line))
+one(step(2).rrows, /action=activate row=6 row_id=part:call_diff:diff:5 row_kind=diff-add row_action=open-file path="parser.go" line=25 col=1 focus=view-3 opened_view_id=view-3 point_line=24 point_col=0/, 'step 2')
+if (!/focus=view-3 .*active_kind=editable active_title="parser.go"/.test(step(2).line))
   fail('step 2 did not focus parser.go: ' + step(2).line)
 // Subagent tool-error row: double-click selected row activates focus once, and
 // the second click of the double-click is consumed as a no-op.
@@ -371,14 +373,14 @@ if (count(step(5).reqs, /op=code-row /) !== 1)
 one(step(5).reqs, /op=code-row .*fields="action":"activate"$/, 'step 5')
 if (count(step(5).rrows, /action=activate /) !== 1)
   fail('step 5 double-click on selected row activated more than once: ' + JSON.stringify(step(5).rrows))
-one(step(5).rrows, /action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-1/, 'step 5')
+one(step(5).rrows, /action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-2/, 'step 5')
 one(step(5).pointers, /^info code_pointer action=noop source=pointer .* reason=double_click_consumed no_mutation=1$/, 'step 5')
 none(step(5).reqs, /op=code-permission |op=code-question |op=open-file /, 'step 5')
 // Clicking the rendered Focus session chip activates action_index 0 via
 // code-row activate, using the same focus path.
 one(step(6).pointers, /^info code_pointer action=activate source=pointer .* row=3 row_id="part:call_sub_err:tool-error" .* action_index=0 op="focus" /, 'step 6')
 one(step(6).reqs, /op=code-row .*fields="action":"activate","row_id":"part:call_sub_err:tool-error","action_index":0$/, 'step 6')
-one(step(6).rrows, /action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-1/, 'step 6')
+one(step(6).rrows, /action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-2/, 'step 6')
 NODE
 for f in 01 02 03 04 05 06; do
   check_ppm_ink "$C112_DIR/c-steps/step-$f.ppm" 800 400 50
@@ -427,7 +429,7 @@ for (let n = 1; n <= 3; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 one(step(2).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:4"$/, 'step 2')
-one(step(2).pointers, /^info code_pointer action=select source=pointer .* row=5 row_id="part:call_diff:diff:4" /, 'step 2')
+one(step(2).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-1 row=5 row_id="part:call_diff:diff:4" /, 'step 2')
 one(step(2).rrows, /action=select row=5 row_id=part:call_diff:diff:4 row_kind=diff-del/, 'step 2')
 one(step(3).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 3')
 NODE
