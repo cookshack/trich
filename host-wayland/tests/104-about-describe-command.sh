@@ -12,8 +12,12 @@ ADC_SOCK="$ADC_RUNTIME/context.sock"
 ADC_TOKEN="$ADC_RUNTIME/token"
 ADC_STEPS="$ADC_DIR/steps"
 ADC_FIXTURE="$SCRIPT_DIR/m5-cockpit.events.jsonl"
-mkdir -p "$ADC_RUNTIME" "$ADC_WORK" "$ADC_STEPS"
-chmod 700 "$ADC_RUNTIME"
+ADC_XDG="$ADC_DIR/xdg"
+ADC_GLOBAL_INIT="$ADC_XDG/trich/init.json"
+mkdir -p "$ADC_RUNTIME" "$ADC_WORK" "$ADC_STEPS" "$ADC_XDG/trich"
+chmod 700 "$ADC_RUNTIME" "$ADC_XDG" "$ADC_XDG/trich"
+printf '{"schema":"trich-init-input/v1"}\n' >"$ADC_GLOBAL_INIT"
+chmod 600 "$ADC_GLOBAL_INIT"
 printf 'alpha\n' >"$ADC_WORK/a.txt"
 printf 'beta\n' >"$ADC_WORK/b.txt"
 printf 'gamma\n' >"$ADC_WORK/c.txt"
@@ -118,7 +122,7 @@ rawkey 1 down
 rawkey 1 up
 SCRIPT
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 50 "$BIN" \
   --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role edit \
   --work "$ADC_WORK" --profile-config "$ADC_DIR/profile.json" \
   --exit-after-ready --script "$ADC_DIR/script.txt" \
@@ -141,7 +145,7 @@ if grep -q 'response_ok=0' "$ADC_DIR/run.out"; then
   grep 'script_step .*response_ok=0' "$ADC_DIR/run.out" >&2 || true
   exit 1
 fi
-ADC_DIR="$ADC_DIR" ADC_WORK="$ADC_WORK" ADC_TOKEN_VALUE="$ADC_TOKEN_VALUE" ADC_VERSION="$ADC_VERSION" \
+ADC_DIR="$ADC_DIR" ADC_WORK="$ADC_WORK" ADC_TOKEN_VALUE="$ADC_TOKEN_VALUE" ADC_VERSION="$ADC_VERSION" ADC_GLOBAL_INIT="$ADC_GLOBAL_INIT" \
 node - "$ADC_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
@@ -242,6 +246,7 @@ one(step(3).aboutLines, /Profile: NativeProfile/, 'about profile name')
 one(step(3).aboutLines, /Profile Config: .*profile\.json/, 'about profile config path')
 one(step(3).aboutLines, /Workspace Root: \//, 'about workspace root')
 one(step(3).aboutLines, /Init File: .*profile\.json/, 'about init file')
+one(step(3).aboutLines, new RegExp('text="  Global Init: ' + process.env.ADC_GLOBAL_INIT.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"'), 'about global init path')
 one(step(3).aboutLines, /Working Dir: \//, 'about working dir')
 one(step(3).aboutLines, /App Dir: \//, 'about app dir')
 one(step(3).aboutLines, /text="  COPYING: \//, 'about copying path row')
@@ -451,7 +456,7 @@ describe-command top
 describe-command close
 SCRIPT
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 30 "$BIN" \
   --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role edit \
   --work "$ADC_WORK" --profile-config "$ADC_DIR/profile.json" \
   --exit-after-ready --script "$ADC_DIR/small-script.txt" \
@@ -561,6 +566,7 @@ const ws = row('Workspace Root')
 const cfg = row('Profile Config')
 const app = row('App Dir')
 const copy = row('COPYING')
+const gi = row('Global Init')
 const f = n => n.toFixed(3)
 const script = [
   'focus a.txt',
@@ -589,13 +595,20 @@ const script = [
   'key a',
   'about bottom',
   'click-at ' + f(copy.pathX) + ' ' + f(copy.y),
+  'about status',
+  'key C-h',
+  'key a',
+  'about bottom',
+  'cursor-probe ' + f(gi.labelX) + ' ' + f(gi.y),
+  'cursor-probe ' + f(gi.pathX) + ' ' + f(gi.y),
+  'click-at ' + f(gi.pathX) + ' ' + f(gi.y),
   'about status'
 ]
 fs.writeFileSync(scriptFile, script.join('\n') + '\n')
-fs.writeFileSync(expectFile, JSON.stringify({ ws, cfg, app, copy, scroll, rows, lineCount }, null, 2))
+fs.writeFileSync(expectFile, JSON.stringify({ ws, cfg, app, copy, gi, scroll, rows, lineCount }, null, 2))
 NODE
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 40 "$BIN" \
   --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role edit \
   --work "$ADC_WORK" --profile-config "$ADC_DIR/profile.json" \
   --exit-after-ready --script "$ADC_DIR/link-script.txt" \
@@ -608,7 +621,7 @@ set -e
   cat "$ADC_DIR/links.out" "$ADC_DIR/links.err" >&2 || true
   exit 1
 }
-ADC_DIR="$ADC_DIR" ADC_WORK="$ADC_WORK" ADC_TOKEN_VALUE="$ADC_TOKEN_VALUE" ADC_EXPECT="$ADC_DIR/link-expect.json" \
+ADC_DIR="$ADC_DIR" ADC_WORK="$ADC_WORK" ADC_TOKEN_VALUE="$ADC_TOKEN_VALUE" ADC_GLOBAL_INIT="$ADC_GLOBAL_INIT" ADC_EXPECT="$ADC_DIR/link-expect.json" \
 node - "$ADC_DIR/links.out" <<'NODE'
 const fs = require('fs')
 const [ outFile ] = process.argv.slice(2)
@@ -652,28 +665,29 @@ const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const wsPath = esc(exp.ws.path)
 const cfgPath = esc(exp.cfg.path)
 const copyPath = esc(exp.copy.path)
+const giPath = esc(exp.gi.path)
 // 1-6: open About, scroll to bottom (path links are on lower rows).
-one(step(3).opens, /^info about_open ok=1 active=1 .*lines=30 .*source=key$/, 'about link open')
-one(step(4).statuses, /^info about_status active=1 .*lines=30 scroll=0 rows=18 /, 'about status top')
-one(step(6).statuses, /^info about_status active=1 .*lines=30 scroll=12 rows=18 /, 'about status bottom')
+one(step(3).opens, /^info about_open ok=1 active=1 .*lines=31 .*source=key$/, 'about link open')
+one(step(4).statuses, /^info about_status active=1 .*lines=31 scroll=0 rows=18 /, 'about status top')
+one(step(6).statuses, /^info about_status active=1 .*lines=31 scroll=13 rows=18 /, 'about status bottom')
 // 7-9: cursor is default over label, hand over dir/file path links.
 one(step(7).cursors, /^info host_cursor kind=default .* source=probe /, 'label cursor default')
 one(step(8).cursors, /^info host_cursor kind=pointer .* source=probe /, 'workspace link cursor pointer')
 one(step(9).cursors, /^info host_cursor kind=pointer .* source=probe /, 'app dir link cursor pointer')
 // 10-11: label click is a safe non-link no-op (no request/seq mutation).
-one(step(10).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=21 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'label click noop')
+one(step(10).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=22 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'label click noop')
 none(step(10).reqs, /./, 'label click request')
 one(step(11).statuses, /^info about_status active=1 /, 'about still active after label click')
 // 12-13: Workspace Root path click sends open-dir replace; About stays in
 // the shared ring while the focused pane becomes Dir.
-one(step(12).links, new RegExp('^info about_link action=select source=pointer region=link target=workspace_root kind=dir line=21 path="' + wsPath + '" ok=1 response_ok=1 code=$'), 'workspace link select')
+one(step(12).links, new RegExp('^info about_link action=select source=pointer region=link target=workspace_root kind=dir line=22 path="' + wsPath + '" ok=1 response_ok=1 code=$'), 'workspace link select')
 one(step(12).reqs, new RegExp('^info window_request .*op=open-dir .*fields="path":"' + wsPath + '","replace":true'), 'workspace open-dir request')
 one(step(12).responses, /^info service_response .*ok=1 /, 'workspace open-dir response')
 one(step(13).statuses, /^info about_status active=0 /, 'about unfocused after workspace open')
 // 14-15: burying Dir returns to the same live About record with its scroll.
 one(step(14).reqs, /^info window_request .*op=bury /, 'Dir bury request returns About')
 one(step(14).buries, /^info host_bury action=bury source=key ok=1 result=ok /, 'Dir bury host_bury')
-one(step(15).statuses, /^info about_status active=1 .*lines=30 scroll=12 rows=18 /, 'about returns after bury Dir with scroll')
+one(step(15).statuses, /^info about_status active=1 .*lines=31 scroll=13 rows=18 /, 'about returns after bury Dir with scroll')
 // 16-22: re-focus About, Profile Config label no-op, path click opens file.
 one(step(17).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen after Dir')
 one(step(19).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=19 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'profile label click noop')
@@ -684,9 +698,17 @@ one(step(21).reqs, new RegExp('^info window_request .*op=open-file .*fields="pat
 one(step(22).statuses, /^info about_status active=0 /, 'about unfocused after profile open')
 // 23-27: re-focus, COPYING path click opens the licence file outside --work.
 one(step(24).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen before COPYING')
-one(step(26).links, new RegExp('^info about_link action=select source=pointer region=link target=copying kind=file line=27 path="' + copyPath + '" ok=1 response_ok=1 code=$'), 'copying link select')
+one(step(26).links, new RegExp('^info about_link action=select source=pointer region=link target=copying kind=file line=28 path="' + copyPath + '" ok=1 response_ok=1 code=$'), 'copying link select')
 one(step(26).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + copyPath + '","line":1,"col":1,"replace":true'), 'copying open-file request')
 one(step(27).statuses, /^info about_status active=0 /, 'about unfocused after COPYING open')
+// 28-34: re-focus About; Global Init row label is plain, path link opens the
+// global declarative init file via open-file with replace:true.
+one(step(29).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen before Global Init')
+one(step(31).cursors, /^info host_cursor kind=default .* source=probe /, 'global init label cursor default')
+one(step(32).cursors, /^info host_cursor kind=pointer .* source=probe /, 'global init link cursor pointer')
+one(step(33).links, new RegExp('^info about_link action=select source=pointer region=link target=global_init kind=file line=21 path="' + giPath + '" ok=1 response_ok=1 code=$'), 'global init link select')
+one(step(33).reqs, new RegExp('^info window_request .*op=open-file .*fields="path":"' + giPath + '","line":1,"col":1,"replace":true'), 'global init open-file request')
+one(step(34).statuses, /^info about_status active=0 /, 'about unfocused after Global Init open')
 const outText = lines.join('\n')
 if (outText.indexOf(process.env.ADC_TOKEN_VALUE) >= 0)
   fail('capability token leaked into about link output')
@@ -697,7 +719,7 @@ NODE
 # Structured error on denied click: missing profile config path fails open-file,
 # logs about_link response_ok=0, yells, and leaves About active (no mutation).
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 40 "$BIN" \
   --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role edit \
   --work "$ADC_WORK" --profile-config "$ADC_DIR/missing-profile.json" \
   --exit-after-ready --script "$ADC_DIR/link-script.txt" \
@@ -724,6 +746,78 @@ grep -q '^info about_open ok=1 active=1 .*source=key$' "$ADC_DIR/link-err.out" |
   echo "test: ADC about error run missing open" >&2; cat "$ADC_DIR/link-err.out" >&2; exit 1
 }
 
+# Structured error on a missing Global Init target: the resolved path is still
+# shown/clickable, the click logs about_link response_ok=0, yells and leaves
+# About usable/active; no stored secret/token leaks.
+node - "$ADC_DIR/link-expect.json" "$ADC_DIR/global-missing-script.txt" <<'NODE'
+const fs = require('fs')
+const [ expectFile, scriptFile ] = process.argv.slice(2)
+const exp = JSON.parse(fs.readFileSync(expectFile, 'utf8'))
+const gi = exp.gi
+const f = n => n.toFixed(3)
+const script = [
+  'focus a.txt',
+  'key C-h',
+  'key a',
+  'about bottom',
+  'cursor-probe ' + f(gi.labelX) + ' ' + f(gi.y),
+  'cursor-probe ' + f(gi.pathX) + ' ' + f(gi.y),
+  'click-at ' + f(gi.pathX) + ' ' + f(gi.y),
+  'about status'
+]
+fs.writeFileSync(scriptFile, script.join('\n') + '\n')
+NODE
+ADC_MISS_XDG="$ADC_DIR/missing-xdg"
+ADC_MISS_PATH="$ADC_MISS_XDG/trich/init.json"
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_MISS_XDG" timeout 30 "$BIN" \
+  --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role edit \
+  --work "$ADC_WORK" --profile-config "$ADC_DIR/profile.json" \
+  --exit-after-ready --script "$ADC_DIR/global-missing-script.txt" \
+  --ppm "$ADC_DIR/global-missing.ppm" --width 800 --height 400 \
+  >"$ADC_DIR/global-missing.out" 2>"$ADC_DIR/global-missing.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: ADC missing global init host rc=$rc" >&2
+  cat "$ADC_DIR/global-missing.out" "$ADC_DIR/global-missing.err" >&2 || true
+  exit 1
+}
+grep -Fq "info about_line index=21 text=\"  Global Init: $ADC_MISS_PATH\" source=key" "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC missing global init path row not shown" >&2
+  grep 'about_line' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+grep -Fq "info about_link action=select source=pointer region=link target=global_init kind=file line=21 path=\"$ADC_MISS_PATH\" ok=0 response_ok=0 code=event_failed" "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC missing global init click not structured denial" >&2
+  grep 'about_link' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_yell .*op=open-file .*code=event_failed ' "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC missing global init click missing yell" >&2
+  grep 'host_yell' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+grep -q '^info about_status active=1 .*source=script$' "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC missing global init left About unusable" >&2
+  grep 'about_status' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_cursor kind=default .* source=probe ' "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC global init missing label cursor not default" >&2
+  grep 'host_cursor' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_cursor kind=pointer .* source=probe ' "$ADC_DIR/global-missing.out" || {
+  echo "test: ADC global init missing link cursor not pointer" >&2
+  grep 'host_cursor' "$ADC_DIR/global-missing.out" >&2 || true
+  exit 1
+}
+if grep -Fq "$ADC_TOKEN_VALUE" "$ADC_DIR/global-missing.out" "$ADC_DIR/global-missing.err" \
+   || grep -Fq "TOP_SECRET_VALUE" "$ADC_DIR/global-missing.out" "$ADC_DIR/global-missing.err"; then
+  echo "test: ADC missing global init leaked token/secret" >&2; exit 1
+fi
+
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: ADC service died" >&2; exit 1; }
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$ADC_DIR/quit.jsonl"
 node "$AGENT_CLI" --socket "$ADC_SOCK" --token-file "$ADC_TOKEN" --role command \
@@ -733,7 +827,7 @@ set +e; wait "$SVC_PID"; rc=$?; set -e; SVC_PID=""
 
 # ---------------- core/no-service About + Describe Cmd ----------------
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 25 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 25 "$BIN" \
   --exit-after-ready --text "core about" \
   --send-key C-h --send-key a --send-key Escape \
   --send-key C-h --send-key C-a --send-key q \
@@ -751,6 +845,11 @@ grep -q '^info about_open ok=1 active=1 .*source=key$' "$TMP/core-about.out" || 
 }
 grep -q 'info about_line .*Backend: slice core' "$TMP/core-about.out" || {
   echo "test: ADC core about backend missing" >&2; cat "$TMP/core-about.out" >&2; exit 1
+}
+grep -Fq "info about_line index=20 text=\"  Global Init: $ADC_GLOBAL_INIT\" source=key" "$TMP/core-about.out" || {
+  echo "test: ADC core about global init path missing" >&2
+  grep 'about_line' "$TMP/core-about.out" >&2 || true
+  exit 1
 }
 grep -q 'info about_close action=close .*source=key' "$TMP/core-about.out" || {
   echo "test: ADC core about Escape close missing" >&2; cat "$TMP/core-about.out" >&2; exit 1
@@ -805,7 +904,7 @@ const script = [
 fs.writeFileSync(scriptFile, script.join('\n') + '\n')
 NODE
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 25 "$BIN" \
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test XDG_CONFIG_HOME="$ADC_XDG" timeout 25 "$BIN" \
   --exit-after-ready --text "core about links" --script "$TMP/core-link-script.txt" \
   --width 800 --height 400 >"$TMP/core-link.out" 2>"$TMP/core-link.err"
 rc=$?
@@ -825,7 +924,7 @@ grep -q '^info host_cursor kind=pointer .* source=probe ' "$TMP/core-link.out" |
   grep 'host_cursor' "$TMP/core-link.out" >&2 || true
   exit 1
 }
-grep -q '^info about_link action=noop source=pointer region=link target=app_dir kind=dir line=22 path=".*" ok=0 response_ok=0 code=no_service reason=no_service no_mutation=1$' "$TMP/core-link.out" || {
+grep -q '^info about_link action=noop source=pointer region=link target=app_dir kind=dir line=23 path=".*" ok=0 response_ok=0 code=no_service reason=no_service no_mutation=1$' "$TMP/core-link.out" || {
   echo "test: ADC core about link click not safe no_service noop" >&2
   grep 'about_link' "$TMP/core-link.out" >&2 || true
   exit 1
