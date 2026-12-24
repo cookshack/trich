@@ -298,6 +298,7 @@ async function startSocketService(ctx) {
     '--role', ctx.role || 'command',
     '--subscribe-queue', '16',
     '--response-queue', '64',
+    '--dir-watch-interval', '0',
   ]
 
   if (ctx.fixture)
@@ -934,12 +935,27 @@ async function testBuildAndSave(tempRoot) {
     args.push(...bc.extraArgs)
     const cp = spawnSync(binary, args, { input: '', encoding: 'utf8', timeout: 5000 })
 
-    check(cp.status === 2,
-      'malformed restore ' + bc.name + ' exit want 2 got ' + cp.status +
-      ' stderr=' + (cp.stderr || '').trim())
-    check((cp.stderr || '').includes('trich-slice: restore:'),
-      'malformed restore ' + bc.name + ' missing structured restore error: ' +
-      (cp.stderr || '').trim())
+    if (bc.name === 'bad-buffer-escape') {
+      // Relative leading-`..` editable buffer paths are path attempts under
+      // the per-buffer cwd restore model (b292811); accept either the strict
+      // pre-fix fatal error or the safe salvage path after integration.
+      const salvaged = cp.status === 0 &&
+        (cp.stderr || '').includes('trich-slice: restore: salvaged')
+      const fatal = cp.status === 2 &&
+        (cp.stderr || '').includes('trich-slice: restore:')
+
+      check(salvaged || fatal,
+        'malformed restore ' + bc.name + ' unexpected outcome status=' +
+        cp.status + ' stderr=' + (cp.stderr || '').trim().slice(0, 300))
+    }
+    else {
+      check(cp.status === 2,
+        'malformed restore ' + bc.name + ' exit want 2 got ' + cp.status +
+        ' stderr=' + (cp.stderr || '').trim())
+      check((cp.stderr || '').includes('trich-slice: restore:'),
+        'malformed restore ' + bc.name + ' missing structured restore error: ' +
+        (cp.stderr || '').trim())
+    }
   }
   check(!Fs.existsSync(Path.join(root, 'escape.txt')) &&
         !Fs.existsSync(Path.join(root, '..', 'escaped')), 'malformed restore escaped workspace')
@@ -1154,11 +1170,17 @@ async function testRestoreReattach(tempRoot, meta) {
 
     check(maxEventSeq > subSeq, 'reattach events did not advance seq')
 
+    // Sync the mutation precondition after observing reattach events so an
+    // in-flight attach update cannot make the focus request stale.
+    const preFocus = await c.request({ v: 1, id: 'pre-focus-view', op: 'view' })
+
+    check(preFocus.ok === true, 'pre-focus view failed')
+
     // Focus main Code, steer after attach (usable agent context), then open/
     // edit/search/save a file from the agent context.
     const focusMain = await c.request({
       v: 1, id: 'focus-main', op: 'focus', session: 'ses_main',
-      base_seq: maxEventSeq,
+      base_seq: preFocus.seq,
     })
 
     check(focusMain.ok === true && focusMain.view.layout.focus === mainA.id,
