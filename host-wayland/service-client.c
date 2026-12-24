@@ -18,6 +18,12 @@
 
 #include "service-client.h"
 
+/* Host active-pane helper (defined in host_prompts.c, declared in
+ * host_internal.h); service-client.c is client-only and includes only
+ * service-client.h, so give the compiler the matching prototype here to
+ * avoid an implicit-int declaration truncating the returned pointer. */
+const ServicePane *service_active_pane(const ServiceView *v);
+
 /* Client-side caps for negotiated windowed entries (hostile/broken server
  * payloads must not turn into unbounded allocations). */
 #define SERVICE_CLIENT_MAX_WINDOW_LINES 512
