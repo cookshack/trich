@@ -2133,6 +2133,9 @@ int host_send_window_request(Host *h, const char *op,
   char pre_active_pane[HOST_SPECIAL_PANE_CAP];
   int pre_n_panes;
   int pre_active_special;
+  int old_special_active;
+  int old_special_kind;
+  char old_special_pane[HOST_SPECIAL_PANE_CAP];
   int attempt;
   int id;
   int i;
@@ -2159,6 +2162,10 @@ int host_send_window_request(Host *h, const char *op,
     pre_n_panes = 0;
     pre_active_pane[0] = '\0';
     pre_active_special = 0;
+    old_special_active = h->special.active;
+    old_special_kind = h->special.kind;
+    snprintf(old_special_pane, sizeof(old_special_pane), "%s",
+             h->special.pane);
     if (v) {
       const ServicePane *ap = service_active_pane(v);
 
@@ -2212,6 +2219,29 @@ int host_send_window_request(Host *h, const char *op,
       int preserve = 0;
 
       host_reveal_after_op(h, op, fields_json);
+      if (h->svc && old_special_active &&
+          old_special_kind != HOST_SPECIAL_VIEW_NONE) {
+        int new_kind;
+
+        host_special_sync_ui(h);
+        new_kind = h->special.active ? h->special.kind : HOST_SPECIAL_VIEW_NONE;
+        if (new_kind != old_special_kind) {
+          h->special.active = 1;
+          h->special.kind = old_special_kind;
+          snprintf(h->special.pane, sizeof(h->special.pane), "%s",
+                   old_special_pane);
+          h->special.n_panes = 0;
+          memset(h->special.panes, 0, sizeof(h->special.panes));
+          if (old_special_pane[0]) {
+            snprintf(h->special.panes[0], sizeof(h->special.panes[0]), "%s",
+                     old_special_pane);
+            h->special.n_panes = 1;
+          }
+          h->builtin_hard_close = 0;
+          host_special_close_ui(h, "service", "close");
+          host_special_sync_ui(h);
+        }
+      }
       if (strcmp(op, "pane") == 0) {
         host_special_after_pane_request(h, fields_json, pre_panes,
                                         pre_n_panes, pre_active_pane,
@@ -2221,8 +2251,10 @@ int host_send_window_request(Host *h, const char *op,
       else if (strcmp(op, "focus") == 0 ||
                strcmp(op, "view-scroll") == 0)
         preserve = 1;
-      if (!preserve && host_special_suppress_close(h) == 0)
+      if (!h->svc && !preserve && host_special_suppress_close(h) == 0)
         host_special_dismiss_active(h, "service", "close");
+      if (h->svc)
+        host_special_sync_ui(h);
       return 1;
     }
     code = service_client_last_code(h->svc);

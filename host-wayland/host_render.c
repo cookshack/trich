@@ -8433,10 +8433,13 @@ static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
 
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
-  const ServiceView *v = service_client_view(h->svc);
+  const ServiceView *v;
   int i;
   int t;
   int s = h->scale > 0 ? h->scale : 1;
+
+  host_special_sync_ui(h);
+  v = service_client_view(h->svc);
 
   if (host_area_tab_bar_visible(v))
     draw_area_tab_bar(h, b, v);

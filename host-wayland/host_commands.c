@@ -5374,7 +5374,9 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
 
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
-  host_special_dismiss_active(h, source, "bury");
+  host_special_sync_ui(h);
+  if (h->special.active && h->special.kind != HOST_SPECIAL_VIEW_NONE)
+    host_builtin_transition_ui(h, h->special.kind, source, "bury");
   v = service_client_view(h->svc);
   snprintf(before, sizeof(before), "%s", v->focus ? v->focus : "");
   ring_before = v->n_ring;

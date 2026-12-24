@@ -3275,6 +3275,7 @@ int host_apply_key_seq(Host *h, const char *seq) {
 
   if (!h)
     return 0;
+  host_special_sync_ui(h);
   host_shrug_clear(h);
   host_message_echo_clear(h);
   host_axis_abort_motion(h, "key");

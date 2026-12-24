@@ -2622,6 +2622,18 @@ void host_man_cancel_ui(Host *h, const char *source) {
   snprintf(kind, sizeof(kind), "%s",
            h->host_prompt_active ? h->host_prompt_kind
                                  : (h->man.active ? "man-view" : ""));
+  if (h->svc && h->man.active && !h->builtin_hard_close &&
+      !h->host_prompt_active) {
+    printf("info man_cancel kind=man-view in_flight=%d ok=1 source=%s\n",
+           was_in_flight, source ? source : "");
+    fflush(stdout);
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    host_special_clear_panes(h);
+    h->pending_prefix[0] = '\0';
+    h->redraw_needed = 1;
+    return;
+  }
   if (was_in_flight)
     ok = host_man_cancel_inflight(h, source);
   if (h->host_prompt_active)
@@ -4360,7 +4372,8 @@ static void host_options_close_ui(Host *h, const char *source,
          host_options_active(h) ? h->special.pane : "",
          source ? source : "");
   fflush(stdout);
-  h->options.active = 0;
+  if (!(h->svc && !h->builtin_hard_close))
+    h->options.active = 0;
   h->options.suppress_close = 0;
   if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
     h->special.active = 0;
@@ -5613,7 +5626,8 @@ static void host_messages_close_ui(Host *h, const char *source,
   h->special.active = 0;
   h->special.kind = HOST_SPECIAL_VIEW_NONE;
   host_special_clear_panes(h);
-  h->messages.scroll = 0;
+  if (!(h->svc && !h->builtin_hard_close))
+    h->messages.scroll = 0;
   h->messages.suppress_close = 0;
   h->pending_prefix[0] = '\0';
   h->redraw_needed = 1;
@@ -6215,6 +6229,351 @@ int host_buffers_active(const Host *h) {
          h->special.kind == HOST_SPECIAL_VIEW_BUFFERS;
 }
 
+
+
+/* ---------- service-backed persistent built-in surface lifecycle (todo 118) ---------- */
+
+int host_special_kind_for_surface(const char *surface) {
+  if (!surface)
+    return HOST_SPECIAL_VIEW_NONE;
+  if (strcmp(surface, "about") == 0)
+    return HOST_SPECIAL_VIEW_ABOUT;
+  if (strcmp(surface, "options") == 0)
+    return HOST_SPECIAL_VIEW_OPTIONS;
+  if (strcmp(surface, "samples") == 0)
+    return HOST_SPECIAL_VIEW_SAMPLES;
+  if (strcmp(surface, "man") == 0)
+    return HOST_SPECIAL_VIEW_MAN;
+  if (strcmp(surface, "buffers") == 0)
+    return HOST_SPECIAL_VIEW_BUFFERS;
+  if (strcmp(surface, "describe") == 0 ||
+      strcmp(surface, "describe-buffer") == 0)
+    return HOST_SPECIAL_VIEW_DESCRIBE;
+  if (strcmp(surface, "describe-command") == 0 ||
+      strcmp(surface, "describe-cmd") == 0)
+    return HOST_SPECIAL_VIEW_DESCRIBE_COMMAND;
+  if (strcmp(surface, "messages") == 0)
+    return HOST_SPECIAL_VIEW_MESSAGES;
+  if (strcmp(surface, "vc") == 0)
+    return HOST_SPECIAL_VIEW_VC;
+  return HOST_SPECIAL_VIEW_NONE;
+}
+
+const char *host_special_surface_for_kind(int kind) {
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    return "about";
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    return "options";
+  case HOST_SPECIAL_VIEW_SAMPLES:
+    return "samples";
+  case HOST_SPECIAL_VIEW_MAN:
+    return "man";
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    return "buffers";
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    return "describe";
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    return "describe-command";
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    return "messages";
+  case HOST_SPECIAL_VIEW_VC:
+    return "vc";
+  default:
+    return "";
+  }
+}
+
+static int host_builtin_entry_kind(const ServiceViewEntry *e) {
+  if (!e || !e->has_builtin)
+    return HOST_SPECIAL_VIEW_NONE;
+  if (e->kind && strcmp(e->kind, "builtin") != 0)
+    return HOST_SPECIAL_VIEW_NONE;
+  {
+    const char *surface = e->builtin_surface ? e->builtin_surface
+                                             : (e->surface ? e->surface : "");
+
+    return host_special_kind_for_surface(surface);
+  }
+}
+
+int host_builtin_open_kind_from_view(const ServiceView *v,
+                                     const ServiceViewEntry *e) {
+  (void)v;
+  return host_builtin_entry_kind(e);
+}
+
+const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind) {
+  const ServiceView *v;
+  const char *surface;
+  int i;
+
+  if (!h || !h->svc || kind == HOST_SPECIAL_VIEW_NONE)
+    return NULL;
+  surface = host_special_surface_for_kind(kind);
+  if (!surface[0])
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  for (i = 0; i < v->n_entries; i++) {
+    const ServiceViewEntry *e = &v->entries[i];
+
+    if (host_builtin_entry_kind(e) == kind)
+      return e;
+  }
+  (void)surface;
+  return NULL;
+}
+
+const char *host_special_builtin_view_id(const Host *h, int kind) {
+  const ServiceViewEntry *e = host_special_builtin_entry(h, kind);
+
+  return e && e->id ? e->id : "";
+}
+
+int host_special_builtin_live(const Host *h, int kind) {
+  return host_special_builtin_entry(h, kind) != NULL;
+}
+
+int host_special_builtin_surface_has_view(const Host *h, int kind) {
+  return host_special_builtin_entry(h, kind) != NULL;
+}
+
+int host_special_focused_builtin_kind(const Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *e = NULL;
+  const ServicePane *ap;
+
+  if (!h || !h->svc)
+    return h && h->special.active ? h->special.kind : HOST_SPECIAL_VIEW_NONE;
+  v = service_client_view(h->svc);
+  if (!v)
+    return HOST_SPECIAL_VIEW_NONE;
+  if (v->focus)
+    e = service_view_find_entry(v, v->focus);
+  if (!e) {
+    ap = service_active_pane(v);
+    if (ap && ap->view)
+      e = service_view_find_entry(v, ap->view);
+  }
+  return host_builtin_entry_kind(e);
+}
+
+int host_special_pane_builtin_kind(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+
+  if (!h || !p)
+    return HOST_SPECIAL_VIEW_NONE;
+  if (!h->svc) {
+    if (h->special.active && p->id && host_special_has_pane(h, p->id))
+      return h->special.kind;
+    return HOST_SPECIAL_VIEW_NONE;
+  }
+  v = service_client_view(h->svc);
+  if (!v || !p->view)
+    return HOST_SPECIAL_VIEW_NONE;
+  e = service_view_find_entry(v, p->view);
+  return host_builtin_entry_kind(e);
+}
+
+int host_special_can_draw_pane(const Host *h, const ServicePane *p, int kind) {
+  if (!h || !p || kind == HOST_SPECIAL_VIEW_NONE)
+    return 0;
+  if (h->svc)
+    return host_special_pane_builtin_kind(h, p) == kind;
+  return h->special.active && h->special.kind == kind &&
+         host_special_has_pane(h, p->id);
+}
+
+int host_builtin_pane_scroll_y(Host *h, const ServicePane *p) {
+  (void)h;
+  if (!p)
+    return 0;
+  return p->first_line > 0 ? p->first_line : 0;
+}
+
+/* Project the focused service kind:"builtin" record onto Host.special for
+ * the existing host content/key/log helpers, and mirror the focused pane's
+ * service-owned scroll into the active surface's host scroll field. */
+void host_special_sync_ui(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *fe = NULL;
+  const ServicePane *ap = NULL;
+  int kind = HOST_SPECIAL_VIEW_NONE;
+  int i;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  if (v->focus)
+    fe = service_view_find_entry(v, v->focus);
+  ap = service_active_pane(v);
+  if (!fe) {
+    if (ap && ap->view)
+      fe = service_view_find_entry(v, ap->view);
+  }
+  kind = host_builtin_entry_kind(fe);
+  if (kind == HOST_SPECIAL_VIEW_NONE) {
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    h->special.pane[0] = '\0';
+    h->special.n_panes = 0;
+    memset(h->special.panes, 0, sizeof(h->special.panes));
+    return;
+  }
+  h->special.active = 1;
+  h->special.kind = kind;
+  snprintf(h->special.pane, sizeof(h->special.pane), "%s",
+           ap && ap->id ? ap->id : "");
+  h->special.n_panes = 0;
+  memset(h->special.panes, 0, sizeof(h->special.panes));
+  if (fe && fe->id) {
+    for (i = 0; i < v->n_panes && h->special.n_panes < HOST_SPECIAL_MAX_PANES;
+         i++) {
+      const ServicePane *p = &v->panes[i];
+      const ServiceViewEntry *pe;
+
+      if (!p->id || !p->view)
+        continue;
+      pe = service_view_find_entry(v, p->view);
+      if (!pe || !pe->id || strcmp(pe->id, fe->id) != 0)
+        continue;
+      snprintf(h->special.panes[h->special.n_panes],
+               sizeof(h->special.panes[0]), "%s", p->id);
+      h->special.n_panes++;
+    }
+  }
+  if (ap && ap->first_line >= 0) {
+    switch (kind) {
+    case HOST_SPECIAL_VIEW_ABOUT:
+      h->about.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_OPTIONS:
+      h->options.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_MAN:
+      h->man.scroll_top = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_BUFFERS:
+      h->buflist.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_DESCRIBE:
+      h->describe.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+      h->dcmd.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_MESSAGES:
+      h->messages.scroll = ap->first_line;
+      break;
+    case HOST_SPECIAL_VIEW_VC:
+      h->vc.scroll_top = ap->first_line;
+      break;
+    default:
+      break;
+    }
+  }
+}
+
+int host_builtin_open_ui(Host *h, int kind, const char *source,
+                         const char *action, int split) {
+  const char *surface = host_special_surface_for_kind(kind);
+  char fields[512];
+  int ok;
+
+  (void)source;
+  if (!h || !h->svc || !surface[0])
+    return 0;
+  if (split)
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"%s\",\"surface\":\"%s\","
+             "\"open_in\":\"split\",\"orientation\":\"horizontal\"",
+             action && strcmp(action, "focus") == 0 ? "focus" : "open",
+             surface);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"%s\",\"surface\":\"%s\"",
+             action && strcmp(action, "focus") == 0 ? "focus" : "open",
+             surface);
+  ok = host_send_window_request(h, "builtin", fields);
+  if (ok && service_client_last_ok(h->svc)) {
+    host_special_sync_ui(h);
+    return 1;
+  }
+  return 0;
+}
+
+void host_builtin_scroll_sync_ui(Host *h, int y, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  char fields[256];
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0])
+    return;
+  if (host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_NONE)
+    return;
+  if (y < 0)
+    y = 0;
+  if (y > 1000000)
+    y = 1000000;
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", p->id, y);
+  (void)host_send_window_request(h, "view-scroll", fields);
+  host_special_sync_ui(h);
+  (void)source;
+}
+
+/* Log-only transition for a built-in surface that loses focus: keep its host
+ * content and service record alive for reuse/ring restoration. */
+void host_builtin_transition_ui(Host *h, int kind, const char *source,
+                                const char *action) {
+  if (!h || !h->svc || kind == HOST_SPECIAL_VIEW_NONE)
+    return;
+  if (!h->special.active || h->special.kind != kind)
+    return;
+  h->builtin_hard_close = 0;
+  host_special_close_ui(h, source ? source : "service",
+                        action ? action : "close");
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_sync_ui(h);
+}
+
+/* Explicit normal close: log/reset the host surface then remove the
+ * persistent built-in record from the service (close-buffer semantics). */
+void host_builtin_close_ui(Host *h, int kind, const char *source,
+                           const char *action) {
+  const char *view_id = "";
+  char fields[256];
+
+  if (!h)
+    return;
+  if (!h->svc) {
+    host_special_close_ui(h, source, action);
+    return;
+  }
+  view_id = host_special_builtin_view_id(h, kind);
+  if (h->special.active && h->special.kind == kind) {
+    h->builtin_hard_close = 1;
+    host_special_close_ui(h, source ? source : "key",
+                          action ? action : "close");
+    h->builtin_hard_close = 0;
+  }
+  if (view_id && view_id[0]) {
+    snprintf(fields, sizeof(fields), "\"view\":\"%s\"", view_id);
+    (void)host_send_window_request(h, "close-buffer", fields);
+  }
+  host_special_sync_ui(h);
+}
 
 static int host_special_find_pane(const Host *h, const char *pane_id) {
   int i;
@@ -7077,6 +7436,16 @@ void host_special_close_ui(Host *h, const char *source,
   else if (host_vc_active(h)) {
     if (action && strcmp(action, "bury") == 0)
       host_vc_bury_ui(h, source);
+    else if (h->svc && !h->builtin_hard_close) {
+      printf("info vc_cancel kind=vc-view in_flight=%d ok=1 source=%s\n",
+             h->vc.in_flight, source ? source : "");
+      fflush(stdout);
+      h->special.active = 0;
+      h->special.kind = HOST_SPECIAL_VIEW_NONE;
+      host_special_clear_panes(h);
+      h->pending_prefix[0] = '\0';
+      h->redraw_needed = 1;
+    }
     else
       host_vc_cancel_ui(h, source);
   }
@@ -7094,6 +7463,25 @@ void host_special_dismiss_active(Host *h, const char *source,
 
   if (!h || !h->special.active)
     return;
+  if (h->svc) {
+    int kind = h->special.kind;
+    const char *act = action ? action : "close";
+    const char *src = source ? source : "key";
+
+    if (kind == HOST_SPECIAL_VIEW_NONE)
+      return;
+    if (strcmp(act, "bury") == 0) {
+      (void)host_service_bury_action(h, src);
+      return;
+    }
+    if (strcmp(src, "service") == 0 ||
+        strcmp(act, "activate") == 0) {
+      host_builtin_transition_ui(h, kind, src, act);
+      return;
+    }
+    host_builtin_close_ui(h, kind, src, act);
+    return;
+  }
   if (h->svc) {
     v = service_client_view(h->svc);
     host_special_prune_to_layout(h);
@@ -8516,14 +8904,16 @@ static void host_describe_close_ui(Host *h, const char *source,
   h->special.active = 0;
   h->special.kind = HOST_SPECIAL_VIEW_NONE;
   host_special_clear_panes(h);
-  h->describe.target_view[0] = '\0';
-  h->describe.scroll = 0;
+  if (!(h->svc && !h->builtin_hard_close)) {
+    h->describe.target_view[0] = '\0';
+    h->describe.scroll = 0;
+    h->describe.last_lines = 0;
+    h->describe.surface[0] = '\0';
+    h->describe.mode_key[0] = '\0';
+    h->describe.lang[0] = '\0';
+    h->describe.icon_name[0] = '\0';
+  }
   h->describe.suppress_close = 0;
-  h->describe.last_lines = 0;
-  h->describe.surface[0] = '\0';
-  h->describe.mode_key[0] = '\0';
-  h->describe.lang[0] = '\0';
-  h->describe.icon_name[0] = '\0';
   h->pending_prefix[0] = '\0';
   h->redraw_needed = 1;
 }
@@ -9348,9 +9738,11 @@ static void host_about_close_ui(Host *h, const char *source,
   h->special.active = 0;
   h->special.kind = HOST_SPECIAL_VIEW_NONE;
   host_special_clear_panes(h);
-  h->about.scroll = 0;
+  if (!(h->svc && !h->builtin_hard_close)) {
+    h->about.scroll = 0;
+    h->about.last_lines = 0;
+  }
   h->about.suppress_close = 0;
-  h->about.last_lines = 0;
   h->pending_prefix[0] = '\0';
   h->redraw_needed = 1;
 }
@@ -10316,10 +10708,12 @@ static void host_describe_command_close_ui(Host *h, const char *source,
   h->special.active = 0;
   h->special.kind = HOST_SPECIAL_VIEW_NONE;
   host_special_clear_panes(h);
-  h->dcmd.scroll = 0;
+  if (!(h->svc && !h->builtin_hard_close)) {
+    h->dcmd.scroll = 0;
+    h->dcmd.last_lines = 0;
+    h->dcmd.command[0] = '\0';
+  }
   h->dcmd.suppress_close = 0;
-  h->dcmd.last_lines = 0;
-  h->dcmd.command[0] = '\0';
   h->pending_prefix[0] = '\0';
   h->redraw_needed = 1;
 }

@@ -944,6 +944,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   if (service_client_view_updated(h->svc)) {
     uint64_t vh;
 
+    host_special_sync_ui(h);
     view_updated = 1;
     host_pending_check_context(h);
     host_log_service_view(h);

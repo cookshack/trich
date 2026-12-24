@@ -468,6 +468,14 @@ typedef struct {
   int output_diagnostic_index;
   int output_diagnostic_limit;
   int output_diagnostics_truncated;
+  /* Additive persistent built-in surface payload (kind "builtin", todo 098). */
+  int has_builtin;
+  char *builtin_surface;
+  char *builtin_mode;
+  char *builtin_restore_policy;
+  int builtin_cursor;
+  char *builtin_selected;
+  int builtin_line_count;
   /* Additive processes/top surface payload (kind "processes"). */
   int has_processes;
   ServiceProcesses processes;

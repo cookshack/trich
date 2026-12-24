@@ -1196,7 +1196,8 @@ typedef enum {
   HOST_SPECIAL_VIEW_OPTIONS,
   HOST_SPECIAL_VIEW_MAN,
   HOST_SPECIAL_VIEW_MESSAGES,
-  HOST_SPECIAL_VIEW_VC
+  HOST_SPECIAL_VIEW_VC,
+  HOST_SPECIAL_VIEW_SAMPLES
 } HostSpecialViewKind;
 
 
@@ -1934,8 +1935,12 @@ struct Host {
   /* Window-owned Assist sidebar visibility/width/geometry + cached summary. */
   HostAssist assist;
   /* Pane-local normal host special view + Buffers list/describe state
-   * (window-only). */
+   * (window-only). In service mode this projects the focused service
+   * kind:"builtin" record (surface/panes) while per-surface content state
+   * below stays host-side; builtin_hard_close selects reset vs log-only
+   * transition behavior in the surface close helpers. */
   HostSpecialView special;
+  int builtin_hard_close;
   HostBuffers buflist;
   HostDescribe describe;
   HostAbout about;
@@ -2953,6 +2958,16 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
                               int x0, int y0, int x1, int y1, int content_y0,
                               int content_rows, int has_tabs, int focused);
 /* Pane-local special view kind helpers (host_special_views.c). */
+int host_special_kind_for_surface(const char *surface);
+const char *host_special_surface_for_kind(int kind);
+int host_special_focused_builtin_kind(const Host *h);
+int host_special_pane_builtin_kind(const Host *h, const ServicePane *p);
+int host_special_can_draw_pane(const Host *h, const ServicePane *p, int kind);
+int host_special_builtin_live(const Host *h, int kind);
+int host_special_builtin_surface_has_view(const Host *h, int kind);
+const ServiceViewEntry *host_special_builtin_entry(const Host *h, int kind);
+const char *host_special_builtin_view_id(const Host *h, int kind);
+void host_special_sync_ui(Host *h);
 void host_special_begin_ui(Host *h, int kind, const char *pane_id);
 void host_special_attach_ui(Host *h, int kind);
 void host_special_reset_ui(Host *h);
@@ -3145,6 +3160,17 @@ void host_special_after_pane_request(
     char pre_panes[][HOST_SPECIAL_PANE_CAP], int pre_n_panes,
     const char *pre_active_pane, int pre_active_special);
 int host_special_suppress_close(const Host *h);
+int host_builtin_open_ui(Host *h, int kind, const char *source,
+                         const char *action, int split);
+void host_builtin_close_ui(Host *h, int kind, const char *source,
+                           const char *action);
+void host_builtin_transition_ui(Host *h, int kind, const char *source,
+                                const char *action);
+void host_builtin_scroll_sync_ui(Host *h, int y, const char *source);
+void host_builtin_selection_sync_ui(Host *h, int kind);
+int host_builtin_open_kind_from_view(const ServiceView *v,
+                                     const ServiceViewEntry *e);
+int host_builtin_pane_scroll_y(Host *h, const ServicePane *p);
 int host_buffers_open(Host *h, const char *source);
 int host_buffers_open_switch(Host *h, const char *source);
 void host_buffers_move(Host *h, int delta, const char *action,

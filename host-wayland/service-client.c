@@ -936,6 +936,10 @@ static void entry_clear(ServiceViewEntry *e) {
     free(le->link_target);
   }
   free(e->listing_entry_items);
+  free(e->builtin_surface);
+  free(e->builtin_mode);
+  free(e->builtin_restore_policy);
+  free(e->builtin_selected);
   free(e->output_kind);
   free(e->output_command);
   free(e->output_cwd);
@@ -2208,6 +2212,19 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
           e->output_has_exit_code = 1;
           e->output_exit_code = (int)jint(out, "exit_code", 0);
         }
+      }
+    }
+    {
+      const JVal *bt = jget(o, "builtin");
+
+      if (bt && bt->kind == J_OBJ) {
+        e->has_builtin = 1;
+        e->builtin_surface = dup_json_str(bt, "surface");
+        e->builtin_mode = dup_json_str(bt, "mode");
+        e->builtin_restore_policy = dup_json_str(bt, "restore_policy");
+        e->builtin_cursor = (int)jint(bt, "cursor", 0);
+        e->builtin_selected = dup_json_str(bt, "selected");
+        e->builtin_line_count = (int)jint(bt, "line_count", 0);
       }
     }
     parse_view_rows(e, jget(o, "rows"));
