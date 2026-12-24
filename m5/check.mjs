@@ -118,6 +118,10 @@ Options:
   TRICH_M5_PERF_AFFINITY=CPULIST
                        optional Linux taskset affinity pin for m5-perf only
                        (environment control; recorded by capture tools)
+  TRICH_M5_PERF_SETTLE_MS N
+                       idle settle wait before m5-perf (default 20000; 0
+                       disables; avoids measuring immediately after a
+                       CPU-heavy host/logic stage)
   --list               list stage name, tier and description without locking
   -h, --help           show this help`)
   Process.exit(0)
@@ -554,6 +558,16 @@ async function main() {
         return
       }
       const perfAffinity = String(Process.env.TRICH_M5_PERF_AFFINITY || '').trim()
+      const settleRaw = Process.env.TRICH_M5_PERF_SETTLE_MS
+      const settleMs = settleRaw == null || settleRaw === ''
+        ? 20000
+        : Math.max(0, Number(settleRaw) || 0)
+
+      if (settleMs > 0) {
+        console.log('m5-check: settle wait ' + settleMs +
+          'ms before m5-perf (timing-sensitive quiet-tail CPU settle)')
+        await new Promise(resolve => setTimeout(resolve, settleMs))
+      }
 
       await runStage('m5-perf', () => {
         if (Process.platform == 'linux' && perfAffinity.length > 0) {
