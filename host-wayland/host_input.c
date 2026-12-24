@@ -2456,8 +2456,13 @@ void draw_status(Host *h, ShmBuffer *b) {
 
     if (h->opt.quiet_log == 0) {
       log_escape_text_limit(log_status, esc, sizeof(esc), 1000);
-      printf("info host_status text=\"%s\" theme=%s\n", esc,
-             host_theme_name(h));
+      if (strcmp(host_theme_family_name(h), "modern") == 0)
+        printf("info host_status text=\"%s\" theme=%s palette=%s mode=%s\n",
+               esc, host_theme_name(h), host_theme_family_name(h),
+               host_theme_mode_name(h));
+      else
+        printf("info host_status text=\"%s\" theme=%s\n", esc,
+               host_theme_name(h));
       fflush(stdout);
     }
   }

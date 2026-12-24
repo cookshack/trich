@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "name": "trich-modern-token-palette",
+  "family": "modern",
+  "threshold_normal": 3.5,
+  "min_rgb_distance": 20.0,
+  "body_text_min_contrast": 4.5,
+  "classes": [
+    "plain",
+    "comment",
+    "keyword",
+    "string",
+    "number",
+    "type",
+    "function",
+    "variable",
+    "constant",
+    "regexp",
+    "preprocessor",
+    "meta",
+    "operator",
+    "error"
+  ],
+  "backgrounds": {
+    "modern-dark": {
+      "primary": "#0d1117",
+      "extra": [
+        "#161b22"
+      ]
+    },
+    "modern-light": {
+      "primary": "#ffffff",
+      "extra": [
+        "#f6f8fa"
+      ]
+    }
+  },
+  "themes": {
+    "modern-dark": {
+      "plain": {
+        "color": "#c9d1d9",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#8b949e",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#ff7b72",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#7ee787",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#79c0ff",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#56d4dd",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#d29922",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#e6edf3",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#f2cc60",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#a5d6ff",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#d2a8ff",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#bc8cff",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#ffa657",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#f85149",
+        "style": "normal"
+      }
+    },
+    "modern-light": {
+      "plain": {
+        "color": "#24292f",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#57606a",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#cf222e",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#116329",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#6639ba",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#1b7c83",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#953800",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#0a3069",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#7d4e00",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#0550ae",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#8250df",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#9a1b8f",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#5a3e1b",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#b31d28",
+        "style": "normal"
+      }
+    }
+  }
+}

@@ -67,7 +67,7 @@ say "archive: objects=$(ar t build/libtrich_syntax.a | tr '\n' ' ') acceptance_t
 say "acceptance-check: clean/incremental build + library size"
 CLEAN_SRC="$TMP/clean-src"
 mkdir -p "$CLEAN_SRC"
-cp -a Makefile gen_queries.py engine host_bridge.c host_bridge.h queries vendor \
+cp -a Makefile gen_queries.py engine host_bridge.c host_bridge.h palette queries vendor \
   "$CLEAN_SRC/"
 run_timed "$TMP/clean.time" make -s -C "$CLEAN_SRC" -j1 OPT="$OPT" \
   build/libtrich_syntax.a
@@ -106,101 +106,9 @@ say "build: clean wall=${CLEAN_WALL}s cpu=${CLEAN_CPU}s user=${CLEAN_USER}s sys=
 
 say "acceptance-check: palette JSON/C parity + contrast"
 ./build/acceptance_test --palette > "$TMP/palette_c.txt"
-python3 - "$TMP/palette_c.txt" <<'PY' | tee -a "$LOG"
-import json
-import math
-import sys
-from itertools import combinations
-from pathlib import Path
-
-c_path = Path(sys.argv[1])
-data = json.loads(Path('palette/solarized_tokens.json').read_text(encoding='utf-8'))
-classes = data['classes']
-c_bg = {}
-c_extra = {}
-c_classes = {}
-for raw in c_path.read_text(encoding='utf-8').splitlines():
-    parts = raw.split()
-    if len(parts) == 3 and parts[1] in ('bg', 'extra'):
-        theme, kind, color = parts
-        (c_bg if kind == 'bg' else c_extra).setdefault(theme, []).append(color)
-    elif len(parts) == 4 and parts[0] in ('dark', 'light'):
-        theme, cls, color, flag = parts
-        assert flag.startswith('italic='), raw
-        c_classes.setdefault(theme, {})[cls] = (color, int(flag.split('=', 1)[1]))
-
-def parse_hex(h):
-    assert isinstance(h, str) and len(h) == 7 and h[0] == '#', h
-    return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
-
-def lum(rgb):
-    def ch(v):
-        c = v / 255.0
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    r, g, b = rgb
-    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
-
-def contrast(a, b):
-    la, lb = lum(a), lum(b)
-    hi, lo = max(la, lb), min(la, lb)
-    return (hi + 0.05) / (lo + 0.05)
-
-def dist(a, b):
-    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
-
-threshold = data['threshold_normal']
-min_dist = data['min_rgb_distance']
-errors = []
-min_contrast = {'dark': 99.0, 'light': 99.0}
-min_distance = {'dark': 999.0, 'light': 999.0}
-for theme in ('dark', 'light'):
-    spec = data['backgrounds'][theme]
-    if c_bg.get(theme, []) != [spec['primary']]:
-        errors.append(f'{theme} C primary background mismatch: {c_bg.get(theme)}')
-    if c_extra.get(theme, []) != spec.get('extra', []):
-        errors.append(f'{theme} C extra background mismatch: {c_extra.get(theme)}')
-    got = c_classes.get(theme, {})
-    if list(got.keys()) != classes:
-        errors.append(f'{theme} C classes order/set mismatch: {list(got.keys())}')
-        continue
-    bgs = [parse_hex(spec['primary'])] + [parse_hex(x) for x in spec.get('extra', [])]
-    seen = {}
-    rgb_rows = []
-    for cls in classes:
-        spec_cls = data['themes'][theme][cls]
-        exp_color = spec_cls['color']
-        exp_italic = 1 if 'italic' in spec_cls.get('style', 'normal') else 0
-        color, italic = got[cls]
-        if color != exp_color:
-            errors.append(f'{theme}.{cls} color C={color} JSON={exp_color}')
-        if italic != exp_italic:
-            errors.append(f'{theme}.{cls} italic C={italic} JSON={exp_italic}')
-        rgb = parse_hex(color)
-        if color in seen:
-            errors.append(f'{theme}: duplicate color {color} ({seen[color]}, {cls})')
-        seen[color] = cls
-        for bg in bgs:
-            ratio = contrast(rgb, bg)
-            min_contrast[theme] = min(min_contrast[theme], ratio)
-            if ratio < threshold:
-                errors.append(f'{theme}.{cls} contrast {ratio:.2f} < {threshold}')
-        rgb_rows.append((cls, color, rgb))
-    for (ca, _xa, ra), (cb, _xb, rb) in combinations(rgb_rows, 2):
-        d = dist(ra, rb)
-        min_distance[theme] = min(min_distance[theme], d)
-        if d < min_dist:
-            errors.append(f'{theme}: {ca}/{cb} distance {d:.1f} < {min_dist}')
-if errors:
-    for e in errors:
-        print('palette: FAIL:', e, file=sys.stderr)
-    raise SystemExit(1)
-print('palette: PASS JSON parity + WCAG contrast/distinctness '
-      f'dark_min_contrast={min_contrast["dark"]:.2f} '
-      f'light_min_contrast={min_contrast["light"]:.2f} '
-      f'dark_min_dist={min_distance["dark"]:.1f} '
-      f'light_min_dist={min_distance["light"]:.1f} '
-      f'min_contrast={threshold} min_dist={min_dist}')
-PY
+./build/acceptance_test --palette-ui > "$TMP/palette_ui_c.txt"
+python3 palette/check_palette.py "$TMP/palette_c.txt" \
+  "$TMP/palette_ui_c.txt" palette | tee -a "$LOG"
 
 say "acceptance-check: deterministic spans/SHA repeats"
 ./build/acceptance_test --dump-matrix > "$TMP/matrix1.out"

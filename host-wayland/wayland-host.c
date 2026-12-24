@@ -1337,10 +1337,10 @@ static int parse_args(int argc, char **argv, Options *o) {
     fprintf(stderr, "host: --exit-after-seq/--exit-after-ms must be non-negative\n");
     return -1;
   }
-  if (o->theme && strcmp(o->theme, "dark") != 0 &&
-      strcmp(o->theme, "light") != 0) {
-    fprintf(stderr, "host: unsupported --theme: %s (want dark|light)\n",
-            o->theme);
+  if (o->theme && !host_theme_name_valid(o->theme)) {
+    fprintf(stderr, "host: unsupported --theme: %s "
+            "(want dark|light|solarized-dark|solarized-light|"
+            "modern-dark|modern-light)\n", o->theme);
     return -1;
   }
   if (o->size_px < HOST_FONT_MIN_PX || o->size_px > HOST_FONT_MAX_PX) {
@@ -1561,8 +1561,9 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
 
     if (!split_script_word(&c, action, sizeof(action)))
       return -1;
-    if (strcmp(action, "dark") != 0 && strcmp(action, "light") != 0 &&
-        strcmp(action, "toggle") != 0)
+    if (!host_theme_name_valid(action) && strcmp(action, "toggle") != 0 &&
+        strcmp(action, "next") != 0 && strcmp(action, "cycle") != 0 &&
+        strcmp(action, "previous") != 0 && strcmp(action, "prev") != 0)
       return -1;
     if (!host_theme_apply(h, action, "script"))
       return -1;
@@ -5799,13 +5800,15 @@ int main(int argc, char **argv) {
   host_profile_bridge_apply(h);
   host_assist_state_load(h);
   if (h->opt.theme) {
-    if (strcmp(h->opt.theme, "light") == 0)
-      h->theme_light = 1;
-    printf("info host_theme theme=%s source=flag\n", host_theme_name(h));
+    (void)host_theme_apply(h, h->opt.theme, "flag");
   }
-  else if (h->opt.profile_theme) {
-    h->theme_light = h->opt.profile_theme_light;
-    printf("info host_theme theme=%s source=profile\n", host_theme_name(h));
+  else if (h->opt.profile_theme || h->opt.profile_palette_set) {
+    const char *family = h->opt.profile_palette_set &&
+                                 h->opt.profile_palette
+                             ? "modern"
+                             : "solarized";
+    const char *mode = h->opt.profile_theme_light ? "light" : "dark";
+    (void)host_theme_apply_family_mode(h, family, mode, "profile");
   }
   else {
     printf("info host_theme theme=%s source=flag\n", host_theme_name(h));

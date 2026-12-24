@@ -1,6 +1,7 @@
 /* Software surface rendering, scrollbars, lexical + tree-sitter syntax, modeline and Dir columns.
  * Split mechanically from wayland-host.c; behavior preserved. */
 #include "host_internal.h"
+#include "palette/palette_data.h"
 
 /* File-local forward declarations. */
 static void host_man_draw_pane(Host *h, ShmBuffer *b,
@@ -13,151 +14,105 @@ static int host_gutter_cols_for_line_count(int line_count);
 
 
 
-/* M7-T12 palette table. Both themes use Electron Bred's Solarized meanings:
- * dark is base03 background, base02Light fill, base1 text and base3 emphasis;
- * light is base3 background, base2 fill, base01 text and base03 emphasis.
- * Class colors meet the M7-T25 contrast threshold on their theme background. */
-static const HostPalette host_palettes[2] = {
-  { /* dark: Solarized dark */
-    .background = HOST_RGB(0x00, 0x2b, 0x36),      /* base03 */
-    .status_bg = HOST_RGB(0x15, 0x41, 0x4b),       /* base02Light */
-    .status_border = HOST_RGB(0x58, 0x6e, 0x75),   /* base01 */
-    .prompt_bg = HOST_RGB(0x08, 0x40, 0x48),       /* cyanVeryLight */
-    .prompt_border = HOST_RGB(0x26, 0x8b, 0xd2),   /* blue */
-    .pane_divider = HOST_RGB(0x58, 0x6e, 0x75),    /* base01 */
-    .tab_bg = HOST_RGB(0x15, 0x41, 0x4b),          /* base02Light */
-    .tab_bg_focused = HOST_RGB(0x08, 0x3e, 0x55),  /* blueLight */
-    .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
-    .pane_focus_top = HOST_RGB(0x26, 0x8b, 0xd2),    /* nb0 blue */
-    .text_primary = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
-    .text_dim = HOST_RGB(0x83, 0x94, 0x96),        /* base0 */
-    .text_emph = HOST_RGB(0xfd, 0xf6, 0xe3),       /* base3 */
-    .tab_text = HOST_RGB(0x83, 0x94, 0x96),        /* base0 */
-    .cursor = HOST_RGB(0x26, 0x8b, 0xd2),          /* blue */
-    .dir_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
-    .code_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
-    .selection_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight: Trich selection */
-    .diff_add_bg = HOST_RGB(0x10, 0x58, 0x5b),     /* cyanLight */
-    .diff_del_bg = HOST_RGB(0x84, 0x2f, 0x32),     /* redLight */
-    .diff_replace_bg = HOST_RGB(0x24, 0x3e, 0x2b), /* yellow 20% on base03 */
-    .overlay_bg = HOST_RGB(0x15, 0x41, 0x4b),      /* base02Light */
-    .overlay_border = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
-    .overlay_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
-    .active_line = HOST_RGB(0x6e, 0x2f, 0x33),     /* red50 over base03 */
-    .active_line_dim = HOST_RGB(0x21, 0x2c, 0x35), /* 30% of active line */
-    .gutter_bg = HOST_RGB(0x15, 0x41, 0x4b),       /* --clr-fill (base02Light) */
-    .gutter_fg = HOST_RGB(0x83, 0x94, 0x96),       /* --clr-text-light (base0) */
-    .gutter_border = HOST_RGB(0x24, 0x4d, 0x56),   /* #ffffff10 over fill */
-    .gutter_active_bg = HOST_RGB(0x00, 0x2b, 0x36), /* focused activeLineGutter: --clr-bg */
-    .gutter_active_fg = HOST_RGB(0xdc, 0x32, 0x2f), /* focused activeLineGutter: --clr-nb3 */
-    .gutter_active_dim_fg = HOST_RGB(0x26, 0x8b, 0xd2), /* unfocused: --clr-nb0 */
-    .dir_dir = HOST_RGB(0x2a, 0xa1, 0x98),         /* solarized cyan */
-    .dir_file = HOST_RGB(0x85, 0x99, 0x00),        /* solarized green */
-    .dir_link = HOST_RGB(0x6c, 0x71, 0xc4),        /* solarized violet */
-    .dir_link_broken = HOST_RGB(0xdc, 0x32, 0x2f), /* solarized red */
-    .syntax = {
-      [SYN_PLAIN] = HOST_RGB(0x93, 0xa1, 0xa1),      /* base1 */
-      [SYN_COMMENT] = HOST_RGB(0xd3, 0x36, 0x82),    /* nb2 / magenta */
-      [SYN_KEYWORD] = HOST_RGB(0x2a, 0xa1, 0x98),    /* syntax1 / cyan */
-      [SYN_STRING] = HOST_RGB(0x85, 0x99, 0x00),     /* syntax0 / green */
-      [SYN_NUMBER] = HOST_RGB(0x6c, 0x71, 0xc4),     /* syntax3 / violet */
-      [SYN_TYPE] = HOST_RGB(0x26, 0x8b, 0xd2),       /* syntax2 / blue */
-      [SYN_FUNCTION] = HOST_RGB(0xcb, 0x4b, 0x16),   /* syntax5 / orange */
-      [SYN_CONSTANT] = HOST_RGB(0xb5, 0x89, 0x00),   /* syntax4 / yellow */
-      [SYN_REGEXP] = HOST_RGB(0x26, 0x8b, 0xd2),     /* syntax2 / blue */
-      [SYN_PREPROC] = HOST_RGB(0x83, 0x94, 0x96),    /* base0 */
-      [SYN_OPERATOR] = HOST_RGB(0x93, 0xa1, 0xa1),   /* base1 */
-      [SYN_ERROR] = HOST_RGB(0xdc, 0x32, 0x2f),      /* nb3 / red */
-      [SYN_DIFF_ADD] = HOST_RGB(0x85, 0x99, 0x00),   /* classic green */
-      [SYN_DIFF_DEL] = HOST_RGB(0xdc, 0x32, 0x2f),   /* classic red */
-      [SYN_DIFF_HEADER] = HOST_RGB(0xb5, 0x89, 0x00), /* yellow */
-      [SYN_DIFF_HUNK] = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
-      [SYN_CONTEXT] = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
-    },
-  },
-  { /* light: Solarized light */
-    .background = HOST_RGB(0xfd, 0xf6, 0xe3),      /* base3 */
-    .status_bg = HOST_RGB(0xee, 0xe8, 0xd5),       /* base2 */
-    .status_border = HOST_RGB(0x93, 0xa1, 0xa1),   /* base1 */
-    .prompt_bg = HOST_RGB(0xe8, 0xea, 0xd8),       /* cyanVeryLight */
-    .prompt_border = HOST_RGB(0x26, 0x8b, 0xd2),   /* blue */
-    .pane_divider = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
-    .tab_bg = HOST_RGB(0xee, 0xe8, 0xd5),          /* base2 */
-    .tab_bg_focused = HOST_RGB(0xcb, 0xe1, 0xdf),  /* blueLight */
-    .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
-    .pane_focus_top = HOST_RGB(0x26, 0x8b, 0xd2),    /* nb0 blue */
-    .text_primary = HOST_RGB(0x58, 0x6e, 0x75),    /* base01 */
-    .text_dim = HOST_RGB(0x65, 0x7b, 0x83),        /* base00 */
-    .text_emph = HOST_RGB(0x00, 0x2b, 0x36),       /* base03 */
-    .tab_text = HOST_RGB(0x65, 0x7b, 0x83),        /* base00 */
-    .cursor = HOST_RGB(0x26, 0x8b, 0xd2),          /* blue */
-    .dir_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
-    .code_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
-    .selection_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight: Trich selection */
-    .diff_add_bg = HOST_RGB(0xce, 0xdb, 0xcb),     /* cyanLight */
-    .diff_del_bg = HOST_RGB(0xf3, 0xbb, 0xad),     /* redLight */
-    .diff_replace_bg = HOST_RGB(0xef, 0xe0, 0xb6), /* yellow 20% on base3 */
-    .overlay_bg = HOST_RGB(0xee, 0xe8, 0xd5),      /* base2 */
-    .overlay_border = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
-    .overlay_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
-    .active_line = HOST_RGB(0xed, 0x94, 0x89),     /* red50 over base3 */
-    .active_line_dim = HOST_RGB(0xf8, 0xd9, 0xc8), /* 30% of active line */
-    .gutter_bg = HOST_RGB(0xee, 0xe8, 0xd5),       /* --clr-fill (base2) */
-    .gutter_fg = HOST_RGB(0x65, 0x7b, 0x83),       /* --clr-text-light (base00) */
-    .gutter_border = HOST_RGB(0xef, 0xe9, 0xd8),   /* #ffffff10 over fill */
-    .gutter_active_bg = HOST_RGB(0xfd, 0xf6, 0xe3), /* focused activeLineGutter: --clr-bg */
-    .gutter_active_fg = HOST_RGB(0xdc, 0x32, 0x2f), /* focused activeLineGutter: --clr-nb3 */
-    .gutter_active_dim_fg = HOST_RGB(0x26, 0x8b, 0xd2), /* unfocused: --clr-nb0 */
-    .dir_dir = HOST_RGB(0x2a, 0xa1, 0x98),         /* solarized cyan */
-    .dir_file = HOST_RGB(0x85, 0x99, 0x00),        /* solarized green */
-    .dir_link = HOST_RGB(0x6c, 0x71, 0xc4),        /* solarized violet */
-    .dir_link_broken = HOST_RGB(0xdc, 0x32, 0x2f), /* solarized red */
-    .syntax = {
-      [SYN_PLAIN] = HOST_RGB(0x58, 0x6e, 0x75),
-      [SYN_COMMENT] = HOST_RGB(0xd3, 0x36, 0x82),
-      [SYN_KEYWORD] = HOST_RGB(0x2a, 0xa1, 0x98),
-      [SYN_STRING] = HOST_RGB(0x85, 0x99, 0x00),
-      [SYN_NUMBER] = HOST_RGB(0x6c, 0x71, 0xc4),
-      [SYN_TYPE] = HOST_RGB(0x26, 0x8b, 0xd2),
-      [SYN_FUNCTION] = HOST_RGB(0xcb, 0x4b, 0x16),
-      [SYN_CONSTANT] = HOST_RGB(0xb5, 0x89, 0x00),
-      [SYN_REGEXP] = HOST_RGB(0x26, 0x8b, 0xd2),
-      [SYN_PREPROC] = HOST_RGB(0x65, 0x7b, 0x83),   /* base00 */
-      [SYN_OPERATOR] = HOST_RGB(0x58, 0x6e, 0x75),
-      [SYN_ERROR] = HOST_RGB(0xdc, 0x32, 0x2f),
-      [SYN_DIFF_ADD] = HOST_RGB(0x85, 0x99, 0x00),
-      [SYN_DIFF_DEL] = HOST_RGB(0xdc, 0x32, 0x2f),
-      [SYN_DIFF_HEADER] = HOST_RGB(0xb5, 0x89, 0x00),
-      [SYN_DIFF_HUNK] = HOST_RGB(0x26, 0x8b, 0xd2),
-      [SYN_CONTEXT] = HOST_RGB(0x58, 0x6e, 0x75),
-    },
-  },
-};
+/* Built-in palette table generated from the single shared registry in
+ * syntax/palette/palette_data.h (UI + lexical + tree-sitter bridge metadata).
+ * Solarized dark/light entries preserve the exact legacy HostPalette values;
+ * modern dark/light use neutral surfaces + accessible semantic colors. */
+static HostPalette host_palettes[TRICH_PALETTE_COUNT];
+static int host_palettes_ready;
 
+static void host_palettes_init(void) {
+  int id;
+
+  if (host_palettes_ready)
+    return;
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+    HostPalette *pal = &host_palettes[id];
+    int i;
+
+    memset(pal, 0, sizeof(*pal));
+#define COPY_UI(field) \
+    pal->field.r = def->field.r; \
+    pal->field.g = def->field.g; \
+    pal->field.b = def->field.b;
+    TRICH_PAL_UI_FIELD_LIST(COPY_UI)
+#undef COPY_UI
+    for (i = 0; i < SYN_CLASS_COUNT && i < TRICH_PAL_LEX_COUNT; i++) {
+      pal->syntax[i].r = def->lexical[i].r;
+      pal->syntax[i].g = def->lexical[i].g;
+      pal->syntax[i].b = def->lexical[i].b;
+    }
+  }
+  host_palettes_ready = 1;
+}
+
+int host_theme_palette_id(const Host *h) {
+  int id = h ? h->palette_id : 0;
+
+  if (id < 0 || id >= TRICH_PALETTE_COUNT)
+    id = TRICH_PALETTE_SOLARIZED_DARK;
+  return id;
+}
+
+int host_theme_cache_key(const Host *h) {
+  return host_theme_palette_id(h);
+}
+
+int host_theme_is_light(const Host *h) {
+  return strcmp(trich_palette_defs[host_theme_palette_id(h)].mode, "light") == 0;
+}
+
+const char *host_theme_family_name(const Host *h) {
+  return trich_palette_defs[host_theme_palette_id(h)].family;
+}
+
+const char *host_theme_mode_name(const Host *h) {
+  return trich_palette_defs[host_theme_palette_id(h)].mode;
+}
 
 const HostPalette *host_palette(const Host *h) {
-  return h && h->theme_light ? &host_palettes[1] : &host_palettes[0];
+  host_palettes_init();
+  return &host_palettes[host_theme_palette_id(h)];
 }
-
 
 const char *host_theme_name(const Host *h) {
-  return host_palette(h) == &host_palettes[1] ? "light" : "dark";
+  const TrichPaletteDef *def = &trich_palette_defs[host_theme_palette_id(h)];
+
+  return def->legacy_theme ? def->legacy_theme : def->canonical_id;
 }
 
+static int host_theme_resolve_name(const char *name) {
+  if (!name)
+    return -1;
+  if (strcmp(name, "dark") == 0 || strcmp(name, "solarized-dark") == 0)
+    return TRICH_PALETTE_SOLARIZED_DARK;
+  if (strcmp(name, "light") == 0 || strcmp(name, "solarized-light") == 0)
+    return TRICH_PALETTE_SOLARIZED_LIGHT;
+  if (strcmp(name, "modern-dark") == 0)
+    return TRICH_PALETTE_MODERN_DARK;
+  if (strcmp(name, "modern-light") == 0)
+    return TRICH_PALETTE_MODERN_LIGHT;
+  return -1;
+}
 
-int host_theme_apply(Host *h, const char *theme, const char *source) {
-  if (!h || !theme)
+int host_theme_name_valid(const char *name) {
+  return host_theme_resolve_name(name) >= 0;
+}
+
+static int host_theme_set_id(Host *h, int id, const char *source) {
+  const TrichPaletteDef *def;
+
+  if (!h || id < 0 || id >= TRICH_PALETTE_COUNT)
     return 0;
-  if (strcmp(theme, "light") == 0)
-    h->theme_light = 1;
-  else if (strcmp(theme, "dark") == 0)
-    h->theme_light = 0;
-  else if (strcmp(theme, "toggle") == 0)
-    h->theme_light = h->theme_light ? 0 : 1;
+  h->palette_id = id;
+  def = &trich_palette_defs[id];
+  if (def->legacy_theme)
+    printf("info host_theme theme=%s source=%s\n", host_theme_name(h),
+           source ? source : "");
   else
-    return 0;
-  printf("info host_theme theme=%s source=%s\n", host_theme_name(h),
-         source ? source : "");
+    printf("info host_theme theme=%s source=%s palette=%s mode=%s\n",
+           host_theme_name(h), source ? source : "", def->family, def->mode);
   fflush(stdout);
   h->canvas_valid = 0;
   h->redraw_partial_ok = 0;
@@ -165,6 +120,61 @@ int host_theme_apply(Host *h, const char *theme, const char *source) {
   if (h->mapped && h->opt.window_state_file)
     host_write_window_state(h);
   return 1;
+}
+
+int host_theme_apply(Host *h, const char *theme, const char *source) {
+  int cur;
+  int id;
+
+  if (!h || !theme)
+    return 0;
+  cur = host_theme_palette_id(h);
+  if (strcmp(theme, "toggle") == 0) {
+    id = ((cur / 2) * 2) + ((cur % 2) ? 0 : 1);
+  }
+  else if (strcmp(theme, "next") == 0 || strcmp(theme, "cycle") == 0) {
+    id = (cur + 1) % TRICH_PALETTE_COUNT;
+  }
+  else if (strcmp(theme, "previous") == 0 || strcmp(theme, "prev") == 0) {
+    id = (cur + TRICH_PALETTE_COUNT - 1) % TRICH_PALETTE_COUNT;
+  }
+  else {
+    id = host_theme_resolve_name(theme);
+    if (id < 0)
+      return 0;
+  }
+  return host_theme_set_id(h, id, source);
+}
+
+int host_theme_apply_mode(Host *h, int light, const char *source) {
+  int cur;
+
+  if (!h)
+    return 0;
+  cur = host_theme_palette_id(h);
+  return host_theme_set_id(h, (cur / 2) * 2 + (light ? 1 : 0), source);
+}
+
+int host_theme_apply_family_mode(Host *h, const char *family,
+                                 const char *mode, const char *source) {
+  int fam;
+  int light;
+
+  if (!h || !family || !mode)
+    return 0;
+  if (strcmp(family, "solarized") == 0)
+    fam = 0;
+  else if (strcmp(family, "modern") == 0)
+    fam = 1;
+  else
+    return 0;
+  if (strcmp(mode, "dark") == 0)
+    light = 0;
+  else if (strcmp(mode, "light") == 0)
+    light = 1;
+  else
+    return 0;
+  return host_theme_set_id(h, fam * 2 + light, source);
 }
 
 
@@ -181,11 +191,12 @@ HostColor host_markdown_syntax_color(const Host *h, int cls) {
 }
 
 
-/* M7-T18/M7-T25 14-class Solarized palette from host_bridge (theme-independent
- * class spans, recolored on theme switch without reparsing). */
+/* Tree-sitter class palette consumes the selected host palette family/mode
+ * through the bridge API (same shared registry as UI/lexical colors); class
+ * spans stay theme-independent and recolor on switch without reparsing. */
 static const trich_host_palette *host_ts_palette(const Host *h) {
-  return trich_host_palette_get(h && h->theme_light ? TRICH_HOST_THEME_LIGHT
-                                                   : TRICH_HOST_THEME_DARK);
+  return trich_host_palette_get_id(
+      (trich_host_palette_id)host_theme_palette_id(h));
 }
 
 
@@ -10478,7 +10489,7 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, h->height);
   ph = host_visual_hash_i64(ph, h->scale);
   ph = host_visual_hash_i64(ph, h->opt.size_px);
-  ph = host_visual_hash_i64(ph, h->theme_light);
+  ph = host_visual_hash_i64(ph, host_theme_cache_key(h));
   ph = host_assist_visual_hash(ph, h);
   ph = host_visual_hash_i64(ph, h->vis_cols);
   ph = host_visual_hash_i64(ph, h->vis_rows);
@@ -10731,7 +10742,7 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   ph = host_visual_hash_i64(ph, h->margin_px);
   ph = host_visual_hash_i64(ph, h->scale);
   ph = host_visual_hash_i64(ph, h->opt.size_px);
-  ph = host_visual_hash_i64(ph, h->theme_light);
+  ph = host_visual_hash_i64(ph, host_theme_cache_key(h));
   ph = host_visual_hash_i64(ph, h->vis_cols);
   ph = host_visual_hash_i64(ph, h->vis_rows);
   ph = host_visual_hash_i64(ph, h->width);
@@ -10799,7 +10810,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
   uint64_t base = 1469598103934665603ULL;
   char status[1200];
 
-  base = host_visual_hash_i64(base, h->theme_light);
+  base = host_visual_hash_i64(base, host_theme_cache_key(h));
   base = host_visual_hash_i64(base, w);
   base = host_visual_hash_i64(base, hgt);
   for (i = 0; i < n; i++)
@@ -10952,7 +10963,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     }
     content_cols_text = content_cols;
     pbase = 1469598103934665603ULL;
-    pbase = host_visual_hash_i64(pbase, h->theme_light);
+    pbase = host_visual_hash_i64(pbase, host_theme_cache_key(h));
     pbase = host_visual_hash_i64(pbase, h->scale);
     pbase = host_visual_hash_i64(pbase, v->n_panes);
     pbase = host_visual_hash_i64(pbase, focused);

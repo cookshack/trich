@@ -9,6 +9,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "host_bridge.h"
+#include "palette/palette_data.h"
 #include "trich_syntax.h"
 
 #include <errno.h>
@@ -585,6 +586,33 @@ static void test_config_palette_lifecycle(void) {
   CHECK(strcmp(trich_host_theme_name(TRICH_HOST_THEME_DARK), "dark") == 0 &&
         strcmp(trich_host_theme_name(TRICH_HOST_THEME_LIGHT), "light") == 0,
         "theme names");
+  {
+    const trich_host_palette *md =
+        trich_host_palette_get_id(TRICH_HOST_PALETTE_MODERN_DARK);
+    const trich_host_palette *ml =
+        trich_host_palette_get_id(TRICH_HOST_PALETTE_MODERN_LIGHT);
+    CHECK(md != NULL && ml != NULL, "modern palettes present");
+    CHECK(trich_host_palette_get_id((trich_host_palette_id)7) == NULL,
+          "invalid palette id rejected");
+    if (md && ml) {
+      CHECK(md->background_primary.r == 0x0d &&
+            md->background_primary.g == 0x11 &&
+            md->background_primary.b == 0x17,
+            "modern dark background");
+      CHECK(ml->background_primary.r == 0xff &&
+            ml->background_primary.g == 0xff &&
+            ml->background_primary.b == 0xff,
+            "modern light background not cream");
+      CHECK(md->classes[ TRICH_SYNTAX_CLASS_COMMENT ].r == 0x8b &&
+            ml->classes[ TRICH_SYNTAX_CLASS_COMMENT ].r == 0x57,
+            "modern family token palette distinct per mode");
+      CHECK(strcmp(trich_host_palette_name(TRICH_HOST_PALETTE_MODERN_DARK),
+                   "modern-dark") == 0 &&
+            strcmp(trich_host_palette_name(TRICH_HOST_PALETTE_SOLARIZED_DARK),
+                   "dark") == 0,
+            "palette names");
+    }
+  }
 
   trich_host_free(NULL);
   trich_host_result_free(NULL);
@@ -2200,26 +2228,88 @@ static void run_bench(void) {
 static void print_palette(void) {
   int t;
 
-  for (t = 0; t < 2; t++) {
-    trich_host_theme theme = (trich_host_theme)t;
-    const trich_host_palette *p = trich_host_palette_get(theme);
+  for (t = 0; t < TRICH_HOST_PALETTE_COUNT; t++) {
+    trich_host_palette_id id = (trich_host_palette_id)t;
+    const trich_host_palette *p = trich_host_palette_get_id(id);
+    const char *name = trich_host_palette_name(id);
     uint32_t i;
 
     if (!p) continue;
-    printf("%s bg #%02x%02x%02x\n", trich_host_theme_name(theme),
+    printf("%s bg #%02x%02x%02x\n", name,
            p->background_primary.r, p->background_primary.g,
            p->background_primary.b);
     for (i = 0; i < p->background_extra_count; i++)
-      printf("%s extra #%02x%02x%02x\n", trich_host_theme_name(theme),
+      printf("%s extra #%02x%02x%02x\n", name,
              p->background_extra[ i ].r, p->background_extra[ i ].g,
              p->background_extra[ i ].b);
     for (i = 0; i < TRICH_SYNTAX_CLASS_COUNT; i++) {
       const trich_host_palette_entry *e = &p->classes[ i ];
 
-      printf("%s %s #%02x%02x%02x italic=%u\n", trich_host_theme_name(theme),
+      printf("%s %s #%02x%02x%02x italic=%u\n", name,
              trich_syntax_class_name((trich_syntax_class)i), e->r, e->g, e->b,
              e->italic);
     }
+  }
+}
+
+static void print_palette_ui(void) {
+  static const char *lex_names[TRICH_PAL_LEX_COUNT] = {
+    "plain", "comment", "keyword", "string", "number", "type",
+    "function", "constant", "regexp", "preprocessor", "operator",
+    "error", "diff_add", "diff_del", "diff_header", "diff_hunk", "context"
+  };
+  int t;
+
+  for (t = 0; t < TRICH_PALETTE_COUNT; t++) {
+    const TrichPaletteDef *d = &trich_palette_defs[t];
+    const char *name = d->legacy_theme ? d->legacy_theme : d->canonical_id;
+    int i;
+
+    printf("palette %s canonical_id=%s family=%s mode=%s\n", name, d->canonical_id,
+           d->family, d->mode);
+#define PRINT_UI_FIELD(field) \
+    printf("ui %s %s #%02x%02x%02x\n", name, #field, d->field.r, \
+           d->field.g, d->field.b);
+    PRINT_UI_FIELD(background)
+    PRINT_UI_FIELD(status_bg)
+    PRINT_UI_FIELD(status_border)
+    PRINT_UI_FIELD(prompt_bg)
+    PRINT_UI_FIELD(prompt_border)
+    PRINT_UI_FIELD(pane_divider)
+    PRINT_UI_FIELD(tab_bg)
+    PRINT_UI_FIELD(tab_bg_focused)
+    PRINT_UI_FIELD(pane_focus_border)
+    PRINT_UI_FIELD(pane_focus_top)
+    PRINT_UI_FIELD(text_primary)
+    PRINT_UI_FIELD(text_dim)
+    PRINT_UI_FIELD(text_emph)
+    PRINT_UI_FIELD(tab_text)
+    PRINT_UI_FIELD(cursor)
+    PRINT_UI_FIELD(dir_selected_bg)
+    PRINT_UI_FIELD(code_selected_bg)
+    PRINT_UI_FIELD(selection_bg)
+    PRINT_UI_FIELD(diff_add_bg)
+    PRINT_UI_FIELD(diff_del_bg)
+    PRINT_UI_FIELD(diff_replace_bg)
+    PRINT_UI_FIELD(overlay_bg)
+    PRINT_UI_FIELD(overlay_border)
+    PRINT_UI_FIELD(overlay_selected_bg)
+    PRINT_UI_FIELD(active_line)
+    PRINT_UI_FIELD(active_line_dim)
+    PRINT_UI_FIELD(gutter_bg)
+    PRINT_UI_FIELD(gutter_fg)
+    PRINT_UI_FIELD(gutter_border)
+    PRINT_UI_FIELD(gutter_active_bg)
+    PRINT_UI_FIELD(gutter_active_fg)
+    PRINT_UI_FIELD(gutter_active_dim_fg)
+    PRINT_UI_FIELD(dir_dir)
+    PRINT_UI_FIELD(dir_file)
+    PRINT_UI_FIELD(dir_link)
+    PRINT_UI_FIELD(dir_link_broken)
+#undef PRINT_UI_FIELD
+    for (i = 0; i < TRICH_PAL_LEX_COUNT; i++)
+      printf("lex %s %s #%02x%02x%02x\n", name, lex_names[i],
+             d->lexical[i].r, d->lexical[i].g, d->lexical[i].b);
   }
 }
 
@@ -2303,6 +2393,10 @@ static int dump_spans(const char *path, const char *lang_str,
 int main(int argc, char **argv) {
   if (argc > 1 && strcmp(argv[ 1 ], "--palette") == 0) {
     print_palette();
+    return 0;
+  }
+  if (argc > 1 && strcmp(argv[ 1 ], "--palette-ui") == 0) {
+    print_palette_ui();
     return 0;
   }
   if (argc > 1 && strcmp(argv[ 1 ], "--bench") == 0) {

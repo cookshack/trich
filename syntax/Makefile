@@ -153,7 +153,7 @@ $(BUILD)/trich_syntax.o: engine/trich_syntax.c engine/trich_syntax.h \
 	$(CC) $(OPT) $(COMMON_CFLAGS) $(ENGINE_CFLAGS) -c $< -o $@
 
 $(BUILD)/host_bridge.o: host_bridge.c host_bridge.h engine/trich_syntax.h \
-	engine/trich_syntax_internal.h | $(BUILD)
+	engine/trich_syntax_internal.h palette/palette_data.h | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) $(ENGINE_CFLAGS) -c $< -o $@
 
 $(LIB): $(LIB_OBJS)
@@ -164,7 +164,8 @@ $(TEST_BIN): engine/engine_test.c $(LIB) | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) -Iengine -Ivendor/tree-sitter/include \
 		engine/engine_test.c $(LIB) -lpthread -o $@
 
-$(HOST_BRIDGE_TEST_BIN): engine/host_bridge_test.c $(LIB) host_bridge.h | $(BUILD)
+$(HOST_BRIDGE_TEST_BIN): engine/host_bridge_test.c $(LIB) host_bridge.h \
+	palette/palette_data.h | $(BUILD)
 	$(CC) $(OPT) $(COMMON_CFLAGS) -I. -Iengine -Ivendor/tree-sitter/include \
 		engine/host_bridge_test.c $(LIB) -lpthread -o $@
 

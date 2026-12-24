@@ -13,7 +13,8 @@ CORE_OBJS := $(BUILD_DIR)/trich_slice.o $(BUILD_DIR)/sexpr.o \
 	$(BUILD_DIR)/scenario.o
 SYNTAX_DIR := ../syntax
 SYNTAX_LIB := $(SYNTAX_DIR)/build/libtrich_syntax.a
-SYNTAX_HEADERS := $(SYNTAX_DIR)/host_bridge.h $(SYNTAX_DIR)/engine/trich_syntax.h
+SYNTAX_HEADERS := $(SYNTAX_DIR)/host_bridge.h $(SYNTAX_DIR)/engine/trich_syntax.h \
+	$(SYNTAX_DIR)/palette/palette_data.h
 SYNTAX_CFLAGS := -I$(SYNTAX_DIR) -I$(SYNTAX_DIR)/engine
 
 WAYLAND_PROTOCOLS_DIR ?= /usr/share/wayland-protocols
@@ -108,6 +109,7 @@ $(BUILD_DIR)/%.o: $(CORE_DIR)/%.c $(CORE_HEADERS) | $(BUILD_DIR)
 # needed, without relinking an already-current host on every launch.
 SYNTAX_DEPS := $(SYNTAX_DIR)/Makefile \
 	$(SYNTAX_DIR)/host_bridge.c $(SYNTAX_DIR)/host_bridge.h \
+	$(SYNTAX_DIR)/palette/palette_data.h \
 	$(SYNTAX_DIR)/engine/trich_syntax.c $(SYNTAX_DIR)/engine/trich_syntax.h \
 	$(SYNTAX_DIR)/engine/trich_syntax_internal.h \
 	$(SYNTAX_DIR)/gen_queries.py \

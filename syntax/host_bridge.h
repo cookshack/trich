@@ -105,6 +105,17 @@ typedef enum {
   TRICH_HOST_THEME_LIGHT = 1
 } trich_host_theme;
 
+/* Built-in palette IDs (stable order: solarized dark/light, modern dark/light).
+ * Legacy dark/light map to the Solarized family; modern-dark/modern-light are
+ * the named modern family with accessible dark/light variants. */
+typedef enum {
+  TRICH_HOST_PALETTE_SOLARIZED_DARK = 0,
+  TRICH_HOST_PALETTE_SOLARIZED_LIGHT = 1,
+  TRICH_HOST_PALETTE_MODERN_DARK = 2,
+  TRICH_HOST_PALETTE_MODERN_LIGHT = 3,
+  TRICH_HOST_PALETTE_COUNT = 4
+} trich_host_palette_id;
+
 typedef struct {
   uint8_t r;
   uint8_t g;
@@ -125,12 +136,16 @@ typedef struct {
   uint32_t background_extra_count;
 } trich_host_palette;
 
-/* Returns the static palette table (kept byte/semantically in sync with
- * palette/solarized_tokens.json by host_bridge_check.sh), or NULL for an
- * invalid theme.  Diff add/del/header/hunk colors stay host/M7-T13's classic
- * treatment and are intentionally not in this token palette. */
+/* Returns the static palette table generated from the shared registry in
+ * palette/palette_data.h (checked against palette JSON files by
+ * host_bridge_check.sh), or NULL for an invalid id/theme.  Legacy
+ * trich_host_palette_get(dark|light) returns Solarized dark/light unchanged.
+ * Diff add/del/header/hunk colors stay host/M7-T13's classic treatment and
+ * are intentionally not in this token palette. */
 const trich_host_palette *trich_host_palette_get(trich_host_theme theme);
+const trich_host_palette *trich_host_palette_get_id(trich_host_palette_id id);
 const char *trich_host_theme_name(trich_host_theme theme);
+const char *trich_host_palette_name(trich_host_palette_id id);
 
 /* ---- Lifecycle/config --------------------------------------------------- */
 

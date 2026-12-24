@@ -75,6 +75,18 @@
               "light"
             ]
           },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
           "core.throwOnWarn.enabled": {
             "type": "bool",
             "source": "default",
@@ -300,6 +312,18 @@
             "enum": [
               "dark",
               "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -539,6 +563,18 @@
               "light"
             ]
           },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
           "core.throwOnWarn.enabled": {
             "type": "bool",
             "source": "default",
@@ -740,6 +776,18 @@
             "enum": [
               "dark",
               "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -1204,6 +1252,18 @@
             "enum": [
               "dark",
               "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -2292,15 +2352,6 @@
             "layers": {
               "global": 113
             }
-          },
-          "z.unknown.114": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 114
-            }
           }
         },
         "layers": {
@@ -2450,6 +2501,342 @@
           "init": {}
         },
         "warnings": []
+      }
+    },
+    {
+      "name": "core.theme.palette precedence",
+      "global": {
+        "core.theme.palette": "solarized",
+        "core.theme.mode": "light"
+      },
+      "profile": {
+        "core.theme.palette": "modern",
+        "core.theme.mode": "dark"
+      },
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.theme.mode": "dark",
+          "core.theme.palette": "modern",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "light",
+              "profile": "dark"
+            },
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "solarized",
+              "profile": "modern"
+            },
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          }
+        },
+        "layers": {
+          "global": {
+            "core.theme.mode": "light",
+            "core.theme.palette": "solarized"
+          },
+          "profile": {
+            "core.theme.mode": "dark",
+            "core.theme.palette": "modern"
+          },
+          "init": {}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "core.theme.palette invalid",
+      "global": {},
+      "profile": {
+        "core.theme.palette": "plaid"
+      },
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          }
+        },
+        "layers": {
+          "global": {},
+          "profile": {},
+          "init": {}
+        },
+        "warnings": [
+          "option_value_invalid"
+        ]
       }
     }
   ],
@@ -2726,6 +3113,18 @@
             "enum": [
               "dark",
               "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
             ]
           },
           "core.throwOnWarn.enabled": {

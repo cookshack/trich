@@ -926,6 +926,8 @@ typedef struct {
   const char *theme;
   int profile_theme;
   int profile_theme_light;
+  int profile_palette;
+  int profile_palette_set;
   int no_syntax;
   int lexical_syntax;
   int syntax_timeout_ms;
@@ -2142,8 +2144,9 @@ struct Host {
   int input_reveal_selection_pending;
   int goto_line_center_pending;
 
-  /* M7-T12 host color theme (per-window only; no service/context state). */
-  int theme_light;
+  /* M7-T12/T124 host palette identity (per-window only; no service/context
+   * state): stable built-in palette id (family + dark/light polarity). */
+  int palette_id;
 
   /* Renderer hot-path caches (todo 010). */
   HostGlyphCache *glyph_cache;
@@ -2531,7 +2534,16 @@ FORCE_INLINE void buf_set_color(ShmBuffer *b, int x, int y,
 /* Cross-module prototypes and globals. */
 const HostPalette *host_palette(const Host *h);
 const char *host_theme_name(const Host *h);
+const char *host_theme_family_name(const Host *h);
+const char *host_theme_mode_name(const Host *h);
+int host_theme_palette_id(const Host *h);
+int host_theme_cache_key(const Host *h);
+int host_theme_is_light(const Host *h);
+int host_theme_name_valid(const char *name);
 int host_theme_apply(Host *h, const char *theme, const char *source);
+int host_theme_apply_mode(Host *h, int light, const char *source);
+int host_theme_apply_family_mode(Host *h, const char *family,
+                                 const char *mode, const char *source);
 double now_ms(void);
 void mark(Timings *t, const char *name);
 void log_escape_text_limit(const char *src, char *dst, size_t cap,

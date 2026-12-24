@@ -1730,10 +1730,11 @@ void host_write_window_state(Host *h) {
   n = snprintf(buf, sizeof(buf),
                "{\"schema\":\"trich-window-state/v1\",\"width\":%d,"
                "\"height\":%d,\"maximized\":%s,\"fullscreen\":%s,"
-               "\"size_px\":%d,\"theme\":\"%s\","
+               "\"size_px\":%d,\"theme\":\"%s\",\"theme_palette\":\"%s\","
                "\"assist\":%s,\"assist_width\":%d%s%s}\n",
                width, height, maximized ? "true" : "false",
-               fullscreen ? "true" : "false", size_px, host_theme_name(h),
+               fullscreen ? "true" : "false", size_px,
+               host_theme_mode_name(h), host_theme_family_name(h),
                h->assist.enabled ? "true" : "false",
                h->assist.width > 0 ? h->assist.width
                    : (h->assist.visible ? h->assist.sidebar_cols : 0),

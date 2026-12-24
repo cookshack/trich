@@ -68,6 +68,10 @@ var optionSchemaGo = map[string]OptionSpec{
 		Type: "str", Enum: []string{"dark", "light"}, Dynamic: true,
 		Source: "host theme default (dark) / --theme flag",
 	},
+	"core.theme.palette": {
+		Type: "str", Enum: []string{"solarized", "modern"}, Dynamic: true,
+		Source: "host palette family default (solarized) / --theme flag",
+	},
 	"core.throwOnWarn.enabled": {
 		Type: "bool", HasDefault: true, Default: false, Source: "js/opt.mjs",
 	},

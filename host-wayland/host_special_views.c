@@ -3215,6 +3215,28 @@ static PJson *pj_make_str(const char *s) {
 }
 
 
+static PJson *pj_make_str_enum2(const char *a, const char *b) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (!v)
+    return NULL;
+  v->kind = PJ_ARR;
+  v->items = calloc(2, sizeof(*v->items));
+  if (!v->items) {
+    free(v);
+    return NULL;
+  }
+  v->items[0] = pj_make_str(a);
+  v->items[1] = pj_make_str(b);
+  if (!v->items[0] || !v->items[1]) {
+    pj_free(v);
+    return NULL;
+  }
+  v->n = 2;
+  return v;
+}
+
+
 static void pj_out_putn(PjOut *o, const char *s, size_t n) {
   size_t avail;
 
@@ -3820,7 +3842,9 @@ static int host_option_recompute_effective(Host *h, HostOption *o) {
     if (o->has_default && o->default_value)
       nv = pj_clone(o->default_value);
     else if (strcmp(o->name, "core.theme.mode") == 0)
-      nv = pj_make_str(h->opt.theme ? h->opt.theme : "dark");
+      nv = pj_make_str(host_theme_mode_name(h));
+    else if (strcmp(o->name, "core.theme.palette") == 0)
+      nv = pj_make_str(host_theme_family_name(h));
     else if (strcmp(o->name, "core.fontSize") == 0)
       nv = pj_make_num((double)h->opt.size_px);
   }
@@ -4069,7 +4093,7 @@ void host_options_sync_effective_values(Host *h) {
     }
     pj_free(v);
   }
-  v = pj_make_str(host_theme_name(h));
+  v = pj_make_str(host_theme_mode_name(h));
   if (v) {
     idx = host_options_find(h, "core.theme.mode");
     if (idx < 0) {
@@ -4082,9 +4106,36 @@ void host_options_sync_effective_values(Host *h) {
     }
     if (idx >= 0) {
       o = &h->options.items[host_options_find(h, "core.theme.mode")];
+      if (!o->enum_values)
+        o->enum_values = pj_make_str_enum2("dark", "light");
       pj_free(o->value);
       o->value = pj_clone(v);
       pending_idx = host_options_pending_find(h, "core.theme.mode");
+      if (pending_idx < 0) {
+        pj_free(o->initial);
+        o->initial = pj_clone(v);
+      }
+    }
+    pj_free(v);
+  }
+  v = pj_make_str(host_theme_family_name(h));
+  if (v) {
+    idx = host_options_find(h, "core.theme.palette");
+    if (idx < 0) {
+      if (h->options.count < HOST_OPTIONS_MAX) {
+        idx = host_option_add_builtin(h, "core.theme.palette", "str",
+                                      pj_clone(v));
+        qsort(h->options.items, (size_t)h->options.count,
+              sizeof(h->options.items[0]), host_options_cmp);
+      }
+    }
+    if (idx >= 0) {
+      o = &h->options.items[host_options_find(h, "core.theme.palette")];
+      if (!o->enum_values)
+        o->enum_values = pj_make_str_enum2("solarized", "modern");
+      pj_free(o->value);
+      o->value = pj_clone(v);
+      pending_idx = host_options_pending_find(h, "core.theme.palette");
       if (pending_idx < 0) {
         pj_free(o->initial);
         o->initial = pj_clone(v);
@@ -4096,6 +4147,8 @@ void host_options_sync_effective_values(Host *h) {
     h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
 }
 
+
+static void host_options_apply_theme_effective(Host *h, HostOption *o);
 
 static void host_options_reapply_pending(Host *h) {
   int i;
@@ -4120,9 +4173,9 @@ static void host_options_reapply_pending(Host *h) {
     else
       host_option_set_layer(o, scope, 1, p->value);
     if (host_option_recompute_effective(h, o) &&
-        strcmp(o->name, "core.theme.mode") == 0 &&
-        o->value && o->value->kind == PJ_STR)
-      (void)host_theme_apply(h, o->value->str, "options");
+        (strcmp(o->name, "core.theme.mode") == 0 ||
+         strcmp(o->name, "core.theme.palette") == 0))
+      host_options_apply_theme_effective(h, o);
   }
 }
 
@@ -4148,9 +4201,10 @@ void host_options_load_from_root(Host *h, const PJson *root) {
       if (!host_option_name_safe(name))
         continue;
       if (strcmp(name, "core.fontSize") == 0 ||
-          strcmp(name, "core.theme.mode") == 0)
+          strcmp(name, "core.theme.mode") == 0 ||
+          strcmp(name, "core.theme.palette") == 0)
         continue;
-      if (h->options.count >= HOST_OPTIONS_MAX - 2) {
+      if (h->options.count >= HOST_OPTIONS_MAX - 3) {
         h->options.truncated = 1;
         continue;
       }
@@ -4484,13 +4538,40 @@ static void host_options_log_change(Host *h, const HostOption *o,
 }
 
 
+static const char *host_options_effective_theme_value(Host *h,
+                                                     const char *name,
+                                                     const char *fallback) {
+  int idx = host_options_find(h, name);
+  const HostOption *o;
+
+  if (idx < 0)
+    return fallback;
+  o = &h->options.items[idx];
+  if (!o->value || o->value->kind != PJ_STR || !o->value->str ||
+      !o->value->str[0])
+    return fallback;
+  return o->value->str;
+}
+
 static void host_options_apply_theme_effective(Host *h, HostOption *o) {
-  if (!h || !o || strcmp(o->name, "core.theme.mode") != 0)
+  const char *palette;
+  const char *mode;
+
+  if (!h || !o || (strcmp(o->name, "core.theme.mode") != 0 &&
+                   strcmp(o->name, "core.theme.palette") != 0))
     return;
-  if (!o->value || o->value->kind != PJ_STR || !o->value->str)
+  palette = host_options_effective_theme_value(h, "core.theme.palette",
+                                               host_theme_family_name(h));
+  mode = host_options_effective_theme_value(h, "core.theme.mode",
+                                            host_theme_mode_name(h));
+  if ((strcmp(palette, "solarized") != 0 &&
+       strcmp(palette, "modern") != 0) ||
+      (strcmp(mode, "dark") != 0 && strcmp(mode, "light") != 0))
     return;
-  if (strcmp(host_theme_name(h), o->value->str) != 0)
-    (void)host_theme_apply(h, o->value->str, "options");
+  if (strcmp(host_theme_family_name(h), palette) == 0 &&
+      strcmp(host_theme_mode_name(h), mode) == 0)
+    return;
+  (void)host_theme_apply_family_mode(h, palette, mode, "options");
 }
 
 
@@ -4573,6 +4654,58 @@ static void host_options_toggle_theme(Host *h, int idx, const char *source) {
     cur = host_theme_name(h);
   }
   next = strcmp(cur, "light") == 0 ? "dark" : "light";
+  nv = pj_make_str(next);
+  if (!nv)
+    return;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  host_options_apply_theme_effective(h, o);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=str "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_toggle_palette(Host *h, int idx,
+                                        const char *source) {
+  HostOption *o;
+  int scope;
+  const char *cur;
+  const char *next;
+  PJson *nv;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->name, "core.theme.palette") != 0)
+    return;
+  scope = host_options_target_scope_index(h);
+  if (o->layer_present[scope] && o->layer_value[scope] &&
+      o->layer_value[scope]->kind == PJ_STR && o->layer_value[scope]->str) {
+    cur = o->layer_value[scope]->str;
+  }
+  else if (o->value && o->value->kind == PJ_STR && o->value->str) {
+    cur = o->value->str;
+  }
+  else {
+    cur = host_theme_family_name(h);
+  }
+  next = strcmp(cur, "modern") == 0 ? "solarized" : "modern";
   nv = pj_make_str(next);
   if (!nv)
     return;
@@ -4715,6 +4848,10 @@ static void host_options_activate_index(Host *h, int idx, const char *source) {
   }
   if (strcmp(o->name, "core.theme.mode") == 0) {
     host_options_toggle_theme(h, idx, source);
+    return;
+  }
+  if (strcmp(o->name, "core.theme.palette") == 0) {
+    host_options_toggle_palette(h, idx, source);
     return;
   }
   if (strcmp(o->type, "array") == 0 || strcmp(o->type, "struct") == 0) {

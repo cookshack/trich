@@ -62,6 +62,12 @@ export const OPTIONS_SCHEMA = Object.freeze({
     dynamic: true,
     source: 'host theme default (dark) / --theme flag',
   },
+  'core.theme.palette': {
+    type: 'str',
+    enum: [ 'solarized', 'modern' ],
+    dynamic: true,
+    source: 'host palette family default (solarized) / --theme flag',
+  },
   'core.throwOnWarn.enabled': {
     type: 'bool',
     default: false,

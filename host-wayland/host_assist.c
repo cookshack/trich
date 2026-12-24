@@ -1134,7 +1134,7 @@ static uint64_t assist_content_signature(Host *h) {
     return 0;
   sig = assist_hash_i64(sig, h->svc ? 1 : 0);
   sig = assist_hash_i64(sig, h->core ? 1 : 0);
-  sig = assist_hash_i64(sig, h->theme_light);
+  sig = assist_hash_i64(sig, host_theme_cache_key(h));
   special = assist_special_kind(h);
   sig = assist_hash_str(sig, special ? special : "");
   if (h->svc) {
@@ -2574,7 +2574,7 @@ void host_assist_log(Host *h, const char *source, const char *event,
   sig = assist_hash_i64(sig,
                         (long long)assist_vc_fingerprint(a));
   sig = assist_hash_i64(sig, (long long)a->content_hash);
-  sig = assist_hash_i64(sig, h->theme_light);
+  sig = assist_hash_i64(sig, host_theme_cache_key(h));
   sig = assist_hash_i64(sig, h->scale);
   sig = assist_hash_str(sig, a->surface);
   sig = assist_hash_str(sig, a->mode_key);

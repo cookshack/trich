@@ -8,6 +8,7 @@
 #include "host_bridge.h"
 #include "trich_syntax.h"
 #include "trich_syntax_internal.h"
+#include "palette/palette_data.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -44,63 +45,63 @@ static void copy_str(char *dst, size_t dst_size, const char *src) {
   }
 }
 
-/* ---- Palette (kept in sync with palette/solarized_tokens.json) --------- */
+/* ---- Palette (generated from the shared registry palette_data.h) -------- */
 
-static const trich_host_palette host_palettes[2] = {
-  { /* dark */
-    .classes = {
-      [TRICH_SYNTAX_CLASS_PLAIN] = { 0x93, 0xa1, 0xa1, 0 },
-      [TRICH_SYNTAX_CLASS_COMMENT] = { 0xd8, 0x4d, 0x8e, 0 },
-      [TRICH_SYNTAX_CLASS_KEYWORD] = { 0x2a, 0xa1, 0x98, 0 },
-      [TRICH_SYNTAX_CLASS_STRING] = { 0x85, 0x99, 0x00, 0 },
-      [TRICH_SYNTAX_CLASS_NUMBER] = { 0x7d, 0x81, 0xc8, 0 },
-      [TRICH_SYNTAX_CLASS_TYPE] = { 0x26, 0x8b, 0xd2, 0 },
-      [TRICH_SYNTAX_CLASS_FUNCTION] = { 0xd1, 0x60, 0x2f, 0 },
-      [TRICH_SYNTAX_CLASS_VARIABLE] = { 0x83, 0x94, 0x96, 0 },
-      [TRICH_SYNTAX_CLASS_CONSTANT] = { 0xb5, 0x89, 0x00, 0 },
-      [TRICH_SYNTAX_CLASS_REGEXP] = { 0x66, 0xab, 0xd7, 0 },
-      [TRICH_SYNTAX_CLASS_PREPROCESSOR] = { 0xb0, 0x7b, 0xd0, 0 },
-      [TRICH_SYNTAX_CLASS_META] = { 0x98, 0x99, 0xcd, 0 },
-      [TRICH_SYNTAX_CLASS_OPERATOR] = { 0xc0, 0xc0, 0xc0, 0 },
-      [TRICH_SYNTAX_CLASS_ERROR] = { 0xe0, 0x4a, 0x45, 0 },
-    },
-    .background_primary = { 0x00, 0x2b, 0x36 },
-    .background_extra = { { 0, 0, 0 }, { 0, 0, 0 } },
-    .background_extra_count = 0,
-  },
-  { /* light */
-    .classes = {
-      [TRICH_SYNTAX_CLASS_PLAIN] = { 0x58, 0x6e, 0x75, 0 },
-      [TRICH_SYNTAX_CLASS_COMMENT] = { 0x65, 0x7b, 0x83, 0 },
-      [TRICH_SYNTAX_CLASS_KEYWORD] = { 0x1b, 0x6e, 0xa3, 0 },
-      [TRICH_SYNTAX_CLASS_STRING] = { 0x5d, 0x78, 0x10, 0 },
-      [TRICH_SYNTAX_CLASS_NUMBER] = { 0x7f, 0x6d, 0x10, 0 },
-      [TRICH_SYNTAX_CLASS_TYPE] = { 0x1d, 0x7e, 0x7b, 0 },
-      [TRICH_SYNTAX_CLASS_FUNCTION] = { 0xcb, 0x4b, 0x16, 0 },
-      [TRICH_SYNTAX_CLASS_VARIABLE] = { 0x07, 0x36, 0x42, 0 },
-      [TRICH_SYNTAX_CLASS_CONSTANT] = { 0xd3, 0x36, 0x82, 0 },
-      [TRICH_SYNTAX_CLASS_REGEXP] = { 0x6c, 0x71, 0xc4, 0 },
-      [TRICH_SYNTAX_CLASS_PREPROCESSOR] = { 0x89, 0x32, 0x67, 0 },
-      [TRICH_SYNTAX_CLASS_META] = { 0x46, 0x58, 0x92, 0 },
-      [TRICH_SYNTAX_CLASS_OPERATOR] = { 0x42, 0x5f, 0x68, 0 },
-      [TRICH_SYNTAX_CLASS_ERROR] = { 0xdc, 0x32, 0x2f, 0 },
-    },
-    .background_primary = { 0xfd, 0xf6, 0xe3 },
-    .background_extra = { { 0xee, 0xe8, 0xd5 }, { 0, 0, 0 } },
-    .background_extra_count = 1,
-  },
-};
+static trich_host_palette host_palettes[TRICH_PALETTE_COUNT];
+static pthread_once_t host_palettes_once = PTHREAD_ONCE_INIT;
+
+static void init_host_palettes(void) {
+  int id;
+  int i;
+
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+    trich_host_palette *pal = &host_palettes[id];
+
+    memset(pal, 0, sizeof(*pal));
+    for (i = 0; i < TRICH_SYNTAX_CLASS_COUNT && i < TRICH_PAL_TS_COUNT; i++) {
+      pal->classes[i].r = def->ts[i].r;
+      pal->classes[i].g = def->ts[i].g;
+      pal->classes[i].b = def->ts[i].b;
+      pal->classes[i].italic = 0;
+    }
+    pal->background_primary.r = def->background_primary.r;
+    pal->background_primary.g = def->background_primary.g;
+    pal->background_primary.b = def->background_primary.b;
+    pal->background_extra_count = def->background_extra_count;
+    for (i = 0; i < (int)def->background_extra_count && i < 2; i++) {
+      pal->background_extra[i].r = def->background_extra[i].r;
+      pal->background_extra[i].g = def->background_extra[i].g;
+      pal->background_extra[i].b = def->background_extra[i].b;
+    }
+  }
+}
+
+const trich_host_palette *trich_host_palette_get_id(trich_host_palette_id id) {
+  if (id < 0 || id >= TRICH_HOST_PALETTE_COUNT)
+    return NULL;
+  pthread_once(&host_palettes_once, init_host_palettes);
+  return &host_palettes[id];
+}
 
 const trich_host_palette *trich_host_palette_get(trich_host_theme theme) {
   if (theme != TRICH_HOST_THEME_DARK && theme != TRICH_HOST_THEME_LIGHT)
     return NULL;
-  return &host_palettes[ theme ];
+  return trich_host_palette_get_id((trich_host_palette_id)theme);
 }
 
 const char *trich_host_theme_name(trich_host_theme theme) {
   if (theme == TRICH_HOST_THEME_DARK) return "dark";
   if (theme == TRICH_HOST_THEME_LIGHT) return "light";
   return "unknown";
+}
+
+const char *trich_host_palette_name(trich_host_palette_id id) {
+  if (id < 0 || id >= TRICH_HOST_PALETTE_COUNT)
+    return "unknown";
+  return trich_palette_defs[id].legacy_theme
+             ? trich_palette_defs[id].legacy_theme
+             : trich_palette_defs[id].canonical_id;
 }
 
 /* ---- Config and result helpers ----------------------------------------- */

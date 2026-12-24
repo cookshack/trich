@@ -6990,7 +6990,15 @@ static HostCmdResult host_cmd_code_answer_question(Host *h, const char *arg) {
 
 
 static HostCmdResult host_cmd_theme(Host *h, const char *arg) {
-  return host_theme_apply(h, arg ? arg : "dark", "command")
+  const char *a = arg ? arg : "dark";
+
+  if (strcmp(a, "dark") == 0 || strcmp(a, "mode-dark") == 0)
+    return host_theme_apply_mode(h, 0, "command")
+               ? HOST_CMD_OK : HOST_CMD_FAILED;
+  if (strcmp(a, "light") == 0 || strcmp(a, "mode-light") == 0)
+    return host_theme_apply_mode(h, 1, "command")
+               ? HOST_CMD_OK : HOST_CMD_FAILED;
+  return host_theme_apply(h, a, "command")
              ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
@@ -7679,8 +7687,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_clipboard, "cut", HOST_SURF_EDITABLE },
   { "cut line", "Kill from point to end of line into kill ring", "C-k",
     HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },
-  { "dark mode", "Switch to dark theme", "", HOST_CTX_BOTH, host_cmd_theme,
-    "dark", HOST_SURF_ALL },
+  { "dark mode", "Switch active theme family to dark", "", HOST_CTX_BOTH,
+    host_cmd_theme, "mode-dark", HOST_SURF_ALL },
   { "delete next word", "Delete next word into kill ring", "A-d",
     HOST_CTX_SERVICE, host_cmd_clipboard, "delete-next-word",
     HOST_SURF_EDITABLE },
@@ -7759,8 +7767,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_history, "forward", HOST_SURF_ALL },
   { "kill line", "Kill from point to end of line into kill ring", "",
     HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },
-  { "light mode", "Switch to light theme", "", HOST_CTX_BOTH, host_cmd_theme,
-    "light", HOST_SURF_ALL },
+  { "light mode", "Switch active theme family to light", "", HOST_CTX_BOTH,
+    host_cmd_theme, "mode-light", HOST_SURF_ALL },
   { "lowercase word", "Lowercase next word or group", "A-l",
     HOST_CTX_SERVICE, host_cmd_edit, "lowercase word", HOST_SURF_EDITABLE },
   { "link", "Create symlink from selected Dir entry", "l", HOST_CTX_SERVICE,
@@ -7969,8 +7977,20 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_split, "vertical", HOST_SURF_ALL },
   { "syntax status", "Show syntax status (tree-sitter or lexical fallback)", "", HOST_CTX_BOTH,
     host_cmd_syntax, NULL, HOST_SURF_ALL },
-  { "toggle theme", "Toggle light/dark theme", "", HOST_CTX_BOTH,
-    host_cmd_theme, "toggle", HOST_SURF_ALL },
+  { "modern dark", "Switch to modern palette (dark)", "", HOST_CTX_BOTH,
+    host_cmd_theme, "modern-dark", HOST_SURF_ALL },
+  { "modern light", "Switch to modern palette (light)", "", HOST_CTX_BOTH,
+    host_cmd_theme, "modern-light", HOST_SURF_ALL },
+  { "solarized dark", "Switch to Solarized palette (dark)", "", HOST_CTX_BOTH,
+    host_cmd_theme, "solarized-dark", HOST_SURF_ALL },
+  { "solarized light", "Switch to Solarized palette (light)", "", HOST_CTX_BOTH,
+    host_cmd_theme, "solarized-light", HOST_SURF_ALL },
+  { "next theme", "Cycle to the next built-in palette", "", HOST_CTX_BOTH,
+    host_cmd_theme, "next", HOST_SURF_ALL },
+  { "previous theme", "Cycle to the previous built-in palette", "",
+    HOST_CTX_BOTH, host_cmd_theme, "previous", HOST_SURF_ALL },
+  { "toggle theme", "Toggle light/dark in the active palette family", "",
+    HOST_CTX_BOTH, host_cmd_theme, "toggle", HOST_SURF_ALL },
   { "top", "Open or focus the live process table", "", HOST_CTX_SERVICE,
     host_cmd_top, NULL, HOST_SURF_ALL },
   { "top clear filter", "Clear the process table filter", "",
@@ -9034,6 +9054,19 @@ int host_profile_config_load(Host *h) {
       }
       else if (tm) {
         fprintf(stderr, "host: warning: profile config ignored invalid core.theme.mode\n");
+      }
+    }
+    {
+      PJson *tp = pj_get(options, "core.theme.palette");
+
+      if (tp && tp->kind == PJ_STR &&
+          (strcmp(tp->str, "solarized") == 0 ||
+           strcmp(tp->str, "modern") == 0)) {
+        h->opt.profile_palette_set = 1;
+        h->opt.profile_palette = strcmp(tp->str, "modern") == 0;
+      }
+      else if (tp) {
+        fprintf(stderr, "host: warning: profile config ignored invalid core.theme.palette\n");
       }
     }
   }
