@@ -1461,6 +1461,27 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     return;
   }
   if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
+    char qbuf[1100];
+    size_t used;
+
+    if (log_safe)
+      snprintf(qbuf, sizeof(qbuf), "%s",
+               h->host_prompt_text[0] ? "<redacted>" : "");
+    else
+      snprintf(qbuf, sizeof(qbuf), "%.1099s", h->host_prompt_text);
+    snprintf(out, cap, "Host prompt [vc-log-search]: %s  pickaxe -S (%s)",
+             qbuf, strcmp(h->host_prompt_target, "one-line") == 0
+                       ? "one-line" : "full");
+    if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+      used = strlen(out);
+      if (used + 32 < cap)
+        snprintf(out + used, cap - used, " [cursor=%zu]",
+                 h->host_prompt_cursor);
+    }
+    return;
+  }
+  if (h->host_prompt_active &&
       strcmp(h->host_prompt_kind, "search-query") == 0) {
     char qbuf[1100];
     size_t used;
@@ -7351,7 +7372,8 @@ static int host_cursor_desired_kind(Host *h) {
     return host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   if (host_vc_active(h))
-    return host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+    return (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+            host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   if (host_about_active(h) && !h->host_prompt_active)
     return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0

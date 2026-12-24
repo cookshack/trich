@@ -22,6 +22,53 @@ static int host_vc_scope_is_tree(const ServiceVcResult *r) {
           strcmp(r->scope, "commit") == 0);
 }
 
+static int host_vc_is_log_result(const Host *h) {
+  return h && h->vc.have_result && h->vc.result.ok &&
+         strcmp(h->vc.result.action, "log") == 0;
+}
+
+static int host_vc_log_is_one_line(const Host *h,
+                                   const ServiceVcResult *r) {
+  const char *format = NULL;
+
+  if (r && r->format[0])
+    format = r->format;
+  else if (h && h->vc.format[0])
+    format = h->vc.format;
+  return format && strcmp(format, "one-line") == 0;
+}
+
+static int host_vc_log_body_lines(const Host *h) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+
+  if (!r || !r->ok || strcmp(r->action, "log") != 0)
+    return 0;
+  if (r->n_log_lines > 0)
+    return r->n_log_lines;
+  return r->n_commits;
+}
+
+static int host_vc_log_line_for_commit(const Host *h, int commit) {
+  const ServiceVcResult *r = h ? &h->vc.result : NULL;
+  int i;
+
+  if (!r || !r->ok || strcmp(r->action, "log") != 0 || commit < 0)
+    return commit < 0 ? 0 : commit;
+  if (r->n_log_lines <= 0)
+    return commit;
+  for (i = 0; i < r->n_log_lines; i++) {
+    if (r->log_lines[i].commit == commit &&
+        (strcmp(r->log_lines[i].kind, "commit-hash") == 0 ||
+         strcmp(r->log_lines[i].kind, "oneline") == 0))
+      return i;
+  }
+  for (i = 0; i < r->n_log_lines; i++) {
+    if (r->log_lines[i].commit == commit)
+      return i;
+  }
+  return commit;
+}
+
 typedef struct {
   int s;
   int bx;
@@ -82,8 +129,11 @@ int host_vc_body_lines(const Host *h) {
     n = r->n_lines;
   else if (strcmp(r->action, "status") == 0)
     n = r->n_files > 0 ? r->n_files : 1;
-  else if (strcmp(r->action, "log") == 0)
-    n = r->n_commits > 0 ? r->n_commits : 1;
+  else if (strcmp(r->action, "log") == 0) {
+    int lines = host_vc_log_body_lines(h);
+
+    n = lines > 0 ? lines : 1;
+  }
   else if (strcmp(r->action, "info") == 0)
     n = 5;
   if (n < 0)
@@ -228,14 +278,18 @@ void host_vc_status_clean(const Host *h, char *out, size_t cap,
   }
   if (strcmp(r->action, "log") == 0) {
     size_t used;
+    const char *title = host_vc_log_is_one_line(h, r) ? "VC: log one-line"
+                                                      : "VC: log";
 
     if (include_target && r->branch && r->branch[0])
-      snprintf(out, cap, "VC: log %s", r->branch);
+      snprintf(out, cap, "%s %s", title, r->branch);
     else
-      snprintf(out, cap, "VC: log");
+      snprintf(out, cap, "%s", title);
     used = strlen(out);
     if (r->no_head && used + 12 < cap)
       used += (size_t)snprintf(out + used, cap - used, " (no HEAD)");
+    if (r->search && used + 11 < cap)
+      used += (size_t)snprintf(out + used, cap - used, "  (search)");
     if (used + 24 < cap)
       used += (size_t)snprintf(out + used, cap - used, "  %d commits",
                                r->commit_count);
@@ -281,21 +335,43 @@ static void host_vc_log_result(Host *h, const ServiceVcResult *r,
   if (!r->ok)
     status = "error";
   snprintf(statusbuf, sizeof(statusbuf), "%s", status);
-  printf("info vc_result id=%s ok=%d action=%s status=%s files=%d "
-         "file_count=%d commits=%d commit_count=%d lines=%d line_count=%d "
-         "hunks=%d hunk_count=%d truncated=%d binary=%d large=%d empty=%d "
-         "detached=%d no_head=%d dirty=%d timed_out=%d cancelled=%d "
-         "timeout_ms=%d code=%s scope=%s commit_short=%s "
-         "line_index=%d hunk_index=%d source=%s\n",
-         r->request_id ? r->request_id : "", r->ok,
-         r->action[0] ? r->action : "", statusbuf, r->n_files, r->file_count,
-         r->n_commits, r->commit_count, r->n_lines, r->line_count,
-         r->n_hunks, r->hunk_count, r->truncated, r->binary, r->large,
-         r->empty, r->detached, r->no_head, r->dirty, r->timed_out,
-         r->cancelled, r->timeout_ms, r->code,
-         r->scope[0] ? r->scope : "",
-         r->commit_short ? r->commit_short : "",
-         h->vc.scroll_top, h->vc.hunk_index, source ? source : "");
+  if (strcmp(r->action, "log") == 0) {
+    printf("info vc_result id=%s ok=%d action=%s status=%s files=%d "
+           "file_count=%d commits=%d commit_count=%d lines=%d line_count=%d "
+           "hunks=%d hunk_count=%d truncated=%d binary=%d large=%d empty=%d "
+           "detached=%d no_head=%d dirty=%d timed_out=%d cancelled=%d "
+           "timeout_ms=%d code=%s scope=%s commit_short=%s format=%s "
+           "search=%d log_lines=%d limit=%d "
+           "line_index=%d hunk_index=%d source=%s\n",
+           r->request_id ? r->request_id : "", r->ok,
+           r->action[0] ? r->action : "", statusbuf, r->n_files, r->file_count,
+           r->n_commits, r->commit_count, r->n_lines, r->line_count,
+           r->n_hunks, r->hunk_count, r->truncated, r->binary, r->large,
+           r->empty, r->detached, r->no_head, r->dirty, r->timed_out,
+           r->cancelled, r->timeout_ms, r->code,
+           r->scope[0] ? r->scope : "",
+           r->commit_short ? r->commit_short : "",
+           r->format[0] ? r->format : (h->vc.format[0] ? h->vc.format : ""),
+           r->search, r->n_log_lines, r->limit,
+           h->vc.scroll_top, h->vc.hunk_index, source ? source : "");
+  }
+  else {
+    printf("info vc_result id=%s ok=%d action=%s status=%s files=%d "
+           "file_count=%d commits=%d commit_count=%d lines=%d line_count=%d "
+           "hunks=%d hunk_count=%d truncated=%d binary=%d large=%d empty=%d "
+           "detached=%d no_head=%d dirty=%d timed_out=%d cancelled=%d "
+           "timeout_ms=%d code=%s scope=%s commit_short=%s "
+           "line_index=%d hunk_index=%d source=%s\n",
+           r->request_id ? r->request_id : "", r->ok,
+           r->action[0] ? r->action : "", statusbuf, r->n_files, r->file_count,
+           r->n_commits, r->commit_count, r->n_lines, r->line_count,
+           r->n_hunks, r->hunk_count, r->truncated, r->binary, r->large,
+           r->empty, r->detached, r->no_head, r->dirty, r->timed_out,
+           r->cancelled, r->timeout_ms, r->code,
+           r->scope[0] ? r->scope : "",
+           r->commit_short ? r->commit_short : "",
+           h->vc.scroll_top, h->vc.hunk_index, source ? source : "");
+  }
   fflush(stdout);
 }
 
@@ -329,6 +405,9 @@ static void host_vc_reset_view(Host *h) {
   h->vc.equal_pending = 0;
   h->vc.equal_pending_dir = 0;
   h->vc.log_index = 0;
+  h->vc.format[0] = '\0';
+  h->vc.search[0] = '\0';
+  h->vc.range[0] = '\0';
   if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_VC)
     host_special_reset_ui(h);
 }
@@ -397,8 +476,12 @@ static void host_vc_apply_result(Host *h, ServiceVcResult *res,
   memset(res, 0, sizeof(*res));
   h->vc.have_result = 1;
   h->vc.have_view = 1;
-  if (strcmp(h->vc.result.action, "log") == 0)
+  if (strcmp(h->vc.result.action, "log") == 0) {
     h->vc.log_index = 0;
+    if (h->vc.result.format[0])
+      snprintf(h->vc.format, sizeof(h->vc.format), "%s",
+               h->vc.result.format);
+  }
   if (h->vc.active) {
     if (!(h->special.active && h->special.kind == HOST_SPECIAL_VIEW_VC))
       host_special_attach_ui(h, HOST_SPECIAL_VIEW_VC);
@@ -491,16 +574,18 @@ int host_vc_active_target_path(Host *h, char *out, size_t cap) {
   return out[0] ? 1 : 0;
 }
 
-static int host_vc_start_ex(Host *h, const char *action, const char *path,
-                            const char *mode, const char *scope,
-                            const char *commit, int untracked, int limit,
-                            const char *source) {
+static int host_vc_start_impl(Host *h, const char *action, const char *path,
+                              const char *mode, const char *scope,
+                              const char *commit, int untracked, int limit,
+                              const char *format, const char *search,
+                              const char *range, const char *source) {
   char err[256];
   char rid[32];
   char pathcopy[HOST_VC_PATH_CAP];
   int id = 0;
   int is_diff;
   int is_show;
+  int is_log;
   int was_active;
 
   if (!h || !h->svc || !action || !action[0])
@@ -516,6 +601,7 @@ static int host_vc_start_ex(Host *h, const char *action, const char *path,
   }
   is_diff = strcmp(action, "diff") == 0;
   is_show = strcmp(action, "show") == 0;
+  is_log = strcmp(action, "log") == 0;
   was_active = host_vc_active(h);
   if (!was_active && host_special_on_active_pane(h))
     host_special_close_ui(h, source ? source : "vc", "close");
@@ -546,9 +632,25 @@ static int host_vc_start_ex(Host *h, const char *action, const char *path,
              is_diff ? "file" : "");
   snprintf(h->vc.commit, sizeof(h->vc.commit), "%s",
            is_show && commit && commit[0] ? commit : (is_show ? "HEAD" : ""));
+  if (is_log) {
+    const char *fmt = format && format[0] ? format : "full";
+
+    if (strcmp(fmt, "one-line") != 0)
+      fmt = "full";
+    snprintf(h->vc.format, sizeof(h->vc.format), "%s", fmt);
+    snprintf(h->vc.search, sizeof(h->vc.search), "%s", search ? search : "");
+    snprintf(h->vc.range, sizeof(h->vc.range), "%s", range ? range : "");
+  }
+  else {
+    h->vc.format[0] = '\0';
+    h->vc.search[0] = '\0';
+    h->vc.range[0] = '\0';
+  }
   h->vc.untracked = untracked;
-  h->vc.limit = limit > 0 ? limit : (strcmp(action, "log") == 0
-                                         ? HOST_VC_DEFAULT_LOG_LIMIT : 0);
+  if (is_log)
+    h->vc.limit = limit > 0 ? limit : 0;
+  else
+    h->vc.limit = limit > 0 ? limit : 0;
   if (h->vc.limit > HOST_VC_MAX_LOG_LIMIT)
     h->vc.limit = HOST_VC_MAX_LOG_LIMIT;
   if (h->vc.timeout_ms < 1)
@@ -556,11 +658,14 @@ static int host_vc_start_ex(Host *h, const char *action, const char *path,
   if (h->vc.timeout_ms > HOST_VC_MAX_TIMEOUT_MS)
     h->vc.timeout_ms = HOST_VC_MAX_TIMEOUT_MS;
   err[0] = '\0';
-  if (service_client_vc_ext(h->svc, &id, action, pathcopy,
-                            h->vc.mode, h->vc.scope[0] ? h->vc.scope : NULL,
-                            h->vc.commit[0] ? h->vc.commit : NULL,
-                            h->vc.untracked, h->vc.limit, h->vc.timeout_ms,
-                            err, sizeof(err)) != 0) {
+  if (service_client_vc_ext2(h->svc, &id, action, pathcopy,
+                             h->vc.mode, h->vc.scope[0] ? h->vc.scope : NULL,
+                             h->vc.commit[0] ? h->vc.commit : NULL,
+                             h->vc.untracked, h->vc.limit, h->vc.timeout_ms,
+                             is_log ? h->vc.format : NULL,
+                             is_log && h->vc.search[0] ? h->vc.search : NULL,
+                             is_log && h->vc.range[0] ? h->vc.range : NULL,
+                             err, sizeof(err)) != 0) {
     snprintf(rid, sizeof(rid), "v%d", id);
     printf("info vc_request id=%s op=vc ok=0 action=%s reason=send_failed "
            "source=%s\n", rid, action, source ? source : "");
@@ -585,29 +690,144 @@ static int host_vc_start_ex(Host *h, const char *action, const char *path,
   h->vc.in_flight = 1;
   h->vc.request_id = id;
   snprintf(h->vc.request_id_str, sizeof(h->vc.request_id_str), "%s", rid);
-  printf("info vc_request id=%s op=vc ok=1 action=%s has_path=%d mode=%s "
-         "scope=%s has_commit=%d untracked=%d limit=%d timeout_ms=%d source=%s\n",
-         rid, action, pathcopy[0] ? 1 : 0, h->vc.mode,
-         h->vc.scope[0] ? h->vc.scope : "",
-         h->vc.commit[0] ? 1 : 0, h->vc.untracked, h->vc.limit,
-         h->vc.timeout_ms, source ? source : "");
+  if (is_log) {
+    printf("info vc_request id=%s op=vc ok=1 action=%s has_path=%d mode=%s "
+           "scope=%s has_commit=%d untracked=%d limit=%d format=%s "
+           "has_search=%d has_range=%d timeout_ms=%d source=%s\n",
+           rid, action, pathcopy[0] ? 1 : 0, h->vc.mode,
+           h->vc.scope[0] ? h->vc.scope : "",
+           h->vc.commit[0] ? 1 : 0, h->vc.untracked, h->vc.limit,
+           h->vc.format, h->vc.search[0] ? 1 : 0, h->vc.range[0] ? 1 : 0,
+           h->vc.timeout_ms, source ? source : "");
+  }
+  else {
+    printf("info vc_request id=%s op=vc ok=1 action=%s has_path=%d mode=%s "
+           "scope=%s has_commit=%d untracked=%d limit=%d timeout_ms=%d source=%s\n",
+           rid, action, pathcopy[0] ? 1 : 0, h->vc.mode,
+           h->vc.scope[0] ? h->vc.scope : "",
+           h->vc.commit[0] ? 1 : 0, h->vc.untracked, h->vc.limit,
+           h->vc.timeout_ms, source ? source : "");
+  }
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
 }
 
+static int host_vc_start_ex(Host *h, const char *action, const char *path,
+                            const char *mode, const char *scope,
+                            const char *commit, int untracked, int limit,
+                            const char *source) {
+  return host_vc_start_impl(h, action, path, mode, scope, commit, untracked,
+                            limit, NULL, NULL, NULL, source);
+}
+
 int host_vc_start(Host *h, const char *action, const char *path,
                          const char *mode, int limit, const char *source) {
-  return host_vc_start_ex(h, action, path, mode, NULL, NULL, -1, limit,
-                          source);
+  return host_vc_start_impl(h, action, path, mode, NULL, NULL, -1, limit,
+                            NULL, NULL, NULL, source);
 }
 
 int host_vc_start_ex_public(Host *h, const char *action, const char *path,
                             const char *mode, const char *scope,
                             const char *commit, int untracked, int limit,
                             const char *source) {
-  return host_vc_start_ex(h, action, path, mode, scope, commit, untracked,
-                          limit, source);
+  return host_vc_start_impl(h, action, path, mode, scope, commit, untracked,
+                            limit, NULL, NULL, NULL, source);
+}
+
+int host_vc_request_log(Host *h, const char *format, const char *search,
+                        const char *range, int limit, const char *source) {
+  char target[HOST_VC_PATH_CAP];
+  int has_target;
+  const char *fmt = format && format[0] ? format : "full";
+
+  if (!h || !h->svc)
+    return 0;
+  if (strcmp(fmt, "one-line") != 0)
+    fmt = "full";
+  has_target = host_vc_active_target_path(h, target, sizeof(target));
+  return host_vc_start_impl(h, "log", has_target ? target : "", "", "", "", -1,
+                            limit, fmt, search ? search : "",
+                            range ? range : "", source);
+}
+
+int host_vc_open_log_search_prompt(Host *h, const char *format,
+                                   const char *source) {
+  const char *fmt = format && strcmp(format, "one-line") == 0 ? "one-line"
+                                                              : "full";
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_prompt_open(h, "vc-log-search", fmt, "", "", "");
+  printf("info vc_search_prompt active=1 format=%s event=open source=%s\n",
+         fmt, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+void host_vc_submit_search_prompt(Host *h, const char *source) {
+  char term[HOST_VC_SEARCH_CAP + 1];
+  char fmt[16];
+  const char *s;
+  size_t n;
+  size_t i;
+  int invalid = 0;
+
+  if (!h || !h->svc || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "vc-log-search") != 0)
+    return;
+  snprintf(fmt, sizeof(fmt), "%s",
+           strcmp(h->host_prompt_target, "one-line") == 0 ? "one-line"
+                                                          : "full");
+  s = h->host_prompt_text;
+  while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
+    s++;
+  n = strlen(s);
+  while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' ||
+                   s[n - 1] == '\r' || s[n - 1] == '\n'))
+    n--;
+  if (n == 0) {
+    host_prompt_error_log(h, "empty_search");
+    printf("info vc_search action=submit ok=0 format=%s reason=empty_search "
+           "source=%s\n", fmt, source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  if (n > HOST_VC_SEARCH_CAP)
+    invalid = 1;
+  for (i = 0; !invalid && i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+
+    if (c < 0x20 || c == 0x7f)
+      invalid = 1;
+  }
+  if (invalid) {
+    host_prompt_error_log(h, n > HOST_VC_SEARCH_CAP ? "search_too_long"
+                                                    : "invalid_search");
+    printf("info vc_search action=submit ok=0 format=%s reason=%s source=%s\n",
+           fmt, n > HOST_VC_SEARCH_CAP ? "search_too_long" : "invalid_search",
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  memcpy(term, s, n);
+  term[n] = '\0';
+  host_prompt_history_add(h, term);
+  host_prompt_clear(h, "submit");
+  if (host_vc_request_log(h, fmt, term, "", 0,
+                          source ? source : "prompt")) {
+    printf("info vc_search action=submit ok=1 format=%s has_term=1 source=%s\n",
+           fmt, source ? source : "");
+  }
+  else {
+    printf("info vc_search action=submit ok=0 format=%s reason=send_failed "
+           "source=%s\n", fmt, source ? source : "");
+  }
+  fflush(stdout);
+  h->redraw_needed = 1;
 }
 
 int host_vc_request_equal(Host *h, int branch, const char *source) {
@@ -646,7 +866,7 @@ int host_vc_request_action(Host *h, const char *action,
   if (strcmp(action, "status") == 0)
     return host_vc_start(h, "status", path, "", 0, source);
   if (strcmp(action, "log") == 0)
-    return host_vc_start(h, "log", path, "", HOST_VC_DEFAULT_LOG_LIMIT, source);
+    return host_vc_request_log(h, "full", "", "", 0, source);
   if (strcmp(action, "info") == 0)
     return host_vc_start(h, "info", path, "", 0, source);
   return 0;
@@ -658,6 +878,9 @@ int host_vc_refresh(Host *h, const char *source) {
   char mode[16];
   char scope[16];
   char commit[HOST_VC_COMMIT_CAP];
+  char format[HOST_VC_FORMAT_CAP];
+  char search[HOST_VC_SEARCH_CAP];
+  char range[HOST_VC_RANGE_CAP];
   int untracked;
   int limit;
 
@@ -669,8 +892,22 @@ int host_vc_refresh(Host *h, const char *source) {
   snprintf(mode, sizeof(mode), "%s", h->vc.mode);
   snprintf(scope, sizeof(scope), "%s", h->vc.scope);
   snprintf(commit, sizeof(commit), "%s", h->vc.commit);
+  snprintf(format, sizeof(format), "%s",
+           h->vc.format[0] ? h->vc.format : "full");
+  snprintf(search, sizeof(search), "%s", h->vc.search);
+  snprintf(range, sizeof(range), "%s", h->vc.range);
   untracked = h->vc.untracked;
   limit = h->vc.limit;
+  if (strcmp(action, "log") == 0) {
+    printf("info vc_refresh action=log has_path=%d mode=%s limit=%d "
+           "format=%s has_search=%d has_range=%d scope=%s has_commit=%d "
+           "source=%s\n",
+           path[0] ? 1 : 0, mode, limit, format, search[0] ? 1 : 0,
+           range[0] ? 1 : 0, scope, commit[0] ? 1 : 0, source ? source : "");
+    fflush(stdout);
+    return host_vc_start_impl(h, action, path, mode, scope, commit, untracked,
+                              limit, format, search, range, "refresh");
+  }
   printf("info vc_refresh action=%s has_path=%d mode=%s limit=%d scope=%s "
          "has_commit=%d source=%s\n",
          action, path[0] ? 1 : 0, mode, limit, scope, commit[0] ? 1 : 0,
@@ -984,11 +1221,15 @@ int host_vc_hunk_move(Host *h, int delta, const char *source) {
     if (sel >= count)
       sel = count - 1;
     h->vc.log_index = sel;
-    host_vc_ensure_line_visible(h, sel);
-    printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=0 "
-           "log_index=%d source=%s\n",
-           delta >= 0 ? "next" : "prev", sel, count, h->vc.scroll_top, sel,
-           source ? source : "");
+    {
+      int row = host_vc_log_line_for_commit(h, sel);
+
+      host_vc_ensure_line_visible(h, row);
+      printf("info vc_hunk action=%s index=%d count=%d line=%d open_line=0 "
+             "log_index=%d row=%d source=%s\n",
+             delta >= 0 ? "next" : "prev", sel, count, h->vc.scroll_top, sel,
+             row, source ? source : "");
+    }
     fflush(stdout);
     host_vc_note_dirty(h);
     return 1;
@@ -1046,10 +1287,14 @@ int host_vc_hunk_select(Host *h, int index, const char *source) {
     if (index >= count)
       index = count - 1;
     h->vc.log_index = index;
-    host_vc_ensure_line_visible(h, index);
-    printf("info vc_hunk action=select index=%d count=%d line=%d open_line=0 "
-           "log_index=%d source=%s\n",
-           index, count, h->vc.scroll_top, index, source ? source : "");
+    {
+      int row = host_vc_log_line_for_commit(h, index);
+
+      host_vc_ensure_line_visible(h, row);
+      printf("info vc_hunk action=select index=%d count=%d line=%d "
+             "open_line=0 log_index=%d row=%d source=%s\n",
+             index, count, h->vc.scroll_top, index, row, source ? source : "");
+    }
     fflush(stdout);
     host_vc_note_dirty(h);
     return 1;
@@ -1263,6 +1508,80 @@ static int host_vc_style_for_kind(const char *kind, const ServiceVcResult *r,
   return 0;
 }
 
+static HostColor host_vc_log_color(const HostPalette *pal, const char *kind) {
+  if (!pal)
+    return (HostColor){ 0, 0, 0 };
+  if (!kind || !kind[0])
+    return pal->text_primary;
+  if (strcmp(kind, "commit-hash") == 0 || strcmp(kind, "oneline") == 0)
+    return pal->syntax[SYN_COMMENT];
+  if (strcmp(kind, "refs") == 0)
+    return pal->syntax[SYN_CONSTANT];
+  if (strcmp(kind, "author") == 0)
+    return pal->syntax[SYN_TYPE];
+  if (strcmp(kind, "date") == 0)
+    return pal->syntax[SYN_KEYWORD];
+  if (strcmp(kind, "subject") == 0)
+    return pal->text_emph;
+  if (strcmp(kind, "body") == 0)
+    return pal->text_primary;
+  if (strcmp(kind, "truncated") == 0)
+    return pal->text_dim;
+  return pal->text_primary;
+}
+
+static void host_vc_draw_log_line(Host *h, ShmBuffer *b,
+                                  const ServiceVcLogLine *ll, double x,
+                                  double baseline, int x0, int y0, int x1,
+                                  int y1, const HostPalette *pal, int row_y,
+                                  int row_h, int selected) {
+  char kindbuf[24];
+  const char *kind;
+  const char *text;
+
+  if (!ll)
+    return;
+  snprintf(kindbuf, sizeof(kindbuf), "%s", ll->kind);
+  kind = kindbuf;
+  text = ll->text ? ll->text : "";
+  if (selected)
+    buf_fill_color(b, x0, row_y, x1, row_y + row_h,
+                   pal->overlay_selected_bg);
+  if (strcmp(kind, "blank") == 0 || strcmp(kind, "separator") == 0)
+    return;
+  if (strcmp(kind, "oneline") == 0) {
+    const char *sp = strchr(text, ' ');
+    double cell = h && h->cell_w > 0.0 ? h->cell_w : 0.0;
+
+    if (sp && cell > 0.0) {
+      size_t n = (size_t)(sp - text);
+
+      draw_text_run(h, b, text, n, x, baseline, x0, y0, x1, y1,
+                    pal->syntax[SYN_COMMENT], 0);
+      draw_text_run(h, b, sp, strlen(sp), x + (double)n * cell, baseline, x0,
+                    y0, x1, y1, pal->text_primary, 0);
+    }
+    else {
+      draw_text_run(h, b, text, strlen(text), x, baseline, x0, y0, x1, y1,
+                    host_vc_log_color(pal, kind), 0);
+    }
+    return;
+  }
+  if (strcmp(kind, "commit-hash") == 0 && strncmp(text, "commit ", 7) == 0) {
+    double cell = h && h->cell_w > 0.0 ? h->cell_w : 0.0;
+
+    if (cell > 0.0) {
+      draw_text_run(h, b, "commit ", 7, x, baseline, x0, y0, x1, y1,
+                    pal->text_dim, 0);
+      draw_text_run(h, b, text + 7, strlen(text + 7), x + 7.0 * cell, baseline,
+                    x0, y0, x1, y1, pal->syntax[SYN_COMMENT], 0);
+      return;
+    }
+  }
+  draw_text_run(h, b, text, strlen(text), x, baseline, x0, y0, x1, y1,
+                host_vc_log_color(pal, kind), 0);
+}
+
 static void host_vc_draw_line(Host *h, ShmBuffer *b, const char *text,
                               const char *kind, const char *extra,
                               double x, double baseline, int x0, int y0,
@@ -1395,7 +1714,17 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
         }
       }
       else if (strcmp(r->action, "log") == 0) {
-        if (r->n_commits <= 0) {
+        if (r->n_log_lines > 0) {
+          if (i >= 0 && i < r->n_log_lines) {
+            const ServiceVcLogLine *ll = &r->log_lines[i];
+            int selected = ll->commit >= 0 && ll->commit == h->vc.log_index;
+
+            host_vc_draw_log_line(h, b, ll, (double)(x0 + 6 * s), baseline,
+                                  x0, content_y0, x1, content_bottom, pal,
+                                  row_y, row_h, selected);
+          }
+        }
+        else if (r->n_commits <= 0) {
           if (i == 0)
             host_vc_draw_line(h, b, r->no_head ? "(no commits yet)"
                                                : "(no commits)",
@@ -1405,14 +1734,22 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
         }
         else if (i >= 0 && i < r->n_commits) {
           const ServiceVcCommit *cm = &r->commits[i];
+          ServiceVcLogLine ll;
 
+          memset(&ll, 0, sizeof(ll));
+          snprintf(ll.kind, sizeof(ll.kind), "%s",
+                   host_vc_log_is_one_line(h, r) ? "oneline" : "commit-hash");
           snprintf(text, sizeof(text), "%s %s %s  %s",
-                   cm->hash ? cm->hash : "", cm->date ? cm->date : "",
-                   cm->author ? cm->author : "",
-                   cm->subject ? cm->subject : "");
-          host_vc_draw_line(h, b, text, "meta", "",
-                            (double)(x0 + 6 * s), baseline, x0, content_y0,
-                            x1, content_bottom, pal, row_y, row_h, 0);
+                   host_vc_log_is_one_line(h, r) ? (cm->hash ? cm->hash : "")
+                                                 : (cm->subject ? cm->subject : ""),
+                   host_vc_log_is_one_line(h, r) ? (cm->subject ? cm->subject : "") : "",
+                   host_vc_log_is_one_line(h, r) ? "" : (cm->date ? cm->date : ""),
+                   host_vc_log_is_one_line(h, r) ? "" : (cm->author ? cm->author : ""));
+          ll.text = text;
+          ll.commit = i;
+          host_vc_draw_log_line(h, b, &ll, (double)(x0 + 6 * s), baseline,
+                                x0, content_y0, x1, content_bottom, pal,
+                                row_y, row_h, i == h->vc.log_index);
         }
       }
       else if (strcmp(r->action, "info") == 0) {
@@ -1506,8 +1843,18 @@ void host_vc_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p, int x0,
                  r->conflicted_count);
       }
       else if (strcmp(r->action, "log") == 0) {
-        snprintf(foot1, sizeof(foot1), "Commits %d (limit %d)",
-                 r->commit_count, r->limit);
+        if (r->limit > 0)
+          snprintf(foot1, sizeof(foot1), "Commits %d (limit %d)",
+                   r->commit_count, r->limit);
+        else
+          snprintf(foot1, sizeof(foot1), "Commits %d (all)",
+                   r->commit_count);
+        if (r->truncated) {
+          size_t used = strlen(foot1);
+
+          if (used + 14 < sizeof(foot1))
+            snprintf(foot1 + used, sizeof(foot1) - used, "  (truncated)");
+        }
       }
       else {
         snprintf(foot1, sizeof(foot1), "Repository info");
@@ -1642,7 +1989,20 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   else if (r->ok && strcmp(r->action, "log") == 0) {
     int li = h->vc.scroll_top + local - 1;
 
-    if (local >= 1 && li >= 0 && li < r->n_commits) {
+    if (r->n_log_lines > 0) {
+      ph = host_vc_hash_str(ph, host_vc_log_is_one_line(h, r) ? "one-line"
+                                                              : "full");
+      if (local >= 1 && li >= 0 && li < r->n_log_lines) {
+        const ServiceVcLogLine *ll = &r->log_lines[li];
+
+        ph = host_vc_hash_str(ph, ll->kind);
+        ph = host_vc_hash_str(ph, ll->text);
+        ph = host_vc_hash_u64(ph, ll->commit);
+        ph = host_vc_hash_u64(ph, ll->commit >= 0 &&
+                                  ll->commit == h->vc.log_index);
+      }
+    }
+    else if (local >= 1 && li >= 0 && li < r->n_commits) {
       ph = host_vc_hash_str(ph, r->commits[li].hash);
       ph = host_vc_hash_str(ph, r->commits[li].subject);
     }
@@ -1757,6 +2117,34 @@ int host_vc_hunk_hit_at(Host *h, double lx, double ly) {
   return host_vc_hunk_at_line(h, line);
 }
 
+int host_vc_log_hit_at(Host *h, double lx, double ly) {
+  HostVcGeom g;
+  const ServiceVcResult *r;
+  int row;
+  int line;
+
+  if (!host_vc_active(h) || !host_vc_is_log_result(h) ||
+      !host_vc_pane_geom(h, lx, ly, &g))
+    return -1;
+  if (g.bx < g.x0 || g.bx >= g.x1 || g.by < g.content_y0 ||
+      g.by >= g.content_bottom)
+    return -1;
+  row = (g.by - g.content_y0) / g.row_h;
+  if (row < 1 || row > g.page_rows)
+    return -1;
+  line = h->vc.scroll_top + row - 1;
+  r = &h->vc.result;
+  if (r->n_log_lines > 0) {
+    if (line >= 0 && line < r->n_log_lines && r->log_lines[line].commit >= 0 &&
+        r->log_lines[line].commit < r->n_commits)
+      return r->log_lines[line].commit;
+    return -1;
+  }
+  if (line >= 0 && line < r->n_commits)
+    return line;
+  return -1;
+}
+
 int host_vc_pointer_click(Host *h, double lx, double ly,
                                  const char *source) {
   HostVcGeom g;
@@ -1805,14 +2193,44 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
   if (row >= 1 && row <= g.page_rows) {
     line = h->vc.scroll_top + row - 1;
     if (h->vc.have_result && h->vc.result.ok &&
-        strcmp(h->vc.result.action, "log") == 0 &&
-        line >= 0 && line < h->vc.result.n_commits) {
-      h->vc.log_index = line;
-      printf("info vc_pointer action=select source=%s region=body "
-             "log_index=%d commit_count=%d line=%d\n",
-             src, line, h->vc.result.n_commits, h->vc.scroll_top);
+        strcmp(h->vc.result.action, "log") == 0) {
+      const ServiceVcResult *lr = &h->vc.result;
+      int commit = -1;
+      int clickable = 0;
+      const char *kind = "";
+
+      if (lr->n_log_lines > 0) {
+        if (line >= 0 && line < lr->n_log_lines) {
+          if (lr->log_lines[line].commit >= 0 &&
+              lr->log_lines[line].commit < lr->n_commits) {
+            commit = lr->log_lines[line].commit;
+            kind = lr->log_lines[line].kind;
+            clickable = strcmp(kind, "commit-hash") == 0 ||
+                        strcmp(kind, "oneline") == 0;
+          }
+        }
+      }
+      else if (line >= 0 && line < lr->n_commits) {
+        commit = line;
+        clickable = 1;
+      }
+      if (commit >= 0) {
+        h->vc.log_index = commit;
+        host_vc_ensure_line_visible(h,
+                                    host_vc_log_line_for_commit(h, commit));
+        printf("info vc_pointer action=select source=%s region=body "
+               "log_index=%d commit_count=%d line=%d\n",
+               src, commit, lr->n_commits, h->vc.scroll_top);
+        fflush(stdout);
+        host_vc_note_dirty(h);
+        if (clickable)
+          (void)host_vc_open_selected_commit(h, 1, commit, src);
+        return 1;
+      }
+      printf("info vc_pointer action=noop source=%s region=body "
+             "reason=no_commit log_index=%d commit_count=%d\n",
+             src, h->vc.log_index, lr->n_commits);
       fflush(stdout);
-      host_vc_note_dirty(h);
       return 1;
     }
     hunk = host_vc_hunk_at_line(h, line);
@@ -1875,7 +2293,7 @@ int host_vc_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "n") == 0 || strcmp(seq, "Tab") == 0 ||
       strcmp(seq, "C-i") == 0) {
-    if (host_vc_have_diff(h))
+    if (host_vc_is_log_result(h) || host_vc_have_diff(h))
       (void)host_vc_hunk_move(h, 1, "key");
     else
       host_vc_scroll_to(h, h->vc.scroll_top + host_vc_page_rows(h),
@@ -1884,7 +2302,7 @@ int host_vc_key(Host *h, const char *seq) {
   }
   if (strcmp(seq, "p") == 0 || strcmp(seq, "Shift-Tab") == 0 ||
       strcmp(seq, "Backtab") == 0 || strcmp(seq, "ISO_Left_Tab") == 0) {
-    if (host_vc_have_diff(h))
+    if (host_vc_is_log_result(h) || host_vc_have_diff(h))
       (void)host_vc_hunk_move(h, -1, "key");
     else
       host_vc_scroll_to(h, h->vc.scroll_top - host_vc_page_rows(h),
@@ -1892,12 +2310,18 @@ int host_vc_key(Host *h, const char *seq) {
     return 1;
   }
   if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
-      strcmp(seq, "o") == 0) {
-    if (h->vc.have_result && h->vc.result.ok &&
-        strcmp(h->vc.result.action, "log") == 0)
+      strcmp(seq, "o") == 0 || strcmp(seq, "e") == 0 ||
+      strcmp(seq, "=") == 0) {
+    if (host_vc_is_log_result(h)) {
       (void)host_vc_open_selected_commit(h, 0, 0, "key");
-    else
+    }
+    else if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+             strcmp(seq, "o") == 0) {
       (void)host_vc_open_source(h, 0, 0, "key");
+    }
+    else {
+      host_key_empty(h, seq, "key");
+    }
     return 1;
   }
   if (strcmp(seq, "<") == 0 || strcmp(seq, ">") == 0) {
@@ -1940,7 +2364,19 @@ int host_vc_key(Host *h, const char *seq) {
     host_vc_scroll_to(h, 0x7fffffff, "bottom", 0, "key");
     return 1;
   }
-  if (strcmp(seq, "g") == 0) {
+  if (strcmp(seq, "L") == 0) {
+    if (host_vc_is_log_result(h)) {
+      int limit = h->vc.result.limit;
+
+      (void)host_vc_request_log(h, "full", h->vc.search, h->vc.range, limit,
+                                "key");
+      return 1;
+    }
+    host_key_empty(h, seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0 ||
+      (strcmp(seq, "l") == 0 && host_vc_is_log_result(h))) {
     (void)host_vc_refresh(h, "key");
     return 1;
   }

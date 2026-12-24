@@ -316,6 +316,17 @@ vc open diff $VC_NOGIT_FILE
 vc wait 5000
 vc status
 key Escape
+describe-key open
+describe-key key C-x v L
+describe-key open
+describe-key key C-x v S
+describe-key open
+describe-key key C-x v s
+key C-x
+key v
+key L
+vc wait 5000
+vc status
 SCRIPT
 
 run_vc_host main "$VC_DIR/main.txt" "$VC_STEPS" --profile-config "$VC_CFG"
@@ -344,7 +355,10 @@ for (const [ name, key, desc ] of [
   [ 'vc equal', 'C-x v =', 'Diff working tree across all changed files' ],
   [ 'vc equal branch', '', 'Diff working tree against merge base origin/main' ],
   [ 'vc status', 'C-x v v', 'Show Git working tree status' ],
-  [ 'vc log', 'C-x v l', 'Show bounded Git commit log' ],
+  [ 'vc log', 'C-x v L', 'Show full Git commit log' ],
+  [ 'vc log one-line', 'C-x v l', 'Show one-line Git commit log' ],
+  [ 'vc log search', 'C-x v S', 'Search full Git commit log' ],
+  [ 'vc log search one-line', 'C-x v s', 'Search one-line Git commit log' ],
   [ 'vc refresh', 'C-x v r', 'Refresh the current VC/Git view' ],
   [ 'vc next commit', '>', 'Show next/newer commit patch' ],
   [ 'vc next hunk', 'C-x v n', 'Jump to next diff hunk' ],
@@ -361,7 +375,7 @@ has(/^info host_command kind=execute command="vc diff" source=prompt context=ser
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=file has_commit=0 untracked=-1 limit=0 timeout_ms=5000 source=prompt$/, 'A-x vc diff request')
 has(/^info host_command kind=execute command="vc equal" source=key .* ok=1 /, 'key vc equal command')
 has(/^info host_command kind=execute command="vc status" source=key .* ok=1 /, 'key vc status command')
-has(/^info host_command kind=execute command="vc log" source=key .* ok=1 /, 'key vc log command')
+has(/^info host_command kind=execute command="vc log one-line" source=key .* ok=1 /, 'key vc log one-line command')
 has(/^info host_command kind=execute command="vc refresh" source=key .* ok=1 /, 'key vc refresh command')
 has(/^info host_command kind=execute command="vc next hunk" source=key .* ok=1 /, 'key vc next hunk command')
 has(/^info host_command kind=execute command="vc prev hunk" source=key .* ok=1 /, 'key vc prev hunk command')
@@ -373,7 +387,10 @@ has(/^info core pending=C-x v$/, 'pending C-x v')
 // Requests and results for all actions.
 has(/^info vc_request id=v\d+ op=vc ok=1 action=diff has_path=1 mode=head scope=worktree has_commit=0 untracked=1 limit=0 timeout_ms=5000 source=key$/, 'C-x v = equal request')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=status .* source=key$/, 'C-x v v status request')
-has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* source=key$/, 'C-x v l log request')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* limit=0 format=one-line has_search=0 has_range=0 timeout_ms=5000 source=key$/, 'C-x v l one-line log request')
+has(/^info vc_result id=v\d+ ok=1 action=log status=ok .* format=one-line search=0 log_lines=1 limit=0 .* source=poll$/, 'one-line log result')
+has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* limit=0 format=full has_search=0 has_range=0 timeout_ms=5000 source=key$/, 'C-x v L full log request')
+has(/^info vc_result id=v\d+ ok=1 action=log status=ok .* format=full search=0 log_lines=7 limit=0 .* source=poll$/, 'full log result')
 has(/^info vc_request id=v\d+ op=vc ok=1 action=log .* source=refresh$/, 'C-x v r refresh log request')
 has(/^info vc_refresh action=log .* source=key$/, 'refresh log line')
 has(/^info vc_refresh action=diff has_path=1 mode=head limit=0 scope=worktree has_commit=0 source=script$/, 'script vc refresh line')
@@ -387,13 +404,14 @@ has(/^info vc_status active=1 .* ok=1 action=status status=ok .* files=3 commits
 has(/^info vc_status active=1 .* ok=1 action=log status=ok .* files=0 commits=1 /, 'log status')
 has(/^info host_status text="VC: equal  3 files  hunk 1\/5 /, 'equal visible status')
 has(/^info host_status text="VC: status  3 changed" theme=/, 'status visible clean')
-has(/^info host_status text="VC: log  1 commits" theme=/, 'log visible clean')
+has(/^info host_status text="VC: log one-line  1 commits" theme=/, 'one-line log visible clean')
+has(/^info host_status text="VC: log  1 commits" theme=/, 'full log visible clean')
 has(/^info host_status text="VC: repository  dirty" theme=/, 'info visible clean')
 // Todo 104: one concise footer summary row (no second key-hint row) and no
 // removed key legends in any visible/log render text.
 has(/^info host_ui_text kind=vc-footer text="Hunk 1\/5  -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+  open line [0-9]+"/, 'equal clean footer')
 has(/^info host_ui_text kind=vc-footer text="Staged 1  Unstaged 1  Untracked 1  Conflicted 0"/, 'status clean footer')
-has(/^info host_ui_text kind=vc-footer text="Commits 1 \(limit /, 'log clean footer')
+has(/^info host_ui_text kind=vc-footer text="Commits 1 \(all\)"/, 'log clean footer')
 has(/^info host_ui_text kind=vc-footer text="Repository info"/, 'info clean footer')
 none(/footer_keys/, 'removed footer_keys hit/log region')
 for (const l of lines) {
@@ -433,7 +451,9 @@ has(/^info vc_request .* action=info .* source=script$/, 'vc open info request')
 has(/^info profile_binding key="C-c d" command="vc diff" source=key$/, 'profile binding vc diff')
 has(/^info profile_binding key="C-c s" command="vc status" source=key$/, 'profile binding vc status')
 for (const [ key, cmd ] of [
-  [ 'C-x v =', 'vc equal' ], [ 'C-x v v', 'vc status' ], [ 'C-x v l', 'vc log' ],
+  [ 'C-x v =', 'vc equal' ], [ 'C-x v v', 'vc status' ], [ 'C-x v L', 'vc log' ],
+  [ 'C-x v l', 'vc log one-line' ], [ 'C-x v S', 'vc log search' ],
+  [ 'C-x v s', 'vc log search one-line' ],
   [ 'C-x v r', 'vc refresh' ], [ 'C-x v n', 'vc next hunk' ],
   [ 'C-x v p', 'vc prev hunk' ], [ 'C-x v o', 'vc open' ], [ 'C-x v q', 'vc close' ],
 ]) {

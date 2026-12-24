@@ -2715,6 +2715,7 @@ void service_vc_result_free(ServiceVcResult *r) {
   free(r->commit);
   free(r->commit_short);
   free(r->base);
+  free(r->range);
   free(r->root);
   free(r->branch);
   free(r->head);
@@ -2728,6 +2729,9 @@ void service_vc_result_free(ServiceVcResult *r) {
   }
   free(r->lines);
   free(r->line_kinds);
+  for (i = 0; i < r->n_log_lines; i++)
+    free(r->log_lines[i].text);
+  free(r->log_lines);
   for (i = 0; i < r->n_hunks; i++) {
     free(r->hunks[i].header);
     free(r->hunks[i].path);
@@ -2744,6 +2748,14 @@ void service_vc_result_free(ServiceVcResult *r) {
     free(r->commits[i].author);
     free(r->commits[i].date);
     free(r->commits[i].subject);
+    free(r->commits[i].refs);
+    {
+      int j;
+
+      for (j = 0; j < r->commits[i].n_body_lines; j++)
+        free(r->commits[i].body_lines[j]);
+      free(r->commits[i].body_lines);
+    }
   }
   free(r->commits);
   memset(r, 0, sizeof(*r));
@@ -3800,6 +3812,10 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
     snprintf(r->status, sizeof(r->status), "%s", "ok");
   snprintf(r->scope, sizeof(r->scope), "%.15s",
            jstr(root, "scope") ? jstr(root, "scope") : "");
+  snprintf(r->format, sizeof(r->format), "%.15s",
+           jstr(root, "format") ? jstr(root, "format") : "");
+  r->search = jbool(root, "search", 0);
+  r->range = xstrdup_cap(jstr(root, "range"), SERVICE_CLIENT_VC_RANGE_CAP);
   r->commit = xstrdup_cap(jstr(root, "commit"), 64);
   r->commit_short = xstrdup_cap(jstr(root, "commit_short"), 64);
   r->base = xstrdup_cap(jstr(root, "base"), SERVICE_CLIENT_VC_REF_CAP);
@@ -3824,6 +3840,7 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
            jstr(root, "mode") ? jstr(root, "mode") : "");
   r->line_count = (int)jint(root, "line_count", 0);
   r->output_bytes = (int)jint(root, "output_bytes", 0);
+  r->log_line_count = (int)jint(root, "log_line_count", 0);
   r->hunk_count = (int)jint(root, "hunk_count", 0);
   r->file_count = (int)jint(root, "file_count", 0);
   r->commit_count = (int)jint(root, "commit_count", 0);
@@ -3853,6 +3870,33 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
         r->line_kinds[i] = xstrdup_cap(
             kt && kt->kind == J_STR ? kt->str : "", 24);
         r->n_lines++;
+      }
+    }
+  }
+  arr = jget(root, "log_lines");
+  if (arr && arr->kind == J_ARR && arr->len > 0) {
+    int i;
+    int n = arr->len;
+
+    if (n > SERVICE_CLIENT_MAX_VC_LOG_LINES)
+      n = SERVICE_CLIENT_MAX_VC_LOG_LINES;
+    r->log_lines = calloc((size_t)n, sizeof(ServiceVcLogLine));
+    if (r->log_lines) {
+      for (i = 0; i < n; i++) {
+        const JVal *it = arr->items[i];
+        ServiceVcLogLine *ll = &r->log_lines[i];
+
+        if (!it || it->kind != J_OBJ) {
+          ll->text = xstrdup0("");
+          ll->commit = -1;
+          r->n_log_lines++;
+          continue;
+        }
+        snprintf(ll->kind, sizeof(ll->kind), "%.23s",
+                 jstr(it, "kind") ? jstr(it, "kind") : "");
+        ll->text = xstrdup_cap(jstr(it, "text"), SERVICE_CLIENT_VC_LINE_CAP);
+        ll->commit = (int)jint(it, "commit", -1);
+        r->n_log_lines++;
       }
     }
   }
@@ -3960,6 +4004,31 @@ static void vc_result_parse(ServiceVcResult *r, const JVal *root,
         cm->date = xstrdup_cap(jstr(it, "date"), 64);
         cm->subject = xstrdup_cap(jstr(it, "subject"),
                                   SERVICE_CLIENT_VC_COMMIT_FIELD_CAP);
+        cm->refs = xstrdup_cap(jstr(it, "refs"),
+                               SERVICE_CLIENT_VC_COMMIT_FIELD_CAP);
+        cm->body_truncated = jbool(it, "body_truncated", 0);
+        {
+          const JVal *body = jget(it, "body_lines");
+          int j;
+          int nb;
+
+          if (body && body->kind == J_ARR && body->len > 0) {
+            nb = body->len;
+            if (nb > 64)
+              nb = 64;
+            cm->body_lines = calloc((size_t)nb, sizeof(char *));
+            if (cm->body_lines) {
+              for (j = 0; j < nb; j++) {
+                const JVal *bt = body->items[j];
+
+                cm->body_lines[j] = xstrdup_cap(
+                    bt && bt->kind == J_STR ? bt->str : "",
+                    SERVICE_CLIENT_VC_COMMIT_FIELD_CAP);
+                cm->n_body_lines++;
+              }
+            }
+          }
+        }
         r->n_commits++;
       }
     }
@@ -3995,14 +4064,16 @@ static void sc_log_vc_response(const ServiceVcResult *r, long long seq) {
   printf("info service_vc_response id=%s ok=%d action=%s status=%s "
          "files=%d file_count=%d commits=%d commit_count=%d lines=%d "
          "line_count=%d hunks=%d hunk_count=%d truncated=%d binary=%d "
-         "large=%d timed_out=%d cancelled=%d timeout_ms=%d code=%s\n",
+         "large=%d timed_out=%d cancelled=%d timeout_ms=%d code=%s "
+         "format=%s search=%d log_lines=%d\n",
          r->request_id ? r->request_id : "", r->ok,
          r->action[0] ? r->action : "", r->ok && r->status[0] ? r->status
                                                               : "error",
          r->n_files, r->file_count, r->n_commits, r->commit_count,
          r->n_lines, r->line_count, r->n_hunks, r->hunk_count,
          r->truncated, r->binary, r->large, r->timed_out, r->cancelled,
-         r->timeout_ms, r->code);
+         r->timeout_ms, r->code, r->format[0] ? r->format : "",
+         r->search, r->n_log_lines);
   fflush(stdout);
 }
 
@@ -5224,11 +5295,12 @@ int service_client_man(ServiceClient *c, int *id_out, const char *page,
   return 0;
 }
 
-int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
-                          const char *path, const char *mode,
-                          const char *scope, const char *commit, int untracked,
-                          int limit, int timeout_ms, char *errbuf,
-                          size_t errcap) {
+int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
+                           const char *path, const char *mode,
+                           const char *scope, const char *commit,
+                           int untracked, int limit, int timeout_ms,
+                           const char *format, const char *search,
+                           const char *range, char *errbuf, size_t errcap) {
   StrBuf b;
   char idbuf[64];
   char nbuf[64];
@@ -5302,6 +5374,30 @@ int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
       return -1;
     }
   }
+  if (format && format[0]) {
+    if (sb_puts(&b, ",\"format\":") != 0 ||
+        sb_json_string(&b, format) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (search && search[0]) {
+    if (sb_puts(&b, ",\"search\":") != 0 ||
+        sb_json_string(&b, search) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (range && range[0]) {
+    if (sb_puts(&b, ",\"range\":") != 0 ||
+        sb_json_string(&b, range) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
   if (timeout_ms > 0) {
     if (sb_puts(&b, ",\"timeout_ms\":") != 0) {
       free(b.data);
@@ -5329,6 +5425,16 @@ int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
   if (id_out)
     *id_out = id;
   return 0;
+}
+
+int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
+                          const char *path, const char *mode,
+                          const char *scope, const char *commit, int untracked,
+                          int limit, int timeout_ms, char *errbuf,
+                          size_t errcap) {
+  return service_client_vc_ext2(c, id_out, action, path, mode, scope, commit,
+                                untracked, limit, timeout_ms, NULL, NULL, NULL,
+                                errbuf, errcap);
 }
 
 int service_client_vc(ServiceClient *c, int *id_out, const char *action,

@@ -832,13 +832,16 @@ void service_man_result_free(ServiceManResult *r);
 #define SERVICE_CLIENT_MAX_VC_LINES 4000
 #define SERVICE_CLIENT_MAX_VC_HUNKS 512
 #define SERVICE_CLIENT_MAX_VC_FILES 512
-#define SERVICE_CLIENT_MAX_VC_COMMITS 100
+#define SERVICE_CLIENT_MAX_VC_COMMITS 500
+#define SERVICE_CLIENT_MAX_VC_LOG_LINES 4000
 #define SERVICE_CLIENT_VC_LINE_CAP 1024
 #define SERVICE_CLIENT_VC_PATH_CAP 1024
 #define SERVICE_CLIENT_VC_REF_CAP 128
 #define SERVICE_CLIENT_VC_HUNK_HEADER_CAP 512
 #define SERVICE_CLIENT_VC_FILE_FIELD_CAP 1024
 #define SERVICE_CLIENT_VC_COMMIT_FIELD_CAP 256
+#define SERVICE_CLIENT_VC_SEARCH_CAP 128
+#define SERVICE_CLIENT_VC_RANGE_CAP 128
 
 typedef struct {
   char *path;
@@ -876,7 +879,17 @@ typedef struct {
   char *author;
   char *date;
   char *subject;
+  char *refs;
+  char **body_lines;
+  int n_body_lines;
+  int body_truncated;
 } ServiceVcCommit;
+
+typedef struct {
+  char kind[24];
+  char *text;
+  int commit;
+} ServiceVcLogLine;
 
 typedef struct {
   int valid;
@@ -887,6 +900,9 @@ typedef struct {
   char status[24];
   char code[64];
   char scope[16];
+  char format[16];
+  int search;
+  char *range;
   char *commit;
   char *commit_short;
   char *base;
@@ -913,6 +929,9 @@ typedef struct {
   int n_lines;
   int line_count;
   int output_bytes;
+  ServiceVcLogLine *log_lines;
+  int n_log_lines;
+  int log_line_count;
   ServiceVcHunk *hunks;
   int n_hunks;
   int hunk_count;
@@ -941,6 +960,12 @@ int service_client_vc_ext(ServiceClient *c, int *id_out, const char *action,
                           const char *scope, const char *commit, int untracked,
                           int limit, int timeout_ms, char *errbuf,
                           size_t errcap);
+int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
+                           const char *path, const char *mode,
+                           const char *scope, const char *commit,
+                           int untracked, int limit, int timeout_ms,
+                           const char *format, const char *search,
+                           const char *range, char *errbuf, size_t errcap);
 int service_client_vc_pending(const ServiceClient *c);
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out);
 

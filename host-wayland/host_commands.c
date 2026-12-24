@@ -5523,8 +5523,20 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_execute_named(h, "vc status", "key", "run");
     return 1;
   }
-  if (strcmp(seq, "C-x v l") == 0) {
+  if (strcmp(seq, "C-x v L") == 0) {
     (void)host_execute_named(h, "vc log", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v l") == 0) {
+    (void)host_execute_named(h, "vc log one-line", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v S") == 0) {
+    (void)host_execute_named(h, "vc log search", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v s") == 0) {
+    (void)host_execute_named(h, "vc log search one-line", "key", "run");
     return 1;
   }
   if (strcmp(seq, "C-x v r") == 0) {
@@ -7292,8 +7304,39 @@ static HostCmdResult host_cmd_vc_log(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  return host_vc_request_action(h, "log", src) ? HOST_CMD_OK
-                                               : HOST_CMD_FAILED;
+  return host_vc_request_log(h, "full", "", "", 0, src) ? HOST_CMD_OK
+                                                       : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_log_one_line(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_log(h, "one-line", "", "", 0, src) ? HOST_CMD_OK
+                                                           : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_log_search(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_open_log_search_prompt(h, "full", src) ? HOST_CMD_OK
+                                                       : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_log_search_one_line(Host *h,
+                                                     const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_open_log_search_prompt(h, "one-line", src) ? HOST_CMD_OK
+                                                           : HOST_CMD_FAILED;
 }
 
 static HostCmdResult host_cmd_vc_refresh(Host *h, const char *arg) {
@@ -7781,8 +7824,14 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_vc_equal, NULL, HOST_SURF_ALL },
   { "vc equal branch", "Diff working tree against merge base origin/main", "",
     HOST_CTX_SERVICE, host_cmd_vc_equal_branch, NULL, HOST_SURF_ALL },
-  { "vc log", "Show bounded Git commit log", "C-x v l", HOST_CTX_SERVICE,
+  { "vc log", "Show full Git commit log", "C-x v L", HOST_CTX_SERVICE,
     host_cmd_vc_log, NULL, HOST_SURF_ALL },
+  { "vc log one-line", "Show one-line Git commit log", "C-x v l",
+    HOST_CTX_SERVICE, host_cmd_vc_log_one_line, NULL, HOST_SURF_ALL },
+  { "vc log search", "Search full Git commit log", "C-x v S",
+    HOST_CTX_SERVICE, host_cmd_vc_log_search, NULL, HOST_SURF_ALL },
+  { "vc log search one-line", "Search one-line Git commit log", "C-x v s",
+    HOST_CTX_SERVICE, host_cmd_vc_log_search_one_line, NULL, HOST_SURF_ALL },
   { "vc next commit", "Show next/newer commit patch", ">", HOST_CTX_SERVICE,
     host_cmd_vc_commit, "next", HOST_SURF_ALL },
   { "vc next hunk", "Jump to next diff hunk", "C-x v n", HOST_CTX_SERVICE,

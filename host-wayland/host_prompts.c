@@ -1842,7 +1842,8 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "references-list") == 0 ||
       strcmp(h->host_prompt_kind, "man-query") == 0 ||
       strcmp(h->host_prompt_kind, "top-filter") == 0 ||
-      strcmp(h->host_prompt_kind, "dir-chmod") == 0;
+      strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
+      strcmp(h->host_prompt_kind, "vc-log-search") == 0;
 
   if (host_processes_confirm_kind(h->host_prompt_kind))
     snprintf(target, sizeof(target), "%s",
@@ -3427,7 +3428,8 @@ static void host_prompt_reset(Host *h) {
 
 static int host_prompt_is_command_prompt(const Host *h) {
   return h && (strcmp(h->host_prompt_kind, "shell") == 0 ||
-               strcmp(h->host_prompt_kind, "compile") == 0);
+               strcmp(h->host_prompt_kind, "compile") == 0 ||
+               strcmp(h->host_prompt_kind, "vc-log-search") == 0);
 }
 
 
@@ -3442,12 +3444,16 @@ static char (*host_prompt_history_table(Host *h, int *count))[2048] {
     *count = h->host_compile_history_count;
     return h->host_compile_history;
   }
+  if (strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
+    *count = h->host_vc_log_history_count;
+    return h->host_vc_log_history;
+  }
   *count = h->host_shell_history_count;
   return h->host_shell_history;
 }
 
 
-static void host_prompt_history_add(Host *h, const char *command) {
+void host_prompt_history_add(Host *h, const char *command) {
   char (*hist)[2048];
   int *count;
   int i;
@@ -3457,6 +3463,10 @@ static void host_prompt_history_add(Host *h, const char *command) {
   if (strcmp(h->host_prompt_kind, "compile") == 0) {
     hist = h->host_compile_history;
     count = &h->host_compile_history_count;
+  }
+  else if (strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
+    hist = h->host_vc_log_history;
+    count = &h->host_vc_log_history_count;
   }
   else {
     hist = h->host_shell_history;
@@ -6125,6 +6135,10 @@ int host_prompt_submit(Host *h) {
   }
   if (strcmp(kind, "man-query") == 0) {
     host_man_submit_prompt(h, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "vc-log-search") == 0) {
+    host_vc_submit_search_prompt(h, "prompt");
     return 1;
   }
   if (strcmp(kind, "search-query") == 0) {

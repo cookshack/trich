@@ -243,11 +243,17 @@ typedef struct {
 
 #define HOST_VC_PATH_CAP 1024
 
-#define HOST_VC_DEFAULT_LOG_LIMIT 20
+#define HOST_VC_DEFAULT_LOG_LIMIT 0
 
-#define HOST_VC_MAX_LOG_LIMIT 100
+#define HOST_VC_MAX_LOG_LIMIT 500
 
 #define HOST_VC_COMMIT_CAP 128
+
+#define HOST_VC_FORMAT_CAP 16
+
+#define HOST_VC_SEARCH_CAP 128
+
+#define HOST_VC_RANGE_CAP 128
 
 
 #define HOST_SAMPLES_DIR_CAP 4096
@@ -1083,6 +1089,9 @@ typedef struct {
   char commit[HOST_VC_COMMIT_CAP];
   int untracked;
   int limit;
+  char format[HOST_VC_FORMAT_CAP];
+  char search[HOST_VC_SEARCH_CAP];
+  char range[HOST_VC_RANGE_CAP];
   int timeout_ms;
   int scroll_top;
   int hunk_index;
@@ -1771,6 +1780,9 @@ struct Host {
   int host_shell_history_count;
   char host_compile_history[32][2048];
   int host_compile_history_count;
+  /* VC log pickaxe search prompt history (bounded; term redacted in logs). */
+  char host_vc_log_history[32][2048];
+  int host_vc_log_history_count;
   HostCodePromptHistory host_code_prompt_history[HOST_CODE_HISTORY_SESSION_MAX];
   unsigned long long host_code_prompt_history_clock;
   /* Window-only last clicked output line (Enter on a diagnostic line). */
@@ -2827,6 +2839,7 @@ int host_man_show_or_prompt(Host *h, const char *source);
 void host_man_prompt_set_text(Host *h, const char *text,
                                      const char *event);
 void host_man_submit_prompt(Host *h, const char *source);
+void host_prompt_history_add(Host *h, const char *command);
 int host_man_page_rows(const Host *h);
 void host_man_scroll_to(Host *h, int top, const char *action,
                                int delta, const char *source);
@@ -2857,6 +2870,11 @@ int host_vc_start_ex_public(Host *h, const char *action, const char *path,
                             const char *source);
 int host_vc_request_action(Host *h, const char *action,
                                   const char *source);
+int host_vc_request_log(Host *h, const char *format, const char *search,
+                        const char *range, int limit, const char *source);
+int host_vc_open_log_search_prompt(Host *h, const char *format,
+                                   const char *source);
+void host_vc_submit_search_prompt(Host *h, const char *source);
 int host_vc_refresh(Host *h, const char *source);
 int host_vc_active_target_path(Host *h, char *out, size_t cap);
 int host_vc_request_equal(Host *h, int branch, const char *source);
@@ -2877,6 +2895,7 @@ void host_vc_bury_ui(Host *h, const char *source);
 int host_vc_pointer_click(Host *h, double lx, double ly,
                                  const char *source);
 int host_vc_hunk_hit_at(Host *h, double lx, double ly);
+int host_vc_log_hit_at(Host *h, double lx, double ly);
 int host_vc_page_key(Host *h, const char *seq, const char *source);
 int host_vc_key(Host *h, const char *seq);
 int host_vc_have_diff(const Host *h);
