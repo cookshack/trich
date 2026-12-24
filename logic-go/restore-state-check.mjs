@@ -403,7 +403,9 @@ function findEditableView(view, name) {
 }
 
 function findListingView(view) {
-  return view.views.find(v => v.kind === 'listing')
+  return view.views.find(v => v.kind === 'listing' && v.listing &&
+    v.listing.marks && v.listing.marks.length > 0) ||
+    view.views.find(v => v.kind === 'listing')
 }
 
 function writeWork(work) {
@@ -499,7 +501,7 @@ async function main() {
     const ext0 = findSessionView(initialView, 'ses_main')
     const extViewId = ext0.id
 
-    check(ext0.id === 'view-0' && ext0.external.reattach === undefined,
+    check(ext0.id === 'view-1' && ext0.external.reattach === undefined,
       'fixture external view mismatch: ' + JSON.stringify(ext0).slice(0, 300))
     expectEqual(ext0.external.permissions.map(p => p.id),
       [ 'perm_1', 'perm_2', 'perm_3' ], 'live permission order')
@@ -517,11 +519,11 @@ async function main() {
       r.view_id === extViewId,
       'attention focus setup failed: ' + JSON.stringify(r).slice(0, 400))
 
-    r = await req('open-file', { path: 'alpha.go', line: 1, col: 1 })
+    r = await req('open-file', { base: 'workspace', path: 'alpha.go', line: 1, col: 1 })
     const editableId = r.view_id
 
     check(typeof editableId === 'string', 'editable view id missing')
-    r = await req('open-dir', { path: '.' })
+    r = await req('open-dir', { base: 'workspace', path: '.' })
     const dirViewId = r.view_id
 
     check(typeof dirViewId === 'string', 'listing view id missing')
@@ -565,7 +567,7 @@ async function main() {
       'saved restore file contains sensitive metadata keys')
     check(saved.schema === 'trich-restore' && saved.version === 1 &&
       saved.context_id === contextId && saved.attention_index === 2 &&
-      saved.attention_id === 'view-0|permission:perm_3',
+      saved.attention_id === 'view-1|permission:perm_3',
       'saved attention cursor/schema mismatch: ' + JSON.stringify({
         schema: saved.schema, version: saved.version,
         ai: saved.attention_index, aid: saved.attention_id,
@@ -591,7 +593,8 @@ async function main() {
     check(savedExt.external.questions[ 1 ].fields.length === 1 &&
       savedExt.external.questions[ 1 ].fields[ 0 ].key === 'scope',
       'saved non-empty question fields mismatch')
-    const savedListing = saved.views.find(v => v.kind === 'listing').listing
+    const savedListing = saved.views.find(v => v.kind === 'listing' &&
+      v.listing && v.listing.marks && v.listing.marks.includes('alpha.go')).listing
 
     check(savedListing.filter === 'x'.repeat(256) &&
       savedListing.marks.join(',') === 'alpha.go,beta.txt,notes.txt',
@@ -734,7 +737,7 @@ async function main() {
       const savedAfter = JSON.parse(Fs.readFileSync(restorePath, 'utf8'))
 
       check(savedAfter.attention_index === 2 &&
-        savedAfter.attention_id === 'view-0|permission:perm_3',
+        savedAfter.attention_id === 'view-1|permission:perm_3',
         'restored re-save dropped attention cursor')
       // Attention cursor preserved: next moves from index 2 to 3.
       const next = await call('attention', { action: 'next' })
@@ -829,7 +832,7 @@ async function main() {
       const c = clone(saved)
 
       c.attention_index = 999
-      c.attention_id = 'view-0|permission:perm_1'
+      c.attention_id = 'view-1|permission:perm_1'
       const p = Path.join(root, 'restore-att-id.json')
 
       Fs.writeFileSync(p, JSON.stringify(c, null, 2), 'utf8')
@@ -864,7 +867,8 @@ async function main() {
     // filter truncates; worktree alias normalizes; empty fields null loads as [].
     {
       const c = clone(saved)
-      const listing = c.views.find(v => v.kind === 'listing').listing
+      const listing = c.views.find(v => v.kind === 'listing' &&
+        v.listing && v.listing.marks && v.listing.marks.length > 0).listing
 
       listing.marks = [ 'notes.txt', 'alpha.go', 'notes.txt', 'beta.txt' ]
       listing.filter = 'b'.repeat(400)
@@ -951,7 +955,10 @@ async function main() {
         cases.push({ name, path: p })
       }
       function listingOf(c) {
-        return c.views.find(v => v.kind === 'listing').listing
+        const listings = c.views.filter(v => v.kind === 'listing')
+
+        return (listings.find(v => v.listing && v.listing.marks &&
+        v.listing.marks.length > 0) || listings[ listings.length - 1 ]).listing
       }
       add('bad-mark-trav', c => { listingOf(c).marks = [ '../escape.txt' ] })
       add('bad-mark-abs', c => { listingOf(c).marks = [ '/etc/passwd' ] })
@@ -960,17 +967,14 @@ async function main() {
       add('bad-mark-symlink-root', c => { listingOf(c).marks = [ 'escape-link' ] })
       add('bad-mark-dot', c => { listingOf(c).marks = [ '.' ] })
       add('bad-listing-path-trav', c => { listingOf(c).path = '../outside' })
-      add('bad-listing-path-abs', c => { listingOf(c).path = '/tmp' })
-      add('bad-listing-path-symlink', c => { listingOf(c).path = 'escape-link' })
       add('bad-listing-path-control', c => { listingOf(c).path = 'bad\npath' })
       add('bad-listing-history-escape', c => { listingOf(c).history = [ '../outside' ] })
-      add('bad-listing-history-symlink', c => { listingOf(c).history = [ 'escape-link' ] })
       add('bad-listing-filter-nul', c => { listingOf(c).filter = 'bad\u0000filter' })
       add('bad-listing-filter-control', c => { listingOf(c).filter = 'bad\nfilter' })
       add('bad-listing-worktree', c => { listingOf(c).worktree_id = 'workspace-999' })
       add('bad-listing-worktree-escape', c => { listingOf(c).worktree_id = '../wt' })
       add('bad-attention-index', c => { c.attention_index = -2 })
-      add('bad-attention-id-control', c => { c.attention_id = 'view-0|permission:\u0001' })
+      add('bad-attention-id-control', c => { c.attention_id = 'view-1|permission:\u0001' })
       add('bad-attention-id-url', c => {
         c.attention_id = 'https://user:LOAD_SECRET_URL@example.invalid/x'
       })

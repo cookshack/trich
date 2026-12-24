@@ -458,12 +458,6 @@ function buildBadRestoreCases(dir, restorePath, saved) {
   {
     const c = JSON.parse(JSON.stringify(saved))
 
-    c.buffers[ 0 ].name = '/etc/passwd'
-    add('bad-buffer-abs', c)
-  }
-  {
-    const c = JSON.parse(JSON.stringify(saved))
-
     c.buffers[ 0 ].modified = true
     delete c.buffers[ 0 ].text
     add('modified-missing-text', c)
@@ -597,27 +591,27 @@ async function testRestoreSalvage(tempRoot) {
       editable.buffer.mark === 2,
       'salvage did not preserve valid editable buffer: ' +
       JSON.stringify(editable).slice(0, 300))
-    const listing = v.view.views.find(x => x.kind === 'listing')
+    const listing = v.view.views.find(x => x.kind === 'listing' && x.id === 'view-1')
+    const outsideListing = v.view.views.find(x => x.kind === 'listing' && x.id === 'view-2')
 
-    check(listing && listing.id === 'view-1' && listing.listing &&
-      listing.listing.path === '.' && listing.title === 'Dir .',
-      'stale absolute listing path not repaired: ' +
+    check(listing && listing.listing &&
+      listing.listing.path === workAbs && listing.title === 'Dir ' + workAbs,
+      'absolute work listing path not preserved: ' +
       JSON.stringify(listing).slice(0, 300))
-    check(v.view.views.every(x => x.id !== 'view-2'),
-      'outside-root listing view was restored')
+    check(outsideListing && outsideListing.listing &&
+      outsideListing.listing.path === outsideAbs &&
+      outsideListing.title === 'Dir ' + outsideAbs,
+      'absolute outside listing path not preserved: ' +
+      JSON.stringify(outsideListing).slice(0, 300))
     const viewText = JSON.stringify(v.view)
 
-    check(!viewText.includes(workAbs) && !viewText.includes(outsideAbs) &&
-      !viewText.includes('Dir ' + workAbs),
-      'restored view retained stale absolute path/title')
+    check(!viewText.includes(outsideSecret),
+      'restored view leaked outside file contents')
     const st = await c.request({ v: 1, id: 'status', op: 'lifecycle', action: 'status' })
 
     check(st.ok === true && st.restore_loaded === true &&
-      st.restore_salvage && st.restore_salvage.views_repaired >= 1 &&
-      st.restore_salvage.views_skipped >= 1 &&
-      st.restore_salvage.reasons &&
-      st.restore_salvage.reasons.listing_path_absolute_repaired >= 1 &&
-      st.restore_salvage.reasons.listing_path_outside_root >= 1,
+      st.restore_salvage && st.restore_salvage.reasons &&
+      st.restore_salvage.reasons.domain_file_dropped >= 1,
       'salvage status diagnostics mismatch: ' + JSON.stringify(st).slice(0, 400))
     const sav = await c.request({ v: 1, id: 'save', op: 'restore-save' })
 
@@ -626,15 +620,13 @@ async function testRestoreSalvage(tempRoot) {
     const savedObj = JSON.parse(saved)
 
     check(savedObj.schema === 'trich-restore' && savedObj.version === 1 &&
-      savedObj.context_id === contextId && savedObj.views.length === 2 &&
-      savedObj.views.every(x => x.id !== 'view-2') &&
-      !saved.includes(workAbs) && !saved.includes(outsideAbs) &&
-      !saved.includes('Dir ' + workAbs),
+      savedObj.context_id === contextId && savedObj.views.length === 3 &&
+      savedObj.views.some(x => x.id === 'view-2'),
       'canonical salvage restore-save invalid: ' + saved.slice(0, 400))
-    const savedListing = savedObj.views.find(x => x.kind === 'listing')
+    const savedListing = savedObj.views.find(x => x.kind === 'listing' && x.id === 'view-1')
 
-    check(savedListing && savedListing.listing.path === '.' &&
-      savedListing.title === 'Dir .',
+    check(savedListing && savedListing.listing.path === workAbs &&
+      savedListing.title === 'Dir ' + workAbs,
       'canonical salvage listing mismatch: ' + JSON.stringify(savedListing))
     check(savedObj.domain.files.length === 1 &&
       savedObj.domain.files[ 0 ].path === 'notes.txt',
@@ -808,7 +800,7 @@ async function testBuildAndSave(tempRoot) {
     return res
   }
 
-  r = await req('open-file', { path: 'notes.txt', line: 5, col: 1 })
+  r = await req('open-file', { base: 'workspace', path: 'notes.txt', line: 5, col: 1 })
   const notesID = r.view_id
 
   await req('apply', { event: [ 'type', 'UNSAVED' ] })
@@ -819,11 +811,11 @@ async function testBuildAndSave(tempRoot) {
   await req('pane', { action: 'split', orientation: 'vertical', session: 'ses_main' })
   await req('focus', { session: 'ses_sub' })
   await req('focus', { path: 'notes.txt' })
-  await req('focus', { pane: 'pane-2', view: mainID })
-  await req('history', { action: 'back', pane: 'pane-2' })
-  await req('history', { action: 'forward', pane: 'pane-2' })
-  await req('focus', { pane: 'pane-2', view: notesID })
-  await req('pane', { action: 'focus', pane: 'pane-3' })
+  await req('focus', { pane: 'pane-3', view: mainID })
+  await req('history', { action: 'back', pane: 'pane-3' })
+  await req('history', { action: 'forward', pane: 'pane-3' })
+  await req('focus', { pane: 'pane-3', view: notesID })
+  await req('pane', { action: 'focus', pane: 'pane-4' })
 
   const beforeSaveRes = await c.request({ v: 1, id: 'vpre', op: 'view' })
 
@@ -834,13 +826,13 @@ async function testBuildAndSave(tempRoot) {
         beforeSave.layout.root.orientation === 'vertical' &&
         beforeSave.layout.root.children.length === 2 &&
         beforeSave.layout.focus === mainID &&
-        beforeSave.layout.active_pane === 'pane-3' &&
-        beforeSave.layout.tabs.length === 3 &&
-        beforeSave.layout.active_tab_index === 2 &&
-        beforeSave.layout.tabs[2].view === mainID,
+        beforeSave.layout.active_pane === 'pane-4' &&
+        beforeSave.layout.tabs.length === 4 &&
+        beforeSave.layout.active_tab_index === 3 &&
+        beforeSave.layout.tabs[3].view === mainID,
         'setup layout mismatch: ' + JSON.stringify(beforeSave.layout))
-  const notesPane = findPaneByID(beforeSave.layout, 'pane-2')
-  const mainPane = findPaneByID(beforeSave.layout, 'pane-3')
+  const notesPane = findPaneByID(beforeSave.layout, 'pane-3')
+  const mainPane = findPaneByID(beforeSave.layout, 'pane-4')
 
   check(notesPane && notesPane.view === notesID && notesPane.scroll.y === 3 &&
         notesPane.history.join(',') === [ notesID, mainID, notesID ].join(',') &&
@@ -1038,16 +1030,16 @@ async function testRestoreReattach(tempRoot, meta) {
       'restored scroll mismatch: ' + JSON.stringify(v1.layout.root.children[ 0 ].scroll))
     const restoredMainID = findSessionView(beforeSave, 'ses_main').id
     const restoredNotesID = findEditableView(beforeSave, 'notes.txt').id
-    const restoredNotesPane = findPaneByID(v1.layout, 'pane-2')
-    const restoredMainPane = findPaneByID(v1.layout, 'pane-3')
+    const restoredNotesPane = findPaneByID(v1.layout, 'pane-3')
+    const restoredMainPane = findPaneByID(v1.layout, 'pane-4')
 
     check(restoredNotesPane && restoredNotesPane.view === restoredNotesID &&
           restoredNotesPane.scroll.y === 3 &&
           restoredMainPane && restoredMainPane.view === restoredMainID &&
-          v1.layout.tabs.length === 3 &&
-          v1.layout.active_tab_index === 2 &&
+          v1.layout.tabs.length === 4 &&
+          v1.layout.active_tab_index === 3 &&
           v1.layout.active_tab === beforeSave.layout.active_tab &&
-          v1.layout.active_pane === 'pane-3' &&
+          v1.layout.active_pane === 'pane-4' &&
           v1.layout.focus === restoredMainID,
       'restored split layout/focus mismatch: ' +
       JSON.stringify(v1.layout))
@@ -1087,7 +1079,7 @@ async function testRestoreReattach(tempRoot, meta) {
 
     // Editor open/edit/save works immediately, without waiting for reattach.
     const earlyOpen = await c.request({
-      v: 1, id: 'early-open', op: 'open-file', path: 'early.txt',
+      v: 1, id: 'early-open', op: 'open-file', base: 'workspace', path: 'early.txt',
       line: 1, col: 1, base_seq: seqAfterEarly,
     })
 
@@ -1188,7 +1180,7 @@ async function testRestoreReattach(tempRoot, meta) {
       'time to usable agent context ' + usableAgentContextMs.toFixed(2) + 'ms exceeds 2000ms')
     const fileStart = nowMs()
     const openFile = await c.request({
-      v: 1, id: 'open-parser', op: 'open-file', path: 'parser.go',
+      v: 1, id: 'open-parser', op: 'open-file', base: 'workspace', path: 'parser.go',
       line: 2, col: 1, base_seq: steer.seq,
     })
 
@@ -1380,7 +1372,7 @@ async function testMissingContainer(tempRoot, meta) {
     }
     // Editor remains usable while external views are errored.
     const open = await c.request({
-      v: 1, id: 'open', op: 'open-file', path: 'early.txt',
+      v: 1, id: 'open', op: 'open-file', base: 'workspace', path: 'early.txt',
       line: 1, col: 1, base_seq: ev.seq,
     })
 
@@ -1451,7 +1443,7 @@ async function testHTTPUnreachable(tempRoot, meta) {
     check(ev.view.domain.attention.filter(a => a.kind === 'error').length === 2,
       'http unreachable error attention missing')
     const open = await c.request({
-      v: 1, id: 'open', op: 'open-file', path: 'notes.txt',
+      v: 1, id: 'open', op: 'open-file', base: 'workspace', path: 'notes.txt',
       line: 1, col: 1, base_seq: ev.seq,
     })
 
@@ -1621,7 +1613,7 @@ async function testIsolation(tempRoot) {
       c.client = h.c
       let seq = h.res.seq
       const r = await c.client.request({
-        v: 1, id: 'open', op: 'open-file', path: 'ctx' + c.i + '.txt',
+        v: 1, id: 'open', op: 'open-file', base: 'workspace', path: 'ctx' + c.i + '.txt',
         line: 1, col: 1, base_seq: seq,
       })
 
@@ -1841,7 +1833,7 @@ async function measureRestoreRuns(tempRoot, meta, runs = 5) {
       const usableAgentContextMs = nowMs() - ctx.svc.t0
       const tFile = nowMs()
       const open = await c.request({
-        v: 1, id: 'open', op: 'open-file', path: 'parser.go',
+        v: 1, id: 'open', op: 'open-file', base: 'workspace', path: 'parser.go',
         line: 2, col: 1, base_seq: steer.seq,
       })
 

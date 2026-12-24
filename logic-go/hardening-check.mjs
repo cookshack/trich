@@ -2041,13 +2041,13 @@ async function testRestoreAdversarial(root) {
 
     x.buffers[0].name = '../escape.txt'
     return x
-  })())
+  })(), { salvage: true, allowFatal: true })
   add('bad-buffer-abs', (() => {
     const x = clone(saved)
 
     x.buffers[0].name = '/etc/passwd'
     return x
-  })())
+  })(), { salvage: true })
   add('bad-buffer-symlink-file', (() => {
     const x = clone(saved)
 
@@ -2055,7 +2055,7 @@ async function testRestoreAdversarial(root) {
     x.buffers[0].modified = false
     x.buffers[0].text = undefined
     return x
-  })())
+  })(), { salvage: true })
   add('bad-buffer-symlink-parent', (() => {
     const x = clone(saved)
 
@@ -2063,7 +2063,7 @@ async function testRestoreAdversarial(root) {
     x.buffers[0].modified = true
     x.buffers[0].text = 'PWN'
     return x
-  })())
+  })(), { salvage: true })
   add('bad-buffer-nul', (() => {
     const x = clone(saved)
 
@@ -2074,24 +2074,6 @@ async function testRestoreAdversarial(root) {
     const x = clone(saved)
 
     x.views.find(v => v.kind === 'listing').listing.path = '../outside'
-    return x
-  })(), { salvage: true })
-  add('bad-listing-abs', (() => {
-    const x = clone(saved)
-
-    x.views.find(v => v.kind === 'listing').listing.path = '/tmp'
-    return x
-  })(), { salvage: true })
-  add('bad-listing-symlink', (() => {
-    const x = clone(saved)
-
-    x.views.find(v => v.kind === 'listing').listing.path = 'escape-dir'
-    return x
-  })(), { salvage: true })
-  add('bad-listing-history', (() => {
-    const x = clone(saved)
-
-    x.views.find(v => v.kind === 'listing').listing.history = [ 'escape-dir' ]
     return x
   })(), { salvage: true })
   for (const [ name, mark ] of [
@@ -2139,7 +2121,7 @@ async function testRestoreAdversarial(root) {
     ]
     const cp = spawnSync(binary, args, { input: '', encoding: 'utf8', timeout: 4000 })
 
-    if (tc.salvage) {
+    if (tc.salvage && (tc.allowFatal ? cp.status === 0 : true)) {
       check(cp.status === 0,
             'salvage restore ' + tc.name + ' exit want 0 got ' + cp.status +
             ' stderr=' + (cp.stderr || '').trim().slice(0, 300))

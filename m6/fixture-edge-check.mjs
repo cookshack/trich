@@ -153,42 +153,42 @@ const EXPECTED_SESSIONS = [
   {
     id: 'ses_alpha', parent_id: '', lane: 'main', lane_kind: 'main',
     agent: 'build', title: 'Alpha task', status: 'busy',
-    prompt_active: true, view: 'view-0',
+    prompt_active: true, view: 'view-1',
   },
   {
     id: 'ses_beta', parent_id: '', lane: 'main', lane_kind: 'main',
     agent: 'plan', title: 'Beta task', status: 'busy',
-    prompt_active: true, view: 'view-1',
+    prompt_active: true, view: 'view-2',
   },
 ]
 
 const EXPECTED_ATTENTION = [
   {
-    kind: 'permission', id: 'perm_a1', session: 'ses_alpha', view: 'view-0',
+    kind: 'permission', id: 'perm_a1', session: 'ses_alpha', view: 'view-1',
     action: 'edit', title: 'Code: Alpha task', row_id: 'permission:perm_a1',
   },
   {
-    kind: 'permission', id: 'perm_a_op', session: 'ses_alpha', view: 'view-0',
+    kind: 'permission', id: 'perm_a_op', session: 'ses_alpha', view: 'view-1',
     action: 'bash', title: 'Code: Alpha task', row_id: 'permission:perm_a_op',
   },
   {
-    kind: 'question', id: 'q_alpha', session: 'ses_alpha', view: 'view-0',
+    kind: 'question', id: 'q_alpha', session: 'ses_alpha', view: 'view-1',
     title: 'Code: Alpha task', row_id: 'question:q_alpha',
   },
   {
-    kind: 'question', id: 'form_a_op', session: 'ses_alpha', view: 'view-0',
+    kind: 'question', id: 'form_a_op', session: 'ses_alpha', view: 'view-1',
     title: 'Code: Alpha task', row_id: 'question:form_a_op',
   },
   {
-    kind: 'permission', id: 'perm_b1', session: 'ses_beta', view: 'view-1',
+    kind: 'permission', id: 'perm_b1', session: 'ses_beta', view: 'view-2',
     action: 'write', title: 'Code: Beta task', row_id: 'permission:perm_b1',
   },
   {
-    kind: 'question', id: 'form_beta', session: 'ses_beta', view: 'view-1',
+    kind: 'question', id: 'form_beta', session: 'ses_beta', view: 'view-2',
     title: 'Code: Beta task', row_id: 'question:form_beta',
   },
   {
-    kind: 'question', id: 'form_b_op', session: 'ses_beta', view: 'view-1',
+    kind: 'question', id: 'form_b_op', session: 'ses_beta', view: 'view-2',
     title: 'Code: Beta task', row_id: 'question:form_b_op',
   },
 ]
@@ -561,10 +561,28 @@ async function killService(handle) {
   }
 }
 
-function normalizeForRestore(view) {
+function normalizeForRestore(view, work) {
   const copy = JSON.parse(JSON.stringify(view))
 
   copy.seq = 0
+  const workAbs = work ? Path.resolve(work) : ''
+  const normPaths = value => {
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++)
+        value[i] = normPaths(value[i])
+      return value
+    }
+    if (value && typeof value === 'object') {
+      for (const key of Object.keys(value))
+        value[key] = normPaths(value[key])
+      return value
+    }
+    if (typeof value === 'string' && workAbs && value.startsWith(workAbs + '/'))
+      return value.slice(workAbs.length + 1)
+    return value
+  }
+
+  normPaths(copy)
   for (const sv of copy.views) {
     if (!sv.external)
       continue
@@ -585,14 +603,13 @@ function stripPermissionMetadata(perm) {
   return copy
 }
 
-async function testReadOnly(tempRoot, baseline) {
+async function testReadOnly(tempRoot, work, baseline) {
   const root = Path.join(tempRoot, 'read-only')
-  const work = Path.join(root, 'work')
   const runtimeDir = Path.join(root, 'runtime')
   const restoreFile = Path.join(root, 'restore.json')
   let svc
 
-  writeWork(work)
+  Fs.mkdirSync(root, { recursive: true })
   const beforeTree = snapshotTree(work)
   svc = await startService({
     work, runtimeDir, role: 'read-only', restoreFile,
@@ -678,23 +695,27 @@ async function main() {
     const alpha0 = findView(initialView, 'ses_alpha')
     const beta0 = findView(initialView, 'ses_beta')
 
-    expectEqual(alpha0.id, 'view-0', 'alpha view id')
-    expectEqual(beta0.id, 'view-1', 'beta view id')
+    expectEqual(alpha0.id, 'view-1', 'alpha view id')
+    expectEqual(beta0.id, 'view-2', 'beta view id')
     expectEqual(initialView.views.map(v => ({
       id: v.id, kind: v.kind, surface: v.surface, title: v.title, editable: v.editable,
     })), [
       {
-        id: 'view-0', kind: 'external-stream', surface: 'code-session',
-        title: 'Code: Alpha task', editable: false,
+        id: 'view-0', kind: 'listing', surface: 'dir',
+        title: 'Dir ' + Path.resolve(work), editable: false,
       },
       {
         id: 'view-1', kind: 'external-stream', surface: 'code-session',
+        title: 'Code: Alpha task', editable: false,
+      },
+      {
+        id: 'view-2', kind: 'external-stream', surface: 'code-session',
         title: 'Code: Beta task', editable: false,
       },
     ], 'views ordering/identity')
     expectEqual(initialView.layout.active_pane, 'pane-0', 'layout active_pane')
     expectEqual(initialView.layout.focus, 'view-0', 'layout focus')
-    expectEqual(initialView.layout.tabs.map(t => t.view), [ 'view-0', 'view-1' ],
+    expectEqual(initialView.layout.tabs.map(t => t.view), [ 'view-0', 'view-1', 'view-2' ],
       'layout tabs order')
     expectEqual(initialView.layout.active_tab, 'tab-0', 'layout active tab')
 
@@ -821,7 +842,7 @@ async function main() {
       frame: baselineState.frame,
     }
 
-    await testReadOnly(tempRoot, baseline)
+    await testReadOnly(tempRoot, work, baseline)
 
     // Queued prompt + steer queue ops (adapter calls 1 and 2).
     let r = await mainSvc.rq('code-prompt', {
@@ -886,7 +907,7 @@ async function main() {
     check(saveRes.ok === true && saveRes.restore_file === restoreFile &&
       saveRes.schema === 'trich-restore' && saveRes.version === 1 &&
       saveRes.context_id === contextId && saveRes.buffers === 0 &&
-      saveRes.views === 2 && saveRes.focus === 'view-0' &&
+      saveRes.views === 3 && saveRes.focus === 'view-0' &&
       saveRes.seq === seq,
       'restore-save response mismatch: ' + JSON.stringify(saveRes).slice(0, 400))
     check(Fs.existsSync(restoreFile) &&
@@ -903,7 +924,7 @@ async function main() {
     check(saved.schema === 'trich-restore' && saved.version === 1 &&
       saved.context_id === contextId && saved.seq === seq &&
       saved.size.cols === 80 && saved.size.rows === 24 &&
-      saved.buffers.length === 0 && saved.views.length === 2,
+      saved.buffers.length === 0 && saved.views.length === 3,
       'restore file header mismatch: ' + JSON.stringify({
         schema: saved.schema, version: saved.version, context: saved.context_id,
         seq: saved.seq, size: saved.size,
@@ -911,12 +932,12 @@ async function main() {
     expectEqual(saved.domain.sessions, [
       {
         id: 'ses_alpha', lane: 'main', lane_kind: 'main', agent: 'build',
-        title: 'Alpha task', status: 'busy', view: 'view-0',
+        title: 'Alpha task', status: 'busy', view: 'view-1',
         container_ref: 'fake-opencode:ses_alpha',
       },
       {
         id: 'ses_beta', lane: 'main', lane_kind: 'main', agent: 'plan',
-        title: 'Beta task', status: 'busy', view: 'view-1',
+        title: 'Beta task', status: 'busy', view: 'view-2',
         container_ref: 'fake-opencode:ses_beta',
       },
     ], 'restore domain sessions')
@@ -927,8 +948,8 @@ async function main() {
       saved.refs.containers.some(x => x.id === 'fake-opencode:ses_beta' &&
         x.session === 'ses_beta'),
       'restore refs mismatch: ' + JSON.stringify(saved.refs).slice(0, 400))
-    const savedAlpha = saved.views.find(v => v.id === 'view-0')
-    const savedBeta = saved.views.find(v => v.id === 'view-1')
+    const savedAlpha = saved.views.find(v => v.id === 'view-1')
+    const savedBeta = saved.views.find(v => v.id === 'view-2')
 
     check(savedAlpha && savedBeta &&
       savedAlpha.external.session_id === 'ses_alpha' &&
@@ -1023,7 +1044,7 @@ async function main() {
     expectEqual(reloadState0.state, baseline.state, 'restored canonical .state')
     expectEqual(reloadState0.frame, baseline.frame, 'restored canonical .frame')
 
-    const wantRestored = normalizeForRestore(preSaveView)
+    const wantRestored = normalizeForRestore(preSaveView, work)
     const attachedView = await waitUntil(async () => {
       const rv = await reloadSvc.rq('view')
 
@@ -1042,12 +1063,12 @@ async function main() {
         bTool && bTool.status === 'running' &&
         bTool.input === '{"command":"go test ./..."}' &&
         bTool.metadata && bTool.metadata.percent === 50 &&
-        JSON.stringify(normalizeForRestore(rv.view)) === JSON.stringify(wantRestored))
+        JSON.stringify(normalizeForRestore(rv.view, work)) === JSON.stringify(wantRestored))
         return rv.view
       return null
     }, 'restored edge fixture reattach settled to pre-save view', 4000, 10)
 
-    expectEqual(normalizeForRestore(attachedView), normalizeForRestore(preSaveView),
+    expectEqual(normalizeForRestore(attachedView, work), normalizeForRestore(preSaveView, work),
       'restored reattached view mismatch')
     const attachedSeq = (await reloadSvc.rq('view')).seq
 

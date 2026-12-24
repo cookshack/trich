@@ -1333,14 +1333,13 @@ function checkContract(dir, state, frame, label) {
     'contract check failed for ' + label + ': ' + (cc.stderr || cc.stdout || '').trim())
 }
 
-async function testReadOnly(tempRoot, fixture, baseline, secrets) {
+async function testReadOnly(tempRoot, work, fixture, baseline, secrets) {
   const root = Path.join(tempRoot, 'read-only')
-  const work = Path.join(root, 'work')
   const runtimeDir = Path.join(root, 'runtime')
   const restoreFile = Path.join(root, 'restore.json')
   let svc
 
-  writeWork(work)
+  Fs.mkdirSync(root, { recursive: true })
   const beforeTree = snapshotTree(work)
 
   svc = await startService({
@@ -1442,8 +1441,9 @@ async function main() {
     expectEqual(initialView.views.map(v => ({
       id: v.id, kind: v.kind, surface: v.surface, title: v.title,
     })), [
-      { id: 'view-0', kind: 'external-stream', surface: 'code-session', title: 'Code: Main Top' },
-      { id: 'view-1', kind: 'external-stream', surface: 'code-session', title: 'Code: Other Top' },
+      { id: 'view-0', kind: 'listing', surface: 'dir', title: 'Dir ' + Path.resolve(work) },
+      { id: 'view-1', kind: 'external-stream', surface: 'code-session', title: 'Code: Main Top' },
+      { id: 'view-2', kind: 'external-stream', surface: 'code-session', title: 'Code: Other Top' },
     ], 'views identity/order (no empty-session view)')
     check(!initialView.views.some(v => v.kind === 'external-stream' &&
       v.external && v.external.session_id === ''),
@@ -1497,7 +1497,7 @@ async function main() {
     checkContract(root, baseline.state, baseline.frame, 'baseline')
     assertNoSecrets(JSON.stringify(initialView) + baseline.state + baseline.frame,
       secrets, 'initial view/state/frame')
-    await testReadOnly(tempRoot, fixture, baseline, secrets)
+    await testReadOnly(tempRoot, work, fixture, baseline, secrets)
 
     // Save restore before answering: safe metadata roundtrip + option values.
     const saveRes = await mainSvc.rq('restore-save')
@@ -1519,10 +1519,10 @@ async function main() {
       !savedText.includes('"url"') && !savedText.includes('"bearer"'),
       'restore file contains sensitive metadata keys')
     const saved = JSON.parse(savedText)
-    const savedMain = saved.views.find(v => v.id === 'view-0')
-    const savedOther = saved.views.find(v => v.id === 'view-1')
+    const savedMain = saved.views.find(v => v.id === 'view-1')
+    const savedOther = saved.views.find(v => v.id === 'view-2')
 
-    check(savedMain && savedOther && saved.views.length === 2,
+    check(savedMain && savedOther && saved.views.length === 3,
       'restore saved views mismatch')
     expectEqual(savedMain.external.permissions, SAFE_RESTORED_PERMISSIONS,
       'saved sanitized permission metadata/duplicate callID')

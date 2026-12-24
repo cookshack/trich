@@ -348,7 +348,7 @@ async function main() {
       noAbs(ws, [ root ], 'workspace-symbol')
       const wsf = await client.request({
         op: 'workspace-symbol', query: 'foo', kind: 'function', root_id: 'root-1',
-        scope: 'gvm', limit: 1,
+        limit: 1,
       })
 
       check(wsf.ok === true && wsf.candidates.length === 1 &&
