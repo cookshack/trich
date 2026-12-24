@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -1551,6 +1552,54 @@ func searchUpdate(core *SliceCore, nextText string, res *SliceResult) {
 	}
 }
 
+/* searchAddWord extends the active search query like Electron Bred's
+ * addWordToSearch: current needle + optional non-alnum run + one alnum word,
+ * searched forward from the current match start with no wrap. It never
+ * mutates buffer text and leaves failed searches unchanged. */
+func searchAddWord(core *SliceCore, res *SliceResult) {
+	b := curBuf(core)
+	if b == nil {
+		return
+	}
+	oldtext := TruncBytes(core.PromptText, 1023)
+	oldp := b.Point
+	start := core.SearchOrigin
+	if core.SearchHasMatch {
+		start = core.SearchMatchStart
+	}
+	if start < 0 {
+		start = 0
+	}
+	if start > len(b.Text) {
+		start = len(b.Text)
+	}
+	pattern := regexp.MustCompile(regexp.QuoteMeta(core.PromptText) + `[^a-zA-Z0-9]*[a-zA-Z0-9]+`)
+	loc := pattern.FindStringIndex(b.Text[start:])
+	setCommand(res, "add word to search")
+	if loc != nil {
+		found := start + loc[0]
+		next := TruncBytes(b.Text[found:start+loc[1]], 1023)
+		core.PromptText = next
+		core.PromptCursor = len(next)
+		core.SearchBackward = false
+		core.SearchFailed = false
+		core.SearchHasMatch = true
+		core.SearchMatchStart = found
+		core.SearchMatchEnd = found + len(next)
+		core.SearchAnchor = found
+		b.Point = core.SearchMatchEnd
+	}
+	e := addEffect(res, "search")
+	if e != nil {
+		effectArg(e, valString(core.PromptText))
+	}
+	resultDiff(res, "prompt.text", valString(oldtext), valString(core.PromptText))
+	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
+	if core.Echo == "Search failed" && !core.SearchFailed {
+		echoSet(core, "", res)
+	}
+}
+
 func searchAcceptOrCancel(core *SliceCore, cancel bool, res *SliceResult) {
 	b := curBuf(core)
 	oldtext := TruncBytes(core.PromptText, 1023)
@@ -1591,6 +1640,64 @@ func searchAcceptOrCancel(core *SliceCore, cancel bool, res *SliceResult) {
 	if cancel {
 		resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))
 	}
+}
+
+/* searchExitKeepPoint ends the isearch prompt like Trich searchCancel(1):
+ * prompt state clears, the current match point is kept (not SearchOrigin),
+ * and no buffer text changes. The calling key/command then dispatches
+ * normally in the same event/result. */
+func searchExitKeepPoint(core *SliceCore, res *SliceResult) {
+	if !core.PromptActive || core.PromptKind != "search" {
+		return
+	}
+	oldtext := TruncBytes(core.PromptText, 1023)
+	wasActive := core.PromptActive
+	oldkind := TruncBytes(core.PromptKind, 31)
+	e := addEffect(res, "search-exit")
+	if e != nil {
+		effectArg(e, valString(oldtext))
+	}
+	core.PromptActive = false
+	core.SearchActive = false
+	core.SearchHasMatch = false
+	core.PromptKind = TruncBytes("minibuffer", 31)
+	core.PromptText = ""
+	core.PromptCursor = 0
+	if wasActive {
+		resultDiff(res, "prompt.active", valInt(1), valInt(0))
+	}
+	if oldkind != "minibuffer" {
+		resultDiff(res, "prompt.kind", valString(oldkind), valString("minibuffer"))
+	}
+	if oldtext != "" {
+		resultDiff(res, "prompt.text", valString(oldtext), valString(""))
+	}
+}
+
+/* coalesceResultDiffs folds repeated diffs for one event into net old->new
+ * pairs; a key that returns to its original value (for example isearch exits
+ * and C-x C-f opens a fresh minibuffer prompt in the same event) keeps no
+ * spurious transient diff. */
+func coalesceResultDiffs(res *SliceResult) {
+	out := res.Diffs[:0]
+	for _, d := range res.Diffs {
+		merged := false
+		for i := range out {
+			if out[i].Key != d.Key {
+				continue
+			}
+			out[i].New = d.New
+			if valueEqual(out[i].Old, out[i].New) {
+				out = append(out[:i], out[i+1:]...)
+			}
+			merged = true
+			break
+		}
+		if !merged {
+			out = append(out, d)
+		}
+	}
+	res.Diffs = out
 }
 
 /* ------------------------------------------------------------------------- */
@@ -2006,8 +2113,10 @@ func promptInsert(core *SliceCore, text string, res *SliceResult) {
 		return
 	}
 	if core.PromptKind == "search" {
-		next, cursor := promptInsertText(core, text)
-		core.PromptCursor = cursor
+		/* Trich's search bar is not a cursor-edited prompt: printable input
+		 * appends to the needle (bounded like PromptText). */
+		next := TruncBytes(core.PromptText+text, 1023)
+		core.PromptCursor = len(next)
 		setCommand(res, "search-update")
 		searchUpdate(core, next, res)
 		return
@@ -2031,8 +2140,11 @@ func promptBackspace(core *SliceCore, res *SliceResult) {
 		prev = utf8PrevPos(core.PromptText, cursor)
 	}
 	if core.PromptKind == "search" {
-		next := core.PromptText[:prev] + core.PromptText[cursor:]
-		core.PromptCursor = prev
+		next := core.PromptText
+		if next != "" {
+			next = next[:utf8PrevPos(next, len(next))]
+		}
+		core.PromptCursor = len(next)
 		setCommand(res, "search-update")
 		searchUpdate(core, next, res)
 		return
@@ -2193,6 +2305,98 @@ func unboundKey(res *SliceResult, seq string) {
 	}
 }
 
+func searchAppendChar(core *SliceCore, text string, res *SliceResult) {
+	next := TruncBytes(core.PromptText+text, 1023)
+	core.PromptCursor = len(next)
+	setCommand(res, "search-update")
+	searchUpdate(core, next, res)
+}
+
+/* handleSearchPromptKey consumes only keys in Electron Bred's mapSearch key
+ * map: printable chars (and Space/SPC aliases) append to the query, Backspace
+ * removes the last query rune, Enter accepts at the match, C-g/Escape cancels
+ * to SearchOrigin, C-s/C-r repeat forward/backward, and C-w adds a word.
+ * Everything else is left to the normal key dispatch (after ending isearch
+ * while keeping the match point) or to the unbound-key no-op. */
+func handleSearchPromptKey(core *SliceCore, seq string, toks []string, res *SliceResult) bool {
+	if len(toks) != 1 {
+		return false
+	}
+	t := toks[0]
+	switch t {
+	case "Enter", "RET", "Return", "C-m":
+		searchAcceptOrCancel(core, false, res)
+		return true
+	case "C-g", "Escape", "Esc":
+		searchAcceptOrCancel(core, true, res)
+		return true
+	case "Backspace", "BS":
+		promptBackspace(core, res)
+		return true
+	case "C-s":
+		searchRepeat(core, true, res)
+		return true
+	case "C-r":
+		searchRepeat(core, false, res)
+		return true
+	case "C-w":
+		searchAddWord(core, res)
+		return true
+	case "Space", "SPC":
+		searchAppendChar(core, " ", res)
+		return true
+	}
+	if isPrintableKey(t) {
+		searchAppendChar(core, t, res)
+		return true
+	}
+	return false
+}
+
+/* normalKeyBound reports whether a key sequence has a normal (non-prompt)
+ * buffer/editor binding, matching handleKeyNormal's dispatch below. Search
+ * exits and dispatches only for these; keys with no binding stay active and
+ * become a safe unbound-key no-op like Electron Bred's unhandled key path. */
+func normalKeyBound(seq string, toks []string) bool {
+	if len(toks) == 0 {
+		return false
+	}
+	if toks[0] == "C-x" {
+		/* C-x is a normal binding prefix (even if the second token is
+		 * unbound); it ends isearch and routes the sequence normally. */
+		return true
+	}
+	if len(toks) == 2 && toks[0] == "C-c" && toks[1] == ";" {
+		return true
+	}
+	if len(toks) != 1 {
+		return false
+	}
+	switch toks[0] {
+	case "A->", "M->", "End", "A-<", "M-<", "Home",
+		"A-,", "M-,", "A-.", "M-.",
+		"C-f", "C-b", "Right", "ArrowRight", "Left", "ArrowLeft",
+		"A-f", "M-f", "A-b", "M-b",
+		"A-d", "M-d", "A-Delete", "M-Delete",
+		"A-Backspace", "M-Backspace", "A-BS", "M-BS",
+		"A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
+		"A-=", "M-=", "A-z", "M-z",
+		"C-A-a", "C-A-e",
+		"C-n", "C-p", "C-a", "C-e", "C-k",
+		"Down", "ArrowDown", "Up", "ArrowUp",
+		"A-w", "M-w", "C-w", "C-y", "A-y", "M-y",
+		"C-d", "Delete", "Backspace", "BS",
+		"Enter", "RET", "Return", "C-m",
+		"Tab", "C-i", "A-%", "M-%",
+		"C-s", "C-r",
+		"C-space", "C-@", "M-@", "C-/", "C-z", "A-/", "M-/",
+		"C-g", "Escape", "Esc",
+		"C-j", "A-j", "M-j":
+		return true
+	}
+	return isPrintableKey(toks[0])
+}
+
 func handlePromptKey(core *SliceCore, seq string, toks []string, res *SliceResult) bool {
 	if core.QueryReplaceActive {
 		switch core.QueryReplaceStage {
@@ -2288,8 +2492,25 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 	toks := splitTokens(seq)
 	if core.PromptActive {
 		core.resetEditChain()
+		if core.PromptKind == "search" && !core.QueryReplaceActive {
+			if handleSearchPromptKey(core, seq, toks, res) {
+				return true
+			}
+			if !normalKeyBound(seq, toks) {
+				unboundKey(res, seq)
+				return true
+			}
+			searchExitKeepPoint(core, res)
+			ok := handleKeyNormal(core, seq, toks, res)
+			coalesceResultDiffs(res)
+			return ok
+		}
 		return handlePromptKey(core, seq, toks, res)
 	}
+	return handleKeyNormal(core, seq, toks, res)
+}
+
+func handleKeyNormal(core *SliceCore, seq string, toks []string, res *SliceResult) bool {
 	preserveKillLine := len(toks) == 1 && toks[0] == "C-k"
 	preserveYank := len(toks) == 1 && (toks[0] == "A-y" || toks[0] == "M-y")
 	preserveComplete := len(toks) == 1 && toks[0] == "A-/"
@@ -2394,7 +2615,7 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 			setCommand(res, "bottom of pane")
 			return true
 		}
-		if t == "C-f" {
+		if t == "C-f" || t == "Right" || t == "ArrowRight" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2403,7 +2624,7 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 			moveTo(core, utf8NextPos(b.Text, len(b.Text), b.Point), res)
 			return true
 		}
-		if t == "C-b" {
+		if t == "C-b" || t == "Left" || t == "ArrowLeft" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2493,7 +2714,7 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 			setCommand(res, "top level end")
 			return topLevelEndCore(core, res, nil)
 		}
-		if t == "C-n" {
+		if t == "C-n" || t == "Down" || t == "ArrowDown" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2501,7 +2722,7 @@ func handleKey(core *SliceCore, seq string, res *SliceResult) bool {
 			moveTo(core, nextLinePos(curBuf(core), curBuf(core).Point), res)
 			return true
 		}
-		if t == "C-p" {
+		if t == "C-p" || t == "Up" || t == "ArrowUp" {
 			if !requireBuffer(core, res) {
 				return false
 			}
@@ -2754,6 +2975,16 @@ func parseStrtolExact(s string) (int64, bool, bool) {
 }
 
 func handleCommand(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
+	if core.PromptActive && core.PromptKind == "search" && !core.QueryReplaceActive {
+		searchExitKeepPoint(core, res)
+		ok := handleCommandInner(core, ev, res)
+		coalesceResultDiffs(res)
+		return ok
+	}
+	return handleCommandInner(core, ev, res)
+}
+
+func handleCommandInner(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 	cmd := ev.S1
 	setCommand(res, cmd)
 	core.resetEditChainPreserve(isKillLineCommand(cmd), isYankRollCommand(cmd))
@@ -2923,6 +3154,17 @@ func handleCommand(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 			return false
 		}
 		searchStart(core, res)
+		return true
+	case "search-exit":
+		for _, e := range res.Effects {
+			if e.Name == "search-exit" {
+				return true
+			}
+		}
+		e := addEffect(res, "search-exit")
+		if e != nil {
+			effectArg(e, valString(""))
+		}
 		return true
 	case "query-replace":
 		if !requireBuffer(core, res) {
