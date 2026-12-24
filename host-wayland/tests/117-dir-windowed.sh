@@ -70,7 +70,6 @@ command run create file
 text wnew.txt
 key Enter
 dir reveal sub
-key Enter
 key ^
 dir back
 dir up
