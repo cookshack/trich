@@ -958,7 +958,7 @@ for (const mode of [ 'windowed' ]) {
   console.log('  m7t22 Dir offscreen ' + mode + ' selection/viewport/PPM assertions PASS')
 }
 NODE
-# ---- Code row subset offscreen select/Space/Enter/diff open + reveal
+# ---- Code row subset offscreen select/Space/activate-command/diff open + reveal
 cat >"$M7T22_DIR/prep-code-a.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"code-row","action":"select","session":"ses_off","row_id":"part:call_edge:diff:2"}}
@@ -967,12 +967,12 @@ cat >"$M7T22_DIR/prep-code-a.jsonl" <<'EOF'
 EOF
 m7t22_agent code-a <"$M7T22_DIR/prep-code-a.jsonl"
 cat >"$M7T22_DIR/code-a-script.txt" <<'EOF'
-key Enter
+command run code row activate
 EOF
 run_m7t22_host code-a 800 300 --windowed-view \
   --script "$M7T22_DIR/code-a-script.txt" --ppm "$M7T22_DIR/code-a.ppm"
 if grep -q 'response_ok=0' "$M7T22_DIR/code-a.out"; then
-  echo "test: M7-T22 Code offscreen Enter script rejected an action" >&2
+  echo "test: M7-T22 Code offscreen activate script rejected an action" >&2
   grep 'script_step .*response_ok=0' "$M7T22_DIR/code-a.out" >&2 || true
   cat "$M7T22_DIR/code-a.out" >&2 || true
   exit 1
@@ -995,7 +995,7 @@ if (!initWin.some(l => {
   fail('Code initial window unexpectedly covered offscreen row 94')
 if (!lines.some(l => l.startsWith('info window_request ') &&
     /op=code-row .*fields="action":"activate","row_id":"part:call_edge:diff:2"$/.test(l)))
-  fail('Code offscreen Enter did not activate by global row_id')
+  fail('Code offscreen activate command did not activate by global row_id')
 if (!lines.some(l => l.startsWith('info service_response_row ') &&
     /action=activate row=94 row_id=part:call_edge:diff:2 row_kind=diff-add row_action=open-file path="parser\.go" line=500 col=1/.test(l)))
   fail('Code diff row activate response evidence missing')
@@ -1011,7 +1011,7 @@ if (!lines.some(l => l.startsWith('info script_step index=1 ') &&
     /active_kind=editable active_title="parser\.go"/.test(l) &&
     / cursor_line=499$/.test(l)))
   fail('Code diff activate did not land on parser.go line 500')
-console.log('  m7t22 Code offscreen Enter/diff-open/reveal assertions PASS')
+console.log('  m7t22 Code offscreen activate/diff-open/reveal assertions PASS')
 NODE
 check_ppm_ink "$M7T22_DIR/code-a.ppm" 800 300 100
 
