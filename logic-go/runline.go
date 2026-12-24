@@ -64,6 +64,9 @@ func shellLineText(b *Buffer, line int) string {
 }
 
 func shellCwdForBuffer(root string, b *Buffer) string {
+	if b != nil && b.Cwd != "" && pathAttemptOK(b.Cwd) {
+		return b.Cwd
+	}
 	if b == nil || b.Name == "" {
 		return "."
 	}

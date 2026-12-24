@@ -5421,14 +5421,6 @@ int service_client_vc_ext2(ServiceClient *c, int *id_out, const char *action,
       return -1;
     }
   }
-  /* Host VC target paths are workspace/canonical relative; resolve them from
-   * the workspace root while the service default path uses the active
-   * buffer's current directory (todo 106). */
-  if (sb_puts(&b, ",\"base\":\"workspace\"") != 0) {
-    free(b.data);
-    snprintf(errbuf, errcap, "out of memory");
-    return -1;
-  }
   if (mode && mode[0]) {
     if (sb_puts(&b, ",\"mode\":") != 0 ||
         sb_json_string(&b, mode) != 0) {

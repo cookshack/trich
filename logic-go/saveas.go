@@ -295,6 +295,20 @@ func (s *contextService) handleSaveAs(req *JsonVal, id any, audit *auditMeta) {
 	oldName := b.Name
 	oldModified := b.Modified
 	b.Name = rel
+	if pathAttemptOK(resolvedAbs) && filepath.IsAbs(filepath.FromSlash(resolvedAbs)) {
+		b.AbsPath = filepath.ToSlash(filepath.Clean(filepath.FromSlash(resolvedAbs)))
+		if filepath.IsAbs(filepath.FromSlash(rel)) {
+			b.Cwd = filepath.ToSlash(filepath.Dir(b.AbsPath))
+		} else {
+			b.Cwd = pathParentAttempt(rel)
+		}
+	}
+	if rec != nil {
+		rec.Title = b.Name
+		if b.Cwd != "" {
+			rec.currentDir = b.Cwd
+		}
+	}
 	b.Modified = false
 	s.refreshFileBaseline(b)
 	if s.vm != nil {

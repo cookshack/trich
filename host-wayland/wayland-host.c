@@ -2924,8 +2924,6 @@ man_script_done:
 
       snprintf(fields + used, sizeof(fields) - used, ",\"create\":true");
     }
-    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
-             ",\"base\":\"workspace\"");
     if (!host_send_window_request(h, "open-file", fields))
       return -1;
     if (service_client_last_ok(h->svc))
@@ -2958,8 +2956,6 @@ man_script_done:
       snprintf(fields + used, sizeof(fields) - used, ",\"orientation\":\"%s\"",
                orient);
     }
-    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
-             ",\"base\":\"workspace\"");
     if (!host_send_window_request(h, "open-dir", fields))
       return -1;
     if (service_client_last_ok(h->svc))

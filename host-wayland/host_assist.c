@@ -3247,7 +3247,7 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
     }
     else {
       snprintf(fields, sizeof(fields),
-               "\"path\":\"%s\",\"replace\":true,\"base\":\"workspace\"",
+               "\"path\":\"%s\",\"replace\":true",
                esc);
       ok = host_send_window_request(h, "open-dir", fields);
       response_ok = ok && service_client_last_ok(h->svc) ? 1 : 0;

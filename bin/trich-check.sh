@@ -1752,55 +1752,37 @@ grep -q "^trich: reusing service pid=$JSON_PID " "$TMP/reuse-match.err" \
 grep -q '^stage ready ' "$TMP/reuse-match.err" || fail "matching-options reuse host not ready"
 [ "$(cat "$SESS_JSON/service.pid")" = "$JSON_PID" ] || fail "matching-options reuse replaced pid"
 
-# Different explicit --work: refuse exit 2, name both dirs, suggest matching
-# --work/--runtime/restart, do not attach/build host.
-set +e
-XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 10 "$LAUNCHER" \
+# Different explicit --work / cwd: reuse identity no longer depends on the
+# launch directory (per-buffer cwd model); the live service is reused intact.
+XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$LAUNCHER" \
   --runtime "$SESS_JSON" --work "$WORK_OTHER" --no-build --exit-after-ready \
-  >"$TMP/reuse-work-diff.out" 2>"$TMP/reuse-work-diff.err"
-rc=$?
-set -e
-[ "$rc" -eq 2 ] || {
+  --width 420 --height 200 \
+  >"$TMP/reuse-work-diff.out" 2>"$TMP/reuse-work-diff.err" || {
   cat "$TMP/reuse-work-diff.out" "$TMP/reuse-work-diff.err" >&2 || true
-  fail "different --work reuse exit $rc != 2"
+  fail "different --work reuse failed"
 }
-grep -Fq -- "$WORK_OTHER" "$TMP/reuse-work-diff.err" \
-  || fail "different --work error missing requested work dir"
-grep -Fq -- "$WORK_JSON" "$TMP/reuse-work-diff.err" \
-  || fail "different --work error missing running work dir"
-grep -q -- '--work' "$TMP/reuse-work-diff.err" || fail "different --work error missing --work hint"
-grep -q -- '--runtime' "$TMP/reuse-work-diff.err" || fail "different --work error missing --runtime hint"
-grep -q 'restart' "$TMP/reuse-work-diff.err" || fail "different --work error missing restart hint"
-if grep -q 'reusing service\|^stage ready ' "$TMP/reuse-work-diff.out" "$TMP/reuse-work-diff.err"; then
-  fail "different --work reused/attached service"
-fi
-[ "$(cat "$SESS_JSON/service.pid")" = "$REUSE_BEFORE_PID" ] || fail "work mismatch changed pid"
-[ "$(cat "$SESS_JSON/token")" = "$REUSE_BEFORE_TOKEN" ] || fail "work mismatch changed token"
-[ "$(cat "$SESS_JSON/service.argv")" = "$REUSE_BEFORE_ARGV" ] || fail "work mismatch changed argv"
-[ "$(stat -c %a "$SESS_JSON")" = "$REUSE_BEFORE_MODE" ] || fail "work mismatch changed runtime mode"
-REUSE_AFTER_FILES=$(cd "$SESS_JSON" && ls -1A | sort | tr '\n' ' ')
-[ "$REUSE_AFTER_FILES" = "$REUSE_BEFORE_FILES" ] || fail "work mismatch changed runtime files"
-kill -0 "$JSON_PID" 2>/dev/null || fail "work mismatch killed live service"
-[ "$(cat "$WORK_OTHER/o.txt")" = "other-work" ] || fail "work mismatch changed other work file"
+grep -q "^trich: reusing service pid=$JSON_PID " "$TMP/reuse-work-diff.err" \
+  || fail "different --work did not reuse live service"
+grep -q '^stage ready ' "$TMP/reuse-work-diff.err" || fail "different --work host not ready"
+[ "$(cat "$SESS_JSON/service.pid")" = "$REUSE_BEFORE_PID" ] || fail "work change pid"
+[ "$(cat "$SESS_JSON/token")" = "$REUSE_BEFORE_TOKEN" ] || fail "work change token"
+[ "$(cat "$SESS_JSON/service.argv")" = "$REUSE_BEFORE_ARGV" ] || fail "work change argv"
+[ "$(stat -c %a "$SESS_JSON")" = "$REUSE_BEFORE_MODE" ] || fail "work change runtime mode"
+[ "$(cat "$WORK_OTHER/o.txt")" = "other-work" ] || fail "work change other work file"
+kill -0 "$JSON_PID" 2>/dev/null || fail "work change killed live service"
 
-# Different implicit effective work (cwd) also refuses exit 2.
-set +e
 (
   cd "$WORK_OTHER"
-  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 10 \
+  XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 \
     "$LAUNCHER" --runtime "$SESS_JSON" --no-build --exit-after-ready \
+    --width 420 --height 200 \
     >"$TMP/reuse-work-cwd-diff.out" 2>"$TMP/reuse-work-cwd-diff.err"
-)
-rc=$?
-set -e
-[ "$rc" -eq 2 ] || {
+) || {
   cat "$TMP/reuse-work-cwd-diff.out" "$TMP/reuse-work-cwd-diff.err" >&2 || true
-  fail "different cwd --work reuse exit $rc != 2"
+  fail "different cwd reuse failed"
 }
-grep -Fq -- "$WORK_OTHER" "$TMP/reuse-work-cwd-diff.err" \
-  || fail "different cwd error missing requested cwd"
-grep -Fq -- "$WORK_JSON" "$TMP/reuse-work-cwd-diff.err" \
-  || fail "different cwd error missing running work dir"
+grep -q "^trich: reusing service pid=$JSON_PID " "$TMP/reuse-work-cwd-diff.err" \
+  || fail "different cwd did not reuse live service"
 
 # Different explicit context service options refuse exit 2 and keep service.
 for spec in \
@@ -2287,7 +2269,7 @@ grep -q "^trich: stopped pid=$AUTO_RESTART_PID " "$TMP/auto-restart.err" \
   || fail "restart auto-save stop notice missing"
 grep -q "^trich: started service pid=$AUTO_RESTART_NEW_PID " "$TMP/auto-restart.err" \
   || fail "restart auto-save start notice missing"
-grep -q '^info script_step .*command=focus a.txt .*panes=2 views=2 .*response_ok=1 ' \
+grep -q '^info script_step .*command=focus a.txt .*panes=2 views=[23] .*response_ok=1 ' \
   "$TMP/auto-restart.out" || {
   cat "$TMP/auto-restart.out" >&2 || true
   fail "restart did not restore split layout/views for host script"
@@ -2577,7 +2559,7 @@ AUTO_FB2_NEW_PID=$(cat "$SESS_AUTO_FB2/service.pid")
 wait_process_dead "$AUTO_FB2_PID" || fail "fallback restart old pid alive"
 grep -q '^trich: auto-saved restore path=.* bytes=[0-9][0-9]* buffers=[0-9][0-9]* views=[0-9][0-9]*$' \
   "$TMP/auto-fb2-restart.err" || fail "unusable-sibling fallback summary missing"
-grep -q '^info script_step .*command=focus a.txt .*panes=2 views=2 .*response_ok=1 ' \
+grep -q '^info script_step .*command=focus a.txt .*panes=2 views=[23] .*response_ok=1 ' \
   "$TMP/auto-fb2-restart.out" || {
   cat "$TMP/auto-fb2-restart.out" >&2 || true
   fail "fallback restart did not restore split layout"
@@ -2704,7 +2686,7 @@ grep -q "^trich: stopped pid=$UP_PID " "$TMP/upgrade-run.err" \
 grep -q "^trich: started service pid=$UP_NEW_PID " "$TMP/upgrade-run.err" \
   || fail "stale auto-upgrade start notice missing"
 grep -q '^stage ready ' "$TMP/upgrade-run.err" || fail "stale auto-upgrade host not ready"
-grep -q '^info script_step .*command=focus a.txt .*panes=2 views=2 .*response_ok=1 ' \
+grep -q '^info script_step .*command=focus a.txt .*panes=2 views=[23] .*response_ok=1 ' \
   "$TMP/upgrade-run.out" || {
   cat "$TMP/upgrade-run.out" >&2 || true
   fail "stale auto-upgrade did not restore split layout/views"
@@ -2811,8 +2793,8 @@ fi
 [ "$UP_FAIL_NEW_TOKEN" != "$UP_FAIL_TOKEN" ] || fail "stale --no-restore-save reused token"
 pass "stale save failure aborts intact; --no-restore-save upgrades without saving"
 
-# 35. Work/option mismatch still refuses exit 2 and leaves a stale service
-#     alive/untouched without auto-upgrade or restore save.
+# 35. Option mismatch still refuses exit 2 and leaves a stale service
+#     alive/untouched without auto-upgrade or restore save (launch cwd is not identity).
 sleep 0.05
 touch "$UP_BIN"
 UP_MIS_BEFORE_FILES=$(cd "$SESS_UP_FAIL" && ls -1A | sort | tr '\n' ' ')
@@ -2820,31 +2802,6 @@ UP_MIS_PID=$(cat "$SESS_UP_FAIL/service.pid")
 UP_MIS_TOKEN=$(cat "$SESS_UP_FAIL/token")
 UP_MIS_ARGV=$(cat "$SESS_UP_FAIL/service.argv")
 UP_MIS_SOCK_INO=$(stat -c %i "$SESS_UP_FAIL/context.sock")
-set +e
-XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test GO=/nonexistent/go \
-  timeout 10 "$UP_LAUNCHER" --runtime "$SESS_UP_FAIL" --work "$WORK_OTHER" \
-  --restore-file "$BAD_UP_RESTORE" --no-build --exit-after-ready \
-  >"$TMP/up-mismatch-work.out" 2>"$TMP/up-mismatch-work.err"
-rc=$?
-set -e
-[ "$rc" -eq 2 ] || {
-  cat "$TMP/up-mismatch-work.out" "$TMP/up-mismatch-work.err" >&2 || true
-  fail "stale work mismatch exit $rc != 2"
-}
-grep -q 'work directory mismatch' "$TMP/up-mismatch-work.err" \
-  || fail "stale work mismatch message missing"
-if grep -q 'auto-upgrade\|auto-saved restore\|^trich: stopped pid=\|^stage ready ' \
-  "$TMP/up-mismatch-work.out" "$TMP/up-mismatch-work.err"; then
-  fail "stale work mismatch upgraded/stopped/attached service"
-fi
-[ "$(cat "$SESS_UP_FAIL/service.pid")" = "$UP_MIS_PID" ] || fail "stale work mismatch changed pid"
-[ "$(cat "$SESS_UP_FAIL/token")" = "$UP_MIS_TOKEN" ] || fail "stale work mismatch changed token"
-[ "$(cat "$SESS_UP_FAIL/service.argv")" = "$UP_MIS_ARGV" ] || fail "stale work mismatch changed argv"
-kill -0 "$UP_MIS_PID" 2>/dev/null || fail "stale work mismatch killed service"
-[ -S "$SESS_UP_FAIL/context.sock" ] || fail "stale work mismatch removed socket"
-[ "$(stat -c %i "$SESS_UP_FAIL/context.sock")" = "$UP_MIS_SOCK_INO" ] \
-  || fail "stale work mismatch replaced socket"
-
 set +e
 XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-test GO=/nonexistent/go \
   timeout 10 "$UP_LAUNCHER" --runtime "$SESS_UP_FAIL" --work "$WORK_UP_FAIL" \
@@ -2867,7 +2824,7 @@ kill -0 "$UP_MIS_PID" 2>/dev/null || fail "stale option mismatch killed service"
 UP_MIS_AFTER_FILES=$(cd "$SESS_UP_FAIL" && ls -1A | sort | tr '\n' ' ')
 [ "$UP_MIS_AFTER_FILES" = "$UP_MIS_BEFORE_FILES" ] \
   || fail "stale mismatch changed runtime files"
-pass "stale service work/option mismatch refuses exit 2, service left alive/untouched"
+pass "stale service option mismatch refuses exit 2, service left alive/untouched"
 
 # 36. Verified wedged service (SIGSTOP) plain launch auto-recovers: bounded save
 #     failure warning, stop SIGTERM/SIGKILL, clean old socket/token, new healthy

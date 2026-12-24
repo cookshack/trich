@@ -615,6 +615,11 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				Surface: rec.Surface,
 				Title:   rec.Title,
 			}
+			attempt := s.viewCurrentDirAttempt(rec)
+			if rec.Kind != viewKindEditable && rec.Kind != viewKindMarkdown &&
+				attempt != "" && attempt != "." && !isEphemeralAliasPath(attempt) && pathAttemptOK(attempt) {
+				rv.CurrentDir = attempt
+			}
 			switch rec.Kind {
 			case viewKindEditable:
 				modified := false
@@ -630,8 +635,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				}
 				if ebuf != nil && (ebuf.Name == "" || strings.HasPrefix(ebuf.Name, "*")) {
 					attempt := s.viewCurrentDirAttempt(rec)
-					if attempt != "." && validBufferWorkRel(attempt) &&
-						!isEphemeralAliasPath(attempt) {
+					if attempt != "." && !isEphemeralAliasPath(attempt) && pathAttemptOK(attempt) {
 						rv.CurrentDir = attempt
 					}
 				}
@@ -1542,36 +1546,22 @@ func (s *contextService) normalizeRestoreListingPath(raw string) (string, error)
 // or to the active runtime profile roots when they are. The restore file itself
 // only carries relative paths and never persists profile config paths/options.
 func (s *contextService) restoreListingPathConfined(norm string) error {
-	if isEphemeralAliasPath(norm) {
+	if norm == "" || len(norm) > 4096 || servicePathHasControl(norm) {
 		return fmt.Errorf("invalid restore listing path")
 	}
-	if s.profileRootsActive() {
-		if norm == "" || len(norm) > 4096 || servicePathHasControl(norm) ||
-			strings.HasPrefix(norm, "/") {
-			return fmt.Errorf("invalid restore listing path")
-		}
-		if len(norm) >= 2 && norm[1] == ':' {
-			return fmt.Errorf("invalid restore listing path")
-		}
-		if dirRelPathSegmentsValid(norm) == false {
-			return fmt.Errorf("invalid restore listing path")
-		}
-		workAbs := s.dirWorkAbs()
-		full := filepath.Clean(filepath.Join(workAbs, filepath.FromSlash(norm)))
-		canon, ok := resolveCanonicalAllowMissing(full)
-		if ok == false {
-			return fmt.Errorf("invalid restore listing path")
-		}
-		boundary, ok := s.dirRootBoundary(full)
-		if ok == false || pathInsideRoot(boundary, canon) == false {
-			return fmt.Errorf("restore listing path escapes profile roots")
-		}
-		return nil
+	if !restorePathAttemptOK(norm) {
+		return fmt.Errorf("invalid restore listing path")
 	}
-	return restoreConfinePath(s.core.WorkRoot, norm)
+	return nil
 }
 
 func (s *contextService) validateRestoreListingMark(raw string) (string, error) {
+	if raw == "" || len(raw) > 4096 || servicePathHasControl(raw) || !restorePathAttemptOK(raw) {
+		return "", fmt.Errorf("invalid restore listing mark")
+	}
+	if filepath.IsAbs(raw) || strings.HasPrefix(raw, "/") {
+		return filepath.ToSlash(filepath.Clean(raw)), nil
+	}
 	if s.profileRootsActive() {
 		if !validRestoreControlFree(raw, 4096) {
 			return "", fmt.Errorf("invalid restore listing mark")
@@ -1599,32 +1589,31 @@ func (s *contextService) validateRestoreListingMark(raw string) (string, error) 
 // profile roots are active, work-root-relative safe paths with leading `..`
 // segments that resolve inside an active root are accepted (SYMBOLS.md §4.2);
 // otherwise paths stay strictly workspace-relative.
-func (s *contextService) restoreFilePathValid(v string, max int) bool {
-	if s != nil && s.profileRootsActive() {
-		if v == "" || len(v) > max || !validRestoreControlFree(v, max) ||
-			strings.ContainsRune(v, 0) || isEphemeralAliasPath(v) {
-			return false
-		}
-		if filepath.IsAbs(v) || strings.HasPrefix(v, "/") ||
-			strings.HasPrefix(v, "\\") {
-			return false
-		}
-		if len(v) >= 2 && isAlphaASCII(v[0]) && v[1] == ':' {
-			return false
-		}
-		if !dirRelPathSegmentsValid(v) {
-			return false
-		}
-		return s.restoreListingPathConfined(v) == nil
-	}
-	if !validRestorePathValue(v, max) {
+func restorePathAttemptOK(v string) bool {
+	if v == "" || !pathAttemptOK(v) || isEphemeralAliasPath(v) {
 		return false
 	}
-	work := "."
-	if s != nil && s.core != nil && s.core.WorkRoot != "" {
-		work = s.core.WorkRoot
+	if filepath.IsAbs(v) || strings.HasPrefix(v, "/") {
+		return true
 	}
-	return restoreConfinePath(work, v) == nil
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(v)))
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return false
+	}
+	for _, seg := range strings.Split(clean, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *contextService) restoreFilePathValid(v string, max int) bool {
+	if v == "" || len(v) > max || !validRestoreControlFree(v, max) ||
+		strings.ContainsRune(v, 0) {
+		return false
+	}
+	return restorePathAttemptOK(v)
 }
 
 // validateRestoreLayoutBounds iteratively bounds the decoded layout tree
@@ -1749,71 +1738,20 @@ func (s *contextService) normalizeRestoreListingPathSalvage(raw string) (norm st
 		return "", false, "listing_path_invalid", false
 	}
 	if raw == "" || len(raw) > 4096 || !validRestoreControlFree(raw, 4096) ||
-		strings.ContainsRune(raw, 0) {
+		strings.ContainsRune(raw, 0) || isEphemeralAliasPath(raw) || !pathAttemptOK(raw) {
 		return "", false, "listing_path_invalid", false
 	}
-	candidate := raw
+	if !restorePathAttemptOK(raw) && !s.profileRootsActive() {
+		return "", false, "listing_path_invalid", false
+	}
 	if filepath.IsAbs(raw) || strings.HasPrefix(raw, "/") {
-		cleanAbs := filepath.Clean(raw)
-		workAbs := s.dirWorkAbs()
-		allowedBase := workAbs
-		allowed := pathInsideRoot(workAbs, cleanAbs)
-		if !allowed {
-			// Accept the canonical equivalent of a symlinked workspace root
-			// without inspecting anything outside the lexical root.
-			if canonWork, ok := resolveCanonicalAllowMissing(workAbs); ok &&
-				pathInsideRoot(canonWork, cleanAbs) {
-				allowed = true
-				allowedBase = canonWork
-			}
-		}
-		if !allowed && s.profileRootsActive() {
-			for _, rawRoot := range s.profileConfig.Roots {
-				if !normalizeProfileConfigPathValid(rawRoot) {
-					continue
-				}
-				rootClean := filepath.Clean(rawRoot)
-				if abs, err := filepath.Abs(rawRoot); err == nil {
-					rootClean = filepath.Clean(abs)
-				}
-				if pathInsideRoot(rootClean, cleanAbs) {
-					allowed = true
-					break
-				}
-				if canonRoot, ok := resolveCanonicalAllowMissing(rootClean); ok &&
-					pathInsideRoot(canonRoot, cleanAbs) {
-					allowed = true
-					break
-				}
-			}
-		}
-		if !allowed {
-			return "", false, "listing_path_outside_root", false
-		}
-		rel, err := filepath.Rel(allowedBase, cleanAbs)
-		if err != nil {
-			return "", false, "listing_path_outside_root", false
-		}
-		candidate = filepath.ToSlash(rel)
-		if candidate == "" {
-			candidate = "."
-		}
-		repaired = true
+		return filepath.ToSlash(filepath.Clean(raw)), false, "", true
 	}
-	norm, err := s.normalizeRestoreListingPath(candidate)
+	norm, err := s.normalizeRestoreListingPath(raw)
 	if err != nil {
-		if repaired {
-			return "", true, "listing_path_outside_root", false
-		}
 		return "", false, "listing_path_invalid", false
 	}
-	if cerr := s.restoreListingPathConfined(norm); cerr != nil {
-		if strings.Contains(cerr.Error(), "escapes") {
-			return "", repaired, "listing_path_outside_root", false
-		}
-		return "", repaired, "listing_path_invalid", false
-	}
-	return norm, repaired, "", true
+	return norm, false, "", true
 }
 
 func restoreViewValid(valid map[string]*serviceViewRec, id string) bool {
@@ -2634,14 +2572,22 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		}
 		var text string
 		modified := rb.Modified
+		var fullPath string
+		if filepath.IsAbs(filepath.FromSlash(name)) {
+			fullPath = filepath.Clean(filepath.FromSlash(name))
+		} else if s.core.WorkRoot != "" {
+			fullPath = resolveWorkPath(s.core.WorkRoot, name)
+		} else {
+			fullPath = ""
+		}
 		if rb.Modified {
 			if rb.Text == nil {
 				return fmt.Errorf("modified restore buffer is missing text")
 			}
 			text = *rb.Text
 		} else {
-			if disk, ok := readFileRel(s.core.WorkRoot, name); ok {
-				text = disk
+			if data, rerr := os.ReadFile(fullPath); rerr == nil {
+				text = string(data)
 			} else if rb.Text != nil {
 				text = *rb.Text
 				modified = true
@@ -2649,8 +2595,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				return fmt.Errorf("restore buffer is missing workspace file and text")
 			}
 		}
-		full := filepath.Join(s.core.WorkRoot, filepath.FromSlash(name))
-		if binaryTextAt(full, name, text) {
+		if binaryTextAt(fullPath, name, text) {
 			skippedBuffers[name] = true
 			continue
 		}
@@ -2659,6 +2604,10 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			return fmt.Errorf("too many restore buffers")
 		}
 		b.Modified = modified
+		if fullPath != "" {
+			b.AbsPath = filepath.ToSlash(fullPath)
+			b.Cwd = pathParentAttempt(b.AbsPath)
+		}
 		point := rb.Point
 		if point > len(text) {
 			point = len(text)
@@ -2761,15 +2710,18 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			seenBuffers[b.ID] = true
 			rec.Title = b.Name
 			rec.BufferID = b.ID
+			if b.AbsPath != "" {
+				b.Cwd = pathParentAttempt(b.AbsPath)
+				rec.currentDir = b.Cwd
+			}
 			s.vm.byBufferID[b.ID] = rec
 			if rv.CurrentDir != "" {
-				currentDirBad := !validBufferWorkRel(rv.CurrentDir) ||
-					isEphemeralAliasPath(rv.CurrentDir) ||
-					restoreConfinePath(s.core.WorkRoot, rv.CurrentDir) != nil
+				currentDirBad := !restorePathAttemptOK(rv.CurrentDir)
 				if currentDirBad {
 					repairViewField("current_dir_dropped")
-				} else if b.Name == "" || strings.HasPrefix(b.Name, "*") {
+				} else if rec.currentDir == "" || b.Name == "" || strings.HasPrefix(b.Name, "*") {
 					rec.currentDir = rv.CurrentDir
+					b.Cwd = rv.CurrentDir
 				}
 			}
 		case viewKindExternal:
@@ -2793,8 +2745,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 					skipView("invalid_external_buffer_ref")
 					continue
 				}
-				if re.BufferWork != "" &&
-					(!validBufferWorkRel(re.BufferWork) || restoreConfinePath(s.core.WorkRoot, re.BufferWork) != nil) {
+				if re.BufferWork != "" && !restorePathAttemptOK(re.BufferWork) {
 					skipView("invalid_external_buffer_path")
 					continue
 				}
@@ -3130,6 +3081,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 				d.Cursor = 0
 			}
 			rec.Dir = d
+			rec.currentDir = norm
 			s.vm.byDirPath[norm] = rec
 		case viewKindProcesses:
 			if seenProcesses {
@@ -3279,6 +3231,10 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 		default:
 			skipView("invalid_view_kind")
 			continue
+		}
+		if rv.CurrentDir != "" && rec.currentDir == "" && pathAttemptOK(rv.CurrentDir) &&
+			!isEphemeralAliasPath(rv.CurrentDir) {
+			rec.currentDir = rv.CurrentDir
 		}
 		s.vm.views = append(s.vm.views, rec)
 		s.vm.byID[rv.ID] = rec

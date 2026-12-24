@@ -98,6 +98,12 @@ type UndoEntry struct {
 
 type Buffer struct {
 	Name       string
+	// Cwd is this buffer's absolute current working directory (every buffer has
+	// one; there is no context-wide workspace root fallback). AbsPath is the
+	// absolute file path for file-backed / saved editable buffers; Name keeps
+	// the display/path-attempt form used by canonical state fixtures.
+	Cwd     string
+	AbsPath string
 	Text       string
 	Point      int
 	HasMark    bool
@@ -1000,7 +1006,17 @@ func saveInto(core *SliceCore, targetArg *string, res *SliceResult) bool {
 		failResult(res, "invalid save path")
 		return false
 	}
-	saveRoot, saveRel, confineOK := resolveCoreFilePath(core, target)
+	var saveRoot, saveRel string
+	confineOK := false
+	if targetArg == nil || *targetArg == "" || *targetArg == b.Name {
+		if root, rel, abs := bufferAbsTarget(b); abs {
+			saveRoot, saveRel, confineOK = root, rel, true
+		} else {
+			saveRoot, saveRel, confineOK = resolveCoreFilePath(core, target)
+		}
+	} else {
+		saveRoot, saveRel, confineOK = resolveCoreFilePath(core, target)
+	}
 	if !confineOK {
 		failResult(res, "invalid save path")
 		return false

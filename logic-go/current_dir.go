@@ -91,12 +91,49 @@ func (s *contextService) bufferForViewRec(rec *serviceViewRec) *Buffer {
 	return nil
 }
 
+// absCwdForAttempt canonicalizes a path attempt to an absolute directory.
+// Relative attempts resolve against baseAbs when provided (legacy relative
+// test/fixture flows); product views always store absolute cwd values.
+func absCwdForAttempt(baseAbs, raw string) (string, bool) {
+	if raw == "" || !pathAttemptOK(raw) || isEphemeralAliasPath(raw) {
+		return "", false
+	}
+	if isHomeAliasPath(raw) || isSamplesAliasPath(raw) {
+		return raw, true
+	}
+	clean := filepath.Clean(filepath.FromSlash(raw))
+	if !filepath.IsAbs(clean) {
+		if baseAbs == "" || !filepath.IsAbs(baseAbs) {
+			return filepath.ToSlash(clean), true
+		}
+		clean = filepath.Join(baseAbs, clean)
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = resolved
+	}
+	return filepath.ToSlash(filepath.Clean(clean)), true
+}
+
+func (s *contextService) legacyBaseCwd() string {
+	if s != nil && s.core != nil && s.core.WorkRoot != "" {
+		return s.core.WorkRoot
+	}
+	return ""
+}
+
 // viewCurrentDirAttemptFor is the single current-directory derivation for a
-// view record. It returns a normalized path attempt, always falling back to
-// workspace root ".".
+// view record. Stored absolute cwd values are authoritative; legacy fixtures
+// derive relative path attempts from buffer/listing fields.
 func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 	if rec == nil {
-		return "."
+		return ""
+	}
+	if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) &&
+		rec.Kind != viewKindListing && rec.Kind != viewKindEditable &&
+		rec.Kind != viewKindExternal {
+		if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
+			return clean
+		}
 	}
 	switch rec.Kind {
 	case viewKindEditable:
@@ -109,8 +146,16 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 				}
 			}
 		}
+		if b != nil && b.Cwd != "" {
+			if clean, ok := normalizeCwdAttempt(b.Cwd); ok {
+				return clean
+			}
+		}
+		if b != nil && b.AbsPath != "" && filepath.IsAbs(filepath.FromSlash(b.AbsPath)) && b.Cwd != "" {
+			return pathParentAttempt(b.AbsPath)
+		}
 		if b != nil && b.Name != "" && !strings.HasPrefix(b.Name, "*") &&
-			pathAttemptOK(b.Name) && !isEphemeralAliasPath(b.Name) {
+			pathAttemptOK(b.Name) {
 			return pathParentAttempt(b.Name)
 		}
 		if rec.currentDir != "" {
@@ -118,14 +163,19 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 				return clean
 			}
 		}
-		return "."
+		return ""
 	case viewKindListing:
 		if rec.Dir != nil && rec.Dir.Path != "" && !isEphemeralAliasPath(rec.Dir.Path) {
 			if clean, ok := normalizeCwdAttempt(rec.Dir.Path); ok {
 				return clean
 			}
 		}
-		return "."
+		if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) {
+			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
+				return clean
+			}
+		}
+		return ""
 	case viewKindExternal:
 		if rec.External != nil && rec.External.bufferWork != "" &&
 			!isEphemeralAliasPath(rec.External.bufferWork) {
@@ -133,7 +183,12 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 				return clean
 			}
 		}
-		return "."
+		if rec.currentDir != "" {
+			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
+				return clean
+			}
+		}
+		return ""
 	case viewKindOutput:
 		if rec.Output != nil && rec.Output.Cwd != "" &&
 			!isEphemeralAliasPath(rec.Output.Cwd) {
@@ -141,21 +196,16 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 				return clean
 			}
 		}
-		return "."
+		return ""
 	case viewKindMarkdown:
 		if rec.Markdown != nil && rec.Markdown.SourcePath != "" &&
 			!isEphemeralAliasPath(rec.Markdown.SourcePath) &&
 			pathAttemptOK(rec.Markdown.SourcePath) {
 			return pathParentAttempt(rec.Markdown.SourcePath)
 		}
-		return "."
+		return ""
 	default:
-		if rec.currentDir != "" {
-			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
-				return clean
-			}
-		}
-		return "."
+		return ""
 	}
 }
 
@@ -189,7 +239,7 @@ func (s *contextService) activeViewRec() *serviceViewRec {
 func (s *contextService) currentDirAttemptForRequest(req *JsonVal) string {
 	base, _, code, _ := s.requestCurrentDirBase(req)
 	if code != "" {
-		return "."
+		return ""
 	}
 	return base
 }
@@ -275,17 +325,32 @@ func (s *contextService) requestCurrentDirBase(req *JsonVal) (base string, rec *
 		}
 	}
 	if baseMode == "workspace" {
-		return ".", rec, "", ""
+		// Legacy fixture base (--work); product contexts have no stored
+		// workspace root and reject the explicit mode. Relative attempts are
+		// preserved as relative fixture paths resolved through the legacy base.
+		if s.legacyBaseCwd() != "" {
+			return ".", rec, "", ""
+		}
+		return "", nil, "no_buffer", "no workspace root: use the active buffer directory"
+	}
+	if targetReq != nil {
+		// target rec already selected above
 	}
 	if rec == nil {
 		rec = s.activeViewRec()
 	}
 	if rec == nil {
-		return ".", nil, "", ""
+		if s.legacyBaseCwd() != "" {
+			return ".", nil, "", ""
+		}
+		return "", nil, "no_buffer", "no active buffer"
 	}
 	base = s.viewCurrentDirAttempt(rec)
 	if base == "" {
-		base = "."
+		if s.legacyBaseCwd() != "" {
+			return ".", rec, "", ""
+		}
+		return "", nil, "no_buffer", "active buffer has no current directory"
 	}
 	return base, rec, "", ""
 }

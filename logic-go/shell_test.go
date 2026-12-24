@@ -297,27 +297,24 @@ func TestShellRunCwdAndRoleGating(t *testing.T) {
 	if !strings.Contains(strings.Join(out.lines, "\n"), "\nsub\n") {
 		t.Fatalf("command did not run in selected dir: %q", strings.Join(out.lines, "\n"))
 	}
-	// Outside-workspace cwd is attempted with normal OS semantics.
-	parentBase := filepath.Base(filepath.Dir(work))
+	// Commands always run in the owning buffer cwd; request cwd overrides are
+	// refused with no mutation (internal command cd is the command's business).
+	before := svc.seq
 	outsideCwd := shellReq(t, svc, ioc, map[string]any{
 		"id": "outside-cwd", "op": "shell-run", "surface": "shell",
 		"command": `pwd`, "cwd": "..",
 	})
-	if outsideCwd["ok"] != true {
-		t.Fatalf("parent cwd not attempted: %v", outsideCwd)
-	}
-	outSide := waitShellDone(t, svc, outsideCwd["view_id"].(string))
-	if !strings.Contains(strings.Join(outSide.lines, "\n"), parentBase) {
-		t.Fatalf("parent cwd did not run outside: %q", strings.Join(outSide.lines, "\n"))
+	if outsideCwd["ok"] != false || outsideCwd["code"] != "invalid_request" ||
+		outsideCwd["no_mutation"] != true || svc.seq != before {
+		t.Fatalf("cwd override not refused: %v", outsideCwd)
 	}
 	absCwd := shellReq(t, svc, ioc, map[string]any{
 		"id": "abs-cwd", "op": "shell-run", "surface": "shell",
 		"command": `pwd`, "cwd": filepath.Dir(work),
 	})
-	if absCwd["ok"] != true {
-		t.Fatalf("absolute cwd not attempted: %v", absCwd)
+	if absCwd["ok"] != false || absCwd["code"] != "invalid_request" {
+		t.Fatalf("absolute cwd override not refused: %v", absCwd)
 	}
-	_ = waitShellDone(t, svc, absCwd["view_id"].(string))
 	bad := shellReq(t, svc, ioc, map[string]any{
 		"id": "bad-cwd", "op": "shell-run", "surface": "shell",
 		"command": `pwd`, "cwd": "bad\x00cwd",

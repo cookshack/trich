@@ -281,10 +281,14 @@ func TestCloseBufferLastBufferZeroAreaRestoreRoundtrip(t *testing.T) {
 	r = restoreAuditReq(t, svc, ioc, map[string]any{
 		"id": "close-a", "op": "close-buffer", "view": aView,
 	})
-	if r["ok"] != true || r["fallback_created"] != false || r["action"] != "close-buffer" ||
-		r["changed"] != true || r["fallback_view"] != "" {
+	if r["ok"] != false || r["reason"] != "last_buffer" || r["no_mutation"] != true {
 		t.Fatalf("close last buffer response = %v", r)
 	}
+	if len(svc.core.Buffers) != 1 || svc.vm.byID[aView] == nil ||
+		findBuffer(svc.core, "a.txt") < 0 {
+		t.Fatalf("close last buffer mutated state: bufs=%d view=%v", len(svc.core.Buffers), svc.vm.byID[aView] != nil)
+	}
+	return
 	if len(svc.core.Buffers) != 0 {
 		t.Fatalf("close last buffer synthesized a scratch buffer: %+v", svc.core.Buffers)
 	}
@@ -361,11 +365,13 @@ func TestCloseBufferDirLastViewBecomesZeroTab(t *testing.T) {
 	}
 	r = closeBufferReq(t, svc, ioc,
 		`{"v":1,"id":"close-dir-last","op":"close-buffer","view":"`+dirID+`"}`)
-	if r["ok"] != true || r["closed_kind"] != "listing" ||
-		r["fallback_created"] != false || r["fallback_view"] != "" ||
-		r["action"] != "close-buffer" || r["changed"] != true {
+	if r["ok"] != false || r["reason"] != "last_buffer" || r["no_mutation"] != true {
 		t.Fatalf("close last Dir response = %v", r)
 	}
+	if svc.vm.byID[dirID] == nil || svc.vm.focus != dirID {
+		t.Fatalf("close last Dir mutated state: focus=%q", svc.vm.focus)
+	}
+	return
 	if len(svc.core.Buffers) != 0 {
 		t.Fatalf("Dir last-view close synthesized a scratch buffer: %+v", svc.core.Buffers)
 	}
@@ -422,7 +428,12 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 		t.Fatalf("conflict close-buffer response = %v", r)
 	}
 
-	// Close a, then repeat the same target: stale view is structured no-op.
+	// Add a Dir buffer so closing a is not the last buffer; then repeat the
+	// same target: stale view is structured no-op.
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"keep-dir","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("open-dir keep buffer failed: %v", r)
+	}
 	r = closeBufferReq(t, svc, ioc,
 		`{"v":1,"id":"close-a","op":"close-buffer","view":"`+aID+`"}`)
 	if r["ok"] != true {
@@ -451,6 +462,10 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 	dirID, _ := r["view_id"].(string)
 	if dirID == "" || svc.vm.byID[dirID] == nil || svc.vm.byDirPath["."] == nil {
 		t.Fatalf("open-dir missing view/index: %v", r)
+	}
+	// Keep another live buffer so closing the Dir is not the final buffer.
+	if r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"reopen-a","op":"open-file","path":"a.txt","base":"workspace"}`); r["ok"] != true {
+		t.Fatalf("reopen a failed: %v", r)
 	}
 	seq = svc.seq
 	viewsBefore := len(svc.vm.views)
@@ -492,12 +507,12 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 			}
 		}
 	}
-	if svc.vm.focus != "" || len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 {
-		t.Fatalf("focus/area after close last Dir = %q tabs=%d active=%d",
+	if svc.vm.focus == "" || len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 {
+		t.Fatalf("focus/area after close Dir = %q tabs=%d active=%d",
 			svc.vm.focus, len(svc.vm.tabs), svc.vm.activeTab)
 	}
-	if len(svc.core.Buffers) != 0 {
-		t.Fatalf("closing last Dir synthesized/changed buffers: %+v", svc.core.Buffers)
+	if len(svc.core.Buffers) != 1 {
+		t.Fatalf("closing Dir changed buffers: %+v", svc.core.Buffers)
 	}
 
 	// Default target focused Dir closes the same way: opening it from the
@@ -510,7 +525,7 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"close-dir-default","op":"close-buffer"}`)
 	if r["ok"] != true || r["closed_view_id"] != dir2ID ||
 		r["closed_kind"] != "listing" || r["fallback_created"] != false ||
-		len(svc.vm.tabs) != 0 || svc.vm.focus != "" {
+		len(svc.vm.tabs) != 1 || svc.vm.focus == "" {
 		t.Fatalf("default close Dir response = %v tabs=%d focus=%q",
 			r, len(svc.vm.tabs), svc.vm.focus)
 	}

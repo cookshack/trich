@@ -1238,6 +1238,9 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 	}
 	rec := s.vm.byDirPath[norm]
 	created := rec == nil
+	if !created {
+		rec.currentDir = norm
+	}
 	if created {
 		if s.dirReadMaybeAsync(norm, func(entries []dirEntry, rerr error) {
 			if rerr != nil {
@@ -1245,6 +1248,7 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 				return
 			}
 			rec = s.vm.newView(viewKindListing, "dir", dirViewTitle(norm))
+			rec.currentDir = norm
 			showHidden := false
 			if showHiddenArg != nil {
 				showHidden = *showHiddenArg
@@ -1307,6 +1311,45 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 		return
 	}
 	s.finishOpenDir(rec, norm, openIn, orientation, replace, revealNorm, id, audit, created)
+}
+
+// ensureStartupDirView creates the single initial Dir buffer from the launch
+// directory on a blank startup. The launch directory is consumed here once;
+// no context-wide workspace root or fallback cwd is stored afterwards.
+func (s *contextService) ensureStartupDirView(dir string) error {
+	if s == nil || s.vm == nil || s.core == nil {
+		return nil
+	}
+	if len(s.vm.views) > 0 {
+		return nil
+	}
+	abs, ok := absCwdForAttempt("", dir)
+	if !ok || !filepath.IsAbs(filepath.FromSlash(abs)) {
+		return fmt.Errorf("invalid launch directory")
+	}
+	abs = filepath.Clean(filepath.FromSlash(abs))
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = resolved
+	}
+	entries, err := readDirEntries(abs, ".")
+	if err != nil {
+		return err
+	}
+	rec := s.vm.newView(viewKindListing, "dir", dirViewTitle(abs))
+	rec.currentDir = abs
+	rec.Title = dirViewTitle(abs)
+	rec.Dir = &dirViewState{
+		Path: abs, Entries: entries, Sort: "time-desc", Filter: "",
+		Marks: []string{}, Revision: 1, History: []string{}, Cursor: 0,
+		WorktreeID: "workspace-0",
+	}
+	s.dirUpdateParent(rec.Dir)
+	clampDirCursor(rec.Dir)
+	s.vm.byDirPath[abs] = rec
+	s.vm.appendViewAsTab(s.core, rec.ID, true)
+	s.vm.focus = rec.ID
+	s.vm.ringMoveFront(rec.ID)
+	return nil
 }
 
 func (s *contextService) finishOpenDir(rec *serviceViewRec, norm, openIn, orientation string, replace bool, revealNorm string, id any, audit *auditMeta, created bool) {
@@ -3195,7 +3238,7 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 		if isMarkdownPath(filePath) && !editableOpen {
 			opened, code, msg = s.openMarkdownInternal(filePath, openIn, orientation, replace, nil)
 		} else {
-			opened, code, msg = s.openFileInternal(filePath, 1, 1, openIn, orientation, replace)
+			opened, code, msg = s.openFileInternal(filePath, filePath, 1, 1, openIn, orientation, replace)
 		}
 		if opened == nil {
 			s.respondError(id, code, msg, audit, nil)

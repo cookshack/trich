@@ -3302,7 +3302,7 @@ func (s *contextService) finishSymbolJob(job *symbolJob, res symbolQueryResult) 
 				}
 			}
 			if chosen != nil {
-				opened, ocode, omsg := s.openFileInternal(chosen.Path, chosen.Line, chosen.Col, job.openIn, job.orientation, true)
+				opened, ocode, omsg := s.openFileInternal(chosen.Path, chosen.Path, chosen.Line, chosen.Col, job.openIn, job.orientation, true)
 				if opened == nil {
 					if ocode == "" {
 						ocode = "event_failed"
@@ -3528,7 +3528,7 @@ func (s *contextService) finishLegacyGoto(job *symbolJob, res symbolQueryResult)
 	if orientation == "" {
 		orientation = "vertical"
 	}
-	opened, ocode, omsg := s.openFileInternal(chosen.Path, chosen.Line, chosen.Col, openIn, orientation, true)
+	opened, ocode, omsg := s.openFileInternal(chosen.Path, chosen.Path, chosen.Line, chosen.Col, openIn, orientation, true)
 	if opened == nil {
 		if ocode == "" {
 			ocode = "event_failed"

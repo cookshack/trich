@@ -2638,13 +2638,12 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
       if (has_next) {
         (void)host_service_pane_next_action(h);
         snprintf(fields, sizeof(fields),
-                 "\"path\":\"%s\",\"replace\":true,"
-                 "\"base\":\"workspace\"", esc);
+                 "\"path\":\"%s\",\"replace\":true", esc);
       }
       else
         snprintf(fields, sizeof(fields),
                  "\"path\":\"%s\",\"open_in\":\"split\","
-                 "\"orientation\":\"horizontal\",\"base\":\"workspace\"",
+                 "\"orientation\":\"horizontal\"",
                  esc);
       return host_send_window_request(h, "open-dir", fields);
     }
@@ -2763,8 +2762,7 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
       if (json_escape_string(recent_path, esc, sizeof(esc)) != 0)
         return 0;
       snprintf(fields, sizeof(fields),
-               "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
-               "\"base\":\"workspace\"",
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
                esc, line, col);
       if (!host_send_window_request(h, "open-file", fields))
         return 0;
@@ -3322,8 +3320,6 @@ int host_service_parent_action(Host *h) {
     snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
              ",\"reveal\":\"%s\"", esc_reveal);
   }
-  snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
-           ",\"base\":\"workspace\"");
   if (!host_send_window_request(h, "open-dir", fields))
     return 0;
   if (reveal[0] && service_client_last_ok(h->svc)) {
@@ -3492,7 +3488,7 @@ static HostCmdResult host_goto_open_dir(Host *h, const char *command,
     goto fail;
   }
   snprintf(fields, sizeof(fields),
-           "\"path\":\"%s\",\"replace\":true,\"base\":\"workspace\"",
+           "\"path\":\"%s\",\"replace\":true",
            esc);
   ok = host_send_window_request(h, "open-dir", fields);
   response_ok = ok ? service_client_last_ok(h->svc) : 0;
@@ -3852,12 +3848,11 @@ int host_goto_picker_activate_mode(Host *h, const char *source, int split) {
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
              "\"open_in\":\"split\",\"orientation\":\"vertical\","
-             "\"replace\":true,\"base\":\"workspace\"",
+             "\"replace\":true",
              pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
   else
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
-             "\"base\":\"workspace\"",
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
              pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
   host_prompt_clear(h, "submit");
   ok = host_send_window_request(h, "open-file", fields);
@@ -6482,7 +6477,7 @@ static HostCmdResult host_cmd_open_dir(Host *h, const char *arg) {
     return HOST_CMD_CONTEXT;
   return host_send_window_request(
              h, "open-dir",
-             "\"path\":\".\",\"replace\":true,\"base\":\"workspace\"")
+             "\"path\":\".\",\"replace\":true")
              ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
@@ -6678,12 +6673,11 @@ static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
     return HOST_CMD_FAILED;
   if (is_dir)
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"replace\":true,\"base\":\"workspace\"",
+             "\"path\":\"%s\",\"replace\":true",
              esc_path);
   else
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":1,\"col\":1,\"replace\":true,"
-             "\"base\":\"workspace\"",
+             "\"path\":\"%s\",\"line\":1,\"col\":1,\"replace\":true",
              esc_path);
   if (is_dir)
     ok = host_send_window_request(h, "open-dir", fields);

@@ -120,7 +120,7 @@ func (s *contextService) refreshFileBaseline(b *Buffer) {
 		b.modifiedOnDisk = false
 		return
 	}
-	root, rel, ok := resolveCoreFilePath(s.core, b.Name)
+	root, rel, ok := bufferRootRel(s, b)
 	if !ok {
 		delete(baselines, b.ID)
 		b.modifiedOnDisk = false
@@ -231,7 +231,7 @@ func (s *contextService) scanFileWatcher() bool {
 		if _, exists := baselines[b.ID]; exists {
 			tracked++
 		}
-		root, rel, ok := resolveCoreFilePath(s.core, b.Name)
+		root, rel, ok := bufferRootRel(s, b)
 		if ok {
 			items = append(items, bufPath{buf: b, root: root, rel: rel, ok: true})
 			unique[root+"\x00"+rel] = true
@@ -434,7 +434,7 @@ func (s *contextService) saveTargetMatchesBuffer(b *Buffer, target string) bool 
 	if base, ok := s.fileBaselines[b.ID]; ok && base != nil {
 		return base.root == troot && base.rel == trel
 	}
-	root, rel, ok := resolveCoreFilePath(s.core, b.Name)
+	root, rel, ok := bufferRootRel(s, b)
 	return ok && root == troot && rel == trel
 }
 
@@ -459,7 +459,7 @@ func (s *contextService) checkSaveConflict(ev SliceEvent, overwrite bool, id any
 	if base == nil {
 		return true
 	}
-	root, rel, ok := resolveCoreFilePath(s.core, target)
+	root, rel, ok := bufferRootRelTarget(s, b, target)
 	if ok == false || root != base.root || rel != base.rel {
 		return true
 	}

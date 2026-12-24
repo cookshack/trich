@@ -952,19 +952,10 @@ func unresponsiveMessage(cfg *launcherConfig, pid int) string {
 
 func checkLiveReuseCompatibility(cfg *launcherConfig, pid int) error {
 	argv := readArgv(cfg, pid)
-	runningWork, hasWork := findArgValue(argv, "--work")
 	rt := shellQuote(cfg.runtime)
-	hint := "; match the running service (--work/options), use a separate --runtime DIR," +
+	hint := "; match the running service options, use a separate --runtime DIR," +
 		" or restart it: trich restart --runtime " + rt
-	if hasWork {
-		runningWorkAbs := absClean(runningWork)
-		if runningWorkAbs != cfg.work {
-			return cliErr("work directory mismatch: refusing to reuse live service for --work "+
-				cfg.work+" (running service uses --work "+runningWorkAbs+
-				"); pass matching --work "+shellQuote(runningWorkAbs)+
-				" to attach, use a separate --runtime DIR, or restart the service: trich restart --runtime "+rt, 2)
-		}
-	}
+	_ = argv
 	type checkSpec struct {
 		explicit   bool
 		flag       string

@@ -269,7 +269,7 @@ status options:
 launcher options:
   --runtime DIR          runtime state dir (default: __DEFAULT_RUNTIME__)
   --runtime-dir DIR      alias for --runtime
-  --work DIR             service workspace root (default: current directory)
+  --work DIR             launch cwd seed for the first Dir buffer (default: current directory; startup only)
   --profile NAME         profile name matching ^[A-Z][a-z]+$ (default: __PROFILE_DEFAULT__);
                          selects saved window state, zoom, code.mounts.extra
                          mounts, and declarative init.json/init.mjs config from
@@ -287,8 +287,8 @@ launcher options:
                          (startup only; the restore file stays untouched until
                          an explicit restore-save; recovery for a bad restore)
   --no-build             skip the incremental "make -C host-wayland" build
-                         Live reuse requires effective --work and explicit
-                         context service options to match the running service
+                         Live reuse requires explicit context service options to match
+                         the running service (the launch cwd is not a reuse identity)
                          (mismatch exits 2). A healthy service is upgraded
                          automatically when the current service binary is newer
                          than its start record; a verified unresponsive/wedged

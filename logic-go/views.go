@@ -3,6 +3,7 @@ package logic
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 )
@@ -448,6 +449,8 @@ func clampSplitRatio(v float64) float64 {
 }
 
 type viewManager struct {
+	// newView inherits the current active view's stored absolute cwd (set by
+	// newView from activeCwd) so every view has an explicit current dir.
 	views            []*serviceViewRec
 	byID             map[string]*serviceViewRec
 	byAdapterSession map[string]*serviceViewRec
@@ -919,12 +922,32 @@ func (vm *viewManager) rebuildRing(focus string) {
 	}
 }
 
+func (vm *viewManager) activeCwd() string {
+	if vm == nil {
+		return ""
+	}
+	if vm.focus != "" {
+		if rec := vm.byID[vm.focus]; rec != nil && rec.currentDir != "" {
+			return rec.currentDir
+		}
+	}
+	for _, p := range vm.allAreaPanes() {
+		if p != nil && p.View != "" {
+			if rec := vm.byID[p.View]; rec != nil && rec.currentDir != "" {
+				return rec.currentDir
+			}
+		}
+	}
+	return ""
+}
+
 func (vm *viewManager) newView(kind, surface, title string) *serviceViewRec {
 	rec := &serviceViewRec{
 		ID:         fmt.Sprintf("view-%d", vm.nextView),
 		Kind:       kind,
 		Surface:    surface,
 		Title:      title,
+		currentDir: vm.activeCwd(),
 		contentRev: 1,
 		dirtyFrom:  -1,
 	}
@@ -1327,6 +1350,18 @@ func (vm *viewManager) syncEditableViews(core *SliceCore, activateCurrent bool) 
 			vm.byBufferID[b.ID] = rec
 		}
 		rec.Title = b.Name
+		if b.Cwd != "" && (rec.currentDir == "" || filepath.IsAbs(filepath.FromSlash(b.Cwd))) {
+			rec.currentDir = b.Cwd
+		} else if filepath.IsAbs(filepath.FromSlash(b.Name)) {
+			rec.currentDir = pathParentAttempt(b.Name)
+		} else if b.Name != "" && !strings.HasPrefix(b.Name, "*") {
+			// Legacy relative buffers keep their relative derived attempt.
+			rec.currentDir = pathParentAttempt(b.Name)
+		} else if b.Name == "" || strings.HasPrefix(b.Name, "*") {
+			if rec.currentDir == "" && b.Cwd != "" {
+				rec.currentDir = b.Cwd
+			}
+		}
 	}
 	if core.Current >= 0 && core.Current < len(core.Buffers) {
 		b := core.Buffers[core.Current]

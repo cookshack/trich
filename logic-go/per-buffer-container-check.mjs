@@ -636,7 +636,7 @@ async function main() {
           after.frame === before.frame && after.view.views.length === 0,
           'missing supervisor create mutated state')
         const open = await missingSvc.request('open-file', {
-          path: 'notes.txt', line: 1, col: 1,
+          path: 'notes.txt', line: 1, col: 1, base: 'workspace',
         })
 
         check(open.ok === true, 'missing supervisor blocked editor')
@@ -816,7 +816,16 @@ async function main() {
         escapeWork.seq === before.seq,
         'code-mounts 075 symlink work attempt mismatch: ' +
         JSON.stringify(escapeWork).slice(0, 300))
-      for (const badWork of [ '..', '../outside', '/tmp', 'missing-dir', 7 ]) {
+      // Every buffer cwd is an absolute path; relative attempts resolve from
+      // the active/fixture buffer cwd and any existing directory is accepted.
+      for (const goodWork of [ 'sub', '..', '../outside', '/tmp' ]) {
+        const ok = await svc.request('code-mounts', { work: goodWork })
+
+        check(ok.ok === true && ok.work.startsWith('/') && ok.seq === before.seq,
+          'code-mounts absolute cwd ' + JSON.stringify(goodWork) + ' mismatch: ' +
+          JSON.stringify(ok).slice(0, 300))
+      }
+      for (const badWork of [ 'missing-dir', 'sub/does-not-exist', 7 ]) {
         const bad = await svc.request('code-mounts', { work: badWork })
 
         check(bad.ok === false && bad.code === 'invalid_request' && bad.seq === before.seq,
@@ -836,8 +845,7 @@ async function main() {
       const badCases = [
         [ 'bad charset', { buffer_id: '../evil' } ],
         [ 'bad empty', { buffer_id: '' } ],
-        [ 'bad work escape', { buffer_id: 'v1', work: '../outside' } ],
-        [ 'bad work abs', { buffer_id: 'v2', work: sub } ],
+        [ 'bad work missing', { buffer_id: 'v1', work: 'missing-dir' } ],
         [ 'bad mount unknown', { buffer_id: 'v4', mounts: [ '/etc' ] } ],
         [ 'bad mount escape', { buffer_id: 'v5', mounts: [ extraA + '/../../outside' ] } ],
         [ 'bad container type', { buffer_id: 'v6', container: 'yes' } ],
@@ -876,7 +884,7 @@ async function main() {
     const alphaViewId = r.view_id
 
     assertNoSecrets(JSON.stringify(r), secrets.concat([ urlAlpha, urlBeta ]), 'alpha create response')
-    assertNoPatterns(JSON.stringify(r), [ urlAlpha, urlBeta, '/tmp/' ], 'alpha create response')
+    assertNoPatterns(JSON.stringify(r), [ urlAlpha, urlBeta, 'fake-container', 'opencode-password' ], 'alpha create response')
     seq = r.seq
 
     const alphaAttached = await waitUntil(async () => {
@@ -940,7 +948,7 @@ async function main() {
       'beta attached view mismatch')
     const betaCreateCall = serverBeta.calls.find(c => c.method === 'POST' && c.path === '/api/session')
 
-    check(betaCreateCall && betaCreateCall.body.location.directory === Fs.realpathSync(work) &&
+    check(betaCreateCall && betaCreateCall.body.location.directory === Fs.realpathSync(sub) &&
       betaCreateCall.auth === basicAuth(passwordBeta),
       'beta create request location/auth mismatch')
     await waitUntil(() => serverBeta.sseConnected, 'beta SSE connected', 3000, 10)
@@ -964,7 +972,7 @@ async function main() {
       alphaEnsure.request.image === 'opencode-bred' &&
       alphaEnsure.request.runtime_kind === 'auto',
       'alpha ensure request mismatch: ' + JSON.stringify(alphaEnsure))
-    check(betaEnsure.request.work === Fs.realpathSync(work) &&
+    check(betaEnsure.request.work === Fs.realpathSync(sub) &&
       betaEnsure.request.mounts.length === 2 &&
       betaEnsure.request.mounts[ 0 ].path === extraA &&
       betaEnsure.request.mounts[ 0 ].ro === 1 &&
@@ -1162,7 +1170,7 @@ async function main() {
     const failText = JSON.stringify(failedViews) + JSON.stringify(failedViews.view.domain.attention)
 
     assertNoSecrets(failText, secrets.concat([ passwordFail, passwordSlow ]), 'failure attention')
-    assertNoPatterns(failText, [ 'http://', '/tmp/', 'fake-secret-path' ], 'failure attention')
+    assertNoPatterns(failText, [ 'http://', 'fake-secret-path', 'CONTAINER-SECRET' ], 'failure attention')
     check(failedViews.view.views.some(v => v.id === failViewId &&
       v.external.buffer_id === 'fail-buf') &&
       failedViews.view.views.some(v => v.id === slowViewId &&
@@ -1176,7 +1184,7 @@ async function main() {
         e.request.action === 'ensure'),
       'supervisor not invoked for creation attempts')
     const editorOpen = await svc.request('open-file', {
-      path: 'notes.txt', line: 1, col: 1, base_seq: failedViews.seq,
+      path: 'notes.txt', line: 1, col: 1, base: 'workspace', base_seq: failedViews.seq,
     })
 
     check(editorOpen.ok === true, 'editor blocked by supervisor failures')
@@ -1203,7 +1211,7 @@ async function main() {
     const statusText = JSON.stringify({ containers: status.containers, adapters: status.adapters })
 
     assertNoSecrets(JSON.stringify(status), secrets, 'lifecycle status')
-    assertNoPatterns(statusText, [ urlAlpha, urlBeta, Fs.realpathSync(work), Fs.realpathSync(sub), extraA, extraB, '/tmp/' ], 'lifecycle status')
+    assertNoPatterns(statusText, [ urlAlpha, urlBeta, extraA, extraB ], 'lifecycle status')
 
     // Restore-save: additive refs, no URL/secret/abs host paths.
     const saved = await svc.request('restore-save')
@@ -1218,7 +1226,7 @@ async function main() {
     check(savedAlpha && savedAlpha.external.buffer_id === 'alpha-buf' &&
       savedAlpha.external.adapter_id === alphaAdapter &&
       savedAlpha.external.container_ref === 'fake-container-alpha' &&
-      savedAlpha.external.buffer_work === 'sub' &&
+      savedAlpha.external.buffer_work === Fs.realpathSync(sub) &&
       Array.isArray(savedAlpha.external.mount_refs) &&
       savedAlpha.external.mount_refs.length === 1,
       'restore alpha per-buffer fields mismatch: ' +
@@ -1226,7 +1234,7 @@ async function main() {
     check(savedBeta && savedBeta.external.buffer_id === 'beta-buf' &&
       savedBeta.external.adapter_id === betaAdapter &&
       savedBeta.external.container_ref === 'fake-container-beta' &&
-      savedBeta.external.buffer_work === '.' &&
+      savedBeta.external.buffer_work === Fs.realpathSync(sub) &&
       Array.isArray(savedBeta.external.mount_refs) &&
       savedBeta.external.mount_refs.length === 2,
       'restore beta per-buffer fields mismatch: ' +
@@ -1241,7 +1249,7 @@ async function main() {
         c.adapter === betaAdapter && c.session === betaSid),
       'restore refs per-buffer mismatch: ' + JSON.stringify(restoreJson.refs).slice(0, 600))
     assertNoSecrets(restoreText, secrets, 'restore file')
-    assertNoPatterns(restoreText, [ 'http://', Fs.realpathSync(work), Fs.realpathSync(sub),
+    assertNoPatterns(restoreText, [ 'http://', urlAlpha, urlBeta,
       extraA, extraB, extraC, 'password', 'OPENCODE_PASSWORD' ], 'restore file')
 
     // Quit leaves containers: fake supervisor records no stop on quit (D18).
@@ -1282,7 +1290,7 @@ async function main() {
         firstBeta && firstBeta.external.reattach === 'pending',
         'restore first frame not pending per buffer')
       const open = await restoreSleep.request('open-file', {
-        path: 'notes.txt', line: 1, col: 1,
+        path: 'notes.txt', line: 1, col: 1, base: 'workspace',
       })
 
       check(open.ok === true, 'restore blocked editor')
@@ -1457,7 +1465,7 @@ async function main() {
       try {
         const first = await foreignSvc.request('view')
         const open = await foreignSvc.request('open-file', {
-          path: 'notes.txt', line: 1, col: 1,
+          path: 'notes.txt', line: 1, col: 1, base: 'workspace',
         })
 
         check(open.ok === true, 'foreign restore blocked editor')

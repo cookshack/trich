@@ -666,6 +666,12 @@ func runSocketService(opts SocketServiceOptions, hook *socketLifecycleHook) int 
 		}
 		svc.logRestoreSalvage(os.Stderr)
 	}
+	if err := svc.ensureStartupDirView(work); err != nil {
+		msg := fmt.Sprintf("startup directory: %s", StrerrorLike(err))
+		hookSetupError(hook, "startup_dir", msg)
+		fmt.Fprintf(os.Stderr, "trich-slice: %s\n", msg)
+		return 2
+	}
 	if err := svc.configureAdapter(opts.OCOpts); err != nil {
 		msg := fmt.Sprintf("opencode adapter: %s", StrerrorLike(err))
 		hookSetupError(hook, "adapter", msg)

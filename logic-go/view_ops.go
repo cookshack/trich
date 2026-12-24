@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -118,7 +119,7 @@ func jsonValToAny(v *JsonVal) any {
 // openFileInternal opens/switches an editable document in core, positions the
 // point at (line, col) (1-based) and places it in the layout. The caller owns
 // base_seq checks and seq increments.
-func (s *contextService) openFileInternal(path string, line1, col1 int, openIn, orientation string, replace bool) (*serviceViewRec, string, string) {
+func (s *contextService) openFileInternal(path, display string, line1, col1 int, openIn, orientation string, replace bool) (*serviceViewRec, string, string) {
 	if rootPath, relPath, ok := resolveCoreFilePath(s.core, path); ok {
 		if root, rerr := openConfinedRoot(rootPath); rerr == nil {
 			fd, _, oerr := root.openPathFollow(relPath, syscall.O_RDONLY, 0)
@@ -152,6 +153,24 @@ func (s *contextService) openFileInternal(path string, line1, col1 int, openIn, 
 	b := curBuf(s.core)
 	if b == nil {
 		return nil, "event_failed", "open did not create a buffer"
+	}
+	if pathAttemptOK(path) && !isEphemeralAliasPath(path) {
+		absPath := filepath.Clean(filepath.FromSlash(path))
+		if !filepath.IsAbs(absPath) {
+			if base := s.legacyBaseCwd(); base != "" {
+				absPath = resolveWorkPath(base, path)
+			} else if abs, aerr := filepath.Abs(absPath); aerr == nil {
+				absPath = abs
+			}
+		}
+		if resolved, rerr := filepath.EvalSymlinks(absPath); rerr == nil {
+			absPath = resolved
+		}
+		b.AbsPath = filepath.ToSlash(filepath.Clean(absPath))
+		b.Cwd = pathParentAttempt(path)
+		if display != "" && display != path && pathAttemptOK(display) && !isEphemeralAliasPath(display) {
+			b.Name = display
+		}
 	}
 	s.ensureFileBaseline(b)
 	target := lineColToOffset(b.Text, line1, col1)
@@ -288,7 +307,11 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 			return
 		}
 	}
-	rec, code, msg := s.openFileInternal(openPath, line1, col1, openIn, orientation, replace)
+	displayPath := path.Str
+	if !filepath.IsAbs(filepath.FromSlash(openPath)) {
+		displayPath = openPath
+	}
+	rec, code, msg := s.openFileInternal(openPath, displayPath, line1, col1, openIn, orientation, replace)
 	if rec == nil {
 		if created && s.core != nil {
 			s.removeWorkspacePathRel(openPath)
@@ -301,7 +324,7 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 	snap := s.makeSnapshot(audit)
 	b := curBuf(s.core)
 	fields := map[string]any{
-		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID, "path": openPath,
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID, "path": displayPath,
 		"created": created,
 	}
 	if b != nil {
@@ -673,10 +696,12 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 					})
 				return
 			}
-			originDir := s.currentDirAttemptForRequest(req)
 			rec := s.vm.newView(viewKindEditable, "document", b.Name)
 			rec.BufferID = b.ID
-			rec.currentDir = originDir
+			if originDir := s.currentDirAttemptForRequest(req); originDir != "" {
+				rec.currentDir = originDir
+				b.Cwd = originDir
+			}
 			s.vm.byBufferID[b.ID] = rec
 			s.core.Current = findBuffer(s.core, b.Name)
 			s.vm.newAreaTabWithPane(rec.ID)
@@ -970,6 +995,34 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 				"editable":    false,
 				"supported":   []string{viewKindEditable, viewKindListing, viewKindMarkdown, viewKindBuiltin},
 				"no_mutation": true,
+			})
+		return
+	}
+
+	// There is always at least one live buffer: closing the final remaining
+	// buffer/view is refused without mutation. Every buffer carries its own cwd;
+	// there is no empty-context launch fallback after startup.
+	wouldClose := map[string]bool{}
+	if target.Kind == viewKindEditable {
+		for _, rec := range s.vm.views {
+			if rec != nil && rec.Kind == viewKindEditable && rec.BufferID == target.BufferID {
+				wouldClose[rec.ID] = true
+			}
+		}
+	} else {
+		wouldClose[target.ID] = true
+	}
+	remaining := 0
+	for _, rec := range s.vm.views {
+		if rec != nil && !wouldClose[rec.ID] {
+			remaining++
+		}
+	}
+	if remaining == 0 {
+		s.respondError(id, "event_failed", "cannot close the last buffer",
+			audit, map[string]any{
+				"view_id": target.ID, "op": "close-buffer", "no_mutation": true,
+				"reason": "last_buffer",
 			})
 		return
 	}
@@ -2877,7 +2930,7 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 				"invalid open-file path: "+TruncBytes(path, 120), audit, nil)
 			return
 		}
-		opened, ocode, omsg := s.openFileInternal(path, line, col, openIn, orientation, replace)
+		opened, ocode, omsg := s.openFileInternal(path, path, line, col, openIn, orientation, replace)
 		if opened == nil {
 			s.respondError(id, ocode, omsg, audit, nil)
 			return

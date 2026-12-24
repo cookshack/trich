@@ -923,13 +923,12 @@ static int host_symbol_open_candidate(Host *h, const ServiceCandidate *it,
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
              "\"open_in\":\"split\",\"orientation\":\"vertical\","
-             "\"replace\":true,\"base\":\"workspace\"",
+             "\"replace\":true",
              pth_esc, it->line > 0 ? it->line : 1,
              it->col > 0 ? it->col : 1);
   else
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
-             "\"base\":\"workspace\"",
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
              pth_esc, it->line > 0 ? it->line : 1,
              it->col > 0 ? it->col : 1);
   ok = host_send_window_request(h, "open-file", fields);

@@ -382,6 +382,12 @@ func TestSymbolIndexUnsavedOverlayReloadAndExternalWatcher(t *testing.T) {
 	if def == nil || def["line"].(float64) != 1 {
 		t.Fatalf("reverted definition = %v", def)
 	}
+	// Keep another live buffer so closing the edited buffer is not closing the
+	// final buffer (last-buffer close is refused in the per-buffer cwd model).
+	if extra := svc.vm.newView(viewKindListing, "dir", "Dir ."); extra != nil {
+		extra.Dir = &dirViewState{Path: ".", Entries: []dirEntry{}, Sort: "time-desc"}
+		extra.currentDir = "."
+	}
 	r = gotoSend(t, svc, ioc, map[string]any{"id": "close", "op": "close-buffer"})
 	if r["ok"] != true {
 		t.Fatalf("close failed: %v", r)

@@ -67,7 +67,7 @@ func (s *contextService) saveAllConflict(b *Buffer, target string, overwrite boo
 	if base == nil {
 		return false, "", ""
 	}
-	root, rel, ok := resolveCoreFilePath(s.core, target)
+	root, rel, ok := bufferRootRelTarget(s, b, target)
 	if ok == false || root != base.root || rel != base.rel {
 		return false, "", ""
 	}
@@ -99,7 +99,7 @@ func (s *contextService) saveAllOne(b *Buffer, overwrite bool) saveAllItem {
 		item.Error = "invalid save path"
 		return item
 	}
-	root, rel, confineOK := resolveCoreFilePath(s.core, target)
+	root, rel, confineOK := bufferRootRelTarget(s, b, target)
 	if confineOK == false {
 		item.Code = "event_failed"
 		item.Error = "invalid save path"

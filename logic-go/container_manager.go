@@ -68,7 +68,9 @@ func validBufferWorkRel(work string) bool {
 		return true
 	}
 	if filepath.IsAbs(work) || strings.HasPrefix(work, "/") || strings.HasPrefix(work, "\\") {
-		return false
+		// Current dirs are absolute; reject filesystem root as a container cwd
+		// mount target and otherwise allow any normalized absolute directory.
+		return pathAttemptOK(work)
 	}
 	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(work)))
 	if clean == "." {
@@ -233,50 +235,53 @@ func (s *contextService) configureContainers(opts OpenCodeAdapterOptions) {
 	}
 }
 
-func (s *contextService) resolveWorkDir(raw string) (string, string, string, string) {
-	root := "."
-	if s.core != nil && s.core.WorkRoot != "" {
-		root = s.core.WorkRoot
-	}
-	rootAbs, err := filepath.Abs(root)
-	if err != nil {
-		return "", "", "invalid_request", "workspace root is invalid"
-	}
-	if resolved, rerr := filepath.EvalSymlinks(rootAbs); rerr == nil {
-		rootAbs = filepath.Clean(resolved)
-	}
+func (s *contextService) canonicalCwd(raw string) (string, string, string) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		raw = "."
 	}
 	if servicePathHasControl(raw) || len(raw) > 4096 {
-		return "", "", "invalid_request", "work must be a workspace-relative directory"
+		return "", "invalid_request", "cwd must be a valid directory path"
 	}
-	if filepath.IsAbs(raw) || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "\\") {
-		return "", "", "invalid_request", "work must be workspace-relative"
-	}
-	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(raw)))
-	rel := clean
-	if clean == "." {
-		rel = "."
+	clean := filepath.Clean(filepath.FromSlash(raw))
+	var abs string
+	if filepath.IsAbs(clean) {
+		abs = clean
 	} else {
-		if clean == ".." || strings.HasPrefix(clean, "../") ||
-			!relPathOK(clean) || !sliceSafeRelPath(clean) {
-			return "", "", "invalid_request", "work escapes workspace"
+		base := ""
+		if rec := s.activeViewRec(); rec != nil {
+			base = s.viewCurrentDirAttempt(rec)
 		}
-		if servicePathConfined(root, clean) == false {
-			return "", "", "invalid_request", "work escapes workspace"
+		if base == "" || !filepath.IsAbs(filepath.FromSlash(base)) {
+			if lb := s.legacyBaseCwd(); lb != "" {
+				base = resolveWorkPath(lb, ".")
+			}
 		}
-	}
-	abs := filepath.Clean(filepath.Join(rootAbs, filepath.FromSlash(rel)))
-	fi, err := os.Stat(abs)
-	if err != nil || !fi.IsDir() {
-		return "", "", "invalid_request", "work must be an existing directory within workspace"
+		if base == "" || !filepath.IsAbs(filepath.FromSlash(base)) {
+			return "", "no_buffer", "no active buffer current directory"
+		}
+		abs = filepath.Join(filepath.FromSlash(base), clean)
 	}
 	if resolved, rerr := filepath.EvalSymlinks(abs); rerr == nil {
-		abs = filepath.Clean(resolved)
+		abs = resolved
 	}
-	return rel, abs, "", ""
+	fi, err := os.Stat(abs)
+	if err != nil || !fi.IsDir() {
+		return "", "invalid_request", "cwd must be an existing directory: " + TruncBytes(raw, 120)
+	}
+	return filepath.ToSlash(filepath.Clean(abs)), "", ""
+}
+
+// resolveWorkDir resolves a Code buffer cwd. Every buffer has an absolute cwd;
+// there is no context workspace root or containment check. Relative request
+// paths resolve against the active buffer's cwd (legacy fixture tests may use
+// the explicit fixture base).
+func (s *contextService) resolveWorkDir(raw string) (string, string, string, string) {
+	abs, code, msg := s.canonicalCwd(raw)
+	if code != "" {
+		return "", "", code, msg
+	}
+	return abs, abs, "", ""
 }
 
 func (s *contextService) handleCodeMountsOp(req *JsonVal, id any, audit *auditMeta) {
@@ -293,7 +298,7 @@ func (s *contextService) handleCodeMountsOp(req *JsonVal, id any, audit *auditMe
 		}
 		rawWork = v.Str
 	}
-	_, abs, code, msg := s.resolveWorkDir(rawWork)
+	abs, code, msg := s.canonicalCwd(rawWork)
 	if code != "" {
 		s.respondError(id, code, msg, audit, map[string]any{"op": "code-mounts"})
 		return
@@ -530,7 +535,7 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 		}
 		rawWork = v.Str
 	}
-	workRel, workAbs, code, msg := s.resolveWorkDir(rawWork)
+	workAbs, code, msg := s.canonicalCwd(rawWork)
 	if code != "" {
 		s.respondError(id, code, msg, audit, map[string]any{"op": "code-session"})
 		return
@@ -540,7 +545,7 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 			map[string]any{"op": "code-session", "buffer_id": bufferID})
 		return
 	}
-	mounts, mountRefs, code, msg := s.selectContainerMounts(req, workRel, workAbs)
+	mounts, mountRefs, code, msg := s.selectContainerMounts(req, workAbs, workAbs)
 	if code != "" {
 		s.respondError(id, code, msg, audit, map[string]any{"op": "code-session"})
 		return
@@ -552,13 +557,14 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	displayName := dynamicDisplayName(bufferID)
 	placeholder := "pending-" + bufferID
 	rec := s.vm.createExternalView(adapterID, displayName, placeholder, "", title, agent, "main", s.core)
+	rec.currentDir = workAbs
 	ext := rec.External
 	if ext != nil {
 		ext.adapterRef = adapterID
 		ext.Adapter = displayName
 		ext.AdapterID = adapterID
 		ext.BufferID = bufferID
-		ext.bufferWork = workRel
+		ext.bufferWork = workAbs
 		ext.mountRefs = append([]string(nil), mountRefs...)
 		ext.ContainerRef = ""
 		ext.Title = title
@@ -581,10 +587,10 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	mhash := mountsHash(mounts)
 	entry := &containerBuffer{
 		BufferID:    bufferID,
-		WorkspaceID: s.workspaceID,
+		WorkspaceID: bufferID,
 		AdapterID:   adapterID,
 		DisplayName: displayName,
-		WorkRel:     workRel,
+		WorkRel:     workAbs,
 		WorkAbs:     workAbs,
 		Mounts:      append([]containerMount(nil), mounts...),
 		MountsHash:  mhash,
@@ -1003,6 +1009,7 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 		ext.AdapterID = e.AdapterID
 		ext.BufferID = e.BufferID
 		ext.bufferWork = e.WorkRel
+		rec.currentDir = e.WorkRel
 		ext.mountRefs = append([]string(nil), e.MountRefs...)
 		ext.ContainerRef = e.Container
 		ext.refreshDerived()
@@ -1061,6 +1068,7 @@ func (s *contextService) failContainerBuffer(e *containerBuffer, msg string, pub
 		ext.Adapter = e.DisplayName
 		ext.AdapterID = e.AdapterID
 		ext.bufferWork = e.WorkRel
+		rec.currentDir = e.WorkRel
 		ext.mountRefs = append([]string(nil), e.MountRefs...)
 		s.markReattachError(rec, clean)
 	}
@@ -1147,13 +1155,13 @@ func (s *contextService) scheduleRestoredContainers() {
 		}
 		first := valid[0]
 		meta := first.External
-		workRel := meta.bufferWork
-		if workRel == "" {
-			workRel = "."
+		workCwd := meta.bufferWork
+		if workCwd == "" {
+			workCwd = "."
 		}
-		_, workAbs, code, _ := s.resolveWorkDir(workRel)
+		workAbs, code, _ := s.canonicalCwd(workCwd)
 		if code != "" {
-			clean := s.sanitizeContainerError("buffer work is missing or outside workspace")
+			clean := s.sanitizeContainerError("buffer current directory is missing or not accessible")
 			for _, rec := range valid {
 				s.markReattachError(rec, clean)
 			}
@@ -1175,7 +1183,7 @@ func (s *contextService) scheduleRestoredContainers() {
 				s.markReattachError(rec, s.sanitizeContainerError("container reference does not match buffer"))
 				continue
 			}
-			if msg := restoredBufferViewMismatch(meta, rec.External, workRel); msg != "" {
+			if msg := restoredBufferViewMismatch(meta, rec.External, workAbs); msg != "" {
 				s.markReattachError(rec, s.sanitizeContainerError(msg))
 				continue
 			}
@@ -1222,9 +1230,10 @@ func (s *contextService) scheduleRestoredContainers() {
 			}
 			mounts = resolved
 		}
+		workRel := workAbs
 		entry := &containerBuffer{
 			BufferID:     bufferID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID:  bufferID,
 			AdapterID:    adapterID,
 			DisplayName:  first.External.Adapter,
 			WorkRel:      workRel,
@@ -1252,6 +1261,7 @@ func (s *contextService) scheduleRestoredContainers() {
 			rec.External.AdapterID = adapterID
 			rec.External.BufferID = bufferID
 			rec.External.bufferWork = workRel
+			rec.currentDir = workRel
 			rec.External.mountRefs = append([]string(nil), mountRefs...)
 			sessionIDs = append(sessionIDs, rec.External.SessionID)
 		}
@@ -1336,6 +1346,7 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		ext.AdapterID = e.AdapterID
 		ext.BufferID = e.BufferID
 		ext.bufferWork = e.WorkRel
+		rec.currentDir = e.WorkRel
 		ext.mountRefs = append([]string(nil), e.MountRefs...)
 		ext.ContainerRef = e.Container
 		s.exposeAdapterID(ext)
@@ -1451,6 +1462,7 @@ func (s *contextService) syncDynamicExternalFields(adapterID string, rec *servic
 	ext.BufferID = bufferID
 	if ce := s.containerEntry(bufferID); ce != nil {
 		ext.bufferWork = ce.WorkRel
+		rec.currentDir = ce.WorkRel
 		ext.mountRefs = append([]string(nil), ce.MountRefs...)
 		if ce.Container != "" {
 			ext.ContainerRef = ce.Container

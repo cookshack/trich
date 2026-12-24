@@ -59,6 +59,25 @@ func (c *SliceCore) samplesAliasRoot(p string) (string, string, bool) {
 	return "", "", false
 }
 
+// bufferAbsTarget returns the absolute parent/base of a file-backed buffer when
+// its UI/display Name may be relative to its own cwd rather than a workspace.
+func bufferAbsTarget(b *Buffer) (root, rel string, ok bool) {
+	if b == nil || b.AbsPath == "" || !pathAttemptOK(b.AbsPath) {
+		return "", "", false
+	}
+	abs := filepath.Clean(filepath.FromSlash(b.AbsPath))
+	if !filepath.IsAbs(abs) {
+		return "", "", false
+	}
+	if b.Name != "" && !strings.HasPrefix(b.Name, "*") &&
+		filepath.Base(filepath.Clean(filepath.FromSlash(b.Name))) != filepath.Base(abs) {
+		// The display/path name was changed independently (legacy fixture
+		// mutation or unsaved rename); resolve through Name instead.
+		return "", "", false
+	}
+	return filepath.ToSlash(filepath.Dir(abs)), filepath.Base(abs), true
+}
+
 // resolveCoreFilePath maps a buffer/event path to the base root and path value
 // used by open/save. Normal paths resolve under WorkRoot (or are absolute /
 // relative with ..); the bounded @samples/@home aliases resolve under their
@@ -432,4 +451,26 @@ func (s *contextService) openSamplesAliasDir(req *JsonVal, id any, audit *auditM
 	s.respond(id, fields, audit)
 	s.publish(snap)
 	return true
+}
+
+func bufferRootRel(s *contextService, b *Buffer) (string, string, bool) {
+	if root, rel, ok := bufferAbsTarget(b); ok {
+		return root, rel, true
+	}
+	if s == nil || s.core == nil || b == nil {
+		return "", "", false
+	}
+	return resolveCoreFilePath(s.core, b.Name)
+}
+
+func bufferRootRelTarget(s *contextService, b *Buffer, target string) (string, string, bool) {
+	if b != nil && target == b.Name {
+		if root, rel, ok := bufferAbsTarget(b); ok {
+			return root, rel, true
+		}
+	}
+	if s == nil || s.core == nil {
+		return "", "", false
+	}
+	return resolveCoreFilePath(s.core, target)
 }

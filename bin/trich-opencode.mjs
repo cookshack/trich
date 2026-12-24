@@ -19,7 +19,11 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = Path.dirname(Fs.realpathSync(fileURLToPath(import.meta.url)))
 const ROOT = Path.resolve(HERE, '..')
-const DEFAULT_RUNTIME = Path.join(ROOT, 'out', 'session')
+// Code container metadata (passwords, per-buffer data/auth placeholders) lives
+// in per-user state outside any buffer cwd so mounting $HOME or the checkout
+// never nests live container secrets inside the workspace.
+const DEFAULT_RUNTIME = Path.join(Process.env.XDG_STATE_HOME || Path.join(Process.env.HOME || '/home/matt', '.local', 'state'),
+                                 'trich', 'opencode')
 const DEFAULT_NATIVE_BIN = Path.join(HERE, 'trich')
 const DEFAULT_IMAGE = 'opencode-bred'
 const CONTAINER_PORT = 4096
@@ -745,22 +749,8 @@ function selectExtraMounts(o) {
   else {
     ordered = existing.filter(m => m.value == 1)
   }
-  const selectedPaths = ordered.map(m => m.src)
-
-  for (let i = 0; i < selectedPaths.length; i++) {
-    const a = selectedPaths[ i ]
-
-    if (isPathInside(a, work) || isPathInside(work, a))
-      throw new CliError('selected mount ' + a + ' overlaps workspace ' + work
-                         + '; refusing overlapping mounts', 2, 'refused')
-    for (let j = i + 1; j < selectedPaths.length; j++) {
-      const b = selectedPaths[ j ]
-
-      if (isPathInside(a, b) || isPathInside(b, a))
-        throw new CliError('selected mounts overlap: ' + a + ' and ' + b
-                           + '; refusing overlapping mounts', 2, 'refused')
-    }
-  }
+  // Like original Bred, selected dirs may overlap the buffer cwd or each
+  // other; Docker bind mounts layer deterministically in argument order.
   const deduped = []
   const seen = new Set()
 
@@ -837,20 +827,14 @@ function validateMountEntries(entries) {
 
     for (let j = i + 1; j < out.length; j++) {
       const b = out[ j ]
-      const destOverlap = isPathInside(a.dest, b.dest) || isPathInside(b.dest, a.dest)
-      const dataAuthPair = (a.dest == CONTAINER_DATA_DIR && b.dest == CONTAINER_AUTH_PATH)
-        || (b.dest == CONTAINER_DATA_DIR && a.dest == CONTAINER_AUTH_PATH)
 
-      if (destOverlap && dataAuthPair == false)
-        throw new CliError('overlapping mount destinations ' + a.dest + ' and ' + b.dest
-                           + '; refusing container-breaking mounts', 2)
+      // A buffer cwd can be $HOME, /, or any ancestor of state/selected dirs;
+      // nested bind mounts are intentional and applied in mount order. Only
+      // exact duplicate destinations (different sources at the same target)
+      // are unresolvable.
       if (a.dest == b.dest)
         throw new CliError('duplicate mount destination ' + a.dest
                            + '; refusing container-breaking mounts', 2)
-      if (coreLabels.has(a.label) && coreLabels.has(b.label)
-          && (isPathInside(a.src, b.src) || isPathInside(b.src, a.src)))
-        throw new CliError('overlapping mount sources ' + a.src + ' and ' + b.src
-                           + '; refusing overlapping mounts', 2)
     }
   }
   return out

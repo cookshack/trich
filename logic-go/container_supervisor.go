@@ -274,14 +274,19 @@ func (c *supervisorClient) runtimeDir() string {
 	if c == nil || c.path == "" {
 		return ""
 	}
-	dir := filepath.Dir(c.path)
-	if filepath.Base(dir) == "bin" {
-		repo := filepath.Dir(dir)
-		if fi, err := os.Stat(filepath.Join(repo, "logic-go", "go.mod")); err == nil && fi.Mode().IsRegular() {
-			return filepath.Join(repo, "out", "session")
+	// Code container metadata lives in per-user state outside any buffer cwd
+	// (a buffer cwd may be the checkout, $HOME, or /). Explicit runtime flags
+	// and TRICH_OPENCODE_RUNTIME still override.
+	root := strings.TrimSpace(os.Getenv("XDG_STATE_HOME"))
+	if root == "" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			root = filepath.Join(home, ".local", "state")
 		}
 	}
-	return ""
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "trich", "opencode")
 }
 
 func (c *supervisorClient) looksLikeTrichOpencode() bool {

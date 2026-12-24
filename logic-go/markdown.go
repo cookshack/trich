@@ -418,6 +418,7 @@ func (s *contextService) openMarkdownInternal(p, openIn, orientation string, rep
 			return nil, code, msg
 		}
 		rec = s.vm.newView(viewKindMarkdown, "markdown", "Rich: "+state.Name)
+		rec.currentDir = pathParentAttempt(openPath)
 		rec.Markdown = state
 		s.vm.byMarkdownPath[openPath] = rec
 	}
@@ -696,7 +697,7 @@ func (s *contextService) handleMarkdown(req *JsonVal, id any, audit *auditMeta) 
 		}
 		srcID := rec.ID
 		path := rec.Markdown.SourcePath
-		editable, ocode, omsg := s.openFileInternal(path, 1, 1, "current", "", true)
+		editable, ocode, omsg := s.openFileInternal(path, path, 1, 1, "current", "", true)
 		if editable == nil {
 			s.respondError(id, ocode, omsg, audit, map[string]any{
 				"source_view_id": srcID, "op": "markdown", "action": "edit", "no_mutation": true,
@@ -1053,7 +1054,7 @@ func (s *contextService) handleMarkdownLink(req *JsonVal, id any, audit *auditMe
 			s.publish(snap)
 			return
 		}
-		target, ocode, omsg := s.openFileInternal(targetPath, 1, 1, openIn, orientation, replace)
+		target, ocode, omsg := s.openFileInternal(targetPath, targetPath, 1, 1, openIn, orientation, replace)
 		if target == nil {
 			if ocode == "file_not_found" || ocode == "event_failed" ||
 				strings.Contains(strings.ToLower(omsg), "no file") {

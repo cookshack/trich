@@ -2716,8 +2716,7 @@ static void host_append_prompt_target_fields(Host *h, char *fields,
       used += (size_t)snprintf(fields + used, cap - used,
                                ",\"pane\":\"%s\"", esc);
   }
-  if (workspace_base && used + 48 < cap)
-    (void)snprintf(fields + used, cap - used, ",\"base\":\"workspace\"");
+  (void)workspace_base;
 }
 
 /* Convert a prompt-relative path attempt into the workspace-relative/absolute
@@ -6862,8 +6861,7 @@ int host_prompt_submit(Host *h) {
     if (json_escape_string(path, esc1, sizeof(esc1)) != 0)
       return 0;
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"create\":true,\"replace\":true,"
-             "\"base\":\"workspace\"", esc1);
+             "\"path\":\"%s\",\"create\":true,\"replace\":true", esc1);
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "open-file", fields);
     if (ok && service_client_last_ok(h->svc))

@@ -237,11 +237,13 @@ func TestPerBufferCurrentDirectoryModel(t *testing.T) {
 	if out2.Cwd != "sub" {
 		t.Fatalf("shell-run from output cwd Cwd = %q, want sub", out2.Cwd)
 	}
-	// Explicit cwd resolves relative to active current dir.
-	out3ID, _ := shellRun(t, svc, ioc, map[string]any{"op": "shell-run", "command": "printf cwd", "cwd": "../other"})
-	out3 := waitShellDone(t, svc, out3ID)
-	if out3.Cwd != "other" {
-		t.Fatalf("explicit relative cwd from output view = %q, want other", out3.Cwd)
+	// Commands always use the owning buffer cwd; command cwd overrides are
+	// rejected with no mutation.
+	beforeSeq := svc.seq
+	r = cdReq(t, svc, ioc, map[string]any{"op": "shell-run", "command": "printf cwd", "cwd": "../other"})
+	if r["ok"] != false || r["code"] != "invalid_request" || r["no_mutation"] != true ||
+		svc.seq != beforeSeq {
+		t.Fatalf("shell-run explicit cwd override = %v seq=%d", r, svc.seq)
 	}
 
 	// Markdown current dir is the source parent (relative markdown open

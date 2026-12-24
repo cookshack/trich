@@ -373,6 +373,7 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out.Kind = rec.Surface
 	out.Command = command
 	out.Cwd = cwd
+	rec.currentDir = cwd
 	out.Status = shellStatusRunning
 	out.ExitCode = nil
 	out.Running = true
@@ -391,9 +392,12 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	rec.Title = shellTitleFor(rec.Surface, command)
 
 	root := s.shellRoot()
-	dir := root
-	if cwd != "." && cwd != "" {
-		dir = resolveWorkPath(root, cwd)
+	dir := cwd
+	if dir == "" || dir == "." {
+		dir = root
+	}
+	if !filepath.IsAbs(filepath.FromSlash(dir)) {
+		dir = resolveWorkPath(root, dir)
 	}
 	writer := &shellOutputWriter{
 		svc: s, runID: runID, viewID: rec.ID, remaining: shellMaxOutputBytes,
@@ -536,12 +540,14 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 				timeoutMs = shellDefaultTimeoutMs
 			}
 		}
-		cwd := rec.Output.Cwd
+		cwd := s.viewCurrentDirAttempt(rec)
+		if cwd == "" {
+			cwd = s.selectedShellCwd()
+		}
 		if c, err := normalizeShellCwd(s.shellRoot(), cwd); err == nil {
 			cwd = c
-		} else {
-			cwd = "."
 		}
+		rec.currentDir = cwd
 		rec.Output.Kind = rec.Surface
 		s.prepareShellView(rec, rec.Output.Command, cwd, timeoutMs)
 		s.seq++
@@ -586,15 +592,7 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 			s.respondError(id, baseCode, baseMsg, audit, nil)
 			return
 		}
-		cwd = "."
-		if base != "." {
-			c, cerr := normalizeShellCwd(s.shellRoot(), base)
-			if cerr != nil {
-				s.respondError(id, "invalid_request", cerr.Error(), audit, nil)
-				return
-			}
-			cwd = c
-		}
+		cwd = base
 	} else {
 		var srcRec *serviceViewRec
 		var code, msg string
@@ -623,28 +621,17 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 		return
 	}
 	if v := jsonGet(req, "cwd"); v != nil && v.Kind != JSONNull {
-		if v.Kind != JSONString {
-			s.respondError(id, "invalid_request", "cwd must be a string", audit, nil)
-			return
-		}
-		base, _, baseCode, baseMsg := s.requestCurrentDirBase(req)
-		if baseCode != "" {
-			s.respondError(id, baseCode, baseMsg, audit, nil)
-			return
-		}
-		effectiveCwd := joinCwdAttempt(base, v.Str)
-		c, err := normalizeShellCwd(s.shellRoot(), effectiveCwd)
-		if err != nil {
-			s.respondError(id, "invalid_request", err.Error(), audit, nil)
-			return
-		}
-		cwd = c
+		s.respondError(id, "invalid_request",
+			"shell-run uses the owning buffer's current directory; command cwd overrides are not supported",
+			audit, map[string]any{"no_mutation": true})
+		return
 	}
 	if timeoutMs == 0 {
 		timeoutMs = shellDefaultTimeoutMs
 	}
 
 	rec := s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
+	rec.currentDir = cwd
 	rec.Output = &shellViewState{
 		Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
 	}
