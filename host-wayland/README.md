@@ -4006,7 +4006,10 @@ service pane scroll (`view-scroll`); re-running a built-in command/key/script
 reuses/focuses the singleton (no duplicates) and preserves host content/scroll,
 while bury/switch/tab/split/max/close of other views keeps records alive.
 `Escape`/`C-x k`/script close uses normal `close-buffer` semantics (fresh ID
-on later open); About/Options/Buffers/Man/Describe/Describe Cmd/Messages/VC
+on later open); when the focused built-in is the only view in its area tab and
+other tabs exist, the host first focuses the previous ring view via `bury` so
+closing the record preserves the underlying view/tab instead of dropping the
+tab; About/Options/Buffers/Man/Describe/Describe Cmd/Messages/VC
 select/cursor/line_count use bounded `builtin action:"select"` with selection
 fields redacted from logs. About path links still send `open-dir`/`open-file`
 with `replace:true`; the Dir/file replaces the focused pane while the About

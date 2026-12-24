@@ -174,12 +174,8 @@ describe-command close
 SCRIPT
 run_aat_host metadata "$AAT_DIR/metadata.txt"
 # The metadata host opened/closed the persistent Describe Cmd builtin in the
-# active duplicate tab (normal close-buffer leaves the focused tab empty and
-# drops it); re-add the duplicate tab so the shared layout check below sees
-# the five editable duplicates created by the first host.
-printf '{"op":"raw","request":{"op":"tab","action":"add"}}\n' | \
-  node "$AGENT_CLI" --socket "$AAT_SOCK" --token-file "$AAT_TOKEN" --role edit \
-  --session ses_aat_restore_tab >"$AAT_DIR/restore-tab.out" 2>"$AAT_DIR/restore-tab.err"
+# active duplicate tab; closing returns to the underlying editable view while
+# keeping the five duplicate area tabs created by the first host.
 grep -q '^info host_command_list .* name="add tab" key="C-t" contexts=service description="Add a new tab showing the current buffer" modes=global$' \
   "$AAT_DIR/metadata.out" || {
   echo "test: 106 add tab command metadata missing" >&2
