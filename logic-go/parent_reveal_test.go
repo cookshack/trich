@@ -186,8 +186,8 @@ func TestOpenDirRevealSelectsAndScrolls(t *testing.T) {
 	if vp == nil {
 		t.Fatal("missing pane viewport")
 	}
-	if rec.Dir.Cursor != 80 {
-		t.Fatalf("cursor = %d, want 80 (parent row + f000 last by time-desc)", rec.Dir.Cursor)
+	if rec.Dir.Cursor != 79 {
+		t.Fatalf("cursor = %d, want 79 (f000 last by time-desc with no parent row)", rec.Dir.Cursor)
 	}
 	if vp.FirstLine <= 0 || pane.ScrollY != vp.FirstLine {
 		t.Fatalf("viewport did not follow selection: first_line=%d scroll_y=%d cursor=%d rows=%d",

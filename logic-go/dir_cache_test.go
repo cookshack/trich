@@ -185,7 +185,7 @@ func TestDirCacheReuseAndInvalidation(t *testing.T) {
 	if dirMarksEqual(d.Marks, []string{"a.txt", "c.txt"}) == false {
 		t.Fatalf("watcher refresh lost marks: %+v", d.Marks)
 	}
-	// Parent row state after navigation uses cached derivation correctly.
+	// Sub directory rows are entry-only and never synthesize a parent row.
 	if r := revealReq(t, svc, ioc, `{"v":1,"id":"sub","op":"dir","action":"reveal","path":"sub"}`); r["ok"] != true {
 		t.Fatalf("reveal sub failed: %v", r)
 	}
@@ -193,7 +193,12 @@ func TestDirCacheReuseAndInvalidation(t *testing.T) {
 		t.Fatalf("navigation path mismatch: %q", d.Path)
 	}
 	subRows := dirDisplayRows(d)
-	if len(subRows) == 0 || subRows[0].Kind != "parent" {
-		t.Fatalf("sub dir missing parent row: %+v", subRows)
+	if len(subRows) != 2 || subRows[0].Cells[0].Text == ".." {
+		t.Fatalf("sub dir rows mismatch (want entry-only nested/other): %+v", subRows)
+	}
+	for _, row := range subRows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("sub dir synthesized parent row: %+v", row)
+		}
 	}
 }

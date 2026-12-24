@@ -530,12 +530,7 @@ func TestDirLinkSemanticsErrorsNoMutationAndStale(t *testing.T) {
 	rec := svc.vm.byDirPath["."]
 	for i, e := range displayDirEntries(rec.Dir) {
 		if e.Path == "b.txt" {
-			offset := 0
-			rows := dirDisplayRows(rec.Dir)
-			if len(rows) > 0 && rows[0].Kind == "parent" {
-				offset = 1
-			}
-			r = dirReq("select-b", "select", map[string]any{"index": i + offset})
+			r = dirReq("select-b", "select", map[string]any{"index": i})
 			if r["ok"] != true {
 				t.Fatalf("select b.txt failed: %v", r)
 			}

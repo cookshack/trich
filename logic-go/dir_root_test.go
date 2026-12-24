@@ -101,8 +101,17 @@ func TestRootDirListingCanonicalNavigation(t *testing.T) {
 			}
 		}
 	}
-	if len(dirDisplayRows(rec.Dir)) > 0 && dirDisplayRows(rec.Dir)[0].Kind == "parent" {
-		t.Fatalf("root listing synthesized a parent row: %+v", dirDisplayRows(rec.Dir)[0])
+	for _, row := range dirDisplayRows(rec.Dir) {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("root listing synthesized a parent row: %+v", row)
+		}
+	}
+	if listing.Header == nil || listing.Header.Icon != "dir" ||
+		len(listing.Header.Segments) != 1 ||
+		listing.Header.Segments[0].Label != "/" ||
+		listing.Header.Segments[0].Path != "/" ||
+		listing.Header.Segments[0].Kind != "root" {
+		t.Fatalf("root listing header metadata mismatch: %+v", listing.Header)
 	}
 
 	// Refresh keeps canonical paths and does not invent a workspace parent.
@@ -174,12 +183,8 @@ func TestRootDirListingCanonicalNavigation(t *testing.T) {
 		strings.Contains(listing.Selection.Path, "//") {
 		t.Fatalf("child selection not canonical: %+v", listing.Selection)
 	}
-	if listing.Selection.Kind != "parent" &&
-		strings.HasPrefix(listing.Selection.Path, "/"+entryName+"/") == false {
+	if strings.HasPrefix(listing.Selection.Path, "/"+entryName+"/") == false {
 		t.Fatalf("child selection path not under /%s: %+v", entryName, listing.Selection)
-	}
-	if listing.Selection.Kind == "parent" && listing.Selection.Path != "/" {
-		t.Fatalf("child parent selection path = %q, want /", listing.Selection.Path)
 	}
 	r = revealReq(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"root-back","op":"dir","view":%q,"action":"back"}`, viewID))
 	if r["ok"] != true || r["path"] != "/" {

@@ -2011,6 +2011,14 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 						if tableRows < 1 {
 							tableRows = 1
 						}
+					} else if rec.Kind == viewKindListing && rec.Dir != nil {
+						// Dir buffers pin a one-row Trich-style path header
+						// above the scrolling entry rows; viewport rows are
+						// listing rows only so cursor/scroll bounds stay exact.
+						tableRows = paneRows - 1
+						if tableRows < 1 {
+							tableRows = 1
+						}
 					}
 					maxScroll := lines - tableRows
 					if maxScroll < 0 {

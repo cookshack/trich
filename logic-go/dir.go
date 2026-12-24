@@ -94,10 +94,23 @@ type dirInvalidation struct {
 	Revision int    `json:"revision"`
 }
 
+type dirListingHeaderSegment struct {
+	Label string `json:"label"`
+	Path  string `json:"path"`
+	Kind  string `json:"kind"`
+}
+
+type dirListingHeader struct {
+	Icon     string                      `json:"icon"`
+	Path     string                      `json:"path"`
+	Segments []dirListingHeaderSegment   `json:"segments"`
+}
+
 type dirListingState struct {
 	Kind         string            `json:"kind"`
 	Path         string            `json:"path"`
 	Parent       string            `json:"parent,omitempty"`
+	Header       *dirListingHeader `json:"header,omitempty"`
 	Worktree     string            `json:"worktree"`
 	ShowHidden   bool              `json:"show_hidden"`
 	ShowBackups  bool              `json:"show_backups"`
@@ -243,23 +256,85 @@ func ensureDirCache(d *dirViewState) dirCacheKey {
 	return key
 }
 
-func dirParentOffset(d *dirViewState) int {
-	if d == nil {
-		return 0
-	}
-	parent, hasParent := dirStateParent(d)
-	if hasParent && parent != "" {
-		return 1
-	}
-	return 0
-}
-
 func dirRowCount(d *dirViewState) int {
 	if d == nil {
 		return 0
 	}
 	ensureDirCache(d)
-	return len(d.cachedEntries) + dirParentOffset(d)
+	return len(d.cachedEntries)
+}
+
+// dirListingHeaderForPath builds the Trich-style breadcrumb metadata for a Dir
+// buffer's top chrome header. Segments are entry-only presentation metadata:
+// they are never listing rows and every target is the canonical bounded path
+// sent through normal Dir navigation validation.
+func dirListingHeaderForPath(rel string) *dirListingHeader {
+	const maxSegments = 64
+	header := &dirListingHeader{Icon: "dir", Path: rel, Segments: []dirListingHeaderSegment{}}
+	add := func(label, target, kind string) {
+		if len(header.Segments) >= maxSegments {
+			return
+		}
+		header.Segments = append(header.Segments, dirListingHeaderSegment{
+			Label: label, Path: target, Kind: kind,
+		})
+	}
+	if isSamplesAliasPath(rel) {
+		add(samplesDirAlias, samplesDirAlias, "alias")
+		return header
+	}
+	if isHomeAliasPath(rel) {
+		add(homeDirAlias, homeDirAlias, "alias")
+		rest := strings.TrimPrefix(rel, homeDirAlias)
+		rest = strings.TrimPrefix(rest, "/")
+		if rest != "" && rest != "." {
+			acc := homeDirAlias
+			for _, seg := range strings.Split(rest, "/") {
+				if seg == "" || seg == "." {
+					continue
+				}
+				acc += "/" + seg
+				add(seg, acc, "segment")
+			}
+		}
+		return header
+	}
+	if rel == "" || rel == "." || rel == "/" {
+		target := rel
+		if target == "" {
+			target = "."
+		}
+		add("/", target, "root")
+		return header
+	}
+	if strings.HasPrefix(rel, "/") {
+		add("/", "/", "root")
+		acc := ""
+		for _, seg := range strings.Split(strings.TrimPrefix(rel, "/"), "/") {
+			if seg == "" || seg == "." {
+				continue
+			}
+			acc += "/" + seg
+			add(seg, acc, "segment")
+		}
+		return header
+	}
+	// Workspace-relative paths: the leading slash segment targets the
+	// workspace base ".", followed by each relative path component.
+	add("/", ".", "root")
+	acc := ""
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if acc == "" {
+			acc = seg
+		} else {
+			acc += "/" + seg
+		}
+		add(seg, acc, "segment")
+	}
+	return header
 }
 
 func dirViewTitle(rel string) string {
@@ -451,8 +526,8 @@ func displayDirEntries(d *dirViewState) []dirEntry {
 }
 
 // dirEntryHidden/dirEntryBackup match Electron Bred's Dir filtering: names
-// starting with "." are hidden and names ending with "~" are backups. The ".."
-// parent row is synthesized separately and is never filtered.
+// starting with "." are hidden and names ending with "~" are backups. Listings
+// contain only actual entries (there is no synthetic `..` parent row).
 func dirEntryHidden(name string) bool {
 	return strings.HasPrefix(name, ".")
 }
@@ -534,22 +609,6 @@ func visibleDirMarks(d *dirViewState) []string {
 	return out
 }
 
-func dirParentRow(rowIndex int) viewRowItem {
-	text := "..  parent"
-	return viewRowItem{
-		Row:  rowIndex,
-		ID:   "dir:..",
-		Kind: "parent",
-		Text: text,
-		Cells: []viewCell{
-			{Text: "..", Kind: "name", X: 0, Cols: 2},
-			{Text: "parent", Kind: "kind", X: 4, Cols: 6},
-		},
-		Actions: []map[string]any{{"op": "dir", "action": "up"}},
-		Hit:     &viewHitRegion{X: 0, Y: rowIndex, Cols: len(text), Rows: 1},
-	}
-}
-
 func dirEntryRow(e dirEntry, rowIndex int) viewRowItem {
 	sizeStr := ""
 	if e.Kind != "dir" {
@@ -591,15 +650,10 @@ func dirBuildRowAt(d *dirViewState, rowIndex int) (viewRowItem, bool) {
 		return viewRowItem{}, false
 	}
 	ensureDirCache(d)
-	offset := dirParentOffset(d)
-	if offset == 1 && rowIndex == 0 {
-		return dirParentRow(0), true
-	}
-	idx := rowIndex - offset
-	if idx < 0 || idx >= len(d.cachedEntries) {
+	if rowIndex < 0 || rowIndex >= len(d.cachedEntries) {
 		return viewRowItem{}, false
 	}
-	return dirEntryRow(d.cachedEntries[idx], rowIndex), true
+	return dirEntryRow(d.cachedEntries[rowIndex], rowIndex), true
 }
 
 func dirDisplayRows(d *dirViewState) []viewRowItem {
@@ -610,14 +664,9 @@ func dirDisplayRows(d *dirViewState) []viewRowItem {
 	if d.rowsKeyValid && d.rowsKey == key {
 		return d.cachedRows
 	}
-	offset := dirParentOffset(d)
-	n := len(d.cachedEntries) + offset
-	rows := make([]viewRowItem, 0, n)
-	if offset == 1 {
-		rows = append(rows, dirParentRow(0))
-	}
+	rows := make([]viewRowItem, 0, len(d.cachedEntries))
 	for i, e := range d.cachedEntries {
-		rows = append(rows, dirEntryRow(e, i+offset))
+		rows = append(rows, dirEntryRow(e, i))
 	}
 	d.cachedRows = rows
 	d.rowsKey = key
@@ -644,16 +693,15 @@ func dirWindowRows(d *dirViewState, start, end int) []viewRowItem {
 	return rows
 }
 
-// dirEntryRangeForRows maps a row window [startRow, endRow) (rows include the
-// synthesized parent row) to the aligned entry index range.
+// dirEntryRangeForRows maps a row window [startRow, endRow) to the aligned
+// entry index range. Dir rows are entry-only (the path header is chrome).
 func dirEntryRangeForRows(d *dirViewState, startRow, endRow int) (int, int) {
 	if d == nil {
 		return 0, 0
 	}
 	entries := displayDirEntries(d)
-	offset := dirParentOffset(d)
-	start := startRow - offset
-	end := endRow - offset
+	start := startRow
+	end := endRow
 	if start < 0 {
 		start = 0
 	}
@@ -688,7 +736,7 @@ func buildDirListing(d *dirViewState, windowed bool, windowEntries []dirEntry, e
 	if entries == nil {
 		entries = []dirEntry{}
 	}
-	rowCount := len(entries) + dirParentOffset(d)
+	rowCount := len(entries)
 	cursor := d.Cursor
 	if cursor < 0 {
 		cursor = 0
@@ -712,6 +760,7 @@ func buildDirListing(d *dirViewState, windowed bool, windowEntries []dirEntry, e
 		Kind:        "dir",
 		Path:        d.Path,
 		Parent:      parentPath,
+		Header:      dirListingHeaderForPath(d.Path),
 		Worktree:    "workspace-0",
 		ShowHidden:  d.ShowHidden,
 		ShowBackups: d.ShowBackups,
@@ -746,29 +795,13 @@ func buildDirListing(d *dirViewState, windowed bool, windowEntries []dirEntry, e
 		listing.EntryLinks = d.entryLinkCount
 	}
 	if rowCount > 0 && cursor >= 0 && cursor < rowCount {
-		offset := dirParentOffset(d)
-		sel := &dirSelectionInfo{Row: cursor}
-		if cursor < offset {
-			sel.ID = "dir:.."
-			sel.Kind = "parent"
-			sel.Path = listing.Parent
-			if windowed {
-				sel.Name = ".."
-			}
-		} else {
-			idx := cursor - offset
-			if idx >= 0 && idx < len(entries) {
-				e := entries[idx]
-				sel.ID = "dir:" + e.Name
-				sel.Kind = e.Kind
-				sel.Path = d.Path
-				if e.Kind == "dir" || e.Kind == "file" {
-					sel.Path = e.Path
-				}
-				if windowed {
-					sel.Name = e.Name
-				}
-			}
+		e := entries[cursor]
+		sel := &dirSelectionInfo{Row: cursor, ID: "dir:" + e.Name, Kind: e.Kind, Path: d.Path}
+		if e.Kind == "dir" || e.Kind == "file" {
+			sel.Path = e.Path
+		}
+		if windowed {
+			sel.Name = e.Name
 		}
 		listing.Selection = sel
 	}
@@ -857,6 +890,9 @@ func (s *contextService) dirNavigatePrepare(d *dirViewState, newPath string) (st
 		return "", fmt.Errorf("not a listing view")
 	}
 	if isSamplesAliasPath(d.Path) {
+		if newPath == d.Path {
+			return d.Path, nil
+		}
 		return "", newDirOpErr("invalid_path", "samples directory is read-only")
 	}
 	if isHomeAliasPath(d.Path) || isHomeAliasPath(newPath) {
@@ -1006,16 +1042,11 @@ func dirSelectedIdentity(d *dirViewState) (string, string) {
 	if i >= rowCount {
 		i = rowCount - 1
 	}
-	offset := dirParentOffset(d)
-	if i < offset {
-		return "dir:..", ""
-	}
-	idx := i - offset
 	entries := displayDirEntries(d)
-	if idx < 0 || idx >= len(entries) {
+	if i < 0 || i >= len(entries) {
 		return "", ""
 	}
-	e := entries[idx]
+	e := entries[i]
 	return "dir:" + e.Name, e.Path
 }
 
@@ -1023,12 +1054,7 @@ func dirRestoreSelection(d *dirViewState, selID, selPath string) {
 	if d == nil {
 		return
 	}
-	if selID == "dir:.." {
-		if row, ok := dirBuildRowAt(d, 0); ok && row.Kind == "parent" {
-			d.Cursor = 0
-			return
-		}
-	}
+	_ = selID
 	if selPath != "" && selectDirEntryByPath(d, selPath) {
 		return
 	}
@@ -1229,10 +1255,9 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 				WorktreeID: "workspace-0",
 			}
 			s.dirUpdateParent(rec.Dir)
-			// A new Dir buffer selects the first real entity, not the synthetic
-			// parent row when the listing has one (clamp keeps an empty listing's
-			// only parent row selectable).
-			rec.Dir.Cursor = dirParentOffset(rec.Dir)
+			// A new Dir buffer selects the first real entry row (0); an empty
+			// listing clamps to 0 with no synthetic parent row.
+			rec.Dir.Cursor = 0
 			clampDirCursor(rec.Dir)
 			s.vm.byDirPath[norm] = rec
 			s.dirWatchBaseline(rec)
@@ -1546,10 +1571,7 @@ func (s *contextService) dirSelectedEntryPath(d *dirViewState) (string, error) {
 	if dirRowCount(d) == 0 {
 		return "", newDirOpErr("not_found", "no selected directory entry")
 	}
-	id, entryPath := dirSelectedIdentity(d)
-	if id == "dir:.." {
-		return "", newDirOpErr("invalid_path", "parent row is not a file entry")
-	}
+	_, entryPath := dirSelectedIdentity(d)
 	if entryPath == "" {
 		return "", newDirOpErr("not_found", "selected entry not found")
 	}
@@ -1573,7 +1595,7 @@ func clampDirCursor(d *dirViewState) {
 func selectDirEntryByPath(d *dirViewState, target string) bool {
 	ensureDirCache(d)
 	if idx, ok := d.entryIndexByPath[target]; ok {
-		d.Cursor = idx + dirParentOffset(d)
+		d.Cursor = idx
 		clampDirCursor(d)
 		return true
 	}
@@ -2673,11 +2695,7 @@ func (s *contextService) dirOpRevealMaybeAsync(rec *serviceViewRec, req *JsonVal
 	}
 	finishSelection := func() {
 		if isDir {
-			if row, ok := dirBuildRowAt(d, 0); ok && row.Kind == "parent" {
-				d.Cursor = 0
-			} else {
-				clampDirCursor(d)
-			}
+			clampDirCursor(d)
 		} else {
 			selectDirEntryByPath(d, selectPath)
 		}
@@ -2922,6 +2940,28 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 			finish()
 		})
 		return
+	case "navigate":
+		pathArg, perr := dirReqOptString(req, "path")
+		if perr != nil {
+			s.respondError(id, "invalid_request", perr.Error(), audit, nil)
+			return
+		}
+		if pathArg == nil || *pathArg == "" {
+			s.respondError(id, "invalid_request", "dir navigate needs path", audit, nil)
+			return
+		}
+		norm, nerr := s.dirNavigatePrepare(d, *pathArg)
+		if nerr != nil {
+			errMsg = nerr.Error()
+			break
+		}
+		s.deferDirNavigate(rec, norm, true, func(err error) {
+			if err != nil {
+				errMsg = err.Error()
+			}
+			finish()
+		})
+		return
 	case "up":
 		parent, hasParent := s.dirParentTarget(d)
 		if hasParent == false && (d.Path == "." || d.Path == "") {
@@ -3083,13 +3123,7 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 			break
 		}
 		targetPath := ""
-		if row.Kind == "parent" {
-			parent, hasParent := s.dirParentTarget(d)
-			if hasParent == false {
-				parent = "."
-			}
-			targetPath = parent
-		} else if row.Kind == "dir" {
+		if row.Kind == "dir" {
 			// row text first cell is the entry name
 			name := row.Cells[0].Text
 			targetPath = dirChildPath(d.Path, name)
@@ -3115,18 +3149,9 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 			errMsg = "no selected directory entry"
 			break
 		}
-		if row.Kind == "parent" || row.Kind == "dir" {
-			targetPath := ""
-			if row.Kind == "parent" {
-				parent, hasParent := s.dirParentTarget(d)
-				if hasParent == false {
-					parent = "."
-				}
-				targetPath = parent
-			} else {
-				name := row.Cells[0].Text
-				targetPath = dirChildPath(d.Path, name)
-			}
+		if row.Kind == "dir" {
+			name := row.Cells[0].Text
+			targetPath := dirChildPath(d.Path, name)
 			norm, nerr := s.dirNavigatePrepare(d, targetPath)
 			if nerr != nil {
 				errMsg = nerr.Error()
@@ -3239,7 +3264,7 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 		return
 	default:
 		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown dir action: %s (supported: refresh, up, back, move, select, enter, open, filter, sort, create, mkdir, rename, delete, copy, mark, clear-marks, delete-marks, copy-marks, chmod, touch, link, reveal, show-hidden, show-backups)", TruncBytes(action, 60)),
+			fmt.Sprintf("unknown dir action: %s (supported: refresh, up, back, navigate, move, select, enter, open, filter, sort, create, mkdir, rename, delete, copy, mark, clear-marks, delete-marks, copy-marks, chmod, touch, link, reveal, show-hidden, show-backups)", TruncBytes(action, 60)),
 			audit, nil)
 		return
 	}

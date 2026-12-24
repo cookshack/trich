@@ -378,8 +378,10 @@ func TestRestoreProfileDirPathsWithinRoots(t *testing.T) {
 		t.Fatalf("restored profile listing mismatch: rec=%+v", rec)
 	}
 	rows, _ := buildDirSurface(rec.Dir)
-	if len(rows) == 0 || rows[0].Kind != "parent" {
-		t.Fatalf("restored profile listing missing parent row: %+v", rows)
+	for _, row := range rows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("restored profile listing synthesized parent row: %+v", rows)
+		}
 	}
 	// Traversal outside configured roots is dropped/skipped on load, never
 	// accepted or followed.

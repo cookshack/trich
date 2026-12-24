@@ -294,15 +294,15 @@ func TestDirVisibilityDefaultsTogglesSortFilterAndRows(t *testing.T) {
 			t.Fatalf("name-asc visible ordering = %s, want %s", visListingNames(listing), want)
 		}
 	}
-	// Parent row and selection safety under visibility toggles.
+	// Listings are entry-only: no synthetic parent row under visibility toggles.
 	r = visReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "sub"})
 	if r["ok"] != true {
 		t.Fatalf("open-dir sub failed: %v", r)
 	}
 	subID, _ := r["view_id"].(string)
 	rows := visRowNames(r, subID)
-	if len(rows) != 2 || rows[0] != ".." || rows[1] != "child.txt" {
-		t.Fatalf("sub default rows with parent mismatch: %v", rows)
+	if len(rows) == 0 || rows[0] == ".." {
+		t.Fatalf("sub default rows should contain no parent row: %v", rows)
 	}
 	for _, req := range []map[string]any{
 		{"op": "dir", "view": subID, "action": "show-hidden"},
@@ -313,8 +313,10 @@ func TestDirVisibilityDefaultsTogglesSortFilterAndRows(t *testing.T) {
 			t.Fatalf("sub toggle failed: %v", r)
 		}
 		rows = visRowNames(r, subID)
-		if len(rows) == 0 || rows[0] != ".." {
-			t.Fatalf("parent row affected by visibility toggle: %v", rows)
+		for _, name := range rows {
+			if name == ".." {
+				t.Fatalf("parent row appeared after visibility toggle: %v", rows)
+			}
 		}
 	}
 	// Select a hidden row, then hide hidden: cursor clamps and selection never

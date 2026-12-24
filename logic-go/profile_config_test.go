@@ -233,8 +233,10 @@ func TestDirUpClimbsToPlaceRootAndStops(t *testing.T) {
 		t.Fatal("missing listing")
 	}
 	rows, listing := buildDirSurface(rec.Dir)
-	if len(rows) == 0 || rows[0].Kind != "parent" {
-		t.Fatalf("listing above work missing parent row: %+v", rows)
+	for _, row := range rows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("listing above work synthesized parent row: %+v", rows)
+		}
 	}
 	if listing.Path != ".." {
 		t.Fatalf("listing path = %q, want ..", listing.Path)
@@ -255,17 +257,18 @@ func TestDirUpClimbsToPlaceRootAndStops(t *testing.T) {
 	view2, _ := r["view_id"].(string)
 	rec = svc2.vm.byID[view2]
 	rows, _ = buildDirSurface(rec.Dir)
-	if len(rows) == 0 || rows[0].Kind != "parent" {
-		t.Fatalf("work listing missing parent row when profile roots active: %+v", rows)
+	if len(rows) == 0 {
+		t.Fatalf("work listing unexpectedly empty under profile roots: %+v", rows)
 	}
-	// Parent-row navigation uses the same up target and escapes the old root.
-	r = profileReq(t, svc2, ioc2, fmt.Sprintf(`{"v":1,"id":"sel","op":"dir","view":%q,"action":"select","index":0}`, view2))
-	if r["ok"] != true {
-		t.Fatalf("select parent row failed: %v", r)
+	for _, row := range rows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("work listing synthesized parent row when profile roots active: %+v", rows)
+		}
 	}
-	r = profileReq(t, svc2, ioc2, fmt.Sprintf(`{"v":1,"id":"enter-parent","op":"dir","view":%q,"action":"enter"}`, view2))
+	// Up navigation uses the parent target and escapes the old root.
+	r = profileDirAction(t, svc2, ioc2, "up-from-work", view2, "up")
 	if r["ok"] != true || r["path"] != ".." {
-		t.Fatalf("parent-row enter failed: %v", r)
+		t.Fatalf("up from work under profile roots failed: %v", r)
 	}
 	r = profileDirAction(t, svc2, ioc2, "up-stop", view2, "up")
 	if r["ok"] != true || r["path"] != "../.." {
@@ -294,8 +297,10 @@ func TestDirFallbackWithoutProfileConfig(t *testing.T) {
 	viewID, _ := r["view_id"].(string)
 	rec := svc.vm.byID[viewID]
 	rows, _ := buildDirSurface(rec.Dir)
-	if len(rows) > 0 && rows[0].Kind == "parent" {
-		t.Fatalf("root listing without config has parent row: %+v", rows)
+	for _, row := range rows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("root listing without config synthesized parent row: %+v", rows)
+		}
 	}
 	r = profileDirAction(t, svc, ioc, "up", viewID, "up")
 	if r["ok"] != true || r["path"] != ".." {
@@ -370,7 +375,7 @@ func TestDirProfileRootConfinementAndSymlinkEscapes(t *testing.T) {
 	rows, _ := buildDirSurface(rec.Dir)
 	escapeIndex := -1
 	for _, row := range rows {
-		if row.Kind != "parent" && len(row.Cells) > 0 && row.Cells[0].Text == "escape" {
+		if len(row.Cells) > 0 && row.Cells[0].Text == "escape" {
 			escapeIndex = row.Row
 			break
 		}
@@ -439,8 +444,10 @@ func TestDirProfileMissingOrUnrelatedRootFallback(t *testing.T) {
 	viewID, _ := r["view_id"].(string)
 	rec := svc.vm.byID[viewID]
 	rows, _ := buildDirSurface(rec.Dir)
-	if len(rows) == 0 || rows[0].Kind != "parent" {
-		t.Fatalf("profile listing should expose parent row: %+v", rows)
+	for _, row := range rows {
+		if row.Kind == "parent" || row.ID == "dir:.." {
+			t.Fatalf("profile listing synthesized parent row: %+v", rows)
+		}
 	}
 	r = profileDirAction(t, svc, ioc, "up", viewID, "up")
 	if r["ok"] != true || r["path"] != ".." {

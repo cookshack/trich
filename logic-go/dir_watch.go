@@ -929,19 +929,13 @@ func (s *contextService) applyDirWatchEntries(rec *serviceViewRec, entries []dir
 	if d == nil || isHomeAliasPath(d.Path) {
 		return
 	}
-	selID, selPath := dirSelectedIdentity(d)
+	_, selPath := dirSelectedIdentity(d)
 	d.Entries = entries
 	d.contentGen++
 	s.dirWatchPruneMarks(d)
 	d.Revision++
 	d.invalidMode = "watch"
 	rec.Title = dirViewTitle(d.Path)
-	if selID == "dir:.." {
-		if row, ok := dirBuildRowAt(d, 0); ok && row.Kind == "parent" {
-			d.Cursor = 0
-			return
-		}
-	}
 	if selPath != "" {
 		if selectDirEntryByPath(d, selPath) {
 			return
