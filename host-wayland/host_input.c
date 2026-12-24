@@ -5984,6 +5984,8 @@ static int host_area_tab_bar_click(Host *h, const ServiceView *v,
                  esc, tab);
       }
       host_send_window_request(h, "tab", fields);
+      host_log_tab_bar(service_client_last_ok(h->svc) ? "ok" : "error",
+                       "close", service_client_view(h->svc));
       return 1;
     }
     if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
@@ -6000,6 +6002,8 @@ static int host_area_tab_bar_click(Host *h, const ServiceView *v,
                esc, tab);
     }
     host_send_window_request(h, "tab", fields);
+    host_log_tab_bar(service_client_last_ok(h->svc) ? "ok" : "error",
+                     "select", service_client_view(h->svc));
   }
   return 1;
 }

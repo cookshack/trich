@@ -478,19 +478,26 @@ canonical relative-path fixtures stay unchanged.
   `m4/README.md`.
 - `view_ops.go` — M3-T6 semantic op handlers (`open-file`, `focus` including
   explicit `pane` + view targeting, `tab` area/window operations
-  add/select/next/prev/close with cloned per-tab layouts, `tab_id`/`tab_index`
-  and Trich `Tab.close` last-tab-of-area structured no-op `reason:"last_tab"`
-  with no mutation/seq/publish; `tab_close_test.go`/`add_tab_test.go` cover
-  sole/area tabs), view-scroll targeting the pane showing the view across area
+  add/select/next/prev/close with cloned per-tab layouts, `tab_id`/`tab_index`;
+  closing the last/only area tab succeeds (`changed:true`, seq bump/publish)
+  and returns the blank 0-tab area layout with fresh blank pane/focus/ring
+  cleanup while live view records stay reopenable; `tab add` on a 0-tab area
+  creates a fresh `*scratch*` tab/view/buffer with fresh IDs so the bar
+  reappears; 0-tab select/next/prev/close stay structured no-ops/errors with no
+  mutation; `tab_close_test.go`/`add_tab_test.go` cover sole/last/split/0-tab
+  add/reopen/restore), view-scroll targeting the pane showing the view across area
   tabs, `history` per pane,
   `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
   its views, or a Dir listing view and its path/watch indexes, plus pane
-  layouts/history, area-tab placement, focus and MRU ring entries with deterministic
-  live/boot-scratch fallback, structured `unsupported_view_kind` no-op for
-  Code/output/special views and `view_not_found`/`conflict` no-mutation errors;
-  `close_buffer_test.go` covers inactive/multi-view/split/last-buffer and
-  Dir/last-Dir fallback, other-buffer preservation, restore validation, errors,
-  non-editable and read-only safety), `pane`, `history`, `view-scroll`, Code prompt/steer/
+  layouts/history, area-tab placement, focus and MRU ring entries; other live
+  views get deterministic ring/stable fallback, while closing the last
+  buffer/view with no live views leaves the blank hidden-bar 0-tab area with no
+  synthetic scratch tab/buffer and no stale refs; structured
+  `unsupported_view_kind` no-op for Code/output/special views and
+  `view_not_found`/`conflict` no-mutation errors; `close_buffer_test.go` covers
+  inactive/multi-view/split/last-buffer and Dir/last-Dir 0-tab behavior,
+  other-buffer preservation, restore round-trip, errors, non-editable and
+  read-only safety), `pane`, `history`, `view-scroll`, Code prompt/steer/
   interrupt/permission/question adapter forwarding) and non-editable
   `read_only_view` guards.
 - `warm.go` — M3-T4 warm start: build/version key (`BuildKey`, injected by
@@ -1111,11 +1118,13 @@ and compares:
   gates, canonical contract validation, and restore/reattach timing medians.
 - Go unit tests `split_parity_test.go`: duplicate-view scroll/focus/tab/
   history/pane-close/surface-publication targeting and restore round-trip.
-- Go unit tests `add_tab_test.go`/`area_tabs_test.go`: area tab
-  add/select/next/prev/close, cloned independent tab layouts, split in active
-  tab, pane max, 0-tab/empty errors, stale `base_seq` and read-only no-mutation,
-  new area-tab restore round-trip, and deterministic migration of legacy v1
-  single-pane/split per-pane-tab layouts.
+- Go unit tests `add_tab_test.go`/`area_tabs_test.go`/`tab_close_test.go`:
+  area tab add/select/next/prev/close, cloned independent tab layouts, split in
+  active tab, pane max, last-tab close to hidden-bar 0-tab blank layout + split
+  last close, 0-tab add/reopen/structured no-ops, stale `base_seq` and read-only
+  no-mutation, 0-tab + multi-tab restore round-trip (canonical blank 0-tab
+  layout round-trips with no synthetic fallback; tab add restores the bar), and
+  deterministic migration of legacy v1 single-pane/split per-pane-tab layouts.
 - `duplicate-view-check.mjs` focused duplicate-view matrix over split panes:
   focus, tab select/next/prev/close, per-pane history, view-scroll, pane
   close/max collapse/focus with no view/buffer loss, attention focus, and

@@ -2542,6 +2542,8 @@ int display_width_segment(const char *s, size_t len, int *out_adjust);
 int host_tab_title_is_dir(const char *title);
 int host_tab_title_cells(const char *title);
 int host_area_tab_bar_visible(const ServiceView *v);
+void host_log_tab_bar(const char *event, const char *action,
+                      const ServiceView *v);
 int host_tab_entry_cells(const ServiceView *v, int t);
 int host_area_tab_view_count(const ServiceView *v, const char *view_id);
 int host_area_tab_start_cells(const ServiceView *v, int t);

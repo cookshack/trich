@@ -12,7 +12,7 @@ set -eu
 #     windowed) without redundant host view-scroll;
 #  5) close tab command closes only the tab; C-x k is close buffer (covered in
 #     the close-buffer section), C-x C-p prev/next-tab command, A-1..A-9 select tabs,
-#     command table entries, empty/last-tab close safety, modified close safety.
+#     command table entries, empty+last-tab 0-tab close/bar safety, modified close safety.
 FB_DIR="$TMP/hostfb"
 FB_RUNTIME="$FB_DIR/runtime"
 FB_WORK="$FB_DIR/work"
@@ -463,7 +463,7 @@ check_ppm_ink "$FB_DIR/follow-legacy.ppm" 800 400 100
 check_ppm_ink "$FB_DIR/follow-windowed.ppm" 800 400 100
 echo "test: PASS host feedback parent reveal + Dir scroll follow legacy/windowed"
 
-# ---- 4. Tab keymap/commands/empty-close/last-tab close safety (legacy +
+# ---- 4. Tab keymap/commands/empty-close/last-tab 0-tab/bar safety (legacy +
 # windowed) on a fresh empty-fixture service.
 FBT_DIR="$FB_DIR/tabs"
 FBT_RUNTIME="$FBT_DIR/runtime"
@@ -572,7 +572,7 @@ FBT_PID=""
   exit 1
 }
 # Fresh service for windowed-view + pointer tab-strip scripts (the legacy
-# service already exercised last-tab refusal and left a split layout).
+# service already exercised last-tab close to 0-tab hidden-bar state).
 FBT2_RUNTIME="$FBT_DIR/runtime2"
 FBT2_SOCK="$FBT2_RUNTIME/context.sock"
 FBT2_TOKEN="$FBT2_RUNTIME/token"
@@ -908,7 +908,7 @@ for fb_f in "$FB_DIR"/*.out "$FB_DIR"/*.err "$FBT_DIR"/*.out \
     exit 1
   fi
 done
-echo "test: PASS host feedback tab keymap/commands/empty+last-tab+split+modified close legacy/windowed"
+echo "test: PASS host feedback tab keymap/commands/empty+last-tab 0-tab/bar+split+modified close legacy/windowed"
 
 # FB service cleanup/token non-leak.
 kill -0 "$FB_PID" 2>/dev/null || {

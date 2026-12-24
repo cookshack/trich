@@ -470,15 +470,23 @@ async function testEditableFocusTabTargeting(root) {
     assertAllViewsPresent(r.view, [ aID, bID ], [ 'alpha.txt', 'beta.txt' ],
       'tab close active')
 
-    // Last remaining functional area tab (after selecting one pane layout) is
-    // refused when closing the sole tab; split layout stays intact.
-    const seqBeforeLast = svc.seq
-    const lastErr = await svc.request('tab', { action: 'close' })
-
-    check(lastErr.ok === true && lastErr.changed === false &&
-      lastErr.reason === 'last_tab' && lastErr.no_mutation === true &&
-      lastErr.seq === seqBeforeLast && lastErr.tabs === 1,
-      'close last area tab response mismatch: ' + JSON.stringify(lastErr).slice(0, 300))
+    // Last remaining functional area tab closes successfully: area reaches
+    // 0 tabs with absent active tab/index and blank pane layout, while live
+    // view records/buffers survive for reopen.
+    const lastClose = await op(svc, 'tab', { action: 'close' })
+    check(lastClose.ok === true && lastClose.changed === true &&
+      lastClose.tabs === 0 && lastClose.active_tab_index === -1 &&
+      lastClose.closed_tab_id && lastClose.focus === '' &&
+      (lastClose.view.layout.tabs || []).length === 0 &&
+      lastClose.view.layout.active_tab === undefined &&
+      lastClose.view.layout.active_tab_index === undefined &&
+      lastClose.view.layout.root.kind === 'pane' &&
+      !lastClose.view.layout.root.view &&
+      lastClose.view.layout.root.id !== splitPaneID,
+      'close last area tab 0-tab response mismatch: ' +
+      JSON.stringify(lastClose).slice(0, 400))
+    assertAllViewsPresent(lastClose.view, [ aID, bID ],
+      [ 'alpha.txt', 'beta.txt' ], 'close last tab')
     console.log('duplicate-view-check: PASS focus/tab select-next-prev-close targeting')
   }
   finally {

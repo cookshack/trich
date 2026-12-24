@@ -5170,8 +5170,8 @@ static void host_tab_ok_log(const char *action, const char *pane,
 }
 
 
-static void host_tab_bar_log(const char *event, const char *action,
-                             const ServiceView *v) {
+void host_log_tab_bar(const char *event, const char *action,
+                      const ServiceView *v) {
   printf("info host_tab_bar event=%s action=%s visible=%d tabs=%d "
          "active_tab_index=%d panes=%d\n",
          event ? event : "", action ? action : "",
@@ -5209,7 +5209,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
   p = service_active_pane(v);
   if (!v) {
     host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
-    host_tab_bar_log("no_tab", action, v);
+    host_log_tab_bar("no_tab", action, v);
     return HOST_TAB_NOOP;
   }
   active_view = host_tab_active_view(v);
@@ -5234,12 +5234,12 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     np = service_active_pane(nv);
     host_tab_ok_log("add", np && np->id ? np->id : pane_id,
                     host_tab_active_view(nv), 0, 0);
-    host_tab_bar_log("ok", "add", nv);
+    host_log_tab_bar("ok", "add", nv);
     return HOST_TAB_OK;
   }
   if (v->n_tabs <= 0) {
     host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
-    host_tab_bar_log("no_tab", action, v);
+    host_log_tab_bar("no_tab", action, v);
     return HOST_TAB_NOOP;
   }
   if (strcmp(action, "close") == 0) {
@@ -5289,7 +5289,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
 
       host_tab_ok_log("close", np && np->id ? np->id : "",
                       host_tab_active_view(nv), 0, 0);
-      host_tab_bar_log("ok", "close", nv);
+      host_log_tab_bar("ok", "close", nv);
     }
     return HOST_TAB_OK;
   }
@@ -5309,7 +5309,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     np = service_active_pane(nv);
     host_tab_ok_log(action, np && np->id ? np->id : pane_id,
                     host_tab_active_view(nv), 0, 0);
-    host_tab_bar_log("ok", action, nv);
+    host_log_tab_bar("ok", action, nv);
     return HOST_TAB_OK;
   }
   if (strcmp(action, "switch") == 0) {
@@ -5356,7 +5356,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
       return HOST_TAB_FAILED;
     }
     host_tab_ok_log("switch", pane_id, target_buf, index, 1);
-    host_tab_bar_log("ok", "switch", service_client_view(h->svc));
+    host_log_tab_bar("ok", "switch", service_client_view(h->svc));
     return HOST_TAB_OK;
   }
   return HOST_TAB_FAILED;
@@ -5805,7 +5805,7 @@ static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
     return HOST_CMD_OK;
   }
   if (host_close_buffer_send(h, e->id, safe, source, "direct", "none")) {
-    host_tab_bar_log("ok", "close-buffer", service_client_view(h->svc));
+    host_log_tab_bar("ok", "close-buffer", service_client_view(h->svc));
     return HOST_CMD_OK;
   }
   return HOST_CMD_FAILED;

@@ -212,12 +212,13 @@ no new dependencies.
   say/yell/messages and direct-code feedback coverage (bounded redacting
   message log, pane-local Messages special view split/bury/scrolling/global
   keys/timeout, hot/quiet/cleared status PPM, direct `code` focus/create and
-  `code_unavailable` failure yell/no-blank, last-tab close refusal legacy and
-  windowed), plus close-buffer parity coverage (`C-x k`/`close buffer` removes
-  the buffer and all views, close-tab still closes only a tab, dirty
-  `y`/`n`/Esc/save-failure/read-only discard prompt evidence, scratch direct
-  close, split/multi-view fallback, key metadata/describe-key/A-x, PPM and
-  token non-leak), plus external file-change guard coverage (`--file-watch-
+  `code_unavailable` failure yell/no-blank, last-tab close to hidden-bar 0-tab
+  state legacy and windowed), plus close-buffer parity coverage (`C-x k`/
+  `close buffer` removes the buffer and all views, close-tab still closes only
+  a tab, dirty `y`/`n`/Esc/save-failure/read-only discard prompt evidence,
+  last-buffer/scratch close to 0-tab hidden-bar state, split/multi-view
+  fallback, key metadata/describe-key/A-x, PPM and token non-leak), plus
+  external file-change guard coverage (`--file-watch-
   interval` watcher flag + additive `modified_on_disk` logs, focused status
   `[modified on disk]` + PPM difference, `C-x C-s` inline `File has changed on
   disk. Overwrite?` prompt y/Enter overwrite vs n/Esc/C-g cancel with no
@@ -919,11 +920,13 @@ M3-T6 rendering and routing:
   into `ServiceSplit` records (`path`/`orientation`/rect/`divider`/`ratio`)
   and used for divider rendering and pointer hit-testing. Status line reports
   active surface kind/session/status or Dir path/entries/cursor.
-- Pointer clicks hit-test the area tab bar first when visible on content row 0:
-  clicking a non-active tab selects it by `tab_id` (or view+`tab_index`
+- Pointer clicks hit-test the area tab bar first only when visible on content
+  row 0: clicking a non-active tab selects it by `tab_id` (or view+`tab_index`
   fallback), clicking an active tab's close bracket sends `tab action:"close"`
-  (last-tab click is a safe no-op), and empty bar space is consumed without a
-  request. Clicks then hit-test pane rects, focus a non-active pane, and send
+  (including the last open tab, which removes it and hides the bar), and empty
+  bar space is consumed without a request. With 0 tabs the hidden bar consumes
+  no hit-testing (no stale tab clicks; row 0 clicks reach the pane content
+  directly). Clicks then hit-test pane rects, focus a non-active pane, and send
   `set-point` only for editable surfaces. Dir panes
   handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
   PageDown send `view-scroll` for layout panes (Dir page keys move the point).
@@ -4463,11 +4466,23 @@ attention paths, and apply paths surface through Yell using the new borrowed
 `code` create/focus yells the sanitized error code/message and leaves the
 existing pane/view intact (no blank buffer).
 
-Last-tab close safety matches Electron Bred `Tab.close`: the host precheck and
-the Go service both refuse closing an area's only/last tab as a structured
-no-op with no mutation, focus/view change, or `seq` bump/publication
-(`host_tab_action action=close ok=0 reason=last_tab no_mutation=1`; service
-response `reason:"last_tab"`), never leaving a blank pane.
+Closing the last open tab hides the tab bar: the host precheck and the Go
+service both allow closing an area's only/last tab (`host_tab_action action=close
+ok=1 ... no_mutation=0`; service `ok:true, changed:true` with normal seq
+bump/publication). After that close the area has 0 tabs, the service VM sits
+in the blank 0-tab layout (absent active tab/index, fresh blank pane at `y:0`,
+empty focus, views live for reopen and pruned from the MRU ring), and the host
+hides the area tab bar completely with no reserved row: panes/content start at
+content row 0, `host_area_tab_bar_visible(v)` is false (`v->n_tabs == 0`), tab
+hit-testing consumes nothing, stale tab-coordinate clicks reach the blank pane
+without a tab request, and status/prompt/overlay/assist geometry, dirty
+visual hashes and partial redraws follow the hidden-bar layout. The bar stays
+hidden across unrelated redraw/focus/status/scroll/no-op actions and reappears
+only when a tab opens (`tab add`/`C-t`, open-file/Dir, or restored >=1 tabs),
+exactly as the one-tab-bar geometry before. `info host_tab_bar event=...
+action=... visible=... tabs=... active_tab_index=... panes=...` records tab-bar
+visibility on tab/close-buffer actions (and `service_pane` logs show pane
+`y:0`/larger rows for 0 tabs vs `y:1` for 1+ tabs).
 
 Tabs belong to the area/window: the service emits one ordered `layout.tabs`
 list with `active_tab`/`active_tab_index`, and the host renders one area tab
@@ -4475,30 +4490,40 @@ bar at the top of the content area (hidden at 0 tabs, with pane rects shifting
 up when hidden). Add tab matches Electron Bred `C-t` / `Cmd.add('add tab')`:
 `tab action:"add"` clones the active area tab's complete layout/focus/views
 into a new area tab with fresh tab/pane IDs, appends it and activates it
-(repeated adds append deterministically; an empty 0-tab area is a structured
-`event_failed` no-op with `no_mutation:true`, no seq bump or publication). The
-clone keeps one shared service view/buffer per view (editable
-text/undo/modified and Code/Dir view identity are shared), keeps the MRU ring
-deduplicated, and never mutates the source or other area-tab layouts.
-`tab select` switches by `tab_id`, 0-based `tab_index`, or view target;
-`next`/`prev` cycle area tabs with wrap-around; `close` removes the area tab
-(above last-tab refusal), leaves view records live for reopen, and activates
-the deterministic neighbor. Host tab-bar clicks, `A-1..A-9` and `close tab`
-send area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
+(repeated adds append deterministically); on a 0-tab area it creates a fresh
+`*scratch*` editable tab/view/buffer with fresh IDs, active/focused and normal
+seq/publication so the tab bar/correct click geometry return. The clone keeps
+one shared service view/buffer per view (editable text/undo/modified and
+Code/Dir view identity are shared), keeps the MRU ring deduplicated, and never
+mutates the source or other area-tab layouts. `tab select` switches by
+`tab_id`, 0-based `tab_index`, or view target; `next`/`prev` cycle area tabs
+with wrap-around; `close` removes the area tab (including last/only tab above),
+leaves view records live for reopen, and activates the deterministic neighbor
+for non-last closes. Host tab-bar clicks, `A-1..A-9` and `close tab` send
+area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
 payloads without IDs); clicking the close bracket on the active tab sends
 `tab close`, empty bar space is consumed as a safe no-op, and stale tab
-indices/clicks are safe no-ops. The area tab bar renders a two-cell save-icon
-slot for the active pane's editable modified state and replaces `Dir ` with
-the folder icon/label; `host_area_tab_bar_visible`/geometry helpers drive
-render, hit-testing, partial-redraw hashes and assistant geometry. Restore
-serializes/validates area tabs with per-tab layouts (`layout.tabs[].root`,
-legacy per-pane tabs migrate deterministically), active tab/index, duplicate
-views and cross-pane duplicate view IDs. `tests/106-add-tab.sh` covers legacy +
-`--windowed-view`, key/script/command paths, area tab bar add/select/close/
-cycle, shared editable buffer and Dir view identity, last-tab refusal, service
-layout snapshots (panes carry no tab fields), one-tab-bar PPM geometry with/without
+indices/clicks are safe no-ops. Close buffer (`C-x k`/close-buffer) removing the
+last buffer/view with no live views also leaves the blank hidden-bar 0-tab
+area (no synthetic scratch tab); other live views keep fallback. The area tab
+bar renders a two-cell save-icon slot for the active pane's editable modified
+state and replaces `Dir ` with the folder icon/label;
+`host_area_tab_bar_visible`/geometry helpers drive render, hit-testing,
+partial-redraw hashes and assistant geometry. Restore serializes/validates area
+tabs with per-tab layouts (`layout.tabs[].root`, legacy per-pane tabs migrate
+deterministically), active tab/index, duplicate views and cross-pane duplicate
+view IDs; a canonical blank 0-tab layout round-trips without synthetic
+fallback and a later open/new tab restores the visible bar.
+`tests/106-add-tab.sh` covers legacy + `--windowed-view`, key/script/command
+paths, 0-tab add, area tab bar add/select/close/cycle including last-tab close
+hiding the bar, shared editable buffer and Dir view identity, service layout
+snapshots (panes carry no tab fields), one-tab-bar/0-tab PPM geometry with/without
 bar, restore roundtrip, command/describe-key metadata, and token non-leak;
-`test-keys.sh` covers live `rawkey` `C-t`.
+`tests/080-m8-feedback-close.sh` covers tab/close-buffer last-tab 0-tab state;
+`tests/147-tab-bar-zero.sh` covers active close-bracket last-tab click, hidden
+bar/no reserved row, stale clicks/redraw/scroll/no-op stability and reopen
+geometry in legacy dark + windowed light zoomed modes; `test-keys.sh` covers
+live `rawkey` `C-t`.
 
 The exact status/log string stays `¯\_(ツ)_/¯` (UTF-8), but hosts whose
 installed fonts lack Katakana (DejaVu Sans Mono, minimal containers) previously

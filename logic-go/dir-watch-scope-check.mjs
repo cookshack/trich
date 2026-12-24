@@ -508,14 +508,13 @@ async function testStdioScope(root) {
     r = await svc.request({ v: 1, id: 'focus-old', op: 'pane', action: 'focus', pane: paneBefore })
     check(r.ok === true, 'focus old pane failed')
     seq = r.seq
-    // Closing a pane's only/last tab is a Trich Tab.close no-op, so add a
-    // non-Dir tab to the pane before closing the last Dir tab. The retained
-    // tab keeps the pane non-blank while the Dir view detaches from all panes.
-    r = await svc.request({ v: 1, id: 'keep-other', op: 'open-file', path: 'live/sub/child.txt' })
-    check(r.ok === true && r.view_id, 'open keep tab failed: ' + JSON.stringify(r).slice(0, 300))
-    seq = r.seq
+    // Closing the area's last tab is now allowed: the Dir view detaches from
+    // all panes, the area becomes 0 tabs, and the view stays live but stops
+    // watching until reopened.
     r = await svc.request({ v: 1, id: 'close-last', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true, 'close last live tab failed: ' + JSON.stringify(r).slice(0, 300))
+    check(r.ok === true && r.changed === true && r.tabs === 0 &&
+          r.active_tab_index === -1,
+          'close last live tab failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st9')
     check(r.dir_watch.watched === 0, 'all Dir tabs closed but watched != 0: ' + JSON.stringify(r.dir_watch))
@@ -672,13 +671,12 @@ async function testSocket(root) {
           'socket watch invalidation mismatch')
     seq = ev.seq
 
-    // Add another tab so closing the Dir tab is allowed (last tab close is a
-    // Trich no-op), then verify the detached Dir view stops watching.
-    r = await c.request({ v: 1, id: 'keep-other', op: 'open-file', path: 'live/keep.txt' })
-    check(r.ok === true && r.view_id, 'socket open keep tab failed: ' + JSON.stringify(r).slice(0, 300))
-    seq = r.seq
+    // Closing the last Dir tab is allowed and leaves 0 tabs; verify the
+    // detached Dir view stops watching until reopened.
     r = await c.request({ v: 1, id: 'close', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true, 'socket close tab failed: ' + JSON.stringify(r).slice(0, 300))
+    check(r.ok === true && r.changed === true && r.tabs === 0 &&
+          r.active_tab_index === -1,
+          'socket close last tab failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(c, 'st2')
     check(r.dir_watch.watched === 0, 'socket closed tab still watched: ' + JSON.stringify(r.dir_watch))
