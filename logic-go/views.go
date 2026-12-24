@@ -1485,9 +1485,15 @@ func (vm *viewManager) createDirView(workRoot, relPath string, core *SliceCore) 
 	if err != nil {
 		return nil, err
 	}
+	workAbs := workRoot
+	if converted, err := filepath.Abs(filepath.FromSlash(workRoot)); err == nil {
+		workAbs = filepath.ToSlash(converted)
+	}
+	headerAbs := dirCanonicalAbsPath(filepath.ToSlash(filepath.Join(filepath.FromSlash(workAbs), filepath.FromSlash(relPath))))
 	rec := vm.newView(viewKindListing, "dir", dirViewTitle(relPath))
 	rec.Dir = &dirViewState{
 		Path:       relPath,
+		headerAbs:  headerAbs,
 		Entries:    entries,
 		Sort:       "time-desc",
 		Filter:     "",

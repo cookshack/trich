@@ -1971,6 +1971,7 @@ int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
   g->path_col = HOST_DIR_HEADER_PATH_COL;
   g->path_limit = g->cols;
   g->clear_start = -1;
+  g->path_end = g->path_col;
   n = host_dir_header_segment_count(ae);
   g->n_segments = n;
   if (g->cols >= g->path_col + 8 + clear_cols) {
@@ -1996,27 +1997,31 @@ int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
     g->seg_start[i] = cursor;
     g->seg_width[i] = width;
     cursor += width;
+    if (cursor > g->path_end)
+      g->path_end = cursor;
   }
   return 1;
 }
 
-int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int col,
-                               int *seg_index) {
+int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int scroll_x,
+                        int col, int *seg_index) {
   HostDirHeaderGeom g;
   int i;
+  int logical;
 
   if (seg_index)
     *seg_index = -1;
-  if (!ae || col < 0)
+  if (!ae || col < 0 || scroll_x < 0)
     return 0;
   host_dir_header_geom(ae, cols, &g);
   if (g.clear_start >= 0 && col >= g.clear_start && col < g.cols)
     return 2;
-  if (col >= g.path_limit)
+  if (col < g.path_col || col >= g.path_limit)
     return 0;
+  logical = col + scroll_x;
   for (i = 0; i < g.n_segments; i++) {
-    if (g.seg_width[i] > 0 && col >= g.seg_start[i] &&
-        col < g.seg_start[i] + g.seg_width[i]) {
+    if (g.seg_width[i] > 0 && logical >= g.seg_start[i] &&
+        logical < g.seg_start[i] + g.seg_width[i]) {
       if (seg_index)
         *seg_index = i;
       return 1;
@@ -2025,15 +2030,33 @@ int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int col,
   return 0;
 }
 
+const char *host_dir_header_target_reason(const char *raw_path) {
+  size_t plen;
+
+  if (!raw_path || !raw_path[0])
+    return "invalid_path";
+  plen = strlen(raw_path);
+  if (plen > HOST_DIR_HEADER_PATH_MAX)
+    return "path_too_long";
+  if (host_file_path_has_control(raw_path))
+    return "invalid_path";
+  if (plen >= 2 && raw_path[1] == ':' &&
+      ((raw_path[0] >= 'A' && raw_path[0] <= 'Z') ||
+       (raw_path[0] >= 'a' && raw_path[0] <= 'z')))
+    return "invalid_path";
+  return NULL;
+}
+
 int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
-                                         const ServicePane *p, int col,
-                                         const char *source) {
+                                  const ServicePane *p, int scroll_x, int col,
+                                  const char *source) {
   char view[128];
-  char path[1024];
+  char path[HOST_DIR_HEADER_PATH_MAX + 1];
   char label[512];
-  char esc_path[1024];
-  char esc_label[512];
-  char fields[2048];
+  char esc_path[HOST_DIR_HEADER_PATH_MAX * 2 + 16];
+  char log_path[512];
+  char log_label[512];
+  char fields[HOST_DIR_HEADER_PATH_MAX * 2 + 512];
   int cols;
   int seg = -1;
   int hit;
@@ -2043,20 +2066,27 @@ int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
   if (json_escape_string(ae->id ? ae->id : "", view, sizeof(view)) != 0)
     return 0;
   cols = host_pane_content_cols_for(h, p, ae);
-  hit = host_dir_header_hit(ae, cols, col, &seg);
+  hit = host_dir_header_hit(ae, cols, scroll_x, col, &seg);
   if (hit == 1 && seg >= 0) {
     const char *raw_path = host_dir_header_segment_path(ae, seg);
     const char *raw_label = host_dir_header_segment_label(ae, seg);
+    const char *reason = host_dir_header_target_reason(raw_path);
 
-    if (!raw_path || !raw_path[0])
+    if (reason) {
+      printf("info dir_header_click action=none source=%s view=%s col=%d "
+             "segment=%d reason=%s\n",
+             source ? source : "pointer", view, col, seg, reason);
+      fflush(stdout);
       return 1;
+    }
     snprintf(path, sizeof(path), "%s", raw_path);
     snprintf(label, sizeof(label), "%s", raw_label ? raw_label : "");
-    log_escape_text(path, esc_path, sizeof(esc_path));
-    log_escape_text(label, esc_label, sizeof(esc_label));
+    log_escape_text(path, log_path, sizeof(log_path));
+    log_escape_text(label, log_label, sizeof(log_label));
     printf("info dir_header_click action=navigate source=%s view=%s col=%d "
-           "segment=%d label=\"%s\" path=\"%s\"\n",
-           source ? source : "pointer", view, col, seg, esc_label, esc_path);
+           "scroll=%d segment=%d label=\"%s\" path=\"%s\"\n",
+           source ? source : "pointer", view, col, scroll_x > 0 ? scroll_x : 0,
+           seg, log_label, log_path);
     fflush(stdout);
     if (json_escape_string(path, esc_path, sizeof(esc_path)) != 0)
       return 0;

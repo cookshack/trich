@@ -917,8 +917,14 @@ async function testCacheInvalidationAndRestore(root) {
         rv.listing.selection.path === 'a.txt',
         'restored listing lost sort/marks/selection: ' +
         JSON.stringify(rv && rv.listing).slice(0, 400))
-      check(JSON.stringify(r.view).includes(work) === false,
-        'restored windowed view leaked absolute work path')
+      check(rv.listing.header && rv.listing.header.path === work &&
+        Array.isArray(rv.listing.header.segments) &&
+        rv.listing.header.segments.length > 1 &&
+        rv.listing.header.segments[0].path === '/' &&
+        rv.listing.header.segments[rv.listing.header.segments.length - 1].path === work &&
+        rv.listing.path === '.',
+        'restored windowed view absolute header mismatch: ' +
+        JSON.stringify(rv.listing.header))
       await c2.quit()
     }
     catch (err) {
@@ -982,8 +988,12 @@ async function testCacheInvalidationAndRestore(root) {
     check(vl.sort === 'name-asc' && vl.marks.includes('a.txt') &&
       vl.selection && vl.selection.path === 'a.txt' &&
       vl.sub_dir === undefined, 'watcher nested event state mismatch')
-    check(JSON.stringify(ev2.view).includes(work) === false,
-      'watcher event leaked absolute work path')
+    const ev2HeaderView = ev2.view.views.find(v => v.id === id)
+    check(ev2HeaderView && ev2HeaderView.listing && ev2HeaderView.listing.header &&
+      ev2HeaderView.listing.header.path === work &&
+      ev2HeaderView.listing.header.segments[0].path === '/',
+      'watcher event absolute header mismatch: ' +
+      JSON.stringify(ev2HeaderView && ev2HeaderView.listing && ev2HeaderView.listing.header))
     await cw.quit()
   }
   catch (err) {

@@ -1221,11 +1221,20 @@ objects live in `layout` and `domain`:
 - Dir listing: `listing` carries `kind:"dir"`, `path` (work-relative or the
   absolute/`..` attempt as given), `parent` (keyboard parent-navigation target
   metadata, omitted/empty when no canonical parent), `header` (todo 116
-  Trich-style chrome metadata: `{icon:"dir", path, segments:[{label, path,
-  kind}]}` with `kind` `root`/`segment`/`alias`; workspace-relative listings
-  lead with a clickable `/` segment targeting `.` plus each relative component;
-  absolute listings lead with `/` targeting `/` plus canonical `/...` component
-  targets; `@samples`/`@home` aliases expose confined alias labels/targets),
+  owner-follow-up Trich-style chrome metadata: `{icon:"dir", path,
+  segments:[{label, path, kind}]}` with `kind` `root`/`segment`/`alias`; for
+  ordinary listings `header.path` is the canonical absolute filesystem path
+  resolved from the listing path against the launch WorkRoot base (symlinks
+  resolved), and segments are the clickable root `/` (target `/`) followed by
+  every absolute prefix component (`/home`, `/home/matt`, ..., full path);
+  every segment target is that exact canonical absolute directory, sent via
+  `dir action:"navigate"` through normal bounded Dir navigation. Bounded
+  read-only `@samples`/`@home` aliases are the documented virtual-path
+  exception: their absolute host roots never enter views/logs/restore, so they
+  expose confined alias labels/targets (`@samples`, `@home`, `@home/<sub>`).
+  Metadata is bounded (max 4096-byte path, 64 segments keeping root plus the
+  deepest suffix, labels capped at 256 bytes); overlong/invalid targets are
+  rejected/no-op by host/service path checks),
   `worktree`, additive
   `show_hidden`/`show_backups` booleans, sorted/filtered `entries` (`name/path/
   kind/size/mtime`, plus additive `hidden`/`backup` booleans and safe file

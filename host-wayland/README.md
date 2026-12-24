@@ -1127,21 +1127,30 @@ M5 host cockpit (M5-T3, pure service client):
 - **Dir listing display:** every Dir pane pins a Trich-style path header as
   its first content row (chrome, never a selectable/markable/windowed listing
   row; listing rows start below it and service viewport rows exclude it): the
-  Dir mode folder icon followed by clickable link-color breadcrumb segments
-  (`listing.header.segments`) separated by dim `/` separators, plus a right-
-  aligned `clear marks` link control. Clicking a path segment sends
-  `dir action:"navigate"` for that segment's canonical bounded target (root
-  `/`, workspace base/first segment, nested segment, `@samples`/`@home` alias
-  targets stay confined/read-only) and logs `info dir_header_click
-  action=navigate source=... view=... col=... segment=N label="..." path="..."`
+  Dir mode folder icon followed by clickable link-color absolute-path
+  breadcrumb segments (`listing.header.segments`, owner follow-up 2026-12-24:
+  the header shows the canonical absolute filesystem path and every element is
+  clickable) separated by dim `/` separators, plus a right-aligned `clear
+  marks` link control. Clicking any path segment (root `/`, first absolute
+  component like `/tmp`, workspace base, nested/current prefix) sends
+  `dir action:"navigate"` for that segment's exact canonical absolute target
+  and logs `info dir_header_click action=navigate source=... view=... col=...
+  scroll=... segment=N label="..." path="..."` (escaped/bounded path+label)
   before updating title/listing/cursor/history through normal Dir navigation;
-  clicking `clear marks` logs `action=clear-marks` and sends `dir
-  action:"clear-marks"`; blank header hits log `action=none
-  reason=no_segment`. Header clicks never trigger row mark/chmod/open. Narrow
-  panes clip path segments before the clear control/right edge and pointer hit
-  regions share the renderer geometry; scrollbars and row clicks account for
-  the header row above listing rows (the cursor linked to `dir_header_geom`/
-  `host_dir_header_hit`/`host_dir_header_click_request`). When the service
+  `@samples`/`@home` aliases are the documented virtual-path exception and
+  keep confined alias targets (`@samples`, `@home`/`@home/<sub>`) because
+  absolute host alias roots never enter service views/logs. Clicking `clear
+  marks` logs `action=clear-marks` and sends `dir action:"clear-marks"`; blank
+  header hits log `action=none reason=no_segment`; invalid/oversized/control/
+  drive-like segment metadata logs `reason=invalid_path|path_too_long` and
+  sends no request. Header clicks never trigger row mark/chmod/open. Narrow
+  panes clip path segments before the pinned clear control/right edge;
+  horizontal pane scroll (`C-x <`/`>`, wheel axes) shifts the path area while
+  the icon and clear control stay pinned, hit regions share the scrolled
+  renderer geometry (`dir_header_geom`/`host_dir_header_hit`/
+  `host_dir_header_click_request`), and header path width contributes to pane
+  horizontal scroll bounds; scrollbars and row clicks account for the header
+  row above listing rows. When the service
   provides entry metadata, focused and inactive Dir panes render Trich-like
   columns instead of the flat `name  kind  size` rows: mark column (`✓` on
   marked rows), 10-char `ls` mode, user, group, right-aligned size,
@@ -1159,10 +1168,13 @@ M5 host cockpit (M5-T3, pure service client):
   metadata and falls back to the old line text if it is absent. Editable panes
   draw Trich's thin active-line underline under the cursor line (red-tinted,
   dimmer in inactive panes); core panes do the same for their single cursor
-  line. `tests/150-dir-header.sh` covers workspace/root/nested/@samples header
-  clicks, row-click geometry below the header, clear-marks control, marks/
-  selection/scroll/windowed bounds, no parent row, dark/light PPM header link
-  color and redaction.
+  line. `tests/150-dir-header.sh` covers absolute workspace/root/nested/
+  @samples header clicks, row-click geometry below the header, clear-marks
+  control, marks/selection/scroll/windowed bounds, no parent row, dark/light
+  PPM header link color and redaction; `tests/157-dir-header-absolute.sh`
+  covers every absolute element (root `/`, first prefix, workspace base,
+  nested/current), exact absolute navigation/history, long-path truncation +
+  horizontal-scroll hit-testing, blank no-op and PPM/token checks.
 - Service-mode keys (editable views keep core key behavior): `C-x g`/`h`
   attention next/prev, `C-x d` and `C-x C-d` open the host `open-dir` path
   prompt (existing validation/suggestions/recents; no direct service request

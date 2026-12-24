@@ -305,10 +305,13 @@ canonical relative-path fixtures stay unchanged.
   the bounded `@home` runtime alias and canonical root/absolute Dir paths.
   Listings are entry-only (no synthetic `../` parent row): rows/cursor/
   selection/windowed ranges/reveal/restore are zero-offset over real entries;
-  `listing.header` exposes bounded Trich-style clickable path segment metadata
-  (`icon`/`path`/`segments[]` labels/targets/kinds for workspace-relative,
-  absolute/root, and `@samples`/`@home` alias paths) and `dir action:"navigate"`
-  navigates the current buffer (validated like normal Dir navigation, history/
+  `listing.header` exposes bounded Trich-style clickable path segment metadata:
+  for workspace-relative/absolute/root Dir listings `header.path` is the
+  canonical absolute filesystem path and segments are root `/` plus every
+  absolute prefix with exact absolute targets; bounded `@samples`/`@home`
+  aliases keep confined virtual alias paths/targets so absolute host roots are
+  never exposed (redaction), and `dir action:"navigate"` navigates the current
+  buffer to any segment target (validated like normal Dir navigation, history/
   title/cursor update, samples alias same-path only); keyboard/actions keep
   parent navigation (`^`/`up`, `C-x C-j`, `back`). `/` lists `Dir /` with
   canonical `/<name>` entry/selection paths, omitted/empty parent metadata,
@@ -316,7 +319,8 @@ canonical relative-path fixtures stay unchanged.
   joins cover marks/reveal/open/enter/file ops/watcher updates while
   workspace-relative `.`/`sub` paths keep their existing lexical form;
   `dir_root_test.go`/`dir_header_test.go` cover root canonical helpers/header
-  metadata/navigation/clear-marks/reveal/marks and structured OS errors, and
+  absolute metadata/bounds/alias-redaction/navigation/clear-marks/reveal/marks
+  and structured OS errors, and
   `path-access-check.mjs` covers root/absolute protocol navigation, read-only
   denial, absolute watcher and token non-leak. Derived sorted/filtered entries, lookup
   maps/counts and full rows are cached per actual content/derivation generation

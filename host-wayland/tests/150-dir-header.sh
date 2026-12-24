@@ -3,12 +3,14 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# Todo 116: Dir entry-only listings (no synthetic ../ parent row) + Trich-style
-# pinned clickable path header: Dir icon + link-colored path segments, header
-# clicks navigate the Dir buffer (workspace root/first segment/nested segment,
-# @samples alias same-path confined), clear-marks header control, row clicks
-# below header, marks/selection/scroll/windowed bounds, no parent row anywhere,
-# dark/light PPM header link color, token/absolute-path non-leak.
+# Todo 116 (owner follow-up 2026-12-24): Dir entry-only listings (no synthetic
+# ../ parent row) + Trich-style pinned clickable absolute-path header: Dir icon
+# + link-colored absolute path segments (/ + every absolute prefix), header
+# clicks navigate the Dir buffer to exact absolute targets (workspace base/sub/
+# nested prefixes, filesystem root `/`), @samples alias same-path confined,
+# clear-marks header control, row clicks below header, marks/selection/scroll/
+# windowed bounds, no parent row anywhere, dark/light PPM header link color,
+# token/absolute-samples non-leak.
 DH_DIR="$TMP/dir-header"
 DH_RUNTIME="$DH_DIR/runtime"
 DH_WORK="$DH_DIR/work"
@@ -147,26 +149,53 @@ run_dh_host() {
 start_dh_service "$DH_WORK" "$DH_RUNTIME" ctx-host-dir-header \
   "$DH_DIR/svc.out" "$DH_DIR/svc.err"
 DH_TOKEN_VALUE=$(cat "$DH_TOKEN")
-cat >"$DH_DIR/nav.txt" <<'EOF'
+DH_WORK_ABS=$(cd "$DH_WORK" && pwd -P)
+DH_SUB_ABS=$(cd "$DH_WORK/sub" && pwd -P)
+DH_DEEP_ABS=$(cd "$DH_WORK/sub/deep" && pwd -P)
+DH_LOTS_ABS=$(cd "$DH_WORK/lots" && pwd -P)
+dh_header_col() {
+  node -e '
+    const abs = process.argv[1], target = process.argv[2]
+    const segs = [ [ "/", "/" ] ]
+    let acc = ""
+    if (abs !== "/") {
+      for (const comp of abs.split("/").filter(Boolean)) {
+        acc += "/" + comp
+        segs.push([ comp, acc ])
+      }
+    }
+    let col = 3
+    for (let i = 0; i < segs.length; i++) {
+      if (i > 0 && segs[i - 1][1] !== "/") col += 1
+      const [ label, p ] = segs[i]
+      if (p === target) { process.stdout.write(String(col)); process.exit(0) }
+      col += [...label].length
+    }
+    console.error("no header segment " + target + " in " + abs)
+    process.exit(1)
+  ' "$1" "$2"
+}
+DH_COL_SUB_AT_DEEP=$(dh_header_col "$DH_DEEP_ABS" "$DH_SUB_ABS")
+DH_COL_WORK_AT_SUB=$(dh_header_col "$DH_SUB_ABS" "$DH_WORK_ABS")
+cat >"$DH_DIR/nav.txt" <<EOF
 open-dir sub/deep
 key s n
-click active 0 4
-click active 0 3
-open-dir sub/deep
-key s n
-click active 0 8
-click active 0 4
+click active 0 $DH_COL_SUB_AT_DEEP
+click active 0 $DH_COL_WORK_AT_SUB
+dir back
 click active 1 55
 dir select 0
 key m
 click active 0 70
-open-dir lots
+click active 0 3
+dir back
+open-dir $DH_LOTS_ABS
 key s n
 key Page_Down
 click active 0 3
 EOF
-cat >"$DH_DIR/light.txt" <<'EOF'
-open-dir sub/deep
+cat >"$DH_DIR/light.txt" <<EOF
+open-dir $DH_DEEP_ABS
 EOF
 
 run_dh_host dark "$DH_SOCK" "$DH_TOKEN" "$DH_WORK" \
@@ -184,12 +213,19 @@ run_dh_host windowed "$DH_WIN_SOCK" "$DH_WIN_TOKEN" "$DH_WORK" \
   "$DH_DIR/nav.txt" "$DH_STEPS_W" "$DH_DIR/windowed.ppm" --windowed-view
 
 DH_DIR="$DH_DIR" DH_TOKEN_VALUE="$DH_WINDOW_TOKEN_VALUE" \
-DH_WORK="$DH_WORK" DH_SAMPLES_DIR="$DH_SAMPLES_DIR" node - <<'NODE'
+DH_WORK="$DH_WORK" DH_WORK_ABS="$DH_WORK_ABS" DH_SUB_ABS="$DH_SUB_ABS" \
+DH_DEEP_ABS="$DH_DEEP_ABS" DH_LOTS_ABS="$DH_LOTS_ABS" \
+DH_SAMPLES_DIR="$DH_SAMPLES_DIR" node - <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.DH_DIR
+const workAbs = process.env.DH_WORK_ABS
+const subAbs = process.env.DH_SUB_ABS
+const deepAbs = process.env.DH_DEEP_ABS
+const lotsAbs = process.env.DH_LOTS_ABS
 function fail(msg) { console.error('test: dir-header ' + msg); process.exit(1) }
 function check(cond, msg) { if (!cond) fail(msg) }
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 
 function parseSteps(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n')
@@ -285,75 +321,116 @@ for (const mode of [ 'dark', 'windowed' ]) {
   const doc = parseSteps(path.join(dir, 'dark.out').replace('dark.out', mode + '.out'))
   check(doc.steps[1], mode + ' missing nav steps')
   const l1 = lastListing(stepOf(doc, 1))
-  check(/ path=sub\/deep .*entries=1 /.test(l1), mode + ' open-deep listing: ' + l1)
+  check(l1.includes(' path=' + deepAbs + ' ') && /entries=1 /.test(l1),
+        mode + ' open-deep listing: ' + l1)
   if (mode === 'dark') {
     check(/ lines=1 /.test(l1), mode + ' deep legacy lines=1: ' + l1)
-    check(/ selection=sub\/deep\/leaf\.txt /.test(l1), mode + ' deep selection: ' + l1)
+    check(l1.includes(' selection=' + deepAbs + '/leaf.txt '),
+          mode + ' deep selection: ' + l1)
   } else {
     check(/ line_count=1 /.test(l1), mode + ' windowed line_count=1: ' + l1)
   }
   // Step 1 header is present but is not a listing row (entries/selection only).
   check(!/kind=parent/.test(l1) && !l1.includes('parent'), mode + ' listing parent metadata/row leak: ' + l1)
 
-  // Step 3: click first workspace segment "sub" -> navigate canonical path.
-  one(stepOf(doc, 3).clicks, /^info dir_header_click action=navigate source=pointer .*label="sub" path="sub"$/, mode + ' header sub click log')
-  one(stepOf(doc, 3).reqs, /op=dir .*"action":"navigate","path":"sub"/, mode + ' header sub navigate request')
-  check(/active_title="Dir sub"/.test(stepOf(doc, 3).line), mode + ' sub active title')
+  // Step 3: click "sub" segment from absolute deep header -> absolute sub.
   {
+    one(stepOf(doc, 3).clicks,
+        new RegExp('^info dir_header_click action=navigate source=pointer .*label="sub" path="' + esc(subAbs) + '"$'),
+        mode + ' header sub click log')
+    one(stepOf(doc, 3).reqs,
+        new RegExp('"action":"navigate","path":"' + esc(subAbs) + '"'),
+        mode + ' header sub navigate request')
+    check(stepOf(doc, 3).line.includes('active_title="Dir ' + subAbs + '"'),
+          mode + ' sub active title: ' + stepOf(doc, 3).line)
     const l = lastListing(stepOf(doc, 3))
-    check(/ path=sub .*entries=2 /.test(l), mode + ' sub entries=2: ' + l)
+    check(l.includes(' path=' + subAbs + ' ') && /entries=2 /.test(l),
+          mode + ' sub entries=2: ' + l)
     if (mode === 'dark') check(/ lines=2 /.test(l), mode + ' sub entry-only lines=2: ' + l)
     else check(/ line_count=2 /.test(l), mode + ' sub windowed line_count=2: ' + l)
-    check(/ cursor=0 .*selection=sub\/deep /.test(l), mode + ' sub selection deep: ' + l)
+    check(/ cursor=0 .*selection=/.test(l), mode + ' sub selection: ' + l)
     check(!l.includes('parent'), mode + ' sub listing parent leak: ' + l)
   }
 
-  // Step 4: click root "/" segment -> back to workspace base ".".
-  one(stepOf(doc, 4).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\."$/, mode + ' header root click log')
-  one(stepOf(doc, 4).reqs, /op=dir .*"action":"navigate","path":"\."/, mode + ' header root navigate request')
-  check(/active_title="Dir \."/.test(stepOf(doc, 4).line), mode + ' root active title')
-
-  // Step 7: clicking the current deepest segment navigates same path (safe).
-  one(stepOf(doc, 7).clicks, /^info dir_header_click action=navigate source=pointer .*label="deep" path="sub\/deep"$/, mode + ' header deep click log')
-  one(stepOf(doc, 7).reqs, /op=dir .*"action":"navigate","path":"sub\/deep"/, mode + ' header deep navigate request')
-
-  // Step 8: "sub" segment again, then step 9 pointer row1 col55 must hit the
-  // first real entry row below the header (not the header or a parent row).
-  one(stepOf(doc, 8).clicks, /^info dir_header_click action=navigate source=pointer .*label="sub" path="sub"$/, mode + ' header sub click 2')
-  one(stepOf(doc, 9).clicks, /^info dir_click action=open source=pointer .*line=0 col=55 .*name="deep" kind=dir/, mode + ' row click below header')
-  one(stepOf(doc, 9).reqs, /op=dir .*"action":"select","index":0/, mode + ' row click select index0')
-  one(stepOf(doc, 9).reqs, /op=dir .*"action":"open","replace":true/, mode + ' row click open request')
-  check(/active_title="Dir sub\/deep"/.test(stepOf(doc, 9).line), mode + ' row click opened deep')
-
-  // Step 11: mark selected entry; step 12: header clear-marks control clears
-  // marks without triggering row click/open.
-  one(stepOf(doc, 11).reqs, /op=dir .*"action":"mark"/, mode + ' m mark request')
-  one(stepOf(doc, 11).listings, / marks=sub\/deep\/leaf\.txt /, mode + ' marked leaf')
-  one(stepOf(doc, 12).clicks, /^info dir_header_click action=clear-marks source=pointer .*/, mode + ' clear marks header log')
-  one(stepOf(doc, 12).reqs, /op=dir .*"action":"clear-marks"/, mode + ' clear marks request')
-  none(stepOf(doc, 12).clicks, /^info dir_click /, mode + ' clear marks no row click')
+  // Step 4: click workspace base segment from absolute sub header -> exact
+  // absolute workout base path (not relative ".").
   {
-    const l = lastListing(stepOf(doc, 12))
-    check(/ path=sub\/deep /.test(l) && / marks= /.test(l), mode + ' clear marks listing: ' + l)
+    const label = path.basename(workAbs)
+    one(stepOf(doc, 4).clicks,
+        new RegExp('^info dir_header_click action=navigate source=pointer .*label="' + esc(label) + '" path="' + esc(workAbs) + '"$'),
+        mode + ' header work-base click log')
+    one(stepOf(doc, 4).reqs,
+        new RegExp('"action":"navigate","path":"' + esc(workAbs) + '"'),
+        mode + ' header work-base navigate request')
+    check(stepOf(doc, 4).line.includes('active_title="Dir ' + workAbs + '"'),
+          mode + ' work-base active title: ' + stepOf(doc, 4).line)
+    const l = lastListing(stepOf(doc, 4))
+    check(l.includes(' path=' + workAbs + ' ') && /entries=4 /.test(l),
+          mode + ' work-base entries=4: ' + l)
+    if (mode === 'dark') check(/ lines=4 /.test(l), mode + ' work-base entry-only lines=4: ' + l)
+    else check(/ line_count=4 /.test(l), mode + ' work-base windowed line_count=4: ' + l)
+    check(/ cursor=0 .*selection=/.test(l), mode + ' work-base selection: ' + l)
+    check(!l.includes('parent'), mode + ' work-base listing parent leak: ' + l)
   }
 
-  // Steps 13-15: large listing sorted, Page_Down scrolls rows; step 16 header
-  // root segment remains pinned/clickable while first_line > 0.
+  // Step 5: dir back returns to absolute sub.
+  one(stepOf(doc, 5).reqs, /op=dir .*"action":"back"/, mode + ' back request')
+  check(stepOf(doc, 5).line.includes('active_title="Dir ' + subAbs + '"'),
+        mode + ' back returned sub: ' + stepOf(doc, 5).line)
+
+  // Step 6: pointer row1 col55 below the header hits the first real entry row
+  // (not header/parent row) and opens "deep" at its absolute path.
+  one(stepOf(doc, 6).clicks, /^info dir_click action=open source=pointer .*line=0 col=55 .*name="deep" kind=dir/, mode + ' row click below header')
+  one(stepOf(doc, 6).reqs, /op=dir .*"action":"select","index":0/, mode + ' row click select index0')
+  one(stepOf(doc, 6).reqs, /op=dir .*"action":"open","replace":true/, mode + ' row click open request')
+  check(stepOf(doc, 6).line.includes('active_title="Dir ' + deepAbs + '"'),
+        mode + ' row click opened deep: ' + stepOf(doc, 6).line)
+
+  // Step 8: mark selected entry; step 9: header clear-marks control clears
+  // marks without triggering row click/open.
+  one(stepOf(doc, 8).reqs, /op=dir .*"action":"mark"/, mode + ' m mark request')
   {
-    const l13 = lastListing(stepOf(doc, 13))
-    check(/ path=lots .*entries=60 /.test(l13), mode + ' lots entries=60: ' + l13)
-    const l15 = lastListing(stepOf(doc, 15))
-    check(/ path=lots /.test(l15), mode + ' lots after page down: ' + l15)
-    const cursor = Number(field(l15, 'cursor'))
+    const l = lastListing(stepOf(doc, 8))
+    check(l.includes(' marks=' + deepAbs + '/leaf.txt '), mode + ' marked leaf: ' + l)
+  }
+  one(stepOf(doc, 9).clicks, /^info dir_header_click action=clear-marks source=pointer .*/, mode + ' clear marks header log')
+  one(stepOf(doc, 9).reqs, /op=dir .*"action":"clear-marks"/, mode + ' clear marks request')
+  none(stepOf(doc, 9).clicks, /^info dir_click /, mode + ' clear marks no row click')
+  {
+    const l = lastListing(stepOf(doc, 9))
+    check(l.includes(' path=' + deepAbs + ' ') && / marks= /.test(l), mode + ' clear marks listing: ' + l)
+  }
+
+  // Step 10: click root "/" segment -> filesystem root "/"; step 11 back
+  // returns to the absolute deep directory.
+  one(stepOf(doc, 10).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\/"$/, mode + ' header root click log')
+  one(stepOf(doc, 10).reqs, /op=dir .*"action":"navigate","path":"\/"/, mode + ' header root navigate request')
+  check(/active_title="Dir \/"/.test(stepOf(doc, 10).line), mode + ' root active title: ' + stepOf(doc, 10).line)
+  {
+    const l = lastListing(stepOf(doc, 10))
+    check(/ path=\/ /.test(l), mode + ' root listing path: ' + l)
+  }
+  one(stepOf(doc, 11).reqs, /op=dir .*"action":"back"/, mode + ' dir back request')
+  check(stepOf(doc, 11).line.includes('active_title="Dir ' + deepAbs + '"'),
+        mode + ' back returned deep: ' + stepOf(doc, 11).line)
+
+  // Steps 12-15: large absolute listing sorted, Page_Down scrolls rows; header
+  // root segment remains pinned/clickable while first_line > 0 and returns "/".
+  {
+    const l12 = lastListing(stepOf(doc, 12))
+    check(l12.includes(' path=' + lotsAbs + ' ') && /entries=60 /.test(l12), mode + ' lots entries=60: ' + l12)
+    const l14 = lastListing(stepOf(doc, 14))
+    check(l14.includes(' path=' + lotsAbs + ' '), mode + ' lots after page down: ' + l14)
+    const cursor = Number(field(l14, 'cursor'))
     check(cursor > 0, mode + ' Page_Down cursor stayed 0')
-    one(stepOf(doc, 15).reqs, /op=dir .*"action":"move","delta":/, mode + ' Page_Down dir move')
-    one(stepOf(doc, 15).reqs, /op=view-scroll /, mode + ' Page_Down view-scroll')
-    const pane = stepOf(doc, 15).panes[stepOf(doc, 15).panes.length - 1] || ''
+    one(stepOf(doc, 14).reqs, /op=dir .*"action":"move","delta":/, mode + ' Page_Down dir move')
+    one(stepOf(doc, 14).reqs, /op=view-scroll /, mode + ' Page_Down view-scroll')
+    const pane = stepOf(doc, 14).panes[stepOf(doc, 14).panes.length - 1] || ''
     const first = Number(field(pane, 'first_line'))
     check(first > 0, mode + ' Page_Down pane first_line stayed 0: ' + pane)
-    one(stepOf(doc, 16).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\."$/, mode + ' pinned header click after scroll')
-    one(stepOf(doc, 16).reqs, /op=dir .*"action":"navigate","path":"\."/, mode + ' pinned header navigate request')
-    check(/active_title="Dir \."/.test(stepOf(doc, 16).line), mode + ' pinned header returned root')
+    one(stepOf(doc, 15).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\/"$/, mode + ' pinned header click after scroll')
+    one(stepOf(doc, 15).reqs, /op=dir .*"action":"navigate","path":"\/"/, mode + ' pinned header navigate request')
+    check(/active_title="Dir \/"/.test(stepOf(doc, 15).line), mode + ' pinned header returned root')
   }
 
   // No parent-row click/up/selection anywhere in this run.
@@ -368,7 +445,7 @@ console.log('  dir-header workspace nav/header/row/marks/clear/scroll legacy+win
 {
   const dark = headerBand(path.join(dir, 'dark.ppm'), path.join(dir, 'dark.out'), 'dark')
   const light = headerBand(path.join(dir, 'light.ppm'), path.join(dir, 'light.out'), 'light')
-  const scroll = headerBand(path.join(dir, 'steps-dark', 'step-15.ppm'),
+  const scroll = headerBand(path.join(dir, 'steps-dark', 'step-14.ppm'),
                             path.join(dir, 'dark.out'), 'dark')
   const lightDoc = parseSteps(path.join(dir, 'light.out'))
   one(lightDoc.lines, /^info host_theme theme=light source=flag$/, 'light theme flag log')

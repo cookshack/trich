@@ -150,6 +150,11 @@ type dirViewState struct {
 	History     []string
 	Revision    int
 
+	// Unexported canonical absolute filesystem path shown/clicked by the Dir
+	// header chrome (derived, never serialized/restored). Alias listings leave
+	// it empty and use their bounded virtual alias path.
+	headerAbs string
+
 	// Unexported watch/invalidation state (not part of the JSON contract).
 	watchSig    string
 	watchGen    int
@@ -266,13 +271,15 @@ func dirRowCount(d *dirViewState) int {
 
 // dirListingHeaderForPath builds the Trich-style breadcrumb metadata for a Dir
 // buffer's top chrome header. Segments are entry-only presentation metadata:
-// they are never listing rows and every target is the canonical bounded path
-// sent through normal Dir navigation validation.
-func dirListingHeaderForPath(rel string) *dirListingHeader {
-	const maxSegments = 64
+// they are never listing rows. For ordinary Dir listings the header shows the
+// canonical absolute filesystem path and every segment (root `/` and each
+// absolute prefix) is a clickable target sent through normal Dir navigation.
+// Bounded `@samples`/`@home` read-only aliases deliberately keep their virtual
+// alias path/targets so absolute host alias roots never enter views/logs.
+func dirListingHeaderForPath(rel, absPath string) *dirListingHeader {
 	header := &dirListingHeader{Icon: "dir", Path: rel, Segments: []dirListingHeaderSegment{}}
 	add := func(label, target, kind string) {
-		if len(header.Segments) >= maxSegments {
+		if len(header.Segments) >= dirHeaderMaxSegments {
 			return
 		}
 		header.Segments = append(header.Segments, dirListingHeaderSegment{
@@ -280,10 +287,12 @@ func dirListingHeaderForPath(rel string) *dirListingHeader {
 		})
 	}
 	if isSamplesAliasPath(rel) {
+		header.Path = rel
 		add(samplesDirAlias, samplesDirAlias, "alias")
 		return header
 	}
 	if isHomeAliasPath(rel) {
+		header.Path = rel
 		add(homeDirAlias, homeDirAlias, "alias")
 		rest := strings.TrimPrefix(rel, homeDirAlias)
 		rest = strings.TrimPrefix(rest, "/")
@@ -294,47 +303,135 @@ func dirListingHeaderForPath(rel string) *dirListingHeader {
 					continue
 				}
 				acc += "/" + seg
-				add(seg, acc, "segment")
+				add(dirHeaderBoundedLabel(seg), acc, "segment")
 			}
 		}
 		return header
 	}
-	if rel == "" || rel == "." || rel == "/" {
-		target := rel
-		if target == "" {
-			target = "."
+	abs := absPath
+	if abs == "" {
+		if strings.HasPrefix(rel, "/") {
+			abs = rel
+		} else if rel == "" || rel == "." {
+			abs = "/"
+		} else {
+			abs = rel
 		}
-		add("/", target, "root")
-		return header
+		if !strings.HasPrefix(abs, "/") {
+			if converted, err := filepath.Abs(filepath.FromSlash(abs)); err == nil {
+				abs = filepath.ToSlash(converted)
+			} else {
+				abs = "/" + strings.TrimPrefix(filepath.ToSlash(abs), "./")
+			}
+		}
 	}
-	if strings.HasPrefix(rel, "/") {
+	abs = filepath.ToSlash(filepath.Clean(filepath.FromSlash(abs)))
+	if abs == "" || abs == "." {
+		abs = "/"
+	}
+	if !strings.HasPrefix(abs, "/") {
+		abs = "/" + abs
+	}
+	if len(abs) > dirHeaderMaxPathBytes {
+		// A listing path this long is not a real bounded filesystem target; keep
+		// metadata bounded rather than emitting an unusable click target.
+		header.Path = dirHeaderBoundedLabel(abs)
 		add("/", "/", "root")
-		acc := ""
-		for _, seg := range strings.Split(strings.TrimPrefix(rel, "/"), "/") {
-			if seg == "" || seg == "." {
-				continue
-			}
-			acc += "/" + seg
-			add(seg, acc, "segment")
-		}
 		return header
 	}
-	// Workspace-relative paths: the leading slash segment targets the
-	// workspace base ".", followed by each relative path component.
-	add("/", ".", "root")
-	acc := ""
-	for _, seg := range strings.Split(rel, "/") {
+	header.Path = abs
+	add("/", "/", "root")
+	if abs == "/" {
+		return header
+	}
+	comps := make([]string, 0, 8)
+	for _, seg := range strings.Split(strings.TrimPrefix(abs, "/"), "/") {
 		if seg == "" || seg == "." {
 			continue
 		}
-		if acc == "" {
-			acc = seg
-		} else {
-			acc += "/" + seg
+		comps = append(comps, seg)
+	}
+	skip := 0
+	if len(comps) > dirHeaderMaxSegments-1 {
+		// Keep root plus the deepest bounded suffix so the current directory and
+		// its nearest parent segments stay visible/clickable.
+		skip = len(comps) - (dirHeaderMaxSegments - 1)
+	}
+	acc := ""
+	for i, seg := range comps {
+		acc += "/" + seg
+		if i < skip {
+			continue
 		}
-		add(seg, acc, "segment")
+		add(dirHeaderBoundedLabel(seg), acc, "segment")
 	}
 	return header
+}
+
+const (
+	dirHeaderMaxSegments   = 64
+	dirHeaderMaxPathBytes  = 4096
+	dirHeaderMaxLabelBytes = 256
+)
+
+func dirHeaderBoundedLabel(s string) string {
+	if len(s) <= dirHeaderMaxLabelBytes {
+		return s
+	}
+	out := make([]byte, 0, dirHeaderMaxLabelBytes)
+	for _, r := range s {
+		b := []byte(string(r))
+		if len(out)+len(b) > dirHeaderMaxLabelBytes-3 {
+			break
+		}
+		out = append(out, b...)
+	}
+	lbl := string(out) + "..."
+	if len(lbl) > dirHeaderMaxLabelBytes {
+		lbl = lbl[:dirHeaderMaxLabelBytes]
+	}
+	return lbl
+}
+
+// dirCanonicalAbsPath cleans an absolute path attempt and resolves existing
+// symlink components (leaving missing trailing components lexical), matching
+// the canonical paths used by root/absolute Dir navigation.
+func dirCanonicalAbsPath(abs string) string {
+	if abs == "" {
+		return ""
+	}
+	slash := filepath.ToSlash(filepath.Clean(filepath.FromSlash(abs)))
+	if !strings.HasPrefix(slash, "/") {
+		if converted, err := filepath.Abs(filepath.FromSlash(slash)); err == nil {
+			slash = filepath.ToSlash(filepath.Clean(converted))
+		}
+	}
+	if canon, ok := resolveCanonicalAllowMissing(filepath.FromSlash(slash)); ok {
+		return filepath.ToSlash(filepath.Clean(canon))
+	}
+	return slash
+}
+
+// dirHeaderAbsPath computes the canonical absolute filesystem path displayed
+// by the Dir header for an ordinary listing path. Workspace-relative paths
+// resolve against the launch WorkRoot base; absolute paths resolve directly.
+// Bounded @samples/@home aliases return "" and keep their virtual alias path.
+func (s *contextService) dirHeaderAbsPath(p string) string {
+	if isSamplesAliasPath(p) || isHomeAliasPath(p) {
+		return ""
+	}
+	if strings.HasPrefix(p, "/") {
+		return dirCanonicalAbsPath(p)
+	}
+	work := s.dirWorkAbs()
+	if canon, ok := resolveCanonicalAllowMissing(filepath.FromSlash(work)); ok {
+		work = filepath.ToSlash(filepath.Clean(canon))
+	}
+	if p == "" {
+		p = "."
+	}
+	joined := filepath.Clean(filepath.Join(filepath.FromSlash(work), filepath.FromSlash(p)))
+	return dirCanonicalAbsPath(joined)
 }
 
 func dirViewTitle(rel string) string {
@@ -760,7 +857,7 @@ func buildDirListing(d *dirViewState, windowed bool, windowEntries []dirEntry, e
 		Kind:        "dir",
 		Path:        d.Path,
 		Parent:      parentPath,
-		Header:      dirListingHeaderForPath(d.Path),
+		Header:      dirListingHeaderForPath(d.Path, d.headerAbs),
 		Worktree:    "workspace-0",
 		ShowHidden:  d.ShowHidden,
 		ShowBackups: d.ShowBackups,
@@ -928,6 +1025,7 @@ func (s *contextService) dirApplyNavigateEntries(rec *serviceViewRec, norm strin
 	}
 	old := d.Path
 	d.Path = norm
+	d.headerAbs = s.dirHeaderAbsPath(norm)
 	delete(s.vm.byDirPath, old)
 	s.vm.byDirPath[norm] = rec
 	s.dirUpdateParent(d)
@@ -1258,7 +1356,8 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 				showBackups = *showBackupsArg
 			}
 			rec.Dir = &dirViewState{
-				Path: norm, Entries: entries, Sort: "time-desc", Filter: "",
+				Path: norm, headerAbs: s.dirHeaderAbsPath(norm),
+				Entries: entries, Sort: "time-desc", Filter: "",
 				ShowHidden: showHidden, ShowBackups: showBackups,
 				Marks: []string{}, Revision: 1, History: []string{}, Cursor: 0,
 				WorktreeID: "workspace-0",
@@ -1339,7 +1438,7 @@ func (s *contextService) ensureStartupDirView(dir string) error {
 	rec.currentDir = abs
 	rec.Title = dirViewTitle(abs)
 	rec.Dir = &dirViewState{
-		Path: abs, Entries: entries, Sort: "time-desc", Filter: "",
+		Path: abs, headerAbs: abs, Entries: entries, Sort: "time-desc", Filter: "",
 		Marks: []string{}, Revision: 1, History: []string{}, Cursor: 0,
 		WorktreeID: "workspace-0",
 	}

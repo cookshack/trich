@@ -271,7 +271,8 @@ func (s *contextService) samplesOpenWorkspaceDir(rel string, replace bool) (*ser
 		}
 		rec = s.vm.newView(viewKindListing, "dir", dirViewTitle(norm))
 		rec.Dir = &dirViewState{
-			Path: norm, Entries: entries, Sort: "time-desc", Filter: "",
+			Path: norm, headerAbs: s.dirHeaderAbsPath(norm),
+			Entries: entries, Sort: "time-desc", Filter: "",
 			Marks: []string{}, Revision: 1, History: []string{}, Cursor: 0,
 			WorktreeID: "workspace-0",
 		}

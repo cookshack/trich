@@ -7537,7 +7537,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
               int header_col =
                   (int)floor(((double)bx - (double)text_x0) / h->cell_w);
 
-              host_dir_header_click_request(h, ae, p, header_col, "pointer");
+              host_dir_header_click_request(h, ae, p, scroll_x, header_col,
+                                            "pointer");
               return;
             }
             {
@@ -7867,8 +7868,8 @@ static int host_cursor_desired_kind(Host *h) {
                 (int)floor(((double)bx - (double)text_x0) / h->cell_w);
 
             return host_dir_header_hit(
-                       ae, host_pane_content_cols_for(h, p, ae), header_col,
-                       NULL) > 0
+                       ae, host_pane_content_cols_for(h, p, ae), scroll_x,
+                       header_col, NULL) > 0
                        ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
           }
           if (row_offset > 0) {

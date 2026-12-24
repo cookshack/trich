@@ -153,6 +153,67 @@ static void test_escapes_axes(void) {
   CHECK(!axis_is_touchpad(WL_POINTER_AXIS_SOURCE_WHEEL), "wheel not touchpad");
 }
 
+static void test_dir_header_geom(void) {
+  ServiceViewEntry ae;
+  ServiceListingHeaderSegment segs[4] = {
+    { "/", "/", "root" },
+    { "home", "/home", "segment" },
+    { "matt", "/home/matt", "segment" },
+    { "sub", "/home/matt/sub", "segment" },
+  };
+  HostDirHeaderGeom g;
+  int seg = -1;
+  char longp[HOST_DIR_HEADER_PATH_MAX + 2];
+
+  memset(&ae, 0, sizeof(ae));
+  ae.surface = "dir";
+  ae.listing_header_segments = segs;
+  ae.n_listing_header_segments = 4;
+  CHECK_INT(host_dir_header_segment_count(&ae), 4, "header segment count");
+  CHECK(host_dir_header_geom(&ae, 40, &g) == 1, "header geom ok");
+  CHECK_INT(g.seg_start[0], 3, "root start col");
+  CHECK_INT(g.seg_width[0], 1, "root width");
+  CHECK_INT(g.seg_start[1], 4, "first component after root no separator");
+  CHECK_INT(g.seg_sep[2], 8, "component separator col");
+  CHECK_INT(g.seg_start[2], 9, "second component start");
+  CHECK_INT(g.path_end, 17, "header path end");
+  CHECK_INT(g.clear_start, 29, "clear start pinned right");
+  CHECK_INT(g.path_limit, 28, "path limit before clear");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 3, &seg), 1, "hit root");
+  CHECK_INT(seg, 0, "root index");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 4, &seg), 1, "hit home");
+  CHECK_INT(seg, 1, "home index");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 8, &seg), 0, "separator not clickable");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 9, &seg), 1, "hit matt");
+  CHECK_INT(seg, 2, "matt index");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 14, &seg), 1, "hit sub");
+  CHECK_INT(seg, 3, "sub index");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 29, &seg), 2, "clear control hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 39, &seg), 2, "clear control end hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 0, &seg), 0, "icon region not path hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 10, 3, &seg), 0, "scrolled root off/separator no hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 10, 4, &seg), 1, "scrolled logical col maps segment");
+  CHECK_INT(seg, 3, "scrolled sub index");
+  CHECK_INT(host_dir_header_hit(&ae, 12, 0, 3, &seg), 1, "narrow pane root hit");
+  CHECK_INT(host_dir_header_hit(&ae, 12, 0, 20, &seg), 0, "out-of-bounds col no hit");
+  CHECK(host_dir_header_target_reason("/tmp/x") == NULL, "absolute target allowed");
+  CHECK(host_dir_header_target_reason("@home/sub") == NULL, "alias target allowed");
+  CHECK(host_dir_header_target_reason(".") == NULL, "relative target syntactically safe");
+  CHECK_STR(host_dir_header_target_reason(""), "invalid_path", "empty target rejected");
+  CHECK_STR(host_dir_header_target_reason(NULL), "invalid_path", "null target rejected");
+  CHECK_STR(host_dir_header_target_reason("bad\npath"), "invalid_path",
+            "control target rejected");
+  CHECK_STR(host_dir_header_target_reason("C:/tmp"), "invalid_path",
+            "drive target rejected");
+  memset(longp, 'a', sizeof(longp));
+  longp[0] = '/';
+  longp[HOST_DIR_HEADER_PATH_MAX + 1] = '\0';
+  CHECK_STR(host_dir_header_target_reason(longp), "path_too_long",
+            "oversized target rejected");
+  longp[HOST_DIR_HEADER_PATH_MAX] = '\0';
+  CHECK(host_dir_header_target_reason(longp) == NULL, "max-size target allowed");
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -365,6 +426,7 @@ int main(void) {
   test_paths_man_actions();
   test_css_syntax_meta();
   test_escapes_axes();
+  test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();
   test_primary_helpers();

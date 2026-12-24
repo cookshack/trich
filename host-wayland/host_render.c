@@ -6952,9 +6952,18 @@ int host_pane_max_scroll_x_metrics(Host *h, const ServiceView *v,
   }
   if (out_maxw)
     *out_maxw = maxw;
-  if (maxw < cols)
-    return 0;
-  return maxw - cols + 1;
+  {
+    int max_x = maxw < cols ? 0 : maxw - cols + 1;
+
+    if (ae->surface && strcmp(ae->surface, "dir") == 0) {
+      HostDirHeaderGeom hg;
+
+      if (host_dir_header_geom(ae, cols, &hg) &&
+          hg.path_end - hg.path_limit > max_x)
+        max_x = hg.path_end - hg.path_limit;
+    }
+    return max_x;
+  }
 }
 
 
@@ -8162,13 +8171,14 @@ static void host_dir_draw_cell(Host *h, ShmBuffer *b, const char *text,
 static void host_draw_dir_header(Host *h, ShmBuffer *b,
                                  const ServiceViewEntry *ae,
                                  int content_cols, int text_x0, int text_x1,
-                                 int y0) {
+                                 int scroll_x, int y0) {
   const HostPalette *pal = host_palette(h);
   HostDirHeaderGeom g;
   int s = h->scale > 0 ? h->scale : 1;
   int baseline = y0 + h->ascent_px;
   int icon_size = h->line_h - 6 * s;
   int icon_x;
+  int path_clip_x0;
   int path_clip_x1;
   int i;
 
@@ -8183,30 +8193,37 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
                       y0 + (h->line_h - icon_size) / 2, icon_size, s,
                       pal->dir_dir, text_x0, y0, text_x1, y0 + h->line_h);
   host_dir_header_geom(ae, content_cols, &g);
+  if (scroll_x < 0)
+    scroll_x = 0;
+  path_clip_x0 = text_x0 + (int)llround((double)g.path_col * h->cell_w);
   path_clip_x1 = text_x0 + (int)llround((double)g.path_limit * h->cell_w);
   if (path_clip_x1 > text_x1)
     path_clip_x1 = text_x1;
-  if (path_clip_x1 < text_x0)
-    path_clip_x1 = text_x0;
+  if (path_clip_x1 < path_clip_x0)
+    path_clip_x1 = path_clip_x0;
   for (i = 0; i < g.n_segments; i++) {
     const char *label = host_dir_header_segment_label(ae, i);
-    int start_w = g.seg_start[i];
+    int start_w = g.seg_start[i] - scroll_x;
     int width = g.seg_width[i];
 
-    if (start_w >= g.path_limit || width <= 0 || !label || !label[0])
+    if (start_w >= g.path_limit || start_w + width <= g.path_col ||
+        width <= 0 || !label || !label[0])
       continue;
-    if (g.seg_sep[i] >= 0 && g.seg_sep[i] < g.path_limit) {
-      double pen = (double)text_x0 +
-                   (double)g.seg_sep[i] * h->cell_w;
+    if (g.seg_sep[i] >= 0) {
+      int sep_w = g.seg_sep[i] - scroll_x;
 
-      draw_text_run(h, b, "/", 1, pen, (double)baseline, text_x0, y0,
-                    path_clip_x1, y0 + h->line_h, pal->text_dim, 0);
+      if (sep_w >= g.path_col && sep_w < g.path_limit) {
+        double pen = (double)text_x0 + (double)sep_w * h->cell_w;
+
+        draw_text_run(h, b, "/", 1, pen, (double)baseline, path_clip_x0, y0,
+                      path_clip_x1, y0 + h->line_h, pal->text_dim, 0);
+      }
     }
     {
       double pen = (double)text_x0 + (double)start_w * h->cell_w;
 
       draw_text_run(h, b, label, strlen(label), pen, (double)baseline,
-                    text_x0, y0, path_clip_x1, y0 + h->line_h,
+                    path_clip_x0, y0, path_clip_x1, y0 + h->line_h,
                     pal->dir_link, 0);
     }
   }
@@ -8872,7 +8889,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                        content_bottom, pal->gutter_bg);
       if (is_dir)
         host_draw_dir_header(h, b, ae, content_cols, text_x0, text_x1,
-                             content_y0);
+                             scroll_x, content_y0);
       for (r = 0; r < content_rows; r++) {
         int li = p->first_line + r;
         const char *line_kind = NULL;
@@ -11053,6 +11070,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         rh = host_visual_hash_i64(rh, hg.n_segments);
         rh = host_visual_hash_i64(rh, ae->n_listing_marks);
         rh = host_visual_hash_str(rh, ae->listing_path);
+        rh = host_visual_hash_str(rh, ae->listing_header_icon);
+        rh = host_visual_hash_str(rh, ae->listing_header_path);
         for (hi = 0; hi < hg.n_segments; hi++) {
           rh = host_visual_hash_str(rh,
                                     host_dir_header_segment_label(ae, hi));

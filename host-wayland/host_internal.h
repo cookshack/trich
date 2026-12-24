@@ -477,12 +477,14 @@ typedef struct {
 #define HOST_DIR_HEADER_PATH_COL 3
 #define HOST_DIR_HEADER_CLEAR_LABEL "clear marks"
 #define HOST_DIR_HEADER_MAX_SEGS 64
+#define HOST_DIR_HEADER_PATH_MAX 4096
 
 typedef struct {
   int cols;
   int path_col;
   int path_limit;
   int clear_start;
+  int path_end;
   int n_segments;
   int seg_start[HOST_DIR_HEADER_MAX_SEGS];
   int seg_width[HOST_DIR_HEADER_MAX_SEGS];
@@ -3174,11 +3176,12 @@ const char *host_dir_header_segment_path(const ServiceViewEntry *ae, int i);
 const char *host_dir_header_segment_kind(const ServiceViewEntry *ae, int i);
 int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
                                 HostDirHeaderGeom *g);
-int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int col,
-                               int *seg_index);
+int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int scroll_x,
+                        int col, int *seg_index);
+const char *host_dir_header_target_reason(const char *raw_path);
 int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
-                                         const ServicePane *p, int col,
-                                         const char *source);
+                                  const ServicePane *p, int scroll_x, int col,
+                                  const char *source);
 int host_dir_chmod_submit(Host *h, const char *source,
                                  const char *action);
 int host_dir_link_submit(Host *h, const char *source,

@@ -889,8 +889,12 @@ async function main() {
 
     check(c.stderr.includes(secret) === false, 'secret leaked to stderr')
     check(c.rawText.includes(secret) === false, 'secret leaked in protocol output')
-    check(JSON.stringify(finalView).includes(work) === false,
-      'absolute work path leaked in view')
+    const finalHeaderView = finalView.view.views.find(v => v.id === dirID)
+    check(finalHeaderView && finalHeaderView.listing && finalHeaderView.listing.header &&
+      finalHeaderView.listing.header.path === work &&
+      finalHeaderView.listing.header.segments[0].path === '/',
+      'final view absolute header mismatch: ' +
+      JSON.stringify(finalHeaderView && finalHeaderView.listing && finalHeaderView.listing.header))
 
     const maxNav = Math.max(...navLat)
     const maxTyping = Math.max(...typingLat, pendingTypingMs)

@@ -3077,7 +3077,8 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			// carry an old absolute path and must never be persisted again.
 			rec.Title = dirViewTitle(norm)
 			d := &dirViewState{
-				Path: norm, Entries: entries, Sort: sortMode, Filter: filter,
+				Path: norm, headerAbs: s.dirHeaderAbsPath(norm),
+				Entries: entries, Sort: sortMode, Filter: filter,
 				ShowHidden: rl.ShowHidden, ShowBackups: rl.ShowBackups,
 				Marks: marks, History: history,
 				Revision: rev, Cursor: rl.Cursor, WorktreeID: wt,
