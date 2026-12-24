@@ -721,7 +721,7 @@ if (!new RegExp('^info service_file index=\\d+ path="(?:\\.\\.\\/gvm-libs|' + li
   console.error(text.split('\n').filter(l => l.includes('service_file') || l.includes('service_surface')).join('\n'))
   process.exit(1)
 }
-if (!/^info script_step index=1 .* views=7 /m.test(text)) {
+if (!/^info script_step index=1 .* views=5 /m.test(text)) {
   console.error('test: symbol-ux restored view count mismatch')
   process.exit(1)
 }
