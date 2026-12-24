@@ -56,6 +56,7 @@ type lspServerConfig struct {
 type lspConfig struct {
 	Present          bool
 	Enabled          bool
+	CacheEnabled     bool
 	Servers          []lspServerConfig
 	Providers        []string
 	ProvidersSet     bool
@@ -69,6 +70,7 @@ type lspConfig struct {
 func defaultLSPConfig() *lspConfig {
 	return &lspConfig{
 		Providers:        []string{"lsp", "index", "tags", "fallback"},
+		CacheEnabled:     true,
 		InitTimeoutMs:    lspDefaultInitTimeoutMs,
 		RequestTimeoutMs: lspDefaultRequestTimeoutMs,
 		IdleStopMs:       lspDefaultIdleStopMs,
@@ -395,6 +397,19 @@ func parseLSPConfig(pc *ProfileConfig) *lspConfig {
 		cfg.ProvidersSet = true
 		cfg.Providers = order
 	}
+	// Cache disable is an additive profile option (never read/written when
+	// false; in-memory index only). Flat form overrides the object form.
+	if v, ok := opts["symbols.cache.enabled"]; ok {
+		if b, isBool := v.(bool); isBool {
+			cfg.CacheEnabled = b
+		}
+	} else if objC, ok := opts["symbols.cache"].(map[string]any); ok {
+		if v, ok := objC["enabled"]; ok {
+			if b, isBool := v.(bool); isBool {
+				cfg.CacheEnabled = b
+			}
+		}
+	}
 	if !present {
 		return cfg
 	}
@@ -459,7 +474,8 @@ func profileConfigHasSymbolOptions(pc *ProfileConfig) bool {
 	}
 	for k := range pc.Options {
 		if k == "symbols.lsp" || strings.HasPrefix(k, "symbols.lsp.") ||
-			k == "symbols.providers" || k == "symbols.order" {
+			k == "symbols.providers" || k == "symbols.order" ||
+			k == "symbols.cache" || strings.HasPrefix(k, "symbols.cache.") {
 			return true
 		}
 	}

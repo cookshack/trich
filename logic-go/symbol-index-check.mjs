@@ -650,12 +650,60 @@ async function main() {
         const r = await p3.request({ id: 'perf-corrupt', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c' }, 15000)
 
         check(r.ok === true && r.status === 'ok', 'corrupt cache rebuild failed')
+        const rebuilt = JSON.parse(Fs.readFileSync(cacheFile, 'utf8'))
+
+        check(rebuilt.schema === 'trich-symbol-cache' && rebuilt.version === 1 &&
+              !Fs.readFileSync(cacheFile, 'utf8').includes('broken cache'),
+              'corrupt cache not replaced on rebuild')
       }
       finally {
         await quitCleanly(p3, 'perf3')
       }
       console.log(`symbol-index-check: PASS symbols-cache-warm warm_load_ms=${warmWall}`)
       console.log('symbol-index-check: PASS symbols-perf-cache')
+
+      // Cache disable option: in-memory only, no cache directory created, safe
+      // additive lifecycle diagnostics expose counts/flags only (no paths/values).
+      const cacheOffDir = Path.join(root, 'cache-disabled')
+      const profileOfline = Path.join(root, 'profile-cache-disabled.json')
+      const offSecret = 'CACHE_OPTION_SECRET_070'
+
+      writeFile(profileOfline, JSON.stringify({
+        schema: 'trich-init/v1', profile: 'Symbols', warnings: [],
+        options: { 'symbols.cache.enabled': false, 'auth.secret': offSecret },
+        commands: [], bindings: [], places: [], roots: [],
+      }))
+      const p4Started = startService(root, perfWork, profileOfline, 'command', 'ctx-index-perf-cacheoff', [], { XDG_CACHE_HOME: cacheOffDir })
+
+      try {
+        const p4 = p4Started.client
+
+        check((await p4.request(helloReq(p4Started.token))).ok === true, 'cache-disabled hello failed')
+        const r = await p4.request({
+          id: 'cacheoff-def', op: 'definition', base: 'workspace', symbol: `fn_${fileCount - 1}`, path: 'src/d0/f0.c',
+        }, 15000)
+
+        check(r.ok === true && r.status === 'ok', 'cache-disabled query failed')
+        const st = await p4.request({ id: 'cacheoff-status', op: 'lifecycle', action: 'status' })
+
+        check(st.ok === true && st.symbol_index && st.symbol_index.cache_enabled === false &&
+              st.symbol_index.active === true && st.symbol_index.files >= fileCount &&
+              typeof st.symbol_index.revision === 'number', 'cache-disabled symbol_index lifecycle: ' + JSON.stringify(st.symbol_index))
+        check(!JSON.stringify(st).includes(root) && !JSON.stringify(st).includes(offSecret) &&
+              !p4.stderr.includes(root) && !p4.stderr.includes(offSecret),
+              'cache-disabled lifecycle/status leaked path or option value')
+        const q = await p4.request({ id: 'cacheoff-quit', op: 'quit' })
+
+        check(q.ok === true, 'cache-disabled quit failed')
+        const ex = await p4.waitExit()
+
+        check(ex.code === 0, 'cache-disabled exit code')
+      }
+      finally {
+        p4Started.client.kill()
+      }
+      check(!Fs.existsSync(cacheOffDir), 'cache disabled created cache directory')
+      console.log('symbol-index-check: PASS symbols-cache-disable-lifecycle')
     }
 
     // 7. Async timeout/cancel/concurrency on a fresh cold large index.

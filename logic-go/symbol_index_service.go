@@ -12,6 +12,7 @@ func (s *contextService) ensureSymbolIndex(roots []symbolRoot) *symbolIndex {
 	if s == nil {
 		return nil
 	}
+	cfg := s.symbolLSPConfigCached()
 	s.symbolIndexMu.Lock()
 	defer s.symbolIndexMu.Unlock()
 	if s.symbolIndex == nil {
@@ -28,8 +29,43 @@ func (s *contextService) ensureSymbolIndex(roots []symbolRoot) *symbolIndex {
 			}
 		}
 		s.symbolIndex = newSymbolIndex(workAbs, workCanon, s.contextID, roots)
+		if cfg != nil {
+			s.symbolIndex.cacheEnabled = cfg.CacheEnabled
+		}
 	}
 	return s.symbolIndex
+}
+
+// symbolIndexLifecycleStatus exposes safe additive count-only diagnostics for
+// the live index and cache (no paths, option values, query text or source).
+func (s *contextService) symbolIndexLifecycleStatus() map[string]any {
+	out := map[string]any{
+		"active": false, "revision": 0, "files": 0, "symbols": 0,
+		"bytes_scanned": 0, "truncated": false, "cache_enabled": true,
+		"cache_warm": false, "cache_removed": 0,
+	}
+	if s == nil {
+		return out
+	}
+	cfg := s.symbolLSPConfigCached()
+	if cfg != nil {
+		out["cache_enabled"] = cfg.CacheEnabled
+	}
+	idx := s.currentSymbolIndex()
+	if idx == nil {
+		return out
+	}
+	st := idx.statsSnapshot()
+	for _, k := range []string{"active", "revision", "files", "symbols", "bytes_scanned",
+		"truncated", "cache_enabled", "cache_warm", "cache_removed"} {
+		if v, ok := st[k]; ok {
+			out[k] = v
+		}
+	}
+	if sk, ok := st["skipped"].(map[string]any); ok && len(sk) > 0 {
+		out["skipped"] = sk
+	}
+	return out
 }
 
 func (s *contextService) currentSymbolIndexRevision() int {

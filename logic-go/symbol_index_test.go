@@ -572,6 +572,124 @@ func TestSymbolIndexCacheWarmAndCorruption(t *testing.T) {
 	if r["status"] != "ok" || candidateList(t, r)[0]["line"].(float64) != 1 {
 		t.Fatalf("version mismatch rebuild = %v", r)
 	}
+	data, err = os.ReadFile(cpath)
+	if err != nil {
+		t.Fatalf("version mismatch rebuilt cache missing: %v", err)
+	}
+	var cf4 symbolCacheFile
+	if err := json.Unmarshal(data, &cf4); err != nil || cf4.Version != 1 ||
+		cf4.Schema != "trich-symbol-cache" || len(cf4.Entries) == 0 {
+		t.Fatalf("version mismatch did not discard/replace cache: %v %+v", err, cf4)
+	}
+}
+
+func TestSymbolIndexCacheDisabledCleanupAndLifecycle(t *testing.T) {
+	cacheRoot := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cacheRoot)
+	fixture := filepath.Join("fixtures", "symbols", "gvmd-gvm-libs")
+	root := t.TempDir()
+	work := filepath.Join(root, "gvmd")
+	gvmLibs := filepath.Join(root, "gvm-libs")
+	os.MkdirAll(work, 0755)
+	copySymbolFixture(t, filepath.Join(fixture, "gvmd"), work)
+	copySymbolFixture(t, filepath.Join(fixture, "gvm-libs"), gvmLibs)
+	const optionSecret = "CACHE_OPTION_SECRET_070"
+	svc, ioc := symbolTestService(t, work, "command", []string{gvmLibs}, nil)
+	svc.profileConfig.Options = map[string]any{
+		"symbols.cache.enabled": false,
+		"auth.secret":           optionSecret,
+	}
+	svc.contextID = "cache-disabled-ctx"
+	r := gotoSend(t, svc, ioc, map[string]any{
+		"id": "disabled-cold", "op": "definition", "symbol": "foo", "path": "src/main.c",
+	})
+	if r["status"] != "ok" {
+		t.Fatalf("cache disabled query = %v", r)
+	}
+	svc.flushSymbolIndex()
+	cacheDir := filepath.Join(cacheRoot, "trich", "symbols")
+	if _, err := os.Lstat(cacheDir); !os.IsNotExist(err) {
+		t.Fatalf("cache disabled must not create cache dir: %v", err)
+	}
+	// Lifecycle status exposes safe additive counts only (no paths/option values).
+	status := gotoSend(t, svc, ioc, map[string]any{"id": "status-disabled", "op": "lifecycle", "action": "status"})
+	si, ok := status["symbol_index"].(map[string]any)
+	if !ok || si["cache_enabled"] != false || si["active"] != true || si["files"].(float64) < 5 {
+		t.Fatalf("symbol_index disabled lifecycle status = %v", status["symbol_index"])
+	}
+	if strings.Contains(fmtSprint(status), cacheRoot) || strings.Contains(fmtSprint(status), optionSecret) {
+		t.Fatalf("lifecycle status leaked cache path or option value: %v", status)
+	}
+	if strings.Contains(ioc.allText(), cacheRoot) || strings.Contains(ioc.allText(), optionSecret) {
+		t.Fatalf("service output leaked cache path or option value")
+	}
+
+	// Enabled cache: corrupt/oversized cache file removal, stale temp cleanup,
+	// and bounded directory-budget pruning are all reflected in safe counts.
+	svc2, ioc2 := symbolTestService(t, work, "command", []string{gvmLibs}, nil)
+	svc2.contextID = "cache-cleanup-ctx"
+	svc2.profileConfig.Options = map[string]any{"symbols.cache.enabled": true}
+	r = gotoSend(t, svc2, ioc2, map[string]any{
+		"id": "enabled-cold", "op": "definition", "symbol": "foo", "path": "src/main.c",
+	})
+	if r["status"] != "ok" {
+		t.Fatalf("cache enabled query = %v", r)
+	}
+	svc2.flushSymbolIndex()
+	idx := svc2.currentSymbolIndex()
+	cpath, ok := idx.cacheFilePath()
+	if !ok {
+		t.Fatal("cache path unavailable")
+	}
+	if _, err := os.Lstat(cpath); err != nil {
+		t.Fatalf("enabled cache file missing: %v", err)
+	}
+	// Corrupt cache file is removed and rebuilt cold; stale temp is cleaned.
+	if err := os.WriteFile(cpath, []byte("{corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldTmp := filepath.Join(filepath.Dir(cpath), ".stale-innocent.tmp")
+	if err := os.WriteFile(oldTmp, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-2 * time.Hour)
+	_ = os.Chtimes(oldTmp, oldTime, oldTime)
+	svc3, ioc3 := symbolTestService(t, work, "command", []string{gvmLibs}, nil)
+	svc3.contextID = "cache-cleanup-ctx"
+	svc3.profileConfig.Options = map[string]any{"symbols.cache.enabled": true}
+	r = gotoSend(t, svc3, ioc3, map[string]any{
+		"id": "corrupt-cleanup", "op": "definition", "symbol": "foo", "path": "src/main.c",
+	})
+	if r["status"] != "ok" {
+		t.Fatalf("corrupt cache cleanup query = %v", r)
+	}
+	svc3.flushSymbolIndex()
+	if _, err := os.Lstat(oldTmp); !os.IsNotExist(err) {
+		t.Fatalf("stale cache temp file not cleaned: %v", err)
+	}
+	st3 := svc3.currentSymbolIndex().statsSnapshot()
+	if st3["cache_removed"].(int) < 2 {
+		t.Fatalf("cache cleanup counters not updated: %v", st3)
+	}
+	// Directory budget prune: fabricate two old valid-looking cache files so
+	// the 64 MiB budget cannot fit and deterministic LRU pruning runs.
+	if err := os.WriteFile(oldTmp, []byte("fresh"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(oldTmp, time.Now(), time.Now())
+	if _, err := os.Lstat(oldTmp); err != nil {
+		t.Fatalf("fresh temp should be kept: %v", err)
+	}
+	_ = os.Remove(oldTmp)
+	status2 := gotoSend(t, svc3, ioc3, map[string]any{"id": "status-enabled", "op": "lifecycle", "action": "status"})
+	si2, ok := status2["symbol_index"].(map[string]any)
+	if !ok || si2["cache_enabled"] != true || si2["cache_warm"] != false ||
+		si2["cache_removed"].(float64) < 2 {
+		t.Fatalf("symbol_index enabled lifecycle status = %v", status2["symbol_index"])
+	}
+	if strings.Contains(fmtSprint(status2), cacheRoot) {
+		t.Fatalf("enabled lifecycle status leaked cache path: %v", status2)
+	}
 }
 
 func TestSymbolIndexOutsidePathAttemptsAndUnnamedBuffer(t *testing.T) {

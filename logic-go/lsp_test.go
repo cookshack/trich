@@ -153,6 +153,9 @@ func TestLSPConfigDefaultsValidationAndEnvFilter(t *testing.T) {
 	if cfg.Present || cfg.Enabled || len(cfg.Servers) != 0 {
 		t.Fatalf("default lsp config must be disabled/unconfigured: %+v", cfg)
 	}
+	if !cfg.CacheEnabled {
+		t.Fatalf("default cache config must be enabled")
+	}
 	for _, id := range []string{"lsp", "index", "tags", "fallback"} {
 		if !cfg.tierEnabled(id) {
 			t.Fatalf("default tier %s disabled", id)
@@ -224,6 +227,26 @@ func TestLSPConfigDefaultsValidationAndEnvFilter(t *testing.T) {
 	}})
 	if !flat.Enabled || len(flat.Servers) != 1 || flat.Servers[0].ID != "flat" || flat.IdleStopMs != 1234 {
 		t.Fatalf("flat option override failed: %+v", flat)
+	}
+	// Cache disable option: flat overrides object, invalid values keep default.
+	flatCache := parseLSPConfig(&ProfileConfig{Options: map[string]any{
+		"symbols.cache": map[string]any{"enabled": false},
+	}})
+	if flatCache.CacheEnabled {
+		t.Fatalf("symbols.cache.enabled object false ignored: %+v", flatCache)
+	}
+	flatOverride := parseLSPConfig(&ProfileConfig{Options: map[string]any{
+		"symbols.cache":         map[string]any{"enabled": false},
+		"symbols.cache.enabled": true,
+	}})
+	if !flatOverride.CacheEnabled {
+		t.Fatalf("symbols.cache.enabled flat override ignored: %+v", flatOverride)
+	}
+	badCache := parseLSPConfig(&ProfileConfig{Options: map[string]any{
+		"symbols.cache.enabled": "no",
+	}})
+	if !badCache.CacheEnabled {
+		t.Fatalf("invalid cache option must keep enabled default: %+v", badCache)
 	}
 	// Disable via providers list while server is configured.
 	dis := parseLSPConfig(&ProfileConfig{Options: map[string]any{

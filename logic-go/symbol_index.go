@@ -33,6 +33,7 @@ const (
 	symbolIndexCacheMaxDirBytes  = 64 << 20
 	symbolIndexDefaultWatchMs    = 100
 	symbolIndexMaxOverlayBytes   = 4 << 20
+	symbolIndexCacheStaleTmpAge  = time.Hour
 )
 
 var (
@@ -117,6 +118,8 @@ type symbolIndex struct {
 	cacheDirty    bool
 	cacheLastMs   float64
 	lastCacheAt   time.Time
+	cacheEnabled  bool
+	cacheRemoved  int
 	built         bool
 	active        bool
 	revision      int
@@ -144,8 +147,9 @@ func newSymbolIndex(workAbs, workCanon, contextID string, roots []symbolRoot) *s
 		buildSem: make(chan struct{}, 1),
 		files:    map[string]*indexFile{}, overlays: map[string]*indexFile{},
 		skipped: map[string]int64{}, fsWatchFD: -1,
-		rootsKey:   symbolRootsSignature(roots),
-		contextKey: symbolIndexContextKey(workCanon, contextID, roots),
+		cacheEnabled: true,
+		rootsKey:     symbolRootsSignature(roots),
+		contextKey:   symbolIndexContextKey(workCanon, contextID, roots),
 	}
 }
 
@@ -569,8 +573,20 @@ func rootKeyCanon(r symbolRoot) string {
 	return r.Abs
 }
 
+func (idx *symbolIndex) noteCacheRemoved(n int) {
+	if idx == nil || n <= 0 {
+		return
+	}
+	idx.mu.Lock()
+	idx.cacheRemoved += n
+	idx.mu.Unlock()
+}
+
 func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
 	out := map[string]*indexFile{}
+	if !idx.cacheEnabled {
+		return out
+	}
 	path, ok := idx.cacheFilePath()
 	if !ok {
 		return out
@@ -582,7 +598,14 @@ func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
 		}
 		return out
 	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() || fi.Size() > symbolIndexCacheMaxFileBytes {
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return out
+	}
+	if fi.Size() > symbolIndexCacheMaxFileBytes {
+		// Stale/oversized regular cache file: remove without following links.
+		if err := os.Remove(path); err == nil {
+			idx.noteCacheRemoved(1)
+		}
 		return out
 	}
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
@@ -597,6 +620,9 @@ func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
 		if n > 0 {
 			if len(data)+n > symbolIndexCacheMaxFileBytes {
 				_ = f.Close()
+				if err := os.Remove(path); err == nil {
+					idx.noteCacheRemoved(1)
+				}
 				return map[string]*indexFile{}
 			}
 			data = append(data, buf[:n]...)
@@ -608,12 +634,16 @@ func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
 	_ = f.Close()
 	var cf symbolCacheFile
 	if err := json.Unmarshal(data, &cf); err != nil {
-		_ = os.Remove(path)
+		if err := os.Remove(path); err == nil {
+			idx.noteCacheRemoved(1)
+		}
 		return out
 	}
 	if cf.Schema != symbolIndexSchema || cf.Version != symbolIndexCacheVersion ||
 		cf.ProviderVersion != symbolIndexProviderVersion {
-		_ = os.Remove(path)
+		if err := os.Remove(path); err == nil {
+			idx.noteCacheRemoved(1)
+		}
 		return out
 	}
 	rootsByKey := make(map[string]symbolRoot, len(roots))
@@ -632,6 +662,9 @@ func (idx *symbolIndex) loadCache(roots []symbolRoot) map[string]*indexFile {
 }
 
 func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
+	if !idx.cacheEnabled {
+		return
+	}
 	dir, ok := ensureSymbolCacheDir()
 	if !ok {
 		return
@@ -673,7 +706,10 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 	}
 	final := filepath.Join(dir, contextKey+".json")
 	// Prune total cache directory budget (64 MiB) deterministically by mtime
-	// ascending then lexical name, keeping the new file bounded.
+	// ascending then lexical name, keeping the new file bounded. Stale
+	// leftover temp files older than the bounded age are removed safely
+	// (regular files only, never following symlinks).
+	removed := 0
 	if entries, derr := os.ReadDir(dir); derr == nil {
 		type oldFile struct {
 			name string
@@ -687,10 +723,21 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 				continue
 			}
 			name := de.Name()
+			full := filepath.Join(dir, name)
+			if strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".tmp") {
+				fi, serr := os.Lstat(full)
+				if serr == nil && fi.Mode()&os.ModeSymlink == 0 &&
+					fi.Mode().IsRegular() &&
+					time.Since(fi.ModTime()) > symbolIndexCacheStaleTmpAge {
+					if os.Remove(full) == nil {
+						removed++
+					}
+				}
+				continue
+			}
 			if strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
 				continue
 			}
-			full := filepath.Join(dir, name)
 			fi, serr := os.Lstat(full)
 			if serr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 				continue
@@ -712,9 +759,12 @@ func (idx *symbolIndex) writeCache(ctx *symbolQueryCtx) {
 			if total <= symbolIndexCacheMaxDirBytes {
 				break
 			}
-			_ = os.Remove(filepath.Join(dir, old.name))
-			total -= old.size
+			if os.Remove(filepath.Join(dir, old.name)) == nil {
+				removed++
+				total -= old.size
+			}
 		}
+		idx.noteCacheRemoved(removed)
 		if total > symbolIndexCacheMaxDirBytes {
 			return
 		}
@@ -1305,6 +1355,7 @@ func (idx *symbolIndex) statsSnapshot() map[string]any {
 		"truncated": idx.truncated, "skipped": sk,
 		"last_scan_ms":        float64(idx.lastScanNs) / 1e6,
 		"cache_last_write_ms": idx.cacheLastMs, "cache_warm": idx.cacheWarm,
+		"cache_enabled": idx.cacheEnabled, "cache_removed": idx.cacheRemoved,
 	}
 }
 
@@ -1335,8 +1386,9 @@ func (idx *symbolIndex) flushCache() {
 	idx.mu.Lock()
 	active := idx.active || idx.built
 	dirty := idx.cacheDirty
+	enabled := idx.cacheEnabled
 	idx.mu.Unlock()
-	if !active || !dirty {
+	if !active || !dirty || !enabled {
 		return
 	}
 	idx.acquireBuild(nil)

@@ -1984,6 +1984,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 			fields["file_watch"] = s.fileWatchStatus()
 			fields["processes"] = s.processesLifecycleStatus()
 			fields["symbol_lsp"] = s.symbolLSPLifecycleStatus()
+			fields["symbol_index"] = s.symbolIndexLifecycleStatus()
 			fields["dir_async"] = map[string]any{
 				"pending":          s.dirPending != nil,
 				"queued":           len(s.dirQueued),
