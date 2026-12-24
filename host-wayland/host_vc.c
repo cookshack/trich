@@ -10,6 +10,8 @@
 #define HOST_VC_EQUAL_LOG 3
 #define HOST_VC_EQUAL_BRANCH 4
 
+static void host_vc_reload_target_buffer(Host *h, const char *path);
+
 static int host_vc_is_patch_result(const ServiceVcResult *r) {
   return r && (strcmp(r->action, "diff") == 0 ||
                strcmp(r->action, "show") == 0);
@@ -486,6 +488,7 @@ static void host_vc_apply_result(Host *h, ServiceVcResult *res,
            res->reverse ? 1 : 0, src);
     fflush(stdout);
     host_yell(h, src, res->reverse ? "Reversed hunk" : "Applied hunk");
+    host_vc_reload_target_buffer(h, h->vc.apply_path);
     (void)host_vc_refresh(h, "apply");
     return;
   }
@@ -1606,6 +1609,31 @@ int host_vc_open_source(Host *h, int index, int has_index, int other,
   fflush(stdout);
   h->redraw_needed = 1;
   return 1;
+}
+
+static void host_vc_reload_target_buffer(Host *h, const char *path) {
+  const ServiceView *v;
+  int i;
+
+  if (!h || !h->svc || !path || !path[0])
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  for (i = 0; i < v->n_entries; i++) {
+    const ServiceViewEntry *e = &v->entries[i];
+
+    if (!host_entry_is_editable(e) || !e->id || !e->id[0] ||
+        !e->buffer_name || strcmp(e->buffer_name, path) != 0)
+      continue;
+    {
+      char fields[256];
+
+      snprintf(fields, sizeof(fields), "\"view\":\"%s\"", e->id);
+      (void)host_send_window_request(h, "revert-buffer", fields);
+    }
+    return;
+  }
 }
 
 int host_vc_apply_hunk(Host *h, int reverse, const char *source) {
