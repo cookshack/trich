@@ -709,7 +709,7 @@ for (const n of [2, 3]) {
     'editable s chord not empty-key no-op at step ' + n)
   check(seq(n) === seq(1), 'editable s chord mutated seq at step ' + n)
 }
-check(/active_kind=listing active_title="Dir \."/.test(step(4).line), 'Dir focus: ' + step(4).line)
+check(/active_kind=listing active_title="Dir \."/.test(step(4).line), 'Dir focus')
 for (const n of [5, 6]) {
   check(step(n).logs.some(l => /^info host_key_empty seq="s [mp]" source=key context=service surface=dir /.test(l)),
     'Dir s chord not empty-key no-op at step ' + n)

@@ -864,6 +864,16 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "scroll up";
     else if (strcmp(key, "Page_Down") == 0 || strcmp(key, "PageDown") == 0)
       alias = "scroll down";
+    else if (strcmp(key, "Space") == 0 &&
+             (strcmp(surface, "processes") == 0 ||
+              strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "service") == 0))
+      alias = "scroll down";
+    else if (strcmp(key, "Backspace") == 0 &&
+             (strcmp(surface, "processes") == 0 ||
+              strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "service") == 0))
+      alias = "scroll up";
     if (alias) {
       const HostCommand *ac = host_command_find_any((Host *)h, alias);
 
@@ -871,9 +881,15 @@ static const HostCommand *host_describe_find_command(const Host *h,
         return ac;
     }
   }
-  /* Dir q mirrors Electron Dir/View/Dir-mode bury even though the registry
-   * key for bury is the global C-x C-b. */
-  if (h->svc && strcmp(surface, "dir") == 0 && strcmp(key, "q") == 0) {
+  /* Display/view buffer loose standard (todo 125): q buries across Dir,
+   * top/processes, rendered Markdown, output and host-rendered special views
+   * even though the registry primary key for bury is the global C-x C-b. */
+  if (h->svc && strcmp(key, "q") == 0 &&
+      (strcmp(surface, "dir") == 0 ||
+       strcmp(surface, "processes") == 0 ||
+       strcmp(surface, "markdown") == 0 ||
+       strcmp(surface, "output") == 0 ||
+       strcmp(surface, "service") == 0)) {
     const HostCommand *bury = host_command_find_any((Host *)h, "bury");
 
     if (bury)

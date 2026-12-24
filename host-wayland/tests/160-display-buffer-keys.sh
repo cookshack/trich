@@ -334,6 +334,12 @@ top-tick
 focus view-0
 key C-x
 key k
+describe-key open
+describe-key key q
+describe-key open
+describe-key key Space
+describe-key open
+describe-key key Backspace
 key q
 open-file note.txt 1 1
 describe-command view about
@@ -449,6 +455,9 @@ has(mainLines, /^info about_scroll action=scroll delta=-\d+ .* moved=1 source=ke
 has(mainLines, /^info messages_scroll action=down .* moved=1 source=key$/, 'Messages Space page down')
 has(mainLines, /^info messages_scroll action=up .* moved=1 source=key$/, 'Messages Backspace page up')
 has(mainLines, /^info host_scroll action=down source=key seq=Space page=\d+$/, 'Markdown/output Space')
+has(smallLines, /^info describe_key key="q" command="bury" .* mode=processes found=1$/, 'describe-key top q bury')
+has(smallLines, /^info describe_key key="Space" command="scroll down" .* mode=processes found=1$/, 'describe-key top Space page down')
+has(smallLines, /^info describe_key key="Backspace" command="scroll up" .* mode=processes found=1$/, 'describe-key top Backspace page up')
 has(smallLines, /^info describe_command_scroll action=scroll delta=\d+ .* moved=1 source=key$/, 'Describe Command Space page down')
 has(smallLines, /^info describe_command_scroll action=scroll delta=-\d+ .* moved=1 source=key$/, 'Describe Command Backspace page up')
 

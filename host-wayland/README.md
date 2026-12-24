@@ -263,6 +263,14 @@ no new dependencies.
   command-list keys, A-x search, `describe-key` resolution, unbound `s n`/`s t`
   no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
   PPM/log evidence.
+- `tests/160-display-buffer-keys.sh` — focused todo 125 uniform display/view
+  buffer loose standard: `q` bury, `Space` page down, `Backspace` page up
+  across top (main table only below procps header, bounded top/bottom, cursor/
+  filter/sort preserved, safe `host_processes_scroll` logs), Dir, Markdown,
+  VC, Man, shell output, Samples, Options, Buffers, Describe Buffer, About,
+  Describe Command and Messages; top single-buffer `q` no-op, detail-overlay
+  `q` close precedence, editable/prompt/y-n non-interference, describe-key
+  mapping, dark/light PPM/step evidence, and token/process-secret non-leak.
 - `tests/145-top-layout-cmdline.sh` — focused todo 120 procps layout and
   full-command coverage: multi-line summary band ink (title/Tasks/per-CPU/
   Mem/Swap/state/header), header-aware column-header click at row 7, inert
@@ -711,7 +719,9 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   are unchanged. Non-editable Code/output/man views keep viewport-only page
   scroll, while a focused Dir view moves its Dir point by a page and
   scrolls its viewport by the same page (`view-scroll` `dy` + `dir move
-  delta=±page`, additive `host_dir_page` log). Additive evidence:
+  delta=±page`, additive `host_dir_page` log); display/view buffers also
+  accept the loose-standard `Space`/`Backspace` page aliases and `q` bury
+  described in "Display/view buffer loose standard" above. Additive evidence:
   `info host_scroll action=up|down source=... seq=... page=N` and editable
   `info host_page ... surface=editable|core from_line=... to_line=...
   goal_col=... point_offset=... moved=... old_first=... first=...
@@ -735,6 +745,40 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   history) keep `n`/`p` as typed characters. Man keeps `n`/`p` for
   next/previous section and `C-n`/`C-p` for line scroll, and Dir/output
   `n`/`p` bindings remain unchanged.
+- **Display/view buffer loose standard (non-editable buffers; todo 125):** the
+  owner's working term "div buf" (as opposed to an editable "ed buf") is
+  documented here as a **display/view buffer**: any focused non-editable
+  surface such as Dir, top/processes, rendered Markdown, VC, Man, Options,
+  Samples (the host-rendered persistent `builtin` record and the samples Dir
+  view), Buffers, Describe Buffer, Describe Command, About, Messages, and
+  shell/compile output. Across all of them `q` buries the current buffer via
+  existing safe bury semantics (`host_service_bury_action` / service MRU ring;
+  never close/destroy/quit/discard state; single-buffer/no-context is a
+  deterministic no-op with structured `host_bury`/`*_close` logs), `Space`
+  (and `" "`) pages down, and `Backspace` pages up, alongside the existing
+  `C-v`/`Page_Down`/`PageDown` and `A-v`/`Page_Up`/`PageUp` aliases. The shared
+  `host_display_page_key_dir()` helper recognizes those display page keys only
+  after editable/prompt/overlay dispatch, so editable buffers and prompts keep
+  Space/Backspace as text-edit keys, y/n confirmations and overlays keep their
+  local precedence (overlay `q` closes the overlay), and the Code cockpit
+  keeps its own `Space` row-select / `Enter` prompt / `q` question bindings.
+  Page steps follow each surface's legitimate viewport: top pages the
+  process-table viewport below the fixed summary/column header rows (via the
+  `processes` `scroll` action, preserving cursor/selection/filter/sort and
+  clamping at top/bottom; `info host_processes_scroll action=down|up
+  source=... seq=... kind=processes page=... rows=... table_rows=...
+  old_start=... new_start=... moved=... clamped=... no_mutation=... ok=...`),
+  Dir retains its intentional half-page viewport-only `Space`/`Backspace`
+  (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
+  keys keep the Dir point/page behavior, Markdown/output/Samples page their
+  viewport and log `host_scroll`/`host_samples_scroll`, VC/Man/Options/
+  Buffers/Describe/About/Describe Command/Messages keep their existing
+  page-size conventions and structured `*_scroll`/`*_select` logs. Public
+  `describe-key` resolves `q` -> `bury`, `Space` -> `scroll down` and
+  `Backspace` -> `scroll up` on display surfaces (Dir/output keep their
+  surface-specific scroll commands), and the global page-scroll/describe-key
+  docs list these aliases. Display views are never made editable and route no
+  display key/typing into the Go editable core.
 - **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
   printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
   editing works); special keys map to core key tokens (`Enter`, `Tab`,
