@@ -43,9 +43,9 @@ done
 }
 M6_TOKEN_VALUE=$(cat "$M6_TOKEN")
 
-cat >"$M6_DIR/script.txt" <<'EOF'
+cat >"$M6_DIR/script.txt" <<EOF
 open-dir .
-focus .
+focus $M6_WORK
 key s s
 key s n
 key F
@@ -69,7 +69,7 @@ dir filter
 dir sort size
 dir sort name
 click-tab 1
-click-tab 2
+click-tab 0
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -100,9 +100,11 @@ if grep -q '"value":"zzz"' "$M6_DIR/m6.out"; then
   grep 'window_request .*op=dir' "$M6_DIR/m6.out" >&2 || true
   exit 1
 fi
-node - "$M6_DIR/m6.out" <<'NODE'
+M6_WORK="$M6_WORK" node - "$M6_DIR/m6.out" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
+const work = process.env.M6_WORK
+const wesc = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 let pending = { reqs: [], prompts: [], listings: [], statuses: [] }
@@ -162,14 +164,14 @@ function eq(got, want, msg) {
   eq(l.filter, '', 'initial listing filter')
   eq(l.entries, 4, 'initial listing entries')
   eq(l.lines, 4, 'initial listing lines')
-  status(1, /status: Dir \./)
+  status(1, new RegExp('status: Dir ' + wesc))
 }
 req(3, /"action":"sort","value":"size","view":"view-\d+"/)
 eq(listing(3).sort, 'size', 'key s s sort size')
-status(3, /status: Dir \./)
+status(3, new RegExp('status: Dir ' + wesc))
 req(4, /"action":"sort","value":"name","view":"view-\d+"/)
 eq(listing(4).sort, 'name', 'key s n sort back to name')
-prompt(5, /kind=dir-filter target=\. session= text="" event=open$/)
+prompt(5, new RegExp('kind=dir-filter target=' + wesc + ' session= text="" event=open$'))
 status(5, /Host prompt \[dir-filter\]/)
 prompt(6, /kind=dir-filter .*text="txt" event=edit$/)
 prompt(7, /kind=dir-filter .*text="tx" event=edit$/)
@@ -183,7 +185,7 @@ req(9, /"action":"filter","value":"txt","view":"view-\d+"/)
   eq(l.lines, 2, 'filter submit listing lines')
   eq(l.sort, 'name', 'filter submit keeps sort')
 }
-status(9, /status: Dir \.  Filter: txt/)
+status(9, new RegExp('status: Dir ' + wesc + '  Filter: txt'))
 prompt(10, /kind=dir-filter .*text="txt" event=open$/)
 prompt(11, /kind=dir-filter .*text="tx" event=edit$/)
 prompt(12, /kind=dir-filter .*text="t" event=edit$/)
@@ -196,7 +198,7 @@ req(14, /"action":"filter","value":"","view":"view-\d+"/)
   eq(l.entries, 4, 'empty filter submit entries')
   eq(l.lines, 4, 'empty filter submit lines')
 }
-status(14, /^info host_status text="status: Dir \." theme=dark$/)
+status(14, new RegExp('^info host_status text="status: Dir ' + wesc + '" theme=dark$'))
 prompt(15, /kind=dir-filter .*text="" event=open$/)
 prompt(16, /kind=dir-filter .*text="zzz" event=edit$/)
 prompt(17, /kind=dir-filter .*text="zzz" event=cancel$/)
@@ -209,7 +211,7 @@ req(18, /"action":"filter","value":"parser"/)
   eq(l.entries, 1, 'script dir filter parser entries')
   eq(l.lines, 1, 'script dir filter parser lines')
 }
-status(18, /status: Dir \.  Filter: parser/)
+status(18, new RegExp('status: Dir ' + wesc + '  Filter: parser'))
 req(19, /"action":"filter","value":"notes txt"/)
 {
   const l = listing(19)
@@ -230,10 +232,10 @@ req(22, /"action":"filter","value":""/)
 }
 req(23, /"action":"sort","value":"size"/)
 eq(listing(23).sort, 'size', 'script dir sort size')
-status(23, /status: Dir \./)
+status(23, new RegExp('status: Dir ' + wesc))
 req(24, /"action":"sort","value":"name"/)
 eq(listing(24).sort, 'name', 'script dir sort name')
-status(24, /status: Dir \./)
+status(24, new RegExp('status: Dir ' + wesc))
 NODE
 check_ppm_ink "$M6_STEPS/step-04.ppm" 800 400 100
 check_ppm_ink "$M6_STEPS/step-05.ppm" 800 400 100
@@ -241,7 +243,7 @@ check_ppm_ink "$M6_STEPS/step-09.ppm" 800 400 100
 check_ppm_ink "$M6_STEPS/step-18.ppm" 800 400 50
 check_ppm_ink "$M6_STEPS/step-24.ppm" 800 400 100
 check_ppm_ink "$M6_DIR/m6.ppm" 800 400 100
-grep -q '^info host_dir_tab pane=pane-[0-9][0-9]* index=2 title="Dir \." label="\." icon=dir cells=4 active=1$' "$M6_DIR/m6.out" || {
+grep -q "^info host_dir_tab pane=pane-[0-9][0-9]* index=0 title=\"Dir $M6_WORK\" label=\"$M6_WORK\" icon=dir cells=[0-9][0-9]* active=1$" "$M6_DIR/m6.out" || {
   echo "test: M6 Dir tab icon/log missing" >&2
   grep 'host_dir_tab' "$M6_DIR/m6.out" >&2 || true
   exit 1
@@ -251,8 +253,8 @@ grep -q '^info script_step index=25 .*command=click-tab 1 .*active_kind=external
   grep '^info script_step index=25' "$M6_DIR/m6.out" >&2 || true
   exit 1
 }
-grep -q '^info script_step index=26 .*command=click-tab 2 .*active_kind=listing active_title="Dir \."' "$M6_DIR/m6.out" || {
-  echo "test: M6 click-tab 2 did not select Dir tab (icon width geometry)" >&2
+grep -q "^info script_step index=26 .*command=click-tab 0 .*active_kind=listing active_title=\"Dir $M6_WORK\"" "$M6_DIR/m6.out" || {
+  echo "test: M6 click-tab 0 did not select Dir tab (icon width geometry)" >&2
   grep '^info script_step index=26' "$M6_DIR/m6.out" >&2 || true
   exit 1
 }

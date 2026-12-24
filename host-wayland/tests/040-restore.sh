@@ -65,7 +65,7 @@ grep -q '"schema":"trich-restore"' "$REST_DIR/build.out" || {
   cat "$REST_DIR/build.out" >&2 || true
   exit 1
 }
-grep -q '"views":3' "$REST_DIR/build.out" || {
+grep -q '"views":4' "$REST_DIR/build.out" || {
   echo "test: restore-save response view count mismatch" >&2
   cat "$REST_DIR/build.out" >&2 || true
   exit 1
@@ -104,17 +104,17 @@ grep -q '^info service_layout schema=1 .* panes=2 .*active_kind=external-stream 
   cat "$REST_DIR/first.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-0 session=ses_main .*reattach=pending' "$REST_DIR/first.out" || {
+grep -q '^info service_external view=view-1 session=ses_main .*reattach=pending' "$REST_DIR/first.out" || {
   echo "test: restored first host main Code not pending async reattach" >&2
   grep '^info service_external ' "$REST_DIR/first.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-1 session=ses_sub .*reattach=pending' "$REST_DIR/first.out" || {
+grep -q '^info service_external view=view-2 session=ses_sub .*reattach=pending' "$REST_DIR/first.out" || {
   echo "test: restored first host subagent not pending async reattach" >&2
   grep '^info service_external ' "$REST_DIR/first.out" >&2 || true
   exit 1
 }
-grep -q '^info service_surface view=view-2 kind=editable surface=document buffer=parser.go modified=0 point_line=3 point_col=1' "$REST_DIR/first.out" || {
+grep -q '^info service_surface view=view-3 kind=editable surface=document buffer=parser.go modified=0 point_line=3 point_col=1' "$REST_DIR/first.out" || {
   echo "test: restored first host did not render editable buffer/point" >&2
   grep '^info service_surface ' "$REST_DIR/first.out" >&2 || true
   exit 1
@@ -150,13 +150,13 @@ if grep -q 'response_ok=0' "$REST_DIR/after.out"; then
   grep 'script_step .*response_ok=0' "$REST_DIR/after.out" >&2 || true
   exit 1
 fi
-grep -q '^info service_external view=view-0 session=ses_main .*status=busy .*reattach=attached' "$REST_DIR/after.out" || {
+grep -q '^info service_external view=view-1 session=ses_main .*status=busy .*reattach=attached' "$REST_DIR/after.out" || {
   echo "test: restored host did not see main Code reattach attached" >&2
   grep '^info service_external ' "$REST_DIR/after.out" >&2 || true
   grep '^info service_external ' "$REST_DIR/first.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-1 session=ses_sub .*status=done .*reattach=attached' "$REST_DIR/after.out" || {
+grep -q '^info service_external view=view-2 session=ses_sub .*status=done .*reattach=attached' "$REST_DIR/after.out" || {
   echo "test: restored host did not see subagent reattach attached/done" >&2
   grep '^info service_external ' "$REST_DIR/after.out" >&2 || true
   exit 1

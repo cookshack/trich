@@ -23,7 +23,7 @@ chmod 700 "$M6T20_RUNTIME"
 printf 'package parser\n' >"$M6T20_WORK/parser.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T20_RUNTIME" \
   --work "$M6T20_WORK" --context-id ctx-host-m6t20 --role command \
-  --subscribe-queue 8 --response-queue 64 \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
   --opencode-fixture "$M6T20_FIXTURE" \
   >"$M6T20_DIR/svc.out" 2>"$M6T20_DIR/svc.err" &
 SVC_PID=$!
@@ -103,7 +103,7 @@ if grep -q '^info service_response .*ok=0' "$M6T20_DIR/a.out"; then
   cat "$M6T20_DIR/a.out" >&2 || true
   exit 1
 fi
-grep -q '^info service_session .*id=ses_main parent=.* lane=main lane_kind=main .*view=view-0 title="Fix parser" agent=build$' "$M6T20_DIR/a.out" || {
+grep -q '^info service_session .*id=ses_main parent=.* lane=main lane_kind=main .*view=view-1 title="Fix parser" agent=build$' "$M6T20_DIR/a.out" || {
   echo "test: M6T20 service_session main agent/additive field missing" >&2
   grep '^info service_session ' "$M6T20_DIR/a.out" | head -4 >&2 || true
   exit 1
@@ -169,19 +169,19 @@ for (let n = 1; n <= 27; n++) {
 }
 for (const n of [1, 24, 27]) {
   req(n, /op=focus base_seq=\d+ fields="session":"ses_main"$/)
-  focusLine(n, /action=select session=ses_main view=view-0 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-0 no_mutation=0 source=window actor=window$/)
-  if (!/focus=view-0 .*active_title="Code: Fix parser"/.test(step(n).line))
+  focusLine(n, /action=select session=ses_main view=view-1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+  if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(n).line))
     fail('step ' + n + ' did not focus main session: ' + step(n).line)
 }
 for (const n of [2, 4, 6, 25]) {
   req(n, /op=focus base_seq=\d+ fields="session":"ses_sub"$/)
-  focusLine(n, /action=(next|prev|select) session=ses_sub view=view-1 ok=1 code= reason= .*no_mutation=0 source=window actor=window$/)
-  if (!/focus=view-1 .*active_title="Task: scan tests/.test(step(n).line))
+  focusLine(n, /action=(next|prev|select) session=ses_sub view=view-2 ok=1 code= reason= .*no_mutation=0 source=window actor=window$/)
+  if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(n).line))
     fail('step ' + n + ' did not focus subagent session: ' + step(n).line)
 }
 for (const n of [3, 5, 7]) {
   req(n, /op=focus base_seq=\d+ fields="session":"ses_main"$/)
-  focusLine(n, /action=(next|prev) session=ses_main view=view-0 ok=1 .*no_mutation=0 source=window actor=window$/)
+  focusLine(n, /action=(next|prev) session=ses_main view=view-1 ok=1 .*no_mutation=0 source=window actor=window$/)
 }
 // Todo 104: clean Sessions header, no key legends in status/prompt/overlay logs.
 if (!lines.some(l => /^info host_ui_text kind=session-picker text="Sessions" source=render$/.test(l)))
@@ -192,15 +192,15 @@ for (const l of lines) {
 }
 // Picker opens with active selection, highlights numeric/id/title matches.
 prompt(8, /^info host_prompt active=1 kind=session-picker target= session=ses_main text="" event=open$/)
-one(allItems, /index=0 id=ses_main title="Fix parser" agent=build lane=main lane_kind=main view=view-0 status=busy active=1/, 'initial main switcher item')
-one(allItems, /index=1 id=ses_sub title="scan tests" agent=explore lane=subagent lane_kind=call view=view-1 status=done active=0/, 'initial sub switcher item')
+one(allItems, /index=0 id=ses_main title="Fix parser" agent=build lane=main lane_kind=main view=view-1 status=busy active=1/, 'initial main switcher item')
+one(allItems, /index=1 id=ses_sub title="scan tests" agent=explore lane=subagent lane_kind=call view=view-2 status=done active=0/, 'initial sub switcher item')
 one(allSwitchers, /count=2 active_session=ses_main active_index=0/, 'initial switcher summary')
 one(step(8).pickers, /active=1 selection=0 selection_id=ses_main count=2 active_session=ses_main text="" event=open$/, 'step 8 picker')
 status(8, /^info host_status text="Host prompt \[session-picker\]:" theme=dark$/)
 one(step(9).pickers, /selection=1 selection_id=ses_sub .*text="2" event=edit$/, 'step 9 numeric selection')
 status(9, /Host prompt \[session-picker\]: 2"/)
 req(10, /op=focus base_seq=\d+ fields="session":"ses_sub"$/)
-focusLine(10, /action=picker session=ses_sub view=view-1 ok=1 .*no_mutation=0 source=window actor=window$/)
+focusLine(10, /action=picker session=ses_sub view=view-2 ok=1 .*no_mutation=0 source=window actor=window$/)
 prompt(10, /kind=session-picker target= session=ses_main text="2" event=submit$/)
 one(step(10).responses, /^info service_response .*ok=1 /, 'step 10 response')
 status(10, /status: Task: scan tests .*  ses_sub/)
@@ -208,10 +208,10 @@ prompt(11, /kind=session-picker target= session=ses_sub text="" event=open$/)
 one(step(12).pickers, /selection=0 selection_id=ses_main .*text="Fix parser" event=edit$/, 'step 12 title selection')
 status(12, /Host prompt \[session-picker\]: Fix parser"/)
 req(13, /op=focus base_seq=\d+ fields="session":"ses_main"$/)
-focusLine(13, /action=picker session=ses_main view=view-0 ok=1 .*no_mutation=0 source=window actor=window$/)
+focusLine(13, /action=picker session=ses_main view=view-1 ok=1 .*no_mutation=0 source=window actor=window$/)
 one(step(15).pickers, /selection=1 selection_id=ses_sub .*text="ses_sub" event=edit$/, 'step 15 id selection')
 req(16, /op=focus base_seq=\d+ fields="session":"ses_sub"$/)
-focusLine(16, /action=picker session=ses_sub view=view-1 ok=1 .*no_mutation=0 source=window actor=window$/)
+focusLine(16, /action=picker session=ses_sub view=view-2 ok=1 .*no_mutation=0 source=window actor=window$/)
 // Unknown/stale picker target stays open, reports structured error, sends no focus.
 one(step(19).errors, /^info host_prompt_error kind=session-picker target= reason=session_not_found$/, 'step 19 stale picker error')
 none(step(19).reqs, /op=focus /, 'step 19 stale picker')
@@ -224,10 +224,10 @@ one(step(22).pickers, /selection=1 selection_id=ses_sub .*text="9" event=edit$/,
 prompt(23, /kind=session-picker .*text="9" event=cancel$/)
 none(step(23).reqs, /op=focus /, 'step 23 picker cancel')
 // Script select unknown target is a local structured no-op, no request/mutation.
-one(step(26).focus, /^info service_focus action=select session=bogus view= ok=0 code= reason=session_not_found base_seq=\d+ seq=\d+ focus=view-1 no_mutation=1 source=window actor=window$/, 'step 26 script stale selection')
-one(step(26).switches, /^info session_switch action=select target=bogus view= ok=0 code= reason=session_not_found base_seq=\d+ seq=\d+ focus=view-1 no_mutation=1 source=window actor=window$/, 'step 26 switch log')
+one(step(26).focus, /^info service_focus action=select session=bogus view= ok=0 code= reason=session_not_found base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/, 'step 26 script stale selection')
+one(step(26).switches, /^info session_switch action=select target=bogus view= ok=0 code= reason=session_not_found base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/, 'step 26 switch log')
 none(step(26).reqs, /op=focus /, 'step 26 stale script selection')
-if (!/focus=view-0 .*active_title="Code: Fix parser"/.test(step(27).line))
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(27).line))
   fail('step 27 numeric script select failed: ' + step(27).line)
 NODE
 check_ppm_ink "$M6T20_STEPS_A/step-02.ppm" 800 400 50
@@ -368,12 +368,12 @@ if (!/response_ok=1 /.test(step(1).line)) fail('step 1 response_ok mismatch: ' +
 if (!/response_ok=0 response_code=conflict /.test(step(2).line))
   fail('step 2 stale conflict script_step mismatch: ' + step(2).line)
 one(step(2).responses, /^info service_response .*ok=0 .*code=conflict /, 'step 2 conflict response')
-one(step(2).focus, /^info service_focus action=next session=ses_sub view=view-1 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=view-1 no_mutation=1 source=window actor=window$/, 'step 2 conflict focus')
+one(step(2).focus, /^info service_focus action=next session=ses_sub view=view-2 ok=0 code=conflict reason=service_error base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/, 'step 2 conflict focus')
 if (step(2).focus.some(l => / ok=1 /.test(l)))
   fail('step 2 stale conflict retried/mutated focus: ' + JSON.stringify(step(2).focus))
 one(step(2).switches, /^info session_switch action=next target=ses_sub .*ok=0 code=conflict reason=service_error .*no_mutation=1 source=window actor=window$/, 'step 2 conflict switch')
 if (!/response_ok=1 /.test(step(3).line)) fail('step 3 response_ok mismatch: ' + step(3).line)
-one(step(3).focus, /^info service_focus action=next session=ses_main view=view-0 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-0 no_mutation=0 source=window actor=window$/, 'step 3 recovery focus')
+one(step(3).focus, /^info service_focus action=next session=ses_main view=view-1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 3 recovery focus')
 const m2 = step(2).focus[0].match(/seq=(\d+)/)
 const m3 = step(3).focus[0].match(/seq=(\d+)/)
 if (Number(m3[1]) !== Number(m2[1]) + 1)
@@ -398,7 +398,7 @@ mkdir -p "$M6T20E_RUNTIME" "$M6T20E_WORK" "$M6T20E_STEPS"
 chmod 700 "$M6T20E_RUNTIME"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T20E_RUNTIME" \
   --work "$M6T20E_WORK" --context-id ctx-host-m6t20e --role command \
-  --subscribe-queue 8 --response-queue 64 \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
   --opencode-fixture "$M6T20_EMPTY" \
   >"$M6T20E_DIR/svc.out" 2>"$M6T20E_DIR/svc.err" &
 SVC_PID=$!
@@ -523,7 +523,7 @@ chmod 700 "$M6T21_RUNTIME"
 printf 'package parser\n' >"$M6T21_WORK/parser.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T21_RUNTIME" \
   --work "$M6T21_WORK" --context-id ctx-host-m6t21 --role command \
-  --subscribe-queue 8 --response-queue 64 \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
   --opencode-fixture "$M6T21_FIXTURE" \
   >"$M6T21_DIR/svc.out" 2>"$M6T21_DIR/svc.err" &
 SVC_PID=$!
@@ -608,12 +608,12 @@ grep -q '^info service_domain attention=5 sessions=2 permission=3 question=2 too
   grep '^info service_domain \|^info service_attention ' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 }
-grep -q '^info service_attention index=4 kind=permission id=perm_sub session=ses_sub view=view-1 action=edit row_id=permission:perm_sub title="Task: scan tests (explore agent)"' "$M6T21_DIR/a.out" || {
+grep -q '^info service_attention index=4 kind=permission id=perm_sub session=ses_sub view=view-2 action=edit row_id=permission:perm_sub title="Task: scan tests (explore agent)"' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 existing service_attention line missing/changed" >&2
   grep '^info service_attention ' "$M6T21_DIR/a.out" >&2 || true
   exit 1
 }
-grep -q '^info service_attention_entry index=4 parsed_index=-1 kind=permission id=perm_sub title="Task: scan tests (explore agent)" session=ses_sub view=view-1 message="" action=edit row_id=permission:perm_sub has_index=0$' "$M6T21_DIR/a.out" || {
+grep -q '^info service_attention_entry index=4 parsed_index=-1 kind=permission id=perm_sub title="Task: scan tests (explore agent)" session=ses_sub view=view-2 message="" action=edit row_id=permission:perm_sub has_index=0$' "$M6T21_DIR/a.out" || {
   echo "test: M6T21 service_attention_entry additive log missing" >&2
   grep '^info service_attention_entry ' "$M6T21_DIR/a.out" | head -8 >&2 || true
   exit 1
@@ -714,11 +714,11 @@ status(3, /Host prompt \[attention-overlay\]: 4"/)
 noReq(3)
 // Step 4: Enter submits focus index 4 with stale-free base_seq + window audit.
 req(4, /op=attention base_seq=\d+ fields="action":"focus","index":4$/)
-focusLine(4, /^info attention_focus action=submit target=4 selection=4 field=index value=4 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
+focusLine(4, /^info attention_focus action=submit target=4 selection=4 field=index value=4 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-2 no_mutation=0 source=window actor=window$/)
 overlay(4, /selection=4 selection_id=perm_sub .*text="4" event=submit$/)
 one(step(4).results, /^info host_prompt_result kind=attention-overlay action=submit selection=4 field=index value="4" ok=1 response_ok=1 code=$/)
 status(4, /status: Task: scan tests/)
-if (!/focus=view-1 .*active_title="Task: scan tests/.test(step(4).line))
+if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(4).line))
   fail('step 4 numeric focus did not focus subagent: ' + step(4).line)
 // Steps 5-7: id selection perm_2 -> attention_id focus, back to main view.
 overlay(5, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
@@ -727,9 +727,9 @@ overlay(6, /count=5 selection=1 selection_id=perm_2 selection_kind=attention_id 
 status(6, /Host prompt \[attention-overlay\]: perm_2"/)
 noReq(6)
 req(7, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_2"$/)
-focusLine(7, /attention_focus action=submit target=perm_2 selection=1 field=attention_id value=perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-0 no_mutation=0 source=window actor=window$/)
+focusLine(7, /attention_focus action=submit target=perm_2 selection=1 field=attention_id value=perm_2 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 one(step(7).results, /host_prompt_result kind=attention-overlay action=submit selection=1 field=attention_id value="perm_2" ok=1 response_ok=1 code=$/)
-if (!/focus=view-0 .*active_title="Code: Fix parser"/.test(step(7).line))
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(7).line))
   fail('step 7 id focus did not focus main: ' + step(7).line)
 // Steps 8-10: kind selection question -> first question entry form_1.
 overlay(8, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
@@ -737,15 +737,15 @@ overlay(9, /count=5 selection=2 selection_id=form_1 selection_kind=kind selectio
 status(9, /Host prompt \[attention-overlay\]: question"/)
 noReq(9)
 req(10, /op=attention base_seq=\d+ fields="action":"focus","kind":"question"$/)
-focusLine(10, /attention_focus action=submit target=question selection=2 field=kind value=question ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-0 no_mutation=0 source=window actor=window$/)
+focusLine(10, /attention_focus action=submit target=question selection=2 field=kind value=question ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
 one(step(10).results, /host_prompt_result kind=attention-overlay action=submit selection=2 field=kind value="question" ok=1 response_ok=1 code=$/)
 // Steps 11-13: id perm_sub with key Enter focuses subagent.
 overlay(11, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
 overlay(12, /count=5 selection=4 selection_id=perm_sub selection_kind=attention_id selection_value=perm_sub text="perm_sub" event=edit$/)
 noReq(12)
 req(13, /op=attention base_seq=\d+ fields="action":"focus","attention_id":"perm_sub"$/)
-focusLine(13, /attention_focus action=submit target=perm_sub selection=4 field=attention_id value=perm_sub ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/)
-if (!/focus=view-1 .*active_title="Task: scan tests/.test(step(13).line))
+focusLine(13, /attention_focus action=submit target=perm_sub selection=4 field=attention_id value=perm_sub ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-2 no_mutation=0 source=window actor=window$/)
+if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(13).line))
   fail('step 13 id focus did not focus subagent: ' + step(13).line)
 // Steps 14-17: unknown target is a local structured error, no request/no mutation;
 // Escape cancels without a service request.
@@ -754,7 +754,7 @@ overlay(15, /count=5 selection=-1 selection_id= selection_kind= selection_value=
 status(15, /Host prompt \[attention-overlay\]: bogus"/)
 noReq(15)
 one(step(16).errors, /^info host_prompt_error kind=attention-overlay target= reason=attention_not_found$/)
-focusLine(16, /^info attention_focus action=submit target=bogus selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-1 no_mutation=1 source=window actor=window$/)
+focusLine(16, /^info attention_focus action=submit target=bogus selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/)
 none(step(16).reqs, /op=attention/, 'step 16 no-match request')
 none(step(16).overlays, /event=(submit|cancel)$/, 'step 16 no-match prompt close')
 status(16, /Host prompt \[attention-overlay\]: bogus"/)
@@ -775,18 +775,18 @@ overlay(20, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
 overlay(21, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="9" event=edit$/)
 status(21, /Host prompt \[attention-overlay\]: 9"/)
 one(step(22).errors, /^info host_prompt_error kind=attention-overlay target= reason=attention_not_found$/)
-focusLine(22, /^info attention_focus action=submit target=9 selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-1 no_mutation=1 source=window actor=window$/)
+focusLine(22, /^info attention_focus action=submit target=9 selection=-1 field= value= ok=0 code=attention_not_found reason=no_match base_seq=\d+ seq=\d+ focus=view-2 no_mutation=1 source=window actor=window$/)
 none(step(22).reqs, /op=attention/, 'step 22 out-of-range request')
 overlay(23, /count=5 selection=-1 selection_id= selection_kind= selection_value= text="9" event=cancel$/)
 none(step(23).reqs, /op=attention/, 'step 23 cancel request')
 // Steps 24-25: existing C-x g/h attention next/prev preserved.
 req(24, /op=attention base_seq=\d+ fields="action":"next"$/)
 one(step(24).responses, /^info service_response .*ok=1 /, 'step 24 next response')
-if (!/focus=view-0 .*active_title="Code: Fix parser"/.test(step(24).line))
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(24).line))
   fail('step 24 C-x g next did not focus main: ' + step(24).line)
 req(25, /op=attention base_seq=\d+ fields="action":"prev"$/)
 one(step(25).responses, /^info service_response .*ok=1 /, 'step 25 prev response')
-if (!/focus=view-1 .*active_title="Task: scan tests/.test(step(25).line))
+if (!/focus=view-2 .*active_title="Task: scan tests/.test(step(25).line))
   fail('step 25 C-x h prev did not focus subagent: ' + step(25).line)
 // Steps 26-27: script attention-overlay list alias opens deterministic overlay.
 overlay(26, /count=5 selection=0 selection_id=perm_1 .*text="" event=open$/)
@@ -961,8 +961,8 @@ const base6 = Number(req6[0].match(/base_seq=(\d+)/)[1])
 if (!(base6 > base3))
   fail('step 6 recovery did not use fresh base_seq: ' + base3 + ' -> ' + base6)
 one(step(6).responses, /^info service_response .*ok=1 /, 'step 6 recovery response')
-one(step(6).focus, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-0 no_mutation=0 source=window actor=window$/, 'step 6 recovery focus')
-if (!/focus=view-0 .*active_title="Code: Fix parser"/.test(step(6).line))
+one(step(6).focus, /^info attention_focus action=submit target=perm_1 selection=0 field=attention_id value=perm_1 ok=1 code= reason= base_seq=\d+ seq=\d+ focus=view-1 no_mutation=0 source=window actor=window$/, 'step 6 recovery focus')
+if (!/focus=view-1 .*active_title="Code: Fix parser"/.test(step(6).line))
   fail('step 6 recovery did not focus perm_1 view: ' + step(6).line)
 NODE
 check_ppm_ink "$M6T21_STEPS_LIVE/step-01.ppm" 800 400 100
@@ -1019,7 +1019,7 @@ mkdir -p "$M6T21E_RUNTIME" "$M6T21E_WORK" "$M6T21E_STEPS"
 chmod 700 "$M6T21E_RUNTIME"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6T21E_RUNTIME" \
   --work "$M6T21E_WORK" --context-id ctx-host-m6t21e --role command \
-  --subscribe-queue 8 --response-queue 64 \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
   --opencode-fixture "$M6T21_EMPTY" \
   >"$M6T21E_DIR/svc.out" 2>"$M6T21E_DIR/svc.err" &
 SVC_PID=$!

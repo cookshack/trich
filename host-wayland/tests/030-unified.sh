@@ -40,7 +40,7 @@ code-prompt ses_sub Summarize findings
 code-interrupt ses_sub
 code-permission ses_main perm_1 once
 EOF
-cat >"$UNIFIED_DIR/script2.txt" <<'EOF'
+cat >"$UNIFIED_DIR/script2.txt" <<EOF
 open-dir .
 dir move 1
 dir move -1
@@ -55,11 +55,11 @@ dir select 2
 dir open current
 text HOSTDIR
 save
-focus .
+focus $UWORK
 dir refresh
 EOF
-cat >"$UNIFIED_DIR/script3.txt" <<'EOF'
-focus .
+cat >"$UNIFIED_DIR/script3.txt" <<EOF
+focus $UWORK
 dir refresh
 EOF
 "$GO_WRAPPER" --service socket --runtime-dir "$URUNTIME" --work "$UWORK" \
@@ -113,17 +113,17 @@ run_unified_host() {
 }
 
 run_unified_host script1 "$UNIFIED_DIR/script1.txt" "$USTEPS1"
-grep -q '^info service_layout schema=1 .*focus=view-0 active_pane=pane-0 views=2 panes=1 .*active_kind=external-stream active_title="Code: Fix parser"' "$UNIFIED_DIR/script1.out" || {
+grep -q '^info service_layout schema=1 .*focus=view-1 active_pane=pane-1 views=3 panes=1 .*active_kind=external-stream active_title="Code: Fix parser"' "$UNIFIED_DIR/script1.out" || {
   echo "test: unified host did not render initial Code layout/subagent tabs" >&2
   grep '^info service_layout ' "$UNIFIED_DIR/script1.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-0 session=ses_main parent= lane=main lane_kind=main status=busy permission=perm_1 prompt_active=1 .*prompt_last="Fix the parser bug"' "$UNIFIED_DIR/script1.out" || {
+grep -q '^info service_external view=view-1 session=ses_main parent= lane=main lane_kind=main status=busy permission=perm_1 prompt_active=1 .*prompt_last="Fix the parser bug"' "$UNIFIED_DIR/script1.out" || {
   echo "test: unified host did not render main Code session identity/prompt" >&2
   cat "$UNIFIED_DIR/script1.out" >&2 || true
   exit 1
 }
-grep -q '^info service_external view=view-1 session=ses_sub parent=ses_main lane=subagent lane_kind=call status=done .*surface=code-subagent' "$UNIFIED_DIR/script1.out" || {
+grep -q '^info service_external view=view-2 session=ses_sub parent=ses_main lane=subagent lane_kind=call status=done .*surface=code-subagent' "$UNIFIED_DIR/script1.out" || {
   echo "test: unified host did not render subagent lane" >&2
   cat "$UNIFIED_DIR/script1.out" >&2 || true
   exit 1
@@ -166,10 +166,10 @@ grep -q 'window_request id=w.* op=code-permission .*"session":"ses_main","reques
   echo "test: unified host did not route Code permission semantic op" >&2
   exit 1
 }
-grep '^info service_external view=view-0 ' "$UNIFIED_DIR/script1.out" | tail -n 1 | \
+grep '^info service_external view=view-1 ' "$UNIFIED_DIR/script1.out" | tail -n 1 | \
   grep -q 'status=busy permission= ' || {
   echo "test: unified host permission answer did not clear pending permission" >&2
-  grep '^info service_external view=view-0 ' "$UNIFIED_DIR/script1.out" | tail -n 1 >&2 || true
+  grep '^info service_external view=view-1 ' "$UNIFIED_DIR/script1.out" | tail -n 1 >&2 || true
   exit 1
 }
 grep -Fq '/* edited */' "$UWORK/parser.go" || {
@@ -190,27 +190,27 @@ fi
 echo "test: PASS unified Code+subagent + file jump/edit/search/save/split/return under Weston"
 
 run_unified_host script2 "$UNIFIED_DIR/script2.txt" "$USTEPS2"
-grep -q 'script_step .*command=open-dir \. .*active_kind=listing active_title="Dir \."' "$UNIFIED_DIR/script2.out" || {
+grep -q "script_step .*command=open-dir \. .*active_kind=listing active_title=\"Dir $UWORK\"" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host did not render Dir listing surface" >&2
   grep 'script_step ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q '^info service_listing view=.* path=\. cursor=[0-9]* entries=3 lines=3' "$UNIFIED_DIR/script2.out" || {
+grep -q "^info service_listing view=.* path=$UWORK cursor=[0-9]* entries=3 lines=3" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir listing metadata missing" >&2
   grep '^info service_listing ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=dir enter .*active_kind=listing active_title="Dir sub"' "$UNIFIED_DIR/script2.out" || {
+grep -q "script_step .*command=dir enter .*active_kind=listing active_title=\"Dir $UWORK/sub\"" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir enter navigation failed" >&2
   grep 'script_step ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q '^info service_listing view=.* path=sub .*entries=1 lines=1' "$UNIFIED_DIR/script2.out" || {
+grep -q "^info service_listing view=.* path=$UWORK/sub .*entries=1 lines=1" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir sub listing (entry-only) mismatch" >&2
   grep '^info service_listing ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=dir open current .*active_kind=editable active_title="parser.go"' "$UNIFIED_DIR/script2.out" || {
+grep -q "script_step .*command=dir open current .*active_kind=editable active_title=\"$UWORK/parser.go\"" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir open selected file failed" >&2
   grep 'script_step ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
@@ -220,7 +220,7 @@ grep -Fq 'HOSTDIR' "$UWORK/parser.go" || {
   cat "$UWORK/parser.go" >&2 || true
   exit 1
 }
-grep -q 'script_step .*command=focus \. .*active_kind=listing active_title="Dir \."' "$UNIFIED_DIR/script2.out" || {
+grep -q "script_step .*command=focus $UWORK .*active_kind=listing active_title=\"Dir $UWORK\"" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir return/focus failed" >&2
   exit 1
 }
@@ -232,7 +232,7 @@ printf 'brand new\n' >"$UWORK/fresh.txt"
 printf 'second new\n' >"$UWORK/fresh2.txt"
 rm -f "$UWORK/notes.txt"
 run_unified_host script3 "$UNIFIED_DIR/script3.txt" "$USTEPS3"
-grep -q '^info service_listing view=.* path=\. cursor=[0-9]* entries=4 lines=4' "$UNIFIED_DIR/script3.out" || {
+grep -q "^info service_listing view=.* path=$UWORK cursor=[0-9]* entries=4 lines=4" "$UNIFIED_DIR/script3.out" || {
   echo "test: unified host Dir refresh did not reflect external create/delete" >&2
   grep '^info service_listing ' "$UNIFIED_DIR/script3.out" >&2 || true
   cat "$UNIFIED_DIR/script3.out" >&2 || true

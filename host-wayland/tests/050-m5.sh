@@ -214,12 +214,12 @@ grep -q 'script_step .*command=save .*active_kind=editable active_title="m5new.t
   cat "$M5_WORK/m5new.txt" >&2 || true
   exit 1
 }
-grep -q 'window_request .*op=open-dir .*"path":"\.","replace":true,"reveal":"m5new.txt"' "$M5_DIR/m5a.out" || {
+grep -q "window_request .*op=open-dir .*\"path\":\"$M5_WORK\",\"replace\":true,\"reveal\":\"$M5_WORK/m5new.txt\"" "$M5_DIR/m5a.out" || {
   echo "test: M5 C-x C-j combined open-dir reveal request missing" >&2
   grep 'window_request .*op=open-dir\|window_request .*op=dir' "$M5_DIR/m5a.out" >&2 || true
   exit 1
 }
-if grep -q 'window_request .*op=open-dir .*"path":"\."' "$M5_DIR/m5a.out" && grep -q 'window_request .*op=dir .*"action":"reveal"' "$M5_DIR/m5a.out"; then :; fi
+if grep -q "window_request .*op=open-dir .*\"path\":\"$M5_WORK\"" "$M5_DIR/m5a.out" && grep -q 'window_request .*op=dir .*"action":"reveal"' "$M5_DIR/m5a.out"; then :; fi
 if grep -q 'window_request .*op=dir .*"action":"reveal","path":"m5new.txt"' "$M5_DIR/m5a.out"; then
   echo "test: M5 C-x C-j sent redundant legacy reveal after combined reveal" >&2
   exit 1
@@ -319,7 +319,7 @@ grep -q 'window_request .*op=open-file .*"path":"m5scriptnew.txt".*"create":true
 }
 [ ! -e "$M5_WORK/m5copy.txt" ] || { echo "test: M5 dir delete copy failed" >&2; exit 1; }
 [ ! -e "$M5_WORK/m5dir" ] || { echo "test: M5 dir delete recursive failed" >&2; exit 1; }
-grep -q '^info service_listing .*revision=[0-9][0-9]* invalidation=refresh marks=m5copy.txt,m5renamed.txt' "$M5_DIR/m5b.out" || {
+grep -q "^info service_listing .*revision=[0-9][0-9]* invalidation=refresh marks=$M5_WORK/m5copy.txt,$M5_WORK/m5renamed.txt" "$M5_DIR/m5b.out" || {
   echo "test: M5 Dir listing marks parse/log missing" >&2
   grep '^info service_listing ' "$M5_DIR/m5b.out" | head -20 >&2 || true
   exit 1

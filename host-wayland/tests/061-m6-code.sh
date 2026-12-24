@@ -62,6 +62,18 @@ node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command 
   exit 1
 }
 cp "$M6N_RESTORE" "$M6N_DIR/restore.before"
+cat >"$M6N_DIR/prep-close-dir.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"tab","action":"close"}}
+EOF
+node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
+  --session ses_m6n_prep_close <"$M6N_DIR/prep-close-dir.jsonl" \
+  >"$M6N_DIR/prep-close-dir.out" 2>"$M6N_DIR/prep-close-dir.err"
+grep -q '"ok":true' "$M6N_DIR/prep-close-dir.out" || {
+  echo "test: M6N prep close startup Dir tab failed" >&2
+  cat "$M6N_DIR/prep-close-dir.out" "$M6N_DIR/prep-close-dir.err" >&2 || true
+  exit 1
+}
 
 cat >"$M6N_DIR/script.txt" <<'EOF'
 key C-x n
@@ -729,7 +741,7 @@ while [ "$i" -le 30 ]; do
 done >"$M6R_WORK/parser.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6R_RUNTIME" --work "$M6R_WORK" \
   --context-id ctx-host-m6r --role command --subscribe-queue 8 \
-  --response-queue 64 --opencode-fixture "$M6R_FIXTURE" \
+  --response-queue 64 --dir-watch-interval 0 --opencode-fixture "$M6R_FIXTURE" \
   >"$M6R_DIR/svc.out" 2>"$M6R_DIR/svc.err" &
 SVC_PID=$!
 i=0
