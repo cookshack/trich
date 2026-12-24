@@ -268,17 +268,17 @@ grep -q '^info service_external .*session=ses_sub .*parent=ses_main .*lane=subag
 grep -q '^info service_domain .*attention=' "$TMP/phase1.out" || { grep '^info service_domain ' "$TMP/phase1.out" >&2 || true; fail "service_domain attention log missing"; }
 grep -q '^info service_domain .*attention=4' "$TMP/phase1.out" || fail "initial attention count not 4 (perm/question/2 tool errors)"
 grep -q '^info service_domain .*attention=2' "$TMP/phase1.out" || fail "attention count not reduced to 2 after quick permission/question"
-grep -q 'script_step .*command=attention prev .*focus=view-1' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention prev did not focus subagent view"; }
-grep -q 'script_step .*command=attention next .*focus=view-0' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention next did not focus main view"; }
+grep -q 'script_step .*command=attention prev .*focus=view-2' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention prev did not focus subagent view"; }
+grep -q 'script_step .*command=attention next .*focus=view-1' "$TMP/phase1.out" || { grep 'script_step .*command=attention' "$TMP/phase1.out" >&2; fail "attention next did not focus main view"; }
 grep -q '^info window_request .*op=code-permission .*"session":"ses_main".*"decision":"once"' "$TMP/phase1.out" || { grep 'window_request ' "$TMP/phase1.out" >&2; fail "quick permission answer request missing"; }
 grep -q '^info window_request .*op=code-question .*"session":"ses_main".*"cancel":true' "$TMP/phase1.out" || { grep 'window_request ' "$TMP/phase1.out" >&2; fail "quick question cancel request missing"; }
-grep -q '^info service_action view=view-0 op=open-file path=parser.go line=2' "$TMP/phase1.out" || { grep '^info service_action ' "$TMP/phase1.out" >&2; fail "diff/open-file surface action missing"; }
+grep -q '^info service_action view=view-1 op=open-file path=parser.go line=2' "$TMP/phase1.out" || { grep '^info service_action ' "$TMP/phase1.out" >&2; fail "diff/open-file surface action missing"; }
 grep -q 'script_step .*command=code-open ses_main current .*active_title="parser.go"' "$TMP/phase1.out" || { grep 'script_step ' "$TMP/phase1.out" >&2; fail "diff open-file jump failed"; }
 grep -q '^info host_prompt active=1 kind=open-file .*event=open' "$TMP/phase1.out" || fail "host_prompt open-file create was not logged";
 grep -q '^info host_prompt_suggest kind=open-file ' "$TMP/phase1.out" || fail "host_prompt open-file suggestions were not logged";
 grep -q '^info window_request .*op=open-file .*"path":"host-new.txt".*"create":true.*"replace":true' "$TMP/phase1.out" || { grep 'window_request .*op=open-file' "$TMP/phase1.out" >&2 || true; fail "host prompt open-file create:true/replace:true request missing"; }
 grep -q 'script_step .*active_title="host-new.txt"' "$TMP/phase1.out" || { grep 'script_step ' "$TMP/phase1.out" >&2; fail "host prompt open-file-new did not activate new file"; }
-grep -q '^info service_listing .*path=\. .*' "$TMP/phase1.out" || { grep '^info service_listing ' "$TMP/phase1.out" >&2; fail "Dir listing missing"; }
+grep -q '^info service_listing .*path=.*/work .*' "$TMP/phase1.out" || { grep '^info service_listing ' "$TMP/phase1.out" >&2; fail "Dir listing missing"; }
 grep -q '^info service_listing .*marks=.*parser.go' "$TMP/phase1.out" || { grep '^info service_listing ' "$TMP/phase1.out" >&2; fail "Dir marks missing parser.go"; }
 grep -q 'script_step .*command=dir reveal parser.go .*active_title="Dir \."' "$TMP/phase1.out" || { grep 'script_step ' "$TMP/phase1.out" >&2; fail "Dir reveal parser.go failed"; }
 grep -q 'script_step .*command=pane split vertical \. .*panes=2' "$TMP/phase1.out" || { grep 'script_step ' "$TMP/phase1.out" >&2; fail "split layout with Dir failed"; }
@@ -345,7 +345,7 @@ try {
     throw new Error('hello failed')
   const before = await viewListing(c)
 
-  if ((before.marks || []).indexOf('parser.go') < 0)
+  if (!(before.marks || []).some(m => m === 'parser.go' || m.endsWith('/parser.go')))
     throw new Error('marks not preserved before watcher: ' + JSON.stringify(before.marks))
   const rev0 = before.revision
 
@@ -357,7 +357,7 @@ try {
   }, 'watcher create (no explicit dir refresh)')
   const mid = await viewListing(c)
 
-  if ((mid.marks || []).indexOf('parser.go') < 0)
+  if (!(mid.marks || []).some(m => m === 'parser.go' || m.endsWith('/parser.go')))
     throw new Error('marks lost after watcher create refresh')
   const rev1 = mid.revision
 
@@ -369,7 +369,7 @@ try {
   }, 'watcher delete (no explicit dir refresh)')
   const after = await viewListing(c)
 
-  if ((after.marks || []).indexOf('parser.go') < 0)
+  if (!(after.marks || []).some(m => m === 'parser.go' || m.endsWith('/parser.go')))
     throw new Error('marks lost after watcher delete refresh')
   console.log('m5-workflow: PASS phase2 live watcher external create/delete without refresh ' +
     'revision=' + rev0 + '->' + rev1 + '->' + after.revision + ' invalidation=watch marks preserved')
@@ -384,7 +384,7 @@ M5_CTX_MODULE="file://$REPO_ROOT/agent-cli/context-session.mjs" \
   node "$TMP/watch.mjs"
 
 cat >"$TMP/script2.txt" <<'EOS'
-focus .
+focus view-0
 key n
 key p
 dir reveal parser.go
@@ -452,7 +452,7 @@ attention next
 attention prev
 focus ses_main
 code-steer ses_main after m5 restore
-focus .
+focus view-0
 dir reveal parser.go
 open-file-new restored-new.txt
 text // restored m5
@@ -540,19 +540,21 @@ INTER4="$TMP/phase4-interactive.out"
 grep -q '^info host_prompt active=1 kind=open-file .*event=open' "$INTER4" || fail "phase4 open-file prompt open log missing"
 grep -q '^info host_prompt_suggest kind=open-file text="par" dir="\." partial="par" count=1 .*candidates="parser\.go"' "$INTER4" || { grep 'host_prompt_suggest' "$INTER4" >&2 || true; fail "phase4 prompt suggestion completion fixture missing"; }
 grep -q '^info host_prompt_completion kind=open-file action=complete text="parser\.go" count=1 selection=0 candidate="parser\.go" event=tab$' "$INTER4" || { grep 'host_prompt_completion' "$INTER4" >&2 || true; fail "phase4 prompt Tab completion log missing"; }
-# The Tab-completed existing file opens with replace only; open recent forces
-# create:true as well. Both must be same-pane replace open-file requests.
-[ "$(grep -c '^info window_request .*op=open-file .*"path":"parser\.go".*"replace":true' "$INTER4")" -ge 2 ] || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 interactive same-pane replace open-file requests missing"; }
+# The Tab-completed existing file opens relative with replace only; open recent
+# resolves the active-buffer cwd to an absolute path and forces create:true as
+# well. Both must be same-pane replace open-file requests.
+[ "$(grep -c '^info window_request .*op=open-file .*"path":"parser\.go".*"replace":true' "$INTER4")" -ge 1 ] || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 interactive relative replace open-file request missing"; }
+[ "$(grep -c '^info window_request .*op=open-file .*"path":"[^"]*/parser\.go".*"replace":true' "$INTER4")" -ge 1 ] || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 interactive recent absolute replace open-file request missing"; }
 grep -q '^info window_request .*op=open-file .*"path":"parser\.go","replace":true' "$INTER4" || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 prompt existing-file replace open-file request missing"; }
-grep -q '^info window_request .*op=open-file .*"path":"parser\.go","create":true,"replace":true' "$INTER4" || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 open-recent create/replace open-file request missing"; }
-grep -q '^info host_recent kind=file action=add path="parser\.go" count=1 source=prompt$' "$INTER4" || fail "phase4 prompt recent file add missing"
-grep -q '^info host_prompt_recent kind=open-file action=next index=0 count=1 path="parser\.go" event=key$' "$INTER4" || { grep 'host_prompt_recent' "$INTER4" >&2 || true; fail "phase4 prompt recent cycle missing"; }
+grep -q '^info window_request .*op=open-file .*"path":"[^"]*/parser\.go","create":true,"replace":true' "$INTER4" || { grep 'op=open-file' "$INTER4" >&2 || true; fail "phase4 open-recent create/replace open-file request missing"; }
+grep -q '^info host_recent kind=file action=add path="[^"]*parser\.go" count=1 source=prompt$' "$INTER4" || fail "phase4 prompt recent file add missing"
+grep -q '^info host_prompt_recent kind=open-file action=next index=0 count=1 path="[^"]*parser\.go" event=key$' "$INTER4" || { grep 'host_prompt_recent' "$INTER4" >&2 || true; fail "phase4 prompt recent cycle missing"; }
 grep -q '^info host_command kind=execute command="open recent" source=direct context=service ok=1' "$INTER4" || fail "phase4 open recent command missing"
-grep -q '^info host_prompt_recent kind=open-recent action=list count=1 paths="parser\.go" event=open$' "$INTER4" || fail "phase4 open-recent prompt list missing"
+grep -q '^info host_prompt_recent kind=open-recent action=list count=1 paths="[^"]*parser\.go" event=open$' "$INTER4" || fail "phase4 open-recent prompt list missing"
 [ "$(grep -c '^info window_request .*op=dir .*fields="action":"open","replace":true,"view":"view-[0-9]*"' "$INTER4")" -ge 2 ] || { grep 'op=dir' "$INTER4" >&2 || true; fail "phase4 Dir e/o same-pane replace requests missing"; }
-grep -q '^info window_request .*op=open-dir .*fields="path":"sub","open_in":"split","orientation":"horizontal"' "$INTER4" || { grep 'op=open-dir' "$INTER4" >&2 || true; fail "phase4 Dir o single-pane split not horizontal"; }
+grep -q '^info window_request .*op=open-dir .*fields="path":"[^"]*sub","open_in":"split","orientation":"horizontal"' "$INTER4" || { grep 'op=open-dir' "$INTER4" >&2 || true; fail "phase4 Dir o single-pane split not horizontal"; }
 grep -q '^info window_request .*op=focus .*fields="pane":"pane-[0-9][0-9]*"' "$INTER4" || { grep 'op=focus' "$INTER4" >&2 || true; fail "phase4 Dir o multi-pane next-pane focus missing"; }
-grep -q '^info service_layout .*active_pane=pane-[0-9][0-9]* .*panes=2 .*active_title="sub/d\.txt"' "$INTER4" || { grep '^info service_layout ' "$INTER4" | tail -4 >&2; fail "phase4 Dir o final next-pane/layout wrong"; }
+grep -q '^info service_layout .*active_pane=pane-[0-9][0-9]* .*panes=2 .*active_title="[^"]*sub/d\.txt"' "$INTER4" || { grep '^info service_layout ' "$INTER4" | tail -4 >&2; fail "phase4 Dir o final next-pane/layout wrong"; }
 grep -q '^info host_command_list .* name="shell command in buffer" key="" contexts=service .*modes=global$' "$INTER4" || fail "phase4 command list missing shell command in buffer"
 grep -q '^info host_command_list .* name="compile" key="" contexts=service .*modes=global$' "$INTER4" || fail "phase4 command list missing compile"
 grep -q '^info host_command_list .* name="syntax status" key="" contexts=service,core .*modes=global$' "$INTER4" || fail "phase4 command list missing syntax status"
@@ -567,7 +569,7 @@ check_ppm_ink "$TMP/steps4/step-20.ppm" 800 400 100
 check_ppm_ink "$TMP/phase4-interactive.ppm" 800 400 100
 
 cat >"$TMP/phase4-syntax.txt" <<'EOS'
-open-file parser.go 1 1
+open-file ../parser.go 1 1
 command run syntax status
 open-file notes.txt 1 1
 command run syntax status
@@ -630,14 +632,14 @@ grep -q '^info host_profile_command name="go parser" kind=go action=open-file ta
 grep -q '^info host_command kind=execute command="go parser" source=key context=service ok=1 result=ok .*mode=editable$' "$PROF4" || fail "phase4 profile command execution log missing"
 grep -q '^info profile_binding key="C-c n" command="go notes" source=key$' "$PROF4" || fail "phase4 profile binding C-c n missing"
 grep -q '^info host_profile_command name="go notes" kind=go action=open-dir target="notes" ok=1$' "$PROF4" || { grep 'host_profile_command' "$PROF4" >&2 || true; fail "phase4 profile go notes place command missing"; }
-grep -q '^info service_layout .*active_title="Dir notes"' "$PROF4" || { grep '^info service_layout ' "$PROF4" >&2; fail "phase4 profile place Dir not activated"; }
+grep -q '^info service_layout .*active_title="Dir .*notes"' "$PROF4" || { grep '^info service_layout ' "$PROF4" >&2; fail "phase4 profile place Dir not activated"; }
 if grep -Fq 'PROFILESECRET' "$PROF4" "$TMP/phase4-profile.err" 2>/dev/null || grep -R -Fq 'PROFILESECRET' "$WORK4" 2>/dev/null; then fail "phase4 profile secret leaked"; fi
 echo "m5-workflow: PASS phase4 prompt completion/recents + interactive replace + Dir e/o next-pane/horizontal + command list/surface filter + syntax status/fallback/--no-syntax + profile config"
 
 # ---- Phase 5: shell/compile output panels, clipboard/kill-ring, save-as and
 # revert-buffer, token/secret non-leak. ----
 cat >"$TMP/phase5-shell.txt" <<'EOS'
-open-file parser.go 1 1
+open-file ../parser.go 1 1
 command run shell command in buffer
 text printf shell-ok
 key Enter
@@ -653,9 +655,9 @@ run_host phase5-shell "$SOCK4" "$TOKEN4" "$TMP/phase5-shell.txt" \
 SHELL5="$TMP/phase5-shell.out"
 grep -q '^info host_prompt active=1 kind=shell .*event=open' "$SHELL5" || fail "phase5 shell prompt open missing"
 grep -q '^info window_request .*op=shell-run .*fields="surface":"shell","command":"printf shell-ok","action":"run"' "$SHELL5" || { grep 'op=shell-run' "$SHELL5" >&2 || true; fail "phase5 shell-run request missing"; }
-grep -q '^info service_output .*surface=shell .*command="printf shell-ok" .*cwd=\. status=exited exit=0 running=0 .*bytes=8 .*lines=2' "$SHELL5" || { grep '^info service_output' "$SHELL5" >&2 || true; fail "phase5 shell output metadata missing"; }
+grep -q '^info service_output .*surface=shell .*command="printf shell-ok" .*cwd=[^ ]* status=exited exit=0 running=0 .*bytes=8 .*lines=2' "$SHELL5" || { grep '^info service_output' "$SHELL5" >&2 || true; fail "phase5 shell output metadata missing"; }
 grep -q '^info window_request .*op=shell-run .*fields="surface":"compile","command":"printf compile-ok","action":"run"' "$SHELL5" || { grep 'op=shell-run' "$SHELL5" >&2 || true; fail "phase5 compile-run request missing"; }
-grep -q '^info service_output .*surface=compile .*command="printf compile-ok" .*cwd=\. status=exited exit=0 running=0 .*bytes=10 .*lines=3' "$SHELL5" || { grep '^info service_output' "$SHELL5" >&2 || true; fail "phase5 compile output metadata missing"; }
+grep -q '^info service_output .*surface=compile .*command="printf compile-ok" .*cwd=[^ ]* status=exited exit=0 running=0 .*bytes=10 .*lines=3' "$SHELL5" || { grep '^info service_output' "$SHELL5" >&2 || true; fail "phase5 compile output metadata missing"; }
 grep -q 'script_step .*index=4 .*active_kind=output active_title="Shell: printf shell-ok"' "$SHELL5" || { grep 'script_step' "$SHELL5" >&2; fail "phase5 shell output view not active"; }
 grep -q 'script_step .*index=8 .*active_kind=output active_title="Compile: printf compile-ok"' "$SHELL5" || { grep 'script_step' "$SHELL5" >&2; fail "phase5 compile output view not active"; }
 check_ppm_ink "$TMP/steps5/step-04.ppm" 800 400 100
@@ -708,16 +710,16 @@ run_host phase5-saveas "$SOCK4" "$TOKEN4" "$TMP/phase5-saveas.txt" \
 SAVE5="$TMP/phase5-saveas.out"
 printf 'EDITED-old\n' >"$TMP/want-saveas"
 cmp -s "$WORK4/sa-new.txt" "$TMP/want-saveas" || { cat "$WORK4/sa-new.txt" 2>/dev/null >&2 || true; fail "phase5 save-as new file bytes mismatch"; }
-grep -q '^info host_save_as_action action=open ok=1 view=view-[0-9]* default="sa-src\.txt" default_dir="\."$' "$SAVE5" || { grep 'host_save_as_action' "$SAVE5" >&2 || true; fail "phase5 save-as open default log missing"; }
+grep -q '^info host_save_as_action action=open ok=1 view=view-[0-9]* default="sa-src\.txt" default_dir="[^"]*"$' "$SAVE5" || { grep 'host_save_as_action' "$SAVE5" >&2 || true; fail "phase5 save-as open default log missing"; }
 grep -q '^info window_request .*op=save-as .*fields="path":"sa-new\.txt","overwrite":false,"view":"view-[0-9]*"' "$SAVE5" || { grep 'op=save-as' "$SAVE5" >&2 || true; fail "phase5 save-as request missing"; }
-grep -q '^info host_prompt_result kind=save-as action=submit path="sa-new\.txt" ok=1 response_ok=1 response_code= overwrite_required=0 active_title="sa-new\.txt" modified=0 echo="Saved as sa-new\.txt"' "$SAVE5" || { grep 'host_prompt_result.*save-as' "$SAVE5" >&2 || true; fail "phase5 save-as result log missing"; }
+grep -q '^info host_prompt_result kind=save-as action=submit path="sa-new\.txt" ok=1 response_ok=1 response_code= overwrite_required=0 active_title="[^"]*sa-new\.txt" modified=0 echo="Saved as [^"]*sa-new\.txt"' "$SAVE5" || { grep 'host_prompt_result.*save-as' "$SAVE5" >&2 || true; fail "phase5 save-as result log missing"; }
 check_ppm_ink "$TMP/steps5sa/step-06.ppm" 800 400 100
 
 cat >"$TMP/phase5-dirty.txt" <<'EOS'
 text LOCAL-
 EOS
 run_host phase5-dirty "$SOCK4" "$TOKEN4" "$TMP/phase5-dirty.txt" --work "$WORK4"
-grep -q 'script_step .*active_kind=editable active_title="sa-new\.txt"' "$TMP/phase5-dirty.out" || fail "phase5 dirty edit did not target sa-new.txt"
+grep -q 'script_step .*active_kind=editable active_title="[^"]*sa-new\.txt"' "$TMP/phase5-dirty.out" || fail "phase5 dirty edit did not target sa-new.txt"
 cmp -s "$WORK4/sa-new.txt" "$TMP/want-saveas" || fail "phase5 dirty edit wrote disk prematurely"
 printf 'ondisk-new\n' >"$WORK4/sa-new.txt"
 cat >"$TMP/phase5-revert.txt" <<'EOS'
@@ -729,10 +731,10 @@ mkdir -p "$TMP/steps5rev"
 run_host phase5-revert "$SOCK4" "$TOKEN4" "$TMP/phase5-revert.txt" \
   --work "$WORK4" --steps "$TMP/steps5rev"
 REV5="$TMP/phase5-revert.out"
-grep -q '^info host_prompt active=1 kind=revert-buffer .*target=sa-new\.txt' "$REV5" || { grep 'host_prompt.*revert' "$REV5" >&2 || true; fail "phase5 revert dirty confirm prompt missing"; }
-grep -q '^info host_revert_action action=confirm .*path="sa-new\.txt"' "$REV5" || { grep 'host_revert_action' "$REV5" >&2 || true; fail "phase5 revert confirm action log missing"; }
+grep -q '^info host_prompt active=1 kind=revert-buffer .*target=[^ ]*sa-new\.txt' "$REV5" || { grep 'host_prompt.*revert' "$REV5" >&2 || true; fail "phase5 revert dirty confirm prompt missing"; }
+grep -q '^info host_revert_action action=confirm .*path="[^"]*sa-new\.txt"' "$REV5" || { grep 'host_revert_action' "$REV5" >&2 || true; fail "phase5 revert confirm action log missing"; }
 grep -q '^info window_request .*op=revert-buffer .*fields="view":"view-[0-9]*"' "$REV5" || fail "phase5 revert-buffer request missing"
-grep -q '^info host_prompt_result kind=revert-buffer action=submit ok=1 response_ok=1 response_code= old_modified=1 active_title="sa-new\.txt" modified=0 .*echo="Reverted"' "$REV5" || { grep 'host_prompt_result.*revert-buffer' "$REV5" >&2 || true; fail "phase5 revert success log missing"; }
+grep -q '^info host_prompt_result kind=revert-buffer action=submit ok=1 response_ok=1 response_code= old_modified=1 active_title="[^"]*sa-new\.txt" modified=0 .*echo="Reverted"' "$REV5" || { grep 'host_prompt_result.*revert-buffer' "$REV5" >&2 || true; fail "phase5 revert success log missing"; }
 grep -q '^info service_text="ondisk-new\\n"' "$REV5" || { grep 'service_text' "$REV5" | tail -3 >&2 || true; fail "phase5 revert did not reload disk text"; }
 printf 'ondisk-new\n' >"$TMP/want-revert"
 cmp -s "$WORK4/sa-new.txt" "$TMP/want-revert" || fail "phase5 revert wrote disk"
