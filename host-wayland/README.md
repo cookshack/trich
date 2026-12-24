@@ -73,14 +73,21 @@ no new dependencies.
   path attempts/OS errors/invalid syntax/binary/symlink safety, read-only/Code/Dir safety, dirty revert
   confirm/cancel, external disk reload/point/no-write, clean/missing errors,
   legacy/windowed views, PPM/logs and token non-leak.
-- `tests/138-vc.sh` — todo 039 native VC/Git host coverage: `C-x v` prefix
+- `tests/138-vc.sh` — todo 039/103 native VC/Git host coverage: `C-x v` prefix
   commands (`=`, `v`, `l`, `r`, `n`, `p`, `o`, `q`) + command registry/A-x/
   profile bindings/describe-key/script hooks, bounded async diff/status/log/
-  info viewer with branch/HEAD/remote-name summary, hunks/line navigation,
-  source open via `open-file`, pointer hunk hit-testing/cursor, refresh/close/
-  cancel, non-git error UX, timeout/cancel/stale isolation against a fake slow
-  git, light/dark/scale + partial-vs-full redraw PPM parity, and safe logs
-  (no raw diff content/remote URL/credential/capability token leak).
+  info viewer with branch/HEAD/remote-name summary, multi-file equal tree
+  hunks/line navigation, source open via `open-file`, pointer hunk
+  hit-testing/cursor, refresh/close/cancel, non-git error UX,
+  timeout/cancel/stale isolation against a fake slow git, light/dark/scale +
+  partial-vs-full redraw PPM parity, and safe logs (no raw diff content/remote
+  URL/credential/capability token leak).
+- `tests/144-vc-equal.sh` — todo 103 `vc equal` parity: whole-tree working
+  diff across modified/staged/untracked/large/binary files (not only the open
+  file), per-file hunk path open-source, `<`/`>` HEAD/log commit stepping with
+  Start/End-of-log yells and working-tree return, `C-u C-x v =` / `vc equal
+  branch` merge-base mode, single-file `vc diff` compatibility, PPM ink/diff
+  evidence and safe-log/commit-subject/token non-leak.
 - `tests/142-markdown-viewer.sh` — todo 076 native rendered Markdown viewer:
   samples Dir Enter renders read-only Rich view, `e` edits/saves source and
   `rich`/view command re-renders; Dir `e` opens source vs Enter renders;
@@ -520,10 +527,11 @@ Options:
   `man scroll up|down|page-up|page-down|top|bottom [n]`,
   `man refresh|bury|cancel|close|status`, and native VC/Git hooks
   `vc open <info|status|log|diff> [path] [mode]`, `vc run ...`,
-  `vc wait [ms]`, `vc timeout <ms>`, `vc next|prev|hunk <n>`,
-  `vc open [n]`, `vc scroll up|down|page-up|page-down|top|bottom [n]`,
-  `vc refresh|bury|cancel|close|status` (arguments redacted in `script_step`
-  logs; no path/line/branch/subject content logged),
+  `vc wait [ms]`, `vc timeout <ms>`, `vc next|prev|hunk <n>` (also moves log
+  commit selection in the log view), `vc open [n]`, `vc scroll
+  up|down|page-up|page-down|top|bottom [n]`, `vc refresh|bury|cancel|close|status`
+  (arguments redacted in `script_step` logs; no path/line/branch/subject
+  content logged),
   and native top/processes hooks (`top [split [vertical|horizontal]]`,
   `top-sort <key> [asc|desc]`, `top-filter <text>`, `top-clear-filter`,
   `top-move <delta>`, `top-select <row|id:<row_id>>`, `top-refresh`,
@@ -1617,11 +1625,15 @@ Commands:
   title/agent, no prompt) / `new code session` (global; `C-x n` keeps the
   code-new title prompt), `code prompt`, `code steer`, `code interrupt`,
   `open directory` (`C-x d`/`C-x C-d`, opens the open-dir path prompt),
-  `vc diff` (`C-x v =`), `vc status` (`C-x v v`), `vc log` (`C-x v l`),
-  `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`), `vc prev hunk`
-  (`C-x v p`), `vc open` (`C-x v o`), `vc close` (`C-x v q`; on focused Code
-  the exact `C-x v` code-steer binding is preserved; non-Code surfaces use
-  `C-x v` as a pending VC prefix),
+  `vc equal` (`C-x v =`; plain full working-tree diff, `C-u C-x v =` /
+  `vc equal branch` merge-base branch mode), `vc diff` (unbound; explicit
+  single-file `path`/`mode` against Git), `vc status` (`C-x v v`), `vc log`
+  (`C-x v l`), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+  `vc prev hunk` (`C-x v p`), `vc next commit` (`>` in Equal patches),
+  `vc previous commit` (`<` in Equal patches), `vc open` (`C-x v o`),
+  `vc close` (`C-x v q`; on focused Code the exact `C-x v` code-steer binding
+  is preserved; non-Code surfaces use `C-x v` as a pending VC prefix; no new
+  default `A-g` bindings),
   `open dir` (unbound direct workspace-root Dir; kept separate from Electron
   `open directory`), `open line` (`C-x o`, editable), `goto trich` (`A-g e`),
   `goto definition` (`A-g d`), `find references` (unbound by default;
@@ -3231,50 +3243,83 @@ bounded async Go service ops `vc`/`vc-cancel` (`logic-go/PROTOCOL.md`). Truth
 is the filesystem/Git worktree via argv-exec `git` (no shell), never Electron
 UI state; mutations are not offered (read-only role rejects mutation actions
 with `capability_denied`, edit/command return structured `unsupported` with
-`no_mutation:true`). Commands `vc diff` (`C-x v =`), `vc status` (`C-x v v`),
+`no_mutation:true`). Commands `vc equal` (`C-x v =`), `vc equal branch`
+(unbound command; `C-u C-x v =` universal-argument key path), `vc diff`
+(unbound; explicit single-file `path`/`mode`), `vc status` (`C-x v v`),
 `vc log` (`C-x v l`), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
-`vc prev hunk` (`C-x v p`), `vc open` (`C-x v o`), and `vc close`
-(`C-x v q`) are registered for all service surfaces and work through A-x,
-script, profile bindings, and `C-h k` describe-key. On focused Code the
-existing exact `C-x v` code-steer key is preserved; all other service
-surfaces treat `C-x v` as a pending prefix (`C-x v =`, etc.) with normal
-pending status display. Opening the VC view is pane-local (same special
-buffer model as Man/Options/Buffers), keeps pane focus/split/bury semantics
-and editor editing keys intact outside the VC view; opening a source line or
-any successful non-preserve service op auto-closes it.
+`vc prev hunk` (`C-x v p`), `vc next commit` (`>`), `vc previous commit`
+(`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
+all service surfaces and work through A-x, script, profile bindings, and
+`C-h k` describe-key. On focused Code the existing exact `C-x v` code-steer
+key is preserved; all other service surfaces treat `C-x v` as a pending
+prefix (`C-x v =`, etc.) with normal pending status display; `C-u` is a
+universal-argument pending prefix for `C-u C-x v =`. Opening the VC view is
+pane-local (same special buffer model as Man/Options/Buffers), keeps pane
+focus/split/bury semantics and editor editing keys intact outside the VC
+view; opening a source line or any successful non-preserve service op
+auto-closes it.
 
-`vc diff` requests structured diff lines + kinds and hunks (old/new ranges,
-header, `open_line`, `original_line`, `action:"open-file"`) for the focused
-editable file or optional path against HEAD/index in `head`/`unstaged`/
-`staged` modes; binary files return `binary:true,status:"binary"` with no
-payload, files over 2 MiB return `large:true,truncated:true,status:"large"`,
-and diffs over byte/line/hunk caps truncate with a visible `(truncated)`
-marker. `vc status` shows branch/detached/no-HEAD + changed files with
-staged/unstaged/staged+unstaged/untracked/conflicted state; `vc log` shows
-bounded commit summaries (or no-HEAD); `info` returns repository branch/HEAD/
-upstream/dirty counts and configured remote **name** only (never remote URL
-or credential material). Path/worktree discovery attempts absolute/`..`/
-symlink paths per todo 075 (no app-level workspace confinement; symlinked
-directories are resolved for repo containment), surfacing structured
+`vc equal` (`C-x v =`) diffs the whole repository working tree across all
+modified/staged/deleted/renamed tracked files plus non-ignored untracked
+files, selected from the active buffer/pane's current target (editable file
+parent/repo, Dir listing path, Code worktree, output cwd, markdown source,
+else workspace), not only the focused editable file. It requests
+`action:"diff", scope:"worktree"` and renders multi-file `diff --git` style
+sections/hunks with per-file paths; untracked files over 1 MiB are skipped
+with bounded notes (`# bred: not showing N untracked file(s) over 1 MB`, count
+in `untracked_skipped`), binary files show bounded markers without raw
+blobs, and truncation stops at a complete-file boundary at 2 MiB
+(`max_tree_output_bytes`), 4000 lines, 512 bytes/line, or 512 hunks with a
+visible `(diff truncated)` marker. `C-u C-x v =` / `vc equal branch` requests
+`scope:"branch"`: working tree vs `merge-base origin/main HEAD` (tracked
+multi-file bounded diff; fallback index with `base:"index"` when no merge
+base). `vc diff` keeps the explicit single-file/subtree `path`/`mode`
+(`head`/`unstaged`/`staged`) behavior: focused editable file by default or a
+script `vc open diff <path> <mode>` path, with the existing binary/large/
+256 KiB/4000-line/512-byte/512-hunk caps. `vc status` shows
+branch/detached/no-HEAD + changed files with staged/unstaged/staged+unstaged/
+untracked/conflicted state; `vc log` shows bounded commit summaries (or
+no-HEAD); `info` returns repository branch/HEAD/upstream/dirty counts and
+configured remote **name** only (never remote URL or credential material).
+Path/worktree discovery attempts absolute/`..`/symlink paths per todo 075 (no
+app-level workspace confinement; symlinked directories are resolved for repo
+containment), surfacing structured
 `not_repository`/`outside_repository`/`git_unavailable`/`vc_failed` errors as
 clean human-readable status (`VC: not a git repository`, etc.) with no raw
 stderr/path leak.
 
-The view renders a visible `VC: diff ... hunk X/Y lines A-B of N` /
-`VC: status ... N changed` / `VC: log ... N commits` header with colorized
-diff add/del/context/header rows, one concise footer hunk/file/commit/status
-summary row (no second key-hint footer row or `footer_keys` region), scrollbar
-and body scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End),
-hunk navigation (`n`/p/Tab/Shift-Tab, `vc next/prev/hunk <n>`), `Enter`/`o`
-to open the selected hunk's source line via `open-file` (line = hunk
-`open_line`), `g` refresh, `q` bury, Escape/C-g close/cancel, footer/header/
-outside click no-ops and body hunk click selection with hand cursor on hunk
-rows. Request-id stale isolation ignores cancelled/superseded responses;
-in-flight cancel sends `vc-cancel` and kills the git process group; partial
-dirty-row scene hashing supports partial-vs-full redraw PPM parity across
-light/dark/scale. Logs never include path/branch/line/commit-subject text,
-remote URLs, credentials, or capability tokens; `vc_result`/`vc_status`/
-`vc_request`/`vc_cancel`/`vc_stale`/service response lines carry bounded
+Equal-mode commit navigation matches Electron Bred: `<` (`vc previous commit`)
+shows the previous/older commit patch and `>` (`vc next commit`) shows the
+next/newer commit, walking `HEAD~n` from the working-tree diff or the
+originating log commit list (selected from the log view with `Enter`/`o`,
+`n`/`p`, `vc next/prev/hunk <n>`, or row click) via the read-only service
+`action:"show"` (`git show --no-prefix`, bounded caps/complete-file
+truncation, `scope:"commit"`, resolved `commit`/`commit_short`). `>` from
+`HEAD~0` returns to the working-tree diff (`>` from the working-tree refresh
+repeats the worktree diff); stepping beyond the newest/oldest commit emits
+structured `Start of log`/`End of log` yells/no-ops and leaves the current
+patch intact (missing commits map to the same boundary no-op). Commit
+patches preserve hunk navigation and open-source path/line mapping (per-hunk
+`path` joined with the repository root), and header/footer targets update to
+`VC: show <short>  N files  hunk X/Y` / `Commit <short>  Hunk ...`.
+
+The view renders a visible `VC: equal  N files  hunk X/Y lines A-B of M` /
+`VC: equal branch ...` / `VC: show ...` / `VC: diff ...` / `VC: status ...
+N changed` / `VC: log ... N commits` header with colorized diff add/del/
+context/header rows, one concise footer hunk/file/commit/status summary row
+(no second key-hint footer row or `footer_keys` region), scrollbar and body
+scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End), hunk
+navigation (`n`/p/Tab/Shift-Tab, `vc next/prev/hunk <n>`), `Enter`/`o` to
+open the selected hunk's source line via `open-file` (line = hunk
+`open_line`, path from hunk `path`/root when multi-file), `g` refresh, `q`
+bury, Escape/C-g close/cancel, footer/header/outside click no-ops and body
+hunk/log click selection with hand cursor on hunk rows. Request-id stale
+isolation ignores cancelled/superseded responses; in-flight cancel sends
+`vc-cancel` and kills the git process group; partial dirty-row scene hashing
+supports partial-vs-full redraw PPM parity across light/dark/scale. Logs
+never include path/branch/line/commit-subject text, remote URLs, credentials,
+or capability tokens; `vc_result`/`vc_status`/`vc_request`/`vc_refresh`/
+`vc_commit`/`vc_cancel`/`vc_stale`/service response lines carry bounded
 counts/status only.
 
 ## Native man page buffer (`man`, `C-h u`)

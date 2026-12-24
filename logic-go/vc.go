@@ -20,27 +20,27 @@ import (
 /* Bounded async VC/Git read service (todo 039)                               */
 
 const (
-	vcDefaultTimeoutMs = 5000
-	vcMaxTimeoutMs     = 30000
-	vcMaxOutputBytes   = 256 << 10
-	vcMaxRawBytes      = 2 << 20
-	vcMaxStderrBytes   = 4096
-	vcMaxDiffLines     = 4000
-	vcMaxDiffLineBytes = 512
-	vcMaxHunks         = 512
-	vcMaxDiffFileBytes = 2 << 20
-	vcMaxTreeOutputBytes = 2 << 20
+	vcDefaultTimeoutMs       = 5000
+	vcMaxTimeoutMs           = 30000
+	vcMaxOutputBytes         = 256 << 10
+	vcMaxRawBytes            = 2 << 20
+	vcMaxStderrBytes         = 4096
+	vcMaxDiffLines           = 4000
+	vcMaxDiffLineBytes       = 512
+	vcMaxHunks               = 512
+	vcMaxDiffFileBytes       = 2 << 20
+	vcMaxTreeOutputBytes     = 2 << 20
 	vcTreeMarkerReserveLines = 2
 	vcTreeMarkerReserveBytes = 256
-	vcMaxUntrackedBytes  = 1 << 20
-	vcMaxStatusFiles   = 512
-	vcMaxStatusBytes   = 512 << 10
-	vcMaxPathBytes     = 1024
-	vcMaxRefBytes      = 128
-	vcMaxCommits       = 100
-	vcDefaultCommits   = 20
-	vcMaxCommitBytes   = 256 << 10
-	vcMaxRunning       = 4
+	vcMaxUntrackedBytes      = 1 << 20
+	vcMaxStatusFiles         = 512
+	vcMaxStatusBytes         = 512 << 10
+	vcMaxPathBytes           = 1024
+	vcMaxRefBytes            = 128
+	vcMaxCommits             = 100
+	vcDefaultCommits         = 20
+	vcMaxCommitBytes         = 256 << 10
+	vcMaxRunning             = 4
 
 	vcStatusOK        = "ok"
 	vcStatusTimedOut  = "timed_out"
@@ -99,46 +99,46 @@ type vcCommit struct {
 }
 
 type vcResult struct {
-	Action        string
-	Status        string
-	Path          string
-	Mode          string
-	Scope         string
-	Commit        string
-	CommitShort   string
-	Base          string
-	Repository    bool
-	Root          string
-	Branch        string
-	Head          string
-	Upstream      string
-	Remote        string
-	Detached      bool
-	NoHead        bool
-	Dirty         bool
-	Binary        bool
-	Large         bool
-	Empty         bool
-	Truncated     bool
-	TimedOut      bool
-	Cancelled     bool
-	TimeoutMs     int
-	OutputBytes   int
-	LineCount     int
-	HunkCount     int
-	FileCount     int
-	CommitCount   int
-	StagedCount   int
-	UnstagedCount int
-	Untracked     int
+	Action           string
+	Status           string
+	Path             string
+	Mode             string
+	Scope            string
+	Commit           string
+	CommitShort      string
+	Base             string
+	Repository       bool
+	Root             string
+	Branch           string
+	Head             string
+	Upstream         string
+	Remote           string
+	Detached         bool
+	NoHead           bool
+	Dirty            bool
+	Binary           bool
+	Large            bool
+	Empty            bool
+	Truncated        bool
+	TimedOut         bool
+	Cancelled        bool
+	TimeoutMs        int
+	OutputBytes      int
+	LineCount        int
+	HunkCount        int
+	FileCount        int
+	CommitCount      int
+	StagedCount      int
+	UnstagedCount    int
+	Untracked        int
 	UntrackedSkipped int
-	Conflicted    int
-	Limit         int
-	Lines         []string
-	LineKinds     []string
-	Hunks         []vcHunk
-	Files         []vcFile
-	Commits       []vcCommit
+	Conflicted       int
+	Limit            int
+	Lines            []string
+	LineKinds        []string
+	Hunks            []vcHunk
+	Files            []vcFile
+	Commits          []vcCommit
 }
 
 type vcJob struct {
@@ -1170,26 +1170,26 @@ func vcTreeBlockPath(lines []string) (path, orig string) {
 }
 
 type vcTreeBuilder struct {
-	lines     []string
-	kinds     []string
-	hunks     []vcHunk
-	files     []vcFile
-	fileIndex map[string]int
-	status    map[string]vcFile
-	total     int
-	truncated bool
-	stopped   bool
+	lines        []string
+	kinds        []string
+	hunks        []vcHunk
+	files        []vcFile
+	fileIndex    map[string]int
+	status       map[string]vcFile
+	total        int
+	truncated    bool
+	stopped      bool
 	defaultState string
 }
 
 func newVCTreeBuilder(preload []vcFile, defaultState string) *vcTreeBuilder {
 	b := &vcTreeBuilder{
-		lines: make([]string, 0, 64),
-		kinds: make([]string, 0, 64),
-		hunks: make([]vcHunk, 0, 8),
-		files: make([]vcFile, 0, 8),
-		fileIndex: make(map[string]int),
-		status: make(map[string]vcFile),
+		lines:        make([]string, 0, 64),
+		kinds:        make([]string, 0, 64),
+		hunks:        make([]vcHunk, 0, 8),
+		files:        make([]vcFile, 0, 8),
+		fileIndex:    make(map[string]int),
+		status:       make(map[string]vcFile),
 		defaultState: defaultState,
 	}
 	for _, f := range preload {
@@ -1765,60 +1765,60 @@ func (s *contextService) handleVCEvent(ev vcEvent) {
 		res.Commits = []vcCommit{}
 	}
 	fields := map[string]any{
-		"ok":               true,
-		"vc_id":            ev.vcID,
-		"action":           res.Action,
-		"status":           res.Status,
-		"scope":            res.Scope,
-		"commit":           res.Commit,
-		"commit_short":     res.CommitShort,
-		"base":             res.Base,
+		"ok":                true,
+		"vc_id":             ev.vcID,
+		"action":            res.Action,
+		"status":            res.Status,
+		"scope":             res.Scope,
+		"commit":            res.Commit,
+		"commit_short":      res.CommitShort,
+		"base":              res.Base,
 		"untracked_skipped": res.UntrackedSkipped,
-		"repository":       res.Repository,
-		"root":             res.Root,
-		"branch":           res.Branch,
-		"head":             res.Head,
-		"upstream":         res.Upstream,
-		"remote":           res.Remote,
-		"detached":         res.Detached,
-		"no_head":          res.NoHead,
-		"dirty":            res.Dirty,
-		"binary":           res.Binary,
-		"large":            res.Large,
-		"empty":            res.Empty,
-		"truncated":        res.Truncated,
-		"timed_out":        res.TimedOut,
-		"cancelled":        res.Cancelled,
-		"timeout_ms":       res.TimeoutMs,
-		"path":             res.Path,
-		"mode":             res.Mode,
-		"lines":            res.Lines,
-		"line_kinds":       res.LineKinds,
-		"hunks":            res.Hunks,
-		"line_count":       res.LineCount,
-		"hunk_count":       res.HunkCount,
-		"output_bytes":     res.OutputBytes,
-		"files":            res.Files,
-		"file_count":       res.FileCount,
-		"staged_count":     res.StagedCount,
-		"unstaged_count":   res.UnstagedCount,
-		"untracked_count":  res.Untracked,
-		"conflicted_count": res.Conflicted,
-		"commits":          res.Commits,
-		"commit_count":     res.CommitCount,
-		"limit":            res.Limit,
+		"repository":        res.Repository,
+		"root":              res.Root,
+		"branch":            res.Branch,
+		"head":              res.Head,
+		"upstream":          res.Upstream,
+		"remote":            res.Remote,
+		"detached":          res.Detached,
+		"no_head":           res.NoHead,
+		"dirty":             res.Dirty,
+		"binary":            res.Binary,
+		"large":             res.Large,
+		"empty":             res.Empty,
+		"truncated":         res.Truncated,
+		"timed_out":         res.TimedOut,
+		"cancelled":         res.Cancelled,
+		"timeout_ms":        res.TimeoutMs,
+		"path":              res.Path,
+		"mode":              res.Mode,
+		"lines":             res.Lines,
+		"line_kinds":        res.LineKinds,
+		"hunks":             res.Hunks,
+		"line_count":        res.LineCount,
+		"hunk_count":        res.HunkCount,
+		"output_bytes":      res.OutputBytes,
+		"files":             res.Files,
+		"file_count":        res.FileCount,
+		"staged_count":      res.StagedCount,
+		"unstaged_count":    res.UnstagedCount,
+		"untracked_count":   res.Untracked,
+		"conflicted_count":  res.Conflicted,
+		"commits":           res.Commits,
+		"commit_count":      res.CommitCount,
+		"limit":             res.Limit,
 		"limits": map[string]any{
-			"max_output_bytes":    vcMaxOutputBytes,
-			"max_diff_lines":      vcMaxDiffLines,
-			"max_diff_line_bytes": vcMaxDiffLineBytes,
-			"max_hunks":           vcMaxHunks,
-			"max_diff_file_bytes": vcMaxDiffFileBytes,
+			"max_output_bytes":      vcMaxOutputBytes,
+			"max_diff_lines":        vcMaxDiffLines,
+			"max_diff_line_bytes":   vcMaxDiffLineBytes,
+			"max_hunks":             vcMaxHunks,
+			"max_diff_file_bytes":   vcMaxDiffFileBytes,
 			"max_tree_output_bytes": vcMaxTreeOutputBytes,
 			"max_untracked_bytes":   vcMaxUntrackedBytes,
-			"max_status_files":    vcMaxStatusFiles,
-			"max_commits":         vcMaxCommits,
-			"max_concurrent":      vcMaxRunning,
-			"max_timeout_ms":      vcMaxTimeoutMs,
+			"max_status_files":      vcMaxStatusFiles,
+			"max_commits":           vcMaxCommits,
+			"max_concurrent":        vcMaxRunning,
+			"max_timeout_ms":        vcMaxTimeoutMs,
 		},
 	}
 	s.respondTo(ev.job.client, ev.job.reqID, fields, ev.job.audit)

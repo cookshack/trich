@@ -773,7 +773,7 @@ Profile config (`trich-init/v1` profile `options`) keys:
 | `view-point` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `line` (required 0-based global line, non-negative int 0..1073741824), `col?` (0-based display cell, non-negative int 0..1073741824, default 0) | Read-only click mapping for editable (legacy or windowed) views: returns `{ok,view_id,line,col,offset,line_start,line_end,line_count,content_revision}` with exact host `offset_for_text`/`expand_line` display-cell semantics (8-column tab stops; click inside a tab stays before the tab unless `col` reaches the tab end; control/C0 and each UTF-8 rune/lead step including invalid bytes = 1 cell; past EOL clamps to `line_end`; past EOF clamps to `len(text)` matching `offset_for_text` and reports the last line). Uses the line index/`lineSlice` O(log N + line bytes) with no full-text copy/scan; never increments `seq`, mutates state/files, or publishes an event. Non-editable targets return `read_only_view` with view metadata (`view_id`/`kind`/`op`/`editable:false`); missing/negative/overflow/absurd (>1073741824) params return `invalid_request`; allows read-only. |
 | `man` | read-only | no | `page` (safe lowercase token string), optional `section` (1..9 with optional lowercase suffix, string or int), optional `timeout_ms` (1..30000, default 5000) | Bounded async read-only system man page render via `man -w`/`man -Tutf8 -P cat` (separate args, no shell): returns structured plain text/lines/title/section/path/sections/links plus caps/status flags (`ok:true` for ok/timed_out/cancelled); structured `invalid_request`/`not_found`/`man_ambiguous`/`man_failed` errors; never bumps `seq`, publishes events, mutates buffers/views, or persists to restore. |
 | `man-cancel` | read-only | no | optional `man_id` (assigned `man-N`) or `request_id` (original request id, string or number); neither cancels all in-flight reads for this client | Cancel matching running `man` reads owned by the calling client; responds `{ok,cancelled,cancelled_count,man_ids}`; unknown explicit target returns `not_found`; the cancelled read still receives one `ok:true` response with `cancelled:true,status:"cancelled"`. |
-| `vc` | read-only | no | `action` (`info`/`status`/`log`/`diff`), optional `path` (work-relative, absolute, `..`, or symlink path attempt; default focused editable file else workspace root), optional `mode` (`head`/`unstaged`/`staged`, diff default `head`), optional `limit` (log commits 1..100, default 20), optional `timeout_ms` (1..30000, default 5000), optional `base_seq` | Bounded async read-only VC/Git read via argv-exec `git` (no shell; filtered env; `--no-pager --no-ext-diff --no-textconv --no-color`; bounded process group). `info` returns repository branch/HEAD/upstream/detached/no_head/dirty summary, staged/unstaged/untracked/conflicted counts, and configured remote **name** only (never remote URLs/userinfo/credentials); `status` returns branch + changed files with index/worktree status codes and state (`staged`/`unstaged`/`staged+unstaged`/`untracked`/`conflicted`); `log` returns bounded commit summaries (hash/author/date/subject) or status `no_head`; `diff` returns bounded unified diff lines + parallel `line_kinds`, hunks with old/new ranges (`old_start`/`old_lines`/`new_start`/`new_lines`), `header`, `line`, `open_line`, `original_line`, and `action:"open-file"`, plus `binary`/`large`/`empty`/`truncated` flags and a bounded truncation marker. Runs off the serialized loop with 4-job bound; structured errors `invalid_request`/`invalid_path`/`not_repository`/`outside_repository`/`vc_failed`/`git_unavailable`/`event_failed`; git stderr/raw file contents/remote URLs/credentials/token are never logged or returned in errors. Never bumps `seq`, publishes events, mutates Git/buffers/views/files, or persists to restore. Read-only role allowed for read actions; mutating actions (`revert`/`apply`/`stage`/`unstage`/`commit`/`reset`/`push`/`pull`/`stash`/`checkout`/`branch`/`merge`) return `capability_denied` for read-only and `unsupported` (`no_mutation:true`) for edit/command. Stale `base_seq` returns `conflict` with no job. |
+| `vc` | read-only | no | `action` (`info`/`status`/`log`/`diff`/`show`), optional `path` (work-relative, absolute, `..`, or symlink path attempt; default active view target: editable file parent/repo, Dir listing path, Code worktree, output cwd, markdown source, else workspace root), optional `mode` (`head`/`unstaged`/`staged`, diff default `head`), optional `scope` (`file` default, `worktree`/`all`, `branch`; `commit` accepted for show; diff/show only), optional `untracked` bool (diff default true), optional `commit` (safe ref/hash, show only, default `HEAD`), optional `limit` (log commits 1..100, default 20), optional `timeout_ms` (1..30000, default 5000), optional `base_seq` | Bounded async read-only VC/Git read via argv-exec `git` (no shell; filtered env; `--no-pager --no-ext-diff --no-textconv --no-color`; bounded process group). `info` returns repository branch/HEAD/upstream/detached/no_head/dirty summary, staged/unstaged/untracked/conflicted counts, and configured remote **name** only (never remote URLs/userinfo/credentials); `status` returns branch + changed files with index/worktree status codes and state (`staged`/`unstaged`/`staged+unstaged`/`untracked`/`conflicted`); `log` returns bounded commit summaries (hash/author/date/subject) or status `no_head`; `diff` returns bounded unified diff lines + parallel `line_kinds`, hunks with old/new ranges (`old_start`/`old_lines`/`new_start`/`new_lines`), `header`, `line`, `open_line`, `original_line`, and `action:"open-file"`, plus `binary`/`large`/`empty`/`truncated` flags and a bounded truncation marker. `scope:"file"` preserves single-file/subtree explicit behavior; `scope:"worktree"` (plain `vc equal`) diffs all modified/staged tracked files against HEAD plus non-ignored untracked files with large-untracked skip notes and complete-file truncation; `scope:"branch"` (universal-argument equal) diffs working tree against `merge-base origin/main HEAD` with index fallback; `show` returns a bounded commit patch (`git show --no-prefix`) for `<`/`>` log navigation. Additive fields `scope`, `commit`, `commit_short`, `base`, `untracked_skipped`, per-hunk `path`, per-file `hunks`/`binary`/`large`, and `limits.max_tree_output_bytes`/`limits.max_untracked_bytes`. Runs off the serialized loop with 4-job bound; structured errors `invalid_request`/`invalid_path`/`not_repository`/`outside_repository`/`not_found` (show missing commit)/`vc_failed`/`git_unavailable`/`event_failed`; git stderr/raw file contents/remote URLs/credentials/token are never logged or returned in errors. Never bumps `seq`, publishes events, mutates Git/buffers/views/files, or persists to restore. Read-only role allowed for read actions; mutating actions (`revert`/`apply`/`stage`/`unstage`/`commit`/`reset`/`push`/`pull`/`stash`/`checkout`/`branch`/`merge`) return `capability_denied` for read-only and `unsupported` (`no_mutation:true`) for edit/command. Stale `base_seq` returns `conflict` with no job. |
 | `vc-cancel` | read-only | no | optional `vc_id` (assigned `vc-N`) or `request_id` (original request id, string or number); neither cancels all in-flight `vc` jobs for this client | Cancel matching running `vc` requests owned by the calling client; responds `{ok,cancelled,cancelled_count,vc_ids}`; unknown explicit target returns `not_found`; the cancelled original request still receives one `ok:true` response with `cancelled:true,status:"cancelled"` after the git process group is killed. |
 | `builtin` | edit | yes (`open`/`focus`/`select`) | `action` (`open` default, `focus`, `select`); for open/focus: `surface` (canonical built-in surface token, also accepted as `builtin`), optional `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, `replace?` bool; for select: target `view` or `surface` (default focused built-in), optional bounded `cursor` (0..1000000), `selected` (<=128 bytes control-free string), `line_count` (0..1000000), `base_seq` | Additive todo 098 persistent built-in surface lifecycle op. Opens/focuses the singleton service-owned record for `surface` in `about, options, samples, man, buffers, describe, describe-command, messages, vc` (`describe-buffer`/`describe-cmd` aliases normalize) with `kind:"builtin"`, canonical title/mode `"read-only"`/restore policy metadata; re-running reuses/focuses the existing record (never duplicates) preserving live per-view selection state and per-pane scroll; `open_in:"split"` duplicates the same view ID into a new pane with independent pane scroll; `replace:true` replaces the active pane's view (keeping the previous view in the MRU ring). `select` updates live-only bounded cursor/selected/line_count state (`changed:false`, no seq/publish when unchanged). Returns `ok, action, surface, kind, title, mode, restore_policy, view_id, created, reused, focus, pane, builtin:{surface,mode,restore_policy,cursor,selected?,line_count?}, view`; structured errors `invalid_request`/`builtin_not_found`/`view_not_found`/`event_failed`/`conflict`/`capability_denied` with `no_mutation:true` (no seq/event on errors). Host-rendered content is never stored/returned by the service (host slice 118). |
 | `markdown` | edit | yes | `action` (`open` default, `render`/`view`/`rich`, `edit`, `reload`/`revert`), `path?` (open/path override), optional `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, `replace?` bool, `view?` target (edit/reload), `base_seq` | Open or operate on the additive read-only rendered Markdown view (`kind:"markdown"`, `surface:"markdown"`, `title:"Rich: <file>"`). `open` renders a markdown source path through the normal layout/tab/pane placement rules; `render`/`view`/`rich` renders the focused editable markdown buffer (using its current buffer text, including unsaved edits) into a markdown view and preserves the editable buffer/view; `edit` opens or switches to the editable source buffer for the same path (reusing an existing buffer/view and preserving unsaved edits/focus); `reload`/`revert` re-reads the source file from disk and re-renders. Uses normal path-attempt syntax policy; bounded source bytes/lines/caps with deterministic fallback (`status:"fallback"`, `reason:"too_large"`/`"binary_file"`) or `missing`/`error`; source contents are never logged or persisted in restore. Returns `ok,action,view,view_id,kind,path,title,status,reason,line_count,links,anchors,truncated`; edit returns `view_id` of the editable view plus `source_view_id`. Read-only roles are denied. |
@@ -2217,7 +2217,9 @@ textconv, optional locks, and fsmonitor, and every command runs in its own
 process group (`Setpgid`) with bounded stdout/stderr buffers, killed by
 `SIGKILL` on timeout/explicit cancel/disconnect/shutdown. Worktree discovery
 (`git rev-parse --show-toplevel`) runs from the attempted path's directory
-(default: focused editable buffer file, else `--work`); paths follow todo 075
+(default active view target: editable buffer file/parent, Dir listing path,
+Code worktree/buffer dir, output cwd, markdown source, else `--work`); paths
+follow todo 075
 (absolute, `..`, and symlink paths are attempted; symlinked parent directories
 are resolved for lexical repo containment; non-git directories return
 `not_repository`; paths outside the discovered repository return
@@ -2225,11 +2227,15 @@ are resolved for lexical repo containment; non-git directories return
 without echoing the path). At most 4 requests run concurrently; a fifth returns
 `event_failed`.
 
-Request fields: required `action` one of `info`, `status`, `log`, `diff`;
-optional `path`; optional `mode` (`head` default, `unstaged`, `staged`, diff
-only); optional `limit` (log 1..100, default 20); optional `timeout_ms`
-(1..30000, default 5000); optional `base_seq` (stale value returns `conflict`
-with no job/request). Recognized mutation actions (`revert`, `apply`, `stage`,
+Request fields: required `action` one of `info`, `status`, `log`, `diff`,
+`show`; optional `path`; optional `mode` (`head` default, `unstaged`, `staged`,
+diff only); optional `scope` (`file` default for diff; `worktree` or alias
+`all`; `branch`; `commit` accepted for `show`; scope is rejected for other
+actions); optional `untracked` boolean (diff only, default true); optional
+`commit` safe ref/hash (show only, default `HEAD`, rejects options/ranges
+`..`/NUL/control without echoing input); optional `limit` (log 1..100,
+default 20); optional `timeout_ms` (1..30000, default 5000); optional
+`base_seq` (stale value returns `conflict` with no job/request). Recognized mutation actions (`revert`, `apply`, `stage`,
 `unstage`, `commit`, `reset`, `push`, `pull`, `stash`, `checkout`, `branch`,
 `merge`) are rejected synchronously: `capability_denied` for `read-only` and
 `unsupported` with `no_mutation:true` for `edit`/`command`. VC reads never
@@ -2240,7 +2246,9 @@ Common success fields: `ok:true`, `vc_id` (`vc-N`), `action`, `status`
 (`ok`|`timed_out`|`cancelled`|`no_head`|`binary`|`large`), `repository`,
 `root`, `branch`, `head` (12-char short hash or empty), `upstream`,
 `detached`, `no_head`, `dirty`, `binary`, `large`, `empty`, `truncated`,
-`timed_out`, `cancelled`, `timeout_ms`, `path`, `mode`, `lines[]`,
+`timed_out`, `cancelled`, `timeout_ms`, `path`, `mode`, `scope`, `commit`
+(full resolved commit hash for show), `commit_short`, `base` (merge-base hash
+or `"index"` for branch fallback), `untracked_skipped`, `lines[]`,
 `line_kinds[]`, `hunks[]`, `line_count`, `hunk_count`, `output_bytes`,
 `files[]`, `file_count`, `staged_count`, `unstaged_count`, `untracked_count`,
 `conflicted_count`, `commits[]`, `commit_count`, `limit`, and `limits`.
@@ -2250,21 +2258,45 @@ or logged). `info` adds branch/HEAD/upstream/detached/no_head/dirty counts;
 `status` adds `files[]` (`path`, optional `orig_path`, `index_status`,
 `worktree_status`, `state` one of `staged`/`unstaged`/`staged+unstaged`/
 `untracked`/`conflicted`, flags `staged`/`unstaged`/`untracked`/`conflicted`/
-`deleted`/`renamed`); `log` adds `commits[]` (`hash`, `full_hash`, `author`,
-`date`, `subject`) or empties with `status:"no_head"`; `diff` adds bounded
+`deleted`/`renamed`, plus additive `hunks`/`binary`/`large` in multi-file
+diffs); `log` adds `commits[]` (`hash`, `full_hash`, `author`, `date`,
+`subject`) or empties with `status:"no_head"`; `diff` and `show` add bounded
 unified `lines[]` with parallel `line_kinds[]` (`header`/`file`/`hunk`/`add`/
-`del`/`context`/`meta`/`truncated`) and `hunks[]` (`index`, `old_start`,
-`old_lines`, `new_start`, `new_lines`, `header`, `line` 0-based result line,
-`open_line`, `original_line`, `action:"open-file"`); `head` diffs working
-tree vs HEAD (untracked files via `git diff --no-index /dev/null`), `unstaged`
-diffs worktree vs index, `staged` diffs index vs HEAD. Binary targets/patches
-return `binary:true`, `status:"binary"`, no line/hunk payload; files over 2 MiB
-return `large:true`, `truncated:true`, `status:"large"` with no payload;
-diff caps are 256 KiB output, 4000 lines, 512 bytes/line, 512 hunks, appending
-or replacing the final line with `... (diff truncated)` and `truncated:true`.
-Status files cap at 512 (raw 512 KiB); commit cap is 100. Errors are structured
+`del`/`context`/`meta`/`truncated`) and `hunks[]` (`index`, `path` for
+multi-file/show patches, `old_start`, `old_lines`, `new_start`, `new_lines`,
+`header`, `line` 0-based result line, `open_line`, `original_line`,
+`action:"open-file"`). `scope:"file"` (single-file default) keeps the existing
+`head`/`unstaged`/`staged` semantics: `head` diffs working tree vs HEAD
+(untracked via `git diff --no-index /dev/null`), `unstaged` worktree vs index,
+`staged` index vs HEAD; binary targets return `binary:true`,
+`status:"binary"`, no payload, files over 2 MiB return `large:true`,
+`truncated:true`, `status:"large"`, and single-file diff caps are 256 KiB
+output, 4000 lines, 512 bytes/line, 512 hunks with `... (diff truncated)`.
+`scope:"worktree"` (plain `vc equal`): full working-tree diff of all changed
+tracked/staged/deleted/renamed files vs HEAD (unborn HEAD uses cached+unstaged)
+plus non-ignored untracked files diffed with `git diff --no-index --no-prefix`
+(untracked files over 1 MiB are skipped with bounded `# bred: not showing N
+untracked file(s) over 1 MB:` notes and per-file size lines, count in
+`untracked_skipped`; `untracked:false` disables the sweep). Multi-file diff
+blocks are emitted like a unified patch (`diff --git ...` headers), per-file
+binary markers are preserved without raw blobs, `files[]` lists each changed
+file (including skipped large untracked files with `large:true`), and
+truncation stops at a complete-file boundary with a bounded marker
+(`diff --git a/(diff truncated) b/(diff truncated)` + note) under caps of
+2 MiB (`max_tree_output_bytes`), 4000 lines, 512 bytes/line, 512 hunks.
+`scope:"branch"` (universal-argument equal): argv-only `git merge-base
+origin/main HEAD` then working tree vs that base (`--no-prefix`, tracked
+only); if no merge base exists it falls back to index/worktree `git diff` and
+reports `base:"index"`. `show`: `commit` (default `HEAD`) must be a safe ref
+(no options/ranges) and resolves commit metadata (`commit`, `commit_short`,
+`commits[]` one bounded summary) before running a capped `git show --no-prefix`
+patch with the same complete-file truncation; missing commit returns
+`not_found` with `no_mutation:true`, invalid refs return `invalid_request`
+without echoing input. Status files cap at 512 (raw 512 KiB); commit cap is
+100. Errors are structured
 `invalid_request`/`invalid_path`/`not_repository`/`outside_repository`/
-`vc_failed`/`git_unavailable`/`event_failed` with `no_mutation:true`; git
+`not_found`/`vc_failed`/`git_unavailable`/`event_failed` with
+`no_mutation:true`; git
 stderr, raw file contents, commit subjects, paths, remote URLs, credentials,
 and tokens are never included in errors or service logs.
 
