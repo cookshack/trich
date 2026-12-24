@@ -190,7 +190,7 @@ func profileReq(t *testing.T, svc *contextService, ioc *revealCaptureIO, line st
 
 func profileOpenDir(t *testing.T, svc *contextService, ioc *revealCaptureIO, id, path string) map[string]any {
 	t.Helper()
-	line := fmt.Sprintf(`{"v":1,"id":%q,"op":"open-dir","path":%q}`, id, path)
+	line := fmt.Sprintf(`{"v":1,"id":%q,"op":"open-dir","path":%q,"base":"workspace"}`, id, path)
 	return profileReq(t, svc, ioc, line)
 }
 

@@ -76,6 +76,16 @@ func newSaveAsService(t *testing.T, work, role string, windowed bool) (*contextS
 
 func saveAsCall(t *testing.T, svc *contextService, ioc *saveAsCaptureIO, line string) map[string]any {
 	t.Helper()
+	var req map[string]any
+	if err := json.Unmarshal([]byte(line), &req); err == nil && req != nil && req["base"] == nil {
+		// Legacy fixtures expect workspace-relative paths as before todo 106;
+		// dedicated current-dir tests exercise the per-buffer default without
+		// this compatibility field.
+		req["base"] = "workspace"
+		if b, err := json.Marshal(req); err == nil {
+			line = string(b)
+		}
+	}
 	svc.handleLine(line)
 	return ioc.last(t)
 }

@@ -33,7 +33,7 @@ func runlineOpen(t *testing.T, svc *contextService, ioc *revealCaptureIO, path s
 	t.Helper()
 	r := shellReq(t, svc, ioc, map[string]any{
 		"id": "open-runline", "op": "open-file", "path": path,
-		"line": line, "col": col,
+		"line": line, "col": col, "base": "workspace",
 	})
 	if r["ok"] != true {
 		t.Fatalf("open-file %s failed: %v", path, r)

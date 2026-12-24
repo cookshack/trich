@@ -15,6 +15,11 @@ func visReq(t *testing.T, svc *contextService, ioc *revealCaptureIO, fields map[
 	for k, v := range fields {
 		req[k] = v
 	}
+	if req["op"] == "open-dir" && req["base"] == nil {
+		// Legacy visibility fixtures use workspace-relative paths; per-buffer
+		// current-dir defaults are covered by dedicated current-dir tests.
+		req["base"] = "workspace"
+	}
 	line, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)

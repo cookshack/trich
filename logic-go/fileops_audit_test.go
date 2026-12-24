@@ -61,6 +61,9 @@ func auditReq(t *testing.T, svc *contextService, ioc *saveAsCaptureIO, req map[s
 	if req["id"] == nil {
 		req["id"] = "audit-req"
 	}
+	if (req["op"] == "open-file" || req["op"] == "save-as" || req["op"] == "open-dir") && req["base"] == nil {
+		req["base"] = "workspace"
+	}
 	b, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)

@@ -69,6 +69,18 @@ func newRevealTestService(t *testing.T, work string) (*contextService, *revealCa
 
 func revealReq(t *testing.T, svc *contextService, ioc *revealCaptureIO, line string) map[string]any {
 	t.Helper()
+	var req map[string]any
+	if err := json.Unmarshal([]byte(line), &req); err == nil && req != nil && req["base"] == nil {
+		switch req["op"] {
+		case "open-file", "open-dir", "save-as":
+			// Legacy fixtures use workspace-relative paths as before todo 106;
+			// dedicated current-dir tests exercise the per-buffer default.
+			req["base"] = "workspace"
+			if b, err := json.Marshal(req); err == nil {
+				line = string(b)
+			}
+		}
+	}
 	svc.handleLine(line)
 	return ioc.lastResponse(t)
 }

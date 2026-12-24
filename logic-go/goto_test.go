@@ -37,6 +37,17 @@ func gotoTestService(t *testing.T, work string) (*contextService, *revealCapture
 
 func gotoSend(t *testing.T, svc *contextService, ioc *revealCaptureIO, req map[string]any) map[string]any {
 	t.Helper()
+	if req["base"] == nil {
+		// Legacy symbol tests use workspace-relative fixtures/origin paths as
+		// before todo 106; per-buffer current-dir defaults are covered by the
+		// dedicated current-dir tests.
+		cp := make(map[string]any, len(req)+1)
+		for k, v := range req {
+			cp[k] = v
+		}
+		cp["base"] = "workspace"
+		req = cp
+	}
 	body, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)

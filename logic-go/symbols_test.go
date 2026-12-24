@@ -65,6 +65,7 @@ func symbolTestOpen(t *testing.T, svc *contextService, ioc *revealCaptureIO, pat
 	t.Helper()
 	r := gotoSend(t, svc, ioc, map[string]any{
 		"id": "open-" + path, "op": "open-file", "path": path, "line": line, "col": col,
+		"base": "workspace",
 	})
 	if r["ok"] != true {
 		t.Fatalf("open-file %s failed: %v", path, r)

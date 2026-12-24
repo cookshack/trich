@@ -1253,10 +1253,10 @@ func TestAsyncStressSocketConcurrentLifecycleCycles(t *testing.T) {
 		run(func() error {
 			for i := 0; i < 2; i++ {
 				for _, req := range []map[string]any{
-					{"op": "open-file", "path": "notes.txt"},
+					{"op": "open-file", "path": "notes.txt", "base": "workspace"},
 					{"op": "apply", "event": []any{"type", "x"}},
 					{"op": "apply", "event": []any{"command", "set-point", "0"}},
-					{"op": "open-file", "path": "sub/a.txt"},
+					{"op": "open-file", "path": "sub/a.txt", "base": "workspace"},
 					{"op": "workspace-search", "query": "needle"},
 					{"op": "man", "page": "body"},
 				} {
@@ -1351,7 +1351,7 @@ func TestAsyncStressSocketConcurrentLifecycleCycles(t *testing.T) {
 			}
 		}
 		// Return focus to an editable view for clean follow-up operations.
-		if res, err := edit.request(map[string]any{"op": "open-file", "path": "notes.txt"}, 5*time.Second); err != nil || res["ok"] != true {
+		if res, err := edit.request(map[string]any{"op": "open-file", "path": "notes.txt", "base": "workspace"}, 5*time.Second); err != nil || res["ok"] != true {
 			t.Fatalf("refocus editable failed: %v %v", res, err)
 		}
 

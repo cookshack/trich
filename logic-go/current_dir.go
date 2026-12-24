@@ -45,7 +45,9 @@ func joinCwdAttempt(base, raw string) string {
 		return raw
 	}
 	if isSamplesAliasPath(raw) || isHomeAliasPath(raw) {
-		return path.Clean(filepath.ToSlash(raw))
+		// Preserve bounded alias path attempts verbatim (including `..`
+		// components) so the alias confined-root resolver applies 075 rules.
+		return raw
 	}
 	cleanRaw := path.Clean(filepath.ToSlash(raw))
 	if strings.HasPrefix(cleanRaw, "/") {
