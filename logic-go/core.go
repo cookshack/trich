@@ -2974,8 +2974,48 @@ func parseStrtolExact(s string) (int64, bool, bool) {
 	return val, true, false
 }
 
+/* commandKnown mirrors handleCommandInner + handleEditOpsCommand names so
+ * an unknown command error probe leaves an active isearch untouched (no
+ * binding resolved), while a known command ends isearch and runs normally. */
+func commandKnown(cmd string) bool {
+	switch cmd {
+	case "save", "open",
+		"line end", "line start", "buffer end", "buffer start",
+		"forward char", "backward char", "next line", "previous line",
+		"word forward", "word backward",
+		"top of pane", "bottom of pane", "set-point", "set-selection",
+		"undo", "redo", "complete", "newline", "insert", "insert-tab",
+		"delete-backward", "delete-char", "delete next word",
+		"delete previous word", "capitalize word", "lowercase word",
+		"uppercase word", "transpose words", "transpose chars",
+		"count region", "top level start", "top level end",
+		"search", "search-exit", "query-replace", "prompt-open",
+		"set-mark", "mark-set", "set mark",
+		"unset-mark", "clear-mark", "mark-unset", "unset mark",
+		"mark-exchange", "exchange-mark", "mark exchange",
+		"activate-mark", "activate mark",
+		"copy", "copy-region", "cut", "cut-region",
+		"cut-line", "cut line", "kill-line", "kill line",
+		"yank", "paste", "yank-roll", "paste-roll", "yank roll",
+		"paste roll", "yank-text", "paste-text", "echo", "quit",
+		"indent line", "indent region", "indent buffer",
+		"unindent line", "unindent region", "unindent buffer",
+		"indent rigidly", "comment region", "uncomment region",
+		"toggle comment region", "flush trailing whitespace",
+		"delete trailing whitespace", "flush lines", "flush lines regex",
+		"keep lines", "keep lines regex", "trim", "untabify",
+		"new line", "new-line", "open line", "open-line",
+		"new line and indent", "new-line-and-indent",
+		"insert /", "insert-slash", "self insert and indent",
+		"self-insert-and-indent":
+		return true
+	}
+	return false
+}
+
 func handleCommand(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
-	if core.PromptActive && core.PromptKind == "search" && !core.QueryReplaceActive {
+	if core.PromptActive && core.PromptKind == "search" && !core.QueryReplaceActive &&
+		commandKnown(ev.S1) {
 		searchExitKeepPoint(core, res)
 		ok := handleCommandInner(core, ev, res)
 		coalesceResultDiffs(res)

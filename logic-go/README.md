@@ -1128,13 +1128,17 @@ commands, `set-point`, `undo`, `redo`, `insert`, `newline`, `insert-tab`,
 `insert /`, `self insert and indent`, `delete next word`, `delete previous word`,
 `capitalize word`, `lowercase word`, `uppercase word`, `transpose words`,
 `transpose chars`, `count region`, `top level start`, `top level end`,
-`search`, `prompt-open`, `set-mark`, `echo`, `quit`), `C-x` prefix (`C-s`,
-`C-f`, `u`, `C-r`/`r`, `C-t`, `C-c`), control/meta keys (`A-d`, `A-Delete`,
-`A-Backspace`, `A-c`, `A-l`, `A-u`, `A-t`, `A-=`, `C-A-a`, `C-A-e`, `C-j`,
-`A-j`), Home/End, Backspace/Delete/Enter/Tab, `C-s` incremental search,
-`C-g`/Escape cancel,
-`C-/`/`C-z` undo, `M-/` redo, `A-/` local dabbrev completion (`complete`),
-printable literal insertion, and `set-mark`. Completion searches visible
+`search`, `search-exit`, `prompt-open`, `set-mark`, `echo`, `quit`), `C-x`
+prefix (`C-s`, `C-f`, `u`, `C-r`/`r`, `C-t`, `C-c`), control/meta keys (`A-d`,
+`A-Delete`, `A-Backspace`, `A-c`, `A-l`, `A-u`, `A-t`, `A-=`, `C-A-a`,
+`C-A-e`, `C-j`, `A-j`), Home/End, Left/Right/Up/Down arrow aliases,
+Backspace/Delete/Enter/Tab, `C-s` incremental search (search-local printable
+append, Backspace, `C-w` add-word, `C-s`/`C-r` repeat, Enter accept,
+`C-g`/Escape cancel; any other bound key/prefix/command ends isearch at the
+match point and executes normally in one response, while unbound keys such as
+`C-u` are safe consumed no-ops that leave search active and do not edit the
+prompt), `C-/`/`C-z` undo, `M-/` redo, `A-/` local dabbrev completion
+(`complete`), printable literal insertion, and `set-mark`. Completion searches visible
 lines around point (approximated from core rows), remaining current buffer,
 then other open buffers in stable order; bounded by 16 MiB edit/4 MiB scan
 caps, skips ctags, cycles unique suffixes, echoes `word empty`/`That's all`,

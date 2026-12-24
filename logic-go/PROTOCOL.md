@@ -496,11 +496,21 @@ Notes:
   (`y`/`Space` replace+advance, `n`/`Delete`/`Enter` skip, `a`/`!` replace all,
   `c`/`C-g`/`Escape` cancel); literal forward matching; canonical v0 outputs
   for existing scenarios unchanged.
-- M6 editor keymap (additive in v1/service): active search supports `C-s`
-  repeat forward and `C-r` backward with wrap; prompt editing supports
-  Left/Right/Home/End/Delete/Backspace/C-u/C-w and insertion at cursor;
-  `A-f`/`A-b` move by Electron-style word boundaries. Canonical v0 scenario
-  state/frame/trace/workspace outputs remain byte-identical.
+- M6 editor keymap (additive in v1/service): incremental search follows
+  Electron Bred `mapSearch`: printable chars append to the query, Backspace
+  removes the last rune, `C-s`/`C-r` repeat forward/backward with wrap, `C-w`
+  adds the next word, Enter accepts at the match, and `C-g`/Escape cancel to
+  SearchOrigin. Any other key/chord/command with a normal buffer/editor/global
+  binding or `C-x` prefix ends isearch at the current match point (prompt
+  inactive `minibuffer`/empty text, additive `search-exit` effect) and executes
+  normally in the same event/response with coalesced net diffs; keys with no
+  binding (e.g. `C-u`) are safe consumed no-ops that leave search active and
+  do not edit the prompt. The additive `search-exit` command provides the
+  keep-position exit used by host-owned key/prefix dispatch. Minibuffer prompt
+  editing still supports Left/Right/Home/End/Delete/Backspace/C-u/C-w and
+  insertion at cursor; `A-f`/`A-b` move by Electron-style word boundaries.
+  Canonical v0 scenario state/frame/trace/workspace outputs remain
+  byte-identical.
 - Electron-Bred edit keys/commands (additive in core/v1 service):
   `A-d`/`M-d`/`A-Delete`/`M-Delete` (`delete next word`) and
   `A-Backspace`/`M-Backspace`/`A-BS`/`M-BS` (`delete previous word`) remove

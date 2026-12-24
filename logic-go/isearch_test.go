@@ -3,6 +3,7 @@ package logic
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -381,5 +382,21 @@ func TestISearchExitOnPrefixesAndCommands(t *testing.T) {
 	res = editCommand(core, "search-exit")
 	if !res.OK || !hasEffect(res, "search-exit") {
 		t.Fatalf("inactive search-exit mismatch: %+v", res)
+	}
+
+	// An unknown command error probe resolves no binding: search stays active
+	// with the same prompt text and point.
+	core = newEditCore("cat dog cat\n")
+	startISearch(t, core, "cat")
+	beforeText := curBuf(core).Text
+	beforePoint := curBuf(core).Point
+	res = editCommand(core, "no-such-command")
+	if res.OK || !strings.Contains(res.Error, "unsupported command") {
+		t.Fatalf("unknown command probe mismatch: %+v", res)
+	}
+	if !core.PromptActive || core.PromptKind != "search" || core.PromptText != "cat" ||
+		curBuf(core).Point != beforePoint || curBuf(core).Text != beforeText {
+		t.Fatalf("unknown command mutated active search: core=%+v buf=%+v res=%+v",
+			core, curBuf(core), res)
 	}
 }

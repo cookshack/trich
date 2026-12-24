@@ -247,7 +247,9 @@ no new dependencies.
   arm-tick-release assertions via `repeat-status`/`repeat-tick`, and
   `C-x C-c`, `C-h k`, `A-x`, `A-g` regressions with token/absolute-path
   non-leak, plus live rawkey pending `C-x` top-bar status/modifier-preserve/
-  `C-x A-b` clear evidence and PPM frame changes.
+  `C-x A-b` clear evidence and PPM frame changes, and live isearch exit
+  coverage (`C-f`, `C-w` add-word, safe no-op `C-u`/`A-q`, `C-x C-f`/
+  `C-x C-s` prefix routing, status clear, PPM frame change).
 - `tests/130-pending-status.sh` — focused pending key-sequence display
   coverage for script `key` and live `rawkey` paths: `C-x`/`C-h`/`A-g`/Dir `s`
   pending tokens visible in the top bar, clear on bound resolution (`C-x o`,
@@ -668,9 +670,17 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   script/service `M-/` remains redo); `C-l` recenters
   the point line (no-op in non-editor views); `C-x`
   is a host prefix (`C-x C-s` save, `C-x C-f` open prompt,
-  `C-x u` undo, `C-x C-r` redo, `C-x C-c`/`C-x C-z` quit). Escape cancels a
-  core prompt or exits; C-g (`C-g`/Escape in the slice) cancels every core
-  prompt/overlay; Ctrl+q exits. In service mode user quit/restart/close paths
+  `C-x u` undo, `C-x C-r` redo, `C-x C-c`/`C-x C-z` quit). In editable
+  incremental search, search-local keys (printable chars, Backspace,
+  Enter, `C-g`/Escape, `C-s`/`C-r`, `C-w` add-word) stay in search; any other
+  key/chord/command with a normal binding exits isearch at the current match
+  point and runs normally (forwarded keys do exit+execute in one service apply;
+  host-owned actions such as `C-x` prefixes, `A-x`, page scroll/recenter, save/
+  quit/tab/window shortcuts send the additive `search-exit` command first and
+  log `info host_search action=exit_keep`). Unbound keys (e.g. `C-u`) are
+  consumed no-ops that leave search active and do not edit the query. Escape
+  cancels a core prompt or exits; C-g (`C-g`/Escape in the slice) cancels every
+  core prompt/overlay; Ctrl+q exits. In service mode user quit/restart/close paths
   route through the safe guard, and when its inline prompt is active those
   keys follow prompt y/n/Esc/C-g/Left/Right/Tab/Enter semantics instead of
   quitting directly. After every core event the host checks
