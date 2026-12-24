@@ -6,6 +6,73 @@
 
 /* ---------- clipboard / primary selection (non-blocking setup) ---------- */
 
+/* Shared MIME note/selection helpers for wl_data_offer and
+ * zwp_primary_selection_offer_v1 objects plus scripted test offers. */
+static void host_offer_note_mime(int *plain, int *utf8, int *utf8str,
+                                 const char *mime_type) {
+  const char *m = mime_type ? mime_type : "";
+
+  if (!m[0])
+    return;
+  if (strcasecmp(m, "text/plain;charset=utf-8") == 0 ||
+      strcasecmp(m, "text/plain;charset=UTF-8") == 0) {
+    if (utf8)
+      *utf8 = 1;
+  }
+  else if (strcmp(m, "UTF8_STRING") == 0) {
+    if (utf8str)
+      *utf8str = 1;
+  }
+  else if (strcasecmp(m, "text/plain") == 0) {
+    if (plain)
+      *plain = 1;
+  }
+}
+
+static const char *host_offer_text_mime_flags(int plain, int utf8,
+                                              int utf8str) {
+  if (utf8)
+    return "text/plain;charset=utf-8";
+  if (utf8str)
+    return "UTF8_STRING";
+  if (plain)
+    return "text/plain";
+  return NULL;
+}
+
+/* Shared bounded pipe writer for outgoing clipboard/PRIMARY sources. Polling
+ * briefly on EAGAIN keeps a slow requester from spinning while never storing
+ * or logging the transferred text. */
+static size_t host_source_write_fd(int fd, const char *text, size_t len) {
+  size_t off = 0;
+
+  if (fd < 0 || !text)
+    return 0;
+  while (off < len) {
+    ssize_t n = write(fd, text + off, len - off);
+
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        struct pollfd pfd;
+
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        pfd.revents = 0;
+        if (poll(&pfd, 1, 100) > 0)
+          continue;
+      }
+      break;
+    }
+    if (n == 0)
+      break;
+    off += (size_t)n;
+  }
+  return off;
+}
+
+
 void destroy_offer(DataOffer *o) {
   if (!o)
     return;
@@ -21,15 +88,9 @@ static void data_offer_offer(void *data, struct wl_data_offer *offer,
   const char *m = mime_type ? mime_type : "";
 
   (void)offer;
-  if (o) {
-    if (strcasecmp(m, "text/plain;charset=utf-8") == 0 ||
-        strcasecmp(m, "text/plain;charset=UTF-8") == 0)
-      o->has_text_plain_utf8 = 1;
-    else if (strcmp(m, "UTF8_STRING") == 0)
-      o->has_utf8_string = 1;
-    else if (strcasecmp(m, "text/plain") == 0)
-      o->has_text_plain = 1;
-  }
+  if (o)
+    host_offer_note_mime(&o->has_text_plain, &o->has_text_plain_utf8,
+                         &o->has_utf8_string, m);
   printf("info selection_mime=%s\n", mime_type ? mime_type : "(none)");
   fflush(stdout);
 }
@@ -163,19 +224,10 @@ static void data_source_send(void *data, struct wl_data_source *source,
   Host *h = data;
   const char *s = h->opt.primary_text ? h->opt.primary_text : h->opt.text;
   size_t len = strlen(s);
-  size_t off = 0;
+  size_t off;
 
   (void)source;
-  while (off < len) {
-    ssize_t n = write(fd, s + off, len - off);
-
-    if (n < 0) {
-      if (errno == EINTR)
-        continue;
-      break;
-    }
-    off += (size_t)n;
-  }
+  off = host_source_write_fd(fd, s, len);
   close(fd);
   printf("info primary_send mime=%s bytes=%zu\n",
          mime_type ? mime_type : "(none)", off);
@@ -214,6 +266,563 @@ void ensure_primary_source(Host *h) {
   wl_data_source_offer(h->primary_source, "UTF8_STRING");
 }
 
+
+/* ---------- PRIMARY selection protocol source/offer lifecycle ---------- */
+
+/* Strict bounded UTF-8 text check (no NUL, no overlong/surrogate/out-of-range
+ * sequences). Shared by buffer middle-paste and source selection validation. */
+int host_text_utf8_valid(const char *s, size_t len) {
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  size_t i = 0;
+
+  while (i < len) {
+    unsigned char c = p[i];
+    size_t need;
+    uint32_t cp;
+
+    if (c == 0)
+      return 0;
+    if (c < 0x80) {
+      i++;
+      continue;
+    }
+    if (c >= 0xc2 && c <= 0xdf) {
+      need = 1;
+      cp = (uint32_t)(c & 0x1f);
+    }
+    else if (c >= 0xe0 && c <= 0xef) {
+      need = 2;
+      cp = (uint32_t)(c & 0x0f);
+    }
+    else if (c >= 0xf0 && c <= 0xf4) {
+      need = 3;
+      cp = (uint32_t)(c & 0x07);
+    }
+    else
+      return 0;
+    if (i + need >= len)
+      return 0;
+    {
+      size_t j;
+
+      for (j = 1; j <= need; j++) {
+        unsigned char cc = p[i + j];
+
+        if ((cc & 0xc0) != 0x80)
+          return 0;
+        cp = (cp << 6) | (uint32_t)(cc & 0x3f);
+      }
+    }
+    if ((need == 2 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff))) ||
+        (need == 3 && (cp < 0x10000 || cp > 0x10ffff)))
+      return 0;
+    i += need + 1;
+  }
+  return 1;
+}
+
+static void primary_own_clear(Host *h) {
+  if (!h)
+    return;
+  free(h->primary_own_text);
+  h->primary_own_text = NULL;
+  h->primary_own_len = 0;
+  h->primary_own_valid = 0;
+}
+
+static int primary_own_store(Host *h, const char *text, size_t len) {
+  char *copy;
+
+  if (!h)
+    return 0;
+  if (len == 0 || !text) {
+    primary_own_clear(h);
+    return 0;
+  }
+  if (len > HOST_CLIPBOARD_MAX_BYTES)
+    len = HOST_CLIPBOARD_MAX_BYTES;
+  copy = malloc(len + 1);
+  if (!copy)
+    return 0;
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+  free(h->primary_own_text);
+  h->primary_own_text = copy;
+  h->primary_own_len = len;
+  h->primary_own_valid = 1;
+  return 1;
+}
+
+static void primary_destroy_offer(PrimaryOffer *o) {
+  if (!o)
+    return;
+  if (o->offer)
+    zwp_primary_selection_offer_v1_destroy(o->offer);
+  free(o);
+}
+
+static void primary_destroy_source(Host *h) {
+  if (!h)
+    return;
+  if (h->primary_sel_source) {
+    zwp_primary_selection_source_v1_destroy(h->primary_sel_source);
+    h->primary_sel_source = NULL;
+  }
+  if (h->primary_sel_state) {
+    free(h->primary_sel_state->text);
+    h->primary_sel_state->text = NULL;
+    free(h->primary_sel_state);
+    h->primary_sel_state = NULL;
+  }
+  h->primary_sel_published = 0;
+}
+
+static void primary_offer_offer(void *data,
+                                struct zwp_primary_selection_offer_v1 *offer,
+                                const char *mime_type) {
+  PrimaryOffer *o = data;
+  const char *m = mime_type ? mime_type : "";
+
+  (void)offer;
+  if (o)
+    host_offer_note_mime(&o->has_text_plain, &o->has_text_plain_utf8,
+                         &o->has_utf8_string, m);
+  printf("info primary_mime=%s\n", mime_type ? mime_type : "(none)");
+  fflush(stdout);
+}
+
+static const struct zwp_primary_selection_offer_v1_listener
+    primary_offer_listener = {
+  .offer = primary_offer_offer,
+};
+
+static void primary_device_data_offer(
+    void *data, struct zwp_primary_selection_device_v1 *device,
+    struct zwp_primary_selection_offer_v1 *id) {
+  Host *h = data;
+  PrimaryOffer *o;
+
+  (void)device;
+  if (h->primary_sel_pending_offer)
+    primary_destroy_offer(h->primary_sel_pending_offer);
+  o = calloc(1, sizeof(*o));
+  if (!o) {
+    zwp_primary_selection_offer_v1_destroy(id);
+    return;
+  }
+  o->host = h;
+  o->offer = id;
+  zwp_primary_selection_offer_v1_add_listener(id, &primary_offer_listener,
+                                              o);
+  h->primary_sel_pending_offer = o;
+}
+
+static void primary_device_selection(
+    void *data, struct zwp_primary_selection_device_v1 *device,
+    struct zwp_primary_selection_offer_v1 *id) {
+  Host *h = data;
+
+  (void)device;
+  if (h->primary_sel_offer) {
+    primary_destroy_offer(h->primary_sel_offer);
+    h->primary_sel_offer = NULL;
+  }
+  if (!id) {
+    printf("info primary_selection=cleared\n");
+    fflush(stdout);
+    return;
+  }
+  if (h->primary_sel_pending_offer &&
+      h->primary_sel_pending_offer->offer == id) {
+    h->primary_sel_offer = h->primary_sel_pending_offer;
+    h->primary_sel_pending_offer = NULL;
+  }
+  printf("info primary_selection=available\n");
+  fflush(stdout);
+}
+
+const struct zwp_primary_selection_device_v1_listener
+    primary_device_listener = {
+  .data_offer = primary_device_data_offer,
+  .selection = primary_device_selection,
+};
+
+static void primary_source_send(void *data,
+                                struct zwp_primary_selection_source_v1 *source,
+                                const char *mime_type, int32_t fd) {
+  PrimarySource *ps = data;
+  size_t off = 0;
+
+  (void)source;
+  if (ps && ps->text)
+    off = host_source_write_fd(fd, ps->text, ps->len);
+  close(fd);
+  printf("info primary_send mime=%s bytes=%zu\n",
+         mime_type ? mime_type : "(none)", off);
+  fflush(stdout);
+}
+
+static void primary_source_cancelled(
+    void *data, struct zwp_primary_selection_source_v1 *source) {
+  PrimarySource *ps = data;
+  Host *h = ps ? ps->host : NULL;
+
+  if (h && h->primary_sel_source == source) {
+    h->primary_sel_source = NULL;
+    h->primary_sel_state = NULL;
+    h->primary_sel_published = 0;
+    primary_own_clear(h);
+  }
+  if (ps) {
+    free(ps->text);
+    free(ps);
+  }
+  zwp_primary_selection_source_v1_destroy(source);
+  printf("info primary_source_cancelled\n");
+  fflush(stdout);
+}
+
+static const struct zwp_primary_selection_source_v1_listener
+    primary_source_listener = {
+  .send = primary_source_send,
+  .cancelled = primary_source_cancelled,
+};
+
+/* Install/refresh the PRIMARY source. When the compositor lacks
+ * zwp_primary_selection_device_manager_v1 this keeps the bounded own-selection
+ * cache for same-process middle paste and (only for explicit --primary-text)
+ * preserves the legacy wl_data_source fallback; wire publication is no-op. */
+static int host_primary_publish_text(Host *h, const char *text, size_t len,
+                                     const char *source) {
+  uint32_t serial;
+
+  if (!h || !text || len == 0)
+    return 0;
+  if (len > HOST_CLIPBOARD_MAX_BYTES)
+    len = HOST_CLIPBOARD_MAX_BYTES;
+  serial = h->last_input_serial ? h->last_input_serial
+                                : h->keyboard_enter_serial;
+  if (h->primary_sel_manager && h->primary_sel_device) {
+    struct zwp_primary_selection_source_v1 *src;
+    PrimarySource *state;
+    char *copy;
+    int ok = 0;
+
+    src = zwp_primary_selection_device_manager_v1_create_source(
+        h->primary_sel_manager);
+    state = calloc(1, sizeof(*state));
+    copy = malloc(len + 1);
+    if (src && state && copy) {
+      memcpy(copy, text, len);
+      copy[len] = '\0';
+      state->host = h;
+      state->text = copy;
+      state->len = len;
+      zwp_primary_selection_source_v1_add_listener(src,
+                                                   &primary_source_listener,
+                                                   state);
+      zwp_primary_selection_source_v1_offer(src,
+                                            "text/plain;charset=utf-8");
+      zwp_primary_selection_source_v1_offer(src, "UTF8_STRING");
+      zwp_primary_selection_source_v1_offer(src, "text/plain");
+      primary_destroy_source(h);
+      h->primary_sel_source = src;
+      h->primary_sel_state = state;
+      h->primary_sel_serial = serial;
+      zwp_primary_selection_device_v1_set_selection(h->primary_sel_device,
+                                                     src, serial);
+      h->primary_sel_published = 1;
+      primary_own_store(h, text, len);
+      if (h->display)
+        (void)wl_display_flush(h->display);
+      printf("info primary_published=1 focused=1\n");
+      printf("info primary action=publish source=%s transport=wayland ok=1 "
+             "bytes=%zu mime=text/plain;charset=utf-8 serial=%u\n",
+             source ? source : "selection", len, serial);
+      fflush(stdout);
+      ok = 1;
+    }
+    else {
+      if (src)
+        zwp_primary_selection_source_v1_destroy(src);
+      free(copy);
+      free(state);
+      printf("info primary action=publish source=%s transport=wayland ok=0 "
+             "reason=alloc_failed bytes=%zu no_wire=1\n",
+             source ? source : "selection", len);
+      fflush(stdout);
+    }
+    return ok;
+  }
+  primary_own_store(h, text, len);
+  if (strcmp(source ? source : "", "flag") == 0 && h->opt.primary_text &&
+      h->data_device) {
+    ensure_primary_source(h);
+    if (h->primary_source) {
+      wl_data_device_set_selection(h->data_device, h->primary_source, serial);
+      h->primary_published = 1;
+      printf("info primary_published=1 focused=1\n");
+      printf("info primary action=publish source=flag "
+             "transport=legacy-data-device-fallback ok=1 bytes=%zu serial=%u\n",
+             len, serial);
+      fflush(stdout);
+      return 1;
+    }
+  }
+  printf("info primary action=publish source=%s ok=0 reason=%s "
+         "fallback=internal bytes=%zu no_wire=1\n",
+         source ? source : "selection",
+         h->primary_sel_manager ? "no_primary_device" : "no_primary_protocol",
+         len);
+  fflush(stdout);
+  return 0;
+}
+
+/* Extract bounded selected text from the focused editable core/service view.
+ * Active selections only (mark_active && mark != point); bounded to
+ * HOST_CLIPBOARD_MAX_BYTES on a UTF-8 boundary. */
+int host_primary_selection_text(Host *h, char **out, size_t *outlen,
+                                int *truncated) {
+  if (out)
+    *out = NULL;
+  if (outlen)
+    *outlen = 0;
+  if (truncated)
+    *truncated = 0;
+  if (!h)
+    return 0;
+  if (h->core) {
+    const char *text;
+    size_t total;
+    size_t mark;
+    size_t point;
+    size_t lo;
+    size_t hi;
+    size_t len;
+    char *copy;
+
+    if (!slice_has_mark(h->core) || !slice_mark_active(h->core))
+      return 0;
+    text = slice_current_text(h->core);
+    if (!text)
+      return 0;
+    total = strlen(text);
+    mark = slice_mark(h->core);
+    point = slice_point(h->core);
+    if (mark > total)
+      mark = total;
+    if (point > total)
+      point = total;
+    lo = mark < point ? mark : point;
+    hi = mark < point ? point : mark;
+    if (hi <= lo)
+      return 0;
+    len = hi - lo;
+    if (len > HOST_CLIPBOARD_MAX_BYTES) {
+      len = HOST_CLIPBOARD_MAX_BYTES;
+      while (len > 0 && (((unsigned char)text[lo + len]) & 0xc0) == 0x80)
+        len--;
+      if (len == 0)
+        return 0;
+      if (truncated)
+        *truncated = 1;
+    }
+    if (!host_text_utf8_valid(text + lo, len))
+      return 0;
+    copy = malloc(len + 1);
+    if (!copy)
+      return 0;
+    memcpy(copy, text + lo, len);
+    copy[len] = '\0';
+    if (out)
+      *out = copy;
+    else
+      free(copy);
+    if (outlen)
+      *outlen = len;
+    return 1;
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *e = service_active_entry(v);
+    const char *text = NULL;
+    size_t total;
+    int has_mark = 0;
+    int mark_active = 0;
+    int mark = 0;
+    int point = 0;
+    size_t lo;
+    size_t hi;
+    size_t len;
+    char *copy;
+
+    if (!v || !e || !host_entry_is_editable(e))
+      return 0;
+    if (e->has_mark) {
+      has_mark = 1;
+      mark_active = e->mark_active;
+      mark = e->mark;
+    }
+    else {
+      has_mark = v->has_mark;
+      mark_active = v->mark_active;
+      mark = v->mark;
+    }
+    point = e->has_point_offset ? e->point_offset
+                                : (v->has_point_offset ? v->point : 0);
+    if (!has_mark || !mark_active || mark == point)
+      return 0;
+    if (e->has_buffer_text && e->text)
+      text = e->text;
+    else if (v->has_buffer_text && v->buffer_text &&
+             (!v->active_view || (e->id && strcmp(v->active_view, e->id) == 0)))
+      text = v->buffer_text;
+    if (!text)
+      return 0;
+    total = strlen(text);
+    if (mark < 0)
+      mark = 0;
+    if (point < 0)
+      point = 0;
+    if ((size_t)mark > total)
+      mark = (int)total;
+    if ((size_t)point > total)
+      point = (int)total;
+    lo = (size_t)(mark < point ? mark : point);
+    hi = (size_t)(mark < point ? point : mark);
+    if (hi <= lo)
+      return 0;
+    len = hi - lo;
+    if (len > HOST_CLIPBOARD_MAX_BYTES) {
+      len = HOST_CLIPBOARD_MAX_BYTES;
+      while (len > 0 && (((unsigned char)text[lo + len]) & 0xc0) == 0x80)
+        len--;
+      if (len == 0)
+        return 0;
+      if (truncated)
+        *truncated = 1;
+    }
+    if (!host_text_utf8_valid(text + lo, len))
+      return 0;
+    copy = malloc(len + 1);
+    if (!copy)
+      return 0;
+    memcpy(copy, text + lo, len);
+    copy[len] = '\0';
+    if (out)
+      *out = copy;
+    else
+      free(copy);
+    if (outlen)
+      *outlen = len;
+    return 1;
+  }
+  return 0;
+}
+
+int host_primary_sync(Host *h, const char *source) {
+  char *sel = NULL;
+  size_t len = 0;
+  const char *text = NULL;
+  const char *text_source = "selection";
+  int truncated = 0;
+  int ok = 0;
+
+  if (!h)
+    return 0;
+  if (h->sel_drag_active) {
+    h->primary_sel_sync_pending = 1;
+    return 0;
+  }
+  if (!h->keyboard_focused)
+    return 0;
+  if (h->opt.primary_text && h->opt.primary_text[0]) {
+    text = h->opt.primary_text;
+    len = strlen(text);
+    text_source = "flag";
+  }
+  else {
+    if (!host_primary_selection_text(h, &sel, &len, &truncated))
+      return 0;
+    text = sel;
+  }
+  if (!text || len == 0) {
+    free(sel);
+    return 0;
+  }
+  if (len > HOST_CLIPBOARD_MAX_BYTES) {
+    len = HOST_CLIPBOARD_MAX_BYTES;
+    while (len > 0 && (((unsigned char)text[len]) & 0xc0) == 0x80)
+      len--;
+    truncated = 1;
+  }
+  if (!host_text_utf8_valid(text, len)) {
+    printf("info primary action=publish source=%s ok=0 reason=invalid_utf8 "
+           "no_wire=1 bytes=%zu\n",
+           source ? source : "selection", len);
+    fflush(stdout);
+    free(sel);
+    return 0;
+  }
+  if (h->primary_own_valid && h->primary_own_len == len &&
+      h->primary_own_text &&
+      memcmp(h->primary_own_text, text, len) == 0 &&
+      (h->primary_sel_published ||
+       !(h->primary_sel_manager && h->primary_sel_device))) {
+    free(sel);
+    return 0;
+  }
+  ok = host_primary_publish_text(h, text, len, text_source);
+  if (sel)
+    free(sel);
+  if (truncated && ok)
+    printf("info primary action=publish truncated=1 bytes=%zu\n", len);
+  return ok;
+}
+
+void host_primary_on_focus(Host *h, uint32_t serial, const char *source) {
+  if (!h)
+    return;
+  if (serial) {
+    h->keyboard_enter_serial = serial;
+    h->last_input_serial = serial;
+  }
+  if (!h->keyboard_enter_serial)
+    h->keyboard_enter_serial = h->last_input_serial;
+  printf("info primary action=focus source=%s serial=%u\n",
+         source ? source : "focus", h->keyboard_enter_serial);
+  fflush(stdout);
+  (void)host_primary_sync(h, source ? source : "focus");
+}
+
+void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source) {
+  if (!h)
+    return;
+  if (h->primary_sel_published && h->primary_sel_device) {
+    zwp_primary_selection_device_v1_set_selection(h->primary_sel_device, NULL,
+                                                   serial);
+    h->primary_sel_published = 0;
+    if (h->display)
+      (void)wl_display_flush(h->display);
+    printf("info primary_published=0 focused=0\n");
+    printf("info primary action=clear source=%s transport=wayland serial=%u\n",
+           source ? source : "unfocus", serial);
+    fflush(stdout);
+  }
+  if (h->primary_published && h->data_device) {
+    wl_data_device_set_selection(h->data_device, NULL, serial);
+    h->primary_published = 0;
+    printf("info primary_published=0 focused=0\n");
+    printf("info primary action=clear source=%s transport=legacy-fallback "
+           "serial=%u\n", source ? source : "unfocus", serial);
+    fflush(stdout);
+  }
+  primary_own_clear(h);
+  h->primary_sel_sync_pending = 0;
+  printf("info primary action=unfocus source=%s\n",
+         source ? source : "unfocus");
+  fflush(stdout);
+}
 
 /* ---------- editable clipboard / kill-ring host bridge ---------- */
 
@@ -286,27 +895,8 @@ static void clipboard_source_send(void *data, struct wl_data_source *source,
   size_t off = 0;
 
   (void)source;
-  if (cs && cs->text) {
-    while (off < cs->len) {
-      ssize_t n = write(fd, cs->text + off, cs->len - off);
-
-      if (n < 0) {
-        if (errno == EINTR)
-          continue;
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
-          struct pollfd pfd;
-
-          pfd.fd = fd;
-          pfd.events = POLLOUT;
-          pfd.revents = 0;
-          if (poll(&pfd, 1, 100) > 0)
-            continue;
-        }
-        break;
-      }
-      off += (size_t)n;
-    }
-  }
+  if (cs && cs->text)
+    off = host_source_write_fd(fd, cs->text, cs->len);
   close(fd);
   printf("info clipboard_send mime=%s bytes=%zu\n",
          mime_type ? mime_type : "(none)", off);
@@ -454,24 +1044,16 @@ void host_clipboard_init_option(Host *h) {
 }
 
 
-static const char *offer_text_mime(const DataOffer *o) {
-  if (!o)
-    return NULL;
-  if (o->has_text_plain_utf8)
-    return "text/plain;charset=utf-8";
-  if (o->has_utf8_string)
-    return "UTF8_STRING";
-  if (o->has_text_plain)
-    return "text/plain";
-  return NULL;
-}
+typedef void (*HostOfferReceiveFn)(void *ctx, const char *mime, int32_t fd);
 
-
-/* Read one text/plain selection offer into a bounded heap buffer. The pipe
- * read is bounded and does not dispatch the display fd, so a selection owned
- * by this process can never block/deadlock the event loop. */
-static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
-                                         const char **mime_out) {
+/* Shared bounded non-blocking pipe read for wl_data_offer and PRIMARY offers.
+ * Never dispatches the display fd; polls only the transfer pipe with a short
+ * deadline and caps bytes at HOST_CLIPBOARD_MAX_BYTES. */
+static int host_read_text_offer_pipe(Host *h, int plain, int utf8, int utf8str,
+                                     HostOfferReceiveFn receive, void *ctx,
+                                     char **out, size_t *outlen,
+                                     const char **mime_out,
+                                     const char **reason_out) {
   const char *mime;
   char *buf;
   size_t len = 0;
@@ -479,6 +1061,7 @@ static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
   int eof = 0;
   int too_large = 0;
   double deadline;
+  const char *reason = "empty";
 
   if (out)
     *out = NULL;
@@ -486,35 +1069,28 @@ static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
     *outlen = 0;
   if (mime_out)
     *mime_out = "";
-  if (!h || !h->selection_offer || !h->selection_offer->offer) {
-    printf("info clipboard action=read source=wayland ok=0 "
-           "reason=no_selection\n");
-    fflush(stdout);
-    return 0;
-  }
-  mime = offer_text_mime(h->selection_offer);
+  if (reason_out)
+    *reason_out = "";
+  mime = host_offer_text_mime_flags(plain, utf8, utf8str);
   if (!mime) {
-    printf("info clipboard action=read source=wayland ok=0 "
-           "reason=no_text_mime\n");
-    fflush(stdout);
+    if (reason_out)
+      *reason_out = "no_text_mime";
     return 0;
   }
   if (pipe(fds) != 0) {
-    printf("info clipboard action=read source=wayland ok=0 "
-           "reason=pipe_failed\n");
-    fflush(stdout);
+    if (reason_out)
+      *reason_out = "pipe_failed";
     return 0;
   }
-  wl_data_offer_receive(h->selection_offer->offer, mime, fds[1]);
+  receive(ctx, mime, fds[1]);
   close(fds[1]);
-  if (h->display)
+  if (h && h->display)
     (void)wl_display_flush(h->display);
   buf = malloc(HOST_CLIPBOARD_MAX_BYTES + 1);
   if (!buf) {
     close(fds[0]);
-    printf("info clipboard action=read source=wayland ok=0 "
-           "reason=alloc_failed\n");
-    fflush(stdout);
+    if (reason_out)
+      *reason_out = "alloc_failed";
     return 0;
   }
   deadline = now_ms() + 500.0;
@@ -563,10 +1139,9 @@ static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
   }
   close(fds[0]);
   if (too_large || len == 0) {
-    printf("info clipboard action=read source=wayland ok=0 reason=%s\n",
-           too_large ? "too_large" : "empty");
-    fflush(stdout);
     free(buf);
+    if (reason_out)
+      *reason_out = too_large ? "too_large" : "empty";
     return 0;
   }
   buf[len] = '\0';
@@ -578,12 +1153,198 @@ static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
     *outlen = len;
   if (mime_out)
     *mime_out = mime;
+  (void)reason;
+  return 1;
+}
+
+static void host_data_offer_receive(void *ctx, const char *mime, int32_t fd) {
+  DataOffer *o = ctx;
+
+  if (o && o->offer)
+    wl_data_offer_receive(o->offer, mime, fd);
+}
+
+static void host_primary_offer_receive(void *ctx, const char *mime,
+                                       int32_t fd) {
+  PrimaryOffer *o = ctx;
+
+  if (o && o->offer)
+    zwp_primary_selection_offer_v1_receive(o->offer, mime, fd);
+}
+
+/* Read one text/plain selection offer into a bounded heap buffer. The pipe
+ * read is bounded and does not dispatch the display fd, so a selection owned
+ * by this process can never block/deadlock the event loop. */
+static int host_clipboard_read_selection(Host *h, char **out, size_t *outlen,
+                                         const char **mime_out) {
+  const char *reason = "";
+  int ok;
+
+  if (out)
+    *out = NULL;
+  if (outlen)
+    *outlen = 0;
+  if (mime_out)
+    *mime_out = "";
+  if (!h || !h->selection_offer || !h->selection_offer->offer) {
+    printf("info clipboard action=read source=wayland ok=0 "
+           "reason=no_selection\n");
+    fflush(stdout);
+    return 0;
+  }
+  ok = host_read_text_offer_pipe(
+      h, h->selection_offer->has_text_plain,
+      h->selection_offer->has_text_plain_utf8,
+      h->selection_offer->has_utf8_string, host_data_offer_receive,
+      h->selection_offer, out, outlen, mime_out, &reason);
+  if (!ok) {
+    printf("info clipboard action=read source=wayland ok=0 reason=%s\n",
+           reason ? reason : "read_failed");
+    fflush(stdout);
+    return 0;
+  }
   printf("info clipboard action=read source=wayland ok=1 bytes=%zu mime=%s\n",
-         len, mime);
+         outlen ? *outlen : 0, mime_out ? *mime_out : "");
   fflush(stdout);
   return 1;
 }
 
+/* Bounded PRIMARY selection read with precedence: scripted test offer (only
+ * via host script hook), own focused selection cache, real Wayland offer.
+ * Missing/empty/oversized returns 0; callers validate UTF-8 before mutation. */
+int host_clipboard_primary_read(Host *h, char **out, size_t *outlen,
+                                const char **origin, const char **mime) {
+  const char *reason = "";
+  const char *mime_sel = "";
+  char *copy = NULL;
+  size_t len = 0;
+  int ok = 0;
+
+  if (out)
+    *out = NULL;
+  if (outlen)
+    *outlen = 0;
+  if (origin)
+    *origin = "none";
+  if (mime)
+    *mime = "";
+  if (!h)
+    return 0;
+  if (h->primary_fake_valid) {
+    const char *fm = host_offer_text_mime_flags(
+        h->primary_fake_has_text_plain,
+        h->primary_fake_has_text_plain_utf8,
+        h->primary_fake_has_utf8_string);
+
+    if (!fm) {
+      printf("info primary action=read source=script ok=0 "
+             "reason=no_text_mime\n");
+      fflush(stdout);
+      return 0;
+    }
+    if (h->primary_fake_len == 0) {
+      printf("info primary action=read source=script ok=0 reason=empty\n");
+      fflush(stdout);
+      return 0;
+    }
+    if (h->primary_fake_len > HOST_CLIPBOARD_MAX_BYTES) {
+      printf("info primary action=read source=script ok=0 reason=too_large "
+             "bytes=%zu limit=%u\n",
+             h->primary_fake_len, HOST_CLIPBOARD_MAX_BYTES);
+      fflush(stdout);
+      return 0;
+    }
+    len = h->primary_fake_len;
+    copy = malloc(len + 1);
+    if (!copy) {
+      printf("info primary action=read source=script ok=0 "
+             "reason=alloc_failed\n");
+      fflush(stdout);
+      return 0;
+    }
+    memcpy(copy, h->primary_fake_text ? h->primary_fake_text : "", len);
+    copy[len] = '\0';
+    mime_sel = fm;
+    printf("info primary action=read source=script ok=1 bytes=%zu mime=%s "
+           "valid_utf8=%d\n",
+           len, mime_sel, host_text_utf8_valid(copy, len));
+    fflush(stdout);
+    if (out)
+      *out = copy;
+    else
+      free(copy);
+    if (outlen)
+      *outlen = len;
+    if (origin)
+      *origin = "script";
+    if (mime)
+      *mime = mime_sel;
+    return 1;
+  }
+  if (h->primary_own_valid && h->primary_own_text && h->primary_own_len > 0) {
+    len = h->primary_own_len;
+    copy = malloc(len + 1);
+    if (!copy)
+      return 0;
+    memcpy(copy, h->primary_own_text, len);
+    copy[len] = '\0';
+    printf("info primary action=read source=own ok=1 bytes=%zu "
+           "mime=text/plain;charset=utf-8\n",
+           len);
+    fflush(stdout);
+    if (out)
+      *out = copy;
+    else
+      free(copy);
+    if (outlen)
+      *outlen = len;
+    if (origin)
+      *origin = "own";
+    if (mime)
+      *mime = "text/plain;charset=utf-8";
+    return 1;
+  }
+  if (!h->primary_sel_manager) {
+    printf("info primary action=read source=none ok=0 "
+           "reason=no_primary_protocol fallback=none\n");
+    fflush(stdout);
+    return 0;
+  }
+  if (!h->primary_sel_device || !h->primary_sel_offer ||
+      !h->primary_sel_offer->offer) {
+    printf("info primary action=read source=wayland ok=0 "
+           "reason=no_selection\n");
+    fflush(stdout);
+    return 0;
+  }
+  ok = host_read_text_offer_pipe(
+      h, h->primary_sel_offer->has_text_plain,
+      h->primary_sel_offer->has_text_plain_utf8,
+      h->primary_sel_offer->has_utf8_string, host_primary_offer_receive,
+      h->primary_sel_offer, &copy, &len, &mime_sel, &reason);
+  if (!ok) {
+    printf("info primary action=read source=wayland ok=0 reason=%s\n",
+           reason ? reason : "read_failed");
+    fflush(stdout);
+    return 0;
+  }
+  printf("info primary action=read source=wayland ok=1 bytes=%zu mime=%s "
+         "valid_utf8=%d\n",
+         len, mime_sel ? mime_sel : "",
+         host_text_utf8_valid(copy ? copy : "", len));
+  fflush(stdout);
+  if (out)
+    *out = copy;
+  else
+    free(copy);
+  if (outlen)
+    *outlen = len;
+  if (origin)
+    *origin = "wayland";
+  if (mime)
+    *mime = mime_sel ? mime_sel : "";
+  return 1;
+}
 
 static int host_send_apply_json_alloc(Host *h, const char *event_json) {
   if (!h->svc || !event_json)
@@ -622,6 +1383,45 @@ static int host_send_clipboard_yank_text(Host *h, const char *text,
   return ok;
 }
 
+
+/* Apply one bounded yank-text insert at the current point through the normal
+ * service apply or core slice yank-text path: one edit/undo, normal mark
+ * semantics (persistent mark at insert start, inactive), redraw/publish. Logs
+ * only source/target/status counts, never the inserted text. */
+int host_clipboard_insert_yank_text(Host *h, const char *text, size_t len,
+                                    const char *source, const char *target) {
+  int ok = 0;
+
+  if (!h || !text || len == 0)
+    return 0;
+  if (!host_text_utf8_valid(text, len))
+    return -1;
+  if (len > HOST_CLIPBOARD_MAX_BYTES)
+    return -1;
+  if (h->svc) {
+    int sent = host_send_clipboard_yank_text(h, text, len);
+
+    ok = sent && service_client_last_ok(h->svc);
+    printf("info clipboard action=insert source=%s target=%s ok=%d bytes=%zu\n",
+           source ? source : "pointer", target ? target : "buffer",
+           ok ? 1 : 0, len);
+    fflush(stdout);
+    if (ok)
+      h->redraw_needed = 1;
+    return ok ? 1 : -1;
+  }
+  if (h->core) {
+    ok = host_apply_command(h, "yank-text", text);
+    printf("info clipboard action=insert source=%s target=%s ok=%d bytes=%zu\n",
+           source ? source : "pointer", target ? target : "buffer",
+           ok ? 1 : 0, len);
+    fflush(stdout);
+    if (ok)
+      h->redraw_needed = 1;
+    return ok ? 1 : -1;
+  }
+  return -1;
+}
 
 static int host_clipboard_consume_response(Host *h, const char *action,
                                            const char *source, int sent) {
@@ -1124,6 +1924,231 @@ int host_clipboard_script(Host *h, char *rest) {
     if (r < 0)
       return 0;
   }
+  else if (strncmp(action, "primary-", 8) == 0) {
+    const char *sub = action + 8;
+
+    if (strcmp(sub, "set") == 0 || strcmp(sub, "empty") == 0) {
+      char mimes[256];
+      char *mp;
+      char text[16000];
+      size_t len = 0;
+      int plain = 0;
+      int utf8 = 0;
+      int utf8str = 0;
+
+      if (!split_script_word(&c, mimes, sizeof(mimes)))
+        return 0;
+      mp = mimes;
+      while (mp && *mp) {
+        char *comma = strchr(mp, ',');
+        char token[64];
+
+        if (comma)
+          *comma = '\0';
+        snprintf(token, sizeof(token), "%s", mp);
+        host_offer_note_mime(&plain, &utf8, &utf8str, token);
+        mp = comma ? comma + 1 : NULL;
+      }
+      if (strcmp(sub, "set") == 0) {
+        c = trim_script_rest(c);
+        unescape_script_text(c, text, sizeof(text));
+        len = strlen(text);
+      }
+      free(h->primary_fake_text);
+      h->primary_fake_text = NULL;
+      h->primary_fake_valid = 0;
+      if (len > 0) {
+        h->primary_fake_text = malloc(len + 1);
+        if (!h->primary_fake_text)
+          return 0;
+        memcpy(h->primary_fake_text, text, len);
+        h->primary_fake_text[len] = '\0';
+      }
+      h->primary_fake_len = len;
+      h->primary_fake_has_text_plain = plain;
+      h->primary_fake_has_text_plain_utf8 = utf8;
+      h->primary_fake_has_utf8_string = utf8str;
+      h->primary_fake_valid = 1;
+      printf("info primary action=offer source=script ok=1 bytes=%zu "
+             "mimes=%.120s\n",
+             len, mimes);
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "big") == 0) {
+      char tok[32];
+      long n;
+      char *end = NULL;
+
+      if (!split_script_word(&c, tok, sizeof(tok)))
+        return 0;
+      n = strtol(tok, &end, 10);
+      if (end == tok || *end != '\0' || n < 0 || n > 1048576)
+        return 0;
+      free(h->primary_fake_text);
+      h->primary_fake_text = malloc((size_t)n + 1);
+      if (!h->primary_fake_text)
+        return 0;
+      if (n > 0)
+        memset(h->primary_fake_text, 'A', (size_t)n);
+      h->primary_fake_text[n] = '\0';
+      h->primary_fake_len = (size_t)n;
+      h->primary_fake_has_text_plain = 0;
+      h->primary_fake_has_text_plain_utf8 = 1;
+      h->primary_fake_has_utf8_string = 0;
+      h->primary_fake_valid = 1;
+      printf("info primary action=offer source=script ok=1 bytes=%ld "
+             "mimes=text/plain;charset=utf-8 synthetic=1\n", n);
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "invalid") == 0) {
+      static const unsigned char bad[3] = { 'A', 0xff, 'B' };
+
+      free(h->primary_fake_text);
+      h->primary_fake_text = malloc(sizeof(bad) + 1);
+      if (!h->primary_fake_text)
+        return 0;
+      memcpy(h->primary_fake_text, bad, sizeof(bad));
+      h->primary_fake_text[sizeof(bad)] = '\0';
+      h->primary_fake_len = sizeof(bad);
+      h->primary_fake_has_text_plain = 0;
+      h->primary_fake_has_text_plain_utf8 = 1;
+      h->primary_fake_has_utf8_string = 0;
+      h->primary_fake_valid = 1;
+      printf("info primary action=offer source=script ok=1 bytes=%zu "
+             "mimes=text/plain;charset=utf-8 valid_utf8=0\n", sizeof(bad));
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "clear") == 0) {
+      free(h->primary_fake_text);
+      h->primary_fake_text = NULL;
+      h->primary_fake_len = 0;
+      h->primary_fake_valid = 0;
+      h->primary_fake_has_text_plain = 0;
+      h->primary_fake_has_text_plain_utf8 = 0;
+      h->primary_fake_has_utf8_string = 0;
+      printf("info primary action=offer-clear source=script ok=1\n");
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "status") == 0) {
+      printf("info primary action=status source=script fake=%d fake_bytes=%zu "
+             "own=%d own_bytes=%zu published=%d focused=%d offer=%d "
+             "manager=%d device=%d data_device=%d legacy_published=%d\n",
+             h->primary_fake_valid, h->primary_fake_len, h->primary_own_valid,
+             h->primary_own_len, h->primary_sel_published,
+             h->keyboard_focused, h->primary_sel_offer != NULL,
+             h->primary_sel_manager != NULL, h->primary_sel_device != NULL,
+             h->data_device != NULL, h->primary_published);
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "focus") == 0) {
+      char tok[32];
+      uint32_t serial = 0;
+
+      if (split_script_word(&c, tok, sizeof(tok))) {
+        char *end = NULL;
+        unsigned long v = strtoul(tok, &end, 10);
+
+        if (!end || *end != '\0' || v > 0xffffffffUL)
+          return 0;
+        serial = (uint32_t)v;
+      }
+      h->keyboard_focused = 1;
+      if (!serial && !h->keyboard_enter_serial &&
+          !h->last_input_serial)
+        serial = 1;
+      host_primary_on_focus(h, serial, "script");
+    }
+    else if (strcmp(sub, "unfocus") == 0) {
+      char tok[32];
+      uint32_t serial = 0;
+
+      if (split_script_word(&c, tok, sizeof(tok))) {
+        char *end = NULL;
+        unsigned long v = strtoul(tok, &end, 10);
+
+        if (!end || *end != '\0' || v > 0xffffffffUL)
+          return 0;
+        serial = (uint32_t)v;
+      }
+      h->keyboard_focused = 0;
+      host_primary_on_unfocus(h, serial, "script");
+    }
+    else if (strcmp(sub, "read") == 0) {
+      char *buf = NULL;
+      size_t len = 0;
+      const char *origin = "";
+      const char *mime = "";
+
+      if (host_clipboard_primary_read(h, &buf, &len, &origin, &mime))
+        free(buf);
+      printf("info primary action=read source=script origin=%s bytes=%zu\n",
+             origin && origin[0] ? origin : "none", len);
+      fflush(stdout);
+    }
+    else if (strcmp(sub, "send") == 0) {
+      char mime[64];
+      char path[1024];
+      int fd;
+      size_t wrote = 0;
+      int supported;
+
+      if (!split_script_word(&c, mime, sizeof(mime)))
+        return 0;
+      c = trim_script_rest(c);
+      snprintf(path, sizeof(path), "%s", c);
+      supported = strcasecmp(mime, "text/plain;charset=utf-8") == 0 ||
+                  strcmp(mime, "UTF8_STRING") == 0 ||
+                  strcasecmp(mime, "text/plain") == 0;
+      if (!supported) {
+        printf("info primary action=send source=script ok=0 "
+               "reason=unsupported_mime\n");
+        fflush(stdout);
+      }
+      else if (!h->primary_own_valid || !h->primary_own_text) {
+        printf("info primary action=send source=script ok=0 reason=none\n");
+        fflush(stdout);
+      }
+      else if (!path[0]) {
+        printf("info primary action=send source=script ok=0 "
+               "reason=missing_path\n");
+        fflush(stdout);
+      }
+      else {
+        fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd < 0) {
+          printf("info primary action=send source=script ok=0 "
+                 "reason=open_failed\n");
+          fflush(stdout);
+        }
+        else {
+          wrote = host_source_write_fd(fd, h->primary_own_text,
+                                       h->primary_own_len);
+          close(fd);
+          printf("info primary action=send source=script ok=%d mime=%s "
+                 "bytes=%zu transport=script\n",
+                 wrote == h->primary_own_len ? 1 : 0, mime, wrote);
+          fflush(stdout);
+        }
+      }
+    }
+    else if (strcmp(sub, "cancel") == 0) {
+      if (h->primary_sel_source || h->primary_sel_state)
+        primary_destroy_source(h);
+      if (h->primary_source) {
+        wl_data_source_destroy(h->primary_source);
+        h->primary_source = NULL;
+      }
+      h->primary_published = 0;
+      h->primary_sel_published = 0;
+      primary_own_clear(h);
+      printf("info primary_source_cancelled\n");
+      printf("info primary action=cancel source=script ok=1 published=0 "
+             "own=0\n");
+      fflush(stdout);
+    }
+    else
+      return 0;
+  }
   else
     return 0;
   return 1;
@@ -1138,5 +2163,23 @@ void host_clipboard_cleanup(Host *h) {
     destroy_offer(h->selection_offer);
     h->selection_offer = NULL;
   }
+  primary_destroy_source(h);
+  if (h->primary_sel_pending_offer) {
+    primary_destroy_offer(h->primary_sel_pending_offer);
+    h->primary_sel_pending_offer = NULL;
+  }
+  if (h->primary_sel_offer) {
+    primary_destroy_offer(h->primary_sel_offer);
+    h->primary_sel_offer = NULL;
+  }
+  if (h->primary_sel_device) {
+    zwp_primary_selection_device_v1_destroy(h->primary_sel_device);
+    h->primary_sel_device = NULL;
+  }
+  primary_own_clear(h);
+  free(h->primary_fake_text);
+  h->primary_fake_text = NULL;
+  h->primary_fake_len = 0;
+  h->primary_fake_valid = 0;
   host_clipboard_free_text(h);
 }

@@ -5654,51 +5654,72 @@ static void host_prompt_normalize_paste(const char *in, size_t inlen,
 }
 
 
-static void host_prompt_paste(Host *h) {
+static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
   char *src = NULL;
+  char *allocated = NULL;
   size_t srclen = 0;
   const char *origin = "none";
+  const char *mime = "";
+  const char *srcname = source ? source : (primary ? "pointer" : "key");
   char norm[2048];
   size_t normlen = 0;
   size_t len;
   size_t avail;
   int truncated = 0;
+  int read_ok = 0;
 
   if (!host_prompt_editor_ensure(h)) {
-    printf("info host_prompt_paste kind=%s source=key origin=none action=paste "
-           "ok=0 bytes=0 inserted=0 truncated=0 reason=no_editor\n",
-           h->host_prompt_kind);
+    printf("info host_prompt_paste kind=%s source=%s origin=none "
+           "action=paste ok=0 bytes=0 inserted=0 truncated=0 "
+           "reason=no_editor\n",
+           h->host_prompt_kind, srcname);
     fflush(stdout);
     return;
   }
-  if (!host_clipboard_prompt_read(h, &src, &srclen, &origin) ||
-      !src || srclen == 0) {
-    size_t head_len = 0;
-    const char *head = slice_kill_ring_head(h->prompt_editor, &head_len);
-
-    if (head && head_len > 0) {
-      HostPromptEditorSnap snap;
-      SliceResult res;
-      size_t before = strlen(slice_current_text(h->prompt_editor));
-      size_t after;
-
-      host_prompt_editor_snapshot(h, &snap);
-      slice_result_init(&res);
-      (void)slice_key(h->prompt_editor, "C-y", &res);
-      slice_result_free(&res);
-      host_prompt_editor_after(h, &snap);
-      after = strlen(h->host_prompt_text);
-      printf("info host_prompt_paste kind=%s source=key "
-             "origin=prompt-kill-ring action=paste ok=1 bytes=%zu inserted=%zu "
-             "truncated=0 cursor=%zu\n",
-             h->host_prompt_kind, head_len,
-             after >= before ? after - before : 0, h->host_prompt_cursor);
-      fflush(stdout);
-      return;
+  if (primary) {
+    read_ok = host_clipboard_primary_read(h, &allocated, &srclen, &origin,
+                                          &mime);
+    if (read_ok) {
+      src = allocated;
     }
-    printf("info host_prompt_paste kind=%s source=key origin=%s action=paste "
-           "ok=0 bytes=0 inserted=0 truncated=0 reason=no_clipboard\n",
-           h->host_prompt_kind, origin ? origin : "none");
+  }
+  else {
+    read_ok = host_clipboard_prompt_read(h, &src, &srclen, &origin);
+    if (!read_ok)
+      src = NULL;
+  }
+  if (!read_ok || !src || srclen == 0) {
+    if (!primary) {
+      size_t head_len = 0;
+      const char *head = slice_kill_ring_head(h->prompt_editor, &head_len);
+
+      if (head && head_len > 0) {
+        HostPromptEditorSnap snap;
+        SliceResult res;
+        size_t before = strlen(slice_current_text(h->prompt_editor));
+        size_t after;
+
+        host_prompt_editor_snapshot(h, &snap);
+        slice_result_init(&res);
+        (void)slice_key(h->prompt_editor, "C-y", &res);
+        slice_result_free(&res);
+        host_prompt_editor_after(h, &snap);
+        after = strlen(h->host_prompt_text);
+        printf("info host_prompt_paste kind=%s source=%s "
+               "origin=prompt-kill-ring action=paste ok=1 bytes=%zu "
+               "inserted=%zu truncated=0 cursor=%zu\n",
+               h->host_prompt_kind, srcname, head_len,
+               after >= before ? after - before : 0, h->host_prompt_cursor);
+        fflush(stdout);
+        return;
+      }
+    }
+    printf("info host_prompt_paste kind=%s source=%s origin=%s action=paste "
+           "ok=0 bytes=0 inserted=0 truncated=0 reason=%s\n",
+           h->host_prompt_kind, srcname,
+           origin && origin[0] && strcmp(origin, "none") != 0 ? origin
+                                                               : "none",
+           primary ? "no_primary" : "no_clipboard");
     fflush(stdout);
     return;
   }
@@ -5707,11 +5728,14 @@ static void host_prompt_paste(Host *h) {
   host_prompt_normalize_paste(src, srclen, norm, avail, &normlen,
                               &truncated);
   if (normlen == 0) {
-    printf("info host_prompt_paste kind=%s source=key origin=%s action=paste "
+    printf("info host_prompt_paste kind=%s source=%s origin=%s action=paste "
            "ok=0 bytes=%zu inserted=0 truncated=%d reason=%s\n",
-           h->host_prompt_kind, origin ? origin : "none", srclen,
+           h->host_prompt_kind, srcname,
+           origin ? origin : "none", srclen,
            truncated ? 1 : 0, avail == 0 ? "prompt_full" : "empty");
     fflush(stdout);
+    if (allocated)
+      free(allocated);
     return;
   }
   {
@@ -5733,13 +5757,30 @@ static void host_prompt_paste(Host *h) {
     slice_result_free(&res);
     host_prompt_editor_after(h, &snap);
   }
-  printf("info host_prompt_paste kind=%s source=key origin=%s action=paste "
+  printf("info host_prompt_paste kind=%s source=%s origin=%s action=paste "
          "ok=1 bytes=%zu inserted=%zu truncated=%d cursor=%zu\n",
-         h->host_prompt_kind, origin ? origin : "none", srclen, normlen,
-         truncated ? 1 : 0, h->host_prompt_cursor);
+         h->host_prompt_kind, srcname, origin ? origin : "none", srclen,
+         normlen, truncated ? 1 : 0, h->host_prompt_cursor);
   fflush(stdout);
+  if (allocated)
+    free(allocated);
 }
 
+static void host_prompt_paste(Host *h) {
+  host_prompt_paste_impl(h, 0, "key");
+}
+
+/* Middle-click PRIMARY paste into an editable prompt/overlay at its cursor:
+ * bounded/normalized via the existing prompt editor paste path, never falls
+ * back to the prompt kill ring, and no-ops on yes/no/non-editable pickers. */
+int host_prompt_paste_primary(Host *h, const char *source) {
+  if (!h || !h->host_prompt_active || !host_prompt_is_editable_kind(h))
+    return 0;
+  if (host_prompt_code_mounts_active(h))
+    return 0;
+  host_prompt_paste_impl(h, 1, source ? source : "pointer");
+  return 1;
+}
 
 static int host_prompt_editor_key(Host *h, const char *seq) {
   static const char *editor_keys[] = {

@@ -82,6 +82,8 @@
 
 #include "viewporter-client-protocol.h"
 
+#include "primary-selection-client-protocol.h"
+
 #include "trich_slice.h"
 
 #include "scenario.h"
@@ -557,6 +559,10 @@ typedef struct ShmBuffer ShmBuffer;
 
 typedef struct ClipboardSource ClipboardSource;
 
+typedef struct PrimaryOffer PrimaryOffer;
+
+typedef struct PrimarySource PrimarySource;
+
 struct HostInputQueue;
 
 typedef struct PJson PJson;
@@ -953,7 +959,23 @@ struct DataOffer {
 };
 
 
+struct PrimaryOffer {
+  Host *host;
+  struct zwp_primary_selection_offer_v1 *offer;
+  int has_text_plain;
+  int has_text_plain_utf8;
+  int has_utf8_string;
+};
+
+
 struct ClipboardSource {
+  Host *host;
+  char *text;
+  size_t len;
+};
+
+
+struct PrimarySource {
   Host *host;
   char *text;
   size_t len;
@@ -1587,6 +1609,29 @@ struct Host {
   DataOffer *drag_offer;
   struct wl_data_source *primary_source;
   int primary_published;
+  /* Real PRIMARY selection protocol (zwp_primary_selection_unstable_v1). */
+  struct zwp_primary_selection_device_manager_v1 *primary_sel_manager;
+  struct zwp_primary_selection_device_v1 *primary_sel_device;
+  PrimaryOffer *primary_sel_pending_offer;
+  PrimaryOffer *primary_sel_offer;
+  struct zwp_primary_selection_source_v1 *primary_sel_source;
+  PrimarySource *primary_sel_state;
+  int primary_sel_published;
+  /* Last selection offered/owned by this host while focused (also the
+   * documented no-primary-protocol self-paste fallback), bounded metadata. */
+  char *primary_own_text;
+  size_t primary_own_len;
+  int primary_own_valid;
+  uint32_t primary_sel_serial;
+  int primary_sel_sync_pending;
+  /* Test/script-only fake incoming PRIMARY offer (never used by real
+   * compositor paths; deterministic when headless has no primary protocol). */
+  int primary_fake_valid;
+  char *primary_fake_text;
+  size_t primary_fake_len;
+  int primary_fake_has_text_plain;
+  int primary_fake_has_text_plain_utf8;
+  int primary_fake_has_utf8_string;
   /* CLIPBOARD selection (text/plain) + bounded internal fallback. */
   struct wl_data_source *clipboard_source;
   ClipboardSource *clipboard_source_state;
@@ -3194,6 +3239,15 @@ void host_pointer_script_down(Host *h, double lx, double ly, uint32_t time,
                               int shift);
 void host_pointer_script_move(Host *h, double lx, double ly, uint32_t time);
 void host_pointer_script_up(Host *h, double lx, double ly, uint32_t time);
+void host_pointer_script_middle_down(Host *h, double lx, double ly,
+                                     uint32_t time);
+void host_pointer_script_middle_up(Host *h, double lx, double ly,
+                                   uint32_t time);
+void host_pointer_script_middle_click(Host *h, double lx, double ly,
+                                      uint32_t time);
+void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
+                               const char *source);
+void host_pointer_middle_release(Host *h, uint32_t time, const char *source);
 void host_cursor_update(Host *h);
 void host_cursor_probe(Host *h, double lx, double ly);
 int host_pane_split_hit(Host *h, double lx, double ly, int *out_index);
@@ -3204,7 +3258,22 @@ extern const struct wl_touch_listener touch_listener;
 void destroy_offer(DataOffer *o);
 extern const struct wl_data_device_listener data_device_listener;
 void ensure_primary_source(Host *h);
+extern const struct zwp_primary_selection_device_v1_listener
+    primary_device_listener;
 void host_clipboard_on_focus(Host *h, uint32_t serial);
+/* PRIMARY selection (zwp_primary_selection_unstable_v1): bounded MIME/read
+ * helpers, selection publication sync, and focus/unfocus lifecycle. */
+void host_primary_on_focus(Host *h, uint32_t serial, const char *source);
+void host_primary_on_unfocus(Host *h, uint32_t serial, const char *source);
+int host_primary_sync(Host *h, const char *source);
+int host_clipboard_primary_read(Host *h, char **out, size_t *outlen,
+                                const char **origin, const char **mime);
+int host_text_utf8_valid(const char *s, size_t len);
+int host_primary_selection_text(Host *h, char **out, size_t *outlen,
+                                int *truncated);
+int host_prompt_paste_primary(Host *h, const char *source);
+int host_clipboard_insert_yank_text(Host *h, const char *text, size_t len,
+                                    const char *source, const char *target);
 void host_clipboard_init_option(Host *h);
 int host_clipboard_action(Host *h, const char *action,
                                  const char *source, const char *seq);

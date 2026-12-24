@@ -49,6 +49,25 @@ struct HostInputQueue {
   double wait_max_ms;
 };
 
+/* Never echo pasted/yanked text payloads in host logs; keep only the
+ * command name and a redacted marker (metadata/byte counts are logged by the
+ * clipboard layer). */
+static void host_input_event_log_text(char *out, size_t cap,
+                                      const char *event_json) {
+  const char *ev = event_json ? event_json : "";
+  const char *cmd = NULL;
+
+  if (strstr(ev, "\"yank-text\""))
+    cmd = "yank-text";
+  else if (strstr(ev, "\"paste-text\""))
+    cmd = "paste-text";
+  if (cmd) {
+    snprintf(out, cap, "[\"command\",\"%s\",\"<redacted>\"]", cmd);
+    return;
+  }
+  snprintf(out, cap, "%.*s", cap > 1 ? (int)cap - 1 : 0, ev);
+}
+
 static HostInputOp *host_input_op_new(int kind, const char *op,
                                       const char *payload) {
   HostInputOp *o = calloc(1, sizeof(*o));
@@ -145,7 +164,8 @@ static void host_input_log_retry(Host *h, HostInputOp *o, const char *kind,
 
   ev[0] = '\0';
   if (o->kind == 0)
-    snprintf(ev, sizeof(ev), "%.80s", o->payload ? o->payload : "");
+    host_input_event_log_text(ev, sizeof(ev),
+                             o->payload ? o->payload : "");
   if (o->kind == 0) {
     printf("info host_input_retry kind=apply id=w%d attempt=%d new_seq=%d "
            "unconditional=%d event=%.80s\n",
@@ -358,9 +378,13 @@ static int host_input_dispatch(Host *h) {
   if (o->latency_handle >= 0)
     host_latency_input_request_send(h, o->latency_handle, o->idstr);
   if (o->kind == 0) {
+    char evev[160];
+
+    host_input_event_log_text(evev, sizeof(evev),
+                              o->payload ? o->payload : "");
     host_latency_service_send(h, "apply");
     printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
-           id, o->fallback ? -1 : seq, o->payload);
+           id, o->fallback ? -1 : seq, evev);
     fflush(stdout);
   }
   else {
@@ -660,8 +684,13 @@ int host_input_sync_apply(Host *h, const char *event_json) {
       return 0;
     }
     free(line);
-    printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
-           id, fallback ? -1 : sent_base, event_json);
+    {
+      char evev[160];
+
+      host_input_event_log_text(evev, sizeof(evev), event_json);
+      printf("info window_event type=apply id=w%d base_seq=%d event=%.140s\n",
+             id, fallback ? -1 : sent_base, evev);
+    }
     fflush(stdout);
     if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0) {
       service_client_untrack_id(h->svc, idstr);
@@ -689,12 +718,15 @@ int host_input_sync_apply(Host *h, const char *event_json) {
       if (q)
         q->conflicts++;
       if (attempt < HOST_INPUT_CONFLICT_RETRIES) {
+        char evev[160];
+
         attempt++;
         if (q)
           q->retries++;
+        host_input_event_log_text(evev, sizeof(evev), event_json);
         printf("info host_input_retry kind=apply id=w%d attempt=%d "
                "new_seq=%d unconditional=0 event=%.80s\n",
-               id, attempt, new_seq, event_json);
+               id, attempt, new_seq, evev);
         fflush(stdout);
         continue;
       }

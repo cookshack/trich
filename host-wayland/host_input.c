@@ -2577,15 +2577,9 @@ static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
   h->keyboard_enter_serial = serial;
   h->last_input_serial = serial;
   printf("info keyboard_enter serial=%u\n", serial);
-  /* Publish PRIMARY only while focused (and only if --primary-text given). */
-  if (h->opt.primary_text && h->data_device) {
-    ensure_primary_source(h);
-    if (h->primary_source) {
-      wl_data_device_set_selection(h->data_device, h->primary_source, serial);
-      h->primary_published = 1;
-      printf("info primary_published=1 focused=1\n");
-    }
-  }
+  /* Publish selected text (or explicit --primary-text test override) as
+   * PRIMARY while focused, publishing only when a selection/mark exists. */
+  host_primary_on_focus(h, serial, "keyboard_enter");
   host_clipboard_on_focus(h, serial);
   fflush(stdout);
 }
@@ -2602,11 +2596,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
   host_pending_clear(h, "focus_loss");
   host_pane_drag_cancel(h, "focus_loss");
   host_axis_abort_motion(h, "leave");
-  if (h->primary_published && h->data_device) {
-    wl_data_device_set_selection(h->data_device, NULL, serial);
-    h->primary_published = 0;
-    printf("info primary_published=0 focused=0\n");
-  }
+  host_primary_on_unfocus(h, serial, "keyboard_leave");
   printf("info keyboard_leave serial=%u\n", serial);
   fflush(stdout);
 }
@@ -2618,7 +2608,8 @@ static void keyboard_key(void *data, struct wl_keyboard *keyboard,
   Host *h = data;
 
   (void)keyboard;
-  (void)serial;
+  if (serial)
+    h->last_input_serial = serial;
   (void)time;
   host_latency_source_push(h, HOST_LAT_SRC_WAYLAND);
   host_latency_input_begin(h, "key", 0);
@@ -5165,6 +5156,10 @@ static void host_pointer_selection_release(Host *h, uint32_t time) {
   h->sel_drag_view[0] = '\0';
   h->sel_drag_have_last = 0;
   h->sel_drag_skip_logged = 0;
+  if (h->primary_sel_sync_pending) {
+    h->primary_sel_sync_pending = 0;
+    (void)host_primary_sync(h, "selection_release");
+  }
 }
 
 static int host_pointer_shift_active(Host *h) {
@@ -6416,6 +6411,301 @@ static void pointer_motion(void *data, struct wl_pointer *pointer,
 }
 
 
+/* ---------- middle-click PRIMARY paste ---------- */
+
+static const ServicePane *host_middle_pane_at(Host *h, double lx, double ly,
+                                              int *found) {
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int cell_col;
+  int cell_row;
+  int i;
+
+  if (found)
+    *found = 0;
+  if (!h || !h->svc || !h->line_h || h->cell_w <= 0.0)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return NULL;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (by < h->content_top || by >= h->status_top)
+    return NULL;
+  cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+  cell_row = (by - h->content_top) / h->line_h;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *q = &v->panes[i];
+
+    if (cell_col >= q->x && cell_col < q->x + q->cols &&
+        cell_row >= q->y && cell_row < q->y + q->rows) {
+      if (found)
+        *found = 1;
+      return q;
+    }
+  }
+  return NULL;
+}
+
+static void host_middle_focus_pane(Host *h, double lx, double ly) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int found = 0;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  p = host_middle_pane_at(h, lx, ly, &found);
+  if (!p || !found || !p->id || !p->id[0])
+    return;
+  if (v && v->active_pane && strcmp(v->active_pane, p->id) == 0)
+    return;
+  {
+    char esc[192];
+    char fields[256];
+
+    if (json_escape_string(p->id, esc, sizeof(esc)) != 0)
+      return;
+    snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
+    (void)host_send_window_request(h, "focus", fields);
+  }
+}
+
+static void host_middle_result_log(Host *h, const char *action,
+                                   const char *target, const char *view,
+                                   const char *pane, int line, int col,
+                                   int offset, int ok, size_t bytes,
+                                   const char *origin, const char *reason,
+                                   int no_mutation, const char *source) {
+  printf("info pointer_middle action=%s target=%s source=%s view=\"%s\" "
+         "pane=\"%s\" line=%d col=%d offset=%d ok=%d bytes=%zu origin=%s "
+         "reason=%s no_mutation=%d x=%.2f y=%.2f\n",
+         action ? action : "noop", target ? target : "none",
+         source ? source : "pointer", view ? view : "", pane ? pane : "",
+         line, col, offset, ok, bytes, origin ? origin : "none",
+         reason ? reason : "", no_mutation, h ? h->pointer_x : 0.0,
+         h ? h->pointer_y : 0.0);
+  fflush(stdout);
+}
+
+void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
+                               const char *source) {
+  const char *src = source ? source : "pointer";
+  PointerTarget pt;
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int have_target = 0;
+  int have_pane = 0;
+  char *text = NULL;
+  size_t len = 0;
+  const char *origin = "none";
+  const char *mime = "";
+  char offbuf[32];
+  int point_ok = 0;
+  int inserted = 0;
+
+  if (!h)
+    return;
+  (void)time;
+  if (serial)
+    h->last_input_serial = serial;
+  host_pending_clear(h, "pointer");
+  host_axis_abort_motion(h, "middle");
+  printf("info pointer_middle phase=press button=%u source=%s x=%.2f y=%.2f\n",
+         (unsigned)BTN_MIDDLE, src, h->pointer_x, h->pointer_y);
+  fflush(stdout);
+  if (!h->pointer_in) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "pointer_outside", 1, src);
+    return;
+  }
+  /* Chrome/controls/dialogs never trigger their left-click actions. */
+  if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+      host_assist_control_at(h, h->pointer_x, h->pointer_y) >= 0) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "chrome_control", 1, src);
+    return;
+  }
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+    host_middle_result_log(h, "noop", "prompt", "", "", 0, 0, 0, 0, 0,
+                           "none", "prompt_yesno", 1, src);
+    return;
+  }
+  if (h->host_prompt_active) {
+    if (host_prompt_paste_primary(h, src)) {
+      host_middle_result_log(h, "paste", "prompt", "", "", 0, 0, 0, 1, 0,
+                             "primary", "", 0, src);
+      h->redraw_needed = 1;
+    }
+    else {
+      host_middle_result_log(h, "noop", "prompt", "", "", 0, 0, 0, 0, 0,
+                             "none", "prompt_not_editable", 1, src);
+    }
+    return;
+  }
+  if (host_special_on_active_pane(h) || host_options_active(h) ||
+      host_buffers_active(h) || host_man_active(h) || host_vc_active(h) ||
+      host_about_active(h) || host_describe_active(h) ||
+      host_describe_command_active(h) || host_messages_active(h)) {
+    host_middle_result_log(h, "noop", "special", "", "", 0, 0, 0, 0, 0,
+                           "none", "non_editable_overlay", 1, src);
+    return;
+  }
+  if (host_assist_contains(h, h->pointer_x, h->pointer_y)) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "assist_sidebar", 1, src);
+    return;
+  }
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  if (by < h->content_top || by >= h->status_top) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "chrome", 1, src);
+    return;
+  }
+  if (h->line_h > 0 && h->cell_w > 0.0 &&
+      host_scrollbar_hit_at(h, bx, by)) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "scrollbar", 1, src);
+    return;
+  }
+  if (h->svc) {
+    int split_idx = -1;
+
+    v = service_client_view(h->svc);
+    if (v && host_point_on_tab_strip(h, v, bx, by)) {
+      host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0,
+                             "none", "tab_strip", 1, src);
+      return;
+    }
+    if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, &split_idx)) {
+      host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0,
+                             "none", "pane_split", 1, src);
+      return;
+    }
+  }
+  /* Focus the pane under the pointer first (focus-only for read-only
+   * surfaces); no left-click activation/open-row actions run. */
+  if (h->svc) {
+    const ServicePane *p = host_middle_pane_at(h, h->pointer_x, h->pointer_y,
+                                               &have_pane);
+
+    if (p && p->id && p->id[0])
+      host_middle_focus_pane(h, h->pointer_x, h->pointer_y);
+  }
+  if (h->line_h > 0 && h->cell_w > 0.0 &&
+      host_pointer_target_at(h, h->pointer_x, h->pointer_y, 0, NULL, NULL,
+                             &pt))
+    have_target = pt.ok;
+  if (!have_target) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           have_pane ? "not_editable" : "outside", 1, src);
+    return;
+  }
+  if (h->svc && h->opt.role && strcmp(h->opt.role, "read-only") == 0) {
+    host_middle_result_log(h, "noop", "buffer", pt.view, pt.pane, pt.line,
+                           pt.col, pt.offset, 0, 0, "none", "read_only_role",
+                           1, src);
+    return;
+  }
+  /* Missing/empty/oversized PRIMARY is a safe no-op with no point change. */
+  if (!host_clipboard_primary_read(h, &text, &len, &origin, &mime)) {
+    host_middle_result_log(h, "paste", "buffer", pt.view, pt.pane, pt.line,
+                           pt.col, pt.offset, 0, 0, origin, "no_primary", 1,
+                           src);
+    return;
+  }
+  if (!host_text_utf8_valid(text, len)) {
+    printf("info primary action=paste source=%s ok=0 reason=invalid_utf8 "
+           "bytes=%zu no_mutation=1\n",
+           src, len);
+    fflush(stdout);
+    free(text);
+    host_middle_result_log(h, "paste", "buffer", pt.view, pt.pane, pt.line,
+                           pt.col, pt.offset, 0, len, origin, "invalid_utf8",
+                           1, src);
+    return;
+  }
+  snprintf(offbuf, sizeof(offbuf), "%d", pt.offset);
+  if (h->svc) {
+    point_ok = host_apply_command(h, "set-point", offbuf);
+    if (!service_client_last_ok(h->svc))
+      point_ok = 0;
+  }
+  else {
+    point_ok = host_apply_command(h, "set-point", offbuf);
+  }
+  if (!point_ok) {
+    const char *code = h->svc ? service_client_last_code(h->svc) : "";
+
+    host_middle_result_log(h, "paste", "buffer", pt.view, pt.pane, pt.line,
+                           pt.col, pt.offset, 0, len, origin,
+                           code && code[0] ? code : "set_point_failed", 1,
+                           src);
+    free(text);
+    return;
+  }
+  inserted = host_clipboard_insert_yank_text(h, text, len, src, "buffer");
+  host_middle_result_log(h, "paste", "buffer", pt.view, pt.pane, pt.line,
+                         pt.col, pt.offset, inserted > 0 ? 1 : 0, len, origin,
+                         inserted > 0 ? "" : "insert_failed", inserted > 0 ? 0 : 1,
+                         src);
+  free(text);
+  if (inserted > 0)
+    h->redraw_needed = 1;
+}
+
+void host_pointer_middle_release(Host *h, uint32_t time, const char *source) {
+  (void)time;
+  if (!h)
+    return;
+  printf("info pointer_middle phase=release button=%u source=%s x=%.2f y=%.2f\n",
+         (unsigned)BTN_MIDDLE, source ? source : "pointer", h->pointer_x,
+         h->pointer_y);
+  fflush(stdout);
+}
+
+void host_pointer_script_middle_down(Host *h, double lx, double ly,
+                                     uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  printf("pointer button serial=0 button=%u state=pressed x=%.2f y=%.2f "
+         "source=script\n",
+         (unsigned)BTN_MIDDLE, lx, ly);
+  fflush(stdout);
+  host_pointer_middle_press(h, 0, time, "script");
+}
+
+void host_pointer_script_middle_up(Host *h, double lx, double ly,
+                                   uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  printf("pointer button serial=0 button=%u state=released x=%.2f y=%.2f "
+         "source=script\n",
+         (unsigned)BTN_MIDDLE, lx, ly);
+  fflush(stdout);
+  host_pointer_middle_release(h, time, "script");
+}
+
+void host_pointer_script_middle_click(Host *h, double lx, double ly,
+                                      uint32_t time) {
+  host_pointer_script_middle_down(h, lx, ly, time);
+  host_pointer_script_middle_up(h, lx, ly, time);
+}
+
+
 static void host_pointer_press_event(Host *h, uint32_t serial, uint32_t time,
                                      int shift) {
   int click_type;
@@ -7642,6 +7932,12 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
   if (state == WL_POINTER_BUTTON_STATE_PRESSED && button == BTN_LEFT &&
       h->pointer_in)
     host_pointer_press_event(h, serial, time, host_pointer_shift_active(h));
+  else if (button == BTN_MIDDLE) {
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED && h->pointer_in)
+      host_pointer_middle_press(h, serial, time, "pointer");
+    else if (state == WL_POINTER_BUTTON_STATE_RELEASED)
+      host_pointer_middle_release(h, time, "pointer");
+  }
 }
 
 

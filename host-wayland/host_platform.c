@@ -2369,6 +2369,14 @@ void bind_seat_inputs(Host *h) {
         wl_data_device_manager_get_data_device(h->data_device_manager, h->seat);
     wl_data_device_add_listener(h->data_device, &data_device_listener, h);
   }
+  if (h->primary_sel_manager && !h->primary_sel_device) {
+    h->primary_sel_device = zwp_primary_selection_device_manager_v1_get_device(
+        h->primary_sel_manager, h->seat);
+    if (h->primary_sel_device)
+      zwp_primary_selection_device_v1_add_listener(h->primary_sel_device,
+                                                    &primary_device_listener,
+                                                    h);
+  }
 }
 
 
@@ -2446,6 +2454,13 @@ static void registry_global(void *data, struct wl_registry *registry,
   else if (strcmp(interface, "wl_data_device_manager") == 0) {
     h->data_device_manager = wl_registry_bind(
         registry, name, &wl_data_device_manager_interface, 1);
+  }
+  else if (strcmp(interface, "zwp_primary_selection_device_manager_v1") == 0) {
+    h->primary_sel_manager = wl_registry_bind(
+        registry, name, &zwp_primary_selection_device_manager_v1_interface, 1);
+    printf("info primary_protocol=available interface=%s version=%u\n",
+           interface, version);
+    fflush(stdout);
   }
   else if (strcmp(interface, "wp_viewporter") == 0) {
     h->cursor_viewporter =
@@ -2538,6 +2553,8 @@ int init_display(Host *h) {
     printf("info warning=no_wl_output\n");
   if (!h->data_device_manager)
     printf("info warning=no_wl_data_device_manager\n");
+  if (!h->primary_sel_manager)
+    printf("info warning=no_primary_selection_protocol fallback=none\n");
   printf("info display connected compositor_v=%u shm_format=%s scale=%d "
          "outputs=%s\n",
          h->compositor_version,

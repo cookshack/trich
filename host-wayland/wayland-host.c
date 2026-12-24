@@ -1772,6 +1772,30 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
   else if (strcmp(cmd, "toplevel-close") == 0) {
     host_toplevel_close_request(h);
   }
+  else if (strcmp(cmd, "middle-click-at") == 0 ||
+           strcmp(cmd, "middle-down-at") == 0 ||
+           strcmp(cmd, "middle-up-at") == 0) {
+    char *c = trim_script_rest(rest);
+    double lx;
+    double ly;
+    uint32_t time;
+    int has_time;
+    int shift;
+
+    if (!script_pointer_xy(&c, &lx, &ly))
+      return -1;
+    if (!script_parse_pointer_mods(&c, &time, &has_time, &shift))
+      return -1;
+    (void)shift;
+    if (!has_time)
+      time = host_pointer_script_next_time(h);
+    if (strcmp(cmd, "middle-down-at") == 0)
+      host_pointer_script_middle_down(h, lx, ly, time);
+    else if (strcmp(cmd, "middle-up-at") == 0)
+      host_pointer_script_middle_up(h, lx, ly, time);
+    else
+      host_pointer_script_middle_click(h, lx, ly, time);
+  }
   else if (strcmp(cmd, "click-at") == 0 ||
            strcmp(cmd, "shift-click-at") == 0) {
     char *c = trim_script_rest(rest);
@@ -4808,6 +4832,7 @@ static int run_host_script(Host *h) {
       fclose(f);
       return -1;
     }
+    (void)host_primary_sync(h, "script");
     if (fast_steps) {
       host_ts_poll_async(h);
       if (h->svc) {
@@ -4932,7 +4957,8 @@ static int run_host_script(Host *h) {
         snprintf(stepcmd, sizeof(stepcmd), "%.80s <redacted>", cmd_copy);
       }
       else if (strcmp(cmd_copy, "clipboard") == 0 &&
-          (strncmp(rest, "set ", 4) == 0 || strncmp(rest, "write ", 6) == 0)) {
+          (strncmp(rest, "set ", 4) == 0 || strncmp(rest, "write ", 6) == 0 ||
+           strncmp(rest, "primary-set ", 12) == 0)) {
         char *cp = rest;
         char act[24];
 
@@ -5102,6 +5128,7 @@ static int event_loop(Host *h) {
     }
     host_input_post_pump(h);
     host_ts_poll_async(h);
+    (void)host_primary_sync(h, "event_loop");
     if (h->repeat_key && h->repeat_rate > 0 &&
         now_ms() >= h->repeat_next_ms)
       host_repeat_tick(h, 1, "loop");
@@ -5203,9 +5230,14 @@ static void cleanup(Host *h) {
   if (h->surface)
     wl_surface_destroy(h->surface);
 
+  host_primary_on_unfocus(h, 0, "cleanup");
   host_clipboard_cleanup(h);
   if (h->primary_source)
     wl_data_source_destroy(h->primary_source);
+  if (h->primary_sel_manager) {
+    zwp_primary_selection_device_manager_v1_destroy(h->primary_sel_manager);
+    h->primary_sel_manager = NULL;
+  }
   destroy_offer(h->pending_offer);
   destroy_offer(h->drag_offer);
   if (h->data_device)
