@@ -1,9 +1,9 @@
 # 112 — Refresh committed test-gate/bench baselines and provenance after the 034–111 test additions
 
-Status: done 2026-12-24 — merged `2afcc33` (phase A host tier manifest refresh for 144-159/logic stage 55, coverage manifest/matrix/selftest alignment, provenance expected counts/negative coverage/docs/capture metadata, test 160 display-buffer keys tiers; branch `agent/trich-todo-112-prep` removed).
+Status: done 2026-12-24 — merged `2afcc33` phase A (host tier manifest 144-159/logic 55, coverage/provenance/selftest/docs/capture metadata, test160 tiers; branch `agent/trich-todo-112-prep` removed); follow-up branch `agent/trich-todo-112-phase-b` observed at main `3674d3a` with no WIP commits yet (avoid duplicate bench/tier capture edits; main includes recovered 154-buffer-cwd tier/selftest/coverage update `6073a46`).
 Priority: p1
 Area: test baseline / forward perf artifacts / provenance / coverage parity / timing docs
-Verified against: main `2afcc33` (2026-12-24; 121/125/112 merged in main; in-flight 127 WIP `b06b45d`, 106 fixtures WIP `1ef9752`)
+Verified against: main `3674d3a` (2026-12-24; 106 merged through `3674d3a`; phase B branch `agent/trich-todo-112-phase-b` at base with no WIP yet)
 Touches: `bench/results/*current*.json`,
 `bench/{README.md,LATENCY.md,test-tiers.json,TEST-TIERS.md,test-tier-config.mjs,test-gate.mjs,test-gate-selftest.mjs,check-perf-provenance.mjs}`,
 `logic-go/README.md` only for current count/timing wording, optional
