@@ -13,10 +13,12 @@ the `processes-check.mjs` deterministic trace (todo 059, contract `PROCESSES.md`
   1024 processes `1000..2023`) for windowed-row cap/bounds checks.
 
 Every PID directory contains decoy `environ` and `cmdline` files with sentinel
-values (`TRICH_SECRET_SHOULD_NOT_BE_READ=...`). The sampler must never open
-`environ` or `cmdline`; checks assert no sentinel appears in any output,
-event, canonical state/frame, restore file, log or trace. No real host data or
-secrets are present.
+values (`TRICH_SECRET_SHOULD_NOT_BE_READ=...` / `--password=TRICH_SECRET...`)
+and a `status` file carrying `Uid:\t0\t0\t0\t0` (deterministic `root` user).
+The sampler never opens `environ`; todo 120 reads bounded `/cmdline` by default
+and renders it redacted (`--password=[redacted]`), so raw sentinel/decoy/
+secret values never appear in any output, event, canonical state/frame,
+restore file, log, trace or PPM. No real host data or secrets are present.
 
 - `attribution/`: 9-process synthetic root for todo 062 attribution mapping
   (`1` other, `2001`/`2006` services, `2002` host metadata, `2003` container
