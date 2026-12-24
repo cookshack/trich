@@ -3423,9 +3423,17 @@ int host_service_parent_action(Host *h) {
   if (reveal[0] && service_client_last_ok(h->svc)) {
     const ServiceView *v = service_client_view(h->svc);
     const ServiceViewEntry *ae = service_active_entry(v);
-    int matched = ae && host_entry_is_dir(ae) &&
-                  ae->listing_selection_path &&
-                  strcmp(ae->listing_selection_path, reveal) == 0;
+    int matched = 0;
+
+    if (ae && host_entry_is_dir(ae) && ae->listing_selection_path) {
+      const char *sp = ae->listing_selection_path;
+      size_t rl = strlen(reveal);
+      size_t sl = strlen(sp);
+
+      matched = strcmp(sp, reveal) == 0 ||
+                (sl > rl && sp[sl - rl - 1] == '/' &&
+                 strcmp(sp + sl - rl, reveal) == 0);
+    }
 
     if (!matched) {
       /* Legacy service compatibility: old open-dir ignores reveal, so fall

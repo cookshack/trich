@@ -108,7 +108,7 @@ key A-x
 key Escape
 key M-x
 key Escape
-focus .
+focus view-0
 command run dir refresh
 command run dir sort time
 command run dir sort name
@@ -127,7 +127,7 @@ open-dir .
 pane split vertical parser.go
 key A-x
 text save
-focus .
+focus view-0
 key Left
 key Right
 key Escape

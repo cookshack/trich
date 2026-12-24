@@ -1750,6 +1750,17 @@ func selectDirEntryByPath(d *dirViewState, target string) bool {
 		clampDirCursor(d)
 		return true
 	}
+	// Startup/absolute listings may key entries by an absolute path while the
+	// reveal request carries the listing-relative path (or vice versa); match a
+	// single-component filename through the entry-name index.
+	slash := filepath.ToSlash(target)
+	if !strings.Contains(slash, "/") {
+		if idx, ok := d.entryIndexByName[slash]; ok {
+			d.Cursor = idx
+			clampDirCursor(d)
+			return true
+		}
+	}
 	clampDirCursor(d)
 	return false
 }
