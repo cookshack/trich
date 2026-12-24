@@ -468,8 +468,12 @@ check(procScrolls.some(l => /^info host_processes_scroll action=down source=key 
   'top Space move down missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes .*moved=1 /.test(l)),
   'top Backspace move up missing')
-check(procScrolls.some(l => /^info host_processes_scroll action=down .* moved=0 clamped=1 no_mutation=1 /.test(l)),
+// Modeline-aware host table_rows (11) targets new_start=69 while wire
+// row_start max is 68; bottom paging reports clamped=1 at new_start=69.
+check(procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=69 moved=1 clamped=1 /.test(l)),
   'top Space bottom clamp missing')
+check(!procScrolls.some(l => /^info host_processes_scroll action=down .* new_start=(?:7[0-9]|[89][0-9]+) /.test(l)),
+  'top Space moved past bottom max')
 check(procScrolls.some(l => /^info host_processes_scroll action=up .* moved=0 clamped=1 no_mutation=1 /.test(l)),
   'top Backspace top clamp missing')
 check(mainLines.some(l => /^info service_processes .* row_start=[1-9]\d* /.test(l)),
