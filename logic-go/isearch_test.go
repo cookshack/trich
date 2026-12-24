@@ -148,11 +148,11 @@ func TestISearchExitOnMovementKeys(t *testing.T) {
 
 	// Direct arrow tokens alias the movement commands.
 	for _, tc := range []struct {
-		key  string
-		text string
+		key    string
+		text   string
 		needle string
-		want int
-		cmd  string
+		want   int
+		cmd    string
 	}{
 		{"Right", "aX\n", "a", 2, "forward char"},
 		{"ArrowRight", "aX\n", "a", 2, "forward char"},

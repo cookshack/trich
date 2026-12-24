@@ -2,8 +2,10 @@
 
 // M6-T6 editor keymap acceptance check (stdio v1 service + canonical v0
 // scenario parity). Covers incremental search repeat/backward/wrap/cancel/
-// accept, prompt cursor editing (Left/Right/Home/End/Delete/C-u/C-w) for
-// open-file and search prompts, A-f/A-b word motion boundaries/punctuation,
+// accept/add-word, isearch exit on normal keys/prefixes keeping the match
+// point (C-f/C-b/C-n/C-a/Left/Delete/C-x prefix, safe unbound no-op), prompt
+// cursor editing (Left/Right/Home/End/Delete/C-u/C-w) for open-file prompts,
+// A-f/A-b word motion boundaries/punctuation,
 // edit/save effects, canonical state/frame contract validity, and byte parity
 // of existing fixtures against the C baseline. Node stdlib only.
 
@@ -212,6 +214,7 @@ async function testSearch(tempDir) {
   const text = 'cat dog cat bird cat\n'
 
   Fs.writeFileSync(Path.join(work, 'search.txt'), text, 'utf8')
+  Fs.writeFileSync(Path.join(work, 'lines.txt'), 'one\ncat dog\nfour\n', 'utf8')
   const svc = await openService(work)
 
   try {
@@ -287,10 +290,100 @@ async function testSearch(tempDir) {
     check(r.view.prompt.active === false && r.view.point.offset === 8,
       'backward search accept mismatch: ' + JSON.stringify(r.view.point))
 
+    // C-w adds the next word to the search query (Trich add-word).
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-w' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
+      r.view.prompt.text === 'cat dog' && r.view.point.offset === 7,
+      'search C-w add word mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+    // C-f ends isearch keeping the match point then runs forward once.
+    r = await svc.apply([ 'key', 'C-f' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.prompt.text === '' && r.view.point.offset === 8 &&
+      r.view.buffer.text === text,
+      'C-f search exit/forward mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+
+    // C-b ends isearch and runs backward from the current match point.
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-b' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.point.offset === 2,
+      'C-b search exit/backward mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+
+    // C-n/C-a run normal editor movement after ending isearch.
+    await svc.request('open', { path: 'lines.txt' })
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-n' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.point.offset === 15,
+      'C-n search exit/next line mismatch: ' + JSON.stringify(r.view.point))
+    await svc.request('open', { path: 'search.txt' })
+    await svc.setPoint(8)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-a' ])
+    check(r.view.prompt.active === false && r.view.point.offset === 0,
+      'C-a search exit/line start mismatch: ' + JSON.stringify(r.view.point))
+
+    // C-x C-f exits isearch keeping the match point and opens the normal
+    // minibuffer prompt; C-g cancels that prompt without moving point.
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-x C-f' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'minibuffer' &&
+      r.view.prompt.text === '' && r.view.point.offset === 3,
+      'C-x C-f search exit/open prompt mismatch: ' +
+      JSON.stringify(r.view.prompt) + ' ' + JSON.stringify(r.view.point))
+    r = await svc.apply([ 'key', 'C-g' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.point.offset === 3,
+      'C-x C-f prompt cancel mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+
+    // C-x C-s exits isearch and saves normally with point kept.
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    r = await svc.apply([ 'key', 'C-x C-s' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.point.offset === 3 && r.view.echo === 'Saved' &&
+      r.view.buffer.modified === false &&
+      Fs.readFileSync(Path.join(work, 'search.txt'), 'utf8') === text,
+      'C-x C-s search exit/save mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point) + ' echo=' + JSON.stringify(r.view.echo))
+
+    // Keys with no normal binding (A-q) and C-u are consumed as safe no-ops:
+    // the search query is not edited and search stays active.
+    await svc.setPoint(0)
+    r = await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'cat' ])
+    const unboundEcho = r.view.echo
+    for (const key of [ 'A-q', 'C-u' ]) {
+      r = await svc.apply([ 'key', key ])
+      check(r.ok === true && r.view.prompt.active === true &&
+        r.view.prompt.kind === 'search' && r.view.prompt.text === 'cat' &&
+        r.view.point.offset === 3 && r.view.echo === unboundEcho,
+        key + ' search unbound no-op mismatch: ' + JSON.stringify(r.view.prompt) +
+        ' ' + JSON.stringify(r.view.point) + ' echo=' + JSON.stringify(r.view.echo))
+    }
+    r = await svc.apply([ 'key', 'C-g' ])
+    check(r.view.prompt.active === false && r.view.point.offset === 0,
+      'unbound-key search cancel mismatch: ' + JSON.stringify(r.view.point))
+
     const finalState = await svc.state()
 
     contractCheck(tempDir, 'search', finalState)
-    console.log('editor-keymap-check: PASS search repeat/backward/wrap/cancel/accept')
+    console.log('editor-keymap-check: PASS search repeat/backward/wrap/cancel/accept/add-word/exit')
   }
   finally {
     await closeService(svc)
@@ -365,60 +458,66 @@ async function testPromptCursor(tempDir) {
       r.view.buffer.text === 'opened\n' && r.view.buffer.modified === false,
       'prompt Enter accept/did not open path: ' + JSON.stringify(r.view.buffer))
 
-    // Search prompt cursor editing with search re-evaluation.
+    // Search prompt normal keys now exit isearch (Trich parity) instead of
+    // cursor-editing the search bar; Backspace/C-w stay search-local.
     await svc.request('open', { path: 'cursor.txt' })
     await svc.setPoint(0)
     r = await svc.apply([ 'key', 'C-s' ])
     await svc.apply([ 'type', 'abc' ])
     check(r.ok === true, 'search prompt open failed')
-    r = await svc.apply([ 'key', 'C-s' ])
-    check(r.view.prompt.text === 'abc' && r.view.point.offset === 6,
-      'cursor search setup mismatch: ' + JSON.stringify(r.view.point))
-    // Reopen search at point 0 for deterministic cursor refinement checks.
-    await svc.apply([ 'key', 'C-g' ])
+    r = await svc.apply([ 'key', 'Left' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.prompt.text === '' && r.view.point.offset === 2,
+      'search Left exit/backward mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+    // Search-local Backspace removes the last needle rune and keeps search open.
     await svc.setPoint(0)
     await svc.apply([ 'key', 'C-s' ])
-    r = await svc.apply([ 'type', 'abc' ])
-    check(r.view.prompt.text === 'abc' && r.view.point.offset === 3,
-      'search cursor setup mismatch: ' + JSON.stringify(r.view.point))
-    r = await svc.apply([ 'key', 'Left' ])
-    r = await svc.apply([ 'key', 'Backspace' ])
-    check(r.view.prompt.text === 'ac' && r.view.point.offset === 0 &&
-      r.view.echo === 'Search failed',
-      'search prompt Backspace cursor/fail mismatch: ' + JSON.stringify(r.view.prompt) +
-      ' ' + JSON.stringify(r.view.point) + ' ' + JSON.stringify(r.view.echo))
-    r = await svc.apply([ 'type', 'b' ])
-    check(r.view.prompt.text === 'abc' && r.view.point.offset === 3 &&
-      r.view.echo === '',
-      'search prompt insert at cursor mismatch: ' + JSON.stringify(r.view.prompt))
-    r = await svc.apply([ 'key', 'Home' ])
-    r = await svc.apply([ 'type', 'x' ])
-    check(r.view.prompt.text === 'xabc' && r.view.point.offset === 0,
-      'search prompt Home/insert fail mismatch: ' + JSON.stringify(r.view.point))
-    r = await svc.apply([ 'key', 'Home' ])
-    r = await svc.apply([ 'key', 'Delete' ])
-    check(r.view.prompt.text === 'abc' && r.view.point.offset === 3,
-      'search prompt Delete mismatch: ' + JSON.stringify(r.view.prompt) +
-      ' ' + JSON.stringify(r.view.point))
-    r = await svc.apply([ 'key', 'End' ])
-    r = await svc.apply([ 'key', 'C-w' ])
-    check(r.view.prompt.text === '' && r.view.point.offset === 0,
-      'search prompt C-w mismatch: ' + JSON.stringify(r.view.prompt) +
-      ' ' + JSON.stringify(r.view.point))
-    await svc.apply([ 'type', 'zz' ])
-    r = await svc.apply([ 'key', 'C-u' ])
-    check(r.view.prompt.text === '' && r.view.point.offset === 0,
-      'search prompt C-u mismatch: ' + JSON.stringify(r.view.prompt) +
-      ' ' + JSON.stringify(r.view.point))
     await svc.apply([ 'type', 'abc' ])
+    r = await svc.apply([ 'key', 'Backspace' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
+      r.view.prompt.text === 'ab' && r.view.point.offset === 2,
+      'search Backspace local mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+    r = await svc.apply([ 'type', 'c' ])
+    check(r.view.prompt.text === 'abc' && r.view.point.offset === 3,
+      'search retype after Backspace mismatch: ' + JSON.stringify(r.view.prompt))
+    // C-f ends isearch and moves forward from the match point.
+    r = await svc.apply([ 'key', 'C-f' ])
+    check(r.view.prompt.active === false && r.view.prompt.kind === 'minibuffer' &&
+      r.view.prompt.text === '' && r.view.point.offset === 4,
+      'search C-f exit/forward mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+    // C-w adds the rest of the adjacent word to the query, then C-g restores origin.
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'abc' ])
+    r = await svc.apply([ 'key', 'C-w' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
+      r.view.prompt.text === 'abcabc' && r.view.point.offset === 6,
+      'search C-w add word mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point))
+    r = await svc.apply([ 'key', 'C-g' ])
+    check(r.view.prompt.active === false && r.view.point.offset === 0,
+      'search C-w cancel mismatch: ' + JSON.stringify(r.view.point))
+    // Unbound C-u is a consumed no-op, leaving the search query untouched.
+    await svc.setPoint(0)
+    await svc.apply([ 'key', 'C-s' ])
+    await svc.apply([ 'type', 'abc' ])
+    r = await svc.apply([ 'key', 'C-u' ])
+    check(r.view.prompt.active === true && r.view.prompt.kind === 'search' &&
+      r.view.prompt.text === 'abc' && r.view.point.offset === 3 &&
+      r.view.echo === '',
+      'search C-u no-op mismatch: ' + JSON.stringify(r.view.prompt) +
+      ' ' + JSON.stringify(r.view.point) + ' echo=' + JSON.stringify(r.view.echo))
     r = await svc.apply([ 'key', 'Enter' ])
     check(r.view.prompt.active === false && r.view.point.offset === 3,
-      'search prompt cursor accept mismatch: ' + JSON.stringify(r.view.point))
+      'search prompt accept mismatch: ' + JSON.stringify(r.view.point))
 
     const finalState = await svc.state()
 
     contractCheck(tempDir, 'prompt', finalState)
-    console.log('editor-keymap-check: PASS prompt cursor/editing/C-u/C-w (open + search)')
+    console.log('editor-keymap-check: PASS prompt cursor/editing/C-u/C-w (open) + search exit/local keys')
   }
   finally {
     await closeService(svc)

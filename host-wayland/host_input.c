@@ -3107,6 +3107,128 @@ static int host_global_key_apply(Host *h, const char *seq) {
 }
 
 
+/* Todo 107: isearch (core/service prompt kind "search") ends like Trich
+ * searchCancel(1) on non-search keys: keep the current match point, clear
+ * the prompt, then run the normal key/command. Host-side actions that do not
+ * forward the key to the editor core (prefixes, A-x/execute, host prompts,
+ * save/quit/tab/window actions, page scroll/recenter) exit isearch first via
+ * the additive "search-exit" command; forwarded keys let core/service exit
+ * and execute in one coherent apply. */
+static int host_search_prompt_active(Host *h) {
+  if (!h)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    return v && v->prompt_active && v->prompt_kind &&
+           strcmp(v->prompt_kind, "search") == 0;
+  }
+  if (h->core)
+    return slice_prompt_active(h->core) &&
+           strcmp(slice_prompt_kind(h->core), "search") == 0;
+  return 0;
+}
+
+static int host_search_key_local(const char *seq) {
+  if (!seq || !seq[0])
+    return 0;
+  if (!seq[1]) {
+    unsigned char c = (unsigned char)seq[0];
+
+    if (c >= 32 && c < 127)
+      return 1;
+  }
+  return strcmp(seq, "Space") == 0 || strcmp(seq, "SPC") == 0 ||
+         strcmp(seq, "Enter") == 0 || strcmp(seq, "RET") == 0 ||
+         strcmp(seq, "Return") == 0 || strcmp(seq, "C-m") == 0 ||
+         strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0 ||
+         strcmp(seq, "C-g") == 0 || strcmp(seq, "Escape") == 0 ||
+         strcmp(seq, "Esc") == 0 || strcmp(seq, "C-s") == 0 ||
+         strcmp(seq, "C-r") == 0 || strcmp(seq, "C-w") == 0;
+}
+
+static void host_search_exit_keep(Host *h) {
+  if (!h || !host_search_prompt_active(h))
+    return;
+  if (h->svc) {
+    (void)host_apply_command(h, "search-exit", NULL);
+  }
+  else if (h->core) {
+    /* The legacy C slice baseline has no additive search-exit command;
+     * Enter accepts search at the current match point (Trich
+     * searchCancel(1) keep-position semantics) and clears the prompt. */
+    SliceResult res;
+
+    slice_result_init(&res);
+    (void)slice_key(h->core, "Enter", &res);
+    host_core_log_apply(h, "key", &res);
+    slice_result_free(&res);
+  }
+  printf("info host_search action=exit_keep prompt=search source=key\n");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+/* host_global_key_apply handles these sequences itself (or arms a pending
+ * C-x/C-h/C-c/A-g/profile prefix); exit isearch before letting it act. */
+static int host_key_global_candidate(Host *h, const char *seq) {
+  if (!h || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-x k") == 0 || strcmp(seq, "C-h k") == 0 ||
+      strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0 ||
+      strcmp(seq, "C-h c") == 0 || strcmp(seq, "C-h b") == 0 ||
+      strcmp(seq, "C-h s") == 0 || strcmp(seq, "C-h u") == 0 ||
+      strcmp(seq, "C-x C-j") == 0 || strcmp(seq, "C-x C-b") == 0 ||
+      strcmp(seq, "C-x A-b") == 0 || strcmp(seq, "C-o") == 0)
+    return 1;
+  if (strncmp(seq, "A-g", 3) == 0 && (seq[3] == '\0' || seq[3] == ' '))
+    return 1;
+  if (host_key_global_prefix_token(h, seq))
+    return 1;
+  if (!h->host_prompt_active &&
+      host_profile_binding_command(h, seq) != NULL)
+    return 1;
+  return 0;
+}
+
+/* Service-mode host shortcuts/pending that do not forward the key to the
+ * core. Core-passthrough C-x bindings (u/C-r/r/C-x/t/Tab/o) are excluded so
+ * they still exit+execute in one service apply. */
+static int host_search_service_shortcut_exit(const char *seq) {
+  if (!seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-t") == 0 || strcmp(seq, "C-c A-r") == 0 ||
+      strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
+      strcmp(seq, "C-c") == 0)
+    return 1;
+  if (seq[0] == 'A' && seq[1] == '-' && seq[2] >= '1' && seq[2] <= '9' &&
+      seq[3] == '\0')
+    return 1;
+  if (strncmp(seq, "C-h ", 3) == 0)
+    return 1;
+  if (strncmp(seq, "C-x ", 4) == 0) {
+    if (strcmp(seq, "C-x u") == 0 || strcmp(seq, "C-x C-r") == 0 ||
+        strcmp(seq, "C-x r") == 0 || strcmp(seq, "C-x C-x") == 0 ||
+        strcmp(seq, "C-x t") == 0 || strcmp(seq, "C-x Tab") == 0 ||
+        strcmp(seq, "C-x o") == 0)
+      return 0;
+    return 1;
+  }
+  return 0;
+}
+
+static int host_resend_key_json(Host *h, const char *key) {
+  char esc[512];
+  char ev[1200];
+
+  if (!h || !h->svc)
+    return 0;
+  if (json_escape_string(key, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+  return host_send_apply_json(h, ev);
+}
+
 int host_apply_key_seq(Host *h, const char *seq) {
   SliceResult res;
   int ok;
@@ -3176,8 +3298,23 @@ int host_apply_key_seq(Host *h, const char *seq) {
       return 1;
     }
   }
+  /* Search-local keys bypass host clipboard/edit/shortcut interception and
+   * go straight to the core/service search map (for example live C-w must
+   * add a word, not trigger the host cut binding). */
+  if (!h->host_prompt_active && !host_special_on_active_pane(h) &&
+      host_search_prompt_active(h) && host_search_key_local(key)) {
+    if (h->svc)
+      return host_resend_key_json(h, key);
+  }
+  if (host_search_prompt_active(h) &&
+      (strcmp(key, "C-=") == 0 || strcmp(key, "C-+") == 0 ||
+       strcmp(key, "C--") == 0 || strcmp(key, "C-_") == 0))
+    host_search_exit_keep(h);
   if (host_zoom_key(h, key))
     return 1;
+  if (host_search_prompt_active(h) && !host_search_key_local(key) &&
+      host_key_global_candidate(h, key))
+    host_search_exit_keep(h);
   if (host_global_key_apply(h, key))
     return 1;
   if (h->host_prompt_active) {
@@ -3188,8 +3325,14 @@ int host_apply_key_seq(Host *h, const char *seq) {
     }
     return host_prompt_key(h, key);
   }
-  if (strcmp(key, "A-x") == 0 || strcmp(key, "M-x") == 0)
+  if (strcmp(key, "A-x") == 0 || strcmp(key, "M-x") == 0) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
     return host_execute_open(h, "");
+  }
+  if (h->svc && host_search_prompt_active(h) &&
+      host_search_service_shortcut_exit(key))
+    host_search_exit_keep(h);
   if (h->svc && host_service_shortcut(h, key))
     return 1;
   if (host_special_on_active_pane(h)) {
@@ -3274,14 +3417,20 @@ int host_apply_key_seq(Host *h, const char *seq) {
     else if (strcmp(key, "A-.") == 0 || strcmp(key, "M-.") == 0)
       edge = "bottom of pane";
     if (edge) {
+      if (host_search_prompt_active(h))
+        host_search_exit_keep(h);
       (void)host_execute_named(h, edge, "key", "run");
       return 1;
     }
   }
   if ((h->svc || h->core) && strcmp(key, "C-l") == 0) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
     (void)host_recenter_action(h, "key", "C-l");
     return 1;
   }
+  if (host_search_prompt_active(h) && host_scroll_page_key_dir(key) != 0)
+    host_search_exit_keep(h);
   if (host_scroll_page_key(h, key, "key"))
     return 1;
   if (key[0])
@@ -3290,8 +3439,11 @@ int host_apply_key_seq(Host *h, const char *seq) {
     char esc[512];
     char ev[1200];
 
-    if (host_hscroll_key(h, key))
+    if (host_hscroll_key(h, key)) {
+      if (host_search_prompt_active(h))
+        host_search_exit_keep(h);
       return 1;
+    }
     if (host_key_seq_prefixed(h, key)) {
       int passthrough = host_entry_is_editable(host_focused_entry(h)) &&
                         host_key_core_known(key) &&
@@ -3329,8 +3481,11 @@ int host_apply_key_seq(Host *h, const char *seq) {
     snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
     return host_send_apply_json(h, ev);
   }
-  if (host_hscroll_key(h, key))
+  if (host_hscroll_key(h, key)) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
     return 1;
+  }
   if (host_key_seq_prefixed(h, key)) {
     if (!host_key_core_known(key)) {
       host_key_empty(h, key, "key");

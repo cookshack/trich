@@ -2908,6 +2908,7 @@ int host_service_editable_key_bound(const Host *h, const char *seq) {
     "C-g", "Escape", "Esc", "C-l", "C-v", "A-v",
     "Page_Up", "Page_Down", "PageUp", "PageDown",
     "Left", "ArrowLeft", "Right", "ArrowRight",
+    "Up", "ArrowUp", "Down", "ArrowDown",
     "C-x C-s", "C-x C-f", "C-x u", "C-x C-r", "C-x r",
     "C-x C-x", "C-x t", "C-x Tab", "C-x o", "C-x C-c",
     "C-c ;", "C-c A-r"
@@ -2932,6 +2933,24 @@ int host_service_editable_key_bound(const Host *h, const char *seq) {
   }
   v = h && h->svc ? service_client_view(h->svc) : NULL;
   if (v && v->prompt_active) {
+    if (v->prompt_kind && strcmp(v->prompt_kind, "search") == 0) {
+      /* Todo 107: isearch shares Electron Bred's mapSearch local keys
+       * (printable chars already handled above, Enter/Backspace/C-g/Escape/
+       * C-s/C-r/C-w/Space) and lets every normal editor binding exit search
+       * and run. C-u/other unbound keys stay swallowed with no mutation. */
+      static const char *search_local_keys[] = {
+        "Enter", "RET", "Return", "C-m", "Backspace", "BS",
+        "C-g", "Escape", "Esc", "Space", "SPC"
+      };
+      for (i = 0; i < sizeof(search_local_keys) /
+                          sizeof(search_local_keys[0]); i++)
+        if (strcmp(seq, search_local_keys[i]) == 0)
+          return 1;
+      for (i = 0; i < sizeof(editor_keys) / sizeof(editor_keys[0]); i++)
+        if (strcmp(seq, editor_keys[i]) == 0)
+          return 1;
+      return 0;
+    }
     for (i = 0; i < sizeof(prompt_keys) / sizeof(prompt_keys[0]); i++)
       if (strcmp(seq, prompt_keys[i]) == 0)
         return 1;

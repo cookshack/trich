@@ -73,6 +73,7 @@ chmod 700 "$WL_RUNTIME" "$RUNTIME"
 printf 'alpha\n' >"$WORK/a.txt"
 printf 'beta\n' >"$WORK/b.txt"
 printf 'one\ntwo\nthree\n' >"$WORK/lines.txt"
+printf 'cat dog cat bird cat\n' >"$WORK/isearch.txt"
 printf 'one\ntarget line\n' >"$WORK/defs.txt"
 printf '  x' >"$WORK/nl.txt"
 printf 'repeat\n' >"$WORK/repeat.txt"
@@ -1459,6 +1460,186 @@ if grep -q '^info host_assist action=key' "$DIR/assist-keys.out"; then
   exit 1
 fi
 echo "test: PASS keys assist visible non-focusable typing forwards to main pane"
+
+# ---- Todo 107: live isearch exit on C-f/C-x prefix, search-local C-w, and
+# safe no-op unbound keys with host status clearing.
+mkdir -p "$DIR/isearch-cf-steps"
+cat >"$DIR/isearch-cf.txt" <<'EOF'
+open-file isearch.txt 1 1
+key C-s
+text cat
+rawkey 29 down
+rawkey 33 down
+rawkey 33 up
+rawkey 29 up
+EOF
+run_host isearch-cf --exit-after-ready --script "$DIR/isearch-cf.txt" \
+  --ppm-step-dir "$DIR/isearch-cf-steps"
+grep -q '^key source=wayland keycode=33 .*ctrl=1 .*token=C-f ' \
+  "$DIR/isearch-cf.out" || {
+  echo "test: keys isearch rawkey C-f token missing" >&2
+  grep '^key source=' "$DIR/isearch-cf.out" >&2 || true
+  exit 1
+}
+grep -q '^info window_event type=apply .*event=\["key","C-f"\]' \
+  "$DIR/isearch-cf.out" || {
+  echo "test: keys isearch C-f was not forwarded to service" >&2
+  grep -E 'window_event type=apply|host_search' "$DIR/isearch-cf.out" >&2 || true
+  exit 1
+}
+if grep -q '^info window_event type=apply .*event=\["command","search-exit"\]' \
+  "$DIR/isearch-cf.out"; then
+  echo "test: keys isearch C-f split exit/forward into two service applies" >&2
+  grep -E 'window_event type=apply|host_search' "$DIR/isearch-cf.out" >&2 || true
+  exit 1
+fi
+grep -q '^info service_surface .* buffer=isearch\.txt .* point_offset=4 ' \
+  "$DIR/isearch-cf.out" || {
+  echo "test: keys isearch C-f did not exit search and move forward to 4" >&2
+  grep -E 'service_surface .*isearch|host_status' "$DIR/isearch-cf.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_status text="I-search: cat' \
+  "$DIR/isearch-cf.out" || {
+  echo "test: keys isearch pre-C-f I-search status missing" >&2
+  grep '^info host_status ' "$DIR/isearch-cf.out" >&2 || true
+  exit 1
+}
+if grep '^info host_status ' "$DIR/isearch-cf.out" | tail -n 1 | grep -q 'I-search:'; then
+  echo "test: keys isearch status still shows I-search after C-f" >&2
+  grep '^info host_status ' "$DIR/isearch-cf.out" | tail -3 >&2 || true
+  exit 1
+fi
+if cmp -s "$DIR/isearch-cf-steps/step-03.ppm" \
+  "$(find "$DIR/isearch-cf-steps" -name 'step-*.ppm' | sort | tail -n 1)"; then
+  echo "test: keys isearch C-f exit did not change rendered frame" >&2
+  exit 1
+fi
+echo "test: PASS keys live isearch C-f exit, forward movement, status clear, PPM"
+
+cat >"$DIR/isearch-local.txt" <<'EOF'
+open-file isearch.txt 1 1
+key C-s
+text cat
+rawkey 29 down
+rawkey 17 down
+rawkey 17 up
+rawkey 29 up
+rawkey 29 down
+rawkey 22 down
+rawkey 22 up
+rawkey 29 up
+key A-q
+key Escape
+EOF
+run_host isearch-local --exit-after-ready --script "$DIR/isearch-local.txt"
+grep -q '^info host_status text="I-search: cat dog' \
+  "$DIR/isearch-local.out" || {
+  echo "test: keys isearch C-w did not add word to query" >&2
+  grep -E 'host_status|window_event type=apply.*C-w|search-update' \
+    "$DIR/isearch-local.out" >&2 || true
+  exit 1
+}
+if grep -q 'window_event type=apply .*event=\["key","C-u"\]' "$DIR/isearch-local.out" ||
+   grep -q 'window_event type=apply .*event=\["key","A-q"\]' "$DIR/isearch-local.out"; then
+  echo "test: keys isearch unbound C-u/A-q leaked a service event" >&2
+  grep -E 'window_event type=apply.*(C-u|A-q)' "$DIR/isearch-local.out" >&2 || true
+  exit 1
+fi
+grep -q '^info service_surface .* buffer=isearch\.txt .* point_offset=0 ' \
+  "$DIR/isearch-local.out" || {
+  echo "test: keys isearch Escape cancel did not restore origin 0" >&2
+  grep -E 'service_surface .*isearch|host_status' "$DIR/isearch-local.out" >&2 || true
+  exit 1
+}
+if grep '^info host_status ' "$DIR/isearch-local.out" | tail -n 1 | grep -q 'I-search:'; then
+  echo "test: keys isearch status still shows I-search after Escape" >&2
+  grep '^info host_status ' "$DIR/isearch-local.out" | tail -3 >&2 || true
+  exit 1
+fi
+echo "test: PASS keys live isearch C-w add-word + unbound C-u/A-q no-op + Escape cancel"
+
+cat >"$DIR/isearch-cx.txt" <<'EOF'
+open-file isearch.txt 1 1
+key C-s
+text cat
+rawkey 29 down
+rawkey 45 down
+rawkey 45 up
+rawkey 29 up
+rawkey 29 down
+rawkey 33 down
+rawkey 33 up
+rawkey 29 up
+EOF
+run_host isearch-cx --exit-after-ready --script "$DIR/isearch-cx.txt"
+grep -q '^info window_event type=apply .*event=\["command","search-exit"\]' \
+  "$DIR/isearch-cx.out" || {
+  echo "test: keys isearch C-x prefix did not exit search" >&2
+  grep -E 'window_event type=apply|host_search|pending_sequence' \
+    "$DIR/isearch-cx.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=open-file .*event=open$' \
+  "$DIR/isearch-cx.out" || {
+  echo "test: keys isearch C-x C-f did not open normal open-file prompt" >&2
+  grep -E 'host_prompt|window_event type=apply|pending_sequence' \
+    "$DIR/isearch-cx.out" >&2 || true
+  exit 1
+}
+grep -q '^info service_surface .* buffer=isearch\.txt .* point_offset=3 ' \
+  "$DIR/isearch-cx.out" || {
+  echo "test: keys isearch C-x prefix did not keep match point 3" >&2
+  grep -E 'service_surface .*isearch|host_status' "$DIR/isearch-cx.out" >&2 || true
+  exit 1
+}
+if grep '^info host_status ' "$DIR/isearch-cx.out" | tail -n 1 | grep -q 'I-search:'; then
+  echo "test: keys isearch status still shows I-search after C-x prefix" >&2
+  grep '^info host_status ' "$DIR/isearch-cx.out" | tail -3 >&2 || true
+  exit 1
+fi
+echo "test: PASS keys live isearch C-x prefix exits, keeps match point, routes C-x C-f"
+
+cat >"$DIR/isearch-cxs.txt" <<'EOF'
+open-file isearch.txt 1 1
+key C-s
+text cat
+rawkey 29 down
+rawkey 45 down
+rawkey 45 up
+rawkey 29 up
+rawkey 29 down
+rawkey 31 down
+rawkey 31 up
+rawkey 29 up
+EOF
+run_host isearch-cxs --exit-after-ready --script "$DIR/isearch-cxs.txt"
+grep -q '^info window_event type=apply .*event=\["command","search-exit"\]' \
+  "$DIR/isearch-cxs.out" || {
+  echo "test: keys isearch C-x C-s did not exit search" >&2
+  grep -E 'window_event type=apply|host_search|pending_sequence' \
+    "$DIR/isearch-cxs.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_save_action source=key action=request .*path="isearch\.txt" .*ok=1' \
+  "$DIR/isearch-cxs.out" || {
+  echo "test: keys isearch C-x C-s did not run normal save" >&2
+  grep -E 'host_save_action|window_event type=apply|pending_sequence' \
+    "$DIR/isearch-cxs.out" >&2 || true
+  exit 1
+}
+grep -q '^info service_surface .* buffer=isearch\.txt .* point_offset=3 ' \
+  "$DIR/isearch-cxs.out" || {
+  echo "test: keys isearch C-x C-s did not keep match point 3" >&2
+  grep -E 'service_surface .*isearch|host_status' "$DIR/isearch-cxs.out" >&2 || true
+  exit 1
+}
+if grep '^info host_status ' "$DIR/isearch-cxs.out" | tail -n 1 | grep -q 'I-search:'; then
+  echo "test: keys isearch status still shows I-search after C-x C-s" >&2
+  grep '^info host_status ' "$DIR/isearch-cxs.out" | tail -3 >&2 || true
+  exit 1
+fi
+echo "test: PASS keys live isearch C-x C-s exits, keeps match point, saves normally"
 
 # Token and absolute path non-leak across logs.
 for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do
