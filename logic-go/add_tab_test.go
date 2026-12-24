@@ -226,41 +226,44 @@ func TestAreaTabDuplicateSelectionSplitAndClose(t *testing.T) {
 		t.Fatalf("close active tab focus/view mismatch focus=%q", svc.vm.focus)
 	}
 
-	// Last remaining tab close now succeeds: the area reaches 0 tabs, focus
-	// clears, the live view record/buffer stay available for reopen, and no
-	// stale tab/pane ids remain in the blank 0-tab layout.
+	// Last remaining tab close succeeds in hidden-bar/tabless mode: the live
+	// tab/layout/panes/views/focus/ring stay exactly live beneath the hidden
+	// bar (always at least one implicit live tab), no blanking occurs.
 	settleRevealEvents(ioc)
 	seq = svc.seq
 	events = ioc.eventCount()
 	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-last","op":"tab","action":"close","view":"`+aID+`"}`)
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(0) ||
-		r["active_tab_index"] != float64(-1) || r["focus"] != "" ||
-		r["closed_tab"] != aID || r["tab_id"] != nil || r["tab"] != nil {
+	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
+		r["active_tab_index"] != float64(0) || r["focus"] != aID ||
+		r["tab_bar_hidden"] != true || r["closed_tab"] != aID ||
+		r["tab_id"] == nil || r["tab"] != aID {
 		t.Fatalf("close last tab response=%v", r)
 	}
 	waitEventCount(t, ioc, events+1)
 	if svc.seq != seq+1 {
 		t.Fatalf("close last tab mutated seq wrong: seq=%d want=%d", svc.seq, seq+1)
 	}
-	if len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 || svc.vm.focus != "" ||
-		svc.vm.byID[aID] == nil || len(svc.vm.ringSnapshot()) != 0 {
-		t.Fatalf("close last tab state tabs=%d active=%d focus=%q view=%v ring=%v",
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID ||
+		svc.vm.byID[aID] == nil || !svc.vm.isTabBarHidden() ||
+		len(svc.vm.ringSnapshot()) != 1 || svc.vm.ringSnapshot()[0] != aID {
+		t.Fatalf("close last tab state tabs=%d active=%d focus=%q view=%v ring=%v hidden=%v",
 			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus,
-			svc.vm.byID[aID] != nil, svc.vm.ringSnapshot())
+			svc.vm.byID[aID] != nil, svc.vm.ringSnapshot(), svc.vm.isTabBarHidden())
 	}
-	if ps := svc.vm.allPanes(); len(ps) != 1 || ps[0].View != "" {
-		t.Fatalf("close last tab blank pane mismatch: %+v", ps)
+	if ps := svc.vm.allPanes(); len(ps) != 1 || ps[0].View != aID {
+		t.Fatalf("close last tab retained pane mismatch: %+v", ps)
 	}
 
-	// Reopen the live view from the 0-tab area: first tab is created normally
-	// with fresh tab/pane ids and focus restored.
+	// Reopening the already-live view from hidden-bar activates it in place;
+	// open-file-in-current-pane must not resurrect the bar as a side effect.
 	r = revealReq(t, svc, ioc, `{"v":1,"id":"reopen-a","op":"open-file","path":"a.txt"}`)
 	if r["ok"] != true || r["view_id"] != aID {
 		t.Fatalf("reopen a after last close failed: %v", r)
 	}
-	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID {
-		t.Fatalf("reopen after last close tabs=%d active=%d focus=%q",
-			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus)
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID ||
+		!svc.vm.isTabBarHidden() {
+		t.Fatalf("reopen after last close tabs=%d active=%d focus=%q hidden=%v",
+			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus, svc.vm.isTabBarHidden())
 	}
 
 	// Add a second area tab then split inside the active tab: split duplicates
@@ -323,8 +326,9 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 	before := svc.makeSnapshot(nil)
 	beforeView := svc.snapshotViewFor(&before, false)
 	if len(beforeView.Layout.Tabs) != 0 || beforeView.Layout.ActiveTab != "" ||
-		beforeView.Layout.ActiveTabIndex != nil || beforeView.Layout.Root == nil {
-		t.Fatalf("fresh layout should have 0 area tabs: %+v", beforeView.Layout)
+		beforeView.Layout.ActiveTabIndex != nil || beforeView.Layout.TabBarHidden ||
+		beforeView.Layout.Root == nil || beforeView.Layout.Root.Rect.Y != 0 {
+		t.Fatalf("fresh layout should have 0 area tabs hidden blank geometry: %+v", beforeView.Layout)
 	}
 	var r map[string]any
 	// 0-tab area safe structured no-ops/errors: select/next/prev/close do not
@@ -361,12 +365,13 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 		t.Fatalf("add on empty area scratch view mismatch: rec=%+v focus=%q",
 			rec, svc.vm.focus)
 	}
-	// Closing that sole tab returns the area to 0 tabs again.
+	// Closing that sole tab hides the bar but keeps the live scratch tab.
 	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-empty-added","op":"tab","action":"close"}`)
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(0) ||
-		len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 {
-		t.Fatalf("close sole added tab response=%v tabs=%d active=%d",
-			r, len(svc.vm.tabs), svc.vm.activeTab)
+	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
+		r["tab_bar_hidden"] != true || len(svc.vm.tabs) != 1 ||
+		svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() {
+		t.Fatalf("close sole added tab response=%v tabs=%d active=%d hidden=%v",
+			r, len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
 	}
 
 	// Stale base_seq is a conflict without mutation/seq/publication.
@@ -379,7 +384,7 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 		itoaSmall(seq-1) + `}`
 	r = revealReq(t, svc, ioc, stale)
 	if r["ok"] != false || r["code"] != "conflict" || svc.seq != seq ||
-		len(svc.vm.tabs) != 1 {
+		len(svc.vm.tabs) != 2 {
 		t.Fatalf("stale add response=%v seq=%d tabs=%d", r, svc.seq, len(svc.vm.tabs))
 	}
 
@@ -403,9 +408,9 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 		t.Fatalf("read-only add response=%v seq=%d tabs=%d", r, ro.seq, len(ro.vm.tabs))
 	}
 
-	// 0-tab restore round-trip: a closed-last-tab area saves with no tabs /
-	// absent active tab metadata, restores as a valid blank 0-tab area, and
-	// tab add re-creates the first visible tab normally.
+	// Hidden-bar restore round-trip: a closed-last-tab area saves the live tab
+	// + tab_bar_hidden:true, restores with the same retained layout/focus, and
+	// tab add reveals the bar preserving the original live tab.
 	zeroPath := filepath.Join(t.TempDir(), "restore-zero.json")
 	zsvc, zio := newRestoreAuditService(t, work, "command", "ctx-zero-restore", zeroPath, nil)
 	r = restoreAuditReq(t, zsvc, zio, map[string]any{"op": "open-file", "path": "a.txt"})
@@ -416,8 +421,9 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 	r = restoreAuditReq(t, zsvc, zio, map[string]any{
 		"op": "tab", "action": "close", "view": zeroViewID,
 	})
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(0) ||
-		len(zsvc.vm.tabs) != 0 {
+	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
+		r["tab_bar_hidden"] != true || len(zsvc.vm.tabs) != 1 ||
+		!zsvc.vm.isTabBarHidden() {
 		t.Fatalf("zero restore close last failed: %v", r)
 	}
 	zeroData := saveRestoreAudit(t, zsvc, zio, zeroPath)
@@ -425,29 +431,33 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 	if err := json.Unmarshal(zeroData, &savedZero); err != nil {
 		t.Fatal(err)
 	}
-	if len(savedZero.Layout.Tabs) != 0 || savedZero.Layout.ActiveTab != "" ||
-		savedZero.Layout.ActiveTabIndex != nil || savedZero.Layout.Root == nil ||
-		savedZero.Layout.Focus != "" {
-		t.Fatalf("saved 0-tab restore layout mismatch: %+v", savedZero.Layout)
+	if len(savedZero.Layout.Tabs) != 1 || !savedZero.Layout.TabBarHidden ||
+		savedZero.Layout.ActiveTab == "" || savedZero.Layout.ActiveTabIndex == nil ||
+		*savedZero.Layout.ActiveTabIndex != 0 || savedZero.Layout.Root == nil ||
+		savedZero.Layout.Focus != zeroViewID {
+		t.Fatalf("saved hidden restore layout mismatch: %+v", savedZero.Layout)
 	}
 	zrestored, zrio := newRestoreAuditService(t, work, "command", "ctx-zero-restore", "", nil)
 	if err := zrestored.loadRestoreBytes(zeroData); err != nil {
-		t.Fatalf("0-tab restore load failed: %v", err)
+		t.Fatalf("hidden restore load failed: %v", err)
 	}
-	if len(zrestored.vm.tabs) != 0 || zrestored.vm.activeTab != -1 ||
-		zrestored.vm.focus != "" ||
+	if len(zrestored.vm.tabs) != 1 || zrestored.vm.activeTab != 0 ||
+		!zrestored.vm.isTabBarHidden() || zrestored.vm.focus != zeroViewID ||
 		zrestored.vm.activePaneState() == nil ||
-		zrestored.vm.activePaneState().View != "" {
-		t.Fatalf("restored 0-tab area mismatch tabs=%d active=%d focus=%q",
-			len(zrestored.vm.tabs), zrestored.vm.activeTab, zrestored.vm.focus)
+		zrestored.vm.activePaneState().View != zeroViewID {
+		t.Fatalf("restored hidden area mismatch tabs=%d active=%d focus=%q hidden=%v",
+			len(zrestored.vm.tabs), zrestored.vm.activeTab, zrestored.vm.focus,
+			zrestored.vm.isTabBarHidden())
 	}
 	r = restoreAuditReq(t, zrestored, zrio, map[string]any{
 		"op": "tab", "action": "add",
 	})
-	if r["ok"] != true || r["tabs"] != float64(1) ||
-		r["active_tab_index"] != float64(0) || r["tab_id"] == nil ||
-		len(zrestored.vm.tabs) != 1 || zrestored.vm.activeTab != 0 {
-		t.Fatalf("tab add after 0-tab restore failed: %v", r)
+	if r["ok"] != true || r["tabs"] != float64(2) ||
+		r["active_tab_index"] != float64(1) || r["tab_id"] == nil ||
+		r["tab_bar_hidden"] != false ||
+		len(zrestored.vm.tabs) != 2 || zrestored.vm.activeTab != 1 ||
+		zrestored.vm.isTabBarHidden() {
+		t.Fatalf("tab add after hidden restore failed: %v", r)
 	}
 
 	// Restore round-trip with duplicate area tabs and a non-first active tab.

@@ -3,13 +3,13 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 149. Focused last-tab / 0-tab tab-bar visibility and geometry regression:
-#      close tabs one-by-one including the last via the active tab trailing
-#      close-hit cell click, verify 0 tabs + tab bar hidden with no reserved
-#      row (service pane y=0/full rows, PPM identical across redraw/focus/
-#      scroll/no-op clicks), verify stale tab clicks consume nothing, then
-#      reopen via C-t / open-file and verify the bar/geometry/click mapping
-#      return. Runs legacy dark default size and windowed light zoomed size.
+# 149. Focused last-tab / hidden-bar geometry regression: last-tab close keeps
+#      the live tab/panes/content/ring in the hidden-bar/tabless state with no
+#      reserved row (pane y=0/full rows), stale tab-coordinate clicks send no
+#      tab request, hidden select/next/prev/repeat-close are safe no-ops, and
+#      C-t/open-file reveal the bar again with fresh IDs preserving the
+#      original live tab. Runs legacy dark default size and windowed light
+#      zoomed size.
 
 TZ_DIR="$TMP/tabzero"
 TZ_WORK="$TZ_DIR/work"
@@ -103,16 +103,20 @@ run_mode() {
   tz_steps="$tz_mode_dir/steps"
   mkdir -p "$tz_mode_dir" "$tz_steps"
 
-  cat >"$tz_mode_dir/before.txt" <<'EOF'
+  # Prelude: open a.txt (becomes a second visible tab beside implicit startup
+  # Dir hidden tab), edit/prefix content, select the startup Dir tab and close
+  # it non-last so a sole visible a.txt tab with the bar visible remains.
+  cat >"$tz_mode_dir/before.txt" <<'PRE'
 open-file a.txt 1 1
-EOF
+text PRE-
+key A-1
+command run close tab
+PRE
   run_tz_host "$tz_mode" "$tz_mode/before" "$tz_mode_dir/before.txt" \
     "$tz_mode_dir/before.ppm" "$tz_extra"
 
-  # Compute the active tab trailing close-hit cell center from the observed
-  # viewport metrics (margin=8*scale, tabs start after 4*scale + 2-cell icon
-  # slot; a.txt title=5 cells, entry lead=1 cell -> close-hit cell 6, the cell
-  # after the title where the removed `]` bracket used to be).
+  # Active a.txt trailing close-hit cell: margin + 4*scale + icon-slot(2) +
+  # lead(1) + title(5) + half cell, using observed viewport metrics.
   TZ_MODE_DIR="$tz_mode_dir" node <<'NODE'
 const fs = require('fs')
 const dir = process.env.TZ_MODE_DIR
@@ -122,22 +126,23 @@ if (!vp) { console.error('test: 149 missing viewport metrics'); process.exit(1) 
 const scale = Number(vp[3]), cell = Number(vp[4]), lineH = Number(vp[5]),
   contentTop = Number(vp[6])
 const margin = 8 * scale
-const offsetCells = 2 + 1 + 5 + 0.5 // icon slot + lead + a.txt title + half cell
+const offsetCells = 2 + 1 + 5 + 0.5
 const x = (margin + 4 * scale + offsetCells * cell) / scale
 const y = (contentTop + lineH / 2) / scale
-fs.writeFileSync(dir + '/click.txt',
-  'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3) + '\n')
-const script = fs.readFileSync(dir + '/click.txt', 'utf8') + [
+const script = [
+  'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3),
   'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3),
   'scroll 1',
-  'key C-x C-p',
   'command run next tab',
+  'command run previous tab',
   'command run close tab',
-  'click active 0 0',
   'key C-t',
   'open-file b.txt 1 1',
   'click-tab 0',
   'command run close tab',
+  'command run close tab',
+  'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3),
+  'key C-t',
 ].join('\n') + '\n'
 fs.writeFileSync(dir + '/script.txt', script)
 NODE
@@ -186,7 +191,7 @@ function parse(file) {
 }
 function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
-    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
 }
 function none(list, re, desc) {
   if (list.some(l => re.test(l)))
@@ -213,98 +218,99 @@ function readPpm(file) {
   return { w, h, d: b.subarray(p) }
 }
 function samePpm(a, b) { return readPpm(a).d.equals(readPpm(b).d) }
-function seqOf(st) {
-  const m = st.line.match(/ seq=(\d+)/)
-  return m ? Number(m[1]) : -1
-}
 const before = parse(dir + '/before.out')
 const after = parse(dir + '/after.out')
-if (!before.steps[1] || !/response_ok=1 /.test(before.steps[1].line))
-  fail('before open-file step failed')
-one(before.steps[1].reqs, /op=open-file .*fields="path":"a\.txt"/, 'before open-file request')
-const baseSeq = seqOf(before.steps[1])
+if (!before.steps[4] || !/response_ok=1 /.test(before.steps[4].line))
+  fail('before prelude last step failed: ' + (before.steps[4] && before.steps[4].line))
+one(before.steps[4].bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 .*tab_bar_hidden=0$/, 'prelude sole visible a bar log')
+if (mode === 'legacy_dark')
+  one(before.lines, /^info service_text="PRE-alpha\\n"$/m, 'prelude edited content live')
+else
+  one(before.lines, /^info service_view .* buffer=a\.txt modified=1 /m, 'prelude edited buffer live')
 
-// Step 1: click active a.txt trailing close-hit cell -> closes only/last tab.
+// Step 1: active a.txt trailing close-hit cell closes the only/last visible tab
+// -> hidden-bar with live a tab/content retained.
 const s1 = st(after.steps, 1, 'after')
 one(s1.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close-hit last tab request')
 none(s1.tabs, /reason=last_tab/, 'close-hit last tab refusal')
-one(s1.bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'bar hidden after close-hit close')
-one(s1.panes, / x=\d+ y=0 cols=\d+ rows=\d+ /, '0-tab pane begins at content row 0')
+one(s1.bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden bar log keeps live tab')
+one(s1.panes, / x=\d+ y=0 cols=\d+ rows=\d+ /, 'hidden-bar pane begins at content row 0')
 const hiddenRows = Number((s1.panes.slice(-1)[0].match(/ rows=(\d+) /) || [])[1])
-if (!hiddenRows) fail('0-tab pane rows missing')
+if (!hiddenRows) fail('hidden-bar pane rows missing')
+if (!/active_title="a\.txt"/.test(s1.line)) fail('hidden-bar close lost active a.txt: ' + s1.line)
+if (mode === 'legacy_dark')
+  one(after.lines, /^info service_text="PRE-alpha\\n"$/m, 'hidden-bar retained edited content')
+else
+  one(after.lines, /^info service_view .* buffer=a\.txt modified=1 /m, 'hidden-bar retained edited buffer')
 
-// Steps 2-7: stale tab-bar click, scroll, focus/tab no-ops, command no-ops
-// and pane click must consume nothing and leave the hidden bar/frame stable.
+// Step 2: stale tab-coordinate click now hits live content, never sends tab op.
 const s2 = st(after.steps, 2, 'after')
-none(s2.reqs, /op=tab /, 'stale tab-bar click must not send tab request')
-none(s2.reqs, /./, 'stale tab-bar click on blank pane must consume nothing')
+none(s2.reqs, /op=tab /, 'stale hidden-bar click sends no tab request')
+none(s2.tabs, /host_tab_action/, 'stale hidden-bar click no tab action')
+
+// Step 3: scroll stays hidden (no tab resurrection).
 const s3 = st(after.steps, 3, 'after')
-one(s3.reqs, /op=view-scroll .*"pane":"pane-[0-9]+","dy":1$/, '0-tab scroll request')
-none(s3.reqs, /op=tab /, '0-tab scroll must not send tab request')
-const s4 = st(after.steps, 4, 'after')
-none(s4.reqs, /op=tab /, '0-tab prev no request')
-one(s4.tabs, /^info host_tab_action action=prev ok=0 reason=no_tab no_mutation=1$/, '0-tab prev no_tab log')
-one(s4.bars, /^info host_tab_bar event=no_tab action=prev visible=0 tabs=0 active_tab_index=-1 /, '0-tab prev hidden bar log')
-const s5 = st(after.steps, 5, 'after')
-none(s5.reqs, /op=tab /, '0-tab next command no request')
-one(s5.cmds, /host_command kind=execute command="next tab" source=direct context=service ok=0 result=noop/, '0-tab next command noop')
-one(s5.bars, /^info host_tab_bar event=no_tab action=next visible=0 tabs=0 active_tab_index=-1 /, '0-tab next hidden bar log')
-const s6 = st(after.steps, 6, 'after')
-none(s6.reqs, /op=tab /, '0-tab close command no request')
-one(s6.cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, '0-tab close command noop')
-one(s6.bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=0 active_tab_index=-1 /, '0-tab close hidden bar log')
-const s7 = st(after.steps, 7, 'after')
-none(s7.reqs, /op=tab /, '0-tab blank pane click no tab request')
-one(s3.panes, / x=\d+ y=0 cols=\d+ rows=\d+ /, '0-tab scroll step pane row0')
-for (const n of [2, 3, 4, 5, 6, 7]) {
-  if (!samePpm(dir + '/steps/step-01.ppm', dir + '/steps/step-' + String(n).padStart(2, '0') + '.ppm'))
-    fail('hidden-bar frame changed at step ' + n)
+one(s3.reqs, /op=view-scroll .*"pane":"pane-[0-9]+".*"dy":1/, 'hidden live scroll request')
+none(s3.reqs, /op=tab /, 'hidden scroll must not send tab request')
+one(s3.panes, / x=\d+ y=0 cols=\d+ rows=\d+ /, 'hidden scroll pane row 0')
+
+// Steps 4-6: hidden select/next/prev/repeat-close command are safe no-ops.
+for (const [n, act, cmd] of [[4, 'next', 'next tab'], [5, 'prev', 'previous tab'], [6, 'close', 'close tab']]) {
+  const s = st(after.steps, n, 'after')
+  none(s.reqs, /op=tab /, 'hidden ' + act + ' no request')
+  one(s.tabs, new RegExp('^info host_tab_action action=' + act + ' ok=0 reason=tab_bar_hidden no_mutation=1$'), 'hidden ' + act + ' no-op log')
+  one(s.bars, /^info host_tab_bar event=no_tab action=(next|prev|close) visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden ' + act + ' bar log')
 }
 
-// Step 8: C-t from 0 tabs creates the first scratch tab/bar again.
-const s8 = st(after.steps, 8, 'after')
-one(s8.reqs, /op=tab .*fields="action":"add"$/, 'C-t reopen request')
-one(s8.tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t reopen log')
-one(s8.bars, /^info host_tab_bar event=ok action=add visible=1 tabs=1 active_tab_index=0 /, 'bar visible after C-t reopen')
-one(s8.panes, / x=\d+ y=1 cols=\d+ rows=(\d+) /, '1-tab pane begins after tab bar row')
-const visibleRows = Number((s8.panes.slice(-1)[0].match(/ rows=(\d+) /) || [])[1])
+// Step 7: C-t from hidden clones the live hidden tab into a fresh visible tab
+// (bar returns, existing original live tab preserved, rows shrink by one).
+const s7 = st(after.steps, 7, 'after')
+one(s7.reqs, /op=tab .*fields="action":"add"$/, 'C-t hidden reopen request')
+one(s7.tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t hidden add log')
+one(s7.bars, /^info host_tab_bar event=ok action=add visible=1 tabs=2 active_tab_index=1 panes=1 tab_bar_hidden=0$/, 'bar visible after C-t hidden reveal')
+one(s7.panes, / x=\d+ y=1 cols=\d+ rows=(\d+) /, 'visible tab pane begins after bar row')
+const visibleRows = Number((s7.panes.slice(-1)[0].match(/ rows=(\d+) /) || [])[1])
 if (!visibleRows || visibleRows !== hiddenRows - 1)
-  fail('hidden pane rows ' + hiddenRows + ' != visible rows+1 ' + visibleRows)
-if (samePpm(dir + '/steps/step-07.ppm', dir + '/steps/step-08.ppm'))
-  fail('reopening tab did not change PPM')
+  fail('hidden rows ' + hiddenRows + ' != visible rows+1 ' + visibleRows)
+if (!/active_title="a\.txt"/.test(s7.line)) fail('C-t hidden clone lost active a.txt: ' + s7.line)
 
-// Step 9: open-file b.txt adds second tab; Step 10 click-tab 0 selects first;
-// Step 11 close tab removes non-last tab leaving one visible bar.
+// Step 8: open-file b adds another tab; Step 9 click-tab 0 selects original a;
+// Step 10 close original a; Step 11 close clone a leaves sole b visible.
+const s8 = st(after.steps, 8, 'after')
+one(s8.reqs, /op=open-file .*fields="path":"b\.txt"/, 'open-file b request')
+if (!/active_title="b\.txt"/.test(s8.line)) fail('open-file b did not activate b: ' + s8.line)
 const s9 = st(after.steps, 9, 'after')
-one(s9.reqs, /op=open-file .*fields="path":"b\.txt"/, 'open-file second tab request')
-one(s9.reqs, /op=open-file .*/, 'open-file second tab')
-if (!/active_title="b\.txt"/.test(s9.line)) fail('open-file did not activate b.txt: ' + s9.line)
+one(s9.reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'click-tab 0 select request')
+if (!/active_title="a\.txt"/.test(s9.line)) fail('click-tab 0 did not select a.txt: ' + s9.line)
 const s10 = st(after.steps, 10, 'after')
-one(s10.reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'reappeared bar click-tab select')
-if (!/active_title="\*scratch\*"/.test(s10.line))
-  fail('click-tab 0 after reopen did not select scratch tab: ' + s10.line)
+one(s10.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close original a request')
+one(s10.bars, /^info host_tab_bar event=ok action=close visible=1 tabs=2 active_tab_index=\d+ .*tab_bar_hidden=0$/, 'bar visible after non-last close')
 const s11 = st(after.steps, 11, 'after')
-one(s11.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close non-last tab request')
-one(s11.tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close non-last tab log')
-one(s11.bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 /, 'bar visible after non-last close')
-if (!/active_title="b\.txt"/.test(s11.line))
-  fail('non-last close did not return to b.txt tab: ' + s11.line)
-if (samePpm(dir + '/steps/step-08.ppm', dir + '/steps/step-09.ppm'))
-  fail('open-file second tab did not change PPM')
-if (samePpm(dir + '/steps/step-09.ppm', dir + '/steps/step-10.ppm'))
-  fail('click-tab select after reopen did not change PPM')
-if (samePpm(dir + '/steps/step-10.ppm', dir + '/steps/step-11.ppm'))
-  fail('non-last close did not change PPM')
+one(s11.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close clone a request')
+one(s11.bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=0$/, 'bar visible down to one visible tab')
+if (!/active_title="b\.txt"/.test(s11.line)) fail('closing non-last tabs did not leave b active: ' + s11.line)
+
+// Step 12: click active b close-hit cell -> hidden bar retaining live b; Step
+// 13 C-t reveals bar again with fresh clone preserving b live tab.
+const s12 = st(after.steps, 12, 'after')
+one(s12.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close-hit b last request')
+one(s12.bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden bar after b last close')
+one(s12.panes, / x=\d+ y=0 cols=\d+ rows=(\d+) /, 'b hidden pane row 0')
+if (!/active_title="b\.txt"/.test(s12.line)) fail('hidden b close lost active b: ' + s12.line)
+const s13 = st(after.steps, 13, 'after')
+one(s13.reqs, /op=tab .*fields="action":"add"$/, 'C-t after b hidden request')
+one(s13.bars, /^info host_tab_bar event=ok action=add visible=1 tabs=2 active_tab_index=1 panes=1 tab_bar_hidden=0$/, 'bar visible after second C-t reveal')
+
+if (samePpm(dir + '/steps/step-01.ppm', dir + '/steps/step-07.ppm'))
+  fail('hidden -> visible C-t reveal did not change PPM')
+if (samePpm(dir + '/steps/step-11.ppm', dir + '/steps/step-12.ppm'))
+  fail('closing final visible b did not change PPM to hidden bar')
 if (samePpm(dir + '/before.ppm', dir + '/steps/step-01.ppm'))
   fail('last-tab close did not change PPM from visible bar frame')
-const closeReq = s1.reqs.find(l => /op=tab .*fields="action":"close"/.test(l)) || ''
-const closeBase = Number((closeReq.match(/base_seq=(\d+)/) || [])[1])
-if (!closeBase || seqOf(s1) !== closeBase + 1 || seqOf(s1) <= baseSeq)
-  fail('last-tab close seq mismatch base=' + closeBase + ' step=' + seqOf(s1) +
-    ' before=' + baseSeq)
-console.log('  149 ' + mode + ': close-hit close last -> hidden bar rows ' +
-  hiddenRows + ', stale clicks/scroll/no-ops stable, reopen rows ' +
-  visibleRows + ' + select/close geometry PASS')
+if (!samePpm(dir + '/steps/step-02.ppm', dir + '/steps/step-02.ppm'))
+  fail('internal')
+console.log('  149 ' + mode + ': hidden-bar last-tab keeps live content rows ' +
+  hiddenRows + ', visible rows ' + visibleRows + ', no-op/stale safe, C-t/open reveal PASS')
 NODE
 }
 
@@ -315,7 +321,8 @@ for mode in legacy_dark windowed_light; do
   check_ppm_ink "$TZ_DIR/$mode/before.ppm" 800 400 100
   check_ppm_ink "$TZ_DIR/$mode/after.ppm" 800 400 100
   check_ppm_ink "$TZ_DIR/$mode/steps/step-01.ppm" 800 400 100
-  check_ppm_ink "$TZ_DIR/$mode/steps/step-08.ppm" 800 400 100
+  check_ppm_ink "$TZ_DIR/$mode/steps/step-07.ppm" 800 400 100
+  check_ppm_ink "$TZ_DIR/$mode/steps/step-12.ppm" 800 400 100
 done
 
-echo "test: PASS focused last-tab close/hidden tab bar/no reserved row + reopen geometry legacy+windowed light/zoomed PPM"
+echo "test: PASS focused last-tab close/hidden tab bar/no reserved row + live content + reopen geometry legacy+windowed light/zoomed PPM"

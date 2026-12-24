@@ -119,6 +119,51 @@ func jsonValToAny(v *JsonVal) any {
 // openFileInternal opens/switches an editable document in core, positions the
 // point at (line, col) (1-based) and places it in the layout. The caller owns
 // base_seq checks and seq increments.
+func openPathAbsKey(core *SliceCore, raw string) string {
+	if raw == "" || !pathAttemptOK(raw) {
+		return ""
+	}
+	clean := filepath.Clean(filepath.FromSlash(raw))
+	if !filepath.IsAbs(clean) {
+		base := ""
+		if core != nil {
+			base = core.WorkRoot
+		}
+		if base != "" && filepath.IsAbs(filepath.FromSlash(base)) {
+			clean = filepath.Join(filepath.FromSlash(base), clean)
+		} else if abs, err := filepath.Abs(clean); err == nil {
+			clean = abs
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		clean = resolved
+	}
+	return filepath.ToSlash(filepath.Clean(clean))
+}
+
+// openBufferLookupArg maps an absolute/resolved open path onto an already-open
+// buffer's canonical display name so reopening the same file (for example
+// open-file in the current hidden pane) switches/activates that buffer instead
+// of creating a duplicate view/buffer/tab.
+func (s *contextService) openBufferLookupArg(path string) string {
+	if s == nil || s.core == nil || path == "" {
+		return path
+	}
+	want := openPathAbsKey(s.core, path)
+	for _, b := range s.core.Buffers {
+		if b == nil {
+			continue
+		}
+		if b.Name == path {
+			return path
+		}
+		if want != "" && b.AbsPath != "" && openPathAbsKey(s.core, b.AbsPath) == want {
+			return b.Name
+		}
+	}
+	return path
+}
+
 func (s *contextService) openFileInternal(path, display string, line1, col1 int, openIn, orientation string, replace bool) (*serviceViewRec, string, string) {
 	if rootPath, relPath, ok := resolveCoreFilePath(s.core, path); ok {
 		if root, rerr := openConfinedRoot(rootPath); rerr == nil {
@@ -135,9 +180,10 @@ func (s *contextService) openFileInternal(path, display string, line1, col1 int,
 			}
 		}
 	}
+	lookupPath := s.openBufferLookupArg(path)
 	node := sxList()
 	sxAddAtom(node, "open")
-	sxAddString(node, path)
+	sxAddString(node, lookupPath)
 	ev, evErr := eventFromNode(node)
 	if evErr != "" {
 		return nil, "invalid_event", evErr
