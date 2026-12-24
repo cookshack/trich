@@ -1348,6 +1348,9 @@ typedef struct {
 #define HOST_ASSIST_VC_TARGET_CAP HOST_VC_PATH_CAP
 #define HOST_ASSIST_VC_FOCUS_CAP 256
 #define HOST_ASSIST_VC_DEFAULT_TIMEOUT_MS 5000
+#define HOST_ASSIST_FOOTER_MAX_LINES 4
+#define HOST_ASSIST_MAX_CELLS 32
+#define HOST_ASSIST_CELL_TARGET_CAP 1024
 
 enum {
   HOST_ASSIST_LINE_TEXT = 0,
@@ -1362,7 +1365,15 @@ enum {
   HOST_ASSIST_ACTION_MAN_SECTION,
   HOST_ASSIST_ACTION_PAGE,
   HOST_ASSIST_ACTION_VC_STATUS,
-  HOST_ASSIST_ACTION_VC_LOG
+  HOST_ASSIST_ACTION_VC_LOG,
+  HOST_ASSIST_ACTION_VC_BRANCH,
+  HOST_ASSIST_ACTION_OPEN_DIR
+};
+
+enum {
+  HOST_ASSIST_CELL_PLAIN = 0,
+  HOST_ASSIST_CELL_LINK,
+  HOST_ASSIST_CELL_ICON_BRANCH
 };
 
 typedef struct {
@@ -1373,9 +1384,24 @@ typedef struct {
   int action_index;
   int section;
   int row;
+  int primary_cell;
   char action_target[HOST_ASSIST_ACTION_TARGET_CAP];
   char action_ref[HOST_ASSIST_ACTION_REF_CAP];
 } HostAssistLine;
+
+/* One clickable footer link cell (VC icon/name/hash or Dir path segment).
+ * Target paths are internal-only and never logged verbatim. */
+typedef struct {
+  int line;
+  int col;
+  int cols;
+  int style;
+  int action_kind;
+  int target_len;
+  unsigned long long target_fp;
+  char scope[16];
+  char target[HOST_ASSIST_CELL_TARGET_CAP];
+} HostAssistCell;
 
 /* Keyed sidebar extra/section model (todo 027). Each section has one heading
  * (possibly empty for headingless extras), bounded rows, a current-row marker
@@ -1439,6 +1465,23 @@ typedef struct {
   int dir_footer_len;
   char dir_footer_scope[16];
   unsigned long long dir_footer_fp;
+  /* Pinned bottom footer geometry/model (todo 110): content lines scroll in
+   * the upper pane area; footer lines stay at the pane bottom as clickable
+   * link cells. */
+  int content_lines;
+  int footer_lines;
+  int footer_rows;
+  int footer_y;
+  int content_view_rows;
+  int footer_first_row;
+  int scroll_max;
+  int full_rows;
+  int footer_display[HOST_ASSIST_FOOTER_MAX_LINES];
+  int footer_display_n;
+  int dir_segments;
+  int dir_link_cells;
+  HostAssistCell cells[HOST_ASSIST_MAX_CELLS];
+  int n_cells;
   /* Cached async VC/Git info snapshot (todo 040): branch/head/dirty/state
    * come from the bounded 039 service vc read; never a synchronous git
    * subprocess and never logged verbatim (branch/paths stay rendered-only). */

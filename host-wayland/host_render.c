@@ -10349,6 +10349,12 @@ static uint64_t host_assist_geometry_hash(uint64_t ph, const Host *h) {
   ph = host_visual_hash_i64(ph, a->y0);
   ph = host_visual_hash_i64(ph, a->y1);
   ph = host_visual_hash_i64(ph, a->content_rows);
+  ph = host_visual_hash_i64(ph, a->content_lines);
+  ph = host_visual_hash_i64(ph, a->footer_lines);
+  ph = host_visual_hash_i64(ph, a->footer_rows);
+  ph = host_visual_hash_i64(ph, a->content_view_rows);
+  ph = host_visual_hash_i64(ph, a->footer_first_row);
+  ph = host_visual_hash_i64(ph, a->footer_y);
   return ph;
 }
 
@@ -11048,11 +11054,29 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         ag1 = n;
       for (ag = ag0; ag < ag1; ag++) {
         int py = ag * row_h;
-        int rr = (py - ay0) / row_h;
-        int idx = a->scroll_top + rr;
+        int rr;
+        int idx = -1;
+        int is_footer = 0;
         uint64_t arh = 1469598103934665603ULL;
 
+        if (a->footer_rows > 0 && py >= a->footer_y) {
+          int fr = (py - a->footer_y) / row_h;
+
+          rr = a->content_view_rows + fr;
+          if (fr >= 0 && fr < a->footer_rows && fr < a->footer_display_n)
+            idx = a->footer_display[fr];
+          is_footer = 1;
+        }
+        else {
+          rr = (py - ay0) / row_h;
+          if (rr >= 0 && rr < a->content_view_rows) {
+            idx = a->scroll_top + rr;
+            if (idx < 0 || idx >= a->content_lines)
+              idx = -1;
+          }
+        }
         arh = host_visual_hash_i64(arh, rr);
+        arh = host_visual_hash_i64(arh, is_footer);
         if (idx >= 0 && idx < a->n_lines) {
           const HostAssistLine *ln = &a->lines[idx];
 
@@ -11064,6 +11088,20 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           arh = host_visual_hash_i64(arh, ln->section);
           arh = host_visual_hash_i64(arh, ln->row);
           arh = host_visual_hash_str(arh, ln->text);
+          if (is_footer) {
+            for (i = 0; i < a->n_cells; i++) {
+              const HostAssistCell *c = &a->cells[i];
+
+              if (c->line != idx)
+                continue;
+              arh = host_visual_hash_i64(arh, c->col);
+              arh = host_visual_hash_i64(arh, c->cols);
+              arh = host_visual_hash_i64(arh, c->style);
+              arh = host_visual_hash_i64(arh, c->action_kind);
+              arh = host_visual_hash_i64(arh, c->target_len);
+              arh = host_visual_hash_i64(arh, (long long)c->target_fp);
+            }
+          }
         }
         else
           arh = host_visual_hash_i64(arh, 0);

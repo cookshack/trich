@@ -205,6 +205,7 @@ static HostAssistLine *assist_append_line(HostAssist *a, int kind,
   ln->kind = kind;
   ln->section = -1;
   ln->row = -1;
+  ln->primary_cell = -1;
   assist_fit_text(a, text, ln->text, sizeof(ln->text));
   a->n_lines++;
   return ln;
@@ -730,20 +731,195 @@ int host_assist_vc_result(Host *h, const ServiceVcResult *res,
   return 0;
 }
 
-/* ---------- bottom footer: cached VC context + headingless Dir line ---------- */
+/* ---------- pinned bottom footer: VC links + headingless Dir links ---------- */
+
+typedef struct {
+  int style;
+  int action_kind;
+  char text[HOST_ASSIST_LINE_CAP];
+  char target[HOST_ASSIST_CELL_TARGET_CAP];
+  char scope[16];
+} AssistFooterSeg;
+
+static void assist_footer_seg_plain(AssistFooterSeg *s, const char *text) {
+  memset(s, 0, sizeof(*s));
+  s->style = HOST_ASSIST_CELL_PLAIN;
+  s->action_kind = HOST_ASSIST_ACTION_NONE;
+  assist_clean_copy(text ? text : "", s->text, sizeof(s->text));
+}
+
+static void assist_footer_seg_link(AssistFooterSeg *s, int style,
+                                   const char *text, int action_kind,
+                                   const char *target, const char *scope) {
+  memset(s, 0, sizeof(*s));
+  s->style = style;
+  s->action_kind = action_kind;
+  assist_clean_copy(text ? text : "", s->text, sizeof(s->text));
+  assist_copy_bounded(target ? target : "", s->target, sizeof(s->target));
+  snprintf(s->scope, sizeof(s->scope), "%s", scope ? scope : "");
+}
+
+static int assist_footer_sec_begin(HostAssist *a, const char *key) {
+  AssistSec sec;
+  HostAssistSection *s;
+
+  s = assist_sec_begin(a, &sec, key, "", 0);
+  return s ? sec.sec : -1;
+}
+
+static void assist_footer_sec_end(HostAssist *a, int secidx, int first_line,
+                                  int rows) {
+  HostAssistSection *s;
+
+  if (!a || secidx < 0 || secidx >= a->n_key_sections)
+    return;
+  s = &a->sections[secidx];
+  s->n_rows = rows;
+  s->current = -1;
+  s->window_rows = 0;
+  s->shown = rows;
+  s->heading_line = -1;
+  s->first_row_line = rows > 0 ? first_line : -1;
+}
+
+static unsigned long long assist_footer_target_fp(const char *target) {
+  unsigned long long fp;
+
+  fp = assist_hash_str(1469598103934665603ULL, target ? target : "");
+  return fp ? fp : 1;
+}
+
+/* Append one bounded/UTF-8/column-fit footer line and record clickable link
+ * cells with their visible display-column ranges. maxcols matches the normal
+ * sidebar line budget (sidebar_cols - 1); truncation reserves 3 cols for ... */
+static int assist_footer_add_line(HostAssist *a, int sec, int row, int kind,
+                                  const AssistFooterSeg *segs, int nsegs,
+                                  int primary_seg) {
+  char built[HOST_ASSIST_LINE_CAP];
+  char tmp[HOST_ASSIST_LINE_CAP];
+  HostAssistLine *ln;
+  int line_idx;
+  int maxcols;
+  int total = 0;
+  int allow;
+  int truncate;
+  int col = 0;
+  int i;
+  int primary_cell = -1;
+  size_t used = 0;
+  int stop = 0;
+
+  if (!a || !segs || nsegs <= 0)
+    return -1;
+  maxcols = a->sidebar_cols > 0 ? a->sidebar_cols - 1
+                                 : HOST_ASSIST_LINE_CAP - 1;
+  if (maxcols < 1)
+    maxcols = 1;
+  for (i = 0; i < nsegs; i++) {
+    assist_clean_copy(segs[i].text, tmp, sizeof(tmp));
+    total += display_width_segment(tmp, strlen(tmp), NULL);
+  }
+  truncate = total > maxcols;
+  allow = truncate ? maxcols - 3 : maxcols;
+  if (allow < 1)
+    allow = 1;
+  line_idx = a->n_lines;
+  ln = assist_append_line(a, kind, "");
+  if (!ln)
+    return -1;
+  for (i = 0; i < nsegs && !stop; i++) {
+    const char *t = segs[i].text;
+    size_t len = strlen(t);
+    size_t p = 0;
+    int seg_start = col;
+
+    assist_clean_copy(t, tmp, sizeof(tmp));
+    t = tmp;
+    len = strlen(t);
+    while (p < len) {
+      size_t step = assist_utf8_step(t + p, len - p);
+      int w;
+
+      if (step < 1)
+        step = 1;
+      w = display_width_segment(t + p, step, NULL);
+      if (col + w > allow) {
+        stop = 1;
+        break;
+      }
+      if (used + step + 1 >= sizeof(built)) {
+        stop = 1;
+        break;
+      }
+      memcpy(built + used, t + p, step);
+      used += step;
+      col += w;
+      p += step;
+    }
+    if (col > seg_start && segs[i].action_kind != HOST_ASSIST_ACTION_NONE &&
+        a->n_cells < HOST_ASSIST_MAX_CELLS) {
+      HostAssistCell *c = &a->cells[a->n_cells];
+      int ci = a->n_cells++;
+
+      memset(c, 0, sizeof(*c));
+      c->line = line_idx;
+      c->col = seg_start;
+      c->cols = col - seg_start;
+      c->style = segs[i].style;
+      c->action_kind = segs[i].action_kind;
+      snprintf(c->target, sizeof(c->target), "%s", segs[i].target);
+      c->target_len = (int)strlen(c->target);
+      c->target_fp = c->target_len > 0
+                         ? assist_footer_target_fp(c->target) : 0;
+      snprintf(c->scope, sizeof(c->scope), "%s", segs[i].scope);
+      if (i == primary_seg)
+        primary_cell = ci;
+      if (segs[i].action_kind == HOST_ASSIST_ACTION_OPEN_DIR)
+        a->dir_link_cells++;
+    }
+  }
+  if (truncate && used + 3 < sizeof(built)) {
+    memcpy(built + used, "...", 3);
+    used += 3;
+  }
+  built[used] = '\0';
+  memset(ln, 0, sizeof(*ln));
+  ln->kind = kind;
+  ln->section = sec;
+  ln->row = row;
+  ln->primary_cell = primary_cell;
+  if (primary_cell >= 0) {
+    ln->action_kind = a->cells[primary_cell].action_kind;
+    a->n_actions++;
+  }
+  else {
+    ln->action_kind = HOST_ASSIST_ACTION_NONE;
+  }
+  snprintf(ln->text, sizeof(ln->text), "%s", built);
+  return line_idx;
+}
 
 static void assist_add_vc_footer(Host *h, HostAssist *a) {
-  AssistSec sec;
-  char branch[HOST_ASSIST_LINE_CAP];
-  char head[HOST_ASSIST_LINE_CAP];
+  AssistFooterSeg segs[HOST_ASSIST_FOOTER_MAX_LINES * 2];
+  char bname[HOST_ASSIST_LINE_CAP];
+  char hval[64];
+  char extra[64];
+  int secidx;
+  int first = -1;
+  int rows = 0;
   int has_head = 0;
+  int primary = -1;
 
   (void)h;
   if (!a)
     return;
   a->footer_reserve = 1; /* reserve the final flat line for the Dir footer */
-  branch[0] = '\0';
-  head[0] = '\0';
+  secidx = assist_footer_sec_begin(a, "vc");
+  if (secidx < 0)
+    return;
+  bname[0] = '\0';
+  hval[0] = '\0';
+  extra[0] = '\0';
   if (a->vc_loaded && a->vc_ok) {
     char b[HOST_ASSIST_VC_BRANCH_CAP + 1];
     char hh[HOST_ASSIST_VC_HEAD_CAP + 1];
@@ -752,82 +928,183 @@ static void assist_add_vc_footer(Host *h, HostAssist *a) {
     assist_clean_copy(a->vc_head, hh, sizeof(hh));
     if (a->vc_no_head) {
       if (b[0])
-        snprintf(branch, sizeof(branch), "Branch: %s (unborn)", b);
+        snprintf(bname, sizeof(bname), "%s (unborn)", b);
       else
-        snprintf(branch, sizeof(branch), "Branch: (unborn)");
-      snprintf(head, sizeof(head), "Head: (unborn)%s",
-               a->vc_dirty ? " dirty" : "");
+        snprintf(bname, sizeof(bname), "(unborn)");
+      snprintf(hval, sizeof(hval), "(unborn)");
+      if (a->vc_dirty)
+        snprintf(extra, sizeof(extra), " dirty");
     }
     else if (a->vc_detached) {
-      snprintf(branch, sizeof(branch), "Branch: (detached)");
-      snprintf(head, sizeof(head), "Head: %s %s", hh[0] ? hh : "-",
+      snprintf(bname, sizeof(bname), "(detached)");
+      snprintf(hval, sizeof(hval), "%s", hh[0] ? hh : "-");
+      snprintf(extra, sizeof(extra), " %s",
                a->vc_dirty ? "dirty" : "clean");
     }
     else {
-      snprintf(branch, sizeof(branch), "Branch: %s",
-               b[0] ? b : "(unknown)");
-      snprintf(head, sizeof(head), "Head: %s %s", hh[0] ? hh : "-",
+      snprintf(bname, sizeof(bname), "%s", b[0] ? b : "(unknown)");
+      snprintf(hval, sizeof(hval), "%s", hh[0] ? hh : "-");
+      snprintf(extra, sizeof(extra), " %s",
                a->vc_dirty ? "dirty" : "clean");
     }
     has_head = 1;
   }
-  else
-    snprintf(branch, sizeof(branch), "VC: -");
-  assist_sec_begin(a, &sec, "vc", "", 0);
   if (has_head) {
-    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, branch, 0,
-                   HOST_ASSIST_ACTION_VC_STATUS, 0, NULL, NULL);
-    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, head, 0,
-                   HOST_ASSIST_ACTION_VC_LOG, 0, NULL, NULL);
+    int n = 0;
+
+    /* Branch row: branch icon cell (Trich `vc branch` read-only mapping ->
+     * vc info) and branch name cell (`vc status`). */
+    assist_footer_seg_link(&segs[n], HOST_ASSIST_CELL_ICON_BRANCH, " ",
+                           HOST_ASSIST_ACTION_VC_BRANCH, "", "vc");
+    n++;
+    assist_footer_seg_plain(&segs[n], " ");
+    n++;
+    assist_footer_seg_link(&segs[n], HOST_ASSIST_CELL_LINK, bname,
+                           HOST_ASSIST_ACTION_VC_STATUS, "", "vc");
+    primary = n;
+    n++;
+    first = assist_footer_add_line(a, secidx, 0, HOST_ASSIST_LINE_TEXT,
+                                   segs, n, primary);
+    if (first >= 0)
+      rows++;
+    /* Head row: short hash link cell (`vc log`) + plain dirty/clean state. */
+    n = 0;
+    assist_footer_seg_plain(&segs[n], "Head: ");
+    n++;
+    assist_footer_seg_link(&segs[n], HOST_ASSIST_CELL_LINK, hval,
+                           HOST_ASSIST_ACTION_VC_LOG, "", "vc");
+    primary = n;
+    n++;
+    if (extra[0]) {
+      assist_footer_seg_plain(&segs[n], extra);
+      n++;
+    }
+    if (assist_footer_add_line(a, secidx, 1, HOST_ASSIST_LINE_TEXT,
+                               segs, n, primary) >= 0)
+      rows++;
   }
-  else
-    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, branch, 0,
-                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
-  assist_sec_end(&sec);
+  else {
+    assist_footer_seg_plain(&segs[0], "VC: -");
+    first = assist_footer_add_line(a, secidx, 0, HOST_ASSIST_LINE_TEXT,
+                                   segs, 1, -1);
+    if (first >= 0)
+      rows++;
+  }
+  assist_footer_sec_end(a, secidx, first, rows);
 }
 
 static void assist_add_dir_footer(HostAssist *a, const char *rawdir,
                                   const char *scope) {
-  AssistSec sec;
-  char dline[HOST_ASSIST_LINE_CAP];
-  char dir[1024];
+  AssistFooterSeg segs[HOST_ASSIST_MAX_CELLS + 4];
+  char dir[HOST_ASSIST_CELL_TARGET_CAP];
+  char disp[HOST_ASSIST_CELL_TARGET_CAP];
+  char target[HOST_ASSIST_CELL_TARGET_CAP];
+  char comp[HOST_ASSIST_LINE_CAP];
+  const char *home = getenv("HOME");
+  size_t hl = 0;
+  int home_mode = 0;
   int secidx;
-  int idx = -1;
-  int i;
+  int n = 0;
+  int comps = 0;
+  int primary = -1;
+  size_t pos = 0;
+  int line_idx;
+  const char *sco = scope && scope[0] ? scope : "dir";
 
   if (!a)
     return;
   a->footer_reserve = 0;
   assist_clean_copy(rawdir && rawdir[0] ? rawdir : ".", dir, sizeof(dir));
-  snprintf(dline, sizeof(dline), "Dir: %.180s", dir[0] ? dir : ".");
+  if (!dir[0])
+    snprintf(dir, sizeof(dir), ".");
+  disp[0] = '\0';
+  if (home && home[0] == '/') {
+    hl = strlen(home);
+    while (hl > 1 && home[hl - 1] == '/')
+      hl--;
+    if (strlen(dir) == hl && strncmp(dir, home, hl) == 0) {
+      home_mode = 1;
+      snprintf(disp, sizeof(disp), "~");
+    }
+    else if (strncmp(dir, home, hl) == 0 && dir[hl] == '/') {
+      home_mode = 1;
+      snprintf(disp, sizeof(disp), "~%s", dir + hl);
+    }
+  }
+  if (!disp[0])
+    snprintf(disp, sizeof(disp), "%s", dir);
   a->dir_footer_valid = 0;
   a->dir_footer_line = -1;
   a->dir_footer_path_len = 0;
   a->dir_footer_len = 0;
   a->dir_footer_fp = 0;
   a->dir_footer_scope[0] = '\0';
-  assist_sec_begin(a, &sec, "dir", "", 0);
-  secidx = sec.sec;
+  a->dir_segments = 0;
+  a->dir_link_cells = 0;
+  secidx = assist_footer_sec_begin(a, "dir");
   if (secidx < 0)
     return;
-  assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, dline, 0,
-                 HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
-  assist_sec_end(&sec);
-  for (i = a->n_lines - 1; i >= 0; i--) {
-    if (a->lines[i].section == secidx) {
-      idx = i;
-      break;
+  assist_footer_seg_plain(&segs[n++], "Dir: ");
+  target[0] = '\0';
+  while (disp[pos] && n < HOST_ASSIST_MAX_CELLS + 3) {
+    if (disp[pos] == '/') {
+      size_t start = pos;
+      size_t len;
+
+      while (disp[pos] == '/')
+        pos++;
+      len = pos - start;
+      if (len > HOST_ASSIST_LINE_CAP - 1)
+        len = HOST_ASSIST_LINE_CAP - 1;
+      snprintf(comp, sizeof(comp), "%.*s", (int)len, disp + start);
+      assist_footer_seg_plain(&segs[n++], comp);
+    }
+    else {
+      size_t start = pos;
+      size_t len;
+      int is_tilde;
+
+      while (disp[pos] && disp[pos] != '/')
+        pos++;
+      len = pos - start;
+      snprintf(comp, sizeof(comp), "%.*s", (int)len, disp + start);
+      comps++;
+      is_tilde = home_mode && comps == 1 && start == 0 &&
+                 strcmp(comp, "~") == 0;
+      if (is_tilde) {
+        snprintf(target, sizeof(target), "%.*s", (int)hl, home);
+      }
+      else if (comps == 1) {
+        if (disp[0] == '/')
+          snprintf(target, sizeof(target), "/%s", comp);
+        else
+          snprintf(target, sizeof(target), "%s", comp);
+      }
+      else {
+        size_t used = strlen(target);
+        if (used > 0 && target[used - 1] == '/')
+          snprintf(target + used, sizeof(target) - used, "%s", comp);
+        else
+          snprintf(target + used, sizeof(target) - used, "/%s", comp);
+      }
+      assist_footer_seg_link(&segs[n], HOST_ASSIST_CELL_LINK, comp,
+                             HOST_ASSIST_ACTION_OPEN_DIR, target, sco);
+      primary = n;
+      n++;
     }
   }
-  if (idx >= 0) {
+  a->dir_segments = comps;
+  line_idx = assist_footer_add_line(a, secidx, 0, HOST_ASSIST_LINE_TEXT,
+                                    segs, n, primary);
+  assist_footer_sec_end(a, secidx, line_idx, line_idx >= 0 ? 1 : 0);
+  if (line_idx >= 0) {
     a->dir_footer_valid = 1;
-    a->dir_footer_line = idx;
+    a->dir_footer_line = line_idx;
     a->dir_footer_path_len = (int)strlen(dir);
-    a->dir_footer_len = (int)strlen(a->lines[idx].text);
-    snprintf(a->dir_footer_scope, sizeof(a->dir_footer_scope), "%s",
-             scope && scope[0] ? scope : "dir");
+    a->dir_footer_len = (int)strlen(a->lines[line_idx].text);
+    snprintf(a->dir_footer_scope, sizeof(a->dir_footer_scope), "%s", sco);
     a->dir_footer_fp =
-        assist_hash_str(1469598103934665603ULL, a->lines[idx].text);
+        assist_hash_str(1469598103934665603ULL, a->lines[line_idx].text);
     if (!a->dir_footer_fp)
       a->dir_footer_fp = 1;
   }
@@ -835,8 +1112,12 @@ static void assist_add_dir_footer(HostAssist *a, const char *rawdir,
 
 static void assist_add_footers(Host *h, HostAssist *a, const char *rawdir,
                                const char *scope) {
+  if (!a)
+    return;
+  a->content_lines = a->n_lines;
   assist_add_vc_footer(h, a);
   assist_add_dir_footer(a, rawdir, scope);
+  a->footer_lines = a->n_lines - a->content_lines;
 }
 
 /* ---------- content signature (cheap cache key; no content logging) ---------- */
@@ -1046,6 +1327,9 @@ static uint64_t assist_content_signature(Host *h) {
   }
   if (a) {
     sig = assist_hash_i64(sig, a->enabled);
+    sig = assist_hash_i64(sig, a->visible);
+    sig = assist_hash_i64(sig, a->sidebar_cols);
+    sig = assist_hash_i64(sig, a->content_rows);
     sig = assist_hash_i64(sig, a->vc_loaded);
     sig = assist_hash_i64(sig, a->vc_ok);
     sig = assist_hash_i64(sig, a->vc_dirty);
@@ -1966,6 +2250,18 @@ static void host_assist_build_content(Host *h) {
   a->dir_footer_len = 0;
   a->dir_footer_scope[0] = '\0';
   a->dir_footer_fp = 0;
+  a->content_lines = 0;
+  a->footer_lines = 0;
+  a->footer_rows = 0;
+  a->footer_y = 0;
+  a->content_view_rows = 0;
+  a->footer_first_row = 0;
+  a->scroll_max = 0;
+  a->full_rows = 0;
+  a->footer_display_n = 0;
+  a->dir_segments = 0;
+  a->dir_link_cells = 0;
+  a->n_cells = 0;
   a->current_text[0] = '\0';
   a->surface[0] = '\0';
   a->mode_key[0] = '\0';
@@ -2104,7 +2400,20 @@ finish:
     ch = assist_hash_i64(ch, a->lines[i].action_index);
     ch = assist_hash_i64(ch, a->lines[i].section);
     ch = assist_hash_i64(ch, a->lines[i].row);
+    ch = assist_hash_i64(ch, a->lines[i].primary_cell);
     ch = assist_hash_str(ch, a->lines[i].text);
+  }
+  for (i = 0; i < a->n_cells; i++) {
+    const HostAssistCell *c = &a->cells[i];
+
+    ch = assist_hash_i64(ch, c->line);
+    ch = assist_hash_i64(ch, c->col);
+    ch = assist_hash_i64(ch, c->cols);
+    ch = assist_hash_i64(ch, c->style);
+    ch = assist_hash_i64(ch, c->action_kind);
+    ch = assist_hash_i64(ch, c->target_len);
+    ch = assist_hash_i64(ch, (long long)c->target_fp);
+    ch = assist_hash_str(ch, c->scope);
   }
   for (i = 0; i < a->n_key_sections; i++) {
     const HostAssistSection *s = &a->sections[i];
@@ -2228,8 +2537,17 @@ void host_assist_log(Host *h, const char *source, const char *event,
   sig = assist_hash_i64(sig, a->y0);
   sig = assist_hash_i64(sig, a->y1);
   sig = assist_hash_i64(sig, a->content_rows);
+  sig = assist_hash_i64(sig, a->content_view_rows);
+  sig = assist_hash_i64(sig, a->footer_lines);
+  sig = assist_hash_i64(sig, a->footer_rows);
+  sig = assist_hash_i64(sig, a->footer_y);
+  sig = assist_hash_i64(sig, a->scroll_max);
   sig = assist_hash_i64(sig, a->scroll_top);
   sig = assist_hash_i64(sig, a->n_lines);
+  sig = assist_hash_i64(sig, a->content_lines);
+  sig = assist_hash_i64(sig, a->n_cells);
+  sig = assist_hash_i64(sig, a->dir_segments);
+  sig = assist_hash_i64(sig, a->dir_link_cells);
   sig = assist_hash_i64(sig, a->n_sections);
   sig = assist_hash_i64(sig, a->n_key_sections);
   sig = assist_hash_i64(sig, a->n_actions);
@@ -2282,9 +2600,12 @@ void host_assist_log(Host *h, const char *source, const char *event,
   printf("info host_assist source=%s event=%s surface=%s pane=%s view=\"%s\" "
          "mode=%s visible=%d enabled=%d narrow=%d width=%d requested_width=%d "
          "sidebar_cols=%d frame_cols=%d main_cols=%d x0=%d x1=%d y0=%d "
-         "y1=%d rows=%d total=%d sections=%d scroll=%d hash=%llx scale=%d "
-         "theme=%s text=\"%s\" actions=%d current=\"%s\" dir_counts=%d "
-         "dir_files=%d dir_dirs=%d dir_links=%d dir_footer=%d "
+         "y1=%d rows=%d total=%d content_total=%d content_rows=%d "
+         "scroll_max=%d footer_lines=%d footer_rows=%d footer_first_row=%d "
+         "footer_y=%d footer_first_line=%d footer_cells=%d footer_links=%d "
+         "footer_dir_segments=%d footer_dir_links=%d sections=%d scroll=%d "
+         "hash=%llx scale=%d theme=%s text=\"%s\" actions=%d current=\"%s\" "
+         "dir_counts=%d dir_files=%d dir_dirs=%d dir_links=%d dir_footer=%d "
          "dir_footer_line=%d dir_footer_scope=%s dir_path_len=%d "
          "dir_footer_len=%d dir_footer_fp=%llx vc_loaded=%d vc_state=%s "
          "vc_branch_len=%d vc_head_len=%d vc_dirty=%d vc_detached=%d "
@@ -2295,7 +2616,11 @@ void host_assist_log(Host *h, const char *source, const char *event,
          a->narrow, a->visible ? a->sidebar_cols : a->width,
          a->width, a->sidebar_cols, a->frame_cols, a->main_cols,
          a->sep_x0, a->body_x1, a->y0, a->y1, a->content_rows,
-         a->n_lines, a->n_sections, a->scroll_top,
+         a->content_lines, a->content_lines, a->content_view_rows,
+         a->scroll_max, a->footer_lines, a->footer_rows, a->footer_first_row,
+         a->footer_y, a->content_lines, a->n_cells,
+         a->n_cells, a->dir_segments, a->dir_link_cells,
+         a->n_sections, a->scroll_top,
          (unsigned long long)a->content_hash, h->scale,
          host_theme_name(h), safe, a->n_actions, cur, a->dir_counts_valid,
          a->dir_files, a->dir_dirs, a->dir_links, a->dir_footer_valid,
@@ -2312,11 +2637,81 @@ void host_assist_log(Host *h, const char *source, const char *event,
 
 /* ---------- prepare / draw ---------- */
 
+static void assist_update_geometry(Host *h) {
+  HostAssist *a;
+  int rows = 1;
+  int line_h;
+  int i;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  if (h->line_h > 0 && a->y1 > a->y0) {
+    rows = (a->y1 - a->y0) / h->line_h;
+    if (rows < 1)
+      rows = 1;
+  }
+  a->content_rows = rows;
+  a->full_rows = rows;
+  if (a->footer_lines < 0)
+    a->footer_lines = 0;
+  if (a->footer_lines > HOST_ASSIST_FOOTER_MAX_LINES)
+    a->footer_lines = HOST_ASSIST_FOOTER_MAX_LINES;
+  if (a->footer_lines > 0) {
+    int max_footer = rows > 1 ? rows - 1 : 1;
+
+    if (max_footer > a->footer_lines)
+      max_footer = a->footer_lines;
+    if (max_footer > HOST_ASSIST_FOOTER_MAX_LINES)
+      max_footer = HOST_ASSIST_FOOTER_MAX_LINES;
+    if (max_footer < 0)
+      max_footer = 0;
+    a->footer_rows = max_footer;
+  }
+  else
+    a->footer_rows = 0;
+  a->content_view_rows = rows - a->footer_rows;
+  if (a->content_view_rows < 0)
+    a->content_view_rows = 0;
+  a->footer_first_row = a->content_view_rows;
+  a->footer_y = a->y1 - a->footer_rows * line_h;
+  if (a->footer_y < a->y0)
+    a->footer_y = a->y0;
+  if (a->footer_y > a->y1)
+    a->footer_y = a->y1;
+  a->footer_display_n = 0;
+  if (a->footer_rows > 0 && a->footer_lines > 0) {
+    if (a->footer_rows >= a->footer_lines) {
+      for (i = 0; i < a->footer_lines &&
+                  a->footer_display_n < HOST_ASSIST_FOOTER_MAX_LINES; i++)
+        a->footer_display[a->footer_display_n++] = a->content_lines + i;
+    }
+    else {
+      /* Tiny/clamped pane: always keep the Dir line at the bottom and fit
+       * leading VC lines above it as space allows. */
+      int slots = a->footer_rows - 1;
+
+      for (i = 0; i < slots && i < a->footer_lines - 1 &&
+                  a->footer_display_n < HOST_ASSIST_FOOTER_MAX_LINES - 1;
+           i++)
+        a->footer_display[a->footer_display_n++] = a->content_lines + i;
+      if (a->footer_display_n < HOST_ASSIST_FOOTER_MAX_LINES)
+        a->footer_display[a->footer_display_n++] =
+            a->content_lines + a->footer_lines - 1;
+    }
+  }
+  a->scroll_max = a->content_lines > a->content_view_rows
+                      ? a->content_lines - a->content_view_rows : 0;
+  if (a->scroll_top > a->scroll_max)
+    a->scroll_top = a->scroll_max;
+  if (a->scroll_top < 0)
+    a->scroll_top = 0;
+}
+
 void host_assist_prepare(Host *h) {
   HostAssist *a;
   uint64_t sig;
-  int rows;
-  int max_scroll;
 
   if (!h)
     return;
@@ -2328,27 +2723,146 @@ void host_assist_prepare(Host *h) {
     a->built_valid = 1;
     host_assist_build_content(h);
   }
-  rows = a->content_rows > 0 ? a->content_rows : 1;
-  if (h->line_h > 0 && a->y1 > a->y0) {
-    rows = (a->y1 - a->y0) / h->line_h;
-    if (rows < 1)
-      rows = 1;
-    a->content_rows = rows;
-  }
-  max_scroll = a->n_lines > rows ? a->n_lines - rows : 0;
-  if (a->scroll_top > max_scroll)
-    a->scroll_top = max_scroll;
-  if (a->scroll_top < 0)
-    a->scroll_top = 0;
+  assist_update_geometry(h);
   if (a->frame_cols > 0)
     host_assist_log(h, "state", "frame", 0);
+}
+
+static size_t assist_byte_at_col(const char *text, int target_col,
+                                 int *got_col) {
+  size_t len = text ? strlen(text) : 0;
+  size_t i = 0;
+  int col = 0;
+
+  while (i < len && col < target_col) {
+    size_t step = assist_utf8_step(text + i, len - i);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = display_width_segment(text + i, step, NULL);
+    if (col + w > target_col)
+      break;
+    col += w;
+    i += step;
+  }
+  if (got_col)
+    *got_col = col;
+  return i;
+}
+
+static void assist_draw_branch_icon(Host *h, ShmBuffer *b,
+                                    const HostPalette *pal, int x0, int x1,
+                                    int row_y) {
+  int s = h->scale > 0 ? h->scale : 1;
+  int t = s > 0 ? s : 1;
+  int w = x1 - x0;
+  int left;
+  int right;
+  int top = row_y + (h->line_h > 0 ? h->line_h / 4 : 2);
+  int bot = row_y + (h->line_h > 0 ? (3 * h->line_h) / 4 : 6);
+  int mid = row_y + (h->line_h > 0 ? h->line_h / 2 : 4);
+
+  if (w < 3 || bot <= top)
+    return;
+  left = x0 + w / 3;
+  right = x0 + (2 * w) / 3;
+  if (left + t > x1)
+    left = x1 - t;
+  if (right + t > x1)
+    right = x1 - t;
+  if (left < x0)
+    left = x0;
+  if (right < x0)
+    right = x0;
+  buf_fill_color(b, left, top, left + t, bot, pal->dir_link);
+  buf_fill_color(b, left - w / 6, top, left + t, top + t, pal->dir_link);
+  buf_fill_color(b, left - w / 6, bot - t, left + t, bot, pal->dir_link);
+  buf_fill_color(b, left, mid - t / 2, right + t, mid + (t - t / 2),
+                 pal->dir_link);
+  buf_fill_color(b, right, top, right + t, mid + (t - t / 2),
+                 pal->dir_link);
+}
+
+static void assist_draw_footer_line(Host *h, ShmBuffer *b, HostAssist *a,
+                                    int idx, int row_y,
+                                    const HostPalette *pal) {
+  const HostAssistLine *ln = &a->lines[idx];
+  int baseline = row_y + h->ascent_px;
+  HostColor base = pal->text_primary;
+  int bold = 0;
+  size_t len = strlen(ln->text);
+  size_t prev_byte = 0;
+  int prev_col = 0;
+  int i;
+
+  if (ln->kind == HOST_ASSIST_LINE_HEADER ||
+      ln->kind == HOST_ASSIST_LINE_SECTION) {
+    base = pal->text_emph;
+    bold = 1;
+  }
+  else if (ln->kind == HOST_ASSIST_LINE_DIM)
+    base = pal->text_dim;
+  else if (ln->current) {
+    base = pal->text_emph;
+    bold = 1;
+  }
+  for (i = 0; i < a->n_cells; i++) {
+    const HostAssistCell *c = &a->cells[i];
+    size_t startb;
+    size_t endb;
+    int start_col = 0;
+    int end_col = 0;
+
+    if (c->line != idx || c->action_kind == HOST_ASSIST_ACTION_NONE)
+      continue;
+    if (c->col < prev_col)
+      continue;
+    startb = assist_byte_at_col(ln->text, c->col, &start_col);
+    endb = assist_byte_at_col(ln->text, c->col + c->cols, &end_col);
+    if (startb < prev_byte)
+      startb = prev_byte;
+    if (endb <= startb)
+      continue;
+    if (startb > prev_byte) {
+      double pen_x = (double)a->body_x0 +
+                     (double)prev_col * h->cell_w;
+
+      draw_text_run(h, b, ln->text + prev_byte, startb - prev_byte, pen_x,
+                    (double)baseline, a->body_x0, row_y, a->body_x1,
+                    row_y + h->line_h, base, bold);
+    }
+    if (c->style == HOST_ASSIST_CELL_ICON_BRANCH) {
+      int ix0 = a->body_x0 + (int)llround((double)start_col * h->cell_w);
+      int ix1 = a->body_x0 + (int)llround((double)end_col * h->cell_w);
+
+      assist_draw_branch_icon(h, b, pal, ix0, ix1, row_y);
+    }
+    else {
+      double pen_x = (double)a->body_x0 +
+                     (double)start_col * h->cell_w;
+
+      draw_text_run(h, b, ln->text + startb, endb - startb, pen_x,
+                    (double)baseline, a->body_x0, row_y, a->body_x1,
+                    row_y + h->line_h, pal->dir_link, 1);
+    }
+    prev_byte = endb;
+    prev_col = end_col;
+  }
+  if (prev_byte < len) {
+    double pen_x = (double)a->body_x0 + (double)prev_col * h->cell_w;
+
+    draw_text_run(h, b, ln->text + prev_byte, len - prev_byte, pen_x,
+                  (double)baseline, a->body_x0, row_y, a->body_x1,
+                  row_y + h->line_h, base, bold);
+  }
 }
 
 void host_assist_draw(Host *h, ShmBuffer *b) {
   const HostPalette *pal;
   HostAssist *a;
   int s;
-  int y0, y1, rows, r, visible_rows;
+  int y0, y1, r;
 
   if (!h || !b)
     return;
@@ -2364,11 +2878,7 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
   buf_fill_color(b, a->sep_x0, y0, b->w, y1, pal->gutter_bg);
   if (a->sep_x1 > a->sep_x0)
     buf_fill_color(b, a->sep_x0, y0, a->sep_x1, y1, pal->pane_divider);
-  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
-  if (rows < 1)
-    rows = 1;
-  visible_rows = rows;
-  for (r = 0; r < visible_rows; r++) {
+  for (r = 0; r < a->content_view_rows; r++) {
     int idx = a->scroll_top + r;
     const HostAssistLine *ln;
     int row_y;
@@ -2376,7 +2886,7 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
     HostColor color;
     int bold;
 
-    if (idx >= a->n_lines)
+    if (idx < 0 || idx >= a->content_lines || idx >= a->n_lines)
       break;
     ln = &a->lines[idx];
     row_y = y0 + r * h->line_h;
@@ -2405,12 +2915,31 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
                   (double)baseline, a->body_x0, row_y,
                   a->body_x1, row_y + h->line_h, color, bold);
   }
-  if (a->n_lines > visible_rows) {
+  if (a->footer_rows > 0) {
+    int border_y = a->footer_y < y0 ? y0 : a->footer_y;
+
+    if (border_y < y1)
+      buf_fill_color(b, a->body_x0, border_y, a->body_x1,
+                     border_y + s < y1 ? border_y + s : y1,
+                     pal->pane_divider);
+    for (r = 0; r < a->footer_rows && r < a->footer_display_n; r++) {
+      int idx = a->footer_display[r];
+      int row_y = a->footer_y + r * h->line_h;
+
+      if (idx < 0 || idx >= a->n_lines)
+        continue;
+      if (row_y + h->line_h > y1)
+        break;
+      assist_draw_footer_line(h, b, a, idx, row_y, pal);
+    }
+  }
+  if (a->content_lines > a->content_view_rows &&
+      a->content_view_rows > 0 && a->scroll_max > 0) {
     int tx0 = b->w - 4 * s;
     int tx1 = b->w - 2 * s;
-    int max_scroll = a->n_lines - visible_rows;
-    int track_len = y1 - y0;
-    int thumb_len = track_len * visible_rows / a->n_lines;
+    int track_y1 = a->footer_rows > 0 ? a->footer_y : y1;
+    int track_len = track_y1 - y0;
+    int thumb_len = track_len * a->content_view_rows / a->content_lines;
     int thumb_y;
 
     if (tx0 < a->sep_x1)
@@ -2421,8 +2950,8 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
       if (thumb_len > track_len)
         thumb_len = track_len;
       thumb_y = y0 + (int)((long long)(track_len - thumb_len) *
-                           a->scroll_top / max_scroll);
-      buf_fill_color(b, tx0, y0, tx1, y1, pal->pane_divider);
+                           a->scroll_top / a->scroll_max);
+      buf_fill_color(b, tx0, y0, tx1, track_y1, pal->pane_divider);
       buf_fill_color(b, tx0, thumb_y, tx1, thumb_y + thumb_len,
                      pal->text_dim);
     }
@@ -2443,8 +2972,23 @@ static const char *assist_action_kind_name(int kind) {
     return "vc-status";
   case HOST_ASSIST_ACTION_VC_LOG:
     return "vc-log";
+  case HOST_ASSIST_ACTION_VC_BRANCH:
+    return "vc-branch";
+  case HOST_ASSIST_ACTION_OPEN_DIR:
+    return "open-dir";
   default:
     return "none";
+  }
+}
+
+static const char *assist_cell_style_name(int style) {
+  switch (style) {
+  case HOST_ASSIST_CELL_LINK:
+    return "link";
+  case HOST_ASSIST_CELL_ICON_BRANCH:
+    return "branch-icon";
+  default:
+    return "plain";
   }
 }
 
@@ -2498,6 +3042,182 @@ static void assist_reveal_line(Host *h, int line) {
   update_scroll(h);
 }
 
+static void assist_log_footer_action(Host *h, const char *source,
+                                     const char *event, int kind,
+                                     const char *section, int row, int cell,
+                                     int col, int target_len,
+                                     unsigned long long target_fp,
+                                     const char *scope, const char *result,
+                                     int ok, int no_mutation,
+                                     const char *code) {
+  char sbuf[48], scbuf[24], rbuf[48], cbuf[64];
+
+  (void)h;
+  log_escape_text(section && section[0] ? section : "-", sbuf, sizeof(sbuf));
+  log_escape_text(scope && scope[0] ? scope : "-", scbuf, sizeof(scbuf));
+  log_escape_text(result ? result : "", rbuf, sizeof(rbuf));
+  log_escape_text_limit(code ? code : "", cbuf, sizeof(cbuf), 48);
+  printf("info host_assist_footer event=%s source=%s kind=%s section=%s "
+         "row=%d cell=%d col=%d target_len=%d target_fp=%llx scope=%s "
+         "result=%s ok=%d no_mutation=%d code=%s\n",
+         event ? event : "click", source ? source : "pointer",
+         assist_action_kind_name(kind), sbuf, row, cell, col, target_len,
+         target_fp, scbuf, rbuf, ok ? 1 : 0, no_mutation ? 1 : 0, cbuf);
+  fflush(stdout);
+}
+
+static int assist_line_cell_ordinal(const HostAssist *a, int line_idx,
+                                    int ordinal) {
+  int i;
+  int n = 0;
+
+  if (!a || line_idx < 0 || ordinal < 0)
+    return -1;
+  for (i = 0; i < a->n_cells; i++) {
+    if (a->cells[i].line != line_idx)
+      continue;
+    if (n == ordinal)
+      return i;
+    n++;
+  }
+  return -1;
+}
+
+static int assist_footer_cell_at(const Host *h, const HostAssist *a,
+                                 int line_idx, int bx) {
+  int i;
+
+  if (!h || !a || line_idx < 0 || h->cell_w <= 0.0)
+    return -1;
+  for (i = 0; i < a->n_cells; i++) {
+    const HostAssistCell *c = &a->cells[i];
+    int x0;
+    int x1;
+
+    if (c->line != line_idx || c->action_kind == HOST_ASSIST_ACTION_NONE)
+      continue;
+    x0 = a->body_x0 + (int)llround((double)c->col * h->cell_w);
+    x1 = a->body_x0 +
+         (int)llround((double)(c->col + c->cols) * h->cell_w);
+    if (bx >= x0 && bx < x1)
+      return i;
+  }
+  return -1;
+}
+
+static void host_assist_activate_cell(Host *h, int cell_idx,
+                                      const char *source) {
+  HostAssist *a;
+  const HostAssistCell *c;
+  const HostAssistLine *ln;
+  char seckey[HOST_ASSIST_SECTION_KEY_CAP];
+  int row;
+  int kind;
+  const char *result = "stale";
+
+  if (!h)
+    return;
+  a = &h->assist;
+  if (!a->built_valid)
+    host_assist_prepare(h);
+  if (cell_idx < 0 || cell_idx >= a->n_cells) {
+    assist_log_footer_action(h, source, "activate", HOST_ASSIST_ACTION_NONE,
+                             "", -1, -1, -1, 0, 0, "-", "no_action", 0, 1,
+                             "invalid_cell");
+    return;
+  }
+  c = &a->cells[cell_idx];
+  if (c->line < 0 || c->line >= a->n_lines) {
+    assist_log_footer_action(h, source, "activate", c->action_kind, "", -1,
+                             cell_idx, c->col, c->target_len, c->target_fp,
+                             c->scope, "stale", 0, 1, "stale_line");
+    return;
+  }
+  ln = &a->lines[c->line];
+  row = ln->row;
+  seckey[0] = '\0';
+  if (ln->section >= 0 && ln->section < a->n_key_sections)
+    snprintf(seckey, sizeof(seckey), "%s", a->sections[ln->section].key);
+  kind = c->action_kind;
+  if (kind == HOST_ASSIST_ACTION_VC_STATUS ||
+      kind == HOST_ASSIST_ACTION_VC_LOG ||
+      kind == HOST_ASSIST_ACTION_VC_BRANCH) {
+    const char *vact = kind == HOST_ASSIST_ACTION_VC_STATUS ? "status"
+                       : kind == HOST_ASSIST_ACTION_VC_LOG ? "log"
+                                                           : "info";
+    int ok;
+
+    if (!h->svc || !a->vc_loaded || !a->vc_ok) {
+      assist_log_action(h, source, kind, seckey, row, cell_idx, "",
+                        "stale", 0, 1, 0);
+      assist_log_footer_action(h, source, "activate", kind, seckey, row,
+                               cell_idx, c->col, c->target_len, c->target_fp,
+                               c->scope, "stale", 0, 1, "vc_unavailable");
+      return;
+    }
+    ok = host_vc_request_action(h, vact, "assist");
+    result = ok ? "opened" : "failed";
+    assist_log_action(h, source, kind, seckey, row, cell_idx, "", result,
+                      ok, 1, 0);
+    assist_log_footer_action(h, source, "activate", kind, seckey, row,
+                             cell_idx, c->col, c->target_len, c->target_fp,
+                             c->scope, result, ok, 1, ok ? "ok" : "failed");
+    if (ok) {
+      h->redraw_needed = 1;
+      host_assist_prepare(h);
+    }
+    return;
+  }
+  if (kind == HOST_ASSIST_ACTION_OPEN_DIR) {
+    char esc[HOST_ASSIST_CELL_TARGET_CAP * 2];
+    char fields[HOST_ASSIST_CELL_TARGET_CAP * 2 + 64];
+    int ok = 0;
+    int response_ok = 0;
+    const char *code = "not_sent";
+
+    if (!h->svc) {
+      result = "no_service";
+      code = "no_service";
+    }
+    else if (!c->target[0]) {
+      result = "invalid_path";
+      code = "invalid_path";
+    }
+    else if (strchr(c->target, '\n') || strchr(c->target, '\r') ||
+             json_escape_string(c->target, esc, sizeof(esc)) != 0) {
+      result = "invalid_path";
+      code = "invalid_path";
+    }
+    else {
+      snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+               esc);
+      ok = host_send_window_request(h, "open-dir", fields);
+      response_ok = ok && service_client_last_ok(h->svc) ? 1 : 0;
+      code = ok ? service_client_last_code(h->svc) : "send_failed";
+      if (ok && response_ok) {
+        result = "opened";
+        (void)host_recent_add_path(h, 1, c->target, "assist");
+      }
+      else
+        result = "failed";
+    }
+    assist_log_action(h, source, kind, seckey, row, cell_idx, "", result,
+                      response_ok, 1, 0);
+    assist_log_footer_action(h, source, "activate", kind, seckey, row,
+                             cell_idx, c->col, c->target_len, c->target_fp,
+                             c->scope, result, response_ok, 1,
+                             code ? code : "");
+    if (response_ok) {
+      h->redraw_needed = 1;
+      host_assist_prepare(h);
+    }
+    return;
+  }
+  assist_log_footer_action(h, source, "activate", kind, seckey, row,
+                           cell_idx, c->col, c->target_len, c->target_fp,
+                           c->scope, "no_action", 0, 1, "unsupported");
+}
+
 static void host_assist_activate_line(Host *h, int idx, const char *source) {
   HostAssist *a;
   HostAssistLine *ln;
@@ -2527,6 +3247,10 @@ static void host_assist_activate_line(Host *h, int idx, const char *source) {
     snprintf(seckey, sizeof(seckey), "%s", a->sections[ln->section].key);
   snprintf(target, sizeof(target), "%s", ln->action_target);
   snprintf(ref, sizeof(ref), "%s", ln->action_ref);
+  if (idx >= a->content_lines && ln->primary_cell >= 0) {
+    host_assist_activate_cell(h, ln->primary_cell, source);
+    return;
+  }
   if (kind == HOST_ASSIST_ACTION_NONE) {
     assist_log_action(h, source, kind, seckey, row, action_index, target,
                       "no_action", 0, 1, 0);
@@ -2715,12 +3439,16 @@ static void host_assist_activate_line(Host *h, int idx, const char *source) {
     return;
   }
   if (kind == HOST_ASSIST_ACTION_VC_STATUS ||
-      kind == HOST_ASSIST_ACTION_VC_LOG) {
+      kind == HOST_ASSIST_ACTION_VC_LOG ||
+      kind == HOST_ASSIST_ACTION_VC_BRANCH ||
+      kind == HOST_ASSIST_ACTION_OPEN_DIR) {
     const char *vact = kind == HOST_ASSIST_ACTION_VC_STATUS ? "status"
-                                                             : "log";
+                       : kind == HOST_ASSIST_ACTION_VC_LOG ? "log"
+                       : kind == HOST_ASSIST_ACTION_VC_BRANCH ? "info"
+                                                              : NULL;
     int ok;
 
-    if (!h->svc || !a->vc_loaded || !a->vc_ok) {
+    if (!vact || !h->svc || !a->vc_loaded || !a->vc_ok) {
       assist_log_action(h, source, kind, seckey, row, action_index, target,
                         "stale", 0, 1, 0);
       return;
@@ -2778,8 +3506,8 @@ int host_assist_scroll_by(Host *h, int delta, const char *source) {
   if (!a->visible)
     return 0;
   host_assist_prepare(h);
-  rows = a->content_rows > 0 ? a->content_rows : 1;
-  max_scroll = a->n_lines > rows ? a->n_lines - rows : 0;
+  rows = a->content_view_rows > 0 ? a->content_view_rows : 1;
+  max_scroll = a->scroll_max;
   before = a->scroll_top;
   a->scroll_top += delta;
   if (a->scroll_top < 0)
@@ -2787,9 +3515,11 @@ int host_assist_scroll_by(Host *h, int delta, const char *source) {
   if (a->scroll_top > max_scroll)
     a->scroll_top = max_scroll;
   printf("info host_assist_scroll action=%s delta=%d total=%d rows=%d "
-         "scroll=%d old_scroll=%d moved=%d source=%s\n",
-         delta >= 0 ? "down" : "up", delta, a->n_lines, rows,
+         "scroll=%d old_scroll=%d moved=%d footer_lines=%d footer_rows=%d "
+         "scroll_max=%d source=%s\n",
+         delta >= 0 ? "down" : "up", delta, a->content_lines, rows,
          a->scroll_top, before, a->scroll_top != before ? 1 : 0,
+         a->footer_lines, a->footer_rows, max_scroll,
          source ? source : "");
   fflush(stdout);
   if (a->scroll_top != before) {
@@ -2874,10 +3604,11 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
   host_assist_prepare(h);
   s = h->scale > 0 ? h->scale : 1;
   by = (int)(ly * (double)s);
-  if (h->line_h > 0) {
+  if (h->line_h > 0 && by < a->footer_y) {
     row = (by - a->y0) / h->line_h;
     idx = a->scroll_top + row;
-    if (row >= 0 && idx >= 0 && idx < a->n_lines) {
+    if (row >= 0 && row < a->content_view_rows && idx >= 0 &&
+        idx < a->content_lines) {
       const HostAssistLine *ln = &a->lines[idx];
 
       if (ln->section >= 0 && ln->section < a->n_key_sections) {
@@ -2913,9 +3644,11 @@ int host_assist_contains(const Host *h, double lx, double ly) {
 int host_assist_hit_action(const Host *h, double lx, double ly) {
   const HostAssist *a;
   int s;
+  int bx;
   int by;
   int row;
   int idx;
+  int fr;
 
   if (!host_assist_contains(h, lx, ly))
     return 0;
@@ -2923,10 +3656,23 @@ int host_assist_hit_action(const Host *h, double lx, double ly) {
   if (h->line_h <= 0)
     return 0;
   s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
   by = (int)(ly * (double)s);
+  if (a->footer_rows > 0 && by >= a->footer_y && by < a->footer_y + s)
+    return 0;
+  if (a->footer_rows > 0 && by >= a->footer_y) {
+    fr = (by - a->footer_y) / h->line_h;
+    if (fr < 0 || fr >= a->footer_rows || fr >= a->footer_display_n)
+      return 0;
+    idx = a->footer_display[fr];
+    if (idx < 0 || idx >= a->n_lines)
+      return 0;
+    return assist_footer_cell_at(h, a, idx, bx) >= 0;
+  }
   row = (by - a->y0) / h->line_h;
   idx = a->scroll_top + row;
-  if (row < 0 || idx < 0 || idx >= a->n_lines)
+  if (row < 0 || row >= a->content_view_rows || idx < 0 ||
+      idx >= a->content_lines)
     return 0;
   return a->lines[idx].action_kind != HOST_ASSIST_ACTION_NONE;
 }
@@ -2934,9 +3680,11 @@ int host_assist_hit_action(const Host *h, double lx, double ly) {
 void host_assist_pointer_click(Host *h, double lx, double ly) {
   HostAssist *a;
   int s;
+  int bx;
   int by;
   int row;
   int idx;
+  int fr;
 
   if (!host_assist_contains(h, lx, ly))
     return;
@@ -2948,8 +3696,52 @@ void host_assist_pointer_click(Host *h, double lx, double ly) {
   if (h->line_h <= 0)
     return;
   s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
   by = (int)(ly * (double)s);
+  if (a->footer_rows > 0 && by >= a->footer_y) {
+    const HostAssistLine *ln;
+    char seckey[HOST_ASSIST_SECTION_KEY_CAP];
+    int cell;
+
+    fr = (by - a->footer_y) / h->line_h;
+    if (by < a->footer_y + s)
+      fr = 0;
+    if (fr < 0 || fr >= a->footer_rows || fr >= a->footer_display_n)
+      return;
+    idx = a->footer_display[fr];
+    if (idx < 0 || idx >= a->n_lines)
+      return;
+    ln = &a->lines[idx];
+    seckey[0] = '\0';
+    if (ln->section >= 0 && ln->section < a->n_key_sections)
+      snprintf(seckey, sizeof(seckey), "%s", a->sections[ln->section].key);
+    cell = (by < a->footer_y + s)
+               ? -1 : assist_footer_cell_at(h, a, idx, bx);
+    if (cell >= 0) {
+      const HostAssistCell *c = &a->cells[cell];
+
+      assist_log_footer_action(h, "pointer", "click", c->action_kind, seckey,
+                               ln->row, cell, c->col, c->target_len,
+                               c->target_fp, c->scope, "hit", 1, 1, "");
+      host_assist_activate_cell(h, cell, "pointer");
+    }
+    else {
+      assist_log_footer_action(h, "pointer", "click", HOST_ASSIST_ACTION_NONE,
+                               seckey, ln->row, -1, -1, 0, 0, "-",
+                               "no_action", 0, 1, "blank");
+      assist_log_action(h, "pointer", HOST_ASSIST_ACTION_NONE, seckey,
+                        ln->row, -1, "", "no_action", 0, 1, 0);
+    }
+    return;
+  }
   row = (by - a->y0) / h->line_h;
+  if (row < 0 || row >= a->content_view_rows) {
+    if (row >= a->content_view_rows)
+      assist_log_footer_action(h, "pointer", "click", HOST_ASSIST_ACTION_NONE,
+                               "", -1, -1, -1, 0, 0, "-", "no_action", 0, 1,
+                               "gap");
+    return;
+  }
   idx = a->scroll_top + row;
   host_assist_activate_line(h, idx, "pointer");
 }
@@ -2998,6 +3790,65 @@ static void assist_log_sections(Host *h) {
            "action_rows=%d\n",
            kbuf, hbuf, s->n_rows, s->shown, s->scroll, s->window_rows,
            s->current, s->heading_line, s->first_row_line, action_rows);
+    fflush(stdout);
+  }
+}
+
+static void assist_log_footer(Host *h) {
+  HostAssist *a;
+  int s;
+  int i;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  host_assist_prepare(h);
+  s = h->scale > 0 ? h->scale : 1;
+  printf("info host_assist_footer event=summary content_total=%d "
+         "content_rows=%d footer_lines=%d footer_rows=%d footer_first_row=%d "
+         "footer_y=%d scroll_max=%d scroll=%d cells=%d dir_segments=%d "
+         "dir_link_cells=%d\n",
+         a->content_lines, a->content_view_rows, a->footer_lines,
+         a->footer_rows, a->footer_first_row, a->footer_y, a->scroll_max,
+         a->scroll_top, a->n_cells, a->dir_segments, a->dir_link_cells);
+  fflush(stdout);
+  for (i = 0; i < a->n_cells; i++) {
+    const HostAssistCell *c = &a->cells[i];
+    char kbuf[64];
+    int fr = -1;
+    int j;
+    double lx0;
+    double lx1;
+    double ly;
+
+    if (c->line < 0 || c->line >= a->n_lines)
+      continue;
+    kbuf[0] = '\0';
+    if (a->lines[c->line].section >= 0 &&
+        a->lines[c->line].section < a->n_key_sections)
+      snprintf(kbuf, sizeof(kbuf), "%s",
+               a->sections[a->lines[c->line].section].key);
+    for (j = 0; j < a->footer_display_n; j++) {
+      if (a->footer_display[j] == c->line) {
+        fr = j;
+        break;
+      }
+    }
+    lx0 = ((double)a->body_x0 + (double)c->col * h->cell_w) /
+          (double)s;
+    lx1 = ((double)a->body_x0 +
+           (double)(c->col + c->cols) * h->cell_w) / (double)s;
+    ly = (double)(a->footer_y +
+                  (fr >= 0 ? fr : 0) * h->line_h +
+                  (h->line_h > 0 ? h->line_h / 2 : 0)) / (double)s;
+    printf("info host_assist_footer event=cell index=%d line=%d section=%s "
+           "row=%d cell=%d col=%d cols=%d style=%s action=%s target_len=%d "
+           "target_fp=%llx scope=%s visible=%d x0=%.3f x1=%.3f y=%.3f\n",
+           i, c->line, kbuf[0] ? kbuf : "-", a->lines[c->line].row, i,
+           c->col, c->cols, assist_cell_style_name(c->style),
+           assist_action_kind_name(c->action_kind), c->target_len,
+           c->target_fp, c->scope[0] ? c->scope : "-", fr >= 0 ? 1 : 0,
+           lx0, lx1, ly);
     fflush(stdout);
   }
 }
@@ -3052,6 +3903,12 @@ int host_assist_script(Host *h, const char *arg, const char *source) {
     h->redraw_needed = 1;
     return 1;
   }
+  if (strcmp(action, "footer") == 0) {
+    layout_sync(h);
+    assist_log_footer(h);
+    h->redraw_needed = 1;
+    return 1;
+  }
   if (strcmp(action, "click") == 0) {
     int idx;
 
@@ -3064,9 +3921,12 @@ int host_assist_script(Host *h, const char *arg, const char *source) {
   if (strcmp(action, "row") == 0) {
     char key[HOST_ASSIST_SECTION_KEY_CAP];
     char idxbuf[32];
+    char cellbuf[32];
     const char *q = rest;
     size_t n = 0;
     int want_row;
+    int want_cell = -1;
+    int has_cell = 0;
     int i;
     int sec = -1;
 
@@ -3081,8 +3941,19 @@ int host_assist_script(Host *h, const char *arg, const char *source) {
     while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(idxbuf))
       idxbuf[n++] = *q++;
     idxbuf[n] = '\0';
+    while (*q == ' ' || *q == '\t')
+      q++;
+    n = 0;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(cellbuf))
+      cellbuf[n++] = *q++;
+    cellbuf[n] = '\0';
     if (!key[0] || !assist_parse_posint(idxbuf, &want_row))
       return 0;
+    if (cellbuf[0]) {
+      if (!assist_parse_posint(cellbuf, &want_cell))
+        return 0;
+      has_cell = 1;
+    }
     host_assist_prepare(h);
     for (i = 0; i < a->n_key_sections; i++) {
       if (strcmp(a->sections[i].key, key) == 0) {
@@ -3095,6 +3966,21 @@ int host_assist_script(Host *h, const char *arg, const char *source) {
         const HostAssistLine *ln = &a->lines[i];
 
         if (ln->section == sec && ln->row == want_row) {
+          if (has_cell) {
+            int ci = assist_line_cell_ordinal(a, i, want_cell);
+
+            if (ci >= 0) {
+              host_assist_activate_cell(h, ci,
+                                        source ? source : "script");
+            }
+            else {
+              assist_log_footer_action(h, source ? source : "script",
+                                       "activate", HOST_ASSIST_ACTION_NONE,
+                                       key, want_row, -1, -1, 0, 0, "-",
+                                       "no_action", 0, 1, "invalid_cell");
+            }
+            return 1;
+          }
           host_assist_activate_line(h, i, source ? source : "script");
           return 1;
         }
