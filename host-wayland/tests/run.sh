@@ -11,7 +11,8 @@
 #                       windowed, test-keys) in the same timed/timeout/JSON/
 #                       parallel schedule
 #   --jobs N            concurrent scripts (default: env TRICH_HOST_TEST_JOBS
-#                       or auto min(nproc,8); explicit 1 = serial)
+#                       or auto min(nproc,4); explicit 1 = serial; explicit
+#                       overrides win, e.g. --jobs 8 or jobs 2-3 under load)
 #   --timeout SEC       per-script timeout in seconds (default
 #                       $TRICH_HOST_TEST_TIMEOUT or 120)
 #   --json PATH         write JSON summary (default $TRICH_HOST_TEST_JSON if set)
@@ -55,7 +56,8 @@ Options:
                       (test-clipboard, test-saveas, editops legacy/windowed,
                       test-keys) in the runner
   --jobs N            run up to N scripts concurrently (default: auto =
-                      min(nproc,8); env TRICH_HOST_TEST_JOBS)
+                      min(nproc,4); env TRICH_HOST_TEST_JOBS; explicit
+                      overrides win, e.g. 1 serial or 2-3 under load)
   --timeout SEC       per-script timeout in seconds (default: 120;
                       env TRICH_HOST_TEST_TIMEOUT)
   --json PATH         write JSON timing/status baseline (default: none;
@@ -64,8 +66,8 @@ Options:
 
 Environment:
   TRICH_HOST_TEST_TIMEOUT  per-script timeout seconds (default 120)
-  TRICH_HOST_TEST_JOBS     concurrent scripts (default auto min(nproc,8);
-                          explicit 1 gives serial)
+  TRICH_HOST_TEST_JOBS     concurrent scripts (default auto min(nproc,4);
+                          explicit overrides win; 1 gives serial)
   TRICH_HOST_TEST_JSON     JSON summary path if --json is not given
   TRICH_HOST_TEST_LOG_DIR  runner log dir (default: ${TMPDIR:-/tmp}/trich-wayland-runner.$$)
 EOF
@@ -148,7 +150,9 @@ esac
 if [ -z "$JOBS" ]; then
   JOBS=$(nproc 2>/dev/null || echo 4)
   case "$JOBS" in ''|*[!0-9]*) JOBS=4 ;; esac
-  [ "$JOBS" -gt 8 ] && JOBS=8
+  # Conservative direct-runner default: host timing scripts are stable at
+  # bounded 4-way concurrency; explicit --jobs/env overrides are preserved.
+  [ "$JOBS" -gt 4 ] && JOBS=4
   [ "$JOBS" -lt 1 ] && JOBS=1
 fi
 case "$JOBS" in

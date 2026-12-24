@@ -16,7 +16,8 @@
 #   --fast                 skip slow/stress scripts tagged `# fast: 0`
 #                          (default full run includes everything)
 #   --jobs N               run N scripts concurrently (default auto
-#                          min(nproc,8); env TRICH_HOST_TEST_JOBS; 1 = serial)
+#                          min(nproc,4); env TRICH_HOST_TEST_JOBS; explicit
+#                          overrides win, e.g. 1 = serial, 2-3 under load)
 #   --timeout SEC          per-script timeout seconds (default 120; env
 #                          TRICH_HOST_TEST_TIMEOUT)
 #   --json PATH            write per-script status/wall_ms/exit JSON baseline

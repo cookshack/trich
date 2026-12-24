@@ -133,6 +133,8 @@ icons:
 $(BIN): $(HOST_OBJS) $(CLIENT_OBJ) $(PROTO_OBJ) $(VIEWPORTER_OBJ) $(PRIMARY_SELECTION_OBJ) $(CORE_OBJS) $(SYNTAX_LIB)
 	$(CC) $(CFLAGS) -o $@ $(HOST_OBJS) $(CLIENT_OBJ) $(PROTO_OBJ) $(VIEWPORTER_OBJ) $(PRIMARY_SELECTION_OBJ) $(CORE_OBJS) $(SYNTAX_LIB) $(LDLIBS) -lpthread
 
+# Direct runner: empty HOST_TEST_JOBS -> auto min(nproc,4) (conservative
+# timing-flake default); explicit 1 = serial, explicit overrides win.
 HOST_TEST_JOBS ?=
 HOST_TEST_TIMEOUT ?= 120
 HOST_TEST_JSON ?=

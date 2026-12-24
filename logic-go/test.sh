@@ -7,7 +7,9 @@ FAST_STAGES="1 2 3 5 6 7 8 10 12 15 22 26 27 33 34 40 42 43 45 46 47 48 50 51 52
 
 orig_args=("$@")
 json_path=${TRICH_LOGIC_TEST_JSON:-}
-jobs=${TRICH_LOGIC_TEST_JOBS:-6}
+# Conservative direct-runner default (todo 113): 3-way stage concurrency avoids
+# timing flakes under sibling load; env/--jobs overrides are preserved (1..8).
+jobs=${TRICH_LOGIC_TEST_JOBS:-3}
 mode=full
 only_spec=""
 list_only=0
@@ -51,8 +53,9 @@ while [ "$#" -gt 0 ]; do
     -h|--help)
       echo "usage: logic-go/test.sh [--json PATH] [--jobs N] [--fast] [--only LIST] [--list]"
       echo "  Optional per-stage timing JSON (also env TRICH_LOGIC_TEST_JSON)."
-      echo "  --jobs N (env TRICH_LOGIC_TEST_JOBS, default 6, range 1..8): bounded"
+      echo "  --jobs N (env TRICH_LOGIC_TEST_JOBS, default 3, range 1..8): bounded"
       echo "  process/stage concurrency; 1 runs all 60 stages serially in order."
+      echo "  Explicit --jobs/env overrides win; use 1-2 under heavy load."
       echo "  --fast: documented fast worker subset (does not replace full runs)."
       echo "  --only LIST: comma-separated stage numbers/ranges, e.g. 5,7,12-14."
       echo "  --list: print stage id, tier and name without running tests."
