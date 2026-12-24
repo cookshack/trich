@@ -509,7 +509,7 @@ if (!vp) fail('missing viewport log for pane focus chrome probes')
 const marginPx = 8 * vp.scale
 const focusTopH = Math.max(1, Math.round(16 * 0.2 * vp.scale))
 function panesOf(n) {
-  const out = []
+  const byId = new Map()
   for (const l of panesByStep[ n ] || []) {
     const m = l.match(/ pane=(\S+) .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) .* active=(\d+)$/)
     if (!m) fail('bad service_pane log at step ' + n + ': ' + l)
@@ -519,8 +519,9 @@ function panesOf(n) {
     p.x1 = marginPx + Math.round((p.x + p.cols) * vp.cell)
     p.y0 = vp.content_top + p.y * vp.line_h
     p.y1 = vp.content_top + (p.y + p.rows) * vp.line_h
-    out.push(p)
+    byId.set(p.id, p)
   }
+  const out = [ ...byId.values() ]
   if (!out.length) fail('missing pane logs at step ' + n)
   return out
 }
