@@ -2581,6 +2581,9 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     if (page < 1)
       page = 1;
     host_scroll_by(h, page);
+    printf("info host_dir_page action=down source=key seq=Space page=%d "
+           "mode=half\n", page);
+    fflush(stdout);
     return 1;
   }
   if (strcmp(tok, "Backspace") == 0) {
@@ -2589,6 +2592,9 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
     if (page < 1)
       page = 1;
     host_scroll_by(h, -page);
+    printf("info host_dir_page action=up source=key seq=Backspace page=%d "
+           "mode=half\n", page);
+    fflush(stdout);
     return 1;
   }
   if (strcmp(tok, "F") == 0) {
@@ -3061,7 +3067,6 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
 
 static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   int edge;
-  int page;
 
   if (!tok || !tok[0] || !e)
     return 0;
@@ -3078,14 +3083,13 @@ static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) 
     host_scroll_by(h, -1);
     return 1;
   }
-  page = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
-  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0) {
-    host_scroll_by(h, page);
-    return 1;
-  }
-  if (strcmp(tok, "Backspace") == 0) {
-    host_scroll_by(h, -page);
-    return 1;
+  {
+    int pdir = host_display_page_key_dir(tok);
+
+    if (pdir != 0) {
+      host_scroll_page_dir(h, pdir, "key", tok);
+      return 1;
+    }
   }
   if (strcmp(tok, "g") == 0) {
     if (e->output_running) {

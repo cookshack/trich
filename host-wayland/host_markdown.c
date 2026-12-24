@@ -960,7 +960,6 @@ int host_markdown_pointer_click(Host *h, const ServiceView *v,
 
 int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
                       const char *source) {
-  int page;
   const char *src = source ? source : "key";
 
   if (!h || !e || !tok)
@@ -975,17 +974,13 @@ int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
     host_scroll_by(h, -1);
     return 1;
   }
-  page = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
-  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0 ||
-      strcmp(tok, "Page_Down") == 0 || strcmp(tok, "PageDown") == 0 ||
-      strcmp(tok, "C-v") == 0) {
-    host_scroll_by(h, page);
-    return 1;
-  }
-  if (strcmp(tok, "Backspace") == 0 || strcmp(tok, "Page_Up") == 0 ||
-      strcmp(tok, "PageUp") == 0 || strcmp(tok, "A-v") == 0) {
-    host_scroll_by(h, -page);
-    return 1;
+  {
+    int pdir = host_display_page_key_dir(tok);
+
+    if (pdir != 0) {
+      host_scroll_page_dir(h, pdir, src, tok);
+      return 1;
+    }
   }
   if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0 ||
       strcmp(tok, "M-<") == 0) {

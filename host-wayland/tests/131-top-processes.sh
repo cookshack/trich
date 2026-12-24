@@ -299,12 +299,20 @@ check(preViews && splitViews1 && preViews[1] === splitViews1[1], 'split created 
 check(preViews && splitViews2 && preViews[1] === splitViews2[1], 'repeated split duplicate view: ' + ms[splitAt + 1].step)
 
 // No text editing/mutation keys on processes: typing emits no apply/save ops
-// and leaves seq unchanged across text/key steps.
+// and leaves seq unchanged; Backspace is the display-buffer page-up key
+// (todo 125) and Enter stays a safe no-op/no-edit key.
 const textStep = ms.findIndex(s => s.step.includes('command=text hello'))
 check(textStep >= 0, 'text step missing')
 const before = ms[textStep - 1].step.match(/seq=(\d+)/)
-const afterText = ms[textStep + 2].step.match(/seq=(\d+)/)
+const afterText = ms[textStep].step.match(/seq=(\d+)/)
 check(before && afterText && before[1] === afterText[1], 'text on processes mutated seq')
+const bsStep = ms[textStep + 1]
+check(bsStep && bsStep.step.includes('command=key Backspace'), 'Backspace step missing')
+check(main.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes /.test(l)),
+  'top Backspace page-up log missing')
+const afterBs = bsStep.step.match(/seq=(\d+)/)
+const afterEnter = ms[textStep + 2].step.match(/seq=(\d+)/)
+check(afterBs && afterEnter && afterBs[1] === afterEnter[1], 'Enter on processes mutated seq')
 check(!main.some(l => /window_request .*op=apply /.test(l)), 'unexpected apply op on processes')
 check(!main.some(l => /window_request .*op=save/.test(l)), 'unexpected save op on processes')
 check(ms[textStep].extra.some(l => /host_key_empty|host_shrug/.test(l)) ||
@@ -701,7 +709,7 @@ for (const n of [2, 3]) {
     'editable s chord not empty-key no-op at step ' + n)
   check(seq(n) === seq(1), 'editable s chord mutated seq at step ' + n)
 }
-check(/active_kind=listing active_title="Dir \."/.test(step(4).line), 'Dir focus')
+check(/active_kind=listing active_title="Dir \."/.test(step(4).line), 'Dir focus: ' + step(4).line)
 for (const n of [5, 6]) {
   check(step(n).logs.some(l => /^info host_key_empty seq="s [mp]" source=key context=service surface=dir /.test(l)),
     'Dir s chord not empty-key no-op at step ' + n)
