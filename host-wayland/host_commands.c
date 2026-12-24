@@ -710,6 +710,8 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top clear filter") == 0 ||
       strcmp(name, "top refresh") == 0 || strcmp(name, "top close") == 0 ||
       strcmp(name, "top toggle command") == 0 ||
+      strcmp(name, "top toggle cpu lines") == 0 ||
+      strcmp(name, "top toggle mem lines") == 0 ||
       strcmp(name, "top detail") == 0 ||
       strcmp(name, "top detail close") == 0 ||
       strcmp(name, "top copy pid") == 0 ||
@@ -850,6 +852,10 @@ static const HostCommand *host_describe_find_command(const Host *h,
       alias = "code prompt";
     else if (strcmp(key, "C-m") == 0)
       alias = "new line and indent";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "M") == 0)
+      alias = "top sort mem";
+    else if (strcmp(surface, "processes") == 0 && strcmp(key, "P") == 0)
+      alias = "top sort cpu";
     else if (strcmp(key, "C-x C-d") == 0)
       alias = "open directory";
     else if (strcmp(key, "M-/") == 0)
@@ -1522,7 +1528,13 @@ static int host_scroll_to_edge(Host *h, int end) {
       if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
         return 0;
       lines = ae ? service_entry_line_count(ae) : 1;
-      max_scroll = lines - host_pane_content_rows(p);
+      {
+        int pane_rows = host_pane_content_rows(p);
+
+        if (ae && host_entry_is_processes(ae))
+          pane_rows = host_processes_table_rows(&ae->processes, pane_rows);
+        max_scroll = lines - pane_rows;
+      }
       if (max_scroll < 0)
         max_scroll = 0;
       snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", pane_esc,
@@ -7471,6 +7483,54 @@ static HostCmdResult host_cmd_top_toggle_command(Host *h, const char *arg) {
                                                      : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_toggle_cpu_lines(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int visible = 0;
+  int has_visible = 0;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "show") == 0 || strcmp(arg, "per_cpu") == 0 ||
+        strcmp(arg, "on") == 0) {
+      visible = 1;
+      has_visible = 1;
+    }
+    else if (strcmp(arg, "hide") == 0 || strcmp(arg, "aggregate") == 0 ||
+             strcmp(arg, "off") == 0) {
+      visible = 0;
+      has_visible = 1;
+    }
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_cpu_lines(h, visible, has_visible, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_toggle_mem_lines(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int visible = 0;
+  int has_visible = 0;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "show") == 0 || strcmp(arg, "on") == 0) {
+      visible = 1;
+      has_visible = 1;
+    }
+    else if (strcmp(arg, "hide") == 0 || strcmp(arg, "off") == 0) {
+      visible = 0;
+      has_visible = 1;
+    }
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_mem_lines(h, visible, has_visible, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_top_detail(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
 
@@ -8138,6 +8198,12 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_top_sort, "ref", HOST_SURF_PROCESSES },
   { "top toggle command", "Toggle full command line vs short command", "c",
     HOST_CTX_SERVICE, host_cmd_top_toggle_command, NULL, HOST_SURF_PROCESSES },
+  { "top toggle cpu lines", "Toggle per-CPU %Cpu lines vs aggregate", "1",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_cpu_lines, NULL,
+    HOST_SURF_PROCESSES },
+  { "top toggle mem lines", "Toggle the two MiB Mem and MiB Swap lines", "m",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_mem_lines, NULL,
+    HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",
     HOST_CTX_BOTH, host_cmd_pane_edge, "top",
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },

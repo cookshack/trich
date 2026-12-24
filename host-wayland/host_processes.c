@@ -264,18 +264,45 @@ static void proc_summary_clock(const ServiceProcesses *p, char *out,
            sec % 60);
 }
 
+static int proc_show_per_cpu(const ServiceProcesses *p) {
+  return !p || p->show_per_cpu ? 1 : 0;
+}
+
+static int proc_show_mem_lines(const ServiceProcesses *p) {
+  return !p || p->show_mem_lines ? 1 : 0;
+}
+
 static int proc_summary_cpu_lines(const ServiceProcesses *p) {
-  if (p && p->n_per_cpu > 0)
+  if (p && proc_show_per_cpu(p) && p->n_per_cpu > 0)
     return p->n_per_cpu;
   return 1;
 }
 
 static int proc_summary_rows(const ServiceProcesses *p) {
-  return 5 + proc_summary_cpu_lines(p);
+  int rows = 3 + proc_summary_cpu_lines(p); /* title, Tasks, CPU, state */
+
+  if (proc_show_mem_lines(p))
+    rows += 2;
+  return rows;
 }
 
 int host_processes_header_rows(const ServiceProcesses *p) {
   return proc_summary_rows(p) + 1;
+}
+
+int host_processes_table_rows(const ServiceProcesses *p, int content_rows) {
+  int rows = content_rows - host_processes_header_rows(p);
+
+  return rows > 0 ? rows : 1;
+}
+
+int host_processes_table_y0(const ServiceProcesses *p, int content_y0,
+                            int line_h) {
+  int header = host_processes_header_rows(p);
+
+  if (header < 0)
+    header = 0;
+  return content_y0 + header * line_h;
 }
 
 static void proc_summary_title(const ServiceProcesses *p, char *out,
@@ -324,7 +351,7 @@ static void proc_summary_line_at(const ServiceProcesses *p, int line,
   else if (line >= 2 && line < 2 + ncpu) {
     int idx = line - 2;
 
-    if (p->n_per_cpu > 0 && idx < p->n_per_cpu) {
+    if (proc_show_per_cpu(p) && p->n_per_cpu > 0 && idx < p->n_per_cpu) {
       const ServiceProcessCpu *c = &p->per_cpu[idx];
 
       snprintf(out, cap,
@@ -343,7 +370,7 @@ static void proc_summary_line_at(const ServiceProcesses *p, int line,
                p->cpu_softirq_pct, p->cpu_steal_pct);
     }
   }
-  else if (line == 2 + ncpu) {
+  else if (proc_show_mem_lines(p) && line == 2 + ncpu) {
     char tot[32], fre[32], used[32], bc[32];
     long long buffcache = p->mem_buff_cache_bytes;
 
@@ -357,7 +384,7 @@ static void proc_summary_line_at(const ServiceProcesses *p, int line,
              "MiB Mem : %7s total, %7s free, %7s used, %7s buff/cache",
              tot, fre, used, bc);
   }
-  else if (line == 3 + ncpu) {
+  else if (proc_show_mem_lines(p) && line == 3 + ncpu) {
     char tot[32], fre[32], used[32], avail[32];
 
     proc_fmt_mib(p->swap_total_bytes, tot, sizeof(tot));
@@ -368,7 +395,7 @@ static void proc_summary_line_at(const ServiceProcesses *p, int line,
              "MiB Swap: %7s total, %7s free, %7s used. %7s avail Mem",
              tot, fre, used, avail);
   }
-  else if (line == 4 + ncpu) {
+  else if (line == 2 + ncpu + (proc_show_mem_lines(p) ? 2 : 0)) {
     const char *state = p->summary_state && p->summary_state[0]
                             ? p->summary_state
                             : "pending";
@@ -1351,6 +1378,56 @@ int host_processes_toggle_command(Host *h, const char *mode,
   return proc_send_fields(h, "toggle-command", NULL, NULL, source);
 }
 
+static void proc_log_layout_state(Host *h, const char *action, int ok,
+                                  const char *source) {
+  const ServiceViewEntry *e = h ? host_focused_entry(h) : NULL;
+  const ServiceProcesses *p = e && host_entry_is_processes(e)
+                                  ? &e->processes : NULL;
+
+  printf("info host_processes_layout action=%s source=%s ok=%d "
+         "show_per_cpu=%d show_mem_lines=%d header_rows=%d\n",
+         action ? action : "", source && source[0] ? source : "key", ok,
+         p ? p->show_per_cpu : -1, p ? p->show_mem_lines : -1,
+         p ? host_processes_header_rows(p) : -1);
+  fflush(stdout);
+}
+
+int host_processes_toggle_cpu_lines(Host *h, int visible, int has_visible,
+                                    const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_visible) {
+    snprintf(extra, sizeof(extra), "\"visible\":%s",
+             visible ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-cpu-lines", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-cpu-lines", NULL, NULL, source);
+  proc_log_layout_state(h, "toggle-cpu-lines", ok, source);
+  return ok;
+}
+
+int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
+                                    const char *source) {
+  char extra[64];
+  int ok;
+
+  if (!h || !h->svc)
+    return 0;
+  if (has_visible) {
+    snprintf(extra, sizeof(extra), "\"visible\":%s",
+             visible ? "true" : "false");
+    ok = proc_send_fields(h, "toggle-mem-lines", extra, NULL, source);
+  }
+  else
+    ok = proc_send_fields(h, "toggle-mem-lines", NULL, NULL, source);
+  proc_log_layout_state(h, "toggle-mem-lines", ok, source);
+  return ok;
+}
+
 int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
                        const char *source) {
   const char *src = source && source[0] ? source : "key";
@@ -1385,6 +1462,18 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     if (strcmp(tok, "PageUp") == 0 || strcmp(tok, "Backspace") == 0)
       return (void)host_processes_detail_scroll(h, -10, src), 1;
     host_key_empty(h, tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "M") == 0)
+    return host_processes_sort(h, "mem_pct", NULL, 1, 1, src);
+  if (strcmp(tok, "P") == 0)
+    return host_processes_sort(h, "cpu_pct", NULL, 1, 1, src);
+  if (strcmp(tok, "1") == 0) {
+    (void)host_processes_toggle_cpu_lines(h, 0, 0, src);
+    return 1;
+  }
+  if (strcmp(tok, "m") == 0) {
+    (void)host_processes_toggle_mem_lines(h, 0, 0, src);
     return 1;
   }
   if (strcmp(tok, "c") == 0) {
@@ -1661,6 +1750,8 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_str(h, p->sort_dir);
   h = proc_hash_str(h, p->filter);
   h = proc_hash_str(h, p->command_mode);
+  h = proc_hash_i64(h, p->show_per_cpu);
+  h = proc_hash_i64(h, p->show_mem_lines);
   h = proc_hash_i64(h, p->row_start);
   h = proc_hash_i64(h, p->row_count);
   h = proc_hash_i64(h, p->filtered_count);

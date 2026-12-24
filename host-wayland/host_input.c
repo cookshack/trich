@@ -206,6 +206,9 @@ static int axis_scroll_at_bound(Host *h, int direction) {
       e = p->view ? service_view_find_entry(v, p->view) : NULL;
       lines = host_code_row_count(e);
       rows = p->rows > 0 ? p->rows : h->vis_rows;
+      if (e && host_entry_is_processes(e))
+        rows = host_processes_table_rows(
+            &e->processes, p->viewport_rows > 0 ? p->viewport_rows : rows);
       if (lines <= 0 || rows <= 0)
         return 0;
       max_scroll = lines > rows ? lines - rows : 0;
@@ -5742,8 +5745,19 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
           memset(&gh, 0, sizeof(gh));
           pane_key[0] = '\0';
           snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
-          has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
-                                 content_rows, p->first_line, 0, 0, &gv);
+          {
+            int sb_y0 = body_y0;
+            int sb_visible = content_rows;
+
+            if (ae && host_entry_is_processes(ae)) {
+              sb_y0 = host_processes_table_y0(&ae->processes, content_y0,
+                                             h->line_h);
+              sb_visible = host_processes_table_rows(&ae->processes,
+                                                     content_rows);
+            }
+            has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total,
+                                   sb_visible, p->first_line, 0, 0, &gv);
+          }
           text_x1 = x1;
           if (has_v) {
             text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;

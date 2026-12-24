@@ -221,6 +221,8 @@ type processesPayload struct {
 	Window        *processesWindow    `json:"window,omitempty"`
 	Detail        *processesDetail    `json:"detail,omitempty"`
 	CommandMode   string              `json:"command_mode,omitempty"`
+	ShowPerCPU    bool                `json:"show_per_cpu,omitempty"`
+	ShowMemLines  bool                `json:"show_mem_lines,omitempty"`
 }
 
 // MarshalJSON emits the full payload for available views (all normative keys
@@ -254,6 +256,8 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		Window        *processesWindow    `json:"window"`
 		Detail        *processesDetail    `json:"detail"`
 		CommandMode   string              `json:"command_mode"`
+		ShowPerCPU    bool                `json:"show_per_cpu"`
+		ShowMemLines  bool                `json:"show_mem_lines"`
 	}
 	rows := p.Rows
 	if rows == nil {
@@ -273,7 +277,9 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		FilteredCount: p.FilteredCount, Revision: p.Revision,
 		Sort: p.Sort, Filter: filter, Cursor: p.Cursor, Selection: p.Selection,
 		Window: p.Window, Detail: p.Detail,
-		CommandMode: processesNormalizeCommandMode(p.CommandMode),
+		CommandMode:   processesNormalizeCommandMode(p.CommandMode),
+		ShowPerCPU:    p.ShowPerCPU,
+		ShowMemLines:  p.ShowMemLines,
 	})
 }
 
@@ -389,11 +395,13 @@ func defaultProcessesSummary(intervalMs int) processesSummary {
 /* View state and interior */
 
 type processesState struct {
-	SortKey     string
-	SortDir     string
-	Filter      string
-	CommandMode string
-	Cursor      int
+	SortKey      string
+	SortDir      string
+	Filter       string
+	CommandMode  string
+	ShowPerCPU   bool
+	ShowMemLines bool
+	Cursor       int
 	SelectedID  string
 	Revision    int
 	Rows        []processesRow
@@ -408,16 +416,18 @@ type processesState struct {
 
 func newProcessesState(intervalMs int) *processesState {
 	return &processesState{
-		SortKey:     "cpu_pct",
-		SortDir:     "desc",
-		Filter:      "",
-		CommandMode: "full",
-		Cursor:      0,
-		Revision:    0,
-		Sample:      -1,
-		State:       "pending",
-		ErrorCode:   "",
-		Summary:     defaultProcessesSummary(intervalMs),
+		SortKey:      "cpu_pct",
+		SortDir:      "desc",
+		Filter:       "",
+		CommandMode:  "full",
+		ShowPerCPU:   true,
+		ShowMemLines: true,
+		Cursor:       0,
+		Revision:     0,
+		Sample:       -1,
+		State:        "pending",
+		ErrorCode:    "",
+		Summary:      defaultProcessesSummary(intervalMs),
 	}
 }
 
@@ -616,11 +626,14 @@ func observableProcessesSignature(st *processesState) []byte {
 		rows = []processesRow{}
 	}
 	b, _ := json.Marshal(struct {
-		State       string           `json:"state"`
-		Summary     processesSummary `json:"summary"`
-		Rows        []processesRow   `json:"rows"`
-		CommandMode string           `json:"command_mode"`
-	}{State: st.State, Summary: sum, Rows: rows, CommandMode: processesCommandMode(st)})
+		State        string           `json:"state"`
+		Summary      processesSummary `json:"summary"`
+		Rows         []processesRow   `json:"rows"`
+		CommandMode  string           `json:"command_mode"`
+		ShowPerCPU   bool             `json:"show_per_cpu"`
+		ShowMemLines bool             `json:"show_mem_lines"`
+	}{State: st.State, Summary: sum, Rows: rows, CommandMode: processesCommandMode(st),
+		ShowPerCPU: st.ShowPerCPU, ShowMemLines: st.ShowMemLines})
 	return b
 }
 
@@ -2116,7 +2129,7 @@ func (s *contextService) processesReconcileAndClamp(rec *serviceViewRec) {
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
-		headerRows := processesHeaderRows(&rec.Processes.Summary)
+		headerRows := processesHeaderRows(&rec.Processes.Summary, rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
 		tableRows := paneRows - headerRows
 		if tableRows < 1 {
 			tableRows = 1
@@ -2219,17 +2232,21 @@ func processesRowCells(r processesRow, mode string) (string, []viewCell) {
 }
 
 // processesHeaderRows mirrors the host procps multi-line header: title, Tasks,
-// one %CpuN line per sampled CPU (or one aggregate fallback), MiB Mem, MiB Swap,
-// state/attribution line, then the column header row.
-func processesHeaderRows(sum *processesSummary) int {
-	n := 0
-	if sum != nil {
-		n = len(sum.CPU.PerCPU)
+// one %CpuN line per sampled CPU when showPerCPU is enabled (otherwise one
+// aggregate %Cpu(s) line), MiB Mem and MiB Swap lines when showMemLines is
+// enabled, state/attribution line, then the column header row.
+func processesHeaderRows(sum *processesSummary, showPerCPU, showMemLines bool) int {
+	cpuLines := 1
+	if showPerCPU {
+		if sum != nil && len(sum.CPU.PerCPU) > 0 {
+			cpuLines = len(sum.CPU.PerCPU)
+		}
 	}
-	if n < 1 {
-		n = 1
+	summaryRows := 3 + cpuLines // title, Tasks, CPU lines, state line
+	if showMemLines {
+		summaryRows += 2
 	}
-	return 6 + n
+	return summaryRows + 1
 }
 
 // buildProcessesSurface builds the processes payload + generic surface row
@@ -2294,7 +2311,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	}
 	rows := processesFilteredSorted(st)
 	N := len(rows)
-	headerRows := processesHeaderRows(&st.Summary)
+	headerRows := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines)
 	tableRows := paneRows - headerRows
 	if tableRows < 1 {
 		tableRows = 1
@@ -2437,8 +2454,10 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 			Overscan: processesOverscan, MaxRows: processesMaxWindowRows,
 			MaxBytes: processesMaxWindowBytes, Truncated: truncated,
 		},
-		Detail:      buildProcessesDetail(st, rows, selectedID, sum.UptimeSeconds),
-		CommandMode: processesCommandMode(st),
+		Detail:       buildProcessesDetail(st, rows, selectedID, sum.UptimeSeconds),
+		CommandMode:  processesCommandMode(st),
+		ShowPerCPU:   st.ShowPerCPU,
+		ShowMemLines: st.ShowMemLines,
 	}
 	displayRows := make([]viewRowItem, 0, len(included))
 	for i, row := range included {
@@ -2694,6 +2713,26 @@ func looksLikeProcessRowID(s string) bool {
 	return isAllDecimalDigits(s[:colon]) && isAllDecimalDigits(s[colon+1:])
 }
 
+// processesParseVisibleToggle parses the optional visible/toggle boolean
+// fields shared by the summary visibility toggles (todo 120 follow-up).
+// Explicit visible wins over toggle; omitted fields default to a toggle.
+func processesParseVisibleToggle(req *JsonVal) (hasVisible, visible, toggle bool, errMsg string) {
+	toggle = true
+	if v := jsonGet(req, "toggle"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			return false, false, false, "toggle must be a boolean"
+		}
+		toggle = v.Boolean
+	}
+	if v := jsonGet(req, "visible"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			return false, false, false, "visible must be a boolean"
+		}
+		return true, v.Boolean, toggle, ""
+	}
+	return false, false, toggle, ""
+}
+
 func validateProcessesFilterValue(v string) bool {
 	if len(v) > processesMaxFilterBytes {
 		return false
@@ -2925,6 +2964,42 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			"action": "toggle-command", "changed": true, "command_mode": mode,
 			"view_id": rec.ID, "revision": st.Revision,
 		})
+	case "toggle-cpu-lines", "toggle-mem-lines":
+		hasVisible, visible, toggle, msg := processesParseVisibleToggle(req)
+		if msg != "" {
+			errorNoMutation("invalid_request", msg, nil)
+			return
+		}
+		cur := st.ShowPerCPU
+		field := "show_per_cpu"
+		if action == "toggle-mem-lines" {
+			cur = st.ShowMemLines
+			field = "show_mem_lines"
+		}
+		next := cur
+		if hasVisible {
+			next = visible
+		} else if toggle {
+			next = !cur
+		}
+		if next == cur {
+			finishNoSeq(map[string]any{
+				"action": action, "changed": false, "no_mutation": true,
+				field: cur, "view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		if action == "toggle-cpu-lines" {
+			st.ShowPerCPU = next
+		} else {
+			st.ShowMemLines = next
+		}
+		st.bumpRevision()
+		s.processesReconcileAndClamp(rec)
+		finishMut(map[string]any{
+			"action": action, "changed": true, field: next,
+			"view_id": rec.ID, "revision": st.Revision,
+		})
 	case "move", "select":
 		rows := processesFilteredSorted(st)
 		N := len(rows)
@@ -3090,7 +3165,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
-		headerRows := processesHeaderRows(&st.Summary)
+		headerRows := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines)
 		tableRows := paneRows - headerRows
 		if tableRows < 1 {
 			tableRows = 1

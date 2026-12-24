@@ -8768,9 +8768,19 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     pane_key[0] = '\0';
     snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
     pane_total = ae ? service_entry_line_count(ae) : 0;
-    if (pane_total > 0 && body_y0 < y1)
-      has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
-                             content_rows, p->first_line, 0, 0, &gv);
+    {
+      int sb_y0 = body_y0;
+      int sb_visible = content_rows;
+
+      if (ae && host_entry_is_processes(ae)) {
+        sb_y0 = host_processes_table_y0(&ae->processes, content_y0,
+                                       h->line_h);
+        sb_visible = host_processes_table_rows(&ae->processes, content_rows);
+      }
+      if (pane_total > 0 && sb_y0 < y1)
+        has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total, sb_visible,
+                               p->first_line, 0, 0, &gv);
+    }
     text_x1 = x1;
     if (has_v) {
       text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
@@ -10969,9 +10979,19 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     memset(&gv, 0, sizeof(gv));
     memset(&gh, 0, sizeof(gh));
     pane_total = ae ? service_entry_line_count(ae) : 0;
-    if (pane_total > 0 && body_y0 < y1)
-      has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
-                             content_rows, p->first_line, 0, 0, &gv);
+    {
+      int sb_y0 = body_y0;
+      int sb_visible = content_rows;
+
+      if (ae && host_entry_is_processes(ae)) {
+        sb_y0 = host_processes_table_y0(&ae->processes, content_y0,
+                                       h->line_h);
+        sb_visible = host_processes_table_rows(&ae->processes, content_rows);
+      }
+      if (pane_total > 0 && sb_y0 < y1)
+        has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total, sb_visible,
+                               p->first_line, 0, 0, &gv);
+    }
     text_x1 = x1;
     if (has_v) {
       text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;

@@ -2296,7 +2296,21 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 			}
 		} else {
 			lines := s.vm.viewLineCount(s.core, rec)
-			maxScroll := lines - paneRows
+			tableRows := paneRows
+			if rec.Kind == viewKindProcesses {
+				hdr := 0
+				if rec.Processes != nil {
+					hdr = processesHeaderRows(&rec.Processes.Summary,
+						rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
+				} else {
+					hdr = processesHeaderRows(nil, true, true)
+				}
+				tableRows = paneRows - hdr
+				if tableRows < 1 {
+					tableRows = 1
+				}
+			}
+			maxScroll := lines - tableRows
 			if maxScroll < 0 {
 				maxScroll = 0
 			}

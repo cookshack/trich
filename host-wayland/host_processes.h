@@ -22,6 +22,12 @@ struct ShmBuffer;
 #define HOST_PROCESS_COPY_MAX_BYTES 4800
 
 int host_processes_header_rows(const ServiceProcesses *p);
+/* Scrollable process-table viewport below the fixed summary/column header
+ * rows (todo 120 follow-up): vertical scrollbar geometry and hit-testing span
+ * only these rows, adapting to 1/m summary-line toggles. */
+int host_processes_table_rows(const ServiceProcesses *p, int content_rows);
+int host_processes_table_y0(const ServiceProcesses *p, int content_y0,
+                            int line_h);
 int host_processes_entry(const ServiceViewEntry *e);
 
 /* Custom pane renderer: summary header + sortable column header + windowed
@@ -46,12 +52,18 @@ int host_processes_sort(struct Host *h, const char *key, const char *direction,
                         int toggle, int has_toggle, const char *source);
 int host_processes_toggle_command(struct Host *h, const char *mode,
                                   const char *source);
+int host_processes_toggle_cpu_lines(struct Host *h, int visible,
+                                    int has_visible, const char *source);
+int host_processes_toggle_mem_lines(struct Host *h, int visible,
+                                    int has_visible, const char *source);
 /* Focused processes/top keymap: `c` toggles full command line vs short
- * comm; Dir-style `s` pending prefix with `s m` (mem_pct) and `s p`
- * (cpu_pct) sort chords. Same-field repeats pass toggle:true so the service
- * flips asc/desc; switching fields uses the service default direction.
- * Unbound `s <x>` chords show the empty-key shrug like Dir. Returns 1 when
- * tok is consumed on the processes surface. */
+ * comm; uppercase `M`/`P` sort directly by memory/CPU; `1` toggles per-CPU
+ * %Cpu lines (aggregate fallback); `m` toggles the two MiB Mem/MiB Swap lines;
+ * Dir-style `s` pending prefix with `s m` (mem_pct) and `s p` (cpu_pct) sort
+ * chords. Same-field repeats pass toggle:true so the service flips asc/desc;
+ * switching fields uses the service default direction. Unbound `s <x>`
+ * chords show the empty-key shrug like Dir. Returns 1 when tok is consumed on
+ * the processes surface. */
 int host_processes_key(struct Host *h, const ServiceViewEntry *e,
                        const char *tok, const char *source);
 int host_processes_filter(struct Host *h, const char *value,

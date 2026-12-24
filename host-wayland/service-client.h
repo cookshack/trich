@@ -263,6 +263,8 @@ typedef struct {
   int window_max_bytes;
   int window_truncated;
   char *command_mode;
+  int show_per_cpu;
+  int show_mem_lines;
   ServiceProcessDetail detail;
 } ServiceProcesses;
 

@@ -1549,6 +1549,8 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
   }
   p->filter = dup_json_str(po, "filter");
   p->command_mode = dup_json_str(po, "command_mode");
+  p->show_per_cpu = jbool(po, "show_per_cpu", 1);
+  p->show_mem_lines = jbool(po, "show_mem_lines", 1);
   cursor = jget(po, "cursor");
   if (cursor && cursor->kind == J_OBJ) {
     p->cursor_row = (int)jint(cursor, "row", 0);
