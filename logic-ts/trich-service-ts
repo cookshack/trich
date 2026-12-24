@@ -1,0 +1,16 @@
+#!/bin/sh
+# Wrapper for the trich TS/QuickJS slice backend (M2-T3).
+# Runs the QuickJS qjs binary (2025-09-13 or compatible) on trich-service.mjs.
+set -eu
+
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+QJS="${QJS:-/home/matt/tools/m2/quickjs-2025-09-13/qjs}"
+
+if [ ! -x "$QJS" ]; then
+  echo "trich-service-ts: QuickJS binary not found or not executable: $QJS (set QJS=/path/to/qjs)" >&2
+  exit 2
+fi
+
+TRICH_SLICE_TS_ARGV0="$0"
+export TRICH_SLICE_TS_ARGV0
+exec "$QJS" "$DIR/trich-service.mjs" "$@"

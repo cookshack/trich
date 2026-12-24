@@ -1,0 +1,353 @@
+package opencodehttp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	ocmodel "trich/internal/ocmodel"
+)
+
+func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
+	work := filepath.Clean(t.TempDir())
+	const token = "secret-token-123"
+	var mu sync.Mutex
+	var requests []struct {
+		Method string
+		Path   string
+		Query  string
+		Auth   string
+		Body   string
+	}
+	mode := "ok"
+	block := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		requests = append(requests, struct {
+			Method string
+			Path   string
+			Query  string
+			Auth   string
+			Body   string
+		}{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), string(raw)})
+		curMode := mode
+		mu.Unlock()
+
+		if curMode == "delay-agent" && r.URL.Path == "/api/agent" {
+			<-block
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized token="+token, http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/api/agent":
+			if r.URL.Query().Get("location[directory]") != work {
+				t.Errorf("agent location query = %q want %q", r.URL.Query().Get("location[directory]"), work)
+			}
+			agents := []map[string]any{
+				{"id": "build\n", "name": " Build\x00 ", "mode": "primary", "description": "Default"},
+				{"id": "hidden", "name": "Hidden", "mode": "subagent", "hidden": true},
+				{"id": ""},
+			}
+			for i := 0; i < ocmodel.MaxOpenCodeAgents+5; i++ {
+				agents = append(agents, map[string]any{
+					"id": fmt.Sprintf("bulk-%02d", i), "name": strings.Repeat("x", 300),
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"location": work, "data": agents})
+		case r.Method == "GET" && r.URL.Path == "/api/model":
+			if r.URL.Query().Get("location[directory]") != work {
+				t.Errorf("model location query = %q want %q", r.URL.Query().Get("location[directory]"), work)
+			}
+			if curMode == "model-503" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"model catalog unavailable"}`))
+				return
+			}
+			models := []map[string]any{
+				{
+					"id": "claude-sonnet-4", "modelID": "claude-sonnet-4", "providerID": "anthropic",
+					"name": "Claude \x00 Sonnet", "status": "active", "enabled": true,
+					"variants": []any{
+						map[string]any{"id": "low"},
+						map[string]any{"id": "high"},
+						map[string]any{"id": "high"},
+						"plain",
+					},
+				},
+				{
+					"id": "gpt-5", "modelID": "gpt-5", "providerID": "openai",
+					"name": "GPT-5", "variants": map[string]any{"medium": map[string]any{}, "low": map[string]any{}},
+					"enabled": false,
+				},
+			}
+			for i := 0; i < ocmodel.MaxOpenCodeModels+3; i++ {
+				models = append(models, map[string]any{
+					"id": fmt.Sprintf("bulk-%03d", i), "providerID": "p", "enabled": true,
+				})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"location": work, "data": models})
+		case r.Method == "POST" && r.URL.Path == "/api/session/ses_1/agent":
+			if curMode == "agent-bad" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":"unknown agent token=` + token + `"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == "POST" && r.URL.Path == "/api/session/ses_1/model":
+			if curMode == "model-variant-bad" {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"variant unsupported token=` + token + `"}`))
+				return
+			}
+			if curMode == "model-404" {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":"model not found"}`))
+				return
+			}
+			if curMode == "model-503" {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"model catalog unavailable"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-test", token, work, nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	agents, err := a.ListAgents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agents) != ocmodel.MaxOpenCodeAgents || agents[0].ID != "build" ||
+		agents[0].Name != "Build" || agents[1].Hidden == false {
+		t.Fatalf("http agents parse/bounds/sanitize mismatch: len=%d first=%+v second=%+v",
+			len(agents), agents[0], agents[1])
+	}
+
+	models, err := a.ListModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != ocmodel.MaxOpenCodeModels || models[0].ID != "claude-sonnet-4" ||
+		models[0].Name != "Claude  Sonnet" ||
+		len(models[0].Variants) != 3 || models[0].Variants[0] != "low" ||
+		models[0].Variants[1] != "high" || models[0].Variants[2] != "plain" ||
+		models[1].Enabled != false || len(models[1].Variants) != 2 ||
+		models[1].Variants[0] != "low" || models[1].Variants[1] != "medium" {
+		t.Fatalf("http models parse/bounds/variants mismatch: len=%d first=%+v second=%+v",
+			len(models), models[0], models[1])
+	}
+
+	res, err := a.SwitchAgent("ses_1", "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != "session.agent" || res.Agent != "planner" || res.SessionID != "ses_1" {
+		t.Fatalf("http switch agent result mismatch: %+v", res)
+	}
+	res, err = a.SwitchModel("ses_1", ocmodel.AdapterModelRef{
+		ID: "claude-sonnet-4", ProviderID: "anthropic", Variant: "high",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Action != "session.model" || res.Model != "claude-sonnet-4" ||
+		res.Provider != "anthropic" || res.Variant != "high" {
+		t.Fatalf("http switch model result mismatch: %+v", res)
+	}
+
+	mu.Lock()
+	var agentReq, modelReq struct {
+		Method, Path, Query, Auth, Body string
+	}
+	for _, r := range requests {
+		if r.Method == "POST" && r.Path == "/api/session/ses_1/agent" {
+			agentReq.Method, agentReq.Path, agentReq.Query, agentReq.Auth, agentReq.Body =
+				r.Method, r.Path, r.Query, r.Auth, r.Body
+		}
+		if r.Method == "POST" && r.Path == "/api/session/ses_1/model" {
+			modelReq.Method, modelReq.Path, modelReq.Query, modelReq.Auth, modelReq.Body =
+				r.Method, r.Path, r.Query, r.Auth, r.Body
+		}
+	}
+	mu.Unlock()
+	if agentReq.Body != `{"agent":"planner"}` ||
+		agentReq.Auth != "Bearer "+token {
+		t.Fatalf("http switch agent request mismatch: %+v", agentReq)
+	}
+	var modelBody struct {
+		Model struct {
+			ID         string `json:"id"`
+			ProviderID string `json:"providerID"`
+			Variant    string `json:"variant"`
+		} `json:"model"`
+	}
+	if err := json.Unmarshal([]byte(modelReq.Body), &modelBody); err != nil {
+		t.Fatalf("http switch model body json: %v body=%q", err, modelReq.Body)
+	}
+	if modelBody.Model.ID != "claude-sonnet-4" ||
+		modelBody.Model.ProviderID != "anthropic" ||
+		modelBody.Model.Variant != "high" ||
+		modelReq.Auth != "Bearer "+token {
+		t.Fatalf("http switch model request mismatch: %+v body=%+v", modelReq, modelBody)
+	}
+
+	setMode := func(m string) {
+		mu.Lock()
+		mode = m
+		mu.Unlock()
+	}
+
+	setMode("agent-bad")
+	_, err = a.SwitchAgent("ses_1", "missing")
+	if errors.Is(err, ocmodel.ErrOpenCodeAgentNotFound) == false {
+		t.Fatalf("http switch agent 404 err = %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), token) {
+		t.Fatalf("http agent error leaked token: %v", err)
+	}
+
+	setMode("model-variant-bad")
+	_, err = a.SwitchModel("ses_1", ocmodel.AdapterModelRef{
+		ID: "claude-sonnet-4", ProviderID: "anthropic", Variant: "bogus",
+	})
+	if errors.Is(err, ocmodel.ErrOpenCodeVariantUnsupported) == false {
+		t.Fatalf("http switch model variant err = %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), token) {
+		t.Fatalf("http variant error leaked token: %v", err)
+	}
+
+	setMode("model-404")
+	if _, err = a.SwitchModel("ses_1", ocmodel.AdapterModelRef{
+		ID: "nope", ProviderID: "anthropic",
+	}); errors.Is(err, ocmodel.ErrOpenCodeModelNotFound) == false {
+		t.Fatalf("http switch model 404 err = %v", err)
+	}
+
+	setMode("model-503")
+	if _, err = a.SwitchModel("ses_1", ocmodel.AdapterModelRef{
+		ID: "claude-sonnet-4", ProviderID: "anthropic",
+	}); errors.Is(err, ocmodel.ErrOpenCodeModelUnavailable) == false {
+		t.Fatalf("http switch model 503 err = %v", err)
+	}
+	if _, err = a.ListModels(); errors.Is(err, ocmodel.ErrOpenCodeModelUnavailable) == false {
+		t.Fatalf("http list models 503 err = %v", err)
+	}
+
+	// Request timeout returns a sanitized error and no token.
+	setMode("delay-agent")
+	a.client.Timeout = 60 * time.Millisecond
+	start := time.Now()
+	_, err = a.ListAgents()
+	if err == nil || time.Since(start) > 2*time.Second {
+		t.Fatalf("http agent timeout not enforced: err=%v elapsed=%v", err, time.Since(start))
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Fatalf("http timeout error leaked token: %v", err)
+	}
+	close(block)
+}
+
+func TestHTTPAdapterAttachMetadataAndHistory(t *testing.T) {
+	const token = "attach-secret-456"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/session/ses_attach":
+			_, _ = w.Write([]byte(`{"data":{"id":"ses_attach","title":"Attached","agent":"planner","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}}`))
+		case "/api/session/ses_attach/message":
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"m1","type":"assistant","sessionID":"ses_attach","agent":"build","model":{"id":"gpt-5","providerID":"openai","variant":"low"},"content":[]},
+				{"id":"m2","type":"model-switched","sessionID":"ses_attach","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}
+			]}`))
+		case "/api/session/ses_attach/permission",
+			"/api/session/ses_attach/form",
+			"/api/session/ses_attach/question":
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	a, err := newHTTPOpenCodeAdapterWithRawToken(
+		server.URL, "http-attach", token, t.TempDir(), nil, 0, ocmodel.DefaultOpenCodeImportLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+
+	res, events, err := a.AttachSession("ses_attach")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Title != "Attached" || res.Agent != "planner" ||
+		res.Model != "claude-sonnet-4" || res.Provider != "anthropic" ||
+		res.Variant != "high" {
+		t.Fatalf("http attach metadata mismatch: %+v", res)
+	}
+	var agentEvents []string
+	var modelEvents []ocmodel.AdapterModelRef
+	for _, ev := range events {
+		switch ev.Type {
+		case "session.agent.selected":
+			agentEvents = append(agentEvents, ocmodel.GetStr(ev.Data, "agent"))
+		case "session.model.selected":
+			mm, _ := ocmodel.MapGet(ev.Data, "model")
+			modelEvents = append(modelEvents, ocmodel.AdapterModelRef{
+				ID: ocmodel.GetStr(mm, "id"), ProviderID: ocmodel.GetStr(mm, "providerID"),
+				Variant: ocmodel.GetStr(mm, "variant"),
+			})
+		}
+	}
+	if len(agentEvents) != 1 || agentEvents[0] != "build" {
+		t.Fatalf("http attach agent history mismatch: %#v", agentEvents)
+	}
+	if len(modelEvents) != 2 || modelEvents[0].ID != "gpt-5" ||
+		modelEvents[1].ID != "claude-sonnet-4" ||
+		modelEvents[1].ProviderID != "anthropic" ||
+		modelEvents[1].Variant != "high" {
+		t.Fatalf("http attach model history mismatch: %#v", modelEvents)
+	}
+	foundSessionModel := false
+	for _, ev := range events {
+		if ev.Type != "session.created" && ev.Type != "session.updated" {
+			continue
+		}
+		if mm, ok := ocmodel.MapGet(ev.Data, "model"); ok &&
+			ocmodel.GetStr(mm, "id") == "claude-sonnet-4" &&
+			ocmodel.GetStr(mm, "providerID") == "anthropic" &&
+			ocmodel.GetStr(mm, "variant") == "high" {
+			foundSessionModel = true
+		}
+	}
+	if foundSessionModel == false {
+		t.Fatalf("http attach session info event missing model: %+v", events)
+	}
+}

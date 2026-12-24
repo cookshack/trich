@@ -1,0 +1,1017 @@
+# `bin/`
+
+Host-side tooling for Trich. No dependency on the native host or the
+future logic layer.
+
+## `trich-fetch-icons` (mode icon font asset)
+
+Fetches the pinned MIT-licensed Bootstrap Icons font into the gitignored
+`host-wayland/assets/` directory (`bootstrap-icons.woff` plus
+`LICENSE.bootstrap-icons`). The repository stores no icon/font files or
+license text, only the package/version/checksum in the script; the host falls
+back to its procedural mode icons until the script has run. Run once after
+checkout, or with `--force` to refetch:
+
+```sh
+bin/trich-fetch-icons
+# or: make -C host-wayland icons
+```
+
+## `trich` (single-command service + host launcher)
+
+M7-T8 owner launcher: one command starts or reuses a persistent Go context
+service and runs the built `host-wayland/trich-host` in the foreground
+attached to it. The daily launcher is a compiled, stdlib-only Go binary
+(`logic-go/cmd/trich` + `internal/launcher`, built to the ignored
+`logic-go/.build/trich`) with **no Node process** on the launch path; the
+6296-line JS orchestrator has been retired (recoverable from git history if
+needed for reference only). `bin/trich` is now a thin POSIX
+`exec` wrapper/build-freshness shim: when `.build/trich` is missing or
+older than `logic-go` `*.go`/`go.mod`/`Makefile`/`go.sum` it rebuilds it with
+`GO` (env override), the baked toolchain path, or `go` on `PATH` (passing the
+same `LDFLAGS` build key as the Makefile), then execs it so argv, stdin/stdout/
+stderr, exit codes, signals, and log paths pass straight through. Build it in a
+dev container with:
+
+```sh
+PATH=/home/matt/tools/m2/go/bin:$PATH make -C logic-go build
+# produces logic-go/.build/trich-service and logic-go/.build/trich
+./bin/trich --version
+# trich build_key=<key> protocol=1
+```
+
+If the launcher binary is stale/missing and no Go toolchain is available, the
+wrapper exits `2` before touching runtime state with an actionable message
+naming the missing binary, `GO` if invalid, and
+`make -C logic-go build`. A prebuilt fresh binary works on hosts
+without Go (`GO=/nonexistent/go`).
+
+Run it from the host Wayland session in a checkout with prebuilt binaries (or
+a dev container with Go available for stale/missing builds).
+
+Host with no Go toolchain (e.g. host g): Go is only needed to rebuild
+`logic-go/.build/trich-service`; the launcher runs a preflight before starting
+a new service (not for live reuse, `status`, or `stop`). If the service binary
+is missing or older than `logic-go/go.mod`/`*.go` (recursively) and no usable Go toolchain is
+found (`GO` if set, baked `/home/matt/tools/m2/go/bin/go`, or `go` on `PATH`),
+it exits nonzero before creating the runtime dir or writing pid/log/argv, with
+a message naming `make -C logic-go build` (or `GO=/path/to/go`).
+Refresh the binary in the dev container after merges; a live socket+token is
+still reused/attached even when the local binary is stale, and `status`/`stop`
+never require Go or a fresh binary.
+
+Host binary: unless `--no-build` is given the launcher first checks the host
+binary freshness directly, deriving its inputs from the host `Makefile`
+(`HOST_SOURCES`, `HOST_HEADERS`, `CLIENT_SOURCE`, `CORE_OBJS`, `CORE_HEADERS`,
+`SYNTAX_HEADERS`, `SYNTAX_DEPS`, `SYNTAX_LIB`, protocol XMLs, and the Makefile
+itself) so every split `host_*.c`/`host_*.h` module, slice/syntax dependency,
+and the syntax archive are covered; missing/unreadable inputs conservatively
+request a rebuild and name the path. When current it skips `make` entirely on
+startup. Only when missing/stale does it run
+`make -C host-wayland`; if that fails (for example no C compiler
+or Wayland dev packages), it exits before starting the service with a message
+pointing to `make -C host-wayland`; this is reported as a host
+build failure, not a service failure. `--no-build` skips both the check and
+build and requires an executable `trich-host`. The host `Makefile` depends
+explicitly on syntax sources/archive so an up-to-date `make` does not relink
+the host binary on every invocation. Service freshness also checks
+`logic-go/Makefile` (and `go.sum` if present) in addition to `go.mod` and all
+`*.go` recursively (including `cmd/` and `internal/`).
+
+Startup fast path: the Go launcher opens the profile JSON store (`profile.json`,
+see `PROFILE-STORE.md`) once per launch
+for saved window/zoom, mounts, and persisted config, and reads the optional
+global opt store and global declarative init (`~/.config/trich/init.json`)
+at most once per launch (stat/absence checks keep the common missing case cheap;
+launch never creates either). Effective options merge `global opt < global
+init < profile opt < profile init` (profile wins per key; global init layers
+below profile stores/init and is recomputed every launch without persistence;
+missing global init is silent, invalid/unsafe warns `global_init_invalid` and
+continues without it). The declarative `init.json` loader
+and deterministic profile-config generator/schema sanitizer are compiled into
+the Go launcher (`internal/launcher`, reusing 084's Go store/schema/option-meta
+layer); absent init builds the effective profile config without spawning Node
+or importing any `.mjs` module, and when either init file is present the
+declarative loader/profile-config path runs and unchanged option/state values
+are not rewritten. Existing profile-store reads skip the writer lock (and its
+lock-file fsync) on the common fast path; the store lock/atomic write path runs
+only when the store is absent or values actually change. On live reuse one health probe is shared between the preflight
+decision and attach (no duplicate socket roundtrip), service readiness polling
+starts at 5 ms and backs off to 25 ms, and the host build check is skipped when
+current. Set `TRICH_NATIVE_TIMING=1` to emit additive launcher stage lines
+`trich: timing stage=<name> ms=<n> delta=<n>` (`cli_ready`,
+`wayland_check`, `build_host` with `rebuilt=0|1`, `profile_state`,
+`mounts_config`, `service_probe`, `service_preflight`, `runtime_prepare`,
+`profile_config`, `service_ready`, `profile_config_write`, `host_spawn`,
+`host_exit`); default output is unchanged.
+
+```sh
+cd ~/src/trich
+./bin/trich                    # start/reuse service + host
+./bin/trich --work ~/src/proj   # service workspace root
+./bin/trich --runtime /tmp/opencode/trich-session-1
+./bin/trich status             # running pid/socket/log/argv
+./bin/trich status --json      # stable JSON probe
+./bin/trich logs               # last 80 service log lines
+./bin/trich logs --lines 20    # last 20 lines
+./bin/trich logs -f            # follow appended lines (Ctrl-C)
+./bin/trich doctor             # read-only readiness diagnostics
+./bin/trich stop               # stop verified service pid
+./bin/trich restart            # stop + start service + host
+./bin/trich --restart --width 1200 --height 700
+./bin/trich --profile Monitor --runtime ~/src/trich/out/monitor \
+  --work ~/src/trich --open top                   # separate monitor trich with top open
+./bin/trich --help
+```
+
+Options:
+
+- **Launcher**: `--runtime DIR` (or `--runtime-dir DIR`; default gitignored
+  `<checkout>/out/session/`), `--work DIR` (default current
+  directory), `--no-build` (skip incremental host `make`), `--open top`
+  (launch/restart only; validated, only `top` accepted) opens/focuses the
+  built-in `top` processes tab in the context service before the window
+  attaches. It is launcher-only (no service/host argv or config layer): the
+  launcher sends an authenticated command-role `hello` + `top` over the
+  existing context socket using the runtime/host tokens in memory only
+  (never printed/logged/argv), so the host's first frame already shows `top`
+  and the startup fast path/timing stages are unchanged when `--open` is
+  omitted. Reuse selects the existing singleton `top` tab without duplicating
+  it; `top` remains a normal command in every trich.
+- **Service passthrough** (used when a new service is started; ignored when
+  reusing a live one): `--opencode-fixture FILE`, `--opencode-url URL`,
+  `--opencode-token-env VAR`, `--opencode-supervisor PATH`,
+  `--opencode-runtime-kind auto|docker|podman`, `--opencode-image NAME`,
+  `--opencode-mounts-extra FILE`, `--opencode-container-timeout-ms N`,
+  `--opencode-mounts-fixture FILE`, `--restore-file PATH` (default
+  `RUNTIME/restore.json`), `--no-restore` (startup only: skip loading the
+  restore file for a fresh service without touching it; recover from a
+  malformed restore or use the launcher hint printed when a fatal restore exits
+  `2`), `--context-id ID` (default `ctx`),
+  `--file-watch-interval MS` (open editable buffer watcher interval, default
+  `750`, `0` disables), `--proc-root PATH` (procfs root for `top`, default
+  `/proc`), `--proc-tick-ms N` (process sampler interval, default `1000`,
+  `1..60000`). The service runs with `--role command`, and the host
+  attaches with `--role edit`. `--opencode-url`/fixture/static adapters remain
+  the explicit manual/test fallback; normal Code creates use per-buffer
+  containers through the default supervisor below.
+- **Host options forwarded**: `--exit-after-ready`, `--script FILE`, `--width N`,
+  `--height N`, `--size PX`, `--theme dark|light` (validated by the launcher;
+  missing/other values fail before spawning or reusing anything), `--no-syntax`,
+  `--windowed-view`, `--legacy-view`, `--text`, `--font`, `--primary-text`, `--ppm`,
+  `--ppm-final`, `--ppm-step-dir`, `--exit-after-seq N`, `--exit-after-ms N`,
+  `--exit-on-external-update`, `--send-key SEQ`, `--send-text TEXT`,
+  `--send-point OFFSET`, `--send-quit`.
+  - **Light Mode / theme**: `trich --theme light` starts the window in
+    the Solarized light theme (`--theme dark` is the default). Interactively,
+    `A-x light mode` and `A-x dark mode` (also `A-x toggle theme`) switch the
+    current window; the choice is per window and does not mutate service
+    context state.
+  - **Options overlay**: the host-owned Options overlay (`A-x options`, `A-x
+    options global`, `A-x options profile`; commands `options`, `options
+    global`, `options profile`; script `options ...`) edits the effective
+    options with scope markers (`default`/`global`/`global_init`/`profile`/
+    `init`, `*` when a lower explicit layer is shadowed) and a target layer:
+    `profile` by default,
+    `t` or `options scope profile|global` (and `options global/profile`) picks
+    `global`; `d`/`options delete <key>` resets the key in the target layer so
+    the value falls back profile -> global init -> global -> default; script
+    `options set <key> <json>` sets the target layer. Bool toggles,
+    `core.theme.mode`, array/struct detail expansion and `g` refresh keep
+    working. Effective options follow schema defaults < global opt < global
+    init < profile opt < profile init config options (`init.json`; legacy
+    `init.mjs` triggers an actionable conversion warning without evaluation;
+    see "Option layers and `trich-profile`" below).
+    Changed options
+    are written to the `trich-window-state/v1` bridge as an optional bounded
+    `"option_changes"` map (`{"<key>":{"scope":"profile|global","value":...}}`
+    or `{...,"delete":true}`) and applied only to the named profile JSON store
+    `opt` map or global store on host exit; the legacy `"options"` map is
+    still accepted as profile-layer sets, a bridge containing both maps is
+    rejected whole, invalid/oversized maps are ignored whole with a generic
+    warning, delete of an absent key is a no-op, global stores are created only
+    for global sets, and values never appear in logs/stderr. Host bridge
+    encoding refuses an oversized pending map cleanly (no partial JSON).
+  - **Syntax**: `--no-syntax` renders buffers plain (disables the bounded
+    lexical syntax fallback); the default keeps token coloring on.
+  - **Windowed mode (default)**: the launcher forwards the host's negotiated
+    windowed view v2 flag over the service socket by default (`mode=windowed`
+    logs when the host/service negotiate it; automatic legacy v1 fallback when
+    the service/build does not negotiate `view-window-v1`). `--windowed-view`
+    remains accepted explicitly. `--legacy-view` (or `TRICH_LEGACY_VIEW=1`) is
+    the escape hatch for debugging/tests and runs the full legacy v1 path;
+    combining `--legacy-view` with `--windowed-view` is rejected. Launcher
+    always supplies `--socket`, so no extra socket flag is needed.
+- **Subcommands/flags**: `status`/`--status` (plus `status --json`),
+  `logs` (`--lines N`, `-f`/`--follow`), `doctor`, `stop`/`--stop`,
+  `restart`/`--restart`, `--help`/`-h`, and `--version` (prints
+  `trich build_key=<key> protocol=1`). The host requires
+  `WAYLAND_DISPLAY` and a live socket under `XDG_RUNTIME_DIR` (or an absolute
+  `WAYLAND_DISPLAY`); missing display fails clearly with exit `2` before
+  touching the runtime/service. `status`, `logs`, `doctor`, and `stop` work
+  without a display.
+  - `status --json` prints schema `trich-status/v0` (no token value;
+    exit `0` running, `1` not running, `2` unresponsive/wedged). `logs`
+    defaults to the last 80 lines (`--lines N`, `-f`/`--follow`), works
+    headless, refuses unsafe log paths, and never prints the token. `logs` /
+    `logs -f` scan the service log backward in bounded chunks (and follow
+    appended data in bounded chunks with truncation/rotation handling), so
+    small tails on large logs do not read or allocate the whole file. `doctor`
+    is read-only diagnostics + next steps (exit `0` unless a real blocker).
+    Live reuse probes protocol health and requires matching effective `--work`
+    (default cwd) and explicit context service options; mismatch exits `2`,
+    and a wedged socket is refused without unlinking a live service.
+
+Runtime layout (directory mode `0700`, created safely; non-symlink owned dir):
+
+- `context.sock` (`0600`) and `token` (`0600`) owned by the Go service.
+- `service.pid` (`0600`) written by the Go service.
+- `service.log` (`0600`, appended) and `service.argv` (`0600`, JSON argv)
+  written by the launcher; `status` prints the service log path and argv.
+- `restore.json` default restore file (or the `--restore-file` path), preserved
+  across stop/restart. Startup per-view/entry salvage repairs or skips invalid
+  restore views/fields with a safe `trich-slice: restore: salvaged ...` log and
+  additive `restore_salvage` status (never raw paths/text/tokens); whole-file
+  structural failure still stops the service with exit `2`, and the launcher
+  error includes a `--no-restore` recovery hint. `--no-restore` starts fresh
+  without loading the file and leaves it untouched until an explicit
+  `restore-save`.
+- Capability/host-token values are read only in memory when needed for
+  fallback auto-save restore or `--open top`; they are never printed, logged,
+  or written to status/argv metadata (which contain only paths).
+
+Lifecycle:
+
+- **Service binary preflight**: before starting a new service (first launch,
+  stale recovery, or `restart`), the launcher checks whether
+  `logic-go/trich-service` would rebuild its `.build/trich-service` binary and
+  whether a usable Go toolchain exists (`GO` if non-empty, baked
+  `/home/matt/tools/m2/go/bin/go`, or `go` on `PATH`). A missing/stale binary
+  with no toolchain fails early with `service binary is stale/missing (...);
+  no Go toolchain on this host. Build it in the dev container: make -C
+  trich build (or set GO=/path/to/go).` (or names the bad `GO`
+  path), before creating the runtime dir or touching pid/log/argv/stale
+  artifacts. The preflight is skipped for live reuse and `status`/`stop`.
+- **First invocation** prepares the runtime dir, starts the detached
+  `trich-service --service socket --runtime-dir RUNTIME --work WORK --role
+  command ...` when no live service answers on the socket, waits for the
+  socket/token/pid (and service `info` readiness), then runs `trich-host
+  --socket SOCKET --token-file TOKEN --role edit` in the foreground.
+- **Live service reuse**: if the socket answers a bounded unauthenticated
+  protocol hello and the token file is valid, a new invocation attaches a new
+  host instead of failing (`socket already in use` is avoided); the existing
+  pid/context/work are kept. Effective `--work` (default cwd) and explicit
+  service options must match the live service, otherwise reuse fails with exit
+  `2`. A connected but unresponsive service is reported wedged and refused
+  (stop/restart), never silently attached or unlinked. Reuse skips the Go
+  preflight, so it still works when the local service binary is stale or Go is
+  unavailable.
+- **Host exit** (close window, `--exit-after-ready`, Escape/Ctrl+q, failure)
+  detaches/ends only the host; the service and context stay alive for the next
+  attach. The launcher returns the host's exit code. Host exit code `7`
+  (the host restart titlebar control/command) triggers the interactive restart
+  loop in the same launcher process: sync/save the window-state bridge,
+  auto-save restore, stop the verified service, regenerate profile config,
+  start a fresh service (new token, same work/restore/container options), and
+  relaunch the host with the same host options. `--no-restore-save` skips the
+  restore save in this loop too; notices stay concise and never include the
+  token or profile option values. Unless `--exit-after-ready` is used, the
+  host's bridge file is synced into the profile (window state/zoom/theme plus
+  any changed `"options"` map entries).
+- **`stop`** reads `service.pid` and verifies `/proc/<pid>/cmdline` is the
+  `trich-service --service socket` for this runtime before `SIGTERM` (with a
+  re-verified `SIGKILL` fallback). It stops only that recorded pid and removes
+  owned socket/token/pid/argv leftovers (service also cleans its own). A stale
+  socket/token/pid is safe to clean when the service is dead; a non-socket
+  `context.sock`, symlink, or other-owner file is refused and left untouched.
+  A stale `service.pid` pointing at an unrelated live process is ignored (that
+  process is never killed). Restore files, logs, and the runtime dir remain.
+- **`restart`/`--restart`** runs stop (same verification) then starts a fresh
+  service (new token/context; restore file persists) and the host; a later
+  host exit 7 still runs the interactive restart loop.
+
+### Monitor trich (`top`) durability workflow (todo 061)
+
+There is no special "monitor mode" or monitor daemon: a durable monitor is a
+normal trich/profile whose **own context service** has `top` open on its own
+workspace (D17: the context service owns the background sampler; the window is
+only a client). A separate monitor trich therefore needs its own service/context
+- use a dedicated `--runtime DIR` (profile optional for window state/options):
+
+```sh
+# Recipe for the owner's GNOME workspace: a separate Monitor profile/runtime
+# whose service keeps sampling even when other trichs restart or their windows
+# close. Bind this to a GNOME custom shortcut / .desktop launcher or alias:
+alias trich-monitor='~/src/trich/bin/trich --profile Monitor \
+  --runtime ~/src/trich/out/monitor --work ~/src/trich --open top'
+# GNOME custom shortcut Exec= (one line):
+# /home/matt/src/trich/bin/trich --profile Monitor --runtime /home/matt/src/trich/out/monitor --work /home/matt/src/trich --open top
+```
+
+A GNOME `.desktop` file works the same way (`Exec=<path>/bin/trich --profile Monitor --runtime <path>/out/monitor --work <path> --open top`).
+The same `top` command (`A-x top` or `command run top`) remains available in
+every trich.
+
+Durability behavior:
+
+- Closing/reopening a trich's window detaches/reattaches only the host; its
+  service and sampler keep running (same pid/socket/tokens/revisions).
+- Stopping/restarting **another** trich's host/service never affects the monitor
+  trich (separate runtime/context). Restarting the **monitor trich itself** ends
+  `top` for that trich (same as killing terminal `top`); the saved restore file
+  reopens the `top` tab with its sort/filter/cursor/scroll configuration on the
+  next launch and samples immediately. Surviving *other* trichs is the
+  requirement.
+- `restore.json` persists only the `top` view layout/tab and `processes` view
+  config (`sort.key`/`direction`, `filter`, `cursor`, optional `selected_id`,
+  plus pane `scroll`); rows/summary/PIDs/comm/cmdlines/environment/tokens are
+  never persisted. If `/proc` is unavailable on restore/sample, the surface
+  reports structured `state:"error"` (no prior sample) or `state:"stale"` with
+  the last rows and bounded `summary.error` code; recovery clears it.
+- Optional lightweight check command (headless Weston, deterministic fixture
+  procfs): `./bin/trich-processes-durability-check.sh` starts editor
+  A and monitor B, restarts A's host/service while asserting B's pid/socket/
+  tokens/sampler revisions continue, closes/reopens B's window against the same
+  service, saves/restarts B and verifies top config/scroll restore + fresh
+  sample, then exercises stale/error `/proc` states and cleanup/no-orphan checks.
+
+### Default Code container supervisor (todo 048)
+
+A plain `./bin/trich` automatically uses Trich-style
+per-buffer Code containers on a host with Docker/Podman and the
+`opencode-bred` image: unless an explicit `--opencode-supervisor PATH` or
+`TRICH_OPENCODE_SUPERVISOR` is supplied, the launcher resolves the checkout's
+`bin/trich-opencode` helper, validates it as a regular executable
+file (symlinks/non-regular/non-executable are refused without running them),
+and forwards it to the Go service as `--opencode-supervisor`. The Go service
+also resolves the same `../../bin` repo sibling from `logic-go/.build` for
+direct service invocations. Precedence is explicit `--opencode-supervisor` >
+`TRICH_OPENCODE_SUPERVISOR` > resolved default; when env is set the launcher
+does not add a conflicting default flag (the service reads the env itself).
+A missing/broken default helper or broken explicit supervisor is an explicit
+failure, not a silent static fallback: service `code-session create` returns
+structured `supervisor_unavailable` with no mutation. `--opencode-url` and
+`--opencode-fixture` remain explicit static/manual/test fallbacks and keep
+precedence for normal creates when configured.
+
+Container PID 1 init rule: default runs of the `opencode-bred` image keep its
+`ENTRYPOINT ["/usr/bin/tini", "--", "opencode"]` as PID 1 and pass no runtime
+`--init` (no double init). Docker/Podman `--entrypoint` replaces that image
+entrypoint, so every launch path that overrides it — `bin/codesh
+--entrypoint bash` and `trich-opencode`'s custom `--opencode-bin`/metadata
+`opencode_bin` runs — passes runtime `--init` to keep orphan reaping and
+signal forwarding, including on custom images without tini. New launch paths
+must follow the same rule.
+
+Readiness is visible without secrets or candidate values:
+
+- `trich status` human output includes
+  `supervisor: present (source=default|flag|env, <path>)` or
+  `supervisor: unavailable (source=..., reason, expected <path>)`.
+- `trich status --json` includes
+  `supervisor: {source, status, present, path?, reason?}` (schema
+  `trich-status/v0`).
+- `trich doctor` reports `[ok] container supervisor: present
+  (source=..., <path>)`, or a `[warn]` with a next step to restore the helper
+  or pass a valid `--opencode-supervisor PATH`, alongside runtime/image
+  readiness. These checks are read-only and create no runtime directory or
+  store.
+
+Live reuse compares explicit supervisor requests with the running service
+argv and refuses mismatches (exit `2`) without stopping or mutating the live
+service; a pre-048 service without `--opencode-supervisor` is compared against
+the resolved default helper rather than silently reusing the wrong supervisor
+identity. Restart a pre-048 live service with `trich restart` to pick up
+the default helper; a normal plain `--restart` starts the new default.
+Token values, URLs, credentials, and mount candidate values/paths are never
+printed in status/doctor/argv/log output.
+
+Check: `./bin/trich-check.sh` runs under private headless
+Weston (`weston --backend=headless-backend.so --socket=wayland-test
+--use-pixman`) and covers `--help`, missing-display errors, one-command startup,
+modes/files, fixture/context/restore/work option forwarding, host
+width/height/size/ppm/script/exit-after-ready forwarding, `--theme light`
+(`host_theme theme=light source=flag` + light PPM), `--no-syntax`
+(`host_syntax ... state=disabled`), invalid/missing `--theme` rejection before
+service/host spawn, `--windowed-view` acceptance/forwarding (runtime
+`mode=windowed` assertion runs when the host advertises the flag; otherwise
+reported skipped pending M7-T22), live second attach
+reuse, headless `status` and `status --json` (running and stopped), `logs`
+tail/`--lines`/follow with SIGINT/SIGTERM, log path safety refusals and token
+non-leak, headless `doctor` (ready, blocked missing binary/Go, stale/unsafe
+runtime checks without mutating runtime state), token non-leak, `restart`,
+interactive host exit 7 restart loop (fake host exits 7 once; bridge window
+state sync, auto-save restore split/edits, fresh service/token, profile config
+regeneration, `--no-restore-save` sentinel, host relaunch, no leaks), `stop`
+cleanup/idempotence, stale socket/token/pid recovery with an unrelated
+stale pid, stale stop cleanup, non-owned non-socket/symlink refusal, default
+runtime path status, and `--open top` validation/first-frame top/reuse/timing/
+non-leak. It verifies the Go wrapper runs with `GO=/nonexistent/go`
+after a fresh build. Preflight cases use a temporary sandbox copy of the
+launcher/wrapper/sources so the worktree binary and mtimes are never mutated:
+missing service binary with `GO=/nonexistent/go` fails clearly without creating
+the runtime dir; stale service binary fails clearly for a bad `GO` path and
+leaves existing runtime/sentinel pid untouched; live reuse still attaches
+despite a stale local binary; a failing host `make` reports the host build
+command and does not create runtime state; token non-leak still holds. The
+focused startup-latency section verifies `TRICH_NATIVE_TIMING=1` stage logs, one
+consolidated service probe on reuse, `build_host` rebuilt=0 fast-path cost, and
+that a failing `make` on `PATH` does not block a launch when the host binary is
+already current (printing launcher pre-host-spawn medians). The freshness
+section derives the dependency list independently with `make -p -n` in a
+sandbox, makes each listed host/slice/syntax/protocol input and the syntax
+archive newer than `trich-host` and requires a rebuild decision naming that
+path, probes missing/unreadable inputs for `rebuilt=1` reasons with the path,
+and verifies an up-to-date tree skips `make` (rebuilt=0) without touching
+worktree binaries/mtimes. A companion service freshness sandbox check runs
+read-only `doctor` probes over `logic-go/Makefile`, `go.mod`, all `*.go` recursively,
+optional `go.sum`, and missing/unreadable source dirs, expecting fresh or
+stale reasons naming the path. The
+final section covers the global opt layer: global-only launch values, profile
+override precedence, explicit CLI flags winning, scope-aware Options bridge
+set/delete/fallback and isolation, generic invalid/unsafe-global warnings, the
+absent-global init-absent fast path (no `trich-profile-config` import, timing
+stages present), unsafe/absent-db global directory warnings across launch,
+profile-config, doctor, and status, metadata-only doctor/status diagnostics,
+and value/token non-leak. The last section covers the option schema and
+scope-aware bridge: generated `option_meta` (types/defaults/sources/shadowed/
+layers and redacted sensitive layers), profile/global set/delete/fallback and
+isolation, global theme isolation from the top-level bridge theme, legacy
+`"options"` compatibility, both-maps rejection, invalid/oversized whole-map
+ignore, delete-absent global no-create, and secret/token non-leak. For
+end-to-end cold/warm/restore numbers and the proposed launcher budget see
+`bench/LAUNCHER.md` (`node bench/bench.mjs launcher`).
+
+Limitations: the launcher cannot compile Go on a host without a toolchain (or
+the C host without a compiler/dev packages); after Go or host source merges on
+such a host, refresh `logic-go/.build/trich-service` and/or
+`host-wayland/trich-host` in the dev container (or use `--no-build` with a
+fresh prebuilt host). Preflight mirrors the wrapper's rebuild check at launch
+time and cannot prevent a source merge racing with service start. Native has no
+secrets reader yet (Electron init secrets are not wired natively; never put
+secrets in global/profile opt tables). Dynamic option defaults (`core.fontSize`
+from `--size`/display/saved zoom, `core.theme.mode` host default, and the
+`code.mounts.extra` empty-list fallback) stay metadata-only so explicit CLI and
+derived behavior win; options outside the known schema remain opaque and
+read-only in the overlay until a component consumes them. One context
+service per runtime dir; no cross-process startup lock (concurrent first
+launches may race, the second exits with the service's `socket already in use`
+error rather than attaching); host `--scenario`, `FILE` positional, and
+scenario contract flags are not accepted with the service client; `stop`
+requires a readable verified `service.pid` for a live service (it refuses to
+guess otherwise); the host is foreground-only (no background window launcher);
+display/seat behavior remains the host's.
+
+## Option layers and `trich-profile`
+
+Native options live in two versioned JSON stores (`trich-profile-store/v1`,
+see `PROFILE-STORE.md`) with the same flat `opt(key, value)` maps (JSON
+values, key names like `core.fontSize`, `code.mounts.extra`); legacy SQLite
+`profile.db`/`global.db` are migrated explicitly with `trich-profile migrate`:
+
+
+- **Global store** (user-level, shared by all profiles):
+  `${XDG_CONFIG_HOME:-$HOME/.config}/trich/global.json`, managed by
+  `trich-profile --global opt ...`. Parent dir `0700`, file `0600`,
+  current-user owned, non-symlink, meta `schema_version=1`/`scope=global`.
+  Missing `global.json` under a safe or absent parent directory is normal:
+  launch, `status`, `doctor`, reads, and `--no-write` never create it; only
+  `--global opt set` creates it safely. An existing unsafe parent directory
+  (wrong mode/owner, group/other-writable, symlink, non-directory) is invalid
+  even when `global.json` is absent. It is never listed by
+  `profiles`/`profile list` and cannot be deleted or copied by profile
+  management commands. Invalid/unsafe/corrupt global stores warn generically
+  as `global_store_invalid` (no option values) and act as no global layer;
+  `doctor`/`status` report its path, presence, safety, and opt count from
+  metadata only (no values printed, no creation).
+- **Global declarative init** (user-level, shared by every profile):
+  `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`, same
+  `trich-init-input/v1` JSON schema/no JS evaluation as profile `init.json`
+  (see below). It layers above the global opt store and below profile
+  options/init: `defaults < global opt < global init < profile opt < profile
+  init`. It is read-only and never created or persisted by the loader:
+  file must be regular, non-symlink, current-user owned, not group/other
+  writable (`0644`/`0600` allowed), under a current-user-owned non-symlink
+  `trich` parent dir without group/other access (`0700`); missing
+  global init is silent and zero-cost. Invalid/unsafe global init warns
+  generically as `global_init_invalid` (specific safe code in diagnostics),
+  acts as no global init layer, never writes the profile store, and lets
+  profile config/init continue. Global init options/state are recomputed on
+  every launch and never persisted into the profile store, so steady-state
+  launches keep zero writes and changing global init updates effective config
+  without touching profile stores. `doctor`/`status` JSON/human diagnostics
+  report path/state/present/safe/mode/code/issue/warning/counts plus effective
+  merged option/state counts and mounts.
+- **Profile store** (per profile):
+  `${XDG_CONFIG_HOME:-$HOME/.config}/trich/profile/<Name>/profile.json`,
+  managed by `trich-profile` (`--profile NAME` / `--profile-dir DIR`). Stores
+  per-profile opt overrides, state, and window geometry as strict versioned
+  JSON; writes use an explicit lock file and temp+fsync+rename atomic switch.
+  Legacy `profile.db` requires `trich-profile migrate` (backup `profile.db.bak`).
+
+Effective option precedence:
+
+```
+defaults  <  global opt  <  global init  <  profile opt  <  profile init
+```
+
+Init config options are `init.json` (`trich-init-input/v1`) normally, or legacy
+`init.mjs` `Opt.set` while it remains as a compatibility/conversion path.
+Profile init overrides global init, which overrides global opt; deleting a
+profile key falls back to global init then global, and deleting a global key
+falls back to the layer below. Profile init options are merged by
+`trich-profile-config` and persisted into the profile opt table in one batched
+transaction with the profile-config state, so they keep overriding saved
+profile values; global init options are never persisted and are recomputed
+each launch; unchanged launches perform zero store writes. Bindings, places,
+commands, roots, and computed overrides live in init config: global init
+state is overlaid by profile init state (commands/places by `name`, bindings
+by normalized `key`, roots as a sorted union; no deletion syntax initially),
+with profile init persisted while global init is recomputed. Global values
+are merged read-only and are never copied into the profile `opt` map.
+Explicit CLI flags (`--size`, `--theme`, mount flags,
+etc.) still win downstream in the launcher/host/service. The host Options
+overlay writes bridge changes only to the selected profile or global layer.
+
+### Option schema, defaults and types
+
+`bin/trich-option-schema.mjs` is the one shared source of truth for
+`trich-profile` CLI validation, `trich-profile-config` merge/metadata, and the
+launcher fast path (the host reads the resulting metadata from the existing
+generated profile-config file, so no extra startup scan/read is needed). Known
+native options:
+
+| key | type | default / range / enum | notes |
+| --- | --- | --- | --- |
+| `core.fontSize` | int | 6..128 | dynamic (host `--size`/display/saved zoom) |
+| `core.theme.mode` | str | enum `dark|light` | dynamic (host default/`--theme`) |
+| `code.mounts.extra` | array | default `[]` | dynamic; launcher mount validation stays authoritative |
+| `core.throwOnWarn.enabled` | bool | `false` | static default |
+| `minimap.enabled` | bool | `true` | static default |
+| `minimap.text.type` | str | enum `blocks|characters`, default `blocks` | |
+| `ruler.col` | int | default `100` | no invented range |
+| `core.vc.github.pr.dirs` | struct | object of strings, default `{}` | `value_type: "str"` in metadata |
+| `code.provider.agent` | str | default `goat` | |
+| `code.model.agent` | str | default `deepseek/deepseek-v4.1-flash` | |
+| `code.variant.agent` | str | default `""` | |
+| `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
+| `query.model.local` | str | default `mistral` | |
+
+Static defaults materialize into effective `options` (so `trich-profile-config`
+and the launcher expose the default layer). Dynamic defaults are marked
+`dynamic: true` in `option_meta` and are never materialized statically, so they
+cannot override CLI flags or host derivation. `trich-profile opt set` rejects a
+known key with wrong type/range/enum (exit non-zero, structured
+`option_value_invalid` message naming only the key/expectation, never the
+value) for both profile and global stores; unknown keys remain allowed and are
+preserved for forward compatibility. Invalid known layer values read from an
+existing store/init are skipped with the generic `option_value_invalid` warning
+code and fall back profile init -> profile -> global init -> global -> default;
+no value is printed.
+
+The effective config keeps schema `trich-init/v1` and adds an additive sorted
+`option_meta` object (Go service parsers ignore unknown top-level fields,
+verified by existing contract fixtures/tests). Each entry has `type`, `source`
+(`default|global|global_init|profile|init`), `shadowed`, `sensitive`, present
+`layers` (including `global_init`; redacted to `true` markers for sensitive names), optional static `default`,
+`dynamic`, `enum`, `min`, `max`, and `value_type` (for string-valued structs
+such as `core.vc.github.pr.dirs`). `option_meta` is bounded (max 128 keys,
+oversized layer values reduced to presence markers) and deterministic; when
+init config owns a key its persisted profile copy is hidden from `option_meta`
+so repeated runs are byte-stable, and removing init reveals the profile layer
+again. Sensitive names render redacted in the overlay and never appear in
+logs/errors; layer values live only in the private 0600 generated config and
+private bridge file as needed for safe per-layer editing.
+
+At host exit the scope-aware bridge `option_changes` map is validated whole by
+the launcher (bounded keys/depth/nodes/string size and schema checks). Invalid
+or oversized maps are ignored whole with a generic warning; the legacy
+`"options"` map still means profile-layer sets; if both maps are present the
+whole bridge is rejected. Global writes only touch `global.json` (created safely
+only for sets; deletes of absent keys are no-ops) and never the profile store,
+and profile writes never touch global. The top-level bridge `theme`/`size_px`
+profile persistence is skipped when `option_changes` owns that key so a global
+theme edit or profile theme delete is not duplicated into the wrong layer. It
+is also skipped when the bridge value only echoes the effective global-layer
+`core.theme.mode`/`core.fontSize` (no profile override, metadata source
+`global` or `global_init`), so a normal host save never shadows a global option
+or global init value; host values that differ from the global/global init
+layers (interactive profile theme/zoom changes) still persist to the profile
+opt table as before.
+
+CLI (`trich-profile --help` has the full text):
+
+```sh
+# Global layer (user-level; --global is opt-only)
+trich-profile --global path
+trich-profile --global opt set core.fontSize 18
+trich-profile --global opt set --string core.theme.mode light
+trich-profile --global opt list
+trich-profile --global opt get core.fontSize
+trich-profile --global opt delete core.fontSize
+
+# Per-profile override (profile wins over global; delete falls back to global)
+trich-profile --profile Work opt set core.fontSize 21
+trich-profile --profile Work opt delete core.fontSize
+
+# Effective merged config (reads only; --no-write never writes/creates stores)
+trich-profile-config --profile Work --no-write --json
+
+# One-time lossless migration from legacy SQLite stores (backup kept as *.db.bak)
+trich-profile migrate                 # all profiles + global
+trich-profile migrate --profile Work  # one profile
+trich-profile --global migrate        # global only
+```
+
+`--global` combined with `--profile`, `--profile-dir`, `state`, `window`,
+`profiles`, or profile management commands is rejected with exit `2`. Errors
+never print option values; `list` explicitly prints values for either scope, so
+never store tokens or secrets in either opt store.
+
+### Declarative profile init config (`init.json`)
+
+`<profile-dir>/init.json` is the canonical profile init format. It is parsed
+as JSON and validated by the Go launcher's declarative loader (mirroring
+`trich-init.mjs` with byte-identical effective config parity tests); **no
+JavaScript is evaluated** and no Node process is spawned in the declarative
+config path. The input schema is
+`trich-init-input/v1`:
+
+```json
+{
+  "schema": "trich-init-input/v1",
+  "options": { "core.fontSize": 17, "code.mounts.extra": [ { "path": "~/src" } ] },
+  "go": [ { "key": "C-c d", "name": "go dot", "path": "~/src" } ],
+  "bindings": [ { "key": "C-c b", "command": "goto line" } ],
+  "places": [ { "name": "Mark", "path": "~/src", "key": "C-c m" } ],
+  "commands": [ { "name": "go cmd dot", "path": "~/src" } ],
+  "roots": [ "~/src" ]
+}
+```
+
+- `schema` is required and must be `trich-init-input/v1`; unknown top-level or
+  entry fields (including derived fields such as `resolved_path`) are rejected.
+  All other fields are optional and default to empty.
+- `options`: object of option name -> finite JSON value, equivalent to
+  `Opt.set` (last value/JSON key wins, values deep-cloned/normalized). Names
+  must match `^[A-Za-z0-9][A-Za-z0-9._-]*$`; values are bounded to 64 nesting
+  levels.
+- `go`: `{key, name, path}` entries equivalent to `go(key, name, path)`
+  (command + key binding). `name`/`key`/`path` bounds and normalization match
+  legacy init.
+- `bindings`: `{key, command}` entries covering `bind(key, command)` and
+  `Em.on(key, command)`.
+- `places`: `{name, path}` or `{name, path, key}` entries covering
+  `place(name, path, key?)`/`Place.add`. With `key`, the loader also registers
+  the `go <lower name>` command + binding exactly like legacy `place(..., key)`.
+- `commands`: `{name, path}` entries equivalent to the statically supported
+  `Cmd.add(name, () => Pane.open(path))` form (go command with `key: null`,
+  `place: false`).
+- `roots`: array of explicit `root(path)` equivalent entries.
+- Processing order is fixed: `options`, `go`, `places`, `commands`,
+  `bindings`, `roots`; last-wins/dedup/sorting rules match the legacy
+  collector. Path expansion (`~`, `home:`, `:`, absolute only), realpath/
+  missing-path `path_missing` warnings, derived unique sorted roots, and output
+  schema `trich-init/v1` are unchanged. Effective output is identical to an
+  equivalent legacy `init.mjs` (only `init_file` names the source path).
+
+Validation/security mirrors the legacy collector: `init.json` must be a
+regular non-symlink, current-user-owned file without group/other write bits
+under a valid profile directory; missing `init.json` falls back to legacy
+`init.mjs` (missing both keeps `init_missing`). Declarative input is bounded to
+1 MiB per file, 1024 entries per section/options, and 64 option nesting levels;
+errors are generic and never echo paths, option values, or secrets. Invalid
+declarative config fails before any profile store write and never falls back to
+`init.mjs`. If both `init.json` and `init.mjs` exist, `init.json` is canonical;
+legacy `init.mjs` is ignored with warning `legacy_init_ignored` and is never
+evaluated.
+
+Legacy `init.mjs` compatibility/conversion policy: the Node-free launcher
+never evaluates or spawns Node for `init.mjs`. When a profile has only legacy
+`init.mjs`, launch emits an actionable warning with the conversion command,
+uses persisted/global options with warning code `legacy_init_mjs` (and no init
+options/commands/bindings/places are loaded), and `doctor` reports the
+conversion next step; if both `init.json` and `init.mjs` exist, `init.json`
+wins with warning `legacy_init_ignored`. The existing Node `trich-init`
+converter remains available for offline conversion only. Convert with:
+
+```sh
+trich-init --init <profile-dir>/init.mjs --to-declarative <profile-dir>/init.json
+# or select the profile's init.mjs with --profile/--profile-dir; `-` writes stdout
+trich-init --to-declarative <legacy-init.mjs>   # existing legacy file -> stdout JSON
+```
+
+The converter evaluates the legacy module once with the existing collector,
+freezes the resulting `options`/`go`/`bindings`/`places`/`commands`/explicit
+`roots` into deterministic `trich-init-input/v1` JSON, verifies that reloading
+produces the identical effective config, refuses to overwrite an existing
+output file (mode `0600`), and fails clearly (`unsupported_init_pattern`) on
+unsupported callbacks/dynamic patterns instead of silently dropping them.
+`Place.add` and `Em.on` aliases are preserved. Personal `ext/init`/profile
+configs remain user-owned and out of repo tests; fixtures/tests use synthetic
+temp paths. Go launcher tests (`internal/launcher`) include JS reference
+parity for absent, owner-shape (22 go / 9 bindings / 10 keyed places), and
+large (200-option) fixtures, plus wrapper no-Node/freshness/signal checks and
+the legacy-only conversion-warning/no-Node check. `doctor`, `status`, and
+`status --json` report the same persisted/global effective source and
+option/state counts for legacy-only `init.mjs`, include `legacy_init_mjs` in
+`effective.warnings`, and validate `code.mounts.extra` from merged
+global/profile layers even when the profile store is absent.
+
+### Global declarative init (`trich/init.json`)
+
+`${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json` uses the same
+`trich-init-input/v1` declarative schema as profile `init.json` (no JS
+evaluation) and applies to every profile. Precedence is `defaults < global opt
+< global init < profile opt < profile init`: profile init overlays global init
+state (commands/places by `name`, bindings by normalized `key`, roots as a
+sorted union; no deletion syntax initially), while profile options override
+global init options. Without profile init, global init state layers below
+persisted profile state and options layer between the global store and
+profile opt; legacy-only and missing profile init both inherit global init.
+
+Security/validation matches the shared parent directory rules: the
+`trich` parent dir must be current-user owned, non-symlink, and not
+group/other accessible (`0700`), and `init.json` must be a regular non-symlink
+current-user-owned file without group/other write bits. Missing global init
+(or absent parent dir) is silent and no-cost. Invalid/unsafe global init
+(symlink, wrong type/owner/mode, malformed JSON/schema, unknown fields/limits)
+warns as `global_init_invalid` (diagnostics expose the specific safe code),
+continues without the global init layer, never blocks launch, and never writes
+the profile store; profile options/init still apply.
+
+Global init options/state are never persisted into the profile store:
+`trich-profile-config` persists only profile init options/state as before, so
+steady-state launches remain zero-write and changing global init recomputes
+effective config/mounts/zoom each launch without touching the profile store.
+The Go launcher reads it through the same declarative loader in
+`internal/launcher`; Node `trich-init.mjs` exports `globalInitPath` and
+`evaluateGlobalInit` for parity, and `trich-profile-config.mjs` applies the
+same precedence/merge/warnings. `doctor`, `status`, and `status --json` report
+metadata-only `globalInit` (path/state/present/safe/mode/code/issue/warning/
+counts/warnings), effective merged option/state counts, mounts, and
+human `global init:` lines; no option values or secrets appear. Focused
+checks cover precedence/merge, missing/legacy inheritance, invalid/unsafe/
+symlink/missing cases, mounts/zoom, sensitive redaction, no-profile-store-write
+steady state, and Node/Go byte parity.
+
+Persistence: `trich-profile-config` writes changed options and the
+`trich-profile-config/v1` state in one batched atomic JSON store update via
+`store.setMany()`; unchanged launches detect no changes and perform zero
+writes (no temp/lock files). `--no-write`/`--check` and fresh-profile reads create
+neither profile nor global stores, preserve profile/global isolation, and never
+copy global values into the profile store. `trich-profile` listing/copy/delete
+and the launcher profile config/doctor paths recognize `init.json` as a managed
+init file alongside legacy `init.mjs`.
+
+Check: `./bin/trich-init-declarative-check.sh` covers schema/parity
+(owner-shape synthetic 22 `go`/9 `bind`/10 keyed `place`), conversion,
+validation/security/bounds, conflict/precedence/no-write/isolation, batched
+large-options persistence (200 options) and zero-write second launch, profile
+management, read-only doctor, and prints a synthetic temp-profile measurement
+line (declarative vs legacy config stage and batched vs per-option first write).
+Global init has its own coverage in `./bin/trich-profile-config-check.sh`
+(precedence/merge, sensitive redaction, invalid/unsafe/symlink warnings,
+profile-store no-persist and zero-write steady state),
+`./bin/trich-option-schema-parity-check.sh` (`global_init` layer/
+source/shadowing/sensitive fixture parity), and Go
+`internal/launcher/global_init_test.go` (all-layer precedence, merge semantics,
+missing/legacy inheritance, invalid/unsafe evaluation, mounts/zoom,
+diagnostics/redaction, and bridge inherited-value isolation).
+
+### Migration from `init.mjs` `Opt.set`
+
+Static `Opt.set` values in `ext/init/init.native.mjs` or a per-profile
+`<profile-dir>/init.mjs` belong in the opt stores instead of init code: put
+values that should be shared by every profile in the global store with
+`trich-profile --global opt set ...`, and per-profile values via
+`trich-profile opt set ...`. Key bindings, places, commands, roots, and static config belong in declarative
+`init.json` (convert legacy `init.mjs` with `trich-init --to-declarative`; see
+above); values shared by every profile can go in the global declarative init
+`${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json` (same schema,
+overridden by profile `init.json`), while profile-specific overrides stay in
+`<profile-dir>/init.json`. Init config keeps overriding the stores where still
+needed. Secrets stay out of opt stores (native has no secrets reader in this
+iteration; do not copy Electron `~/.secrets/trich.json` values into either
+store). Known keys must satisfy the schema above (`minimap.text.type` only
+accepts `blocks` or `characters`, for example); a rejected `opt set` stores
+nothing and never echoes the value. Unknown keys remain accepted as opaque JSON
+and are shown read-only in Options until natively consumed.
+
+Worked example (owner keys; native only consumes some today — notably
+`core.fontSize` saved zoom/`--size`, `core.theme.mode` profile config/Options
+overlay, `code.mounts.extra` mounts merge, and Options overlay keys; others are
+validated/store metadata for the host overlay; runtime consumption is still
+limited to the noted keys):
+
+```sh
+# Global defaults shared by all profiles
+trich-profile --global opt set core.throwOnWarn.enabled true
+trich-profile --global opt set --string minimap.text.type characters
+trich-profile --global opt set ruler.col 80
+trich-profile --global opt set --string code.variant.agent fast
+trich-profile --global opt set code.mounts.extra '[{"path":"~/src"}]'
+
+# A profile-specific override (for example Work uses another mount/theme/size)
+trich-profile --profile Work opt set core.fontSize 21
+trich-profile --profile Work opt set --string core.theme.mode dark
+trich-profile --profile Work opt set code.mounts.extra '[{"path":"~/work"}]'
+```
+
+The owner/lead runs this migration; agent work does not edit personal init files
+or live `~/.config/trich/profile/*` stores.
+
+## `trich-mounts-check.sh`
+
+`bin/trich-mounts-check.sh` validates `trich-mounts` candidate,
+selection, reference, mount ordering, CLI error/path-safety, and secret
+non-leak behavior. Pure-function oracle expectations are frozen in
+`fixtures/trich-mounts-oracle.json`, so the default check does not read legacy
+Electron JS. Opt in explicitly when auditing/regenerating the frozen fixture
+from a prepared legacy checkout:
+
+```sh
+bin/trich-mounts-check.sh
+bin/trich-mounts-check.sh --legacy-oracle
+bin/trich-mounts-check.sh --update-oracle
+```
+
+## `trich-serve` / `trich-ask` (host-display runner)
+
+The Code buf container has no Wayland display, and we deliberately do not give
+it the host's Wayland socket (which would also hand it clipboard/selection
+access). Instead, `trich-serve` runs on the host in the GNOME Wayland session
+and serves a fixed set of host diagnostics/scenarios over a unix socket; the
+agent calls it through `trich-ask`. Modeled on `review/bin/e2e-serve` +
+`e2e-ask`: the socket is the grant, jobs are serialised, output streams a line
+at a time, and the last line is `exit N`.
+
+Start the daemon once on the host from a GNOME Wayland terminal:
+
+```sh
+cd ~/src/trich
+./bin/trich-serve start     # start detached; waits until it answers
+./bin/trich-serve status    # running, pid, wayland=yes|no, recent jobs
+./bin/trich-serve logs [ID] # newest or named job log
+./bin/trich-serve stop
+```
+
+From the container (or host shell) call it with `trich-ask`:
+
+```sh
+bin/trich-ask status
+bin/trich-ask startup --runs 5 --warmup 1 --stages 3
+bin/trich-ask scenario open-edit-save
+bin/trich-ask scenario search-forward
+bin/trich-ask scenario scenarios/my-case.scn   # relative to 
+bin/trich-ask render --text 'hello' --width 800 --height 200
+bin/trich-ask render --file js/bred.mjs --width 1000 --height 600
+bin/trich-ask jobs
+bin/trich-ask log [JOB-ID]
+```
+
+- **State/socket**: `<checkout>/out/run/sock` (`out/` is gitignored;
+  state dir `0700`, socket `0600`). Jobs, logs, and artifacts live under
+  `out/run/jobs/<id>/` (`meta.json` with `argv`, `stages.json`,
+  `bench.json`, `*.state/.frame/.trace/.ppm`, `work/`), reachable through the
+  shared repo mount. A daemon started in a worktree uses that worktree's `out/`; set
+  `WAYLAND_RUN_SOCK=/home/matt/src/trich/out/run/sock` to point a
+  client in a worktree at the host daemon in the main checkout, and pass
+  `--checkout /home/matt/worktrees/.../trich` to build/run unmerged worktree code.
+- **Capability**: `GET /` reports `wayland=yes|no` and the display path; a
+  daemon started without a Wayland display (e.g. inside a container) refuses
+  `/startup`, `/scenario`, and `/render` with the host start command and
+  `exit 1`, and `start` waits until the daemon answers before returning.
+- **Fixed API/verbs** (no shell, no arbitrary argv, no caller env, no clipboard
+  verb): only spawns `make` in the selected checkout's `host-wayland/`, `node`
+  for `bench.mjs`/`trich-contract.mjs`, and the built `trich-host`.
+  Checkouts/files are restricted to the repo root and `BRED_WORKTREE_ROOT`
+  (default `/home/matt/worktrees`); scenario paths must resolve under the
+  checkout's tree and end in `.scn`. `--no-build` skips `make`.
+- **Startup job**: builds the host, runs `stages` raw `--exit-after-ready` runs
+  (stage median/JSON), then `bench.mjs startup --target native` (`runs`/`warmup`,
+  `bench.json`, summary line). Defaults: `runs=5`, `warmup=1`, `stages=3`.
+- **Scenario job**: builds, runs `trich-host --scenario ... --ppm ...` on the
+  current display, checks `PASS`, stages, rendered frame buffer ink, PPM
+  dimensions against the detected scale (`width*scale x height*scale`),
+  non-background ink, and `trich-contract.mjs check`. Defaults: 800x320.
+  `open-edit-save` and `search-forward` use the tracked fixtures; any other
+  `.scn` path is resolved under the checkout.
+- **Render job**: renders a file (under an allowed root, <= 2 MiB) or `--text`
+  through `trich-host --exit-after-ready --ppm` and reports scale, surface
+  metrics, PPM dimensions/ink.
+- **Notes**: the host window opens briefly for each run, so display users may
+  see fast flashes; only one job runs at a time so measurement/focus does not
+  overlap. Socket/jobs are not the host Wayland socket and the container never
+  needs that mount. Tested headless under private headless Weston (startup,
+  both scenarios, render, scale=2, `wayland=no` refusal, bad-path exit 2).
+
+## `trich-dev status`
+
+Reads `LEDGER.md`, `STATUS.md`, `tasks/`, `bench/` JSON results, and scenario
+results, then prints a concise owner digest. Read-only: the command never writes
+files.
+
+Requirements: `bash` and `node` (no npm packages; `trich-dev` invokes
+`trich-dev.mjs`).
+
+```sh
+bin/trich-dev status
+bin/trich-dev status --json
+bin/trich-dev status --check
+bin/trich-dev status --check --json
+bin/trich-dev status --root /path/to/trich
+```
+
+- Default output is a human digest: current milestone and gate, ready/active/
+  blocked rows, scenario pass/fail summary, latest cold/warm/restore/rebuild
+  measurements, and decisions needed from the owner.
+- `--json` prints the same data under schema `trich-dev-status/v0`, including
+  `rows`, `scenarios.results`, `benchmarks.metrics`, `decisions`, and `check`.
+- `--check` validates ledger/task references and result files and exits nonzero
+  on errors. Human output is line-oriented (`FILE:LINE: message`); `--json`
+  prints the full digest including `check.errors` and `check.warnings`.
+- `--root DIR` (or `TRICH_NEXT_ROOT=DIR`) points at another `trich`
+  directory, useful for tests or a temporary scaffold.
+- Missing measurements and scenario results are shown as `not measured` /
+  `no results recorded`; no useful metrics are invented.
+
+### `--check` validation rules
+
+- `LEDGER.md` exists and contains well-formed milestone and task tables (column
+  count, required cells, known statuses, valid/unique IDs, known milestone
+  prefix).
+- Every task card under `tasks/*.md` has a filename and `# M0-TX ...` heading
+  that agree, references an existing ledger row, has a valid `Status:` and
+  `Owner:`, and matches the ledger row's status/owner.
+- Every ledger row with status `ready`, `active`, or `blocked` has exactly one
+  task card.
+- JSON files used for bench/scenario results parse cleanly.
+
+### Result file conventions
+
+The digest is intentionally tolerant of file shapes and uses the newest file
+(by mtime) per metric/scenario.
+
+- **Benchmarks**: any `*.json` anywhere under `bench/` (files with `budget` in
+  the name are ignored, as are objects with `"kind": "budget"`). Metric keys may
+  appear at top level or under `metrics`/`results`/similar containers, and may
+  be numbers (milliseconds) or objects with `median_ms`/`value`/`min_ms`/
+  `max_ms`/`unit`. Recognized groups are `cold`, `warm`, `restore`,
+  `rebuild`/`loop`, and optional `host_load`. Example:
+
+  ```json
+  {
+    "date": "2026-12-19",
+    "machine": "host",
+    "metrics": {
+      "cold": { "median_ms": 180, "min_ms": 170, "max_ms": 200 },
+      "warm": 40,
+      "restore": 60,
+      "rebuild": 800
+    }
+  }
+  ```
+
+- **Scenarios**: JSON under `scenarios/` or `oracle/` whose path has a
+  `results/` directory or whose filename contains `result`. Accepted shapes
+  include `{ "results": [ { "name", "status", "reason"? } ] }`,
+  `{ "scenarios": { "name": "pass" } }`, a bare array, or a direct
+  name-to-status map. Statuses map to `pass`, `fail`, `skip`, `pending`, or
+  `other`; the latest result per scenario name wins.
+
+## `trich-dev watch`
+
+Read-only lead view over the local opencode SQLite database (the same store the
+UI uses for child/worker sessions). It shows active sessions by default, with
+the current `OPENCODE_SESSION_ID` excluded, filtered to the project directory
+(the repo root). It reads `session_v2` plus each session's
+latest `reasoning` and `tool` parts; nothing is written to the DB or repo.
+
+Requirements: Node 22.5+ (`node:sqlite`) and an existing opencode DB (default
+`${XDG_DATA_HOME:-~/.local/share}/opencode/opencode.db`, or `TRICH_OPENCODE_DB`
+/ `--db PATH`).
+
+```sh
+bin/trich-dev watch
+bin/trich-dev watch --all
+bin/trich-dev watch --session ses_xxx
+bin/trich-dev watch --parent ses_xxx
+bin/trich-dev watch --json
+bin/trich-dev watch --limit 5 --chars 200
+```
+
+Options: `--all` (include idle/completed sessions), `--session ID`,
+`--parent ID`, `--dir DIR` (default repo root), `--any-dir`,
+`--include-self`, `--limit N` (default 10), `--chars N` (default 160),
+`--db PATH`, `--json`.
+
+For each session the digest prints status (`running`, or `idle` +
+`idle_outcome` when finished), title, id/parent, matched ledger task (from an
+`M0-T1` style title token) with its ledger status/owner, agent/model, age and
+last activity, reasoning/tool part counts, the latest reasoning snippet
+(truncated, labeled as a thought — treat it as a hypothesis, not evidence),
+and the latest tool name/status/input summary. Sessions are a lead steering aid
+for spotting loops, scope drift, and blockers; summarize them into
+`STATUS.md`/`LEDGER.md`, don't copy raw reasoning into permanent docs or
+fixtures.

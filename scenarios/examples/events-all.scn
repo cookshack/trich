@@ -1,0 +1,21 @@
+(scenario "events-all"
+  (version 0)
+  (description "Exercise all v0 event kinds against the stub")
+  (env "TERM" "dumb")
+  (fixture file "note.txt" "one\n")
+  (events
+    (open "note.txt")
+    (key "A->")
+    (type "two\n")
+    (command "buffer start")
+    (type "> ")
+    (resize 60 20)
+    (inject shell "sh-1" "build ok\n")
+    (inject lsp "lsp-1" "textDocument/publishDiagnostics" "{\"uri\":\"file://note.txt\",\"diagnostics\":[]}")
+    (save "note.txt")
+  )
+  (expect
+    (buffer "note.txt" (equals "> one\ntwo\n"))
+    (file "note.txt" (equals "> one\ntwo\n"))
+  )
+)

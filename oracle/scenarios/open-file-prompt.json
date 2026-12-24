@@ -1,0 +1,45 @@
+{
+  "name": "open-file-prompt",
+  "description": "Open an existing fixture file via C-x C-f prompt (typing the path relative to the initial $HOME pane), wait for the file listing selection, confirm, and verify the opened buffer.",
+  "files": {
+    "prompt.txt": "hello\nworld\n"
+  },
+  "steps": [
+    {
+      "event": "key",
+      "keys": "C-x C-f"
+    },
+    {
+      "wait": "buffer",
+      "mode": "open",
+      "hasEd": true,
+      "ready": true
+    },
+    {
+      "event": "type",
+      "text": "../work/prompt.txt"
+    },
+    {
+      "wait": "prompt",
+      "name": "prompt.txt"
+    },
+    {
+      "event": "key",
+      "keys": "Enter"
+    },
+    {
+      "wait": "buffer",
+      "path": "prompt.txt",
+      "hasEd": true,
+      "ready": true,
+      "text": "hello\nworld\n"
+    }
+  ],
+  "expect": {
+    "current": {
+      "name": "prompt.txt",
+      "modified": 0,
+      "text": "hello\nworld\n"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+M7-T25 Solarized dark/light token palette proposal (pilot; not integrated)
+============================================================================
+data: palette/solarized_tokens.json (threshold_normal=3.50:1 WCAG, min RGB distance=20.0)
+Every token class is checked against each theme background; no contrast exception is granted.
+
+DARK theme (backgrounds: #1e1e1e)
+class         color    style         #1e1e1e  anchor
+plain         #e6e6e6  normal         13.36:1  M7-T12 dark text_primary #e6e6e6
+comment       #93a1a1  italic          6.23:1  M7-T12 base1 #93a1a1
+keyword       #268bd2  normal          4.53:1  Solarized blue #268bd2
+string        #859900  normal          5.20:1  Solarized green #859900
+number        #b58900  normal          5.19:1  Solarized yellow #b58900
+type          #2aa198  normal          5.28:1  Solarized cyan #2aa198
+function      #cb4b16  normal          3.62:1  Solarized orange #cb4b16
+variable      #7c8d91  normal          4.82:1  Solarized base00 #657b83 mixed 15% with base3 #fdf6e3
+constant      #d33682  normal          3.67:1  Solarized magenta #d33682
+regexp        #6c71c4  normal          3.81:1  Electron Bred Solarized violet #6c71c4
+preprocessor  #66abd7  normal          6.65:1  Solarized blue #268bd2 mixed 30% with base3 #fdf6e3
+meta          #9899cd  normal          6.17:1  Solarized violet #6c71c4 mixed 30% with base3 #fdf6e3
+operator      #c0c0c0  normal          9.16:1  M7-T12 dark tab_text/control #c0c0c0
+error         #dc322f  normal          3.60:1  Solarized red #dc322f
+min contrast: 3.60:1 (error #dc322f vs #1e1e1e); min distinct distance: 34.4 RGB (comment vs variable)
+
+LIGHT theme (backgrounds: #fdf6e3 #eee8d5)
+class         color    style         #fdf6e3   #eee8d5  anchor
+plain         #586e75  normal          4.99:1     4.39:1  M7-T12 light text_primary base01 #586e75
+comment       #657b83  italic          4.13:1     3.64:1  M7-T12 light text_dim base00 #657b83
+keyword       #1b6ea3  normal          5.12:1     4.50:1  Solarized blue #268bd2 mixed 30% with base03 #002b36
+string        #5d7810  normal          4.68:1     4.12:1  Solarized green #859900 mixed 30% with base03 #002b36
+number        #7f6d10  normal          4.75:1     4.18:1  Solarized yellow #b58900 mixed 30% with base03 #002b36
+type          #1d7e7b  normal          4.50:1     3.96:1  Solarized cyan #2aa198 mixed 30% with base03 #002b36
+function      #cb4b16  normal          4.27:1     3.76:1  Solarized orange #cb4b16
+variable      #073642  normal         12.05:1    10.61:1  Solarized base02 #073642
+constant      #d33682  normal          4.21:1     3.71:1  Solarized magenta #d33682
+regexp        #6c71c4  normal          4.06:1     3.57:1  Electron Bred Solarized violet #6c71c4
+preprocessor  #893267  normal          7.17:1     6.31:1  Solarized magenta #d33682 mixed 35% with base03 #002b36
+meta          #465892  normal          6.34:1     5.58:1  Solarized violet #6c71c4 mixed 35% with base03 #002b36
+operator      #425f68  normal          6.34:1     5.59:1  Solarized base00 #657b83 mixed 35% with base03 #002b36
+error         #dc322f  normal          4.29:1     3.77:1  Solarized red #dc322f
+min contrast: 3.57:1 (regexp #6c71c4 vs #eee8d5); min distinct distance: 23.1 RGB (plain vs comment)
+
+Summary: PASS
+  - all 14 classes present in both themes, unique hex per theme, pairwise RGB distance >= threshold
+  - every token class contrast >= 3.50:1 against dark #1e1e1e, light #fdf6e3 and light chrome #eee8d5
+  - palette is a proposal only: host-wayland/wayland-host.c is untouched; M7-T18 remains blocked on owner approval

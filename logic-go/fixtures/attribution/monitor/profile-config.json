@@ -1,0 +1,1 @@
+{"schema":"trich-init/v1","profile":"Monitor","options":{"core.note":"ATTRIB_PATH_SENTINEL"},"commands":[{"name":"edit","kind":"open","path":"/home/person/ATTRIB_PATH_SENTINEL/private"}],"bindings":[],"places":[],"roots":["/home/person/ATTRIB_PATH_SENTINEL/root"],"warnings":[]}

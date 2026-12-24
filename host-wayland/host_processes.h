@@ -1,0 +1,87 @@
+/* Built-in top/processes surface host rendering, pointer handling and action
+ * helpers (PROCESSES.md Stage 2). Pure presentation/client state: process data
+ * comes from the context service and is never persisted or logged. */
+#ifndef TRICH_HOST_PROCESSES_H
+#define TRICH_HOST_PROCESSES_H
+
+#include <stdint.h>
+
+#include "service-client.h"
+
+struct Host;
+struct ShmBuffer;
+
+#define HOST_PROCESSES_HEADER_ROWS 2
+/* Todo 063 bounded, ephemeral host-only detail/log overlays (never persisted
+ * to restore/logs/traces/bench). */
+#define HOST_PROCESS_DETAIL_MAX_LINES 96
+#define HOST_PROCESS_DETAIL_LINE_CAP 256
+#define HOST_PROCESS_LOG_MAX_LINES 128
+#define HOST_PROCESS_LOG_LINE_CAP 240
+#define HOST_PROCESS_LOG_READ_BYTES 32768
+#define HOST_PROCESS_COPY_MAX_BYTES 4800
+
+int host_processes_header_rows(void);
+int host_processes_entry(const ServiceViewEntry *e);
+
+/* Custom pane renderer: summary header + sortable column header + windowed
+ * table rows with cursor highlight. Respects content rectangles/theme/font. */
+void host_processes_draw_pane(struct Host *h, struct ShmBuffer *b,
+                              const ServiceViewEntry *ae,
+                              const ServicePane *p,
+                              int x0, int y0, int x1, int y1,
+                              int content_y0, int content_rows,
+                              int text_x0, int text_x1, int scroll_x,
+                              int focused);
+
+/* Pointer click inside a processes pane: header row 1 sorts by the clicked
+ * column; table rows select the clicked row via the processes service op. */
+int host_processes_click(struct Host *h, const ServiceViewEntry *ae,
+                         const ServicePane *p, int cell_row,
+                         int logical_col, int click_type, const char *source);
+
+/* Service action helpers (source is window/command/prompt/script). */
+int host_processes_move(struct Host *h, int delta, const char *source);
+int host_processes_sort(struct Host *h, const char *key, const char *direction,
+                        int toggle, int has_toggle, const char *source);
+/* Focused processes/top keymap: Dir-style `s` pending prefix with `s m`
+ * (mem_pct) and `s p` (cpu_pct) sort chords. Same-field repeats pass
+ * toggle:true so the service flips asc/desc; switching fields uses the
+ * service default direction. Unbound `s <x>` chords show the empty-key shrug
+ * like Dir. Returns 1 when tok is consumed on the processes surface. */
+int host_processes_key(struct Host *h, const ServiceViewEntry *e,
+                       const char *tok, const char *source);
+int host_processes_filter(struct Host *h, const char *value,
+                          const char *view_id, const char *source);
+int host_processes_clear_filter(struct Host *h, const char *source);
+int host_processes_refresh(struct Host *h, const char *source);
+int host_processes_tick(struct Host *h, const char *source);
+int host_processes_select(struct Host *h, int row, int has_row,
+                          const char *row_id, int has_row_id,
+                          const char *source);
+int host_processes_close(struct Host *h, const char *source);
+int host_processes_open(struct Host *h, const char *open_in,
+                        const char *orientation, const char *source);
+
+/* Todo 063 read-only detail overlay and owner-approved safe actions. */
+int host_processes_actions_granted(const struct Host *h);
+int host_processes_copy(struct Host *h, const char *what, const char *source);
+int host_processes_detail_toggle(struct Host *h, const char *source);
+int host_processes_detail_close(struct Host *h, const char *source);
+int host_processes_detail_scroll(struct Host *h, int delta, const char *source);
+int host_processes_request_focus_session(struct Host *h, const char *source);
+int host_processes_request_open_log(struct Host *h, const char *source);
+int host_processes_log_close(struct Host *h, const char *source);
+int host_processes_log_scroll(struct Host *h, int delta, const char *source);
+int host_processes_confirm_kind(const char *kind);
+int host_processes_confirm_submit(struct Host *h, const char *kind, const char *source);
+void host_processes_confirm_cancel(struct Host *h, const char *kind, int choice,
+                                   const char *source);
+void host_processes_action_reset(struct Host *h);
+int host_processes_overlay_active(const struct Host *h);
+
+/* Compact visual fingerprint covering every rendered processes field/row so
+ * the host redraws on samples without logging or persisting process data. */
+uint64_t host_processes_visual_sig(const ServiceViewEntry *e);
+
+#endif

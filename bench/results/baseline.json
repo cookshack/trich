@@ -1,0 +1,632 @@
+{
+  "tool": "trich-bench",
+  "version": 1,
+  "command": "baseline",
+  "meta": {
+    "timestamp": "2026-12-19T12:09:02.189Z",
+    "hostname": "4a9ee44bb722",
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395190272,
+    "loadavgAtStart": [
+      0.55,
+      0.68,
+      0.95
+    ],
+    "node": "v24.24.0",
+    "display": "unset",
+    "wayland": "unset",
+    "headlessOzone": 1,
+    "gitHead": "fff63b786a5f961775109f6f20afe3b4fa4d47b4",
+    "gitStatus": "dirty"
+  },
+  "status": "ok",
+  "config": {
+    "electronRuns": 5,
+    "trivialRuns": 10,
+    "hostDurationMs": 2000,
+    "hostTrials": 1,
+    "nice": 10
+  },
+  "sections": {
+    "trivial": {
+      "name": "trivial-process",
+      "target": "trivial",
+      "status": "ok",
+      "labels": {},
+      "summary": {
+        "runs": 10,
+        "ok": 10,
+        "failed": 0,
+        "wallMs": {
+          "min": 5.3,
+          "median": 6.9,
+          "max": 13.6,
+          "n": 10
+        },
+        "markerMs": null,
+        "cpuMs": {
+          "min": 0,
+          "median": 0,
+          "max": 0,
+          "n": 10
+        },
+        "peakRssBytes": {
+          "min": 0,
+          "median": 0,
+          "max": 0,
+          "n": 10
+        }
+      },
+      "runs": [
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 13.6,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 9,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 8.1,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 6.8,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 7.5,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 7,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 6.2,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 5.8,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 5.3,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": 0,
+          "signal": null,
+          "timedOut": 0,
+          "stopReason": "exit",
+          "wallMs": 5.4,
+          "markerMs": null,
+          "stopMs": null,
+          "cpuMs": 0,
+          "cpuPct": 0,
+          "peakRssBytes": 0,
+          "peakRssMiB": 0,
+          "lineCount": 0,
+          "warmup": 0
+        }
+      ],
+      "note": "no-op process spawn floor: /bin/true"
+    },
+    "electron_cold": {
+      "name": "electron-bred-cold",
+      "target": "electron-bred",
+      "status": "ok",
+      "labels": {
+        "markerMs": "ready ms"
+      },
+      "summary": {
+        "runs": 5,
+        "ok": 5,
+        "failed": 0,
+        "wallMs": {
+          "min": 297.3,
+          "median": 319.9,
+          "max": 538.1,
+          "n": 5
+        },
+        "markerMs": {
+          "min": 279.3,
+          "median": 305,
+          "max": 521,
+          "n": 5
+        },
+        "cpuMs": {
+          "min": 560,
+          "median": 630,
+          "max": 1210,
+          "n": 5
+        },
+        "peakRssBytes": {
+          "min": 502439936,
+          "median": 507158528,
+          "max": 527663104,
+          "n": 5
+        }
+      },
+      "runs": [
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": null,
+          "signal": "SIGKILL",
+          "timedOut": 0,
+          "stopReason": "marker",
+          "wallMs": 538.1,
+          "markerMs": 521,
+          "stopMs": 521,
+          "cpuMs": 1210,
+          "cpuPct": 232.2,
+          "peakRssBytes": 527663104,
+          "peakRssMiB": 503.2,
+          "lineCount": 45,
+          "main": {
+            "modules-loaded": 58,
+            "whenReady": 64,
+            "checkDeps-start": 70,
+            "checkDeps-done": 71,
+            "window-start": 72,
+            "window-created": 83,
+            "dom-ready": 320,
+            "did-finish-load": 321,
+            "ready-to-show": 321
+          },
+          "timing": {
+            "trich.init": 1,
+            "trich.start0": 3,
+            "lsp.init": 0,
+            "trich.start1": 23,
+            "opt.load": 23,
+            "trich.start2": 18,
+            "trich.start3": 2
+          },
+          "rendererReadyAt": 455,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": null,
+          "signal": "SIGKILL",
+          "timedOut": 0,
+          "stopReason": "marker",
+          "wallMs": 328.8,
+          "markerMs": 315.6,
+          "stopMs": 315.6,
+          "cpuMs": 630,
+          "cpuPct": 199.6,
+          "peakRssBytes": 504696832,
+          "peakRssMiB": 481.3,
+          "lineCount": 45,
+          "main": {
+            "modules-loaded": 61,
+            "whenReady": 68,
+            "checkDeps-start": 75,
+            "checkDeps-done": 75,
+            "window-start": 77,
+            "window-created": 93,
+            "dom-ready": 172,
+            "did-finish-load": 172,
+            "ready-to-show": 201
+          },
+          "timing": {
+            "trich.init": 1,
+            "trich.start0": 3,
+            "lsp.init": 0,
+            "trich.start1": 23,
+            "opt.load": 23,
+            "trich.start2": 21,
+            "trich.start3": 3
+          },
+          "rendererReadyAt": 238,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": null,
+          "signal": "SIGKILL",
+          "timedOut": 0,
+          "stopReason": "marker",
+          "wallMs": 319.9,
+          "markerMs": 305,
+          "stopMs": 305,
+          "cpuMs": 600,
+          "cpuPct": 196.7,
+          "peakRssBytes": 502439936,
+          "peakRssMiB": 479.2,
+          "lineCount": 46,
+          "main": {
+            "modules-loaded": 61,
+            "whenReady": 67,
+            "checkDeps-start": 75,
+            "checkDeps-done": 75,
+            "window-start": 76,
+            "window-created": 90,
+            "dom-ready": 182,
+            "did-finish-load": 182,
+            "ready-to-show": 182
+          },
+          "timing": {
+            "trich.init": 0,
+            "trich.start0": 2,
+            "lsp.init": 0,
+            "trich.start1": 19,
+            "opt.load": 19,
+            "trich.start2": 16,
+            "trich.start3": 2
+          },
+          "rendererReadyAt": 238,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": null,
+          "signal": "SIGKILL",
+          "timedOut": 0,
+          "stopReason": "marker",
+          "wallMs": 297.3,
+          "markerMs": 279.3,
+          "stopMs": 279.3,
+          "cpuMs": 560,
+          "cpuPct": 200.5,
+          "peakRssBytes": 507158528,
+          "peakRssMiB": 483.7,
+          "lineCount": 45,
+          "main": {
+            "modules-loaded": 57,
+            "whenReady": 64,
+            "checkDeps-start": 72,
+            "checkDeps-done": 72,
+            "window-start": 74,
+            "window-created": 87,
+            "dom-ready": 162,
+            "did-finish-load": 162,
+            "ready-to-show": 182
+          },
+          "timing": {
+            "trich.init": 0,
+            "trich.start0": 2,
+            "lsp.init": 0,
+            "trich.start1": 17,
+            "opt.load": 17,
+            "trich.start2": 16,
+            "trich.start3": 2
+          },
+          "rendererReadyAt": 213,
+          "warmup": 0
+        },
+        {
+          "status": "ok",
+          "ok": 1,
+          "error": null,
+          "exitCode": null,
+          "signal": "SIGKILL",
+          "timedOut": 0,
+          "stopReason": "marker",
+          "wallMs": 309,
+          "markerMs": 292.2,
+          "stopMs": 292.2,
+          "cpuMs": 640,
+          "cpuPct": 219,
+          "peakRssBytes": 510816256,
+          "peakRssMiB": 487.2,
+          "lineCount": 45,
+          "main": {
+            "modules-loaded": 60,
+            "whenReady": 69,
+            "checkDeps-start": 77,
+            "checkDeps-done": 78,
+            "window-start": 79,
+            "window-created": 91,
+            "dom-ready": 166,
+            "did-finish-load": 166,
+            "ready-to-show": 193
+          },
+          "timing": {
+            "trich.init": 1,
+            "trich.start0": 2,
+            "lsp.init": 0,
+            "trich.start1": 20,
+            "opt.load": 21,
+            "trich.start2": 19,
+            "trich.start3": 2
+          },
+          "rendererReadyAt": 227,
+          "warmup": 0
+        }
+      ],
+      "config": {
+        "headless": 1,
+        "runs": 5,
+        "warmup": 1,
+        "args": [
+          "--no-sandbox",
+          "--ozone-platform=headless",
+          "--disable-gpu",
+          "--disable-dev-shm-usage",
+          "--disable-software-rasterizer",
+          "<repo>",
+          "--profile",
+          "NativeNextBench",
+          "--backend",
+          "codemirror",
+          "--skip-init"
+        ],
+        "keptTemp": null
+      },
+      "note": "cold exec with warm profile config; headless ozone=1"
+    },
+    "native_cold": {
+      "name": "native-cold",
+      "target": "native-cold",
+      "status": "blocked",
+      "reason": "no native binary found (M0-T3 spike not built yet); checked <repo>/host/target/release/trich-host, <repo>/host/target/release/trich, <repo>/host/build/trich-host, <repo>/host/trich-host",
+      "runs": []
+    },
+    "native_warm": {
+      "name": "native-warm",
+      "target": "native-warm",
+      "status": "blocked",
+      "reason": "warm template start not implemented yet (M3)",
+      "runs": []
+    },
+    "native_restore": {
+      "name": "native-restore",
+      "target": "native-restore",
+      "status": "blocked",
+      "reason": "session restore/reattach not implemented yet (M3)",
+      "runs": []
+    },
+    "loop": {
+      "name": "native-loop",
+      "target": "loop",
+      "status": "blocked",
+      "reason": "native host/logic layers do not exist yet; run `bench.mjs loop --name ... -- <build/test command>` when they do",
+      "runs": []
+    },
+    "host_load": {
+      "name": "host-load",
+      "target": "host-load",
+      "status": "ok",
+      "runs": 1,
+      "summary": {
+        "runs": 1,
+        "ok": 1,
+        "failed": 0,
+        "hostBusyPct": {
+          "min": 44.9,
+          "median": 44.9,
+          "max": 44.9,
+          "n": 1
+        },
+        "peakAggregateRssMiB": {
+          "min": 253.8,
+          "median": 253.8,
+          "max": 253.8,
+          "n": 1
+        },
+        "wallMs": {
+          "min": 2067.8,
+          "median": 2067.8,
+          "max": 2067.8,
+          "n": 1
+        },
+        "totalJobCpuMs": {
+          "min": 6100,
+          "median": 6100,
+          "max": 6100,
+          "n": 1
+        }
+      },
+      "trials": [
+        {
+          "trial": 1,
+          "jobs": 3,
+          "durationMs": 2000,
+          "wallMs": 2067.8,
+          "hostBusyPct": 44.9,
+          "loadavgBefore": [
+            0.55,
+            0.68,
+            0.95
+          ],
+          "loadavgAfter": [
+            0.75,
+            0.72,
+            0.96
+          ],
+          "totalJobCpuMs": 6100,
+          "aggregateJobCpuPct": 295,
+          "peakAggregateRssBytes": 266149888,
+          "peakAggregateRssMiB": 253.8,
+          "perJob": [
+            {
+              "index": 0,
+              "wallMs": 2048,
+              "cpuMs": 2020,
+              "cpuPct": 98.6,
+              "peakRssBytes": 88199168,
+              "peakRssMiB": 84.1,
+              "exitCode": 0,
+              "signal": null,
+              "error": null
+            },
+            {
+              "index": 1,
+              "wallMs": 2065,
+              "cpuMs": 2070,
+              "cpuPct": 100.2,
+              "peakRssBytes": 88702976,
+              "peakRssMiB": 84.6,
+              "exitCode": 0,
+              "signal": null,
+              "error": null
+            },
+            {
+              "index": 2,
+              "wallMs": 2050,
+              "cpuMs": 2010,
+              "cpuPct": 98,
+              "peakRssBytes": 89247744,
+              "peakRssMiB": 85.1,
+              "exitCode": 0,
+              "signal": null,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "config": {
+        "jobs": 3,
+        "durationMs": 2000,
+        "nice": 10,
+        "sampleMs": 50,
+        "trials": 1
+      },
+      "note": "3 synthetic CPU/memory jobs run in parallel, nice 10; host CPU from /proc/stat delta"
+    }
+  }
+}

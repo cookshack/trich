@@ -1,0 +1,1 @@
+["/opt/logic-go/trich-service","--service","socket","--runtime-dir","/home/person/ATTRIB_PATH_SENTINEL/monitor","--context-id","ctx-monitor","--work","/home/person/ATTRIB_PATH_SENTINEL/work","--role","command"]

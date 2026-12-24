@@ -1,0 +1,9 @@
+(scenario "bad-example"
+  (version 9)
+  (events
+    (key "C-x" "extra")
+    (jump "nowhere")
+    (resize 0 -4)
+    (inject lsp "srv" "method" "{bad json}"))
+  (expect
+    (buffer "a.txt" (matches "x"))))

@@ -1,0 +1,63 @@
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_alpha","title":"Alpha draft","agent":"build"},"created":1700000000000,"location":{"directory":"/tmp/m6-edge"}}
+{"type":"session.created","data":{"sessionID":"ses_beta","title":"Beta draft","agent":"plan"},"created":1700000000001}
+{"type":"session.execution.started","data":{"sessionID":"ses_alpha"},"created":1700000000002}
+{"type":"session.execution.started","data":{"sessionID":"ses_beta"},"created":1700000000003}
+{"type":"session.renamed","data":{"sessionID":"ses_alpha","title":"Alpha task"},"created":1700000000004}
+{"type":"session.updated","data":{"sessionID":"ses_beta","info":{"id":"ses_beta","title":"Beta task"}},"created":1700000000005}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_alpha","inboxID":"inbox_a_delivered","item":{"type":"user","payload":{"text":"Alpha delivered prompt"}}},"created":1700000000010}
+{"type":"session.inbox.delivered","data":{"sessionID":"ses_alpha","inboxID":"inbox_a_delivered"},"created":1700000000011}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_alpha","inboxID":"inbox_a_held","item":{"type":"user","payload":{"text":"Alpha held prompt"}}},"created":1700000000012}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_alpha","inboxID":"inbox_a_cancelled","item":{"type":"user","payload":{"text":"Alpha cancelled prompt"}}},"created":1700000000013}
+{"type":"session.inbox.cancelled","data":{"sessionID":"ses_alpha","inboxID":"inbox_a_cancelled"},"created":1700000000014}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_beta","inboxID":"inbox_b_held","item":{"type":"user","payload":{"text":"Beta held prompt"}}},"created":1700000000020}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_beta","inboxID":"inbox_b_cancelled","item":{"type":"user","payload":{"text":"Beta cancelled prompt"}}},"created":1700000000021}
+{"type":"session.inbox.cancelled","data":{"sessionID":"ses_beta","inboxID":"inbox_b_cancelled"},"created":1700000000022}
+{"type":"session.text.started","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0},"created":1700000000100}
+{"type":"session.text.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"delta":"Alpha "},"created":1700000000101}
+{"type":"session.text.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"delta":"streamed"},"created":1700000000102}
+{"type":"session.text.ended","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"text":"Alpha streamed"},"created":1700000000103}
+{"type":"session.reasoning.started","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0},"created":1700000000104}
+{"type":"session.reasoning.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"delta":"reason "},"created":1700000000105}
+{"type":"session.reasoning.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"delta":"alpha"},"created":1700000000106}
+{"type":"session.reasoning.ended","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","ordinal":0,"text":"reason alpha"},"created":1700000000107}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","name":"read"},"created":1700000000108}
+{"type":"session.tool.input.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","delta":"{\"file"},"created":1700000000109}
+{"type":"session.tool.input.delta","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","delta":"Path\":\"alpha.go\",\"line\":7}"},"created":1700000000110}
+{"type":"session.tool.progress","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","name":"read","metadata":{"bytes":9,"phase":"streaming"}},"created":1700000000111}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","text":"{\"filePath\":\"alpha.go\",\"line\":7}"},"created":1700000000112}
+{"type":"session.tool.called","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","name":"read","input":{"filePath":"alpha.go","line":7},"metadata":{"callID":"call_a_read"}},"created":1700000000113}
+{"type":"session.tool.progress","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","metadata":{"bytes":42,"phase":"reading"}},"created":1700000000114}
+{"type":"session.tool.success","data":{"sessionID":"ses_alpha","assistantMessageID":"msg_a1","id":"call_a_read","content":[{"type":"text","text":"alpha line 7 content"}],"metadata":{"filePath":"alpha.go","line":7,"bytes":42}},"created":1700000000115}
+{"type":"session.text.started","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","ordinal":0},"created":1700000000200}
+{"type":"session.text.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","ordinal":0,"delta":"Beta "},"created":1700000000201}
+{"type":"session.text.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","ordinal":0,"delta":"answer"},"created":1700000000202}
+{"type":"session.text.ended","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","ordinal":0,"text":"Beta answer"},"created":1700000000203}
+{"type":"session.text.started","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b_stream","ordinal":1},"created":1700000000204}
+{"type":"session.text.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b_stream","ordinal":1,"delta":"Partial "},"created":1700000000205}
+{"type":"session.text.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b_stream","ordinal":1,"delta":"stream"},"created":1700000000206}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","id":"call_b_stream","name":"bash"},"created":1700000000207}
+{"type":"session.tool.input.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","id":"call_b_stream","delta":"{\"command\":"},"created":1700000000208}
+{"type":"session.tool.input.delta","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","id":"call_b_stream","delta":"\"go test ./...\"}"},"created":1700000000209}
+{"type":"session.tool.progress","data":{"sessionID":"ses_beta","assistantMessageID":"msg_b1","id":"call_b_stream","name":"bash","metadata":{"phase":"running","percent":50}},"created":1700000000210}
+{"type":"permission.v2.asked","data":{"id":"perm_a_replied","sessionID":"ses_alpha","action":"read","resources":["alpha.go"]},"created":1700000000300}
+{"type":"permission.v2.replied","data":{"sessionID":"ses_alpha","requestID":"perm_a_replied"},"created":1700000000301}
+{"type":"permission.v2.asked","data":{"id":"perm_a1","sessionID":"ses_alpha","action":"edit","resources":["alpha.go"],"save":["always"],"metadata":{"callID":"call_a_read"}},"created":1700000000302}
+{"type":"permission.v2.asked","data":{"id":"perm_a_op","sessionID":"ses_alpha","action":"bash","resources":["go test ./..."],"metadata":{"callID":"call_a_read"}},"created":1700000000303}
+{"type":"permission.v2.asked","data":{"id":"perm_b1","sessionID":"ses_beta","action":"write","resources":["beta.txt"],"save":["session"],"metadata":{"callID":"call_b_stream"}},"created":1700000000310}
+{"type":"question.v2.asked","data":{"id":"q_a_evt_replied","sessionID":"ses_alpha","questions":[{"header":"Old","question":"Old question?"}]},"created":1700000000400}
+{"type":"question.v2.replied","data":{"sessionID":"ses_alpha","requestID":"q_a_evt_replied"},"created":1700000000401}
+{"type":"question.v2.asked","data":{"id":"q_a_evt_rejected","sessionID":"ses_alpha","questions":[{"header":"Rejected","question":"Reject me?"}]},"created":1700000000402}
+{"type":"question.v2.rejected","data":{"sessionID":"ses_alpha","id":"q_a_evt_rejected"},"created":1700000000403}
+{"type":"question.v2.asked","data":{"id":"q_alpha","sessionID":"ses_alpha","questions":[{"header":"Targets","question":"Which targets should run?","custom":true,"multiple":true,"options":[{"label":"Unit","description":"Go unit tests"},{"label":"E2E","description":"End-to-end tests"}]},{"header":"Note","question":"Add a note?","custom":true}]},"created":1700000000404}
+{"type":"form.created","data":{"sessionID":"ses_alpha","form":{"id":"form_a_evt_replied","sessionID":"ses_alpha","title":"Old form","fields":[]}},"created":1700000000405}
+{"type":"form.replied","data":{"sessionID":"ses_alpha","id":"form_a_evt_replied"},"created":1700000000406}
+{"type":"form.created","data":{"sessionID":"ses_alpha","form":{"id":"form_a_evt_cancelled","sessionID":"ses_alpha","title":"Old cancel","fields":[]}},"created":1700000000407}
+{"type":"form.cancelled","data":{"sessionID":"ses_alpha","id":"form_a_evt_cancelled"},"created":1700000000408}
+{"type":"form.created","data":{"sessionID":"ses_alpha","form":{"id":"form_a_op","sessionID":"ses_alpha","title":"Apply now?","fields":[{"key":"apply","title":"Apply","description":"Apply this change?","type":"select","options":[{"value":"yes","label":"Yes","description":"Apply"},{"value":"no","label":"No"}]}]}},"created":1700000000409}
+{"type":"question.v2.asked","data":{"id":"q_b_evt_replied","sessionID":"ses_beta","questions":[{"header":"Old B","question":"Old B?"}]},"created":1700000000410}
+{"type":"question.v2.replied","data":{"sessionID":"ses_beta","requestID":"q_b_evt_replied"},"created":1700000000411}
+{"type":"question.v2.asked","data":{"id":"q_b_evt_rejected","sessionID":"ses_beta","questions":[{"header":"Rejected B","question":"Reject B?"}]},"created":1700000000412}
+{"type":"question.v2.rejected","data":{"sessionID":"ses_beta","requestID":"q_b_evt_rejected"},"created":1700000000413}
+{"type":"form.created","data":{"sessionID":"ses_beta","form":{"id":"form_beta","sessionID":"ses_beta","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which hunks?","type":"select","options":[{"value":"all","label":"All","description":"Apply both"},{"value":"changed","label":"Changed","description":"Only changed"}]},{"key":"extras","title":"Extras","description":"Optional extras","type":"multiselect","custom":true,"options":[{"value":"tests","label":"Tests"},{"value":"docs","label":"Docs","description":"Docs only"}]}]}},"created":1700000000414}
+{"type":"form.created","data":{"sessionID":"ses_beta","form":{"id":"form_b_op","sessionID":"ses_beta","title":"Cancel me","fields":[{"key":"confirm","title":"Confirm","description":"Cancel this form?","type":"string"}]}},"created":1700000000415}

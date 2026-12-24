@@ -1,0 +1,6 @@
+{
+  "name": "trich",
+  "ok": true,
+  "count": 42,
+  "items": [null, "a", 3.14, false]
+}

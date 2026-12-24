@@ -1,0 +1,83 @@
+{
+  "name": "ref-js-check",
+  "target": "loop",
+  "status": "ok",
+  "labels": {},
+  "summary": {
+    "runs": 1,
+    "ok": 1,
+    "failed": 0,
+    "wallMs": {
+      "min": 11241.9,
+      "median": 11241.9,
+      "max": 11241.9,
+      "n": 1
+    },
+    "markerMs": null,
+    "cpuMs": {
+      "min": 16440,
+      "median": 16440,
+      "max": 16440,
+      "n": 1
+    },
+    "peakRssBytes": {
+      "min": 1166938112,
+      "median": 1166938112,
+      "max": 1166938112,
+      "n": 1
+    }
+  },
+  "runs": [
+    {
+      "status": "ok",
+      "ok": 1,
+      "error": null,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": 0,
+      "stopReason": "exit",
+      "wallMs": 11241.9,
+      "markerMs": null,
+      "stopMs": null,
+      "cpuMs": 16440,
+      "cpuPct": 146.2,
+      "peakRssBytes": 1166938112,
+      "peakRssMiB": 1112.9,
+      "lineCount": 4,
+      "warmup": 0
+    }
+  ],
+  "config": {
+    "command": "npm",
+    "args": [
+      "run",
+      "check"
+    ],
+    "runs": 1,
+    "warmup": 0,
+    "marker": null,
+    "stopOn": null,
+    "timeoutMs": 60000
+  },
+  "meta": {
+    "timestamp": "2026-12-19T12:07:00.887Z",
+    "hostname": "4a9ee44bb722",
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395190272,
+    "loadavgAtStart": [
+      1.1,
+      0.83,
+      1.03
+    ],
+    "node": "v24.24.0",
+    "display": "unset",
+    "wayland": "unset",
+    "headlessOzone": 1,
+    "gitHead": "fff63b786a5f961775109f6f20afe3b4fa4d47b4",
+    "gitStatus": "dirty"
+  }
+}

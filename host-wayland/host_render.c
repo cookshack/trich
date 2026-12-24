@@ -1,0 +1,11422 @@
+/* Software surface rendering, scrollbars, lexical + tree-sitter syntax, modeline and Dir columns.
+ * Split mechanically from wayland-host.c; behavior preserved. */
+#include "host_internal.h"
+
+/* File-local forward declarations. */
+static void host_man_draw_pane(Host *h, ShmBuffer *b,
+                               const ServicePane *p, int x0, int y0,
+                               int x1, int y1, int content_y0,
+                               int content_rows, int has_tabs, int focused);
+static void host_log_modeline(Host *h);
+static int host_digits_for_lines(int line_count);
+static int host_gutter_cols_for_line_count(int line_count);
+
+
+
+/* M7-T12 palette table. Both themes use Electron Bred's Solarized meanings:
+ * dark is base03 background, base02Light fill, base1 text and base3 emphasis;
+ * light is base3 background, base2 fill, base01 text and base03 emphasis.
+ * Class colors meet the M7-T25 contrast threshold on their theme background. */
+static const HostPalette host_palettes[2] = {
+  { /* dark: Solarized dark */
+    .background = HOST_RGB(0x00, 0x2b, 0x36),      /* base03 */
+    .status_bg = HOST_RGB(0x15, 0x41, 0x4b),       /* base02Light */
+    .status_border = HOST_RGB(0x58, 0x6e, 0x75),   /* base01 */
+    .prompt_bg = HOST_RGB(0x08, 0x40, 0x48),       /* cyanVeryLight */
+    .prompt_border = HOST_RGB(0x26, 0x8b, 0xd2),   /* blue */
+    .pane_divider = HOST_RGB(0x58, 0x6e, 0x75),    /* base01 */
+    .tab_bg = HOST_RGB(0x15, 0x41, 0x4b),          /* base02Light */
+    .tab_bg_focused = HOST_RGB(0x08, 0x3e, 0x55),  /* blueLight */
+    .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
+    .text_primary = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
+    .text_dim = HOST_RGB(0x83, 0x94, 0x96),        /* base0 */
+    .text_emph = HOST_RGB(0xfd, 0xf6, 0xe3),       /* base3 */
+    .tab_text = HOST_RGB(0x83, 0x94, 0x96),        /* base0 */
+    .cursor = HOST_RGB(0x26, 0x8b, 0xd2),          /* blue */
+    .dir_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
+    .code_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
+    .selection_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight: Trich selection */
+    .diff_add_bg = HOST_RGB(0x10, 0x58, 0x5b),     /* cyanLight */
+    .diff_del_bg = HOST_RGB(0x84, 0x2f, 0x32),     /* redLight */
+    .diff_replace_bg = HOST_RGB(0x24, 0x3e, 0x2b), /* yellow 20% on base03 */
+    .overlay_bg = HOST_RGB(0x15, 0x41, 0x4b),      /* base02Light */
+    .overlay_border = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
+    .overlay_selected_bg = HOST_RGB(0x08, 0x3e, 0x55), /* blueLight */
+    .active_line = HOST_RGB(0x6e, 0x2f, 0x33),     /* red50 over base03 */
+    .active_line_dim = HOST_RGB(0x21, 0x2c, 0x35), /* 30% of active line */
+    .gutter_bg = HOST_RGB(0x15, 0x41, 0x4b),       /* --clr-fill (base02Light) */
+    .gutter_fg = HOST_RGB(0x83, 0x94, 0x96),       /* --clr-text-light (base0) */
+    .gutter_border = HOST_RGB(0x24, 0x4d, 0x56),   /* #ffffff10 over fill */
+    .gutter_active_bg = HOST_RGB(0x00, 0x2b, 0x36), /* focused activeLineGutter: --clr-bg */
+    .gutter_active_fg = HOST_RGB(0xdc, 0x32, 0x2f), /* focused activeLineGutter: --clr-nb3 */
+    .gutter_active_dim_fg = HOST_RGB(0x26, 0x8b, 0xd2), /* unfocused: --clr-nb0 */
+    .dir_dir = HOST_RGB(0x2a, 0xa1, 0x98),         /* solarized cyan */
+    .dir_file = HOST_RGB(0x85, 0x99, 0x00),        /* solarized green */
+    .dir_link = HOST_RGB(0x6c, 0x71, 0xc4),        /* solarized violet */
+    .dir_link_broken = HOST_RGB(0xdc, 0x32, 0x2f), /* solarized red */
+    .syntax = {
+      [SYN_PLAIN] = HOST_RGB(0x93, 0xa1, 0xa1),      /* base1 */
+      [SYN_COMMENT] = HOST_RGB(0xd3, 0x36, 0x82),    /* nb2 / magenta */
+      [SYN_KEYWORD] = HOST_RGB(0x2a, 0xa1, 0x98),    /* syntax1 / cyan */
+      [SYN_STRING] = HOST_RGB(0x85, 0x99, 0x00),     /* syntax0 / green */
+      [SYN_NUMBER] = HOST_RGB(0x6c, 0x71, 0xc4),     /* syntax3 / violet */
+      [SYN_TYPE] = HOST_RGB(0x26, 0x8b, 0xd2),       /* syntax2 / blue */
+      [SYN_FUNCTION] = HOST_RGB(0xcb, 0x4b, 0x16),   /* syntax5 / orange */
+      [SYN_CONSTANT] = HOST_RGB(0xb5, 0x89, 0x00),   /* syntax4 / yellow */
+      [SYN_REGEXP] = HOST_RGB(0x26, 0x8b, 0xd2),     /* syntax2 / blue */
+      [SYN_PREPROC] = HOST_RGB(0x83, 0x94, 0x96),    /* base0 */
+      [SYN_OPERATOR] = HOST_RGB(0x93, 0xa1, 0xa1),   /* base1 */
+      [SYN_ERROR] = HOST_RGB(0xdc, 0x32, 0x2f),      /* nb3 / red */
+      [SYN_DIFF_ADD] = HOST_RGB(0x85, 0x99, 0x00),   /* classic green */
+      [SYN_DIFF_DEL] = HOST_RGB(0xdc, 0x32, 0x2f),   /* classic red */
+      [SYN_DIFF_HEADER] = HOST_RGB(0xb5, 0x89, 0x00), /* yellow */
+      [SYN_DIFF_HUNK] = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
+      [SYN_CONTEXT] = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
+    },
+  },
+  { /* light: Solarized light */
+    .background = HOST_RGB(0xfd, 0xf6, 0xe3),      /* base3 */
+    .status_bg = HOST_RGB(0xee, 0xe8, 0xd5),       /* base2 */
+    .status_border = HOST_RGB(0x93, 0xa1, 0xa1),   /* base1 */
+    .prompt_bg = HOST_RGB(0xe8, 0xea, 0xd8),       /* cyanVeryLight */
+    .prompt_border = HOST_RGB(0x26, 0x8b, 0xd2),   /* blue */
+    .pane_divider = HOST_RGB(0x93, 0xa1, 0xa1),    /* base1 */
+    .tab_bg = HOST_RGB(0xee, 0xe8, 0xd5),          /* base2 */
+    .tab_bg_focused = HOST_RGB(0xcb, 0xe1, 0xdf),  /* blueLight */
+    .pane_focus_border = HOST_RGB(0x26, 0x8b, 0xd2), /* blue */
+    .text_primary = HOST_RGB(0x58, 0x6e, 0x75),    /* base01 */
+    .text_dim = HOST_RGB(0x65, 0x7b, 0x83),        /* base00 */
+    .text_emph = HOST_RGB(0x00, 0x2b, 0x36),       /* base03 */
+    .tab_text = HOST_RGB(0x65, 0x7b, 0x83),        /* base00 */
+    .cursor = HOST_RGB(0x26, 0x8b, 0xd2),          /* blue */
+    .dir_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
+    .code_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
+    .selection_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight: Trich selection */
+    .diff_add_bg = HOST_RGB(0xce, 0xdb, 0xcb),     /* cyanLight */
+    .diff_del_bg = HOST_RGB(0xf3, 0xbb, 0xad),     /* redLight */
+    .diff_replace_bg = HOST_RGB(0xef, 0xe0, 0xb6), /* yellow 20% on base3 */
+    .overlay_bg = HOST_RGB(0xee, 0xe8, 0xd5),      /* base2 */
+    .overlay_border = HOST_RGB(0x26, 0x8b, 0xd2),  /* blue */
+    .overlay_selected_bg = HOST_RGB(0xcb, 0xe1, 0xdf), /* blueLight */
+    .active_line = HOST_RGB(0xed, 0x94, 0x89),     /* red50 over base3 */
+    .active_line_dim = HOST_RGB(0xf8, 0xd9, 0xc8), /* 30% of active line */
+    .gutter_bg = HOST_RGB(0xee, 0xe8, 0xd5),       /* --clr-fill (base2) */
+    .gutter_fg = HOST_RGB(0x65, 0x7b, 0x83),       /* --clr-text-light (base00) */
+    .gutter_border = HOST_RGB(0xef, 0xe9, 0xd8),   /* #ffffff10 over fill */
+    .gutter_active_bg = HOST_RGB(0xfd, 0xf6, 0xe3), /* focused activeLineGutter: --clr-bg */
+    .gutter_active_fg = HOST_RGB(0xdc, 0x32, 0x2f), /* focused activeLineGutter: --clr-nb3 */
+    .gutter_active_dim_fg = HOST_RGB(0x26, 0x8b, 0xd2), /* unfocused: --clr-nb0 */
+    .dir_dir = HOST_RGB(0x2a, 0xa1, 0x98),         /* solarized cyan */
+    .dir_file = HOST_RGB(0x85, 0x99, 0x00),        /* solarized green */
+    .dir_link = HOST_RGB(0x6c, 0x71, 0xc4),        /* solarized violet */
+    .dir_link_broken = HOST_RGB(0xdc, 0x32, 0x2f), /* solarized red */
+    .syntax = {
+      [SYN_PLAIN] = HOST_RGB(0x58, 0x6e, 0x75),
+      [SYN_COMMENT] = HOST_RGB(0xd3, 0x36, 0x82),
+      [SYN_KEYWORD] = HOST_RGB(0x2a, 0xa1, 0x98),
+      [SYN_STRING] = HOST_RGB(0x85, 0x99, 0x00),
+      [SYN_NUMBER] = HOST_RGB(0x6c, 0x71, 0xc4),
+      [SYN_TYPE] = HOST_RGB(0x26, 0x8b, 0xd2),
+      [SYN_FUNCTION] = HOST_RGB(0xcb, 0x4b, 0x16),
+      [SYN_CONSTANT] = HOST_RGB(0xb5, 0x89, 0x00),
+      [SYN_REGEXP] = HOST_RGB(0x26, 0x8b, 0xd2),
+      [SYN_PREPROC] = HOST_RGB(0x65, 0x7b, 0x83),   /* base00 */
+      [SYN_OPERATOR] = HOST_RGB(0x58, 0x6e, 0x75),
+      [SYN_ERROR] = HOST_RGB(0xdc, 0x32, 0x2f),
+      [SYN_DIFF_ADD] = HOST_RGB(0x85, 0x99, 0x00),
+      [SYN_DIFF_DEL] = HOST_RGB(0xdc, 0x32, 0x2f),
+      [SYN_DIFF_HEADER] = HOST_RGB(0xb5, 0x89, 0x00),
+      [SYN_DIFF_HUNK] = HOST_RGB(0x26, 0x8b, 0xd2),
+      [SYN_CONTEXT] = HOST_RGB(0x58, 0x6e, 0x75),
+    },
+  },
+};
+
+
+const HostPalette *host_palette(const Host *h) {
+  return h && h->theme_light ? &host_palettes[1] : &host_palettes[0];
+}
+
+
+const char *host_theme_name(const Host *h) {
+  return host_palette(h) == &host_palettes[1] ? "light" : "dark";
+}
+
+
+int host_theme_apply(Host *h, const char *theme, const char *source) {
+  if (!h || !theme)
+    return 0;
+  if (strcmp(theme, "light") == 0)
+    h->theme_light = 1;
+  else if (strcmp(theme, "dark") == 0)
+    h->theme_light = 0;
+  else if (strcmp(theme, "toggle") == 0)
+    h->theme_light = h->theme_light ? 0 : 1;
+  else
+    return 0;
+  printf("info host_theme theme=%s source=%s\n", host_theme_name(h),
+         source ? source : "");
+  fflush(stdout);
+  h->canvas_valid = 0;
+  h->redraw_partial_ok = 0;
+  h->redraw_needed = 1;
+  if (h->mapped && h->opt.window_state_file)
+    host_write_window_state(h);
+  return 1;
+}
+
+
+static HostColor syntax_class_color(const Host *h, int cls) {
+  const HostPalette *pal = host_palette(h);
+
+  if (cls <= SYN_PLAIN || cls >= SYN_CLASS_COUNT)
+    return pal->text_primary;
+  return pal->syntax[cls];
+}
+
+HostColor host_markdown_syntax_color(const Host *h, int cls) {
+  return syntax_class_color(h, cls);
+}
+
+
+/* M7-T18/M7-T25 14-class Solarized palette from host_bridge (theme-independent
+ * class spans, recolored on theme switch without reparsing). */
+static const trich_host_palette *host_ts_palette(const Host *h) {
+  return trich_host_palette_get(h && h->theme_light ? TRICH_HOST_THEME_LIGHT
+                                                   : TRICH_HOST_THEME_DARK);
+}
+
+
+static HostColor host_ts_class_color(const Host *h, int cls) {
+  const trich_host_palette *pal = host_ts_palette(h);
+  const HostPalette *hp = host_palette(h);
+
+  if (!pal || cls < 0 || cls >= TRICH_SYNTAX_CLASS_COUNT)
+    return hp->text_primary;
+  return (HostColor){ pal->classes[cls].r, pal->classes[cls].g,
+                      pal->classes[cls].b };
+}
+
+
+static void fill_pixels32(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                          unsigned char bb, unsigned char gg,
+                          unsigned char rr) {
+  uint32_t px;
+  unsigned char *p = (unsigned char *)&px;
+  int X0 = x0 < 0 ? 0 : x0;
+  int Y0 = y0 < 0 ? 0 : y0;
+  int X1 = x1 > b->w ? b->w : x1;
+  int Y1 = y1 > b->h ? b->h : y1;
+  int x;
+  int y;
+  int bi;
+
+  p[0] = bb;
+  p[1] = gg;
+  p[2] = rr;
+  p[3] = 0xff;
+  if (X1 <= X0 || Y1 <= Y0)
+    return;
+  if (b->clip_active) {
+    for (bi = 0; bi < b->n_clip; bi++) {
+      int a = Y0 > b->clip_y0[bi] ? Y0 : b->clip_y0[bi];
+      int z = Y1 < b->clip_y1[bi] ? Y1 : b->clip_y1[bi];
+
+      for (y = a; y < z; y++) {
+        uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
+
+        for (x = X0; x < X1; x++)
+          row[x] = px;
+      }
+    }
+    return;
+  }
+  for (y = Y0; y < Y1; y++) {
+    uint32_t *row = (uint32_t *)(b->data + (size_t)y * b->stride);
+
+    for (x = X0; x < X1; x++)
+      row[x] = px;
+  }
+}
+
+
+void buf_fill_color(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                           HostColor c) {
+  fill_pixels32(b, x0, y0, x1, y1, c.b, c.g, c.r);
+}
+
+
+static int host_sb_clamp(int v, int lo, int hi) {
+  if (v < lo)
+    return lo;
+  if (v > hi)
+    return hi;
+  return v;
+}
+
+
+int host_sb_v_geom(int s, int x0, int y0, int x1, int y1, int total,
+                          int visible, int pos, int horizontal_allow,
+                          int max_scroll, HostScrollbarGeom *g) {
+  int bw;
+  long long len;
+  int min_thumb;
+
+  (void)horizontal_allow;
+  (void)max_scroll;
+  memset(g, 0, sizeof(*g));
+  if (s < 1)
+    s = 1;
+  if (!total || total <= visible || visible <= 0)
+    return 0;
+  bw = SCROLLBAR_W_LOGICAL * s;
+  if (x1 - x0 < bw * 2 || y1 - y0 < 4 * bw + s)
+    return 0;
+  g->present = 1;
+  g->is_h = 0;
+  g->x0 = x1 - bw;
+  g->x1 = x1;
+  g->y0 = y0;
+  g->y1 = y1;
+  g->btn = bw;
+  g->track_x0 = g->x0;
+  g->track_x1 = g->x1;
+  g->track_y0 = y0 + 2 * bw;
+  g->track_y1 = y1 - 2 * bw;
+  g->track_len = g->track_y1 - g->track_y0;
+  if (g->track_len <= 0) {
+    g->present = 0;
+    return 0;
+  }
+  g->total = total;
+  g->visible = visible;
+  g->max_scroll = total - visible;
+  g->pos = host_sb_clamp(pos, 0, g->max_scroll);
+  len = (long long)g->track_len * visible / total;
+  min_thumb = SCROLLBAR_MIN_THUMB_LOGICAL * s;
+  if (len < min_thumb)
+    len = min_thumb;
+  if (len > g->track_len)
+    len = g->track_len;
+  g->thumb_len = (int)len;
+  if (g->max_scroll > 0 && g->track_len > g->thumb_len)
+    g->thumb_pos = g->track_y0 +
+                   (int)(((long long)g->pos *
+                          (g->track_len - g->thumb_len)) /
+                         g->max_scroll);
+  else
+    g->thumb_pos = g->track_y0;
+  return 1;
+}
+
+
+int host_sb_h_geom(int s, int x0, int y0, int x1, int y1,
+                          int max_scroll, int visible, int pos,
+                          HostScrollbarGeom *g) {
+  int bh;
+  int total;
+  long long len;
+  int min_thumb;
+
+  memset(g, 0, sizeof(*g));
+  if (s < 1)
+    s = 1;
+  if (max_scroll <= 0 || visible <= 0)
+    return 0;
+  bh = SCROLLBAR_H_LOGICAL * s;
+  if (x1 - x0 < 4 * bh + s || y1 - y0 < bh)
+    return 0;
+  g->present = 1;
+  g->is_h = 1;
+  g->x0 = x0;
+  g->x1 = x1;
+  g->y0 = y1 - bh;
+  g->y1 = y1;
+  g->btn = bh;
+  g->track_x0 = x0 + 2 * bh;
+  g->track_x1 = x1 - 2 * bh;
+  g->track_y0 = g->y0;
+  g->track_y1 = g->y1;
+  g->track_len = g->track_x1 - g->track_x0;
+  if (g->track_len <= 0) {
+    g->present = 0;
+    return 0;
+  }
+  g->visible = visible;
+  g->max_scroll = max_scroll;
+  total = visible + max_scroll;
+  g->total = total;
+  g->pos = host_sb_clamp(pos, 0, max_scroll);
+  len = (long long)g->track_len * visible / total;
+  min_thumb = SCROLLBAR_MIN_THUMB_LOGICAL * s;
+  if (len < min_thumb)
+    len = min_thumb;
+  if (len > g->track_len)
+    len = g->track_len;
+  g->thumb_len = (int)len;
+  if (g->track_len > g->thumb_len)
+    g->thumb_pos = g->track_x0 +
+                   (int)(((long long)g->pos *
+                          (g->track_len - g->thumb_len)) /
+                         max_scroll);
+  else
+    g->thumb_pos = g->track_x0;
+  return 1;
+}
+
+
+static void host_draw_round_rect(ShmBuffer *b, int x0, int y0, int x1,
+                                 int y1, HostColor c) {
+  int w = x1 - x0;
+  int h = y1 - y0;
+  int r;
+  int x;
+  int y;
+
+  if (w <= 0 || h <= 0)
+    return;
+  r = (w < h ? w : h) / 2;
+  if (r <= 0) {
+    buf_fill_color(b, x0, y0, x1, y1, c);
+    return;
+  }
+  for (y = y0; y < y1; y++) {
+    for (x = x0; x < x1; x++) {
+      double px = (double)x + 0.5;
+      double py = (double)y + 0.5;
+      double dx = 0.0;
+      double dy = 0.0;
+
+      if (x < x0 + r)
+        dx = (double)(x0 + r) - px;
+      else if (x >= x1 - r)
+        dx = px - (double)(x1 - r);
+      if (y < y0 + r)
+        dy = (double)(y0 + r) - py;
+      else if (y >= y1 - r)
+        dy = py - (double)(y1 - r);
+      if (dx * dx + dy * dy <= (double)r * (double)r)
+        buf_set_color(b, x, y, c);
+    }
+  }
+}
+
+
+static void host_draw_tri_up(ShmBuffer *b, int cx, int top, int half,
+                             int h, HostColor c) {
+  int r;
+  int x;
+
+  if (h <= 0 || half <= 0)
+    return;
+  for (r = 0; r < h; r++) {
+    int hw = (int)(((long long)(r + 1) * half) / h);
+
+    for (x = cx - hw; x <= cx + hw; x++)
+      buf_set_color(b, x, top + r, c);
+  }
+}
+
+
+static void host_draw_tri_down(ShmBuffer *b, int cx, int top, int half,
+                               int h, HostColor c) {
+  int r;
+  int x;
+
+  if (h <= 0 || half <= 0)
+    return;
+  for (r = 0; r < h; r++) {
+    int hw = (int)(((long long)(h - r) * half) / h);
+
+    for (x = cx - hw; x <= cx + hw; x++)
+      buf_set_color(b, x, top + r, c);
+  }
+}
+
+
+static void host_draw_tri_left(ShmBuffer *b, int cy, int left, int half,
+                               int len, HostColor c) {
+  int r;
+  int y;
+
+  if (len <= 0 || half <= 0)
+    return;
+  for (r = 0; r < len; r++) {
+    int hh = (int)(((long long)(r + 1) * half) / len);
+
+    for (y = cy - hh; y <= cy + hh; y++)
+      buf_set_color(b, left + r, y, c);
+  }
+}
+
+
+static void host_draw_tri_right(ShmBuffer *b, int cy, int left, int half,
+                                int len, HostColor c) {
+  int r;
+  int y;
+
+  if (len <= 0 || half <= 0)
+    return;
+  for (r = 0; r < len; r++) {
+    int hh = (int)(((long long)(len - r) * half) / len);
+
+    for (y = cy - hh; y <= cy + hh; y++)
+      buf_set_color(b, left + r, y, c);
+  }
+}
+
+
+static int host_sb_drag_matches(const Host *h, int target,
+                                const char *pane) {
+  if (!h || h->sb_drag_axis == 0 || h->sb_drag_target != target)
+    return 0;
+  if (target == HOST_SB_TARGET_SERVICE_PANE)
+    return strcmp(h->sb_drag_pane, pane ? pane : "") == 0;
+  return 1;
+}
+
+
+int host_sb_h_visible(const Host *h, const HostScrollbarGeom *g,
+                             int target, const char *pane) {
+  int s;
+  int bx;
+  int by;
+
+  if (!h || !g || !g->present)
+    return 0;
+  if (host_sb_drag_matches(h, target, pane))
+    return 1;
+  if (!h->pointer_in)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  return bx >= g->x0 && bx < g->x1 && by >= g->y0 && by < g->y1;
+}
+
+
+static int host_sb_pointer_in_rect(const Host *h, int x0, int y0, int x1,
+                                   int y1) {
+  int s;
+  int bx;
+  int by;
+
+  if (!h || !h->pointer_in)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  return bx >= x0 && bx < x1 && by >= y0 && by < y1;
+}
+
+
+void host_draw_scrollbar(Host *h, ShmBuffer *b,
+                                const HostScrollbarGeom *g, int target,
+                                const char *pane) {
+  const HostPalette *pal = host_palette(h);
+  int s = h->scale > 0 ? h->scale : 1;
+  int cx;
+  int cy;
+
+  if (!g || !g->present)
+    return;
+  if (g->is_h && !host_sb_h_visible(h, g, target, pane))
+    return;
+  if (!g->is_h) {
+    int hovered = 0;
+    int btn_y;
+
+    buf_fill_color(b, g->x0, g->y0, g->x1, g->y1, pal->status_bg);
+    cy = (g->y0 + g->y1) / 2;
+    cx = (g->x0 + g->x1) / 2;
+    /* Hover background for the four arrow buttons (Trich uses --clr-bg). */
+    for (int i = 0; i < 4; i++) {
+      int y0 = i < 2 ? g->y0 + i * g->btn : g->y1 - (4 - i) * g->btn;
+      int y1 = y0 + g->btn;
+
+      if (host_sb_pointer_in_rect(h, g->x0, y0, g->x1, y1))
+        hovered = 1;
+    }
+    (void)hovered;
+    /* top double-up */
+    btn_y = g->y0;
+    if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
+      buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
+                     pal->background);
+    host_draw_tri_up(b, cx, btn_y + 2 * s, 4 * s, 4 * s, pal->text_dim);
+    host_draw_tri_up(b, cx, btn_y + 7 * s, 4 * s, 4 * s, pal->text_dim);
+    /* single up */
+    btn_y = g->y0 + g->btn;
+    if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
+      buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
+                     pal->background);
+    host_draw_tri_up(b, cx, btn_y + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+                     pal->text_dim);
+    /* single down */
+    btn_y = g->y1 - 2 * g->btn;
+    if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
+      buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
+                     pal->background);
+    host_draw_tri_down(b, cx, btn_y + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+                       pal->text_dim);
+    /* bottom double-down */
+    btn_y = g->y1 - g->btn;
+    if (host_sb_pointer_in_rect(h, g->x0, btn_y, g->x1, btn_y + g->btn))
+      buf_fill_color(b, g->x0, btn_y, g->x1, btn_y + g->btn,
+                     pal->background);
+    host_draw_tri_down(b, cx, btn_y + 3 * s, 4 * s, 4 * s, pal->text_dim);
+    host_draw_tri_down(b, cx, btn_y + 8 * s, 4 * s, 4 * s, pal->text_dim);
+    /* thumb pill: 3px fill border around the scroll colour */
+    host_draw_round_rect(b, g->x0 + 3 * s, g->thumb_pos + 3 * s,
+                         g->x1 - 3 * s, g->thumb_pos + g->thumb_len - 3 * s,
+                         pal->text_dim);
+    return;
+  }
+  /* Horizontal overlay bar: transparent strip, visible only on hover/drag. */
+  cy = (g->y0 + g->y1) / 2;
+  /* left double */
+  cx = g->x0;
+  host_draw_tri_left(b, cy, cx + 2 * s, 4 * s, 4 * s, pal->text_dim);
+  host_draw_tri_left(b, cy, cx + 7 * s, 4 * s, 4 * s, pal->text_dim);
+  /* single left */
+  cx = g->x0 + g->btn;
+  host_draw_tri_left(b, cy, cx + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+                     pal->text_dim);
+  /* single right */
+  cx = g->x1 - 2 * g->btn;
+  host_draw_tri_right(b, cy, cx + (g->btn - 5 * s) / 2, 4 * s, 5 * s,
+                      pal->text_dim);
+  /* right double */
+  cx = g->x1 - g->btn;
+  host_draw_tri_right(b, cy, cx + 3 * s, 4 * s, 4 * s, pal->text_dim);
+  host_draw_tri_right(b, cy, cx + 8 * s, 4 * s, 4 * s, pal->text_dim);
+  /* thumb: 2px top/bottom inset, rounded pill */
+  host_draw_round_rect(b, g->thumb_pos, g->y0 + 2 * s,
+                       g->thumb_pos + g->thumb_len, g->y1 - 2 * s,
+                       pal->text_dim);
+}
+
+
+static void reset_ink_stats(Host *h, ShmBuffer *b) {
+  h->ink_pixels = 0;
+  h->ink_min_x = b->w;
+  h->ink_min_y = b->h;
+  h->ink_max_x = -1;
+  h->ink_max_y = -1;
+  h->buffer_ink_pixels = 0;
+  h->buffer_ink_min_x = b->w;
+  h->buffer_ink_min_y = b->h;
+  h->buffer_ink_max_x = -1;
+  h->buffer_ink_max_y = -1;
+}
+
+
+/* Pure host display-cell width helper: deterministic Unicode cell widths
+ * (tabs at 8-column stops, combining/format marks 0 cells, East Asian
+ * Wide/Fullwidth and common emoji 2 cells, invalid bytes/lead steps 1 cell).
+ * ASCII printable/control bytes keep the pre-existing one-cell behavior. */
+static int host_cp_is_zero_width(uint32_t cp) {
+  if (cp == 0x00ad || cp == 0x061c || cp == 0x180e || cp == 0x2060 ||
+      cp == 0xfeff)
+    return 1;
+  if (cp >= 0x0300 && cp <= 0x036f)
+    return 1;
+  if (cp >= 0x0483 && cp <= 0x0489)
+    return 1;
+  if (cp >= 0x0591 && cp <= 0x05bd)
+    return 1;
+  if (cp == 0x05bf || cp == 0x05c1 || cp == 0x05c2 || cp == 0x05c4 ||
+      cp == 0x05c5 || cp == 0x05c7)
+    return 1;
+  if (cp >= 0x0610 && cp <= 0x061a)
+    return 1;
+  if ((cp >= 0x064b && cp <= 0x065f) || cp == 0x0670)
+    return 1;
+  if (cp >= 0x06d6 && cp <= 0x06dc)
+    return 1;
+  if (cp >= 0x06df && cp <= 0x06e4)
+    return 1;
+  if (cp == 0x06e7 || cp == 0x06e8)
+    return 1;
+  if (cp >= 0x06ea && cp <= 0x06ed)
+    return 1;
+  if (cp == 0x0711)
+    return 1;
+  if (cp >= 0x0730 && cp <= 0x074a)
+    return 1;
+  if (cp >= 0x07a6 && cp <= 0x07b0)
+    return 1;
+  if (cp >= 0x07eb && cp <= 0x07f3)
+    return 1;
+  if (cp == 0x0903 || cp == 0x093b || cp == 0x093e || cp == 0x093f ||
+      cp == 0x0940 || cp == 0x0949 || cp == 0x094a || cp == 0x094b ||
+      cp == 0x094c || cp == 0x094e || cp == 0x094f || cp == 0x0982 ||
+      cp == 0x0983)
+    return 1;
+  if (cp >= 0x1ab0 && cp <= 0x1aff)
+    return 1;
+  if (cp >= 0x1dc0 && cp <= 0x1dff)
+    return 1;
+  if (cp >= 0x200b && cp <= 0x200f)
+    return 1;
+  if (cp >= 0x202a && cp <= 0x202e)
+    return 1;
+  if (cp >= 0x2060 && cp <= 0x2064)
+    return 1;
+  if (cp >= 0x2066 && cp <= 0x206f)
+    return 1;
+  if (cp >= 0x20d0 && cp <= 0x20ff)
+    return 1;
+  if (cp >= 0x3099 && cp <= 0x309a)
+    return 1;
+  if (cp >= 0xfe00 && cp <= 0x0fe0f)
+    return 1;
+  if (cp >= 0xfe20 && cp <= 0xfe2f)
+    return 1;
+  if (cp >= 0xe0000 && cp <= 0xe007f)
+    return 1;
+  if (cp >= 0xe0100 && cp <= 0xe01ef)
+    return 1;
+  return 0;
+}
+
+
+static int host_cp_is_wide(uint32_t cp) {
+  if (cp < 0x1100)
+    return 0;
+  if (cp <= 0x115f)
+    return 1;
+  if (cp == 0x2329 || cp == 0x232a)
+    return 1;
+  if (cp >= 0x2600 && cp <= 0x27bf)
+    return 1;
+  if (cp >= 0x2e80 && cp <= 0x303e)
+    return 1;
+  if (cp >= 0x3040 && cp <= 0x30ff)
+    return 1;
+  if (cp >= 0x3100 && cp <= 0x312f)
+    return 1;
+  if (cp >= 0x3130 && cp <= 0x318f)
+    return 1;
+  if (cp >= 0x3190 && cp <= 0x4dbf)
+    return 1;
+  if (cp >= 0x4e00 && cp <= 0xa4cf)
+    return 1;
+  if (cp >= 0xa960 && cp <= 0xa97c)
+    return 1;
+  if (cp >= 0xac00 && cp <= 0xd7a3)
+    return 1;
+  if (cp >= 0xf900 && cp <= 0xfaff)
+    return 1;
+  if (cp >= 0xfe10 && cp <= 0xfe19)
+    return 1;
+  if (cp >= 0xfe30 && cp <= 0xfe6f)
+    return 1;
+  if (cp >= 0xff01 && cp <= 0xff60)
+    return 1;
+  if (cp >= 0xffe0 && cp <= 0xffe6)
+    return 1;
+  if (cp >= 0x1b000 && cp <= 0x1b16f)
+    return 1;
+  if (cp >= 0x1f000 && cp <= 0x1faff)
+    return 1;
+  if (cp >= 0x1fc00 && cp <= 0x1fffd)
+    return 1;
+  if (cp >= 0x20000 && cp <= 0x3fffd)
+    return 1;
+  return 0;
+}
+
+
+int host_cp_display_width(uint32_t cp, int valid) {
+  if (!valid)
+    return 1;
+  if (cp < 0x20 || cp == 0x7f)
+    return 1;
+  if (cp < 0x80)
+    return 1;
+  if (host_cp_is_zero_width(cp))
+    return 0;
+  if (host_cp_is_wide(cp))
+    return 2;
+  return 1;
+}
+
+
+/* Decode one strict UTF-8 scalar; invalid lead/continuation/truncated bytes
+ * consume one byte and return valid=0 so every invalid byte is one cell. */
+size_t host_utf8_decode(const char *s, size_t len, size_t pos,
+                               uint32_t *cp_out, int *valid_out) {
+  unsigned char c;
+  int need;
+  uint32_t cp;
+  int k;
+
+  if (cp_out)
+    *cp_out = 0;
+  if (valid_out)
+    *valid_out = 0;
+  if (!s || pos >= len)
+    return 0;
+  c = (unsigned char)s[pos];
+  if (c < 0x80) {
+    if (cp_out)
+      *cp_out = c;
+    if (valid_out)
+      *valid_out = 1;
+    return 1;
+  }
+  if (c >= 0xc2 && c <= 0xdf) {
+    need = 1;
+    cp = c & 0x1f;
+  }
+  else if (c >= 0xe0 && c <= 0xef) {
+    need = 2;
+    cp = c & 0x0f;
+  }
+  else if (c >= 0xf0 && c <= 0xf4) {
+    need = 3;
+    cp = c & 0x07;
+  }
+  else
+    return 1;
+  if (pos + (size_t)need >= len)
+    return 1;
+  for (k = 1; k <= need; k++) {
+    unsigned char b = (unsigned char)s[pos + (size_t)k];
+
+    if ((b & 0xc0) != 0x80)
+      return 1;
+    cp = (cp << 6) | (b & 0x3f);
+  }
+  if ((need == 2 && cp < 0x800) || (need == 3 && cp < 0x10000) ||
+      cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+    return 1;
+  if (cp_out)
+    *cp_out = cp;
+  if (valid_out)
+    *valid_out = 1;
+  return (size_t)need + 1;
+}
+
+
+int display_width_segment(const char *s, size_t len, int *out_adjust) {
+  size_t pos = 0;
+  int col = 0;
+  int adjust = 0;
+
+  while (pos < len) {
+    unsigned char c = (unsigned char)s[pos];
+
+    if (c == '\t') {
+      col += TAB_WIDTH - (col % TAB_WIDTH);
+      pos++;
+      adjust = 1;
+      continue;
+    }
+    if (c < 0x20 || c == 0x7f) {
+      col++;
+      pos++;
+      continue;
+    }
+    {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(s, len, pos, &cp, &valid);
+      int w = host_cp_display_width(cp, valid);
+
+      if (valid && w != 1)
+        adjust = 1;
+      col += w;
+      pos += step;
+    }
+  }
+  if (out_adjust)
+    *out_adjust = adjust;
+  return col;
+}
+
+
+/* Blend one antialiased fallback-glyph pixel with the same clipping and ink
+ * accounting as normal FreeType glyphs. */
+static void host_blend_glyph_pixel(Host *h, ShmBuffer *b, int px, int py,
+                                   unsigned char cover, HostColor color,
+                                   int clip_x0, int clip_y0, int clip_x1,
+                                   int clip_y1, int is_buffer) {
+  if (cover == 0 || px < clip_x0 || py < clip_y0 || px >= clip_x1 ||
+      py >= clip_y1)
+    return;
+  buf_blend(b, px, py, cover, color.b, color.g, color.r);
+  host_note_ink(h, b, px, py, is_buffer);
+}
+
+
+static double host_seg_dist2(double px, double py, double ax, double ay,
+                             double bx, double by) {
+  double vx = bx - ax;
+  double vy = by - ay;
+  double wx = px - ax;
+  double wy = py - ay;
+  double len2 = vx * vx + vy * vy;
+  double t = len2 > 0.0 ? (wx * vx + wy * vy) / len2 : 0.0;
+  double dx;
+  double dy;
+
+  if (t < 0.0)
+    t = 0.0;
+  else if (t > 1.0)
+    t = 1.0;
+  dx = px - (ax + t * vx);
+  dy = py - (ay + t * vy);
+  return dx * dx + dy * dy;
+}
+
+
+/* Minimal hosts (DejaVu Sans Mono only, no Katakana face) shape U+30C4 ツ to
+ * .notdef. Draw a clean scalable ツ instead of the tofu box: two short
+ * down-left strokes at the top plus a long curved down-left sweep, in the
+ * wide (2-cell) glyph box with the foreground colour and normal clipping/ink
+ * accounting. Coordinates below are normalised to that glyph box. */
+static void host_draw_fallback_tsu(Host *h, ShmBuffer *b, double left_x,
+                                   double baseline, double cell_w,
+                                   double font_px, int dx, int clip_x0,
+                                   int clip_y0, int clip_x1, int clip_y1,
+                                   HostColor color, int is_buffer) {
+  static const double segs[][4] = {
+    { 0.29, 0.16, 0.17, 0.42 },
+    { 0.61, 0.14, 0.48, 0.40 },
+    { 0.83, 0.19, 0.80, 0.40 },
+    { 0.80, 0.40, 0.72, 0.61 },
+    { 0.72, 0.61, 0.57, 0.78 },
+    { 0.57, 0.78, 0.35, 0.89 },
+    { 0.35, 0.89, 0.24, 0.92 },
+  };
+  double x0;
+  double x1;
+  double y0;
+  double y1;
+  double bw;
+  double bh;
+  double radius;
+  double cap;
+  int ix0;
+  int ix1;
+  int iy0;
+  int iy1;
+  int x;
+  int y;
+  unsigned int si;
+
+  if (!h || !b || cell_w <= 0.0 || font_px <= 0.0)
+    return;
+  x0 = left_x + 0.14 * cell_w + (double)dx;
+  x1 = left_x + 1.86 * cell_w + (double)dx;
+  y0 = baseline - 0.80 * font_px;
+  y1 = baseline + 0.14 * font_px;
+  bw = x1 - x0;
+  bh = y1 - y0;
+  radius = 0.060 * font_px;
+  if (radius < 0.55)
+    radius = 0.55;
+  cap = radius + 0.5;
+  ix0 = (int)floor(x0 - cap - 1.0);
+  ix1 = (int)ceil(x1 + cap + 1.0);
+  iy0 = (int)floor(y0 - cap - 1.0);
+  iy1 = (int)ceil(y1 + cap + 1.0);
+  if (ix0 < clip_x0)
+    ix0 = clip_x0;
+  if (iy0 < clip_y0)
+    iy0 = clip_y0;
+  if (ix1 > clip_x1)
+    ix1 = clip_x1;
+  if (iy1 > clip_y1)
+    iy1 = clip_y1;
+  for (y = iy0; y < iy1; y++) {
+    for (x = ix0; x < ix1; x++) {
+      double px = (double)x + 0.5;
+      double py = (double)y + 0.5;
+      double best = cap * cap;
+
+      for (si = 0; si < sizeof(segs) / sizeof(segs[0]); si++) {
+        double ax = x0 + segs[si][0] * bw;
+        double ay = y0 + segs[si][1] * bh;
+        double bx = x0 + segs[si][2] * bw;
+        double by = y0 + segs[si][3] * bh;
+        double d2 = host_seg_dist2(px, py, ax, ay, bx, by);
+
+        if (d2 < best)
+          best = d2;
+      }
+      {
+        double dist = sqrt(best);
+        double cover = cap - dist;
+        unsigned char c;
+
+        if (cover <= 0.0)
+          continue;
+        if (cover >= 1.0)
+          c = 255;
+        else
+          c = (unsigned char)llround(cover * 255.0);
+        host_blend_glyph_pixel(h, b, x, y, c, color, clip_x0, clip_y0,
+                               clip_x1, clip_y1, is_buffer);
+      }
+    }
+  }
+}
+
+
+/* Missing when HarfBuzz shaped .notdef or FreeType has no cmap entry for the
+ * source codepoint at this cluster. Returns the decoded codepoint. */
+static int host_glyph_missing(Host *h, FT_UInt glyph_id, const char *text,
+                              size_t len, unsigned int cluster,
+                              uint32_t *cp_out, int *valid_out) {
+  uint32_t cp = 0;
+  int valid = 0;
+
+  if (cluster < len)
+    host_utf8_decode(text, len, (size_t)cluster, &cp, &valid);
+  if (cp_out)
+    *cp_out = cp;
+  if (valid_out)
+    *valid_out = valid;
+  if (glyph_id == 0)
+    return 1;
+  if (valid && h && h->face && FT_Get_Char_Index(h->face, cp) == 0)
+    return 1;
+  return 0;
+}
+
+
+static void host_note_tsu_fallback(Host *h) {
+  if (h->glyph_fallback_logged)
+    return;
+  h->glyph_fallback_logged = 1;
+  printf("info glyph_fallback cp=U+30C4 source=builtin_tsu\n");
+  fflush(stdout);
+}
+
+
+/* Shape one expanded line once (same HB calls/order as the plain renderer),
+ * then color each glyph/cluster by the span covering its mapped source byte.
+ * cluster_map maps expanded byte offsets back to original source offsets. */
+static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
+                             size_t len, double pen_x, double baseline,
+                             int clip_x0, int clip_y0, int clip_x1,
+                             int clip_y1, HostColor text_color, int is_buffer,
+                             const SyntaxSpan *spans, int n_spans,
+                             const int *cluster_map, int ts_classes) {
+  const hb_glyph_info_t *infos = NULL;
+  const hb_glyph_position_t *positions = NULL;
+  unsigned int count = 0;
+  unsigned int i;
+  int s = h->scale > 0 ? h->scale : 1;
+  int base_px = h->opt.size_px * s;
+
+  if (len == 0 || !h->hb_font || !h->hb_buf)
+    return;
+  if (b->clip_active &&
+      host_clip_y_range_intersects(b, (int)floor(baseline) - base_px * 2,
+                                  (int)ceil(baseline) + base_px * 2) == 0)
+    return;
+  if (!host_shape_get(h, text, len, &infos, &positions, &count))
+    return;
+  i = 0;
+  while (i < count) {
+    unsigned int cluster = infos[i].cluster;
+    unsigned int j = i + 1;
+    unsigned int cstart;
+    unsigned int cend;
+    double pen_before = pen_x;
+    int logical_width;
+    int adjust = 0;
+
+    while (j < count && infos[j].cluster == cluster)
+      j++;
+    for (; i < j; i++) {
+      FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
+      HostColor glyph_color = text_color;
+      double glyph_start_x = pen_x;
+      double glyph_x = pen_x + (double)positions[i].x_offset * h->units_to_px;
+      double glyph_y = baseline - (double)positions[i].y_offset * h->units_to_px;
+      uint32_t cp = 0;
+      int cp_valid = 0;
+      int missing;
+      int origin_x;
+      int origin_y;
+
+      pen_x += (double)positions[i].x_advance * h->units_to_px;
+      missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
+                                   &cp, &cp_valid);
+      if (spans && n_spans > 0 && cluster_map) {
+        unsigned int cl = infos[i].cluster;
+        int src_off;
+        int k;
+
+        if (cl >= len)
+          cl = len ? (unsigned int)(len - 1) : 0;
+        src_off = cluster_map[cl];
+        for (k = 0; k < n_spans; k++) {
+          if (src_off >= spans[k].start && src_off < spans[k].end) {
+            glyph_color = ts_classes ? host_ts_class_color(h, spans[k].cls)
+                                     : syntax_class_color(h, spans[k].cls);
+            break;
+          }
+        }
+      }
+      if (missing && cp_valid && cp == 0x30c4u) {
+        host_note_tsu_fallback(h);
+        host_draw_fallback_tsu(
+            h, b, glyph_start_x + (double)positions[i].x_offset * h->units_to_px,
+            baseline, h->cell_w,
+            (double)(h->opt.size_px * (h->scale > 0 ? h->scale : 1)), 0, clip_x0,
+            clip_y0, clip_x1, clip_y1, glyph_color, is_buffer);
+        continue;
+      }
+      {
+        const HostGlyphEntry *ge = host_glyph_get(h, glyph_id, base_px);
+
+        if (!ge)
+          continue;
+        origin_x = (int)llround(glyph_x) + ge->left;
+        origin_y = (int)llround(glyph_y) - ge->top;
+        host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0,
+                        clip_x1, clip_y1, glyph_color, is_buffer);
+      }
+    }
+    cstart = cluster;
+    if (cstart >= len)
+      cstart = len ? (unsigned int)(len - 1) : 0;
+    cend = j < count ? infos[j].cluster : (unsigned int)len;
+    if (cend <= cstart || cend > len)
+      cend = (unsigned int)len;
+    logical_width =
+        display_width_segment(text + cstart, (size_t)(cend - cstart), &adjust);
+    if (adjust)
+      pen_x = pen_before + (double)logical_width * h->cell_w;
+  }
+}
+
+
+void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
+                          double pen_x, double baseline, int clip_x0,
+                          int clip_y0, int clip_x1, int clip_y1,
+                          HostColor text_color, int is_buffer) {
+  draw_text_run_ex(h, b, text, len, pen_x, baseline, clip_x0, clip_y0, clip_x1,
+                   clip_y1, text_color, is_buffer, NULL, 0, NULL, 0);
+}
+
+
+/* Draw text larger than the buffer font, optionally faux-bold by stamping
+ * each glyph with a small horizontal offset. Shaping uses the normal face
+ * size/advances, then glyph bitmaps are rasterized at the scaled size and the
+ * face is restored before returning so normal rendering stays untouched. */
+void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
+                                 size_t len, double pen_x, double baseline,
+                                 double scale, int bold, int clip_x0,
+                                 int clip_y0, int clip_x1, int clip_y1,
+                                 HostColor text_color) {
+  const hb_glyph_info_t *infos = NULL;
+  const hb_glyph_position_t *positions = NULL;
+  unsigned int count = 0;
+  unsigned int i;
+  int s = h->scale > 0 ? h->scale : 1;
+  int base_px = h->opt.size_px * s;
+  int large_px;
+  int bold_dx;
+
+  if (len == 0 || !h->hb_font || !h->hb_buf || !h->face || base_px < 1)
+    return;
+  if (scale < 1.0)
+    scale = 1.0;
+  large_px = (int)llround((double)base_px * scale);
+  if (large_px < 1)
+    large_px = 1;
+  bold_dx = bold ? (s > 0 ? s : 1) : 0;
+  if (b->clip_active &&
+      host_clip_y_range_intersects(
+          b, (int)floor(baseline) - large_px * 2,
+          (int)ceil(baseline) + large_px * 2) == 0)
+    return;
+  if (!host_shape_get(h, text, len, &infos, &positions, &count))
+    return;
+  if (!infos && count > 0)
+    return;
+  if (FT_Set_Pixel_Sizes(h->face, 0, (FT_UInt)large_px) != 0)
+    return;
+  for (i = 0; i < count; i++) {
+    FT_UInt glyph_id = (FT_UInt)infos[i].codepoint;
+    const HostGlyphEntry *ge;
+    double glyph_start_x = pen_x;
+    double glyph_x = pen_x +
+                     (double)positions[i].x_offset * h->units_to_px * scale;
+    double glyph_y = baseline -
+                     (double)positions[i].y_offset * h->units_to_px * scale;
+    uint32_t cp = 0;
+    int cp_valid = 0;
+    int missing;
+    int origin_x;
+    int origin_y;
+    int stamp;
+
+    pen_x += (double)positions[i].x_advance * h->units_to_px * scale;
+    missing = host_glyph_missing(h, glyph_id, text, len, infos[i].cluster,
+                                 &cp, &cp_valid);
+    if (missing && cp_valid && cp == 0x30c4u) {
+      double scaled_cell = h->cell_w * scale;
+
+      host_note_tsu_fallback(h);
+      pen_x = glyph_start_x + 2.0 * scaled_cell;
+      for (stamp = 0; stamp <= (bold_dx ? 1 : 0); stamp++)
+        host_draw_fallback_tsu(
+            h, b,
+            glyph_start_x +
+                (double)positions[i].x_offset * h->units_to_px * scale,
+            baseline, scaled_cell, (double)large_px,
+            stamp && bold_dx ? bold_dx : 0, clip_x0, clip_y0, clip_x1, clip_y1,
+            text_color, 0);
+      continue;
+    }
+    ge = host_glyph_get(h, glyph_id, large_px);
+    if (!ge)
+      continue;
+    for (stamp = 0; stamp <= (bold_dx ? 1 : 0); stamp++) {
+      origin_x = (int)llround(glyph_x) + ge->left +
+                 (stamp && bold_dx ? bold_dx : 0);
+      origin_y = (int)llround(glyph_y) - ge->top;
+      host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0,
+                      clip_x1, clip_y1, text_color, 0);
+    }
+  }
+  (void)FT_Set_Pixel_Sizes(h->face, 0, (FT_UInt)base_px);
+}
+
+
+static void host_icon_fill(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                           HostColor c, int clip_x0, int clip_y0,
+                           int clip_x1, int clip_y1) {
+  if (x0 < clip_x0)
+    x0 = clip_x0;
+  if (y0 < clip_y0)
+    y0 = clip_y0;
+  if (x1 > clip_x1)
+    x1 = clip_x1;
+  if (y1 > clip_y1)
+    y1 = clip_y1;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, c);
+}
+
+
+/* Trich's .edMl-mod save icon (img/save.svg): a floppy outline with shutter and
+ * label line, drawn with the emphasis colour its [data-run="save"] gets. */
+void host_draw_save_icon(ShmBuffer *b, int x, int y, int size,
+                                int scale, HostColor color, int clip_x0,
+                                int clip_y0, int clip_x1, int clip_y1) {
+  int t;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+  int sx0;
+  int sx1;
+  int sy0;
+  int sy1;
+  int ly;
+
+  if (!b || size < 6 || scale < 1)
+    return;
+  t = 2 * scale;
+  if (t > size / 3)
+    t = size / 3;
+  if (t < 1)
+    t = 1;
+  x0 = x;
+  y0 = y;
+  x1 = x + size;
+  y1 = y + size;
+  /* Outer floppy body. */
+  host_icon_fill(b, x0, y0, x1, y0 + t, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, x0, y1 - t, x1, y1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, x0, y0, x0 + t, y1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, x1 - t, y0, x1, y1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  /* Shutter outline near the top. */
+  sx0 = x0 + (size * 32) / 100;
+  sx1 = x0 + (size * 68) / 100;
+  sy0 = y0 + (size * 16) / 100;
+  sy1 = y0 + (size * 46) / 100;
+  host_icon_fill(b, sx0, sy0, sx1, sy0 + t, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, sx0, sy1 - t, sx1, sy1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, sx0, sy0, sx0 + t, sy1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  host_icon_fill(b, sx1 - t, sy0, sx1, sy1, color, clip_x0, clip_y0, clip_x1,
+                 clip_y1);
+  /* Label line near the bottom. */
+  ly = y0 + (size * 68) / 100;
+  host_icon_fill(b, x0 + (size * 24) / 100, ly, x0 + (size * 78) / 100,
+                 ly + t, color, clip_x0, clip_y0, clip_x1, clip_y1);
+}
+
+
+int host_modified_slot_px(const Host *h) {
+  int px;
+
+  if (!h || h->cell_w <= 0.0)
+    return 0;
+  px = (int)llround((double)HOST_ML_ICON_COLS * h->cell_w);
+  return px;
+}
+
+
+int host_tab_title_is_dir(const char *title) {
+  return title && strncmp(title, "Dir ", 4) == 0;
+}
+
+
+int host_tab_title_cells(const char *title) {
+  int name_cells;
+
+  if (!title)
+    return 0;
+  if (host_tab_title_is_dir(title)) {
+    const char *name = title + 4;
+
+    name_cells = display_width_segment(name, strlen(name), NULL);
+    if (name_cells < 0)
+      name_cells = 0;
+    return HOST_ML_ICON_COLS + 1 + name_cells;
+  }
+  name_cells = display_width_segment(title, strlen(title), NULL);
+  return name_cells > 0 ? name_cells : 0;
+}
+
+
+int host_area_tab_bar_visible(const ServiceView *v) {
+  return v && v->n_tabs > 0;
+}
+
+
+int host_tab_entry_cells(const ServiceView *v, int t) {
+  const char *title;
+  int cells;
+
+  if (!v || t < 0 || t >= v->n_tabs)
+    return 0;
+  title = v->tabs[t].title ? v->tabs[t].title : "?";
+  cells = host_tab_title_cells(title);
+  return cells + (v->active_tab_index == t ? 3 : 2);
+}
+
+
+/* Count how many area tabs show the same service view id. Duplicate tabs
+ * (tab add clones the active layout) need explicit tab_id/tab_index. */
+int host_area_tab_view_count(const ServiceView *v, const char *view_id) {
+  int count = 0;
+  int i;
+
+  if (!v || !view_id || !view_id[0])
+    return 0;
+  for (i = 0; i < v->n_tabs; i++) {
+    if (v->tabs[i].view && strcmp(v->tabs[i].view, view_id) == 0)
+      count++;
+  }
+  return count;
+}
+
+
+int host_area_tab_start_cells(const ServiceView *v, int t) {
+  int acc = 0;
+  int i;
+
+  if (!v)
+    return 0;
+  for (i = 0; i < t && i < v->n_tabs; i++)
+    acc += host_tab_entry_cells(v, i);
+  return acc;
+}
+
+
+int host_area_tab_strip_end(const ServiceView *v) {
+  int acc = HOST_ML_ICON_COLS;
+  int t;
+
+  if (!v)
+    return acc;
+  for (t = 0; t < v->n_tabs; t++)
+    acc += host_tab_entry_cells(v, t);
+  return acc;
+}
+
+
+int host_area_tab_at(const ServiceView *v, int offset) {
+  int acc = HOST_ML_ICON_COLS;
+  int t;
+
+  if (!v || v->n_tabs <= 0)
+    return -1;
+  for (t = 0; t < v->n_tabs; t++) {
+    int tw = host_tab_entry_cells(v, t);
+
+    if (offset < acc + tw)
+      return t;
+    acc += tw;
+  }
+  return -1;
+}
+
+
+static size_t utf8_cp_step(const char *s, size_t len, size_t pos) {
+  if (pos >= len)
+    return len;
+  pos++;
+  while (pos < len && (((unsigned char)s[pos] & 0xc0) == 0x80))
+    pos++;
+  return pos;
+}
+
+
+static int line_cp_step_count(const char *s, size_t len) {
+  size_t pos = 0;
+  int steps = 0;
+
+  while (pos < len) {
+    pos = utf8_cp_step(s, len, pos);
+    steps++;
+  }
+  return steps;
+}
+
+
+static size_t line_pos_for_cp_steps(const char *s, size_t len, int steps) {
+  size_t pos = 0;
+  int n = 0;
+
+  while (pos < len && n < steps) {
+    pos = utf8_cp_step(s, len, pos);
+    n++;
+  }
+  return pos;
+}
+
+
+void line_bounds(const char *text, size_t len, int line_index,
+                        size_t *out_start, size_t *out_end) {
+  size_t pos = 0;
+  int line = 0;
+  size_t start;
+
+  while (pos < len && line < line_index) {
+    if (text[pos] == '\n')
+      line++;
+    pos++;
+  }
+  if (line < line_index) {
+    *out_start = len;
+    *out_end = len;
+    return;
+  }
+  start = pos;
+  while (pos < len && text[pos] != '\n')
+    pos++;
+  *out_start = start;
+  *out_end = pos;
+}
+
+
+/* Display-cell width of a source line using expand_line semantics: tabs advance
+ * to the next 8-column stop, controls occupy one cell, combining/zero-width
+ * marks occupy 0 cells, East Asian Wide/Fullwidth plus common emoji occupy 2
+ * cells, and invalid bytes/lead steps occupy 1 cell. */
+static int line_display_cols(const char *src, size_t len) {
+  size_t i = 0;
+  int col = 0;
+
+  if (!src)
+    return 0;
+  while (i < len) {
+    unsigned char c = (unsigned char)src[i];
+
+    if (c == '\t') {
+      col += TAB_WIDTH - (col % TAB_WIDTH);
+      i++;
+    }
+    else if (c < 0x20 || c == 0x7f) {
+      col++;
+      i++;
+    }
+    else {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(src, len, i, &cp, &valid);
+
+      if (step < 1)
+        step = 1;
+      col += host_cp_display_width(cp, valid);
+      i += step;
+    }
+  }
+  return col;
+}
+
+
+/* Map a display-cell column within one source line (no trailing newline) to a
+ * byte offset using wide/combining rules. Tabs keep the existing rule (clicks
+ * inside a tab stay at tab start; reaching tab end advances past it); clicks
+ * inside a wide glyph map to the glyph start and clicks at/after its end
+ * advance past it and its attached combining marks; past EOL clamps to end. */
+size_t offset_for_line_text(const char *line, size_t len, int want_col) {
+  size_t pos = 0;
+  int col = 0;
+
+  if (!line || len == 0 || want_col <= 0)
+    return 0;
+  while (pos < len && col < want_col) {
+    unsigned char c = (unsigned char)line[pos];
+    size_t start = pos;
+
+    if (c == '\t') {
+      int adv = TAB_WIDTH - (col % TAB_WIDTH);
+
+      if (col + adv > want_col)
+        break;
+      col += adv;
+      pos++;
+      while (pos < len) {
+        uint32_t cp2 = 0;
+        int v2 = 0;
+        size_t s2 = host_utf8_decode(line, len, pos, &cp2, &v2);
+
+        if (host_cp_display_width(cp2, v2) != 0)
+          break;
+        pos += s2;
+      }
+    }
+    else {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(line, len, pos, &cp, &valid);
+      int w = host_cp_display_width(cp, valid);
+
+      if (step < 1)
+        step = 1;
+      if (w == 0) {
+        pos += step;
+        while (pos < len) {
+          uint32_t cp2 = 0;
+          int v2 = 0;
+          size_t s2 = host_utf8_decode(line, len, pos, &cp2, &v2);
+
+          if (host_cp_display_width(cp2, v2) != 0)
+            break;
+          pos += s2;
+        }
+        continue;
+      }
+      if (col + w > want_col) {
+        pos = start;
+        break;
+      }
+      col += w;
+      pos += step;
+      while (pos < len) {
+        uint32_t cp2 = 0;
+        int v2 = 0;
+        size_t s2 = host_utf8_decode(line, len, pos, &cp2, &v2);
+
+        if (host_cp_display_width(cp2, v2) != 0)
+          break;
+        pos += s2;
+      }
+    }
+  }
+  return pos;
+}
+
+
+/* Resolve a global line start byte offset inside a host-windowed entry from
+ * entry point.offset/point_line/point_col plus the available window lines.
+ * Returns 0 when the point line is outside the window/truncated; callers then
+ * fall back to service view-point or legacy line-local behavior. */
+int host_window_line_start_offset(Host *h, const ServiceViewEntry *ae,
+                                         int line, int *out_start) {
+  const char *point_line;
+  size_t point_len;
+  size_t local;
+  int steps;
+  long long start;
+  int k;
+
+  if (!h || !ae || !ae->has_point_offset || !out_start)
+    return 0;
+  if (ae->point_line < 0 || line < 0)
+    return 0;
+  if (line != ae->point_line && ae->window_truncated_lines > 0)
+    return 0;
+  point_line = host_entry_line_for_render(h, ae, ae->point_line);
+  if (!point_line)
+    return 0;
+  point_len = strlen(point_line);
+  steps = line_cp_step_count(point_line, point_len);
+  if (ae->point_col < 0 || ae->point_col > steps)
+    return 0;
+  local = line_pos_for_cp_steps(point_line, point_len, ae->point_col);
+  start = (long long)ae->point_offset - (long long)local;
+  if (start < 0)
+    return 0;
+  if (line == ae->point_line) {
+    *out_start = (int)start;
+    return 1;
+  }
+  if (line > ae->point_line) {
+    long long total = start;
+
+    for (k = ae->point_line; k < line; k++) {
+      const char *lt = host_entry_line_for_render(h, ae, k);
+
+      if (!lt)
+        return 0;
+      total += (long long)strlen(lt) + 1;
+      if (total > 0x7fffffffLL)
+        return 0;
+    }
+    *out_start = (int)total;
+    return 1;
+  }
+  {
+    long long total = start;
+
+    for (k = line; k < ae->point_line; k++) {
+      const char *lt = host_entry_line_for_render(h, ae, k);
+
+      if (!lt)
+        return 0;
+      total -= (long long)strlen(lt) + 1;
+      if (total < 0)
+        return 0;
+    }
+    *out_start = (int)total;
+    return 1;
+  }
+}
+
+
+/* Deterministic display column for the active service cursor. Uses the full
+ * legacy buffer text plus point.offset when available; otherwise maps the
+ * window/entry line prefix through point.offset (via window line start) or
+ * point_col UTF-8 steps; falls back to point_col when line text is missing. */
+int host_service_cursor_display_col(Host *h, const ServiceView *v,
+                                           const ServiceViewEntry *ae,
+                                           int *out_line,
+                                           int *out_point_offset,
+                                           int *out_point_col) {
+  const char *text = NULL;
+  const char *lt = NULL;
+  size_t llen = 0;
+  int has_text = 0;
+  int has_poff = 0;
+  int line = 0;
+  int pcol = 0;
+  int poff = -1;
+  int display_col = 0;
+
+  if (v) {
+    if (ae) {
+      line = ae->point_line;
+      pcol = ae->point_col;
+      if (ae->has_point_offset) {
+        poff = ae->point_offset;
+        has_poff = 1;
+      }
+      if (ae->has_buffer_text) {
+        text = ae->text;
+        has_text = 1;
+      }
+    }
+    else {
+      line = v->point_line;
+      pcol = v->point_col;
+      if (v->has_point_offset) {
+        poff = v->point;
+        has_poff = 1;
+      }
+      if (v->has_buffer_text) {
+        text = v->buffer_text;
+        has_text = 1;
+      }
+    }
+    if (ae && !has_poff && v->has_point_offset && v->point_line == line) {
+      poff = v->point;
+      has_poff = 1;
+    }
+    if (!has_text && v->has_buffer_text) {
+      text = v->buffer_text;
+      has_text = 1;
+    }
+  }
+  if (line < 0)
+    line = 0;
+  if (out_line)
+    *out_line = line;
+  if (out_point_offset)
+    *out_point_offset = has_poff ? poff : -1;
+  if (out_point_col)
+    *out_point_col = pcol;
+  if (has_text && text) {
+    size_t len = strlen(text);
+    size_t start;
+    size_t end;
+
+    line_bounds(text, len, line, &start, &end);
+    lt = text + start;
+    llen = end - start;
+    if (has_poff && poff >= (int)start && poff <= (int)end)
+      display_col = line_display_cols(lt, (size_t)(poff - (int)start));
+    else
+      display_col = line_display_cols(lt, line_pos_for_cp_steps(lt, llen, pcol));
+    return display_col;
+  }
+  if (ae) {
+    int lstart = 0;
+
+    lt = host_entry_line_for_render(h, ae, line);
+    if (lt) {
+      size_t local = (size_t)-1;
+
+      llen = strlen(lt);
+      if (has_poff && host_window_line_start_offset(h, ae, line, &lstart) &&
+          poff >= lstart && poff <= lstart + (int)llen)
+        local = (size_t)(poff - lstart);
+      if (local == (size_t)-1)
+        local = line_pos_for_cp_steps(lt, llen, pcol);
+      display_col = line_display_cols(lt, local);
+      return display_col;
+    }
+  }
+  return pcol;
+}
+
+
+void host_draw_selection_span(Host *h, ShmBuffer *b, int text_x0,
+                                     int row_y, int row_h, int scroll_x,
+                                     int clip_x0, int clip_x1, int col0,
+                                     int col1) {
+  const HostPalette *pal = host_palette(h);
+  int x0;
+  int x1;
+
+  if (!h || !b || col1 <= col0)
+    return;
+  x0 = text_x0 + (int)llround((double)(col0 - scroll_x) * h->cell_w);
+  x1 = text_x0 + (int)llround((double)(col1 - scroll_x) * h->cell_w);
+  if (x1 <= x0)
+    x1 = x0 + (int)llround(h->cell_w);
+  if (x0 < clip_x0)
+    x0 = clip_x0;
+  if (x1 > clip_x1)
+    x1 = clip_x1;
+  if (x1 > x0)
+    buf_fill_color(b, x0, row_y, x1, row_y + row_h, pal->selection_bg);
+}
+
+
+/* Compute the selected display-column range [col0, col1) on one display line
+ * from byte offsets mark..point. The newline that ends a selected line gets
+ * one trailing cell, as Trich/CodeMirror draw it. */
+static int host_selection_cols_for_line(int has_sel, int lo, int hi,
+                                        int line_start, const char *line_text,
+                                        size_t line_len, int has_newline,
+                                        int *col0, int *col1) {
+  int line_end;
+  int a;
+  int b;
+
+  if (!has_sel || hi <= lo || !line_text)
+    return 0;
+  line_end = line_start + (int)line_len;
+  if (line_start < 0 || line_end < line_start)
+    return 0;
+  if (hi <= line_start || lo > line_end)
+    return 0;
+  a = lo > line_start ? lo - line_start : 0;
+  if (a > (int)line_len)
+    a = (int)line_len;
+  b = hi < line_end ? hi - line_start : (int)line_len;
+  if (b < a)
+    b = a;
+  *col0 = line_display_cols(line_text, (size_t)a);
+  *col1 = line_display_cols(line_text, (size_t)b);
+  if (has_newline && hi > line_end)
+    *col1 += 1;
+  return *col1 > *col0;
+}
+
+
+static int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
+                                       const ServiceView *v, int line,
+                                       const char *line_text, size_t line_len,
+                                       int *col0, int *col1) {
+  int lo;
+  int hi;
+  int line_start = 0;
+  int has_start = 0;
+  int has_newline = 0;
+  const char *text = NULL;
+  size_t text_len = 0;
+
+  if (!ae || !ae->editable || !ae->has_mark || !ae->mark_active ||
+      !ae->has_point_offset)
+    return 0;
+  lo = ae->mark < ae->point_offset ? ae->mark : ae->point_offset;
+  hi = ae->mark > ae->point_offset ? ae->mark : ae->point_offset;
+  if (hi <= lo)
+    return 0;
+  if (ae->has_buffer_text && ae->text) {
+    text = ae->text;
+    text_len = strlen(text);
+  }
+  else if (v && v->has_buffer_text && v->buffer_text) {
+    text = v->buffer_text;
+    text_len = strlen(text);
+  }
+  if (text) {
+    size_t start;
+    size_t end;
+
+    if (line < 0)
+      return 0;
+    line_bounds(text, text_len, line, &start, &end);
+    /* line_bounds returns end at newline or EOF; if line beyond EOF start==len
+     * and end==len, still harmless. */
+    line_start = (int)start;
+    has_start = 1;
+    has_newline = end < text_len;
+  }
+  else if (host_window_line_start_offset(h, ae, line, &line_start)) {
+    has_start = 1;
+    has_newline = line + 1 < service_entry_line_count(ae);
+  }
+  if (!has_start)
+    return 0;
+  (void)text;
+  return host_selection_cols_for_line(1, lo, hi, line_start, line_text,
+                                      line_len, has_newline, col0, col1);
+}
+
+
+int host_core_selection_line(Host *h, int line, const char *line_text,
+                                    size_t line_len, int *col0, int *col1) {
+  const char *text;
+  size_t len;
+  size_t start;
+  size_t end;
+  int mark;
+  int point;
+  int lo;
+  int hi;
+
+  if (!h || !h->core || !slice_has_mark(h->core) ||
+      !slice_mark_active(h->core))
+    return 0;
+  mark = slice_mark(h->core);
+  point = (int)slice_point(h->core);
+  lo = mark < point ? mark : point;
+  hi = mark > point ? mark : point;
+  if (hi <= lo)
+    return 0;
+  text = slice_current_text(h->core);
+  if (!text)
+    return 0;
+  len = strlen(text);
+  line_bounds(text, len, line, &start, &end);
+  return host_selection_cols_for_line(1, lo, hi, (int)start, line_text,
+                                      line_len, end < len, col0, col1);
+}
+
+
+static const SyntaxSpec syntax_specs[] = {
+  { SYN_LANG_PLAIN, "plain", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_GO, "go", "//", 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_C, "c", "//", 0, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0 },
+  { SYN_LANG_JS, "js", "//", 0, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0 },
+  { SYN_LANG_PYTHON, "python", NULL, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0 },
+  { SYN_LANG_JSON, "json", NULL, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_SHELL, "shell", NULL, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0 },
+  { SYN_LANG_MARKDOWN, "markdown", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 },
+  { SYN_LANG_DIFF, "diff", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 },
+  { SYN_LANG_SQL, "sql", "--", 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_HTML, "html", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_XML, "xml", NULL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_MAKE, "make", NULL, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+  { SYN_LANG_CMAKE, "cmake", NULL, 1, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0 },
+  { SYN_LANG_CSS, "css", NULL, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 },
+};
+
+
+static const char *const syntax_go_kw[] = {
+  "break", "case", "chan", "const", "continue", "default", "defer", "else",
+  "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+  "map", "package", "range", "return", "select", "struct", "switch", "type",
+  "var",
+};
+
+static const char *const syntax_go_type[] = {
+  "any", "bool", "byte", "comparable", "complex64", "complex128", "error",
+  "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune",
+  "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+};
+
+static const char *const syntax_go_const[] = {
+  "false", "iota", "nil", "true",
+};
+
+static const char *const syntax_c_kw[] = {
+  "auto", "break", "case", "class", "const", "constexpr", "continue",
+  "decltype", "default", "delete", "do", "double", "else", "enum", "explicit",
+  "export", "extern", "float", "for", "friend", "goto", "if", "inline", "int",
+  "long", "mutable", "namespace", "new", "noexcept", "operator", "override",
+  "private", "protected", "public", "register", "restrict", "return", "short",
+  "signed", "sizeof", "static", "struct", "switch", "template", "this", "throw",
+  "try", "typedef", "typename", "union", "unsigned", "using", "virtual",
+  "void", "volatile", "while", "catch",
+};
+
+static const char *const syntax_c_type[] = {
+  "char", "char16_t", "char32_t", "FILE", "int8_t", "int16_t", "int32_t",
+  "int64_t", "intptr_t", "ptrdiff_t", "size_t", "ssize_t", "uint8_t",
+  "uint16_t", "uint32_t", "uint64_t", "uintptr_t", "wchar_t",
+};
+
+static const char *const syntax_c_const[] = {
+  "NULL", "false", "nullptr", "true",
+};
+
+static const char *const syntax_js_kw[] = {
+  "abstract", "as", "asserts", "async", "await", "break", "case", "catch",
+  "class", "const", "constructor", "continue", "debugger", "declare",
+  "default", "delete", "do", "else", "enum", "export", "extends", "finally",
+  "for", "from", "function", "get", "if", "implements", "import", "in",
+  "infer", "instanceof", "interface", "is", "keyof", "let", "module",
+  "namespace", "new", "of", "private", "protected", "public", "readonly",
+  "require", "return", "set", "static", "super", "switch", "this", "throw",
+  "try", "type", "typeof", "var", "void", "while", "with", "yield",
+};
+
+static const char *const syntax_js_type[] = {
+  "any", "Array", "bigint", "boolean", "Date", "Error", "Map", "never",
+  "number", "object", "Promise", "Record", "RegExp", "Set", "string", "symbol",
+  "unknown", "void",
+};
+
+static const char *const syntax_js_const[] = {
+  "false", "Infinity", "NaN", "null", "true", "undefined",
+};
+
+static const char *const syntax_py_kw[] = {
+  "and", "as", "assert", "async", "await", "break", "case", "class",
+  "continue", "def", "del", "elif", "else", "except", "finally", "for",
+  "from", "global", "if", "import", "in", "is", "lambda", "match", "nonlocal",
+  "not", "or", "pass", "raise", "return", "try", "while", "with", "yield",
+};
+
+static const char *const syntax_py_type[] = {
+  "bool", "bytes", "complex", "dict", "float", "int", "list", "object", "set",
+  "str", "tuple", "type",
+};
+
+static const char *const syntax_py_const[] = {
+  "False", "None", "True",
+};
+
+static const char *const syntax_shell_kw[] = {
+  "alias", "break", "case", "continue", "coproc", "declare", "do", "done",
+  "elif", "else", "esac", "eval", "exec", "exit", "export", "fi", "for",
+  "function", "if", "in", "local", "readonly", "return", "select", "set",
+  "shift", "source", "then", "time", "trap", "typeset", "unset", "until",
+  "while",
+};
+
+static const char *const syntax_shell_const[] = {
+  "false", "true",
+};
+
+static const char *const syntax_sql_kw[] = {
+  "add", "all", "alter", "and", "as", "asc", "begin", "between", "by",
+  "case", "check", "column", "commit", "constraint", "create", "cross",
+  "database", "declare", "default", "delete", "desc", "distinct", "drop",
+  "else", "elsif", "elseif", "end", "exception", "exists", "filter",
+  "foreign", "for", "from", "full", "function", "grant", "group", "having",
+  "if", "ilike", "in", "index", "inner", "insert", "into", "is", "join",
+  "key", "lateral", "left", "like", "limit", "loop", "natural", "not",
+  "offset", "on", "or", "order", "outer", "over", "partition", "primary",
+  "procedure", "raise", "recursive", "references", "replace", "returning",
+  "returns", "revoke", "right", "rollback", "schema", "select", "set",
+  "table", "temp", "temporary", "then", "transaction", "trigger", "union",
+  "unique", "update", "using", "values", "view", "when", "where", "while",
+  "window", "with",
+};
+
+static const char *const syntax_sql_type[] = {
+  "bigint", "bigserial", "blob", "bool", "boolean", "bytea", "char",
+  "date", "decimal", "double", "float", "int", "integer", "interval",
+  "json", "jsonb", "numeric", "real", "serial", "smallint", "text",
+  "time", "timestamp", "timestamptz", "uuid", "varchar", "xml",
+};
+
+static const char *const syntax_sql_const[] = {
+  "current_date", "current_time", "current_timestamp", "current_user",
+  "false", "null", "session_user", "true", "unknown",
+};
+
+static const char *const syntax_make_kw[] = {
+  "define", "else", "endef", "endif", "export", "ifdef", "ifeq", "ifndef",
+  "ifneq", "include", "override", "private", "sinclude", "undefine",
+  "unexport", "vpath",
+};
+
+static const char *const syntax_make_const[] = {
+  ".DEFAULT", ".DEFAULT_GOAL", ".DELETE_ON_ERROR", ".EXPORT_ALL_VARIABLES",
+  ".IGNORE", ".INTERMEDIATE", ".LOW_RESOLUTION_TIME", ".NOTPARALLEL",
+  ".ONESHELL", ".PHONY", ".POSIX", ".PRECIOUS", ".RECIPEPREFIX",
+  ".SECONDARY", ".SECONDEXPANSION", ".SILENT", ".SUFFIXES", ".WAIT",
+};
+
+static const char *const syntax_cmake_kw[] = {
+  "add_custom_command", "add_custom_target", "add_definitions",
+  "add_executable", "add_library", "add_subdirectory", "block", "break",
+  "cmake_minimum_required", "cmake_policy", "configure_file", "continue",
+  "else", "elseif", "enable_language", "enable_testing", "endforeach",
+  "endfunction", "endif", "endmacro", "endwhile", "execute_process",
+  "find_library", "find_package", "find_path", "find_program",
+  "foreach", "function", "get_filename_component", "get_target_property",
+  "if", "include", "include_directories", "install", "list", "macro",
+  "message", "option", "project", "return", "set", "set_property",
+  "set_target_properties", "string", "target_compile_definitions",
+  "target_compile_features", "target_compile_options",
+  "target_include_directories", "target_link_libraries",
+  "target_sources", "unset", "while",
+};
+
+static const char *const syntax_cmake_const[] = {
+  "false", "ignore", "n", "no", "notfound", "off", "on", "true", "y",
+  "yes",
+};
+
+
+static int syntax_word_eq(const char *s, size_t len, const char *w) {
+  size_t wl = strlen(w);
+
+  return wl == len && memcmp(s, w, len) == 0;
+}
+
+
+static int syntax_word_in(const char *s, size_t len, const char *const *list,
+                          int n) {
+  int i;
+
+  for (i = 0; i < n; i++)
+    if (syntax_word_eq(s, len, list[i]))
+      return 1;
+  return 0;
+}
+
+
+static int syntax_word_eq_ci(const char *s, size_t len, const char *w) {
+  size_t wl = strlen(w);
+  size_t i;
+
+  if (wl != len)
+    return 0;
+  for (i = 0; i < len; i++) {
+    if (tolower((unsigned char)s[i]) != tolower((unsigned char)w[i]))
+      return 0;
+  }
+  return 1;
+}
+
+
+static int syntax_word_in_ci(const char *s, size_t len,
+                             const char *const *list, int n) {
+  int i;
+
+  for (i = 0; i < n; i++)
+    if (syntax_word_eq_ci(s, len, list[i]))
+      return 1;
+  return 0;
+}
+
+
+static int syntax_word_class(SyntaxLang lang, const char *w, size_t len,
+                             int *next_expect) {
+  *next_expect = EXPECT_NONE;
+  if (lang == SYN_LANG_GO) {
+    if (syntax_word_in(w, len, syntax_go_const, ARRAY_LEN(syntax_go_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_go_type, ARRAY_LEN(syntax_go_type)))
+      return SYN_TYPE;
+    if (syntax_word_in(w, len, syntax_go_kw, ARRAY_LEN(syntax_go_kw))) {
+      if (syntax_word_eq(w, len, "func"))
+        *next_expect = EXPECT_FUNC;
+      else if (syntax_word_eq(w, len, "type") ||
+               syntax_word_eq(w, len, "struct") ||
+               syntax_word_eq(w, len, "interface"))
+        *next_expect = EXPECT_TYPE;
+      return SYN_KEYWORD;
+    }
+  }
+  else if (lang == SYN_LANG_C) {
+    if (syntax_word_in(w, len, syntax_c_const, ARRAY_LEN(syntax_c_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_c_type, ARRAY_LEN(syntax_c_type)))
+      return SYN_TYPE;
+    if (syntax_word_in(w, len, syntax_c_kw, ARRAY_LEN(syntax_c_kw))) {
+      if (syntax_word_eq(w, len, "struct") ||
+          syntax_word_eq(w, len, "enum") ||
+          syntax_word_eq(w, len, "union") ||
+          syntax_word_eq(w, len, "class") ||
+          syntax_word_eq(w, len, "namespace") ||
+          syntax_word_eq(w, len, "typename"))
+        *next_expect = EXPECT_TYPE;
+      return SYN_KEYWORD;
+    }
+  }
+  else if (lang == SYN_LANG_JS) {
+    if (syntax_word_in(w, len, syntax_js_const, ARRAY_LEN(syntax_js_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_js_type, ARRAY_LEN(syntax_js_type)))
+      return SYN_TYPE;
+    if (syntax_word_in(w, len, syntax_js_kw, ARRAY_LEN(syntax_js_kw))) {
+      if (syntax_word_eq(w, len, "function"))
+        *next_expect = EXPECT_FUNC;
+      else if (syntax_word_eq(w, len, "class") ||
+               syntax_word_eq(w, len, "interface") ||
+               syntax_word_eq(w, len, "type") ||
+               syntax_word_eq(w, len, "enum") ||
+               syntax_word_eq(w, len, "namespace"))
+        *next_expect = EXPECT_TYPE;
+      return SYN_KEYWORD;
+    }
+  }
+  else if (lang == SYN_LANG_PYTHON) {
+    if (syntax_word_in(w, len, syntax_py_const, ARRAY_LEN(syntax_py_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_py_type, ARRAY_LEN(syntax_py_type)))
+      return SYN_TYPE;
+    if (syntax_word_in(w, len, syntax_py_kw, ARRAY_LEN(syntax_py_kw))) {
+      if (syntax_word_eq(w, len, "def"))
+        *next_expect = EXPECT_FUNC;
+      else if (syntax_word_eq(w, len, "class"))
+        *next_expect = EXPECT_TYPE;
+      return SYN_KEYWORD;
+    }
+  }
+  else if (lang == SYN_LANG_JSON) {
+    if (syntax_word_in(w, len, syntax_js_const, ARRAY_LEN(syntax_js_const)))
+      return SYN_CONSTANT;
+  }
+  else if (lang == SYN_LANG_SHELL) {
+    if (syntax_word_in(w, len, syntax_shell_const,
+                       ARRAY_LEN(syntax_shell_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_shell_kw,
+                       ARRAY_LEN(syntax_shell_kw))) {
+      if (syntax_word_eq(w, len, "function"))
+        *next_expect = EXPECT_FUNC;
+      return SYN_KEYWORD;
+    }
+  }
+  else if (lang == SYN_LANG_SQL) {
+    if (syntax_word_in_ci(w, len, syntax_sql_const,
+                          ARRAY_LEN(syntax_sql_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in_ci(w, len, syntax_sql_type,
+                          ARRAY_LEN(syntax_sql_type)))
+      return SYN_TYPE;
+    if (syntax_word_in_ci(w, len, syntax_sql_kw, ARRAY_LEN(syntax_sql_kw)))
+      return SYN_KEYWORD;
+  }
+  else if (lang == SYN_LANG_MAKE) {
+    if (syntax_word_in(w, len, syntax_make_const,
+                       ARRAY_LEN(syntax_make_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in(w, len, syntax_make_kw, ARRAY_LEN(syntax_make_kw)))
+      return SYN_KEYWORD;
+  }
+  else if (lang == SYN_LANG_CMAKE) {
+    if (syntax_word_in_ci(w, len, syntax_cmake_const,
+                          ARRAY_LEN(syntax_cmake_const)))
+      return SYN_CONSTANT;
+    if (syntax_word_in_ci(w, len, syntax_cmake_kw,
+                          ARRAY_LEN(syntax_cmake_kw)))
+      return SYN_KEYWORD;
+  }
+  return -1;
+}
+
+
+static int syntax_kw_opens_regex(const char *w, size_t len) {
+  static const char *const words[] = {
+    "await", "case", "delete", "do", "else", "in", "instanceof", "new",
+    "of", "return", "throw", "typeof", "void", "yield",
+  };
+
+  return syntax_word_in(w, len, words, ARRAY_LEN(words));
+}
+
+
+static int syntax_name_ends_ci(const char *name, const char *suffix) {
+  size_t nlen = strlen(name);
+  size_t slen = strlen(suffix);
+
+  if (nlen < slen)
+    return 0;
+  return strcasecmp(name + nlen - slen, suffix) == 0;
+}
+
+
+static SyntaxLang syntax_lang_from_name(const char *name) {
+  const char *base;
+  const char *p;
+  const char *dot;
+  char ext[24];
+  size_t n;
+  size_t i;
+
+  if (!name || !name[0])
+    return SYN_LANG_PLAIN;
+  base = name;
+  for (p = name; *p; p++)
+    if (*p == '/' || *p == '\\')
+      base = p + 1;
+  if (strcmp(base, "bashrc") == 0 || strcmp(base, ".bashrc") == 0 ||
+      strcmp(base, "zshrc") == 0 || strcmp(base, ".zshrc") == 0 ||
+      strcmp(base, ".profile") == 0)
+    return SYN_LANG_SHELL;
+  if (strcasecmp(base, "CMakeLists.txt") == 0)
+    return SYN_LANG_CMAKE;
+  if (strcasecmp(base, "Makefile") == 0 ||
+      strcasecmp(base, "GNUmakefile") == 0 ||
+      strcasecmp(base, "makefile") == 0 ||
+      strcasecmp(base, "BSDmakefile") == 0)
+    return SYN_LANG_MAKE;
+  if (syntax_name_ends_ci(name, ".cmake.in"))
+    return SYN_LANG_CMAKE;
+  dot = strrchr(base, '.');
+  if (!dot || dot == base)
+    return SYN_LANG_PLAIN;
+  n = strlen(dot);
+  if (n >= sizeof(ext))
+    n = sizeof(ext) - 1;
+  for (i = 0; i < n; i++)
+    ext[i] = (char)tolower((unsigned char)dot[i]);
+  ext[n] = '\0';
+  if (strcmp(ext, ".go") == 0)
+    return SYN_LANG_GO;
+  if (strcmp(ext, ".c") == 0 || strcmp(ext, ".h") == 0 ||
+      strcmp(ext, ".cc") == 0 || strcmp(ext, ".cpp") == 0 ||
+      strcmp(ext, ".cxx") == 0 || strcmp(ext, ".hh") == 0 ||
+      strcmp(ext, ".hpp") == 0 || strcmp(ext, ".hxx") == 0 ||
+      strcmp(ext, ".inl") == 0 || strcmp(ext, ".m") == 0 ||
+      strcmp(ext, ".mm") == 0)
+    return SYN_LANG_C;
+  if (strcmp(ext, ".js") == 0 || strcmp(ext, ".mjs") == 0 ||
+      strcmp(ext, ".cjs") == 0 || strcmp(ext, ".jsx") == 0 ||
+      strcmp(ext, ".ts") == 0 || strcmp(ext, ".tsx") == 0 ||
+      strcmp(ext, ".mts") == 0 || strcmp(ext, ".cts") == 0)
+    return SYN_LANG_JS;
+  if (strcmp(ext, ".py") == 0 || strcmp(ext, ".pyw") == 0 ||
+      strcmp(ext, ".pyi") == 0)
+    return SYN_LANG_PYTHON;
+  if (strcmp(ext, ".json") == 0 || strcmp(ext, ".jsonc") == 0 ||
+      strcmp(ext, ".json5") == 0)
+    return SYN_LANG_JSON;
+  if (strcmp(ext, ".sh") == 0 || strcmp(ext, ".bash") == 0 ||
+      strcmp(ext, ".zsh") == 0 || strcmp(ext, ".ksh") == 0 ||
+      strcmp(ext, ".dash") == 0)
+    return SYN_LANG_SHELL;
+  if (strcmp(ext, ".md") == 0 || strcmp(ext, ".markdown") == 0 ||
+      strcmp(ext, ".mdown") == 0 || strcmp(ext, ".mkd") == 0)
+    return SYN_LANG_MARKDOWN;
+  if (strcmp(ext, ".diff") == 0 || strcmp(ext, ".patch") == 0)
+    return SYN_LANG_DIFF;
+  if (strcmp(ext, ".sql") == 0)
+    return SYN_LANG_SQL;
+  if (strcmp(ext, ".html") == 0 || strcmp(ext, ".htm") == 0 ||
+      strcmp(ext, ".xhtml") == 0)
+    return SYN_LANG_HTML;
+  if (strcmp(ext, ".xml") == 0 || strcmp(ext, ".xsl") == 0 ||
+      strcmp(ext, ".xslt") == 0 || strcmp(ext, ".xsd") == 0 ||
+      strcmp(ext, ".svg") == 0 || strcmp(ext, ".rss") == 0 ||
+      strcmp(ext, ".atom") == 0 || strcmp(ext, ".plist") == 0 ||
+      strcmp(ext, ".csproj") == 0 || strcmp(ext, ".vcxproj") == 0 ||
+      strcmp(ext, ".props") == 0 || strcmp(ext, ".targets") == 0)
+    return SYN_LANG_XML;
+  if (strcmp(ext, ".mk") == 0 || strcmp(ext, ".mak") == 0 ||
+      strcmp(ext, ".make") == 0)
+    return SYN_LANG_MAKE;
+  if (strcmp(ext, ".cmake") == 0)
+    return SYN_LANG_CMAKE;
+  if (strcmp(ext, ".css") == 0)
+    return SYN_LANG_CSS;
+  return SYN_LANG_PLAIN;
+}
+
+
+SyntaxLang syntax_detect_language(const char *name, const char *alt) {
+  SyntaxLang lang = syntax_lang_from_name(name);
+
+  if (lang == SYN_LANG_PLAIN && alt)
+    lang = syntax_lang_from_name(alt);
+  return lang;
+}
+
+
+static const char *syntax_lang_name(int lang) {
+  switch (lang) {
+  case SYN_LANG_PLAIN:
+    return "plain";
+  case SYN_LANG_GO:
+    return "go";
+  case SYN_LANG_C:
+    return "c";
+  case SYN_LANG_JS:
+    return "js";
+  case SYN_LANG_PYTHON:
+    return "python";
+  case SYN_LANG_JSON:
+    return "json";
+  case SYN_LANG_SHELL:
+    return "shell";
+  case SYN_LANG_MARKDOWN:
+    return "markdown";
+  case SYN_LANG_DIFF:
+    return "diff";
+  case SYN_LANG_SQL:
+    return "sql";
+  case SYN_LANG_HTML:
+    return "html";
+  case SYN_LANG_XML:
+    return "xml";
+  case SYN_LANG_MAKE:
+    return "make";
+  case SYN_LANG_CMAKE:
+    return "cmake";
+  case SYN_LANG_CSS:
+    return "css";
+  case SYN_LANG_MIXED:
+    return "mixed";
+  default:
+    return "plain";
+  }
+}
+
+
+/* ---------- Trich-like mode/language modeline + icons ---------- */
+
+static void host_mode_set(HostModeInfo *mi, const char *surface,
+                          const char *key, const char *name,
+                          const char *lang, const char *icon,
+                          int kind, const char *badge) {
+  if (!mi)
+    return;
+  memset(mi, 0, sizeof(*mi));
+  mi->valid = 1;
+  snprintf(mi->surface, sizeof(mi->surface), "%s", surface ? surface : "");
+  snprintf(mi->mode_key, sizeof(mi->mode_key), "%s", key ? key : "text");
+  snprintf(mi->mode_name, sizeof(mi->mode_name), "%s", name ? name : "Text");
+  snprintf(mi->lang, sizeof(mi->lang), "%s", lang ? lang : "");
+  snprintf(mi->icon_name, sizeof(mi->icon_name), "%s",
+           icon ? icon : "text");
+  snprintf(mi->badge, sizeof(mi->badge), "%s", badge ? badge : "");
+  mi->icon_kind = kind;
+}
+
+
+void host_mode_from_syntax(SyntaxLang lang, const char *surface,
+                                  int modified, HostModeInfo *mi) {
+  const char *langname = syntax_lang_name(lang);
+
+  switch (lang) {
+  case SYN_LANG_GO:
+    host_mode_set(mi, surface, "go", "Go", langname, "letter-g",
+                  HOST_MODE_ICON_BADGE, "G");
+    break;
+  case SYN_LANG_C:
+    host_mode_set(mi, surface, "c", "C", langname, "letter-c",
+                  HOST_MODE_ICON_BADGE, "C");
+    break;
+  case SYN_LANG_JS:
+    host_mode_set(mi, surface, "javascript", "Javascript", langname,
+                  "javascript", HOST_MODE_ICON_BADGE, "JS");
+    break;
+  case SYN_LANG_PYTHON:
+    host_mode_set(mi, surface, "python", "Python", langname, "python",
+                  HOST_MODE_ICON_BADGE, "PY");
+    break;
+  case SYN_LANG_JSON:
+    host_mode_set(mi, surface, "json", "Json", langname, "json",
+                  HOST_MODE_ICON_BADGE, "J");
+    break;
+  case SYN_LANG_SHELL:
+    host_mode_set(mi, surface, "shell", "Shell", langname, "shell",
+                  HOST_MODE_ICON_SHELL, "");
+    break;
+  case SYN_LANG_MARKDOWN:
+    host_mode_set(mi, surface, "markdown", "Markdown", langname,
+                  "markdown", HOST_MODE_ICON_BADGE, "M");
+    break;
+  case SYN_LANG_DIFF:
+    host_mode_set(mi, surface, "diff", "Diff", langname, "letter-d",
+                  HOST_MODE_ICON_BADGE, "D");
+    break;
+  case SYN_LANG_SQL:
+    host_mode_set(mi, surface, "sql", "Sql", langname, "letter-s",
+                  HOST_MODE_ICON_BADGE, "S");
+    break;
+  case SYN_LANG_HTML:
+    host_mode_set(mi, surface, "html", "Html", langname, "html",
+                  HOST_MODE_ICON_BADGE, "H");
+    break;
+  case SYN_LANG_XML:
+    host_mode_set(mi, surface, "xml", "Xml", langname, "letter-x",
+                  HOST_MODE_ICON_BADGE, "X");
+    break;
+  case SYN_LANG_MAKE:
+    host_mode_set(mi, surface, "makefile", "Makefile", langname,
+                  "letter-m", HOST_MODE_ICON_BADGE, "M");
+    break;
+  case SYN_LANG_CMAKE:
+    host_mode_set(mi, surface, "cmake", "Cmake", langname, "letter-c",
+                  HOST_MODE_ICON_BADGE, "C");
+    break;
+  case SYN_LANG_CSS:
+    host_mode_set(mi, surface, "css", "CSS", langname, "css",
+                  HOST_MODE_ICON_BADGE, "CS");
+    break;
+  case SYN_LANG_MIXED:
+    host_mode_set(mi, surface, "mixed", "Mixed", langname, "text",
+                  HOST_MODE_ICON_TEXT, "");
+    break;
+  case SYN_LANG_PLAIN:
+  default:
+    host_mode_set(mi, surface, "text", "Text", langname, "text",
+                  HOST_MODE_ICON_TEXT, "");
+    break;
+  }
+  if (mi)
+    mi->modified = modified ? 1 : 0;
+}
+
+
+void host_mode_info_for_entry(const ServiceViewEntry *e,
+                                     HostModeInfo *mi) {
+  if (!mi)
+    return;
+  memset(mi, 0, sizeof(*mi));
+  if (!e)
+    return;
+  if (host_entry_is_dir(e)) {
+    host_mode_set(mi, "dir", "dir", "Dir", "", "dir",
+                  HOST_MODE_ICON_DIR, "");
+    return;
+  }
+  if (host_entry_is_code(e)) {
+    host_mode_set(mi, "code", "code", "Code", "", "robot",
+                  HOST_MODE_ICON_ROBOT, "");
+    return;
+  }
+  if (host_entry_is_output(e)) {
+    int compile = (e->surface && strcmp(e->surface, "compile") == 0) ||
+                  (e->output_kind && strcmp(e->output_kind, "compile") == 0);
+
+    if (compile)
+      host_mode_set(mi, "output", "compile", "Compile", "", "shell",
+                    HOST_MODE_ICON_SHELL, "");
+    else
+      host_mode_set(mi, "output", "shell", "Shell", "shell", "shell",
+                    HOST_MODE_ICON_SHELL, "");
+    return;
+  }
+  if (host_entry_is_processes(e)) {
+    host_mode_set(mi, "processes", "top", "Top", "", "text",
+                  HOST_MODE_ICON_TEXT, "");
+    return;
+  }
+  if (host_entry_is_markdown(e)) {
+    host_mode_set(mi, "markdown", "rich", "Rich", "markdown", "markdown",
+                  HOST_MODE_ICON_BADGE, "M");
+    return;
+  }
+  if (host_entry_is_editable(e)) {
+    const char *path = (e->buffer_name && e->buffer_name[0])
+                           ? e->buffer_name
+                           : (e->title ? e->title : "");
+
+    host_mode_from_syntax(syntax_detect_language(path, e->title),
+                          "editable", e->modified ? 1 : 0, mi);
+    return;
+  }
+  host_mode_set(mi, e->surface ? e->surface : "view", "view", "View", "",
+                "text", HOST_MODE_ICON_TEXT, "");
+}
+
+
+int host_mode_info_current(Host *h, HostModeInfo *mi,
+                                  const ServiceViewEntry **out_entry,
+                                  const ServicePane **out_pane) {
+  if (out_entry)
+    *out_entry = NULL;
+  if (out_pane)
+    *out_pane = NULL;
+  if (mi)
+    memset(mi, 0, sizeof(*mi));
+  if (!h)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p;
+    const ServiceViewEntry *e;
+
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    e = service_active_entry(v);
+    if (e) {
+      host_mode_info_for_entry(e, mi);
+    }
+    else if (v->n_panes == 0 && v->has_buffer) {
+      host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+                            "editable", v->modified ? 1 : 0, mi);
+    }
+    else
+      return 0;
+    if (out_entry)
+      *out_entry = e;
+    if (out_pane)
+      *out_pane = p;
+    return 1;
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    const char *name = slice_current_name(h->core);
+    int modified = slice_current_modified(h->core) ? 1 : 0;
+
+    host_mode_from_syntax(syntax_detect_language(name, NULL), "core",
+                          modified, mi);
+    return 1;
+  }
+  return 0;
+}
+
+
+static const char *host_mode_icon_kind_name(int kind) {
+  switch (kind) {
+  case HOST_MODE_ICON_TEXT:
+    return "text";
+  case HOST_MODE_ICON_DIR:
+    return "dir";
+  case HOST_MODE_ICON_ROBOT:
+    return "robot";
+  case HOST_MODE_ICON_SHELL:
+    return "shell";
+  case HOST_MODE_ICON_BADGE:
+    return "badge";
+  default:
+    return "none";
+  }
+}
+
+
+/* Comment tokens from the lexical language table for the describe-buffer
+ * "Comment Token: Line/Block" rows. */
+void host_mode_comment_tokens(const char *lang, char *line,
+                                     size_t linecap, char *block,
+                                     size_t blockcap) {
+  int i;
+  int found = 0;
+  SyntaxLang id = SYN_LANG_PLAIN;
+
+  if (line && linecap)
+    line[0] = '\0';
+  if (block && blockcap)
+    block[0] = '\0';
+  if (!lang || !lang[0])
+    return;
+  for (i = 0; i < (int)(sizeof(syntax_specs) / sizeof(syntax_specs[0])); i++) {
+    if (strcmp(syntax_specs[i].name, lang) == 0) {
+      id = syntax_specs[i].lang;
+      found = 1;
+      if (line && linecap) {
+        if (syntax_specs[i].line_comment)
+          snprintf(line, linecap, "%s", syntax_specs[i].line_comment);
+        else if (syntax_specs[i].hash_comment)
+          snprintf(line, linecap, "%s", "#");
+      }
+      if (block && blockcap && syntax_specs[i].block_comment)
+        snprintf(block, blockcap, "%s", "/* ... */");
+      break;
+    }
+  }
+  if (!found)
+    return;
+  if (block && blockcap && (id == SYN_LANG_HTML || id == SYN_LANG_XML))
+    snprintf(block, blockcap, "%s", "<!-- ... -->");
+}
+
+
+static unsigned short host_badge_font3x5(char ch) {
+  static const unsigned short rows[26][5] = {
+    { 2, 5, 7, 5, 5 }, { 6, 5, 6, 5, 6 }, { 7, 4, 4, 4, 7 },
+    { 6, 5, 5, 5, 6 }, { 7, 4, 6, 4, 7 }, { 7, 4, 6, 4, 4 },
+    { 7, 4, 5, 5, 7 }, { 5, 5, 7, 5, 5 }, { 7, 2, 2, 2, 7 },
+    { 1, 1, 1, 5, 2 }, { 5, 5, 6, 5, 5 }, { 4, 4, 4, 4, 7 },
+    { 5, 7, 5, 5, 5 }, { 5, 7, 7, 5, 5 }, { 7, 5, 5, 5, 7 },
+    { 7, 5, 7, 4, 4 }, { 7, 5, 5, 7, 1 }, { 6, 5, 6, 5, 5 },
+    { 7, 4, 7, 1, 7 }, { 7, 2, 2, 2, 2 }, { 5, 5, 5, 5, 7 },
+    { 5, 5, 5, 5, 2 }, { 5, 5, 5, 7, 5 }, { 5, 5, 2, 5, 5 },
+    { 5, 5, 2, 2, 2 }, { 7, 1, 2, 4, 7 }
+  };
+  int idx = -1;
+
+  if (ch >= 'a' && ch <= 'z')
+    ch = (char)(ch - 'a' + 'A');
+  if (ch >= 'A' && ch <= 'Z')
+    idx = ch - 'A';
+  if (idx < 0)
+    return 0;
+  {
+    int r;
+    unsigned short bits = 0;
+
+    for (r = 0; r < 5; r++)
+      bits |= (unsigned short)((rows[idx][r] & 7) << (r * 3));
+    return bits;
+  }
+}
+
+
+static void host_draw_badge_char(ShmBuffer *b, char ch, int x, int y,
+                                 int g, HostColor color, int clip_x0,
+                                 int clip_y0, int clip_x1, int clip_y1) {
+  unsigned short bits = host_badge_font3x5(ch);
+  int row;
+  int col;
+
+  for (row = 0; row < 5; row++)
+    for (col = 0; col < 3; col++) {
+      if (bits & (1u << (row * 3 + (2 - col))))
+        host_icon_fill(b, x + col * g, y + row * g, x + (col + 1) * g,
+                       y + (row + 1) * g, color, clip_x0, clip_y0, clip_x1,
+                       clip_y1);
+    }
+}
+
+
+/* Mode/language glyphs from the fetched Bootstrap Icons font (MIT). The font
+ * file itself is not committed; codepoints are a stable lookup table. */
+FT_ULong host_icon_font_codepoint(const char *icon_name) {
+  static const struct {
+    const char *name;
+    FT_ULong codepoint;
+  } glyphs[] = {
+    { "text", 0xf38bUL },       /* file-earmark-text */
+    { "dir", 0xf3d1UL },        /* folder-fill */
+    { "robot", 0xf6b1UL },      /* robot */
+    { "shell", 0xf5c3UL },      /* terminal */
+    { "compile", 0xf3e2UL },    /* gear-fill */
+    { "letter-g", 0xf362UL },   /* file-earmark-code */
+    { "letter-c", 0xf2c8UL },   /* code */
+    { "javascript", 0xf74cUL }, /* filetype-js */
+    { "python", 0xf75cUL },     /* filetype-py */
+    { "json", 0xf791UL },       /* filetype-json */
+    { "markdown", 0xf750UL },   /* filetype-md */
+    { "letter-d", 0xf364UL },   /* file-earmark-diff */
+    { "letter-s", 0xf7f5UL },   /* filetype-sql */
+    { "html", 0xf749UL },       /* filetype-html */
+    { "letter-x", 0xf76bUL },   /* filetype-xml */
+    { "letter-m", 0xf3ffUL },   /* hammer */
+    { "css", 0xf742UL },        /* filetype-css */
+  };
+  size_t i;
+
+  if (!icon_name || !icon_name[0])
+    return 0;
+  for (i = 0; i < sizeof(glyphs) / sizeof(glyphs[0]); i++) {
+    if (strcmp(icon_name, glyphs[i].name) == 0)
+      return glyphs[i].codepoint;
+  }
+  return 0;
+}
+
+
+/* Bounded 14px-class native vector mode icons. Prefers the fetched icon font
+ * when present, then falls back to procedural geometry so a checkout without
+ * assets still renders. Geometry is derived from the icon box and scale and
+ * coloured by the caller from the active theme palette. */
+void host_draw_mode_icon(Host *h, ShmBuffer *b, int kind,
+                                const char *icon_name, const char *badge,
+                                int x, int y, int size, int scale,
+                                HostColor color, int clip_x0, int clip_y0,
+                                int clip_x1, int clip_y1) {
+  int t;
+  int x0 = x;
+  int y0 = y;
+  int x1 = x + size;
+  int y1 = y + size;
+
+  if (!b || size < 6 || scale < 1 || kind == HOST_MODE_ICON_NONE)
+    return;
+  if (h && host_icon_font_ensure(h) && h->icon_face) {
+    FT_ULong cp = host_icon_font_codepoint(icon_name);
+    FT_UInt glyph_id = cp ? FT_Get_Char_Index(h->icon_face, cp) : 0;
+
+    if (glyph_id) {
+      const HostGlyphEntry *ge =
+          host_glyph_get_face(h, h->icon_face, glyph_id, size);
+
+      if (ge && ge->width > 0 && ge->height > 0) {
+        int origin_x = x + (size - ge->width) / 2;
+        int origin_y = y + (size - ge->height) / 2;
+
+        host_blit_glyph(h, b, ge, origin_x, origin_y, clip_x0, clip_y0,
+                        clip_x1, clip_y1, color, 0);
+        return;
+      }
+    }
+  }
+  t = 2 * scale;
+  if (t > size / 4)
+    t = size / 4;
+  if (t < 1)
+    t = 1;
+  if (kind == HOST_MODE_ICON_TEXT) {
+    int gap = size / 4;
+    int ly;
+
+    if (gap < t)
+      gap = t;
+    for (ly = 0; ly < 3; ly++) {
+      int yy = y0 + (size - 3 * gap) / 2 + ly * gap;
+      int ex = x1 - ((ly == 1) ? size / 4 : size / 8);
+
+      host_icon_fill(b, x0 + size / 8, yy, ex, yy + t, color, clip_x0,
+                     clip_y0, clip_x1, clip_y1);
+    }
+    return;
+  }
+  if (kind == HOST_MODE_ICON_DIR) {
+    int tab_w = size * 45 / 100;
+    int body_y = y0 + size / 4;
+
+    /* Folder tab and body outline. */
+    host_icon_fill(b, x0 + size / 12, y0 + size / 8,
+                   x0 + size / 12 + tab_w, body_y, color, clip_x0, clip_y0,
+                   clip_x1, clip_y1);
+    host_icon_fill(b, x0 + size / 12, body_y, x1 - size / 12,
+                   body_y + t, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, x0 + size / 12, y1 - size / 8 - t,
+                   x1 - size / 12, y1 - size / 8, color, clip_x0, clip_y0,
+                   clip_x1, clip_y1);
+    host_icon_fill(b, x0 + size / 12, body_y, x0 + size / 12 + t,
+                   y1 - size / 8, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, x1 - size / 12 - t, body_y, x1 - size / 12,
+                   y1 - size / 8, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    return;
+  }
+  if (kind == HOST_MODE_ICON_ROBOT) {
+    int head_y = y0 + size * 30 / 100;
+    int head_bot = y1 - size * 12 / 100;
+    int eye = t > scale ? t : scale;
+    int eye_y = head_y + (head_bot - head_y) / 2 - eye / 2;
+    int ex1 = x0 + size * 36 / 100;
+    int ex2 = x0 + size * 64 / 100 - eye;
+    int fx0 = x0 + size * 18 / 100;
+    int fx1 = x1 - size * 18 / 100;
+
+    /* Antenna, head outline, eyes. */
+    host_icon_fill(b, x0 + size / 2 - scale / 2, y0 + size / 10,
+                   x0 + size / 2 + (scale + 1) / 2, head_y, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, x0 + size / 2 - t, y0 + size / 10,
+                   x0 + size / 2 + t, y0 + size / 10 + t, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_y, fx1, head_y + t, color, clip_x0, clip_y0,
+                   clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_bot - t, fx1, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx0, head_y, fx0 + t, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, fx1 - t, head_y, fx1, head_bot, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, ex1, eye_y, ex1 + eye, eye_y + eye, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    host_icon_fill(b, ex2, eye_y, ex2 + eye, eye_y + eye, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+    return;
+  }
+  if (kind == HOST_MODE_ICON_SHELL) {
+    int mid = y0 + size / 2;
+    int step = t > 1 ? t : 1;
+    int i;
+    int base = y1 - size / 4;
+
+    /* Prompt chevron ">" and underscore. */
+    for (i = 0; i < size / 3; i++) {
+      int yy = y0 + size / 4 + i;
+      int xx = x0 + size / 6 + i / 2;
+
+      host_icon_fill(b, xx, yy, xx + t, yy + t, color, clip_x0, clip_y0,
+                     clip_x1, clip_y1);
+      yy = mid - i;
+      if (yy >= y0 && yy < y1) {
+        host_icon_fill(b, xx, yy, xx + t, yy + t, color, clip_x0, clip_y0,
+                       clip_x1, clip_y1);
+      }
+    }
+    (void)step;
+    host_icon_fill(b, x0 + size / 2, base, x1 - size / 8, base + t, color,
+                   clip_x0, clip_y0, clip_x1, clip_y1);
+    return;
+  }
+  /* Badge with 1-2 tiny glyph cells (language / fallback letter icon). */
+  {
+    char text[3];
+    int n = 0;
+    int cols;
+    int g;
+    int gw;
+    int gh;
+    int ox;
+    int oy;
+    int i;
+
+    if (badge && badge[0]) {
+      text[n++] = badge[0];
+      if (badge[1])
+        text[n++] = badge[1];
+    }
+    if (n == 0)
+      text[n++] = '?';
+    text[n] = '\0';
+    cols = n * 3 + (n - 1);
+    g = size / (cols + 2);
+    if (g < 1)
+      g = 1;
+    gw = cols * g;
+    gh = 5 * g;
+    ox = x + (size - gw) / 2;
+    oy = y + (size - gh) / 2;
+    for (i = 0; i < n; i++) {
+      host_draw_badge_char(b, text[i], ox + i * 4 * g, oy, g, color, clip_x0,
+                           clip_y0, clip_x1, clip_y1);
+    }
+  }
+}
+
+
+static const char *syntax_pass_state_name(int state) {
+  switch (state) {
+  case SYN_PASS_DISABLED:
+    return "disabled";
+  case SYN_PASS_BUDGET:
+    return "budget";
+  case SYN_PASS_UNSUPPORTED:
+    return "unsupported";
+  case SYN_PASS_OVERFLOW:
+    return "overflow";
+  case SYN_PASS_INVALID:
+    return "invalid";
+  default:
+    return "ok";
+  }
+}
+
+
+static int syntax_pass_state_rank(int state) {
+  switch (state) {
+  case SYN_PASS_DISABLED:
+    return 5;
+  case SYN_PASS_BUDGET:
+    return 4;
+  case SYN_PASS_UNSUPPORTED:
+    return 3;
+  case SYN_PASS_OVERFLOW:
+    return 2;
+  case SYN_PASS_INVALID:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+
+static void syntax_pass_note_state(HostSyntax *st, int state) {
+  if (syntax_pass_state_rank(state) >
+      syntax_pass_state_rank(st->pass_state))
+    st->pass_state = state;
+}
+
+
+static void syntax_pass_note_lang(HostSyntax *st, SyntaxLang lang) {
+  if (st->pass_lang < 0)
+    st->pass_lang = (int)lang;
+  else if (st->pass_lang != (int)lang)
+    st->pass_lang = SYN_LANG_MIXED;
+}
+
+
+static unsigned long long syntax_hash_bytes(const char *s, size_t len) {
+  unsigned long long h = 1469598103934665603ULL;
+  size_t i;
+
+  for (i = 0; i < len; i++) {
+    h ^= (unsigned char)s[i];
+    h *= 1099511628211ULL;
+  }
+  h ^= (unsigned long long)len * 0x9e3779b97f4a7c15ULL;
+  return h;
+}
+
+
+static int syntax_is_ident_start(unsigned char c) {
+  return isalpha(c) || c == '_' || c == '$';
+}
+
+
+static int syntax_is_ident_char(unsigned char c) {
+  return isalnum(c) || c == '_' || c == '$';
+}
+
+
+static int syntax_check_line(const char *s, size_t len) {
+  size_t i = 0;
+  int col = 0;
+
+  if (len > HOST_SYNTAX_MAX_LINE_BYTES)
+    return SYN_LINE_BUDGET;
+  while (i < len) {
+    unsigned char c = (unsigned char)s[i];
+
+    if (c == 0)
+      return SYN_LINE_INVALID;
+    if (c == '\t') {
+      col += TAB_WIDTH - (col % TAB_WIDTH);
+      i++;
+    }
+    else if (c == '\r') {
+      col++;
+      i++;
+    }
+    else if (c < 0x20 || c == 0x7f) {
+      return SYN_LINE_INVALID;
+    }
+    else if (c < 0x80) {
+      col++;
+      i++;
+    }
+    else {
+      int n;
+      unsigned int cp;
+      size_t k;
+
+      if (c >= 0xc2 && c <= 0xdf) {
+        n = 2;
+        cp = c & 0x1f;
+      }
+      else if (c >= 0xe0 && c <= 0xef) {
+        n = 3;
+        cp = c & 0x0f;
+      }
+      else if (c >= 0xf0 && c <= 0xf4) {
+        n = 4;
+        cp = c & 0x07;
+      }
+      else
+        return SYN_LINE_INVALID;
+      if (i + (size_t)n > len)
+        return SYN_LINE_INVALID;
+      for (k = 1; k < (size_t)n; k++) {
+        unsigned char cc = (unsigned char)s[i + k];
+
+        if ((cc & 0xc0) != 0x80)
+          return SYN_LINE_INVALID;
+        cp = (cp << 6) | (cc & 0x3f);
+      }
+      if (n == 3 && (cp < 0x800 || (cp >= 0xd800 && cp <= 0xdfff)))
+        return SYN_LINE_INVALID;
+      if (n == 4 && (cp < 0x10000 || cp > 0x10ffff))
+        return SYN_LINE_INVALID;
+      col++;
+      i += (size_t)n;
+    }
+    if (col > HOST_SYNTAX_MAX_DISPLAY_COLS)
+      return SYN_LINE_BUDGET;
+  }
+  return SYN_LINE_OK;
+}
+
+
+static void syntax_span_add(SyntaxSpanOut *so, int start, int end, int cls) {
+  if (end <= start || cls == SYN_PLAIN)
+    return;
+  if (so->n > 0 && so->out[so->n - 1].cls == cls &&
+      so->out[so->n - 1].end == start) {
+    so->out[so->n - 1].end = end;
+    return;
+  }
+  if (so->n >= so->max || so->n >= HOST_SYNTAX_MAX_SPANS) {
+    so->overflow = 1;
+    return;
+  }
+  so->out[so->n].start = start;
+  so->out[so->n].end = end;
+  so->out[so->n].cls = (unsigned char)cls;
+  so->n++;
+}
+
+
+static size_t syntax_scan_quoted(const char *s, size_t len, size_t start,
+                                 char quote, int escapes, int *closed) {
+  size_t i = start + 1;
+
+  while (i < len) {
+    if (escapes && s[i] == '\\') {
+      i += i + 1 < len ? 2 : 1;
+      continue;
+    }
+    if (s[i] == quote) {
+      *closed = 1;
+      return i + 1;
+    }
+    i++;
+  }
+  *closed = 0;
+  return len;
+}
+
+
+static size_t syntax_scan_sql_quoted(const char *s, size_t len, size_t start,
+                                    char quote) {
+  size_t i = start + 1;
+
+  while (i < len) {
+    if (s[i] == '\\') {
+      i += i + 1 < len ? 2 : 1;
+      continue;
+    }
+    if (s[i] == quote) {
+      if (i + 1 < len && s[i + 1] == quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return len;
+}
+
+
+static size_t syntax_scan_triple(const char *s, size_t len, size_t start,
+                                 char quote, int *closed) {
+  size_t i = start + 3;
+
+  while (i + 2 < len) {
+    if (s[i] == '\\') {
+      i += 2;
+      continue;
+    }
+    if (s[i] == quote && s[i + 1] == quote && s[i + 2] == quote) {
+      *closed = 1;
+      return i + 3;
+    }
+    i++;
+  }
+  *closed = 0;
+  return len;
+}
+
+
+static size_t syntax_scan_raw_quote(const char *s, size_t len, size_t start,
+                                    char quote, int *closed) {
+  size_t i = start + 1;
+
+  while (i < len) {
+    if (s[i] == quote) {
+      *closed = 1;
+      return i + 1;
+    }
+    i++;
+  }
+  *closed = 0;
+  return len;
+}
+
+
+static size_t syntax_scan_regex(const char *s, size_t len, size_t start,
+                                int *ok) {
+  size_t i = start + 1;
+  int in_class = 0;
+
+  while (i < len) {
+    unsigned char c = (unsigned char)s[i];
+
+    if (c == '\\') {
+      i += i + 1 < len ? 2 : 1;
+      continue;
+    }
+    if (c == '[') {
+      in_class = 1;
+      i++;
+      continue;
+    }
+    if (c == ']') {
+      in_class = 0;
+      i++;
+      continue;
+    }
+    if (c == '/' && !in_class) {
+      i++;
+      while (i < len && isalpha((unsigned char)s[i]))
+        i++;
+      *ok = 1;
+      return i;
+    }
+    i++;
+  }
+  *ok = 0;
+  return start + 1;
+}
+
+
+static size_t syntax_scan_number(const char *s, size_t len, size_t start) {
+  size_t i = start;
+
+  if (s[i] == '0' && i + 1 < len &&
+      (s[i + 1] == 'x' || s[i + 1] == 'X' || s[i + 1] == 'b' ||
+       s[i + 1] == 'B' || s[i + 1] == 'o' || s[i + 1] == 'O')) {
+    i += 2;
+    while (i < len &&
+           (isalnum((unsigned char)s[i]) || s[i] == '_'))
+      i++;
+    return i;
+  }
+  while (i < len &&
+         (isdigit((unsigned char)s[i]) || s[i] == '_' || s[i] == '.'))
+    i++;
+  if (i < len &&
+      (s[i] == 'e' || s[i] == 'E' || s[i] == 'p' || s[i] == 'P')) {
+    i++;
+    if (i < len && (s[i] == '+' || s[i] == '-'))
+      i++;
+    while (i < len &&
+           (isdigit((unsigned char)s[i]) || s[i] == '_'))
+      i++;
+  }
+  while (i < len && isalpha((unsigned char)s[i]))
+    i++;
+  return i;
+}
+
+
+static int syntax_trim_start(const char *s, size_t len, int start) {
+  int i = start;
+
+  while (i < (int)len && (s[i] == ' ' || s[i] == '\t'))
+    i++;
+  return i;
+}
+
+
+static void syntax_scan_diff_line(const char *s, size_t len,
+                                  SyntaxSpanOut *so) {
+  int cls = 0;
+
+  if (len >= 4 && memcmp(s, "diff", 4) == 0 &&
+      (len == 4 || s[4] == ' '))
+    cls = SYN_DIFF_HEADER;
+  else if (len >= 6 && memcmp(s, "index ", 6) == 0)
+    cls = SYN_DIFF_HEADER;
+  else if (len >= 4 && (memcmp(s, "--- ", 4) == 0 ||
+                        memcmp(s, "+++ ", 4) == 0))
+    cls = SYN_DIFF_HEADER;
+  else if (len >= 2 && memcmp(s, "@@", 2) == 0)
+    cls = SYN_DIFF_HUNK;
+  else if (len >= 1 && s[0] == '+')
+    cls = SYN_DIFF_ADD;
+  else if (len >= 1 && s[0] == '-')
+    cls = SYN_DIFF_DEL;
+  else if (len >= 1 && s[0] == ' ')
+    cls = SYN_CONTEXT;
+  if (cls)
+    syntax_span_add(so, 0, (int)len, cls);
+}
+
+
+static void syntax_scan_markdown_line(const char *s, size_t len,
+                                      unsigned int *state, SyntaxSpanOut *so) {
+  int trim = syntax_trim_start(s, len, 0);
+
+  if (trim + 2 < (int)len &&
+      ((s[trim] == '`' && s[trim + 1] == '`' && s[trim + 2] == '`') ||
+       (s[trim] == '~' && s[trim + 1] == '~' && s[trim + 2] == '~'))) {
+    unsigned int fence_state =
+        s[trim] == '`' ? SYN_ST_MD_FENCE_TICK : SYN_ST_MD_FENCE_TILDE;
+
+    if (*state == SYN_ST_NORMAL)
+      *state = fence_state;
+    else if (*state == fence_state)
+      *state = SYN_ST_NORMAL;
+    syntax_span_add(so, 0, (int)len, SYN_PREPROC);
+    return;
+  }
+  if (*state == SYN_ST_MD_FENCE_TICK || *state == SYN_ST_MD_FENCE_TILDE) {
+    syntax_span_add(so, 0, (int)len, SYN_STRING);
+    return;
+  }
+  if (trim < (int)len && s[trim] == '#') {
+    syntax_span_add(so, trim, (int)len, SYN_KEYWORD);
+    return;
+  }
+  if (trim < (int)len && s[trim] == '>') {
+    syntax_span_add(so, trim, (int)len, SYN_COMMENT);
+    return;
+  }
+  if (trim < (int)len &&
+      (s[trim] == '-' || s[trim] == '*' || s[trim] == '+') &&
+      trim + 1 < (int)len && (s[trim + 1] == ' ' || s[trim + 1] == '\t'))
+    syntax_span_add(so, trim, trim + 1, SYN_OPERATOR);
+  if (trim < (int)len && isdigit((unsigned char)s[trim])) {
+    int p = trim;
+
+    while (p < (int)len && isdigit((unsigned char)s[p]))
+      p++;
+    if (p < (int)len && s[p] == '.' &&
+        p + 1 < (int)len && (s[p + 1] == ' ' || s[p + 1] == '\t'))
+      syntax_span_add(so, trim, p + 1, SYN_OPERATOR);
+  }
+  {
+    size_t i = 0;
+
+    while (i < len) {
+      if (s[i] == '`') {
+        size_t j = i + 1;
+        size_t end = len;
+
+        while (j < len && s[j] != '`')
+          j++;
+        if (j < len)
+          end = j + 1;
+        syntax_span_add(so, (int)i, (int)end, SYN_STRING);
+        i = end;
+      }
+      else
+        i++;
+    }
+  }
+}
+
+
+static int syntax_markup_name_char(unsigned char c) {
+  return isalnum(c) || c == '_' || c == ':' || c == '-' || c == '.';
+}
+
+
+static void syntax_scan_markup_line(const char *s, size_t len,
+                                    unsigned int *state, SyntaxSpanOut *so) {
+  size_t i = 0;
+
+  while (i < len && !so->overflow) {
+    if (*state == SYN_ST_MARKUP_COMMENT) {
+      size_t j = i;
+      int closed = 0;
+
+      while (j + 2 < len) {
+        if (s[j] == '-' && s[j + 1] == '-' && s[j + 2] == '>') {
+          j += 3;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      if (!closed) {
+        syntax_span_add(so, (int)i, (int)len, SYN_COMMENT);
+        break;
+      }
+      syntax_span_add(so, (int)i, (int)j, SYN_COMMENT);
+      i = j;
+      *state = SYN_ST_NORMAL;
+      continue;
+    }
+    if (*state == SYN_ST_MARKUP_CDATA) {
+      size_t j = i;
+      int closed = 0;
+
+      while (j + 2 < len) {
+        if (s[j] == ']' && s[j + 1] == ']' && s[j + 2] == '>') {
+          j += 3;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      if (!closed) {
+        syntax_span_add(so, (int)i, (int)len, SYN_STRING);
+        break;
+      }
+      syntax_span_add(so, (int)i, (int)j, SYN_STRING);
+      i = j;
+      *state = SYN_ST_NORMAL;
+      continue;
+    }
+    if (i + 3 < len && memcmp(s + i, "<!--", 4) == 0) {
+      size_t j = i + 4;
+      int closed = 0;
+
+      while (j + 2 < len) {
+        if (s[j] == '-' && s[j + 1] == '-' && s[j + 2] == '>') {
+          j += 3;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      if (!closed) {
+        syntax_span_add(so, (int)i, (int)len, SYN_COMMENT);
+        *state = SYN_ST_MARKUP_COMMENT;
+        break;
+      }
+      syntax_span_add(so, (int)i, (int)j, SYN_COMMENT);
+      i = j;
+      continue;
+    }
+    if (i + 8 < len && memcmp(s + i, "<![CDATA[", 9) == 0) {
+      size_t j = i + 9;
+      int closed = 0;
+
+      while (j + 2 < len) {
+        if (s[j] == ']' && s[j + 1] == ']' && s[j + 2] == '>') {
+          j += 3;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      if (!closed) {
+        syntax_span_add(so, (int)i, (int)len, SYN_STRING);
+        *state = SYN_ST_MARKUP_CDATA;
+        break;
+      }
+      syntax_span_add(so, (int)i, (int)j, SYN_STRING);
+      i = j;
+      continue;
+    }
+    if (i + 1 < len && s[i] == '<' && s[i + 1] == '!') {
+      size_t j = i + 2;
+
+      while (j < len && s[j] != '>')
+        j++;
+      if (j < len)
+        j++;
+      syntax_span_add(so, (int)i, (int)j, SYN_CONSTANT);
+      i = j;
+      continue;
+    }
+    if (i + 1 < len && s[i] == '<' && s[i + 1] == '?') {
+      size_t j = i + 2;
+
+      while (j < len && s[j] != '>')
+        j++;
+      if (j < len)
+        j++;
+      syntax_span_add(so, (int)i, (int)j, SYN_PREPROC);
+      i = j;
+      continue;
+    }
+    if (s[i] == '<' && i + 1 < len &&
+        (isalpha((unsigned char)s[i + 1]) || s[i + 1] == '/' ||
+         s[i + 1] == '_')) {
+      size_t tag_start = i;
+      size_t j = i + 1;
+      int closing = 0;
+
+      if (j < len && s[j] == '/') {
+        closing = 1;
+        j++;
+      }
+      syntax_span_add(so, (int)tag_start, (int)tag_start + (closing ? 2 : 1),
+                      SYN_OPERATOR);
+      while (j < len && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r'))
+        j++;
+      {
+        size_t name_start = j;
+
+        while (j < len && syntax_markup_name_char((unsigned char)s[j]))
+          j++;
+        if (j > name_start)
+          syntax_span_add(so, (int)name_start, (int)j, SYN_TYPE);
+      }
+      while (j < len && !so->overflow) {
+        if (s[j] == ' ' || s[j] == '\t' || s[j] == '\r') {
+          j++;
+          continue;
+        }
+        if (s[j] == '>') {
+          syntax_span_add(so, (int)j, (int)j + 1, SYN_OPERATOR);
+          j++;
+          break;
+        }
+        if (s[j] == '/' && j + 1 < len && s[j + 1] == '>') {
+          syntax_span_add(so, (int)j, (int)j + 2, SYN_OPERATOR);
+          j += 2;
+          break;
+        }
+        if (s[j] == '<')
+          break;
+        if (s[j] == '=') {
+          syntax_span_add(so, (int)j, (int)j + 1, SYN_OPERATOR);
+          j++;
+          continue;
+        }
+        if (s[j] == '"' || s[j] == '\'') {
+          char q = s[j];
+          size_t qs = j;
+
+          j++;
+          while (j < len && s[j] != q)
+            j++;
+          if (j < len)
+            j++;
+          syntax_span_add(so, (int)qs, (int)j, SYN_STRING);
+          continue;
+        }
+        if (syntax_markup_name_char((unsigned char)s[j])) {
+          size_t as = j;
+
+          while (j < len && syntax_markup_name_char((unsigned char)s[j]))
+            j++;
+          syntax_span_add(so, (int)as, (int)j, SYN_FUNCTION);
+          continue;
+        }
+        if (strchr("/=?!", s[j]) != NULL)
+          syntax_span_add(so, (int)j, (int)j + 1, SYN_OPERATOR);
+        j++;
+      }
+      i = j;
+      continue;
+    }
+    if (s[i] == '&') {
+      size_t j = i + 1;
+
+      while (j < len && j - i <= 16 &&
+             (isalnum((unsigned char)s[j]) || s[j] == '#'))
+        j++;
+      if (j > i + 1 && j < len && s[j] == ';') {
+        syntax_span_add(so, (int)i, (int)j + 1, SYN_CONSTANT);
+        i = j + 1;
+        continue;
+      }
+    }
+    i++;
+  }
+}
+
+
+static const char *const syntax_css_kw[] = {
+  "absolute", "auto", "block", "bold", "bottom", "center", "column",
+  "contents", "currentcolor", "dashed", "dotted", "double", "fixed", "flex",
+  "from", "grid", "hidden", "inherit", "initial", "inline", "inline-block",
+  "italic", "left", "none", "normal", "nowrap", "relative", "revert",
+  "revert-layer", "right", "row", "scroll", "solid", "static", "sticky",
+  "to", "top", "transparent", "unset", "visible", "wrap",
+};
+
+#define SYN_CSS_ST_COMMENT 1u
+#define SYN_CSS_ST_DEPTH_SHIFT 8u
+
+
+static int syntax_css_ident_start(unsigned char c) {
+  return isalpha(c) || c == '_' || c == '-' || c >= 0x80;
+}
+
+
+static int syntax_css_ident_char(unsigned char c) {
+  return isalnum(c) || c == '_' || c == '-' || c >= 0x80;
+}
+
+
+static int syntax_css_brace_before_semicolon(const char *s, size_t len,
+                                             size_t from) {
+  size_t p;
+
+  for (p = from; p < len; p++) {
+    if (s[p] == ';')
+      return 0;
+    if (s[p] == '{')
+      return 1;
+  }
+  return 0;
+}
+
+
+static int syntax_css_number_start(const char *s, size_t len, size_t i) {
+  unsigned char c = (unsigned char)s[i];
+
+  if (isdigit(c))
+    return 1;
+  if ((c == '+' || c == '-') && i + 1 < len)
+    return isdigit((unsigned char)s[i + 1]) ||
+           (s[i + 1] == '.' && i + 2 < len &&
+            isdigit((unsigned char)s[i + 2]));
+  return c == '.' && i + 1 < len &&
+         isdigit((unsigned char)s[i + 1]);
+}
+
+
+static size_t syntax_scan_css_number(const char *s, size_t len, size_t start) {
+  size_t i = start;
+
+  if (i < len && (s[i] == '+' || s[i] == '-'))
+    i++;
+  while (i < len && isdigit((unsigned char)s[i]))
+    i++;
+  if (i + 1 < len && s[i] == '.' && isdigit((unsigned char)s[i + 1])) {
+    i++;
+    while (i < len && isdigit((unsigned char)s[i]))
+      i++;
+  }
+  if (i < len && (s[i] == 'e' || s[i] == 'E')) {
+    size_t k = i + 1;
+
+    if (k < len && (s[k] == '+' || s[k] == '-'))
+      k++;
+    if (k < len && isdigit((unsigned char)s[k])) {
+      i = k + 1;
+      while (i < len && isdigit((unsigned char)s[i]))
+        i++;
+    }
+  }
+  if (i < len && s[i] == '%')
+    i++;
+  else
+    while (i < len && isalpha((unsigned char)s[i]))
+      i++;
+  return i;
+}
+
+
+/* CSS lexical fallback: block/line comments, strings, numbers with units,
+ * hex colors, functional color/call names, at-rules, !important, property
+ * names (custom properties --*), class/id selectors and keywords. Carries
+ * block-comment state plus a bounded brace depth in the packed state word. */
+static void syntax_scan_css_line(const char *s, size_t len,
+                                 unsigned int *state, SyntaxSpanOut *so) {
+  size_t i = 0;
+  unsigned int depth = (*state >> SYN_CSS_ST_DEPTH_SHIFT) & 0xffu;
+  int in_comment = (*state & SYN_CSS_ST_COMMENT) != 0;
+  int decl_expect = depth > 0;
+
+  while (i < len && !so->overflow) {
+    unsigned char c = (unsigned char)s[i];
+
+    if (in_comment) {
+      size_t j = i;
+
+      while (j + 1 < len && !(s[j] == '*' && s[j + 1] == '/'))
+        j++;
+      if (j + 1 < len) {
+        syntax_span_add(so, (int)i, (int)j + 2, SYN_COMMENT);
+        i = j + 2;
+        in_comment = 0;
+        continue;
+      }
+      syntax_span_add(so, (int)i, (int)len, SYN_COMMENT);
+      i = len;
+      break;
+    }
+    if (c == ' ' || c == '\t' || c == '\r') {
+      i++;
+      continue;
+    }
+    if (c == '/' && i + 1 < len && s[i + 1] == '*') {
+      size_t j = i + 2;
+
+      while (j + 1 < len && !(s[j] == '*' && s[j + 1] == '/'))
+        j++;
+      if (j + 1 < len) {
+        syntax_span_add(so, (int)i, (int)j + 2, SYN_COMMENT);
+        i = j + 2;
+        continue;
+      }
+      syntax_span_add(so, (int)i, (int)len, SYN_COMMENT);
+      in_comment = 1;
+      i = len;
+      break;
+    }
+    if (c == '/' && i + 1 < len && s[i + 1] == '/') {
+      syntax_span_add(so, (int)i, (int)len, SYN_COMMENT);
+      i = len;
+      break;
+    }
+    if (c == '"' || c == '\'') {
+      int closed = 0;
+      size_t end = syntax_scan_quoted(s, len, i, (char)c, 1, &closed);
+
+      syntax_span_add(so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      decl_expect = 0;
+      if (!closed)
+        break;
+      continue;
+    }
+    if (c == '!') {
+      size_t j = i + 1;
+
+      while (j < len && (s[j] == ' ' || s[j] == '\t'))
+        j++;
+      if (j + 9 <= len && syntax_word_eq_ci(s + j, 9, "important") &&
+          (j + 9 == len ||
+           !syntax_css_ident_char((unsigned char)s[j + 9]))) {
+        syntax_span_add(so, (int)i, (int)j + 9, SYN_KEYWORD);
+        i = j + 9;
+        decl_expect = 0;
+        continue;
+      }
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+      i++;
+      decl_expect = 0;
+      continue;
+    }
+    if (c == '@') {
+      size_t j = i + 1;
+
+      while (j < len && (isalnum((unsigned char)s[j]) ||
+                         s[j] == '-' || s[j] == '_'))
+        j++;
+      if (j > i + 1) {
+        syntax_span_add(so, (int)i, (int)j, SYN_KEYWORD);
+        i = j;
+      }
+      else {
+        syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+        i++;
+      }
+      decl_expect = 0;
+      continue;
+    }
+    if (c == '#') {
+      size_t j = i + 1;
+
+      while (j < len &&
+             (isalnum((unsigned char)s[j]) || s[j] == '-' || s[j] == '_'))
+        j++;
+      if (j > i + 1) {
+        syntax_span_add(so, (int)i, (int)j, SYN_CONSTANT);
+        i = j;
+      }
+      else {
+        syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+        i++;
+      }
+      decl_expect = 0;
+      continue;
+    }
+    if (c == '.' && i + 1 < len && syntax_css_ident_start(
+            (unsigned char)s[i + 1])) {
+      size_t j = i + 1;
+
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+      while (j < len && syntax_css_ident_char((unsigned char)s[j]))
+        j++;
+      syntax_span_add(so, (int)i + 1, (int)j, SYN_CONSTANT);
+      i = j;
+      decl_expect = 0;
+      continue;
+    }
+    if (syntax_css_number_start(s, len, i)) {
+      size_t end = syntax_scan_css_number(s, len, i);
+
+      syntax_span_add(so, (int)i, (int)end, SYN_NUMBER);
+      i = end;
+      decl_expect = 0;
+      continue;
+    }
+    if (syntax_css_ident_start(c) &&
+        !(c == '-' && (i + 1 >= len ||
+                       (!syntax_css_ident_start((unsigned char)s[i + 1]) &&
+                        s[i + 1] != '-')))) {
+      size_t j = i + 1;
+      size_t k;
+      unsigned char next;
+      char namebuf[ 32 ];
+      size_t nlen = j - i;
+
+      while (j < len && syntax_css_ident_char((unsigned char)s[j]))
+        j++;
+      k = j;
+      while (k < len && (s[k] == ' ' || s[k] == '\t'))
+        k++;
+      next = k < len ? (unsigned char)s[k] : 0;
+      nlen = j - i;
+      if (nlen >= sizeof(namebuf))
+        nlen = sizeof(namebuf) - 1;
+      memcpy(namebuf, s + i, nlen);
+      namebuf[ nlen ] = '\0';
+      if (next == '(') {
+        syntax_span_add(so, (int)i, (int)j, SYN_FUNCTION);
+      }
+      else if (nlen >= 2 && s[i] == '-' && s[i + 1] == '-') {
+        syntax_span_add(so, (int)i, (int)j, SYN_PREPROC);
+      }
+      else if (next == ':' && decl_expect &&
+               !syntax_css_brace_before_semicolon(s, len, k)) {
+        syntax_span_add(so, (int)i, (int)j, SYN_PREPROC);
+      }
+      else if (syntax_word_in_ci(namebuf, nlen, syntax_css_kw,
+                                 ARRAY_LEN(syntax_css_kw))) {
+        syntax_span_add(so, (int)i, (int)j, SYN_KEYWORD);
+      }
+      else if (depth == 0 || next == '{' || next == ',' || next == '>' ||
+               next == '+' || next == '~' || next == '[' || next == ':' ||
+               next == '#' || next == '.') {
+        syntax_span_add(so, (int)i, (int)j, SYN_TYPE);
+      }
+      i = j;
+      decl_expect = 0;
+      continue;
+    }
+    if (c == '{') {
+      if (depth < 0xffu)
+        depth++;
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+      i++;
+      decl_expect = 1;
+      continue;
+    }
+    if (c == '}') {
+      if (depth > 0)
+        depth--;
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+      i++;
+      decl_expect = 0;
+      continue;
+    }
+    if (c == ';') {
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+      i++;
+      decl_expect = 1;
+      continue;
+    }
+    if (c >= 0x80) {
+      i++;
+      while (i < len && ((unsigned char)s[i] & 0xc0) == 0x80)
+        i++;
+      decl_expect = 0;
+      continue;
+    }
+    if (strchr("()[]{}.,:+-*/%=<>~!|&^?\\", c) != NULL)
+      syntax_span_add(so, (int)i, (int)i + 1, SYN_OPERATOR);
+    i++;
+    decl_expect = 0;
+  }
+  *state = (depth << SYN_CSS_ST_DEPTH_SHIFT) |
+           (in_comment ? SYN_CSS_ST_COMMENT : 0u);
+}
+
+
+static void syntax_scan_line(SyntaxLang lang, const char *src, size_t len,
+                             unsigned int state, SyntaxSpan *out, int max_spans,
+                             int *out_n, unsigned int *out_state,
+                             int *out_status) {
+  const SyntaxSpec *spec = NULL;
+  SyntaxSpanOut so;
+  size_t i = 0;
+  int expect = EXPECT_NONE;
+  int regex_ok = state == SYN_ST_NORMAL ? 1 : 0;
+  int seen_nonspace = state == SYN_ST_NORMAL ? 0 : 1;
+
+  so.out = out;
+  so.n = 0;
+  so.max = max_spans;
+  so.overflow = 0;
+  *out_n = 0;
+  *out_status = SYN_LINE_OK;
+  if ((int)lang < 0 || (int)lang >= ARRAY_LEN(syntax_specs)) {
+    *out_state = SYN_ST_NORMAL;
+    return;
+  }
+  spec = &syntax_specs[lang];
+  if (spec->diff) {
+    syntax_scan_diff_line(src, len, &so);
+    *out_n = so.n;
+    *out_state = SYN_ST_NORMAL;
+    if (so.overflow) {
+      *out_n = 0;
+      *out_status = SYN_LINE_OVERFLOW;
+    }
+    return;
+  }
+  if (spec->markdown) {
+    syntax_scan_markdown_line(src, len, &state, &so);
+    *out_n = so.n;
+    *out_state = state;
+    if (so.overflow) {
+      *out_n = 0;
+      *out_status = SYN_LINE_OVERFLOW;
+    }
+    return;
+  }
+  if (lang == SYN_LANG_HTML || lang == SYN_LANG_XML) {
+    syntax_scan_markup_line(src, len, &state, &so);
+    *out_n = so.n;
+    *out_state = state;
+    if (so.overflow) {
+      *out_n = 0;
+      *out_status = SYN_LINE_OVERFLOW;
+    }
+    return;
+  }
+  if (lang == SYN_LANG_CSS) {
+    syntax_scan_css_line(src, len, &state, &so);
+    *out_n = so.n;
+    *out_state = state;
+    if (so.overflow) {
+      *out_n = 0;
+      *out_status = SYN_LINE_OVERFLOW;
+    }
+    return;
+  }
+  while (i < len && !so.overflow) {
+    if (state == SYN_ST_C_BLOCK) {
+      size_t j = i;
+
+      while (j + 1 < len && !(src[j] == '*' && src[j + 1] == '/'))
+        j++;
+      if (j + 1 < len) {
+        syntax_span_add(&so, (int)i, (int)j + 2, SYN_COMMENT);
+        i = j + 2;
+        state = SYN_ST_NORMAL;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      syntax_span_add(&so, (int)i, (int)len, SYN_COMMENT);
+      i = len;
+      break;
+    }
+    if (state == SYN_ST_PY_TRIPLE_SINGLE ||
+        state == SYN_ST_PY_TRIPLE_DOUBLE) {
+      char q = state == SYN_ST_PY_TRIPLE_SINGLE ? '\'' : '"';
+      int closed = 0;
+      size_t j = i;
+      size_t end = len;
+
+      while (j + 2 < len) {
+        if (src[j] == '\\') {
+          j += 2;
+          continue;
+        }
+        if (src[j] == q && src[j + 1] == q && src[j + 2] == q) {
+          end = j + 3;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (closed) {
+        state = SYN_ST_NORMAL;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      break;
+    }
+    if (state == SYN_ST_GO_RAW) {
+      size_t j = i;
+      size_t end = len;
+
+      while (j < len) {
+        if (src[j] == '`') {
+          end = j + 1;
+          break;
+        }
+        j++;
+      }
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (end < len || (end == len && len > 0 && src[len - 1] == '`'))
+        state = SYN_ST_NORMAL;
+      if (state == SYN_ST_NORMAL) {
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      break;
+    }
+    if (state == SYN_ST_JS_TEMPLATE) {
+      int closed = 0;
+      size_t j = i;
+      size_t end = len;
+
+      while (j < len) {
+        if (src[j] == '\\') {
+          j += j + 1 < len ? 2 : 1;
+          continue;
+        }
+        if (src[j] == '`') {
+          end = j + 1;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (closed) {
+        state = SYN_ST_NORMAL;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      break;
+    }
+    if (state == SYN_ST_SHELL_SINGLE || state == SYN_ST_SHELL_DOUBLE) {
+      char q = state == SYN_ST_SHELL_SINGLE ? '\'' : '"';
+      int closed = 0;
+      int escapes = state == SYN_ST_SHELL_DOUBLE || lang == SYN_LANG_CMAKE;
+      size_t j = i;
+      size_t end = len;
+
+      while (j < len) {
+        if (escapes && src[j] == '\\') {
+          j += j + 1 < len ? 2 : 1;
+          continue;
+        }
+        if (src[j] == q) {
+          end = j + 1;
+          closed = 1;
+          break;
+        }
+        j++;
+      }
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (closed) {
+        state = SYN_ST_NORMAL;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      break;
+    }
+    while (i < len && (src[i] == ' ' || src[i] == '\t' || src[i] == '\r'))
+      i++;
+    if (i >= len)
+      break;
+    if (spec->preproc_hash && !seen_nonspace && state == SYN_ST_NORMAL &&
+        src[i] == '#') {
+      syntax_span_add(&so, (int)i, (int)len, SYN_PREPROC);
+      i = len;
+      break;
+    }
+    if (spec->line_comment && src[i] == spec->line_comment[0] &&
+        i + 1 < len && src[i + 1] == spec->line_comment[1]) {
+      syntax_span_add(&so, (int)i, (int)len, SYN_COMMENT);
+      i = len;
+      break;
+    }
+    if ((lang == SYN_LANG_MAKE || lang == SYN_LANG_CMAKE) &&
+        src[i] == '#' && (i == 0 || src[i - 1] != '\\')) {
+      syntax_span_add(&so, (int)i, (int)len, SYN_COMMENT);
+      i = len;
+      break;
+    }
+    if (spec->hash_comment && src[i] == '#') {
+      int ok = i == 0 || src[i - 1] == ' ' || src[i - 1] == '\t' ||
+               src[i - 1] == ';' || src[i - 1] == '|' ||
+               src[i - 1] == '&' || src[i - 1] == '(';
+
+      if (ok) {
+        if (i == 0 && i + 1 < len && src[i + 1] == '!')
+          syntax_span_add(&so, (int)i, (int)len, SYN_PREPROC);
+        else
+          syntax_span_add(&so, (int)i, (int)len, SYN_COMMENT);
+        i = len;
+        break;
+      }
+    }
+    if (spec->block_comment && src[i] == '/' && i + 1 < len &&
+        src[i + 1] == '*') {
+      size_t j = i + 2;
+
+      while (j + 1 < len && !(src[j] == '*' && src[j + 1] == '/'))
+        j++;
+      if (j + 1 < len) {
+        syntax_span_add(&so, (int)i, (int)j + 2, SYN_COMMENT);
+        i = j + 2;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        continue;
+      }
+      syntax_span_add(&so, (int)i, (int)len, SYN_COMMENT);
+      state = SYN_ST_C_BLOCK;
+      i = len;
+      break;
+    }
+    if (spec->regex_literals && src[i] == '/' && regex_ok) {
+      int ok = 0;
+      size_t end = syntax_scan_regex(src, len, i, &ok);
+
+      if (ok) {
+        syntax_span_add(&so, (int)i, (int)end, SYN_REGEXP);
+        i = end;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        expect = EXPECT_NONE;
+        continue;
+      }
+    }
+    if (lang == SYN_LANG_PYTHON && isalpha((unsigned char)src[i])) {
+      size_t p = i;
+      int q = 0;
+
+      while (p < len && p < i + 2 &&
+             strchr("rRbBuUfF", src[p]) != NULL)
+        p++;
+      if (p > i && p < len && (src[p] == '\'' || src[p] == '"')) {
+        int triple = p + 2 < len && src[p + 1] == src[p] &&
+                     src[p + 2] == src[p];
+        int closed = 0;
+        size_t end;
+
+        q = src[p];
+        if (triple) {
+          end = syntax_scan_triple(src, len, p, (char)q, &closed);
+          syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+          i = end;
+          if (!closed) {
+            state = q == '\'' ? SYN_ST_PY_TRIPLE_SINGLE
+                              : SYN_ST_PY_TRIPLE_DOUBLE;
+            break;
+          }
+        }
+        else {
+          end = syntax_scan_quoted(src, len, p, (char)q, 1, &closed);
+          syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+          i = end;
+        }
+        regex_ok = 0;
+        seen_nonspace = 1;
+        expect = EXPECT_NONE;
+        continue;
+      }
+    }
+    if (spec->triple_quotes && i + 2 < len &&
+        (src[i] == '\'' || src[i] == '"') &&
+        src[i + 1] == src[i] && src[i + 2] == src[i]) {
+      char q = src[i];
+      int closed = 0;
+      size_t end = syntax_scan_triple(src, len, i, q, &closed);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (!closed) {
+        state = q == '\'' ? SYN_ST_PY_TRIPLE_SINGLE
+                          : SYN_ST_PY_TRIPLE_DOUBLE;
+        break;
+      }
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (spec->backtick_raw && src[i] == '`') {
+      int closed = 0;
+      size_t end = syntax_scan_raw_quote(src, len, i, '`', &closed);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (!closed) {
+        state = SYN_ST_GO_RAW;
+        break;
+      }
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (spec->backtick_template && src[i] == '`') {
+      int closed = 0;
+      size_t end = syntax_scan_quoted(src, len, i, '`', 1, &closed);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (!closed) {
+        state = SYN_ST_JS_TEMPLATE;
+        break;
+      }
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (lang == SYN_LANG_SQL &&
+        (src[i] == '\'' || src[i] == '"')) {
+      size_t end = syntax_scan_sql_quoted(src, len, i, src[i]);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if ((spec->str_double && src[i] == '"') ||
+        (spec->str_single && src[i] == '\'')) {
+      char q = src[i];
+      int closed = 0;
+      int escapes = !(q == '\'' && lang == SYN_LANG_SHELL);
+      size_t end = syntax_scan_quoted(src, len, i, q, escapes, &closed);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_STRING);
+      i = end;
+      if (!closed && spec->shell_multiline) {
+        state = q == '\'' ? SYN_ST_SHELL_SINGLE : SYN_ST_SHELL_DOUBLE;
+        break;
+      }
+      if (!closed)
+        break;
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (isdigit((unsigned char)src[i]) ||
+        (src[i] == '.' && i + 1 < len &&
+         isdigit((unsigned char)src[i + 1]))) {
+      size_t end = syntax_scan_number(src, len, i);
+
+      syntax_span_add(&so, (int)i, (int)end, SYN_NUMBER);
+      i = end;
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (lang == SYN_LANG_MAKE && src[i] == '.') {
+      size_t start = i;
+      size_t j = i + 1;
+
+      while (j < len && syntax_is_ident_char((unsigned char)src[j]))
+        j++;
+      if (j > i + 1 &&
+          syntax_word_in(src + start, j - start, syntax_make_const,
+                         ARRAY_LEN(syntax_make_const))) {
+        syntax_span_add(&so, (int)start, (int)j, SYN_CONSTANT);
+        i = j;
+        regex_ok = 0;
+        seen_nonspace = 1;
+        expect = EXPECT_NONE;
+        continue;
+      }
+    }
+    if (lang == SYN_LANG_MAKE && src[i] == '$') {
+      size_t start = i;
+
+      i++;
+      if (i < len && (src[i] == '(' || src[i] == '{')) {
+        char open = src[i];
+        char close = open == '(' ? ')' : '}';
+        int depth = 1;
+
+        i++;
+        while (i < len && depth > 0) {
+          if (src[i] == open)
+            depth++;
+          else if (src[i] == close)
+            depth--;
+          i++;
+        }
+      }
+      else if (i < len && (isalnum((unsigned char)src[i]) ||
+                           strchr("_?@#$*!-", src[i]) != NULL)) {
+        while (i < len && (isalnum((unsigned char)src[i]) ||
+                           strchr("_?@#$*!-", src[i]) != NULL))
+          i++;
+      }
+      syntax_span_add(&so, (int)start, (int)i, SYN_FUNCTION);
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (lang == SYN_LANG_SHELL && src[i] == '$') {
+      size_t start = i;
+
+      i++;
+      if (i < len && src[i] == '{') {
+        i++;
+        while (i < len && src[i] != '}')
+          i++;
+        if (i < len)
+          i++;
+      }
+      else if (i < len && (isalnum((unsigned char)src[i]) ||
+                           strchr("_?@#$*!-", src[i]) != NULL)) {
+        while (i < len && (isalnum((unsigned char)src[i]) ||
+                           strchr("_?@#$*!-", src[i]) != NULL))
+          i++;
+      }
+      syntax_span_add(&so, (int)start, (int)i, SYN_FUNCTION);
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    if (syntax_is_ident_start((unsigned char)src[i])) {
+      size_t start = i;
+      size_t j;
+      int next_expect = EXPECT_NONE;
+      int cls;
+      int prev_dot = 0;
+      int next_call = 0;
+      size_t k;
+
+      i++;
+      while (i < len && syntax_is_ident_char((unsigned char)src[i]))
+        i++;
+      j = i;
+      cls = syntax_word_class(lang, src + start, i - start, &next_expect);
+      k = start;
+      while (k > 0) {
+        k--;
+        if (src[k] == ' ' || src[k] == '\t')
+          continue;
+        if (src[k] == '.')
+          prev_dot = 1;
+        break;
+      }
+      k = i;
+      while (k < len && (src[k] == ' ' || src[k] == '\t'))
+        k++;
+      if (k < len && src[k] == '(')
+        next_call = 1;
+      if (cls < 0) {
+        if (expect == EXPECT_FUNC)
+          cls = SYN_FUNCTION;
+        else if (expect == EXPECT_TYPE)
+          cls = SYN_TYPE;
+        else if (prev_dot || next_call)
+          cls = SYN_FUNCTION;
+        else if (isupper((unsigned char)src[start]) &&
+                 lang != SYN_LANG_SHELL && lang != SYN_LANG_JSON &&
+                 lang != SYN_LANG_SQL && lang != SYN_LANG_HTML &&
+                 lang != SYN_LANG_XML && lang != SYN_LANG_MAKE &&
+                 lang != SYN_LANG_CMAKE)
+          cls = SYN_TYPE;
+        else
+          cls = SYN_PLAIN;
+      }
+      if (cls != SYN_PLAIN)
+        syntax_span_add(&so, (int)start, (int)j, cls);
+      if (cls == SYN_KEYWORD)
+        regex_ok = syntax_kw_opens_regex(src + start, j - start) ? 1 : 0;
+      else
+        regex_ok = 0;
+      if (next_expect != EXPECT_NONE)
+        expect = next_expect;
+      else
+        expect = EXPECT_NONE;
+      seen_nonspace = 1;
+      continue;
+    }
+    if ((unsigned char)src[i] >= 0x80) {
+      size_t k = i + 1;
+
+      while (k < len && ((unsigned char)src[k] & 0xc0) == 0x80)
+        k++;
+      i = k;
+      regex_ok = 0;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+      continue;
+    }
+    {
+      unsigned char c = (unsigned char)src[i];
+
+      if (strchr("()[]{}.,;:+-*/%=!<>&|^~?@#\\", c) != NULL) {
+        int closes = c == ')' || c == ']' || c == '}';
+
+        syntax_span_add(&so, (int)i, (int)i + 1, SYN_OPERATOR);
+        regex_ok = closes ? 0 : 1;
+      }
+      else {
+        regex_ok = 0;
+      }
+      i++;
+      seen_nonspace = 1;
+      expect = EXPECT_NONE;
+    }
+  }
+  if (so.overflow) {
+    *out_n = 0;
+    *out_status = SYN_LINE_OVERFLOW;
+    *out_state = SYN_ST_NORMAL;
+    return;
+  }
+  *out_n = so.n;
+  *out_state = state;
+}
+
+
+static void syntax_doc_copy(char *dst, const char *src) {
+  snprintf(dst, HOST_SYNTAX_DOC_MAX, "%s", src ? src : "");
+}
+
+
+static SyntaxCacheEntry *syntax_cache_find(HostSyntax *st, const char *doc,
+                                           int lang, int line_no) {
+  int i;
+
+  for (i = 0; i < HOST_SYNTAX_CACHE_CAP; i++) {
+    SyntaxCacheEntry *e = &st->entries[i];
+
+    if (e->used && e->lang == (unsigned char)lang &&
+        e->line_no == line_no && strcmp(e->doc, doc) == 0)
+      return e;
+  }
+  return NULL;
+}
+
+
+static void syntax_cache_invalidate_from(HostSyntax *st, const char *doc,
+                                         int lang, int line_no) {
+  int i;
+
+  for (i = 0; i < HOST_SYNTAX_CACHE_CAP; i++) {
+    SyntaxCacheEntry *e = &st->entries[i];
+
+    if (e->used && e->lang == (unsigned char)lang &&
+        e->line_no >= line_no && strcmp(e->doc, doc) == 0)
+      e->used = 0;
+  }
+  for (i = 0; i < HOST_SYNTAX_CHECKPOINT_CAP; i++) {
+    SyntaxCheckpoint *cp = &st->checkpoints[i];
+
+    if (cp->used && cp->lang == (unsigned char)lang &&
+        cp->line_no >= line_no && strcmp(cp->doc, doc) == 0)
+      cp->used = 0;
+  }
+}
+
+
+static SyntaxCacheEntry *syntax_cache_alloc(HostSyntax *st) {
+  int i;
+  int best = -1;
+  unsigned long long best_used = ~0ULL;
+
+  for (i = 0; i < HOST_SYNTAX_CACHE_CAP; i++) {
+    if (!st->entries[i].used)
+      return &st->entries[i];
+    if (st->entries[i].last_used < best_used) {
+      best_used = st->entries[i].last_used;
+      best = i;
+    }
+  }
+  if (best < 0)
+    best = 0;
+  memset(&st->entries[best], 0, sizeof(st->entries[best]));
+  return &st->entries[best];
+}
+
+
+static void syntax_checkpoint_put(HostSyntax *st, const char *doc, int lang,
+                                  int line_no, unsigned int end_state) {
+  int i;
+  int free_idx = -1;
+
+  for (i = 0; i < HOST_SYNTAX_CHECKPOINT_CAP; i++) {
+    SyntaxCheckpoint *cp = &st->checkpoints[i];
+
+    if (cp->used && cp->lang == (unsigned char)lang &&
+        cp->line_no == line_no && strcmp(cp->doc, doc) == 0) {
+      cp->end_state = end_state;
+      return;
+    }
+    if (!cp->used && free_idx < 0)
+      free_idx = i;
+  }
+  if (free_idx < 0)
+    free_idx = (int)(st->clock % HOST_SYNTAX_CHECKPOINT_CAP);
+  {
+    SyntaxCheckpoint *cp = &st->checkpoints[free_idx];
+
+    cp->used = 1;
+    syntax_doc_copy(cp->doc, doc);
+    cp->lang = (unsigned char)lang;
+    cp->line_no = line_no;
+    cp->end_state = end_state;
+  }
+}
+
+
+static int syntax_checkpoint_get(HostSyntax *st, const char *doc, int lang,
+                                 int line_no, unsigned int *out_state) {
+  int i;
+
+  for (i = 0; i < HOST_SYNTAX_CHECKPOINT_CAP; i++) {
+    SyntaxCheckpoint *cp = &st->checkpoints[i];
+
+    if (cp->used && cp->lang == (unsigned char)lang &&
+        cp->line_no == line_no && strcmp(cp->doc, doc) == 0) {
+      *out_state = cp->end_state;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+
+static int syntax_precheck_line(Host *h, SyntaxLang lang, const char *src,
+                                size_t len) {
+  HostSyntax *st = &h->syntax;
+  int status;
+
+  st->pass_lines++;
+  if (st->pass_scan_ms > HOST_SYNTAX_SCAN_TIME_MS) {
+    syntax_pass_note_state(st, SYN_PASS_BUDGET);
+    return -1;
+  }
+  status = syntax_check_line(src, len);
+  if (status == SYN_LINE_BUDGET) {
+    syntax_pass_note_state(st, SYN_PASS_BUDGET);
+    return -1;
+  }
+  if (status == SYN_LINE_INVALID) {
+    syntax_pass_note_state(st, SYN_PASS_INVALID);
+    return -1;
+  }
+  st->pass_bytes += (long)len;
+  if (st->pass_bytes > HOST_SYNTAX_SCAN_BYTES_BUDGET) {
+    syntax_pass_note_state(st, SYN_PASS_BUDGET);
+    return -1;
+  }
+  (void)lang;
+  return 0;
+}
+
+
+void syntax_fetch_line(Host *h, const char *doc, SyntaxLang lang,
+                              int line_no, const char *src, size_t len,
+                              const SyntaxSpan **out_spans, int *out_n) {
+  HostSyntax *st = &h->syntax;
+  SyntaxCacheEntry *e;
+  unsigned int start_state = 0;
+  unsigned long long hash;
+
+  *out_spans = NULL;
+  *out_n = 0;
+  syntax_pass_note_lang(st, lang);
+  if (h->opt.no_syntax) {
+    st->pass_lines++;
+    syntax_pass_note_state(st, SYN_PASS_DISABLED);
+    return;
+  }
+  if (lang == SYN_LANG_PLAIN || lang < SYN_LANG_GO ||
+      lang > SYN_LANG_CSS) {
+    st->pass_lines++;
+    syntax_pass_note_state(st, SYN_PASS_UNSUPPORTED);
+    return;
+  }
+  if (syntax_precheck_line(h, lang, src, len) != 0)
+    return;
+  if (line_no > 0) {
+    SyntaxCacheEntry *prev = syntax_cache_find(st, doc, lang, line_no - 1);
+
+    if (prev)
+      start_state = prev->end_state;
+    else if (!syntax_checkpoint_get(st, doc, lang, line_no - 1,
+                                    &start_state))
+      start_state = SYN_ST_NORMAL;
+  }
+  hash = syntax_hash_bytes(src, len);
+  e = syntax_cache_find(st, doc, lang, line_no);
+  if (e) {
+    int dirty = e->content_hash != hash || e->content_len != len;
+
+    if (dirty) {
+      st->pass_dirty++;
+      st->total_dirty++;
+    }
+    if (dirty || e->start_state != start_state || e->extra_key != 0) {
+      syntax_cache_invalidate_from(st, doc, lang, line_no);
+      e = NULL;
+    }
+    else {
+      e->last_used = ++st->clock;
+      st->pass_hits++;
+      st->pass_spans += e->n_spans;
+      if (e->line_status == SYN_LINE_INVALID)
+        syntax_pass_note_state(st, SYN_PASS_INVALID);
+      else if (e->line_status == SYN_LINE_OVERFLOW)
+        syntax_pass_note_state(st, SYN_PASS_OVERFLOW);
+      *out_spans = e->spans;
+      *out_n = e->n_spans;
+      return;
+    }
+  }
+  st->pass_misses++;
+  st->pass_scanned++;
+  st->total_scans++;
+  {
+    SyntaxSpan spans[HOST_SYNTAX_MAX_SPANS];
+    int nspans = 0;
+    unsigned int end_state = 0;
+    int scan_status = SYN_LINE_OK;
+    double scan_t0 = now_ms();
+
+    syntax_scan_line(lang, src, len, start_state, spans,
+                     HOST_SYNTAX_MAX_SPANS, &nspans, &end_state,
+                     &scan_status);
+    st->pass_scan_ms += now_ms() - scan_t0;
+    if (scan_status != SYN_LINE_OK) {
+      syntax_pass_note_state(st, scan_status == SYN_LINE_OVERFLOW
+                                     ? SYN_PASS_OVERFLOW : SYN_PASS_INVALID);
+      nspans = 0;
+      end_state = SYN_ST_NORMAL;
+    }
+    e = syntax_cache_alloc(st);
+    syntax_doc_copy(e->doc, doc);
+    e->lang = (unsigned char)lang;
+    e->line_no = line_no;
+    e->start_state = start_state;
+    e->end_state = end_state;
+    e->content_hash = hash;
+    e->content_len = len;
+    e->extra_key = 0;
+    e->n_spans = nspans;
+    e->line_status = scan_status;
+    if (nspans > 0)
+      memcpy(e->spans, spans, (size_t)nspans * sizeof(SyntaxSpan));
+    e->last_used = ++st->clock;
+    e->used = 1;
+    if ((line_no + 1) % HOST_SYNTAX_CHECKPOINT_INTERVAL == 0)
+      syntax_checkpoint_put(st, doc, lang, line_no, end_state);
+    st->pass_spans += nspans;
+    *out_spans = e->spans;
+    *out_n = nspans;
+  }
+}
+
+
+const SyntaxSpan *host_markdown_fetch_syntax(Host *h, const char *doc,
+                                             SyntaxLang lang, int line_no,
+                                             const char *text, size_t len,
+                                             int *n_spans) {
+  const SyntaxSpan *spans = NULL;
+  int n = 0;
+
+  if (n_spans)
+    *n_spans = 0;
+  if (!h || !text)
+    return NULL;
+  syntax_fetch_line(h, doc, lang, line_no, text, len, &spans, &n);
+  if (n_spans)
+    *n_spans = n;
+  return spans;
+}
+
+static void syntax_fetch_code_line(Host *h, const char *doc, int line_no,
+                                   const char *src, size_t len,
+                                   const char *kind,
+                                   const SyntaxSpan **out_spans,
+                                   int *out_n) {
+  HostSyntax *st = &h->syntax;
+  SyntaxCacheEntry *e;
+  unsigned long long hash;
+  unsigned long long extra;
+  int cls = 0;
+  SyntaxSpan span;
+
+  *out_spans = NULL;
+  *out_n = 0;
+  if (h->opt.no_syntax) {
+    syntax_pass_note_lang(st, SYN_LANG_DIFF);
+    st->pass_lines++;
+    syntax_pass_note_state(st, SYN_PASS_DISABLED);
+    return;
+  }
+  {
+    int diff_kind = kind && strncmp(kind, "diff-", 5) == 0;
+
+    if (diff_kind || !kind) {
+      if (len >= 2 && src[0] == '@' && src[1] == '@')
+        cls = SYN_DIFF_HUNK;
+      else if (len >= 4 && memcmp(src, "diff", 4) == 0 &&
+               (len == 4 || src[4] == ' '))
+        cls = SYN_DIFF_HEADER;
+      else if (len >= 6 && memcmp(src, "index ", 6) == 0)
+        cls = SYN_DIFF_HEADER;
+      else if (len >= 4 && (memcmp(src, "--- ", 4) == 0 ||
+                            memcmp(src, "+++ ", 4) == 0))
+        cls = SYN_DIFF_HEADER;
+    }
+  }
+  if (cls == 0 && kind) {
+    if (strcmp(kind, "diff-add") == 0)
+      cls = SYN_DIFF_ADD;
+    else if (strcmp(kind, "diff-del") == 0 ||
+             strcmp(kind, "diff-delete") == 0 ||
+             strcmp(kind, "diff-replace") == 0 ||
+             strcmp(kind, "diff-repl") == 0)
+      cls = SYN_DIFF_DEL;
+    else if (strcmp(kind, "diff-header") == 0)
+      cls = SYN_DIFF_HEADER;
+    else if (strcmp(kind, "diff-hunk") == 0)
+      cls = SYN_DIFF_HUNK;
+    else if (strcmp(kind, "diff-context") == 0)
+      cls = SYN_CONTEXT;
+  }
+  if (cls == 0 && (!kind || strncmp(kind, "diff-", 5) == 0)) {
+    if (len >= 1 && src[0] == '+' &&
+        !(len >= 3 && memcmp(src, "+++", 3) == 0))
+      cls = SYN_DIFF_ADD;
+    else if (len >= 1 && src[0] == '-' &&
+             !(len >= 3 && memcmp(src, "---", 3) == 0))
+      cls = SYN_DIFF_DEL;
+    else if (len >= 1 && src[0] == ' ')
+      cls = SYN_CONTEXT;
+  }
+  if (cls == 0)
+    return;
+  syntax_pass_note_lang(st, SYN_LANG_DIFF);
+  if (syntax_precheck_line(h, SYN_LANG_DIFF, src, len) != 0)
+    return;
+  hash = syntax_hash_bytes(src, len);
+  extra = syntax_hash_bytes(kind ? kind : "", kind ? strlen(kind) : 0);
+  e = syntax_cache_find(st, doc, SYN_LANG_DIFF, line_no);
+  if (e && e->content_hash == hash && e->content_len == len &&
+      e->extra_key == extra && e->start_state == SYN_ST_NORMAL) {
+    e->last_used = ++st->clock;
+    st->pass_hits++;
+    st->pass_spans += e->n_spans;
+    if (e->line_status == SYN_LINE_INVALID)
+      syntax_pass_note_state(st, SYN_PASS_INVALID);
+    *out_spans = e->spans;
+    *out_n = e->n_spans;
+    return;
+  }
+  if (e) {
+    if (e->content_hash != hash || e->content_len != len) {
+      st->pass_dirty++;
+      st->total_dirty++;
+    }
+    syntax_cache_invalidate_from(st, doc, SYN_LANG_DIFF, line_no);
+  }
+  st->pass_misses++;
+  st->pass_scanned++;
+  st->total_scans++;
+  span.start = 0;
+  span.end = (int)len;
+  span.cls = (unsigned char)cls;
+  e = syntax_cache_alloc(st);
+  syntax_doc_copy(e->doc, doc);
+  e->lang = (unsigned char)SYN_LANG_DIFF;
+  e->line_no = line_no;
+  e->start_state = SYN_ST_NORMAL;
+  e->end_state = SYN_ST_NORMAL;
+  e->content_hash = hash;
+  e->content_len = len;
+  e->extra_key = extra;
+  e->n_spans = 1;
+  e->line_status = SYN_LINE_OK;
+  e->spans[0] = span;
+  e->last_used = ++st->clock;
+  e->used = 1;
+  st->pass_spans += 1;
+  *out_spans = e->spans;
+  *out_n = 1;
+}
+
+
+static int syntax_spans_have_color(const Host *h, const SyntaxSpan *spans,
+                                   int n_spans, int ts_classes) {
+  const HostPalette *pal = host_palette(h);
+  int i;
+
+  for (i = 0; i < n_spans; i++) {
+    int cls = spans[i].cls;
+    HostColor c;
+
+    if (ts_classes) {
+      if (cls <= TRICH_SYNTAX_CLASS_PLAIN || cls >= TRICH_SYNTAX_CLASS_COUNT)
+        continue;
+      c = host_ts_class_color(h, cls);
+    }
+    else {
+      if (cls <= SYN_PLAIN || cls >= SYN_CLASS_COUNT)
+        continue;
+      c = pal->syntax[cls];
+    }
+    if (c.r != pal->text_primary.r || c.g != pal->text_primary.g ||
+        c.b != pal->text_primary.b)
+      return 1;
+  }
+  return 0;
+}
+
+
+/* Deterministic display-cell slice of an expanded line (tabs/controls already
+ * spaces). Clusters are one nonzero-width base plus attached zero-width
+ * combining/format marks; a scroll start inside a wide glyph includes that
+ * glyph with a sub-cell pen offset instead of dropping or splitting it, and a
+ * combining mark is never left as an isolated slice start when its base is
+ * skipped. */
+static void expanded_cell_slice(const char *s, size_t len, int start_cells,
+                                int view_cells, size_t *out_skip,
+                                size_t *out_end, int *out_offset_cells) {
+  size_t pos = 0;
+  size_t skip = len;
+  size_t end = 0;
+  int col = 0;
+  int start_found = 0;
+  int offset = 0;
+  long limit;
+
+  if (start_cells < 0)
+    start_cells = 0;
+  if (view_cells < 1)
+    view_cells = 1;
+  limit = (long)start_cells + (long)view_cells;
+  while (pos < len) {
+    size_t cluster_start = pos;
+    int cluster_col = col;
+    int cluster_width = 0;
+    size_t cluster_end;
+
+    while (pos < len) {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(s, len, pos, &cp, &valid);
+      int w = host_cp_display_width(cp, valid);
+
+      if (step < 1)
+        step = 1;
+      if (w == 0) {
+        pos += step;
+        continue;
+      }
+      cluster_width = w;
+      pos += step;
+      while (pos < len) {
+        uint32_t cp2 = 0;
+        int v2 = 0;
+        size_t s2 = host_utf8_decode(s, len, pos, &cp2, &v2);
+
+        if (host_cp_display_width(cp2, v2) != 0)
+          break;
+        if (s2 < 1)
+          s2 = 1;
+        pos += s2;
+      }
+      break;
+    }
+    cluster_end = pos;
+    if (cluster_width == 0) {
+      if (cluster_col >= start_cells && cluster_col < limit) {
+        if (!start_found) {
+          skip = cluster_start;
+          offset = 0;
+          start_found = 1;
+        }
+        end = cluster_end;
+      }
+      continue;
+    }
+    if (cluster_col + cluster_width <= start_cells) {
+      col += cluster_width;
+      continue;
+    }
+    if (cluster_col >= limit)
+      break;
+    if (!start_found) {
+      skip = cluster_start;
+      offset = start_cells - cluster_col;
+      if (offset < 0)
+        offset = 0;
+      if (offset > cluster_width - 1)
+        offset = cluster_width - 1;
+      start_found = 1;
+    }
+    end = cluster_end;
+    col += cluster_width;
+  }
+  if (!start_found) {
+    skip = len;
+    end = len;
+    offset = 0;
+  }
+  else if (end < skip)
+    end = skip;
+  if (out_skip)
+    *out_skip = skip;
+  if (out_end)
+    *out_end = end;
+  if (out_offset_cells)
+    *out_offset_cells = offset;
+}
+
+
+void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
+                               size_t len, double pen_x, double baseline,
+                               int clip_x0, int clip_y0, int clip_x1,
+                               int clip_y1, int is_buffer,
+                               const SyntaxSpan *spans, int n_spans,
+                               int ts_classes, int scroll_cells) {
+  const HostPalette *pal = host_palette(h);
+  const HostExpansionEntry *entry;
+  const char *disp;
+  const int *map;
+  size_t dlen;
+  size_t skip;
+  size_t end;
+  int start_cells;
+  int view_cells;
+  int sub_cells = 0;
+  double draw_pen;
+
+  if (clip_x1 <= pen_x || h->cell_w <= 0.0)
+    return;
+  if (scroll_cells < 0)
+    scroll_cells = 0;
+  start_cells = scroll_cells;
+  view_cells = (int)ceil(((double)clip_x1 - pen_x) / h->cell_w) + 4;
+  if (view_cells < 1)
+    view_cells = 1;
+  entry = host_expand_get(h, src, len);
+  if (!entry)
+    return;
+  disp = entry->disp;
+  dlen = entry->dlen;
+  map = entry->map;
+  if (!spans || n_spans <= 0 ||
+      !syntax_spans_have_color(h, spans, n_spans, ts_classes)) {
+    expanded_cell_slice(disp, dlen, start_cells, view_cells, &skip, &end,
+                        &sub_cells);
+    draw_pen = pen_x - (double)sub_cells * h->cell_w;
+    if (end > skip)
+      draw_text_run(h, b, disp + skip, end - skip, draw_pen, baseline,
+                    clip_x0, clip_y0, clip_x1, clip_y1, pal->text_primary,
+                    is_buffer);
+    return;
+  }
+  if (!map)
+    return;
+  expanded_cell_slice(disp, dlen, start_cells, view_cells, &skip, &end,
+                      &sub_cells);
+  draw_pen = pen_x - (double)sub_cells * h->cell_w;
+  if (end > skip)
+    draw_text_run_ex(h, b, disp + skip, end - skip, draw_pen, baseline,
+                     clip_x0, clip_y0, clip_x1, clip_y1, pal->text_primary,
+                     is_buffer, spans, n_spans, map + skip, ts_classes);
+}
+
+
+/* ---------- M7-T18 async tree-sitter host integration ---------- */
+
+static int host_ts_lang_allowed(int lex_lang) {
+  return lex_lang == SYN_LANG_GO || lex_lang == SYN_LANG_JSON ||
+         lex_lang == SYN_LANG_C || lex_lang == SYN_LANG_JS ||
+         lex_lang == SYN_LANG_PYTHON || lex_lang == SYN_LANG_SQL ||
+         lex_lang == SYN_LANG_HTML || lex_lang == SYN_LANG_XML ||
+         lex_lang == SYN_LANG_MAKE || lex_lang == SYN_LANG_CMAKE ||
+         lex_lang == SYN_LANG_CSS;
+}
+
+
+static int host_ts_bridge_lang(int lex_lang) {
+  if (lex_lang == SYN_LANG_GO)
+    return TRICH_SYNTAX_LANG_GO;
+  if (lex_lang == SYN_LANG_JSON)
+    return TRICH_SYNTAX_LANG_JSON;
+  if (lex_lang == SYN_LANG_C)
+    return TRICH_SYNTAX_LANG_C;
+  if (lex_lang == SYN_LANG_JS)
+    return TRICH_SYNTAX_LANG_JS;
+  if (lex_lang == SYN_LANG_PYTHON)
+    return TRICH_SYNTAX_LANG_PY;
+  if (lex_lang == SYN_LANG_SQL)
+    return TRICH_SYNTAX_LANG_SQL;
+  if (lex_lang == SYN_LANG_HTML)
+    return TRICH_SYNTAX_LANG_HTML;
+  if (lex_lang == SYN_LANG_XML)
+    return TRICH_SYNTAX_LANG_XML;
+  if (lex_lang == SYN_LANG_MAKE)
+    return TRICH_SYNTAX_LANG_MAKE;
+  if (lex_lang == SYN_LANG_CMAKE)
+    return TRICH_SYNTAX_LANG_CMAKE;
+  if (lex_lang == SYN_LANG_CSS)
+    return TRICH_SYNTAX_LANG_CSS;
+  return TRICH_SYNTAX_LANG_PLAIN;
+}
+
+
+static const char *host_ts_lang_hint(int bridge_lang) {
+  if (bridge_lang == TRICH_SYNTAX_LANG_GO)
+    return "go";
+  if (bridge_lang == TRICH_SYNTAX_LANG_JSON)
+    return "json";
+  if (bridge_lang == TRICH_SYNTAX_LANG_C)
+    return "c";
+  if (bridge_lang == TRICH_SYNTAX_LANG_JS)
+    return "js";
+  if (bridge_lang == TRICH_SYNTAX_LANG_PY)
+    return "python";
+  if (bridge_lang == TRICH_SYNTAX_LANG_SQL)
+    return "sql";
+  if (bridge_lang == TRICH_SYNTAX_LANG_HTML)
+    return "html";
+  if (bridge_lang == TRICH_SYNTAX_LANG_XML)
+    return "xml";
+  if (bridge_lang == TRICH_SYNTAX_LANG_MAKE)
+    return "make";
+  if (bridge_lang == TRICH_SYNTAX_LANG_CMAKE)
+    return "cmake";
+  if (bridge_lang == TRICH_SYNTAX_LANG_CSS)
+    return "css";
+  return NULL;
+}
+
+
+HostTsSlot *host_ts_active_slot(Host *h) {
+  HostTs *ts = &h->ts;
+
+  if (ts->active_slot < 0 || ts->active_slot >= HOST_TS_SLOTS)
+    return NULL;
+  return &ts->slots[ts->active_slot];
+}
+
+
+static void host_ts_init(Host *h) {
+  HostTs *ts = &h->ts;
+
+  if (ts->enabled || ts->bridge_failed || h->opt.no_syntax ||
+      h->opt.lexical_syntax)
+    return;
+  trich_host_config_init(&ts->cfg);
+  ts->cfg.allow_go = 1;
+  ts->cfg.allow_json = 1;
+  ts->cfg.allow_c = 1;
+  ts->cfg.allow_js = 1;
+  ts->cfg.allow_py = 1;
+  ts->cfg.allow_sql = 1;
+  ts->cfg.allow_html = 1;
+  ts->cfg.allow_xml = 1;
+  ts->cfg.allow_make = 1;
+  ts->cfg.allow_cmake = 1;
+  ts->cfg.allow_css = 1;
+  if (h->opt.syntax_timeout_ms >= 0)
+    ts->cfg.timeout_ms = (double)h->opt.syntax_timeout_ms;
+  ts->enabled = 1;
+  if (ts->active_slot < 0)
+    ts->active_slot = -1;
+}
+
+
+static void host_ts_slot_cache_clear(HostTsSlot *slot) {
+  free(slot->cache_spans);
+  free(slot->cache_line_off);
+  slot->cache_spans = NULL;
+  slot->cache_line_off = NULL;
+  slot->cache_valid = 0;
+  slot->cache_span_count = 0;
+  slot->cache_doc_key[0] = '\0';
+  slot->cache_revision = 0;
+  slot->cache_start = 0;
+  slot->cache_end = 0;
+  slot->cache_full_doc = 0;
+  slot->cache_lang = 0;
+  slot->cache_root_has_error = 0;
+  slot->cache_cache_hit = 0;
+  slot->cache_async_installed = 0;
+  slot->cache_request_seq = 0;
+  slot->cache_reason[0] = '\0';
+  slot->cache_error[0] = '\0';
+  slot->cache_elapsed_ms = 0.0;
+  slot->cache_parse_ms = 0.0;
+  slot->cache_query_ms = 0.0;
+  slot->cache_normalize_ms = 0.0;
+}
+
+
+static void host_ts_slot_fallback_clear(HostTsSlot *slot) {
+  slot->fallback_valid = 0;
+  slot->fallback_doc_key[0] = '\0';
+  slot->fallback_revision = 0;
+  slot->fallback_start = 0;
+  slot->fallback_end = 0;
+  slot->fallback_full_doc = 0;
+  slot->fallback_lang = 0;
+  slot->fallback_reason[0] = '\0';
+  slot->fallback_error[0] = '\0';
+  slot->fallback_elapsed_ms = 0.0;
+}
+
+
+static void host_ts_slot_release(HostTsSlot *slot) {
+  if (!slot)
+    return;
+  if (slot->bridge)
+    trich_host_free(slot->bridge);
+  host_ts_slot_cache_clear(slot);
+  host_ts_slot_fallback_clear(slot);
+  memset(slot, 0, sizeof(*slot));
+}
+
+
+void host_ts_cleanup(Host *h) {
+  HostTs *ts = &h->ts;
+  int i;
+
+  for (i = 0; i < HOST_TS_SLOTS; i++)
+    host_ts_slot_release(&ts->slots[i]);
+  ts->enabled = 0;
+  ts->active_slot = -1;
+}
+
+
+static HostTsSlot *host_ts_slot_get(Host *h, const char *doc_key) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot = NULL;
+  char esc[160];
+  int i;
+  int idx = -1;
+  int old_active = ts->active_slot;
+
+  for (i = 0; i < HOST_TS_SLOTS; i++) {
+    if (ts->slots[i].used && strcmp(ts->slots[i].doc_key, doc_key) == 0) {
+      idx = i;
+      slot = &ts->slots[i];
+      break;
+    }
+  }
+  if (!slot) {
+    for (i = 0; i < HOST_TS_SLOTS; i++) {
+      if (!ts->slots[i].used) {
+        idx = i;
+        slot = &ts->slots[i];
+        break;
+      }
+    }
+  }
+  if (!slot) {
+    int victim = 0;
+
+    for (i = 1; i < HOST_TS_SLOTS; i++) {
+      if (ts->slots[i].last_used < ts->slots[victim].last_used)
+        victim = i;
+    }
+    idx = victim;
+    slot = &ts->slots[victim];
+    log_escape_text(slot->doc_key, esc, sizeof(esc));
+    printf("info host_syntax_slot event=evict slot=%d doc=%s slots=%d\n",
+           idx, esc, HOST_TS_SLOTS);
+    fflush(stdout);
+    ts->slot_evictions++;
+    host_ts_slot_release(slot);
+  }
+  if (!slot->used) {
+    slot->used = 1;
+    snprintf(slot->doc_key, sizeof(slot->doc_key), "%s", doc_key);
+    slot->cfg = ts->cfg;
+    slot->bridge = trich_host_new(&slot->cfg);
+    ts->slot_creates++;
+    if (!slot->bridge) {
+      slot->bridge_failed = 1;
+      ts->bridge_failed = 1;
+      printf("info host_syntax_engine engine=lexical parser=lexical "
+             "legacy_engine=fallback reason=bridge_init_failed\n");
+      fflush(stdout);
+    }
+    log_escape_text(doc_key, esc, sizeof(esc));
+    printf("info host_syntax_slot event=create slot=%d doc=%s slots=%d "
+           "bridge=%d\n", idx, esc, HOST_TS_SLOTS,
+           slot->bridge ? 1 : 0);
+    fflush(stdout);
+  }
+  ts->active_slot = idx;
+  slot->last_used = ++ts->slot_clock;
+  if (old_active != idx) {
+    log_escape_text(doc_key, esc, sizeof(esc));
+    printf("info host_syntax_slot event=active slot=%d doc=%s slots=%d\n",
+           idx, esc, HOST_TS_SLOTS);
+    fflush(stdout);
+  }
+  return slot;
+}
+
+
+int host_ts_key_same(const char *doc_key, uint64_t revision,
+                            uint32_t start, uint32_t end,
+                            const char *key2, uint64_t revision2,
+                            uint32_t start2, uint32_t end2) {
+  return doc_key && key2 && strcmp(doc_key, key2) == 0 &&
+         revision == revision2 && start == start2 && end == end2;
+}
+
+
+static int host_ts_store_fallback(HostTsSlot *slot,
+                                  const trich_host_result *r) {
+  host_ts_slot_fallback_clear(slot);
+  slot->fallback_valid = 1;
+  snprintf(slot->fallback_doc_key, sizeof(slot->fallback_doc_key), "%.*s",
+           TRICH_HOST_DOC_KEY_MAX - 1, r->doc_key);
+  slot->fallback_revision = r->content_revision;
+  slot->fallback_start = r->global_start_line;
+  slot->fallback_end = r->global_end_line;
+  slot->fallback_full_doc = r->full_doc;
+  slot->fallback_lang = r->language;
+  snprintf(slot->fallback_reason, sizeof(slot->fallback_reason), "%s",
+           r->reason[0] ? r->reason : "fallback");
+  snprintf(slot->fallback_error, sizeof(slot->fallback_error), "%s",
+           r->error);
+  slot->fallback_syntax_status = r->syntax_status;
+  slot->fallback_syntax_state = r->syntax_state;
+  slot->fallback_elapsed_ms = r->elapsed_ms;
+  return 0;
+}
+
+
+static int host_ts_install_ready(Host *h, HostTsSlot *slot,
+                                 const trich_host_result *r) {
+  uint32_t nlines;
+  uint32_t l;
+  size_t idx = 0;
+  size_t out_idx = 0;
+
+  (void)h;
+  host_ts_slot_cache_clear(slot);
+  nlines = r->global_end_line >= r->global_start_line
+               ? r->global_end_line - r->global_start_line : 0;
+  if (nlines > 0) {
+    slot->cache_line_off = calloc((size_t)nlines + 1, sizeof(uint32_t));
+    if (!slot->cache_line_off)
+      return -1;
+    if (r->span_count > 0) {
+      slot->cache_spans = calloc(r->span_count, sizeof(SyntaxSpan));
+      if (!slot->cache_spans) {
+        free(slot->cache_line_off);
+        slot->cache_line_off = NULL;
+        return -1;
+      }
+    }
+    for (l = 0; l < nlines; l++) {
+      uint32_t gline = r->global_start_line + l;
+
+      slot->cache_line_off[l] = (uint32_t)out_idx;
+      while (idx < r->span_count && r->spans[idx].line < gline)
+        idx++;
+      while (idx < r->span_count && r->spans[idx].line == gline) {
+        const trich_host_span *s = &r->spans[idx];
+
+        if (s->end_byte > s->start_byte) {
+          slot->cache_spans[out_idx].start = (int)s->start_byte;
+          slot->cache_spans[out_idx].end = (int)s->end_byte;
+          slot->cache_spans[out_idx].cls = s->cls;
+          out_idx++;
+        }
+        idx++;
+      }
+    }
+    slot->cache_span_count = out_idx;
+    slot->cache_line_off[nlines] = (uint32_t)out_idx;
+  }
+  else {
+    slot->cache_span_count = 0;
+  }
+  slot->cache_valid = 1;
+  snprintf(slot->cache_doc_key, sizeof(slot->cache_doc_key), "%.*s",
+           TRICH_HOST_DOC_KEY_MAX - 1, r->doc_key);
+  slot->cache_revision = r->content_revision;
+  slot->cache_start = r->global_start_line;
+  slot->cache_end = r->global_end_line;
+  slot->cache_full_doc = r->full_doc;
+  slot->cache_lang = r->language;
+  slot->cache_root_has_error = r->root_has_error;
+  slot->cache_cache_hit = r->cache_hit;
+  slot->cache_async_installed = 0;
+  slot->cache_request_seq = r->request_seq;
+  snprintf(slot->cache_reason, sizeof(slot->cache_reason), "%s",
+           r->reason[0] ? r->reason : "ok");
+  snprintf(slot->cache_error, sizeof(slot->cache_error), "%s", r->error);
+  slot->cache_elapsed_ms = r->elapsed_ms;
+  slot->cache_parse_ms = r->parse_ms;
+  slot->cache_query_ms = r->query_ms;
+  slot->cache_normalize_ms = r->normalize_ms;
+  return 0;
+}
+
+
+static void host_ts_log_request(Host *h, const char *doc_key, int lang,
+                                uint64_t revision, uint32_t start,
+                                uint32_t end, size_t lines, size_t bytes,
+                                int full_doc) {
+  char key[256];
+
+  snprintf(key, sizeof(key), "%s|%d|%llu|%u:%u|%zu|%zu|%d", doc_key, lang,
+           (unsigned long long)revision, start, end, lines, bytes, full_doc);
+  if (h->ts.have_last_req_key && strcmp(h->ts.last_req_key, key) == 0)
+    return;
+  snprintf(h->ts.last_req_key, sizeof(h->ts.last_req_key), "%s", key);
+  h->ts.have_last_req_key = 1;
+  {
+    char es[160];
+
+    log_escape_text(doc_key, es, sizeof(es));
+    printf("info host_syntax_req doc=%s engine=tree-sitter parser=tree-sitter "
+           "lang=%s revision=%llu window=%u:%u lines=%zu bytes=%zu "
+           "full_doc=%d\n",
+           es, host_ts_lang_hint(lang) ? host_ts_lang_hint(lang) : "plain",
+           (unsigned long long)revision, start, end, lines, bytes, full_doc);
+    fflush(stdout);
+  }
+}
+
+
+static void host_ts_set_want_from_result(Host *h, HostTsSlot *slot,
+                                         const char *doc_key, int lang,
+                                         int lex_lang, uint64_t revision,
+                                         uint32_t start, uint32_t end,
+                                         int full_doc) {
+  HostTs *ts = &h->ts;
+
+  (void)h;
+  snprintf(slot->want_doc_key, sizeof(slot->want_doc_key), "%.*s",
+           TRICH_HOST_DOC_KEY_MAX - 1, doc_key);
+  slot->want_revision = revision;
+  slot->want_start = start;
+  slot->want_end = end;
+  slot->want_full_doc = full_doc;
+  slot->want_lang = lang;
+  slot->want_lex_lang = lex_lang;
+  slot->want_valid = 1;
+  ts->pass_want_valid = 1;
+}
+
+
+static void host_ts_pass_ready_meta(Host *h) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot = host_ts_active_slot(h);
+
+  ts->pass_ready = 1;
+  ts->pass_pending = 0;
+  ts->pass_fallback = 0;
+  ts->pass_engine = "tree-sitter";
+  ts->pass_status = "ready";
+  if (!slot)
+    return;
+  snprintf(ts->pass_reason, sizeof(ts->pass_reason), "%s",
+           slot->cache_reason[0] ? slot->cache_reason : "ok");
+  ts->pass_revision = slot->cache_revision;
+  ts->pass_start = slot->cache_start;
+  ts->pass_end = slot->cache_end;
+  ts->pass_full_doc = slot->cache_full_doc;
+  ts->pass_lang = slot->cache_lang;
+  ts->pass_ms = slot->cache_elapsed_ms;
+  ts->pass_parse_ms = slot->cache_parse_ms;
+}
+
+
+static void host_ts_pass_fallback_meta(Host *h, const char *reason) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot = host_ts_active_slot(h);
+
+  ts->pass_ready = 0;
+  ts->pass_pending = 0;
+  ts->pass_fallback = 1;
+  ts->pass_engine = "lexical";
+  ts->pass_status = "fallback";
+  snprintf(ts->pass_reason, sizeof(ts->pass_reason), "%s",
+           reason && reason[0] ? reason : "fallback");
+  if (!slot)
+    return;
+  ts->pass_revision = slot->want_revision;
+  ts->pass_start = slot->want_start;
+  ts->pass_end = slot->want_end;
+  ts->pass_full_doc = slot->want_full_doc;
+  ts->pass_lang = slot->want_lang;
+  ts->pass_ms = 0.0;
+  ts->pass_parse_ms = 0.0;
+}
+
+
+static void host_ts_pass_pending_meta(Host *h) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot = host_ts_active_slot(h);
+
+  ts->pass_ready = 0;
+  ts->pass_pending = 1;
+  ts->pass_fallback = 0;
+  ts->pass_engine = "tree-sitter";
+  ts->pass_status = "pending";
+  snprintf(ts->pass_reason, sizeof(ts->pass_reason), "pending");
+  if (!slot)
+    return;
+  ts->pass_revision = slot->want_revision;
+  ts->pass_start = slot->want_start;
+  ts->pass_end = slot->want_end;
+  ts->pass_full_doc = slot->want_full_doc;
+  ts->pass_lang = slot->want_lang;
+  ts->pass_ms = 0.0;
+  ts->pass_parse_ms = 0.0;
+}
+
+
+static void host_ts_cancel_fake_result(const HostTsSlot *slot,
+                                       trich_host_result *fake,
+                                       const char *doc_key,
+                                       uint64_t revision, uint32_t start,
+                                       uint32_t end, int full_doc, int lang) {
+  trich_host_result_init(fake);
+  snprintf(fake->doc_key, sizeof(fake->doc_key), "%s", doc_key);
+  fake->content_revision = revision;
+  fake->global_start_line = start;
+  fake->global_end_line = end;
+  fake->full_doc = full_doc;
+  fake->language = lang;
+  fake->syntax_status = TRICH_SYNTAX_STATUS_CANCELLED;
+  fake->syntax_state = TRICH_SYNTAX_STATE_DEGRADED;
+  fake->syntax_reason = TRICH_SYNTAX_REASON_CANCELLED;
+  snprintf(fake->reason, sizeof(fake->reason), "cancelled");
+  snprintf(fake->error, sizeof(fake->error), "cancelled");
+  (void)slot;
+}
+
+
+static void host_ts_handle_take(Host *h, HostTsSlot *slot,
+                                trich_host_poll_status st,
+                                trich_host_result *r, int from_async) {
+  HostTs *ts = &h->ts;
+
+  if (st == TRICH_HOST_POLL_READY) {
+    if (slot->req_cancelled) {
+      trich_host_result fake;
+
+      host_ts_cancel_fake_result(slot, &fake, r->doc_key,
+                                 r->content_revision, r->global_start_line,
+                                 r->global_end_line, r->full_doc,
+                                 r->language);
+      host_ts_store_fallback(slot, &fake);
+      slot->req_pending = 0;
+      host_ts_pass_fallback_meta(h, "cancelled");
+    }
+    else if (host_ts_install_ready(h, slot, r) == 0) {
+      slot->req_pending = 0;
+      host_ts_slot_fallback_clear(slot);
+      if (from_async) {
+        slot->cache_async_installed = 1;
+      }
+      else {
+        ts->pass_cache_miss = 1;
+        host_ts_pass_ready_meta(h);
+        ts->pass_dirty = ts->pass_replaced_dirty ? 1 : 0;
+      }
+    }
+    else {
+      host_ts_store_fallback(slot, r);
+      slot->req_pending = 0;
+      host_ts_pass_fallback_meta(h, "install_failed");
+    }
+  }
+  else if (st == TRICH_HOST_POLL_FALLBACK) {
+    if (slot->req_cancelled) {
+      snprintf(r->reason, sizeof(r->reason), "%s", "cancelled");
+      snprintf(r->error, sizeof(r->error), "%s", "cancelled");
+      r->syntax_status = TRICH_SYNTAX_STATUS_CANCELLED;
+      r->syntax_state = TRICH_SYNTAX_STATE_DEGRADED;
+      r->syntax_reason = TRICH_SYNTAX_REASON_CANCELLED;
+    }
+    host_ts_store_fallback(slot, r);
+    slot->req_pending = 0;
+    host_ts_pass_fallback_meta(h, slot->fallback_reason);
+    ts->pass_ms = r->elapsed_ms;
+    ts->pass_parse_ms = r->parse_ms;
+  }
+  else if (st == TRICH_HOST_POLL_PENDING) {
+    slot->req_pending = 1;
+    host_ts_pass_pending_meta(h);
+  }
+  else if (st == TRICH_HOST_POLL_STALE) {
+    slot->req_pending = 0;
+    host_ts_pass_fallback_meta(h, "stale");
+  }
+  else if (st == TRICH_HOST_POLL_ERROR) {
+    slot->req_pending = 0;
+    host_ts_pass_fallback_meta(h, r->reason[0] ? r->reason : "error");
+  }
+  else {
+    slot->req_pending = 0;
+    host_ts_pass_fallback_meta(h, "none");
+  }
+}
+
+
+static const ServicePane *host_ts_pane_for_entry(const ServiceView *v,
+                                                 const ServiceViewEntry *ae) {
+  int i;
+
+  if (!v || !ae)
+    return NULL;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (p->view && ae->id && strcmp(p->view, ae->id) == 0)
+      return p;
+  }
+  return service_active_pane(v);
+}
+
+
+/* Make partial windows can start/end inside a target recipe, a continued
+ * logical line, or a conditional block.  Parsing just the visible fragment
+ * then makes tree-sitter emit broad ERROR nodes over ordinary lines (the
+ * owner's Makefile scrolling red-block bug).  Wrap window fragments in a
+ * bounded synthetic Make frame: balance enclosing conditionals with synthetic
+ * ifeq/endif lines (only when the fragment continues an enclosing document),
+ * add a synthetic target or assignment continuation when the first line needs
+ * one, close a trailing backslash continuation, and terminate the final line
+ * with a synthetic comment when the window is not at EOF.  Synthetic lines are
+ * mapped outside the visible range (global_start_line shifts left by the
+ * prelude) so every real line keeps its exact global index and spans on
+ * synthetic lines are never rendered. */
+static int host_ts_make_kw(const char *s, size_t len, char *kw, size_t kwsz) {
+  size_t i = 0;
+  size_t j = 0;
+
+  while (i < len && (s[i] == ' ' || s[i] == '\t'))
+    i++;
+  if (i >= len || s[i] == '\t')
+    return 0;
+  while (i < len && s[i] != ' ' && s[i] != '\t' && s[i] != '(' &&
+         s[i] != ':' && s[i] != '=' && s[i] != '\\' && s[i] != '\r') {
+    if (j + 1 < kwsz)
+      kw[j++] = s[i];
+    i++;
+  }
+  kw[j] = '\0';
+  return (int)j;
+}
+
+static int host_ts_make_open_kw(const char *kw) {
+  return strcmp(kw, "ifeq") == 0 || strcmp(kw, "ifneq") == 0 ||
+         strcmp(kw, "ifdef") == 0 || strcmp(kw, "ifndef") == 0;
+}
+
+static int host_ts_make_else_kw(const char *kw) {
+  return strcmp(kw, "else") == 0;
+}
+
+static int host_ts_make_endif_kw(const char *kw) {
+  return strcmp(kw, "endif") == 0;
+}
+
+static int host_ts_make_directive_kw(const char *kw) {
+  static const char *const kws[] = {
+    "ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include",
+    "sinclude", "-include", "define", "endef", "export", "unexport",
+    "override", "vpath", "undefine", "private", NULL
+  };
+  int i;
+
+  for (i = 0; kws[i]; i++)
+    if (strcmp(kw, kws[i]) == 0)
+      return 1;
+  return 0;
+}
+
+static int host_ts_make_trailing_backslash(const trich_host_line *l) {
+  size_t n = l ? l->len : 0;
+  int count = 0;
+
+  while (n > 0 && l->data[n - 1] == '\r')
+    n--;
+  while (n > 0 && l->data[n - 1] == '\\') {
+    count++;
+    n--;
+  }
+  return (count & 1) != 0;
+}
+
+static int host_ts_make_scan(const trich_host_line *lines, size_t count,
+                            int *out_need_opens, int *out_balance) {
+  int need_opens = 0;
+  int balance = 0;
+  int def_depth = 0;
+  size_t i;
+
+  for (i = 0; i < count; i++) {
+    const trich_host_line *l = &lines[i];
+    char kw[64];
+
+    if (!l->data || l->len == 0 || l->data[0] == '\t')
+      continue;
+    if (!host_ts_make_kw(l->data, l->len, kw, sizeof(kw)))
+      continue;
+    if (strcmp(kw, "define") == 0) {
+      def_depth++;
+      continue;
+    }
+    if (strcmp(kw, "endef") == 0) {
+      if (def_depth > 0)
+        def_depth--;
+      continue;
+    }
+    if (def_depth > 0)
+      continue;
+    if (host_ts_make_open_kw(kw))
+      balance++;
+    else if (host_ts_make_endif_kw(kw)) {
+      if (balance <= 0)
+        need_opens++;
+      else
+        balance--;
+    }
+    else if (host_ts_make_else_kw(kw) && balance <= 0) {
+      need_opens++;
+      balance = 1;
+    }
+  }
+  *out_need_opens = need_opens;
+  *out_balance = balance;
+  return 0;
+}
+
+static int host_ts_make_frame(trich_host_line **io_lines, size_t *io_count,
+                              uint32_t *io_start, uint32_t *io_end,
+                              int total_doc_lines, int have_total) {
+  static const char k_open[] = "ifeq (1,1)";
+  static const char k_target[] = "__trich_window_context__:";
+  static const char k_assign[] = "__trich_window_context__ = \\";
+  static const char k_cont[] = "\t__trich_window_context__";
+  static const char k_endif[] = "endif";
+  static const char k_sentinel[] = "# __trich_window_context__";
+  trich_host_line *old_lines = *io_lines;
+  size_t old_count = *io_count;
+  uint32_t start = *io_start;
+  uint32_t end = *io_end;
+  int at_doc_end = have_total && total_doc_lines > 0 &&
+                   end >= (uint32_t)total_doc_lines;
+  int need_opens = 0;
+  int balance = 0;
+  int opens = 0;
+  int leading_kind = 0; /* 1 = target for tab recipe, 2 = '=' continuation */
+  int post_cont = 0;
+  int post_endifs = 0;
+  int post_sentinel = 0;
+  size_t pre_count;
+  size_t post_count;
+  size_t total;
+  size_t out = 0;
+  trich_host_line *framed;
+  size_t i;
+
+  if (start == 0 && at_doc_end)
+    return 0;
+  host_ts_make_scan(old_lines, old_count, &need_opens, &balance);
+  if (start > 0 && old_count > 0 && old_lines[0].data &&
+      old_lines[0].len > 0) {
+    const trich_host_line *first = &old_lines[0];
+    char kw[64];
+
+    if (first->data[0] == '\t')
+      leading_kind = 1;
+    else if (first->data[0] == ' ') {
+      size_t p = 0;
+
+      while (p < first->len && first->data[p] == ' ')
+        p++;
+      if (p < first->len && first->data[p] != '#') {
+        if (host_ts_make_kw(first->data, first->len, kw, sizeof(kw)) &&
+            !host_ts_make_directive_kw(kw))
+          leading_kind = 2;
+      }
+    }
+  }
+  opens = need_opens;
+  {
+    uint32_t avail = start;
+
+    if (leading_kind) {
+      if (avail > 0)
+        avail--;
+      else
+        leading_kind = 0;
+    }
+    if ((uint32_t)opens > avail)
+      opens = (int)avail;
+  }
+  /* Recompute remaining open conditionals with the clamped synthetic opens. */
+  {
+    int b = opens;
+    int def_depth = 0;
+
+    for (i = 0; i < old_count; i++) {
+      const trich_host_line *l = &old_lines[i];
+      char kw[64];
+
+      if (!l->data || l->len == 0 || l->data[0] == '\t')
+        continue;
+      if (!host_ts_make_kw(l->data, l->len, kw, sizeof(kw)))
+        continue;
+      if (strcmp(kw, "define") == 0) {
+        def_depth++;
+        continue;
+      }
+      if (strcmp(kw, "endef") == 0) {
+        if (def_depth > 0)
+          def_depth--;
+        continue;
+      }
+      if (def_depth > 0)
+        continue;
+      if (host_ts_make_open_kw(kw))
+        b++;
+      else if (host_ts_make_endif_kw(kw)) {
+        if (b > 0)
+          b--;
+      }
+    }
+    balance = b;
+  }
+  if (!at_doc_end) {
+    if (old_count > 0 && old_lines[old_count - 1].data &&
+        host_ts_make_trailing_backslash(&old_lines[old_count - 1]))
+      post_cont = 1;
+    if (balance > 0)
+      post_endifs = balance;
+    if (!post_cont && post_endifs == 0)
+      post_sentinel = 1;
+  }
+  pre_count = (size_t)opens + (leading_kind ? 1u : 0u);
+  post_count = (size_t)post_cont + (size_t)post_endifs +
+               (size_t)post_sentinel;
+  if (pre_count == 0 && post_count == 0)
+    return 0;
+  if (pre_count > (size_t)start)
+    return 0;
+  total = pre_count + old_count + post_count;
+  framed = calloc(total, sizeof(trich_host_line));
+  if (!framed)
+    return -1;
+  for (i = 0; i < (size_t)opens; i++) {
+    framed[out].data = k_open;
+    framed[out].len = sizeof(k_open) - 1;
+    out++;
+  }
+  if (leading_kind == 1) {
+    framed[out].data = k_target;
+    framed[out].len = sizeof(k_target) - 1;
+    out++;
+  }
+  else if (leading_kind == 2) {
+    framed[out].data = k_assign;
+    framed[out].len = sizeof(k_assign) - 1;
+    out++;
+  }
+  for (i = 0; i < old_count; i++)
+    framed[out++] = old_lines[i];
+  if (post_cont) {
+    framed[out].data = k_cont;
+    framed[out].len = sizeof(k_cont) - 1;
+    out++;
+  }
+  for (i = 0; i < (size_t)post_endifs; i++) {
+    framed[out].data = k_endif;
+    framed[out].len = sizeof(k_endif) - 1;
+    out++;
+  }
+  if (post_sentinel) {
+    framed[out].data = k_sentinel;
+    framed[out].len = sizeof(k_sentinel) - 1;
+    out++;
+  }
+  free(old_lines);
+  *io_lines = framed;
+  *io_count = out;
+  *io_start = start - (uint32_t)pre_count;
+  *io_end = *io_start + (uint32_t)out;
+  return 0;
+}
+
+
+static void host_ts_prepare(Host *h) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot = NULL;
+  char doc_key[TRICH_HOST_DOC_KEY_MAX];
+  const char *name = NULL;
+  const char *title = NULL;
+  int lex_lang = SYN_LANG_PLAIN;
+  int lang = TRICH_SYNTAX_LANG_PLAIN;
+  uint64_t revision = 0;
+  uint32_t start = 0;
+  uint32_t end = 0;
+  int full_doc = 0;
+  const trich_host_line *req_lines = NULL;
+  size_t req_line_count = 0;
+  const char *req_text = NULL;
+  size_t req_text_len = 0;
+  trich_host_line *owned_lines = NULL;
+  size_t bytes = 0;
+  int total_doc_lines = 0;
+  int have_total_doc = 0;
+  int cache_match;
+  int req_match;
+
+  ts->pass_ready = 0;
+  ts->pass_pending = 0;
+  ts->pass_fallback = 0;
+  ts->pass_rejected = 0;
+  ts->pass_used = 0;
+  ts->pass_rendered_spans = 0;
+  ts->pass_lines = 0;
+  ts->pass_replaced_dirty = 0;
+  ts->pass_cache_hit = 0;
+  ts->pass_cache_miss = 0;
+  ts->pass_dirty = 0;
+  ts->pass_engine = "none";
+  ts->pass_status = "none";
+  ts->pass_reason[0] = '\0';
+  ts->pass_doc_key[0] = '\0';
+  ts->pass_revision = 0;
+  ts->pass_start = 0;
+  ts->pass_end = 0;
+  ts->pass_full_doc = 0;
+  ts->pass_lang = TRICH_SYNTAX_LANG_PLAIN;
+  ts->pass_lex_lang = SYN_LANG_PLAIN;
+  ts->pass_ms = 0.0;
+  ts->pass_parse_ms = 0.0;
+  ts->pass_want_valid = 0;
+  doc_key[0] = '\0';
+
+  if (h->opt.no_syntax || h->opt.lexical_syntax)
+    return;
+  if (!ts->enabled && !ts->bridge_failed)
+    host_ts_init(h);
+  if (!ts->enabled)
+    return;
+
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = service_active_entry(v);
+    size_t total = 0;
+    size_t i;
+
+    if (!ae)
+      return;
+    if (ae->surface && strcmp(ae->surface, "dir") == 0)
+      return;
+    if (ae->kind && strcmp(ae->kind, "external-stream") == 0)
+      return;
+    name = (ae->buffer_name && ae->buffer_name[0]) ? ae->buffer_name
+                                                    : "";
+    title = ae->title ? ae->title : "";
+    lex_lang = syntax_detect_language(name, title);
+    lang = host_ts_bridge_lang(lex_lang);
+    if (!host_ts_lang_allowed(lex_lang))
+      return;
+    if (ae->id && ae->id[0])
+      snprintf(doc_key, sizeof(doc_key), "view:%.*s", 110, ae->id);
+    else
+      snprintf(doc_key, sizeof(doc_key), "src:%.*s", 110,
+               name[0] ? name : title);
+    if (h->windowed_on && ae->has_window) {
+      int count = ae->n_lines;
+
+      if (count <= 0 || !ae->lines)
+        return;
+      start = ae->window_start_line > 0 ? (uint32_t)ae->window_start_line : 0;
+      total_doc_lines = service_entry_line_count(ae);
+      have_total_doc = 1;
+      owned_lines = calloc((size_t)count, sizeof(trich_host_line));
+      if (!owned_lines)
+        return;
+      for (i = 0; i < (size_t)count; i++) {
+        const char *line = ae->lines[i] ? ae->lines[i] : "";
+
+        owned_lines[i].data = line;
+        owned_lines[i].len = strlen(line);
+      }
+      req_lines = owned_lines;
+      req_line_count = (size_t)count;
+      end = start + (uint32_t)count;
+      full_doc = 0;
+    }
+    else if (ae->lines && ae->n_lines > 0) {
+      int n = ae->n_lines;
+
+      for (i = 0; i < (size_t)n; i++)
+        total += strlen(ae->lines[i] ? ae->lines[i] : "") +
+                 (i + 1 < (size_t)n ? 1 : 0);
+      if (total <= (size_t)ts->cfg.small_doc_max_bytes) {
+        owned_lines = calloc((size_t)n, sizeof(trich_host_line));
+        if (!owned_lines)
+          return;
+        for (i = 0; i < (size_t)n; i++) {
+          const char *line = ae->lines[i] ? ae->lines[i] : "";
+
+          owned_lines[i].data = line;
+          owned_lines[i].len = strlen(line);
+        }
+        req_lines = owned_lines;
+        req_line_count = (size_t)n;
+        start = 0;
+        end = (uint32_t)n;
+        full_doc = 1;
+      }
+      else {
+        const ServicePane *p = host_ts_pane_for_entry(v, ae);
+        int rows = 1;
+        int first = 0;
+        int count;
+        int total_lines = service_entry_line_count(ae);
+
+        total_doc_lines = total_lines;
+        have_total_doc = 1;
+        if (p) {
+          int has_tabs = 0;
+
+          rows = p->viewport_rows > 0 ? p->viewport_rows
+                                      : p->rows - (has_tabs ? 1 : 0);
+          first = p->first_line;
+        }
+        if (rows < 1)
+          rows = 1;
+        if (first < 0)
+          first = 0;
+        if (total_lines > 0 && first >= total_lines)
+          first = total_lines > 0 ? total_lines - 1 : 0;
+        count = rows;
+        if (total_lines > 0 && first + count > total_lines)
+          count = total_lines - first;
+        if (count < 1)
+          return;
+        owned_lines = calloc((size_t)count, sizeof(trich_host_line));
+        if (!owned_lines)
+          return;
+        for (i = 0; i < (size_t)count; i++) {
+          const char *line = service_entry_line_at(ae, first + (int)i);
+
+          if (!line)
+            line = "";
+          owned_lines[i].data = line;
+          owned_lines[i].len = strlen(line);
+        }
+        req_lines = owned_lines;
+        req_line_count = (size_t)count;
+        start = (uint32_t)first;
+        end = start + (uint32_t)count;
+        full_doc = 0;
+      }
+    }
+    else
+      return;
+    if (doc_key[0])
+      snprintf(ts->pass_doc_key, sizeof(ts->pass_doc_key), "%s", doc_key);
+    slot = doc_key[0] ? host_ts_slot_get(h, doc_key) : NULL;
+    if (!slot) {
+      free(owned_lines);
+      return;
+    }
+    if (req_lines && req_line_count > 0) {
+      unsigned long long hash = 1469598103934665603ULL;
+      uint64_t svc_rev = (uint64_t)service_entry_content_revision(ae);
+      size_t k;
+      int doc_changed = strcmp(slot->core_doc, doc_key) != 0;
+
+      for (i = 0; i < req_line_count; i++) {
+        for (k = 0; k < req_lines[i].len; k++) {
+          hash ^= (unsigned char)req_lines[i].data[k];
+          hash *= 1099511628211ULL;
+        }
+        if (i + 1 < req_line_count) {
+          hash ^= (unsigned char)'\n';
+          hash *= 1099511628211ULL;
+        }
+      }
+      if (!slot->core_hash_valid || doc_changed || slot->core_hash != hash ||
+          slot->local_source_rev != svc_rev) {
+        if (doc_changed || !slot->core_hash_valid) {
+          slot->core_rev = svc_rev > 0 ? svc_rev : 1;
+        }
+        else if (svc_rev > slot->core_rev)
+          slot->core_rev = svc_rev;
+        else
+          slot->core_rev++;
+        if (slot->core_rev == 0)
+          slot->core_rev = 1;
+        snprintf(slot->core_doc, sizeof(slot->core_doc), "%s", doc_key);
+        slot->core_hash = hash;
+        slot->local_source_rev = svc_rev;
+        slot->core_hash_valid = 1;
+      }
+      revision = slot->core_rev;
+    }
+    else {
+      free(owned_lines);
+      return;
+    }
+  }
+  else {
+    const char *text;
+    size_t len;
+    unsigned long long hash;
+
+    if (!h->core || slice_current_index(h->core) < 0)
+      return;
+    name = slice_current_name(h->core);
+    lex_lang = syntax_detect_language(name, NULL);
+    lang = host_ts_bridge_lang(lex_lang);
+    if (!host_ts_lang_allowed(lex_lang))
+      return;
+    snprintf(doc_key, sizeof(doc_key), "core:%.*s", 110,
+             name ? name : "");
+    snprintf(ts->pass_doc_key, sizeof(ts->pass_doc_key), "%s", doc_key);
+    slot = host_ts_slot_get(h, doc_key);
+    if (!slot)
+      return;
+    text = slice_current_text(h->core);
+    len = text ? strlen(text) : 0;
+    hash = syntax_hash_bytes(text ? text : "", len);
+    if (!slot->core_hash_valid || strcmp(slot->core_doc, doc_key) != 0 ||
+        slot->core_hash != hash) {
+      snprintf(slot->core_doc, sizeof(slot->core_doc), "%s", doc_key);
+      slot->core_hash = hash;
+      slot->core_hash_valid = 1;
+      slot->core_rev++;
+      if (slot->core_rev == 0)
+        slot->core_rev = 1;
+    }
+    revision = slot->core_rev;
+    if (len <= (size_t)ts->cfg.small_doc_max_bytes) {
+      uint32_t nlines = 0;
+      size_t p;
+
+      for (p = 0; p < len; p++)
+        if (text[p] == '\n')
+          nlines++;
+      if (len > 0)
+        nlines++;
+      req_text = text;
+      req_text_len = len;
+      start = 0;
+      end = nlines;
+      full_doc = 1;
+    }
+    else {
+      int total_lines = 0;
+      size_t p;
+      int count;
+      int first = h->scroll_top < 0 ? 0 : h->scroll_top;
+      size_t i;
+      size_t pos = 0;
+      int line_no = 0;
+
+      for (p = 0; p < len; p++)
+        if (text[p] == '\n')
+          total_lines++;
+      total_lines++;
+      total_doc_lines = total_lines;
+      have_total_doc = 1;
+      if (first >= total_lines)
+        first = total_lines > 0 ? total_lines - 1 : 0;
+      count = h->vis_rows > 0 ? h->vis_rows : 1;
+      if (first + count > total_lines)
+        count = total_lines - first;
+      if (count < 1)
+        return;
+      owned_lines = calloc((size_t)count, sizeof(trich_host_line));
+      if (!owned_lines)
+        return;
+      pos = 0;
+      line_no = 0;
+      while (line_no < first && pos < len) {
+        if (text[pos] == '\n')
+          line_no++;
+        pos++;
+      }
+      for (i = 0; i < (size_t)count; i++) {
+        size_t line_start = pos;
+        size_t line_end;
+
+        while (pos < len && text[pos] != '\n')
+          pos++;
+        line_end = pos;
+        owned_lines[i].data = text + line_start;
+        owned_lines[i].len = line_end - line_start;
+        if (pos < len && text[pos] == '\n')
+          pos++;
+      }
+      req_lines = owned_lines;
+      req_line_count = (size_t)count;
+      start = (uint32_t)first;
+      end = start + (uint32_t)count;
+      full_doc = 0;
+    }
+  }
+
+  if (!doc_key[0] || !slot) {
+    free(owned_lines);
+    return;
+  }
+  if (lex_lang == SYN_LANG_MAKE && full_doc == 0 && req_lines &&
+      req_line_count > 0) {
+    if (host_ts_make_frame(&owned_lines, &req_line_count, &start, &end,
+                           total_doc_lines, have_total_doc) != 0) {
+      free(owned_lines);
+      return;
+    }
+    req_lines = owned_lines;
+  }
+  host_ts_set_want_from_result(h, slot, doc_key, lang, lex_lang, revision,
+                               start, end, full_doc);
+  if (!slot->bridge) {
+    host_ts_pass_fallback_meta(h, "bridge_init_failed");
+    ts->pass_lex_lang = lex_lang;
+    free(owned_lines);
+    return;
+  }
+
+  cache_match = slot->cache_valid &&
+                host_ts_key_same(slot->cache_doc_key, slot->cache_revision,
+                                 slot->cache_start, slot->cache_end, doc_key,
+                                 revision, start, end) &&
+                slot->cache_full_doc == full_doc &&
+                slot->cache_lang == lang;
+  if (cache_match) {
+    host_ts_pass_ready_meta(h);
+    ts->pass_lex_lang = lex_lang;
+    if (slot->cache_async_installed) {
+      ts->pass_cache_miss = 1;
+      slot->cache_async_installed = 0;
+    }
+    else
+      ts->pass_cache_hit = 1;
+    free(owned_lines);
+    return;
+  }
+  if (slot->cache_valid) {
+    if (strcmp(slot->cache_doc_key, doc_key) == 0 &&
+        (slot->cache_revision != revision || slot->cache_start != start ||
+         slot->cache_end != end || slot->cache_full_doc != full_doc ||
+         slot->cache_lang != lang))
+      ts->pass_replaced_dirty = 1;
+    /* Keep the previous same-document result while the replacement parse is
+     * pending: dropping it here made every edit flash the visible text from
+     * tree-sitter colours to lexical fallback and back on the async result. */
+    if (strcmp(slot->cache_doc_key, doc_key) != 0 ||
+        slot->cache_lang != lang)
+      host_ts_slot_cache_clear(slot);
+  }
+  if (slot->fallback_valid &&
+      host_ts_key_same(slot->fallback_doc_key, slot->fallback_revision,
+                       slot->fallback_start, slot->fallback_end, doc_key,
+                       revision, start, end) &&
+      slot->fallback_full_doc == full_doc && slot->fallback_lang == lang) {
+    host_ts_pass_fallback_meta(h, slot->fallback_reason);
+    ts->pass_lex_lang = lex_lang;
+    ts->pass_ms = slot->fallback_elapsed_ms;
+    free(owned_lines);
+    return;
+  }
+  if (req_lines) {
+    size_t i;
+
+    for (i = 0; i < req_line_count; i++)
+      bytes += req_lines[i].len + (i + 1 < req_line_count ? 1 : 0);
+  }
+  else
+    bytes = req_text_len;
+
+  req_match = slot->have_req &&
+              host_ts_key_same(slot->req_doc_key, slot->req_revision,
+                               slot->req_start, slot->req_end, doc_key,
+                               revision, start, end) &&
+              slot->req_full_doc == full_doc && slot->req_lang == lang;
+  if (!req_match) {
+    int old_pending = slot->have_req && slot->req_pending;
+    int old_diff = slot->have_req &&
+                   !host_ts_key_same(slot->req_doc_key, slot->req_revision,
+                                     slot->req_start, slot->req_end, doc_key,
+                                     revision, start, end);
+    char old_doc[TRICH_HOST_DOC_KEY_MAX];
+    uint64_t old_rev = slot->req_revision;
+    uint32_t old_start = slot->req_start;
+    uint32_t old_end = slot->req_end;
+    trich_host_request rq;
+    int rc;
+
+    old_doc[0] = '\0';
+    if (old_pending || old_diff)
+      snprintf(old_doc, sizeof(old_doc), "%s", slot->req_doc_key);
+    memset(&rq, 0, sizeof(rq));
+    rq.doc_key = slot->want_doc_key;
+    rq.language = host_ts_lang_hint(lang);
+    rq.content_revision = revision;
+    rq.global_start_line = start;
+    rq.full_doc = full_doc;
+    if (req_lines) {
+      rq.lines = req_lines;
+      rq.line_count = req_line_count;
+    }
+    else {
+      rq.text = req_text;
+      rq.text_len = req_text_len;
+    }
+    rc = trich_host_submit(slot->bridge, &rq);
+    host_ts_log_request(h, slot->want_doc_key, lang, revision, start, end,
+                        req_line_count ? req_line_count
+                                       : (size_t)(end - start),
+                        bytes, full_doc);
+    snprintf(slot->req_doc_key, sizeof(slot->req_doc_key), "%s",
+             slot->want_doc_key);
+    slot->req_revision = revision;
+    slot->req_start = start;
+    slot->req_end = end;
+    slot->req_full_doc = full_doc;
+    slot->req_lang = lang;
+    slot->have_req = 1;
+    slot->req_pending = 0;
+    slot->req_cancelled = 0;
+    host_ts_slot_fallback_clear(slot);
+    if (rc != 0) {
+      host_ts_pass_fallback_meta(h, "submit_failed");
+      ts->pass_lex_lang = lex_lang;
+      free(owned_lines);
+      return;
+    }
+    if (old_doc[0]) {
+      trich_host_result old_res;
+      trich_host_poll_status old_st;
+
+      trich_host_result_init(&old_res);
+      old_st = trich_host_poll(slot->bridge, old_doc, old_rev, old_start,
+                              old_end, &old_res);
+      if (old_st == TRICH_HOST_POLL_STALE) {
+        printf("info host_syntax_stale doc=%.*s old_revision=%llu "
+               "new_revision=%llu old_window=%u:%u new_window=%u:%u "
+               "old_pending=%d\n",
+               TRICH_HOST_DOC_KEY_MAX - 1, old_doc,
+               (unsigned long long)old_rev,
+               (unsigned long long)revision, old_start, old_end, start, end,
+               old_pending);
+        fflush(stdout);
+      }
+      trich_host_result_free(&old_res);
+    }
+  }
+  {
+    trich_host_result res;
+    trich_host_poll_status st;
+
+    trich_host_result_init(&res);
+    st = trich_host_take(slot->bridge, slot->req_doc_key, slot->req_revision,
+                        slot->req_start, slot->req_end, &res);
+    host_ts_handle_take(h, slot, st, &res, 0);
+    ts->pass_lex_lang = lex_lang;
+    ts->pass_dirty = ts->pass_replaced_dirty ? 1 : 0;
+    if (ts->pass_ready)
+      ts->pass_cache_miss = 1;
+    trich_host_result_free(&res);
+  }
+  if (ts->pass_reason[0] == '\0')
+    host_ts_pass_fallback_meta(h, "none");
+  free(owned_lines);
+}
+
+
+int host_ts_poll_async(Host *h) {
+  HostTs *ts = &h->ts;
+  int i;
+  int rc = 0;
+
+  if (!ts->enabled)
+    return 0;
+  for (i = 0; i < HOST_TS_SLOTS; i++) {
+    HostTsSlot *slot = &ts->slots[i];
+    trich_host_result res;
+    trich_host_poll_status st;
+
+    if (!slot->used || !slot->bridge || !slot->have_req ||
+        !slot->req_pending)
+      continue;
+    if (slot->want_valid &&
+        !host_ts_key_same(slot->req_doc_key, slot->req_revision,
+                          slot->req_start, slot->req_end, slot->want_doc_key,
+                          slot->want_revision, slot->want_start,
+                          slot->want_end))
+      continue;
+    trich_host_result_init(&res);
+    st = trich_host_take(slot->bridge, slot->req_doc_key, slot->req_revision,
+                        slot->req_start, slot->req_end, &res);
+    if (st == TRICH_HOST_POLL_PENDING) {
+      rc = 1;
+    }
+    else if (st == TRICH_HOST_POLL_READY) {
+      slot->req_pending = 0;
+      if (slot->req_cancelled) {
+        trich_host_result fake;
+
+        host_ts_cancel_fake_result(slot, &fake, res.doc_key,
+                                   res.content_revision,
+                                   res.global_start_line, res.global_end_line,
+                                   res.full_doc, res.language);
+        host_ts_store_fallback(slot, &fake);
+        if (i == ts->active_slot) {
+          h->redraw_needed = 1;
+          h->redraw_partial_ok = 0;
+        }
+      }
+      else if (host_ts_install_ready(h, slot, &res) == 0) {
+        host_ts_slot_fallback_clear(slot);
+        slot->cache_async_installed = 1;
+        if (i == ts->active_slot) {
+          h->redraw_needed = 1;
+          h->redraw_partial_ok = 0;
+        }
+      }
+      rc = 1;
+    }
+    else if (st == TRICH_HOST_POLL_FALLBACK) {
+      slot->req_pending = 0;
+      if (slot->req_cancelled) {
+        snprintf(res.reason, sizeof(res.reason), "%s", "cancelled");
+        snprintf(res.error, sizeof(res.error), "%s", "cancelled");
+        res.syntax_status = TRICH_SYNTAX_STATUS_CANCELLED;
+        res.syntax_state = TRICH_SYNTAX_STATE_DEGRADED;
+        res.syntax_reason = TRICH_SYNTAX_REASON_CANCELLED;
+      }
+      host_ts_store_fallback(slot, &res);
+      if (i == ts->active_slot) {
+        h->redraw_needed = 1;
+        h->redraw_partial_ok = 0;
+      }
+      rc = 1;
+    }
+    else {
+      slot->req_pending = 0;
+    }
+    trich_host_result_free(&res);
+  }
+  return rc;
+}
+
+
+int host_ts_is_pending(const Host *h) {
+  const HostTs *ts = &h->ts;
+  int i;
+
+  if (!ts->enabled)
+    return 0;
+  for (i = 0; i < HOST_TS_SLOTS; i++) {
+    const HostTsSlot *slot = &ts->slots[i];
+
+    if (slot->used && slot->bridge && slot->have_req && slot->req_pending)
+      return 1;
+  }
+  return 0;
+}
+
+
+int host_ts_cancel(Host *h) {
+  HostTsSlot *slot = host_ts_active_slot(h);
+  int rc;
+  int was_pending;
+
+  if (!slot || !slot->bridge) {
+    printf("info host_syntax_cancel ok=0 engine=tree-sitter "
+           "reason=engine_unavailable\n");
+    fflush(stdout);
+    return 0;
+  }
+  was_pending = slot->req_pending ? 1 : 0;
+  rc = trich_host_cancel(slot->bridge);
+  if (slot->have_req)
+    slot->req_cancelled = 1;
+  printf("info host_syntax_cancel ok=%d doc=%.*s revision=%llu "
+         "window=%u:%u pending=%d\n",
+         rc == 0 ? 1 : 0, TRICH_HOST_DOC_KEY_MAX - 1,
+         slot->have_req ? slot->req_doc_key : "",
+         (unsigned long long)(slot->have_req ? slot->req_revision : 0),
+         slot->have_req ? slot->req_start : 0,
+         slot->have_req ? slot->req_end : 0, was_pending);
+  fflush(stdout);
+  if (was_pending) {
+    host_ts_poll_async(h);
+  }
+  else if (slot->have_req) {
+    trich_host_result fake;
+
+    if (slot->cache_valid)
+      host_ts_slot_cache_clear(slot);
+    host_ts_slot_fallback_clear(slot);
+    host_ts_cancel_fake_result(slot, &fake, slot->req_doc_key,
+                               slot->req_revision, slot->req_start,
+                               slot->req_end, slot->req_full_doc,
+                               slot->req_lang);
+    host_ts_store_fallback(slot, &fake);
+  }
+  h->redraw_needed = 1;
+  h->redraw_partial_ok = 0;
+  return 0;
+}
+
+
+int host_ts_take_line(Host *h, int line_index, const char *line,
+                             size_t len, const SyntaxSpan **out_spans,
+                             int *out_n) {
+  HostTs *ts = &h->ts;
+  HostTsSlot *slot;
+  HostSyntax *st = &h->syntax;
+  int status;
+  int n;
+  uint32_t rel;
+  uint32_t a;
+  uint32_t b;
+
+  *out_spans = NULL;
+  *out_n = 0;
+  slot = host_ts_active_slot(h);
+  {
+    int stale_ok = ts->pass_pending && slot && slot->cache_valid &&
+                   ts->pass_doc_key[0] &&
+                   strcmp(slot->cache_doc_key, ts->pass_doc_key) == 0 &&
+                   slot->cache_lang ==
+                       host_ts_bridge_lang(ts->pass_lex_lang);
+
+    if ((!ts->pass_ready && !stale_ok) || !ts->pass_want_valid || !slot ||
+        !slot->cache_valid || !slot->cache_line_off)
+      return 0;
+  }
+  if (line_index < (int)slot->cache_start ||
+      line_index >= (int)slot->cache_end)
+    return 0;
+  status = syntax_check_line(line, len);
+  if (status != SYN_LINE_OK) {
+    syntax_pass_note_lang(st, ts->pass_lex_lang);
+    st->pass_lines++;
+    syntax_pass_note_state(st, status == SYN_LINE_BUDGET ? SYN_PASS_BUDGET
+                                                         : SYN_PASS_INVALID);
+    ts->pass_rejected = 1;
+    return 0;
+  }
+  rel = (uint32_t)(line_index - (int)slot->cache_start);
+  a = slot->cache_line_off[rel];
+  b = slot->cache_line_off[rel + 1];
+  n = (int)(b - a);
+  if (n > HOST_SYNTAX_MAX_SPANS) {
+    syntax_pass_note_lang(st, ts->pass_lex_lang);
+    st->pass_lines++;
+    syntax_pass_note_state(st, SYN_PASS_OVERFLOW);
+    ts->pass_rejected = 1;
+    return 0;
+  }
+  syntax_pass_note_lang(st, ts->pass_lex_lang);
+  st->pass_lines++;
+  ts->pass_lines++;
+  ts->pass_used = 1;
+  ts->pass_rendered_spans += n;
+  if (n > 0) {
+    *out_spans = &slot->cache_spans[a];
+    *out_n = n;
+  }
+  return 1;
+}
+
+
+static void host_syntax_pass_begin(Host *h) {
+  HostSyntax *st = &h->syntax;
+
+  st->pass_active = 1;
+  st->pass_scan_ms = 0.0;
+  st->pass_lines = 0;
+  st->pass_scanned = 0;
+  st->pass_hits = 0;
+  st->pass_misses = 0;
+  st->pass_dirty = 0;
+  st->pass_spans = 0;
+  st->pass_bytes = 0;
+  st->pass_state = SYN_PASS_OK;
+  st->pass_lang = -1;
+}
+
+
+static const char *syntax_cache_label(HostSyntax *st) {
+  if (st->pass_state == SYN_PASS_DISABLED)
+    return "none";
+  if (st->pass_hits == 0 && st->pass_misses == 0)
+    return "none";
+  if (st->pass_hits > 0 && st->pass_misses == 0)
+    return "hit";
+  if (st->pass_hits == 0 && st->pass_misses > 0)
+    return "miss";
+  return "partial";
+}
+
+
+static int host_syntax_lexical_lang(int lex_lang) {
+  return lex_lang >= SYN_LANG_GO && lex_lang <= SYN_LANG_CSS;
+}
+
+
+static void host_syntax_view(const Host *h, HostSyntaxView *v) {
+  const HostSyntax *st = &h->syntax;
+  const HostTs *ts = &h->ts;
+  const HostTsSlot *slot = ts->active_slot >= 0 &&
+                           ts->active_slot < HOST_TS_SLOTS
+                               ? &ts->slots[ts->active_slot] : NULL;
+  int lex_degraded = st->pass_state != SYN_PASS_OK;
+  int ts_used = ts->pass_want_valid && slot && ts->pass_ready &&
+                slot->cache_valid && ts->pass_used && !lex_degraded;
+  int cur_lang = st->pass_lang < 0 ? SYN_LANG_PLAIN : st->pass_lang;
+
+  memset(v, 0, sizeof(*v));
+  v->lang = syntax_lang_name(cur_lang);
+  v->cache = syntax_cache_label((HostSyntax *)st);
+  v->state = syntax_pass_state_name(st->pass_state);
+  v->spans = st->pass_spans;
+  v->ms = st->pass_scan_ms;
+  v->lines = st->pass_lines;
+  v->scanned = st->pass_scanned;
+  v->hits = st->pass_hits;
+  v->misses = st->pass_misses;
+  v->dirty = st->pass_dirty;
+  v->engine = "lexical";
+  v->parser = "lexical";
+  v->legacy_engine = "fallback";
+  v->status = "fallback";
+  if (h->opt.no_syntax) {
+    v->engine = "plain";
+    v->parser = "plain";
+    snprintf(v->reason, sizeof(v->reason), "disabled");
+  }
+  else if (h->opt.lexical_syntax) {
+    if (host_syntax_lexical_lang(cur_lang)) {
+      v->engine = "lexical";
+      v->parser = "lexical";
+      snprintf(v->reason, sizeof(v->reason), "lexical_baseline");
+    }
+    else {
+      v->engine = "plain";
+      v->parser = "plain";
+      snprintf(v->reason, sizeof(v->reason), "%s",
+               cur_lang == SYN_LANG_PLAIN ? "unsupported_language"
+                                          : "lexical_baseline");
+    }
+  }
+  else if (cur_lang == SYN_LANG_PLAIN) {
+    v->engine = "plain";
+    v->parser = "plain";
+    snprintf(v->reason, sizeof(v->reason), "unsupported_language");
+  }
+  else {
+    v->engine = "lexical";
+    v->parser = "lexical";
+    snprintf(v->reason, sizeof(v->reason), "lexical_fallback");
+  }
+  v->fallback = 1;
+  if (ts->pass_want_valid) {
+    v->revision = ts->pass_revision;
+    v->start = ts->pass_start;
+    v->end = ts->pass_end;
+    v->full_doc = ts->pass_full_doc;
+  }
+  if (ts_used) {
+    v->lang = syntax_lang_name(ts->pass_lex_lang < 0 ? SYN_LANG_PLAIN
+                                                     : ts->pass_lex_lang);
+    if (ts->pass_dirty)
+      v->cache = "partial";
+    else if (ts->pass_cache_hit)
+      v->cache = "hit";
+    else
+      v->cache = "miss";
+    if (strcmp(v->cache, "hit") == 0) {
+      v->hits = 1;
+      v->misses = 0;
+      v->scanned = 0;
+      v->dirty = 0;
+    }
+    else if (strcmp(v->cache, "miss") == 0) {
+      v->hits = 0;
+      v->misses = 1;
+      v->scanned = v->lines;
+      v->dirty = 0;
+    }
+    else {
+      v->hits = 1;
+      v->misses = 1;
+      v->scanned = v->lines;
+      v->dirty = ts->pass_dirty ? 1 : 0;
+    }
+    v->state = "ok";
+    v->spans = ts->pass_rendered_spans;
+    v->ms = ts->pass_ms;
+    v->lines = ts->pass_lines;
+    v->engine = "tree-sitter";
+    v->parser = "tree-sitter";
+    v->legacy_engine = "syntax";
+    v->status = "ready";
+    snprintf(v->reason, sizeof(v->reason), "%s",
+             ts->pass_reason[0] ? ts->pass_reason : "ok");
+    v->fallback = 0;
+    v->root_error = slot->cache_root_has_error;
+    v->cache_hit = slot->cache_cache_hit;
+  }
+  else if (ts->pass_pending) {
+    const char *ll = ts->pass_lex_lang >= 0
+                         ? syntax_lang_name(ts->pass_lex_lang) : NULL;
+
+    if (ll && strcmp(v->lang, "plain") == 0)
+      v->lang = ll;
+    v->engine = "tree-sitter";
+    v->parser = "tree-sitter";
+    v->legacy_engine = "syntax";
+    v->status = "pending";
+    snprintf(v->reason, sizeof(v->reason), "pending");
+    v->fallback = 1;
+  }
+  else if (ts->pass_want_valid && (ts->pass_fallback || ts->pass_rejected)) {
+    int lex_lang = ts->pass_lex_lang >= 0 ? ts->pass_lex_lang : cur_lang;
+
+    v->lang = syntax_lang_name(lex_lang);
+    if (host_syntax_lexical_lang(lex_lang)) {
+      v->engine = "lexical";
+      v->parser = "lexical";
+    }
+    else {
+      v->engine = "plain";
+      v->parser = "plain";
+    }
+    v->legacy_engine = "fallback";
+    v->status = "fallback";
+    snprintf(v->reason, sizeof(v->reason), "%s",
+             ts->pass_rejected ? "line_precheck"
+                               : (ts->pass_reason[0] ? ts->pass_reason
+                                                     : "fallback"));
+    v->fallback = 1;
+    v->ms = ts->pass_ms > 0.0 ? ts->pass_ms : v->ms;
+  }
+  else if (h->opt.lexical_syntax || ts->bridge_failed) {
+    if (host_syntax_lexical_lang(cur_lang)) {
+      v->engine = "lexical";
+      v->parser = "lexical";
+      snprintf(v->reason, sizeof(v->reason), "%s",
+               ts->bridge_failed ? "bridge_init_failed" : "lexical_baseline");
+    }
+    else {
+      v->engine = "plain";
+      v->parser = "plain";
+      snprintf(v->reason, sizeof(v->reason), "%s",
+               cur_lang == SYN_LANG_PLAIN ? "unsupported_language"
+                                          : "lexical_baseline");
+    }
+    v->legacy_engine = "fallback";
+    v->status = "fallback";
+    v->fallback = 1;
+  }
+  if (h->opt.no_syntax) {
+    v->engine = "plain";
+    v->parser = "plain";
+    v->legacy_engine = "fallback";
+    v->status = "fallback";
+    snprintf(v->reason, sizeof(v->reason), "disabled");
+    v->fallback = 1;
+  }
+}
+
+
+static void host_syntax_pass_end(Host *h) {
+  HostSyntax *st = &h->syntax;
+  HostTs *ts = &h->ts;
+  HostSyntaxView v;
+  HostTsSlot *slot = host_ts_active_slot(h);
+  trich_host_status bs;
+  char key[768];
+  unsigned long long stale_dropped = 0;
+  unsigned long long coalesced = 0;
+  unsigned long long cancels = 0;
+
+  if (!st->pass_active)
+    return;
+  st->pass_active = 0;
+  host_syntax_view(h, &v);
+  memset(&bs, 0, sizeof(bs));
+  if (slot && slot->bridge)
+    trich_host_get_status(slot->bridge, &bs);
+  stale_dropped = (unsigned long long)bs.stale_dropped_count;
+  coalesced = (unsigned long long)bs.coalesced;
+  cancels = (unsigned long long)bs.cancels;
+  snprintf(key, sizeof(key),
+           "%s|%s|%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%d|%llu|%u:%u|%d|%d|%d|%d",
+           v.lang, v.cache, v.state, v.engine, v.status, v.reason, v.lines,
+           v.spans, v.hits, v.misses, v.scanned, v.dirty, host_theme_name(h),
+           h->opt.no_syntax, (unsigned long long)v.revision, v.start, v.end,
+           v.full_doc, v.fallback, v.root_error, v.cache_hit);
+  if (st->have_last_log && strcmp(st->last_log_key, key) == 0)
+    return;
+  snprintf(st->last_log_key, sizeof(st->last_log_key), "%s", key);
+  st->have_last_log = 1;
+  printf("info host_syntax lang=%s cache=%s spans=%d ms=%.3f state=%s "
+         "lines=%d scanned=%d hits=%d misses=%d dirty=%d theme=%s "
+         "engine=%s parser=%s legacy_engine=%s status=%s reason=%s "
+         "revision=%llu window=%u:%u full_doc=%d fallback=%d ts_ms=%.3f "
+         "parse_ms=%.3f root_error=%d cache_hit=%d pending=%d "
+         "stale_dropped=%llu coalesced=%llu cancels=%llu slot=%d slots=%d\n",
+         v.lang, v.cache, v.spans, v.ms, v.state, v.lines, v.scanned,
+         v.hits, v.misses, v.dirty, host_theme_name(h), v.engine, v.parser,
+         v.legacy_engine, v.status, v.reason, (unsigned long long)v.revision,
+         v.start, v.end, v.full_doc, v.fallback, v.ms, v.ms, v.root_error,
+         v.cache_hit, slot && slot->req_pending ? 1 : 0, stale_dropped,
+         coalesced, cancels, ts->active_slot, HOST_TS_SLOTS);
+  fflush(stdout);
+}
+
+
+void host_syntax_status_log(Host *h) {
+  HostSyntax *st = &h->syntax;
+  HostTs *ts = &h->ts;
+  HostSyntaxView v;
+  HostTsSlot *slot = host_ts_active_slot(h);
+  trich_host_status bs;
+  int active_docs = 0;
+  int i;
+
+  host_syntax_view(h, &v);
+  memset(&bs, 0, sizeof(bs));
+  if (slot && slot->bridge)
+    trich_host_get_status(slot->bridge, &bs);
+  for (i = 0; i < HOST_TS_SLOTS; i++)
+    if (ts->slots[i].used)
+      active_docs++;
+  printf("info host_syntax_status enabled=%d flag=%s lang=%s state=%s "
+         "cache=%s spans=%d lines=%d scanned=%d hits=%d misses=%d dirty=%d "
+         "scans=%llu dirty_total=%llu theme=%s engine=%s parser=%s "
+         "legacy_engine=%s status=%s reason=%s revision=%llu window=%u:%u "
+         "full_doc=%d fallback=%d ts_spans=%d ts_ms=%.3f parse_ms=%.3f "
+         "cache_hit=%d root_error=%d bridge_state=%s bridge_parser_state=%s "
+         "requests=%llu completions=%llu stale_dropped=%llu coalesced=%llu "
+         "cache_hits=%llu cancels=%llu pending=%d doc=%.*s slots=%d "
+         "active_docs=%d slot_creates=%llu slot_evictions=%llu active_slot=%d\n",
+         h->opt.no_syntax ? 0 : 1,
+         h->opt.no_syntax ? "no-syntax"
+                          : (h->opt.lexical_syntax ? "lexical-syntax"
+                                                   : "default"),
+         v.lang, v.state, v.cache, v.spans, v.lines, v.scanned, v.hits,
+         v.misses, v.dirty, st->total_scans, st->total_dirty,
+         host_theme_name(h), v.engine, v.parser, v.legacy_engine, v.status,
+         v.reason, (unsigned long long)v.revision, v.start, v.end,
+         v.full_doc, v.fallback, v.spans, v.ms, v.ms, v.cache_hit,
+         v.root_error, bs.state[0] ? bs.state : "none",
+         bs.parser_state[0] ? bs.parser_state : "none",
+         (unsigned long long)bs.requests,
+         (unsigned long long)bs.completions,
+         (unsigned long long)bs.stale_dropped_count,
+         (unsigned long long)bs.coalesced,
+         (unsigned long long)bs.cache_hits,
+         (unsigned long long)bs.cancels,
+         slot && slot->req_pending ? 1 : 0, TRICH_HOST_DOC_KEY_MAX - 1,
+         slot ? slot->req_doc_key : "", HOST_TS_SLOTS, active_docs,
+         ts->slot_creates, ts->slot_evictions, ts->active_slot);
+  fflush(stdout);
+}
+
+
+int count_lines(const char *text, size_t len) {
+  size_t i;
+  int lines = 1;
+
+  for (i = 0; i < len; i++)
+    if (text[i] == '\n')
+      lines++;
+  return lines;
+}
+
+
+/* Return absolute line index and display column for the core point. */
+void core_cursor_line_col(const Host *h, int *out_line, int *out_col) {
+  const char *text;
+  size_t len;
+  size_t point;
+  size_t p;
+  size_t line_start = 0;
+  int line = 0;
+
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    *out_col = host_service_cursor_display_col(
+        (Host *)h, v, service_active_entry(v), out_line, NULL, NULL);
+    return;
+  }
+  text = slice_current_text(h->core);
+  len = strlen(text);
+  point = slice_point(h->core);
+  if (slice_current_index(h->core) < 0) {
+    *out_line = 0;
+    *out_col = 0;
+    return;
+  }
+  if (point > len)
+    point = len;
+  for (p = 0; p < point; p++) {
+    if (text[p] == '\n') {
+      line++;
+      line_start = p + 1;
+    }
+  }
+  *out_line = line;
+  *out_col = line_display_cols(text + line_start, point - line_start);
+}
+
+
+int host_pane_content_cols(const ServicePane *p) {
+  int cols = p ? (p->viewport_cols > 0 ? p->viewport_cols : p->cols) : 0;
+
+  return cols > 0 ? cols : 1;
+}
+
+
+/* Trich/CodeMirror line-number gutter: the number slot is right-aligned to the
+ * file line count's digit width (with the CSS 20px min-width giving at least
+ * two digit slots), followed by one column of padding before the text content.
+ * Blank source lines render an empty number cell (formatLineNumber). */
+static int host_digits_for_lines(int line_count) {
+  int digits = 1;
+
+  if (line_count < 1)
+    line_count = 1;
+  while (line_count >= 10) {
+    line_count /= 10;
+    digits++;
+  }
+  return digits;
+}
+
+
+int host_gutter_number_width(int line_count) {
+  int width = host_digits_for_lines(line_count);
+
+  return width < 2 ? 2 : width;
+}
+
+
+static int host_gutter_cols_for_line_count(int line_count) {
+  return host_gutter_number_width(line_count) + 1;
+}
+
+
+int host_entry_line_count_for_gutter(Host *h,
+                                            const ServiceViewEntry *ae) {
+  int lines = 0;
+
+  if (!ae)
+    return 1;
+  lines = service_entry_line_count(ae);
+  if (lines <= 0 && ae->has_buffer_text && ae->text)
+    lines = count_lines(ae->text, strlen(ae->text));
+  if (lines <= 0 && ae->lines && ae->n_lines > 0)
+    lines = ae->n_lines;
+  if (lines <= 0 && h && h->svc && h->windowed_on && ae->has_window)
+    lines = ae->n_lines;
+  return lines > 0 ? lines : 1;
+}
+
+
+int host_entry_gutter_cols(const Host *h,
+                                  const ServiceViewEntry *ae) {
+  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+    return 0;
+  return host_gutter_cols_for_line_count(
+      host_entry_line_count_for_gutter((Host *)h, ae));
+}
+
+
+int host_pane_content_cols_for(const Host *h, const ServicePane *p,
+                                      const ServiceViewEntry *ae) {
+  int cols = host_pane_content_cols(p);
+  int gutter_cols = host_entry_gutter_cols(h, ae);
+
+  if (gutter_cols > 0)
+    cols -= gutter_cols;
+  return cols > 0 ? cols : 1;
+}
+
+
+int host_service_local_gutter_cols(const Host *h,
+                                          const ServiceView *v) {
+  const ServiceViewEntry *ae;
+
+  if (!v || !v->has_buffer)
+    return 0;
+  ae = service_active_entry(v);
+  if (ae)
+    return host_entry_gutter_cols(h, ae);
+  if (v->has_buffer_text && v->buffer_text)
+    return host_gutter_cols_for_line_count(
+        count_lines(v->buffer_text, strlen(v->buffer_text)));
+  if (v->visible_lines && v->n_visible > 0)
+    return host_gutter_cols_for_line_count(v->n_visible);
+  return host_gutter_cols_for_line_count(1);
+}
+
+
+int host_service_local_content_cols(const Host *h,
+                                           const ServiceView *v) {
+  int cols = h && h->vis_cols > 0 ? h->vis_cols : 1;
+  int gutter_cols = host_service_local_gutter_cols(h, v);
+
+  if (gutter_cols > 0)
+    cols -= gutter_cols;
+  return cols > 0 ? cols : 1;
+}
+
+
+int host_core_line_count(const Host *h) {
+  const char *text;
+
+  if (!h || !h->core || slice_current_index(h->core) < 0)
+    return 1;
+  text = slice_current_text(h->core);
+  return count_lines(text ? text : "", text ? strlen(text) : 0);
+}
+
+
+int host_core_gutter_cols(const Host *h) {
+  if (!h || !h->core || slice_current_index(h->core) < 0)
+    return 0;
+  return host_gutter_cols_for_line_count(host_core_line_count(h));
+}
+
+
+int host_core_content_cols(const Host *h) {
+  int cols = h && h->vis_cols > 0 ? h->vis_cols : 1;
+  int gutter_cols = host_core_gutter_cols(h);
+
+  if (gutter_cols > 0)
+    cols -= gutter_cols;
+  return cols > 0 ? cols : 1;
+}
+
+
+int host_gutter_text_x0(const Host *h, int x0, int gutter_cols) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (gutter_cols <= 0 || !h || h->cell_w <= 0.0)
+    return x0;
+  return x0 + (int)llround((double)gutter_cols * h->cell_w) + 2 * s;
+}
+
+
+static void host_gutter_hex(HostColor c, char *out, size_t cap) {
+  snprintf(out, cap, "#%02x%02x%02x", c.r, c.g, c.b);
+}
+
+
+void host_log_gutter(const Host *h, const char *surface,
+                            const char *pane, const char *view, int lines,
+                            int number_width, int gutter_cols, int x0,
+                            int gutter_right, int text_x0, int top,
+                            int first_line, int scroll_x, int active_line,
+                            int focused) {
+  const HostPalette *pal = host_palette(h);
+  char bg[16], fg[16], border[16], abg[16], afg[16];
+
+  if (h && h->opt.quiet_log)
+    return;
+  host_gutter_hex(pal->gutter_bg, bg, sizeof(bg));
+  host_gutter_hex(pal->gutter_fg, fg, sizeof(fg));
+  host_gutter_hex(pal->gutter_border, border, sizeof(border));
+  host_gutter_hex(pal->gutter_active_bg, abg, sizeof(abg));
+  host_gutter_hex(pal->gutter_active_fg, afg, sizeof(afg));
+  printf("info gutter surface=%s pane=%s view=%s lines=%d number_width=%d "
+         "gutter_cols=%d x0=%d gutter_right=%d text_x0=%d top=%d "
+         "first_line=%d scroll_x=%d active_line=%d focused=%d "
+         "blank_lines=empty bg=%s fg=%s border=%s active_bg=%s active_fg=%s\n",
+         surface ? surface : "", pane && pane[0] ? pane : "-",
+         view ? view : "", lines, number_width, gutter_cols, x0,
+         gutter_right, text_x0, top, first_line, scroll_x, active_line,
+         focused, bg, fg, border, abg, afg);
+  fflush(stdout);
+}
+
+
+int host_gutter_line_blank(const char *line, size_t len) {
+  if (!line || len == 0)
+    return 1;
+  if (len == 1 && line[0] == '\r')
+    return 1;
+  return 0;
+}
+
+
+void host_draw_gutter_number(Host *h, ShmBuffer *b, int x0,
+                                    int gutter_right, int number_width,
+                                    int line_no, int row_y, int clip_y0,
+                                    int clip_y1, HostColor color) {
+  char num[32];
+  int ndig;
+  double pen_x;
+  int s = h->scale > 0 ? h->scale : 1;
+
+  if (line_no <= 0 || h->cell_w <= 0.0)
+    return;
+  snprintf(num, sizeof(num), "%d", line_no);
+  ndig = (int)strlen(num);
+  if (ndig > number_width)
+    ndig = number_width;
+  pen_x = (double)x0 + (double)(number_width - ndig) * h->cell_w;
+  draw_text_run(h, b, num, (size_t)ndig, pen_x,
+                (double)row_y + (double)h->ascent_px, x0, clip_y0,
+                gutter_right > x0 + s ? gutter_right - s : gutter_right,
+                clip_y1, color, 1);
+}
+
+
+/* Deterministic horizontal clamp: allow viewing through the last display cell
+ * of the longest visible line (or the cursor line), plus one cell when the
+ * cursor may sit at end-of-line. */
+int host_pane_max_scroll_x_metrics(Host *h, const ServiceView *v,
+                                          const ServicePane *p,
+                                          const ServiceViewEntry *ae,
+                                          int *out_maxw) {
+  int rows;
+  int cols;
+  int maxw = 0;
+  int r;
+
+  if (!h || !p || !ae)
+    return 0;
+  rows = host_pane_content_rows(p);
+  cols = host_pane_content_cols_for(h, p, ae);
+  for (r = 0; r < rows; r++) {
+    int li = p->first_line + r;
+    const char *line = host_entry_line_for_render(h, ae, li);
+    int w;
+
+    if (!line)
+      continue;
+    w = line_display_cols(line, strlen(line));
+    if (w > maxw)
+      maxw = w;
+  }
+  if (host_entry_is_editable(ae) && ae->point_line >= 0) {
+    const char *pl = host_entry_line_for_render(h, ae, ae->point_line);
+    int w = pl ? line_display_cols(pl, strlen(pl)) : 0;
+    int disp_col = host_service_cursor_display_col(h, v, ae, NULL, NULL,
+                                                   NULL);
+
+    if (disp_col > w)
+      w = disp_col;
+    if (w > maxw)
+      maxw = w;
+  }
+  if (out_maxw)
+    *out_maxw = maxw;
+  if (maxw < cols)
+    return 0;
+  return maxw - cols + 1;
+}
+
+
+int host_pane_max_scroll_x(Host *h, const ServiceView *v,
+                                  const ServicePane *p,
+                                  const ServiceViewEntry *ae) {
+  return host_pane_max_scroll_x_metrics(h, v, p, ae, NULL);
+}
+
+
+int host_pane_scroll_x_clamped(Host *h, const ServiceView *v,
+                                      const ServicePane *p,
+                                      const ServiceViewEntry *ae) {
+  int sx = p && p->scroll_x > 0 ? p->scroll_x : 0;
+  int max_x = host_pane_max_scroll_x(h, v, p, ae);
+
+  if (sx > max_x)
+    sx = max_x;
+  return sx;
+}
+
+
+int host_service_local_max_scroll_x_metrics(Host *h,
+                                                   const ServiceView *v,
+                                                   int *out_maxw) {
+  int cols = host_service_local_content_cols(h, v);
+  int maxw = 0;
+  int r;
+
+  if (!v)
+    return 0;
+  if (v->has_buffer && v->visible_lines) {
+    for (r = 0; r < v->n_visible; r++) {
+      const char *line = v->visible_lines[r] ? v->visible_lines[r] : "";
+      int w = line_display_cols(line, strlen(line));
+
+      if (w > maxw)
+        maxw = w;
+    }
+  }
+  if (v->has_buffer) {
+    int disp_col = host_service_cursor_display_col(
+        h, v, service_active_entry(v), NULL, NULL, NULL);
+
+    if (disp_col > maxw)
+      maxw = disp_col;
+  }
+  if (out_maxw)
+    *out_maxw = maxw;
+  if (maxw < cols)
+    return 0;
+  return maxw - cols + 1;
+}
+
+
+int host_service_local_max_scroll_x(Host *h, const ServiceView *v) {
+  return host_service_local_max_scroll_x_metrics(h, v, NULL);
+}
+
+
+int host_core_max_scroll_x_metrics(Host *h, int *out_maxw) {
+  const char *text;
+  size_t len;
+  int lines;
+  int maxw = 0;
+  int cols;
+  int r;
+  int line;
+  int pcol;
+  size_t start;
+  size_t end;
+
+  if (!h || !h->core || slice_current_index(h->core) < 0)
+    return 0;
+  text = slice_current_text(h->core);
+  len = text ? strlen(text) : 0;
+  lines = count_lines(text ? text : "", len);
+  for (r = 0; r < h->vis_rows; r++) {
+    int li = h->scroll_top + r;
+    int w;
+
+    if (li < 0 || li >= lines)
+      continue;
+    line_bounds(text ? text : "", len, li, &start, &end);
+    w = line_display_cols((text ? text : "") + start, end - start);
+    if (w > maxw)
+      maxw = w;
+  }
+  core_cursor_line_col(h, &line, &pcol);
+  if (line >= 0 && line < lines) {
+    int w;
+
+    line_bounds(text ? text : "", len, line, &start, &end);
+    w = line_display_cols((text ? text : "") + start, end - start);
+    if (pcol > w)
+      w = pcol;
+    if (w > maxw)
+      maxw = w;
+  }
+  if (out_maxw)
+    *out_maxw = maxw;
+  cols = host_core_content_cols(h);
+  if (maxw < cols)
+    return 0;
+  return maxw - cols + 1;
+}
+
+
+int host_core_max_scroll_x(Host *h) {
+  return host_core_max_scroll_x_metrics(h, NULL);
+}
+
+
+void update_scroll(Host *h) {
+  int line;
+  int col;
+  int lines;
+  int max_scroll;
+  int max_x;
+  int cols;
+
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = service_active_pane(v);
+
+    if (p) {
+      const ServiceViewEntry *ae = p->view
+          ? service_view_find_entry(v, p->view) : NULL;
+
+      h->scroll_top = p->first_line;
+      h->scroll_left = host_pane_scroll_x_clamped(h, v, p, ae);
+      return;
+    }
+    line = v->point_line;
+    if (line < h->scroll_top)
+      h->scroll_top = line;
+    if (h->vis_rows > 0 && line >= h->scroll_top + h->vis_rows)
+      h->scroll_top = line - h->vis_rows + 1;
+    if (h->scroll_top < 0)
+      h->scroll_top = 0;
+    if (h->windowed_on) {
+      const ServiceViewEntry *ae = service_active_entry(v);
+
+      lines = ae ? service_entry_line_count(ae) : 1;
+    }
+    else
+      lines = v->has_buffer && v->buffer_text
+                  ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    if (h->scroll_top > max_scroll)
+      h->scroll_top = max_scroll;
+    max_x = host_service_local_max_scroll_x(h, v);
+    cols = host_service_local_content_cols(h, v);
+    col = host_service_cursor_display_col(h, v, service_active_entry(v), NULL,
+                                          NULL, NULL);
+    if (h->scroll_left < 0)
+      h->scroll_left = 0;
+    if (v->has_buffer) {
+      if (col < h->scroll_left)
+        h->scroll_left = col;
+      else if (col >= h->scroll_left + cols)
+        h->scroll_left = col - cols + 1;
+    }
+    if (h->scroll_left < 0)
+      h->scroll_left = 0;
+    if (h->scroll_left > max_x)
+      h->scroll_left = max_x;
+    return;
+  }
+  if (!h->core)
+    return;
+  core_cursor_line_col(h, &line, &col);
+  if (line < h->scroll_top)
+    h->scroll_top = line;
+  if (h->vis_rows > 0 && line >= h->scroll_top + h->vis_rows)
+    h->scroll_top = line - h->vis_rows + 1;
+  if (h->scroll_top < 0)
+    h->scroll_top = 0;
+  if (slice_current_index(h->core) >= 0)
+    lines = count_lines(slice_current_text(h->core),
+                        strlen(slice_current_text(h->core)));
+  else
+    lines = 1;
+  max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+  if (h->scroll_top > max_scroll)
+    h->scroll_top = max_scroll;
+  max_x = host_core_max_scroll_x(h);
+  cols = host_core_content_cols(h);
+  if (h->scroll_left < 0)
+    h->scroll_left = 0;
+  if (col < h->scroll_left)
+    h->scroll_left = col;
+  else if (col >= h->scroll_left + cols)
+    h->scroll_left = col - cols + 1;
+  if (h->scroll_left < 0)
+    h->scroll_left = 0;
+  if (h->scroll_left > max_x)
+    h->scroll_left = max_x;
+}
+
+
+int host_scroll_by(Host *h, int delta) {
+  int lines;
+  int max_scroll;
+  int before;
+
+  if (!h || delta == 0)
+    return 0;
+  if (h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "execute") == 0 ||
+       strcmp(h->host_prompt_kind, "describe-command") == 0))
+    return host_execute_scroll_by(h, delta, "scroll");
+  if (host_special_on_active_pane(h)) {
+    if (host_describe_active(h))
+      return host_describe_scroll_by(h, delta, "scroll");
+    if (host_about_active(h))
+      return host_about_scroll_by(h, delta, "scroll");
+    if (host_describe_command_active(h))
+      return host_describe_command_scroll_by(h, delta, "scroll");
+    if (host_buffers_active(h))
+      return host_buffers_scroll_by(h, delta, "scroll");
+    if (host_messages_active(h))
+      return host_messages_scroll_by(h, delta, "scroll");
+    if (host_man_active(h)) {
+      int before = h->man.scroll_top;
+
+      host_man_scroll_to(h, h->man.scroll_top + delta,
+                         delta >= 0 ? "line-down" : "line-up", delta,
+                         "scroll");
+      return h->man.scroll_top != before;
+    }
+    if (host_vc_active(h)) {
+      int before = h->vc.scroll_top;
+
+      host_vc_scroll_to(h, h->vc.scroll_top + delta,
+                        delta >= 0 ? "line-down" : "line-up", delta,
+                        "scroll");
+      return h->vc.scroll_top != before;
+    }
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p;
+
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    if (v->n_panes > 0) {
+      char fields[256];
+
+      if (!p || !p->id || !p->id[0])
+        return 0;
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
+               p->id, delta);
+      host_send_window_request(h, "view-scroll", fields);
+      return 1;
+    }
+    if (h->windowed_on) {
+      const ServiceViewEntry *ae = service_active_entry(v);
+
+      lines = ae ? service_entry_line_count(ae) : 1;
+    }
+    else
+      lines = v->has_buffer && v->buffer_text
+                  ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    before = h->scroll_top;
+    h->scroll_top += delta;
+    if (h->scroll_top < 0)
+      h->scroll_top = 0;
+    if (h->scroll_top > max_scroll)
+      h->scroll_top = max_scroll;
+    h->redraw_needed = 1;
+    return h->scroll_top != before;
+  }
+  if (!h->core)
+    return 0;
+  if (slice_current_index(h->core) >= 0)
+    lines = count_lines(slice_current_text(h->core),
+                        strlen(slice_current_text(h->core)));
+  else
+    lines = 1;
+  max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+  before = h->scroll_top;
+  h->scroll_top += delta;
+  if (h->scroll_top < 0)
+    h->scroll_top = 0;
+  if (h->scroll_top > max_scroll)
+    h->scroll_top = max_scroll;
+  h->redraw_needed = 1;
+  return h->scroll_top != before;
+}
+
+
+int host_scroll_page_key_dir(const char *seq) {
+  if (!seq)
+    return 0;
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0)
+    return -1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0)
+    return 1;
+  return 0;
+}
+
+
+/* Resolve the focused service editable buffer state used by page navigation
+ * and recenter. Returns 0 for non-editor views so they keep viewport-only
+ * page scroll. The legacy no-pane fallback uses view.buffer_text/point fields
+ * when an older service omits layout entries. */
+int host_service_edit_point_state(Host *h, const ServiceView *v,
+                                         const ServiceViewEntry **out_ae,
+                                         int *out_line, int *out_goal_col,
+                                         int *out_offset,
+                                         int *out_has_offset, int *out_rows,
+                                         int *out_lines,
+                                         const char **out_text) {
+  const ServiceViewEntry *ae = v ? service_active_entry(v) : NULL;
+  const ServicePane *p = v ? service_active_pane(v) : NULL;
+  const char *text = NULL;
+  int line = 0;
+  int col = 0;
+  int poff = -1;
+  int rows;
+  int lines = 0;
+
+  if (!h || !h->svc || !v)
+    return 0;
+  if (ae) {
+    if (!host_entry_is_editable(ae))
+      return 0;
+    rows = (v->n_panes > 0 && p) ? host_pane_content_rows(p)
+                                 : (h->vis_rows > 0 ? h->vis_rows : 1);
+    lines = service_entry_line_count(ae);
+    if (ae->has_buffer_text && ae->text)
+      text = ae->text;
+  }
+  else if (v->n_panes == 0 && v->has_buffer) {
+    rows = h->vis_rows > 0 ? h->vis_rows : 1;
+    if (v->has_buffer_text && v->buffer_text)
+      text = v->buffer_text;
+  }
+  else
+    return 0;
+  col = host_service_cursor_display_col(h, v, ae, &line, &poff, NULL);
+  if (!text && v->has_buffer_text && v->buffer_text &&
+      (!ae || v->point_line == ae->point_line))
+    text = v->buffer_text;
+  if (text) {
+    int tlines = count_lines(text, strlen(text));
+
+    if (tlines > 0)
+      lines = tlines;
+  }
+  if (lines < 1)
+    lines = 1;
+  if (rows < 1)
+    rows = 1;
+  if (line < 0)
+    line = 0;
+  if (line >= lines)
+    line = lines - 1;
+  if (out_ae)
+    *out_ae = ae;
+  if (out_line)
+    *out_line = line;
+  if (out_goal_col)
+    *out_goal_col = col;
+  if (out_offset)
+    *out_offset = poff;
+  if (out_has_offset)
+    *out_has_offset = poff >= 0;
+  if (out_rows)
+    *out_rows = rows;
+  if (out_lines)
+    *out_lines = lines;
+  if (out_text)
+    *out_text = text;
+  return 1;
+}
+
+
+static HostPageTarget host_page_target_build(Host *h, int dir) {
+  HostPageTarget pt;
+  int rows;
+
+  memset(&pt, 0, sizeof(pt));
+  rows = h && h->vis_rows > 0 ? h->vis_rows : 1;
+  pt.rows = rows;
+  pt.page = rows > 1 ? rows - 1 : 1;
+  pt.has_offset = 0;
+  pt.target_offset = -1;
+  pt.from_offset = -1;
+  if (!h)
+    return pt;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = NULL;
+    const ServicePane *p;
+    const char *text = NULL;
+    int line = 0;
+    int goal = 0;
+    int poff = -1;
+    int has_poff = 0;
+    int erows = 1;
+    int lines = 1;
+    int target;
+    size_t len;
+    size_t start;
+    size_t end;
+
+    if (!host_service_edit_point_state(h, v, &ae, &line, &goal, &poff,
+                                       &has_poff, &erows, &lines, &text))
+      return pt;
+    if (h->page_goal_valid)
+      goal = h->page_goal_col;
+    pt.editable = 1;
+    pt.is_core = 0;
+    pt.rows = erows;
+    pt.lines = lines;
+    pt.page = erows > 1 ? erows - 1 : 1;
+    pt.from_line = line;
+    pt.goal_col = goal;
+    pt.from_offset = has_poff ? poff : -1;
+    pt.target_offset = -1;
+    pt.has_offset = 0;
+    target = line + (dir > 0 ? pt.page : -pt.page);
+    if (target < 0)
+      target = 0;
+    if (target >= lines)
+      target = lines - 1;
+    pt.to_line = target;
+    if (text) {
+      len = strlen(text);
+      line_bounds(text, len, target, &start, &end);
+      {
+        long long off = (long long)start +
+                        (long long)offset_for_line_text(text + start,
+                                                        end - start, goal);
+
+        if (off >= 0 && off <= 0x7fffffffLL) {
+          pt.target_offset = (int)off;
+          pt.has_offset = 1;
+        }
+      }
+    }
+    else if (target == line && has_poff) {
+      pt.target_offset = poff;
+      pt.has_offset = 1;
+    }
+    else {
+      const char *lt = ae ? host_entry_line_for_render(h, ae, target) : NULL;
+      int lstart = 0;
+
+      if (lt && ae && ae->has_point_offset &&
+          host_window_line_start_offset(h, ae, target, &lstart)) {
+        long long off = (long long)lstart +
+                        (long long)offset_for_line_text(lt, strlen(lt), goal);
+
+        if (off >= 0 && off <= 0x7fffffffLL) {
+          pt.target_offset = (int)off;
+          pt.has_offset = 1;
+        }
+      }
+      if (!pt.has_offset && ae && ae->id && ae->id[0] &&
+          service_client_has_offered(h->svc, "view-point")) {
+        int off = -1;
+        char err[128];
+
+        if (service_client_view_point(h->svc, ae->id, target, goal, &off,
+                                      err, sizeof(err)) == 0 &&
+            off >= 0) {
+          pt.target_offset = off;
+          pt.has_offset = 1;
+        }
+      }
+    }
+    p = service_active_pane(v);
+    pt.old_first = (v->n_panes > 0 && p) ? p->first_line : h->scroll_top;
+    return pt;
+  }
+  if (!h->core || slice_current_index(h->core) < 0)
+    return pt;
+  {
+    const char *text = slice_current_text(h->core);
+    size_t len = text ? strlen(text) : 0;
+    int lines = count_lines(text ? text : "", len);
+    int line = 0;
+    int col = 0;
+    int target;
+    size_t start;
+    size_t end;
+    long long off;
+
+    if (lines < 1)
+      lines = 1;
+    core_cursor_line_col(h, &line, &col);
+    if (h->page_goal_valid)
+      col = h->page_goal_col;
+    pt.editable = 1;
+    pt.is_core = 1;
+    pt.rows = rows;
+    pt.lines = lines;
+    pt.page = rows > 1 ? rows - 1 : 1;
+    pt.from_line = line;
+    pt.goal_col = col;
+    pt.from_offset = (int)slice_point(h->core);
+    pt.target_offset = pt.from_offset;
+    pt.has_offset = 0;
+    target = line + (dir > 0 ? pt.page : -pt.page);
+    if (target < 0)
+      target = 0;
+    if (target >= lines)
+      target = lines - 1;
+    pt.to_line = target;
+    line_bounds(text ? text : "", len, target, &start, &end);
+    off = (long long)start +
+          (long long)offset_for_line_text((text ? text : "") + start,
+                                          end - start, col);
+    if (off >= 0 && off <= 0x7fffffffLL) {
+      pt.target_offset = (int)off;
+      pt.has_offset = 1;
+    }
+    pt.old_first = h->scroll_top;
+  }
+  return pt;
+}
+
+
+int host_scroll_page_dir(Host *h, int dir, const char *source,
+                                const char *seq) {
+  HostPageTarget pt;
+  int page;
+  int moved;
+  char kbuf[128];
+
+  if (!h || dir == 0)
+    return 0;
+  pt = host_page_target_build(h, dir);
+  page = pt.editable ? pt.page : (h->vis_rows > 1 ? h->vis_rows - 1 : 1);
+  if (page < 1)
+    page = 1;
+  h->axis_pending_dy = 0;
+  h->axis_accum_y = 0.0;
+  moved = host_scroll_by(h, dir > 0 ? page : -page);
+  log_escape_text(seq ? seq : "", kbuf, sizeof(kbuf));
+  printf("info host_scroll action=%s source=%s seq=%s page=%d\n",
+         dir > 0 ? "down" : "up", source ? source : "key",
+         kbuf[0] ? kbuf : "-", page);
+  fflush(stdout);
+  (void)moved;
+  if (pt.editable) {
+    int apply_ok = 1;
+    int response_ok = 1;
+    int point_moved = 0;
+    int new_first;
+    const char *code = "";
+
+    if (pt.has_offset) {
+      char offsetbuf[32];
+
+      h->page_goal_col = pt.goal_col;
+      h->page_goal_valid = 1;
+      snprintf(offsetbuf, sizeof(offsetbuf), "%d", pt.target_offset);
+      h->in_page_set_point = 1;
+      apply_ok = host_apply_command(h, "set-point", offsetbuf);
+      h->in_page_set_point = 0;
+      if (h->svc) {
+        response_ok = service_client_last_ok(h->svc);
+        code = service_client_last_code(h->svc);
+      }
+      else
+        response_ok = apply_ok;
+      point_moved = pt.target_offset != pt.from_offset;
+    }
+    if (h->svc) {
+      const ServiceView *nv = service_client_view(h->svc);
+      const ServicePane *np = service_active_pane(nv);
+
+      new_first = (nv->n_panes > 0 && np) ? np->first_line : h->scroll_top;
+    }
+    else
+      new_first = h->scroll_top;
+    printf("info host_page action=%s source=%s seq=%s page=%d surface=%s "
+           "from_line=%d to_line=%d goal_col=%d point_offset=%d moved=%d "
+           "old_first=%d first=%d response_ok=%d%s%s%s\n",
+           dir > 0 ? "down" : "up", source ? source : "key",
+           kbuf[0] ? kbuf : "-", page, pt.is_core ? "core" : "editable",
+           pt.from_line, pt.to_line, pt.goal_col,
+           pt.has_offset ? pt.target_offset : -1, point_moved,
+           pt.old_first, new_first, response_ok,
+           pt.has_offset ? "" : " reason=point_unavailable",
+           response_ok ? "" : " code=", response_ok ? "" : (code ? code : ""));
+    fflush(stdout);
+  }
+  return 1;
+}
+
+
+HostCmdResult host_recenter_action(Host *h, const char *source,
+                                          const char *seq) {
+  char kbuf[128];
+
+  log_escape_text(seq ? seq : "", kbuf, sizeof(kbuf));
+  if (!h)
+    return HOST_CMD_NOOP;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = service_active_pane(v);
+    const ServiceViewEntry *ae = NULL;
+    const char *text = NULL;
+    int line = 0;
+    int goal = 0;
+    int poff = -1;
+    int has_poff = 0;
+    int rows = 1;
+    int lines = 1;
+    int old_first;
+    int max_scroll;
+    int target;
+    int moved;
+    int new_first;
+    int response_ok = 1;
+    HostCmdResult result = HOST_CMD_OK;
+
+    if (!host_service_edit_point_state(h, v, &ae, &line, &goal, &poff,
+                                       &has_poff, &rows, &lines, &text)) {
+      const char *mode = host_command_mode_name(h);
+      int pane_first = (v->n_panes > 0 && p) ? p->first_line : h->scroll_top;
+      int pane_rows = (v->n_panes > 0 && p)
+                          ? host_pane_content_rows(p)
+                          : (h->vis_rows > 0 ? h->vis_rows : 0);
+
+      printf("info host_recenter source=%s seq=%s mode=%s editable=0 line=-1 "
+             "rows=%d old_first=%d first=%d moved=0 result=noop "
+             "reason=not_editable\n",
+             source ? source : "key", kbuf[0] ? kbuf : "-", mode, pane_rows,
+             pane_first, pane_first);
+      fflush(stdout);
+      return HOST_CMD_NOOP;
+    }
+    (void)text;
+    (void)goal;
+    old_first = (v->n_panes > 0 && p) ? p->first_line : h->scroll_top;
+    max_scroll = lines > rows ? lines - rows : 0;
+    target = line - rows / 2;
+    if (target < 0)
+      target = 0;
+    if (target > max_scroll)
+      target = max_scroll;
+    moved = target != old_first;
+    if (moved) {
+      if (v->n_panes > 0 && p && p->id && p->id[0]) {
+        char pane_esc[128];
+        char fields[256];
+
+        if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) == 0) {
+          snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d",
+                   pane_esc, target);
+          if (!host_send_window_request(h, "view-scroll", fields)) {
+            response_ok = 0;
+            result = HOST_CMD_FAILED;
+          }
+          else
+            response_ok = service_client_last_ok(h->svc);
+        }
+        else {
+          response_ok = 0;
+          result = HOST_CMD_FAILED;
+        }
+      }
+      else {
+        h->scroll_top = target;
+        h->redraw_needed = 1;
+      }
+    }
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+    new_first = (v->n_panes > 0 && p) ? p->first_line : h->scroll_top;
+    if (moved && response_ok == 0)
+      result = HOST_CMD_FAILED;
+    printf("info host_recenter source=%s seq=%s mode=editable editable=1 "
+           "line=%d rows=%d old_first=%d first=%d moved=%d point_offset=%d "
+           "result=%s\n",
+           source ? source : "key", kbuf[0] ? kbuf : "-", line, rows,
+           old_first, new_first, moved, has_poff ? poff : -1,
+           host_cmd_result_name(result));
+    fflush(stdout);
+    return result;
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    const char *text = slice_current_text(h->core);
+    int lines = count_lines(text ? text : "",
+                            text ? strlen(text) : 0);
+    int rows = h->vis_rows > 0 ? h->vis_rows : 1;
+    int line = 0;
+    int col = 0;
+    int max_scroll;
+    int target;
+    int old_first = h->scroll_top;
+    int moved;
+
+    if (lines < 1)
+      lines = 1;
+    core_cursor_line_col(h, &line, &col);
+    max_scroll = lines > rows ? lines - rows : 0;
+    target = line - rows / 2;
+    if (target < 0)
+      target = 0;
+    if (target > max_scroll)
+      target = max_scroll;
+    moved = target != old_first;
+    h->scroll_top = target;
+    if (moved)
+      h->redraw_needed = 1;
+    printf("info host_recenter source=%s seq=%s mode=core editable=1 line=%d "
+           "rows=%d old_first=%d first=%d moved=%d point_offset=%zu "
+           "result=ok\n",
+           source ? source : "key", kbuf[0] ? kbuf : "-", line, rows,
+           old_first, h->scroll_top, moved, slice_point(h->core));
+    fflush(stdout);
+    return HOST_CMD_OK;
+  }
+  {
+    const char *mode = host_command_mode_name(h);
+    int pane_first = h->scroll_top;
+    int pane_rows = h->vis_rows > 0 ? h->vis_rows : 0;
+
+    printf("info host_recenter source=%s seq=%s mode=%s editable=0 line=-1 "
+           "rows=%d old_first=%d first=%d moved=0 result=noop "
+           "reason=not_editable\n",
+           source ? source : "key", kbuf[0] ? kbuf : "-", mode, pane_rows,
+           pane_first, pane_first);
+    fflush(stdout);
+  }
+  return HOST_CMD_NOOP;
+}
+
+
+static int host_pane_visible_rows(Host *h, const ServiceView *v,
+                                  const ServicePane *p, int rows) {
+  int shift = 0;
+
+  if (rows < 1)
+    rows = 1;
+  if (!h || !p)
+    return rows;
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+      p == host_confirm_pane(h))
+    shift = host_confirm_shift_rows(h, p);
+  else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v))
+    shift = 1;
+  rows -= shift;
+  if (rows < 1)
+    rows = 1;
+  if (h->line_h > 0 && p->cols > 0 && p->rows > 0) {
+    int y0 = h->content_top + p->y * h->line_h;
+    int y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    int has_tabs = 0;
+    int y_start;
+    int avail;
+
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    y_start = y0 + (has_tabs ? h->line_h : 0) + shift * h->line_h;
+    avail = (y1 - y_start) / h->line_h;
+    if (avail < 1)
+      avail = 1;
+    if (rows > avail)
+      rows = avail;
+  }
+  return rows;
+}
+
+
+HostCmdResult host_pane_edge_action(Host *h, int bottom, const char *source,
+                                           const char *seq) {
+  const char *action = bottom ? "bottom" : "top";
+  const char *key = bottom ? "A-." : "A-,";
+  const char *src = source ? source : "command";
+  const char *mode;
+  char kbuf[128];
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  mode = host_command_mode_name(h);
+  log_escape_text(seq && seq[0] ? seq : key, kbuf, sizeof(kbuf));
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = NULL;
+    const ServicePane *p;
+    const char *text = NULL;
+    char view_id[160];
+    char err[128];
+    char offbuf[32];
+    int editable = 0;
+    int line = 0;
+    int goal = 0;
+    int poff = -1;
+    int has_poff = 0;
+    int rows = 1;
+    int lines = 1;
+    int first;
+    int target;
+    int off = -1;
+    int lstart = 0;
+    int from_offset = -1;
+    int moved = 0;
+    int ok;
+    int response_ok = 1;
+    int first_after;
+    int scroll_x = 0;
+    int scroll_x_after = 0;
+    HostCmdResult result;
+
+    view_id[0] = '\0';
+    editable = host_service_edit_point_state(h, v, &ae, &line, &goal, &poff,
+                                             &has_poff, &rows, &lines, &text);
+    if (!editable) {
+      printf("info host_pane_edge action=%s key=%s source=%s context=service "
+             "mode=%s editable=0 result=noop reason=not_editable "
+             "no_mutation=1\n", action, kbuf, src, mode);
+      fflush(stdout);
+      return HOST_CMD_NOOP;
+    }
+    p = service_active_pane(v);
+    if (v && v->n_panes > 0 && p) {
+      first = p->first_line;
+      scroll_x = p->scroll_x;
+    }
+    else {
+      first = h->scroll_top;
+      scroll_x = h->scroll_left;
+    }
+    rows = host_pane_visible_rows(h, v, p, rows);
+    if (lines < 1)
+      lines = 1;
+    if (first < 0)
+      first = 0;
+    if (first >= lines)
+      first = lines - 1;
+    target = bottom ? first + rows - 1 : first;
+    if (target < 0)
+      target = 0;
+    if (target >= lines)
+      target = lines - 1;
+    if (ae) {
+      snprintf(view_id, sizeof(view_id), "%s", ae->id ? ae->id : "");
+      if (ae->has_point_offset)
+        from_offset = ae->point_offset;
+    }
+    else if (has_poff)
+      from_offset = poff;
+    if (text) {
+      size_t len = strlen(text);
+      size_t lstart_byte = 0;
+      size_t lend_byte = 0;
+
+      line_bounds(text, len, target, &lstart_byte, &lend_byte);
+      if (lstart_byte <= 0x7fffffffUL)
+        off = (int)lstart_byte;
+    }
+    if (off < 0 && ae) {
+      const char *lt = host_entry_line_for_render(h, ae, target);
+
+      if (lt && ae->has_point_offset &&
+          host_window_line_start_offset(h, ae, target, &lstart) &&
+          lstart >= 0)
+        off = lstart;
+      if (off < 0 && view_id[0] &&
+          service_client_has_offered(h->svc, "view-point")) {
+        int voff = -1;
+
+        err[0] = '\0';
+        if (service_client_view_point(h->svc, view_id, target, 0, &voff,
+                                      err, sizeof(err)) == 0 && voff >= 0)
+          off = voff;
+      }
+    }
+    if (off < 0) {
+      printf("info host_pane_edge action=%s key=%s source=%s context=service "
+             "mode=%s editable=1 line=%d target_line=%d rows=%d lines=%d "
+             "first_line=%d result=noop reason=point_unavailable "
+             "no_mutation=1\n",
+             action, kbuf, src, mode, line, target, rows, lines, first);
+      fflush(stdout);
+      return HOST_CMD_NOOP;
+    }
+    snprintf(offbuf, sizeof(offbuf), "%d", off);
+    h->suppress_cursor_reveal = 1;
+    ok = host_apply_command(h, "set-point", offbuf);
+    h->suppress_cursor_reveal = 0;
+    response_ok = ok && service_client_last_ok(h->svc);
+    moved = from_offset >= 0 ? off != from_offset : 1;
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+    if (v && v->n_panes > 0 && p) {
+      first_after = p->first_line;
+      scroll_x_after = p->scroll_x;
+    }
+    else {
+      first_after = h->scroll_top;
+      scroll_x_after = h->scroll_left;
+    }
+    result = response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s editable=1 line=%d target_line=%d rows=%d lines=%d "
+           "first_line=%d first_line_after=%d scroll_x=%d scroll_x_after=%d "
+           "point_offset=%d target_offset=%d moved=%d response_ok=%d "
+           "result=%s\n",
+           action, kbuf, src, mode, line, target, rows, lines, first,
+           first_after, scroll_x, scroll_x_after, from_offset, off, moved,
+           response_ok, host_cmd_result_name(result));
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return result;
+  }
+  if (!h->core || slice_current_index(h->core) < 0) {
+    printf("info host_pane_edge action=%s key=%s source=%s context=core "
+           "mode=%s editable=0 result=noop reason=not_editable "
+           "no_mutation=1\n", action, kbuf, src, mode);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  {
+    const char *text = slice_current_text(h->core);
+    size_t len = text ? strlen(text) : 0;
+    int lines = count_lines(text ? text : "", len);
+    int rows = h->vis_rows > 0 ? h->vis_rows : 1;
+    int line = 0;
+    int col = 0;
+    int first;
+    int target;
+    size_t start = 0;
+    size_t end = 0;
+    int old_offset = (int)slice_point(h->core);
+    int old_scroll_top = h->scroll_top;
+    int old_scroll_left = h->scroll_left;
+    int new_offset;
+    char offbuf[32];
+    int ok;
+    HostCmdResult result;
+
+    if (lines < 1)
+      lines = 1;
+    core_cursor_line_col(h, &line, &col);
+    first = h->scroll_top;
+    if (first < 0)
+      first = 0;
+    if (first >= lines)
+      first = lines - 1;
+    target = bottom ? first + rows - 1 : first;
+    if (target < 0)
+      target = 0;
+    if (target >= lines)
+      target = lines - 1;
+    line_bounds(text ? text : "", len, target, &start, &end);
+    if (start > 0x7fffffffUL) {
+      printf("info host_pane_edge action=%s key=%s source=%s context=core "
+             "mode=%s editable=1 line=%d target_line=%d rows=%d lines=%d "
+             "first_line=%d result=noop reason=point_unavailable "
+             "no_mutation=1\n",
+             action, kbuf, src, mode, line, target, rows, lines, first);
+      fflush(stdout);
+      return HOST_CMD_NOOP;
+    }
+    snprintf(offbuf, sizeof(offbuf), "%zu", start);
+    h->suppress_cursor_reveal = 1;
+    ok = host_apply_command(h, "set-point", offbuf);
+    h->suppress_cursor_reveal = 0;
+    if (ok) {
+      h->scroll_top = old_scroll_top;
+      h->scroll_left = old_scroll_left;
+    }
+    new_offset = ok ? (int)slice_point(h->core) : old_offset;
+    result = ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+    printf("info host_pane_edge action=%s key=%s source=%s context=core "
+           "mode=%s editable=1 line=%d target_line=%d rows=%d lines=%d "
+           "first_line=%d first_line_after=%d scroll_x=%d scroll_x_after=%d "
+           "point_offset=%d target_offset=%zu moved=%d response_ok=%d "
+           "result=%s\n",
+           action, kbuf, src, mode, line, target, rows, lines, first,
+           h->scroll_top, old_scroll_left, h->scroll_left, old_offset, start,
+           new_offset != old_offset, ok ? 1 : 0,
+           host_cmd_result_name(result));
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return result;
+  }
+}
+
+
+int host_scroll_page_key(Host *h, const char *seq, const char *source) {
+  int dir = host_scroll_page_key_dir(seq);
+
+  if (!dir)
+    return 0;
+  if (!h || (!h->svc && !h->core))
+    return 0;
+  if (h->pending_prefix[0] != '\0')
+    host_pending_clear(h, "scroll_page");
+  if (h->svc) {
+    const ServiceViewEntry *fe = host_focused_entry(h);
+
+    if (fe && host_entry_is_dir(fe))
+      return host_dir_key(h, fe, seq);
+  }
+  return host_scroll_page_dir(h, dir, source ? source : "key", seq);
+}
+
+
+const ServiceListingEntry *host_dir_find_entry(
+    const ServiceViewEntry *ae, const ServiceRow *r) {
+  const char *name = NULL;
+  int i;
+
+  if (!ae || !r || (r->kind && strcmp(r->kind, "parent") == 0))
+    return NULL;
+  if (r->n_cells > 0 && r->cells[0].text && r->cells[0].text[0])
+    name = r->cells[0].text;
+  else if (r->id && strncmp(r->id, "dir:", 4) == 0)
+    name = r->id + 4;
+  if (!name || !name[0])
+    return NULL;
+  for (i = 0; i < ae->n_listing_entry_items; i++) {
+    const ServiceListingEntry *le = &ae->listing_entry_items[i];
+
+    if (le->name && strcmp(le->name, name) == 0)
+      return le;
+  }
+  return NULL;
+}
+
+
+static int host_dir_row_marked(const ServiceViewEntry *e, const char *path) {
+  int i;
+
+  if (!e || !path || !path[0])
+    return 0;
+  for (i = 0; i < e->n_listing_marks; i++) {
+    if (e->listing_marks[i] && strcmp(e->listing_marks[i], path) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+
+static void host_dir_format_mode(uint32_t mode, char out[11]) {
+  uint32_t type = mode & 0170000u;
+  char t = '?';
+  int i = 0;
+
+  if (mode == 0) {
+    snprintf(out, 11, "?????????");
+    return;
+  }
+  switch (type) {
+  case 0040000u:
+    t = 'd';
+    break;
+  case 0120000u:
+    t = 'l';
+    break;
+  case 0100000u:
+    t = '-';
+    break;
+  case 0010000u:
+    t = 'p';
+    break;
+  case 0140000u:
+    t = 's';
+    break;
+  case 0060000u:
+    t = 'b';
+    break;
+  case 0020000u:
+    t = 'c';
+    break;
+  default:
+    t = '?';
+    break;
+  }
+  out[i++] = t;
+  {
+    static const unsigned int bits[9] = {
+      0400u, 0200u, 0100u, 0040u, 0020u, 0010u, 0004u, 0002u, 0001u,
+    };
+    static const char chars[9] = { 'r', 'w', 'x', 'r', 'w', 'x', 'r', 'w', 'x' };
+
+    for (int k = 0; k < 9; k++)
+      out[i++] = (mode & bits[k]) ? chars[k] : '-';
+  }
+  if ((mode & 04000u) != 0)
+    out[3] = (mode & 0100u) ? 's' : 'S';
+  if ((mode & 02000u) != 0)
+    out[6] = (mode & 0010u) ? 's' : 'S';
+  if ((mode & 01000u) != 0)
+    out[9] = (mode & 0001u) ? 't' : 'T';
+  out[10] = '\0';
+}
+
+
+static void host_dir_format_date(int64_t mtime, char *out, size_t cap) {
+  static const char *months[12] = {
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  };
+  time_t sec;
+  struct tm tm;
+
+  if (mtime <= 0) {
+    snprintf(out, cap, "?");
+    return;
+  }
+  sec = (time_t)(mtime / 1000000000LL);
+  if (!gmtime_r(&sec, &tm)) {
+    snprintf(out, cap, "?");
+    return;
+  }
+  snprintf(out, cap, "%s %02d, %2dh%02d",
+           months[tm.tm_mon >= 0 && tm.tm_mon < 12 ? tm.tm_mon : 0],
+           tm.tm_mday, tm.tm_hour, tm.tm_min);
+}
+
+
+static const char *host_dir_short_home(const char *raw, char *out,
+                                       size_t cap) {
+  const char *home = getenv("HOME");
+  size_t hl;
+
+  if (!raw) {
+    snprintf(out, cap, "?");
+    return out;
+  }
+  if (home && home[0] == '/') {
+    hl = strlen(home);
+    while (hl > 1 && home[hl - 1] == '/')
+      hl--;
+    if (strlen(raw) == hl && strncmp(raw, home, hl) == 0) {
+      snprintf(out, cap, "~");
+      return out;
+    }
+    if (strncmp(raw, home, hl) == 0 && raw[hl] == '/') {
+      snprintf(out, cap, "~%s", raw + hl);
+      return out;
+    }
+  }
+  snprintf(out, cap, "%s", raw);
+  return out;
+}
+
+
+static void host_dir_draw_cell(Host *h, ShmBuffer *b, const char *text,
+                               int col, int width, int right_align,
+                               int scroll_x, int text_x0, int baseline,
+                               int clip_y0, int clip_y1, int clip_x1,
+                               HostColor color) {
+  double pen_x;
+  int cw;
+
+  if (!text || !text[0])
+    return;
+  cw = display_width_segment(text, strlen(text), NULL);
+  if (width > 0 && cw > width) {
+    /* Clip fixed-width metadata cells at their column boundary. */
+    int avail = width;
+
+    if (avail <= 0)
+      return;
+    {
+      size_t n = 0;
+      size_t used = 0;
+
+      while (text[n] && used < (size_t)avail) {
+        uint32_t cp = 0;
+        int valid = 0;
+        size_t step = host_utf8_decode(text, strlen(text), n, &cp, &valid);
+        int w = host_cp_display_width(cp, valid);
+
+        if (used + (size_t)w > (size_t)avail)
+          break;
+        used += (size_t)w;
+        n += step;
+      }
+      if (right_align)
+        col += avail - (int)used;
+      pen_x = (double)text_x0 + (double)(col - scroll_x) * h->cell_w;
+      if (n > 0)
+        draw_text_run(h, b, text, n, pen_x, (double)baseline, text_x0,
+                      clip_y0, clip_x1, clip_y1, color, 0);
+      return;
+    }
+  }
+  if (right_align)
+    col += width - cw;
+  pen_x = (double)text_x0 + (double)(col - scroll_x) * h->cell_w;
+  draw_text_run(h, b, text, strlen(text), pen_x, (double)baseline, text_x0,
+                clip_y0, clip_x1, clip_y1, color, 0);
+}
+
+
+static void host_draw_dir_row(Host *h, ShmBuffer *b,
+                              const ServiceViewEntry *ae,
+                              const ServiceRow *r,
+                              const ServiceListingEntry *le, int scroll_x,
+                              int text_x0, int baseline, int clip_y0,
+                              int clip_y1, int clip_x1) {
+  const HostPalette *pal = host_palette(h);
+  HostColor meta = pal->text_primary;
+
+  if (!r || (r->kind && strcmp(r->kind, "parent") == 0) || !le) {
+    host_dir_draw_cell(h, b, "../", HOST_DIR_NAME_COL, 0, 0, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1,
+                       pal->dir_dir);
+    return;
+  }
+  {
+    int marked = host_dir_row_marked(ae, le->path);
+    char modebuf[16];
+    char userbuf[64];
+    char groupbuf[64];
+    char sizebuf[64];
+    char datebuf[64];
+    uint32_t type = le->mode & 0170000u;
+    HostColor name_color = pal->text_primary;
+    int name_col = HOST_DIR_NAME_COL;
+    int name_cells;
+
+    if (marked)
+      host_dir_draw_cell(h, b, "\xe2\x9c\x93", 0, 2, 0, scroll_x, text_x0,
+                         baseline, clip_y0, clip_y1, clip_x1,
+                         pal->text_primary);
+    host_dir_format_mode(le->mode, modebuf);
+    host_dir_draw_cell(h, b, modebuf, HOST_DIR_MODE_COL, 10, 0, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
+    if (le->mode == 0) {
+      snprintf(userbuf, sizeof(userbuf), "?");
+      snprintf(groupbuf, sizeof(groupbuf), "?");
+      snprintf(sizebuf, sizeof(sizebuf), "?");
+      snprintf(datebuf, sizeof(datebuf), "?");
+    }
+    else {
+      if (le->user && le->user[0])
+        snprintf(userbuf, sizeof(userbuf), "%s", le->user);
+      else
+        snprintf(userbuf, sizeof(userbuf), "%u", le->uid);
+      if (le->group && le->group[0])
+        snprintf(groupbuf, sizeof(groupbuf), "%s", le->group);
+      else
+        snprintf(groupbuf, sizeof(groupbuf), "%u", le->gid);
+      snprintf(sizebuf, sizeof(sizebuf), "%lld", (long long)le->size);
+      host_dir_format_date(le->mtime, datebuf, sizeof(datebuf));
+    }
+    host_dir_draw_cell(h, b, userbuf, HOST_DIR_USER_COL, 8, 0, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
+    host_dir_draw_cell(h, b, groupbuf, HOST_DIR_GROUP_COL, 8, 0, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
+    host_dir_draw_cell(h, b, sizebuf, HOST_DIR_SIZE_COL, HOST_DIR_SIZE_W, 1,
+                       scroll_x, text_x0, baseline, clip_y0, clip_y1,
+                       clip_x1, meta);
+    host_dir_draw_cell(h, b, datebuf, HOST_DIR_DATE_COL, 13, 0, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
+    if (type == 0040000u)
+      name_color = pal->dir_dir;
+    else if (type == 0120000u)
+      name_color = pal->dir_link;
+    else if (type == 0100000u)
+      name_color = pal->dir_file;
+    {
+      char namebuf[1024];
+      const char *raw = le->name ? le->name : "";
+      int is_dir = type == 0040000u;
+      size_t need = strlen(raw) + (is_dir ? 2 : 1);
+
+      if (need > sizeof(namebuf))
+        need = sizeof(namebuf);
+      snprintf(namebuf, sizeof(namebuf), "%s%s", raw, is_dir ? "/" : "");
+      host_dir_draw_cell(h, b, namebuf, name_col, 0, 0, scroll_x, text_x0,
+                         baseline, clip_y0, clip_y1, clip_x1, name_color);
+      name_cells = display_width_segment(namebuf, strlen(namebuf), NULL);
+    }
+    if (le->link_target && le->link_target[0]) {
+      char dest[4096];
+      char arrow[8];
+      int arrow_col = name_col + name_cells + 2;
+
+      snprintf(arrow, sizeof(arrow), "\xe2\x86\x92");
+      host_dir_draw_cell(h, b, arrow, arrow_col, 1, 0, scroll_x, text_x0,
+                         baseline, clip_y0, clip_y1, clip_x1,
+                         le->link_broken ? pal->dir_link_broken
+                                         : pal->text_primary);
+      host_dir_short_home(le->link_target, dest, sizeof(dest));
+      host_dir_draw_cell(h, b, dest, arrow_col + 2, 0, 0, scroll_x, text_x0,
+                         baseline, clip_y0, clip_y1, clip_x1, meta);
+    }
+  }
+}
+
+
+static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
+  const HostPalette *pal = host_palette(h);
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0, x1, y0;
+  int slot;
+  int tabs_x;
+  int acc = 0;
+  int t;
+  int active_index = v ? v->active_tab_index : -1;
+  const ServicePane *ap = service_active_pane(v);
+  const ServiceViewEntry *aae = ap && ap->view
+      ? service_view_find_entry(v, ap->view) : NULL;
+  int bar_modified = host_entry_is_editable(aae) && aae->modified;
+  HostColor tab_fg = pal->text_emph;
+  double baseline;
+
+  if (!v || v->n_tabs <= 0)
+    return;
+  x0 = h->margin_px;
+  x1 = v->cols > 0
+           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
+           : b->w;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > b->w)
+    x1 = b->w;
+  y0 = h->content_top;
+  if (x1 <= x0 || y0 < 0 || y0 + h->line_h > b->h)
+    return;
+  slot = host_modified_slot_px(h);
+  tabs_x = x0 + 4 * s + slot;
+  baseline = (double)y0 + (double)h->ascent_px;
+  buf_fill_color(b, x0, y0, x1, y0 + h->line_h, pal->tab_bg_focused);
+  if (bar_modified) {
+    int icon_size = h->line_h - 6 * s;
+
+    if (icon_size >= 6)
+      host_draw_save_icon(b, x0 + 4 * s + (s > 1 ? s : 2),
+                          y0 + (h->line_h - icon_size) / 2, icon_size, s,
+                          pal->text_emph, x0, y0, tabs_x, y0 + h->line_h);
+  }
+  for (t = 0; t < v->n_tabs; t++) {
+    const char *title = v->tabs[t].title ? v->tabs[t].title : "?";
+    int active = active_index == t;
+    int title_cells = host_tab_title_cells(title);
+    int tab_start = tabs_x + (int)llround((double)acc * h->cell_w);
+    int content_x = tabs_x + (int)llround((double)(acc + 1) * h->cell_w);
+    int close_x = tabs_x +
+        (int)llround((double)(acc + 1 + title_cells) * h->cell_w);
+    char lead[2];
+    const char *close = active ? "] " : " ";
+
+    lead[0] = active ? '[' : ' ';
+    lead[1] = '\0';
+    draw_text_run(h, b, lead, 1, (double)tab_start, baseline, tab_start,
+                  y0, x1, y0 + h->line_h, tab_fg, 0);
+    if (host_tab_title_is_dir(title)) {
+      const char *name = title + 4;
+      int icon_size = h->line_h - 6 * s;
+      int icon_slot_w =
+          (int)llround((double)HOST_ML_ICON_COLS * h->cell_w);
+      char title_esc[256];
+
+      log_escape_text(title, title_esc, sizeof(title_esc));
+      if (h->opt.quiet_log == 0)
+        printf("info host_dir_tab pane=%s index=%d title=\"%s\" "
+               "label=\"%s\" icon=dir cells=%d active=%d\n",
+               v->active_pane ? v->active_pane : "", t, title_esc, name,
+               title_cells, active);
+      int icon_x = content_x +
+          (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
+                        (double)icon_size) / 2.0);
+      int icon_y = y0 + (h->line_h - icon_size) / 2;
+      int icon_clip_x1 = content_x + icon_slot_w;
+
+      if (icon_clip_x1 > x1)
+        icon_clip_x1 = x1;
+      if (icon_size >= 6)
+        host_draw_mode_icon(h, b, HOST_MODE_ICON_DIR, "dir", NULL, icon_x,
+                            icon_y, icon_size, s, tab_fg, content_x, y0,
+                            icon_clip_x1, y0 + h->line_h);
+      if (name[0]) {
+        int name_x = content_x +
+            (int)llround((double)(HOST_ML_ICON_COLS + 1) * h->cell_w);
+
+        draw_text_run(h, b, name, strlen(name), (double)name_x, baseline,
+                      name_x, y0, x1, y0 + h->line_h, tab_fg, 0);
+      }
+    }
+    else {
+      draw_text_run(h, b, title, strlen(title), (double)content_x,
+                    baseline, content_x, y0, x1, y0 + h->line_h, tab_fg, 0);
+    }
+    draw_text_run(h, b, close, strlen(close), (double)close_x, baseline,
+                  close_x, y0, x1, y0 + h->line_h, tab_fg, 0);
+    acc += host_tab_entry_cells(v, t);
+  }
+}
+
+
+static void draw_service_panes(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *v = service_client_view(h->svc);
+  int i;
+  int t;
+  int s = h->scale > 0 ? h->scale : 1;
+
+  if (host_area_tab_bar_visible(v))
+    draw_area_tab_bar(h, b, v);
+  h->cursor_x = 0;
+  h->cursor_y = 0;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *ae;
+    int x0, y0, x1, y1;
+    int has_tabs;
+    int content_rows;
+    int content_y0;
+    int text_x0;
+    int content_cols;
+    int gutter_cols = 0;
+    int gutter_lines = 0;
+    int number_width = 0;
+    int gutter_left;
+    int gutter_right;
+    int editable_gutter = 0;
+    int content_bottom;
+    int scroll_x = 0;
+    int r;
+    int focused;
+    HostScrollbarGeom gv;
+    HostScrollbarGeom gh;
+    int has_v = 0;
+    int has_h = 0;
+    int text_x1;
+    int pane_total = 0;
+    int p_max_x = 0;
+    char pane_key[96];
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    x1 = h->margin_px + (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > b->w)
+      x1 = b->w;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+    has_tabs = 0;
+    content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows - (has_tabs ? 1 : 0);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+        p == host_confirm_pane(h)) {
+      int shift = host_confirm_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (host_prompt_inline_goto_line(h) &&
+             p == service_active_pane(v)) {
+      content_y0 += h->line_h;
+      content_rows -= 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    content_bottom = content_y0 + content_rows * h->line_h;
+    if (content_bottom > y1)
+      content_bottom = y1;
+    focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+    scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+    content_cols = host_pane_content_cols_for(h, p, ae);
+    gutter_left = x0 + 4 * s;
+    gutter_right = gutter_left;
+    if (ae && ae->editable && host_entry_is_editable(ae)) {
+      editable_gutter = 1;
+      gutter_lines = host_entry_line_count_for_gutter(h, ae);
+      number_width = host_gutter_number_width(gutter_lines);
+      gutter_cols = host_gutter_cols_for_line_count(gutter_lines);
+      gutter_right = gutter_left +
+          (int)llround((double)gutter_cols * h->cell_w);
+      if (gutter_right > x1)
+        gutter_right = x1;
+      text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+      if (text_x0 > x1)
+        text_x0 = x1;
+      if (text_x0 <= gutter_right && gutter_right < x1)
+        text_x0 = gutter_right;
+    }
+    else
+      text_x0 = x0 + 4 * s;
+    if (editable_gutter)
+      host_log_gutter(h, "editable", p->id ? p->id : "",
+                      ae && ae->id ? ae->id : "", gutter_lines, number_width,
+                      gutter_cols, gutter_left, gutter_right, text_x0,
+                      content_y0, p->first_line, scroll_x,
+                      ae ? ae->point_line : -1, focused);
+    memset(&gv, 0, sizeof(gv));
+    memset(&gh, 0, sizeof(gh));
+    pane_key[0] = '\0';
+    snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
+    pane_total = ae ? service_entry_line_count(ae) : 0;
+    if (pane_total > 0 && content_y0 < y1)
+      has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+                             content_rows, p->first_line, 0, 0, &gv);
+    text_x1 = x1;
+    if (has_v) {
+      text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+      if (text_x1 < text_x0 + s)
+        text_x1 = x1;
+    }
+    if (ae) {
+      p_max_x = host_pane_max_scroll_x(h, v, p, ae);
+      if (p_max_x > 0 && content_y0 < y1)
+        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
+                               content_cols, scroll_x, &gh);
+    }
+    if (v->n_panes > 1) {
+      /* divider between split panes */
+      buf_fill_color(b, x0, y0, x0 + s, y1, pal->pane_divider);
+      buf_fill_color(b, x0, y0, x1, y0 + s, pal->pane_divider);
+    }
+    if (focused)
+      buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
+                     pal->pane_focus_border);
+    if (h->special.active && p->id &&
+        host_special_has_pane(h, p->id)) {
+      if (host_describe_active(h)) {
+        host_describe_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                content_rows, has_tabs, focused);
+        continue;
+      }
+      if (host_about_active(h)) {
+        host_about_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                             content_rows, has_tabs, focused);
+        continue;
+      }
+      if (host_describe_command_active(h)) {
+        host_describe_command_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                        content_rows, has_tabs, focused);
+        continue;
+      }
+      if (host_buffers_active(h))
+        host_buffers_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                               content_rows, has_tabs, focused);
+      else if (host_options_active(h))
+        host_options_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                               content_rows, has_tabs, focused);
+      else if (host_man_active(h))
+        host_man_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                           content_rows, has_tabs, focused);
+      else if (host_vc_active(h))
+        host_vc_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                          content_rows, has_tabs, focused);
+      else if (host_messages_active(h))
+        host_messages_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                                content_rows, has_tabs, focused);
+      if (host_describe_active(h) || host_about_active(h) ||
+          host_describe_command_active(h) || host_buffers_active(h) ||
+          host_options_active(h) || host_man_active(h) ||
+          host_vc_active(h) || host_messages_active(h))
+        continue;
+    }
+    if (ae && host_entry_is_markdown(ae)) {
+      host_markdown_draw_pane(h, b, p, ae, x0, y0, x1, y1, content_y0,
+                              content_rows, text_x0, text_x1, scroll_x,
+                              focused);
+    }
+    else if (ae && host_entry_is_processes(ae)) {
+      host_processes_draw_pane(h, b, ae, p, x0, y0, x1, y1, content_y0,
+                               content_rows, text_x0, text_x1, scroll_x,
+                               focused);
+    }
+    else if (ae && (ae->n_lines > 0 || (h->windowed_on && ae->has_window))) {
+      int is_dir = ae->surface && strcmp(ae->surface, "dir") == 0;
+      int is_code = ae->kind && strcmp(ae->kind, "external-stream") == 0;
+      int is_output = host_entry_is_output(ae);
+      int code_sel = is_code ? host_code_row_selected_index(ae) : -1;
+      int ts_entry = !is_dir && !is_code && !is_output && service_active_entry(v) == ae;
+      char doc[HOST_SYNTAX_DOC_MAX];
+      SyntaxLang src_lang = SYN_LANG_PLAIN;
+
+      doc[0] = '\0';
+      if (is_code) {
+        const char *key = ae->id ? ae->id : (ae->title ? ae->title : "");
+
+        snprintf(doc, sizeof(doc), "code:%s", key);
+        src_lang = SYN_LANG_DIFF;
+      }
+      else if (!is_dir && !is_output) {
+        const char *nm = (ae->buffer_name && ae->buffer_name[0])
+                             ? ae->buffer_name
+                             : (ae->title ? ae->title
+                                          : (v->buffer_name ? v->buffer_name
+                                                            : ""));
+        const char *key = ae->id ? ae->id
+                                 : (ae->buffer_name ? ae->buffer_name
+                                                    : (ae->title ? ae->title
+                                                                 : ""));
+
+        snprintf(doc, sizeof(doc), "src:%s", key);
+        src_lang = syntax_detect_language(nm, ae->title);
+      }
+      if (h->windowed_on && ae) {
+        size_t used = strlen(doc);
+
+        snprintf(doc + used, sizeof(doc) - used, "|rev=%d",
+                 service_entry_content_revision(ae));
+      }
+      if (editable_gutter && content_bottom > content_y0)
+        buf_fill_color(b, gutter_left, content_y0, gutter_right,
+                       content_bottom, pal->gutter_bg);
+      for (r = 0; r < content_rows; r++) {
+        int li = p->first_line + r;
+        const char *line_kind = NULL;
+        const char *line_text = host_entry_line_for_render(h, ae, li);
+        size_t line_len;
+        const SyntaxSpan *spans = NULL;
+        int n_spans = 0;
+        double baseline;
+        const ServiceRow *dir_row = NULL;
+        const ServiceListingEntry *dir_entry = NULL;
+        const ServiceRow *code_row = NULL;
+
+        if (is_dir) {
+          dir_row = service_entry_row_at(ae, li);
+          dir_entry = host_dir_find_entry(ae, dir_row);
+        }
+        else if (is_code)
+          code_row = service_entry_row_at(ae, li);
+        if (!line_text) {
+          int total = service_entry_line_count(ae);
+
+          /* Past EOF is blank in both legacy and windowed (preserves the
+           * small-windowed PPM == legacy contract). A missing row inside the
+           * document is a genuine window gap/truncation: deterministic marker. */
+          if (li < 0 || li >= total || !h->windowed_on)
+            continue;
+          baseline =
+              (double)(content_y0 + r * h->line_h) + (double)h->ascent_px;
+          h->window_missing_rows++;
+          h->window_render_payload += 3;
+          draw_text_run(h, b, "\xe2\x80\xa6", 3, (double)text_x0,
+                        baseline, text_x0, content_y0, text_x1,
+                        content_y0 + content_rows * h->line_h, pal->text_dim,
+                        0);
+          continue;
+        }
+        if (editable_gutter) {
+          int row_y = content_y0 + r * h->line_h;
+          int row_bottom = row_y + h->line_h;
+          int active = ae->editable && li == ae->point_line;
+          size_t gutter_len = strlen(line_text);
+          HostColor num_color;
+
+          if (row_bottom > content_bottom)
+            row_bottom = content_bottom;
+          if (active && focused && row_bottom > row_y)
+            buf_fill_color(b, gutter_left, row_y, gutter_right, row_bottom,
+                           pal->gutter_active_bg);
+          num_color = active ? (focused ? pal->gutter_active_fg
+                                        : pal->gutter_active_dim_fg)
+                             : pal->gutter_fg;
+          if (!host_gutter_line_blank(line_text, gutter_len))
+            host_draw_gutter_number(h, b, gutter_left, gutter_right,
+                                    number_width, li + 1, row_y, content_y0,
+                                    content_bottom, num_color);
+        }
+        if (is_code) {
+          line_kind = host_code_line_kind(ae, li);
+          if (line_kind && strcmp(line_kind, "diff-add") == 0)
+            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
+                           x1 - s, content_y0 + (r + 1) * h->line_h,
+                           pal->diff_add_bg);
+          else if (line_kind &&
+                   (strcmp(line_kind, "diff-del") == 0 ||
+                    strcmp(line_kind, "diff-delete") == 0))
+            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
+                           x1 - s, content_y0 + (r + 1) * h->line_h,
+                           pal->diff_del_bg);
+          else if (line_kind &&
+                   (strcmp(line_kind, "diff-replace") == 0 ||
+                    strcmp(line_kind, "diff-repl") == 0))
+            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
+                           x1 - s, content_y0 + (r + 1) * h->line_h,
+                           pal->diff_replace_bg);
+        }
+        if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
+          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
+                         content_y0 + (r + 1) * h->line_h, pal->status_bg);
+        if (is_dir && li == ae->listing_cursor)
+          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
+                         content_y0 + (r + 1) * h->line_h,
+                         pal->dir_selected_bg);
+        if (is_code && li == code_sel)
+          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
+                         content_y0 + (r + 1) * h->line_h,
+                         pal->code_selected_bg);
+        line_len = strlen(line_text);
+        if (h->windowed_on)
+          h->window_render_payload += line_len;
+        if (ae->editable && !is_dir && !is_code && !is_output) {
+          int sel0 = 0;
+          int sel1 = 0;
+
+          if (host_service_selection_line(h, ae, v, li, line_text, line_len,
+                                          &sel0, &sel1))
+            host_draw_selection_span(h, b, text_x0,
+                                     content_y0 + r * h->line_h, h->line_h,
+                                     scroll_x, text_x0, text_x1, sel0, sel1);
+        }
+        {
+          int ts_line = 0;
+
+          if (is_code)
+            syntax_fetch_code_line(h, doc, li, line_text, line_len, line_kind,
+                                   &spans, &n_spans);
+          else if (!is_dir && !is_output) {
+            if (ts_entry)
+              ts_line = host_ts_take_line(h, li, line_text, line_len, &spans,
+                                          &n_spans);
+            if (!ts_line)
+              syntax_fetch_line(h, doc, src_lang, li, line_text, line_len,
+                                &spans, &n_spans);
+          }
+          baseline =
+              (double)(content_y0 + r * h->line_h) + (double)h->ascent_px;
+          if (is_dir && dir_row)
+            host_draw_dir_row(h, b, ae, dir_row, dir_entry, scroll_x,
+                              text_x0, (int)llround(baseline), content_y0,
+                              content_y0 + content_rows * h->line_h, text_x1);
+          else if (is_dir && ae->listing_entries == 0 && line_len == 0 &&
+                   li == 0)
+            host_dir_draw_cell(h, b, "Empty directory", HOST_DIR_NAME_COL, 0,
+                               0, scroll_x, text_x0, (int)llround(baseline),
+                               content_y0,
+                               content_y0 + content_rows * h->line_h, text_x1,
+                               pal->text_dim);
+          else
+            draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
+                               baseline, text_x0, content_y0, text_x1,
+                               content_y0 + content_rows * h->line_h, 1, spans,
+                               n_spans, ts_line, scroll_x);
+        }
+        if (is_code && li == code_sel && code_row &&
+            code_row->n_actions > 0) {
+          int chip_col =
+              display_width_segment(line_text, line_len, NULL) +
+              HOST_CODE_ACTION_GAP;
+          int ai;
+
+          for (ai = 0; ai < code_row->n_actions; ai++) {
+            char chip[160];
+            int cw;
+
+            host_code_action_chip_text(code_row, ai, chip, sizeof(chip));
+            cw = display_width_segment(chip, strlen(chip), NULL);
+            if (chip[0]) {
+              double cpen = (double)text_x0 +
+                            (double)(chip_col - scroll_x) * h->cell_w;
+
+              draw_text_run(h, b, chip, strlen(chip), cpen, baseline,
+                            text_x0, content_y0, text_x1, content_bottom,
+                            pal->text_emph, 0);
+            }
+            chip_col += cw + 1;
+          }
+        }
+        if (ae->editable && li == ae->point_line) {
+          int uy = content_y0 + (r + 1) * h->line_h - s;
+          int ux0 = editable_gutter ? gutter_right : x0 + 2 * s;
+
+          if (uy < content_y0 + r * h->line_h)
+            uy = content_y0 + r * h->line_h;
+          buf_fill_color(b, ux0, uy, x1 - s, uy + s,
+                         focused ? pal->active_line : pal->active_line_dim);
+        }
+      }
+      if (editable_gutter && content_bottom > content_y0 &&
+          gutter_right > gutter_left) {
+        int bx0 = gutter_right - s;
+
+        if (bx0 < gutter_left)
+          bx0 = gutter_left;
+        buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
+                       pal->gutter_border);
+      }
+    }
+    if (focused && ae && ae->editable) {
+      int line = ae->point_line;
+      int poff = -1;
+      int pcol = 0;
+      int col = host_service_cursor_display_col(h, v, ae, &line, &poff,
+                                                &pcol);
+
+      if (line >= p->first_line && line < p->first_line + content_rows) {
+        int row = line - p->first_line;
+        int vcol = col - scroll_x;
+        int cy = content_y0 + row * h->line_h;
+        int cw = 2 * s;
+
+        h->cursor_x = col;
+        h->cursor_y = line;
+        h->cursor_display_col = col;
+        h->cursor_point_offset = poff;
+        h->cursor_point_col = pcol;
+        if (vcol >= 0 && vcol < content_cols) {
+          int cx = text_x0 + (int)llround((double)vcol * h->cell_w);
+
+          if (cx >= text_x0 && cx < text_x1) {
+            if (cw < 2)
+              cw = 2;
+            buf_fill_color(b, cx, cy + s, cx + cw, cy + h->line_h - s,
+                           pal->cursor);
+          }
+        }
+      }
+    }
+    if (has_v)
+      host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key);
+    if (has_h)
+      host_draw_scrollbar(h, b, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key);
+  }
+  for (i = 0; i < v->n_splits; i++) {
+    const ServiceSplit *sp = &v->splits[i];
+
+    if (!sp->orientation || sp->cols <= 0 || sp->rows <= 0)
+      continue;
+    if (strcmp(sp->orientation, "vertical") == 0) {
+      int dx = h->margin_px +
+          (int)llround((double)sp->divider * h->cell_w);
+      int y0 = h->content_top + sp->y * h->line_h;
+      int y1 = h->content_top + (sp->y + sp->rows) * h->line_h;
+
+      if (y0 < h->content_top)
+        y0 = h->content_top;
+      if (y1 > h->status_top)
+        y1 = h->status_top;
+      if (dx >= 0 && dx + s <= b->w && y1 > y0)
+        buf_fill_color(b, dx, y0, dx + s, y1, pal->pane_divider);
+    }
+    else if (strcmp(sp->orientation, "horizontal") == 0) {
+      int dy = h->content_top + sp->divider * h->line_h;
+      int x0 = h->margin_px +
+          (int)llround((double)sp->x * h->cell_w);
+      int x1 = h->margin_px +
+          (int)llround((double)(sp->x + sp->cols) * h->cell_w);
+
+      if (x0 < 0)
+        x0 = 0;
+      if (x1 > b->w)
+        x1 = b->w;
+      if (dy > h->content_top && dy <= h->status_top && x1 > x0)
+        buf_fill_color(b, x0, dy - s, x1, dy, pal->pane_divider);
+    }
+  }
+  /* Dividers sit on the pane boundary cell; keep the focused pane's left
+   * focus border above the divider like the per-pane draw path. */
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    int x0, y0, x1, y1;
+    int has_tabs;
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    if (!(p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0))
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > b->w)
+      x1 = b->w;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    has_tabs = 0;
+    buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
+                   pal->pane_focus_border);
+  }
+}
+
+
+static void draw_goto_line_band(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  HostPromptBandGeom g;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int border;
+  int text_x;
+  double baseline;
+  char text[2200];
+  size_t cursor, plen, tlen;
+  int cols;
+  double cx;
+  int bx;
+  char key[512];
+
+  if (!h || !host_prompt_band_geom(h, b->w, &g))
+    return;
+  border = s;
+  if (border < 1)
+    border = 1;
+  buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->prompt_bg);
+  if (g.y1 - border >= g.y0)
+    buf_fill_color(b, g.x0, g.y1 - border, g.x1, g.y1, pal->prompt_border);
+  snprintf(text, sizeof(text), "goto line: %s",
+           h->host_prompt_text[0] ? h->host_prompt_text : "");
+  text_x = g.x0 + 4 * s;
+  baseline = (double)g.y0 +
+             (double)(h->ascent_px > 0 ? h->ascent_px : (g.y1 - g.y0) * 3 / 4);
+  draw_text_run(h, b, text, strlen(text), (double)text_x, baseline,
+                g.x0 + border, g.y0 + border, g.x1 - border,
+                g.y1 - border, pal->text_primary, 0);
+  tlen = strlen(h->host_prompt_text);
+  cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor : tlen;
+  plen = strlen("goto line: ");
+  cols = display_width_segment("goto line: ", plen, NULL) +
+         display_width_segment(h->host_prompt_text, cursor, NULL);
+  cx = (double)text_x + (double)cols * (h->cell_w > 0.0 ? h->cell_w : 9.0);
+  bx = (int)llround(cx);
+  if (bx + 2 * s > g.x1 - border)
+    bx = g.x1 - border - 2 * s;
+  if (bx < g.x0 + border)
+    bx = g.x0 + border;
+  if (bx + 2 * s <= g.x1 - border)
+    buf_fill_color(b, bx, g.y0 + border, bx + 2 * s, g.y1 - border,
+                   pal->cursor);
+  snprintf(key, sizeof(key), "%s|%s|%d,%d,%d,%d|%s",
+           h->host_prompt_kind, host_theme_name(h), g.x0, g.y0,
+           g.x1 - g.x0, g.y1 - g.y0, g.pane);
+  if (strcmp(key, h->host_prompt_band_log_key) != 0) {
+    snprintf(h->host_prompt_band_log_key, sizeof(h->host_prompt_band_log_key),
+             "%s", key);
+    printf("info host_prompt_band active=1 kind=goto-line inline=1 pane=%s "
+           "x=%d y=%d w=%d h=%d content_shift=%d source=render\n",
+           g.pane[0] ? g.pane : "-", g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0,
+           h->line_h > 0 ? h->line_h : 1);
+    fflush(stdout);
+  }
+}
+
+
+static void draw_confirm_dialog_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  HostConfirmDialogGeom g;
+  int s = h->scale > 0 ? h->scale : 1;
+  int border, clip_x0, clip_y0, clip_x1, clip_y1;
+  int sel, hov;
+  int i;
+  char key[1024];
+  const char *selname;
+  const char *hovname;
+
+  if (!h->host_prompt_active || !host_prompt_is_yesno(h->host_prompt_kind))
+    return;
+  if (!host_confirm_dialog_geom(h, b->w, b->h, &g))
+    return;
+  border = 2 * s;
+  if (border < 1)
+    border = 1;
+  buf_fill_color(b, g.box_x0, g.box_y0, g.box_x1, g.box_y1, pal->background);
+  buf_fill_color(b, g.box_x0, g.box_y1 - border, g.box_x1, g.box_y1,
+                 pal->prompt_border);
+  clip_x0 = g.box_x0;
+  clip_y0 = g.box_y0;
+  clip_x1 = g.box_x1;
+  clip_y1 = g.box_y1 - border;
+  for (i = 0; i < g.text.n_lines; i++) {
+    const char *line = g.text.lines[i];
+    double baseline = (double)g.msg_y + (double)i * g.msg_line_h +
+                      (double)g.msg_line_h * 0.78;
+
+    draw_text_run_scaled(h, b, line, strlen(line), (double)g.msg_x,
+                         baseline, HOST_CONFIRM_MSG_SCALE, 1, clip_x0,
+                         clip_y0, clip_x1, clip_y1, pal->text_emph);
+  }
+  if (g.list_count > 0) {
+    int n = g.list_count;
+
+    if (n > h->host_quit_list_count)
+      n = h->host_quit_list_count;
+    for (i = 0; i < n; i++) {
+      const char *line = h->host_quit_list[i];
+      double baseline = (double)g.list_y + (double)i * g.list_line_h +
+                        (double)(h->ascent_px > 0 ? h->ascent_px
+                                                  : g.list_line_h * 3 / 4);
+
+      draw_text_run(h, b, line, strlen(line), (double)g.list_x, baseline,
+                    clip_x0, clip_y0, clip_x1, clip_y1, pal->text_primary, 0);
+    }
+  }
+  sel = h->host_prompt_confirm_selection;
+  if (sel < 0)
+    sel = 0;
+  if (sel > 2)
+    sel = 2;
+  hov = h->host_prompt_confirm_hover;
+  host_confirm_draw_button(h, b, pal, &g, 0, sel == 0, hov == 0);
+  host_confirm_draw_button(h, b, pal, &g, 1, sel == 1, hov == 1);
+  host_confirm_draw_button(h, b, pal, &g, 2, sel == 2, hov == 2);
+  snprintf(key, sizeof(key),
+           "%s|%s|inline=1|%d,%d,%d,%d|pane=%d,%d,%d,%d|shift=%d|"
+           "%d,%d,%d,%d|%d,%d,%d,%d|%d,%d,%d,%d|sel=%d|hov=%d|lines=%d|"
+           "trunc=%d",
+           h->host_prompt_kind, host_theme_name(h), g.box_x0, g.box_y0,
+           g.box_x1 - g.box_x0, g.box_y1 - g.box_y0, g.pane_x0, g.pane_y0,
+           g.pane_x1 - g.pane_x0, g.pane_y1 - g.pane_y0, g.content_shift,
+           g.btn_yes_x0, g.btn_yes_y0, g.btn_yes_x1 - g.btn_yes_x0,
+           g.btn_yes_y1 - g.btn_yes_y0, g.btn_no_x0, g.btn_no_y0,
+           g.btn_no_x1 - g.btn_no_x0, g.btn_no_y1 - g.btn_no_y0,
+           g.btn_cancel_x0, g.btn_cancel_y0,
+           g.btn_cancel_x1 - g.btn_cancel_x0,
+           g.btn_cancel_y1 - g.btn_cancel_y0, sel, hov, g.text.n_lines,
+           g.text.truncated);
+  if (strcmp(key, h->host_prompt_confirm_log_key) != 0) {
+    selname = sel == 0 ? "yes" : (sel == 1 ? "no" : "cancel");
+    hovname = hov == 0 ? "yes" : (hov == 1 ? "no" : (hov == 2 ? "cancel" : "none"));
+    snprintf(h->host_prompt_confirm_log_key,
+             sizeof(h->host_prompt_confirm_log_key), "%s", key);
+    printf("info host_prompt_dialog active=1 kind=%s theme=%s inline=1 "
+           "pane_x=%d pane_y=%d pane_w=%d pane_h=%d "
+           "prompt_x=%d prompt_y=%d prompt_w=%d prompt_h=%d content_y=%d "
+           "content_shift=%d box_x=%d box_y=%d box_w=%d box_h=%d pad_x=%d "
+           "pad_y=%d message_x=%d message_y=%d message_w=%d message_h=%d "
+           "message_lines=%d message_line_h=%d message_font_px=%d "
+           "message_scale=%.1f bold=1 truncated=%d selected=%s selection=%d "
+           "hover=%s yes_x=%d yes_y=%d yes_w=%d yes_h=%d no_x=%d no_y=%d "
+           "no_w=%d no_h=%d cancel_x=%d cancel_y=%d cancel_w=%d "
+           "cancel_h=%d btn_font_px=%d key_hints=y/n/c source=render\n",
+           h->host_prompt_kind, host_theme_name(h), g.pane_x0, g.pane_y0,
+           g.pane_x1 - g.pane_x0, g.pane_y1 - g.pane_y0, g.box_x0,
+           g.box_y0, g.box_x1 - g.box_x0, g.box_y1 - g.box_y0, g.box_y1,
+           g.content_shift, g.box_x0, g.box_y0, g.box_x1 - g.box_x0,
+           g.box_y1 - g.box_y0, g.pad_x, g.pad_y, g.msg_x, g.msg_y,
+           g.msg_w, g.msg_h, g.text.n_lines, g.msg_line_h, g.msg_font_px,
+           HOST_CONFIRM_MSG_SCALE, g.text.truncated, selname, sel, hovname,
+           g.btn_yes_x0,
+           g.btn_yes_y0, g.btn_yes_x1 - g.btn_yes_x0,
+           g.btn_yes_y1 - g.btn_yes_y0, g.btn_no_x0, g.btn_no_y0,
+           g.btn_no_x1 - g.btn_no_x0, g.btn_no_y1 - g.btn_no_y0,
+           g.btn_cancel_x0, g.btn_cancel_y0,
+           g.btn_cancel_x1 - g.btn_cancel_x0,
+           g.btn_cancel_y1 - g.btn_cancel_y0, g.btn_font_px);
+    fflush(stdout);
+    if (host_quit_kind(h->host_prompt_kind))
+      printf("info host_prompt_dialog_list active=1 kind=%s items=%d shown=%d "
+             "list_lines=%d truncated=%d selected=%s selection=%d\n",
+             h->host_prompt_kind, h->host_quit_list_total,
+             h->host_quit_list_shown, g.list_count,
+             h->host_quit_list_total > h->host_quit_list_shown ? 1 : 0,
+             selname, sel);
+    fflush(stdout);
+  }
+}
+
+
+static void host_text_append(char *out, size_t cap, size_t *used,
+                             const char *fmt, ...) {
+  va_list ap;
+  int n;
+
+  if (!out || !used || !fmt || cap == 0 || *used >= cap)
+    return;
+  va_start(ap, fmt);
+  n = vsnprintf(out + *used, cap - *used, fmt, ap);
+  va_end(ap);
+  if (n > 0) {
+    *used += (size_t)n;
+    if (*used >= cap)
+      *used = cap - 1;
+  }
+}
+
+
+static void draw_goto_picker_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal;
+  const ServiceCandidates *c;
+  int s;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int count;
+  int sel;
+  int rows;
+  int available;
+  int scroll;
+  int i;
+  char title[1024];
+
+  if (!h || !b || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-picker") != 0 || !h->svc)
+    return;
+  c = service_client_last_candidates(h->svc);
+  if (!c || !c->present)
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  x0 = h->margin_px;
+  x1 = b->w - h->margin_px;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  count = c->n_candidates;
+  sel = (int)h->host_prompt_cursor;
+  if (sel < 0)
+    sel = 0;
+  if (count > 0 && sel >= count)
+    sel = count - 1;
+  if (count > 0 && c->items && sel < c->n_candidates) {
+    const ServiceCandidate *ps = &c->items[sel];
+    char pbuf[256];
+    char rbuf[128];
+
+    log_escape_text_limit(ps->path ? ps->path : "", pbuf, sizeof(pbuf), 80);
+    log_escape_text_limit(ps->root_path ? ps->root_path : "", rbuf,
+                          sizeof(rbuf), 40);
+    snprintf(title, sizeof(title),
+             "Goto definition  (%d candidates, Enter open, Esc/C-g cancel)  "
+             "%s [%s/%s] %s:%d %s root=%s",
+             count, ps->name ? ps->name : "",
+             ps->kind ? ps->kind : "unknown",
+             ps->role ? ps->role : "", pbuf, ps->line,
+             ps->provider ? ps->provider : "index", rbuf);
+  }
+  else
+    snprintf(title, sizeof(title),
+             "Goto definition  (%d candidates, Enter open, Esc/C-g cancel)",
+             count);
+  {
+    double baseline = (double)y0 + (double)h->ascent_px;
+
+    draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1, pal->text_emph, 0);
+  }
+  available = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
+  if (available < 1)
+    available = 1;
+  rows = available < 12 ? available : 12;
+  scroll = 0;
+  if (count > 0 && sel >= rows)
+    scroll = sel - rows + 1;
+  if (count > 0 && scroll + rows > count)
+    scroll = count - rows;
+  if (scroll < 0)
+    scroll = 0;
+  for (i = 0; i < rows; i++) {
+    int idx = scroll + i;
+    int row_y = y0 + (1 + i) * h->line_h;
+    char label[1600];
+    char line[1664];
+    const ServiceCandidate *it;
+    const char *role = "";
+    double baseline;
+
+    if (idx >= count)
+      break;
+    if (row_y + h->line_h > y1)
+      break;
+    if (idx == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    it = &c->items[idx];
+    if (it->role && strcmp(it->role, "definition") == 0)
+      role = "def";
+    else if (it->role && strcmp(it->role, "declaration") == 0)
+      role = "decl";
+    else if (it->role && strcmp(it->role, "reference") == 0)
+      role = "ref";
+    else if (it->role)
+      role = it->role;
+    if (it->scope && it->scope[0]) {
+      snprintf(label, sizeof(label), "%s  [%s/%s] %s  %s:%d  %s",
+               it->name ? it->name : "",
+               it->kind ? it->kind : "unknown", role,
+               it->scope, it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "tags");
+    }
+    else {
+      snprintf(label, sizeof(label), "%s  [%s/%s]  %s:%d  %s",
+               it->name ? it->name : "",
+               it->kind ? it->kind : "unknown", role,
+               it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "tags");
+    }
+    snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1,
+                  idx == sel ? pal->text_emph : pal->text_dim, 0);
+  }
+}
+
+static void host_symbol_row_label(const ServiceCandidate *it,
+                                  char *label, size_t cap) {
+  const char *role = "";
+
+  if (!it)
+    return;
+  if (it->role && strcmp(it->role, "definition") == 0)
+    role = "def";
+  else if (it->role && strcmp(it->role, "declaration") == 0)
+    role = "decl";
+  else if (it->role && strcmp(it->role, "reference") == 0)
+    role = "ref";
+  else if (it->role)
+    role = it->role;
+  if (it->scope && it->scope[0]) {
+    if (it->root_path && it->root_path[0] && strcmp(it->root_path, ".") != 0)
+      snprintf(label, cap, "%s  [%s/%s] %s  %s:%d  %s  root=%s",
+               it->name ? it->name : "", it->kind ? it->kind : "unknown",
+               role, it->scope, it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "index", it->root_path);
+    else
+      snprintf(label, cap, "%s  [%s/%s] %s  %s:%d  %s",
+               it->name ? it->name : "", it->kind ? it->kind : "unknown",
+               role, it->scope, it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "index");
+  }
+  else {
+    if (it->root_path && it->root_path[0] && strcmp(it->root_path, ".") != 0)
+      snprintf(label, cap, "%s  [%s/%s]  %s:%d  %s  root=%s",
+               it->name ? it->name : "", it->kind ? it->kind : "unknown",
+               role, it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "index", it->root_path);
+    else
+      snprintf(label, cap, "%s  [%s/%s]  %s:%d  %s",
+               it->name ? it->name : "", it->kind ? it->kind : "unknown",
+               role, it->path ? it->path : "", it->line,
+               it->provider ? it->provider : "index");
+  }
+}
+
+static void draw_workspace_symbol_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceCandidates *c = &h->wsym.result.candidates;
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int x1 = b->w - h->margin_px;
+  int y0 = h->content_top;
+  int y1 = h->status_top;
+  int available;
+  int rows;
+  int count = host_workspace_symbol_count(h);
+  int sel = h->wsym.selection;
+  int scroll = h->wsym.scroll_top;
+  int i;
+  char title[512];
+  const char *state = "";
+
+  if (!h || !b || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0 || !h->svc)
+    return;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  available = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 2;
+  if (available < 1)
+    available = 1;
+  rows = available < 12 ? available : 12;
+  if (h->wsym.in_flight)
+    state = "(searching...)";
+  else if (h->wsym.message[0])
+    state = h->wsym.message;
+  else if (h->wsym.have_result && c->present) {
+    if (!c->ok)
+      state = "(failed)";
+    else if (count <= 0)
+      state = "(no symbols)";
+    else if (c->truncated)
+      state = "(truncated)";
+  }
+  snprintf(title, sizeof(title),
+           "Workspace symbols  (%d symbols, Enter open, Esc/C-g cancel)%s%s",
+           count, state[0] ? "  " : "", state);
+  draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
+                (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
+                pal->text_emph, 0);
+  {
+    int iy = y0 + h->line_h;
+    char input[2200];
+    double baseline = (double)iy + (double)h->ascent_px;
+
+    if (iy + h->line_h <= y1) {
+      snprintf(input, sizeof(input), "> %.1024s", h->host_prompt_text);
+      draw_text_run(h, b, input, strlen(input), (double)(x0 + 6 * s),
+                    baseline, x0, y0, x1, y1, pal->text_emph, 0);
+    }
+  }
+  if (count <= 0)
+    return;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  if (sel < scroll)
+    scroll = sel;
+  else if (sel >= scroll + rows)
+    scroll = sel - rows + 1;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > count - 1)
+    scroll = count - 1;
+  h->wsym.scroll_top = scroll;
+  for (i = 0; i < rows; i++) {
+    int idx = scroll + i;
+    int row_y = y0 + (2 + i) * h->line_h;
+    char label[1600];
+    char line[1664];
+    const ServiceCandidate *it;
+    double baseline;
+
+    if (idx >= count || row_y + h->line_h > y1)
+      break;
+    if (idx == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    it = &c->items[idx];
+    label[0] = '\0';
+    host_symbol_row_label(it, label, sizeof(label));
+    snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1,
+                  idx == sel ? pal->text_emph : pal->text_dim, 0);
+  }
+}
+
+static void draw_references_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceCandidates *c = &h->refs.result.candidates;
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int x1 = b->w - h->margin_px;
+  int y0 = h->content_top;
+  int y1 = h->status_top;
+  int available;
+  int rows;
+  int count = host_references_count(h);
+  int sel = h->refs.selection;
+  int scroll = h->refs.scroll_top;
+  int i;
+  char title[512];
+  const char *state = "";
+
+  if (!h || !b || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "references-list") != 0 || !h->svc)
+    return;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  available = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
+  if (available < 1)
+    available = 1;
+  rows = available < 12 ? available : 12;
+  if (h->refs.in_flight)
+    state = "(searching...)";
+  else if (h->refs.message[0])
+    state = h->refs.message;
+  else if (h->refs.have_result && c->present) {
+    if (!c->ok)
+      state = "(failed)";
+    else if (count <= 0)
+      state = "(no references)";
+    else if (c->truncated)
+      state = "(truncated)";
+  }
+  snprintf(title, sizeof(title),
+           "References  (%d results, Enter open, Esc/C-g cancel)%s%s",
+           count, state[0] ? "  " : "", state);
+  draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s),
+                (double)y0 + (double)h->ascent_px, x0, y0, x1, y1,
+                pal->text_emph, 0);
+  if (count <= 0)
+    return;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  if (sel < scroll)
+    scroll = sel;
+  else if (sel >= scroll + rows)
+    scroll = sel - rows + 1;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > count - 1)
+    scroll = count - 1;
+  h->refs.scroll_top = scroll;
+  for (i = 0; i < rows; i++) {
+    int idx = scroll + i;
+    int row_y = y0 + (1 + i) * h->line_h;
+    char label[1600];
+    char line[1664];
+    const ServiceCandidate *it;
+    double baseline;
+
+    if (idx >= count || row_y + h->line_h > y1)
+      break;
+    if (idx == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    it = &c->items[idx];
+    label[0] = '\0';
+    host_symbol_row_label(it, label, sizeof(label));
+    snprintf(line, sizeof(line), "%s %s", idx == sel ? ">" : " ", label);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1,
+                  idx == sel ? pal->text_emph : pal->text_dim, 0);
+  }
+}
+
+static void draw_session_picker_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *v = service_client_view(h->svc);
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int x1 = b->w - h->margin_px;
+  int y0 = h->content_top;
+  int y1 = h->status_top;
+  int sel = host_session_picker_selection(h);
+  int active = host_active_session_index(v);
+  int row = 0;
+  int i;
+
+  if (!v || x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  {
+    char header[512];
+    double baseline = (double)y0 + (double)h->ascent_px;
+
+    snprintf(header, sizeof(header), "Sessions");
+    draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
+                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+  for (i = 0; i < v->n_sessions; i++) {
+    const ServiceSession *sess = &v->sessions[i];
+    int row_y = y0 + row * h->line_h;
+    char line[1600];
+    size_t used = 0;
+    double baseline;
+    const char *title = sess->title ? sess->title : "";
+    const char *id = sess->id ? sess->id : "";
+    const char *agent = sess->agent ? sess->agent : "";
+
+    if (row_y + h->line_h > y1)
+      break;
+    if (i == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    line[0] = '\0';
+    if (title[0])
+      host_text_append(line, sizeof(line), &used, "%s", title);
+    if (id[0])
+      host_text_append(line, sizeof(line), &used, "%s%s%s",
+                       used ? "  (" : "(", id, ")");
+    if (agent[0])
+      host_text_append(line, sizeof(line), &used, "  %s", agent);
+    if (i == active)
+      host_text_append(line, sizeof(line), &used, "  [active]");
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+}
+
+
+static void draw_attention_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *v = service_client_view(h->svc);
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int x1 = b->w - h->margin_px;
+  int y0 = h->content_top;
+  int y1 = h->status_top;
+  int sel = host_attention_overlay_selection(h);
+  int row = 0;
+  int i;
+
+  if (!v || x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  {
+    char header[512];
+    double baseline = (double)y0 + (double)h->ascent_px;
+
+    if (v->n_attention > 0)
+      snprintf(header, sizeof(header), "Attention");
+    else
+      snprintf(header, sizeof(header), "Attention: no pending attention");
+    draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
+                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+  for (i = 0; i < v->n_attention; i++) {
+    const ServiceAttention *a = &v->attention[i];
+    int row_y = y0 + row * h->line_h;
+    char line[2000];
+    size_t used = 0;
+    double baseline;
+    const char *kind = a->kind ? a->kind : "";
+    const char *title = a->title ? a->title : "";
+    const char *id = a->id ? a->id : "";
+    const char *message = a->message ? a->message : "";
+
+    if (row_y + h->line_h > y1)
+      break;
+    if (i == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    line[0] = '\0';
+    if (kind[0])
+      host_text_append(line, sizeof(line), &used, "%s", kind);
+    if (title[0])
+      host_text_append(line, sizeof(line), &used, "%s%s",
+                       used ? "  " : "", title);
+    if (message[0] && strcmp(message, title) != 0)
+      host_text_append(line, sizeof(line), &used, "%s%s",
+                       used ? "  " : "", message);
+    if (id[0])
+      host_text_append(line, sizeof(line), &used, "%s(%s)",
+                       used ? "  " : "", id);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+}
+
+
+static void draw_execute_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const HostCommand *list[256];
+  HostExecuteGeom g;
+  int is_dcmd = h->host_prompt_active &&
+                strcmp(h->host_prompt_kind, "describe-command") == 0;
+  int n = is_dcmd
+              ? host_describe_command_filter(h, h->host_prompt_text, list,
+                                             256)
+              : host_command_filter(h, h->host_prompt_text, list, 256);
+  int sel = host_execute_selection_clamp(h, n);
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int row_h = h->line_h > 0 ? h->line_h : 1;
+  int max_rows;
+  int top = 0;
+  int row = 0;
+  int i;
+
+  if (!host_execute_geom(h, b->w, &g))
+    return;
+  x0 = g.x0;
+  y0 = g.y0;
+  x1 = g.x1;
+  y1 = g.y1;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  max_rows = (y1 - y0) / row_h - 1;
+  if (max_rows < 1)
+    max_rows = 1;
+  if (sel >= max_rows)
+    top = sel - max_rows + 1;
+  if (top < 0)
+    top = 0;
+  {
+    char needle[1200];
+    char overlay[1200];
+    double baseline = (double)y0 + (double)h->ascent_px;
+
+    overlay[0] = '\0';
+    if (h->host_prompt_text[0] && n > 0 && list[0] && list[0]->name)
+      host_command_overlay_text(list[0]->name, h->host_prompt_text, overlay,
+                                sizeof(overlay));
+    if (h->host_prompt_text[0])
+      snprintf(needle, sizeof(needle), "%.1199s",
+               overlay[0] ? overlay : h->host_prompt_text);
+    else
+      snprintf(needle, sizeof(needle), "%s",
+               is_dcmd ? "Command to Describe" : "");
+    draw_text_run(h, b, needle, strlen(needle), (double)(x0 + 6 * s),
+                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+  for (i = top; i < n; i++) {
+    int row_y = y0 + row * row_h;
+    double baseline;
+
+    if (row_y + row_h > y1)
+      break;
+    if (i == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + row_h,
+                     pal->overlay_selected_bg);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, list[i]->name, strlen(list[i]->name),
+                  (double)(x0 + 6 * s), baseline, x0, y0, x1, y1,
+                  pal->text_emph, 0);
+    row++;
+  }
+}
+
+
+/* Man style spans: normal body text uses the normal foreground, headings and
+ * bold/emphasis use the theme emphasis color, links use the existing link
+ * (violet) palette color, and italic/underline use the secondary/dim color.
+ * Optional SGR colors map to the existing Solarized palette classes. No span
+ * applies faux-bold/width changes, so plain line text and link hit-test
+ * geometry (display_width_segment on the plain line) stay identical. */
+static int host_man_style_has(const char *style, const char *token) {
+  const char *p = style ? style : "";
+  size_t n = strlen(token);
+
+  if (n == 0)
+    return 0;
+  while ((p = strstr(p, token)) != NULL) {
+    int before_ok = (p == style) || (p[-1] == '-');
+    int after_ok = (p[n] == '\0') || (p[n] == '-');
+
+    if (before_ok && after_ok)
+      return 1;
+    p += n;
+  }
+  return 0;
+}
+
+
+static HostColor host_man_sgr_color(const HostPalette *pal,
+                                    const char *color) {
+  const char *c = color;
+
+  if (!pal || !c || !c[0])
+    return pal ? pal->text_primary : (HostColor){ 0, 0, 0 };
+  if (strncmp(c, "bright-", 7) == 0)
+    c += 7;
+  if (strcmp(c, "red") == 0)
+    return pal->syntax[SYN_ERROR];
+  if (strcmp(c, "green") == 0)
+    return pal->syntax[SYN_STRING];
+  if (strcmp(c, "yellow") == 0)
+    return pal->syntax[SYN_CONSTANT];
+  if (strcmp(c, "blue") == 0)
+    return pal->syntax[SYN_TYPE];
+  if (strcmp(c, "magenta") == 0)
+    return pal->syntax[SYN_COMMENT];
+  if (strcmp(c, "cyan") == 0)
+    return pal->syntax[SYN_KEYWORD];
+  if (strcmp(c, "white") == 0)
+    return pal->text_emph;
+  if (strcmp(c, "black") == 0)
+    return pal->text_dim;
+  return pal->text_primary;
+}
+
+
+static HostColor host_man_span_color(const Host *h,
+                                     const ServiceManSpan *sp) {
+  const HostPalette *pal = host_palette(h);
+
+  if (!sp)
+    return pal->text_primary;
+  /* Trich Man headings use --clr-nb0, the same Solarized blue as
+   * --clr-syntax2 (SYN_TYPE); bold/emphasis keeps text_emph. Heading wins
+   * over any SGR color, matching the service's heading-style span. */
+  if (strcmp(sp->style, "heading") == 0)
+    return pal->syntax[SYN_TYPE];
+  if (strcmp(sp->style, "link") == 0)
+    return pal->dir_link;
+  if (sp->color[0] && strcmp(sp->color, "default") != 0)
+    return host_man_sgr_color(pal, sp->color);
+  if (host_man_style_has(sp->style, "bold"))
+    return pal->text_emph;
+  if (host_man_style_has(sp->style, "italic") ||
+      host_man_style_has(sp->style, "underline"))
+    return pal->text_dim;
+  return pal->text_primary;
+}
+
+
+static void host_man_draw_styled_line(Host *h, ShmBuffer *b,
+                                      const ServiceManResult *r, int li,
+                                      const char *line, double x_start,
+                                      double baseline, int x0, int y0,
+                                      int x1, int y1) {
+  const HostPalette *pal = host_palette(h);
+  size_t len = line ? strlen(line) : 0;
+  int pos = 0;
+  int any = 0;
+  int i;
+
+  if (!line || len == 0)
+    return;
+  for (i = 0; i < r->n_spans; i++) {
+    const ServiceManSpan *sp = &r->spans[i];
+    int start;
+    int end;
+    double px;
+
+    if (sp->line != li)
+      continue;
+    start = sp->start;
+    end = sp->end;
+    if (start < 0)
+      start = 0;
+    if (end < 0)
+      end = 0;
+    if ((size_t)start > len)
+      start = (int)len;
+    if ((size_t)end > len)
+      end = (int)len;
+    if (start < pos)
+      start = pos;
+    if (end <= start)
+      continue;
+    any = 1;
+    if (start > pos) {
+      px = x_start +
+           (double)display_width_segment(line, (size_t)pos, NULL) * h->cell_w;
+      draw_text_run(h, b, line + pos, (size_t)(start - pos), px, baseline,
+                    x0, y0, x1, y1, pal->text_primary, 0);
+    }
+    px = x_start +
+         (double)display_width_segment(line, (size_t)start, NULL) * h->cell_w;
+    draw_text_run(h, b, line + start, (size_t)(end - start), px, baseline,
+                  x0, y0, x1, y1, host_man_span_color(h, sp), 0);
+    pos = end;
+    if ((size_t)pos >= len)
+      break;
+  }
+  if (!any) {
+    draw_text_run(h, b, line, len, x_start, baseline, x0, y0, x1, y1,
+                  pal->text_primary, 0);
+    return;
+  }
+  if ((size_t)pos < len) {
+    double px = x_start +
+                (double)display_width_segment(line, (size_t)pos, NULL) *
+                    h->cell_w;
+    draw_text_run(h, b, line + pos, len - (size_t)pos, px, baseline, x0, y0,
+                  x1, y1, pal->text_primary, 0);
+  }
+}
+
+
+static void host_man_draw_pane(Host *h, ShmBuffer *b,
+                               const ServicePane *p, int x0, int y0,
+                               int x1, int y1, int content_y0,
+                               int content_rows, int has_tabs, int focused) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceManResult *r = &h->man.result;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int row_h = h && h->line_h > 0 ? h->line_h : 1;
+  int content_bottom;
+  int total_rows = content_rows;
+  int page_rows;
+  int row;
+  char header[2048];
+
+  (void)p;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  if (!host_man_active(h) || !b)
+    return;
+  content_bottom = content_y0 + content_rows * row_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (x1 <= x0 || content_bottom <= content_y0 || total_rows < 1)
+    return;
+  page_rows = total_rows >= 4 ? total_rows - 3
+                              : (total_rows > 1 ? total_rows - 1 : 1);
+  if (page_rows < 1)
+    page_rows = 1;
+  if ((h->man.in_flight && !h->man.have_result) || !h->man.have_result ||
+      !r->ok) {
+    host_man_status_clean(h, header, sizeof(header), 1);
+  }
+  else {
+    int n = r->n_lines;
+    int first = h->man.scroll_top + 1;
+    int last = h->man.scroll_top + page_rows;
+    size_t used;
+
+    if (last > n)
+      last = n;
+    if (n <= 0)
+      first = 0;
+    snprintf(header, sizeof(header), "Man: %s(%s)",
+             r->title && r->title[0] ? r->title : "?",
+             r->section && r->section[0] ? r->section : "?");
+    used = strlen(header);
+    if (n > 0 && used + 32 < sizeof(header))
+      used += (size_t)snprintf(header + used, sizeof(header) - used,
+                               "  lines %d-%d of %d", first, last, n);
+    if (r->truncated && used + 16 < sizeof(header))
+      used += (size_t)snprintf(header + used, sizeof(header) - used,
+                               "  (truncated)");
+    if (r->timed_out && used + 16 < sizeof(header))
+      used += (size_t)snprintf(header + used, sizeof(header) - used,
+                               "  (timed out)");
+    if (r->cancelled && used + 16 < sizeof(header))
+      snprintf(header + used, sizeof(header) - used, "  (cancelled)");
+  }
+  draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
+                (double)content_y0 + (double)h->ascent_px, x0, content_y0,
+                x1, content_bottom, pal->text_emph, 0);
+  row = 1;
+  if (h->man.have_result && r->ok) {
+    int i;
+
+    for (i = h->man.scroll_top;
+         i < r->n_lines && row < 1 + page_rows; i++) {
+      const char *line = r->lines[i] ? r->lines[i] : "";
+      int row_y = content_y0 + row * row_h;
+      double baseline = (double)row_y + (double)h->ascent_px;
+
+      host_man_draw_styled_line(h, b, r, i, line,
+                                (double)(x0 + 6 * s), baseline, x0,
+                                content_y0, x1, content_bottom);
+      row++;
+    }
+  }
+  else if (h->man.in_flight && !h->man.have_result) {
+    int row_y = content_y0 + row * row_h;
+    const char *msg = "(reading man page...)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s),
+                  (double)row_y + (double)h->ascent_px, x0, content_y0,
+                  x1, content_bottom, pal->text_dim, 0);
+  }
+  else if (h->man.have_result && !r->ok) {
+    int row_y = content_y0 + row * row_h;
+    const char *msg = "(man page unavailable)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s),
+                  (double)row_y + (double)h->ascent_px, x0, content_y0,
+                  x1, content_bottom, pal->text_dim, 0);
+  }
+  if (total_rows >= 4) {
+    char sections[2048];
+    char links[2048];
+    size_t used;
+    int i;
+
+    snprintf(sections, sizeof(sections), "Sections:");
+    used = strlen(sections);
+    if (h->man.have_result && r->ok) {
+      for (i = 0; i < r->n_sections && used + 16 < sizeof(sections); i++) {
+        used += (size_t)snprintf(
+            sections + used, sizeof(sections) - used, "%s%s%s%s",
+            i ? " | " : " ", i == h->man.section_index ? ">" : "",
+            r->sections[i].title ? r->sections[i].title : "",
+            i == h->man.section_index ? "<" : "");
+      }
+    }
+    snprintf(links, sizeof(links), "Links:");
+    used = strlen(links);
+    if (h->man.have_result && r->ok) {
+      for (i = 0; i < r->n_links && used + 24 < sizeof(links); i++) {
+        used += (size_t)snprintf(
+            links + used, sizeof(links) - used, "%s%s%s(%s)%s",
+            i ? " | " : " ", i == h->man.link_index ? ">" : "",
+            r->links[i].text ? r->links[i].text : "",
+            r->links[i].href ? r->links[i].href : "",
+            i == h->man.link_index ? "<" : "");
+      }
+    }
+    {
+      int sec_y = content_y0 + (total_rows - 2) * row_h;
+      int link_y = content_y0 + (total_rows - 1) * row_h;
+
+      draw_text_run(h, b, sections, strlen(sections),
+                    (double)(x0 + 6 * s),
+                    (double)sec_y + (double)h->ascent_px, x0, content_y0,
+                    x1, content_bottom, pal->text_dim, 0);
+      draw_text_run(h, b, links, strlen(links), (double)(x0 + 6 * s),
+                    (double)link_y + (double)h->ascent_px, x0, content_y0,
+                    x1, content_bottom, pal->text_dim, 0);
+    }
+  }
+  if (h->man.have_result && r->ok && r->n_lines > 0) {
+    HostScrollbarGeom gv;
+    int body_y0 = content_y0 + row_h;
+    int body_y1 = total_rows >= 4 ? content_bottom - 2 * row_h
+                                  : content_bottom;
+
+    if (body_y1 > body_y0 &&
+        host_sb_v_geom(s, x0, body_y0, x1, body_y1, r->n_lines, page_rows,
+                       h->man.scroll_top, 0, 0, &gv))
+      host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_MAN, "");
+  }
+}
+
+
+static void draw_search_overlay(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceSearchResult *r = &h->search.result;
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int x1 = b->w - h->margin_px;
+  int y0 = h->content_top;
+  int y1 = h->status_top;
+  int max_rows;
+  int row = 0;
+  int sel = h->search.selection;
+  int count = h->search.have_result && r->ok ? r->n_matches : 0;
+  int top = 0;
+  int i;
+
+  if (!h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "search-results") != 0)
+    return;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->overlay_bg);
+  buf_fill_color(b, x0, y0, x1, y0 + s, pal->overlay_border);
+  buf_fill_color(b, x0, y0, x0 + s, y1, pal->overlay_border);
+  buf_fill_color(b, x1 - s, y0, x1, y1, pal->overlay_border);
+  buf_fill_color(b, x0, y1 - s, x1, y1, pal->overlay_border);
+  max_rows = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - 1;
+  if (max_rows < 1)
+    max_rows = 1;
+  {
+    char header[1600];
+    double baseline = (double)y0 + (double)h->ascent_px;
+    const char *query = h->search.query[0] ? h->search.query : "";
+    const char *path = h->search.path[0] ? h->search.path : ".";
+    const char *state = "";
+
+    if (h->search.in_flight && !h->search.have_result)
+      state = "  (searching...)";
+    else if (!h->search.have_result)
+      state = "";
+    else if (!r->ok)
+      state = (r->code[0] && strcmp(r->code, "invalid_request") == 0)
+                  ? "  (invalid pattern)" : "  (search failed)";
+    else if (r->timed_out)
+      state = "  (timed out)";
+    else if (r->cancelled)
+      state = "  (cancelled)";
+    else if (count <= 0)
+      state = "  (no matches)";
+    else if (r->truncated || r->per_file_capped || r->scan_truncated)
+      state = "  (truncated)";
+    if (query[0])
+      snprintf(header, sizeof(header), "Search: %s  in %.200s%s", query,
+               path, state);
+    else
+      snprintf(header, sizeof(header), "Search: in %.200s%s", path, state);
+    draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
+                  baseline, x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+  if (!h->search.have_result || !r->ok || count <= 0) {
+    const char *msg = NULL;
+
+    if (h->search.in_flight && !h->search.have_result)
+      msg = "(searching...)";
+    else if (h->search.have_result && !r->ok)
+      msg = "(search failed)";
+    else if (h->search.have_result && count <= 0)
+      msg = "(no matches)";
+    if (msg) {
+      int row_y = y0 + row * h->line_h;
+      double baseline = (double)row_y + (double)h->ascent_px;
+
+      if (row_y + h->line_h <= y1)
+        draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s), baseline,
+                      x0, y0, x1, y1, pal->text_dim, 0);
+    }
+    return;
+  }
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  if (sel < h->search.scroll_top)
+    top = sel;
+  else if (sel >= h->search.scroll_top + max_rows)
+    top = sel - max_rows + 1;
+  else
+    top = h->search.scroll_top;
+  if (top < 0)
+    top = 0;
+  if (top > count - 1)
+    top = count > 0 ? count - 1 : 0;
+  h->search.scroll_top = top;
+  for (i = top; i < count; i++) {
+    const ServiceSearchMatch *m = &r->matches[i];
+    int row_y = y0 + row * h->line_h;
+    char line[8192];
+    double baseline;
+
+    if (row_y + h->line_h > y1)
+      break;
+    if (i == sel)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    snprintf(line, sizeof(line), "%s:%d:%d: %s%s",
+             m->path ? m->path : "", m->line > 0 ? m->line : 1,
+             m->col > 0 ? m->col : 1, m->text ? m->text : "",
+             m->line_truncated ? " [truncated]" : "");
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, y0, x1, y1, pal->text_emph, 0);
+    row++;
+  }
+}
+
+
+int host_modeline_icon_hit(Host *h, double lx, double ly) {
+  /* Top-bar status text starts at the left margin again: there is no
+   * clickable mode-modeline icon slot to intercept pointer clicks/cursors. */
+  (void)h;
+  (void)lx;
+  (void)ly;
+  return 0;
+}
+
+
+static void host_log_modeline(Host *h) {
+  HostModeInfo mi;
+  const ServiceViewEntry *e = NULL;
+  const ServicePane *p = NULL;
+  char vbuf[160] = "-";
+  char pane[96] = "-";
+
+  if (!h)
+    return;
+  if (!host_mode_info_current(h, &mi, &e, &p)) {
+    if (!h->svc && !h->core)
+      return;
+    printf("info host_modeline surface=%s pane=- view=- mode_key=- "
+           "mode_name=- lang=- icon=blank icon_kind=none modified=0 "
+           "clickable=0 icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 "
+           "source=status\n",
+           h->svc ? "service" : "core");
+    fflush(stdout);
+    return;
+  }
+  if (e && e->id)
+    log_escape_text(e->id, vbuf, sizeof(vbuf));
+  else if (mi.surface[0] && strcmp(mi.surface, "core") == 0) {
+    const char *name = h->core ? slice_current_name(h->core) : "";
+
+    log_escape_text(name ? name : "", vbuf, sizeof(vbuf));
+  }
+  else if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes == 0 && v->buffer_name)
+      log_escape_text(v->buffer_name, vbuf, sizeof(vbuf));
+  }
+  if (p && p->id)
+    log_escape_text(p->id, pane, sizeof(pane));
+  printf("info host_modeline surface=%s pane=%s view=\"%s\" mode_key=%s "
+         "mode_name=%s lang=%s icon=%s icon_kind=%s modified=%d clickable=0 "
+         "icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status\n",
+         mi.surface, pane, vbuf, mi.mode_key, mi.mode_name,
+         mi.lang[0] ? mi.lang : "-", mi.icon_name,
+         host_mode_icon_kind_name(mi.icon_kind), mi.modified);
+  fflush(stdout);
+}
+
+
+static uint64_t host_visual_hash_bytes(uint64_t h, const void *data,
+                                        size_t len) {
+  const unsigned char *p = data;
+  size_t i;
+
+  for (i = 0; i < len; i++) {
+    h ^= (uint64_t)p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+
+static uint64_t host_visual_hash_str(uint64_t h, const char *s) {
+  size_t len;
+
+  if (!s)
+    return host_visual_hash_bytes(h, "\x00", 1);
+  len = strlen(s);
+  h = host_visual_hash_bytes(h, &len, sizeof(len));
+  return host_visual_hash_bytes(h, s, len);
+}
+
+
+static uint64_t host_visual_hash_i64(uint64_t h, long long v) {
+  return host_visual_hash_bytes(h, &v, sizeof(v));
+}
+
+
+/* Assist sidebar geometry fingerprint. Scene-level keys must not include
+ * sidebar content: hidden sidebar state or a changed summary line must only
+ * dirty the affected rows, never force a whole-frame redraw. */
+static uint64_t host_assist_geometry_hash(uint64_t ph, const Host *h) {
+  const HostAssist *a = &h->assist;
+
+  ph = host_visual_hash_i64(ph, a->enabled);
+  ph = host_visual_hash_i64(ph, a->visible);
+  ph = host_visual_hash_i64(ph, a->narrow);
+  ph = host_visual_hash_i64(ph, a->width);
+  ph = host_visual_hash_i64(ph, a->frame_cols);
+  ph = host_visual_hash_i64(ph, a->main_cols);
+  ph = host_visual_hash_i64(ph, a->sidebar_cols);
+  ph = host_visual_hash_i64(ph, a->sep_x0);
+  ph = host_visual_hash_i64(ph, a->sep_x1);
+  ph = host_visual_hash_i64(ph, a->body_x0);
+  ph = host_visual_hash_i64(ph, a->body_x1);
+  ph = host_visual_hash_i64(ph, a->y0);
+  ph = host_visual_hash_i64(ph, a->y1);
+  ph = host_visual_hash_i64(ph, a->content_rows);
+  return ph;
+}
+
+
+/* Assist content fingerprint for view-update redraw decisions. Hidden sidebar
+ * content is ignored so invisible metadata churn does not force frames. */
+static uint64_t host_assist_visual_hash(uint64_t ph, const Host *h) {
+  const HostAssist *a = &h->assist;
+
+  ph = host_assist_geometry_hash(ph, h);
+  if (a->visible) {
+    ph = host_visual_hash_i64(ph, a->scroll_top);
+    ph = host_visual_hash_i64(ph, a->n_lines);
+    ph = host_visual_hash_i64(ph, a->n_sections);
+    ph = host_visual_hash_i64(ph, (long long)a->content_hash);
+  }
+  return ph;
+}
+
+
+int host_visual_modal_active(const Host *h) {
+  if (!h)
+    return 1;
+  if (h->host_prompt_active ||
+      (h->special.active && !host_vc_active(h)) || h->man.active ||
+      host_messages_active(h) || h->options.active || h->host_shrug_active ||
+      h->host_echo_kind != HOST_ECHO_NONE)
+    return 1;
+  return 0;
+}
+
+
+/* Conservative visible-output fingerprint for a service view update: hashes
+ * the active pane rows/chrome and status text; inactive views, watcher
+ * revisions and invisible metadata do not change it. Returns 0 when a modal
+ * or host-owned surface is active (caller falls back to a full redraw). */
+uint64_t host_view_visual_hash(const Host *h) {
+  const ServiceView *v;
+  char status[1200];
+  uint64_t ph = 1469598103934665603ULL;
+  int i;
+  int r;
+
+  if (!h || !h->svc || host_visual_modal_active(h))
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  host_assist_prepare((Host *)h);
+  host_build_status((Host *)h, status, sizeof(status));
+  ph = host_visual_hash_str(ph, status);
+  ph = host_visual_hash_i64(ph, h->width);
+  ph = host_visual_hash_i64(ph, h->height);
+  ph = host_visual_hash_i64(ph, h->scale);
+  ph = host_visual_hash_i64(ph, h->opt.size_px);
+  ph = host_visual_hash_i64(ph, h->theme_light);
+  ph = host_assist_visual_hash(ph, h);
+  ph = host_visual_hash_i64(ph, h->vis_cols);
+  ph = host_visual_hash_i64(ph, h->vis_rows);
+  ph = host_visual_hash_i64(ph, v->n_panes);
+  ph = host_visual_hash_i64(ph, v->n_splits);
+  for (i = 0; i < v->n_splits; i++) {
+    const ServiceSplit *sp = &v->splits[i];
+
+    ph = host_visual_hash_str(ph, sp->path);
+    ph = host_visual_hash_str(ph, sp->orientation);
+    ph = host_visual_hash_i64(ph, sp->divider);
+    ph = host_visual_hash_i64(ph, (long long)(sp->ratio * 1000000.0));
+  }
+  ph = host_visual_hash_str(ph, v->active_pane);
+  ph = host_visual_hash_str(ph, v->focus);
+  ph = host_visual_hash_i64(ph, v->n_tabs);
+  ph = host_visual_hash_i64(ph, v->active_tab_index);
+  ph = host_visual_hash_str(ph, v->active_tab);
+  for (i = 0; i < v->n_tabs; i++) {
+    ph = host_visual_hash_str(ph, v->tabs[i].id);
+    ph = host_visual_hash_str(ph, v->tabs[i].view);
+    ph = host_visual_hash_str(ph, v->tabs[i].title);
+    ph = host_visual_hash_str(ph, v->tabs[i].kind);
+  }
+  ph = host_visual_hash_str(ph, v->status);
+  ph = host_visual_hash_str(ph, v->buffer_name);
+  ph = host_visual_hash_i64(ph, v->has_buffer);
+  ph = host_visual_hash_i64(ph, v->modified);
+  ph = host_visual_hash_i64(ph, v->point);
+  ph = host_visual_hash_i64(ph, v->cursor_x);
+  ph = host_visual_hash_i64(ph, v->cursor_y);
+  ph = host_visual_hash_i64(ph, v->n_attention);
+  ph = host_visual_hash_i64(ph, v->n_sessions);
+  ph = host_visual_hash_i64(ph, v->n_visible);
+  if (v->n_panes == 0) {
+    ph = host_visual_hash_str(ph, v->buffer_text);
+    for (i = 0; i < v->n_visible; i++)
+      ph = host_visual_hash_str(ph, v->visible_lines ? v->visible_lines[i]
+                                                     : NULL);
+  }
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *ae = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    int has_tabs = 0;
+    int content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                            : p->rows - (has_tabs ? 1 : 0);
+    int t;
+
+    if (content_rows < 1)
+      content_rows = 1;
+    ph = host_visual_hash_str(ph, p->id);
+    ph = host_visual_hash_i64(ph, p->x);
+    ph = host_visual_hash_i64(ph, p->y);
+    ph = host_visual_hash_i64(ph, p->cols);
+    ph = host_visual_hash_i64(ph, p->rows);
+    ph = host_visual_hash_i64(ph, p->first_line);
+    ph = host_visual_hash_i64(ph, p->scroll_x);
+    ph = host_visual_hash_i64(ph, p->scroll_y);
+    ph = host_visual_hash_i64(ph, p->viewport_cols);
+    ph = host_visual_hash_i64(ph, p->viewport_rows);
+    ph = host_visual_hash_str(ph, p->view);
+    if (!ae)
+      continue;
+    ph = host_visual_hash_str(ph, ae->id);
+    ph = host_visual_hash_str(ph, ae->kind);
+    ph = host_visual_hash_str(ph, ae->surface);
+    ph = host_visual_hash_str(ph, ae->title);
+    ph = host_visual_hash_str(ph, ae->buffer_name);
+    if (ae->has_processes)
+      ph = host_visual_hash_i64(ph,
+                                (long long)host_processes_visual_sig(ae));
+    ph = host_visual_hash_i64(ph, ae->editable);
+    ph = host_visual_hash_i64(ph, ae->modified);
+    ph = host_visual_hash_i64(ph, ae->modified_on_disk);
+    ph = host_visual_hash_i64(ph, ae->point_line);
+    ph = host_visual_hash_i64(ph, ae->point_col);
+    ph = host_visual_hash_i64(ph, ae->has_point_offset);
+    ph = host_visual_hash_i64(ph, ae->point_offset);
+    ph = host_visual_hash_i64(ph, ae->listing_cursor);
+    ph = host_visual_hash_i64(ph, ae->listing_entries);
+    ph = host_visual_hash_i64(ph, ae->listing_entries_start);
+    ph = host_visual_hash_i64(ph, ae->n_listing_entry_items);
+    ph = host_visual_hash_i64(ph, ae->listing_revision);
+    ph = host_visual_hash_str(ph, ae->listing_selection_path);
+    ph = host_visual_hash_i64(ph, ae->listing_selection_row);
+    ph = host_visual_hash_str(ph, ae->listing_selection_kind);
+    ph = host_visual_hash_str(ph, ae->row_cursor_kind);
+    ph = host_visual_hash_i64(ph, ae->row_cursor_row);
+    ph = host_visual_hash_str(ph, ae->row_cursor_row_id);
+    ph = host_visual_hash_i64(ph, ae->row_cursor_col);
+    ph = host_visual_hash_i64(ph, ae->row_cursor_line);
+    ph = host_visual_hash_str(ph, ae->selection_kind);
+    ph = host_visual_hash_i64(ph, ae->selection_row);
+    ph = host_visual_hash_str(ph, ae->selection_row_id);
+    ph = host_visual_hash_i64(ph, ae->n_rows);
+    ph = host_visual_hash_i64(ph, ae->n_listing_marks);
+    for (t = 0; t < ae->n_listing_marks; t++)
+      ph = host_visual_hash_str(ph, ae->listing_marks
+          ? ae->listing_marks[t] : NULL);
+    ph = host_visual_hash_i64(ph, ae->has_window);
+    ph = host_visual_hash_i64(ph, ae->window_start_line);
+    ph = host_visual_hash_i64(ph, ae->n_lines);
+    ph = host_visual_hash_i64(ph, service_entry_line_count(ae));
+    ph = host_visual_hash_i64(ph, service_entry_content_revision(ae));
+    ph = host_visual_hash_i64(ph, ae->listing_show_hidden);
+    ph = host_visual_hash_i64(ph, ae->listing_show_backups);
+    ph = host_visual_hash_i64(ph, ae->has_markdown ? ae->markdown.revision : -1);
+    ph = host_visual_hash_i64(ph, ae->has_markdown ? ae->markdown.n_links : 0);
+    if (ae->has_markdown && h->host_markdown_view[0] &&
+        ae->id && strcmp(h->host_markdown_view, ae->id) == 0)
+      ph = host_visual_hash_i64(ph, (long long)h->host_markdown_link);
+    ph = host_visual_hash_i64(ph, ae->listing_hidden_entries);
+    ph = host_visual_hash_i64(ph, ae->listing_backup_entries);
+    for (r = 0; r < content_rows; r++) {
+      int li = p->first_line + r;
+      const char *line = host_entry_line_for_render((Host *)h, ae, li);
+      int is_dir = ae->surface && strcmp(ae->surface, "dir") == 0;
+      int is_code = ae->kind && strcmp(ae->kind, "external-stream") == 0;
+
+      ph = host_visual_hash_str(ph, line);
+      if (is_code)
+        ph = host_visual_hash_str(ph, host_code_line_kind(ae, li));
+      if (is_dir) {
+        const ServiceRow *dr = service_entry_row_at(ae, li);
+        const ServiceListingEntry *le = host_dir_find_entry(ae, dr);
+
+        ph = host_visual_hash_i64(ph, dr ? dr->row : -1);
+        ph = host_visual_hash_str(ph, dr ? dr->kind : NULL);
+        ph = host_visual_hash_str(ph, dr ? dr->text : NULL);
+        if (le) {
+          ph = host_visual_hash_str(ph, le->name);
+          ph = host_visual_hash_str(ph, le->path);
+          ph = host_visual_hash_str(ph, le->user);
+          ph = host_visual_hash_str(ph, le->group);
+          ph = host_visual_hash_str(ph, le->link_target);
+          ph = host_visual_hash_i64(ph, le->size);
+          ph = host_visual_hash_i64(ph, le->mtime);
+          ph = host_visual_hash_i64(ph, le->mode);
+          ph = host_visual_hash_i64(ph, le->uid);
+          ph = host_visual_hash_i64(ph, le->gid);
+          ph = host_visual_hash_i64(ph, le->link_broken);
+        }
+      }
+      if (ae->editable && line) {
+        int sel0 = 0;
+        int sel1 = 0;
+
+        if (host_service_selection_line((Host *)h, ae, v, li, line,
+                                        strlen(line), &sel0, &sel1)) {
+          ph = host_visual_hash_i64(ph, sel0);
+          ph = host_visual_hash_i64(ph, sel1);
+        }
+        else
+          ph = host_visual_hash_i64(ph, -1);
+      }
+    }
+  }
+  return ph ? ph : 1;
+}
+
+
+static void host_log_modified_indicators(Host *h) {
+  if (!h)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    int i;
+
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *p = &v->panes[i];
+      const ServiceViewEntry *ae = p->view
+          ? service_view_find_entry(v, p->view) : NULL;
+      int editable = host_entry_is_editable(ae);
+      int modified = editable && ae && ae->modified;
+      int focused = p->id && v->active_pane &&
+                    strcmp(p->id, v->active_pane) == 0;
+      int has_tabs = 0;
+      char namebuf[256];
+
+      log_escape_text(ae && ae->buffer_name ? ae->buffer_name
+                                            : (ae && ae->title
+                                                   ? ae->title : ""),
+                      namebuf, sizeof(namebuf));
+      printf("info host_modified_indicator surface=service pane=%s view=%s "
+             "buffer=\"%s\" editable=%d modified=%d indicator=%s tab_icon=%d "
+             "status_icon=0 focused=%d\n",
+             p->id ? p->id : "", ae && ae->id ? ae->id : "", namebuf,
+             editable, modified, modified ? "save" : "blank",
+             modified && host_area_tab_bar_visible(v), focused);
+      if (ae && ae->modified_on_disk)
+        printf("info host_disk_indicator surface=service pane=%s view=%s "
+               "buffer=\"%s\" focused=%d modified_on_disk=1 "
+               "indicator=disk\n",
+               p->id ? p->id : "", ae->id ? ae->id : "", namebuf, focused);
+    }
+    if (v->n_panes == 0 && v->has_buffer) {
+      char namebuf[256];
+      int modified = v->modified ? 1 : 0;
+
+      log_escape_text(v->buffer_name ? v->buffer_name : "", namebuf,
+                      sizeof(namebuf));
+      printf("info host_modified_indicator surface=service pane= view= "
+             "buffer=\"%s\" editable=1 modified=%d indicator=%s tab_icon=0 "
+             "status_icon=0 focused=1\n",
+             namebuf, modified, modified ? "save" : "blank");
+    }
+  }
+  else if (h->core) {
+    int have = slice_current_index(h->core) >= 0;
+    int modified = have && slice_current_modified(h->core);
+    const char *name = have && slice_current_name(h->core)
+                           ? slice_current_name(h->core) : "";
+    char namebuf[256];
+
+    log_escape_text(name, namebuf, sizeof(namebuf));
+    printf("info host_modified_indicator surface=core pane= view= "
+           "buffer=\"%s\" editable=%d modified=%d indicator=%s tab_icon=0 "
+           "status_icon=0 focused=1\n",
+           namebuf, have, modified, modified ? "save" : "blank");
+  }
+  fflush(stdout);
+}
+
+
+static uint64_t host_scene_mix(uint64_t h, uint64_t v) {
+  return host_visual_hash_bytes(h, &v, sizeof(v));
+}
+
+
+static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
+  const ServiceView *v;
+  uint64_t ph = 1469598103934665603ULL;
+  int row_h;
+  int i;
+
+  if (!h || !h->svc || host_visual_modal_active(h))
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  row_h = h->line_h > 0 ? h->line_h : 1;
+  if (h->content_top != row_h)
+    return 0;
+  ph = host_visual_hash_i64(ph, w);
+  ph = host_visual_hash_i64(ph, hgt);
+  ph = host_visual_hash_i64(ph, row_h);
+  ph = host_visual_hash_i64(ph, h->content_top);
+  ph = host_visual_hash_i64(ph, h->status_top);
+  ph = host_visual_hash_i64(ph, h->margin_px);
+  ph = host_visual_hash_i64(ph, h->scale);
+  ph = host_visual_hash_i64(ph, h->opt.size_px);
+  ph = host_visual_hash_i64(ph, h->theme_light);
+  ph = host_visual_hash_i64(ph, h->vis_cols);
+  ph = host_visual_hash_i64(ph, h->vis_rows);
+  ph = host_visual_hash_i64(ph, h->width);
+  ph = host_visual_hash_i64(ph, h->height);
+  ph = host_assist_geometry_hash(ph, h);
+  ph = host_visual_hash_bytes(ph, &h->pointer_x, sizeof(h->pointer_x));
+  ph = host_visual_hash_bytes(ph, &h->pointer_y, sizeof(h->pointer_y));
+  ph = host_visual_hash_i64(ph, h->pointer_in);
+  ph = host_visual_hash_i64(ph, h->sb_drag_axis);
+  ph = host_visual_hash_i64(ph, h->sb_drag_target);
+  ph = host_visual_hash_str(ph, h->sb_drag_pane);
+  ph = host_visual_hash_i64(ph, h->sel_drag_active);
+  ph = host_visual_hash_i64(ph, h->pdrag_active);
+  ph = host_visual_hash_i64(ph, v->n_panes);
+  ph = host_visual_hash_i64(ph, v->n_splits);
+  for (i = 0; i < v->n_splits; i++) {
+    const ServiceSplit *sp = &v->splits[i];
+
+    ph = host_visual_hash_i64(ph, sp->divider);
+    ph = host_visual_hash_i64(ph, (long long)(sp->ratio * 1000000.0));
+  }
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    ph = host_visual_hash_i64(ph, p->x);
+    ph = host_visual_hash_i64(ph, p->y);
+    ph = host_visual_hash_i64(ph, p->cols);
+    ph = host_visual_hash_i64(ph, p->rows);
+  }
+  return ph ? ph : 1;
+}
+
+
+static uint64_t host_scene_hash_geom(uint64_t ph,
+                                     const HostScrollbarGeom *g) {
+  ph = host_visual_hash_i64(ph, g->present);
+  ph = host_visual_hash_i64(ph, g->is_h);
+  ph = host_visual_hash_i64(ph, g->x0);
+  ph = host_visual_hash_i64(ph, g->x1);
+  ph = host_visual_hash_i64(ph, g->y0);
+  ph = host_visual_hash_i64(ph, g->y1);
+  ph = host_visual_hash_i64(ph, g->btn);
+  ph = host_visual_hash_i64(ph, g->track_x0);
+  ph = host_visual_hash_i64(ph, g->track_x1);
+  ph = host_visual_hash_i64(ph, g->track_y0);
+  ph = host_visual_hash_i64(ph, g->track_y1);
+  ph = host_visual_hash_i64(ph, g->track_len);
+  ph = host_visual_hash_i64(ph, g->total);
+  ph = host_visual_hash_i64(ph, g->visible);
+  ph = host_visual_hash_i64(ph, g->max_scroll);
+  ph = host_visual_hash_i64(ph, g->pos);
+  ph = host_visual_hash_i64(ph, g->thumb_pos);
+  ph = host_visual_hash_i64(ph, g->thumb_len);
+  return ph;
+}
+
+
+/* Build per-grid-row visual keys used for dirty-row diffing. Rows align to
+ * line_h (content_top == line_h); the top status/control bar is row 0. */
+static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
+                                  int n) {
+  const ServiceView *v;
+  int row_h = h->line_h > 0 ? h->line_h : 1;
+  int i;
+  uint64_t base = 1469598103934665603ULL;
+  char status[1200];
+
+  base = host_visual_hash_i64(base, h->theme_light);
+  base = host_visual_hash_i64(base, w);
+  base = host_visual_hash_i64(base, hgt);
+  for (i = 0; i < n; i++)
+    out[i] = base;
+  host_build_status(h, status, sizeof(status));
+  {
+    uint64_t sh = base;
+
+    sh = host_visual_hash_str(sh, status);
+    sh = host_visual_hash_i64(sh, h->scale);
+    sh = host_visual_hash_i64(sh, h->width);
+    sh = host_visual_hash_i64(sh, h->line_h);
+    if (n > 0)
+      out[0] = sh;
+  }
+  if (!h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return;
+  if (host_area_tab_bar_visible(v)) {
+    int br = h->content_top / row_h;
+    uint64_t ah = base;
+    const ServicePane *ap = service_active_pane(v);
+    const ServiceViewEntry *aae = ap && ap->view
+        ? service_view_find_entry(v, ap->view) : NULL;
+
+    ah = host_visual_hash_i64(ah, 1);
+    ah = host_visual_hash_i64(ah, v->n_tabs);
+    ah = host_visual_hash_i64(ah, v->active_tab_index);
+    ah = host_visual_hash_str(ah, v->active_tab);
+    ah = host_visual_hash_i64(ah, h->scale);
+    ah = host_visual_hash_i64(ah, h->line_h);
+    ah = host_visual_hash_i64(ah, host_modified_slot_px(h));
+    ah = host_visual_hash_i64(ah, host_entry_is_editable(aae));
+    ah = host_visual_hash_i64(ah, aae && aae->modified ? 1 : 0);
+    for (i = 0; i < v->n_tabs; i++) {
+      const char *title = v->tabs[i].title ? v->tabs[i].title : "?";
+      int active = v->active_tab_index == i;
+
+      ah = host_visual_hash_str(ah, v->tabs[i].id);
+      ah = host_visual_hash_str(ah, v->tabs[i].view);
+      ah = host_visual_hash_str(ah, title);
+      ah = host_visual_hash_str(ah, v->tabs[i].kind);
+      ah = host_visual_hash_i64(ah, active);
+      ah = host_visual_hash_i64(ah, host_tab_title_cells(title));
+      ah = host_visual_hash_i64(ah, host_tab_title_is_dir(title));
+      ah = host_visual_hash_i64(ah, host_tab_entry_cells(v, i));
+    }
+    if (br >= 0 && br < n)
+      out[br] = host_scene_mix(out[br], ah);
+  }
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *ae;
+    int x0, y0, x1, y1;
+    int has_tabs;
+    int content_rows;
+    int content_y0;
+    int text_x0;
+    int content_cols;
+    int gutter_cols = 0;
+    int gutter_lines = 0;
+    int number_width = 0;
+    int gutter_left;
+    int gutter_right;
+    int editable_gutter = 0;
+    int scroll_x = 0;
+    int focused;
+    int content_cols_text;
+    HostScrollbarGeom gv;
+    HostScrollbarGeom gh;
+    int has_v = 0;
+    int has_h = 0;
+    int text_x1;
+    int pane_total = 0;
+    int p_max_x = 0;
+    uint64_t pbase;
+    int g0;
+    int g1;
+    int g;
+    int s = h->scale > 0 ? h->scale : 1;
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    x1 = h->margin_px + (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > w)
+      x1 = w;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+    has_tabs = 0;
+    content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                        : p->rows - (has_tabs ? 1 : 0);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+    scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+    content_cols = host_pane_content_cols_for(h, p, ae);
+    gutter_left = x0 + 4 * s;
+    gutter_right = gutter_left;
+    if (ae && ae->editable && host_entry_is_editable(ae)) {
+      editable_gutter = 1;
+      gutter_lines = host_entry_line_count_for_gutter(h, ae);
+      number_width = host_gutter_number_width(gutter_lines);
+      gutter_cols = host_gutter_cols_for_line_count(gutter_lines);
+      gutter_right = gutter_left +
+          (int)llround((double)gutter_cols * h->cell_w);
+      if (gutter_right > x1)
+        gutter_right = x1;
+      text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+      if (text_x0 > x1)
+        text_x0 = x1;
+      if (text_x0 <= gutter_right && gutter_right < x1)
+        text_x0 = gutter_right;
+    }
+    else
+      text_x0 = x0 + 4 * s;
+    memset(&gv, 0, sizeof(gv));
+    memset(&gh, 0, sizeof(gh));
+    pane_total = ae ? service_entry_line_count(ae) : 0;
+    if (pane_total > 0 && content_y0 < y1)
+      has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+                             content_rows, p->first_line, 0, 0, &gv);
+    text_x1 = x1;
+    if (has_v) {
+      text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+      if (text_x1 < text_x0 + s)
+        text_x1 = x1;
+    }
+    if (ae) {
+      p_max_x = host_pane_max_scroll_x(h, v, p, ae);
+      if (p_max_x > 0 && content_y0 < y1)
+        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
+                               content_cols, scroll_x, &gh);
+    }
+    content_cols_text = content_cols;
+    pbase = 1469598103934665603ULL;
+    pbase = host_visual_hash_i64(pbase, h->theme_light);
+    pbase = host_visual_hash_i64(pbase, h->scale);
+    pbase = host_visual_hash_i64(pbase, v->n_panes);
+    pbase = host_visual_hash_i64(pbase, focused);
+    pbase = host_visual_hash_i64(pbase, x0);
+    pbase = host_visual_hash_i64(pbase, y0);
+    pbase = host_visual_hash_i64(pbase, x1);
+    pbase = host_visual_hash_i64(pbase, y1);
+    pbase = host_visual_hash_i64(pbase, content_y0);
+    pbase = host_visual_hash_i64(pbase, content_rows);
+    pbase = host_visual_hash_i64(pbase, has_tabs);
+    pbase = host_visual_hash_i64(pbase, editable_gutter);
+    pbase = host_visual_hash_i64(pbase, gutter_left);
+    pbase = host_visual_hash_i64(pbase, gutter_right);
+    pbase = host_visual_hash_i64(pbase, gutter_cols);
+    pbase = host_visual_hash_i64(pbase, gutter_lines);
+    pbase = host_visual_hash_i64(pbase, number_width);
+    pbase = host_visual_hash_i64(pbase, text_x0);
+    pbase = host_visual_hash_i64(pbase, text_x1);
+    pbase = host_visual_hash_i64(pbase, scroll_x);
+    pbase = host_visual_hash_i64(pbase, content_cols_text);
+    pbase = host_visual_hash_str(pbase, p->id);
+    pbase = host_visual_hash_str(pbase, p->view);
+    pbase = host_visual_hash_i64(pbase, has_v);
+    pbase = host_visual_hash_i64(pbase, has_h);
+    pbase = host_scene_hash_geom(pbase, &gv);
+    pbase = host_scene_hash_geom(pbase, &gh);
+    if (ae) {
+      pbase = host_visual_hash_str(pbase, ae->id);
+      pbase = host_visual_hash_str(pbase, ae->kind);
+      pbase = host_visual_hash_str(pbase, ae->surface);
+      pbase = host_visual_hash_str(pbase, ae->title);
+      pbase = host_visual_hash_str(pbase, ae->buffer_name);
+      if (ae->has_processes)
+        pbase = host_visual_hash_i64(pbase,
+                                     (long long)host_processes_visual_sig(ae));
+      pbase = host_visual_hash_i64(pbase, ae->editable);
+      pbase = host_visual_hash_i64(pbase, ae->modified);
+      pbase = host_visual_hash_i64(pbase, ae->modified_on_disk);
+      pbase = host_visual_hash_i64(pbase, ae->listing_entries);
+      pbase = host_visual_hash_i64(pbase, ae->listing_entries_start);
+      pbase = host_visual_hash_i64(pbase, ae->n_listing_entry_items);
+      pbase = host_visual_hash_i64(pbase, ae->listing_revision);
+      pbase = host_visual_hash_str(pbase, ae->listing_selection_path);
+      pbase = host_visual_hash_i64(pbase, ae->listing_selection_row);
+      pbase = host_visual_hash_i64(pbase, ae->listing_show_hidden);
+      pbase = host_visual_hash_i64(pbase, ae->listing_show_backups);
+      pbase = host_visual_hash_i64(pbase,
+                                   ae->has_markdown ? ae->markdown.revision : -1);
+      pbase = host_visual_hash_i64(pbase,
+                                   ae->has_markdown ? ae->markdown.n_links : 0);
+      if (ae->has_markdown && h->host_markdown_view[0] &&
+          ae->id && strcmp(h->host_markdown_view, ae->id) == 0)
+        pbase = host_visual_hash_i64(pbase, (long long)h->host_markdown_link);
+      pbase = host_visual_hash_i64(pbase, ae->n_listing_marks);
+      for (g = 0; g < ae->n_listing_marks; g++)
+        pbase = host_visual_hash_str(pbase, ae->listing_marks
+            ? ae->listing_marks[g] : NULL);
+      pbase = host_visual_hash_i64(pbase, ae->has_window);
+      pbase = host_visual_hash_i64(pbase, ae->window_start_line);
+      pbase = host_visual_hash_i64(pbase, ae->n_lines);
+      pbase = host_visual_hash_i64(pbase, service_entry_line_count(ae));
+      pbase = host_visual_hash_i64(pbase, host_entry_is_output(ae));
+    }
+    g0 = y0 / row_h;
+    g1 = (y1 + row_h - 1) / row_h;
+    if (g0 < 0)
+      g0 = 0;
+    if (g1 > n)
+      g1 = n;
+    for (g = g0; g < g1; g++) {
+      int py = g * row_h;
+      uint64_t rh = pbase;
+
+      if (py >= content_y0 &&
+          py < content_y0 + content_rows * row_h) {
+        int rr = (py - content_y0) / row_h;
+        int li = p->first_line + rr;
+        const char *line = ae ? host_entry_line_for_render(h, ae, li) : NULL;
+        int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
+        int is_code = ae && ae->kind &&
+                      strcmp(ae->kind, "external-stream") == 0;
+        int is_output = ae && host_entry_is_output(ae);
+
+        rh = host_visual_hash_i64(rh, 2);
+        rh = host_visual_hash_i64(rh, rr);
+        rh = host_visual_hash_i64(rh, li);
+        rh = host_visual_hash_str(rh, line);
+        rh = host_visual_hash_i64(rh, line ? 1 : 0);
+        rh = host_visual_hash_i64(rh, h->windowed_on);
+        if (is_dir) {
+          const ServiceRow *dr = service_entry_row_at(ae, li);
+          const ServiceListingEntry *le = host_dir_find_entry(ae, dr);
+
+          rh = host_visual_hash_i64(rh, dr ? dr->row : -1);
+          rh = host_visual_hash_str(rh, dr ? dr->kind : NULL);
+          rh = host_visual_hash_str(rh, dr ? dr->text : NULL);
+          if (le) {
+            rh = host_visual_hash_str(rh, le->name);
+            rh = host_visual_hash_str(rh, le->path);
+            rh = host_visual_hash_str(rh, le->user);
+            rh = host_visual_hash_str(rh, le->group);
+            rh = host_visual_hash_str(rh, le->link_target);
+            rh = host_visual_hash_i64(rh, le->size);
+            rh = host_visual_hash_i64(rh, le->mtime);
+            rh = host_visual_hash_i64(rh, le->mode);
+            rh = host_visual_hash_i64(rh, le->uid);
+            rh = host_visual_hash_i64(rh, le->gid);
+            rh = host_visual_hash_i64(rh, le->link_broken);
+            rh = host_visual_hash_i64(
+                rh, host_dir_row_marked(ae, le->path));
+          }
+          rh = host_visual_hash_i64(rh, dr && le ? 0 : 1);
+          rh = host_visual_hash_i64(rh, li == ae->listing_cursor);
+          rh = host_visual_hash_i64(
+              rh, ae->listing_entries == 0 && line && line[0] == '\0' &&
+                      li == 0);
+        }
+        if (is_code) {
+          int code_sel = host_code_row_selected_index(ae);
+
+          rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
+          rh = host_visual_hash_i64(rh, li == code_sel);
+        }
+        if (ae && (ae->editable || is_output) && line) {
+          int sel0 = 0;
+          int sel1 = 0;
+
+          if (host_service_selection_line(h, ae, v, li, line,
+                                          strlen(line), &sel0, &sel1)) {
+            rh = host_visual_hash_i64(rh, 1);
+            rh = host_visual_hash_i64(rh, sel0);
+            rh = host_visual_hash_i64(rh, sel1);
+          }
+          else
+            rh = host_visual_hash_i64(rh, 0);
+        }
+        if (ae && ae->editable && li == ae->point_line) {
+          rh = host_visual_hash_i64(rh, 1);
+          rh = host_visual_hash_i64(rh, ae->point_col);
+          rh = host_visual_hash_i64(rh, ae->has_point_offset);
+          rh = host_visual_hash_i64(rh, ae->point_offset);
+        }
+        else
+          rh = host_visual_hash_i64(rh, 0);
+        rh = host_visual_hash_i64(rh, is_output);
+      }
+      out[g] = host_scene_mix(out[g], rh);
+    }
+  }
+  if (host_vc_active(h)) {
+    for (i = 0; i < n; i++) {
+      uint64_t vh = host_vc_scene_row_hash(h, i, row_h);
+
+      if (vh)
+        out[i] = host_scene_mix(out[i], vh);
+    }
+  }
+  {
+    const HostAssist *a = &h->assist;
+
+    if (a->visible && a->body_x1 > a->body_x0 && a->y1 > a->y0) {
+      int ay0 = a->y0 < 0 ? 0 : a->y0;
+      int ay1 = a->y1 > hgt ? hgt : a->y1;
+      int ag0 = ay0 / row_h;
+      int ag1 = (ay1 + row_h - 1) / row_h;
+      int ag;
+
+      if (ag0 < 0)
+        ag0 = 0;
+      if (ag1 > n)
+        ag1 = n;
+      for (ag = ag0; ag < ag1; ag++) {
+        int py = ag * row_h;
+        int rr = (py - ay0) / row_h;
+        int idx = a->scroll_top + rr;
+        uint64_t arh = 1469598103934665603ULL;
+
+        arh = host_visual_hash_i64(arh, rr);
+        if (idx >= 0 && idx < a->n_lines) {
+          const HostAssistLine *ln = &a->lines[idx];
+
+          arh = host_visual_hash_i64(arh, 1);
+          arh = host_visual_hash_i64(arh, ln->kind);
+          arh = host_visual_hash_i64(arh, ln->current);
+          arh = host_visual_hash_i64(arh, ln->action_kind);
+          arh = host_visual_hash_i64(arh, ln->action_index);
+          arh = host_visual_hash_i64(arh, ln->section);
+          arh = host_visual_hash_i64(arh, ln->row);
+          arh = host_visual_hash_str(arh, ln->text);
+        }
+        else
+          arh = host_visual_hash_i64(arh, 0);
+        out[ag] = host_scene_mix(out[ag], arh);
+      }
+    }
+  }
+}
+
+
+static void host_ink_row_reset(HostInkRow *row, int w) {
+  row->ink = 0;
+  row->buffer_ink = 0;
+  row->ink_min_x = w;
+  row->ink_max_x = -1;
+  row->buffer_min_x = w;
+  row->buffer_max_x = -1;
+}
+
+
+static void host_ink_prepare_rows(Host *h, int w, int hgt, int full,
+                                  int nbands, const int *y0,
+                                  const int *y1) {
+  int y;
+  int i;
+
+  if (!h->ink_rows || h->ink_rows_n < hgt)
+    return;
+  if (full) {
+    for (y = 0; y < hgt; y++)
+      host_ink_row_reset(&h->ink_rows[y], w);
+    return;
+  }
+  for (i = 0; i < nbands; i++) {
+    int a = y0[i] < 0 ? 0 : y0[i];
+    int z = y1[i] > hgt ? hgt : y1[i];
+
+    for (y = a; y < z; y++)
+      host_ink_row_reset(&h->ink_rows[y], w);
+  }
+}
+
+
+static void host_ink_recompute(Host *h, const ShmBuffer *b) {
+  long ink = 0;
+  long bink = 0;
+  int minx = b->w;
+  int miny = b->h;
+  int maxx = -1;
+  int maxy = -1;
+  int bminx = b->w;
+  int bminy = b->h;
+  int bmaxx = -1;
+  int bmaxy = -1;
+  int y;
+
+  if (!h->ink_rows)
+    return;
+  for (y = 0; y < h->ink_rows_n && y < b->h; y++) {
+    HostInkRow *row = &h->ink_rows[y];
+
+    if (row->ink > 0) {
+      ink += row->ink;
+      if (row->ink_min_x < minx)
+        minx = row->ink_min_x;
+      if (row->ink_max_x > maxx)
+        maxx = row->ink_max_x;
+      if (y < miny)
+        miny = y;
+      if (y > maxy)
+        maxy = y;
+    }
+    if (row->buffer_ink > 0) {
+      bink += row->buffer_ink;
+      if (row->buffer_min_x < bminx)
+        bminx = row->buffer_min_x;
+      if (row->buffer_max_x > bmaxx)
+        bmaxx = row->buffer_max_x;
+      if (y < bminy)
+        bminy = y;
+      if (y > bmaxy)
+        bmaxy = y;
+    }
+  }
+  h->ink_pixels = ink;
+  h->ink_min_x = minx;
+  h->ink_min_y = miny;
+  h->ink_max_x = maxx;
+  h->ink_max_y = maxy;
+  h->buffer_ink_pixels = bink;
+  h->buffer_ink_min_x = bminx;
+  h->buffer_ink_min_y = bminy;
+  h->buffer_ink_max_x = bmaxx;
+  h->buffer_ink_max_y = bmaxy;
+}
+
+
+static void host_buf_pending_clear(ShmBuffer *b) {
+  b->pending_full = 0;
+  b->pending_n = 0;
+}
+
+
+static int host_buf_band_rows(int y0, int y1) {
+  return y1 > y0 ? y1 - y0 : 0;
+}
+
+static void host_buf_band_list_add(int full, int *n, int *y0s, int *y1s,
+                                   int h, int y0, int y1, int *out_full,
+                                   int *out_n) {
+  int i;
+  int j;
+  int ny0;
+  int ny1;
+  int removed;
+  int count = *n;
+
+  *out_full = full;
+  if (full) {
+    *out_n = 0;
+    return;
+  }
+  if (y0 < 0)
+    y0 = 0;
+  if (y1 > h)
+    y1 = h;
+  if (y1 <= y0) {
+    *out_n = count;
+    return;
+  }
+  if (y0 <= 0 && y1 >= h) {
+    *out_full = 1;
+    *out_n = 0;
+    return;
+  }
+  i = 0;
+  while (i < count && y1s[i] < y0)
+    i++;
+  ny0 = y0;
+  ny1 = y1;
+  j = i;
+  while (j < count && y0s[j] <= ny1) {
+    if (y0s[j] < ny0)
+      ny0 = y0s[j];
+    if (y1s[j] > ny1)
+      ny1 = y1s[j];
+    j++;
+  }
+  removed = j - i;
+  if (removed == 0) {
+    if (count >= HOST_CLIP_BANDS_MAX) {
+      *out_full = 1;
+      *out_n = 0;
+      return;
+    }
+    if (i < count) {
+      memmove(&y0s[i + 1], &y0s[i], (size_t)(count - i) * sizeof(int));
+      memmove(&y1s[i + 1], &y1s[i], (size_t)(count - i) * sizeof(int));
+    }
+    y0s[i] = ny0;
+    y1s[i] = ny1;
+    count++;
+  }
+  else {
+    y0s[i] = ny0;
+    y1s[i] = ny1;
+    if (j > i + 1) {
+      memmove(&y0s[i + 1], &y0s[j], (size_t)(count - j) * sizeof(int));
+      memmove(&y1s[i + 1], &y1s[j], (size_t)(count - j) * sizeof(int));
+    }
+    count -= removed - 1;
+  }
+  if (ny0 <= 0 && ny1 >= h) {
+    *out_full = 1;
+    *out_n = 0;
+    return;
+  }
+  *out_n = count;
+}
+
+/* Merge one damaged band into the buffer's pending copy list; bands stay
+ * sorted and non-overlapping so a busy buffer can catch up with just the rows
+ * it missed when it is next presented. */
+static void host_buf_pending_add(ShmBuffer *b, int y0, int y1) {
+  host_buf_band_list_add(b->pending_full, &b->pending_n, b->pending_y0,
+                         b->pending_y1, b->h, y0, y1, &b->pending_full,
+                         &b->pending_n);
+}
+
+static int host_buf_missed_rows(const ShmBuffer *b) {
+  int rows = 0;
+  int i;
+
+  if (b->missed_full)
+    return b->h;
+  for (i = 0; i < b->missed_n; i++)
+    rows += host_buf_band_rows(b->missed_y0[i], b->missed_y1[i]);
+  return rows;
+}
+
+static void host_buf_missed_add(ShmBuffer *b, int y0, int y1) {
+  host_buf_band_list_add(b->missed_full, &b->missed_n, b->missed_y0,
+                         b->missed_y1, b->h, y0, y1, &b->missed_full,
+                         &b->missed_n);
+  if (b->missed_full)
+    b->missed_n = 0;
+}
+
+
+static void host_buf_copy_canvas_rows(Host *h, ShmBuffer *dst, int y0, int y1) {
+  size_t row_bytes = (size_t)h->canvas.w * 4;
+  int y;
+
+  if (y0 < 0)
+    y0 = 0;
+  if (y1 > h->canvas.h)
+    y1 = h->canvas.h;
+  for (y = y0; y < y1; y++)
+    memcpy(dst->data + (size_t)y * dst->stride,
+           h->canvas.data + (size_t)y * h->canvas.stride, row_bytes);
+}
+
+
+static void host_copy_canvas_to_buffers(Host *h, int full, int nbands,
+                                        const int *y0, const int *y1) {
+  int i;
+  int bi;
+
+  if (!h->buffers_allocated || !h->canvas.data)
+    return;
+  for (i = 0; i < 2; i++) {
+    ShmBuffer *dst = &h->buffers[i];
+
+    if (!dst->data || !dst->buffer || dst->w != h->canvas.w ||
+        dst->h != h->canvas.h)
+      continue;
+    if (full) {
+      dst->pending_full = 1;
+      dst->pending_n = 0;
+    }
+    else {
+      for (bi = 0; bi < nbands; bi++)
+        host_buf_pending_add(dst, y0[bi], y1[bi]);
+    }
+    if (dst->busy) {
+      /* Wayland forbids touching a buffer until the compositor releases it;
+       * remember the dirty rows so it is synced and its damage covers them
+       * before its next commit. */
+      if (full)
+        host_buf_missed_add(dst, 0, h->canvas.h);
+      else
+        for (bi = 0; bi < nbands; bi++)
+          host_buf_missed_add(dst, y0[bi], y1[bi]);
+      continue;
+    }
+    /* Idle: sync every row this buffer has missed since its last attach from
+     * the canonical canvas. pending_* is intentionally kept until the next
+     * attach so damage includes rows changed while the other buffer was on
+     * screen, even if they arrived while this buffer was idle. */
+    if (dst->pending_full) {
+      host_buf_copy_canvas_rows(h, dst, 0, h->canvas.h);
+    }
+    else {
+      for (bi = 0; bi < dst->pending_n; bi++)
+        host_buf_copy_canvas_rows(h, dst, dst->pending_y0[bi],
+                                  dst->pending_y1[bi]);
+    }
+    dst->missed_full = 0;
+    dst->missed_n = 0;
+  }
+}
+
+
+static int host_scene_rows_alloc(Host *h, int n) {
+  if (n <= h->scene_rows_cap && h->scene_rows && h->scene_tmp)
+    return 1;
+  {
+    int cap = n < 64 ? 64 : n;
+    uint64_t *a = realloc(h->scene_rows, (size_t)cap * sizeof(*a));
+    uint64_t *b;
+
+    if (!a)
+      return 0;
+    h->scene_rows = a;
+    b = realloc(h->scene_tmp, (size_t)cap * sizeof(*b));
+    if (!b)
+      return 0;
+    h->scene_tmp = b;
+    h->scene_rows_cap = cap;
+  }
+  return 1;
+}
+
+
+void render_buffer(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
+  double render_t0 = h->windowed_on ? now_ms() : 0.0;
+  ShmBuffer *cb = &h->canvas;
+  int row_h = h->line_h > 0 ? h->line_h : 1;
+  int grid_rows = 0;
+  int partial = 0;
+  int nbands = 0;
+  int band_y0[HOST_CLIP_BANDS_MAX];
+  int band_y1[HOST_CLIP_BANDS_MAX];
+  uint64_t head = 0;
+  int i;
+  int r;
+
+  h->frame_damage_full = 0;
+  h->frame_catchup_full = 0;
+  h->frame_catchup_bands = 0;
+  h->frame_catchup_rows = 0;
+  h->window_missing_rows = 0;
+  h->window_render_payload = 0;
+  host_assist_prepare(h);
+  if (!cb->data || cb->w != b->w || cb->h != b->h || row_h < 1 ||
+      !h->ink_rows || h->ink_rows_n < cb->h) {
+    /* Defensive fallback: full render straight into the shm buffer. */
+    h->frame_full = 1;
+    h->frame_dirty_n = 1;
+    h->frame_band_y0[0] = 0;
+    h->frame_band_y1[0] = b->h;
+    h->redraw_partial_ok = 0;
+    cb = b;
+    nbands = 1;
+    band_y0[0] = 0;
+    band_y1[0] = b->h;
+    cb->clip_active = 0;
+    cb->n_clip = 0;
+    host_buf_pending_clear(b);
+    partial = 0;
+    grid_rows = 0;
+  }
+  else {
+    grid_rows = (cb->h + row_h - 1) / row_h;
+    if (grid_rows < 1)
+      grid_rows = 1;
+    head = host_scene_head_hash(h, cb->w, cb->h);
+    if (host_scene_rows_alloc(h, grid_rows)) {
+      host_scene_build_rows(h, cb->w, cb->h, h->scene_tmp, grid_rows);
+      if (h->canvas_valid && h->redraw_partial_ok && head != 0 &&
+          !h->opt.full_redraw && h->scene_valid && h->scene_head == head &&
+          h->scene_rows_n == grid_rows) {
+        int rows_dirty = 0;
+
+        partial = 1;
+        for (r = 0; r < grid_rows; r++) {
+          if (h->scene_tmp[r] != h->scene_rows[r]) {
+            int y0 = r * row_h;
+            int y1 = y0 + row_h;
+
+            if (y1 > cb->h)
+              y1 = cb->h;
+            rows_dirty++;
+            if (nbands > 0 && y0 <= band_y1[nbands - 1]) {
+              if (y1 > band_y1[nbands - 1])
+                band_y1[nbands - 1] = y1;
+            }
+            else if (nbands < HOST_CLIP_BANDS_MAX) {
+              band_y0[nbands] = y0;
+              band_y1[nbands] = y1;
+              nbands++;
+            }
+            else if (y1 > band_y1[nbands - 1]) {
+              band_y1[nbands - 1] = y1;
+            }
+          }
+        }
+        if (rows_dirty == 0) {
+          memcpy(h->scene_rows, h->scene_tmp,
+                 (size_t)grid_rows * sizeof(*h->scene_rows));
+          h->redraw_partial_ok = 0;
+          h->frame_full = 0;
+          h->frame_dirty_n = 0;
+          return;
+        }
+      }
+      else
+        partial = 0;
+    }
+    else {
+      head = 0;
+      partial = 0;
+    }
+    if (!partial) {
+      h->frame_full = 1;
+      nbands = 1;
+      band_y0[0] = 0;
+      band_y1[0] = cb->h;
+      cb->clip_active = 0;
+      cb->n_clip = 0;
+      h->frame_dirty_n = 1;
+      h->frame_band_y0[0] = 0;
+      h->frame_band_y1[0] = cb->h;
+    }
+    else {
+      h->frame_full = 0;
+      cb->clip_active = 1;
+      cb->n_clip = nbands;
+      for (i = 0; i < nbands; i++) {
+        cb->clip_y0[i] = band_y0[i];
+        cb->clip_y1[i] = band_y1[i];
+        h->frame_band_y0[i] = band_y0[i];
+        h->frame_band_y1[i] = band_y1[i];
+      }
+      h->frame_dirty_n = nbands;
+    }
+  }
+  if (cb == &h->canvas)
+    host_ink_prepare_rows(h, cb->w, cb->h, partial == 0, nbands, band_y0,
+                          band_y1);
+  reset_ink_stats(h, cb);
+  host_syntax_pass_begin(h);
+  host_ts_prepare(h);
+  fill_pixels32(cb, 0, 0, cb->w, cb->h, pal->background.b,
+                pal->background.g, pal->background.r);
+  if (sv && sv->n_panes > 0) {
+    draw_service_panes(h, cb);
+  }
+  else {
+    int saved_content_top = h->content_top;
+    int saved_vis_rows = h->vis_rows;
+    int shift_rows = 0;
+
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+      shift_rows = host_confirm_shift_rows(h, NULL);
+    else if (host_prompt_inline_goto_line(h))
+      shift_rows = 1;
+    if (shift_rows > 0) {
+      h->content_top += shift_rows * h->line_h;
+      if (h->content_top > h->status_top)
+        h->content_top = h->status_top;
+      if (h->vis_rows > shift_rows)
+        h->vis_rows -= shift_rows;
+      else
+        h->vis_rows = 1;
+    }
+    draw_buffer_rows(h, cb);
+    draw_cursor(h, cb);
+    h->content_top = saved_content_top;
+    h->vis_rows = saved_vis_rows;
+    if (host_describe_active(h))
+      host_describe_draw_core(h, cb);
+    if (host_about_active(h))
+      host_about_draw_core(h, cb);
+    if (host_describe_command_active(h))
+      host_describe_command_draw_core(h, cb);
+    if (host_messages_active(h)) {
+      int sx0 = h->margin_px;
+      int sx1 = cb->w - h->margin_px;
+      int sy0 = h->content_top;
+      int sy1 = h->status_top;
+      int srows = (sy1 - sy0) / (h->line_h > 0 ? h->line_h : 1);
+
+      if (srows < 1)
+        srows = 1;
+      host_messages_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows,
+                              0, 1);
+    }
+    if (host_options_active(h)) {
+      int sx0 = h->margin_px;
+      int sx1 = cb->w - h->margin_px;
+      int sy0 = h->content_top;
+      int sy1 = h->status_top;
+      int srows = (sy1 - sy0) / (h->line_h > 0 ? h->line_h : 1);
+
+      if (srows < 1)
+        srows = 1;
+      host_options_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows, 0,
+                             1);
+    }
+    if (host_man_active(h) && h->svc) {
+      int sx0 = h->margin_px;
+      int sx1 = cb->w - h->margin_px;
+      int sy0 = h->content_top;
+      int sy1 = h->status_top;
+      int srows = (sy1 - sy0) / (h->line_h > 0 ? h->line_h : 1);
+
+      if (srows < 1)
+        srows = 1;
+      host_man_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows, 0,
+                         1);
+    }
+    if (host_vc_active(h) && h->svc) {
+      int sx0 = h->margin_px;
+      int sx1 = cb->w - h->margin_px;
+      int sy0 = h->content_top;
+      int sy1 = h->status_top;
+      int srows = (sy1 - sy0) / (h->line_h > 0 ? h->line_h : 1);
+
+      if (srows < 1)
+        srows = 1;
+      host_vc_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows, 0,
+                        1);
+    }
+  }
+  host_assist_draw(h, cb);
+  if (host_prompt_inline_goto_line(h))
+    draw_goto_line_band(h, cb);
+  else if (h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "execute") == 0 ||
+       strcmp(h->host_prompt_kind, "describe-command") == 0))
+    draw_execute_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "goto-picker") == 0)
+    draw_goto_picker_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
+    draw_workspace_symbol_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "references-list") == 0)
+    draw_references_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "search-results") == 0)
+    draw_search_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           (strcmp(h->host_prompt_kind, "code-agent-picker") == 0 ||
+            strcmp(h->host_prompt_kind, "code-model-picker") == 0))
+    host_code_picker_draw(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "session-picker") == 0)
+    draw_session_picker_overlay(h, cb);
+  else if (h->svc && h->host_prompt_active &&
+           strcmp(h->host_prompt_kind, "attention-overlay") == 0)
+    draw_attention_overlay(h, cb);
+  else if (host_prompt_code_mounts_active(h))
+    draw_code_mounts_overlay(h, cb);
+  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+    draw_confirm_dialog_overlay(h, cb);
+  else if (h->host_prompt_active && host_prompt_is_file_kind(h))
+    draw_file_prompt_overlay(h, cb);
+  draw_status(h, cb);
+  draw_window_controls(h, cb);
+  if (h->opt.quiet_log == 0) {
+    host_log_modified_indicators(h);
+    host_log_modeline(h);
+  }
+  if (h->windowed_on && h->opt.quiet_log == 0) {
+    printf("info service_render missing=%d payload=%zu ms=%.3f\n",
+           h->window_missing_rows, h->window_render_payload,
+           now_ms() - render_t0);
+    fflush(stdout);
+  }
+  host_syntax_pass_end(h);
+  if (cb == &h->canvas) {
+    host_ink_recompute(h, cb);
+    /* Capture the chosen buffer's busy-catch-up diagnostics before the idle
+     * sync below consumes and clears the missed counters. */
+    h->frame_catchup_full = b->missed_full;
+    h->frame_catchup_bands = b->missed_n;
+    h->frame_catchup_rows = host_buf_missed_rows(b);
+    host_copy_canvas_to_buffers(h, partial == 0, nbands, band_y0, band_y1);
+    if (!h->frame_full) {
+      /* Damage must cover every row changed since this buffer was last
+       * attached, not only the rows changed by this render: the other buffer
+       * may have presented those missed rows in between. */
+      if (b->pending_full) {
+        h->frame_damage_full = 1;
+      }
+      else {
+        h->frame_dirty_n = b->pending_n;
+        for (i = 0; i < b->pending_n; i++) {
+          h->frame_band_y0[i] = b->pending_y0[i];
+          h->frame_band_y1[i] = b->pending_y1[i];
+        }
+      }
+    }
+    h->canvas_valid = 1;
+    h->scene_head = head;
+    h->scene_rows_n = grid_rows;
+    if (head != 0 && h->scene_rows && h->scene_tmp)
+      memcpy(h->scene_rows, h->scene_tmp,
+             (size_t)grid_rows * sizeof(*h->scene_rows));
+    h->scene_valid = head != 0 && h->scene_tmp != NULL;
+  }
+  h->redraw_partial_ok = 0;
+}
+
+int write_ppm(const ShmBuffer *b, const char *path) {
+  FILE *f;
+  unsigned char *row;
+  int y;
+  int x;
+
+  f = fopen(path, "wb");
+  if (!f) {
+    fprintf(stderr, "host: cannot write %s: %s\n", path, strerror(errno));
+    return -1;
+  }
+  fprintf(f, "P6\n%d %d\n255\n", b->w, b->h);
+  row = malloc((size_t)b->w * 3);
+  if (!row) {
+    fclose(f);
+    return -1;
+  }
+  for (y = 0; y < b->h; y++) {
+    const unsigned char *src = b->data + (size_t)y * b->stride;
+
+    for (x = 0; x < b->w; x++) {
+      row[x * 3 + 0] = src[x * 4 + 2];
+      row[x * 3 + 1] = src[x * 4 + 1];
+      row[x * 3 + 2] = src[x * 4 + 0];
+    }
+    fwrite(row, 1, (size_t)b->w * 3, f);
+  }
+  free(row);
+  fclose(f);
+  return 0;
+}

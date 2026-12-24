@@ -1,0 +1,15 @@
+vendor sizes (apparent bytes; upstream licenses included):
+tree-sitter-runtime: files=85 total_bytes=909138
+tree-sitter-go: files=8 total_bytes=1816589
+tree-sitter-json: files=8 total_bytes=62657
+tree-sitter-c: files=8 total_bytes=4172118
+tree-sitter-runtime/src: files=83 bytes=857710
+tree-sitter-runtime/include: files=1 bytes=50348
+tree-sitter-go/parser.c bytes=1572685
+tree-sitter-go/queries/highlights.scm bytes=1421
+tree-sitter-json/parser.c bytes=27668
+tree-sitter-json/queries/highlights.scm bytes=172
+tree-sitter-c/parser.c bytes=3872012
+tree-sitter-c/queries/highlights.scm bytes=1432
+vendor_total: files=110 bytes=6972397
+pilot_files_excluding_vendor_build_results_bytes=65393

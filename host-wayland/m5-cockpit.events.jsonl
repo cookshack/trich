@@ -1,0 +1,30 @@
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Fix parser","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_main"}}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"inbox_1","item":{"type":"user","payload":{"text":"Fix the parser bug"}}}}
+{"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"inbox_1"}}
+{"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
+{"type":"session.text.delta","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"delta":"I will inspect "}}
+{"type":"session.text.delta","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"delta":"the parser."}}
+{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"I will inspect the parser."}}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read"}}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","text":"{\"filePath\":\"parser.go\",\"line\":3}"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"read","input":{"filePath":"parser.go","line":3}}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","content":[{"type":"text","text":"line 3: bad token"}]}}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_3","name":"edit"}}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_3","text":"{\"filePath\":\"parser.go\",\"line\":4,\"oldString\":\"\\treturn \\\"bad\\\"\",\"newString\":\"\\treturn \\\"good\\\"\"}"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_3","name":"edit","input":{"filePath":"parser.go","line":4,"oldString":"\treturn \"bad\"","newString":"\treturn \"good\""}}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_3","content":[{"type":"text","text":"Updated parser.go"}],"metadata":{"filePath":"parser.go","diff":"@@ -4,1 +4,1 @@\n-\treturn \"bad\"\n+\treturn \"good\""}}}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_2","name":"subagent"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_2","name":"subagent","input":{"description":"scan tests","agent":"explore","subagent_type":"explore","prompt":"Find parser tests"},"metadata":{"sessionID":"ses_sub"}}}
+{"type":"session.created","data":{"sessionID":"ses_sub","parentID":"ses_main","title":"scan tests","agent":"explore"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_sub"}}
+{"type":"session.text.started","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0}}
+{"type":"session.text.delta","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0,"delta":"Found 2 tests"}}
+{"type":"session.text.ended","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0,"text":"Found 2 tests"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_sub"}}
+{"type":"permission.asked","data":{"id":"perm_1","sessionID":"ses_main","action":"edit","resources":["parser.go"],"metadata":{"callID":"call_3"}}}
+{"type":"permission.asked","data":{"id":"perm_2","sessionID":"ses_main","action":"edit","resources":["notes.txt"],"metadata":{"callID":"call_1"}}}
+{"type":"permission.asked","data":{"id":"perm_sub","sessionID":"ses_sub","action":"edit","resources":["tests.go"],"metadata":{"callID":"call_2"}}}
+{"type":"form.created","data":{"sessionID":"ses_main","form":{"id":"form_1","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which files?","type":"select","options":[{"value":"all","label":"All"},{"value":"changed","label":"Changed"}]}]}}}
+{"type":"form.created","data":{"sessionID":"ses_main","form":{"id":"form_2","title":"Choose tests","fields":[{"key":"tests","title":"Tests","description":"Which tests?","type":"select","options":[{"value":"all","label":"All"},{"value":"parser","label":"Parser"}]}]}}}

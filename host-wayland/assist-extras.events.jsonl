@@ -1,0 +1,31 @@
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Fix parser","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_main"}}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"inbox_1","item":{"type":"user","payload":{"text":"Fix the parser bug"}}}}
+{"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"inbox_1"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_1","name":"subagent","input":{"description":"task 1 scan tests","agent":"explore","prompt":"Find parser tests 1"},"metadata":{"sessionID":"ses_call_1"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_1","parentID":"ses_main","title":"task 1 scan tests","agent":"explore"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_call_1"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_2","name":"subagent","input":{"description":"task 2 scan tests","agent":"explore","prompt":"Find parser tests 2"},"metadata":{"sessionID":"ses_call_2"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_2","parentID":"ses_main","title":"task 2 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_2"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_3","name":"subagent","input":{"description":"task 3 scan tests","agent":"explore","prompt":"Find parser tests 3"},"metadata":{"sessionID":"ses_call_3"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_3","parentID":"ses_main","title":"task 3 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_3"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_4","name":"subagent","input":{"description":"task 4 scan tests","agent":"explore","prompt":"Find parser tests 4"},"metadata":{"sessionID":"ses_call_4"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_4","parentID":"ses_main","title":"task 4 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_4"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_5","name":"subagent","input":{"description":"task 5 scan tests","agent":"explore","prompt":"Find parser tests 5"},"metadata":{"sessionID":"ses_call_5"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_5","parentID":"ses_main","title":"task 5 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_5"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_6","name":"subagent","input":{"description":"task 6 scan tests","agent":"explore","prompt":"Find parser tests 6"},"metadata":{"sessionID":"ses_call_6"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_6","parentID":"ses_main","title":"task 6 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_6"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_7","name":"subagent","input":{"description":"task 7 scan tests","agent":"explore","prompt":"Find parser tests 7"},"metadata":{"sessionID":"ses_call_7"}}}
+{"type":"session.created","data":{"sessionID":"ses_call_7","parentID":"ses_main","title":"task 7 scan tests","agent":"explore"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_call_7"}}
+{"type":"session.created","data":{"sessionID":"ses_adopt_1","parentID":"ses_main","title":"adopted worker task with a long descriptive title","agent":"build"}}
+{"type":"session.execution.failed","data":{"sessionID":"ses_adopt_1","error":{"message":"worker failed"}}}
+{"type":"session.created","data":{"sessionID":"ses_adopt_2","parentID":"ses_main","title":"second subsession","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_adopt_2"}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_adopt_2"}}

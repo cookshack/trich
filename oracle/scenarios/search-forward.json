@@ -1,0 +1,43 @@
+{
+  "name": "search-forward",
+  "description": "Open a multi-line fixture, run incremental forward search (C-s) for a later line, and capture the search prompt and point.",
+  "files": {
+    "search.txt": "one\ntwo\nthree\nfour\n"
+  },
+  "steps": [
+    {
+      "event": "open",
+      "path": "search.txt"
+    },
+    {
+      "wait": "buffer",
+      "path": "search.txt",
+      "hasEd": true,
+      "ready": true
+    },
+    {
+      "event": "key",
+      "keys": "C-s"
+    },
+    {
+      "event": "type",
+      "text": "three"
+    }
+  ],
+  "expect": {
+    "current": {
+      "name": "search.txt",
+      "modified": 0,
+      "text": "one\ntwo\nthree\nfour\n"
+    },
+    "search": {
+      "needle": "three",
+      "failed": 0
+    },
+    "point": {
+      "line": 3,
+      "col": 6,
+      "lineText": "three"
+    }
+  }
+}

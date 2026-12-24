@@ -1,0 +1,52 @@
+# Trich (next)
+
+A native replacement experiment for Trich, driven by agents and steered through
+scenarios, metrics, and a ledger rather than source review.
+
+This directory is independent of the earlier Rust prototype in `native/` and does
+not change the Electron Bred in the rest of the repo. Electron Bred remains the
+daily driver and the behaviour oracle until a native slice passes dogfooding.
+
+Start here:
+
+- `VISION.md` — goals, constraints, architecture, non-goals
+- `AGENTS.md` — working agreement and definition of done for agents
+- `LEDGER.md` — steering surface: milestones, task cards, statuses
+- `DECISIONS.md` — accepted decisions and open questions
+- `STATUS.md` — current digest, metrics, and decisions needed from the owner
+- `tasks/` — detailed task cards for ready ledger rows
+- `scenarios/` — event-script scenarios and text contract format notes (`scenarios/README.md`)
+- `contracts/` — validator, pretty-printer, and stub replay runner for the text contracts (`contracts/README.md`)
+- `oracle/` — Electron Bred oracle driver and recorded expectations (`oracle/README.md`)
+- `bench/` — benchmark protocol, baselines, and results (`bench/README.md`, `bench/PROPOSED-BUDGETS.md`)
+- `host/` — M0-T3 native host spike and findings (`host/FINDINGS.md`)
+- `host-wayland/` — M1-T2 direct Wayland host backend (`host-wayland/README.md`)
+- `slice/` — M1-T4 headless slice core + scenario bridge + M2-T0 stdio JSON protocol (`slice/README.md`)
+- `m2/` — M2-T1 bake-off harness and results (`m2/README.md`, `m2/results/`)
+- `logic-go/` — M2-T2 Go logic backend (bake-off winner, `logic-go/README.md`)
+- `logic-ts/` — M2-T3 TS/QuickJS logic backend (`logic-ts/README.md`)
+- `m4/` — M4-T1 combined agent+edit dogfood workflow, metrics, and real local opencode server smoke (`m4/README.md`)
+- `m5/` — M5 surface expansion: cockpit fixture, cold/warm/restore perf regression, full gate orchestrator, combined headless Weston workflow, and Docker/provider preflight blockers (`m5/README.md`)
+- `m6/` — M6 edge fixture expansion and translation check (`m6/README.md`)
+- `bin/` — host-side steering tools: `trich-profile` (per-profile and global
+  `opt` stores), `trich-profile-config`, `trich`, `trich-dev status`/`watch`,
+  `trich-fetch-icons` (ignored MIT icon-font asset), and the host-display runner
+  `trich-serve`/`trich-ask` (`bin/README.md`)
+
+Run `bin/trich-fetch-icons` once after checkout to fetch the ignored mode-icon
+font into `host-wayland/assets/` (see `bin/README.md`).
+
+For opt-in legacy Electron oracle work and container-image helpers, the
+external Electron Bred checkout defaults to `~/src/bred` (override with
+`TRICH_ELECTRON_ROOT`); the default `trich` flows need no Electron checkout.
+
+Native options use two versioned JSON `opt` layers (schema
+`trich-profile-store/v1`): a user-level global store
+(`${XDG_CONFIG_HOME:-$HOME/.config}/trich/global.json`, `trich-profile
+--global opt ...`) and per-profile stores (`<profile-dir>/profile.json`,
+`trich-profile --profile NAME opt ...`), with precedence defaults < global <
+profile < init.mjs `Opt.set`. Legacy SQLite `profile.db`/`global.db` migrate
+explicitly via `trich-profile migrate`; see `bin/PROFILE-STORE.md`.
+Bindings/places/commands stay in `init.mjs`; secrets stay out of opt stores.
+See `bin/README.md` ("Option layers and `trich-profile`") for usage, migration,
+and the owner worked example.

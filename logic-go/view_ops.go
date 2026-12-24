@@ -1,0 +1,3401 @@
+package logic
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+func (s *contextService) focusedNonEditable() *serviceViewRec {
+	if s.vm == nil || s.vm.focus == "" {
+		return nil
+	}
+	rec := s.vm.byID[s.vm.focus]
+	if rec == nil || rec.Kind == viewKindEditable {
+		return nil
+	}
+	return rec
+}
+
+func windowGlobalEvent(ev SliceEvent) bool {
+	if ev.Type == SLICE_EVENT_RESIZE || ev.Type == SLICE_EVENT_QUIT {
+		return true
+	}
+	if ev.Type == SLICE_EVENT_COMMAND && ev.S1 == "quit" {
+		return true
+	}
+	return false
+}
+
+func (s *contextService) respondReadOnlyView(id any, audit *auditMeta, rec *serviceViewRec, op string) {
+	s.respondError(id, "read_only_view",
+		fmt.Sprintf("view %s (%s) is not editable; %s is rejected", rec.ID, rec.Kind, op),
+		audit, map[string]any{
+			"view_id":  rec.ID,
+			"kind":     rec.Kind,
+			"op":       op,
+			"editable": false,
+		})
+}
+
+func optStringField(req *JsonVal, key string) (*string, string) {
+	v := jsonGet(req, key)
+	if v == nil || v.Kind == JSONNull {
+		return nil, ""
+	}
+	if v.Kind != JSONString {
+		return nil, key + " must be a string"
+	}
+	str := v.Str
+	return &str, ""
+}
+
+func optIntField(req *JsonVal, key string) (*int, string) {
+	v := jsonGet(req, key)
+	if v == nil || v.Kind == JSONNull {
+		return nil, ""
+	}
+	n, ok := jsonIntStrict(v)
+	if !ok {
+		return nil, key + " must be an integer"
+	}
+	return &n, ""
+}
+
+func optFloatField(req *JsonVal, key string) (*float64, string) {
+	v := jsonGet(req, key)
+	if v == nil || v.Kind == JSONNull {
+		return nil, ""
+	}
+	if v.Kind != JSONNumber {
+		return nil, key + " must be a number"
+	}
+	f, err := strconv.ParseFloat(v.Str, 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, key + " must be a finite number"
+	}
+	return &f, ""
+}
+
+func jsonValToAny(v *JsonVal) any {
+	if v == nil || v.Kind == JSONNull {
+		return nil
+	}
+	switch v.Kind {
+	case JSONString:
+		return v.Str
+	case JSONNumber:
+		if n, ok, _ := parseStrtolExact(v.Str); ok {
+			return n
+		}
+		var f float64
+		_ = json.Unmarshal([]byte(v.Str), &f)
+		return f
+	case JSONBool:
+		return v.Boolean
+	case JSONArray:
+		out := make([]any, 0, len(v.Items))
+		for _, it := range v.Items {
+			out = append(out, jsonValToAny(it))
+		}
+		return out
+	case JSONObject:
+		out := map[string]any{}
+		for _, pair := range v.Pairs {
+			out[pair.Key] = jsonValToAny(pair.Val)
+		}
+		return out
+	}
+	return nil
+}
+
+// openFileInternal opens/switches an editable document in core, positions the
+// point at (line, col) (1-based) and places it in the layout. The caller owns
+// base_seq checks and seq increments.
+func (s *contextService) openFileInternal(path string, line1, col1 int, openIn, orientation string, replace bool) (*serviceViewRec, string, string) {
+	if rootPath, relPath, ok := resolveCoreFilePath(s.core, path); ok {
+		if root, rerr := openConfinedRoot(rootPath); rerr == nil {
+			fd, _, oerr := root.openPathFollow(relPath, syscall.O_RDONLY, 0)
+			root.Close()
+			if oerr == nil {
+				st, serr := fstatFd(fd)
+				isBinary := serr == nil && st.Mode&syscall.S_IFMT == syscall.S_IFREG &&
+					binaryFileAtFd(fd, path, int64(st.Size))
+				_ = syscall.Close(fd)
+				if isBinary {
+					return nil, "binary_file", "binary file not opened as text: " + TruncBytes(path, 120)
+				}
+			}
+		}
+	}
+	node := sxList()
+	sxAddAtom(node, "open")
+	sxAddString(node, path)
+	ev, evErr := eventFromNode(node)
+	if evErr != "" {
+		return nil, "invalid_event", evErr
+	}
+	var res SliceResult
+	if !sliceApply(s.core, ev, &res) {
+		msg := res.Error
+		if msg == "" {
+			msg = "open failed"
+		}
+		return nil, "event_failed", msg
+	}
+	b := curBuf(s.core)
+	if b == nil {
+		return nil, "event_failed", "open did not create a buffer"
+	}
+	s.ensureFileBaseline(b)
+	target := lineColToOffset(b.Text, line1, col1)
+	var mv SliceResult
+	mv.OK = true
+	moveTo(s.core, target, &mv)
+	if openIn != "split" {
+		p := s.vm.activePaneState()
+		rec := s.vm.syncEditableViews(s.core, false)
+		if rec == nil {
+			return nil, "event_failed", "open did not create a view"
+		}
+		if replace && p != nil {
+			s.vm.replaceActiveTab(s.core, p, rec.ID, true)
+		} else {
+			s.vm.syncEditableViews(s.core, true)
+		}
+		return rec, "", ""
+	}
+	// Keep the source pane/tab layout intact; the opened document goes only
+	// into the new split pane of the active area tab.
+	p := s.vm.activePaneState()
+	if p == nil {
+		return nil, "event_failed", "no active pane"
+	}
+	var rec *serviceViewRec
+	for _, v := range s.vm.views {
+		if v.Kind == viewKindEditable && v.BufferID == b.ID {
+			rec = v
+			break
+		}
+	}
+	s.vm.syncEditableViews(s.core, false)
+	if rec == nil {
+		for _, v := range s.vm.views {
+			if v.Kind == viewKindEditable && v.BufferID == b.ID {
+				rec = v
+				break
+			}
+		}
+	}
+	if rec == nil {
+		return nil, "event_failed", "open did not create a view"
+	}
+	pane, ok := s.vm.splitPane(p.ID, orientation, rec.ID, s.core)
+	if !ok || pane == nil {
+		return nil, "event_failed", "cannot split pane"
+	}
+	return rec, "", ""
+}
+
+func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	path := jsonGet(req, "path")
+	if path == nil || path.Kind != JSONString || path.Str == "" {
+		s.respondError(id, "invalid_request", "open-file needs a string path", audit, nil)
+		return
+	}
+	line1 := 1
+	col1 := 1
+	if v := jsonGet(req, "line"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 1 {
+			s.respondError(id, "invalid_request", "line must be a positive integer", audit, nil)
+			return
+		}
+		line1 = n
+	}
+	if v := jsonGet(req, "col"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 1 {
+			s.respondError(id, "invalid_request", "col must be a positive integer", audit, nil)
+			return
+		}
+		col1 = n
+	}
+	openIn := "current"
+	if v := jsonGet(req, "open_in"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "current" && v.Str != "split") {
+			s.respondError(id, "invalid_request", "open_in must be current or split", audit, nil)
+			return
+		}
+		openIn = v.Str
+	}
+	orientation := "vertical"
+	if v := jsonGet(req, "orientation"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "vertical" && v.Str != "horizontal") {
+			s.respondError(id, "invalid_request", "orientation must be vertical or horizontal", audit, nil)
+			return
+		}
+		orientation = v.Str
+	}
+	create := false
+	if v := jsonGet(req, "create"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "create must be a boolean", audit, nil)
+			return
+		}
+		create = v.Boolean
+	}
+	replace := false
+	if v := jsonGet(req, "replace"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "replace must be a boolean", audit, nil)
+			return
+		}
+		replace = v.Boolean
+	}
+	openPath := path.Str
+	created := false
+	if create && isEphemeralAliasPath(path.Str) {
+		s.respondError(id, "invalid_request",
+			confinedPathError("invalid open-file path", path.Str), audit, nil)
+		return
+	}
+	if create {
+		norm, ok := normalizeAttemptPath(path.Str)
+		if !ok || isEphemeralAliasPath(norm) {
+			s.respondError(id, "invalid_request",
+				confinedPathError("invalid open-file path", path.Str), audit, nil)
+			return
+		}
+		openPath = norm
+		var code, msg string
+		created, code, msg = s.createOpenFileIfMissing(norm)
+		if code != "" {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+	}
+	rec, code, msg := s.openFileInternal(openPath, line1, col1, openIn, orientation, replace)
+	if rec == nil {
+		if created && s.core != nil {
+			s.removeWorkspacePathRel(openPath)
+		}
+		s.respondError(id, code, msg, audit, nil)
+		return
+	}
+	s.cleanupUnreferencedProcessesViews()
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	b := curBuf(s.core)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID, "path": openPath,
+		"created": created,
+	}
+	if b != nil {
+		line, col := pointLineCol(b.Text, b.Point)
+		fields["point"] = viewPoint{Offset: b.Point, Line: line, Col: col}
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+// createOpenFileIfMissing creates a workspace-relative file with O_EXCL 0644
+// when it does not exist. Parent directories must already exist; an existing
+// regular file is opened without writing. Invalid/escape/directory targets are
+// rejected without creating anything.
+func (s *contextService) createOpenFileIfMissing(rel string) (bool, string, string) {
+	root := "."
+	if s.core != nil && s.core.WorkRoot != "" {
+		root = s.core.WorkRoot
+	}
+	cr, oerr := openConfinedRoot(root)
+	if oerr != nil {
+		return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": cannot open workspace root"
+	}
+	defer cr.Close()
+	parentFd, base, _, perr := cr.openParent(rel)
+	if perr != nil {
+		if errors.Is(perr, errConfineLoop) || errors.Is(perr, syscall.ELOOP) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": too many levels of symbolic links"
+		}
+		if errors.Is(perr, errConfinePath) || errors.Is(perr, errConfineEscape) {
+			return false, "invalid_request", confinedPathError("invalid open-file path", rel)
+		}
+		if errors.Is(perr, syscall.ENOENT) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": parent directory does not exist"
+		}
+		if errors.Is(perr, syscall.ENOTDIR) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": parent is not a directory"
+		}
+		if errors.Is(perr, syscall.EACCES) || errors.Is(perr, syscall.EPERM) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": permission denied"
+		}
+		return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": " + StrerrorLike(perr)
+	}
+	defer syscall.Close(parentFd)
+	st, exists, serr := cr.statAtNoFollow(parentFd, base)
+	if serr != nil {
+		return false, "event_failed", "cannot open " + TruncBytes(rel, 120) + ": " + StrerrorLike(serr)
+	}
+	if exists {
+		typ := st.Mode & syscall.S_IFMT
+		if typ == syscall.S_IFDIR {
+			return false, "event_failed", "open-file path is a directory: " + TruncBytes(rel, 120)
+		}
+		if typ != syscall.S_IFREG {
+			return false, "event_failed", "open-file path is not a regular file: " + TruncBytes(rel, 120)
+		}
+		return false, "", ""
+	}
+	fd, operr := syscall.Openat(parentFd, base, syscall.O_CREAT|syscall.O_EXCL|syscall.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0644)
+	if operr != nil {
+		if errors.Is(operr, syscall.EEXIST) {
+			st2, ex2, serr := cr.statAtNoFollow(parentFd, base)
+			if serr == nil && ex2 && st2.Mode&syscall.S_IFMT == syscall.S_IFREG {
+				return false, "", ""
+			}
+			if serr == nil && ex2 && st2.Mode&syscall.S_IFMT == syscall.S_IFDIR {
+				return false, "event_failed", "open-file path is a directory: " + TruncBytes(rel, 120)
+			}
+			return false, "event_failed", "open-file path is not a regular file: " + TruncBytes(rel, 120)
+		}
+		if errors.Is(operr, syscall.EACCES) || errors.Is(operr, syscall.EPERM) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": permission denied"
+		}
+		if errors.Is(operr, syscall.ELOOP) || errors.Is(operr, errConfineEscape) {
+			return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": too many levels of symbolic links"
+		}
+		return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": " + StrerrorLike(operr)
+	}
+	f := os.NewFile(uintptr(fd), base)
+	if cerr := f.Close(); cerr != nil {
+		_ = unlinkAt(parentFd, base, 0)
+		return false, "event_failed", "cannot create " + TruncBytes(rel, 120) + ": " + StrerrorLike(cerr)
+	}
+	return true, "", ""
+}
+
+func (s *contextService) resolveViewTarget(req *JsonVal) (*serviceViewRec, string, string) {
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "view must be a string"
+		}
+		rec := s.vm.byID[v.Str]
+		if rec == nil {
+			return nil, "view_not_found", "unknown view: " + v.Str
+		}
+		return rec, "", ""
+	}
+	if v := jsonGet(req, "session"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "session must be a string"
+		}
+		rec, code, msg := s.resolveExternalSessionTarget(req, v.Str)
+		if rec == nil {
+			return nil, code, msg
+		}
+		return rec, "", ""
+	}
+	if v := jsonGet(req, "path"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "path must be a string"
+		}
+		for _, rec := range s.vm.views {
+			if rec.Kind == viewKindEditable && rec.Title == v.Str {
+				return rec, "", ""
+			}
+		}
+		if rec := s.vm.byMarkdownPath[v.Str]; rec != nil && rec.Kind == viewKindMarkdown {
+			return rec, "", ""
+		}
+		for _, rec := range s.vm.views {
+			if rec != nil && rec.Kind == viewKindMarkdown && rec.Markdown != nil &&
+				rec.Markdown.SourcePath == v.Str {
+				return rec, "", ""
+			}
+		}
+		return nil, "view_not_found", "no open document view for path: " + v.Str
+	}
+	if v := jsonGet(req, "dir"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "dir must be a string"
+		}
+		rec := s.vm.byDirPath[v.Str]
+		if rec == nil {
+			return nil, "view_not_found", "no open directory view for path: " + v.Str
+		}
+		return rec, "", ""
+	}
+	return nil, "invalid_request", "focus needs view, session, path, dir, or pane"
+}
+
+func (s *contextService) handleFocus(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if v := jsonGet(req, "pane"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "pane must be a string", audit, nil)
+			return
+		}
+		p := s.vm.findPane(v.Str)
+		if p == nil {
+			s.respondError(id, "pane_not_found", "unknown pane: "+v.Str, audit, nil)
+			return
+		}
+		if jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
+			jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir") {
+			// Explicit pane + view targeting selects this pane's occurrence of
+			// a possibly duplicated view instead of guessing across panes.
+			rec, code, msg := s.resolveViewTarget(req)
+			if rec == nil {
+				s.respondError(id, code, msg, audit, nil)
+				return
+			}
+			s.vm.activateView(s.core, p, rec.ID, true)
+			s.seq++
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{"ok": true, "view": s.snapView(&snap), "focus": s.vm.focus, "pane": p.ID}, audit)
+			s.publish(snap)
+			return
+		}
+		s.vm.focusPaneDeterministic(s.core, p)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{"ok": true, "view": s.snapView(&snap), "focus": s.vm.focus, "pane": p.ID}, audit)
+		s.publish(snap)
+		return
+	}
+	rec, code, msg := s.resolveViewTarget(req)
+	if rec == nil {
+		s.respondError(id, code, msg, audit, nil)
+		return
+	}
+	p := s.vm.paneShowingView(rec.ID)
+	if p == nil {
+		p = s.vm.activePaneState()
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	s.vm.activateView(s.core, p, rec.ID, true)
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respond(id, map[string]any{"ok": true, "view": s.snapView(&snap), "focus": rec.ID, "pane": p.ID}, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) resolvePaneTarget(req *JsonVal) (*paneState, string) {
+	if v := jsonGet(req, "pane"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "pane must be a string"
+		}
+		p := s.vm.findPane(v.Str)
+		if p == nil {
+			return nil, "unknown pane: " + v.Str
+		}
+		return p, ""
+	}
+	p := s.vm.activePaneState()
+	if p == nil {
+		return nil, "no active pane"
+	}
+	return p, ""
+}
+
+func jsonFieldPresent(req *JsonVal, key string) bool {
+	v := jsonGet(req, key)
+	return v != nil && v.Kind != JSONNull
+}
+
+// resolvePaneLifecycleTarget resolves the pane target for close/max: a named
+// pane takes precedence, then view/session/path/dir resolves the pane that
+// currently contains that surface, and otherwise the active pane is used.
+func (s *contextService) resolvePaneLifecycleTarget(req *JsonVal) (*paneState, string, string) {
+	if jsonFieldPresent(req, "pane") {
+		v := jsonGet(req, "pane")
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "pane must be a string"
+		}
+		p := s.vm.findPane(v.Str)
+		if p == nil {
+			return nil, "pane_not_found", "unknown pane: " + v.Str
+		}
+		return p, "", ""
+	}
+	if jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
+		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir") {
+		rec, code, msg := s.resolveViewTarget(req)
+		if rec == nil {
+			return nil, code, msg
+		}
+		p := s.vm.paneForView(rec.ID)
+		if p == nil {
+			return nil, "pane_not_found", "view " + rec.ID + " is not in a pane"
+		}
+		return p, "", ""
+	}
+	p := s.vm.activePaneState()
+	if p == nil {
+		return nil, "pane_not_found", "no active pane"
+	}
+	return p, "", ""
+}
+
+func (s *contextService) areaTabIndexByID(tabID string) int {
+	if s.vm == nil || tabID == "" {
+		return -1
+	}
+	s.vm.syncActiveTab()
+	for i, t := range s.vm.tabs {
+		if t != nil && t.ID == tabID {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *contextService) areaTabIndexForView(viewID string) int {
+	if s.vm == nil || viewID == "" {
+		return -1
+	}
+	s.vm.syncActiveTab()
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) {
+		if tabContainsView(s.vm.tabs[s.vm.activeTab], viewID) {
+			return s.vm.activeTab
+		}
+	}
+	for i, t := range s.vm.tabs {
+		if tabContainsView(t, viewID) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "select"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		action = *v
+	}
+	tabIndex, idxErr := optIntField(req, "tab_index")
+	if idxErr != "" || (tabIndex != nil && *tabIndex < 0) {
+		if idxErr == "" {
+			idxErr = "tab_index must be a non-negative integer"
+		}
+		s.respondError(id, "invalid_request", idxErr, audit, nil)
+		return
+	}
+	var tabID *string
+	if v, errMsg := optStringField(req, "tab_id"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		if *v == "" {
+			s.respondError(id, "invalid_request", "tab_id must not be empty", audit, nil)
+			return
+		}
+		tabID = v
+	}
+	// Optional explicit pane target is kept for compatibility; pane tabs no
+	// longer exist, so pane only resolves the response pane and validates ids.
+	var reqPane *paneState
+	if jsonFieldPresent(req, "pane") {
+		p, perr := s.resolvePaneTarget(req)
+		if p == nil {
+			code := "pane_not_found"
+			if !strings.HasPrefix(perr, "unknown pane") {
+				code = "invalid_request"
+			}
+			s.respondError(id, code, perr, audit, nil)
+			return
+		}
+		reqPane = p
+	}
+	responsePane := func() string {
+		if reqPane != nil {
+			return reqPane.ID
+		}
+		if p := s.vm.activePaneState(); p != nil {
+			return p.ID
+		}
+		return s.vm.activePane
+	}
+	hasViewTarget := jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
+		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir")
+	addedIndex := -1
+	closedTabID := ""
+	closedTarget := ""
+	closedTabIndex := -1
+	switch action {
+	case "add":
+		s.vm.syncActiveTab()
+		if len(s.vm.tabs) == 0 || s.vm.activeTab < 0 || s.vm.activeTab >= len(s.vm.tabs) {
+			s.respondError(id, "event_failed", "area has no active tab to add",
+				audit, map[string]any{
+					"action": "add", "pane": responsePane(), "no_mutation": true,
+				})
+			return
+		}
+		active := s.vm.tabs[s.vm.activeTab]
+		if active == nil || areaTabPrimaryView(active) == "" {
+			s.respondError(id, "event_failed", "area has no active tab to add",
+				audit, map[string]any{
+					"action": "add", "pane": responsePane(), "no_mutation": true,
+				})
+			return
+		}
+		prim := areaTabPrimaryView(active)
+		if s.vm.byID[prim] == nil {
+			s.respondError(id, "view_not_found",
+				"active tab view is missing: "+prim, audit,
+				map[string]any{"action": "add", "pane": responsePane(), "no_mutation": true})
+			return
+		}
+		t, ok := s.vm.cloneActiveTabAsNewTab(s.core)
+		if !ok || t == nil {
+			s.respondError(id, "event_failed", "cannot add tab",
+				audit, map[string]any{"action": "add", "pane": responsePane(), "no_mutation": true})
+			return
+		}
+		addedIndex = len(s.vm.tabs) - 1
+		tabID = nil
+	case "select":
+		idx := -1
+		var rec *serviceViewRec
+		if hasViewTarget {
+			r, code, msg := s.resolveViewTarget(req)
+			if r == nil {
+				s.respondError(id, code, msg, audit, nil)
+				return
+			}
+			rec = r
+		}
+		if tabID != nil {
+			idx = s.areaTabIndexByID(*tabID)
+			if idx < 0 {
+				s.respondError(id, "tab_not_found", "unknown tab: "+*tabID, audit,
+					map[string]any{"action": "select", "tab_id": *tabID, "no_mutation": true})
+				return
+			}
+		} else if tabIndex != nil {
+			idx = *tabIndex
+		} else if rec != nil {
+			idx = s.areaTabIndexForView(rec.ID)
+			if idx < 0 {
+				s.respondError(id, "view_not_found", "view not in area tab: "+rec.ID, audit,
+					map[string]any{"action": "select", "view": rec.ID, "no_mutation": true})
+				return
+			}
+		} else {
+			idx = s.vm.activeTab
+		}
+		if idx < 0 || idx >= len(s.vm.tabs) {
+			s.respondError(id, "invalid_request", "tab_index out of range", audit,
+				map[string]any{"action": "select", "no_mutation": true})
+			return
+		}
+		t := s.vm.tabs[idx]
+		if hasViewTarget && rec != nil && !tabContainsView(t, rec.ID) {
+			s.respondError(id, "invalid_request",
+				"tab_index does not select the requested view",
+				audit, map[string]any{"action": "select", "view": rec.ID, "tab_index": idx})
+			return
+		}
+		s.vm.activateAreaTab(s.core, idx, true)
+	case "next", "prev":
+		s.vm.syncActiveTab()
+		if len(s.vm.tabs) == 0 {
+			s.respondError(id, "event_failed", "area has no tabs", audit, nil)
+			return
+		}
+		idx := s.vm.activeTab
+		if idx < 0 || idx >= len(s.vm.tabs) {
+			idx = 0
+		}
+		if action == "next" {
+			idx = (idx + 1) % len(s.vm.tabs)
+		} else {
+			idx = (idx - 1 + len(s.vm.tabs)) % len(s.vm.tabs)
+		}
+		s.vm.activateAreaTab(s.core, idx, true)
+	case "close":
+		target := ""
+		if hasViewTarget {
+			if v := jsonGet(req, "view"); v != nil && v.Kind == JSONString {
+				target = v.Str
+			} else if rec, code, msg := s.resolveViewTarget(req); rec != nil {
+				target = rec.ID
+			} else if code == "session_ambiguous" || code == "adapter_not_found" {
+				s.respondError(id, code, msg, audit, nil)
+				return
+			}
+		}
+		idx := -1
+		if tabID != nil {
+			idx = s.areaTabIndexByID(*tabID)
+			if idx < 0 {
+				s.respondError(id, "tab_not_found", "unknown tab: "+*tabID, audit,
+					map[string]any{"action": "close", "tab_id": *tabID, "no_mutation": true})
+				return
+			}
+		} else if tabIndex != nil {
+			idx = *tabIndex
+		} else if target != "" {
+			if s.vm.byID[target] == nil {
+				s.respondError(id, "view_not_found", "view not found: "+target, audit, nil)
+				return
+			}
+			idx = s.areaTabIndexForView(target)
+			if idx < 0 {
+				s.respondError(id, "view_not_found", "view not in area tab: "+target, audit, nil)
+				return
+			}
+		} else {
+			s.vm.syncActiveTab()
+			idx = s.vm.activeTab
+		}
+		if idx < 0 || idx >= len(s.vm.tabs) {
+			if tabIndex != nil {
+				s.respondError(id, "invalid_request", "tab_index out of range", audit,
+					map[string]any{"action": "close", "no_mutation": true})
+				return
+			}
+			s.respondError(id, "event_failed", "no tab to close", audit, nil)
+			return
+		}
+		t := s.vm.tabs[idx]
+		if t == nil {
+			s.respondError(id, "event_failed", "tab is missing", audit, nil)
+			return
+		}
+		if target != "" && tabID == nil && tabIndex != nil && !tabContainsView(t, target) {
+			s.respondError(id, "invalid_request",
+				"tab_index does not select the requested view",
+				audit, map[string]any{"action": "close", "tab": target, "tab_index": idx})
+			return
+		}
+		prim := areaTabPrimaryView(t)
+		if target == "" {
+			target = prim
+		}
+		closedTabID = t.ID
+		closedTarget = target
+		closedTabIndex = idx
+		// Electron Bred Tab.close refuses to close the last tab of an area:
+		// never remove the only tab, keep focus/history intact, do not bump
+		// seq or publish.
+		if len(s.vm.tabs) <= 1 {
+			pane := responsePane()
+			if p := firstPaneByID(t.Root, t.ActivePane); p != nil {
+				pane = p.ID
+			}
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{
+				"ok": true, "view": s.snapView(&snap), "action": "close",
+				"changed": false, "reason": "last_tab", "focus": s.vm.focus,
+				"pane": pane, "tab": target, "tab_id": t.ID,
+				"tab_index": idx, "tabs": len(s.vm.tabs), "no_mutation": true,
+			}, audit)
+			return
+		}
+		// Collect views shown in the closed tab before removal so ring cleanup
+		// can drop ids no longer displayed anywhere (view records stay live).
+		tabViews := make([]string, 0)
+		for _, p := range walkPanes(t.Root) {
+			if p != nil && p.View != "" {
+				tabViews = append(tabViews, p.View)
+			}
+		}
+		s.vm.syncActiveTab()
+		wasActive := s.vm.activeTab == idx
+		s.vm.tabs = append(s.vm.tabs[:idx], s.vm.tabs[idx+1:]...)
+		if wasActive {
+			nidx := idx
+			if nidx >= len(s.vm.tabs) {
+				nidx = len(s.vm.tabs) - 1
+			}
+			if nidx < 0 {
+				nidx = 0
+			}
+			s.vm.activeTab = nidx
+			s.vm.loadActiveTab()
+			s.vm.activateAreaTab(s.core, nidx, true)
+		} else {
+			if s.vm.activeTab > idx {
+				s.vm.activeTab--
+			}
+			s.vm.syncActiveTab()
+		}
+		for _, vid := range tabViews {
+			if s.vm.paneContaining(vid) == nil {
+				s.vm.ringRemove(vid)
+			}
+		}
+		if target != "" && s.vm.focus == target && s.vm.paneContaining(target) == nil {
+			if p := s.vm.activePaneState(); p != nil && p.View != "" &&
+				s.vm.byID[p.View] != nil {
+				s.vm.focus = p.View
+			} else {
+				s.vm.focus = ""
+			}
+			s.vm.syncActiveTab()
+		}
+		s.cleanupUnreferencedProcessesViews()
+	default:
+		s.respondError(id, "invalid_request",
+			fmt.Sprintf("unknown tab action: %s (supported: add, select, next, prev, close)", TruncBytes(action, 40)),
+			audit, nil)
+		return
+	}
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "action": action,
+		"focus": s.vm.focus, "pane": responsePane(),
+		"tabs": len(s.vm.tabs), "active_tab_index": s.vm.activeTab,
+	}
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
+		fields["tab_id"] = s.vm.tabs[s.vm.activeTab].ID
+		fields["tab"] = areaTabPrimaryView(s.vm.tabs[s.vm.activeTab])
+	}
+	if action == "add" {
+		fields["tab_index"] = addedIndex
+		fields["tabs"] = len(s.vm.tabs)
+	}
+	if action == "close" {
+		fields["changed"] = true
+		fields["closed_tab_id"] = closedTabID
+		fields["closed_tab"] = closedTarget
+		if tabIndex != nil {
+			fields["tab_index"] = *tabIndex
+		} else if closedTabID != "" {
+			fields["tab_index"] = closedTabIndex
+		}
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+// handleCloseBuffer implements Trich's `close buffer`: remove the targeted
+// editable buffer from core.Buffers, remove every editable view record for
+// that buffer from layout/history/ring/focus, and repair affected panes
+// deterministically. Other buffers keep their ids/text/undo/point/modified.
+// Closed views never remain referenced by layout/state/restore; if a pane would
+// become empty it takes the next live ring/stable view, or a fresh blank
+// *scratch* editable buffer/view when no live view remains. Non-editable views
+// and read-only roles are structured no-ops with no mutation or seq bump.
+func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if s.core == nil || s.vm == nil {
+		s.respondError(id, "event_failed", "close-buffer needs a view manager", audit, nil)
+		return
+	}
+	var target *serviceViewRec
+	if jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
+		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir") {
+		rec, code, msg := s.resolveViewTarget(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "close-buffer", "no_mutation": true})
+			return
+		}
+		target = rec
+	} else if s.vm.focus != "" {
+		target = s.vm.byID[s.vm.focus]
+	}
+	if target == nil {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" {
+			target = s.vm.byID[p.View]
+		}
+	}
+	if target == nil {
+		s.respondError(id, "view_not_found", "no active view to close", audit,
+			map[string]any{"op": "close-buffer", "no_mutation": true})
+		return
+	}
+	if target.Kind != viewKindEditable && target.Kind != viewKindListing && target.Kind != viewKindMarkdown {
+		s.respondError(id, "unsupported_view_kind",
+			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing and rendered Markdown buffers only",
+				target.ID, target.Kind),
+			audit, map[string]any{
+				"view_id":     target.ID,
+				"kind":        target.Kind,
+				"op":          "close-buffer",
+				"editable":    false,
+				"supported":   []string{viewKindEditable, viewKindListing, viewKindMarkdown},
+				"no_mutation": true,
+			})
+		return
+	}
+
+	closedSet := make(map[string]bool)
+	closedIDs := make([]string, 0, 1)
+	var buf *Buffer
+	if target.Kind == viewKindEditable {
+		bufIdx := -1
+		for i, b := range s.core.Buffers {
+			if b.ID == target.BufferID {
+				bufIdx = i
+				buf = b
+				break
+			}
+		}
+		if buf == nil {
+			s.respondError(id, "view_not_found",
+				"editable view has no buffer: "+target.ID, audit,
+				map[string]any{"view_id": target.ID, "op": "close-buffer", "no_mutation": true})
+			return
+		}
+		for _, rec := range s.vm.views {
+			if rec != nil && rec.Kind == viewKindEditable && rec.BufferID == buf.ID {
+				if closedSet[rec.ID] == false {
+					closedIDs = append(closedIDs, rec.ID)
+				}
+				closedSet[rec.ID] = true
+			}
+		}
+		s.vm.ensureRing()
+
+		// Remove the buffer from core, preserving remaining buffer order and
+		// adjusting Current deterministically.
+		copy(s.core.Buffers[bufIdx:], s.core.Buffers[bufIdx+1:])
+		s.core.Buffers[len(s.core.Buffers)-1] = nil
+		s.core.Buffers = s.core.Buffers[:len(s.core.Buffers)-1]
+		if s.core.Current > bufIdx {
+			s.core.Current--
+		} else if s.core.Current == bufIdx && s.core.Current >= len(s.core.Buffers) {
+			s.core.Current = len(s.core.Buffers) - 1
+		}
+		if s.core.Current < -1 {
+			s.core.Current = -1
+		}
+		if len(s.core.Buffers) == 0 {
+			s.core.Current = -1
+		}
+		if s.fileBaselines != nil {
+			delete(s.fileBaselines, buf.ID)
+		}
+	} else {
+		// Dir listing views are Trich buffers too: closing one removes its view
+		// record/indexes and detaches its watcher state without touching
+		// document buffers or the filesystem.
+		closedSet[target.ID] = true
+		closedIDs = append(closedIDs, target.ID)
+		s.vm.ensureRing()
+	}
+
+	// Remove every view record for the closed buffer and prune all indexes.
+	keptViews := s.vm.views[:0]
+	for _, rec := range s.vm.views {
+		if rec == nil || closedSet[rec.ID] {
+			continue
+		}
+		keptViews = append(keptViews, rec)
+	}
+	s.vm.views = keptViews
+	for vid := range closedSet {
+		delete(s.vm.byID, vid)
+	}
+	for bid, rec := range s.vm.byBufferID {
+		if (buf != nil && bid == buf.ID) || rec == nil || closedSet[rec.ID] {
+			delete(s.vm.byBufferID, bid)
+		}
+	}
+	for dp, rec := range s.vm.byDirPath {
+		if rec == nil || closedSet[rec.ID] {
+			delete(s.vm.byDirPath, dp)
+		}
+	}
+	for mp, rec := range s.vm.byMarkdownPath {
+		if rec == nil || closedSet[rec.ID] {
+			delete(s.vm.byMarkdownPath, mp)
+		}
+	}
+	if target.Kind == viewKindListing {
+		if target.Dir != nil {
+			target.Dir.watchGen++
+		}
+		if s.dirWatchPending != nil {
+			delete(s.dirWatchPending, target.ID)
+		}
+		if s.dirWatchWorker != nil && s.dirWatchWorker.states != nil {
+			delete(s.dirWatchWorker.states, target.ID)
+		}
+	}
+	s.vm.ringRemoveSet(closedSet)
+
+	// Repair every area tab/pane's history and collect panes that showed a
+	// closed view so they can take a deterministic fallback view.
+	oldFocus := s.vm.focus
+	type emptyPaneRec struct {
+		pane *paneState
+	}
+	var emptyPanes []emptyPaneRec
+	repairPane := func(p *paneState) {
+		if p == nil {
+			return
+		}
+		oldHist := append([]string(nil), p.History...)
+		oldCur := ""
+		if p.HistoryIndex >= 0 && p.HistoryIndex < len(oldHist) {
+			oldCur = oldHist[p.HistoryIndex]
+		}
+		newHist := make([]string, 0, len(oldHist))
+		for _, h := range oldHist {
+			if closedSet[h] || s.vm.byID[h] == nil {
+				continue
+			}
+			newHist = append(newHist, h)
+		}
+		p.History = newHist
+		if len(newHist) == 0 {
+			if len(oldHist) > 0 {
+				p.HistoryIndex = -1
+			} else {
+				p.HistoryIndex = 0
+			}
+		} else {
+			pos := -1
+			if oldCur != "" {
+				for i, h := range newHist {
+					if h == oldCur {
+						pos = i
+						break
+					}
+				}
+			}
+			if pos < 0 {
+				pos = p.HistoryIndex
+				if pos >= len(newHist) {
+					pos = len(newHist) - 1
+				}
+				if pos < 0 {
+					pos = 0
+				}
+			}
+			p.HistoryIndex = pos
+		}
+		if p.View == "" || closedSet[p.View] || s.vm.byID[p.View] == nil {
+			p.View = ""
+			emptyPanes = append(emptyPanes, emptyPaneRec{pane: p})
+		}
+	}
+	s.vm.syncActiveTab()
+	if len(s.vm.tabs) > 0 {
+		for _, t := range s.vm.tabs {
+			if t == nil {
+				continue
+			}
+			for _, p := range walkPanes(t.Root) {
+				repairPane(p)
+			}
+		}
+	} else {
+		for _, p := range walkPanes(s.vm.root) {
+			repairPane(p)
+		}
+	}
+
+	// Drop area tabs whose every view was closed when other tabs remain;
+	// panes in surviving tabs (or a sole surviving tab) take the fallback.
+	s.vm.syncActiveTab()
+	if len(s.vm.tabs) > 1 {
+		oldActiveIdx := s.vm.activeTab
+		var oldActiveTab *areaTab
+		if oldActiveIdx >= 0 && oldActiveIdx < len(s.vm.tabs) {
+			oldActiveTab = s.vm.tabs[oldActiveIdx]
+		}
+		kept := make([]*areaTab, 0, len(s.vm.tabs))
+		keptPanes := make(map[*paneState]bool)
+		for _, t := range s.vm.tabs {
+			if t == nil {
+				continue
+			}
+			hasView := false
+			for _, p := range walkPanes(t.Root) {
+				if p != nil && p.View != "" {
+					hasView = true
+					break
+				}
+			}
+			if hasView {
+				kept = append(kept, t)
+				for _, p := range walkPanes(t.Root) {
+					if p != nil {
+						keptPanes[p] = true
+					}
+				}
+			}
+		}
+		if len(kept) == 0 {
+			keep := oldActiveTab
+			if keep == nil {
+				for _, t := range s.vm.tabs {
+					if t != nil {
+						keep = t
+						break
+					}
+				}
+			}
+			if keep != nil {
+				kept = []*areaTab{keep}
+				for _, p := range walkPanes(keep.Root) {
+					if p != nil {
+						keptPanes[p] = true
+					}
+				}
+			}
+		}
+		if len(kept) > 0 {
+			filtered := emptyPanes[:0]
+			for _, er := range emptyPanes {
+				if keptPanes[er.pane] {
+					filtered = append(filtered, er)
+				}
+			}
+			emptyPanes = filtered
+			newActive := 0
+			bestIdx := -1
+			bestOrigIdx := -1
+			for i, t := range kept {
+				if t == oldActiveTab {
+					newActive = i
+					bestIdx = i
+					break
+				}
+				origIdx := -1
+				for j, ot := range s.vm.tabs {
+					if ot == t {
+						origIdx = j
+						break
+					}
+				}
+				bestDist := 1 << 30
+				if bestOrigIdx >= 0 && oldActiveIdx >= 0 {
+					d := origIdx - oldActiveIdx
+					if d < 0 {
+						d = -d
+					}
+					bo := bestOrigIdx - oldActiveIdx
+					if bo < 0 {
+						bo = -bo
+					}
+					bestDist = bo
+					if d < bestDist || (d == bestDist && origIdx < bestOrigIdx) {
+						bestIdx = i
+						bestOrigIdx = origIdx
+					}
+				} else {
+					bestIdx = i
+					bestOrigIdx = origIdx
+				}
+			}
+			if bestIdx >= 0 {
+				newActive = bestIdx
+			}
+			s.vm.tabs = kept
+			if newActive < 0 || newActive >= len(kept) {
+				newActive = 0
+			}
+			s.vm.activeTab = newActive
+			s.vm.root = kept[newActive].Root
+			s.vm.activePane = kept[newActive].ActivePane
+			s.vm.focus = kept[newActive].Focus
+		}
+	}
+	fallback := ""
+	createdFallback := false
+	if len(emptyPanes) > 0 {
+		for _, vid := range s.vm.ringSnapshot() {
+			if vid != "" && s.vm.byID[vid] != nil {
+				fallback = vid
+				break
+			}
+		}
+		if fallback == "" {
+			for _, rec := range s.vm.views {
+				if rec != nil && s.vm.byID[rec.ID] != nil {
+					fallback = rec.ID
+					break
+				}
+			}
+		}
+		if fallback == "" {
+			name := "*scratch*"
+			for n := 2; findBuffer(s.core, name) >= 0; n++ {
+				name = fmt.Sprintf("*scratch*-%d", n)
+			}
+			b := createBuffer(s.core, name, "")
+			if b == nil {
+				s.respondError(id, "event_failed", "cannot create fallback buffer", audit, nil)
+				return
+			}
+			rec := s.vm.newView(viewKindEditable, "document", b.Name)
+			rec.BufferID = b.ID
+			s.vm.byBufferID[b.ID] = rec
+			fallback = rec.ID
+			createdFallback = true
+			s.core.Current = len(s.core.Buffers) - 1
+		}
+		for _, er := range emptyPanes {
+			p := er.pane
+			p.View = fallback
+			if len(p.History) == 0 {
+				p.History = []string{fallback}
+				p.HistoryIndex = 0
+			} else if p.HistoryIndex < 0 {
+				p.HistoryIndex = 0
+			}
+		}
+	}
+
+	// Ensure every tab has a valid active pane and focus reference; the active
+	// tab's focus is mirrored in s.vm.focus.
+	for _, t := range s.vm.tabs {
+		if t == nil {
+			continue
+		}
+		panes := walkPanes(t.Root)
+		if len(panes) == 0 {
+			continue
+		}
+		hasActive := false
+		for _, p := range panes {
+			if p.ID == t.ActivePane {
+				hasActive = true
+				break
+			}
+		}
+		if !hasActive {
+			t.ActivePane = panes[0].ID
+		}
+		t.Focus = ""
+		if p := firstPaneByID(t.Root, t.ActivePane); p != nil && p.View != "" {
+			t.Focus = p.View
+		} else {
+			for _, p := range panes {
+				if p.View != "" {
+					t.Focus = p.View
+					break
+				}
+			}
+		}
+	}
+	s.vm.syncActiveTab()
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
+		s.vm.loadActiveTab()
+	}
+	if oldFocus == "" || closedSet[oldFocus] || s.vm.byID[oldFocus] == nil ||
+		s.vm.paneContaining(oldFocus) == nil {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" &&
+			s.vm.byID[p.View] != nil {
+			s.vm.focus = p.View
+		} else {
+			s.vm.focus = ""
+		}
+	}
+	if s.vm.focus != "" {
+		s.vm.ringMoveFront(s.vm.focus)
+		if rec := s.vm.byID[s.vm.focus]; rec != nil && rec.Kind == viewKindEditable {
+			for i, b := range s.core.Buffers {
+				if b.ID == rec.BufferID {
+					s.core.Current = i
+					break
+				}
+			}
+		}
+	}
+	if s.core.Current < 0 && len(s.core.Buffers) > 0 {
+		s.core.Current = 0
+	}
+
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	closedName := target.Title
+	fields := map[string]any{
+		"ok":               true,
+		"view":             s.snapView(&snap),
+		"action":           "close-buffer",
+		"closed_view_id":   target.ID,
+		"closed_view_ids":  closedIDs,
+		"closed_kind":      target.Kind,
+		"closed_buffer":    TruncBytes(closedName, 200),
+		"focus":            s.vm.focus,
+		"fallback_view":    s.vm.focus,
+		"fallback_created": createdFallback,
+		"changed":          true,
+	}
+	if buf != nil {
+		fields["closed_buffer"] = TruncBytes(buf.Name, 200)
+		fields["closed_buffer_id"] = buf.ID
+	} else if target.Dir != nil {
+		fields["closed_dir"] = TruncBytes(target.Dir.Path, 200)
+	} else if target.Markdown != nil {
+		fields["closed_markdown"] = TruncBytes(target.Markdown.SourcePath, 200)
+	}
+	if p := s.vm.activePaneState(); p != nil {
+		fields["pane"] = p.ID
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+// handleBury hides/demotes the focused view to the bottom of the shared MRU
+// ring and switches the active pane to the top other view (Electron
+// Pane.bury/Buf.bury/Buf.top). It never removes buffers/views or unsaved
+// edits/Code sessions. With no other ring view it is a no-op that does not
+// bump seq or publish (ok=true, changed=false, reason=single_buffer/no_focus).
+func (s *contextService) handleBury(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if s.vm == nil {
+		s.respondError(id, "event_failed", "no view manager", audit, nil)
+		return
+	}
+	var target *serviceViewRec
+	if jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
+		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir") {
+		rec, code, msg := s.resolveViewTarget(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+		target = rec
+	} else if s.vm.focus != "" {
+		target = s.vm.byID[s.vm.focus]
+	}
+	if target == nil {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" {
+			target = s.vm.byID[p.View]
+		}
+	}
+	p := s.vm.activePaneState()
+	if target != nil {
+		if tp := s.vm.paneForView(target.ID); tp != nil {
+			p = tp
+		}
+	}
+	if target == nil {
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": "bury", "changed": false,
+			"reason": "no_focus", "buried": "", "focus": s.vm.focus,
+		}
+		if p != nil {
+			fields["pane"] = p.ID
+		}
+		s.respond(id, fields, audit)
+		return
+	}
+	if s.vm.ringIndex(target.ID) < 0 {
+		// Defensive: a live focused view should always be in the ring.
+		s.vm.ringMoveFront(target.ID)
+	}
+	ringBefore := s.vm.ringSnapshot()
+	otherID, changed := s.vm.ringBury(target.ID)
+	if changed == false {
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": "bury", "changed": false,
+			"reason": "single_buffer", "buried": target.ID,
+			"focus": s.vm.focus, "ring": s.vm.ringSnapshot(),
+		}
+		if p != nil {
+			fields["pane"] = p.ID
+		}
+		s.respond(id, fields, audit)
+		return
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	if s.vm.activateView(s.core, p, otherID, true) == false {
+		s.vm.ring = append([]string(nil), ringBefore...)
+		s.respondError(id, "event_failed", "cannot activate buried target: "+otherID, audit, nil)
+		return
+	}
+	s.cleanupUnreferencedProcessesViews()
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "action": "bury", "changed": true,
+		"buried": target.ID, "buried_view": target.ID, "focus": s.vm.focus,
+		"pane": p.ID, "ring": s.vm.ringSnapshot(),
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) handlePane(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "focus"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		action = *v
+	}
+	switch action {
+	case "split":
+		orientation := "vertical"
+		if v, errMsg := optStringField(req, "orientation"); errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit, nil)
+			return
+		} else if v != nil {
+			if *v != "vertical" && *v != "horizontal" {
+				s.respondError(id, "invalid_request", "orientation must be vertical or horizontal", audit, nil)
+				return
+			}
+			orientation = *v
+		}
+		p, perr := s.resolvePaneTarget(req)
+		if p == nil {
+			s.respondError(id, "pane_not_found", perr, audit, nil)
+			return
+		}
+		viewID := ""
+		if jsonGet(req, "view") != nil || jsonGet(req, "session") != nil || jsonGet(req, "path") != nil || jsonGet(req, "dir") != nil {
+			rec, code, msg := s.resolveViewTarget(req)
+			if rec == nil {
+				s.respondError(id, code, msg, audit, nil)
+				return
+			}
+			viewID = rec.ID
+		} else {
+			viewID = p.View
+		}
+		newPane, ok := s.vm.splitPane(p.ID, orientation, viewID, s.core)
+		if !ok || newPane == nil {
+			s.respondError(id, "event_failed", "cannot split pane", audit, nil)
+			return
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": action,
+			"pane": newPane.ID, "focus": s.vm.focus,
+		}, audit)
+		s.publish(snap)
+		return
+	case "focus":
+		v := jsonGet(req, "pane")
+		if v == nil || v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "pane focus needs a string pane id", audit, nil)
+			return
+		}
+		p := s.vm.findPane(v.Str)
+		if p == nil {
+			s.respondError(id, "pane_not_found", "unknown pane: "+v.Str, audit, nil)
+			return
+		}
+		s.vm.focusPaneDeterministic(s.core, p)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{"ok": true, "view": s.snapView(&snap), "action": action, "pane": p.ID, "focus": s.vm.focus}, audit)
+		s.publish(snap)
+		return
+	case "close":
+		p, code, msg := s.resolvePaneLifecycleTarget(req)
+		if p == nil {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+		closed, ok := s.vm.closePane(s.core, p.ID)
+		if ok && closed != nil {
+			s.cleanupUnreferencedProcessesViews()
+		}
+		if !ok || closed == nil {
+			if len(s.vm.allPanes()) <= 1 {
+				s.respondError(id, "last_pane", "cannot close the last pane: "+p.ID,
+					audit, map[string]any{"pane": p.ID})
+				return
+			}
+			s.respondError(id, "pane_not_found", "cannot close pane: "+p.ID, audit,
+				map[string]any{"pane": p.ID})
+			return
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": action,
+			"pane": s.vm.activePane, "focus": s.vm.focus,
+			"closed_pane": closed.ID, "closed_panes": []string{closed.ID},
+			"changed": true,
+		}, audit)
+		s.publish(snap)
+		return
+	case "max":
+		p, code, msg := s.resolvePaneLifecycleTarget(req)
+		if p == nil {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+		closedPanes, changed, ok := s.vm.maximizePane(s.core, p.ID)
+		if ok && changed {
+			s.cleanupUnreferencedProcessesViews()
+		}
+		if !ok {
+			s.respondError(id, "pane_not_found", "unknown pane: "+p.ID, audit,
+				map[string]any{"pane": p.ID})
+			return
+		}
+		if !changed {
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{
+				"ok": true, "view": s.snapView(&snap), "action": action,
+				"pane": p.ID, "focus": s.vm.focus,
+				"closed_panes": closedPanes, "changed": false,
+			}, audit)
+			return
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": action,
+			"pane": p.ID, "focus": s.vm.focus,
+			"closed_panes": closedPanes, "changed": true,
+		}, audit)
+		s.publish(snap)
+		return
+	case "resize":
+		splitPath := ""
+		if v, errMsg := optStringField(req, "split"); errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		} else if v != nil {
+			splitPath = *v
+			if splitPath == "" {
+				s.respondError(id, "invalid_request", "split must not be empty", audit,
+					map[string]any{"action": "resize", "no_mutation": true})
+				return
+			}
+		}
+		orientation := ""
+		if v, errMsg := optStringField(req, "orientation"); errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		} else if v != nil {
+			if *v != "vertical" && *v != "horizontal" {
+				s.respondError(id, "invalid_request",
+					"orientation must be vertical or horizontal", audit,
+					map[string]any{"action": "resize", "no_mutation": true})
+				return
+			}
+			orientation = *v
+		}
+		edge := ""
+		if v, errMsg := optStringField(req, "edge"); errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		} else if v != nil {
+			edge = *v
+		}
+		paneID := ""
+		if v := jsonGet(req, "pane"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				s.respondError(id, "invalid_request", "pane must be a string", audit,
+					map[string]any{"action": "resize", "no_mutation": true})
+				return
+			}
+			paneID = v.Str
+		}
+		ratioV, errMsg := optFloatField(req, "ratio")
+		if errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		}
+		deltaV, errMsg := optFloatField(req, "delta")
+		if errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		}
+		if (ratioV == nil) == (deltaV == nil) {
+			s.respondError(id, "invalid_request",
+				"pane resize needs exactly one of ratio or delta", audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		}
+		if ratioV != nil && (*ratioV <= 0 || *ratioV >= 1) {
+			s.respondError(id, "invalid_request",
+				"ratio must be a finite fraction between 0 and 1", audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		}
+		if deltaV != nil && (*deltaV < -1 || *deltaV > 1) {
+			s.respondError(id, "invalid_request",
+				"delta must be between -1 and 1", audit,
+				map[string]any{"action": "resize", "no_mutation": true})
+			return
+		}
+		if splitPath == "" && paneID != "" {
+			if p := s.vm.findPane(paneID); p != nil {
+				s.vm.activateTabForPane(p)
+			}
+		}
+		node, path, code, msg := s.vm.resolveSplitTarget(splitPath, paneID, orientation, edge)
+		if node == nil {
+			extra := map[string]any{
+				"action": "resize", "no_mutation": true,
+				"split": splitPath, "pane": paneID,
+			}
+			s.respondError(id, code, msg, audit, extra)
+			return
+		}
+		oldRatio := splitRatioOr(node.Ratio)
+		var newRatio float64
+		if ratioV != nil {
+			newRatio = clampSplitRatio(*ratioV)
+		} else {
+			newRatio = clampSplitRatio(oldRatio + *deltaV)
+		}
+		newRatio = math.Round(newRatio*1e6) / 1e6
+		if math.Abs(newRatio-oldRatio) < 1e-9 {
+			snap := s.makeSnapshot(audit)
+			s.respond(id, map[string]any{
+				"ok": true, "view": s.snapView(&snap), "action": action,
+				"split": path, "orientation": node.Orientation,
+				"ratio": oldRatio, "previous_ratio": oldRatio,
+				"changed": false, "no_mutation": true,
+			}, audit)
+			return
+		}
+		node.Ratio = newRatio
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.respond(id, map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": action,
+			"split": path, "orientation": node.Orientation,
+			"ratio": node.Ratio, "previous_ratio": oldRatio,
+			"changed": true,
+		}, audit)
+		s.publish(snap)
+		return
+	default:
+		s.respondError(id, "invalid_request",
+			fmt.Sprintf("unknown pane action: %s (supported: split, focus, close, max, resize)", TruncBytes(action, 40)),
+			audit, nil)
+		return
+	}
+}
+
+func (s *contextService) handleHistory(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "back"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		action = *v
+	}
+	p, perr := s.resolvePaneTarget(req)
+	if p == nil {
+		s.respondError(id, "pane_not_found", perr, audit, nil)
+		return
+	}
+	if len(p.History) == 0 {
+		s.respondError(id, "event_failed", "pane history is empty", audit, nil)
+		return
+	}
+	pos := p.HistoryIndex
+	switch action {
+	case "back":
+		if pos > 0 {
+			pos--
+		}
+	case "forward":
+		if pos < len(p.History)-1 {
+			pos++
+		}
+	default:
+		s.respondError(id, "invalid_request", "history action must be back or forward", audit, nil)
+		return
+	}
+	p.HistoryIndex = pos
+	vid := p.History[pos]
+	// Activate without pushing a new history entry.
+	rec := s.vm.byID[vid]
+	if rec == nil {
+		s.respondError(id, "view_not_found", "history view missing", audit, nil)
+		return
+	}
+	s.vm.activateView(s.core, p, vid, false)
+	s.cleanupUnreferencedProcessesViews()
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respond(id, map[string]any{"ok": true, "view": s.snapView(&snap), "action": action, "focus": vid, "pane": p.ID}, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	var p *paneState
+	if v := jsonGet(req, "pane"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "pane must be a string", audit, nil)
+			return
+		}
+		p = s.vm.findPane(v.Str)
+		if p == nil {
+			s.respondError(id, "pane_not_found", "unknown pane: "+v.Str, audit, nil)
+			return
+		}
+	} else if jsonGet(req, "view") != nil || jsonGet(req, "session") != nil || jsonGet(req, "path") != nil || jsonGet(req, "dir") != nil {
+		rec, code, msg := s.resolveViewTarget(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit, nil)
+			return
+		}
+		p = s.vm.paneShowingView(rec.ID)
+		if p == nil {
+			// view exists but is not shown; reject cleanly
+			s.respondError(id, "event_failed", "view is not in a pane", audit, nil)
+			return
+		}
+	} else {
+		p = s.vm.activePaneState()
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	if rec := s.vm.byID[p.View]; rec != nil && rec.Kind == viewKindProcesses {
+		if s.cur == nil || !s.cur.processesGranted {
+			respondProcessesDenied(s, id, audit, "view-scroll")
+			return
+		}
+	}
+	x, y := p.ScrollX, p.ScrollY
+	if v, errMsg := optIntField(req, "x"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		if *v < 0 {
+			s.respondError(id, "invalid_request", "x must be non-negative", audit, nil)
+			return
+		}
+		x = *v
+	}
+	if v, errMsg := optIntField(req, "y"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		if *v < 0 {
+			s.respondError(id, "invalid_request", "y must be non-negative", audit, nil)
+			return
+		}
+		y = *v
+	}
+	if v, errMsg := optIntField(req, "dx"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		x += *v
+	}
+	if v, errMsg := optIntField(req, "dy"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		y += *v
+	}
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	// Clamp against the active view's line count and pane viewport rows.
+	layout, _, _ := s.vm.buildLayout(s.core)
+	var vp *viewPaneViewport
+	var findVP func(n *layoutNodeView)
+	findVP = func(n *layoutNodeView) {
+		if n == nil || vp != nil {
+			return
+		}
+		if n.Kind == "pane" && n.ID == p.ID {
+			vp = n.Viewport
+			return
+		}
+		for _, c := range n.Children {
+			findVP(c)
+		}
+	}
+	findVP(layout.Root)
+	paneRows := 1
+	if vp != nil && vp.Rows > 0 {
+		paneRows = vp.Rows
+	}
+	if rec := s.vm.byID[p.View]; rec != nil {
+		lines := s.vm.viewLineCount(s.core, rec)
+		maxScroll := lines - paneRows
+		if maxScroll < 0 {
+			maxScroll = 0
+		}
+		if y > maxScroll {
+			y = maxScroll
+		}
+	} else {
+		y = 0
+	}
+	p.ScrollX = x
+	p.ScrollY = y
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respond(id, map[string]any{
+		"ok": true, "view": s.snapView(&snap), "pane": p.ID,
+		"scroll": viewScroll{X: x, Y: y},
+	}, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, string, string) {
+	id, present, code, msg := s.adapterSelectors(req)
+	if code != "" {
+		return nil, code, msg
+	}
+	if present {
+		if _, c, m := s.lookupAdapterID(id); c != "" {
+			return nil, c, m
+		}
+	}
+	if v := jsonGet(req, "session"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "session must be a string"
+		}
+		if present {
+			rec := s.vm.findExternal(id, v.Str)
+			if rec == nil || rec.External == nil {
+				return nil, "session_not_found", "unknown opencode session: " + v.Str
+			}
+			return rec, "", ""
+		}
+		matches := s.vm.findExternalBySession(v.Str)
+		if len(matches) == 0 {
+			return nil, "session_not_found", "unknown opencode session: " + v.Str
+		}
+		if len(matches) > 1 {
+			return nil, "session_ambiguous",
+				"opencode session " + v.Str + " exists on multiple adapters; specify adapter"
+		}
+		return matches[0], "", ""
+	}
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "view must be a string"
+		}
+		rec := s.vm.byID[v.Str]
+		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+			return nil, "session_not_found", "unknown opencode view: " + v.Str
+		}
+		if present && s.adapterRefForExt(rec.External) != id {
+			return nil, "session_required",
+				"code op needs a session on adapter " + id + " or focused Code view"
+		}
+		return rec, "", ""
+	}
+	if s.vm.focus != "" {
+		if rec := s.vm.byID[s.vm.focus]; rec != nil && rec.Kind == viewKindExternal && rec.External != nil {
+			if present == false || s.adapterRefForExt(rec.External) == id {
+				return rec, "", ""
+			}
+			return nil, "session_required",
+				"code op needs a session on adapter " + id + " or focused Code view"
+		}
+	}
+	return nil, "session_required", "code op needs a session or focused Code view"
+}
+
+func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	rec, code, msg := s.resolveCodeSession(req)
+	if rec == nil {
+		s.respondError(id, code, msg, audit, nil)
+		return
+	}
+	ext := rec.External
+	sid := ext.SessionID
+	adapterEntry, code, msg := s.adapterForRec(rec, op)
+	if adapterEntry == nil {
+		fields := map[string]any{"op": op, "session_id": sid}
+		if s.extAdapterRefField(ext) != "" {
+			fields["adapter_id"] = s.extAdapterRefField(ext)
+		}
+		s.respondError(id, code, msg, audit, fields)
+		return
+	}
+	adapter := adapterEntry.Adapter
+	var result AdapterResult
+	var err error
+	apply := func() {}
+	switch op {
+	case "code-prompt", "code-steer":
+		textV := jsonGet(req, "text")
+		if textV == nil || textV.Kind != JSONString || textV.Str == "" {
+			s.respondError(id, "invalid_request", op+" needs a non-empty string text", audit, nil)
+			return
+		}
+		if len(textV.Str) > 65536 {
+			s.respondError(id, "invalid_request", "prompt text is too large", audit, nil)
+			return
+		}
+		delivery := "queue"
+		if op == "code-steer" {
+			delivery = "steer"
+		}
+		result, err = adapter.Prompt(sid, textV.Str, delivery)
+		if err == nil {
+			text := textV.Str
+			subID := result.SubmissionID
+			apply = func() {
+				if delivery == "steer" {
+					ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{InboxID: subID, Text: text})
+					if ext.heldPrompts == nil {
+						ext.heldPrompts = make(map[string]string)
+					}
+					if subID != "" {
+						ext.heldPrompts[subID] = text
+					}
+					ext.Prompt.Active = true
+					if ext.Lane == "subagent" {
+						if ext.Status != "running" {
+							ext.Status = "running"
+						}
+					} else if ext.Status != "busy" {
+						ext.Status = "busy"
+					}
+				} else {
+					ext.Prompt.Last = text
+					ext.Prompt.LastID = subID
+					ext.Prompt.Active = true
+					if ext.Lane == "subagent" {
+						if ext.Status != "running" {
+							ext.Status = "running"
+						}
+					} else if ext.Status != "busy" {
+						ext.Status = "busy"
+					}
+				}
+			}
+		}
+	case "code-interrupt":
+		result, err = adapter.Interrupt(sid)
+		if err == nil {
+			apply = func() {
+				ext.stopped = true
+				if ext.Lane == "subagent" {
+					ext.Status = "stopped"
+				} else {
+					ext.Status = "idle"
+				}
+				ext.Prompt.Active = false
+			}
+		}
+	case "code-permission":
+		decision := getStrReq(req, "decision")
+		if decision == "" {
+			decision = "once"
+		}
+		if decision != "once" && decision != "always" && decision != "reject" {
+			s.respondError(id, "invalid_request", "decision must be once, always, or reject", audit, nil)
+			return
+		}
+		rid := getStrReq(req, "request_id")
+		if rid == "" {
+			if len(ext.Permissions) == 0 {
+				s.respondError(id, "permission_not_found", "no pending permission request", audit, nil)
+				return
+			}
+			rid = ext.Permissions[0].ID
+		} else if !hasPermission(ext, rid) {
+			s.respondError(id, "permission_not_found", "unknown pending permission: "+rid, audit, nil)
+			return
+		}
+		result, err = adapter.AnswerPermission(sid, rid, decision)
+		if err == nil {
+			apply = func() {
+				keep := ext.Permissions[:0]
+				for _, p := range ext.Permissions {
+					if p.ID == rid {
+						continue
+					}
+					keep = append(keep, p)
+				}
+				ext.Permissions = keep
+				ext.refreshDerived()
+			}
+		}
+	case "code-question":
+		fid := getStrReq(req, "form_id")
+		if fid == "" {
+			if len(ext.Questions) == 0 {
+				s.respondError(id, "question_not_found", "no pending question", audit, nil)
+				return
+			}
+			fid = ext.Questions[0].ID
+		} else if !hasQuestion(ext, fid) {
+			s.respondError(id, "question_not_found", "unknown pending question: "+fid, audit, nil)
+			return
+		}
+		cancel := false
+		if v := jsonGet(req, "cancel"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONBool {
+				s.respondError(id, "invalid_request", "cancel must be a boolean", audit, nil)
+				return
+			}
+			cancel = v.Boolean
+		}
+		answer := map[string]any{}
+		if v := jsonGet(req, "answer"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONObject {
+				s.respondError(id, "invalid_request", "answer must be an object", audit, nil)
+				return
+			}
+			if m, ok := jsonValToAny(v).(map[string]any); ok {
+				answer = m
+			}
+		}
+		result, err = adapter.AnswerQuestion(sid, fid, answer, cancel)
+		if err == nil {
+			apply = func() {
+				keep := ext.Questions[:0]
+				for _, q := range ext.Questions {
+					if q.ID == fid {
+						continue
+					}
+					keep = append(keep, q)
+				}
+				ext.Questions = keep
+				ext.refreshDerived()
+			}
+		}
+	}
+	if err != nil {
+		s.respondError(id, "adapter_error", err.Error(), audit,
+			map[string]any{"adapter": adapterEntry.displayName(), "adapter_id": adapterEntry.ID,
+				"op": op, "session_id": sid})
+		return
+	}
+	apply()
+	ext.refreshDerived()
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"adapter": result.Adapter, "adapter_id": adapterEntry.ID, "action": result.Action,
+	}
+	if fields["adapter"] == "" {
+		fields["adapter"] = adapterEntry.displayName()
+	}
+	if result.SessionID != "" {
+		fields["session_id"] = result.SessionID
+	}
+	if result.SubmissionID != "" {
+		fields["submission_id"] = result.SubmissionID
+	}
+	if result.RequestID != "" {
+		fields["request_id"] = result.RequestID
+	}
+	if result.Delivery != "" {
+		fields["delivery"] = result.Delivery
+	}
+	if result.Decision != "" {
+		fields["decision"] = result.Decision
+	}
+	if result.Interrupted != nil {
+		fields["interrupted"] = *result.Interrupted
+	}
+	if result.Answer != nil {
+		fields["answer"] = result.Answer
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) resolveCodeRowTarget(req *JsonVal) (*serviceViewRec, string, string) {
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "view must be a string"
+		}
+		rec := s.vm.byID[v.Str]
+		if rec == nil {
+			return nil, "view_not_found", "unknown view: " + v.Str
+		}
+		if rec.Kind != viewKindExternal || rec.External == nil {
+			return nil, "session_not_found", "view " + v.Str + " is not an external Code view"
+		}
+		sel, present, code, msg := s.adapterSelectors(req)
+		if code != "" {
+			return nil, code, msg
+		}
+		if present {
+			if _, c, m := s.lookupAdapterID(sel); c != "" {
+				return nil, c, m
+			}
+			if s.adapterRefForExt(rec.External) != sel {
+				return nil, "adapter_mismatch", "view " + v.Str + " is not on adapter " + TruncBytes(sel, 80)
+			}
+		}
+		return rec, "", ""
+	}
+	return s.resolveCodeSession(req)
+}
+
+func optRowIndexField(req *JsonVal) (*int, string) {
+	if v, errMsg := optIntField(req, "index"); errMsg != "" {
+		return nil, errMsg
+	} else if v != nil {
+		if *v < 0 {
+			return nil, "index must be a non-negative integer"
+		}
+		return v, ""
+	}
+	if v, errMsg := optIntField(req, "row"); errMsg != "" {
+		return nil, errMsg
+	} else if v != nil {
+		if *v < 0 {
+			return nil, "row must be a non-negative integer"
+		}
+		return v, ""
+	}
+	return nil, ""
+}
+
+func findRowByID(rows []viewRowItem, rowID string) (viewRowItem, bool) {
+	for _, r := range rows {
+		if r.ID == rowID {
+			return r, true
+		}
+	}
+	return viewRowItem{}, false
+}
+
+func (s *contextService) respondCodeRow(id any, audit *auditMeta, snap serviceSnapshot, rec *serviceViewRec, ext *externalViewState, action string, row viewRowItem, extra map[string]any) {
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"session": ext.SessionID, "row": row.Row, "row_id": row.ID,
+		"row_kind": row.Kind, "action": action, "focus": s.vm.focus,
+	}
+	if ext.AdapterID != "" {
+		fields["adapter_id"] = s.adapterRefForExt(ext)
+	}
+	for k, v := range extra {
+		fields[k] = v
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "move"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		action = *v
+	}
+	switch action {
+	case "move", "select", "activate":
+	default:
+		s.respondError(id, "invalid_request",
+			fmt.Sprintf("unknown code-row action: %s (supported: move, select, activate)", TruncBytes(action, 40)),
+			audit, nil)
+		return
+	}
+	rowID, errMsg := optStringField(req, "row_id")
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	if rowID != nil && *rowID == "" {
+		s.respondError(id, "invalid_request", "row_id must be a non-empty string", audit, nil)
+		return
+	}
+	index, errMsg := optRowIndexField(req)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	delta, errMsg := optIntField(req, "delta")
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	var actionIndex *int
+	if v, errMsg := optIntField(req, "action_index"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		if action != "activate" {
+			s.respondError(id, "invalid_request", "action_index is only valid with activate", audit, nil)
+			return
+		}
+		if *v < 0 {
+			s.respondError(id, "invalid_request", "action_index must be a non-negative integer", audit, nil)
+			return
+		}
+		actionIndex = v
+	}
+	openIn := "current"
+	orientation := "vertical"
+	replace := false
+	if action == "activate" {
+		if v := jsonGet(req, "open_in"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "current" && v.Str != "split") {
+				s.respondError(id, "invalid_request", "open_in must be current or split", audit, nil)
+				return
+			}
+			openIn = v.Str
+		}
+		if v := jsonGet(req, "orientation"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "vertical" && v.Str != "horizontal") {
+				s.respondError(id, "invalid_request", "orientation must be vertical or horizontal", audit, nil)
+				return
+			}
+			orientation = v.Str
+		}
+		if v := jsonGet(req, "replace"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONBool {
+				s.respondError(id, "invalid_request", "replace must be a boolean", audit, nil)
+				return
+			}
+			replace = v.Boolean
+		}
+	}
+	rec, code, msg := s.resolveCodeRowTarget(req)
+	if rec == nil {
+		s.respondError(id, code, msg, audit, nil)
+		return
+	}
+	ext := rec.External
+	rows, _ := buildExternalRows(ext)
+	if len(rows) == 0 {
+		s.respondError(id, "no_rows", "Code view has no rows", audit,
+			map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+		return
+	}
+	targetIdx, hasTarget := ext.rowSelectionIndex(rows)
+	switch action {
+	case "move":
+		target := targetIdx
+		if index != nil {
+			target = *index
+			if delta != nil {
+				target += *delta
+			}
+		} else if delta != nil {
+			target += *delta
+		} else {
+			target++
+		}
+		ext.setRowSelection(rows, target)
+	case "select":
+		if rowID != nil {
+			row, ok := findRowByID(rows, *rowID)
+			if !ok {
+				s.respondError(id, "row_not_found",
+					"no row with id "+TruncBytes(*rowID, 120), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID, "row_id": *rowID})
+				return
+			}
+			targetIdx = row.Row
+		} else if index != nil {
+			targetIdx = *index
+			if targetIdx >= len(rows) {
+				targetIdx = len(rows) - 1
+			}
+		} else {
+			s.respondError(id, "invalid_request", "select needs index or row_id", audit, nil)
+			return
+		}
+		ext.setRowSelection(rows, targetIdx)
+	case "activate":
+		if rowID != nil {
+			row, ok := findRowByID(rows, *rowID)
+			if !ok {
+				s.respondError(id, "row_not_found",
+					"no row with id "+TruncBytes(*rowID, 120), audit,
+					map[string]any{"view_id": rec.ID, "session": ext.SessionID, "row_id": *rowID})
+				return
+			}
+			targetIdx = row.Row
+		} else if index != nil {
+			targetIdx = *index
+			if targetIdx >= len(rows) {
+				targetIdx = len(rows) - 1
+			}
+		} else if !hasTarget {
+			s.respondError(id, "no_rows", "Code view has no rows", audit,
+				map[string]any{"view_id": rec.ID, "session": ext.SessionID})
+			return
+		}
+		row := rows[targetIdx]
+		var openAction map[string]any
+		var chosenFocus map[string]any
+		explicitAction := actionIndex != nil
+		hasFocus := false
+		hasAdapterAction := false
+		if explicitAction {
+			if *actionIndex >= len(row.Actions) {
+				s.respondError(id, "invalid_request",
+					fmt.Sprintf("action_index %d out of range for row %s (%d actions)",
+						*actionIndex, TruncBytes(row.ID, 120), len(row.Actions)),
+					audit, map[string]any{
+						"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID,
+						"row_kind": row.Kind, "action_index": *actionIndex,
+						"action_count": len(row.Actions),
+					})
+				return
+			}
+			a := row.Actions[*actionIndex]
+			op := GetStr(a, "op")
+			switch op {
+			case "open-file":
+				openAction = a
+			case "focus":
+				chosenFocus = a
+			default:
+				s.respondError(id, "no_row_action",
+					fmt.Sprintf("row %s (%s) action_index %d (%s) is not activatable via code-row",
+						TruncBytes(row.ID, 120), row.Kind, *actionIndex, TruncBytes(op, 40)),
+					audit, map[string]any{
+						"view_id": rec.ID, "session": ext.SessionID,
+						"row": row.Row, "row_id": row.ID, "row_kind": row.Kind,
+						"action_index": *actionIndex,
+					})
+				return
+			}
+		}
+		if !explicitAction {
+			for _, a := range row.Actions {
+				op := GetStr(a, "op")
+				if op == "open-file" && openAction == nil {
+					openAction = a
+				}
+				if op == "focus" {
+					hasFocus = true
+				}
+				if op == "code-permission" || op == "code-question" {
+					hasAdapterAction = true
+				}
+			}
+		}
+		if openAction == nil && ((explicitAction && chosenFocus != nil) ||
+			(!explicitAction && (hasFocus || hasAdapterAction || row.Kind == "permission" || row.Kind == "question"))) {
+			focusRec := rec
+			focusAction := openFocusAction(row)
+			if explicitAction {
+				focusAction = chosenFocus
+			}
+			if targetSession := GetStr(focusAction, "session"); targetSession != "" {
+				targetAdapter := GetStr(focusAction, "adapter_id")
+				if targetAdapter == "" {
+					targetAdapter = GetStr(focusAction, "adapter")
+				}
+				if targetAdapter == "" {
+					targetAdapter = s.adapterRefForExt(ext)
+				}
+				frec := s.vm.findExternal(targetAdapter, targetSession)
+				if frec == nil && GetStr(focusAction, "adapter_id") == "" &&
+					GetStr(focusAction, "adapter") == "" {
+					if matches := s.vm.findExternalBySession(targetSession); len(matches) == 1 {
+						frec = matches[0]
+					}
+				}
+				if frec != nil && frec.Kind == viewKindExternal {
+					focusRec = frec
+				}
+			}
+			p := s.vm.paneForView(focusRec.ID)
+			if p == nil {
+				p = s.vm.activePaneState()
+			}
+			if p == nil {
+				s.respondError(id, "event_failed", "no active pane", audit, nil)
+				return
+			}
+			ext.setRowSelection(rows, targetIdx)
+			s.vm.activateView(s.core, p, focusRec.ID, true)
+			s.seq++
+			snap := s.makeSnapshot(audit)
+			extra := map[string]any{"row_action": "focus"}
+			if actionIndex != nil {
+				extra["action_index"] = *actionIndex
+			}
+			s.respondCodeRow(id, audit, snap, focusRec, focusRec.External, action, row, extra)
+			return
+		}
+		if openAction == nil {
+			s.respondError(id, "no_row_action",
+				fmt.Sprintf("row %s (%s) has no activatable action", TruncBytes(row.ID, 120), row.Kind),
+				audit, map[string]any{
+					"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID, "row_kind": row.Kind,
+				})
+			return
+		}
+		path := GetStr(openAction, "path")
+		if path == "" {
+			s.respondError(id, "no_row_action",
+				"row "+TruncBytes(row.ID, 120)+" open-file action has no path",
+				audit, map[string]any{"view_id": rec.ID, "session": ext.SessionID,
+					"row": row.Row, "row_id": row.ID})
+			return
+		}
+		line := GetInt(openAction, "line")
+		if line < 1 {
+			line = 1
+		}
+		col := GetInt(openAction, "col")
+		if col < 1 {
+			col = 1
+		}
+		if !pathAttemptOK(path) {
+			s.respondError(id, "invalid_request",
+				"invalid open-file path: "+TruncBytes(path, 120), audit, nil)
+			return
+		}
+		opened, ocode, omsg := s.openFileInternal(path, line, col, openIn, orientation, replace)
+		if opened == nil {
+			s.respondError(id, ocode, omsg, audit, nil)
+			return
+		}
+		ext.setRowSelection(rows, targetIdx)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		extra := map[string]any{
+			"row_action": "open-file", "path": path, "line": line, "col": col,
+			"opened_view_id": opened.ID,
+		}
+		if actionIndex != nil {
+			extra["action_index"] = *actionIndex
+		}
+		if b := curBuf(s.core); b != nil {
+			pline, pcol := pointLineCol(b.Text, b.Point)
+			extra["point"] = viewPoint{Offset: b.Point, Line: pline, Col: pcol}
+		}
+		s.respondCodeRow(id, audit, snap, rec, ext, action, row, extra)
+		return
+	}
+	ext.reconcileRowSelection(rows)
+	row := rows[ext.rowCursor]
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respondCodeRow(id, audit, snap, rec, ext, action, row, nil)
+}
+
+func openFocusAction(row viewRowItem) map[string]any {
+	for _, a := range row.Actions {
+		if GetStr(a, "op") == "focus" {
+			return a
+		}
+	}
+	return nil
+}
+
+func codeSessionTextField(req *JsonVal, key, def string, max int) (string, string) {
+	v := jsonGet(req, key)
+	if v == nil || v.Kind == JSONNull {
+		return def, ""
+	}
+	if v.Kind != JSONString {
+		return "", key + " must be a non-empty string"
+	}
+	s := v.Str
+	if strings.TrimSpace(s) == "" {
+		return "", key + " must be a non-empty string"
+	}
+	if len(s) > max {
+		return "", fmt.Sprintf("%s is too large (max %d bytes)", key, max)
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return "", key + " must not contain control characters"
+		}
+	}
+	return s, ""
+}
+
+func (s *contextService) resolveCodeConfigAdapter(req *JsonVal, op string) (*adapterEntry, *serviceViewRec, string, string) {
+	if jsonGet(req, "session") != nil || jsonGet(req, "view") != nil {
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			return nil, nil, code, msg
+		}
+		entry, code, msg := s.adapterForRec(rec, op)
+		if entry == nil {
+			return nil, rec, code, msg
+		}
+		return entry, rec, "", ""
+	}
+	id, present, code, msg := s.adapterSelectors(req)
+	if code != "" {
+		return nil, nil, "invalid_request", msg
+	}
+	if present {
+		e, c, m := s.resolveExplicitAdapter(id)
+		if e == nil {
+			return nil, nil, c, m
+		}
+		return e, nil, "", ""
+	}
+	if s.adapters == nil || len(s.adapters.order) == 0 {
+		return nil, nil, "code_unavailable",
+			"no opencode adapter configured for this context"
+	}
+	e := s.adapters.primaryEntry()
+	if e == nil {
+		return nil, nil, "code_unavailable",
+			"no opencode adapter configured for this context"
+	}
+	if e.Adapter == nil {
+		msg := "opencode adapter " + e.ID + " is unavailable"
+		if e.Failed != "" {
+			msg += ": " + e.Failed
+		}
+		return nil, nil, "adapter_unavailable", msg
+	}
+	return e, nil, "", ""
+}
+
+func codeConfigErrorCode(err error, fallback string) string {
+	switch {
+	case errors.Is(err, ErrOpenCodeModelUnavailable):
+		return "model_unavailable"
+	case errors.Is(err, ErrOpenCodeVariantUnsupported):
+		return "variant_unsupported"
+	case errors.Is(err, ErrOpenCodeModelNotFound):
+		return "model_not_found"
+	case errors.Is(err, ErrOpenCodeAgentNotFound):
+		return "agent_not_found"
+	case errors.Is(err, ErrOpenCodeSessionNotFound):
+		return "session_not_found"
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "adapter_error"
+}
+
+func (s *contextService) validateCodeModelSelection(adapter OpenCodeAdapter,
+	modelID, providerID, variant string) (AdapterModelRef, string, string) {
+	modelID = SanitizeCatalogText(modelID, MaxOpenCodeCatalogID)
+	providerID = SanitizeCatalogText(providerID, MaxOpenCodeCatalogID)
+	variant = SanitizeCatalogText(variant, 64)
+	if modelID == "" {
+		return AdapterModelRef{}, "invalid_request", "model must be a non-empty string"
+	}
+	models, err := adapter.ListModels()
+	if err != nil {
+		return AdapterModelRef{}, codeConfigErrorCode(err, "adapter_error"), err.Error()
+	}
+	var matched *AdapterModelInfo
+	for i := range models {
+		m := &models[i]
+		if m.ID != modelID && m.ModelID != modelID {
+			continue
+		}
+		if providerID != "" && m.ProviderID != providerID {
+			continue
+		}
+		matched = m
+		break
+	}
+	if matched == nil {
+		return AdapterModelRef{}, "model_not_found",
+			"unknown opencode model: " + TruncBytes(modelID, 120)
+	}
+	if variant != "" {
+		ok := false
+		for _, v := range matched.Variants {
+			if v == variant {
+				ok = true
+				break
+			}
+		}
+		if ok == false {
+			return AdapterModelRef{}, "variant_unsupported",
+				"model " + TruncBytes(matched.ID, 80) + " has no variant " +
+					TruncBytes(variant, 64)
+		}
+	}
+	return AdapterModelRef{ID: matched.ID, ProviderID: matched.ProviderID, Variant: variant}, "", ""
+}
+
+func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMeta) {
+	action := "list"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit,
+			map[string]any{"op": "code-config"})
+		return
+	} else if v != nil {
+		action = *v
+	}
+	if action == "list" {
+		kind := "all"
+		for _, key := range []string{"kind", "item", "catalog"} {
+			if v, errMsg := optStringField(req, key); errMsg != "" {
+				s.respondError(id, "invalid_request", errMsg, audit,
+					map[string]any{"op": "code-config", "action": "list"})
+				return
+			} else if v != nil && *v != "" {
+				kind = *v
+			}
+		}
+		if kind != "all" && kind != "agents" && kind != "models" {
+			s.respondError(id, "invalid_request",
+				"code-config list kind must be agents, models, or all", audit,
+				map[string]any{"op": "code-config", "action": "list"})
+			return
+		}
+		entry, rec, code, msg := s.resolveCodeConfigAdapter(req, "code-config")
+		if entry == nil {
+			fields := map[string]any{"op": "code-config", "action": "list"}
+			if rec != nil && rec.External != nil {
+				fields["session_id"] = rec.External.SessionID
+				fields["adapter_id"] = s.adapterRefForExt(rec.External)
+			}
+			s.respondError(id, code, msg, audit, fields)
+			return
+		}
+		fields := map[string]any{
+			"ok": true, "action": "list", "kind": kind,
+			"adapter": entry.displayName(), "adapter_id": entry.ID,
+		}
+		if rec != nil && rec.External != nil {
+			fields["session_id"] = rec.External.SessionID
+		}
+		if kind == "all" || kind == "agents" {
+			agents, err := entry.Adapter.ListAgents()
+			if err != nil {
+				s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
+					err.Error(), audit, map[string]any{
+						"op": "code-config", "action": "list", "kind": kind,
+						"adapter": entry.displayName(), "adapter_id": entry.ID,
+					})
+				return
+			}
+			fields["agents"] = agents
+		}
+		if kind == "all" || kind == "models" {
+			models, err := entry.Adapter.ListModels()
+			if err != nil {
+				s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
+					err.Error(), audit, map[string]any{
+						"op": "code-config", "action": "list", "kind": kind,
+						"adapter": entry.displayName(), "adapter_id": entry.ID,
+					})
+				return
+			}
+			fields["models"] = models
+		}
+		s.respond(id, fields, audit)
+		return
+	}
+	if action == "status" {
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "code-config", "action": "status"})
+			return
+		}
+		ext := rec.External
+		fields := map[string]any{
+			"ok": true, "action": "status", "view_id": rec.ID,
+			"session_id": ext.SessionID, "agent": ext.Agent,
+			"model": ext.Model, "provider": ext.Provider,
+			"variant": ext.Variant, "status": ext.Status,
+			"adapter_id": s.adapterRefForExt(ext),
+		}
+		if e := s.adapterEntryForID(s.adapterRefForExt(ext)); e != nil {
+			fields["adapter"] = e.displayName()
+		}
+		s.respond(id, fields, audit)
+		return
+	}
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if action == "agent" {
+		agent, errMsg := codeSessionTextField(req, "agent", "", 64)
+		if errMsg != "" || agent == "" {
+			if errMsg == "" {
+				errMsg = "agent must be a non-empty string"
+			}
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"op": "code-config", "action": "agent"})
+			return
+		}
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "code-config", "action": "agent"})
+			return
+		}
+		entry, code, msg := s.adapterForRec(rec, "code-config")
+		if entry == nil {
+			s.respondError(id, code, msg, audit, map[string]any{
+				"op": "code-config", "action": "agent",
+				"session_id": rec.External.SessionID,
+				"adapter_id": s.adapterRefForExt(rec.External),
+			})
+			return
+		}
+		ext := rec.External
+		sid := ext.SessionID
+		result, err := entry.Adapter.SwitchAgent(sid, agent)
+		if err != nil {
+			s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
+				err.Error(), audit, map[string]any{
+					"op": "code-config", "action": "agent",
+					"adapter": entry.displayName(), "adapter_id": entry.ID,
+					"session_id": sid, "agent": agent,
+				})
+			return
+		}
+		if result.Agent != "" {
+			agent = result.Agent
+		}
+		if agent != "" && ext.Agent != agent {
+			ext.Agent = agent
+		}
+		ext.refreshDerived()
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		actionName := result.Action
+		if actionName == "" {
+			actionName = "session.agent"
+		}
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": actionName,
+			"view_id": rec.ID, "session_id": sid, "agent": ext.Agent,
+			"model": ext.Model, "provider": ext.Provider, "variant": ext.Variant,
+			"adapter": result.Adapter, "adapter_id": entry.ID,
+		}
+		if fields["adapter"] == "" {
+			fields["adapter"] = entry.displayName()
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
+		return
+	}
+	if action == "model" {
+		modelID, errMsg := codeSessionTextField(req, "model", "", MaxOpenCodeCatalogID)
+		if errMsg != "" || modelID == "" {
+			if errMsg == "" {
+				errMsg = "model must be a non-empty string"
+			}
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"op": "code-config", "action": "model"})
+			return
+		}
+		provider := ""
+		for _, key := range []string{"provider", "provider_id", "providerID"} {
+			if v, errMsg := codeSessionTextField(req, key, "", MaxOpenCodeCatalogID); errMsg != "" {
+				s.respondError(id, "invalid_request", errMsg, audit,
+					map[string]any{"op": "code-config", "action": "model"})
+				return
+			} else if v != "" {
+				provider = v
+				break
+			}
+		}
+		variant, errMsg := codeSessionTextField(req, "variant", "", 64)
+		if errMsg != "" {
+			s.respondError(id, "invalid_request", errMsg, audit,
+				map[string]any{"op": "code-config", "action": "model"})
+			return
+		}
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "code-config", "action": "model"})
+			return
+		}
+		entry, code, msg := s.adapterForRec(rec, "code-config")
+		if entry == nil {
+			s.respondError(id, code, msg, audit, map[string]any{
+				"op": "code-config", "action": "model",
+				"session_id": rec.External.SessionID,
+				"adapter_id": s.adapterRefForExt(rec.External),
+			})
+			return
+		}
+		ref, code, msg := s.validateCodeModelSelection(entry.Adapter, modelID, provider, variant)
+		if code != "" {
+			s.respondError(id, code, msg, audit, map[string]any{
+				"op": "code-config", "action": "model",
+				"adapter": entry.displayName(), "adapter_id": entry.ID,
+				"session_id": rec.External.SessionID,
+				"model":      modelID, "provider": provider, "variant": variant,
+			})
+			return
+		}
+		ext := rec.External
+		sid := ext.SessionID
+		result, err := entry.Adapter.SwitchModel(sid, ref)
+		if err != nil {
+			s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
+				err.Error(), audit, map[string]any{
+					"op": "code-config", "action": "model",
+					"adapter": entry.displayName(), "adapter_id": entry.ID,
+					"session_id": sid, "model": ref.ID,
+					"provider": ref.ProviderID, "variant": ref.Variant,
+				})
+			return
+		}
+		if result.Model != "" {
+			ref.ID = result.Model
+		}
+		if result.Provider != "" {
+			ref.ProviderID = result.Provider
+		}
+		if result.Variant != "" {
+			ref.Variant = result.Variant
+		}
+		ext.Model = ref.ID
+		if ref.ProviderID != "" {
+			ext.Provider = ref.ProviderID
+		}
+		ext.Variant = ref.Variant
+		ext.refreshDerived()
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		actionName := result.Action
+		if actionName == "" {
+			actionName = "session.model"
+		}
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "action": actionName,
+			"view_id": rec.ID, "session_id": sid, "agent": ext.Agent,
+			"model": ext.Model, "provider": ext.Provider, "variant": ext.Variant,
+			"adapter": result.Adapter, "adapter_id": entry.ID,
+		}
+		if fields["adapter"] == "" {
+			fields["adapter"] = entry.displayName()
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
+		return
+	}
+	s.respondError(id, "invalid_request",
+		fmt.Sprintf("unknown code-config action: %s (supported: list, status, agent, model)",
+			TruncBytes(action, 40)), audit, map[string]any{"op": "code-config"})
+}
+
+func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "create"
+	if v, errMsg := optStringField(req, "action"); errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	} else if v != nil {
+		action = *v
+	}
+	if action == "close" {
+		s.handleContainerClose(req, id, audit)
+		return
+	}
+	if action == "attach" {
+		s.handleCodeSessionAttach(req, id, audit)
+		return
+	}
+	if action != "create" {
+		s.respondError(id, "invalid_request",
+			fmt.Sprintf("unknown code-session action: %s (supported: create, close, attach)", TruncBytes(action, 40)),
+			audit, nil)
+		return
+	}
+	if v := jsonGet(req, "parent"); v != nil && v.Kind != JSONNull {
+		s.respondError(id, "invalid_request", "code-session parent is not supported", audit, nil)
+		return
+	}
+	containerPresent := false
+	containerRequested := false
+	if v := jsonGet(req, "container"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONBool {
+			s.respondError(id, "invalid_request", "container must be a boolean", audit, nil)
+			return
+		}
+		containerPresent = true
+		containerRequested = v.Boolean
+	}
+	title, errMsg := codeSessionTextField(req, "title", "New session", 256)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	agent, errMsg := codeSessionTextField(req, "agent", "build", 64)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	createModel, errMsg := codeSessionTextField(req, "model", "", MaxOpenCodeCatalogID)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	createProvider := ""
+	for _, key := range []string{"provider", "provider_id", "providerID"} {
+		if v, e := codeSessionTextField(req, key, "", MaxOpenCodeCatalogID); e != "" {
+			s.respondError(id, "invalid_request", e, audit, nil)
+			return
+		} else if v != "" {
+			createProvider = v
+			break
+		}
+	}
+	createVariant, errMsg := codeSessionTextField(req, "variant", "", 64)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit, nil)
+		return
+	}
+	selID, selPresent, selCode, selMsg := s.adapterSelectors(req)
+	if selCode != "" {
+		s.respondError(id, "invalid_request", selMsg, audit, nil)
+		return
+	}
+	wantDynamic := false
+	if containerPresent {
+		if containerRequested {
+			if selPresent {
+				s.respondError(id, "invalid_request",
+					"container create cannot combine with adapter selector", audit, nil)
+				return
+			}
+			wantDynamic = true
+		}
+	} else if selPresent == false && s.supervisor != nil && s.supervisor.available() &&
+		s.staticAdaptersConfigured() == false {
+		wantDynamic = true
+	}
+	if wantDynamic {
+		if createModel != "" {
+			s.respondError(id, "invalid_request",
+				"model selection is not supported for container create", audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+		if s.supervisor == nil || s.supervisor.available() == false {
+			msg := "container supervisor is not available"
+			if s.supervisor != nil && s.supervisor.unavailable != "" {
+				msg = s.supervisor.unavailable
+			}
+			s.respondError(id, "supervisor_unavailable", msg, audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+		s.handleContainerCreate(req, id, audit, title, agent)
+		return
+	}
+	if s.staticAdaptersConfigured() == false && selPresent == false && s.supervisor != nil &&
+		s.supervisor.configured && s.supervisor.available() == false {
+		msg := "container supervisor is not available"
+		if s.supervisor.unavailable != "" {
+			msg = s.supervisor.unavailable
+		}
+		s.respondError(id, "supervisor_unavailable", msg, audit,
+			map[string]any{"op": "code-session"})
+		return
+	}
+	for _, key := range []string{"buffer_id", "work", "mounts"} {
+		if v := jsonGet(req, key); v != nil && v.Kind != JSONNull {
+			s.respondError(id, "invalid_request",
+				key+" requires per-buffer container create", audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+	}
+	var selected *adapterEntry
+	if selPresent {
+		e, c, m := s.resolveExplicitAdapter(selID)
+		if e == nil {
+			s.respondError(id, c, m, audit,
+				map[string]any{"op": "code-session", "adapter_id": selID})
+			return
+		}
+		selected = e
+	} else {
+		if s.adapters == nil || len(s.adapters.order) == 0 {
+			s.respondError(id, "code_unavailable", "no opencode adapter configured for this context", audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+		e := s.adapters.primaryEntry()
+		if e == nil {
+			s.respondError(id, "code_unavailable", "no opencode adapter configured for this context", audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+		if e.Adapter == nil {
+			msg := "opencode adapter " + e.ID + " is unavailable"
+			if e.Failed != "" {
+				msg += ": " + e.Failed
+			}
+			s.respondError(id, "adapter_unavailable", msg, audit,
+				map[string]any{"adapter": e.displayName(), "adapter_id": e.ID, "op": "code-session"})
+			return
+		}
+		selected = e
+	}
+	adapter := selected.Adapter
+	var modelRef AdapterModelRef
+	if createModel != "" {
+		ref, code, msg := s.validateCodeModelSelection(adapter, createModel, createProvider, createVariant)
+		if code != "" {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID,
+					"op": "code-session", "model": createModel,
+					"provider": createProvider, "variant": createVariant})
+			return
+		}
+		modelRef = ref
+	}
+	result, err := adapter.CreateSession(title, agent)
+	if err != nil {
+		s.respondError(id, "adapter_error", err.Error(), audit,
+			map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID, "op": "code-session"})
+		return
+	}
+	sid := result.SessionID
+	if strings.TrimSpace(sid) == "" {
+		s.respondError(id, "adapter_error", "opencode session create returned empty session id", audit,
+			map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID, "op": "code-session"})
+		return
+	}
+	if modelRef.ID != "" {
+		mres, merr := adapter.SwitchModel(sid, modelRef)
+		if merr != nil {
+			s.respondError(id, codeConfigErrorCode(merr, "adapter_error"), merr.Error(), audit,
+				map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID,
+					"op": "code-session", "session_id": sid,
+					"model": modelRef.ID, "provider": modelRef.ProviderID,
+					"variant": modelRef.Variant})
+			return
+		}
+		if mres.Model != "" {
+			modelRef.ID = mres.Model
+		}
+		if mres.Provider != "" {
+			modelRef.ProviderID = mres.Provider
+		}
+		if mres.Variant != "" {
+			modelRef.Variant = mres.Variant
+		}
+	}
+	effTitle := result.Title
+	if strings.TrimSpace(effTitle) == "" {
+		effTitle = title
+	}
+	rec, created := s.ensureExternalRecord(selected.ID, sid, "", effTitle, agent, "main")
+	ext := rec.External
+	if ext != nil {
+		ext.adapterRef = selected.ID
+		ext.Adapter = selected.displayName()
+		s.exposeAdapterID(ext)
+		if ext.Title != effTitle {
+			ext.Title = effTitle
+		}
+		if agent != "" && ext.Agent != agent {
+			ext.Agent = agent
+		}
+		if modelRef.ID != "" {
+			ext.Model = modelRef.ID
+			if modelRef.ProviderID != "" {
+				ext.Provider = modelRef.ProviderID
+			}
+			ext.Variant = modelRef.Variant
+		}
+		if ext.Lane == "main" || ext.Lane == "" {
+			ext.Lane = "main"
+			ext.LaneKind = "main"
+			ext.ParentSessionID = ""
+			rec.Surface = "code-session"
+			rec.Title = "Code: " + effTitle
+		}
+		ext.refreshDerived()
+	}
+	p := s.vm.paneForView(rec.ID)
+	if p == nil {
+		p = s.vm.activePaneState()
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	s.vm.activateView(s.core, p, rec.ID, true)
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	adapterName := result.Adapter
+	if adapterName == "" {
+		adapterName = selected.displayName()
+	}
+	actionName := result.Action
+	if actionName == "" {
+		actionName = "session.create"
+	}
+	resp := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"focus": s.vm.focus, "session_id": sid, "title": effTitle,
+		"agent": agent, "adapter": adapterName, "adapter_id": selected.ID,
+		"action": actionName, "created": created,
+	}
+	if modelRef.ID != "" {
+		resp["model"] = modelRef.ID
+		resp["provider"] = modelRef.ProviderID
+		resp["variant"] = modelRef.Variant
+	}
+	s.respond(id, resp, audit)
+	s.publish(snap)
+}
+
+func codeSessionAttachID(req *JsonVal) (string, string) {
+	sid := ""
+	for _, key := range []string{"session", "session_id"} {
+		v := jsonGet(req, key)
+		if v == nil || v.Kind == JSONNull {
+			continue
+		}
+		if v.Kind != JSONString || strings.TrimSpace(v.Str) == "" {
+			return "", key + " must be a non-empty string"
+		}
+		s := v.Str
+		if len(s) > 256 {
+			return "", key + " is too large (max 256 bytes)"
+		}
+		for _, r := range s {
+			if r < 0x20 || r == 0x7f {
+				return "", key + " must not contain control characters"
+			}
+		}
+		if sid != "" && sid != s {
+			return "", "session and session_id disagree"
+		}
+		sid = s
+	}
+	if sid == "" {
+		return "", "code-session attach needs a session string"
+	}
+	return sid, ""
+}
+
+func (s *contextService) handleCodeSessionAttach(req *JsonVal, id any, audit *auditMeta) {
+	sid, errMsg := codeSessionAttachID(req)
+	if errMsg != "" {
+		s.respondError(id, "invalid_request", errMsg, audit,
+			map[string]any{"op": "code-session", "action": "attach"})
+		return
+	}
+	selID, selPresent, selCode, selMsg := s.adapterSelectors(req)
+	if selCode != "" {
+		s.respondError(id, "invalid_request", selMsg, audit,
+			map[string]any{"op": "code-session", "action": "attach"})
+		return
+	}
+	var selected *adapterEntry
+	if selPresent {
+		e, c, m := s.resolveExplicitAdapter(selID)
+		if e == nil {
+			s.respondError(id, c, m, audit,
+				map[string]any{"op": "code-session", "action": "attach",
+					"adapter_id": selID, "session_id": sid})
+			return
+		}
+		selected = e
+	} else {
+		if s.adapters == nil || len(s.adapters.order) == 0 {
+			s.respondError(id, "code_unavailable",
+				"no opencode adapter configured for this context", audit,
+				map[string]any{"op": "code-session", "action": "attach", "session_id": sid})
+			return
+		}
+		e := s.adapters.primaryEntry()
+		if e == nil {
+			s.respondError(id, "code_unavailable",
+				"no opencode adapter configured for this context", audit,
+				map[string]any{"op": "code-session", "action": "attach", "session_id": sid})
+			return
+		}
+		if e.Adapter == nil {
+			msg := "opencode adapter " + e.ID + " is unavailable"
+			if e.Failed != "" {
+				msg += ": " + e.Failed
+			}
+			s.respondError(id, "adapter_unavailable", msg, audit,
+				map[string]any{"adapter": e.displayName(), "adapter_id": e.ID,
+					"op": "code-session", "action": "attach", "session_id": sid})
+			return
+		}
+		selected = e
+	}
+	result, events, err := selected.Adapter.AttachSession(sid)
+	if err != nil {
+		fields := map[string]any{
+			"adapter": selected.displayName(), "adapter_id": selected.ID,
+			"op": "code-session", "action": "attach", "session_id": sid,
+		}
+		if errors.Is(err, ErrOpenCodeSessionNotFound) {
+			s.respondError(id, "session_not_found",
+				"unknown opencode session: "+TruncBytes(sid, 120), audit, fields)
+			return
+		}
+		s.respondError(id, "adapter_error", err.Error(), audit, fields)
+		return
+	}
+	existed := s.vm.findExternal(selected.ID, sid) != nil
+	for _, ev := range events {
+		if ev.AdapterID == "" {
+			ev.AdapterID = selected.ID
+		}
+		s.applyOpenCodeEventQuiet(ev)
+	}
+	rec := s.vm.findExternal(selected.ID, sid)
+	if rec == nil {
+		rec, _ = s.ensureExternalRecord(selected.ID, sid, "", result.Title, "", "main")
+	}
+	ext := rec.External
+	if ext != nil {
+		ext.adapterRef = selected.ID
+		ext.Adapter = selected.displayName()
+		s.exposeAdapterID(ext)
+		if strings.TrimSpace(ext.Title) == "" && strings.TrimSpace(result.Title) != "" {
+			ext.Title = result.Title
+		}
+		effTitle := ext.Title
+		if strings.TrimSpace(effTitle) == "" {
+			effTitle = sid
+			ext.Title = effTitle
+		}
+		if ext.Lane == "main" || ext.Lane == "" {
+			ext.Lane = "main"
+			ext.LaneKind = "main"
+			ext.ParentSessionID = ""
+			rec.Surface = "code-session"
+			rec.Title = "Code: " + effTitle
+		}
+		// Attach result carries the server's current selection; keep it
+		// authoritative over older history messages applied just above.
+		if result.Agent != "" {
+			ext.Agent = SanitizeCatalogText(result.Agent, MaxOpenCodeCatalogID)
+		}
+		if result.Model != "" || result.Provider != "" {
+			if result.Model != "" {
+				ext.Model = SanitizeCatalogText(result.Model, MaxOpenCodeCatalogID)
+			}
+			if result.Provider != "" {
+				ext.Provider = SanitizeCatalogText(result.Provider, MaxOpenCodeCatalogID)
+			}
+			ext.Variant = SanitizeCatalogText(result.Variant, 64)
+		}
+		ext.refreshDerived()
+	}
+	p := s.vm.paneForView(rec.ID)
+	if p == nil {
+		p = s.vm.activePaneState()
+	}
+	if p == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	s.vm.activateView(s.core, p, rec.ID, true)
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	adapterName := result.Adapter
+	if adapterName == "" {
+		adapterName = selected.displayName()
+	}
+	actionName := result.Action
+	if actionName == "" {
+		actionName = "session.attach"
+	}
+	effTitle := sid
+	effAgent := ""
+	effModel := ""
+	effProvider := ""
+	effVariant := ""
+	if ext != nil {
+		if strings.TrimSpace(ext.Title) != "" {
+			effTitle = ext.Title
+		}
+		effAgent = ext.Agent
+		effModel = ext.Model
+		effProvider = ext.Provider
+		effVariant = ext.Variant
+	}
+	attachResp := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"focus": s.vm.focus, "session_id": sid, "title": effTitle,
+		"agent": effAgent, "adapter": adapterName, "adapter_id": selected.ID,
+		"action": actionName, "created": existed == false, "attached": true,
+	}
+	if effModel != "" {
+		attachResp["model"] = effModel
+		attachResp["provider"] = effProvider
+		attachResp["variant"] = effVariant
+	}
+	s.respond(id, attachResp, audit)
+	s.publish(snap)
+}
+
+func getStrReq(req *JsonVal, key string) string {
+	v := jsonGet(req, key)
+	if v == nil || v.Kind != JSONString {
+		return ""
+	}
+	return v.Str
+}
+
+func hasPermission(ext *externalViewState, id string) bool {
+	for _, p := range ext.Permissions {
+		if p.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func hasQuestion(ext *externalViewState, id string) bool {
+	for _, q := range ext.Questions {
+		if q.ID == id {
+			return true
+		}
+	}
+	return false
+}

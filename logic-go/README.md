@@ -1,0 +1,1352 @@
+# Go logic backend (M2-T2 / M3-T1 / M3-T3 / M3-T4 / M3-T5 / M3-T6)
+
+Native-next logic layer implemented in Go (standard library only, no module
+downloads, no cgo). It is a drop-in parity implementation of the C slice
+baseline (`slice/`): same event semantics, same canonical
+`.state`/`.frame`/`.trace` bytes, same saved files, same line-delimited JSON
+stdio protocol (`M2-T0`), and same CLI/scenario interface. M3-T1 adds the
+headless per-context service mode and protocol v1 envelope (see
+[`PROTOCOL.md`](PROTOCOL.md)); M3-T3 adds the per-context Unix socket transport,
+per-instance capability token, server-side role enforcement, multiple clients,
+and explicit lifecycle/quit while keeping the same v1 protocol and the legacy
+v0 behavior unchanged. M3-T6 adds the unified surface/layout/domain model to
+the same v1 `view` (editable documents, external-stream Code/subagent views,
+Dir listing views), semantic focus/tab/pane/history/scroll/open-file/Dir/Code
+operations, and a headless opencode adapter (deterministic fixture plus a
+stdlib HTTP/SSE opencode v2 path validated against a real local `opencode serve`
+process in `m4/real-smoke.mjs`; Docker agent-container run remains
+an environment gap documented in `m4/README.md`). M3-T5 adds context
+session restore (`--restore-file`, command-role `restore-save`, versioned
+`trich-restore` v1 JSON, atomic `0600` writes with no tokens/secrets) covering
+editable buffers/layout/focus/history/scroll plus external-stream Code/subagent
+identity/UI refs, with a restored first frame that serves editor/layout
+immediately and asynchronously reattaches surviving opencode sessions
+(fixture replay or HTTP/SSE events, structured error attention on
+missing/unreachable containers). M3-T4 adds a version-keyed bounded standby
+worker pool for warm per-context socket startup, preserving per-context
+process isolation and the cold path. The C slice remains the v0 reference
+baseline and is aligned with the todo 075 path-attempt policy while existing
+canonical relative-path fixtures stay unchanged.
+
+## Files
+
+- `go.mod` — local module `trich`, Go stdlib only.
+- `profile_store.go` / `option_schema.go` — stdlib-only versioned JSON
+  profile/global store (`trich-profile-store/v1`, lock+atomic writes, safety
+  bounds) and shared option schema/layer merge mirrors of
+  `bin/trich-option-schema.mjs`; parity fixtures under `fixtures/option_schema_*`
+  and tests (`profile_store_test.go`, `option_schema_test.go`) support the
+  085 Node-free launcher. See `../bin/PROFILE-STORE.md`.
+- `cmd/logic-go/` + `internal/launcher/` — todo 085 stdlib-only Go launcher
+  replacing the retired JS `bin/trich` orchestrator on the daily path.
+  Ports CLI/modes/help/version, profile/global store reads/writes and option
+  layers, declarative `init.json` loader/security/path/roots/warnings,
+  optional global declarative init (`~/.config/trich/init.json`)
+  evaluation/layering (defaults < global opt < global init < profile opt <
+  profile init; warn-and-continue `global_init_invalid`; no persistence;
+  recomputed each launch), deterministic `profile-config.json` generation,
+  mounts validation, Wayland/
+  build freshness, service preflight/reuse/start/restart/stop, host spawn and
+  window-state bridge, restore/script/exit handling, signals/cleanup/redaction,
+  and `TRICH_NATIVE_TIMING=1` stages. `cmd/trich` is a tiny entrypoint;
+  `launcher_export.go` exports the shared option-meta sanitizer bridge. The
+  daily `../bin/trich` is a thin POSIX `exec`/freshness wrapper around
+  `.build/trich` and never invokes Node. It emits an actionable
+  conversion warning (no evaluation) for legacy-only `init.mjs`, and `--version`
+  prints `trich build_key=... protocol=1`. Launcher tests
+  (`internal/launcher/*_test.go`) cover args/validation/redaction, init/store/
+  security errors, freshness decisions, service/host arg construction, signal/
+  cleanup, JS reference profile-config byte parity (absent, owner-shape, large
+  200-option fixtures), legacy conversion-warning/no-Node, and wrapper
+  freshness/stdin/exit/signal behavior with a failing fake `node`. Legacy-init
+  diagnostics tests also cover persisted/global/none effective source parity,
+  warning propagation, global-only mounts, and no-Node/read-only behavior.
+  Global declarative init tests (`global_init_test.go`) cover four-layer
+  option precedence and metadata source/shadowing/sensitive redaction,
+  commands/bindings/places/roots merge semantics, missing/legacy profile
+  inheritance with mounts/zoom, invalid/unsafe/symlink/missing evaluation and
+  warn-and-continue, profile-store no-persist and zero-write steady state,
+  diagnostics/status JSON+human counts, and bridge inherited-value isolation.
+  `logs`/`logs -f` use bounded reverse-chunk tail scanning, with tests covering
+  large logs/bounded allocation, trailing/no-trailing newline, empty/fewer/zero
+  lines, non-UTF8 bytes, append, truncation, and rotation. See
+  `../bin/README.md` for CLI/timing/migration details.
+
+### Package layout (incremental build)
+
+- Root directory `logic-go/` is Go package `logic` (the service/editor core and
+  protocol handlers); all existing root `*.go` files remain here.
+- `cmd/trich-service/main.go` — thin `package main` CLI entry point. It parses
+  flags, installs the HTTP/SSE adapter constructors, and calls the service
+  package. The binary still builds to `.build/trich-service`.
+- `internal/ocmodel/` — shared opencode adapter model types, errors, constants,
+  and small parsing/redaction/URL helpers used by both the service package and
+  the HTTP adapter.
+- `internal/opencodehttp/` — the stdlib opencode v2 HTTP/SSE adapter
+  (`opencode_http.go` + its adapter tests). It imports `internal/ocmodel` and
+  never the service package; the entry point wires it through
+  `logic.SetHTTPAdapterConstructors`, so a change here rebuilds only this
+  package and the thin command (the representative `build-loop.mjs` anchor).
+- Build keys and freshness walk all `*.go` files recursively (Makefile,
+  `trich-service`, launcher `serviceBinaryRebuild`, and `trich-build.mjs`), so
+  edits under `cmd/` or `internal/` invalidate binaries/warm pools.
+- `core.go` — slice core: buffers, point/mark, insert/delete, movement,
+  undo/redo, search, minibuffer prompt, save/open, resize/inject/quit,
+  resolved command/effect/diff records, filesystem/path safety helpers.
+- `editing.go` — bounded kill ring and editable region helpers: mark
+  set/unset/toggle/exchange, region copy/cut, kill-line coalescing,
+  yank/yank-roll/yank-text (external clipboard) with single-step undo/redo and
+  clipboard payload reporting; `editing_test.go` covers these paths, byte-exact
+  save, bounded ring memory, and service clipboard response payloads.
+- `editkeys.go` — Electron-Bred edit keys/commands over editable buffers:
+  next/previous word deletion into the bounded kill ring with `delete-word`
+  clipboard reporting, Word/Space/Other case transforms, word/char
+  transposition, non-mutating count-region echo (lines/words/runes), and
+  parser-free top-level start/end line heuristics, and local dabbrev
+  completion (`complete`/`A-/`, bounded/scoped/redacted cycling with
+  `word empty`/`That's all` echo and no token leaks); single-step undo/redo,
+  mark mapping, UTF-8/CRLF preservation, oversized-word rejection, and
+  read-only/Code/Dir gating; `editkeys_test.go` covers unit + service
+  legacy/windowed paths and `dabbrev_test.go` covers completion phases,
+  cycling/exhaustion, NUL/UTF-8 hazards, other-buffer order, undo/mark, and
+  service gating.
+- `editops.go` — Trich-like native editing commands over editable buffers:
+  indent/unindent line/region/buffer, rigid indent, untabify, comment/uncomment/
+  toggle region by file extension, flush trailing whitespace, flush/keep lines
+  (literal/regex), trim, `new line`, `new line and indent`, `insert /`, and
+  `self insert and indent` (JsDoc continuation/close and brace-language
+  reindent heuristics); single-step undo, mark/point mapping, CRLF/UTF-8
+  preservation, 16 MiB bounds, read-only/Code/Dir safety; `editops_test.go` and
+  `newline_indent_test.go` cover unit + service legacy/windowed paths.
+- `sexpr.go` — S-expression parser and canonical v0 printer (72-column wrap
+  heuristic, escaping) matching `contracts/sexpr.mjs` and the C
+  slice byte-for-byte on ASCII fixtures; Unicode wrap width counts UTF-16
+  code units like the JS contract so Unicode states also pass contract checks.
+- `scenario.go` — v0 scenario runner, fixtures/events/expectations, canonical
+  state/frame/trace emitters, error reporting.
+- `json.go` — line-protocol JSON parser/encoder with the same error messages
+  and escaping as the C protocol.
+- `protocol.go` — legacy M2-T0 `--protocol stdio` v0 request handling
+  (`open`/`apply`/`save`/`state`), structured errors without exiting, EOF
+  exits 0.
+- `service.go` — M3-T1/M3-T3 headless context service (`--protocol-version 1`
+  / `--service stdio|socket`): JSONL v1 envelope, per-connection `hello`
+  token/role negotiation, `seq`, `base_seq` conflicts, structured `view`,
+  separate audit metadata, bounded/coalescing subscriptions, role capability
+  checks, implemented `lifecycle`/`quit`, reserved ops. Todo 025 adds the
+  ordered non-dropping external-event queue with bounded batching (128 events /
+  2 ms coalescing window), one coalesced snapshot publish per batch (per-event
+  `seq` increments preserved; `__reattach.*` controls are publish barriers),
+  per-schema lazy snapshot view building independent of the last handled
+  client, and per-view accurate `content_revision` tracking.
+- `viewcache.go` — todo 025 per-view derived caches (never mutating shared
+  cached slices): external-stream per-part row blocks with light count/ID
+  descriptors, lazy block materialization, incremental suffix append for
+  streaming text/reasoning deltas, cached flat legacy rows/lines and surface
+  actions; Dir sorted/filtered entry and row caches keyed by render state
+  (revision/path/sort/filter/visibility/parent); output cached lines snapshot;
+  aggregate materialized row soft cap (131072) with non-focused eviction and
+  lazy rebuild; light row-id/cursor/selection lookup for inactive windowed
+  tabs. `snapshot_hotpath_test.go` covers incremental-vs-fresh byte parity,
+  revision stability/invalidation, coalesced burst publish/loss-free final
+  text, per-subscriber schema building, inactive light descriptors/cache drop,
+  and Dir/output cache reuse; `snapshot-hotpath-check.mjs` is the end-to-end
+  long-transcript burst/typing/Dir check and metrics bench.
+- `man.go` — bounded async read-only `man`/`man-cancel` ops: safe lowercase
+  page token and section validation without shell/option injection, `man -w -a`
+  resolution (ambiguous multi-section structured error without path leakage) and
+  `man -Tutf8 -P cat` rendering in a bounded process group, filtered environment,
+  plain UTF-8 conversion (ANSI/overstrike stripped), output bytes/line/width/
+  link/section caps, deterministic title/sections/links parsing, timeout/cancel/
+  disconnect/shutdown process-group kill, 4-worker bound, read-only role allowed,
+  no seq/view/restore persistence or page/secret logging; `man_test.go` and
+  `man-check.mjs` cover installed pages, missing/unsafe/ambiguous, timeout/
+  cancel/bounds, caps, no-secret/path leakage, restore parity, disconnect and
+  socket delivery.
+- `markdown_parse.go` / `markdown.go` — todo 076 service-owned rendered
+  Markdown surface (`kind:"markdown"`, `surface:"markdown"`, read-only):
+  stdlib-only bounded GFM/CommonMark block/inline parser + width-aware layout
+  renderer (h1-h6/setext headings, paragraphs, soft/hard breaks, emphasis/
+  strong/strike, inline/fenced/indented code with info/lang, blockquotes,
+  nested ordered/unordered lists with ordered `start`, GFM task items, aligned
+  tables with header/body, rules, links/images/autolinks, literal/muted raw
+  HTML, escapes/entities, optional math pass-through, deterministic caps) with
+  sparse byte-offset style spans (`h1..h6`/`bold`/`italic`/`strike`/`code`/
+  `code-block`/`link`/`quote`/`list-marker`/`task-*`/`table-*`/`rule`/`html`/
+  `math`/`image`/`fallback`), link spans (external/anchor/file/escape),
+  heading anchors/slugs, additive `line_scales[]` aligned with rendered lines
+  (Trich-like heading sizes h1 2.0 / h2 1.75 / h3 1.5 / h4 1.25 / h5 1.125 /
+  h6 1.0625 relative to body; headings wrap against width/scale columns and
+  reserve spacer grid rows for their larger glyphs), and half-open code-block
+  line ranges. Ops
+  `markdown` (`open`/`render`/`view`/`rich`/`edit`/`reload`/`revert`) and
+  `markdown-link` (`external` structured, `anchor` scroll, relative markdown
+  render or editable open, safe `link_escape`/`link_not_found` errors);
+  marks views read-only for apply/save/undo and returns `read_only_view`,
+  routes Dir Enter/markdown `open` to rendered views while `Dir`
+  `editable:true`/host `e` and ordinary `open-file` keep editable source buffers, reuses the source
+  buffer/view across `e`/render preserving unsaved edits, refreshes via
+  explicit revert or the bounded file-watch ticker (`markdown_watch` safe
+  stderr transitions only), restores only the validated relative source path
+  (alias/no-raw-content policy; missing/binary/oversized fallback), keeps
+  canonical `.state`/`.frame`/`.trace` unchanged, and adds
+  `view-range`/`view-point`/`close-buffer`/`focus`/`path` targeting support;
+  `markdown_test.go` (stage 59) covers every block/inline feature,
+  alignment/caps/determinism, markup safety, link/anchor/escape/missing/role
+  behavior, Dir e/Enter and open-file routing, watch reloads, restore
+  path-only persistence/load/missing fallback and no secret/content leak.
+- `vc.go` — todo 039 bounded async read-only `vc`/`vc-cancel` ops: argv-only
+  `git` subprocess execution (no shell interpolation, filtered environment,
+  no prompts/ext-diff/textconv, bounded process group with timeout/cancel/
+  disconnect/shutdown kill), worktree discovery from focused editable file or
+  workspace root following todo 075 path-attempt policy (absolute/`..`/
+  symlink attempts with normal OS/git semantics, symlinked directories
+  resolved for repo containment, non-git `not_repository`, outside repo
+  `outside_repository`), branch/HEAD/upstream/detached/no_head/dirty summary
+  and configured remote name only (never URLs/credentials), status files with
+  staged/unstaged/untracked/conflicted states, bounded commit log summaries,
+  bounded unified diff (`head`/`unstaged`/`staged` modes) with hunk old/new
+  ranges and open-source line actions, binary/large/cap/truncation markers,
+  4-job bound, read-only role allowed for reads with mutating actions
+  denied/`unsupported` (`no_mutation:true`), stale `base_seq` conflict with no
+  job, no seq/view/restore mutation, and no raw diff content/stderr/secret/
+  token logging; `vc_test.go` and `vc-check.mjs` cover fixture repos, caps,
+  binary/large, empty repo/non-git/path attempts, timeout/cancel/concurrency,
+  roles, restore parity, socket delivery and disconnect cleanup.
+- `workspace_search.go` — bounded async `workspace-search` op (literal default,
+  regex opt-in, optional path/prefix/subdir, case sensitivity, 200 default/1000
+  max results, 100 per-file cap, 1 MiB file skip, NUL/extension binary skip,
+  outside/`..`/symlink directory-root attempts (file symlinks skipped in walk),
+  timeout/cancel, 4-worker bound, edit-role
+  gated, no seq/state/restore persistence, no query in errors/logs) and
+  `workspace-search-cancel`; `workspace_search_test.go` covers matches, caps,
+  skips, concurrency/cancel/timeout/read-only, ordering, and restore parity.
+- `saveas.go` — editable-buffer `save-as` (path-attempt syntax validation;
+  absolute/`..`/symlink/outside-workspace paths attempted with OS semantics,
+  atomic temp+fsync+rename create/replace, overwrite-required `file_exists`,
+  binary guard, title/path/echo update preserving content/point/undo) and
+  `revert-buffer` (reload from disk without writes, dirty flag/echo update,
+  point/mark clamp, undo/redo reset, missing/binary/invalid-syntax errors) with
+  read-only/Code/Dir rejection and legacy/windowed view support.
+- `saveall.go` — edit-role `save-all` op for the host safe-quit guard: saves
+  every modified file-backed editable buffer in buffer-ID order (hidden/
+  buried/tab-closed buffers included, deduplicated by buffer ID, `*scratch*`
+  excluded) through the normal `save.go` atomic/fsync path;
+  per-buffer card-019 conflict guard (`file_changed_on_disk` +
+  `overwrite_required`/`modified_on_disk` unless `overwrite:true`), attempts
+  all buffers (not capped at 32) and reports safe failure names/codes while
+  leaving failed buffers dirty, returns complete top-level counts + nested
+  `save_all` details (each detail array capped at 1024 with explicit
+  `truncated:true` when clipped), treats
+  zero-dirty as a no-op, bumps `seq`/publishes once when anything was saved,
+  and leaves state/seq unchanged on all-failed or errors. `saveall_test.go`
+  covers hidden/clean/scratch handling, conflict/partial/all-fail/overwrite,
+  outside path attempts/symlink/read-only, seq/publish, and restore compatibility.
+- `file_watch.go` — bounded open editable buffer file watcher and save conflict
+  guard: per-buffer stat baseline refresh on open/save/save-as/revert/
+  restore (absolute, relative, `..`, and symlink paths), unique-path poll scan (`--file-watch-interval`, default 750 ms,
+  `0` disables) publishing runtime-only additive `modified_on_disk` on views/
+  `domain.files` with audit `source:"file-watch"` and transition-only safe
+  stderr logs, deleted/recreated/multi-buffer same-path handling, and
+  `file_changed_on_disk` guard on `save`/save-invoking `apply` events unless
+  `overwrite:true` (no write/mutation/seq bump; missing disk file recreates as
+  new file; flag clears on own save/save-as/revert/restore refresh or when the
+  disk stat returns to the exact baseline). `file_watch_test.go` covers clean/dirty
+  external change, own save/save-as/revert clearing, re-flagging/deletion/
+  recreation, shared-path buffers, stale/overwrite/invalid-overwrite saves,
+  disabled interval/open-buffer scope, restore old/new compatibility, canonical
+  state/frame unchanged, and symlink-swap conflict/overwrite behavior. Todo 031 adds additive
+  `lifecycle file_watch.stats:{scans,paths_stat,publishes,last_scan_ms}`
+  counters for boundedness/idle-soak checks; poll work stays one unique-path
+  stat per open file-backed buffer per tick.
+- `socket.go` — M3-T3 Unix stream socket transport: 0700 runtime dir/0600
+  socket validation and safe stale cleanup, per-instance token file/env/auto
+  generation (0600), per-connection bounded response writer and reader jobs in
+  the single serialized context loop, SIGTERM/quit cleanup, disconnect
+  survival; also pumps M3-T6 live adapter events through the serialized loop.
+- `views.go` — M3-T6 generic surface model: editable/external-stream/listing
+  surfaces, area/window tab model with per-tab pane layout trees, rects/
+  viewports/history/focus, workspace
+  and context/domain objects (sessions/files/attention), deterministic builders.
+  Each area tab owns a complete split layout of single-view panes; tabs live in
+  `layout.tabs` with `active_tab`/`active_tab_index`, panes carry only
+  `view`/scroll/viewport/history, and split (`pane action:"split"`) duplicates
+  the targeted/active view into a new focused pane in the same tab while
+  leaving the source pane and other area tabs untouched.
+  `open-file`/`open-dir` `open_in:"split"` split the active pane and put only
+  the opened view in the new pane (a new document/listing is not added to the
+  source pane; an already-open view's existing occurrence remains, so duplicates
+  can share one view ID). Explicit `pane` wins (activating its owning tab);
+  duplicate view IDs otherwise resolve via `paneShowingView` (active pane
+  showing, else active-tab panes, else other tabs in tab/layout order) for
+  focus/attention/view-scroll and `paneForView` for pane close/max and other
+  view-target ops; history is per-pane (explicit pane or active). Surface
+  scroll/viewport publication uses the showing occurrence; restore preserves
+  area tabs with per-tab layouts, active tab/index, cross-pane duplicates,
+  per-pane history/scroll, active pane/focus and migrates legacy per-pane tabs.
+  `split_parity_test.go`, `add_tab_test.go`, `area_tabs_test.go` and
+  `duplicate-view-check.mjs` cover area-tab add/select/next/prev/close,
+  independent tab layouts, split/duplicate targeting, pane close/max,
+  read-only/stale no-mutation, and new/legacy restore round-trips;
+  `PROTOCOL.md` has the full contract.
+  `domain.files` deduplicates multiple views of one editable buffer (hidden/
+  buried views still included) and `domain.sessions` carries additive runtime
+  `prompt_active` for busy-agent detection; neither changes canonical
+  `.state`/`.frame` or restore persistence.
+  Todo 025 makes windowed inactive external/listing/output entries use cached
+  light counts/selection without building rows/lines; active external views
+  serve bounded row/line windows lazily from the cache and legacy views reuse
+  cached flat rows/lines/copies.
+- `dir.go` — M3-T6 Dir listing state/rows/cells/actions, sort/filter/cursor/
+  selection/marks/status/revision/invalidation and `open-dir`/`dir` handlers
+  (refresh reads the filesystem; refresh is the invalidation path), including
+  the bounded `@home` runtime alias and canonical root/absolute Dir paths:
+  `/` lists `Dir /` with canonical `/<name>` entry/selection paths, omitted/
+  empty parent metadata (no synthetic `.` parent and no `..` row at `/`), safe
+  no-op `up` at `/`, working `/` ↔ child `back` history, and canonical joins
+  for marks/reveal/open/enter/file ops/watcher updates while workspace-relative
+  `.`/`sub` paths keep their existing lexical form; `dir_root_test.go` covers
+  root canonical helpers/listing/navigation/reveal/marks and structured OS
+  errors, and `path-access-check.mjs` covers root/absolute protocol
+  navigation, read-only denial, absolute watcher and token non-leak. Derived sorted/filtered entries, lookup
+  maps/counts and full rows are cached per actual content/derivation generation
+  so cursor/marks/revision changes never rebuild them; windowed v2 active
+  listings build only viewport-window rows lazily and bound `listing.entries`
+  to the aligned window subset with additive `entries_total`/`entries_start`/
+  `entries_hidden`/`entries_backup`/kind counts (legacy v1 stays full and
+  byte-compatible). `dir-latency-check.mjs` covers 5k-entry windowed payload
+  bounds, watcher/cache invalidation, selection metadata and navigation timing.
+  Todo 031 adds `dir_async.go` (`dir.go`/`dir_place.go`/`fileops_confine.go`):
+  bounded synchronous directory probe (512 entries/2 ms) then one background
+  worker for large listings; `open-dir`/`dir`/`goto-home` navigation ops plus
+  `close-buffer`/`restore-save` queue in arrival order behind one pending read
+  (bound 64, `queue_full` no-mutation overflow), while typing/Code/scroll/
+  state/lifecycle stay responsive. Large `@home` listings use the same bounded
+  probe/worker path (including `goto-home`/`open-dir @home`/refresh/reveal/
+  visibility) with fixed alias paths and no absolute-home leakage. `lifecycle`
+  exposes additive `dir_async:{pending,queued,queue_bound,watch_refreshing}`;
+  worker cancellation and close cleanup are joined; `fstatatNoFollow` avoids
+  per-entry openat/fstat and per-entry buffer allocation in the listing hot
+  path. `dir-latency-check.mjs` and `service-responsive-check.mjs` cover
+  large-tree nav/queue/watcher/stream/large-file responsiveness; canonical/
+  legacy payload parity is covered by the suite checks (`protocol-v1-check.mjs`,
+  `dir-latency-check.mjs`, `windowed-view-check.mjs`).
+- `dir_watch.go` / `file_watch.go` — todo 031 adds async/coalesced large-listing
+  watcher refreshes, throttled quick top-level polls (2 s cap, 4 s idle backoff)
+  and full-scan idle backoff (30 s cap) for unchanged large/deep trees with
+  change-triggered reset, plus additive watcher/file-watcher `stats` in
+  `lifecycle` (`full_scans`/`quick_checks`/timings/entries, file `scans`/
+  `paths_stat`/`publishes`/`last_scan_ms`). Pane-attached scope, nested-change
+  detection, coalesced one-publish updates, stale-mark pruning and
+  `file_changed_on_disk` semantics are unchanged; unchanged/idle ticks publish
+  and log nothing.
+- `service-responsive-check.mjs` — todo 031/049 focused concurrent-load check:
+  large 5k+ Dir open/up/back/refresh/move/select per-action p50/max and
+  concurrent typing/status loop-stall samples, async open-dir while typing a
+  live editable buffer and streaming Code SSE deltas, additive `lifecycle`
+  `dir_async` pending/queued fields, bounded window payloads, deterministic
+  queued-move/final state, idle watcher no-churn soaks on both the large flat
+  root and a 40x10x100 deep tree with scan/CPU/RSS/publish-count bounds and
+  file-watcher cadence bounds, stream CPU/RSS/publish/payload metrics,
+  large-file open stall, and secret/work-path non-leak; `--bench` reports
+  metrics without new-assertion gates and is baseline-compatible (does not
+  require 031-only `dir_async` fields). The before/after measurement protocol
+  and results live in `RESPONSIVENESS.md`.
+- `home.go` — runtime HOME alias for `goto-home` (`A-g h`): canonicalizes
+  HOME (rejecting symlinks/missing/non-dirs/control bytes), exposes it only as
+  `@home` with Dir `~` titles/paths, and keeps it ephemeral/absent from
+  restore while reusing the bounded-root file/list/save helpers. Large HOME
+  listings use the bounded probe/async worker path from `goto-home`, `open-dir
+  @home`, refresh, reveal and visibility toggles; `TestDirAsyncLargeHomeOpenRefreshResponsiveAndConfined`
+  covers pending typing/status responsiveness, final listing correctness,
+  alias validation/non-leak and clean worker shutdown.
+- `goto_definition.go` — Trich-like `goto-definition` (`A-g d`) adapter and
+  `TAGS.mjs`/classic `tags`/`TAGS` parsers (all tag fields: name/path/pattern/
+  kind/line/col/scope/scopeKind/_type/role/end range) with bounded 8 MiB tag
+  and 4 MiB source reads, literal-first pattern matching with regex fallback,
+  dotted-name fallback heuristic, and todo 075 path-attempt semantics (absolute/
+  `..`/symlink/outside-root tag targets succeed when the OS permits; invalid
+  syntax is `tag_path_escapes`; unreadable/missing targets are structured
+  errors).
+- `symbols.go` — todo 066 layered symbol provider contract and cached async
+  Tags++ provider: active-root discovery (`root-0` work root + validated
+  configured profile roots sorted by canonical path, root-qualified safe
+  paths), per-context parsed tag cache keyed by file identity/stat/size/mtime/
+  content hash with invalidation and warm hits, dependency/include-aware
+  multi-root candidate ranking/dedupe/confidence/candidate ids, scope/kind/
+  comment-aware column resolution, async `definition`/`symbol-at-point`/
+  `symbol-cancel` handlers with shared `symbol-N` query ids, cancellation,
+  timeout, concurrency bound 4, `content_revision` stale checks, structured
+  provider statuses/limits, and additive legacy `goto-definition` mapping
+  (exact legacy fields on unambiguous open; `status:"ambiguous"` with ranked
+  candidates and no `seq` bump on duplicates). Queries run on bounded workers
+  off the serialized loop; tag parsing/index lookup never blocks editor input.
+- `symbols_test.go` — Go tests for tag fields/scope-kind/columns/classic tags,
+  multi-root gvmd+gvm-libs definition/declaration ranking and candidate_id
+  selection, cross-root include resolution, large tag cache cold/warm/
+  invalidation performance, outside-root/absolute/`..`/symlink attempts and
+  OS/structured errors, role denial, token/secret non-leak, legacy parity,
+  ambiguity, async cancel/timeout/concurrency/stale behavior.
+- `symbol-index-parse.go`, `symbol-index-parse-{c,go,javascript,py}.go`,
+  `symbol-index.go`, `symbol-index-query.go`, `symbol-index-origin.go`,
+  `symbol-index-service.go` — todo 067 pure-Go stdlib live syntactic index
+  provider (SYMBOLS.md §5/§6 option 1; no cgo, helper process, syntax archive
+  link, or new runtime dependency): deterministic lexers + C/Go/JS/TS/Python
+  declaration/prototype/macro/field/parameter/scope/import/reference
+  extraction with comment/string masking; multi-root discovery with skip
+  rules/caps, incremental per-file disk stat/hash updates and pruning,
+  unsaved open-buffer overlay shadowing/revert/close, watcher coalescing,
+  scope/import/same-file/root-aware ranking, bounded/cancellable definition/
+  references/workspace-symbol query workers, and owner-only `0700`/`0600`
+  hashed per-context cache under `$XDG_CACHE_HOME/trich/symbols` (versioned
+  schema/provider/parser keys, atomic temp+fsync+rename, 16 MiB file/64 MiB
+  directory bounds, corruption/version fallback cold rebuild, never in
+  restore/state, no absolute paths/source/secrets).
+- `symbol-index_test.go` — todo 067 Go tests: C/Go/JS/Python parser/scope/
+  import/reference fixtures, multi-root gvmd+gvm-libs ranking, duplicate names,
+  scope/shadowing, unsaved overlay/revert/close, external create/modify/
+  rename/delete and skip rules, references/workspace-symbol filters/limits/
+  truncation, parent-root variant, outside-root/absolute/`..` attempts,
+  unnamed-buffer handling, role denial, cache warm load/corruption/version
+  mismatch/owner-only permissions, TAGS fallback, cancel/timeout/cold-build
+  perf.
+- `symbol-index-check.mjs` — stage 58 service check against the built binary:
+  live index multi-root jumps, unsaved buffer overlay/reload, references and
+  workspace-symbol filters/limits, external watcher incremental updates,
+  vendor/binary/large skip rules, TAGS fallback, outside-path/secret/role
+  denial, cold/warm/incremental/cache-warm perf and RSS metrics, corruption
+  rebuild, timeout/cancel/concurrency, and clean shutdown.
+- `lsp_config.go` / `lsp_client.go` / `lsp_provider.go` — todo 069 opt-in
+  host-authorized LSP tier: profile option parsing (`symbols.lsp` enabled/
+  servers/id/timeouts/RSS/roots/safe env; `symbols.providers` tier enable/
+  disable subset preserving `lsp > index > tags > fallback`), explicit
+  absolute command/argv validation and PATH/shell-injection rejection, filtered
+  env, lazy per-root process group spawn with JSON-RPC framing bounds,
+  initialize/capabilities/definition/references/workspace-symbol, versioned
+  didOpen/didChange unsaved snapshots, request ids/cancel/timeout, crash/
+  timeout/backoff/restart-cap/RSS/idle-stop, graceful shutdown+SIGKILL group
+  cleanup, URI/path mapping under 075 attempt policy, candidate mapping/enrich/
+  ranking/provenance, host-token/stdio authorization and hello `symbol-lsp`
+  capability, lifecycle status counts; `lsp_test.go` Go unit/mock service tests.
+- `fixtures/mock-lsp/server.mjs` — test-only deterministic stdio JSON-RPC mock
+  LSP fixture (`ok`/`empty`/`unsupported`/`hang`/`crash`/`deny`, optional
+  pid/child-pid/env-out/stderr harness) documented in `fixtures/mock-lsp/README.md`.
+- `symbol-lsp-check.mjs` — stage 60 service check against the built binary:
+  unconfigured/lazy-startup/perf, configured host mock definition/references/
+  workspace-symbol merge/dedupe/`also_from`, unsaved didOpen/didChange overlay,
+  empty/unsupported/deny/crash/hang/missing-command fallback timings, whole-
+  query timeout/cancel, restart/backoff cap, RSS cap, idle stop, outside-root/
+  symlink/absolute path attempts, agent socket default-deny (no spawn),
+  configured host socket `host_token` allowed, env/stderr/token/secret/path
+  redaction, process-group/SIGTERM cleanup, and measured latency metrics.
+- `lsp-real-smoke.mjs` — optional documented real-server smoke using
+  `/usr/bin/clangd` (Debian clangd 14.0.6 present here): `node
+  logic-go/lsp-real-smoke.mjs` (not wired into `test.sh`).
+- `symbols-check.mjs` — stage 56 service check against the built binary:
+  multi-root gvmd+gvm-libs, ambiguous picker candidates, stale tag invalidation,
+  read-only role denial, legacy goto parity, and large-file cold/warm/
+  invalidation timing.
+- `goto_test.go` — Go service tests for `@home` browse/open/edit/save/restore
+  plus outside-path attempts, invalid HOME rejection, `TAGS.mjs` and classic
+  `TAGS` lookup, dotted-name resolution, missing/no-tags/no-word/Dir errors,
+  and outside/absolute/symlink tag target attempts.
+- `dir_file_ops.go` — `dir` metadata/link actions on path attempts (including
+  absolute/`..`/symlink/outside-workspace targets): `chmod` (1-4 digit octal
+  plus Electron/coreutils symbolic grammar with umask/class copy/X/s/t
+  semantics), `touch` (existing file/dir atime+mtime now), and `link` (symlink
+  creation to attempted target) through descriptor-relative fds with structured
+  errors and no mutation on failure.
+- `dir_file_ops_test.go` — chmod grammar table and Go service tests for
+  chmod/touch/link success/modes/errors/OS-denied invalid paths/stale
+  base_seq/read-only/token non-echo.
+- `opencode.go` — M3-T6/M4-T1 opencode adapter interface, deterministic fake
+  fixture adapter and v2 event translation (sessions/subagents/text/reasoning/
+  tools/inbox/permission/question/form/errors) into external views/rows/actions;
+  M4-T1 extracts tool file path/line and renders diff rows (`diff-add`/`diff-del`/
+  `diff-context`) with `open-file` row/surface actions. Todo 025 tracks per-part
+  mutation/text generations and tool-file population only for touched parts so
+  external row caches are invalidated per actual content change.
+- `internal/opencodehttp/opencode_http.go` — M3-T6/M4-T1 stdlib opencode v2 HTTP/SSE adapter:
+  `GET /api/event` SSE, `GET /api/session` discovery + `/message` history,
+  `POST /api/session/<id>/prompt` (`delivery:"queue"|"steer"`),
+  `/interrupt`, `/permission/<rid>/reply` (`{decision}`), `/form/<fid>/reply`
+  and `DELETE /form/<fid>`, `/question/<rid>/reply|reject`; Basic/Bearer/raw
+  auth from `--opencode-token-env` only; fresh workspace discovery and async
+  restored-session reattach. Validated against real opencode v2.4.4 local
+  server process (`m4/real-smoke.mjs`) and mock v2 server
+  (`m4/check.mjs`); real Docker container gap documented in
+  `m4/README.md`.
+- `view_ops.go` — M3-T6 semantic op handlers (`open-file`, `focus` including
+  explicit `pane` + view targeting, `tab` area/window operations
+  add/select/next/prev/close with cloned per-tab layouts, `tab_id`/`tab_index`
+  and Trich `Tab.close` last-tab-of-area structured no-op `reason:"last_tab"`
+  with no mutation/seq/publish; `tab_close_test.go`/`add_tab_test.go` cover
+  sole/area tabs), view-scroll targeting the pane showing the view across area
+  tabs, `history` per pane,
+  `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
+  its views, or a Dir listing view and its path/watch indexes, plus pane
+  layouts/history, area-tab placement, focus and MRU ring entries with deterministic
+  live/boot-scratch fallback, structured `unsupported_view_kind` no-op for
+  Code/output/special views and `view_not_found`/`conflict` no-mutation errors;
+  `close_buffer_test.go` covers inactive/multi-view/split/last-buffer and
+  Dir/last-Dir fallback, other-buffer preservation, restore validation, errors,
+  non-editable and read-only safety), `pane`, `history`, `view-scroll`, Code prompt/steer/
+  interrupt/permission/question adapter forwarding) and non-editable
+  `read_only_view` guards.
+- `warm.go` — M3-T4 warm start: build/version key (`BuildKey`, injected by
+  wrapper/Makefile `-ldflags -X trich.BuildKey=v1-<hash>`), bounded version-keyed
+  standby pool (`--service pool`, pool control Unix socket, one-shot standby
+  handshake/activation, stale/mismatched pool/socket cleanup, per-context
+  activation handoff with fresh runtime dir/token/socket/workspace/state),
+  `service.pid` safe cleanup, and optional `TRICH_STAGE_FILE` startup stage marks
+  for breakdown benchmarking.
+- `restore.go` — M3-T5 restore schema/loader/atomic writer (`trich-restore`
+  v1; todo 068 profile-root-aware restore accepts canonical work-root-relative
+  leading-`..` safe paths inside active profile roots and revalidates them on
+  load without persisting root config/absolute paths), todo 111 per-view/entry
+  transactional salvage (stale absolute listing paths inside workspace/profile
+  roots repaired to canonical relative paths; outside/escaping/alias/symlink
+  paths and invalid views skipped/dropped without acceptance/following;
+  malformed listing/processes fields repaired to safe defaults; layout/tabs/
+  panes/focus/current-buffer/ring/domain refs repaired with deterministic
+  fallback view/tab; safe bounded `restore_salvage` diagnostics; whole-file
+  structural failures still exit `2`; `--no-restore` fresh-start recovery),
+  area tabs with per-tab layouts (`layout.tabs[].root`) plus legacy v1
+  per-pane-tab migration, editable buffer/layout/focus/history/scroll +
+  external refs/UI state restore/validation, context/domain identifier refs,
+  `restore-save` handler, and asynchronous reattach control (fixture replay filtering, pending/
+  attached/error transitions, timeout/unreachable attention).
+- `fixtures/opencode-session.events.jsonl` — deterministic fake-opencode
+  event fixture: main Code session, subagent lane, prompts/tool output,
+  permission request, question form.
+- `cmd/trich-service/main.go` — CLI (`run`, `--protocol stdio|socket [--protocol-version 0|1]`,
+  `--service stdio|socket|pool`, `--runtime-dir`, `--socket`, `--pool-dir`,
+  `--pool-size`, `--token-file`, `--token-env`, `--role`,
+  `--subscribe-queue`, `--response-queue`, `--opencode-fixture`,
+  `--opencode-url`, `--opencode-token-env`, `--opencode-import-limit`,
+  `--version`, `--help`; internal `--standby`) and usage/exit codes.
+- `PROTOCOL.md` — exact v1 envelope/ops/view/subscription/audit spec and
+  legacy compatibility notes.
+- `PROCESSES.md` — normative contract for the built-in `top` process monitor
+  (`processes` surface kind, `top`/`processes` ops, deterministic sampling
+  lifecycle, host-window visibility/redaction boundary, fixture procfs layout,
+  restore rules, additive trich attribution overlay §1.5, read-only row detail
+  overlay §1.6, host-window-only safe actions/capability §2.2, and acceptance
+  scenarios; todo 058/062/063).
+- `processes.go` / `attribution.go` / `process_detail.go` /
+  `process_actions.go` — `top` surface state, bounded procfs sampler, safe
+  read-only row detail payload, host-window-only `process-actions` capability
+  and owner-approved safe actions (focus existing own Code view/open bounded
+  own log metadata) plus structured denials/stale/out-of-scope/unsupported
+  checks; no destructive process-control code path. The read-only safe-metadata
+  trich attribution reader covers services, host windows, container/cgroup,
+  agent/session refs; unknown PIDs fall back to `other`; owner-only/non-symlink
+  metadata whitelist only.
+- `SYMBOLS.md` — normative contract for layered symbol navigation
+  (`symbol-at-point`/`definition`/`references`/`workspace-symbol`/
+  `symbol-cancel`), multi-root profile-root workspace, providers/cache,
+  pure-Go v1 engine decision, host-authorized LSP boundary, omnisearch
+  handoff, and acceptance scenarios (todo 065).
+- `trich-service` — executable wrapper that runs `go build` on demand (when
+  the binary is missing or sources are newer) and executes the binary.
+- `Makefile` — `build`, `test`, `clean` targets.
+- `protocol-check.mjs` — legacy v0 protocol-session checks for
+  `open-edit-save` and `search-forward` (direct-vs-protocol canonical
+  state/frame, workspace bytes, point, error probes, contract check).
+- `protocol-v1-check.mjs` — M3-T1 v1 checks: hello/version negotiation, id
+  echo, seq monotonicity, `base_seq` conflict no-op, subscribe
+  `since_seq`/coalescing, audit isolation, legacy v0 compatibility, and
+  canonical `.state`/`.frame` byte-parity vs the C baseline.
+- `warm-launch.mjs` — M3-T4 warm launcher/pool client module + CLI: connects to
+  a pool control socket, sends `activate` with the build key and context
+  paths (never tokens/secrets), bypasses stale/mismatched/empty/failed pools,
+  and falls back to a cold detached `--service socket` spawn; prints one JSON
+  summary `{mode:"warm"|"cold", socket, runtime_dir, token_file, pid, ...}`.
+- `warm-check.mjs` — M3-T4 checks + bench: warm activation from standby,
+  two-context isolation, version-key mismatch bypass/stale cleanup/dev bypass,
+  empty/missing/crash/standby-failure/token-env cold fallback, cleanup/no leaks,
+  context survival across pool exit, memory/idle-CPU/host-load checks, and
+  5-run cold/warm/restore medians + cold stage breakdown.
+- `service_test.go`, `socket_test.go`, `warm_test.go`, `saveas_test.go`,
+  `file_watch_test.go` — Go unit tests: deterministic slow-subscriber
+  nonblocking with injectable blocking transport/queue bound, view-row parity
+  with frame, audit sanitization, bounded socket response queue
+  nonblocking/overflow, role matrix, warm build-key usability/mismatch/
+  token-env rejection, minimal standby env, save-as/revert-buffer new/
+  overwrite/path-attempt/binary/role/Code/Dir/reload/point/undo/missing-file/
+  legacy+windowed coverage, and open-file watcher/save-conflict guard
+  baseline/flag/overwrite/restore/symlink coverage.
+- `socket-check.mjs` — M3-T3 socket checks: 0700/0600 modes, missing/wrong
+  token rejection + close, read-only/edit/command capability matrix and
+  default-deny shell/LSP/inject, path-access attempts (outside/absolute/`..`/
+  symlink allowed with OS errors; syntax-invalid rejected), multi-client
+  broadcast + window/agent conflict no-op, slow paused subscriber coalescing,
+  disconnect survival/reconnect, role ceiling, explicit `lifecycle`
+  quit/`quit`, SIGTERM cleanup, stale/non-socket safe handling, token never in
+  logs/state/frame/view.
+- `unified-check.mjs` — M3-T6 deterministic stdio + socket checks: fixture
+  Code/subagent identity/status/parts/tool output/prompt/permission/question,
+  generic rows/cells/actions, layout/focus/area-tab/pane split/history/scroll
+  including area tab add/switch and duplicate split retention with surface/scroll targeting,
+  Code -> file@line -> edit/search/save -> split -> return, external/listing
+  read-only rejections (`read_only_view`), Code semantic ops through the
+  adapter, role/capability denials, Dir list/move/select/enter/up/back/filter/
+  sort/open + external create/delete/change refresh, multi-client consistent
+  `seq`/events, detach survival, lifecycle adapter status/quit cleanup, token
+  leak check, and canonical state/frame contract validation.
+- `restore-check.mjs` — M3-T5 restore/reattach checks: save/load schema, atomic
+  `0600` file, deterministic saves, no token/secret leak, whole-file malformed
+  restore rejection (`exit 2`), per-view/entry salvage E2E (synthetic stale
+  absolute listing view + valid editable buffer over socket ready, safe
+  diagnostic/status, canonical resave/reload, `--no-restore` recovery of bad
+  whole file), modified/unsaved buffer + point/mark/scroll + split
+  pane/tab/focus/history restore including duplicated split view/active-pane/
+  focus preservation, restored first frame before async Code
+  reattach, subscriber update/`seq`/audit, main+subagent live reattach,
+  early steering + editor open/edit/save, after-attach steering/file
+  open/edit/search/save + contracts, missing fixture session + unreachable HTTP
+  error attention, mock HTTP/SSE reattach + steering, multi-client roles/auth,
+  4-context isolation + context-id/schema-version gates, and 5-run medians for
+  restore first frame, Code attach/reattach, usable agent context and
+  open/edit file.
+- `opencode-code-config-check.mjs` — M8-T23 `code-config` checks: fixture
+  agent/model catalogs, `build`/`planner`/model/variant switches, selected
+  event state updates, per-session isolation, validation/no-mutation errors,
+  create-with-model sequencing (validated before create; default `agent:"build"`
+  unchanged; container+model rejected), restore present/absent additive fields,
+  role/no-adapter/no-session gating, and mock opencode v2 HTTP checks for exact
+  `GET /api/agent`/`GET /api/model` paths/query/auth, `POST
+  /api/session/<id>/agent|model` bodies, variants parsing, 400/404/503
+  structured errors, and token redaction/non-leak (with `code_config_test.go`
+  unit coverage for catalog bounds/sanitization, fixture switches/events,
+  attach metadata/history, HTTP paths/bodies/auth/errors/timeouts/redaction).
+- `man-check.mjs` — focused `man`/`man-cancel` service checks via stdio and
+  Unix socket with real and fake `man`: installed page read-only allowed,
+  plain text/sections/links, seq/view/restore untouched, missing/unsafe/
+  ambiguous structured errors with no paths, caps/timeout/cancel/disconnect
+  cleanup, filtered env and no secret leakage.
+- `vc-check.mjs` — todo 039 focused VC/Git service checks via stdio and Unix
+  socket with real git fixture repositories and a fake slow git wrapper:
+  read-only `vc` info/status/log/diff allowed, branch/HEAD/upstream/remote-name
+  summary without URLs/credentials, hunk/open_line fields, staged/unstaged/
+  untracked/binary/empty-repo/non-git/absolute/nested path attempts, caps and
+  bounded output, read-only mutation denial plus edit-role `unsupported`
+  no-mutation, stale `base_seq` conflict, invalid request/path errors without
+  input echo, timeout/cancel/concurrency/disconnect cleanup, token/secret/
+  stderr non-leak and service survival after client disconnect.
+- `dir-fileops-check.mjs` — stdio/socket Dir chmod/touch/link checks: mode
+  success/denials, watcher baseline/status interaction, stale `base_seq`
+  no-op, symlink/path/control/missing errors, read-only role denial, canonical
+  state/frame unchanged, and no capability-token/secret leaks/cleanup.
+- `editkeys-check.mjs` — Electron-Bred edit keys/commands checks: stdio v1
+  key + command flows for `A-d`/`A-Delete`/`A-Backspace`/`A-BS`/`A-c`/`A-l`/
+  `A-u`/`A-t`/`C-x t`/`A-=`/`C-A-a`/`C-A-e`, bounded `delete-word` clipboard
+  payloads, UTF-8 byte offsets/mark mapping, undo/redo/dirty/save, count/top
+  non-mutation, windowed `content_revision` stability, read-only role and Dir
+  `read_only_view` no-`seq`-bump denials, agent-cli semantic edit-key commands
+  and validation, canonical contract checks, and C baseline byte parity on
+  existing fixtures.
+- `shell-check.mjs` — native shell command in buffer/compile runner and
+  run-this-line/region/code source checks (bounded async output/exit/caps/
+  timeout/cwd, mark/range/fenced/inline sources, read-only denial, restore and
+  secret non-leak, windowed/legacy views, agent-cli pass-through; Go unit tests
+  in `shell_test.go`/`runline_test.go`).
+- `oracle-flow.mjs` — oracle-bridge-equivalent field checks for the three
+  recorded M0-T1 flows (`open-edit-save`, `search-forward`,
+  `open-file-prompt`).
+- `test.sh` — full verification: build wrapper, Go unit tests, compile C
+  baseline into a temp dir, scenario byte-parity + contract checks, failure
+  parity, legacy v0 and v1 protocol sessions/raw transcript parity, oracle
+  flows, temp-workspace cleanup, agent CLI demos, M3-T6 unified checks, M3-T5
+  restore checks, and M3-T4 warm standby/isolation/fallback/cleanup/metrics
+  checks, plus todo 039 `vc-check.mjs` VC/Git read-service checks (stage 57) and
+todo 067 `symbol-index-check.mjs` live pure-Go symbol index checks (stage 58),
+and todo 069 `symbol-lsp-check.mjs` opt-in LSP provider mock/security/fallback/
+lifecycle/perf checks (stage 60; optional `lsp-real-smoke.mjs` with clangd).
+
+### Todo 069 opt-in LSP provider measured numbers (this worktree, shared host)
+
+`make -C logic-go test` (full 60/60 stages, default `--jobs 6`)
+measured `symbol-lsp-check.mjs`: unconfigured hello 4 ms / query 10 ms; lazy
+configured hello 5 ms (no spawn until first symbol query); first LSP spawn+
+definition 71 ms; warm mock definition p50 6 ms / max 10 ms; fallback empty
+107 ms, unsupported 84 ms, deny 94 ms, crash-init 100 ms, crash-request 862 ms,
+hang-init 707 ms, hang-request 588 ms, missing explicit command 16 ms;
+whole-query timeout 122 ms; cancel 121 ms; restart/backoff cap spawns=3
+(initial + 2 restarts); RSS-cap fallback, idle stop (1 s), process-group
+grandchild cleanup, agent socket no-spawn denial, host-token socket allow and
+SIGTERM cleanup all PASS; no leftover processes/temp dirs. Optional real-server
+smoke `node logic-go/lsp-real-smoke.mjs` PASS with
+`/usr/bin/clangd` (Debian clangd 14.0.6, definition 142 ms, provider
+`used/ok`, 1 candidate). Full `make test` timing in that run: 60/60 stages
+PASS, total wall 31.85 s (slowest existing stages 53/53 13.6 s, 38/40 12.5 s,
+2/40 Go shards 9.7 s, 36/40 9.0 s, 60/60 7.8 s). Numbers exclude
+`elapsed_ms` from deterministic comparisons and carry no paths/secrets.
+
+## Toolchain / build
+
+Go 1.27.5 is provisioned at `/home/matt/tools/m2/go/bin/go` (not on PATH by
+default). The wrapper and Makefile default to it; override with `GO=...`.
+
+```sh
+make -C logic-go build
+logic-go/trich-service --help
+
+# or explicitly:
+GO=/path/to/go make -C logic-go build
+```
+
+`go build` uses `GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0` and writes the
+service binary to `logic-go/.build/trich-service` and the Go
+launcher binary to `logic-go/.build/trich` (both gitignored)
+from `./cmd/trich-service` and `./cmd/trich`. No network access or
+downloaded modules are required. The daily `bin/trich` POSIX
+wrapper execs the prebuilt launcher directly when fresh and rebuilds it (same
+build key flags) only when missing or older than launcher sources/Makefile.
+Both the wrapper and Makefile inject the build/version key
+`-X trich.BuildKey=v1-<hash>` where `<hash>` is sha256 of the
+Go toolchain version, `go.mod`, and all non-test `*.go` sources recursively
+(24 hex chars); `trich-service --version` prints `build_key=... protocol=1
+warm_pool_protocol=1`. A raw `go build ./cmd/trich-service` without the
+wrapper/Makefile keeps the default `build_key=dev`, which refuses to run a
+warm pool and bypasses warm standbys (cold).
+
+## CLI
+
+```
+trich-service run <scenario.scn> [--work DIR] [--state PATH] [--frame PATH] [--trace PATH]
+trich-service --protocol stdio [--protocol-version 0|1] [--work DIR]
+              [--context-id ID] [--role ROLE] [--subscribe-queue N]
+              [--token-file PATH | --token-env VAR] [--restore-file PATH] [--no-restore]
+              [--opencode-reattach-delay MS] [--opencode-reattach-timeout MS]
+              [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
+trich-service --service stdio [--work DIR] [--context-id ID] [--role ROLE]
+              [--subscribe-queue N] [--token-file PATH | --token-env VAR]
+              [--restore-file PATH] [--no-restore] [--opencode-reattach-delay MS]
+              [--opencode-reattach-timeout MS]
+              [--proc-root PATH] [--attrib-root PATH] [--proc-tick-ms N]
+              [--proc-manual-tick] [--processes-access host|socket|off]
+              [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
+trich-service --service socket [--work DIR] [--runtime-dir DIR] [--socket PATH]
+              [--token-file PATH | --token-env VAR] [--context-id ID]
+              [--role ROLE] [--subscribe-queue N] [--response-queue N]
+              [--restore-file PATH] [--no-restore] [--opencode-reattach-delay MS]
+              [--opencode-reattach-timeout MS]
+              [--proc-root PATH] [--attrib-root PATH] [--proc-tick-ms N]
+              [--proc-manual-tick] [--processes-access host|socket|off]
+              [--opencode-fixture FILE | --opencode-url URL [--opencode-token-env VAR]]
+              [--opencode-supervisor PATH] [--opencode-runtime-kind auto|docker|podman]
+              [--opencode-image NAME] [--opencode-mounts-extra FILE]
+              [--opencode-container-timeout-ms N] [--opencode-mounts-fixture FILE]
+trich-service --service pool [--pool-dir DIR] [--pool-size N]
+trich-service --version
+trich-service --help
+```
+
+- `--work DIR` is the fixture/save workspace and is kept; without it a
+  temporary workspace is created and removed on exit (same as C).
+- Outputs default to `./<scenario-name>.{state,frame,trace}`; exit status is
+  `0` pass, `1` scenario/expectation/parse failure, `2` CLI usage.
+- Legacy protocol v0 (default for `--protocol stdio`, or
+  `--protocol-version 0`): one JSON request per line on stdin, one JSON
+  response per line on stdout (flushed), EOF exits `0`. Per-request/malformed
+  errors return `{"ok":false,"error":"..."}` and keep the session alive;
+  `open`/`apply`/`save`/`state` are the M2-T0 ops.
+- Context service protocol v1 (`--protocol-version 1` or `--service stdio`):
+  typed JSONL envelope with `hello` negotiation, request `id` echo, per-context
+  `seq`, structured `view` + canonical state/frame, `base_seq` conflicts,
+  separate `source`/`actor` audit metadata, and coalescing `subscribe`. See
+  [`PROTOCOL.md`](PROTOCOL.md).
+- Socket service (`--service socket`, or `--protocol socket`): same v1 JSONL on
+  a Unix stream socket. `--runtime-dir DIR` is created/validated `0700`; the
+  socket defaults to `DIR/context.sock` and is `0600`. With no token option a
+  32-byte token is generated at `DIR/token` (`0600`), removed on clean exit;
+  `--token-file`/`--token-env` supply an existing token (file mode must be
+  `0600`). Clients send `"token"` in `hello`; `--role` is the service maximum
+  role (`read-only` < `edit` < `command`). Read-only may read/subscribe; edit
+  may open/apply editor events/save; command also has `lifecycle`/`quit`;
+  shell/LSP inject events are default-denied; reserved ops return
+  `not_implemented`. One process = one context; multiple connections share the
+  serialized loop, receive broadcast subscription updates, and detach without
+  killing the context. Slow clients have bounded per-connection queues and are
+  coalesced/disconnected, never blocking the editor. `SIGTERM` or a
+  command-role `quit`/`lifecycle action:"quit"` cleans up and exits 0.
+- Restore/session persistence (`--restore-file PATH`, v1 only): loads and
+  validates a `trich-restore` v1 file before serving (absent = fresh context
+  with the path configured); recoverable per-view/entry drift is salvaged by
+  default with safe `trich-slice: restore: salvaged ...` logs and additive
+  `restore_salvage` lifecycle status (stale absolute listing paths inside the
+  workspace/profile root repaired to canonical relative paths; outside/
+  escaping/alias/symlink paths and malformed views skipped/dropped; fields/
+  layout/tabs/panes/focus/ring/domain refs repaired with fallback view/tab),
+  while whole-file corrupt/structural failures still exit `2` with
+  `trich-slice: restore: ...`. `--no-restore` starts fresh without loading or
+  touching the restore file (the launcher prints a recovery hint on fatal
+  restore exit). The command-role `restore-save` op atomically
+  writes the file (`0600`) with canonical relative paths and editable buffers (including modified text),
+  layout/rects/focus/history/scroll, external Code/subagent refs + reconstructible
+  prompt/permission/question state, and context/workspace/worktree refs
+  (identifiers only; no tokens/opencode bearer tokens/URLs/parts). Restored
+  first frames serve editor/layout immediately; Code views start
+  `reattach:"pending"` and reattach asynchronously (fixture replay after
+  `--opencode-reattach-delay`, or HTTP/SSE live events) with update events/`seq`;
+  missing/unreachable sessions become structured `reattach:"error"` attention
+  without blocking the editor or other contexts.
+- Built-in `top`/processes surface (todo 059, contract
+  [`PROCESSES.md`](PROCESSES.md)): `--proc-root PATH` selects a read-only procfs
+  fixture root (default `/proc`), `--proc-tick-ms N` the sampling interval
+  (default 1000, 1..60000), `--proc-manual-tick` enables deterministic manual
+  `processes action:"tick"` stepping for tests, and `--processes-access
+  host|socket|off` selects per-connection visibility (host stdio plus
+  `host_token` for sockets by default). The context service owns one background
+  sampler per processes view; `top` opens/focuses the singleton surface and
+  `processes` drives sort/filter/cursor/scroll/refresh/tick/close (see
+  `PROTOCOL.md` and `processes-check.mjs`). `/proc/<pid>/environ` and `cmdline`
+  are never read; no secrets appear in logs, state/frame, restore or trace.
+  The `trich` launcher forwards `--proc-root`/`--proc-tick-ms` only when
+  explicitly supplied (when starting a new service, matching reuse checks);
+  `--proc-manual-tick`/`--processes-access` remain direct service/test flags.
+  In socket `host` access mode the launcher passes `RUNTIME/host-token`
+  (0600, redacted from logs/argv rendering) only to the window host; the
+  host sends it as `host_token` with the `processes` hello capability, and no
+  agent/container client receives it or the process table by default.
+  Trich attribution overlay (todo 062, contract §1.5): `--attrib-root PATH`
+  selects a read-only metadata root (runtime dir or owner-only parent; socket
+  services default to the parent of their runtime dir, never `/`). The
+  attribution reader opens only whitelisted owner-only non-symlink metadata
+  (`service.pid`, path-only `service.argv` context id, `profile-config.json`
+  profile name, optional `host.pid`, opencode `server.json` safe container/
+  buffer/workspace ids) plus optional per-PID `/proc/<pid>/cgroup` for
+  containers/agents; tokens, host tokens, passwords/auth files, logs, restore,
+  env/cmdline and arbitrary files are never opened. Rows gain an additive
+  `trich:{kind,profile?,context?,container?,session?}` object (unknown ->
+  `other`) and four appended sortable/filterable columns (`profile`, `context`,
+  `kind`, `ref`); `summary.attribution` reports per-kind and per-profile counts
+  plus safe metadata counts. Host `top` renders the columns/summary and exposes
+  `top sort kind|profile|context|ref`; missing/unsafe/symlink metadata is
+  skipped without errors/leaks and the 058 role/visibility redaction boundary
+  is unchanged. Real-host smoke: point `--attrib-root` at the checkout
+  `out` profile runtime parent (or run with a socket runtime in
+  that parent); fixture coverage lives in `processes-check.mjs` and
+  `attribution_test.go`.
+  Restore/reattach (todo 061): a monitor trich is an ordinary profile/context
+  with its own runtime and `top` open; closing/reopening its window reattaches
+  to the same live sampler, and restarting other trichs never touches its
+  pid/socket/tokens/revisions. `restore-save` persists only the top view
+  layout/tab and config (`sort`, `filter`, `cursor`, optional `selected_id`,
+  pane `scroll`), never rows/summary/PIDs/comm/cmdlines/environment/tokens;
+  restore reopens the top tab with saved scroll/cursor clamped and resamples
+  immediately (live sampler starts on load; manual mode samples synchronously),
+  while unreadable `/proc` yields structured `error` (no prior sample) or
+  `stale` (retains last rows/error code). `trich --open top` is the small
+  launcher convenience that opens/focuses the top tab over the existing service
+  socket before the host attaches (launcher-only, validated), and
+  `./bin/trich-processes-durability-check.sh` exercises the
+  editor-restart/monitor-survival/window-reattach/restore-restart workflow.
+  Stopping/restarting the monitor trich itself ends top in that trich (same as
+  killing terminal top); surviving *other* trichs is the requirement.
+  Row detail overlay + owner-approved safe actions (todo 063, `PROCESSES.md`
+  §1.6/§2.2, `process_actions_test.go`): granted `processes` payloads add a
+  bounded `detail` object for the selected row (pid/ppid/state/threads/CPU/RSS/
+  %MEM/starttime/age/children<=32/trich attribution; derived from current sample
+  rows only, cmdline/environ/fds never read, never persisted, redacted
+  placeholders omit it). A separate host-window-only `process-actions`
+  capability is advertised/requested in `hello` and granted only for edit/
+  command host-window connections (stdio or socket + `host_token`); the
+  `processes` view capability and `--processes-access=socket` never grant
+  actions and read-only/agent/container roles are denied. Approved safe actions
+  only: host-local copy PID/detail text; `processes action:"focus-session"`
+  (existing own-instance Code session/view mapped by safe attribution session
+  ref, normal seq/base_seq snapshot); `processes action:"open-log"` (bounded
+  read-only own `service.log`/`host.log` view metadata; host renders ephemeral
+  bounded/redacted in-memory overlay, no log contents persisted/logged).
+  Revalidates selected `pid+starttime`, denies other-instance rows
+  (`action_out_of_scope`) and stale/vanished/reused rows (`stale_row`) with
+  `no_mutation:true`. Destructive/deferred requests (`stop`/`restart`/`signal`/
+  `kill`/`renice`/`attach`/etc.) return structured `unsupported`
+  (`policy:"deferred"`, `no_mutation:true`); no process-control/signal code path
+  exists. Audit logs carry only action/result/source/actor/target kind/profile/
+  context/decision/reason (no PID/comm/cmdline/env/paths/log contents/tokens).
+
+## Warm start (M3-T4)
+
+**Cold baseline measured first** (`warm-check.mjs`, 8-CPU container headless,
+5 runs, final run): socket cold spawn→socket connect = 3.4–4.6 ms median,
+of which spawn→Go `main` (exec + runtime/package init) = 2.9–3.4 ms, `main`→
+socket listener = 0.5–0.9 ms, socket→ready = ~0.1 ms, socket→hello +
+hello→first `view` = ~1.2–1.5 ms; total cold spawn→hello+first view =
+5.4–6.4 ms median. Stdio cold spawn→first view baseline was ~3.2 ms median
+(Go 1.27.5, same container). The dominant cold cost is spawning/initializing
+the Go runtime; shared immutable cache/preload has nothing material to preload
+for this stdlib-only headless service (no font/glyph tables or parsed logic),
+so the minimal effective mechanism is a **bounded version-keyed pool of
+pre-spawned idle Go standby processes** (D8 explicitly allows this for Go's
+inability to fork safely).
+
+**Version key.** Wrapper/Makefile hash toolchain + `go.mod` + all non-test
+sources recursively into `-ldflags "-X trich.BuildKey=v1-<24hex>"`;
+`--version` exposes it. A dev / raw `go build ./cmd/trich-service` has
+`build_key=dev`: `--service pool` refuses (exit 2) and
+`warm-launch.mjs` bypasses warm standsbys (`dev_build_bypass`) and cold-starts.
+
+**Pool and standby isolation (D5/D6/D8/D17).**
+`trich-service --service pool [--pool-dir DIR] [--pool-size N]` runs one
+bounded pool per user pool dir (`default /tmp/opencode/trich-warm-<uid>`,
+0700; control socket `pool.sock` 0600, `pool.lock`, `pool.json`; default size
+2, max 8). Each standby is a one-shot process in its own session, minimal
+environment (`PATH`, `HOME`, `TMPDIR`, `LANG`, `LC_ALL` only — no display,
+token, opencode, or workspace variables), started with only
+`--standby --expect-build-key <key>`: before activation it has no context id,
+workspace, buffers, runtime dir, socket, token, secrets, display connection, or
+containers. A standby is never reused: on activation the pool hands one off to
+a fresh isolated `--service socket` context with the requested new
+context-id/workspace/runtime-dir/socket and a freshly generated token
+(`0600`, or explicit `--token-file` path; token values are never sent through
+the pool), initializes a fresh core/state/seq, and stops tracking it. The
+activated context is its own process/session and survives pool shutdown
+(`SIGTERM`/normal pool exit kills only idle standbys); it is stopped by its own
+`quit`/`SIGTERM` lifecycle. No shared mutable context/buffers/secrets/display/
+containers and no shared editor daemon: the pool owns only idle standby
+processes. Tokens/secrets never appear in pool logs, pool status/metadata,
+contracts, state/frame/view, or restore files. The activate request carries
+only paths/config, never token values; `--token-env` and
+`--opencode-token-env` are rejected for warm activation (`unsupported_option`)
+and fall back cold.
+
+**Version mismatch / stale cleanup / fallback.** Pool status and activation
+check `build_key`; a mismatched client is rejected (`version_mismatch`),
+sends a best-effort `shutdown` to the stale pool (which kills only idle
+standbys and exits cleanly), and cold-starts. A new-version pool starting on a
+dir with a live stale-version pool requests that pool's shutdown, waits for its
+socket to go away, then takes over; stale dead pool sockets are safely replaced
+and a non-socket path is never removed. Standby handshakes verify the child's
+build key and kill mismatched children. Pool crash (`SIGKILL`) causes idle
+standbys to exit on stdin EOF (no live leaked standbys), and the next launch
+sees `pool_unavailable`/stale socket and cold-starts; `no_standby` (empty pool),
+standby setup failure (e.g. malformed restore: structured error, standby
+reaped, pool refills), missing pool, and mismatched dev builds all fall back to
+the unchanged cold path. Each standalone socket service writes `<runtime-dir>/
+service.pid` (`0600`); a stale regular pid file is safely overwritten, a
+non-regular path is refused, and clean exit/SIGTERM/quit removes socket, token,
+pid file, and temp runtime dir only when still the same inode.
+
+**CLI helper / activation protocol.** `node logic-go/warm-launch.mjs
+--runtime-dir DIR --work DIR --context-id ID --role command [--pool-dir DIR]
+[--bin PATH]` (or `--no-warm`) prints one JSON summary line for warm or cold
+fallback; the pool control socket protocol is documented in
+[`PROTOCOL.md`](PROTOCOL.md#warm-standby-pool-m3-t4). A real host/client
+should keep a pool control connection or speak that protocol directly; the
+Node helper is also the scriptable CLI/demo.
+
+**Metric definition (D9/D12) and measured numbers.** All three are measured
+separately with 5 runs each (`node logic-go/warm-check.mjs
+logic-go/.build/trich-service`), fresh state per run:
+- **cold**: just before spawning a fresh `--service socket` process → Unix
+  socket connect (listening) + `hello` + first structured `view` response.
+  Includes client connect/hello/view RTT. Breakdown separately via optional
+  `TRICH_STAGE_FILE` stage marks (`main`, `work`, `runtime_dir`, `token`,
+  `socket`, `ready`, `hello`, `view`).
+- **warm**: just before sending `activate` on a pre-connected pool control
+  connection (idle standby already pre-spawned; caller/preconnect excluded) →
+  pool handoff + fresh runtime dir/token/socket/context state + context socket
+  connect + `hello` + first `view` response. Includes all pool/standby IPC and
+  context setup, excludes caller process startup and context teardown.
+- **restore**: just before spawning a fresh `--service socket --restore-file`
+  process → socket connect + `hello` + first restored `view` response (restored
+  editor buffer/layout/frame; async Code/agent reattach measured separately in
+  `restore-check.mjs`).
+
+Measured runs in this headless container (8 CPUs, 2026-12-19; host contention
+moves absolute numbers, so ranges across runs are shown): one representative
+5-run series gave cold median **5.37 ms** / max **6.15 ms** (spawn→socket
+3.80 ms median; spawn→main 2.92 ms; main→socket 0.48 ms; socket→hello
+0.62 ms; hello→view 0.41 ms), warm median **2.29 ms** / max **2.44 ms**
+(activate 1.09 ms, post-activate connect+hello+view 1.19 ms), restore first
+frame median **4.98 ms** / max **5.95 ms**; an unloaded series gave cold
+4.96/5.08 ms, warm 2.30/2.81 ms, restore 4.99/5.17 ms; a later full `test.sh`
+run on a busier host gave cold 12.00/13.18 ms (spawn→main 6.77 ms),
+warm 6.03/6.68 ms, restore 13.27/14.03 ms. Across all observed runs warm was
+well inside **≤15 ms median / ≤25 ms max**; cold path and restore are
+preserved/reported separately. Under 3 synthetic nice-10 CPU/memory jobs,
+2 warm activations measured ~8.5–8.7 ms median/max (inside ≤25 ms max). Pool with
+`--pool-size 2` idle aggregate RSS (pool + 2 standbys) ~22 MiB, idle CPU 0%
+over a 200 ms sample; cleanup tests show no live leaked standby/context
+processes (pool+standby processes are ~7–8 MiB RSS each; pool size is bounded
+0..8). `warm-check.mjs` asserts the warm/restore budgets, memory/idle/load
+bounds, isolation, fallback, and leak cleanup in `test.sh` stage 14.
+
+**Limitations (M3-T4).** Warm activation targets the per-context socket
+service; stdio remains the cold path (first view ~3.2 ms baseline, unchanged).
+`--token-env`/`--opencode-token-env` warm activations are unsupported and cold
+fall back so secrets never enter pool state. Standby pool is single-user local
+(`0700` dir / `0600` socket, no extra pool auth beyond filesystem permissions);
+one pool per pool dir; default 2/max 8 standbys; each standby is one-shot.
+Activated contexts intentionally survive pool shutdown (D17); a pool killed
+with `SIGKILL` cannot reap reparented standbys/contexts that later exit if PID
+1 does not reap (they are not live processes; normal SIGTERM/quit cleanup and
+standby EOF exit are verified). Pool does not own or proxy context traffic or
+state (controls only idle standby processes); real window/container wiring of
+the pool control protocol is M4 host/deployment work. Tokens remain per-context
+files/`--token-file` paths only; no token ever traverses the pool.
+
+## Tests
+
+```sh
+logic-go/test.sh
+# optional per-stage timing JSON:
+logic-go/test.sh --json /tmp/opencode/logic-go-timing.json
+# or env TRICH_LOGIC_TEST_JSON=/path.json, or:
+make -C logic-go test
+```
+
+`test.sh` keeps all 60 stages (including todo 059/062 `processes-check.mjs` attribution/security checks and later provider checks) and assertion coverage identical and prints a
+timing summary on stderr (total wall ms, stage count, slowest 5 stages) and,
+with `--json PATH` (or `TRICH_LOGIC_TEST_JSON`), writes path-free
+`trich-logic-go-test/v1` timing JSON:
+`total_wall_ms`, `counts {total,pass,fail,unrun}`,
+`stages [{id,name,status,wall_ms}]`, and `slowest`. Timing is observational
+only (no wall-clock assertions). A full run acquires
+`bin/with-heavy-lock` once at entry; nested invocations inherit
+`TRICH_HEAVY_LOCK_HELD=1` and skip re-locking.
+
+`--jobs N` (or env `TRICH_LOGIC_TEST_JOBS`, default 1, constrained to 1..3 for
+the shared host-load budget) runs independent Node/Go checks concurrently;
+default jobs=1 preserves the exact serial stage order. In parallel mode stages
+1-3 (wrapper build, Go unit tests, C baseline) stay serial prerequisites;
+stages 10 and 19 (global `trich-slice-*` temp-workspace scans) are barriers
+after the parallel batch so concurrent stage temp dirs cannot race them;
+stages 13 (first-frame timing medians), 14 (warm pool/host-load timing), 37
+(windowed timing bounds), 38 (Dir latency p50/max bounds) and 53 (service
+responsiveness/soak) stay serial for deterministic timing assertions. Every
+other stage owns per-stage temp dirs/fixtures/sockets and runs under the
+bounded scheduler with clear per-stage log/failure attribution. Per-stage
+timing rows remain complete (54 rows on PASS), and `unrun` reports skipped
+stages on failure. Test scripts were also hardened against event-loop idle
+timers/cleanup races (`raceTimeout` clears shutdown deadlines) and the 1MiB
+long-line fixture builds its text linearly; no assertion or fixture bytes
+changed. Deep persistent/in-process architecture conversion remains phase-3
+cards 089-091.
+
+`test.sh` runs Go unit tests (`service_test.go`, `socket_test.go`), compiles the C baseline from
+`slice/*.c` into its temp directory (no writes under `slice/`),
+and compares:
+
+- `open-edit-save.scn`, `host-wayland/search-forward.scn`,
+  `examples/events-all.scn`, `examples/newline-indent.scn`, and
+  `examples/dabbrev-complete.scn`: exit code/stdout/stderr, canonical
+  `.state`/`.frame`/`.trace`, saved workspace files, and
+  `trich-contract.mjs check` on all emitted files.
+- Malformed scenario failure parity (`malformed/bad.scn`,
+  `malformed/bad-syntax.state`).
+- Legacy v0 protocol sessions and a raw 35-response JSONL transcript
+  (including invalid JSON/op/event proof lines) byte-identical to the C
+  baseline.
+- v1 context-service checks (`protocol-v1-check.mjs`): hello/version
+  negotiation, id echo, seq monotonicity, `base_seq` conflict no-op (no
+  workspace write), subscribe `since_seq`/coalescing/events, audit isolation,
+  deterministic fresh clients, legacy v0 compatibility, and canonical v1
+  `.state`/`.frame` byte-identical to C baseline direct scenarios plus
+  contract checks.
+- M3-T3 socket checks (`socket-check.mjs`): runtime/socket/token modes,
+  missing/wrong token errors + closed connection, role matrix and
+  `capability_denied` no-op, path-access attempts/OS errors, multi-client broadcast/conflict,
+  paused slow subscriber coalescing while 120 edits complete, disconnect
+  survival/reconnect, role ceiling, lifecycle quit/SIGTERM cleanup, stale
+  socket/non-socket safety, token leak check, and service start/hello timing.
+- Agent CLI socket demo (`../agent-cli/socket-demo.mjs`): headless agent CLI
+  edit/search/save over the socket with contract check, wrong token/role
+  denial, separate window connection conflict/re-read/retry, stale-save
+  no-write, and command lifecycle status/quit cleanup.
+- M3-T6 unified checks (`unified-check.mjs`): fixture Code/subagent/permission/
+  question surfaces, layout/focus/tab/split/history/scroll, Code->file jump/
+  edit/search/save/return, external/listing read-only rejection, Dir listing
+  navigation/filter/sort/open and external-change refresh, Code semantic ops
+  through the adapter, role denials, multi-client `seq`/event consistency,
+  detach survival, token leak checks, and canonical contract validation.
+- M3-T4 warm checks (`warm-check.mjs`): warm activation from a standby with
+  fresh token/socket/runtime/context, two-context isolation (workspace/view/
+  token/seq/cross-auth), version-key mismatch bypass + old standby cleanup +
+  cold fallback, dev-build pool refusal/bypass, new pool takeover of stale
+  pool, stale socket/non-socket safety, empty/missing/crash/token-env/
+  standby-failure cold fallbacks, cleanup/no leaked live processes, activated
+  context survival across pool SIGTERM, tokens absent from pool logs/state/
+  frame/view/restore, memory/idle-CPU/3-job host-load checks, and 5-run
+  cold/warm/restore medians + cold stage breakdown.
+- M3-T5 restore/reattach checks (`restore-check.mjs`): schema/validation/
+  malformed rejection/no-token checks, modified/unsaved buffer/point/mark/
+  scroll/layout/focus/history restore, first-frame-before-reattach, live
+  Code/subagent reattach events/`seq`, early steering + file edit/search/save,
+  missing/unreachable container error attention, mock HTTP/SSE reattach,
+  multi-client socket roles/auth, 4-context isolation/context-id/schema-version
+  gates, canonical contract validation, and restore/reattach timing medians.
+- Go unit tests `split_parity_test.go`: duplicate-view scroll/focus/tab/
+  history/pane-close/surface-publication targeting and restore round-trip.
+- Go unit tests `add_tab_test.go`/`area_tabs_test.go`: area tab
+  add/select/next/prev/close, cloned independent tab layouts, split in active
+  tab, pane max, 0-tab/empty errors, stale `base_seq` and read-only no-mutation,
+  new area-tab restore round-trip, and deterministic migration of legacy v1
+  single-pane/split per-pane-tab layouts.
+- `duplicate-view-check.mjs` focused duplicate-view matrix over split panes:
+  focus, tab select/next/prev/close, per-pane history, view-scroll, pane
+  close/max collapse/focus with no view/buffer loss, attention focus, and
+  restore round-trip preserving duplicated layout/tabs/focus/history/scroll.
+- `code-ux-check.mjs` duplicate-view attention/close targeting across split
+  panes and after pane collapse.
+- Go unit test `TestSlowSubscriberNonBlocking`: injectable blocking transport
+  + queue bound `2` proves mutation responses continue while a subscriber
+  pump is blocked, pending stays bounded/coalesces latest, and the latest
+  snapshot is delivered after release.
+- Oracle flows (`open-edit-save`, `search-forward`, `open-file-prompt`) against
+  recorded fixture fields, keeping canonical relative-path fixtures unchanged
+  (the Electron `../work/prompt.txt` fixture maps to `prompt.txt`).
+- Temporary workspaces are removed after scenario/protocol runs.
+
+## Coverage and limitations
+
+All documented slice events/keys/commands are implemented with C parity:
+`open`, `key`, `type`, `save` (optional path), `resize`, `inject`
+(shell/LSP recorded as effect only), `command` (`save`, `open`, movement
+commands, `set-point`, `undo`, `redo`, `insert`, `newline`, `insert-tab`,
+`delete-backward`, `delete-char`, `new line`, `new line and indent`,
+`insert /`, `self insert and indent`, `delete next word`, `delete previous word`,
+`capitalize word`, `lowercase word`, `uppercase word`, `transpose words`,
+`transpose chars`, `count region`, `top level start`, `top level end`,
+`search`, `prompt-open`, `set-mark`, `echo`, `quit`), `C-x` prefix (`C-s`,
+`C-f`, `u`, `C-r`/`r`, `C-t`, `C-c`), control/meta keys (`A-d`, `A-Delete`,
+`A-Backspace`, `A-c`, `A-l`, `A-u`, `A-t`, `A-=`, `C-A-a`, `C-A-e`, `C-j`,
+`A-j`), Home/End, Backspace/Delete/Enter/Tab, `C-s` incremental search,
+`C-g`/Escape cancel,
+`C-/`/`C-z` undo, `M-/` redo, `A-/` local dabbrev completion (`complete`),
+printable literal insertion, and `set-mark`. Completion searches visible
+lines around point (approximated from core rows), remaining current buffer,
+then other open buffers in stable order; bounded by 16 MiB edit/4 MiB scan
+caps, skips ctags, cycles unique suffixes, echoes `word empty`/`That's all`,
+clears stale echo on a successful completion, and keeps runtime-only state
+(not serialized/restored).
+
+M3-T6 scope/limitations: one generic surface model (editable documents,
+external-stream Code/agent views, listing/Dir) shares one context, layout,
+focus, protocol and role matrix; canonical `.state`/`.frame`/`.trace` remain
+editable-core contracts and keep their exact bytes, while external/listing
+mutations change `seq`/`view`. The deterministic headless adapter is the
+fake-opencode fixture (`fixtures/opencode-session.events.jsonl`, plus the
+combined M4 fixture in `m4/fixtures/`); the stdlib HTTP/SSE v2
+adapter is validated against a real local opencode server process and mock
+server (M4-T1; real Docker container gap remains).
+Dir uses explicit `dir refresh` as the invalidation path (no live fs watcher);
+rows are flat text/cells/actions, not a full file-manager UI; only one Dir
+listing per normalized relative path, no rename/copy/delete ops yet. External
+views reject text edits/undo/save with `read_only_view`; shell/LSP/clipboard
+remain default-denied for all roles. D19 oracle split: Electron Bred is the
+strict oracle only for text editing behavior/keymaps/commands/modes/contracts;
+opencode API/DB/events (with `ext/code` and `test/code-events.mjs`/
+`test/fake-oc.mjs` references) are truth for Code UX; the filesystem is truth
+for Dir (Electron Dir UX is a reference, not bug-for-bug parity).
+
+M3-T5 scope/limitations: restore is explicit via `restore-save` (no implicit
+save on every mutation or on quit; a dirty stopped service returns to the last
+saved restore file). The file covers editable buffers (unmodified reload from
+workspace filesystem; modified text persisted, point/mark clamped; pane
+scroll/layout/focus/history), listing path state refreshed from disk, and
+external Code/subagent identity/placement/title/status + reconstructible
+prompt/permission/question UI state (streamed parts/tool output are not
+persisted and repopulate on reattach). Undo/redo stacks, active minibuffer
+prompt/search, live fs watcher, and real opencode container orchestration are
+out of scope/unchanged. Fixture reattach deterministically simulates
+surviving sessions; HTTP/SSE reattach is tested against a mock server and a
+real local opencode v2.4.4 server process (M4-T1; real Docker container gap
+remains). Mixed binary versions are limited to
+the same Go binary in this repo; restore schema future versions are rejected
+(`version:2` gate tested). Evidence (`restore-check.mjs`, 8-CPU container
+headless, 5 runs, 2026-12-19 final run): restore first usable frame median
+**15 ms** (max 17; includes service spawn+socket+hello+first view), view RTT
+median 3 ms, Code main/subagent attach/full reattach median **239 ms** (with a
+200 ms deliberate fixture reattach delay), usable agent context median
+**245 ms** (attached + successful steer), open/edit/search/save file from
+restored context median **7 ms**. An earlier unloaded run measured 6/214/216/3
+ms; both are well inside the ≤100 ms first-frame and ≤2 s full-reattach
+budgets. Cold M1 unchanged; warm M3-T4 is implemented and measured separately
+(see [Warm start](#warm-start-m3-t4), kept separate per D9/D12); host headless
+restore attach `stage service_attach` ~2 ms / `ready` ~8 ms in the same run
+(service restore owns state).
+
+M3-T3 scope/limitations: one context per service process (no shared daemon);
+container runtime-dir bind-mount wiring is deployment work outside this task;
+tokens are per-instance shared secrets (roles are negotiated per connection up
+to the service ceiling, not separate per-role tokens); no TLS/peer credentials
+(Unix socket file modes `0700` dir/`0600` socket plus token are the boundary);
+no event log (`subscribe` returns latest complete snapshot at current seq,
+coalescing/dropping older updates); top-level `resize`, `set-point`, `scroll`,
+`attach`, `detach`, `propose` remain reserved/`not_implemented` (hosts attach
+by connect+hello+view+subscribe, detach by disconnect, and send resize/set-point/
+key/text/quit via `apply` events with `source:"window"`); shell/LSP/clipboard
+are default-denied (no capability); `apply` core `command` events are
+edit-level editor actions, while context lifecycle `lifecycle`/`quit` require
+`command`; audit metadata is sanitized untrusted metadata, never authorization;
+on stdio if the peer stops reading stdout the shared pipe backpressures output,
+while socket connections are isolated with bounded response/event queues and
+slow-client disconnect/coalescing. Warm standby/template is M3-T4 (see
+[Warm start](#warm-start-m3-t4)) and session restore is M3-T5 (see
+[`PROTOCOL.md`](PROTOCOL.md#session-restore-and-async-codeagent-reattach-m3-t5)).
+
+The editable text core inherits the C slice's canonical contract limitations
+(one canonical buffer view in `.state`/`.frame`, single-file text buffers,
+byte-offset positions with UTF-8 codepoint movement, case-sensitive forward
+search, no selections/kill-ring/wide-character display widths, injected
+shell/LSP payloads recorded as effects only, minimal frame grid; deliberate C
+quirks preserved for byte parity). M3-T6's multi-surface/multi-pane model lives
+in the v1 `view`/layout/domain payload and semantic ops; canonical v0 contracts
+remain the single-file editable oracle by design (D19). Native Go service
+buffer storage is dynamic with no 32-buffer cap (open/open-file/Dir/script,
+close/bury/switch, canonical state listing, restore up to `restoreMaxBuffers`
+4096 / `restoreMaxViews` 512; save-all arrays capped at 1024 with explicit
+`save_all.truncated:true`); the legacy C slice keeps its fixed 32-buffer
+baseline and <=32 canonical fixtures stay byte-identical. Restore still has
+the documented `restoreMaxBytes` (16 MiB) payload cap and atomic `0600`
+validation; host buffer-list display remains windowed/bounded separately.
+
+Session discovery scope/attach/diagnostics note: `--opencode-import-limit N`
+(default 100; 0 disables automatic discovery/import) bounds fresh HTTP session
+imports in deterministic main-first/time order across direct and manifest
+adapters while explicit restored sessions and `code-session` action `"attach"`
+remain unconditional. `attach` fetches metadata/history/permissions/forms/
+questions, creates or focuses one Code view idempotently (fixture known
+events/`extraSessions` included), and honors selector/role/base_seq checks with
+no mutation on structured errors. `lifecycle status` exposes per-adapter
+sanitized diagnostics (`state`, `last_error`, discovery/import counts and
+`import_limit`, SSE state/reconnects) with tokens/auth headers/URL userinfo/raw
+secrets redacted; covered by `opencode-session-scope-check.mjs`.
+
+Code agent/model selection note (M8-T23): the additive `code-config` op lists
+adapter agents/models (`list` with `kind` `all`/`agents`/`models`), returns
+per-session selection `status`, and switches the focused/explicit session via
+`agent`/`model` actions; `code-session create` accepts optional
+`model`/`provider`/`variant` validated before create and applied after create,
+while default `agent:"build"` stays unchanged. External/domain views and
+restore files carry additive `model`/`provider`/`variant` fields (omitted when
+absent), updated from create/attach/session info/history and
+`session.agent.selected`/`session.model.selected` events; HTTP uses
+`GET /api/agent`, `GET /api/model`, `POST /api/session/<id>/agent|model` with
+existing auth/redaction/path-attempt/bounds and model-catalog 503 mapped to
+`model_unavailable`. Covered by `opencode-code-config-check.mjs` and
+`code_config_test.go`.
+
+### Per-buffer Code containers and mount selection (todo 048)
+
+Normal Code creates use a Trich-style per-buffer opencode container by default
+when a container supervisor helper is available and no static adapter/selector
+is explicitly configured; the older static `--opencode-url` / fixture /
+manifest adapters remain the explicit manual/test fallback and keep precedence.
+
+- **Supervisor resolution** (`container_supervisor.go`): an explicit
+  `--opencode-supervisor PATH` wins, then `TRICH_OPENCODE_SUPERVISOR`, then
+  default discovery from the service executable: `../bin/trich-opencode` and
+  the repo-layout `../../bin/trich-opencode` sibling (so
+  `logic-go/.build/trich-service` finds `bin/trich-opencode`),
+  finally `trich-opencode` on `PATH`. Candidates are validated with `lstat`:
+  symlinks, non-regular files, and non-executable files are refused. A broken
+  or missing default helper sets `configured=true` (supervisor unavailable), so
+  `code-session create` returns structured `supervisor_unavailable` with no
+  view/state mutation instead of silently falling back to a static/no-adapter
+  path or no-mutation-free behavior. Supervisor invocations use bounded
+  request/response sizes and redact URLs, absolute paths, passwords, tokens,
+  auth headers, and Basic/Bearer credentials from surfaced errors; the
+  supervisor request schema is `trich-opencode-buffer-request/v1` with
+  `ensure`/`resume`/`stop`/`status`/`logs`/`candidates` actions. `--opencode-runtime-kind
+  auto|docker|podman`, `--opencode-image NAME` (default `opencode-bred`),
+  `--opencode-mounts-extra FILE`, and `--opencode-container-timeout-ms N`
+  (default 120000) configure helper args; runtime dir comes from
+  `TRICH_OPENCODE_RUNTIME` or the repo `out/session` default.
+  `--opencode-mounts-fixture FILE` supplies deterministic `code-mounts`
+  candidates for tests without Docker or a real helper.
+- **`code-mounts` read-only op** (`container_manager.go`): returns
+  `{ok, work, candidates:[{path,label,ro,value}], defaults:[paths]}` plus
+  additive `create_mode` (`container`|`static`|`unavailable`) and `container`
+  boolean so hosts know whether a create will use the per-buffer container
+  path. `value` and `ro` come from `trich-mounts`/`trich-opencode` metadata
+  (missing `value` defaults to 1); the default selection is candidates with
+  `value != 0` excluding the workspace. The op is bounded, read-only, and
+  performs no state mutation; logs stay bounded and do not include candidate
+  paths or secrets.
+- **`code-session create` container selection**: with explicit
+  `container:true` (or with no adapter selector, no static adapter, and an
+  available supervisor), the service creates a dynamic per-buffer adapter
+  `buf-<id>` and calls supervisor `ensure` with `work`, `--selected <JSON
+  paths>`, `--extra-json` when configured, and unique `buffer_id` /
+  `workspace_id` / `context_id`. Explicit `container:true` is refused with
+  `supervisor_unavailable` when no supervisor is available (no mutation).
+  `mounts` omitted/null selects Trich defaults (above); explicit `mounts: []`
+  selects none; an explicit subset (paths or `{path}` objects) must match the
+  current server candidate list exactly and keeps server `ro` metadata (forged
+  request `ro` values are ignored). Mount refs (`l:<label>` or
+  `h:<sha256-prefix>`) are stored for restore/resume; resume resolves refs
+  against fresh candidates and reports missing/ambiguous/foreign references as
+  structured errors/attention rather than silently changing mounts. Fresh
+  container ensures pass `importLimit=0` to avoid discovery racing duplicate
+  views. `model` selection is rejected for container creates
+  (`model selection is not supported for container create`); D18 quit leaves
+  containers stopped/cleaned by the supervisor lifecycle as covered by
+  `per-buffer-container-check.mjs`.
+- **Docs/tests**: `container_mount_test.go` and
+  `per-buffer-container-check.mjs` cover default `../../bin` discovery,
+  explicit/env precedence, symlink/invalid refusal, `value` 0/1 defaults,
+  omitted-vs-empty-vs-subset mounts, forged-ro rejection, restore/resume refs,
+  and secret/URL/path non-leak. Real Docker/provider end-to-end validation
+  remains M5-T5 owner/host blocked; deterministic checks use a fake supervisor
+  and mock opencode HTTP/SSE server.
+
+## Test runtime phase-2 results (todo 088 / 093)
+
+Phase-2 runtime results (todo 088; full evidence, commands and load context in
+`bench/LATENCY.md`, "Todo 088 phase-2 test-runtime evidence"):
+all 54 stages PASS, fail=0, unrun=0 with complete numeric-order timing rows.
+088 measurements: serial warm 76.4 s (cold 107.3 s) → jobs=3 46.1 s; review on
+`31be3e45a`: jobs=3 59.7 s (slowest Go unit tests 16.2 s, service
+responsiveness 11.5 s, Dir latency 7.8 s, agent-cli socket 5.4 s, large-file
+5.0 s). Clean-tree re-verification on `391eee083`: serial 144.2 s (CPU 108% of
+one core) → jobs=3 76.8 s (CPU 123%). Stages 1–3 remain serial prerequisites;
+10/19 are global-scan barriers; 13/14/37/38/53 stay serial for deterministic
+timing/soak assertions; the remaining 44 run in the bounded batch with private
+temp dirs/sockets. Timing JSON remains `trich-logic-go-test/v1`; no wall-clock
+gates added.
+
+## Test harness, tiers, concurrency and coverage (todo 090)
+
+`test.sh` defaults to bounded `--jobs 6` (range 1..8; `--jobs 1` preserves the
+full serial order), supports `--fast` (27-stage documented worker subset),
+`--only LIST` (stage numbers/ranges), `--list` (lock-free stage/tier manifest)
+and `--json PATH`. Real runs still acquire the outer `with-heavy-lock`;
+help/list/argument validation do not. Timing JSON keeps
+`trich-logic-go-test/v1` and all 60 full-run rows, adding `mode`, `jobs`,
+`selected_count`; full `--fast`/`--only` runs report `unrun` as selected-total
+minus rows.
+
+Stage 2 caches `.build/logic-go.test`, runs root tests in up to `min(jobs+2,
+8)` shards with failure names/logs surfaced (plus `./cmd/... ./internal/...`
+concurrently), and never runs one aggregate hidden `go test`. 156 independent
+tests are marked `t.Parallel()` where safe; `# serial:14` warm-check runs after
+the pool so its 25 ms host-load bound is deterministic. Stage 3's C baseline
+is shared via `TRICH_C_BIN`; large Dir fixtures use hardlinks and independent
+soaks/large-file cases overlap without changing assertions.
+
+M7-T4 query-replace is now an in-process Go suite (`query_replace_test.go`),
+and the regular save audit runs the existing in-process Go
+save/saveas/saveall/restore groups; all other stages retain their
+process/socket/stdio/CLI/HTTP/C-parity/timing assertions. The complete
+60-stage coverage matrix, conversion notes, parallel-load robustness notes and
+measured timings live in [`TEST-COVERAGE.md`](TEST-COVERAGE.md). Measured in
+this worktree under the heavy lock: full `--jobs 6` **19.7 s** (54/54; from
+162.8 s serial), fast **7.4 s** (26/26), `--jobs 8` 20.7 s; rebased full gate
+24.3 s; residual bottlenecks are stages 53/38/36/2/11. Further Node-check
+conversions remain for follow-up.
+
+### Unified fast/full test gate (todo 091)
+
+The test-harness contract above is consumed by
+`bench/test-gate.mjs` (`--fast` runs `test.sh --fast --jobs 4`;
+`--full` runs all 60 stages with `--jobs 5` concurrently with host-wayland and
+m5/check). `test.sh --list` feeds coverage parity (`bench/test-coverage.mjs` /
+`bench/test-tiers.json` / `bench/TEST-TIERS.md`); all 60 stages remain mapped,
+fast is a documented 27-stage subset, and no assertions were removed. Lock
+policy/coverage counts/runbook are in `bench/TEST-TIERS.md` and
+`bench/README.md`.

@@ -1,0 +1,3291 @@
+/* Assist sidebar shell + bounded contextual summary model (todo 026/027).
+ * Host-only right column beside the focused pane; no service/context state,
+ * no subprocesses/git on the redraw path, log-safe structural diagnostics. */
+#include "host_internal.h"
+
+#define HOST_ASSIST_PAGE_SCAN_LINES 4096
+
+/* ---------- small bounded helpers ---------- */
+
+static uint64_t assist_hash_bytes(uint64_t h, const void *data, size_t len) {
+  const unsigned char *p = data;
+  size_t i;
+
+  for (i = 0; i < len; i++) {
+    h ^= (uint64_t)p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+static uint64_t assist_hash_i64(uint64_t h, long long v) {
+  return assist_hash_bytes(h, &v, sizeof(v));
+}
+
+static uint64_t assist_hash_str(uint64_t h, const char *s) {
+  size_t len;
+
+  if (!s)
+    return assist_hash_bytes(h, "\x00", 1);
+  len = strlen(s);
+  h = assist_hash_bytes(h, &len, sizeof(len));
+  return assist_hash_bytes(h, s, len);
+}
+
+static uint64_t assist_hash_text_sample(uint64_t h, const char *text) {
+  size_t len;
+
+  if (!text)
+    return assist_hash_bytes(h, "\x00", 1);
+  len = strlen(text);
+  h = assist_hash_i64(h, (long long)len);
+  if (len <= 8192)
+    return assist_hash_bytes(h, text, len);
+  h = assist_hash_bytes(h, text, 2048);
+  return assist_hash_bytes(h, text + len - 2048, 2048);
+}
+
+static size_t assist_utf8_step(const char *s, size_t len) {
+  unsigned char c;
+  size_t n = 1;
+  size_t i;
+
+  if (!s || len == 0)
+    return 0;
+  c = (unsigned char)s[0];
+  if ((c & 0xE0) == 0xC0)
+    n = 2;
+  else if ((c & 0xF0) == 0xE0)
+    n = 3;
+  else if ((c & 0xF8) == 0xF0)
+    n = 4;
+  if (n > len)
+    return 1;
+  for (i = 1; i < n; i++) {
+    if (((unsigned char)s[i] & 0xC0) != 0x80)
+      return 1;
+  }
+  return n;
+}
+
+static void assist_clean_copy(const char *src, char *dst, size_t cap) {
+  size_t used = 0;
+  const unsigned char *p = (const unsigned char *)(src ? src : "");
+
+  if (!dst || cap == 0)
+    return;
+  while (*p && used + 1 < cap) {
+    unsigned char c = *p++;
+
+    if (c == '\n' || c == '\r' || c == '\t')
+      c = ' ';
+    else if (c < 0x20 || c == 0x7f)
+      c = ' ';
+    dst[used++] = (char)c;
+  }
+  dst[used] = '\0';
+}
+
+/* Clean and fit a line/row to the current sidebar column budget. UTF-8 safe;
+ * truncates with a bounded ellipsis when it would exceed the column width. */
+static void assist_fit_text(const HostAssist *a, const char *src, char *dst,
+                            size_t cap) {
+  char tmp[HOST_ASSIST_LINE_CAP];
+  size_t len;
+  size_t i = 0;
+  size_t out = 0;
+  int maxcols;
+  int width = 0;
+  int limit;
+
+  if (!dst || cap == 0)
+    return;
+  dst[0] = '\0';
+  assist_clean_copy(src, tmp, sizeof(tmp));
+  maxcols = (a && a->sidebar_cols > 0) ? a->sidebar_cols - 1 : 0;
+  if (maxcols <= 0) {
+    snprintf(dst, cap, "%s", tmp);
+    return;
+  }
+  len = strlen(tmp);
+  while (i < len) {
+    size_t step = assist_utf8_step(tmp + i, len - i);
+
+    if (step < 1)
+      step = 1;
+    width += display_width_segment(tmp + i, step, NULL);
+    i += step;
+  }
+  if (width <= maxcols) {
+    snprintf(dst, cap, "%s", tmp);
+    return;
+  }
+  limit = maxcols - 3;
+  if (limit < 1)
+    limit = 1;
+  i = 0;
+  width = 0;
+  while (i < len) {
+    size_t step = assist_utf8_step(tmp + i, len - i);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = display_width_segment(tmp + i, step, NULL);
+    if (width + w > limit)
+      break;
+    if (out + step + 3 >= cap)
+      break;
+    memcpy(dst + out, tmp + i, step);
+    out += step;
+    width += w;
+    i += step;
+  }
+  if (out + 3 < cap) {
+    memcpy(dst + out, "...", 3);
+    out += 3;
+  }
+  dst[out] = '\0';
+}
+
+/* ---------- persistent per-section scroll map ---------- */
+
+static int assist_scroll_lookup(const HostAssist *a, const char *key) {
+  int i;
+
+  if (!a || !key || !key[0])
+    return 0;
+  for (i = 0; i < a->n_scrolls; i++) {
+    if (strcmp(a->scrolls[i].key, key) == 0)
+      return a->scrolls[i].scroll;
+  }
+  return 0;
+}
+
+static void assist_scroll_store(HostAssist *a, const char *key, int scroll) {
+  int i;
+
+  if (!a || !key || !key[0])
+    return;
+  for (i = 0; i < a->n_scrolls; i++) {
+    if (strcmp(a->scrolls[i].key, key) == 0) {
+      a->scrolls[i].scroll = scroll;
+      return;
+    }
+  }
+  if (a->n_scrolls < HOST_ASSIST_MAX_SCROLLS) {
+    snprintf(a->scrolls[a->n_scrolls].key,
+             sizeof(a->scrolls[a->n_scrolls].key), "%s", key);
+    a->scrolls[a->n_scrolls].scroll = scroll;
+    a->n_scrolls++;
+    return;
+  }
+  for (i = 1; i < a->n_scrolls; i++)
+    a->scrolls[i - 1] = a->scrolls[i];
+  snprintf(a->scrolls[a->n_scrolls - 1].key,
+           sizeof(a->scrolls[a->n_scrolls - 1].key), "%s", key);
+  a->scrolls[a->n_scrolls - 1].scroll = scroll;
+}
+
+/* ---------- bounded line model ---------- */
+
+static HostAssistLine *assist_append_line(HostAssist *a, int kind,
+                                          const char *text) {
+  HostAssistLine *ln;
+  int limit = HOST_ASSIST_MAX_LINES;
+
+  if (!a)
+    return NULL;
+  if (a->footer_reserve > 0)
+    limit -= a->footer_reserve;
+  if (a->n_lines >= limit)
+    return NULL;
+  ln = &a->lines[a->n_lines];
+  memset(ln, 0, sizeof(*ln));
+  ln->kind = kind;
+  ln->section = -1;
+  ln->row = -1;
+  assist_fit_text(a, text, ln->text, sizeof(ln->text));
+  a->n_lines++;
+  return ln;
+}
+
+static void assist_add_line(HostAssist *a, int kind, const char *text) {
+  (void)assist_append_line(a, kind, text);
+}
+
+static void assist_add_section(HostAssist *a, const char *label) {
+  if (!a || a->n_sections >= HOST_ASSIST_MAX_LINES)
+    return;
+  a->n_sections++;
+  assist_add_line(a, HOST_ASSIST_LINE_SECTION, label);
+}
+
+static void assist_addf(HostAssist *a, int kind, const char *fmt, ...) {
+  char buf[HOST_ASSIST_LINE_CAP];
+  va_list ap;
+
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  assist_add_line(a, kind, buf);
+}
+
+/* Per-keyed-section builder: rows are collected boundedly, then the heading
+ * and visible window are appended to the flat line list. */
+typedef struct {
+  char text[HOST_ASSIST_LINE_CAP];
+  int kind;
+  int current;
+  int action_kind;
+  int action_index;
+  char action_target[HOST_ASSIST_ACTION_TARGET_CAP];
+  char action_ref[HOST_ASSIST_ACTION_REF_CAP];
+} AssistRow;
+
+typedef struct {
+  HostAssist *a;
+  int sec;
+  int n;
+  AssistRow rows[HOST_ASSIST_SECTION_ROW_CAP];
+} AssistSec;
+
+static HostAssistSection *assist_sec_begin(HostAssist *a, AssistSec *b,
+                                           const char *key,
+                                           const char *heading,
+                                           int window_rows) {
+  HostAssistSection *s;
+  int idx;
+
+  memset(b, 0, sizeof(*b));
+  b->a = a;
+  b->sec = -1;
+  if (!a || a->n_key_sections >= HOST_ASSIST_MAX_SECTIONS)
+    return NULL;
+  idx = a->n_key_sections++;
+  s = &a->sections[idx];
+  memset(s, 0, sizeof(*s));
+  snprintf(s->key, sizeof(s->key), "%s", key ? key : "");
+  snprintf(s->heading, sizeof(s->heading), "%s", heading ? heading : "");
+  s->window_rows = window_rows;
+  s->scroll = assist_scroll_lookup(a, s->key);
+  s->current = -1;
+  s->heading_line = -1;
+  s->first_row_line = -1;
+  b->sec = idx;
+  return s;
+}
+
+static void assist_sec_row(AssistSec *b, int kind, const char *text,
+                           int current, int action_kind, int action_index,
+                           const char *target, const char *ref) {
+  AssistRow *r;
+
+  if (!b || b->sec < 0 || b->n >= HOST_ASSIST_SECTION_ROW_CAP)
+    return;
+  r = &b->rows[b->n++];
+  memset(r, 0, sizeof(*r));
+  r->kind = kind;
+  assist_clean_copy(text ? text : "", r->text, sizeof(r->text));
+  r->current = current ? 1 : 0;
+  r->action_kind = action_kind;
+  r->action_index = action_index;
+  if (target)
+    assist_clean_copy(target, r->action_target, sizeof(r->action_target));
+  if (ref)
+    assist_clean_copy(ref, r->action_ref, sizeof(r->action_ref));
+}
+
+static void assist_sec_end(AssistSec *b) {
+  HostAssist *a;
+  HostAssistSection *s;
+  int cap;
+  int max_scroll;
+  int start;
+  int end;
+  int i;
+
+  if (!b || !b->a || b->sec < 0)
+    return;
+  a = b->a;
+  s = &a->sections[b->sec];
+  s->n_rows = b->n;
+  for (i = 0; i < b->n; i++) {
+    if (b->rows[i].current) {
+      s->current = i;
+      break;
+    }
+  }
+  if (s->heading[0]) {
+    HostAssistLine *hl;
+
+    if (a->n_sections < HOST_ASSIST_MAX_LINES)
+      a->n_sections++;
+    s->heading_line = a->n_lines;
+    hl = assist_append_line(a, HOST_ASSIST_LINE_SECTION, s->heading);
+    if (hl) {
+      hl->section = b->sec;
+      hl->row = -1;
+    }
+  }
+  cap = s->window_rows > 0 ? s->window_rows : s->n_rows;
+  if (cap < 0)
+    cap = 0;
+  max_scroll = s->n_rows > cap ? s->n_rows - cap : 0;
+  if (s->scroll > max_scroll)
+    s->scroll = max_scroll;
+  if (s->scroll < 0)
+    s->scroll = 0;
+  assist_scroll_store(a, s->key, s->scroll);
+  start = s->scroll;
+  end = start + cap;
+  if (end > s->n_rows)
+    end = s->n_rows;
+  if (end < start)
+    end = start;
+  s->shown = end - start;
+  s->first_row_line = s->shown > 0 ? a->n_lines : -1;
+  for (i = start; i < end; i++) {
+    const AssistRow *r = &b->rows[i];
+    char full[HOST_ASSIST_LINE_CAP];
+    HostAssistLine *ln;
+
+    if (r->current)
+      snprintf(full, sizeof(full), "> %s", r->text);
+    else
+      snprintf(full, sizeof(full), "%s", r->text);
+    ln = assist_append_line(a, r->kind, full);
+    if (!ln)
+      break;
+    ln->current = r->current;
+    ln->action_kind = r->action_kind;
+    ln->action_index = r->action_index;
+    ln->section = b->sec;
+    ln->row = i;
+    snprintf(ln->action_target, sizeof(ln->action_target), "%s",
+             r->action_target);
+    snprintf(ln->action_ref, sizeof(ln->action_ref), "%s", r->action_ref);
+    if (ln->action_kind != HOST_ASSIST_ACTION_NONE)
+      a->n_actions++;
+  }
+}
+
+static void assist_split_path(const char *raw, char *name, size_t namecap,
+                              char *dir, size_t dircap) {
+  const char *slash;
+  const char *src = raw ? raw : "";
+
+  slash = strrchr(src, '/');
+  if (!slash) {
+    snprintf(name, namecap, "%.*s", (int)(namecap - 1), src);
+    snprintf(dir, dircap, ".");
+    return;
+  }
+  if (slash == src)
+    snprintf(dir, dircap, "/");
+  else
+    snprintf(dir, dircap, "%.*s", (int)(slash - src), src);
+  snprintf(name, namecap, "%.*s", (int)(namecap - 1), slash + 1);
+}
+
+static const char *assist_special_kind(Host *h) {
+  int on_active = 1;
+
+  if (!h)
+    return NULL;
+  if (h->svc)
+    on_active = host_special_on_active_pane(h);
+  if (!on_active)
+    return NULL;
+  if (host_man_active(h))
+    return "man";
+  if (host_options_active(h))
+    return "options";
+  if (host_buffers_active(h))
+    return "buffers";
+  if (host_describe_active(h))
+    return "describe";
+  if (host_about_active(h))
+    return "about";
+  if (host_describe_command_active(h))
+    return "describe-command";
+  if (host_messages_active(h))
+    return "messages";
+  return NULL;
+}
+
+static const char *assist_special_name(const char *kind) {
+  if (!kind)
+    return "";
+  if (strcmp(kind, "man") == 0)
+    return "Man";
+  if (strcmp(kind, "options") == 0)
+    return "Options";
+  if (strcmp(kind, "buffers") == 0)
+    return "Buffers";
+  if (strcmp(kind, "describe") == 0)
+    return "Describe";
+  if (strcmp(kind, "about") == 0)
+    return "About";
+  if (strcmp(kind, "describe-command") == 0)
+    return "Describe Cmd";
+  if (strcmp(kind, "messages") == 0)
+    return "Messages";
+  return "Special";
+}
+
+/* ---------- cached VC/Git snapshot (todo 040; async 039 service read) ---------- */
+
+static void assist_copy_bounded(const char *src, char *dst, size_t cap) {
+  if (!dst || cap == 0)
+    return;
+  assist_clean_copy(src ? src : "", dst, cap);
+}
+
+static void assist_workspace_dir(const Host *h, char *out, size_t cap) {
+  const char *src = "";
+
+  if (!out || cap == 0)
+    return;
+  if (h) {
+    if (h->host_file_root[0])
+      src = h->host_file_root;
+    else if (h->opt.work_dir && h->opt.work_dir[0])
+      src = h->opt.work_dir;
+  }
+  if (!src[0])
+    src = ".";
+  assist_clean_copy(src, out, cap);
+}
+
+static unsigned long long assist_vc_fingerprint(const HostAssist *a) {
+  uint64_t fp = 1469598103934665603ULL;
+
+  if (!a)
+    return 1;
+  fp = assist_hash_i64(fp, a->vc_loaded);
+  fp = assist_hash_i64(fp, a->vc_ok);
+  fp = assist_hash_i64(fp, a->vc_dirty);
+  fp = assist_hash_i64(fp, a->vc_detached);
+  fp = assist_hash_i64(fp, a->vc_no_head);
+  fp = assist_hash_str(fp, a->vc_state);
+  fp = assist_hash_str(fp, a->vc_branch);
+  fp = assist_hash_str(fp, a->vc_head);
+  return fp ? (unsigned long long)fp : 1;
+}
+
+static void assist_vc_log(Host *h, const char *event, const char *source,
+                          int ok) {
+  const HostAssist *a = h ? &h->assist : NULL;
+
+  printf("info host_assist_vc event=%s ok=%d loaded=%d attempted=%d state=%s "
+         "branch_len=%d head_len=%d dirty=%d detached=%d no_head=%d "
+         "in_flight=%d fp=%llx source=%s\n",
+         event ? event : "", ok,
+         a ? a->vc_loaded : 0, a ? a->vc_attempted : 0,
+         a && a->vc_state[0] ? a->vc_state : "not_loaded",
+         a ? (int)strlen(a->vc_branch) : 0,
+         a ? (int)strlen(a->vc_head) : 0,
+         a ? a->vc_dirty : 0, a ? a->vc_detached : 0,
+         a ? a->vc_no_head : 0, a ? a->vc_in_flight : 0,
+         assist_vc_fingerprint(a), source ? source : "");
+  fflush(stdout);
+}
+
+/* Directory passed to the bounded async vc info read: editable parent,
+ * Dir listing path, output cwd, else the workspace/worktree directory. */
+static void assist_vc_target_dir(Host *h, char *out, size_t cap) {
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+  const char *special = h ? assist_special_kind(h) : NULL;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!special && e) {
+    if (host_entry_is_editable(e)) {
+      char raw[1024], name[256], dir[768];
+      const char *src = e->buffer_name && e->buffer_name[0]
+                            ? e->buffer_name
+                            : (e->title ? e->title : "");
+
+      assist_clean_copy(src, raw, sizeof(raw));
+      assist_split_path(raw, name, sizeof(name), dir, sizeof(dir));
+      snprintf(out, cap, "%s", dir[0] ? dir : ".");
+      return;
+    }
+    if (host_entry_is_dir(e)) {
+      assist_clean_copy(e->listing_path ? e->listing_path
+                                        : (e->title ? e->title : "."),
+                        out, cap);
+      if (!out[0])
+        snprintf(out, cap, ".");
+      return;
+    }
+    if (host_entry_is_output(e) && e->output_cwd && e->output_cwd[0]) {
+      assist_clean_copy(e->output_cwd, out, cap);
+      return;
+    }
+  }
+  assist_workspace_dir(h, out, cap);
+}
+
+static void assist_vc_focus_key(Host *h, char *out, size_t cap) {
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+  const char *special = h ? assist_special_kind(h) : NULL;
+  char buf[HOST_ASSIST_VC_FOCUS_CAP];
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (special) {
+    snprintf(buf, sizeof(buf), "special:%s", special);
+  }
+  else if (e) {
+    snprintf(buf, sizeof(buf), "%s:%s:%s", e->kind ? e->kind : "",
+             e->id ? e->id : "",
+             e->session_id ? e->session_id : "");
+  }
+  else if (h && h->core && slice_current_index(h->core) >= 0) {
+    const char *name = slice_current_name(h->core);
+
+    snprintf(buf, sizeof(buf), "core:%s", name ? name : "");
+  }
+  else {
+    snprintf(buf, sizeof(buf), "none");
+  }
+  assist_clean_copy(buf, out, cap);
+}
+
+/* Send one coalesced async vc info read when the sidebar is visible and its
+ * target directory/focus changed or an explicit refresh was requested. Never
+ * blocks and never runs git in the host process/render path. */
+static void assist_vc_maybe_request(Host *h, const char *source) {
+  HostAssist *a;
+  char target[HOST_ASSIST_VC_TARGET_CAP];
+  char focus[HOST_ASSIST_VC_FOCUS_CAP];
+  char err[160];
+  int id = 0;
+
+  if (!h || !h->svc)
+    return;
+  a = &h->assist;
+  if (!a->enabled || !a->visible)
+    return;
+  if (a->vc_in_flight)
+    return;
+  assist_vc_target_dir(h, target, sizeof(target));
+  assist_vc_focus_key(h, focus, sizeof(focus));
+  if (!target[0])
+    snprintf(target, sizeof(target), ".");
+  if (!focus[0])
+    snprintf(focus, sizeof(focus), "none");
+  if (a->vc_attempted && !a->vc_refresh_pending &&
+      strcmp(a->vc_target, target) == 0 && strcmp(a->vc_focus, focus) == 0)
+    return;
+  if (!a->vc_attempted || strcmp(a->vc_target, target) != 0) {
+    a->vc_loaded = 0;
+    a->vc_ok = 0;
+    a->vc_dirty = 0;
+    a->vc_detached = 0;
+    a->vc_no_head = 0;
+    a->vc_branch[0] = '\0';
+    a->vc_head[0] = '\0';
+    a->vc_root[0] = '\0';
+    assist_copy_bounded("loading", a->vc_state, sizeof(a->vc_state));
+  }
+  a->vc_refresh_pending = 0;
+  snprintf(a->vc_target, sizeof(a->vc_target), "%s", target);
+  snprintf(a->vc_focus, sizeof(a->vc_focus), "%s", focus);
+  a->vc_attempted = 1;
+  err[0] = '\0';
+  if (service_client_vc(h->svc, &id, "info", target, "", 0,
+                        HOST_ASSIST_VC_DEFAULT_TIMEOUT_MS, err,
+                        sizeof(err)) != 0) {
+    a->vc_in_flight = 0;
+    a->vc_request_id = 0;
+    a->vc_request_id_str[0] = '\0';
+    a->vc_loaded = 0;
+    a->vc_ok = 0;
+    a->vc_dirty = 0;
+    a->vc_detached = 0;
+    a->vc_no_head = 0;
+    a->vc_branch[0] = '\0';
+    a->vc_head[0] = '\0';
+    a->vc_root[0] = '\0';
+    assist_copy_bounded("send_failed", a->vc_state, sizeof(a->vc_state));
+    a->built_valid = 0;
+    assist_vc_log(h, "request", source, 0);
+    h->redraw_needed = 1;
+    return;
+  }
+  a->vc_in_flight = 1;
+  a->vc_request_id = id;
+  snprintf(a->vc_request_id_str, sizeof(a->vc_request_id_str), "v%d", id);
+  if (!a->vc_loaded)
+    assist_copy_bounded("loading", a->vc_state, sizeof(a->vc_state));
+  assist_vc_log(h, "request", source, 1);
+  a->built_valid = 0;
+  h->redraw_needed = 1;
+}
+
+int host_assist_vc_result(Host *h, const ServiceVcResult *res,
+                          const char *source) {
+  HostAssist *a;
+
+  if (!h || !res)
+    return 0;
+  a = &h->assist;
+  if (a->vc_request_id_str[0] && res->request_id &&
+      strcmp(a->vc_request_id_str, res->request_id) == 0) {
+    a->vc_in_flight = 0;
+    a->vc_request_id = 0;
+    a->vc_request_id_str[0] = '\0';
+    a->vc_attempted = 1;
+    a->vc_loaded = 1;
+    if (res->ok && res->root && res->root[0]) {
+      a->vc_ok = 1;
+      assist_copy_bounded(res->branch, a->vc_branch, sizeof(a->vc_branch));
+      assist_copy_bounded(res->head, a->vc_head, sizeof(a->vc_head));
+      assist_copy_bounded(res->root, a->vc_root, sizeof(a->vc_root));
+      a->vc_dirty = res->dirty ? 1 : 0;
+      a->vc_detached = res->detached ? 1 : 0;
+      a->vc_no_head = res->no_head ? 1 : 0;
+      if (res->timed_out)
+        assist_copy_bounded("timed_out", a->vc_state, sizeof(a->vc_state));
+      else if (res->cancelled)
+        assist_copy_bounded("cancelled", a->vc_state, sizeof(a->vc_state));
+      else if (res->status[0] && strcmp(res->status, "ok") != 0 &&
+               strcmp(res->status, "no_head") != 0)
+        assist_copy_bounded(res->status, a->vc_state, sizeof(a->vc_state));
+      else
+        assist_copy_bounded("ok", a->vc_state, sizeof(a->vc_state));
+    }
+    else {
+      const char *st = "error";
+
+      a->vc_ok = 0;
+      a->vc_dirty = 0;
+      a->vc_detached = 0;
+      a->vc_no_head = 0;
+      a->vc_branch[0] = '\0';
+      a->vc_head[0] = '\0';
+      a->vc_root[0] = '\0';
+      if (res->timed_out)
+        st = "timed_out";
+      else if (res->cancelled)
+        st = "cancelled";
+      else if (res->code[0])
+        st = res->code;
+      else if (res->ok)
+        st = "unavailable";
+      assist_copy_bounded(st, a->vc_state, sizeof(a->vc_state));
+    }
+    a->built_valid = 0;
+    assist_vc_log(h, "result", source, res->ok ? 1 : 0);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (res->ok && res->root && res->root[0]) {
+    int was_loaded;
+
+    if (a->vc_loaded && a->vc_ok && a->vc_root[0] &&
+        strcmp(a->vc_root, res->root) != 0)
+      return 0;
+    was_loaded = a->vc_loaded && a->vc_ok;
+    a->vc_loaded = 1;
+    a->vc_ok = 1;
+    assist_copy_bounded(res->root, a->vc_root, sizeof(a->vc_root));
+    assist_copy_bounded(res->branch, a->vc_branch, sizeof(a->vc_branch));
+    assist_copy_bounded(res->head, a->vc_head, sizeof(a->vc_head));
+    a->vc_detached = res->detached ? 1 : 0;
+    a->vc_no_head = res->no_head ? 1 : 0;
+    if (strcmp(res->action, "info") == 0 ||
+        strcmp(res->action, "status") == 0 || !was_loaded)
+      a->vc_dirty = res->dirty ? 1 : 0;
+    assist_copy_bounded("ok", a->vc_state, sizeof(a->vc_state));
+    a->built_valid = 0;
+    assist_vc_log(h, "viewer_result", source, 1);
+    h->redraw_needed = 1;
+  }
+  return 0;
+}
+
+/* ---------- bottom footer: cached VC context + headingless Dir line ---------- */
+
+static void assist_add_vc_footer(Host *h, HostAssist *a) {
+  AssistSec sec;
+  char branch[HOST_ASSIST_LINE_CAP];
+  char head[HOST_ASSIST_LINE_CAP];
+  int has_head = 0;
+
+  (void)h;
+  if (!a)
+    return;
+  a->footer_reserve = 1; /* reserve the final flat line for the Dir footer */
+  branch[0] = '\0';
+  head[0] = '\0';
+  if (a->vc_loaded && a->vc_ok) {
+    char b[HOST_ASSIST_VC_BRANCH_CAP + 1];
+    char hh[HOST_ASSIST_VC_HEAD_CAP + 1];
+
+    assist_clean_copy(a->vc_branch, b, sizeof(b));
+    assist_clean_copy(a->vc_head, hh, sizeof(hh));
+    if (a->vc_no_head) {
+      if (b[0])
+        snprintf(branch, sizeof(branch), "Branch: %s (unborn)", b);
+      else
+        snprintf(branch, sizeof(branch), "Branch: (unborn)");
+      snprintf(head, sizeof(head), "Head: (unborn)%s",
+               a->vc_dirty ? " dirty" : "");
+    }
+    else if (a->vc_detached) {
+      snprintf(branch, sizeof(branch), "Branch: (detached)");
+      snprintf(head, sizeof(head), "Head: %s %s", hh[0] ? hh : "-",
+               a->vc_dirty ? "dirty" : "clean");
+    }
+    else {
+      snprintf(branch, sizeof(branch), "Branch: %s",
+               b[0] ? b : "(unknown)");
+      snprintf(head, sizeof(head), "Head: %s %s", hh[0] ? hh : "-",
+               a->vc_dirty ? "dirty" : "clean");
+    }
+    has_head = 1;
+  }
+  else
+    snprintf(branch, sizeof(branch), "VC: -");
+  assist_sec_begin(a, &sec, "vc", "", 0);
+  if (has_head) {
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, branch, 0,
+                   HOST_ASSIST_ACTION_VC_STATUS, 0, NULL, NULL);
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, head, 0,
+                   HOST_ASSIST_ACTION_VC_LOG, 0, NULL, NULL);
+  }
+  else
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, branch, 0,
+                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+  assist_sec_end(&sec);
+}
+
+static void assist_add_dir_footer(HostAssist *a, const char *rawdir,
+                                  const char *scope) {
+  AssistSec sec;
+  char dline[HOST_ASSIST_LINE_CAP];
+  char dir[1024];
+  int secidx;
+  int idx = -1;
+  int i;
+
+  if (!a)
+    return;
+  a->footer_reserve = 0;
+  assist_clean_copy(rawdir && rawdir[0] ? rawdir : ".", dir, sizeof(dir));
+  snprintf(dline, sizeof(dline), "Dir: %.180s", dir[0] ? dir : ".");
+  a->dir_footer_valid = 0;
+  a->dir_footer_line = -1;
+  a->dir_footer_path_len = 0;
+  a->dir_footer_len = 0;
+  a->dir_footer_fp = 0;
+  a->dir_footer_scope[0] = '\0';
+  assist_sec_begin(a, &sec, "dir", "", 0);
+  secidx = sec.sec;
+  if (secidx < 0)
+    return;
+  assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, dline, 0,
+                 HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+  assist_sec_end(&sec);
+  for (i = a->n_lines - 1; i >= 0; i--) {
+    if (a->lines[i].section == secidx) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx >= 0) {
+    a->dir_footer_valid = 1;
+    a->dir_footer_line = idx;
+    a->dir_footer_path_len = (int)strlen(dir);
+    a->dir_footer_len = (int)strlen(a->lines[idx].text);
+    snprintf(a->dir_footer_scope, sizeof(a->dir_footer_scope), "%s",
+             scope && scope[0] ? scope : "dir");
+    a->dir_footer_fp =
+        assist_hash_str(1469598103934665603ULL, a->lines[idx].text);
+    if (!a->dir_footer_fp)
+      a->dir_footer_fp = 1;
+  }
+}
+
+static void assist_add_footers(Host *h, HostAssist *a, const char *rawdir,
+                               const char *scope) {
+  assist_add_vc_footer(h, a);
+  assist_add_dir_footer(a, rawdir, scope);
+}
+
+/* ---------- content signature (cheap cache key; no content logging) ---------- */
+
+static uint64_t assist_content_signature(Host *h) {
+  const HostAssist *a = h ? &h->assist : NULL;
+  uint64_t sig = 1469598103934665603ULL;
+  const ServiceView *v;
+  const ServiceViewEntry *e = NULL;
+  const ServicePane *p = NULL;
+  const char *special;
+
+  if (!h)
+    return 0;
+  sig = assist_hash_i64(sig, h->svc ? 1 : 0);
+  sig = assist_hash_i64(sig, h->core ? 1 : 0);
+  sig = assist_hash_i64(sig, h->theme_light);
+  special = assist_special_kind(h);
+  sig = assist_hash_str(sig, special ? special : "");
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v) {
+      int idx;
+
+      sig = assist_hash_i64(sig, v->seq);
+      sig = assist_hash_i64(sig, v->has_buffer);
+      sig = assist_hash_str(sig, v->buffer_name);
+      sig = assist_hash_i64(sig, v->modified);
+      sig = assist_hash_i64(sig, v->point_line);
+      sig = assist_hash_i64(sig, v->point_col);
+      sig = assist_hash_i64(sig, v->n_panes);
+      sig = assist_hash_str(sig, v->active_pane);
+      sig = assist_hash_i64(sig, v->n_entries);
+      sig = assist_hash_i64(sig, v->n_sessions);
+      sig = assist_hash_i64(sig, v->n_attention);
+      for (idx = 0; idx < v->n_sessions; idx++) {
+        const ServiceSession *ss = &v->sessions[idx];
+
+        sig = assist_hash_str(sig, ss->id);
+        sig = assist_hash_str(sig, ss->parent_id);
+        sig = assist_hash_str(sig, ss->lane);
+        sig = assist_hash_str(sig, ss->lane_kind);
+        sig = assist_hash_str(sig, ss->agent);
+        sig = assist_hash_str(sig, ss->model);
+        sig = assist_hash_str(sig, ss->provider);
+        sig = assist_hash_str(sig, ss->variant);
+        sig = assist_hash_str(sig, ss->title);
+        sig = assist_hash_str(sig, ss->status);
+        sig = assist_hash_i64(sig, ss->prompt_active);
+        sig = assist_hash_str(sig, ss->view);
+      }
+      p = service_active_pane(v);
+      e = service_active_entry(v);
+      if (p) {
+        sig = assist_hash_str(sig, p->id);
+        sig = assist_hash_str(sig, p->view);
+      }
+      sig = assist_hash_i64(sig, v->active_tab_index);
+      sig = assist_hash_i64(sig, v->n_tabs);
+      sig = assist_hash_str(sig, v->active_tab);
+      {
+        int ti;
+
+        for (ti = 0; ti < v->n_tabs; ti++) {
+          sig = assist_hash_str(sig, v->tabs[ti].id);
+          sig = assist_hash_str(sig, v->tabs[ti].view);
+          sig = assist_hash_str(sig, v->tabs[ti].title);
+          sig = assist_hash_str(sig, v->tabs[ti].kind);
+        }
+      }
+      if (e) {
+        sig = assist_hash_str(sig, e->id);
+        sig = assist_hash_str(sig, e->kind);
+        sig = assist_hash_str(sig, e->surface);
+        sig = assist_hash_str(sig, e->title);
+        sig = assist_hash_str(sig, e->buffer_name);
+        sig = assist_hash_i64(sig, e->editable);
+        sig = assist_hash_i64(sig, e->modified);
+        sig = assist_hash_i64(sig, e->modified_on_disk);
+        sig = assist_hash_i64(sig, e->point_line);
+        sig = assist_hash_i64(sig, e->point_col);
+        sig = assist_hash_i64(sig, service_entry_content_revision(e));
+        sig = assist_hash_i64(sig, e->has_buffer_text);
+        sig = assist_hash_str(sig, e->session_id);
+        sig = assist_hash_str(sig, e->lane);
+        sig = assist_hash_str(sig, e->lane_kind);
+        sig = assist_hash_str(sig, e->status);
+        sig = assist_hash_str(sig, e->agent);
+        sig = assist_hash_str(sig, e->model);
+        sig = assist_hash_str(sig, e->provider);
+        sig = assist_hash_str(sig, e->variant);
+        sig = assist_hash_str(sig, e->ext_title);
+        sig = assist_hash_str(sig, e->prompt_last);
+        sig = assist_hash_i64(sig, e->prompt_active);
+        sig = assist_hash_i64(sig, e->prompt_queued);
+        sig = assist_hash_str(sig, e->error);
+        sig = assist_hash_str(sig, e->pending_permission);
+        sig = assist_hash_str(sig, e->pending_question);
+        sig = assist_hash_str(sig, e->pending_question_title);
+        sig = assist_hash_i64(sig, e->n_questions);
+        sig = assist_hash_str(sig, e->listing_path);
+        sig = assist_hash_i64(sig, e->listing_entries);
+        sig = assist_hash_i64(sig, e->listing_entries_start);
+        sig = assist_hash_i64(sig, e->n_listing_entry_items);
+        sig = assist_hash_str(sig, e->listing_sort);
+        sig = assist_hash_str(sig, e->listing_filter);
+        sig = assist_hash_i64(sig, e->listing_cursor);
+        sig = assist_hash_i64(sig, e->listing_show_hidden);
+        sig = assist_hash_i64(sig, e->listing_show_backups);
+        sig = assist_hash_i64(sig, e->listing_hidden_entries);
+        sig = assist_hash_i64(sig, e->listing_backup_entries);
+        sig = assist_hash_i64(sig, e->listing_has_entry_counts);
+        sig = assist_hash_i64(sig, e->listing_dir_count);
+        sig = assist_hash_i64(sig, e->listing_file_count);
+        sig = assist_hash_i64(sig, e->listing_link_count);
+        sig = assist_hash_i64(sig, e->n_listing_marks);
+        for (idx = 0; idx < e->n_listing_marks; idx++)
+          sig = assist_hash_str(sig, e->listing_marks
+              ? e->listing_marks[idx] : NULL);
+        sig = assist_hash_i64(sig, e->n_listing_entry_items);
+        for (idx = 0; idx < e->n_listing_entry_items; idx++) {
+          const ServiceListingEntry *le = &e->listing_entry_items[idx];
+
+          sig = assist_hash_str(sig, le->name);
+          sig = assist_hash_i64(sig, le->mode);
+          sig = assist_hash_i64(sig, le->hidden);
+          sig = assist_hash_i64(sig, le->backup);
+        }
+        sig = assist_hash_str(sig, e->output_kind);
+        sig = assist_hash_str(sig, e->output_command);
+        sig = assist_hash_str(sig, e->output_cwd);
+        sig = assist_hash_str(sig, e->output_status);
+        sig = assist_hash_str(sig, e->output_error);
+        sig = assist_hash_i64(sig, e->output_has_exit_code);
+        sig = assist_hash_i64(sig, e->output_exit_code);
+        sig = assist_hash_i64(sig, e->output_running);
+        sig = assist_hash_i64(sig, e->output_truncated);
+        sig = assist_hash_i64(sig, e->output_bytes);
+        sig = assist_hash_i64(sig, e->output_limit);
+        sig = assist_hash_i64(sig, e->output_restored);
+        sig = assist_hash_i64(sig, e->output_diagnostic_count);
+        sig = assist_hash_i64(sig, e->output_diagnostic_index);
+        sig = assist_hash_i64(sig, e->output_diagnostics_truncated);
+      }
+    }
+  }
+  if (h->core) {
+    const char *name = slice_current_index(h->core) >= 0
+                           ? slice_current_name(h->core) : "";
+
+    sig = assist_hash_i64(sig, slice_current_index(h->core));
+    sig = assist_hash_str(sig, name);
+    sig = assist_hash_i64(sig, slice_current_index(h->core) >= 0
+                                  ? slice_current_modified(h->core) : 0);
+    sig = assist_hash_i64(sig, slice_current_index(h->core) >= 0
+                                  ? (long long)slice_point(h->core) : 0);
+    sig = assist_hash_i64(sig, slice_cols(h->core));
+    sig = assist_hash_i64(sig, slice_rows(h->core));
+    sig = assist_hash_text_sample(sig, slice_current_index(h->core) >= 0
+                                           ? slice_current_text(h->core)
+                                           : NULL);
+  }
+  if (h->man.active || h->man.have_result || h->man.in_flight) {
+    const ServiceManResult *r = &h->man.result;
+    int i;
+
+    sig = assist_hash_i64(sig, h->man.active);
+    sig = assist_hash_i64(sig, h->man.have_result);
+    sig = assist_hash_i64(sig, h->man.in_flight);
+    sig = assist_hash_i64(sig, h->man.scroll_top);
+    sig = assist_hash_i64(sig, h->man.section_index);
+    sig = assist_hash_i64(sig, h->man.link_index);
+    sig = assist_hash_i64(sig, r->valid);
+    sig = assist_hash_i64(sig, r->ok);
+    sig = assist_hash_str(sig, r->request_id);
+    sig = assist_hash_str(sig, r->man_id);
+    sig = assist_hash_str(sig, r->title);
+    sig = assist_hash_str(sig, r->section);
+    sig = assist_hash_str(sig, r->page);
+    sig = assist_hash_str(sig, r->status);
+    sig = assist_hash_str(sig, r->code);
+    sig = assist_hash_i64(sig, r->n_lines);
+    sig = assist_hash_i64(sig, r->line_count);
+    sig = assist_hash_i64(sig, r->n_sections);
+    for (i = 0; i < r->n_sections; i++) {
+      sig = assist_hash_str(sig, r->sections[i].title);
+      sig = assist_hash_i64(sig, r->sections[i].line);
+      sig = assist_hash_i64(sig, r->sections[i].level);
+    }
+    sig = assist_hash_i64(sig, r->n_links);
+    sig = assist_hash_i64(sig, r->truncated);
+    sig = assist_hash_i64(sig, r->timed_out);
+    sig = assist_hash_i64(sig, r->cancelled);
+  }
+  if (h->options.active || host_messages_active(h) ||
+      h->buflist.filter[0] || h->describe.suppress_close ||
+      h->about.suppress_close || h->dcmd.suppress_close) {
+    sig = assist_hash_i64(sig, h->options.active);
+    sig = assist_hash_i64(sig, h->options.count);
+    sig = assist_hash_i64(sig, host_messages_active(h));
+    sig = assist_hash_i64(sig, h->messages.scroll);
+    sig = assist_hash_i64(sig, h->msglog.count);
+    sig = assist_hash_i64(sig, h->buflist.selection);
+    sig = assist_hash_i64(sig, h->describe.scroll);
+    sig = assist_hash_i64(sig, h->about.scroll);
+    sig = assist_hash_i64(sig, h->dcmd.scroll);
+  }
+  if (a) {
+    sig = assist_hash_i64(sig, a->enabled);
+    sig = assist_hash_i64(sig, a->vc_loaded);
+    sig = assist_hash_i64(sig, a->vc_ok);
+    sig = assist_hash_i64(sig, a->vc_dirty);
+    sig = assist_hash_i64(sig, a->vc_detached);
+    sig = assist_hash_i64(sig, a->vc_no_head);
+    sig = assist_hash_str(sig, a->vc_state);
+    sig = assist_hash_str(sig, a->vc_branch);
+    sig = assist_hash_str(sig, a->vc_head);
+    sig = assist_hash_str(sig, a->vc_root);
+  }
+  if (h)
+    sig = assist_hash_str(sig, h->host_file_root);
+  return sig ? sig : 1;
+}
+
+/* ---------- contextual summary builders ---------- */
+
+static const char *assist_editable_target(const ServiceViewEntry *e,
+                                          const char *fallback) {
+  if (e && e->id && e->id[0])
+    return e->id;
+  if (e && e->buffer_name && e->buffer_name[0])
+    return e->buffer_name;
+  return fallback ? fallback : "";
+}
+
+static void assist_trim_line(const char *s, size_t start, size_t end,
+                             char *out, size_t cap) {
+  size_t used = 0;
+  size_t a = start;
+  size_t b = end;
+
+  while (a < b && (s[a] == ' ' || s[a] == '\t'))
+    a++;
+  while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' ||
+                   s[b - 1] == '\r'))
+    b--;
+  while (a < b && used + 1 < cap) {
+    unsigned char c = (unsigned char)s[a++];
+
+    if (c == '\n' || c == '\r' || c == '\t')
+      c = ' ';
+    else if (c < 0x20 || c == 0x7f)
+      c = ' ';
+    out[used++] = (char)c;
+  }
+  out[used] = '\0';
+  if (used == 0)
+    snprintf(out, cap, "(blank)");
+}
+
+static void assist_build_pages(Host *h, HostAssist *a, const char *body,
+                               int point_line, const char *target,
+                               const HostModeInfo *mi) {
+  int page_lines[HOST_ASSIST_SECTION_ROW_CAP];
+  char page_snips[HOST_ASSIST_SECTION_ROW_CAP][HOST_ASSIST_LINE_CAP];
+  char heading[HOST_ASSIST_SECTION_HEADING_CAP];
+  AssistSec sec;
+  size_t len;
+  int total_lines;
+  int scan_lines;
+  int prev_ff = 0;
+  int total_pages = 0;
+  int np = 0;
+  int cur = -1;
+  int i;
+
+  (void)h;
+  if (!a || !body || !body[0])
+    return;
+  if (mi && ((mi->mode_key[0] && strcmp(mi->mode_key, "diff") == 0) ||
+             (mi->lang[0] && strcmp(mi->lang, "diff") == 0)))
+    return;
+  len = strlen(body);
+  total_lines = count_lines(body, len);
+  scan_lines = total_lines > HOST_ASSIST_PAGE_SCAN_LINES
+                   ? HOST_ASSIST_PAGE_SCAN_LINES : total_lines;
+  for (i = 0; i < scan_lines; i++) {
+    size_t start;
+    size_t end;
+    size_t ce;
+
+    line_bounds(body, len, i, &start, &end);
+    ce = end;
+    if (ce > start && body[ce - 1] == '\r')
+      ce--;
+    if (prev_ff) {
+      total_pages++;
+      if (np < HOST_ASSIST_SECTION_ROW_CAP) {
+        page_lines[np] = i;
+        assist_trim_line(body, start, ce, page_snips[np],
+                         sizeof(page_snips[np]));
+        np++;
+      }
+    }
+    prev_ff = (ce > start && body[start] == '\f') ? 1 : 0;
+  }
+  if (total_pages <= 0)
+    return;
+  for (i = 0; i < np; i++) {
+    if (page_lines[i] <= point_line)
+      cur = i;
+    else
+      break;
+  }
+  snprintf(heading, sizeof(heading), "Pages (%d)", total_pages);
+  assist_sec_begin(a, &sec, "pages", heading, 0);
+  for (i = 0; i < np; i++) {
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, page_snips[i], i == cur,
+                   HOST_ASSIST_ACTION_PAGE, page_lines[i], target, "");
+  }
+  assist_sec_end(&sec);
+}
+
+static void assist_build_editable(Host *h, HostAssist *a,
+                                  const ServiceView *v,
+                                  const ServiceViewEntry *e,
+                                  const HostModeInfo *mi) {
+  char raw[1024], name[256], dir[768];
+  const char *src = e
+      ? ((e->buffer_name && e->buffer_name[0]) ? e->buffer_name
+                                                : (e->title ? e->title : ""))
+      : "";
+  const char *body = NULL;
+  const char *target = "";
+  int modified;
+  int line = 0;
+  int col = 0;
+
+  if (!e && h->core && slice_current_index(h->core) >= 0) {
+    src = slice_current_name(h->core);
+    modified = slice_current_modified(h->core) ? 1 : 0;
+    core_cursor_line_col(h, &line, &col);
+    body = slice_current_text(h->core);
+    target = src ? src : "";
+  }
+  else {
+    modified = e && e->modified ? 1 : 0;
+    line = e && e->point_line >= 0 ? e->point_line : 0;
+    col = e && e->point_col >= 0 ? e->point_col : 0;
+    if (a->enabled && e && h->svc && v) {
+      const ServiceViewEntry *ae = NULL;
+      int pl = line;
+      int pc = col;
+
+      if (host_service_edit_point_state(h, v, &ae, &pl, &pc, NULL, NULL,
+                                        NULL, NULL, &body)) {
+        line = pl;
+        col = pc;
+      }
+    }
+    target = assist_editable_target(e, src);
+  }
+  assist_clean_copy(src, raw, sizeof(raw));
+  assist_split_path(raw, name, sizeof(name), dir, sizeof(dir));
+  if (!name[0])
+    snprintf(name, sizeof(name), "%s",
+             mi && mi->mode_name[0] ? mi->mode_name : "buffer");
+  assist_add_section(a, "File");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Name: %s", name);
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "State: %s",
+              modified ? "Modified" : "Clean");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Line: %d, Col: %d", line + 1,
+              col + 1);
+  if (a->enabled)
+    assist_build_pages(h, a, body, line, target, mi);
+  assist_add_footers(h, a, dir[0] ? dir : ".", "file");
+}
+
+static int assist_session_is_main_code(const ServiceView *v,
+                                       const ServiceSession *ss) {
+  const ServiceViewEntry *se;
+  const char *lane;
+  const char *kind;
+
+  if (!ss || !ss->id || !ss->id[0])
+    return 0;
+  lane = ss->lane ? ss->lane : "";
+  kind = ss->lane_kind ? ss->lane_kind : "";
+  if (strcmp(kind, "call") == 0)
+    return 0;
+  if (strcmp(lane, "subagent") == 0 && strcmp(kind, "adopt") != 0)
+    return 0;
+  se = (v && ss->view && ss->view[0])
+           ? service_view_find_entry(v, ss->view) : NULL;
+  if (se) {
+    if (!host_entry_is_code(se))
+      return 0;
+    if (se->lane && strcmp(se->lane, "subagent") == 0 &&
+        (!se->lane_kind || strcmp(se->lane_kind, "adopt") != 0))
+      return 0;
+    if (se->lane_kind && strcmp(se->lane_kind, "call") == 0)
+      return 0;
+  }
+  return 1;
+}
+
+static void assist_build_dir(Host *h, HostAssist *a, const ServiceView *v,
+                             const ServiceViewEntry *e) {
+  char path[1024], sortbuf[128], filterbuf[256], marks[160];
+  int dirs = 0, files = 0, links = 0;
+  int i;
+  size_t used = 0;
+
+  (void)h;
+  assist_clean_copy(e->listing_path ? e->listing_path
+                                    : (e->title ? e->title : "."),
+                    path, sizeof(path));
+  if (e->listing_has_entry_counts) {
+    dirs = e->listing_dir_count;
+    files = e->listing_file_count;
+    links = e->listing_link_count;
+  }
+  else {
+    for (i = 0; i < e->n_listing_entry_items; i++) {
+      const ServiceListingEntry *le = &e->listing_entry_items[i];
+      uint32_t type = le->mode & 0170000u;
+
+      if (type == 0040000u)
+        dirs++;
+      else if (type == 0120000u)
+        links++;
+      else
+        files++;
+    }
+  }
+  a->dir_counts_valid = 1;
+  a->dir_files = files;
+  a->dir_dirs = dirs;
+  a->dir_links = links;
+  assist_add_section(a, "Directory");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Path: %s", path[0] ? path : ".");
+  assist_clean_copy(e->listing_sort ? e->listing_sort : "name", sortbuf,
+                    sizeof(sortbuf));
+  assist_add_section(a, "Listing");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Sort: %s",
+              sortbuf[0] ? sortbuf : "name");
+  assist_clean_copy(e->listing_filter, filterbuf, sizeof(filterbuf));
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Filter: %s",
+              filterbuf[0] ? filterbuf : "none");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Hidden: %s%s",
+              e->listing_show_hidden ? "shown" : "hidden",
+              e->listing_hidden_entries > 0 ? " entries present" : "");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Backups: %s%s",
+              e->listing_show_backups ? "shown" : "hidden",
+              e->listing_backup_entries > 0 ? " entries present" : "");
+  assist_add_section(a, "Marks");
+  marks[0] = '\0';
+  for (i = 0; i < e->n_listing_marks; i++) {
+    const char *m = e->listing_marks && e->listing_marks[i]
+                        ? e->listing_marks[i] : "";
+    char clean[128];
+    int n;
+
+    assist_clean_copy(m, clean, sizeof(clean));
+    n = snprintf(marks + used, sizeof(marks) - used, "%s%s",
+                 i ? ", " : "", clean);
+    if (n < 0 || (size_t)n >= sizeof(marks) - used) {
+      if (used + 4 < sizeof(marks))
+        snprintf(marks + used, sizeof(marks) - used, "...");
+      break;
+    }
+    used += (size_t)n;
+  }
+  if (e->n_listing_marks > 0)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Marks (%d): %s",
+                e->n_listing_marks, marks);
+  else
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Marks: none");
+  {
+    AssistSec sec;
+    char counts[HOST_ASSIST_LINE_CAP];
+
+    if (e->listing_has_entry_counts || e->n_listing_entry_items > 0 ||
+        e->listing_entries <= 0) {
+      if (links > 0)
+        snprintf(counts, sizeof(counts), "%d files, %d dirs, %d links",
+                 files, dirs, links);
+      else
+        snprintf(counts, sizeof(counts), "%d files, %d dirs", files, dirs);
+    }
+    else
+      snprintf(counts, sizeof(counts), "Entries: %d", e->listing_entries);
+    assist_sec_begin(a, &sec, "dir-counts", "", 0);
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, counts, 0,
+                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+    assist_sec_end(&sec);
+  }
+  {
+    AssistSec sec;
+    const ServiceViewEntry *ae = v ? service_active_entry(v) : NULL;
+    int active = v ? host_active_session_index(v) : -1;
+    int nrows = 0;
+
+    assist_sec_begin(a, &sec, "code-sessions", "Code Sessions",
+                     HOST_ASSIST_SECTION_WINDOW_ROWS);
+    if (v && v->n_sessions > 0) {
+      for (i = 0; i < v->n_sessions && nrows < HOST_ASSIST_SECTION_ROW_CAP;
+           i++) {
+        const ServiceSession *ss = &v->sessions[i];
+        const ServiceViewEntry *se;
+        const char *title;
+        const char *status;
+        char row[256];
+        int current;
+
+        if (!assist_session_is_main_code(v, ss))
+          continue;
+        se = (ss->view && ss->view[0])
+                 ? service_view_find_entry(v, ss->view) : NULL;
+        title = ss->title && ss->title[0] ? ss->title
+                : (se && se->prompt_last && se->prompt_last[0]
+                       ? se->prompt_last : "New session");
+        status = ss->status && ss->status[0] ? ss->status
+                 : (se && se->status ? se->status : "");
+        current = i == active;
+        if (ae && ae->session_id && ss->id &&
+            strcmp(ae->session_id, ss->id) == 0)
+          current = 1;
+        if (status && status[0])
+          snprintf(row, sizeof(row), "%s [%s]", title, status);
+        else
+          snprintf(row, sizeof(row), "%s", title);
+        assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
+                       HOST_ASSIST_ACTION_SESSION, 0,
+                       ss->id, ss->view);
+        nrows++;
+      }
+    }
+    if (nrows == 0 && v && v->n_sessions == 0) {
+      for (i = 0; i < v->n_entries && nrows < HOST_ASSIST_SECTION_ROW_CAP;
+           i++) {
+        const ServiceViewEntry *se = &v->entries[i];
+        const char *title;
+        const char *status;
+        char row[256];
+        const char *tid;
+        int current;
+
+        if (!host_entry_is_code(se))
+          continue;
+        if (se->lane && strcmp(se->lane, "subagent") == 0 &&
+            (!se->lane_kind || strcmp(se->lane_kind, "adopt") != 0))
+          continue;
+        if (se->lane_kind && strcmp(se->lane_kind, "call") == 0)
+          continue;
+        tid = se->session_id && se->session_id[0] ? se->session_id : se->id;
+        if (!tid || !tid[0])
+          continue;
+        title = se->ext_title && se->ext_title[0] ? se->ext_title
+                : (se->prompt_last && se->prompt_last[0]
+                       ? se->prompt_last : "New session");
+        status = se->status ? se->status : "";
+        current = ae && ae->id && se->id && strcmp(ae->id, se->id) == 0;
+        if (status[0])
+          snprintf(row, sizeof(row), "%s [%s]", title, status);
+        else
+          snprintf(row, sizeof(row), "%s", title);
+        assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, current,
+                       HOST_ASSIST_ACTION_SESSION, 0, tid, se->id);
+        nrows++;
+      }
+    }
+    if (nrows == 0)
+      assist_sec_row(&sec, HOST_ASSIST_LINE_DIM, "None", 0,
+                     HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+    assist_sec_end(&sec);
+  }
+  assist_add_footers(h, a, path[0] ? path : ".", "listing");
+}
+
+static const ServiceSession *assist_session_by_id(const ServiceView *v,
+                                                  const char *id) {
+  int i;
+
+  if (!v || !id || !id[0])
+    return NULL;
+  for (i = 0; i < v->n_sessions; i++) {
+    if (v->sessions[i].id && strcmp(v->sessions[i].id, id) == 0)
+      return &v->sessions[i];
+  }
+  return NULL;
+}
+
+static const char *assist_session_title(const ServiceView *v,
+                                        const ServiceSession *ss,
+                                        const char *fallback) {
+  const ServiceViewEntry *se;
+
+  if (ss && ss->title && ss->title[0])
+    return ss->title;
+  se = (v && ss && ss->view && ss->view[0])
+           ? service_view_find_entry(v, ss->view) : NULL;
+  if (se && se->prompt_last && se->prompt_last[0])
+    return se->prompt_last;
+  return fallback ? fallback : "New session";
+}
+
+static void assist_code_lane_row(AssistSec *sec, const ServiceView *v,
+                                 const ServiceSession *ss, int as_main,
+                                 int current) {
+  const ServiceViewEntry *se;
+  const char *title;
+  const char *agent;
+  const char *status;
+  char row[320];
+
+  se = (ss && ss->view && ss->view[0])
+           ? service_view_find_entry(v, ss->view) : NULL;
+  title = assist_session_title(v, ss, as_main ? "New session" : "Subagent");
+  agent = ss && ss->agent && ss->agent[0] ? ss->agent : "subagent";
+  status = ss && ss->status && ss->status[0] ? ss->status
+           : (se && se->error && se->error[0] ? "error" : "idle");
+  if (as_main)
+    snprintf(row, sizeof(row), "Main %s [@%s %s]", title, agent, status);
+  else
+    snprintf(row, sizeof(row), "@%s %s [%s]", agent, title, status);
+  assist_sec_row(sec, HOST_ASSIST_LINE_TEXT, row, current,
+                 HOST_ASSIST_ACTION_SESSION, 0,
+                 ss && ss->id ? ss->id : NULL,
+                 ss && ss->view ? ss->view : NULL);
+}
+
+static void assist_build_code(Host *h, HostAssist *a, const ServiceView *v,
+                              const ServiceViewEntry *e) {
+  char buf[256];
+  int sessions = v ? v->n_sessions : 0;
+  const char *status;
+  const char *title;
+  const char *cur_id = e && e->session_id && e->session_id[0]
+                           ? e->session_id : "";
+  int active = v ? host_active_session_index(v) : -1;
+  const ServiceSession *root = NULL;
+  int i;
+
+  (void)h;
+  if (sessions <= 0 && v) {
+    for (i = 0; i < v->n_entries; i++)
+      if (host_entry_is_code(&v->entries[i]))
+        sessions++;
+  }
+  title = e && e->ext_title && e->ext_title[0] ? e->ext_title
+          : (e && e->prompt_last && e->prompt_last[0] ? e->prompt_last
+                                                      : "New session");
+  if (active >= 0 && v && v->sessions[active].id &&
+      v->sessions[active].id[0])
+    cur_id = v->sessions[active].id;
+  else if (cur_id && cur_id[0])
+    root = assist_session_by_id(v, cur_id);
+  else if (v && v->sessions && v->focus && v->focus[0]) {
+    for (i = 0; i < v->n_sessions; i++) {
+      if (v->sessions[i].view &&
+          strcmp(v->sessions[i].view, v->focus) == 0) {
+        cur_id = v->sessions[i].id ? v->sessions[i].id : "";
+        break;
+      }
+    }
+  }
+  root = cur_id && cur_id[0] ? assist_session_by_id(v, cur_id) : NULL;
+  if (root) {
+    int guard = 0;
+
+    while (root->parent_id && root->parent_id[0] && guard < 8) {
+      const ServiceSession *p = assist_session_by_id(v, root->parent_id);
+
+      if (!p || p == root)
+        break;
+      root = p;
+      guard++;
+    }
+  }
+  assist_add_section(a, "Session");
+  assist_clean_copy(e->session_id, buf, sizeof(buf));
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Session: %s", buf[0] ? buf : "-");
+  if ((e->lane && e->lane[0]) || (e->lane_kind && e->lane_kind[0])) {
+    char lane[128];
+
+    assist_clean_copy(e->lane && e->lane[0] ? e->lane : e->lane_kind,
+                      lane, sizeof(lane));
+    if (e->lane && e->lane[0] && e->lane_kind && e->lane_kind[0]) {
+      char lkind[64];
+
+      assist_clean_copy(e->lane_kind, lkind, sizeof(lkind));
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Lane: %s (%s)", lane, lkind);
+    }
+    else
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Lane: %s", lane);
+  }
+  if (e->agent && e->agent[0]) {
+    assist_clean_copy(e->agent, buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Agent: %s", buf);
+  }
+  if (e->model && e->model[0]) {
+    char model[256];
+
+    assist_clean_copy(e->model, model, sizeof(model));
+    if (e->provider && e->provider[0]) {
+      char prov[128];
+
+      assist_clean_copy(e->provider, prov, sizeof(prov));
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Model: %s/%s", prov, model);
+    }
+    else
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Model: %s", model);
+  }
+  status = e->status && e->status[0] ? e->status
+           : ((e->error && e->error[0]) ? "error" : "idle");
+  assist_clean_copy(status, buf, sizeof(buf));
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s",
+              buf[0] ? buf : "idle");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Sessions: %d", sessions);
+  if (e->prompt_active)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Prompt: active (C-x v steer)");
+  {
+    AssistSec sec;
+    char trow[HOST_ASSIST_LINE_CAP];
+
+    snprintf(trow, sizeof(trow), "Title: %s", title);
+    assist_sec_begin(a, &sec, "session-title", "", 0);
+    assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, trow, 0,
+                   HOST_ASSIST_ACTION_NONE, 0, NULL, NULL);
+    assist_sec_end(&sec);
+  }
+  {
+    AssistSec sec;
+
+    assist_sec_begin(a, &sec, "main", "", 0);
+    if (root) {
+      assist_code_lane_row(&sec, v, root, 1,
+                           root->id && cur_id && strcmp(root->id, cur_id) == 0);
+    }
+    else if (cur_id && cur_id[0]) {
+      char row[320];
+      const char *agent = e->agent && e->agent[0] ? e->agent : "subagent";
+      const char *st = status && status[0] ? status : "idle";
+
+      snprintf(row, sizeof(row), "Main %s [@%s %s]", title, agent, st);
+      assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row, 1,
+                     HOST_ASSIST_ACTION_SESSION, 0, cur_id, e->id);
+    }
+    assist_sec_end(&sec);
+  }
+  {
+    AssistSec sec;
+
+    assist_sec_begin(a, &sec, "subagents", "Subagents",
+                     HOST_ASSIST_SECTION_WINDOW_ROWS);
+    if (v && root && root->id && root->id[0]) {
+      for (i = 0; i < v->n_sessions; i++) {
+        const ServiceSession *ss = &v->sessions[i];
+        int is_call = ss->lane_kind && strcmp(ss->lane_kind, "call") == 0;
+
+        if (!ss->parent_id || strcmp(ss->parent_id, root->id) != 0)
+          continue;
+        if (!is_call)
+          continue;
+        assist_code_lane_row(&sec, v, ss, 0,
+                             ss->id && cur_id && strcmp(ss->id, cur_id) == 0);
+      }
+    }
+    assist_sec_end(&sec);
+  }
+  {
+    AssistSec sec;
+
+    assist_sec_begin(a, &sec, "subsessions", "Subsessions",
+                     HOST_ASSIST_SECTION_WINDOW_ROWS);
+    if (v && root && root->id && root->id[0]) {
+      for (i = 0; i < v->n_sessions; i++) {
+        const ServiceSession *ss = &v->sessions[i];
+        int is_call = ss->lane_kind && strcmp(ss->lane_kind, "call") == 0;
+        int is_main = ss->lane_kind && strcmp(ss->lane_kind, "main") == 0;
+        int is_sub = (ss->lane_kind && strcmp(ss->lane_kind, "adopt") == 0);
+
+        if (!is_sub && !(ss->lane && strcmp(ss->lane, "subagent") == 0 &&
+                         !is_call && !is_main))
+          continue;
+        if (!ss->parent_id || strcmp(ss->parent_id, root->id) != 0)
+          continue;
+        assist_code_lane_row(&sec, v, ss, 0,
+                             ss->id && cur_id && strcmp(ss->id, cur_id) == 0);
+      }
+    }
+    assist_sec_end(&sec);
+  }
+  if ((e->pending_permission && e->pending_permission[0]) ||
+      (e->pending_question && e->pending_question[0]) ||
+      (v && v->n_attention > 0) || (e->error && e->error[0])) {
+    assist_add_section(a, "Pending");
+    if (e->pending_permission && e->pending_permission[0])
+      assist_add_line(a, HOST_ASSIST_LINE_TEXT,
+                      "Permission: pending (y allow, a always, n reject)");
+    if (e->pending_question && e->pending_question[0]) {
+      if (e->pending_question_title && e->pending_question_title[0]) {
+        assist_clean_copy(e->pending_question_title, buf, sizeof(buf));
+        assist_addf(a, HOST_ASSIST_LINE_TEXT, "Question: %s (q answer)",
+                    buf);
+      }
+      else
+        assist_add_line(a, HOST_ASSIST_LINE_TEXT,
+                        "Question: pending (q answer)");
+    }
+    if (v && v->n_attention > 0)
+      assist_addf(a, HOST_ASSIST_LINE_TEXT,
+                  "Attention: %d pending (C-x g next, C-x a show)",
+                  v->n_attention);
+    if (e->error && e->error[0]) {
+      assist_clean_copy(e->error, buf, sizeof(buf));
+      if (strlen(buf) > 100)
+        snprintf(buf + 97, sizeof(buf) - 97, "...");
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Error: %s", buf);
+    }
+  }
+  {
+    char wdir[1024];
+
+    if (e->output_cwd && e->output_cwd[0]) {
+      assist_clean_copy(e->output_cwd, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "cwd");
+    }
+    else {
+      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "workspace");
+    }
+  }
+}
+
+static void assist_build_output(Host *h, HostAssist *a,
+                                const ServiceViewEntry *e) {
+  char buf[256];
+
+  assist_add_section(a, "Command");
+  assist_clean_copy(e->output_command && e->output_command[0]
+                        ? e->output_command
+                        : (e->title ? e->title : ""),
+                    buf, sizeof(buf));
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Command: %s",
+              buf[0] ? buf : "-");
+  if (e->output_cwd && e->output_cwd[0]) {
+    assist_clean_copy(e->output_cwd, buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Cwd: %s", buf);
+  }
+  assist_add_section(a, "Status");
+  if (e->output_status && e->output_status[0]) {
+    assist_clean_copy(e->output_status, buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s", buf);
+  }
+  else
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s",
+                e->output_running ? "running" : "done");
+  if (e->output_has_exit_code)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Exit: %d", e->output_exit_code);
+  if (e->output_running)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: running");
+  if (e->output_restored)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: restored");
+  if (e->output_truncated)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Truncated: yes");
+  if (e->output_limit > 0)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Bytes: %d of %d",
+                e->output_bytes, e->output_limit);
+  else
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Bytes: %d", e->output_bytes);
+  if (e->output_diagnostic_count > 0 ||
+      (e->output_diagnostics_truncated && e->output_diagnostic_limit > 0)) {
+    assist_add_section(a, "Diagnostics");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Diagnostics: %d%s",
+                e->output_diagnostic_count,
+                e->output_diagnostics_truncated ? " (truncated)" : "");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Index: %d of %d",
+                e->output_diagnostic_index,
+                e->output_diagnostic_count > 0
+                    ? e->output_diagnostic_count
+                    : e->output_diagnostic_limit);
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Keys: n next, p prev");
+    if (e->output_error && e->output_error[0]) {
+      assist_clean_copy(e->output_error, buf, sizeof(buf));
+      if (strlen(buf) > 100)
+        snprintf(buf + 97, sizeof(buf) - 97, "...");
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Error: %s", buf);
+    }
+  }
+  else if (e->output_error && e->output_error[0]) {
+    assist_add_section(a, "Error");
+    assist_clean_copy(e->output_error, buf, sizeof(buf));
+    if (strlen(buf) > 100)
+      snprintf(buf + 97, sizeof(buf) - 97, "...");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Error: %s", buf);
+  }
+  {
+    char wdir[1024];
+
+    if (e->output_cwd && e->output_cwd[0]) {
+      assist_clean_copy(e->output_cwd, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "cwd");
+    }
+    else {
+      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "workspace");
+    }
+  }
+}
+
+static void assist_build_man(Host *h, HostAssist *a) {
+  const HostMan *m = &h->man;
+  const ServiceManResult *r = &m->result;
+  char buf[512];
+
+  snprintf(a->mode_name, sizeof(a->mode_name), "Man");
+  snprintf(a->mode_key, sizeof(a->mode_key), "man");
+  snprintf(a->surface, sizeof(a->surface), "man");
+  snprintf(a->pane, sizeof(a->pane), "%s", h->special.pane);
+  snprintf(a->view, sizeof(a->view), "man");
+  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+  if (m->in_flight && !m->have_result)
+    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Man - loading");
+  else if (!m->have_result)
+    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Man - no page");
+  else if (r->ok)
+    assist_addf(a, HOST_ASSIST_LINE_HEADER, "Man - %s(%s)",
+                r->title && r->title[0] ? r->title : "?",
+                r->section && r->section[0] ? r->section : "?");
+  else
+    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Man - unavailable");
+  assist_add_section(a, "Page");
+  if (r->ok) {
+    assist_clean_copy(r->page && r->page[0] ? r->page
+                                            : (r->title ? r->title : ""),
+                      buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Page: %s(%s)",
+                buf[0] ? buf : "?",
+                r->section && r->section[0] ? r->section : "?");
+    if (r->line_count > 0)
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Line: %d of %d",
+                  m->scroll_top + 1, r->line_count);
+    else
+      assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Line: 0 of 0");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Sections: %d%s",
+                r->n_sections, r->sections_truncated ? " (truncated)" : "");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Links: %d%s", r->n_links,
+                r->links_truncated ? " (truncated)" : "");
+    if (r->truncated)
+      assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Truncated: yes");
+    if (r->n_sections > 0) {
+      AssistSec sec;
+      char target[HOST_ASSIST_ACTION_TARGET_CAP];
+      char ref[HOST_ASSIST_ACTION_REF_CAP];
+      int i;
+
+      if (r->man_id && r->man_id[0])
+        snprintf(target, sizeof(target), "%s", r->man_id);
+      else if (r->request_id && r->request_id[0])
+        snprintf(target, sizeof(target), "%s", r->request_id);
+      else
+        target[0] = '\0';
+      snprintf(ref, sizeof(ref), "%s/%s",
+               r->page ? r->page : "", r->section ? r->section : "");
+      assist_sec_begin(a, &sec, "man-sections", "Sections", 0);
+      for (i = 0; i < r->n_sections &&
+                  i < HOST_ASSIST_SECTION_ROW_CAP; i++) {
+        char row[256];
+
+        if (r->sections[i].title && r->sections[i].title[0])
+          snprintf(row, sizeof(row), "%s", r->sections[i].title);
+        else
+          snprintf(row, sizeof(row), "(section %d)", i + 1);
+        assist_sec_row(&sec, HOST_ASSIST_LINE_TEXT, row,
+                       i == m->section_index,
+                       HOST_ASSIST_ACTION_MAN_SECTION, i, target, ref);
+      }
+      assist_sec_end(&sec);
+    }
+  }
+  else if (m->in_flight && !m->have_result) {
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: loading");
+  }
+  else if (!m->have_result) {
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: no page");
+  }
+  else if (r->timed_out) {
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: timed out");
+  }
+  else if (r->cancelled) {
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: cancelled");
+  }
+  else {
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "State: unavailable");
+  }
+  {
+    char wdir[1024];
+
+    assist_workspace_dir(h, wdir, sizeof(wdir));
+    assist_add_footers(h, a, wdir, "workspace");
+  }
+}
+
+static void assist_build_special(Host *h, HostAssist *a, const char *kind) {
+  const char *name = assist_special_name(kind);
+  char buf[128];
+
+  snprintf(a->mode_name, sizeof(a->mode_name), "%s", name);
+  snprintf(a->mode_key, sizeof(a->mode_key), "%s", kind ? kind : "special");
+  snprintf(a->surface, sizeof(a->surface), "%s", kind ? kind : "special");
+  snprintf(a->pane, sizeof(a->pane), "%s", h->special.pane);
+  snprintf(a->view, sizeof(a->view), "%s", kind ? kind : "special");
+  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+  assist_addf(a, HOST_ASSIST_LINE_HEADER, "%s", name);
+  assist_add_section(a, "View");
+  assist_addf(a, HOST_ASSIST_LINE_TEXT, "Kind: %s", name);
+  if (strcmp(kind ? kind : "", "messages") == 0)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Messages: %d", h->msglog.count);
+  else if (strcmp(kind ? kind : "", "options") == 0)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Options: %d", h->options.count);
+  else if (strcmp(kind ? kind : "", "buffers") == 0)
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Filter: %s",
+                h->buflist.filter[0] ? "active" : "none");
+  else if (strcmp(kind ? kind : "", "about") == 0)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Native build information");
+  else if (strcmp(kind ? kind : "", "describe") == 0)
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "Buffer description");
+  else if (strcmp(kind ? kind : "", "describe-command") == 0) {
+    assist_clean_copy(h->dcmd.command, buf, sizeof(buf));
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "Command: %s",
+                buf[0] ? buf : "-");
+  }
+  {
+    char wdir[1024];
+
+    assist_workspace_dir(h, wdir, sizeof(wdir));
+    assist_add_footers(h, a, wdir, "workspace");
+  }
+}
+
+static void assist_build_safe_text(HostAssist *a) {
+  size_t used = 0;
+  int i;
+  int first = 1;
+
+  used = (size_t)snprintf(a->safe_text, sizeof(a->safe_text), "Assist");
+  if (a->mode_name[0] && used + 2 < sizeof(a->safe_text))
+    used += (size_t)snprintf(a->safe_text + used, sizeof(a->safe_text) - used,
+                             " %s", a->mode_name);
+  if (a->n_sections > 0 && used + 2 < sizeof(a->safe_text))
+    used += (size_t)snprintf(a->safe_text + used, sizeof(a->safe_text) - used,
+                             ":");
+  for (i = 0; i < a->n_lines && used + 2 < sizeof(a->safe_text); i++) {
+    if (a->lines[i].kind != HOST_ASSIST_LINE_SECTION)
+      continue;
+    used += (size_t)snprintf(a->safe_text + used, sizeof(a->safe_text) - used,
+                             "%s %s", first ? "" : ",", a->lines[i].text);
+    first = 0;
+  }
+}
+
+static void assist_build_current_text(HostAssist *a) {
+  size_t used = 0;
+  int i;
+  int first = 1;
+
+  a->current_text[0] = '\0';
+  for (i = 0; i < a->n_key_sections; i++) {
+    const HostAssistSection *s = &a->sections[i];
+    int n;
+
+    if (s->current < 0)
+      continue;
+    n = snprintf(a->current_text + used,
+                 sizeof(a->current_text) - used, "%s%s:%d",
+                 first ? "" : ",", s->key, s->current);
+    if (n < 0 || (size_t)n >= sizeof(a->current_text) - used)
+      break;
+    used += (size_t)n;
+    first = 0;
+  }
+}
+
+static void host_assist_build_content(Host *h) {
+  HostAssist *a = &h->assist;
+  const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceViewEntry *e = NULL;
+  const ServicePane *p = NULL;
+  const char *special = assist_special_kind(h);
+  HostModeInfo mi;
+  char title[512], htxt[768];
+  int modified = 0;
+  int i;
+  uint64_t ch = 1469598103934665603ULL;
+
+  a->n_lines = 0;
+  a->n_sections = 0;
+  a->n_key_sections = 0;
+  a->n_actions = 0;
+  a->dir_counts_valid = 0;
+  a->dir_files = 0;
+  a->dir_dirs = 0;
+  a->dir_links = 0;
+  a->footer_reserve = 3;
+  a->dir_footer_valid = 0;
+  a->dir_footer_line = -1;
+  a->dir_footer_path_len = 0;
+  a->dir_footer_len = 0;
+  a->dir_footer_scope[0] = '\0';
+  a->dir_footer_fp = 0;
+  a->current_text[0] = '\0';
+  a->surface[0] = '\0';
+  a->mode_key[0] = '\0';
+  a->mode_name[0] = '\0';
+  a->pane[0] = '\0';
+  a->view[0] = '\0';
+  if (special) {
+    if (strcmp(special, "man") == 0)
+      assist_build_man(h, a);
+    else
+      assist_build_special(h, a, special);
+    goto finish;
+  }
+  if (!host_mode_info_current(h, &mi, &e, &p)) {
+    if (h->svc && v) {
+      a->pane[0] = '\0';
+      if (service_active_pane(v))
+        snprintf(a->pane, sizeof(a->pane), "%s",
+                 service_active_pane(v)->id
+                     ? service_active_pane(v)->id : "");
+    }
+    snprintf(a->mode_name, sizeof(a->mode_name), "No view");
+    snprintf(a->mode_key, sizeof(a->mode_key), "none");
+    snprintf(a->surface, sizeof(a->surface), "none");
+    snprintf(a->view, sizeof(a->view), "-");
+    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+    assist_add_line(a, HOST_ASSIST_LINE_HEADER, "No view");
+    assist_add_section(a, "View");
+    assist_add_line(a, HOST_ASSIST_LINE_TEXT, "No active view");
+    {
+      char wdir[1024];
+
+      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "workspace");
+    }
+    goto finish;
+  }
+  snprintf(a->mode_key, sizeof(a->mode_key), "%s", mi.mode_key);
+  snprintf(a->mode_name, sizeof(a->mode_name), "%s", mi.mode_name);
+  snprintf(a->surface, sizeof(a->surface), "%s",
+           e && e->surface ? e->surface : mi.surface);
+  if (p && p->id)
+    snprintf(a->pane, sizeof(a->pane), "%s", p->id);
+  if (e && e->id)
+    snprintf(a->view, sizeof(a->view), "%s", e->id);
+  else if (!h->svc && h->core && slice_current_index(h->core) >= 0)
+    snprintf(a->view, sizeof(a->view), "%s",
+             slice_current_name(h->core));
+  title[0] = '\0';
+  if (e) {
+    const char *raw = e->title;
+
+    if (host_entry_is_editable(e)) {
+      raw = e->buffer_name && e->buffer_name[0] ? e->buffer_name
+                                                : e->title;
+      modified = e->modified ? 1 : 0;
+    }
+    else if (host_entry_is_dir(e)) {
+      raw = e->listing_path ? e->listing_path : e->title;
+    }
+    else if (host_entry_is_code(e)) {
+      raw = e->ext_title && e->ext_title[0] ? e->ext_title
+               : (e->title ? e->title : e->session_id);
+    }
+    else if (host_entry_is_output(e)) {
+      raw = e->title ? e->title : e->output_command;
+    }
+    assist_clean_copy(raw, title, sizeof(title));
+  }
+  else if (h->core && slice_current_index(h->core) >= 0) {
+    assist_clean_copy(slice_current_name(h->core), title, sizeof(title));
+    modified = slice_current_modified(h->core) ? 1 : 0;
+  }
+  if (!title[0])
+    snprintf(title, sizeof(title), "(no title)");
+  if (modified)
+    snprintf(htxt, sizeof(htxt), "%s - %s (modified)", a->mode_name,
+             title);
+  else
+    snprintf(htxt, sizeof(htxt), "%s - %s", a->mode_name, title);
+  assist_add_line(a, HOST_ASSIST_LINE_HEADER, "Assist");
+  assist_add_line(a, HOST_ASSIST_LINE_HEADER, htxt);
+  if (e) {
+    if (host_entry_is_dir(e))
+      assist_build_dir(h, a, v, e);
+    else if (host_entry_is_code(e))
+      assist_build_code(h, a, v, e);
+    else if (host_entry_is_output(e))
+      assist_build_output(h, a, e);
+    else if (host_entry_is_editable(e))
+      assist_build_editable(h, a, v, e, &mi);
+    else {
+      char wdir[1024];
+
+      assist_add_section(a, "View");
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Kind: %s",
+                  e->surface ? e->surface : "view");
+      if (e->status && e->status[0])
+        assist_addf(a, HOST_ASSIST_LINE_TEXT, "Status: %s", e->status);
+      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "workspace");
+    }
+  }
+  else if (h->core && slice_current_index(h->core) >= 0)
+    assist_build_editable(h, a, v, NULL, &mi);
+  else if (h->svc && v && v->n_panes == 0 && v->has_buffer) {
+    /* Legacy service local buffer shape: header already names the buffer. */
+    assist_add_section(a, "File");
+    assist_addf(a, HOST_ASSIST_LINE_TEXT, "State: %s",
+                v->modified ? "Modified" : "Clean");
+    if (v->point_line >= 0)
+      assist_addf(a, HOST_ASSIST_LINE_TEXT, "Line: %d, Col: %d",
+                  v->point_line + 1, v->point_col + 1);
+    {
+      char wdir[1024];
+
+      assist_workspace_dir(h, wdir, sizeof(wdir));
+      assist_add_footers(h, a, wdir, "workspace");
+    }
+  }
+  else {
+    char wdir[1024];
+
+    assist_workspace_dir(h, wdir, sizeof(wdir));
+    assist_add_footers(h, a, wdir, "workspace");
+  }
+
+finish:
+  a->footer_reserve = 0;
+  assist_build_current_text(a);
+  assist_build_safe_text(a);
+  for (i = 0; i < a->n_lines; i++) {
+    ch = assist_hash_i64(ch, a->lines[i].kind);
+    ch = assist_hash_i64(ch, a->lines[i].current);
+    ch = assist_hash_i64(ch, a->lines[i].action_kind);
+    ch = assist_hash_i64(ch, a->lines[i].action_index);
+    ch = assist_hash_i64(ch, a->lines[i].section);
+    ch = assist_hash_i64(ch, a->lines[i].row);
+    ch = assist_hash_str(ch, a->lines[i].text);
+  }
+  for (i = 0; i < a->n_key_sections; i++) {
+    const HostAssistSection *s = &a->sections[i];
+
+    ch = assist_hash_str(ch, s->key);
+    ch = assist_hash_str(ch, s->heading);
+    ch = assist_hash_i64(ch, s->n_rows);
+    ch = assist_hash_i64(ch, s->current);
+    ch = assist_hash_i64(ch, s->scroll);
+    ch = assist_hash_i64(ch, s->window_rows);
+    ch = assist_hash_i64(ch, s->shown);
+  }
+  ch = assist_hash_i64(ch, a->n_lines);
+  ch = assist_hash_i64(ch, a->n_sections);
+  ch = assist_hash_i64(ch, a->n_actions);
+  ch = assist_hash_str(ch, a->current_text);
+  a->content_hash = ch ? ch : 1;
+}
+
+/* ---------- layout / geometry ---------- */
+
+int host_assist_layout(Host *h, int frame_cols, int W, int s) {
+  HostAssist *a;
+  int cols = frame_cols;
+  int need;
+
+  if (!h)
+    return frame_cols;
+  a = &h->assist;
+  if (frame_cols < 1)
+    frame_cols = 1;
+  if (frame_cols > HOST_ASSIST_MAX_COLS)
+    frame_cols = HOST_ASSIST_MAX_COLS;
+  a->frame_cols = frame_cols;
+  a->y0 = h->content_top;
+  a->y1 = h->status_top;
+  a->visible = 0;
+  a->narrow = 0;
+  a->sidebar_cols = 0;
+  a->main_cols = frame_cols;
+  a->sep_x0 = 0;
+  a->sep_x1 = 0;
+  a->body_x0 = 0;
+  a->body_x1 = 0;
+  a->content_rows = 1;
+  if (h->line_h > 0 && a->y1 > a->y0) {
+    a->content_rows = (a->y1 - a->y0) / h->line_h;
+    if (a->content_rows < 1)
+      a->content_rows = 1;
+  }
+  if (!a->enabled)
+    return frame_cols;
+  need = HOST_ASSIST_MIN_COLS + HOST_ASSIST_MIN_MAIN_COLS;
+  if (frame_cols < need) {
+    a->narrow = 1;
+    return frame_cols;
+  }
+  if (a->width > 0)
+    cols = a->width;
+  else
+    cols = frame_cols / 4;
+  if (cols < HOST_ASSIST_MIN_COLS)
+    cols = HOST_ASSIST_MIN_COLS;
+  if (cols > frame_cols - HOST_ASSIST_MIN_MAIN_COLS)
+    cols = frame_cols - HOST_ASSIST_MIN_MAIN_COLS;
+  if (cols < 1) {
+    a->narrow = 1;
+    return frame_cols;
+  }
+  a->visible = 1;
+  a->sidebar_cols = cols;
+  a->main_cols = frame_cols - cols;
+  a->sep_x0 = h->margin_px +
+              (int)llround((double)a->main_cols * h->cell_w);
+  if (a->sep_x0 < 0)
+    a->sep_x0 = 0;
+  if (a->sep_x0 > W)
+    a->sep_x0 = W;
+  a->sep_x1 = a->sep_x0 + (s > 0 ? s : 1);
+  if (a->sep_x1 > W)
+    a->sep_x1 = W;
+  a->body_x0 = a->sep_x1 + 3 * (s > 0 ? s : 1);
+  a->body_x1 = W - h->margin_px;
+  if (a->body_x1 <= a->body_x0)
+    a->body_x1 = W - (s > 0 ? s : 1);
+  if (a->body_x1 <= a->body_x0) {
+    a->visible = 0;
+    a->sidebar_cols = 0;
+    a->main_cols = frame_cols;
+    a->sep_x0 = a->sep_x1 = a->body_x0 = a->body_x1 = 0;
+    a->narrow = 1;
+    return frame_cols;
+  }
+  return a->main_cols;
+}
+
+/* ---------- bounded log ---------- */
+
+void host_assist_log(Host *h, const char *source, const char *event,
+                     int force) {
+  HostAssist *a;
+  uint64_t sig = 1469598103934665603ULL;
+  char srcbuf[64], evbuf[64], vb[160], pb[128], safe[192], cur[192];
+  int forced = force ? 1 : 0;
+  int i;
+
+  if (!h || h->opt.quiet_log)
+    return;
+  a = &h->assist;
+  sig = assist_hash_i64(sig, a->enabled);
+  sig = assist_hash_i64(sig, a->visible);
+  sig = assist_hash_i64(sig, a->narrow);
+  sig = assist_hash_i64(sig, a->width);
+  sig = assist_hash_i64(sig, a->frame_cols);
+  sig = assist_hash_i64(sig, a->main_cols);
+  sig = assist_hash_i64(sig, a->sidebar_cols);
+  sig = assist_hash_i64(sig, a->sep_x0);
+  sig = assist_hash_i64(sig, a->sep_x1);
+  sig = assist_hash_i64(sig, a->body_x0);
+  sig = assist_hash_i64(sig, a->body_x1);
+  sig = assist_hash_i64(sig, a->y0);
+  sig = assist_hash_i64(sig, a->y1);
+  sig = assist_hash_i64(sig, a->content_rows);
+  sig = assist_hash_i64(sig, a->scroll_top);
+  sig = assist_hash_i64(sig, a->n_lines);
+  sig = assist_hash_i64(sig, a->n_sections);
+  sig = assist_hash_i64(sig, a->n_key_sections);
+  sig = assist_hash_i64(sig, a->n_actions);
+  sig = assist_hash_i64(sig, a->dir_counts_valid);
+  sig = assist_hash_i64(sig, a->dir_files);
+  sig = assist_hash_i64(sig, a->dir_dirs);
+  sig = assist_hash_i64(sig, a->dir_links);
+  sig = assist_hash_i64(sig, a->dir_footer_valid);
+  sig = assist_hash_i64(sig, a->dir_footer_line);
+  sig = assist_hash_i64(sig, a->dir_footer_path_len);
+  sig = assist_hash_i64(sig, a->dir_footer_len);
+  sig = assist_hash_str(sig, a->dir_footer_scope);
+  sig = assist_hash_i64(sig, (long long)a->dir_footer_fp);
+  sig = assist_hash_i64(sig, a->vc_loaded);
+  sig = assist_hash_i64(sig, a->vc_ok);
+  sig = assist_hash_i64(sig, a->vc_dirty);
+  sig = assist_hash_i64(sig, a->vc_detached);
+  sig = assist_hash_i64(sig, a->vc_no_head);
+  sig = assist_hash_i64(sig, a->vc_in_flight);
+  sig = assist_hash_str(sig, a->vc_state);
+  sig = assist_hash_i64(sig,
+                        (long long)assist_vc_fingerprint(a));
+  sig = assist_hash_i64(sig, (long long)a->content_hash);
+  sig = assist_hash_i64(sig, h->theme_light);
+  sig = assist_hash_i64(sig, h->scale);
+  sig = assist_hash_str(sig, a->surface);
+  sig = assist_hash_str(sig, a->mode_key);
+  sig = assist_hash_str(sig, a->mode_name);
+  sig = assist_hash_str(sig, a->pane);
+  sig = assist_hash_str(sig, a->view);
+  sig = assist_hash_str(sig, a->safe_text);
+  sig = assist_hash_str(sig, a->current_text);
+  for (i = 0; i < a->n_key_sections; i++) {
+    sig = assist_hash_str(sig, a->sections[i].key);
+    sig = assist_hash_i64(sig, a->sections[i].n_rows);
+    sig = assist_hash_i64(sig, a->sections[i].current);
+    sig = assist_hash_i64(sig, a->sections[i].scroll);
+    sig = assist_hash_i64(sig, a->sections[i].shown);
+  }
+  if (!forced && a->log_valid && sig == a->log_sig)
+    return;
+  a->log_sig = sig;
+  a->log_valid = 1;
+  log_escape_text(source ? source : "", srcbuf, sizeof(srcbuf));
+  log_escape_text(event ? event : "", evbuf, sizeof(evbuf));
+  log_escape_text(a->view, vb, sizeof(vb));
+  log_escape_text(a->pane, pb, sizeof(pb));
+  log_escape_text_limit(a->safe_text, safe, sizeof(safe), 160);
+  log_escape_text_limit(a->current_text, cur, sizeof(cur), 160);
+  printf("info host_assist source=%s event=%s surface=%s pane=%s view=\"%s\" "
+         "mode=%s visible=%d enabled=%d narrow=%d width=%d requested_width=%d "
+         "sidebar_cols=%d frame_cols=%d main_cols=%d x0=%d x1=%d y0=%d "
+         "y1=%d rows=%d total=%d sections=%d scroll=%d hash=%llx scale=%d "
+         "theme=%s text=\"%s\" actions=%d current=\"%s\" dir_counts=%d "
+         "dir_files=%d dir_dirs=%d dir_links=%d dir_footer=%d "
+         "dir_footer_line=%d dir_footer_scope=%s dir_path_len=%d "
+         "dir_footer_len=%d dir_footer_fp=%llx vc_loaded=%d vc_state=%s "
+         "vc_branch_len=%d vc_head_len=%d vc_dirty=%d vc_detached=%d "
+         "vc_no_head=%d vc_in_flight=%d vc_fp=%llx\n",
+         srcbuf, evbuf, a->surface[0] ? a->surface : "-",
+         pb[0] ? pb : "-", vb[0] ? vb : "-",
+         a->mode_key[0] ? a->mode_key : "-", a->visible, a->enabled,
+         a->narrow, a->visible ? a->sidebar_cols : a->width,
+         a->width, a->sidebar_cols, a->frame_cols, a->main_cols,
+         a->sep_x0, a->body_x1, a->y0, a->y1, a->content_rows,
+         a->n_lines, a->n_sections, a->scroll_top,
+         (unsigned long long)a->content_hash, h->scale,
+         host_theme_name(h), safe, a->n_actions, cur, a->dir_counts_valid,
+         a->dir_files, a->dir_dirs, a->dir_links, a->dir_footer_valid,
+         a->dir_footer_line,
+         a->dir_footer_scope[0] ? a->dir_footer_scope : "-",
+         a->dir_footer_path_len, a->dir_footer_len,
+         a->dir_footer_fp, a->vc_loaded,
+         a->vc_state[0] ? a->vc_state : "not_loaded",
+         (int)strlen(a->vc_branch), (int)strlen(a->vc_head), a->vc_dirty,
+         a->vc_detached, a->vc_no_head, a->vc_in_flight,
+         assist_vc_fingerprint(a));
+  fflush(stdout);
+}
+
+/* ---------- prepare / draw ---------- */
+
+void host_assist_prepare(Host *h) {
+  HostAssist *a;
+  uint64_t sig;
+  int rows;
+  int max_scroll;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  assist_vc_maybe_request(h, "state");
+  sig = assist_content_signature(h);
+  if (!a->built_valid || sig != a->built_sig) {
+    a->built_sig = sig;
+    a->built_valid = 1;
+    host_assist_build_content(h);
+  }
+  rows = a->content_rows > 0 ? a->content_rows : 1;
+  if (h->line_h > 0 && a->y1 > a->y0) {
+    rows = (a->y1 - a->y0) / h->line_h;
+    if (rows < 1)
+      rows = 1;
+    a->content_rows = rows;
+  }
+  max_scroll = a->n_lines > rows ? a->n_lines - rows : 0;
+  if (a->scroll_top > max_scroll)
+    a->scroll_top = max_scroll;
+  if (a->scroll_top < 0)
+    a->scroll_top = 0;
+  if (a->frame_cols > 0)
+    host_assist_log(h, "state", "frame", 0);
+}
+
+void host_assist_draw(Host *h, ShmBuffer *b) {
+  const HostPalette *pal;
+  HostAssist *a;
+  int s;
+  int y0, y1, rows, r, visible_rows;
+
+  if (!h || !b)
+    return;
+  a = &h->assist;
+  if (!a->visible)
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  y0 = a->y0 < 0 ? 0 : a->y0;
+  y1 = a->y1 > b->h ? b->h : a->y1;
+  if (y1 <= y0 || a->body_x1 <= a->body_x0)
+    return;
+  buf_fill_color(b, a->sep_x0, y0, b->w, y1, pal->gutter_bg);
+  if (a->sep_x1 > a->sep_x0)
+    buf_fill_color(b, a->sep_x0, y0, a->sep_x1, y1, pal->pane_divider);
+  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  visible_rows = rows;
+  for (r = 0; r < visible_rows; r++) {
+    int idx = a->scroll_top + r;
+    const HostAssistLine *ln;
+    int row_y;
+    int baseline;
+    HostColor color;
+    int bold;
+
+    if (idx >= a->n_lines)
+      break;
+    ln = &a->lines[idx];
+    row_y = y0 + r * h->line_h;
+    baseline = row_y + h->ascent_px;
+    if (ln->kind == HOST_ASSIST_LINE_HEADER) {
+      color = pal->text_emph;
+      bold = 1;
+    }
+    else if (ln->kind == HOST_ASSIST_LINE_SECTION) {
+      color = pal->text_emph;
+      bold = 1;
+    }
+    else if (ln->kind == HOST_ASSIST_LINE_DIM) {
+      color = pal->text_dim;
+      bold = 0;
+    }
+    else if (ln->current) {
+      color = pal->text_emph;
+      bold = 1;
+    }
+    else {
+      color = pal->text_primary;
+      bold = 0;
+    }
+    draw_text_run(h, b, ln->text, strlen(ln->text), (double)a->body_x0,
+                  (double)baseline, a->body_x0, row_y,
+                  a->body_x1, row_y + h->line_h, color, bold);
+  }
+  if (a->n_lines > visible_rows) {
+    int tx0 = b->w - 4 * s;
+    int tx1 = b->w - 2 * s;
+    int max_scroll = a->n_lines - visible_rows;
+    int track_len = y1 - y0;
+    int thumb_len = track_len * visible_rows / a->n_lines;
+    int thumb_y;
+
+    if (tx0 < a->sep_x1)
+      tx0 = a->sep_x1;
+    if (tx1 > tx0 && track_len > 2 * s) {
+      if (thumb_len < 3 * s)
+        thumb_len = 3 * s;
+      if (thumb_len > track_len)
+        thumb_len = track_len;
+      thumb_y = y0 + (int)((long long)(track_len - thumb_len) *
+                           a->scroll_top / max_scroll);
+      buf_fill_color(b, tx0, y0, tx1, y1, pal->pane_divider);
+      buf_fill_color(b, tx0, thumb_y, tx1, thumb_y + thumb_len,
+                     pal->text_dim);
+    }
+  }
+}
+
+/* ---------- row actions ---------- */
+
+static const char *assist_action_kind_name(int kind) {
+  switch (kind) {
+  case HOST_ASSIST_ACTION_SESSION:
+    return "session";
+  case HOST_ASSIST_ACTION_MAN_SECTION:
+    return "man-section";
+  case HOST_ASSIST_ACTION_PAGE:
+    return "page";
+  case HOST_ASSIST_ACTION_VC_STATUS:
+    return "vc-status";
+  case HOST_ASSIST_ACTION_VC_LOG:
+    return "vc-log";
+  default:
+    return "none";
+  }
+}
+
+static void assist_log_action(Host *h, const char *source, int kind,
+                              const char *section, int row, int index,
+                              const char *target, const char *result, int ok,
+                              int no_mutation, int line1) {
+  char tbuf[128];
+  char sbuf[48];
+
+  (void)h;
+  log_escape_text(target ? target : "-", tbuf, sizeof(tbuf));
+  log_escape_text(section && section[0] ? section : "-", sbuf,
+                  sizeof(sbuf));
+  printf("info host_assist_action action=activate source=%s kind=%s "
+         "section=%s row=%d index=%d line=%d target=\"%s\" result=%s ok=%d "
+         "no_mutation=%d\n",
+         source ? source : "pointer", assist_action_kind_name(kind), sbuf,
+         row, index, line1, tbuf, result ? result : "", ok,
+         no_mutation ? 1 : 0);
+  fflush(stdout);
+}
+
+static void assist_reveal_line(Host *h, int line) {
+  if (!h || line < 0)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = v ? service_active_pane(v) : NULL;
+    int rows;
+    int first;
+    int y;
+
+    if (!p || !p->id || !p->id[0])
+      return;
+    rows = host_pane_content_rows(p);
+    first = p->first_line;
+    if (line >= first && line < first + rows)
+      return;
+    y = line < first ? line : line - rows + 1;
+    if (y < 0)
+      y = 0;
+    {
+      char fields[64];
+
+      snprintf(fields, sizeof(fields), "\"y\":%d", y);
+      (void)host_send_window_request(h, "view-scroll", fields);
+    }
+    return;
+  }
+  update_scroll(h);
+}
+
+static void host_assist_activate_line(Host *h, int idx, const char *source) {
+  HostAssist *a;
+  HostAssistLine *ln;
+  int kind;
+  int action_index;
+  int row;
+  char target[HOST_ASSIST_ACTION_TARGET_CAP];
+  char ref[HOST_ASSIST_ACTION_REF_CAP];
+  char seckey[HOST_ASSIST_SECTION_KEY_CAP];
+
+  if (!h)
+    return;
+  a = &h->assist;
+  if (!a->built_valid)
+    host_assist_prepare(h);
+  if (idx < 0 || idx >= a->n_lines) {
+    assist_log_action(h, source, HOST_ASSIST_ACTION_NONE, "", -1, -1, "",
+                      "no_action", 0, 1, 0);
+    return;
+  }
+  ln = &a->lines[idx];
+  kind = ln->action_kind;
+  action_index = ln->action_index;
+  row = ln->row;
+  seckey[0] = '\0';
+  if (ln->section >= 0 && ln->section < a->n_key_sections)
+    snprintf(seckey, sizeof(seckey), "%s", a->sections[ln->section].key);
+  snprintf(target, sizeof(target), "%s", ln->action_target);
+  snprintf(ref, sizeof(ref), "%s", ln->action_ref);
+  if (kind == HOST_ASSIST_ACTION_NONE) {
+    assist_log_action(h, source, kind, seckey, row, action_index, target,
+                      "no_action", 0, 1, 0);
+    return;
+  }
+  if (kind == HOST_ASSIST_ACTION_SESSION) {
+    const ServiceView *v;
+    int sin = -1;
+    int active;
+    int i;
+    int ok;
+    char call_target[256];
+
+    if (!h->svc) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    v = service_client_view(h->svc);
+    for (i = 0; v && i < v->n_sessions; i++) {
+      const ServiceSession *ss = &v->sessions[i];
+
+      if ((ss->id && strcmp(ss->id, target) == 0) ||
+          (ss->view && strcmp(ss->view, target) == 0)) {
+        sin = i;
+        break;
+      }
+    }
+    if (sin < 0) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    active = host_active_session_index(v);
+    if (active == sin) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "current", 1, 1, 0);
+      return;
+    }
+    snprintf(call_target, sizeof(call_target), "%s",
+             v->sessions[sin].id && v->sessions[sin].id[0]
+                 ? v->sessions[sin].id : target);
+    ok = host_session_select(h, call_target, "assist");
+    if (ok) {
+      assist_log_action(h, source, kind, seckey, row, action_index,
+                        call_target, "switched", 1, 0, 0);
+      h->redraw_needed = 1;
+      host_assist_prepare(h);
+    }
+    else
+      assist_log_action(h, source, kind, seckey, row, action_index,
+                        call_target, "failed", 0, 1, 0);
+    return;
+  }
+  if (kind == HOST_ASSIST_ACTION_MAN_SECTION) {
+    const ServiceManResult *r;
+    int match = 1;
+
+    if (!host_man_active(h) || !h->man.have_result || !h->man.result.ok) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    r = &h->man.result;
+    if (action_index < 0 || action_index >= r->n_sections) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    if (target[0]) {
+      if (!((r->man_id && strcmp(target, r->man_id) == 0) ||
+            (r->request_id && strcmp(target, r->request_id) == 0)))
+        match = 0;
+    }
+    else if (ref[0]) {
+      char curref[HOST_ASSIST_ACTION_REF_CAP];
+
+      snprintf(curref, sizeof(curref), "%s/%s",
+               r->page ? r->page : "", r->section ? r->section : "");
+      if (strcmp(ref, curref) != 0)
+        match = 0;
+    }
+    if (!match) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    host_man_section_select(h, action_index, "assist");
+    assist_log_action(h, source, kind, seckey, row, action_index, target,
+                      "selected", 1, 0, 0);
+    h->redraw_needed = 1;
+    host_assist_prepare(h);
+    return;
+  }
+  if (kind == HOST_ASSIST_ACTION_PAGE) {
+    const char *body = NULL;
+    const char *curtarget = "";
+    int total_lines;
+    size_t len;
+    size_t pstart;
+    size_t pend;
+    size_t cstart;
+    size_t cend;
+    char offbuf[32];
+    int ok;
+
+    if (h->svc) {
+      const ServiceView *v = service_client_view(h->svc);
+      const ServiceViewEntry *ae = NULL;
+      int pl = 0;
+      int pc = 0;
+
+      if (!v || !host_service_edit_point_state(h, v, &ae, &pl, &pc, NULL,
+                                               NULL, NULL, NULL, &body)) {
+        assist_log_action(h, source, kind, seckey, row, action_index, target,
+                          "stale", 0, 1, 0);
+        return;
+      }
+      if (!ae || !host_entry_is_editable(ae)) {
+        assist_log_action(h, source, kind, seckey, row, action_index, target,
+                          "stale", 0, 1, 0);
+        return;
+      }
+      curtarget = assist_editable_target(ae, "");
+      if (strcmp(target, curtarget) != 0 &&
+          !(ae->buffer_name && strcmp(target, ae->buffer_name) == 0)) {
+        assist_log_action(h, source, kind, seckey, row, action_index, target,
+                          "stale", 0, 1, 0);
+        return;
+      }
+    }
+    else if (h->core && slice_current_index(h->core) >= 0) {
+      const char *name = slice_current_name(h->core);
+
+      curtarget = name ? name : "";
+      if (strcmp(target, curtarget) != 0) {
+        assist_log_action(h, source, kind, seckey, row, action_index, target,
+                          "stale", 0, 1, 0);
+        return;
+      }
+      body = slice_current_text(h->core);
+    }
+    else {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    if (!body) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    len = strlen(body);
+    total_lines = count_lines(body, len);
+    if (action_index < 1 || action_index >= total_lines) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    line_bounds(body, len, action_index - 1, &pstart, &pend);
+    if (pend > pstart && body[pend - 1] == '\r')
+      pend--;
+    if (pend <= pstart || body[pstart] != '\f') {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    line_bounds(body, len, action_index, &cstart, &cend);
+    if (cstart > 0x7fffffffULL) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    snprintf(offbuf, sizeof(offbuf), "%d", (int)cstart);
+    ok = host_apply_command(h, "set-point", offbuf);
+    if (!ok) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "failed", 0, 1, action_index + 1);
+      return;
+    }
+    assist_reveal_line(h, action_index);
+    assist_log_action(h, source, kind, seckey, row, action_index, target,
+                      "jumped", 1, 0, action_index + 1);
+    h->redraw_needed = 1;
+    host_assist_prepare(h);
+    return;
+  }
+  if (kind == HOST_ASSIST_ACTION_VC_STATUS ||
+      kind == HOST_ASSIST_ACTION_VC_LOG) {
+    const char *vact = kind == HOST_ASSIST_ACTION_VC_STATUS ? "status"
+                                                             : "log";
+    int ok;
+
+    if (!h->svc || !a->vc_loaded || !a->vc_ok) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "stale", 0, 1, 0);
+      return;
+    }
+    ok = host_vc_request_action(h, vact, "assist");
+    if (ok) {
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "opened", 1, 1, 0);
+      h->redraw_needed = 1;
+      host_assist_prepare(h);
+    }
+    else
+      assist_log_action(h, source, kind, seckey, row, action_index, target,
+                        "failed", 0, 1, 0);
+    return;
+  }
+  assist_log_action(h, source, kind, seckey, row, action_index, target,
+                    "stale", 0, 1, 0);
+}
+
+/* ---------- commands / script / state ---------- */
+
+int host_assist_set_enabled(Host *h, int enabled, const char *source,
+                            const char *event) {
+  HostAssist *a;
+  int before;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  before = a->enabled;
+  a->enabled = enabled ? 1 : 0;
+  if (a->enabled && !before)
+    a->scroll_top = 0;
+  layout_sync(h);
+  host_assist_prepare(h);
+  a->log_valid = 0;
+  host_assist_log(h, source, event, 1);
+  h->redraw_partial_ok = 0;
+  h->redraw_needed = 1;
+  if (h->mapped && h->opt.window_state_file)
+    host_write_window_state(h);
+  return a->enabled != before;
+}
+
+int host_assist_scroll_by(Host *h, int delta, const char *source) {
+  HostAssist *a;
+  int max_scroll;
+  int before;
+  int rows;
+
+  if (!h || delta == 0)
+    return 0;
+  a = &h->assist;
+  if (!a->visible)
+    return 0;
+  host_assist_prepare(h);
+  rows = a->content_rows > 0 ? a->content_rows : 1;
+  max_scroll = a->n_lines > rows ? a->n_lines - rows : 0;
+  before = a->scroll_top;
+  a->scroll_top += delta;
+  if (a->scroll_top < 0)
+    a->scroll_top = 0;
+  if (a->scroll_top > max_scroll)
+    a->scroll_top = max_scroll;
+  printf("info host_assist_scroll action=%s delta=%d total=%d rows=%d "
+         "scroll=%d old_scroll=%d moved=%d source=%s\n",
+         delta >= 0 ? "down" : "up", delta, a->n_lines, rows,
+         a->scroll_top, before, a->scroll_top != before ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  if (a->scroll_top != before) {
+    a->log_valid = 0;
+    host_assist_log(h, source ? source : "scroll", "scroll", 1);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+static int assist_section_scroll_by(Host *h, const char *key, int delta,
+                                    const char *source) {
+  HostAssist *a;
+  HostAssistSection *sec = NULL;
+  int i;
+  int before;
+  int max_scroll;
+  int after;
+
+  if (!h || !key || !key[0] || delta == 0)
+    return 0;
+  a = &h->assist;
+  if (!a->built_valid)
+    host_assist_prepare(h);
+  for (i = 0; i < a->n_key_sections; i++) {
+    if (strcmp(a->sections[i].key, key) == 0) {
+      sec = &a->sections[i];
+      break;
+    }
+  }
+  if (!sec) {
+    printf("info host_assist_section_scroll key=%s found=0 moved=0 source=%s\n",
+           key, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (sec->window_rows <= 0 || sec->n_rows <= sec->window_rows) {
+    printf("info host_assist_section_scroll key=%s rows=%d window=%d "
+           "scroll=%d old_scroll=%d moved=0 source=%s\n",
+           key, sec->n_rows, sec->window_rows, sec->scroll, sec->scroll,
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  max_scroll = sec->n_rows - sec->window_rows;
+  before = sec->scroll;
+  after = before + delta;
+  if (after < 0)
+    after = 0;
+  if (after > max_scroll)
+    after = max_scroll;
+  printf("info host_assist_section_scroll key=%s rows=%d window=%d "
+         "scroll=%d old_scroll=%d moved=%d source=%s\n",
+         key, sec->n_rows, sec->window_rows, after, before,
+         after != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (after == before)
+    return 0;
+  sec->scroll = after;
+  assist_scroll_store(a, sec->key, after);
+  a->built_valid = 0;
+  a->log_valid = 0;
+  host_assist_prepare(h);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
+                          const char *source) {
+  HostAssist *a;
+  int s;
+  int by;
+  int row;
+  int idx;
+
+  if (!h || delta == 0)
+    return 0;
+  if (!host_assist_contains(h, lx, ly))
+    return 0;
+  a = &h->assist;
+  host_assist_prepare(h);
+  s = h->scale > 0 ? h->scale : 1;
+  by = (int)(ly * (double)s);
+  if (h->line_h > 0) {
+    row = (by - a->y0) / h->line_h;
+    idx = a->scroll_top + row;
+    if (row >= 0 && idx >= 0 && idx < a->n_lines) {
+      const HostAssistLine *ln = &a->lines[idx];
+
+      if (ln->section >= 0 && ln->section < a->n_key_sections) {
+        const HostAssistSection *sec = &a->sections[ln->section];
+
+        if (sec->window_rows > 0 && sec->n_rows > sec->window_rows)
+          return assist_section_scroll_by(h, sec->key, delta, source);
+      }
+    }
+  }
+  return host_assist_scroll_by(h, delta, source);
+}
+
+int host_assist_contains(const Host *h, double lx, double ly) {
+  const HostAssist *a;
+  int s;
+  int bx;
+  int by;
+  int W;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  return bx >= a->sep_x0 && bx < W && by >= a->y0 && by < a->y1;
+}
+
+int host_assist_hit_action(const Host *h, double lx, double ly) {
+  const HostAssist *a;
+  int s;
+  int by;
+  int row;
+  int idx;
+
+  if (!host_assist_contains(h, lx, ly))
+    return 0;
+  a = &h->assist;
+  if (h->line_h <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  by = (int)(ly * (double)s);
+  row = (by - a->y0) / h->line_h;
+  idx = a->scroll_top + row;
+  if (row < 0 || idx < 0 || idx >= a->n_lines)
+    return 0;
+  return a->lines[idx].action_kind != HOST_ASSIST_ACTION_NONE;
+}
+
+void host_assist_pointer_click(Host *h, double lx, double ly) {
+  HostAssist *a;
+  int s;
+  int by;
+  int row;
+  int idx;
+
+  if (!host_assist_contains(h, lx, ly))
+    return;
+  a = &h->assist;
+  host_assist_prepare(h);
+  printf("info host_assist action=click in_sidebar=1 consumed=1 source=pointer "
+         "x=%d y=%d\n", (int)lx, (int)ly);
+  fflush(stdout);
+  if (h->line_h <= 0)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  by = (int)(ly * (double)s);
+  row = (by - a->y0) / h->line_h;
+  idx = a->scroll_top + row;
+  host_assist_activate_line(h, idx, "pointer");
+}
+
+static int assist_parse_posint(const char *s, int *out) {
+  char *end = NULL;
+  long v;
+
+  if (!s || !s[0] || !isdigit((unsigned char)s[0]))
+    return 0;
+  v = strtol(s, &end, 10);
+  if (!end || *end)
+    return 0;
+  if (v < 0 || v > HOST_ASSIST_MAX_COLS)
+    return 0;
+  *out = (int)v;
+  return 1;
+}
+
+static void assist_log_sections(Host *h) {
+  HostAssist *a;
+  int i;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  host_assist_prepare(h);
+  for (i = 0; i < a->n_key_sections; i++) {
+    const HostAssistSection *s = &a->sections[i];
+    char hbuf[128];
+    char kbuf[64];
+    int action_rows = 0;
+    int li;
+
+    log_escape_text(s->heading, hbuf, sizeof(hbuf));
+    log_escape_text(s->key, kbuf, sizeof(kbuf));
+    for (li = 0; li < a->n_lines; li++) {
+      const HostAssistLine *ln = &a->lines[li];
+
+      if (ln->section == i && ln->row >= 0 &&
+          ln->action_kind != HOST_ASSIST_ACTION_NONE)
+        action_rows++;
+    }
+    printf("info host_assist_section key=%s heading=\"%s\" rows=%d shown=%d "
+           "scroll=%d window=%d current=%d heading_line=%d first_row_line=%d "
+           "action_rows=%d\n",
+           kbuf, hbuf, s->n_rows, s->shown, s->scroll, s->window_rows,
+           s->current, s->heading_line, s->first_row_line, action_rows);
+    fflush(stdout);
+  }
+}
+
+int host_assist_script(Host *h, const char *arg, const char *source) {
+  char buf[256];
+  char action[32], rest[192];
+  char *p;
+  HostAssist *a;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  snprintf(buf, sizeof(buf), "%s", arg ? arg : "");
+  p = buf;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  action[0] = '\0';
+  {
+    size_t n = 0;
+
+    while (*p && *p != ' ' && *p != '\t' && n + 1 < sizeof(action))
+      action[n++] = *p++;
+    action[n] = '\0';
+    while (*p == ' ' || *p == '\t')
+      p++;
+    snprintf(rest, sizeof(rest), "%.*s", (int)(sizeof(rest) - 1), p);
+  }
+  if (!action[0] || strcmp(action, "toggle") == 0) {
+    (void)host_assist_set_enabled(h, !a->enabled, source, "toggle");
+    return 1;
+  }
+  if (strcmp(action, "on") == 0) {
+    (void)host_assist_set_enabled(h, 1, source, "on");
+    return 1;
+  }
+  if (strcmp(action, "off") == 0) {
+    (void)host_assist_set_enabled(h, 0, source, "off");
+    return 1;
+  }
+  if (strcmp(action, "status") == 0) {
+    layout_sync(h);
+    host_assist_prepare(h);
+    a->log_valid = 0;
+    host_assist_log(h, source ? source : "script", "status", 1);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(action, "sections") == 0) {
+    layout_sync(h);
+    assist_log_sections(h);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(action, "click") == 0) {
+    int idx;
+
+    if (!assist_parse_posint(rest, &idx))
+      return 0;
+    host_assist_prepare(h);
+    host_assist_activate_line(h, idx, source ? source : "script");
+    return 1;
+  }
+  if (strcmp(action, "row") == 0) {
+    char key[HOST_ASSIST_SECTION_KEY_CAP];
+    char idxbuf[32];
+    const char *q = rest;
+    size_t n = 0;
+    int want_row;
+    int i;
+    int sec = -1;
+
+    while (*q == ' ' || *q == '\t')
+      q++;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(key))
+      key[n++] = *q++;
+    key[n] = '\0';
+    while (*q == ' ' || *q == '\t')
+      q++;
+    n = 0;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(idxbuf))
+      idxbuf[n++] = *q++;
+    idxbuf[n] = '\0';
+    if (!key[0] || !assist_parse_posint(idxbuf, &want_row))
+      return 0;
+    host_assist_prepare(h);
+    for (i = 0; i < a->n_key_sections; i++) {
+      if (strcmp(a->sections[i].key, key) == 0) {
+        sec = i;
+        break;
+      }
+    }
+    if (sec >= 0) {
+      for (i = 0; i < a->n_lines; i++) {
+        const HostAssistLine *ln = &a->lines[i];
+
+        if (ln->section == sec && ln->row == want_row) {
+          host_assist_activate_line(h, i, source ? source : "script");
+          return 1;
+        }
+      }
+      assist_log_action(h, source ? source : "script",
+                        HOST_ASSIST_ACTION_NONE, key, want_row, want_row, "",
+                        "stale", 0, 1, 0);
+      return 1;
+    }
+    assist_log_action(h, source ? source : "script",
+                      HOST_ASSIST_ACTION_NONE, key, want_row, want_row, "",
+                      "stale", 0, 1, 0);
+    return 1;
+  }
+  if (strcmp(action, "width") == 0) {
+    char tok[32];
+    const char *q = rest;
+    size_t n = 0;
+    int w;
+
+    while (q[n] && q[n] != ' ' && q[n] != '\t' && n + 1 < sizeof(tok)) {
+      tok[n] = q[n];
+      n++;
+    }
+    tok[n] = '\0';
+    if (!assist_parse_posint(tok, &w))
+      return 0;
+    a->width = w;
+    layout_sync(h);
+    host_assist_prepare(h);
+    a->log_valid = 0;
+    host_assist_log(h, source ? source : "script", "width", 1);
+    h->redraw_partial_ok = 0;
+    h->redraw_needed = 1;
+    if (h->mapped && h->opt.window_state_file)
+      host_write_window_state(h);
+    return 1;
+  }
+  if (strcmp(action, "scroll") == 0) {
+    char dir[32], cnt[32];
+    const char *q = rest;
+    size_t n = 0;
+    int delta = 1;
+
+    while (*q == ' ' || *q == '\t')
+      q++;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(dir))
+      dir[n++] = *q++;
+    dir[n] = '\0';
+    while (*q == ' ' || *q == '\t')
+      q++;
+    n = 0;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(cnt))
+      cnt[n++] = *q++;
+    cnt[n] = '\0';
+    if (cnt[0]) {
+      if (!assist_parse_posint(cnt, &delta))
+        return 0;
+      if (delta < 1)
+        delta = 1;
+    }
+    if (strcmp(dir, "up") == 0)
+      host_assist_scroll_by(h, -delta, source ? source : "script");
+    else if (strcmp(dir, "down") == 0)
+      host_assist_scroll_by(h, delta, source ? source : "script");
+    else if (strcmp(dir, "top") == 0)
+      host_assist_scroll_by(h, -1000000, source ? source : "script");
+    else if (strcmp(dir, "bottom") == 0)
+      host_assist_scroll_by(h, 1000000, source ? source : "script");
+    else
+      return 0;
+    return 1;
+  }
+  if (strcmp(action, "scroll-section") == 0) {
+    char key[32], dir[32], cnt[32];
+    const char *q = rest;
+    size_t n = 0;
+    int delta = 1;
+
+    while (*q == ' ' || *q == '\t')
+      q++;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(key))
+      key[n++] = *q++;
+    key[n] = '\0';
+    if (!key[0])
+      return 0;
+    while (*q == ' ' || *q == '\t')
+      q++;
+    n = 0;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(dir))
+      dir[n++] = *q++;
+    dir[n] = '\0';
+    while (*q == ' ' || *q == '\t')
+      q++;
+    n = 0;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(cnt))
+      cnt[n++] = *q++;
+    cnt[n] = '\0';
+    if (cnt[0]) {
+      if (!assist_parse_posint(cnt, &delta))
+        return 0;
+      if (delta < 1)
+        delta = 1;
+    }
+    if (strcmp(dir, "up") == 0)
+      (void)assist_section_scroll_by(h, key, -delta,
+                                     source ? source : "script");
+    else if (strcmp(dir, "down") == 0)
+      (void)assist_section_scroll_by(h, key, delta,
+                                     source ? source : "script");
+    else if (strcmp(dir, "top") == 0)
+      (void)assist_section_scroll_by(h, key, -1000000,
+                                     source ? source : "script");
+    else if (strcmp(dir, "bottom") == 0)
+      (void)assist_section_scroll_by(h, key, 1000000,
+                                     source ? source : "script");
+    else
+      return 0;
+    return 1;
+  }
+  if (strcmp(action, "refresh") == 0 ||
+      strcmp(action, "vc-refresh") == 0) {
+    a->vc_refresh_pending = 1;
+    assist_vc_maybe_request(h, source ? source : "script");
+    layout_sync(h);
+    host_assist_prepare(h);
+    a->log_valid = 0;
+    host_assist_log(h, source ? source : "script", "refresh", 1);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(action, "vc-wait") == 0 || strcmp(action, "vc_wait") == 0) {
+    char tok[32];
+    const char *q = rest;
+    size_t n = 0;
+    int timeout = HOST_ASSIST_VC_DEFAULT_TIMEOUT_MS;
+    double deadline;
+    int ok;
+
+    while (*q == ' ' || *q == '\t')
+      q++;
+    while (*q && *q != ' ' && *q != '\t' && n + 1 < sizeof(tok))
+      tok[n++] = *q++;
+    tok[n] = '\0';
+    if (tok[0]) {
+      char *end = NULL;
+      long v;
+
+      if (!isdigit((unsigned char)tok[0]))
+        return 0;
+      v = strtol(tok, &end, 10);
+      if (!end || *end || v < 1 || v > 60000)
+        return 0;
+      timeout = (int)v;
+    }
+    deadline = now_ms() + (double)timeout;
+    for (;;) {
+      int pending = a->vc_in_flight ||
+                    (h->svc && service_client_vc_pending(h->svc) > 0);
+
+      if (!pending)
+        break;
+      if (now_ms() >= deadline)
+        break;
+      if (host_pump_service(h, 10, 0) != 0)
+        return 0;
+    }
+    if (host_pump_service(h, 0, 0) != 0)
+      return 0;
+    ok = !a->vc_in_flight &&
+         (!h->svc || service_client_vc_pending(h->svc) == 0);
+    printf("info host_assist_vc_wait ok=%d pending=%d timeout_ms=%d "
+           "source=%s\n",
+           ok, a->vc_in_flight, timeout, source ? source : "script");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+void host_assist_state_load(Host *h) {
+  char why[128];
+  PJson *root;
+  PJson *schema;
+  PJson *v;
+  PJson *w;
+  int enabled = 0;
+  int width = 0;
+  int loaded = 0;
+
+  if (!h || !h->opt.window_state_file)
+    return;
+  why[0] = '\0';
+  root = host_profile_read_json(h->opt.window_state_file, why, sizeof(why));
+  if (!root) {
+    if (why[0] && strcmp(why, "not found") != 0) {
+      char ebuf[128];
+
+      log_escape_text(why, ebuf, sizeof(ebuf));
+      printf("info host_assist_state loaded=0 reason=\"%s\"\n", ebuf);
+      fflush(stdout);
+    }
+    return;
+  }
+  schema = pj_get(root, "schema");
+  if (!schema || schema->kind != PJ_STR ||
+      strcmp(schema->str, "trich-window-state/v1") != 0) {
+    printf("info host_assist_state loaded=0 reason=\"schema\"\n");
+    fflush(stdout);
+    pj_free(root);
+    return;
+  }
+  loaded = 1;
+  v = pj_get(root, "assist");
+  if (v && v->kind == PJ_BOOL)
+    enabled = v->boolean ? 1 : 0;
+  w = pj_get(root, "assist_width");
+  if (w && w->kind == PJ_NUM && isfinite(w->num) &&
+      w->num == floor(w->num) && w->num >= 0.0 &&
+      w->num <= (double)HOST_ASSIST_MAX_COLS)
+    width = (int)w->num;
+  h->assist.enabled = enabled;
+  h->assist.width = width;
+  printf("info host_assist_state loaded=%d assist=%d width=%d\n", loaded,
+         enabled, width);
+  fflush(stdout);
+  pj_free(root);
+}

@@ -1,0 +1,3629 @@
+{
+  "schema": "trich-mounts-oracle/v1",
+  "recorded": "2026-12-23",
+  "legacy_file": "js/main-code-mounts.mjs",
+  "legacy_commit": "0dd78b914eb59bdfa5eedbc8ae69b179cbc5fd24",
+  "expectations": {
+    "containerHome:{\"t\":\"array\",\"v\":[]}": "/home/matt",
+    "containerAuthPath:{\"t\":\"array\",\"v\":[]}": "/home/matt/.local/share/opencode/auth.json",
+    "worktreeRoot:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"string\",\"v\":\"run-1\"}]}": "/h/worktrees/run-1",
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"undefined\"}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"undefined\"}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p == h('/src/sync') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/src/infra\"},{\"t\":\"string\",\"v\":\"~\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/infra",
+        "label": "~/src/infra",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h",
+        "label": "/h",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p == h('/src/sync') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/src/infra\"},{\"t\":\"string\",\"v\":\"~\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-infra": {
+        "path": "/h/src/infra",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "-h": {
+        "path": "/h",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p == h('/src/sync') ? 0 : 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/src/infra\"},{\"t\":\"string\",\"v\":\"~\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/infra:/h/src/infra",
+      "-v",
+      "/h:/h",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p == h('/src/sync') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/src/infra\"},{\"t\":\"string\",\"v\":\"~\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p == h('/src/sync') ? 0 : 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/src/infra\"},{\"t\":\"string\",\"v\":\"~\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/def\"}],[\"value\",{\"t\":\"object\",\"v\":null}]]},{\"t\":\"string\",\"v\":\"~/src/bare\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/4",
+        "label": "~/4",
+        "ro": 0,
+        "value": 0
+      },
+      {
+        "path": "/h/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 0
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/def",
+        "label": "~/src/def",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bare",
+        "label": "~/src/bare",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/def\"}],[\"value\",{\"t\":\"object\",\"v\":null}]]},{\"t\":\"string\",\"v\":\"~/src/bare\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-def": {
+        "path": "/h/src/def",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bare": {
+        "path": "/h/src/bare",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/def\"}],[\"value\",{\"t\":\"object\",\"v\":null}]]},{\"t\":\"string\",\"v\":\"~/src/bare\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync:ro",
+      "-v",
+      "/h/src/def:/h/src/def",
+      "-v",
+      "/h/src/bare:/h/src/bare",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/def\"}],[\"value\",{\"t\":\"object\",\"v\":null}]]},{\"t\":\"string\",\"v\":\"~/src/bare\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/def\"}],[\"value\",{\"t\":\"object\",\"v\":null}]]},{\"t\":\"string\",\"v\":\"~/src/bare\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/4",
+        "label": "~/4",
+        "ro": 0,
+        "value": 0
+      },
+      {
+        "path": "/h/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 0
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/4\"},{\"t\":\"string\",\"v\":\"/h/src/opencode\"},{\"t\":\"string\",\"v\":\"/h/src/infra\"},{\"t\":\"string\",\"v\":\"/h/src/sync\"}]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {
+      "4": {
+        "path": "/h/4",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-infra": {
+        "path": "/h/src/infra",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/4\"},{\"t\":\"string\",\"v\":\"/h/src/opencode\"},{\"t\":\"string\",\"v\":\"/h/src/infra\"},{\"t\":\"string\",\"v\":\"/h/src/sync\"}]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/4:/h/4",
+      "-v",
+      "/h/src/infra:/h/src/infra:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/opencode\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"/abs/plain/\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/abs/plain",
+        "label": "/abs/plain",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/opencode\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"/abs/plain/\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "-abs-plain": {
+        "path": "/abs/plain",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/opencode\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"/abs/plain/\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/abs/plain:/abs/plain",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/opencode\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"/abs/plain/\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/opencode\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"string\",\"v\":\"/abs/plain/\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h",
+        "label": "/h",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/tilde-dir",
+        "label": "~/tilde-dir",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/abs/other",
+        "label": "/abs/other",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/tilde-dir\"},{\"t\":\"string\",\"v\":\"/h/abs/other\"}]},{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": {
+      "tilde-dir": {
+        "path": "/h/tilde-dir",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/tilde-dir\"},{\"t\":\"string\",\"v\":\"/h/abs/other\"}]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/tilde-dir:/h/tilde-dir",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "-h": {
+        "path": "/h",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "tilde-dir": {
+        "path": "/h/tilde-dir",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "-abs-other": {
+        "path": "/abs/other",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h:/h",
+      "-v",
+      "/h/tilde-dir:/h/tilde-dir",
+      "-v",
+      "/abs/other:/abs/other",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w/\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~\"},{\"t\":\"string\",\"v\":\"~/tilde-dir/\"},{\"t\":\"string\",\"v\":\"/abs/other/\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p.includes('missing') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/missing\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}]]}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p.includes('missing') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/missing\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}]]}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p.includes('missing') ? 0 : 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/missing\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p.includes('missing') ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/missing\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}]]}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => p.includes('missing') ? 0 : 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/missing\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"}]},{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"}]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/trich/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/trich/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/trich\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/trich\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich/\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/trich/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/4",
+        "label": "~/4",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h/4\"}]},{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": {
+      "4": {
+        "path": "/h/4",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h/4\"}]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": [
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/4:/h/4",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/sync/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": {
+      "4": {
+        "path": "/h/4",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": [
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/4:/h/4",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/sync/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/h/src/sync\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"string\",\"v\":\"~/4\"}]}]}": [
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/h/src/sync/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"number\",\"v\":123},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"number\",\"v\":5}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 1,
+        "value": 0
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"number\",\"v\":123},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"number\",\"v\":5}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"number\",\"v\":123},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"number\",\"v\":5}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"number\",\"v\":123},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"number\",\"v\":5}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"number\",\"v\":123},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"number\",\"v\":5}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => (p == h('/.config/opencode/opencode.json')\\n                  || p == '/w/agents' || p == h('/.gitignore')) ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      {
+        "path": "/h/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/trich",
+        "label": "~/src/trich",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/uoc",
+        "label": "~/src/uoc",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "/h/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => (p == h('/.config/opencode/opencode.json')\\n                  || p == '/w/agents' || p == h('/.gitignore')) ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": {
+      "fresh-main": {
+        "path": "/h/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "/h/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "/h/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-trich": {
+        "path": "/h/src/trich",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-uoc": {
+        "path": "/h/src/uoc",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "/h/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "/h/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "/h/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "/h/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "/h/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "/h/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "/h/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "/h/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "/h/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => (p == h('/.config/opencode/opencode.json')\\n                  || p == '/w/agents' || p == h('/.gitignore')) ? 0 : 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/src/sync:/h/src/sync",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt"
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => (p == h('/.config/opencode/opencode.json')\\n                  || p == '/w/agents' || p == h('/.gitignore')) ? 0 : 1\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": {},
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"exists\",\"src\":\"p => (p == h('/.config/opencode/opencode.json')\\n                  || p == '/w/agents' || p == h('/.gitignore')) ? 0 : 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"/wt\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/wt:/wt",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"/w\"},{\"t\":\"string\",\"v\":\"/d\"},{\"t\":\"string\",\"v\":\"/a\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"/h\"},{\"t\":\"function\",\"name\":\"all\",\"src\":\"() => 1\"},{\"t\":\"string\",\"v\":\"\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "/w:/w",
+      "-v",
+      "/h/fresh/main:/h/fresh/main",
+      "-v",
+      "/h/src/review:/h/src/review",
+      "-v",
+      "/h/src/review2:/h/src/review2",
+      "-v",
+      "/h/src/trich:/h/src/trich",
+      "-v",
+      "/h/src/uoc:/h/src/uoc",
+      "-v",
+      "/h/src/bin:/h/src/bin",
+      "-v",
+      "/h/src/conventions:/h/src/conventions",
+      "-v",
+      "/h/sessions:/h/sessions",
+      "-v",
+      "/h/alts/main/openvas/plugins:/h/alts/main/openvas/plugins:ro",
+      "-v",
+      "/h/alts/main/gvm/cert-data:/h/alts/main/gvm/cert-data:ro",
+      "-v",
+      "/h/alts/main/gvm/scap-data:/h/alts/main/gvm/scap-data:ro",
+      "-v",
+      "/h/alts/main/gvm/data-objects/gvmd/22.04:/h/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "/h/src/opencode:/h/src/opencode:ro",
+      "-v",
+      "/h/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "/d:/home/matt/.local/share/opencode",
+      "-v",
+      "/a:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "/h/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "/w/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 0
+      },
+      {
+        "path": "{{H}}/4",
+        "label": "~/4",
+        "ro": 0,
+        "value": 0
+      },
+      {
+        "path": "{{H}}/src/extra-ro",
+        "label": "~/src/extra-ro",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/sync\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 0
+      },
+      {
+        "path": "{{H}}/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/opencode\"}],[\"ro\",{\"t\":\"number\",\"v\":0}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/missing-extra\"}]]}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/4",
+        "label": "~/4",
+        "ro": 0,
+        "value": 0
+      },
+      {
+        "path": "{{H}}/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 0
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/infra",
+        "label": "~/src/infra",
+        "ro": 1,
+        "value": 0
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/sync",
+        "label": "~/src/sync",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "candidateList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/fn-extra\"}]}]}": [
+      {
+        "path": "{{H}}/fresh/main",
+        "label": "~/fresh/main",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review",
+        "label": "~/src/review",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/review2",
+        "label": "~/src/review2",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/bin",
+        "label": "~/src/bin",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/conventions",
+        "label": "~/src/conventions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/sessions",
+        "label": "~/sessions",
+        "ro": 0,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "label": "~/alts/main/openvas/plugins",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "label": "~/alts/main/gvm/cert-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "label": "~/alts/main/gvm/scap-data",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "label": "~/alts/main/gvm/data-objects/gvmd/22.04",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/opencode",
+        "label": "~/src/opencode",
+        "ro": 1,
+        "value": 1
+      },
+      {
+        "path": "{{H}}/src/fn-extra",
+        "label": "~/src/fn-extra",
+        "ro": 0,
+        "value": 1
+      }
+    ],
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": {
+      "fresh-main": {
+        "path": "{{H}}/fresh/main",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review": {
+        "path": "{{H}}/src/review",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-review2": {
+        "path": "{{H}}/src/review2",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-bin": {
+        "path": "{{H}}/src/bin",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-conventions": {
+        "path": "{{H}}/src/conventions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "sessions": {
+        "path": "{{H}}/sessions",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "alts-main-openvas-plugins": {
+        "path": "{{H}}/alts/main/openvas/plugins",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-cert-data": {
+        "path": "{{H}}/alts/main/gvm/cert-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-scap-data": {
+        "path": "{{H}}/alts/main/gvm/scap-data",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "alts-main-gvm-data-objects-gvmd-22.04": {
+        "path": "{{H}}/alts/main/gvm/data-objects/gvmd/22.04",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "{{H}}/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "{{H}}/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-extra-ro": {
+        "path": "{{H}}/src/extra-ro",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{H}}/4\"},{\"t\":\"string\",\"v\":\"{{H}}/src/opencode\"},{\"t\":\"string\",\"v\":\"{{H}}/src/infra\"}]},{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": {
+      "4": {
+        "path": "{{H}}/4",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-opencode": {
+        "path": "{{H}}/src/opencode",
+        "description": "Read-only directory mounted into the agent container for this session."
+      },
+      "src-infra": {
+        "path": "{{H}}/src/infra",
+        "description": "Read-only directory mounted into the agent container for this session."
+      }
+    },
+    "references:{\"t\":\"array\",\"v\":[{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{H}}/src/sync\"},{\"t\":\"string\",\"v\":\"{{H}}/4\"}]},{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": {
+      "4": {
+        "path": "{{H}}/4",
+        "description": "Writable directory mounted into the agent container for this session."
+      },
+      "src-sync": {
+        "path": "{{H}}/src/sync",
+        "description": "Writable directory mounted into the agent container for this session."
+      }
+    },
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{D}}\"},{\"t\":\"string\",\"v\":\"{{A}}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{H}}/4\"},{\"t\":\"string\",\"v\":\"{{H}}/src/opencode\"},{\"t\":\"string\",\"v\":\"{{H}}/src/infra\"}]},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"string\",\"v\":\"{{WT}}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": [
+      "-v",
+      "{{W}}:{{W}}",
+      "-v",
+      "{{H}}/src/opencode:{{H}}/src/opencode:ro",
+      "-v",
+      "{{H}}/src/infra:{{H}}/src/infra:ro",
+      "-v",
+      "{{H}}/4:{{H}}/4",
+      "-v",
+      "{{H}}/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "{{D}}:/home/matt/.local/share/opencode",
+      "-v",
+      "{{A}}:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "{{WT}}:{{WT}}",
+      "-v",
+      "{{H}}/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "{{W}}/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{D}}\"},{\"t\":\"string\",\"v\":\"{{A}}\"},{\"t\":\"array\",\"v\":[]},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"string\",\"v\":\"{{WT}}\"},{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"~/src/sync\"},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/infra\"}],[\"ro\",{\"t\":\"number\",\"v\":1}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/4\"}],[\"value\",{\"t\":\"number\",\"v\":0}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/extra-ro\"}],[\"ro\",{\"t\":\"number\",\"v\":1}]]},{\"t\":\"object\",\"v\":[[\"path\",{\"t\":\"string\",\"v\":\"~/src/trich\"}]]}]}]}": [
+      "-v",
+      "{{W}}:{{W}}",
+      "-v",
+      "{{H}}/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "{{D}}:/home/matt/.local/share/opencode",
+      "-v",
+      "{{A}}:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "{{WT}}:{{WT}}",
+      "-v",
+      "{{H}}/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "{{W}}/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W2}}\"},{\"t\":\"string\",\"v\":\"{{D}}\"},{\"t\":\"string\",\"v\":\"{{A}}\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"{{H2}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "{{W2}}:{{W2}}",
+      "-v",
+      "{{H2}}/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "{{D}}:/home/matt/.local/share/opencode",
+      "-v",
+      "{{A}}:/home/matt/.local/share/opencode/auth.json:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}/.local/state/trich/code-data-2.4.4{{W}}\"},{\"t\":\"string\",\"v\":\"{{A}}\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "{{W}}:{{W}}",
+      "-v",
+      "{{H}}/fresh/main:{{H}}/fresh/main",
+      "-v",
+      "{{H}}/src/review:{{H}}/src/review",
+      "-v",
+      "{{H}}/src/review2:{{H}}/src/review2",
+      "-v",
+      "{{H}}/src/bin:{{H}}/src/bin",
+      "-v",
+      "{{H}}/src/conventions:{{H}}/src/conventions",
+      "-v",
+      "{{H}}/sessions:{{H}}/sessions",
+      "-v",
+      "{{H}}/alts/main/openvas/plugins:{{H}}/alts/main/openvas/plugins:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/cert-data:{{H}}/alts/main/gvm/cert-data:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/scap-data:{{H}}/alts/main/gvm/scap-data:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/data-objects/gvmd/22.04:{{H}}/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "{{H}}/src/opencode:{{H}}/src/opencode:ro",
+      "-v",
+      "{{H}}/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "{{H}}/.local/state/trich/code-data-2.4.4{{W}}:/home/matt/.local/share/opencode",
+      "-v",
+      "{{A}}:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "{{H}}/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "{{W}}/agents:/home/matt/.config/opencode/agent:ro"
+    ],
+    "argList:{\"t\":\"array\",\"v\":[{\"t\":\"string\",\"v\":\"{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}/.local/state/trich/code-data-2.4.4{{W}}\"},{\"t\":\"string\",\"v\":\"{{H}}/.local/share/opencode/auth.json\"},{\"t\":\"object\",\"v\":null},{\"t\":\"string\",\"v\":\"{{H}}\"},{\"t\":\"function\",\"name\":\"existsSync\",\"src\":\"function existsSync(path) {\\n  try {\\n    path = getValidatedPath(path);\\n  } catch (err) {\\n    if (showExistsDeprecation && err?.code === 'ERR_INVALID_ARG_TYPE') {\\n      process.emitWarning(\\n        'Passing invalid argument types to fs.existsSync is deprecated', 'DeprecationWarning', 'DEP0187',\\n      );\\n      showExistsDeprecation = false;\\n    }\\n    return false;\\n  }\\n\\n  return binding.existsSync(path);\\n}\"},{\"t\":\"undefined\"},{\"t\":\"array\",\"v\":[]}]}": [
+      "-v",
+      "{{W}}:{{W}}",
+      "-v",
+      "{{H}}/fresh/main:{{H}}/fresh/main",
+      "-v",
+      "{{H}}/src/review:{{H}}/src/review",
+      "-v",
+      "{{H}}/src/review2:{{H}}/src/review2",
+      "-v",
+      "{{H}}/src/bin:{{H}}/src/bin",
+      "-v",
+      "{{H}}/src/conventions:{{H}}/src/conventions",
+      "-v",
+      "{{H}}/sessions:{{H}}/sessions",
+      "-v",
+      "{{H}}/alts/main/openvas/plugins:{{H}}/alts/main/openvas/plugins:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/cert-data:{{H}}/alts/main/gvm/cert-data:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/scap-data:{{H}}/alts/main/gvm/scap-data:ro",
+      "-v",
+      "{{H}}/alts/main/gvm/data-objects/gvmd/22.04:{{H}}/alts/main/gvm/data-objects/gvmd/22.04:ro",
+      "-v",
+      "{{H}}/src/opencode:{{H}}/src/opencode:ro",
+      "-v",
+      "{{H}}/.gitignore:/home/matt/.gitignore:ro",
+      "-v",
+      "{{H}}/.local/state/trich/code-data-2.4.4{{W}}:/home/matt/.local/share/opencode",
+      "-v",
+      "{{H}}/.local/share/opencode/auth.json:/home/matt/.local/share/opencode/auth.json:ro",
+      "-v",
+      "{{H}}/.config/opencode/opencode.json:/home/matt/.config/opencode/opencode.json:ro",
+      "-v",
+      "{{W}}/agents:/home/matt/.config/opencode/agent:ro"
+    ]
+  }
+}

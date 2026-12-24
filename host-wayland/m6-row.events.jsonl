@@ -1,0 +1,15 @@
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Row actions","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_main"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_main","id":"call_diff","name":"edit","input":{"filePath":"parser.go"}}}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_main","id":"call_diff","name":"edit","content":[{"type":"text","text":"Updated parser.go"}],"metadata":{"filePath":"parser.go","diff":"@@ -3 +5 @@\n-oldA\n+newA\n@@ -20 +25 @@\n-oldC\n+newC"}}}
+{"type":"permission.asked","data":{"id":"perm_1","sessionID":"ses_main","action":"edit","resources":["parser.go"]}}
+{"type":"permission.asked","data":{"id":"perm_2","sessionID":"ses_main","action":"edit","resources":["notes.txt"]}}
+{"type":"permission.asked","data":{"id":"perm_3","sessionID":"ses_main","action":"bash","resources":["go test ./..."]}}
+{"type":"form.created","data":{"sessionID":"ses_main","form":{"id":"form_1","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which files?","type":"select","options":[{"value":"all","label":"All"},{"value":"changed","label":"Changed"}]}]}}}
+{"type":"form.created","data":{"sessionID":"ses_main","form":{"id":"form_2","title":"Follow-up","fields":[{"key":"note","title":"Note","description":"Add a note?","type":"string","custom":true}]}}}
+{"type":"session.created","data":{"sessionID":"ses_sub","parentID":"ses_main","title":"scan tests","agent":"explore"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_sub"}}
+{"type":"session.tool.called","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","id":"call_sub_err","name":"bash","input":{"command":"ls"}}}
+{"type":"session.tool.failed","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","id":"call_sub_err","name":"bash","content":[{"type":"text","text":"exit 1"}],"error":{"message":"command failed"}}}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_sub"}}

@@ -1,0 +1,45 @@
+engine-check: build
+static-lib: build/libtrich_syntax.a objects=tree-sitter.o go_parser.o json_parser.o c_parser.o trich_syntax.o 
+engine-check: self-tests
+engine lifecycle cycles=64 rss_before_kb=48428 rss_after_kb=48428 peak_before_kb=51996 peak_after_kb=51996
+worker 10mb fixture bytes=10485774 lines=660917
+engine 10mb external_cancel wall_ms=17.088 status=cancelled
+worker 10mb cancel wall_ms=22.192 worker 10mb cancel status=cancelled elapsed_ms=0.011 spans=278
+worker 10mb timeout_1ms status=timeout elapsed_ms=0.010 spans=278
+worker repeated cycles cancel=4 timeout=8 threads_base=1 threads_after=1 rss_warm_kb=71716 rss_after_kb=71716 peak_rss_kb=71716
+engine self-tests: PASS
+engine-check: harness span parity
+parity: PASS small_go (44 spans)
+parity: PASS small_json (28 spans)
+parity: PASS small_c (70 spans)
+parity: PASS multiline (70 spans)
+parity: PASS broken_unterminated_string (21 spans)
+parity: PASS broken_unterminated_comment (16 spans)
+parity: PASS broken_missing_brace (19 spans)
+parity: PASS crlf (17 spans)
+parity: PASS invalid_utf8 (17 spans)
+parity: PASS empty (0 spans)
+parity: PASS newlines (0 spans)
+parity: PASS longline (10 spans)
+parity: PASS random_4kb (555 spans)
+parity: PASS range_small (13 spans)
+parity: PASS range_utf8 (1 spans)
+engine-check: deterministic SHA-256 repeats
+sha256: d5dbaa46bfe0282ac2a1337e2358ead6dd98a23fcda853f632e837dcef1bf8db small_go
+sha256: c4f7df995ba71d53913acbb24a53be7cfa1cdc39b62177a2b251be82be08d744 small_json
+sha256: 22f278e2059257d32c05f5f92845ce1191d92c6e6d7ac3ad5d066e3be3e90dc0 small_c
+sha256: c5c784be3f9606efa5ff883859163150542326ac23f98e8bb5abefd81e69094c multiline
+sha256: 47518ff46a174f0d4381775125c9dcd319e8f3acf661388bbe11e2e2f38e39cb crlf
+sha256: de83547962425175d75516b7e7b4d95170e37385d08e68ef60037c360a8bac88 invalid_utf8
+sha256: 665aa436447070bebf9b63033f6d6a48a205a1be13f5691aed73bb59c14443bd random_4kb
+sha256: e93b43c7cc4bee833ede5698219f2bcd2ae0bd1a09bbae09db6225d782e93df2 range_small
+sha256: 8eedc833db29363f8d17db5e71759af34874992fe6770212892f8c0bb8411494 range_utf8
+engine-check: 1MB/10MB timing/RSS + worker cancel/timeout
+bench 1mb_go bytes=1048670 parse_ms=226.657 query_ms=152.817 normalize_ms=54.927 query_range_ms=212.691 total_ms=439.348 spans=435459 token_spans=264386 status=ok peak_rss_kb=79540 rss_kb=78672
+bench 1mb_go_incremental incremental_ms=15.035 range_count=1 changed_bytes=1 status=ok
+bench 10mb_go_window4k bytes=10485774 parse_ms=2110.797 query_ms=1.271 normalize_ms=0.333 query_range_ms=1.622 total_ms=2112.419 spans=1947 token_spans=1181 status=ok peak_rss_kb=441972 rss_kb=441972
+bench 10mb_go_incremental incremental_ms=183.208 range_count=1 changed_bytes=128 status=ok peak_rss_kb=452108
+bench 10mb_go_postedit_window status=ok spans=1947
+bench 10mb_worker_timeout1ms wall_ms=24.294 engine_ms=0.010 status=timeout reason=parse_timeout spans=278 peak_rss_kb=463252
+bench 10mb_worker_cancel wall_ms=16.292 engine_ms=0.010 status=cancelled reason=cancelled spans=278 peak_rss_kb=463328
+engine-check: PASS

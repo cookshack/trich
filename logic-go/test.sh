@@ -1,0 +1,1030 @@
+#!/bin/bash
+set -euo pipefail
+
+# Fast/only manifest: every stage still maps to an assertion group; --fast is a
+# documented representative subset for worker gates (never used by full runs).
+FAST_STAGES="1 2 3 5 6 7 8 10 12 15 22 26 27 33 34 40 42 43 45 46 47 48 50 51 52 54 57"
+
+orig_args=("$@")
+json_path=${TRICH_LOGIC_TEST_JSON:-}
+jobs=${TRICH_LOGIC_TEST_JOBS:-6}
+mode=full
+only_spec=""
+list_only=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --json)
+      [ "$#" -ge 2 ] || { echo "test.sh: --json needs a path" >&2; exit 2; }
+      json_path=$2
+      shift 2
+      ;;
+    --json=*)
+      json_path=${1#--json=}
+      shift
+      ;;
+    --jobs)
+      [ "$#" -ge 2 ] || { echo "test.sh: --jobs needs a value" >&2; exit 2; }
+      jobs=$2
+      shift 2
+      ;;
+    --jobs=*)
+      jobs=${1#--jobs=}
+      shift
+      ;;
+    --only)
+      [ "$#" -ge 2 ] || { echo "test.sh: --only needs a stage list" >&2; exit 2; }
+      only_spec=$2
+      shift 2
+      ;;
+    --only=*)
+      only_spec=${1#--only=}
+      shift
+      ;;
+    --fast)
+      mode=fast
+      shift
+      ;;
+    --list)
+      list_only=1
+      shift
+      ;;
+    -h|--help)
+      echo "usage: logic-go/test.sh [--json PATH] [--jobs N] [--fast] [--only LIST] [--list]"
+      echo "  Optional per-stage timing JSON (also env TRICH_LOGIC_TEST_JSON)."
+      echo "  --jobs N (env TRICH_LOGIC_TEST_JOBS, default 6, range 1..8): bounded"
+      echo "  process/stage concurrency; 1 runs all 60 stages serially in order."
+      echo "  --fast: documented fast worker subset (does not replace full runs)."
+      echo "  --only LIST: comma-separated stage numbers/ranges, e.g. 5,7,12-14."
+      echo "  --list: print stage id, tier and name without running tests."
+      exit 0
+      ;;
+    *)
+      echo "test.sh: unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ "$mode" = fast ] && [ -n "$only_spec" ]; then
+  echo "test.sh: --fast and --only are mutually exclusive" >&2
+  exit 2
+fi
+case "$jobs" in
+  ''|*[!0-9]*) echo "test.sh: invalid --jobs: $jobs (must be 1..8)" >&2; exit 2 ;;
+esac
+if [ "$jobs" -lt 1 ] || [ "$jobs" -gt 8 ]; then
+  echo "test.sh: invalid --jobs: $jobs (must be 1..8)" >&2
+  exit 2
+fi
+
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_root=$(CDPATH= cd -- "$dir/.." && pwd)
+contract="$repo_root/contracts/trich-contract.mjs"
+GO=${GO:-/home/matt/tools/m2/go/bin/go}
+if [ ! -x "$GO" ]; then
+  GO=$(command -v go)
+fi
+
+STAGE_IDS=(
+  ""
+  "1/40"
+  "2/40"
+  "3/40"
+  "4/40"
+  "5/40"
+  "6/40"
+  "7/40"
+  "8/40"
+  "9/40"
+  "10/40"
+  "11/40"
+  "12/40"
+  "13/40"
+  "14/40"
+  "15/40"
+  "16/40"
+  "17/40"
+  "18/40"
+  "19/40"
+  "20/40"
+  "21/40"
+  "22/40"
+  "23/40"
+  "24/40"
+  "25/40"
+  "26/40"
+  "27/40"
+  "28/40"
+  "29/40"
+  "30/40"
+  "31/40"
+  "32/40"
+  "33/40"
+  "34/40"
+  "35/40"
+  "36/40"
+  "37/40"
+  "38/40"
+  "39/40"
+  "40/40"
+  "41/40"
+  "42/42"
+  "43/43"
+  "44/44"
+  "45/45"
+  "46/47"
+  "47/47"
+  "48/48"
+  "49/49"
+  "50/50"
+  "51/51"
+  "52/52"
+  "53/53"
+  "54/55"
+  "55/55"
+  "56/56"
+  "57/57"
+  "58/58"
+  "59/59"
+  "60/60"
+)
+STAGE_NAMES=(
+  ""
+  "wrapper on-demand build"
+  "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)"
+  "compile C baseline into temp dir (no writes under slice/)"
+  "scenario parity vs C baseline + contract checks"
+  "legacy v0 protocol sessions: direct-vs-protocol canonical output, file/point, error probes"
+  "protocol v1 context service checks vs C baseline"
+  "socket transport/auth/roles/multi-client/slow-subscriber/lifecycle checks"
+  "legacy v0 raw protocol transcript parity vs C baseline"
+  "oracle-flow fields (open-edit-save, search-forward, open-file-prompt)"
+  "temp workspace cleanup"
+  "agent CLI socket demo (headless edit/search/save, token/role, conflict)"
+  "M3-T6 unified surfaces/layout/Code adapter/Dir checks"
+  "M3-T5 restore/reattach schema, first frame, async Code/HTTP reattach, isolation, metrics"
+  "M3-T4 version-keyed warm standby pool, isolation, fallback, cleanup, cold/warm/restore metrics"
+  "M5-T1 live Dir watcher + file ops/marks/reveal checks"
+  "M5-T2 Code/subagent attention + diff UX + open-file create checks"
+  "M5-T7 protocol/socket/watcher/restore adversarial hardening + soak checks"
+  "M6-T1 code-session create (fixture/HTTP/real-compatible, focus/seq/errors)"
+  "M6-T12 expanded scenarios + C/Go byte-parity/contracts check"
+  "M6-T10 edge fixture translation (two mains/streams/inbox/questions/restore)"
+  "M6-T4 Code external-stream row cursor/selection/activation checks"
+  "M6-T5 Dir mark consistency + bulk marked operations checks"
+  "M6-T6 editor keymap search/prompt cursor/word motion checks"
+  "M6-T7 restore attention cursor/scroll clamp/listing/fields/metadata checks"
+  "M6-T8 Dir watcher pane-attached scope checks"
+  "M6-T17 contracts validator bare (save) scenario/trace regression check"
+  "todo 075 path-access checks for outside-workspace open/save + Dir listing/navigation + root/absolute canonical paths"
+  "M6-T11 opencode HTTP/SSE adapter resilience edge checks"
+  "M6-T19 agent CLI semantic code-row/code-session checks"
+  "M6-T18 Dir watcher stale-mark pruning on out-of-band changes checks"
+  "M6-T16 opencode event fidelity (info-only/option value/reattach settle/metadata) checks"
+  "M6-T22 Code external row cursor/selection restore/reattach checks"
+  "M7-T4 native query-replace (A-%) checks"
+  "M7-T6 native Dir sort time/direction checks"
+  "M7-T9 native pane close/max checks"
+  "M7-T15 service large-file foundation checks"
+  "M7-T16 windowed view v2 checks"
+  "Dir default sort/navigation/scroll + large-tree watcher latency checks"
+  "M8-T6 multi-adapter opencode manifest/routing/restore checks"
+  "M8-T14 URL validation/redaction, discovery scope, metadata sanitization, restore/attention collisions"
+  "native shell command in buffer / compile runner, roles, caps, timeout, restore, secrets"
+  "S2/M8 per-buffer container mount privacy audit checks"
+  "workspace-search service/agent-cli checks"
+  "man page read service/socket/agent-cli checks"
+  "regular editable buffer save audit checks"
+  "Dir chmod/touch/link metadata and symlink file ops checks"
+  "Dir hidden/backup visibility defaults/toggles/watcher/restore/agent-cli checks"
+  "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks"
+  "opencode session discovery scope + explicit attach + sanitized diagnostics checks"
+  "code-config agent/model catalogs, switching, status, create-with-model, restore + HTTP auth/redaction/errors checks"
+  "service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions)"
+  "native split pane resize ratios/addressing/clamp/close-split-max/restore checks"
+  "service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open)"
+  "focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore)"
+  "todo 059 processes surface, procfs sampler and top checks"
+  "todo 066 tags++ provider: cached async multi-root symbol candidates, host picker service checks"
+  "todo 039 bounded async VC/Git read service diff/status/log/hunks checks"
+  "todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks"
+  "todo 076 native markdown parser/render/view/links/restore checks"
+  "todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks"
+)
+
+fast_contains() {
+  case " $FAST_STAGES " in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$list_only" -eq 1 ]; then
+  for seq in $(seq 1 60); do
+    tier=full
+    fast_contains "$seq" && tier=fast
+    printf '%s\t%s\t%s\t%s\n' "$seq" "${STAGE_IDS[$seq]}" "$tier" "${STAGE_NAMES[$seq]}"
+  done
+  exit 0
+fi
+
+SELECTED=()
+if [ "$mode" = fast ]; then
+  for seq in $FAST_STAGES; do SELECTED+=("$seq"); done
+elif [ -n "$only_spec" ]; then
+  IFS=',' read -r -a __tokens <<<"$only_spec"
+  for tok in "${__tokens[@]}"; do
+    tok=${tok// /}
+    [ -n "$tok" ] || continue
+    case "$tok" in
+      *-*)
+        lo=${tok%-*}
+        hi=${tok#*-}
+        case "$lo$hi" in
+          ''|*[!0-9]*) echo "test.sh: invalid --only token: $tok" >&2; exit 2 ;;
+        esac
+        if [ "$lo" -lt 1 ] || [ "$hi" -gt 60 ] || [ "$lo" -gt "$hi" ]; then
+          echo "test.sh: --only range out of bounds: $tok" >&2; exit 2
+        fi
+        for ((seq = lo; seq <= hi; seq++)); do SELECTED+=("$seq"); done
+        ;;
+      *)
+        case "$tok" in
+          ''|*[!0-9]*) echo "test.sh: invalid --only token: $tok" >&2; exit 2 ;;
+        esac
+        if [ "$tok" -lt 1 ] || [ "$tok" -gt 60 ]; then
+          echo "test.sh: --only stage out of bounds: $tok" >&2; exit 2
+        fi
+        SELECTED+=("$tok")
+        ;;
+    esac
+  done
+else
+  for seq in $(seq 1 60); do SELECTED+=("$seq"); done
+fi
+# Deduplicate and restore ascending order while preserving selected set.
+SEL_MAP=" "
+for seq in "${SELECTED[@]}"; do SEL_MAP="$SEL_MAP$seq "; done
+SELECTED=()
+for seq in $(seq 1 60); do
+  case "$SEL_MAP" in
+    *" $seq "*) SELECTED+=("$seq") ;;
+  esac
+done
+if [ "${#SELECTED[@]}" -eq 0 ]; then
+  echo "test.sh: no stages selected" >&2
+  exit 2
+fi
+selected_count=${#SELECTED[@]}
+is_selected() {
+  case "$SEL_MAP" in
+    *" $1 "*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "${TRICH_HEAVY_LOCK_HELD:-0}" != 1 ]; then
+  exec "$(CDPATH= cd -- "$dir/.." && pwd)/bin/with-heavy-lock" "$0" "${orig_args[@]}"
+fi
+
+tmp_base=${TRICH_TEST_TMP:-/tmp/opencode}
+mkdir -p "$tmp_base"
+tmp=$(mktemp -d "$tmp_base/trich-service-test-XXXXXX")
+stages_dir="$tmp/stage-logs"
+mkdir -p "$stages_dir"
+gobin="$dir/.build/trich-service"
+cbin="$tmp/trich-slice-c"
+script_start_ms=$(date +%s%3N)
+timing_written=0
+
+ANY_FAIL=0
+FAILED_SEQ=""
+FAILED_SEQS=""
+STAGE_BG_PIDS=()
+flush_logs() {
+  local i log
+  for i in $(seq 1 60); do
+    log="$stages_dir/$i.log"
+    if [ -f "$log" ] && [ ! -e "$stages_dir/$i.printed" ]; then
+      cat "$log"
+      : >"$stages_dir/$i.printed"
+    fi
+  done
+}
+
+write_timing_json() {
+  local rc=$1 stages_tsv total_ms now_ms
+  [ "$timing_written" -eq 0 ] || return 0
+  timing_written=1
+  stages_tsv="$tmp/stages.tsv"
+  : >"$stages_tsv"
+  local seq meta id name wall status
+  for seq in $(seq 1 60); do
+    meta="$stages_dir/$seq.meta"
+    [ -f "$meta" ] || continue
+    IFS=$'\t' read -r id name wall status <"$meta"
+    printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$wall" "$status" >>"$stages_tsv"
+  done
+  now_ms=$(date +%s%3N)
+  total_ms=$(( now_ms - script_start_ms ))
+  [ "$total_ms" -ge 0 ] || total_ms=0
+  STAGES_TSV="$stages_tsv" LOGIC_JSON_PATH="$json_path" \
+  TOTAL_WALL_MS="$total_ms" STAGE_TOTAL=60 LOGIC_MODE="$mode" \
+  LOGIC_JOBS="$jobs" LOGIC_SELECTED="$selected_count" node <<'NODE' || true
+const fs = require('fs')
+const raw = fs.readFileSync(process.env.STAGES_TSV, 'utf8').trim()
+const rows = raw ? raw.split('\n').filter(Boolean).map((line) => {
+  const [ id, name, wall, status ] = line.split('\t')
+  return { id, name, status, wall_ms: Number(wall) }
+}) : []
+const total = Number(process.env.TOTAL_WALL_MS)
+const slowest = rows.slice().sort((a, b) => b.wall_ms - a.wall_ms || a.id.localeCompare(b.id)).slice(0, 5)
+const counts = {
+  total: rows.length,
+  pass: rows.filter((r) => r.status === 'pass').length,
+  fail: rows.filter((r) => r.status === 'fail').length,
+  unrun: Math.max(0, Number(process.env.STAGE_TOTAL) - rows.length)
+}
+const data = {
+  schema: 'trich-logic-go-test/v1',
+  timestamp: new Date().toISOString(),
+  mode: process.env.LOGIC_MODE || 'full',
+  jobs: Number(process.env.LOGIC_JOBS || 1),
+  selected_count: Number(process.env.LOGIC_SELECTED || rows.length),
+  total_wall_ms: total,
+  counts,
+  stages: rows,
+  slowest: slowest.map((r) => ({ id: r.id, name: r.name, wall_ms: r.wall_ms, status: r.status }))
+}
+if (process.env.LOGIC_JSON_PATH) {
+  fs.mkdirSync(require('path').dirname(process.env.LOGIC_JSON_PATH), { recursive: true })
+  fs.writeFileSync(process.env.LOGIC_JSON_PATH, JSON.stringify(data, null, 2) + '\n')
+}
+console.error('test.sh: timing total_wall_ms=' + total + ' stages=' + counts.total +
+  ' pass=' + counts.pass + ' fail=' + counts.fail + ' unrun=' + counts.unrun)
+for (const r of slowest) {
+  console.error('test.sh: slowest wall_ms=' + r.wall_ms + ' status=' + r.status +
+    ' [' + r.id + '] ' + r.name)
+}
+NODE
+}
+
+cleanup() {
+  local rc=$?
+  local p
+  for p in "${STAGE_BG_PIDS[@]}"; do
+    kill -TERM "$p" 2>/dev/null || true
+  done
+  for p in "${STAGE_BG_PIDS[@]}"; do
+    wait "$p" 2>/dev/null || true
+  done
+  STAGE_BG_PIDS=()
+  write_timing_json "$rc"
+  rm -rf "$tmp"
+  return "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+fail() {
+  echo "test.sh: FAIL $*" >&2
+  exit 1
+}
+
+check_scenario() {
+  local name="$1"
+  local scn="$2"
+  local case_dir="$tmp/scenario-$name"
+  mkdir -p "$case_dir/cwork" "$case_dir/gwork"
+  set +e
+  "$cbin" run "$scn" --work "$case_dir/cwork" \
+    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace" \
+    >"$case_dir/c.out" 2>"$case_dir/c.err"
+  local crc=$?
+  "$gobin" run "$scn" --work "$case_dir/gwork" \
+    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace" \
+    >"$case_dir/g.out" 2>"$case_dir/g.err"
+  local grc=$?
+  set -e
+  [ "$crc" = 0 ] || fail "$name: C baseline exited $crc: $(cat "$case_dir/c.err")"
+  [ "$grc" = "$crc" ] || fail "$name: exit code want $crc, got $grc"
+  cmp -s "$case_dir/c.out" "$case_dir/g.out" || fail "$name: stdout differs from C baseline"
+  cmp -s "$case_dir/c.err" "$case_dir/g.err" || fail "$name: stderr differs from C baseline"
+  local ext
+  for ext in state frame trace; do
+    cmp -s "$case_dir/c.$ext" "$case_dir/g.$ext" || fail "$name: .$ext differs from C baseline"
+  done
+  diff -ru "$case_dir/cwork" "$case_dir/gwork" >/dev/null || fail "$name: workspace differs from C baseline"
+  if [ "$name" = open-edit-save ]; then
+    printf 'alpha\nbeta\n' > "$tmp/expect-open"
+    cmp -s "$case_dir/gwork/a.txt" "$tmp/expect-open" || fail "$name: saved a.txt bytes mismatch"
+  fi
+  if [ "$name" = events-all ]; then
+    printf '> one\ntwo\n' > "$tmp/expect-all"
+    cmp -s "$case_dir/gwork/note.txt" "$tmp/expect-all" || fail "$name: saved note.txt bytes mismatch"
+  fi
+  if [ "$name" = search-forward ]; then
+    printf 'one\ntwo\nthree\nfour\n' > "$tmp/expect-search"
+    cmp -s "$case_dir/gwork/search.txt" "$tmp/expect-search" || fail "$name: search.txt bytes changed"
+  fi
+  local check_out
+  if ! check_out=$(node "$contract" check "$case_dir/g.state" "$case_dir/g.frame" "$case_dir/g.trace" 2>&1); then
+    echo "$check_out" >&2
+    fail "$name: contract check failed"
+  fi
+  echo "test.sh: PASS scenario byte-parity + contract check: $name ($(cat "$case_dir/g.out"))"
+}
+
+check_failure_parity() {
+  local name="$1"
+  local scn="$2"
+  local case_dir="$tmp/fail-$name"
+  mkdir -p "$case_dir/cwork" "$case_dir/gwork"
+  set +e
+  "$cbin" run "$scn" --work "$case_dir/cwork" \
+    --state "$case_dir/c.state" --frame "$case_dir/c.frame" --trace "$case_dir/c.trace" \
+    >"$case_dir/c.out" 2>"$case_dir/c.err"
+  local crc=$?
+  "$gobin" run "$scn" --work "$case_dir/gwork" \
+    --state "$case_dir/g.state" --frame "$case_dir/g.frame" --trace "$case_dir/g.trace" \
+    >"$case_dir/g.out" 2>"$case_dir/g.err"
+  local grc=$?
+  set -e
+  [ "$crc" != 0 ] || fail "$name: expected nonzero baseline exit"
+  [ "$grc" = "$crc" ] || fail "$name: exit code want $crc, got $grc"
+  cmp -s "$case_dir/c.out" "$case_dir/g.out" || fail "$name: stdout differs from C baseline"
+  cmp -s "$case_dir/c.err" "$case_dir/g.err" || fail "$name: stderr differs from C baseline"
+  local ext
+  for ext in state frame trace; do
+    if [ -e "$case_dir/c.$ext" ] || [ -e "$case_dir/g.$ext" ]; then
+      cmp -s "$case_dir/c.$ext" "$case_dir/g.$ext" || fail "$name: .$ext differs from C baseline"
+    fi
+  done
+  echo "test.sh: PASS failure parity: $name (rc=$grc)"
+}
+
+stage_fn_1() {
+"$dir/trich-service" --help >/dev/null
+gobin="$dir/.build/trich-service"
+[ -x "$gobin" ] || fail "wrapper did not build $gobin"
+}
+
+run_go_tests_sharded() {
+  local gdir="$tmp/go-tests" shards=$jobs log testbin tests_list total_tests
+  local i=0 sh seq t pattern started elapsed failed=0 idx=0 pid need_build=0
+  local pids=() sublog
+  if [ "$jobs" -gt 1 ]; then
+    shards=$((jobs + 2))
+    [ "$shards" -le 8 ] || shards=8
+  fi
+  mkdir -p "$gdir" "$dir/.build"
+  testbin="$dir/.build/logic-go.test"
+  log="$gdir/build.log"
+  if [ ! -x "$testbin" ]; then
+    need_build=1
+  elif [ -n "$(find "$dir" -path "$dir/.build" -prune -o -type f \( -name '*.go' -o -name go.mod \) -newer "$testbin" -print -quit)" ]; then
+    need_build=1
+  fi
+  if [ "$need_build" -eq 1 ]; then
+    if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -c -o "$gdir/logic.test.build" .) >"$log" 2>&1; then
+      echo "go-test: FAIL root test binary build"
+      cat "$log"
+      return 1
+    fi
+    mv "$gdir/logic.test.build" "$testbin"
+  fi
+  tests_list="$gdir/tests.txt"
+  "$testbin" -test.list '^Test' 2>"$gdir/list.err" | grep '^Test' >"$tests_list" || true
+  total_tests=$(wc -l <"$tests_list")
+  if [ "$total_tests" -eq 0 ]; then
+    echo "go-test: FAIL no tests listed"
+    cat "$gdir/list.err" || true
+    return 1
+  fi
+  for sh in $(seq 1 "$shards"); do : >"$gdir/shard-$sh.txt"; done
+  while IFS= read -r t; do
+    i=$((i + 1))
+    sh=$(( (i - 1) % shards + 1 ))
+    printf '%s\n' "$t" >>"$gdir/shard-$sh.txt"
+  done <"$tests_list"
+  sublog="$gdir/subpackages.log"
+  ( cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 ./cmd/... ./internal/... ) >"$sublog" 2>&1 &
+  pids+=("$!")
+  started=$SECONDS
+  for sh in $(seq 1 "$shards"); do
+    [ -s "$gdir/shard-$sh.txt" ] || continue
+    pattern=""
+    while IFS= read -r t; do
+      if [ -z "$pattern" ]; then pattern="$t"; else pattern="$pattern|$t"; fi
+    done <"$gdir/shard-$sh.txt"
+    (
+      cd "$dir" && "$testbin" -test.count=1 -test.parallel=1 -test.timeout 240s -test.run "^($pattern)$" >"$gdir/shard-$sh.log" 2>&1
+    ) &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do
+    if ! wait "$pid"; then failed=1; fi
+    idx=$((idx + 1))
+  done
+  elapsed=$((SECONDS - started))
+  if [ "$failed" -ne 0 ]; then
+    echo "go-test: FAIL shards=$shards tests=$total_tests elapsed=${elapsed}s"
+    for sh in $(seq 1 "$shards"); do
+      if [ -f "$gdir/shard-$sh.log" ] && grep -q '^FAIL$' "$gdir/shard-$sh.log"; then
+        echo "--- go-test shard $sh failure log ---"
+        cat "$gdir/shard-$sh.log"
+      fi
+    done
+    echo "--- go-test subpackages log ---"
+    cat "$sublog"
+    return 1
+  fi
+  echo "go-test: PASS tests=$total_tests shards=$shards elapsed=${elapsed}s"
+  cat "$sublog"
+}
+
+stage_fn_2() {
+  run_go_tests_sharded
+}
+
+# Run a focused in-process Go assertion group (used by stages converted from
+# standalone Node check scripts). Reuses the built test binary when fresh and
+# falls back to `go test -run`; failures surface the focused test output.
+run_go_group() {
+  local pattern=$1 testbin="$dir/.build/logic-go.test"
+  if [ -x "$testbin" ] && [ -z "$(find "$dir" -path "$dir/.build" -prune -o -type f \( -name '*.go' -o -name go.mod \) -newer "$testbin" -print -quit)" ]; then
+    (cd "$dir" && "$testbin" -test.count=1 -test.timeout 120s -test.run "$pattern")
+  else
+    (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 "$GO" test -count=1 -timeout 120s -run "$pattern" .)
+  fi
+}
+
+stage_fn_3() {
+cc=${CC:-cc}
+"$cc" -O0 -std=c11 -Wall -Wextra -D_POSIX_C_SOURCE=200809L \
+  -o "$tmp/trich-slice-c" \
+  "$repo_root/slice/trich_slice.c" \
+  "$repo_root/slice/sexpr.c" \
+  "$repo_root/slice/scenario.c" \
+  "$repo_root/slice/protocol.c" \
+  "$repo_root/slice/cli.c"
+cbin="$tmp/trich-slice-c"
+}
+
+stage_fn_4() {
+check_scenario open-edit-save "$repo_root/scenarios/open-edit-save.scn"
+check_scenario search-forward "$repo_root/host-wayland/search-forward.scn"
+check_scenario events-all "$repo_root/scenarios/examples/events-all.scn"
+check_scenario newline-indent "$repo_root/scenarios/examples/newline-indent.scn"
+check_scenario dabbrev-complete "$repo_root/scenarios/examples/dabbrev-complete.scn"
+check_scenario set-selection "$repo_root/scenarios/examples/set-selection.scn"
+check_scenario open-line "$repo_root/scenarios/examples/open-line.scn"
+check_failure_parity bad-scn "$repo_root/scenarios/malformed/bad.scn"
+check_failure_parity bad-syntax "$repo_root/scenarios/malformed/bad-syntax.state"
+}
+
+stage_fn_5() {
+node "$dir/protocol-check.mjs" "$gobin"
+}
+
+stage_fn_6() {
+node "$dir/protocol-v1-check.mjs" "$gobin" "$cbin"
+}
+
+stage_fn_7() {
+node "$dir/socket-check.mjs" "$gobin"
+}
+
+stage_fn_8() {
+mkdir -p "$tmp/proto/cwork/sub" "$tmp/proto/gwork/sub"
+printf 'one\ntwo\nthree\nfour\n' > "$tmp/proto/cwork/sub/a.txt"
+cp "$tmp/proto/cwork/sub/a.txt" "$tmp/proto/gwork/sub/a.txt"
+cat > "$tmp/proto/requests.jsonl" <<'EOF'
+{"op":"state"}
+{"op":"open","path":"missing.txt"}
+{"op":"open","path":"../sub/a.txt"}
+{"op":"apply","event":["open"]}
+{"op":"apply","event":["bogus","x"]}
+{"op":"save"}
+{"op":"open","path":"sub/a.txt"}
+{"op":"apply","event":["key","C-s"]}
+{"op":"apply","event":["type","three"]}
+{"op":"state"}
+{"op":"apply","event":["key","Backspace"]}
+{"op":"apply","event":["key","C-g"]}
+{"op":"apply","event":["command","set-mark"]}
+{"op":"apply","event":["command","set-point",2]}
+{"op":"apply","event":["key","C-d"]}
+{"op":"apply","event":["key","Backspace"]}
+{"op":"apply","event":["command","set-point",-1]}
+{"op":"apply","event":["resize",40,10]}
+{"op":"apply","event":["inject","shell","s1","build ok\n"]}
+{"op":"apply","event":["inject","lsp","l1","m","{}"]}
+{"op":"apply","event":["key","C-/"]}
+{"op":"apply","event":["key","M-/"]}
+{"op":"apply","event":["key","C-x C-f"]}
+{"op":"apply","event":["type","sub/a.txt"]}
+{"op":"apply","event":["key","Enter"]}
+{"op":"state"}
+{"op":"save","path":"sub/saved.txt"}
+{"op":"invalid-op"}
+{"op":"apply","event":["command","frobnicate"]}
+{"op":"state"}
+{"op":"state"} trailing
+not json
+{"op":5}
+{}
+{"op":"state"}
+EOF
+set +e
+"$cbin" --protocol stdio --work "$tmp/proto/cwork" < "$tmp/proto/requests.jsonl" \
+  >"$tmp/proto/c.out" 2>"$tmp/proto/c.err"
+crc=$?
+"$gobin" --protocol stdio --work "$tmp/proto/gwork" < "$tmp/proto/requests.jsonl" \
+  >"$tmp/proto/g.out" 2>"$tmp/proto/g.err"
+grc=$?
+set -e
+[ "$crc" = 0 ] || fail "protocol C baseline exited $crc"
+[ "$grc" = "$crc" ] || fail "protocol exit code want $crc, got $grc"
+cmp -s "$tmp/proto/c.out" "$tmp/proto/g.out" || fail "protocol transcript differs from C baseline"
+cmp -s "$tmp/proto/c.err" "$tmp/proto/g.err" || fail "protocol stderr differs from C baseline"
+diff -ru "$tmp/proto/cwork" "$tmp/proto/gwork" >/dev/null || fail "protocol workspace differs from C baseline"
+printf '{"op":"state"}\n' | "$gobin" --protocol stdio >/dev/null || fail "protocol without --work failed"
+echo "test.sh: PASS raw protocol parity vs C baseline ($(wc -l < "$tmp/proto/g.out") response lines)"
+}
+
+stage_fn_9() {
+node "$dir/oracle-flow.mjs" "$gobin" >"$tmp/oracle-go.out"
+node "$dir/oracle-flow.mjs" "$cbin" >"$tmp/oracle-c.out"
+grep -v '^oracle-flow: PASS all ' "$tmp/oracle-go.out" > "$tmp/oracle-go.cmp"
+grep -v '^oracle-flow: PASS all ' "$tmp/oracle-c.out" > "$tmp/oracle-c.cmp"
+cmp -s "$tmp/oracle-go.cmp" "$tmp/oracle-c.cmp" || fail "oracle-flow fields differ from C baseline"
+echo "test.sh: PASS oracle-flow fields vs C baseline (3 scenarios)"
+}
+
+stage_fn_10() {
+before=$(find /tmp/opencode -maxdepth 1 -type d -name 'trich-slice-*' ! -name 'trich-service-*' 2>/dev/null | sort || true)
+"$gobin" run "$repo_root/scenarios/open-edit-save.scn" \
+  --state "$tmp/tmpw.state" --frame "$tmp/tmpw.frame" --trace "$tmp/tmpw.trace" >/dev/null
+printf '{"op":"state"}\n' | "$gobin" --protocol stdio >/dev/null
+after=$(find /tmp/opencode -maxdepth 1 -type d -name 'trich-slice-*' ! -name 'trich-service-*' 2>/dev/null | sort || true)
+[ "$before" = "$after" ] || fail "temporary workspace was left behind"
+echo "test.sh: PASS temp workspaces removed on exit"
+}
+
+stage_fn_11() {
+node "$repo_root/agent-cli/socket-demo.mjs"
+}
+
+stage_fn_12() {
+node "$dir/unified-check.mjs" "$gobin"
+}
+
+stage_fn_13() {
+node "$dir/restore-check.mjs" "$gobin"
+}
+
+stage_fn_14() {
+node "$dir/warm-check.mjs" "$gobin"
+}
+
+stage_fn_15() {
+node "$dir/dir-check.mjs" "$gobin"
+}
+
+stage_fn_16() {
+node "$dir/code-ux-check.mjs" "$gobin"
+}
+
+stage_fn_17() {
+node "$dir/hardening-check.mjs" "$gobin"
+}
+
+stage_fn_18() {
+node "$dir/code-session-check.mjs" "$gobin"
+}
+
+stage_fn_19() {
+node "$dir/scenario-expansion-check.mjs" "$gobin"
+}
+
+stage_fn_20() {
+node "$repo_root/m6/fixture-edge-check.mjs" "$gobin"
+}
+
+stage_fn_21() {
+node "$dir/code-row-check.mjs" "$gobin"
+}
+
+stage_fn_22() {
+node "$dir/dir-bulk-check.mjs" "$gobin"
+}
+
+stage_fn_23() {
+node "$dir/editor-keymap-check.mjs" "$gobin"
+}
+
+stage_fn_24() {
+node "$dir/restore-state-check.mjs" "$gobin"
+}
+
+stage_fn_25() {
+node "$dir/dir-watch-scope-check.mjs" "$gobin"
+}
+
+stage_fn_26() {
+node "$repo_root/contracts/validator-check.mjs"
+}
+
+stage_fn_27() {
+node "$dir/path-access-check.mjs" "$gobin"
+}
+
+stage_fn_28() {
+node "$dir/opencode-http-edge-check.mjs" "$gobin"
+}
+
+stage_fn_29() {
+node "$repo_root/agent-cli/semantic-demo.mjs"
+}
+
+stage_fn_30() {
+node "$dir/dir-watch-marks-check.mjs" "$gobin"
+}
+
+stage_fn_31() {
+node "$dir/opencode-event-fidelity-check.mjs" "$gobin"
+}
+
+stage_fn_32() {
+node "$dir/restore-row-check.mjs" "$gobin"
+}
+
+stage_fn_33() {
+run_go_group '^TestQueryReplace'
+}
+
+stage_fn_34() {
+node "$dir/dir-sort-check.mjs" "$gobin"
+}
+
+stage_fn_35() {
+node "$dir/pane-close-check.mjs" "$gobin"
+}
+
+stage_fn_36() {
+node "$dir/large-file-check.mjs" "$gobin"
+}
+
+stage_fn_37() {
+node "$dir/windowed-view-check.mjs" "$gobin"
+}
+
+stage_fn_38() {
+node "$dir/dir-latency-check.mjs" "$gobin"
+}
+
+stage_fn_39() {
+node "$dir/multi-adapter-check.mjs" "$gobin"
+}
+
+stage_fn_40() {
+node "$dir/audit-fixes-check.mjs" "$gobin"
+}
+
+stage_fn_41() {
+node "$dir/shell-check.mjs" "$gobin"
+}
+
+stage_fn_42() {
+node "$dir/container-mount-audit-check.mjs"
+}
+
+stage_fn_43() {
+node "$dir/../agent-cli/workspace-search-demo.mjs"
+}
+
+stage_fn_44() {
+node "$dir/man-check.mjs" "$gobin"
+node "$repo_root/agent-cli/man-demo.mjs"
+}
+
+stage_fn_45() {
+run_go_group '^(TestSave|TestRestoreKillRingClipboardNotPersistedOrLeaked)'
+}
+
+stage_fn_46() {
+node "$dir/dir-fileops-check.mjs" "$gobin"
+}
+
+stage_fn_47() {
+node "$dir/dir-visibility-check.mjs" "$gobin"
+}
+
+stage_fn_48() {
+node "$dir/editkeys-check.mjs" "$gobin" "$cbin"
+}
+
+stage_fn_49() {
+node "$dir/opencode-session-scope-check.mjs" "$gobin"
+}
+
+stage_fn_50() {
+node "$dir/opencode-code-config-check.mjs" "$gobin"
+}
+
+stage_fn_51() {
+node "$dir/snapshot-hotpath-check.mjs" "$gobin"
+}
+
+stage_fn_52() {
+node "$dir/pane-resize-check.mjs" "$gobin"
+}
+
+stage_fn_53() {
+node "$dir/service-responsive-check.mjs" "$gobin"
+}
+
+stage_fn_54() {
+node "$dir/duplicate-view-check.mjs" "$gobin"
+}
+
+stage_fn_55() {
+node "$dir/processes-check.mjs" "$gobin"
+}
+
+stage_fn_56() {
+node "$dir/symbols-check.mjs" "$gobin"
+}
+
+stage_fn_57() {
+node "$dir/vc-check.mjs" "$gobin"
+}
+
+stage_fn_58() {
+node "$dir/symbol-index-check.mjs" "$gobin"
+}
+
+stage_fn_59() {
+run_go_group '^TestMarkdown'
+}
+
+stage_fn_60() {
+node "$dir/symbol-lsp-check.mjs" "$gobin"
+}
+
+run_stage_task() {
+  local seq=$1 fn=$2
+  local id="${STAGE_IDS[$seq]}" name="${STAGE_NAMES[$seq]}"
+  local start_ms end_ms wall_ms rc status log meta
+  log="$stages_dir/$seq.log"
+  meta="$stages_dir/$seq.meta"
+  start_ms=$(date +%s%3N)
+  printf '[%s] %s\n' "$id" "$name" >"$log"
+  set +e
+  ( set -euo pipefail; "$fn" ) >>"$log" 2>&1
+  rc=$?
+  set -e
+  end_ms=$(date +%s%3N)
+  wall_ms=$(( end_ms - start_ms ))
+  [ "$wall_ms" -ge 0 ] || wall_ms=0
+  if [ "$rc" -eq 0 ]; then
+    status=pass
+  else
+    status=fail
+  fi
+  printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$wall_ms" "$status" >"$meta.tmp"
+  mv "$meta.tmp" "$meta"
+  printf '%s\n' "$rc" >"$meta.rc"
+}
+
+run_one() {
+  local seq=$1
+  if [ "$ANY_FAIL" -ne 0 ]; then
+    return 0
+  fi
+  run_stage_task "$seq" "stage_fn_$seq"
+  flush_logs
+  if [ "$(cat "$stages_dir/$seq.meta.rc")" -ne 0 ]; then
+    ANY_FAIL=1
+    FAILED_SEQ=$seq
+    FAILED_SEQS="$FAILED_SEQS $seq"
+  fi
+}
+
+run_parallel() {
+  local pending=("$@") active=() pid seq done_pid
+  local -A PID_SEQ=()
+  while [ "${#pending[@]}" -gt 0 ] || [ "${#active[@]}" -gt 0 ]; do
+    while [ "$ANY_FAIL" -eq 0 ] && [ "${#pending[@]}" -gt 0 ] && [ "${#active[@]}" -lt "$jobs" ]; do
+      seq="${pending[0]}"
+      pending=("${pending[@]:1}")
+      run_stage_task "$seq" "stage_fn_$seq" &
+      pid=$!
+      active+=("$pid")
+      PID_SEQ["$pid"]="$seq"
+    done
+    STAGE_BG_PIDS=("${active[@]}")
+    if [ "${#active[@]}" -eq 0 ]; then
+      break
+    fi
+    done_pid=""
+    wait -n -p done_pid "${active[@]}" 2>/dev/null || true
+    seq="${PID_SEQ[$done_pid]:-}"
+    active=()
+    for pid in "${!PID_SEQ[@]}"; do
+      [ "$pid" = "$done_pid" ] && continue
+      active+=("$pid")
+    done
+    if [ -n "$done_pid" ]; then
+      unset 'PID_SEQ[$done_pid]'
+    fi
+    if [ -n "$seq" ]; then
+      if [ -f "$stages_dir/$seq.meta.rc" ] && [ "$(cat "$stages_dir/$seq.meta.rc")" -ne 0 ]; then
+        if [ "$ANY_FAIL" -eq 0 ]; then
+          ANY_FAIL=1
+          FAILED_SEQ=$seq
+        fi
+        FAILED_SEQS="$FAILED_SEQS $seq"
+      fi
+    fi
+  done
+  STAGE_BG_PIDS=()
+}
+
+# Stage dependency/ordering classification:
+# - 1 (wrapper build), 2 (sharded Go tests), 3 (C baseline), 26 (contracts) and
+#   42 (container mount audit) are prerequisites/fast leaf checks and run as
+#   one bounded phase; every later stage consumes the built Go/C binaries.
+# - Scenarios run without --work create random `trich-slice-XXXXXX` temp
+#   workspaces; stages 10/19 snapshot only those while concurrent checks own
+#   `trich-service-*` roots, so they no longer require a global barrier.
+# - All remaining stages own per-stage temp dirs/runtime sockets and may run
+#   with bounded jobs; longest stages are scheduled first.
+# - # serial:14 warm standby pool asserts a 25 ms warm-under-3-job-load max;
+#   it runs after the pool so its explicit 3-job load fixture is not disturbed
+#   by sibling stages. Stages 13/37/38/53 retain their bounds under the pool
+#   (jobs 1 remains the full serial order).
+# - Stage 4/6/8/48 consume cbin from stage 3; stage 1/3 finish before the pool.
+SERIAL_STAGES="14"
+POOL_ORDER=(53 38 36 11 19 17 13 41 35 23 28 32 37 29 31 39 33 34 48 4 25 30 15 44 12 24 22 5 6 7 8 9 10 16 18 20 21 27 40 43 45 46 47 49 50 51 52 54 55 56 57 58 59 60)
+# Share the C baseline compiled by stage 3 with scripts that compare against it
+# (each still compiles its own copy for standalone runs when the env is absent).
+export TRICH_C_BIN="$cbin"
+if [ "$jobs" -eq 1 ]; then
+  for seq in "${SELECTED[@]}"; do
+    run_one "$seq"
+  done
+else
+  phase0=()
+  for seq in 1 3 26 42; do
+    is_selected "$seq" && phase0+=("$seq")
+  done
+  if [ "${#phase0[@]}" -gt 0 ]; then
+    run_parallel "${phase0[@]}"
+    flush_logs
+  fi
+  if [ "$ANY_FAIL" -eq 0 ]; then
+    pool=()
+    if is_selected 2; then pool+=(2); fi
+    for seq in "${POOL_ORDER[@]}"; do
+      is_selected "$seq" || continue
+      case " ${phase0[*]:-} " in *" $seq "*) continue ;; esac
+      case " $SERIAL_STAGES " in *" $seq "*) continue ;; esac
+      pool+=("$seq")
+    done
+    if [ "${#pool[@]}" -gt 0 ]; then
+      run_parallel "${pool[@]}"
+      flush_logs
+    fi
+  fi
+  if [ "$ANY_FAIL" -eq 0 ]; then
+    for seq in $SERIAL_STAGES; do
+      is_selected "$seq" && run_one "$seq"
+      flush_logs
+    done
+  fi
+fi
+flush_logs
+
+if [ "$ANY_FAIL" -eq 0 ]; then
+  for seq in "${SELECTED[@]}"; do
+    if [ ! -f "$stages_dir/$seq.meta" ]; then
+      echo "test.sh: FAIL internal scheduler error: selected stage $seq did not run" >&2
+      ANY_FAIL=1
+      FAILED_SEQ=$seq
+      FAILED_SEQS="$FAILED_SEQS $seq"
+    fi
+  done
+fi
+
+if [ "$ANY_FAIL" -ne 0 ]; then
+  for seq in $FAILED_SEQS; do
+    [ -n "$seq" ] || continue
+    echo "test.sh: FAIL stage seq=$seq id=${STAGE_IDS[$seq]} name=${STAGE_NAMES[$seq]} log=$stages_dir/$seq.log" >&2
+    [ -f "$stages_dir/$seq.log" ] && cat "$stages_dir/$seq.log" >&2 || true
+  done
+  exit 1
+fi
+echo "PASS all M5-T1 Dir watcher/file-ops + M5-T2 attention/diff/Code UX + M5-T7 hardening/soak + M6-T1 code-session + M6-T12 scenario parity + M6-T10 edge fixture + M6-T4 code-row + M6-T5 dir-marks/bulk + M6-T6 editor-keymap + M6-T6b editkeys + M6-T7 restore-state + M6-T8 dir-watch-scope + M6-T17 contracts-validator + path-access + M6-T11 opencode-http-edge + M6-T19 agent-cli-semantic + M6-T18 dir-watch-marks + M6-T16 opencode-event-fidelity + M6-T22 restore-row + M7-T4 query-replace + M7-T6 dir-sort + M7-T9 pane-close + M7-T15 large-file + M7-T16 windowed-view + M3-T4 warm standby + M3-T5 restore/reattach + M3-T6 unified + M3-T3 socket/roles/agent-CLI tests + M8-T6 multi-adapter + M8-T14 audit fixes + opencode session scope/attach/diagnostics + Dir chmod/touch/link file ops + Dir hidden/backup visibility + view snapshot hot path external caches/coalescing + duplicate-view targeting matrix + service responsiveness under load + VC/Git read service (and M3-T1/M2-T2)"

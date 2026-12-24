@@ -1,0 +1,283 @@
+{
+  "fixture": "m5/fixtures/m5-cockpit.events.jsonl",
+  "definitions": {
+    "first_frame_ms": "launch/activation origin -> socket connect + hello + first view (M5 fixture main+subagent, diff, tool errors, permission/question)",
+    "usable_agent_context_ms": "same origin -> Code main view visible/attached and a code-steer accepted",
+    "open_edit_file_ms": "from usable agent context -> open-file + edit + save completed and workspace written",
+    "full_reattach_ms": "restore origin -> async Code main/subagent reattached with multi-hunk diff/tool-error/subagent history restored"
+  },
+  "budgets": {
+    "cold": {
+      "first_frame_ms_median": 100,
+      "usable_agent_context_ms_median": 2000,
+      "open_edit_file_ms_median": 500
+    },
+    "warm": {
+      "first_frame_ms_median": 15,
+      "first_frame_ms_max": 25,
+      "usable_agent_context_ms_median": 2000,
+      "open_edit_file_ms_median": 500
+    },
+    "restore": {
+      "first_frame_ms_median": 100,
+      "full_reattach_ms_median": 2000,
+      "usable_agent_context_ms_median": 2000,
+      "open_edit_file_ms_median": 500
+    }
+  },
+  "runs": 5,
+  "modes": {
+    "cold": {
+      "runs": 5,
+      "first_frame_ms": {
+        "median": 36.191,
+        "min": 17.28,
+        "max": 37.849,
+        "runs": [
+          21.094,
+          37.849,
+          37.701,
+          36.191,
+          17.28
+        ]
+      },
+      "usable_agent_context_ms": {
+        "median": 38.711,
+        "min": 19.043,
+        "max": 41.719,
+        "runs": [
+          22.666,
+          41.364,
+          41.719,
+          38.711,
+          19.043
+        ]
+      },
+      "open_edit_file_ms": {
+        "median": 13.606,
+        "min": 7.635,
+        "max": 87.302,
+        "runs": [
+          87.302,
+          13.606,
+          21.594,
+          8.872,
+          7.635
+        ]
+      }
+    },
+    "warm": {
+      "runs": 5,
+      "first_frame_ms": {
+        "median": 11.525,
+        "min": 10.32,
+        "max": 11.904,
+        "runs": [
+          10.32,
+          10.796,
+          11.771,
+          11.904,
+          11.525
+        ]
+      },
+      "usable_agent_context_ms": {
+        "median": 13.508,
+        "min": 11.751,
+        "max": 14.373,
+        "runs": [
+          11.751,
+          12.252,
+          13.578,
+          13.508,
+          14.373
+        ]
+      },
+      "open_edit_file_ms": {
+        "median": 6.097,
+        "min": 5.665,
+        "max": 6.703,
+        "runs": [
+          5.665,
+          6.097,
+          5.745,
+          6.289,
+          6.703
+        ]
+      }
+    },
+    "restore": {
+      "runs": 5,
+      "first_frame_ms": {
+        "median": 40.549,
+        "min": 16.235,
+        "max": 45.489,
+        "runs": [
+          16.235,
+          45.489,
+          40.549,
+          39.645,
+          42.242
+        ]
+      },
+      "full_reattach_ms": {
+        "median": 198.998,
+        "min": 177.463,
+        "max": 202.446,
+        "runs": [
+          177.463,
+          202.446,
+          198.998,
+          198.066,
+          200.393
+        ]
+      },
+      "usable_agent_context_ms": {
+        "median": 206.025,
+        "min": 187.519,
+        "max": 210.134,
+        "runs": [
+          187.519,
+          210.134,
+          206.025,
+          205.473,
+          208.706
+        ]
+      },
+      "open_edit_file_ms": {
+        "median": 100.616,
+        "min": 99.438,
+        "max": 113.044,
+        "runs": [
+          100.616,
+          99.438,
+          99.588,
+          104.713,
+          113.044
+        ]
+      }
+    }
+  },
+  "budget_checks": [
+    {
+      "mode": "cold",
+      "metric": "first_frame_ms",
+      "stat": "median",
+      "value": 36.191,
+      "limit": 100,
+      "pass": true
+    },
+    {
+      "mode": "cold",
+      "metric": "usable_agent_context_ms",
+      "stat": "median",
+      "value": 38.711,
+      "limit": 2000,
+      "pass": true
+    },
+    {
+      "mode": "cold",
+      "metric": "open_edit_file_ms",
+      "stat": "median",
+      "value": 13.606,
+      "limit": 500,
+      "pass": true
+    },
+    {
+      "mode": "warm",
+      "metric": "first_frame_ms",
+      "stat": "median",
+      "value": 11.525,
+      "limit": 15,
+      "pass": true
+    },
+    {
+      "mode": "warm",
+      "metric": "first_frame_ms",
+      "stat": "max",
+      "value": 11.904,
+      "limit": 25,
+      "pass": true
+    },
+    {
+      "mode": "warm",
+      "metric": "usable_agent_context_ms",
+      "stat": "median",
+      "value": 13.508,
+      "limit": 2000,
+      "pass": true
+    },
+    {
+      "mode": "warm",
+      "metric": "open_edit_file_ms",
+      "stat": "median",
+      "value": 6.097,
+      "limit": 500,
+      "pass": true
+    },
+    {
+      "mode": "restore",
+      "metric": "first_frame_ms",
+      "stat": "median",
+      "value": 40.549,
+      "limit": 100,
+      "pass": true
+    },
+    {
+      "mode": "restore",
+      "metric": "full_reattach_ms",
+      "stat": "median",
+      "value": 198.998,
+      "limit": 2000,
+      "pass": true
+    },
+    {
+      "mode": "restore",
+      "metric": "usable_agent_context_ms",
+      "stat": "median",
+      "value": 206.025,
+      "limit": 2000,
+      "pass": true
+    },
+    {
+      "mode": "restore",
+      "metric": "open_edit_file_ms",
+      "stat": "median",
+      "value": 100.616,
+      "limit": 500,
+      "pass": true
+    }
+  ],
+  "pass": true,
+  "meta": {
+    "timestamp": "2026-12-23T12:21:41.070Z",
+    "hostname": "a5f65a389994",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "node": "v24.24.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "cc": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "weston": "weston 10.0.1",
+    "cpuAffinity": "0-7",
+    "perfAffinity": "0,4",
+    "gitHead": "e828ff0e24ab1a608d5f1ead1ce75305571556e5",
+    "gitStatus": "clean",
+    "capture_mode": "routine",
+    "host_jobs": 2,
+    "loadavgAtStart": [
+      0.9,
+      1.02,
+      1.32
+    ],
+    "loadavgAtEnd": [
+      2.79,
+      3.24,
+      2.31
+    ],
+    "command": "node m5/check.mjs (m5-perf stage) -> out/m5/perf.json",
+    "capture": "bench/test-suite-capture.mjs --mode routine"
+  }
+}

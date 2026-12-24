@@ -1,0 +1,7 @@
+{
+  "name": "@cookshack/trich",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Trich — native agent context editor",
+  "license": "CC0-1.0"
+}

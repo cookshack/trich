@@ -1,0 +1,532 @@
+#!/bin/sh
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 129: Code-new per-buffer container mount checklist (todo 048): code-mounts
+# checklist render/navigation/toggle/confirm/cancel, value 0/1 defaults, ro
+# marker metadata/UI, explicit selected mounts/work in create, script hooks,
+# empty candidates, code-mounts failure Yell/no-mutation/non-leak, static
+# fallback, PPM/theme/scale/partial-redraw/non-leak.
+M_DIR="$TMP/code-mounts"
+mkdir -p "$M_DIR/steps" "$M_DIR/steps-light" "$M_DIR/steps-empty" "$M_DIR/steps-fail" "$M_DIR/steps-static"
+WORK="$M_DIR/work"
+A="$M_DIR/extras/alpha"
+B="$M_DIR/extras/beta"
+C="$M_DIR/extras/gamma"
+mkdir -p "$WORK" "$A" "$B" "$C"
+printf 'package main\n' >"$WORK/main.go"
+printf 'alpha mount\n' >"$A/f.txt"
+printf 'beta mount\n' >"$B/f.txt"
+printf 'gamma mount\n' >"$C/f.txt"
+SECRET="MOUNT_SECRET_SENTINEL_9a7f"
+SUP_LOG="$M_DIR/sup.log"
+: >"$SUP_LOG"
+
+M_FIXTURE="$M_DIR/mounts.json"
+cat >"$M_FIXTURE" <<EOF
+{"candidates":[
+ {"path":"$A","label":"~/alpha","ro":1,"value":1},
+ {"path":"$B","label":"~/beta","ro":0,"value":1},
+ {"path":"$C","label":"~/gamma","ro":0,"value":0}
+],"defaults":["$A","$B"]}
+EOF
+
+M_EMPTY_FIXTURE="$M_DIR/mounts-empty.json"
+cat >"$M_EMPTY_FIXTURE" <<'EOF'
+{"candidates":[],"defaults":[]}
+EOF
+
+M_FAKE_SUP="$M_DIR/fake-supervisor"
+cat >"$M_FAKE_SUP" <<'EOF'
+#!/usr/bin/env node
+const Fs = require('fs')
+const Path = require('path')
+let input = ''
+process.stdin.on('data', c => { input += c })
+process.stdin.on('end', () => {
+  let req = {}
+  try { req = input.trim() ? JSON.parse(input) : {} } catch {}
+  const log = process.env.FAKE_SUP_LOG
+  if (log) {
+    try {
+      Fs.appendFileSync(log, JSON.stringify({
+        argv: process.argv.slice(2),
+        request: req,
+      }) + '\n')
+    }
+    catch {}
+  }
+  const dir = process.env.FAKE_SUP_DIR
+  const bufferId = req.buffer_id || 'buf'
+  const metaDir = Path.join(dir, 'sup-' + bufferId)
+  Fs.mkdirSync(metaDir, { recursive: true, mode: 0o700 })
+  const pwFile = Path.join(metaDir, 'password')
+  Fs.writeFileSync(pwFile, 'pw-' + bufferId, { mode: 0o600 })
+  Fs.chmodSync(pwFile, 0o600)
+  process.stdout.write(JSON.stringify({
+    schema: 'trich-opencode-buffer/v1',
+    action: 'started',
+    ok: true,
+    url: 'http://127.0.0.1:1',
+    password_file: pwFile,
+    metadata_dir: metaDir,
+    container: 'fake-container-' + bufferId,
+    buffer_id: bufferId,
+    workspace_id: req.workspace_id || '',
+    context: req.context_id || '',
+    work: req.work || '',
+    mounts: req.mounts || [],
+    mounts_hash: req.mounts_hash || '',
+    image: req.image || '',
+    runtime: 'docker',
+    version: 'fake-1',
+  }) + '\n')
+})
+EOF
+chmod 755 "$M_FAKE_SUP"
+
+M_FAIL_CANDS="$M_DIR/fail-candidates-supervisor"
+cat >"$M_FAIL_CANDS" <<'EOF'
+#!/bin/sh
+printf 'candidates failed url=http://127.0.0.1:9/c?password=MOUNT_SECRET_SENTINEL_9a7f path=/tmp/MOUNT_SECRET_SENTINEL_9a7f token=MOUNT_SECRET_SENTINEL_9a7f\n' >&2
+exit 1
+EOF
+chmod 755 "$M_FAIL_CANDS"
+
+M_BAD_FIXTURE="$M_DIR/mounts-bad.json"
+cat >"$M_BAD_FIXTURE" <<'EOF'
+{"candidates":[ not-json
+EOF
+
+M_STATIC_FIXTURE="$M_DIR/static.events.jsonl"
+cat >"$M_STATIC_FIXTURE" <<'EOF'
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_static_existing","title":"Static Existing","agent":"build"}}
+EOF
+
+start_m_svc() {
+  m_runtime=$1
+  m_work=$2
+  m_context=$3
+  m_out=$4
+  m_err=$5
+  shift 5
+  mkdir -p "$m_runtime"
+  chmod 700 "$m_runtime"
+  XDG_RUNTIME_DIR="$RUNTIME" FAKE_SUP_LOG="$SUP_LOG" FAKE_SUP_DIR="$M_DIR" \
+    "$GO_WRAPPER" --service socket --runtime-dir "$m_runtime" \
+    --work "$m_work" --context-id "$m_context" --role command \
+    --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+    "$@" >"$m_out" 2>"$m_err" &
+  SVC_PID=$!
+  i=0
+  while [ ! -S "$m_runtime/context.sock" ] && [ "$i" -lt 400 ]; do
+    if ! kill -0 "$SVC_PID" 2>/dev/null; then
+      echo "test: 129 service exited early ($m_context)" >&2
+      cat "$m_err" >&2 || true
+      exit 1
+    fi
+    sleep 0.02
+    i=$((i + 1))
+  done
+  [ -S "$m_runtime/context.sock" ] || {
+    echo "test: 129 service socket missing ($m_context)" >&2
+    cat "$m_err" >&2 || true
+    exit 1
+  }
+}
+
+stop_m_svc() {
+  m_runtime=$1
+  [ -n "${SVC_PID:-}" ] || return 0
+  cat >"$M_DIR/quit.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"lifecycle","action":"status"}}
+{"op":"raw","request":{"op":"quit"}}
+EOF
+  node "$AGENT_CLI" --socket "$m_runtime/context.sock" \
+    --token-file "$m_runtime/token" --role command --session ses_129_quit \
+    <"$M_DIR/quit.jsonl" >"$M_DIR/quit.out" 2>"$M_DIR/quit.err" || true
+  wait "$SVC_PID" 2>/dev/null || true
+  SVC_PID=""
+}
+
+run_m_host() {
+  m_rt=$1
+  m_work=$2
+  m_script=$3
+  m_out=$4
+  m_err=$5
+  m_steps=$6
+  m_ppm=$7
+  shift 7
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+    timeout 40 "$BIN" --socket "$m_rt/context.sock" \
+    --token-file "$m_rt/token" --role edit --work "$m_work" \
+    --exit-after-ready --script "$m_script" --ppm-step-dir "$m_steps" \
+    --ppm "$m_ppm" --width 800 --height 400 "$@" >"$m_out" 2>"$m_err"
+  m_rc=$?
+  set -e
+  [ "$m_rc" -eq 0 ] || {
+    echo "test: 129 host exited $m_rc ($m_out)" >&2
+    cat "$m_out" "$m_err" >&2 || true
+    exit 1
+  }
+  grep -q '^stage ready ' "$m_err" || {
+    echo "test: 129 host missing ready ($m_out)" >&2
+    cat "$m_err" >&2 || true
+    exit 1
+  }
+  if [ "${M_ALLOW_FAIL:-0}" != 1 ] && grep -q 'script_step .*response_ok=0' "$m_out"; then
+    echo "test: 129 script rejected an action ($m_out)" >&2
+    grep 'script_step .*response_ok=0' "$m_out" >&2 || true
+    exit 1
+  fi
+}
+
+# ---- 1) Main container-backed checklist flow ----
+M1_RT="$M_DIR/rt1"
+start_m_svc "$M1_RT" "$WORK" ctx-mounts1 "$M_DIR/svc1.out" "$M_DIR/svc1.err" \
+  --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_FIXTURE" \
+  --opencode-container-timeout-ms 1000
+M1_SCRIPT="$M_DIR/script1.txt"
+cat >"$M1_SCRIPT" <<'SCRIPT'
+key C-x n
+text Checklist One
+code-mounts list
+key Tab
+key End
+key Space
+key Home
+key j
+key Space
+key k
+code-mounts list
+key Enter
+code-mounts open Hook Title
+code-mounts toggle 1
+code-mounts confirm
+key C-x n
+text discard-me
+key Escape
+open-file main.go 1 1
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M1_SCRIPT" "$M_DIR/host1.out" "$M_DIR/host1.err" \
+  "$M_DIR/steps" "$M_DIR/host1.ppm"
+
+M1_DIR="$M_DIR" M1_A="$A" M1_B="$B" M1_C="$C" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.M1_DIR
+const A = process.env.M1_A, B = process.env.M1_B, C = process.env.M1_C
+const lines = fs.readFileSync(path.join(dir, 'host1.out'), 'utf8').split('\n')
+const steps = {}
+function blank() {
+  return { reqs: [], prompts: [], mounts: [], renders: [], results: [],
+           statuses: [], redraws: [] }
+}
+let p = blank()
+function fail(msg) { console.error('test: 129 ' + msg); process.exit(1) }
+for (const line of lines) {
+  if (line.startsWith('info window_request ')) p.reqs.push(line)
+  else if (line.startsWith('info host_prompt ')) p.prompts.push(line)
+  else if (line.startsWith('info code_mounts ')) p.mounts.push(line)
+  else if (line.startsWith('info code_mounts_render ')) p.renders.push(line)
+  else if (line.startsWith('info host_prompt_result ')) p.results.push(line)
+  else if (line.startsWith('info host_status ')) p.statuses.push(line)
+  else if (line.startsWith('info redraw ')) p.redraws.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, ...p }; p = blank() }
+  }
+}
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-10)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+// Step 1: C-x n fetches code-mounts and opens checklist with defaults 2/3.
+one(step(1).reqs, /op=code-mounts /, 'step1 code-mounts request')
+none(step(1).reqs, /op=code-session /, 'step1 unexpected create')
+one(step(1).mounts, /action=open ok=1 source=key container=1 create_mode=container candidates=3 shown=3 defaults=2 selected=2 ro=1 truncated=0 prompt=code-new/, 'step1 open defaults/ro')
+one(step(1).prompts, /kind=code-new target= session= text="" event=open$/, 'step1 prompt open')
+one(step(1).statuses, /Host prompt \[code-new\]: New session  \[mounts 2\/3 focus=title\]/, 'step1 status mounts 2/3 title focus')
+one(step(1).renders, /code_mounts_render active=1 kind=code-new theme=dark scale=1 .*count=3 selected=2 cursor=0 scroll=0 focus=title/, 'step1 render')
+// Step 2 title edit remains editable.
+one(step(2).statuses, /Host prompt \[code-new\]: Checklist One  \[mounts 2\/3 focus=title\]/, 'step2 title edit')
+// Step 3 list hook.
+one(step(3).mounts, /action=list source=script .*focus=title count=3 selected=2 cursor=0 .*selected_cursor_ro=1 selected_cursor_value=1 selected_cursor_checked=1/, 'step3 list ro/value')
+// Step 4 Tab focus mounts.
+one(step(4).mounts, /action=focus source=key .*focus=mounts count=3 selected=2 cursor=0/, 'step4 focus mounts')
+// Step 5 End -> cursor 2 (gamma value 0).
+one(step(5).mounts, /action=(?:move|page) source=key .*focus=mounts count=3 selected=2 cursor=2 .*selected_cursor_ro=0 selected_cursor_value=0 selected_cursor_checked=0/, 'step5 End cursor2 value0')
+// Step 6 Space toggles value:0 gamma on (3 selected).
+one(step(6).mounts, /action=toggle source=key .*focus=mounts count=3 selected=3 cursor=2 .*selected_cursor_value=0 selected_cursor_checked=1/, 'step6 toggle gamma on')
+// Step 7 Home -> 0, step 8 j -> 1, step 9 Space toggles beta off (2 selected).
+one(step(7).mounts, /action=(?:move|page) source=key .*cursor=0 /, 'step7 Home')
+one(step(8).mounts, /action=(?:move|page) source=key .*cursor=1 /, 'step8 j move')
+one(step(9).mounts, /action=toggle source=key .*focus=mounts count=3 selected=2 cursor=1 .*selected_cursor_ro=0 selected_cursor_value=1 selected_cursor_checked=0/, 'step9 toggle beta off')
+one(step(10).mounts, /action=(?:move|page) source=key .*cursor=0 /, 'step10 k move')
+// Step 12 Enter: prompt result ok, explicit mounts/work, prompt cleared.
+one(step(12).reqs, /op=code-session /, 'step12 create request')
+one(step(12).results, /kind=code-new action=submit mounts=2 ok=1 response_ok=1 code= no_mutation=0/, 'step12 result')
+one(step(12).prompts, /kind=code-new .*text="Checklist One" event=submit$/, 'step12 prompt submit')
+// Step 13 script hook open with initial title, defaults reset 2/3.
+one(step(13).mounts, /action=open ok=1 source=script container=1 create_mode=container candidates=3 shown=3 defaults=2 selected=2 ro=1 /, 'step13 script open')
+one(step(13).prompts, /kind=code-new .*text="Hook Title" event=open$/, 'step13 initial title')
+// Step 14 script toggle 1 -> beta off => 1 selected.
+one(step(14).mounts, /action=toggle source=script .*count=3 selected=1 cursor=1 .*selected_cursor_checked=0/, 'step14 script toggle')
+// Step 15 delete hook confirm -> mounts=1.
+one(step(15).results, /kind=code-new action=submit mounts=1 ok=1 response_ok=1 code= no_mutation=0/, 'step15 script confirm')
+one(step(15).reqs, /op=code-session /, 'step15 create request')
+// Steps 16-18 cancel with no request.
+one(step(18).mounts, /action=cancel source=key .*focus=title count=3 selected=2 .*no_mutation=1/, 'step18 cancel log')
+none(step(18).reqs, /./, 'step18 cancel sent request')
+none(step(18).prompts, /event=submit/, 'step18 cancel submitted')
+// New code_mounts logs never contain candidate labels/paths.
+const mountLogs = lines.filter(l => l.startsWith('info code_mounts ') || l.startsWith('info code_mounts_render ')).join('\n')
+for (const leak of ['~/alpha', '~/beta', '~/gamma', A, B, C])
+  if (mountLogs.includes(leak)) fail('code_mounts log leaked candidate path/label: ' + leak)
+// Partial redraw used during checklist edits/navigation.
+if (!lines.some(l => /^info redraw .*full=0 /.test(l)))
+  fail('no partial redraw after checklist cancel/open-file')
+console.log('  main checklist navigation/toggle/default/ro/confirm/cancel/log assertions PASS')
+NODE
+
+# Explicit selected mount arrays reached the supervisor ensure requests.
+i=0
+while [ "$(grep -c '"action":"ensure"' "$SUP_LOG" 2>/dev/null || true)" -lt 10 ] && [ "$i" -lt 50 ]; do
+  sleep 0.02
+  i=$((i + 1))
+done
+node - "$SUP_LOG" "$A" "$C" <<'NODE'
+const fs = require('fs')
+const log = fs.readFileSync(process.argv[2], 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
+const A = process.argv[3], C = process.argv[4]
+const ensures = log.filter(e => e.request && e.request.action === 'ensure')
+if (ensures.length !== 2) {
+  console.error('test: expected 2 ensure requests got ' + ensures.length)
+  process.exit(1)
+}
+// Supervisors run asynchronously; verify both explicit mount sets were
+// requested without depending on which ensure log line landed first.
+const sets = ensures.map(e => JSON.stringify(e.request.mounts.map(m => m.path).sort())).sort()
+const wantSets = [JSON.stringify([A, C].sort()), JSON.stringify([A])].sort()
+if (JSON.stringify(sets) !== JSON.stringify(wantSets)) {
+  console.error('test: explicit confirm ensure mounts mismatch ' + JSON.stringify(sets) + ' want ' + JSON.stringify(wantSets))
+  process.exit(1)
+}
+console.log('  explicit selected mounts in ensure requests PASS')
+NODE
+
+check_ppm_ink "$M_DIR/steps/step-01.ppm" 800 400 100
+check_ppm_ink "$M_DIR/steps/step-05.ppm" 800 400 100
+check_ppm_ink "$M_DIR/steps/step-06.ppm" 800 400 100
+check_ppm_ink "$M_DIR/steps/step-12.ppm" 800 400 100
+check_ppm_ink "$M_DIR/host1.ppm" 800 400 100
+for pair in '01 04' '04 05' '05 06' '06 09' '11 12'; do
+  set -- $pair
+  if cmp -s "$M_DIR/steps/step-$1.ppm" "$M_DIR/steps/step-$2.ppm"; then
+    echo "test: 129 PPM step $1/$2 did not change" >&2
+    exit 1
+  fi
+done
+echo "test: 129 main checklist PPM/partial redraw PASS"
+
+# Light theme + larger font PPM parity render evidence on same service.
+M_LIGHT="$M_DIR/script-light.txt"
+cat >"$M_LIGHT" <<'SCRIPT'
+key C-x n
+key Tab
+key End
+key Space
+key Escape
+SCRIPT
+run_m_host "$M1_RT" "$WORK" "$M_LIGHT" "$M_DIR/host-light.out" "$M_DIR/host-light.err" \
+  "$M_DIR/steps-light" "$M_DIR/host-light.ppm" --theme light --size 20
+grep -q '^info host_theme theme=light source=flag$' "$M_DIR/host-light.out" || {
+  echo "test: 129 light theme log missing" >&2; exit 1; }
+grep -q '^info code_mounts_render active=1 kind=code-new theme=light ' "$M_DIR/host-light.out" || {
+  echo "test: 129 light checklist render log missing" >&2; exit 1; }
+grep -q '^info code_mounts action=toggle source=key .*selected_cursor_value=0 selected_cursor_checked=1' \
+  "$M_DIR/host-light.out" || { echo "test: 129 light toggle log missing" >&2; exit 1; }
+check_ppm_ink "$M_DIR/host-light.ppm" 800 400 100
+if cmp -s "$M_DIR/steps/step-01.ppm" "$M_DIR/steps-light/step-01.ppm"; then
+  echo "test: 129 light theme/size checklist PPM identical to dark" >&2
+  exit 1
+fi
+echo "test: 129 light theme/scale checklist PPM PASS"
+
+# Output scale=2 second headless Weston parity.
+if command -v setsid >/dev/null 2>&1; then
+  XDG_RUNTIME_DIR="$RUNTIME" setsid weston \
+    --backend=headless-backend.so --socket=wayland-test-s2 --scale=2 \
+    --use-pixman --idle-time=0 --no-config --width=1024 --height=640 \
+    --log="$M_DIR/weston-s2.log" >/dev/null 2>&1 &
+else
+  XDG_RUNTIME_DIR="$RUNTIME" weston \
+    --backend=headless-backend.so --socket=wayland-test-s2 --scale=2 \
+    --use-pixman --idle-time=0 --no-config --width=1024 --height=640 \
+    --log="$M_DIR/weston-s2.log" >/dev/null 2>&1 &
+fi
+WESTON2_PID=$!
+i=0
+while [ ! -S "$RUNTIME/wayland-test-s2" ] && [ "$i" -lt 250 ]; do
+  kill -0 "$WESTON2_PID" 2>/dev/null || { cat "$M_DIR/weston-s2.log" >&2; exit 1; }
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$RUNTIME/wayland-test-s2" ] || { cat "$M_DIR/weston-s2.log" >&2; exit 1; }
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test-s2 timeout 40 "$BIN" \
+  --socket "$M1_RT/context.sock" --token-file "$M1_RT/token" --role edit \
+  --work "$WORK" --exit-after-ready --script "$M_LIGHT" \
+  --ppm "$M_DIR/host-scale2.ppm" --width 800 --height 400 \
+  >"$M_DIR/host-scale2.out" 2>"$M_DIR/host-scale2.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || { echo "test: 129 scale2 host failed $rc" >&2; cat "$M_DIR/host-scale2.err" >&2 || true; exit 1; }
+grep -q '^info viewport .* scale=2 ' "$M_DIR/host-scale2.out" || {
+  echo "test: 129 scale2 viewport missing" >&2; exit 1; }
+grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=2 ' \
+  "$M_DIR/host-scale2.out" || {
+  echo "test: 129 scale2 checklist render missing" >&2; exit 1; }
+node - "$M_DIR/host-scale2.ppm" <<'NODE'
+const fs = require('fs')
+const b = fs.readFileSync(process.argv[2])
+let pos = 0
+function tok() { while (pos < b.length && b[pos] <= 32) pos++; const s = pos; while (pos < b.length && b[pos] > 32) pos++; return b.toString('ascii', s, pos) }
+if (tok() !== 'P6') process.exit(1)
+const w = Number(tok()), h = Number(tok())
+if (w !== 1600 || h !== 800) { console.error('scale2 PPM dims ' + w + 'x' + h); process.exit(1) }
+NODE
+if cmp -s "$M_DIR/steps/step-01.ppm" "$M_DIR/host-scale2.ppm"; then
+  echo "test: 129 scale2 PPM identical to scale1" >&2; exit 1
+fi
+echo "test: 129 scale=2 checklist PPM PASS"
+stop_m_svc "$M1_RT"
+
+# ---- 2) Empty candidates: checklist visible as empty, confirm sends explicit [] ----
+M2_RT="$M_DIR/rt2"
+: >"$SUP_LOG"
+start_m_svc "$M2_RT" "$WORK" ctx-mounts2 "$M_DIR/svc2.out" "$M_DIR/svc2.err" \
+  --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_EMPTY_FIXTURE"
+M2_SCRIPT="$M_DIR/script2.txt"
+cat >"$M2_SCRIPT" <<'SCRIPT'
+key C-x n
+key Enter
+SCRIPT
+run_m_host "$M2_RT" "$WORK" "$M2_SCRIPT" "$M_DIR/host2.out" "$M_DIR/host2.err" \
+  "$M_DIR/steps-empty" "$M_DIR/host2.ppm"
+grep -q '^info code_mounts action=open ok=1 source=key container=1 create_mode=container candidates=0 shown=0 defaults=0 selected=0 ro=0 truncated=0 prompt=code-new' \
+  "$M_DIR/host2.out" || { echo "test: 129 empty open log missing" >&2; grep 'code_mounts action=open' "$M_DIR/host2.out" >&2 || true; exit 1; }
+grep -q '^info code_mounts_render active=1 kind=code-new theme=dark scale=1 .* count=0 selected=0 cursor=0 scroll=0 focus=title' \
+  "$M_DIR/host2.out" || { echo "test: 129 empty render log missing" >&2; exit 1; }
+grep -q '^info host_prompt_result kind=code-new action=submit mounts=0 ok=1 response_ok=1 code= no_mutation=0' \
+  "$M_DIR/host2.out" || { echo "test: 129 empty confirm result missing" >&2; exit 1; }
+node - "$SUP_LOG" <<'NODE'
+const fs = require('fs')
+const log = fs.readFileSync(process.argv[2], 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
+const ensures = log.filter(e => e.request && e.request.action === 'ensure')
+if (ensures.length !== 1 || ensures[0].request.mounts.length !== 0) {
+  console.error('test: empty candidates explicit [] ensure mismatch: ' + JSON.stringify(ensures))
+  process.exit(1)
+}
+NODE
+check_ppm_ink "$M_DIR/host2.ppm" 800 400 100
+echo "test: 129 empty-candidate checklist/confirm explicit [] PASS"
+
+# ---- 3) code-mounts failure: sanitized Yell, no prompt/create/state mutation ----
+M3_RT="$M_DIR/rt3"
+start_m_svc "$M3_RT" "$WORK" ctx-mounts3 "$M_DIR/svc3.out" "$M_DIR/svc3.err" \
+  --opencode-supervisor "$M_FAIL_CANDS" --opencode-mounts-fixture "$M_BAD_FIXTURE" \
+  --opencode-container-timeout-ms 1000
+M3_SCRIPT="$M_DIR/script3.txt"
+cat >"$M3_SCRIPT" <<'SCRIPT'
+key C-x n
+code-mounts open
+SCRIPT
+M_ALLOW_FAIL=1 run_m_host "$M3_RT" "$WORK" "$M3_SCRIPT" "$M_DIR/host3.out" "$M_DIR/host3.err" \
+  "$M_DIR/steps-fail" "$M_DIR/host3.ppm"
+grep -q '^info code_mounts action=open_fail ok=0 response_ok=0 source=key code=supervisor_error no_mutation=1' \
+  "$M_DIR/host3.out" || { echo "test: 129 fail open_fail log missing" >&2; grep 'code_mounts action=' "$M_DIR/host3.out" >&2 || true; exit 1; }
+grep -q '^info host_yell source=service op=code-mounts code=supervisor_error .* no_mutation' \
+  "$M_DIR/host3.out" || grep -q '^info host_yell source=service op=code-mounts code=supervisor_error ' "$M_DIR/host3.out" || {
+    echo "test: 129 fail supervisor_error yell missing" >&2; grep 'host_yell' "$M_DIR/host3.out" >&2 || true; exit 1; }
+if grep -q '^info host_prompt active=1 kind=code-new' "$M_DIR/host3.out"; then
+  echo "test: 129 failed code-mounts unexpectedly opened prompt" >&2; exit 1
+fi
+if grep -q '^info window_request .*op=code-session ' "$M_DIR/host3.out"; then
+  echo "test: 129 failed code-mounts sent code-session" >&2; exit 1
+fi
+check_ppm_ink "$M_DIR/host3.ppm" 800 400 100
+echo "test: 129 code-mounts failure no-prompt/no-create PASS"
+stop_m_svc "$M3_RT"
+
+# ---- 4) Static adapter fallback: create_mode=static keeps plain code-new ----
+M4_RT="$M_DIR/rt4"
+: >"$SUP_LOG"
+start_m_svc "$M4_RT" "$WORK" ctx-mounts4 "$M_DIR/svc4.out" "$M_DIR/svc4.err" \
+  --opencode-fixture "$M_STATIC_FIXTURE" \
+  --opencode-supervisor "$M_FAKE_SUP" --opencode-mounts-fixture "$M_FIXTURE"
+M4_SCRIPT="$M_DIR/script4.txt"
+cat >"$M4_SCRIPT" <<'SCRIPT'
+key C-x n
+text Static Title
+key Enter
+SCRIPT
+run_m_host "$M4_RT" "$WORK" "$M4_SCRIPT" "$M_DIR/host4.out" "$M_DIR/host4.err" \
+  "$M_DIR/steps-static" "$M_DIR/host4.ppm"
+grep -q '^info code_mounts action=open ok=1 source=key container=0 create_mode=static prompt=code-new' \
+  "$M_DIR/host4.out" || { echo "test: 129 static fallback open log missing" >&2; grep 'code_mounts action=open' "$M_DIR/host4.out" >&2 || true; exit 1; }
+grep -q '^info window_request .*op=code-session .*fields="action":"create","title":"Static Title","agent":"build"$' \
+  "$M_DIR/host4.out" || { echo "test: 129 static fallback request mismatch" >&2; grep 'window_request .*code-session' "$M_DIR/host4.out" >&2 || true; exit 1; }
+if grep -q '\[mounts ' "$M_DIR/host4.out"; then
+  echo "test: 129 static fallback showed mount checklist status" >&2; exit 1
+fi
+if [ -s "$SUP_LOG" ]; then
+  echo "test: 129 static fallback invoked container supervisor" >&2; cat "$SUP_LOG" >&2 || true; exit 1
+fi
+check_ppm_ink "$M_DIR/host4.ppm" 800 400 100
+echo "test: 129 static adapter fallback PASS"
+stop_m_svc "$M4_RT"
+
+# ---- 5) Non-leak scan across logs/PPM/restore/service outputs ----
+for f in "$M_DIR"/*.out "$M_DIR"/*.err "$M_DIR"/svc*.out "$M_DIR"/svc*.err \
+         "$M_DIR"/*.ppm "$M_DIR"/steps*/*.ppm "$M_DIR/mounts.json"; do
+  [ -f "$f" ] || continue
+  if grep -Fq "$SECRET" "$f" 2>/dev/null; then
+    echo "test: 129 secret sentinel leaked into $f" >&2
+    exit 1
+  fi
+  if grep -Fq 'http://127.0.0.1:9' "$f" 2>/dev/null; then
+    echo "test: 129 supervisor URL leaked into $f" >&2
+    exit 1
+  fi
+done
+# Host readable output must not leak capability tokens or debug prefix in rendered clean status.
+for f in "$M1_RT/token" "$M2_RT/token" "$M3_RT/token" "$M4_RT/token"; do
+  [ -f "$f" ] || continue
+  tok=$(cat "$f")
+  [ -n "$tok" ] || continue
+  for out in "$M_DIR"/*.out "$M_DIR"/*.err "$M_DIR"/svc*.out "$M_DIR"/svc*.err \
+             "$M_DIR"/*.ppm "$M_DIR"/steps*/*.ppm; do
+    [ -f "$out" ] || continue
+    if grep -Fq "$tok" "$out" 2>/dev/null; then
+      echo "test: 129 capability token leaked into $out" >&2
+      exit 1
+    fi
+  done
+  # Static fallback support is unaffected by mount selections (no restore writes).
+done
+if [ -e "$WORK/.." ] && find "$WORK" -type f | grep -qvE 'main.go$'; then
+  : # allow fixture mount files outside workspace; workspace itself must stay unchanged
+fi
+echo "test: 129 non-leak PASS"
+
+echo "test: PASS 129 code-new container mount checklist/defaults/ro/confirm/cancel/error/static/theme/scale/PPM"

@@ -1,0 +1,130 @@
+# 122 — Tab bar current tab uses emph color, other tabs regular text; remove `[ ]` brackets around current tab
+
+Status: queued: ready — owner feedback 2026-12-24: "the current tab in the tab
+bar should be emph, whereas the others should be regular text, drop the [ ]
+around the current tab".
+Priority: p1
+Area: host area tab bar typography/colors / bracket removal / tab geometry+hit
+/ PPM+docs tests
+Verified against: main `9dc2d7da6` (2026-12-24; `host_render.c`
+`draw_area_tab_bar()` uses one `HostColor tab_fg = pal->text_emph` for every
+tab title/icon/close; active tab draws leading `[` and trailing `] ` bracket
+chars; `host_tab_entry_cells()` counts active `cells + 3` vs inactive
+`cells + 2`; palette has `text_emph` (focused tab/overlay) and unused
+`tab_text` (unfocused) documented in host README; Electron `css/bred.css`
+`.tabbar-tab { color: var(--clr-text) }`, `.tabbar-tab.current { color:
+var(--clr-emph); background: var(--clr-bg) }` with no bracket text around tab
+titles)
+Touches: `host-wayland/{host_render.c,host_internal.h if helper,
+host_commands.c if tab click-close geometry helpers/hit handling,README.md,
+tests/106-add-tab.sh,tests/073-m7-commands.sh if tab color/bracket assertions,
+affected tab PPM tests,new focused tab-bar test}`; no logic-go/service/
+protocol/launcher/bench production changes and no
+`LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** none with active
+**114** (samples/tests096/142 disjoint; README doc-only) or active **111**
+(logic-go restore/service; 122 host-only). **Split required (not hard):**
+active **115** owns symbol `A-g` command-table keymap sections in
+`host_commands.c`/`host_input.c`/tests141/136/099; 122 owns tab-bar
+render/geometry/click-close sections in `host_render.c`/`host_commands.c`/
+`host_input.c`/tests106/073 — named split or serialize. Queued **121**
+(last-tab close/hide tab bar) owns tab-bar visibility/0-tab geometry in
+`host_render.c`/`host_commands.c`/tests106; 122 owns tab bar colors/brackets/
+entry geometry while bar is visible — named function/hunk split (121 visibility/
+0-tab, 122 visible-tab draw/typography/cells) or serialize 121/122. Queued
+**116/117/118/119/120/103-110/112/113** touch shared host_render/commands/
+input/README/tests sections in other functions; assign named splits or
+serialize; **098** is logic-only. **Doc-only coordination:** host README tab
+bar/palette docs, test numbering/PPM baselines and shared tab PPM/test hunks
+(`tests/106-add-tab.sh`, `tests/073-m7-commands.sh`); lead integrates docs.
+**Parallel-safe with:** active **111** (logic-only), active **114** (samples
+content/tests096/142 disjoint production), active **115** only with named
+`host_commands.c`/`host_input.c` split, queued **120** only with named
+commands/input/README split; other cards avoiding tab-bar draw/geometry/click
+sections. Preserve one top tab bar for n_tabs >= 1, tab-bar hidden geometry at
+0 tabs (card 121), active/close click behavior and tab IDs/select/close
+actions, Dir folder icon/label replacement, modified save-icon slot, dark/
+light palettes, scale/zoom, partial-redraw visual hashing/windowed parity, and
+redaction/non-leak. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+
+## Goal
+
+Match Trich tab-bar emphasis and clean labels: render the current tab in the
+palette emphasis color (`text_emph`) and all other tabs in regular tab text
+color (`tab_text`/documented regular text), and stop drawing `[`/`]` brackets
+around the current tab title, with tab bar geometry/hit-testing/PPM/docs/tests
+updated accordingly.
+
+## Current state (verified on main `9dc2d7da6`)
+
+- `host-wayland/host_render.c` `draw_area_tab_bar()`:
+  - `HostColor tab_fg = pal->text_emph;` applies to every tab's bracket,
+    title/Dir icon/name and close char; so current and other tabs look the
+    same brightness.
+  - For active tab, `lead[0] = '['` and `close = "] "` render brackets around
+    the title (e.g. `[title]`); inactive tabs render spaces in those slots.
+  - `slot` save icon uses `pal->text_emph`; `host_tab_entry_cells()` returns
+    `cells + (active ? 3 : 2)` to account for brackets/padding.
+- Palette fields already exist: `text_emph` (focused tab/overlay) and
+  `tab_text` (unfocused; README palette table lists it) in dark/light themes.
+- Electron `css/bred.css`: `.tabbar-tab { color: var(--clr-text) }` and
+  `.tabbar-tab.current { color: var(--clr-emph); background: var(--clr-bg) }`;
+  tab labels have no `[ ]` bracket characters.
+- `tests/106-add-tab.sh`, `tests/073-m7-commands.sh` and tab PPM/hit tests
+  contain tab geometry/bracket/color expectations and close-click offsets that
+  must be updated intentionally.
+
+## Requirements
+
+- In `draw_area_tab_bar()`, select per-tab text color by active state: current
+  tab (`t == active_index`) uses `pal->text_emph` for its title/name/Dir icon/
+  label/close glyph, while non-current tabs use regular tab text
+  (`pal->tab_text` as documented "unfocused" palette color, or equivalent
+  documented regular text color matching Trich `--clr-text`; keep save icon
+  current emphasis as before). Ensure dark and light themes visibly distinguish
+  active vs inactive text (PPM color probes), Dir folder icon/label still uses
+  active/inactive color correctly, and modified save icon/status chrome is
+  unaffected.
+- Remove the `[` and `]` characters around the current tab title (no bracket
+  text on any tab). Keep clean spacing/alignment for active and inactive tab
+  entries; update `host_tab_entry_cells()`, `host_area_tab_at()`/
+  `host_area_tab_start_cells()`/tab strip/close geometry and any pointer
+  hit-testing/commands/tests that assumed `[`/`]` cells or offsets. Preserve
+  tab selection clicks and active-tab close behavior: if the trailing `]`
+  previously doubled as the active close hit target, retain an equivalent
+  documented close target region/hit behavior (or move it to the tab's close
+  area like Trich's tab x/close control) without requiring a visible bracket
+  glyph; tests/README must state the close hit geometry clearly. Do not change
+  tab visibility rules (n_tabs >= 1 bar visible; 0 tabs hidden per card 121 —
+  coordinate the split if both cards are active).
+- Keep tab titles/widths capped/truncated as before within max width, Dir icon
+  replacement and `Dir ` prefix stripping, active index/tab_id/partial-redraw
+  hashes, windowed/legacy parity, zoom/scale, and click logs working. Update
+  `host-wayland/README.md` tab-bar/palette docs (active emph, inactive regular
+  text, no brackets, close hit geometry) and affected tests/PPM baselines; add
+  focused PPM/geometry assertions for active vs inactive text color and absence
+  of bracket glyphs.
+
+## Acceptance
+
+- Current tab title/icon is emphasis-colored, every other tab is regular
+  tab-text color in dark and light themes; no `[`/`]` brackets appear in the
+  tab bar; tab entry spacing/widths and active/inactive selection/close click
+  hit geometry (documented) work; tab PPM ink/color checks and existing tab
+  add/select/close/cycle/restore/command tests pass after intentional updates.
+- Focused tab-bar/tests106/073 scripts pass twice; full
+  `make -C host-wayland check` passes; report branch, commit,
+  exact tests/log/PPM evidence (active vs inactive colors and no-bracket ink),
+  close-hit geometry, and residual limitations.
+- Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+
+## Worker instructions
+
+- Before editing, create your own worktree from current `main`:
+  `WT="${BRED_WORKTREE_ROOT:-/tmp/opencode}/trich-todo-122"`
+  `git -C /home/matt/src/trich worktree add -b agent/trich-todo-122-tabbar-emph "$WT" main`
+  (reuse/reset it if it already exists).
+- Work only in `"$WT"`. Never edit canonical `/home/matt/src/trich`, never
+  merge/rebase main, never push.
+- Commit one native-only commit; report branch, hash, tests/results, PPM/log
+  evidence, and residual limitations.

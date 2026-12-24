@@ -1,0 +1,1398 @@
+{
+  "schema": "trich-test-gate/v1",
+  "timestamp": "2026-12-23T12:23:22.045Z",
+  "mode": "fast",
+  "tier": "fast",
+  "ok": 1,
+  "failed_stage": null,
+  "meta": {
+    "timestamp": "2026-12-23T12:23:22.046Z",
+    "gitHead": "e828ff0e24ab1a608d5f1ead1ce75305571556e5",
+    "gitStatus": "clean",
+    "hostname": "a5f65a389994",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuAffinity": "0-7",
+    "node": "v24.24.0",
+    "loadavgAtStart": [
+      2.03,
+      2.88,
+      2.28
+    ],
+    "loadavgAtEnd": [
+      3.55,
+      3.19,
+      2.4
+    ],
+    "loadavgSamples": [
+      {
+        "when": "start",
+        "value": [
+          2.03,
+          2.88,
+          2.28
+        ]
+      },
+      {
+        "when": "after build",
+        "value": [
+          2.03,
+          2.88,
+          2.28
+        ]
+      },
+      {
+        "when": "after logic-go",
+        "value": [
+          3.41,
+          3.14,
+          2.38
+        ]
+      },
+      {
+        "when": "after m5",
+        "value": [
+          3.41,
+          3.14,
+          2.38
+        ]
+      },
+      {
+        "when": "after host-wayland",
+        "value": [
+          3.55,
+          3.19,
+          2.4
+        ]
+      },
+      {
+        "when": "end",
+        "value": [
+          3.55,
+          3.19,
+          2.4
+        ]
+      }
+    ],
+    "capture_mode": "test-gate",
+    "lock_policy": "fast:fast-gate-exclusive+heavy-shared",
+    "lock_wait_ms": 84,
+    "elapsed_ms": 33105,
+    "slots": 8,
+    "jobs": {
+      "host": 5,
+      "logic": 3
+    },
+    "perfAffinity": null,
+    "budgets": {
+      "fast_target_wall_ms": 30000,
+      "fast_stretch_wall_ms": 15000,
+      "full_target_wall_ms": 120000,
+      "full_stretch_wall_ms": 90000
+    },
+    "budget_met": false
+  },
+  "selected": {
+    "orchestrator": [
+      "build",
+      "logic-go",
+      "host-wayland",
+      "m5"
+    ],
+    "logic-go": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8,
+      10,
+      12,
+      15,
+      22,
+      26,
+      27,
+      33,
+      34,
+      40,
+      42,
+      43,
+      45,
+      46,
+      47,
+      48,
+      50,
+      51,
+      52,
+      54
+    ],
+    "host-wayland": [
+      "005-host-inprocess.sh",
+      "006-fixture-selftest.sh",
+      "010-core-host.sh",
+      "020-service-client.sh",
+      "030-unified.sh",
+      "040-restore.sh",
+      "050-m5.sh",
+      "060-m6-dir.sh",
+      "061-m6-code.sh",
+      "062-m6-session-attention.sh",
+      "070-m7-touch.sh",
+      "071-m7-openfile-zoom.sh",
+      "072-m7-dir-keys.sh",
+      "073-m7-commands.sh",
+      "074-m7-panes.sh",
+      "075-m7-theme.sh",
+      "076-m7-syntax.sh",
+      "080-m8-feedback-close.sh",
+      "081-m8-command-filter.sh",
+      "082-m8-touch-scroll.sh",
+      "083-m8-window-state.sh",
+      "084-m8-describe-ui.sh",
+      "085-profile-config.sh",
+      "086-open-prompts.sh",
+      "087-workspace-search.sh",
+      "088-man.sh",
+      "089-dir-ops.sh",
+      "090-edit-keys.sh",
+      "091-core-editor.sh",
+      "092-modind-cg.sh",
+      "093-gutter.sh",
+      "094-cursor.sh",
+      "095-buffers-modehelp.sh",
+      "096-samples-list-nav.sh",
+      "097-yn-prompt.sh",
+      "098-startup-latency.sh",
+      "099-globalkeys.sh",
+      "100-shrug.sh",
+      "102-clean-ui.sh",
+      "103-code-config.sh",
+      "103-newline-indent.sh",
+      "104-about-describe-command.sh",
+      "105-file-change-guard.sh",
+      "106-add-tab.sh",
+      "107-pane-edges.sh",
+      "108-mouse-selection.sh",
+      "109-dabbrev-complete.sh",
+      "110-interactive-latency.sh",
+      "111-code-prompt-history.sh",
+      "112-code-click-rows.sh",
+      "113-render-hotpath.sh",
+      "114-open-line-dir.sh",
+      "115-overlay-clicks.sh",
+      "116-assist-sidebar.sh",
+      "117-dir-windowed.sh",
+      "118-input-pipeline.sh",
+      "119-safe-quit.sh",
+      "120-assist-extras.sh",
+      "121-pane-resize.sh",
+      "122-frame-pacing.sh",
+      "123-option-scope.sh",
+      "126-shell-compile.sh",
+      "127-shell-errors.sh",
+      "128-shell-runline.sh",
+      "129-code-mounts.sh"
+    ],
+    "m5": [
+      "build",
+      "fixture",
+      "agent-cli-demo",
+      "contracts"
+    ]
+  },
+  "skipped": {
+    "logic-go": [
+      4,
+      9,
+      11,
+      13,
+      14,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23,
+      24,
+      25,
+      28,
+      29,
+      30,
+      31,
+      32,
+      35,
+      36,
+      37,
+      38,
+      39,
+      41,
+      44,
+      49,
+      53
+    ],
+    "host-wayland": [
+      "077-m7-windowed.sh",
+      "078-m7-tree-sitter.sh",
+      "101-messages.sh",
+      "test-clipboard.sh",
+      "test-saveas.sh",
+      "test-editops-legacy.sh",
+      "test-editops-windowed.sh",
+      "test-keys.sh"
+    ],
+    "m5": [
+      "logic-go-test",
+      "agent-cli-socket-demo",
+      "host-wayland-check",
+      "m4-check",
+      "oracle",
+      "m5-perf",
+      "m5-workflow"
+    ]
+  },
+  "skipped_details": [
+    {
+      "component": "logic-go",
+      "item": 4,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 9,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 11,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 13,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 14,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 16,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 17,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 18,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 19,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 20,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 21,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 23,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 24,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 25,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 28,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 29,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 30,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 31,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 32,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 35,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 36,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 37,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 38,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 39,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 41,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 44,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 49,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "logic-go",
+      "item": 53,
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "077-m7-windowed.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "078-m7-tree-sitter.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "101-messages.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "test-clipboard.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "test-saveas.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "test-editops-legacy.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "test-editops-windowed.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "host-wayland",
+      "item": "test-keys.sh",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "logic-go-test",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "agent-cli-socket-demo",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "host-wayland-check",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "m4-check",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "oracle",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "m5-perf",
+      "reason": "documented fast subset"
+    },
+    {
+      "component": "m5",
+      "item": "m5-workflow",
+      "reason": "documented fast subset"
+    }
+  ],
+  "coverage": {
+    "schema": "trich-test-coverage/v1",
+    "ok": 1,
+    "errors": [],
+    "counts": {
+      "host_full": 73,
+      "host_fast": 65,
+      "logic_full": 54,
+      "logic_fast": 26,
+      "m5_full": 11,
+      "m5_fast": 4,
+      "full_total": 138,
+      "fast_total": 95
+    },
+    "verified_counts": {
+      "host_selected": 65,
+      "logic_selected": 26,
+      "m5_selected": 4,
+      "m5_skipped": 7
+    },
+    "full_replaced_m5_skips": {
+      "logic-go-test": "logic-go",
+      "host-wayland-check": "host-wayland"
+    },
+    "parity_ok": true
+  },
+  "stages": [
+    {
+      "name": "build",
+      "tier": "fast",
+      "status": "pass",
+      "exit_code": 0,
+      "wall_ms": 205,
+      "cpu_ms": 20,
+      "peak_rss_bytes": 7639040,
+      "timed_out": false,
+      "command": "make -C logic-go build && make -C host-wayland",
+      "log_file": null
+    },
+    {
+      "name": "logic-go",
+      "tier": "fast",
+      "status": "pass",
+      "exit_code": 0,
+      "wall_ms": 14373,
+      "cpu_ms": 25890,
+      "peak_rss_bytes": 556240896,
+      "timed_out": false,
+      "command": "bash logic-go/test.sh --fast --jobs 3",
+      "log_file": null
+    },
+    {
+      "name": "m5",
+      "tier": "fast",
+      "status": "pass",
+      "exit_code": 0,
+      "wall_ms": 1863,
+      "cpu_ms": 730,
+      "peak_rss_bytes": 219881472,
+      "timed_out": false,
+      "command": "node m5/check.mjs --tier fast",
+      "log_file": null
+    },
+    {
+      "name": "host-wayland",
+      "tier": "fast",
+      "status": "pass",
+      "exit_code": 0,
+      "wall_ms": 30262,
+      "cpu_ms": 3740,
+      "peak_rss_bytes": 67829760,
+      "timed_out": false,
+      "command": "bash host-wayland/tests/run.sh --fast --jobs 5",
+      "log_file": null
+    }
+  ],
+  "components": {
+    "logic_go": {
+      "schema": "trich-logic-go-test/v1",
+      "mode": "fast",
+      "jobs": 3,
+      "selected_count": 26,
+      "total_wall_ms": 14171,
+      "counts": {
+        "total": 26,
+        "pass": 26,
+        "fail": 0,
+        "unrun": 28
+      },
+      "stages": [
+        {
+          "id": "1/40",
+          "name": "wrapper on-demand build",
+          "status": "pass",
+          "wall_ms": 30
+        },
+        {
+          "id": "2/40",
+          "name": "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)",
+          "status": "pass",
+          "wall_ms": 11912
+        },
+        {
+          "id": "3/40",
+          "name": "compile C baseline into temp dir (no writes under slice/)",
+          "status": "pass",
+          "wall_ms": 1504
+        },
+        {
+          "id": "5/40",
+          "name": "legacy v0 protocol sessions: direct-vs-protocol canonical output, file/point, error probes",
+          "status": "pass",
+          "wall_ms": 405
+        },
+        {
+          "id": "6/40",
+          "name": "protocol v1 context service checks vs C baseline",
+          "status": "pass",
+          "wall_ms": 794
+        },
+        {
+          "id": "7/40",
+          "name": "socket transport/auth/roles/multi-client/slow-subscriber/lifecycle checks",
+          "status": "pass",
+          "wall_ms": 666
+        },
+        {
+          "id": "8/40",
+          "name": "legacy v0 raw protocol transcript parity vs C baseline",
+          "status": "pass",
+          "wall_ms": 47
+        },
+        {
+          "id": "10/40",
+          "name": "temp workspace cleanup",
+          "status": "pass",
+          "wall_ms": 30
+        },
+        {
+          "id": "12/40",
+          "name": "M3-T6 unified surfaces/layout/Code adapter/Dir checks",
+          "status": "pass",
+          "wall_ms": 419
+        },
+        {
+          "id": "15/40",
+          "name": "M5-T1 live Dir watcher + file ops/marks/reveal checks",
+          "status": "pass",
+          "wall_ms": 1568
+        },
+        {
+          "id": "22/40",
+          "name": "M6-T5 Dir mark consistency + bulk marked operations checks",
+          "status": "pass",
+          "wall_ms": 765
+        },
+        {
+          "id": "26/40",
+          "name": "M6-T17 contracts validator bare (save) scenario/trace regression check",
+          "status": "pass",
+          "wall_ms": 341
+        },
+        {
+          "id": "27/40",
+          "name": "todo 075 path-access checks for outside-workspace open/save + Dir listing/navigation",
+          "status": "pass",
+          "wall_ms": 772
+        },
+        {
+          "id": "33/40",
+          "name": "M7-T4 native query-replace (A-%) checks",
+          "status": "pass",
+          "wall_ms": 823
+        },
+        {
+          "id": "34/40",
+          "name": "M7-T6 native Dir sort time/direction checks",
+          "status": "pass",
+          "wall_ms": 1864
+        },
+        {
+          "id": "40/40",
+          "name": "M8-T14 URL validation/redaction, discovery scope, metadata sanitization, restore/attention collisions",
+          "status": "pass",
+          "wall_ms": 382
+        },
+        {
+          "id": "42/42",
+          "name": "S2/M8 per-buffer container mount privacy audit checks",
+          "status": "pass",
+          "wall_ms": 2138
+        },
+        {
+          "id": "43/43",
+          "name": "workspace-search service/agent-cli checks",
+          "status": "pass",
+          "wall_ms": 424
+        },
+        {
+          "id": "45/45",
+          "name": "regular editable buffer save audit checks",
+          "status": "pass",
+          "wall_ms": 298
+        },
+        {
+          "id": "46/47",
+          "name": "Dir chmod/touch/link metadata and symlink file ops checks",
+          "status": "pass",
+          "wall_ms": 613
+        },
+        {
+          "id": "47/47",
+          "name": "Dir hidden/backup visibility defaults/toggles/watcher/restore/agent-cli checks",
+          "status": "pass",
+          "wall_ms": 1547
+        },
+        {
+          "id": "48/48",
+          "name": "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks",
+          "status": "pass",
+          "wall_ms": 2795
+        },
+        {
+          "id": "50/50",
+          "name": "code-config agent/model catalogs, switching, status, create-with-model, restore + HTTP auth/redaction/errors checks",
+          "status": "pass",
+          "wall_ms": 796
+        },
+        {
+          "id": "51/51",
+          "name": "service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions)",
+          "status": "pass",
+          "wall_ms": 1087
+        },
+        {
+          "id": "52/52",
+          "name": "native split pane resize ratios/addressing/clamp/close-split-max/restore checks",
+          "status": "pass",
+          "wall_ms": 648
+        },
+        {
+          "id": "54/54",
+          "name": "focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore)",
+          "status": "pass",
+          "wall_ms": 644
+        }
+      ],
+      "slowest": [
+        {
+          "id": "2/40",
+          "name": "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)",
+          "wall_ms": 11912,
+          "status": "pass"
+        },
+        {
+          "id": "48/48",
+          "name": "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks",
+          "wall_ms": 2795,
+          "status": "pass"
+        },
+        {
+          "id": "42/42",
+          "name": "S2/M8 per-buffer container mount privacy audit checks",
+          "wall_ms": 2138,
+          "status": "pass"
+        },
+        {
+          "id": "34/40",
+          "name": "M7-T6 native Dir sort time/direction checks",
+          "wall_ms": 1864,
+          "status": "pass"
+        },
+        {
+          "id": "15/40",
+          "name": "M5-T1 live Dir watcher + file ops/marks/reveal checks",
+          "wall_ms": 1568,
+          "status": "pass"
+        }
+      ]
+    },
+    "host_wayland": {
+      "schema": "trich-host-tests/v1",
+      "fast": true,
+      "with_toplevel": false,
+      "jobs": 5,
+      "selected": 65,
+      "feature_selected": 65,
+      "toplevel_selected": 0,
+      "skipped": 3,
+      "total_wall_ms": 29245,
+      "scripts": [
+        {
+          "name": "005-host-inprocess.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 47,
+          "exit_code": 0
+        },
+        {
+          "name": "006-fixture-selftest.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1222,
+          "exit_code": 0
+        },
+        {
+          "name": "010-core-host.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 924,
+          "exit_code": 0
+        },
+        {
+          "name": "020-service-client.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1003,
+          "exit_code": 0
+        },
+        {
+          "name": "030-unified.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1380,
+          "exit_code": 0
+        },
+        {
+          "name": "040-restore.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1484,
+          "exit_code": 0
+        },
+        {
+          "name": "050-m5.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1549,
+          "exit_code": 0
+        },
+        {
+          "name": "060-m6-dir.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 601,
+          "exit_code": 0
+        },
+        {
+          "name": "061-m6-code.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 4405,
+          "exit_code": 0
+        },
+        {
+          "name": "062-m6-session-attention.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 3286,
+          "exit_code": 0
+        },
+        {
+          "name": "070-m7-touch.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 636,
+          "exit_code": 0
+        },
+        {
+          "name": "071-m7-openfile-zoom.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1325,
+          "exit_code": 0
+        },
+        {
+          "name": "072-m7-dir-keys.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1095,
+          "exit_code": 0
+        },
+        {
+          "name": "073-m7-commands.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1666,
+          "exit_code": 0
+        },
+        {
+          "name": "074-m7-panes.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 593,
+          "exit_code": 0
+        },
+        {
+          "name": "075-m7-theme.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2930,
+          "exit_code": 0
+        },
+        {
+          "name": "076-m7-syntax.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2126,
+          "exit_code": 0
+        },
+        {
+          "name": "080-m8-feedback-close.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 7588,
+          "exit_code": 0
+        },
+        {
+          "name": "081-m8-command-filter.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1238,
+          "exit_code": 0
+        },
+        {
+          "name": "082-m8-touch-scroll.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 5444,
+          "exit_code": 0
+        },
+        {
+          "name": "083-m8-window-state.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 405,
+          "exit_code": 0
+        },
+        {
+          "name": "084-m8-describe-ui.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2682,
+          "exit_code": 0
+        },
+        {
+          "name": "085-profile-config.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1005,
+          "exit_code": 0
+        },
+        {
+          "name": "086-open-prompts.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2064,
+          "exit_code": 0
+        },
+        {
+          "name": "087-workspace-search.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 6526,
+          "exit_code": 0
+        },
+        {
+          "name": "088-man.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2097,
+          "exit_code": 0
+        },
+        {
+          "name": "089-dir-ops.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1380,
+          "exit_code": 0
+        },
+        {
+          "name": "090-edit-keys.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1251,
+          "exit_code": 0
+        },
+        {
+          "name": "091-core-editor.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 4177,
+          "exit_code": 0
+        },
+        {
+          "name": "092-modind-cg.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1117,
+          "exit_code": 0
+        },
+        {
+          "name": "093-gutter.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 893,
+          "exit_code": 0
+        },
+        {
+          "name": "094-cursor.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1432,
+          "exit_code": 0
+        },
+        {
+          "name": "095-buffers-modehelp.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 5398,
+          "exit_code": 0
+        },
+        {
+          "name": "096-samples-list-nav.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 986,
+          "exit_code": 0
+        },
+        {
+          "name": "097-yn-prompt.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1459,
+          "exit_code": 0
+        },
+        {
+          "name": "098-startup-latency.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 784,
+          "exit_code": 0
+        },
+        {
+          "name": "099-globalkeys.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1435,
+          "exit_code": 0
+        },
+        {
+          "name": "100-shrug.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 717,
+          "exit_code": 0
+        },
+        {
+          "name": "102-clean-ui.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 561,
+          "exit_code": 0
+        },
+        {
+          "name": "103-code-config.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 521,
+          "exit_code": 0
+        },
+        {
+          "name": "103-newline-indent.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1727,
+          "exit_code": 0
+        },
+        {
+          "name": "104-about-describe-command.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1023,
+          "exit_code": 0
+        },
+        {
+          "name": "105-file-change-guard.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1281,
+          "exit_code": 0
+        },
+        {
+          "name": "106-add-tab.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1642,
+          "exit_code": 0
+        },
+        {
+          "name": "107-pane-edges.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 3392,
+          "exit_code": 0
+        },
+        {
+          "name": "108-mouse-selection.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 6907,
+          "exit_code": 0
+        },
+        {
+          "name": "109-dabbrev-complete.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1836,
+          "exit_code": 0
+        },
+        {
+          "name": "110-interactive-latency.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 3046,
+          "exit_code": 0
+        },
+        {
+          "name": "111-code-prompt-history.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 3112,
+          "exit_code": 0
+        },
+        {
+          "name": "112-code-click-rows.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1972,
+          "exit_code": 0
+        },
+        {
+          "name": "113-render-hotpath.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1836,
+          "exit_code": 0
+        },
+        {
+          "name": "114-open-line-dir.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1154,
+          "exit_code": 0
+        },
+        {
+          "name": "115-overlay-clicks.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1680,
+          "exit_code": 0
+        },
+        {
+          "name": "116-assist-sidebar.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 5373,
+          "exit_code": 0
+        },
+        {
+          "name": "117-dir-windowed.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 897,
+          "exit_code": 0
+        },
+        {
+          "name": "118-input-pipeline.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2827,
+          "exit_code": 0
+        },
+        {
+          "name": "119-safe-quit.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 6011,
+          "exit_code": 0
+        },
+        {
+          "name": "120-assist-extras.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 6154,
+          "exit_code": 0
+        },
+        {
+          "name": "121-pane-resize.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2580,
+          "exit_code": 0
+        },
+        {
+          "name": "122-frame-pacing.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 2014,
+          "exit_code": 0
+        },
+        {
+          "name": "123-option-scope.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1573,
+          "exit_code": 0
+        },
+        {
+          "name": "126-shell-compile.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 855,
+          "exit_code": 0
+        },
+        {
+          "name": "127-shell-errors.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1207,
+          "exit_code": 0
+        },
+        {
+          "name": "128-shell-runline.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 1346,
+          "exit_code": 0
+        },
+        {
+          "name": "129-code-mounts.sh",
+          "kind": "feature",
+          "status": "pass",
+          "wall_ms": 3158,
+          "exit_code": 0
+        }
+      ],
+      "slowest": [
+        "080-m8-feedback-close.sh",
+        "108-mouse-selection.sh",
+        "087-workspace-search.sh",
+        "120-assist-extras.sh",
+        "119-safe-quit.sh",
+        "082-m8-touch-scroll.sh",
+        "095-buffers-modehelp.sh",
+        "116-assist-sidebar.sh",
+        "061-m6-code.sh",
+        "091-core-editor.sh",
+        "107-pane-edges.sh",
+        "062-m6-session-attention.sh",
+        "129-code-mounts.sh",
+        "111-code-prompt-history.sh",
+        "110-interactive-latency.sh",
+        "075-m7-theme.sh",
+        "118-input-pipeline.sh",
+        "084-m8-describe-ui.sh",
+        "121-pane-resize.sh",
+        "076-m7-syntax.sh",
+        "088-man.sh",
+        "086-open-prompts.sh",
+        "122-frame-pacing.sh",
+        "112-code-click-rows.sh",
+        "109-dabbrev-complete.sh",
+        "113-render-hotpath.sh",
+        "103-newline-indent.sh",
+        "115-overlay-clicks.sh",
+        "073-m7-commands.sh",
+        "106-add-tab.sh",
+        "123-option-scope.sh",
+        "050-m5.sh",
+        "040-restore.sh",
+        "097-yn-prompt.sh",
+        "099-globalkeys.sh",
+        "094-cursor.sh",
+        "030-unified.sh",
+        "089-dir-ops.sh",
+        "128-shell-runline.sh",
+        "071-m7-openfile-zoom.sh",
+        "105-file-change-guard.sh",
+        "090-edit-keys.sh",
+        "081-m8-command-filter.sh",
+        "006-fixture-selftest.sh",
+        "127-shell-errors.sh",
+        "114-open-line-dir.sh",
+        "092-modind-cg.sh",
+        "072-m7-dir-keys.sh",
+        "104-about-describe-command.sh",
+        "085-profile-config.sh",
+        "020-service-client.sh",
+        "096-samples-list-nav.sh",
+        "010-core-host.sh",
+        "117-dir-windowed.sh",
+        "093-gutter.sh",
+        "126-shell-compile.sh",
+        "098-startup-latency.sh",
+        "100-shrug.sh",
+        "070-m7-touch.sh",
+        "060-m6-dir.sh",
+        "074-m7-panes.sh",
+        "102-clean-ui.sh",
+        "103-code-config.sh",
+        "083-m8-window-state.sh",
+        "005-host-inprocess.sh"
+      ]
+    },
+    "m5": {
+      "schema": "trich-m5-check/v1",
+      "tier": "fast",
+      "selected_count": 4,
+      "skipped_stages": [
+        "logic-go-test",
+        "agent-cli-socket-demo",
+        "host-wayland-check",
+        "oracle",
+        "m5-perf",
+        "m4-check",
+        "m5-workflow"
+      ],
+      "total_wall_ms": 1762,
+      "counts": {
+        "total": 11,
+        "pass": 4,
+        "skip": 7,
+        "fail": 0
+      },
+      "stages": [
+        {
+          "name": "build",
+          "status": "pass",
+          "wall_ms": 148
+        },
+        {
+          "name": "fixture",
+          "status": "pass",
+          "wall_ms": 16
+        },
+        {
+          "name": "logic-go-test",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "agent-cli-demo",
+          "status": "pass",
+          "wall_ms": 1384
+        },
+        {
+          "name": "agent-cli-socket-demo",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "host-wayland-check",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "contracts",
+          "status": "pass",
+          "wall_ms": 211
+        },
+        {
+          "name": "oracle",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "m5-perf",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "m4-check",
+          "status": "skip",
+          "wall_ms": 0
+        },
+        {
+          "name": "m5-workflow",
+          "status": "skip",
+          "wall_ms": 0
+        }
+      ],
+      "slowest": [
+        "agent-cli-demo",
+        "contracts",
+        "build",
+        "fixture",
+        "agent-cli-socket-demo"
+      ]
+    }
+  },
+  "failures": [],
+  "slowest": [
+    {
+      "name": "host-wayland",
+      "wall_ms": 30262,
+      "status": "pass"
+    },
+    {
+      "name": "logic-go",
+      "wall_ms": 14373,
+      "status": "pass"
+    },
+    {
+      "name": "m5",
+      "wall_ms": 1863,
+      "status": "pass"
+    },
+    {
+      "name": "build",
+      "wall_ms": 205,
+      "status": "pass"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Serialize full memory-heavy test/capture runners across worktrees and
+# containers on this host. Nested invocations inherit TRICH_HEAVY_LOCK_HELD=1
+# and skip re-locking, so m5/test-suite-capture can call host/logic runners
+# without deadlocking.
+#
+# Optional `--shared` (todo 091 fast worker gate): take a shared flock on the
+# same heavy lock so fast gates can run together (serialized separately by the
+# fast-gate lock in test-gate.mjs) while still excluding/being excluded by a
+# full exclusive run. Default semantics stay exclusive and unchanged.
+set -euo pipefail
+
+shared=0
+if [ "${1:-}" = "--shared" ]; then
+  shared=1
+  shift
+fi
+
+if [ "${TRICH_HEAVY_LOCK_HELD:-0}" = 1 ]; then
+  exec "$@"
+fi
+if [ "$#" -lt 1 ]; then
+  echo "usage: with-heavy-lock [--shared] <command> [args...]" >&2
+  exit 2
+fi
+
+repo_root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+common=$(git -C "$repo_root" rev-parse --git-common-dir)
+case "$common" in
+  /*) ;;
+  *) common="$repo_root/$common" ;;
+esac
+lock=${TRICH_HEAVY_LOCK:-"$common/trich-heavy-gate.lock"}
+mkdir -p "$(dirname -- "$lock")"
+export TRICH_HEAVY_LOCK_HELD=1
+export TRICH_HEAVY_LOCK="$lock"
+if [ "$shared" = 1 ]; then
+  exec flock -s "$lock" "$@"
+fi
+exec flock "$lock" "$@"

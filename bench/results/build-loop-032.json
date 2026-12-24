@@ -1,0 +1,204 @@
+{
+  "schema": "trich-build-loop/v1",
+  "meta": {
+    "timestamp": "2026-12-23T09:02:19.074Z",
+    "hostname": "abe4e448a232",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "loadavgAtStart": [
+      1.74,
+      1.86,
+      1.98
+    ],
+    "loadavgAtEnd": [
+      2.9,
+      2.26,
+      2.12
+    ],
+    "node": "v24.24.0",
+    "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+    "commit": "85928272c82a88c379eb1c71df2efd50060308cf",
+    "gitStatus": "clean",
+    "compiler": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "flags": {
+      "host": "Makefile defaults (CFLAGS ?= -O1; CORE_CFLAGS ?= -O1; CFLAGS += -std=c11 -Wall -Wextra; no overrides)",
+      "go": "GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 (Makefile defaults)"
+    },
+    "representative_module": "host_input.c",
+    "go_source": "internal/opencodehttp/opencode_http.go",
+    "go_anchor": "package-isolated HTTP/SSE adapter (internal/opencodehttp/opencode_http.go)",
+    "go_anchor_role": "gated-d12-anchor",
+    "go_anchor_is_default": 1,
+    "go_root_source": "views.go",
+    "go_root": "root service package (views.go)",
+    "go_root_role": "informational-root-service-not-gated",
+    "go_anchor_decision": "default Go anchor is the package-isolated HTTP/SSE adapter; root-service package split deferred (todo 057); anchor and root timings both reported",
+    "method": "content-change-in-temp-snapshot",
+    "temp_snapshot": 1
+  },
+  "config": {
+    "runs": 3,
+    "warmup": 1,
+    "module": "host_input.c",
+    "go_source": "internal/opencodehttp/opencode_http.go",
+    "go_root_source": "views.go",
+    "clean_builds": 1,
+    "syntax_archive_seeded": 1
+  },
+  "commands": {
+    "host": "make -C host-wayland",
+    "go": "make -C logic-go build",
+    "host_compile": "cc -O1 -std=c11 -Wall -Wextra -I<usr>/include/freetype2 -I<usr>/include/libpng16 -I<usr>/include/harfbuzz -I<usr>/include/glib-2.0 -I<usr>/lib/x86_64-linux-gnu/glib-2.0/include  -I../syntax -I../syntax/engine -Ibuild -I../slice -c -o build/host_input.o host_input.c",
+    "go_build": "cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go build -ldflags \"-X trich.BuildKey=v1-a62f3971f470e60385052b12\" -o .build/trich-service ./cmd/trich-service",
+    "go_root_build": "cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go build -ldflags \"-X trich.BuildKey=v1-fa03bf6fae967b1bf7f9d41a\" -o .build/trich-service ./cmd/trich-service"
+  },
+  "gates": {
+    "host_incremental": {
+      "max_wall_ms": 2000,
+      "max_cpu_ms": 4000,
+      "median_wall_ms": 1270,
+      "median_cpu_ms": 1190,
+      "pass": 1
+    },
+    "go_incremental": {
+      "max_wall_ms": 2000,
+      "max_cpu_ms": 4000,
+      "median_wall_ms": 1180,
+      "median_cpu_ms": 2160,
+      "pass": 1
+    }
+  },
+  "host": {
+    "warm_build": {
+      "ok": 1,
+      "wall_ms": 13970,
+      "cpu_ms": 12600,
+      "rss_bytes": 98123776
+    },
+    "runs": [
+      {
+        "wall_ms": 1260,
+        "cpu_ms": 1180,
+        "rss_bytes": 73990144,
+        "ok": 1
+      },
+      {
+        "wall_ms": 1370,
+        "cpu_ms": 1220,
+        "rss_bytes": 74014720,
+        "ok": 1
+      },
+      {
+        "wall_ms": 1270,
+        "cpu_ms": 1190,
+        "rss_bytes": 73818112,
+        "ok": 1
+      }
+    ],
+    "median_wall_ms": 1270,
+    "median_cpu_ms": 1190
+  },
+  "noop_host": {
+    "ok": 1,
+    "reasons": [],
+    "wall_ms": 0,
+    "cpu_ms": 0,
+    "rss_bytes": 2379776,
+    "output": "make: Entering directory '<tmp>/host-wayland'\nmake: Nothing to be done for 'all'.\nmake: Leaving directory '<tmp>/host-wayland'",
+    "binary_mtime_unchanged": 1,
+    "tree_unchanged": 1
+  },
+  "go": {
+    "source": "internal/opencodehttp/opencode_http.go",
+    "role": "gated-d12-anchor",
+    "warm_build": {
+      "ok": 1,
+      "wall_ms": 5600,
+      "cpu_ms": 21940,
+      "rss_bytes": 479883264
+    },
+    "runs": [
+      {
+        "wall_ms": 1180,
+        "cpu_ms": 2160,
+        "rss_bytes": 186769408,
+        "ok": 1
+      },
+      {
+        "wall_ms": 1200,
+        "cpu_ms": 2130,
+        "rss_bytes": 185860096,
+        "ok": 1
+      },
+      {
+        "wall_ms": 1130,
+        "cpu_ms": 2210,
+        "rss_bytes": 185761792,
+        "ok": 1
+      }
+    ],
+    "median_wall_ms": 1180,
+    "median_cpu_ms": 2160
+  },
+  "go_root": {
+    "source": "views.go",
+    "role": "informational-root-service-not-gated",
+    "same_as_anchor": 0,
+    "warm_build": {
+      "ok": 1,
+      "wall_ms": 840,
+      "cpu_ms": 1590,
+      "rss_bytes": 186478592
+    },
+    "runs": [
+      {
+        "wall_ms": 4750,
+        "cpu_ms": 18220,
+        "rss_bytes": 475512832,
+        "ok": 1
+      },
+      {
+        "wall_ms": 4780,
+        "cpu_ms": 18720,
+        "rss_bytes": 476921856,
+        "ok": 1
+      },
+      {
+        "wall_ms": 4550,
+        "cpu_ms": 18490,
+        "rss_bytes": 464846848,
+        "ok": 1
+      }
+    ],
+    "median_wall_ms": 4750,
+    "median_cpu_ms": 18490,
+    "d12_reference": {
+      "max_wall_ms": 2000,
+      "max_cpu_ms": 4000,
+      "within_gate": 0
+    }
+  },
+  "clean_builds": {
+    "host": {
+      "skipped": 0,
+      "ok": 1,
+      "wall_ms": 15980,
+      "cpu_ms": 15040,
+      "rss_bytes": 98271232
+    },
+    "syntax": {
+      "skipped": 0,
+      "ok": 1,
+      "wall_ms": 16800,
+      "cpu_ms": 15820,
+      "rss_bytes": 222867456
+    }
+  },
+  "ok": 1,
+  "errors": []
+}

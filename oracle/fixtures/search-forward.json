@@ -1,0 +1,157 @@
+{
+  "scenario": "search-forward",
+  "state": {
+    "cwd": {
+      "dirname": "<WORKSPACE>/",
+      "path": "<WORKSPACE>/"
+    },
+    "current": {
+      "buffer": {
+        "name": "search.txt",
+        "mode": "text",
+        "dir": "<WORKSPACE>/",
+        "file": "search.txt",
+        "path": "<WORKSPACE>/search.txt",
+        "modified": 0,
+        "fileType": "file",
+        "text": "one\ntwo\nthree\nfour\n"
+      },
+      "dir": "<WORKSPACE>/",
+      "point": {
+        "line": 3,
+        "col": 6,
+        "offset": 13,
+        "lineText": "three"
+      },
+      "dirSelected": null
+    },
+    "buffers": [
+      {
+        "name": "home",
+        "mode": "dir",
+        "dir": "<HOME>/",
+        "file": "home",
+        "path": "<HOME>",
+        "modified": 0,
+        "fileType": "dir",
+        "text": null
+      },
+      {
+        "name": "Messages",
+        "mode": "messages",
+        "dir": "<WORKSPACE>/",
+        "file": null,
+        "path": "<WORKSPACE>/",
+        "modified": 0,
+        "fileType": "file",
+        "text": null
+      },
+      {
+        "name": "search.txt",
+        "mode": "text",
+        "dir": "<WORKSPACE>/",
+        "file": "search.txt",
+        "path": "<WORKSPACE>/search.txt",
+        "modified": 0,
+        "fileType": "file",
+        "text": "one\ntwo\nthree\nfour\n"
+      },
+      {
+        "name": "Welcome",
+        "mode": "div",
+        "dir": "<HOME>/",
+        "file": null,
+        "path": "<HOME>/",
+        "modified": 0,
+        "fileType": "file",
+        "text": null
+      }
+    ],
+    "layout": [
+      {
+        "label": "left",
+        "width": 25,
+        "current": 0,
+        "retracted": 0,
+        "panes": [
+          {
+            "buffer": "home",
+            "mode": "dir",
+            "dir": "<HOME>/",
+            "path": "<HOME>",
+            "modified": 0
+          }
+        ]
+      },
+      {
+        "label": "main",
+        "width": 25,
+        "current": 1,
+        "retracted": 0,
+        "panes": [
+          {
+            "buffer": "search.txt",
+            "mode": "text",
+            "dir": "<WORKSPACE>/",
+            "path": "<WORKSPACE>/search.txt",
+            "modified": 0
+          }
+        ]
+      },
+      {
+        "label": "right0",
+        "width": 25,
+        "current": 0,
+        "retracted": 0,
+        "panes": [
+          {
+            "buffer": "Messages",
+            "mode": "messages",
+            "dir": "<WORKSPACE>/",
+            "path": "<WORKSPACE>/",
+            "modified": 0
+          }
+        ]
+      },
+      {
+        "label": "right1",
+        "width": 25,
+        "current": 0,
+        "retracted": 0,
+        "panes": [
+          {
+            "buffer": null,
+            "mode": "div",
+            "dir": "<WORKSPACE>/",
+            "path": "<WORKSPACE>/",
+            "modified": 0
+          }
+        ]
+      },
+      {
+        "label": "right2",
+        "width": 25,
+        "current": 0,
+        "retracted": 0,
+        "panes": [
+          {
+            "buffer": null,
+            "mode": "div",
+            "dir": "<WORKSPACE>/",
+            "path": "<WORKSPACE>/",
+            "modified": 0
+          }
+        ]
+      }
+    ],
+    "echo": "",
+    "search": {
+      "needle": "three",
+      "failed": 0
+    },
+    "files": {
+      "search.txt": "one\ntwo\nthree\nfour\n"
+    }
+  },
+  "frameText": "== top ==\necho: \nsearch: three\n== tab ==\nname: \n== frame left (width=25) ==\npane buffer=home mode=dir modified=0\ndir: \n== frame main (width=25, current) ==\npane buffer=search.txt mode=text modified=0\n| one\n| two\n| three\n| four\n| \n| \n== frame right0 (width=25) ==\npane buffer=Messages mode=messages modified=0\n<messages omitted>\n== frame right1 (width=25) ==\npane buffer=<empty> mode=div modified=0\n| <empty>\n== frame right2 (width=25) ==\npane buffer=<empty> mode=div modified=0\n| <empty>\n"
+}

@@ -1,0 +1,714 @@
+{
+  "schema": "trich-test-tiers/v1",
+  "updated": "2026-12-24",
+  "tiers": {
+    "fast": {
+      "target_wall_ms": 30000,
+      "stretch_wall_ms": 15000,
+      "description": "representative worker gate subset; never replaces full"
+    },
+    "full": {
+      "target_wall_ms": 120000,
+      "stretch_wall_ms": 90000,
+      "description": "all existing assertions/E2E/canonical checks; no silent skips"
+    }
+  },
+  "lock_policy": {
+    "full": "single outer exclusive with-heavy-lock (TRICH_HEAVY_LOCK_HELD=1 inherited by nested runners)",
+    "fast": "exclusive fast-gate lock (trich-fast-gate.lock) then shared with-heavy-lock --shared on the common heavy lock; serializes fast gates and excludes full runs without deadlock",
+    "no_lock_override": "TRICH_TEST_GATE_NO_LOCK=1 or --no-lock (debug/isolated only)"
+  },
+  "host": {
+    "runner": "host-wayland/tests/run.sh",
+    "feature_scripts": [
+      "005-host-inprocess.sh",
+      "006-fixture-selftest.sh",
+      "010-core-host.sh",
+      "020-service-client.sh",
+      "030-unified.sh",
+      "040-restore.sh",
+      "050-m5.sh",
+      "060-m6-dir.sh",
+      "061-m6-code.sh",
+      "062-m6-session-attention.sh",
+      "070-m7-touch.sh",
+      "071-m7-openfile-zoom.sh",
+      "072-m7-dir-keys.sh",
+      "073-m7-commands.sh",
+      "074-m7-panes.sh",
+      "075-m7-theme.sh",
+      "076-m7-syntax.sh",
+      "077-m7-windowed.sh",
+      "078-m7-tree-sitter.sh",
+      "080-m8-feedback-close.sh",
+      "081-m8-command-filter.sh",
+      "082-m8-touch-scroll.sh",
+      "083-m8-window-state.sh",
+      "084-m8-describe-ui.sh",
+      "085-profile-config.sh",
+      "086-open-prompts.sh",
+      "087-workspace-search.sh",
+      "088-man.sh",
+      "089-dir-ops.sh",
+      "090-edit-keys.sh",
+      "091-core-editor.sh",
+      "092-modind-cg.sh",
+      "093-gutter.sh",
+      "094-cursor.sh",
+      "095-buffers-modehelp.sh",
+      "096-samples-list-nav.sh",
+      "097-yn-prompt.sh",
+      "098-startup-latency.sh",
+      "099-globalkeys.sh",
+      "100-shrug.sh",
+      "101-messages.sh",
+      "102-clean-ui.sh",
+      "103-code-config.sh",
+      "103-newline-indent.sh",
+      "104-about-describe-command.sh",
+      "105-file-change-guard.sh",
+      "106-add-tab.sh",
+      "107-pane-edges.sh",
+      "108-mouse-selection.sh",
+      "109-dabbrev-complete.sh",
+      "110-interactive-latency.sh",
+      "111-code-prompt-history.sh",
+      "112-code-click-rows.sh",
+      "113-render-hotpath.sh",
+      "114-open-line-dir.sh",
+      "115-overlay-clicks.sh",
+      "116-assist-sidebar.sh",
+      "117-dir-windowed.sh",
+      "118-input-pipeline.sh",
+      "119-safe-quit.sh",
+      "120-assist-extras.sh",
+      "121-pane-resize.sh",
+      "122-frame-pacing.sh",
+      "123-option-scope.sh",
+      "126-shell-compile.sh",
+      "127-shell-errors.sh",
+      "128-shell-runline.sh",
+      "129-code-mounts.sh",
+      "130-pending-status.sh",
+      "131-top-processes.sh",
+      "132-top-attribution.sh",
+      "133-dir-root.sh",
+      "134-makefile-window.sh",
+      "135-man-style.sh",
+      "136-goto-picker.sh",
+      "137-css-syntax.sh",
+      "138-vc.sh",
+      "139-prompt-editors.sh",
+      "140-assist-vc.sh",
+      "141-symbol-ux.sh",
+      "142-markdown-viewer.sh",
+      "143-process-detail-actions.sh"
+    ],
+    "toplevel_scripts": [
+      "test-clipboard.sh",
+      "test-saveas.sh",
+      "test-editops-legacy.sh",
+      "test-editops-windowed.sh",
+      "test-keys.sh"
+    ],
+    "fast_scripts": [
+      "005-host-inprocess.sh",
+      "006-fixture-selftest.sh",
+      "010-core-host.sh",
+      "020-service-client.sh",
+      "030-unified.sh",
+      "040-restore.sh",
+      "050-m5.sh",
+      "060-m6-dir.sh",
+      "061-m6-code.sh",
+      "062-m6-session-attention.sh",
+      "070-m7-touch.sh",
+      "071-m7-openfile-zoom.sh",
+      "072-m7-dir-keys.sh",
+      "073-m7-commands.sh",
+      "074-m7-panes.sh",
+      "075-m7-theme.sh",
+      "076-m7-syntax.sh",
+      "080-m8-feedback-close.sh",
+      "081-m8-command-filter.sh",
+      "082-m8-touch-scroll.sh",
+      "083-m8-window-state.sh",
+      "084-m8-describe-ui.sh",
+      "085-profile-config.sh",
+      "086-open-prompts.sh",
+      "087-workspace-search.sh",
+      "088-man.sh",
+      "089-dir-ops.sh",
+      "090-edit-keys.sh",
+      "091-core-editor.sh",
+      "092-modind-cg.sh",
+      "093-gutter.sh",
+      "094-cursor.sh",
+      "095-buffers-modehelp.sh",
+      "096-samples-list-nav.sh",
+      "097-yn-prompt.sh",
+      "098-startup-latency.sh",
+      "099-globalkeys.sh",
+      "100-shrug.sh",
+      "102-clean-ui.sh",
+      "103-code-config.sh",
+      "103-newline-indent.sh",
+      "104-about-describe-command.sh",
+      "105-file-change-guard.sh",
+      "106-add-tab.sh",
+      "107-pane-edges.sh",
+      "108-mouse-selection.sh",
+      "109-dabbrev-complete.sh",
+      "110-interactive-latency.sh",
+      "111-code-prompt-history.sh",
+      "112-code-click-rows.sh",
+      "113-render-hotpath.sh",
+      "114-open-line-dir.sh",
+      "115-overlay-clicks.sh",
+      "116-assist-sidebar.sh",
+      "117-dir-windowed.sh",
+      "118-input-pipeline.sh",
+      "119-safe-quit.sh",
+      "120-assist-extras.sh",
+      "121-pane-resize.sh",
+      "122-frame-pacing.sh",
+      "123-option-scope.sh",
+      "126-shell-compile.sh",
+      "127-shell-errors.sh",
+      "128-shell-runline.sh",
+      "129-code-mounts.sh",
+      "130-pending-status.sh",
+      "131-top-processes.sh",
+      "132-top-attribution.sh",
+      "133-dir-root.sh",
+      "134-makefile-window.sh",
+      "135-man-style.sh",
+      "136-goto-picker.sh",
+      "137-css-syntax.sh",
+      "138-vc.sh",
+      "139-prompt-editors.sh",
+      "140-assist-vc.sh",
+      "141-symbol-ux.sh",
+      "142-markdown-viewer.sh",
+      "143-process-detail-actions.sh"
+    ],
+    "fast_with_toplevel": false,
+    "counts": {
+      "feature": 82,
+      "toplevel": 5,
+      "full": 87,
+      "fast": 79
+    }
+  },
+  "logic_go": {
+    "runner": "logic-go/test.sh",
+    "stages": [
+      {
+        "seq": 1,
+        "id": "1/40",
+        "tier": "fast",
+        "name": "wrapper on-demand build"
+      },
+      {
+        "seq": 2,
+        "id": "2/40",
+        "tier": "fast",
+        "name": "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)"
+      },
+      {
+        "seq": 3,
+        "id": "3/40",
+        "tier": "fast",
+        "name": "compile C baseline into temp dir (no writes under slice/)"
+      },
+      {
+        "seq": 4,
+        "id": "4/40",
+        "tier": "full",
+        "name": "scenario parity vs C baseline + contract checks"
+      },
+      {
+        "seq": 5,
+        "id": "5/40",
+        "tier": "fast",
+        "name": "legacy v0 protocol sessions: direct-vs-protocol canonical output, file/point, error probes"
+      },
+      {
+        "seq": 6,
+        "id": "6/40",
+        "tier": "fast",
+        "name": "protocol v1 context service checks vs C baseline"
+      },
+      {
+        "seq": 7,
+        "id": "7/40",
+        "tier": "fast",
+        "name": "socket transport/auth/roles/multi-client/slow-subscriber/lifecycle checks"
+      },
+      {
+        "seq": 8,
+        "id": "8/40",
+        "tier": "fast",
+        "name": "legacy v0 raw protocol transcript parity vs C baseline"
+      },
+      {
+        "seq": 9,
+        "id": "9/40",
+        "tier": "full",
+        "name": "oracle-flow fields (open-edit-save, search-forward, open-file-prompt)"
+      },
+      {
+        "seq": 10,
+        "id": "10/40",
+        "tier": "fast",
+        "name": "temp workspace cleanup"
+      },
+      {
+        "seq": 11,
+        "id": "11/40",
+        "tier": "full",
+        "name": "agent CLI socket demo (headless edit/search/save, token/role, conflict)"
+      },
+      {
+        "seq": 12,
+        "id": "12/40",
+        "tier": "fast",
+        "name": "M3-T6 unified surfaces/layout/Code adapter/Dir checks"
+      },
+      {
+        "seq": 13,
+        "id": "13/40",
+        "tier": "full",
+        "name": "M3-T5 restore/reattach schema, first frame, async Code/HTTP reattach, isolation, metrics"
+      },
+      {
+        "seq": 14,
+        "id": "14/40",
+        "tier": "full",
+        "name": "M3-T4 version-keyed warm standby pool, isolation, fallback, cleanup, cold/warm/restore metrics"
+      },
+      {
+        "seq": 15,
+        "id": "15/40",
+        "tier": "fast",
+        "name": "M5-T1 live Dir watcher + file ops/marks/reveal checks"
+      },
+      {
+        "seq": 16,
+        "id": "16/40",
+        "tier": "full",
+        "name": "M5-T2 Code/subagent attention + diff UX + open-file create checks"
+      },
+      {
+        "seq": 17,
+        "id": "17/40",
+        "tier": "full",
+        "name": "M5-T7 protocol/socket/watcher/restore adversarial hardening + soak checks"
+      },
+      {
+        "seq": 18,
+        "id": "18/40",
+        "tier": "full",
+        "name": "M6-T1 code-session create (fixture/HTTP/real-compatible, focus/seq/errors)"
+      },
+      {
+        "seq": 19,
+        "id": "19/40",
+        "tier": "full",
+        "name": "M6-T12 expanded scenarios + C/Go byte-parity/contracts check"
+      },
+      {
+        "seq": 20,
+        "id": "20/40",
+        "tier": "full",
+        "name": "M6-T10 edge fixture translation (two mains/streams/inbox/questions/restore)"
+      },
+      {
+        "seq": 21,
+        "id": "21/40",
+        "tier": "full",
+        "name": "M6-T4 Code external-stream row cursor/selection/activation checks"
+      },
+      {
+        "seq": 22,
+        "id": "22/40",
+        "tier": "fast",
+        "name": "M6-T5 Dir mark consistency + bulk marked operations checks"
+      },
+      {
+        "seq": 23,
+        "id": "23/40",
+        "tier": "full",
+        "name": "M6-T6 editor keymap search/prompt cursor/word motion checks"
+      },
+      {
+        "seq": 24,
+        "id": "24/40",
+        "tier": "full",
+        "name": "M6-T7 restore attention cursor/scroll clamp/listing/fields/metadata checks"
+      },
+      {
+        "seq": 25,
+        "id": "25/40",
+        "tier": "full",
+        "name": "M6-T8 Dir watcher pane-attached scope checks"
+      },
+      {
+        "seq": 26,
+        "id": "26/40",
+        "tier": "fast",
+        "name": "M6-T17 contracts validator bare (save) scenario/trace regression check"
+      },
+      {
+        "seq": 27,
+        "id": "27/40",
+        "tier": "fast",
+        "name": "todo 075 path-access checks for outside-workspace open/save + Dir listing/navigation + root/absolute canonical paths"
+      },
+      {
+        "seq": 28,
+        "id": "28/40",
+        "tier": "full",
+        "name": "M6-T11 opencode HTTP/SSE adapter resilience edge checks"
+      },
+      {
+        "seq": 29,
+        "id": "29/40",
+        "tier": "full",
+        "name": "M6-T19 agent CLI semantic code-row/code-session checks"
+      },
+      {
+        "seq": 30,
+        "id": "30/40",
+        "tier": "full",
+        "name": "M6-T18 Dir watcher stale-mark pruning on out-of-band changes checks"
+      },
+      {
+        "seq": 31,
+        "id": "31/40",
+        "tier": "full",
+        "name": "M6-T16 opencode event fidelity (info-only/option value/reattach settle/metadata) checks"
+      },
+      {
+        "seq": 32,
+        "id": "32/40",
+        "tier": "full",
+        "name": "M6-T22 Code external row cursor/selection restore/reattach checks"
+      },
+      {
+        "seq": 33,
+        "id": "33/40",
+        "tier": "fast",
+        "name": "M7-T4 native query-replace (A-%) checks"
+      },
+      {
+        "seq": 34,
+        "id": "34/40",
+        "tier": "fast",
+        "name": "M7-T6 native Dir sort time/direction checks"
+      },
+      {
+        "seq": 35,
+        "id": "35/40",
+        "tier": "full",
+        "name": "M7-T9 native pane close/max checks"
+      },
+      {
+        "seq": 36,
+        "id": "36/40",
+        "tier": "full",
+        "name": "M7-T15 service large-file foundation checks"
+      },
+      {
+        "seq": 37,
+        "id": "37/40",
+        "tier": "full",
+        "name": "M7-T16 windowed view v2 checks"
+      },
+      {
+        "seq": 38,
+        "id": "38/40",
+        "tier": "full",
+        "name": "Dir default sort/navigation/scroll + large-tree watcher latency checks"
+      },
+      {
+        "seq": 39,
+        "id": "39/40",
+        "tier": "full",
+        "name": "M8-T6 multi-adapter opencode manifest/routing/restore checks"
+      },
+      {
+        "seq": 40,
+        "id": "40/40",
+        "tier": "fast",
+        "name": "M8-T14 URL validation/redaction, discovery scope, metadata sanitization, restore/attention collisions"
+      },
+      {
+        "seq": 41,
+        "id": "41/40",
+        "tier": "full",
+        "name": "native shell command in buffer / compile runner, roles, caps, timeout, restore, secrets"
+      },
+      {
+        "seq": 42,
+        "id": "42/42",
+        "tier": "fast",
+        "name": "S2/M8 per-buffer container mount privacy audit checks"
+      },
+      {
+        "seq": 43,
+        "id": "43/43",
+        "tier": "fast",
+        "name": "workspace-search service/agent-cli checks"
+      },
+      {
+        "seq": 44,
+        "id": "44/44",
+        "tier": "full",
+        "name": "man page read service/socket/agent-cli checks"
+      },
+      {
+        "seq": 45,
+        "id": "45/45",
+        "tier": "fast",
+        "name": "regular editable buffer save audit checks"
+      },
+      {
+        "seq": 46,
+        "id": "46/47",
+        "tier": "fast",
+        "name": "Dir chmod/touch/link metadata and symlink file ops checks"
+      },
+      {
+        "seq": 47,
+        "id": "47/47",
+        "tier": "fast",
+        "name": "Dir hidden/backup visibility defaults/toggles/watcher/restore/agent-cli checks"
+      },
+      {
+        "seq": 48,
+        "id": "48/48",
+        "tier": "fast",
+        "name": "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks"
+      },
+      {
+        "seq": 49,
+        "id": "49/49",
+        "tier": "full",
+        "name": "opencode session discovery scope + explicit attach + sanitized diagnostics checks"
+      },
+      {
+        "seq": 50,
+        "id": "50/50",
+        "tier": "fast",
+        "name": "code-config agent/model catalogs, switching, status, create-with-model, restore + HTTP auth/redaction/errors checks"
+      },
+      {
+        "seq": 51,
+        "id": "51/51",
+        "tier": "fast",
+        "name": "service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions)"
+      },
+      {
+        "seq": 52,
+        "id": "52/52",
+        "tier": "fast",
+        "name": "native split pane resize ratios/addressing/clamp/close-split-max/restore checks"
+      },
+      {
+        "seq": 53,
+        "id": "53/53",
+        "tier": "full",
+        "name": "service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open)"
+      },
+      {
+        "seq": 54,
+        "id": "54/55",
+        "tier": "fast",
+        "name": "focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore)"
+      },
+      {
+        "seq": 55,
+        "id": "55/55",
+        "tier": "full",
+        "name": "todo 059 processes surface, procfs sampler and top checks"
+      },
+      {
+        "seq": 56,
+        "id": "56/56",
+        "tier": "full",
+        "name": "todo 066 tags++ provider: cached async multi-root symbol candidates, host picker service checks"
+      },
+      {
+        "seq": 57,
+        "id": "57/57",
+        "tier": "fast",
+        "name": "todo 039 bounded async VC/Git read service diff/status/log/hunks checks"
+      },
+      {
+        "seq": 58,
+        "id": "58/58",
+        "tier": "full",
+        "name": "todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks"
+      },
+      {
+        "seq": 59,
+        "id": "59/59",
+        "tier": "full",
+        "name": "todo 076 native markdown parser/render/view/links/restore checks"
+      },
+      {
+        "seq": 60,
+        "id": "60/60",
+        "tier": "full",
+        "name": "todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks"
+      }
+    ],
+    "fast_stages": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8,
+      10,
+      12,
+      15,
+      22,
+      26,
+      27,
+      33,
+      34,
+      40,
+      42,
+      43,
+      45,
+      46,
+      47,
+      48,
+      50,
+      51,
+      52,
+      54,
+      57
+    ],
+    "counts": {
+      "total": 60,
+      "fast": 27,
+      "full": 60
+    }
+  },
+  "m5": {
+    "runner": "m5/check.mjs",
+    "stages": [
+      {
+        "name": "build",
+        "tier": "fast",
+        "desc": "build logic-go + host-wayland prerequisites"
+      },
+      {
+        "name": "fixture",
+        "tier": "fast",
+        "desc": "M5 cockpit fixture view/diff/attention assertions"
+      },
+      {
+        "name": "logic-go-test",
+        "tier": "full",
+        "desc": "logic-go/test.sh full stage suite"
+      },
+      {
+        "name": "agent-cli-demo",
+        "tier": "fast",
+        "desc": "agent-cli demo edit/search/save"
+      },
+      {
+        "name": "agent-cli-socket-demo",
+        "tier": "full",
+        "desc": "agent-cli socket demo token/role/conflict"
+      },
+      {
+        "name": "host-wayland-check",
+        "tier": "full",
+        "desc": "host-wayland make check full host suite"
+      },
+      {
+        "name": "m4-check",
+        "tier": "full",
+        "desc": "m4 deterministic + real-smoke check"
+      },
+      {
+        "name": "contracts",
+        "tier": "fast",
+        "desc": "scenario contract check/replay"
+      },
+      {
+        "name": "oracle",
+        "tier": "full",
+        "desc": "oracle fixture static validation (legacy Electron opt-in)"
+      },
+      {
+        "name": "m5-perf",
+        "tier": "full",
+        "desc": "m5 cold/warm/restore perf budgets"
+      },
+      {
+        "name": "m5-workflow",
+        "tier": "full",
+        "desc": "m5 workflow-host.sh"
+      }
+    ],
+    "fast_stages": [
+      "build",
+      "fixture",
+      "agent-cli-demo",
+      "contracts"
+    ],
+    "counts": {
+      "total": 11,
+      "fast": 4,
+      "full": 11
+    }
+  },
+  "orchestrator": {
+    "fast": {
+      "stages": [
+        "build",
+        "logic-go",
+        "host-wayland",
+        "m5"
+      ],
+      "host_selection": "manifest.host.fast_scripts",
+      "logic_mode": "fast",
+      "m5_tier": "fast",
+      "m5_skips": [
+        "logic-go-test",
+        "agent-cli-socket-demo",
+        "host-wayland-check",
+        "m4-check",
+        "oracle",
+        "m5-perf",
+        "m5-workflow"
+      ]
+    },
+    "full": {
+      "stages": [
+        "build",
+        "logic-go",
+        "host-wayland",
+        "m5"
+      ],
+      "host_selection": "all_with_toplevel",
+      "logic_mode": "full",
+      "m5_tier": "full",
+      "m5_skips": [
+        "logic-go-test",
+        "host-wayland-check"
+      ],
+      "replaces_m5_skips": {
+        "logic-go-test": "logic-go",
+        "host-wayland-check": "host-wayland"
+      }
+    }
+  }
+}

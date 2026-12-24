@@ -1,0 +1,5004 @@
+# M1-T2/M1-T5/M3-T3/M3-T5/M3-T6/M5-T3/M7-T12/M7-T13 — Direct Wayland host + native slice core / service client
+
+Minimal C host backend in `host-wayland/` (D13): direct Wayland
+(`wayland-client` + generated `xdg-shell`), `wl_shm` software surface, frameless
+`xdg_toplevel` with custom top-bar controls, `xkbcommon` keyboard,
+pointer/wheel/touch events, `wayland-cursor` pointer cursor theme,
+`wl_output` scale tracking, and shaped text via
+system fontconfig + FreeType + HarfBuzz. M1-T5 links the headless slice core
+(`../slice/trich_slice.c`, `sexpr.c`, `scenario.c`) into the host so the window
+renders and edits the active core buffer instead of only a demo text line. M3-T3
+adds the context-service client mode; M3-T6 renders the unified layout/surface
+model (editable documents, external-stream Code/subagent views, Dir listings)
+from that service as a pure client and routes focus/tab/pane/scroll/Dir/Code
+semantic ops with `source:"window"`/`actor:"window"`/`base_seq`. M3-T5 restore
+is service-side: the host renders the restored first frame (editable buffers/
+split layout/focus/history plus pending Code views) and live reattach updates
+without owning restore state. M5-T3 adds the interactive native cockpit:
+additive M5 view/domain parsing/logs, attention/Dir status + selection highlight,
+a window-only transient prompt, service-mode keymap/pointers, and M5 script
+commands/headless acceptance. No SDL3, no GL/EGL, no vendored protocol code,
+no new dependencies.
+
+## Files
+
+- `wayland-host.c` + `host_{platform,render,cache,input,prompts,special_views,commands,clipboard,assist,processes,vc,markdown}.c`
+  / `host_internal.h` + `host_processes.h` — host implementation split into cohesive modules:
+  `wayland-host.c` keeps main/options/event loop/script wiring and service
+  glue; `host_platform.c` owns Wayland/fonts/window/present, `host_render.c`
+  drawing/scrollbars/syntax/modeline (plus dirty-row scene diffing/partial
+  damage), `host_cache.c` owns bounded glyph/display/shaped-run caches and
+  per-scanline ink accounting, `host_input.c` xkb/keys/pointer/touch/axis,
+  `host_prompts.c` prompts/messages/overlays/completion, `host_special_views.c`
+  Options/Messages/Buffers/Help/Man/Samples/search, `host_commands.c` command
+  registry/actions/profile, `host_clipboard.c` clipboard/kill-ring,
+  `host_assist.c` the Assist right-hand sidebar shell, cached contextual
+  summary model, toggle/scroll hooks, safe log and window-state keys,
+  `host_processes.c` the built-in top/processes surface renderer/clicks/actions
+  (summary header, sortable windowed columns, cursor highlight, filter/refresh
+  helpers); `host_vc.c` the todo 039 bounded read-only VC/Git viewer (diff/
+  status/log/info special buffer, hunk navigation/open-source/scroll/click/
+  pointer cursor/partial scene hashing); shared
+  types/constants/prototypes live once in `host_internal.h`. Covers
+  window/input/fonts/rendering, slice core driver, deterministic scenario mode,
+  and M3-T3/M3-T6 service-client mode (`--socket` renders structured
+  `view`/layout/surfaces, sends semantic window events and M3-T6 semantic ops;
+  pane/tab/pointer routing; client `--script`).
+- `service-client.c` / `service-client.h` — narrow C client for the Go context
+  service protocol v1 on a Unix socket: hello token auth/role, structured
+  `view` JSON parsing including `layout` area tabs/tree/panes/rects/scroll/viewport
+  and `views` entries/external/listing metadata (including external
+  `reattach`/`error` state, M5 listing revision/invalidation/selection/marks,
+  pending question, `domain.attention`/`sessions`/`files` with additive
+  `prompt_active` and `modified_on_disk`, `save-all` response metadata),
+  request/event handling,
+  subscribe/attach/detach, plus additive external/session `model`/`provider`/
+  `variant` fields and bounded `ServiceCodeConfig` catalog/status/selection
+  response parsing (`code-config`), plus todo 039 bounded `ServiceVcResult`
+  async VC/Git read parsing (`vc`/`vc-cancel` request helper, request-id stale
+  isolation, no path/line/branch logging). No buffer/context state is owned in
+  the host client mode.
+- `Makefile` — system `pkg-config` build (`wayland-client`, `wayland-cursor`,
+  `xkbcommon`, `fontconfig`, `freetype2`, `harfbuzz`) + `wayland-scanner` generation of
+  `build/xdg-shell-client-protocol.h`/`build/xdg-shell-protocol.c` from
+  `/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml` and
+  `build/viewporter-client-protocol.h`/`build/viewporter-protocol.c` from
+  `/usr/share/wayland-protocols/stable/viewporter/viewporter.xml`. Compiles the
+  slice core into `build/*.o` once (`-O1` default for the daily host/runtime
+  build; override `CFLAGS` / `CORE_CFLAGS` for other builds). Split modules
+  stay under the D12 changed-module incremental budget (`bench/build-loop.mjs`).
+- `test-saveas.sh` — private headless Weston acceptance test (`make check` /
+  `make check-saveas`): save-as prompt default/inline editing/cursor, new file,
+  overwrite confirm/cancel, A-x save as/revert buffer commands, outside
+  path attempts/OS errors/invalid syntax/binary/symlink safety, read-only/Code/Dir safety, dirty revert
+  confirm/cancel, external disk reload/point/no-write, clean/missing errors,
+  legacy/windowed views, PPM/logs and token non-leak.
+- `tests/138-vc.sh` — todo 039 native VC/Git host coverage: `C-x v` prefix
+  commands (`=`, `v`, `l`, `r`, `n`, `p`, `o`, `q`) + command registry/A-x/
+  profile bindings/describe-key/script hooks, bounded async diff/status/log/
+  info viewer with branch/HEAD/remote-name summary, hunks/line navigation,
+  source open via `open-file`, pointer hunk hit-testing/cursor, refresh/close/
+  cancel, non-git error UX, timeout/cancel/stale isolation against a fake slow
+  git, light/dark/scale + partial-vs-full redraw PPM parity, and safe logs
+  (no raw diff content/remote URL/credential/capability token leak).
+- `tests/142-markdown-viewer.sh` — todo 076 native rendered Markdown viewer:
+  samples Dir Enter renders read-only Rich view, `e` edits/saves source and
+  `rich`/view command re-renders; Dir `e` opens source vs Enter renders;
+  read-only typing/undo/save no-ops; link/anchor/external xdg-open argv safety,
+  relative markdown/editable targets, escape/missing errors; command list/
+  describe-key/profile binding (A-x `rich`/`view`, `markdown edit`/`reload`/
+  link commands); pointer link hit-test/body noop/anchor jump; light/dark/
+  scale=2 PPMs and partial redraw; split/tab/pane/close/multi-view; binary/
+  oversized/unclosed-fence fallbacks; restore path-only file + updated-source
+  re-render/missing fallback; samples alias/secret/token/absolute-path
+  non-leak.
+- `tests/139-prompt-editors.sh` — todo 087 real-editor prompts: shell/compile
+  prompts (including `shell command in buffer`) with mark/region copy/cut/yank,
+  kill-ring coalescing, yank-roll, undo/redo aliases, word deletion/motion,
+  word case, word/char transpose, quoted insert, UTF-8 insert and submission;
+  open-file/open-dir/save-as/dir-filter/goto-line/code-prompt/execute editor
+  bindings + history/completion; pending C-x/C-c prefixes resolved inside
+  prompts without profile/global/service leaks; clipboard normalization;
+  active-mark C-g/Escape vs cancel; non-editable confirm/open-recent
+  semantics; PPM diff and token/secret/window-state/workspace non-leak.
+- `tests/140-assist-vc.sh` — todo 040 Assist sidebar VC/Git branch context and
+  bottom Dir footer: cached async 039 `vc info` snapshot keyed by focus/target
+  directory (no host git or synchronous subprocess), branch/head/dirty/
+  detached/unborn/non-git/not-loaded states, repo/focus switches in one
+  service, explicit `assist refresh`/`assist vc-wait` plus save-induced dirt
+  update, VC viewer info/status/log result mirroring, clickable `Branch:`/
+  `Head:` rows opening the 039 status/log viewer (`vc-status`/`vc-log`),
+  headingless `Dir:` footer last across editable/Dir/Code/Man/About special
+  modes with file/listing/workspace/cwd scopes and bounded path text, small
+  window overflow scroll reachability, pointer cursor/hit consistency and safe
+  no-op footer click, light/dark/scale PPM evidence, bounded safe logs and
+  token/remote-URL/branch/buffer-content non-leak.
+- `test-headless.sh` + `tests/` — full headless Weston acceptance suite
+  (`make check`): `test-headless.sh` is a thin deterministic aggregator over
+  feature scripts `tests/NNN-*.sh` with shared setup/helpers in
+  `tests/lib.sh` and the runner in `tests/run.sh`; covers legacy
+  `--exit-after-ready --ppm` check, host+core `open-edit-save` and
+  `search-forward` scenarios, M3-T3 host-client/context-socket integration
+  (attach/render, live agent update, detach/reattach survival, window input
+  events, token/role denial, conflict no-op, lifecycle quit), and M3-T6
+  fixture Code+subagent -> file jump/edit/search/save/split/return plus Dir
+  list/move/select/open/edit/refresh with per-step PPM evidence, and M3-T5
+  restore/reattach: save a restore file, restart the context service with the
+  restore file + surviving fixture (reattach delayed), attach a host
+  immediately to render restored split layout/editable buffer with pending
+  Code views, then reattach and steer/edit/search/save through a host script;
+  plus native VC/Git read viewer coverage (todo 039; Go service diff/status/
+  log/hunks/remote-name-without-URL, C-x v prefix commands/registry/A-x/
+  describe-key/profile/script, source open, timeout/cancel/stale, pointer/
+  scroll, light/dark/scale and partial/full PPM parity, no secret/token leak),
+  plus native workspace-search and man-page viewer UI sections (async response
+  isolation, overlay/prompt, navigation, link open, timeout/cancel/stale,
+  PPM/ink and no-leak), a host Dir service operations section (hidden/
+  backups, chmod prompt/prefill/validation/errors, link, touch selected/marked,
+  create-file command, listings/status fields, PPM/token/mode redaction),
+  modified-buffer indicator coverage (service edit/undo/save/save-as/revert
+  area-tab save icon + plain status text with no top-bar save/mode icon or
+  `[+]`, core clean/modified/undo PPM/log/token, Dir tab folder icon/label and
+  icon-width pointer tab selection),
+  root/absolute Dir navigation coverage (`tests/133-dir-root.sh`: `C-x d /`
+  root Dir title/status/rows/PPM, pointer/key navigation and `/` ↔ child back
+  history, visible structured OS errors, token non-leak),
+  plus renderer hot-path coverage (`tests/113-render-hotpath.sh`: dirty-row
+  partial redraw PPM/ink parity vs `--full-redraw` across typing/cursor/scroll/
+  Dir/theme/zoom/prompt frames, `--quiet-log` PPM parity and log suppression),
+  plus Assist sidebar coverage (`tests/116-assist-sidebar.sh`: command
+  metadata/A-x/profile/script toggles, contextual summaries for editable/Dir/
+  Code/output/Man, right-column layout/PPM main-width reservation and restore,
+  narrow clamp/hide, sidebar scroll/click containment, clean topbar/echo/shrug/
+  describe/click-to-execute preservation, light/dark/scale, partial/full
+  redraw parity, window-state persistence/fallback, bounded safe logs and
+  token/content non-leak), assist extras/clickable navigation coverage
+  (`tests/120-assist-extras.sh`: Dir counts/filter/marks + Code Sessions
+  switching/None, Code main/subagent/subsession rows/statuses/current/scroll
+  preserve, Man Sections click + n/p state, editable Pages CRLF/current/click
+  point+scroll, diff exclusion, dir line, empty headings, stale/current no-op,
+  refresh no-request-storm, pointer click/cursor geometry, light/dark/scale,
+  partial/full redraw parity, safe logs/token/secret non-leak), assist VC/
+  footer coverage (`tests/140-assist-vc.sh`: cached async VC branch/hash/dirty/
+  detached/unborn/non-git snapshot, focus/refresh/VC-viewer updates, VC row
+  status/log actions, bottom Dir footer across modes/small-window scroll with
+  file/listing/workspace scopes and non-leak),
+  split pane resize coverage (`tests/121-pane-resize.sh`: vertical/horizontal
+  divider hit-test + drag in headless Weston, live service geometry/request
+  ratios, min-size clamp, click-without-drag consume, editable/scrollbar/tab
+  click precedence, resize cursor probes, PPM change, close/split/max
+  regressions, restored ratio rendering, token non-leak),
+  frame-pacing pipeline coverage (`tests/122-frame-pacing.sh`: up to two
+  in-flight frame callbacks with rapid typing/scroll ordering and exact save,
+  per-commit frame-done attribution, partial-vs-full PPM parity in legacy and
+  windowed event-loop modes, token non-leak),
+  plus safe quit/restart/close guard coverage (`tests/119-safe-quit.sh`: clean/
+  dirty/busy prompts, save-all success/failure, restart/close/raw-key paths,
+  PPM/dialog logs and token non-leak), a C-g prompt/overlay cancel consistency section (generic/open-file,
+  open-dir, save-as, dirty-revert confirm, describe-key, question-answer,
+  session picker, attention overlay, open-recent, execute; cancel logs, no
+  request sent, status/PPM changes and token non-leak), and a y/n confirmation
+  inline prompt section (Dir delete pane-top band bounds/shifted buffer, no
+  modal box/centering, lowercase yes/no with emphasized first letter and no
+  extra key-hint line, y/n/Left/Right/Tab/Enter/Esc/C-g semantics, pointer
+  hover/click + cursor, dark/light PPM colors, logs and token non-leak), a
+  focused global-key section (pane next or split via `C-o`/profile/
+  describe-key, `A-g` prefix goto logic-go/home/definition/line (workspace symbols
+  and find references are command/A-x/script/profile-registered but unbound by
+  default; `A-g s`/`A-g r` stay free for owner init bindings and shrug when
+  unbound), bounded clamped
+  goto-line inline band/prompt/errors/cancel, bounded `@home` Dir browse/open,
+  workspace tags `TAGS.mjs` goto-definition success/missing/non-editable and
+  visible `host_yell` errors, global `C-h k`/`C-h b`/`C-x C-b`/`C-x C-j`/
+  `C-o`/`A-g l` across prompts/Options/describe/Dir, outside-workspace path
+  attempts with structured OS errors, shrug status/logs, and token/absolute-path
+  non-leak), plus host
+  say/yell/messages and direct-code feedback coverage (bounded redacting
+  message log, pane-local Messages special view split/bury/scrolling/global
+  keys/timeout, hot/quiet/cleared status PPM, direct `code` focus/create and
+  `code_unavailable` failure yell/no-blank, last-tab close refusal legacy and
+  windowed), plus close-buffer parity coverage (`C-x k`/`close buffer` removes
+  the buffer and all views, close-tab still closes only a tab, dirty
+  `y`/`n`/Esc/save-failure/read-only discard prompt evidence, scratch direct
+  close, split/multi-view fallback, key metadata/describe-key/A-x, PPM and
+  token non-leak), plus external file-change guard coverage (`--file-watch-
+  interval` watcher flag + additive `modified_on_disk` logs, focused status
+  `[modified on disk]` + PPM difference, `C-x C-s` inline `File has changed on
+  disk. Overwrite?` prompt y/Enter overwrite vs n/Esc/C-g cancel with no
+  write/flag loss, clean/dirty revert clearing the indicator, PPM/log/token
+  non-leak), plus Code prompt/steer editing parity and history coverage
+  (`tests/111-code-prompt-history.sh`: per-session bounded/newest-first Code
+  prompt+steer recall, draft save/restore, duplicate suppression, session
+  isolation, empty/cancel/service-error behavior, shell/compile isolation,
+  save-as/open-file A-b/M-b/A-f/M-f/C-k, and host prompt C-y paste covering
+  internal/kill-ring precedence, single-line normalization, UTF-8 cursor
+  movement/cap-safe truncation, no-service-event paste and secret-safe logs).
+- `tests/133-dir-root.sh` — host root/absolute Dir navigation coverage:
+  `C-x d` submit `/` opens the filesystem root Dir (not blank) with `Dir /`
+  title/status, root prompt suggestions under `/`, canonical `/...` rows/
+  selection, key `n`/`p`/`^`/`g` navigation/refresh at root, pointer click
+  open and `..` parent-up, Dir `back` history between `/` and a child,
+  `C-x C-j` parent no-op at `/`, PPM/status evidence, visible structured OS
+  errors for missing/non-directory absolute paths, and token non-leak.
+- `tests/131-top-processes.sh` — built-in top/processes host UI coverage:
+  A-x palette / registry / script `top` open, summary header + sortable columns
+  + cursor/scroll/click (row select + header sort), filter prompt, tab/split
+  occurrences (vertical/horizontal), theme/font/zoom/resize, windowed
+  `processes-update` live fixture updates, per-connection redaction/denial
+  (no host token, read-only, `--processes-access off`), unreadable proc-root
+  error state, and no secret/token/comm leaks in frames/logs/PPMs; plus
+  focused `s m`/`s p` sort chords via script `key`, pending `s` + second key
+  and live `rawkey` (evdev S/M/P), same-chord direction toggles, switched-key
+  numeric defaults, pending `[s]` display/status, cursor/filter preservation,
+  command-list keys, A-x search, `describe-key` resolution, unbound `s n`/`s t`
+  no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
+  PPM/log evidence.
+- `test-keys.sh` — focused headless acceptance test for the live xkb
+  `handle_key_event` path using synthetic evdev keycodes/modifier state
+  (`rawkey`): live `C-x A-b` from Dir/editable/Options/Buffers/Man/Code,
+  Ctrl-leftover `C-x C-A-b` normalization, Meta/Mod4 and Shift-uppercase
+  variants, modifier-press pending-prefix preservation, live `A-g l`
+  goto-line inline band/status, `A-g e` outside-workspace absolute open, live
+  `A-g d` tags lookup/missing/Dir errors, live `A-g h` HOME Dir/open from
+  editable and Dir contexts, live `C-o` pane next or split, live prompt
+  `C-x C-j` parent/cancel, unbound `A-g` shrug, modifier/no-token repeat
+  suppression (Shift/Ctrl/Alt/Caps_Lock and Caps-as-Ctrl keymap, including
+  held modifiers during a pending prefix), printable/navigation repeat
+  arm-tick-release assertions via `repeat-status`/`repeat-tick`, and
+  `C-x C-c`, `C-h k`, `A-x`, `A-g` regressions with token/absolute-path
+  non-leak, plus live rawkey pending `C-x` top-bar status/modifier-preserve/
+  `C-x A-b` clear evidence and PPM frame changes.
+- `tests/130-pending-status.sh` — focused pending key-sequence display
+  coverage for script `key` and live `rawkey` paths: `C-x`/`C-h`/`A-g`/Dir `s`
+  pending tokens visible in the top bar, clear on bound resolution (`C-x o`,
+  `C-h k`, `A-g l`, `s t`), `C-g`/Escape cancel and unbound shrug fallthrough,
+  bare modifier/release preservation, prompt/overlay precedence (open-file/
+  describe-key/Buffers), PPM frame change/restore (no stale pixels), core
+  pending status log, and token/absolute-path non-leak.
+- `search-forward.scn` — host integration scenario fixture (validator-clean v0);
+  `open-edit-save.scn` lives in `../scenarios/`.
+- `.gitignore` — ignores `build/` and the `trich-host` binary.
+- `README.md` — this note.
+
+## Build and run
+
+```sh
+cd host-wayland
+make              # generates build/xdg-shell-*, ./trich-host, build/ppm-check, build/host-unit-tests
+make check        # full suite: 79 feature scripts + 5 scheduled top-level cases (4 original suites; editops split)
+make check-fast   # features minus full-only stress/soak tags (runner --fast)
+make clean
+```
+
+Host feature-script runner (`./test-headless.sh` delegates to `tests/run.sh`):
+scripts live in `tests/NNN-*.sh` in numeric order, are standalone (source
+`tests/lib.sh` for private TMP/runtime/Weston/service/cleanup), and no-args
+still runs the full feature suite. `make check` passes `--with-toplevel` so
+`test-clipboard.sh`, `test-saveas.sh`, `test-editops-legacy.sh`,
+`test-editops-windowed.sh`, and `test-keys.sh` are scheduled by the same
+timed/timeout/JSON/parallel runner (the 4 original top-level suites are
+covered; `test-editops.sh` remains standalone-executable and still runs both
+modes via `TRICH_EDITOPS_MODE=both`, while `make check-saveas` still runs
+`test-saveas.sh` directly). Runner flags: `--list`; `--only <script|stem|prefix>` (repeatable or
+comma-separated; selected/skipped counts and names printed); `--fast` skips
+scripts tagged `# fast: 0` (currently `077-m7-windowed.sh` 10MiB/200k stress,
+`078-m7-tree-sitter.sh` M7-T18 large syntax stress, and `101-messages.sh`
+5.6s real-time hot-message timeout soak; default remains full; `make
+check-fast` is the feature-only fast subset, 76 features); `--with-toplevel`
+adds the 5 scheduled top-level cases as `kind=toplevel` entries (84 entries
+total; default runner JSON uses the `trich-host-tests/v1`
+schema); `--jobs N` (default auto = `min(nproc,8)` on the 8-vCPU dev
+container, env `TRICH_HOST_TEST_JOBS` / `make check HOST_TEST_JOBS=N`;
+explicit `--jobs 1` gives serial; each script owns its temp/runtime/socket/PIDs
+so bounded 2–8 jobs are parallel-safe); `--timeout SEC` (default 120, env
+`TRICH_HOST_TEST_TIMEOUT`, per-script hard anti-hang bound; timeout names the
+script and preserves its log); `--json PATH` (or env `TRICH_HOST_TEST_JSON`)
+writes per-script `name`/`kind`/`status`/`wall_ms`/`exit_code`, plus `selected`,
+`feature_selected`, `toplevel_selected`, `with_toplevel`, total and
+slowest-first order for baselines/lead gates. Per-script wall ms, total and
+slowest-first summary print to stderr; no tight wall-clock assertions are part
+of `make check`. `make check` variables: `HOST_TEST_JOBS` (default empty = auto
+`min(nproc,8)`; pass 1 for serial), `HOST_TEST_TIMEOUT`, `HOST_TEST_JSON`.
+Optional per-script `# weight: N` headers are runner scheduling hints
+(serial jobs run alone first, then longest-weight jobs start first; selection/
+JSON order stays deterministic).
+
+Lock semantics (todo 418d18ff6): a full feature or `--with-toplevel` runner
+invocation (no `--list`/`--only`) acquires `bin/with-heavy-lock`
+once (`flock` on `$git-common-dir/trich-heavy-gate.lock`, override
+`TRICH_HEAVY_LOCK`), exports `TRICH_HEAVY_LOCK_HELD=1`, and runs all feature +
+top-level jobs inside that single outer lock; focused `--list`/`--only` runs
+stay lock-free and nested calls inherit the env without re-locking. Full
+`make check` default is jobs=auto (`min(nproc,8)`; set `HOST_TEST_JOBS=1` for
+serial or 2/3/4 for smaller bounded shards; all top-level/split cases are
+parallel-safe: private `$$` temp/runtime dirs, per-runtime wayland sockets,
+setsid Weston groups and service cleanup). Fast worker subset:
+`./test-headless.sh --fast` (skips `077`/`078`/`101`; 76 features) or a
+mapped focused run such as `./test-headless.sh --only 010,097,test-keys.sh
+--with-toplevel --jobs 2`.
+
+Shared Weston and phase-2 runtime changes (todo 088): the runner starts one
+headless Weston per invocation under `$LOG_DIR/wl` and exports
+`TRICH_HOST_TEST_WAYLAND_SOCKET`; feature scripts symlink their private
+runtime's `wayland-test` to that socket and skip their own Weston, while
+`$RUNTIME`/services/PIDs stay private. The top-level/split cases keep a fresh
+private Weston per case (still parallel-safe) so clipboard/raw-key/editops
+suites do not inherit long feature-pass compositor state; their shared-socket
+support is retained for standalone/opt-in runs. The runner prebuilds the Go
+wrapper (`--help`) and native test helpers once before parallel jobs so a cold
+checkout cannot race on-demand builds; readiness/cleanup polls use 0.02s steps
+with 5x loop bounds preserving the original timeouts. Each script falls back to a private
+Weston when the shared socket is absent (failure recovery or standalone
+execution); set `TRICH_HOST_TEST_PRIVATE_WESTON=1` to force the old per-script
+Weston mode for features. Every test Weston is started with `--idle-time=0`:
+headless Weston has no input events, so Weston's default 300s idle timeout
+would fire mid-run, lock/fade the output, and stop delivering frame callbacks
+to later clients (surfacing as `frame_wait_timeout` cascades or missing frame
+attribution after ~5 minutes).
+The runner stops the shared Weston group before removing `$LOG_DIR` and its
+`EXIT`/`INT`/`TERM` traps preserve the runner/script process cleanup. Client
+isolation was verified under `--jobs 1/2/3` (private services/workspaces, PPM
+client output parity); `test-editops.sh` runs its legacy and windowed modes
+concurrently with per-mode service cleanup while keeping its phase assertions
+identical. `078-m7-tree-sitter.sh` is tagged `# serial: 1` because its 10MiB
+tree-sitter work and timing gates are CPU/memory-heavy; `--fast` still skips
+`077`/`078`. Fixed sleeps were audited: readiness loops remain bounded polls
+(service socket/Weston/readiness), while deliberate pacing in restore
+reattach (`040` 0.8s async reattach settle), gsettings parallel-delay fixture `098`
+and input pacing `118` is documented; `tests/118-input-pipeline.sh` churn
+writers now publish a ready marker and run until the host exits (no fixed
+2.5s race window) so conflict/retry evidence is deterministic under load; no
+tight wall-clock gate was added.
+Timeout and process-count bounds stay conservative so memory stays sane in the
+8g container.
+
+Build cost in this container (2026-12-19, `make clean` then `make`, serial):
+clean host+core build median ~1.74 s wall / ~1.27 s user / ~0.20 s sys (runs
+1.46–1.88 s), incremental host-only rebuild median 0.81 s wall (0.65–0.85 s),
+slice-only clean build 0.88–1.29 s wall. Budget is <2 s wall host build.
+
+Options:
+
+- `FILE` — open a file in the slice core buffer editor (relative or absolute;
+  host splits it into work root + buffer name; missing files open an empty
+  buffer). Without `FILE`/`--scenario`, a `*scratch*` buffer is seeded with
+  `--text`.
+- `--exit-after-ready` — present first frame and exit (benchmark/demo).
+- `--text STRING` — scratch buffer text (default `Trich native host — shaping ok 0123`).
+- `--font FAMILY` — fontconfig family (default `DejaVu Sans Mono`).
+- `--theme dark|light` — host color theme (default `dark`; M7-T12). The
+  palette is per-host-window/session only (no persistence; switching does not
+  touch service context state or canonical v0 contracts).
+- `--no-syntax` — disable all syntax coloring and render buffer text plain
+  (same pixels as an unknown-language/plain buffer; log `engine=plain`).
+- `--lexical-syntax` — force the M7-T13 bounded lexical fallback baseline
+  without any tree-sitter request (log `engine=lexical`, `reason=lexical_baseline`);
+  used for deterministic fallback PPM equality checks.
+- `--syntax-timeout-ms N` — tree-sitter parse/query/normalize timeout in
+  milliseconds (`0` disables, default `100`; validated `0..600000`). Small
+  values deterministically force `parse_timeout` fallback without partial
+  spans.
+- `--samples-dir DIR` — bundled language samples directory opened by the
+  `samples` command as a normal Dir view in the current pane (default resolves
+  `samples` from `/proc/self/exe` ancestry; `TRICH_SAMPLES_DIR` is
+  an optional fallback when the flag is absent). Path must be safe and
+  readable; missing/unreadable/symlink dirs log a structured
+  `samples_open ok=0`/`samples_error` and remain a no-op. The absolute path is
+  redacted from `window_request`/script-step logs; a directory inside the
+  workspace opens via its workspace-relative Dir path, while an external
+  directory is exposed through the bounded `@samples` alias described below.
+- **Supported languages and detection** — tree-sitter covers Go (`.go`), C/C++
+  (`.c .h .cc .cpp .cxx .hh .hpp .hxx .inl .m .mm`), JavaScript/TypeScript
+  best-effort (`.js .mjs .cjs .jsx .ts .tsx .mts .cts` -> `js`), Python
+  (`.py .pyw .pyi`), JSON (`.json .jsonc .json5`), SQL (`.sql`), HTML
+  (`.html .htm .xhtml`), XML (`.xml .xsl .xslt .xsd .svg .rss .atom .plist
+  .csproj .vcxproj .props .targets`), Make (`Makefile`, `GNUmakefile`,
+  `makefile`, `BSDmakefile` case-insensitive, plus `.mk .mak .make`), and CMake
+  (`CMakeLists.txt` case-insensitive, `.cmake`, `*.cmake.in`). Basename and
+  `.cmake.in` suffix rules run before extension fallback; the title/alt hint
+  is used when the filename path is unknown. Lexical fallback also covers shell
+  (`.sh .bash .zsh .ksh .dash` and rc/profile basenames), Markdown, and
+  diff/patch; unknown paths stay `plain`/unsupported. `--no-syntax` renders all
+  text plain.
+- `--size PX` — logical pixel size (default 16).
+- `--width N --height N` — preferred logical surface size (default 800x200).
+- `--ppm PATH` — dump presented surface as P6 PPM (first frame normally, final
+  frame in scenario mode).
+- `--primary-text TEXT` — offer `TEXT` as PRIMARY selection only while keyboard
+  focused (off by default).
+- `--scenario FILE` — run a v0 scenario through host+core (see below).
+- `--work DIR` — scenario workspace/fixture directory (default temp dir removed
+  on exit). In `--socket` service mode it also sets the host's workspace root
+  for open-file/open-dir prompt completion and suggestions (default: the host
+  process cwd); absolute, `..`, and symlink submissions are sent to the
+  service and OS permissions/mounts decide access.
+- `--state PATH`, `--frame PATH`, `--trace PATH` — write canonical v0 contract
+  files after a scenario.
+- `--socket PATH` — M3-T3 client mode: attach to an existing Go context
+  service socket instead of creating a local `SliceCore`. Requires
+  `--token-file PATH` (0600) or `--token-env VAR`; `--role` is the `hello` role
+  (`read-only`/`edit`/`command`, default `edit`). `--host-token-file PATH`
+  (0600, normally `RUNTIME/host-token` passed only by the launcher) sends the
+  `processes` hello capability plus `host_token` to obtain the built-in
+  top/processes surface in default `host` socket mode; the value is never
+  logged/printed (argv/log rendering redacts the path). Buffers/state stay in the Go
+  service; host renders structured `view` (buffer name/modified, visible lines,
+  point/cursor, prompt/echo/status) and sends key/text/pointer/resize/quit as
+  `apply` events with `source:"window"`/`actor:"window"` and `base_seq`.
+  Closing the window / exiting (Escape, Ctrl+q, close control, `--exit-after-*`)
+  closes only the host connection; the context service stays alive and a new
+  host can reattach to the current view. User-initiated quit/restart/close
+  first passes the safe guard below when Code agents are busy or file-backed
+  buffers are dirty (`quit-busy`, then `quit-unsaved`); a clean host, `n` on
+  the dirty prompt (explicit discard), or successful save-all exits/restarts
+  as before. Selecting restart (restart titlebar control, registered `restart`
+  command, script `restart`/`click-control restart`/`command run restart`, or
+  dirty-prompt confirmation) exits the host with code `7`
+  (`HOST_RESTART_EXIT_CODE`) after logging `info host_restart source=... ok=1`
+  (and the existing `window_control` log for the titlebar control) so the
+  launcher can auto-save restore, replace the service, and relaunch the host.
+  `--send-quit` still sends the service `["command","quit"]` event directly
+  and leaves the context alive.
+- `--windowed-view` — M7-T22 client mode: request and consume the negotiated
+  `view_schema:2` / `view-window-v1` bounded windows and `view-only-events`,
+  falling back cleanly to legacy v1 when the service does not support them.
+  Requires `--socket`; takes no value (`--windowed-view=...` is rejected). The
+  `trich` launcher forwards this flag by default (with `--legacy-view` /
+  `TRICH_LEGACY_VIEW=1` opt-out); invoking the host binary directly without the
+  flag still uses legacy v1 attach.
+- `--quiet-log` — opt-in quiet hot logging for the daily/bench path: suppresses
+  per-frame `info redraw`/`service_render`/`host_status`/gutter/modeline/
+  modified-indicator output, verbose per-update `service_view` snapshot dumps and
+  their per-frame `fflush(stdout)`, while preserving one-time startup/surface/
+  PPM/stage/response logs and compact `service_quiet_session` identity lines.
+  Off by default so existing log formats/contents remain unchanged; used by
+  `bench/latency.mjs`. `--quiet-log=...` is rejected.
+- `--full-redraw` — diagnostic flag disabling dirty-row partial rendering
+  (forces full clear/redraw and full-surface damage every frame; used by
+  `tests/113-render-hotpath.sh` for partial-vs-full PPM parity).
+- `--async-scroll` — force the frame-paced nonblocking service scroll pipeline
+  even during `--script` (used by M8-T17S to deterministically coalesce queued
+  axis flushes; default interactive event loops enable it automatically while
+  script-only runs keep synchronous per-step behavior). Takes no value.
+- `--latency-samples PATH` — additive interactive latency recorder (todo 009;
+  off by default). Writes compact JSONL `trich-latency/v1` samples at exit
+  (`latency_meta`, `frame`, `input`): monotonic input receive, pre-service
+  dispatch/queue, service send→response (`svc_rtt_ms`), host view update
+  (`svc_view_ms`), response→redraw-start wait (`redraw_wait_ms`, split into
+  frame-pacing wait via `frame_wait_ms`), render start/end, commit wait
+  (`commit_ms`), commit/flush, frame-done callback, and derived input→commit /
+  input→frame timings with mode/surface/size class/watcher/load flags. Samples
+  never include typed text, file paths, option
+  values, tokens or secrets. When the option is absent all hooks are no-ops and
+  logs/PPMs are unchanged (pinned by `tests/110-interactive-latency.sh`).
+- `--latency-bench FILE` — deterministic timed input actions driven by the real
+  event loop and frame pacing (not `present_sync`): lines are
+  `<delay_ms> <action> ...` where action is `text`, `keyseq`, `rawkey <code>
+  down|up`, `dir up|back|open|move <delta>|select <idx>` or `finish`; delay is
+  measured from the previous action completion. Used by
+  `bench/latency.mjs` (see `bench/README.md` and
+  `bench/LATENCY.md`).
+- `--exit-after-seq N`, `--exit-after-ms N`, `--exit-on-external-update` —
+  client mode deterministic detach triggers for headless tests/demo.
+- `--ppm-final` — client mode: overwrite `--ppm` on each presented frame (so
+  the dumped PPM reflects the latest service view update).
+- `--send-key SEQ`, `--send-text TEXT`, `--send-point OFFSET`, `--send-quit` —
+  client mode demo/test input injection: send the same semantic `window` events
+  used by the real keyboard/pointer paths before the first frame (sent
+  synchronously through the service; `--send-quit` sends the editor
+  `["command","quit"]` event and does not stop the context service).
+- `--script FILE` — M3-T6/M4/M5 client or core/scenario mode deterministic
+  script: line-oriented semantic window actions (`focus`, `open-file`, `open-dir`, `dir`, `tab`,
+  `pane` (`split`/`close`/`max`/`focus`/`resize`/`resize-pane`), `history`, `scroll`, `key`, `text`,
+  `point`, `save`, `code-prompt`,
+  `code-steer`, `code-interrupt`, `code-permission`, `code-question`, M4-T1
+  `code-open`, plus M5 `attention` (`next`/`prev`/`list`/`focus <idx|id|kind>`),
+  `dir` `create`/`mkdir`/`rename`/`delete`/`copy`/`mark`/`clear-marks`/`reveal`/
+  `show-hidden [bool]`/`show-backups [bool]`/`chmod <mode> [path]`/
+  `link <dest>|<target> <dest>`/`touch [path]`,
+  `open-file-new` (`create:true`), `code-answer` and `code-cancel-question`,
+  and M6 `code-new`, `code-question-answer <session> <form_id> key=value ...`,
+  `code-question-cancel <session> [form_id]`, `code-row
+  move|select|activate ...`, `session next|prev|select|picker`,
+  `attention-overlay open|list|select|submit|cancel`), and M7-T14 `command
+  list|run|open|select|next|prev|submit|cancel`, plus M7-T12 `theme
+  dark|light|toggle`, and native `save-as <path> [overwrite]` /
+  `revert-buffer` hooks and `save [path] [overwrite]` (including opening the
+  conflict prompt and confirming with `key y`) (see "Host command registry and
+  A-x execute prompt" and "Native save-as and revert-buffer" below), native
+  workspace-search hooks
+  `search open [literal|regex] [case|nocase]`, `search query <text>`,
+  `search path <path>`, `search mode`, `search case`, `search limit`,
+  `search timeout`, `search submit`, `search run <text>`, `search wait [ms]`,
+  `search next|prev|select <n>|open-result [n]|cancel|status`, and native
+  man page viewer hooks `man open [page [section]]`, `man query <text>`,
+  `man submit`, `man run <page> [section]`, `man wait [ms]`,
+  `man timeout MS`, `man next|prev|section-next|section-prev|section <n>`,
+  `man link-next|link-prev|open-link [n]`,
+  `man scroll up|down|page-up|page-down|top|bottom [n]`,
+  `man refresh|bury|cancel|close|status`, and native VC/Git hooks
+  `vc open <info|status|log|diff> [path] [mode]`, `vc run ...`,
+  `vc wait [ms]`, `vc timeout <ms>`, `vc next|prev|hunk <n>`,
+  `vc open [n]`, `vc scroll up|down|page-up|page-down|top|bottom [n]`,
+  `vc refresh|bury|cancel|close|status` (arguments redacted in `script_step`
+  logs; no path/line/branch/subject content logged),
+  and native top/processes hooks (`top [split [vertical|horizontal]]`,
+  `top-sort <key> [asc|desc]`, `top-filter <text>`, `top-clear-filter`,
+  `top-move <delta>`, `top-select <row|id:<row_id>>`, `top-refresh`,
+  `top-tick`, `top-close`; filter/select arguments redacted in `script_step`
+  logs), and native samples hooks `samples open` (open the samples Dir in the current
+  pane), `samples status` (samples script arguments are redacted in
+  `script_step` logs), native window/restart hooks `restart`, `toplevel-close`,
+  and `click-control restart|minimize|maximize|close` (indices 0..3: restart,
+  minimize, maximize, close; each control 22x18 logical, gap 3, margin 6,
+  top 3; restart exits 7), `cursor-probe <x> <y>` (log the pointer cursor kind
+  and resolved theme geometry at logical window coordinates without needing a
+  seat), native options hooks `options open|list|next|prev|`
+  `select <n|name>|toggle [name]|detail [name]|expand|collapse|`
+  `scope|target profile|global|set [profile|global] <key> <json>|`
+  `delete|unset|reset [profile|global] <key>|refresh|close|bury|status`
+  (options script arguments are redacted in `script_step` logs), and native
+  buffers hooks `buffers open|close|list|status|next|prev|page-down|page-up|`
+  `top|bottom|select <n|view|name>|filter <text>|refresh|activate|bury` (buffers
+  script arguments are redacted in `script_step` logs), native describe-buffer
+  hooks `describe-buffer open|close|bury|refresh|reload|status|next|prev|`
+  `page-down|page-up|top|bottom`, native about hooks `about open|close|bury|`
+  `refresh|reload|status|next|prev|page-down|page-up|top|bottom`, and native
+  describe-command hooks `describe-command open|prompt|command <name>|view <name>|`
+  `select <n|name>|submit|cancel|close|bury|refresh|reload|status|next|prev|`
+  `page-down|page-up|top|bottom` (describe-buffer/about/describe-command script
+  arguments are redacted in `script_step` logs), native messages hooks
+  `messages open|close|bury|list|`
+  `status|refresh|reload|next|down|prev|up|page-down|page-up|top|bottom`, and
+  `yell [text]` / `say [text]` host echo/log hooks (say/yell script text is
+  redacted in `script_step` logs and sanitized/redacted in `host_say`/
+  `host_yell`), pointer hooks `click-at <x> <y> [time] [shift]`,
+  `pointer-down <x> <y> [time] [shift]`, `pointer-move <x> <y> [time]
+  [shift]`, `pointer-up <x> <y> [time] [shift]`,
+  `drag-at <x1> <y1> <x2> <y2> [time] [shift]` (press, move, release),
+  `shift-click-at <x> <y> [time] [shift]`, `double-click-at`/
+  `triple-click-at <x> <y> [time] [shift]`, and
+  `multi-click-at <x> <y> <count> [time] [shift]` (`count` 1..3). They inject
+  through the same press/motion/release path as real Wayland pointer events at
+  logical window coordinates (pointer-down/move/up also drive split-divider
+  drags; script `pane resize <split> <ratio>` and `pane resize-pane <pane>
+  <ratio>` send direct resize requests). Omitting `time` advances a deterministic
+  synthetic timestamp (1000 ms per hook call), so separate script clicks stay
+  single clicks; explicit `time` values (or the double/triple/multi-click
+  helpers) exercise the 400 ms / 4 logical px multi-click detection with no
+  sleeps. `--script` and `--ppm-step-dir` also work in core/scenario mode
+  without `--socket`; `--windowed-view` still requires `--socket`. Also
+  `rawkey <evdev-keycode> <down|up>` (drive the live `handle_key_event` xkb
+  path with a synthetic evdev keycode and modifier press/release; compiles a
+  default xkb keymap when no seat keymap was loaded, logging
+  `keyboard_keymap source=script_default`), `repeat-status` (log
+  `info key_repeat_state armed=... key=... keysym_name=... rate=... delay=...`),
+  `repeat-tick` (deterministically fire one synthetic repeat tick if armed,
+  logging `info key_repeat_tick source=script fired=... reason=...`),
+  each sent with `source:"window"`/`actor:"window"` and current `base_seq`, then
+  presented and logged as `info script_step ... response_ok=...`. The native
+  smooth-scroll hook `scroll-settle` flushes queued axis work and drains the
+  async scroll pipeline (useful with `--async-scroll`).
+- `--ppm-step-dir DIR` — M3-T6 script mode (service client or core/scenario):
+  write `DIR/step-NN.ppm` after each script step (plus the final `--ppm`), so
+  headless tests can compare rendered frames/ink across surface/layout changes.
+- `--help` — usage.
+
+Examples:
+
+```sh
+# Headless benchmark/demo; renders the scratch core buffer and dumps PPM:
+WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
+
+# Open a real file (renders its buffer rows; use interactively on a real seat):
+./trich-host ~/notes/todo.txt
+
+# Deterministic host+core scenario with rendered frames + contracts + PPM:
+./trich-host --scenario ../../scenarios/open-edit-save.scn \
+  --work /tmp/opencode/open-work \
+  --state /tmp/opencode/open.state \
+  --frame /tmp/opencode/open.frame \
+  --trace /tmp/opencode/open.trace \
+  --ppm /tmp/opencode/open.ppm --width 800 --height 320
+```
+
+## Host window and core integration
+
+- **Rendering**: frameless layout with the minibuffer/status line at the
+  **top** (`0..line_h`), carrying only real prompt (`I-search: ...` /
+  `minibuffer: ...`), echo (`Saved`, matching Trich's bare message without an
+  `echo: ` prefix), say/yell, execute or status (`status: name  L:C`) text
+  starting at the left margin with no save/mode icon slots and no `[+]`
+  suffix; the Assist icon sits next to restart (drawn like `img/assist.svg`,
+  toggling the sidebar and shown emphasized when visible), followed by
+  restart/minimize/maximize/close at the right of the same bar (restart is a
+  Trich broken-ring power glyph matching `img/restart.svg`). Like Trich's
+  drag-spacer sync, a spacer shifts the Assist/restart group left so its right
+  edge lines up with the main pane's right edge (the left side of the Assist
+  sidebar) when the sidebar is open, while minimize/maximize/close stay at the
+  window edge; content starts at `content_top=line_h` and fills the rest of
+  the surface.
+  Buffer rows from `slice_current_text()` are shaped per line through
+  HarfBuzz/FreeType at the output scale; amber cursor bar at the core point.
+  Tabs expand to 4 columns; long lines clip at the buffer pane. `layout_sync()`
+  computes visible cols/rows from the surface and sends `slice_event_resize`
+  so contract state/frame geometry matches the host.
+- **Resize/scroll**: toplevel configure/scale changes reallocate shm buffers,
+  recompute layout and core viewport; cursor-follow keeps point visible;
+  wheel scrolls the viewport in line steps. The shared page-scroll keys
+  `A-v`/`Page_Up`/`PageUp` and `C-v`/`Page_Down`/`PageDown` (and commands
+  `scroll up`/`scroll down` via A-x, command run, and describe-key aliases)
+  scroll service/core/Code/Dir/output views by `vis_rows - 1` lines (min 1),
+  clamped at bounds. In editable service panes and the core slice buffer the
+  point moves with the viewport by the same page (display-column goal
+  preserved across consecutive page moves and clamped to shorter lines, like
+  Trich/CodeMirror), via `view-scroll` `dy` + `set-point` or the slice
+  `set-point` command, with cursor reveal/hscroll preserved; marks/selection
+  are unchanged. Non-editable Code/output/man views keep viewport-only page
+  scroll, while a focused Dir view moves its Dir point by a page and
+  scrolls its viewport by the same page (`view-scroll` `dy` + `dir move
+  delta=±page`, additive `host_dir_page` log). Additive evidence:
+  `info host_scroll action=up|down source=... seq=... page=N` and editable
+  `info host_page ... surface=editable|core from_line=... to_line=...
+  goal_col=... point_offset=... moved=... old_first=... first=...
+  response_ok=...` (no buffer text, paths, or secrets). `C-l` / A-x `recenter`
+  centers the point line vertically in editable/core text buffers (clamped,
+  point offset unchanged, `info host_recenter ...`), and is a silent no-op in
+  non-editor views like Trich `Pane.recenter`. Prompts keep their own key
+  precedence; Options, Buffers, and Samples are pane-local host/Dir buffers
+  and the Man page viewer and Messages log are pane-local normal special
+  buffers, all with global routing first and their own local keys; host
+  say/yell status echo styling and Messages view are described in "Host
+  messages (`say`/`yell`/`messages`) and direct `code`" below; Dir/Code
+  Space/Backspace/`j`/`k` semantics and buffer start/end keys are unchanged.
+  Non-editable list/picker overlays accept lowercase `n`/`p` for next/previous
+  wherever `C-n`/`C-p` move the selection (Options, search results,
+  open-recent, Buffers list, describe buffer), routing plain
+  Wayland text keypresses through the same key handlers; text-entry prompts
+  (execute filter, session picker, attention overlay, open-file path, shell
+  history) keep `n`/`p` as typed characters. Man keeps `n`/`p` for
+  next/previous section and `C-n`/`C-p` for line scroll, and Dir/output
+  `n`/`p` bindings remain unchanged.
+- **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
+  printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
+  editing works); special keys map to core key tokens (`Enter`, `Tab`,
+  `Backspace`, `Delete`, `Home`/`End`, arrows -> `C-b/f/p/n`); Ctrl chords map
+  to `C-a/e/f/b/n/p/d/g/s/x/u/z//`, Meta `>`/`<` to `A->`/`A-<`, Meta `,`/`.`
+  to `A-,`/`A-.` (top/bottom of pane), and Meta `/` to `A-/` (completion;
+  script/service `M-/` remains redo); `C-l` recenters
+  the point line (no-op in non-editor views); `C-x`
+  is a host prefix (`C-x C-s` save, `C-x C-f` open prompt,
+  `C-x u` undo, `C-x C-r` redo, `C-x C-c`/`C-x C-z` quit). Escape cancels a
+  core prompt or exits; C-g (`C-g`/Escape in the slice) cancels every core
+  prompt/overlay; Ctrl+q exits. In service mode user quit/restart/close paths
+  route through the safe guard, and when its inline prompt is active those
+  keys follow prompt y/n/Esc/C-g/Left/Right/Tab/Enter semantics instead of
+  quitting directly. After every core event the host checks
+  `slice_quit_requested()` and redraws. **Live modifier/pending-prefix rules**:
+  bare modifier presses/releases (Shift/Control/Alt/Meta/Super/CapsLock/
+  AltGr/group switches) never consume a pending `C-x`/`C-h`/`C-c` prefix; the
+  next real chord combines with it. Alt/Meta accepts XKB `Mod1`
+  (`XKB_MOD_NAME_ALT`) and `Mod4`/Meta/Super, lowercases layout-uppercase or
+  Shifted letters, and falls back to the key's base level for Alt+letter dead/
+  level symbols, so live `C-x A-b` tokenizes `A-b` regardless of a separate
+  Alt press event or Shift/Caps Lock. If Ctrl is still held when the second
+  chord is pressed (`C-x C-A-b` after `C-x`), the combined sequence is
+  normalized to `C-x A-b` (logged as
+  `key_normalize from="C-x C-A-b" to="C-x A-b" reason=ctrl_leftover`).
+  Composing is bypassed while Ctrl/Alt is active. **Live repeat rules**:
+  modifier-only keysyms (`host_modifier_keysym`: Shift/Control/Alt/Meta/
+  Super/Hyper/Caps_Lock/Shift_Lock/Num_Lock/Scroll_Lock/ISO_Level3_Shift/
+  Mode_switch/group switches) never arm synthetic repeat; any other press
+  repeats only when it produces a token/text or is a navigation/editing key
+  (arrows/Home/End/PageUp/PageDown/Backspace/Delete/Enter/Tab). A modifier
+  press/release or a key release cancels the held repeat, and repeat ticks
+  never fire for a modifier or dispatch an empty token, so holding a
+  modifier during a pending prefix cannot spam `repeat=1` lines or consume
+  the prefix. Additive key diagnostics:
+  `key source=wayland ... shift=... token=... modifier=... pending=...` and
+  `key_modifier keysym_name=... state=pressed pending=... preserved=1` on
+  modifier presses that preserve a prefix. **Pending key-sequence display**:
+  while a root/partial key prefix is unresolved (`C-x`, `C-h`, `C-c`, `A-g`,
+  profile multi-key prefix, Dir `s`, or focused processes/top `s`) the top bar appends the pending token
+  in clean bracketed form (for example `status: file.txt  L1:1  [C-x]` or
+  `status: Dir .  [s]`); modifier presses/releases keep it visible. The
+  display clears immediately when the next key resolves a binding, cancels
+  with `C-g`/Escape/page-scroll/C-l, hits an unbound sequence (normal shrug/
+  empty-key path), or when focus/tab/prompt/overlay context changes (service
+  focus/entry/prompt snapshot, pointer click/drag/selection, keyboard leave).
+  Top-bar precedence: echo/shrug, explicit prompts (including inline/nested
+  goto-line and y/n confirm), and special-view overlays (Options/Buffers/
+  describe/about/describe-command/man/messages/execute) own the bar and
+  suppress the pending token, so a pending prefix never hides required
+  prompt/confirm/echo feedback or leaves stale tokens in those statuses.
+  Additive logs: existing `info core pending=<seq>` remains, plus
+  `info pending_sequence action=show|clear seq="..." context=service|core
+  reason=prefix|resolved|cancel|...`; `host_status` text includes the pending
+  bracket while shown (including core mode), with `tests/130-pending-status.sh`
+  and `test-keys.sh` covering script/live rawkey paths and PPM evidence.
+  The Man overlay participates in
+  global `C-x`/`C-h`/`C-c` prefixes (so `C-x A-b` opens Buffers from Man);
+  Options/Buffers/describe route globally through the same `C-x A-b` shortcut
+  before local keys. `test-keys.sh` drives the real `handle_key_event` path
+  with synthetic evdev keycodes/modifier state (`rawkey` script hook) for
+  Dir/editable/Options/Buffers/Man/Code.
+- **Pointer/touch**: pointer click in the buffer pane computes a cell,
+  clears any active mark/selection and sends `set-point`; press+drag,
+  shift-click and double/triple-click perform editable text selection (see
+  "Mouse text selection" below); wheel scrolls the viewport; top-bar
+  controls (restart/minimize/maximize/close left-to-right) and edge resize
+  use xdg_toplevel requests / host restart; touch events are still logged
+  (real touch verification pending on g). The pointer cursor is loaded lazily
+  from the `wayland-cursor` theme at the current output buffer scale once
+  seat/compositor/shm are available, creates its own cursor `wl_surface`, and
+  selects/caches the cursor image per kind: `pointer`
+  (`pointer`/`hand2`/`hand`) over window controls (including restart), Trich
+  scrollbar buttons/track/thumb, clickable tabs, clickable Dir cells/rows,
+  execute overlay result rows inside the active pane, and Options buffer
+  rows/details;
+  `text` (`xterm`/`ibeam`) over editable service text and core text (outside
+  the gutter); `resize-h` (`col-resize`/`sb_h_double_arrow`/`ew-resize`/
+  `split_h`, falling back to `pointer`) over vertical split dividers and
+  `resize-v` (`row-resize`/`sb_v_double_arrow`/`ns-resize`/`split_v`,
+  falling back to `pointer`) over horizontal split dividers, tracked while a
+  divider drag is active even outside the divider band; `left_ptr`/default
+  elsewhere including the plain top status bar
+  (clicking the top bar outside window controls opens A-x execute through the
+  normal pointer path, logged as `info topbar_click action=execute ...`).
+  Purely visual prompt overlays with no pointer click target keep the default
+  arrow. The cursor updates on pointer enter/motion and output-scale changes;
+  missing theme/kind falls back to `left_ptr`, and a missing theme/cursor falls
+  back silently to the compositor default without errors.
+  The desktop cursor size/theme is resolved lazily once when a cursor is first
+  needed (pointer enter/motion, output-scale change after pointer use, or a
+  `cursor-probe` script step), never during first-paint/startup or
+  `bind_seat_inputs`: env first, `XCURSOR_SIZE`/`XCURSOR_THEME`, then bounded
+  reads of common user settings (`~/.config/gtk-3.0/settings.ini`,
+  `gtk-4.0/settings.ini`, `xsettingsd/xsettingsd.conf`, KDE `kcminputrc`
+  `[Mouse]` and `kdeglobals` `[KDE]`, `~/.Xresources`/`.Xdefaults`/
+  `$XDG_CONFIG_HOME/X11/Xresources`), then an optional shell-free
+  `gsettings get org.gnome.desktop.interface cursor-size|cursor-theme`
+  fallback when a session bus/GNOME-like desktop is present; the size and theme
+  queries are started in parallel and share one 250 ms deadline, so a slow or
+  wedged gsettings costs one bound (~250 ms, not two sequential waits) and
+  runs outside the startup critical path. Otherwise size 24 and the default
+  theme. Raw env/config values are never logged, only their source. Theme
+  names are bounded/sanitized and config files are read with a 64 KiB cap.
+  An additive `info host_cursor_config ms=<n> size_source=<...>
+  theme_source=<...> gsettings_queries=<n>` log records resolution latency and
+  how many bounded queries were launched (sources only, no raw values).
+  The logical cursor size equals the resolved desktop cursor size at every
+  output scale (1/2/3, including after output-scale changes): the theme is
+  requested at `size * scale`, and the cursor image is chosen from all theme
+  images by largest-dimension closeness to `size * scale` (preferring larger
+  on a tie, not blindly `images[0]`). When image dimensions are an exact
+  integer multiple of the logical dimensions, `buffer_scale` is that integer
+  (for example a 24px-only theme at scale 2 keeps `buffer_scale=1` and logical
+  24px; a 48px image at scale 2 uses `buffer_scale=2`). For non-integer
+  raster sizes (for example a 16px-only theme at requested 24px, or a 36px
+  image at requested 24px) the cursor surface uses `wp_viewporter` to scale
+  the source image to the exact logical `size` and proportionally scales the
+  hotspot; without viewporter it falls back to the largest integer buffer
+  scale that does not make the cursor smaller than requested when possible.
+  Buffer scale, viewport destination, image damage, and hotspot stay
+  consistent with the output scale.
+  Additive `info host_cursor kind=<default|pointer|text|resize-h|resize-v> size=<n> scale=<n>
+  buffer_scale=<n> image=<W>x<H> logical=<W>x<H> hotspot=<x>,<y>
+  size_source=<env|gtk3|gtk4|xsettingsd|kde|kdeglobals|xresources|gsettings|default>
+  theme_source=<...> viewport=<0|1>` logs are emitted on cursor apply; the
+  `cursor-probe` script hook logs the same fields with `source=probe x=... y=...`
+  for headless verification. The cursor surface/theme/viewporter/cache are
+  destroyed on cleanup. Headless runs without a seat never load the theme
+  unless a `cursor-probe` script step asks for it. In an
+  editable buffer, `C-space`
+  marks a region and the text between mark and point is drawn with Trich's
+  selection background (`blueLight`), including selected newline cells. Dir
+  rows are clickable: mark tick toggles that entry's mark without moving the
+  row, the mode column opens the chmod prompt for that entry, and
+  user/group/size/date/name cells select and open the entry; the parent row
+  opens upward. Pointer hover/drag operates Trich-style scrollbars (see below).
+  Draggable split dividers are drawn from the service layout (`kind:"split"`
+  rects/ratio: `vertical` side-by-side frame divider, `horizontal` stacked
+  pane divider) with a small grab band; pressing a divider starts a divider
+  drag instead of a pane click/selection/focus or scrollbar drag, motion sends
+  bounded coalesced `pane action:"resize"` requests with current `base_seq`
+  and live rects/rendering, releasing commits the final ratio (a click without
+  motion is consumed as a no-op), and pointer leave/focus loss cancels safely
+  with no stray request. Window-edge resize, area tab-bar clicks, overlays
+  and scrollbars keep precedence. Additive logs: `info service_split seq=...
+  path=... orientation=... x=... y=... cols=... rows=... divider=... ratio=...`
+  and `info pane_resize action=start|request|stop|cancel ... source=pointer`.
+- **Cleanup**: shm buffers, protocol objects, xkb/font/slice state and temp
+  scenario work dirs are freed; the only children the host ever spawns are the
+  optional bounded gsettings cursor queries (started in parallel under one
+  shared deadline and reaped or killed before resolution returns).
+
+## M3-T3 host as a context-service client
+
+`trich-host --socket PATH --token-file TOKEN` is a real client of the Go
+context service (D17): it does not link/own a context for that run. Attach order
+is Unix socket connect -> `hello` with capability token and role -> `view` ->
+`subscribe since_seq` -> render. The host poll loop watches both the Wayland fd
+and the service socket fd; mutation `update` events replace the parsed
+structured `view` and trigger a redraw. Layout changes send `apply ["resize",
+cols, rows]`; keyboard/pointer paths call the same client event helpers as
+`--send-*` (`apply ["key",...]`, `["type",...]`, `["command","set-point",off]`,
+`["command",...]`), each with `source:"window"`, `actor:"window"` and current
+`base_seq`; a structured conflict response updates the view/redraws without
+retrying or mutating. The host never spawns or stops the logic service: attach
+is a lean local socket+JSON exchange (no cold logic spawn in the window path),
+and detaching/closing the window leaves the service and context alive.
+
+Headless timing (private headless Weston, `test-headless.sh`, container run):
+`stage service_attach` is ~0.6–1.6 ms (socket connect + hello + view +
+subscribe, measured after display/fonts/shape), and host `stage ready`
+(display+font+attach+first present) is ~1.7–4.9 ms. Cold Go service start to
+socket is measured separately in `logic-go`/`agent-cli` socket tests (~4–13 ms
+in this container). Warm standby is M3-T4 (Go pool); M3-T5 restore is owned by
+the Go service (`--restore-file` + `restore-save`) and measured in
+`logic-go/restore-check.mjs`; the host simply attaches and renders the restored
+`view` (including `service_external ... reattach=pending|attached|error`).
+
+M3-T6 rendering and routing:
+
+- The client parses the service `layout.tabs`/`active_tab`/
+  `active_tab_index` area-tab metadata and the active tab's `layout.root` tree
+  into area tabs and flat panes with rects/view/scroll/viewport/history/focus,
+  and `views` into per-surface entries
+  (`kind/surface/title/lines/rows/actions/external/listing`). It never
+  synthesizes Code/session/Dir state locally: every label/status/line comes
+  from the latest service snapshot; logs include `service_layout`,
+  `service_external`, `service_listing`, and `service_surface`.
+- One area/window tab bar renders at the top of the content area (below the
+  top status/minibuffer bar, spanning the full content width above the pane
+  layout) whenever `layout.tabs` is non-empty; with 0 tabs the bar is hidden
+  completely with no reserved row (panes start at content row 0). Tab IDs and
+  active tab/index come from the service layout; entries render an active
+  bracket (`[title]`) plus close bracket, and a fixed two-cell save-icon slot
+  at the left of the bar shows a Trich-style save icon when the active pane's
+  editable buffer is modified. Dir tab titles replace the visible `Dir `
+  service-title prefix with the native folder mode icon plus the readable dir
+  name/path (for example folder icon + `.` or `src`), while underlying service
+  titles/logs stay stable; tab hit geometry accounts for the icon width.
+  Panes have no tab strips: each pane renders only its rect, active surface
+  lines with clipping, and the editable cursor bar on the focused editable
+  surface. The top status line has no save/mode icon slots
+  (no clickable modeline icon): status/echo/prompt/yell/execute text starts at
+  the left margin, and a top-bar click outside window controls opens A-x.
+  Layout splits
+  follow the service wire schema:
+  orientation `horizontal` stacks panes top/bottom (Electron Bred **pane**
+  split, horizontal divider); orientation `vertical` puts frames side-by-side
+  (Electron Bred **frame** split, vertical divider). Optional additive split
+  `ratio` (first-child fraction, default 0.5 omitted when default) is parsed
+  into `ServiceSplit` records (`path`/`orientation`/rect/`divider`/`ratio`)
+  and used for divider rendering and pointer hit-testing. Status line reports
+  active surface kind/session/status or Dir path/entries/cursor.
+- Pointer clicks hit-test the area tab bar first when visible on content row 0:
+  clicking a non-active tab selects it by `tab_id` (or view+`tab_index`
+  fallback), clicking an active tab's close bracket sends `tab action:"close"`
+  (last-tab click is a safe no-op), and empty bar space is consumed without a
+  request. Clicks then hit-test pane rects, focus a non-active pane, and send
+  `set-point` only for editable surfaces. Dir panes
+  handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
+  PageDown send `view-scroll` for layout panes (Dir page keys move the point).
+  Keyboard input applies to the focused editable surface; external/listing
+  surfaces reject edits with `read_only_view` (shown in logs/responses, service
+  state unchanged).
+- `--script` covers focus/tab/pane/history/scroll/open-file/open-dir/dir and
+  Code semantic ops including M4-T1 `code-open`/`code-question`, M5-T3
+  `attention`/Dir ops/`open-file-new`/`code-answer`/`code-cancel-question`, M6
+  `code-new`/`code-question-answer`/`code-question-cancel`/`code-row`/`session`/
+  `attention-overlay`, todo 048 `code-mounts open [title...]|list|status|
+  cancel|confirm|submit|next|prev|up|down|home|end|pageup|pagedown|toggle
+  [idx]|focus title|mounts|list|0|1|toggle`, and top-level external
+  `open-file` action logging (`info service_action ...`); `--ppm-step-dir`
+  records each presented step.
+
+M5 host cockpit (M5-T3, pure service client):
+
+- Parses additive M5/M6 fields and logs `info service_domain attention=...`,
+  `info service_attention ...`, `info service_session ...`, listing
+  `revision=... invalidation=... marks=... selection=...`, external
+  `question=... question_title=... question_fields=N question_options=N`, plus
+  M6 `service_question`/`service_question_field`/`service_question_option`/
+  `service_question_list` (id/title/fields key/header/question/description/
+  custom/multiple/options value/label/description), external row
+  `cursor`/`selection` (`kind:"row"`, `row`, `row_id`, `items`) and row
+  `kind`/`cells`/`actions`/`row_id` plus selected-row `service_row` logs,
+  `domain.sessions` (`service_switcher`/`service_switcher_item`), attention
+  list entries (`service_attention_entry`) and status attention counts while
+  keeping existing M4 log lines/fields/order intact; focused Dir row is
+  highlighted.
+- Transient host prompt (window-owned UI only; ordinary prompts render in the
+  top status line with clean visible labels such as `Open directory: ...` —
+  no visible `Host prompt [kind]` debug prefix; log-safe `host_status` keeps
+  the kind. Inline/nested prompts such as `goto-line` and y/n confirmations
+  render in the active pane and are not echoed in the top bar. The y/n confirmations `dir-delete-confirm`, `save-as-overwrite`,
+  `save-overwrite`, `revert-buffer`, `close-buffer`, `quit-busy` and
+  `quit-unsaved` rendered inline inside the active pane at the top of its
+  content area, shifting the buffer/page content down — never a centered modal
+  popup — see "Native y/n inline confirmation prompt" and "Native safe
+  quit/restart/close guard"; logs `info host_prompt ...`):
+  kinds `open-file` (existing match opens; unmatched
+  missing path sends `create:true`), `open-dir` (`replace:true`), `open-recent`,
+  `code-prompt`, `code-steer`, `dir-create`,
+  `dir-mkdir`, `dir-rename`, `dir-copy`, `dir-delete-confirm`, `dir-filter`,
+  `dir-chmod`, `dir-link`, `code-new` (with the container mount checklist
+  below when container-backed), `question-answer`. Text-entry prompts are
+  real editor-backed buffers (todo 087): each prompt open creates a
+  window-owned transient local slice `SliceCore` buffer with the prompt text,
+  freed on prompt close/host cleanup, never persisted/listed/restored and
+  never mutating the focused service/core buffer; editing keys and commands
+  resolve through the shared slice core editor keymap/command dispatcher
+  (`slice_key` plus additive edit commands mirrored in Go logic-go
+  `editkeys.go`/`editops.go`), not a prompt-specific keymap, so prompts share
+  ordinary editable-buffer convenience bindings: UTF-8 self-insert at cursor;
+  Left/Right/`C-b`/`C-f`/Home/End/`C-a`/`C-e` and `A-b`/`M-b`/`A-f`/`M-f`
+  motions; Backspace/`C-h`/Delete/`C-d`; `A-Backspace`/`A-Delete`/`A-BS` word
+  deletion into a bounded in-memory kill ring; `C-space`/`C-@`/`M-@` toggle
+  mark/active region; `A-w`/`M-w` copy; region `C-w` cut; `C-k` cut-line with
+  kill-ring coalescing; `C-y` yank/paste and `A-y`/`M-y` yank-roll;
+  `C-x C-x` mark exchange; `C-x u`/`C-x C-r`/`C-x r`/`C-z`/`C-/`/`M-/`
+  undo/redo; `C-q` quoted literal insert (next printable key or space;
+  Escape/`C-g` cancels quoting without closing the prompt); `C-x t` transpose
+  chars; `A-t` transpose words; `A-c`/`A-l`/`A-u` word case; and `C-u`
+  compatibility clear. Editing commands with no single-line prompt meaning
+  (`C-j`/`A-j`/`M-j` newline, `Tab` indent outside file/search completion,
+  `C-x Tab`, `C-c ;`, `C-c C-r`) are structured no-ops (no text insertion, no
+  backing-buffer mutation, no shortcut/service leak); `C-c C-c` submits an
+  editable prompt. Active mark/region cancel precedence: `C-g`/Escape first
+  clears an active mark/region and keeps the prompt open; a second
+  `C-g`/Escape (or the first with no active mark) cancels the prompt as
+  before. `A-w` clears the active visual selection but keeps the inactive
+  persistent mark; yank inserts store an inactive mark, so Escape/`C-g`
+  cancels immediately unless `C-space` re-activates a region. Prompt-specific
+  keys retain precedence over editing: Enter submits; history
+  (`Up`/`Down`/`C-p`/`C-n`/`A-p`/`A-n` per kind) recalls before editor
+  motion; open-file/open-dir Tab completion/cycling and recents,
+  execute/describe filter arrows, search `Tab`/`A-c`/`C-c`, dir prompt
+  validation/prefill/chmod redaction and code-prompt/code-steer per-session
+  history keep their behavior. Pending `C-x`/`C-h`/`C-c` prefixes resolve
+  inside editable prompts (`C-x u`, `C-x C-r`, `C-x r`, `C-x C-x`, `C-x t`,
+  `C-c ;`, `C-c C-c`, etc.); unbound prefixed chords (`C-x z`, `C-x o`) stay
+  in-prompt unbound with no service event, profile bindings are suppressed
+  while a prompt is active, and deliberate global prompt-close chords
+  documented by 036/099 (`C-h k`/`b`/`u`/`a`/`c`, `C-x C-b`, `C-x C-j`,
+  `C-x k`, `C-o`, `A-g l`, etc.) keep their existing pending-prefix routing.
+  A single `C-h` still starts the `C-h` pending prefix (036 precedence), while
+  a pending `C-h` not completing a global chord acts as backspace before the
+  next key. Non-editable surfaces stay distinct: y/n confirmations,
+  `open-recent`/`search-results`/goto/code-agent/model pickers,
+  session/attention selection overlays and `describe-key` capture are not
+  editor-backed and keep their list/confirm/capture semantics. Additive
+  `host_prompt_cursor` logs + `[cursor=N]` status when not at end remain the
+  UI trace; prompt text stays bounded at the 2047-byte cap without splitting
+  UTF-8, and no prompt key sends a service set-point/apply/key/type event
+  while the prompt is active (only submit sends its request). `C-y` uses the
+  host clipboard precedence: incoming Wayland selection offer first, then the
+  internal clipboard/kill-ring mirror, then the transient prompt kill-ring
+  fallback (`origin=wayland|kill-ring|internal|prompt-kill-ring|none`);
+  incoming text is normalized to one line (CR/LF/TAB/ASCII+C1 controls
+  collapse to a single space, invalid UTF-8 bytes become `?`) and truncated
+  to the 2047-byte prompt cap without splitting a UTF-8 sequence, inserted at
+  the cursor, and logged only as
+  `host_prompt_paste kind=... source=key origin=... action=paste ok=...
+  bytes=... inserted=... truncated=...` with no content. Prompt
+  copy/cut/cut-line/delete-word sync the existing host clipboard mirror
+  (bounded 256 KiB store, Wayland publish/fallback, metadata-only
+  `info clipboard action=... source=key ok=... bytes=...` logs, no text);
+  prompt kill-ring/clipboard text lives only in memory on the transient
+  prompt editor/host clipboard mirror and is never persisted to restore,
+  profile or window-state files. Enter submits matching service request,
+  Escape or `C-g` cancels every
+  prompt/overlay consistently (including open-file/open-dir/open-recent,
+  save-as, revert-buffer/save-as-overwrite/dir-delete-confirm confirms,
+  session-picker, attention-overlay, execute, describe-key, question-answer,
+  dir prompts, search/man prompts, and pending C-x/C-c
+  prefixes) without sending a request, delete confirm
+  `y`/Enter or `n`/Esc/`C-g`. `open-file`/`open-dir` prompts additionally show a
+  bounded directory-listing suggestion overlay, complete the current path
+  segment on Tab (directories get a trailing `/`; multiple matches extend the
+  common prefix then cycle with Tab/Down/C-n/Up/C-p), Enter uses the
+  selected/first listing row (partial matches open the existing file or descend
+  a directory in `open-file`, `open-dir` opens the matched directory), accept
+  `~`, `:`, `home:` and `./` as workspace-root forms and normalize submissions
+  to service-relative paths, filter partials case-insensitively, omit backup
+  (`*~`) entries, hide dotfiles on an empty prompt while showing them after a
+  trailing path separator or dot-prefixed partial (matching Electron Bred's
+  listing filter), and reject absolute/`..`/`~user`/drive/alien-scheme/symlink
+  escapes without completing or submitting. `C-r`/`A-n`/`A-p` cycle bounded
+  in-memory session recents (recent files or recent dirs per prompt). `C-x d`/
+  `C-x C-d` and A-x command `open directory` open the dir prompt; `open recent`
+  opens the recent picker. Additive
+  logs: `host_prompt_suggest`, `host_prompt_completion`, `host_prompt_recent`,
+  `host_recent` and `host_prompt_result`; logs are bounded/escaped, recents are
+  bounded (16), never persisted, and never include secrets/tokens.
+- **Code prompt/steer history (readline parity):** `code-prompt` and
+  `code-steer` keep one bounded (32) newest-first in-memory history per Code
+  session id (`host_prompt_session`), isolated across sessions/eviction LRU
+  with at most 8 session buckets. The chosen split is a single unified
+  per-session list (not Electron's separate `code`/`code.chat` lists): the
+  first main prompt, later `code-prompt` entries and `code-steer` entries all
+  share recall, newest first. Consecutive duplicate of the newest entry is
+  ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/
+  `C-n` newer; the in-progress draft is saved on first older move and restored
+  when moving past newest; reopening starts at the newest/draft cursor.
+  Submit trims whitespace, rejects empty with
+  `host_prompt_error ... reason=empty_prompt` (no request, prompt stays open,
+  no history add), records trimmed non-empty text even if the service denies
+  the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
+  adds entries or corrupts history. Shell/compile keep their existing separate
+  per-kind histories unchanged. History is memory-only (never persisted to
+  restore/profile/snapshots); additive metadata logs
+  `host_prompt_history kind=... action=add|duplicate|prev|next|prev_empty|
+  next_empty session=... index=... count=...` never include entry text, while
+  existing escaped `host_prompt`/`host_prompt_cursor` logs remain the UI trace.
+  `host_prompt_result kind=code-prompt|code-steer action=submit session=...
+  ok=... response_ok=... code=...` records submit outcome without text.
+- **Dir listing display:** when the service provides entry metadata, focused and
+  inactive Dir panes render Trich-like columns instead of the flat
+  `name  kind  size` rows: mark column (`✓` on marked rows), 10-char `ls` mode,
+  user, group, right-aligned size, `Mon DD, HHhMM` UTC date (from mtime), and
+  the name with a trailing `/` on directories. Names are colored like Trich
+  (cyan dirs, green files, violet symlinks), symlinks show `→ target` with a
+  red arrow when broken, selected rows use the pane selection background, and
+  marked rows share the fill background. Clicking the mark tick toggles that
+  row's mark without advancing; clicking the mode field opens chmod for that
+  entry; clicking the other row cells selects and opens the entry (`dir open
+  replace:true`), and clicking the parent row opens upward. An empty listing shows `Empty
+  directory`. The service rows/cells/actions contract is unchanged; the host
+  parses additive `listing.entries` metadata and falls back to the old line
+  text if it is absent. Editable panes draw Trich's thin active-line underline
+  under the cursor line (red-tinted, dimmer in inactive panes); core panes do
+  the same for their single cursor line.
+- Service-mode keys (editable views keep core key behavior): `C-x g`/`h`
+  attention next/prev, `C-x d` and `C-x C-d` open the host `open-dir` path
+  prompt (existing validation/suggestions/recents; no direct service request
+  before submit; typing `/` and Enter submits the filesystem root path itself
+  instead of the first child suggestion, opening `Dir /`), `C-x C-j` (Electron
+  Parent alias) opens/reveals Dir for the current editable file's directory
+  (or `.` from Code/Dir/other views; absolute listings preserve `/...` and
+  clamp at `/` as a safe no-op),
+  `C-x 0` close active pane (service `pane close`),
+  `C-x 1` maximize active pane (service `pane max`), `C-x 2` horizontal pane
+  split (stacked top/bottom, horizontal divider; Electron `split`), `C-o`
+  global pane next or horizontal split via the `pane next or split` command
+  registry entry (focus next pane when split, else `pane split
+  orientation:"horizontal"`; also `A-x`, profile bindings and describe-key),
+  `C-x 3`
+  vertical frame split (side-by-side frames, vertical divider; native frame
+  extension matching Electron Bred frames), `C-x o` runs editable core
+  `open line` (inserts/replaces with one newline, point before the break, no
+  pane switch; Dir/Code/output and prompts reject/unbind it deterministically
+  with no mutation; `pane next` remains an unbound A-x/script command), `C-x b`
+  Switch to Buffer, `C-t` `add tab` (clones the active area tab layout and
+  view into a new active area tab; works on editable/Dir/Code/global surfaces),
+  `C-x C-p` previous tab (`next tab` remains a command with
+  no default key), `C-x [`/`]` history back/forward, `C-x p`/`v` Code prompt/steer prompt,
+  `C-x i` interrupt, `C-x C-f` host open-file prompt when focused view is not
+  editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity;
+  `close tab` is now an unbound command/script path), `C-x l` session picker
+  overlay (1-based index, exact id/title; Enter select, Escape cancel), `C-x a`
+  attention overlay/list (0-based index or id/row_id/kind; Enter focus, Escape
+  cancel, empty/no-match/stale structured no-op). Focused Dir (Electron Bred
+  Dir/View mapping): `n`/`p` (+ Up/Down/`C-n`/`C-p`) move, `Enter` open/select,
+  `^` up (the host also accepts `asciicircum` and a dead-circumflex key on a
+  Dir surface, mapping both to `^`), `g` refresh, `m` mark current (idempotent),
+  `u` unmark current,
+  `U` clear marks, `t` toggle marks for all visible rows, `F` native filter
+  prompt (preloaded/editable/submit/cancel), `s n` sort name, `s s` sort size,
+  `s t` sort time (`s` is a pending prefix, also works from script as `key s` +
+  `key n`/`s`/`t`; `s t` always sends service `toggle:true`, and `s n`/`s s`
+  send `toggle:true` on a repeated same-field press so repeated sort chords
+  flip asc/desc like Electron `sortBy` while switching fields keeps the
+  service default; the host preserves the focused view),
+  `r` rename, `+` mkdir, `c` copy, `d`/`D` delete-confirm, `T` touch selected
+  or marked entries, `M` chmod prompt, `l` link prompt, `e` open/edit selected,
+  `o` open selected in other pane/split,
+  `Space` scroll down, `Backspace` scroll up. `s h`/`s b` toggle hidden/backup
+  entries through service `dir` visibility actions and share the pending `s`
+  prefix with `s n`/`s s`/`s t`. Unsupported Electron Dir commands
+  (`!` shell command, `w`/`W`/`v` browser/view, `=` equal, `f` show in folder,
+  `q` bury) have no service action and are local no-ops (reported gaps); removed
+  invented keys (`j`/`k`, `r` refresh, `f` filter, `Space` mark, `c` create,
+  `m` mkdir, `R` rename, `C` copy, `x` delete) no longer collide. The `create file`
+  command retains the old `T` file-create prompt (no Dir key). Focused Code:
+  `j`/`k`/Down/Up scroll, `[`/`]`
+  previous/next `code-row` move, `Space` select current row, `Enter` activate
+  selected row via `code-row activate` when it has an action (diff row opens
+  exact new-file line/col; permission/question/tool-error focus fallback; else
+  surface open-file fallback), `b`/`p` switch the focused Code session to
+  `build`/`planner` via `code-config action:"agent"` (blocked with structured
+  `subagent_lane` no-op on subagent lanes), `y`/`a`/`n` permission
+  once/always/reject, `q` opens question-answer prompt (Enter submits
+  `code-question` with `form_id` and answer map), `Esc` cancels a pending
+  question/prompt. Pointer click on a Dir row selects it (`dir select`).
+  Pointer click on a Code transcript row uses the same pane geometry as render
+  (margin/scale, tab/title row offset, `first_line`, horizontal scroll,
+  windowed/legacy lines), focuses the pane if needed, and selects the clicked
+  `ServiceRow` via `code-row select` (`row_id` when present, else global
+  index), logging `code_pointer action=select source=pointer ...`. Pointer
+  mouse model: single click on an unselected row selects it; clicking the
+  already-selected row again, double-clicking a row (select then activate
+  once), or clicking a rendered inline action chip activates; the second press
+  of a double-click after an activation is consumed as a bounded no-op
+  (`reason=double_click_consumed`) so it never double-fires. The selected row
+  renders deterministic bracketed action chips (`[Allow once] [Always allow]
+  [Reject]`, `[Skip]`, `[Open <file> at line N]`, `[Focus session]`) after its
+  text; clicking a chip activates that exact action. All row actions are
+  preserved in the host struct: open-file/focus chips use additive `code-row
+  activate` `action_index` (exact line/col or focus path), permission chips
+  send the same `code-permission` request as `y`/`a`/`n`
+  (`once`/`always`/`reject`), question `Skip` sends `code-question` cancel
+  (answer actions open the existing question prompt), and unknown/new action
+  ops log `action=noop reason=unknown_action no_mutation=1` without sending a
+  request. Header/area-tab-bar blank, blank space, and no-row/offscreen clicks are
+  consumed with no mutation; the pointer cursor is the hand over Code rows and
+  action chips and default over header/blank. Keyboard Code keys are unchanged.
+  Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
+  cursor probes, permission/question/open-file/focus/unknown-action and
+  token/path non-leak).
+
+D19 boundary: this host renders and routes service surfaces but is not the
+oracle for text editing (Electron Bred remains the text-editing oracle) or for
+Code UX (opencode API/DB/events; `ext/code`/`test/code-events.mjs`/
+`test/fake-oc.mjs` references) or Dir (filesystem truth; Electron Dir UX is a
+reference, not bug-for-bug parity).
+
+`test-headless.sh` section 3 proves under headless Weston:
+
+1. Host attaches to an already-running context socket (opened/edited by agent
+   CLI over the same socket) and renders `view` to PPM/ink; logs
+   `service_attach`/`service_view`/`service_text`, sends semantic resize event,
+   and exits/detaches leaving the service alive.
+2. Wrong token host exits 2 with structured `auth_failed`; service stays alive.
+3. Headless agent socket edit/save works with no window; a live-attached host
+   receives the `audit_source=agent` update event, renders updated text/PPM and
+   detaches on `--exit-on-external-update`.
+4. A new host attaches after both windows are gone and renders the current
+   agent-edited view; window input events (`--send-text`, `--send-point`,
+   `--send-quit`) update the service/rendered view via `source:"window"` events
+   and host close after `quit` event leaves the context alive.
+5. Read-only agent/host cannot edit (`capability_denied`); edit agent cannot
+   `lifecycle`/`quit`/`inject shell`; stale `base_seq` conflict returns
+   structured `conflict` and changes neither context state nor workspace;
+   command role `lifecycle status` + explicit quit shuts the service cleanly
+   and removes socket/token; token never appears in logs/snapshots/workspace.
+
+`test-headless.sh` section 4 (M3-T6) proves under headless Weston with a
+`--opencode-fixture` context socket:
+
+1. Attach renders the fixture Code main session + subagent lane as tabs in
+   pane-0 (`service_layout`/`service_external`), with prompt/permission state,
+   and logs `service_external` after focus/tab/split changes. Script: focus
+   subagent/main, `open-file parser.go 4 2`, edit/search via `C-s`/`type`/
+   `Enter`, `save`, `pane split vertical ses_main`, `focus parser.go`,
+   `tab next`, return to `ses_main`, `code-steer`, `code-permission`. Verifies
+   workspace file bytes, pane count/rect split, permission cleared, PPM ink at
+   file and split steps plus changed PPM/frames.
+2. A second host script attaches to the same context and opens Dir `.`:
+   move/select/enter `sub`, up/back/up, sort size/name, select `parser.go`,
+   `dir open current`, edit/save `HOSTDIR`, `focus .`, `dir refresh`. Verifies
+   `service_listing` path/entries/lines/cursor metadata and saved bytes.
+3. Between host runs, files are created/deleted externally; a third script
+   focuses Dir and refreshes, proving `service_listing` renders the updated
+   entries (4 vs 3) and the PPM changes.
+4. Host detach leaves the service/context alive; token never appears in
+   output/logs/workspace; command role lifecycle status reports the fixture
+   adapter and explicit quit cleans socket/token.
+
+`test-headless.sh` section 5 (M3-T5) proves under headless Weston:
+
+1. A fixture context socket with `--restore-file` builds a split layout with
+   Code main+subagent views and an editable `parser.go` buffer (open-file at
+   line/col, pane split, focus/history), then command-role `restore-save` writes
+   a `0600` restore file; `quit` cleans socket/token while the restore file and
+   fixture session refs remain.
+2. The service restarts with the same `--restore-file` + fixture and
+   `--opencode-reattach-delay 500`. A host attaches immediately and renders the
+   restored split layout/panes/rects, `Code: Fix parser` focus, editable buffer
+   `parser.go` with restored point, and `reattach=pending` for `ses_main`/
+   `ses_sub`, with PPM ink; host detach leaves the service alive.
+3. After the async delay the Code/subagent views report
+   `reattach=attached` (`busy`/`done`); a host script `focus ses_main`,
+   `code-steer`, `open-file parser.go`, edit/search/save, return to Code works
+   (`response_ok=1`, workspace bytes and PPM steps verified). Token/restore/log
+   leak checks pass and command-role quit cleans up.
+
+## Headless Weston test and deterministic scenario mode
+
+```sh
+make check
+# or: ./test-headless.sh
+```
+
+The script creates a private `$XDG_RUNTIME_DIR`, starts
+`weston --backend=headless-backend.so --socket=wayland-test --use-pixman
+--no-config --idle-time=0 --width=1024 --height=640` in its own session (`setsid`), waits for
+the socket, then runs under `WAYLAND_DISPLAY=wayland-test`:
+
+1. **Legacy frame**: `./trich-host --exit-after-ready --ppm frame.ppm`
+   verifies exit 0, stage lines (`libs_loaded`, `display_connect`, `fontconfig`,
+   `freetype`, `shape`, `core_ready`, `window_configure`, `buffer_surface`,
+   `first_present`, `ready`), `info core buffer=*scratch*`, shaped glyph count
+   > 0, total `ink_pixels` > 0 and `buffer_ink_pixels` > 0, P6 PPM 800x200
+   (480015 bytes) with non-background pixels in the buffer region, and
+   `app_id=trich`.
+2. **`open-edit-save`** (from `../scenarios/open-edit-save.scn`): runs through
+   host+core with `--work`, `--state/--frame/--trace`, `--ppm`, 800x320.
+   Host presents a real frame after every scenario event (`present_sync` waits
+   for the compositor frame callback); verifies `PASS`, stage/`scenario`
+   timings, every rendered frame's `buffer_ink_pixels` (final 478, PPM buffer
+   region 511 non-background pixels), saved workspace `a.txt` ==
+   `alpha\nbeta\n`, canonical state `modified 0` / expected text, PPM 800x320
+   (768015 bytes), and `contracts/trich-contract.mjs check` on
+   `.state/.frame/.trace`.
+3. **`search-forward`** (`./search-forward.scn`): open multi-line fixture,
+   `C-s`, type `three`; verifies `PASS`, final rendered buffer ink (726, PPM
+   region 755), unchanged fixture file, state prompt `(kind "search")
+   (text "three") (active 1)`, point 13, rendered cursor on line 2, contracts
+   validator clean, PPM 800x320.
+
+Then it kills the weston process group, waits, and removes the temp dir. No
+live weston or child processes remain. `make check` includes the legacy run,
+both standalone C-slice scenarios, the M3-T3 client integration section, the
+M3-T6 unified Code/file/Dir section, M3-T5 restore, and M5 cockpit sections
+(attention/diff/quick actions/host prompts/keymap, Dir file ops/marks/reveal,
+Dir keys/prompts, live watcher `--dir-watch-interval 50` create/delete without
+explicit refresh with PPM evidence), host Dir service ops (hidden/backups,
+chmod/link/touch, script hooks, PPM/token/mode redaction); the C-slice scenarios/contracts remain
+the fallback/reference and are unchanged. Startup timings are reported
+separately (host `service_attach`/`ready` stages vs cold service start). The
+focused startup-latency section runs five `--exit-after-ready` frames, asserts
+the startup stage set, checks the median `stage ready` latency guard and asserts
+no cursor config/gsettings resolution happens on the first-frame path, then
+runs a delayed `gsettings` cursor probe and checks both size/theme queries were
+launched in parallel (`host_cursor_config ... gsettings_queries=2`, elapsed
+guard) without leaking raw values. Headless measurements in this container
+(2026-12-21): `stage ready` median ~11–14 ms; delayed 200 ms fake gsettings
+resolves both values in ~207 ms (sequential would be ~400 ms).
+
+**What is compared to the oracle**: the host emits the same canonical
+`.state`/`.trace` (and minimal contract `.frame` grid) as `trich-slice`, and the
+scenario `expect` blocks plus `contracts/trich-contract.mjs check` validate
+them; `open-edit-save` state/file/echo semantics match the recorded oracle
+fields checked by `slice/oracle-bridge.mjs`. The host's own rendered pixels
+(real shaped glyph rasterization + cursor/top bar/status, `buffer_ink_pixels`
+and PPM) are kept clearly separate from the contract `.frame` grid; full
+Electron `frameText`/layout details, other startup buffers, and real-seat
+event delivery remain out of scope for this slice.
+
+### Measured stages (headless Weston, scale 1, 2026-12-19, after M1-T7)
+
+`--exit-after-ready`, `CLOCK_MONOTONIC` from `main()` entry; stage lines on
+stderr. Container host load varies; first runs after Weston starts are slower.
+After the render micro-optimization and extra diagnostic marks, typical runs
+show `registry_roundtrip` ~0.3–1 ms, `configure_roundtrip` ~0.2–1 ms,
+`fontconfig` delta <0.1 ms (`font_source=direct`), `window_configure` <0.01 ms,
+`present_submit` ~1.8–4 ms, `first_present` roundtrip <0.4 ms, and cumulative
+`ready` ~3–8 ms (one check legacy run measured 10.2 ms with a slower first
+present). `make check` 5/5 runs PASS. Pre-M1-T7 headless ready was ~19.3 ms
+with fontconfig ~15 ms; rendered ink/contracts are unchanged.
+
+Representative default output (`info` lines on stdout):
+
+```
+info font_file=/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf font_source=direct
+info core buffer=*scratch* point=0 cols=80 rows=24
+info viewport cols=81 rows=8 scale=1 cell=9.64 line_h=19 content_top=19 status_top=200
+info surface=800x200 scale=1 buffer=800x200 ink_pixels=3137 ink_bbox=9,10..334,195 buffer_ink_pixels=1427 buffer_ink_bbox=9,31..334,45 rows=8 cols=81 cursor_col=0 cursor_line=0 scroll=0
+```
+
+Rendered output/ink is unchanged by the startup changes; custom `--font`
+families still resolve through fontconfig and print `font_source=fontconfig`.
+
+## Output scale verification (headless weston `--scale=2`)
+
+Same private runtime dir setup with `weston --scale=2`:
+`info output_scale old=1 new=2`, `info display connected ... scale=2`, text
+shaped at `size_px=16 scale=2` (`hb_scale=2048`), `info viewport ... scale=2
+cell=19.27 line_h=37` (cell/line metrics doubled), surface buffer 1600x400
+(`buffer_ink_pixels=4887`) and PPM `P6 1600 400` (1920016 bytes). This
+exercises output scale ->
+`wl_surface.set_buffer_scale(2)` -> scaled buffer/font/buffer-row layout.
+
+## Implementation notes
+
+- Frameless `xdg_toplevel`: no server decorations; custom top bar (logical 28 px)
+  drawn with restart/minimize/maximize/close controls (left-to-right: restart,
+  minimize, maximize, close) and a drag region. Pointer button-press serial is
+  passed to `xdg_toplevel.move` (bar drag), edges pass to
+  `xdg_toplevel.resize`, minimize/maximize/close call the matching requests;
+  restart exits the host with code 7; `xdg_toplevel.close` exits. `0x0`
+  configure uses the preferred/current size;
+  nonzero configure resizes and reallocates shm buffers.
+- Surface: double-buffered `wl_shm` `XRGB8888` (falls back to ARGB8888) via
+  `memfd_create`, `wl_buffer.release` clears busy, and `wl_surface.frame`
+  callbacks gate redraws. `wl_surface.damage_buffer` is used when compositor
+  version >= 4, else `wl_surface.damage`.
+- Startup ordering (M1-T7): `init_display` does two registry roundtrips; the
+  frameless `xdg_surface`/`xdg_toplevel` is created and committed before the
+  second roundtrip so its configure arrives with the output-scale/seat/shm
+  events (window_configure delta ~0.01 ms headless / <0.1 ms on g). The default
+  `DejaVu Sans Mono` resolves directly to the installed font file
+  (`font_source=direct`), skipping `FcInitLoadConfigAndFonts`; other families
+  still use fontconfig. Diagnostic sub-stage marks `registry_roundtrip`,
+  `configure_roundtrip`, and `present_submit` split display roundtrip and
+  render/commit time; `pick_buffer` waits for any free buffer (the displayed
+  buffer can stay busy until the next commit) instead of deadlocking on both.
+- Keyboard: `wl_keyboard.keymap` fd (`MAP_PRIVATE`) -> `xkb_keymap_new_from_string`
+  -> `xkb_state`; modifiers via `xkb_state_update_mask`; compose/dead keys via
+  `xkb_compose_table_new_from_locale` + `xkb_compose_state`; client-side key
+  repeat from `wl_keyboard.repeat_info` for printable/navigation keys only
+  (modifiers and no-token/no-op presses never arm repeat and cancel an
+  existing repeat); logs keycode, keysym name, UTF-8 text, state,
+  repeat/composing/ctrl/alt. Pointer/keyboard/touch objects and the
+  data device are bound lazily in `bind_seat_inputs` after `stage ready` for
+  interactive mode, keeping keymap transfer/compile, compose table load and
+  selection offers off the first-paint path (they still work identically once
+  the event loop starts).
+- Clipboard/primary: binds `wl_data_device_manager`, creates a non-blocking
+  `wl_data_device` when a seat exists, listens for incoming offers/selection
+  (logs mime types; never blocks reading data), and creates a `wl_data_source`
+  for `--primary-text`. PRIMARY is published via `wl_data_device.set_selection`
+  only on `wl_keyboard.enter` while focused, and cleared on
+  `wl_keyboard.leave`; `send` writes the text to the passed fd and closes it;
+  `cancelled` destroys the source. Defaults do not clobber the user's PRIMARY.
+
+## Real-display runner and first g measurement
+
+The container has no host display. To measure and verify the host on a real
+GNOME Wayland session without pasting command output around, run the runner
+daemon once on the host (from a GNOME terminal in the checkout) and call it
+from the agent container:
+
+```sh
+./bin/trich-serve start
+bin/trich-ask startup --runs 5 --warmup 1 --stages 3
+bin/trich-ask scenario open-edit-save
+bin/trich-ask scenario search-forward
+bin/trich-ask render --file js/bred.mjs --width 1000 --height 600
+```
+
+`trich-serve` listens on gitignored `out/run/sock` and saves job
+logs/artifacts under `out/run/jobs/<id>/`; it does not expose the
+Wayland socket or clipboard to the container. See `../bin/README.md` for the
+API, capability check, and security boundary.
+
+Real-display measurements on **g** (14" touchscreen laptop, GNOME Wayland,
+single eDP-1 monitor scale 2):
+
+Before M1-T7:
+- Owner's first manual bench (5 runs after 1 warmup): ready median 95.4 ms
+  (77.2–119.0), wall 118.6 ms, CPU 60 ms, peak RSS 10.7 MiB.
+- Runner `trich-ask startup --runs 5 --warmup 1 --stages 3`: bench ready
+  median **95.0 ms** (81.0–125.5), wall 119.5 ms (93.1–138.8), CPU 50 ms
+  (50–80), peak RSS 10.7 MiB (9.3–13.2). Raw stage deltas median: display_connect
+  20.0 ms (17.4–35.7; 3 roundtrips + keymap/compose), fontconfig +47.5 steady
+  (+102.4 first), window_configure +9.4 (9.2–12.7), first_present +12.6
+  (10.0–19.5). Over the approved M1 cold budget (≤50 ms median / ≤80 ms max).
+- Runner `scenario open-edit-save` and `scenario search-forward` on g: PASS at
+  scale 2 (PPM 1600x640, final buffer ink 1644 / 2452, contracts ok), exercising
+  the real scale-2 compositor path (`width*scale x height*scale` checked).
+
+After M1-T7 (direct default font path, window configure overlapped with the
+second roundtrip, third roundtrip removed, seat/keymap/compose/clipboard bound
+lazily for interactive mode, packed-pixel render loop, pick_buffer fix):
+- Independent `trich-ask startup --checkout <worktree> --runs 5 --warmup 1`
+  calls: bench ready medians **30.1 / 30.2 / 31.6 / 32.2 / 40.1 ms**, typical
+  max 33.8–47.7 ms, wall ~42–53 ms, peak RSS 4.9–5.0 MiB. Median is within the
+  M1 cold budget (≤50 ms). One or two calls had a single compositor/host stall
+  run of 103–132 ms (max gate ≤80 ms can flake on a busy host); watch
+  `configure_roundtrip`/`display_connect`.
+- Raw stage runs: `font_source=direct`, fontconfig delta <0.1 ms,
+  window_configure delta <0.1 ms, present_submit ~5–12 ms, first_present
+  roundtrip ~4–14 ms typical; two-roundtrip display_connect remains the
+  dominant variable (`registry_roundtrip` + `configure_roundtrip`, ~20–45 ms
+  typical with occasional stalls).
+- Scale-2 scenarios `open-edit-save` / `search-forward` PASS (PPM 1600x640,
+  ink 1644 / 2452, contracts ok).
+
+## Native safe quit/restart/close guard (todo 023)
+
+User-initiated quit, restart and window close in service mode go through one
+confirmation flow instead of setting `running=0` directly: `quit`/`C-x C-c`/
+`C-x C-z`, `restart`/script `restart`, titlebar/window-control close and
+restart, raw `C-q`, bare `Escape` quit behavior, and compositor/xdg
+`toplevel_close` (plus script `toplevel-close`). Clean hosts (no busy Code
+agents, no dirty file-backed buffers) still exit/restart immediately; direct
+service `quit`/`lifecycle action:"quit"` and `--send-quit` are unchanged and
+immediate. Busy detection reads `domain.sessions` treating `status` `busy`/
+`running`/`retry` or additive `prompt_active` as busy, including subagent lanes
+and deduplicating by session id. Dirty detection reads `domain.files` for
+modified, editable, non-`*scratch*` paths, deduplicating multiple views of a
+buffer (hidden/buried views and tab-closed buffers remain listed).
+
+Prompt order matches Electron Bred:
+
+1. **Busy Code agents** first: kind `quit-busy`, message
+   `Agent is busy. Quit anyway?` (one) or `N agents are busy. Quit anyway?`
+   (`N`; restart wording uses `Restart anyway?`), with a bounded list area of
+   up to 4 sanitized titles/agent labels and a `+N more` marker when
+   truncated. `n`/`N`/`Escape`/`C-g` cancels the whole quit with no mutation;
+   `y`/`Y`/Enter-on-Yes/pointer-Yes proceeds to the dirty check.
+2. **Dirty file buffers**: kind `quit-unsaved`, message
+   `Save these files before quitting?` (restart:
+   `...before restarting?`), with a bounded list of safe paths (up to 4 names +
+   `+N more`). `n`/`N`/Enter-on-No/pointer-No explicitly discards and
+   proceeds to exit/restart without saving; `Escape`/`C-g`/pointer cancel
+   aborts the whole quit; `y`/`Y` runs service `save-all` and only completes
+   exit/restart when every save succeeds. Any save failure keeps the host
+   running with dirty buffers intact, logs `host_quit action=save_failed`, and
+   yells a bounded `N/M saves failed: name[, ...]` message; a later `C-x C-c`
+   starts the sequence fresh.
+
+Second close/quit/restart requests while a quit prompt is active are logged
+and ignored (`host_quit action=ignore ... reason=prompt_active`) and never
+bypass the prompt; another active host prompt blocks quit locally
+(`reason=other_prompt`) without overlap. While a quit prompt is active,
+`C-q`/Escape follow prompt key semantics (Escape cancels, C-q is an ignored
+prompt key). If the service is unavailable/disconnected when quit is requested
+the host exits without hanging. Restart confirmation preserves the origin
+source/key sequence and calls `host_restart_request` (code 7, `host_restart
+source=... ok=1`). Inline rendering extends the y/n band with the bounded list
+area (`host_prompt_dialog_list` logs item/shown/list-line/truncation counts).
+
+Additive safe logs (never buffer text/tokens): `host_quit_prompt active=1
+kind=... restart=... source=... items=... shown=... truncated=... message=...
+list=...`, `host_quit action=open|proceed|cancel|discard|save|save_failed|exit
+kind=... choice=... restart=... source=... state=...` with `host_prompt`/
+`host_prompt_dialog*`/`host_prompt_dialog_list`, `host_exit`, `host_yell`, and
+`service_save_all_response ok=... total=... saved=... failed=...
+conflict_failures=... saved_names=...` plus `service_file ... modified=...`
+and `window_request ... op=save-all` evidence. `tests/119-safe-quit.sh`
+covers clean immediate exit, dirty `C-x C-c` `n`/Esc/`y`, hidden tab-closed
+save-all, bounded truncation, partial conflict failure staying running and
+retaining dirty state, busy plural cancel + busy→dirty sequence, restart
+command/control wording/source, window-control/toplevel close with second
+request ignored, raw `C-q`/Escape, optional `save and exit`/`save and
+relaunch`, PPM/dialog logs and token non-leak; `tests/080-m8-feedback-close.sh`
+and `test-keys.sh` answer the busy prompt for their busy Code fixtures and
+`tests/097-yn-prompt.sh`/`test-saveas.sh` keep existing y/n behavior green.
+
+## Remaining real-display verification (host h / g)
+
+Headless Weston 10 in this container advertises no `wl_seat` (the host logs
+`info warning=no_wl_seat`), so real keyboard/pointer/touch/selection delivery
+cannot be driven by this test. Scenario mode verifies host+core event
+application, rendering, contracts, and PPM; real-seat routing of the xkbcommon
+mapping into the core is not exercised end-to-end. Remaining on a real Wayland
+session (Ubuntu 26.04 GNOME on h, touch on g):
+
+- Cold/warm first-present timing on the real display host and re-baseline M1
+  budgets (g cold is now within budget after M1-T7; watch display_connect
+  variance; warm M3-T4 and real-display restore/reattach still to measure).
+- Mixed-DPI: eDP-1 scale 2 + HDMI scale 1, moving across outputs
+  (`wl_surface.enter/leave`, `wl_output.scale`), reshape/redraw at the new
+  scale; headless verified only single output scale 2.
+- Frameless window interactions with real pointer serials: top-bar drag/move,
+  edge resize, max/min/close, compositor configure/close events.
+- Real keyboard seat: after M1-T7 lazy binding, verify interactive mode binds
+  keyboard/pointer/touch/data-device after first paint and receives the keymap;
+  keymap/modifiers/dead-key compose/client-side repeat feeding the core
+  (typing/space, Enter/Tab, Backspace/Delete, arrows/Home/End, C-s search,
+  C-x C-f prompt + typing/Enter, C-x C-s save with echo, undo/redo,
+  C-x C-c/Ctrl+q quit); verify prompt/echo/cursor/scroll visually.
+- Pointer in the buffer pane (click `set-point`) and wheel/PageUp/PageDown
+  scroll; touch down/up/motion/cancel on g.
+- Clipboard/PRIMARY: incoming selection offers and outgoing transfer to another
+  client; focus loss clearing PRIMARY; drag/drop offer handling is minimal/log
+  only.
+- Large-buffer shaping performance/caching; current slice renders per-line
+  HarfBuzz shaping each frame and clips at the pane edge (wide-character display
+  cells and horizontal scrolling are implemented below).
+- M3-T3 client mode real-seat input: headless Weston still advertises no
+  `wl_seat`, so real keyboard/pointer delivery through the host client event
+  path is not driven end-to-end here; `--send-key`/`--send-text`/`--send-point`/
+  `--send-quit` and layout resize exercise the same service event helpers
+  headlessly. Real-seat typing/pointer/resize/frameless close on g/h remains
+  to verify with a live display; detach/reattach durability is headless-tested.
+- M3-T3 warm standby/template is not implemented (M3-T4); M3-T5 session
+  restore/reattach is implemented in the Go service and headless-tested (host
+  renders restored/pending/attached/error views). Host attach still reconnects
+  to a running service socket rather than spawning a cold logic process from
+  the window; real opencode container validation and container lifetime remain
+  deployment/M4-T1 work.
+
+M6 host addition: focused Dir `F` filter prompt + `s n`/`s s`/`s t` sort chords (M7-T5 moved the native-only filter from `f` to `F` and replaced the `s` cycle with Electron chords; M7-T10 wires `s t` to service time sort and repeated-press direction toggles); listing `sort`/`filter` parsed/rendered/logged and `host_status` text.
+
+M6-T2 host: `C-x n` opens code-new prompt; script `code-new [title...]`; sends `code-session` create with default `agent:"build"` and no model fields until a selection is chosen. M8-T23 host agent/model selection remembers the last successful agent/model/provider/variant selection as defaults for new sessions (while an untouched host still sends exactly `agent:"build"`), and never switches unrelated sessions or subagent lanes.
+
+Todo 048 host Code-new mount checklist: when the service advertises `code-containers` and `code-mounts` reports `create_mode:"container"`/`container:true`, `C-x n`/`new code session`/script `code-mounts open [title]` fetches read-only `code-mounts` and renders a bounded compact checklist overlay over the active pane with clean label `New Code session` and status suffix `[mounts selected/count focus=title|mounts]`. Each row shows `[x]`/`[ ]`, a bounded `~/...`/candidate label, and `[ro]` for read-only mounts; lists cap at 16 rows with scroll/truncated marker. Default focus is the title input (so existing `code-new` title typing/Enter still works); `Tab` switches focus between title and mount list; in list focus `Up`/`Down`/`j`/`k`, `Home`/`End`, `PageUp`/`PageDown`/`Space`/pointer row click navigate/toggle, `Enter` confirms, and `Escape`/`C-g` cancels. Confirm sends `code-session` create with `work:"."`, explicit selected `mounts:[paths]` (including `[]` for an empty/all-off selection; defaults come from server `defaults`/`value != 0` excluding workspace), title, and normal agent/model defaults; clicking a mount row toggles it. A `code-mounts` failure emits a sanitized structured Yell (`code_mounts action=open_fail ... no_mutation=1`) and leaves no prompt/request/state mutation; static adapters or services without `code-containers` keep the plain `code-new` prompt and never fetch `code-mounts`. Logs are bounded/count-only (`info code_mounts ...`, `info service_code_mounts ...`, `info code_mounts_render ...`) and never include candidate paths/labels, tokens, or secrets. Headless coverage: `tests/129-code-mounts.sh` (checklist navigation/toggle/confirm/cancel, value 0/1 defaults, ro marker, explicit mounts in ensure requests, empty candidates, failure Yell/no-mutation, static fallback, script hooks, light/dark/scale PPM, partial redraw, non-leak).
+M8-T23 host: focused Code `b`/`p` keys and commands `set agent build`, `set agent planner`, `toggle code agent`, chooser `set agent`, and `set code model` (provider -> model -> variant); script `code-config list [agents|models|all]`, `status`, `agent <id>`, `model <provider> <id> [variant] [session <id>|view <id>]` targeting the focused/explicit Code session; bounded agent/model picker overlay with Up/Down/j/k/C-n/C-p/n/p/Page/Home/End, Enter select, Escape/`C-g` cancel, current/selected markers and PPM evidence; additive `host_code_config`/`code_picker`/`service_code_config` logs and Code status `agent=... model=provider/model variant=...` plus conditional `service_external`/`service_session`/`service_switcher_item` fields. Errors (`agent_not_found`, `model_not_found`, `variant_unsupported`, `model_unavailable`, `subagent_lane`, no-session/no-adapter) are structured with no mutation; token/path non-leak covered by `tests/103-code-config.sh` and live key-path coverage in `test-keys.sh`.
+M6-T14 host: focused Code `q` question-answer prompt (single-field plain text/`key=value`, multi-field `key=value;...`, `multiple` comma-list, option token resolves value then label, custom pass-through; malformed leaves prompt open), Escape/`C-g` prompt-cancel plus explicit cancel, script `code-question-answer <session> <form_id> key=value ...` and `code-question-cancel <session> [form_id]`, shared editor-backed prompt editing (todo 087), M6Q headless Weston section.
+M6-T15 host: focused Code `[`/`]` row move, `Space` row select, `Enter` activate selected row action (diff exact-line open, permission/question focus fallback), script `code-row move <delta>|move index <n>`, `select <index>|<row_id>`, `activate [<index>|<row_id>]`; selected-row `service_row` logs + M6R headless Weston section/PPM/token checks. Additive Code pointer rows/action chips: `code_pointer action=select|activate|noop source=pointer view=... pane=... row=... row_id="..." click=... action_index=... op="..." reason=... no_mutation=...`; inline selected-row action chips hit-tested with render width, row selection by `row_id`/index, double-click single activation, `code-row activate action_index` for non-primary open-file/focus actions, permission/question chips routed through existing `code-permission`/`code-question` paths, and `tests/112-code-click-rows.sh` headless Weston coverage.
+M6-T20 host: `C-x j`/`k` cycle Code sessions, `C-x l` session picker overlay (1-based index/exact id/title input, concise `Sessions` header and title/id/agent rows with selection fill and `[active]`, Enter/Escape/`C-g`, cursor editing); script `session next|prev|select <idx|id|title>|picker`; additive `service_switcher`/`switch` logs and M6-T20 headless Weston section/PPM/token checks.
+M6-T21 host: `C-x a` attention overlay/list prompt (0-based index or id/row_id/kind input, concise `Attention` header and kind/title/message/id rows with selection fill, Enter one-shot `attention focus`, Escape/`C-g` cancel, empty/no-match/stale no-op); script `attention-overlay open|list|select|submit|cancel`; additive `service_attention_entry`/overlay focus logs + M6-T21 headless Weston section/PPM/token checks.
+M7-T5 host: Dir/View keymap aligned with Electron Bred (`js/dir.mjs`, `js/dir-ops.mjs`, `js/view-mode.mjs`) and global `C-x C-j` Parent alias while `C-x d`/`C-x C-d` open the open-dir prompt (`open dir` remains an unbound direct workspace-root command); see the Focused Dir list above. Implementation reuses service dir ops: `m`/`u` read listing marks before issuing the toggle-style `dir mark` for the current row, `t` toggles each visible row via `dir mark` (preserving marks outside the current filter/listing), `U` sends `dir clear-marks`, `s n`/`s s`/`s t` send `dir sort` (M7-T10 adds time and repeated-press `toggle:true`), `e`/Enter send `dir open`, `o` sends `dir open` with `open_in:"split"` (or `open-dir` split for a selected dir), and rename/copy/delete/create/mkdir/filter prompts send child-relative paths (service joins them onto the current listing path). Service gaps left unbound/local no-op and documented: single-action unmark/toggle-all/invert marks (host composes current mark/clear-marks), bury/close Dir, and shell/browser/equal/show-in-folder. `m`/`u` operate on the current row without Electron's post-mark cursor advance. Headless Weston M7-T5 section covers every implemented key/chord, prompt ops, marks m/u/U/t, old invented-key no-collision, Space/Backspace scroll, C-x C-j editable-parent reveal + Code/Dir root, C-x d open-dir prompt/cancel with no direct request, PPM/token checks.
+
+Host Dir service operations (hidden/backups/chmod/link/touch): `service_listing` parses and logs additive `show_hidden`/`show_backups` listing flags plus hidden/backup entry counts before `sort=`/`filter=` (preserving existing log suffixes), visible dir status shows only the concise title and active filter text (full flags remain in logs), and responses parse/log `service_dir_response` (id/ok/action/path/target/mode/link_target/show_hidden/show_backups) alongside `host_dir_op` and `host_prompt_result`. `s h`/`s b` keys, `show hidden`/`show backups` commands, and `dir show-hidden [bool]`/`dir show-backups [bool]` scripts send service `dir` visibility actions; hidden/backups are absent by default and shown/toggled after the request. `M`/`chmod` opens a `dir-chmod` prompt prefilled from the host file mode only when `--work` was explicitly passed (selected entry; marked entries prompt `target=marks` and apply sequentially). The host validates 1-4 octal digits or permissive symbolic mode syntax locally, keeps invalid input open with `invalid_mode`, redacts raw prompt mode text in `host_prompt`/`host_status` log mode and script `text` steps, sends `dir chmod` with path/selected and `base_seq`, logs validated/derived mode/target, and reopens the prompt with the original text on service `invalid_request`. `l`/`link` opens a `dir-link` prompt for a destination relative to the selected target, rejects empty destinations safely and visibly (prompt cancels, no request), refuses while marks exist (`clear_marks_first`), sends `dir link`, logs target/link_target plus service errors (e.g. `already_exists`) without changing state, and selects/opens the new symlink on success. `T`/`touch` sends `dir touch` for the selected entry or each marked entry (real atime/mtime update, content preserved); `create file` retains the old file-create prompt. Script hooks and the headless Weston Dir service ops section cover chords/commands/script, default-absent then shown hidden/backups, mode prefill/edit/cancel/local validation/octal+symbolic/fs changes/service errors, link create/listing/open/existing/marks errors, touch selected/marked mtime, create-file command, PPM/status/token and raw-mode non-leak.
+
+## Host file prompt completion, suggestions and recents
+
+`open-file` (`C-x C-f`, `open file`) and `open-dir` (`C-x d`, `C-x C-d`,
+`open directory`) prompts
+render a candidate overlay in the content area and keep the existing
+status/prompt/cursor/cancel behaviour. Candidate and open-recent rows show
+plain paths with selection fill (no leading ordinal or raw telemetry), and the
+header shows only the clean prompt label and typed needle (`Open file:
+<needle>`, `Open recent: ...`, `Open directory: ...`; log-safe
+`host_status` keeps the diagnostic `Host prompt [kind]: ...` form). The
+prompt's current path segment is
+completed against the workspace root (`--work` in service mode, otherwise host
+cwd), mirroring Electron Bred's `js/prompt-file.mjs`: Tab completes a single
+match (directories with trailing `/`), extends the shared prefix across all
+matches for multiple candidates, then cycles via Tab/Down/`C-n`/Up/`C-p`; when
+the typed segment is already the whole match (or a same-length case variant),
+Tab leaves the text alone. Enter matches Trich's selected/first
+`.trich-open-under-f` row semantics: it uses the cycled suggestion when a cycle
+is active, otherwise the first matching listing row, so a partial match opens
+the existing entry instead of creating a duplicate. An `open-file` directory
+row descends in place (keeps the typed prefix, appends the directory name and
+`/`, logs `host_prompt_completion action=descend` and refreshes with suggest
+`event=descend`) rather than submitting; an `open-dir` match opens the matched
+directory. Existing file matches (including exact names and case-insensitive
+partial matches, which open the listing's real-case path) submit normalized
+normalized path attempts without `create:true`. Only a typed path with no
+listing match falls back to normalization; if it is still missing, `open-file`
+sends `create:true` once (a stat-existing fallback target still omits create),
+including absolute/`..`/symlink/outside-workspace attempts; local normalization
+only rejects control bytes, drive-like (`X:`), `file:`/alien `scheme:` paths and
+`~user` as invalid/escape, and non-directory open-dir targets are sent to the
+service so the OS/service error surfaces visibly. Candidate filtering matches
+the typed segment case-insensitively, skips backup entries ending in `~`, and
+hides dotfiles only while the prompt is empty (a typed partial beginning with
+`.` or a completed path ending in `/` reveals them, like Trich). Listings are
+sorted and bounded (64 candidates, 256 scanned) and include symlink entries
+(including targets outside the workspace) and absolute/`..` directory
+listings. `~`, `~/...`, `:`, `home:`, `./...` and `sub/...` prefixes are
+preserved on completion (Trich's home schemes map to the workspace default base
+here) and normalized for submission; absolute paths and leading `..` are
+preserved and submitted as path attempts to the service. Editing/`C-u`
+clears the active completion cycle and refreshes the listing/recents cursor.
+`C-r` (also `A-n`/`A-p`) cycles recent successful opens in the prompt; each kind
+keeps a bounded 16-entry in-memory list updated on successful prompt/script/
+Code-row opens. `C-x d`/`C-x C-d` and `open recent` (recent picker overlay with
+Up/Down/`n`/`p`/`C-n`/`C-p`/Enter/Escape) are additive commands/keys. Headless tests cover
+single/multiple/dir completion, case-insensitive matching, backup/hidden
+visibility, `:`/`home:`/`~`/`./` path handling, hidden/invalid-syntax
+rejection, outside/absolute/symlink attempt suggestions, clearing/cycling,
+cancel/submit, recent updates/picker, PPM/log assertions and token non-leak,
+plus a focused Enter-selection section covering
+unique partial match opens, multiple-match selected/first behavior, directory
+descend, exact/case-insensitive existing opens, unmatched create-once and
+open-dir partial match.
+
+## M7-T14 — host command registry and A-x execute prompt
+
+The host has a table-driven command registry (`HostCommand` in
+`wayland-host.c`) that wraps the user-facing actions with canonical Electron
+Trich names (all lowercase words). The registry is extensible: later theme work
+(M7-T12) will append `light mode`/`dark mode` entries and handlers. Every
+command handler calls the same host code path as the corresponding key/script
+action: core commands call the slice core command/key path, service commands
+send the existing window/service requests. A command whose context does not
+match (for example a focused Dir/Code command while an editable buffer is
+focused, or a service-only command in core mode) is a structured no-op logged
+as `host_command ... ok=0 result=context_mismatch` with no service request,
+mutation, or seq bump.
+
+Commands:
+
+- Editable/Dir/global: `save`, `open file`, `parent`, `split` (horizontal pane
+  split, top/bottom, matching Electron), `split frame` / `frame split` (vertical
+  side-by-side frame split), `pane close`, `pane max`, `pane next` (unbound
+  A-x/script command; `C-o` is `pane next or split`), `add tab` (`C-t`; clones
+  the active area tab layout into a new tab and activates it), `next tab`,
+  `close buffer` (`C-x k`, focused
+  editable or Dir; removes the buffer and all its views, not just a tab), `close tab`
+  (unbound by default; closes only the active area tab), `previous tab` (`C-x C-p`),
+  `switch to buffer`
+  (`C-x b`), `switch to next buffer`, `switch to previous buffer`,
+  `switch to selected buffer`, `history back`, `history forward`,
+  `attention next`, `attention prev`,
+  `attention show`, `session next`, `session previous`, `session picker`,
+  `code` (focus an existing Code view directly or create with default
+  title/agent, no prompt) / `new code session` (global; `C-x n` keeps the
+  code-new title prompt), `code prompt`, `code steer`, `code interrupt`,
+  `open directory` (`C-x d`/`C-x C-d`, opens the open-dir path prompt),
+  `vc diff` (`C-x v =`), `vc status` (`C-x v v`), `vc log` (`C-x v l`),
+  `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`), `vc prev hunk`
+  (`C-x v p`), `vc open` (`C-x v o`), `vc close` (`C-x v q`; on focused Code
+  the exact `C-x v` code-steer binding is preserved; non-Code surfaces use
+  `C-x v` as a pending VC prefix),
+  `open dir` (unbound direct workspace-root Dir; kept separate from Electron
+  `open directory`), `open line` (`C-x o`, editable), `goto trich` (`A-g e`),
+  `goto definition` (`A-g d`), `find references` (unbound by default;
+  command/script/A-x/profile), `workspace symbols` (unbound by default;
+  command/script/A-x/profile), `goto home`
+  (`A-g h`), `goto line` (`A-g l`), `zoom in`, `zoom out`, `query replace`,
+  `search forward`, `search backward`, `undo`, `redo`, `recenter` (`C-l`),
+  `shrug`, `say`, `yell`, `messages` (`C-h s`), `about` (`C-h a`, alias
+  `C-h C-a`), `describe buffer` (`C-h b`), `describe command` (`C-h c`),
+  `restart`, `quit`, `save and exit`, `save and relaunch`.
+  `restart` is available in both service and core contexts, passes the safe
+  guard when busy/dirty, and exits the host with code 7 (logging
+  `info host_restart source=... ok=1`) for the launcher restart loop; `quit`
+  uses the same guard. `save and exit`/`save and relaunch` run `save-all`
+  directly without a prompt and exit 0/7 respectively only when all saves
+  succeed.
+- Focused Dir: `dir refresh`, `dir up`, `dir enter`, `dir next`,
+  `dir previous`, `dir filter`, `dir mark`, `dir unmark`, `dir clear marks`,
+  `dir toggle marks`, `dir rename`, `dir mkdir`, `dir copy`, `dir delete`,
+  `dir edit`, `dir open other pane`, `dir scroll down`,
+  `dir scroll up`, `dir sort name`, `dir sort size`, `dir sort time`,
+  `show hidden`, `show backups`, `chmod`, `link`, `touch`, `create file`.
+- Focused Code: `code row next`, `code row previous`, `code row select`,
+  `code row activate`, `code scroll down`, `code scroll up`, `permission once`,
+  `permission always`, `permission reject`, `answer question`, `set agent`,
+  `set agent build` (`b`), `set agent planner` (`p`), `toggle code agent`,
+  `set code model` (provider/model/variant chooser).
+- Focused processes/top: `top filter`, `top clear filter`, `top next`,
+  `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`),
+  `top sort mem` (`s m`), and `top sort comm|context|kind|pid|profile|ref`.
+
+Host keys `C-x 0`/`C-x 1`/`C-x 2`/`C-x 3` now match these command actions
+(M7-T10): `C-x 2` sends horizontal `split` (stacked panes top/bottom), `C-x 3`
+sends vertical `frame split` (side-by-side frames), and `C-x 0`/`C-x 1` send
+`pane close`/`pane max`. Query replace uses the Go service editor core
+(`query-replace`); the C slice core baseline has no query-replace, so core mode
+reports it as a structured unsupported no-op. Search backward is likewise
+unsupported in the C slice core baseline.
+
+`A-x` (and `M-x` as an alias token) opens the execute overlay when no host
+prompt is active. `format_alt_token` emits `A-<letter>` for real Alt+letter
+(so real Alt+x opens the overlay) and `A-/` for real Alt+/ (completion),
+while preserving `A-<`/`A->`, `A-%` (query replace) and `M-/` (redo). Script
+`--send-key` / `key` accepts `A-x`, `M-x`, `A-%`, `M-%`, `A-/` and `M-/`;
+`M-/` remains the redo alias in core/scripts, while live Alt+/ tokenizes
+`A-/` and runs `complete`.
+
+Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
+
+- Typing filters all commands incrementally: needle words (lowercase, split on
+  spaces) must prefix command words in order, each against the next matching
+  word after the previous hit (`a b` matches `... a ... b ...`; `pane` also
+  matches `dir open other pane` at rank 1). Empty needle lists all commands.
+- Order: rank 0 (every needle word prefixes the command word at the same
+  leading position) before rank 1, alphabetical inside each rank, and recent
+  command history promotes only within the command's own rank group (newest
+  first; consecutive duplicates are collapsed). History is per host window,
+  newest-first, capped at 64, and is never service context state.
+- Selection: Up/Down and `C-n`/`C-p` move the highlighted row clamped within
+  the current results (no wrap past first/last); printable text, shared prompt
+  cursor editing (Left/Right/Home/End/Backspace/Delete/`C-u`/`C-w`) and
+  `Space` edit the needle and reset selection to the first result. Enter runs
+  the selected command; Escape or `C-g` cancels without any request/mutation.
+- Rendering: the execute UI is pane-local like Electron Bred's execute buffer
+  (M7-T14 follow-up): it draws and clips strictly inside the active service
+  pane's content rectangle (inside the pane rect, below the area tab bar when
+  visible, inside the left divider/focus border, never over the task/status
+  chrome, other split panes or the pane focus border), and sizes its
+  header/list/selection scrolling to that
+  pane's rows and columns. With no service pane (core mode / legacy local) it
+  uses the window content area. The pane-local area mimics Electron Bred's
+  execute buffer: the needle line (typed needle words overlaid on the first
+  result, or the plain needle when nothing matches) followed by the filtered
+  command names in list order, with the current row marked by selection fill
+  only (no ordinal, key bracket, or description clutter) in both service and
+  core modes; the status line shows a concise `Execute: <needle>` (or
+  `Execute` when empty). Up/Down and `C-n`/`C-p` keep the selection
+  clamped to the filtered results and visible within the pane's result rows;
+  wheel/touchpad scrolling moves the selection within that pane instead of
+  scrolling the underlying pane. Result rows are clickable/hit-tested only
+  inside the active pane: a click selects and runs that row (logging
+  `source=pointer`), the pointer cursor becomes the hand cursor only over a
+  result row in that pane, header/blank clicks are consumed, and clicks outside
+  the content rectangle fall through to normal pane focus/tab handling.
+  Switching focus to another pane while the execute prompt is active moves the
+  overlay to that pane's content rectangle and immediately re-filters against
+  the newly focused surface/mode. Additive logs: `host_prompt`/`host_prompt_cursor`
+  as before plus `execute_overlay active=... kind=execute needle="..."
+  count=N selection=i command="..." results="name|..." pane=<id|-> x=... y=...
+  w=... h=... event=open|edit|select|submit|cancel mode=...`, where
+  `x`/`y`/`w`/`h` are the device-pixel clipped overlay rectangle; every execution
+  logs `host_command kind=execute command="..." source=prompt|pointer|direct
+  context=service|core ok=0|1 result=... response_ok=... seq=... reason=...` and
+  `host_prompt_result kind=execute action=submit|run|cancel command="..." ok=...
+  source=prompt|pointer|direct context=... result=...` (escaped, secret-safe).
+
+Script commands (service client mode; existing script commands unchanged):
+
+- `command list` — logs deterministic alphabetically sorted
+  `host_command_list index=N name="..." key="..." contexts=service|core|service,core
+  description="..."` plus summary count.
+- `command run <name>` — direct execute of a canonical command name; logs
+  `source=direct action=run`; unknown names fail the script step.
+- `command open [needle]` — opens the execute overlay, prefilled with the
+  optional needle.
+- `command select <index|name>` — selects a 0-based index (clamped) or exact
+  canonical name within the current filtered results.
+- `command next` / `command prev` — move overlay selection clamped.
+- `command submit` — run the selected command (same as Enter).
+- `command cancel` — close the execute overlay without running anything.
+
+M7-T12 registers the theme commands `light mode` and `dark mode` (exact
+Electron Bred names from `js/welcome.mjs`) plus `toggle theme`; see the M7-T12
+section below. The execute overlay is window UI only; it adds no service
+context state and does not alter canonical v0 contracts.
+
+## M7-T10 — pane/frame terms, pane keys, and Dir sort time/toggle
+
+Terminology (matching Electron Bred, with the wire schema unchanged):
+
+- **Frame** — a vertical split / side-by-side column (vertical divider). Native
+  host `C-x 3` and commands `split frame`/`frame split` create this as the
+  native extension corresponding to Electron Bred frames; service layout
+  schema uses `kind:"split"` with `orientation:"vertical"` and `kind:"pane"`
+  leaves, unchanged from M3-T6.
+- **Pane** — a horizontal split / stacked row (horizontal divider). Native host
+  `C-x 2` and command `split` create this, matching Electron `C-x 2`/`split`;
+  wire layout `orientation:"horizontal"`.
+
+Host keys and script/command actions:
+
+- `C-x 0` sends service `pane` `action:"close"` for the active pane (layout
+  collapse and deterministic neighbor focus are service-owned, M7-T9); `C-x 1`
+  sends `pane` `action:"max"` (all other panes close, one pane remains).
+- `C-x 2` sends `pane split orientation:"horizontal"` (panes stacked top/bottom);
+  `C-x 3` sends `pane split orientation:"vertical"` (frames side-by-side).
+- Script `pane split <orientation> [view]` keeps explicit orientation and its
+  existing default (`vertical` when omitted) for M3-T6 compatibility; script
+  `pane close [pane]` and `pane max [pane]` pass through to the service (no
+  pane argument targets the active pane), `pane focus <pane>` is unchanged,
+  and `pane resize <split> <ratio>` / `pane resize-pane <pane> <ratio>` send
+  validated split resize requests. Pointer drags on rendered split dividers
+  use the same `pane action:"resize"` path (ratio requests with split paths
+  `root`/`root.0`/... from the deterministic edit-role service op).
+- Command registry actions remain consistent with Electron terms: `split` =
+  horizontal top/bottom pane, `split frame`/`frame split` = vertical
+  side-by-side frame, `pane close`/`pane max` = service close/max, with key
+  labels `C-x 2`/`C-x 3`/`C-x 0`/`C-x 1`.
+- Focused Dir `s t` sends `dir` `action:"sort"`, `value:"time"` with
+  `toggle:true` (M7-T6 service time sort); repeated `s n`/`s s`/`s t` send
+  `toggle:true` when the same field is pressed again, flipping asc/desc like
+  Electron `sortBy` (switching fields sends the bare value so the service
+  default/canonicalization applies). The focused Dir view id is preserved on
+  every sort request. `s b`/`s h` send `dir` `show-backups`/`show-hidden` and
+  share the same pending `s` prefix.
+
+Headless Weston M7-T10 section covers `C-x 0` close collapse/focus, `C-x 1` max
+leaving one pane, last-pane close rejection (`last_pane`, no mutation/seq bump),
+`C-x 2` top/bottom pane rects, `C-x 3` left/right frame rects, script
+`pane split` explicit orientation plus `pane close [pane]`/`pane max`, command
+registry split/frame split/pane close/pane max, focused Dir `s n`/`s s`/`s t`
+sort requests with `toggle:true` and repeated direction toggles (listing sort
+`time-desc`/`time-asc`, `name-desc`, `size-asc`), PPM change/ink checks, and
+capability-token non-leak.
+
+## M7-T12 — host light/dark theme
+
+The renderer draws through a `HostPalette` table (`host_palettes[2]` in
+`wayland-host.c`) instead of hardcoded RGB values. Dark preserves the pre-theme
+renderer bytes exactly (default `--theme dark`, so existing PPM/ink tests and
+screenshots are byte/pixel-identical); light is derived from Electron Bred's
+Solarized light theme (`js/theme-solarized-light.mjs`,
+`js/theme-solarized.js`, `css/bred.css`). A theme is per host window/session
+only: no persistence, no service context/`apply` request, no seq bump, and no
+change to canonical v0 `.state`/`.frame`/`.trace` or Dir/Code metadata.
+
+| Palette field | Dark (preserves old renderer) | Light (Solarized light) |
+| --- | --- | --- |
+| `background` | `#1e1e1e` (30,30,30) | `#fdf6e3` base3 |
+| `top_bar_bg` | `#282828` | `#eee8d5` base2 |
+| `top_bar_border` | `#3a3a3a` | `#93a1a1` base1 |
+| `top_bar_close` | `#e07060` | `#dc322f` red |
+| `top_bar_control` | `#c0c0c0` | `#586e75` base01 |
+| `status_bg` | `#282828` | `#eee8d5` base2 |
+| `status_border` | `#3a3a3a` | `#93a1a1` base1 |
+| `prompt_bg` | `#282828` | `#e8ead8` cyanVeryLight |
+| `prompt_border` | `#3a3a3a` | `#268bd2` blue |
+| `pane_divider` | `#443a3a` | `#93a1a1` base1 |
+| `tab_bg` | `#2c2828` | `#eee8d5` base2 |
+| `tab_bg_focused` | `#423836` | `#cbe1df` blueLight |
+| `pane_focus_border` | `#c09070` | `#268bd2` blue |
+| `text_primary` (buffer/panes) | `#e6e6e6` | `#586e75` base01 |
+| `text_dim` (title/status) | `#d8d8d8` | `#657b83` base00 |
+| `text_emph` (focused tab/overlay) | `#f0f0f0` | `#002b36` base03 |
+| `tab_text` (unfocused) | `#c0c0c0` | `#657b83` base00 |
+| `cursor` | `#e6b060` | `#268bd2` blue |
+| `dir_selected_bg` | `#384656` | `#cbe1df` blueLight |
+| `code_selected_bg` | `#58452c` | `#cbe1df` blueLight |
+| `diff_add_bg` | `#1e1e1e` (same as bg; no visible change) | `#cedbcb` cyanLight |
+| `diff_del_bg` | `#1e1e1e` (same as bg; no visible change) | `#f3bbad` redLight |
+| `diff_replace_bg` | `#1e1e1e` (same as bg; no visible change) | `#efe0b6` yellow 20% on base3 |
+| `overlay_bg` | `#322622` | `#eee8d5` base2 |
+| `overlay_border` | `#806050` | `#268bd2` blue |
+| `overlay_selected_bg` | `#58452c` | `#cbe1df` blueLight |
+
+Dark diff backgrounds equal the dark background so existing render output stays
+byte-identical; light draws diff add/delete/replace row fills (Code fixture rows
+`diff-add`/`diff-del`; `diff-replace` is in the palette for future patch kinds).
+Focused Dir rows, Code selected rows, host prompts (status fill + top border),
+execute/session-picker/attention overlays, the area tab bar, pane focus borders,
+dividers, split panes, zoom and cursor all use the active palette.
+
+Input/flags/commands/script/logs:
+
+- `--theme dark|light` flag (default `dark`, invalid values rejected).
+- Commands in the M7-T14 registry (available in service **and** core modes,
+  runnable via `A-x light mode` / `A-x dark mode` / `A-x toggle theme`, script
+  `command run ...`, or direct execution): `light mode`, `dark mode`,
+  `toggle theme`. Command-only; no direct key alias is bound.
+- Script command (service client mode): `theme dark|light|toggle`.
+- Additive logs: `info host_theme theme=dark|light source=flag|command|script`
+  (a `key` source is reserved if a key alias is ever added) on initialization
+  and every effective change; the existing `host_status` line keeps its
+  quoted `text="..."` unchanged and appends `theme=<name>` (so existing status
+  regexes keep matching). Standard `host_command`/`host_prompt_result` logs
+  cover the theme commands.
+- `A-x light mode` / `A-x dark mode` redraw immediately, reuse the existing
+  shm buffers, and leave service state/seq and canonical v0 output untouched.
+
+M7-T14's split-pane headless checks extend the execute overlay coverage:
+`open-dir .` + `pane split vertical parser.go` produces a Dir left pane and an
+editable right pane; `A-x` in the right pane renders only in that pane's content
+rectangle (left pane/area-tab chrome unchanged in PPM, focus border preserved,
+overlay fill/border/size logged), focusing the left pane relocates the overlay
+and changes the filtered mode/results, wheel/selection stays within the pane
+rows, and a pointer click on a result row runs it with `source=pointer` while
+clicks/pointers outside the pane do not hit the overlay.
+
+Headless Weston M7-T12 section covers default-dark background/top-bar/status
+PPM probes, `--theme light` core and service PPM probes (light background/fill
+and readable base01/base00 ink, no dark bar/background leftovers), `A-x light
+mode`/`dark mode` in core and service (byte-equal revert to dark), command
+list/filter/select/submit for `light mode`/`dark mode`/`toggle theme`, script
+`theme dark|toggle|light`, PPM toggle/revert equality checks, additive
+`host_theme`/`host_command`/`host_status theme=` checks, light focused Dir
+selected row, Code `diff-add`/`diff-del` and selected row, host prompt status
+fill/border, execute overlay fill/border/selection, split panes/divider/focus
+border/tab fill, zoom in/out, per-session (new host defaults dark after a light
+script), light scenario canonical v0 contracts unchanged, and token non-leak.
+
+## M7-T13 — token-span renderer + bounded lexical fallback
+
+**Honest baseline, not tree-sitter.** This section is a bounded lexical
+fallback and an engine-independent token-span renderer: a deterministic
+table/spec scanner in `wayland-host.c` (no new dependencies), not a parser and
+not an AST/grammar highlighter. Tree-sitter integration is M7-T18 (blocked on
+the owner); M7-T21 continues the syntax pilot separately. The span model
+(`SyntaxSpan {start,end,class}` per source line) is engine-independent so a
+future tree-sitter engine can replace the fallback without changing the
+renderer, cache, palette, `--no-syntax` or logs.
+
+### Renderer and exact-shape contract
+
+The renderer still shapes each **expanded** line once with the same HarfBuzz
+call/order as before (`hb_buffer_add_utf8` + `hb_shape` then FreeType glyph
+blending); token boundaries never split shaping. `expand_line_ex` performs the
+existing tab/CR/C0/DEL expansion byte-for-byte and records `expanded byte ->
+source byte`; each glyph's HarfBuzz cluster byte is mapped through that table
+(clamped) to the source token span, and the glyph is blended with that class's
+RGB foreground. Cursor x/y, point columns, status/meta/title/overlay/prompt
+drawing, row selection/diff backgrounds, ink/buffer_ink stats and all
+non-buffer drawing are unchanged. Plain/unknown-language lines, `--no-syntax`
+and degraded lines use the original `expand_line` + `draw_text_run` path, so
+legacy dark/light PPMs and plain text pixels remain byte-identical (verified
+against pre-change PPMs). Theme switches recolor from cached spans without
+re-lexing (cache key excludes theme).
+
+### Token classes and palette mapping (Electron Solarized)
+
+Palette fields live in `HostPalette.syntax[SYN_CLASS_COUNT]`. Token colors are
+the Electron Solarized shared accent values used by
+`js/theme-solarized.js`/`js/theme-solarized-{dark,light}.mjs` and
+`js/wode-theme.mjs`; both host dark/light palettes use the same accent values
+(plain/operator/context and preprocessor use the active theme's text/base
+tones). Plain text keeps the M7-T12 `text_primary` color. Operator/punctuation
+uses `text_primary` because Electron maps `operators`/`delimiter` to
+`meanings.text`. Preprocessor/meta uses base0 (dark) / base00 (light) because
+Electron's `meta` rule is a background fill that foreground-only spans do not
+reproduce. Constants/booleans/null use `syntax4` yellow (Electron maps bool/null
+to `variable.name` violet like numbers; yellow keeps the class distinguishable
+from numbers). Diff colors explicitly choose classic unified-diff semantics
+from Solarized accents (green add, red del, yellow header, blue hunk,
+text_primary context) rather than silently mixing with Electron's background-
+fill patch meta; M7-T12's separate row-background fills are unchanged.
+
+| Class | Dark RGB / hex | Light RGB / hex | Electron Solarized source |
+| --- | --- | --- | --- |
+| plain | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | M7-T12 `text_primary` |
+| comment/doc | `(211,54,130)` `#d33682` | same | `comment`/`comment.doc` = `nb2` magenta |
+| keyword | `(42,161,152)` `#2aa198` | same | `keyword` = `syntax1` cyan |
+| string | `(133,153,0)` `#859900` | same | `string` = `syntax0` green |
+| number | `(108,113,196)` `#6c71c4` | same | `number` = `syntax3` violet |
+| type/class | `(38,139,210)` `#268bd2` | same | `type.identifier` = `syntax2` blue |
+| function/variable/property | `(203,75,22)` `#cb4b16` | same | `function.name.def` = `syntax5` orange |
+| constant/boolean/null | `(181,137,0)` `#b58900` | same | `syntax4` yellow (see note) |
+| regexp | `(38,139,210)` `#268bd2` | same | `regexp` = `syntax2` blue |
+| preprocessor/meta | `(131,148,150)` `#839496` | `(101,123,131)` `#657b83` | base0 dark / base00 light |
+| operator/punctuation | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | `operators`/`delimiter` = `text` |
+| error | `(220,50,47)` `#dc322f` | same | `invalid` = `nb3` red |
+| diff-add | `(133,153,0)` `#859900` | same | classic diff green |
+| diff-del | `(220,50,47)` `#dc322f` | same | classic diff red |
+| diff-header | `(181,137,0)` `#b58900` | same | classic diff header yellow |
+| diff-hunk | `(38,139,210)` `#268bd2` | same | classic diff hunk blue |
+| diff-context | `(230,230,230)` `#e6e6e6` | `(88,110,117)` `#586e75` | M7-T12 `text_primary` |
+
+### Language detection and lexer scope
+
+Detection is filename/title based (case-insensitive), with basename and
+`.cmake.in` suffix rules before extension fallback: Go (`.go`); C/C++
+(`.c .h .cc .cpp .cxx .hh .hpp .hxx .inl .m .mm`); JavaScript/TypeScript
+(`.js .mjs .cjs .jsx .ts .tsx .mts .cts` -> `js`); Python (`.py .pyw .pyi`);
+JSON (`.json .jsonc .json5`); SQL (`.sql`); HTML (`.html .htm .xhtml`);
+CSS (`.css`); XML
+(`.xml .xsl .xslt .xsd .svg .rss .atom .plist .csproj .vcxproj .props
+.targets`); Make basenames `Makefile`/`GNUmakefile`/`makefile`/`BSDmakefile`
+(case-insensitive) and extensions `.mk .mak .make`; CMake basename
+`CMakeLists.txt` (case-insensitive) and extensions `.cmake`/`*.cmake.in`;
+shell (`.sh .bash .zsh .ksh .dash`, `bashrc`, `.bashrc`, `zshrc`, `.zshrc`,
+`.profile`); Markdown (`.md .markdown .mdown .mkd`); diff/patch (`.diff
+.patch`); unknown -> `plain`/unsupported. Code external-stream rows use their
+row `kind`/unified-diff markers (`diff-header`, `diff-hunk`, `diff-add`,
+`diff-del`/replace, `diff-context`) without changing Code row
+selection/actions/metadata.
+
+The scanner handles line comments (`//`, `--`, Python/shell/Make/CMake `#`,
+shell shebang as preproc), C-style and SQL `/* */` block comments carried
+across lines, single/double strings, Go raw backticks, JS template literals,
+Python triple-quoted strings including prefixes, shell single/double quotes
+carried across lines, JS regexp heuristics, C preprocessor lines (`#` after
+leading whitespace), Markdown headings/quotes/lists/inline code/fenced blocks
+carried across lines, and unified diff lines. New language fallbacks:
+SQL handles `--`/`/* */` comments, doubled-quote single/double strings, and
+case-insensitive keyword/type/constant tables; Make handles `#` comments,
+quotes, `$(...)`/`${...}`/`$@` variable references, directives
+(`define`/`include`/`ifeq`/`ifdef`/`else`/`endif`/`export`/`override`/...),
+and `.PHONY`/special-target constants; CMake handles `#` comments,
+single/double strings (double-quoted carry across lines), command keywords
+(`if`/`elseif`/`else`/`endif`/`foreach`/`endwhile`/`function`/`macro`/`set`/
+`include`/`find_package`/`add_executable`/`add_library`/
+`target_link_libraries`/`project`/`option`/`message`/...), and
+`true`/`false`/`on`/`off` constants; CSS handles `/* */` block comments (and
+`//` extras), strings, numbers with units, hex colors, functional/color calls,
+property names and custom properties, selectors, at-rules and `!important`;
+brace depth carries across lines, and CSS has no line-comment token (`Comment
+Token: Line` empty, block `/* ... */`) while brace smart indent and
+comment-region no-op semantics stay unchanged; HTML/XML markup has a basic
+fallback for
+`<!-- -->` and CDATA carried across lines, tags as `type`, attributes as
+`function`/variable class, attribute strings, doctype/entities as constants,
+and processing instructions as preproc. It classifies keywords/types/builtins/
+constants, numbers, identifiers (declaration/call/property/type heuristics),
+operators/punctuation and error-free plain text. It is a lexical fallback: no
+grammar/AST validation, no nested comments, no shell heredoc tracking, no
+JSX/TS type grammar, no CMake bracket arguments/generator expressions, no
+HTML embedded CSS/JS injection or multi-line tag state, and heuristic
+function/type/property/regexp classification; broken/unterminated input is
+bounded and degrades safely. Production service mode uses the tree-sitter
+spans whenever the bridge is ready.
+
+### Cache, dirty invalidation, caps and degrade states
+
+Per-host-window cache (no cross-instance/context state): 128 line/span entries
+keyed by document id + language + line number + content hash/length +
+predecessor lexer state (+ Code row kind), storing spans and end state;
+128 checkpoints every 128 lines hold carried state. Each render scans only the
+visible-window lines. If a cached line's content hash changes, entries for that
+line and later lines of the same document/language are invalidated from the
+dirty line and re-lexed; if a predecessor state changes, affected lines miss
+and re-lex. If only a window is available with no cached predecessor/checkpoint
+the scanner safely seeds/restarts at normal state. Theme switches hit the cache
+(`cache=hit`, `scanned=0`) and recolor without re-lexing.
+
+Hard caps per line/window: source line bytes 4096, display columns 1024, spans
+per line 128, scan bytes 65536 and scan time 4 ms per render pass (scan-time
+only, not glyph raster time). Deterministic degrade-to-plain states:
+`disabled` (`--no-syntax`), `unsupported` (plain/unknown), `budget` (line
+bytes/display cols/scan bytes/time), `overflow` (span cap), `invalid` (NUL/C0
+controls other than tab/CR, DEL, invalid UTF-8). Degraded lines omit spans and
+use the original plain renderer; unterminated comments/strings and broken
+syntax remain bounded via carried state and do not crash/hang/OOM.
+
+Flags/commands/logs:
+
+- `--no-syntax` disables coloring (state `disabled`, spans 0, plain pixels).
+- M7-T14 registry command `syntax status` (core and service contexts; also
+  script `command run syntax status`) logs current enable/flag/language/state/
+  cache/span/line/scan/hit/miss/dirty totals and returns `ok` without touching
+  service state or seq.
+- Additive rate-limited/deduped log on state/theme/cache change:
+  `info host_syntax lang=<lang> cache=<hit|miss|partial|none> spans=<n>
+  ms=<scan-ms> state=<ok|disabled|unsupported|budget|overflow|invalid>
+  lines=<n> scanned=<n> hits=<n> misses=<n> dirty=<n> theme=<dark|light>`.
+  `syntax status` logs `info host_syntax_status enabled=... flag=...
+  lang=... state=... cache=... spans=... lines=... scanned=... hits=...
+  misses=... dirty=... scans=... dirty_total=... theme=...`.
+
+Headless Weston M7-T13 section covers core fixtures Go/JS/JSON/Python/C/diff
+(plus shell/Markdown detection) in dark and light with multiple distinct PPM
+token colors and distinct comment/string/keyword/number/type/function colors;
+multi-line comment/string state; service editable edit dirty invalidation,
+save byte-exactness, cursor col/line logs and theme-switch recolor cache hits
+(no re-lex, PPM light/dark toggle + revert equality); Code fixture diff row
+colors with selection/actions logs; `syntax status`; unterminated
+comment/string, broken JS, invalid UTF-8/C0, NUL, deterministic random bytes,
+100KB line, wide line and span-overflow degrade states; diff add/del/header/
+hunk/context colors; `--no-syntax` and unknown-text PPM byte equality; legacy
+plain pixels unchanged; capability token non-leak.
+
+## M7-T22 — opt-in windowed view consumption and legacy fallback
+
+`--windowed-view` makes the service-mode host consume the M7-T16 negotiated
+`view_schema:2` bounded windows, `view-only-events` and `view-range` instead
+of copying full lines/text. It is opt-in and requires `--socket`; invalid
+forms (`--windowed-view=value`, or a client option without `--socket`) are
+rejected during argument parsing. Without the flag the host keeps the legacy
+v1 attach/render path byte-for-byte (small windowed and legacy PPMs are
+identical; existing logs/scripts/canonical contracts are unchanged). The
+`trich` launcher forwards `--windowed-view` by default; `--legacy-view`
+(or `TRICH_LEGACY_VIEW=1`) is the direct-host-equivalent escape hatch.
+
+### Negotiation and deterministic fallback
+
+In `init_service_client()`, `--windowed-view` calls
+`service_client_attach_windowed()` with `view-window-v1` and
+`view-only-events` requested and `view_schema:2` offered in the hello.
+`service-client.c` parses the hello's `view_schema`, offered `capabilities`
+and `negotiated_capabilities` (cap-list safety bound 256 entries) and exposes
+them through `service_client_server_view_schema()`,
+`service_client_negotiated_schema()`, `service_client_has_negotiated()` and
+`service_client_has_offered()`.
+
+- On success the host logs
+  `info service_window mode=windowed schema=2 view_only=1`. Normal view updates
+  carry no state/frame payloads under view-only events (`service_event ...
+  state=0 frame=0`).
+- If hello succeeds but the service does not support schema 2 or either
+  capability is missing/not negotiated, `attach_windowed` returns the reason
+  (`view_schema_mismatch`, `missing_capability_view_window`,
+  `view_window_not_negotiated`, `missing_capability_view_only`,
+  `view_only_not_negotiated`). The host logs
+  `info service_window mode=legacy fallback=1 reason=<reason> schema=<n>` and
+  closes/recreates the connection with a plain legacy hello (no capabilities,
+  no schema offer), then attaches normally. Failed attaches (bad token, no
+  socket) remain hard errors; they are not treated as a fallback.
+- The capability token is sent only in hello and is never logged, including in
+  fallback/reason/summary logs and test token scans.
+
+### Windowed rendering, actions, caps and degradation
+
+- Window metadata (`start_line`, `line_count`, `content_revision`,
+  `dirty_from_line`, `truncated*`, `limits`, `lines`) is parsed per entry;
+  `service_entry_line_at(global_line)`, `service_entry_line_count()` and
+  `service_entry_content_revision()` map global lines to the bounded window.
+  Renderers draw only viewport rows from the window; a missing row inside the
+  document draws a deterministic dim `…` marker (past EOF stays blank so small
+  windowed PPM equals legacy). `dirty_from_line` is logged, not trusted as
+  edit-only: window/syntax keys include `content_revision`.
+- Caps: the current service advertises `limits=256/4096/262144/4`
+  (lines/line bytes/window bytes/overscan). The client independently clamps
+  windows and ranges to 512 lines, 16 KiB per line and 256 KiB total per
+  entry/range; a line over its cap is cut at a UTF-8 boundary (service-clipped
+  lines arrive ending in `…`; client safety clipping appends deterministic
+  `...`). NUL/C0 controls other than tab, DEL and invalid UTF-8 bytes are
+  sanitized to spaces/`?` for display only; editing/saving still round-trips
+  exact service bytes. The JSON parser bounds response lines at 64 MiB and
+  arrays at 1,048,576 items so legacy conflict responses with multi-MB
+  canonical state/frame still parse.
+- Cursor/selection reveal: after point- or selection-changing windowed
+  operations the host sends `view-scroll` with an absolute
+  `{"pane":...,"y":target}` when the focused editable point, selected Code row
+  or Dir selection is outside the pane viewport. Absolute `y` avoids a stale
+  relative scroll after switching to a shorter tab; deliberate wheel/scroll
+  keeps relative `dy` and does not snap back. Reveals log
+  `info service_reveal kind=cursor|dir|code pane=... view=...`.
+- Code/Dir offscreen paths use global metadata rather than the window subset:
+  Code selection/Enter/Space/activate use global `selection_row` /
+  `row_cursor_row` / row id and refetch after moving; Dir selection prefers
+  `listing.selection`, toggle-marks filters to pane viewport rows and snapshots
+  names before sending per-row `dir mark` requests, and offscreen
+  select/mark/reveal/open work from metadata. Legacy behavior is unchanged.
+- `view-range` gap fill: `service_client_view_range_fetch()` parses bounded
+  `view-range` responses and validates `view_id`, `start_line` and
+  `content_revision`; a 6-entry cache is keyed by view/start/revision. The host
+  prefetches/fills only missing viewport gaps after budget truncation or
+  reveal, never every frame when the window covers the viewport, and never
+  renders stale/wrong lines.
+- Shared-budget starvation is preserved deterministically: later panes/entries
+  can be truncated or empty (inactive views carry metadata with
+  `has_window=0`). Truncation/degrade is surfaced in logs, `view-range` fills
+  and the concise status suffix `[window incomplete]` only when actually
+  degraded (full truncation counts remain in the additive logs).
+- Editable pointer click: in windowed mode the host maps the clicked display
+  cell locally from the entry/window line text using the host wide/combining
+  display-cell helper (`point.offset`/window lines resolve the global line
+  start, or read-only `view-point(line, 0)` resolves only line origin when
+  needed) and sends the existing `command set-point <offset>`. Whole-column
+  `view-point` is a fallback only when line text is unavailable; service
+  `view-point` keeps its legacy 1-cell-per-UTF8-step semantics. The host still
+  pre-checks the offered `view-point` capability so old services receive no
+  probe and preserve the explicit unsupported log/no-op contract; rejection or
+  lack of capability logs
+  `info windowed_click unsupported view=... line=... col=... ok=0 code=...`.
+  Successful clicks log
+  `info windowed_click view=... line=... col=... offset=... ok=1`. Legacy click
+  uses the same wide-aware local display-cell mapping. Selection gestures
+  (press+drag, shift-click, double/triple-click) resolve the same windowed
+  target and send one atomic `["command","set-selection",anchor,point]` request
+  (plain click still clears an active mark via `mark-unset` then `set-point`).
+  A missing line or unavailable `view-point` capability keeps the graceful
+  no-op plus `windowed_click unsupported` log and dispatches no selection
+  request.
+
+### Additive logs
+
+- `info service_window mode=windowed schema=2 view_only=1` or
+  `info service_window mode=legacy fallback=1 reason=<reason> schema=<n>`
+- `info service_window pane=<id> active=1 view=<view> start_line=<n>
+  lines=<n> line_count=<n> content_revision=<n> dirty_from_line=<n>
+  truncated=<0|1> truncated_lines=<n> truncated_window=<0|1>
+  limits=<lines>/<line-bytes>/<bytes>/<overscan> has_window=<0|1>
+  payload=<bytes>`
+- `info service_surface ... line_count=<n> content_revision=<n>
+  has_window=<0|1> window_start_line=<n> window_lines=<n>
+  dirty_from_line=<n> truncated=<0|1> truncated_lines=<n>
+  truncated_window=<0|1>`
+- `info service_render missing=<n> payload=<bytes> ms=<ms>`
+- `info service_range view=<id> start_line=<n> count=<n> ok=<0|1>
+  lines=<n> bytes=<n> line_count=<n> revision=<n> truncated=<0|1>
+  truncated_lines=<n> truncated_window=<0|1> cache=<0|1> ms=<ms>`
+- `info service_reveal kind=<cursor|dir|code> pane=<id> view=<id>
+  target=<line> first_line=<n> rows=<n> y=<n>`
+- `info windowed_click view=<id> line=<n> col=<n> offset=<n> ok=1` or
+  `info windowed_click unsupported view=<id> line=<n> col=<n> ok=0 code="..."`
+- `info selection action=<click|shift-click|double-click|triple-click|drag>
+  source=pointer view="<escaped>" pane="<escaped>" line=<n> col=<n>
+  anchor=<byte> point=<byte> ok=<0|1>` on every editable pointer selection
+  gesture (bounded/escaped metadata only; never buffer text).
+- `info selection_drag stop=1 active=1 anchor=<byte> point=<byte>` on pointer
+  release ending a drag/shift/word/line gesture, and
+  `info selection_drag skip=1 reason=<escaped> view="<escaped>"
+  pane="<escaped>"` once per excursion when motion leaves the originating
+  editable pane/view or hits a non-editable/overlay target (no request sent).
+- `info service_response_bytes id=<id> bytes=<n>` on negotiated windowed
+  connections (bounded payload evidence; the planned M7-T23 v2 size cap is not
+  applied to legacy canonical responses).
+
+### Measured metrics (headless Weston, 800x300, 2026-12-20)
+
+Benchmark script on the same worktree/service: open `big1.txt` (1 MiB, 20k
+lines) at line 10000, scroll 5000, scroll 100000, set point 600000, insert
+`X`, save; `big10.txt` (10 MiB, 200k lines) open at 100000, scroll 50000,
+scroll 1000000, insert `X`, save.
+
+| case | max RSS | first_present | exit | initial view bytes | window payload | render payload | render ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| legacy 1 MiB | 28,232 KiB | 36.300 ms | 1,586.103 ms | 3,256,886 B (test probe) | n/a | n/a | n/a |
+| windowed 1 MiB | 7,564 KiB | 11.809 ms | 148.184 ms | 11,177 B | 765–971 B | 561–563 B | 6.3–15.1 ms |
+| windowed 10 MiB | 7,868 KiB | 26.009 ms | 374.561 ms | 11,397 B | 765–988 B | 561–563 B | 7.7–17.0 ms |
+
+Windowed `view` updates for the same runs stayed around 11.2–12.1 KiB
+(`service_response_bytes`), versus 3,256,886 B for the legacy 1 MiB `view`
+probe. In the full headless test suite (more fixtures/files resident), measured
+RSS was `7776 KiB` for windowed 10 MiB vs `41036 KiB` for legacy 1 MiB, and
+windowed 10 MiB `view` response bytes `13395` vs legacy 1 MiB `3256886`.
+Timings vary slightly with host load; payload/RSS bounds and byte-exact save
+checks are asserted deterministically. Sample 10 MiB windowed PPM ink in the
+test fixtures was `42322` pixels.
+
+Limitations: the current service's shared window budget can starve later
+panes/entries (surfaced via flags/status/`view-range` gap fill); client caps
+truncate displayed lines over 16 KiB and sanitize invalid/control bytes for
+display only; the M7-T18 tree-sitter host integration is wired below and
+lexical cache invalidation is window/revision-keyed rather than edit-range
+minimal. Direct host attach without `--windowed-view` remains legacy v1 for
+compatibility; the `trich` launcher forwards `--windowed-view` by
+default and `--legacy-view` / `TRICH_LEGACY_VIEW=1` opts out.
+
+Headless Weston M7-T22 section covers small legacy/windowed PPM equality,
+default legacy logs/contracts, invalid/no-socket flag rejection, windowed
+negotiation and view-only logs, fake legacy fallback and fake old-service
+`view-point` no-op, 1 MiB/20k byte-exact edit/save and reveal, 1 MiB UTF-8
+long-line clip/save/PPM, invalid UTF-8/NUL/control sanitization and byte-exact
+save, pointer click with exact tab/UTF-8/wide/combining cells (local mapping +
+`view-point` fallback), cursor follow/no-snap,
+10 MiB/200k bounded payload/RSS vs legacy 1 MiB, Dir viewport mark toggle and
+offscreen selection/mark/reveal/open, Code offscreen selection/Space/Enter/
+diff-open, multi-pane independent windows/inactive metadata/budget
+truncation/`view-range` gap fill, additive logs and token non-leak.
+
+## M7-T18 — tree-sitter host integration (host_bridge + libtrich_syntax.a)
+
+The host links the cached production static archive
+`../syntax/build/libtrich_syntax.a` (the Makefile builds it on demand when
+missing; no shared tree-sitter library is linked) and includes
+`host_bridge.h`. Go/C/JS/TS/Python/JSON/SQL/HTML/XML/Make/CMake/CSS
+(`tree-sitter-css v0.25.0`, `.css`) documents
+(D22 allowlist via filename/title extension and Makefile/CMakeLists.txt/
+`.cmake.in` basename rules) are submitted to a bounded per-document
+`trich_host_bridge` for the active view: small legacy/core documents use
+`full_doc=1` up to
+`small_doc_max_bytes` (256 KiB), while large/core visible slices and negotiated
+windowed views submit a bounded window (`full_doc=0`, `global_start_line` +
+lines, `content_revision`, `view_id` doc key). Requests are non-blocking;
+<=16 KiB snippets may use the bridge's bounded sync fast path, larger work
+stays on the bridge worker, and `event_loop` polls/takes with a short 4 ms
+timer and redraws when ready. Revision changes drop old cached spans and
+coalesce/cancel old work; a `syntax-cancel` script command cancels the current
+request and falls back to lexical/plain for that revision.
+
+`tests/137-css-syntax.sh` covers CSS `.css` detection, tree-sitter READY
+CSS spans in dark/light PPM, lexical fallback, timeout fallback, broken CSS
+error palette, windowed page/scroll highlighting stability, mode/icon metadata
+and token non-leak. `allow_css` mirrors the other language allow flags.
+
+### Make window context framing (todo 077)
+
+Partial Make windows (`full_doc=0`) are wrapped in a bounded synthetic Make
+frame before tree-sitter submission so a window cutting through a recipe,
+continued line or conditional does not paint ordinary lines as broad red ERROR
+blocks. Fragments starting inside a document get synthetic `ifeq`/`endif`
+lines balancing leading conditional closes/else edges and, when the first line
+needs it, a synthetic target (tab recipe) or assignment continuation (indented
+continuation). Non-EOF fragments close open conditionals and trailing backslash
+continuations and terminate the final line with a synthetic comment; fragments
+at document start/EOF do not mask genuine broken conditionals. Prelude/postlude
+lines are mapped immediately outside the visible global range, so real lines
+keep their exact global indices and synthetic spans are never rendered. Cache/
+revision keys cover the framed window range; full-document requests,
+non-Make languages, async worker behavior, timeouts and lexical fallback are
+unchanged. `host_syntax_req` `window=`/`lines=`/`bytes=` describe the framed
+parser window. Genuine Make ERROR spans still render in the error palette.
+`tests/134-makefile-window.sh` pages and scrolls a 116-line Makefile with nested
+conditionals, tab recipes, continuations, `$(shell ...)`, long lines and a
+broken final line, asserting tree-sitter ready Make window logs, zero error-red
+pixels on ordinary lines, error red only in the broken line's row band, and
+byte-identical top-of-file PPM on return. Real repository Makefile evidence
+shows zero error-red pixels across 30 open/page/scroll steps (pre-fix showed
+multi-row red blocks up to 6770 error-palette pixels).
+
+### M7-T28 hardening notes
+
+- **No italics:** palette classes carry no italic styling (`comment` is
+  normal in both Solarized themes and the M7-T13 lexical comment class too).
+  Rendering uses upright glyphs only: shaping/advances/cursor/point mapping
+  and ink statistics are unaffected, and highlighted comment glyph masks match
+  `--no-syntax` (tests assert the former shear is gone).
+- **Deterministic controls:** `--lexical-syntax` skips the bridge and renders
+  the M7-T13 lexical baseline (`engine=lexical`, `reason=lexical_baseline`);
+  `--syntax-timeout-ms N` configures the bridge timeout (`0` off, default 100)
+  and a 1 ms value forces a deterministic `parse_timeout` fallback on the
+  timeout fixture. Forced timeout/cancel fallback PPMs (steps and final frame)
+  are asserted byte-equal to the lexical-baseline run, proving no partial or
+  corrupt tree-sitter spans leak into rendering.
+- **Bounded per-document slots:** the host keeps up to `HOST_TS_SLOTS` (4)
+  active document slots, each with its own bridge, request/want keys,
+  ready cache, fallback cache, and local revision state. Switching panes/tabs
+  reuses a retained slot/cache; a fifth distinct document evicts the
+  least-recently-used slot deterministically (`host_syntax_slot
+  event=evict`). Bridges are independent, so an inactive pane's late result
+  cannot paint or stale-drop the active document. Logs:
+  `info host_syntax_slot event=create|active|evict slot=<0..3> doc=<key>
+  slots=4 [bridge=<0|1>]`. `host_syntax_status` adds `slots=4`, `active_docs=`,
+  `slot_creates=`, `slot_evictions=`, `active_slot=`.
+- **Log/command schema:** canonical engine names are
+  `engine=tree-sitter|lexical|plain` with `parser=<same>` and
+  `status=ready|pending|fallback`; `reason` distinguishes `ok`, `pending`,
+  `lexical_baseline`, `lexical_fallback`, `disabled`, `unsupported_language`,
+  `line_precheck`, `parse_timeout`, `parse_failed`, `cancelled`, `stale`, etc.
+  Additive fields remain `revision=`, `window=<start>:<end>`, `full_doc=`,
+  `fallback=`, `spans=`, `ms=`, `ts_ms=`, `parse_ms=`, `root_error=`,
+  `cache_hit=`, `pending=`, `stale_dropped=`, `coalesced=`, `cancels=`, plus
+  `slot=`/`slots=`. A `legacy_engine=syntax|fallback` compatibility field
+  preserves the older `engine=syntax`/`engine=fallback` M4/M5 workflow greps.
+  `host_syntax_req` includes `engine=tree-sitter parser=tree-sitter`;
+  `host_syntax_status` uses `flag=default|lexical-syntax|no-syntax` and
+  includes the slot/active-doc counters. `syntax-wait [ms]` defaults to 1000 ms
+  and is bounded to `HOST_SERVICE_WAIT_MS` (10000 ms); `syntax-cancel` and
+  `syntax-wait` are safe no-op successes with logs when no bridge is active
+  (e.g. `--lexical-syntax`/`--no-syntax`).
+- **Service wait bounds and slow legacy views:** `HOST_SERVICE_WAIT_MS` and
+  `SERVICE_CLIENT_WAIT_MS` are both bounded at 10000 ms (previously 2000/3000
+  ms) so a legacy 1 MiB full-view open under load does not time out falsely;
+  `service_wait_timeout` is still logged if the bound is exceeded. The large
+  service tests cover legacy 1 MiB attach/double-open with no wait timeout,
+  plus windowed 1 MiB/10 MiB first frames.
+- **Testing:** `test-syntax-host.sh` (invoked by `test-headless.sh`) now also
+  covers SQL/HTML/XML/SVG/Make/CMake fixtures (`.sql .html .htm .xml .svg
+  .mk .make .cmake .cmake.in` and `Makefile`/`GNUmakefile`/`CMakeLists.txt`
+  basenames) with tree-sitter ready/status logs, non-empty spans and palette
+  PPMs differing from `--no-syntax` in dark/light, lexical-baseline PPM
+  differences, broken-syntax `root_error=1` error colors plus lexical
+  fallback, `--help` language list, truly unsupported `.rb` plain fallback,
+  service legacy and windowed paths, SQL theme recolour without reparse,
+  read-only SQL attach, Dir-surface no-request/status safety, Code diff
+  classic colors, invalid UTF-8/NUL/DEL/control fixtures, CRLF-vs-LF buffer
+  pixels, broken string/comment/brace fixtures requiring tree-sitter
+  `root_error=1` and error-class colors, comment upright/non-italic mask assertions both
+  themes, flag validation, timeout/cancel fallback PPM equality against
+  `--lexical-syntax`, multi-doc slot cache retention/eviction/stale
+  isolation, large-file 1 MiB/20k and 10 MiB/200k service windowed/legacy
+  latency/RSS bounds, windowed scroll/edit revision invalidation with
+  parse-clean comment-tail edit + global `start_line` + byte-exact save, and
+  a 3-concurrent 1 MiB/20k core job load check with PPM equality.
+- **Measured headless evidence (2026-12-20, this container, across final
+  `test-syntax-host.sh`/`make check` runs including concurrent load):**
+  windowed 1 MiB ready 21.8–85.7 ms / RSS 10960–11760 KiB (~10.7–11.5 MiB);
+  windowed 10 MiB ready 22.8–93.8 ms / RSS 10260–11000 KiB (~10.0–10.7 MiB);
+  legacy 1 MiB attach ready 189.9–778.5 ms / RSS 31236–31832 KiB
+  (~30.5–31.1 MiB); 3-concurrent 1 MiB core jobs ready 33.3–214.2 ms each /
+  RSS 10540–11208 KiB (~10.3–10.9 MiB) each with identical PPMs. Exact values
+  are printed by the test run; latency varies with host load while
+  RSS/payload bounds and PPM equality remain deterministic.
+- **Limits:** tree-sitter covers Go/C/JS/TS/Python/JSON/SQL/HTML/XML/Make/
+  CMake/CSS; shell/Markdown/diff and unknown files keep lexical/plain
+  rendering. CSS v1 covers `.css` only; SCSS/LESS/SASS remain plain/lexical
+  and HTML `<style>` remains raw text.
+  Fallback/timeout/cancel results always have zero tree-sitter spans and
+  render through M7-T13 lexical/plain; slot eviction drops the evicted
+  document's bridge/cache and a later open re-requests it. Legacy service
+  attach still transfers the full buffer view (higher RSS/latency than
+  windowed); core/file NUL truncation and windowed control sanitization are
+  handled safely by the existing slice/service paths. Comments render upright
+  (no synthetic shear or italic face).
+- **Grammar limitations (measured/supported scope):** SQL uses a broad
+  PostgreSQL/MySQL/SQLite-flavored grammar best-effort, not a specific dialect
+  parser, with no dialect-specific embedded languages; XML XSD/SVG/RSS/Atom/
+  plist/MSBuild files reuse the XML subgrammar (no dedicated schemas and no
+  full DTD subgrammar, so DTD declarations/entities are only partial); HTML
+  parses tags/attributes/doctype/comments/text and error recovery with no
+  embedded JavaScript/CSS injection or entities grammar (script/style contents
+  stay raw text); Make covers the common basename set above plus
+  `.mk`/`.mak`/`.make`, not every GNU extension, and recipes are plain shell
+  text (no shell injection/highlighting; a missing trailing recipe newline can
+  report a grammar error); CMake covers commands/arguments/variables/comments/
+  blocks/functions but does not evaluate generator expressions or custom
+  command semantics. Broken syntax recovers with `root_error=1` and
+  error-class spans; the lexical fallback stays deterministic and bounded
+  (including for broken input) but is not an AST/grammar highlighter.
+
+Ready class spans are cached theme-independently (14 `trich_syntax_class`
+values per line/window); rendering maps them through
+`trich_host_palette_get(dark|light)` (M7-T25 Solarized palette, no italic
+styling) so theme switches recolour cached spans with no new request or
+parse. Diff/Code rows keep their classic M7-T13 lexical colors. Unsupported
+languages, `--no-syntax`, pending/broken/random/oversize input, timeouts,
+bridge fallback/error and precheck-degraded lines (invalid UTF-8/C0, >4096
+bytes, >1024 display columns, >128 spans/line) keep the existing bounded
+M7-T13 lexical/plain fallback; unterminated syntax may be READY with
+`root_error=1`. Cursor/shaping/PPM stats and canonical v0 outputs are unchanged.
+
+Additive logs keep the M7-T13 `host_syntax`/`host_syntax_status` fields and
+append the canonical schema described above. New logs:
+`info host_syntax_req doc=... engine=tree-sitter parser=tree-sitter lang=...
+revision=... window=... lines=... bytes=... full_doc=...`,
+`info host_syntax_stale doc=... old_revision=... new_revision=...
+old_window=... new_window=... old_pending=...`,
+`info host_syntax_cancel ok=... doc=... revision=... window=... pending=...`,
+`info host_syntax_wait ok=... pending=... timeout_ms=... doc=...
+revision=... window=...`, and `info host_syntax_slot ...`. Script commands:
+`syntax-wait [ms]` (bounded bridge wait + poll/redraw) and `syntax-cancel`.
+Focused headless coverage lives in `test-syntax-host.sh` (invoked by
+`test-headless.sh` after M7-T13).
+
+## Editable region, kill ring, and clipboard bridge
+
+Editable service views support Trich-style region editing and a bounded
+kill ring in the Go core, bridged to the host's Wayland CLIPBOARD selection:
+
+- Keys (editable surface only; both Go service views and the C core slice):
+  `C-space` toggles the region mark at point and makes it the active visual
+  selection; `A-w`/`M-w` (`copy`) copies the active selection (or, with an
+  inactive persistent mark, still copies point..last mark) into the kill ring
+  and clipboard without editing text or moving point, then clears the visual
+  selection (`mark_active:false`) while keeping the mark available for later
+  copy/cut/exchange; with no mark it echoes `Set a mark first` and mutates
+  nothing. `C-w` (`cut`) copies then deletes the region atomically (one undo
+  step) and clears both the mark and selection; `C-k` (`cut line`) kills
+  point..line-end (or the newline at EOL) and coalesces consecutive kills in
+  the kill ring; `C-y` (`paste`/`yank`) inserts the kill-ring head or external
+  clipboard text at point and stores an inactive mark at the insertion start;
+  `A-y`/`M-y` (`yank roll`/`paste roll`) rotates the ring and replaces the
+  just-yanked region; `C-x C-x` exchanges point/mark (preserving active or
+  inactive selection state); `C-g`/Escape clears an active mark. `C-x u`/
+  `C-x C-r`/`C-z`/`M-/` undo/redo preserve existing byte-exact save behavior.
+  Text-entry host prompts are backed by a window-owned transient slice editor
+  buffer sharing these semantics/keymap (todo 087; including `A-c`/`A-l`/
+  `A-u`, `A-t`, `C-x t`, `C-q`, `A-d`/`A-Backspace` word deletes and `A-b`/
+  `A-f` word motion) with a bounded per-prompt kill ring and host clipboard
+  mirror sync; non-editable y/n confirms and list pickers do not use the
+  editor.
+- Commands added to the host registry (editable surface, with `C-h k`
+  describe-key and help): `mark set`, `mark unset`, `mark exchange`, `copy`,
+  `cut`, `cut line`, `kill line`, `paste`, `yank`, `yank roll`, `paste roll`.
+  Code/Dir/read-only surfaces refuse these without sending a service event.
+- `--clipboard-text TEXT` preseed host CLIPBOARD fallback/external text.
+  Copy/cut/cut-line/delete-word responses include a bounded `clipboard`
+  payload from the service; the host stores it (256 KiB cap) and publishes
+  `text/plain;
+  charset=utf-8`/`UTF8_STRING`/`text/plain` via `wl_data_device` when a seat,
+  data device, and input serial are available. Paste reads the selection
+  offer (bounded, polled) when available; otherwise it uses the stored
+  fallback or the service kill ring. Without a seat/focus the host logs
+  `info clipboard_wayland ... ok=0 reason=no_seat|no_focus fallback=internal`
+  and editing still works from the kill ring. Logs never include clipboard or
+  buffer text.
+- Script hooks: `clipboard set TEXT` / `clipboard write TEXT`,
+  `clipboard clear`, `clipboard read`, `clipboard status`, and
+  `clipboard paste`. `script_step` redacts clipboard set/write text.
+- The structured `view`/surface `buffer` adds additive `mark_active` (bool,
+  false when `A-w` copied and hid the selection while `mark` still holds the
+  last mark); canonical v0 `.state`/`.frame`/restore contracts and the `mark`
+  field are unchanged, and `test-clipboard.sh` verifies the field plus
+  selection-background PPM clearing.
+- `test-clipboard.sh` (run by `make check`) covers keyboard shortcuts,
+  active-region `A-w` clear-selection/persistent-mark copy (no text mutation,
+  point kept, PPM selection cleared), inactive-mark copy/cut/yank/roll
+  compatibility, no-mark copy echo/no-mutation, kill-ring coalescing/yank,
+  external script clipboard paste/clear, mark toggle/set/unset/exchange,
+  byte-exact save with undo/redo, PPM evidence, Code/Dir safety, no-seat
+  fallback, and token/content non-leakage. `test-headless.sh` also covers the
+  core slice's `A-w` copy clearing selection pixels while keeping the text.
+
+## Native save-as and revert-buffer
+
+Service-mode editable views support `save-as` (`C-x C-w` / `A-x save as`) and
+`revert-buffer` (`C-c A-r` / `A-x revert buffer`), backed by the Go service
+`save-as`/`revert-buffer` ops.
+
+- `C-x C-w` opens host prompt kind `save-as` prefilled with the current
+  workspace path (cursor at end; `host_save_as_action` logs the default path
+  and directory). Shared editor-backed prompt editing (the todo 087 transient
+  editor bindings such as `Left`/`Right`/`Home`/`End`/`Delete`/`Backspace`/
+  `C-u`/`C-w`/undo/redo/mark/cut/yank/UTF-8 insert), Enter submits,
+  Escape/`C-g` cancels. Submit
+  sends `save-as` with `overwrite:false`; an existing target returns
+  `file_exists` and opens confirm prompt kind `save-as-overwrite` (Enter/`y`
+  resubmits `overwrite:true`; `n`/Escape/`C-g` cancels). Success updates the view
+  title/path, clears modified, sets echo `Saved as <path>`, and logs
+  `host_prompt_result kind=save-as|save-as-overwrite ... active_title=...
+  modified=... echo=...`. Script hook: `save-as <path> [overwrite]`.
+- `C-c A-r` / command `revert buffer` reloads the focused editable file from
+  disk without writing. A modified buffer opens host prompt kind
+  `revert-buffer` (`Buffer is modified. Discard changes?`; Enter/`y` confirms,
+  `n`/Escape/`C-g` cancels); a clean buffer sends `revert-buffer` directly. Success
+  preserves/clamps point, resets undo/redo, clears modified and sets echo
+  `Reverted`; missing files return structured `file_not_found`. Script hook:
+  `revert-buffer`.
+- Both commands/prompts are service-only/editable-surface only: Code/Dir focus
+  refuses locally (`not_editable` / `context_mismatch`) and the service rejects
+  explicit non-editable views (`read_only_view`); read-only roles receive
+  `capability_denied`; binary targets are rejected (`binary_file`); absolute,
+  `..`, symlink, and outside-workspace save-as/revert paths are attempted with
+  OS semantics (only invalid syntax/control/drive paths are rejected locally;
+  OS permission/missing/non-regular errors surface structurally). Legacy and
+  `--windowed-view` negotiations both work, and no token or secret
+  appears in logs, prompts, metadata or workspace files.
+- External file changes: the service's bounded open-file watcher
+  (`--file-watch-interval MS`, default 750 ms, `0` disables) parses additive
+  `modified_on_disk` on editable views/`domain.files` (`service_view`/
+  `service_surface` append `modified_on_disk=0|1`), renders a low-noise
+  `[modified on disk]` suffix in the focused status text (and emits additive
+  `host_disk_indicator` lines for flagged panes) when the disk file differs
+  from the buffer's open/save/save-as/revert baseline. `C-x C-s`/`save` that
+  returns `file_changed_on_disk` opens inline confirm prompt kind
+  `save-overwrite` with message `File has changed on disk. Overwrite?`
+  (Enter/`y` retries with `overwrite:true`; `n`/Escape/`C-g` cancels with no
+  write and keeps the indicator/flag). Overwrite save and clean/dirty
+  `revert-buffer` reloads clear the indicator (as does a later watcher tick
+  observing the disk stat back at the exact baseline); save-as overwrite
+  confirmation is unchanged. Logs include additive `host_save_action`/`host_save_conflict`/
+  `host_prompt_result kind=save-overwrite` evidence with bounded safe paths and
+  no content/token leakage. Script hook: `save [path]` opens the conflict
+  prompt; `save [path] overwrite` or `save overwrite` sends `overwrite:true`.
+- Deterministic headless coverage lives in `test-saveas.sh` (`make
+  check-saveas`): new-file save-as, overwrite confirm/cancel, A-x commands,
+  outside path attempts/OS-denied and invalid-syntax/binary safety,
+  Dir/Code/read-only safety, dirty revert confirm/cancel with external disk
+  change, clean/missing-file revert, legacy/windowed PPM updates and token
+  non-leak.
+
+## Modified-buffer indication (Trich modeline parity)
+
+Electron Bred's per-pane modeline (`.edMl`, built by `Ed.divMl`): the second
+slot `.edMl-mod` holds an `img` whose source is `img/blank.svg` (invisible)
+when `buf.modified` is 0, and `img/save.svg` (a floppy-disk outline, drawn in
+the emphasis colour because `Ed.setIcon(..., 'save', 'save')` gives the slot
+`data-run="save"`) when the document differs from the text last read/written.
+`wode-view.mjs` sets `modified=1`/save on editable changes; `saveTo`,
+`setModifiedFromSaved` (undo/redo) and view init set `modified=0`/blank.
+Tabs carry only the mode icon, not the modified state.
+
+The native host mirrors this without adding a pane row: the single area tab
+bar reserves the two-cell icon slot at the left and draws the same
+Trich-style floppy save icon (palette `text_emph`, blank when clean) when the
+active pane of the active area tab has an editable entry with
+`buffer.modified`/top-level `modified` set. The top
+status line has no save or mode icon slot and no `[+]` suffix: status, echo,
+prompt, say/yell and execute text starts at the left margin and is the only
+thing drawn in the top bar left region. Core has no area tab bar, so its
+modified state is reflected in the status/surface/indicator logs and PPM
+transitions rather than a top-bar icon. Service-mode `modified` transitions on
+edit, save, undo, revert-buffer and save-as update the area-tab icon
+automatically from the parsed `ServiceViewEntry` (`buffer.modified` with
+additive top-level `modified` fallback).
+
+External disk changes do not replace the save icon: the focused editable status
+text gains a `[modified on disk]` suffix while the service reports
+`modified_on_disk`, and flagged panes emit additive `info host_disk_indicator
+surface=service pane=... view=... buffer="..." focused=0|1
+modified_on_disk=1 indicator=disk` lines; clean/cleared frames remain
+byte-identical to the existing status output.
+
+Additive log: `info host_modified_indicator surface=service|core pane=... view=...
+buffer="..." editable=0|1 modified=0|1 indicator=blank|save tab_icon=0|1
+status_icon=0 focused=0|1`, emitted each rendered frame. `status_icon` is
+always 0 because the top bar no longer reserves a status-icon slot. `test-headless.sh`
+checks clean/modified/undo/save/save-as/revert log transitions, PPM area-tab
+save-icon slot pixels for service panes, topbar plain-status pixels (no icon
+or `[+]` change across clean/edit/undo for core and service), plus token
+non-leak.
+
+## Run-this-line / run-code / run-region (host commands + script hooks)
+
+The host command table adds Trich-style editable-only service commands (no
+default key, matching native Trich's unbound `run this line`): `run this line`
+(`command_source:"line"`), `run this code in shell` (`command_source:"code"`),
+and `run this region in shell` (`command_source:"region"`). They appear only on
+the editable surface (not Dir/Code/output/global), send no command text in the
+window request (only source/line-range fields, so logs never carry the buffer
+line), and rely on the service to resolve the command and source-file cwd
+through the bounded shell runner. Output uses the existing read-only output view
+(`Shell: <command>`, status/exit/truncate fields, `g` rerun, `q` bury), so
+read-only/Code/Dir/output safety and role/cap/timeout/secret filtering are
+unchanged. Rerun repeats the resolved command text (not a re-read of the
+buffer).
+
+Script hooks supply line-range/selection commands, and interactive mark/point
+selections (C-space mark, point movement) are highlighted in editable text
+buffers and core slices; all script line numbers are 0-based:
+
+- `run-line [line]` — source `line` (default cursor line; optional 0-based line)
+- `run-code [line [col]]` — source `code` (default cursor line/column; explicit
+  line without col selects fenced or first inline code on that line)
+- `run-region <start_line> <end_line>` — source `region` explicit inclusive range
+- `run-code-region <start_line> <end_line>` — source `code` range (extract
+  intersecting Markdown fenced block or inline span)
+
+`key C-space` + `point <offset>` (or service `set-mark`/`set-point`) also forms a
+mark/point selection; `run this region in shell` with no explicit range runs
+that exact selection and rejects when no non-empty selection exists. Direct
+service/agent-cli use accepts `command_source` plus optional `line`, `col`,
+`start_line`, `end_line` on `shell-run` (documented in
+`../logic-go/PROTOCOL.md`). Headless coverage is `test-runline.sh` under
+private Weston for legacy and `--windowed-view` (commands/overlays, line
+printf/comment/whitespace/error exit, fenced/inline code, explicit/range/mark
+region, script hooks, rerun/status, editable-only contexts, token/env-secret
+non-leak), plus `../logic-go/shell-check.mjs` and `runline_test.go`.
+
+## Native shell/compile diagnostic navigation
+
+Shell/compile output views carry an ordered, bounded diagnostic list parsed
+from output lines on command completion (and lazily on navigation): Go
+`path:line[:col]: msg`, gcc/clang `path:line:col: error: msg` / `warning:` /
+`fatal error:` with ANSI stripping, and generic `file:line:col: msg`. Paths
+resolve against the output cwd (falling back to the workspace default base)
+or as absolute/`..`/symlink/outside-workspace path attempts; invalid syntax
+(control/NUL/drive) is skipped at parse time and OS denial surfaces when
+opened. Diagnostics are capped at 64 (`diagnostic_count`,
+`diagnostic_limit`, `diagnostics_truncated`, `diagnostics`, 240-byte
+path/message, 4 KiB parse line), derive only from bounded output, redact the
+capability token, and are never persisted to restore metadata.
+
+Service op `shell-error` (`action: next|prev|line`, optional `view`) persists a
+0-based `diagnostic_index` on the output view and selects the next/previous
+openable diagnostic, skipping missing, directory, binary and invalid-syntax
+targets. Navigation **stops** at the ends (status `end`/`start`, matching
+Trich's `That's all`) rather than wrapping; no-errors, clean-line and
+non-openable cases return `ok:true` with a non-fatal `status` and no mutation.
+Host commands `next error` (key `n` in output mode) and `previous error` (key
+`p`) are available via `A-x`/execute and script (`command run ...` or
+`output-error next|prev|line N [view]`). A selected diagnostic is opened with
+the host's existing interactive `open-file` `replace:true` request at line/col
+(no prompt), so point, read-only, Code/Dir surface gating and windowed cursor
+reveal behavior are unchanged. Enter on an output view sends `action:"line"` for
+the clicked output line (or the top visible line), jumping only when that line
+is a diagnostic. Headless coverage: `test-shell-compile.sh` (existing behavior)
+and `test-shell-errors.sh` (Go/gcc multi-error formats, stop/skip, A-x/script/
+keys, Enter, missing/escape, legacy + windowed reveal, token non-leak).
+## Native indentation, comment region, and whitespace editing
+
+The host command table and editable service core add Trich-like plain editing
+commands, with the same mark/point region and single-step undo support as the
+kill-ring/clipboard edits:
+
+- Keys on editable surfaces only: `Tab` (`indent region`: selected lines when
+  a mark is active, otherwise the current line), `C-x Tab` (`indent rigidly`,
+  one space by default), `C-c ;` (`comment region`, or `uncomment`/`toggle`
+  via command/script action), `A-z` (`trim` whitespace around point on the
+  current line), `Enter`/`RET`/`Return`/`C-m` (`new line and indent`),
+  `C-j`/`A-j`/`M-j` (`new line`), `C-x o` (`open line`, one newline at
+  point or replacing the active selection with point/mark left before the
+  break), `/` (`insert /`), and `}` (`self insert and
+  indent`, brace-language files reindent while other files plain-insert).
+  Non-editable Code/Dir/output surfaces and prompts keep their existing
+  Enter/C-j/Dir/Code routing and never send these editor commands; focused
+  Code/Dir/output key handling consumes/shrugs without `edit_command` or a
+  service apply event.
+- Commands (A-x registry, describe-key, editable mode only): `indent line`,
+  `indent region`, `indent buffer`, `unindent line`, `unindent region`,
+  `unindent buffer`, `indent rigidly`, `untabify`, `comment region`,
+  `uncomment region`, `toggle comment region`, `flush trailing whitespace`
+  (alias `delete trailing whitespace`), `trim`, `flush lines`,
+  `flush lines regex`, `keep lines`, `keep lines regex`, `new line` (key
+  `C-j`), `new line and indent` (key `Enter`), `open line` (key `C-x o`),
+  `open directory` (key `C-x d`, alias `C-x C-d`, prompt), `insert /` (key
+  `/`), and `self insert and indent` (key `}`). The four line-filter commands open a
+  prompt for the string/regex; `/^...$/` style regexes use Go's bounded RE2
+  engine and invalid expressions fail closed. `A-j`/`M-j` describe-key aliases
+  resolve to `new line`, and `C-m` to `new line and indent`.
+- Defaults: one indent level is two spaces (Trich `core.tab.width` default);
+  rigid indentation defaults to one space; unindent removes one leading tab or
+  up to a width's spaces; untabify expands tabs at 8-column stops. Numeric
+  width/count arguments are accepted for `indent*`, `unindent*`, `indent
+  rigidly`, and `untabify` (1..16; `"tab"`/`"tabs"` inserts one tab for
+  indent). Blank/whitespace-only lines are preserved by indentation and
+  multi-line comments. Comment tokens come from the filename/extension
+  (`#` shell/python/Makefile/YAML/TOML, `//` C/Go/JS/TS/Rust/Java, `--`
+  SQL/Lua/Haskell, `;` Lisp/asm; JSON/CSS/HTML/Markdown have no line comment
+  and are unchanged; unknown plain text falls back to `#`). Commenting uses
+  the minimum non-blank indent, preserves blank lines and CRLF, and strips at
+  most one space when uncommenting.
+- Service command events (apply role `edit`): `["command","indent region"]`,
+  `["command","indent line","4"]`, `["command","indent line","tabs"]`,
+  `["command","unindent line"]`, `["command","comment region"]`,
+  `["command","comment region","uncomment"|"toggle"]`,
+  `["command","flush trailing whitespace"]` (optional `"buffer"`),
+  `["command","flush lines",needle]`, `["command","keep lines regex",pattern]`,
+  `["command","trim"]`, `["command","untabify",width]`. Regions use the active
+  `mark`/`point` pair (a selection ending at column 0 of a later line excludes
+  that line); without a mark, line commands use point's line, trailing
+  whitespace flushes from point's line to EOF, and line filters use the whole
+  buffer. Operations are bounded to 16 MiB input/output and are no-ops on
+  empty text/no change; one undo step restores previous text/point/mark byte
+  exactly. Read-only roles are `capability_denied`; focused Code/Dir/output
+  views reject with `read_only_view` and no seq bump.
+- Newline/indent parity: `Enter` inserts `new line and indent` (selection
+  replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
+  `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor
+  before the inserted break, no pane switch), typed `/` and `}` route to
+  `insert /` / `self insert and indent`
+  in editable buffers. Brace-language files (`.js .mjs .cjs .jsx .ts .tsx
+  .mts .cts .css .scss .sass .less .c .h .cc .cpp .cxx .hpp .hh .hxx .m .mm
+  .go`) get the bounded brace/paren/bracket smart-indent heuristic; other
+  files copy leading whitespace. JsDoc `/**` continuation and `* ` -> `/`
+  close mirror `codemirror-continue.js`, default on (no native options toggle
+  for `core.comments.continue` yet). Exact rules/limitations are in
+  `../logic-go/PROTOCOL.md`; service `text` and `key` paths both route typed
+  `}` and `/` through the same core commands, and `C-j`/`A-j`/`Enter` are in
+  `host_service_editable_key_bound` so editable shrug never swallows them.
+- Script hooks (deterministic headless tests): `indent-line|region|buffer
+  [width]`, `unindent-line|region|buffer [width]`, `indent-rigidly [count]`,
+  `untabify [width]`, `comment-region [comment|uncomment|toggle]`,
+  `uncomment-region`, `toggle-comment-region`, `flush-trailing
+  [buffer]`, `trim`, `flush-lines <needle>`, `flush-lines-regex <pattern>`,
+  `keep-lines <needle>`, `keep-lines-regex <pattern>`, `new-line`,
+  `new-line-and-indent [width|tab|tabs]`, `open-line`, `insert-slash`,
+  `self-insert-and-indent`. The usual `key C-space` + `point <offset>` script
+  lines form mark/point selections. Profile bindings, A-x execute, command run
+  and `C-h k` describe-key work for the new commands on editable surfaces.
+- `test-editops.sh` covers legacy and `--windowed-view` service views:
+  command table/A-x/describe-key, Tab/C-x Tab/C-c ;/A-z, undo/redo byte-exact
+  save with CRLF/mixed tabs, mark/point regions, per-language comment
+  roundtrips, trailing whitespace and flush/keep lines, untabify, read-only
+  role denial and Code/Dir safety, token/env-secret non-leak.
+  `tests/103-newline-indent.sh` (run by `test-headless.sh`/`make check`) covers
+  Enter/new-line+indent/C-j/A-j, JsDoc slash close, `}` self-insert, script
+  hooks, profile bindings/A-x/command-run/describe-key, editable vs
+  Code/Dir/prompt Enter/C-j/A-j routing, PPM and token/env-secret non-leak;
+  `tests/114-open-line-dir.sh` covers `C-x o` open line (key/A-x/profile/
+  script/selection/undo/redo/describe-key, non-editable/prompt guards, no pane
+  switch, C-o/pane-next intact) and `C-x d`/`C-x C-d` open-dir prompt
+  open/submit/cancel/validation/recents, C-x C-j parent unchanged and token/PPM
+  checks; `test-keys.sh` covers the live xkb rawkey Enter/C-j/A-j editable vs
+  Code path, live C-x o/C-x d/C-x C-d and live rawkey Alt+/ dabbrev completion
+  (`A-/` token/cycle).
+
+## Local dabbrev completion (`complete` / `A-/`)
+
+The editable service core and host implement Electron-Bred-style dabbrev
+completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
+
+- Keys and registry: `A-/` (real xkb Alt+/ tokenizes `A-/`) runs `complete`
+  on editable surfaces and is listed in the command registry (`complete`, key
+  display `A-/`, editable mode) for A-x execute, `C-h k` describe-key, profile
+  bindings (e.g. `C-c c -> complete`) and script hooks (`complete`,
+  `command run complete`). `M-/` remains `redo` (existing script/service/API
+  alias and `C-x C-r`/`C-x r` bindings unchanged); `C-h k M-/` describes
+  `redo`, and live Alt+/ no longer produces `M-/`.
+- Semantics: extracts the whitespace-delimited word before point on the
+  current line (UTF-8 safe); gives `word empty` with no mutation at line start/
+  before a word/only whitespace. Candidates are token starts (line start or
+  after whitespace) matching the word followed by at least one non-whitespace
+  rune, inserting only the suffix; NUL/control bytes are barriers. Search
+  order is visible lines before point (nearest backwards), visible lines after
+  point (nearest forwards), remaining current buffer before/after, then other
+  open buffers in stable open-buffer order. The core has no scroll offset, so
+  the visible window is approximated as `rows` lines centered on point's line;
+  ctags phase 7 is not supported/skipped. Current-buffer input is bounded by
+  the 16 MiB edit cap, total scan by 4 MiB per search, and tried suffixes by
+  1024.
+- Cycling and reset: repeated `A-/`/`complete` replaces the previous suffix
+  from the original word/anchor with the next unique candidate (duplicates
+  skipped); exhaustion echoes `That's all` with no mutation (previous
+  expansion retained) and resets state. A successful completion clears any
+  previous echo (`That's all`, `word empty`, etc.) so the stale message does
+  not remain in the top bar. Any other key/command, text/open/save event,
+  buffer switch or external edit resets the cycle; cycle state is
+  runtime-only and never serialized into canonical `.state`/`.frame`/`.trace`
+  or restore/protocol data. Each accepted insertion/replacement is one normal
+  undoable edit (one snapshot per press; undo steps back through cycle steps),
+  maps an active mark, updates modified/dirty/diffs/effects, and goes through
+  the normal `word empty`/`That's all` echo status line with bounded/escaped
+  host rendering (displayed as the bare message, without an `echo: ` prefix).
+- Safety: editable-only guard in host routes/validates; Code/Dir/output
+  focused surfaces log structured `not_editable`/shrug with no mutation and no
+  service apply event; open host prompts shrug `A-/`; read-only role and Dir/
+  Code focus reject through service `capability_denied`/`read_only_view` with
+  no `seq` bump. `M-/` redo regression stays green.
+- Coverage: `tests/109-dabbrev-complete.sh` covers registry/A-x/describe-key/
+  profile/script hooks, same-line/before/after/other-buffer/duplicate-skip/
+  cycling/exhaustion/word-empty echo, undo/mark/dirty, M-/ redo, Dir/Code/
+  prompt safety, windowed view, PPM change/ink, and token/env-secret non-leak;
+  `test-keys.sh` drives live xkb rawkey Alt+/ tokenization/cycling; Go/C
+  parity is `scenarios/examples/dabbrev-complete.scn` and Go unit/service
+  coverage is `dabbrev_test.go`.
+
+## Electron-Bred edit keys and commands
+
+Service-mode editable views route the merged Go core edit keys/commands through
+the host with their canonical key tokens:
+
+- Keys (editable surfaces only): `A-d`/`M-d`/`A-Delete`/`M-Delete` delete next
+  word, `A-Backspace`/`M-Backspace`/`A-BS`/`M-BS` delete previous word,
+  `A-c`/`A-l`/`A-u` (and `M-` aliases) capitalize/lowercase/uppercase the next
+  word group, `A-t`/`M-t` transpose words, `C-x t` (pending `C-x` prefix)
+  transposes chars, `A-=`/`M-=` counts the marked region without mutation, and
+  `C-A-a`/`C-A-e` move to top-level start/end. The xkb path formats Alt+Delete,
+  Alt+Backspace, Alt+=, and Ctrl+Alt+a/e; delete-word replies carry a bounded
+  `clipboard:{action:"delete-word",text,bytes}` payload which the host
+  consumes like copy/cut to update/publish the Wayland CLIPBOARD selection
+  (safe logs report action/bytes only, never buffer text). Non-editable
+  Code/Dir/output surfaces consume these keys locally with
+  `edit_command`/`clipboard ... not_editable no_mutation=1` and send no apply
+  event; read-only roles receive `capability_denied` without mutation.
+- Commands (A-x execute, command run, C-h k describe-key, editable mode only):
+  `delete next word` (`A-d`), `delete previous word` (`A-Backspace`),
+  `capitalize word` (`A-c`), `lowercase word` (`A-l`), `uppercase word`
+  (`A-u`), `transpose words` (`A-t`), `transpose chars` (`C-x t`),
+  `count region` (`A-=`), `top level start` (`C-A-a`), `top level end`
+  (`C-A-e`). They dispatch to the service command equivalents; aliases in
+  describe-key resolve to the primary command. Core mode keeps these
+  service-only commands as structured context mismatches/no-ops.
+- Script hooks: `delete-next-word`, `delete-previous-word`,
+  `capitalize-word`, `lowercase-word`, `uppercase-word`, `transpose-words`,
+  `transpose-chars`, `count-region`, `top-level-start`, `top-level-end`.
+  Profile `bindings` can target all registry commands.
+- `test-editops.sh` covers registry/A-x/describe-key, key routes and aliases,
+  pending `C-x t`, undo/redo/dirty/save, count-region echo/status
+  non-mutation, read-only/Code/Dir safety and token non-leak;
+  `test-clipboard.sh` covers delete-word clipboard sync/publish and log
+  redaction; `test-headless.sh` covers profile bindings and PPM evidence.
+
+
+## Native horizontal long-line scrolling and display-cell widths
+
+Long lines no longer stop at the pane edge, and wide/combining characters use
+deterministic display-cell widths in editable panes (legacy service views,
+negotiated `--windowed-view`, and the core/scenario buffer). The pure host
+width helper models tabs as 8-column stops, ASCII printable/control bytes
+(controls expanded to one space) as 1 cell, combining marks and zero-width
+format characters (U+0300-U+036F, U+200B-U+200F including ZWJ, variation
+selectors U+FE00-U+FE0F/U+E0100-U+E01EF, other common combining/format ranges)
+as 0 cells, East Asian Wide/Fullwidth plus common emoji ranges (Hangul, CJK,
+Hiragana/Katakana, fullwidth forms, U+1F000-U+1FAFF, U+2600-U+27BF, planes
+2/3) as 2 cells, and invalid bytes/lead steps as 1 cell. ASCII-only rendering
+and output remain byte-identical.
+
+Service panes store the horizontal offset in display cells in the existing
+`scroll.x` field through `view-scroll` absolute `x` requests; core and
+non-pane/legacy fallbacks keep a window-local offset. Lines are expanded with
+wide-aware tab stops, sliced by display-cell clusters (a base plus attached
+zero-width marks), and shaped only for the visible slice. A scroll offset that
+lands inside a wide glyph includes that glyph shifted left by the sub-cell
+offset and clipped cleanly at the pane content rectangle (never dropping or
+half-starting the cluster or spilling into a neighbor pane); combining marks
+stay attached to their base and are not used as an isolated slice start.
+HarfBuzz cluster pen advances are normalized to logical display cells for
+wide/zero-width clusters so cursor/click/hscroll geometry matches the cell
+model even when the font's glyph advance differs; syntax span source byte maps
+are preserved across expanded/sliced bytes.
+
+The cursor display column is computed from the line text up to the active
+entry point offset (legacy view `point.offset` and windowed entry
+`point.offset` are parsed; fallback is the existing rune-step `point.col` when
+offset/line text is unavailable). The cursor is drawn at
+`(display_col - scroll_x) * cell_w` and hidden when outside the visible
+columns. Auto-reveal and clamping use display columns:
+`max_scroll_x = max(0, max_display_cols(visible lines and cursor line) -
+viewport_cols + 1)`. Explicit controls: `C-x <` / `C-x >` scroll left/right by
+8 columns, `C-x {` / `C-x }` scroll by one page (`viewport_cols - 1`), and both
+are registered `A-x` commands (`scroll left`, `scroll right`, `scroll left
+page`, `scroll right page`). The horizontal pointer axis and Shift+vertical
+wheel/touchpad feed the same path; `A-<`/`A->` remain buffer start/end and
+`C-a`/`C-e` line start/end.
+
+Mouse clicks translate the viewport cell by adding the pane's `scroll.x`
+(display cells) then map abs display cell -> byte offset with the wide helper:
+the tab rule is unchanged (inside a tab stays at tab start; tab end advances
+past it), clicks inside a wide glyph map to the glyph start, clicks at/after
+its end advance past it and attached combining marks, and past EOL/EOF clamps.
+Legacy clicks use local full-line mapping. Windowed clicks map locally from the
+host window/entry line text when available (global line start from entry
+`point.offset` plus window lines, or `view-point(line, 0)` for line origin when
+needed); whole-column service `view-point` is only a fallback when line text is
+unavailable and keeps its legacy 1-cell-per-UTF-8-step semantics. Services
+without `view-point` preserve the explicit unsupported no-op log/no set-point
+behavior.
+
+The cursor-color PPM probes and multi-pane checks live in `test-editops.sh`
+phases 6e-6g, plus wide-specific phases 6h-6j covering legacy/windowed cursor
+columns after arrows/typing/composing/open-file, click roundtrips inside/around
+wide glyphs and combining marks, tab/wide hscroll clamp/reveal, syntax slicing
+across wide/combining chars, mid-wide-glyph pane clipping with neighbor pixels
+unchanged, and read-only Code/Dir safety (`test-headless.sh` covers the core
+buffer wide cursor/hscroll/PPM). Script hooks: `scroll-x <dx>`,
+`scroll-to-x <x>`, `axis horizontal <val>`, and `axis-shift vertical <val>`
+(plus existing `click`/`key`). Additive logs/fields:
+`host_hscroll ... max_line_cols=<n>`, `service_hscroll` (existing `target_col`
+is a display column), `service_surface ... point_offset=<n>
+display_col=<n>`, and
+`script_step ... max_line_cols=<n> display_col=<n> point_offset=<n>` (never
+buffer text). Existing vertical `service_reveal` lines keep their format.
+Limitation: no full UAX#29 grapheme-cluster shaping/wrapping (emoji ZWJ
+sequences use deterministic per-codepoint cell widths) and no persistent
+per-line shaping cache yet; the visible-slice shaping path avoids fully
+clipped prefixes/suffixes per frame.
+
+## Native smooth scrolling / frame-paced scroll coalescing
+
+The interactive service scroll path used to stall once per pointer-axis flush:
+`host_pointer_axis_event_impl` accumulated fractional touchpad/wheel deltas into
+`axis_pending_dy`/`dx`, `host_scroll_flush` called `host_scroll_by`, and
+`host_scroll_by` called `host_send_window_request` which synchronously ran
+`host_pump_service(..., wait_idle=1)` (polling the service socket until the
+`view-scroll` response arrived) before returning to the Wayland event loop.
+High-rate touchpad events and every 16 ms kinetic fling tick therefore blocked
+input dispatch/redraw on a full service round trip, queued repeated
+`view-scroll` requests for positions that were never presented, and could
+delay/quantize fling decay. Core `host_scroll_by` updates and overlays never had
+that service wait, only the service-pane path did.
+
+Interactive event-loop scrolls now use a nonblocking frame-paced pipeline:
+
+- The event loop enables it automatically (`info host_scroll_async_mode
+  mode=async source=event_loop`); script-only runs keep synchronous per-step
+  requests so M7-T1/M8-T17 stay deterministic, while `--async-scroll` opts a
+  script run into the async path for focused coalescing tests (`source=flag`).
+- `host_scroll_flush` queues axis/fling deltas (`host_scroll_async_queue`,
+  clamped to `AXIS_MAX_BURST_STEPS`) instead of calling the service. The loop
+  dispatches at most one nonblocking `view-scroll` request per presented frame
+  (`host_scroll_async_pump`/`host_scroll_async_dispatch`), early enough that the
+  response is ready for the next `wl_surface.frame` callback. Additional
+  wheel/touchpad/fling flushes arriving during that frame sum into the pending
+  delta and are coalesced into the single next request carrying the latest
+  position; the render loop still presents only the newest service view.
+- Responses are completed out-of-line in `host_pump_service`
+  (`host_scroll_async_complete`, matched by request id/outstanding sync count)
+  with no wait; a `conflict` response requeues the delta for the next dispatch
+  using the refreshed view/`base_seq`. Any synchronous key/click/command/script
+  op that needs the service drains queued/in-flight scroll work first
+  (`host_scroll_async_drain`) so base_seq serialization and controller behavior
+  stay deterministic. Describe/Buffers/samples/options overlay scroll remains
+  local and never enters the service pipeline.
+- Interactive fling integration ticks at 8 ms
+  (`AXIS_FLING_INTERACTIVE_TICK_MS`, coalesced to visual frames), while script
+  fling `scroll-tick`/event-time math keeps the deterministic 16 ms
+  `AXIS_FLING_TICK_MS` and existing velocity/decay/distance/cancel/bounds
+  contracts unchanged. Touchpad/wheel accumulation constants
+  (`AXIS_TOUCHPAD_UNITS_PER_LINE`, `AXIS_STEP_UNITS`, value120/discrete,
+  horizontal safety) are unchanged.
+
+Additive evidence logs (existing `window_request`, `pointer axis_flush`,
+`pointer axis_fling`, `pointer scroll_tick`, `host_scroll`, `host_page` formats
+and fields are unchanged): `info host_scroll_async action=send id=wN dy=...
+dx=... coalesced=N inflight=1`, `info host_scroll_async action=complete id=wN
+ok=0|1 wait_ms=... coalesced=N dy=... dx=... inflight=0`, `info
+host_scroll_settle ok=1 batches=... requests=... completed=... wait_ms=...
+max_wait_ms=... pending=... inflight=...`, and the exit summary `info
+host_scroll_summary mode=async batches=... requests=... coalesced=...
+completed=... wait_ms=... max_wait_ms=... pending=... inflight=...
+conflicts=... frames=...`. `wait_ms` measures dispatch-to-response processing
+per request; `coalesced = batches - requests`; no buffer text or capability
+token enters any log.
+
+`test-headless.sh` keeps the M7-T1/M8-T17 sections passing and adds M8-T17S:
+`--async-scroll` queues seven touchpad axis events across three
+nonempty flushes and proves one coalesced `view-scroll` on `scroll-settle`
+(`batches=3 requests=1 coalesced=2 dy=3`,
+pane `first_line=3`, PPM shift, token non-leak), then runs a live interactive
+fling showing multiple 8 ms `scroll_tick` flushes fold into fewer per-frame
+requests (`ticks > requests`, `requests <= frames + 1`, zero conflicts, timing
+summary, PPM/token checks).
+
+## Native ordered non-blocking interactive input pipeline (todo 012)
+
+Interactive key/text/point/selection/Dir-move input used to call
+`host_send_apply_json`/`host_send_window_request` synchronously in the Wayland
+event loop: each key waited for a full service round trip, so a burst queued
+behind the service or a concurrent `seq` bump delayed dispatch and could drop
+or conflict under background watcher/Code/agent churn. Interactive event loops
+now enable an ordered, request-id-correlated input pipeline (`info
+host_input_mode mode=async source=event_loop`; `--script`, `--send-key`,
+`--send-text` and other script-only runs keep the synchronous path so existing
+deterministic log/order contracts are unchanged).
+
+- Eligible asynchronous operations are `apply` key/type/point/selection events
+  and Dir `move`/`select` window requests. They enqueue into a bounded FIFO
+  (`HOST_INPUT_QUEUE_CAP=512`) and send one request at a time; the event loop
+  still dispatches Wayland events/frames while waiting for the response.
+  Completion is out-of-line in `host_pump_service` (`host_input_pump`), tracked
+  by a per-request id so out-of-order service events cannot confuse the
+  in-flight op. Cursor/selection reveals are deferred until the queue is empty
+  (`host_input_post_pump`) so a completion cannot re-enter service sending from
+  inside the pump.
+- Explicit ordering barriers (`host_input_barrier`) drain all earlier queued
+  input before save/quit/commands/prompts/clipboard/resize/focus/navigation
+  and synchronous window operations, and before async scroll dispatch/barrier
+  handoff (`host_scroll_async_dispatch` yields to an in-flight input request;
+  scroll drain runs before the next input request). Buffer overflow
+  (`host_input_backpressure`) blocks through the barrier rather than dropping
+  input.
+- A stale-`base_seq` conflict is retried in place with a fresh `base_seq` from
+  the current/conflict view, preserving strict input order. Up to
+  `HOST_INPUT_CONFLICT_RETRIES=8` retries are attempted; after that one final
+  unconditional window-origin retry omits `base_seq` (`0` fallback attempt)
+  so user characters are never silently dropped under sustained seq churn. If
+  even that conflicts, the op is counted exhausted and reported. Service
+  disconnect/quit aborts outstanding work with accounted `dropped` entries.
+- Additive evidence logs (no per-key text/capability secrets; no log per
+  retry for normal keys beyond the bounded summary):
+  `info host_input_mode ...`, `info host_input_retry ...` (retry/fallback
+  attempts; blocked at one per retry, not every input), `info
+  host_input_conflict_fallback ...`, `info host_input_conflict_exhausted ...`,
+  `info host_input_backpressure ...`, `info host_input_abort inflight=...
+  queued=... reason=...`, and exit `info host_input_summary mode=async
+  queued_max=... requests=... completed=... retries=... conflicts=...
+  fallbacks=... exhausted=... errors=... backpressure=... dropped=...
+  wait_ms=... max_wait_ms=...`. Existing `window_event type=apply ...` and
+  `window_request ...` formats remain (fallback apply logs `base_seq=-1`).
+  The latency recorder correlates async request send/response with the same
+  request id (`svc_rtt_ms`/`svc_total_ms`/`queue_ms`), so `--latency-samples`
+  and `tests/110-interactive-latency.sh` contracts are unchanged.
+- Windowed/view-only conflict responses are bounded by the service (see
+  `logic-go/PROTOCOL.md`): they omit canonical `state`/`frame` and set
+  `state_omitted:true`/`frame_omitted:true`, carrying only the negotiated
+  `view` + seq metadata; legacy v1 conflicts retain `state`/`frame`/`view`.
+- `tests/118-input-pipeline.sh` pins rapid key/text burst ordering, undo/redo,
+  save/quit/prompt barriers, file-watcher seq churn with retry/rebase, Dir
+  move/select under dir-watcher churn, bounded windowed conflict,
+  `--async-scroll`/M8-T17 regression, sync `--send-key`/`--send-text`, service
+  disconnect with queued input, latency evidence, and token non-leak; existing
+  `tests/082-m8-touch-scroll.sh`/`tests/110-interactive-latency.sh` remain
+  passing.
+
+## Frame pacing and interactive latency floor (todo 030)
+
+The recorder splits each input into queue/pipeline wait (`queue_ms`), service
+RTT + host view update (`svc_rtt_ms`/`svc_view_ms`), response→redraw start
+(`redraw_wait_ms`, with the portion blocked by an outstanding frame callback in
+`frame_wait_ms`), render (`render_ms`), commit (`commit_ms`) and commit→frame
+callback (`commit_to_frame_ms`). On the headless 4000×2400 geometry the
+remaining small-file latency is dominated by compositor frame pacing (Weston's
+observed ~25 ms headless callback period), not host parsing/render; service
+work (Dir/watcher, streaming Code) and shared-host load dominate the heavier
+scenarios.
+
+Host-side reductions keep frame pacing correct without adding extra frame
+periods:
+
+- The event loop only uses a zero-timeout poll when a redraw can actually
+  present; while frame pacing or buffer rotation blocks presentation it sleeps
+  on the Wayland/service fds (the service fd is already in the main poll set),
+  avoiding a 100%-CPU spin during each pending frame.
+- Each commit attaches its own `wl_surface.frame` callback (up to
+  `HOST_FRAME_INFLIGHT_MAX` = 2, one per shm buffer) and frame-done attribution
+  matches the callback's frame sequence. `redraw_if_needed()` may present while
+  an earlier callback is pending only when a non-busy buffer exists and fewer
+  than two callbacks are in flight; otherwise it waits for callback/release.
+  This lets rapid typing/scroll present once per input as soon as a buffer is
+  free instead of always waiting an extra full frame period, while the
+  existing double-buffer canvas sync keeps partial damage correct on either
+  buffer. Script/`present_sync` paths still wait for all outstanding callbacks.
+- The assist sidebar scene-level fingerprint uses geometry only; visible
+  sidebar line content is hashed per row, so hidden/sidebar-chrome-only
+  changes do not force full redraws while visible updates still dirty only
+  the affected rows.
+- Consecutive plain key/text events stay one ordered request per input instead
+  of being batched: each service apply is its own undo-group/conflict unit, so
+  batching would change undo grouping and conflict retry/fallback semantics.
+  `tests/122-frame-pacing.sh` pins the pipelined frame behavior, ordered rapid
+  typing/scroll, exact saved content, per-commit frame attribution and
+  partial-vs-full PPM parity in legacy and windowed modes.
+
+Measured on 2026-12-22 with `bench/latency.mjs baseline --repeat 2` on the
+focused subset (headless Weston 2000x1200@2, main `71b5ac494` before vs same
+main plus this card after, same service binary; loadavg 3.5-6.6, p50/p95/max
+ms):
+
+| Scenario | before input→commit | after input→commit | before input→frame | after input→frame |
+| --- | --- | --- | --- | --- |
+| typing-smallfile-legacy | 47.6 / 67.7 / 351.5 | 5.2 / 16.4 / 33.5 | 76.0 / 365.4 / 385.6 | 29.4 / 42.1 / 67.4 |
+| typing-smallfile-windowed | 48.0 / 64.4 / 72.2 | 6.7 / 29.1 / 38.5 | 75.0 / 92.3 / 98.5 | 30.2 / 50.0 / 76.8 |
+| typing-largefile-windowed | 61.7 / 80.8 / 88.5 | 12.3 / 29.3 / 51.4 | 91.0 / 113.2 / 123.3 | 33.7 / 54.8 / 82.5 |
+| repeat-key-smallfile-windowed | 44.1 / 57.8 / 57.8 | 33.8 / 45.9 / 45.9 | 68.7 / 153.7 / 153.7 | 63.0 / 85.8 / 85.8 |
+| scroll-large-windowed | 73.5 / 90.5 / 90.5 | 179.5 / 245.5 / 245.5 | 106.3 / 117.9 / 117.9 | 257.1 / 340.5 / 340.5 |
+| dir-large-watcher-windowed | 49.9 / 161.3 / 161.3 | 150.8 / 1085.6 / 1085.6 | 91.2 / 203.2 / 203.2 | 382.9 / 1254.8 / 1254.8 |
+| cockpit-edit-windowed | 60.7 / 106.0 / 123.0 | 229.2 / 337.4 / 344.5 | 96.3 / 148.3 / 159.5 | 239.0 / 352.6 / 357.0 |
+
+Before values include full redraw on hidden-assist churn and the old frame
+attribution that could credit queued inputs before their own response; after
+values use the corrected attribution. Heavy service scenarios (scroll/Dir/
+cockpit) varied strongly across repeats under shared-host load (second focused
+repeat: Dir 220/248 ms, scroll 219/323 ms, cockpit 446/463 ms p95; typing
+stayed 18/41 ms), so their absolute service RTT dominates and is owned by
+011/031/025. After breakdown for typing-smallfile-windowed p50/p95: queue
+0.03/0.04, svc_total 2.4/4.9, svc_view 0.09/0.10, redraw_wait 0.5/13.0
+(frame_wait 7.1/23.0 of samples blocked by an outstanding callback), render
+1.8/3.1, commit 0.01/0.015, commit→frame 23.1/34.5 ms. Thus roughly two-thirds
+to three-quarters of the remaining small-file input→frame time is unavoidable
+frame-callback/refresh alignment on this headless seat; fixed host/service
+overhead is ~9 ms mean. Proposed realistic p95 budgets (idle/owner display to
+ratify; not gated): small-file typing/repeat input→commit ≤ 25 ms and
+input→frame ≤ 35 ms (≈2 60 Hz periods); large-file windowed input→commit ≤ 50 ms
+and input→frame ≤ 75 ms; service-bound Dir-watcher/cockpit end-to-end follows
+the service response budget once 011/031/025 land, with host-attributable
+queue+view+render+commit p95 ≤ 25 ms.
+
+### Pipelined-buffer correctness and controlled A/B follow-up (todo 047)
+
+The two-in-flight buffer pipeline was reviewed and hardened without changing the
+service, PPM/canonical contracts, or adding wall-clock assertions to
+`make check`:
+
+- Busy buffers now accumulate a merged union of dirty bands missed since their
+  last attach (`missed_*` diagnostics deduplicated, so repeated renders over the
+  same rows do not inflate the count), sync those rows from the canonical canvas
+  while idle, and retain the merged pending damage until their next commit so
+  the compositor damage covers every row that changed while the other buffer was
+  presented. The picked buffer's attach is byte-compared with the canonical
+  canvas before commit when `--verify-frame-parity` is enabled, with per-frame
+  `inflight`/`busy_buffers`/`catchup_*`/`damage_*`/`parity_*` fields and a
+  `warning=frame_parity_{mismatch,unverified}` diagnostic (unverified frames are
+  counted as `-1`, not as verified).
+- Resize teardown cancels pending one-shot frame callbacks before the NULL
+  surface commit and shm-buffer reallocation, notifies the latency recorder of
+  their committed frames, and records `resize_cancels`/
+  `resize_cancel_callbacks`/`resize_cancel_max` so tests can prove a resize
+  happened with callbacks in flight without stalling at the two-callback cap.
+- Event-loop `dispatch_polls`/`dispatch_zero_polls`/`host_cpu_ms` diagnostics
+  pin that zero-timeout polls track actual work and blocked tails do not spin.
+- Tests: `122-frame-pacing.sh` now checks exact scheduler action order/count
+  (no lost/duplicated/reordered inputs), increasing input/frame seq, two
+  callbacks in flight, busy-buffer catch-up damage/parity, resize with pending
+  callbacks (via the additive test-only `control-frame` latency-bench hook that
+  queues maximize/unmaximize right after a committed frame, arms one real
+  uncommitted `wl_surface.frame` callback so pending-callback teardown stays
+  deterministic even if the just-committed callback already completed, and
+  pauses bench input until the configure arrives), setup-step
+  partial-vs-full PPM parity, no spin CPU, nonzero-tail
+  bench, and token non-leak; `113-render-hotpath.sh` verifies per-attach parity
+  on all cases and 27 intermediate real-callback transition steps
+  (maximize/unmaximize/zoom/theme/execute overlays/splits/open-file prompt/save)
+  against full-redraw PPMs plus token non-leak; `110-interactive-latency.sh`
+  validates the additive meta/frame diagnostics and off-by-default parity
+  sentinel while stdout/PPM stay identical and the token does not leak;
+  `118-input-pipeline.sh` enables per-attach parity checks across ordered
+  burst/conflict/prompt/quit/sync/disconnect runs and verifies burst parity in
+  its latency samples.
+
+Controlled same-window A/B (headless Weston 2000×1200@scale 2, focused 9
+scenarios `--repeat 2`, same current service binary, pre-030 host built from
+`71b5ac494` whose host source is identical to `0e56a72a1`, current host from
+this branch at `8a2e9dfac`, all 9 PASS twice): order `pre → current` ran
+01:06:21–01:06:41 / 01:06:56–01:07:16 with loadavg `0.32/0.84/1.18 →
+0.95/0.95/1.21` then `0.88/0.94/1.20 → 1.21/1.01/1.22`; reverse order
+`current → pre` ran 01:08:33–01:08:53 / 01:08:53–01:09:13 with loadavg
+`0.56/0.85/1.15 → 0.99/0.93/1.16` then `0.99/0.93/1.16 → 1.49/1.05/1.20`.
+Full p50/p95/max table and current breakdown are in `bench/LATENCY.md`.
+
+Verdict: the large scroll/Dir/cockpit regressions in the 030 table are not
+reproduced against the pre-030 host in the same window. Typing/repeat improve
+sharply (small-file render p95 ~17–22 → 4–10 ms; input→commit p95 ~47–60 →
+15–32 ms; input→frame p95 ~73–86 → 40–64 ms), Dir-watcher and cockpit-edit
+improve (Dir input→commit p95 155–156 → 85–106 ms, frame p95 227–241 → 135–154;
+cockpit commit p95 50–65 → 44–47 ms, frame p95 86–133 → 101–112 with conflicts
+25–28 → 10 and service CPU 420–440 → 290–310 ms), scroll input→commit is
+neutral (p95 68.8–75.7 vs 66.7–76.2 ms), and code-stream-only has 0 inputs and
+passes both (8–10 external frames, comparable service CPU). Scroll input→frame
+is +19–27 ms p95, but the pre-030 recorder under-reported it: its own p95
+input→commit + commit→frame (`75.7 + 56.7 = 132.4 ms`) exceeds its reported
+input→frame p95 (`101.5 ms`), and cockpit likewise reported commit p95 below
+its own queue+service+render; the corrected recorder matches frame callbacks by
+sequence and only credits commits after response/view updates. Current scroll
+breakdown shows neutral commit, `commit_to_frame` ~54–57 ms p95, render p95
+28–35 ms, and no zero-timeout spin. No further host pipeline fix is needed;
+the 047 fixes remain the buffer catch-up/correctness and resize-stall fixes
+above.
+
+Budgets (proposal only; not gated): keep 030's small-file typing/repeat
+input→commit p95 ≤ 25 ms and large-file windowed ≤ 50 ms (observed 15–32 ms);
+re-propose small-file typing/repeat input→frame p95 ≤ 50 ms on headless seats
+(observed 40.7–50.4 ms; 030's 35 ms ignores ~24–25 ms commit→frame pacing plus
+frame_wait), large-file windowed ≤ 75 ms (observed 63.6–63.7 ms), and
+host-attributable `queue+render+commit` p95 ≤ 40 ms for service-bound
+scroll/Dir-watcher/cockpit (observed ~28–35 ms fastest render case scroll,
+~25 ms Dir, ~12 ms cockpit) with end-to-end tied to service RTT/frame pacing.
+Structural assertions (parity, two-callback cap, input order, no spin/leak,
+exact save) stay in default tests; timing remains informational.
+
+## Native workspace-search UI (`search files`, `match files`)
+
+The native host provides a daily-use read-only workspace-search UI backed by
+the async service ops `workspace-search` and `workspace-search-cancel`
+(`logic-go/PROTOCOL.md`). Commands registered for `A-x`/execute (service
+windows, all surfaces): `search files` and `search files recursively` (literal
+mode), `match files` and `match files recursively` (regex mode). A command opens
+the window prompt kind `search-query`; Enter submits with the current path
+(default `.`), `Tab` opens `search-path` to edit the workspace-relative subdir
+(Tab returns to query, Enter searches), `A-c`/`C-c` toggles case sensitivity,
+and Escape/`C-g` cancels. Empty/over-long queries stay in the prompt with
+`host_prompt_error` (`empty_query`/`query_too_long`, no request).
+
+On submit the host sends one asynchronous `workspace-search` request (query,
+path, regex, case sensitivity, limit, timeout; defaults case-sensitive,
+limit 200, timeout 5000 ms) and opens a deterministic read-only results overlay
+(`search-results`) showing plain `path:line:col: text` rows (no leading
+ordinal) and a concise `Search: <query> in <path>` header/status with human
+state notes (`searching...`, `no matches`, `truncated`, `timed out`,
+`cancelled`, `invalid pattern`, `search failed`) instead of raw `key=value`
+telemetry; truncated/timed-out/cancelled/capped details remain in the
+additive search logs. The serialized service client tracks async request IDs separately
+from sync responses, so other service requests keep working while a search is
+in flight and an async response never clobbers sync response state. Navigation:
+Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p` (clamped), Home/End; Enter opens the selected
+match with `open-file` at its exact line/col (`replace:true`) and closes the
+overlay; Escape/`C-g` closes and, while in flight, sends
+`workspace-search-cancel` using the original request id. Stale responses are
+ignored (`search_stale`). Search itself never bumps `seq`, publishes subscriber
+events, mutates buffers/views, or enters restore snapshots.
+
+Script hooks: `search open [literal|regex] [case|nocase]`, `search query
+<text>`, `search path <path>`, `search mode literal|regex`,
+`search case sensitive|insensitive`, `search limit N`, `search timeout MS`,
+`search submit`, `search run <text>`, `search wait [ms]`, `search
+next|prev|select <n>|open-result [n]|cancel|status`. Additive logs
+(`search_open`, `search_option`, `search_request`, `search_result`,
+`search_select`, `search_open_result`, `search_cancel`,
+`search_cancel_request`, `search_wait`, `search_status`, `search_stale`, plus
+`service_search_response` and `host_status`) contain counts/status/flags only:
+query text and match preview text are never written to logs, and prompt logs
+and script step lines redact search arguments. Headless coverage lives in
+`test-headless.sh` (literal/regex/case/subdir/no-match/truncation/timeout/
+cancel/stale/error, prompt keys, navigation, exact-line open, async op
+interleaving, PPM/ink, and query/result/token non-leak).
+
+## Native VC/Git read view (`C-x v` prefix, todo 039)
+
+The native host provides a read-only VC/Git special view backed by the
+bounded async Go service ops `vc`/`vc-cancel` (`logic-go/PROTOCOL.md`). Truth
+is the filesystem/Git worktree via argv-exec `git` (no shell), never Electron
+UI state; mutations are not offered (read-only role rejects mutation actions
+with `capability_denied`, edit/command return structured `unsupported` with
+`no_mutation:true`). Commands `vc diff` (`C-x v =`), `vc status` (`C-x v v`),
+`vc log` (`C-x v l`), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
+`vc prev hunk` (`C-x v p`), `vc open` (`C-x v o`), and `vc close`
+(`C-x v q`) are registered for all service surfaces and work through A-x,
+script, profile bindings, and `C-h k` describe-key. On focused Code the
+existing exact `C-x v` code-steer key is preserved; all other service
+surfaces treat `C-x v` as a pending prefix (`C-x v =`, etc.) with normal
+pending status display. Opening the VC view is pane-local (same special
+buffer model as Man/Options/Buffers), keeps pane focus/split/bury semantics
+and editor editing keys intact outside the VC view; opening a source line or
+any successful non-preserve service op auto-closes it.
+
+`vc diff` requests structured diff lines + kinds and hunks (old/new ranges,
+header, `open_line`, `original_line`, `action:"open-file"`) for the focused
+editable file or optional path against HEAD/index in `head`/`unstaged`/
+`staged` modes; binary files return `binary:true,status:"binary"` with no
+payload, files over 2 MiB return `large:true,truncated:true,status:"large"`,
+and diffs over byte/line/hunk caps truncate with a visible `(truncated)`
+marker. `vc status` shows branch/detached/no-HEAD + changed files with
+staged/unstaged/staged+unstaged/untracked/conflicted state; `vc log` shows
+bounded commit summaries (or no-HEAD); `info` returns repository branch/HEAD/
+upstream/dirty counts and configured remote **name** only (never remote URL
+or credential material). Path/worktree discovery attempts absolute/`..`/
+symlink paths per todo 075 (no app-level workspace confinement; symlinked
+directories are resolved for repo containment), surfacing structured
+`not_repository`/`outside_repository`/`git_unavailable`/`vc_failed` errors as
+clean human-readable status (`VC: not a git repository`, etc.) with no raw
+stderr/path leak.
+
+The view renders a visible `VC: diff ... hunk X/Y lines A-B of N` /
+`VC: status ... N changed` / `VC: log ... N commits` header with colorized
+diff add/del/context/header rows, footer hunk/summary and key hints, scrollbar
+and body scroll (Down/Up/j/k/PageUp/PageDown/Space/Backspace/Home/End),
+hunk navigation (`n`/p/Tab/Shift-Tab, `vc next/prev/hunk <n>`), `Enter`/`o`
+to open the selected hunk's source line via `open-file` (line = hunk
+`open_line`), `g` refresh, `q` bury, Escape/C-g close/cancel, footer/header/
+outside click no-ops and body hunk click selection with hand cursor on hunk
+rows. Request-id stale isolation ignores cancelled/superseded responses;
+in-flight cancel sends `vc-cancel` and kills the git process group; partial
+dirty-row scene hashing supports partial-vs-full redraw PPM parity across
+light/dark/scale. Logs never include path/branch/line/commit-subject text,
+remote URLs, credentials, or capability tokens; `vc_result`/`vc_status`/
+`vc_request`/`vc_cancel`/`vc_stale`/service response lines carry bounded
+counts/status only.
+
+## Native man page buffer (`man`, `C-h u`)
+
+The native host provides a daily-use read-only system manual buffer backed by
+the async service ops `man` and `man-cancel` (`logic-go/PROTOCOL.md`). Command
+`man` (A-x/execute, all service surfaces) and key `C-h u` bring back a buried
+man buffer into the active pane (preserving its page, scroll, section/link
+selection and result without a new request; logs `man_open action=restore`) or
+open the window prompt kind `man-query` when no man buffer exists; while the
+man buffer is already visible they open the prompt to look up another page.
+Enter `page`, `page section`, or `page(section)` with safe lowercase
+page/section tokens. Invalid/unsafe/empty input stays in the prompt with a
+redacted `host_prompt_error` and sends no request. Enter submits one async
+`man` request (default 5000 ms bounded timeout, script/`man timeout` 1..30000
+ms); the shared async response table tracks search/man request kinds
+separately from sync responses, so other service ops keep working while a page
+renders and async results never clobber sync state.
+
+The man page is a pane-local normal host special buffer/view
+(`HostSpecialView` kind MAN + `HostMan` in `wayland-host.c`), like the Buffers
+list, Options and Help: Buffer views. Visible headers use concise human text
+(`Man: title(section)  lines X-Y of N`, state notes such as `(truncated)`,
+`loading...`, `page not found`), with `Sections:`/`Links:` lists and `<`
+markers instead of raw counters; log status remains safe (`Man: page`). `HostSpecialView` tracks a bounded list
+of panes showing the special buffer (membership), so it behaves like the same
+Buf in multiple Electron panes: `C-o`/`C-x 2`/`C-x 3` pane split on a pane
+showing Man duplicates the view into the new pane, focuses the new pane, and
+keeps the buffer visible in both panes; further `C-o` cycles pane focus
+without closing or cancelling it. It is drawn inside every member pane's own
+content rectangle (inside the pane rect, below the area tab bar when visible,
+clipped to that pane) — not as a
+whole-window overlay — showing a title/section/line header, scrollable styled
+page lines preserving indentation/plain text layout, a section list, and a link
+list, while keeping pane chrome/area tab bar/focus border and the service
+layout/ring untouched, without bumping service `seq`, publishing events,
+mutating buffers/views, or entering restore state. The service `man` response
+adds bounded sparse `spans[]` (byte-offset runs over unchanged plain `lines`);
+the host client clamps/caps them and `host_man_draw_pane` draws each run with
+Trich theme palette emphasis rather than stamping every page line emphasized:
+uncovered/body text uses `pal->text_primary` (normal foreground), section
+headings use `pal->syntax[SYN_TYPE]` (Trich `--clr-nb0`/`--clr-syntax2`
+Solarized blue `#268bd2`, taking precedence if an SGR color were also present),
+bold/emphasis use `pal->text_emph`, links use the existing
+`pal->dir_link` color, italic/underline use `pal->text_dim`, and optional
+basic SGR foreground colors map to the existing syntax palette classes.
+Overstrike (`\fB`/`\fI`/`\f(BI`) and SGR bold/italic/underline/color/reset
+sequences are parsed in the service without changing plain lines, caps,
+sections, links, or async request/cancel/log contracts; span caps (32/line,
+4096/page) set `spans_truncated`/`truncated` and never log page text. Per-span
+drawing advances by `display_width_segment` over the plain line so inline/footer
+link pointer hit-testing, cursor, scrollbar, pane/footer geometry and UTF-8
+display-width behavior stay identical; old services without `spans` render
+plain body text in the normal foreground. Pointer hit-testing, cursor and
+scrollbars use the pane under the pointer; keys, scroll and status apply only
+when the active pane shows the special buffer. Local keys: `n`/`p`
+next/prev section, `Tab`/`Shift-Tab` next/prev link, `Enter`/`o` open the
+selected `man:name(section)` link as a new safe `man` request (non-man schemes
+and unsafe targets fail closed), `Space`/`Page_Down`/`C-v` and
+`Backspace`/`Page_Up`/`A-v` page scroll, `Down`/`j`/`C-n` and
+`Up`/`k`/`C-p` line scroll, `Home`/`End` or `A-</A->` top/bottom, `g`
+refresh, `q` and `C-x C-b` bury the man view through the shared service ring
+(leaving the previous/next service buffer visible and keeping the man buffer
+restorable), and `Escape`/`C-g` close the active pane's view (resetting the
+special state only when the last member pane view goes away). Burying,
+closing or replacing from one split pane removes only that pane's view and
+leaves the other pane showing Man; pane split/focus/close/max cleanup keeps
+membership bounded and pane close prunes vanished panes. Because it is a
+normal pane view, global routing runs first: `C-h k` describe-key,
+`C-x C-j` parent, `C-o` pane next-or-split, `C-x A-b` Buffers, `C-h b`
+describe buffer, `A-x`, profile bindings and other `C-x`/`C-h`/`C-c` keys are
+not swallowed; local page keys run after prompts/samples but before service
+global page scrolling. Closing, cancelling, burying or replacing the last
+view while a request is in flight sends `man-cancel` with the original request
+id; successful non-man service requests auto-close the active pane's view
+(a service op in another pane does not disturb Man); stale responses are
+ignored (`man_stale`). Timeout and cancelled results show their
+status flags; missing/ambiguous/failed errors show their structured code
+(ambiguous section choices) without paths, stderr, page text, or secrets.
+
+Logs contain only counts/status/flags and line/section/link indices; page
+names, titles, paths, page text, link text/hrefs, and prompt topic text are
+never written to stdout/stderr/service logs, and prompt/script-step logs redact
+man arguments. Headless coverage lives in `test-headless.sh` with a
+deterministic fake `man` on `PATH`: command/chord prompt, keyboard and script
+input, rendering/scroll/section/link navigation and link open, missing/
+ambiguous/failed/timeout/cancel/close, service auto-close, stale isolation,
+pane-local special buffer drawing/bury/restore (`q`, `C-x C-b`, `man`, `C-h
+u`), global key routing (`C-h k`, `C-x C-j`, `C-o`, `C-x A-b`, `C-h b`),
+PPM/ink evidence, seq/view non-mutation, and page/title/path/topic/link/token
+non-leak. `tests/135-man-style.sh` covers styled spans/rendering in dark and
+light themes with exact palette pixel counts for body/heading-blue/emphasis/
+dim/link/SGR-color spans (heading blue distinct from emphasis/body), a
+no-uniform-bold check, and inline link pointer click geometry after span
+rendering.
+
+## Mouse text selection (drag, shift, double/triple click)
+
+Editable text in the core slice buffer and service views (legacy and
+`--windowed-view`) supports CodeMirror-style mouse selection through the normal
+Wayland pointer press/motion/release path:
+
+- Plain left click sets point and clears an active mark/selection (it sends
+  `mark-unset` only when a mark is active, then the existing `set-point`, so
+  single-click behavior and `windowed_click` logs are preserved).
+- Press+drag from an editable text cell anchors the mark at the press byte
+  offset and moves point to the current cell across lines and newlines, in
+  either direction; release ends the drag and leaves the selection active.
+  Motion outside the originating pane/view or over a non-editable surface or
+  overlay is skipped without dispatching stray `set-point`/mark/selection
+  requests and can resume if it returns inside. No auto-scroll is performed;
+  drag clamps to cells actually under the pointer.
+- Shift-click extends from the active selection anchor (`mark` when active) or
+  from the previous point when no mark is active, replacing point and keeping
+  the anchor, then can continue as a drag.
+- Double-click selects the word/glyph run under the pointer using UTF-8
+  codepoint groups (letters/digits/underscore/non-ASCII word runs, whitespace
+  runs, other punctuation runs), so combining sequences, wide glyphs and tabs
+  map through display-cell geometry. Triple-click selects the whole line and,
+  matching CodeMirror `selectLine`, includes the trailing newline byte when
+  the line has one; the last line without a trailing newline selects only its
+  text (an empty final line selects nothing).
+- Multi-click detection uses the Wayland event `time` and logical pointer
+  position: clicks within 400 ms and 4 logical px cycle 1 (click), 2 (word),
+  3 (line); a slower or farther click starts a new single click. Script hooks
+  accept explicit times or use deterministic synthetic timestamps so tests
+  need no sleeps/timers.
+- Selection geometry honors host display cells (wide/combining UTF-8, tabs),
+  horizontal `scroll.x`, scrolled `first_line`, window `start_line`/windowed
+  lines, output scale and `margin_px`; margin/gutter non-text clicks are
+  ignored. Windowed views use local window-line text plus `view-point` line
+  origin/fallback; missing line/capability is a graceful no-op with
+  `windowed_click unsupported`.
+- Selection gestures emit one atomic apply command
+  `["command","set-selection",anchor,point]` implemented identically in the Go
+  core/service and C slice (clamps to buffer length, updates only existing
+  `mark`/`point` state and `set-selection` effect; described in
+  `../logic-go/PROTOCOL.md`). Existing keyboard mark/point commands and
+  `A-w`/`C-w`/`C-y`/C-g/Escape behavior are unchanged: copy/cut act on the
+  exact selected region and C-g/Escape clear the active selection.
+- Selection starts only from editable text; tabs, scrollbars, window controls,
+  pane borders, prompts/overlays, Dir rows, Code rows and output keep their
+  existing click precedence. Additive logs are listed in "Additive logs" above;
+  they contain bounded escaped view/pane ids and offsets, never buffer text.
+
+Headless coverage: `tests/108-mouse-selection.sh` (core, legacy and windowed
+drag/shift/word/line/clear/outside/wide/tab/combining/scroll/start_line/copy/
+cut/PPM, margin and deterministic multi-click time checks, Dir non-editable
+regression) plus existing pointer/Dir/Code/execute/prompt scripts run by
+`make check`.
+
+## Trich-style scrollbars and selection/edit redraw
+
+- **Scrollbars** mirror `js/scrollbar.mjs` + `css/bred.css`: a vertical 14
+  logical px gutter on the right of overflowing panes/core/man, filled
+  with the bar background and containing double/single arrow buttons at each
+  end plus a rounded pill thumb (min 18 px, inset 3 px) in the dim text colour;
+  the text clip reserves this gutter so text never overlaps it. Horizontal
+  bars are a 12 logical px bare overlay at the pane bottom shown only while
+  the pointer is near or dragging, drawn over the active-line underline when
+  scrolled. Pointer click handles arrow buttons, track paging, and thumb drag
+  (`scrollbar_drag` logs); wheel/hover state is preserved, and every scrollbar
+  scroll logs additive `info host_scrollbar action=... source=... axis=... target=...
+  pos=... old=... max=... moved=...` while pane scrolling uses the existing
+  `view-scroll` protocol.
+- **Edit redraw**: an edit keeps the previous same-document tree-sitter span
+  cache visible while the replacement parse is pending, instead of dropping to
+  lexical colours for a frame and flashing the whole visible text. Selection
+  ranges (mark..point) draw the Trich `blueLight` selection background under
+  the text, and active-line underlines remain visible below selection.
+
+## Global page scroll (`A-v`/`C-v`/PageUp/PageDown) and `C-l` recenter
+
+The six page-scroll keys `A-v`, `C-v`, `Page_Up`, `PageUp`, `Page_Down`, and
+`PageDown` are handled in one shared host path for both service and core mode
+before C-x/pending prefixes and before service key forwarding. Prompts and the
+man viewer consume keys first. In editable service panes
+and the core slice buffer the page is the active visible row span minus one
+(service pane content rows or `vis_rows`), and the point line moves with the
+viewport by that page, clamped to 0..lines-1. The display-column goal is
+remembered across consecutive page moves and restored when a later line is
+long enough, while shorter/empty lines clamp it and update only the actual
+column. Service panes send `view-scroll` `dy` followed by `apply
+["command","set-point",offset]` (using local text/window offset or the
+read-only `view-point` op for windowed gaps); core uses the slice `set-point`
+command. Cursor reveal and horizontal scroll run through the existing
+`service_hscroll`/`view-scroll` x path. Non-editable Code/output/man
+views stay viewport-only; a focused Dir view scrolls its viewport and moves
+its point by the same page (`view-scroll` `dy` + `dir move delta=±page`) with
+`host_dir_page`, keeping marks/selection unchanged.
+Marks/selection are never mutated by page navigation. Commands
+`scroll up` (`A-v`, alias `Page_Up`) and `scroll down` (`C-v`, alias
+`Page_Down`) are registered for both service and core on all surfaces and take
+the same editable point-follow path. Each handled scroll logs
+`info host_scroll action=up|down source=key|command|... seq=... page=N`;
+editable moves additionally log `info host_page ... surface=editable|core
+from_line=... to_line=... goal_col=... point_offset=... moved=...
+old_first=... first=... response_ok=...`.
+
+`C-l` is bound globally (service and core, all surfaces, A-x `recenter`,
+describe-key and profile lookups) to `recenter`. In editable service panes and
+the core buffer it scrolls the viewport so the point line is centered
+vertically (`first_line = clamp(point_line - rows/2, 0, lines - rows)`) without
+changing the point text offset or horizontal scroll; `host_recenter` logs the
+line/rows/old_first/first/moved/point_offset/result. In non-editor views it is
+a silent no-op (`editable=0 result=noop reason=not_editable`) like Trich
+`Pane.recenter`: no service request, apply event, or seq change.
+
+`test-headless.sh` covers editable service legacy+windowed and core
+point-follow on C-v/A-v/Page_Down/Page_Up, end/start clamping, display-column
+goal memory across short lines, recenter start/mid/end clamping via key and
+command, point offset preservation, non-editor Dir/Code page scroll unchanged
+and recenter no-op, plus PPM/point/scroll logs. `test-editops.sh` covers the
+editable point-follow scroll path in both service schema modes.
+
+## Native rendered Markdown view (`kind:"markdown"`, todo 076)
+
+Markdown files opened from Dir with Enter (`.md`/`.markdown`/`.mdown`/`.mkd`,
+case-insensitive, including workspace and `@samples`) open as the service-owned
+read-only `markdown` structured view (`surface:"markdown"`, title
+`Rich: <file>`, mode key `rich`/name `Rich`, markdown icon badge `M`) in the
+normal pane/area-tab/split machinery. Non-markdown files keep editable Enter;
+Dir `e` sends `editable:true` and opens the markdown source editable, as does
+`e`/`markdown edit` from the rendered view (reusing an existing editable buffer/
+view for the same path and preserving unsaved edits). `rich`/`view` (`A-x`,
+profile bindings, `command run`) renders the current editable markdown buffer,
+including unsaved buffer text, into a Rich view. Host `C-x C-j` from a rendered
+view uses its source path to open/reveal the parent Dir (including `@samples`).
+
+Host rendering lives in `host_markdown.c` from the service snapshot's rendered
+`lines` plus additive `markdown.spans[]`/`line_scales[]`/`links[]`/`anchors[]`/
+`code_blocks[]`: style tokens map to the existing light/dark Trich/Solarized
+palette (all `h1..h6`/`heading` tokens use the same `text_emph` emphasis color
+with hierarchy carried by Trich-like glyph sizes from `line_scales[]` — h1 2.0,
+h2 1.75, h3 1.5, h4 1.25, h5 1.125, h6 1.0625 — plus spacer grid rows from the
+service; `bold` emphasis, `italic`/`strike` dim, `link` violet, inline `code`/
+`code-block` syntax colors, quote/list/task/table/rule/html/math/image/fallback
+emphasis), and fenced code blocks with a recognized lang
+(`go`/`c`/`js`/`py`/`json`/`sh`/`sql`/`html`/`xml`/`make`/`cmake`/`css`/`diff`)
+reuse the bounded host syntax highlighter when available (`--no-syntax` falls
+back to markdown `code-block` styling; CSS fences use the same compatible
+path as todo 078). Rendering wraps to pane width in the service and supports
+horizontal overflow/scroll for wide tables/code, pointer link hover/click with
+hand cursor, keyboard selected-link highlight, `Tab`/`Shift-Tab` (or `]`/`[`)
+next/previous link/anchor, `Enter`/`o` activate selected link/anchor, `e` edit
+source, `r`/`g`/`C-c A-r`/`revert buffer` reload rendered source, `j`/`k`/
+arrows/`C-n`/`C-p`, `Space`/`Backspace`/Page keys/`C-v`/`A-v` scroll, `Home`/`End`
+or `A-</A->`, `q` bury, and `C-x k`/`close buffer`/tabs/splits/pane focus/max/
+history like any structured view. Read-only typing/undo/save never sends
+mutations to the service; the service rejects apply/save/undo on markdown with
+`read_only_view` and `view-point` returns `read_only_view`. Link activation
+sends `markdown-link`: internal `#anchor` scrolls within the document; relative
+file links render markdown targets or open editable targets (safe structured
+`link_escape`/`link_not_found` errors for escaping/missing targets); external
+`http`/`https`/`mailto` links log only scheme/ok and launch `xdg-open` via
+direct `execvp` argv (no shell interpolation), failing closed/no-op when
+unavailable or invalid. Raw HTML is rendered literally/muted and never
+executed.
+
+Deterministic script hooks: `open-markdown PATH [current|split] [vertical|
+horizontal] [replace|noreplace]`, `markdown open ...`, `markdown status`,
+`markdown render`/`rich`, `markdown edit`, `markdown reload`/`revert`,
+`markdown link next|prev|<index>`, `markdown next|prev`,
+`markdown-edit`, `markdown-reload`, `markdown-link <index|next|prev>`; logs use
+`host_markdown_action`/`host_markdown_open`/`host_markdown_status`/
+`host_markdown_pointer`/`host_markdown_link` with bounded status/counts and
+never source text, link hrefs, or secrets. Source refresh uses explicit reload/
+revert or the bounded file-watch ticker; fallback binary/oversized/malformed
+inputs render bounded safe placeholder/plain lines. Restore persists only the
+validated relative source path (`@samples` alias markdown views are omitted like
+other alias buffers/listings), re-renders current disk content on load, and
+falls back safely if missing. Residual limitations: free-text mouse drag
+selection/copy of rendered spans is not implemented (links are selectable and
+`e` opens the source buffer for ordinary text selection/copy); rendered views
+do not expose raw markdown via a new agent raw op (use `e`/editable buffer
+operations); external browser opening depends on `xdg-open` existing; relative
+link targets are confined to the workspace/`@samples` root.
+
+## Bundled language samples (`samples`)
+## Bundled language samples (`samples`)
+
+`samples/` holds concise checked-in samples (<4 KiB each) for Go,
+C, C++, JavaScript, JSON, Python, SQL, HTML, XML, Make, CMake, Shell,
+Markdown, and Diff, plus `README.md`. Command `samples` ("Open bundled language
+samples") is registered for both contexts and all surfaces with no default key
+(so profile bindings can invoke it and A-x `samples` opens it).
+
+The `samples` command mirrors Electron Bred: it opens the resolved samples
+directory as an ordinary Dir view in the current pane (`replace:true`), never
+as a whole-window overlay and never intercepting host keys. From that Dir,
+`Enter`/`o`/`click` opens a sample as a normal editable file view (editing and
+saving work through the usual buffer/save path); global keys such as `C-h k`,
+`C-x C-j` parent/reveal, `C-x C-b`/`q` bury, scroll keys, horizontal scroll,
+theme switching, and split panes behave exactly as in any other Dir/sample
+view. No host-owned samples UI, picker, viewer, or key path remains.
+
+Directory resolution uses `--samples-dir`, then `TRICH_SAMPLES_DIR`, then the
+`samples` directory found by walking `/proc/self/exe` ancestry. A
+missing, unreadable, non-directory, or symlinked samples dir logs structured
+`samples_open ok=0`/`samples_error` and is a no-op. The host prevalidates and
+sends a `samples-open` window request; its `fields` (which carry the absolute
+path) are redacted in `window_request` and `script_step` logs, and the service
+validates/canonicalizes the directory again without echoing absolute paths.
+
+If the canonical samples directory lies inside the workspace root, the service
+opens it with the ordinary workspace-relative Dir path (`dirRefresh`,
+`open-dir`, `open-file`, save, and parent reveal use normal workspace paths).
+If it lies outside the workspace, the service registers one bounded `@samples`
+alias rooted at that canonical directory: the Dir view uses the fixed
+`@samples` path and `Dir samples` title (never the absolute path), and the
+alias lists only safe regular, owned, readable files, sorted by name and
+capped at 64 entries; hidden files, symlinks, directories, and unowned or
+unreadable entries are skipped. Opening/saving `@samples/<name>` resolves
+through the bounded samples root only for names returned by that bounded
+scan, so `..` traversal, hidden entries, and symlinks cannot escape the
+read-only `@samples` alias; mutating
+Dir operations are rejected (editing/saving listed sample files themselves is
+allowed). Sample content is redacted from host `service_text` logs;
+`samples_open`, `samples_status`, `samples_error` log only safe counts,
+selection, and fixed alias/relative paths, never directory paths, contents, or
+secrets. `@samples` buffers, listings and rendered markdown views are omitted
+from restore snapshots and never restored. `C-x C-j` from an `@samples/<name>`
+buffer or rendered markdown view opens/reveals the `@samples` Dir selecting
+that entry. Enter on a markdown sample (`markdown.md`) renders the Rich view;
+the bundled `markdown.md` is an extended bounded showcase of the supported
+Rich viewer constructs (headings/setext/anchors, emphasis/strike/code,
+escapes/entities, nested lists/tasks, nested quotes, rules, highlighted
+fenced/indented code, aligned tables with escapes, links/anchors/images/
+autolinks and labeled literal HTML/math/reference-style edges, Unicode and
+long-line wrapping), while `e` opens the editable source buffer for
+edits/saves.
+
+`test-editops.sh` covers page scroll keys/commands/describe/point-follow,
+samples open in the current pane, Dir entries/selection, sample edit/save,
+global `C-h k`/`C-x C-j`/bury, hscroll/theme PPM changes, safe-dir filtering,
+alias escape rejection, missing/symlink/env/default dirs, 64-file bound, and
+path/content/token non-leak in legacy and windowed modes. `test-headless.sh`
+covers workspace-inside and external alias samples dirs, current/split-pane
+open, editable samples, global keys/parent/bury, syntax/redaction, PPM, and
+token non-leak, in addition to service/core page scroll and recenter checks.
+
+## Options buffer (`options`) and bridge persistence
+
+Command `options` ("Show options") is registered for both contexts and all
+surfaces with no default key, so `A-x options`, `M-x options`, `command run
+options`, profile bindings, and the script hooks above switch the current pane
+to the singleton host Options buffer. Like Electron `js/opt-ui.mjs` (Buf
+`Options`, view mode) it is a normal pane-local host special buffer/view
+(`HostSpecialView` kind Options + `HostOptions` in `wayland-host.c`), not a
+whole-window overlay: it is drawn inside the active pane's content rectangle
+(inside the pane rect, below the area tab bar and pane chrome when visible,
+clipped to that pane), keeps pane focus and area tabs, the
+service layout/ring and `seq` untouched, and never enters service
+context/restore state. Options participates in the shared `HostSpecialView`
+pane membership: `C-o`/pane split duplicates the Options view into both panes
+(focus moves to the new pane), further `C-o` cycles pane focus, and
+`options` in another pane adds/opens the singleton buffer view there; its
+selection, expanded details and pending edits persist while buried.
+
+The buffer mirrors the Electron Options UI in the native cell grid: a
+concise `Options  target: <profile|global>` header and status (no
+`(N) name / value / type` or count/selection/scroll dump), sorted
+name/value/type/scope rows without a leading selection glyph (selection uses
+background fill), and bounded scrolling (`Up`/`Down`/`j`/`k`/`n`/`p`/`C-n`/`C-p`, `Home`/`End`,
+`Page_Down`/`Space`/`C-v`, `Page_Up`/`Backspace`/`A-v`; wheel scrolls it).
+Built-ins `core.fontSize` (int) and `core.theme.mode` (str) always show their
+current effective host values/types, alongside bounded (max 64) profile-config
+options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
+`struct`). The scope column shows the effective source (`default`, `global`,
+`profile`, `init`) plus `*` when a lower explicit layer is shadowed; commands
+`options profile`/`options global` open the buffer targeting that layer.
+
+`Enter` or a pointer click toggles a boolean option (`true`/`false`), toggles
+`core.theme.mode` between `dark`/`light` (applying the host palette), and
+expands/collapses array/struct rows into indented pretty-printed JSON detail
+(bounded to 2 KiB / 24 lines with safe truncation). `t` switches the edit
+target layer between `profile` (default) and `global`; `d` deletes/resets the
+selected key in the target layer so the effective value falls back
+profile -> global -> default (the displayed value/source updates immediately
+from `option_meta` layers/defaults). `g` re-reads the profile config file,
+preserving pending edits and the selected option; `Escape`/`C-g` closes the
+special view without touching service state, while `q` and `C-x C-b` bury it
+through the shared service ring leaving the previous/next service buffer
+visible (the singleton `options` command brings it back). Script hooks add
+`options scope|target profile|global`, `options set <key> <json>` (optional
+leading scope), and `options delete <key>` (optional leading scope); `A-x
+options global`/`options profile` are registered command-palette entries.
+Sensitive option names (segments such as `secret`, `token`, `password`,
+`key`, `auth`, credentials) render as `********` in both value and detail
+columns. Logs (`options_open`, `options_list`/`options_item`, `options_select`,
+`options_toggle`, `options_set`, `options_delete`, `options_scope`,
+`options_change`, `options_detail`, `options_refresh`, `options_close`,
+`options_status`) contain only names, types, scopes, indices, booleans, counts,
+pane ids, and events — never option values.
+
+Because Options is a normal host special buffer, global routing runs before
+its local keys: `C-h k` describe-key, `C-x C-j` parent, `C-o` pane
+next-or-split, `C-x A-b` Buffers list, `A-x`, profile bindings and other
+`C-x`/`C-h`/`C-c` keys are not swallowed, and successful non-Options service
+requests auto-close only the active pane's view (a split pane keeps its own
+view); `q`/`C-x C-b`/`Escape` remove the active pane's view, resetting the
+singleton state only when the last member pane view is gone. The Buffers list
+`pseudo_hook` provides
+Options as a singleton pseudo row (`view="Options"`, `name="Options"`,
+`mode="view"`, icon `P`); Enter/click on that row opens the pane-local Options
+buffer in the active pane.
+
+Changed options are recorded in a bounded host pending map (keyed by option
+name with the selected `profile`/`global` scope, value or delete, compared to
+that layer's loaded value) and written on exit as an additive optional
+`"option_changes"` object in the `trich-window-state/v1` bridge file (mode
+0600): `{ "<key>": { "scope": "profile|global", "value": <json> } }` or
+`{ "<key>": { "scope": "profile|global", "delete": true } }` (the single-change
+per key follows the last edit to that key in the host session). The launcher
+validates the whole map (bounded keys/depth/nodes/string size and schema
+checks), ignores invalid/oversized maps whole with a generic warning, applies
+sets/deletes only to the named profile SQLite `opt` table or global store
+(delete of an absent key is a no-op; global stores are created only for global
+sets), and still accepts the legacy `"options": { "<key>": <json> }` map as
+profile-layer sets. A bridge containing both maps is rejected whole. Host
+bridge buffers are enlarged (32 KiB option map / 64 KiB state) and an
+oversized pending map is rejected cleanly with `options_bridge ok=0
+reason=too_large`, removing any stale bridge instead of writing partial JSON.
+On the next launch `trich-profile-config` still applies `init.mjs` options over
+persisted values. The normal bridge keys (`width`, `height`, `size_px`,
+`theme`, ...) remain unchanged; when `option_changes` owns `core.theme.mode`
+or `core.fontSize` the launcher skips the top-level profile write so global
+edits/deletes stay in their layer, and it also skips a top-level theme/size_px
+value that only echoes an inherited effective global-layer value (no profile
+override), so normal host saves never copy a global option into the profile;
+explicit host theme/zoom changes still persist to the profile opt table. Option values are never written to
+stdout/stderr/logs. `test-headless.sh` covers A-x/command/script open, sorted
+rows/builtins, bool and theme toggles (PPM/log), array/struct detail expand,
+`g` refresh, Escape close, secret redaction/non-leak, the bridge changed map,
+pane-local drawing/movement, `q`/`C-x C-b` bury and reopen, Buffers list
+pseudo-hook listing/activation, global `C-h k`/`C-x C-j`/`C-o`/`C-x A-b`
+routing while Options is open, and `tests/123-option-scope.sh` covers scope
+markers, target-layer `t`/commands/script, set/delete/fallback, theme/PPM and
+scale=2 parity, bounded bridge JSON, and non-leak; `trich-check.sh`
+covers bridge-to-`opt`/global persistence, isolation, legacy map, invalid-map
+ignore, and non-leak.
+
+## Native Buffers list (`buffers`, `C-x A-b`)
+
+`C-x b` / command `switch to buffer` opens the same pane-local buffer list as a
+Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
+rows stay in service MRU order with the focused/current buffer moved last so
+the first selected row is another buffer; typing filters immediately by
+name/path/mode/kind, Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
+keys move the selection, Enter switches the active pane to the selected
+service view (or activates the Options pseudo row) and closes the prompt,
+Escape/`C-g` cancels/closes, `g` refreshes, and the filter text is never
+logged. Plain Wayland text input goes through the prompt filter; script
+commands `buffers ...` act on the active list (`buffers prompt` opens the
+prompt, `buffers filter`, `buffers select`, `buffers activate`, `buffers
+refresh`, etc.), and `command run switch to buffer` opens it through the
+registry. The commands `switch to next buffer`, `switch to previous buffer`
+and `switch to selected buffer` operate on the active prompt/list. The old
+`C-x b` next-tab binding is removed; `next tab` remains available by name,
+`A-x` and profile bindings with no default key, while `C-x C-p` stays
+`previous tab`.
+
+Command `buffers` ("List open buffers") is registered for service windows and
+all surfaces with default key `C-x A-b` (`A-x buffers`, profile bindings,
+`command run buffers`, describe-key and the script hooks above all dispatch
+through the same registry entry). Like the pane-local Options and Man page
+buffer and unlike whole-window overlays, the Buffers list is a pane-local normal
+host special buffer/view (`HostSpecialView` + `HostBuffers` in
+`wayland-host.c`): its bounded pane membership lets `C-o`/pane split clone the
+view into the new pane (both panes render the list, focus moves to the new
+pane), further `C-o` cycles pane focus, pointer hit-testing/cursor use the
+pane under the pointer, and bury/activate/close affects the active pane's
+view while another split pane keeps its list. It is drawn inside each member
+pane's content rectangle, keeps pane chrome/area tab bar/focus border and the service
+layout/ring untouched, and does not bump `seq`, publish events, or enter
+restore state.
+`h->buflist.pseudo_hook` is an extensible provider seam for host
+normal-buffer entries; it currently supplies the singleton Options pseudo
+row (`view="Options"`, `name="Options"`, `mode="view"`, icon `P`), whose
+activation opens Options in the active pane (extending for future Samples is
+additive).
+
+Visible status text is concise: `Buffers`, `Buffers: <filter>`,
+`Switch to Buffer[: <filter>]` and `Buffers filter[: <filter>]` (redacted in
+log-safe status), with total/count/selection/scroll/truncation kept in the
+`buffers_status`/`buffers_list` logs. Rows mirror Electron `js/Buf.mjs`'s
+Buffers mode layout in bounded cells: shell/code marker (`~` for output, `@`
+for Code, blank otherwise), service view id, mode icon, mode name (`File`,
+`Dir`, `Code`, `Shell`, `Compile`), buffer name, and path/cwd/session derived
+only from the existing service view snapshot. Names/paths are bounded and control-sanitized; the list is capped
+at 128 displayed rows from at most 1024 scanned ring entries (truncation is
+reported in status/logs). `j`/`k`, `n`/`p`, `C-n`/`C-p`, arrows, `Home`/`End`,
+and page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`) move
+the clamped selection and scroll the list; wheel axis also scrolls it.
+`Enter` or a left click opens the selected service view into the current pane
+via a service `tab` `action:"select"` request with the explicit pane (or
+`focus` when no pane is available), then closes the special list. `g`
+refreshes from the current ring, `f`/`/` edits a live case-insensitive filter
+(`Enter` commit, `Escape` cancel/restore, `C-u` clear; filter text is never
+logged), `Escape`/`C-g` closes the active pane's list view, and `q`/`C-x C-b` bury the
+focused view through the shared service ring; successful non-Buffers service
+requests auto-close only the active pane's list view. Because the list is a
+normal pane view, `C-h k`
+describe-key, `C-x C-j` parent, `C-x A-b` refresh, `A-x`, profile bindings and
+other global `C-x`/`C-h`/`C-c` keys still route normally while it is open.
+Additive logs for verification: `buffers_open`, `buffers_list`/`buffers_item`,
+`buffers_select`, `buffers_filter`, `buffers_refresh`, `buffers_scroll`,
+`buffers_activate`, `buffers_close`, `buffers_status`, plus the existing
+`window_request`/`host_bury`/`describe_key` logs; logs contain counts,
+indices, view ids, kinds/modes and flags only (no filter text, buffer paths,
+or secrets). `test-headless.sh` covers script/command/key open, row
+kinds/markers (editable/dir/shell/code), movement/paging/filter/refresh/scroll,
+Enter and pointer activation via tab-select, the Options pseudo row and its
+Options-buffer activation, `g`, bury via `q` and `C-x C-b`, `C-x A-b`
+refresh, `C-h k` describe-key, `C-x C-j` global parent service close, profile
+binding, filter/text redaction, PPM changes, and token non-leak.
+`C-x b` Switch to Buffer is covered from Dir and editable views, filter typing
+and selection (name/path/mode), Up/Down/`n`/`p`/`C-n`/`C-p`/page movement,
+Enter switch, Escape/`C-g` cancel, refresh, related commands, `C-h k`
+describe-key, profile binding, script commands, no next-tab regression (the
+`next tab` command still works when run by name), MRU focus-last ordering,
+redaction and token non-leak.
+
+Host special buffers (Man, Buffers, Options, Help: Buffer) use a shared
+singleton buffer state with a bounded per-pane view membership list; pane split
+duplicates that buffer view into both panes, and per-pane output is clipped to
+each pane rect with pointer/cursor/scrollbar geometry derived from the pane
+under the pointer. The remaining design direction is to promote host special
+buffers to first-class per-pane buffer views (like Electron Bred Buffers):
+independent per-pane scroll/selection view state, opening a different special
+buffer in one split pane without replacing another pane's special buffer, and
+normal buffer lifecycle/ring/save/revert hooks for host-owned buffers.
+`test-headless.sh` covers C-o split duplication, focus cycling, pane-local
+bury/close, and both-pane PPM ink for Man, Buffers, Options and Describe.
+
+## Native mode/language metadata (`host_modeline`) and tab mode icons
+
+Electron Bred's `.edMl` modeline begins with an `edMl-type` mode icon (derived
+from the buffer's mode/language and drawn as a native 14px-class vector)
+followed by `.edMl-mod` save icon and status text. The native top status bar
+no longer draws either icon slot: status/echo/prompt/yell/execute text starts
+at the left margin, and there is no clickable status modeline icon or cursor
+interception over the top bar (a pointer click anywhere on the top bar outside
+window controls opens A-x execute and logs `info topbar_click
+action=execute ...`). Mode metadata is still derived only from safe existing
+view data: service focused entry kind/path/extension (`editable`, `Dir`,
+`Code`, `Shell`, `Compile`) or core current buffer name/syntax. It covers text
+(`text`), language badges/letter fallbacks (`go`/`letter-g`, `c`/`letter-c`,
+`javascript`, `python`, `json`, `markdown`, `diff`, `sql`, `html`, `xml`,
+`makefile`, `cmake`, `css`), Dir folder, Code robot, and shell prompt icons, each
+drawn with bounded geometry from the active dark/light palette (`text_emph`)
+where used. When the gitignored MIT Bootstrap Icons font is present
+(`../bin/trich-fetch-icons`, or `make icons`), those mode/language icons render
+from its glyphs via the shared FreeType glyph cache instead; the font asset and
+its license are fetched into `host-wayland/assets/` and only the codepoint
+mapping lives in `host_render.c`. CSS mode metadata is `mode_key=css`
+`mode_name=CSS` `lang=css`, icon `css` (Bootstrap `filetype-css`, codepoint
+`0xf742`) with procedural `CS` badge fallback. The first icon draw lazily loads the font and
+logs `info icon_font=loaded source=assets|env`; if the asset is absent or
+unreadable it logs `info icon_font=missing` or `info icon_font=error` with
+`fallback=procedural` and uses the bounded geometry above. `TRICH_ICON_FONT`
+overrides the font path. Buffer-list rows draw the same mode icon in their mode
+icon column and log additive `mode_key`/`lang`/`icon_name` fields. Dir entries
+in the area tab bar replace the visible `Dir ` title prefix with the folder
+mode icon (`HOST_MODE_ICON_DIR`) plus the readable dir label (`info
+host_dir_tab pane=... index=... title="Dir ." label="." icon=dir cells=4
+active=1`); the underlying service title/log fields stay `Dir ...`, while tab
+hit/pointer selection geometry includes the icon width.
+
+Additive `info host_modeline surface=... pane=... view=... mode_key=...
+mode_name=... lang=... icon=... icon_kind=... modified=... clickable=0
+icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status` logs provide
+per-render metadata evidence; geometry/clickable fields are zero because the
+top bar has no icon slot and `host_modeline_click` no longer fires on top-bar
+clicks. They never include option values or capability tokens.
+`test-headless.sh` covers service editable/Dir/Code and core mode metadata
+logs, plain top-bar PPM (first status ink at the left margin, no reserved icon
+slots in dark/light), top-bar click-to-execute, and Dir tab folder icon/log/PPM
+plus icon-width pointer tab selection.
+
+## Native describe buffer (`describe buffer`, `C-h b`)
+
+Command `describe buffer` ("Describe current buffer") is registered for
+service and core contexts on all focused surfaces with default key `C-h b`
+(A-x, profile bindings, `command run describe buffer`, `C-h k` describe-key
+and the script hooks above all dispatch through the same registry entry/
+handler). It opens a Trich-like `Help: Buffer` pane-local
+normal host special view (`HostSpecialView` kind DESCRIBE + `HostDescribe`)
+whose visible status is the concise `Help: Buffer  <name>`/`Help: Buffer` (no
+mode/lang/lines/scroll key=value dump; full metadata remains in the additive
+describe logs):
+inside the active pane content rectangle for service windows (or the core
+content area), keeping pane chrome/area tab bar/focus border, service layout/ring/
+focus untouched, no whole-window modal, and global `C-x`/`C-h`/`C-c` routing
+intact (`C-h k`, `C-x C-j`, `A-x`, profile bindings, `C-h b` refresh). It
+captures the focused view id so `g` refresh continues to describe that buffer
+(current metadata/options) without mutating service state. Body rows mirror
+Electron `js/about.mjs`'s Help: Buffer details: `Buffer Details` heading,
+`Buffer Name`, `Buffer File`, `Buffer File Type`, `Buffer Dir`, `Buffer Path`,
+`Mode Name`, `Mode Key`, `Mode Backend Lang`, `Comment Token: Line`, `Comment
+Token: Block`, `Mode Icon Name`, `Minor Modes`, `Options` (using the same
+`host_option_display_text` redaction as Options, so sensitive names such as
+`auth.secret` render `********`), and safe `Vars` (surface/kind/view/modified/
+point). Only safe existing metadata is rendered/logged; no buffer contents,
+option secret values, or capability tokens are exposed. `j`/`k`, `n`/`p`,
+arrows, `C-n`/`C-p`, page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/
+`Backspace`), `Home`/`End` and wheel scroll the clamped body; `g` refreshes
+and logs detail lines again; `q` buries the focused view through the shared
+ring (core closes the special view), `C-x C-b` buries, and `Escape`/`C-g`
+closes; successful non-describe service requests auto-close the view.
+Additive logs: `describe_buffer_open`, `describe_buffer_status`,
+`describe_buffer_line`, `describe_buffer_refresh`, `describe_buffer_scroll`,
+`describe_buffer_close`, plus existing `window_request`/`host_bury`/
+`describe_key`/`profile_binding`/`host_command` logs. `test-headless.sh`
+covers mode-icon click/key/command/profile opens, described contents/fields,
+redacted options, scrolling/refresh/PPM, global keys (`C-h k`, `C-x C-j`,
+`C-h b` refresh), bury/close paths, service and core surfaces, script
+redaction, and token/secret non-leak.
+
+
+## Native About buffer and Describe Cmd (`about`, `C-h a`/`C-h C-a`; `describe command`, `C-h c`)
+
+`about` ("Open the About help buffer") is registered for service and core
+contexts on all focused surfaces with default key `C-h a` and alias `C-h C-a`
+(A-x, profile bindings, `command run about`, `C-h k` describe-key, and the
+script hooks all dispatch through the same registry entry/handler). It opens a
+pane-local `About` help special view (`HostSpecialView` kind ABOUT +
+`HostAbout`) in the active pane with concise status `Help: About Trich`,
+keeping pane chrome/area tab bar/focus border and service layout/ring/focus untouched;
+re-opening from the same pane reuses/focuses the existing view and preserves
+scroll, matching describe-buffer behavior. Body rows are truthful native
+equivalents of Electron `js/about.mjs`, not fake Electron/Node values:
+`Trich` description; `Runtime` (`Host: Trich`, `Version`, `Host
+PID`, `Host Binary: trich-host`, `Host Build: trich`, `Protocol:
+trich-context v1`, `Adapters: Wayland (xdg-shell, wl_shm, xkbcommon),
+fontconfig/FreeType/HarfBuzz, slice core`, service connection state and
+negotiated view schema when connected, `Backend: context service` or `slice
+core`); `Locations` (`Profile`, `Profile Config`, `Init File` = the native
+profile config path or `(none)`, `Workspace Root`, `Working Dir`, `App Dir`
+resolved from the host executable like `A-g e`, `Options` pointer); and
+`Licence` (CC0 1.0 Universal public domain dedication without warranty plus a
+`COPYING: <App Dir>/COPYING` path row). `Version` is compiled from the
+repository-root `package.json` through the Makefile-generated
+`build/trich_version.h` (`TRICH_HOST_VERSION`, no runtime Node dependency and no
+hardcoded C version): a version bump in `package.json` regenerates the header
+and About follows it on the next build, and no fake Electron `-<git count>`
+suffix is invented. `Host PID` is `getpid()`; the protocol has no service PID
+field, so the view stays host-only instead of adding protocol/secrets. Electron
+fields intentionally omitted as not truthfully available natively or unsafe:
+Node/Electron/Chrome/V8/CodeMirror/SQLite versions, renderer PID, JS `init.mjs`
+path, Home/Config Dir/Secrets File/Profile Dir, and any secrets-file content,
+capability-token or environment value. Opening the profile config buffer still
+redacts its contents from `service_text` diagnostics so `auth.secret` values do
+not leak into logs.
+
+Path value segments (not their labels) are a real link model rendered in the
+palette `dir_link` violet color; hovering a path shows the pointer/hand cursor
+and clicking runs the same scaled pane/core row-and-column hit-test as drawing,
+scroll and partial redraw (plain labels, non-link rows, out-of-range rows and
+stale/no-service clicks are safe consumed no-ops). Directory rows (`Workspace
+Root`, `Working Dir`, `App Dir`) click through `open-dir` with `replace:true`;
+file rows (`Profile Config`, `Init File`, `COPYING`) click through `open-file`
+with `line:1, col:1, replace:true`. Absolute, `..`, symlink and outside-`--work`
+paths are attempted with normal 075 OS/service semantics rather than rejected
+by host confinement; denied/missing targets report the normal structured
+service error/yell and leave About usable. Each click logs bounded safe
+`about_link` evidence (`action=select|noop`, `source`, `region`, `target`,
+`kind`, `line`, truncated escaped `path`, `ok`, `response_ok`, `code`,
+optional `reason`/`no_mutation`), and successful opens dismiss the special view
+through the normal service-request path. Only public host
+build/profile/workspace metadata is rendered and logged (`about_open`,
+`about_status`, `about_line`, `about_refresh`, `about_scroll`, `about_close`,
+`about_link`); About open/status/scroll/refresh/close are host-only and never
+mutate service context or bump `seq` (normal link opens may request as usual).
+`j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
+(`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`), `Home`/`End` and
+wheel scroll clamp the body; `g` refreshes, `q`/`C-x C-b` bury through the
+shared ring (core closes the special view), and `Escape`/`C-g`/`C-x k` close.
+
+`describe command` ("Describe a command by name") is registered for service and
+core contexts on all focused surfaces with default key `C-h c`; the key also
+routes through global key handling and the live `handle_key_event` path. It
+opens the execute-style overlay as prompt kind `describe-command` with status
+`Command to Describe: <text>`, listing every registered command (including
+profile commands) using the A-x execute word-prefix matching/rank and recent-
+history order, but without focused-surface filtering so any registered command
+can be typed/selected (e.g. `dir refresh` from an editable buffer). Up/Down/
+`C-n`/`C-p`, cursor/text editing (`C-u`, `C-w`, Backspace, Delete, Home/End,
+arrows), Enter submit, and Escape/`C-g` cancel match execute; cancel logs
+`host_prompt_result kind=describe-command action=cancel ... no_mutation=1` and
+sends no request or `seq` bump. Enter opens a pane-local `Describe Cmd` help
+special view (`HostSpecialView` kind DESCRIBE_COMMAND + `HostDescribeCommand`)
+with status `Help: Describe Cmd  <name>` showing `Command:`, `Description:`,
+`Keys:` (native registry key plus `C-h C-a` alias for `about`, or `(unbound)`),
+`Contexts:` (`service`, `core`, or `service,core`), `Surfaces:` (global or
+applicable mode list), `Source File: host-wayland/host_commands.c`,
+and `Source Symbol: host_commands[]` (stable file/symbol instead of unreliable
+line numbers). Open/close/refresh/scroll/close are read-only and never mutate
+context or bump `seq`; `g` refreshes, `Escape`/`C-g`/`C-x k` close,
+`q`/`C-x C-b` bury, page/arrow keys and wheel scroll clamp the body. Additive
+logs: `describe_command_prompt`, `describe_command_open`,
+`describe_command_status`, `describe_command_line`,
+`describe_command_refresh`, `describe_command_scroll`,
+`describe_command_close`, and `execute_overlay ... kind=describe-command`.
+`tests/104-about-describe-command.sh` covers `C-h a`/`C-h C-a`/`C-h c` (script
+keys, live `rawkey` path, and core `--send-key`), About Version/PID/App Dir/
+COPYING fields, link-colored path PPM style, pointer cursor and path-value
+hit-testing (label no-op, dir/file click open requests, missing target
+structured denial), profile/workspace/licence, picker all-command
+filtering/selection, cancel/close/bury/reopen, Describe Cmd fields/scroll/PPM
+ink, service/Dir/Code/core contexts, redacted script arguments, and
+token/profile-secret non-leak.
+
+## Global key routing, pane next or split, A-g goto bindings and goto line
+
+The host routes root/global key sequences before prompt, overlay and special
+pane-local handlers, while preserving prompt cancellation/editing and
+special-buffer split/dismiss semantics:
+
+- `C-o` is a command-registry binding for `pane next or split` (service and
+  core contexts, all surfaces). With more than one pane it focuses the next
+  pane (`branch=next`), otherwise it requests a horizontal pane split
+  (`branch=split, orientation:"horizontal"`). Splitting within the active area
+  tab duplicates the current buffer/view into the new pane and leaves the
+  source pane's view/scroll/history and other area tabs untouched (Trich
+  `Pane.split`/`pane.add(frame, p.buf, ...)`), so
+  both panes show the current buffer immediately. The raw key shortcut was
+  removed so `C-o` goes through `host_execute_named`, `A-x`, profile bindings,
+  describe-key and the command list with `source=key|direct|prompt` logging.
+  The command is source-aware via the active registry source, so
+  `host_pane_next_or_split` and `host_command` logs report the actual
+  key/profile/direct/prompt origin.
+- `A-g` is a pending root prefix (real keys, script `key A-g` + `key l`, and
+  `--send-key A-g --send-key l`). `A-g e` (`goto trich`) resolves the Trich
+  checkout/app directory from `/proc/self/exe` (`trich` parent or
+  `package.json` root) and opens it via an absolute path even when it lies
+  outside the workspace, logging the additive `host_goto` line with the
+  resolved path (workspace-relative when inside, absolute otherwise); missing
+  dirs, invalid paths and no-service contexts are structured
+  `result=noop`/`failed` logs with no request or mutation and show a visible
+  `host_yell` status message (OS/service path attempts decide access; no
+  app-level workspace confinement rejection).
+- `A-g h` (`goto home`) sends the service `goto-home` op instead of trusting
+  the host path. The service canonicalizes `$HOME` once (rejecting symlinks,
+  control bytes, missing paths, non-directories and unreadable dirs), keeps it
+  as an ephemeral runtime root, and exposes it only through the bounded
+  `@home` alias (`Dir ~` title). Browsing, entering subdirectories, opening
+  files, editing/saving those files, and returning to parent Dir entries work
+  through the same bounded-root helpers; mutating Dir operations and marks are
+  rejected, and `..`/symlink escapes outside the bounded canonical HOME alias
+  are rejected.
+  Absolute HOME paths never enter logs, responses, view titles or restore
+  files; `@home` buffers/listings are skipped by restore and restore loading
+  clears the runtime root. The host logs `host_goto ... path="~" ... files=N`
+  with no absolute path leak, and failure yells `goto home: ...` (for example
+  `home is a symlink`/`home not found`). Opening `@home` via `open-dir` is
+  supported once registered.
+- `A-g d` (`goto definition`) uses Trich-like identifier extraction
+  (`[._a-zA-Z0-9]`, falling back to the byte before point), then the service
+  `goto-definition` op searches work-root `TAGS.mjs` (JSON objects per
+  line), classic `tags`, then `TAGS`. It mirrors Trich's literal tag-pattern
+  matching with regex fallback and the dotted `Ed.divW` heuristic
+  (`/<lower-prefix>.<suffix>` match on `divW` before exact-name fallback),
+  opens the target file at the resolved line/column, and logs both the
+  existing `host_goto` and additive `host_goto_definition` lines with bounded
+  relative paths/word only. Missing tags yell `Missing: <word>`, absent tags
+  yell `goto definition: no tags`, and Dir/Code/non-editable targets yell
+  `goto definition: not editable` as structured no-ops; absolute/`..`/symlink/
+  outside-workspace tag targets are attempted with OS semantics and invalid
+  syntax or unreadable/missing targets are structured no-ops without leaking
+  content. Unknown `A-g` sequences shrug through the shared
+  `host_key_empty`/`host_shrug` path.
+- `A-g l` (`goto line`) opens a bounded `goto-line` host prompt on a focused
+  editable service/core view. Input accepts a 1-based line (`line` or
+  `line:col` / `line,col`), trims whitespace, clamps `<1` to line 1 and `>last`
+  to the last line, ignores seq/no-mutation on invalid input
+  (`empty_line`/`invalid_line` prompt errors; non-editable/overlay-busy
+  contexts are structured no-ops with a visible `host_yell`), and Enter applies
+  `set-point` at the line start (`host_goto_line action=jump line=... col=...
+  offset=... ok=... response_ok=... context=... source=...`). Where only a
+  bounded window is cached it uses the entry line/point offset or service
+  `view-point` fallback; core mode uses slice text directly. Escape or `C-g`
+  cancels without moving. The prompt uses the shared editor-backed prompt
+  bindings (todo 087: text/cursor/mark/cut/yank/undo/word/case/transpose/C-u
+  editing) and renders an inline pane-top band (`goto line: <text>` with the
+  cursor, adding
+  a `host_prompt_band ... inline=1 ... content_shift=N` log) that shifts the
+  active buffer content down one row with no key-hint legend; the top status
+  line keeps its underlying non-duplicated status (logs retain the prompt
+  telemetry). Applying the jump centers the target line with context like
+  Trich `reveal=2` (`host_recenter source=goto-line ...`, sending a
+  `view-scroll` to the centered pane offset instead of parking the line at the
+  bottom edge; yellow errors remain visible when blocked).
+  Invoking `A-g l` dismisses the active pane's special buffer first (preserving
+  any split sibling view), while direct/profile invocations from an overlay
+  report `overlay_busy` and yell.
+- Owner direction (`A-g` namespace): existing core Trich `A-g d`/`A-g e`/
+  `A-g h`/`A-g l` stay; do not add new default `A-g` bindings. `A-g s`/`A-g r`
+  are intentionally unbound defaults (`workspace symbols`/`find references`
+  remain command-registry entries available via `A-x`, `command run`, scripts
+  and profile/init bindings). With no profile/init binding, `A-g s`/`A-g r`
+  follow the normal unknown `A-g` shrug path with no symbol UI or mutation; with
+  an owner profile/init binding they take precedence and dispatch normally.
+- Global `C-h k` (describe-key prompt), `C-h b` (describe buffer), `C-h a`/
+  `C-h C-a` (about), `C-h c` (describe command picker), `C-h u` (man),
+  `C-x C-j` (parent), `C-x C-b` (bury), `C-x A-b` (buffers), `C-o`, the `A-g`
+  prefix and profile bindings also route while Dir/editable/Code/samples Dir
+  views, Options, Buffers, Man, describe-buffer, About, Describe Cmd or host
+  prompts are active.
+  Global actions cancel/replace a non-describe-key prompt or close the active
+  special view per the existing split/dismiss rules (service ops auto-close the
+  active pane's special view; bury uses the service ring; `C-o` keeps special
+  views visible in both split panes), while `Escape`/`C-g` cancellation, prompt
+  cursor/text editing and self-insert text typing remain unchanged. The
+  describe-key prompt still captures key sequences verbatim (including
+  `C-h k` itself), and prefixed sequences with no command in a prompt or
+  special surface shrug instead of falling through to local text handlers.
+- Unbound root/prefixed sequences and unknown Dir `s <key>` completions invoke
+  the shared shrug path: additive `info host_key_empty seq="..." source=...
+  context=... surface=... mode=... reason=no_command`, `host_shrug` status
+  evidence and `info host_key_noop key="..." command="..." reason=...
+  context=... mode=... source=...` logs for structured no-context actions.
+  Existing core/slice keys (`C-x C-f`, `C-x C-s`, `C-x u`, `C-x C-r`,
+  `C-x r`, `C-x C-x`, `C-x C-c`) and edit/clipboard shortcuts continue to
+  pass through; `C-x C-j`/`C-x C-b`/`C-h k` etc. are handled globally first.
+
+- **Goto-definition candidate picker (todo 066):** the existing `goto definition`
+  command/`A-g d` now consumes the service's additive `candidates[]`. A single
+  unambiguous target opens directly exactly as before (legacy `host_goto`/
+  `host_goto_definition` fields unchanged). Duplicate definitions return
+  `status:"ambiguous"` and open a bounded full-window overlay picker
+  (`goto-picker`, at most 12 visible rows) showing `name`, `kind`, `role`
+  (`def`/`decl`/`ref`), optional `scope`, root-qualified safe `path`, `line`,
+  and `provider`; rows are in service rank order with initial selection rank 1.
+  `Up`/`Down` (also `j`/`k`/`C-n`/`C-p`/`n`/`p`), `PgUp`/`PgDn`, `Home`/`End`
+  move selection; `Enter` or a second click on the selected row opens the
+  chosen candidate via `open-file` (one `seq` bump, current pane, legacy reveal);
+  a single click selects the row; `Esc`/`C-g` cancels with no service request or
+  mutation. Service `timed_out`/`cancelled`/`stale` results show a bounded
+  no-op yell and never open. New bounded logs (`host_picker action=open|move|
+  select|activate|cancel`, `host_picker_selection`, `prompt_pointer
+  kind=goto-picker`) contain only safe relative paths/candidate ids/row indices
+  and never query text, source, secrets, or capability tokens. Headless script
+  hooks: `command run goto definition`, `picker select <1-based-index|id>`,
+  `picker next|prev|page-down|page-up|home|end`, `picker activate`,
+  `picker cancel`, plus existing `key`/`click-at` steps; see
+  `tests/136-goto-picker.sh`.
+
+- **Symbol UX: workspace symbols, references, cross-root history (todo 068):**
+  `workspace symbols` and `find references` join the existing `goto definition`
+  (`A-g d`) in the command table, `A-x`, profile bindings and `C-h k`
+  describe-key without colliding with Dir `s` or prompts. Both commands are
+  unbound by default: no `A-g s`/`A-g r` defaults are registered (owner
+  direction 2026-12-24 keeps the `A-g` namespace free for the owner's own init
+  bindings; existing core `A-g d`/`A-g e`/`A-g h`/`A-g l` remain). `C-h k`
+  describe-key reports them unbound for unbound `A-g s`/`A-g r`,
+  `describe command` shows `Keys: (unbound)`, and an unbound `A-g s`/`A-g r`
+  sequence follows the normal unknown-`A-g` shrug path with no symbol UI;
+  profile/init `A-g s`/`A-g r` bindings win and dispatch normally.
+  `A-g d` keeps single-candidate direct open and duplicate candidate picker
+  behavior, now with selected-row preview (name/kind/role/scope/safe path/line/
+  provider/root) in the overlay header and additive `host_picker_preview`
+  logs (id/kind/role/provider/root_id/root_path/line/col/path; no symbol name);
+  picker activation opens cross-root safe paths via `open-file` with
+  `replace:true` in the current pane (or `open_in:"split"` from script
+  `picker activate split`), so service history back returns to the origin
+  view/pane and split/duplicate-view rules stay identical to existing
+  `open-file`. `workspace symbols` opens an editable full-window prompt
+  (`workspace-symbol`): typing filters/reissues a bounded async
+  `workspace-symbol` query (coalesced via `symbol-cancel` on the superseded
+  request, default limit 50/timeout 5000), shows up to 12 rows with
+  kind/role/scope/root-qualified safe path/line/provider/root, and supports
+  Up/Down/C-n/C-p/PgUp/PgDn selection, Enter or click-again open, single-click
+  select, and Esc/C-g cancel (cancels the in-flight job with `symbol-cancel`,
+  no open/seq bump). `find references` runs bounded async `references` at the
+  focused editable point (or explicit symbol/path from script) and shows a
+  non-editable bounded `references-list` overlay with the same structured rows
+  and select/Enter jump/Esc-cancel semantics; no-word/no-result show bounded
+  messages and never mutate. Stale/cancelled/timed-out results are ignored or
+  shown as bounded no-op yells (`workspace symbols: timed out`, etc.) and never
+  open. Logs are secret/query/symbol-name free and path-safe:
+  `host_workspace_symbol action=open|request|result|activate|cancel|option`,
+  `host_workspace_symbol_status`, `host_references action=open|request|result|
+  activate|cancel|option`, `host_references_status`, `host_symbol_select
+  kind=workspace-symbol|references-list`, `host_symbol_cancel`,
+  `host_symbol_wait`, `host_symbol_query action=stale`, plus
+  `service_symbol_response`/`service_symbol_cancel_response`; query text,
+  symbol names, prompt text, secrets and absolute paths are redacted or
+  omitted (prompt/status/script step redaction includes both new kinds).
+  Headless script hooks: `symbols` (aliases `workspace-symbol`,
+  `workspace-symbols`) `open|query <text>|text <text>|filter <text>|wait [ms]|
+  next|prev|page-down|page-up|home|end|select <1-based-index|id>|
+  activate [current|split]|cancel|timeout <ms>|limit <n>|status` and
+  `references` `open|run <symbol> [path]|wait [ms]|next|prev|page-down|page-up|
+  home|end|select <1-based-index|id>|activate [current|split]|cancel|
+  timeout <ms>|limit <n>|include-declaration on|off|status`, plus existing
+  `command run workspace symbols|find references|goto definition`, `text`,
+  `key`, `picker ...`, `open-file ... split ...`, `history`, `save`, `pane
+  close` and PPM steps. See `tests/141-symbol-ux.sh`.
+
+- **Multi-root gvmd + gvm-libs workspace recipe:** a context can search, jump,
+  edit, save and restore symbols across `--work` plus configured profile roots
+  without extra schema. Create a profile `init.json` (preferred, declarative
+  `trich-init-input/v1`): `{"schema":"trich-init-input/v1","roots":["/abs/path/to/gvm-libs"]}`
+  (or legacy `init.mjs` with `export function init(api) {
+  api.root("/abs/path/to/gvm-libs"); }`), then run
+  `node bin/trich-profile-config.mjs --profile Main --profile-dir DIR`
+  to emit the `trich-init/v1` profile config JSON, and pass
+  `--profile-config FILE` to both the context service and `trich-host`.
+  Active roots become `root-0` (`--work`, root_path `.`) and `root-1`
+  (`../gvm-libs`); candidates/open/save/restore use safe work-root-relative
+  paths such as `../gvm-libs/src/foo.c` (never absolute root paths), while
+  live path attempts follow the 075 OS policy. With the normative fixture
+  (`logic-go/fixtures/symbols/gvmd-gvm-libs/`), `goto definition`
+  / workspace symbols / references resolve `foo`, duplicate `dup_fn` and
+  `gvmd_callback` across roots, edit/save `../gvm-libs/src/foo.c`, and the
+  service `restore-save`/`--restore-file` round-trip keeps the cross-root safe
+  path and drops absolute roots/profile secrets. `tests/141-symbol-ux.sh`
+  pins this whole flow (including `open-file` split and history back).
+
+Focused coverage lives in `test-headless.sh` (script path: command list,
+Options/describe/prompt routing, goto-line inline band/status/offsets/clamps/
+errors/cancel, profile bindings, C-o split/next/direct, A-g home/bounded alias
+and trich outside-workspace absolute open, A-g definition
+success/missing/non-editable and outside/symlink tag attempts, unbound A-g s/r
+shrug and owner profile A-g bindings, shrug,
+workspace/token/path non-leak) and
+`test-keys.sh` (live xkb `rawkey` path for A-g l/C-o/A-g d/A-g e/A-g h/C-x C-j
+in prompt/A-g shrug incl. A-g s/r pass-through, modifier/no-token repeat suppression, printable/
+navigation repeat arm/clear, plus existing C-x A-b and pending-prefix
+preservation regressions and home/workspace/token non-leak).
+
+## Missing-command shrug parity (`shrug`, `host_key_empty`/`host_shrug`)
+
+Electron Bred echoes `U.shrug` (`¯\_(ツ)_/¯`, `js/common-util.mjs`) in the
+minibuffer/status line whenever a complete key sequence has no command in the
+active mode (`js/Em.mjs`), and exposes the `shrug` command
+(`js/prompt-file.mjs`). The native host mirrors that without mutating service
+state: the top status line is replaced by the exact shrug text until the next
+key, text input, or command (`host_shrug_active`, window-only). A complete
+key/text input with no command in the focused Dir/listing, Code, output, other
+non-editable service view, host Buffers/Options/Help/Man/overlay list, editable
+editor core key, or core slice editor sets the shrug instead of silently doing
+nothing or clearing status. Unresolved multi-key prefixes (`C-x`/`C-h`/`C-c`/
+`A-g`/Dir `s`) still wait for the next key, keep global routing and profile
+bindings intact, and shrug when the combined sequence has no command;
+`Escape`/`C-g` cancellations do not shrug. Typing in editable buffers, core
+buffers, prompt text inputs/filters and the execute overlay still inserts/filters
+as before, and bound keys (e.g. Dir `n`/`p`, y/n confirmations, clipboard/edit
+commands) never shrug.
+
+`shrug` is a `HostCommand` (`name="shrug"`, empty default key, contexts
+`service,core`, all surfaces/global) so `A-x shrug`, `M-x shrug`, profile
+bindings (`bindings` key -> `shrug`), `command run shrug`, `command list`,
+`host_command` logs and `C-h k` describe-key all dispatch through the same
+registry entry. Running it sets the shrug status and logs `host_shrug
+source=command ...`; it sends no service request and does not bump `seq`.
+Missing keys log additive, bounded/escaped evidence:
+`info host_key_empty seq="<key>" source=... context=... surface=... mode=...
+reason=no_command` plus `info host_shrug source=... seq="..." ... status="..."`
+(keys only, never prompt text or tokens), and the rendered status logs the
+existing `info host_status text="..." theme=...`. `test-headless.sh` covers Dir
+`v`, Dir `s x`/`C-x z`/`A-g z` prefixes, Buffers list and Code missing keys,
+bound Dir `n` not shrugging, editable `text v`/`key v` and prompt/execute `v`
+typing, `A-x`/`M-x`/profile/`command run shrug`, describe-key, status
+PPM/evidence, and capability-token non-leak.
+
+## Host messages (`say`/`yell`/`messages`) and direct `code`
+
+The host owns a Trich-like message system independent of service context/restore
+state: a bounded in-memory log (`HOST_MESSAGES_MAX=256`, text cap 512, source
+cap 64) plus a transient status-line echo. `say` and `yell` are both commands
+(`A-x`/`M-x`, `command run`, profile bindings, command list/describe-key) and
+script hooks; `yell`'s test command text is `Test of Mess.yell` and `say`'s is
+`Test of Mess.say` (script forms accept optional explicit text). Message text
+is sanitized (control chars stripped, whitespace collapsed, bounded) and common
+credential markers (`token=`, `password=`, `secret=`, `authorization:`,
+`bearer `) are redacted before it enters the log, status line, or `host_say`/
+`host_yell` output; script `say`/`yell` arguments are also redacted in
+`script_step` logs. Log source tags are logical (`command`, `service`, `script`,
+`service:<op>`), never file:line callsites, and no capability token/secret is
+logged or rendered.
+
+Status styling follows Trich Mess: `yell` shows red `--clr-nb3`/syntax-error
+ink after its initial hot period, and for the first 5 seconds renders an
+inverted hot red status bar with bold emphasis in the fixed-height status line
+(no layout shift). `say` uses emphasized ink on the normal status bar. The
+echo is replaced by the next `say`/`yell` and cleared by the next key, text
+input, host command, or shrug; it takes precedence over normal status, prompt,
+overlay, Dir/editable/Code/special-buffer text while active, and the interactive
+event loop wakes at the hot deadline to redraw as quiet red. `host_say source=
+... text="..."`, `host_yell source=... op=... code=... hot_ms=5000 entries=...
+text="..."`, and `host_status` log bounded/escaped evidence.
+
+`messages` (command, `C-h s` global shortcut, or script hooks) opens the
+pane-local normal host special view `HOST_SPECIAL_VIEW_MESSAGES` in the active
+pane, replacing other specials. It shows chronological `HH:MM  S|Y  text` rows
+(red yell/primary say, `(no messages)` when empty) in the fixed status layout
+with `Messages: N messages` status; local keys scroll/jump/page (`j`/`k`,
+`n`/`p`/arrows/`C-n`/`C-p`, `C-v`/`A-v`/Page keys/Space/Backspace, `Home`/`End`/
+`A-<`/`A->`), `g` refreshes to newest, `q`/`C-x C-b` bury, and `Escape`/`C-g`
+close; wheel/axis/pointer and scrollbar/hscroll paths are safe. Splitting clones
+the Messages view into both panes, bury/close affects only the active pane, and
+the last pane closes it; global `C-x`/`C-h`/`C-c` routing still works. Additive
+logs: `messages_open`, `messages_status`, `messages_item`, `messages_scroll`,
+`messages_refresh`, `messages_close` (counts/indices/safe text only).
+
+Direct `code` now focuses an existing Code view (`op=focus`) or creates a new
+Code session directly (`code-session action:create agent:build`, default title,
+no `code-new` prompt); `new code session` and `C-x n` keep the code-new prompt.
+Non-conflict service failures on `host_send_window_request`, focus/session and
+attention paths, and apply paths surface through Yell using the new borrowed
+`service_client_last_error`; benign `conflict` retries never yell. A failed
+`code` create/focus yells the sanitized error code/message and leaves the
+existing pane/view intact (no blank buffer).
+
+Last-tab close safety matches Electron Bred `Tab.close`: the host precheck and
+the Go service both refuse closing an area's only/last tab as a structured
+no-op with no mutation, focus/view change, or `seq` bump/publication
+(`host_tab_action action=close ok=0 reason=last_tab no_mutation=1`; service
+response `reason:"last_tab"`), never leaving a blank pane.
+
+Tabs belong to the area/window: the service emits one ordered `layout.tabs`
+list with `active_tab`/`active_tab_index`, and the host renders one area tab
+bar at the top of the content area (hidden at 0 tabs, with pane rects shifting
+up when hidden). Add tab matches Electron Bred `C-t` / `Cmd.add('add tab')`:
+`tab action:"add"` clones the active area tab's complete layout/focus/views
+into a new area tab with fresh tab/pane IDs, appends it and activates it
+(repeated adds append deterministically; an empty 0-tab area is a structured
+`event_failed` no-op with `no_mutation:true`, no seq bump or publication). The
+clone keeps one shared service view/buffer per view (editable
+text/undo/modified and Code/Dir view identity are shared), keeps the MRU ring
+deduplicated, and never mutates the source or other area-tab layouts.
+`tab select` switches by `tab_id`, 0-based `tab_index`, or view target;
+`next`/`prev` cycle area tabs with wrap-around; `close` removes the area tab
+(above last-tab refusal), leaves view records live for reopen, and activates
+the deterministic neighbor. Host tab-bar clicks, `A-1..A-9` and `close tab`
+send area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
+payloads without IDs); clicking the close bracket on the active tab sends
+`tab close`, empty bar space is consumed as a safe no-op, and stale tab
+indices/clicks are safe no-ops. The area tab bar renders a two-cell save-icon
+slot for the active pane's editable modified state and replaces `Dir ` with
+the folder icon/label; `host_area_tab_bar_visible`/geometry helpers drive
+render, hit-testing, partial-redraw hashes and assistant geometry. Restore
+serializes/validates area tabs with per-tab layouts (`layout.tabs[].root`,
+legacy per-pane tabs migrate deterministically), active tab/index, duplicate
+views and cross-pane duplicate view IDs. `tests/106-add-tab.sh` covers legacy +
+`--windowed-view`, key/script/command paths, area tab bar add/select/close/
+cycle, shared editable buffer and Dir view identity, last-tab refusal, service
+layout snapshots (panes carry no tab fields), one-tab-bar PPM geometry with/without
+bar, restore roundtrip, command/describe-key metadata, and token non-leak;
+`test-keys.sh` covers live `rawkey` `C-t`.
+
+The exact status/log string stays `¯\_(ツ)_/¯` (UTF-8), but hosts whose
+installed fonts lack Katakana (DejaVu Sans Mono, minimal containers) previously
+shaped U+30C4 ツ to HarfBuzz/FreeType `.notdef` and drew a tofu box, making the
+shrug look like `¯\_(□)_/¯`. Text runs now detect a missing glyph
+(HarfBuzz glyph id 0 or FreeType `FT_Get_Char_Index(cp)==0`) and draw a
+self-contained scalable vector fallback for ツ in the renderer
+(`draw_text_run_ex` and the scaled prompt renderer): two short down-left top
+strokes plus a long curved down-left sweep, anti-aliased in the 2-cell wide
+glyph box with the foreground colour, clipping and ink counting, and a
+consistent 2-cell advance matching `display_width_segment`. It logs
+`info glyph_fallback cp=U+30C4 source=builtin_tsu` once. Normal `¯`, `_`, `/`
+glyphs are unaffected. `test-headless.sh` checks `core-shrug.ppm`'s status bar:
+the ツ cell has non-tofu face ink with two separated top strokes and lower-left
+diagonal ink, while the surrounding status glyphs still render and the
+`host_status`/`host_shrug` strings remain exact.
+
+## Native close buffer (`C-x k`) parity
+
+Intentional keymap change: `C-x k` now runs Electron Bred's `close buffer`
+instead of `close tab`. `close buffer` is a host `HostCommand` registered for
+service windows on focused editable and Dir surfaces (`A-x`, profile bindings,
+describe-key `C-h k C-x k`, `command run close buffer`, and the script hooks
+all dispatch through it), with key `C-x k`. `close tab` keeps its command
+entry (`Close active tab`, all surfaces) but has no default key; area tab-bar
+selection/tab-close command paths still close only the area tab and leave the
+buffer/view record alive. Running `C-x k` on a non-closable Code/output
+surface is a structured `context_mismatch` no-op with no request.
+
+Service op `close-buffer` (edit/command role, additive; documented in
+`logic-go/PROTOCOL.md`) targets `view`/`session`/`path`/`dir` or the focused
+view. For an editable target it removes the editable buffer from
+`core.Buffers`, removes every editable view record for that buffer from
+`views`/indexes, pane layouts/history, area-tab placement, focus and the MRU ring;
+for a Dir listing target it removes its view record from `views`/`byID`/
+`byDirPath`, watcher state, pane layouts/history, area-tab placement, focus and the MRU
+ring without touching document buffers/filesystem. Both publish a normal
+snapshot with `seq++`. Remaining buffers keep their ids/text/undo/point/
+modified; split panes/multiple views of the same buffer are all repaired.
+Empty panes take a deterministic live fallback view, or a fresh blank
+`*scratch*` editable buffer/view when no live view remains (Electron boot
+buffer intent). Unknown/stale view ids return `view_not_found`, conflict
+returns `conflict`, non-closable Code/output/special views return
+`unsupported_view_kind` with `no_mutation:true`, and read-only roles return
+`capability_denied`; all structured errors leave state/`seq` unchanged.
+Restore-save/state contain no closed refs and the restored layout validates.
+
+Host prompts and pane-local special views are buffers too for `C-x k`:
+`close buffer` on a host prompt/overlay (A-x execute, pickers, file prompts,
+y/n confirms) dismisses it with the normal prompt cancel logs, and on a
+special view (Buffers/Options/Man/Describe/Messages) closes that special UI
+instead of acting on the underlying service view, leaving no stray requests;
+these log additive `host_close_buffer ... view=prompt|special ... code=closed_prompt|closed_special`.
+
+Host dirty prompt: `close buffer` resolves the active editable or Dir entry;
+Dir buffers and clean/scratch (`*...`/unnamed) editable buffers close
+directly. File-backed modified buffers open the existing inline y/n confirm
+kind `close-buffer` with message
+`Save buffer before closing?` (bounded/redacted target in prompt/logs, no
+legends; lowercase emphasized `yes`/`no`). `y`/`Enter` saves that active
+target via the existing save path and sends `close-buffer` only when the save
+response succeeds; `n` discards and closes without saving; Esc/`C-g` cancels
+with no request/mutation. A save failure (for example a read-only file) keeps
+the buffer open and dirty with a yellow `host_yell` message and no close
+request. Read-only-role close attempts are structured `capability_denied`
+service errors (no mutation). Additive bounded/redacted logs:
+`host_close_buffer` (`phase=prompt|save|close`, source, action, choice,
+view/path, ok/response_ok/code, focus/pane/seq, no_mutation) plus existing
+`host_prompt`/`host_prompt_result`/`host_prompt_dialog*` evidence. `README`
+and `test-headless.sh` cover clean/split/multi-view close, close-tab
+separation, buffers list `C-x b`/`C-x A-b`, dirty y/n/Esc/save-failure/
+read-only discard, scratch direct, key metadata/describe-key/A-x, PPM/ink and
+capability-token non-leak.
+
+## Native y/n inline confirmation prompt
+
+Host y/n confirmations (`dir-delete-confirm`, `save-as-overwrite`,
+`save-overwrite`, `revert-buffer`, `close-buffer`, `quit-busy` and
+`quit-unsaved`) render like Electron Bred: there are zero popups/centered
+modal boxes. The prompt is an inline band inside the active pane at the top of
+its content area (below the area tab bar when visible and any pane chrome), spanning the pane width with
+Trich-like padding (`16px` logical, reduced on narrow panes), theme-aware
+background fill (`background`) and a 2px bottom accent border
+(`prompt_border`), with no box frame on the top/sides. The pane's buffer/page
+content is shifted down by the prompt's row height (`HOST_CONFIRM_INLINE_ROWS`
+= 4 rows, clamped in tiny panes), so the prompt appears at the top of the pane
+and the buffer starts below it. The confirmation message (`Delete "<path>"?`,
+`Overwrite "<path>"?`, `File has changed on disk. Overwrite?`,
+`Discard unsaved changes in "<path>"?`,
+`Save buffer before closing?`) is drawn at `HOST_CONFIRM_MSG_SCALE` (1.4x the
+buffer font, 30% smaller than the old 2x prompt and matching the button text
+scale) with faux-bold stamping, first at the left padding, and the lowercase
+`yes`, `no`, and `cancel` buttons are placed immediately after the bounded
+message text on the same row, left-to-right with a small logical gap, like
+Electron Bred's `.trich-confirm-w` flex row rather than buttons pinned to the
+pane's right edge. The message is single-line and bounded with `...`
+truncation inside the band when it exceeds the remaining row width (paths are
+bounded and sanitized); the logged `message_w` is the actual bounded text
+width, so the first button starts directly after the message plus gap. Narrow
+panes reserve a small message column and proportionally shrink button
+widths/tighten inter-button gaps when needed so all three choices stay inside
+the padded band, remain reachable/clickable, and never overlap the message.
+Message line height (`message_line_h`) tracks the 1.4x font scale and aligns
+its baseline with the buttons inside the band.
+
+For `quit-busy`/`quit-unsaved` lists, the message-and-buttons row stays at the
+top of the band and the saved/busy list follows on its own lines below it
+(Trich's `under` placement), viewport-clamped with the same list-count/log
+evidence as before.
+
+Choices are lowercase `yes`, `no`, and `cancel` (matching Trich's three-button
+confirm); the first letter (`y`/`n`/`c`) is drawn in the emph color and the
+remainder in normal text color. There is no `y Yes` / `n No` label and no
+extra hint line (`Enter confirm`, `Esc cancel`, etc.) — the emphasized letter
+is the only keyboard hint. The selected choice uses `overlay_selected_bg` plus
+a thicker accent border; pointer hover gives the hovered unselected choice
+`prompt_bg`; dark/light colors come from the active palette so the prompt
+follows `--theme`/theme commands.
+
+Prompt semantics are preserved: `y`/`Y` confirms, `n`/`N` chooses No (discard
+for close-buffer/quit-unsaved, cancel for other confirms), `c`/`C` cancels
+without a choice, `Escape`/`C-g` cancels, and `Enter`/`Return` activates the
+highlighted choice (Yes by default, matching the old Enter-submits behavior).
+`Left`/`C-b` and `Right`/`C-f` move backward/forward through Yes/No/Cancel
+with wrap, and `Tab`/`Shift-Tab` cycle forward/backward through all three;
+selection changes redraw only the prompt and never send a request until
+confirmation. Pointer support shares one geometry/hit-test function between
+drawing, hover and click: moving/entering the pointer over a choice logs hover
+and changes the cursor to `pointer`, clicking Yes submits through the existing
+prompt submit path, clicking No/ Cancel follows the existing No/cancel
+semantics, and clicks outside the choices are absorbed by the prompt (no
+underlying view/point change). The existing top status line and
+`host_prompt`/`host_prompt_result` logs remain unchanged for compatibility.
+
+Additive logs for verification (safe geometry/flags only, no prompt text or
+secrets): `info host_prompt_dialog active=1 kind=... theme=... inline=1
+pane_x=... pane_y=... pane_w=... pane_h=... prompt_x=... prompt_y=...
+prompt_w=... prompt_h=... content_y=... content_shift=... box_x=...
+box_y=... box_w=... box_h=... pad_x=... pad_y=... message_x=...
+message_y=... message_w=... message_h=... message_lines=...
+message_line_h=... message_font_px=... message_scale=1.4 bold=1
+truncated=... selected=yes|no|cancel selection=0|1|2 hover=yes|no|cancel|none
+yes_x=... yes_y=... yes_w=... yes_h=... no_x=... no_y=... no_w=...
+no_h=... cancel_x=... cancel_y=... cancel_w=... cancel_h=...
+btn_font_px=... key_hints=y/n/c source=render` (emitted when the prompt's
+geometry/selection/hover/theme changes; `inline=1`, `pane_*` and `prompt_*`
+are the active-pane content origin and inline band, `content_y` is the shifted
+buffer start and `content_shift` the shift in pixels; `message_x`/`message_y`
+are the left-aligned message origin, `message_w` is the actual bounded text
+width before the button gap, `message_font_px` matches the 1.4x message/button
+scale (`btn_font_px`), and `yes_x`/`no_x`/`cancel_x` follow the message
+left-to-right; `box_*` aliases the band bounds for older consumers and
+`key_hints=y/n/c` means the emphasized first letters only), plus
+`host_prompt_dialog_select` (keyboard choice change),
+`host_prompt_dialog_hover` (pointer/probe hover) and
+`host_prompt_dialog_click`/`host_prompt_dialog_action` (pointer/key/text
+submit/cancel evidence). `test-headless.sh` section 21 covers the Dir delete
+prompt inline pane-top placement/shifted buffer, non-centered/non-modal
+bounds, padding/bottom accent, buttons adjacent left-to-right after the
+left-aligned message (not right-edge pinned), 1.4x/30%-smaller message font
+metrics and ink bounds, small-window/long-path bounded truncation and button
+containment, lowercase emphasized `yes`/`no`/`cancel` ink, selected choice
+fill pixels, hover highlight, gap click absorbed as `hit=none`, `Right`/`Left`/
+`Tab`/`Enter`/`Escape`/`C-g`/`y`/`n`/`c` semantics, pointer hover/click + hand
+cursor, dark and light palette PPM probes, token non-leak, and deleting vs
+preserving files on confirm/cancel.
+
+Visible status/header/overlay text stays concise and human-readable: titles,
+queries, filters, paths, meaningful `path:line:col` results and state words
+(e.g. `Execute: pane`, `Search: query in .  (no matches)`, `Buffers`,
+`Options`, `Sessions`, `Attention`, `Help: Buffer  name`, `Man: page(1)
+lines 1-20 of 40`) replace raw `key=value` telemetry counters, leading row
+ordinals and parenthetical key legends such as `(Up/Down select, Enter open,
+Esc cancel)` in Buffers, Switch to Buffer, Options, Help: Buffer, search
+results, execute, man, attention, session picker, file prompts or
+confirmation prompts; essential prompt labels and emphasized shortcut letters
+remain. Full counts, selection indices, filters, modes and states stay in the
+additive logs/evidence, and PPM/test assertions were updated intentionally for
+the clean display; the focused clean A-x/list regression section checks the
+visible status evidence and rendered frames.
+
+
+## Pane edges (`top of pane` / `bottom of pane`, `A-,` / `A-.`)
+
+Electron Bred parity: `top of pane` (`A-,`) and `bottom of pane` (`A-.`)
+move the point to the first or last **visible** content line of the focused
+pane without changing the scroll position. Both are command-table entries
+(`contexts=service,core`, surfaces editable/core, modes `editable,core`), so
+`A-x` execute/filter, `describe-key`, profile bindings and `command run` find
+them; `A-<`/`A->` remain buffer start/end and existing buffer edge keys are
+unchanged.
+
+- **Key path**: `format_alt_token` maps XKB `comma`/`KP_Separator` to `A-,`
+  and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`M-,`
+  and `A-.`/`M-.` through the command table by name (`source=key`). Scripts
+  accept `key A-,`/`key A-.`, `--send-key 'A-,'`/`'A-.'`, and the
+  `top-of-pane`/`bottom-of-pane` script hooks; raw XKB key events (Linux evdev
+  keycodes 51/52 with Alt/Held Mod1, including separate modifier press/release
+  events) generate the same tokens.
+- **Service editable views (legacy and `--windowed-view`)**: the active pane's
+  `first_line`/`scroll_y` and visible content rows (after the area tab bar and inline
+  prompt/confirm shift, via `host_pane_visible_rows`) determine the target:
+  top = `first_line`; bottom = `first_line + rows - 1`, clamped to
+  `lines - 1`. Empty/short/single-line files clamp to line 0 / the last line;
+  wide/UTF-8 lines use byte offset of the target line start. The offset is
+  computed from the full document text when present, otherwise via bounded
+  windowed line-start helpers (and the read-only `view-point` fallback only
+  when no offset is available), so `--windowed-view` does not require a
+  full-document buffer. The host sends `set-point` to that line start and
+  suppresses cursor reveal (`Host.suppress_cursor_reveal`) so scroll stays
+  equal; selection/mark state follows normal `set-point` motion. Non-editable
+  Dir/Code/Output surfaces return `context_mismatch` with no request, state
+  mutation or `seq` bump; read-only roles are rejected by the service
+  (`capability_denied`) with no mutation or `seq` bump.
+- **Core standalone**: uses `h->scroll_top`/`h->vis_rows` and slice
+  `line_bounds`, sends `set-point`, and restores `scroll_top`/`scroll_left`
+  afterward so the viewport does not scroll. With no core buffer it is a
+  `not_editable` no-op.
+- **Go canonical slice core (`logic-go`)**: the canonical core has no
+  viewport/scroll state, so `A-,`/`M-,`/`A-.`/`M-.` and the `top of pane` /
+  `bottom of pane` commands are safe no-ops that still set the command name
+  and never move point or mutate the buffer/trace. In host+core use the host
+  resolves the visible edge from pane scroll state and sends `set-point`.
+- **Additive logs**: `info host_pane_edge action=top|bottom key=<A-,|A-.>
+  source=key|direct|script|prompt context=service|core mode=... editable=1
+  line=... target_line=... rows=... lines=... first_line=... first_line_after=...
+  scroll_x=... scroll_x_after=... point_offset=... target_offset=... moved=...
+  response_ok=... result=ok|error`; no-op paths log
+  `reason=not_editable|point_unavailable no_mutation=1`, and the standard
+  `host_command kind=execute` entry records source/result. Tests:
+  `tests/107-pane-edges.sh` (legacy/windowed mid-file scroll, `A-,`/`A-.`,
+  `A-<`/`A->`, command table/`describe-key`/profile/script hooks/rawkey,
+  empty/short/single/empty-line/wide clamps, Dir/Code/read-only no-ops, core
+  standalone keys/commands with scroll preserved, PPM ink/logs/token
+  non-leak), the live xkb pane-edge section in `test-keys.sh`, and
+  `logic-go/pane_edge_test.go`.
+
+
+## Renderer hot path (todo 010)
+
+The daily host build defaults to `-O1` (host and slice modules) while keeping
+per-module incremental rebuilds within the D12 build-loop budget. Rendering
+uses bounded per-window caches: rasterized FreeType glyph alpha masks keyed by
+font size + glyph id (16 MiB cap, 4096 entries, cleared on zoom/font/scale
+`shape_text`), expanded display lines + source-byte cluster maps (4 MiB cap,
+2048 entries), and HarfBuzz shaped glyph runs (16 MiB cap, 4096 entries); colors
+are applied at blit time and cached covers are pixel-identical to direct
+FreeType blits.
+
+Service view updates whose visible active-pane rows/status/chrome did not
+change are dropped before redraw (inactive Dir/Code/watcher publishes). Visible
+updates diff per-row scene keys and redraw only dirty full-width row bands into
+a persistent canvas backbuffer, copy those bands into both rotating shm buffers
+(so either double-buffer attach is complete), and issue partial
+`wl_surface_damage_buffer` rects; ink/bbox counters are maintained per scanline
+and recomputed to full-frame values. Resize, zoom/font/scale, theme switches,
+initial frames, and modal prompts/overlays/special views use full redraw.
+Logs stay additive/stable (`info redraw ... full=N bands=N`). `tests/113-
+render-hotpath.sh` verifies partial-vs-full step PPM byte parity, full-frame ink
+parity, and `--quiet-log` pixel parity/log suppression; `tests/122-frame-
+pacing.sh` extends partial-vs-full PPM parity to pipelined event-loop frames.
+
+## Prompt overlay/picker pointer clicks and Man links
+
+Rendered prompt overlays and pickers now share the host pointer path with
+execute/yes-no/Code rows: clicking a row activates through the existing
+keyboard/script submit helpers and consumes every click while the overlay is
+active (header, blank, empty/no-match, recent and outside-overlay clicks are
+bounded no-ops and never reach underlying pane/edit/Dir/set-point handling).
+Search results select then open the exact match via `host_search_open_selected`
+with `source=pointer`; session picker resolves the clicked session id through
+the normal `focus` submit path; attention overlay focuses the clicked entry via
+the normal one-shot attention submit; open-recent sets the clicked row and
+submits; open-file/open-dir suggestion clicks validate `selected_rel`, update
+the prompt text to the completion candidate, descend directory rows like Enter
+and open files/directories through the existing path submit (path-attempt
+normalization, hidden/backup filters, symlink entries and empty-list behavior
+stay unchanged). The
+hand cursor is shown over clickable overlay rows and default over headers/blank
+space. Additive log:
+`info prompt_pointer kind=<kind> action=activate|noop source=pointer row=...
+index=... count=... reason=header|blank|outside|empty|no_match|pending|recent|row`
+(no prompt text, search hit text or paths beyond existing bounded completion
+logs).
+
+Man page pointer links mirror `host_man_draw_pane` geometry (pane/full-window
+rect, header/body/section/Links footer rows, scroll offset, clip and
+display-cell columns): clicking a `Links[...]` footer token or an inline
+`ServiceManLink.line`/`text` span selects that link index and calls
+`host_man_open_link(..., "pointer")`, so `man:` pages open with the same
+page/section validation as keyboard/script and URL/unsupported links refuse
+with `unsupported_link source=pointer` and no request. Header/section/footer
+non-link/body non-link clicks log a bounded `man_pointer action=noop
+source=pointer region=...` and consume safely; hand cursor appears over
+clickable Man links and default elsewhere, with tab/scrollbar/pane behavior
+unchanged. Headless Weston coverage: `tests/115-overlay-clicks.sh` (search,
+open-recent, open-file/open-dir incl. descent/outside/symlink-attempt, session
+picker, attention overlay, Man inline+footer safe open and unsafe URL refusal,
+cursor probes, PPM selection/open changes and token/page-text non-leak).
+
+## Assist sidebar shell and contextual summary (todo 026)
+
+Native host right-hand support column beside the active pane, matching
+Electron Bred's `frameRight` role without touching service/context state. It
+is opt-in (hidden by default) and toggled with the `assist` command (registry
+`contexts=service,core`, no default binding; `A-x`, `command run assist`,
+profile bindings and script `assist`/`assist on|off|toggle|status`), plus
+`assist width N` and `assist scroll up|down|top|bottom`. Visibility and
+requested width persist additively in `trich-window-state/v1` keys
+`"assist":true|false` and `"assist_width":N` (0600, same safe file checks;
+missing keys/old files fall back to hidden/auto, corrupt or symlinked state
+falls back with `info host_assist_state loaded=0 reason=...` and never touches
+canonical `.state`/`.frame`/`.trace`).
+
+Layout reserves the sidebar columns from the host viewport (`sidebar_cols`
+around 25% of content columns, minimum 18 sidebar cols / 24 main cols, clamped;
+windows too narrow for both hide it safely with `narrow=1` and give the whole
+width to panes), sends the reduced main-pane resize to the service, draws an
+opaque right column with vertical separator from `content_top` to
+`status_top` (never overlapping the top status/prompt bar, window controls,
+scrollbars or prompt/overlay layers), and restores the old pane width on
+toggle-off. Sidebar pointer clicks are consumed (never click through to the
+editor), wheel events over it scroll the sidebar, and the header/top-bar
+status remains clean on Dir/Code/Output while Yell/say/shrug/describe-key and
+topbar click-to-execute are preserved. Content is a bounded line/section model
+(96 lines × 192 bytes cap, cached by a view/state signature and rebuilt only
+when the focused view or host Man/special state changes; no subprocesses or
+git on the redraw path) with a small sidebar scrollbar when taller than the
+pane. Summary sections are human-readable, not raw telemetry:
+
+- **Header**: mode/kind name, title/buffer name, `(modified)` marker; clear
+  `No view` empty state.
+- **Editable/core**: file name, dir line, Clean/Modified, cursor line/col.
+- **Dir/listing**: path, bounded dir/file/link counts from listing entries,
+  sort mode, filter, hidden/backups state, bounded mark count/names (no raw
+  revision/cursor internals).
+- **Code/external**: session id/title, lane/agent/model if present,
+  busy/idle/done/error status, session count, pending
+  permission/question/attention summary with existing keys (`y`/`a`/`n`,
+  `q`, `C-x g`/`C-x a`, `C-x v` steer), bounded error text.
+- **Output**: bounded command, cwd when present, status/exit code,
+  running/restored/truncated state, bytes/limit, diagnostic count/index and
+  `n`/`p` keys, bounded error text.
+- **Man/host special**: page/section/line summary, visible section/link counts
+  and truncation state from host Man state; Options/Buffers/About/Describe/
+  Messages show the special kind summary.
+
+Sidebar rendering participates in the dirty-row scene fingerprint: the
+scene-level head uses sidebar geometry only, and visible sidebar line content
+is hashed per row key, so partial redraws stay byte-identical to
+`--full-redraw` and hidden/sidebar-chrome-only changes do not force a
+whole-frame redraw (`tests/113-render-hotpath.sh`,
+`tests/116-assist-sidebar.sh`, `tests/120-assist-extras.sh`,
+`tests/122-frame-pacing.sh`). It follows light/dark palette and scale/zoom
+changes. Additive diagnostics are safe,
+bounded and structural-only (no file/buffer contents, secret values or
+tokens): `info host_assist source=... event=... surface=... pane=... view=...
+mode=... visible=0|1 enabled=... narrow=... width=... requested_width=...
+sidebar_cols=... frame_cols=... main_cols=... x0=... x1=... y0=... y1=...
+rows=... total=... sections=... scroll=... hash=... scale=... theme=...
+text="Assist <mode>: <section labels>"`, plus `host_assist_state`,
+`host_assist_scroll`, and consumed `host_assist action=click`. `test-keys.sh`
+also pins the `assist` command metadata and script on/off toggles.
+
+## Assist sidebar mode extras and clickable navigation (todo 027)
+
+Card 027 extends the 026 sidebar content model with keyed sections and row
+actions while keeping one window/context, the canonical `.state`/`.frame`/
+`.trace` contracts unchanged, and the sidebar visible but non-focusable (live
+keys always edit the main pane; `test-keys.sh` pins assist-visible typing
+forwarding). Sections render in a fixed order: summary, mode extras, editable
+pages, then the headingless editable dir line. Each keyed section has a stable
+key, optional heading, bounded/UTF-8/column-safe rows (96-line × 192-byte caps),
+an overflow window with a saved per-key scroll offset preserved across
+rebuilds/switches, an optional current-row marker, and action metadata for
+actionable rows. Rebuilds stay signature-gated/coalesced: repeated status/
+sections/scroll refresh emits no new `window_request` ops or subprocesses
+(`tests/120-assist-extras.sh`).
+
+- **Dir extras**: `dir-counts` renders `N files, M dirs` from the visible
+  listing entries (links separate in the summary/log; updates on filter/sort/
+  marks/refresh; empty dirs show zero cleanly) as a headingless row before the
+  `Directory`/`Listing`/`Marks` summary sections. `Code Sessions` lists main
+  and adopted subsession/worker Code sessions mapped from the single current
+  workspace/session list (native has one workspace/session list today;
+  `call` subagent lanes are excluded from this Dir list while the Code view
+  `Subagents` section lists them), bounded titles, status/current marker, dim
+  `None` when empty.
+  Clicking a session row validates the target is still present and calls the
+  existing `host_session_select` focus path (`host_assist_action` log, focus/
+  current update, PPM evidence); clicking the current/stale/closed row is a
+  safe no-op with no mutation and no focus request.
+- **Code extras**: headingless `session-title` and `main` rows plus
+  always-drawn `Subagents` (children with `lane_kind=="call"`) and `Subsessions`
+  (`adopt` lanes) headings even when empty; rows show bounded title/agent/
+  status (running/done/error) and the current lane marker. Clicking main,
+  subagent, or subsession rows switches Code view/focus through
+  `host_session_select`; current/stale rows no-op. Section scroll (e.g.
+  `Subagents`) survives refresh and Dir/Code round-trips. `session-start` is
+  omitted because no tracked runtime/restore start time exists (no fake
+  values); the optional running-only filter is not implemented (runtime-only
+  nicety, not required).
+- **Man extras**: `Sections` lists the current host Man result TOC titles
+  (bounded, skipped/hidden when the page has no sections) with the current
+  section marker. Clicking a section validates the man request/page and calls
+  `host_man_section_select(index, "assist")`, preserving section index, scroll
+  and keyboard `n`/`p`/link state and logging `man_section action=select ...
+  source=assist`; state refreshes on new page/section moves.
+- **Editable extras**: `Pages (N)` appears when a non-diff editable buffer has
+  at least one form-feed page. Rule matches Electron: a page starts at the line
+  following any line beginning with `\f`; snippets are trimmed CRLF-safe and
+  bounded; mode `diff`/patch is excluded (no pages/patch `Files` extra). The
+  current page is the last page start at or before the point; clicking a page
+  row validates the target and moves point to the page line plus reveals/scrolls
+  through the existing set-point/view-scroll path (`host_assist_action` log,
+  current marker update). The headingless `Dir: <parent>` row follows pages,
+  then card 040 adds the cached headingless VC branch/head rows and keeps the
+  `Dir:` footer as the true last line (see below); LSP signature/def/callers
+  are out of scope for native.
+- **Titlebar icon/spacer**: the Assist icon sits immediately left of restart
+  in the top bar (matching Trich's `img/assist.svg` glyph, emphasized when the
+  sidebar is active); clicking it (or script `click-control assist`) toggles
+  the sidebar with additive `assist_control action=toggle source=... ok=1`
+  plus the normal `host_assist` toggle logs. A Trich-style spacer keeps the
+  Assist/restart icon group right-aligned to the main pane's right edge (the
+  Assist sidebar separator) when the sidebar is open while
+  minimize/maximize/close remain at the window edge; when hidden the group
+  returns to its default right-edge position.
+- **Actions/hit/scroll/logs**: clicking an action row is consumed
+  (`host_assist action=click in_sidebar=1 consumed=1 source=...`), never leaks
+  into editor set-point/selection; the pointer becomes a pointer cursor over
+  action rows. Wheel over an overflowed section scrolls that section's saved
+  window, otherwise the sidebar scroll. Script commands:
+  `assist sections` (prints per-section `info host_assist_section key=...
+  heading=... rows=... shown=... scroll=... window=... current=...
+  heading_line=... first_row_line=... action_rows=...`),
+  `assist row <section-key> <row>`, `assist click <flat-line-index>`,
+  `assist scroll-section <key> up|down|top|bottom [n]`. Additive safe logs:
+  `host_assist` appends `actions=... current="..." dir_counts=... dir_files=...
+  dir_dirs=... dir_links=...`; `host_assist_section`, `host_assist_section_scroll`,
+  and `host_assist_action action=activate source=... kind=session|man-section|page
+  section=... row=... target="..." result=switched|selected|jumped|current|stale
+  ok=... no_mutation=...`. Logs contain only structural/bounded labels and no
+  raw buffer contents, secrets or capability tokens.
+
+## Assist sidebar VC context and bottom Dir footer (todo 040)
+
+Card 040 adds the owner-requested Assist branch context and guarantees the
+bottom `Dir` footer across modes without any synchronous git/subprocess on the
+render/snapshot path or host-side git ownership:
+
+- **Cached async VC snapshot**: while the sidebar is enabled and visible,
+  `host_assist_prepare` issues at most one coalesced async 039 service `vc
+  info` read (5 s bounded timeout, keyed by the current focus key and target
+  directory: editable file parent, Dir listing path, output cwd, else the
+  workspace/worktree directory). It never blocks, never runs git in the host,
+  and re-requests only on a target/focus change, explicit `assist refresh`
+  (alias `assist vc-refresh`), or after the cache is seeded by a viewer result
+  for a new target. `assist vc-wait [ms]` (default 5000) pumps the service
+  until the snapshot/viewer reads settle. 039 viewer `info`/`status`/`log`/
+  `diff` results mirror branch/head/detached/no-head (and dirty for
+  `info`/`status`) into the cache; a different repository root is ignored so a
+  viewer read elsewhere cannot clobber the focused repo.
+- **Rendering/fallback**: the headingless `vc` section renders two rows in a
+  git repo, `Branch: <name>` (or `(detached)` / `<name> (unborn)`) and
+  `Head: <12-char hash> clean|dirty` (or `Head: (unborn)[ dirty]`). Not-loaded,
+  loading, non-git (`not_repository`), timeout/cancel and other errors render a
+  single `VC: -` row with no actions; branch/head/dirty remain bounded
+  (128-byte branch, 12-char head, cleaned/column-fitted) and are never logged
+  verbatim (only lengths, booleans, state and a non-reversible fingerprint).
+  No remote URLs, credentials, paths, buffer text or capability tokens ever
+  enter assist logs. In a repo the `Branch` row is a pointer/clickable action
+  (`vc-status`) that opens the 039 status viewer through
+  `host_vc_request_action(..., "assist")`; the `Head` row (`vc-log`) opens the
+  log viewer; both log `host_assist_action action=activate ... kind=vc-status|
+  vc-log result=opened ok=1 no_mutation=1` and keep 027 section/action/scroll
+  memory.
+- **Bottom `Dir:` footer**: every mode ends with a headingless `dir` section
+  containing one `Dir: <path>` row (`%.180s`, cleaned, UTF-8/column-fit with
+  ellipsis) at the true last flat line (`dir_footer_line = total - 1`): editable
+  buffers use the file parent (`file` scope), Dir listings the listing path
+  (`listing`), Output the output cwd (`cwd`) or workspace fallback, and
+  Code/Man/About and other host special views the workspace/worktree dir
+  (`workspace`); legacy/no-view buffers also use workspace. A three-line footer
+  budget is reserved during content building so long Pages/code-session/man
+  sections hitting the 96-line cap can never truncate the VC or Dir rows; the
+  footer participates in normal line windowing/scroll (wheel/`assist scroll
+  bottom`), so in a small window it is below the fold at top and reachable at
+  the bottom. The Dir row stays a safe no-op click (`kind=none result=no_action
+  ok=0 no_mutation=1`) with default cursor, matching card 027; its path is
+  logged only as length/scope/short fingerprint.
+- **Diagnostics/tests**: `host_assist` appends `dir_footer=... dir_footer_line=
+  ... dir_footer_scope=... dir_path_len=... dir_footer_len=... dir_footer_fp=
+  ... vc_loaded=... vc_state=... vc_branch_len=... vc_head_len=... vc_dirty=
+  ... vc_detached=... vc_no_head=... vc_in_flight=... vc_fp=...`; new safe
+  `host_assist_vc event=request|result|viewer_result ok=... loaded=...
+  attempted=... state=... branch_len=... head_len=... dirty=... detached=...
+  no_head=... in_flight=... fp=... source=...` and `host_assist_vc_wait`
+  lines. `tests/140-assist-vc.sh` covers nested repo focus switches, detached/
+  unborn/non-git fallback, refresh + save-dirty updates, VC viewer mirroring
+  and branch/head row actions, every-mode footer/order/sections, small-window
+  scroll reachability and footer/VC pointer hit/cursor behavior, light/dark/
+  scale PPMs and non-leak; existing 116/120 parity/theme/geometry assertions
+  stay intact.
+
+## Resizable split panes/frames (todo 022)
+
+Service layout split nodes carry an additive optional first-child `ratio`
+(bounded 0.1..0.9, default 0.5 omitted when default so existing 50/50
+geometry/snapshots stay byte-identical), used by both `vertical` (side-by-side
+frames) and `horizontal` (stacked panes) splits with a min-size clamp so no
+pane gets zero/negative cells. `pane action:"resize"` (edit role) updates a
+split by deterministic child-path (`root`, `root.0`, `root.1`, ...) or by
+pane+orientation/edge adjacency with `ratio` or `delta`, validates bounds,
+bumps `seq`/publishes, leaves canonical `.state`/`.frame`/`.trace` unchanged,
+and returns structured `split_not_found`/`pane_not_found`/`invalid_request`/
+`conflict`/`capability_denied` errors with `no_mutation:true`. Close preserves
+a sibling split's ratio, new splits start at 0.5, max collapses to a leaf, and
+restore saves/loads additive optional ratios (old restore files default 0.5;
+invalid bounds/type rejected at load).
+
+In the host, dividers are rendered from parsed `ServiceSplit` geometry and
+hit-tested with a small scale-aware band (the area tab-bar row excluded). Press on a
+divider starts a drag state instead of pane click/selection/focus or scrollbar
+drag; motion sends bounded coalesced `pane action:"resize"` requests with
+current `base_seq` and live rects/rendering; release flushes/commits the final
+ratio; click-without-motion is consumed as a no-op; pointer leave/keyboard
+focus loss cancels safely. Cursor kinds add `resize-h`/`resize-v` (theme
+`col-resize`/`row-resize` names with pointer/default fallback) logged by
+`host_cursor`/`cursor-probe`. Additive safe logs: `info service_split ...` and
+`info pane_resize action=start|request|stop|cancel ...`. Headless Weston
+coverage: `tests/121-pane-resize.sh` (vertical/horizontal drag geometry,
+min-size clamp, PPM change, cursor probes, click-precedence for editable/
+scrollbar/tab, split/close/max regression, restored ratio rendering, token
+non-leak); `logic-go/pane_resize_test.go` + `pane-resize-check.mjs` cover
+ratio geometry/clamp/addressing/validation/close-split-max/restore contracts.
+
+## Test runtime phase-2 results (todo 088 / 093)
+
+Phase-2 runtime results (todo 088; full evidence and commands in
+`bench/LATENCY.md`, "Todo 088 phase-2 test-runtime evidence"):
+full `make check --with-toplevel` PASS 69/69 (65 features + 4 top-level,
+skipped=0) at default jobs=1 in 295,281 ms under the shared heavy lock
+(loadavg 1.38→0.99) and at jobs=3 in 122,179 ms (loadavg 0.20→1.27; review on
+`31be3e45a`: 123,156 ms, no leftover runner temp/log dirs). `--fast --jobs 3`
+PASS 63 selected + 2 explicit skips (`077`,`078`) in 79,590 ms (`--fast --jobs
+2`: 115,021 ms); both still miss the ≤60 s fast-subset target (phase-3
+089–091). `test-editops.sh` parallel legacy/windowed modes ~23.5 s vs 45.7 s
+phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
+3/3 PASS in the parallel config (32.9/32.6/32.9 s; `078` runs alone via
+`# serial: 1`, `118` concurrently). No new tight wall-clock gates.
+
+## Todo 089 test runtime rewrite (in-process harness, persistent fixture, fast/full tiers)
+
+See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
+baseline feature scripts + 4 baseline top-level suites mapped; 68 feature +
+5 scheduled top-level cases in the final full tier, no assertion removed).
+
+- **Measure/classify + speed:** script-level fast/full classification is in
+  `TEST-COVERAGE.md`. Baseline measured on this branch before rewrite: 70
+  scripts, sum 382.2 s, `--with-toplevel --jobs 3` 170.3 s. After rewrite on
+  the 8-vCPU container under the heavy lock: full
+  `./tests/run.sh --with-toplevel --json ...` PASS **73/73** (68 feature +
+  5 top-level, 0 skipped) in **44.16 s** total wall (`jobs=8` auto; loadavg
+  1.48→7.05, pids 133→104, cgroup memory 2.7→3.6 GiB; shell real time 83 s
+  included heavy-lock wait); fast `./tests/run.sh --fast --json ...` PASS
+  **65/65** (3 explicit fast:0 skips: `077`, `078`, `101`) in **12.64 s**
+  total wall (`jobs=8`; loadavg 5.96→2.91, pids 114→101). Both meet the
+  ≤45–60 s full / ≤10–15 s fast host targets under the shared lock.
+- **Test-only fast script steps (`TRICH_HOST_TEST_FAST_STEPS`, default 1 in
+  host tests):** `--script` steps render and log identically in-process but
+  skip per-step Wayland attach/commit + frame-callback pacing (~26 ms/step on
+  headless Weston), after waiting sync service replies and a bounded service
+  settle so step logs/PPMs and canonical pixels stay deterministic. Opt out
+  with `TRICH_HOST_TEST_FAST_STEPS=0`; `TRICH_HOST_TEST_STEP_SETTLE_MS` tunes
+  the bounded post-step settle (default 2 ms). Verified PPM parity in
+  `113-render-hotpath`, editops phase PPM checks, and fixture canonical
+  scenario parity (`006`).
+- **In-process/direct C harness:** `tests/host_unit_tests.c` links the
+  production host modules directly (`build/host-unit-tests`, with
+  `wayland-host.c`'s `main` renamed) and runs pure logic/parser/metrics/escape/
+  PPM-writer checks without Weston (`tests/005-host-inprocess.sh`; 78 checks,
+  ~8 ms). `build/ppm-check` replaces the per-call embedded node PPM ink/halves
+  helpers (396 helper calls) with exact success/failure behavior and dynamic
+  header sizing; `tests/005` self-checks both helpers. `make`/`make check`
+  build both targets.
+- **Persistent fixture lifecycle:** the runner starts one headless Weston per
+  invocation/shard under `$LOG_DIR/wl`; all feature scripts reuse it via a
+  private runtime symlink and fall back to a private Weston when absent
+  (`TRICH_HOST_TEST_PRIVATE_WESTON=1` forces private). Tests/split top-level
+  cases keep private Weston/runtime/socket/temp cleanups; every script has a
+  `trap cleanup EXIT INT TERM` that kills its Weston process group, service,
+  children, and temp dir. `tests/fixture.sh` provides reusable
+  `fixture_reset` / `fixture_start_service` / `fixture_stop_service` /
+  `fixture_run_host` helpers; `tests/006-fixture-selftest.sh` proves fresh
+  work/runtime/token/steps resets with no cross-scenario leakage, aborted
+  host/service-kill recovery, no stray fixture service, private-Weston
+  fallback, and byte-identical canonical scenario state/frame/trace/PPM
+  across resets. Split `test-editops` cases keep the outer cleanup trap (also
+  on `TERM`) so failed/interrupted runs leak no Weston/service/temp.
+- **Slow-script split:** `test-editops.sh` is independently scheduled as
+  `test-editops-legacy.sh` and `test-editops-windowed.sh` (weights 10000, start
+  early; each has its own timeout/timing/JSON/failure attribution; standalone
+  `test-editops.sh` still runs both in parallel via `TRICH_EDITOPS_MODE`).
+  `126/127/128` shell wrapper suites now run parallel with private Weston/
+  runtime/socket; `078` remains `# serial: 1`.
+- **Commands/timing baseline:**
+  `cd host-wayland && make check HOST_TEST_JSON=/tmp/opencode/host-full.json`
+  (default auto jobs; `HOST_TEST_JOBS=1` serial, `--jobs 3` bounded);
+  `make check-fast HOST_TEST_JSON=/tmp/opencode/host-fast.json`;
+  `./test-headless.sh --list|--only SPEC|--fast|--with-toplevel`;
+  `./tests/run.sh --only 005,006,test-editops --with-toplevel --jobs 2`.
+  Timing JSON stays `trich-host-tests/v1` and token/path-free; lock semantics
+  remain single outer `flock` with `TRICH_HEAVY_LOCK_HELD=1` inheritance and no
+  nested re-lock.
+
+## Built-in top/processes host UI (todo 060)
+
+The service-owned singleton `processes` view (`kind:"processes"`,
+`surface:"top"`, read-only) is rendered by `host_processes.c` through the
+normal pane/area-tab/split machinery: a two-row summary header (load, CPU,
+memory, swap, uptime, task counts, state/error), sortable column header with
+active sort direction marker, windowed table rows from the service payload,
+cursor highlight on the selected row, and a redacted placeholder for
+unauthorized/off connections. Header row 1 click sorts by the clicked column;
+table row clicks send `processes action:"select"`. `top filter` opens the
+existing prompt infrastructure (kind `top-filter`, prefill/current filter,
+Enter submits `processes action:"filter"`, Escape/C-g cancels; prompt text is
+redacted in logs) and `top clear filter`, `top next/previous`, `top sort
+cpu|mem|pid|comm`, `top refresh`, `top close` are surface-scoped registry
+commands available only on the `processes` surface, while global `top` is
+available in every profile/surface through `A-x top` and the script hook
+`top [split]`. Focused top/processes keyboard sorting matches Dir's `s`
+pending-prefix chord style: `s p` sorts by `cpu_pct` and `s m` by `mem_pct`
+(default descending on a key switch; repeating the same chord sends
+`toggle:true` so direction flips asc/desc, matching header clicks and Dir
+sort). `s` alone shows the `[s]` pending display and logs
+`pending_sequence action=show seq="s" ... reason=top_sort`; the second key
+resolves/cancels like Dir (`s n`/`s s`/`s t` and other `s <x>` are empty-key
+no-ops on top and never send Dir/process sorts). These chords are also the
+default keys of the processes-scoped registry commands `top sort cpu` (`s p`)
+and `top sort mem` (`s m`), so command list/A-x search and `describe-key`
+resolve them while existing `command run top sort cpu|mem` scripts keep their
+non-toggle semantics. Top chords do nothing on editable/Dir/other surfaces,
+prompts, or overlays; no text editing/mutation keys are routed on the surface
+(keys fall through to the existing shrug/no-op path; global keys like A-x,
+C-h, scroll, theme, zoom still work). `processes-update` events update the
+parsed entry payload in place for coalesced windowed redraws without
+advancing context `seq` or logging PIDs/comm/command lines/environment.
+
+## Top row detail overlay and owner-approved safe actions (todo 063)
+
+On the `processes` surface, `top detail`/key `d` toggles a read-only modal
+overlay drawn inside the focused processes pane from the service's bounded
+`processes.detail` payload (PID, PPID, COMMAND, STATE, THREADS, CPU%, RSS,
+MEM%, start/age, bounded children <=32, and safe trich attribution kind/profile/
+context/container/session — never cmdline/environ/fds or arbitrary files).
+Detail follows the selected stable row id and refreshes with each sample/
+selection change; Up/Down/PageUp/PageDown scroll the bounded line list and
+Escape/q/d closes; missing/vanished/stale/malformed selections degrade to a
+clear unavailable line. The overlay is ephemeral window UI only (never
+persisted to restore, logs, traces, bench or canonical state/frame).
+
+Only the owner-approved safe actions are reachable, gated by the separate
+host-window `process-actions` capability negotiated with the service (the host
+requests it with `processes` in `hello` when given `--host-token-file`; socket
+view-only/read-only/agent connections never receive it):
+
+- `top copy pid` / `top copy detail` (script `top-copy [pid|detail]`): immediate
+  host-local clipboard action via the existing clipboard path; no confirmation,
+  no service request/mutation, no copied text/PID/comm in logs. Copy works on
+  any visible row.
+- `top focus session` (script `top-focus-session`): opens the existing y/n/
+  Cancel confirmation prompt with bounded ephemeral target info (`pid`/`comm`/
+  kind/profile/context) and, on Yes, sends `processes action:"focus-session"`
+  with the selected `row_id`/`pid`/`starttime` and current `base_seq`; focuses
+  only an existing Code session/view in this instance mapped by safe attribution
+  (never attaches/creates sessions). No/Cancel is a no-op.
+- `top open log` (script `top-open-log`): same y/n/Cancel confirmation; on Yes
+  sends `processes action:"open-log"` (read-only, no `seq` bump) and then loads
+  this instance's runtime `service.log`/`host.log` (derived from `--socket`'s
+  directory) into an ephemeral bounded/redacted in-memory overlay (`top-log
+  next|prev|scroll N|close`, script `top-log ...`/`top-log-close`; Up/Down/
+  PageUp/PageDown scroll, Escape/q closes). Tail is bounded (32 KiB, <=128 lines
+  of 240 bytes), common credential markers are redacted, and log text is never
+  logged/persisted (including PPM/state/frame/trace/restore/bench).
+
+Confirmation prompt logs redact target info (`target=<redacted>`), No/Cancel
+logs a safe no-op with `no_mutation=1`, and the host rechecks that the captured
+selected row (`pid+starttime`) is still selected before sending the action;
+stale/vanished/selection-changed targets are structured no-ops. Rows attributed
+to another context are disabled/denied (`action_out_of_scope`, no prompt, no
+service mutation). Destructive/deferred actions (stop/restart/signal/kill/
+renice/attach/other instances/arbitrary reads) have no commands, keys or code
+paths and are refused server-side with structured `unsupported`/
+`capability_denied` `no_mutation:true` errors. Additive safe logs
+`host_processes_action`/`host_processes_overlay`/`process_action` contain only
+action/result/source/actor/target kind/profile/context/decision/reason (never
+PID, comm, cmdline, env, raw paths, log contents, tokens or secrets). Headless
+coverage: `tests/143-process-detail-actions.sh` (PPMs for detail open/close/
+scroll, log open/scroll/close, live refresh/vanished row, copy/focus/log happy
+paths, y/n/Cancel, stale selection, out-of-scope denial, no destructive
+commands and secret/token/log-content non-leak).

@@ -1,0 +1,18 @@
+/* Sample CSS for native tree-sitter highlighting. */
+@import url("theme.css");
+
+:root {
+  --accent: #268bd2;
+  --gap: 8px;
+}
+
+body, .panel > h1[data-role="title"]:hover::before {
+  margin: 0 1.5rem;
+  color: #268bd2;
+  background: rgba(0, 43, 54, 0.85);
+  font-weight: bold !important;
+}
+
+@media (min-width: 640px) {
+  .panel { display: grid; gap: var(--gap); }
+}

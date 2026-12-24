@@ -1,0 +1,5 @@
+trich-slice
+*.o
+*.state
+*.frame
+*.trace

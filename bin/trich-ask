@@ -1,0 +1,190 @@
+#!/bin/bash
+
+# trich-ask - call the trich-serve runner daemon from the agent container.
+#
+# The Code buf container has no Wayland display. The host runs
+# `bin/trich-serve` in its GNOME session and serves the built
+# native host over a unix socket in gitignored out/run/sock; this
+# is the client an agent runs. It streams a job's output and exits with its
+# verdict, so it reads like running the host itself.
+#
+#   trich-ask startup [--runs N] [--warmup N] [--stages N] [--checkout DIR] [--no-build]
+#   trich-ask scenario [NAME|PATH] [--checkout DIR] [--width W] [--height H] [--no-build]
+#   trich-ask render (--file PATH | --text TEXT) [--checkout DIR] [--width W] [--height H] [--no-build]
+#   trich-ask jobs
+#   trich-ask log [JOB-ID]
+#   trich-ask status
+#
+# Socket defaults to $WAYLAND_RUN_SOCK, then to this checkout's
+# out/run/sock. A socket path may also be passed first. The
+# server only runs fixed host diagnostics/scenarios (no shell, no clipboard
+# verbs); artifacts land under out/run/jobs/<id>/.
+
+SOCK=${WAYLAND_RUN_SOCK:-}
+
+usage() {
+  sed -n '2,22p' "$(readlink -f "$0")" | sed 's/^# \{0,1\}//'
+  exit 2
+}
+
+if [ -S "${1:-}" ]; then
+  SOCK=$1
+  shift
+fi
+
+[ -n "$SOCK" ] || {
+  here=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+  SOCK=$here/out/run/sock
+}
+
+case "${1:-}" in
+  -h|--help|'') usage ;;
+esac
+
+command -v curl >/dev/null || { echo "trich-ask: curl not found" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "trich-ask: python3 not found" >&2; exit 1; }
+
+[ -S "$SOCK" ] || {
+  echo "trich-ask: no daemon socket at $SOCK (the user starts it on the host in a GNOME Wayland terminal: ./bin/trich-serve start)" >&2
+  exit 1
+}
+
+verb=$1
+shift
+
+json_get() {
+  curl -sN --unix-socket "$SOCK" "http://localhost$1"
+}
+
+json_post() {
+  curl -sN --unix-socket "$SOCK" -X POST "http://localhost$1" -d "$2"
+}
+
+json_build() {
+  python3 - "$@" <<'PY'
+import json, sys
+
+d = {}
+for item in sys.argv[1:]:
+    key, sep, val = item.partition('=')
+    if not sep:
+        continue
+    if key in ('runs', 'warmup', 'stages', 'width', 'height', 'build'):
+        d[key] = int(val)
+    else:
+        d[key] = val
+print(json.dumps(d))
+PY
+}
+
+run_job() {
+  local rc out body last code
+  out=$(mktemp) || exit 1
+  body=$2
+  json_post "$1" "$body" | tee "$out"
+  rc=${PIPESTATUS[0]}
+  last=$(tail -1 "$out" | tr -d '\r')
+  rm -f "$out"
+  case "$last" in
+    'exit '*)
+      code=${last#exit }
+      case "$code" in ''|*[!0-9]*) exit 1 ;; esac
+      exit "$code"
+      ;;
+  esac
+  exit "$rc"
+}
+
+case "$verb" in
+  status)
+    json_get /
+    ;;
+
+  jobs)
+    json_get /jobs
+    ;;
+
+  log)
+    if [ -n "${1:-}" ]; then
+      json_get "/job/$1"
+    else
+      id=$(json_get /jobs | awk 'NF { id = $1 } END { print id }')
+      case "$id" in
+        job-*) json_get "/job/$id" ;;
+        *) echo "trich-ask: no jobs" >&2; exit 1 ;;
+      esac
+    fi
+    ;;
+
+  startup)
+    opts=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --runs) [ $# -ge 2 ] || usage; opts+=("runs=$2"); shift 2 ;;
+        --warmup) [ $# -ge 2 ] || usage; opts+=("warmup=$2"); shift 2 ;;
+        --stages) [ $# -ge 2 ] || usage; opts+=("stages=$2"); shift 2 ;;
+        --checkout) [ $# -ge 2 ] || usage; opts+=("checkout=$2"); shift 2 ;;
+        --no-build) opts+=("build=0"); shift ;;
+        *) echo "trich-ask: unknown startup option: $1" >&2; exit 2 ;;
+      esac
+    done
+    body=$(json_build "${opts[@]}")
+    run_job /startup "$body"
+    ;;
+
+  scenario)
+    name="open-edit-save"
+    have_name=0
+    opts=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --checkout) [ $# -ge 2 ] || usage; opts+=("checkout=$2"); shift 2 ;;
+        --width) [ $# -ge 2 ] || usage; opts+=("width=$2"); shift 2 ;;
+        --height) [ $# -ge 2 ] || usage; opts+=("height=$2"); shift 2 ;;
+        --no-build) opts+=("build=0"); shift ;;
+        --name|--path) [ $# -ge 2 ] || usage; name=$2; have_name=1; shift 2 ;;
+        -*) echo "trich-ask: unknown scenario option: $1" >&2; exit 2 ;;
+        *)
+          if [ "$have_name" -eq 0 ]; then
+            name=$1
+            have_name=1
+            shift
+          else
+            echo "trich-ask: unexpected argument: $1" >&2
+            exit 2
+          fi
+          ;;
+      esac
+    done
+    opts+=("name=$name")
+    body=$(json_build "${opts[@]}")
+    run_job /scenario "$body"
+    ;;
+
+  render)
+    opts=()
+    have_source=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --file) [ $# -ge 2 ] || usage; opts+=("file=$2"); have_source=1; shift 2 ;;
+        --text) [ $# -ge 2 ] || usage; opts+=("text=$2"); have_source=1; shift 2 ;;
+        --checkout) [ $# -ge 2 ] || usage; opts+=("checkout=$2"); shift 2 ;;
+        --width) [ $# -ge 2 ] || usage; opts+=("width=$2"); shift 2 ;;
+        --height) [ $# -ge 2 ] || usage; opts+=("height=$2"); shift 2 ;;
+        --no-build) opts+=("build=0"); shift ;;
+        *) echo "trich-ask: unknown render option: $1" >&2; exit 2 ;;
+      esac
+    done
+    [ "$have_source" -eq 1 ] || {
+      echo "trich-ask: render needs --file PATH or --text TEXT" >&2
+      exit 2
+    }
+    body=$(json_build "${opts[@]}")
+    run_job /render "$body"
+    ;;
+
+  *)
+    echo "trich-ask: unknown verb: $verb" >&2
+    usage
+    ;;
+esac

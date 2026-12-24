@@ -1,0 +1,29 @@
+{
+  "name": "trich-samples",
+  "version": 1,
+  "enabled": true,
+  "keywords": [
+    "editor",
+    "syntax",
+    "samples"
+  ],
+  "limits": {
+    "max_bytes": 1048576,
+    "max_lines": 2000
+  },
+  "engines": [
+    {
+      "name": "tree-sitter",
+      "languages": ["go", "c", "js", "json", "python", "sql", "html", "xml", "make", "cmake"]
+    },
+    {
+      "name": "lexical",
+      "languages": ["shell", "markdown", "diff"]
+    }
+  ],
+  "nested": {
+    "empty": null,
+    "ratio": 0.75,
+    "note": "editable sample"
+  }
+}

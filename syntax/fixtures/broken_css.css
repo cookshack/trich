@@ -1,0 +1,5 @@
+/* Unterminated production broken CSS fixture.
+.panel {
+  color: #12;
+  width: calc(100% - ;
+  background: rgb(1, 2);

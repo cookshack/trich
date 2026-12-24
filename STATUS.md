@@ -1,0 +1,229 @@
+# Status
+
+Updated: 2026-12-20 (M7 cockpit follow-through: M7-T1..T17/T19..T21/T23..T25 done; 37/37 logic-go stages PASS; owner approved D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, D23 large-file policy; M7-T22 host windowed v2 consumption done (opt-in legacy fallback; 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms); M7-T26 production syntax library done (`syntax/`); M7-T27 host bridge done; M7-T18 tree-sitter host integration + M7-T28 hardening done (merged `57f40d43e`/`fbd55db97`, host check x2 + test-syntax-host PASS); ledger/status bookkeeping repaired; M6 follow-through + owner-live PASS retained; M5-T5 Docker/provider + M1 manual seat checks remain owner/host blockers)
+
+## Trich-style Code containers (M8, recorded 2026-12-22)
+
+Owner direction D25: Code buffers use per-buffer opencode containers with only
+the workspace plus selected candidate dirs mounted. Backend/tooling landed
+2026-12-20: `trich-opencode` per-buffer supervisor/mount selection (`3c9f8c3cc`,
+`c5174add1`, `78c34f74f`, `b63866607`), `trich-mounts` candidate parity
+(`52f0d642c`), Go service container manager/supervisor (`66abec418`), profile
+`code.mounts.extra` plumbing (`a9ef87ebf`), mount privacy hardening
+(`3e92eb880`) and `trich-contexts` diagnostics (`4201cf309`). The older static
+`--opencode-url` path is the manual/test fallback.
+
+It is not yet the default in daily use: the Go service's default supervisor
+lookup misses `bin/trich-opencode` from `.build/trich-service` and
+the host `code-new` prompt has no mount checklist. Todo 048 makes the
+container path default and adds host Code-new mount selection; real
+Docker/provider validation remains M5-T5 owner/host blocked. Details:
+`todo/048-trich-style-container-default-host-mounts.md`.
+
+## Native-next daily-driver queue (2026-12-21)
+
+Current reconciled `main`: `611146239` (todo 022 resizable split panes merged;
+daily-driver queue cards 001-027 are all merged). Details in
+`todo/README.md` and card `Status:` lines. No todo worker is active. The
+15-minute checkpoint/stall-watchdog reminder automation is active
+(`aut_299d6c7190014kq2ODbQUnEqJc`). The baseline `tests/093-gutter.sh` failure
+is fixed (step-4 active line expectation corrected for the clicked point;
+standalone PASS); `078-m7-tree-sitter.sh` can still flake under parallel load.
+
+Historical M7 digest follows.
+
+## Current milestone
+
+**M7 — Cockpit follow-through (M7-T1..T17/T19..T21/T23..T25 done; M7-T22 done; M7-T26 production syntax library done; M7-T27 host bridge done; M7-T18 approved D22 host integration active; owner decisions D21–D23 approved; M5-T5 and M1 manual checks remain owner/host blockers)**
+
+| Item | State |
+| --- | --- |
+| Scenarios passing | 3/3 Electron oracle fixtures (`open-edit-save`, `open-file-prompt`, `search-forward`); `--repeat 2` deterministic. Host+core headless Weston passes `open-edit-save` + `search-forward` with rendered buffer PPM/ink/cursor, validator-clean contracts; standalone oracle bridge PASS. M2-T0: `trich-slice --protocol stdio` drives `open-edit-save` over JSONL with byte-identical `.state`/`.frame`/file/point vs direct scenario, contract check PASS (~0.39 s client run). |
+| Generic surface/domain model (D19) | D19: do not stretch canonical editor `.state/.frame/.trace` into universal app state; model distinct surfaces — editable document/buffer (canonical editor contract + Electron strict oracle), external/structured view (Code/subagent/tool/prompt/permission/diff/search: identity, items/rows/cells, selection/cursor, actions/hit regions, live updates, not undoable text), structured **Dir listing** view (rows/columns/cells, cursor/selection, sort/filter, marks/status, open same pane/split, up/back, path/worktree context, live invalidation), layout/workspace (frames/areas/panes/tabs, focus, stacks/history, split), and context/domain objects (context, opencode session, agent/subagent, container/workspace, worktree, file/path, permission/attention). Versioned structured view/layout schemas/events for Code/Dir/other views. Oracle split: Electron Bred is strict behavior/UX oracle for text editing, keymaps, commands and modes only; Code truth=opencode API/DB/events (`ext/code`+`test/code-events.mjs`/`test/fake-oc.mjs` translation/UX refs, not parity/UI contract; native Code UX free to improve); Dir truth=filesystem/worktree (Electron Dir UX ref, not bug-for-bug). M3-T6 includes minimal Dir scenario (list, move/select, open, up/back, reflect file changes); M4 combined gate includes minimal Code→file/diff→edit/search/save→return and Dir→open→edit (Dir not pushed to M5). |
+| Product direction (D18) | Native Trich is an **agent context cockpit with the editor embedded**: Code buffers/agent workspace are the primary surface, one program/context/window (no companion editor/cockpit). Code buffers are live external-stream views (not undoable text); editable file buffers and Code/subagent views share one per-context service, protocol/view payload, pane/tab layout and focus/keymap/command model. M4 gate is one combined agent+edit dogfood workflow (Code+subagent views, prompt steer, jump/edit/save, return, close/restart window while containers stay alive, reattach Code+file layout); D15 single-file slice stays editor substrate + Electron oracle/contract regression. Metrics also track time-to-usable-agent-context and time-to-open/edit-file. |
+| M3-T3 socket/roles/host client (D17) | Go `logic-go/socket.go` + `PROTOCOL.md`: same v1 JSONL over Unix stream socket (`0700` runtime dir, `0600` socket, safe stale/non-socket handling, `--service socket`/`--socket`/`--runtime-dir`/`--token-file`/`--token-env`/`--role`). Per-instance token required at socket hello before context access (missing/wrong rejected+closed, never in logs/state/frame/view/contracts); roles read-only/edit/command ceiling with server-side `capability_denied` and no mutation/seq bump, default-deny shell/LSP inject; multi-client shared serialized context with bounded per-connection writer/coalesced subscriptions, slow client nonblocking; `lifecycle`/`quit` + SIGTERM cleanup; detach/disconnect leaves context alive. Agent CLI `--socket`/token mode + `socket-demo.mjs` PASS; C host `service-client.c` attaches/renders structured `view` and sends `source:"window"` key/text/point/resize/quit with `base_seq`; host detach/reattach, live agent update, role denials, conflict no-op all PASS via `make -C host-wayland check` (headless Weston attach ~0.9–1.6 ms, host ready ~3.6–4.9 ms; cold Go service start→socket ~4–13 ms). `make -C logic-go test` PASS all 11 stages; existing stdio/v0/C-baseline/oracle/contracts unchanged. |
+| M4-T1 combined agent+edit dogfood (D18/D19) | `m4/` (`check.mjs`, `combined-host.sh`, `opencode-launch.mjs`, `real-smoke.mjs`, `owner-live.sh`, fixture/transcript/README) + real opencode v2 HTTP/SSE adapter in `logic-go/opencode_http.go`. **Headless Weston combined PASS**: Code main+subagent views, prompt/steer/interrupt, permission/question answer+cancel, diff rows + open-file jump, edit/search/save/split/return; Dir list/move/select/open-split/up-back/sort/edit/refresh + external fs changes; close/reopen window while service stays alive; restore-save + service restart + async Code/subagent/layout reattach + post-attach steer/edit/save. **Real local `opencode serve` v2.4.4 smoke PASS**: auth 401 gate, fresh+live SSE session/subagent discovery, prompt/steer/interrupt, real form question reply/cancel, permission `effect=ask` answer, file edit/save, server/session survives context restart, restore pending first frame→async HTTP reattach + `/message` history reload, post-attach steer/edit/save, secret non-leak. Mock v2 HTTP/SSE PASS. Existing `logic-go` 14 stages/agent CLI/host-wayland checks ALL PASS; canonical contracts/oracle fixtures unchanged. 5-run medians (ms): cold first-frame 6.0 / usable agent 6.7 / open-edit-save 1.7; warm 5.1 / 5.8 / 1.8; restore first-frame 9.9 / full reattach 198.5 / usable agent 201.7 / open-edit 5.5 (150 ms deliberate fixture delay). **Owner real-display g/h dogfood PASS** via `./m4/owner-live.sh` (compositor v4, output scale 2; all 3 PPMs 2000x1200, logs show Code/subagent, split, Dir, restore/reattach `attached`, post-attach edit/save; workspace/token checks pass; evidence `out/m4-owner-live/`). Gaps: real Docker container unavailable (no docker/podman), real tool diff needs model provider (covered fixture/mock), no live fs watcher. |
+| M5 surface expansion (D20) | M5-T1..T4 done. **T1 Dir:** service live watcher (`--dir-watch-interval` default 300, 0 off; serialized loop, one coalesced update per changed tick audit `dir-watch`/`watcher`, `invalidation.mode:"watch"`, preserves sort/filter/marks/selection; capability `dir-watch` + lifecycle `dir_watch`) and workspace-confined `dir` create/mkdir/rename/delete/copy/mark/clear-marks/reveal (symlink/escape/root safety, structured errors, stale base_seq no-op, edit role). **T2 Code/attention/diff:** deterministic `domain.attention` (permission→question→tool-error→reattach error, additive `title`/`row_id`) + `attention` op next/prev/focus/list, tool-error rows, unified-diff hunk new-file line + per-row open-file actions, additions/deletions/hunks stats, surface open-file prefers non-error path tool part, symlink-contained `open-file create:true` (`O_EXCL`, `created`). **T3 host cockpit:** parses/logs attention/sessions/listing revision/invalidation/marks/selection/question; status/highlight; window-only transient prompt (open-file create, code prompt/steer, Dir create/mkdir/rename/copy/delete confirm); native service keymap (`C-x g/h/d/2/3/o/b/[/]/p/v/i/C-f`; Dir `j/k/Enter/Backspace/r/Space/u/c/m/R/C/x`; Code `j/k/Enter/y/a/n/Esc`), Dir row click; script commands attention/Dir ops/`open-file-new`/`code-answer`/`code-cancel-question`; M5 headless Weston section PASS. **T4 gate:** `m5/` cockpit fixture, cold/warm/restore perf budgets (5-run medians ms: cold 7.3/8.2/2.3; warm 5.3/6.3/2.4; restore 6.8/173.2/2.9, full reattach 171.8), full `m5/check.mjs --with-workflow` PASS build/fixture/logic-go 33 stages/agent-cli/host check/m4 `--with-real`/contracts/perf/`workflow-host.sh` 3 phases; canonical oracle repeat 2 3/3 PASS; preflight blocked (`container-runtime`,`provider-auth`). M5-T5 real Docker/provider blocked with host checklist in `m5/blockers.md`. Canonical full `node m5/check.mjs --with-workflow` PASS all stages in 83.8 s (oracle 3/3x2 included; perf medians cold 8.4/10.0/3.1 ms, warm 6.4/7.5/2.8, restore 8.4/179.5/181.4/8.8). Canonical v0 contracts/fixtures unchanged; real-display runner render+scenarios PASS scale 2 (ready 58 ms latest run). Integration fixes: surface open-file non-error preference; symlink escape regression; workflow Dir reveal/up. |
+| M6 cockpit follow-through (in progress) | M6-T1 code-session create, T2 host code-new prompt/script, T3 host Dir filter/sort, T4 Code external row cursor/selection/activation (`code-row` + diff exact-line open + live preserve/clamp), T5 Dir marks consistency + `delete-marks`/`copy-marks`, T6 editor keymap (search repeat/backward, prompt cursor, word motion, canonical parity), T7 restore completeness (attention cursor, scroll clamp, listing validation, fields `[]`, metadata sanitize), T8 pane-attached watcher scope, T9 agent CLI semantic commands, T10 edge fixture/translation checks, T11 HTTP/SSE resilience (backoff cap, malformed/JSON/read errors, credential redaction, discovery de-dupe), T12 expanded scenarios + C/Go byte parity/contracts, T13 shared realpath confinement for core/Dir symlink chains, T14 host question fields/answer prompt + prompt cursor editing, T15 host Code row render/keys/activate, T16 adapter event fidelity (info-only update, option value, reattach settle, metadata), T17 validator bare `(save)`, T18 watcher stale-mark pruning, T19 agent CLI `code-row`/`code-session` refresh, T20 host Code session switcher, T22 Code row selection restore/reattach, T24 form/question option normalization all merged; 33-stage `logic-go test` + host headless/workflow + `m4 --with-real` PASS. T21 host attention overlay active. |
+| M7 cockpit follow-through (in progress) | M7-T1..T17/T19..T21/T23..T25 done: pointer axis/touchpad, host open-file prompt, font zoom, native query-replace, Electron Dir keymap, Dir sort time, HTTP/SSE reattach settle, single-command launcher, pane close/max + splits, m5 scripts refresh, light/dark Solarized theme + commands, token-span renderer/lexical fallback, command registry/A-x execute, large-file foundation (lineStarts/16MiB undo/lazy canonical), windowed view v2 (stage 37; 1MiB 9.7KB/1ms vs 3.5MB/89ms), tree-sitter pilot/normalization/engine adapter/palette, launcher preflight/options. M7-T22 host windowed v2 consumption done (opt-in legacy fallback; windowed 1MiB 7.6MiB/148ms vs legacy 28MiB/1586ms; 10MiB 7.9MiB/375ms). M7-T26 production syntax library active; M7-T18 tree-sitter integration approved D22 queued after M7-T26. 37/37 logic-go stages + host headless/workflow + m4 `--with-real` PASS; canonical v0 contracts/fixtures unchanged. |
+| M3-T4 warm standby pool (D8/D9) | Go `logic-go/warm.go` + `warm-launch.mjs`/`warm-check.mjs`: bounded version-keyed pre-spawned standby pool (`--service pool`, `--pool-dir`, `--pool-size` default 2, build key from toolchain+go.mod+sources); one-shot idle workers with minimal env/no context-workspace-buffers-token-secrets-display, activation hands off fresh isolated context/workspace/token/socket/pid; pool 0700/0600, stale/mismatch takeover+reap, SIGTERM/EOF cleanup, cold fallback on empty/missing/crash/token-env/dev build; pool never proxies context state and activated contexts survive pool exit (D17). `make -C logic-go test` 14 stages PASS (warm activation/isolation/version/bypass/fallback/cleanup/secret-safe/metrics), agent CLI/host checks PASS. Final run medians: cold first view 10.2 ms (max 10.4), warm 4.5 ms (max 5.2; 2.3–6.0 ms across runs), restore 12.7 ms (max 14.0); warm under 3-job load 11.1 ms max 13.0; pool+2 standby RSS ~21 MiB idle 0% CPU; warm target ≤15/≤25 ms met, cold/restore separate/unchanged; stdio stays cold, token-env falls back cold; pool is not an editor daemon (no shared mutable context). |
+| M3-T5 restore + Code/agent reattach (D18/D19) | Go `logic-go/restore.go` + `restore-check.mjs`: restore schema v1 (atomic `0600`, validated pre-serve, context-id/schema/workspace confinement, no tokens/URLs/parts) for editable buffers (point/mark/modified/unsaved), pane/tab layout/focus/scroll/history, Code/subagent external views + prompt/permission/question UI state + session/container refs, Dir state refreshed from filesystem. Restored first frame served immediately; Code/subagent views reattach asynchronously via fixture or HTTP/SSE (pending → attached, missing/unreachable → structured error attention without blocking editor), early steering/edit/search/save; `restore-save` command-role op; 4-context isolation, mixed-version/schema-version gates, malformed restore rejection. `make -C logic-go test` 13 stages PASS; `make -C host-wayland check` ALL PASS incl split-layout + Code/subagent + editor restore/steer/edit/save. Medians: restore first usable frame 15–18 ms (≤100 ms), restored editor/layout RTT 3–4 ms, full Code reattach 239–242 ms with 200 ms deliberate delay (≤2 s), time-to-usable-agent-context 245–247 ms, time-to-open/edit-file 7–8 ms (headless). Real opencode container validation/deployment pending M4-T1. |
+| M3-T6 unified view/layout + Code/Dir (D18/D19) | Go `logic-go/views.go`/`dir.go`/`opencode.go`/`opencode_http.go`/`view_ops.go`: backward-compatible v1 `view_schema:1` with generic surfaces (`editable` documents, `external-stream` Code/subagent views, `listing` Dir), pane/tab layout tree with rects/focus/scroll/viewport/history, workspace/context/domain objects (sessions/files/attention); semantic ops `open-file`, `focus`, `tab`, `pane`, `history`, `view-scroll`, `open-dir`, `dir`, `code-prompt`/`steer`/`interrupt`/`permission`/`question` (all edit role; read-only denied; shell/LSP/clipboard default-denied); non-editable edit/undo/save rejected `read_only_view` with no state/seq/file change; deterministic fake-opencode fixture (main+subagent+tool output+prompt+permission+question) plus structured HTTP/SSE adapter pending real-container validation; Dir list/move/select/enter/up/back/filter/sort/open + `dir refresh` external create/delete/change. `unified-check.mjs` stdio/socket PASS; `make -C logic-go test` PASS all 12 stages; host C parses layouts/views/external/listing, renders multi-pane/tabs/cursor, routes window focus/tab/pane/scroll/Dir/Code ops, script/PPM steps prove Code+subagent↔file edit/search/save/split/return and Dir open/edit/refresh under headless Weston (`make -C host-wayland check` ALL PASS); v0/C-baseline/oracle/scenarios byte-identical. D19 oracle split documented in PROTOCOL/README/DECISIONS. |
+| M3-T2 agent CLI (D17) | Stdlib Node CLI (`agent-cli/agent-cli.mjs`) speaking v1 JSONL over stdio: JSONL commands (`hello`/`view`/`seq`/`state`/`open`/`type`/`key`/`edit`/`search`/`save`/`quit`/`raw`) → one JSON response per line, tracks last successful `seq` and sends `base_seq` on every mutation, audit `source:"agent"`/`actor:"agent:<session>"`, transport-isolated `context-session.mjs`. `demo.mjs` PASS: headless edit/search/save with contract-valid state/frame and workspace `alpha\nbeta\n`, simulated `source:"window"` edit conflict → structured conflict/no write → re-read/retry, stale-save no-write, quit/EOF, CLI errors, env/`--bin` audit. |
+| M3-T1 context service (D17) | Go stdlib `--protocol stdio --protocol-version 1` / `--service stdio` owns context state headlessly and emits canonical state/frame + structured `view` from one core. v1 envelope: `hello`/version/caps negotiation, id echo, typed response/event framing, monotonic `seq`, sanitized separate audit `source`/`actor`, `base_seq` conflict no-op with current snapshot, `subscribe since_seq` bounded coalescing/slow-subscriber nonblocking, reserved `resize`/`set-point`/`scroll`/`attach`/`detach`/`lifecycle`/`quit`/`propose`. `make -C logic-go test` PASS (~1.1 s; Go unit + v1 checks) and M2 bake-off harness PASS; legacy v0/C parity unchanged. Normative spec `logic-go/PROTOCOL.md`. No socket/roles enforcement/host wiring yet (M3-T3). |
+| M2 bake-off result (D16) | All three backends PASS harness correctness (3 scenarios byte-identical state/frame/trace/workspace + contracts; both protocol sessions; Go/TS oracle/failure/transcript parity). **Go chosen** for M3/M4; C slice retained as baseline/reference (still host-linked for now); TS/QuickJS rejected for ~4–10× slower startup/run + runtime dependency. Medians: C build 1.35 s / scenario 5.9–8.1 ms / protocol 4.1–6.9 ms / RSS ~1.4 MiB; Go build 0.47 s warm (6.75 s cold GOCACHE) / scenario 5.9–12.4 ms / protocol 6.6–12.1 ms / RSS ~1.5–2.9 MiB; TS/QuickJS no compile / scenario ~26 ms / protocol 43–69 ms / RSS ~3.1 MiB. Raw JSONs in `m2/results/{c-baseline,go,ts}.json`; toolchains provisioned locally at `/home/matt/tools/m2/` (bake into dev image follow-up). |
+| Oracle fixtures | `oracle/fixtures/*.json` recorded from unmodified Electron Bred, sanitized |
+| Startup: cold (Electron baseline) | `Ready!` median 305.0 ms (279.3–521.0 ms), wall 319.9 ms, CPU 630 ms, peak RSS 483.7 MiB (headless container, 5 runs) |
+| Startup: native Wayland host+slice (headless Weston) | after M1-T7: ready median ~4.9 ms (3.3–8.2) across 5 runs; fontconfig delta ~0.03 ms (direct font), window_configure ~0.01 ms, first_present ~2.5–6.1 ms. `make check` ALL PASS. |
+| Startup: native Wayland host+slice (real g, scale 2) | before optimization: bench ready median 95.0 ms (81.0–125.5), over budget. After M1-T7 (render/startup optimization; multiple `startup --runs 5 --warmup 1` calls): medians **30.1 / 30.2 / 31.6 / 32.2 / 40.1 ms**, typical max 33.8–47.7 ms, wall ~42–53 ms, peak RSS 4.9–5.0 MiB — **median within M1 cold budget ≤50 ms**. Occasional single-run display/compositor stall (103–132 ms) can exceed the ≤80 ms max on a busy host; watch `configure_roundtrip`/`display_connect` variance. Raw stage deltas: fontconfig <0.1 ms (direct DejaVu path), window_configure <0.1 ms, present_submit ~5–12 ms, first_present ~4–14 ms; two-roundtrip display_connect remains dominant. Real g scale-2 scenarios `open-edit-save` + `search-forward` PASS (PPM 1600x640, buffer ink 1644/2452, contracts ok). |
+| Startup: warm template | M3-T4 implemented (headless Go socket service): version-keyed bounded standby pool; metric = pool activate→fresh context socket+hello+first view. Final runs: warm median **4.5 ms** (max 5.2; earlier unloaded 2.3–6.0 ms), cold 10.2 ms, restore 12.7 ms; warm under 3 synthetic load jobs median 11.1 ms max 13.0 ms; pool+2 idles RSS ~21 MiB / idle CPU 0%; target ≤15 ms median / ≤25 ms max met; cold/restore unchanged and reported separately (D9). stdio remains cold; token-env falls back cold safely. |
+| Startup: restore/reattach | M3-T5 implemented (headless): restore first usable frame median **15–18 ms** (max 20 ms, ≤100 ms), restored editor/layout RTT **3–4 ms**, Code main/subagent full reattach **239–242 ms** with 200 ms deliberate delay (≤2 s), time to usable agent context **245–247 ms**, time to open/edit/search/save file **7–8 ms** after usable context; host headless restore attach ~2 ms, host ready ~8 ms; cold M1 unchanged; warm M3-T4 measured separately (see row above). Real-container opencode validation pending M4-T1. |
+| Rebuild/test loop | slice build ~0.7–1.0 s; host+slice clean build ~1.5–1.9 s (incremental ~0.8 s); `make check` ~1.2 s ALL PASS. Reference only: JS `npm run check` 11.2 s wall / 16.4 s CPU / 1.1 GiB RSS (not a target) |
+| Host CPU/RSS during parallel agents | 3 synthetic jobs (nice 10, 2 s): 44.9% host busy, 253.8 MiB aggregate job RSS, 6.1 s job CPU over 2.07 s wall (8 CPUs) |
+
+## Ready now
+
+- M7-T22 host windowed-v2 consumption is done and merged.
+- M7-T26 production tree-sitter syntax library (`syntax/`) active;
+  M7-T18 tree-sitter host integration (D22 approved) queued after it. Remaining owner/host blockers: M5-T5
+  Docker/provider, M1 real-display manual seat/touch/mixed-DPI checks.
+- **M5-T5 real Docker/Podman + provider-backed live tool/diff is blocked** on
+  host environment (no container runtime/socket, no provider creds; exact
+  evidence + checklist in `m5/blockers.md`). **Owner real-display
+  dogfood PASS** for M4-T1 (`./m4/owner-live.sh`, g/h scale 2;
+  evidence `out/m4-owner-live/`); M1 real-seat/touch/frameless + h
+  mixed-DPI checks remain pending. D19 authority split and D20 M5 defaults
+  recorded.
+
+## D18 agent-context-cockpit plan (owner clarification, 2026-12-19)
+
+- Owner spends most time in Code buffers interacting with agents; text editing
+  matters but the agent workspace is primary. One program/context/window; no
+  separate companion editor or agent cockpit.
+- Code buffers, agent sessions/subagents, tool output, prompts/permissions and
+  editable file buffers all belong to the **same per-context service, protocol/
+  view payload, window, pane/tab layout, focus/keymap/command model**. A Code
+  buffer is a live **external-stream view** over an opencode session, not an
+  undoable text buffer; model supports both editable and external views.
+- D15 single-file edit/search/save remains editor substrate + Electron oracle/
+  contract regression suite. The **one M4 dogfood gate** (M4-T1) is combined:
+  open Code buffer/session + subagent views, steer/interrupt/answer prompt, jump
+  to file/diff, edit/search/save, return, close/restart window while agent
+  containers stay alive, reopen/reattach Code session + file buffers/layout.
+- M3-T5 restore includes Code session/container reattach + editor buffers/layout
+  and reports time-to-usable-agent-context + time-to-open/edit-file alongside
+  cold first-frame. Electron Bred is strict oracle for text editing/keymaps/
+  commands/modes only; Code truth is opencode API/DB/events (`ext/code` +
+  `test/code-events.mjs`/`test/fake-oc.mjs` translation/UX refs, not parity/UI
+  contract; native Code UX free to improve); Dir truth is filesystem/worktree
+  (Electron Dir UX ref, not bug-for-bug); add combined agent+edit scenario when
+  feasible (M4-T1).
+- One context service, one window model, one protocol; parallel workers only on
+  disjoint surfaces under the same service contract; reversible internal
+  defaults proceed without waiting on the owner.
+
+## D17 service-first M3 plan
+
+- Go logic layer is a **per-context headless-capable service** owning
+  buffers/undo/prompt/event state; Wayland host is a client (renders `view`,
+  sends semantic input/events) and never owns context state; closing/restarting
+  a window must not kill the context; agents can attach headless. The M2-T0
+  JSONL protocol is the service boundary; stdio first, same protocol over a
+  per-context Unix socket/token/roles in M3-T3 (container mounts only its own
+  runtime dir; default-deny shell/LSP/clipboard).
+- Reserved forward-compatible envelope (M3-T1): `hello` version/capabilities,
+  request `id`, per-context monotonic `seq` on state/view/events, optional
+  sanitized `source`/`actor` audit metadata, structured `view` snapshot/update
+  for the host alongside canonical `.state`/`.frame` text, `subscribe
+  since_seq` coalesced updates with slow subscribers never blocking the editor,
+  and `base_seq` edit preconditions returning structured conflict with no
+  change (proposal path reserved). Canonical v0 `.state`/`.frame`/`.trace`
+  remain stable; origin/audit stays out of contracts.
+- Before M4: a real agent consumer CLI (M3-T2) must edit a headless context;
+  `protocol-client.mjs` is only a test. Keep M3 minimal: no warm template or
+  session restore yet in T1–T3; context lifecycle independent of window;
+  start/attach/detach/quit explicit; startup budgets watched (Go cannot fork;
+  standby workers/caches are M3-T4).
+
+## M2-T1..T4 evidence
+
+- Harness: `m2/bakeoff.mjs`; raw results
+  `m2/results/{c-baseline,go,ts}.json`; decision record
+  `tasks/M2-T4-bakeoff-decision.md`, `DECISIONS.md` D16.
+- Backends: baseline `slice/` (C, unchanged); `logic-go/` (Go 1.27.5 stdlib);
+  `logic-ts/` (QuickJS 2025-09-13 TS/JS). All three byte-identical on existing
+  scenarios/contracts and protocol sessions.
+
+## M2-T1 C baseline evidence
+
+`m2/bakeoff.mjs` backend contract + C baseline PASS (all 3
+scenarios byte-identical state/frame/trace/workspace + contract checks; both
+protocol sessions PASS with point/file/error probe). C baseline metrics
+(`m2/results/c-baseline.json`, 8 CPUs, loadavg ~0.6–0.8): clean build median
+1.35 s (1.17–1.39), clean removed ~7 ms; scenario mode `open-edit-save` 5.9 ms,
+`search-forward` ~6–8 ms, `events-all` ~6 ms wall (CPU/RSS sampling often
+reads 0 at this duration); protocol session wall 4.1–5.5 ms (open-edit-save)
+and 6.7–6.9 ms (search-forward), mean round-trip 0.27–0.63 ms.
+
+## Blocked / failing
+
+- **M5-T5 blocked (host environment):** no `docker`/`podman`, no
+  `/var/run/docker.sock`/`/run/docker.sock`/`/run/podman/podman.sock`, and the
+  isolated `opencode serve` v2.4.4 has no provider credentials (prompt fails at
+  provider auth). Local real `opencode serve` v2.4.4 smoke + deterministic
+  fixture/mock cover adapter semantics; run `node m5/preflight.mjs`
+  / import `m5/blockers.md` checklist on a host with runtime + provider auth.
+- Direct-Wayland real-display verification still owner/manual pending on g/h:
+  interactive real-seat smoke (keymap/modifiers/compose/repeat, typing,
+  search/open/save, pointer click/wheel, frameless move/resize/controls),
+  mixed-DPI (h eDP-1 scale 2 + HDMI scale 1), clipboard/PRIMARY focus-loss,
+  touch on g, wide-character cells/long-line scroll. Headless Weston advertises
+  no `wl_seat`; runner service covers startup/scenarios/renders without exposing
+  Wayland socket or clipboard. Render + both v0 scenarios PASS scale 2 after M5
+  merge.
+- Oracle stage in linked worktrees needs prepared `node_modules`/`lib`; canonical
+  `node oracle/run.mjs --repeat 2` PASSES 3/3 x2.
+- Real g display_connect variance (18–60 ms, occasional ~100 ms stall) keeps
+  max gate flaky on busy hosts; median inside budget.
+
+## Approved decisions
+
+- **Q1 budgets (approved 2026-12-19, D12):** `bench/PROPOSED-BUDGETS.md` accepted as
+  initial gates — M1 cold ≤50 ms median/≤80 ms max, host rebuild ≤2.0 s wall/≤4.0 s CPU,
+  scenario test ≤1.0 s wall/≤2.0 s CPU, 3-job host load ≤60% busy/≤512 MiB RSS/interactive
+  cold ≤2× idle; M3 warm ≤15 ms median/≤25 ms max; restore ≤100 ms frame, full agent
+  reattach ≤2.0 s without blocking frame. Re-baseline M1 cold/warm/restore on the real
+  display host once M1 runs.
+- **Q3 host stack (approved 2026-12-19, D13):** C host + direct Wayland
+  (`wayland-client` + generated xdg-shell/wl_shm/wl_seat+xkbcommon/wl_data_device/
+  wl_output/wl_touch) + system fontconfig/FreeType/HarfBuzz + own frameless chrome;
+  SDL3 dropped unless Wayland spike fails; M0-T3 direct-X11 spike kept as debug
+  fallback. Verify mixed-DPI (h), touch (g), clipboard/primary, frameless controls,
+  and startup on h. Container deps `libharfbuzz-dev`, `wayland-protocols`, `weston`
+  added to `docker/opencode/Dockerfile` (rebuild via `bin/oc-ensure` on next launch).
+- **Q7 oracle workaround (resolved 2026-12-19, D14):** upstream `b8e33d532` fixed
+  the lazy-language loop; wrapper `Text` seed removed and oracle fixtures pass
+  deterministically (`--repeat 2`, 3/3) on current main.
+- **D21 windowed view v2 (approved 2026-12-20):** additive negotiated
+  `view-window-v1`/`view-only-events`/`view-range`/`view_schema:2`; legacy v1
+  default and canonical `.state/.frame/.trace` byte-identical.
+- **D22 tree-sitter (approved 2026-12-20):** vendor pinned MIT runtime +
+  Go/JSON/C (6.97 MB, offline); cached parser library clean build may exceed
+  2 s while incremental host stays ≤2 s and startup/warm/restore budgets stay
+  unchanged; Go/JSON/C first, lazy worker/window/caps/fallback; use M7-T25
+  Solarized token palette + existing theme-mapped classic green/red diff.
+- **D23 large-file policy (approved 2026-12-20):** open/save uncapped; 16 MiB
+  restore cap symmetric load/save; 16 MiB per-buffer undo byte budget dropping
+  oldest snapshots.
+- **Q6 dogfood slice (approved 2026-12-19, D15; gate revised by D18):** The
+  single-file edit/search/save slice (move/select/edit, undo/redo, `C-s`,
+  `C-x C-f`, `C-x C-s`, echo, quit) is retained as editor substrate + Electron
+  oracle/contract regression suite. The one M4 dogfood gate is D18's combined
+  agent+edit workflow in a single native context/window; Dir buffer + navigation
+  remains a follow-on.
+
+## Decisions needed from owner
+
+None — D21 windowed v2, D22 tree-sitter vendoring/build budget/palette, and
+D23 large-file policy approved 2026-12-20. M5-T5 still needs a host/environment
+with Docker/Podman + isolated provider credentials; M1 real-seat/touch/
+frameless/mixed-DPI checks remain owner-host manual.
+
+## Next suggested focus
+
+Complete and merge M7-T22 from the recovered worktree diff, then unblock
+M7-T18 for tree-sitter host integration per D22. Owner host quick start:
+`./bin/trich` (canonical Go/host
+binaries are rebuilt after merges; host g has no Go toolchain so lead must
+refresh `make -C logic-go build` after source changes). On the real
+g/h display try the M7 cockpit: Dir Electron keys (`n`/`p`, `m`/`u`/`U`/`t`,
+`r`, `+`, `c`, `d`, `D`, `T`, `e`, `o`, `s n`/`s s`/`s t`, `F` filter),
+`C-x C-j` Parent, `C-x 0`/`C-x 1` pane close/max, `C-x 2`/`C-x 3` pane/frame
+split, `C-x C-f` host open-file prompt, `C-=`/`C--` zoom, `A-x` command
+palette (`light mode`/`dark mode` once M7-T12 lands). Run
+`./m4/owner-live.sh` and `m5/owner-live.sh` for regression checks
+and report dogfood feedback. Unblock M5-T5 on a host with Docker/Podman +
+provider auth via `node m5/preflight.mjs --require-ready` and
+`m5/blockers.md`. Finish pending M1 real-seat/touch/frameless/mixed-DPI/
+clipboard checks. Go 1.27.5 is baked into `docker/opencode/Dockerfile`;
+optionally bake QuickJS for the retained TS backend.

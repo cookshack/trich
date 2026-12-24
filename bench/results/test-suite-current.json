@@ -1,0 +1,677 @@
+{
+  "schema": "trich-test-suite/v1",
+  "timestamp": "2026-12-23T12:21:41.090Z",
+  "meta": {
+    "timestamp": "2026-12-23T12:21:41.090Z",
+    "hostname": "a5f65a389994",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "node": "v24.24.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "cc": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "weston": "weston 10.0.1",
+    "cpuAffinity": "0-7",
+    "perfAffinity": "0,4",
+    "gitHead": "e828ff0e24ab1a608d5f1ead1ce75305571556e5",
+    "gitStatus": "clean",
+    "capture_mode": "routine",
+    "host_jobs": 2,
+    "loadavgAtStart": [
+      0.9,
+      1.02,
+      1.32
+    ],
+    "loadavgAtEnd": [
+      2.79,
+      3.24,
+      2.31
+    ],
+    "loadavgSamples": [
+      {
+        "when": "routine m5/check start",
+        "value": [
+          0.9,
+          1.02,
+          1.32
+        ]
+      },
+      {
+        "when": "routine m5/check end",
+        "value": [
+          2.79,
+          3.24,
+          2.31
+        ]
+      }
+    ],
+    "elapsed_ms": 222437,
+    "host_feature_runner_total_wall_ms": 113464,
+    "build": "make -C host-wayland && make -C logic-go build (pre-built)",
+    "notes": "Single outer heavy lock; routine mode runs m5/check once with nested timing JSON."
+  },
+  "ok": 1,
+  "failures": [],
+  "metrics": {
+    "host_feature_scripts_wall_ms": 161431,
+    "host_top_clipboard_wall_ms": 3719,
+    "host_top_saveas_wall_ms": 3545,
+    "host_top_editops_wall_ms": 29136,
+    "host_top_keys_wall_ms": 4728,
+    "host_toplevel_scripts_wall_ms": 41128,
+    "host_full_check_equivalent_wall_ms": 202559,
+    "logic_go_test_wall_ms": 58564,
+    "m5_perf_wall_ms": 2371,
+    "m5_check_wall_ms": 222409
+  },
+  "commands": {
+    "capture": "node bench/test-suite-capture.mjs --out-dir <out> [--mode routine|isolated] [--host-jobs N]",
+    "host": "make -C host-wayland check (runner --with-toplevel --json <out>; inside m5/check)",
+    "host_toplevel": "included in runner --with-toplevel (test-clipboard/saveas/editops-legacy/editops-windowed/keys.sh)",
+    "logic_go": "HOST_TEST_JSON/TRICH_LOGIC_TEST_JSON nested in m5/check (logic-go/test.sh --json)",
+    "m5_perf": "node m5/perf.mjs (m5-perf stage inside m5/check)",
+    "m5_check": "node m5/check.mjs --json <tmp>"
+  },
+  "timing_schema": {
+    "host_tests": "trich-host-tests/v1 (per-script wall_ms/kind; runner --with-toplevel)",
+    "logic_go": "trich-logic-go-test/v1 (54 stages id/name/status/wall_ms)",
+    "m5_check": "trich-m5-check/v1 output lines include stage wall_ms"
+  },
+  "m5_perf": {
+    "pass": true,
+    "cold": {
+      "first_frame_ms": {
+        "median": 36.191,
+        "max": 37.849
+      },
+      "usable_agent_context_ms": {
+        "median": 38.711,
+        "max": 41.719
+      },
+      "open_edit_file_ms": {
+        "median": 13.606,
+        "max": 87.302
+      }
+    },
+    "warm": {
+      "first_frame_ms": {
+        "median": 11.525,
+        "max": 11.904
+      },
+      "usable_agent_context_ms": {
+        "median": 13.508,
+        "max": 14.373
+      },
+      "open_edit_file_ms": {
+        "median": 6.097,
+        "max": 6.703
+      }
+    },
+    "restore": {
+      "first_frame_ms": {
+        "median": 40.549,
+        "max": 45.489
+      },
+      "full_reattach_ms": {
+        "median": 198.998,
+        "max": 202.446
+      },
+      "usable_agent_context_ms": {
+        "median": 206.025,
+        "max": 210.134
+      },
+      "open_edit_file_ms": {
+        "median": 100.616,
+        "max": 113.044
+      }
+    },
+    "result": "bench/results/m5-perf-current.json"
+  },
+  "m5_check_stages": [
+    {
+      "name": "build",
+      "status": "pass",
+      "wall_ms": 97
+    },
+    {
+      "name": "fixture",
+      "status": "pass",
+      "wall_ms": 37
+    },
+    {
+      "name": "fixture",
+      "status": "pass",
+      "wall_ms": 37
+    },
+    {
+      "name": "logic-go-test",
+      "status": "pass",
+      "wall_ms": 58943
+    },
+    {
+      "name": "agent-cli-demo",
+      "status": "pass",
+      "wall_ms": 863
+    },
+    {
+      "name": "agent-cli-socket-demo",
+      "status": "pass",
+      "wall_ms": 5936
+    },
+    {
+      "name": "host-wayland-check",
+      "status": "pass",
+      "wall_ms": 115453
+    },
+    {
+      "name": "contracts",
+      "status": "pass",
+      "wall_ms": 315
+    },
+    {
+      "name": "oracle",
+      "status": "pass",
+      "wall_ms": 165
+    },
+    {
+      "name": "m5-perf",
+      "status": "pass",
+      "wall_ms": 2371
+    },
+    {
+      "name": "m4-check",
+      "status": "pass",
+      "wall_ms": 22611
+    },
+    {
+      "name": "m5-workflow",
+      "status": "pass",
+      "wall_ms": 15514
+    }
+  ],
+  "m5_check_stage_failures": [],
+  "top_level_scripts": [
+    {
+      "name": "test-clipboard.sh",
+      "status": "pass",
+      "wall_ms": 3719,
+      "exit_code": 0
+    },
+    {
+      "name": "test-saveas.sh",
+      "status": "pass",
+      "wall_ms": 3545,
+      "exit_code": 0
+    },
+    {
+      "name": "test-editops-legacy.sh",
+      "status": "pass",
+      "wall_ms": 14866,
+      "exit_code": 0
+    },
+    {
+      "name": "test-editops-windowed.sh",
+      "status": "pass",
+      "wall_ms": 14270,
+      "exit_code": 0
+    },
+    {
+      "name": "test-keys.sh",
+      "status": "pass",
+      "wall_ms": 4728,
+      "exit_code": 0
+    }
+  ],
+  "logic_go_stages": [
+    {
+      "id": "1/40",
+      "name": "wrapper on-demand build",
+      "status": "pass",
+      "wall_ms": 183
+    },
+    {
+      "id": "2/40",
+      "name": "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)",
+      "status": "pass",
+      "wall_ms": 32568
+    },
+    {
+      "id": "3/40",
+      "name": "compile C baseline into temp dir (no writes under slice/)",
+      "status": "pass",
+      "wall_ms": 1977
+    },
+    {
+      "id": "4/40",
+      "name": "scenario parity vs C baseline + contract checks",
+      "status": "pass",
+      "wall_ms": 2418
+    },
+    {
+      "id": "5/40",
+      "name": "legacy v0 protocol sessions: direct-vs-protocol canonical output, file/point, error probes",
+      "status": "pass",
+      "wall_ms": 355
+    },
+    {
+      "id": "6/40",
+      "name": "protocol v1 context service checks vs C baseline",
+      "status": "pass",
+      "wall_ms": 1679
+    },
+    {
+      "id": "7/40",
+      "name": "socket transport/auth/roles/multi-client/slow-subscriber/lifecycle checks",
+      "status": "pass",
+      "wall_ms": 1378
+    },
+    {
+      "id": "8/40",
+      "name": "legacy v0 raw protocol transcript parity vs C baseline",
+      "status": "pass",
+      "wall_ms": 36
+    },
+    {
+      "id": "9/40",
+      "name": "oracle-flow fields (open-edit-save, search-forward, open-file-prompt)",
+      "status": "pass",
+      "wall_ms": 999
+    },
+    {
+      "id": "10/40",
+      "name": "temp workspace cleanup",
+      "status": "pass",
+      "wall_ms": 196
+    },
+    {
+      "id": "11/40",
+      "name": "agent CLI socket demo (headless edit/search/save, token/role, conflict)",
+      "status": "pass",
+      "wall_ms": 6676
+    },
+    {
+      "id": "12/40",
+      "name": "M3-T6 unified surfaces/layout/Code adapter/Dir checks",
+      "status": "pass",
+      "wall_ms": 757
+    },
+    {
+      "id": "13/40",
+      "name": "M3-T5 restore/reattach schema, first frame, async Code/HTTP reattach, isolation, metrics",
+      "status": "pass",
+      "wall_ms": 3305
+    },
+    {
+      "id": "14/40",
+      "name": "M3-T4 version-keyed warm standby pool, isolation, fallback, cleanup, cold/warm/restore metrics",
+      "status": "pass",
+      "wall_ms": 4823
+    },
+    {
+      "id": "15/40",
+      "name": "M5-T1 live Dir watcher + file ops/marks/reveal checks",
+      "status": "pass",
+      "wall_ms": 1481
+    },
+    {
+      "id": "16/40",
+      "name": "M5-T2 Code/subagent attention + diff UX + open-file create checks",
+      "status": "pass",
+      "wall_ms": 731
+    },
+    {
+      "id": "17/40",
+      "name": "M5-T7 protocol/socket/watcher/restore adversarial hardening + soak checks",
+      "status": "pass",
+      "wall_ms": 3985
+    },
+    {
+      "id": "18/40",
+      "name": "M6-T1 code-session create (fixture/HTTP/real-compatible, focus/seq/errors)",
+      "status": "pass",
+      "wall_ms": 344
+    },
+    {
+      "id": "19/40",
+      "name": "M6-T12 expanded scenarios + C/Go byte-parity/contracts check",
+      "status": "pass",
+      "wall_ms": 2711
+    },
+    {
+      "id": "20/40",
+      "name": "M6-T10 edge fixture translation (two mains/streams/inbox/questions/restore)",
+      "status": "pass",
+      "wall_ms": 549
+    },
+    {
+      "id": "21/40",
+      "name": "M6-T4 Code external-stream row cursor/selection/activation checks",
+      "status": "pass",
+      "wall_ms": 595
+    },
+    {
+      "id": "22/40",
+      "name": "M6-T5 Dir mark consistency + bulk marked operations checks",
+      "status": "pass",
+      "wall_ms": 772
+    },
+    {
+      "id": "23/40",
+      "name": "M6-T6 editor keymap search/prompt cursor/word motion checks",
+      "status": "pass",
+      "wall_ms": 1282
+    },
+    {
+      "id": "24/40",
+      "name": "M6-T7 restore attention cursor/scroll clamp/listing/fields/metadata checks",
+      "status": "pass",
+      "wall_ms": 1051
+    },
+    {
+      "id": "25/40",
+      "name": "M6-T8 Dir watcher pane-attached scope checks",
+      "status": "pass",
+      "wall_ms": 1706
+    },
+    {
+      "id": "26/40",
+      "name": "M6-T17 contracts validator bare (save) scenario/trace regression check",
+      "status": "pass",
+      "wall_ms": 445
+    },
+    {
+      "id": "27/40",
+      "name": "todo 075 path-access checks for outside-workspace open/save + Dir listing/navigation",
+      "status": "pass",
+      "wall_ms": 1639
+    },
+    {
+      "id": "28/40",
+      "name": "M6-T11 opencode HTTP/SSE adapter resilience edge checks",
+      "status": "pass",
+      "wall_ms": 3512
+    },
+    {
+      "id": "29/40",
+      "name": "M6-T19 agent CLI semantic code-row/code-session checks",
+      "status": "pass",
+      "wall_ms": 2779
+    },
+    {
+      "id": "30/40",
+      "name": "M6-T18 Dir watcher stale-mark pruning on out-of-band changes checks",
+      "status": "pass",
+      "wall_ms": 1599
+    },
+    {
+      "id": "31/40",
+      "name": "M6-T16 opencode event fidelity (info-only/option value/reattach settle/metadata) checks",
+      "status": "pass",
+      "wall_ms": 2738
+    },
+    {
+      "id": "32/40",
+      "name": "M6-T22 Code external row cursor/selection restore/reattach checks",
+      "status": "pass",
+      "wall_ms": 2081
+    },
+    {
+      "id": "33/40",
+      "name": "M7-T4 native query-replace (A-%) checks",
+      "status": "pass",
+      "wall_ms": 855
+    },
+    {
+      "id": "34/40",
+      "name": "M7-T6 native Dir sort time/direction checks",
+      "status": "pass",
+      "wall_ms": 2851
+    },
+    {
+      "id": "35/40",
+      "name": "M7-T9 native pane close/max checks",
+      "status": "pass",
+      "wall_ms": 1774
+    },
+    {
+      "id": "36/40",
+      "name": "M7-T15 service large-file foundation checks",
+      "status": "pass",
+      "wall_ms": 13281
+    },
+    {
+      "id": "37/40",
+      "name": "M7-T16 windowed view v2 checks",
+      "status": "pass",
+      "wall_ms": 2607
+    },
+    {
+      "id": "38/40",
+      "name": "Dir default sort/navigation/scroll + large-tree watcher latency checks",
+      "status": "pass",
+      "wall_ms": 20189
+    },
+    {
+      "id": "39/40",
+      "name": "M8-T6 multi-adapter opencode manifest/routing/restore checks",
+      "status": "pass",
+      "wall_ms": 1275
+    },
+    {
+      "id": "40/40",
+      "name": "M8-T14 URL validation/redaction, discovery scope, metadata sanitization, restore/attention collisions",
+      "status": "pass",
+      "wall_ms": 743
+    },
+    {
+      "id": "41/40",
+      "name": "native shell command in buffer / compile runner, roles, caps, timeout, restore, secrets",
+      "status": "pass",
+      "wall_ms": 2301
+    },
+    {
+      "id": "42/42",
+      "name": "S2/M8 per-buffer container mount privacy audit checks",
+      "status": "pass",
+      "wall_ms": 1959
+    },
+    {
+      "id": "43/43",
+      "name": "workspace-search service/agent-cli checks",
+      "status": "pass",
+      "wall_ms": 710
+    },
+    {
+      "id": "44/44",
+      "name": "man page read service/socket/agent-cli checks",
+      "status": "pass",
+      "wall_ms": 2141
+    },
+    {
+      "id": "45/45",
+      "name": "regular editable buffer save audit checks",
+      "status": "pass",
+      "wall_ms": 554
+    },
+    {
+      "id": "46/47",
+      "name": "Dir chmod/touch/link metadata and symlink file ops checks",
+      "status": "pass",
+      "wall_ms": 873
+    },
+    {
+      "id": "47/47",
+      "name": "Dir hidden/backup visibility defaults/toggles/watcher/restore/agent-cli checks",
+      "status": "pass",
+      "wall_ms": 977
+    },
+    {
+      "id": "48/48",
+      "name": "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks",
+      "status": "pass",
+      "wall_ms": 3990
+    },
+    {
+      "id": "49/49",
+      "name": "opencode session discovery scope + explicit attach + sanitized diagnostics checks",
+      "status": "pass",
+      "wall_ms": 933
+    },
+    {
+      "id": "50/50",
+      "name": "code-config agent/model catalogs, switching, status, create-with-model, restore + HTTP auth/redaction/errors checks",
+      "status": "pass",
+      "wall_ms": 688
+    },
+    {
+      "id": "51/51",
+      "name": "service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions)",
+      "status": "pass",
+      "wall_ms": 831
+    },
+    {
+      "id": "52/52",
+      "name": "native split pane resize ratios/addressing/clamp/close-split-max/restore checks",
+      "status": "pass",
+      "wall_ms": 477
+    },
+    {
+      "id": "53/53",
+      "name": "service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open)",
+      "status": "pass",
+      "wall_ms": 14266
+    },
+    {
+      "id": "54/54",
+      "name": "focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore)",
+      "status": "pass",
+      "wall_ms": 197
+    }
+  ],
+  "logic_go_stage_count": 54,
+  "slowest": {
+    "host_features": [
+      "078-m7-tree-sitter.sh",
+      "test-editops-legacy.sh",
+      "test-editops-windowed.sh",
+      "101-messages.sh",
+      "080-m8-feedback-close.sh",
+      "077-m7-windowed.sh",
+      "087-workspace-search.sh",
+      "108-mouse-selection.sh",
+      "test-keys.sh",
+      "082-m8-touch-scroll.sh"
+    ],
+    "top_level_scripts": [
+      {
+        "name": "test-editops-legacy.sh",
+        "wall_ms": 14866
+      },
+      {
+        "name": "test-editops-windowed.sh",
+        "wall_ms": 14270
+      },
+      {
+        "name": "test-keys.sh",
+        "wall_ms": 4728
+      },
+      {
+        "name": "test-clipboard.sh",
+        "wall_ms": 3719
+      },
+      {
+        "name": "test-saveas.sh",
+        "wall_ms": 3545
+      }
+    ],
+    "logic_go_stages": [
+      {
+        "name": "Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize)",
+        "wall_ms": 32568
+      },
+      {
+        "name": "Dir default sort/navigation/scroll + large-tree watcher latency checks",
+        "wall_ms": 20189
+      },
+      {
+        "name": "service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open)",
+        "wall_ms": 14266
+      },
+      {
+        "name": "M7-T15 service large-file foundation checks",
+        "wall_ms": 13281
+      },
+      {
+        "name": "agent CLI socket demo (headless edit/search/save, token/role, conflict)",
+        "wall_ms": 6676
+      },
+      {
+        "name": "M3-T4 version-keyed warm standby pool, isolation, fallback, cleanup, cold/warm/restore metrics",
+        "wall_ms": 4823
+      },
+      {
+        "name": "Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks",
+        "wall_ms": 3990
+      },
+      {
+        "name": "M5-T7 protocol/socket/watcher/restore adversarial hardening + soak checks",
+        "wall_ms": 3985
+      },
+      {
+        "name": "M6-T11 opencode HTTP/SSE adapter resilience edge checks",
+        "wall_ms": 3512
+      },
+      {
+        "name": "M3-T5 restore/reattach schema, first frame, async Code/HTTP reattach, isolation, metrics",
+        "wall_ms": 3305
+      }
+    ],
+    "m5_check_stages": [
+      {
+        "name": "host-wayland-check",
+        "wall_ms": 115453
+      },
+      {
+        "name": "logic-go-test",
+        "wall_ms": 58943
+      },
+      {
+        "name": "m4-check",
+        "wall_ms": 22611
+      },
+      {
+        "name": "m5-workflow",
+        "wall_ms": 15514
+      },
+      {
+        "name": "agent-cli-socket-demo",
+        "wall_ms": 5936
+      },
+      {
+        "name": "m5-perf",
+        "wall_ms": 2371
+      },
+      {
+        "name": "agent-cli-demo",
+        "wall_ms": 863
+      },
+      {
+        "name": "contracts",
+        "wall_ms": 315
+      },
+      {
+        "name": "oracle",
+        "wall_ms": 165
+      },
+      {
+        "name": "build",
+        "wall_ms": 97
+      }
+    ]
+  },
+  "host_tests_result": "bench/results/host-tests-current.json",
+  "notes": "Routine capture: one outer heavy lock, one m5/check run with nested host runner and logic-go timing JSON; isolated suite metrics remain available with --mode isolated."
+}

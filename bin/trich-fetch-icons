@@ -1,0 +1,71 @@
+#!/bin/sh
+# Fetch the MIT-licensed Bootstrap Icons font into the ignored host assets dir.
+# The font itself is not committed; only this pinned package/version/checksum
+# lives in the repo. Run once after checkout (or with --force to refetch).
+set -eu
+
+PACKAGE=bootstrap-icons
+VERSION=1.13.2
+TARBALL_URL="https://registry.npmjs.org/${PACKAGE}/-/${PACKAGE}-${VERSION}.tgz"
+TARBALL_SHA256=7b5960145e1ab14a49a117f96a9e5a54a94fdf07f21e302d9e4f88d73dd19f9c
+FONT_SHA256=24929e8a44da027588f833d4e82240ee734bd65bf962b08b0545af58a9ce80fa
+
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+dest="$here/../host-wayland/assets"
+font_dest="$dest/bootstrap-icons.woff"
+license_dest="$dest/LICENSE.bootstrap-icons"
+
+force=0
+case "${1:-}" in
+  "") ;;
+  --force) force=1 ;;
+  -h|--help)
+    echo "usage: $0 [--force]"
+    exit 0
+    ;;
+  *)
+    echo "trich-fetch-icons: unknown argument: $1" >&2
+    exit 2
+    ;;
+esac
+
+file_sha256() {
+  sha256sum "$1" | awk '{print $1}'
+}
+
+if [ "$force" = 0 ] && [ -f "$font_dest" ] && [ -f "$license_dest" ] &&
+    [ "$(file_sha256 "$font_dest")" = "$FONT_SHA256" ]; then
+  echo "info icons_font=ready version=$VERSION path=host-wayland/assets/bootstrap-icons.woff"
+  exit 0
+fi
+
+for cmd in curl tar sha256sum awk; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "trich-fetch-icons: missing required command: $cmd" >&2
+    exit 1
+  fi
+done
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/trich-icons.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+curl -fsSL --retry 2 -o "$tmp/$PACKAGE.tgz" "$TARBALL_URL"
+got=$(file_sha256 "$tmp/$PACKAGE.tgz")
+if [ "$got" != "$TARBALL_SHA256" ]; then
+  echo "trich-fetch-icons: tarball checksum mismatch: got $got" >&2
+  exit 1
+fi
+
+tar -xzf "$tmp/$PACKAGE.tgz" -C "$tmp" \
+  "package/font/fonts/bootstrap-icons.woff" "package/LICENSE"
+if [ "$(file_sha256 "$tmp/package/font/fonts/bootstrap-icons.woff")" != "$FONT_SHA256" ]; then
+  echo "trich-fetch-icons: font checksum mismatch" >&2
+  exit 1
+fi
+
+mkdir -p "$dest"
+cp "$tmp/package/font/fonts/bootstrap-icons.woff" "$font_dest.tmp.$$"
+cp "$tmp/package/LICENSE" "$license_dest.tmp.$$"
+mv -f "$font_dest.tmp.$$" "$font_dest"
+mv -f "$license_dest.tmp.$$" "$license_dest"
+echo "info icons_font=ready version=$VERSION path=host-wayland/assets/bootstrap-icons.woff license=MIT"

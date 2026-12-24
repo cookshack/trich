@@ -1,0 +1,2895 @@
+package logic
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf8"
+)
+
+// Built-in top/processes surface constants (PROCESSES.md §1.2).
+const (
+	processesMaxRows         = 4096
+	processesOverscan        = 4
+	processesMaxWindowRows   = 256
+	processesMaxWindowBytes  = 262144
+	processesMaxCommBytes    = 64
+	processesMaxFilterBytes  = 128
+	processesMaxCmdlineBytes = 256
+	processesUserHZ          = 100
+)
+
+// Structured error helper for processes ops.
+func respondProcessesRequired(s *contextService, id any, audit *auditMeta, rec *serviceViewRec) {
+	extra := map[string]any{
+		"op":          "processes",
+		"no_mutation": true,
+		"capability":  "processes",
+	}
+	if rec != nil {
+		extra["view_id"] = rec.ID
+		extra["kind"] = rec.Kind
+	}
+	s.respondError(id, "processes_required",
+		"processes op requires a processes view target", audit, extra)
+}
+
+func respondProcessesDenied(s *contextService, id any, audit *auditMeta, op string) {
+	mode := s.procAccessMode
+	if mode == "" {
+		mode = "host"
+	}
+	s.respondError(id, "capability_denied",
+		fmt.Sprintf("processes capability denied for op %s", op), audit,
+		map[string]any{
+			"capability":  "processes",
+			"mode":        mode,
+			"op":          op,
+			"no_mutation": true,
+		})
+}
+
+/* ------------------------------------------------------------------------- */
+/* Wire payload types */
+
+type processesColumn struct {
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	Align    string `json:"align"`
+	Sortable bool   `json:"sortable"`
+}
+
+type processesRow struct {
+	ID          string         `json:"id"`
+	PID         int            `json:"pid"`
+	PPID        int            `json:"ppid"`
+	Comm        string         `json:"comm"`
+	State       string         `json:"state"`
+	CPUPct      float64        `json:"cpu_pct"`
+	CPUPctReady bool           `json:"cpu_pct_ready"`
+	RSSBytes    int64          `json:"rss_bytes"`
+	MemPct      float64        `json:"mem_pct"`
+	Threads     int            `json:"threads"`
+	Starttime   int64          `json:"starttime"`
+	Trich       processesTrich `json:"trich"`
+}
+
+type processesSort struct {
+	Key       string `json:"key"`
+	Direction string `json:"direction"`
+}
+
+type processesCPU struct {
+	Count      int     `json:"count"`
+	Ready      bool    `json:"ready"`
+	UserPct    float64 `json:"user_pct"`
+	NicePct    float64 `json:"nice_pct"`
+	SystemPct  float64 `json:"system_pct"`
+	IdlePct    float64 `json:"idle_pct"`
+	IowaitPct  float64 `json:"iowait_pct"`
+	IrqPct     float64 `json:"irq_pct"`
+	SoftirqPct float64 `json:"softirq_pct"`
+	StealPct   float64 `json:"steal_pct"`
+	BusyPct    float64 `json:"busy_pct"`
+}
+
+type processesMemory struct {
+	TotalBytes     int64 `json:"total_bytes"`
+	FreeBytes      int64 `json:"free_bytes"`
+	AvailableBytes int64 `json:"available_bytes"`
+	UsedBytes      int64 `json:"used_bytes"`
+	BuffersBytes   int64 `json:"buffers_bytes"`
+	CachedBytes    int64 `json:"cached_bytes"`
+}
+
+type processesSwap struct {
+	TotalBytes int64 `json:"total_bytes"`
+	FreeBytes  int64 `json:"free_bytes"`
+	UsedBytes  int64 `json:"used_bytes"`
+}
+
+type processesTasks struct {
+	Total    int `json:"total"`
+	Running  int `json:"running"`
+	Sleeping int `json:"sleeping"`
+	Stopped  int `json:"stopped"`
+	Zombie   int `json:"zombie"`
+}
+
+type processesScan struct {
+	PIDsSeen         int  `json:"pids_seen"`
+	RowsKept         int  `json:"rows_kept"`
+	SkippedDenied    int  `json:"skipped_denied"`
+	SkippedMissing   int  `json:"skipped_missing"`
+	SkippedMalformed int  `json:"skipped_malformed"`
+	Truncated        bool `json:"truncated"`
+}
+
+type processesSummary struct {
+	State         string                      `json:"state"`
+	Stale         bool                        `json:"stale"`
+	Error         string                      `json:"error"`
+	SampledAt     int64                       `json:"sampled_at"`
+	Sample        int                         `json:"sample"`
+	IntervalMs    int                         `json:"interval_ms"`
+	UptimeSeconds float64                     `json:"uptime_seconds"`
+	Loadavg       [3]float64                  `json:"loadavg"`
+	CPU           processesCPU                `json:"cpu"`
+	Memory        processesMemory             `json:"memory"`
+	Swap          processesSwap               `json:"swap"`
+	Tasks         processesTasks              `json:"tasks"`
+	Scan          processesScan               `json:"scan"`
+	Attribution   processesAttributionSummary `json:"attribution"`
+	UserHZ        int                         `json:"user_hz"`
+	PageSizeBytes int                         `json:"page_size_bytes"`
+}
+
+type processesCursor struct {
+	Row   int    `json:"row"`
+	RowID string `json:"row_id,omitempty"`
+}
+
+type processesSelection struct {
+	Row   int    `json:"row"`
+	RowID string `json:"row_id"`
+	PID   int    `json:"pid"`
+}
+
+type processesWindow struct {
+	StartRow  int  `json:"start_row"`
+	RowCount  int  `json:"row_count"`
+	Overscan  int  `json:"overscan"`
+	MaxRows   int  `json:"max_rows"`
+	MaxBytes  int  `json:"max_bytes"`
+	Truncated bool `json:"truncated"`
+}
+
+// processesPayload is the wire `processes` object on a SurfaceView entry.
+// Redacted payloads marshal only kind/available/reason (§1.4).
+type processesPayload struct {
+	Kind          string              `json:"kind"`
+	Available     bool                `json:"available"`
+	Reason        string              `json:"reason,omitempty"`
+	Summary       *processesSummary   `json:"summary,omitempty"`
+	Columns       []processesColumn   `json:"columns,omitempty"`
+	Rows          []processesRow      `json:"rows,omitempty"`
+	RowStart      int                 `json:"row_start,omitempty"`
+	RowCount      int                 `json:"row_count,omitempty"`
+	FilteredCount int                 `json:"filtered_count,omitempty"`
+	Revision      int                 `json:"revision,omitempty"`
+	Sort          *processesSort      `json:"sort,omitempty"`
+	Filter        *string             `json:"filter,omitempty"`
+	Cursor        *processesCursor    `json:"cursor,omitempty"`
+	Selection     *processesSelection `json:"selection,omitempty"`
+	Window        *processesWindow    `json:"window,omitempty"`
+	Detail        *processesDetail    `json:"detail,omitempty"`
+}
+
+// MarshalJSON emits the full payload for available views (all normative keys
+// present even when zero/empty) and the minimal placeholder for redacted ones.
+func (p *processesPayload) MarshalJSON() ([]byte, error) {
+	if p == nil {
+		return []byte("null"), nil
+	}
+	if !p.Available {
+		type redacted struct {
+			Kind      string `json:"kind"`
+			Available bool   `json:"available"`
+			Reason    string `json:"reason,omitempty"`
+		}
+		return json.Marshal(redacted{Kind: p.Kind, Available: false, Reason: p.Reason})
+	}
+	type full struct {
+		Kind          string              `json:"kind"`
+		Available     bool                `json:"available"`
+		Summary       *processesSummary   `json:"summary"`
+		Columns       []processesColumn   `json:"columns"`
+		Rows          []processesRow      `json:"rows"`
+		RowStart      int                 `json:"row_start"`
+		RowCount      int                 `json:"row_count"`
+		FilteredCount int                 `json:"filtered_count"`
+		Revision      int                 `json:"revision"`
+		Sort          *processesSort      `json:"sort"`
+		Filter        string              `json:"filter"`
+		Cursor        *processesCursor    `json:"cursor"`
+		Selection     *processesSelection `json:"selection"`
+		Window        *processesWindow    `json:"window"`
+		Detail        *processesDetail    `json:"detail"`
+	}
+	rows := p.Rows
+	if rows == nil {
+		rows = []processesRow{}
+	}
+	cols := p.Columns
+	if cols == nil {
+		cols = processesColumns()
+	}
+	filter := ""
+	if p.Filter != nil {
+		filter = *p.Filter
+	}
+	return json.Marshal(full{
+		Kind: p.Kind, Available: true, Summary: p.Summary, Columns: cols,
+		Rows: rows, RowStart: p.RowStart, RowCount: p.RowCount,
+		FilteredCount: p.FilteredCount, Revision: p.Revision,
+		Sort: p.Sort, Filter: filter, Cursor: p.Cursor, Selection: p.Selection,
+		Window: p.Window, Detail: p.Detail,
+	})
+}
+
+func redactedProcessesPayload(reason string) *processesPayload {
+	return &processesPayload{Kind: viewKindProcesses, Available: false, Reason: reason}
+}
+
+func processesColumns() []processesColumn {
+	return []processesColumn{
+		{Key: "pid", Title: "PID", Align: "right", Sortable: true},
+		{Key: "ppid", Title: "PPID", Align: "right", Sortable: true},
+		{Key: "comm", Title: "COMMAND", Align: "left", Sortable: true},
+		{Key: "state", Title: "STAT", Align: "left", Sortable: true},
+		{Key: "cpu_pct", Title: "%CPU", Align: "right", Sortable: true},
+		{Key: "rss_bytes", Title: "RSS", Align: "right", Sortable: true},
+		{Key: "mem_pct", Title: "%MEM", Align: "right", Sortable: true},
+		{Key: "threads", Title: "THR", Align: "right", Sortable: true},
+		{Key: "profile", Title: "PROFILE", Align: "left", Sortable: true},
+		{Key: "context", Title: "CTX", Align: "left", Sortable: true},
+		{Key: "kind", Title: "KIND", Align: "left", Sortable: true},
+		{Key: "ref", Title: "REF", Align: "left", Sortable: true},
+	}
+}
+
+func validProcessesSortKey(k string) bool {
+	switch k {
+	case "pid", "ppid", "comm", "state", "cpu_pct", "rss_bytes", "mem_pct", "threads",
+		"profile", "context", "kind", "ref":
+		return true
+	}
+	return false
+}
+
+func processesNumericKey(k string) bool {
+	switch k {
+	case "pid", "ppid", "cpu_pct", "rss_bytes", "mem_pct", "threads":
+		return true
+	}
+	return false
+}
+
+func defaultProcessesDirection(k string) string {
+	if processesNumericKey(k) {
+		return "desc"
+	}
+	return "asc"
+}
+
+func round2(x float64) float64 {
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return 0
+	}
+	if x < 0 {
+		return 0
+	}
+	return math.Round(x*100) / 100
+}
+
+func defaultProcessesSummary(intervalMs int) processesSummary {
+	return processesSummary{
+		State:         "pending",
+		Stale:         false,
+		Error:         "",
+		SampledAt:     0,
+		Sample:        -1,
+		IntervalMs:    intervalMs,
+		UptimeSeconds: 0,
+		Loadavg:       [3]float64{},
+		CPU:           processesCPU{Ready: false},
+		Memory:        processesMemory{},
+		Swap:          processesSwap{},
+		Tasks:         processesTasks{},
+		Scan:          processesScan{},
+		Attribution:   defaultProcessesAttribution(),
+		UserHZ:        processesUserHZ,
+		PageSizeBytes: os.Getpagesize(),
+	}
+}
+
+/* ------------------------------------------------------------------------- */
+/* View state and interior */
+
+type processesState struct {
+	SortKey    string
+	SortDir    string
+	Filter     string
+	Cursor     int
+	SelectedID string
+	Revision   int
+	Rows       []processesRow
+	Summary    processesSummary
+	HasSample  bool
+	Sample     int
+	SampledAt  int64
+	VirtualMs  int64
+	State      string
+	ErrorCode  string
+}
+
+func newProcessesState(intervalMs int) *processesState {
+	return &processesState{
+		SortKey:   "cpu_pct",
+		SortDir:   "desc",
+		Filter:    "",
+		Cursor:    0,
+		Revision:  0,
+		Sample:    -1,
+		State:     "pending",
+		ErrorCode: "",
+		Summary:   defaultProcessesSummary(intervalMs),
+	}
+}
+
+// processesPayloadToWire converts an internal row to its wire shape.
+func processesRowWire(r processesRow) processesRow { return r }
+
+func processesFilteredSorted(st *processesState) []processesRow {
+	if st == nil || len(st.Rows) == 0 {
+		return []processesRow{}
+	}
+	key := st.SortKey
+	if !validProcessesSortKey(key) {
+		key = "cpu_pct"
+	}
+	dir := st.SortDir
+	if dir != "asc" && dir != "desc" {
+		dir = defaultProcessesDirection(key)
+	}
+	filter := st.Filter
+	lower := strings.ToLower(filter)
+	digits := filter != "" && isAllDecimalDigits(filter)
+	out := make([]processesRow, 0, len(st.Rows))
+	for _, r := range st.Rows {
+		if filter != "" {
+			match := false
+			if strings.Contains(strings.ToLower(r.Comm), lower) {
+				match = true
+			}
+			if !match {
+				b := processesRowTrich(r)
+				for _, field := range []string{
+					b.Profile, b.Context, b.Kind, b.Container, b.Session, processesTrichRef(r),
+				} {
+					if field != "" && strings.Contains(strings.ToLower(field), lower) {
+						match = true
+						break
+					}
+				}
+			}
+			if !match && digits {
+				pidText := strconv.Itoa(r.PID)
+				if strings.HasPrefix(pidText, filter) {
+					match = true
+				}
+			}
+			if !match {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		var c int
+		switch key {
+		case "pid":
+			c = cmpInt(a.PID, b.PID)
+		case "ppid":
+			c = cmpInt(a.PPID, b.PPID)
+		case "comm":
+			c = strings.Compare(a.Comm, b.Comm)
+		case "state":
+			c = strings.Compare(a.State, b.State)
+		case "cpu_pct":
+			c = cmpFloat(a.CPUPct, b.CPUPct)
+		case "rss_bytes":
+			c = cmpInt64(a.RSSBytes, b.RSSBytes)
+		case "mem_pct":
+			c = cmpFloat(a.MemPct, b.MemPct)
+		case "threads":
+			c = cmpInt(a.Threads, b.Threads)
+		case "profile":
+			ca, cb := processesRowTrich(a), processesRowTrich(b)
+			c = strings.Compare(ca.Profile, cb.Profile)
+			if c == 0 {
+				c = strings.Compare(ca.Context, cb.Context)
+			}
+		case "context":
+			c = strings.Compare(processesRowTrich(a).Context, processesRowTrich(b).Context)
+		case "kind":
+			c = strings.Compare(processesRowTrich(a).Kind, processesRowTrich(b).Kind)
+		case "ref":
+			c = strings.Compare(processesTrichRef(a), processesTrichRef(b))
+		}
+		if c != 0 {
+			if dir == "desc" {
+				return c > 0
+			}
+			return c < 0
+		}
+		// Stable id tie-break is always ascending numeric pid then starttime.
+		if a.PID != b.PID {
+			return a.PID < b.PID
+		}
+		if a.Starttime != b.Starttime {
+			return a.Starttime < b.Starttime
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+func cmpInt(a, b int) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func cmpInt64(a, b int64) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func cmpFloat(a, b float64) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+func (st *processesState) reconcileCursor(rows []processesRow) {
+	if len(rows) == 0 {
+		st.Cursor = 0
+		st.SelectedID = ""
+		return
+	}
+	if st.SelectedID != "" {
+		for i := range rows {
+			if rows[i].ID == st.SelectedID {
+				st.Cursor = i
+				return
+			}
+		}
+	}
+	if st.Cursor < 0 {
+		st.Cursor = 0
+	}
+	if st.Cursor >= len(rows) {
+		st.Cursor = len(rows) - 1
+	}
+	st.SelectedID = rows[st.Cursor].ID
+}
+
+func (st *processesState) bumpRevision() {
+	if st.Revision < 1 {
+		st.Revision = 1
+	} else {
+		st.Revision++
+	}
+}
+
+func processesStateRefresh(st *processesState) []processesRow {
+	rows := processesFilteredSorted(st)
+	st.reconcileCursor(rows)
+	return rows
+}
+
+// observableProcessesSignature captures the sample payload excluding the
+// volatile summary.sample/sampled_at fields (§3).
+func observableProcessesSignature(st *processesState) []byte {
+	if st == nil {
+		return nil
+	}
+	sum := st.Summary
+	sum.SampledAt = 0
+	sum.Sample = -1
+	rows := st.Rows
+	if rows == nil {
+		rows = []processesRow{}
+	}
+	b, _ := json.Marshal(struct {
+		State   string           `json:"state"`
+		Summary processesSummary `json:"summary"`
+		Rows    []processesRow   `json:"rows"`
+	}{State: st.State, Summary: sum, Rows: rows})
+	return b
+}
+
+/* ------------------------------------------------------------------------- */
+/* Fixture/real procfs scanner */
+
+type procProcBaseline struct {
+	Ticks  int64
+	TimeMs int64
+}
+
+type procCpuBaseline struct {
+	Fields [8]int64
+	TimeMs int64
+}
+
+type procScanOutcome struct {
+	OK        bool
+	ErrorCode string
+	Rows      []processesRow
+	Summary   processesSummary
+	Baselines map[string]procProcBaseline
+	CpuBase   *procCpuBaseline
+	Canceled  bool
+}
+
+type procScanner struct {
+	root        string
+	attribRoot  string
+	intervalMs  int
+	pageSize    int
+	baselines   map[string]procProcBaseline
+	cpuBase     *procCpuBaseline
+	lastTimeMs  int64
+	hasLastTime bool
+}
+
+func newProcScanner(root, attribRoot string, intervalMs int) *procScanner {
+	if root == "" {
+		root = "/proc"
+	}
+	if intervalMs < 1 || intervalMs > 60000 {
+		intervalMs = 1000
+	}
+	return &procScanner{
+		root:       root,
+		attribRoot: attribRoot,
+		intervalMs: intervalMs,
+		pageSize:   os.Getpagesize(),
+		baselines:  make(map[string]procProcBaseline),
+	}
+}
+
+// procOpenObserver is a test-only hook notified for every procfs child path
+// the scanner attempts to open (never a production output/log channel).
+var procOpenObserver func(string)
+
+func procNotifyOpen(rel string) {
+	if procOpenObserver != nil {
+		procOpenObserver(rel)
+	}
+}
+
+type procReadResult struct {
+	Data    []byte
+	Missing bool
+	Denied  bool
+	Err     error
+}
+
+// procReadAtBounded opens a regular file relative to dirfd with O_NOFOLLOW and
+// reads at most maxBytes. Never follows symlinks out of the proc root.
+func procReadAtBounded(dirfd int, name string, maxBytes int, rel string) procReadResult {
+	procNotifyOpen(rel)
+	fd, err := syscall.Openat(dirfd, name, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		if err == syscall.ENOENT || err == syscall.ENOTDIR {
+			return procReadResult{Missing: true, Err: err}
+		}
+		return procReadResult{Denied: true, Err: err}
+	}
+	f := os.NewFile(uintptr(fd), name)
+	if f == nil {
+		_ = syscall.Close(fd)
+		return procReadResult{Denied: true, Err: syscall.EBADF}
+	}
+	defer f.Close()
+	buf, rerr := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+	if rerr != nil {
+		// Reading a directory (EISDIR) is a deterministic denied/read error.
+		return procReadResult{Denied: true, Err: rerr}
+	}
+	return procReadResult{Data: buf}
+}
+
+func parseDecimalNonNeg(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
+func isAllDecimalDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeProcText(s string, maxBytes int) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			r = '?'
+			size = 1
+		} else if r == 0 || r < 0x20 || r == 0x7f {
+			r = '?'
+		}
+		if maxBytes > 0 && b.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+		b.WriteRune(r)
+		i += size
+	}
+	return b.String()
+}
+
+type procStatParsed struct {
+	PID           int
+	Comm          string
+	State         string
+	PPID          int
+	UTime         int64
+	STime         int64
+	Threads       int
+	Starttime     int64
+	RSSPages      int64
+	RSSFromStatOK bool
+}
+
+func parseProcStatLine(line string) (procStatParsed, bool) {
+	var out procStatParsed
+	line = strings.TrimRight(line, "\r\n")
+	sp := strings.IndexByte(line, ' ')
+	if sp <= 0 {
+		return out, false
+	}
+	pid64, ok := parseDecimalNonNeg(line[:sp])
+	if !ok || pid64 < 0 || pid64 > 1<<30 {
+		return out, false
+	}
+	if sp+1 >= len(line) || line[sp+1] != '(' {
+		return out, false
+	}
+	lp := strings.LastIndexByte(line, ')')
+	if lp < sp+2 {
+		return out, false
+	}
+	commRaw := line[sp+2 : lp]
+	rest := strings.Fields(line[lp+1:])
+	if len(rest) < 20 {
+		return out, false
+	}
+	if len(rest[0]) != 1 {
+		return out, false
+	}
+	stateByte := rest[0][0]
+	if stateByte < 0x21 || stateByte >= 0x7f {
+		return out, false
+	}
+	ppid64, ok := parseDecimalNonNeg(rest[1])
+	if !ok || ppid64 > 1<<30 {
+		return out, false
+	}
+	utime, ok := parseDecimalNonNeg(rest[11])
+	if !ok {
+		return out, false
+	}
+	stime, ok := parseDecimalNonNeg(rest[12])
+	if !ok {
+		return out, false
+	}
+	threads64, ok := parseDecimalNonNeg(rest[17])
+	if !ok || threads64 > 1<<30 {
+		return out, false
+	}
+	start64, ok := parseDecimalNonNeg(rest[19])
+	if !ok {
+		return out, false
+	}
+	out = procStatParsed{
+		PID: int(pid64), Comm: commRaw, State: rest[0], PPID: int(ppid64),
+		UTime: utime, STime: stime, Threads: int(threads64), Starttime: start64,
+	}
+	if len(rest) >= 22 {
+		rss64, ok := parseDecimalNonNeg(rest[21])
+		if !ok {
+			return out, false
+		}
+		out.RSSPages = rss64
+		out.RSSFromStatOK = true
+	}
+	return out, true
+}
+
+func parseProcStatmResident(data []byte) (int64, bool) {
+	fields := strings.Fields(string(data))
+	if len(fields) < 2 {
+		return 0, false
+	}
+	v, ok := parseDecimalNonNeg(fields[1])
+	return v, ok
+}
+
+func parseProcStatus(data []byte) (name string, vmRSSKiB int64, rssOK bool) {
+	lines := strings.Split(string(data), "\n")
+	for _, ln := range lines {
+		ln = strings.TrimRight(ln, "\r")
+		if strings.HasPrefix(ln, "Name:") {
+			name = strings.TrimSpace(strings.TrimPrefix(ln, "Name:"))
+			continue
+		}
+		if strings.HasPrefix(ln, "VmRSS:") {
+			rest := strings.TrimSpace(strings.TrimPrefix(ln, "VmRSS:"))
+			fields := strings.Fields(rest)
+			if len(fields) >= 1 {
+				if v, ok := parseDecimalNonNeg(fields[0]); ok {
+					vmRSSKiB = v
+					rssOK = true
+				}
+			}
+		}
+	}
+	return name, vmRSSKiB, rssOK
+}
+
+func parseProcMeminfo(data []byte) (memTotal, memFree, memAvail, buffers, cached, swapTotal, swapFree int64, hasAvail bool, ok bool) {
+	seenTotal := false
+	seen := map[string]int64{}
+	for _, ln := range strings.Split(string(data), "\n") {
+		ln = strings.TrimSpace(strings.TrimRight(ln, "\r"))
+		if ln == "" {
+			continue
+		}
+		colon := strings.IndexByte(ln, ':')
+		if colon <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(ln[:colon])
+		rest := strings.Fields(strings.TrimSpace(ln[colon+1:]))
+		if len(rest) == 0 {
+			continue
+		}
+		v, vok := parseDecimalNonNeg(rest[0])
+		if !vok {
+			switch key {
+			case "MemTotal", "MemFree", "MemAvailable", "Buffers", "Cached", "SwapTotal", "SwapFree":
+				return 0, 0, 0, 0, 0, 0, 0, false, false
+			}
+			continue
+		}
+		switch key {
+		case "MemTotal":
+			seenTotal = true
+		case "MemFree", "MemAvailable", "Buffers", "Cached", "SwapTotal", "SwapFree":
+		default:
+			continue
+		}
+		seen[key] = v
+	}
+	if !seenTotal {
+		return 0, 0, 0, 0, 0, 0, 0, false, false
+	}
+	const kib = int64(1024)
+	memTotal = seen["MemTotal"] * kib
+	memFree = seen["MemFree"] * kib
+	buffers = seen["Buffers"] * kib
+	cached = seen["Cached"] * kib
+	if v, present := seen["MemAvailable"]; present {
+		memAvail = v * kib
+		hasAvail = true
+	} else {
+		memAvail = memFree + buffers + cached
+		if memAvail > memTotal {
+			memAvail = memTotal
+		}
+	}
+	if memAvail < 0 {
+		memAvail = 0
+	}
+	if memAvail > memTotal {
+		memAvail = memTotal
+	}
+	swapTotal = seen["SwapTotal"] * kib
+	swapFree = seen["SwapFree"] * kib
+	return memTotal, memFree, memAvail, buffers, cached, swapTotal, swapFree, hasAvail, true
+}
+
+func parseProcLoadavg(data []byte) ([3]float64, bool) {
+	var out [3]float64
+	fields := strings.Fields(string(data))
+	if len(fields) < 3 {
+		return out, false
+	}
+	for i := 0; i < 3; i++ {
+		f, err := strconv.ParseFloat(fields[i], 64)
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+			return out, false
+		}
+		out[i] = round2(f)
+	}
+	return out, true
+}
+
+func parseProcUptime(data []byte) (float64, bool) {
+	fields := strings.Fields(string(data))
+	if len(fields) < 1 {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+		return 0, false
+	}
+	return round2(f), true
+}
+
+func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
+	hasCPU := false
+	seenN := 0
+	for _, ln := range strings.Split(string(data), "\n") {
+		ln = strings.TrimSpace(strings.TrimRight(ln, "\r"))
+		if ln == "" {
+			continue
+		}
+		f := strings.Fields(ln)
+		if len(f) == 0 {
+			continue
+		}
+		if f[0] == "cpu" {
+			if len(f) < 5 {
+				return fields, 0, false
+			}
+			for i := 0; i < 8; i++ {
+				idx := i + 1
+				if idx >= len(f) {
+					fields[i] = 0
+					continue
+				}
+				v, vok := parseDecimalNonNeg(f[idx])
+				if !vok {
+					return fields, 0, false
+				}
+				fields[i] = v
+			}
+			hasCPU = true
+			continue
+		}
+		if strings.HasPrefix(f[0], "cpu") && len(f[0]) > 3 {
+			if isAllDecimalDigits(f[0][3:]) {
+				seenN++
+			}
+		}
+	}
+	if !hasCPU {
+		return fields, 0, false
+	}
+	if seenN == 0 {
+		seenN = runtime.NumCPU()
+		if seenN < 1 {
+			seenN = 1
+		}
+	}
+	return fields, seenN, true
+}
+
+func round2MaybeNeg(x float64) float64 {
+	if math.IsNaN(x) || math.IsInf(x, 0) || x < 0 {
+		return 0
+	}
+	return math.Round(x*100) / 100
+}
+
+// scan performs one bounded procfs scan. It mutates scanner baselines only on
+// a successful system-file scan (per-PID problems never fail the scan).
+func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScanOutcome {
+	canceled := func() bool {
+		if stopCh == nil {
+			return false
+		}
+		select {
+		case <-stopCh:
+			return true
+		default:
+			return false
+		}
+	}
+	if canceled() {
+		return procScanOutcome{OK: false, Canceled: true}
+	}
+	sysOutcome, ok := sc.scanSystem(sampleTimeMs)
+	if !ok {
+		return sysOutcome
+	}
+	rootFd, err := syscall.Open(sc.root, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return procScanOutcome{OK: false, ErrorCode: "proc_root_unreadable"}
+	}
+	defer syscall.Close(rootFd)
+	procNotifyOpen(".")
+	dup, derr := syscall.Dup(rootFd)
+	if derr != nil {
+		return procScanOutcome{OK: false, ErrorCode: "proc_root_unreadable"}
+	}
+	dirFile := os.NewFile(uintptr(dup), "proc-root")
+	names, rerr := dirFile.Readdirnames(-1)
+	_ = dirFile.Close()
+	if rerr != nil && rerr != io.EOF {
+		return procScanOutcome{OK: false, ErrorCode: "proc_root_unreadable"}
+	}
+	type pidEntry struct {
+		pid  int
+		name string
+	}
+	pids := make([]pidEntry, 0, len(names))
+	for _, name := range names {
+		if !isAllDecimalDigits(name) {
+			continue
+		}
+		v, perr := strconv.ParseInt(name, 10, 64)
+		if perr != nil || v < 0 || v > 1<<30 {
+			continue
+		}
+		pids = append(pids, pidEntry{pid: int(v), name: name})
+	}
+	sort.Slice(pids, func(i, j int) bool {
+		if pids[i].pid != pids[j].pid {
+			return pids[i].pid < pids[j].pid
+		}
+		return pids[i].name < pids[j].name
+	})
+	scan := processesScan{PIDsSeen: len(pids)}
+	truncated := len(pids) > processesMaxRows
+	if len(pids) > processesMaxRows {
+		pids = pids[:processesMaxRows]
+	}
+	newBaselines := make(map[string]procProcBaseline, len(pids))
+	newRows := make([]processesRow, 0, len(pids))
+	tasks := processesTasks{}
+	attrIdx := scanAttribution(sc.attribRoot)
+	totalBytes := sysOutcome.Summary.Memory.TotalBytes
+	for _, pe := range pids {
+		if canceled() {
+			return procScanOutcome{OK: false, Canceled: true}
+		}
+		procNotifyOpen(pe.name)
+		dirfd, oerr := syscall.Openat(rootFd, pe.name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+		if oerr != nil {
+			if oerr == syscall.ENOENT || oerr == syscall.ENOTDIR {
+				scan.SkippedMissing++
+			} else {
+				scan.SkippedDenied++
+			}
+			continue
+		}
+		res := procReadAtBounded(dirfd, "stat", 4096, pe.name+"/stat")
+		if res.Missing {
+			_ = syscall.Close(dirfd)
+			scan.SkippedMissing++
+			continue
+		}
+		if res.Denied {
+			_ = syscall.Close(dirfd)
+			scan.SkippedDenied++
+			continue
+		}
+		line := string(res.Data)
+		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
+			line = line[:nl]
+		}
+		parsed, pok := parseProcStatLine(line)
+		if !pok {
+			_ = syscall.Close(dirfd)
+			scan.SkippedMalformed++
+			continue
+		}
+		// Optional files: failures/fallbacks never fail the row.
+		comm := sanitizeProcText(parsed.Comm, processesMaxCommBytes)
+		statusName := ""
+		statusRSSKiB := int64(0)
+		statusRSSOK := false
+		statusLoaded := false
+		loadStatus := func() {
+			if statusLoaded {
+				return
+			}
+			statusLoaded = true
+			sr := procReadAtBounded(dirfd, "status", 4096, pe.name+"/status")
+			if !sr.Missing && !sr.Denied {
+				n, v, vok := parseProcStatus(sr.Data)
+				statusName = n
+				statusRSSKiB = v
+				statusRSSOK = vok
+			}
+		}
+		if comm == "" {
+			cr := procReadAtBounded(dirfd, "comm", 4096, pe.name+"/comm")
+			if !cr.Missing && !cr.Denied {
+				cv := strings.TrimRight(string(cr.Data), "\r\n")
+				comm = sanitizeProcText(cv, processesMaxCommBytes)
+			}
+		}
+		if comm == "" {
+			loadStatus()
+			comm = sanitizeProcText(statusName, processesMaxCommBytes)
+		}
+		var rssPages int64
+		rssAvailable := false
+		if mres := procReadAtBounded(dirfd, "statm", 4096, pe.name+"/statm"); !mres.Missing && !mres.Denied {
+			if v, vok := parseProcStatmResident(mres.Data); vok {
+				rssPages = v
+				rssAvailable = true
+			}
+		}
+		if !rssAvailable && parsed.RSSFromStatOK {
+			rssPages = parsed.RSSPages
+			rssAvailable = true
+		}
+		var rssBytes int64
+		if rssAvailable {
+			rssBytes = rssPages * int64(sc.pageSize)
+		} else {
+			loadStatus()
+			if statusRSSOK {
+				rssBytes = statusRSSKiB * 1024
+			}
+		}
+		cgroup := ""
+		if cgres := procReadAtBounded(dirfd, "cgroup", 4096, pe.name+"/cgroup"); !cgres.Missing && !cgres.Denied {
+			cgroup = string(cgres.Data)
+		}
+		_ = syscall.Close(dirfd)
+		id := fmt.Sprintf("%d:%d", parsed.PID, parsed.Starttime)
+		ticks := parsed.UTime + parsed.STime
+		prev, hadPrev := sc.baselines[id]
+		cpuPct := 0.0
+		cpuReady := false
+		dtMs := sampleTimeMs - prev.TimeMs
+		if hadPrev && dtMs > 0 {
+			delta := ticks - prev.Ticks
+			if delta < 0 {
+				delta = 0
+			}
+			cpuReady = true
+			dtSec := float64(dtMs) / 1000.0
+			if dtSec > 0 {
+				cpuPct = round2(100.0 * float64(delta) / float64(processesUserHZ) / dtSec)
+			}
+		}
+		newBaselines[id] = procProcBaseline{Ticks: ticks, TimeMs: sampleTimeMs}
+		memPct := 0.0
+		if totalBytes > 0 {
+			memPct = round2(100.0 * float64(rssBytes) / float64(totalBytes))
+		}
+		row := processesRow{
+			ID: id, PID: parsed.PID, PPID: parsed.PPID, Comm: comm,
+			State: parsed.State, CPUPct: cpuPct, CPUPctReady: cpuReady,
+			RSSBytes: rssBytes, MemPct: memPct, Threads: parsed.Threads,
+			Starttime: parsed.Starttime,
+			Trich:     attrIdx.match(parsed.PID, comm, cgroup),
+		}
+		newRows = append(newRows, row)
+		switch parsed.State {
+		case "R":
+			tasks.Running++
+		case "S", "D", "I":
+			tasks.Sleeping++
+		case "T", "t":
+			tasks.Stopped++
+		case "Z":
+			tasks.Zombie++
+		}
+	}
+	tasks.Total = len(newRows)
+	scan.RowsKept = len(newRows)
+	scan.Truncated = truncated
+	scan.SkippedDenied = scan.SkippedDenied
+	out := sysOutcome
+	out.OK = true
+	out.Rows = newRows
+	out.Summary.Tasks = tasks
+	out.Summary.Scan = scan
+	out.Summary.Attribution = computeProcessesAttribution(newRows, attrIdx.meta)
+	out.Summary.IntervalMs = sc.intervalMs
+	out.Summary.UserHZ = processesUserHZ
+	out.Summary.PageSizeBytes = sc.pageSize
+	out.Baselines = newBaselines
+	sc.baselines = newBaselines
+	return out
+}
+
+// scanSystem parses the system-wide files and computes summary CPU/memory.
+func (sc *procScanner) scanSystem(sampleTimeMs int64) (procScanOutcome, bool) {
+	rootFd, err := syscall.Open(sc.root, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return procScanOutcome{OK: false, ErrorCode: "proc_root_unreadable"}, false
+	}
+	defer syscall.Close(rootFd)
+	readReq := func(name string) ([]byte, string) {
+		res := procReadAtBounded(rootFd, name, 4096, name)
+		if res.Missing || res.Denied {
+			return nil, "proc_root_unreadable"
+		}
+		return res.Data, ""
+	}
+	loadData, code := readReq("loadavg")
+	if code != "" {
+		return procScanOutcome{OK: false, ErrorCode: code}, false
+	}
+	upData, code := readReq("uptime")
+	if code != "" {
+		return procScanOutcome{OK: false, ErrorCode: code}, false
+	}
+	memData, code := readReq("meminfo")
+	if code != "" {
+		return procScanOutcome{OK: false, ErrorCode: code}, false
+	}
+	statData, code := readReq("stat")
+	if code != "" {
+		return procScanOutcome{OK: false, ErrorCode: code}, false
+	}
+	loadavg, lok := parseProcLoadavg(loadData)
+	if !lok {
+		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
+	}
+	uptime, uok := parseProcUptime(upData)
+	if !uok {
+		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
+	}
+	memTotal, memFree, memAvail, buffers, cached, swapTotal, swapFree, _, mok := parseProcMeminfo(memData)
+	if !mok {
+		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
+	}
+	cpuFields, cpuCount, cok := parseProcStatCPU(statData)
+	if !cok {
+		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
+	}
+	summary := defaultProcessesSummary(sc.intervalMs)
+	summary.State = "ok"
+	summary.SampledAt = sampleTimeMs
+	summary.Sample = -1
+	summary.IntervalMs = sc.intervalMs
+	summary.PageSizeBytes = sc.pageSize
+	summary.UserHZ = processesUserHZ
+	summary.UptimeSeconds = uptime
+	summary.Loadavg = loadavg
+	summary.CPU = processesCPU{Count: cpuCount, Ready: false}
+	if sc.cpuBase != nil {
+		var d [8]int64
+		var total int64
+		var anyDelta bool
+		for i := 0; i < 8; i++ {
+			d[i] = cpuFields[i] - sc.cpuBase.Fields[i]
+			if d[i] < 0 {
+				d[i] = 0
+			}
+			if d[i] > 0 {
+				anyDelta = true
+			}
+			total += d[i]
+		}
+		if anyDelta && total > 0 {
+			pct := func(v int64) float64 { return round2(100.0 * float64(v) / float64(total)) }
+			c := processesCPU{
+				Count: cpuCount, Ready: true,
+				UserPct:    round2(100.0 * float64(d[0]+d[1]) / float64(total)),
+				NicePct:    pct(d[1]),
+				SystemPct:  pct(d[2]),
+				IdlePct:    pct(d[3]),
+				IowaitPct:  pct(d[4]),
+				IrqPct:     pct(d[5]),
+				SoftirqPct: pct(d[6]),
+				StealPct:   pct(d[7]),
+			}
+			c.BusyPct = 100.0 - c.IdlePct
+			if c.BusyPct < 0 {
+				c.BusyPct = 0
+			}
+			if c.BusyPct > 100 {
+				c.BusyPct = 100
+			}
+			c.BusyPct = round2(c.BusyPct)
+			summary.CPU = c
+		}
+	}
+	sc.cpuBase = &procCpuBaseline{Fields: cpuFields, TimeMs: sampleTimeMs}
+	memUsed := memTotal - memAvail
+	if memUsed < 0 {
+		memUsed = 0
+	}
+	swapUsed := swapTotal - swapFree
+	if swapUsed < 0 {
+		swapUsed = 0
+	}
+	summary.Memory = processesMemory{
+		TotalBytes: memTotal, FreeBytes: memFree, AvailableBytes: memAvail,
+		UsedBytes: memUsed, BuffersBytes: buffers, CachedBytes: cached,
+	}
+	summary.Swap = processesSwap{TotalBytes: swapTotal, FreeBytes: swapFree, UsedBytes: swapUsed}
+	out := procScanOutcome{OK: true, Summary: summary}
+	return out, true
+}
+
+/* ------------------------------------------------------------------------- */
+/* Live sampler */
+
+type procSampler struct {
+	svc        *contextService
+	intervalMs int
+	root       string
+	attribRoot string
+	stopCh     chan struct{}
+	refreshCh  chan struct{}
+	done       chan struct{}
+	start      time.Time
+}
+
+func (s *contextService) procIntervalMs() int {
+	if s.procTickMs < 1 || s.procTickMs > 60000 {
+		return 1000
+	}
+	return s.procTickMs
+}
+
+func (s *contextService) procRootPath() string {
+	if s.procRoot == "" {
+		return "/proc"
+	}
+	return s.procRoot
+}
+
+func (s *contextService) procAttribRootPath() string {
+	return s.procAttribRoot
+}
+
+func (s *contextService) startProcessesLiveSampler() {
+	if s.procManualTick || s.procAccessMode == "off" {
+		return
+	}
+	if s.procSampler != nil {
+		return
+	}
+	ps := &procSampler{
+		svc:        s,
+		intervalMs: s.procIntervalMs(),
+		root:       s.procRootPath(),
+		attribRoot: s.procAttribRootPath(),
+		stopCh:     make(chan struct{}),
+		refreshCh:  make(chan struct{}, 1),
+		done:       make(chan struct{}),
+		start:      time.Now(),
+	}
+	s.procSampler = ps
+	s.procStatsReset()
+	go ps.run()
+}
+
+func (s *contextService) stopProcessesSampler() {
+	ps := s.procSampler
+	if ps == nil {
+		return
+	}
+	s.procSampler = nil
+	select {
+	case <-ps.stopCh:
+	default:
+		close(ps.stopCh)
+	}
+	select {
+	case <-ps.done:
+	case <-time.After(2 * time.Second):
+	}
+	// Discard any pending handoff for the stopped view.
+	s.procMu.Lock()
+	s.procPending = nil
+	s.procMu.Unlock()
+}
+
+func (ps *procSampler) run() {
+	defer close(ps.done)
+	sc := newProcScanner(ps.root, ps.attribRoot, ps.intervalMs)
+	waitNext := func(d time.Duration) bool {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ps.stopCh:
+			return false
+		case <-ps.refreshCh:
+			return true
+		case <-timer.C:
+			return true
+		}
+	}
+	for {
+		// Consume any queued refresh trigger together with this scan.
+		select {
+		case <-ps.refreshCh:
+		default:
+		}
+		select {
+		case <-ps.stopCh:
+			return
+		default:
+		}
+		scanStart := time.Now()
+		sampleTime := int64(time.Since(ps.start) / time.Millisecond)
+		out := sc.scan(sampleTime, ps.stopCh)
+		dur := time.Since(scanStart)
+		if out.Canceled {
+			select {
+			case <-ps.stopCh:
+				return
+			default:
+			}
+		}
+		durMs := dur.Milliseconds()
+		if durMs < 0 {
+			durMs = 0
+		}
+		ps.svc.procRecordScanStat(durMs, durMs >= int64(ps.intervalMs))
+		if durMs >= int64(ps.intervalMs) {
+			// Approximate skipped automatic ticks while this scan ran long.
+			skipped := durMs / int64(ps.intervalMs)
+			if skipped > 0 {
+				ps.svc.procAddSkipped(skipped)
+			}
+		}
+		if !ps.svc.procHandoff(out, sampleTime) {
+			return
+		}
+		wait := time.Duration(ps.intervalMs) * time.Millisecond
+		if durMs >= int64(ps.intervalMs) {
+			backoffMs := durMs
+			if backoffMs < int64(ps.intervalMs) {
+				backoffMs = int64(ps.intervalMs)
+			}
+			if capMs := int64(5 * ps.intervalMs); backoffMs > capMs {
+				backoffMs = capMs
+			}
+			wait = time.Duration(backoffMs) * time.Millisecond
+		}
+		if !waitNext(wait) {
+			return
+		}
+	}
+}
+
+/* ------------------------------------------------------------------------- */
+/* Sample application and handoff stats */
+
+type procPendingSample struct {
+	outcome    procScanOutcome
+	sampleTime int64
+}
+
+func (s *contextService) procHandoff(out procScanOutcome, sampleTime int64) bool {
+	select {
+	case <-s.stopCh:
+		return false
+	default:
+	}
+	s.procMu.Lock()
+	if s.procPending != nil {
+		s.procCoalesced++
+	}
+	s.procPending = &procPendingSample{outcome: out, sampleTime: sampleTime}
+	s.procMu.Unlock()
+	select {
+	case s.procNotify <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (s *contextService) procNotifyCh() <-chan struct{} {
+	if s.procNotify == nil {
+		return nil
+	}
+	return s.procNotify
+}
+
+func (s *contextService) handleProcessesPending() {
+	s.procMu.Lock()
+	p := s.procPending
+	s.procPending = nil
+	s.procMu.Unlock()
+	if p == nil {
+		return
+	}
+	rec := s.processesSingleton()
+	if rec == nil || rec.Processes == nil {
+		return
+	}
+	s.applyProcessesOutcome(rec, p.outcome, p.sampleTime, true)
+}
+
+func (s *contextService) procStatsReset() {
+	s.procMu.Lock()
+	s.procSamples = 0
+	s.procSkipped = 0
+	s.procCoalesced = 0
+	s.procLastDurMs = 0
+	s.procMu.Unlock()
+}
+
+func (s *contextService) procRecordScanStat(durMs int64, over bool) {
+	s.procMu.Lock()
+	s.procLastDurMs = durMs
+	s.procSamples++
+	s.procMu.Unlock()
+	_ = over
+}
+
+func (s *contextService) procAddSkipped(n int64) {
+	s.procMu.Lock()
+	s.procSkipped += n
+	s.procMu.Unlock()
+}
+
+func (s *contextService) processesSingleton() *serviceViewRec {
+	if s.vm == nil {
+		return nil
+	}
+	for _, rec := range s.vm.views {
+		if rec != nil && rec.Kind == viewKindProcesses {
+			return rec
+		}
+	}
+	return nil
+}
+
+// applyProcessesOutcome applies one successful or failed sample to rec.
+func (s *contextService) applyProcessesOutcome(rec *serviceViewRec, out procScanOutcome, sampleTimeMs int64, emitEvent bool) bool {
+	if rec == nil || rec.Processes == nil || out.Canceled {
+		return false
+	}
+	st := rec.Processes
+	oldSig := observableProcessesSignature(st)
+	pageSize := os.Getpagesize()
+	interval := s.procIntervalMs()
+	if out.OK {
+		st.HasSample = true
+		st.Sample++
+		st.SampledAt = sampleTimeMs
+		st.State = "ok"
+		st.ErrorCode = ""
+		st.Rows = out.Rows
+		st.Summary = out.Summary
+		st.Summary.State = "ok"
+		st.Summary.Stale = false
+		st.Summary.Error = ""
+		st.Summary.Sample = st.Sample
+		st.Summary.SampledAt = sampleTimeMs
+		st.Summary.IntervalMs = interval
+		st.Summary.UserHZ = processesUserHZ
+		st.Summary.PageSizeBytes = pageSize
+	} else {
+		code := out.ErrorCode
+		if code == "" {
+			code = "proc_root_unreadable"
+		}
+		st.ErrorCode = code
+		if !st.HasSample {
+			st.State = "error"
+			if st.Sample < 0 {
+				st.Sample = 0
+			}
+			st.SampledAt = sampleTimeMs
+			st.Rows = []processesRow{}
+			sum := defaultProcessesSummary(interval)
+			sum.State = "error"
+			sum.Stale = false
+			sum.Error = code
+			sum.Sample = st.Sample
+			sum.SampledAt = sampleTimeMs
+			sum.PageSizeBytes = pageSize
+			st.Summary = sum
+		} else {
+			st.State = "stale"
+			st.Summary.State = "stale"
+			st.Summary.Stale = true
+			st.Summary.Error = code
+			st.Summary.IntervalMs = interval
+			st.Summary.UserHZ = processesUserHZ
+			st.Summary.PageSizeBytes = pageSize
+			// Keep last successful rows/summary and sample/sampled_at.
+		}
+	}
+	s.processesReconcileAndClamp(rec)
+	newSig := observableProcessesSignature(st)
+	changed := !bytes.Equal(oldSig, newSig)
+	if changed {
+		st.bumpRevision()
+		if emitEvent {
+			s.publishProcessesUpdate(rec.ID)
+		}
+	}
+	return changed
+}
+
+// processesReconcileAndClamp reconciles cursor/selection and clamps every
+// pane showing rec to the current filtered row count.
+func (s *contextService) processesReconcileAndClamp(rec *serviceViewRec) {
+	if rec == nil || rec.Processes == nil || s.vm == nil {
+		return
+	}
+	rows := processesFilteredSorted(rec.Processes)
+	rec.Processes.reconcileCursor(rows)
+	N := len(rows)
+	if N < 0 {
+		N = 0
+	}
+	_, viewports, _ := s.vm.buildLayout(s.core)
+	for _, p := range s.vm.allAreaPanes() {
+		if p == nil || p.View != rec.ID {
+			continue
+		}
+		paneRows := 1
+		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
+			paneRows = vp.Rows
+		}
+		maxScroll := N - paneRows
+		if maxScroll < 0 {
+			maxScroll = 0
+		}
+		if p.ScrollY > maxScroll {
+			p.ScrollY = maxScroll
+		}
+		if p.ScrollY < 0 {
+			p.ScrollY = 0
+		}
+	}
+}
+
+// publishProcessesUpdate sends the additive coalesced processes-update event
+// to authorized subscribers only; unauthorized subscribers never receive it.
+func (s *contextService) publishProcessesUpdate(viewID string) {
+	rec := s.vm.byID[viewID]
+	if rec == nil || rec.Kind != viewKindProcesses || rec.Processes == nil {
+		return
+	}
+	if len(s.subscribers) == 0 {
+		return
+	}
+	var payloadJSON []byte
+	for _, sub := range s.subscribers {
+		if sub == nil || sub.owner == nil || !sub.owner.processesGranted {
+			continue
+		}
+		if payloadJSON == nil {
+			p, _, _, _, _, _ := s.buildProcessesSurface(rec, true, s.procAccessMode)
+			payloadJSON = jsonValueBytes(p)
+		}
+		subJSON := jsonValueBytes(sub.id)
+		idJSON := jsonValueBytes(viewID)
+		st := rec.Processes
+		rev := st.Revision
+		sampled := st.SampledAt
+		b := make([]byte, 0, len(payloadJSON)+len(subJSON)+len(idJSON)+128)
+		b = append(b, `{"v":1,"type":"event","event":"processes-update","subscriber":`...)
+		b = append(b, subJSON...)
+		b = append(b, `,"seq":`...)
+		b = strconv.AppendInt(b, int64(s.seq), 10)
+		b = append(b, `,"view_id":`...)
+		b = append(b, idJSON...)
+		b = append(b, `,"revision":`...)
+		b = strconv.AppendInt(b, int64(rev), 10)
+		b = append(b, `,"sampled_at":`...)
+		b = strconv.AppendInt(b, sampled, 10)
+		b = append(b, `,"processes":`...)
+		b = append(b, payloadJSON...)
+		b = append(b, '}', '\n')
+		sub.enqueue(b)
+	}
+}
+
+/* ------------------------------------------------------------------------- */
+/* Surface payload building */
+
+func processesRowCells(r processesRow) (string, []viewCell) {
+	cpuText := "0"
+	if r.CPUPctReady {
+		cpuText = fmt.Sprintf("%.2f", r.CPUPct)
+	}
+	trich := processesRowTrich(r)
+	parts := []string{
+		strconv.Itoa(r.PID),
+		strconv.Itoa(r.PPID),
+		r.Comm,
+		r.State,
+		cpuText,
+		strconv.FormatInt(r.RSSBytes, 10),
+		fmt.Sprintf("%.2f", r.MemPct),
+		strconv.Itoa(r.Threads),
+		trich.Profile,
+		trich.Context,
+		trich.Kind,
+		processesTrichRef(r),
+	}
+	text := strings.Join(parts, " ")
+	cells := make([]viewCell, 0, len(parts))
+	x := 0
+	for _, part := range parts {
+		cols := utf8.RuneCountInString(part)
+		cells = append(cells, viewCell{Text: part, X: x, Cols: cols, forceX: true})
+		x += cols + 1
+	}
+	return text, cells
+}
+
+// buildProcessesSurface builds the processes payload + generic surface row
+// window for a representative pane. paneRows/scrollY come from the selected
+// pane viewport. When granted is false a redacted placeholder is returned and
+// all display rows are empty.
+func (s *contextService) buildProcessesSurface(rec *serviceViewRec, granted bool, accessMode string) (*processesPayload, []viewRowItem, viewCursorState, viewSelectionState, int, int) {
+	paneRows := 23
+	scrollY := 0
+	var displayPane *paneState
+	if s.vm != nil {
+		if p := s.vm.activePaneState(); p != nil && p.View == rec.ID {
+			displayPane = p
+		}
+		if displayPane == nil {
+			for _, p := range s.vm.allPanes() {
+				if p != nil && p.View == rec.ID {
+					displayPane = p
+					break
+				}
+			}
+		}
+		if displayPane == nil {
+			displayPane = s.vm.paneShowingView(rec.ID)
+		}
+	}
+	if displayPane != nil {
+		scrollY = displayPane.ScrollY
+		if s.core != nil {
+			_, viewports, _ := s.vm.buildLayout(s.core)
+			if vp := viewports[displayPane.ID]; vp != nil && vp.Rows > 0 {
+				paneRows = vp.Rows
+			}
+		}
+	} else if s.core != nil {
+		paneRows = s.core.Rows - 1
+		if paneRows < 1 {
+			paneRows = 1
+		}
+	}
+	if paneRows < 1 {
+		paneRows = 1
+	}
+	return s.buildProcessesSurfaceWithPane(rec, granted, accessMode, displayPane, paneRows, scrollY)
+}
+
+func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, granted bool, accessMode string, displayPane *paneState, paneRows, scrollY int) (*processesPayload, []viewRowItem, viewCursorState, viewSelectionState, int, int) {
+	if paneRows < 1 {
+		paneRows = 1
+	}
+	if !granted {
+		reason := "capability_denied"
+		if accessMode == "off" {
+			reason = "processes_disabled"
+		}
+		return redactedProcessesPayload(reason), nil,
+			viewCursorState{Kind: "none"}, viewSelectionState{Kind: "none"}, 0, 0
+	}
+	st := rec.Processes
+	if st == nil {
+		st = newProcessesState(s.procIntervalMs())
+	}
+	rows := processesFilteredSorted(st)
+	N := len(rows)
+	// Reconcile local cursor view without mutating state.
+	cursorIdx := 0
+	selectedID := ""
+	if N > 0 {
+		if st.SelectedID != "" {
+			found := false
+			for i := range rows {
+				if rows[i].ID == st.SelectedID {
+					cursorIdx = i
+					found = true
+					break
+				}
+			}
+			if !found {
+				cursorIdx = st.Cursor
+			}
+		} else {
+			cursorIdx = st.Cursor
+		}
+		if cursorIdx < 0 {
+			cursorIdx = 0
+		}
+		if cursorIdx >= N {
+			cursorIdx = N - 1
+		}
+		selectedID = rows[cursorIdx].ID
+	}
+	maxScroll := N - paneRows
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	effScroll := scrollY
+	if effScroll < 0 {
+		effScroll = 0
+	}
+	if effScroll > maxScroll {
+		effScroll = maxScroll
+	}
+	rowStart := 0
+	if N > 0 {
+		rowStart = effScroll
+		if rowStart >= N {
+			rowStart = N - 1
+		}
+	}
+	avail := 0
+	if N > rowStart {
+		avail = N - rowStart
+	}
+	viewLimit := paneRows + 2*processesOverscan
+	if viewLimit < 0 {
+		viewLimit = 0
+	}
+	ideal := avail
+	if ideal > viewLimit {
+		ideal = viewLimit
+	}
+	rowCapCut := false
+	W := ideal
+	if W > processesMaxWindowRows {
+		W = processesMaxWindowRows
+		rowCapCut = true
+	}
+	budget := processesMaxWindowBytes
+	usedBytes := 0
+	byteCut := false
+	included := make([]processesRow, 0, W)
+	for i := 0; i < W; i++ {
+		row := rows[rowStart+i]
+		wireLen := len(jsonValueBytes(row))
+		if len(included) > 0 && usedBytes+wireLen > budget {
+			byteCut = true
+			break
+		}
+		usedBytes += wireLen
+		included = append(included, row)
+	}
+	truncated := rowCapCut || byteCut
+	// Summary state normalization (keeps default pending summary sane).
+	sum := st.Summary
+	sum.Sample = st.Sample
+	sum.SampledAt = st.SampledAt
+	sum.IntervalMs = s.procIntervalMs()
+	sum.UserHZ = processesUserHZ
+	sum.PageSizeBytes = os.Getpagesize()
+	switch st.State {
+	case "ok":
+		sum.State = "ok"
+		sum.Stale = false
+		sum.Error = ""
+	case "stale":
+		sum.State = "stale"
+		sum.Stale = true
+		sum.Error = st.ErrorCode
+	case "error":
+		sum.State = "error"
+		sum.Stale = false
+		sum.Error = st.ErrorCode
+	default:
+		sum.State = "pending"
+		sum.Stale = false
+		sum.Error = ""
+	}
+	key := st.SortKey
+	if !validProcessesSortKey(key) {
+		key = "cpu_pct"
+	}
+	dir := st.SortDir
+	if dir != "asc" && dir != "desc" {
+		dir = defaultProcessesDirection(key)
+	}
+	filterCopy := st.Filter
+	selPtr := (*processesSelection)(nil)
+	if N > 0 {
+		selPtr = &processesSelection{Row: cursorIdx, RowID: selectedID, PID: rows[cursorIdx].PID}
+	}
+	payload := &processesPayload{
+		Kind:          viewKindProcesses,
+		Available:     true,
+		Summary:       &sum,
+		Columns:       processesColumns(),
+		Rows:          included,
+		RowStart:      rowStart,
+		RowCount:      N,
+		FilteredCount: N,
+		Revision:      st.Revision,
+		Sort:          &processesSort{Key: key, Direction: dir},
+		Filter:        &filterCopy,
+		Cursor:        &processesCursor{Row: cursorIdx, RowID: selectedID},
+		Selection:     selPtr,
+		Window: &processesWindow{
+			StartRow: rowStart, RowCount: len(included),
+			Overscan: processesOverscan, MaxRows: processesMaxWindowRows,
+			MaxBytes: processesMaxWindowBytes, Truncated: truncated,
+		},
+		Detail: buildProcessesDetail(st, rows, selectedID, sum.UptimeSeconds),
+	}
+	displayRows := make([]viewRowItem, 0, len(included))
+	for i, row := range included {
+		text, cells := processesRowCells(row)
+		displayRows = append(displayRows, viewRowItem{
+			Row: rowStart + i, ID: row.ID, Kind: "process", Text: text, Cells: cells,
+		})
+	}
+	cur := viewCursorState{Kind: "none"}
+	sel := viewSelectionState{Kind: "none"}
+	if N > 0 {
+		cur = viewCursorState{Kind: "row", Row: cursorIdx, RowID: selectedID, Col: 0, Line: cursorIdx, Offset: 0, X: 0, Y: cursorIdx}
+		sel = viewSelectionState{Kind: "row", Row: cursorIdx, RowID: selectedID, Items: []string{selectedID}}
+	}
+	return payload, displayRows, cur, sel, rowStart, N
+}
+
+// MarshalJSON keeps existing viewCell output byte-compatible while allowing
+// processes table cells to explicitly include x:0/cols:0.
+func (c viewCell) MarshalJSON() ([]byte, error) {
+	if c.forceX {
+		type cellX struct {
+			Text   string         `json:"text"`
+			Kind   string         `json:"kind,omitempty"`
+			X      int            `json:"x"`
+			Cols   int            `json:"cols"`
+			Action map[string]any `json:"action,omitempty"`
+		}
+		return json.Marshal(cellX{Text: c.Text, Kind: c.Kind, X: c.X, Cols: c.Cols, Action: c.Action})
+	}
+	type alias viewCell
+	return json.Marshal(alias(c))
+}
+
+/* ------------------------------------------------------------------------- */
+/* Options, capability grant, lifecycle, manual scanner helper */
+
+// ProcessesOptions configures the headless processes/top surface.
+type ProcessesOptions struct {
+	Root       string
+	AttribRoot string
+	TickMs     int
+	ManualTick bool
+	Access     string
+}
+
+func DefaultProcessesOptions() ProcessesOptions {
+	return ProcessesOptions{Root: "/proc", TickMs: 1000, Access: "host"}
+}
+
+func NormalizeProcessesOptions(opts ProcessesOptions) ProcessesOptions {
+	def := DefaultProcessesOptions()
+	if opts.Root == "" {
+		opts.Root = def.Root
+	}
+	if opts.TickMs < 1 || opts.TickMs > 60000 {
+		opts.TickMs = def.TickMs
+	}
+	if opts.Access != "host" && opts.Access != "socket" && opts.Access != "off" {
+		opts.Access = def.Access
+	}
+	return opts
+}
+
+func (s *contextService) applyProcessesOptions(opts ProcessesOptions) {
+	opts = NormalizeProcessesOptions(opts)
+	s.procRoot = opts.Root
+	s.procTickMs = opts.TickMs
+	s.procManualTick = opts.ManualTick
+	s.procAccessMode = opts.Access
+	s.procAttribRoot = opts.AttribRoot
+}
+
+func (s *contextService) processesGrantFor(role, transport string, requestedProc, hostTokenOK bool) bool {
+	mode := s.procAccessMode
+	if mode == "" {
+		mode = "host"
+	}
+	if mode == "off" {
+		return false
+	}
+	if roleRank(role) < 2 {
+		return false
+	}
+	switch mode {
+	case "socket":
+		return requestedProc
+	case "host":
+		if transport == "stdio" {
+			return true
+		}
+		return requestedProc && hostTokenOK && s.hostToken != ""
+	}
+	return false
+}
+
+func (s *contextService) processesLifecycleStatus() map[string]any {
+	s.procMu.Lock()
+	samples := s.procSamples
+	skipped := s.procSkipped
+	coalesced := s.procCoalesced
+	lastDur := s.procLastDurMs
+	s.procMu.Unlock()
+	rec := s.processesSingleton()
+	running := rec != nil && rec.Processes != nil && s.procAccessMode != "off" &&
+		(s.procSampler != nil || s.procManualTick)
+	return map[string]any{
+		"running":           running,
+		"interval_ms":       s.procIntervalMs(),
+		"mode":              s.procAccessMode,
+		"manual_tick":       s.procManualTick,
+		"samples":           samples,
+		"skipped_backoff":   skipped,
+		"samples_coalesced": coalesced,
+		"last_duration_ms":  lastDur,
+	}
+}
+
+func (s *contextService) manualProcessesScan(sampleTimeMs int64) procScanOutcome {
+	if s.procScanner == nil {
+		s.procScanner = newProcScanner(s.procRootPath(), s.procAttribRootPath(), s.procIntervalMs())
+	}
+	start := time.Now()
+	out := s.procScanner.scan(sampleTimeMs, s.stopCh)
+	dur := time.Since(start).Milliseconds()
+	if dur < 0 {
+		dur = 0
+	}
+	s.procRecordScanStat(dur, false)
+	return out
+}
+
+/* ------------------------------------------------------------------------- */
+/* top / processes service ops */
+
+func (s *contextService) handleTop(req *JsonVal, id any, audit *auditMeta) {
+	openIn := "current"
+	if v := jsonGet(req, "open_in"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "current" && v.Str != "split") {
+			s.respondError(id, "invalid_request", "open_in must be current or split", audit,
+				map[string]any{"op": "top", "no_mutation": true})
+			return
+		}
+		openIn = v.Str
+	}
+	orientation := "vertical"
+	if v := jsonGet(req, "orientation"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "vertical" && v.Str != "horizontal") {
+			s.respondError(id, "invalid_request", "orientation must be vertical or horizontal", audit,
+				map[string]any{"op": "top", "no_mutation": true})
+			return
+		}
+		orientation = v.Str
+	}
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	if s.vm == nil {
+		s.respondError(id, "event_failed", "top needs a view manager", audit, nil)
+		return
+	}
+	active := s.vm.activePaneState()
+	if active == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
+	}
+	rec := s.processesSingleton()
+	created := rec == nil
+	if created {
+		rec = s.vm.newView(viewKindProcesses, "top", "top")
+		rec.Processes = newProcessesState(s.procIntervalMs())
+		rec.contentRev = 1
+	}
+	var paneID string
+	if openIn == "split" {
+		np, ok := s.vm.splitPane(active.ID, orientation, rec.ID, s.core)
+		if !ok || np == nil {
+			if created {
+				s.removeProcessesRecord(rec)
+			}
+			s.respondError(id, "event_failed", "cannot split pane", audit, nil)
+			return
+		}
+		paneID = np.ID
+	} else {
+		if active.View == rec.ID {
+			s.vm.activateView(s.core, active, rec.ID, true)
+			paneID = active.ID
+		} else {
+			np := s.vm.appendViewAsTab(s.core, rec.ID, true)
+			if np == nil {
+				if created {
+					s.removeProcessesRecord(rec)
+				}
+				s.respondError(id, "event_failed", "cannot open processes tab", audit, nil)
+				return
+			}
+			paneID = np.ID
+		}
+	}
+	if created || s.procScanner == nil {
+		if s.procManualTick {
+			out := s.manualProcessesScan(0)
+			s.applyProcessesOutcome(rec, out, 0, false)
+		} else {
+			s.startProcessesLiveSampler()
+		}
+	}
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	payload, _, _, _, _, _ := s.buildProcessesSurface(rec, true, s.procAccessMode)
+	fields := map[string]any{
+		"ok":        true,
+		"action":    "top",
+		"created":   created,
+		"view_id":   rec.ID,
+		"focus":     s.vm.focus,
+		"pane":      paneID,
+		"processes": payload,
+		"view":      s.snapView(&snap),
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) resolveProcessesTarget(req *JsonVal) (*serviceViewRec, string, string) {
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return nil, "invalid_request", "view must be a string"
+		}
+		rec := s.vm.byID[v.Str]
+		if rec == nil {
+			return nil, "view_not_found", "unknown view"
+		}
+		return rec, "", ""
+	}
+	if s.vm != nil && s.vm.focus != "" {
+		if rec := s.vm.byID[s.vm.focus]; rec != nil && rec.Kind == viewKindProcesses {
+			return rec, "", ""
+		}
+	}
+	if rec := s.processesSingleton(); rec != nil {
+		return rec, "", ""
+	}
+	return nil, "processes_required", "no processes view is available"
+}
+
+func looksLikeProcessRowID(s string) bool {
+	colon := strings.IndexByte(s, ':')
+	if colon <= 0 || colon >= len(s)-1 {
+		return false
+	}
+	return isAllDecimalDigits(s[:colon]) && isAllDecimalDigits(s[colon+1:])
+}
+
+func validateProcessesFilterValue(v string) bool {
+	if len(v) > processesMaxFilterBytes {
+		return false
+	}
+	if !utf8.ValidString(v) {
+		return false
+	}
+	for _, r := range v {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := ""
+	if v := jsonGet(req, "action"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "processes action must be a string", audit,
+				map[string]any{"op": "processes", "no_mutation": true})
+			return
+		}
+		action = v.Str
+	}
+	if action == "" {
+		s.respondError(id, "invalid_request", "processes needs an action", audit,
+			map[string]any{"op": "processes", "no_mutation": true})
+		return
+	}
+	if isProcessActionName(action) {
+		if s.cur == nil || !s.cur.processesGranted || !s.cur.procActionsGranted {
+			s.respondProcessActionDenied(id, audit, action)
+			return
+		}
+		if isDeferredProcessAction(action) {
+			s.respondProcessActionUnsupported(id, audit, action)
+			return
+		}
+	}
+	rec, code, msg := s.resolveProcessesTarget(req)
+	if rec != nil && rec.Kind != viewKindProcesses {
+		respondProcessesRequired(s, id, audit, rec)
+		return
+	}
+	if rec == nil {
+		if code == "processes_required" {
+			respondProcessesRequired(s, id, audit, nil)
+			return
+		}
+		s.respondError(id, code, msg, audit,
+			map[string]any{"op": "processes", "no_mutation": true})
+		return
+	}
+	if rec.Processes == nil {
+		rec.Processes = newProcessesState(s.procIntervalMs())
+	}
+	st := rec.Processes
+	errorNoMutation := func(code, message string, extra map[string]any) {
+		if extra == nil {
+			extra = map[string]any{}
+		}
+		extra["op"] = "processes"
+		extra["no_mutation"] = true
+		extra["action"] = action
+		s.respondError(id, code, message, audit, extra)
+	}
+	finishMut := func(fields map[string]any) {
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields["ok"] = true
+		fields["view"] = s.snapView(&snap)
+		s.respond(id, fields, audit)
+		s.publish(snap)
+	}
+	finishNoSeq := func(fields map[string]any) {
+		snap := s.makeSnapshot(audit)
+		fields["ok"] = true
+		fields["view"] = s.snapView(&snap)
+		s.respond(id, fields, audit)
+	}
+	switch action {
+	case "sort":
+		keyVal := jsonGet(req, "key")
+		if keyVal == nil || keyVal.Kind != JSONString {
+			errorNoMutation("invalid_request", "sort needs a string key", nil)
+			return
+		}
+		key := keyVal.Str
+		if !validProcessesSortKey(key) {
+			errorNoMutation("invalid_request", "unknown sort key", nil)
+			return
+		}
+		dir := ""
+		if v := jsonGet(req, "direction"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "asc" && v.Str != "desc") {
+				errorNoMutation("invalid_request", "direction must be asc or desc", nil)
+				return
+			}
+			dir = v.Str
+		}
+		toggle := false
+		if v := jsonGet(req, "toggle"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONBool {
+				errorNoMutation("invalid_request", "toggle must be a boolean", nil)
+				return
+			}
+			toggle = v.Boolean
+		}
+		nextDir := dir
+		if toggle {
+			if key == st.SortKey {
+				if st.SortDir == "asc" {
+					nextDir = "desc"
+				} else {
+					nextDir = "asc"
+				}
+			} else {
+				nextDir = defaultProcessesDirection(key)
+			}
+		} else if nextDir == "" {
+			nextDir = defaultProcessesDirection(key)
+		}
+		curKey := st.SortKey
+		curDir := st.SortDir
+		if !validProcessesSortKey(curKey) {
+			curKey = "cpu_pct"
+		}
+		if curDir != "asc" && curDir != "desc" {
+			curDir = defaultProcessesDirection(curKey)
+		}
+		if key == curKey && nextDir == curDir {
+			finishNoSeq(map[string]any{
+				"action": "sort", "changed": false, "no_mutation": true,
+				"sort":    processesSort{Key: curKey, Direction: curDir},
+				"view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		st.SortKey = key
+		st.SortDir = nextDir
+		st.bumpRevision()
+		s.processesReconcileAndClamp(rec)
+		finishMut(map[string]any{
+			"action": "sort", "changed": true, "sort": processesSort{Key: key, Direction: nextDir},
+			"view_id": rec.ID, "revision": st.Revision,
+		})
+	case "filter":
+		val := jsonGet(req, "value")
+		if val == nil || val.Kind != JSONString {
+			errorNoMutation("invalid_request", "filter needs a string value", nil)
+			return
+		}
+		if !validateProcessesFilterValue(val.Str) {
+			errorNoMutation("invalid_request", "invalid filter value", nil)
+			return
+		}
+		if val.Str == st.Filter {
+			finishNoSeq(map[string]any{
+				"action": "filter", "changed": false, "no_mutation": true,
+				"filter": st.Filter, "view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		st.Filter = val.Str
+		st.bumpRevision()
+		s.processesReconcileAndClamp(rec)
+		finishMut(map[string]any{
+			"action": "filter", "changed": true, "filter": st.Filter,
+			"view_id": rec.ID, "revision": st.Revision,
+		})
+	case "clear-filter":
+		if st.Filter == "" {
+			finishNoSeq(map[string]any{
+				"action": "clear-filter", "changed": false, "no_mutation": true,
+				"filter": "", "view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		st.Filter = ""
+		st.bumpRevision()
+		s.processesReconcileAndClamp(rec)
+		finishMut(map[string]any{
+			"action": "clear-filter", "changed": true, "filter": "",
+			"view_id": rec.ID, "revision": st.Revision,
+		})
+	case "move", "select":
+		rows := processesFilteredSorted(st)
+		N := len(rows)
+		var to *string
+		if action == "move" {
+			if v := jsonGet(req, "to"); v != nil && v.Kind != JSONNull {
+				if v.Kind != JSONString || (v.Str != "top" && v.Str != "bottom") {
+					errorNoMutation("invalid_request", "to must be top or bottom", nil)
+					return
+				}
+				str := v.Str
+				to = &str
+			}
+		}
+		var rowID *string
+		if v := jsonGet(req, "row_id"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				errorNoMutation("invalid_request", "row_id must be a string", nil)
+				return
+			}
+			if v.Str != "" {
+				str := v.Str
+				rowID = &str
+			}
+		}
+		var idx *int
+		for _, k := range []string{"index", "row"} {
+			if v := jsonGet(req, k); v != nil && v.Kind != JSONNull {
+				n, ok := jsonIntStrict(v)
+				if !ok || n < 0 {
+					errorNoMutation("invalid_request", k+" must be a non-negative integer", nil)
+					return
+				}
+				idx = &n
+			}
+		}
+		var delta *int
+		if action == "move" {
+			if v := jsonGet(req, "delta"); v != nil && v.Kind != JSONNull {
+				n, ok := jsonIntStrict(v)
+				if !ok {
+					errorNoMutation("invalid_request", "delta must be an integer", nil)
+					return
+				}
+				delta = &n
+			}
+		}
+		if rowID == nil && to == nil && idx == nil && delta == nil {
+			// The protocol envelope id occupies the top-level "id" field; accept
+			// it as the row_id alias only when it looks like a stable <pid>:<starttime>
+			// id (keeps ordinary request ids from shadowing moves/selects).
+			if v := jsonGet(req, "id"); v != nil && v.Kind == JSONString && looksLikeProcessRowID(v.Str) {
+				str := v.Str
+				rowID = &str
+			}
+		}
+		if rowID == nil && to == nil && idx == nil && delta == nil {
+			errorNoMutation("invalid_request", "move/select needs a row target", nil)
+			return
+		}
+		if rowID != nil {
+			found := -1
+			for i := range rows {
+				if rows[i].ID == *rowID {
+					found = i
+					break
+				}
+			}
+			if found < 0 {
+				errorNoMutation("row_not_found", "row not found", map[string]any{"row_id": *rowID})
+				return
+			}
+			idx = &found
+		}
+		target := st.Cursor
+		if N == 0 {
+			target = 0
+		}
+		switch {
+		case idx != nil:
+			target = *idx
+		case to != nil:
+			if *to == "top" {
+				target = 0
+			} else if N > 0 {
+				target = N - 1
+			} else {
+				target = 0
+			}
+		case delta != nil:
+			target = st.Cursor + *delta
+		}
+		if N == 0 {
+			target = 0
+		} else {
+			if target < 0 {
+				target = 0
+			}
+			if target >= N {
+				target = N - 1
+			}
+		}
+		oldCursor := st.Cursor
+		oldID := st.SelectedID
+		st.Cursor = target
+		if N > 0 {
+			st.SelectedID = rows[target].ID
+		} else {
+			st.SelectedID = ""
+		}
+		changed := oldCursor != st.Cursor || oldID != st.SelectedID
+		fields := map[string]any{
+			"action": action, "changed": changed, "row": st.Cursor,
+			"row_id": st.SelectedID, "view_id": rec.ID,
+		}
+		if N > 0 {
+			fields["selection"] = processesSelection{Row: st.Cursor, RowID: st.SelectedID, PID: rows[st.Cursor].PID}
+		} else {
+			fields["selection"] = nil
+		}
+		finishMut(fields)
+	case "scroll":
+		var yVal *int
+		if v := jsonGet(req, "y"); v != nil && v.Kind != JSONNull {
+			n, ok := jsonIntStrict(v)
+			if !ok || n < 0 {
+				errorNoMutation("invalid_request", "y must be a non-negative integer", nil)
+				return
+			}
+			yVal = &n
+		}
+		var dyVal, deltaVal *int
+		if v := jsonGet(req, "dy"); v != nil && v.Kind != JSONNull {
+			n, ok := jsonIntStrict(v)
+			if !ok {
+				errorNoMutation("invalid_request", "dy must be an integer", nil)
+				return
+			}
+			dyVal = &n
+		}
+		if v := jsonGet(req, "delta"); v != nil && v.Kind != JSONNull {
+			n, ok := jsonIntStrict(v)
+			if !ok {
+				errorNoMutation("invalid_request", "delta must be an integer", nil)
+				return
+			}
+			deltaVal = &n
+		}
+		if yVal == nil && dyVal == nil && deltaVal == nil {
+			errorNoMutation("invalid_request", "scroll needs y or dy/delta", nil)
+			return
+		}
+		p := s.vm.activePaneState()
+		if p == nil || p.View != rec.ID {
+			p = s.vm.paneShowingView(rec.ID)
+		}
+		if p == nil {
+			errorNoMutation("event_failed", "processes view is not in a pane", nil)
+			return
+		}
+		_, viewports, _ := s.vm.buildLayout(s.core)
+		paneRows := 1
+		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
+			paneRows = vp.Rows
+		}
+		N := len(processesFilteredSorted(st))
+		maxScroll := N - paneRows
+		if maxScroll < 0 {
+			maxScroll = 0
+		}
+		y := p.ScrollY
+		if yVal != nil {
+			y = *yVal
+		}
+		if dyVal != nil {
+			y += *dyVal
+		}
+		if deltaVal != nil {
+			y += *deltaVal
+		}
+		if y < 0 {
+			y = 0
+		}
+		if y > maxScroll {
+			y = maxScroll
+		}
+		p.ScrollY = y
+		finishMut(map[string]any{
+			"action": "scroll", "scroll": viewScroll{X: p.ScrollX, Y: y},
+			"pane": p.ID, "view_id": rec.ID,
+		})
+	case "refresh":
+		if s.procManualTick {
+			out := s.manualProcessesScan(st.VirtualMs)
+			changed := s.applyProcessesOutcome(rec, out, st.VirtualMs, true)
+			finishNoSeq(map[string]any{
+				"action": "refresh", "changed": changed,
+				"revision": st.Revision, "sample": st.Sample,
+				"sampled_at": st.SampledAt, "view_id": rec.ID,
+			})
+			return
+		}
+		if s.procSampler != nil {
+			select {
+			case s.procSampler.refreshCh <- struct{}{}:
+			default:
+			}
+		}
+		finishNoSeq(map[string]any{
+			"action": "refresh", "changed": false, "scheduled": s.procSampler != nil,
+			"revision": st.Revision, "sample": st.Sample,
+			"sampled_at": st.SampledAt, "view_id": rec.ID,
+		})
+	case "tick":
+		if !s.procManualTick {
+			errorNoMutation("invalid_request", "tick is only valid with --proc-manual-tick", nil)
+			return
+		}
+		st.VirtualMs += int64(s.procIntervalMs())
+		out := s.manualProcessesScan(st.VirtualMs)
+		changed := s.applyProcessesOutcome(rec, out, st.VirtualMs, true)
+		finishNoSeq(map[string]any{
+			"action": "tick", "changed": changed,
+			"revision": st.Revision, "sample": st.Sample,
+			"sampled_at": st.SampledAt, "view_id": rec.ID,
+		})
+	case "close":
+		closedID := rec.ID
+		fallback, createdFallback := s.closeProcessesViewAndRepair(rec)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "action": "close", "closed_view_id": closedID,
+			"focus": s.vm.focus, "fallback_view": fallback,
+			"fallback_created": createdFallback, "changed": true,
+			"view": s.snapView(&snap),
+		}
+		if p := s.vm.activePaneState(); p != nil {
+			fields["pane"] = p.ID
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
+	case processActionFocus, processActionOpenLog:
+		s.handleApprovedProcessAction(req, id, audit, rec, action,
+			finishMut, finishNoSeq, errorNoMutation)
+	default:
+		errorNoMutation("invalid_request", "unknown processes action", nil)
+	}
+}
+
+/* ------------------------------------------------------------------------- */
+/* Ephemeral processes view destruction */
+
+func (s *contextService) removeProcessesRecord(rec *serviceViewRec) {
+	if rec == nil || s.vm == nil {
+		return
+	}
+	id := rec.ID
+	kept := s.vm.views[:0]
+	for _, r := range s.vm.views {
+		if r == nil || r.ID == id {
+			continue
+		}
+		kept = append(kept, r)
+	}
+	s.vm.views = kept
+	delete(s.vm.byID, id)
+	s.vm.ringRemove(id)
+	for _, t := range s.vm.tabs {
+		if t == nil {
+			continue
+		}
+		if t.Focus == id {
+			t.Focus = ""
+		}
+		for _, p := range walkPanes(t.Root) {
+			if p == nil {
+				continue
+			}
+			prunePaneHistoryID(p, id)
+		}
+	}
+	for _, p := range walkPanes(s.vm.root) {
+		if p != nil {
+			prunePaneHistoryID(p, id)
+		}
+	}
+	if s.vm.focus == id {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" && s.vm.byID[p.View] != nil {
+			s.vm.focus = p.View
+		} else {
+			s.vm.focus = ""
+		}
+	}
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
+		s.vm.syncActiveTab()
+	}
+	if s.processesSingleton() == nil {
+		s.stopProcessesSampler()
+		s.procScanner = nil
+	}
+}
+
+func prunePaneHistoryID(p *paneState, id string) {
+	if p == nil || id == "" || len(p.History) == 0 {
+		return
+	}
+	newHist := make([]string, 0, len(p.History))
+	for _, h := range p.History {
+		if h == id {
+			continue
+		}
+		newHist = append(newHist, h)
+	}
+	if len(newHist) == len(p.History) {
+		return
+	}
+	oldCur := ""
+	if p.HistoryIndex >= 0 && p.HistoryIndex < len(p.History) {
+		oldCur = p.History[p.HistoryIndex]
+	}
+	p.History = newHist
+	if len(newHist) == 0 {
+		p.HistoryIndex = 0
+		return
+	}
+	pos := -1
+	if oldCur != "" {
+		for i, h := range newHist {
+			if h == oldCur {
+				pos = i
+				break
+			}
+		}
+	}
+	if pos < 0 {
+		pos = p.HistoryIndex
+		if pos >= len(newHist) {
+			pos = len(newHist) - 1
+		}
+		if pos < 0 {
+			pos = 0
+		}
+	}
+	p.HistoryIndex = pos
+}
+
+// cleanupUnreferencedProcessesViews destroys ephemeral processes view records
+// whose last pane occurrence disappeared (tab/pane close/max/bury/replace).
+func (s *contextService) cleanupUnreferencedProcessesViews() {
+	if s.vm == nil {
+		return
+	}
+	referenced := map[string]bool{}
+	for _, p := range s.vm.allAreaPanes() {
+		if p != nil && p.View != "" {
+			referenced[p.View] = true
+		}
+	}
+	var remove []*serviceViewRec
+	for _, rec := range s.vm.views {
+		if rec != nil && rec.Kind == viewKindProcesses && !referenced[rec.ID] {
+			remove = append(remove, rec)
+		}
+	}
+	for _, rec := range remove {
+		s.removeProcessesRecord(rec)
+	}
+}
+
+func (s *contextService) closeProcessesViewAndRepair(rec *serviceViewRec) (string, bool) {
+	if s.vm == nil || rec == nil {
+		return "", false
+	}
+	id := rec.ID
+	s.vm.ensureRing()
+	s.vm.views = func() []*serviceViewRec {
+		kept := s.vm.views[:0]
+		for _, r := range s.vm.views {
+			if r == nil || r.ID == id {
+				continue
+			}
+			kept = append(kept, r)
+		}
+		return kept
+	}()
+	delete(s.vm.byID, id)
+	s.vm.ringRemove(id)
+
+	var emptyPanes []*paneState
+	repairPane := func(p *paneState) {
+		if p == nil {
+			return
+		}
+		prunePaneHistoryID(p, id)
+		if p.View == id || (p.View != "" && s.vm.byID[p.View] == nil) {
+			p.View = ""
+			emptyPanes = append(emptyPanes, p)
+		}
+	}
+	s.vm.syncActiveTab()
+	if len(s.vm.tabs) > 0 {
+		for _, t := range s.vm.tabs {
+			if t == nil {
+				continue
+			}
+			if t.Focus == id {
+				t.Focus = ""
+			}
+			for _, p := range walkPanes(t.Root) {
+				repairPane(p)
+			}
+		}
+	} else {
+		for _, p := range walkPanes(s.vm.root) {
+			repairPane(p)
+		}
+	}
+	// Drop area tabs whose every view was closed when other tabs remain.
+	s.vm.syncActiveTab()
+	if len(s.vm.tabs) > 1 {
+		oldActiveIdx := s.vm.activeTab
+		oldActiveTab := s.vm.tabs[oldActiveIdx]
+		kept := make([]*areaTab, 0, len(s.vm.tabs))
+		keptPanes := map[*paneState]bool{}
+		for _, t := range s.vm.tabs {
+			if t == nil {
+				continue
+			}
+			hasView := false
+			for _, p := range walkPanes(t.Root) {
+				if p != nil && p.View != "" {
+					hasView = true
+					break
+				}
+			}
+			if hasView {
+				kept = append(kept, t)
+				for _, p := range walkPanes(t.Root) {
+					if p != nil {
+						keptPanes[p] = true
+					}
+				}
+			}
+		}
+		if len(kept) == 0 && oldActiveTab != nil {
+			kept = []*areaTab{oldActiveTab}
+			for _, p := range walkPanes(oldActiveTab.Root) {
+				if p != nil {
+					keptPanes[p] = true
+				}
+			}
+		}
+		if len(kept) > 0 {
+			filtered := emptyPanes[:0]
+			for _, p := range emptyPanes {
+				if keptPanes[p] {
+					filtered = append(filtered, p)
+				}
+			}
+			emptyPanes = filtered
+			newActive := 0
+			for i, t := range kept {
+				if t == oldActiveTab {
+					newActive = i
+					break
+				}
+			}
+			if newActive < 0 || newActive >= len(kept) {
+				newActive = 0
+			}
+			s.vm.tabs = kept
+			s.vm.activeTab = newActive
+			s.vm.root = kept[newActive].Root
+			s.vm.activePane = kept[newActive].ActivePane
+			s.vm.focus = kept[newActive].Focus
+		}
+	}
+	fallback := ""
+	createdFallback := false
+	if len(emptyPanes) > 0 {
+		for _, vid := range s.vm.ringSnapshot() {
+			if vid != "" && s.vm.byID[vid] != nil {
+				fallback = vid
+				break
+			}
+		}
+		if fallback == "" {
+			for _, r := range s.vm.views {
+				if r != nil && s.vm.byID[r.ID] != nil {
+					fallback = r.ID
+					break
+				}
+			}
+		}
+		if fallback == "" {
+			name := "*scratch*"
+			for n := 2; findBuffer(s.core, name) >= 0; n++ {
+				name = fmt.Sprintf("*scratch*-%d", n)
+			}
+			b := createBuffer(s.core, name, "")
+			if b != nil {
+				r := s.vm.newView(viewKindEditable, "document", b.Name)
+				r.BufferID = b.ID
+				s.vm.byBufferID[b.ID] = r
+				fallback = r.ID
+				createdFallback = true
+				s.core.Current = len(s.core.Buffers) - 1
+			}
+		}
+		for _, p := range emptyPanes {
+			p.View = fallback
+			if len(p.History) == 0 {
+				p.History = []string{fallback}
+				p.HistoryIndex = 0
+			} else if p.HistoryIndex < 0 {
+				p.HistoryIndex = 0
+			}
+		}
+	}
+	for _, t := range s.vm.tabs {
+		if t == nil {
+			continue
+		}
+		panes := walkPanes(t.Root)
+		if len(panes) == 0 {
+			continue
+		}
+		hasActive := false
+		for _, p := range panes {
+			if p.ID == t.ActivePane {
+				hasActive = true
+				break
+			}
+		}
+		if !hasActive {
+			t.ActivePane = panes[0].ID
+		}
+		if t.Focus == "" {
+			if p := firstPaneByID(t.Root, t.ActivePane); p != nil && p.View != "" {
+				t.Focus = p.View
+			} else {
+				for _, p := range panes {
+					if p.View != "" {
+						t.Focus = p.View
+						break
+					}
+				}
+			}
+		}
+	}
+	s.vm.syncActiveTab()
+	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
+		s.vm.loadActiveTab()
+	}
+	if p := s.vm.activePaneState(); p != nil && p.View != "" && s.vm.byID[p.View] != nil {
+		s.vm.focus = p.View
+	} else if s.vm.focus == id || s.vm.byID[s.vm.focus] == nil {
+		s.vm.focus = ""
+	}
+	if s.vm.focus != "" {
+		s.vm.ringMoveFront(s.vm.focus)
+		if r := s.vm.byID[s.vm.focus]; r != nil && r.Kind == viewKindEditable {
+			for i, b := range s.core.Buffers {
+				if b.ID == r.BufferID {
+					s.core.Current = i
+					break
+				}
+			}
+		}
+	}
+	if s.processesSingleton() == nil {
+		s.stopProcessesSampler()
+		s.procScanner = nil
+	}
+	return fallback, createdFallback
+}

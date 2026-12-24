@@ -1,0 +1,10 @@
+{
+  "date": "2026-12-23",
+  "legacy_commit": "f781a9c65f78574a0e2ac753d591cc2d3420c38f",
+  "command": "node oracle/run.mjs --legacy --repeat 2 --timeout 6000",
+  "results": [
+    { "name": "open-edit-save", "status": "pass" },
+    { "name": "open-file-prompt", "status": "pass" },
+    { "name": "search-forward", "status": "pass" }
+  ]
+}

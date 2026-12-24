@@ -1,0 +1,4179 @@
+{
+  "schema": "trich-init-config-startup/v2",
+  "meta": {
+    "timestamp": "2026-12-23T09:10:16.576Z",
+    "hostname": "abe4e448a232",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "node": "v24.24.0",
+    "loadavgStart": [
+      1.92,
+      2.09,
+      2.17
+    ],
+    "loadavgEnd": [
+      2.57,
+      2.22,
+      2.21
+    ],
+    "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+    "gitStatus": "clean",
+    "launcherVariant": "go-launcher-085",
+    "launcherPath": "bin/trich",
+    "command": "node bench/init-config-startup.mjs --runs 5 --warmup 1 --components-runs 5 --launcher-label go-launcher-085",
+    "fixture_note": "owner-shape legacy .mjs has actual owner counts (22 go/9 bind/10 keyed place, no options/commands/roots/loops/imports; synthetic temp paths); equivalent declarative init.json yields identical effective config; large 10x adds 240 go/260 bind/110 place/20 commands/40 options/8 roots",
+    "environment_note": "headless Weston; isolated temp runtime/work/profile dirs; prebuilt host/service binaries; no personal profile or init files read"
+  },
+  "fixtures": {
+    "owner-legacy": {
+      "variant": "owner-legacy",
+      "kind": "init.mjs",
+      "basename": "owner-legacy.mjs",
+      "bytes": 3571,
+      "sha256": "d2941c3c2b42458fe3e6d736a84e225336dea482dfff76190ce0915a3bf07410",
+      "counts": {
+        "go": 22,
+        "bind": 9,
+        "place": 10,
+        "keyed_place": 10,
+        "options": 0,
+        "commands": 0,
+        "roots": 0
+      }
+    },
+    "owner-declarative": {
+      "variant": "owner-declarative",
+      "kind": "init.json",
+      "basename": "owner-declarative.json",
+      "bytes": 5342,
+      "sha256": "c4115bd2d188a5b7b56327a12f908607737263b03fa891e7ef9ef1823f0627e1",
+      "counts": {
+        "go": 22,
+        "bind": 9,
+        "place": 10,
+        "keyed_place": 10,
+        "options": 0,
+        "commands": 0,
+        "roots": 0
+      }
+    },
+    "large-declarative": {
+      "variant": "large-declarative",
+      "kind": "init.json",
+      "basename": "large-declarative.json",
+      "bytes": 77058,
+      "sha256": "40f18967b1b100b3b629be1119f8d249dacbe11bd5003cb8e386379c1a948a97",
+      "counts": {
+        "go": 240,
+        "bind": 260,
+        "place": 110,
+        "keyed_place": 109,
+        "options": 40,
+        "commands": 20,
+        "roots": 8,
+        "fixture_dirs": 80,
+        "fixture_files": 80
+      }
+    }
+  },
+  "parity": {
+    "effective_equal": true,
+    "fields_equal": {
+      "options": true,
+      "commands": true,
+      "bindings": true,
+      "places": true,
+      "roots": true,
+      "warnings": true
+    },
+    "converter_ok": 1,
+    "converter_equal": 1,
+    "converted_warnings": [],
+    "legacy_counts": {
+      "options": 0,
+      "commands": 32,
+      "bindings": 41,
+      "places": 10,
+      "roots": 22,
+      "warnings": []
+    },
+    "declarative_counts": {
+      "options": 0,
+      "commands": 32,
+      "bindings": 41,
+      "places": 10,
+      "roots": 22,
+      "warnings": []
+    }
+  },
+  "variants": {
+    "absent": {
+      "status": "ok",
+      "meta": {
+        "launcherVariant": "go-launcher-085",
+        "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+        "gitStatus": "clean"
+      },
+      "config": {
+        "runs": 5,
+        "warmup": 1,
+        "nice": 10,
+        "useDisplay": 0,
+        "launcher": {
+          "variant": "go-launcher-085",
+          "path": "bin/trich"
+        },
+        "profileInit": {
+          "variant": "absent",
+          "kind": null,
+          "basename": null,
+          "bytes": 0,
+          "sha256": null
+        }
+      },
+      "sections": {
+        "launcher_cold": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 79.8,
+              "median": 82.1,
+              "max": 83.1,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 76.1,
+              "median": 78.4,
+              "max": 78.9,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 30,
+              "median": 30,
+              "max": 40,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 16105472,
+              "median": 16429056,
+              "max": 16625664,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 10.3,
+            "median": 11.4,
+            "max": 11.9,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.5,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.5,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.4,
+                "median": 0.4,
+                "max": 0.6,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 2.8,
+                "median": 2.9,
+                "max": 3,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.2,
+                "median": 3.3,
+                "max": 3.6,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.5,
+                "median": 0.6,
+                "max": 0.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.9,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.9,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 2.5,
+                "median": 2.5,
+                "max": 2.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.4,
+                "median": 6.4,
+                "max": 6.7,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.6,
+                "median": 6.7,
+                "max": 6.9,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.7,
+                "median": 0.7,
+                "max": 0.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.4,
+                "median": 7.4,
+                "max": 7.7,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 35.3,
+                "median": 35.8,
+                "max": 36,
+                "n": 5
+              },
+              "ms": {
+                "min": 42.7,
+                "median": 43.2,
+                "max": 43.5,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.4,
+                "max": 0.5,
+                "n": 5
+              },
+              "ms": {
+                "min": 43,
+                "median": 43.7,
+                "max": 43.9,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 43.1,
+                "median": 43.7,
+                "max": 44,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "cold",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "absent",
+              "kind": null,
+              "basename": null,
+              "bytes": 0,
+              "sha256": null
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.92,
+              2.09,
+              2.17
+            ],
+            "loadavgAfter": [
+              1.92,
+              2.09,
+              2.17
+            ]
+          }
+        },
+        "launcher_warm": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 13.5,
+              "median": 14,
+              "max": 14.5,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 12.6,
+              "median": 13,
+              "max": 13.6,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 0,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 6107136,
+              "median": 6238208,
+              "max": 6496256,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 3,
+            "median": 3.1,
+            "max": 3.3,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 0.9,
+                "median": 0.9,
+                "max": 1.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 1,
+                "median": 1.1,
+                "max": 1.5,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.2,
+                "median": 1.3,
+                "max": 1.8,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.2,
+                "median": 1.3,
+                "max": 1.8,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.5,
+                "median": 1.6,
+                "max": 2,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.5,
+                "median": 1.6,
+                "max": 2,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.6,
+                "median": 1.6,
+                "max": 2,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.9,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 2,
+                "median": 2.1,
+                "max": 2.4,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.1,
+                "median": 2.2,
+                "max": 2.5,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.1,
+                "median": 2.2,
+                "max": 2.6,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "warm",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "absent",
+              "kind": null,
+              "basename": null,
+              "bytes": 0,
+              "sha256": null
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.92,
+              2.09,
+              2.17
+            ],
+            "loadavgAfter": [
+              1.92,
+              2.09,
+              2.17
+            ]
+          }
+        },
+        "launcher_restore": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 86.3,
+              "median": 89.3,
+              "max": 158.7,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 82.4,
+              "median": 85.4,
+              "max": 155.1,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 40,
+              "median": 50,
+              "max": 60,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 23646208,
+              "median": 24137728,
+              "max": 26202112,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 16.1,
+            "median": 16.9,
+            "max": 17.1,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.4,
+                "median": 0.4,
+                "max": 0.5,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 2.8,
+                "median": 3,
+                "max": 4.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.2,
+                "median": 3.5,
+                "max": 4.6,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.5,
+                "median": 0.6,
+                "max": 0.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.7,
+                "median": 4.1,
+                "max": 5.3,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 4.1,
+                "max": 5.3,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 4.2,
+                "max": 5.4,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 2.5,
+                "median": 2.6,
+                "max": 3.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.3,
+                "median": 7,
+                "max": 8,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.6,
+                "median": 7.2,
+                "max": 8.3,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.7,
+                "median": 0.8,
+                "max": 0.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.3,
+                "median": 8,
+                "max": 8.9,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 35.6,
+                "median": 35.6,
+                "max": 35.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 42.9,
+                "median": 43.6,
+                "max": 44.8,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 43.2,
+                "median": 43.9,
+                "max": 45.1,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 43.3,
+                "median": 44,
+                "max": 45.1,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "restore",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "absent",
+              "kind": null,
+              "basename": null,
+              "bytes": 0,
+              "sha256": null
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.92,
+              2.09,
+              2.17
+            ],
+            "loadavgAfter": [
+              1.92,
+              2.09,
+              2.17
+            ]
+          }
+        },
+        "direct_host": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 8.4,
+              "median": 20.9,
+              "max": 25.8,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 7.4,
+              "median": 17.9,
+              "max": 23.1,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 10,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 839680,
+              "median": 6553600,
+              "max": 7028736,
+              "n": 5
+            }
+          }
+        }
+      }
+    },
+    "owner-legacy": {
+      "status": "ok",
+      "meta": {
+        "launcherVariant": "go-launcher-085",
+        "profileInitVariant": "owner-legacy",
+        "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+        "gitStatus": "clean"
+      },
+      "config": {
+        "runs": 5,
+        "warmup": 1,
+        "nice": 10,
+        "useDisplay": 0,
+        "launcher": {
+          "variant": "go-launcher-085",
+          "path": "bin/trich"
+        },
+        "profileInit": {
+          "variant": "owner-legacy",
+          "kind": "init.mjs",
+          "basename": "owner-legacy.mjs",
+          "bytes": 3571,
+          "sha256": "d2941c3c2b42458fe3e6d736a84e225336dea482dfff76190ce0915a3bf07410"
+        }
+      },
+      "sections": {
+        "launcher_cold": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 38.8,
+              "median": 81.9,
+              "max": 83.8,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 37.5,
+              "median": 78,
+              "max": 79.6,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 30,
+              "max": 50,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 16367616,
+              "median": 16560128,
+              "max": 16887808,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 4.8,
+            "median": 11.2,
+            "max": 12.4,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.5,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.5,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.2,
+                "median": 0.4,
+                "max": 0.6,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 1.2,
+                "median": 2.8,
+                "max": 2.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.4,
+                "median": 3.2,
+                "max": 3.5,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.6,
+                "max": 0.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.6,
+                "median": 3.8,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.6,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.6,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 1.1,
+                "median": 2.5,
+                "max": 2.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.7,
+                "median": 6.4,
+                "max": 6.6,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.8,
+                "median": 6.7,
+                "max": 6.9,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.8,
+                "max": 0.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.2,
+                "median": 7.5,
+                "max": 7.7,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 17.5,
+                "median": 35.5,
+                "max": 35.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.7,
+                "median": 43,
+                "max": 43.2,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 43.3,
+                "max": 43.5,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 43.3,
+                "max": 43.6,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [
+              "legacy_init_mjs",
+              "legacy_init_mjs_deprecated"
+            ],
+            "counts": {
+              "legacy_init_mjs_deprecated": 5,
+              "legacy_init_mjs": 5
+            }
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "cold",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-legacy",
+              "kind": "init.mjs",
+              "basename": "owner-legacy.mjs",
+              "bytes": 3571,
+              "sha256": "d2941c3c2b42458fe3e6d736a84e225336dea482dfff76190ce0915a3bf07410"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.85,
+              2.07,
+              2.16
+            ],
+            "loadavgAfter": [
+              1.85,
+              2.07,
+              2.16
+            ]
+          }
+        },
+        "launcher_warm": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 29.7,
+              "median": 32,
+              "max": 44.1,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 27.8,
+              "median": 29.5,
+              "max": 40.6,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 10,
+              "max": 20,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 6107136,
+              "median": 6365184,
+              "max": 6627328,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 6.7,
+            "median": 7.1,
+            "max": 10.1,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.3,
+                "median": 0.4,
+                "max": 0.5,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 1.9,
+                "median": 2,
+                "max": 2.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.2,
+                "median": 2.5,
+                "max": 3.3,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.4,
+                "median": 0.4,
+                "max": 0.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.6,
+                "median": 2.8,
+                "max": 3.8,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.6,
+                "median": 2.8,
+                "max": 3.8,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0.4,
+                "median": 0.6,
+                "max": 1,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.3,
+                "median": 3.3,
+                "max": 4.7,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.3,
+                "median": 3.3,
+                "max": 4.8,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.3,
+                "median": 3.4,
+                "max": 4.9,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.6,
+                "median": 0.7,
+                "max": 1.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.9,
+                "median": 4.4,
+                "max": 5.7,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.4,
+                "max": 0.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.3,
+                "median": 4.9,
+                "max": 6.3,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.5,
+                "median": 5.2,
+                "max": 6.6,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.5,
+                "median": 5.3,
+                "max": 6.6,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [
+              "legacy_init_mjs",
+              "legacy_init_mjs_deprecated"
+            ],
+            "counts": {
+              "legacy_init_mjs_deprecated": 5,
+              "legacy_init_mjs": 5
+            }
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "warm",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-legacy",
+              "kind": "init.mjs",
+              "basename": "owner-legacy.mjs",
+              "bytes": 3571,
+              "sha256": "d2941c3c2b42458fe3e6d736a84e225336dea482dfff76190ce0915a3bf07410"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.85,
+              2.07,
+              2.16
+            ],
+            "loadavgAfter": [
+              1.85,
+              2.07,
+              2.16
+            ]
+          }
+        },
+        "launcher_restore": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 87,
+              "median": 87.8,
+              "max": 88.6,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 83.5,
+              "median": 84,
+              "max": 84.1,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 30,
+              "median": 40,
+              "max": 60,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 16560128,
+              "median": 23801856,
+              "max": 25067520,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 16.5,
+            "median": 16.7,
+            "max": 17.7,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.4,
+                "median": 0.4,
+                "max": 0.6,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 2.8,
+                "median": 2.9,
+                "max": 2.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.2,
+                "median": 3.3,
+                "max": 3.5,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.5,
+                "median": 0.6,
+                "max": 0.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 3.9,
+                "max": 4,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 3.9,
+                "max": 4.1,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 2.5,
+                "median": 2.5,
+                "max": 2.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.4,
+                "median": 6.5,
+                "max": 6.6,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 6.6,
+                "median": 6.8,
+                "max": 6.8,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 0.8,
+                "median": 0.8,
+                "max": 0.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.4,
+                "median": 7.6,
+                "max": 7.7,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 35.5,
+                "median": 35.8,
+                "max": 35.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 43,
+                "median": 43.3,
+                "max": 43.5,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.3,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 43.4,
+                "median": 43.6,
+                "max": 43.9,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 43.4,
+                "median": 43.7,
+                "max": 43.9,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [
+              "legacy_init_mjs",
+              "legacy_init_mjs_deprecated"
+            ],
+            "counts": {
+              "legacy_init_mjs_deprecated": 5,
+              "legacy_init_mjs": 5
+            }
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 214,
+              "median": 214,
+              "max": 214,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "restore",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-legacy",
+              "kind": "init.mjs",
+              "basename": "owner-legacy.mjs",
+              "bytes": 3571,
+              "sha256": "d2941c3c2b42458fe3e6d736a84e225336dea482dfff76190ce0915a3bf07410"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.85,
+              2.07,
+              2.16
+            ],
+            "loadavgAfter": [
+              1.85,
+              2.07,
+              2.16
+            ]
+          }
+        },
+        "direct_host": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 11,
+              "median": 11.7,
+              "max": 21,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 9.6,
+              "median": 10,
+              "max": 19,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 0,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 942080,
+              "median": 1011712,
+              "max": 6754304,
+              "n": 5
+            }
+          }
+        }
+      }
+    },
+    "owner-declarative": {
+      "status": "ok",
+      "meta": {
+        "launcherVariant": "go-launcher-085",
+        "profileInitVariant": "owner-declarative",
+        "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+        "gitStatus": "clean"
+      },
+      "config": {
+        "runs": 5,
+        "warmup": 1,
+        "nice": 10,
+        "useDisplay": 0,
+        "launcher": {
+          "variant": "go-launcher-085",
+          "path": "bin/trich"
+        },
+        "profileInit": {
+          "variant": "owner-declarative",
+          "kind": "init.json",
+          "basename": "owner-declarative.json",
+          "bytes": 5342,
+          "sha256": "c4115bd2d188a5b7b56327a12f908607737263b03fa891e7ef9ef1823f0627e1"
+        }
+      },
+      "sections": {
+        "launcher_cold": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 50.9,
+              "median": 89.2,
+              "max": 99.4,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 49.4,
+              "median": 85.5,
+              "max": 96,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 20,
+              "median": 50,
+              "max": 60,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 18526208,
+              "median": 18853888,
+              "max": 18984960,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 4.8,
+            "median": 9.2,
+            "max": 12.7,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.2,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.3,
+                "median": 0.4,
+                "max": 0.5,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 1.8,
+                "median": 3,
+                "max": 3.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 2.1,
+                "median": 3.3,
+                "max": 3.8,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 1.7,
+                "median": 3,
+                "max": 3.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 6.4,
+                "max": 6.8,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 6.4,
+                "max": 6.8,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 3.8,
+                "median": 6.4,
+                "max": 6.8,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 1.5,
+                "median": 2.6,
+                "max": 2.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 5.3,
+                "median": 9,
+                "max": 9.6,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 5.4,
+                "median": 9.2,
+                "max": 9.9,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 4.8,
+                "median": 10.3,
+                "max": 10.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 10.3,
+                "median": 19.5,
+                "max": 20.3,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 17.1,
+                "median": 34.9,
+                "max": 36.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 27.4,
+                "median": 54.4,
+                "max": 56.4,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 27.5,
+                "median": 54.7,
+                "max": 56.9,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 27.5,
+                "median": 54.7,
+                "max": 56.9,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 14832,
+              "median": 14832,
+              "max": 14832,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "cold",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-declarative",
+              "kind": "init.json",
+              "basename": "owner-declarative.json",
+              "bytes": 5342,
+              "sha256": "c4115bd2d188a5b7b56327a12f908607737263b03fa891e7ef9ef1823f0627e1"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.78,
+              2.05,
+              2.15
+            ],
+            "loadavgAfter": [
+              1.78,
+              2.05,
+              2.15
+            ]
+          }
+        },
+        "launcher_warm": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 15.5,
+              "median": 15.9,
+              "max": 20.1,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 14.8,
+              "median": 15,
+              "max": 19,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 0,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 7741440,
+              "median": 8003584,
+              "max": 8069120,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 3.1,
+            "median": 3.2,
+            "max": 4.9,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 0.8,
+                "median": 0.8,
+                "max": 1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.9,
+                "median": 0.9,
+                "max": 1.1,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.8,
+                "median": 0.9,
+                "max": 1,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.8,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.8,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.8,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.8,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.8,
+                "median": 1.9,
+                "max": 2.2,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 2.7,
+                "median": 2.8,
+                "max": 3.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.6,
+                "median": 4.6,
+                "max": 5.6,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.7,
+                "median": 4.8,
+                "max": 5.7,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.8,
+                "median": 4.9,
+                "max": 5.9,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.8,
+                "median": 4.9,
+                "max": 5.9,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 14832,
+              "median": 14832,
+              "max": 14832,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "warm",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-declarative",
+              "kind": "init.json",
+              "basename": "owner-declarative.json",
+              "bytes": 5342,
+              "sha256": "c4115bd2d188a5b7b56327a12f908607737263b03fa891e7ef9ef1823f0627e1"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.78,
+              2.05,
+              2.15
+            ],
+            "loadavgAfter": [
+              1.78,
+              2.05,
+              2.15
+            ]
+          }
+        },
+        "launcher_restore": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 33.5,
+              "median": 34.9,
+              "max": 42.7,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 32.2,
+              "median": 33.3,
+              "max": 40.8,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 10,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 18198528,
+              "median": 19378176,
+              "max": 26243072,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 4,
+            "median": 4.3,
+            "max": 5.7,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 0.6,
+                "median": 0.7,
+                "max": 1.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.7,
+                "median": 0.8,
+                "max": 1.5,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 0.6,
+                "median": 0.8,
+                "max": 1.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.3,
+                "median": 1.6,
+                "max": 3,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.4,
+                "median": 1.6,
+                "max": 3,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 1.4,
+                "median": 1.6,
+                "max": 3,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0.6,
+                "median": 0.7,
+                "max": 1.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 2,
+                "median": 2.2,
+                "max": 4.2,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 2,
+                "median": 2.3,
+                "max": 4.3,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 2.1,
+                "median": 2.6,
+                "max": 4.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 4.2,
+                "median": 5,
+                "max": 9.1,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 16.6,
+                "median": 16.8,
+                "max": 17.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 21.6,
+                "max": 26.4,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 21.7,
+                "max": 26.6,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 21.7,
+                "max": 26.6,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 14832,
+              "median": 14832,
+              "max": 14832,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "restore",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "owner-declarative",
+              "kind": "init.json",
+              "basename": "owner-declarative.json",
+              "bytes": 5342,
+              "sha256": "c4115bd2d188a5b7b56327a12f908607737263b03fa891e7ef9ef1823f0627e1"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              1.78,
+              2.05,
+              2.15
+            ],
+            "loadavgAfter": [
+              1.78,
+              2.05,
+              2.15
+            ]
+          }
+        },
+        "direct_host": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 7.3,
+              "median": 9.9,
+              "max": 16.3,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 6.4,
+              "median": 8.7,
+              "max": 14.4,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 0,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 860160,
+              "median": 6610944,
+              "max": 6811648,
+              "n": 5
+            }
+          }
+        }
+      }
+    },
+    "large-declarative": {
+      "status": "ok",
+      "meta": {
+        "launcherVariant": "go-launcher-085",
+        "profileInitVariant": "large-declarative",
+        "gitHead": "85928272c82a88c379eb1c71df2efd50060308cf",
+        "gitStatus": "clean"
+      },
+      "config": {
+        "runs": 5,
+        "warmup": 1,
+        "nice": 10,
+        "useDisplay": 0,
+        "launcher": {
+          "variant": "go-launcher-085",
+          "path": "bin/trich"
+        },
+        "profileInit": {
+          "variant": "large-declarative",
+          "kind": "init.json",
+          "basename": "large-declarative.json",
+          "bytes": 77058,
+          "sha256": "40f18967b1b100b3b629be1119f8d249dacbe11bd5003cb8e386379c1a948a97"
+        }
+      },
+      "sections": {
+        "launcher_cold": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 66.1,
+              "median": 78.2,
+              "max": 720,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 64.4,
+              "median": 76.6,
+              "max": 717,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 50,
+              "median": 60,
+              "max": 110,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 22147072,
+              "median": 22822912,
+              "max": 37588992,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 5.2,
+            "median": 6.3,
+            "max": 108.2,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 0.7,
+                "median": 1,
+                "max": 20.5,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.9,
+                "median": 1.2,
+                "max": 20.7,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 7.1,
+                "median": 9.6,
+                "max": 180.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 8,
+                "median": 10.8,
+                "max": 200.8,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 8,
+                "median": 10.9,
+                "max": 200.8,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 8,
+                "median": 10.9,
+                "max": 200.8,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0.6,
+                "median": 0.9,
+                "max": 1.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 8.7,
+                "median": 11.8,
+                "max": 202.1,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 8.7,
+                "median": 11.9,
+                "max": 202.2,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 26.6,
+                "median": 34.7,
+                "max": 229.6,
+                "n": 5
+              },
+              "ms": {
+                "min": 35.3,
+                "median": 46.6,
+                "max": 376.1,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 17,
+                "median": 17.3,
+                "max": 164.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 52.6,
+                "median": 63.6,
+                "max": 540.9,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 1.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 52.8,
+                "median": 63.8,
+                "max": 541.1,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 52.8,
+                "median": 63.8,
+                "max": 541.1,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 168027,
+              "median": 168027,
+              "max": 168027,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "cold",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "large-declarative",
+              "kind": "init.json",
+              "basename": "large-declarative.json",
+              "bytes": 77058,
+              "sha256": "40f18967b1b100b3b629be1119f8d249dacbe11bd5003cb8e386379c1a948a97"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              2.36,
+              2.17,
+              2.19
+            ],
+            "loadavgAfter": [
+              2.36,
+              2.17,
+              2.19
+            ]
+          }
+        },
+        "launcher_warm": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 42,
+              "median": 48.9,
+              "max": 54.1,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 40.3,
+              "median": 47.2,
+              "max": 52.2,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 30,
+              "median": 40,
+              "max": 50,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 11030528,
+              "median": 11431936,
+              "max": 19918848,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 4.6,
+            "median": 5.6,
+            "max": 5.9,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.1,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 0.7,
+                "median": 0.8,
+                "max": 1.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.8,
+                "median": 0.9,
+                "max": 1.2,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 6.3,
+                "median": 7.3,
+                "max": 7.8,
+                "n": 5
+              },
+              "ms": {
+                "min": 7,
+                "median": 8.2,
+                "max": 9,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.1,
+                "median": 8.2,
+                "max": 9,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.1,
+                "median": 8.2,
+                "max": 9,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.1,
+                "median": 8.2,
+                "max": 9,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 7.1,
+                "median": 8.3,
+                "max": 9,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 22.1,
+                "median": 26.4,
+                "max": 29.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 29.2,
+                "median": 34.6,
+                "max": 38.7,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 0.2,
+                "median": 0.2,
+                "max": 0.3,
+                "n": 5
+              },
+              "ms": {
+                "min": 29.4,
+                "median": 34.8,
+                "max": 39,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 29.5,
+                "median": 34.9,
+                "max": 39.2,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 29.5,
+                "median": 35,
+                "max": 39.2,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 168027,
+              "median": 168027,
+              "max": 168027,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "warm",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "large-declarative",
+              "kind": "init.json",
+              "basename": "large-declarative.json",
+              "bytes": 77058,
+              "sha256": "40f18967b1b100b3b629be1119f8d249dacbe11bd5003cb8e386379c1a948a97"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              2.36,
+              2.17,
+              2.19
+            ],
+            "loadavgAfter": [
+              2.36,
+              2.17,
+              2.19
+            ]
+          }
+        },
+        "launcher_restore": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 113.3,
+              "median": 119.6,
+              "max": 159.5,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 111.4,
+              "median": 117.4,
+              "max": 157.4,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 90,
+              "median": 100,
+              "max": 150,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 22671360,
+              "median": 23298048,
+              "max": 31506432,
+              "n": 5
+            }
+          },
+          "hostReady": {
+            "min": 5.7,
+            "median": 10.1,
+            "max": 17.1,
+            "n": 5
+          },
+          "stageSummary": {
+            "cli_ready": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.1,
+                "median": 0.3,
+                "max": 0.7,
+                "n": 5
+              }
+            },
+            "wayland_check": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.1,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 0.2,
+                "median": 0.4,
+                "max": 0.8,
+                "n": 5
+              }
+            },
+            "build_host": {
+              "delta": {
+                "min": 1.8,
+                "median": 2.5,
+                "max": 4.1,
+                "n": 5
+              },
+              "ms": {
+                "min": 2,
+                "median": 2.9,
+                "max": 5,
+                "n": 5
+              }
+            },
+            "profile_state": {
+              "delta": {
+                "min": 17,
+                "median": 23.4,
+                "max": 24.9,
+                "n": 5
+              },
+              "ms": {
+                "min": 19,
+                "median": 26.3,
+                "max": 28.1,
+                "n": 5
+              }
+            },
+            "mounts_config": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 19,
+                "median": 26.3,
+                "max": 28.1,
+                "n": 5
+              }
+            },
+            "service_probe": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 19,
+                "median": 26.3,
+                "max": 28.1,
+                "n": 5
+              }
+            },
+            "service_preflight": {
+              "delta": {
+                "min": 1.3,
+                "median": 1.5,
+                "max": 1.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.6,
+                "median": 28,
+                "max": 29.4,
+                "n": 5
+              }
+            },
+            "runtime_prepare": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.2,
+                "n": 5
+              },
+              "ms": {
+                "min": 20.8,
+                "median": 28.2,
+                "max": 29.5,
+                "n": 5
+              }
+            },
+            "profile_config": {
+              "delta": {
+                "min": 36.6,
+                "median": 43.9,
+                "max": 66.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 66.1,
+                "median": 72.1,
+                "max": 95.2,
+                "n": 5
+              }
+            },
+            "service_ready": {
+              "delta": {
+                "min": 16.8,
+                "median": 17.1,
+                "max": 33.7,
+                "n": 5
+              },
+              "ms": {
+                "min": 83.2,
+                "median": 89,
+                "max": 128.4,
+                "n": 5
+              }
+            },
+            "profile_config_write": {
+              "delta": {
+                "min": 0.1,
+                "median": 0.2,
+                "max": 0.4,
+                "n": 5
+              },
+              "ms": {
+                "min": 83.4,
+                "median": 89.1,
+                "max": 128.6,
+                "n": 5
+              }
+            },
+            "host_spawn": {
+              "delta": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "ms": {
+                "min": 83.4,
+                "median": 89.1,
+                "max": 128.6,
+                "n": 5
+              }
+            }
+          },
+          "warnings": {
+            "codes": [],
+            "counts": {}
+          },
+          "profileConfigSummary": {
+            "present_runs": 0,
+            "bytes": null,
+            "sha256": [],
+            "warnings": [],
+            "init_file_basename": []
+          },
+          "profileStoreSummary": {
+            "changed_runs": 0,
+            "zero_write_runs": 5,
+            "bytes": {
+              "min": 168027,
+              "median": 168027,
+              "max": 168027,
+              "n": 5
+            }
+          },
+          "config": {
+            "scenario": "restore",
+            "runs": 5,
+            "warmup": 1,
+            "timeoutMs": 30000,
+            "nice": 10,
+            "sampleMs": 50,
+            "width": 420,
+            "height": 200,
+            "launcher": {
+              "variant": "go-launcher-085",
+              "path": "bin/trich"
+            },
+            "profileInit": {
+              "variant": "large-declarative",
+              "kind": "init.json",
+              "basename": "large-declarative.json",
+              "bytes": 77058,
+              "sha256": "40f18967b1b100b3b629be1119f8d249dacbe11bd5003cb8e386379c1a948a97"
+            },
+            "display": {
+              "mode": "headless-weston",
+              "socket": "wayland-bench"
+            },
+            "keptTemp": null
+          },
+          "hostLoad": {
+            "loadavgBefore": [
+              2.36,
+              2.17,
+              2.19
+            ],
+            "loadavgAfter": [
+              2.36,
+              2.17,
+              2.19
+            ]
+          }
+        },
+        "direct_host": {
+          "status": "ok",
+          "summary": {
+            "runs": 5,
+            "ok": 5,
+            "failed": 0,
+            "wallMs": {
+              "min": 5.2,
+              "median": 5.4,
+              "max": 5.6,
+              "n": 5
+            },
+            "markerMs": {
+              "min": 4.4,
+              "median": 4.6,
+              "max": 4.9,
+              "n": 5
+            },
+            "cpuMs": {
+              "min": 0,
+              "median": 0,
+              "max": 0,
+              "n": 5
+            },
+            "peakRssBytes": {
+              "min": 1060864,
+              "median": 1302528,
+              "max": 1425408,
+              "n": 5
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "runs": 5,
+    "env_note": "isolated temp HOME/XDG/profile/runtime dirs; launcher --help measured over fresh wrapper+binary spawns; persistence measured with bench.mjs startup launcher-cold --runs 2 --warmup 0 on fresh profiles (run 1 first launch, run 2 steady state)",
+    "launcher_startup": {
+      "launcher_help_ms": {
+        "min": 10.39,
+        "median": 10.86,
+        "max": 11.29,
+        "n": 5
+      },
+      "launcher_binary_version_ms": {
+        "min": 4.49,
+        "median": 4.64,
+        "max": 4.82,
+        "n": 5
+      },
+      "launcher_binary_present": 1
+    },
+    "persistence": {
+      "absent": {
+        "samples": 5,
+        "cli_ready_first_ms": {
+          "min": 0.06,
+          "median": 0.11,
+          "max": 0.31,
+          "n": 5
+        },
+        "cli_ready_second_ms": {
+          "min": 0.07,
+          "median": 0.29,
+          "max": 0.46,
+          "n": 5
+        },
+        "profile_state_first_ms": {
+          "min": 0.17,
+          "median": 0.24,
+          "max": 0.44,
+          "n": 5
+        },
+        "profile_state_second_ms": {
+          "min": 0.2,
+          "median": 0.52,
+          "max": 0.84,
+          "n": 5
+        },
+        "profile_state_delta_ms": {
+          "min": -0.45,
+          "median": -0.33,
+          "max": 0.12,
+          "n": 5
+        },
+        "profile_config_first_ms": {
+          "min": 0.21,
+          "median": 0.38,
+          "max": 0.47,
+          "n": 5
+        },
+        "profile_config_second_ms": {
+          "min": 0.28,
+          "median": 0.76,
+          "max": 0.86,
+          "n": 5
+        },
+        "profile_config_delta_ms": {
+          "min": -0.55,
+          "median": -0.38,
+          "max": 0.16,
+          "n": 5
+        },
+        "profile_config_write_first_ms": {
+          "min": 0.07,
+          "median": 0.12,
+          "max": 0.26,
+          "n": 5
+        },
+        "profile_config_write_second_ms": {
+          "min": 0.07,
+          "median": 0.31,
+          "max": 0.46,
+          "n": 5
+        },
+        "profile_store_changed_first": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "profile_store_changed_second": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "zero_write_second_all": true,
+        "profile_store_bytes_first": {
+          "min": 214,
+          "median": 214,
+          "max": 214,
+          "n": 5
+        },
+        "profile_store_bytes_second": {
+          "min": 214,
+          "median": 214,
+          "max": 214,
+          "n": 5
+        },
+        "profile_config_bytes_first": {
+          "min": 2224,
+          "median": 2224,
+          "max": 2224,
+          "n": 5
+        },
+        "profile_config_bytes_second": {
+          "min": 2224,
+          "median": 2224,
+          "max": 2224,
+          "n": 5
+        },
+        "profile_config_present_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_present_second": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_counts": {
+          "options": 10,
+          "option_meta": 13,
+          "commands": 0,
+          "bindings": 0,
+          "places": 0,
+          "roots": 0
+        },
+        "profile_config_schema": "trich-init/v1",
+        "profile_config_profile": "Main",
+        "profile_config_init_file_basename": "init.mjs",
+        "profile_config_warnings": [
+          "init_missing"
+        ],
+        "warning_codes_first": [],
+        "warning_codes_second": [],
+        "host_ready_first_ms": {
+          "min": 2.61,
+          "median": 4.21,
+          "max": 14.24,
+          "n": 5
+        },
+        "host_ready_second_ms": {
+          "min": 2.43,
+          "median": 6.86,
+          "max": 11.69,
+          "n": 5
+        },
+        "second_config_same_as_first": true
+      },
+      "owner-legacy": {
+        "samples": 5,
+        "cli_ready_first_ms": {
+          "min": 0.07,
+          "median": 0.1,
+          "max": 0.34,
+          "n": 5
+        },
+        "cli_ready_second_ms": {
+          "min": 0.06,
+          "median": 0.17,
+          "max": 0.31,
+          "n": 5
+        },
+        "profile_state_first_ms": {
+          "min": 0.14,
+          "median": 0.25,
+          "max": 0.68,
+          "n": 5
+        },
+        "profile_state_second_ms": {
+          "min": 0.13,
+          "median": 0.33,
+          "max": 0.61,
+          "n": 5
+        },
+        "profile_state_delta_ms": {
+          "min": -0.39,
+          "median": 0.01,
+          "max": 0.35,
+          "n": 5
+        },
+        "profile_config_first_ms": {
+          "min": 0.18,
+          "median": 0.3,
+          "max": 0.88,
+          "n": 5
+        },
+        "profile_config_second_ms": {
+          "min": 0.2,
+          "median": 0.55,
+          "max": 0.85,
+          "n": 5
+        },
+        "profile_config_delta_ms": {
+          "min": -0.6,
+          "median": -0.04,
+          "max": 0.32,
+          "n": 5
+        },
+        "profile_config_write_first_ms": {
+          "min": 0.08,
+          "median": 0.09,
+          "max": 0.14,
+          "n": 5
+        },
+        "profile_config_write_second_ms": {
+          "min": 0.08,
+          "median": 0.18,
+          "max": 0.41,
+          "n": 5
+        },
+        "profile_store_changed_first": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "profile_store_changed_second": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "zero_write_second_all": true,
+        "profile_store_bytes_first": {
+          "min": 214,
+          "median": 214,
+          "max": 214,
+          "n": 5
+        },
+        "profile_store_bytes_second": {
+          "min": 214,
+          "median": 214,
+          "max": 214,
+          "n": 5
+        },
+        "profile_config_bytes_first": {
+          "min": 2227,
+          "median": 2227,
+          "max": 2227,
+          "n": 5
+        },
+        "profile_config_bytes_second": {
+          "min": 2227,
+          "median": 2227,
+          "max": 2227,
+          "n": 5
+        },
+        "profile_config_present_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_present_second": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_counts": {
+          "options": 10,
+          "option_meta": 13,
+          "commands": 0,
+          "bindings": 0,
+          "places": 0,
+          "roots": 0
+        },
+        "profile_config_schema": "trich-init/v1",
+        "profile_config_profile": "Main",
+        "profile_config_init_file_basename": "init.mjs",
+        "profile_config_warnings": [
+          "legacy_init_mjs"
+        ],
+        "warning_codes_first": [
+          "legacy_init_mjs",
+          "legacy_init_mjs_deprecated"
+        ],
+        "warning_codes_second": [
+          "legacy_init_mjs",
+          "legacy_init_mjs_deprecated"
+        ],
+        "host_ready_first_ms": {
+          "min": 3.04,
+          "median": 3.44,
+          "max": 5.06,
+          "n": 5
+        },
+        "host_ready_second_ms": {
+          "min": 2.67,
+          "median": 11.33,
+          "max": 15.96,
+          "n": 5
+        },
+        "second_config_same_as_first": true
+      },
+      "owner-declarative": {
+        "samples": 5,
+        "cli_ready_first_ms": {
+          "min": 0.07,
+          "median": 0.07,
+          "max": 0.15,
+          "n": 5
+        },
+        "cli_ready_second_ms": {
+          "min": 0.07,
+          "median": 0.07,
+          "max": 0.16,
+          "n": 5
+        },
+        "profile_state_first_ms": {
+          "min": 0.15,
+          "median": 0.17,
+          "max": 0.4,
+          "n": 5
+        },
+        "profile_state_second_ms": {
+          "min": 0.65,
+          "median": 0.72,
+          "max": 1.03,
+          "n": 5
+        },
+        "profile_state_delta_ms": {
+          "min": -0.63,
+          "median": -0.53,
+          "max": -0.45,
+          "n": 5
+        },
+        "profile_config_first_ms": {
+          "min": 8.09,
+          "median": 9.02,
+          "max": 20.13,
+          "n": 5
+        },
+        "profile_config_second_ms": {
+          "min": 2.31,
+          "median": 2.52,
+          "max": 3,
+          "n": 5
+        },
+        "profile_config_delta_ms": {
+          "min": 5.78,
+          "median": 6.5,
+          "max": 17.24,
+          "n": 5
+        },
+        "profile_config_write_first_ms": {
+          "min": 0.08,
+          "median": 0.08,
+          "max": 0.11,
+          "n": 5
+        },
+        "profile_config_write_second_ms": {
+          "min": 0.08,
+          "median": 0.11,
+          "max": 0.13,
+          "n": 5
+        },
+        "profile_store_changed_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_store_changed_second": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "zero_write_second_all": true,
+        "profile_store_bytes_first": {
+          "min": 14832,
+          "median": 14832,
+          "max": 14832,
+          "n": 5
+        },
+        "profile_store_bytes_second": {
+          "min": 14832,
+          "median": 14832,
+          "max": 14832,
+          "n": 5
+        },
+        "profile_config_bytes_first": {
+          "min": 16743,
+          "median": 16743,
+          "max": 16743,
+          "n": 5
+        },
+        "profile_config_bytes_second": {
+          "min": 16743,
+          "median": 16743,
+          "max": 16743,
+          "n": 5
+        },
+        "profile_config_present_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_present_second": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_counts": {
+          "options": 10,
+          "option_meta": 13,
+          "commands": 32,
+          "bindings": 41,
+          "places": 10,
+          "roots": 22
+        },
+        "profile_config_schema": "trich-init/v1",
+        "profile_config_profile": "Main",
+        "profile_config_init_file_basename": "init.json",
+        "profile_config_warnings": [],
+        "warning_codes_first": [],
+        "warning_codes_second": [],
+        "host_ready_first_ms": {
+          "min": 3.19,
+          "median": 3.35,
+          "max": 4.49,
+          "n": 5
+        },
+        "host_ready_second_ms": {
+          "min": 3.13,
+          "median": 3.18,
+          "max": 7.42,
+          "n": 5
+        },
+        "second_config_same_as_first": true
+      },
+      "large-declarative": {
+        "samples": 5,
+        "cli_ready_first_ms": {
+          "min": 0.07,
+          "median": 0.12,
+          "max": 0.33,
+          "n": 5
+        },
+        "cli_ready_second_ms": {
+          "min": 0.1,
+          "median": 0.4,
+          "max": 0.42,
+          "n": 5
+        },
+        "profile_state_first_ms": {
+          "min": 0.16,
+          "median": 0.19,
+          "max": 0.25,
+          "n": 5
+        },
+        "profile_state_second_ms": {
+          "min": 8.41,
+          "median": 22,
+          "max": 25.07,
+          "n": 5
+        },
+        "profile_state_delta_ms": {
+          "min": -24.9,
+          "median": -21.81,
+          "max": -8.2,
+          "n": 5
+        },
+        "profile_config_first_ms": {
+          "min": 41.63,
+          "median": 47.31,
+          "max": 74.67,
+          "n": 5
+        },
+        "profile_config_second_ms": {
+          "min": 31.31,
+          "median": 53.63,
+          "max": 64.56,
+          "n": 5
+        },
+        "profile_config_delta_ms": {
+          "min": -18.36,
+          "median": 6.95,
+          "max": 21.04,
+          "n": 5
+        },
+        "profile_config_write_first_ms": {
+          "min": 0.23,
+          "median": 0.39,
+          "max": 0.48,
+          "n": 5
+        },
+        "profile_config_write_second_ms": {
+          "min": 0.14,
+          "median": 0.21,
+          "max": 0.24,
+          "n": 5
+        },
+        "profile_store_changed_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_store_changed_second": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "zero_write_second_all": true,
+        "profile_store_bytes_first": {
+          "min": 168027,
+          "median": 168027,
+          "max": 168027,
+          "n": 5
+        },
+        "profile_store_bytes_second": {
+          "min": 168027,
+          "median": 168027,
+          "max": 168027,
+          "n": 5
+        },
+        "profile_config_bytes_first": {
+          "min": 123881,
+          "median": 123881,
+          "max": 123881,
+          "n": 5
+        },
+        "profile_config_bytes_second": {
+          "min": 123881,
+          "median": 123881,
+          "max": 123881,
+          "n": 5
+        },
+        "profile_config_present_first": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_present_second": [
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "profile_config_counts": {
+          "options": 48,
+          "option_meta": 49,
+          "commands": 256,
+          "bindings": 256,
+          "places": 110,
+          "roots": 82
+        },
+        "profile_config_schema": "trich-init/v1",
+        "profile_config_profile": "Main",
+        "profile_config_init_file_basename": "init.json",
+        "profile_config_warnings": [],
+        "warning_codes_first": [],
+        "warning_codes_second": [],
+        "host_ready_first_ms": {
+          "min": 10.92,
+          "median": 18.7,
+          "max": 24.64,
+          "n": 5
+        },
+        "host_ready_second_ms": {
+          "min": 6.71,
+          "median": 7.94,
+          "max": 11.74,
+          "n": 5
+        },
+        "second_config_same_as_first": true
+      }
+    }
+  }
+}

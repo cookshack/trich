@@ -1,0 +1,17 @@
+(scenario "set-selection"
+  (version 0)
+  (description "Atomic set-selection anchor/point drag, copy/cut, C-g clear")
+  (fixture file "sel.txt" "alpha beta\ngamma\n")
+  (events
+    (open "sel.txt")
+    (command "set-selection" 6 4)
+    (command "copy")
+    (command "set-selection" 4 9)
+    (command "set-selection" 11 2)
+    (key "C-w")
+    (command "set-selection" 0 3)
+    (key "C-g")
+    (save "sel.txt")
+  )
+  (expect (file "sel.txt" (equals "algamma\n")))
+)

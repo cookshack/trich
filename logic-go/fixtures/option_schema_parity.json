@@ -1,0 +1,2880 @@
+{
+  "version": "trich-option-schema/v1",
+  "merge_cases": [
+    {
+      "name": "defaults-only",
+      "global": {},
+      "profile": {},
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          }
+        },
+        "layers": {
+          "global": {},
+          "profile": {},
+          "init": {}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "layers-precedence-sensitive-unknown",
+      "global": {
+        "core.fontSize": 18,
+        "core.theme.mode": "light",
+        "ruler.col": 80,
+        "auth.secret": "GLOBAL_SECRET_SENTINEL",
+        "unknown.global": {
+          "a": 1
+        },
+        "code.mounts.extra": [
+          {
+            "path": "~/g",
+            "value": 0
+          }
+        ]
+      },
+      "profile": {
+        "core.fontSize": 21,
+        "minimap.enabled": true,
+        "auth.secret": "PROFILE_SECRET_SENTINEL",
+        "core.vc.github.pr.dirs": {
+          "o/r": "/tmp/p"
+        },
+        "unknown.profile": [
+          1,
+          2
+        ]
+      },
+      "init": {
+        "ruler.col": 95,
+        "shared.key": "init",
+        "core.theme.mode": "dark",
+        "minimap.enabled": false,
+        "auth.token": "INIT_TOKEN_SENTINEL"
+      },
+      "expected": {
+        "options": {
+          "auth.secret": "PROFILE_SECRET_SENTINEL",
+          "auth.token": "INIT_TOKEN_SENTINEL",
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.mounts.extra": [
+            {
+              "path": "~/g",
+              "value": 0
+            }
+          ],
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.fontSize": 21,
+          "core.theme.mode": "dark",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {
+            "o/r": "/tmp/p"
+          },
+          "minimap.enabled": false,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 95,
+          "shared.key": "init",
+          "unknown.global": {
+            "a": 1
+          },
+          "unknown.profile": [
+            1,
+            2
+          ]
+        },
+        "option_meta": {
+          "auth.secret": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": true,
+            "layers": {
+              "global": true,
+              "profile": true
+            }
+          },
+          "auth.token": {
+            "type": "str",
+            "source": "init",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {
+              "init": true
+            }
+          },
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": [
+                {
+                  "path": "~/g",
+                  "value": 0
+                }
+              ]
+            },
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": 18,
+              "profile": 21
+            },
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "light",
+              "init": "dark"
+            },
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "profile",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "profile": {
+                "o/r": "/tmp/p"
+              }
+            },
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "init",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "init": false
+            },
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": 80,
+              "init": 95
+            },
+            "default": 100
+          },
+          "shared.key": {
+            "type": "str",
+            "source": "init",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {
+              "init": true
+            }
+          },
+          "unknown.global": {
+            "type": "struct",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": {
+                "a": 1
+              }
+            }
+          },
+          "unknown.profile": {
+            "type": "array",
+            "source": "profile",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "profile": [
+                1,
+                2
+              ]
+            }
+          }
+        },
+        "layers": {
+          "global": {
+            "auth.secret": "GLOBAL_SECRET_SENTINEL",
+            "code.mounts.extra": [
+              {
+                "path": "~/g",
+                "value": 0
+              }
+            ],
+            "core.fontSize": 18,
+            "core.theme.mode": "light",
+            "ruler.col": 80,
+            "unknown.global": {
+              "a": 1
+            }
+          },
+          "profile": {
+            "auth.secret": "PROFILE_SECRET_SENTINEL",
+            "core.fontSize": 21,
+            "core.vc.github.pr.dirs": {
+              "o/r": "/tmp/p"
+            },
+            "minimap.enabled": true,
+            "unknown.profile": [
+              1,
+              2
+            ]
+          },
+          "init": {
+            "auth.token": "INIT_TOKEN_SENTINEL",
+            "core.theme.mode": "dark",
+            "minimap.enabled": false,
+            "ruler.col": 95,
+            "shared.key": "init"
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "invalid-known-fallback",
+      "global": {
+        "core.fontSize": "bad",
+        "ruler.col": "bad",
+        "minimap.enabled": "yes",
+        "code.mounts.extra": [
+          {
+            "path": "relative"
+          }
+        ],
+        "core.theme.mode": "plaid"
+      },
+      "profile": {
+        "core.fontSize": 20,
+        "minimap.enabled": false,
+        "ruler.col": 90
+      },
+      "init": {
+        "core.fontSize": 22,
+        "core.theme.mode": "not-a-theme",
+        "code.provider.agent": 7
+      },
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.fontSize": 22,
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": false,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 90
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "init",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "init": 22
+            },
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "profile",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "profile": false
+            },
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "profile",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "profile": 90
+            },
+            "default": 100
+          }
+        },
+        "layers": {
+          "global": {},
+          "profile": {
+            "core.fontSize": 20,
+            "minimap.enabled": false,
+            "ruler.col": 90
+          },
+          "init": {
+            "core.fontSize": 22
+          }
+        },
+        "warnings": [
+          "option_value_invalid"
+        ]
+      }
+    },
+    {
+      "name": "bounds-sensitive-large-unknown",
+      "global": {
+        "minimap.text.type": "characters",
+        "api.passwd": "SUPER_SECRET",
+        "large.layer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "unknown.null": null,
+        "code.mounts.extra": [
+          "~/a",
+          {
+            "path": "~/b",
+            "ro": 1,
+            "value": 0
+          }
+        ]
+      },
+      "profile": {
+        "minimap.text.type": "blocks",
+        "api.passwd": "PROFILE_SECRET",
+        "unknown.null": null
+      },
+      "init": {},
+      "expected": {
+        "options": {
+          "api.passwd": "PROFILE_SECRET",
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.mounts.extra": [
+            "~/a",
+            {
+              "path": "~/b",
+              "ro": 1,
+              "value": 0
+            }
+          ],
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "large.layer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100,
+          "unknown.null": null
+        },
+        "option_meta": {
+          "api.passwd": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": true,
+            "layers": {
+              "global": true,
+              "profile": true
+            }
+          },
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": [
+                "~/a",
+                {
+                  "path": "~/b",
+                  "ro": 1,
+                  "value": 0
+                }
+              ]
+            },
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "large.layer": {
+            "type": "str",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": true
+            }
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "characters",
+              "profile": "blocks"
+            },
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          },
+          "unknown.null": {
+            "type": "null",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": null,
+              "profile": null
+            }
+          }
+        },
+        "layers": {
+          "global": {
+            "api.passwd": "SUPER_SECRET",
+            "code.mounts.extra": [
+              "~/a",
+              {
+                "path": "~/b",
+                "ro": 1,
+                "value": 0
+              }
+            ],
+            "large.layer": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "minimap.text.type": "characters",
+            "unknown.null": null
+          },
+          "profile": {
+            "api.passwd": "PROFILE_SECRET",
+            "minimap.text.type": "blocks",
+            "unknown.null": null
+          },
+          "init": {}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "many-keys-meta-limit",
+      "global": {
+        "z.unknown.000": 0,
+        "z.unknown.001": 1,
+        "z.unknown.002": 2,
+        "z.unknown.003": 3,
+        "z.unknown.004": 4,
+        "z.unknown.005": 5,
+        "z.unknown.006": 6,
+        "z.unknown.007": 7,
+        "z.unknown.008": 8,
+        "z.unknown.009": 9,
+        "z.unknown.010": 10,
+        "z.unknown.011": 11,
+        "z.unknown.012": 12,
+        "z.unknown.013": 13,
+        "z.unknown.014": 14,
+        "z.unknown.015": 15,
+        "z.unknown.016": 16,
+        "z.unknown.017": 17,
+        "z.unknown.018": 18,
+        "z.unknown.019": 19,
+        "z.unknown.020": 20,
+        "z.unknown.021": 21,
+        "z.unknown.022": 22,
+        "z.unknown.023": 23,
+        "z.unknown.024": 24,
+        "z.unknown.025": 25,
+        "z.unknown.026": 26,
+        "z.unknown.027": 27,
+        "z.unknown.028": 28,
+        "z.unknown.029": 29,
+        "z.unknown.030": 30,
+        "z.unknown.031": 31,
+        "z.unknown.032": 32,
+        "z.unknown.033": 33,
+        "z.unknown.034": 34,
+        "z.unknown.035": 35,
+        "z.unknown.036": 36,
+        "z.unknown.037": 37,
+        "z.unknown.038": 38,
+        "z.unknown.039": 39,
+        "z.unknown.040": 40,
+        "z.unknown.041": 41,
+        "z.unknown.042": 42,
+        "z.unknown.043": 43,
+        "z.unknown.044": 44,
+        "z.unknown.045": 45,
+        "z.unknown.046": 46,
+        "z.unknown.047": 47,
+        "z.unknown.048": 48,
+        "z.unknown.049": 49,
+        "z.unknown.050": 50,
+        "z.unknown.051": 51,
+        "z.unknown.052": 52,
+        "z.unknown.053": 53,
+        "z.unknown.054": 54,
+        "z.unknown.055": 55,
+        "z.unknown.056": 56,
+        "z.unknown.057": 57,
+        "z.unknown.058": 58,
+        "z.unknown.059": 59,
+        "z.unknown.060": 60,
+        "z.unknown.061": 61,
+        "z.unknown.062": 62,
+        "z.unknown.063": 63,
+        "z.unknown.064": 64,
+        "z.unknown.065": 65,
+        "z.unknown.066": 66,
+        "z.unknown.067": 67,
+        "z.unknown.068": 68,
+        "z.unknown.069": 69,
+        "z.unknown.070": 70,
+        "z.unknown.071": 71,
+        "z.unknown.072": 72,
+        "z.unknown.073": 73,
+        "z.unknown.074": 74,
+        "z.unknown.075": 75,
+        "z.unknown.076": 76,
+        "z.unknown.077": 77,
+        "z.unknown.078": 78,
+        "z.unknown.079": 79,
+        "z.unknown.080": 80,
+        "z.unknown.081": 81,
+        "z.unknown.082": 82,
+        "z.unknown.083": 83,
+        "z.unknown.084": 84,
+        "z.unknown.085": 85,
+        "z.unknown.086": 86,
+        "z.unknown.087": 87,
+        "z.unknown.088": 88,
+        "z.unknown.089": 89,
+        "z.unknown.090": 90,
+        "z.unknown.091": 91,
+        "z.unknown.092": 92,
+        "z.unknown.093": 93,
+        "z.unknown.094": 94,
+        "z.unknown.095": 95,
+        "z.unknown.096": 96,
+        "z.unknown.097": 97,
+        "z.unknown.098": 98,
+        "z.unknown.099": 99,
+        "z.unknown.100": 100,
+        "z.unknown.101": 101,
+        "z.unknown.102": 102,
+        "z.unknown.103": 103,
+        "z.unknown.104": 104,
+        "z.unknown.105": 105,
+        "z.unknown.106": 106,
+        "z.unknown.107": 107,
+        "z.unknown.108": 108,
+        "z.unknown.109": 109,
+        "z.unknown.110": 110,
+        "z.unknown.111": 111,
+        "z.unknown.112": 112,
+        "z.unknown.113": 113,
+        "z.unknown.114": 114,
+        "z.unknown.115": 115,
+        "z.unknown.116": 116,
+        "z.unknown.117": 117,
+        "z.unknown.118": 118,
+        "z.unknown.119": 119,
+        "z.unknown.120": 120,
+        "z.unknown.121": 121,
+        "z.unknown.122": 122,
+        "z.unknown.123": 123,
+        "z.unknown.124": 124,
+        "z.unknown.125": 125,
+        "z.unknown.126": 126,
+        "z.unknown.127": 127,
+        "z.unknown.128": 128,
+        "z.unknown.129": 129,
+        "z.unknown.130": 130,
+        "z.unknown.131": 131,
+        "z.unknown.132": 132,
+        "z.unknown.133": 133,
+        "z.unknown.134": 134,
+        "z.unknown.135": 135,
+        "z.unknown.136": 136,
+        "z.unknown.137": 137,
+        "z.unknown.138": 138,
+        "z.unknown.139": 139
+      },
+      "profile": {},
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100,
+          "z.unknown.000": 0,
+          "z.unknown.001": 1,
+          "z.unknown.002": 2,
+          "z.unknown.003": 3,
+          "z.unknown.004": 4,
+          "z.unknown.005": 5,
+          "z.unknown.006": 6,
+          "z.unknown.007": 7,
+          "z.unknown.008": 8,
+          "z.unknown.009": 9,
+          "z.unknown.010": 10,
+          "z.unknown.011": 11,
+          "z.unknown.012": 12,
+          "z.unknown.013": 13,
+          "z.unknown.014": 14,
+          "z.unknown.015": 15,
+          "z.unknown.016": 16,
+          "z.unknown.017": 17,
+          "z.unknown.018": 18,
+          "z.unknown.019": 19,
+          "z.unknown.020": 20,
+          "z.unknown.021": 21,
+          "z.unknown.022": 22,
+          "z.unknown.023": 23,
+          "z.unknown.024": 24,
+          "z.unknown.025": 25,
+          "z.unknown.026": 26,
+          "z.unknown.027": 27,
+          "z.unknown.028": 28,
+          "z.unknown.029": 29,
+          "z.unknown.030": 30,
+          "z.unknown.031": 31,
+          "z.unknown.032": 32,
+          "z.unknown.033": 33,
+          "z.unknown.034": 34,
+          "z.unknown.035": 35,
+          "z.unknown.036": 36,
+          "z.unknown.037": 37,
+          "z.unknown.038": 38,
+          "z.unknown.039": 39,
+          "z.unknown.040": 40,
+          "z.unknown.041": 41,
+          "z.unknown.042": 42,
+          "z.unknown.043": 43,
+          "z.unknown.044": 44,
+          "z.unknown.045": 45,
+          "z.unknown.046": 46,
+          "z.unknown.047": 47,
+          "z.unknown.048": 48,
+          "z.unknown.049": 49,
+          "z.unknown.050": 50,
+          "z.unknown.051": 51,
+          "z.unknown.052": 52,
+          "z.unknown.053": 53,
+          "z.unknown.054": 54,
+          "z.unknown.055": 55,
+          "z.unknown.056": 56,
+          "z.unknown.057": 57,
+          "z.unknown.058": 58,
+          "z.unknown.059": 59,
+          "z.unknown.060": 60,
+          "z.unknown.061": 61,
+          "z.unknown.062": 62,
+          "z.unknown.063": 63,
+          "z.unknown.064": 64,
+          "z.unknown.065": 65,
+          "z.unknown.066": 66,
+          "z.unknown.067": 67,
+          "z.unknown.068": 68,
+          "z.unknown.069": 69,
+          "z.unknown.070": 70,
+          "z.unknown.071": 71,
+          "z.unknown.072": 72,
+          "z.unknown.073": 73,
+          "z.unknown.074": 74,
+          "z.unknown.075": 75,
+          "z.unknown.076": 76,
+          "z.unknown.077": 77,
+          "z.unknown.078": 78,
+          "z.unknown.079": 79,
+          "z.unknown.080": 80,
+          "z.unknown.081": 81,
+          "z.unknown.082": 82,
+          "z.unknown.083": 83,
+          "z.unknown.084": 84,
+          "z.unknown.085": 85,
+          "z.unknown.086": 86,
+          "z.unknown.087": 87,
+          "z.unknown.088": 88,
+          "z.unknown.089": 89,
+          "z.unknown.090": 90,
+          "z.unknown.091": 91,
+          "z.unknown.092": 92,
+          "z.unknown.093": 93,
+          "z.unknown.094": 94,
+          "z.unknown.095": 95,
+          "z.unknown.096": 96,
+          "z.unknown.097": 97,
+          "z.unknown.098": 98,
+          "z.unknown.099": 99,
+          "z.unknown.100": 100,
+          "z.unknown.101": 101,
+          "z.unknown.102": 102,
+          "z.unknown.103": 103,
+          "z.unknown.104": 104,
+          "z.unknown.105": 105,
+          "z.unknown.106": 106,
+          "z.unknown.107": 107,
+          "z.unknown.108": 108,
+          "z.unknown.109": 109,
+          "z.unknown.110": 110,
+          "z.unknown.111": 111,
+          "z.unknown.112": 112,
+          "z.unknown.113": 113,
+          "z.unknown.114": 114,
+          "z.unknown.115": 115,
+          "z.unknown.116": 116,
+          "z.unknown.117": 117,
+          "z.unknown.118": 118,
+          "z.unknown.119": 119,
+          "z.unknown.120": 120,
+          "z.unknown.121": 121,
+          "z.unknown.122": 122,
+          "z.unknown.123": 123,
+          "z.unknown.124": 124,
+          "z.unknown.125": 125,
+          "z.unknown.126": 126,
+          "z.unknown.127": 127,
+          "z.unknown.128": 128,
+          "z.unknown.129": 129,
+          "z.unknown.130": 130,
+          "z.unknown.131": 131,
+          "z.unknown.132": 132,
+          "z.unknown.133": 133,
+          "z.unknown.134": 134,
+          "z.unknown.135": 135,
+          "z.unknown.136": 136,
+          "z.unknown.137": 137,
+          "z.unknown.138": 138,
+          "z.unknown.139": 139
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          },
+          "z.unknown.000": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 0
+            }
+          },
+          "z.unknown.001": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 1
+            }
+          },
+          "z.unknown.002": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 2
+            }
+          },
+          "z.unknown.003": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 3
+            }
+          },
+          "z.unknown.004": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 4
+            }
+          },
+          "z.unknown.005": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 5
+            }
+          },
+          "z.unknown.006": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 6
+            }
+          },
+          "z.unknown.007": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 7
+            }
+          },
+          "z.unknown.008": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 8
+            }
+          },
+          "z.unknown.009": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 9
+            }
+          },
+          "z.unknown.010": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 10
+            }
+          },
+          "z.unknown.011": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 11
+            }
+          },
+          "z.unknown.012": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 12
+            }
+          },
+          "z.unknown.013": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 13
+            }
+          },
+          "z.unknown.014": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 14
+            }
+          },
+          "z.unknown.015": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 15
+            }
+          },
+          "z.unknown.016": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 16
+            }
+          },
+          "z.unknown.017": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 17
+            }
+          },
+          "z.unknown.018": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 18
+            }
+          },
+          "z.unknown.019": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 19
+            }
+          },
+          "z.unknown.020": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 20
+            }
+          },
+          "z.unknown.021": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 21
+            }
+          },
+          "z.unknown.022": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 22
+            }
+          },
+          "z.unknown.023": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 23
+            }
+          },
+          "z.unknown.024": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 24
+            }
+          },
+          "z.unknown.025": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 25
+            }
+          },
+          "z.unknown.026": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 26
+            }
+          },
+          "z.unknown.027": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 27
+            }
+          },
+          "z.unknown.028": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 28
+            }
+          },
+          "z.unknown.029": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 29
+            }
+          },
+          "z.unknown.030": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 30
+            }
+          },
+          "z.unknown.031": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 31
+            }
+          },
+          "z.unknown.032": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 32
+            }
+          },
+          "z.unknown.033": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 33
+            }
+          },
+          "z.unknown.034": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 34
+            }
+          },
+          "z.unknown.035": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 35
+            }
+          },
+          "z.unknown.036": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 36
+            }
+          },
+          "z.unknown.037": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 37
+            }
+          },
+          "z.unknown.038": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 38
+            }
+          },
+          "z.unknown.039": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 39
+            }
+          },
+          "z.unknown.040": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 40
+            }
+          },
+          "z.unknown.041": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 41
+            }
+          },
+          "z.unknown.042": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 42
+            }
+          },
+          "z.unknown.043": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 43
+            }
+          },
+          "z.unknown.044": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 44
+            }
+          },
+          "z.unknown.045": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 45
+            }
+          },
+          "z.unknown.046": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 46
+            }
+          },
+          "z.unknown.047": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 47
+            }
+          },
+          "z.unknown.048": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 48
+            }
+          },
+          "z.unknown.049": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 49
+            }
+          },
+          "z.unknown.050": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 50
+            }
+          },
+          "z.unknown.051": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 51
+            }
+          },
+          "z.unknown.052": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 52
+            }
+          },
+          "z.unknown.053": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 53
+            }
+          },
+          "z.unknown.054": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 54
+            }
+          },
+          "z.unknown.055": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 55
+            }
+          },
+          "z.unknown.056": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 56
+            }
+          },
+          "z.unknown.057": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 57
+            }
+          },
+          "z.unknown.058": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 58
+            }
+          },
+          "z.unknown.059": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 59
+            }
+          },
+          "z.unknown.060": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 60
+            }
+          },
+          "z.unknown.061": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 61
+            }
+          },
+          "z.unknown.062": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 62
+            }
+          },
+          "z.unknown.063": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 63
+            }
+          },
+          "z.unknown.064": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 64
+            }
+          },
+          "z.unknown.065": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 65
+            }
+          },
+          "z.unknown.066": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 66
+            }
+          },
+          "z.unknown.067": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 67
+            }
+          },
+          "z.unknown.068": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 68
+            }
+          },
+          "z.unknown.069": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 69
+            }
+          },
+          "z.unknown.070": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 70
+            }
+          },
+          "z.unknown.071": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 71
+            }
+          },
+          "z.unknown.072": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 72
+            }
+          },
+          "z.unknown.073": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 73
+            }
+          },
+          "z.unknown.074": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 74
+            }
+          },
+          "z.unknown.075": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 75
+            }
+          },
+          "z.unknown.076": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 76
+            }
+          },
+          "z.unknown.077": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 77
+            }
+          },
+          "z.unknown.078": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 78
+            }
+          },
+          "z.unknown.079": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 79
+            }
+          },
+          "z.unknown.080": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 80
+            }
+          },
+          "z.unknown.081": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 81
+            }
+          },
+          "z.unknown.082": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 82
+            }
+          },
+          "z.unknown.083": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 83
+            }
+          },
+          "z.unknown.084": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 84
+            }
+          },
+          "z.unknown.085": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 85
+            }
+          },
+          "z.unknown.086": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 86
+            }
+          },
+          "z.unknown.087": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 87
+            }
+          },
+          "z.unknown.088": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 88
+            }
+          },
+          "z.unknown.089": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 89
+            }
+          },
+          "z.unknown.090": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 90
+            }
+          },
+          "z.unknown.091": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 91
+            }
+          },
+          "z.unknown.092": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 92
+            }
+          },
+          "z.unknown.093": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 93
+            }
+          },
+          "z.unknown.094": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 94
+            }
+          },
+          "z.unknown.095": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 95
+            }
+          },
+          "z.unknown.096": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 96
+            }
+          },
+          "z.unknown.097": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 97
+            }
+          },
+          "z.unknown.098": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 98
+            }
+          },
+          "z.unknown.099": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 99
+            }
+          },
+          "z.unknown.100": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 100
+            }
+          },
+          "z.unknown.101": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 101
+            }
+          },
+          "z.unknown.102": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 102
+            }
+          },
+          "z.unknown.103": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 103
+            }
+          },
+          "z.unknown.104": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 104
+            }
+          },
+          "z.unknown.105": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 105
+            }
+          },
+          "z.unknown.106": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 106
+            }
+          },
+          "z.unknown.107": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 107
+            }
+          },
+          "z.unknown.108": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 108
+            }
+          },
+          "z.unknown.109": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 109
+            }
+          },
+          "z.unknown.110": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 110
+            }
+          },
+          "z.unknown.111": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 111
+            }
+          },
+          "z.unknown.112": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 112
+            }
+          },
+          "z.unknown.113": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 113
+            }
+          },
+          "z.unknown.114": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 114
+            }
+          }
+        },
+        "layers": {
+          "global": {
+            "z.unknown.000": 0,
+            "z.unknown.001": 1,
+            "z.unknown.002": 2,
+            "z.unknown.003": 3,
+            "z.unknown.004": 4,
+            "z.unknown.005": 5,
+            "z.unknown.006": 6,
+            "z.unknown.007": 7,
+            "z.unknown.008": 8,
+            "z.unknown.009": 9,
+            "z.unknown.010": 10,
+            "z.unknown.011": 11,
+            "z.unknown.012": 12,
+            "z.unknown.013": 13,
+            "z.unknown.014": 14,
+            "z.unknown.015": 15,
+            "z.unknown.016": 16,
+            "z.unknown.017": 17,
+            "z.unknown.018": 18,
+            "z.unknown.019": 19,
+            "z.unknown.020": 20,
+            "z.unknown.021": 21,
+            "z.unknown.022": 22,
+            "z.unknown.023": 23,
+            "z.unknown.024": 24,
+            "z.unknown.025": 25,
+            "z.unknown.026": 26,
+            "z.unknown.027": 27,
+            "z.unknown.028": 28,
+            "z.unknown.029": 29,
+            "z.unknown.030": 30,
+            "z.unknown.031": 31,
+            "z.unknown.032": 32,
+            "z.unknown.033": 33,
+            "z.unknown.034": 34,
+            "z.unknown.035": 35,
+            "z.unknown.036": 36,
+            "z.unknown.037": 37,
+            "z.unknown.038": 38,
+            "z.unknown.039": 39,
+            "z.unknown.040": 40,
+            "z.unknown.041": 41,
+            "z.unknown.042": 42,
+            "z.unknown.043": 43,
+            "z.unknown.044": 44,
+            "z.unknown.045": 45,
+            "z.unknown.046": 46,
+            "z.unknown.047": 47,
+            "z.unknown.048": 48,
+            "z.unknown.049": 49,
+            "z.unknown.050": 50,
+            "z.unknown.051": 51,
+            "z.unknown.052": 52,
+            "z.unknown.053": 53,
+            "z.unknown.054": 54,
+            "z.unknown.055": 55,
+            "z.unknown.056": 56,
+            "z.unknown.057": 57,
+            "z.unknown.058": 58,
+            "z.unknown.059": 59,
+            "z.unknown.060": 60,
+            "z.unknown.061": 61,
+            "z.unknown.062": 62,
+            "z.unknown.063": 63,
+            "z.unknown.064": 64,
+            "z.unknown.065": 65,
+            "z.unknown.066": 66,
+            "z.unknown.067": 67,
+            "z.unknown.068": 68,
+            "z.unknown.069": 69,
+            "z.unknown.070": 70,
+            "z.unknown.071": 71,
+            "z.unknown.072": 72,
+            "z.unknown.073": 73,
+            "z.unknown.074": 74,
+            "z.unknown.075": 75,
+            "z.unknown.076": 76,
+            "z.unknown.077": 77,
+            "z.unknown.078": 78,
+            "z.unknown.079": 79,
+            "z.unknown.080": 80,
+            "z.unknown.081": 81,
+            "z.unknown.082": 82,
+            "z.unknown.083": 83,
+            "z.unknown.084": 84,
+            "z.unknown.085": 85,
+            "z.unknown.086": 86,
+            "z.unknown.087": 87,
+            "z.unknown.088": 88,
+            "z.unknown.089": 89,
+            "z.unknown.090": 90,
+            "z.unknown.091": 91,
+            "z.unknown.092": 92,
+            "z.unknown.093": 93,
+            "z.unknown.094": 94,
+            "z.unknown.095": 95,
+            "z.unknown.096": 96,
+            "z.unknown.097": 97,
+            "z.unknown.098": 98,
+            "z.unknown.099": 99,
+            "z.unknown.100": 100,
+            "z.unknown.101": 101,
+            "z.unknown.102": 102,
+            "z.unknown.103": 103,
+            "z.unknown.104": 104,
+            "z.unknown.105": 105,
+            "z.unknown.106": 106,
+            "z.unknown.107": 107,
+            "z.unknown.108": 108,
+            "z.unknown.109": 109,
+            "z.unknown.110": 110,
+            "z.unknown.111": 111,
+            "z.unknown.112": 112,
+            "z.unknown.113": 113,
+            "z.unknown.114": 114,
+            "z.unknown.115": 115,
+            "z.unknown.116": 116,
+            "z.unknown.117": 117,
+            "z.unknown.118": 118,
+            "z.unknown.119": 119,
+            "z.unknown.120": 120,
+            "z.unknown.121": 121,
+            "z.unknown.122": 122,
+            "z.unknown.123": 123,
+            "z.unknown.124": 124,
+            "z.unknown.125": 125,
+            "z.unknown.126": 126,
+            "z.unknown.127": 127,
+            "z.unknown.128": 128,
+            "z.unknown.129": 129,
+            "z.unknown.130": 130,
+            "z.unknown.131": 131,
+            "z.unknown.132": 132,
+            "z.unknown.133": 133,
+            "z.unknown.134": 134,
+            "z.unknown.135": 135,
+            "z.unknown.136": 136,
+            "z.unknown.137": 137,
+            "z.unknown.138": 138,
+            "z.unknown.139": 139
+          },
+          "profile": {},
+          "init": {}
+        },
+        "warnings": []
+      }
+    }
+  ],
+  "sanitize_cases": [
+    {
+      "raw": {
+        "core.fontSize": {
+          "type": "int",
+          "source": "profile",
+          "shadowed": true,
+          "sensitive": false,
+          "min": 6,
+          "max": 128,
+          "dynamic": true,
+          "layers": {
+            "global": 18,
+            "profile": 21
+          }
+        },
+        "auth.secret": {
+          "type": "str",
+          "source": "init",
+          "shadowed": true,
+          "sensitive": true,
+          "default": "LEAK",
+          "layers": {
+            "global": "G",
+            "init": "I"
+          }
+        },
+        "ruler.col": {
+          "type": "int",
+          "source": "bogus",
+          "shadowed": false,
+          "sensitive": false,
+          "default": 100,
+          "layers": {
+            "profile": 80
+          }
+        },
+        "code.vc.github.pr.dirs": {
+          "type": "struct",
+          "source": "profile",
+          "shadowed": false,
+          "sensitive": false,
+          "value_type": "str",
+          "default": {},
+          "layers": {
+            "profile": {
+              "a/b": "/x"
+            }
+          }
+        },
+        "unknown.enum": {
+          "type": "str",
+          "source": "global",
+          "shadowed": false,
+          "sensitive": false,
+          "enum": [
+            "a",
+            7,
+            "b"
+          ],
+          "layers": {
+            "global": "a"
+          }
+        },
+        "minimap.enabled": {
+          "type": "bool",
+          "source": "default",
+          "shadowed": false,
+          "sensitive": false,
+          "default": true,
+          "layers": {
+            "profile": true
+          }
+        }
+      },
+      "options": {
+        "core.fontSize": 21,
+        "ruler.col": 80
+      },
+      "expected": {
+        "auth.secret": {
+          "type": "str",
+          "source": "init",
+          "shadowed": true,
+          "sensitive": true,
+          "layers": {
+            "global": true,
+            "init": true
+          }
+        },
+        "code.vc.github.pr.dirs": {
+          "type": "struct",
+          "source": "profile",
+          "shadowed": false,
+          "sensitive": false,
+          "layers": {
+            "profile": {
+              "a/b": "/x"
+            }
+          },
+          "default": {},
+          "value_type": "str"
+        },
+        "core.fontSize": {
+          "type": "int",
+          "source": "profile",
+          "shadowed": true,
+          "sensitive": false,
+          "layers": {
+            "global": 18,
+            "profile": 21
+          },
+          "dynamic": true,
+          "min": 6,
+          "max": 128
+        },
+        "minimap.enabled": {
+          "type": "bool",
+          "source": "default",
+          "shadowed": false,
+          "sensitive": false,
+          "layers": {
+            "profile": true
+          },
+          "default": true
+        },
+        "ruler.col": {
+          "type": "int",
+          "source": "default",
+          "shadowed": false,
+          "sensitive": false,
+          "layers": {
+            "profile": 80
+          },
+          "default": 100
+        },
+        "unknown.enum": {
+          "type": "str",
+          "source": "global",
+          "shadowed": false,
+          "sensitive": false,
+          "layers": {
+            "global": "a"
+          },
+          "enum": [
+            "a",
+            "b"
+          ]
+        }
+      }
+    }
+  ],
+  "global_init_merge_cases": [
+    {
+      "global": {
+        "core.fontSize": 14,
+        "core.theme.mode": "dark",
+        "auth.secret": "g-secret",
+        "x.global": "g",
+        "x.override.profile": "g"
+      },
+      "global_init": {
+        "core.fontSize": 16,
+        "core.theme.mode": "light",
+        "auth.secret": "gi-secret",
+        "x.global_init": "gi",
+        "x.override.profile": "gi",
+        "x.override.init": "gi"
+      },
+      "profile": {
+        "core.fontSize": 18,
+        "x.profile": "p",
+        "x.override.init": "p"
+      },
+      "init": {
+        "core.fontSize": 22,
+        "x.init": "i",
+        "x.override.init": "i"
+      },
+      "name": "global-init-precedence-and-sensitive",
+      "expected": {
+        "options": {
+          "auth.secret": "gi-secret",
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.fontSize": 22,
+          "core.theme.mode": "light",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100,
+          "x.global": "g",
+          "x.global_init": "gi",
+          "x.init": "i",
+          "x.override.init": "i",
+          "x.override.profile": "gi",
+          "x.profile": "p"
+        },
+        "option_meta": {
+          "auth.secret": {
+            "type": "str",
+            "source": "global_init",
+            "shadowed": true,
+            "sensitive": true,
+            "layers": {
+              "global": true,
+              "global_init": true
+            }
+          },
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": 14,
+              "global_init": 16,
+              "init": 22
+            },
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "global_init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "dark",
+              "global_init": "light"
+            },
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          },
+          "x.global": {
+            "type": "str",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": "g"
+            }
+          },
+          "x.global_init": {
+            "type": "str",
+            "source": "global_init",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global_init": "gi"
+            }
+          },
+          "x.init": {
+            "type": "str",
+            "source": "init",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "init": "i"
+            }
+          },
+          "x.override.init": {
+            "type": "str",
+            "source": "init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global_init": "gi",
+              "init": "i"
+            }
+          },
+          "x.override.profile": {
+            "type": "str",
+            "source": "global_init",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": "g",
+              "global_init": "gi"
+            }
+          },
+          "x.profile": {
+            "type": "str",
+            "source": "profile",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "profile": "p"
+            }
+          }
+        },
+        "layers": {
+          "global": {
+            "auth.secret": "g-secret",
+            "core.fontSize": 14,
+            "core.theme.mode": "dark",
+            "x.global": "g",
+            "x.override.profile": "g"
+          },
+          "profile": {
+            "core.fontSize": 18,
+            "x.override.init": "p",
+            "x.profile": "p"
+          },
+          "init": {
+            "core.fontSize": 22,
+            "x.init": "i",
+            "x.override.init": "i"
+          },
+          "global_init": {
+            "auth.secret": "gi-secret",
+            "core.fontSize": 16,
+            "core.theme.mode": "light",
+            "x.global_init": "gi",
+            "x.override.init": "gi",
+            "x.override.profile": "gi"
+          }
+        },
+        "warnings": []
+      }
+    }
+  ]
+}

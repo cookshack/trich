@@ -1,0 +1,83 @@
+{
+  "version": "trich-option-schema/v1",
+  "options": {
+    "code.model.agent": {
+      "type": "str",
+      "default": "deepseek/deepseek-v4.1-flash",
+      "source": "ext/code/code.mjs"
+    },
+    "code.mounts.extra": {
+      "type": "array",
+      "default": [],
+      "dynamic": true,
+      "mounts": true,
+      "source": "ext/code/code.mjs (launcher mount validation stays authoritative)"
+    },
+    "code.provider.agent": {
+      "type": "str",
+      "default": "goat",
+      "source": "ext/code/code.mjs"
+    },
+    "code.variant.agent": {
+      "type": "str",
+      "default": "",
+      "source": "ext/code/code.mjs"
+    },
+    "core.fontSize": {
+      "type": "int",
+      "min": 6,
+      "max": 128,
+      "dynamic": true,
+      "source": "host --size / display / saved zoom derivation"
+    },
+    "core.theme.mode": {
+      "type": "str",
+      "enum": [
+        "dark",
+        "light"
+      ],
+      "dynamic": true,
+      "source": "host theme default (dark) / --theme flag"
+    },
+    "core.throwOnWarn.enabled": {
+      "type": "bool",
+      "default": false,
+      "source": "js/opt.mjs"
+    },
+    "core.vc.github.pr.dirs": {
+      "type": "struct",
+      "valueType": "str",
+      "default": {},
+      "source": "js/vc-options.mjs (owner/repo -> directory string)"
+    },
+    "minimap.enabled": {
+      "type": "bool",
+      "default": true,
+      "source": "ext/minimap/minimap.mjs"
+    },
+    "minimap.text.type": {
+      "type": "str",
+      "enum": [
+        "blocks",
+        "characters"
+      ],
+      "default": "blocks",
+      "source": "ext/minimap/minimap.mjs"
+    },
+    "query.model.local": {
+      "type": "str",
+      "default": "mistral",
+      "source": "ext/query/query.mjs"
+    },
+    "query.search.url.prefix": {
+      "type": "str",
+      "default": "https://google.com/search?q=",
+      "source": "ext/query/query.mjs"
+    },
+    "ruler.col": {
+      "type": "int",
+      "default": 100,
+      "source": "ext/ruler/ruler.mjs"
+    }
+  }
+}

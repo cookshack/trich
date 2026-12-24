@@ -1,0 +1,151 @@
+{
+  "schema": "trich-build-loop/v1",
+  "meta": {
+    "timestamp": "2026-12-21T16:24:38.194Z",
+    "hostname": "faae56414526",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "loadavgAtStart": [
+      8.82,
+      12.32,
+      8.88
+    ],
+    "node": "v24.24.0",
+    "commit": "61cfdf5e315d9512bb1bf4d1806315dc3c1f038c",
+    "gitStatus": "dirty",
+    "compiler": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "flags": {
+      "host": "Makefile defaults (CFLAGS ?= -O0; CFLAGS += -std=c11 -Wall -Wextra; no overrides)",
+      "go": "GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 (Makefile defaults)"
+    },
+    "representative_module": "host_input.c",
+    "go_source": "views.go",
+    "method": "content-change-in-temp-snapshot",
+    "temp_snapshot": 1
+  },
+  "config": {
+    "runs": 3,
+    "warmup": 1,
+    "module": "host_input.c",
+    "go_source": "views.go",
+    "clean_builds": 1,
+    "syntax_archive_seeded": 1
+  },
+  "commands": {
+    "host": "make -C host-wayland",
+    "go": "make -C logic-go build",
+    "host_compile": "cc -O0 -std=c11 -Wall -Wextra -I<usr>/include/freetype2 -I<usr>/include/libpng16 -I<usr>/include/harfbuzz -I<usr>/include/glib-2.0 -I<usr>/lib/x86_64-linux-gnu/glib-2.0/include  -I../syntax -I../syntax/engine -Ibuild -I../slice -c -o build/host_input.o host_input.c",
+    "go_build": "cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 go build -ldflags \"-X main.buildKey=v1-1116e179fd8d572263c59bda\" -o .build/trich-service ."
+  },
+  "gates": {
+    "host_incremental": {
+      "max_wall_ms": 2000,
+      "max_cpu_ms": 4000,
+      "median_wall_ms": 960,
+      "median_cpu_ms": 690,
+      "pass": 1
+    },
+    "go_incremental": {
+      "max_wall_ms": 2000,
+      "max_cpu_ms": 4000,
+      "median_wall_ms": 7020,
+      "median_cpu_ms": 19870,
+      "pass": 0
+    }
+  },
+  "host": {
+    "warm_build": {
+      "ok": 1,
+      "wall_ms": 11340,
+      "cpu_ms": 9840,
+      "rss_bytes": 73363456
+    },
+    "runs": [
+      {
+        "wall_ms": 1340,
+        "cpu_ms": 690,
+        "rss_bytes": 60493824,
+        "ok": 1
+      },
+      {
+        "wall_ms": 560,
+        "cpu_ms": 560,
+        "rss_bytes": 60686336,
+        "ok": 1
+      },
+      {
+        "wall_ms": 960,
+        "cpu_ms": 760,
+        "rss_bytes": 60948480,
+        "ok": 1
+      }
+    ],
+    "median_wall_ms": 960,
+    "median_cpu_ms": 690
+  },
+  "noop_host": {
+    "ok": 1,
+    "reasons": [],
+    "wall_ms": 0,
+    "cpu_ms": 0,
+    "rss_bytes": 2347008,
+    "output": "make: Entering directory '<tmp>/host-wayland'\nmake: Nothing to be done for 'all'.\nmake: Leaving directory '<tmp>/host-wayland'",
+    "binary_mtime_unchanged": 1,
+    "tree_unchanged": 1
+  },
+  "go": {
+    "warm_build": {
+      "ok": 1,
+      "wall_ms": 5740,
+      "cpu_ms": 19250,
+      "rss_bytes": 447246336
+    },
+    "runs": [
+      {
+        "wall_ms": 7020,
+        "cpu_ms": 19360,
+        "rss_bytes": 426143744,
+        "ok": 1
+      },
+      {
+        "wall_ms": 6220,
+        "cpu_ms": 19870,
+        "rss_bytes": 435634176,
+        "ok": 1
+      },
+      {
+        "wall_ms": 7300,
+        "cpu_ms": 20560,
+        "rss_bytes": 432705536,
+        "ok": 1
+      }
+    ],
+    "median_wall_ms": 7020,
+    "median_cpu_ms": 19870
+  },
+  "clean_builds": {
+    "host": {
+      "skipped": 0,
+      "ok": 1,
+      "wall_ms": 10720,
+      "cpu_ms": 9280,
+      "rss_bytes": 72605696
+    },
+    "syntax": {
+      "skipped": 0,
+      "ok": 1,
+      "wall_ms": 33180,
+      "cpu_ms": 32380,
+      "rss_bytes": 222756864
+    }
+  },
+  "ok": 0,
+  "errors": [
+    "Go incremental gate failed (wall=7020ms cpu=19870ms max=2000/4000)"
+  ]
+}

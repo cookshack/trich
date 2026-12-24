@@ -1,0 +1,765 @@
+package logic
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+/* ------------------------------------------------------------------------- */
+/* Native shell command in buffer / compile (bounded async runner)            */
+
+const (
+	shellSurfaceShell   = "shell"
+	shellSurfaceCompile = "compile"
+
+	shellDefaultTimeoutMs = 30000
+	shellMaxTimeoutMs     = 60000
+	shellMaxCommandBytes  = 4096
+	shellMaxOutputBytes   = 64 << 10
+	shellMaxRunning       = 4
+
+	shellStatusRunning     = "running"
+	shellStatusExited      = "exited"
+	shellStatusTimedOut    = "timed_out"
+	shellStatusInterrupted = "interrupted"
+	shellStatusError       = "error"
+	shellStatusRestored    = "restored"
+)
+
+// shellViewState is the wire metadata plus internal bounded output lines for
+// one shell/compile output view. Output and command are never persisted to a
+// restore file, and no environment/token value is ever included here.
+type shellViewState struct {
+	Kind        string `json:"kind"`
+	Command     string `json:"command"`
+	Cwd         string `json:"cwd"`
+	Status      string `json:"status"`
+	ExitCode    *int   `json:"exit_code,omitempty"`
+	Running     bool   `json:"running"`
+	Truncated   bool   `json:"truncated,omitempty"`
+	OutputBytes int    `json:"output_bytes"`
+	OutputLimit int    `json:"output_limit"`
+	TimeoutMs   int    `json:"timeout_ms"`
+	Error       string `json:"error,omitempty"`
+	Restored    bool   `json:"restored,omitempty"`
+
+	DiagnosticCount      int               `json:"diagnostic_count"`
+	DiagnosticIndex      int               `json:"diagnostic_index"`
+	DiagnosticLimit      int               `json:"diagnostic_limit"`
+	DiagnosticsTruncated bool              `json:"diagnostics_truncated,omitempty"`
+	Diagnostics          []shellDiagnostic `json:"diagnostics,omitempty"`
+
+	lines      []string
+	runID      uint64
+	cancel     chan struct{}
+	cancelSent bool
+	diagParsed bool
+	// gen advances on actual visible output/status/diagnostic changes;
+	// copyLines caches the legacy lines[] copy keyed by gen.
+	gen       uint64
+	copyGen   uint64
+	copyLines []string
+}
+
+func (o *shellViewState) lineCount() int {
+	if o == nil || len(o.lines) == 0 {
+		return 1
+	}
+	return len(o.lines)
+}
+
+func (o *shellViewState) lineAt(i int) string {
+	if o == nil || i < 0 || i >= len(o.lines) {
+		return ""
+	}
+	return o.lines[i]
+}
+
+func (o *shellViewState) linesCopy() []string {
+	if o == nil || len(o.lines) == 0 {
+		return []string{""}
+	}
+	out := make([]string, len(o.lines))
+	copy(out, o.lines)
+	return out
+}
+
+func (o *shellViewState) touch() {
+	if o != nil {
+		o.gen++
+	}
+}
+
+func (o *shellViewState) contentVersion() uint64 {
+	if o == nil {
+		return 0
+	}
+	return o.gen
+}
+
+// linesSnapshot returns a cached immutable lines[] copy for legacy view
+// encodings, rebuilt only when the output content actually changes.
+func (o *shellViewState) linesSnapshot() []string {
+	if o == nil {
+		return []string{""}
+	}
+	if o.copyLines == nil || o.copyGen != o.gen {
+		o.copyLines = o.linesCopy()
+		o.copyGen = o.gen
+	}
+	return o.copyLines
+}
+
+func (o *shellViewState) appendOutput(chunk string) {
+	if o == nil || chunk == "" {
+		return
+	}
+	if len(o.lines) == 0 {
+		o.lines = []string{""}
+	}
+	start := 0
+	for i := 0; i < len(chunk); i++ {
+		if chunk[i] == '\n' {
+			o.lines[len(o.lines)-1] += chunk[start:i]
+			o.lines = append(o.lines, "")
+			start = i + 1
+		}
+	}
+	if start < len(chunk) {
+		o.lines[len(o.lines)-1] += chunk[start:]
+	}
+	o.touch()
+}
+
+func (o *shellViewState) appendLine(line string) {
+	if o == nil {
+		return
+	}
+	if len(o.lines) == 0 {
+		o.lines = []string{line}
+		o.touch()
+		return
+	}
+	o.lines = append(o.lines, line)
+	o.touch()
+}
+
+type shellEvent struct {
+	runID     uint64
+	viewID    string
+	kind      string // "output" | "done"
+	data      string
+	truncated bool
+	status    string
+	exitCode  *int
+	errMsg    string
+}
+
+// shellOutputWriter bounds combined stdout/stderr bytes and forwards accepted
+// chunks to the serialized service loop without ever blocking on snapshots.
+type shellOutputWriter struct {
+	mu        sync.Mutex
+	svc       *contextService
+	runID     uint64
+	viewID    string
+	remaining int
+	truncated bool
+}
+
+func (w *shellOutputWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	take := p
+	sendTrunc := false
+	if w.remaining <= 0 {
+		if !w.truncated {
+			w.truncated = true
+			sendTrunc = true
+		}
+		if sendTrunc {
+			w.svc.sendShellEvent(shellEvent{
+				runID: w.runID, viewID: w.viewID, kind: "output", truncated: true,
+			})
+		}
+		return len(p), nil
+	}
+	if len(take) > w.remaining {
+		take = take[:w.remaining]
+		w.remaining = 0
+		if !w.truncated {
+			w.truncated = true
+			sendTrunc = true
+		}
+	} else {
+		w.remaining -= len(take)
+	}
+	if len(take) > 0 || sendTrunc {
+		data := string(append([]byte(nil), take...))
+		w.svc.sendShellEvent(shellEvent{
+			runID: w.runID, viewID: w.viewID, kind: "output",
+			data: data, truncated: sendTrunc,
+		})
+	}
+	// Always report the full write consumed so the child never blocks on a
+	// full pipe after the output cap is reached.
+	return len(p), nil
+}
+
+func shellTitleFor(surface, command string) string {
+	prefix := "Shell: "
+	if surface == shellSurfaceCompile {
+		prefix = "Compile: "
+	}
+	var b strings.Builder
+	for _, r := range command {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+		} else {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 160 {
+			break
+		}
+	}
+	return prefix + b.String()
+}
+
+func shellEnv() []string {
+	env := os.Environ()
+	out := make([]string, 0, len(env))
+	for _, item := range env {
+		name := item
+		if i := strings.IndexByte(item, '='); i >= 0 {
+			name = item[:i]
+		}
+		up := strings.ToUpper(name)
+		if strings.HasPrefix(up, "TRICH_") ||
+			strings.Contains(up, "TOKEN") ||
+			strings.Contains(up, "SECRET") ||
+			strings.Contains(up, "PASSWORD") ||
+			strings.Contains(up, "PASSWD") ||
+			strings.Contains(up, "CREDENTIAL") ||
+			strings.Contains(up, "API_KEY") ||
+			strings.Contains(up, "PRIVATE_KEY") {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func redactShellError(msg, secret string) string {
+	if secret != "" {
+		msg = strings.ReplaceAll(msg, secret, "[redacted]")
+	}
+	if len(msg) > 240 {
+		msg = msg[:240]
+	}
+	return msg
+}
+
+func (s *contextService) shellRoot() string {
+	if s.core != nil && s.core.WorkRoot != "" {
+		return s.core.WorkRoot
+	}
+	return "."
+}
+
+func normalizeShellCwd(root, raw string) (string, error) {
+	if raw == "" {
+		return ".", nil
+	}
+	if !pathAttemptOK(raw) {
+		return "", fmt.Errorf("invalid cwd")
+	}
+	clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(raw)))
+	if clean == "." || clean == "" {
+		return ".", nil
+	}
+	full := resolveWorkPath(root, clean)
+	fi, err := os.Stat(full)
+	if err != nil {
+		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+			return "", fmt.Errorf("cwd is not a directory: %s", TruncBytes(clean, 120))
+		}
+		if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+			return "", fmt.Errorf("cwd permission denied: %s", TruncBytes(clean, 120))
+		}
+		return "", fmt.Errorf("cwd is not accessible: %s", TruncBytes(clean, 120))
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("cwd is not a directory: %s", TruncBytes(clean, 120))
+	}
+	return clean, nil
+}
+
+// selectedShellCwd picks the focused editable file's directory (workspace-
+// confined), else the workspace root.
+func (s *contextService) selectedShellCwd() string {
+	root := s.shellRoot()
+	if s.vm == nil || s.vm.focus == "" || s.core == nil {
+		return "."
+	}
+	rec := s.vm.byID[s.vm.focus]
+	if rec == nil {
+		return "."
+	}
+	if rec.Kind == viewKindEditable {
+		for _, b := range s.core.Buffers {
+			if b.ID == rec.BufferID {
+				dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(b.Name)))
+				if dir == "." || dir == "" {
+					return "."
+				}
+				if c, err := normalizeShellCwd(root, dir); err == nil {
+					return c
+				}
+				return "."
+			}
+		}
+	}
+	return "."
+}
+
+func (s *contextService) shellRunningCount() int {
+	if s.vm == nil {
+		return 0
+	}
+	n := 0
+	for _, rec := range s.vm.views {
+		if rec != nil && rec.Kind == viewKindOutput && rec.Output != nil && rec.Output.Running {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *contextService) sendShellEvent(ev shellEvent) {
+	if s == nil {
+		return
+	}
+	select {
+	case s.shellEvents <- ev:
+	case <-s.stopCh:
+	}
+}
+
+func killShellProcessGroup(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	pid := cmd.Process.Pid
+	if pid > 0 {
+		_ = syscall.Kill(-pid, syscall.SIGKILL)
+	}
+	_ = cmd.Process.Kill()
+}
+
+func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd string, timeoutMs int) chan struct{} {
+	cancel := make(chan struct{})
+	s.nextShellRun++
+	runID := s.nextShellRun
+	out := rec.Output
+	out.Kind = rec.Surface
+	out.Command = command
+	out.Cwd = cwd
+	out.Status = shellStatusRunning
+	out.ExitCode = nil
+	out.Running = true
+	out.Truncated = false
+	out.OutputBytes = 0
+	out.OutputLimit = shellMaxOutputBytes
+	out.TimeoutMs = timeoutMs
+	out.Error = ""
+	out.Restored = false
+	out.lines = []string{"$ " + command, ""}
+	out.resetDiagnostics()
+	out.runID = runID
+	out.cancel = cancel
+	out.cancelSent = false
+	out.touch()
+	rec.Title = shellTitleFor(rec.Surface, command)
+
+	root := s.shellRoot()
+	dir := root
+	if cwd != "." && cwd != "" {
+		dir = resolveWorkPath(root, cwd)
+	}
+	writer := &shellOutputWriter{
+		svc: s, runID: runID, viewID: rec.ID, remaining: shellMaxOutputBytes,
+	}
+	viewID := rec.ID
+	s.shellWG.Add(1)
+	go func() {
+		defer s.shellWG.Done()
+		cmd := exec.Command("/bin/sh", "-c", command)
+		cmd.Dir = dir
+		cmd.Env = shellEnv()
+		cmd.Stdout = writer
+		cmd.Stderr = writer
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			s.sendShellEvent(shellEvent{
+				runID: runID, viewID: viewID, kind: "done",
+				status: shellStatusError,
+				errMsg: redactShellError(err.Error(), s.authToken),
+			})
+			return
+		}
+		waitCh := make(chan error, 1)
+		go func() { waitCh <- cmd.Wait() }()
+		timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
+		defer timer.Stop()
+		timedOut := false
+		interrupted := false
+		var waitErr error
+		select {
+		case waitErr = <-waitCh:
+		case <-timer.C:
+			timedOut = true
+			killShellProcessGroup(cmd)
+			waitErr = <-waitCh
+		case <-cancel:
+			interrupted = true
+			killShellProcessGroup(cmd)
+			waitErr = <-waitCh
+		case <-s.stopCh:
+			interrupted = true
+			killShellProcessGroup(cmd)
+			waitErr = <-waitCh
+		}
+		status := shellStatusExited
+		if timedOut {
+			status = shellStatusTimedOut
+		} else if interrupted {
+			status = shellStatusInterrupted
+		}
+		code := -1
+		if cmd.ProcessState != nil {
+			if c := cmd.ProcessState.ExitCode(); c >= 0 {
+				code = c
+			}
+		}
+		_ = waitErr
+		ev := shellEvent{
+			runID: runID, viewID: viewID, kind: "done",
+			status: status, exitCode: &code,
+		}
+		if status == shellStatusError {
+			ev.errMsg = redactShellError("shell spawn failed", s.authToken)
+		}
+		s.sendShellEvent(ev)
+	}()
+	return cancel
+}
+
+func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	action := "run"
+	if v := jsonGet(req, "action"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "shell-run action must be a string", audit, nil)
+			return
+		}
+		action = v.Str
+	}
+	if action != "run" && action != "rerun" {
+		s.respondError(id, "invalid_request",
+			"shell-run action must be run or rerun", audit, nil)
+		return
+	}
+	surface := shellSurfaceShell
+	if v := jsonGet(req, "surface"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != shellSurfaceShell && v.Str != shellSurfaceCompile) {
+			s.respondError(id, "invalid_request",
+				"shell-run surface must be shell or compile", audit, nil)
+			return
+		}
+		surface = v.Str
+	}
+	timeoutMs := 0
+	if v := jsonGet(req, "timeout_ms"); v != nil && v.Kind != JSONNull {
+		n, ok := jsonIntStrict(v)
+		if !ok || n < 1 || n > shellMaxTimeoutMs {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("timeout_ms must be between 1 and %d", shellMaxTimeoutMs), audit, nil)
+			return
+		}
+		timeoutMs = n
+	}
+
+	if action == "rerun" {
+		viewVal := jsonGet(req, "view")
+		if viewVal == nil || viewVal.Kind != JSONString || viewVal.Str == "" {
+			s.respondError(id, "invalid_request", "rerun needs a view", audit, nil)
+			return
+		}
+		rec := s.vm.byID[viewVal.Str]
+		if rec == nil {
+			s.respondError(id, "view_not_found", "unknown view: "+viewVal.Str, audit, nil)
+			return
+		}
+		if rec.Kind != viewKindOutput || rec.Output == nil {
+			s.respondError(id, "invalid_request", "view is not a shell/compile output view: "+rec.ID, audit, nil)
+			return
+		}
+		if rec.Output.Running {
+			s.respondError(id, "event_failed", "command is still running", audit,
+				map[string]any{"view_id": rec.ID, "status": rec.Output.Status})
+			return
+		}
+		if rec.Output.Command == "" {
+			s.respondError(id, "invalid_request", "no command to rerun", audit,
+				map[string]any{"view_id": rec.ID, "restored": rec.Output.Restored})
+			return
+		}
+		if s.shellRunningCount() >= shellMaxRunning {
+			s.respondError(id, "event_failed",
+				fmt.Sprintf("too many running shell commands (max %d)", shellMaxRunning), audit, nil)
+			return
+		}
+		if timeoutMs == 0 {
+			timeoutMs = rec.Output.TimeoutMs
+			if timeoutMs < 1 || timeoutMs > shellMaxTimeoutMs {
+				timeoutMs = shellDefaultTimeoutMs
+			}
+		}
+		cwd := rec.Output.Cwd
+		if c, err := normalizeShellCwd(s.shellRoot(), cwd); err == nil {
+			cwd = c
+		} else {
+			cwd = "."
+		}
+		rec.Output.Kind = rec.Surface
+		s.prepareShellView(rec, rec.Output.Command, cwd, timeoutMs)
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+			"shell": rec.Output, "rerun": true,
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
+		return
+	}
+
+	source, srcErr := shellRunSourceFrom(req)
+	if srcErr != "" {
+		s.respondError(id, "invalid_request", srcErr, audit, nil)
+		return
+	}
+	var command, cwd string
+	if source == shellSourceCommand {
+		cmdVal := jsonGet(req, "command")
+		if cmdVal == nil || cmdVal.Kind != JSONString {
+			s.respondError(id, "invalid_request", "shell-run needs a string command", audit, nil)
+			return
+		}
+		command = cmdVal.Str
+		if strings.ContainsRune(command, 0) {
+			s.respondError(id, "invalid_request", "shell command contains NUL", audit, nil)
+			return
+		}
+		if strings.TrimSpace(command) == "" {
+			s.respondError(id, "invalid_request", "shell command must not be empty", audit, nil)
+			return
+		}
+		if len(command) > shellMaxCommandBytes {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("shell command is too long (max %d bytes)", shellMaxCommandBytes), audit, nil)
+			return
+		}
+		cwd = s.selectedShellCwd()
+	} else {
+		var srcRec *serviceViewRec
+		var code, msg string
+		command, cwd, srcRec, code, msg = s.resolveShellRunSource(req, source)
+		if msg != "" {
+			if code == "read_only_view" && srcRec != nil {
+				s.respondReadOnlyView(id, audit, srcRec, "shell-run "+source)
+			} else {
+				s.respondError(id, code, msg, audit, nil)
+			}
+			return
+		}
+		if strings.ContainsRune(command, 0) {
+			s.respondError(id, "invalid_request", "shell command contains NUL", audit, nil)
+			return
+		}
+		if len(command) > shellMaxCommandBytes {
+			s.respondError(id, "invalid_request",
+				fmt.Sprintf("shell command is too long (max %d bytes)", shellMaxCommandBytes), audit, nil)
+			return
+		}
+	}
+	if s.shellRunningCount() >= shellMaxRunning {
+		s.respondError(id, "event_failed",
+			fmt.Sprintf("too many running shell commands (max %d)", shellMaxRunning), audit, nil)
+		return
+	}
+	if v := jsonGet(req, "cwd"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "cwd must be a string", audit, nil)
+			return
+		}
+		c, err := normalizeShellCwd(s.shellRoot(), v.Str)
+		if err != nil {
+			s.respondError(id, "invalid_request", err.Error(), audit, nil)
+			return
+		}
+		cwd = c
+	}
+	if timeoutMs == 0 {
+		timeoutMs = shellDefaultTimeoutMs
+	}
+
+	rec := s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
+	rec.Output = &shellViewState{
+		Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+	}
+	s.vm.appendViewAsTab(s.core, rec.ID, true)
+	s.prepareShellView(rec, command, cwd, timeoutMs)
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	fields := map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"shell": rec.Output,
+	}
+	s.respond(id, fields, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) handleShellInterrupt(req *JsonVal, id any, audit *auditMeta) {
+	if !s.precondition(req, id, audit) {
+		return
+	}
+	var rec *serviceViewRec
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			s.respondError(id, "invalid_request", "view must be a string", audit, nil)
+			return
+		}
+		rec = s.vm.byID[v.Str]
+		if rec == nil {
+			s.respondError(id, "view_not_found", "unknown view: "+v.Str, audit, nil)
+			return
+		}
+	} else if s.vm.focus != "" {
+		rec = s.vm.byID[s.vm.focus]
+	}
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		s.respondError(id, "invalid_request", "no focused shell/compile output view", audit, nil)
+		return
+	}
+	if !rec.Output.Running {
+		s.respondError(id, "event_failed", "command is not running", audit,
+			map[string]any{"view_id": rec.ID, "status": rec.Output.Status})
+		return
+	}
+	if rec.Output.cancel != nil && !rec.Output.cancelSent {
+		rec.Output.cancelSent = true
+		close(rec.Output.cancel)
+	}
+	s.seq++
+	snap := s.makeSnapshot(audit)
+	s.respond(id, map[string]any{
+		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+		"interrupted": true, "shell": rec.Output,
+	}, audit)
+	s.publish(snap)
+}
+
+func (s *contextService) handleShellEvent(ev shellEvent) {
+	if s == nil || s.vm == nil {
+		return
+	}
+	rec := s.vm.byID[ev.viewID]
+	if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+		return
+	}
+	out := rec.Output
+	if out.runID != ev.runID {
+		return
+	}
+	audit := &auditMeta{Source: "shell", Actor: "shell"}
+	switch ev.kind {
+	case "output":
+		if out.Truncated == false && ev.truncated {
+			out.Truncated = true
+		}
+		// Invalidate the lazy diagnostic index/list until output settles (or is
+		// parsed on demand during navigation).
+		out.diagParsed = false
+		out.Diagnostics = nil
+		out.DiagnosticsTruncated = false
+		out.DiagnosticCount = 0
+		out.DiagnosticIndex = -1
+		if ev.data != "" {
+			out.appendOutput(ev.data)
+			out.OutputBytes += len(ev.data)
+			if out.OutputBytes > out.OutputLimit && out.OutputLimit > 0 {
+				out.OutputBytes = out.OutputLimit
+				out.Truncated = true
+			}
+		}
+		out.touch()
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.publish(snap)
+	case "done":
+		out.Running = false
+		out.Status = ev.status
+		out.ExitCode = ev.exitCode
+		if ev.errMsg != "" {
+			out.Error = ev.errMsg
+		}
+		out.cancel = nil
+		out.cancelSent = false
+		if ev.status == shellStatusError {
+			out.ExitCode = nil
+		}
+		if out.Truncated {
+			out.appendLine(fmt.Sprintf("[output truncated at %d bytes]", out.OutputLimit))
+		}
+		if rec.Surface == shellSurfaceCompile || out.Kind == shellSurfaceCompile {
+			if out.ExitCode != nil {
+				out.appendLine(fmt.Sprintf("### Compile exit with %d", *out.ExitCode))
+			} else {
+				out.appendLine("### Compile " + out.Status)
+			}
+		}
+		out.ensureDiagnostics(s.shellRoot(), s.authToken)
+		out.touch()
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		s.publish(snap)
+	}
+}
+
+func restoredShellTitle(surface string) string {
+	if surface == shellSurfaceCompile {
+		return "Compile"
+	}
+	return "Shell"
+}
+
+func restoredShellState(surface string) *shellViewState {
+	return &shellViewState{
+		Kind: surface, Status: shellStatusRestored, Restored: true,
+		OutputLimit: shellMaxOutputBytes, TimeoutMs: shellDefaultTimeoutMs,
+		DiagnosticIndex: -1, DiagnosticLimit: shellDiagMaxCount,
+		lines: []string{""}, gen: 1,
+	}
+}

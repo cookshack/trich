@@ -1,0 +1,38 @@
+# M2-T2 Go logic backend. Go standard library only; no network/module
+# downloads. Override GO to use a different Go toolchain.
+GO ?= /home/matt/tools/m2/go/bin/go
+BIN := .build/trich-service
+NATIVE_BIN := .build/trich
+SRC := $(shell find . -type f -name '*.go' | LC_ALL=C sort)
+NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
+# Version key for the warm standby pool: hash of the build inputs (toolchain,
+# go.mod, all non-test Go sources recursively). Matches the wrapper's key
+# computation.
+BUILD_KEY := $(shell { printf 'trich-service-build-key-v1\n'; $(GO) version; cat go.mod; for f in $(NON_TEST_SRC); do printf '\nFILE %s\n' "$$f"; cat "$$f"; done; } 2>/dev/null | sha256sum | cut -c1-24)
+LDFLAGS := -X trich.BuildKey=v1-$(BUILD_KEY)
+
+all: build
+
+build: $(BIN) $(NATIVE_BIN)
+
+$(BIN): go.mod $(SRC)
+	@mkdir -p .build
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/trich-service
+
+$(NATIVE_BIN): go.mod $(SRC)
+	@mkdir -p .build
+	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(NATIVE_BIN) ./cmd/trich
+
+test: build
+	./test.sh
+
+test-fast:
+	./test.sh --fast
+
+test-list:
+	./test.sh --list
+
+clean:
+	rm -rf .build
+
+.PHONY: all build test test-fast test-list clean

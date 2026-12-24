@@ -1,0 +1,72 @@
+#!/bin/sh
+# Daily trich entry point: thin POSIX exec wrapper for the
+# Go launcher built from logic-go/cmd/trich by
+# `make -C logic-go build` (output: logic-go/.build/trich,
+# an ignored build artifact). No Node process is invoked. If the binary is
+# missing or older than logic-go sources/Makefile/go.mod (and optional go.sum),
+# this wrapper builds it with GO (env override), the baked toolchain path, or
+# `go` on PATH; otherwise it execs the prebuilt binary directly so signals,
+# stdin/stdout/stderr, exit codes, and log paths pass straight through.
+set -eu
+
+case "$0" in
+  */*) script_dir=${0%/*} ;;
+  *) script_dir=. ;;
+esac
+dir=$(CDPATH= cd -- "$script_dir/../logic-go" && pwd)
+bin="$dir/.build/trich"
+
+rebuild=0
+if [ ! -x "$bin" ]; then
+  rebuild=1
+elif command -v find >/dev/null 2>&1; then
+  newer=$(find "$dir" -type f \( -name '*.go' -o -name 'go.mod' -o -name 'Makefile' -o -name 'go.sum' \) -newer "$bin" -print -quit 2>/dev/null || true)
+  if [ -n "$newer" ]; then
+    rebuild=1
+  fi
+fi
+
+if [ "$rebuild" = 1 ]; then
+  if [ -n "${GO:-}" ]; then
+    go_bin=$GO
+  elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+    go_bin=/home/matt/tools/m2/go/bin/go
+  else
+    go_bin=$(command -v go || true)
+  fi
+  if [ -z "$go_bin" ] || [ ! -x "$go_bin" ]; then
+    if [ -n "${GO:-}" ]; then
+      echo "trich: Go launcher binary is stale/missing ($bin); GO=$GO is not an executable Go toolchain (run 'make -C logic-go build' in the dev container or set GO=/path/to/go)" >&2
+    else
+      echo "trich: Go launcher binary is stale/missing ($bin) and no Go toolchain is available (set GO=/path/to/go or run 'make -C logic-go build' in the dev container)" >&2
+    fi
+    echo "trich: service binary is stale/missing (launcher wrapper $bin); no Go toolchain on this host. Build it in the dev container: make -C logic-go build (or set GO=/path/to/go)." >&2
+    exit 2
+  fi
+  mkdir -p "$dir/.build"
+  tmp="$bin.tmp.$$"
+  ldflags=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    key=$(cd "$dir" && {
+      printf 'trich-service-build-key-v1\n'
+      "$go_bin" version
+      cat go.mod
+      find . -type f -name '*.go' ! -name '*_test.go' -print | LC_ALL=C sort | while IFS= read -r f; do
+        printf '\nFILE %s\n' "$f"
+        cat "$f"
+      done
+    } 2>/dev/null | sha256sum | cut -c1-24) || key=""
+    if [ -n "$key" ]; then
+      ldflags="-X trich.BuildKey=v1-$key"
+    fi
+  fi
+  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
+      "$go_bin" build -ldflags "$ldflags" -o "$tmp" ./cmd/trich); then
+    rm -f "$tmp"
+    echo "trich: failed to build Go launcher ($bin); run: make -C logic-go build" >&2
+    exit 1
+  fi
+  mv -f "$tmp" "$bin"
+fi
+
+exec "$bin" "$@"

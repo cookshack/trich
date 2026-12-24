@@ -1,0 +1,634 @@
+{
+  "schema": "trich-host-tests/v1",
+  "timestamp": "2026-12-23T12:20:59.999Z",
+  "total_wall_ms": 113464,
+  "jobs": 2,
+  "timeout_s": 120,
+  "fast": false,
+  "with_toplevel": true,
+  "selected": 73,
+  "feature_selected": 68,
+  "toplevel_selected": 5,
+  "skipped": 0,
+  "skipped_scripts": [],
+  "scripts": [
+    {
+      "name": "005-host-inprocess.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 51,
+      "exit_code": 0
+    },
+    {
+      "name": "006-fixture-selftest.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1041,
+      "exit_code": 0
+    },
+    {
+      "name": "010-core-host.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 732,
+      "exit_code": 0
+    },
+    {
+      "name": "020-service-client.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1174,
+      "exit_code": 0
+    },
+    {
+      "name": "030-unified.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 772,
+      "exit_code": 0
+    },
+    {
+      "name": "040-restore.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1463,
+      "exit_code": 0
+    },
+    {
+      "name": "050-m5.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2111,
+      "exit_code": 0
+    },
+    {
+      "name": "060-m6-dir.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 630,
+      "exit_code": 0
+    },
+    {
+      "name": "061-m6-code.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2724,
+      "exit_code": 0
+    },
+    {
+      "name": "062-m6-session-attention.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2325,
+      "exit_code": 0
+    },
+    {
+      "name": "070-m7-touch.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 619,
+      "exit_code": 0
+    },
+    {
+      "name": "071-m7-openfile-zoom.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1388,
+      "exit_code": 0
+    },
+    {
+      "name": "072-m7-dir-keys.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 937,
+      "exit_code": 0
+    },
+    {
+      "name": "073-m7-commands.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1589,
+      "exit_code": 0
+    },
+    {
+      "name": "074-m7-panes.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 500,
+      "exit_code": 0
+    },
+    {
+      "name": "075-m7-theme.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1564,
+      "exit_code": 0
+    },
+    {
+      "name": "076-m7-syntax.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2844,
+      "exit_code": 0
+    },
+    {
+      "name": "077-m7-windowed.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 5502,
+      "exit_code": 0
+    },
+    {
+      "name": "078-m7-tree-sitter.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 22782,
+      "exit_code": 0
+    },
+    {
+      "name": "080-m8-feedback-close.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 6395,
+      "exit_code": 0
+    },
+    {
+      "name": "081-m8-command-filter.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1266,
+      "exit_code": 0
+    },
+    {
+      "name": "082-m8-touch-scroll.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 4397,
+      "exit_code": 0
+    },
+    {
+      "name": "083-m8-window-state.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 476,
+      "exit_code": 0
+    },
+    {
+      "name": "084-m8-describe-ui.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1732,
+      "exit_code": 0
+    },
+    {
+      "name": "085-profile-config.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1234,
+      "exit_code": 0
+    },
+    {
+      "name": "086-open-prompts.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1764,
+      "exit_code": 0
+    },
+    {
+      "name": "087-workspace-search.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 5336,
+      "exit_code": 0
+    },
+    {
+      "name": "088-man.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1999,
+      "exit_code": 0
+    },
+    {
+      "name": "089-dir-ops.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1146,
+      "exit_code": 0
+    },
+    {
+      "name": "090-edit-keys.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1186,
+      "exit_code": 0
+    },
+    {
+      "name": "091-core-editor.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2404,
+      "exit_code": 0
+    },
+    {
+      "name": "092-modind-cg.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1254,
+      "exit_code": 0
+    },
+    {
+      "name": "093-gutter.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 849,
+      "exit_code": 0
+    },
+    {
+      "name": "094-cursor.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1400,
+      "exit_code": 0
+    },
+    {
+      "name": "095-buffers-modehelp.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3010,
+      "exit_code": 0
+    },
+    {
+      "name": "096-samples-list-nav.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1822,
+      "exit_code": 0
+    },
+    {
+      "name": "097-yn-prompt.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1611,
+      "exit_code": 0
+    },
+    {
+      "name": "098-startup-latency.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 527,
+      "exit_code": 0
+    },
+    {
+      "name": "099-globalkeys.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2010,
+      "exit_code": 0
+    },
+    {
+      "name": "100-shrug.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 795,
+      "exit_code": 0
+    },
+    {
+      "name": "101-messages.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 7466,
+      "exit_code": 0
+    },
+    {
+      "name": "102-clean-ui.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 740,
+      "exit_code": 0
+    },
+    {
+      "name": "103-code-config.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 574,
+      "exit_code": 0
+    },
+    {
+      "name": "103-newline-indent.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1027,
+      "exit_code": 0
+    },
+    {
+      "name": "104-about-describe-command.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1564,
+      "exit_code": 0
+    },
+    {
+      "name": "105-file-change-guard.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2238,
+      "exit_code": 0
+    },
+    {
+      "name": "106-add-tab.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2484,
+      "exit_code": 0
+    },
+    {
+      "name": "107-pane-edges.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3661,
+      "exit_code": 0
+    },
+    {
+      "name": "108-mouse-selection.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 4880,
+      "exit_code": 0
+    },
+    {
+      "name": "109-dabbrev-complete.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2057,
+      "exit_code": 0
+    },
+    {
+      "name": "110-interactive-latency.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2888,
+      "exit_code": 0
+    },
+    {
+      "name": "111-code-prompt-history.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3036,
+      "exit_code": 0
+    },
+    {
+      "name": "112-code-click-rows.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1498,
+      "exit_code": 0
+    },
+    {
+      "name": "113-render-hotpath.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1528,
+      "exit_code": 0
+    },
+    {
+      "name": "114-open-line-dir.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1068,
+      "exit_code": 0
+    },
+    {
+      "name": "115-overlay-clicks.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 2343,
+      "exit_code": 0
+    },
+    {
+      "name": "116-assist-sidebar.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3175,
+      "exit_code": 0
+    },
+    {
+      "name": "117-dir-windowed.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 931,
+      "exit_code": 0
+    },
+    {
+      "name": "118-input-pipeline.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3736,
+      "exit_code": 0
+    },
+    {
+      "name": "119-safe-quit.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 4207,
+      "exit_code": 0
+    },
+    {
+      "name": "120-assist-extras.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3589,
+      "exit_code": 0
+    },
+    {
+      "name": "121-pane-resize.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1887,
+      "exit_code": 0
+    },
+    {
+      "name": "122-frame-pacing.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1873,
+      "exit_code": 0
+    },
+    {
+      "name": "123-option-scope.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1511,
+      "exit_code": 0
+    },
+    {
+      "name": "126-shell-compile.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 940,
+      "exit_code": 0
+    },
+    {
+      "name": "127-shell-errors.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1499,
+      "exit_code": 0
+    },
+    {
+      "name": "128-shell-runline.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 1875,
+      "exit_code": 0
+    },
+    {
+      "name": "129-code-mounts.sh",
+      "kind": "feature",
+      "status": "pass",
+      "wall_ms": 3795,
+      "exit_code": 0
+    },
+    {
+      "name": "test-clipboard.sh",
+      "kind": "toplevel",
+      "status": "pass",
+      "wall_ms": 3719,
+      "exit_code": 0
+    },
+    {
+      "name": "test-saveas.sh",
+      "kind": "toplevel",
+      "status": "pass",
+      "wall_ms": 3545,
+      "exit_code": 0
+    },
+    {
+      "name": "test-editops-legacy.sh",
+      "kind": "toplevel",
+      "status": "pass",
+      "wall_ms": 14866,
+      "exit_code": 0
+    },
+    {
+      "name": "test-editops-windowed.sh",
+      "kind": "toplevel",
+      "status": "pass",
+      "wall_ms": 14270,
+      "exit_code": 0
+    },
+    {
+      "name": "test-keys.sh",
+      "kind": "toplevel",
+      "status": "pass",
+      "wall_ms": 4728,
+      "exit_code": 0
+    }
+  ],
+  "slowest": [
+    "078-m7-tree-sitter.sh",
+    "test-editops-legacy.sh",
+    "test-editops-windowed.sh",
+    "101-messages.sh",
+    "080-m8-feedback-close.sh",
+    "077-m7-windowed.sh",
+    "087-workspace-search.sh",
+    "108-mouse-selection.sh",
+    "test-keys.sh",
+    "082-m8-touch-scroll.sh",
+    "119-safe-quit.sh",
+    "129-code-mounts.sh",
+    "118-input-pipeline.sh",
+    "test-clipboard.sh",
+    "107-pane-edges.sh",
+    "120-assist-extras.sh",
+    "test-saveas.sh",
+    "116-assist-sidebar.sh",
+    "111-code-prompt-history.sh",
+    "095-buffers-modehelp.sh",
+    "110-interactive-latency.sh",
+    "076-m7-syntax.sh",
+    "061-m6-code.sh",
+    "106-add-tab.sh",
+    "091-core-editor.sh",
+    "115-overlay-clicks.sh",
+    "062-m6-session-attention.sh",
+    "105-file-change-guard.sh",
+    "050-m5.sh",
+    "109-dabbrev-complete.sh",
+    "099-globalkeys.sh",
+    "088-man.sh",
+    "121-pane-resize.sh",
+    "128-shell-runline.sh",
+    "122-frame-pacing.sh",
+    "096-samples-list-nav.sh",
+    "086-open-prompts.sh",
+    "084-m8-describe-ui.sh",
+    "097-yn-prompt.sh",
+    "073-m7-commands.sh",
+    "075-m7-theme.sh",
+    "104-about-describe-command.sh",
+    "113-render-hotpath.sh",
+    "123-option-scope.sh",
+    "127-shell-errors.sh",
+    "112-code-click-rows.sh",
+    "040-restore.sh",
+    "094-cursor.sh",
+    "071-m7-openfile-zoom.sh",
+    "081-m8-command-filter.sh",
+    "092-modind-cg.sh",
+    "085-profile-config.sh",
+    "090-edit-keys.sh",
+    "020-service-client.sh",
+    "089-dir-ops.sh",
+    "114-open-line-dir.sh",
+    "006-fixture-selftest.sh",
+    "103-newline-indent.sh",
+    "126-shell-compile.sh",
+    "072-m7-dir-keys.sh",
+    "117-dir-windowed.sh",
+    "093-gutter.sh",
+    "100-shrug.sh",
+    "030-unified.sh",
+    "102-clean-ui.sh",
+    "010-core-host.sh",
+    "060-m6-dir.sh",
+    "070-m7-touch.sh",
+    "103-code-config.sh",
+    "098-startup-latency.sh",
+    "074-m7-panes.sh",
+    "083-m8-window-state.sh",
+    "005-host-inprocess.sh"
+  ],
+  "meta": {
+    "timestamp": "2026-12-23T12:21:41.067Z",
+    "hostname": "a5f65a389994",
+    "platform": "linux",
+    "release": "7.0.0-48-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395165696,
+    "node": "v24.24.0",
+    "go": "go version go1.27.5 linux/amd64",
+    "cc": "cc (Debian 12.2.0-14+deb12u1) 12.2.0",
+    "weston": "weston 10.0.1",
+    "cpuAffinity": "0-7",
+    "perfAffinity": "0,4",
+    "gitHead": "e828ff0e24ab1a608d5f1ead1ce75305571556e5",
+    "gitStatus": "clean",
+    "capture_mode": "routine",
+    "host_jobs": 2,
+    "loadavgAtStart": [
+      0.9,
+      1.02,
+      1.32
+    ],
+    "loadavgAtEnd": [
+      2.79,
+      3.24,
+      2.31
+    ],
+    "command": "make -C host-wayland check (runner --with-toplevel --json <out>)",
+    "capture": "bench/test-suite-capture.mjs --mode routine (nested in m5/check)"
+  }
+}

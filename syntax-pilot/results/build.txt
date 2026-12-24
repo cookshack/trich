@@ -1,0 +1,46 @@
+# M7-T17 build measurements (Linux 7.0.0-44-generic x86_64, gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 8 CPUs)
+# date: 2026-12-20T02:44:16Z, CC=gcc, -j1
+## -O2 per-component compile (each target from clean tree)
+O2 build/tree-sitter.o           wall=4.61s user=4.44s sys=0.08s maxrss_kb=146804
+O2 build/go_parser.o             wall=0.49s user=0.37s sys=0.03s maxrss_kb=53412
+O2 build/json_parser.o           wall=0.07s user=0.06s sys=0.00s maxrss_kb=32976
+O2 build/c_parser.o              wall=0.47s user=0.40s sys=0.02s maxrss_kb=69696
+O2 build/syntax_pilot.o          wall=0.27s user=0.19s sys=0.01s maxrss_kb=38256
+O2 link build/syntax-pilot       wall=0.03s user=0.02s sys=0.01s maxrss_kb=10992
+-rw-r--r-- 1 matt matt  641600 Dec 20 04:44 build/c_parser.o
+-rw-r--r-- 1 matt matt  234376 Dec 20 04:44 build/go_parser.o
+-rw-r--r-- 1 matt matt   10408 Dec 20 04:44 build/json_parser.o
+-rwxr-xr-x 1 matt matt 1090104 Dec 20 04:44 build/syntax-pilot
+-rw-r--r-- 1 matt matt   29200 Dec 20 04:44 build/syntax_pilot.o
+-rw-r--r-- 1 matt matt  274000 Dec 20 04:44 build/tree-sitter.o
+   text	   data	    bss	    dec	    hex	filename
+1041851	   7544	     48	1049443	 100363	build/syntax-pilot
+## -O2 clean full build
+O2 clean full build              wall=6.09s user=5.70s sys=0.15s maxrss_kb=146936
+## -O2 incremental (touch file, make -j1, relink)
+O2 incremental harness           wall=0.29s user=0.20s sys=0.02s maxrss_kb=38164
+O2 incremental runtime           wall=4.53s user=4.42s sys=0.07s maxrss_kb=146904
+O2 incremental go grammar        wall=0.50s user=0.42s sys=0.03s maxrss_kb=53600
+O2 incremental json grammar      wall=0.09s user=0.07s sys=0.01s maxrss_kb=32936
+O2 incremental c grammar         wall=0.53s user=0.45s sys=0.03s maxrss_kb=69712
+## -O0 clean full build + incremental harness
+O0 clean full build              wall=1.72s user=1.49s sys=0.10s maxrss_kb=77056
+-rw-r--r-- 1 matt matt  641672 Dec 20 04:44 build/c_parser.o
+-rw-r--r-- 1 matt matt  237568 Dec 20 04:44 build/go_parser.o
+-rw-r--r-- 1 matt matt   10784 Dec 20 04:44 build/json_parser.o
+-rwxr-xr-x 1 matt matt 1149232 Dec 20 04:44 build/syntax-pilot
+-rw-r--r-- 1 matt matt   28144 Dec 20 04:44 build/syntax_pilot.o
+-rw-r--r-- 1 matt matt  328088 Dec 20 04:44 build/tree-sitter.o
+   text	   data	    bss	    dec	    hex	filename
+1089952	   7568	     48	1097568	 10bf60	build/syntax-pilot
+O0 incremental harness           wall=0.07s user=0.06s sys=0.01s maxrss_kb=31544
+## restored -O2 clean full build
+O2 clean full build (final)      wall=6.20s user=5.80s sys=0.15s maxrss_kb=146640
+-rw-r--r-- 1 matt matt  641600 Dec 20 04:44 build/c_parser.o
+-rw-r--r-- 1 matt matt  234376 Dec 20 04:44 build/go_parser.o
+-rw-r--r-- 1 matt matt   10408 Dec 20 04:44 build/json_parser.o
+-rwxr-xr-x 1 matt matt 1090104 Dec 20 04:44 build/syntax-pilot
+-rw-r--r-- 1 matt matt   29200 Dec 20 04:44 build/syntax_pilot.o
+-rw-r--r-- 1 matt matt  274000 Dec 20 04:44 build/tree-sitter.o
+   text	   data	    bss	    dec	    hex	filename
+1041851	   7544	     48	1049443	 100363	build/syntax-pilot

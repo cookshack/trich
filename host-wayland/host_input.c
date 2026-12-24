@@ -1,0 +1,7559 @@
+/* Keyboard/xkb tokens, key event repeat, pointer/touch/axis and interactive scroll coalescing.
+ * Split mechanically from wayland-host.c; behavior preserved. */
+#include "host_internal.h"
+
+/* File-local forward declarations. */
+static void host_scroll_async_queue(Host *h, int dy, int dx);
+static int host_scroll_async_dispatch(Host *h);
+static int host_cursor_desired_kind(Host *h);
+static int host_scrollbar_hit_at(Host *h, int bx, int by);
+static int host_hscroll_key(Host *h, const char *seq);
+static void build_status(Host *h, char *out, size_t cap, int log_safe);
+static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
+                                    int shift);
+
+
+
+static const char *axis_source_name(uint32_t source) {
+  switch (source) {
+  case WL_POINTER_AXIS_SOURCE_WHEEL:
+    return "wheel";
+  case WL_POINTER_AXIS_SOURCE_FINGER:
+    return "finger";
+  case WL_POINTER_AXIS_SOURCE_CONTINUOUS:
+    return "continuous";
+  case WL_POINTER_AXIS_SOURCE_WHEEL_TILT:
+    return "wheel_tilt";
+  default:
+    return "unknown";
+  }
+}
+
+
+static const char *axis_name(uint32_t axis) {
+  if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL)
+    return "vertical";
+  if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL)
+    return "horizontal";
+  return "other";
+}
+
+
+int axis_parse_name(const char *name, uint32_t *out) {
+  if (!name || !out)
+    return -1;
+  if (strcasecmp(name, "vertical") == 0 || strcmp(name, "0") == 0 ||
+      strcasecmp(name, "v") == 0) {
+    *out = WL_POINTER_AXIS_VERTICAL_SCROLL;
+    return 0;
+  }
+  if (strcasecmp(name, "horizontal") == 0 || strcmp(name, "1") == 0 ||
+      strcasecmp(name, "h") == 0) {
+    *out = WL_POINTER_AXIS_HORIZONTAL_SCROLL;
+    return 0;
+  }
+  return -1;
+}
+
+
+static int axis_clamp_steps(int steps) {
+  if (steps > AXIS_MAX_EVENT_STEPS)
+    return AXIS_MAX_EVENT_STEPS;
+  if (steps < -AXIS_MAX_EVENT_STEPS)
+    return -AXIS_MAX_EVENT_STEPS;
+  return steps;
+}
+
+
+int axis_is_touchpad(uint32_t source) {
+  return source == WL_POINTER_AXIS_SOURCE_FINGER ||
+         source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
+}
+
+
+/* Horizontal scrolling also accepts Shift+vertical wheel/touchpad movement.
+ * Scripts can force the same path deterministically via axis_shift_override. */
+static uint32_t host_axis_effective(Host *h, uint32_t axis) {
+  int shift = 0;
+
+  if (!h)
+    return axis;
+  if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL)
+    return axis;
+  shift = h->axis_shift_override ? 1 : 0;
+  if (!shift && h->xkb_state)
+    shift = xkb_state_mod_name_is_active(h->xkb_state, XKB_MOD_NAME_SHIFT,
+                                         XKB_STATE_MODS_EFFECTIVE) > 0;
+  return shift ? WL_POINTER_AXIS_HORIZONTAL_SCROLL : axis;
+}
+
+
+static void axis_fling_stop(Host *h, const char *reason) {
+  if (!h || !h->axis_fling_active)
+    return;
+  printf("info pointer axis_fling start=0 velocity=0.000 reason=%s "
+         "total=%.3f ticks=%d\n",
+         reason ? reason : "stop", h->axis_fling_total, h->axis_fling_ticks);
+  fflush(stdout);
+  h->axis_fling_active = 0;
+  h->axis_fling_velocity = 0.0;
+  h->axis_fling_accum = 0.0;
+  h->axis_fling_time_ms = 0.0;
+  h->axis_motion_pending = 0;
+}
+
+
+void axis_velocity_reset(Host *h) {
+  h->axis_vel_y = 0.0;
+  h->axis_have_event_time = 0;
+  h->axis_last_event_ms = 0.0;
+}
+
+
+void host_axis_abort_motion(Host *h, const char *reason) {
+  if (!h)
+    return;
+  if (h->axis_fling_active)
+    axis_fling_stop(h, reason);
+  h->axis_motion_pending = 0;
+  axis_velocity_reset(h);
+  h->axis_last_vertical_touchpad = 0;
+}
+
+
+static void axis_velocity_update(Host *h, double event_ms, double delta_lines) {
+  double dt;
+  double inst;
+
+  if (!h || !isfinite(event_ms) || !isfinite(delta_lines))
+    return;
+  if (!h->axis_have_event_time) {
+    h->axis_have_event_time = 1;
+    h->axis_last_event_ms = event_ms;
+    return;
+  }
+  dt = event_ms - h->axis_last_event_ms;
+  if (!isfinite(dt) || dt < 0.0 || dt > AXIS_GESTURE_GAP_MS) {
+    h->axis_last_event_ms = event_ms;
+    h->axis_vel_y = 0.0;
+    return;
+  }
+  if (dt <= 0.0)
+    return;
+  inst = delta_lines * 1000.0 / dt;
+  if (inst > AXIS_FLING_MAX_VELOCITY)
+    inst = AXIS_FLING_MAX_VELOCITY;
+  if (inst < -AXIS_FLING_MAX_VELOCITY)
+    inst = -AXIS_FLING_MAX_VELOCITY;
+  if (h->axis_vel_y == 0.0 || (h->axis_vel_y > 0.0) != (inst > 0.0))
+    h->axis_vel_y = inst;
+  else
+    h->axis_vel_y = 0.5 * h->axis_vel_y + 0.5 * inst;
+  h->axis_last_event_ms = event_ms;
+}
+
+
+void host_axis_fling_start(Host *h, double velocity,
+                                  const char *trigger) {
+  double now;
+
+  if (!h || h->axis_fling_active || !isfinite(velocity))
+    return;
+  if (fabs(velocity) < AXIS_FLING_START_VELOCITY)
+    return;
+  if (velocity > AXIS_FLING_MAX_VELOCITY)
+    velocity = AXIS_FLING_MAX_VELOCITY;
+  if (velocity < -AXIS_FLING_MAX_VELOCITY)
+    velocity = -AXIS_FLING_MAX_VELOCITY;
+  now = now_ms();
+  h->axis_fling_active = 1;
+  h->axis_fling_velocity = velocity;
+  h->axis_fling_accum = 0.0;
+  h->axis_fling_total = 0.0;
+  h->axis_fling_time_ms = 0.0;
+  h->axis_fling_ticks = 0;
+  h->axis_fling_next_ms =
+      now + (h->scroll_async_mode ? AXIS_FLING_INTERACTIVE_TICK_MS
+                                  : AXIS_FLING_TICK_MS);
+  h->axis_fling_last_ms = now;
+  h->axis_motion_pending = 0;
+  printf("info pointer axis_fling start=1 velocity=%.3f trigger=%s "
+         "axis=vertical\n",
+         velocity, trigger ? trigger : "stop");
+  fflush(stdout);
+}
+
+
+static int axis_scroll_at_bound(Host *h, int direction) {
+  int lines = 0;
+  int rows;
+  int max_scroll;
+
+  if (!h || direction == 0)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p;
+
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    if (v->n_panes > 0) {
+      const ServiceViewEntry *e;
+
+      if (!p)
+        return 0;
+      e = p->view ? service_view_find_entry(v, p->view) : NULL;
+      lines = host_code_row_count(e);
+      rows = p->rows > 0 ? p->rows : h->vis_rows;
+      if (lines <= 0 || rows <= 0)
+        return 0;
+      max_scroll = lines > rows ? lines - rows : 0;
+      if (direction > 0 && p->first_line >= max_scroll)
+        return 1;
+      if (direction < 0 && p->first_line <= 0)
+        return 1;
+      return 0;
+    }
+    if (h->windowed_on) {
+      const ServiceViewEntry *ae = service_active_entry(v);
+
+      lines = ae ? service_entry_line_count(ae) : 1;
+    }
+    else
+      lines = v->has_buffer && v->buffer_text
+                  ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    if (direction > 0 && h->scroll_top >= max_scroll)
+      return 1;
+    if (direction < 0 && h->scroll_top <= 0)
+      return 1;
+    return 0;
+  }
+  if (!h->core)
+    return 0;
+  if (slice_current_index(h->core) >= 0)
+    lines = count_lines(slice_current_text(h->core),
+                        strlen(slice_current_text(h->core)));
+  else
+    lines = 1;
+  max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+  if (direction > 0 && h->scroll_top >= max_scroll)
+    return 1;
+  if (direction < 0 && h->scroll_top <= 0)
+    return 1;
+  return 0;
+}
+
+
+void host_axis_source(Host *h, uint32_t source) {
+  if (!h)
+    return;
+  if (h->axis_fling_active) {
+    axis_fling_stop(h, "new_input");
+    axis_velocity_reset(h);
+    h->axis_last_vertical_touchpad = 0;
+  }
+  if (!axis_is_touchpad(source)) {
+    h->axis_motion_pending = 0;
+    axis_velocity_reset(h);
+    h->axis_last_vertical_touchpad = 0;
+  }
+  h->axis_source = source;
+  printf("pointer axis_source source=%u name=%s\n", source,
+         axis_source_name(source));
+  fflush(stdout);
+}
+
+
+static void host_axis_stop_impl(Host *h, uint32_t time, double stop_host_ms,
+                                uint32_t axis) {
+  uint32_t eff;
+
+  if (!h)
+    return;
+  eff = host_axis_effective(h, axis);
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL)
+    h->axis_discrete_y = 0;
+  else if (eff == WL_POINTER_AXIS_HORIZONTAL_SCROLL)
+    h->axis_discrete_x = 0;
+  printf("pointer axis_stop time=%u axis=%u name=%s\n", time, axis,
+         axis_name(eff));
+  fflush(stdout);
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    double age = stop_host_ms - h->axis_last_motion_ms;
+
+    if (!h->axis_fling_active && h->axis_last_vertical_touchpad &&
+        axis_is_touchpad(h->axis_source) && isfinite(age) && age >= 0.0 &&
+        age <= AXIS_FLING_RECENT_MS &&
+        fabs(h->axis_vel_y) >= AXIS_FLING_START_VELOCITY)
+      host_axis_fling_start(h, h->axis_vel_y, "stop");
+    h->axis_motion_pending = 0;
+    axis_velocity_reset(h);
+    h->axis_last_vertical_touchpad = 0;
+  }
+}
+
+
+static void host_axis_stop(Host *h, uint32_t time, uint32_t axis) {
+  host_axis_stop_impl(h, time, now_ms(), axis);
+}
+
+
+void host_axis_stop_script(Host *h, uint32_t axis, int has_time,
+                                  double time_ms) {
+  uint32_t raw = 0;
+
+  if (!h)
+    return;
+  if (has_time && isfinite(time_ms)) {
+    if (time_ms < 0.0)
+      time_ms = 0.0;
+    h->axis_script_time_ms = time_ms;
+    raw = (uint32_t)time_ms;
+  }
+  host_axis_stop_impl(h, raw, h->axis_script_time_ms, axis);
+}
+
+
+void host_axis_discrete(Host *h, uint32_t axis, int32_t discrete) {
+  int v;
+  uint32_t eff;
+
+  if (!h)
+    return;
+  host_axis_abort_motion(h, "new_axis");
+  eff = host_axis_effective(h, axis);
+  v = axis_clamp_steps((int)discrete);
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL)
+    h->axis_discrete_y = v;
+  else if (eff == WL_POINTER_AXIS_HORIZONTAL_SCROLL)
+    h->axis_discrete_x = v;
+  printf("pointer axis_discrete axis=%u name=%s discrete=%d clamped=%d\n",
+         axis, axis_name(eff), discrete, v);
+  fflush(stdout);
+}
+
+
+void host_axis_value120(Host *h, uint32_t axis, int32_t value120) {
+  double lines;
+  uint32_t eff;
+
+  if (!h || value120 == 0)
+    return;
+  host_axis_abort_motion(h, "new_axis");
+  eff = host_axis_effective(h, axis);
+  if (value120 > 1200)
+    value120 = 1200;
+  if (value120 < -1200)
+    value120 = -1200;
+  lines = (double)value120 / 120.0;
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    h->axis_accum_y += lines;
+    h->axis_value120_pending_y = 1;
+  }
+  else if (eff == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+    h->axis_accum_x += lines;
+    h->axis_value120_pending_x = 1;
+  }
+  printf("pointer axis_value120 axis=%u name=%s value120=%d accum=%.2f\n",
+         axis, axis_name(eff), value120,
+         eff == WL_POINTER_AXIS_VERTICAL_SCROLL ? h->axis_accum_y
+                                                : h->axis_accum_x);
+  fflush(stdout);
+}
+
+
+static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
+                                         double event_ms, double host_ms,
+                                         uint32_t axis, wl_fixed_t value) {
+  double v = wl_fixed_to_double(value);
+  double *accum;
+  int *discrete;
+  int *value120_pending;
+  int steps = 0;
+  int touchpad;
+  int used_axis_value = 0;
+  double delta_lines = 0.0;
+  uint32_t eff;
+
+  if (!h)
+    return;
+  if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL &&
+      axis != WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+    printf("pointer axis time=%u axis=%u name=%s value=%.2f ignored=1\n",
+           time_raw, axis, axis_name(axis), v);
+    fflush(stdout);
+    return;
+  }
+  if (!isfinite(v))
+    return;
+  eff = host_axis_effective(h, axis);
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    accum = &h->axis_accum_y;
+    discrete = &h->axis_discrete_y;
+    value120_pending = &h->axis_value120_pending_y;
+  }
+  else {
+    accum = &h->axis_accum_x;
+    discrete = &h->axis_discrete_x;
+    value120_pending = &h->axis_value120_pending_x;
+  }
+  if (eff != axis)
+    printf("pointer axis time=%u axis=%u name=%s value=%.2f source=%s "
+           "effective=%s\n",
+           time_raw, axis, axis_name(axis), v,
+           axis_source_name(h->axis_source), axis_name(eff));
+  else
+    printf("pointer axis time=%u axis=%u name=%s value=%.2f source=%s\n",
+           time_raw, axis, axis_name(axis), v,
+           axis_source_name(h->axis_source));
+  fflush(stdout);
+  touchpad = axis_is_touchpad(h->axis_source);
+  if (h->axis_fling_active) {
+    axis_fling_stop(h, "new_axis");
+    axis_velocity_reset(h);
+    h->axis_last_vertical_touchpad = 0;
+  }
+  if (!touchpad) {
+    h->axis_motion_pending = 0;
+    axis_velocity_reset(h);
+    h->axis_last_vertical_touchpad = 0;
+  }
+  if (*value120_pending) {
+    *value120_pending = 0;
+    steps = (int)(*accum);
+    *accum -= (double)steps;
+    if (steps > AXIS_MAX_EVENT_STEPS || steps < -AXIS_MAX_EVENT_STEPS) {
+      steps = axis_clamp_steps(steps);
+      *accum = 0.0;
+    }
+  }
+  else if (*discrete != 0) {
+    steps = axis_clamp_steps(*discrete);
+    *discrete = 0;
+  }
+  else if (touchpad) {
+    if (v > AXIS_TOUCHPAD_MAX_EVENT_UNITS)
+      v = AXIS_TOUCHPAD_MAX_EVENT_UNITS;
+    if (v < -AXIS_TOUCHPAD_MAX_EVENT_UNITS)
+      v = -AXIS_TOUCHPAD_MAX_EVENT_UNITS;
+    delta_lines = v / AXIS_TOUCHPAD_UNITS_PER_LINE;
+    *accum += delta_lines;
+    steps = (int)(*accum);
+    *accum -= (double)steps;
+    if (steps > AXIS_TOUCHPAD_MAX_EVENT_STEPS ||
+        steps < -AXIS_TOUCHPAD_MAX_EVENT_STEPS) {
+      if (steps > 0)
+        steps = AXIS_TOUCHPAD_MAX_EVENT_STEPS;
+      else
+        steps = -AXIS_TOUCHPAD_MAX_EVENT_STEPS;
+      *accum = 0.0;
+    }
+    used_axis_value = 1;
+  }
+  else {
+    if (v > AXIS_STEP_UNITS * (double)AXIS_MAX_EVENT_STEPS)
+      v = AXIS_STEP_UNITS * (double)AXIS_MAX_EVENT_STEPS;
+    if (v < -AXIS_STEP_UNITS * (double)AXIS_MAX_EVENT_STEPS)
+      v = -AXIS_STEP_UNITS * (double)AXIS_MAX_EVENT_STEPS;
+    delta_lines = v / AXIS_STEP_UNITS;
+    *accum += delta_lines;
+    steps = (int)(*accum);
+    *accum -= (double)steps;
+    if (steps > AXIS_MAX_EVENT_STEPS || steps < -AXIS_MAX_EVENT_STEPS) {
+      steps = axis_clamp_steps(steps);
+      *accum = 0.0;
+    }
+    if (steps == 0 && (h->axis_source == WL_POINTER_AXIS_SOURCE_WHEEL ||
+                       h->axis_source == WL_POINTER_AXIS_SOURCE_WHEEL_TILT) &&
+        fabs(v) >= 1.0) {
+      steps = v > 0.0 ? 1 : -1;
+      *accum = 0.0;
+    }
+    used_axis_value = 1;
+  }
+  if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    if (steps != 0) {
+      h->axis_pending_dy += steps;
+      if (h->axis_pending_dy > AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dy = AXIS_MAX_BURST_STEPS;
+      if (h->axis_pending_dy < -AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dy = -AXIS_MAX_BURST_STEPS;
+    }
+    if (touchpad && used_axis_value && delta_lines != 0.0) {
+      axis_velocity_update(h, event_ms, delta_lines);
+      h->axis_last_motion_ms = host_ms;
+      h->axis_last_vertical_touchpad = 1;
+      if (fabs(h->axis_vel_y) >= AXIS_FLING_START_VELOCITY)
+        h->axis_motion_pending = 1;
+      else
+        h->axis_motion_pending = 0;
+    }
+    else if (!touchpad) {
+      h->axis_last_vertical_touchpad = 0;
+      h->axis_motion_pending = 0;
+    }
+  }
+  else {
+    if (steps != 0) {
+      h->axis_pending_dx += steps;
+      if (h->axis_pending_dx > AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dx = AXIS_MAX_BURST_STEPS;
+      if (h->axis_pending_dx < -AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dx = -AXIS_MAX_BURST_STEPS;
+    }
+  }
+}
+
+
+static void host_pointer_axis_event(Host *h, uint32_t time, uint32_t axis,
+                                    wl_fixed_t value) {
+  double now = now_ms();
+  double ems = time != 0 ? (double)time : now;
+
+  host_pointer_axis_event_impl(h, time, ems, now, axis, value);
+}
+
+
+void host_pointer_axis_event_script(Host *h, double vtime,
+                                           uint32_t time_raw, uint32_t axis,
+                                           wl_fixed_t value) {
+  host_pointer_axis_event_impl(h, time_raw, vtime, vtime, axis, value);
+}
+
+
+/* ---------- interactive scroll coalescing / async pipeline ---------- */
+
+int host_scroll_async_active(const Host *h) {
+  return h && h->scroll_async_mode && h->svc;
+}
+
+
+static int axis_add_clamp(int base, int delta) {
+  int v = base + delta;
+
+  if (v > AXIS_MAX_BURST_STEPS)
+    return AXIS_MAX_BURST_STEPS;
+  if (v < -AXIS_MAX_BURST_STEPS)
+    return -AXIS_MAX_BURST_STEPS;
+  return v;
+}
+
+
+static void host_scroll_async_queue(Host *h, int dy, int dx) {
+  if (!h || (dy == 0 && dx == 0))
+    return;
+  h->scroll_async_pending_dy =
+      axis_add_clamp(h->scroll_async_pending_dy, dy);
+  h->scroll_async_pending_dx =
+      axis_add_clamp(h->scroll_async_pending_dx, dx);
+  h->scroll_async_batches++;
+}
+
+
+static int host_scroll_async_dispatch(Host *h) {
+  const ServiceView *v;
+  const ServicePane *p;
+  char pane_esc[128];
+  char fields[256];
+  char line[16384];
+  int dy;
+  int dx;
+  int id;
+  int n;
+  int batches;
+
+  if (!host_scroll_async_active(h) || h->scroll_inflight)
+    return 0;
+  if (host_input_inflight(h))
+    return 0;
+  if (h->scroll_async_pending_dy == 0 && h->scroll_async_pending_dx == 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0])
+    return 0;
+  dy = h->scroll_async_pending_dy;
+  dx = h->scroll_async_pending_dx;
+  h->scroll_async_pending_dy = 0;
+  h->scroll_async_pending_dx = 0;
+  if (dy == 0 && dx == 0)
+    return 0;
+  if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0) {
+    host_scroll_async_queue(h, dy, dx);
+    return 0;
+  }
+  if (dx != 0 && dy != 0)
+    snprintf(fields, sizeof(fields),
+             "\"pane\":\"%s\",\"dx\":%d,\"dy\":%d", pane_esc, dx, dy);
+  else if (dx != 0)
+    snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dx\":%d",
+             pane_esc, dx);
+  else
+    snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
+             pane_esc, dy);
+  id = service_client_next_id(h->svc);
+  n = snprintf(line, sizeof(line),
+               "{\"v\":1,\"id\":\"w%d\",\"op\":\"view-scroll\",%s,"
+               "\"base_seq\":%d,\"source\":\"window\",\"actor\":\"window\"}",
+               id, fields, v->seq);
+  if (n < 0 || (size_t)n >= sizeof(line)) {
+    host_scroll_async_queue(h, dy, dx);
+    return -1;
+  }
+  if (service_client_send_request(h->svc, line) != 0) {
+    fprintf(stderr, "host: cannot send service request view-scroll\n");
+    host_scroll_async_queue(h, dy, dx);
+    return -1;
+  }
+  printf("info window_request id=w%d op=view-scroll base_seq=%d fields=%.220s\n",
+         id, v->seq, fields);
+  batches = h->scroll_async_batches - h->scroll_async_batches_sent;
+  if (batches < 1)
+    batches = 1;
+  h->scroll_async_batches_sent = h->scroll_async_batches;
+  h->scroll_inflight = 1;
+  h->scroll_inflight_id = id;
+  h->scroll_inflight_dy = dy;
+  h->scroll_inflight_dx = dx;
+  h->scroll_inflight_batches = batches;
+  h->scroll_inflight_start_ms = now_ms();
+  h->scroll_async_frame_sent = 1;
+  h->scroll_async_requests++;
+  printf("info host_scroll_async action=send id=w%d dy=%d dx=%d "
+         "coalesced=%d inflight=1\n",
+         id, dy, dx, batches > 1 ? batches - 1 : 0);
+  fflush(stdout);
+  return 1;
+}
+
+
+/* One nonblocking scroll request per presented frame, dispatched early
+ * (even while the compositor still holds the previous frame) so the service
+ * response is ready for the next frame callback. Further touchpad/wheel/fling
+ * flushes coalesce into the pending delta until the next frame is presented. */
+int host_scroll_async_pump(Host *h) {
+  if (!host_scroll_async_active(h) || h->scroll_inflight)
+    return 0;
+  if (h->scroll_async_frame_sent)
+    return 0;
+  if (h->scroll_async_pending_dy == 0 && h->scroll_async_pending_dx == 0)
+    return 0;
+  return host_scroll_async_dispatch(h);
+}
+
+
+int host_scroll_async_complete(Host *h) {
+  const char *rid;
+  char expect[32];
+  int ok;
+  const char *code;
+  double wait_ms;
+  int dy;
+  int dx;
+
+  if (!h || !h->scroll_inflight)
+    return 0;
+  if (!h->svc) {
+    h->scroll_inflight = 0;
+    return 0;
+  }
+  if (service_client_outstanding_sync(h->svc) > 0)
+    return 0;
+  snprintf(expect, sizeof(expect), "w%d", h->scroll_inflight_id);
+  rid = service_client_last_response_id(h->svc);
+  if (rid && strcmp(rid, expect) != 0)
+    return 0;
+  ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  wait_ms = now_ms() - h->scroll_inflight_start_ms;
+  if (!isfinite(wait_ms) || wait_ms < 0.0)
+    wait_ms = 0.0;
+  dy = h->scroll_inflight_dy;
+  dx = h->scroll_inflight_dx;
+  h->scroll_async_completed++;
+  h->scroll_async_wait_total_ms += wait_ms;
+  if (wait_ms > h->scroll_async_wait_max_ms)
+    h->scroll_async_wait_max_ms = wait_ms;
+  if (ok == 0 && code && strcmp(code, "conflict") == 0) {
+    h->scroll_async_conflicts++;
+    h->scroll_async_pending_dy =
+        axis_add_clamp(h->scroll_async_pending_dy, dy);
+    h->scroll_async_pending_dx =
+        axis_add_clamp(h->scroll_async_pending_dx, dx);
+  }
+  printf("info host_scroll_async action=complete id=w%d ok=%d wait_ms=%.3f "
+         "coalesced=%d dy=%d dx=%d inflight=0\n",
+         h->scroll_inflight_id, ok, wait_ms,
+         h->scroll_inflight_batches > 1 ? h->scroll_inflight_batches - 1 : 0,
+         dy, dx);
+  fflush(stdout);
+  h->scroll_inflight = 0;
+  h->scroll_inflight_id = 0;
+  h->scroll_inflight_dy = 0;
+  h->scroll_inflight_dx = 0;
+  h->scroll_inflight_batches = 0;
+  return 1;
+}
+
+
+/* A synchronous control operation (key/click/command/script) must serialize
+ * against queued/in-flight async scroll work so its base_seq is current and
+ * pending deltas are not lost or applied to the wrong pane. Rare during an
+ * interactive fling; nonblocking on the normal path when nothing is queued. */
+int host_scroll_async_drain(Host *h) {
+  int guard = 0;
+
+  if (!h || !h->svc)
+    return 0;
+  while (guard++ < 64) {
+    int r;
+
+    if (!h->scroll_inflight) {
+      if (h->scroll_async_pending_dy == 0 &&
+          h->scroll_async_pending_dx == 0)
+        return 0;
+      r = host_scroll_async_dispatch(h);
+      if (r <= 0)
+        return r < 0 ? -1 : 0;
+    }
+    r = service_client_wait_idle(h->svc, HOST_SERVICE_WAIT_MS);
+    if (r == 1) {
+      printf("info warning=service_wait_timeout timeout_ms=%d outstanding=%d "
+             "closed=%d\n",
+             HOST_SERVICE_WAIT_MS, service_client_outstanding(h->svc),
+             service_client_closed(h->svc));
+      fflush(stdout);
+      return 1;
+    }
+    if (r < 0)
+      return -1;
+    if (host_pump_service(h, 0, 0) != 0)
+      return -1;
+    if (h->scroll_inflight) {
+      if (service_client_outstanding_sync(h->svc) > 0)
+        continue;
+      return -1;
+    }
+  }
+  return h->scroll_inflight ? 1 : 0;
+}
+
+
+void host_scroll_log_summary(Host *h) {
+  int coalesced;
+
+  if (!h || !h->scroll_async_mode)
+    return;
+  if (h->scroll_async_requests == 0 && h->scroll_async_batches == 0)
+    return;
+  coalesced = h->scroll_async_batches - h->scroll_async_requests;
+  if (coalesced < 0)
+    coalesced = 0;
+  printf("info host_scroll_summary mode=async batches=%d requests=%d "
+         "coalesced=%d completed=%d wait_ms=%.3f max_wait_ms=%.3f "
+         "pending=%d inflight=%d conflicts=%d frames=%d\n",
+         h->scroll_async_batches, h->scroll_async_requests, coalesced,
+         h->scroll_async_completed, h->scroll_async_wait_total_ms,
+         h->scroll_async_wait_max_ms, h->scroll_async_pending_dy,
+         h->scroll_inflight, h->scroll_async_conflicts,
+         h->scroll_async_frames);
+  fflush(stdout);
+}
+
+
+int host_scroll_flush(Host *h) {
+  int dy;
+  int dx;
+  int moved = 1;
+
+  if (!h)
+    return 1;
+  if (h->axis_pending_dy == 0 && h->axis_pending_dx == 0)
+    return 1;
+  dy = h->axis_pending_dy;
+  dx = h->axis_pending_dx;
+  h->axis_pending_dy = 0;
+  h->axis_pending_dx = 0;
+  if (dy > AXIS_MAX_BURST_STEPS)
+    dy = AXIS_MAX_BURST_STEPS;
+  if (dy < -AXIS_MAX_BURST_STEPS)
+    dy = -AXIS_MAX_BURST_STEPS;
+  if (dx > AXIS_MAX_BURST_STEPS)
+    dx = AXIS_MAX_BURST_STEPS;
+  if (dx < -AXIS_MAX_BURST_STEPS)
+    dx = -AXIS_MAX_BURST_STEPS;
+  printf("info pointer axis_flush dy=%d dx=%d\n", dy, dx);
+  fflush(stdout);
+  if (h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "execute") == 0 ||
+       strcmp(h->host_prompt_kind, "describe-command") == 0)) {
+    if (dy != 0)
+      (void)host_execute_scroll_by(h, dy, "axis");
+    return 1;
+  }
+  if (dy != 0 && host_assist_contains(h, h->pointer_x, h->pointer_y)) {
+    (void)host_assist_scroll_at(h, h->pointer_x, h->pointer_y, dy, "axis");
+    return 1;
+  }
+  if (host_special_on_active_pane(h)) {
+    if (host_describe_active(h)) {
+      if (dy != 0)
+        (void)host_describe_scroll_by(h, dy, "axis");
+      return 1;
+    }
+    if (host_about_active(h)) {
+      if (dy != 0)
+        (void)host_about_scroll_by(h, dy, "axis");
+      return 1;
+    }
+    if (host_describe_command_active(h)) {
+      if (dy != 0)
+        (void)host_describe_command_scroll_by(h, dy, "axis");
+      return 1;
+    }
+    if (host_buffers_active(h)) {
+      int moved_buffers = 1;
+
+      if (dy != 0)
+        moved_buffers = host_buffers_scroll_by(h, dy, "axis");
+      return moved_buffers;
+    }
+    if (host_messages_active(h)) {
+      int moved_messages = 1;
+
+      if (dy != 0)
+        moved_messages = host_messages_scroll_by(h, dy, "axis");
+      return moved_messages;
+    }
+    if (host_options_active(h)) {
+      int moved_options = 1;
+
+      if (dy != 0)
+        moved_options = host_options_scroll_by(h, dy, "axis");
+      return moved_options;
+    }
+    if (host_man_active(h)) {
+      if (dy != 0)
+        host_man_scroll_to(h, h->man.scroll_top + dy,
+                           dy >= 0 ? "axis-down" : "axis-up", dy, "axis");
+      return 1;
+    }
+    if (host_vc_active(h)) {
+      if (dy != 0)
+        host_vc_scroll_to(h, h->vc.scroll_top + dy,
+                          dy >= 0 ? "axis-down" : "axis-up", dy, "axis");
+      return 1;
+    }
+  }
+  if (host_scroll_async_active(h)) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = v ? service_active_pane(v) : NULL;
+
+    if (v && v->n_panes > 0 && p && p->id && p->id[0]) {
+      host_scroll_async_queue(h, dy, dx);
+      return 1;
+    }
+  }
+  if (dx != 0 && !host_hscroll_by(h, dx, "axis", "scroll"))
+    moved = 0;
+  if (dy != 0 && !host_scroll_by(h, dy))
+    moved = 0;
+  return moved;
+}
+
+
+void host_axis_fling_tick(Host *h, double dt_ms) {
+  double tau_ms = AXIS_FLING_TAU_MS;
+  double decay;
+  double dist;
+  double remaining;
+  int steps;
+  int at_bounds = 0;
+  int moved = 1;
+  const char *stop_reason = NULL;
+
+  if (!h || !h->axis_fling_active)
+    return;
+  if (!isfinite(dt_ms) || dt_ms <= 0.0)
+    dt_ms = AXIS_FLING_TICK_MS;
+  if (dt_ms > AXIS_FLING_MAX_TIME_MS)
+    dt_ms = AXIS_FLING_MAX_TIME_MS;
+  decay = exp(-dt_ms / tau_ms);
+  dist = h->axis_fling_velocity * (tau_ms / 1000.0) * (1.0 - decay);
+  h->axis_fling_velocity *= decay;
+  h->axis_fling_time_ms += dt_ms;
+  remaining = AXIS_FLING_MAX_DISTANCE - h->axis_fling_total;
+  if (remaining < 0.0)
+    remaining = 0.0;
+  if (fabs(dist) > remaining)
+    dist = dist >= 0.0 ? remaining : -remaining;
+  h->axis_fling_total += fabs(dist);
+  h->axis_fling_accum += dist;
+  steps = (int)h->axis_fling_accum;
+  h->axis_fling_accum -= (double)steps;
+  if (steps > AXIS_FLING_MAX_TICK_STEPS) {
+    steps = AXIS_FLING_MAX_TICK_STEPS;
+    h->axis_fling_accum = 0.0;
+  }
+  else if (steps < -AXIS_FLING_MAX_TICK_STEPS) {
+    steps = -AXIS_FLING_MAX_TICK_STEPS;
+    h->axis_fling_accum = 0.0;
+  }
+  h->axis_fling_ticks++;
+  if (steps != 0) {
+    if (axis_scroll_at_bound(h, steps > 0 ? 1 : -1)) {
+      at_bounds = 1;
+    }
+    else {
+      h->axis_pending_dy += steps;
+      if (h->axis_pending_dy > AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dy = AXIS_MAX_BURST_STEPS;
+      if (h->axis_pending_dy < -AXIS_MAX_BURST_STEPS)
+        h->axis_pending_dy = -AXIS_MAX_BURST_STEPS;
+      moved = host_scroll_flush(h);
+      if (!moved)
+        at_bounds = 1;
+    }
+  }
+  printf("info pointer scroll_tick tick=%d dt=%.2f steps=%d velocity=%.3f "
+         "accum=%.3f total=%.3f\n",
+         h->axis_fling_ticks, dt_ms, at_bounds ? 0 : steps,
+         h->axis_fling_velocity, h->axis_fling_accum, h->axis_fling_total);
+  fflush(stdout);
+  if (at_bounds) {
+    axis_fling_stop(h, "bounds");
+    return;
+  }
+  if (h->axis_fling_total >= AXIS_FLING_MAX_DISTANCE - 1e-9)
+    stop_reason = "distance";
+  else if (h->axis_fling_time_ms >= AXIS_FLING_MAX_TIME_MS - 1e-9)
+    stop_reason = "time";
+  else if (fabs(h->axis_fling_velocity) < AXIS_FLING_MIN_VELOCITY)
+    stop_reason = "velocity";
+  if (stop_reason)
+    axis_fling_stop(h, stop_reason);
+}
+
+
+void host_axis_fling_advance_script(Host *h, double ms) {
+  double target;
+  int guard = 0;
+
+  if (!h)
+    return;
+  if (!isfinite(ms) || ms <= 0.0)
+    ms = AXIS_FLING_TICK_MS;
+  if (ms > 10000.0)
+    ms = 10000.0;
+  target = h->axis_script_time_ms + ms;
+  while (h->axis_script_time_ms < target - 1e-9 && guard < 20000) {
+    double now_v = h->axis_script_time_ms;
+    double next_stop = target;
+    double slice;
+
+    if (!h->axis_fling_active && h->axis_motion_pending) {
+      double due = h->axis_last_motion_ms + AXIS_FLING_IDLE_MS;
+
+      if (now_v >= due - 1e-9) {
+        if (h->axis_last_vertical_touchpad &&
+            axis_is_touchpad(h->axis_source) &&
+            fabs(h->axis_vel_y) >= AXIS_FLING_START_VELOCITY)
+          host_axis_fling_start(h, h->axis_vel_y, "idle");
+        h->axis_motion_pending = 0;
+        axis_velocity_reset(h);
+        h->axis_last_vertical_touchpad = 0;
+      }
+      else if (due < next_stop) {
+        next_stop = due;
+      }
+    }
+    if (h->axis_fling_active) {
+      double tick_due = now_v + AXIS_FLING_TICK_MS;
+
+      if (tick_due < next_stop)
+        next_stop = tick_due;
+    }
+    if (next_stop <= now_v + 1e-9)
+      next_stop = target > now_v ? target : now_v + 1e-9;
+    slice = next_stop - now_v;
+    h->axis_script_time_ms = next_stop;
+    if (h->axis_fling_active)
+      host_axis_fling_tick(h, slice);
+    guard++;
+  }
+}
+
+
+void layout_sync(Host *h) {
+  int s = h->scale > 0 ? h->scale : 1;
+  int W = h->width * s;
+  int H = h->height * s;
+  int content_h;
+  int rows;
+  int cols;
+  int frame_cols;
+  int changed = 0;
+
+  if (!h->face || h->cell_w <= 0.0 || h->line_h <= 0)
+    return;
+  h->margin_px = 8 * s;
+  /* Trich puts the minibuffer/echo line at the top; pane content starts below
+   * it and runs to the bottom of the window. */
+  h->content_top = h->line_h;
+  h->status_top = H;
+  if (h->content_top > h->status_top)
+    h->content_top = h->status_top;
+  content_h = h->status_top - h->content_top;
+  rows = content_h / h->line_h;
+  if (rows < 1)
+    rows = 1;
+  frame_cols = (int)((double)(W - 2 * h->margin_px) / h->cell_w);
+  if (frame_cols < 1)
+    frame_cols = 1;
+  if (frame_cols > 1000)
+    frame_cols = 1000;
+  cols = host_assist_layout(h, frame_cols, W, s);
+  if (cols < 1)
+    cols = 1;
+  if (cols > 1000)
+    cols = 1000;
+  if (cols != h->vis_cols || rows != h->vis_rows) {
+    changed = 1;
+    h->vis_cols = cols;
+    h->vis_rows = rows;
+    printf("info viewport cols=%d rows=%d scale=%d cell=%.2f line_h=%d "
+           "content_top=%d status_top=%d\n",
+           cols, rows, s, h->cell_w, h->line_h, h->content_top,
+           h->status_top);
+    fflush(stdout);
+  }
+  if (h->svc) {
+    if (h->svc_req_cols != cols || h->svc_req_rows != rows) {
+      char ev[128];
+      char line[512];
+      int attempt;
+
+      h->svc_req_cols = cols;
+      h->svc_req_rows = rows;
+      snprintf(ev, sizeof(ev), "[\"resize\",%d,%d]", cols, rows);
+      for (attempt = 0; attempt <= 8; attempt++) {
+        const ServiceView *v;
+        const char *code;
+        int id;
+        int fallback = attempt == 8;
+        int sent_base;
+
+        if (host_input_barrier(h) != 0)
+          break;
+        v = service_client_view(h->svc);
+        id = service_client_next_id(h->svc);
+        sent_base = fallback ? -1 : v->seq;
+        if (fallback)
+          snprintf(line, sizeof(line),
+                   "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
+                   "\"event\":%s,\"source\":\"window\",\"actor\":\"window\"}",
+                   id, ev);
+        else
+          snprintf(line, sizeof(line),
+                   "{\"v\":1,\"id\":\"w%d\",\"op\":\"apply\","
+                   "\"event\":%s,\"base_seq\":%d,\"source\":\"window\","
+                   "\"actor\":\"window\"}", id, ev, v->seq);
+        if (service_client_send_request(h->svc, line) != 0) {
+          fprintf(stderr, "host: cannot send resize event\n");
+          break;
+        }
+        printf("info window_event type=resize cols=%d rows=%d seq=%d\n",
+               cols, rows, sent_base);
+        fflush(stdout);
+        if (host_pump_service(h, HOST_SERVICE_WAIT_MS, 1) != 0)
+          break;
+        if (service_client_last_ok(h->svc))
+          break;
+        code = service_client_last_code(h->svc);
+        if (strcmp(code, "conflict") != 0)
+          break;
+        if (attempt < 7) {
+          printf("info host_input_retry kind=resize id=w%d attempt=%d "
+                 "new_seq=%d unconditional=0 event=%s\n", id, attempt + 1,
+                 service_client_view(h->svc)->seq, ev);
+          fflush(stdout);
+        }
+        else if (attempt == 7) {
+          printf("info host_input_conflict_fallback kind=resize id=w%d "
+                 "op=resize reason=retry_exhausted new_seq=%d\n", id,
+                 service_client_view(h->svc)->seq);
+          fflush(stdout);
+        }
+        else {
+          printf("info host_input_conflict_exhausted kind=resize id=w%d "
+                 "op=resize new_seq=%d\n", id,
+                 service_client_view(h->svc)->seq);
+          fflush(stdout);
+        }
+      }
+    }
+  }
+  else if (h->core && (slice_cols(h->core) != cols || slice_rows(h->core) != rows)) {
+    SliceEvent ev = slice_event_resize(cols, rows);
+    SliceResult res;
+
+    slice_result_init(&res);
+    slice_apply(h->core, &ev, &res);
+    slice_result_free(&res);
+  }
+  if (changed)
+    update_scroll(h);
+}
+
+
+static void host_status_append_window_degraded(Host *h,
+                                               const ServiceViewEntry *ae,
+                                               char *out, size_t cap) {
+  size_t used;
+
+  if (!h || !h->windowed_on || !ae || !ae->has_window)
+    return;
+  if (!(ae->window_truncated || ae->window_truncated_lines ||
+        ae->window_truncated_window || h->window_missing_rows > 0))
+    return;
+  used = strlen(out);
+  if (used + 24 >= cap)
+    return;
+  snprintf(out + used, cap - used, " [window incomplete]");
+}
+
+
+static const char *host_man_error_text(const char *code) {
+  if (!code || !code[0])
+    return "unavailable";
+  if (strcmp(code, "not_found") == 0)
+    return "page not found";
+  if (strcmp(code, "man_ambiguous") == 0)
+    return "ambiguous page";
+  if (strcmp(code, "man_failed") == 0)
+    return "page unavailable";
+  if (strcmp(code, "invalid_request") == 0)
+    return "invalid page name";
+  return "unavailable";
+}
+
+
+/* Clean human-readable man status/header text. Title and section come from
+ * the man page and are rendered only; log_safe omits them so page/topic text
+ * never enters host_status logs. */
+void host_man_status_clean(const Host *h, char *out, size_t cap,
+                                  int include_page) {
+  const HostMan *m = h ? &h->man : NULL;
+  const ServiceManResult *r = m ? &m->result : NULL;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!m) {
+    snprintf(out, cap, "Man: no page");
+    return;
+  }
+  if (m->in_flight && !m->have_result) {
+    snprintf(out, cap, "Man: loading...");
+    return;
+  }
+  if (!m->have_result) {
+    snprintf(out, cap, "Man: no page");
+    return;
+  }
+  if (!r->ok) {
+    if (r->timed_out) {
+      snprintf(out, cap, "Man: timed out");
+      return;
+    }
+    if (r->cancelled) {
+      snprintf(out, cap, "Man: cancelled");
+      return;
+    }
+    snprintf(out, cap, "Man: %s",
+             host_man_error_text(r->code[0] ? r->code : ""));
+    if (include_page && strcmp(r->code, "man_ambiguous") == 0 &&
+        r->n_ambiguous_sections > 0) {
+      size_t used = strlen(out);
+      int i;
+
+      if (used + 16 < cap)
+        used += (size_t)snprintf(out + used, cap - used, " - sections ");
+      for (i = 0; i < r->n_ambiguous_sections && used + 16 < cap; i++)
+        used += (size_t)snprintf(
+            out + used, cap - used, "%s%s", i ? ", " : "",
+            r->ambiguous_sections[i] ? r->ambiguous_sections[i] : "");
+    }
+    return;
+  }
+  if (!include_page) {
+    snprintf(out, cap, "Man: page");
+    return;
+  }
+  {
+    const char *title = r->title && r->title[0] ? r->title : "?";
+    const char *section = r->section && r->section[0] ? r->section : "?";
+
+    snprintf(out, cap, "Man: %s(%s)", title, section);
+  }
+}
+
+
+/* Visible top-bar prompts use human labels instead of the diagnostic
+ * "Host prompt [kind]:" prefix; the log-safe path keeps the kind for logs. */
+static void host_prompt_display_cleanup(const Host *h, char *s, size_t cap) {
+  char kind[96];
+  char label[128];
+  char tmp[1400];
+  char *open;
+  char *close;
+  char *rest;
+  size_t klen;
+  size_t i;
+  size_t j;
+
+  if (!h || !s || cap == 0 || !h->host_prompt_active)
+    return;
+  open = strstr(s, "Host prompt [");
+  if (!open)
+    return;
+  close = strchr(open, ']');
+  if (!close)
+    return;
+  klen = (size_t)(close - (open + 13));
+  if (klen >= sizeof(kind))
+    klen = sizeof(kind) - 1;
+  memcpy(kind, open + 13, klen);
+  kind[klen] = '\0';
+  rest = close + 1;
+  if (*rest == ':')
+    rest++;
+  while (*rest == ' ')
+    rest++;
+  if (strcmp(kind, "open-dir") == 0)
+    snprintf(label, sizeof(label), "%s", "Open directory");
+  else if (strcmp(kind, "open-file") == 0)
+    snprintf(label, sizeof(label), "%s", "Open file");
+  else if (strcmp(kind, "open-recent") == 0)
+    snprintf(label, sizeof(label), "%s", "Open recent");
+  else if (strcmp(kind, "save-as") == 0)
+    snprintf(label, sizeof(label), "%s", "Save as");
+  else if (strcmp(kind, "dir-delete-confirm") == 0)
+    snprintf(label, sizeof(label), "%s", "Delete file");
+  else if (strcmp(kind, "dir-chmod") == 0)
+    snprintf(label, sizeof(label), "%s", "Chmod");
+  else if (strcmp(kind, "dir-link") == 0)
+    snprintf(label, sizeof(label), "%s", "Link");
+  else if (strcmp(kind, "code-prompt") == 0 ||
+           strcmp(kind, "code-steer") == 0)
+    snprintf(label, sizeof(label), "%s", "Code");
+  else if (strcmp(kind, "code-new") == 0)
+    snprintf(label, sizeof(label), "%s", "New Code session");
+  else {
+    snprintf(label, sizeof(label), "%s", kind);
+    for (i = 0, j = 0; label[i] && j + 1 < sizeof(label); i++) {
+      if (label[i] == '-')
+        label[j++] = ' ';
+      else
+        label[j++] = label[i];
+    }
+    label[j] = '\0';
+    if (label[0] >= 'a' && label[0] <= 'z')
+      label[0] = (char)(label[0] - ('a' - 'A'));
+  }
+  if (rest[0])
+    snprintf(tmp, sizeof(tmp), "%s: %s", label, rest);
+  else
+    snprintf(tmp, sizeof(tmp), "%s", label);
+  snprintf(s, cap, "%s", tmp);
+}
+
+
+static void host_pending_context_snapshot(const Host *h, char *out,
+                                          size_t cap) {
+  const ServiceView *v = NULL;
+  const ServiceViewEntry *ae = NULL;
+  const ServicePane *p = NULL;
+  const char *focus = "";
+  const char *pane = "";
+  const char *entry = "";
+  const char *kind = "";
+  const char *surface = "";
+  const char *sprompt_kind = "";
+  const char *core_name = "";
+  int sprompt = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v) {
+      ae = service_active_entry(v);
+      p = service_active_pane(v);
+      focus = v->focus ? v->focus : "";
+      pane = p && p->id ? p->id : "";
+      entry = ae && ae->id ? ae->id : "";
+      kind = ae && ae->kind ? ae->kind : "";
+      surface = ae && ae->surface ? ae->surface : "";
+      sprompt = v->prompt_active ? 1 : 0;
+      sprompt_kind = v->prompt_kind ? v->prompt_kind : "";
+    }
+  }
+  else if (h->core)
+    core_name = slice_current_name(h->core);
+  snprintf(out, cap,
+           "svc=%d focus=%s pane=%s entry=%s kind=%s surface=%s "
+           "sprompt=%d:%s hprompt=%d:%s special=%d:%d echo=%d shrug=%d "
+           "core=%s",
+           h->svc ? 1 : 0, focus, pane, entry, kind, surface, sprompt,
+           sprompt_kind, h->host_prompt_active ? 1 : 0,
+           h->host_prompt_kind, h->special.active ? 1 : 0, h->special.kind,
+           h->host_echo_kind, h->host_shrug_active, core_name);
+}
+
+/* Emit a small additive line for the window-only pending key display; the
+ * sequence is key tokens only, never user text/credentials. Existing
+ * `info core pending=<seq>` stays unchanged for prior test consumers. */
+static void host_pending_log_show(const Host *h, const char *seq,
+                                  const char *reason) {
+  printf("info pending_sequence action=show seq=\"%s\" context=%s "
+         "reason=%s\n",
+         seq ? seq : "", h && h->svc ? "service" : "core",
+         reason && reason[0] ? reason : "prefix");
+  fflush(stdout);
+}
+
+void host_pending_set(Host *h, const char *seq, const char *reason) {
+  if (!h || !seq || !seq[0])
+    return;
+  snprintf(h->pending_prefix, sizeof(h->pending_prefix), "%s", seq);
+  host_pending_context_snapshot(h, h->pending_context,
+                                sizeof(h->pending_context));
+  printf("info core pending=%s\n", h->pending_prefix);
+  host_pending_log_show(h, h->pending_prefix, reason);
+  h->redraw_needed = 1;
+}
+
+void host_pending_clear(Host *h, const char *reason) {
+  char old[sizeof(h->pending_prefix)];
+
+  if (!h || h->pending_prefix[0] == '\0')
+    return;
+  snprintf(old, sizeof(old), "%s", h->pending_prefix);
+  h->pending_prefix[0] = '\0';
+  h->pending_context[0] = '\0';
+  printf("info pending_sequence action=clear seq=\"%s\" context=%s "
+         "reason=%s\n",
+         old, h->svc ? "service" : "core",
+         reason && reason[0] ? reason : "cleared");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+/* A pending prefix display belongs to the focus/prompt/overlay context that
+ * was active when it was typed. If that context changes underneath the
+ * prefix (tab/focus switch, external prompt or overlay, pointer/script focus)
+ * drop the pending display instead of leaving stale tokens in the top bar. */
+void host_pending_check_context(Host *h) {
+  char now[sizeof(h->pending_context)];
+
+  if (!h || h->pending_prefix[0] == '\0')
+    return;
+  host_pending_context_snapshot(h, now, sizeof(now));
+  if (h->pending_context[0] == '\0') {
+    /* Pending set by a legacy write that did not snapshot: adopt current. */
+    snprintf(h->pending_context, sizeof(h->pending_context), "%s", now);
+    return;
+  }
+  if (strcmp(now, h->pending_context) != 0)
+    host_pending_clear(h, "context_changed");
+}
+
+/* Pending prefix precedence: echo/shrug, explicit prompts, inline/nested
+ * confirm bands and special-view overlays own the top bar; the pending
+ * sequence only appends to ordinary status when none of them is active. */
+static int host_pending_status_visible(const Host *h) {
+  if (!h || h->pending_prefix[0] == '\0')
+    return 0;
+  if (h->host_echo_kind != HOST_ECHO_NONE && h->host_echo_text[0])
+    return 0;
+  if (h->host_shrug_active)
+    return 0;
+  if (h->host_prompt_active)
+    return 0;
+  if (host_special_on_active_pane(h))
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v)
+      return 0;
+    if (v->prompt_active)
+      return 0;
+    if (v->echo && v->echo[0])
+      return 0;
+  }
+  else if (h->core) {
+    if (slice_prompt_active(h->core))
+      return 0;
+    if (slice_echo(h->core)[0] != '\0')
+      return 0;
+  }
+  return 1;
+}
+
+static void host_status_append_pending(Host *h, char *out, size_t cap) {
+  size_t used;
+  size_t plen;
+
+  if (!out || cap == 0 || !host_pending_status_visible(h))
+    return;
+  used = strlen(out);
+  plen = strlen(h->pending_prefix);
+  if (used + plen + 5 > cap)
+    return;
+  snprintf(out + used, cap - used, "  [%s]", h->pending_prefix);
+}
+
+static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
+  int inline_prompt;
+
+  if (out && cap > 0)
+    out[0] = '\0';
+  if (h && h->host_echo_kind != HOST_ECHO_NONE && h->host_echo_text[0]) {
+    snprintf(out, cap, "%s", h->host_echo_text);
+    return;
+  }
+  if (h && h->host_shrug_active) {
+    snprintf(out, cap, "%s", HOST_SHRUG_TEXT);
+    return;
+  }
+  /* Nested/inline prompts render inside the active pane (goto-line band and
+   * y/n confirmation dialog); the top bar must not echo the same prompt. */
+  inline_prompt = h && h->host_prompt_active &&
+                  (host_prompt_inline_goto_line(h) ||
+                   host_prompt_is_yesno(h->host_prompt_kind));
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "man-query") == 0) {
+    char qbuf[1100];
+    size_t used;
+
+    if (log_safe)
+      snprintf(qbuf, sizeof(qbuf), "%s",
+               h->host_prompt_text[0] ? "<redacted>" : "");
+    else
+      snprintf(qbuf, sizeof(qbuf), "%.1099s", h->host_prompt_text);
+    snprintf(out, cap,
+             "Host prompt [man-query]: %s  page [section]", qbuf);
+    if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+      used = strlen(out);
+      if (used + 32 < cap)
+        snprintf(out + used, cap - used, " [cursor=%zu]",
+                 h->host_prompt_cursor);
+    }
+    return;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "search-query") == 0) {
+    char qbuf[1100];
+    size_t used;
+
+    if (log_safe)
+      snprintf(qbuf, sizeof(qbuf), "%s",
+               h->host_prompt_text[0] ? "<redacted>" : "");
+    else
+      snprintf(qbuf, sizeof(qbuf), "%.1099s", h->host_prompt_text);
+    snprintf(out, cap,
+             "Host prompt [search-query]: %s  in %s%s%s",
+             qbuf, h->search.path[0] ? h->search.path : ".",
+             h->search.prompt_regex ? "  regex" : "",
+             h->search.case_sensitive ? "" : "  case-insensitive");
+    if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+      used = strlen(out);
+      if (used + 32 < cap)
+        snprintf(out + used, cap - used, " [cursor=%zu]",
+                 h->host_prompt_cursor);
+    }
+    return;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "search-path") == 0) {
+    size_t used;
+
+    snprintf(out, cap,
+             "Host prompt [search-path]: %s%s%s",
+             h->host_prompt_text[0] ? h->host_prompt_text : ".",
+             h->search.prompt_regex ? "  regex" : "",
+             h->search.case_sensitive ? "" : "  case-insensitive");
+    if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+      used = strlen(out);
+      if (used + 32 < cap)
+        snprintf(out + used, cap - used, " [cursor=%zu]",
+                 h->host_prompt_cursor);
+    }
+    return;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "search-results") == 0) {
+    const ServiceSearchResult *r = &h->search.result;
+    const char *path = h->search.path[0] ? h->search.path : ".";
+    const char *state = "";
+    char qbuf[1100];
+
+    if (log_safe)
+      snprintf(qbuf, sizeof(qbuf), "%s",
+               h->search.query[0] ? "<redacted>" : "");
+    else
+      snprintf(qbuf, sizeof(qbuf), "%.1099s", h->search.query);
+    if (h->search.in_flight && !h->search.have_result)
+      state = "  (searching...)";
+    else if (h->search.have_result) {
+      if (!r->ok)
+        state = (r->code[0] && strcmp(r->code, "invalid_request") == 0)
+                    ? "  (invalid pattern)" : "  (search failed)";
+      else if (r->timed_out)
+        state = "  (timed out)";
+      else if (r->cancelled)
+        state = "  (cancelled)";
+      else if (r->n_matches <= 0)
+        state = "  (no matches)";
+      else if (r->truncated || r->per_file_capped || r->scan_truncated)
+        state = "  (truncated)";
+    }
+    if (qbuf[0])
+      snprintf(out, cap, "Host prompt [search-results]: %s  in %s%s", qbuf,
+               path, state);
+    else
+      snprintf(out, cap, "Host prompt [search-results]: in %s%s", path,
+               state);
+    return;
+  }
+  if (h->host_prompt_active &&
+      (strcmp(h->host_prompt_kind, "execute") == 0 ||
+       strcmp(h->host_prompt_kind, "describe-command") == 0)) {
+    size_t used;
+    const char *title = strcmp(h->host_prompt_kind, "describe-command") == 0
+                            ? "Command to Describe" : "Execute";
+
+    if (h->host_prompt_text[0])
+      snprintf(out, cap, "%s: %s", title, h->host_prompt_text);
+    else
+      snprintf(out, cap, "%s", title);
+    if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+      used = strlen(out);
+      if (used + 32 < cap)
+        snprintf(out + used, cap - used, " [cursor=%zu]",
+                 h->host_prompt_cursor);
+    }
+    return;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") == 0) {
+    if (h->host_prompt_text[0])
+      snprintf(out, cap,
+               "Host prompt [describe-key]: Describe key: press a key "
+               "sequence... %s",
+               h->host_prompt_text);
+    else
+      snprintf(out, cap,
+               "Host prompt [describe-key]: Describe key: press a key "
+               "sequence...");
+    return;
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = service_active_entry(v);
+
+    if (host_special_on_active_pane(h) && host_man_active(h) &&
+        !h->host_prompt_active) {
+      host_man_status_clean(h, out, cap, log_safe ? 0 : 1);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_vc_active(h) &&
+        !h->host_prompt_active) {
+      host_vc_status_clean(h, out, cap, log_safe ? 0 : 1);
+      return;
+    }
+    if (h->host_prompt_active && inline_prompt == 0) {
+      size_t used;
+
+      if (strcmp(h->host_prompt_kind, "dir-delete-confirm") == 0)
+        snprintf(out, cap,
+                 "Host prompt [dir-delete-confirm]: Delete file? %s",
+                 h->host_prompt_target);
+      else if (strcmp(h->host_prompt_kind, "save-as") == 0)
+        snprintf(out, cap, "Host prompt [save-as]: Save as: %s",
+                 h->host_prompt_text[0] ? h->host_prompt_text : ".");
+      else if (strcmp(h->host_prompt_kind, "save-as-overwrite") == 0)
+        snprintf(out, cap,
+                 "Host prompt [save-as-overwrite]: Overwrite %s?",
+                 h->host_prompt_target);
+      else if (strcmp(h->host_prompt_kind, "save-overwrite") == 0)
+        snprintf(out, cap,
+                 "Host prompt [save-overwrite]: File has changed on disk. "
+                 "Overwrite?");
+      else if (strcmp(h->host_prompt_kind, "revert-buffer") == 0)
+        snprintf(out, cap,
+                 "Host prompt [revert-buffer]: Buffer is modified. Discard "
+                 "changes? %s",
+                 h->host_prompt_target);
+      else if (strcmp(h->host_prompt_kind, "close-buffer") == 0)
+        snprintf(out, cap,
+                 "Host prompt [close-buffer]: Save buffer before closing? %s",
+                 h->host_prompt_target);
+      else if (strcmp(h->host_prompt_kind, "quit-busy") == 0)
+        snprintf(out, cap, "Host prompt [quit-busy]: %s",
+                 h->host_quit_message);
+      else if (strcmp(h->host_prompt_kind, "quit-unsaved") == 0)
+        snprintf(out, cap, "Host prompt [quit-unsaved]: %s",
+                 h->host_quit_message);
+      else if (strcmp(h->host_prompt_kind, "code-new") == 0) {
+        if (host_prompt_code_mounts_active(h)) {
+          int selected = 0;
+          int i;
+
+          for (i = 0; i < h->host_prompt_mounts_count; i++)
+            if (h->host_prompt_mounts_selected[i])
+              selected++;
+          snprintf(out, cap,
+                   "Host prompt [code-new]: %s  [mounts %d/%d focus=%s]",
+                   h->host_prompt_text[0] ? h->host_prompt_text
+                                          : "New session",
+                   selected, h->host_prompt_mounts_count,
+                   h->host_prompt_mounts_focus ? "mounts" : "title");
+        }
+        else
+          snprintf(out, cap, "Host prompt [code-new]: %s",
+                   h->host_prompt_text[0] ? h->host_prompt_text
+                                          : "New session");
+      }
+      else if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0) {
+        int count = host_code_picker_count(h);
+        int sel = h->code_picker_selection;
+        const char *id = host_code_picker_selected_id(h);
+
+        if (sel < 0)
+          sel = 0;
+        if (sel >= count && count > 0)
+          sel = count - 1;
+        snprintf(out, cap, "Host prompt [code-agent-picker]: %s (%d/%d)",
+                 id && id[0] ? id : "-", count > 0 ? sel + 1 : 0, count);
+      }
+      else if (strcmp(h->host_prompt_kind, "code-model-picker") == 0) {
+        int count = host_code_picker_count(h);
+        int sel = h->code_picker_selection;
+        const char *id = host_code_picker_selected_id(h);
+        const char *stage = h->code_picker_stage == 0
+                                ? "provider"
+                                : h->code_picker_stage == 1 ? "model"
+                                                            : "variant";
+
+        if (sel < 0)
+          sel = 0;
+        if (sel >= count && count > 0)
+          sel = count - 1;
+        snprintf(out, cap, "Host prompt [code-model-picker]: %s %s (%d/%d)",
+                 stage, id && id[0] ? id : "-", count > 0 ? sel + 1 : 0,
+                 count);
+      }
+      else if (strcmp(h->host_prompt_kind, "session-picker") == 0) {
+        if (h->host_prompt_text[0])
+          snprintf(out, cap, "Host prompt [session-picker]: %s",
+                   h->host_prompt_text);
+        else
+          snprintf(out, cap, "Host prompt [session-picker]:");
+      }
+      else if (strcmp(h->host_prompt_kind, "attention-overlay") == 0) {
+        if (h->host_prompt_text[0])
+          snprintf(out, cap, "Host prompt [attention-overlay]: %s",
+                   h->host_prompt_text);
+        else if (v->n_attention > 0)
+          snprintf(out, cap, "Host prompt [attention-overlay]:");
+        else
+          snprintf(out, cap,
+                   "Host prompt [attention-overlay]: no pending attention");
+      }
+      else if (strcmp(h->host_prompt_kind, "open-recent") == 0) {
+        int sel = h->host_prompt_recent_selection;
+        int count = h->host_recent_file_count;
+
+        if (sel >= count)
+          sel = count > 0 ? count - 1 : -1;
+        if (sel >= 0 && sel < count)
+          snprintf(out, cap, "Host prompt [open-recent]: %s",
+                   h->host_recent_files[sel]);
+        else
+          snprintf(out, cap, "Host prompt [open-recent]:");
+      }
+      else if (strcmp(h->host_prompt_kind, "dir-link") == 0) {
+        snprintf(out, cap, "Host prompt [dir-link]: Link from: %s%s%s",
+                 h->host_prompt_text,
+                 h->host_prompt_target[0] ? " -> " : "",
+                 h->host_prompt_target[0] ? h->host_prompt_target : "");
+      }
+      else {
+        const char *ptext = h->host_prompt_text;
+
+        if (log_safe &&
+            (strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
+             strcmp(h->host_prompt_kind, "top-filter") == 0 ||
+             strcmp(h->host_prompt_kind, "workspace-symbol") == 0 ||
+             strcmp(h->host_prompt_kind, "references-list") == 0))
+          ptext = h->host_prompt_text[0] ? "<redacted>" : "";
+        snprintf(out, cap, "Host prompt [%s]: %s%s", h->host_prompt_kind,
+                 h->host_prompt_target[0] ? h->host_prompt_target : "",
+                 h->host_prompt_target[0] ? " -> " : "");
+        if (ptext[0]) {
+          used = strlen(out);
+          snprintf(out + used, cap - used, "%s", ptext);
+        }
+      }
+      if (h->host_prompt_cursor != strlen(h->host_prompt_text)) {
+        used = strlen(out);
+        if (used + 32 < cap)
+          snprintf(out + used, cap - used, " [cursor=%zu]",
+                   h->host_prompt_cursor);
+      }
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_messages_active(h)) {
+      host_messages_status_text(h, out, cap, log_safe);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_describe_active(h)) {
+      host_describe_status_text(h, out, cap, log_safe);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_about_active(h)) {
+      host_about_status_text(h, out, cap, log_safe);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_describe_command_active(h)) {
+      host_describe_command_status_text(h, out, cap, log_safe);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_buffers_active(h)) {
+      host_buffers_status_text(h, out, cap, log_safe);
+      return;
+    }
+    if (host_special_on_active_pane(h) && host_options_active(h)) {
+      snprintf(out, cap, "Options");
+      (void)log_safe;
+      return;
+    }
+    if (ae && ae->kind && ae->kind[0] && strcmp(ae->kind, "editable") != 0) {
+      if (log_safe == 0)
+        return;
+      if (host_entry_is_output(ae)) {
+        char errbuf[120];
+        size_t used;
+
+        log_escape_text(ae->output_error, errbuf, sizeof(errbuf));
+        snprintf(out, cap, "status: %s", ae->title ? ae->title : "");
+        used = strlen(out);
+        if (ae->output_running && used + 12 < cap) {
+          snprintf(out + used, cap - used, "  running");
+          used = strlen(out);
+        }
+        else if (ae->output_has_exit_code && ae->output_exit_code != 0 &&
+                 used + 32 < cap) {
+          snprintf(out + used, cap - used, "  exit %d",
+                   ae->output_exit_code);
+          used = strlen(out);
+        }
+        if (errbuf[0] && used + 12 < cap)
+          snprintf(out + used, cap - used, "  error: %s", errbuf);
+        host_status_append_window_degraded(h, ae, out, cap);
+      }
+      else if (ae->surface && strcmp(ae->surface, "dir") == 0) {
+        char filterbuf[320];
+        size_t used;
+
+        log_escape_text(ae->listing_filter, filterbuf, sizeof(filterbuf));
+        snprintf(out, cap, "status: %s", ae->title ? ae->title : "");
+        used = strlen(out);
+        if (filterbuf[0] && used + 12 < cap)
+          snprintf(out + used, cap - used, "  Filter: %s", filterbuf);
+        host_status_append_window_degraded(h, ae, out, cap);
+      }
+      else {
+        const char *sess = ae->session_id ? ae->session_id : "";
+        const char *status = ae->status ? ae->status : "";
+        const char *agent = ae->agent && ae->agent[0] ? ae->agent : "-";
+        char modelbuf[320];
+        size_t used;
+
+        if (ae->model && ae->model[0]) {
+          if (ae->provider && ae->provider[0])
+            snprintf(modelbuf, sizeof(modelbuf), "%s/%s", ae->provider,
+                     ae->model);
+          else
+            snprintf(modelbuf, sizeof(modelbuf), "%s", ae->model);
+        }
+        else
+          snprintf(modelbuf, sizeof(modelbuf), "-");
+        snprintf(out, cap, "status: %s", ae->title ? ae->title : "");
+        used = strlen(out);
+        if (sess[0] && used + 4 + strlen(sess) < cap) {
+          snprintf(out + used, cap - used, "  %s", sess);
+          used = strlen(out);
+        }
+        if (status[0] && used + 4 + strlen(status) < cap) {
+          snprintf(out + used, cap - used, "  %s", status);
+          used = strlen(out);
+        }
+        if (used + 10 + strlen(agent) < cap) {
+          snprintf(out + used, cap - used, "  agent=%s", agent);
+          used = strlen(out);
+        }
+        if (used + 10 + strlen(modelbuf) < cap) {
+          snprintf(out + used, cap - used, "  model=%s", modelbuf);
+          used = strlen(out);
+        }
+        if (ae->variant && ae->variant[0] &&
+            used + 12 + strlen(ae->variant) < cap) {
+          snprintf(out + used, cap - used, "  variant=%s", ae->variant);
+          used = strlen(out);
+        }
+        host_status_append_window_degraded(h, ae, out, cap);
+      }
+      return;
+    }
+    if (v->prompt_active) {
+      const char *kind = v->prompt_kind ? v->prompt_kind : "prompt";
+      const char *text = v->prompt_text ? v->prompt_text : "";
+
+      if (strcmp(kind, "search") == 0)
+        snprintf(out, cap, "I-search: %s", text);
+      else
+        snprintf(out, cap, "%s: %s", kind, text);
+    }
+    else if (v->echo && v->echo[0] != '\0')
+      snprintf(out, cap, "%s", v->echo);
+    else if (v->status && v->status[0] != '\0') {
+      if (log_safe)
+        snprintf(out, cap, "%s", v->status);
+      else if (strncmp(v->status, "status: ", 8) != 0)
+        snprintf(out, cap, "%s", v->status);
+    }
+    else if (log_safe)
+      snprintf(out, cap, "status: (no buffer)");
+    if (ae && host_entry_is_editable(ae) && ae->modified_on_disk) {
+      size_t used;
+
+      if (!out[0]) {
+        const char *nm = ae->buffer_name && ae->buffer_name[0]
+                             ? ae->buffer_name
+                             : (ae->title ? ae->title : "");
+
+        snprintf(out, cap, "status: %s", nm);
+      }
+      used = strlen(out);
+      if (used + 24 < cap)
+        snprintf(out + used, cap - used, "  [modified on disk]");
+    }
+    if (v->n_attention > 0) {
+      size_t used = strlen(out);
+
+      if (used + 16 < cap)
+        snprintf(out + used, cap - used, "  [attention]");
+    }
+    host_status_append_window_degraded(h, ae, out, cap);
+    return;
+  }
+  if (host_messages_active(h) && !h->host_prompt_active) {
+    host_messages_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_describe_active(h) && !h->host_prompt_active) {
+    host_describe_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_about_active(h) && !h->host_prompt_active) {
+    host_about_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (host_describe_command_active(h) && !h->host_prompt_active) {
+    host_describe_command_status_text(h, out, cap, log_safe);
+    return;
+  }
+  if (slice_prompt_active(h->core)) {
+    const char *kind = slice_prompt_kind(h->core);
+    const char *text = slice_prompt_text(h->core);
+
+    if (strcmp(kind, "search") == 0)
+      snprintf(out, cap, "I-search: %s", text ? text : "");
+    else
+      snprintf(out, cap, "%s: %s", kind ? kind : "prompt", text ? text : "");
+  }
+  else if (slice_echo(h->core)[0] != '\0')
+    snprintf(out, cap, "%s", slice_echo(h->core));
+  else if (slice_current_index(h->core) >= 0) {
+    int line;
+    int col;
+
+    core_cursor_line_col(h, &line, &col);
+    snprintf(out, cap, "status: %s  L%d:%d",
+             slice_current_name(h->core), line + 1, col + 1);
+  }
+  else
+    snprintf(out, cap, "status: (no buffer)");
+}
+
+
+static void build_status(Host *h, char *out, size_t cap, int log_safe) {
+  build_status_raw(h, out, cap, log_safe);
+  host_status_append_pending(h, out, cap);
+}
+
+
+void draw_buffer_rows(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  char doc[HOST_SYNTAX_DOC_MAX];
+  int r;
+  int s = h->scale > 0 ? h->scale : 1;
+  int x0 = h->margin_px;
+  int y0 = h->content_top;
+  int x1 = b->w - h->margin_px;
+  int y1 = h->status_top;
+  HostScrollbarGeom gv;
+  HostScrollbarGeom gh;
+  int has_v;
+  int has_h;
+  int text_x1;
+  int total;
+  int max_x;
+
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const char *name;
+    SyntaxLang lang;
+    const ServiceViewEntry *ae = service_active_entry(v);
+    int gutter_cols;
+    int gutter_lines;
+    int number_width;
+    int gutter_left;
+    int gutter_right;
+    int text_x0;
+    int content_bottom;
+    int active_line = -1;
+
+    if (!v->has_buffer)
+      return;
+    name = v->buffer_name ? v->buffer_name : "";
+    lang = syntax_detect_language(name, NULL);
+    if (h->windowed_on && ae)
+      snprintf(doc, sizeof(doc), "buf:%s|rev=%d", name,
+               service_entry_content_revision(ae));
+    else
+      snprintf(doc, sizeof(doc), "buf:%s", name);
+    gutter_cols = host_service_local_gutter_cols(h, v);
+    if (ae)
+      gutter_lines = host_entry_line_count_for_gutter(h, ae);
+    else if (v->has_buffer_text && v->buffer_text)
+      gutter_lines = count_lines(v->buffer_text, strlen(v->buffer_text));
+    else
+      gutter_lines = v->n_visible > 0 ? v->n_visible : 1;
+    number_width = host_gutter_number_width(gutter_lines);
+    gutter_left = h->margin_px;
+    gutter_right = gutter_cols > 0
+        ? gutter_left + (int)llround((double)gutter_cols * h->cell_w)
+        : gutter_left;
+    text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+    content_bottom = h->content_top + h->vis_rows * h->line_h;
+    if (content_bottom > h->status_top)
+      content_bottom = h->status_top;
+    if (gutter_cols > 0) {
+      (void)host_service_cursor_display_col(h, v, ae, &active_line, NULL,
+                                            NULL);
+      host_log_gutter(h, "service", "", name, gutter_lines, number_width,
+                      gutter_cols, gutter_left, gutter_right, text_x0,
+                      h->content_top, h->scroll_top,
+                      h->scroll_left > 0 ? h->scroll_left : 0, active_line, 1);
+      buf_fill_color(b, gutter_left, h->content_top, gutter_right,
+                     content_bottom, pal->gutter_bg);
+    }
+    memset(&gv, 0, sizeof(gv));
+    memset(&gh, 0, sizeof(gh));
+    if (h->windowed_on && ae)
+      total = service_entry_line_count(ae);
+    else if (v->has_buffer_text && v->buffer_text)
+      total = count_lines(v->buffer_text, strlen(v->buffer_text));
+    else
+      total = v->n_visible;
+    has_v = host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows,
+                           h->scroll_top, 0, 0, &gv);
+    text_x1 = x1;
+    if (has_v) {
+      text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+      if (text_x1 < text_x0 + s)
+        text_x1 = x1;
+    }
+    max_x = host_service_local_max_scroll_x(h, v);
+    has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
+                           h->scroll_left, &gh);
+    if (h->windowed_on && ae && ae->has_window) {
+      for (r = 0; r < h->vis_rows; r++) {
+        int line_index = h->scroll_top + r;
+        const char *line = host_entry_line_for_render(h, ae, line_index);
+        size_t line_len;
+        const SyntaxSpan *spans = NULL;
+        int n_spans = 0;
+        int row_y = h->content_top + r * h->line_h;
+        double baseline = (double)row_y + (double)h->ascent_px;
+
+        if (!line) {
+          if (line_index < 0 || line_index >= total)
+            continue;
+          h->window_missing_rows++;
+          h->window_render_payload += 3;
+          draw_text_run(h, b, "\xe2\x80\xa6", 3, (double)text_x0,
+                        baseline, text_x0, h->content_top, text_x1,
+                        h->status_top, pal->text_dim, 0);
+          continue;
+        }
+        line_len = strlen(line);
+        if (gutter_cols > 0) {
+          int row_bottom = row_y + h->line_h;
+
+          if (row_bottom > content_bottom)
+            row_bottom = content_bottom;
+          if (line_index == active_line && row_bottom > row_y)
+            buf_fill_color(b, gutter_left, row_y, gutter_right, row_bottom,
+                           pal->gutter_active_bg);
+          if (!host_gutter_line_blank(line, line_len))
+            host_draw_gutter_number(h, b, gutter_left, gutter_right,
+                                    number_width, line_index + 1, row_y,
+                                    h->content_top, content_bottom,
+                                    line_index == active_line
+                                        ? pal->gutter_active_fg
+                                        : pal->gutter_fg);
+        }
+        h->window_render_payload += line_len;
+        {
+          int ts_line = host_ts_take_line(h, line_index, line, line_len,
+                                          &spans, &n_spans);
+
+          if (!ts_line)
+            syntax_fetch_line(h, doc, lang, line_index, line, line_len, &spans,
+                              &n_spans);
+          draw_expanded_line(h, b, line, line_len, (double)text_x0,
+                             baseline, text_x0, h->content_top, text_x1,
+                             h->status_top, 1, spans, n_spans, ts_line,
+                             h->scroll_left > 0 ? h->scroll_left : 0);
+        }
+      }
+      if (gutter_cols > 0 && content_bottom > h->content_top &&
+          gutter_right > gutter_left) {
+        int bx0 = gutter_right - s;
+
+        if (bx0 < gutter_left)
+          bx0 = gutter_left;
+        buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+                       pal->gutter_border);
+      }
+      if (has_v)
+        host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_SERVICE_LOCAL, "");
+      if (has_h)
+        host_draw_scrollbar(h, b, &gh, HOST_SB_TARGET_SERVICE_LOCAL, "");
+      return;
+    }
+    for (r = 0; r < h->vis_rows; r++) {
+      int line_index = h->scroll_top + r;
+      const char *line;
+      size_t line_len;
+      const SyntaxSpan *spans = NULL;
+      int n_spans = 0;
+      int row_y = h->content_top + r * h->line_h;
+      double baseline = (double)row_y + (double)h->ascent_px;
+
+      if (line_index < 0 || line_index >= v->n_visible)
+        continue;
+      line = v->visible_lines[line_index] ? v->visible_lines[line_index] : "";
+      line_len = strlen(line);
+      if (gutter_cols > 0) {
+        int row_bottom = row_y + h->line_h;
+
+        if (row_bottom > content_bottom)
+          row_bottom = content_bottom;
+        if (line_index == active_line && row_bottom > row_y)
+          buf_fill_color(b, gutter_left, row_y, gutter_right, row_bottom,
+                         pal->gutter_active_bg);
+        if (!host_gutter_line_blank(line, line_len))
+          host_draw_gutter_number(h, b, gutter_left, gutter_right,
+                                  number_width, line_index + 1, row_y,
+                                  h->content_top, content_bottom,
+                                  line_index == active_line
+                                      ? pal->gutter_active_fg
+                                      : pal->gutter_fg);
+      }
+      {
+        int ts_line = host_ts_take_line(h, line_index, line, line_len, &spans,
+                                        &n_spans);
+
+        if (!ts_line)
+          syntax_fetch_line(h, doc, lang, line_index, line, line_len, &spans,
+                            &n_spans);
+        draw_expanded_line(h, b, line, line_len, (double)text_x0,
+                           baseline, text_x0, h->content_top, text_x1,
+                           h->status_top, 1, spans, n_spans, ts_line,
+                           h->scroll_left > 0 ? h->scroll_left : 0);
+      }
+    }
+    if (gutter_cols > 0 && content_bottom > h->content_top &&
+        gutter_right > gutter_left) {
+      int bx0 = gutter_right - s;
+
+      if (bx0 < gutter_left)
+        bx0 = gutter_left;
+      buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+                     pal->gutter_border);
+    }
+    if (has_v)
+      host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_SERVICE_LOCAL, "");
+    if (has_h)
+      host_draw_scrollbar(h, b, &gh, HOST_SB_TARGET_SERVICE_LOCAL, "");
+    return;
+  }
+  if (slice_current_index(h->core) < 0)
+    return;
+  {
+    const char *name = slice_current_name(h->core);
+    SyntaxLang lang = syntax_detect_language(name, NULL);
+    const char *text = slice_current_text(h->core);
+    size_t len = strlen(text);
+    int gutter_cols = host_core_gutter_cols(h);
+    int gutter_lines = host_core_line_count(h);
+    int number_width = host_gutter_number_width(gutter_lines);
+    int gutter_left = h->margin_px;
+    int gutter_right = gutter_cols > 0
+        ? gutter_left + (int)llround((double)gutter_cols * h->cell_w)
+        : gutter_left;
+    int text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+    int content_bottom = h->content_top + h->vis_rows * h->line_h;
+    int active_line = 0;
+    int active_col = 0;
+
+    if (content_bottom > h->status_top)
+      content_bottom = h->status_top;
+    core_cursor_line_col(h, &active_line, &active_col);
+    if (gutter_cols > 0) {
+      host_log_gutter(h, "core", "", name ? name : "", gutter_lines,
+                      number_width, gutter_cols, gutter_left, gutter_right,
+                      text_x0, h->content_top, h->scroll_top,
+                      h->scroll_left > 0 ? h->scroll_left : 0, active_line, 1);
+      buf_fill_color(b, gutter_left, h->content_top, gutter_right,
+                     content_bottom, pal->gutter_bg);
+    }
+    snprintf(doc, sizeof(doc), "core:%s", name ? name : "");
+    memset(&gv, 0, sizeof(gv));
+    memset(&gh, 0, sizeof(gh));
+    total = count_lines(text, len);
+    has_v = host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows,
+                           h->scroll_top, 0, 0, &gv);
+    text_x1 = x1;
+    if (has_v) {
+      text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+      if (text_x1 < x0 + s)
+        text_x1 = x1;
+    }
+    max_x = host_core_max_scroll_x(h);
+    has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
+                           h->scroll_left, &gh);
+    for (r = 0; r < h->vis_rows; r++) {
+      int line_index = h->scroll_top + r;
+      size_t start;
+      size_t end;
+      const SyntaxSpan *spans = NULL;
+      int n_spans = 0;
+      int row_y = h->content_top + r * h->line_h;
+      double baseline = (double)row_y + (double)h->ascent_px;
+      size_t line_len;
+
+      line_bounds(text, len, line_index, &start, &end);
+      if (start >= len && line_index > 0)
+        continue;
+      line_len = end - start;
+      if (gutter_cols > 0) {
+        int row_bottom = row_y + h->line_h;
+
+        if (row_bottom > content_bottom)
+          row_bottom = content_bottom;
+        if (line_index == active_line && row_bottom > row_y)
+          buf_fill_color(b, gutter_left, row_y, gutter_right, row_bottom,
+                         pal->gutter_active_bg);
+        if (!host_gutter_line_blank(text + start, line_len))
+          host_draw_gutter_number(h, b, gutter_left, gutter_right,
+                                  number_width, line_index + 1, row_y,
+                                  h->content_top, content_bottom,
+                                  line_index == active_line
+                                      ? pal->gutter_active_fg
+                                      : pal->gutter_fg);
+      }
+      {
+        int sel0 = 0;
+        int sel1 = 0;
+
+        if (host_core_selection_line(h, line_index, text + start,
+                                     end - start, &sel0, &sel1))
+          host_draw_selection_span(h, b, text_x0, row_y, h->line_h,
+                                   h->scroll_left > 0 ? h->scroll_left : 0,
+                                   text_x0, text_x1, sel0, sel1);
+      }
+      {
+        int ts_line = host_ts_take_line(h, line_index, text + start,
+                                        end - start, &spans, &n_spans);
+
+        if (!ts_line)
+          syntax_fetch_line(h, doc, lang, line_index, text + start,
+                            end - start, &spans, &n_spans);
+        draw_expanded_line(h, b, text + start, end - start,
+                           (double)text_x0, baseline, text_x0,
+                           h->content_top, text_x1, h->status_top,
+                           1, spans, n_spans, ts_line,
+                           h->scroll_left > 0 ? h->scroll_left : 0);
+      }
+    }
+    if (gutter_cols > 0 && content_bottom > h->content_top &&
+        gutter_right > gutter_left) {
+      int bx0 = gutter_right - s;
+
+      if (bx0 < gutter_left)
+        bx0 = gutter_left;
+      buf_fill_color(b, bx0, h->content_top, gutter_right, content_bottom,
+                     pal->gutter_border);
+    }
+    if (has_v)
+      host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_CORE, "");
+    if (has_h)
+      host_draw_scrollbar(h, b, &gh, HOST_SB_TARGET_CORE, "");
+  }
+}
+
+
+void draw_cursor(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  int line;
+  int col;
+  int s = h->scale > 0 ? h->scale : 1;
+  int y;
+  int x;
+  int cw;
+
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    int poff = -1;
+    int pcol = 0;
+
+    if (!v->has_buffer) {
+      h->cursor_x = 0;
+      h->cursor_y = 0;
+      h->cursor_display_col = 0;
+      h->cursor_point_offset = -1;
+      h->cursor_point_col = 0;
+      return;
+    }
+    col = host_service_cursor_display_col(h, v, service_active_entry(v),
+                                          &line, &poff, &pcol);
+    h->cursor_x = col;
+    h->cursor_y = line;
+    h->cursor_display_col = col;
+    h->cursor_point_offset = poff;
+    h->cursor_point_col = pcol;
+  }
+  else {
+    if (!h->core || slice_current_index(h->core) < 0) {
+      h->cursor_x = 0;
+      h->cursor_y = 0;
+      h->cursor_display_col = 0;
+      h->cursor_point_offset = -1;
+      h->cursor_point_col = 0;
+      return;
+    }
+    core_cursor_line_col(h, &line, &col);
+    h->cursor_x = col;
+    h->cursor_y = line;
+    h->cursor_display_col = col;
+    h->cursor_point_offset = (int)slice_point(h->core);
+    h->cursor_point_col = col;
+  }
+  {
+    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+    int scroll_x = h->scroll_left > 0 ? h->scroll_left : 0;
+    int gutter_cols = h->svc ? host_service_local_gutter_cols(h, v)
+                             : host_core_gutter_cols(h);
+    int cols = h->svc ? host_service_local_content_cols(h, v)
+                      : host_core_content_cols(h);
+    int text_x0 = host_gutter_text_x0(h, h->margin_px, gutter_cols);
+    int ux0 = gutter_cols > 0
+        ? h->margin_px + (int)llround((double)gutter_cols * h->cell_w)
+        : h->margin_px;
+
+    if (line < h->scroll_top || line >= h->scroll_top + h->vis_rows)
+      return;
+    {
+      int uy = h->content_top + (line - h->scroll_top + 1) * h->line_h - s;
+
+      if (uy < h->content_top + (line - h->scroll_top) * h->line_h)
+        uy = h->content_top + (line - h->scroll_top) * h->line_h;
+      buf_fill_color(b, ux0, uy, b->w - h->margin_px, uy + s,
+                     pal->active_line);
+    }
+    if (col < scroll_x || col >= scroll_x + cols)
+      return;
+    x = text_x0 + (int)llround((double)(col - scroll_x) * h->cell_w);
+    y = h->content_top + (line - h->scroll_top) * h->line_h;
+    cw = 2 * s;
+    if (cw < 2)
+      cw = 2;
+    buf_fill_color(b, x, y + s, x + cw, y + h->line_h - s, pal->cursor);
+  }
+}
+
+
+void host_build_status(Host *h, char *out, size_t cap) {
+  build_status(h, out, cap, 0);
+  host_prompt_display_cleanup(h, out, cap);
+}
+
+
+void draw_status(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  char status[1200];
+  char log_status[1200];
+  int bar_h = h->line_h > 0 ? h->line_h : h->ascent_px;
+  int bar_y = 0;
+  int bar_bottom = bar_h;
+  int text_x1;
+  double baseline = (double)h->ascent_px;
+  int echo_kind = h->host_echo_kind;
+  int echo_hot = echo_kind == HOST_ECHO_YELL &&
+                 h->host_echo_hot_until_ms > 0.0 &&
+                 now_ms() < h->host_echo_hot_until_ms;
+  HostColor status_fg = pal->text_dim;
+  HostColor yell_error = pal->syntax[SYN_ERROR];
+
+  if (bar_bottom > b->h)
+    bar_bottom = b->h;
+  if (h->host_prompt_active ||
+      (host_buffers_active(h) && h->buflist.filter_edit)) {
+    buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->prompt_bg);
+    if (bar_bottom - h->scale >= bar_y)
+      buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
+                     pal->prompt_border);
+  }
+  else {
+    buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->status_bg);
+    if (bar_bottom - h->scale >= bar_y)
+      buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
+                     pal->status_border);
+  }
+  /* Trich-like say/yell status overlay: a yell is red text until the next
+   * key/text/command/say, and its first 5s are an inverted hot red bar
+   * (fixed native status height, bold emphasis, no layout shift). */
+  if (echo_kind == HOST_ECHO_YELL && echo_hot) {
+    buf_fill_color(b, 0, bar_y, b->w, bar_bottom, yell_error);
+    if (bar_bottom - h->scale >= bar_y)
+      buf_fill_color(b, 0, bar_bottom - h->scale, b->w, bar_bottom,
+                     yell_error);
+    status_fg = pal->text_emph;
+  }
+  else if (echo_kind == HOST_ECHO_YELL) {
+    status_fg = yell_error;
+  }
+  else if (echo_kind == HOST_ECHO_SAY) {
+    status_fg = pal->text_emph;
+  }
+  build_status(h, status, sizeof(status), 0);
+  host_prompt_display_cleanup(h, status, sizeof(status));
+  build_status(h, log_status, sizeof(log_status), 1);
+  if (h->host_describe_status[0] && !h->host_prompt_active) {
+    size_t used = strlen(status);
+    size_t log_used = strlen(log_status);
+    char dbuf[256];
+
+    log_escape_text(h->host_describe_status, dbuf, sizeof(dbuf));
+    if (used + strlen(dbuf) + 24 < sizeof(status))
+      snprintf(status + used, sizeof(status) - used,
+               "  [describe_key: %s]", dbuf);
+    if (log_used + strlen(dbuf) + 24 < sizeof(log_status))
+      snprintf(log_status + log_used, sizeof(log_status) - log_used,
+               "  [describe_key: %s]", dbuf);
+  }
+  if (h->svc ||
+      (h->core && (host_describe_active(h) || host_about_active(h) ||
+                   host_describe_command_active(h) ||
+                   h->host_shrug_active ||
+                   h->pending_prefix[0] != '\0' ||
+                   h->host_echo_kind != HOST_ECHO_NONE))) {
+    char esc[2048];
+
+    if (h->opt.quiet_log == 0) {
+      log_escape_text_limit(log_status, esc, sizeof(esc), 1000);
+      printf("info host_status text=\"%s\" theme=%s\n", esc,
+             host_theme_name(h));
+      fflush(stdout);
+    }
+  }
+  text_x1 = b->w - h->margin_px;
+  if (echo_hot)
+    draw_text_run_scaled(h, b, status, strlen(status),
+                         (double)h->margin_px, baseline, 1.0, 1,
+                         h->margin_px, bar_y, text_x1, bar_bottom,
+                         status_fg);
+  else
+    draw_text_run(h, b, status, strlen(status), (double)h->margin_px,
+                  baseline, h->margin_px, bar_y, text_x1, bar_bottom,
+                  status_fg, 0);
+}
+
+
+/* ---------- keyboard / xkbcommon ---------- */
+
+static void load_compose_table(Host *h) {
+  const char *locale;
+  const char *candidates[4];
+  int n = 0;
+  int i;
+  struct xkb_compose_table *table = NULL;
+
+  if (h->compose_table)
+    xkb_compose_table_unref(h->compose_table);
+  h->compose_table = NULL;
+  if (h->compose_state) {
+    xkb_compose_state_unref(h->compose_state);
+    h->compose_state = NULL;
+  }
+  if (!h->xkb_context)
+    return;
+  locale = setlocale(LC_ALL, NULL);
+  if (locale && *locale && strcmp(locale, "C") != 0)
+    candidates[n++] = locale;
+  candidates[n++] = "C.UTF-8";
+  candidates[n++] = "en_US.UTF-8";
+  candidates[n++] = "C";
+  for (i = 0; i < n; i++) {
+    table = xkb_compose_table_new_from_locale(
+        h->xkb_context, candidates[i], XKB_COMPOSE_COMPILE_NO_FLAGS);
+    if (table) {
+      h->compose_table = table;
+      h->compose_state = xkb_compose_state_new(table, XKB_COMPOSE_STATE_NO_FLAGS);
+      printf("info compose_locale=%s compose=%s\n", candidates[i],
+             h->compose_state ? "ok" : "unavailable");
+      fflush(stdout);
+      return;
+    }
+  }
+  printf("info compose_locale=none compose=unavailable\n");
+  fflush(stdout);
+}
+
+
+int host_ensure_xkb_keymap(Host *h) {
+  if (!h)
+    return 0;
+  if (h->xkb_state && h->xkb_keymap)
+    return 1;
+  if (!h->xkb_context)
+    h->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  if (!h->xkb_context)
+    return 0;
+  if (!h->xkb_keymap) {
+    h->xkb_keymap = xkb_keymap_new_from_names(
+        h->xkb_context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+  }
+  if (!h->xkb_keymap) {
+    fprintf(stderr, "host: default xkb keymap compile failed\n");
+    return 0;
+  }
+  if (!h->xkb_state)
+    h->xkb_state = xkb_state_new(h->xkb_keymap);
+  if (!h->xkb_state) {
+    fprintf(stderr, "host: xkb_state_new failed\n");
+    return 0;
+  }
+  load_compose_table(h);
+  printf("info keyboard_keymap source=script_default\n");
+  fflush(stdout);
+  return 1;
+}
+
+
+static void keyboard_keymap(void *data, struct wl_keyboard *keyboard,
+                            uint32_t format, int32_t fd, uint32_t size) {
+  Host *h = data;
+  char *map;
+  char *text;
+
+  (void)keyboard;
+  if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+    close(fd);
+    return;
+  }
+  map = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  close(fd);
+  if (map == MAP_FAILED) {
+    fprintf(stderr, "host: keymap mmap failed: %s\n", strerror(errno));
+    return;
+  }
+  text = malloc((size_t)size + 1);
+  if (!text) {
+    munmap(map, size);
+    return;
+  }
+  memcpy(text, map, size);
+  text[size] = '\0';
+  munmap(map, size);
+
+  if (!h->xkb_context)
+    h->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  if (h->xkb_keymap) {
+    xkb_keymap_unref(h->xkb_keymap);
+    h->xkb_keymap = NULL;
+  }
+  if (h->xkb_state) {
+    xkb_state_unref(h->xkb_state);
+    h->xkb_state = NULL;
+  }
+  if (h->xkb_context)
+    h->xkb_keymap = xkb_keymap_new_from_string(
+        h->xkb_context, text, XKB_KEYMAP_FORMAT_TEXT_V1,
+        XKB_KEYMAP_COMPILE_NO_FLAGS);
+  free(text);
+  if (!h->xkb_keymap) {
+    fprintf(stderr, "host: xkb_keymap_new_from_string failed\n");
+    return;
+  }
+  h->xkb_state = xkb_state_new(h->xkb_keymap);
+  if (!h->xkb_state) {
+    fprintf(stderr, "host: xkb_state_new failed\n");
+    return;
+  }
+  if (!h->xkb_context)
+    h->xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  load_compose_table(h);
+  printf("info keyboard_keymap size=%u\n", size);
+  fflush(stdout);
+}
+
+
+static void keyboard_enter(void *data, struct wl_keyboard *keyboard,
+                           uint32_t serial, struct wl_surface *surface,
+                           struct wl_array *keys) {
+  Host *h = data;
+
+  (void)keyboard;
+  (void)surface;
+  (void)keys;
+  h->keyboard_focused = 1;
+  h->keyboard_enter_serial = serial;
+  h->last_input_serial = serial;
+  printf("info keyboard_enter serial=%u\n", serial);
+  /* Publish PRIMARY only while focused (and only if --primary-text given). */
+  if (h->opt.primary_text && h->data_device) {
+    ensure_primary_source(h);
+    if (h->primary_source) {
+      wl_data_device_set_selection(h->data_device, h->primary_source, serial);
+      h->primary_published = 1;
+      printf("info primary_published=1 focused=1\n");
+    }
+  }
+  host_clipboard_on_focus(h, serial);
+  fflush(stdout);
+}
+
+
+static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
+                           uint32_t serial, struct wl_surface *surface) {
+  Host *h = data;
+
+  (void)keyboard;
+  (void)surface;
+  h->keyboard_focused = 0;
+  h->repeat_key = 0;
+  host_pending_clear(h, "focus_loss");
+  host_pane_drag_cancel(h, "focus_loss");
+  host_axis_abort_motion(h, "leave");
+  if (h->primary_published && h->data_device) {
+    wl_data_device_set_selection(h->data_device, NULL, serial);
+    h->primary_published = 0;
+    printf("info primary_published=0 focused=0\n");
+  }
+  printf("info keyboard_leave serial=%u\n", serial);
+  fflush(stdout);
+}
+
+
+static void keyboard_key(void *data, struct wl_keyboard *keyboard,
+                         uint32_t serial, uint32_t time, uint32_t key,
+                         uint32_t state) {
+  Host *h = data;
+
+  (void)keyboard;
+  (void)serial;
+  (void)time;
+  host_latency_source_push(h, HOST_LAT_SRC_WAYLAND);
+  host_latency_input_begin(h, "key", 0);
+  handle_key_event(h, key, state, 0);
+  host_latency_input_end(h);
+  host_latency_source_pop(h);
+}
+
+
+static void keyboard_modifiers(void *data, struct wl_keyboard *keyboard,
+                               uint32_t serial, uint32_t mods_depressed,
+                               uint32_t mods_latched, uint32_t mods_locked,
+                               uint32_t group) {
+  Host *h = data;
+
+  (void)keyboard;
+  (void)serial;
+  if (h->xkb_state)
+    xkb_state_update_mask(h->xkb_state, mods_depressed, mods_latched,
+                          mods_locked, 0, 0, group);
+  printf("info modifiers depressed=%u latched=%u locked=%u group=%u\n",
+         mods_depressed, mods_latched, mods_locked, group);
+  fflush(stdout);
+}
+
+
+static void keyboard_repeat_info(void *data, struct wl_keyboard *keyboard,
+                                 int32_t rate, int32_t delay) {
+  Host *h = data;
+
+  (void)keyboard;
+  h->repeat_rate = rate < 0 ? 0 : rate;
+  h->repeat_delay = delay < 0 ? 0 : delay;
+  printf("info keyboard_repeat rate=%d delay=%d\n", h->repeat_rate,
+         h->repeat_delay);
+  fflush(stdout);
+}
+
+
+const struct wl_keyboard_listener keyboard_listener = {
+  .keymap = keyboard_keymap,
+  .enter = keyboard_enter,
+  .leave = keyboard_leave,
+  .key = keyboard_key,
+  .modifiers = keyboard_modifiers,
+  .repeat_info = keyboard_repeat_info,
+};
+
+
+int host_hscroll_to(Host *h, int x, const char *source,
+                           const char *action) {
+  if (!h)
+    return 0;
+  if (host_special_on_active_pane(h) &&
+      (host_options_active(h) || host_buffers_active(h) ||
+       host_describe_active(h) || host_about_active(h) ||
+       host_describe_command_active(h) || host_man_active(h) ||
+       host_vc_active(h) || host_messages_active(h)))
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      const ServicePane *p = service_active_pane(v);
+      const ServiceViewEntry *ae;
+      char pane_esc[128];
+      char fields[256];
+      int cols;
+      int max_x;
+      int old_x;
+      int moved;
+      int max_line_cols = 0;
+
+      if (!p || !p->id || !p->id[0])
+        return 0;
+      ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+      cols = host_pane_content_cols_for(h, p, ae);
+      max_x = host_pane_max_scroll_x_metrics(h, v, p, ae, &max_line_cols);
+      old_x = host_pane_scroll_x_clamped(h, v, p, ae);
+      if (x < 0)
+        x = 0;
+      if (x > max_x)
+        x = max_x;
+      moved = x != old_x;
+      printf("info host_hscroll action=%s source=%s pane=%s x=%d old_x=%d "
+             "max_x=%d viewport_cols=%d moved=%d max_line_cols=%d\n",
+             action ? action : "scroll", source ? source : "", p->id, x,
+             old_x, max_x, cols, moved, max_line_cols);
+      fflush(stdout);
+      if (!moved)
+        return 0;
+      if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"x\":%d",
+               pane_esc, x);
+      return host_send_window_request(h, "view-scroll", fields);
+    }
+    {
+      int maxw = 0;
+      int max_x = host_service_local_max_scroll_x_metrics(h, v, &maxw);
+      int old_x = h->scroll_left < 0 ? 0 : h->scroll_left;
+      int cols = host_service_local_content_cols(h, v);
+      int moved;
+
+      if (old_x > max_x)
+        old_x = max_x;
+      if (x < 0)
+        x = 0;
+      if (x > max_x)
+        x = max_x;
+      moved = x != old_x;
+      printf("info host_hscroll action=%s source=%s pane= x=%d old_x=%d "
+             "max_x=%d viewport_cols=%d moved=%d max_line_cols=%d\n",
+             action ? action : "scroll", source ? source : "", x, old_x,
+             max_x, cols, moved, maxw);
+      fflush(stdout);
+      if (moved) {
+        h->scroll_left = x;
+        h->redraw_needed = 1;
+      }
+      return moved;
+    }
+  }
+  if (!h->core)
+    return 0;
+  {
+    int maxw = 0;
+    int max_x = host_core_max_scroll_x_metrics(h, &maxw);
+    int old_x = h->scroll_left < 0 ? 0 : h->scroll_left;
+    int cols = host_core_content_cols(h);
+    int moved;
+
+    if (old_x > max_x)
+      old_x = max_x;
+    if (x < 0)
+      x = 0;
+    if (x > max_x)
+      x = max_x;
+    moved = x != old_x;
+    printf("info host_hscroll action=%s source=%s pane=core x=%d old_x=%d "
+           "max_x=%d viewport_cols=%d moved=%d max_line_cols=%d\n",
+           action ? action : "scroll", source ? source : "", x, old_x, max_x,
+           cols, moved, maxw);
+    fflush(stdout);
+    if (moved) {
+      h->scroll_left = x;
+      h->redraw_needed = 1;
+    }
+    return moved;
+  }
+}
+
+
+int host_hscroll_by(Host *h, int delta, const char *source,
+                           const char *action) {
+  int old_x = 0;
+  int target;
+
+  if (!h || delta == 0)
+    return 0;
+  if (host_special_on_active_pane(h) &&
+      (host_options_active(h) || host_buffers_active(h) ||
+       host_describe_active(h) || host_about_active(h) ||
+       host_describe_command_active(h) || host_man_active(h) ||
+       host_vc_active(h) || host_messages_active(h)))
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      const ServicePane *p = service_active_pane(v);
+      const ServiceViewEntry *ae;
+
+      if (!p || !p->id || !p->id[0])
+        return 0;
+      ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+      old_x = host_pane_scroll_x_clamped(h, v, p, ae);
+    }
+    else
+      old_x = h->scroll_left < 0 ? 0 : h->scroll_left;
+  }
+  else if (h->core)
+    old_x = h->scroll_left < 0 ? 0 : h->scroll_left;
+  else
+    return 0;
+  target = old_x + delta;
+  if (delta > 0 && target < old_x)
+    target = 0x7fffffff;
+  if (delta < 0 && target > old_x)
+    target = -0x7fffffff;
+  return host_hscroll_to(h, target, source, action);
+}
+
+
+static int host_hscroll_key(Host *h, const char *seq) {
+  int page;
+
+  if (!h || !seq)
+    return 0;
+  page = host_active_view_cols(h);
+  if (page > 1)
+    page--;
+  if (strcmp(seq, "C-x <") == 0) {
+    (void)host_hscroll_by(h, -HOST_HSCROLL_STEP, "key", "scroll left");
+    return 1;
+  }
+  if (strcmp(seq, "C-x >") == 0) {
+    (void)host_hscroll_by(h, HOST_HSCROLL_STEP, "key", "scroll right");
+    return 1;
+  }
+  if (strcmp(seq, "C-x {") == 0) {
+    (void)host_hscroll_by(h, -page, "key", "scroll left page");
+    return 1;
+  }
+  if (strcmp(seq, "C-x }") == 0) {
+    (void)host_hscroll_by(h, page, "key", "scroll right page");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_prompt_active(Host *h) {
+  if (h->svc)
+    return service_client_view(h->svc)->prompt_active;
+  return h->core && slice_prompt_active(h->core);
+}
+
+
+static int host_slice_has_unbound_key(const SliceResult *res) {
+  int i;
+
+  if (!res)
+    return 0;
+  for (i = 0; i < res->neffects; i++)
+    if (strcmp(res->effects[i].name, "unbound-key") == 0)
+      return 1;
+  return strcmp(res->command, "none") == 0;
+}
+
+
+static void host_core_log_apply(Host *h, const char *what, SliceResult *res) {
+  printf("info core input=%s command=\"%s\" ok=%d point=%zu echo=\"%s\" "
+         "prompt_active=%d\n",
+         what, res->command, res->ok, slice_point(h->core), slice_echo(h->core),
+         slice_prompt_active(h->core));
+  if (!res->ok)
+    printf("info core_error=%s\n", res->error);
+  fflush(stdout);
+  update_scroll(h);
+  if (res->ok && slice_quit_requested(h->core)) {
+    if (h->host_prompt_active && host_quit_kind(h->host_prompt_kind))
+      (void)host_prompt_key(h, "C-g");
+    else
+      (void)host_quit_request_event(h, 0,
+                                    h->scenario_mode ? "scenario" : "core",
+                                    "");
+  }
+  h->redraw_needed = 1;
+}
+
+
+static int host_ctrl_pending_prefix(const char *prefix) {
+  return prefix &&
+         (strcmp(prefix, "C-x") == 0 || strcmp(prefix, "C-h") == 0 ||
+          strcmp(prefix, "C-c") == 0);
+}
+
+
+static void host_combine_pending_seq(const char *prefix, const char *seq,
+                                     char *out, size_t cap) {
+  const char *tok = seq ? seq : "";
+
+  /* A live keyboard sends the Ctrl press event for the next chord even when
+   * Ctrl is still down from the prefix chord. Normalize C-A-<letter> after a
+   * Ctrl prefix into the A-<letter> token users mean by C-x A-b / C-c A-r. */
+  if (host_ctrl_pending_prefix(prefix) && strncmp(tok, "C-A-", 4) == 0 &&
+      tok[4] != '\0') {
+    printf("info key_normalize from=\"%s %s\" to=\"%s %s\" "
+           "reason=ctrl_leftover\n",
+           prefix, tok, prefix, tok + 2);
+    fflush(stdout);
+    snprintf(out, cap, "%s %s", prefix, tok + 2);
+    return;
+  }
+  snprintf(out, cap, "%s %s", prefix, tok);
+}
+
+
+static int host_key_global_prefix_token(const Host *h, const char *seq) {
+  if (!seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
+      strcmp(seq, "C-c") == 0 || strcmp(seq, "A-g") == 0)
+    return 1;
+  if (strcmp(seq, "C-x v") == 0 && h && h->svc) {
+    const ServiceViewEntry *e = host_focused_entry((Host *)h);
+
+    if (!e || !host_entry_is_code(e))
+      return 1;
+  }
+  return host_profile_binding_prefix(h, seq) &&
+         host_profile_binding_command(h, seq) == NULL;
+}
+
+
+static int host_key_seq_prefixed(const Host *h, const char *seq) {
+  char first[64];
+  size_t n = 0;
+  const char *p = seq;
+
+  if (!seq || !strchr(seq, ' '))
+    return 0;
+  while (*p && *p != ' ' && n + 1 < sizeof(first))
+    first[n++] = *p++;
+  first[n] = '\0';
+  if (strcmp(first, "C-x") == 0 || strcmp(first, "C-h") == 0 ||
+      strcmp(first, "C-c") == 0 || strcmp(first, "A-g") == 0)
+    return 1;
+  return host_profile_binding_prefix(h, first) ? 1 : 0;
+}
+
+
+static int host_key_core_known(const char *seq) {
+  if (!seq)
+    return 0;
+  return strcmp(seq, "C-x C-f") == 0 || strcmp(seq, "C-x C-s") == 0 ||
+         strcmp(seq, "C-x u") == 0 || strcmp(seq, "C-x C-r") == 0 ||
+         strcmp(seq, "C-x r") == 0 || strcmp(seq, "C-x C-x") == 0 ||
+         strcmp(seq, "C-x o") == 0 || strcmp(seq, "C-x C-c") == 0;
+}
+
+
+static int host_global_parent(Host *h, const char *key, const char *source) {
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") != 0)
+    host_prompt_clear(h, "cancel");
+  if (!h->svc) {
+    host_key_noop_log(h, key, "parent", "no_parent_context", source);
+    return 1;
+  }
+  if (!host_service_parent_action(h)) {
+    host_key_noop_log(h, key, "parent", "parent_failed", source);
+    return 1;
+  }
+  return 1;
+}
+
+
+static int host_global_bury(Host *h, const char *key, const char *source) {
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") != 0)
+    host_prompt_clear(h, "cancel");
+  if (h->svc) {
+    (void)host_service_bury_action(h, source ? source : "key");
+    return 1;
+  }
+  if (h->core && host_special_on_active_pane(h)) {
+    host_special_dismiss_active(h, source ? source : "key", "bury");
+    return 1;
+  }
+  host_key_noop_log(h, key, "bury", "no_buffer_context", source);
+  return 1;
+}
+
+
+static int host_global_key_apply(Host *h, const char *seq) {
+  if (!h || !seq || !seq[0])
+    return 0;
+  /* C-x k / close buffer treats host prompts and pane-local special views
+   * as buffers too: close the prompt overlay (A-x execute, pickers, file
+   * prompts, y/n confirms) or special view instead of leaving it stuck or
+   * closing an unrelated underlying service buffer. Normal service/core
+   * buffers still route through the close buffer command handler below. */
+  if (strcmp(seq, "C-x k") == 0) {
+    if (h->host_prompt_active) {
+      char kind[96];
+
+      snprintf(kind, sizeof(kind), "%s",
+               h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
+      host_close_buffer_result_log(h, "close", "key", "close", "none",
+                                   "prompt", kind, 1, 1, "closed_prompt", 0);
+      host_prompt_clear(h, "cancel");
+      return 1;
+    }
+    if (host_special_on_active_pane(h)) {
+      const char *kind = "special";
+
+      if (host_buffers_active(h))
+        kind = "buffers";
+      else if (host_options_active(h))
+        kind = "options";
+      else if (host_describe_active(h))
+        kind = "describe";
+      else if (host_about_active(h))
+        kind = "about";
+      else if (host_describe_command_active(h))
+        kind = "describe-command";
+      else if (host_man_active(h))
+        kind = "man";
+      else if (host_vc_active(h))
+        kind = "vc";
+      else if (host_messages_active(h))
+        kind = "messages";
+      host_close_buffer_result_log(h, "close", "key", "close", "none",
+                                   "special", kind, 1, 1, "closed_special", 0);
+      host_special_close_ui(h, "key", "close");
+      return 1;
+    }
+    return 0;
+  }
+  if (strcmp(seq, "C-h k") == 0) {
+    (void)host_open_describe_key(h);
+    return 1;
+  }
+  if (!h->host_prompt_active &&
+      host_profile_binding_apply(h, seq, "key"))
+    return 1;
+  if (strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0) {
+    (void)host_about_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h c") == 0) {
+    (void)host_describe_command_prompt_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h b") == 0) {
+    (void)host_describe_buffer_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h s") == 0) {
+    (void)host_messages_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h u") == 0) {
+    if (!h->svc) {
+      host_key_noop_log(h, seq, "man", "no_service", "key");
+      return 1;
+    }
+    (void)host_man_show_or_prompt(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-j") == 0) {
+    host_global_parent(h, seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-b") == 0) {
+    host_global_bury(h, seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x A-b") == 0) {
+    if (h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "describe-key") != 0)
+      host_prompt_clear(h, "cancel");
+    if (h->svc)
+      (void)host_buffers_open(h, "key");
+    else
+      host_key_noop_log(h, seq, "buffers", "no_service", "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-o") == 0) {
+    if (h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "describe-key") != 0)
+      host_prompt_clear(h, "cancel");
+    (void)host_execute_named(h, "pane next or split", "key", "run");
+    return 1;
+  }
+  if (strncmp(seq, "A-g ", 4) == 0) {
+    const char *cmd = NULL;
+
+    if (strcmp(seq, "A-g e") == 0)
+      cmd = "goto trich";
+    else if (strcmp(seq, "A-g h") == 0)
+      cmd = "goto home";
+    else if (strcmp(seq, "A-g d") == 0)
+      cmd = "goto definition";
+    else if (strcmp(seq, "A-g l") == 0)
+      cmd = "goto line";
+    if (!cmd) {
+      host_key_empty(h, seq, "key");
+      return 1;
+    }
+    if (h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "describe-key") != 0)
+      host_prompt_clear(h, "cancel");
+    if (strcmp(seq, "A-g l") == 0 && host_special_on_active_pane(h) &&
+        (host_options_active(h) || host_buffers_active(h) ||
+         host_describe_active(h) || host_about_active(h) ||
+       host_describe_command_active(h) || host_man_active(h) ||
+         host_vc_active(h) || host_messages_active(h)))
+      host_special_dismiss_active(h, "key", "close");
+    (void)host_execute_named(h, cmd, "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-c") == 0 && h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "search-query") == 0)
+    return 0;
+  if (host_key_global_prefix_token(h, seq)) {
+    host_pending_set(h, seq, "prefix");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_apply_key_seq(Host *h, const char *seq) {
+  SliceResult res;
+  int ok;
+  int overlay_active;
+  const char *key = seq ? seq : "";
+
+  if (!h)
+    return 0;
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
+  host_axis_abort_motion(h, "key");
+
+  /* The describe-key prompt captures every key sequence verbatim. */
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") == 0)
+    return host_describe_key_input(h, key);
+
+  overlay_active = h->host_prompt_active || host_options_active(h) ||
+                   h->options.active || host_buffers_active(h) ||
+                   host_describe_active(h) || host_about_active(h) ||
+                   host_describe_command_active(h) || host_man_active(h) ||
+                   host_vc_active(h);
+  if (h->pending_prefix[0] != '\0' &&
+      h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") != 0 &&
+      !host_prompt_is_yesno(h->host_prompt_kind) &&
+      strcmp(h->pending_prefix, "C-h") == 0) {
+    char combined[160];
+
+    host_combine_pending_seq(h->pending_prefix, key, combined,
+                             sizeof(combined));
+    if (strcmp(combined, "C-h k") == 0 ||
+        strcmp(combined, "C-h b") == 0 ||
+        strcmp(combined, "C-h u") == 0 ||
+        strcmp(combined, "C-h a") == 0 ||
+        strcmp(combined, "C-h C-a") == 0 ||
+        strcmp(combined, "C-h c") == 0) {
+      host_pending_clear(h, "resolved");
+      return host_apply_key_seq(h, combined);
+    }
+    /* In editable prompts C-h remains backspace unless it completes one of
+     * the global C-h global-routing bindings above. */
+    host_pending_clear(h, "prompt_backspace");
+    (void)host_prompt_key(h, "C-h");
+    if (!key[0])
+      return 1;
+  }
+  else if (h->pending_prefix[0] != '\0') {
+    if (strcmp(key, "Escape") == 0 || strcmp(key, "C-g") == 0) {
+      host_pending_clear(h, "cancel");
+      return 1;
+    }
+    if (!overlay_active &&
+        (host_scroll_page_key_dir(key) != 0 || strcmp(key, "C-l") == 0)) {
+      host_pending_clear(h, "superseded");
+    }
+    else if (key[0]) {
+      char combined[160];
+
+      host_combine_pending_seq(h->pending_prefix, key, combined,
+                               sizeof(combined));
+      host_pending_clear(h, "resolved");
+      return host_apply_key_seq(h, combined);
+    }
+    else {
+      host_pending_clear(h, "empty_key");
+      return 1;
+    }
+  }
+  if (host_zoom_key(h, key))
+    return 1;
+  if (host_global_key_apply(h, key))
+    return 1;
+  if (h->host_prompt_active) {
+    if (host_key_seq_prefixed(h, key) &&
+        !host_prompt_accepts_prefixed_key(h, key)) {
+      host_key_empty(h, key, "key");
+      return 1;
+    }
+    return host_prompt_key(h, key);
+  }
+  if (strcmp(key, "A-x") == 0 || strcmp(key, "M-x") == 0)
+    return host_execute_open(h, "");
+  if (h->svc && host_service_shortcut(h, key))
+    return 1;
+  if (host_special_on_active_pane(h)) {
+    if (host_options_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_options_page_key(h, key, "key"))
+        return 1;
+      return host_options_key(h, key);
+    }
+    if (host_buffers_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_buffers_page_key(h, key, "key"))
+        return 1;
+      return host_buffers_key(h, key);
+    }
+    if (host_describe_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_describe_page_key(h, key, "key"))
+        return 1;
+      return host_describe_key(h, key);
+    }
+    if (host_about_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_about_page_key(h, key, "key"))
+        return 1;
+      return host_about_key(h, key);
+    }
+    if (host_describe_command_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_describe_command_page_key(h, key, "key"))
+        return 1;
+      return host_describe_command_key(h, key);
+    }
+    if (host_man_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_man_page_key(h, key, "key"))
+        return 1;
+      return host_man_key(h, key);
+    }
+    if (host_vc_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_vc_page_key(h, key, "key"))
+        return 1;
+      return host_vc_key(h, key);
+    }
+    if (host_messages_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_messages_page_key(h, key, "key"))
+        return 1;
+      return host_messages_key(h, key);
+    }
+  }
+  if ((h->svc || h->core) && !host_special_on_active_pane(h)) {
+    const char *edge = NULL;
+
+    if (strcmp(key, "A-,") == 0 || strcmp(key, "M-,") == 0)
+      edge = "top of pane";
+    else if (strcmp(key, "A-.") == 0 || strcmp(key, "M-.") == 0)
+      edge = "bottom of pane";
+    if (edge) {
+      (void)host_execute_named(h, edge, "key", "run");
+      return 1;
+    }
+  }
+  if ((h->svc || h->core) && strcmp(key, "C-l") == 0) {
+    (void)host_recenter_action(h, "key", "C-l");
+    return 1;
+  }
+  if (host_scroll_page_key(h, key, "key"))
+    return 1;
+  if (key[0])
+    h->page_goal_valid = 0;
+  if (h->svc) {
+    char esc[512];
+    char ev[1200];
+
+    if (host_hscroll_key(h, key))
+      return 1;
+    if (host_key_seq_prefixed(h, key)) {
+      int passthrough = host_entry_is_editable(host_focused_entry(h)) &&
+                        host_key_core_known(key) &&
+                        !host_special_on_active_pane(h);
+
+      if (!passthrough) {
+        if (host_service_edit_key(h, key))
+          return 1;
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+    }
+    if (host_service_edit_key(h, key))
+      return 1;
+    if (host_service_clipboard_key(h, key))
+      return 1;
+    if (host_service_focused_key(h, key))
+      return 1;
+    {
+      const ServiceViewEntry *e = host_focused_entry(h);
+
+      if (e && !host_entry_is_editable(e)) {
+        if (strcmp(key, "C-g") != 0 && strcmp(key, "Escape") != 0)
+          host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (e && host_entry_is_editable(e) &&
+          !host_service_editable_key_bound(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+    }
+    if (json_escape_string(key, esc, sizeof(esc)) != 0)
+      return 0;
+    snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+    return host_send_apply_json(h, ev);
+  }
+  if (host_hscroll_key(h, key))
+    return 1;
+  if (host_key_seq_prefixed(h, key)) {
+    if (!host_key_core_known(key)) {
+      host_key_empty(h, key, "key");
+      return 1;
+    }
+  }
+  if (!h->core)
+    return 0;
+  slice_result_init(&res);
+  ok = slice_key(h->core, key, &res);
+  host_core_log_apply(h, "key", &res);
+  if (ok && host_slice_has_unbound_key(&res))
+    host_key_empty(h, key, "key");
+  slice_result_free(&res);
+  return ok;
+}
+
+
+int host_apply_text_input(Host *h, const char *text) {
+  SliceResult res;
+  int ok;
+
+  if (h) {
+    host_shrug_clear(h);
+    host_message_echo_clear(h);
+    h->page_goal_valid = 0;
+  }
+  host_axis_abort_motion(h, "text");
+  if (h && h->pending_prefix[0] != '\0' && text && text[0] && !text[1]) {
+    if (text[0] == ' ')
+      return host_apply_key_seq(h, "Space");
+    {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      return host_apply_key_seq(h, tok);
+    }
+  }
+  if (h && h->pending_prefix[0] != '\0')
+    host_pending_clear(h, "text_input");
+  if (h->svc) {
+    char esc[8192];
+    char ev[8300];
+
+    if (h->host_prompt_active) {
+      if (host_prompt_is_list_picker(h) && text && text[0] && !text[1]) {
+        char tok[2];
+
+        if (text[0] == ' ')
+          return host_apply_key_seq(h, "Space");
+        tok[0] = text[0];
+        tok[1] = '\0';
+        return host_apply_key_seq(h, tok);
+      }
+      return host_prompt_text(h, text);
+    }
+    if (host_special_on_active_pane(h)) {
+      if (host_man_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_vc_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_describe_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_about_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_describe_command_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_messages_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_buffers_active(h))
+        return host_buffers_text(h, text);
+      if (host_options_active(h)) {
+        if (text && text[0] && !text[1]) {
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          {
+            char tok[2];
+
+            tok[0] = text[0];
+            tok[1] = '\0';
+            return host_apply_key_seq(h, tok);
+          }
+        }
+        return 1;
+      }
+    }
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (host_profile_binding_apply(h, tok, "key"))
+        return 1;
+      if (host_service_focused_key(h, tok))
+        return 1;
+    }
+    {
+      const ServiceViewEntry *e = host_focused_entry(h);
+      const char *label = text && text[0] && !text[1] ? text : "<text>";
+
+      if (!host_entry_is_editable(e)) {
+        host_key_empty(h, label, "text");
+        return 1;
+      }
+    }
+    if (json_escape_string(text, esc, sizeof(esc)) != 0)
+      return 0;
+    snprintf(ev, sizeof(ev), "[\"type\",\"%s\"]", esc);
+    return host_send_apply_json(h, ev);
+  }
+  if (!h->core)
+    return 0;
+  if (h->host_prompt_active) {
+    if (host_prompt_is_list_picker(h) && text && text[0] && !text[1]) {
+      char tok[2];
+
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      tok[0] = text[0];
+      tok[1] = '\0';
+      return host_apply_key_seq(h, tok);
+    }
+    return host_prompt_text(h, text);
+  }
+  if (host_special_on_active_pane(h) && host_messages_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_describe_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_about_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_describe_command_active(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
+  }
+  if (host_special_on_active_pane(h) && host_options_active(h)) {
+    if (text && text[0] && !text[1]) {
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      {
+        char tok[2];
+
+        tok[0] = text[0];
+        tok[1] = '\0';
+        return host_apply_key_seq(h, tok);
+      }
+    }
+    return 1;
+  }
+  if (text && text[0] && !text[1]) {
+    char tok[2];
+
+    tok[0] = text[0];
+    tok[1] = '\0';
+    if (host_profile_binding_apply(h, tok, "key"))
+      return 1;
+  }
+  slice_result_init(&res);
+  ok = slice_insert(h->core, text, &res);
+  host_core_log_apply(h, "type", &res);
+  slice_result_free(&res);
+  return ok;
+}
+
+
+int host_apply_command(Host *h, const char *name, const char *arg) {
+  SliceResult res;
+  const char *args[1];
+  int argc = 0;
+  int ok;
+
+  if (h) {
+    host_pending_clear(h, "command");
+    host_shrug_clear(h);
+    host_message_echo_clear(h);
+    if (!h->in_page_set_point)
+      h->page_goal_valid = 0;
+  }
+  host_axis_abort_motion(h, "command");
+  if (h->svc) {
+    char en[256];
+    char ea[256];
+    char ev[700];
+
+    if (json_escape_string(name, en, sizeof(en)) != 0)
+      return 0;
+    if (arg) {
+      if (json_escape_string(arg, ea, sizeof(ea)) != 0)
+        return 0;
+      snprintf(ev, sizeof(ev), "[\"command\",\"%s\",\"%s\"]", en, ea);
+    }
+    else
+      snprintf(ev, sizeof(ev), "[\"command\",\"%s\"]", en);
+    return host_send_apply_json(h, ev);
+  }
+  if (!h->core)
+    return 0;
+  if (arg) {
+    args[0] = arg;
+    argc = 1;
+  }
+  slice_result_init(&res);
+  ok = slice_command(h->core, name, args, argc, &res);
+  host_core_log_apply(h, "command", &res);
+  slice_result_free(&res);
+  return ok;
+}
+
+
+static const char *special_key_token(xkb_keysym_t sym) {
+  switch (sym) {
+  case XKB_KEY_Return:
+  case XKB_KEY_KP_Enter:
+    return "Enter";
+  case XKB_KEY_Tab:
+  case XKB_KEY_KP_Tab:
+    return "Tab";
+  case XKB_KEY_ISO_Left_Tab:
+    return "Shift-Tab";
+  case XKB_KEY_BackSpace:
+    return "Backspace";
+  case XKB_KEY_Delete:
+  case XKB_KEY_KP_Delete:
+    return "Delete";
+  case XKB_KEY_Escape:
+    return "Escape";
+  case XKB_KEY_Home:
+  case XKB_KEY_KP_Home:
+    return "Home";
+  case XKB_KEY_End:
+  case XKB_KEY_KP_End:
+    return "End";
+  case XKB_KEY_Left:
+  case XKB_KEY_KP_Left:
+    return "C-b";
+  case XKB_KEY_Right:
+  case XKB_KEY_KP_Right:
+    return "C-f";
+  case XKB_KEY_Up:
+  case XKB_KEY_KP_Up:
+    return "C-p";
+  case XKB_KEY_Down:
+  case XKB_KEY_KP_Down:
+    return "C-n";
+  case XKB_KEY_Page_Up:
+    return "Page_Up";
+  case XKB_KEY_Page_Down:
+    return "Page_Down";
+  default:
+    return NULL;
+  }
+}
+
+
+static void format_ctrl_token(xkb_keysym_t sym, char *out, size_t cap) {
+  xkb_keysym_t low = xkb_keysym_to_lower(sym);
+
+  out[0] = '\0';
+  if (sym == XKB_KEY_slash)
+    snprintf(out, cap, "C-/");
+  else if (sym == XKB_KEY_space)
+    snprintf(out, cap, "C-space");
+  else if (sym == XKB_KEY_at)
+    snprintf(out, cap, "C-@");
+  else if (sym == XKB_KEY_equal)
+    snprintf(out, cap, "C-=");
+  else if (sym == XKB_KEY_plus || sym == XKB_KEY_KP_Add)
+    snprintf(out, cap, "C-+");
+  else if (sym == XKB_KEY_minus || sym == XKB_KEY_underscore ||
+           sym == XKB_KEY_KP_Subtract)
+    snprintf(out, cap, "C--");
+  else if (low >= 'a' && low <= 'z')
+    snprintf(out, cap, "C-%c", (char)low);
+}
+
+
+static void format_ctrl_alt_token(xkb_keysym_t sym, char *out, size_t cap) {
+  xkb_keysym_t low = xkb_keysym_to_lower(sym);
+
+  out[0] = '\0';
+  if (low >= 'a' && low <= 'z')
+    snprintf(out, cap, "C-A-%c", (char)low);
+}
+
+
+static void format_alt_token(xkb_keysym_t sym, char *out, size_t cap) {
+  xkb_keysym_t low = xkb_keysym_to_lower(sym);
+
+  out[0] = '\0';
+  if (sym == XKB_KEY_Delete || sym == XKB_KEY_KP_Delete)
+    snprintf(out, cap, "A-Delete");
+  else if (sym == XKB_KEY_BackSpace)
+    snprintf(out, cap, "A-Backspace");
+  else if (sym == XKB_KEY_equal || sym == XKB_KEY_KP_Equal)
+    snprintf(out, cap, "A-=");
+  else if (sym == XKB_KEY_greater)
+    snprintf(out, cap, "A->");
+  else if (sym == XKB_KEY_less)
+    snprintf(out, cap, "A-<");
+  else if (sym == XKB_KEY_comma || sym == XKB_KEY_KP_Separator)
+    snprintf(out, cap, "A-,");
+  else if (sym == XKB_KEY_period || sym == XKB_KEY_KP_Decimal)
+    snprintf(out, cap, "A-.");
+  else if (low == '/')
+    snprintf(out, cap, "A-/");
+  else if (sym == XKB_KEY_percent || low == '%')
+    snprintf(out, cap, "A-%%");
+  else if (sym >= XKB_KEY_1 && sym <= XKB_KEY_9)
+    snprintf(out, cap, "A-%c", (char)('1' + (sym - XKB_KEY_1)));
+  else if (sym >= XKB_KEY_KP_1 && sym <= XKB_KEY_KP_9)
+    snprintf(out, cap, "A-%c", (char)('1' + (sym - XKB_KEY_KP_1)));
+  else if (low >= 'a' && low <= 'z')
+    snprintf(out, cap, "A-%c", (char)low);
+}
+
+
+static int host_modifier_keysym(xkb_keysym_t sym) {
+  switch (sym) {
+  case XKB_KEY_Shift_L:
+  case XKB_KEY_Shift_R:
+  case XKB_KEY_Control_L:
+  case XKB_KEY_Control_R:
+  case XKB_KEY_Alt_L:
+  case XKB_KEY_Alt_R:
+  case XKB_KEY_Meta_L:
+  case XKB_KEY_Meta_R:
+  case XKB_KEY_Super_L:
+  case XKB_KEY_Super_R:
+  case XKB_KEY_Hyper_L:
+  case XKB_KEY_Hyper_R:
+  case XKB_KEY_Caps_Lock:
+  case XKB_KEY_Shift_Lock:
+  case XKB_KEY_Num_Lock:
+  case XKB_KEY_Scroll_Lock:
+  case XKB_KEY_ISO_Level3_Shift:
+  case XKB_KEY_ISO_Level5_Shift:
+  case XKB_KEY_Mode_switch:
+  case XKB_KEY_ISO_Next_Group:
+  case XKB_KEY_ISO_Prev_Group:
+  case XKB_KEY_ISO_First_Group:
+  case XKB_KEY_ISO_Last_Group:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+
+/* Keys that edit or navigate repeat while held even if a layout gives them a
+ * non-printable or dead symbol. All of these normally reach special_key_token
+ * as well; listing them keeps the repeat rule explicit and layout-tolerant. */
+static int host_nav_edit_keysym(xkb_keysym_t sym) {
+  switch (sym) {
+  case XKB_KEY_Left:
+  case XKB_KEY_KP_Left:
+  case XKB_KEY_Right:
+  case XKB_KEY_KP_Right:
+  case XKB_KEY_Up:
+  case XKB_KEY_KP_Up:
+  case XKB_KEY_Down:
+  case XKB_KEY_KP_Down:
+  case XKB_KEY_Home:
+  case XKB_KEY_KP_Home:
+  case XKB_KEY_End:
+  case XKB_KEY_KP_End:
+  case XKB_KEY_Page_Up:
+  case XKB_KEY_Page_Down:
+  case XKB_KEY_BackSpace:
+  case XKB_KEY_Delete:
+  case XKB_KEY_KP_Delete:
+  case XKB_KEY_Return:
+  case XKB_KEY_KP_Enter:
+  case XKB_KEY_Tab:
+  case XKB_KEY_KP_Tab:
+  case XKB_KEY_ISO_Left_Tab:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+
+/* Synthetic key repeat eligibility: bare modifiers never repeat, and a press
+ * that produces neither token nor text only repeats when it is a navigation/
+ * editing key. Modifier transitions and releases cancel any held repeat, so
+ * repeat ticks only ever fire for printable or navigation/editing keys. */
+static int host_key_repeat_eligible(xkb_keysym_t sym, int modifier_key,
+                                    int has_token, int has_text) {
+  if (modifier_key)
+    return 0;
+  return has_token || has_text || host_nav_edit_keysym(sym);
+}
+
+
+static int host_xkb_mod_active(struct xkb_state *st, const char *name) {
+  if (!st || !name)
+    return 0;
+  return xkb_state_mod_name_is_active(st, name, XKB_STATE_MODS_EFFECTIVE) > 0;
+}
+
+
+static int host_xkb_alt_active(struct xkb_state *st) {
+  /* XKB_MOD_NAME_ALT is Mod1 on standard keymaps; Meta/Super often live on
+   * Mod4 (XKB_MOD_NAME_LOGO) or a layout-specific Meta/Alt modifier. Accept
+   * either as the host's A-/M- modifier so live Alt/Meta chords agree. */
+  return host_xkb_mod_active(st, XKB_MOD_NAME_ALT) ||
+         host_xkb_mod_active(st, XKB_MOD_NAME_LOGO) ||
+         host_xkb_mod_active(st, "Meta") ||
+         host_xkb_mod_active(st, "Alt");
+}
+
+
+int handle_key_event(Host *h, uint32_t key, uint32_t state,
+                            int is_repeat) {
+  xkb_keycode_t kc = (xkb_keycode_t)(key + 8);
+  xkb_keysym_t sym = XKB_KEY_NoSymbol;
+  char name[64];
+  char text[64];
+  char token[32];
+  char pending_before[32];
+  int pressed = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+  int composing = 0;
+  int text_len = 0;
+  int ctrl = 0;
+  int alt = 0;
+  int shift = 0;
+  int plain_text = 0;
+  int modifier_key = 0;
+
+  if (pressed)
+    host_axis_abort_motion(h, "key");
+  text[0] = '\0';
+  name[0] = '\0';
+  token[0] = '\0';
+  pending_before[0] = '\0';
+  if (h->xkb_state && !is_repeat)
+    xkb_state_update_key(h->xkb_state, kc,
+                         pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+  if (h->xkb_state) {
+    sym = xkb_state_key_get_one_sym(h->xkb_state, kc);
+    ctrl = host_xkb_mod_active(h->xkb_state, XKB_MOD_NAME_CTRL) ||
+           host_xkb_mod_active(h->xkb_state, "Ctrl");
+    alt = host_xkb_alt_active(h->xkb_state);
+    shift = host_xkb_mod_active(h->xkb_state, XKB_MOD_NAME_SHIFT);
+  }
+  xkb_keysym_get_name(sym, name, sizeof(name));
+  if (pressed && h->xkb_state && !ctrl && !alt) {
+    if (h->compose_state) {
+      enum xkb_compose_feed_result fres =
+          xkb_compose_state_feed(h->compose_state, sym);
+      if (fres == XKB_COMPOSE_FEED_ACCEPTED) {
+        enum xkb_compose_status status =
+            xkb_compose_state_get_status(h->compose_state);
+        if (status == XKB_COMPOSE_COMPOSED) {
+          text_len = xkb_compose_state_get_utf8(h->compose_state, text,
+                                                sizeof(text));
+          xkb_compose_state_reset(h->compose_state);
+        }
+        else if (status == XKB_COMPOSE_COMPOSING) {
+          composing = 1;
+          text_len = 0;
+        }
+        else {
+          text_len = xkb_state_key_get_utf8(h->xkb_state, kc, text,
+                                            sizeof(text));
+        }
+      }
+      else {
+        text_len = xkb_state_key_get_utf8(h->xkb_state, kc, text,
+                                          sizeof(text));
+      }
+    }
+    else {
+      text_len = xkb_state_key_get_utf8(h->xkb_state, kc, text, sizeof(text));
+    }
+  }
+  if (text_len < 0)
+    text_len = 0;
+  text[text_len] = '\0';
+
+  modifier_key = host_modifier_keysym(sym);
+  if (pressed) {
+    const char *special = NULL;
+
+    if (ctrl && alt)
+      format_ctrl_alt_token(sym, token, sizeof(token));
+    else if (ctrl)
+      format_ctrl_token(sym, token, sizeof(token));
+    else if (alt)
+      format_alt_token(sym, token, sizeof(token));
+    else {
+      special = special_key_token(sym);
+      if (special)
+        snprintf(token, sizeof(token), "%s", special);
+      if (shift && (sym == XKB_KEY_Tab || sym == XKB_KEY_KP_Tab))
+        snprintf(token, sizeof(token), "%s", "Shift-Tab");
+      else if (!special && text_len > 0 && !composing) {
+        plain_text = 1;
+        if (text_len == 1 && (unsigned char)text[0] >= 32 &&
+            (unsigned char)text[0] < 127) {
+          token[0] = text[0];
+          token[1] = '\0';
+        }
+      }
+      if (!ctrl && !alt && token[0] == '\0' &&
+          (sym == XKB_KEY_asciicircum ||
+           (sym == XKB_KEY_dead_circumflex && h->svc &&
+            host_entry_is_dir(host_focused_entry(h))))) {
+        token[0] = '^';
+        token[1] = '\0';
+        plain_text = 0;
+        if (sym == XKB_KEY_dead_circumflex && h->compose_state)
+          xkb_compose_state_reset(h->compose_state);
+      }
+    }
+    /* Some layouts make Alt+<letter> resolve to a dead/level key symbol;
+     * fall back to the key's base-level letter so A-b still tokenizes. */
+    if (alt && token[0] == '\0' && !modifier_key && h->xkb_state &&
+        h->xkb_keymap) {
+      const xkb_keysym_t *syms = NULL;
+      int nsyms;
+      xkb_layout_index_t layout =
+          xkb_state_key_get_layout(h->xkb_state, kc);
+
+      nsyms = xkb_keymap_key_get_syms_by_level(h->xkb_keymap, kc, layout, 0,
+                                               &syms);
+      if (nsyms > 0 && syms) {
+        if (ctrl)
+          format_ctrl_alt_token(syms[0], token, sizeof(token));
+        else
+          format_alt_token(syms[0], token, sizeof(token));
+      }
+    }
+  }
+  if (is_repeat &&
+      (modifier_key || (token[0] == '\0' && text_len == 0))) {
+    /* A repeat tick must never emit a modifier event or dispatch an empty
+     * token; cancel the stale repeat key and stay quiet. */
+    if (h->repeat_key == key)
+      h->repeat_key = 0;
+    return 0;
+  }
+  snprintf(pending_before, sizeof(pending_before), "%s", h->pending_prefix);
+  printf("key source=wayland keycode=%u keysym_name=%s text=%s state=%s "
+         "repeat=%d composing=%d ctrl=%d alt=%d shift=%d token=%s modifier=%d "
+         "pending=%s\n",
+         key, name[0] ? name : "(none)", text[0] ? text : "(none)",
+         pressed ? "pressed" : "released", is_repeat, composing, ctrl, alt,
+         shift, token[0] ? token : "(none)", modifier_key,
+         pending_before[0] ? pending_before : "(none)");
+  fflush(stdout);
+
+  if (pressed) {
+    if (ctrl && sym == XKB_KEY_q) {
+      if (h->host_prompt_active)
+        (void)host_prompt_key(h, "C-q");
+      else
+        (void)host_quit_request_event(h, 0, "key", "C-q");
+    }
+    else if (modifier_key) {
+      /* A bare modifier press/release (Shift/Control/Alt/Meta/...) is not a
+       * key chord of its own: keep any pending C-x/C-h/C-c/A-g prefix alive
+       * while the user transitions to the second key. */
+      if (pending_before[0] != '\0') {
+        printf("info key_modifier keysym_name=%s state=pressed pending=%s "
+               "preserved=1\n",
+               name[0] ? name : "(none)", pending_before);
+        fflush(stdout);
+      }
+    }
+    else if (h->pending_prefix[0] == '\0' && token[0] != '\0' &&
+             strcmp(token, "Escape") == 0 && !h->host_prompt_active &&
+             !host_prompt_active(h) && !host_buffers_active(h) &&
+             !host_describe_active(h) && !host_about_active(h) &&
+             !host_describe_command_active(h) && !host_options_active(h) &&
+             !host_man_active(h) && !host_vc_active(h) &&
+             !host_messages_active(h) &&
+             !(h->svc && host_focused_entry(h) &&
+               host_entry_is_code(host_focused_entry(h)) &&
+               host_focused_entry(h)->pending_question &&
+               host_focused_entry(h)->pending_question[0])) {
+      (void)host_quit_request_event(h, 0, "key", "Escape");
+    }
+    else if (token[0] != '\0') {
+      /* Single printable characters self-insert through the text path unless
+       * they complete a pending prefix sequence. Everything else (chords,
+       * modifiers, special keys) goes through the global/pending router in
+       * host_apply_key_seq, matching script `key` actions. */
+      if (plain_text && h->pending_prefix[0] == '\0') {
+        if (!(token[0] && !token[1] && !h->host_prompt_active &&
+              host_profile_binding_apply(h, token, "key")))
+          host_apply_text_input(h, text);
+      }
+      else
+        host_apply_key_seq(h, token);
+    }
+    else if (plain_text && text[0]) {
+      if (h->pending_prefix[0] != '\0')
+        host_pending_clear(h, "text_input");
+      else
+        host_apply_text_input(h, text);
+    }
+    else if (h->pending_prefix[0] != '\0') {
+      host_pending_clear(h, "empty_key");
+    }
+  }
+  if (!pressed) {
+    /* Releasing the repeating key or any modifier cancels repeat. A modifier
+     * press cancels via the ineligible branch below so the previous key
+     * cannot keep ticking while the modifier is held. */
+    if (key == h->repeat_key || modifier_key)
+      h->repeat_key = 0;
+  }
+  else if (!is_repeat) {
+    if (!host_key_repeat_eligible(sym, modifier_key, token[0] != '\0',
+                                  text_len > 0) ||
+        h->repeat_rate <= 0)
+      h->repeat_key = 0;
+    else {
+      h->repeat_key = key;
+      h->repeat_next_ms = now_ms() + (double)h->repeat_delay;
+    }
+  }
+  return 1;
+}
+
+
+/* Fire one synthetic key repeat tick when due (or immediately for the
+ * deterministic script hook). Modifier or empty-token repeats are suppressed
+ * before dispatch so a held modifier can never spam key/repeat logs. */
+int host_repeat_tick(Host *h, int force, const char *source) {
+  xkb_keysym_t sym = XKB_KEY_NoSymbol;
+  char name[64];
+  uint32_t key;
+  double now;
+  int fired;
+
+  if (!h)
+    return 0;
+  if (!h->repeat_key) {
+    if (source && strcmp(source, "script") == 0) {
+      printf("info key_repeat_tick source=script fired=0 key=0 "
+             "keysym_name=(none) reason=no_key\n");
+      fflush(stdout);
+    }
+    return 0;
+  }
+  key = h->repeat_key;
+  if (h->repeat_rate <= 0) {
+    if (source && strcmp(source, "script") == 0) {
+      printf("info key_repeat_tick source=script fired=0 key=%u "
+             "keysym_name=(none) reason=rate_zero\n", key);
+      fflush(stdout);
+    }
+    return 0;
+  }
+  now = now_ms();
+  if (!force && now < h->repeat_next_ms) {
+    if (source && strcmp(source, "script") == 0) {
+      printf("info key_repeat_tick source=script fired=0 key=%u "
+             "keysym_name=(none) reason=delay\n", key);
+      fflush(stdout);
+    }
+    return 0;
+  }
+  name[0] = '\0';
+  if (h->xkb_state) {
+    sym = xkb_state_key_get_one_sym(h->xkb_state,
+                                    (xkb_keycode_t)(key + 8));
+    xkb_keysym_get_name(sym, name, sizeof(name));
+  }
+  if (host_modifier_keysym(sym)) {
+    printf("info key_repeat_tick source=%s fired=0 key=%u "
+           "keysym_name=%s reason=modifier\n",
+           source ? source : "script", key,
+           name[0] ? name : "(none)");
+    fflush(stdout);
+    h->repeat_key = 0;
+    return 0;
+  }
+  h->repeat_next_ms = now + 1000.0 / (double)h->repeat_rate;
+  host_latency_source_push(h, HOST_LAT_SRC_REPEAT);
+  host_latency_input_begin(h, "key", 1);
+  fired = handle_key_event(h, key, WL_KEYBOARD_KEY_STATE_PRESSED, 1);
+  host_latency_input_end(h);
+  host_latency_source_pop(h);
+  if (source && strcmp(source, "script") == 0) {
+    printf("info key_repeat_tick source=script fired=%d key=%u "
+           "keysym_name=%s reason=%s\n",
+           fired ? 1 : 0, key, name[0] ? name : "(none)",
+           fired ? "tick" : "empty");
+    fflush(stdout);
+  }
+  return fired;
+}
+
+
+void host_repeat_status(Host *h) {
+  xkb_keysym_t sym = XKB_KEY_NoSymbol;
+  char name[64];
+  int armed;
+
+  if (!h)
+    return;
+  armed = h->repeat_key ? 1 : 0;
+  name[0] = '\0';
+  if (armed && h->xkb_state) {
+    sym = xkb_state_key_get_one_sym(h->xkb_state,
+                                    (xkb_keycode_t)(h->repeat_key + 8));
+    xkb_keysym_get_name(sym, name, sizeof(name));
+  }
+  printf("info key_repeat_state armed=%d key=%u keysym_name=%s rate=%d "
+         "delay=%d\n",
+         armed, h->repeat_key,
+         armed && name[0] ? name : "(none)", h->repeat_rate,
+         h->repeat_delay);
+  fflush(stdout);
+}
+
+
+/* ---------- pointer ---------- */
+
+/* Resolved editable-text pointer target: geometry plus the exact byte offset
+ * and line context needed by drag/shift/double/triple gestures. line_text is
+ * borrowed from the current view/core snapshot only for the duration of the
+ * call (never stored in selection drag state or logged). */
+typedef struct PointerTarget {
+  int ok;
+  int source; /* 0 core, 1 service local, 2 service pane */
+  char pane[96];
+  char view[96];
+  int line;
+  int col;
+  int offset;
+  const char *line_text;
+  int line_len;
+  int line_start;
+  int line_start_known;
+  int has_newline;
+  int missing_cap;
+  char reason[160];
+} PointerTarget;
+
+static void host_pointer_target_init(PointerTarget *t) {
+  if (!t)
+    return;
+  memset(t, 0, sizeof(*t));
+  t->reason[0] = '\0';
+}
+
+/* Map one editable service entry line/column to a byte offset. Windowed mode
+ * keeps the M7-T22 contract: local wide/combining/tab cell mapping from the
+ * entry/window line text using point.offset/window line starts or the
+ * read-only view-point(line,0) line origin; whole-column view-point is only a
+ * fallback when line text is unavailable, and services without view-point
+ * preserve the unsupported no-op path. */
+static int host_windowed_target_offset(Host *h, const ServiceViewEntry *ae,
+                                       int line, int col, PointerTarget *t) {
+  char view_buf[160];
+  const char *lt;
+  char err[160];
+  int missing_cap = 0;
+  int have_offset = 0;
+  int offset = -1;
+  int line_start = 0;
+
+  err[0] = '\0';
+  snprintf(view_buf, sizeof(view_buf), "%s", ae && ae->id ? ae->id : "");
+  if (line < 0)
+    line = 0;
+  if (col < 0)
+    col = 0;
+  t->view[0] = '\0';
+  snprintf(t->view, sizeof(t->view), "%.95s", view_buf);
+  t->line = line;
+  t->col = col;
+  lt = host_entry_line_for_render(h, ae, line);
+  if (lt) {
+    size_t llen = strlen(lt);
+
+    t->line_text = lt;
+    t->line_len = (int)llen;
+    if (ae->has_point_offset &&
+        host_window_line_start_offset(h, ae, line, &line_start)) {
+      long long off = (long long)line_start +
+                      (long long)offset_for_line_text(lt, llen, col);
+
+      if (off >= 0 && off <= 0x7fffffffLL) {
+        offset = (int)off;
+        have_offset = 1;
+        t->line_start = line_start;
+        t->line_start_known = 1;
+      }
+      else
+        snprintf(err, sizeof(err), "offset overflow");
+    }
+    if (!have_offset) {
+      if (!service_client_has_offered(h->svc, "view-point"))
+        missing_cap = 1;
+      else if (service_client_view_point(h->svc, view_buf, line, 0,
+                                         &line_start, err, sizeof(err)) == 0 &&
+               line_start >= 0) {
+        long long off = (long long)line_start +
+                        (long long)offset_for_line_text(lt, llen, col);
+
+        if (off >= 0 && off <= 0x7fffffffLL) {
+          offset = (int)off;
+          have_offset = 1;
+          t->line_start = line_start;
+          t->line_start_known = 1;
+        }
+        else
+          snprintf(err, sizeof(err), "offset overflow");
+      }
+    }
+  }
+  else {
+    if (!service_client_has_offered(h->svc, "view-point"))
+      missing_cap = 1;
+    else if (service_client_view_point(h->svc, view_buf, line, col,
+                                       &offset, err, sizeof(err)) == 0 &&
+             offset >= 0) {
+      have_offset = 1;
+      t->line_text = NULL;
+      t->line_len = 0;
+      t->line_start = 0;
+      t->line_start_known = 0;
+    }
+  }
+  if (have_offset) {
+    t->offset = offset;
+    t->has_newline = line + 1 < service_entry_line_count(ae);
+    t->ok = 1;
+    return 1;
+  }
+  t->missing_cap = missing_cap;
+  if (missing_cap)
+    snprintf(t->reason, sizeof(t->reason), "missing_capability_view_point");
+  else
+    snprintf(t->reason, sizeof(t->reason), "%s",
+             err[0] ? err : "line_unavailable");
+  return 0;
+}
+
+/* Legacy service entry offset mapping: full buffer text when present, else
+ * the entry/window line text + known global line start. */
+static int host_legacy_target_offset(Host *h, const ServiceViewEntry *ae,
+                                     const ServiceView *v, int line, int col,
+                                     PointerTarget *t) {
+  const char *full = NULL;
+
+  if (line < 0)
+    line = 0;
+  if (col < 0)
+    col = 0;
+  t->view[0] = '\0';
+  if (ae && ae->id)
+    snprintf(t->view, sizeof(t->view), "%s", ae->id);
+  t->line = line;
+  t->col = col;
+  if (ae && ae->has_buffer_text && ae->text)
+    full = ae->text;
+  else if (v && v->has_buffer_text && v->buffer_text)
+    full = v->buffer_text;
+  if (full) {
+    size_t total = strlen(full);
+    size_t start = 0;
+    size_t end = 0;
+
+    line_bounds(full, total, line, &start, &end);
+    t->offset = (int)(start + offset_for_line_text(full + start, end - start,
+                                                   col));
+    t->line_text = full + start;
+    t->line_len = (int)(end - start);
+    t->line_start = (int)start;
+    t->line_start_known = 1;
+    t->has_newline = end < total;
+    t->ok = 1;
+    return 1;
+  }
+  if (ae) {
+    const char *lt = host_entry_line_for_render(h, ae, line);
+
+    if (lt) {
+      size_t llen = strlen(lt);
+      size_t local = offset_for_line_text(lt, llen, col);
+      int line_start = 0;
+      int known = 0;
+
+      if (ae->has_point_offset &&
+          host_window_line_start_offset(h, ae, line, &line_start))
+        known = 1;
+      else if (line == 0) {
+        line_start = 0;
+        known = 1;
+      }
+      if (known) {
+        t->offset = line_start + (int)local;
+        t->line_text = lt;
+        t->line_len = (int)llen;
+        t->line_start = line_start;
+        t->line_start_known = 1;
+        t->has_newline = line + 1 < service_entry_line_count(ae);
+        t->ok = 1;
+        return 1;
+      }
+    }
+  }
+  snprintf(t->reason, sizeof(t->reason), "line_unavailable");
+  return 0;
+}
+
+static int host_service_entry_target(Host *h, int source, const char *pane,
+                                     const ServiceViewEntry *ae,
+                                     const ServiceView *v, int line, int col,
+                                     PointerTarget *t) {
+  host_pointer_target_init(t);
+  t->source = source;
+  if (pane && pane[0])
+    snprintf(t->pane, sizeof(t->pane), "%s", pane);
+  if (h->windowed_on)
+    return host_windowed_target_offset(h, ae, line, col, t);
+  return host_legacy_target_offset(h, ae, v, line, col, t);
+}
+
+/* Resolve the editable text target under logical window coordinates. Used by
+ * press gestures and drag motion (drag additionally requires the same pane
+ * and view so dragging outside the originating pane is a no-op). */
+static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
+                                  const char *want_pane,
+                                  const char *want_view, PointerTarget *t) {
+  int s;
+  int bx;
+  int by;
+
+  host_pointer_target_init(t);
+  snprintf(t->reason, sizeof(t->reason), "outside");
+  if (!h || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (by < h->content_top || by >= h->status_top)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      int cell_col = (int)floor(((double)bx - (double)h->margin_px) /
+                                h->cell_w);
+      int cell_row = (by - h->content_top) / h->line_h;
+      const ServicePane *p = NULL;
+      const ServiceViewEntry *ae;
+      char pane_id[96];
+      int has_tabs;
+      int content_start;
+      int line;
+      int x0;
+      int base_x0;
+      int gutter_cols;
+      int gutter_right;
+      int text_x0;
+      int raw;
+      int col;
+      int scroll_x;
+      int i;
+
+      pane_id[0] = '\0';
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+
+        if (cell_col >= q->x && cell_col < q->x + q->cols &&
+            cell_row >= q->y && cell_row < q->y + q->rows) {
+          p = q;
+          snprintf(pane_id, sizeof(pane_id), "%s", q->id ? q->id : "");
+          break;
+        }
+      }
+      if (!p)
+        return 0;
+      if (drag && want_pane && want_pane[0] &&
+          strcmp(want_pane, pane_id) != 0)
+        return 0;
+      has_tabs = 0;
+      if (has_tabs && cell_row == p->y)
+        return 0;
+      content_start = p->y + (has_tabs ? 1 : 0);
+      if (cell_row < content_start || cell_row >= p->y + p->rows)
+        return 0;
+      ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+      if (!ae || !ae->editable || !host_entry_is_editable(ae))
+        return 0;
+      if (drag && want_view && want_view[0] && ae->id &&
+          strcmp(want_view, ae->id) != 0)
+        return 0;
+      line = p->first_line + (cell_row - content_start);
+      if (line < 0)
+        line = 0;
+      x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      base_x0 = x0 + 4 * s;
+      gutter_cols = host_entry_gutter_cols(h, ae);
+      gutter_right = gutter_cols > 0
+          ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+          : base_x0;
+      text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+      if (gutter_cols > 0 && bx < gutter_right)
+        return 0;
+      scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+      raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+      if (raw < 0)
+        raw = 0;
+      col = raw + scroll_x;
+      t->source = 2;
+      snprintf(t->pane, sizeof(t->pane), "%s", pane_id);
+      return host_service_entry_target(h, 2, pane_id, ae, v, line, col, t);
+    }
+    {
+      const ServiceViewEntry *ae = service_active_entry(v);
+      int W = h->width * s;
+      int row;
+      int gutter_cols;
+      int base_x0;
+      int gutter_right;
+      int text_x0;
+      int raw;
+      int col;
+      char view_id[96];
+
+      view_id[0] = '\0';
+      if (bx < h->margin_px || bx >= W - h->margin_px)
+        return 0;
+      if (h->windowed_on) {
+        if (!ae || !ae->editable || !host_entry_is_editable(ae))
+          return 0;
+      }
+      else {
+        if (ae && !host_entry_is_editable(ae))
+          return 0;
+        if (!ae && !v->has_buffer)
+          return 0;
+      }
+      if (ae && ae->id)
+        snprintf(view_id, sizeof(view_id), "%s", ae->id);
+      if (drag && (want_pane && want_pane[0]))
+        return 0;
+      if (drag && want_view && want_view[0] && view_id[0] &&
+          strcmp(want_view, view_id) != 0)
+        return 0;
+      row = h->scroll_top + (by - h->content_top) / h->line_h;
+      if (row < 0)
+        row = 0;
+      gutter_cols = host_service_local_gutter_cols(h, v);
+      base_x0 = h->margin_px;
+      gutter_right = gutter_cols > 0
+          ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+          : base_x0;
+      text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+      if (gutter_cols > 0 && bx < gutter_right)
+        return 0;
+      raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+      if (raw < 0)
+        raw = 0;
+      col = raw + (h->scroll_left > 0 ? h->scroll_left : 0);
+      t->source = 1;
+      snprintf(t->view, sizeof(t->view), "%s", view_id);
+      return host_service_entry_target(h, 1, "", ae, v, row, col, t);
+    }
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    const char *full = slice_current_text(h->core);
+    size_t total;
+    size_t start = 0;
+    size_t end = 0;
+    int W = h->width * s;
+    int row;
+    int gutter_cols;
+    int base_x0;
+    int gutter_right;
+    int text_x0;
+    int raw;
+    int col;
+
+    if (!full)
+      return 0;
+    if (bx < h->margin_px || bx >= W - h->margin_px)
+      return 0;
+    if (drag && want_pane && want_pane[0])
+      return 0;
+    if (drag && want_view && want_view[0])
+      return 0;
+    row = h->scroll_top + (by - h->content_top) / h->line_h;
+    if (row < 0)
+      row = 0;
+    gutter_cols = host_core_gutter_cols(h);
+    base_x0 = h->margin_px;
+    gutter_right = gutter_cols > 0
+        ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+        : base_x0;
+    text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+    if (gutter_cols > 0 && bx < gutter_right)
+      return 0;
+    raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+    if (raw < 0)
+      raw = 0;
+    col = raw + (h->scroll_left > 0 ? h->scroll_left : 0);
+    total = strlen(full);
+    line_bounds(full, total, row, &start, &end);
+    t->source = 0;
+    t->line = row;
+    t->col = col;
+    t->offset = (int)(start + offset_for_line_text(full + start, end - start,
+                                                   col));
+    t->line_text = full + start;
+    t->line_len = (int)(end - start);
+    t->line_start = (int)start;
+    t->line_start_known = 1;
+    t->has_newline = end < total;
+    t->ok = 1;
+    return 1;
+  }
+  return 0;
+}
+
+static int host_pointer_overlay_blocks(Host *h) {
+  if (!h)
+    return 1;
+  if (h->host_prompt_active || host_prompt_active(h))
+    return 1;
+  if (h->options.active || host_options_active(h) ||
+      host_buffers_active(h) || host_man_active(h) ||
+      host_vc_active(h) ||
+      host_describe_active(h) || host_about_active(h) ||
+      host_describe_command_active(h) || host_messages_active(h))
+    return 1;
+  return 0;
+}
+
+static void host_pointer_log_windowed_unsupported(Host *h,
+                                                  const PointerTarget *t) {
+  char reason[200];
+
+  if (!h || !t)
+    return;
+  if (t->missing_cap)
+    snprintf(reason, sizeof(reason), "missing_capability_view_point");
+  else
+    snprintf(reason, sizeof(reason), "%s",
+             t->reason[0] ? t->reason : "unsupported");
+  if (t->missing_cap)
+    printf("info windowed_click unsupported view=%s line=%d col=%d ok=0 "
+           "code=\"%s\"\n", t->view, t->line, t->col, reason);
+  else {
+    char esc[200];
+
+    log_escape_text(reason, esc, sizeof(esc));
+    printf("info windowed_click unsupported view=%s line=%d col=%d ok=0 "
+           "code=\"%s\"\n", t->view, t->line, t->col, esc);
+  }
+  fflush(stdout);
+}
+
+static void host_pointer_selection_state(Host *h, const PointerTarget *t,
+                                         int *has_mark, int *mark_active,
+                                         int *anchor, int *point) {
+  *has_mark = 0;
+  *mark_active = 0;
+  *anchor = 0;
+  *point = 0;
+  if (!h)
+    return;
+  if (!h->svc) {
+    if (!h->core)
+      return;
+    *has_mark = slice_has_mark(h->core) ? 1 : 0;
+    *mark_active = slice_mark_active(h->core) ? 1 : 0;
+    *point = (int)slice_point(h->core);
+    *anchor = (*has_mark && *mark_active) ? (int)slice_mark(h->core) : *point;
+    return;
+  }
+  {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *e = NULL;
+
+    if (!v)
+      return;
+    if (t->source == 2 && t->view[0])
+      e = service_view_find_entry(v, t->view);
+    if (!e)
+      e = service_active_entry(v);
+    if (e && e->has_point_offset) {
+      *has_mark = e->has_mark ? 1 : 0;
+      *mark_active = e->mark_active ? 1 : 0;
+      *point = e->point_offset;
+      *anchor = (*has_mark && *mark_active) ? e->mark : *point;
+      return;
+    }
+    *has_mark = v->has_mark ? 1 : 0;
+    *mark_active = v->mark_active ? 1 : 0;
+    *point = v->has_point_offset ? v->point : 0;
+    *anchor = (*has_mark && *mark_active) ? v->mark : *point;
+  }
+}
+
+static int host_pointer_char_class(const char *s, size_t len, size_t pos) {
+  uint32_t cp = 0;
+  int valid = 0;
+  size_t step = host_utf8_decode(s, len, pos, &cp, &valid);
+
+  if (step < 1)
+    return 2;
+  if (!valid)
+    return 2;
+  if (cp == ' ' || cp == '\t' || cp == '\r' || cp == '\n' || cp == 0xa0 ||
+      cp == 0x1680 || (cp >= 0x2000 && cp <= 0x200a) || cp == 0x2028 ||
+      cp == 0x2029 || cp == 0x202f || cp == 0x205f || cp == 0x3000)
+    return 0;
+  if ((cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') ||
+      (cp >= 'a' && cp <= 'z') || cp == '_' || cp >= 0x80)
+    return 1;
+  return 2;
+}
+
+static size_t host_pointer_prev_cluster(const char *s, size_t len,
+                                        size_t pos) {
+  if (!s || pos == 0)
+    return 0;
+  if (pos > len)
+    pos = len;
+  pos--;
+  while (pos > 0 && (((unsigned char)s[pos] & 0xc0) == 0x80))
+    pos--;
+  return pos;
+}
+
+static size_t host_pointer_next_cluster(const char *s, size_t len,
+                                        size_t pos) {
+  uint32_t cp = 0;
+  int valid = 0;
+  size_t step;
+
+  if (!s || pos >= len)
+    return len;
+  step = host_utf8_decode(s, len, pos, &cp, &valid);
+  if (step < 1)
+    step = 1;
+  if (pos + step > len)
+    step = len - pos;
+  return pos + step;
+}
+
+static int host_pointer_word_range(const PointerTarget *t, int offset,
+                                   int *out_lo, int *out_hi) {
+  const char *line;
+  size_t len;
+  size_t local;
+  size_t from;
+  size_t to;
+  int cat;
+  int bias;
+
+  if (!t || !t->line_text || !t->line_start_known)
+    return 0;
+  line = t->line_text;
+  len = (size_t)t->line_len;
+  if (len == 0)
+    return 0;
+  local = offset >= t->line_start ? (size_t)(offset - t->line_start) : 0;
+  if (local > len)
+    local = len;
+  bias = 1;
+  if (local == 0)
+    bias = 1;
+  else if (local >= len)
+    bias = -1;
+  if (bias < 0) {
+    to = len;
+    from = host_pointer_prev_cluster(line, len, len);
+  }
+  else {
+    from = local;
+    to = host_pointer_next_cluster(line, len, local);
+  }
+  if (from >= len)
+    from = host_pointer_prev_cluster(line, len, len);
+  cat = host_pointer_char_class(line, len, from);
+  while (from > 0) {
+    size_t prev = host_pointer_prev_cluster(line, len, from);
+
+    if (host_pointer_char_class(line, len, prev) != cat)
+      break;
+    from = prev;
+  }
+  while (to < len) {
+    if (host_pointer_char_class(line, len, to) != cat)
+      break;
+    to = host_pointer_next_cluster(line, len, to);
+  }
+  if (to <= from)
+    return 0;
+  *out_lo = t->line_start + (int)from;
+  *out_hi = t->line_start + (int)to;
+  return 1;
+}
+
+static int host_pointer_line_range(const PointerTarget *t, int *out_lo,
+                                   int *out_hi) {
+  int lo;
+  int hi;
+
+  if (!t || !t->line_text || !t->line_start_known)
+    return 0;
+  lo = t->line_start;
+  hi = t->line_start + t->line_len + (t->has_newline ? 1 : 0);
+  if (hi <= lo)
+    return 0;
+  *out_lo = lo;
+  *out_hi = hi;
+  return 1;
+}
+
+static int host_apply_selection(Host *h, const PointerTarget *t, int anchor,
+                                int point, const char *action) {
+  char abuf[32];
+  char pbuf[32];
+  char view_esc[192];
+  char pane_esc[192];
+  int ok = 0;
+
+  snprintf(abuf, sizeof(abuf), "%d", anchor);
+  snprintf(pbuf, sizeof(pbuf), "%d", point);
+  if (h)
+    host_pending_clear(h, "selection");
+  if (h && h->svc) {
+    char ev[160];
+
+    snprintf(ev, sizeof(ev), "[\"command\",\"set-selection\",\"%s\",\"%s\"]",
+             abuf, pbuf);
+    if (host_send_apply_json(h, ev))
+      ok = service_client_last_ok(h->svc) ? 1 : 0;
+  }
+  else if (h && h->core) {
+    SliceResult res;
+    const char *args[2];
+
+    host_shrug_clear(h);
+    host_message_echo_clear(h);
+    h->page_goal_valid = 0;
+    args[0] = abuf;
+    args[1] = pbuf;
+    slice_result_init(&res);
+    ok = slice_command(h->core, "set-selection", args, 2, &res) ? 1 : 0;
+    host_core_log_apply(h, "command", &res);
+    slice_result_free(&res);
+    h->redraw_needed = 1;
+  }
+  log_escape_text(t ? t->view : "", view_esc, sizeof(view_esc));
+  log_escape_text(t ? t->pane : "", pane_esc, sizeof(pane_esc));
+  printf("info selection action=%s source=pointer view=\"%s\" pane=\"%s\" "
+         "line=%d col=%d anchor=%d point=%d ok=%d\n",
+         action ? action : "select", view_esc, pane_esc, t ? t->line : 0,
+         t ? t->col : 0, anchor, point, ok);
+  fflush(stdout);
+  return ok;
+}
+
+static void host_pointer_drag_start(Host *h, const PointerTarget *t,
+                                    int granularity, int start_lo,
+                                    int start_hi) {
+  h->sel_drag_active = 1;
+  h->sel_drag_source = t ? t->source : 0;
+  snprintf(h->sel_drag_pane, sizeof(h->sel_drag_pane), "%s",
+           t ? t->pane : "");
+  snprintf(h->sel_drag_view, sizeof(h->sel_drag_view), "%s",
+           t ? t->view : "");
+  h->sel_drag_anchor = start_lo;
+  h->sel_drag_granularity = granularity;
+  h->sel_drag_start_lo = start_lo;
+  h->sel_drag_start_hi = start_hi;
+  h->sel_drag_last_anchor = 0;
+  h->sel_drag_last_point = 0;
+  h->sel_drag_have_last = 0;
+  h->sel_drag_skip_logged = 0;
+}
+
+static void host_pointer_selection_press(Host *h, PointerTarget *t,
+                                         int click_type, int shift) {
+  int has_mark;
+  int mark_active;
+  int cur_anchor;
+  int cur_point;
+  int lo = 0;
+  int hi = 0;
+  int ok;
+
+  if (!h || !t || !t->ok)
+    return;
+  if (host_pointer_overlay_blocks(h))
+    return;
+  host_pointer_selection_state(h, t, &has_mark, &mark_active, &cur_anchor,
+                               &cur_point);
+  if (click_type == 2 && host_pointer_word_range(t, t->offset, &lo, &hi)) {
+    host_pointer_drag_start(h, t, 2, lo, hi);
+    host_apply_selection(h, t, lo, hi, "double-click");
+    h->sel_drag_last_anchor = lo;
+    h->sel_drag_last_point = hi;
+    h->sel_drag_have_last = 1;
+    return;
+  }
+  if (click_type == 3 && host_pointer_line_range(t, &lo, &hi)) {
+    host_pointer_drag_start(h, t, 3, lo, hi);
+    host_apply_selection(h, t, lo, hi, "triple-click");
+    h->sel_drag_last_anchor = lo;
+    h->sel_drag_last_point = hi;
+    h->sel_drag_have_last = 1;
+    return;
+  }
+  if (click_type == 1 && shift) {
+    int anchor = mark_active ? cur_anchor : cur_point;
+
+    host_pointer_drag_start(h, t, 1, anchor, anchor);
+    h->sel_drag_anchor = anchor;
+    host_apply_selection(h, t, anchor, t->offset, "shift-click");
+    h->sel_drag_last_anchor = anchor;
+    h->sel_drag_last_point = t->offset;
+    h->sel_drag_have_last = 1;
+    return;
+  }
+  {
+    char offbuf[32];
+
+    snprintf(offbuf, sizeof(offbuf), "%d", t->offset);
+    ok = 1;
+    if (has_mark && !host_apply_command(h, "mark-unset", NULL))
+      ok = 0;
+    if (!host_apply_command(h, "set-point", offbuf))
+      ok = 0;
+    if (h->svc && h->windowed_on) {
+      printf("info windowed_click view=%s line=%d col=%d offset=%d ok=1\n",
+             t->view, t->line, t->col, t->offset);
+      fflush(stdout);
+    }
+    printf("info selection action=click source=pointer view=\"%s\" "
+           "pane=\"%s\" line=%d col=%d anchor=%d point=%d ok=%d\n",
+           t->view, t->pane, t->line, t->col, t->offset, t->offset, ok);
+    fflush(stdout);
+    host_pointer_drag_start(h, t, 1, t->offset, t->offset);
+  }
+}
+
+static void host_pointer_selection_motion(Host *h) {
+  PointerTarget t;
+  int anchor;
+  int point;
+  int lo = 0;
+  int hi = 0;
+  int have_range = 0;
+
+  if (!h || !h->sel_drag_active)
+    return;
+  if (host_pointer_overlay_blocks(h)) {
+    h->sel_drag_active = 0;
+    return;
+  }
+  if (!host_pointer_target_at(h, h->pointer_x, h->pointer_y, 1,
+                              h->sel_drag_pane, h->sel_drag_view, &t)) {
+    if (!h->sel_drag_skip_logged) {
+      char esc[200];
+
+      log_escape_text(t.reason, esc, sizeof(esc));
+      printf("info selection_drag skip=1 reason=%s view=\"%s\" pane=\"%s\"\n",
+             esc, t.view, t.pane);
+      fflush(stdout);
+      h->sel_drag_skip_logged = 1;
+    }
+    return;
+  }
+  h->sel_drag_skip_logged = 0;
+  if (h->sel_drag_granularity == 1) {
+    anchor = h->sel_drag_anchor;
+    point = t.offset;
+  }
+  else if (h->sel_drag_granularity == 2) {
+    if (!host_pointer_word_range(&t, t.offset, &lo, &hi))
+      return;
+    have_range = 1;
+  }
+  else {
+    if (!host_pointer_line_range(&t, &lo, &hi))
+      return;
+    have_range = 1;
+  }
+  if (have_range) {
+    int ulo = lo < h->sel_drag_start_lo ? lo : h->sel_drag_start_lo;
+    int uhi = hi > h->sel_drag_start_hi ? hi : h->sel_drag_start_hi;
+
+    if (lo < h->sel_drag_start_lo) {
+      anchor = uhi;
+      point = ulo;
+    }
+    else {
+      anchor = ulo;
+      point = uhi;
+    }
+  }
+  if (h->sel_drag_have_last && anchor == h->sel_drag_last_anchor &&
+      point == h->sel_drag_last_point)
+    return;
+  if (!h->sel_drag_have_last && h->sel_drag_granularity == 1 &&
+      anchor == point)
+    return;
+  host_apply_selection(h, &t, anchor, point, "drag");
+  h->sel_drag_last_anchor = anchor;
+  h->sel_drag_last_point = point;
+  h->sel_drag_have_last = 1;
+}
+
+static void host_pointer_selection_release(Host *h, uint32_t time) {
+  (void)time;
+  if (!h || !h->sel_drag_active)
+    return;
+  printf("info selection_drag stop=1 active=1 anchor=%d point=%d\n",
+         h->sel_drag_have_last ? h->sel_drag_last_anchor
+                               : h->sel_drag_anchor,
+         h->sel_drag_have_last ? h->sel_drag_last_point
+                               : h->sel_drag_anchor);
+  fflush(stdout);
+  h->sel_drag_active = 0;
+  h->sel_drag_source = 0;
+  h->sel_drag_pane[0] = '\0';
+  h->sel_drag_view[0] = '\0';
+  h->sel_drag_have_last = 0;
+  h->sel_drag_skip_logged = 0;
+}
+
+static int host_pointer_shift_active(Host *h) {
+  if (!h || !h->xkb_state)
+    return 0;
+  return xkb_state_mod_name_is_active(h->xkb_state, XKB_MOD_NAME_SHIFT,
+                                      XKB_STATE_MODS_EFFECTIVE) > 0;
+}
+
+static int host_pointer_click_type(Host *h, uint32_t time) {
+  const uint32_t interval = 400;
+  const double tolerance = 4.0;
+  int count = 1;
+
+  if (!h)
+    return 1;
+  if (h->click_last_valid && time >= h->click_last_time &&
+      time - h->click_last_time <= interval &&
+      fabs(h->pointer_x - h->click_last_x) <= tolerance &&
+      fabs(h->pointer_y - h->click_last_y) <= tolerance)
+    count = (h->click_last_count % 3) + 1;
+  h->click_last_valid = 1;
+  h->click_last_time = time;
+  h->click_last_x = h->pointer_x;
+  h->click_last_y = h->pointer_y;
+  h->click_last_count = count;
+  return count;
+}
+
+uint32_t host_pointer_script_next_time(Host *h) {
+  if (!h)
+    return 0;
+  h->script_pointer_time += 1000;
+  return h->script_pointer_time;
+}
+
+static const char *host_sb_target_name(int target) {
+  switch (target) {
+  case HOST_SB_TARGET_SERVICE_PANE:
+    return "pane";
+  case HOST_SB_TARGET_SERVICE_LOCAL:
+    return "service";
+  case HOST_SB_TARGET_CORE:
+    return "core";
+  case HOST_SB_TARGET_MAN:
+    return "man";
+  case HOST_SB_TARGET_VC:
+    return "vc";
+  default:
+    return "none";
+  }
+}
+
+
+static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
+                         int value, int old, int max_scroll,
+                         const char *source, const char *action) {
+  int clamped = value;
+
+  if (!h)
+    return 0;
+  if (clamped < 0)
+    clamped = 0;
+  if (clamped > max_scroll)
+    clamped = max_scroll;
+  if (target == HOST_SB_TARGET_SERVICE_PANE) {
+    char esc[128];
+    char fields[256];
+    int moved = clamped != old;
+    int ok;
+
+    if (!pane || !pane[0])
+      return 0;
+    printf("info host_scrollbar action=%s source=%s axis=%s target=pane "
+           "pane=%s pos=%d old=%d max=%d moved=%d\n",
+           action ? action : "scroll", source ? source : "",
+           is_h ? "x" : "y", pane, clamped, old, max_scroll, moved);
+    fflush(stdout);
+    if (!moved)
+      return 1;
+    if (json_escape_string(pane, esc, sizeof(esc)) != 0)
+      return 0;
+    if (is_h)
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"x\":%d", esc,
+               clamped);
+    else
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", esc,
+               clamped);
+    ok = host_send_window_request(h, "view-scroll", fields);
+    h->redraw_needed = 1;
+    return ok;
+  }
+  printf("info host_scrollbar action=%s source=%s axis=%s target=%s "
+         "pos=%d old=%d max=%d moved=%d\n",
+         action ? action : "scroll", source ? source : "",
+         is_h ? "x" : "y", host_sb_target_name(target), clamped, old,
+         max_scroll, clamped != old);
+  fflush(stdout);
+  if (clamped == old)
+    return 1;
+  if (target == HOST_SB_TARGET_SERVICE_LOCAL) {
+    if (is_h)
+      h->scroll_left = clamped;
+    else
+      h->scroll_top = clamped;
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (target == HOST_SB_TARGET_CORE) {
+    if (is_h)
+      h->scroll_left = clamped;
+    else
+      h->scroll_top = clamped;
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (target == HOST_SB_TARGET_MAN) {
+    if (!is_h) {
+      host_man_scroll_to(h, clamped, action ? action : "scrollbar",
+                         clamped - old, source ? source : "pointer");
+      return 1;
+    }
+    return 0;
+  }
+  if (target == HOST_SB_TARGET_VC) {
+    if (!is_h) {
+      host_vc_scroll_to(h, clamped, action ? action : "scrollbar",
+                        clamped - old, source ? source : "pointer");
+      return 1;
+    }
+    return 0;
+  }
+  return 0;
+}
+
+
+static int host_sb_point_in(const Host *h, const HostScrollbarGeom *g,
+                            int target, const char *pane, int bx, int by) {
+  if (!h || !g || !g->present)
+    return 0;
+  if (bx < g->x0 || bx >= g->x1 || by < g->y0 || by >= g->y1)
+    return 0;
+  if (g->is_h && !host_sb_h_visible(h, g, target, pane))
+    return 0;
+  return 1;
+}
+
+
+static int host_sb_click_geom(Host *h, const HostScrollbarGeom *g, int target,
+                              const char *pane, int bx, int by,
+                              const char *source) {
+  int coord;
+  int step;
+  int value;
+  const char *action;
+
+  if (!host_sb_point_in(h, g, target, pane, bx, by))
+    return 0;
+  coord = g->is_h ? bx : by;
+  step = g->is_h ? 2 : 1;
+  if (g->is_h) {
+    if (coord < g->x0 + g->btn) {
+      value = 0;
+      action = "top";
+    }
+    else if (coord < g->x0 + 2 * g->btn) {
+      value = g->pos - step;
+      action = "line-up";
+    }
+    else if (coord >= g->x1 - g->btn) {
+      value = g->max_scroll;
+      action = "bottom";
+    }
+    else if (coord >= g->x1 - 2 * g->btn) {
+      value = g->pos + step;
+      action = "line-down";
+    }
+    else if (coord >= g->thumb_pos &&
+             coord < g->thumb_pos + g->thumb_len) {
+      int room = g->track_len - g->thumb_len;
+
+      h->sb_drag_axis = 2;
+      h->sb_drag_target = target;
+      snprintf(h->sb_drag_pane, sizeof(h->sb_drag_pane), "%s",
+               pane ? pane : "");
+      h->sb_drag_start_px = (double)coord;
+      h->sb_drag_start_pos = g->pos;
+      h->sb_drag_last_pos = g->pos;
+      h->sb_drag_max_scroll = g->max_scroll;
+      h->sb_drag_room = room > 0 ? room : 0;
+      printf("info scrollbar_drag action=start axis=x target=%s pane=%s "
+             "pos=%d max=%d source=%s\n",
+             host_sb_target_name(target), pane ? pane : "", g->pos,
+             g->max_scroll, source ? source : "pointer");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    else {
+      int room = g->track_len - g->thumb_len;
+      int at = coord - g->track_x0 - g->thumb_len / 2;
+
+      if (room > 0) {
+        if (at < 0)
+          at = 0;
+        if (at > room)
+          at = room;
+        value = (int)llround((double)at * (double)g->max_scroll /
+                             (double)room);
+      }
+      else
+        value = g->pos;
+      action = "track";
+    }
+  }
+  else {
+    if (coord < g->y0 + g->btn) {
+      value = 0;
+      action = "top";
+    }
+    else if (coord < g->y0 + 2 * g->btn) {
+      value = g->pos - step;
+      action = "line-up";
+    }
+    else if (coord >= g->y1 - g->btn) {
+      value = g->max_scroll;
+      action = "bottom";
+    }
+    else if (coord >= g->y1 - 2 * g->btn) {
+      value = g->pos + step;
+      action = "line-down";
+    }
+    else if (coord >= g->thumb_pos &&
+             coord < g->thumb_pos + g->thumb_len) {
+      int room = g->track_len - g->thumb_len;
+
+      h->sb_drag_axis = 1;
+      h->sb_drag_target = target;
+      snprintf(h->sb_drag_pane, sizeof(h->sb_drag_pane), "%s",
+               pane ? pane : "");
+      h->sb_drag_start_px = (double)coord;
+      h->sb_drag_start_pos = g->pos;
+      h->sb_drag_last_pos = g->pos;
+      h->sb_drag_max_scroll = g->max_scroll;
+      h->sb_drag_room = room > 0 ? room : 0;
+      printf("info scrollbar_drag action=start axis=y target=%s pane=%s "
+             "pos=%d max=%d source=%s\n",
+             host_sb_target_name(target), pane ? pane : "", g->pos,
+             g->max_scroll, source ? source : "pointer");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    else {
+      int room = g->track_len - g->thumb_len;
+      int at = coord - g->track_y0 - g->thumb_len / 2;
+
+      if (room > 0) {
+        if (at < 0)
+          at = 0;
+        if (at > room)
+          at = room;
+        value = (int)llround((double)at * (double)g->max_scroll /
+                             (double)room);
+      }
+      else
+        value = g->pos;
+      action = "track";
+    }
+  }
+  return host_sb_apply(h, target, pane, g->is_h, value, g->pos,
+                       g->max_scroll, source, action);
+}
+
+
+static int host_sb_geom_event(Host *h, const HostScrollbarGeom *g, int target,
+                              const char *pane, int bx, int by, int click,
+                              const char *source) {
+  if (!host_sb_point_in(h, g, target, pane, bx, by))
+    return 0;
+  if (!click)
+    return 1;
+  return host_sb_click_geom(h, g, target, pane, bx, by, source);
+}
+
+
+static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
+                                         const char *source) {
+  int s;
+  int W;
+
+  if (!h || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  if ((host_buffers_active(h) || host_messages_active(h)) &&
+      (!h->svc ||
+       host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL))
+    return 0;
+  if (host_man_active(h)) {
+    if (h->man.have_result && h->man.result.ok &&
+        h->man.result.n_lines > 0) {
+      const ServiceManResult *r = &h->man.result;
+      const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+      int row_h = h->line_h > 0 ? h->line_h : 1;
+      int pi;
+      int handled_pane = 0;
+
+      if (v && v->n_panes > 0) {
+        for (pi = 0; pi < v->n_panes; pi++) {
+          const ServicePane *p = &v->panes[pi];
+          int x0;
+          int x1;
+          int content_y0;
+          int content_rows;
+          int content_bottom;
+          int page_rows;
+          int body_y0;
+          int body_y1;
+          HostScrollbarGeom gv;
+
+          if (!p->id || !host_special_has_pane(h, p->id))
+            continue;
+          handled_pane = 1;
+          x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          x1 = h->margin_px +
+               (int)llround((double)(p->x + p->cols) * h->cell_w);
+          content_y0 = h->content_top + p->y * h->line_h;
+          content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+          if (x0 < 0)
+            x0 = 0;
+          if (x1 > W)
+            x1 = W;
+          if (content_y0 < h->content_top)
+            content_y0 = h->content_top;
+          content_bottom = content_y0 + content_rows * row_h;
+          if (content_bottom > h->status_top)
+            content_bottom = h->status_top;
+          if (content_rows < 1)
+            content_rows = 1;
+          page_rows = content_rows >= 4
+                          ? content_rows - 3
+                          : (content_rows > 1 ? content_rows - 1 : 1);
+          if (page_rows < 1)
+            page_rows = 1;
+          body_y0 = content_y0 + row_h;
+          body_y1 = content_rows >= 4 ? content_bottom - 2 * row_h
+                                      : content_bottom;
+          if (body_y1 > body_y0 &&
+              host_sb_v_geom(s, x0, body_y0, x1, body_y1, r->n_lines,
+                             page_rows, h->man.scroll_top, 0, 0, &gv) &&
+              host_sb_geom_event(h, &gv, HOST_SB_TARGET_MAN, p->id, bx, by,
+                                 click, source))
+            return 1;
+        }
+      }
+      if (!handled_pane) {
+        int x0 = h->margin_px;
+        int x1 = W - h->margin_px;
+        int content_y0 = h->content_top;
+        int content_bottom = h->status_top;
+        int content_rows = (content_bottom - content_y0) / row_h;
+        int page_rows;
+        int body_y0;
+        int body_y1;
+        HostScrollbarGeom gv;
+
+        if (content_rows < 1)
+          content_rows = 1;
+        page_rows = content_rows >= 4
+                        ? content_rows - 3
+                        : (content_rows > 1 ? content_rows - 1 : 1);
+        if (page_rows < 1)
+          page_rows = 1;
+        body_y0 = content_y0 + row_h;
+        body_y1 = content_rows >= 4 ? content_bottom - 2 * row_h
+                                    : content_bottom;
+        if (body_y1 > body_y0 &&
+            host_sb_v_geom(s, x0, body_y0, x1, body_y1, r->n_lines,
+                           page_rows, h->man.scroll_top, 0, 0, &gv) &&
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_MAN, "", bx, by,
+                               click, source))
+          return 1;
+      }
+    }
+  }
+  if (host_vc_active(h)) {
+    int lines = host_vc_body_lines(h);
+
+    if (h->vc.have_result && h->vc.result.ok && lines > 0) {
+      const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+      int row_h = h->line_h > 0 ? h->line_h : 1;
+      int pi;
+      int handled_pane = 0;
+
+      if (v && v->n_panes > 0) {
+        for (pi = 0; pi < v->n_panes; pi++) {
+          const ServicePane *p = &v->panes[pi];
+          int x0, x1, content_y0, content_rows, content_bottom;
+          int page_rows, body_y0, body_y1;
+          HostScrollbarGeom gv;
+
+          if (!p->id || !host_special_has_pane(h, p->id))
+            continue;
+          handled_pane = 1;
+          x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          x1 = h->margin_px +
+               (int)llround((double)(p->x + p->cols) * h->cell_w);
+          content_y0 = h->content_top + p->y * h->line_h;
+          content_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+          if (x0 < 0)
+            x0 = 0;
+          if (x1 > W)
+            x1 = W;
+          if (content_y0 < h->content_top)
+            content_y0 = h->content_top;
+          content_bottom = content_y0 + content_rows * row_h;
+          if (content_bottom > h->status_top)
+            content_bottom = h->status_top;
+          if (content_rows < 1)
+            content_rows = 1;
+          page_rows = content_rows >= 4
+                          ? content_rows - 3
+                          : (content_rows > 1 ? content_rows - 1 : 1);
+          if (page_rows < 1)
+            page_rows = 1;
+          body_y0 = content_y0 + row_h;
+          body_y1 = content_rows >= 4 ? content_bottom - 2 * row_h
+                                      : content_bottom;
+          if (body_y1 > body_y0 &&
+              host_sb_v_geom(s, x0, body_y0, x1, body_y1, lines,
+                             page_rows, h->vc.scroll_top, 0, 0, &gv) &&
+              host_sb_geom_event(h, &gv, HOST_SB_TARGET_VC, p->id, bx, by,
+                                 click, source))
+            return 1;
+        }
+      }
+      if (!handled_pane) {
+        int x0 = h->margin_px;
+        int x1 = W - h->margin_px;
+        int content_y0 = h->content_top;
+        int content_bottom = h->status_top;
+        int content_rows = (content_bottom - content_y0) / row_h;
+        int page_rows, body_y0, body_y1;
+        HostScrollbarGeom gv;
+
+        if (content_rows < 1)
+          content_rows = 1;
+        page_rows = content_rows >= 4
+                        ? content_rows - 3
+                        : (content_rows > 1 ? content_rows - 1 : 1);
+        if (page_rows < 1)
+          page_rows = 1;
+        body_y0 = content_y0 + row_h;
+        body_y1 = content_rows >= 4 ? content_bottom - 2 * row_h
+                                    : content_bottom;
+        if (body_y1 > body_y0 &&
+            host_sb_v_geom(s, x0, body_y0, x1, body_y1, lines,
+                           page_rows, h->vc.scroll_top, 0, 0, &gv) &&
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_VC, "", bx, by,
+                               click, source))
+          return 1;
+      }
+    }
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      int i;
+
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+        const ServiceViewEntry *ae;
+        int x0, y0, x1, y1;
+        int has_tabs;
+        int content_rows;
+        int content_y0;
+        int content_cols;
+        int scroll_x;
+        int pane_total;
+        int p_max_x;
+        int has_v;
+        int has_h;
+        int text_x1;
+        char pane_key[96];
+        HostScrollbarGeom gv;
+        HostScrollbarGeom gh;
+
+        if (p->cols <= 0 || p->rows <= 0)
+          continue;
+        if (h->special.active && p->id &&
+            host_special_has_pane(h, p->id))
+          continue;
+        x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+        y0 = h->content_top + p->y * h->line_h;
+        x1 = h->margin_px + (int)llround((double)(p->x + p->cols) * h->cell_w);
+        y1 = h->content_top + (p->y + p->rows) * h->line_h;
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        if (x1 <= x0 || y1 <= y0)
+          continue;
+        ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+        has_tabs = 0;
+        content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                            : p->rows - (has_tabs ? 1 : 0);
+        if (content_rows < 1)
+          content_rows = 1;
+        content_y0 = y0 + (has_tabs ? h->line_h : 0);
+        content_cols = host_pane_content_cols(p);
+        scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+        pane_total = ae ? service_entry_line_count(ae) : 0;
+        memset(&gv, 0, sizeof(gv));
+        memset(&gh, 0, sizeof(gh));
+        pane_key[0] = '\0';
+        snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
+        has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+                               content_rows, p->first_line, 0, 0, &gv);
+        text_x1 = x1;
+        if (has_v) {
+          text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+          if (text_x1 < x0 + 4 * s)
+            text_x1 = x1;
+        }
+        if (has_v &&
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key,
+                               bx, by, click, source))
+          return 1;
+        p_max_x = ae ? host_pane_max_scroll_x(h, v, p, ae) : 0;
+        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
+                               content_cols, scroll_x, &gh);
+        if (has_h &&
+            host_sb_geom_event(h, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key,
+                               bx, by, click, source))
+          return 1;
+      }
+      return 0;
+    }
+    {
+      int x0 = h->margin_px;
+      int x1 = W - h->margin_px;
+      int y0 = h->content_top;
+      int y1 = h->status_top;
+      int total;
+      int max_x;
+      int has_v;
+      int text_x1;
+      HostScrollbarGeom gv;
+      HostScrollbarGeom gh;
+
+      if (h->windowed_on) {
+        const ServiceViewEntry *ae = service_active_entry(v);
+
+        total = ae ? service_entry_line_count(ae) : 1;
+      }
+      else
+        total = v->has_buffer && v->buffer_text
+                    ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+      memset(&gv, 0, sizeof(gv));
+      memset(&gh, 0, sizeof(gh));
+      has_v = host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows,
+                             h->scroll_top, 0, 0, &gv);
+      text_x1 = has_v ? x1 - SCROLLBAR_W_LOGICAL * s : x1;
+      if (has_v &&
+          host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_LOCAL, "", bx, by,
+                             click, source))
+        return 1;
+      max_x = host_service_local_max_scroll_x(h, v);
+      if (host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
+                         h->scroll_left, &gh) &&
+          host_sb_geom_event(h, &gh, HOST_SB_TARGET_SERVICE_LOCAL, "", bx, by,
+                             click, source))
+        return 1;
+      return 0;
+    }
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    int x0 = h->margin_px;
+    int x1 = W - h->margin_px;
+    int y0 = h->content_top;
+    int y1 = h->status_top;
+    int total = count_lines(slice_current_text(h->core),
+                            strlen(slice_current_text(h->core)));
+    int max_x = host_core_max_scroll_x(h);
+    int has_v;
+    int text_x1;
+    HostScrollbarGeom gv;
+    HostScrollbarGeom gh;
+
+    memset(&gv, 0, sizeof(gv));
+    memset(&gh, 0, sizeof(gh));
+    has_v = host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows,
+                           h->scroll_top, 0, 0, &gv);
+    text_x1 = has_v ? x1 - SCROLLBAR_W_LOGICAL * s : x1;
+    if (has_v &&
+        host_sb_geom_event(h, &gv, HOST_SB_TARGET_CORE, "", bx, by, click,
+                           source))
+      return 1;
+    if (host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
+                       h->scroll_left, &gh) &&
+        host_sb_geom_event(h, &gh, HOST_SB_TARGET_CORE, "", bx, by, click,
+                           source))
+      return 1;
+  }
+  return 0;
+}
+
+
+static int host_scrollbar_pointer_click(Host *h, const char *source) {
+  int s;
+  int bx;
+  int by;
+
+  if (!h || !h->pointer_in)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  return host_scrollbar_pointer_common(h, bx, by, 1, source);
+}
+
+
+static int host_scrollbar_hit_at(Host *h, int bx, int by) {
+  return host_scrollbar_pointer_common(h, bx, by, 0, NULL);
+}
+
+
+static void host_sb_update_hover(Host *h) {
+  int s;
+  int bx;
+  int by;
+  int W;
+  int near = 0;
+
+  if (!h)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  if (h->pointer_in && h->line_h > 0 && h->cell_w > 0.0) {
+    bx = (int)(h->pointer_x * (double)s);
+    by = (int)(h->pointer_y * (double)s);
+    W = h->width * s;
+    if (host_assist_contains(h, h->pointer_x, h->pointer_y))
+      near = 0;
+    else if (host_man_active(h))
+      near = 0;
+    else if (host_vc_active(h))
+      near = 0;
+    else if (h->svc) {
+      const ServiceView *v = service_client_view(h->svc);
+
+      if (v && v->n_panes > 0) {
+        int i;
+
+        for (i = 0; i < v->n_panes; i++) {
+          const ServicePane *p = &v->panes[i];
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int x1 = h->margin_px +
+                   (int)llround((double)(p->x + p->cols) * h->cell_w);
+          int y1 = h->content_top + (p->y + p->rows) * h->line_h;
+          int bh = SCROLLBAR_H_LOGICAL * s;
+
+          if (x0 < 0)
+            x0 = 0;
+          if (x1 > W)
+            x1 = W;
+          if (y1 > h->status_top)
+            y1 = h->status_top;
+          if (bx >= x0 && bx < x1 && by >= y1 - bh && by < y1)
+            near = 1;
+        }
+      }
+      else {
+        int bh = SCROLLBAR_H_LOGICAL * s;
+        int x0 = h->margin_px;
+        int x1 = W - h->margin_px;
+        int y1 = h->status_top;
+
+        near = bx >= x0 && bx < x1 && by >= y1 - bh && by < y1;
+      }
+    }
+    else if (h->core) {
+      int bh = SCROLLBAR_H_LOGICAL * s;
+      int x0 = h->margin_px;
+      int x1 = W - h->margin_px;
+      int y1 = h->status_top;
+
+      near = bx >= x0 && bx < x1 && by >= y1 - bh && by < y1;
+    }
+  }
+  if (near != h->sb_hover_near) {
+    h->sb_hover_near = near;
+    h->redraw_needed = 1;
+  }
+}
+
+
+static void host_sb_drag_motion(Host *h) {
+  int s;
+  double coord;
+  long long value;
+  int max_scroll;
+
+  if (!h || h->sb_drag_axis == 0)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  coord = (h->sb_drag_axis == 1 ? h->pointer_y : h->pointer_x) * (double)s;
+  value = h->sb_drag_start_pos;
+  if (h->sb_drag_room > 0)
+    value = h->sb_drag_start_pos +
+            (long long)llround((coord - h->sb_drag_start_px) *
+                               (double)h->sb_drag_max_scroll /
+                               (double)h->sb_drag_room);
+  max_scroll = h->sb_drag_max_scroll;
+  if (value < 0)
+    value = 0;
+  if (value > max_scroll)
+    value = max_scroll;
+  if ((int)value != h->sb_drag_last_pos) {
+    int old = h->sb_drag_last_pos;
+
+    h->sb_drag_last_pos = (int)value;
+    host_sb_apply(h, h->sb_drag_target, h->sb_drag_pane,
+                  h->sb_drag_axis == 2, (int)value, old, max_scroll,
+                  "pointer", "drag");
+  }
+}
+
+
+static void host_confirm_update_hover(Host *h, const char *source) {
+  int hit = -1;
+
+  if (!h)
+    return;
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+    hit = host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y);
+  if (hit != h->host_prompt_confirm_hover) {
+    h->host_prompt_confirm_hover = hit;
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+      printf("info host_prompt_dialog_hover active=1 kind=%s hover=%s "
+             "selected=%d source=%s event=hover\n",
+             h->host_prompt_kind,
+             hit == 0 ? "yes" : (hit == 1 ? "no" : (hit == 2 ? "cancel" : "none")),
+             h->host_prompt_confirm_selection, source ? source : "pointer");
+      fflush(stdout);
+      h->redraw_needed = 1;
+    }
+  }
+}
+
+
+/* Handle a click on the single area/window tab bar row (hidden at 0 tabs).
+ * Clicking a non-active entry selects it by tab_id; clicking the close bracket
+ * of the active entry closes it (last-tab click is a safe no-op). Empty bar
+ * space is consumed as a safe no-op. Returns 1 when the row was consumed. */
+static int host_area_tab_bar_click(Host *h, const ServiceView *v,
+                                   int bx, int by) {
+  int s = h->scale > 0 ? h->scale : 1;
+  int cell_row;
+  int cell_col;
+  int offset;
+  int tab;
+  int win_w;
+  int x0;
+  int x1;
+
+  if (!h || !v || !host_area_tab_bar_visible(v) || h->line_h <= 0 ||
+      h->cell_w <= 0.0)
+    return 0;
+  if (by < h->content_top || by >= h->status_top)
+    return 0;
+  cell_row = (by - h->content_top) / h->line_h;
+  if (cell_row != 0)
+    return 0;
+  win_w = h->width * s;
+  x0 = h->margin_px;
+  x1 = v->cols > 0
+           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
+           : win_w;
+  if (x1 > win_w)
+    x1 = win_w;
+  if (bx < x0 || bx >= x1)
+    return 1;
+  cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+  offset = (int)floor(((double)bx -
+                       (double)(h->margin_px + 4 * s)) / h->cell_w);
+  tab = host_area_tab_at(v, offset);
+  (void)cell_col;
+  if (tab >= 0 && tab < v->n_tabs) {
+    int rel = offset - HOST_ML_ICON_COLS;
+    int start = host_area_tab_start_cells(v, tab);
+    const char *title = v->tabs[tab].title ? v->tabs[tab].title : "?";
+    int title_cells = host_tab_title_cells(title);
+    int active = v->active_tab_index == tab;
+    char fields[512];
+    char esc[160];
+    const char *tid = v->tabs[tab].id;
+
+    if (active) {
+      if (rel < start + 1 + title_cells)
+        return 1;
+      if (v->n_tabs <= 1)
+        return 1;
+      if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"close\",\"tab_id\":\"%s\"", esc);
+      else {
+        const char *tv = v->tabs[tab].view;
+
+        if (!tv || !tv[0] ||
+            json_escape_string(tv, esc, sizeof(esc)) != 0)
+          return 1;
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"close\",\"view\":\"%s\","
+                 "\"tab_index\":%d",
+                 esc, tab);
+      }
+      host_send_window_request(h, "tab", fields);
+      return 1;
+    }
+    if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"select\",\"tab_id\":\"%s\"", esc);
+    else {
+      const char *tv = v->tabs[tab].view;
+
+      if (!tv || !tv[0] || json_escape_string(tv, esc, sizeof(esc)) != 0)
+        return 1;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"select\",\"view\":\"%s\","
+               "\"tab_index\":%d",
+               esc, tab);
+    }
+    host_send_window_request(h, "tab", fields);
+  }
+  return 1;
+}
+
+
+static int host_point_on_tab_strip(Host *h, const ServiceView *v,
+                                   int bx, int by) {
+  int s = h->scale > 0 ? h->scale : 1;
+  int cell_row;
+  int x0;
+  int x1;
+
+  if (!h || !v || !host_area_tab_bar_visible(v) || h->line_h <= 0)
+    return 0;
+  if (by < h->content_top || by >= h->status_top)
+    return 0;
+  cell_row = (by - h->content_top) / h->line_h;
+  if (cell_row != 0)
+    return 0;
+  x0 = h->margin_px;
+  x1 = v->cols > 0
+           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
+           : h->width * s;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  return bx >= x0 + 4 * s && bx < x1;
+}
+
+
+int host_pane_split_hit(Host *h, double lx, double ly, int *out_index) {
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int band;
+  int best_idx = -1;
+  int best_dist = 0;
+  int i;
+
+  if (out_index)
+    *out_index = -1;
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_splits <= 0 || v->n_panes <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (by < h->content_top || by >= h->status_top)
+    return 0;
+  if (host_point_on_tab_strip(h, v, bx, by))
+    return 0;
+  band = 3 * s;
+  if (band < 3)
+    band = 3;
+  for (i = 0; i < v->n_splits; i++) {
+    const ServiceSplit *sp = &v->splits[i];
+    int dist;
+
+    if (!sp->orientation || sp->cols <= 0 || sp->rows <= 0)
+      continue;
+    if (strcmp(sp->orientation, "vertical") == 0) {
+      int divider_px = h->margin_px +
+          (int)llround((double)sp->divider * h->cell_w);
+      int y0 = h->content_top + sp->y * h->line_h;
+      int y1 = h->content_top + (sp->y + sp->rows) * h->line_h;
+
+      if (y1 > h->status_top)
+        y1 = h->status_top;
+      if (by < y0 || by >= y1)
+        continue;
+      dist = abs(bx - divider_px);
+      if (dist <= band && (best_idx < 0 || dist < best_dist)) {
+        best_idx = i;
+        best_dist = dist;
+      }
+    }
+    else if (strcmp(sp->orientation, "horizontal") == 0) {
+      int divider_py = h->content_top + sp->divider * h->line_h;
+      int x0 = h->margin_px +
+          (int)llround((double)sp->x * h->cell_w);
+      int x1 = h->margin_px +
+          (int)llround((double)(sp->x + sp->cols) * h->cell_w);
+
+      if (x1 > h->width)
+        x1 = h->width;
+      if (bx < x0 || bx >= x1)
+        continue;
+      dist = abs(by - divider_py);
+      if (dist <= band && (best_idx < 0 || dist < best_dist)) {
+        best_idx = i;
+        best_dist = dist;
+      }
+    }
+  }
+  if (best_idx >= 0 && out_index)
+    *out_index = best_idx;
+  return best_idx >= 0;
+}
+
+
+static const ServiceSplit *host_pane_drag_find_split(Host *h) {
+  const ServiceView *v;
+  int i;
+
+  if (!h || !h->svc || !h->pdrag_split[0])
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  for (i = 0; i < v->n_splits; i++) {
+    if (v->splits[i].path &&
+        strcmp(v->splits[i].path, h->pdrag_split) == 0)
+      return &v->splits[i];
+  }
+  return NULL;
+}
+
+
+static void host_pane_drag_reset(Host *h) {
+  if (!h)
+    return;
+  h->pdrag_active = 0;
+  h->pdrag_split[0] = '\0';
+  h->pdrag_orientation = 0;
+  h->pdrag_split_x = 0;
+  h->pdrag_split_y = 0;
+  h->pdrag_split_cols = 0;
+  h->pdrag_split_rows = 0;
+  h->pdrag_ratio = 0.0;
+  h->pdrag_last_ratio = 0.0;
+  h->pdrag_pending_ratio = 0.0;
+  h->pdrag_pending = 0;
+  h->pdrag_last_send_ms = 0.0;
+  h->pdrag_next_send_ms = 0.0;
+  h->pdrag_requests = 0;
+  h->pdrag_down_x = 0.0;
+  h->pdrag_down_y = 0.0;
+  h->pdrag_moved = 0;
+}
+
+
+void host_pane_drag_cancel(Host *h, const char *reason) {
+  if (!h || !h->pdrag_active)
+    return;
+  printf("info pane_resize action=cancel split=%s orientation=%s ratio=%.4f "
+         "pending=%d requests=%d reason=%s source=pointer\n",
+         h->pdrag_split,
+         h->pdrag_orientation ? "horizontal" : "vertical",
+         h->pdrag_ratio, h->pdrag_pending, h->pdrag_requests,
+         reason ? reason : "cancel");
+  fflush(stdout);
+  host_pane_drag_reset(h);
+  h->redraw_needed = 1;
+}
+
+
+static int host_pane_drag_start(Host *h, int idx) {
+  const ServiceView *v;
+  const ServiceSplit *sp;
+  double now;
+
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || idx < 0 || idx >= v->n_splits)
+    return 0;
+  sp = &v->splits[idx];
+  if (!sp->path || !sp->orientation)
+    return 0;
+  snprintf(h->pdrag_split, sizeof(h->pdrag_split), "%s", sp->path);
+  h->pdrag_orientation = strcmp(sp->orientation, "horizontal") == 0 ? 1 : 0;
+  h->pdrag_split_x = sp->x;
+  h->pdrag_split_y = sp->y;
+  h->pdrag_split_cols = sp->cols;
+  h->pdrag_split_rows = sp->rows;
+  h->pdrag_ratio = sp->ratio > 0.0 ? sp->ratio : 0.5;
+  h->pdrag_last_ratio = h->pdrag_ratio;
+  h->pdrag_pending_ratio = h->pdrag_ratio;
+  h->pdrag_pending = 0;
+  now = now_ms();
+  h->pdrag_last_send_ms = now - 1000.0;
+  h->pdrag_next_send_ms = now;
+  h->pdrag_requests = 0;
+  h->pdrag_down_x = h->pointer_x;
+  h->pdrag_down_y = h->pointer_y;
+  h->pdrag_moved = 0;
+  h->pdrag_active = 1;
+  printf("info pane_resize action=start split=%s orientation=%s ratio=%.4f "
+         "divider=%d source=pointer\n",
+         h->pdrag_split, sp->orientation, h->pdrag_ratio, sp->divider);
+  fflush(stdout);
+  return 1;
+}
+
+
+static double host_pane_drag_ratio_at(Host *h, double lx, double ly) {
+  const ServiceSplit *sp = host_pane_drag_find_split(h);
+  int s = h->scale > 0 ? h->scale : 1;
+  double px = lx * (double)s;
+  double py = ly * (double)s;
+  double ratio;
+  double top;
+  double height;
+  double left;
+  double width;
+
+  if (!sp)
+    return -1.0;
+  if (h->pdrag_orientation) {
+    top = (double)h->content_top + (double)sp->y * (double)h->line_h;
+    height = (double)sp->rows * (double)h->line_h;
+
+    if (height <= 0.0)
+      return -1.0;
+    ratio = (py - top) / height;
+  }
+  else {
+    left = (double)h->margin_px + (double)sp->x * h->cell_w;
+    width = (double)sp->cols * h->cell_w;
+
+    if (width <= 0.0)
+      return -1.0;
+    ratio = (px - left) / width;
+  }
+  if (ratio < 0.1)
+    ratio = 0.1;
+  if (ratio > 0.9)
+    ratio = 0.9;
+  return ratio;
+}
+
+
+static int host_pane_drag_send(Host *h, double ratio, const char *source) {
+  char fields[768];
+  char esc[512];
+  int ok;
+
+  if (!h || !h->pdrag_active)
+    return 0;
+  if (fabs(ratio - h->pdrag_last_ratio) < 1e-6) {
+    h->pdrag_pending = 0;
+    return 0;
+  }
+  if (json_escape_string(h->pdrag_split, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"resize\",\"split\":\"%s\",\"ratio\":%.6f",
+           esc, ratio);
+  printf("info pane_resize action=request split=%s orientation=%s ratio=%.4f "
+         "previous=%.4f source=%s\n", h->pdrag_split,
+         h->pdrag_orientation ? "horizontal" : "vertical", ratio,
+         h->pdrag_last_ratio, source ? source : "pointer");
+  fflush(stdout);
+  ok = host_send_window_request(h, "pane", fields);
+  if (!ok || !service_client_last_ok(h->svc)) {
+    const char *code = service_client_last_code(h->svc);
+    char why[96];
+
+    snprintf(why, sizeof(why), "response_%s",
+             code && code[0] ? code : "error");
+    host_pane_drag_cancel(h, why);
+    return 0;
+  }
+  h->pdrag_last_ratio = ratio;
+  h->pdrag_ratio = ratio;
+  h->pdrag_pending = 0;
+  h->pdrag_requests++;
+  h->pdrag_last_send_ms = now_ms();
+  h->pdrag_next_send_ms = h->pdrag_last_send_ms + 24.0;
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_pane_drag_motion(Host *h, double lx, double ly,
+                                  const char *source) {
+  double ratio;
+
+  if (!h || !h->pdrag_active)
+    return;
+  if (lx != h->pdrag_down_x || ly != h->pdrag_down_y)
+    h->pdrag_moved = 1;
+  ratio = host_pane_drag_ratio_at(h, lx, ly);
+  if (ratio < 0.0) {
+    host_pane_drag_cancel(h, "missing_split");
+    return;
+  }
+  if (fabs(ratio - h->pdrag_last_ratio) < 1e-6) {
+    h->pdrag_pending = 0;
+    h->pdrag_pending_ratio = ratio;
+    return;
+  }
+  h->pdrag_pending_ratio = ratio;
+  if (!host_input_async_enabled(h)) {
+    (void)host_pane_drag_send(h, ratio, source);
+    return;
+  }
+  if (now_ms() >= h->pdrag_next_send_ms) {
+    (void)host_pane_drag_send(h, ratio, source);
+    return;
+  }
+  h->pdrag_pending = 1;
+}
+
+
+void host_pane_drag_tick(Host *h) {
+  if (!h || !h->pdrag_active || !h->pdrag_pending)
+    return;
+  if (now_ms() < h->pdrag_next_send_ms)
+    return;
+  (void)host_pane_drag_send(h, h->pdrag_pending_ratio, "pointer");
+}
+
+
+static void host_pane_drag_release(Host *h) {
+  double ratio = -1.0;
+
+  if (!h || !h->pdrag_active)
+    return;
+  ratio = host_pane_drag_ratio_at(h, h->pointer_x, h->pointer_y);
+  if (ratio < 0.0) {
+    host_pane_drag_cancel(h, "missing_split");
+    return;
+  }
+  if (h->pdrag_moved &&
+      (fabs(ratio - h->pdrag_last_ratio) >= 1e-6 || h->pdrag_pending))
+    (void)host_pane_drag_send(h, ratio, "pointer");
+  if (!h->pdrag_active)
+    return;
+  printf("info pane_resize action=stop split=%s orientation=%s ratio=%.4f "
+         "requests=%d source=pointer\n",
+         h->pdrag_split,
+         h->pdrag_orientation ? "horizontal" : "vertical",
+         h->pdrag_ratio, h->pdrag_requests);
+  fflush(stdout);
+  host_pane_drag_reset(h);
+  h->redraw_needed = 1;
+}
+
+
+static void pointer_enter(void *data, struct wl_pointer *pointer,
+                          uint32_t serial, struct wl_surface *surface,
+                          wl_fixed_t surface_x, wl_fixed_t surface_y) {
+  Host *h = data;
+
+  (void)pointer;
+  (void)surface;
+  h->pointer_in = 1;
+  h->pointer_enter_serial = serial;
+  h->pointer_x = wl_fixed_to_double(surface_x);
+  h->pointer_y = wl_fixed_to_double(surface_y);
+  host_cursor_update(h);
+  printf("pointer enter serial=%u x=%.2f y=%.2f\n", serial, h->pointer_x,
+         h->pointer_y);
+  fflush(stdout);
+  host_confirm_update_hover(h, "enter");
+  host_sb_update_hover(h);
+}
+
+
+static void pointer_leave(void *data, struct wl_pointer *pointer,
+                          uint32_t serial, struct wl_surface *surface) {
+  Host *h = data;
+
+  (void)pointer;
+  (void)surface;
+  h->pointer_in = 0;
+  h->pointer_enter_serial = 0;
+  h->cursor_set = 0;
+  host_pane_drag_cancel(h, "leave");
+  host_axis_abort_motion(h, "leave");
+  printf("pointer leave serial=%u\n", serial);
+  fflush(stdout);
+  host_confirm_update_hover(h, "leave");
+  host_sb_update_hover(h);
+}
+
+
+static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
+                                      double ly) {
+  (void)time;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  host_cursor_update(h);
+  printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
+  fflush(stdout);
+  host_confirm_update_hover(h, "motion");
+  if (h->pdrag_active)
+    host_pane_drag_motion(h, lx, ly, "pointer");
+  host_pane_drag_tick(h);
+  host_sb_drag_motion(h);
+  if (!h->pdrag_active)
+    host_pointer_selection_motion(h);
+  host_sb_update_hover(h);
+}
+
+
+static void pointer_motion(void *data, struct wl_pointer *pointer,
+                           uint32_t time, wl_fixed_t surface_x,
+                           wl_fixed_t surface_y) {
+  Host *h = data;
+
+  (void)pointer;
+  host_pointer_motion_event(h, time, wl_fixed_to_double(surface_x),
+                            wl_fixed_to_double(surface_y));
+}
+
+
+static void host_pointer_press_event(Host *h, uint32_t serial, uint32_t time,
+                                     int shift) {
+  int click_type;
+
+  if (!h)
+    return;
+  click_type = host_pointer_click_type(h, time);
+  host_pointer_press_impl(h, serial, click_type, shift);
+}
+
+
+static void host_pointer_release_event(Host *h, uint32_t time) {
+  if (!h)
+    return;
+  if (h->pdrag_active) {
+    host_pane_drag_release(h);
+    return;
+  }
+  if (h->sb_drag_axis) {
+    printf("info scrollbar_drag action=stop axis=%s target=%s pane=%s pos=%d\n",
+           h->sb_drag_axis == 2 ? "x" : "y",
+           host_sb_target_name(h->sb_drag_target), h->sb_drag_pane,
+           h->sb_drag_last_pos);
+    fflush(stdout);
+    h->sb_drag_axis = 0;
+    h->sb_drag_target = HOST_SB_TARGET_NONE;
+    h->sb_drag_pane[0] = '\0';
+    h->redraw_needed = 1;
+  }
+  host_pointer_selection_release(h, time);
+}
+
+
+void pointer_click(Host *h, uint32_t serial) {
+  uint32_t time;
+
+  if (!h)
+    return;
+  time = host_pointer_script_next_time(h);
+  host_pointer_press_event(h, serial, time, host_pointer_shift_active(h));
+  host_pointer_release_event(h, time);
+}
+
+
+void host_pointer_script_down(Host *h, double lx, double ly, uint32_t time,
+                              int shift) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  host_pointer_press_event(h, 0, time, shift);
+}
+
+
+void host_pointer_script_move(Host *h, double lx, double ly, uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  host_pointer_motion_event(h, time, lx, ly);
+}
+
+
+void host_pointer_script_up(Host *h, double lx, double ly, uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  host_pointer_release_event(h, time);
+}
+
+
+static void host_pointer_drag_move(Host *h, uint32_t serial,
+                                   const char *source) {
+  if (h->xdg_toplevel && h->seat) {
+    printf("info control=move source=%s serial=%u\n",
+           source ? source : "window", serial);
+    fflush(stdout);
+    xdg_toplevel_move(h->xdg_toplevel, h->seat, serial);
+  }
+  else {
+    printf("info control=move source=%s ok=0 reason=no_seat\n",
+           source ? source : "window");
+    fflush(stdout);
+  }
+}
+
+
+typedef struct {
+  int x0;
+  int text_x0;
+  int y0;
+  int content_y0;
+  int content_bottom;
+  int content_rows;
+  int scroll_x;
+  int has_tabs;
+} HostCodePaneGeom;
+
+/* Same pane geometry as draw_service_panes for Code transcripts (margin/scale,
+ * tabs/title offset, prompt band shift, viewport rows, horizontal scroll). */
+static int host_code_pane_geom(Host *h, const ServiceView *v,
+                               const ServicePane *p,
+                               const ServiceViewEntry *ae,
+                               HostCodePaneGeom *g) {
+  int s;
+  int has_tabs;
+  int content_rows;
+  int x0;
+  int y0;
+  int y1;
+  int content_y0;
+
+  if (!h || !v || !p || !ae || !g)
+    return 0;
+  if (h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  has_tabs = 0;
+  content_rows = p->viewport_rows > 0
+                     ? p->viewport_rows
+                     : p->rows - (has_tabs ? 1 : 0);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_y0 = y0 + (has_tabs ? h->line_h : 0);
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+      p == host_confirm_pane(h)) {
+    int shift = host_confirm_shift_rows(h, p);
+
+    content_y0 += shift * h->line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v)) {
+    content_y0 += h->line_h;
+    content_rows -= 1;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  g->x0 = x0;
+  g->text_x0 = x0 + 4 * s;
+  g->y0 = y0;
+  g->content_y0 = content_y0;
+  g->content_rows = content_rows;
+  g->content_bottom = content_y0 + content_rows * h->line_h;
+  if (g->content_bottom > y1)
+    g->content_bottom = y1;
+  g->scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  g->has_tabs = has_tabs;
+  return 1;
+}
+
+
+static void host_code_pointer_log(const char *action, const char *view,
+                                  const char *pane, int row,
+                                  const char *row_id, int click_type,
+                                  int action_index, const char *op,
+                                  const char *reason, int no_mutation) {
+  char vbuf[120];
+  char pbuf[120];
+  char rbuf[280];
+  char obuf[100];
+  char reasonbuf[120];
+
+  log_escape_text(view ? view : "", vbuf, sizeof(vbuf));
+  log_escape_text(pane ? pane : "", pbuf, sizeof(pbuf));
+  log_escape_text(row_id ? row_id : "", rbuf, sizeof(rbuf));
+  log_escape_text_limit(op ? op : "", obuf, sizeof(obuf), 48);
+  log_escape_text(reason ? reason : "", reasonbuf, sizeof(reasonbuf));
+  printf("info code_pointer action=%s source=pointer view=%s pane=%s "
+         "row=%d row_id=\"%s\" click=%d action_index=%d op=\"%s\" "
+         "reason=%s no_mutation=%d\n",
+         action ? action : "", vbuf, pbuf, row, rbuf, click_type,
+         action_index, obuf, reasonbuf, no_mutation);
+  fflush(stdout);
+}
+
+
+static int host_code_pointer_row_selected(const ServiceViewEntry *ae, int li,
+                                          const ServiceRow *row) {
+  int sel = host_code_row_selected_index(ae);
+  const char *selid = host_code_selected_row_id(ae);
+
+  if (sel == li)
+    return 1;
+  if (selid && selid[0] && row && row->id && row->id[0] &&
+      strcmp(selid, row->id) == 0)
+    return 1;
+  return 0;
+}
+
+
+static int host_code_pointer_row_matches(const Host *h, const char *view_id,
+                                         const ServiceRow *row) {
+  if (!h || !h->code_click_select_armed)
+    return 0;
+  if (strcmp(h->code_click_view, view_id) != 0)
+    return 0;
+  if (h->code_click_has_row_id && row && row->id && row->id[0])
+    return strcmp(h->code_click_row_id, row->id) == 0;
+  return row && h->code_click_row == row->row;
+}
+
+
+static void host_code_pointer_activate_row(Host *h, const ServiceViewEntry *ae,
+                                           const ServicePane *p,
+                                           const ServiceRow *row,
+                                           int click_type) {
+  char view_id[96];
+  char pane_id[96];
+  char row_id[256];
+  char op[80];
+  int row_num;
+  int action_index = 0;
+
+  snprintf(view_id, sizeof(view_id), "%s",
+           ae && ae->id ? ae->id : "");
+  snprintf(pane_id, sizeof(pane_id), "%s",
+           p && p->id ? p->id : "");
+  snprintf(row_id, sizeof(row_id), "%s",
+           row && row->id ? row->id : "");
+  row_num = row ? row->row : -1;
+  if (row && row->n_actions > 0 && row->actions) {
+    snprintf(op, sizeof(op), "%s",
+             row->actions[0].op ? row->actions[0].op : "");
+  }
+  else {
+    op[0] = '\0';
+  }
+  if (row && row->n_actions > 0) {
+    host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                          click_type, action_index, op, "", 0);
+    host_send_window_request(h, "code-row",
+                             "\"action\":\"activate\"");
+    return;
+  }
+  if (ae && ae->action_open_path && ae->action_open_path[0]) {
+    char recent_path[512];
+    char esc[512];
+    char fields[1024];
+    int line = ae->action_open_line > 0 ? ae->action_open_line : 1;
+    int col = ae->action_open_col > 0 ? ae->action_open_col : 1;
+
+    snprintf(recent_path, sizeof(recent_path), "%s", ae->action_open_path);
+    snprintf(op, sizeof(op), "open-file");
+    host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                          click_type, -1, op, "surface_fallback", 0);
+    if (json_escape_string(recent_path, esc, sizeof(esc)) != 0)
+      return;
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             esc, line, col);
+    if (host_send_window_request(h, "open-file", fields) &&
+        service_client_last_ok(h->svc))
+      (void)host_recent_add_path(h, 0, recent_path, "code-pointer");
+    return;
+  }
+  host_code_pointer_log("noop", view_id, pane_id, row_num, row_id, click_type,
+                        -1, op, "no_row_action", 1);
+}
+
+
+static void host_code_pointer_activate_action(Host *h,
+                                              const ServiceViewEntry *ae,
+                                              const ServicePane *p,
+                                              const ServiceRow *row,
+                                              int index, int click_type) {
+  char view_id[96];
+  char pane_id[96];
+  char row_id[256];
+  char op[80];
+  char session[256];
+  char request_id[256];
+  char form_id[256];
+  char decision[64];
+  char fields[2048];
+  const ServiceRowAction *a;
+  int row_num;
+  int cancel;
+
+  if (!row || !row->actions || index < 0 || index >= row->n_actions)
+    return;
+  a = &row->actions[index];
+  snprintf(view_id, sizeof(view_id), "%s",
+           ae && ae->id ? ae->id : "");
+  snprintf(pane_id, sizeof(pane_id), "%s",
+           p && p->id ? p->id : "");
+  snprintf(row_id, sizeof(row_id), "%s", row->id ? row->id : "");
+  snprintf(op, sizeof(op), "%s", a->op ? a->op : "");
+  snprintf(session, sizeof(session), "%s",
+           a->session && a->session[0]
+               ? a->session
+               : (ae && ae->session_id ? ae->session_id : ""));
+  snprintf(request_id, sizeof(request_id), "%s",
+           a->request_id && a->request_id[0]
+               ? a->request_id
+               : (ae && ae->pending_permission ? ae->pending_permission : ""));
+  snprintf(form_id, sizeof(form_id), "%s",
+           a->form_id && a->form_id[0]
+               ? a->form_id
+               : (ae && ae->pending_question ? ae->pending_question : ""));
+  snprintf(decision, sizeof(decision), "%s",
+           a->decision ? a->decision : "");
+  row_num = row->row;
+  cancel = a->cancel;
+  if (strcmp(op, "open-file") == 0 || strcmp(op, "focus") == 0) {
+    host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                          click_type, index, op, "", 0);
+    if (row_id[0]) {
+      char esc_id[512];
+
+      if (json_escape_string(row_id, esc_id, sizeof(esc_id)) != 0)
+        return;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"activate\",\"row_id\":\"%s\","
+               "\"action_index\":%d",
+               esc_id, index);
+    }
+    else {
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"activate\",\"index\":%d,\"action_index\":%d",
+               row_num, index);
+    }
+    host_send_window_request(h, "code-row", fields);
+    return;
+  }
+  if (strcmp(op, "code-permission") == 0) {
+    if (strcmp(decision, "once") != 0 &&
+        strcmp(decision, "always") != 0 &&
+        strcmp(decision, "reject") != 0) {
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, index, op, "invalid_decision", 1);
+      return;
+    }
+    if (!session[0] || !request_id[0]) {
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, index, op,
+                            "missing_permission_target", 1);
+      return;
+    }
+    host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                          click_type, index, op, decision, 0);
+    {
+      char esc_s[512];
+      char esc_r[512];
+      char esc_d[64];
+
+      if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+          json_escape_string(request_id, esc_r, sizeof(esc_r)) != 0 ||
+          json_escape_string(decision, esc_d, sizeof(esc_d)) != 0)
+        return;
+      snprintf(fields, sizeof(fields),
+               "\"session\":\"%s\",\"request_id\":\"%s\",\"decision\":\"%s\"",
+               esc_s, esc_r, esc_d);
+    }
+    host_send_window_request(h, "code-permission", fields);
+    return;
+  }
+  if (strcmp(op, "code-question") == 0) {
+    if (cancel) {
+      if (!session[0] || !form_id[0]) {
+        host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                              click_type, index, op,
+                              "missing_question_target", 1);
+        return;
+      }
+      host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                            click_type, index, op, "cancel", 0);
+      {
+        char esc_s[512];
+        char esc_f[512];
+
+        if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+            json_escape_string(form_id, esc_f, sizeof(esc_f)) != 0)
+          return;
+        snprintf(fields, sizeof(fields),
+                 "\"session\":\"%s\",\"form_id\":\"%s\",\"cancel\":true",
+                 esc_s, esc_f);
+      }
+      host_send_window_request(h, "code-question", fields);
+      return;
+    }
+    if (session[0] && form_id[0] && ae &&
+        ae->pending_question && ae->pending_question[0] &&
+        strcmp(ae->pending_question, form_id) == 0) {
+      host_code_pointer_log("activate", view_id, pane_id, row_num, row_id,
+                            click_type, index, op, "prompt", 0);
+      host_prompt_open_question(h, ae);
+      return;
+    }
+    host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                          click_type, index, op, "question_not_pending", 1);
+    return;
+  }
+  host_code_pointer_log("noop", view_id, pane_id, row_num, row_id, click_type,
+                        index, op, "unknown_action", 1);
+}
+
+
+static void host_code_pointer_click(Host *h, const ServiceView *v,
+                                    const ServicePane *p,
+                                    const ServiceViewEntry *ae, int click_type,
+                                    int bx, int by) {
+  HostCodePaneGeom g;
+  const ServiceRow *row;
+  const char *line_text;
+  char view_id[96];
+  char pane_id[96];
+  char row_id[256];
+  int li;
+  int r;
+  int col;
+  int line_width;
+  int chip = -1;
+  int row_selected;
+  int row_num;
+
+  if (!host_code_pane_geom(h, v, p, ae, &g)) {
+    host_code_pointer_log("noop", ae && ae->id ? ae->id : "",
+                          p && p->id ? p->id : "", -1, "", click_type, -1, "",
+                          "no_geometry", 1);
+    return;
+  }
+  snprintf(view_id, sizeof(view_id), "%s", ae->id ? ae->id : "");
+  snprintf(pane_id, sizeof(pane_id), "%s", p->id ? p->id : "");
+  if (by < g.content_y0 || by >= g.content_bottom) {
+    host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type, -1,
+                          "", g.has_tabs ? "header" : "blank", 1);
+    return;
+  }
+  r = (by - g.content_y0) / h->line_h;
+  if (r < 0 || r >= g.content_rows) {
+    host_code_pointer_log("noop", view_id, pane_id, -1, "", click_type, -1,
+                          "", "blank", 1);
+    return;
+  }
+  li = p->first_line + r;
+  row = service_entry_row_at(ae, li);
+  if (!row) {
+    host_code_pointer_log("noop", view_id, pane_id, li, "", click_type, -1, "",
+                          "no_row", 1);
+    return;
+  }
+  snprintf(row_id, sizeof(row_id), "%s", row->id ? row->id : "");
+  row_num = row->row;
+  row_selected = host_code_pointer_row_selected(ae, li, row);
+  line_text = host_entry_line_for_render(h, ae, li);
+  if (!line_text)
+    line_text = row->text ? row->text : "";
+  line_width = display_width_segment(line_text, strlen(line_text), NULL);
+  col = (int)floor(((double)bx - (double)g.text_x0) / h->cell_w) +
+        g.scroll_x;
+  if (row_selected && row->n_actions > 0)
+    chip = host_code_action_chip_at(row, line_width, col);
+  if (click_type >= 2) {
+    int armed = host_code_pointer_row_matches(h, view_id, row);
+
+    h->code_click_select_armed = 0;
+    if (click_type == 2 && armed)
+      host_code_pointer_activate_row(h, ae, p, row, click_type);
+    else
+      host_code_pointer_log("noop", view_id, pane_id, row_num, row_id,
+                            click_type, -1, "", "double_click_consumed", 1);
+    return;
+  }
+  if (row_selected && chip >= 0) {
+    h->code_click_select_armed = 0;
+    host_code_pointer_activate_action(h, ae, p, row, chip, click_type);
+    return;
+  }
+  if (row_selected) {
+    h->code_click_select_armed = 0;
+    host_code_pointer_activate_row(h, ae, p, row, click_type);
+    return;
+  }
+  {
+    char esc[512];
+    char fields[1024];
+
+    if (row_id[0]) {
+      if (json_escape_string(row_id, esc, sizeof(esc)) != 0)
+        return;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"select\",\"row_id\":\"%s\"", esc);
+    }
+    else {
+      snprintf(fields, sizeof(fields), "\"action\":\"select\",\"index\":%d",
+               row_num);
+    }
+    host_code_pointer_log("select", view_id, pane_id, row_num, row_id,
+                          click_type, -1, "", "", 0);
+    h->code_click_select_armed = 1;
+    snprintf(h->code_click_view, sizeof(h->code_click_view), "%s", view_id);
+    snprintf(h->code_click_row_id, sizeof(h->code_click_row_id), "%s",
+             row_id);
+    h->code_click_has_row_id = row_id[0] != '\0';
+    h->code_click_row = row_num;
+    host_send_window_request(h, "code-row", fields);
+    return;
+  }
+}
+
+
+static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
+                                    int shift) {
+  if (serial)
+    h->last_input_serial = serial;
+  int W = h->width;
+  int H = h->height;
+  int lx = (int)h->pointer_x;
+  int ly = (int)h->pointer_y;
+  uint32_t edges = 0;
+
+  host_pending_clear(h, "pointer");
+  host_axis_abort_motion(h, "click");
+  {
+    int ctl = host_window_control_at(h, h->pointer_x, h->pointer_y);
+
+    if (host_assist_control_at(h, h->pointer_x, h->pointer_y)) {
+      host_assist_control_action(h, "pointer");
+      return;
+    }
+    if (ctl >= 0) {
+      host_window_control_action(h, ctl, "pointer");
+      return;
+    }
+  }
+  printf("info click x=%d y=%d\n", lx, ly);
+  fflush(stdout);
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
+    int hit = host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y);
+
+    printf("info host_prompt_dialog_click active=1 kind=%s hit=%s choice=%s "
+           "selected=%d source=pointer x=%d y=%d\n",
+           h->host_prompt_kind,
+           hit < 0 ? "none" : (hit == 0 ? "yes" : (hit == 1 ? "no" : "cancel")),
+           hit < 0 ? "none" : (hit == 0 ? "yes" : (hit == 1 ? "no" : "cancel")),
+           h->host_prompt_confirm_selection, lx, ly);
+    fflush(stdout);
+    if (hit == 0) {
+      host_prompt_confirm_action_log(h, "submit", 0, "pointer");
+      host_prompt_submit(h);
+    }
+    else if (hit == 1) {
+      if (host_prompt_is_close_buffer(h->host_prompt_kind)) {
+        host_prompt_confirm_action_log(h, "submit", 1, "pointer");
+        host_close_buffer_prompt_discard(h, "pointer");
+      }
+      else if (strcmp(h->host_prompt_kind, "quit-unsaved") == 0) {
+        host_prompt_confirm_action_log(h, "submit", 1, "pointer");
+        host_quit_dirty_no(h, "pointer");
+      }
+      else {
+        host_prompt_confirm_action_log(h, "cancel", 1, "pointer");
+        if (host_processes_confirm_kind(h->host_prompt_kind))
+          host_processes_confirm_cancel(h, h->host_prompt_kind, 1, "pointer");
+        host_prompt_clear(h, "cancel");
+      }
+    }
+    else if (hit == 2) {
+      host_prompt_confirm_action_log(h, "cancel", 2, "pointer");
+      if (host_processes_confirm_kind(h->host_prompt_kind))
+        host_processes_confirm_cancel(h, h->host_prompt_kind, 2, "pointer");
+      host_prompt_clear(h, "cancel");
+    }
+    else
+      h->redraw_needed = 1;
+    return;
+  }
+  if (host_execute_pointer_click(h, h->pointer_x, h->pointer_y))
+    return;
+  if (host_prompt_overlay_pointer_click(h, h->pointer_x, h->pointer_y))
+    return;
+  if (host_scrollbar_pointer_click(h, "pointer"))
+    return;
+  if (h->line_h > 0 && h->content_top > 0 && ly >= 0 &&
+      ly < h->content_top / (h->scale > 0 ? h->scale : 1) &&
+      !h->host_prompt_active) {
+    printf("info topbar_click action=execute source=pointer x=%d y=%d\n", lx,
+           ly);
+    fflush(stdout);
+    (void)host_execute_open(h, "");
+    return;
+  }
+  if (lx <= 6)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+  else if (lx >= W - 6)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+  if (ly <= 6)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+  else if (ly >= H - 6)
+    edges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+  if (edges) {
+    if (h->xdg_toplevel && h->seat) {
+      printf("info resize edges=%u serial=%u\n", edges, serial);
+      fflush(stdout);
+      xdg_toplevel_resize(h->xdg_toplevel, h->seat, serial, edges);
+    }
+    else {
+      printf("info resize edges=%u serial=%u ok=0 reason=no_seat\n", edges,
+             serial);
+      fflush(stdout);
+    }
+    return;
+  }
+  if (h->svc) {
+    int split_idx = -1;
+
+    if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, &split_idx) &&
+        host_pane_drag_start(h, split_idx)) {
+      h->redraw_needed = 1;
+      return;
+    }
+  }
+  if (host_assist_contains(h, h->pointer_x, h->pointer_y)) {
+    host_assist_pointer_click(h, h->pointer_x, h->pointer_y);
+    return;
+  }
+  if (h->svc && h->special.active) {
+    const ServiceView *pv = NULL;
+    const ServicePane *sp = host_special_pane_at(h, h->pointer_x,
+                                                 h->pointer_y, &pv);
+
+    if (sp) {
+      if (sp->id && pv && pv->active_pane &&
+          strcmp(sp->id, pv->active_pane) != 0) {
+        char fields[256];
+
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", sp->id);
+        host_send_window_request(h, "focus", fields);
+      }
+      if (host_buffers_active(h))
+        (void)host_buffers_pointer_click(h, h->pointer_x, h->pointer_y);
+      else if (host_options_active(h))
+        (void)host_options_pointer_click(h, h->pointer_x, h->pointer_y);
+      else if (host_man_active(h))
+        (void)host_man_pointer_click(h, h->pointer_x, h->pointer_y,
+                                     "pointer");
+      else if (host_vc_active(h))
+        (void)host_vc_pointer_click(h, h->pointer_x, h->pointer_y,
+                                    "pointer");
+      else if (host_about_active(h))
+        (void)host_about_pointer_click(h, h->pointer_x, h->pointer_y,
+                                       "pointer");
+      else if (host_messages_active(h))
+        (void)host_messages_scroll_by(h, 1, "pointer");
+      return;
+    }
+  }
+  else if (!h->svc) {
+    if (host_buffers_active(h) &&
+        host_buffers_pointer_click(h, h->pointer_x, h->pointer_y))
+      return;
+    if (host_man_active(h)) {
+      (void)host_man_pointer_click(h, h->pointer_x, h->pointer_y, "pointer");
+      return;
+    }
+    if (host_vc_active(h)) {
+      (void)host_vc_pointer_click(h, h->pointer_x, h->pointer_y, "pointer");
+      return;
+    }
+    if (host_describe_active(h))
+      return;
+    if (host_about_active(h)) {
+      (void)host_about_pointer_click(h, h->pointer_x, h->pointer_y,
+                                     "pointer");
+      return;
+    }
+    if (host_describe_command_active(h))
+      return;
+    if (host_messages_active(h))
+      return;
+    if (host_options_active(h) &&
+        host_options_pointer_click(h, h->pointer_x, h->pointer_y))
+      return;
+  }
+  if ((h->core || h->svc) && h->line_h > 0 && h->cell_w > 0.0) {
+    int s = h->scale > 0 ? h->scale : 1;
+    int bx = (int)(h->pointer_x * s);
+    int by = (int)(h->pointer_y * s);
+
+    if (host_man_active(h) && h->svc &&
+        service_client_view(h->svc)->n_panes <= 0) {
+      (void)host_man_pointer_click(h, h->pointer_x, h->pointer_y,
+                                   "pointer");
+      return;
+    }
+    if (host_vc_active(h) && h->svc &&
+        service_client_view(h->svc)->n_panes <= 0) {
+      (void)host_vc_pointer_click(h, h->pointer_x, h->pointer_y,
+                                  "pointer");
+      return;
+    }
+    if (host_about_active(h) && h->svc &&
+        service_client_view(h->svc)->n_panes <= 0) {
+      (void)host_about_pointer_click(h, h->pointer_x, h->pointer_y,
+                                     "pointer");
+      return;
+    }
+    if (h->svc && service_client_view(h->svc)->n_panes > 0) {
+      const ServiceView *v = service_client_view(h->svc);
+      int cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+      int cell_row = (by - h->content_top) / h->line_h;
+      const ServicePane *p = NULL;
+      char pane_id[96];
+      int i;
+
+      if (by >= h->content_top && by < h->status_top &&
+          host_area_tab_bar_click(h, v, bx, by))
+        return;
+      pane_id[0] = '\0';
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+
+        if (cell_col >= q->x && cell_col < q->x + q->cols &&
+            cell_row >= q->y && cell_row < q->y + q->rows) {
+          p = q;
+          snprintf(pane_id, sizeof(pane_id), "%s", q->id ? q->id : "");
+          break;
+        }
+      }
+      if (p && by >= h->content_top && by < h->status_top) {
+        int has_tabs = 0;
+        const ServiceViewEntry *tab_ae =
+            p->view ? service_view_find_entry(v, p->view) : NULL;
+        int pane_is_code = tab_ae && host_entry_is_code(tab_ae);
+
+        if (p->id && v->active_pane && strcmp(p->id, v->active_pane) != 0) {
+          char fields[256];
+
+          snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", p->id);
+          host_send_window_request(h, "focus", fields);
+        }
+        /* host_send_window_request replaces the view snapshot. */
+        v = service_client_view(h->svc);
+        p = NULL;
+        for (i = 0; i < v->n_panes; i++) {
+          if (v->panes[i].id && strcmp(v->panes[i].id, pane_id) == 0) {
+            p = &v->panes[i];
+            break;
+          }
+        }
+        if (p) {
+          const ServiceViewEntry *ae = p->view
+              ? service_view_find_entry(v, p->view) : NULL;
+          int content_start = p->y + (has_tabs ? 1 : 0);
+
+          if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
+            int line = p->first_line + (cell_row - content_start);
+            int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+            int text_x0 = x0 + 4 * s;
+            int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+            int logical_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                scroll_x;
+
+            host_dir_click_request(h, ae, p, line, logical_col, "pointer");
+            return;
+          }
+          if (ae && host_entry_is_markdown(ae)) {
+            int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+            int text_x0 = x0 + 4 * s;
+            int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+            int line = p->first_line + (cell_row - content_start);
+            int logical_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                scroll_x;
+
+            if (cell_row < content_start || cell_row >= p->y + p->rows)
+              return;
+            host_markdown_pointer_click(h, v, p, ae, line, logical_col,
+                                        "pointer");
+            return;
+          }
+          if (ae && host_entry_is_processes(ae)) {
+            int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+            int text_x0 = x0 + 4 * s;
+            int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+            int logical_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                scroll_x;
+
+            if (scroll_x < 0)
+              logical_col -= scroll_x;
+            host_processes_click(h, ae, p, cell_row, logical_col, click_type,
+                                 "pointer");
+            return;
+          }
+          if (ae && host_entry_is_output(ae)) {
+            int line = p->first_line + (cell_row - content_start);
+            int line_count = service_entry_line_count(ae);
+
+            if (line >= 0 && (line < line_count || line_count <= 0)) {
+              h->host_output_line = line;
+              snprintf(h->host_output_line_view,
+                       sizeof(h->host_output_line_view), "%s",
+                       ae->id ? ae->id : "");
+              printf("info host_output action=cursor view=%s line=%d\n",
+                     ae->id ? ae->id : "", line);
+              fflush(stdout);
+            }
+            return;
+          }
+          if (cell_row < content_start || cell_row >= p->y + p->rows)
+            return;
+          if (ae && host_entry_is_code(ae)) {
+            host_code_pointer_click(h, v, p, ae, click_type, bx, by);
+            return;
+          }
+          if (ae && ae->editable && host_entry_is_editable(ae)) {
+            int line = p->first_line + (cell_row - content_start);
+            int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+            int base_x0 = x0 + 4 * s;
+            int gutter_cols = host_entry_gutter_cols(h, ae);
+            int gutter_right = gutter_cols > 0
+                ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+                : base_x0;
+            int text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+            int raw;
+            int col;
+            PointerTarget pt;
+
+            if (line < 0)
+              line = 0;
+            if (gutter_cols > 0 && bx < gutter_right) {
+              printf("info gutter_click surface=editable pane=%s line=%d "
+                     "col=none action=none set_point=0\n",
+                     p->id ? p->id : "", line);
+              fflush(stdout);
+              return;
+            }
+            raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+            if (raw < 0)
+              raw = 0;
+            col = raw + host_pane_scroll_x_clamped(h, v, p, ae);
+            if (host_service_entry_target(h, 2, pane_id, ae, v, line, col,
+                                          &pt))
+              host_pointer_selection_press(h, &pt, click_type, shift);
+            else if (h->windowed_on)
+              host_pointer_log_windowed_unsupported(h, &pt);
+          }
+        }
+      }
+      return;
+    }
+    if (by >= h->content_top && by < h->status_top) {
+      int row = h->scroll_top + (by - h->content_top) / h->line_h;
+      const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
+      int gutter_cols = h->svc ? host_service_local_gutter_cols(h, sv)
+                               : host_core_gutter_cols(h);
+      int base_x0 = h->margin_px;
+      int gutter_right = gutter_cols > 0
+          ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+          : base_x0;
+      int text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+      int raw;
+      int col;
+
+      if (bx < h->margin_px || bx >= h->width * s - h->margin_px)
+        return;
+      if (gutter_cols > 0 && bx < gutter_right) {
+        printf("info gutter_click surface=%s pane=- line=%d col=none "
+               "action=none set_point=0\n",
+               h->svc ? "service" : "core", row);
+        fflush(stdout);
+        return;
+      }
+      raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+      if (raw < 0)
+        raw = 0;
+      col = raw + (h->scroll_left > 0 ? h->scroll_left : 0);
+      if (h->svc) {
+        const ServiceView *v = service_client_view(h->svc);
+        const ServiceViewEntry *ae = service_active_entry(v);
+        PointerTarget pt;
+
+        if (h->windowed_on) {
+          if (!ae || !ae->editable || !host_entry_is_editable(ae))
+            return;
+        }
+        else if (ae && !host_entry_is_editable(ae))
+          return;
+        if (host_service_entry_target(h, 1, "", ae, v, row, col, &pt))
+          host_pointer_selection_press(h, &pt, click_type, shift);
+        else if (h->windowed_on)
+          host_pointer_log_windowed_unsupported(h, &pt);
+      }
+      else {
+        PointerTarget pt;
+
+        if (host_pointer_target_at(h, h->pointer_x, h->pointer_y, 0, NULL,
+                                   NULL, &pt))
+          host_pointer_selection_press(h, &pt, click_type, shift);
+      }
+    }
+  }
+}
+
+
+static int host_cursor_desired_kind(Host *h) {
+  int s;
+  int bx;
+  int by;
+
+  if (!h)
+    return HOST_CURSOR_KIND_DEFAULT;
+  if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+      host_assist_control_at(h, h->pointer_x, h->pointer_y))
+    return HOST_CURSOR_KIND_POINTER;
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+    return host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y) >= 0
+               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  if (h->pdrag_active)
+    return h->pdrag_orientation ? HOST_CURSOR_KIND_RESIZE_V
+                                : HOST_CURSOR_KIND_RESIZE_H;
+  {
+    int ph = host_prompt_overlay_cursor_hit(h, h->pointer_x, h->pointer_y);
+
+    if (ph >= 0)
+      return ph ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (h->line_h > 0 && h->cell_w > 0.0 &&
+      host_scrollbar_hit_at(h, bx, by))
+    return HOST_CURSOR_KIND_POINTER;
+  if (h->svc && !h->host_prompt_active) {
+    int split_idx = -1;
+
+    if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, &split_idx)) {
+      const ServiceView *v = service_client_view(h->svc);
+
+      if (v && split_idx >= 0 && split_idx < v->n_splits &&
+          v->splits[split_idx].orientation &&
+          strcmp(v->splits[split_idx].orientation, "horizontal") == 0)
+        return HOST_CURSOR_KIND_RESIZE_V;
+      return HOST_CURSOR_KIND_RESIZE_H;
+    }
+  }
+  if (host_assist_contains(h, h->pointer_x, h->pointer_y)) {
+    host_assist_prepare(h);
+    return host_assist_hit_action(h, h->pointer_x, h->pointer_y)
+               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (host_man_active(h))
+    return host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  if (host_vc_active(h))
+    return host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  if (host_about_active(h) && !h->host_prompt_active)
+    return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  if (h->svc && h->special.active &&
+      host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL) {
+    if (host_man_active(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_vc_active(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_about_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_command_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_messages_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_buffers_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_buffers_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+    if (host_options_active(h) && !h->host_prompt_active) {
+      if (host_options_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+  }
+  else if (!h->svc) {
+    if (host_man_active(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_vc_active(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_about_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_describe_command_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_messages_active(h) && !h->host_prompt_active)
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_buffers_active(h) && !h->host_prompt_active) {
+      int idx = -1;
+
+      if (host_buffers_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+    if (host_options_active(h) && !h->host_prompt_active) {
+      if (host_options_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+  }
+  if (h->host_prompt_active) {
+    const char *pk = h->host_prompt_kind;
+
+    if (strcmp(pk, "execute") == 0 ||
+        strcmp(pk, "describe-command") == 0) {
+      int idx = -1;
+
+      if (host_execute_hit_at(h, h->pointer_x, h->pointer_y, &idx) &&
+          idx >= 0)
+        return HOST_CURSOR_KIND_POINTER;
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+    if (strcmp(pk, "search-results") == 0 ||
+        strcmp(pk, "session-picker") == 0 ||
+        strcmp(pk, "attention-overlay") == 0 || host_prompt_is_file_kind(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0) {
+      int cell_col;
+      int cell_row;
+      const ServicePane *p = NULL;
+      int i;
+
+      if (h->line_h <= 0 || h->cell_w <= 0.0)
+        return HOST_CURSOR_KIND_DEFAULT;
+      cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+      cell_row = (by - h->content_top) / h->line_h;
+      if (host_area_tab_bar_visible(v) && cell_row == 0 &&
+          by >= h->content_top && by < h->status_top) {
+        int offset = (int)floor(((double)bx -
+                                 (double)(h->margin_px + 4 * s)) / h->cell_w);
+
+        return host_area_tab_at(v, offset) >= 0
+                   ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+      }
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *q = &v->panes[i];
+
+        if (cell_col >= q->x && cell_col < q->x + q->cols &&
+            cell_row >= q->y && cell_row < q->y + q->rows) {
+          p = q;
+          break;
+        }
+      }
+      if (!p || by < h->content_top || by >= h->status_top)
+        return HOST_CURSOR_KIND_DEFAULT;
+      {
+        int has_tabs = 0;
+        const ServiceViewEntry *ae;
+
+        ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+        if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
+          int content_start = p->y + (has_tabs ? 1 : 0);
+          int line = p->first_line + (cell_row - content_start);
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int text_x0 = x0 + 4 * s;
+          int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+          int logical_col =
+              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+              scroll_x;
+          int target = host_dir_click_target(ae, line, logical_col, NULL,
+                                             NULL);
+
+          if (target == HOST_DIR_CLICK_UP || target == HOST_DIR_CLICK_MARK ||
+              target == HOST_DIR_CLICK_CHMOD ||
+              target == HOST_DIR_CLICK_OPEN)
+            return HOST_CURSOR_KIND_POINTER;
+          return HOST_CURSOR_KIND_DEFAULT;
+        }
+        if (ae && host_entry_is_code(ae)) {
+          HostCodePaneGeom g;
+
+          if (!host_code_pane_geom(h, v, p, ae, &g))
+            return HOST_CURSOR_KIND_DEFAULT;
+          if (by >= g.content_y0 && by < g.content_bottom) {
+            int r = (by - g.content_y0) / h->line_h;
+            int li = p->first_line + r;
+
+            if (r >= 0 && r < g.content_rows &&
+                service_entry_row_at(ae, li) != NULL)
+              return HOST_CURSOR_KIND_POINTER;
+          }
+          return HOST_CURSOR_KIND_DEFAULT;
+        }
+        if (ae && host_entry_is_markdown(ae)) {
+          return host_markdown_link_hit_at(h, h->pointer_x,
+                                          h->pointer_y) >= 0
+                     ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+        }
+        if (ae && host_entry_is_processes(ae)) {
+          int content_start = p->y + (has_tabs ? 1 : 0);
+          int row = cell_row - content_start;
+
+          if (row >= 1 && ae->processes.n_rows > 0)
+            return HOST_CURSOR_KIND_POINTER;
+          return HOST_CURSOR_KIND_DEFAULT;
+        }
+        if (ae && host_entry_is_output(ae))
+          return HOST_CURSOR_KIND_DEFAULT;
+        if (ae && ae->editable) {
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int base_x0 = x0 + 4 * s;
+          int gutter_cols = host_entry_gutter_cols(h, ae);
+          int gutter_right = gutter_cols > 0
+              ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+              : base_x0;
+
+          if (gutter_cols > 0 && bx < gutter_right)
+            return HOST_CURSOR_KIND_DEFAULT;
+          return HOST_CURSOR_KIND_TEXT;
+        }
+      }
+      return HOST_CURSOR_KIND_DEFAULT;
+    }
+    if (by >= h->content_top && by < h->status_top) {
+      int gutter_cols = host_service_local_gutter_cols(h, v);
+      int gutter_right = h->margin_px;
+
+      if (gutter_cols > 0)
+        gutter_right += (int)llround((double)gutter_cols * h->cell_w);
+      if (gutter_cols > 0 && bx < gutter_right)
+        return HOST_CURSOR_KIND_DEFAULT;
+      if (v && (v->has_buffer ||
+                host_entry_is_editable(service_active_entry(v))))
+        return HOST_CURSOR_KIND_TEXT;
+    }
+    return HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (h->core && slice_current_index(h->core) >= 0 &&
+      by >= h->content_top && by < h->status_top && h->line_h > 0 &&
+      h->cell_w > 0.0) {
+    int gutter_cols = host_core_gutter_cols(h);
+    int gutter_right = h->margin_px;
+
+    if (gutter_cols > 0)
+      gutter_right += (int)llround((double)gutter_cols * h->cell_w);
+    if (gutter_cols > 0 && bx < gutter_right)
+      return HOST_CURSOR_KIND_DEFAULT;
+    return HOST_CURSOR_KIND_TEXT;
+  }
+  return HOST_CURSOR_KIND_DEFAULT;
+}
+
+
+void host_cursor_update(Host *h) {
+  int kind;
+
+  if (!h)
+    return;
+  host_cursor_load(h);
+  if (!h->pointer_in)
+    return;
+  kind = host_cursor_desired_kind(h);
+  if (h->cursor_set && h->cursor_kind == kind)
+    return;
+  host_cursor_apply(h, kind);
+}
+
+
+void host_cursor_probe(Host *h, double lx, double ly) {
+  int kind;
+  HostCursorMetrics m;
+  unsigned int iw = 0;
+  unsigned int ih = 0;
+
+  if (!h)
+    return;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  h->pointer_in = 1;
+  host_confirm_update_hover(h, "probe");
+  kind = host_cursor_desired_kind(h);
+  host_cursor_load(h);
+  host_cursor_config_resolve(h);
+  host_cursor_metrics(h, kind, &m);
+  if (m.image) {
+    iw = m.image->width;
+    ih = m.image->height;
+  }
+  printf("info host_cursor kind=%s size=%d scale=%d buffer_scale=%d "
+         "image=%ux%u logical=%dx%d hotspot=%d,%d size_source=%s "
+         "theme_source=%s viewport=%d source=probe x=%.2f y=%.2f\n",
+         host_cursor_kind_name(kind), m.size, m.scale, m.buffer_scale, iw, ih,
+         m.lw, m.lh, m.hx, m.hy, h->cursor_size_source,
+         h->cursor_theme_source, m.viewport, lx, ly);
+  fflush(stdout);
+}
+
+
+static void pointer_button(void *data, struct wl_pointer *pointer,
+                           uint32_t serial, uint32_t time, uint32_t button,
+                           uint32_t state) {
+  Host *h = data;
+
+  (void)pointer;
+  (void)time;
+  host_axis_abort_motion(h, "button");
+  printf("pointer button serial=%u button=%u state=%s x=%.2f y=%.2f\n", serial,
+         button, state == WL_POINTER_BUTTON_STATE_PRESSED ? "pressed" : "released",
+         h->pointer_x, h->pointer_y);
+  fflush(stdout);
+  if (state == WL_POINTER_BUTTON_STATE_RELEASED && button == BTN_LEFT)
+    host_pointer_release_event(h, time);
+  if (state == WL_POINTER_BUTTON_STATE_PRESSED && button == BTN_LEFT &&
+      h->pointer_in)
+    host_pointer_press_event(h, serial, time, host_pointer_shift_active(h));
+}
+
+
+static void pointer_axis(void *data, struct wl_pointer *pointer, uint32_t time,
+                         uint32_t axis, wl_fixed_t value) {
+  (void)pointer;
+  host_pointer_axis_event(data, time, axis, value);
+}
+
+
+static void pointer_frame(void *data, struct wl_pointer *pointer) {
+  (void)data;
+  (void)pointer;
+}
+
+
+static void pointer_axis_source(void *data, struct wl_pointer *pointer,
+                                uint32_t axis_source) {
+  (void)pointer;
+  host_axis_source(data, axis_source);
+}
+
+
+static void pointer_axis_stop(void *data, struct wl_pointer *pointer,
+                              uint32_t time, uint32_t axis) {
+  (void)pointer;
+  host_axis_stop(data, time, axis);
+}
+
+
+static void pointer_axis_discrete(void *data, struct wl_pointer *pointer,
+                                  uint32_t axis, int32_t discrete) {
+  (void)pointer;
+  host_axis_discrete(data, axis, discrete);
+}
+
+
+static void pointer_axis_value120(void *data, struct wl_pointer *pointer,
+                                  uint32_t axis, int32_t value120) {
+  (void)pointer;
+  host_axis_value120(data, axis, value120);
+}
+
+
+const struct wl_pointer_listener pointer_listener = {
+  .enter = pointer_enter,
+  .leave = pointer_leave,
+  .motion = pointer_motion,
+  .button = pointer_button,
+  .axis = pointer_axis,
+  .frame = pointer_frame,
+  .axis_source = pointer_axis_source,
+  .axis_stop = pointer_axis_stop,
+  .axis_discrete = pointer_axis_discrete,
+  .axis_value120 = pointer_axis_value120,
+};
+
+
+/* ---------- touch ---------- */
+
+static void touch_down(void *data, struct wl_touch *touch, uint32_t serial,
+                       uint32_t time, struct wl_surface *surface, int32_t id,
+                       wl_fixed_t x, wl_fixed_t y) {
+  Host *h = data;
+
+  (void)touch;
+  (void)surface;
+  h->touch_active = 1;
+  printf("touch down serial=%u time=%u id=%d x=%.2f y=%.2f\n", serial, time, id,
+         wl_fixed_to_double(x), wl_fixed_to_double(y));
+  fflush(stdout);
+}
+
+
+static void touch_up(void *data, struct wl_touch *touch, uint32_t serial,
+                     uint32_t time, int32_t id) {
+  Host *h = data;
+
+  (void)touch;
+  h->touch_active = 0;
+  printf("touch up serial=%u time=%u id=%d\n", serial, time, id);
+  fflush(stdout);
+}
+
+
+static void touch_motion(void *data, struct wl_touch *touch, uint32_t time,
+                         int32_t id, wl_fixed_t x, wl_fixed_t y) {
+  (void)data;
+  (void)touch;
+  printf("touch motion time=%u id=%d x=%.2f y=%.2f\n", time, id,
+         wl_fixed_to_double(x), wl_fixed_to_double(y));
+  fflush(stdout);
+}
+
+
+static void touch_frame(void *data, struct wl_touch *touch) {
+  (void)data;
+  (void)touch;
+}
+
+
+static void touch_cancel(void *data, struct wl_touch *touch) {
+  Host *h = data;
+
+  (void)touch;
+  h->touch_active = 0;
+  printf("touch cancel\n");
+  fflush(stdout);
+}
+
+
+const struct wl_touch_listener touch_listener = {
+  .down = touch_down,
+  .up = touch_up,
+  .motion = touch_motion,
+  .frame = touch_frame,
+  .cancel = touch_cancel,
+};

@@ -1,0 +1,2 @@
+beta	src/b.c	/^int beta(int x) {$/;"	kind:function	scope:gvm	scopeKind:namespace	line:2	col:5
+gamma	src/b.c	3	kind:function	scope:gvm	scopeKind:namespace	col:5

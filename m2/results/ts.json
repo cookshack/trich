@@ -1,0 +1,2276 @@
+{
+  "tool": "trich-m2-bakeoff",
+  "version": 1,
+  "meta": {
+    "timestamp": "2026-12-19T16:09:20.069Z",
+    "hostname": "4d07a4935d95",
+    "platform": "linux",
+    "release": "7.0.0-44-generic",
+    "arch": "x64",
+    "cpus": 8,
+    "cpuModel": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+    "memTotalBytes": 16395190272,
+    "loadavgAtStart": [
+      0.8,
+      0.9,
+      0.82
+    ],
+    "node": "v24.24.0",
+    "gitHead": "e1a00fa97dfc61ba34218260219e512ca7b5f90e",
+    "gitStatus": "dirty",
+    "measurementNote": "Sequential measurements; no concurrent benchmark invocations. Scenario-mode CPU/RSS use bench.mjs /proc sampling (short C processes often finish before a CPU tick or RSS sample). Build wall time includes /bin/sh spawn. Protocol latency is measured per JSONL request/response in-process.",
+    "loadavgAtEnd": [
+      0.8,
+      0.9,
+      0.82
+    ],
+    "durationMs": 2830.8
+  },
+  "config": {
+    "backend": {
+      "name": "ts",
+      "bin": "/home/matt/worktrees/4f4a5c9f-310c-48b2-97f6-6329c3fa8a61/logic-go/logic-ts/trich-service-ts",
+      "displayBin": "logic-ts/trich-service-ts"
+    },
+    "baseline": {
+      "name": "c-baseline",
+      "bin": "/home/matt/worktrees/4f4a5c9f-310c-48b2-97f6-6329c3fa8a61/logic-go/slice/trich-slice",
+      "displayBin": "slice/trich-slice"
+    },
+    "scenarios": [
+      {
+        "name": "open-edit-save",
+        "path": "scenarios/open-edit-save.scn"
+      },
+      {
+        "name": "search-forward",
+        "path": "host-wayland/search-forward.scn"
+      },
+      {
+        "name": "events-all",
+        "path": "scenarios/examples/events-all.scn"
+      }
+    ],
+    "build": {
+      "cleanCmd": null,
+      "buildCmd": null,
+      "runs": 3,
+      "warmup": 1
+    },
+    "measurement": {
+      "scenarioRuns": 5,
+      "scenarioWarmup": 1,
+      "protocolRuns": 5,
+      "protocolWarmup": 1,
+      "timeoutMs": 15000,
+      "sampleMs": 10,
+      "skipProtocol": 0,
+      "skipMetrics": 0
+    }
+  },
+  "metrics": {
+    "build": {
+      "status": "skipped",
+      "reason": "no --build-cmd given; build time not measured",
+      "cleanCmd": null,
+      "buildCmd": null
+    },
+    "scenario": {
+      "status": "ok",
+      "scenarios": {
+        "open-edit-save": {
+          "baseline": {
+            "backendName": "c-baseline",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "slice/trich-slice",
+              "scenario": "scenarios/open-edit-save.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 5,
+                "median": 5.6,
+                "max": 59.1,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 0,
+                "median": 0,
+                "max": 1363968,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 0,
+                "median": 0,
+                "max": 1.3,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 59.1,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 1363968,
+                "peakRssMiB": 1.3,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.6,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 6.2,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.3,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          },
+          "candidate": {
+            "backendName": "ts",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "logic-ts/trich-service-ts",
+              "scenario": "scenarios/open-edit-save.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 25.9,
+                "median": 26.9,
+                "max": 48.4,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 10,
+                "median": 10,
+                "max": 30,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 3207168,
+                "median": 3235840,
+                "max": 3383296,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 3.06,
+                "median": 3.09,
+                "max": 3.23,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.5,
+                "cpuMs": 10,
+                "cpuPct": 37.7,
+                "peakRssBytes": 3227648,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.9,
+                "cpuMs": 10,
+                "cpuPct": 38.6,
+                "peakRssBytes": 3207168,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.9,
+                "cpuMs": 10,
+                "cpuPct": 37.2,
+                "peakRssBytes": 3235840,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 48.4,
+                "cpuMs": 30,
+                "cpuPct": 62,
+                "peakRssBytes": 3317760,
+                "peakRssMiB": 3.2,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 37,
+                "cpuMs": 20,
+                "cpuPct": 54.1,
+                "peakRssBytes": 3383296,
+                "peakRssMiB": 3.2,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          }
+        },
+        "search-forward": {
+          "baseline": {
+            "backendName": "c-baseline",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "slice/trich-slice",
+              "scenario": "host-wayland/search-forward.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 5.1,
+                "median": 5.4,
+                "max": 6.6,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.4,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.1,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.8,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 6.6,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 5.2,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          },
+          "candidate": {
+            "backendName": "ts",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "logic-ts/trich-service-ts",
+              "scenario": "host-wayland/search-forward.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 25.1,
+                "median": 26.1,
+                "max": 26.3,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 10,
+                "median": 10,
+                "max": 20,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 3149824,
+                "median": 3284992,
+                "max": 3354624,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 3,
+                "median": 3.13,
+                "max": 3.2,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.3,
+                "cpuMs": 10,
+                "cpuPct": 38,
+                "peakRssBytes": 3284992,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.2,
+                "cpuMs": 20,
+                "cpuPct": 76.3,
+                "peakRssBytes": 3149824,
+                "peakRssMiB": 3,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.1,
+                "cpuMs": 10,
+                "cpuPct": 39.8,
+                "peakRssBytes": 3354624,
+                "peakRssMiB": 3.2,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.1,
+                "cpuMs": 10,
+                "cpuPct": 38.3,
+                "peakRssBytes": 3342336,
+                "peakRssMiB": 3.2,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.2,
+                "cpuMs": 10,
+                "cpuPct": 39.7,
+                "peakRssBytes": 3268608,
+                "peakRssMiB": 3.1,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          }
+        },
+        "events-all": {
+          "baseline": {
+            "backendName": "c-baseline",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "slice/trich-slice",
+              "scenario": "scenarios/examples/events-all.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 6.6,
+                "median": 7.7,
+                "max": 8.5,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 0,
+                "median": 0,
+                "max": 0,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 7.7,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 7.9,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 8.5,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 7.2,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 6.6,
+                "cpuMs": 0,
+                "cpuPct": 0,
+                "peakRssBytes": 0,
+                "peakRssMiB": 0,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          },
+          "candidate": {
+            "backendName": "ts",
+            "status": "ok",
+            "method": "bench/bench.mjs run",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "sampleMs": 10,
+              "bin": "logic-ts/trich-service-ts",
+              "scenario": "scenarios/examples/events-all.scn"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 25.7,
+                "median": 25.8,
+                "max": 26.2,
+                "n": 5
+              },
+              "cpuMs": {
+                "min": 10,
+                "median": 10,
+                "max": 10,
+                "n": 5
+              },
+              "peakRssBytes": {
+                "min": 3252224,
+                "median": 3289088,
+                "max": 3387392,
+                "n": 5
+              },
+              "peakRssMiB": {
+                "min": 3.1,
+                "median": 3.14,
+                "max": 3.23,
+                "n": 5
+              }
+            },
+            "runs": [
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26,
+                "cpuMs": 10,
+                "cpuPct": 38.5,
+                "peakRssBytes": 3362816,
+                "peakRssMiB": 3.2,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 26.2,
+                "cpuMs": 10,
+                "cpuPct": 38.2,
+                "peakRssBytes": 3252224,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.7,
+                "cpuMs": 10,
+                "cpuPct": 38.9,
+                "peakRssBytes": 3289088,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.8,
+                "cpuMs": 10,
+                "cpuPct": 38.8,
+                "peakRssBytes": 3252224,
+                "peakRssMiB": 3.1,
+                "error": null
+              },
+              {
+                "ok": 1,
+                "exitCode": 0,
+                "wallMs": 25.7,
+                "cpuMs": 10,
+                "cpuPct": 38.9,
+                "peakRssBytes": 3387392,
+                "peakRssMiB": 3.2,
+                "error": null
+              }
+            ],
+            "note": "scenario-mode process tree sampled by bench.mjs; short processes can show 0 CPU/RSS when they finish between samples"
+          }
+        }
+      }
+    },
+    "protocol": {
+      "status": "ok",
+      "sessions": {
+        "open-edit-save": {
+          "baseline": {
+            "backendName": "c-baseline",
+            "status": "ok",
+            "method": "direct spawn of BACKEND --protocol stdio; one JSONL request/response round trip measured per request",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "bin": "slice/trich-slice"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 3.41,
+                "median": 3.65,
+                "max": 4.06,
+                "n": 5
+              },
+              "totalRoundTripMs": {
+                "min": 1.72,
+                "median": 1.83,
+                "max": 2.06,
+                "n": 5
+              },
+              "meanRoundTripMs": {
+                "min": 0.22,
+                "median": 0.23,
+                "max": 0.26,
+                "n": 5
+              },
+              "maxRoundTripMs": {
+                "min": 0.47,
+                "median": 0.53,
+                "max": 0.55,
+                "n": 5
+              },
+              "spawnToFirstResponseMs": {
+                "min": 0.13,
+                "median": 0.24,
+                "max": 0.29,
+                "n": 5
+              },
+              "requestRoundTripMs": {
+                "min": 0.04,
+                "median": 0.17,
+                "max": 0.55,
+                "n": 40
+              },
+              "startupOverheadMs": {
+                "min": 1.64,
+                "median": 1.8,
+                "max": 2.05,
+                "n": 5
+              }
+            },
+            "warmupRuns": 1,
+            "runs": [
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.522,
+                "totalRoundTripMs": 1.724,
+                "maxRoundTripMs": 0.47,
+                "meanRoundTripMs": 0.216,
+                "spawnToFirstResponseMs": 0.128,
+                "roundTripsMs": [
+                  0.128,
+                  0.106,
+                  0.156,
+                  0.217,
+                  0.16,
+                  0.47,
+                  0.072,
+                  0.415
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 4.064,
+                "totalRoundTripMs": 2.016,
+                "maxRoundTripMs": 0.521,
+                "meanRoundTripMs": 0.252,
+                "spawnToFirstResponseMs": 0.256,
+                "roundTripsMs": [
+                  0.256,
+                  0.163,
+                  0.098,
+                  0.171,
+                  0.255,
+                  0.521,
+                  0.068,
+                  0.484
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.648,
+                "totalRoundTripMs": 1.832,
+                "maxRoundTripMs": 0.533,
+                "meanRoundTripMs": 0.229,
+                "spawnToFirstResponseMs": 0.202,
+                "roundTripsMs": [
+                  0.202,
+                  0.087,
+                  0.043,
+                  0.148,
+                  0.255,
+                  0.533,
+                  0.07,
+                  0.494
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.409,
+                "totalRoundTripMs": 1.773,
+                "maxRoundTripMs": 0.534,
+                "meanRoundTripMs": 0.222,
+                "spawnToFirstResponseMs": 0.24,
+                "roundTripsMs": [
+                  0.24,
+                  0.056,
+                  0.047,
+                  0.147,
+                  0.194,
+                  0.534,
+                  0.066,
+                  0.489
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.782,
+                "totalRoundTripMs": 2.061,
+                "maxRoundTripMs": 0.553,
+                "meanRoundTripMs": 0.258,
+                "spawnToFirstResponseMs": 0.286,
+                "roundTripsMs": [
+                  0.286,
+                  0.101,
+                  0.115,
+                  0.151,
+                  0.275,
+                  0.553,
+                  0.07,
+                  0.51
+                ],
+                "exitCode": 0
+              }
+            ],
+            "perRequest": [
+              {
+                "index": 1,
+                "request": {
+                  "op": "open",
+                  "path": "a.txt"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.13,
+                  "median": 0.24,
+                  "max": 0.29,
+                  "n": 5
+                }
+              },
+              {
+                "index": 2,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "A->"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.06,
+                  "median": 0.1,
+                  "max": 0.16,
+                  "n": 5
+                }
+              },
+              {
+                "index": 3,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "type",
+                    "beta\n"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.04,
+                  "median": 0.1,
+                  "max": 0.16,
+                  "n": 5
+                }
+              },
+              {
+                "index": 4,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "C-x C-s"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.15,
+                  "median": 0.15,
+                  "max": 0.22,
+                  "n": 5
+                }
+              },
+              {
+                "index": 5,
+                "request": {
+                  "op": "save"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.16,
+                  "median": 0.26,
+                  "max": 0.28,
+                  "n": 5
+                }
+              },
+              {
+                "index": 6,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.47,
+                  "median": 0.53,
+                  "max": 0.55,
+                  "n": 5
+                }
+              },
+              {
+                "index": 7,
+                "request": {
+                  "op": "invalid-op"
+                },
+                "errorProbe": 1,
+                "roundTripMs": {
+                  "min": 0.07,
+                  "median": 0.07,
+                  "max": 0.07,
+                  "n": 5
+                }
+              },
+              {
+                "index": 8,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.42,
+                  "median": 0.49,
+                  "max": 0.51,
+                  "n": 5
+                }
+              }
+            ],
+            "note": "roundTripMs is write request -> complete response line; spawnToFirstResponseMs includes process startup"
+          },
+          "candidate": {
+            "backendName": "ts",
+            "status": "ok",
+            "method": "direct spawn of BACKEND --protocol stdio; one JSONL request/response round trip measured per request",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "bin": "logic-ts/trich-service-ts"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 40.28,
+                "median": 43.18,
+                "max": 79.05,
+                "n": 5
+              },
+              "totalRoundTripMs": {
+                "min": 38.09,
+                "median": 40.42,
+                "max": 74.87,
+                "n": 5
+              },
+              "meanRoundTripMs": {
+                "min": 4.76,
+                "median": 5.05,
+                "max": 9.36,
+                "n": 5
+              },
+              "maxRoundTripMs": {
+                "min": 12.78,
+                "median": 13.37,
+                "max": 27.35,
+                "n": 5
+              },
+              "spawnToFirstResponseMs": {
+                "min": 11.79,
+                "median": 13.37,
+                "max": 23.42,
+                "n": 5
+              },
+              "requestRoundTripMs": {
+                "min": 0.13,
+                "median": 0.49,
+                "max": 27.35,
+                "n": 40
+              },
+              "startupOverheadMs": {
+                "min": 2.06,
+                "median": 2.76,
+                "max": 4.18,
+                "n": 5
+              }
+            },
+            "warmupRuns": 1,
+            "runs": [
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 79.045,
+                "totalRoundTripMs": 74.868,
+                "maxRoundTripMs": 24.888,
+                "meanRoundTripMs": 9.359,
+                "spawnToFirstResponseMs": 23.419,
+                "roundTripsMs": [
+                  23.419,
+                  0.446,
+                  0.489,
+                  0.801,
+                  0.689,
+                  24.888,
+                  0.408,
+                  23.728
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 73.425,
+                "totalRoundTripMs": 70.223,
+                "maxRoundTripMs": 27.348,
+                "meanRoundTripMs": 8.778,
+                "spawnToFirstResponseMs": 22.609,
+                "roundTripsMs": [
+                  22.609,
+                  0.466,
+                  0.493,
+                  0.892,
+                  0.746,
+                  27.348,
+                  0.444,
+                  17.225
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 41.303,
+                "totalRoundTripMs": 39.247,
+                "maxRoundTripMs": 13.074,
+                "meanRoundTripMs": 4.906,
+                "spawnToFirstResponseMs": 12.28,
+                "roundTripsMs": [
+                  12.28,
+                  0.27,
+                  0.279,
+                  0.46,
+                  0.381,
+                  13.074,
+                  0.136,
+                  12.367
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 40.277,
+                "totalRoundTripMs": 38.086,
+                "maxRoundTripMs": 12.778,
+                "meanRoundTripMs": 4.761,
+                "spawnToFirstResponseMs": 11.794,
+                "roundTripsMs": [
+                  11.794,
+                  0.183,
+                  0.167,
+                  0.395,
+                  0.357,
+                  12.778,
+                  0.133,
+                  12.279
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 43.184,
+                "totalRoundTripMs": 40.425,
+                "maxRoundTripMs": 13.374,
+                "meanRoundTripMs": 5.053,
+                "spawnToFirstResponseMs": 13.374,
+                "roundTripsMs": [
+                  13.374,
+                  0.186,
+                  0.189,
+                  0.413,
+                  0.29,
+                  12.786,
+                  0.161,
+                  13.026
+                ],
+                "exitCode": 0
+              }
+            ],
+            "perRequest": [
+              {
+                "index": 1,
+                "request": {
+                  "op": "open",
+                  "path": "a.txt"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 11.79,
+                  "median": 13.37,
+                  "max": 23.42,
+                  "n": 5
+                }
+              },
+              {
+                "index": 2,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "A->"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.18,
+                  "median": 0.27,
+                  "max": 0.47,
+                  "n": 5
+                }
+              },
+              {
+                "index": 3,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "type",
+                    "beta\n"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.17,
+                  "median": 0.28,
+                  "max": 0.49,
+                  "n": 5
+                }
+              },
+              {
+                "index": 4,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "C-x C-s"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.4,
+                  "median": 0.46,
+                  "max": 0.89,
+                  "n": 5
+                }
+              },
+              {
+                "index": 5,
+                "request": {
+                  "op": "save"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.29,
+                  "median": 0.38,
+                  "max": 0.75,
+                  "n": 5
+                }
+              },
+              {
+                "index": 6,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 12.78,
+                  "median": 13.07,
+                  "max": 27.35,
+                  "n": 5
+                }
+              },
+              {
+                "index": 7,
+                "request": {
+                  "op": "invalid-op"
+                },
+                "errorProbe": 1,
+                "roundTripMs": {
+                  "min": 0.13,
+                  "median": 0.16,
+                  "max": 0.44,
+                  "n": 5
+                }
+              },
+              {
+                "index": 8,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 12.28,
+                  "median": 13.03,
+                  "max": 23.73,
+                  "n": 5
+                }
+              }
+            ],
+            "note": "roundTripMs is write request -> complete response line; spawnToFirstResponseMs includes process startup"
+          }
+        },
+        "search-forward": {
+          "baseline": {
+            "backendName": "c-baseline",
+            "status": "ok",
+            "method": "direct spawn of BACKEND --protocol stdio; one JSONL request/response round trip measured per request",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "bin": "slice/trich-slice"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 2.54,
+                "median": 3.08,
+                "max": 4.35,
+                "n": 5
+              },
+              "totalRoundTripMs": {
+                "min": 0.89,
+                "median": 1.01,
+                "max": 1.33,
+                "n": 5
+              },
+              "meanRoundTripMs": {
+                "min": 0.22,
+                "median": 0.25,
+                "max": 0.33,
+                "n": 5
+              },
+              "maxRoundTripMs": {
+                "min": 0.53,
+                "median": 0.58,
+                "max": 0.69,
+                "n": 5
+              },
+              "spawnToFirstResponseMs": {
+                "min": 0.23,
+                "median": 0.34,
+                "max": 0.41,
+                "n": 5
+              },
+              "requestRoundTripMs": {
+                "min": 0.04,
+                "median": 0.22,
+                "max": 0.69,
+                "n": 20
+              },
+              "startupOverheadMs": {
+                "min": 1.65,
+                "median": 2.07,
+                "max": 3.19,
+                "n": 5
+              }
+            },
+            "warmupRuns": 1,
+            "runs": [
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.058,
+                "totalRoundTripMs": 0.943,
+                "maxRoundTripMs": 0.528,
+                "meanRoundTripMs": 0.236,
+                "spawnToFirstResponseMs": 0.304,
+                "roundTripsMs": [
+                  0.304,
+                  0.071,
+                  0.04,
+                  0.528
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 4.354,
+                "totalRoundTripMs": 1.167,
+                "maxRoundTripMs": 0.591,
+                "meanRoundTripMs": 0.292,
+                "spawnToFirstResponseMs": 0.405,
+                "roundTripsMs": [
+                  0.405,
+                  0.113,
+                  0.058,
+                  0.591
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.393,
+                "totalRoundTripMs": 1.325,
+                "maxRoundTripMs": 0.69,
+                "meanRoundTripMs": 0.331,
+                "spawnToFirstResponseMs": 0.355,
+                "roundTripsMs": [
+                  0.355,
+                  0.207,
+                  0.073,
+                  0.69
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 3.075,
+                "totalRoundTripMs": 1.011,
+                "maxRoundTripMs": 0.579,
+                "meanRoundTripMs": 0.253,
+                "spawnToFirstResponseMs": 0.337,
+                "roundTripsMs": [
+                  0.337,
+                  0.055,
+                  0.04,
+                  0.579
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 2.535,
+                "totalRoundTripMs": 0.888,
+                "maxRoundTripMs": 0.539,
+                "meanRoundTripMs": 0.222,
+                "spawnToFirstResponseMs": 0.233,
+                "roundTripsMs": [
+                  0.233,
+                  0.076,
+                  0.04,
+                  0.539
+                ],
+                "exitCode": 0
+              }
+            ],
+            "perRequest": [
+              {
+                "index": 1,
+                "request": {
+                  "op": "open",
+                  "path": "search.txt"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.23,
+                  "median": 0.34,
+                  "max": 0.41,
+                  "n": 5
+                }
+              },
+              {
+                "index": 2,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "C-s"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.06,
+                  "median": 0.08,
+                  "max": 0.21,
+                  "n": 5
+                }
+              },
+              {
+                "index": 3,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "type",
+                    "three"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.04,
+                  "median": 0.04,
+                  "max": 0.07,
+                  "n": 5
+                }
+              },
+              {
+                "index": 4,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.53,
+                  "median": 0.58,
+                  "max": 0.69,
+                  "n": 5
+                }
+              }
+            ],
+            "note": "roundTripMs is write request -> complete response line; spawnToFirstResponseMs includes process startup"
+          },
+          "candidate": {
+            "backendName": "ts",
+            "status": "ok",
+            "method": "direct spawn of BACKEND --protocol stdio; one JSONL request/response round trip measured per request",
+            "config": {
+              "runs": 5,
+              "warmup": 1,
+              "bin": "logic-ts/trich-service-ts"
+            },
+            "summary": {
+              "wallMs": {
+                "min": 31.24,
+                "median": 68.87,
+                "max": 72.95,
+                "n": 5
+              },
+              "totalRoundTripMs": {
+                "min": 28.62,
+                "median": 64.14,
+                "max": 67.78,
+                "n": 5
+              },
+              "meanRoundTripMs": {
+                "min": 7.15,
+                "median": 16.03,
+                "max": 16.94,
+                "n": 5
+              },
+              "maxRoundTripMs": {
+                "min": 14.89,
+                "median": 32.75,
+                "max": 35.52,
+                "n": 5
+              },
+              "spawnToFirstResponseMs": {
+                "min": 13.19,
+                "median": 30.25,
+                "max": 31.15,
+                "n": 5
+              },
+              "requestRoundTripMs": {
+                "min": 0.26,
+                "median": 6.9,
+                "max": 35.52,
+                "n": 20
+              },
+              "startupOverheadMs": {
+                "min": 2.62,
+                "median": 4.74,
+                "max": 6.2,
+                "n": 5
+              }
+            },
+            "warmupRuns": 1,
+            "runs": [
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 31.238,
+                "totalRoundTripMs": 28.616,
+                "maxRoundTripMs": 14.891,
+                "meanRoundTripMs": 7.154,
+                "spawnToFirstResponseMs": 13.192,
+                "roundTripsMs": [
+                  13.192,
+                  0.275,
+                  0.258,
+                  14.891
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 40.716,
+                "totalRoundTripMs": 37.847,
+                "maxRoundTripMs": 22.071,
+                "meanRoundTripMs": 9.462,
+                "spawnToFirstResponseMs": 15.032,
+                "roundTripsMs": [
+                  15.032,
+                  0.377,
+                  0.367,
+                  22.071
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 68.871,
+                "totalRoundTripMs": 64.136,
+                "maxRoundTripMs": 32.746,
+                "meanRoundTripMs": 16.034,
+                "spawnToFirstResponseMs": 30.261,
+                "roundTripsMs": [
+                  30.261,
+                  0.595,
+                  0.534,
+                  32.746
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 72.948,
+                "totalRoundTripMs": 67.775,
+                "maxRoundTripMs": 35.517,
+                "meanRoundTripMs": 16.944,
+                "spawnToFirstResponseMs": 31.152,
+                "roundTripsMs": [
+                  31.152,
+                  0.602,
+                  0.504,
+                  35.517
+                ],
+                "exitCode": 0
+              },
+              {
+                "warmup": 0,
+                "ok": 1,
+                "error": null,
+                "wallMs": 71.399,
+                "totalRoundTripMs": 65.201,
+                "maxRoundTripMs": 33.737,
+                "meanRoundTripMs": 16.3,
+                "spawnToFirstResponseMs": 30.251,
+                "roundTripsMs": [
+                  30.251,
+                  0.616,
+                  0.597,
+                  33.737
+                ],
+                "exitCode": 0
+              }
+            ],
+            "perRequest": [
+              {
+                "index": 1,
+                "request": {
+                  "op": "open",
+                  "path": "search.txt"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 13.19,
+                  "median": 30.25,
+                  "max": 31.15,
+                  "n": 5
+                }
+              },
+              {
+                "index": 2,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "key",
+                    "C-s"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.28,
+                  "median": 0.6,
+                  "max": 0.62,
+                  "n": 5
+                }
+              },
+              {
+                "index": 3,
+                "request": {
+                  "op": "apply",
+                  "event": [
+                    "type",
+                    "three"
+                  ]
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 0.26,
+                  "median": 0.5,
+                  "max": 0.6,
+                  "n": 5
+                }
+              },
+              {
+                "index": 4,
+                "request": {
+                  "op": "state"
+                },
+                "errorProbe": 0,
+                "roundTripMs": {
+                  "min": 14.89,
+                  "median": 32.75,
+                  "max": 35.52,
+                  "n": 5
+                }
+              }
+            ],
+            "note": "roundTripMs is write request -> complete response line; spawnToFirstResponseMs includes process startup"
+          }
+        }
+      }
+    }
+  },
+  "correctness": {
+    "status": "pass",
+    "scenarios": {
+      "open-edit-save": {
+        "name": "open-edit-save",
+        "path": "scenarios/open-edit-save.scn",
+        "status": "pass",
+        "baseline": {
+          "path": "scenarios/open-edit-save.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 2.9,
+          "stdout": "PASS open-edit-save events=4 expectations=2",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 394,
+            "sha256": "6cada2f04780dcdffb869f81bdb9c92ded3a6b78598d990b9895e27950d3a28f"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 4703,
+            "sha256": "765da9ef2e8224fca76c598f67f15ea8f8ba0b4cd559d8ce681d614ee1a1c1ee"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 985,
+            "sha256": "76c8aeaff6f46e8f0f1d262eaa86c7ce4624852d45a50d9fa742175067e7104c"
+          },
+          "workspace": [
+            {
+              "path": "a.txt",
+              "bytes": 11,
+              "sha256": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+            }
+          ]
+        },
+        "candidate": {
+          "path": "scenarios/open-edit-save.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 31.32,
+          "stdout": "PASS open-edit-save events=4 expectations=2",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 394,
+            "sha256": "6cada2f04780dcdffb869f81bdb9c92ded3a6b78598d990b9895e27950d3a28f"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 4703,
+            "sha256": "765da9ef2e8224fca76c598f67f15ea8f8ba0b4cd559d8ce681d614ee1a1c1ee"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 985,
+            "sha256": "76c8aeaff6f46e8f0f1d262eaa86c7ce4624852d45a50d9fa742175067e7104c"
+          },
+          "workspace": [
+            {
+              "path": "a.txt",
+              "bytes": 11,
+              "sha256": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+            }
+          ]
+        },
+        "checks": {
+          "baselinePass": true,
+          "candidatePass": true,
+          "candidateExitZero": true,
+          "candidatePassOutput": true,
+          "baselineContract": true,
+          "candidateContract": true,
+          "stateIdentical": true,
+          "frameIdentical": true,
+          "traceIdentical": true,
+          "workspaceIdentical": true
+        },
+        "mismatches": []
+      },
+      "search-forward": {
+        "name": "search-forward",
+        "path": "host-wayland/search-forward.scn",
+        "status": "pass",
+        "baseline": {
+          "path": "host-wayland/search-forward.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 2.9,
+          "stdout": "PASS search-forward events=3 expectations=1",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 415,
+            "sha256": "17a6f0c8747e635fbf5360e41d1964c502d3a461e3a4a6bb49fc7f48f5fa46bf"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 4713,
+            "sha256": "81c61966a9a84ba646d2111548e5c331f991dedd8b2a77d507b137228c565780"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 787,
+            "sha256": "d1acf3df74af0ea7acaa6ea8b3a6b42427c010c22b6a9df892140ff322a4a6cf"
+          },
+          "workspace": [
+            {
+              "path": "search.txt",
+              "bytes": 19,
+              "sha256": "c45d3a272228cc542168164ba961fa622e95260bfd107eb1276940cb5209433e"
+            }
+          ]
+        },
+        "candidate": {
+          "path": "host-wayland/search-forward.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 31.02,
+          "stdout": "PASS search-forward events=3 expectations=1",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 415,
+            "sha256": "17a6f0c8747e635fbf5360e41d1964c502d3a461e3a4a6bb49fc7f48f5fa46bf"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 4713,
+            "sha256": "81c61966a9a84ba646d2111548e5c331f991dedd8b2a77d507b137228c565780"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 787,
+            "sha256": "d1acf3df74af0ea7acaa6ea8b3a6b42427c010c22b6a9df892140ff322a4a6cf"
+          },
+          "workspace": [
+            {
+              "path": "search.txt",
+              "bytes": 19,
+              "sha256": "c45d3a272228cc542168164ba961fa622e95260bfd107eb1276940cb5209433e"
+            }
+          ]
+        },
+        "checks": {
+          "baselinePass": true,
+          "candidatePass": true,
+          "candidateExitZero": true,
+          "candidatePassOutput": true,
+          "baselineContract": true,
+          "candidateContract": true,
+          "stateIdentical": true,
+          "frameIdentical": true,
+          "traceIdentical": true,
+          "workspaceIdentical": true
+        },
+        "mismatches": []
+      },
+      "events-all": {
+        "name": "events-all",
+        "path": "scenarios/examples/events-all.scn",
+        "status": "pass",
+        "baseline": {
+          "path": "scenarios/examples/events-all.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 3.5,
+          "stdout": "PASS events-all events=9 expectations=2",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 398,
+            "sha256": "06312cf5f880a8b697e529205002769b4ccda3bc780e0d7ff263122ed90349c5"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 3201,
+            "sha256": "07496287462ec1796dbd69544a73b52665a89b8f4e66e9193c6720fc39e3b7a8"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 1968,
+            "sha256": "b7de4f82b42f0087a4c15a442b2c3b21b6019849039cd9bca78697db11a18ff1"
+          },
+          "workspace": [
+            {
+              "path": "note.txt",
+              "bytes": 10,
+              "sha256": "1a76e5b064e6bb4288e6bcd85301ffec13ed41608011fbba212cfb91963128eb"
+            }
+          ]
+        },
+        "candidate": {
+          "path": "scenarios/examples/events-all.scn",
+          "status": "pass",
+          "exitCode": 0,
+          "signal": null,
+          "error": null,
+          "timedOut": 0,
+          "wallMs": 31.3,
+          "stdout": "PASS events-all events=9 expectations=2",
+          "stderr": "",
+          "passOutput": true,
+          "filesExist": true,
+          "contractCheck": {
+            "status": "pass",
+            "exitCode": 0,
+            "checked": [
+              "state",
+              "frame",
+              "trace"
+            ],
+            "stdout": "",
+            "stderr": ""
+          },
+          "state": {
+            "exists": true,
+            "bytes": 398,
+            "sha256": "06312cf5f880a8b697e529205002769b4ccda3bc780e0d7ff263122ed90349c5"
+          },
+          "frame": {
+            "exists": true,
+            "bytes": 3201,
+            "sha256": "07496287462ec1796dbd69544a73b52665a89b8f4e66e9193c6720fc39e3b7a8"
+          },
+          "trace": {
+            "exists": true,
+            "bytes": 1968,
+            "sha256": "b7de4f82b42f0087a4c15a442b2c3b21b6019849039cd9bca78697db11a18ff1"
+          },
+          "workspace": [
+            {
+              "path": "note.txt",
+              "bytes": 10,
+              "sha256": "1a76e5b064e6bb4288e6bcd85301ffec13ed41608011fbba212cfb91963128eb"
+            }
+          ]
+        },
+        "checks": {
+          "baselinePass": true,
+          "candidatePass": true,
+          "candidateExitZero": true,
+          "candidatePassOutput": true,
+          "baselineContract": true,
+          "candidateContract": true,
+          "stateIdentical": true,
+          "frameIdentical": true,
+          "traceIdentical": true,
+          "workspaceIdentical": true
+        },
+        "mismatches": []
+      }
+    },
+    "protocol": {
+      "status": "pass",
+      "sessions": {
+        "open-edit-save": {
+          "name": "open-edit-save",
+          "scenario": "scenarios/open-edit-save.scn",
+          "status": "pass",
+          "baselineDirect": {
+            "scenario": "scenarios/open-edit-save.scn",
+            "state": {
+              "exists": true,
+              "bytes": 394,
+              "sha256": "6cada2f04780dcdffb869f81bdb9c92ded3a6b78598d990b9895e27950d3a28f"
+            },
+            "frame": {
+              "exists": true,
+              "bytes": 4703,
+              "sha256": "765da9ef2e8224fca76c598f67f15ea8f8ba0b4cd559d8ce681d614ee1a1c1ee"
+            },
+            "point": 11,
+            "workspace": [
+              {
+                "path": "a.txt",
+                "bytes": 11,
+                "sha256": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+              }
+            ],
+            "contractCheck": {
+              "status": "pass",
+              "exitCode": 0,
+              "checked": [
+                "state",
+                "frame",
+                "trace"
+              ],
+              "stdout": "",
+              "stderr": ""
+            }
+          },
+          "candidate": {
+            "processOk": true,
+            "error": null,
+            "exitCode": 0,
+            "wallMs": 72.585,
+            "totalRoundTripMs": 65.057,
+            "state": {
+              "bytes": 394,
+              "sha256": "6cada2f04780dcdffb869f81bdb9c92ded3a6b78598d990b9895e27950d3a28f"
+            },
+            "frame": {
+              "bytes": 4703,
+              "sha256": "765da9ef2e8224fca76c598f67f15ea8f8ba0b4cd559d8ce681d614ee1a1c1ee"
+            },
+            "point": 11,
+            "workspace": [
+              {
+                "path": "a.txt",
+                "bytes": 11,
+                "sha256": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+              }
+            ],
+            "contractCheck": {
+              "status": "pass",
+              "exitCode": 0,
+              "checked": [
+                "state",
+                "frame"
+              ],
+              "stdout": "",
+              "stderr": ""
+            },
+            "stdoutBytes": 10802,
+            "stderr": ""
+          },
+          "checks": {
+            "processOk": true,
+            "responsesParsed": true,
+            "allResponsesValid": true,
+            "baselineDirectPass": true,
+            "baselineDirectContract": true,
+            "statePresent": true,
+            "stayedAlive": true,
+            "stateConsistent": true,
+            "stateIdentical": true,
+            "frameIdentical": true,
+            "workspaceIdentical": true,
+            "pointEqual": true,
+            "contractCheck": true
+          },
+          "transcript": [
+            {
+              "index": 1,
+              "request": {
+                "op": "open",
+                "path": "a.txt"
+              },
+              "roundTripMs": 18.792,
+              "ok": true
+            },
+            {
+              "index": 2,
+              "request": {
+                "op": "apply",
+                "event": [
+                  "key",
+                  "A->"
+                ]
+              },
+              "roundTripMs": 0.62,
+              "ok": true
+            },
+            {
+              "index": 3,
+              "request": {
+                "op": "apply",
+                "event": [
+                  "type",
+                  "beta\n"
+                ]
+              },
+              "roundTripMs": 0.454,
+              "ok": true
+            },
+            {
+              "index": 4,
+              "request": {
+                "op": "apply",
+                "event": [
+                  "key",
+                  "C-x C-s"
+                ]
+              },
+              "roundTripMs": 0.719,
+              "ok": true
+            },
+            {
+              "index": 5,
+              "request": {
+                "op": "save"
+              },
+              "roundTripMs": 6.773,
+              "ok": true
+            },
+            {
+              "index": 6,
+              "request": {
+                "op": "state"
+              },
+              "roundTripMs": 24.87,
+              "ok": true,
+              "stateBytes": 394,
+              "frameBytes": 4703
+            },
+            {
+              "index": 7,
+              "request": {
+                "op": "invalid-op"
+              },
+              "roundTripMs": 0.275,
+              "ok": false,
+              "error": "unknown op: invalid-op",
+              "errorProbe": 1
+            },
+            {
+              "index": 8,
+              "request": {
+                "op": "state"
+              },
+              "roundTripMs": 12.554,
+              "ok": true,
+              "stateBytes": 394,
+              "frameBytes": 4703
+            }
+          ],
+          "mismatches": []
+        },
+        "search-forward": {
+          "name": "search-forward",
+          "scenario": "host-wayland/search-forward.scn",
+          "status": "pass",
+          "baselineDirect": {
+            "scenario": "host-wayland/search-forward.scn",
+            "state": {
+              "exists": true,
+              "bytes": 415,
+              "sha256": "17a6f0c8747e635fbf5360e41d1964c502d3a461e3a4a6bb49fc7f48f5fa46bf"
+            },
+            "frame": {
+              "exists": true,
+              "bytes": 4713,
+              "sha256": "81c61966a9a84ba646d2111548e5c331f991dedd8b2a77d507b137228c565780"
+            },
+            "point": 13,
+            "workspace": [
+              {
+                "path": "search.txt",
+                "bytes": 19,
+                "sha256": "c45d3a272228cc542168164ba961fa622e95260bfd107eb1276940cb5209433e"
+              }
+            ],
+            "contractCheck": {
+              "status": "pass",
+              "exitCode": 0,
+              "checked": [
+                "state",
+                "frame",
+                "trace"
+              ],
+              "stdout": "",
+              "stderr": ""
+            }
+          },
+          "candidate": {
+            "processOk": true,
+            "error": null,
+            "exitCode": 0,
+            "wallMs": 26.926,
+            "totalRoundTripMs": 24.407,
+            "state": {
+              "bytes": 415,
+              "sha256": "17a6f0c8747e635fbf5360e41d1964c502d3a461e3a4a6bb49fc7f48f5fa46bf"
+            },
+            "frame": {
+              "bytes": 4713,
+              "sha256": "81c61966a9a84ba646d2111548e5c331f991dedd8b2a77d507b137228c565780"
+            },
+            "point": 13,
+            "workspace": [
+              {
+                "path": "search.txt",
+                "bytes": 19,
+                "sha256": "c45d3a272228cc542168164ba961fa622e95260bfd107eb1276940cb5209433e"
+              }
+            ],
+            "contractCheck": {
+              "status": "pass",
+              "exitCode": 0,
+              "checked": [
+                "state",
+                "frame"
+              ],
+              "stdout": "",
+              "stderr": ""
+            },
+            "stdoutBytes": 5417,
+            "stderr": ""
+          },
+          "checks": {
+            "processOk": true,
+            "responsesParsed": true,
+            "allResponsesValid": true,
+            "baselineDirectPass": true,
+            "baselineDirectContract": true,
+            "statePresent": true,
+            "stayedAlive": true,
+            "stateConsistent": true,
+            "stateIdentical": true,
+            "frameIdentical": true,
+            "workspaceIdentical": true,
+            "pointEqual": true,
+            "contractCheck": true
+          },
+          "transcript": [
+            {
+              "index": 1,
+              "request": {
+                "op": "open",
+                "path": "search.txt"
+              },
+              "roundTripMs": 11.197,
+              "ok": true
+            },
+            {
+              "index": 2,
+              "request": {
+                "op": "apply",
+                "event": [
+                  "key",
+                  "C-s"
+                ]
+              },
+              "roundTripMs": 0.292,
+              "ok": true
+            },
+            {
+              "index": 3,
+              "request": {
+                "op": "apply",
+                "event": [
+                  "type",
+                  "three"
+                ]
+              },
+              "roundTripMs": 0.281,
+              "ok": true
+            },
+            {
+              "index": 4,
+              "request": {
+                "op": "state"
+              },
+              "roundTripMs": 12.637,
+              "ok": true,
+              "stateBytes": 415,
+              "frameBytes": 4713
+            }
+          ],
+          "mismatches": []
+        }
+      }
+    }
+  },
+  "failedChecks": [],
+  "summary": {
+    "status": "pass",
+    "correctness": "pass",
+    "build": "skipped",
+    "scenarioMetrics": "ok",
+    "protocolMetrics": "ok",
+    "failedCheckCount": 0
+  }
+}

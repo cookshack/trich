@@ -1,0 +1,23 @@
+{
+  "auth_path": "/home/person/ATTRIB_PATH_SENTINEL/auth.json",
+  "buffer": "buf-1",
+  "buffer_id": "buf-1",
+  "container": "trich-opencode-monitor-ctx-monitor-buf-1-aaaa1111",
+  "container_id": "cid2003aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "context": "ctx-monitor",
+  "context_id": "ctx-monitor",
+  "data_dir": "/home/person/ATTRIB_PATH_SENTINEL/data",
+  "entrypoint": "",
+  "home": "/home/person/ATTRIB_PATH_SENTINEL",
+  "image": "opencode-bred",
+  "pid": 2003,
+  "port": 4096,
+  "runtime": "docker",
+  "runtime_kind": "docker",
+  "schema": "trich-opencode-buffer/v1",
+  "url": "http://127.0.0.1:4096",
+  "work": "/home/person/ATTRIB_PATH_SENTINEL/work",
+  "workspace": "ws-1",
+  "workspace_id": "ws-1",
+  "worktree": "/home/person/ATTRIB_PATH_SENTINEL/worktrees/buf-1"
+}

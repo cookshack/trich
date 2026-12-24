@@ -1,0 +1,29 @@
+# Runtime state and evidence output
+/out/
+
+# Build artifacts
+/.build/
+*.o
+*.a
+*.tmp
+.DS_Store
+
+# Editor/agent scratch
+.opencode/
+.oc-stamp
+.pre-commit.log
+.pre-push.log
+.pre-push.head
+.pre-push.stamp
+.pre-push-e2e.stamp
+restart-flag
+TAGS
+TAGS.js
+TAGS.json
+TAGS.mjs
+\#*\#
+*~
+*.bak
+*.BAK
+node_modules/
+coverage/

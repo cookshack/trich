@@ -1,0 +1,9164 @@
+/* Command registry/table/dispatch, describe-key, host actions, profile JSON and command matching.
+ * Split mechanically from wayland-host.c; behavior preserved. */
+#include "host_internal.h"
+
+/* File-local forward declarations. */
+static const HostCommand *host_command_table(int *n_out);
+static int host_code_entry_subagent_lane(const ServiceViewEntry *e);
+static const HostCommand *host_command_find_any(Host *h, const char *name);
+static int host_profile_command_find(const Host *h, const char *canon);
+static int host_command_surface(Host *h);
+static int host_command_find(const char *name);
+static int host_service_pane_next_action(Host *h);
+static PJson *pj_parse_value(PjParser *ps);
+
+
+
+/* ---------- M7-T14 command matching/order (Electron js/exec.mjs) ---------- */
+
+/* Lowercase/trim/collapse-space canonical form used for command lookup/select. */
+void host_command_canon(const char *in, char *out, size_t cap) {
+  size_t n = 0;
+  int pending_space = 0;
+  const unsigned char *p = (const unsigned char *)(in ? in : "");
+
+  while (*p == ' ' || *p == '\t')
+    p++;
+  for (; *p; p++) {
+    if (*p == ' ' || *p == '\t') {
+      pending_space = 1;
+      continue;
+    }
+    if (pending_space && n > 0 && n + 1 < cap)
+      out[n++] = ' ';
+    pending_space = 0;
+    if (n + 1 < cap)
+      out[n++] = (char)tolower(*p);
+  }
+  out[n] = '\0';
+}
+
+
+/* Split a lowercase name/needle into words (space-separated, empties dropped). */
+static int host_command_words(const char *s, char words[][64], int max_words) {
+  int n = 0;
+  const char *p = s ? s : "";
+
+  while (*p && n < max_words) {
+    size_t k = 0;
+
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (!*p)
+      break;
+    while (*p && *p != ' ' && *p != '\t') {
+      if (k + 1 < 64)
+        words[n][k++] = (char)tolower((unsigned char)*p);
+      p++;
+    }
+    words[n][k] = '\0';
+    if (k > 0)
+      n++;
+  }
+  return n;
+}
+
+
+/* In-order word-prefix match: each needle word consumes the next command word
+ * that starts with it. Returns 1 on match (hits optional). */
+static int host_command_align(const char *name, const char *needle, int *hits,
+                              int max_hits) {
+  char cw[16][64];
+  char nw[16][64];
+  int nc;
+  int nn;
+  int at = 0;
+  int i;
+
+  nc = host_command_words(name, cw, 16);
+  nn = host_command_words(needle, nw, 16);
+  if (nn == 0)
+    return 1;
+  for (i = 0; i < nn; i++) {
+    int found = -1;
+
+    while (at < nc) {
+      if (strncmp(cw[at], nw[i], strlen(nw[i])) == 0) {
+        found = at;
+        at++;
+        break;
+      }
+      at++;
+    }
+    if (found < 0)
+      return 0;
+    if (hits && i < max_hits)
+      hits[i] = found;
+  }
+  return 1;
+}
+
+
+/* Lay the typed needle words over the command words they matched, mirroring
+ * Electron Bred's js/exec.mjs overlay(): each matched needle word is
+ * capitalized over its command word, unmatched words become blanks of the
+ * same width. Returns an empty string when there is nothing to draw. */
+void host_command_overlay_text(const char *name, const char *needle,
+                                      char *out, size_t cap) {
+  const char *wstart[16];
+  int wlen[16];
+  char nw[16][64];
+  int hits[16];
+  int nc = 0;
+  int nn;
+  int i;
+  const char *p;
+  size_t used = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!name || !needle)
+    return;
+  nn = host_command_words(needle, nw, 16);
+  if (nn == 0)
+    return;
+  memset(hits, 0, sizeof(hits));
+  if (!host_command_align(name, needle, hits, 16))
+    return;
+  p = name;
+  while (*p && nc < 16) {
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (!*p)
+      break;
+    wstart[nc] = p;
+    while (*p && *p != ' ' && *p != '\t')
+      p++;
+    wlen[nc] = (int)(p - wstart[nc]);
+    nc++;
+  }
+  for (i = 0; i < nc && used + 1 < cap; i++) {
+    int at = -1;
+    int j;
+
+    for (j = 0; j < nn; j++) {
+      if (hits[j] == i) {
+        at = j;
+        break;
+      }
+    }
+    if (at < 0) {
+      for (j = 0; j < wlen[i] + 1 && used + 1 < cap; j++)
+        out[used++] = ' ';
+    }
+    else {
+      char want[64];
+      int wl = (int)strlen(nw[at]);
+      int pad;
+
+      if (wl > (int)sizeof(want) - 1)
+        wl = (int)sizeof(want) - 1;
+      want[0] = wl > 0 ? (char)toupper((unsigned char)nw[at][0]) : '\0';
+      if (wl > 1)
+        memcpy(want + 1, nw[at] + 1, (size_t)(wl - 1));
+      want[wl] = '\0';
+      for (j = 0; j < wl && used + 1 < cap; j++)
+        out[used++] = want[j];
+      pad = wlen[i] - wl + 1;
+      if (pad < 1)
+        pad = 1;
+      for (j = 0; j < pad && used + 1 < cap; j++)
+        out[used++] = ' ';
+    }
+  }
+  while (used > 0 && out[used - 1] == ' ')
+    used--;
+  out[used] = '\0';
+  (void)wstart;
+}
+
+
+/* Rank 0 when every needle word prefixes the command word at the same leading
+ * position; rank 1 when the in-order match is found further into the name. */
+static int host_command_rank(const char *name, const char *needle) {
+  char cw[16][64];
+  char nw[16][64];
+  int nc;
+  int nn;
+  int i;
+
+  nc = host_command_words(name, cw, 16);
+  nn = host_command_words(needle, nw, 16);
+  if (nn == 0)
+    return 0;
+  for (i = 0; i < nn; i++) {
+    if (i >= nc || strncmp(cw[i], nw[i], strlen(nw[i])) != 0)
+      return 1;
+  }
+  return 0;
+}
+
+
+static int host_command_surface(Host *h) {
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc)
+    return HOST_SURF_CORE;
+  e = host_focused_entry(h);
+  if (!e)
+    return 0;
+  if (host_entry_is_dir(e))
+    return HOST_SURF_DIR;
+  if (host_entry_is_code(e))
+    return HOST_SURF_CODE;
+  if (host_entry_is_editable(e))
+    return HOST_SURF_EDITABLE;
+  if (host_entry_is_output(e))
+    return HOST_SURF_OUTPUT;
+  if (host_entry_is_processes(e))
+    return HOST_SURF_PROCESSES;
+  if (host_entry_is_markdown(e))
+    return HOST_SURF_MARKDOWN;
+  return 0;
+}
+
+
+const char *host_command_surface_name(Host *h) {
+  int surface = host_command_surface(h);
+
+  if (surface == HOST_SURF_EDITABLE)
+    return "editable";
+  if (surface == HOST_SURF_DIR)
+    return "dir";
+  if (surface == HOST_SURF_CODE)
+    return "code";
+  if (surface == HOST_SURF_CORE)
+    return "core";
+  if (surface == HOST_SURF_OUTPUT)
+    return "output";
+  if (surface == HOST_SURF_PROCESSES)
+    return "processes";
+  if (surface == HOST_SURF_MARKDOWN)
+    return "markdown";
+  return "global";
+}
+
+
+const char *host_command_mode_name(Host *h) {
+  return host_command_surface_name(h);
+}
+
+
+static int host_command_surface_match(const HostCommand *cmd, int surface) {
+  if (!cmd)
+    return 0;
+  if (surface == 0)
+    return (cmd->surfaces & HOST_SURF_GLOBAL) != 0;
+  return (cmd->surfaces & surface) != 0;
+}
+
+
+void host_command_modes_text(const HostCommand *cmd, char *out,
+                                    size_t cap) {
+  size_t used = 0;
+  int bits[7];
+  const char *names[7] = { "editable", "dir", "code", "core", "output",
+                           "processes", "markdown" };
+  int i;
+
+  out[0] = '\0';
+  if (!cmd || cap < 2)
+    return;
+  /* Preserve historical mode metadata for existing commands while their
+   * surface bit still accepts rendered markdown (todo 076). */
+  if (strcmp(cmd->name, "close buffer") == 0) {
+    snprintf(out, cap, "editable,dir");
+    return;
+  }
+  if (strcmp(cmd->name, "revert buffer") == 0) {
+    snprintf(out, cap, "editable");
+    return;
+  }
+  bits[0] = HOST_SURF_EDITABLE;
+  bits[1] = HOST_SURF_DIR;
+  bits[2] = HOST_SURF_CODE;
+  bits[3] = HOST_SURF_CORE;
+  bits[4] = HOST_SURF_OUTPUT;
+  bits[5] = HOST_SURF_PROCESSES;
+  bits[6] = HOST_SURF_MARKDOWN;
+  if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
+                        bits[5] | bits[6])) ==
+      (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
+       bits[6])) {
+    snprintf(out, cap, "global");
+    return;
+  }
+  for (i = 0; i < 7; i++) {
+    int k;
+
+    if ((cmd->surfaces & bits[i]) == 0)
+      continue;
+    k = snprintf(out + used, cap - used, "%s%s", used ? "," : "", names[i]);
+    if (k < 0 || (size_t)k >= cap - used)
+      break;
+    used += (size_t)k;
+  }
+}
+
+
+/* Filtered/ordered command list: filter by focused surface/mode (unless
+ * all_commands is set, used by describe-command over the whole registry),
+ * match words in order, rank leading matches before later ones, alphabetical
+ * inside a rank, recent history promoted only within its own rank group
+ * (newest wins). */
+static int host_command_filter_impl(Host *h, const char *needle,
+                                    const HostCommand **out, int max,
+                                    int all_commands) {
+  int total = host_command_total(h);
+  const HostCommand *all[512];
+  char canon[256];
+  int idx[512];
+  int n = 0;
+  int i;
+  int j;
+  int surface = host_command_surface(h);
+
+  if (total > 512)
+    total = 512;
+  for (i = 0; i < total; i++)
+    all[i] = host_command_at(h, i);
+  host_command_canon(needle, canon, sizeof(canon));
+  for (i = 0; i < total && n < 512; i++) {
+    if (!all[i])
+      continue;
+    if (!all_commands && !host_command_surface_match(all[i], surface))
+      continue;
+    if (canon[0] && !host_command_align(all[i]->name, canon, NULL, 0))
+      continue;
+    idx[n++] = i;
+  }
+  /* Stable insertion sort by (rank, name). */
+  for (i = 1; i < n; i++) {
+    int key = idx[i];
+    int kr = host_command_rank(all[key]->name, canon);
+
+    j = i - 1;
+    while (j >= 0) {
+      int jr = host_command_rank(all[idx[j]]->name, canon);
+      int cmp = jr != kr ? jr - kr
+                         : strcmp(all[idx[j]]->name, all[key]->name);
+
+      if (cmp <= 0)
+        break;
+      idx[j + 1] = idx[j];
+      j--;
+    }
+    idx[j + 1] = key;
+  }
+  /* Promote recent commands within their rank group, oldest to newest, so the
+   * most recent ends up first inside that group. */
+  if (h) {
+    int hi;
+
+    for (hi = h->host_execute_history_count - 1; hi >= 0; hi--) {
+      int at = -1;
+      int r;
+      const char *hname = h->host_execute_history[hi];
+
+      if (!hname[0])
+        continue;
+      for (i = 0; i < n; i++) {
+        if (strcmp(all[idx[i]]->name, hname) == 0) {
+          at = i;
+          break;
+        }
+      }
+      if (at < 0)
+        continue;
+      r = host_command_rank(all[idx[at]]->name, canon);
+      {
+        int dest = at;
+
+        while (dest > 0 &&
+               host_command_rank(all[idx[dest - 1]]->name, canon) == r)
+          dest--;
+        if (dest != at) {
+          int moved = idx[at];
+
+          for (i = at; i > dest; i--)
+            idx[i] = idx[i - 1];
+          idx[dest] = moved;
+        }
+      }
+    }
+  }
+  for (i = 0; i < n && i < max; i++)
+    out[i] = all[idx[i]];
+  return n;
+}
+
+
+int host_command_filter(Host *h, const char *needle,
+                               const HostCommand **out, int max) {
+  return host_command_filter_impl(h, needle, out, max, 0);
+}
+
+
+int host_describe_command_filter(Host *h, const char *needle,
+                                        const HostCommand **out, int max) {
+  return host_command_filter_impl(h, needle, out, max, 1);
+}
+
+
+static int host_prompt_is_execute_picker(const Host *h) {
+  if (!h || !h->host_prompt_active)
+    return 0;
+  return strcmp(h->host_prompt_kind, "execute") == 0 ||
+         strcmp(h->host_prompt_kind, "describe-command") == 0;
+}
+
+
+static int host_picker_filter(Host *h, const char *needle,
+                              const HostCommand **out, int max) {
+  if (h && h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-command") == 0)
+    return host_describe_command_filter(h, needle, out, max);
+  return host_command_filter(h, needle, out, max);
+}
+
+
+int host_execute_selection_clamp(Host *h, int count) {
+  if (count <= 0) {
+    h->host_execute_selection = 0;
+    return -1;
+  }
+  if (h->host_execute_selection < 0)
+    h->host_execute_selection = 0;
+  if (h->host_execute_selection >= count)
+    h->host_execute_selection = count - 1;
+  return h->host_execute_selection;
+}
+
+
+void host_execute_selection_reset(Host *h) {
+  h->host_execute_selection = 0;
+}
+
+
+void host_execute_move(Host *h, int delta) {
+  const HostCommand *list[256];
+  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  int sel;
+  int next;
+
+  if (n <= 0)
+    return;
+  sel = host_execute_selection_clamp(h, n);
+  next = sel + delta;
+  if (next < 0)
+    next = 0;
+  if (next >= n)
+    next = n - 1;
+  h->host_execute_selection = next;
+  host_execute_overlay_log(h, "select");
+  h->redraw_needed = 1;
+}
+
+
+int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (!h || !g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0)
+      p = service_active_pane(v);
+  }
+  if (p && p->cols > 0 && p->rows > 0 && h->cell_w > 0.0 &&
+      h->line_h > 0) {
+    int px0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    int px1 = h->margin_px +
+              (int)llround((double)(p->x + p->cols) * h->cell_w);
+    int py0 = h->content_top + p->y * h->line_h;
+    int py1 = h->content_top + (p->y + p->rows) * h->line_h;
+    int has_tabs = 0;
+    int content_rows = p->viewport_rows > 0
+                           ? p->viewport_rows : p->rows;
+    int content_y0;
+    int content_bottom;
+
+    if (px0 < 0)
+      px0 = 0;
+    if (px1 > win_w)
+      px1 = win_w;
+    if (py0 < h->content_top)
+      py0 = h->content_top;
+    if (py1 > h->status_top)
+      py1 = h->status_top;
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = py0 + (has_tabs ? h->line_h : 0);
+    content_bottom = content_y0 + content_rows * h->line_h;
+    if (content_bottom > py1)
+      content_bottom = py1;
+    g->x0 = px0 + s;
+    g->x1 = px1;
+    g->y0 = content_y0;
+    if (v && v->n_panes > 1 && !has_tabs)
+      g->y0 += s;
+    g->y1 = content_bottom;
+    snprintf(g->pane, sizeof(g->pane), "%s", p->id ? p->id : "");
+    if (g->x1 <= g->x0 || g->y1 <= g->y0)
+      return 0;
+    return 1;
+  }
+  g->x0 = h->margin_px;
+  g->x1 = win_w - h->margin_px;
+  g->y0 = h->content_top;
+  g->y1 = h->status_top;
+  if (g->x0 < 0)
+    g->x0 = 0;
+  if (g->x1 > win_w)
+    g->x1 = win_w;
+  if (g->y1 > h->status_top)
+    g->y1 = h->status_top;
+  if (g->x1 <= g->x0 || g->y1 <= g->y0)
+    return 0;
+  return 1;
+}
+
+
+int host_prompt_inline_goto_line(const Host *h) {
+  return h && h->host_prompt_active &&
+         strcmp(h->host_prompt_kind, "goto-line") == 0;
+}
+
+
+int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g) {
+  HostExecuteGeom eg;
+  int line_h;
+
+  if (!host_prompt_inline_goto_line(h) || !g)
+    return 0;
+  if (!host_execute_geom(h, win_w, &eg))
+    return 0;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  memset(g, 0, sizeof(*g));
+  g->x0 = eg.x0;
+  g->x1 = eg.x1;
+  g->y0 = eg.y0;
+  g->y1 = eg.y0 + line_h;
+  if (g->y1 > eg.y1)
+    g->y1 = eg.y1;
+  snprintf(g->pane, sizeof(g->pane), "%s", eg.pane);
+  if (g->x1 <= g->x0 || g->y1 <= g->y0)
+    return 0;
+  return 1;
+}
+
+
+int host_execute_scroll_by(Host *h, int delta, const char *source) {
+  const HostCommand *list[256];
+  int n;
+  int before;
+  int next;
+
+  (void)source;
+  if (!h || !host_prompt_is_execute_picker(h) || delta == 0)
+    return 0;
+  n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  if (n <= 0)
+    return 0;
+  before = host_execute_selection_clamp(h, n);
+  next = before + delta;
+  if (next < 0)
+    next = 0;
+  if (next >= n)
+    next = n - 1;
+  if (next == before)
+    return 0;
+  h->host_execute_selection = next;
+  host_execute_overlay_log(h, "select");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+/* Hit-test the pane-local execute overlay. Returns 1 when the point is inside
+ * its clipped content rectangle and sets *out_index to the clicked result row,
+ * or -1 for the header/blank area. Returns 0 outside the rectangle. */
+int host_execute_hit_at(Host *h, double lx, double ly,
+                               int *out_index) {
+  HostExecuteGeom g;
+  const HostCommand *list[256];
+  int s;
+  int bx;
+  int by;
+  int row_h;
+  int n;
+  int sel;
+  int max_rows;
+  int top;
+  int line;
+  int index;
+
+  if (out_index)
+    *out_index = -1;
+  if (!h || !host_prompt_is_execute_picker(h))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  if (!host_execute_geom(h, h->width * s, &g))
+    return 0;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  if (bx < g.x0 || bx >= g.x1 || by < g.y0 || by >= g.y1)
+    return 0;
+  row_h = h->line_h > 0 ? h->line_h : 1;
+  line = (by - g.y0) / row_h;
+  if (line < 1)
+    return 1;
+  n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  sel = host_execute_selection_clamp(h, n);
+  max_rows = (g.y1 - g.y0) / row_h - 1;
+  if (max_rows < 1)
+    max_rows = 1;
+  top = sel >= max_rows ? sel - max_rows + 1 : 0;
+  if (top < 0)
+    top = 0;
+  if (line - 1 >= max_rows)
+    return 1;
+  index = top + line - 1;
+  if (out_index && index >= 0 && index < n)
+    *out_index = index;
+  return 1;
+}
+
+
+int host_entry_is_dir(const ServiceViewEntry *e) {
+  return e && e->surface && strcmp(e->surface, "dir") == 0;
+}
+
+
+int host_entry_is_code(const ServiceViewEntry *e) {
+  return e && e->kind && strcmp(e->kind, "external-stream") == 0;
+}
+
+
+int host_entry_is_editable(const ServiceViewEntry *e) {
+  return e && e->kind && strcmp(e->kind, "editable") == 0;
+}
+
+
+int host_entry_is_output(const ServiceViewEntry *e) {
+  return e && e->kind && strcmp(e->kind, "output") == 0;
+}
+
+
+int host_entry_is_processes(const ServiceViewEntry *e) {
+  return e && ((e->kind && strcmp(e->kind, "processes") == 0) ||
+               (e->surface && strcmp(e->surface, "top") == 0));
+}
+
+
+int host_entry_is_markdown(const ServiceViewEntry *e) {
+  return e && ((e->kind && strcmp(e->kind, "markdown") == 0) ||
+               (e->surface && strcmp(e->surface, "markdown") == 0));
+}
+
+
+const ServiceViewEntry *host_focused_entry(Host *h) {
+  if (!h->svc)
+    return NULL;
+  return service_active_entry(service_client_view(h->svc));
+}
+
+
+/* ---------- M8-T20 describe-key (C-h k / command "describe key") ---------- */
+
+static const char *host_describe_surface(const Host *h) {
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc)
+    return "core";
+  e = host_focused_entry((Host *)h);
+  if (host_entry_is_dir(e))
+    return "dir";
+  if (host_entry_is_code(e))
+    return "code";
+  if (host_entry_is_editable(e))
+    return "editable";
+  if (host_entry_is_output(e))
+    return "output";
+  if (host_entry_is_processes(e))
+    return "processes";
+  if (host_entry_is_markdown(e))
+    return "markdown";
+  return "service";
+}
+
+
+static int host_cmd_name_is_top_surface(const char *name) {
+  if (!name)
+    return 0;
+  if (strcmp(name, "top next") == 0 || strcmp(name, "top previous") == 0 ||
+      strcmp(name, "top filter") == 0 ||
+      strcmp(name, "top clear filter") == 0 ||
+      strcmp(name, "top refresh") == 0 || strcmp(name, "top close") == 0 ||
+      strcmp(name, "top detail") == 0 ||
+      strcmp(name, "top detail close") == 0 ||
+      strcmp(name, "top copy pid") == 0 ||
+      strcmp(name, "top copy detail") == 0 ||
+      strcmp(name, "top focus session") == 0 ||
+      strcmp(name, "top open log") == 0 ||
+      strcmp(name, "top close log") == 0)
+    return 1;
+  if (strncmp(name, "top sort ", 9) == 0 ||
+      strncmp(name, "top detail ", 11) == 0)
+    return 1;
+  return 0;
+}
+
+
+static int host_command_matches_surface(const HostCommand *cmd,
+                                        const Host *h, const char *surface) {
+  if (!cmd)
+    return 0;
+  if (!h->svc)
+    return (cmd->contexts & HOST_CTX_CORE) != 0;
+  if ((cmd->contexts & HOST_CTX_SERVICE) == 0)
+    return 0;
+  if ((cmd->surfaces & HOST_SURF_MARKDOWN) != 0 && cmd->surfaces != HOST_SURF_ALL) {
+    int bit = 0;
+
+    if (strcmp(surface, "editable") == 0)
+      bit = HOST_SURF_EDITABLE;
+    else if (strcmp(surface, "dir") == 0)
+      bit = HOST_SURF_DIR;
+    else if (strcmp(surface, "code") == 0)
+      bit = HOST_SURF_CODE;
+    else if (strcmp(surface, "core") == 0)
+      bit = HOST_SURF_CORE;
+    else if (strcmp(surface, "output") == 0)
+      bit = HOST_SURF_OUTPUT;
+    else if (strcmp(surface, "processes") == 0)
+      bit = HOST_SURF_PROCESSES;
+    else if (strcmp(surface, "markdown") == 0)
+      bit = HOST_SURF_MARKDOWN;
+    else if (strcmp(surface, "global") == 0)
+      bit = HOST_SURF_GLOBAL;
+    return bit != 0 && (cmd->surfaces & bit) != 0;
+  }
+  if (host_cmd_name_is_top_surface(cmd->name))
+    return strcmp(surface, "processes") == 0;
+  if (strncmp(cmd->name, "dir ", 4) == 0 ||
+      strcmp(cmd->name, "show hidden") == 0 ||
+      strcmp(cmd->name, "show backups") == 0 ||
+      strcmp(cmd->name, "chmod") == 0 || strcmp(cmd->name, "link") == 0 ||
+      strcmp(cmd->name, "touch") == 0 ||
+      strcmp(cmd->name, "create file") == 0)
+    return strcmp(surface, "dir") == 0;
+  if ((strncmp(cmd->name, "code ", 5) == 0 &&
+       strcmp(cmd->name, "code prompt") != 0 &&
+       strcmp(cmd->name, "code steer") != 0 &&
+       strcmp(cmd->name, "code interrupt") != 0) ||
+      strncmp(cmd->name, "permission ", 11) == 0 ||
+      strcmp(cmd->name, "answer question") == 0 ||
+      strcmp(cmd->name, "set agent") == 0 ||
+      strcmp(cmd->name, "set agent build") == 0 ||
+      strcmp(cmd->name, "set agent planner") == 0 ||
+      strcmp(cmd->name, "toggle code agent") == 0 ||
+      strcmp(cmd->name, "set code model") == 0)
+    return strcmp(surface, "code") == 0;
+  if (strcmp(cmd->name, "query replace") == 0 ||
+      strcmp(cmd->name, "search forward") == 0 ||
+      strcmp(cmd->name, "search backward") == 0 ||
+      strcmp(cmd->name, "save") == 0 || strcmp(cmd->name, "undo") == 0 ||
+      strcmp(cmd->name, "redo") == 0)
+    return strcmp(surface, "editable") == 0;
+  if (strcmp(cmd->name, "rerun command") == 0 ||
+      strcmp(cmd->name, "shell interrupt") == 0 ||
+      strcmp(cmd->name, "next error") == 0 ||
+      strcmp(cmd->name, "previous error") == 0 ||
+      strncmp(cmd->name, "output ", 7) == 0)
+    return strcmp(surface, "output") == 0;
+  if ((cmd->surfaces & HOST_SURF_EDITABLE) != 0 &&
+      (cmd->surfaces & (HOST_SURF_DIR | HOST_SURF_CODE | HOST_SURF_GLOBAL |
+                        HOST_SURF_CORE | HOST_SURF_OUTPUT |
+                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN)) == 0)
+    return strcmp(surface, "editable") == 0;
+  return 1;
+}
+
+
+static const HostCommand *host_describe_find_command(const Host *h,
+                                                     const char *surface,
+                                                     const char *key) {
+  int total = host_command_total(h);
+  const char *bound;
+  int i;
+
+  if (!key || !key[0])
+    return NULL;
+  bound = host_profile_binding_command(h, key);
+  if (bound) {
+    const HostCommand *bc = host_command_find_any((Host *)h, bound);
+
+    if (bc && host_command_matches_surface(bc, h, surface))
+      return bc;
+  }
+  for (i = 0; i < total; i++) {
+    const HostCommand *cmd = host_command_at((Host *)h, i);
+
+    if (!cmd || !cmd->key || strcmp(cmd->key, key) != 0)
+      continue;
+    if (host_command_matches_surface(cmd, h, surface))
+      return cmd;
+  }
+  /* Electron-Bred edit-key aliases resolve to their primary command (the
+   * registry stores the primary key only, matching js/ed.mjs). */
+  {
+    const char *alias = NULL;
+
+    if (strcmp(key, "A-d") == 0 || strcmp(key, "M-d") == 0 ||
+        strcmp(key, "A-Delete") == 0 || strcmp(key, "M-Delete") == 0)
+      alias = "delete next word";
+    else if (strcmp(key, "A-Backspace") == 0 ||
+             strcmp(key, "M-Backspace") == 0 || strcmp(key, "A-BS") == 0 ||
+             strcmp(key, "M-BS") == 0)
+      alias = "delete previous word";
+    else if (strcmp(key, "M-c") == 0)
+      alias = "capitalize word";
+    else if (strcmp(key, "M-l") == 0)
+      alias = "lowercase word";
+    else if (strcmp(key, "M-u") == 0)
+      alias = "uppercase word";
+    else if (strcmp(key, "M-t") == 0)
+      alias = "transpose words";
+    else if (strcmp(key, "M-=") == 0)
+      alias = "count region";
+    else if (strcmp(key, "A-j") == 0 || strcmp(key, "M-j") == 0)
+      alias = "new line";
+    else if (strcmp(key, "C-m") == 0)
+      alias = "new line and indent";
+    else if (strcmp(key, "C-x C-d") == 0)
+      alias = "open directory";
+    else if (strcmp(key, "M-/") == 0)
+      alias = "redo";
+    else if (strcmp(key, "Page_Up") == 0 || strcmp(key, "PageUp") == 0)
+      alias = "scroll up";
+    else if (strcmp(key, "Page_Down") == 0 || strcmp(key, "PageDown") == 0)
+      alias = "scroll down";
+    if (alias) {
+      const HostCommand *ac = host_command_find_any((Host *)h, alias);
+
+      if (ac && host_command_matches_surface(ac, h, surface))
+        return ac;
+    }
+  }
+  /* Dir q mirrors Electron Dir/View/Dir-mode bury even though the registry
+   * key for bury is the global C-x C-b. */
+  if (h->svc && strcmp(surface, "dir") == 0 && strcmp(key, "q") == 0) {
+    const HostCommand *bury = host_command_find_any((Host *)h, "bury");
+
+    if (bury)
+      return bury;
+  }
+  /* M-x is the existing alias of A-x execute. */
+  if (strcmp(key, "M-x") == 0) {
+    const HostCommand *exec = host_command_find_any((Host *)h,
+                                                    "execute command");
+
+    if (exec && host_command_matches_surface(exec, h, surface))
+      return exec;
+  }
+  /* C-h C-a is the alternate Electron binding of about (registry stores the
+   * primary C-h a key). */
+  if (strcmp(key, "C-h C-a") == 0) {
+    const HostCommand *about = host_command_find_any((Host *)h, "about");
+
+    if (about && host_command_matches_surface(about, h, surface))
+      return about;
+  }
+  return NULL;
+}
+
+
+static int host_describe_is_prefix(const Host *h, const char *surface,
+                                   const char *seq) {
+  int total = host_command_total(h);
+  size_t n;
+  int i;
+
+  if (!seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
+      strcmp(seq, "C-c") == 0 || strcmp(seq, "A-g") == 0)
+    return 1;
+  if (host_profile_binding_prefix(h, seq))
+    return 1;
+  if (h->svc && strcmp(surface, "dir") == 0 && strcmp(seq, "s") == 0)
+    return 1;
+  n = strlen(seq);
+  for (i = 0; i < total; i++) {
+    const HostCommand *cmd = host_command_at((Host *)h, i);
+    const char *key = cmd ? cmd->key : NULL;
+
+    if (!key || strncmp(key, seq, n) != 0 || key[n] != ' ')
+      continue;
+    if (host_command_matches_surface(cmd, h, surface))
+      return 1;
+  }
+  return 0;
+}
+
+
+static void host_describe_report(Host *h, const char *key,
+                                 const HostCommand *cmd) {
+  const char *surface = host_describe_surface(h);
+  const char *context = h->svc ? "service" : "core";
+  char kbuf[256];
+  char cbuf[256];
+  char dbuf[512];
+  int found = cmd != NULL;
+
+  log_escape_text(key ? key : "", kbuf, sizeof(kbuf));
+  log_escape_text(found ? cmd->name : "", cbuf, sizeof(cbuf));
+  log_escape_text(found ? cmd->description : "", dbuf, sizeof(dbuf));
+  snprintf(h->host_describe_status, sizeof(h->host_describe_status),
+           "%.160s -> %.160s", kbuf[0] ? kbuf : "?",
+           found ? cbuf : "unbound");
+  printf("info describe_key key=\"%s\" command=\"%s\" desc=\"%s\" "
+         "context=\"%s\" mode=%s found=%d\n",
+         kbuf, cbuf, dbuf, context, surface, found);
+  fflush(stdout);
+  snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
+           key ? key : "");
+  h->host_prompt_cursor = strlen(h->host_prompt_text);
+  host_prompt_clear(h, "submit");
+  h->redraw_needed = 1;
+}
+
+
+int host_describe_key_input(Host *h, const char *seq) {
+  char work[256];
+  char *p;
+  const char *surface;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "describe-key") != 0)
+    return 0;
+  if (!seq || !seq[0])
+    return 1;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_prompt_clear(h, "cancel");
+    return 1;
+  }
+  surface = host_describe_surface(h);
+  if (strcmp(seq, " ") == 0)
+    snprintf(work, sizeof(work), "Space");
+  else
+    snprintf(work, sizeof(work), "%s", seq);
+  p = work;
+  while (*p) {
+    char tok[64];
+    size_t n = 0;
+
+    while (*p == ' ' || *p == '\t')
+      p++;
+    if (!*p)
+      break;
+    while (*p && *p != ' ' && *p != '\t') {
+      if (n + 1 < sizeof(tok))
+        tok[n++] = *p;
+      p++;
+    }
+    tok[n] = '\0';
+    if (!tok[0])
+      continue;
+    if (strcmp(tok, " ") == 0)
+      snprintf(tok, sizeof(tok), "Space");
+    else if (strcmp(tok, "Return") == 0)
+      snprintf(tok, sizeof(tok), "Enter");
+    if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
+      host_prompt_clear(h, "cancel");
+      return 1;
+    }
+    {
+      size_t cur = strlen(h->host_describe_capture);
+      size_t add = strlen(tok);
+      size_t need = cur + (cur > 0 ? 1 : 0) + add;
+
+      if (need >= sizeof(h->host_describe_capture))
+        return 1;
+      if (cur > 0)
+        h->host_describe_capture[cur++] = ' ';
+      memcpy(h->host_describe_capture + cur, tok, add + 1);
+    }
+    snprintf(h->host_prompt_text, sizeof(h->host_prompt_text), "%s",
+             h->host_describe_capture);
+    h->host_prompt_cursor = strlen(h->host_prompt_text);
+    if (host_describe_is_prefix(h, surface, h->host_describe_capture)) {
+      char *q = p;
+
+      while (*q == ' ' || *q == '\t')
+        q++;
+      if (*q)
+        continue;
+      host_prompt_log(h, "key");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    {
+      const HostCommand *cmd =
+          host_describe_find_command(h, surface, h->host_describe_capture);
+
+      if (cmd) {
+        host_describe_report(h, h->host_describe_capture, cmd);
+        return 1;
+      }
+    }
+    host_describe_report(h, h->host_describe_capture, NULL);
+    return 1;
+  }
+  return 1;
+}
+
+
+int host_open_describe_key(Host *h) {
+  if (!h)
+    return 0;
+  if (h->host_prompt_active) {
+    if (strcmp(h->host_prompt_kind, "describe-key") == 0)
+      return 0;
+    host_prompt_clear(h, "cancel");
+  }
+  h->host_describe_capture[0] = '\0';
+  host_prompt_open(h, "describe-key", "", "", "", "");
+  printf("info describe_key_prompt active=1 mode=%s context=%s event=open\n",
+         host_describe_surface(h), h->svc ? "service" : "core");
+  fflush(stdout);
+  return 1;
+}
+
+
+int host_pane_content_rows(const ServicePane *p) {
+  int rows;
+
+  if (!p)
+    return 1;
+  rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static const ServicePane *host_pane_for_entry(const ServiceView *v,
+                                              const ServiceViewEntry *e) {
+  int i;
+
+  if (!v || !e || !e->id)
+    return NULL;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (p->view && strcmp(p->view, e->id) == 0 &&
+        v->active_pane && p->id && strcmp(p->id, v->active_pane) == 0)
+      return p;
+  }
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (p->view && strcmp(p->view, e->id) == 0)
+      return p;
+  }
+  return NULL;
+}
+
+
+static int host_reveal_send_xy(Host *h, const char *kind, const ServicePane *p,
+                               const char *view, int target, int point_col,
+                               int first, int rows, int old_x, int max_x,
+                               int viewport_cols, int scroll_x, int has_x,
+                               int scroll_y, int has_y) {
+  char pane_esc[128];
+  char view_esc[160];
+  char fields[512];
+  size_t used;
+
+  if (!h || !h->svc || !p || !p->id || !p->id[0])
+    return 0;
+  if (!has_x && (!has_y || scroll_y == first))
+    return 0;
+  if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
+    return 0;
+  if (json_escape_string(view ? view : "", view_esc, sizeof(view_esc)) != 0)
+    return 0;
+  if (has_y) {
+    printf("info service_reveal kind=%s pane=%s view=%s target=%d "
+           "first_line=%d rows=%d y=%d\n",
+           kind ? kind : "", p->id, view ? view : "", target, first, rows,
+           scroll_y);
+    fflush(stdout);
+  }
+  if (has_x) {
+    printf("info service_hscroll kind=%s pane=%s view=%s target_col=%d "
+           "old_x=%d x=%d max_x=%d viewport_cols=%d\n",
+           kind ? kind : "", p->id, view ? view : "", point_col, old_x,
+           scroll_x, max_x, viewport_cols);
+    fflush(stdout);
+  }
+  /* Absolute x/y keeps host-clamped coordinates authoritative across tab
+   * switches and stale pane scroll values. */
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", pane_esc);
+  used = strlen(fields);
+  if (has_x)
+    used += (size_t)snprintf(fields + used, sizeof(fields) - used,
+                             ",\"x\":%d", scroll_x);
+  if (has_y && scroll_y != first)
+    (void)snprintf(fields + used, sizeof(fields) - used, ",\"y\":%d",
+                   scroll_y);
+  return host_send_window_request(h, "view-scroll", fields);
+}
+
+
+static int host_reveal_send(Host *h, const char *kind, const ServicePane *p,
+                            const char *view, int target, int first,
+                            int rows, int scroll_y) {
+  return host_reveal_send_xy(h, kind, p, view, target, 0, first, rows, 0, 0,
+                             0, 0, 0, scroll_y, scroll_y != first);
+}
+
+
+void host_reveal_cursor(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServicePane *p;
+  int line;
+  int first;
+  int rows;
+  int target_y;
+  int has_y = 0;
+  int cols;
+  int max_x;
+  int old_x;
+  int target_x;
+  int has_x;
+  int col;
+
+  if (!h || !h->svc || h->suppress_cursor_reveal)
+    return;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!ae || !host_entry_is_editable(ae))
+    return;
+  p = host_pane_for_entry(v, ae);
+  if (!p)
+    return;
+  line = ae->point_line;
+  if (line < 0)
+    line = 0;
+  first = p->first_line;
+  rows = host_pane_content_rows(p);
+  target_y = first;
+  if (h->opt.windowed_view && h->windowed_on &&
+      (line < first || line >= first + rows)) {
+    target_y = line < first ? line : line - rows + 1;
+    if (target_y < 0)
+      target_y = 0;
+    has_y = target_y != first;
+  }
+  cols = host_pane_content_cols_for(h, p, ae);
+  max_x = host_pane_max_scroll_x(h, v, p, ae);
+  old_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  col = host_service_cursor_display_col(h, v, ae, &line, NULL, NULL);
+  target_x = old_x;
+  if (col < old_x)
+    target_x = col;
+  else if (col >= old_x + cols)
+    target_x = col - cols + 1;
+  if (target_x < 0)
+    target_x = 0;
+  if (target_x > max_x)
+    target_x = max_x;
+  has_x = target_x != old_x;
+  if (!has_x && !has_y)
+    return;
+  (void)host_reveal_send_xy(h, "cursor", p, ae->id ? ae->id : "", line, col,
+                            first, rows, old_x, max_x, cols, target_x, has_x,
+                            target_y, has_y);
+}
+
+
+void host_reveal_selection(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServicePane *p;
+  const char *kind = NULL;
+  int target;
+  int first;
+  int rows;
+  int line;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!ae)
+    return;
+  if (host_entry_is_processes(ae)) {
+    kind = "processes";
+    target = ae->processes.cursor_row;
+  }
+  else if (!h->opt.windowed_view || !h->windowed_on)
+    return;
+  else if (host_entry_is_dir(ae)) {
+    kind = "dir";
+    target = ae->listing_cursor;
+  }
+  else if (host_entry_is_code(ae)) {
+    kind = "code";
+    target = host_code_row_selected_index(ae);
+  }
+  else
+    return;
+  if (target < 0)
+    return;
+  p = host_pane_for_entry(v, ae);
+  if (!p)
+    return;
+  first = p->first_line;
+  rows = host_pane_content_rows(p);
+  if (kind && strcmp(kind, "processes") == 0) {
+    rows -= HOST_PROCESSES_HEADER_ROWS;
+    if (rows < 1)
+      rows = 1;
+  }
+  if (target >= first && target < first + rows)
+    return;
+  line = target < first ? target : target - rows + 1;
+  if (line < 0)
+    line = 0;
+  (void)host_reveal_send(h, kind, p, ae->id ? ae->id : "", target, first,
+                         rows, line);
+}
+
+
+void host_reveal_after_op(Host *h, const char *op,
+                                 const char *fields_json) {
+  if (!h || !h->svc || !op)
+    return;
+  if (strcmp(op, "view-scroll") == 0)
+    return;
+  if (strcmp(op, "open-file") == 0 || strcmp(op, "dir") == 0 ||
+      strcmp(op, "code-row") == 0) {
+    if (!service_client_last_ok(h->svc))
+      return;
+    host_reveal_cursor(h);
+    if (h->opt.windowed_view && h->windowed_on)
+      host_reveal_selection(h);
+  }
+  if (strcmp(op, "processes") == 0) {
+    if (!service_client_last_ok(h->svc))
+      return;
+    if (fields_json && (strstr(fields_json, "\"action\":\"move\"") ||
+                        strstr(fields_json, "\"action\":\"select\"")))
+      host_reveal_selection(h);
+  }
+  (void)fields_json;
+}
+
+
+static const ServiceViewEntry *host_find_code_entry(Host *h, const char *want,
+                                                    char *session_out,
+                                                    size_t scap,
+                                                    char *view_out,
+                                                    size_t vcap) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  int i;
+
+  if (!h->svc)
+    return NULL;
+  v = service_client_view(h->svc);
+  e = service_active_entry(v);
+  if (host_entry_is_code(e) && e->session_id && e->session_id[0] &&
+      (!want || !want[0] || strcmp(e->session_id, want) == 0)) {
+    if (session_out)
+      snprintf(session_out, scap, "%s", e->session_id);
+    if (view_out)
+      snprintf(view_out, vcap, "%s", e->id ? e->id : "");
+    return e;
+  }
+  for (i = 0; i < v->n_entries; i++) {
+    e = &v->entries[i];
+    if (!host_entry_is_code(e) || !e->session_id || !e->session_id[0])
+      continue;
+    if (want && want[0] && strcmp(e->session_id, want) != 0)
+      continue;
+    if (session_out)
+      snprintf(session_out, scap, "%s", e->session_id);
+    if (view_out)
+      snprintf(view_out, vcap, "%s", e->id ? e->id : "");
+    return e;
+  }
+  return NULL;
+}
+
+
+static const char *host_dir_selection(const ServiceViewEntry *e, char *buf,
+                                      size_t cap) {
+  buf[0] = '\0';
+  if (!e)
+    return buf;
+  if (e->listing_selection_kind &&
+      strcmp(e->listing_selection_kind, "parent") == 0)
+    return buf;
+  if (e->listing_selection_path && e->listing_selection_path[0]) {
+    snprintf(buf, cap, "%s", e->listing_selection_path);
+    if (strcmp(buf, ".") == 0)
+      buf[0] = '\0';
+    return buf;
+  }
+  {
+    const char *line = service_entry_line_at(e, e->listing_cursor);
+
+    if (!line && e->listing_selection_row >= 0)
+      line = service_entry_line_at(e, e->listing_selection_row);
+    if (line) {
+      size_t n = 0;
+
+      while (line[n] && line[n] != ' ' && line[n] != '\t' && n + 1 < cap) {
+        buf[n] = line[n];
+        n++;
+      }
+      buf[n] = '\0';
+      if (strcmp(buf, "..") == 0)
+        buf[0] = '\0';
+    }
+    else if (e->listing_selection_name && e->listing_selection_name[0]) {
+      snprintf(buf, cap, "%s", e->listing_selection_name);
+      if (strcmp(buf, "..") == 0)
+        buf[0] = '\0';
+    }
+  }
+  return buf;
+}
+
+
+/* Dir actions take child-relative paths (the service joins them onto the
+ * listing path), while listing marks/selection use workspace-relative paths.
+ * Strip the current listing prefix here for prompt targets. */
+static const char *host_dir_child_selection(const ServiceViewEntry *e,
+                                            char *buf, size_t cap) {
+  const char *sel;
+  const char *lp;
+  size_t n;
+
+  sel = host_dir_selection(e, buf, cap);
+  if (!sel[0])
+    return sel;
+  lp = e && e->listing_path && e->listing_path[0] ? e->listing_path : ".";
+  if (strcmp(lp, ".") == 0)
+    return sel;
+  if (strcmp(lp, "/") == 0) {
+    if (sel[0] == '/' && sel[1] != '\0')
+      return sel + 1;
+    return sel;
+  }
+  n = strlen(lp);
+  if (strncmp(sel, lp, n) == 0 && sel[n] == '/' && sel[n + 1] != '\0')
+    return sel + n + 1;
+  return sel;
+}
+
+
+static int host_dir_is_marked(const ServiceViewEntry *e, const char *path) {
+  int i;
+
+  if (!e || !path || !path[0])
+    return 0;
+  for (i = 0; i < e->n_listing_marks; i++) {
+    if (e->listing_marks[i] && strcmp(e->listing_marks[i], path) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+
+/* Electron's Dir `t` toggles marks for every visible listing row. The service
+ * `dir mark` action toggles one explicit child path, so send one request per
+ * visible non-parent row (this also preserves marks outside the current
+ * filter/listing). Windowed listings only carry the window row subset: filter
+ * to the pane viewport and snapshot names before sending (each response
+ * replaces the parsed view/entry pointers). */
+static void host_dir_toggle_marks(Host *h, const ServiceViewEntry *e,
+                                  const char *view) {
+  char fields[1024];
+  char name[512];
+  char esc[512];
+  const ServicePane *p = NULL;
+  char **names = NULL;
+  int n_names = 0;
+  int vp_first = 0;
+  int vp_rows = 0;
+  int filter_vp = 0;
+  int i;
+
+  if (!e)
+    return;
+  if (h && h->windowed_on && e->has_window && h->svc) {
+    p = host_pane_for_entry(service_client_view(h->svc), e);
+    if (p) {
+      vp_first = p->first_line;
+      vp_rows = host_pane_content_rows(p);
+      filter_vp = 1;
+    }
+  }
+  if (e->n_rows > 0)
+    names = calloc((size_t)e->n_rows, sizeof(char *));
+  if (names) {
+    for (i = 0; i < e->n_rows; i++) {
+      const ServiceRow *r = &e->rows[i];
+      const char *n = NULL;
+
+      if (filter_vp && (r->row < vp_first || r->row >= vp_first + vp_rows))
+        continue;
+      if (r->kind && strcmp(r->kind, "parent") == 0)
+        continue;
+      if (r->n_cells > 0 && r->cells[0].text && r->cells[0].text[0]) {
+        n = r->cells[0].text;
+      }
+      else if (r->text && r->text[0]) {
+        size_t k = 0;
+
+        while (r->text[k] && r->text[k] != ' ' && r->text[k] != '\t' &&
+               k + 1 < sizeof(name)) {
+          name[k] = r->text[k];
+          k++;
+        }
+        name[k] = '\0';
+        n = name;
+      }
+      if (!n || !n[0] || strcmp(n, "..") == 0)
+        continue;
+      names[n_names] = strdup(n);
+      if (names[n_names])
+        n_names++;
+    }
+  }
+  for (i = 0; i < n_names; i++) {
+    if (json_escape_string(names[i], esc, sizeof(esc)) == 0) {
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"mark\",\"path\":\"%s\",\"view\":\"%s\"", esc,
+               view);
+      host_send_window_request(h, "dir", fields);
+    }
+    free(names[i]);
+  }
+  free(names);
+}
+
+
+/* Buffer start/end tokens are shared by Dir/Code buffer edges and editable
+ * core apply keys. Return 1 for end, 0 for start, -1 when not an edge token. */
+static int host_buffer_edge_token(const char *tok) {
+  if (!tok)
+    return -1;
+  if (strcmp(tok, "A->") == 0 || strcmp(tok, "M->") == 0 ||
+      strcmp(tok, "End") == 0)
+    return 1;
+  if (strcmp(tok, "A-<") == 0 || strcmp(tok, "M-<") == 0 ||
+      strcmp(tok, "Home") == 0)
+    return 0;
+  return -1;
+}
+
+
+static int host_dir_buffer_edge(Host *h, const ServiceViewEntry *e, int end) {
+  char fields[1024];
+  char view[128];
+
+  if (!h || !e)
+    return 0;
+  if (json_escape_string(e->id ? e->id : "", view, sizeof(view)) != 0)
+    return 0;
+  h->axis_pending_dy = 0;
+  h->axis_accum_y = 0.0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"move\",\"delta\":%d,\"view\":\"%s\"",
+           end ? HOST_BUFFER_EDGE_DELTA : -HOST_BUFFER_EDGE_DELTA, view);
+  return host_send_window_request(h, "dir", fields);
+}
+
+
+static int host_scroll_to_edge(Host *h, int end) {
+  const ServiceViewEntry *ae = NULL;
+  const ServiceView *v;
+  int lines;
+  int max_scroll;
+
+  if (!h)
+    return 0;
+  h->axis_pending_dy = 0;
+  h->axis_accum_y = 0.0;
+  if (h->svc) {
+    const ServicePane *p;
+
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    ae = service_active_entry(v);
+    p = service_active_pane(v);
+    if (v->n_panes > 0) {
+      char pane_esc[128];
+      char fields[256];
+
+      if (!p || !p->id || !p->id[0])
+        return 0;
+      if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
+        return 0;
+      lines = ae ? service_entry_line_count(ae) : 1;
+      max_scroll = lines - host_pane_content_rows(p);
+      if (max_scroll < 0)
+        max_scroll = 0;
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", pane_esc,
+               end ? max_scroll : 0);
+      return host_send_window_request(h, "view-scroll", fields);
+    }
+    if (h->windowed_on)
+      lines = ae ? service_entry_line_count(ae) : 1;
+    else
+      lines = v->has_buffer && v->buffer_text
+                  ? count_lines(v->buffer_text, strlen(v->buffer_text)) : 1;
+    max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+    h->scroll_top = end ? max_scroll : 0;
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (!h->core)
+    return 0;
+  if (slice_current_index(h->core) >= 0)
+    lines = count_lines(slice_current_text(h->core),
+                        strlen(slice_current_text(h->core)));
+  else
+    lines = 1;
+  max_scroll = lines > h->vis_rows ? lines - h->vis_rows : 0;
+  h->scroll_top = end ? max_scroll : 0;
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+/* M7-T10: Electron sortBy toggles direction when the same field is pressed
+ * again and defaults when switching fields. The service M7-T6 sort op takes
+ * toggle:true for that; time always carries toggle:true (default time-desc,
+ * repeated presses flip), while name/size send bare legacy values on a field
+ * switch (preserving existing M6/M7-T5 requests/listings) and toggle:true on
+ * a repeated press. */
+static int host_dir_sort_same_field(const char *sort, const char *value) {
+  size_t n;
+
+  if (!sort || !sort[0] || !value || !value[0])
+    return 0;
+  n = strcspn(sort, "-");
+  return strlen(value) == n && strncmp(sort, value, n) == 0;
+}
+
+
+static int host_dir_sort_request(Host *h, const ServiceViewEntry *e,
+                                 const char *value) {
+  char fields[1024];
+  char view[128];
+  int toggle;
+
+  if (!h || !e || !value || !value[0])
+    return 0;
+  if (json_escape_string(e->id ? e->id : "", view, sizeof(view)) != 0)
+    return 0;
+  toggle = host_dir_sort_same_field(e->listing_sort, value) ||
+           strcmp(value, "time") == 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"sort\",\"value\":\"%s\",\"view\":\"%s\"%s",
+           value, view, toggle ? ",\"toggle\":true" : "");
+  return host_send_window_request(h, "dir", fields);
+}
+
+
+static void host_dir_trim_copy(const char *src, char *out, size_t cap) {
+  const char *p = src ? src : "";
+  size_t n;
+
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+    p++;
+  n = strlen(p);
+  while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t' ||
+                   p[n - 1] == '\r' || p[n - 1] == '\n'))
+    n--;
+  if (cap == 0)
+    return;
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(out, p, n);
+  out[n] = '\0';
+}
+
+
+/* Validate a chmod mode prompt before sending it. The service remains the
+ * authoritative parser; this gives immediate feedback and keeps invalid mode
+ * text out of logs and requests. Returns 1 and the trimmed validated mode. */
+int host_dir_mode_valid(const char *raw, char *out, size_t cap) {
+  char trimmed[256];
+  size_t len, i;
+  int all_digits = 1;
+  int all_octal = 1;
+  int has_op = 0;
+
+  if (!raw || !out || cap == 0)
+    return 0;
+  host_dir_trim_copy(raw, trimmed, sizeof(trimmed));
+  len = strlen(trimmed);
+  if (len == 0 || len > 256)
+    return 0;
+  for (i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)trimmed[i];
+
+    if (c < 0x20 || c == 0x7f)
+      return 0;
+    if (c < '0' || c > '9')
+      all_digits = 0;
+    if (c < '0' || c > '7')
+      all_octal = 0;
+  }
+  if (all_digits) {
+    if (!all_octal || len > 4)
+      return 0;
+  }
+  else {
+    static const char allowed[] = "ugoa+-=,rwxXst";
+
+    if (trimmed[0] == ',' || trimmed[len - 1] == ',')
+      return 0;
+    for (i = 0; i < len; i++) {
+      if (!strchr(allowed, trimmed[i]))
+        return 0;
+      if (trimmed[i] == '+' || trimmed[i] == '-' || trimmed[i] == '=')
+        has_op = 1;
+      if (trimmed[i] == ',' && i > 0 && trimmed[i - 1] == ',')
+        return 0;
+    }
+    if (!has_op)
+      return 0;
+  }
+  if (len + 1 > cap)
+    return 0;
+  memcpy(out, trimmed, len + 1);
+  return 1;
+}
+
+
+int host_dir_parse_bool_word(const char *s, int *out) {
+  if (!s || !out || !s[0])
+    return 0;
+  if (strcmp(s, "1") == 0 || strcmp(s, "true") == 0 ||
+      strcmp(s, "on") == 0 || strcmp(s, "yes") == 0) {
+    *out = 1;
+    return 1;
+  }
+  if (strcmp(s, "0") == 0 || strcmp(s, "false") == 0 ||
+      strcmp(s, "off") == 0 || strcmp(s, "no") == 0) {
+    *out = 0;
+    return 1;
+  }
+  return 0;
+}
+
+
+void host_dir_op_log(Host *h, const char *action, const char *source,
+                            const char *target, const char *mode,
+                            const char *link_target, int ok, int response_ok,
+                            const char *code, const char *reason,
+                            int have_response) {
+  const ServiceDirResponse *dr =
+      have_response && h && h->svc
+          ? service_client_last_dir_response(h->svc) : NULL;
+  const char *a = dr && dr->action && dr->action[0]
+                      ? dr->action : (action ? action : "");
+  const char *t = dr && dr->target && dr->target[0]
+                      ? dr->target : (target ? target : "");
+  const char *m = dr && dr->mode && dr->mode[0]
+                      ? dr->mode : (mode ? mode : "");
+  const char *l = dr && dr->link_target && dr->link_target[0]
+                      ? dr->link_target : (link_target ? link_target : "");
+  int sh = dr && dr->has_show_hidden ? dr->show_hidden : -1;
+  int sb = dr && dr->has_show_backups ? dr->show_backups : -1;
+  char abuf[128], tbuf[512], mbuf[128], lbuf[512], cbuf[128], rbuf[160];
+
+  log_escape_text(a, abuf, sizeof(abuf));
+  log_escape_text(t, tbuf, sizeof(tbuf));
+  log_escape_text(m, mbuf, sizeof(mbuf));
+  log_escape_text(l, lbuf, sizeof(lbuf));
+  log_escape_text(code ? code : "", cbuf, sizeof(cbuf));
+  log_escape_text(reason ? reason : "", rbuf, sizeof(rbuf));
+  printf("info host_dir_op action=%s source=%s target=\"%s\" mode=%s "
+         "link_target=\"%s\" show_hidden=%d show_backups=%d ok=%d "
+         "response_ok=%d code=%s reason=%s\n",
+         abuf, source ? source : "", tbuf, mbuf, lbuf, sh, sb, ok,
+         response_ok, cbuf, rbuf);
+  fflush(stdout);
+}
+
+
+static int host_dir_visibility_request(Host *h, const ServiceViewEntry *e,
+                                       const char *action,
+                                       const char *source) {
+  char fields[512];
+  char view[128];
+  int ok, response_ok;
+  const char *code;
+
+  if (!h || !e || !action)
+    return 0;
+  if (json_escape_string(e->id ? e->id : "", view, sizeof(view)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"action\":\"%s\",\"view\":\"%s\"",
+           action, view);
+  ok = host_send_window_request(h, "dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  host_dir_op_log(h, action, source, "", "", "", ok, response_ok, code,
+                  ok ? (response_ok ? "" : "response_error") : "send_failed",
+                  1);
+  return ok;
+}
+
+
+static int host_dir_mark_child(const ServiceViewEntry *e, const char *mark,
+                               char *out, size_t cap) {
+  const char *lp;
+  size_t n;
+
+  if (!mark || !mark[0] || !out || cap == 0)
+    return 0;
+  lp = e && e->listing_path && e->listing_path[0] ? e->listing_path : ".";
+  if (strcmp(lp, ".") == 0) {
+    snprintf(out, cap, "%s", mark);
+    return 1;
+  }
+  if (strcmp(lp, "/") == 0) {
+    if (mark[0] == '/' && mark[1] != '\0') {
+      snprintf(out, cap, "%s", mark + 1);
+      return 1;
+    }
+    return 0;
+  }
+  n = strlen(lp);
+  if (strncmp(mark, lp, n) == 0 && mark[n] == '/' && mark[n + 1]) {
+    snprintf(out, cap, "%s", mark + n + 1);
+    return 1;
+  }
+  return 0;
+}
+
+
+static int host_dir_collect_marked_children(const ServiceViewEntry *e,
+                                            char out[][512], int max) {
+  int i, n = 0;
+
+  if (!e || !out || max <= 0)
+    return 0;
+  for (i = 0; i < e->n_listing_marks && n < max; i++) {
+    char child[512];
+
+    if (host_dir_mark_child(e, e->listing_marks[i], child, sizeof(child)))
+      snprintf(out[n++], 512, "%s", child);
+  }
+  return n;
+}
+
+
+static int host_dir_touch_one(Host *h, const char *view, const char *path,
+                              const char *source) {
+  char fields[2048], epath[1024];
+  int ok, response_ok;
+  const char *code;
+
+  if (json_escape_string(path ? path : "", epath, sizeof(epath)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"touch\",\"path\":\"%s\",\"view\":\"%s\"", epath,
+           view);
+  ok = host_send_window_request(h, "dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  host_dir_op_log(h, "touch", source, path ? path : "", "", "", ok,
+                  response_ok, code,
+                  ok ? (response_ok ? "" : "response_error") : "send_failed",
+                  1);
+  return ok;
+}
+
+
+static int host_dir_touch_action(Host *h, const ServiceViewEntry *e,
+                                 const char *source) {
+  char view[128];
+  char child[512];
+  char paths[64][512];
+  int npaths, i, sent = 0;
+
+  if (!h || !e || !host_entry_is_dir(e))
+    return 0;
+  if (json_escape_string(e->id ? e->id : "", view, sizeof(view)) != 0)
+    return 0;
+  if (e->n_listing_marks > 0) {
+    npaths = host_dir_collect_marked_children(e, paths, 64);
+    if (npaths <= 0) {
+      host_dir_op_log(h, "touch", source, "", "", "", 0, 0, "",
+                      "no_visible_marks", 0);
+      return 0;
+    }
+    for (i = 0; i < npaths; i++)
+      if (host_dir_touch_one(h, view, paths[i], source))
+        sent++;
+    return sent;
+  }
+  host_dir_child_selection(e, child, sizeof(child));
+  if (!child[0]) {
+    host_dir_op_log(h, "touch", source, "", "", "", 0, 0, "",
+                    "no_selection", 0);
+    return 0;
+  }
+  return host_dir_touch_one(h, view, child, source);
+}
+
+
+static void host_dir_mode_prefill(Host *h, const ServiceViewEntry *e,
+                                  const char *sel_ws, char *out,
+                                  size_t cap) {
+  char full[4096];
+  struct stat st;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  (void)e;
+  if (!h || !h->opt.work_dir || !h->opt.work_dir[0])
+    return;
+  if (!sel_ws || !sel_ws[0] || !h->host_file_root[0])
+    return;
+  if (host_path_join(full, sizeof(full), h->host_file_root, sel_ws) != 0)
+    return;
+  if (stat(full, &st) == 0)
+    snprintf(out, cap, "%04o", (unsigned)(st.st_mode & 07777));
+}
+
+
+static int host_dir_chmod_prompt_open(Host *h, const ServiceViewEntry *e,
+                                      const char *source) {
+  char child[512];
+  char sel[512];
+  char prefill[64];
+  char paths[64][512];
+  int marked = 0;
+
+  if (!h || !e || !host_entry_is_dir(e))
+    return 0;
+  prefill[0] = '\0';
+  if (e->n_listing_marks > 0 &&
+      host_dir_collect_marked_children(e, paths, 64) > 0) {
+    marked = 1;
+    snprintf(child, sizeof(child), "marks");
+  }
+  else {
+    host_dir_child_selection(e, child, sizeof(child));
+    if (!child[0]) {
+      host_dir_op_log(h, "chmod", source, "", "", "", 0, 0, "",
+                      "no_selection", 0);
+      return 0;
+    }
+    host_dir_selection(e, sel, sizeof(sel));
+    host_dir_mode_prefill(h, e, sel, prefill, sizeof(prefill));
+  }
+  host_prompt_open(h, "dir-chmod", child, e->id ? e->id : "", "", prefill);
+  h->host_prompt_dir_marks = marked;
+  host_dir_op_log(h, "chmod", source, marked ? "" : child, prefill, "", 1, 1,
+                  "", marked ? "prompt_open_marks" : "prompt_open", 0);
+  return 1;
+}
+
+
+static int host_dir_chmod_prompt_entry(Host *h, const ServiceViewEntry *e,
+                                       const ServiceListingEntry *le,
+                                       const char *source) {
+  char child[512];
+  char prefill[64];
+
+  if (!h || !e || !le || !le->path || !le->path[0])
+    return 0;
+  if (!host_dir_mark_child(e, le->path, child, sizeof(child)))
+    return 0;
+  prefill[0] = '\0';
+  host_dir_mode_prefill(h, e, le->path, prefill, sizeof(prefill));
+  host_prompt_open(h, "dir-chmod", child, e->id ? e->id : "", "", prefill);
+  h->host_prompt_dir_marks = 0;
+  host_dir_op_log(h, "chmod", source, child, prefill, "", 1, 1, "",
+                  "prompt_open", 0);
+  return 1;
+}
+
+
+int host_dir_click_target(const ServiceViewEntry *ae, int line,
+                                 int logical_col, const ServiceRow **out_dr,
+                                 const ServiceListingEntry **out_le) {
+  const ServiceRow *dr;
+  const ServiceListingEntry *le;
+  int line_count;
+
+  if (out_dr)
+    *out_dr = NULL;
+  if (out_le)
+    *out_le = NULL;
+  if (!ae)
+    return HOST_DIR_CLICK_NONE;
+  line_count = service_entry_line_count(ae);
+  if (line < 0 || (line_count > 0 && line >= line_count))
+    return HOST_DIR_CLICK_NONE;
+  dr = service_entry_row_at(ae, line);
+  le = host_dir_find_entry(ae, dr);
+  if (out_dr)
+    *out_dr = dr;
+  if (out_le)
+    *out_le = le;
+  if (!dr)
+    return HOST_DIR_CLICK_NO_ROW;
+  if (dr->kind && strcmp(dr->kind, "parent") == 0)
+    return logical_col >= HOST_DIR_NAME_COL ? HOST_DIR_CLICK_UP
+                                             : HOST_DIR_CLICK_NONE;
+  if (!le)
+    return HOST_DIR_CLICK_NO_ENTRY;
+  if (logical_col < 2)
+    return HOST_DIR_CLICK_MARK;
+  if (logical_col >= HOST_DIR_MODE_COL &&
+      logical_col < HOST_DIR_MODE_COL + 10)
+    return HOST_DIR_CLICK_CHMOD;
+  if (logical_col >= HOST_DIR_USER_COL)
+    return HOST_DIR_CLICK_OPEN;
+  return HOST_DIR_CLICK_NONE;
+}
+
+
+int host_dir_click_request(Host *h, const ServiceViewEntry *ae,
+                                  const ServicePane *p, int line, int logical_col,
+                                  const char *source) {
+  const ServiceRow *dr = NULL;
+  const ServiceListingEntry *le = NULL;
+  char view[128];
+  char esc[512];
+  char fields[1024];
+  int line_count = service_entry_line_count(ae);
+  int target;
+
+  if (!h || !ae || line < 0 || (line_count > 0 && line >= line_count))
+    return 0;
+  if (json_escape_string(ae->id ? ae->id : "", view, sizeof(view)) != 0)
+    return 0;
+  target = host_dir_click_target(ae, line, logical_col, &dr, &le);
+  if (target == HOST_DIR_CLICK_NO_ROW) {
+    printf("info dir_click action=none source=%s view=%s line=%d col=%d "
+           "reason=no_row\n",
+           source ? source : "pointer", view, line, logical_col);
+    fflush(stdout);
+    return 1;
+  }
+  if (target == HOST_DIR_CLICK_NO_ENTRY) {
+    printf("info dir_click action=none source=%s view=%s line=%d col=%d "
+           "reason=no_entry\n",
+           source ? source : "pointer", view, line, logical_col);
+    fflush(stdout);
+    return 1;
+  }
+  if (target == HOST_DIR_CLICK_UP) {
+    printf("info dir_click action=up source=%s view=%s line=%d col=%d\n",
+           source ? source : "pointer", view, line, logical_col);
+    fflush(stdout);
+    snprintf(fields, sizeof(fields), "\"action\":\"up\",\"view\":\"%s\"",
+             view);
+    host_send_window_request(h, "dir", fields);
+    return 1;
+  }
+  if (target == HOST_DIR_CLICK_NONE)
+    return 1;
+  if (logical_col < 2) {
+    if (json_escape_string(le && le->name ? le->name : "", esc,
+                           sizeof(esc)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"mark\",\"path\":\"%s\",\"view\":\"%s\"",
+             esc, view);
+    printf("info dir_click action=mark source=%s view=%s line=%d col=%d "
+           "name=\"%s\"\n",
+           source ? source : "pointer", view, line, logical_col,
+           le && le->name ? le->name : "");
+    fflush(stdout);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (target == HOST_DIR_CLICK_CHMOD) {
+    printf("info dir_click action=chmod source=%s view=%s line=%d col=%d "
+           "name=\"%s\"\n",
+           source ? source : "pointer", view, line, logical_col,
+           le && le->name ? le->name : "");
+    fflush(stdout);
+    return host_dir_chmod_prompt_entry(h, ae, le, source ? source : "pointer");
+  }
+  if (target == HOST_DIR_CLICK_OPEN) {
+    char sel_fields[256];
+
+    printf("info dir_click action=open source=%s view=%s line=%d col=%d "
+           "name=\"%s\" kind=%s\n",
+           source ? source : "pointer", view, line, logical_col,
+           le && le->name ? le->name : "",
+           dr && dr->kind ? dr->kind : "entry");
+    fflush(stdout);
+    snprintf(sel_fields, sizeof(sel_fields),
+             "\"action\":\"select\",\"index\":%d,\"view\":\"%s\"", line,
+             view);
+    if (!host_send_window_request(h, "dir", sel_fields))
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"",
+             view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  (void)p;
+  return 1;
+}
+
+
+int host_dir_chmod_submit(Host *h, const char *source,
+                                 const char *action) {
+  char raw[2048];
+  char rawin[2048];
+  char mode[64];
+  char target[512];
+  char view[96];
+  char esc_target[1024];
+  char esc_view[256];
+  char esc_mode[128];
+  char fields[4096];
+  char paths[64][512];
+  int marked;
+  int ok, response_ok = 0;
+  const char *code = "";
+  const ServiceDirResponse *dr;
+
+  (void)action;
+  snprintf(raw, sizeof(raw), "%s", h->host_prompt_text);
+  host_dir_trim_copy(raw, rawin, sizeof(rawin));
+  if (!host_dir_mode_valid(raw, mode, sizeof(mode))) {
+    host_prompt_error_log(h, rawin[0] ? "invalid_mode" : "empty_mode");
+    host_dir_op_log(h, "chmod", source, h->host_prompt_target, "", "", 0, 0,
+                    "", rawin[0] ? "invalid_mode" : "empty_mode", 0);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  marked = h->host_prompt_dir_marks;
+  snprintf(target, sizeof(target), "%s", h->host_prompt_target);
+  snprintf(view, sizeof(view), "%s", h->host_prompt_view);
+  host_prompt_clear(h, "submit");
+  if (marked) {
+    const ServiceViewEntry *e = host_focused_entry(h);
+    int npaths = e ? host_dir_collect_marked_children(e, paths, 64) : 0;
+    int i;
+    int all_ok = 1;
+
+    if (npaths <= 0) {
+      host_dir_op_log(h, "chmod", source, "", mode, "", 0, 0, "",
+                      "no_visible_marks", 0);
+      printf("info host_prompt_result kind=dir-chmod action=%s target=\"marks\" "
+             "mode=%s ok=0 response_ok=0 code=no_visible_marks count=0\n",
+             action ? action : "submit", mode);
+      fflush(stdout);
+      return 1;
+    }
+    if (view[0] &&
+        json_escape_string(view, esc_view, sizeof(esc_view)) != 0)
+      return 0;
+    for (i = 0; i < npaths; i++) {
+      if (json_escape_string(paths[i], esc_target, sizeof(esc_target)) != 0)
+        continue;
+      if (view[0])
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"chmod\",\"path\":\"%s\",\"mode\":\"%s\","
+                 "\"view\":\"%s\"", esc_target, mode, esc_view);
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"chmod\",\"path\":\"%s\",\"mode\":\"%s\"",
+                 esc_target, mode);
+      ok = host_send_window_request(h, "dir", fields);
+      response_ok = ok ? service_client_last_ok(h->svc) : 0;
+      code = ok ? service_client_last_code(h->svc) : "send_failed";
+      if (!ok || !response_ok)
+        all_ok = 0;
+      host_dir_op_log(h, "chmod", source, paths[i], mode, "", ok,
+                      response_ok, code,
+                      ok ? (response_ok ? "" : "response_error")
+                         : "send_failed",
+                      1);
+    }
+    log_escape_text("marks", esc_target, sizeof(esc_target));
+    log_escape_text(mode, esc_mode, sizeof(esc_mode));
+    printf("info host_prompt_result kind=dir-chmod action=%s target=\"%s\" "
+           "mode=%s ok=%d response_ok=%d code=%s count=%d\n",
+           action ? action : "submit", esc_target, esc_mode, all_ok,
+           all_ok ? 1 : response_ok, code ? code : "", npaths);
+    fflush(stdout);
+    return 1;
+  }
+  if (!target[0]) {
+    host_dir_op_log(h, "chmod", source, "", mode, "", 0, 0, "",
+                    "no_selection", 0);
+    return 1;
+  }
+  if (json_escape_string(target, esc_target, sizeof(esc_target)) != 0 ||
+      json_escape_string(view, esc_view, sizeof(esc_view)) != 0 ||
+      json_escape_string(mode, esc_mode, sizeof(esc_mode)) != 0)
+    return 0;
+  if (view[0])
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"chmod\",\"path\":\"%s\",\"mode\":\"%s\","
+             "\"view\":\"%s\"", esc_target, esc_mode, esc_view);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"chmod\",\"path\":\"%s\",\"mode\":\"%s\"",
+             esc_target, esc_mode);
+  ok = host_send_window_request(h, "dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  dr = service_client_last_dir_response(h->svc);
+  host_dir_op_log(h, "chmod", source, target, mode, "", ok, response_ok,
+                  code,
+                  ok ? (response_ok ? "" : "response_error") : "send_failed",
+                  1);
+  log_escape_text(dr && dr->target && dr->target[0] ? dr->target : target,
+                  esc_target, sizeof(esc_target));
+  log_escape_text(dr && dr->mode && dr->mode[0] ? dr->mode : mode,
+                  esc_mode, sizeof(esc_mode));
+  printf("info host_prompt_result kind=dir-chmod action=%s target=\"%s\" "
+         "mode=%s ok=%d response_ok=%d code=%s count=1\n",
+         action ? action : "submit", esc_target, esc_mode, ok, response_ok,
+         code ? code : "");
+  fflush(stdout);
+  if (!response_ok && code && strcmp(code, "invalid_request") == 0) {
+    host_prompt_open(h, "dir-chmod", target, view, "", rawin);
+    h->host_prompt_dir_marks = 0;
+    host_prompt_error_log(h, "invalid_mode");
+  }
+  return ok;
+}
+
+
+static int host_dir_link_prompt_open(Host *h, const ServiceViewEntry *e,
+                                     const char *source) {
+  char child[512];
+
+  if (!h || !e || !host_entry_is_dir(e))
+    return 0;
+  if (e->n_listing_marks > 0) {
+    host_dir_op_log(h, "link", source, "", "", "", 0, 0, "",
+                    "clear_marks_first", 0);
+    return 0;
+  }
+  host_dir_child_selection(e, child, sizeof(child));
+  if (!child[0]) {
+    host_dir_op_log(h, "link", source, "", "", "", 0, 0, "",
+                    "no_selection", 0);
+    return 0;
+  }
+  host_prompt_open(h, "dir-link", child, e->id ? e->id : "", "", "");
+  h->host_prompt_dir_marks = 0;
+  return 1;
+}
+
+
+int host_dir_link_submit(Host *h, const char *source,
+                                const char *action) {
+  char raw[2048];
+  char dest[2048];
+  char target[512];
+  char view[96];
+  char esc_dest[4096];
+  char esc_target[1024];
+  char esc_view[256];
+  char fields[8192];
+  char esc_disp_target[1024];
+  char esc_disp_link[1024];
+  char esc_disp_dest[4096];
+  int ok, response_ok;
+  const char *code;
+  const ServiceDirResponse *dr;
+  const char *disp_target;
+  const char *disp_link;
+
+  (void)action;
+  snprintf(raw, sizeof(raw), "%s", h->host_prompt_text);
+  host_dir_trim_copy(raw, dest, sizeof(dest));
+  if (!dest[0]) {
+    host_prompt_error_log(h, "empty_destination");
+    host_dir_op_log(h, "link", source, h->host_prompt_target, "", "", 0, 0,
+                    "", "empty_destination", 0);
+    host_prompt_clear(h, "cancel");
+    return 1;
+  }
+  snprintf(target, sizeof(target), "%s", h->host_prompt_target);
+  snprintf(view, sizeof(view), "%s", h->host_prompt_view);
+  host_prompt_clear(h, "submit");
+  if (!target[0]) {
+    host_dir_op_log(h, "link", source, dest, "", "", 0, 0, "",
+                    "no_target", 0);
+    return 1;
+  }
+  if (json_escape_string(dest, esc_dest, sizeof(esc_dest)) != 0 ||
+      json_escape_string(target, esc_target, sizeof(esc_target)) != 0 ||
+      json_escape_string(view, esc_view, sizeof(esc_view)) != 0)
+    return 0;
+  if (view[0])
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"link\",\"target\":\"%s\",\"to\":\"%s\","
+             "\"view\":\"%s\"", esc_target, esc_dest, esc_view);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"link\",\"target\":\"%s\",\"to\":\"%s\"",
+             esc_target, esc_dest);
+  ok = host_send_window_request(h, "dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  dr = service_client_last_dir_response(h->svc);
+  disp_target = dr && dr->target && dr->target[0] ? dr->target : dest;
+  disp_link = dr && dr->link_target && dr->link_target[0]
+                  ? dr->link_target : target;
+  host_dir_op_log(h, "link", source, dest, "", target, ok, response_ok,
+                  code,
+                  ok ? (response_ok ? "" : "response_error") : "send_failed",
+                  1);
+  log_escape_text(disp_target, esc_disp_target, sizeof(esc_disp_target));
+  log_escape_text(disp_link, esc_disp_link, sizeof(esc_disp_link));
+  log_escape_text(dest, esc_disp_dest, sizeof(esc_disp_dest));
+  printf("info host_prompt_result kind=dir-link action=%s target=\"%s\" "
+         "link_target=\"%s\" destination=\"%s\" ok=%d response_ok=%d "
+         "code=%s\n",
+         action ? action : "submit", esc_disp_target, esc_disp_link,
+         esc_disp_dest, ok, response_ok, code ? code : "");
+  fflush(stdout);
+  return ok;
+}
+
+
+static int host_markdown_filename(const char *p) {
+  const char *base;
+  size_t n;
+  char ext[16];
+  size_t i;
+  size_t elen;
+
+  if (!p || !p[0])
+    return 0;
+  base = strrchr(p, '/');
+  base = base ? base + 1 : p;
+  base = strrchr(base, '\\') ? strrchr(base, '\\') + 1 : base;
+  n = strlen(base);
+  if (n < 3)
+    return 0;
+  elen = n < sizeof(ext) - 1 ? n : sizeof(ext) - 1;
+  for (i = 0; i < elen; i++)
+    ext[i] = (char)tolower((unsigned char)base[i]);
+  ext[elen] = '\0';
+  return (strcmp(ext + strlen(ext) - 3, ".md") == 0) ||
+         (n >= 9 && strcmp(ext + strlen(ext) - 9, ".markdown") == 0) ||
+         (n >= 6 && strcmp(ext + strlen(ext) - 6, ".mdown") == 0) ||
+         (n >= 4 && strcmp(ext + strlen(ext) - 4, ".mkd") == 0);
+}
+
+
+int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
+  char fields[1024];
+  char view[128];
+  char esc[512];
+  char sel[512];
+  char child[512];
+  const char *dirpath;
+  int edge;
+
+  if (!tok || !tok[0] || !e)
+    return 0;
+  edge = host_buffer_edge_token(tok);
+  if (edge >= 0)
+    return host_dir_buffer_edge(h, e, edge);
+  if (json_escape_string(e->id ? e->id : "", view, sizeof(view)) != 0)
+    return 0;
+  dirpath = e->listing_path ? e->listing_path : ".";
+  if (strcmp(tok, "Page_Down") == 0 || strcmp(tok, "PageDown") == 0 ||
+      strcmp(tok, "C-v") == 0 || strcmp(tok, "Page_Up") == 0 ||
+      strcmp(tok, "PageUp") == 0 || strcmp(tok, "A-v") == 0) {
+    const ServicePane *p = host_pane_for_entry(service_client_view(h->svc), e);
+    int rows = p ? host_pane_content_rows(p) : h->vis_rows;
+    int page = rows > 1 ? rows - 1 : 1;
+    int down = strcmp(tok, "Page_Down") == 0 ||
+               strcmp(tok, "PageDown") == 0 || strcmp(tok, "C-v") == 0;
+
+    h->axis_pending_dy = 0;
+    h->axis_accum_y = 0.0;
+    printf("info host_dir_page action=%s source=key seq=%s page=%d\n",
+           down ? "down" : "up", tok, page);
+    fflush(stdout);
+    if (p && p->id && p->id[0]) {
+      char pane_esc[128];
+      char scroll_fields[256];
+
+      if (json_escape_string(p->id, pane_esc, sizeof(pane_esc)) == 0) {
+        snprintf(scroll_fields, sizeof(scroll_fields),
+                 "\"pane\":\"%s\",\"dy\":%d",
+                 pane_esc, down ? page : -page);
+        (void)host_send_window_request(h, "view-scroll", scroll_fields);
+      }
+    }
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"move\",\"delta\":%d,\"view\":\"%s\"",
+             down ? page : -page, view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "n") == 0 || strcmp(tok, "Down") == 0 ||
+      strcmp(tok, "C-n") == 0) {
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"move\",\"delta\":1,\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "p") == 0 || strcmp(tok, "Up") == 0 ||
+      strcmp(tok, "C-p") == 0) {
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"move\",\"delta\":-1,\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "^") == 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"up\",\"view\":\"%s\"",
+             view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "g") == 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"refresh\",\"view\":\"%s\"",
+             view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "s") == 0) {
+    host_pending_set(h, "s", "dir_sort");
+    return 1;
+  }
+  if (strcmp(tok, "s n") == 0)
+    return host_dir_sort_request(h, e, "name");
+  if (strcmp(tok, "s s") == 0)
+    return host_dir_sort_request(h, e, "size");
+  if (strcmp(tok, "s t") == 0)
+    return host_dir_sort_request(h, e, "time");
+  if (strcmp(tok, "s h") == 0)
+    return host_dir_visibility_request(h, e, "show-hidden", "key");
+  if (strcmp(tok, "s b") == 0)
+    return host_dir_visibility_request(h, e, "show-backups", "key");
+  if (tok[0] == 's' && tok[1] == ' ') {
+    host_key_empty(h, tok, "key");
+    return 1;
+  }
+  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0) {
+    int page = h->vis_rows > 1 ? h->vis_rows / 2 : 1;
+
+    if (page < 1)
+      page = 1;
+    host_scroll_by(h, page);
+    return 1;
+  }
+  if (strcmp(tok, "Backspace") == 0) {
+    int page = h->vis_rows > 1 ? h->vis_rows / 2 : 1;
+
+    if (page < 1)
+      page = 1;
+    host_scroll_by(h, -page);
+    return 1;
+  }
+  if (strcmp(tok, "F") == 0) {
+    host_prompt_open(h, "dir-filter", dirpath, e->id ? e->id : "", "",
+                     e->listing_filter ? e->listing_filter : "");
+    return 1;
+  }
+  if (strcmp(tok, "m") == 0 || strcmp(tok, "u") == 0) {
+    int unmark = strcmp(tok, "u") == 0;
+    int send = 0;
+
+    host_dir_selection(e, sel, sizeof(sel));
+    if (!sel[0])
+      return 1;
+    if (unmark == host_dir_is_marked(e, sel)) {
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"mark\",\"view\":\"%s\"", view);
+      send = 1;
+    }
+    if (send) {
+      if (!host_send_window_request(h, "dir", fields))
+        return 0;
+      if (!service_client_last_ok(h->svc))
+        return 1;
+    }
+    return 1;
+  }
+  if (strcmp(tok, "U") == 0) {
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"clear-marks\",\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "t") == 0) {
+    host_dir_toggle_marks(h, e, view);
+    return 1;
+  }
+  if (strcmp(tok, "+") == 0) {
+    host_prompt_open(h, "dir-mkdir", dirpath, e->id ? e->id : "", "", "");
+    return 1;
+  }
+  if (strcmp(tok, "c") == 0 || strcmp(tok, "r") == 0) {
+    const char *kind = strcmp(tok, "c") == 0 ? "dir-copy" : "dir-rename";
+
+    host_dir_child_selection(e, child, sizeof(child));
+    if (!child[0])
+      return 1;
+    host_prompt_open(h, kind, child, e->id ? e->id : "", "", "");
+    return 1;
+  }
+  if (strcmp(tok, "d") == 0 || strcmp(tok, "D") == 0 ||
+      strcmp(tok, "Delete") == 0) {
+    host_dir_child_selection(e, child, sizeof(child));
+    if (!child[0])
+      return 1;
+    host_prompt_open(h, "dir-delete-confirm", child, e->id ? e->id : "", "",
+                     child);
+    return 1;
+  }
+  if (strcmp(tok, "T") == 0) {
+    (void)host_dir_touch_action(h, e, "key");
+    return 1;
+  }
+  if (strcmp(tok, "M") == 0) {
+    (void)host_dir_chmod_prompt_open(h, e, "key");
+    return 1;
+  }
+  if (strcmp(tok, "l") == 0) {
+    (void)host_dir_link_prompt_open(h, e, "key");
+    return 1;
+  }
+  if (strcmp(tok, "e") == 0) {
+    child[0] = '\0';
+    host_dir_child_selection(e, child, sizeof(child));
+    if (host_markdown_filename(child))
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"open\",\"replace\":true,\"editable\":true,"
+               "\"view\":\"%s\"", view);
+    else
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"",
+               view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "o") == 0) {
+    const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
+    int has_next = sv != NULL && sv->n_panes > 1;
+
+    host_dir_selection(e, sel, sizeof(sel));
+    if (e->listing_selection_kind &&
+        strcmp(e->listing_selection_kind, "dir") == 0 && sel[0]) {
+      if (json_escape_string(sel, esc, sizeof(esc)) != 0)
+        return 0;
+      if (has_next) {
+        (void)host_service_pane_next_action(h);
+        snprintf(fields, sizeof(fields),
+                 "\"path\":\"%s\",\"replace\":true", esc);
+      }
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"path\":\"%s\",\"open_in\":\"split\","
+                 "\"orientation\":\"horizontal\"",
+                 esc);
+      return host_send_window_request(h, "open-dir", fields);
+    }
+    if (has_next) {
+      (void)host_service_pane_next_action(h);
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"open\",\"replace\":true,\"view\":\"%s\"",
+               view);
+    }
+    else
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"open\",\"open_in\":\"split\","
+               "\"orientation\":\"horizontal\",\"view\":\"%s\"",
+               view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (strcmp(tok, "q") == 0) {
+    /* Electron Dir q = bury. With a single view/buffer the helper logs a
+     * deterministic no-op without sending a request (preserves M7-T5). */
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  /* Unsupported Electron Dir commands (shell/browser/equal/show-in-folder/
+   * view), removed legacy keys and unbound keys never go to the read-only
+   * service view: show Trich's shrug like any missing command. C-g/Escape
+   * cancel without a command, matching js/Em.mjs. */
+  if (strcmp(tok, "C-g") != 0 && strcmp(tok, "Escape") != 0 &&
+      strcmp(tok, "Esc") != 0)
+    host_key_empty(h, tok, "key");
+  return 1;
+}
+
+
+static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
+  char fields[1024];
+  char esc[512];
+  int edge;
+
+  if (!tok || !tok[0] || !e)
+    return 0;
+  edge = host_buffer_edge_token(tok);
+  if (edge >= 0)
+    return host_scroll_to_edge(h, edge);
+  if (strcmp(tok, "j") == 0 || strcmp(tok, "Down") == 0 ||
+      strcmp(tok, "C-n") == 0) {
+    host_scroll_by(h, 1);
+    return 1;
+  }
+  if (strcmp(tok, "k") == 0 || strcmp(tok, "Up") == 0 ||
+      strcmp(tok, "C-p") == 0) {
+    host_scroll_by(h, -1);
+    return 1;
+  }
+  if (strcmp(tok, "[") == 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"move\",\"delta\":-1");
+    return host_send_window_request(h, "code-row", fields);
+  }
+  if (strcmp(tok, "]") == 0) {
+    snprintf(fields, sizeof(fields), "\"action\":\"move\",\"delta\":1");
+    return host_send_window_request(h, "code-row", fields);
+  }
+  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0) {
+    const ServiceRow *sr = host_code_selected_row(e);
+    const char *selid = host_code_selected_row_id(e);
+    int idx = host_code_row_selected_index(e);
+
+    if (!selid && sr && sr->id && sr->id[0])
+      selid = sr->id;
+    if (selid && selid[0]) {
+      if (json_escape_string(selid, esc, sizeof(esc)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"select\",\"row_id\":\"%s\"", esc);
+      return host_send_window_request(h, "code-row", fields);
+    }
+    if (idx >= 0) {
+      snprintf(fields, sizeof(fields), "\"action\":\"select\",\"index\":%d",
+               idx);
+      return host_send_window_request(h, "code-row", fields);
+    }
+    return 1;
+  }
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
+    const ServiceRow *sr = host_code_selected_row(e);
+    const char *selid = host_code_selected_row_id(e);
+    int idx = host_code_row_selected_index(e);
+
+    if (!selid && sr && sr->id && sr->id[0])
+      selid = sr->id;
+    if (sr && sr->n_actions > 0) {
+      snprintf(fields, sizeof(fields), "\"action\":\"activate\"");
+      return host_send_window_request(h, "code-row", fields);
+    }
+    if (!sr && idx >= 0) {
+      /* Offscreen selected row: activate via global id/index; the service
+       * resolves the row globally and the host reveals/refetches it. */
+      if (selid && selid[0]) {
+        if (json_escape_string(selid, esc, sizeof(esc)) != 0)
+          return 0;
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"activate\",\"row_id\":\"%s\"", esc);
+      }
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"activate\",\"index\":%d", idx);
+      return host_send_window_request(h, "code-row", fields);
+    }
+    if (e->action_open_path && e->action_open_path[0]) {
+      int line = e->action_open_line > 0 ? e->action_open_line : 1;
+      int col = e->action_open_col > 0 ? e->action_open_col : 1;
+      char recent_path[512];
+
+      /* host_send_window_request pumps a fresh view and frees e, so keep
+       * the path needed for recent-file bookkeeping in a local copy. */
+      snprintf(recent_path, sizeof(recent_path), "%s", e->action_open_path);
+      if (json_escape_string(recent_path, esc, sizeof(esc)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+               esc, line, col);
+      if (!host_send_window_request(h, "open-file", fields))
+        return 0;
+      if (service_client_last_ok(h->svc))
+        (void)host_recent_add_path(h, 0, recent_path, "code-row");
+      return 1;
+    }
+    return 1;
+  }
+  if (strcmp(tok, "b") == 0 || strcmp(tok, "p") == 0) {
+    if (host_code_entry_subagent_lane(e)) {
+      printf("info host_code_config action=agent session=%s source=key "
+             "mode=code ok=0 response_ok=0 code=subagent_lane "
+             "reason=subagent_lane no_mutation=1\n",
+             e->session_id ? e->session_id : "");
+      fflush(stdout);
+      return 1;
+    }
+    (void)host_code_apply_agent(h, strcmp(tok, "b") == 0 ? "build" : "planner",
+                                e->session_id, "key");
+    return 1;
+  }
+  if (strcmp(tok, "y") == 0 || strcmp(tok, "a") == 0 ||
+      strcmp(tok, "n") == 0) {
+    const char *decision = strcmp(tok, "y") == 0 ? "once"
+                              : strcmp(tok, "a") == 0 ? "always" : "reject";
+
+    if (e->pending_permission && e->pending_permission[0] &&
+        e->session_id) {
+      char esc_s[256];
+      char esc_p[256];
+
+      if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
+          json_escape_string(e->pending_permission, esc_p,
+                             sizeof(esc_p)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"session\":\"%s\",\"request_id\":\"%s\",\"decision\":\"%s\"",
+               esc_s, esc_p, decision);
+      return host_send_window_request(h, "code-permission", fields);
+    }
+    return 1;
+  }
+  if (strcmp(tok, "q") == 0) {
+    if (e->pending_question && e->pending_question[0] && e->session_id) {
+      host_prompt_open_question(h, e);
+      return 1;
+    }
+    return 0;
+  }
+  if (strcmp(tok, "Escape") == 0 || strcmp(tok, "C-g") == 0) {
+    if (e->pending_question && e->pending_question[0] && e->session_id) {
+      char esc_s[256];
+      char esc_q[256];
+
+      if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0 ||
+          json_escape_string(e->pending_question, esc_q, sizeof(esc_q)) != 0)
+        return 0;
+      snprintf(fields, sizeof(fields),
+               "\"session\":\"%s\",\"form_id\":\"%s\",\"cancel\":true",
+               esc_s, esc_q);
+      return host_send_window_request(h, "code-question", fields);
+    }
+    return 0;
+  }
+  return 0;
+}
+
+
+static int host_output_rerun_request(Host *h, const ServiceViewEntry *e) {
+  char esc[128];
+  char fields[256];
+
+  if (!h || !e || !e->id || !e->id[0])
+    return 0;
+  if (json_escape_string(e->id, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"rerun\",\"view\":\"%s\"", esc);
+  return host_send_window_request(h, "shell-run", fields);
+}
+
+
+static int host_output_line_current(Host *h, const ServiceViewEntry *e) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int line = 0;
+
+  if (!h || !e)
+    return 0;
+  if (e->id && h->host_output_line_view[0] &&
+      strcmp(h->host_output_line_view, e->id) == 0)
+    return h->host_output_line;
+  v = service_client_view(h->svc);
+  p = host_pane_for_entry(v, e);
+  if (p && p->first_line > 0)
+    line = p->first_line;
+  return line;
+}
+
+
+/* Send shell-error (navigate/select diagnostic) and, when a valid diagnostic
+ * is selected, follow with the existing interactive open-file replace request
+ * so point/reveal/read-only behavior matches Enter/e elsewhere. */
+HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
+                                               const char *action, int line,
+                                               const char *source) {
+  char esc[160];
+  char fields[512];
+  char view_id[160];
+  char path_esc[1024];
+  char sev_esc[128];
+  char msg_esc[1024];
+  const ServiceErrorNav *nav;
+  const char *st;
+  const char *code;
+  int ok;
+
+  if (!h || !h->svc || !e || !e->id || !e->id[0] || !action)
+    return HOST_CMD_CONTEXT;
+  snprintf(view_id, sizeof(view_id), "%s", e->id);
+  if (json_escape_string(view_id, esc, sizeof(esc)) != 0)
+    return HOST_CMD_FAILED;
+  if (strcmp(action, "line") == 0)
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"line\",\"view\":\"%s\",\"line\":%d",
+             esc, line);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"%s\",\"view\":\"%s\"", action, esc);
+  if (!host_send_window_request(h, "shell-error", fields))
+    return HOST_CMD_FAILED;
+  ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  nav = service_client_last_error_nav(h->svc);
+  st = nav && nav->valid && nav->status[0] ? nav->status : "";
+  path_esc[0] = '\0';
+  sev_esc[0] = '\0';
+  msg_esc[0] = '\0';
+  if (nav && nav->valid) {
+    log_escape_text(nav->path, path_esc, sizeof(path_esc));
+    log_escape_text(nav->severity, sev_esc, sizeof(sev_esc));
+    log_escape_text(nav->message, msg_esc, sizeof(msg_esc));
+  }
+  printf("info host_output action=%s view=%s source=%s ok=%d status=%s "
+         "code=%s count=%d index=%d skipped=%d truncated=%d path=\"%s\" "
+         "line=%d col=%d severity=%s message=\"%s\" output_line=%d\n",
+         action, view_id, source ? source : "", ok, st, code ? code : "",
+         nav && nav->valid ? nav->count : 0,
+         nav && nav->valid ? nav->index : -1,
+         nav && nav->valid ? nav->skipped : 0,
+         nav && nav->valid ? nav->truncated : 0, path_esc,
+         nav && nav->valid ? nav->line : 0,
+         nav && nav->valid ? nav->col : 0, sev_esc, msg_esc,
+         nav && nav->valid ? nav->output_line : 0);
+  fflush(stdout);
+  if (!ok)
+    return HOST_CMD_FAILED;
+  if (!nav || !nav->valid || strcmp(st, "selected") != 0)
+    return HOST_CMD_NOOP;
+  if (!nav->path[0] || nav->line < 1)
+    return HOST_CMD_NOOP;
+  if (json_escape_string(nav->path, path_esc, sizeof(path_esc)) != 0)
+    return HOST_CMD_FAILED;
+  {
+    char open_fields[2048];
+    int oline = nav->line > 0 ? nav->line : 1;
+    int ocol = nav->col > 0 ? nav->col : 1;
+    const ServiceView *v;
+    const ServiceViewEntry *ae;
+    int open_ok;
+    const char *open_code;
+
+    snprintf(open_fields, sizeof(open_fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             path_esc, oline, ocol);
+    if (!host_send_window_request(h, "open-file", open_fields)) {
+      printf("info host_output action=open_error view=%s source=%s ok=0 "
+             "reason=send_failed\n", view_id, source ? source : "");
+      fflush(stdout);
+      return HOST_CMD_NOOP;
+    }
+    open_ok = service_client_last_ok(h->svc);
+    open_code = service_client_last_code(h->svc);
+    v = service_client_view(h->svc);
+    ae = service_active_entry(v);
+    printf("info host_output action=open_error view=%s source=%s ok=%d "
+           "code=%s opened_view=%s point_line=%d point_col=%d\n",
+           view_id, source ? source : "", open_ok,
+           open_code ? open_code : "",
+           ae && ae->id ? ae->id : "",
+           ae ? ae->point_line : -1, ae ? ae->point_col : -1);
+    fflush(stdout);
+    return open_ok ? HOST_CMD_OK : HOST_CMD_NOOP;
+  }
+}
+
+
+static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) {
+  int edge;
+  int page;
+
+  if (!tok || !tok[0] || !e)
+    return 0;
+  edge = host_buffer_edge_token(tok);
+  if (edge >= 0)
+    return host_scroll_to_edge(h, edge);
+  if (strcmp(tok, "j") == 0 || strcmp(tok, "Down") == 0 ||
+      strcmp(tok, "C-n") == 0) {
+    host_scroll_by(h, 1);
+    return 1;
+  }
+  if (strcmp(tok, "k") == 0 || strcmp(tok, "Up") == 0 ||
+      strcmp(tok, "C-p") == 0) {
+    host_scroll_by(h, -1);
+    return 1;
+  }
+  page = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+  if (strcmp(tok, " ") == 0 || strcmp(tok, "Space") == 0) {
+    host_scroll_by(h, page);
+    return 1;
+  }
+  if (strcmp(tok, "Backspace") == 0) {
+    host_scroll_by(h, -page);
+    return 1;
+  }
+  if (strcmp(tok, "g") == 0) {
+    if (e->output_running) {
+      printf("info host_output action=rerun view=%s ok=0 reason=running "
+             "status=%s\n",
+             e->id ? e->id : "",
+             e->output_status ? e->output_status : "");
+      fflush(stdout);
+      return 1;
+    }
+    (void)host_output_rerun_request(h, e);
+    return 1;
+  }
+  if (strcmp(tok, "n") == 0 || strcmp(tok, "p") == 0) {
+    (void)host_output_error_request(h, e, strcmp(tok, "n") == 0 ? "next" : "prev",
+                                    -1, "key");
+    return 1;
+  }
+  if (strcmp(tok, "Enter") == 0) {
+    int line = host_output_line_current(h, e);
+
+    (void)host_output_error_request(h, e, "line", line, "key");
+    return 1;
+  }
+  if (strcmp(tok, "q") == 0) {
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_service_focused_key(Host *h, const char *tok) {
+  const ServiceViewEntry *e = host_focused_entry(h);
+
+  if (!e)
+    return 0;
+  if (host_entry_is_dir(e))
+    return host_dir_key(h, e, tok);
+  if (host_entry_is_code(e))
+    return host_code_key(h, e, tok);
+  if (host_entry_is_output(e))
+    return host_output_key(h, e, tok);
+  if (host_entry_is_processes(e))
+    return host_processes_key(h, e, tok, "key");
+  if (host_entry_is_markdown(e))
+    return host_markdown_key(h, e, tok, "key");
+  return 0;
+}
+
+
+/* Editable service keys handled by the Go editor core (logic-go core.go
+ * handleKey/handlePromptKey/editops). Used only to distinguish typing and
+ * bound editor commands from command-less keys so the host can show Trich's
+ * shrug without changing service semantics. */
+int host_service_editable_key_bound(const Host *h, const char *seq) {
+  static const char *editor_keys[] = {
+    "A->", "M->", "End", "A-<", "M-<", "Home",
+    "A-,", "M-,", "A-.", "M-.",
+    "C-f", "C-b", "A-f", "M-f", "A-b", "M-b",
+    "A-d", "M-d", "A-Delete", "M-Delete",
+    "A-Backspace", "M-Backspace", "A-BS", "M-BS",
+    "A-c", "M-c", "A-l", "M-l", "A-u", "M-u", "A-t", "M-t",
+    "A-=", "M-=", "A-z", "M-z",
+    "C-A-a", "C-A-e", "C-n", "C-p", "C-a", "C-e", "C-k",
+    "A-w", "M-w", "C-w", "C-y", "A-y", "M-y",
+    "C-d", "Delete", "Backspace", "BS", "Enter", "RET", "Return",
+    "C-m", "C-j", "A-j", "M-j", "/", "}", "Tab", "C-i", "A-%", "M-%",
+    "C-s", "C-r",
+    "C-space", "C-@", "M-@", "C-/", "C-z", "M-/", "A-/",
+    "C-g", "Escape", "Esc", "C-l", "C-v", "A-v",
+    "Page_Up", "Page_Down", "PageUp", "PageDown",
+    "Left", "ArrowLeft", "Right", "ArrowRight",
+    "C-x C-s", "C-x C-f", "C-x u", "C-x C-r", "C-x r",
+    "C-x C-x", "C-x t", "C-x Tab", "C-x o", "C-x C-c",
+    "C-c ;", "C-c A-r"
+  };
+  static const char *prompt_keys[] = {
+    "Enter", "RET", "Return", "C-m", "C-g", "Escape", "Esc",
+    "Backspace", "BS", "Delete", "C-d", "Left", "ArrowLeft", "C-b",
+    "Right", "ArrowRight", "C-f", "Home", "C-a", "End", "C-e",
+    "C-u", "C-w", "C-s", "C-r", "Space", "SPC", "!",
+    "y", "n", "a", "c"
+  };
+  const ServiceView *v;
+  size_t i;
+
+  if (!seq || !seq[0])
+    return 1;
+  if (!seq[1]) {
+    unsigned char c = (unsigned char)seq[0];
+
+    if (c >= 32 && c < 127)
+      return 1;
+  }
+  v = h && h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->prompt_active) {
+    for (i = 0; i < sizeof(prompt_keys) / sizeof(prompt_keys[0]); i++)
+      if (strcmp(seq, prompt_keys[i]) == 0)
+        return 1;
+    return 0;
+  }
+  for (i = 0; i < sizeof(editor_keys) / sizeof(editor_keys[0]); i++)
+    if (strcmp(seq, editor_keys[i]) == 0)
+      return 1;
+  return 0;
+}
+
+
+/* Lexically normalize a path for parent navigation. Leading `/` is preserved
+ * (absolute roots and outside-workspace absolute listings keep their canonical
+ * prefix), leading `..` attempts are preserved for relative paths, and control
+ * bytes/drive prefixes are rejected. */
+static int host_parent_norm_rel(const char *raw, char *out, size_t cap) {
+  const char *p;
+  size_t n = 0;
+  int absolute = 0;
+
+  if (!raw || !raw[0] || cap == 0)
+    return 0;
+  if (isalpha((unsigned char)raw[0]) && raw[1] == ':')
+    return 0;
+  for (p = raw; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+
+    if (c < 0x20 || c == 0x7f)
+      return 0;
+  }
+  p = raw;
+  if (*p == '/') {
+    absolute = 1;
+    if (cap < 2)
+      return 0;
+    out[n++] = '/';
+    p++;
+  }
+  while (*p) {
+    const char *seg = p;
+    size_t len;
+
+    while (*p && *p != '/')
+      p++;
+    len = (size_t)(p - seg);
+    if (len == 0 || (len == 1 && seg[0] == '.')) {
+      if (*p == '/')
+        p++;
+      continue;
+    }
+    if (len == 2 && seg[0] == '.' && seg[1] == '.') {
+      if (absolute) {
+        /* Clamp `..` at the filesystem root. */
+      }
+      else if (n == 0) {
+        if (n + 2 >= cap)
+          return 0;
+        memcpy(out + n, "..", 2);
+        n += 2;
+      }
+      else {
+        size_t start = n;
+
+        while (start > 0 && out[start - 1] != '/')
+          start--;
+        if (n - start == 2 && out[start] == '.' && out[start + 1] == '.') {
+          if (n + 3 >= cap)
+            return 0;
+          out[n++] = '/';
+          out[n++] = '.';
+          out[n++] = '.';
+        }
+        else if (absolute && start <= 1)
+          n = 1;
+        else
+          n = start > 0 ? start - 1 : 0;
+      }
+    }
+    else {
+      if (n > 0 && out[n - 1] != '/') {
+        if (n + 1 >= cap)
+          return 0;
+        out[n++] = '/';
+      }
+      if (n + len >= cap)
+        return 0;
+      memcpy(out + n, seg, len);
+      n += len;
+    }
+    if (*p == '/')
+      p++;
+  }
+  if (n == 0) {
+    if (cap < 2)
+      return 0;
+    out[0] = '.';
+    out[1] = '\0';
+    return 1;
+  }
+  out[n] = '\0';
+  return 1;
+}
+
+
+static void host_parent_dirname(const char *path, char *out, size_t cap) {
+  const char *slash;
+  size_t plen;
+
+  if (!path || !path[0]) {
+    snprintf(out, cap, ".");
+    return;
+  }
+  if (strcmp(path, "/") == 0) {
+    snprintf(out, cap, "/");
+    return;
+  }
+  plen = strlen(path);
+  if (strcmp(path, "..") == 0 ||
+      (plen >= 3 && strcmp(path + plen - 3, "/..") == 0)) {
+    if (plen + 3 < cap) {
+      snprintf(out, cap, "%s/..", path);
+      return;
+    }
+    snprintf(out, cap, ".");
+    return;
+  }
+  slash = strrchr(path, '/');
+  if (!slash || slash == path) {
+    if (!slash && path[0] == '/')
+      snprintf(out, cap, "/");
+    else if (slash == path && path[0] == '/')
+      snprintf(out, cap, "/");
+    else
+      snprintf(out, cap, ".");
+    return;
+  }
+  {
+    size_t n = (size_t)(slash - path);
+
+    if (n >= cap)
+      n = cap - 1;
+    memcpy(out, path, n);
+    out[n] = '\0';
+  }
+}
+
+
+int host_service_parent_action(Host *h) {
+  char fields[2048];
+  char esc_dir[1024];
+  char esc_reveal[1024];
+  const ServiceViewEntry *e;
+  char dir[512];
+  char reveal[512];
+  char norm[512];
+  char listing[512];
+
+  if (!h->svc)
+    return 0;
+  dir[0] = '\0';
+  reveal[0] = '\0';
+  e = host_focused_entry(h);
+  if (host_entry_is_dir(e)) {
+    snprintf(listing, sizeof(listing), "%s",
+             e->listing_path && e->listing_path[0] ? e->listing_path : ".");
+    if (host_parent_norm_rel(listing, norm, sizeof(norm))) {
+      if (strcmp(norm, ".") == 0) {
+        snprintf(dir, sizeof(dir), ".");
+        reveal[0] = '\0';
+      }
+      else {
+        host_parent_dirname(norm, dir, sizeof(dir));
+        snprintf(reveal, sizeof(reveal), "%s", norm);
+      }
+    }
+  }
+  else if (host_entry_is_editable(e) && e->buffer_name &&
+           e->buffer_name[0] && e->buffer_name[0] != '*') {
+    if (host_parent_norm_rel(e->buffer_name, norm, sizeof(norm)) &&
+        strcmp(norm, ".") != 0) {
+      host_parent_dirname(norm, dir, sizeof(dir));
+      snprintf(reveal, sizeof(reveal), "%s", norm);
+    }
+  }
+  else if (host_entry_is_markdown(e) && e->markdown.source_path &&
+           e->markdown.source_path[0]) {
+    if (host_parent_norm_rel(e->markdown.source_path, norm, sizeof(norm)) &&
+        strcmp(norm, ".") != 0) {
+      host_parent_dirname(norm, dir, sizeof(dir));
+      snprintf(reveal, sizeof(reveal), "%s", norm);
+    }
+  }
+  if (!dir[0])
+    snprintf(dir, sizeof(dir), ".");
+  if (reveal[0] && strcmp(reveal, dir) == 0)
+    reveal[0] = '\0';
+  if (json_escape_string(dir, esc_dir, sizeof(esc_dir)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+           esc_dir);
+  if (reveal[0]) {
+    if (json_escape_string(reveal, esc_reveal, sizeof(esc_reveal)) != 0)
+      return 0;
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"reveal\":\"%s\"", esc_reveal);
+  }
+  if (!host_send_window_request(h, "open-dir", fields))
+    return 0;
+  if (reveal[0] && service_client_last_ok(h->svc)) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = service_active_entry(v);
+    int matched = ae && host_entry_is_dir(ae) &&
+                  ae->listing_selection_path &&
+                  strcmp(ae->listing_selection_path, reveal) == 0;
+
+    if (!matched) {
+      /* Legacy service compatibility: old open-dir ignores reveal, so fall
+       * back to a separate reveal only when selection did not land on it. */
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"reveal\",\"path\":\"%s\"", esc_reveal);
+      host_send_window_request(h, "dir", fields);
+    }
+  }
+  return 1;
+}
+
+
+static int host_service_pane_next_action(Host *h) {
+  const ServiceView *v;
+  char fields[1024];
+  int i;
+  int found = -1;
+
+  if (!h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (v->n_panes > 1) {
+    for (i = 0; i < v->n_panes; i++) {
+      if (v->active_pane && v->panes[i].id &&
+          strcmp(v->panes[i].id, v->active_pane) == 0) {
+        found = i;
+        break;
+      }
+    }
+    if (found >= 0) {
+      const char *nextid = v->panes[(found + 1) % v->n_panes].id;
+
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", nextid ? nextid : "");
+      return host_send_window_request(h, "focus", fields);
+    }
+  }
+  return 1;
+}
+
+
+static int host_app_dir_resolve(char *out, size_t cap) {
+  char exe[4096];
+  char cur[4096];
+  char cand[4096];
+  char rp[4096];
+  ssize_t n;
+  char *slash;
+  int depth;
+
+  if (!out || cap < 2)
+    return 0;
+  out[0] = '\0';
+  n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n <= 0 || (size_t)n >= sizeof(exe))
+    return 0;
+  exe[n] = '\0';
+  slash = strrchr(exe, '/');
+  if (slash)
+    *slash = '\0';
+  else
+    snprintf(exe, sizeof(exe), "%s", ".");
+  if (!exe[0])
+    snprintf(exe, sizeof(exe), "%s", "/");
+  snprintf(cur, sizeof(cur), "%s", exe);
+  for (depth = 0; depth < 16; depth++) {
+    const char *base = strrchr(cur, '/');
+    char *s;
+
+    base = base ? base + 1 : cur;
+    if (strcmp(base, "host-wayland") == 0) {
+      struct stat st;
+
+      snprintf(cand, sizeof(cand), "%s", cur);
+      s = strrchr(cand, '/');
+      if (s) {
+        if (s == cand)
+          snprintf(cand, sizeof(cand), "%s", "/");
+        else
+          *s = '\0';
+        if (stat(cand, &st) == 0 && S_ISDIR(st.st_mode)) {
+          if (realpath(cand, rp))
+            snprintf(out, cap, "%s", rp);
+          else
+            snprintf(out, cap, "%s", cand);
+          return 1;
+        }
+      }
+    }
+    {
+      struct stat st;
+      int k = snprintf(cand, sizeof(cand), "%s/package.json", cur);
+
+      if (k > 0 && (size_t)k < sizeof(cand) &&
+          stat(cand, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (realpath(cur, rp))
+          snprintf(out, cap, "%s", rp);
+        else
+          snprintf(out, cap, "%s", cur);
+        return 1;
+      }
+    }
+    if (strcmp(cur, "/") == 0 || !cur[0])
+      break;
+    slash = strrchr(cur, '/');
+    if (!slash)
+      break;
+    if (slash == cur)
+      snprintf(cur, sizeof(cur), "%s", "/");
+    else
+      *slash = '\0';
+  }
+  return 0;
+}
+
+
+static HostCmdResult host_goto_open_dir(Host *h, const char *command,
+                                        const char *target_label,
+                                        const char *target_abs,
+                                        const char *key, const char *source) {
+  char rel[4096];
+  char esc[8192];
+  char fields[8600];
+  char msg[384];
+  const char *reason = NULL;
+  size_t rootlen;
+  size_t tlen;
+  const char *mode = host_command_mode_name(h);
+  int ok;
+  int response_ok;
+  const char *ctx = h && h->svc ? "service"
+                                : (h && h->core ? "core" : "host");
+
+  if (!h || !h->svc || !target_abs || !target_abs[0]) {
+    reason = "no_dir_context";
+    goto fail;
+  }
+  if (!h->host_file_root[0] || strchr(target_abs, '\n') ||
+      strchr(target_abs, '\r')) {
+    reason = "no_workspace";
+    goto fail;
+  }
+  rootlen = strlen(h->host_file_root);
+  tlen = strlen(target_abs);
+  if (strcmp(target_abs, h->host_file_root) == 0)
+    snprintf(rel, sizeof(rel), "%s", ".");
+  else if (strcmp(h->host_file_root, "/") == 0 && target_abs[0] == '/' &&
+           target_abs[1])
+    snprintf(rel, sizeof(rel), "%s", target_abs + 1);
+  else if (rootlen > 0 && tlen > rootlen &&
+           strncmp(target_abs, h->host_file_root, rootlen) == 0 &&
+           target_abs[rootlen] == '/')
+    snprintf(rel, sizeof(rel), "%s", target_abs + rootlen + 1);
+  else
+    snprintf(rel, sizeof(rel), "%s", target_abs);
+  if (json_escape_string(rel, esc, sizeof(esc)) != 0) {
+    reason = "invalid_path";
+    goto fail;
+  }
+  snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+           esc);
+  ok = host_send_window_request(h, "open-dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  printf("info host_goto command=\"%s\" target=%s key=\"%s\" path=\"%s\" "
+         "ok=%d response_ok=%d result=%s context=%s mode=%s source=%s\n",
+         command, target_label, key ? key : "", esc, ok && response_ok,
+         response_ok, ok && response_ok ? "ok" : "failed", ctx, mode,
+         source ? source : "key");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  if (ok && response_ok)
+    return HOST_CMD_OK;
+  reason = ok ? (service_client_last_code(h->svc)[0]
+                     ? service_client_last_code(h->svc) : "failed")
+              : "send_failed";
+  snprintf(msg, sizeof(msg), "%s: %s", command, reason);
+  host_yell(h, source ? source : "key", msg);
+  return HOST_CMD_FAILED;
+fail:
+  printf("info host_goto command=\"%s\" target=%s ok=0 result=noop "
+         "reason=%s context=%s mode=%s source=%s\n",
+         command, target_label, reason ? reason : "failed", ctx, mode,
+         source ? source : "key");
+  fflush(stdout);
+  if (h) {
+    const char *pretty = reason ? reason : "failed";
+
+    if (strcmp(pretty, "no_workspace") == 0)
+      pretty = "no workspace";
+    else if (strcmp(pretty, "no_dir_context") == 0)
+      pretty = "no service";
+    snprintf(msg, sizeof(msg), "%s: %s", command, pretty);
+    host_yell(h, source ? source : "key", msg);
+    h->redraw_needed = 1;
+  }
+  return HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_goto_trich(Host *h, const char *arg) {
+  char dir[4096];
+  const char *src = host_action_source(h, "command");
+  char msg[384];
+
+  (void)arg;
+  if (!host_app_dir_resolve(dir, sizeof(dir))) {
+    printf("info host_goto command=\"goto trich\" target=trich ok=0 "
+           "result=noop reason=app_dir_unavailable context=%s mode=%s "
+           "source=%s\n",
+           h && h->svc ? "service" : (h && h->core ? "core" : "host"),
+           host_command_mode_name(h), src);
+    fflush(stdout);
+    snprintf(msg, sizeof(msg), "goto trich: app directory unavailable");
+    host_yell(h, src, msg);
+    return HOST_CMD_NOOP;
+  }
+  return host_goto_open_dir(h, "goto trich", "trich", dir, "A-g e", src);
+}
+
+
+static const char *host_goto_home_reason_text(const char *reason) {
+  if (!reason || !reason[0])
+    return "home unavailable";
+  if (strcmp(reason, "home_unavailable") == 0)
+    return "home unavailable";
+  if (strcmp(reason, "dir_symlink") == 0)
+    return "home is a symlink";
+  if (strcmp(reason, "dir_missing") == 0)
+    return "home not found";
+  if (strcmp(reason, "dir_not_dir") == 0)
+    return "home is not a directory";
+  if (strcmp(reason, "dir_unreadable") == 0)
+    return "home is unreadable";
+  if (strcmp(reason, "invalid_path") == 0)
+    return "invalid home path";
+  return reason;
+}
+
+
+static HostCmdResult host_cmd_goto_home(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  const char *mode = h ? host_command_mode_name(h) : "host";
+  const char *ctx = h && h->svc ? "service"
+                                : (h && h->core ? "core" : "host");
+  char msg[384];
+  int ok;
+  int response_ok;
+  const char *code;
+  int files = 0;
+
+  (void)arg;
+  if (!h || !h->svc) {
+    printf("info host_goto command=\"goto home\" target=home key=\"A-g h\" "
+           "ok=0 result=noop reason=no_service context=%s mode=%s source=%s\n",
+           ctx, mode, src);
+    fflush(stdout);
+    snprintf(msg, sizeof(msg), "goto home: service unavailable");
+    host_yell(h, src, msg);
+    return HOST_CMD_NOOP;
+  }
+  ok = host_send_window_request(h, "goto-home", "\"replace\":true");
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  if (ok && response_ok) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = service_active_entry(v);
+
+    if (host_entry_is_dir(ae))
+      files = ae->listing_entries;
+    printf("info host_goto command=\"goto home\" target=home key=\"A-g h\" "
+           "path=\"~\" ok=1 response_ok=1 result=ok files=%d context=service "
+           "mode=%s source=%s\n",
+           files, mode, src);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return HOST_CMD_OK;
+  }
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  if (!code || !code[0])
+    code = "failed";
+  printf("info host_goto command=\"goto home\" target=home key=\"A-g h\" "
+         "ok=0 result=noop reason=%s context=service mode=%s source=%s\n",
+         code, mode, src);
+  fflush(stdout);
+  snprintf(msg, sizeof(msg), "goto home: %s",
+           host_goto_home_reason_text(code));
+  host_yell(h, src, msg);
+  h->redraw_needed = 1;
+  return HOST_CMD_NOOP;
+}
+
+
+/* ---------- todo 066 goto-definition candidate picker ---------- */
+/* Picker selection lives in the existing host prompt cursor field (non-editable
+ * list picker), candidate rows are borrowed from service-client's parsed
+ * bounded candidate list; no host_internal.h struct change is required. */
+
+static void host_goto_picker_escape(const char *src, char *dst, size_t cap) {
+  log_escape_text(src ? src : "", dst, cap);
+}
+
+int host_goto_picker_selected(const Host *h);
+
+static void host_goto_picker_preview_log(Host *h, const char *event,
+                                         const char *source) {
+  const ServiceCandidates *c;
+  const ServiceCandidate *it;
+  char path_esc[512];
+  char root_esc[256];
+  int sel;
+
+  if (!h || !h->svc)
+    return;
+  c = service_client_last_candidates(h->svc);
+  if (!c || !c->present || c->n_candidates <= 0)
+    return;
+  sel = host_goto_picker_selected(h);
+  if (sel < 0 || sel >= c->n_candidates)
+    return;
+  it = &c->items[sel];
+  log_escape_text(it->path ? it->path : "", path_esc, sizeof(path_esc));
+  log_escape_text(it->root_path ? it->root_path : "", root_esc,
+                  sizeof(root_esc));
+  printf("info host_picker_preview event=%s source=%s selection=%d count=%d "
+         "id=%s kind=%s role=%s provider=%s root_id=%s root_path=\"%s\" "
+         "line=%d col=%d path=\"%s\"\n",
+         event ? event : "", source ? source : "", sel, c->n_candidates,
+         it->id ? it->id : "", it->kind ? it->kind : "",
+         it->role ? it->role : "", it->provider ? it->provider : "",
+         it->root_id ? it->root_id : "", root_esc, it->line, it->col,
+         path_esc);
+  fflush(stdout);
+}
+
+int host_goto_picker_count(const Host *h) {
+  const ServiceCandidates *c;
+
+  if (!h || !h->svc)
+    return 0;
+  c = service_client_last_candidates(h->svc);
+  if (!c || !c->present || c->n_candidates <= 0)
+    return 0;
+  return c->n_candidates;
+}
+
+int host_goto_picker_selected(const Host *h) {
+  int count = host_goto_picker_count(h);
+  int sel;
+
+  if (count <= 0)
+    return 0;
+  sel = h ? (int)h->host_prompt_cursor : 0;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  return sel;
+}
+
+int host_goto_picker_open(Host *h, const char *source) {
+  int count;
+
+  if (!h || !h->svc)
+    return 0;
+  count = host_goto_picker_count(h);
+  if (count <= 0)
+    return 0;
+  host_prompt_open(h, "goto-picker", "", "", "", "");
+  h->host_prompt_cursor = 0;
+  printf("info host_picker action=open source=%s count=%d selection=0\n",
+         source ? source : "command", count);
+  fflush(stdout);
+  host_goto_picker_preview_log(h, "open", source ? source : "command");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_goto_picker_move(Host *h, int delta, int page, const char *source) {
+  int count;
+  int sel;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-picker") != 0)
+    return 0;
+  count = host_goto_picker_count(h);
+  if (count <= 0) {
+    printf("info host_picker action=move source=%s selection=0 count=0\n",
+           source ? source : "key");
+    fflush(stdout);
+    return 0;
+  }
+  sel = host_goto_picker_selected(h);
+  if (page == 1)
+    sel = 0;
+  else if (page == -1)
+    sel = count - 1;
+  else if (page == 2)
+    sel += 12;
+  else if (page == -2)
+    sel -= 12;
+  else
+    sel += delta;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->host_prompt_cursor = (size_t)sel;
+  printf("info host_picker action=move source=%s selection=%d count=%d\n",
+         source ? source : "key", sel, count);
+  fflush(stdout);
+  host_prompt_log(h, "edit");
+  host_goto_picker_preview_log(h, "move", source ? source : "key");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_goto_picker_select(Host *h, int one_based_index, const char *candidate_id,
+                            const char *source) {
+  const ServiceCandidates *c;
+  int count;
+  int sel = -1;
+  int i;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-picker") != 0)
+    return 0;
+  c = service_client_last_candidates(h->svc);
+  if (!c || !c->present)
+    return 0;
+  count = host_goto_picker_count(h);
+  if (count <= 0)
+    return 0;
+  if (candidate_id && candidate_id[0]) {
+    for (i = 0; i < count; i++) {
+      if (c->items[i].id && strcmp(c->items[i].id, candidate_id) == 0) {
+        sel = i;
+        break;
+      }
+    }
+  }
+  else if (one_based_index >= 1) {
+    sel = one_based_index - 1;
+  }
+  if (sel < 0 || sel >= count)
+    return 0;
+  h->host_prompt_cursor = (size_t)sel;
+  printf("info host_picker action=select source=%s selection=%d count=%d\n",
+         source ? source : "script", sel, count);
+  fflush(stdout);
+  host_prompt_log(h, "edit");
+  host_goto_picker_preview_log(h, "select", source ? source : "script");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_goto_picker_cancel(Host *h, const char *source) {
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-picker") != 0)
+    return 0;
+  printf("info host_picker action=cancel source=%s selection=%d count=%d "
+         "no_mutation=1\n",
+         source ? source : "key", host_goto_picker_selected(h),
+         host_goto_picker_count(h));
+  fflush(stdout);
+  host_prompt_clear(h, "cancel");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_goto_picker_activate_mode(Host *h, const char *source, int split) {
+  const ServiceCandidates *c;
+  char idbuf[80] = "";
+  char namebuf[260] = "";
+  char pathbuf[4100] = "";
+  char pth_esc[8300];
+  char name_esc[520];
+  char fields[9000];
+  int line = 0;
+  int col = 0;
+  int sel;
+  int count;
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-picker") != 0 || !h->svc)
+    return 0;
+  c = service_client_last_candidates(h->svc);
+  if (!c || !c->present)
+    return 0;
+  count = host_goto_picker_count(h);
+  if (count <= 0)
+    return 0;
+  sel = host_goto_picker_selected(h);
+  if (sel < 0 || sel >= c->n_candidates)
+    return 0;
+  snprintf(idbuf, sizeof(idbuf), "%s", c->items[sel].id ? c->items[sel].id : "");
+  snprintf(namebuf, sizeof(namebuf), "%s",
+           c->items[sel].name ? c->items[sel].name : "");
+  snprintf(pathbuf, sizeof(pathbuf), "%s",
+           c->items[sel].path ? c->items[sel].path : "");
+  line = c->items[sel].line;
+  col = c->items[sel].col;
+  host_goto_picker_escape(namebuf, name_esc, sizeof(name_esc));
+  host_goto_picker_escape(pathbuf, pth_esc, sizeof(pth_esc));
+  if (!pathbuf[0]) {
+    printf("info host_picker action=activate source=%s selection=%d count=%d "
+           "id=%s word=\"%s\" path=\"\" line=0 col=0 ok=0 response_ok=0 "
+           "code=invalid_candidate no_mutation=1\n",
+           source ? source : "key", sel, count, idbuf, name_esc);
+    fflush(stdout);
+    return 0;
+  }
+  if (json_escape_string(pathbuf, pth_esc, sizeof(pth_esc)) != 0)
+    return 0;
+  if (split)
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
+             "\"open_in\":\"split\",\"orientation\":\"vertical\","
+             "\"replace\":true",
+             pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
+  host_prompt_clear(h, "submit");
+  ok = host_send_window_request(h, "open-file", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  if (!(ok && response_ok)) {
+    code = ok ? service_client_last_code(h->svc) : "send_failed";
+    if (!code || !code[0])
+      code = "failed";
+  }
+  printf("info host_picker action=activate source=%s selection=%d count=%d "
+         "id=%s word=\"%s\" path=\"%s\" line=%d col=%d ok=%d "
+         "response_ok=%d code=%s split=%d\n",
+         source ? source : "key", sel, count, idbuf, name_esc, pth_esc,
+         line, col, ok && response_ok ? 1 : 0, response_ok, code,
+         split ? 1 : 0);
+  printf("info host_goto command=\"goto definition\" target=definition "
+         "key=\"A-g d\" ok=%d result=%s word=\"%s\" path=\"%s\" line=%d "
+         "col=%d source=picker\n",
+         ok && response_ok ? 1 : 0, ok && response_ok ? "ok" : "noop",
+         name_esc, pth_esc, line, col);
+  printf("info host_goto_definition command=\"goto definition\" "
+         "target=definition key=\"A-g d\" word=\"%s\" path=\"%s\" line=%d "
+         "col=%d ok=%d response_ok=%d result=%s source=picker\n",
+         name_esc, pth_esc, line, col, ok && response_ok ? 1 : 0, response_ok,
+         ok && response_ok ? "ok" : "noop");
+  fflush(stdout);
+  if (ok && response_ok)
+    host_reveal_cursor(h);
+  h->redraw_needed = 1;
+  return ok && response_ok ? 1 : 0;
+}
+
+int host_goto_picker_activate(Host *h, const char *source) {
+  return host_goto_picker_activate_mode(h, source, 0);
+}
+
+static const char *host_goto_definition_reason_text(const char *code) {
+  if (!code || !code[0])
+    return "failed";
+  if (strcmp(code, "no_tags") == 0)
+    return "no tags";
+  if (strcmp(code, "tag_not_found") == 0)
+    return "tag target not found";
+  if (strcmp(code, "tag_unreadable") == 0)
+    return "tag target unreadable";
+  if (strcmp(code, "tag_path_escapes") == 0)
+    return "invalid tag path";
+  if (strcmp(code, "not_editable") == 0 || strcmp(code, "read_only_view") == 0)
+    return "not editable";
+  return code;
+}
+
+
+static HostCmdResult host_cmd_goto_definition(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  const char *mode = h ? host_command_mode_name(h) : "host";
+  const char *ctx = h && h->svc ? "service"
+                                : (h && h->core ? "core" : "host");
+  char word[256] = "";
+  char pathbuf[512] = "";
+  char msg[384];
+  int line = 0;
+  int col = 0;
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+
+  (void)arg;
+  if (!h || !h->svc) {
+    printf("info host_goto command=\"goto definition\" target=definition "
+           "key=\"A-g d\" ok=0 result=noop reason=no_service context=%s "
+           "mode=%s source=%s\n",
+           ctx, mode, src);
+    printf("info host_goto_definition command=\"goto definition\" "
+           "target=definition key=\"A-g d\" word=\"\" path=\"\" line=0 col=0 "
+           "ok=0 response_ok=0 result=noop reason=no_service context=%s "
+           "mode=%s source=%s\n",
+           ctx, mode, src);
+    fflush(stdout);
+    snprintf(msg, sizeof(msg), "goto definition: service unavailable");
+    host_yell(h, src, msg);
+    return HOST_CMD_NOOP;
+  }
+  if (host_special_on_active_pane(h) ||
+      host_entry_is_editable(host_focused_entry(h)) == 0) {
+    printf("info host_goto command=\"goto definition\" target=definition "
+           "key=\"A-g d\" ok=0 result=noop reason=not_editable context=service "
+           "mode=%s source=%s\n",
+           mode, src);
+    printf("info host_goto_definition command=\"goto definition\" "
+           "target=definition key=\"A-g d\" word=\"\" path=\"\" line=0 col=0 "
+           "ok=0 response_ok=0 result=noop reason=not_editable context=service "
+           "mode=%s source=%s\n",
+           mode, src);
+    fflush(stdout);
+    snprintf(msg, sizeof(msg), "goto definition: not editable");
+    host_yell(h, src, msg);
+    return HOST_CMD_NOOP;
+  }
+  ok = host_send_window_request(h, "goto-definition", "");
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  {
+    const ServiceGotoResponse *gr = service_client_last_goto(h->svc);
+
+    if (gr && gr->present) {
+      if (gr->word)
+        snprintf(word, sizeof(word), "%s", gr->word);
+      if (gr->path)
+        snprintf(pathbuf, sizeof(pathbuf), "%s", gr->path);
+      line = gr->line;
+      col = gr->col;
+    }
+  }
+  {
+    const ServiceCandidates *sc = service_client_last_candidates(h->svc);
+
+    if (ok && response_ok && sc && sc->present) {
+      const char *st = sc->status;
+
+      if (st && strcmp(st, "ambiguous") == 0 && sc->n_candidates > 1) {
+        char eword[512], epath[1024];
+        const char *w = sc->word && sc->word[0] ? sc->word : word;
+
+        log_escape_text(w, eword, sizeof(eword));
+        epath[0] = '\0';
+        printf("info host_goto command=\"goto definition\" "
+               "target=definition key=\"A-g d\" ok=1 result=ambiguous "
+               "word=\"%s\" path=\"\" line=0 col=0 context=service "
+               "mode=%s source=%s\n",
+               eword, mode, src);
+        printf("info host_goto_definition command=\"goto definition\" "
+               "target=definition key=\"A-g d\" word=\"%s\" path=\"\" "
+               "line=0 col=0 ok=1 response_ok=1 result=ambiguous "
+               "context=service mode=%s source=%s\n",
+               eword, mode, src);
+        fflush(stdout);
+        host_goto_picker_open(h, src);
+        h->redraw_needed = 1;
+        return HOST_CMD_OK;
+      }
+      if (st && (strcmp(st, "timed_out") == 0 ||
+                 strcmp(st, "cancelled") == 0 || strcmp(st, "stale") == 0)) {
+        const char *reason = st;
+        char eword[512];
+
+        log_escape_text(sc->word ? sc->word : word, eword, sizeof(eword));
+        printf("info host_goto command=\"goto definition\" "
+               "target=definition key=\"A-g d\" ok=0 result=noop "
+               "reason=%s word=\"%s\" path=\"\" line=0 col=0 "
+               "context=service mode=%s source=%s\n",
+               reason, eword, mode, src);
+        printf("info host_goto_definition command=\"goto definition\" "
+               "target=definition key=\"A-g d\" word=\"%s\" path=\"\" "
+               "line=0 col=0 ok=0 response_ok=1 result=noop reason=%s "
+               "context=service mode=%s source=%s\n",
+               eword, reason, mode, src);
+        fflush(stdout);
+        snprintf(msg, sizeof(msg), "goto definition: %s",
+                 strcmp(st, "timed_out") == 0 ? "timed out" :
+                 strcmp(st, "cancelled") == 0 ? "cancelled" : "stale");
+        host_yell(h, src, msg);
+        h->redraw_needed = 1;
+        return HOST_CMD_NOOP;
+      }
+    }
+  }
+  if (ok && response_ok) {
+    char eword[512], epath[1024];
+
+    log_escape_text(word, eword, sizeof(eword));
+    log_escape_text(pathbuf, epath, sizeof(epath));
+    printf("info host_goto command=\"goto definition\" target=definition "
+           "key=\"A-g d\" ok=1 result=ok word=\"%s\" path=\"%s\" line=%d "
+           "col=%d context=service mode=%s source=%s\n",
+           eword, epath, line, col, mode, src);
+    printf("info host_goto_definition command=\"goto definition\" "
+           "target=definition key=\"A-g d\" word=\"%s\" path=\"%s\" line=%d "
+           "col=%d ok=1 response_ok=1 result=ok context=service mode=%s "
+           "source=%s\n",
+           eword, epath, line, col, mode, src);
+    fflush(stdout);
+    host_reveal_cursor(h);
+    h->redraw_needed = 1;
+    return HOST_CMD_OK;
+  }
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  if (!code || !code[0])
+    code = "failed";
+  {
+    char eword[512], epath[1024];
+
+    log_escape_text(word, eword, sizeof(eword));
+    log_escape_text(pathbuf, epath, sizeof(epath));
+    printf("info host_goto command=\"goto definition\" target=definition "
+           "key=\"A-g d\" ok=0 result=noop reason=%s word=\"%s\" path=\"%s\" "
+           "line=%d col=%d context=service mode=%s source=%s\n",
+           code, eword, epath, line, col, mode, src);
+    printf("info host_goto_definition command=\"goto definition\" "
+           "target=definition key=\"A-g d\" word=\"%s\" path=\"%s\" line=%d "
+           "col=%d ok=0 response_ok=%d result=noop reason=%s context=service "
+           "mode=%s source=%s\n",
+           eword, epath, line, col, response_ok, code, mode, src);
+  }
+  fflush(stdout);
+  if (strcmp(code, "missing_tag") == 0)
+    snprintf(msg, sizeof(msg), "Missing: %s", word[0] ? word : "");
+  else if (strcmp(code, "no_word") == 0)
+    snprintf(msg, sizeof(msg), "Missing definition at point");
+  else if (strcmp(code, "no_tags") == 0)
+    snprintf(msg, sizeof(msg), "goto definition: no tags");
+  else if (strcmp(code, "not_editable") == 0)
+    snprintf(msg, sizeof(msg), "goto definition: not editable");
+  else
+    snprintf(msg, sizeof(msg), "goto definition: %s",
+             host_goto_definition_reason_text(code));
+  host_yell(h, src, msg);
+  h->redraw_needed = 1;
+  return HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_goto_line(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int editable = 0;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (h->host_prompt_active ||
+      (host_special_on_active_pane(h) &&
+       (host_options_active(h) || host_buffers_active(h) ||
+        host_describe_active(h) || host_about_active(h) ||
+        host_describe_command_active(h) || host_man_active(h))) ||
+      (h->options.active && host_special_on_active_pane(h))) {
+    printf("info host_goto command=\"goto line\" target=line key=\"A-g l\" "
+           "ok=0 result=noop reason=overlay_busy context=%s mode=%s "
+           "source=%s\n",
+           h->svc ? "service" : "core", host_command_mode_name(h), src);
+    fflush(stdout);
+    host_yell(h, src, "goto line: close the active overlay first");
+    return HOST_CMD_NOOP;
+  }
+  if (h->svc)
+    editable = host_entry_is_editable(host_focused_entry(h));
+  else if (h->core)
+    editable = slice_current_index(h->core) >= 0;
+  if (!editable) {
+    printf("info host_goto command=\"goto line\" target=line key=\"A-g l\" "
+           "ok=0 result=noop reason=not_editable context=%s mode=%s "
+           "source=%s\n",
+           h->svc ? "service" : "core", host_command_mode_name(h), src);
+    fflush(stdout);
+    host_yell(h, src, "goto line: not editable");
+    return HOST_CMD_NOOP;
+  }
+  host_prompt_open(h, "goto-line", "", "", "", "");
+  printf("info host_goto command=\"goto line\" target=line key=\"A-g l\" "
+         "action=prompt ok=1 context=%s mode=%s source=%s\n",
+         h->svc ? "service" : "core", host_command_mode_name(h), src);
+  fflush(stdout);
+  return HOST_CMD_OK;
+}
+
+
+int host_goto_line_submit(Host *h, const char *source) {
+  char text[128];
+  char *p;
+  size_t n;
+  char *q;
+  long line = 0;
+  long col = 1;
+  int neg = 0;
+  int ok = 0;
+  int response_ok = 1;
+  size_t offset = 0;
+  char offbuf[32];
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "goto-line") != 0)
+    return 0;
+  snprintf(text, sizeof(text), "%.127s", h->host_prompt_text);
+  p = text;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  n = strlen(p);
+  while (n > 0 && (p[n - 1] == ' ' || p[n - 1] == '\t' ||
+                   p[n - 1] == '\r' || p[n - 1] == '\n'))
+    p[--n] = '\0';
+  if (!*p) {
+    host_prompt_error_log(h, "empty_line");
+    return 1;
+  }
+  q = p;
+  if (*q == '-') {
+    neg = 1;
+    q++;
+  }
+  else if (*q == '+')
+    q++;
+  if (*q < '0' || *q > '9') {
+    host_prompt_error_log(h, "invalid_line");
+    return 1;
+  }
+  while (*q >= '0' && *q <= '9') {
+    if (line < 1000000000L)
+      line = line * 10 + (*q - '0');
+    if (line > 1000000000L)
+      line = 1000000000L;
+    q++;
+  }
+  if (neg)
+    line = -line;
+  if (*q == ':' || *q == ',') {
+    q++;
+    if (*q < '0' || *q > '9') {
+      host_prompt_error_log(h, "invalid_line");
+      return 1;
+    }
+    col = 0;
+    while (*q >= '0' && *q <= '9') {
+      if (col < 1000000L)
+        col = col * 10 + (*q - '0');
+      if (col > 1000000L)
+        col = 1000000L;
+      q++;
+    }
+  }
+  if (*q != '\0') {
+    host_prompt_error_log(h, "invalid_line");
+    return 1;
+  }
+  if (line < 1)
+    line = 1;
+  if (col < 1)
+    col = 1;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = NULL;
+    const char *body = NULL;
+    int cur_line = 0;
+    int cur_col = 0;
+    int poff = -1;
+    int has_poff = 0;
+    int rows = 1;
+    int lines = 1;
+    int offset_int = -1;
+
+    if (!host_service_edit_point_state(h, v, &ae, &cur_line, &cur_col, &poff,
+                                       &has_poff, &rows, &lines, &body)) {
+      host_prompt_clear(h, "cancel");
+      printf("info host_goto_line action=jump line=%ld col=%ld offset=0 ok=0 "
+             "response_ok=0 context=service source=%s reason=not_editable\n",
+             line, col, source ? source : "prompt");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (lines < 1)
+      lines = 1;
+    if (line > lines)
+      line = lines;
+    if (line < 1)
+      line = 1;
+    if (col < 1)
+      col = 1;
+    if (body) {
+      size_t len = strlen(body);
+      size_t start = 0;
+      size_t end = 0;
+      long long off;
+
+      line_bounds(body, len, (int)line - 1, &start, &end);
+      off = (long long)start +
+            (long long)offset_for_line_text(body + start, end - start,
+                                            (int)(col - 1));
+      if (off >= 0 && off <= 0x7fffffffLL)
+        offset_int = (int)off;
+    }
+    if (offset_int < 0 && ae) {
+      const char *lt = host_entry_line_for_render(h, ae, (int)line - 1);
+      int lstart = 0;
+
+      if (lt && ae->has_point_offset &&
+          host_window_line_start_offset(h, ae, (int)line - 1, &lstart)) {
+        long long off = (long long)lstart +
+                        (long long)offset_for_line_text(
+                            lt, strlen(lt), (int)(col - 1));
+
+        if (off >= 0 && off <= 0x7fffffffLL)
+          offset_int = (int)off;
+      }
+      if (offset_int < 0 && ae->id && ae->id[0] &&
+          service_client_has_offered(h->svc, "view-point")) {
+        char err[128];
+        int off = -1;
+
+        if (service_client_view_point(h->svc, ae->id, (int)line - 1,
+                                      (int)(col - 1), &off, err,
+                                      sizeof(err)) == 0 &&
+            off >= 0)
+          offset_int = off;
+      }
+    }
+    if (offset_int < 0) {
+      host_prompt_error_log(h, "no_buffer_text");
+      printf("info host_goto_line action=jump line=%ld col=%ld offset=0 ok=0 "
+             "response_ok=0 context=service source=%s reason=no_buffer_text\n",
+             line, col, source ? source : "prompt");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    offset = (size_t)offset_int;
+    snprintf(offbuf, sizeof(offbuf), "%d", offset_int);
+    host_prompt_clear(h, "submit");
+    {
+      int saved_suppress = h->suppress_cursor_reveal;
+
+      /* Trich goto-line reveals with reveal=2 (center), not bottom-edge
+       * reveal. Defer centering until an async set-point completes; suppress
+       * the ordinary nearest-edge cursor reveal in the meantime. */
+      h->suppress_cursor_reveal = 1;
+      h->goto_line_center_pending = 1;
+      ok = host_apply_command(h, "set-point", offbuf);
+      response_ok = ok ? service_client_last_ok(h->svc) : 0;
+      if (host_input_has_work(h) || host_input_inflight(h))
+        response_ok = ok;
+      else {
+        h->goto_line_center_pending = 0;
+        h->suppress_cursor_reveal = saved_suppress;
+        if (ok && response_ok)
+          (void)host_recenter_action(h, "goto-line", "A-g l");
+      }
+    }
+    printf("info host_goto_line action=jump line=%ld col=%ld offset=%zu "
+           "ok=%d response_ok=%d context=service source=%s\n",
+           line, col, offset, ok, response_ok,
+           source ? source : "prompt");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return ok ? 1 : 0;
+  }
+  if (!h->core) {
+    host_prompt_clear(h, "cancel");
+    return 0;
+  }
+  {
+    const char *body;
+    size_t len;
+    int lines;
+    size_t start = 0;
+    size_t end = 0;
+    long long off;
+
+    if (slice_current_index(h->core) < 0) {
+      host_prompt_clear(h, "cancel");
+      printf("info host_goto_line action=jump line=%ld col=%ld offset=0 ok=0 "
+             "response_ok=0 context=core source=%s reason=not_editable\n",
+             line, col, source ? source : "prompt");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    body = slice_current_text(h->core);
+    if (!body) {
+      host_prompt_error_log(h, "no_buffer_text");
+      printf("info host_goto_line action=jump line=%ld col=%ld offset=0 ok=0 "
+             "response_ok=0 context=core source=%s reason=no_buffer_text\n",
+             line, col, source ? source : "prompt");
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    len = strlen(body);
+    lines = count_lines(body, len);
+    if (lines < 1)
+      lines = 1;
+    if (line > lines)
+      line = lines;
+    if (line < 1)
+      line = 1;
+    if (col < 1)
+      col = 1;
+    line_bounds(body, len, (int)line - 1, &start, &end);
+    off = (long long)start +
+          (long long)offset_for_line_text(body + start, end - start,
+                                          (int)(col - 1));
+    if (off < 0 || off > 0x7fffffffLL) {
+      host_prompt_error_log(h, "invalid_line");
+      return 1;
+    }
+    offset = (size_t)off;
+    snprintf(offbuf, sizeof(offbuf), "%zu", offset);
+    host_prompt_clear(h, "submit");
+    ok = host_apply_command(h, "set-point", offbuf);
+    response_ok = ok;
+    if (ok)
+      (void)host_recenter_action(h, "goto-line", "A-g l");
+    printf("info host_goto_line action=jump line=%ld col=%ld offset=%zu "
+           "ok=%d response_ok=%d context=core source=%s\n",
+           line, col, offset, ok, response_ok,
+           source ? source : "prompt");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return ok ? 1 : 0;
+  }
+  return 0;
+}
+
+
+static HostCmdResult host_pane_next_or_split_action(Host *h,
+                                                    const char *source) {
+  const ServiceView *v;
+  int panes_before = 0;
+  int panes_after = 0;
+  int ok;
+  int response_ok;
+  const char *branch;
+  const char *mode = host_command_mode_name(h);
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!h->svc) {
+    if (!h->core)
+      return HOST_CMD_CONTEXT;
+    printf("info host_pane_next_or_split command=\"pane next or split\" "
+           "branch=noop reason=core_no_panes panes=0 ok=0 response_ok=1 "
+           "context=core mode=%s source=%s\n",
+           mode, source ? source : "command");
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  v = service_client_view(h->svc);
+  panes_before = v ? v->n_panes : 0;
+  if (panes_before > 1) {
+    branch = "next";
+    ok = host_service_pane_next_action(h);
+  }
+  else {
+    branch = "split";
+    ok = host_send_window_request(
+        h, "pane", "\"action\":\"split\",\"orientation\":\"horizontal\"");
+  }
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  v = service_client_view(h->svc);
+  panes_after = v ? v->n_panes : 0;
+  printf("info host_pane_next_or_split command=\"pane next or split\" "
+         "branch=%s panes_before=%d panes=%d ok=%d response_ok=%d "
+         "result=%s context=service mode=%s source=%s\n",
+         branch, panes_before, panes_after, ok && response_ok, response_ok,
+         ok && response_ok ? "ok" : "failed", mode,
+         source ? source : "command");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok && response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_pane_next_or_split(Host *h, const char *arg) {
+  (void)arg;
+  return host_pane_next_or_split_action(h, host_action_source(h, "command"));
+}
+
+
+static int host_service_code_prompt_action(Host *h, int steer) {
+  char session[160];
+  char view[96];
+  const ServiceViewEntry *e;
+
+  if (!h->svc)
+    return 0;
+  e = host_find_code_entry(h, NULL, session, sizeof(session), view,
+                           sizeof(view));
+  if (!e)
+    return 0;
+  host_prompt_open(h, steer ? "code-steer" : "code-prompt", session, view,
+                   session, "");
+  return 1;
+}
+
+
+static int host_service_code_interrupt_action(Host *h) {
+  char fields[1024];
+  char esc[512];
+  char session[160];
+  char view[96];
+  const ServiceViewEntry *e;
+
+  if (!h->svc)
+    return 0;
+  e = host_find_code_entry(h, NULL, session, sizeof(session), view,
+                           sizeof(view));
+  if (!e)
+    return 0;
+  if (json_escape_string(session, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"session\":\"%s\"", esc);
+  return host_send_window_request(h, "code-interrupt", fields);
+}
+
+
+/* ---------- Code agent/model catalogs, selection and picker state ---------- */
+
+static const ServiceViewEntry *host_code_focused_session_entry(Host *h) {
+  const ServiceViewEntry *e = host_focused_entry(h);
+
+  if (!host_entry_is_code(e) || !e->session_id || !e->session_id[0])
+    return NULL;
+  return e;
+}
+
+static int host_code_entry_subagent_lane(const ServiceViewEntry *e) {
+  return e && e->lane && strcmp(e->lane, "subagent") == 0;
+}
+
+static void host_code_catalog_copy_agents(Host *h, const ServiceCodeConfig *cc) {
+  int i;
+
+  if (!h)
+    return;
+  h->code_agent_count = 0;
+  if (!cc || cc->n_agents <= 0)
+    return;
+  for (i = 0; i < cc->n_agents && i < HOST_CODE_AGENT_CAP; i++) {
+    const ServiceCodeAgent *a = &cc->agents[i];
+    HostCodeAgentItem *dst = &h->code_agents[h->code_agent_count];
+
+    if (!a->id || !a->id[0] || a->hidden)
+      continue;
+    snprintf(dst->id, sizeof(dst->id), "%s", a->id);
+    snprintf(dst->name, sizeof(dst->name), "%s",
+             a->name && a->name[0] ? a->name : a->id);
+    snprintf(dst->mode, sizeof(dst->mode), "%s", a->mode ? a->mode : "");
+    h->code_agent_count++;
+  }
+}
+
+static void host_code_catalog_copy_models(Host *h, const ServiceCodeConfig *cc) {
+  int i;
+  int j;
+
+  if (!h)
+    return;
+  h->code_model_count = 0;
+  h->code_provider_count = 0;
+  if (!cc || cc->n_models <= 0)
+    return;
+  for (i = 0; i < cc->n_models && i < HOST_CODE_MODEL_CAP; i++) {
+    const ServiceCodeModel *m = &cc->models[i];
+    HostCodeModelItem *dst = &h->code_models[h->code_model_count];
+    int p;
+
+    if (!m->id || !m->id[0] || !m->provider_id || !m->provider_id[0])
+      continue;
+    snprintf(dst->id, sizeof(dst->id), "%s", m->id);
+    snprintf(dst->provider, sizeof(dst->provider), "%s", m->provider_id);
+    snprintf(dst->name, sizeof(dst->name), "%s",
+             m->name && m->name[0] ? m->name : m->id);
+    dst->n_variants = 0;
+    for (j = 0; j < m->n_variants && j < HOST_CODE_VARIANT_CAP; j++) {
+      if (!m->variants[j] || !m->variants[j][0])
+        continue;
+      snprintf(dst->variants[dst->n_variants],
+               sizeof(dst->variants[dst->n_variants]), "%s",
+               m->variants[j]);
+      dst->n_variants++;
+    }
+    h->code_model_count++;
+    for (p = 0; p < h->code_provider_count; p++) {
+      if (strcmp(h->code_providers[p], dst->provider) == 0)
+        break;
+    }
+    if (p == h->code_provider_count &&
+        h->code_provider_count < HOST_CODE_PROVIDER_CAP) {
+      size_t pn = strlen(dst->provider);
+      size_t pc = sizeof(h->code_providers[0]);
+
+      if (pn >= pc)
+        pn = pc - 1;
+      memcpy(h->code_providers[h->code_provider_count], dst->provider, pn);
+      h->code_providers[h->code_provider_count][pn] = '\0';
+      h->code_provider_count++;
+    }
+  }
+}
+
+static int host_code_agent_index(const Host *h, const char *agent) {
+  int i;
+
+  if (!h || !agent || !agent[0])
+    return -1;
+  for (i = 0; i < h->code_agent_count; i++) {
+    if (strcmp(h->code_agents[i].id, agent) == 0)
+      return i;
+  }
+  return -1;
+}
+
+static int host_code_provider_index(const Host *h, const char *provider) {
+  int i;
+
+  if (!h || !provider || !provider[0])
+    return -1;
+  for (i = 0; i < h->code_provider_count; i++) {
+    if (strcmp(h->code_providers[i], provider) == 0)
+      return i;
+  }
+  return -1;
+}
+
+static int host_code_model_filtered_index(const Host *h, const char *provider,
+                                          int filter_index) {
+  int i;
+  int seen = 0;
+
+  if (!h || filter_index < 0)
+    return -1;
+  for (i = 0; i < h->code_model_count; i++) {
+    if (provider && provider[0] &&
+        strcmp(h->code_models[i].provider, provider) != 0)
+      continue;
+    if (seen == filter_index)
+      return i;
+    seen++;
+  }
+  return -1;
+}
+
+static int host_code_model_filter_count(const Host *h, const char *provider) {
+  int i;
+  int count = 0;
+
+  if (!h)
+    return 0;
+  for (i = 0; i < h->code_model_count; i++) {
+    if (provider && provider[0] &&
+        strcmp(h->code_models[i].provider, provider) != 0)
+      continue;
+    count++;
+  }
+  return count;
+}
+
+int host_code_picker_count(const Host *h) {
+  if (!h || !h->host_prompt_active)
+    return 0;
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0)
+    return h->code_agent_count;
+  if (strcmp(h->host_prompt_kind, "code-model-picker") != 0)
+    return 0;
+  if (h->code_picker_stage == 0)
+    return h->code_provider_count;
+  if (h->code_picker_stage == 1)
+    return host_code_model_filter_count(h, h->code_picker_provider);
+  if (h->code_picker_stage == 2 && h->code_picker_model_index >= 0 &&
+      h->code_picker_model_index < h->code_model_count)
+    return h->code_models[h->code_picker_model_index].n_variants;
+  return 0;
+}
+
+const char *host_code_picker_selected_id(const Host *h) {
+  int count;
+  int sel;
+  int idx;
+
+  if (!h || !h->host_prompt_active)
+    return "";
+  count = host_code_picker_count(h);
+  if (count <= 0)
+    return "";
+  sel = h->code_picker_selection;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0)
+    return h->code_agents[sel].id;
+  if (strcmp(h->host_prompt_kind, "code-model-picker") != 0)
+    return "";
+  if (h->code_picker_stage == 0)
+    return h->code_providers[sel];
+  if (h->code_picker_stage == 1) {
+    idx = host_code_model_filtered_index(h, h->code_picker_provider, sel);
+    return idx >= 0 ? h->code_models[idx].id : "";
+  }
+  if (h->code_picker_stage == 2 && h->code_picker_model_index >= 0 &&
+      h->code_picker_model_index < h->code_model_count &&
+      sel < h->code_models[h->code_picker_model_index].n_variants)
+    return h->code_models[h->code_picker_model_index].variants[sel];
+  return "";
+}
+
+const char *host_code_picker_row_label(const Host *h, int index,
+                                       char *out, size_t cap) {
+  int count;
+  int idx;
+
+  if (!out || cap == 0)
+    return "";
+  out[0] = '\0';
+  if (!h || !h->host_prompt_active)
+    return out;
+  count = host_code_picker_count(h);
+  if (index < 0 || index >= count)
+    return out;
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0) {
+    const HostCodeAgentItem *a = &h->code_agents[index];
+
+    if (strcmp(a->name, a->id) == 0)
+      snprintf(out, cap, "%s", a->id);
+    else
+      snprintf(out, cap, "%s  %s", a->id, a->name);
+    if (a->mode[0])
+      snprintf(out + strlen(out), cap - strlen(out), "  (%s)", a->mode);
+    return out;
+  }
+  if (strcmp(h->host_prompt_kind, "code-model-picker") != 0)
+    return out;
+  if (h->code_picker_stage == 0) {
+    snprintf(out, cap, "%s", h->code_providers[index]);
+    return out;
+  }
+  if (h->code_picker_stage == 1) {
+    idx = host_code_model_filtered_index(h, h->code_picker_provider, index);
+    if (idx < 0)
+      return out;
+    snprintf(out, cap, "%s  %s", h->code_models[idx].id,
+             h->code_models[idx].name);
+    return out;
+  }
+  if (h->code_picker_stage == 2 && h->code_picker_model_index >= 0 &&
+      h->code_picker_model_index < h->code_model_count) {
+    snprintf(out, cap, "%s",
+             h->code_models[h->code_picker_model_index].variants[index]);
+  }
+  return out;
+}
+
+void host_code_picker_log(Host *h, const char *event) {
+  const char *stage = "";
+  const char *selected = "";
+  int count = 0;
+
+  if (!h || !h->host_prompt_active)
+    return;
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") != 0 &&
+      strcmp(h->host_prompt_kind, "code-model-picker") != 0)
+    return;
+  count = host_code_picker_count(h);
+  if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0)
+    stage = "agent";
+  else if (h->code_picker_stage == 0)
+    stage = "provider";
+  else if (h->code_picker_stage == 1)
+    stage = "model";
+  else if (h->code_picker_stage == 2)
+    stage = "variant";
+  selected = host_code_picker_selected_id(h);
+  printf("info code_picker kind=%s stage=%s selection=%d count=%d "
+         "selection_id=%s current_agent=%s current_model=%s "
+         "current_provider=%s current_variant=%s event=%s\n",
+         h->host_prompt_kind, stage, h->code_picker_selection, count,
+         selected ? selected : "",
+         h->code_picker_current_agent, h->code_picker_current_model,
+         h->code_picker_current_provider, h->code_picker_current_variant,
+         event ? event : "");
+  fflush(stdout);
+}
+
+static void host_code_picker_store_current(Host *h, const char *agent,
+                                           const char *model,
+                                           const char *provider,
+                                           const char *variant,
+                                           const char *session,
+                                           const char *view) {
+  if (!h)
+    return;
+  snprintf(h->code_picker_current_agent,
+           sizeof(h->code_picker_current_agent), "%s", agent ? agent : "");
+  snprintf(h->code_picker_current_model,
+           sizeof(h->code_picker_current_model), "%s", model ? model : "");
+  snprintf(h->code_picker_current_provider,
+           sizeof(h->code_picker_current_provider), "%s",
+           provider ? provider : "");
+  snprintf(h->code_picker_current_variant,
+           sizeof(h->code_picker_current_variant), "%s",
+           variant ? variant : "");
+  snprintf(h->code_picker_session, sizeof(h->code_picker_session), "%s",
+           session ? session : "");
+  snprintf(h->code_picker_view, sizeof(h->code_picker_view), "%s",
+           view ? view : "");
+}
+
+void host_code_picker_open_agent(Host *h, const ServiceViewEntry *e,
+                                 const char *source) {
+  char fields[1024];
+  char esc_s[256];
+  char esc_v[256];
+  char session[160];
+  char view[96];
+  char cur_agent[HOST_CODE_ID_CAP];
+  char cur_model[HOST_CODE_ID_CAP];
+  char cur_provider[HOST_CODE_ID_CAP];
+  char cur_variant[64];
+  const ServiceCodeConfig *cc;
+  int sel;
+
+  if (!h || !h->svc)
+    return;
+  if (!e || !host_entry_is_code(e) || !e->session_id || !e->session_id[0]) {
+    printf("info host_code_config action=list kind=agents source=%s ok=0 "
+           "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  snprintf(session, sizeof(session), "%s", e->session_id);
+  snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
+  snprintf(cur_agent, sizeof(cur_agent), "%s", e->agent ? e->agent : "");
+  snprintf(cur_model, sizeof(cur_model), "%s", e->model ? e->model : "");
+  snprintf(cur_provider, sizeof(cur_provider), "%s",
+           e->provider ? e->provider : "");
+  snprintf(cur_variant, sizeof(cur_variant), "%s",
+           e->variant ? e->variant : "");
+  if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(view, esc_v, sizeof(esc_v)) != 0)
+    return;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"list\",\"kind\":\"agents\",\"session\":\"%s\","
+           "\"view\":\"%s\"", esc_s, esc_v);
+  (void)host_send_window_request(h, "code-config", fields);
+  if (!service_client_last_ok(h->svc)) {
+    printf("info host_code_config action=list kind=agents session=%s "
+           "source=%s ok=0 response_ok=0 code=%s\n",
+           session, source ? source : "command",
+           service_client_last_code(h->svc));
+    fflush(stdout);
+    return;
+  }
+  cc = service_client_last_code_config(h->svc);
+  host_code_catalog_copy_agents(h, cc);
+  if (h->code_agent_count <= 0) {
+    printf("info host_code_config action=list kind=agents session=%s "
+           "source=%s ok=0 response_ok=1 code=no_agents no_mutation=1\n",
+           session, source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  printf("info host_code_config action=list kind=agents session=%s view=%s "
+         "source=%s ok=1 response_ok=1 agents=%d visible=%d\n",
+         session, view, source ? source : "command",
+         cc ? cc->n_agents : h->code_agent_count, h->code_agent_count);
+  fflush(stdout);
+  host_code_picker_store_current(h, cur_agent, cur_model, cur_provider,
+                                 cur_variant, session, view);
+  sel = host_code_agent_index(h, h->code_picker_current_agent);
+  h->code_picker_selection = sel >= 0 ? sel : 0;
+  h->code_picker_scroll = 0;
+  h->code_picker_stage = 0;
+  host_prompt_open(h, "code-agent-picker", "", view, session, "");
+}
+
+void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
+                                 const char *source) {
+  char fields[1024];
+  char esc_s[256];
+  char esc_v[256];
+  char session[160];
+  char view[96];
+  char cur_agent[HOST_CODE_ID_CAP];
+  char cur_model[HOST_CODE_ID_CAP];
+  char cur_provider[HOST_CODE_ID_CAP];
+  char cur_variant[64];
+  const ServiceCodeConfig *cc;
+  int sel;
+
+  if (!h || !h->svc)
+    return;
+  if (!e || !host_entry_is_code(e) || !e->session_id || !e->session_id[0]) {
+    printf("info host_code_config action=list kind=models source=%s ok=0 "
+           "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  snprintf(session, sizeof(session), "%s", e->session_id);
+  snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
+  snprintf(cur_agent, sizeof(cur_agent), "%s", e->agent ? e->agent : "");
+  snprintf(cur_model, sizeof(cur_model), "%s", e->model ? e->model : "");
+  snprintf(cur_provider, sizeof(cur_provider), "%s",
+           e->provider ? e->provider : "");
+  snprintf(cur_variant, sizeof(cur_variant), "%s",
+           e->variant ? e->variant : "");
+  if (json_escape_string(session, esc_s, sizeof(esc_s)) != 0 ||
+      json_escape_string(view, esc_v, sizeof(esc_v)) != 0)
+    return;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"list\",\"kind\":\"models\",\"session\":\"%s\","
+           "\"view\":\"%s\"", esc_s, esc_v);
+  (void)host_send_window_request(h, "code-config", fields);
+  if (!service_client_last_ok(h->svc)) {
+    printf("info host_code_config action=list kind=models session=%s "
+           "source=%s ok=0 response_ok=0 code=%s\n",
+           session, source ? source : "command",
+           service_client_last_code(h->svc));
+    fflush(stdout);
+    return;
+  }
+  cc = service_client_last_code_config(h->svc);
+  host_code_catalog_copy_models(h, cc);
+  if (h->code_model_count <= 0) {
+    printf("info host_code_config action=list kind=models session=%s "
+           "source=%s ok=0 response_ok=1 code=no_models no_mutation=1\n",
+           session, source ? source : "command");
+    fflush(stdout);
+    return;
+  }
+  printf("info host_code_config action=list kind=models session=%s view=%s "
+         "source=%s ok=1 response_ok=1 models=%d providers=%d\n",
+         session, view, source ? source : "command", h->code_model_count,
+         h->code_provider_count);
+  fflush(stdout);
+  host_code_picker_store_current(h, cur_agent, cur_model, cur_provider,
+                                 cur_variant, session, view);
+  h->code_picker_stage = 0;
+  h->code_picker_provider[0] = '\0';
+  h->code_picker_model_index = -1;
+  sel = host_code_provider_index(h, h->code_picker_current_provider);
+  h->code_picker_selection = sel >= 0 ? sel : 0;
+  h->code_picker_scroll = 0;
+  host_prompt_open(h, "code-model-picker", "", view, session, "");
+}
+
+int host_code_apply_agent(Host *h, const char *agent, const char *session,
+                          const char *source) {
+  char fields[1024];
+  char esc_a[256];
+  char esc_s[256];
+  char agentbuf[128];
+  char sessionbuf[160];
+  const ServiceCodeConfig *cc;
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc)
+    return 0;
+  if (!agent || !agent[0]) {
+    printf("info host_code_config action=agent source=%s ok=0 response_ok=0 "
+           "code=invalid_request reason=empty_agent no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(agentbuf, sizeof(agentbuf), "%s", agent);
+  snprintf(sessionbuf, sizeof(sessionbuf), "%s", session ? session : "");
+  if (json_escape_string(agentbuf, esc_a, sizeof(esc_a)) != 0)
+    return 0;
+  if (sessionbuf[0]) {
+    if (json_escape_string(sessionbuf, esc_s, sizeof(esc_s)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"agent\",\"session\":\"%s\",\"agent\":\"%s\"",
+             esc_s, esc_a);
+  }
+  else
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"agent\",\"agent\":\"%s\"", esc_a);
+  ok = host_send_window_request(h, "code-config", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "";
+  cc = ok && response_ok ? service_client_last_code_config(h->svc) : NULL;
+  printf("info host_code_config action=agent agent=%s session=%s source=%s "
+         "mode=%s ok=%d response_ok=%d code=%s no_mutation=%d\n",
+         agentbuf, sessionbuf, source ? source : "",
+         host_command_mode_name(h), ok && response_ok, response_ok,
+         code ? code : "", ok && response_ok ? 0 : 1);
+  fflush(stdout);
+  if (ok && response_ok) {
+    snprintf(h->code_default_agent, sizeof(h->code_default_agent), "%s",
+             cc && cc->agent && cc->agent[0] ? cc->agent : agentbuf);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+int host_code_apply_model(Host *h, const char *provider, const char *model,
+                          const char *variant, const char *session,
+                          const char *source) {
+  char fields[2048];
+  char esc_p[256];
+  char esc_m[256];
+  char esc_v[128];
+  char esc_s[256];
+  char providerbuf[128];
+  char modelbuf[128];
+  char variantbuf[96];
+  char sessionbuf[160];
+  const ServiceCodeConfig *cc;
+  int ok;
+  int response_ok;
+  const char *code;
+  const char *use_model;
+
+  if (!h || !h->svc)
+    return 0;
+  if (!model || !model[0]) {
+    printf("info host_code_config action=model source=%s ok=0 response_ok=0 "
+           "code=invalid_request reason=empty_model no_mutation=1\n",
+           source ? source : "command");
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(providerbuf, sizeof(providerbuf), "%s", provider ? provider : "");
+  snprintf(modelbuf, sizeof(modelbuf), "%s", model);
+  snprintf(variantbuf, sizeof(variantbuf), "%s", variant ? variant : "");
+  snprintf(sessionbuf, sizeof(sessionbuf), "%s", session ? session : "");
+  if (json_escape_string(providerbuf, esc_p, sizeof(esc_p)) != 0 ||
+      json_escape_string(modelbuf, esc_m, sizeof(esc_m)) != 0 ||
+      json_escape_string(variantbuf, esc_v, sizeof(esc_v)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"action\":\"model\",\"model\":\"%s\"",
+           esc_m);
+  if (providerbuf[0]) {
+    size_t used = strlen(fields);
+
+    snprintf(fields + used, sizeof(fields) - used, ",\"provider\":\"%s\"",
+             esc_p);
+  }
+  if (variantbuf[0]) {
+    size_t used = strlen(fields);
+
+    snprintf(fields + used, sizeof(fields) - used, ",\"variant\":\"%s\"",
+             esc_v);
+  }
+  if (sessionbuf[0]) {
+    size_t used = strlen(fields);
+
+    if (json_escape_string(sessionbuf, esc_s, sizeof(esc_s)) != 0)
+      return 0;
+    snprintf(fields + used, sizeof(fields) - used, ",\"session\":\"%s\"",
+             esc_s);
+  }
+  ok = host_send_window_request(h, "code-config", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "";
+  cc = ok && response_ok ? service_client_last_code_config(h->svc) : NULL;
+  printf("info host_code_config action=model provider=%s model=%s variant=%s "
+         "session=%s source=%s mode=%s ok=%d response_ok=%d code=%s "
+         "no_mutation=%d\n",
+         providerbuf, modelbuf, variantbuf, sessionbuf, source ? source : "",
+         host_command_mode_name(h), ok && response_ok, response_ok,
+         code ? code : "", ok && response_ok ? 0 : 1);
+  fflush(stdout);
+  if (ok && response_ok) {
+    use_model = cc && cc->model && cc->model[0] ? cc->model : modelbuf;
+    snprintf(h->code_default_model, sizeof(h->code_default_model), "%s",
+             use_model);
+    snprintf(h->code_default_provider, sizeof(h->code_default_provider), "%s",
+             cc && cc->provider && cc->provider[0] ? cc->provider
+                                                   : providerbuf);
+    snprintf(h->code_default_variant, sizeof(h->code_default_variant), "%.63s",
+             cc && cc->variant && cc->variant[0] ? cc->variant : variantbuf);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  return 0;
+}
+
+const char *host_code_new_session_agent(const Host *h) {
+  if (h && h->code_default_agent[0])
+    return h->code_default_agent;
+  return "build";
+}
+
+void host_code_new_session_extra(const Host *h, char *out, size_t cap) {
+  char esc_m[256];
+  char esc_p[256];
+  char esc_v[128];
+  size_t used = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h || !h->code_default_model[0])
+    return;
+  if (json_escape_string(h->code_default_model, esc_m, sizeof(esc_m)) != 0)
+    return;
+  used += (size_t)snprintf(out + used, cap - used, ",\"model\":\"%s\"", esc_m);
+  if (h->code_default_provider[0] &&
+      json_escape_string(h->code_default_provider, esc_p, sizeof(esc_p)) == 0)
+    used += (size_t)snprintf(out + used, cap - used,
+                             ",\"provider\":\"%s\"", esc_p);
+  if (h->code_default_variant[0] &&
+      json_escape_string(h->code_default_variant, esc_v, sizeof(esc_v)) == 0)
+    used += (size_t)snprintf(out + used, cap - used,
+                             ",\"variant\":\"%s\"", esc_v);
+}
+
+static int host_code_script_target(Host *h, char *session, size_t scap,
+                                   char *view, size_t vcap, const char *action,
+                                   int require, int reject_subagent) {
+  const ServiceView *sv = service_client_view(h->svc);
+  const ServiceViewEntry *e = NULL;
+  int i;
+
+  if (view[0])
+    e = service_view_find_entry(sv, view);
+  else if (session[0]) {
+    for (i = 0; i < sv->n_entries; i++) {
+      if (sv->entries[i].session_id &&
+          strcmp(sv->entries[i].session_id, session) == 0) {
+        e = &sv->entries[i];
+        break;
+      }
+    }
+  }
+  else {
+    e = host_focused_entry(h);
+    if (e && host_entry_is_code(e) && e->session_id && e->session_id[0] &&
+        e->id) {
+      snprintf(view, vcap, "%s", e->id);
+      snprintf(session, scap, "%s", e->session_id);
+    }
+    else if (require) {
+      printf("info host_code_config action=%s source=script mode=%s ok=0 "
+             "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+             action, host_command_mode_name(h));
+      fflush(stdout);
+      return -1;
+    }
+    else {
+      e = NULL;
+    }
+  }
+  if (e) {
+    if (reject_subagent && host_code_entry_subagent_lane(e)) {
+      printf("info host_code_config action=%s session=%s source=script "
+             "mode=%s ok=0 response_ok=0 code=subagent_lane "
+             "reason=subagent_lane no_mutation=1\n",
+             action, e->session_id ? e->session_id : "",
+             host_command_mode_name(h));
+      fflush(stdout);
+      return -1;
+    }
+    if (!session[0] && e->session_id)
+      snprintf(session, scap, "%s", e->session_id);
+    if (!view[0] && e->id)
+      snprintf(view, vcap, "%s", e->id);
+  }
+  else if (view[0]) {
+    printf("info host_code_config action=%s session=%s view=%s source=script "
+           "mode=%s ok=0 response_ok=0 code=session_not_found "
+           "reason=session_not_found no_mutation=1\n",
+           action, session, view, host_command_mode_name(h));
+    fflush(stdout);
+    return -1;
+  }
+  if (require && !session[0] && !view[0]) {
+    printf("info host_code_config action=%s source=script mode=%s ok=0 "
+           "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+           action, host_command_mode_name(h));
+    fflush(stdout);
+    return -1;
+  }
+  return 0;
+}
+
+static void host_code_script_appended_opt(char *fields, size_t cap,
+                                          const char *key, const char *val) {
+  char esc[512];
+  size_t used = strlen(fields);
+
+  if (!val || !val[0] || used >= cap)
+    return;
+  if (json_escape_string(val, esc, sizeof(esc)) != 0)
+    return;
+  snprintf(fields + used, cap - used, ",\"%s\":\"%s\"", key, esc);
+}
+
+int host_code_config_script(Host *h, char *rest, const char *session_forced) {
+  char *c = rest;
+  char action[32];
+  char tok[256];
+  char session[256];
+  char view[256];
+  char kind[256];
+
+  if (!h || !h->svc)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  session[0] = '\0';
+  view[0] = '\0';
+  kind[0] = '\0';
+  if (session_forced && session_forced[0])
+    snprintf(session, sizeof(session), "%s", session_forced);
+  if (strcmp(action, "list") == 0 || strcmp(action, "status") == 0) {
+    char fields[2048];
+    const ServiceCodeConfig *cc;
+    const char *code;
+
+    if (strcmp(action, "list") == 0 && split_script_word(&c, tok, sizeof(tok))) {
+      if (strcmp(tok, "agents") == 0 || strcmp(tok, "models") == 0 ||
+          strcmp(tok, "all") == 0)
+        snprintf(kind, sizeof(kind), "%s", tok);
+      else {
+        char opt[256];
+        char val[256];
+
+        /* A non-kind token is the first trailing session/view option. */
+        if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+          return -1;
+        snprintf(opt, sizeof(opt), "%s", tok);
+        if (!split_script_word(&c, val, sizeof(val)))
+          return -1;
+        if (strcmp(opt, "session") == 0)
+          snprintf(session, sizeof(session), "%s", val);
+        else
+          snprintf(view, sizeof(view), "%s", val);
+      }
+    }
+    while (split_script_word(&c, tok, sizeof(tok))) {
+      char val[256];
+
+      if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+        return -1;
+      if (!split_script_word(&c, val, sizeof(val)))
+        return -1;
+      if (strcmp(tok, "session") == 0)
+        snprintf(session, sizeof(session), "%s", val);
+      else
+        snprintf(view, sizeof(view), "%s", val);
+    }
+    if (host_code_script_target(h, session, sizeof(session), view,
+                                sizeof(view), action, 0, 0) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields), "\"action\":\"%s\"", action);
+    if (kind[0])
+      snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+               ",\"kind\":\"%s\"", kind);
+    host_code_script_appended_opt(fields, sizeof(fields), "session", session);
+    host_code_script_appended_opt(fields, sizeof(fields), "view", view);
+    if (!host_send_window_request(h, "code-config", fields))
+      return -1;
+    if (!service_client_last_ok(h->svc)) {
+      code = service_client_last_code(h->svc);
+      printf("info host_code_config action=%s kind=%s session=%s view=%s "
+             "source=script mode=%s ok=0 response_ok=0 code=%s\n",
+             action, kind, session, view, host_command_mode_name(h),
+             code ? code : "");
+      fflush(stdout);
+      return 0;
+    }
+    cc = service_client_last_code_config(h->svc);
+    if (strcmp(action, "list") == 0) {
+      printf("info host_code_config action=list kind=%s session=%s view=%s "
+             "source=script mode=%s ok=1 response_ok=1 adapter=%s "
+             "adapter_id=%s agents=%d models=%d\n",
+             kind[0] ? kind : "all", session, view,
+             host_command_mode_name(h),
+             cc && cc->adapter ? cc->adapter : "",
+             cc && cc->adapter_id ? cc->adapter_id : "",
+             cc ? cc->n_agents : 0, cc ? cc->n_models : 0);
+    }
+    else {
+      printf("info host_code_config action=status session=%s view=%s "
+             "source=script mode=%s ok=1 response_ok=1 adapter=%s "
+             "adapter_id=%s agent=%s model=%s provider=%s variant=%s "
+             "status=%s\n",
+             session, view, host_command_mode_name(h),
+             cc && cc->adapter ? cc->adapter : "",
+             cc && cc->adapter_id ? cc->adapter_id : "",
+             cc && cc->agent ? cc->agent : "",
+             cc && cc->model ? cc->model : "",
+             cc && cc->provider ? cc->provider : "",
+             cc && cc->variant ? cc->variant : "",
+             cc && cc->status ? cc->status : "");
+    }
+    fflush(stdout);
+    return 0;
+  }
+  if (strcmp(action, "agent") == 0) {
+    char agent[128];
+
+    if (!split_script_word(&c, agent, sizeof(agent)))
+      return -1;
+    while (split_script_word(&c, tok, sizeof(tok))) {
+      char val[256];
+
+      if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+        return -1;
+      if (!split_script_word(&c, val, sizeof(val)))
+        return -1;
+      if (strcmp(tok, "session") == 0)
+        snprintf(session, sizeof(session), "%s", val);
+      else
+        snprintf(view, sizeof(view), "%s", val);
+    }
+    if (host_code_script_target(h, session, sizeof(session), view,
+                                sizeof(view), action, 1, 1) != 0)
+      return 0;
+    (void)host_code_apply_agent(h, agent, session, "script");
+    return 0;
+  }
+  if (strcmp(action, "model") == 0) {
+    char provider[128];
+    char model[128];
+    char variant[256];
+
+    if (!split_script_word(&c, provider, sizeof(provider)) ||
+        !split_script_word(&c, model, sizeof(model)))
+      return -1;
+    variant[0] = '\0';
+    if (split_script_word(&c, tok, sizeof(tok))) {
+      if (strcmp(tok, "session") == 0 || strcmp(tok, "view") == 0) {
+        char val[256];
+
+        if (!split_script_word(&c, val, sizeof(val)))
+          return -1;
+        if (strcmp(tok, "session") == 0)
+          snprintf(session, sizeof(session), "%s", val);
+        else
+          snprintf(view, sizeof(view), "%s", val);
+      }
+      else if (strcmp(tok, "-") != 0 && strcmp(tok, "none") != 0)
+        snprintf(variant, sizeof(variant), "%s", tok);
+    }
+    while (split_script_word(&c, tok, sizeof(tok))) {
+      char val[256];
+
+      if (strcmp(tok, "session") != 0 && strcmp(tok, "view") != 0)
+        return -1;
+      if (!split_script_word(&c, val, sizeof(val)))
+        return -1;
+      if (strcmp(tok, "session") == 0)
+        snprintf(session, sizeof(session), "%s", val);
+      else
+        snprintf(view, sizeof(view), "%s", val);
+    }
+    if (host_code_script_target(h, session, sizeof(session), view,
+                                sizeof(view), action, 1, 1) != 0)
+      return 0;
+    (void)host_code_apply_model(h, provider, model, variant, session,
+                                "script");
+    return 0;
+  }
+  return -1;
+}
+
+static void host_tab_noop_log(const char *action, int index, int has_index,
+                              const char *reason) {
+  if (has_index)
+    printf("info host_tab_action action=%s index=%d ok=0 reason=%s "
+           "no_mutation=1\n",
+           action ? action : "", index, reason ? reason : "no_tab");
+  else
+    printf("info host_tab_action action=%s ok=0 reason=%s no_mutation=1\n",
+           action ? action : "", reason ? reason : "no_tab");
+  fflush(stdout);
+}
+
+
+static void host_tab_ok_log(const char *action, const char *pane,
+                            const char *view, int index, int has_index) {
+  if (has_index)
+    printf("info host_tab_action action=%s index=%d ok=1 pane=%s view=%s "
+           "no_mutation=0\n",
+           action ? action : "", index, pane ? pane : "",
+           view ? view : "");
+  else
+    printf("info host_tab_action action=%s ok=1 pane=%s view=%s "
+           "no_mutation=0\n",
+           action ? action : "", pane ? pane : "", view ? view : "");
+  fflush(stdout);
+}
+
+
+static const char *host_tab_active_view(const ServiceView *v) {
+  const ServicePane *ap = NULL;
+
+  if (!v)
+    return "";
+  ap = service_active_pane(v);
+  if (ap && ap->view && ap->view[0])
+    return ap->view;
+  if (v->active_view && v->active_view[0])
+    return v->active_view;
+  if (v->active_tab_index >= 0 && v->active_tab_index < v->n_tabs &&
+      v->tabs[v->active_tab_index].view)
+    return v->tabs[v->active_tab_index].view;
+  return "";
+}
+
+
+static int host_service_tab_action(Host *h, const char *action, int index) {
+  const ServiceView *v;
+  const ServicePane *p;
+  const char *active_view;
+
+  if (!h || !h->svc || !action || !action[0])
+    return HOST_TAB_FAILED;
+  v = service_client_view(h->svc);
+  p = service_active_pane(v);
+  if (!v || v->n_tabs <= 0) {
+    host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
+    return HOST_TAB_NOOP;
+  }
+  active_view = host_tab_active_view(v);
+  if (strcmp(action, "add") == 0) {
+    char pane_id[128];
+    const ServiceView *nv;
+    const ServicePane *np;
+
+    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
+    if (!host_send_window_request(h, "tab", "\"action\":\"add\"")) {
+      host_tab_noop_log("add", 0, 0, "send_failed");
+      return HOST_TAB_FAILED;
+    }
+    if (!service_client_last_ok(h->svc)) {
+      const char *code = service_client_last_code(h->svc);
+
+      host_tab_noop_log("add", 0, 0,
+                        code && code[0] ? code : "service_error");
+      return HOST_TAB_FAILED;
+    }
+    nv = service_client_view(h->svc);
+    np = service_active_pane(nv);
+    host_tab_ok_log("add", np && np->id ? np->id : pane_id,
+                    host_tab_active_view(nv), 0, 0);
+    return HOST_TAB_OK;
+  }
+  if (strcmp(action, "close") == 0) {
+    char tab_esc[128];
+    char view_esc[160];
+    char fields[512];
+    const char *tab_id;
+    int idx = v->active_tab_index;
+
+    /* Trich Tab.close: closing the area's only/last tab is a no-op; never
+     * leave an empty tab or blank view. */
+    if (v->n_tabs <= 1) {
+      host_tab_noop_log("close", 0, 0, "last_tab");
+      return HOST_TAB_NOOP;
+    }
+    if (idx < 0 || idx >= v->n_tabs)
+      idx = 0;
+    tab_id = v->tabs[idx].id;
+    if (tab_id && tab_id[0]) {
+      if (json_escape_string(tab_id, tab_esc, sizeof(tab_esc)) != 0)
+        return HOST_TAB_FAILED;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"close\",\"tab_id\":\"%s\"", tab_esc);
+    }
+    else {
+      const char *target = active_view;
+
+      if (!target || !target[0])
+        target = v->tabs[idx].view;
+      if (!target || !target[0] ||
+          json_escape_string(target, view_esc, sizeof(view_esc)) != 0)
+        return HOST_TAB_FAILED;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"close\",\"view\":\"%s\",\"tab_index\":%d",
+               view_esc, idx);
+    }
+    if (!host_send_window_request(h, "tab", fields)) {
+      host_tab_noop_log("close", 0, 0, "send_failed");
+      return HOST_TAB_FAILED;
+    }
+    if (!service_client_last_ok(h->svc)) {
+      const char *code = service_client_last_code(h->svc);
+
+      host_tab_noop_log("close", 0, 0,
+                        code && code[0] ? code : "service_error");
+      return HOST_TAB_FAILED;
+    }
+    {
+      const ServiceView *nv = service_client_view(h->svc);
+      const ServicePane *np = service_active_pane(nv);
+
+      host_tab_ok_log("close", np && np->id ? np->id : "",
+                      host_tab_active_view(nv), 0, 0);
+    }
+    return HOST_TAB_OK;
+  }
+  if (strcmp(action, "prev") == 0 || strcmp(action, "next") == 0) {
+    char fields[64];
+    char pane_id[128];
+    const ServiceView *nv;
+    const ServicePane *np;
+
+    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
+    snprintf(fields, sizeof(fields), "\"action\":\"%s\"", action);
+    if (!host_send_window_request(h, "tab", fields)) {
+      host_tab_noop_log(action, 0, 0, "send_failed");
+      return HOST_TAB_FAILED;
+    }
+    nv = service_client_view(h->svc);
+    np = service_active_pane(nv);
+    host_tab_ok_log(action, np && np->id ? np->id : pane_id,
+                    host_tab_active_view(nv), 0, 0);
+    return HOST_TAB_OK;
+  }
+  if (strcmp(action, "switch") == 0) {
+    const char *target;
+    const char *tab_id;
+    char target_buf[160];
+    char target_esc[160];
+    char tab_esc[128];
+    char pane_id[128];
+    char fields[512];
+
+    if (index < 1 || index > v->n_tabs) {
+      host_tab_noop_log("switch", index, 1, "out_of_range");
+      return HOST_TAB_NOOP;
+    }
+    target = v->tabs[index - 1].view;
+    tab_id = v->tabs[index - 1].id;
+    if ((!target || !target[0]) && (!tab_id || !tab_id[0])) {
+      host_tab_noop_log("switch", index, 1, "no_tab");
+      return HOST_TAB_NOOP;
+    }
+    snprintf(target_buf, sizeof(target_buf), "%s", target ? target : "");
+    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
+    if (tab_id && tab_id[0]) {
+      if (json_escape_string(tab_id, tab_esc, sizeof(tab_esc)) != 0)
+        return HOST_TAB_FAILED;
+      snprintf(fields, sizeof(fields),
+               "\"action\":\"select\",\"tab_id\":\"%s\"", tab_esc);
+    }
+    else {
+      if (!target_buf[0] ||
+          json_escape_string(target_buf, target_esc, sizeof(target_esc)) != 0)
+        return HOST_TAB_FAILED;
+      if (host_area_tab_view_count(v, target_buf) > 1)
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"select\",\"view\":\"%s\",\"tab_index\":%d",
+                 target_esc, index - 1);
+      else
+        snprintf(fields, sizeof(fields),
+                 "\"action\":\"select\",\"view\":\"%s\"", target_esc);
+    }
+    if (!host_send_window_request(h, "tab", fields)) {
+      host_tab_noop_log("switch", index, 1, "send_failed");
+      return HOST_TAB_FAILED;
+    }
+    host_tab_ok_log("switch", pane_id, target_buf, index, 1);
+    return HOST_TAB_OK;
+  }
+  return HOST_TAB_FAILED;
+}
+
+HostCmdResult host_service_bury_action(Host *h, const char *source) {
+  const ServiceView *v;
+  char before[160];
+  char after[160];
+  int ring_before;
+  int base_seq;
+  int ok;
+  const char *code;
+  HostCmdResult r;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  host_special_dismiss_active(h, source, "bury");
+  v = service_client_view(h->svc);
+  snprintf(before, sizeof(before), "%s", v->focus ? v->focus : "");
+  ring_before = v->n_ring;
+  if (ring_before <= 1) {
+    printf("info host_bury action=bury source=%s ok=0 result=noop "
+           "reason=single_buffer no_mutation=1 focus=%s ring=%d seq=%d\n",
+           source ? source : "", before, ring_before, v->seq);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  base_seq = v->seq;
+  (void)host_send_window_request(h, "bury", "");
+  v = service_client_view(h->svc);
+  ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  snprintf(after, sizeof(after), "%s", v->focus ? v->focus : "");
+  if (ok == 0)
+    r = HOST_CMD_FAILED;
+  else if (strcmp(before, after) == 0)
+    r = HOST_CMD_NOOP;
+  else
+    r = HOST_CMD_OK;
+  printf("info host_bury action=bury source=%s ok=%d result=%s reason=%s "
+         "buried=%s focus=%s ring=%d base_seq=%d seq=%d no_mutation=%d\n",
+         source ? source : "", r == HOST_CMD_OK ? 1 : 0,
+         host_cmd_result_name(r),
+         ok == 0 ? (code && code[0] ? code : "service_error")
+                 : (r == HOST_CMD_NOOP ? "no_change" : ""),
+         before, after, v->n_ring, base_seq, v->seq,
+         r == HOST_CMD_OK ? 0 : 1);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return r;
+}
+
+
+int host_service_shortcut(Host *h, const char *seq) {
+  if (!h->svc || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-t") == 0) {
+    (void)host_service_tab_action(h, "add", 0);
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
+    (void)host_quit_request_event(h, 0, "key", seq);
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-w") == 0) {
+    (void)host_open_save_as_prompt(h);
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-s") == 0) {
+    /* Route editable saves through the host save command so a
+     * file_changed_on_disk response can open the inline overwrite prompt. */
+    if (host_entry_is_editable(host_focused_entry(h))) {
+      (void)host_execute_named(h, "save", "key", "run");
+      return 1;
+    }
+    return 0;
+  }
+  if (strcmp(seq, "C-c A-r") == 0) {
+    (void)host_service_revert_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-b") == 0) {
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x A-b") == 0) {
+    (void)host_buffers_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h k") == 0)
+    return host_open_describe_key(h);
+  if (strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0) {
+    (void)host_about_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h c") == 0) {
+    (void)host_describe_command_prompt_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h b") == 0) {
+    (void)host_describe_buffer_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h s") == 0) {
+    (void)host_messages_open(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-h u") == 0)
+    return host_man_show_or_prompt(h, "key");
+  if (strcmp(seq, "C-x g") == 0) {
+    return host_send_window_request(h, "attention", "\"action\":\"next\"");
+  }
+  if (strcmp(seq, "C-x h") == 0) {
+    return host_send_window_request(h, "attention", "\"action\":\"prev\"");
+  }
+  if (strcmp(seq, "C-x d") == 0 || strcmp(seq, "C-x C-d") == 0) {
+    host_prompt_open(h, "open-dir", "", "", "", "");
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-j") == 0)
+    return host_service_parent_action(h);
+  if (strcmp(seq, "C-x 0") == 0) {
+    return host_send_window_request(h, "pane", "\"action\":\"close\"");
+  }
+  if (strcmp(seq, "C-x 1") == 0) {
+    return host_send_window_request(h, "pane", "\"action\":\"max\"");
+  }
+  if (strcmp(seq, "C-x 2") == 0) {
+    /* Electron split: horizontal pane split (stacked top/bottom, horizontal
+     * divider). */
+    return host_send_window_request(
+        h, "pane", "\"action\":\"split\",\"orientation\":\"horizontal\"");
+  }
+  if (strcmp(seq, "C-x 3") == 0) {
+    /* Native frame extension: vertical split (side-by-side frames, vertical
+     * divider), corresponding to Electron Bred frames. */
+    return host_send_window_request(
+        h, "pane", "\"action\":\"split\",\"orientation\":\"vertical\"");
+  }
+  if (strcmp(seq, "C-x b") == 0) {
+    (void)host_buffers_open_switch(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-p") == 0) {
+    (void)host_service_tab_action(h, "prev", 0);
+    return 1;
+  }
+  if (strcmp(seq, "C-x [") == 0) {
+    return host_send_window_request(h, "history", "\"action\":\"back\"");
+  }
+  if (strcmp(seq, "C-x ]") == 0) {
+    return host_send_window_request(h, "history", "\"action\":\"forward\"");
+  }
+  if (strcmp(seq, "C-x j") == 0)
+    return host_session_cycle(h, 1, "next");
+  if (strcmp(seq, "C-x k") == 0) {
+    (void)host_execute_named(h, "close buffer", "key", "run");
+    return 1;
+  }
+  if (seq[0] == 'A' && seq[1] == '-' && seq[2] >= '1' && seq[2] <= '9' &&
+      seq[3] == '\0') {
+    (void)host_service_tab_action(h, "switch", seq[2] - '0');
+    return 1;
+  }
+  if (strcmp(seq, "C-x l") == 0)
+    return host_open_session_picker(h);
+  if (strcmp(seq, "C-x a") == 0)
+    return host_open_attention_overlay(h);
+  if (strcmp(seq, "C-x n") == 0) {
+    (void)host_open_code_new_prompt(h, "key", "");
+    return 1;
+  }
+  if (strcmp(seq, "C-x p") == 0)
+    return host_service_code_prompt_action(h, 0);
+  if (strcmp(seq, "C-x v =") == 0) {
+    (void)host_execute_named(h, "vc diff", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v v") == 0) {
+    (void)host_execute_named(h, "vc status", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v l") == 0) {
+    (void)host_execute_named(h, "vc log", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v r") == 0) {
+    (void)host_execute_named(h, "vc refresh", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v n") == 0) {
+    (void)host_execute_named(h, "vc next hunk", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v p") == 0) {
+    (void)host_execute_named(h, "vc prev hunk", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v o") == 0) {
+    (void)host_execute_named(h, "vc open", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v q") == 0) {
+    (void)host_execute_named(h, "vc close", "key", "run");
+    return 1;
+  }
+  if (strcmp(seq, "C-x v") == 0)
+    return host_service_code_prompt_action(h, 1);
+  if (strcmp(seq, "C-x i") == 0)
+    return host_service_code_interrupt_action(h);
+  if (strcmp(seq, "C-x C-f") == 0) {
+    /* Service mode owns file opening in the host transient prompt for every
+       focused surface (editable/Code/Dir); never fall through to the core
+       editor's generic minibuffer prompt. */
+    host_prompt_open(h, "open-file", "", "", "", "");
+    return 1;
+  }
+  return 0;
+}
+
+
+/* ---------- M7-T14 command handlers/table/dispatch ---------- */
+
+int host_send_service_key(Host *h, const char *seq) {
+  char esc[512];
+  char ev[1200];
+
+  if (!h->svc || !seq)
+    return 0;
+  if (json_escape_string(seq, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(ev, sizeof(ev), "[\"key\",\"%s\"]", esc);
+  return host_send_apply_json(h, ev);
+}
+
+
+static int host_command_service_editable(Host *h) {
+  return h->svc && host_entry_is_editable(host_focused_entry(h));
+}
+
+
+static HostCmdResult host_cmd_save(Host *h, const char *arg) {
+  (void)arg;
+  if (h->svc) {
+    const char *source;
+
+    if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    source = h->host_active_source[0] ? h->host_active_source : "command";
+    return host_send_save_request(h, source, 0, NULL) ? HOST_CMD_OK
+                                                       : HOST_CMD_FAILED;
+  }
+  if (!h->core || slice_current_index(h->core) < 0)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, "save", NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_save_as(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_command_service_editable(h))
+    return HOST_CMD_CONTEXT;
+  return host_open_save_as_prompt(h) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_revert_buffer(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (host_entry_is_markdown(host_focused_entry(h)))
+    return host_markdown_reload(h, "command") ? HOST_CMD_OK : HOST_CMD_FAILED;
+  if (!host_command_service_editable(h))
+    return HOST_CMD_CONTEXT;
+  return host_service_revert_action(h, "command") ? HOST_CMD_OK
+                                                  : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_open_file(Host *h, const char *arg) {
+  (void)arg;
+  if (h->svc) {
+    host_prompt_open(h, "open-file", "", "", "", "");
+    return HOST_CMD_OK;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, "prompt-open", NULL) ? HOST_CMD_OK
+                                                     : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_open_recent(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_open_recent_prompt(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_parent(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_service_parent_action(h) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_split(Host *h, const char *arg) {
+  char fields[256];
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"split\",\"orientation\":\"%s\"", arg ? arg : "horizontal");
+  return host_send_window_request(h, "pane", fields) ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_pane_action(Host *h, const char *arg) {
+  char fields[128];
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  snprintf(fields, sizeof(fields), "\"action\":\"%s\"", arg ? arg : "");
+  return host_send_window_request(h, "pane", fields) ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_pane_next(Host *h, const char *arg) {
+  const ServiceView *v;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  v = service_client_view(h->svc);
+  if (v->n_panes <= 1)
+    return HOST_CMD_NOOP;
+  return host_service_pane_next_action(h) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_tab_result(int r) {
+  if (r == HOST_TAB_OK)
+    return HOST_CMD_OK;
+  if (r == HOST_TAB_NOOP)
+    return HOST_CMD_NOOP;
+  return HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_add_tab(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_cmd_tab_result(host_service_tab_action(h, "add", 0));
+}
+
+
+static HostCmdResult host_cmd_next_tab(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_cmd_tab_result(host_service_tab_action(h, "next", 0));
+}
+
+
+static HostCmdResult host_cmd_prev_tab(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_cmd_tab_result(host_service_tab_action(h, "prev", 0));
+}
+
+
+static HostCmdResult host_cmd_close_tab(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_cmd_tab_result(host_service_tab_action(h, "close", 0));
+}
+
+
+/* Trich `close buffer`: remove the active editable or Dir buffer (and all its
+ * views), not just its tab. Dirty file-backed buffers open the inline y/n
+ * confirm (`close-buffer`); y saves the target then closes only if the save
+ * succeeds, n discards+closes, Esc/C-g cancels. Clean, scratch and Dir buffers
+ * close directly. `close tab` remains a separate command/script/tab-click
+ * path. */
+static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source;
+  const char *raw;
+  char safe[256];
+  int file_backed;
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  source = h->host_active_source[0] ? h->host_active_source : "command";
+  e = host_focused_entry(h);
+  if ((!(host_entry_is_editable(e) || host_entry_is_dir(e) ||
+         host_entry_is_markdown(e))) || !e->id || !e->id[0]) {
+    host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0,
+                                 0, "not_closable", 1);
+    return HOST_CMD_CONTEXT;
+  }
+  if (host_entry_is_markdown(e) && e->markdown.source_path &&
+      e->markdown.source_path[0])
+    raw = e->markdown.source_path;
+  else if (host_entry_is_dir(e))
+    raw = e->title ? e->title
+                   : (e->listing_path && e->listing_path[0] ? e->listing_path
+                                                             : "Dir");
+  else
+    raw = (e->buffer_name && e->buffer_name[0]) ? e->buffer_name
+                                                : (e->title ? e->title : "");
+  host_close_buffer_safe_target(raw, safe, sizeof(safe));
+  file_backed = host_entry_is_file_backed(e);
+  if (file_backed && e->modified) {
+    host_prompt_open(h, "close-buffer", safe, e->id, "", "");
+    host_close_buffer_result_log(h, "prompt", source, "prompt", "", e->id,
+                                 safe, 1, 0, "", 1);
+    printf("info host_prompt_result kind=close-buffer action=prompt "
+           "choice=none ok=1 result=awaiting_choice view=%s path=\"%s\" "
+           "no_mutation=1\n",
+           e->id, safe);
+    fflush(stdout);
+    return HOST_CMD_OK;
+  }
+  return host_close_buffer_send(h, e->id, safe, source, "direct", "none")
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_switch_tab(Host *h, const char *arg) {
+  int index;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_NOOP;
+  index = atoi(arg);
+  if (index < 1 || index > 9) {
+    host_tab_noop_log("switch", index, 1, "out_of_range");
+    return HOST_CMD_NOOP;
+  }
+  return host_cmd_tab_result(host_service_tab_action(h, "switch", index));
+}
+
+
+static HostCmdResult host_cmd_history(Host *h, const char *arg) {
+  char fields[128];
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  snprintf(fields, sizeof(fields), "\"action\":\"%s\"", arg ? arg : "back");
+  return host_send_window_request(h, "history", fields) ? HOST_CMD_OK
+                                                        : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_attention_cycle(Host *h, const char *arg) {
+  char fields[128];
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  snprintf(fields, sizeof(fields), "\"action\":\"%s\"", arg ? arg : "next");
+  return host_send_window_request(h, "attention", fields) ? HOST_CMD_OK
+                                                          : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_attention_show(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_open_attention_overlay(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_session_cycle(Host *h, const char *arg) {
+  int dir = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_session_cycle(h, dir, dir > 0 ? "next" : "prev")
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_session_picker(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_open_session_picker(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+/* Trich `code`: focus an existing Code view directly or create a new Code
+ * session with the default title/agent, never the title prompt. `new code
+ * session` / C-x n keep the code-new prompt. Failures surface as Yell (via
+ * host_send_window_request) and leave the existing pane/view untouched. */
+static HostCmdResult host_cmd_code(Host *h, const char *arg) {
+  char session[160];
+  char view[96];
+  char esc[256];
+  char fields[2048];
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_find_code_entry(h, NULL, session, sizeof(session), view,
+                           sizeof(view));
+  if (e) {
+    if (!view[0] || json_escape_string(view, esc, sizeof(esc)) != 0)
+      return HOST_CMD_FAILED;
+    snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc);
+    if (!host_send_window_request(h, "focus", fields))
+      return HOST_CMD_FAILED;
+    if (!service_client_last_ok(h->svc))
+      return HOST_CMD_FAILED;
+    host_say(h, "command", "Switched to Code buffer");
+    return HOST_CMD_OK;
+  }
+  {
+    char extra[1024];
+    char esc_a[256];
+
+    host_code_new_session_extra(h, extra, sizeof(extra));
+    if (json_escape_string(host_code_new_session_agent(h), esc_a,
+                           sizeof(esc_a)) != 0)
+      return HOST_CMD_FAILED;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"create\",\"agent\":\"%s\"%s", esc_a, extra);
+  }
+  if (!host_send_window_request(h, "code-session", fields))
+    return HOST_CMD_FAILED;
+  if (!service_client_last_ok(h->svc))
+    return HOST_CMD_FAILED;
+  host_say(h, "command", "Created Code session");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_code_new(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_open_code_new_prompt(h, "command", "") ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_code_prompt(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_service_code_prompt_action(h, arg && strcmp(arg, "steer") == 0)
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_service_code_interrupt_action(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_code_set_agent(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source = host_action_source(h, "command");
+  const char *agent;
+  char toggle_agent[32];
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_code_focused_session_entry(h);
+  if (!e) {
+    printf("info host_code_config action=agent source=%s mode=%s ok=0 "
+           "response_ok=0 code=no_session reason=no_session no_mutation=1\n",
+           source, host_command_mode_name(h));
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (host_code_entry_subagent_lane(e)) {
+    printf("info host_code_config action=agent session=%s source=%s mode=%s "
+           "ok=0 response_ok=0 code=subagent_lane reason=subagent_lane "
+           "no_mutation=1\n",
+           e->session_id, source, host_command_mode_name(h));
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (!arg || !arg[0] || strcmp(arg, "chooser") == 0) {
+    host_code_picker_open_agent(h, e, source);
+    return h->host_prompt_active &&
+                   strcmp(h->host_prompt_kind, "code-agent-picker") == 0
+               ? HOST_CMD_OK : HOST_CMD_NOOP;
+  }
+  if (strcmp(arg, "toggle") == 0) {
+    agent = e->agent && strcmp(e->agent, "planner") == 0 ? "build" : "planner";
+  }
+  else {
+    agent = arg;
+  }
+  snprintf(toggle_agent, sizeof(toggle_agent), "%s", agent);
+  return host_code_apply_agent(h, toggle_agent, e->session_id, source)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_code_set_model(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_code_focused_session_entry(h);
+  if (!e) {
+    printf("info host_code_config action=list kind=models source=%s mode=%s "
+           "ok=0 response_ok=0 code=no_session reason=no_session "
+           "no_mutation=1\n",
+           source, host_command_mode_name(h));
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (host_code_entry_subagent_lane(e)) {
+    printf("info host_code_config action=list kind=models session=%s "
+           "source=%s mode=%s ok=0 response_ok=0 code=subagent_lane "
+           "reason=subagent_lane no_mutation=1\n",
+           e->session_id, source, host_command_mode_name(h));
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  host_code_picker_open_model(h, e, source);
+  return h->host_prompt_active &&
+                 strcmp(h->host_prompt_kind, "code-model-picker") == 0
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+/* Run-this-line / run-code / run-region: the service resolves the command text
+ * from the focused editable buffer using only line numbers/source (never the
+ * command text in window request logs). Extra script line-range arguments are
+ * forwarded for buffers/regions where host selection UI is not yet present. */
+int host_run_source_send(Host *h, const char *source, int line,
+                                int has_line, int col, int has_col,
+                                int start_line, int has_start,
+                                int end_line, int has_end) {
+  char fields[512];
+  size_t used;
+  int n;
+  int ok;
+  int response_ok;
+  const char *code;
+  const ServiceView *nv;
+
+  if (!h || !h->svc || !source || !source[0])
+    return 0;
+  used = (size_t)snprintf(fields, sizeof(fields),
+                          "\"surface\":\"shell\",\"action\":\"run\","
+                          "\"command_source\":\"%s\"", source);
+  if (used >= sizeof(fields))
+    return 0;
+  if (has_line) {
+    n = snprintf(fields + used, sizeof(fields) - used, ",\"line\":%d", line);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  if (has_col) {
+    n = snprintf(fields + used, sizeof(fields) - used, ",\"col\":%d", col);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  if (has_start) {
+    n = snprintf(fields + used, sizeof(fields) - used,
+                 ",\"start_line\":%d", start_line);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  if (has_end) {
+    n = snprintf(fields + used, sizeof(fields) - used, ",\"end_line\":%d",
+                 end_line);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  ok = host_send_window_request(h, "shell-run", fields);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  nv = service_client_view(h->svc);
+  printf("info host_runline command_source=%s line=%d col=%d start_line=%d "
+         "end_line=%d ok=%d response_ok=%d code=%s focus=%s\n",
+         source, has_line ? line : -1, has_col ? col : -1,
+         has_start ? start_line : -1, has_end ? end_line : -1,
+         ok, response_ok, code ? code : "",
+         nv && nv->focus ? nv->focus : "");
+  fflush(stdout);
+  return ok;
+}
+
+
+static HostCmdResult host_cmd_run_source(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source = arg && arg[0] ? arg : "line";
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_editable(e))
+    return HOST_CMD_CONTEXT;
+  if (!host_run_source_send(h, source, 0, 0, 0, 0, 0, 0, 0, 0))
+    return HOST_CMD_FAILED;
+  return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+/* Edit commands (indent/comment/whitespace) go through the service apply
+ * command path; the host only owns key mapping and the editable-surface guard,
+ * so Code/Dir/read-only surfaces never receive an apply event. */
+int host_edit_send(Host *h, const char *command, const char *arg,
+                          const char *source, const char *key) {
+  const ServiceViewEntry *e;
+  const char *code;
+  int ok;
+  int response_ok;
+
+  if (!h || !h->svc || !command || !command[0])
+    return -1;
+  e = host_focused_entry(h);
+  if (!host_entry_is_editable(e)) {
+    printf("info edit_command command=\"%s\" source=%s%s%s ok=0 "
+           "reason=not_editable no_mutation=1\n",
+           command, source ? source : "", key ? " key=" : "",
+           key ? key : "");
+    fflush(stdout);
+    return 0;
+  }
+  ok = host_apply_command(h, command, arg);
+  response_ok = service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  printf("info edit_command command=\"%s\" source=%s%s%s ok=%d "
+         "response_ok=%d code=%s\n",
+         command, source ? source : "", key ? " key=" : "", key ? key : "",
+         ok, response_ok, code ? code : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok ? 0 : -1;
+}
+
+
+static HostCmdResult host_cmd_edit(Host *h, const char *arg) {
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_command_service_editable(h))
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_CONTEXT;
+  if (!host_apply_command(h, arg, NULL))
+    return HOST_CMD_FAILED;
+  return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_line_filter(Host *h, const char *arg) {
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_command_service_editable(h))
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_CONTEXT;
+  host_prompt_open(h, arg, "", "", "", "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_shell_command(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_prompt_open(h, "shell", "", "", "", "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_compile(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_prompt_open(h, "compile", "", "", "", "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_output_error(Host *h, const char *arg) {
+  const ServiceViewEntry *e = host_focused_entry(h);
+  const char *action = arg && strcmp(arg, "prev") == 0 ? "prev" : "next";
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_entry_is_output(e))
+    return HOST_CMD_CONTEXT;
+  return host_output_error_request(h, e, action, -1, "command");
+}
+
+
+static HostCmdResult host_cmd_output_rerun(Host *h, const char *arg) {
+  const ServiceViewEntry *e = host_focused_entry(h);
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_entry_is_output(e))
+    return HOST_CMD_CONTEXT;
+  if (e->output_running) {
+    printf("info host_output action=rerun view=%s ok=0 reason=running "
+           "status=%s source=command\n",
+           e->id ? e->id : "",
+           e->output_status ? e->output_status : "");
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (!host_output_rerun_request(h, e))
+    return HOST_CMD_FAILED;
+  return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_output_interrupt(Host *h, const char *arg) {
+  const ServiceViewEntry *e = host_focused_entry(h);
+  char esc[128];
+  char fields[256];
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_entry_is_output(e) || !e->id || !e->id[0])
+    return HOST_CMD_NOOP;
+  if (!e->output_running)
+    return HOST_CMD_NOOP;
+  if (json_escape_string(e->id, esc, sizeof(esc)) != 0)
+    return HOST_CMD_FAILED;
+  snprintf(fields, sizeof(fields), "\"view\":\"%s\"", esc);
+  if (!host_send_window_request(h, "shell-interrupt", fields))
+    return HOST_CMD_FAILED;
+  return service_client_last_ok(h->svc) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_output_scroll(Host *h, const char *arg) {
+  int page = h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_scroll_by(h, arg && strcmp(arg, "up") == 0 ? -page : page);
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_scroll(Host *h, const char *arg) {
+  int up = arg && strcmp(arg, "up") == 0;
+
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  host_scroll_page_dir(h, up ? -1 : 1, "command", up ? "A-v" : "C-v");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_recenter(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_recenter_action(h, "command", "C-l");
+}
+
+
+static HostCmdResult host_cmd_hscroll(Host *h, const char *arg) {
+  int page;
+
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  page = host_active_view_cols(h);
+  if (page > 1)
+    page--;
+  if (arg && strcmp(arg, "left") == 0)
+    (void)host_hscroll_by(h, -HOST_HSCROLL_STEP, "command", "scroll left");
+  else if (arg && strcmp(arg, "right") == 0)
+    (void)host_hscroll_by(h, HOST_HSCROLL_STEP, "command", "scroll right");
+  else if (arg && strcmp(arg, "page-left") == 0)
+    (void)host_hscroll_by(h, -page, "command", "scroll left page");
+  else if (arg && strcmp(arg, "page-right") == 0)
+    (void)host_hscroll_by(h, page, "command", "scroll right page");
+  else
+    return HOST_CMD_CONTEXT;
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_open_dir(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_send_window_request(h, "open-dir",
+                                  "\"path\":\".\",\"replace\":true")
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_open_directory(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  host_prompt_open(h, "open-dir", "", "", "", "");
+  return HOST_CMD_OK;
+}
+
+
+/* Lexically normalize an absolute path into "/a/b" form without touching the
+ * filesystem. Returns 0 when the path is not absolute. */
+static int host_profile_abs_norm(const char *raw, char *out, size_t cap) {
+  char work[4096];
+  char *save = NULL;
+  char *tok;
+  size_t used = 0;
+  size_t len;
+
+  if (!raw || raw[0] != '/')
+    return 0;
+  snprintf(work, sizeof(work), "%s", raw);
+  if (cap < 2)
+    return 0;
+  out[0] = '\0';
+  for (tok = strtok_r(work, "/", &save); tok; tok = strtok_r(NULL, "/", &save)) {
+    if (strcmp(tok, ".") == 0 || !tok[0])
+      continue;
+    if (strcmp(tok, "..") == 0) {
+      if (used > 0) {
+        while (used > 0 && out[used - 1] != '/')
+          used--;
+        if (used > 0)
+          used--;
+        out[used] = '\0';
+      }
+      continue;
+    }
+    len = strlen(tok);
+    if (used + 1 + len + 1 >= cap)
+      return 0;
+    out[used++] = '/';
+    memcpy(out + used, tok, len);
+    used += len;
+    out[used] = '\0';
+  }
+  if (used == 0) {
+    snprintf(out, cap, "/");
+  }
+  return 1;
+}
+
+
+static int host_profile_relative_from_work(const Host *h, const char *target,
+                                           char *out, size_t cap) {
+  char cwd[4096];
+  char work_raw[4096];
+  char work[4096];
+  char abs_target[4096];
+  char *wsegs[256];
+  char *tsegs[256];
+  char wcopy[4096];
+  char tcopy[4096];
+  char *save = NULL;
+  char *tok;
+  int nw = 0;
+  int nt = 0;
+  int common = 0;
+  int i;
+  size_t used = 0;
+
+  if (!target || !target[0] || cap < 2)
+    return 0;
+  if (target[0] != '/') {
+    snprintf(out, cap, "%s", target);
+    return 1;
+  }
+  if (!host_profile_abs_norm(target, abs_target, sizeof(abs_target)))
+    return 0;
+  if (!h || !h->opt.work_dir || !h->opt.work_dir[0]) {
+    snprintf(out, cap, "%s", abs_target);
+    return 1;
+  }
+  if (h->opt.work_dir[0] == '/') {
+    snprintf(work_raw, sizeof(work_raw), "%s", h->opt.work_dir);
+  }
+  else {
+    size_t clen;
+    size_t wlen;
+
+    if (!getcwd(cwd, sizeof(cwd)))
+      snprintf(cwd, sizeof(cwd), "/");
+    clen = strlen(cwd);
+    wlen = strlen(h->opt.work_dir);
+    if (clen + 1 + wlen >= sizeof(work_raw))
+      snprintf(work_raw, sizeof(work_raw), "%s", cwd);
+    else {
+      memcpy(work_raw, cwd, clen);
+      work_raw[clen] = '/';
+      memcpy(work_raw + clen + 1, h->opt.work_dir, wlen + 1);
+    }
+  }
+  if (!host_profile_abs_norm(work_raw, work, sizeof(work))) {
+    snprintf(out, cap, "%s", abs_target);
+    return 1;
+  }
+  if (strcmp(work, abs_target) == 0) {
+    snprintf(out, cap, ".");
+    return 1;
+  }
+  snprintf(wcopy, sizeof(wcopy), "%s", work);
+  snprintf(tcopy, sizeof(tcopy), "%s", abs_target);
+  for (tok = strtok_r(wcopy, "/", &save); tok; tok = strtok_r(NULL, "/", &save))
+    if (nw < 256)
+      wsegs[nw++] = tok;
+  save = NULL;
+  for (tok = strtok_r(tcopy, "/", &save); tok; tok = strtok_r(NULL, "/", &save))
+    if (nt < 256)
+      tsegs[nt++] = tok;
+  while (common < nw && common < nt &&
+         strcmp(wsegs[common], tsegs[common]) == 0)
+    common++;
+  out[0] = '\0';
+  for (i = common; i < nw; i++) {
+    if (used + 3 + 1 >= cap)
+      return 0;
+    if (used > 0)
+      out[used++] = '/';
+    out[used++] = '.';
+    out[used++] = '.';
+    out[used] = '\0';
+  }
+  for (i = common; i < nt; i++) {
+    size_t len = strlen(tsegs[i]);
+
+    if (used + (used ? 1 : 0) + len + 1 >= cap)
+      return 0;
+    if (used > 0)
+      out[used++] = '/';
+    memcpy(out + used, tsegs[i], len);
+    used += len;
+    out[used] = '\0';
+  }
+  if (used == 0)
+    snprintf(out, cap, ".");
+  return 1;
+}
+
+
+static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
+  char canon[256];
+  int idx;
+  HostProfileCommand *pc;
+  char target[4096];
+  char esc_path[4096];
+  char fields[8192];
+  char esc_name[256];
+  struct stat st;
+  int is_dir = 0;
+  const char *resolved;
+  const char *rawpath;
+  int ok;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!arg || !arg[0])
+    return HOST_CMD_FAILED;
+  host_command_canon(arg, canon, sizeof(canon));
+  idx = host_profile_command_find((const Host *)h, canon);
+  if (idx < 0)
+    return HOST_CMD_FAILED;
+  pc = &h->profile.commands[idx];
+  resolved = pc->resolved_path;
+  rawpath = pc->path;
+  if (!resolved || !resolved[0])
+    return HOST_CMD_FAILED;
+  if (stat(resolved, &st) == 0)
+    is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
+  else if (pc->place ||
+           (rawpath && ((rawpath[0] &&
+                         rawpath[strlen(rawpath) - 1] == '/') ||
+                        strcmp(rawpath, "~") == 0 ||
+                        strcmp(rawpath, ":") == 0 ||
+                        strcmp(rawpath, "home:") == 0)))
+    is_dir = 1;
+  if (!host_profile_relative_from_work(h, resolved, target, sizeof(target)))
+    snprintf(target, sizeof(target), "%s", resolved);
+  if (json_escape_string(target, esc_path, sizeof(esc_path)) != 0 ||
+      json_escape_string(pc->name, esc_name, sizeof(esc_name)) != 0)
+    return HOST_CMD_FAILED;
+  if (is_dir)
+    snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+             esc_path);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":1,\"col\":1,\"replace\":true",
+             esc_path);
+  if (is_dir)
+    ok = host_send_window_request(h, "open-dir", fields);
+  else
+    ok = host_send_window_request(h, "open-file", fields);
+  printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=%d\n",
+         esc_name, is_dir ? "open-dir" : "open-file", esc_path, ok);
+  fflush(stdout);
+  return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_zoom(Host *h, const char *arg) {
+  return host_zoom_by(h, arg && strcmp(arg, "-1") == 0 ? -1 : 1)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_query_replace(Host *h, const char *arg) {
+  (void)arg;
+  if (h->svc) {
+    if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    return host_apply_command(h, "query-replace", NULL) ? HOST_CMD_OK
+                                                        : HOST_CMD_FAILED;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  /* The C slice core baseline does not implement query-replace; the Go
+   * service core does, so keep this a structured no-op in core mode. */
+  return HOST_CMD_UNSUPPORTED;
+}
+
+
+static HostCmdResult host_cmd_search(Host *h, const char *arg) {
+  const char *seq = arg ? arg : "C-s";
+
+  if (h->svc) {
+    if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    return host_send_service_key(h, seq) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  if (strcmp(seq, "C-r") == 0)
+    return HOST_CMD_UNSUPPORTED;
+  return host_apply_key_seq(h, seq) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_undo_redo(Host *h, const char *arg) {
+  const char *name = arg ? arg : "undo";
+
+  if (h->svc) {
+    if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  }
+  if (!h->core || slice_current_index(h->core) < 0)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_clipboard(Host *h, const char *arg) {
+  const char *action = arg ? arg : "copy";
+  int r;
+
+  if (!h->svc)
+    return HOST_CMD_UNSUPPORTED;
+  if (!host_command_service_editable(h))
+    return HOST_CMD_CONTEXT;
+  r = host_clipboard_action(h, action, "command", NULL);
+  if (r < 0)
+    return HOST_CMD_FAILED;
+  if (r == 0)
+    return HOST_CMD_NOOP;
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_quit(Host *h, const char *arg) {
+  const char *src = h && h->host_active_source[0]
+                        ? h->host_active_source : "command";
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_quit_request(h, 0, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_restart(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_quit_request(h, 1, "command") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_save_and_exit(Host *h, const char *arg) {
+  const char *src = h && h->host_active_source[0]
+                        ? h->host_active_source : "command";
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_quit_save_and_exit(h, 0, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_save_and_relaunch(Host *h, const char *arg) {
+  const char *src = h && h->host_active_source[0]
+                        ? h->host_active_source : "command";
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_quit_save_and_exit(h, 1, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_dir_key(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  return host_dir_key(h, e, arg ? arg : "") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_pane_edge(Host *h, const char *arg) {
+  int bottom = arg && strcmp(arg, "bottom") == 0;
+  const char *src = host_action_source(h, "command");
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (h->svc) {
+    if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    return host_pane_edge_action(h, bottom, src, bottom ? "A-." : "A-,");
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  return host_pane_edge_action(h, bottom, src, bottom ? "A-." : "A-,");
+}
+
+
+static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
+  int end = arg && strcmp(arg, "end") == 0;
+  const char *tok = end ? "A->" : "A-<";
+  const char *name = end ? "buffer end" : "buffer start";
+  const ServiceViewEntry *e;
+
+  if (h->svc) {
+    e = host_focused_entry(h);
+    if (host_entry_is_dir(e))
+      return host_dir_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    if (host_entry_is_code(e))
+      return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    if (host_entry_is_editable(e))
+      return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+    return HOST_CMD_CONTEXT;
+  }
+  if (!h->core)
+    return HOST_CMD_CONTEXT;
+  return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_dir_sort(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  return host_dir_sort_request(h, e, arg ? arg : "name") ? HOST_CMD_OK
+                                                         : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_dir_visibility(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *action = arg && arg[0] ? arg : "show-hidden";
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  if (strcmp(action, "hidden") == 0)
+    action = "show-hidden";
+  else if (strcmp(action, "backups") == 0)
+    action = "show-backups";
+  return host_dir_visibility_request(h, e, action, "command")
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_dir_chmod(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  return host_dir_chmod_prompt_open(h, e, "command") ? HOST_CMD_OK
+                                                     : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_dir_link(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  return host_dir_link_prompt_open(h, e, "command") ? HOST_CMD_OK
+                                                    : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_dir_touch(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  return host_dir_touch_action(h, e, "command") ? HOST_CMD_OK
+                                                : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_dir_create_file(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *dirpath;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_dir(e))
+    return HOST_CMD_CONTEXT;
+  dirpath = e->listing_path ? e->listing_path : ".";
+  host_prompt_open(h, "dir-create", dirpath, e->id ? e->id : "", "", "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_code_key(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *tok = arg ? arg : "";
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  if (strcmp(tok, " ") == 0 && host_code_row_selected_index(e) < 0)
+    return HOST_CMD_NOOP;
+  if (strcmp(tok, "Enter") == 0 || strcmp(tok, "Return") == 0) {
+    const ServiceRow *sr = host_code_selected_row(e);
+    int sel = host_code_row_selected_index(e);
+
+    if (!(sr && sr->n_actions > 0) && !(sr == NULL && sel >= 0) &&
+        !(e->action_open_path && e->action_open_path[0]))
+      return HOST_CMD_NOOP;
+  }
+  return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_code_permission(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  if (!e->pending_permission || !e->pending_permission[0] || !e->session_id)
+    return HOST_CMD_NOOP;
+  return host_code_key(h, e, arg ? arg : "y") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_code_answer_question(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (!host_entry_is_code(e))
+    return HOST_CMD_CONTEXT;
+  if (!e->pending_question || !e->pending_question[0] || !e->session_id)
+    return HOST_CMD_NOOP;
+  return host_code_key(h, e, "q") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_theme(Host *h, const char *arg) {
+  return host_theme_apply(h, arg ? arg : "dark", "command")
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_assist(Host *h, const char *arg) {
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_assist_script(h, "toggle", source) ? HOST_CMD_OK
+                                                 : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_syntax(Host *h, const char *arg) {
+  (void)arg;
+  host_syntax_status_log(h);
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_bury(Host *h, const char *arg) {
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_service_bury_action(h, "command");
+}
+
+
+static HostCmdResult host_cmd_buffers(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_buffers_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_switch_buffer(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_buffers_open_switch(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_switch_move_buffer(Host *h, const char *arg) {
+  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_buffers_active(h) || !h->buflist.prompt_mode) {
+    if (!host_buffers_open_switch(h, "command"))
+      return HOST_CMD_NOOP;
+  }
+  host_buffers_move(h, delta, delta > 0 ? "next" : "prev", "command");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_switch_selected_buffer(Host *h,
+                                                     const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_buffers_active(h) || !h->buflist.prompt_mode)
+    return HOST_CMD_NOOP;
+  return host_buffers_activate_index(h, h->buflist.selection, "enter",
+                                     "command") ? HOST_CMD_OK
+                                                : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_about(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_about_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_describe_command(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_describe_command_prompt_open(h, "command") ? HOST_CMD_OK
+                                                         : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_describe_buffer(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_describe_buffer_open(h, "command") ? HOST_CMD_OK
+                                                : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_describe_key(Host *h, const char *arg) {
+  (void)arg;
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") == 0)
+    return HOST_CMD_NOOP;
+  return host_open_describe_key(h) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_execute(Host *h, const char *arg) {
+  (void)arg;
+  return host_execute_open(h, "") ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_workspace_symbol(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_workspace_symbol_open(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_find_references(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_find_references(h, NULL, NULL, 0, 0, 0, src) ? HOST_CMD_OK
+                                                           : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_search_files(Host *h, const char *arg) {
+  int regex = arg && strcmp(arg, "regex") == 0;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  host_search_open_prompt(h, regex, "command");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_man(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_man_show_or_prompt(h, "command") ? HOST_CMD_OK
+                                               : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_rich(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_markdown_render_current(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_markdown_edit(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_markdown_edit_action(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_markdown_reload(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_markdown_reload(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_markdown_link_move(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_markdown_link_move(h, delta, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_markdown_open(Host *h, const char *arg) {
+  const char *src = h ? host_action_source(h, "command") : "command";
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_markdown_open_link(h, -1, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_samples(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_samples_command(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_options(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_options_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_options_scope(Host *h, const char *arg) {
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (host_options_open(h, "command") == 0)
+    return HOST_CMD_NOOP;
+  return host_options_set_scope(h, arg ? arg : "profile", "command")
+             ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_shrug(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  host_shrug_show(h, "command", "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_say(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  host_say(h, "command", "Test of Mess.say");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_yell(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  host_yell(h, "command", "Test of Mess.yell");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_messages(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_messages_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static const ServiceViewEntry *host_top_focused_entry(Host *h) {
+  const ServiceViewEntry *e;
+
+  if (!h || !h->svc)
+    return NULL;
+  e = host_focused_entry(h);
+  return host_entry_is_processes(e) ? e : NULL;
+}
+
+
+static HostCmdResult host_cmd_top(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  const char *open_in = NULL;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "split") == 0 || strcmp(arg, "current") == 0)
+      open_in = arg;
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_open(h, open_in, NULL, src) ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_top_move(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int delta = arg && strcmp(arg, "previous") == 0 ? -1 : 1;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_move(h, delta, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_top_sort(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_sort(h, arg ? arg : "cpu_pct", NULL, 0, 0, src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_top_filter(Host *h, const char *arg) {
+  const ServiceViewEntry *e = host_top_focused_entry(h);
+
+  (void)arg;
+  if (!e)
+    return HOST_CMD_CONTEXT;
+  host_prompt_open(h, "top-filter", e->id ? e->id : "", e->id ? e->id : "",
+                   "",
+                   e->processes.filter ? e->processes.filter : "");
+  return HOST_CMD_OK;
+}
+
+
+static HostCmdResult host_cmd_top_clear_filter(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_clear_filter(h, src) ? HOST_CMD_OK
+                                             : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_top_refresh(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+static HostCmdResult host_cmd_top_close(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_close(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_detail(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && strcmp(arg, "close") == 0)
+    return host_processes_detail_close(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+  if (arg && strcmp(arg, "next") == 0)
+    return host_processes_detail_scroll(h, 1, src) ? HOST_CMD_OK
+                                                  : HOST_CMD_FAILED;
+  if (arg && strcmp(arg, "previous") == 0)
+    return host_processes_detail_scroll(h, -1, src) ? HOST_CMD_OK
+                                                    : HOST_CMD_FAILED;
+  return host_processes_detail_toggle(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_copy(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_copy(h, arg && arg[0] ? arg : "pid", src)
+             ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_focus_session(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_request_focus_session(h, src) ? HOST_CMD_OK
+                                                      : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_open_log(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_request_open_log(h, src) ? HOST_CMD_OK
+                                                 : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_top_close_log(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  return host_processes_log_close(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+
+/* Todo 039 VC/Git command handlers: all dispatch to the bounded host VC
+ * viewer which sends read-only service vc requests. Mutations are not
+ * performed (no commit/revert/push). */
+static HostCmdResult host_cmd_vc_diff(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_action(h, "diff", src) ? HOST_CMD_OK
+                                                : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_status(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_action(h, "status", src) ? HOST_CMD_OK
+                                                  : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_log(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_request_action(h, "log", src) ? HOST_CMD_OK
+                                               : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_vc_refresh(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_vc_refresh(h, src)) {
+    host_yell(h, src, "VC: no view");
+    return HOST_CMD_NOOP;
+  }
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_vc_hunk(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  int delta = arg && strcmp(arg, "prev") == 0 ? -1 : 1;
+
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (!host_vc_active(h)) {
+    host_yell(h, src, "VC: no view");
+    return HOST_CMD_NOOP;
+  }
+  (void)host_vc_hunk_move(h, delta, src);
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_vc_open(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_vc_open_source(h, 0, 0, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_vc_close(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  if (host_vc_active(h)) {
+    host_vc_cancel_ui(h, src);
+    return HOST_CMD_OK;
+  }
+  printf("info vc_cancel kind= in_flight=0 ok=1 source=%s\n", src);
+  fflush(stdout);
+  return HOST_CMD_NOOP;
+}
+
+static const HostCommand host_commands[] = {
+  { "about", "Open the About help buffer", "C-h a", HOST_CTX_BOTH,
+    host_cmd_about, NULL, HOST_SURF_ALL },
+  { "add tab", "Add a new tab showing the current buffer", "C-t",
+    HOST_CTX_SERVICE, host_cmd_add_tab, NULL, HOST_SURF_ALL },
+  { "answer question", "Answer pending Code question", "q", HOST_CTX_SERVICE,
+    host_cmd_code_answer_question, NULL, HOST_SURF_CODE },
+  { "assist", "Toggle the Assist sidebar", "", HOST_CTX_BOTH, host_cmd_assist,
+    NULL, HOST_SURF_ALL },
+  { "attention next", "Focus next pending attention", "C-x g",
+    HOST_CTX_SERVICE, host_cmd_attention_cycle, "next", HOST_SURF_ALL },
+  { "attention prev", "Focus previous pending attention", "C-x h",
+    HOST_CTX_SERVICE, host_cmd_attention_cycle, "prev", HOST_SURF_ALL },
+  { "attention show", "Show attention overlay", "C-x a", HOST_CTX_SERVICE,
+    host_cmd_attention_show, NULL, HOST_SURF_ALL },
+  { "bottom of pane", "Move to last visible line of focused pane", "A-.",
+    HOST_CTX_BOTH, host_cmd_pane_edge, "bottom",
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "buffer end", "Move to end of focused buffer/view", "A->", HOST_CTX_BOTH,
+    host_cmd_buffer_edge, "end", HOST_SURF_ALL },
+  { "buffer start", "Move to start of focused buffer/view", "A-<",
+    HOST_CTX_BOTH, host_cmd_buffer_edge, "start", HOST_SURF_ALL },
+  { "buffers", "List open buffers", "C-x A-b", HOST_CTX_SERVICE,
+    host_cmd_buffers, NULL, HOST_SURF_ALL },
+  { "bury", "Bury current buffer and switch to next", "C-x C-b",
+    HOST_CTX_SERVICE, host_cmd_bury, NULL, HOST_SURF_ALL },
+  { "capitalize word", "Capitalize next word or group", "A-c",
+    HOST_CTX_SERVICE, host_cmd_edit, "capitalize word", HOST_SURF_EDITABLE },
+  { "chmod", "Change mode of selected Dir entry", "M", HOST_CTX_SERVICE,
+    host_cmd_dir_chmod, NULL, HOST_SURF_DIR },
+  { "close buffer", "Close active buffer", "C-x k", HOST_CTX_SERVICE,
+    host_cmd_close_buffer, NULL,
+    HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_MARKDOWN },
+  { "close tab", "Close active tab", "", HOST_CTX_SERVICE,
+    host_cmd_close_tab, NULL, HOST_SURF_ALL },
+  { "compile", "Prompt for a compile command and run it in a buffer", "",
+    HOST_CTX_SERVICE, host_cmd_compile, NULL, HOST_SURF_ALL },
+  { "create file", "Create a file in Dir", "", HOST_CTX_SERVICE,
+    host_cmd_dir_create_file, NULL, HOST_SURF_DIR },
+  { "copy", "Copy region to kill ring and clipboard", "A-w",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "copy", HOST_SURF_EDITABLE },
+  { "count region", "Count lines, words, and characters in region", "A-=",
+    HOST_CTX_SERVICE, host_cmd_edit, "count region", HOST_SURF_EDITABLE },
+  { "code interrupt", "Interrupt focused Code session", "C-x i",
+    HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
+  { "code prompt", "Send prompt to Code session", "C-x p", HOST_CTX_SERVICE,
+    host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
+  { "code row activate", "Activate selected Code row", "Enter",
+    HOST_CTX_SERVICE, host_cmd_code_key, "Enter", HOST_SURF_CODE },
+  { "code row next", "Move Code row cursor down", "]", HOST_CTX_SERVICE,
+    host_cmd_code_key, "]", HOST_SURF_CODE },
+  { "code row previous", "Move Code row cursor up", "[", HOST_CTX_SERVICE,
+    host_cmd_code_key, "[", HOST_SURF_CODE },
+  { "code row select", "Select current Code row", "Space", HOST_CTX_SERVICE,
+    host_cmd_code_key, " ", HOST_SURF_CODE },
+  { "code scroll down", "Scroll focused Code view down", "j",
+    HOST_CTX_SERVICE, host_cmd_code_key, "j", HOST_SURF_CODE },
+  { "code scroll up", "Scroll focused Code view up", "k", HOST_CTX_SERVICE,
+    host_cmd_code_key, "k", HOST_SURF_CODE },
+  { "code steer", "Steer running Code session", "C-x v", HOST_CTX_SERVICE,
+    host_cmd_code_prompt, "steer", HOST_SURF_CODE },
+  { "complete", "Complete word before point from buffer text", "A-/",
+    HOST_CTX_SERVICE, host_cmd_edit, "complete", HOST_SURF_EDITABLE },
+  { "cut", "Cut region to kill ring and clipboard", "C-w",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "cut", HOST_SURF_EDITABLE },
+  { "cut line", "Kill from point to end of line into kill ring", "C-k",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },
+  { "dark mode", "Switch to dark theme", "", HOST_CTX_BOTH, host_cmd_theme,
+    "dark", HOST_SURF_ALL },
+  { "delete next word", "Delete next word into kill ring", "A-d",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "delete-next-word",
+    HOST_SURF_EDITABLE },
+  { "delete previous word", "Delete previous word into kill ring",
+    "A-Backspace", HOST_CTX_SERVICE, host_cmd_clipboard,
+    "delete-previous-word", HOST_SURF_EDITABLE },
+  { "describe buffer", "Describe current buffer", "C-h b",
+    HOST_CTX_BOTH, host_cmd_describe_buffer, NULL, HOST_SURF_ALL },
+  { "describe command", "Describe a command by name", "C-h c",
+    HOST_CTX_BOTH, host_cmd_describe_command, NULL, HOST_SURF_ALL },
+  { "describe key", "Describe command bound to a key sequence", "C-h k",
+    HOST_CTX_BOTH, host_cmd_describe_key, NULL, HOST_SURF_ALL },
+  { "dir clear marks", "Clear all Dir marks", "U", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "U", HOST_SURF_DIR },
+  { "dir copy", "Copy selected Dir entry", "c", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "c", HOST_SURF_DIR },
+  { "dir delete", "Delete selected Dir entry", "d", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "d", HOST_SURF_DIR },
+  { "dir edit", "Open selected Dir entry", "e", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "e", HOST_SURF_DIR },
+  { "dir enter", "Enter selected Dir entry", "Enter", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "Enter", HOST_SURF_DIR },
+  { "dir filter", "Filter Dir listing", "F", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "F", HOST_SURF_DIR },
+  { "dir mark", "Mark selected Dir entry", "m", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "m", HOST_SURF_DIR },
+  { "dir mkdir", "Make directory in Dir", "+", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "+", HOST_SURF_DIR },
+  { "dir next", "Move Dir cursor down", "n", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "n", HOST_SURF_DIR },
+  { "dir open other pane", "Open selected Dir entry in split",
+    "o", HOST_CTX_SERVICE, host_cmd_dir_key, "o",
+    (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE | HOST_SURF_GLOBAL) },
+  { "dir previous", "Move Dir cursor up", "p", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "p", HOST_SURF_DIR },
+  { "dir refresh", "Refresh Dir listing", "g", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "g", HOST_SURF_DIR },
+  { "dir rename", "Rename selected Dir entry", "r", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "r", HOST_SURF_DIR },
+  { "dir scroll down", "Scroll Dir view down", "Space", HOST_CTX_SERVICE,
+    host_cmd_dir_key, " ", HOST_SURF_DIR },
+  { "dir scroll up", "Scroll Dir view up", "Backspace", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "Backspace", HOST_SURF_DIR },
+  { "dir sort name", "Sort Dir by name", "s n", HOST_CTX_SERVICE,
+    host_cmd_dir_sort, "name", HOST_SURF_DIR },
+  { "dir sort size", "Sort Dir by size", "s s", HOST_CTX_SERVICE,
+    host_cmd_dir_sort, "size", HOST_SURF_DIR },
+  { "dir sort time", "Sort Dir by time", "s t", HOST_CTX_SERVICE,
+    host_cmd_dir_sort, "time", HOST_SURF_DIR },
+  { "dir toggle marks", "Toggle marks on visible Dir rows", "t",
+    HOST_CTX_SERVICE, host_cmd_dir_key, "t", HOST_SURF_DIR },
+  { "dir unmark", "Unmark selected Dir entry", "u", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "u", HOST_SURF_DIR },
+  { "dir up", "Go to parent directory in Dir", "^", HOST_CTX_SERVICE,
+    host_cmd_dir_key, "^", HOST_SURF_DIR },
+  { "execute command", "Execute a command by name", "A-x", HOST_CTX_BOTH,
+    host_cmd_execute, NULL, HOST_SURF_ALL },
+  { "frame split", "Split into side-by-side frames (vertical split)", "C-x 3",
+    HOST_CTX_SERVICE, host_cmd_split, "vertical", HOST_SURF_ALL },
+  { "goto trich", "Open the Trich checkout directory", "A-g e",
+    HOST_CTX_BOTH, host_cmd_goto_trich, NULL, HOST_SURF_ALL },
+  { "goto definition", "Jump to definition at point", "A-g d",
+    HOST_CTX_BOTH, host_cmd_goto_definition, NULL, HOST_SURF_ALL },
+  { "find references", "Find references for symbol at point", "",
+    HOST_CTX_SERVICE, host_cmd_find_references, NULL, HOST_SURF_ALL },
+  { "workspace symbols", "Search workspace symbols across active roots",
+    "", HOST_CTX_SERVICE, host_cmd_workspace_symbol, NULL,
+    HOST_SURF_ALL },
+  { "goto home", "Open home directory", "A-g h", HOST_CTX_BOTH,
+    host_cmd_goto_home, NULL, HOST_SURF_ALL },
+  { "goto line", "Jump to a line number", "A-g l", HOST_CTX_BOTH,
+    host_cmd_goto_line, NULL, HOST_SURF_ALL },
+  { "history back", "Go back in view history", "C-x [", HOST_CTX_SERVICE,
+    host_cmd_history, "back", HOST_SURF_ALL },
+  { "history forward", "Go forward in view history", "C-x ]",
+    HOST_CTX_SERVICE, host_cmd_history, "forward", HOST_SURF_ALL },
+  { "kill line", "Kill from point to end of line into kill ring", "",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "cut-line", HOST_SURF_EDITABLE },
+  { "light mode", "Switch to light theme", "", HOST_CTX_BOTH, host_cmd_theme,
+    "light", HOST_SURF_ALL },
+  { "lowercase word", "Lowercase next word or group", "A-l",
+    HOST_CTX_SERVICE, host_cmd_edit, "lowercase word", HOST_SURF_EDITABLE },
+  { "link", "Create symlink from selected Dir entry", "l", HOST_CTX_SERVICE,
+    host_cmd_dir_link, NULL, HOST_SURF_DIR },
+  { "man", "Read a system manual page", "C-h u", HOST_CTX_SERVICE,
+    host_cmd_man, NULL, HOST_SURF_ALL },
+  { "mark exchange", "Exchange point and mark", "C-x C-x",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "mark-exchange", HOST_SURF_EDITABLE },
+  { "mark set", "Set region mark at point", "C-space",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "mark-set", HOST_SURF_EDITABLE },
+  { "mark unset", "Unset region mark", "", HOST_CTX_SERVICE,
+    host_cmd_clipboard, "mark-unset", HOST_SURF_EDITABLE },
+  { "messages", "Show the host message log", "C-h s", HOST_CTX_BOTH,
+    host_cmd_messages, NULL, HOST_SURF_ALL },
+  { "code", "Open or create a Code buffer", "", HOST_CTX_SERVICE,
+    host_cmd_code, NULL, HOST_SURF_ALL },
+  { "new code session", "Create a new Code session (mount checklist when container-backed)", "C-x n",
+    HOST_CTX_SERVICE, host_cmd_code_new, NULL, HOST_SURF_ALL },
+  { "new line", "Insert a plain newline without indentation or comment continuation",
+    "C-j", HOST_CTX_SERVICE, host_cmd_edit, "new line", HOST_SURF_EDITABLE },
+  { "new line and indent", "Insert a newline and indent the new line",
+    "Enter", HOST_CTX_SERVICE, host_cmd_edit, "new line and indent",
+    HOST_SURF_EDITABLE },
+  { "next error", "Jump to next error in shell/compile output", "n",
+    HOST_CTX_SERVICE, host_cmd_output_error, "next", HOST_SURF_OUTPUT },
+  { "next tab", "Select next tab in active pane", "", HOST_CTX_SERVICE,
+    host_cmd_next_tab, NULL, HOST_SURF_ALL },
+  { "output scroll down", "Scroll shell/compile output down", "Space",
+    HOST_CTX_SERVICE, host_cmd_output_scroll, "down", HOST_SURF_OUTPUT },
+  { "output scroll up", "Scroll shell/compile output up", "Backspace",
+    HOST_CTX_SERVICE, host_cmd_output_scroll, "up", HOST_SURF_OUTPUT },
+  { "previous error", "Jump to previous error in shell/compile output", "p",
+    HOST_CTX_SERVICE, host_cmd_output_error, "prev", HOST_SURF_OUTPUT },
+  { "previous tab", "Select previous tab in active pane", "C-x C-p",
+    HOST_CTX_SERVICE, host_cmd_prev_tab, NULL, HOST_SURF_ALL },
+  { "open directory", "Open directory with path prompt", "C-x d",
+    HOST_CTX_SERVICE, host_cmd_open_directory, NULL, HOST_SURF_ALL },
+  { "open dir", "Open workspace root Dir directly", "", HOST_CTX_SERVICE,
+    host_cmd_open_dir, NULL, HOST_SURF_ALL },
+  { "open file", "Open file with path prompt", "C-x C-f", HOST_CTX_BOTH,
+    host_cmd_open_file, NULL, HOST_SURF_ALL },
+  { "open line", "Open a new line at point leaving point before the break",
+    "C-x o", HOST_CTX_SERVICE, host_cmd_edit, "open line", HOST_SURF_EDITABLE },
+  { "open recent", "Open a recent file", "", HOST_CTX_SERVICE,
+    host_cmd_open_recent, NULL, HOST_SURF_ALL },
+  { "options", "Show options", "", HOST_CTX_BOTH, host_cmd_options, NULL,
+    HOST_SURF_ALL },
+  { "options global", "Show options targeting the global layer", "",
+    HOST_CTX_BOTH, host_cmd_options_scope, "global", HOST_SURF_ALL },
+  { "options profile", "Show options targeting the profile layer", "",
+    HOST_CTX_BOTH, host_cmd_options_scope, "profile", HOST_SURF_ALL },
+  { "pane close", "Close active pane", "C-x 0", HOST_CTX_SERVICE,
+    host_cmd_pane_action, "close", HOST_SURF_ALL },
+  { "paste", "Paste kill-ring/clipboard text at point", "C-y",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "paste", HOST_SURF_EDITABLE },
+  { "paste roll", "Rotate kill ring and replace last yank", "",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "paste-roll", HOST_SURF_EDITABLE },
+  { "pane max", "Maximize active pane", "C-x 1", HOST_CTX_SERVICE,
+    host_cmd_pane_action, "max", HOST_SURF_ALL },
+  { "pane next", "Focus next pane", "", HOST_CTX_SERVICE,
+    host_cmd_pane_next, NULL, HOST_SURF_ALL },
+  { "pane next or split", "Focus next pane or split current pane", "C-o",
+    HOST_CTX_BOTH, host_cmd_pane_next_or_split, NULL, HOST_SURF_ALL },
+  { "parent", "Open/reveal parent Dir of current file", "C-x C-j",
+    HOST_CTX_SERVICE, host_cmd_parent, NULL, HOST_SURF_ALL },
+  { "permission always", "Always allow pending Code permission", "a",
+    HOST_CTX_SERVICE, host_cmd_code_permission, "a", HOST_SURF_CODE },
+  { "permission once", "Allow pending Code permission once", "y",
+    HOST_CTX_SERVICE, host_cmd_code_permission, "y", HOST_SURF_CODE },
+  { "permission reject", "Reject pending Code permission", "n",
+    HOST_CTX_SERVICE, host_cmd_code_permission, "n", HOST_SURF_CODE },
+  { "query replace", "Query replace in editable buffer", "A-%",
+    HOST_CTX_BOTH, host_cmd_query_replace, NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "rerun command", "Rerun focused shell/compile command", "g",
+    HOST_CTX_SERVICE, host_cmd_output_rerun, NULL, HOST_SURF_OUTPUT },
+  { "run this code in shell", "Run code at point in shell", "",
+    HOST_CTX_SERVICE, host_cmd_run_source, "code", HOST_SURF_EDITABLE },
+  { "run this line", "Run current line in shell", "",
+    HOST_CTX_SERVICE, host_cmd_run_source, "line", HOST_SURF_EDITABLE },
+  { "run this region in shell", "Run selected region in shell", "",
+    HOST_CTX_SERVICE, host_cmd_run_source, "region", HOST_SURF_EDITABLE },
+  { "quit", "Quit editor", "C-x C-c", HOST_CTX_BOTH, host_cmd_quit, NULL, HOST_SURF_ALL },
+  { "restart", "Restart Trich", "", HOST_CTX_BOTH, host_cmd_restart, NULL,
+    HOST_SURF_ALL },
+  { "redo", "Redo edit", "C-x C-r", HOST_CTX_BOTH, host_cmd_undo_redo,
+    "redo", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "recenter", "Center point line in viewport", "C-l", HOST_CTX_BOTH,
+    host_cmd_recenter, NULL, HOST_SURF_ALL },
+  { "rich", "Render current Markdown buffer in read-only view", "",
+    HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
+  { "view", "Render current Markdown buffer in read-only view", "",
+    HOST_CTX_SERVICE, host_cmd_rich, NULL, HOST_SURF_EDITABLE },
+  { "markdown edit", "Edit Markdown source buffer", "e", HOST_CTX_SERVICE,
+    host_cmd_markdown_edit, NULL, HOST_SURF_MARKDOWN },
+  { "markdown reload", "Reload rendered Markdown from disk", "r",
+    HOST_CTX_SERVICE, host_cmd_markdown_reload, NULL, HOST_SURF_MARKDOWN },
+  { "markdown link next", "Select next Markdown link or anchor", "Tab",
+    HOST_CTX_SERVICE, host_cmd_markdown_link_move, "next", HOST_SURF_MARKDOWN },
+  { "markdown link prev", "Select previous Markdown link or anchor",
+    "Shift-Tab", HOST_CTX_SERVICE, host_cmd_markdown_link_move, "prev",
+    HOST_SURF_MARKDOWN },
+  { "markdown link open", "Open selected Markdown link or anchor", "Enter",
+    HOST_CTX_SERVICE, host_cmd_markdown_open, NULL, HOST_SURF_MARKDOWN },
+  { "revert buffer", "Reload current buffer from disk", "C-c A-r",
+    HOST_CTX_SERVICE, host_cmd_revert_buffer, NULL,
+    HOST_SURF_EDITABLE | HOST_SURF_MARKDOWN },
+  { "say", "Show a test say in the status line", "", HOST_CTX_BOTH,
+    host_cmd_say, NULL, HOST_SURF_ALL },
+  { "samples", "Open bundled language samples", "", HOST_CTX_BOTH,
+    host_cmd_samples, NULL, HOST_SURF_ALL },
+  { "self insert and indent", "Insert character and reindent current line",
+    "}", HOST_CTX_SERVICE, host_cmd_edit, "self insert and indent",
+    HOST_SURF_EDITABLE },
+  { "save", "Save current buffer", "C-x C-s", HOST_CTX_BOTH, host_cmd_save,
+    NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "save and exit", "Save all modified files and exit", "", HOST_CTX_BOTH,
+    host_cmd_save_and_exit, NULL, HOST_SURF_ALL },
+  { "save and relaunch", "Save all modified files and relaunch", "",
+    HOST_CTX_BOTH, host_cmd_save_and_relaunch, NULL, HOST_SURF_ALL },
+  { "set agent", "Choose the Code agent", "", HOST_CTX_SERVICE,
+    host_cmd_code_set_agent, NULL, HOST_SURF_CODE },
+  { "set agent build", "Switch focused Code session to build agent", "b",
+    HOST_CTX_SERVICE, host_cmd_code_set_agent, "build", HOST_SURF_CODE },
+  { "set agent planner", "Switch focused Code session to planner agent", "p",
+    HOST_CTX_SERVICE, host_cmd_code_set_agent, "planner", HOST_SURF_CODE },
+  { "set code model", "Choose the Code model and variant", "",
+    HOST_CTX_SERVICE, host_cmd_code_set_model, NULL, HOST_SURF_CODE },
+  { "toggle code agent", "Toggle focused Code session agent build/planner",
+    "", HOST_CTX_SERVICE, host_cmd_code_set_agent, "toggle", HOST_SURF_CODE },
+  { "save as", "Save current buffer to a new path", "C-x C-w",
+    HOST_CTX_SERVICE, host_cmd_save_as, NULL, HOST_SURF_EDITABLE },
+  { "search backward", "Start backward incremental search", "C-r",
+    HOST_CTX_BOTH, host_cmd_search, "C-r", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "search files", "Search workspace files for literal text", "",
+    HOST_CTX_SERVICE, host_cmd_search_files, "literal", HOST_SURF_ALL },
+  { "search files recursively",
+    "Search workspace files recursively for literal text", "",
+    HOST_CTX_SERVICE, host_cmd_search_files, "literal", HOST_SURF_ALL },
+  { "search forward", "Start forward incremental search", "C-s",
+    HOST_CTX_BOTH, host_cmd_search, "C-s", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "scroll down", "Scroll view down by one page", "C-v", HOST_CTX_BOTH,
+    host_cmd_scroll, "down", HOST_SURF_ALL },
+  { "scroll left", "Scroll view left by 8 columns", "C-x <", HOST_CTX_BOTH,
+    host_cmd_hscroll, "left", HOST_SURF_ALL },
+  { "scroll left page", "Scroll view left by one page", "C-x {",
+    HOST_CTX_BOTH, host_cmd_hscroll, "page-left", HOST_SURF_ALL },
+  { "scroll right", "Scroll view right by 8 columns", "C-x >", HOST_CTX_BOTH,
+    host_cmd_hscroll, "right", HOST_SURF_ALL },
+  { "scroll right page", "Scroll view right by one page", "C-x }",
+    HOST_CTX_BOTH, host_cmd_hscroll, "page-right", HOST_SURF_ALL },
+  { "scroll up", "Scroll view up by one page", "A-v", HOST_CTX_BOTH,
+    host_cmd_scroll, "up", HOST_SURF_ALL },
+  { "match files", "Search workspace files matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_search_files, "regex", HOST_SURF_ALL },
+  { "match files recursively",
+    "Search workspace files recursively matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_search_files, "regex", HOST_SURF_ALL },
+  { "session next", "Switch to next Code session", "C-x j",
+    HOST_CTX_SERVICE, host_cmd_session_cycle, "next", HOST_SURF_CODE },
+  { "session picker", "Show Code session picker", "C-x l", HOST_CTX_SERVICE,
+    host_cmd_session_picker, NULL, HOST_SURF_CODE },
+  { "session previous", "Switch to previous Code session", "",
+    HOST_CTX_SERVICE, host_cmd_session_cycle, "prev", HOST_SURF_CODE },
+  { "show backups", "Toggle Dir backup entries", "s b", HOST_CTX_SERVICE,
+    host_cmd_dir_visibility, "show-backups", HOST_SURF_DIR },
+  { "show hidden", "Toggle Dir hidden entries", "s h", HOST_CTX_SERVICE,
+    host_cmd_dir_visibility, "show-hidden", HOST_SURF_DIR },
+  { "shrug", "Show the shrug in the status line", "", HOST_CTX_BOTH,
+    host_cmd_shrug, NULL, HOST_SURF_ALL },
+  { "shell command in buffer", "Prompt for a shell command and run it in a buffer",
+    "", HOST_CTX_SERVICE, host_cmd_shell_command, NULL, HOST_SURF_ALL },
+  { "shell interrupt", "Interrupt focused running shell/compile command", "",
+    HOST_CTX_SERVICE, host_cmd_output_interrupt, NULL, HOST_SURF_OUTPUT },
+  { "split", "Split into stacked panes (horizontal split, top/bottom)",
+    "C-x 2", HOST_CTX_SERVICE, host_cmd_split, "horizontal", HOST_SURF_ALL },
+  { "switch to buffer", "Switch to another open buffer", "C-x b",
+    HOST_CTX_SERVICE, host_cmd_switch_buffer, NULL, HOST_SURF_ALL },
+  { "switch to tab 1", "Switch active pane to tab 1", "A-1",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "1", HOST_SURF_ALL },
+  { "switch to tab 2", "Switch active pane to tab 2", "A-2",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "2", HOST_SURF_ALL },
+  { "switch to tab 3", "Switch active pane to tab 3", "A-3",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "3", HOST_SURF_ALL },
+  { "switch to tab 4", "Switch active pane to tab 4", "A-4",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "4", HOST_SURF_ALL },
+  { "switch to tab 5", "Switch active pane to tab 5", "A-5",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "5", HOST_SURF_ALL },
+  { "switch to tab 6", "Switch active pane to tab 6", "A-6",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "6", HOST_SURF_ALL },
+  { "switch to tab 7", "Switch active pane to tab 7", "A-7",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "7", HOST_SURF_ALL },
+  { "switch to tab 8", "Switch active pane to tab 8", "A-8",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "8", HOST_SURF_ALL },
+  { "switch to tab 9", "Switch active pane to tab 9", "A-9",
+    HOST_CTX_SERVICE, host_cmd_switch_tab, "9", HOST_SURF_ALL },
+  { "switch to next buffer", "Select next buffer in the buffer switcher",
+    "", HOST_CTX_SERVICE, host_cmd_switch_move_buffer, "next",
+    HOST_SURF_ALL },
+  { "switch to previous buffer", "Select previous buffer in the buffer switcher",
+    "", HOST_CTX_SERVICE, host_cmd_switch_move_buffer, "prev",
+    HOST_SURF_ALL },
+  { "switch to selected buffer", "Switch to selected buffer in the switch list",
+    "", HOST_CTX_SERVICE, host_cmd_switch_selected_buffer, NULL,
+    HOST_SURF_ALL },
+  { "split frame", "Split into side-by-side frames (vertical split)", "C-x 3",
+    HOST_CTX_SERVICE, host_cmd_split, "vertical", HOST_SURF_ALL },
+  { "syntax status", "Show syntax status (tree-sitter or lexical fallback)", "", HOST_CTX_BOTH,
+    host_cmd_syntax, NULL, HOST_SURF_ALL },
+  { "toggle theme", "Toggle light/dark theme", "", HOST_CTX_BOTH,
+    host_cmd_theme, "toggle", HOST_SURF_ALL },
+  { "top", "Open or focus the live process table", "", HOST_CTX_SERVICE,
+    host_cmd_top, NULL, HOST_SURF_ALL },
+  { "top clear filter", "Clear the process table filter", "",
+    HOST_CTX_SERVICE, host_cmd_top_clear_filter, NULL, HOST_SURF_PROCESSES },
+  { "top close", "Close the focused process table", "", HOST_CTX_SERVICE,
+    host_cmd_top_close, NULL, HOST_SURF_PROCESSES },
+  { "top close log", "Close the instance log overlay", "",
+    HOST_CTX_SERVICE, host_cmd_top_close_log, NULL, HOST_SURF_PROCESSES },
+  { "top copy detail", "Copy bounded selected row detail text", "",
+    HOST_CTX_SERVICE, host_cmd_top_copy, "detail", HOST_SURF_PROCESSES },
+  { "top copy pid", "Copy the selected process PID", "",
+    HOST_CTX_SERVICE, host_cmd_top_copy, "pid", HOST_SURF_PROCESSES },
+  { "top detail", "Toggle selected process detail overlay", "d",
+    HOST_CTX_SERVICE, host_cmd_top_detail, NULL, HOST_SURF_PROCESSES },
+  { "top detail close", "Close the process detail overlay", "",
+    HOST_CTX_SERVICE, host_cmd_top_detail, "close", HOST_SURF_PROCESSES },
+  { "top detail next", "Scroll the process detail overlay down", "",
+    HOST_CTX_SERVICE, host_cmd_top_detail, "next", HOST_SURF_PROCESSES },
+  { "top detail previous", "Scroll the process detail overlay up", "",
+    HOST_CTX_SERVICE, host_cmd_top_detail, "previous", HOST_SURF_PROCESSES },
+  { "top focus session", "Focus existing Code session for selected row", "",
+    HOST_CTX_SERVICE, host_cmd_top_focus_session, NULL, HOST_SURF_PROCESSES },
+  { "top open log", "Open this instance's bounded own log view", "",
+    HOST_CTX_SERVICE, host_cmd_top_open_log, NULL, HOST_SURF_PROCESSES },
+  { "top filter", "Filter the process table", "", HOST_CTX_SERVICE,
+    host_cmd_top_filter, NULL, HOST_SURF_PROCESSES },
+  { "top next", "Move process table cursor down", "", HOST_CTX_SERVICE,
+    host_cmd_top_move, "next", HOST_SURF_PROCESSES },
+  { "top previous", "Move process table cursor up", "", HOST_CTX_SERVICE,
+    host_cmd_top_move, "previous", HOST_SURF_PROCESSES },
+  { "top refresh", "Refresh the process table now", "", HOST_CTX_SERVICE,
+    host_cmd_top_refresh, NULL, HOST_SURF_PROCESSES },
+  { "top sort comm", "Sort process table by command", "", HOST_CTX_SERVICE,
+    host_cmd_top_sort, "comm", HOST_SURF_PROCESSES },
+  { "top sort context", "Sort process table by trich context", "",
+    HOST_CTX_SERVICE, host_cmd_top_sort, "context", HOST_SURF_PROCESSES },
+  { "top sort cpu", "Sort process table by CPU", "s p", HOST_CTX_SERVICE,
+    host_cmd_top_sort, "cpu_pct", HOST_SURF_PROCESSES },
+  { "top sort kind", "Sort process table by trich kind", "", HOST_CTX_SERVICE,
+    host_cmd_top_sort, "kind", HOST_SURF_PROCESSES },
+  { "top sort mem", "Sort process table by memory", "s m", HOST_CTX_SERVICE,
+    host_cmd_top_sort, "mem_pct", HOST_SURF_PROCESSES },
+  { "top sort pid", "Sort process table by PID", "", HOST_CTX_SERVICE,
+    host_cmd_top_sort, "pid", HOST_SURF_PROCESSES },
+  { "top sort profile", "Sort process table by trich profile", "",
+    HOST_CTX_SERVICE, host_cmd_top_sort, "profile", HOST_SURF_PROCESSES },
+  { "top sort ref", "Sort process table by container/session ref", "",
+    HOST_CTX_SERVICE, host_cmd_top_sort, "ref", HOST_SURF_PROCESSES },
+  { "top of pane", "Move to first visible line of focused pane", "A-,",
+    HOST_CTX_BOTH, host_cmd_pane_edge, "top",
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "top level end", "Move to end of top-level block", "C-A-e",
+    HOST_CTX_SERVICE, host_cmd_edit, "top level end", HOST_SURF_EDITABLE },
+  { "top level start", "Move to start of top-level block", "C-A-a",
+    HOST_CTX_SERVICE, host_cmd_edit, "top level start", HOST_SURF_EDITABLE },
+  { "transpose chars", "Transpose characters around point", "C-x t",
+    HOST_CTX_SERVICE, host_cmd_edit, "transpose chars", HOST_SURF_EDITABLE },
+  { "transpose words", "Transpose words around point", "A-t",
+    HOST_CTX_SERVICE, host_cmd_edit, "transpose words", HOST_SURF_EDITABLE },
+  { "touch", "Touch selected or marked Dir entries", "T", HOST_CTX_SERVICE,
+    host_cmd_dir_touch, NULL, HOST_SURF_DIR },
+  { "undo", "Undo edit", "C-x u", HOST_CTX_BOTH, host_cmd_undo_redo,
+    "undo", (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "uppercase word", "Uppercase next word or group", "A-u",
+    HOST_CTX_SERVICE, host_cmd_edit, "uppercase word", HOST_SURF_EDITABLE },
+  { "vc close", "Close the VC/Git view", "C-x v q", HOST_CTX_SERVICE,
+    host_cmd_vc_close, NULL, HOST_SURF_ALL },
+  { "vc diff", "Diff current file or buffer against Git", "C-x v =",
+    HOST_CTX_SERVICE, host_cmd_vc_diff, NULL, HOST_SURF_ALL },
+  { "vc log", "Show bounded Git commit log", "C-x v l", HOST_CTX_SERVICE,
+    host_cmd_vc_log, NULL, HOST_SURF_ALL },
+  { "vc next hunk", "Jump to next diff hunk", "C-x v n", HOST_CTX_SERVICE,
+    host_cmd_vc_hunk, "next", HOST_SURF_ALL },
+  { "vc open", "Open source file at selected diff hunk line", "C-x v o",
+    HOST_CTX_SERVICE, host_cmd_vc_open, NULL, HOST_SURF_ALL },
+  { "vc prev hunk", "Jump to previous diff hunk", "C-x v p", HOST_CTX_SERVICE,
+    host_cmd_vc_hunk, "prev", HOST_SURF_ALL },
+  { "vc refresh", "Refresh the current VC/Git view", "C-x v r",
+    HOST_CTX_SERVICE, host_cmd_vc_refresh, NULL, HOST_SURF_ALL },
+  { "vc status", "Show Git working tree status", "C-x v v", HOST_CTX_SERVICE,
+    host_cmd_vc_status, NULL, HOST_SURF_ALL },
+  { "yank", "Yank kill-ring head at point", "", HOST_CTX_SERVICE,
+    host_cmd_clipboard, "paste", HOST_SURF_EDITABLE },
+  { "yank roll", "Rotate kill ring and replace last yank", "A-y",
+    HOST_CTX_SERVICE, host_cmd_clipboard, "paste-roll", HOST_SURF_EDITABLE },
+  { "yell", "Show a test yell in the status line", "", HOST_CTX_BOTH,
+    host_cmd_yell, NULL, HOST_SURF_ALL },
+  { "zoom in", "Increase font size", "C-=", HOST_CTX_BOTH, host_cmd_zoom,
+    "1", HOST_SURF_ALL },
+  { "zoom out", "Decrease font size", "C--", HOST_CTX_BOTH, host_cmd_zoom,
+    "-1", HOST_SURF_ALL },
+  { "comment region", "Comment selected lines using language line-comment syntax",
+    "C-c ;", HOST_CTX_SERVICE, host_cmd_edit, "comment region",
+    HOST_SURF_EDITABLE },
+  { "delete trailing whitespace",
+    "Delete trailing whitespace in buffer or region", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "flush trailing whitespace", HOST_SURF_EDITABLE },
+  { "flush lines", "Delete lines containing a string", "",
+    HOST_CTX_SERVICE, host_cmd_line_filter, "flush lines",
+    HOST_SURF_EDITABLE },
+  { "flush lines regex", "Delete lines matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_line_filter, "flush lines regex",
+    HOST_SURF_EDITABLE },
+  { "flush trailing whitespace",
+    "Delete trailing whitespace in buffer or region", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "flush trailing whitespace", HOST_SURF_EDITABLE },
+  { "indent buffer", "Indent every non-blank line in buffer", "",
+    HOST_CTX_SERVICE, host_cmd_edit, "indent buffer", HOST_SURF_EDITABLE },
+  { "insert /", "Insert slash or close a JsDoc comment line", "/",
+    HOST_CTX_SERVICE, host_cmd_edit, "insert /", HOST_SURF_EDITABLE },
+  { "indent line", "Indent current line", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "indent line", HOST_SURF_EDITABLE },
+  { "indent region", "Indent selected lines or current line", "Tab",
+    HOST_CTX_SERVICE, host_cmd_edit, "indent region", HOST_SURF_EDITABLE },
+  { "indent rigidly", "Rigidly indent selected lines by spaces", "C-x Tab",
+    HOST_CTX_SERVICE, host_cmd_edit, "indent rigidly", HOST_SURF_EDITABLE },
+  { "keep lines", "Keep only lines containing a string", "",
+    HOST_CTX_SERVICE, host_cmd_line_filter, "keep lines",
+    HOST_SURF_EDITABLE },
+  { "keep lines regex", "Keep only lines matching a regex", "",
+    HOST_CTX_SERVICE, host_cmd_line_filter, "keep lines regex",
+    HOST_SURF_EDITABLE },
+  { "toggle comment region", "Toggle line comments on selected lines", "",
+    HOST_CTX_SERVICE, host_cmd_edit, "toggle comment region",
+    HOST_SURF_EDITABLE },
+  { "trim", "Delete whitespace around point on line", "A-z",
+    HOST_CTX_SERVICE, host_cmd_edit, "trim", HOST_SURF_EDITABLE },
+  { "uncomment region", "Uncomment selected lines", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "uncomment region", HOST_SURF_EDITABLE },
+  { "unindent buffer", "Unindent every non-blank line in buffer", "",
+    HOST_CTX_SERVICE, host_cmd_edit, "unindent buffer", HOST_SURF_EDITABLE },
+  { "unindent line", "Unindent current line", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "unindent line", HOST_SURF_EDITABLE },
+  { "unindent region", "Unindent selected lines", "", HOST_CTX_SERVICE,
+    host_cmd_edit, "unindent region", HOST_SURF_EDITABLE },
+  { "untabify", "Expand tabs to spaces in buffer or region", "",
+    HOST_CTX_SERVICE, host_cmd_edit, "untabify", HOST_SURF_EDITABLE },
+};
+
+
+static const HostCommand *host_command_table(int *n_out) {
+  if (n_out)
+    *n_out = (int)(sizeof(host_commands) / sizeof(host_commands[0]));
+  return host_commands;
+}
+
+
+static int host_command_find(const char *name) {
+  char canon[256];
+  int total;
+  const HostCommand *table = host_command_table(&total);
+  int i;
+
+  host_command_canon(name, canon, sizeof(canon));
+  if (!canon[0])
+    return -1;
+  for (i = 0; i < total; i++) {
+    if (strcmp(table[i].name, canon) == 0)
+      return i;
+  }
+  return -1;
+}
+
+
+int host_command_total(const Host *h) {
+  int total = 0;
+
+  (void)host_command_table(&total);
+  if (h && h->profile.loaded && h->profile_cmds)
+    total += h->n_profile_cmds;
+  return total;
+}
+
+
+const HostCommand *host_command_at(Host *h, int index) {
+  int total = 0;
+  const HostCommand *table = host_command_table(&total);
+
+  if (index < 0)
+    return NULL;
+  if (index < total)
+    return &table[index];
+  index -= total;
+  if (h && h->profile_cmds && index >= 0 && index < h->n_profile_cmds)
+    return &h->profile_cmds[index];
+  return NULL;
+}
+
+
+const HostCommand *host_command_find_name(Host *h, const char *name) {
+  char canon[256];
+  int total = host_command_total(h);
+  int i;
+
+  host_command_canon(name, canon, sizeof(canon));
+  if (!canon[0])
+    return NULL;
+  for (i = 0; i < total; i++) {
+    const HostCommand *cmd = host_command_at(h, i);
+
+    if (cmd && strcmp(cmd->name, canon) == 0)
+      return cmd;
+  }
+  return NULL;
+}
+
+
+const char *host_command_contexts_text(const HostCommand *cmd,
+                                              char *out, size_t cap) {
+  if (!out || cap == 0)
+    return out;
+  out[0] = '\0';
+  if (!cmd)
+    return out;
+  if (cmd->contexts == HOST_CTX_BOTH)
+    snprintf(out, cap, "service,core");
+  else if (cmd->contexts & HOST_CTX_SERVICE)
+    snprintf(out, cap, "service");
+  else if (cmd->contexts & HOST_CTX_CORE)
+    snprintf(out, cap, "core");
+  else
+    snprintf(out, cap, "none");
+  return out;
+}
+
+
+static const HostCommand *host_command_find_any(Host *h, const char *name) {
+  char canon[256];
+  int total = host_command_total(h);
+  int i;
+
+  host_command_canon(name, canon, sizeof(canon));
+  if (!canon[0])
+    return NULL;
+  for (i = 0; i < total; i++) {
+    const HostCommand *cmd = host_command_at(h, i);
+
+    if (cmd && strcmp(cmd->name, canon) == 0)
+      return cmd;
+  }
+  return NULL;
+}
+
+
+static int host_profile_command_find(const Host *h, const char *canon) {
+  int i;
+
+  if (!h || !canon || !canon[0])
+    return -1;
+  for (i = 0; i < h->profile.n_commands; i++) {
+    if (strcmp(h->profile.commands[i].name, canon) == 0)
+      return i;
+  }
+  return -1;
+}
+
+
+static void host_profile_norm_seq(const char *raw, char *out, size_t cap) {
+  const char *p = raw ? raw : "";
+  size_t used = 0;
+  int pending_space = 0;
+
+  if (!cap)
+    return;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  while (*p) {
+    if (*p == ' ' || *p == '\t') {
+      pending_space = 1;
+      p++;
+      continue;
+    }
+    if (pending_space && used > 0 && used + 1 < cap)
+      out[used++] = ' ';
+    pending_space = 0;
+    if (used + 1 < cap)
+      out[used++] = *p;
+    p++;
+  }
+  while (used > 0 && out[used - 1] == ' ')
+    used--;
+  out[used] = '\0';
+}
+
+
+static int host_profile_key_valid(const char *raw) {
+  const char *p = raw ? raw : "";
+  size_t len;
+  int last_space = 0;
+
+  if (!raw || !raw[0] || strcmp(raw, " ") == 0)
+    return 0;
+  len = strlen(raw);
+  if (len > 127)
+    return 0;
+  if (raw[0] == ' ' || raw[len - 1] == ' ')
+    return 0;
+  for (p = raw; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+
+    if (c < 0x20 || c >= 0x7f)
+      return 0;
+    if (c == ' ') {
+      if (last_space)
+        return 0;
+      last_space = 1;
+      continue;
+    }
+    last_space = 0;
+  }
+  return 1;
+}
+
+
+const char *host_profile_binding_command(const Host *h,
+                                                 const char *seq) {
+  char norm[128];
+  int i;
+
+  if (!h || !h->profile.loaded)
+    return NULL;
+  host_profile_norm_seq(seq, norm, sizeof(norm));
+  if (!norm[0])
+    return NULL;
+  for (i = 0; i < h->profile.n_bindings; i++) {
+    if (strcmp(h->profile.bindings[i].key, norm) == 0)
+      return h->profile.bindings[i].command;
+  }
+  return NULL;
+}
+
+
+int host_profile_binding_prefix(const Host *h, const char *seq) {
+  char norm[128];
+  size_t n;
+  int i;
+
+  if (!h || !h->profile.loaded)
+    return 0;
+  host_profile_norm_seq(seq, norm, sizeof(norm));
+  n = strlen(norm);
+  if (!n)
+    return 0;
+  for (i = 0; i < h->profile.n_bindings; i++) {
+    const char *key = h->profile.bindings[i].key;
+
+    if (strncmp(key, norm, n) == 0 && key[n] == ' ')
+      return 1;
+  }
+  return 0;
+}
+
+
+int host_profile_binding_apply(Host *h, const char *seq,
+                                      const char *source) {
+  const char *command = host_profile_binding_command(h, seq);
+  char kbuf[256];
+  char cbuf[256];
+
+  if (!command)
+    return 0;
+  log_escape_text(seq ? seq : "", kbuf, sizeof(kbuf));
+  log_escape_text(command, cbuf, sizeof(cbuf));
+  printf("info profile_binding key=\"%s\" command=\"%s\" source=%s\n",
+         kbuf, cbuf, source ? source : "key");
+  fflush(stdout);
+  (void)host_execute_named(h, command, source ? source : "key", "run");
+  return 1;
+}
+
+
+void pj_free(PJson *v) {
+  int i;
+
+  if (!v)
+    return;
+  if (v->kind == PJ_STR) {
+    free(v->str);
+  }
+  else if (v->kind == PJ_ARR || v->kind == PJ_OBJ) {
+    for (i = 0; i < v->n; i++) {
+      pj_free(v->items[i]);
+      if (v->keys)
+        free(v->keys[i]);
+    }
+    free(v->items);
+    free(v->keys);
+  }
+  free(v);
+}
+
+
+static void pj_ws(PjParser *ps) {
+  while (ps->p < ps->end) {
+    char c = *ps->p;
+
+    if (c != ' ' && c != '\t' && c != '\n' && c != '\r')
+      break;
+    ps->p++;
+  }
+}
+
+
+static int pj_hex4(PjParser *ps, unsigned int *out) {
+  unsigned int v = 0;
+  int i;
+
+  if (ps->end - ps->p < 4)
+    return 0;
+  for (i = 0; i < 4; i++) {
+    char c = *ps->p++;
+
+    v <<= 4;
+    if (c >= '0' && c <= '9')
+      v |= (unsigned int)(c - '0');
+    else if (c >= 'a' && c <= 'f')
+      v |= (unsigned int)(c - 'a' + 10);
+    else if (c >= 'A' && c <= 'F')
+      v |= (unsigned int)(c - 'A' + 10);
+    else
+      return 0;
+  }
+  *out = v;
+  return 1;
+}
+
+
+static int pj_buf_add(char **buf, size_t *len, size_t *cap, const char *src,
+                      size_t n) {
+  if (*len + n + 1 > *cap) {
+    size_t ncap = *cap ? *cap * 2 : 64;
+    char *nb;
+
+    while (ncap < *len + n + 1)
+      ncap *= 2;
+    nb = realloc(*buf, ncap);
+    if (!nb)
+      return 0;
+    *buf = nb;
+    *cap = ncap;
+  }
+  memcpy(*buf + *len, src, n);
+  *len += n;
+  (*buf)[*len] = '\0';
+  return 1;
+}
+
+
+static int pj_buf_utf8(char **buf, size_t *len, size_t *cap,
+                       unsigned int cp) {
+  char tmp[4];
+
+  if (cp <= 0x7f) {
+    tmp[0] = (char)cp;
+    return pj_buf_add(buf, len, cap, tmp, 1);
+  }
+  if (cp <= 0x7ff) {
+    tmp[0] = (char)(0xc0 | (cp >> 6));
+    tmp[1] = (char)(0x80 | (cp & 0x3f));
+    return pj_buf_add(buf, len, cap, tmp, 2);
+  }
+  if (cp == 0)
+    return 0;
+  if (cp >= 0xd800 && cp <= 0xdfff)
+    cp = 0xfffd;
+  if (cp > 0xffff) {
+    tmp[0] = (char)(0xf0 | (cp >> 18));
+    tmp[1] = (char)(0x80 | ((cp >> 12) & 0x3f));
+    tmp[2] = (char)(0x80 | ((cp >> 6) & 0x3f));
+    tmp[3] = (char)(0x80 | (cp & 0x3f));
+    return pj_buf_add(buf, len, cap, tmp, 4);
+  }
+  tmp[0] = (char)(0xe0 | (cp >> 12));
+  tmp[1] = (char)(0x80 | ((cp >> 6) & 0x3f));
+  tmp[2] = (char)(0x80 | (cp & 0x3f));
+  return pj_buf_add(buf, len, cap, tmp, 3);
+}
+
+
+static char *pj_parse_string(PjParser *ps) {
+  char *buf = NULL;
+  size_t len = 0;
+  size_t cap = 0;
+
+  if (ps->p >= ps->end || *ps->p != '"')
+    return NULL;
+  ps->p++;
+  while (ps->p < ps->end) {
+    unsigned char c = (unsigned char)*ps->p++;
+
+    if (c == '"')
+      return buf ? buf : strdup("");
+    if (c < 0x20) {
+      free(buf);
+      return NULL;
+    }
+    if (c != '\\') {
+      char ch = (char)c;
+
+      if (!pj_buf_add(&buf, &len, &cap, &ch, 1)) {
+        free(buf);
+        return NULL;
+      }
+      continue;
+    }
+    if (ps->p >= ps->end) {
+      free(buf);
+      return NULL;
+    }
+    c = (unsigned char)*ps->p++;
+    if (c == '"' || c == '\\' || c == '/') {
+      char ch = (char)c;
+
+      if (!pj_buf_add(&buf, &len, &cap, &ch, 1)) {
+        free(buf);
+        return NULL;
+      }
+    }
+    else if (c == 'b' || c == 'f' || c == 'n' || c == 'r' || c == 't') {
+      char ch = c == 'b' ? '\b' : c == 'f' ? '\f' : c == 'n' ? '\n'
+                : c == 'r' ? '\r' : '\t';
+
+      if (!pj_buf_add(&buf, &len, &cap, &ch, 1)) {
+        free(buf);
+        return NULL;
+      }
+    }
+    else if (c == 'u') {
+      unsigned int cp = 0;
+      unsigned int low = 0;
+
+      if (!pj_hex4(ps, &cp)) {
+        free(buf);
+        return NULL;
+      }
+      if (cp >= 0xd800 && cp <= 0xdbff && ps->end - ps->p >= 6 &&
+          ps->p[0] == '\\' && ps->p[1] == 'u') {
+        PjParser save = *ps;
+
+        ps->p += 2;
+        if (pj_hex4(ps, &low) && low >= 0xdc00 && low <= 0xdfff) {
+          cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00);
+        }
+        else {
+          *ps = save;
+        }
+      }
+      if (!pj_buf_utf8(&buf, &len, &cap, cp)) {
+        free(buf);
+        return NULL;
+      }
+    }
+    else {
+      free(buf);
+      return NULL;
+    }
+  }
+  free(buf);
+  return NULL;
+}
+
+
+static PJson *pj_new(int kind, PjParser *ps) {
+  PJson *v;
+
+  if (ps->nodes >= 8192)
+    return NULL;
+  v = calloc(1, sizeof(*v));
+  if (!v)
+    return NULL;
+  v->kind = kind;
+  ps->nodes++;
+  return v;
+}
+
+
+static PJson *pj_parse_array(PjParser *ps) {
+  PJson *v = pj_new(PJ_ARR, ps);
+
+  if (!v)
+    return NULL;
+  ps->p++;
+  pj_ws(ps);
+  if (ps->p < ps->end && *ps->p == ']') {
+    ps->p++;
+    return v;
+  }
+  for (;;) {
+    PJson *item;
+    PJson **items;
+
+    pj_ws(ps);
+    item = pj_parse_value(ps);
+    if (!item) {
+      pj_free(v);
+      return NULL;
+    }
+    items = realloc(v->items, (size_t)(v->n + 1) * sizeof(*items));
+    if (!items) {
+      pj_free(item);
+      pj_free(v);
+      return NULL;
+    }
+    v->items = items;
+    v->items[v->n++] = item;
+    pj_ws(ps);
+    if (ps->p >= ps->end) {
+      pj_free(v);
+      return NULL;
+    }
+    if (*ps->p == ',') {
+      ps->p++;
+      continue;
+    }
+    if (*ps->p == ']') {
+      ps->p++;
+      return v;
+    }
+    pj_free(v);
+    return NULL;
+  }
+}
+
+
+static PJson *pj_parse_object(PjParser *ps) {
+  PJson *v = pj_new(PJ_OBJ, ps);
+
+  if (!v)
+    return NULL;
+  ps->p++;
+  pj_ws(ps);
+  if (ps->p < ps->end && *ps->p == '}') {
+    ps->p++;
+    return v;
+  }
+  for (;;) {
+    char *key;
+    PJson *item;
+    PJson **items;
+    char **keys;
+
+    pj_ws(ps);
+    key = pj_parse_string(ps);
+    if (!key) {
+      pj_free(v);
+      return NULL;
+    }
+    pj_ws(ps);
+    if (ps->p >= ps->end || *ps->p != ':') {
+      free(key);
+      pj_free(v);
+      return NULL;
+    }
+    ps->p++;
+    pj_ws(ps);
+    item = pj_parse_value(ps);
+    if (!item) {
+      free(key);
+      pj_free(v);
+      return NULL;
+    }
+    items = realloc(v->items, (size_t)(v->n + 1) * sizeof(*items));
+    keys = realloc(v->keys, (size_t)(v->n + 1) * sizeof(*keys));
+    if (!items || !keys) {
+      free(key);
+      pj_free(item);
+      pj_free(v);
+      return NULL;
+    }
+    v->items = items;
+    v->keys = keys;
+    v->keys[v->n] = key;
+    v->items[v->n++] = item;
+    pj_ws(ps);
+    if (ps->p >= ps->end) {
+      pj_free(v);
+      return NULL;
+    }
+    if (*ps->p == ',') {
+      ps->p++;
+      continue;
+    }
+    if (*ps->p == '}') {
+      ps->p++;
+      return v;
+    }
+    pj_free(v);
+    return NULL;
+  }
+}
+
+
+static PJson *pj_parse_value(PjParser *ps) {
+  PJson *v;
+
+  pj_ws(ps);
+  if (ps->p >= ps->end || ps->depth >= 32)
+    return NULL;
+  ps->depth++;
+  if (*ps->p == '{') {
+    v = pj_parse_object(ps);
+  }
+  else if (*ps->p == '[') {
+    v = pj_parse_array(ps);
+  }
+  else if (*ps->p == '"') {
+    char *s = pj_parse_string(ps);
+
+    if (!s) {
+      ps->depth--;
+      return NULL;
+    }
+    v = pj_new(PJ_STR, ps);
+    if (!v) {
+      free(s);
+      ps->depth--;
+      return NULL;
+    }
+    v->str = s;
+  }
+  else if (ps->end - ps->p >= 4 && strncmp(ps->p, "true", 4) == 0) {
+    v = pj_new(PJ_BOOL, ps);
+    if (v)
+      v->boolean = 1;
+    ps->p += 4;
+  }
+  else if (ps->end - ps->p >= 5 && strncmp(ps->p, "false", 5) == 0) {
+    v = pj_new(PJ_BOOL, ps);
+    ps->p += 5;
+  }
+  else if (ps->end - ps->p >= 4 && strncmp(ps->p, "null", 4) == 0) {
+    v = pj_new(PJ_NULL, ps);
+    ps->p += 4;
+  }
+  else {
+    const char *start = ps->p;
+    char *endp = NULL;
+    double d;
+
+    if (!((*ps->p >= '0' && *ps->p <= '9') || *ps->p == '-')) {
+      ps->depth--;
+      return NULL;
+    }
+    errno = 0;
+    d = strtod(start, &endp);
+    if (endp == start || endp > ps->end || !isfinite(d)) {
+      ps->depth--;
+      return NULL;
+    }
+    v = pj_new(PJ_NUM, ps);
+    if (v)
+      v->num = d;
+    ps->p = endp;
+  }
+  ps->depth--;
+  if (v && ps->depth >= 32) {
+    pj_free(v);
+    return NULL;
+  }
+  return v;
+}
+
+
+static PJson *pj_parse(const char *data, size_t len) {
+  PjParser ps;
+  PJson *root;
+
+  memset(&ps, 0, sizeof(ps));
+  ps.p = data;
+  ps.end = data + len;
+  pj_ws(&ps);
+  root = pj_parse_value(&ps);
+  if (!root)
+    return NULL;
+  pj_ws(&ps);
+  if (ps.p != ps.end) {
+    pj_free(root);
+    return NULL;
+  }
+  return root;
+}
+
+
+PJson *host_json_parse(const char *data, size_t len) {
+  if (!data)
+    return NULL;
+  return pj_parse(data, len);
+}
+
+
+PJson *pj_get(const PJson *obj, const char *key) {
+  int i;
+
+  if (!obj || obj->kind != PJ_OBJ || !key)
+    return NULL;
+  for (i = 0; i < obj->n; i++) {
+    if (obj->keys[i] && strcmp(obj->keys[i], key) == 0)
+      return obj->items[i];
+  }
+  return NULL;
+}
+
+
+static int host_profile_safe_str(const char *s, size_t max, int allow_empty) {
+  size_t n;
+  const unsigned char *p;
+
+  if (!s)
+    return 0;
+  n = strlen(s);
+  if ((!allow_empty && n == 0) || n > max)
+    return 0;
+  for (p = (const unsigned char *)s; *p; p++) {
+    if (*p < 0x20 || *p == 0x7f)
+      return 0;
+  }
+  return 1;
+}
+
+
+static int host_profile_safe_abs(const char *s) {
+  return host_profile_safe_str(s, 4095, 0) && s[0] == '/' && strcmp(s, "/") != 0;
+}
+
+
+PJson *host_profile_read_json(const char *path, char *why,
+                                     size_t whycap) {
+  struct stat st;
+  int fd;
+  char *buf;
+  size_t size;
+  size_t got = 0;
+  PJson *root;
+
+  if (lstat(path, &st) != 0) {
+    snprintf(why, whycap, "not found");
+    return NULL;
+  }
+  if (S_ISLNK(st.st_mode)) {
+    snprintf(why, whycap, "must not be a symlink");
+    return NULL;
+  }
+  if (!S_ISREG(st.st_mode)) {
+    snprintf(why, whycap, "must be a regular file");
+    return NULL;
+  }
+  if ((int)st.st_uid != (int)geteuid()) {
+    snprintf(why, whycap, "not owned by current user");
+    return NULL;
+  }
+  if ((st.st_mode & 022) != 0) {
+    snprintf(why, whycap, "group/other writable");
+    return NULL;
+  }
+  if (st.st_size < 0 || st.st_size > (1 << 20)) {
+    snprintf(why, whycap, "too large");
+    return NULL;
+  }
+  fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  if (fd < 0) {
+    snprintf(why, whycap, "cannot open");
+    return NULL;
+  }
+  {
+    struct stat fst;
+
+    if (fstat(fd, &fst) != 0 || !S_ISREG(fst.st_mode) ||
+        (int)fst.st_uid != (int)geteuid() || (fst.st_mode & 022) != 0 ||
+        fst.st_dev != st.st_dev || fst.st_ino != st.st_ino ||
+        fst.st_size < 0 || fst.st_size > (1 << 20)) {
+      close(fd);
+      snprintf(why, whycap, "changed or unsafe while opening");
+      return NULL;
+    }
+    size = (size_t)fst.st_size;
+  }
+  buf = malloc(size + 1);
+  if (!buf) {
+    close(fd);
+    snprintf(why, whycap, "out of memory");
+    return NULL;
+  }
+  while (got < size) {
+    ssize_t n = read(fd, buf + got, size - got);
+
+    if (n <= 0)
+      break;
+    got += (size_t)n;
+  }
+  close(fd);
+  if (got != size) {
+    free(buf);
+    snprintf(why, whycap, "cannot read");
+    return NULL;
+  }
+  buf[size] = '\0';
+  root = pj_parse(buf, size);
+  free(buf);
+  if (!root)
+    snprintf(why, whycap, "invalid JSON");
+  return root;
+}
+
+
+static int host_profile_command_add(Host *h, const char *raw_name,
+                                    const char *desc, const char *path,
+                                    const char *resolved, const char *key,
+                                    int place) {
+  char canon[128];
+  int idx;
+  HostProfileCommand *pc;
+
+  if (!raw_name || !host_profile_safe_str(raw_name, 127, 0) ||
+      !host_profile_safe_abs(resolved))
+    return 0;
+  host_command_canon(raw_name, canon, sizeof(canon));
+  if (!canon[0])
+    return 0;
+  idx = host_profile_command_find(h, canon);
+  if (idx < 0) {
+    if (h->profile.n_commands >= HOST_PROFILE_MAX_COMMANDS)
+      return 0;
+    idx = h->profile.n_commands++;
+    memset(&h->profile.commands[idx], 0, sizeof(h->profile.commands[idx]));
+    snprintf(h->profile.commands[idx].name,
+             sizeof(h->profile.commands[idx].name), "%s", canon);
+  }
+  pc = &h->profile.commands[idx];
+  snprintf(pc->description, sizeof(pc->description), "%s",
+           desc && host_profile_safe_str(desc, 1023, 1) ? desc
+           : (path && host_profile_safe_str(path, 2047, 1) ? path
+              : resolved));
+  snprintf(pc->path, sizeof(pc->path), "%s",
+           path && host_profile_safe_str(path, 4095, 1) ? path : resolved);
+  snprintf(pc->resolved_path, sizeof(pc->resolved_path), "%s", resolved);
+  pc->place = place ? 1 : 0;
+  if (key && host_profile_key_valid(key)) {
+    char norm[128];
+
+    host_profile_norm_seq(key, norm, sizeof(norm));
+    snprintf(pc->key, sizeof(pc->key), "%s", norm);
+  }
+  return 1;
+}
+
+
+static void host_profile_binding_add(Host *h, const char *key,
+                                     const char *command) {
+  char nk[128];
+  char nc[128];
+  int i;
+
+  if (!h || !host_profile_key_valid(key) || !command)
+    return;
+  host_profile_norm_seq(key, nk, sizeof(nk));
+  host_command_canon(command, nc, sizeof(nc));
+  if (!nc[0])
+    return;
+  if (host_command_find(nc) < 0 &&
+      host_profile_command_find(h, nc) < 0)
+    return;
+  for (i = 0; i < h->profile.n_bindings; i++) {
+    if (strcmp(h->profile.bindings[i].key, nk) == 0) {
+      snprintf(h->profile.bindings[i].command,
+               sizeof(h->profile.bindings[i].command), "%s", nc);
+      return;
+    }
+  }
+  if (h->profile.n_bindings >= HOST_PROFILE_MAX_BINDINGS)
+    return;
+  i = h->profile.n_bindings++;
+  snprintf(h->profile.bindings[i].key, sizeof(h->profile.bindings[i].key),
+           "%s", nk);
+  snprintf(h->profile.bindings[i].command,
+           sizeof(h->profile.bindings[i].command), "%s", nc);
+}
+
+
+int host_profile_config_load(Host *h) {
+  char why[128];
+  PJson *root = NULL;
+  PJson *v;
+  PJson *options;
+  PJson *arr;
+  int i;
+  int n;
+
+  memset(&h->profile, 0, sizeof(h->profile));
+  h->n_profile_cmds = 0;
+  if (!h->opt.profile_config_path)
+    return 0;
+  root = host_profile_read_json(h->opt.profile_config_path, why, sizeof(why));
+  if (!root) {
+    fprintf(stderr, "host: warning: profile config unavailable (%s)\n", why);
+    printf("info profile_config loaded=0 places=0 roots=0 commands=0 bindings=0\n");
+    fflush(stdout);
+    return -1;
+  }
+  if (root->kind != PJ_OBJ) {
+    fprintf(stderr, "host: warning: profile config unavailable (not an object)\n");
+    pj_free(root);
+    printf("info profile_config loaded=0 places=0 roots=0 commands=0 bindings=0\n");
+    fflush(stdout);
+    return -1;
+  }
+  v = pj_get(root, "schema");
+  if (!v || v->kind != PJ_STR || strcmp(v->str, "trich-init/v1") != 0) {
+    fprintf(stderr, "host: warning: profile config unavailable (unsupported schema)\n");
+    pj_free(root);
+    printf("info profile_config loaded=0 places=0 roots=0 commands=0 bindings=0\n");
+    fflush(stdout);
+    return -1;
+  }
+  v = pj_get(root, "profile");
+  if (v && v->kind == PJ_STR && host_profile_safe_str(v->str, 127, 0))
+    snprintf(h->profile.profile, sizeof(h->profile.profile), "%s", v->str);
+  arr = pj_get(root, "warnings");
+  if (arr && arr->kind == PJ_ARR)
+    h->profile.warnings = arr->n;
+
+  options = pj_get(root, "options");
+  if (options && options->kind == PJ_OBJ) {
+    PJson *fs = pj_get(options, "core.fontSize");
+
+    if (fs && fs->kind == PJ_NUM && isfinite(fs->num) &&
+        fs->num == floor(fs->num) && fs->num >= HOST_FONT_MIN_PX &&
+        fs->num <= HOST_FONT_MAX_PX) {
+      if (!h->opt.size_px_explicit) {
+        h->opt.size_px = (int)fs->num;
+        h->profile.font_size_applied = 1;
+      }
+    }
+    else if (fs) {
+      fprintf(stderr, "host: warning: profile config ignored invalid core.fontSize\n");
+    }
+    {
+      PJson *tm = pj_get(options, "core.theme.mode");
+
+      if (tm && tm->kind == PJ_STR &&
+          (strcmp(tm->str, "dark") == 0 || strcmp(tm->str, "light") == 0)) {
+        h->opt.profile_theme = 1;
+        h->opt.profile_theme_light = strcmp(tm->str, "light") == 0;
+      }
+      else if (tm) {
+        fprintf(stderr, "host: warning: profile config ignored invalid core.theme.mode\n");
+      }
+    }
+  }
+
+  arr = pj_get(root, "roots");
+  if (arr && arr->kind == PJ_ARR) {
+    for (i = 0; i < arr->n &&
+                h->profile.n_roots < HOST_PROFILE_MAX_ROOTS; i++) {
+      PJson *item = arr->items[i];
+      char norm[4096];
+
+      if (!item || item->kind != PJ_STR || !host_profile_safe_abs(item->str))
+        continue;
+      if (!host_profile_abs_norm(item->str, norm, sizeof(norm)))
+        continue;
+      snprintf(h->profile.roots[h->profile.n_roots],
+               sizeof(h->profile.roots[h->profile.n_roots]), "%s", norm);
+      h->profile.n_roots++;
+    }
+  }
+
+  arr = pj_get(root, "places");
+  if (arr && arr->kind == PJ_ARR) {
+    for (i = 0; i < arr->n &&
+                h->profile.n_places < HOST_PROFILE_MAX_PLACES; i++) {
+      PJson *item = arr->items[i];
+      PJson *pname;
+      PJson *presolved;
+      PJson *ppath;
+      char norm[4096];
+      int j;
+      int dup = 0;
+
+      if (!item || item->kind != PJ_OBJ)
+        continue;
+      pname = pj_get(item, "name");
+      presolved = pj_get(item, "resolved_path");
+      ppath = pj_get(item, "path");
+      if (!pname || pname->kind != PJ_STR ||
+          !host_profile_safe_str(pname->str, 127, 0) ||
+          !presolved || presolved->kind != PJ_STR ||
+          !host_profile_safe_abs(presolved->str) ||
+          !host_profile_abs_norm(presolved->str, norm, sizeof(norm)))
+        continue;
+      for (j = 0; j < h->profile.n_places; j++) {
+        if (strcmp(h->profile.places[j].name, pname->str) == 0) {
+          dup = 1;
+          break;
+        }
+      }
+      if (dup)
+        j = j;
+      else
+        j = h->profile.n_places++;
+      snprintf(h->profile.places[j].name,
+               sizeof(h->profile.places[j].name), "%s", pname->str);
+      snprintf(h->profile.places[j].resolved_path,
+               sizeof(h->profile.places[j].resolved_path), "%s", norm);
+      snprintf(h->profile.places[j].path,
+               sizeof(h->profile.places[j].path), "%s",
+               ppath && ppath->kind == PJ_STR &&
+               host_profile_safe_str(ppath->str, 4095, 1) ? ppath->str
+               : norm);
+    }
+  }
+
+  arr = pj_get(root, "commands");
+  if (arr && arr->kind == PJ_ARR) {
+    for (i = 0; i < arr->n; i++) {
+      PJson *item = arr->items[i];
+      PJson *name;
+      PJson *kind;
+      PJson *resolved;
+      PJson *path;
+      PJson *desc;
+      PJson *key;
+      PJson *place;
+      char norm[4096];
+      const char *keystr = NULL;
+
+      if (!item || item->kind != PJ_OBJ)
+        continue;
+      name = pj_get(item, "name");
+      kind = pj_get(item, "kind");
+      resolved = pj_get(item, "resolved_path");
+      path = pj_get(item, "path");
+      desc = pj_get(item, "description");
+      key = pj_get(item, "key");
+      place = pj_get(item, "place");
+      if (!name || name->kind != PJ_STR || !kind || kind->kind != PJ_STR ||
+          strcmp(kind->str, "go") != 0 || !resolved ||
+          resolved->kind != PJ_STR ||
+          !host_profile_safe_abs(resolved->str) ||
+          !host_profile_abs_norm(resolved->str, norm, sizeof(norm)))
+        continue;
+      if (key && key->kind == PJ_STR) {
+        if (!host_profile_key_valid(key->str))
+          continue;
+        keystr = key->str;
+      }
+      else if (key && key->kind != PJ_NULL)
+        continue;
+      (void)host_profile_command_add(h, name->str,
+                                     desc && desc->kind == PJ_STR ? desc->str
+                                                                  : NULL,
+                                     path && path->kind == PJ_STR ? path->str
+                                                                  : NULL,
+                                     norm, keystr,
+                                     place && place->kind == PJ_BOOL
+                                         ? place->boolean : 0);
+    }
+  }
+
+  for (i = 0; i < h->profile.n_places; i++) {
+    char cname[256];
+    const HostProfilePlace *pl = &h->profile.places[i];
+
+    snprintf(cname, sizeof(cname), "go %s", pl->name);
+    {
+      char *p = cname + 3;
+
+      for (; *p; p++)
+        *p = (char)tolower((unsigned char)*p);
+    }
+    if (host_profile_command_find(h, cname) < 0)
+      (void)host_profile_command_add(h, cname, "Open place", pl->path,
+                                     pl->resolved_path, NULL, 1);
+  }
+
+  arr = pj_get(root, "bindings");
+  if (arr && arr->kind == PJ_ARR) {
+    for (i = 0; i < arr->n; i++) {
+      PJson *item = arr->items[i];
+      PJson *key;
+      PJson *cmd;
+
+      if (!item || item->kind != PJ_OBJ)
+        continue;
+      key = pj_get(item, "key");
+      cmd = pj_get(item, "command");
+      if (!key || key->kind != PJ_STR || !cmd || cmd->kind != PJ_STR)
+        continue;
+      host_profile_binding_add(h, key->str, cmd->str);
+    }
+  }
+
+  for (i = 0; i < h->profile.n_commands; i++) {
+    HostProfileCommand *pc = &h->profile.commands[i];
+
+    if (pc->key[0])
+      host_profile_binding_add(h, pc->key, pc->name);
+  }
+  n = h->profile.n_commands;
+  if (n > 0) {
+    h->profile_cmds = calloc((size_t)n, sizeof(*h->profile_cmds));
+    if (!h->profile_cmds) {
+      pj_free(root);
+      fprintf(stderr, "host: warning: profile config out of memory\n");
+      return -1;
+    }
+    h->n_profile_cmds = n;
+    for (i = 0; i < n; i++) {
+      HostProfileCommand *pc = &h->profile.commands[i];
+      HostCommand *hc = &h->profile_cmds[i];
+      const char *key = NULL;
+      int j;
+
+      if (pc->key[0])
+        key = pc->key;
+      else {
+        for (j = 0; j < h->profile.n_bindings; j++) {
+          if (strcmp(h->profile.bindings[j].command, pc->name) == 0) {
+            key = h->profile.bindings[j].key;
+            break;
+          }
+        }
+      }
+      hc->name = pc->name;
+      hc->description = pc->description;
+      hc->key = key;
+      hc->contexts = HOST_CTX_BOTH;
+      hc->handler = host_cmd_profile_go;
+      hc->arg = pc->name;
+      hc->surfaces = HOST_SURF_ALL;
+    }
+  }
+  h->profile.loaded = 1;
+  host_options_load_from_root(h, root);
+  printf("info profile_config loaded=1 profile=%s places=%d roots=%d "
+         "commands=%d bindings=%d warnings=%d font_size_applied=%d\n",
+         h->profile.profile, h->profile.n_places, h->profile.n_roots,
+         h->profile.n_commands, h->profile.n_bindings, h->profile.warnings,
+         h->profile.font_size_applied);
+  fflush(stdout);
+  pj_free(root);
+  return 0;
+}
+
+
+void host_profile_bridge_apply(Host *h) {
+  char why[128];
+  PJson *root;
+  PJson *v;
+  PJson *schema;
+
+  if (!h || h->opt.size_px_explicit || !h->opt.window_state_file)
+    return;
+  root = host_profile_read_json(h->opt.window_state_file, why, sizeof(why));
+  if (!root)
+    return;
+  schema = pj_get(root, "schema");
+  v = pj_get(root, "size_px");
+  if (schema && schema->kind == PJ_STR &&
+      strcmp(schema->str, "trich-window-state/v1") == 0 &&
+      v && v->kind == PJ_NUM && isfinite(v->num) &&
+      v->num == floor(v->num) && v->num >= HOST_FONT_MIN_PX &&
+      v->num <= HOST_FONT_MAX_PX) {
+    h->opt.size_px = (int)v->num;
+    printf("info profile_config bridge_font_size=%d\n", h->opt.size_px);
+    fflush(stdout);
+  }
+  pj_free(root);
+}
+
+
+int host_modeline_icon_click(Host *h, const char *source) {
+  HostModeInfo mi;
+
+  if (!host_modeline_icon_hit(h, h->pointer_x, h->pointer_y))
+    return 0;
+  (void)host_mode_info_current(h, &mi, NULL, NULL);
+  printf("info host_modeline_click ok=1 action=\"describe buffer\" "
+         "icon=%s mode_key=%s source=%s\n",
+         mi.icon_name[0] ? mi.icon_name : "-",
+         mi.mode_key[0] ? mi.mode_key : "-", source ? source : "");
+  fflush(stdout);
+  return host_describe_buffer_open(h, source ? source : "pointer");
+}
+
+
+const char *host_cmd_result_name(HostCmdResult r) {
+  switch (r) {
+  case HOST_CMD_OK:
+    return "ok";
+  case HOST_CMD_NOOP:
+    return "noop";
+  case HOST_CMD_CONTEXT:
+    return "context_mismatch";
+  case HOST_CMD_UNSUPPORTED:
+    return "unsupported";
+  default:
+    return "error";
+  }
+}
+
+
+void host_execute_overlay_log(Host *h, const char *event) {
+  const HostCommand *list[256];
+  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  int sel = host_execute_selection_clamp(h, n);
+  const char *pk = h && h->host_prompt_kind[0] ? h->host_prompt_kind : "execute";
+  HostExecuteGeom g;
+  int s = h->scale > 0 ? h->scale : 1;
+  int win_w = h->width > 0 ? h->width * s : 0;
+  int gx = 0;
+  int gy = 0;
+  int gw = 0;
+  int gh = 0;
+  char needle[512];
+  char results[2048];
+  size_t used = 0;
+  int i;
+
+  if (host_execute_geom(h, win_w, &g)) {
+    gx = g.x0;
+    gy = g.y0;
+    gw = g.x1 - g.x0;
+    gh = g.y1 - g.y0;
+  }
+  log_escape_text(h->host_prompt_text, needle, sizeof(needle));
+  results[0] = '\0';
+  for (i = 0; i < n; i++) {
+    const char *name = list[i]->name;
+    int k = snprintf(results + used, sizeof(results) - used, "%s%s",
+                     i ? "|" : "", name);
+
+    if (k < 0 || (size_t)k >= sizeof(results) - used)
+      break;
+    used += (size_t)k;
+  }
+  printf("info execute_overlay active=%d kind=%s needle=\"%s\" count=%d "
+         "selection=%d command=\"%s\" results=\"%s\" pane=%s x=%d y=%d w=%d "
+         "h=%d event=%s mode=%s\n",
+         h->host_prompt_active, pk, needle, n, sel,
+         sel >= 0 && sel < n ? list[sel]->name : "", results,
+         g.pane[0] ? g.pane : "-", gx, gy, gw, gh,
+         event ? event : "", host_command_mode_name(h));
+  fflush(stdout);
+}
+
+
+static void host_execute_history_add(Host *h, const char *name) {
+  int i;
+
+  if (!name || !name[0])
+    return;
+  if (h->host_execute_history_count > 0 &&
+      strcmp(h->host_execute_history[0], name) == 0)
+    return;
+  if (h->host_execute_history_count < 64)
+    h->host_execute_history_count++;
+  for (i = h->host_execute_history_count - 1; i > 0; i--)
+    memcpy(h->host_execute_history[i], h->host_execute_history[i - 1],
+           sizeof(h->host_execute_history[i]));
+  snprintf(h->host_execute_history[0], sizeof(h->host_execute_history[0]),
+           "%s", name);
+}
+
+
+int host_execute_open(Host *h, const char *needle) {
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_prompt_open(h, "execute", "", "", "", needle ? needle : "");
+  return 1;
+}
+
+
+int host_describe_command_prompt_open(Host *h, const char *source) {
+  if (!h)
+    return 0;
+  if (h->host_prompt_active) {
+    if (strcmp(h->host_prompt_kind, "describe-command") == 0)
+      return 0;
+    host_prompt_clear(h, "cancel");
+  }
+  host_prompt_open(h, "describe-command", "", "", "", "");
+  printf("info describe_command_prompt active=1 mode=%s context=%s "
+         "event=open source=%s\n",
+         host_command_surface_name(h), h->svc ? "service" : "core",
+         source ? source : "");
+  fflush(stdout);
+  return 1;
+}
+
+
+int host_execute_named(Host *h, const char *input, const char *source,
+                              const char *action) {
+  char canon[256];
+  char esc[512];
+  const HostCommand *cmd;
+  const char *ctx = h->svc ? "service" : "core";
+  const char *mode = host_command_mode_name(h);
+  int surface = host_command_surface(h);
+  HostCmdResult r;
+  int ok;
+  int response_ok;
+  int seq = 0;
+  const char *rname;
+
+  if (h) {
+    host_pending_clear(h, "command");
+    host_shrug_clear(h);
+    host_message_echo_clear(h);
+  }
+  host_command_canon(input, canon, sizeof(canon));
+  cmd = host_command_find_any(h, canon);
+  log_escape_text(canon[0] ? canon : (input ? input : ""), esc,
+                  sizeof(esc));
+  if (!cmd) {
+    printf("info host_command kind=execute command=\"%s\" source=%s "
+           "context=%s ok=0 result=unknown response_ok=0 seq=0 "
+           "reason=unknown_command mode=%s\n",
+           esc, source ? source : "", ctx, mode);
+    printf("info host_prompt_result kind=execute action=%s command=\"%s\" "
+           "ok=0 source=%s context=%s result=unknown\n",
+           action ? action : "run", esc, source ? source : "", ctx);
+    fflush(stdout);
+    return -1;
+  }
+  if (strcmp(cmd->name, "scroll up") != 0 &&
+      strcmp(cmd->name, "scroll down") != 0 &&
+      strcmp(cmd->name, "recenter") != 0)
+    h->page_goal_valid = 0;
+  if ((cmd->contexts & (h->svc ? HOST_CTX_SERVICE : HOST_CTX_CORE)) == 0 ||
+      !host_command_surface_match(cmd, surface))
+    r = HOST_CMD_CONTEXT;
+  else {
+    char prev_source[16];
+
+    snprintf(prev_source, sizeof(prev_source), "%s", h->host_active_source);
+    snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
+             source ? source : "command");
+    r = cmd->handler(h, cmd->arg);
+    snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
+             prev_source);
+  }
+  host_execute_history_add(h, cmd->name);
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    seq = v ? v->seq : 0;
+    response_ok = service_client_last_ok(h->svc);
+  }
+  else
+    response_ok = 1;
+  ok = r == HOST_CMD_OK ? 1 : 0;
+  rname = host_cmd_result_name(r);
+  printf("info host_command kind=execute command=\"%s\" source=%s context=%s "
+         "ok=%d result=%s response_ok=%d seq=%d reason=%s mode=%s\n",
+         cmd->name, source ? source : "", ctx, ok, rname, response_ok, seq,
+         rname, mode);
+  printf("info host_prompt_result kind=execute action=%s command=\"%s\" "
+         "ok=%d source=%s context=%s result=%s\n",
+         action ? action : "run", cmd->name, ok, source ? source : "", ctx,
+         rname);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+static int host_execute_run_index(Host *h, int index, const char *source,
+                                  const char *action) {
+  const HostCommand *list[256];
+  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  int sel;
+  char name[160];
+  const char *ctx = h->svc ? "service" : "core";
+
+  if (n <= 0) {
+    host_prompt_error_log(h, "no_match");
+    printf("info host_prompt_result kind=execute action=%s command=\"\" "
+           "ok=0 source=%s context=%s result=no_match\n",
+           action ? action : "submit", source ? source : "prompt", ctx);
+    fflush(stdout);
+    return 1;
+  }
+  if (index < 0 || index >= n)
+    index = host_execute_selection_clamp(h, n);
+  sel = index;
+  snprintf(name, sizeof(name), "%s", list[sel]->name);
+  host_prompt_clear(h, "submit");
+  (void)host_execute_named(h, name, source ? source : "prompt",
+                           action ? action : "submit");
+  return 1;
+}
+
+
+int host_execute_prompt_submit(Host *h) {
+  return host_execute_run_index(h, -1, "prompt", "submit");
+}
+
+
+int host_describe_command_prompt_submit_index(Host *h, int index) {
+  const HostCommand *list[256];
+  int n;
+  int sel;
+  char name[256];
+  const char *ctx = h->svc ? "service" : "core";
+  char esc[512];
+  int ok;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "describe-command") != 0)
+    return 0;
+  n = host_describe_command_filter(h, h->host_prompt_text, list, 256);
+  if (n <= 0) {
+    host_prompt_error_log(h, "no_match");
+    printf("info host_prompt_result kind=describe-command action=submit "
+           "command=\"\" ok=0 source=prompt context=%s result=no_match\n",
+           ctx);
+    fflush(stdout);
+    return 1;
+  }
+  if (index < 0 || index >= n)
+    index = host_execute_selection_clamp(h, n);
+  sel = index;
+  snprintf(name, sizeof(name), "%s", list[sel]->name);
+  host_prompt_clear(h, "submit");
+  ok = host_describe_command_open(h, name, "prompt");
+  log_escape_text(name, esc, sizeof(esc));
+  printf("info host_prompt_result kind=describe-command action=submit "
+         "command=\"%s\" ok=%d source=prompt context=%s result=%s\n",
+         esc, ok, ctx, ok ? "ok" : "failed");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_describe_command_prompt_submit(Host *h) {
+  return host_describe_command_prompt_submit_index(h, -1);
+}
+
+
+int host_execute_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+
+  if (!h || !host_prompt_is_execute_picker(h))
+    return 0;
+  if (!host_execute_hit_at(h, lx, ly, &index))
+    return 0;
+  if (index < 0) {
+    h->redraw_needed = 1;
+    return 1;
+  }
+  h->host_execute_selection = index;
+  host_execute_overlay_log(h, "select");
+  if (strcmp(h->host_prompt_kind, "describe-command") == 0)
+    (void)host_describe_command_prompt_submit_index(h, index);
+  else
+    (void)host_execute_run_index(h, index, "pointer", "submit");
+  return 1;
+}

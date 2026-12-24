@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Small production XML fixture -->
+<project xmlns="urn:example:trich" version="1.0">
+  <name>trich-syntax</name>
+  <description>XML &amp; entities &lt;ok&gt;</description>
+  <items count="3">
+    <item id="1" enabled="true">alpha</item>
+    <item id="2" enabled="false">beta</item>
+    <item id="3" enabled="true">gamma</item>
+  </items>
+  <data><![CDATA[raw <text> & symbols]]></data>
+</project>

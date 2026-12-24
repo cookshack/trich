@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "name": "trich-m7t25-solarized-token-palette",
+  "threshold_normal": 3.5,
+  "min_rgb_distance": 20.0,
+  "classes": [
+    "plain",
+    "comment",
+    "keyword",
+    "string",
+    "number",
+    "type",
+    "function",
+    "variable",
+    "constant",
+    "regexp",
+    "preprocessor",
+    "meta",
+    "operator",
+    "error"
+  ],
+  "backgrounds": {
+    "dark": {
+      "primary": "#002b36",
+      "extra": []
+    },
+    "light": {
+      "primary": "#fdf6e3",
+      "extra": ["#eee8d5"]
+    }
+  },
+  "themes": {
+    "dark": {
+      "plain": {
+        "color": "#93a1a1",
+        "style": "normal",
+        "anchor": "Electron Bred Solarized dark text base1 #93a1a1"
+      },
+      "comment": {
+        "color": "#d84d8e",
+        "style": "normal",
+        "anchor": "Solarized magenta #d33682 mixed 12% with base3 #fdf6e3"
+      },
+      "keyword": {
+        "color": "#2aa198",
+        "style": "normal",
+        "anchor": "Solarized cyan #2aa198"
+      },
+      "string": {
+        "color": "#859900",
+        "style": "normal",
+        "anchor": "Solarized green #859900"
+      },
+      "number": {
+        "color": "#7d81c8",
+        "style": "normal",
+        "anchor": "Solarized violet #6c71c4 mixed 12% with base3 #fdf6e3"
+      },
+      "type": {
+        "color": "#268bd2",
+        "style": "normal",
+        "anchor": "Solarized blue #268bd2"
+      },
+      "function": {
+        "color": "#d1602f",
+        "style": "normal",
+        "anchor": "Solarized orange #cb4b16 mixed 12% with base3 #fdf6e3"
+      },
+      "variable": {
+        "color": "#839496",
+        "style": "normal",
+        "anchor": "Solarized base0 #839496"
+      },
+      "constant": {
+        "color": "#b58900",
+        "style": "normal",
+        "anchor": "Solarized yellow #b58900"
+      },
+      "regexp": {
+        "color": "#66abd7",
+        "style": "normal",
+        "anchor": "Solarized blue #268bd2 mixed 30% with base3 #fdf6e3"
+      },
+      "preprocessor": {
+        "color": "#b07bd0",
+        "style": "normal",
+        "anchor": "Solarized violet/magenta light mix for dark contrast"
+      },
+      "meta": {
+        "color": "#9899cd",
+        "style": "normal",
+        "anchor": "Solarized violet #6c71c4 mixed 30% with base3 #fdf6e3"
+      },
+      "operator": {
+        "color": "#c0c0c0",
+        "style": "normal",
+        "anchor": "M7-T12 dark control #c0c0c0"
+      },
+      "error": {
+        "color": "#e04a45",
+        "style": "normal",
+        "anchor": "Solarized red #dc322f mixed 12% with base3 #fdf6e3"
+      }
+    },
+    "light": {
+      "plain": {
+        "color": "#586e75",
+        "style": "normal",
+        "anchor": "M7-T12 light text_primary base01 #586e75"
+      },
+      "comment": {
+        "color": "#657b83",
+        "style": "normal",
+        "anchor": "M7-T12 light text_dim base00 #657b83"
+      },
+      "keyword": {
+        "color": "#1b6ea3",
+        "style": "normal",
+        "anchor": "Solarized blue #268bd2 mixed 30% with base03 #002b36"
+      },
+      "string": {
+        "color": "#5d7810",
+        "style": "normal",
+        "anchor": "Solarized green #859900 mixed 30% with base03 #002b36"
+      },
+      "number": {
+        "color": "#7f6d10",
+        "style": "normal",
+        "anchor": "Solarized yellow #b58900 mixed 30% with base03 #002b36"
+      },
+      "type": {
+        "color": "#1d7e7b",
+        "style": "normal",
+        "anchor": "Solarized cyan #2aa198 mixed 30% with base03 #002b36"
+      },
+      "function": {
+        "color": "#cb4b16",
+        "style": "normal",
+        "anchor": "Solarized orange #cb4b16"
+      },
+      "variable": {
+        "color": "#073642",
+        "style": "normal",
+        "anchor": "Solarized base02 #073642"
+      },
+      "constant": {
+        "color": "#d33682",
+        "style": "normal",
+        "anchor": "Solarized magenta #d33682"
+      },
+      "regexp": {
+        "color": "#6c71c4",
+        "style": "normal",
+        "anchor": "Electron Bred Solarized violet #6c71c4"
+      },
+      "preprocessor": {
+        "color": "#893267",
+        "style": "normal",
+        "anchor": "Solarized magenta #d33682 mixed 35% with base03 #002b36"
+      },
+      "meta": {
+        "color": "#465892",
+        "style": "normal",
+        "anchor": "Solarized violet #6c71c4 mixed 35% with base03 #002b36"
+      },
+      "operator": {
+        "color": "#425f68",
+        "style": "normal",
+        "anchor": "Solarized base00 #657b83 mixed 35% with base03 #002b36"
+      },
+      "error": {
+        "color": "#dc322f",
+        "style": "normal",
+        "anchor": "Solarized red #dc322f"
+      }
+    }
+  }
+}

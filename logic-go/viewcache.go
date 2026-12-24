@@ -1,0 +1,1215 @@
+package logic
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// External-stream row/render cache (todo 025).
+//
+// Each external view keeps a light per-part descriptor (row count + ID
+// mapping metadata) updated only for parts that actually changed. Rows are
+// materialized per block only when a view is active/legacy/queried; while
+// inactive a windowed snapshot uses only line_count/cursor/selection lookups.
+// Streaming text/reasoning deltas append only the new suffix to a materialized
+// multiline block, so a coalesced burst is O(new bytes) instead of rebuilding
+// the whole transcript.
+
+const (
+	// Soft cap on total materialized external rows across views in one context.
+	// Inactive non-focused caches are dropped back to light descriptors when
+	// exceeded; counts/IDs remain exact and rebuild on demand.
+	externalCacheTotalMaxRows = 131072
+	// Upper bound for one external batch applied per serialized-loop turn.
+	externalEventBatchMax    = 128
+	externalEventBatchWindow = 2 // ms
+)
+
+type externalRowBlock struct {
+	part         *externalPart
+	gen          uint64
+	textGen      uint64
+	initialized  bool
+	materialized bool
+	rowCount     int
+	rows         []viewRowItem
+	idMap        map[string]int
+	text         string
+	lastRaw      string
+}
+
+type externalRenderCache struct {
+	blocks     []externalRowBlock
+	light      []int
+	offsets    []int // len(blocks)+1 cumulative starts; offsets[len(blocks)]==partRows
+	tailRows   []viewRowItem
+	tailIDMap  map[string]int
+	tailKey    string
+	tailValid  bool
+	flatValid  bool
+	flatRows   []viewRowItem
+	flatLines  []string
+	actionsVer uint64
+	actions    []map[string]any
+}
+
+type externalMultilineStyle struct {
+	kind        string
+	prefix      string
+	baseID      string
+	incremental bool
+}
+
+func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
+	if p == nil {
+		return externalMultilineStyle{}, false
+	}
+	base := "part:" + p.ID
+	switch p.Type {
+	case "user":
+		return externalMultilineStyle{kind: "user", prefix: "You: ", baseID: base, incremental: true}, true
+	case "text":
+		return externalMultilineStyle{kind: "text", baseID: base, incremental: true}, true
+	case "reasoning":
+		return externalMultilineStyle{kind: "reasoning", prefix: "Thinking: ", baseID: base, incremental: true}, true
+	case "error":
+		return externalMultilineStyle{kind: "error", prefix: "Error: ", baseID: base, incremental: true}, true
+	case "synthetic":
+		return externalMultilineStyle{kind: "note", prefix: "Note: ", baseID: base}, true
+	case "skill":
+		return externalMultilineStyle{kind: "note", prefix: "Skill " + p.Description + ": ", baseID: base, incremental: true}, true
+	case "instructions":
+		return externalMultilineStyle{kind: "note", prefix: "Instructions: ", baseID: base, incremental: true}, true
+	case "compaction":
+		return externalMultilineStyle{kind: "note", prefix: "Compaction (" + p.Status + "): ", baseID: base, incremental: true}, true
+	case "retry":
+		return externalMultilineStyle{kind: "note", baseID: base, incremental: true}, true
+	}
+	return externalMultilineStyle{}, false
+}
+
+func externalMultilineDisplayText(p *externalPart) string {
+	if p == nil {
+		return ""
+	}
+	if p.Type == "synthetic" {
+		if p.Text == "" {
+			return p.Description
+		}
+		return p.Text
+	}
+	return p.Text
+}
+
+func externalMultilineCount(text string) int {
+	return 1 + strings.Count(text, "\n")
+}
+
+func externalMultilineLine(prefix string, idx int, raw string) string {
+	if idx == 0 {
+		if prefix != "" {
+			return prefix + raw
+		}
+		return raw
+	}
+	if prefix != "" {
+		return "  " + raw
+	}
+	return raw
+}
+
+func externalPartRowCount(p *externalPart) int {
+	if p == nil {
+		return 0
+	}
+	if _, ok := externalMultilineStyleFor(p); ok {
+		return externalMultilineCount(externalMultilineDisplayText(p))
+	}
+	if p.Type != "tool" {
+		return 0
+	}
+	n := 1 + len(p.Diff)
+	if p.Output != "" {
+		n += externalMultilineCount(p.Output)
+	}
+	if p.Error != "" {
+		n += externalMultilineCount(p.Error)
+	}
+	if isToolErrorPart(p) {
+		n++
+	}
+	return n
+}
+
+func multilineIDIndex(base string, count int, id string) (int, bool) {
+	if count <= 1 {
+		if id == base {
+			return 0, true
+		}
+		return 0, false
+	}
+	pref := base + ":"
+	if strings.HasPrefix(id, pref) == false {
+		return 0, false
+	}
+	suffix := id[len(pref):]
+	idx, err := strconv.Atoi(suffix)
+	if err != nil || idx < 0 || idx >= count || strconv.Itoa(idx) != suffix {
+		return 0, false
+	}
+	return idx, true
+}
+
+func externalPartRowIDAt(p *externalPart, local int) string {
+	if p == nil {
+		return ""
+	}
+	if style, ok := externalMultilineStyleFor(p); ok {
+		n := externalMultilineCount(externalMultilineDisplayText(p))
+		if local < 0 || local >= n {
+			return ""
+		}
+		if n > 1 {
+			return style.baseID + ":" + strconv.Itoa(local)
+		}
+		return style.baseID
+	}
+	if p.Type != "tool" {
+		return ""
+	}
+	base := "part:" + p.ID
+	if local == 0 {
+		return base
+	}
+	offset := 1
+	if local < offset+len(p.Diff) {
+		return fmt.Sprintf("part:%s:diff:%d", p.ID, local-offset)
+	}
+	offset += len(p.Diff)
+	if p.Output != "" {
+		n := externalMultilineCount(p.Output)
+		if local < offset+n {
+			i := local - offset
+			b := base + ":out"
+			if n > 1 {
+				return b + ":" + strconv.Itoa(i)
+			}
+			return b
+		}
+		offset += n
+	}
+	if p.Error != "" {
+		n := externalMultilineCount(p.Error)
+		if local < offset+n {
+			i := local - offset
+			b := base + ":err"
+			if n > 1 {
+				return b + ":" + strconv.Itoa(i)
+			}
+			return b
+		}
+		offset += n
+	}
+	if isToolErrorPart(p) && local == offset {
+		return base + ":tool-error"
+	}
+	return ""
+}
+
+func externalPartRowLocalIndex(p *externalPart, id string) (int, bool) {
+	if p == nil {
+		return 0, false
+	}
+	if style, ok := externalMultilineStyleFor(p); ok {
+		n := externalMultilineCount(externalMultilineDisplayText(p))
+		return multilineIDIndex(style.baseID, n, id)
+	}
+	if p.Type != "tool" {
+		return 0, false
+	}
+	base := "part:" + p.ID
+	if id == base {
+		return 0, true
+	}
+	offset := 1
+	for di := range p.Diff {
+		if id == fmt.Sprintf("part:%s:diff:%d", p.ID, di) {
+			return offset + di, true
+		}
+	}
+	offset += len(p.Diff)
+	if p.Output != "" {
+		n := externalMultilineCount(p.Output)
+		b := base + ":out"
+		if i, ok := multilineIDIndex(b, n, id); ok {
+			return offset + i, true
+		}
+		offset += n
+	}
+	if p.Error != "" {
+		n := externalMultilineCount(p.Error)
+		b := base + ":err"
+		if i, ok := multilineIDIndex(b, n, id); ok {
+			return offset + i, true
+		}
+		offset += n
+	}
+	if isToolErrorPart(p) && id == base+":tool-error" {
+		return offset, true
+	}
+	return 0, false
+}
+
+func buildRowIDMap(rows []viewRowItem) map[string]int {
+	if len(rows) == 0 {
+		return nil
+	}
+	m := make(map[string]int, len(rows))
+	for i := range rows {
+		if _, exists := m[rows[i].ID]; exists == false {
+			m[rows[i].ID] = i
+		}
+	}
+	return m
+}
+
+func lastRawText(text string) string {
+	if text == "" {
+		return ""
+	}
+	if text[len(text)-1] == '\n' {
+		return ""
+	}
+	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
+		return text[i+1:]
+	}
+	return text
+}
+
+func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style externalMultilineStyle, suffix string) {
+	parts := strings.Split(suffix, "\n")
+	oldCount := len(b.rows)
+	if oldCount == 0 {
+		oldCount = 1
+		b.rows = []viewRowItem{{
+			Row: 0, ID: style.baseID, Kind: style.kind, Text: style.prefix,
+			Cells: []viewCell{{Text: style.prefix, Kind: style.kind, Cols: len(style.prefix)}},
+			Hit:   &viewHitRegion{X: 0, Y: 0, Cols: len(style.prefix), Rows: 1},
+		}}
+	}
+	newCount := oldCount + len(parts) - 1
+	if oldCount == 1 && newCount > 1 {
+		oldID := style.baseID
+		newID := style.baseID + ":0"
+		if b.rows[0].ID == oldID {
+			b.rows[0].ID = newID
+		}
+		if b.idMap != nil {
+			delete(b.idMap, oldID)
+			b.idMap[newID] = 0
+		}
+	}
+	newLastRaw := b.lastRaw + parts[0]
+	lastIdx := oldCount - 1
+	display := externalMultilineLine(style.prefix, lastIdx, newLastRaw)
+	r := &b.rows[lastIdx]
+	r.Text = display
+	r.Cells = []viewCell{{Text: display, Kind: style.kind, Cols: len(display)}}
+	r.Hit = &viewHitRegion{X: 0, Y: lastIdx, Cols: len(display), Rows: 1}
+	for j := 1; j < len(parts); j++ {
+		idx := oldCount + j - 1
+		raw := parts[j]
+		disp := externalMultilineLine(style.prefix, idx, raw)
+		rid := style.baseID
+		if newCount > 1 {
+			rid = style.baseID + ":" + strconv.Itoa(idx)
+		}
+		b.rows = append(b.rows, viewRowItem{
+			Row: idx, ID: rid, Kind: style.kind, Text: disp,
+			Cells: []viewCell{{Text: disp, Kind: style.kind, Cols: len(disp)}},
+			Hit:   &viewHitRegion{X: 0, Y: idx, Cols: len(disp), Rows: 1},
+		})
+		if b.idMap != nil {
+			b.idMap[rid] = idx
+		}
+	}
+	if len(parts) > 1 {
+		b.lastRaw = parts[len(parts)-1]
+	} else {
+		b.lastRaw = newLastRaw
+	}
+	b.rowCount = len(b.rows)
+}
+
+// renderExternalPartRows renders one part into block-local rows (Row and
+// Hit.Y are local indices; the cache offsets them when serving a snapshot).
+func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowItem {
+	rows := []viewRowItem{}
+	addLine := func(id, kind, text string, actions []map[string]any) {
+		r := viewRowItem{
+			Row: len(rows), ID: id, Kind: kind, Text: text, Actions: actions,
+			Cells: []viewCell{{Text: text, Kind: kind, X: 0, Cols: len(text)}},
+			Hit:   &viewHitRegion{X: 0, Y: len(rows), Cols: len(text), Rows: 1},
+		}
+		rows = append(rows, r)
+	}
+	addMultiline := func(id, kind, prefix, text string, actions []map[string]any) {
+		lines := splitNormalizedLines(text)
+		for i, ln := range lines {
+			display := externalMultilineLine(prefix, i, ln)
+			rid := id
+			if len(lines) > 1 {
+				rid = fmt.Sprintf("%s:%d", id, i)
+			}
+			addLine(rid, kind, display, actions)
+		}
+	}
+	if p == nil {
+		return rows
+	}
+	if style, ok := externalMultilineStyleFor(p); ok {
+		text := externalMultilineDisplayText(p)
+		if p.Type == "synthetic" {
+			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+		} else {
+			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+		}
+		return rows
+	}
+	switch p.Type {
+	case "tool":
+		summary := ""
+		switch in := p.Input.(type) {
+		case map[string]any:
+			keys := []string{"filePath", "path", "command", "description", "query"}
+			var bits []string
+			for _, k := range keys {
+				if v := GetStr(in, k); v != "" {
+					bits = append(bits, k+"="+v)
+				}
+			}
+			if len(bits) > 0 {
+				summary = " " + strings.Join(bits, " ")
+			}
+		case string:
+			if in != "" {
+				summary = " " + TruncBytes(in, 80)
+			}
+		}
+		head := "Tool "
+		if p.Tool != "" {
+			head += p.Tool + " "
+		}
+		head += "[" + p.Status + "]" + summary
+		if p.Additions > 0 || p.Deletions > 0 {
+			head += fmt.Sprintf(" (+%d -%d)", p.Additions, p.Deletions)
+		}
+		var actions []map[string]any
+		if p.Path != "" {
+			actions = []map[string]any{openFileAction(p.Path, p.Line)}
+			if strings.Contains(head, p.Path) == false {
+				head += " file=" + p.Path
+				if p.Line > 1 {
+					head += ":" + fmt.Sprintf("%d", p.Line)
+				}
+			}
+		}
+		addLine("part:"+p.ID, "tool", head, actions)
+		for di, dl := range p.Diff {
+			dkind := "diff-" + dl.Kind
+			if dl.Kind == "" {
+				dkind = "diff-context"
+			}
+			var diffActions []map[string]any
+			if p.Path != "" {
+				line := dl.Line
+				if line < 1 {
+					line = p.Line
+				}
+				if line < 1 {
+					line = 1
+				}
+				diffActions = []map[string]any{openFileAction(p.Path, line)}
+			}
+			addLine(fmt.Sprintf("part:%s:diff:%d", p.ID, di), dkind, dl.Text, diffActions)
+		}
+		if p.Output != "" {
+			addMultiline("part:"+p.ID+":out", "tool-output", "  ", p.Output, nil)
+		}
+		if p.Error != "" {
+			addMultiline("part:"+p.ID+":err", "error", "  error: ", p.Error, nil)
+		}
+		if isToolErrorPart(p) {
+			msg := toolErrorMessage(p)
+			if msg == "" {
+				msg = "tool failed"
+			}
+			label := "Tool error"
+			if p.Tool != "" {
+				label = "Tool " + p.Tool + " error"
+			}
+			var errActions []map[string]any
+			if p.Path != "" {
+				errActions = []map[string]any{openFileAction(p.Path, p.Line)}
+			} else {
+				errActions = []map[string]any{
+					withAdapterAction(map[string]any{"op": "focus", "session": ext.SessionID, "label": "Focus session"}, ext),
+				}
+			}
+			addLine("part:"+p.ID+":tool-error", "tool-error", label+": "+msg, errActions)
+		}
+	}
+	return rows
+}
+
+// renderExternalTailRows renders permissions/questions/queued/placeholder
+// rows plus the trailing status/reattach/error rows (block-local indices).
+func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRowItem {
+	rows := []viewRowItem{}
+	addLine := func(id, kind, text string, actions []map[string]any) {
+		r := viewRowItem{
+			Row: len(rows), ID: id, Kind: kind, Text: text, Actions: actions,
+			Cells: []viewCell{{Text: text, Kind: kind, X: 0, Cols: len(text)}},
+			Hit:   &viewHitRegion{X: 0, Y: len(rows), Cols: len(text), Rows: 1},
+		}
+		rows = append(rows, r)
+	}
+	addMultiline := func(id, kind, prefix, text string, actions []map[string]any) {
+		lines := splitNormalizedLines(text)
+		for i, ln := range lines {
+			display := externalMultilineLine(prefix, i, ln)
+			rid := id
+			if len(lines) > 1 {
+				rid = fmt.Sprintf("%s:%d", id, i)
+			}
+			addLine(rid, kind, display, actions)
+		}
+	}
+	if ext == nil {
+		addLine("empty", "note", "(no output)", nil)
+		return rows
+	}
+	for _, perm := range ext.Permissions {
+		text := "Permission: " + perm.Action
+		if len(perm.Resources) > 0 {
+			text += " " + strings.Join(perm.Resources, " ")
+		}
+		text += " [id=" + perm.ID + "]"
+		actions := []map[string]any{
+			withAdapterAction(map[string]any{"op": "code-permission", "session": ext.SessionID, "request_id": perm.ID, "decision": "once", "label": "Allow once"}, ext),
+			withAdapterAction(map[string]any{"op": "code-permission", "session": ext.SessionID, "request_id": perm.ID, "decision": "always", "label": "Always allow"}, ext),
+			withAdapterAction(map[string]any{"op": "code-permission", "session": ext.SessionID, "request_id": perm.ID, "decision": "reject", "label": "Reject"}, ext),
+		}
+		addLine("permission:"+perm.ID, "permission", text, actions)
+	}
+	for _, q := range ext.Questions {
+		text := "Question: " + q.ID
+		if q.Title != "" {
+			text = "Question: " + q.Title + " [id=" + q.ID + "]"
+		}
+		actions := []map[string]any{
+			withAdapterAction(map[string]any{"op": "code-question", "session": ext.SessionID, "form_id": q.ID, "cancel": true, "label": "Skip"}, ext),
+		}
+		addLine("question:"+q.ID, "question", text, actions)
+	}
+	for _, q := range ext.Prompt.Queued {
+		addMultiline("queued:"+q.InboxID, "queued-prompt", "Queued: ", q.Text, nil)
+	}
+	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {
+		if ext.SessionID != "" || ext.Title != "" || ext.Agent != "" {
+			addLine("empty", "note", "No messages yet. Press C-x p to send a prompt.", nil)
+		} else {
+			addLine("empty", "note", "(no output)", nil)
+		}
+	}
+	if ext.Reattach == "pending" {
+		addLine("reattach", "note", "Reattaching "+ext.SessionID+"...", nil)
+	}
+	if ext.Error != "" {
+		addLine("reattach-error", "error", "Error: "+ext.Error, nil)
+	}
+	addLine("status", "status", "Status: "+ext.Status, nil)
+	return rows
+}
+
+func externalTailKey(e *externalViewState, partsHaveRows bool) string {
+	var b strings.Builder
+	writeStr := func(tag, s string) {
+		b.WriteString(tag)
+		b.WriteByte('=')
+		b.WriteString(strconv.Itoa(len(s)))
+		b.WriteByte(':')
+		b.WriteString(s)
+		b.WriteByte('|')
+	}
+	writeStr("partsNonEmpty", strconv.FormatBool(partsHaveRows))
+	writeStr("adapter", e.Adapter)
+	writeStr("adapterID", e.AdapterID)
+	writeStr("bufferID", e.BufferID)
+	writeStr("containerRef", e.ContainerRef)
+	writeStr("sessionID", e.SessionID)
+	writeStr("parent", e.ParentSessionID)
+	writeStr("lane", e.Lane)
+	writeStr("laneKind", e.LaneKind)
+	writeStr("title", e.Title)
+	writeStr("agent", e.Agent)
+	writeStr("model", e.Model)
+	writeStr("provider", e.Provider)
+	writeStr("variant", e.Variant)
+	writeStr("status", e.Status)
+	writeStr("error", e.Error)
+	writeStr("reattach", e.Reattach)
+	writeStr("promptActive", strconv.FormatBool(e.Prompt.Active))
+	writeStr("promptLast", e.Prompt.Last)
+	writeStr("promptLastID", e.Prompt.LastID)
+	writeStr("promptBlocked", e.Prompt.Blocked)
+	for _, q := range e.Prompt.Queued {
+		writeStr("qid", q.InboxID)
+		writeStr("qtext", q.Text)
+	}
+	for _, p := range e.Permissions {
+		writeStr("pid", p.ID)
+		writeStr("paction", p.Action)
+		writeStr("pres", strings.Join(p.Resources, "\x00"))
+		writeStr("psave", strings.Join(p.Save, "\x00"))
+		writeStr("pcall", p.CallID)
+		writeStr("pmeta", fmt.Sprintf("%v", p.Metadata))
+	}
+	if e.PendingPermission != nil {
+		writeStr("pendPerm", e.PendingPermission.ID)
+	}
+	for _, q := range e.Questions {
+		writeStr("questionID", q.ID)
+		writeStr("questionTitle", q.Title)
+		writeStr("questionSession", q.Session)
+		for _, f := range q.Fields {
+			writeStr("qf", f.Key+"\x00"+f.Header+"\x00"+f.Question)
+			for _, o := range f.Options {
+				writeStr("qo", o.Value+"\x00"+o.Label+"\x00"+o.Description)
+			}
+		}
+	}
+	if e.PendingQuestion != nil {
+		writeStr("pendQuestion", e.PendingQuestion.ID)
+	}
+	return b.String()
+}
+
+func externalPartIndex(e *externalViewState, p *externalPart) (int, bool) {
+	if e == nil || p == nil {
+		return 0, false
+	}
+	if e.partIdx != nil {
+		if idx, ok := e.partIdx[p.ID]; ok && idx >= 0 && idx < len(e.Parts) && e.Parts[idx] == p {
+			return idx, true
+		}
+	}
+	for i, q := range e.Parts {
+		if q == p {
+			if e.partIdx == nil {
+				e.partIdx = make(map[string]int)
+			}
+			e.partIdx[p.ID] = i
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (c *externalRenderCache) partRows() int {
+	if len(c.offsets) == 0 {
+		return 0
+	}
+	return c.offsets[len(c.blocks)]
+}
+
+func (c *externalRenderCache) totalRows() int {
+	return c.partRows() + len(c.tailRows)
+}
+
+func (c *externalRenderCache) extendOffsets() {
+	if len(c.offsets) == 0 {
+		c.offsets = []int{0}
+	}
+	for len(c.offsets) < len(c.blocks)+1 {
+		last := c.offsets[len(c.offsets)-1]
+		c.offsets = append(c.offsets, last)
+	}
+	for len(c.offsets) > len(c.blocks)+1 {
+		c.offsets = c.offsets[:len(c.blocks)+1]
+	}
+}
+
+func (c *externalRenderCache) recomputeOffsetsFrom(idx int) {
+	c.extendOffsets()
+	if idx < 0 {
+		idx = 0
+	}
+	for k := idx; k < len(c.blocks); k++ {
+		c.offsets[k+1] = c.offsets[k] + c.blocks[k].rowCount
+	}
+}
+
+func (c *externalRenderCache) syncPartBlocks(e *externalViewState) (changed bool, resetFrom int) {
+	n := len(e.Parts)
+	resetFrom = -1
+	if len(c.blocks) > n {
+		for j := n; j < len(c.blocks); j++ {
+			if c.blocks[j].part != nil {
+				e.markPartDirty(c.blocks[j].part)
+			}
+		}
+		c.blocks = c.blocks[:n]
+		c.light = nil
+		for j := range c.blocks {
+			if c.blocks[j].materialized == false {
+				c.light = append(c.light, j)
+			}
+		}
+		c.flatValid = false
+		changed = true
+		resetFrom = 0
+	}
+	for i := 0; i < n; i++ {
+		p := e.Parts[i]
+		if i < len(c.blocks) && c.blocks[i].part == p {
+			continue
+		}
+		if i < len(c.blocks) {
+			for j := i; j < len(c.blocks); j++ {
+				if c.blocks[j].part != nil {
+					e.markPartDirty(c.blocks[j].part)
+				}
+			}
+			c.blocks = c.blocks[:i]
+			c.light = nil
+			for j := range c.blocks {
+				if c.blocks[j].materialized == false {
+					c.light = append(c.light, j)
+				}
+			}
+			c.flatValid = false
+			changed = true
+			resetFrom = 0
+		}
+		for j := i; j < n; j++ {
+			part := e.Parts[j]
+			c.blocks = append(c.blocks, externalRowBlock{part: part})
+			c.light = append(c.light, j)
+			e.markPartDirty(part)
+		}
+		break
+	}
+	c.extendOffsets()
+	return changed, resetFrom
+}
+
+func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart, b *externalRowBlock) bool {
+	style, styleOK := externalMultilineStyleFor(p)
+	prevInit := b.initialized
+	if prevInit && p.appendOnly && styleOK && style.incremental &&
+		b.textGen >= p.appendStartTextGen && len(p.Text) >= len(b.text) {
+		suffix := p.Text[len(b.text):]
+		oldCount := b.rowCount
+		if suffix == "" {
+			b.gen = p.gen
+			b.textGen = p.textGen
+			b.text = p.Text
+			return false
+		}
+		if b.materialized && b.rows != nil {
+			appendMultilineBlockRows(b, p, style, suffix)
+			b.rowCount = len(b.rows)
+		} else {
+			if oldCount < 1 {
+				b.rowCount = externalMultilineCount(p.Text)
+			} else {
+				b.rowCount += strings.Count(suffix, "\n")
+			}
+		}
+		b.gen = p.gen
+		b.textGen = p.textGen
+		b.text = p.Text
+		return true
+	}
+	count := externalPartRowCount(p)
+	b.rowCount = count
+	if b.materialized {
+		b.rows = renderExternalPartRows(e, p)
+		b.idMap = buildRowIDMap(b.rows)
+		b.lastRaw = lastRawText(p.Text)
+	} else {
+		b.rows = nil
+		b.idMap = nil
+	}
+	b.text = p.Text
+	b.textGen = p.textGen
+	b.gen = p.gen
+	b.initialized = true
+	if prevInit == false {
+		return true
+	}
+	return true
+}
+
+func (c *externalRenderCache) materializeBlock(e *externalViewState, idx int) {
+	if idx < 0 || idx >= len(c.blocks) {
+		return
+	}
+	b := &c.blocks[idx]
+	if b.materialized {
+		return
+	}
+	p := b.part
+	if p == nil {
+		b.materialized = true
+		b.rows = []viewRowItem{}
+		return
+	}
+	b.rows = renderExternalPartRows(e, p)
+	b.idMap = buildRowIDMap(b.rows)
+	oldCount := b.rowCount
+	b.rowCount = len(b.rows)
+	b.text = p.Text
+	b.textGen = p.textGen
+	b.lastRaw = lastRawText(p.Text)
+	b.gen = p.gen
+	b.initialized = true
+	b.materialized = true
+	if oldCount != b.rowCount {
+		c.recomputeOffsetsFrom(idx)
+		c.flatValid = false
+	}
+}
+
+// ensureRender syncs only changed parts/tail and returns the view generation.
+// full=false keeps inactive views light (counts/IDs only); full=true also
+// materializes any light blocks.
+func (e *externalViewState) ensureRender(full bool) uint64 {
+	if e == nil {
+		return 0
+	}
+	if e.renderCache == nil {
+		e.renderCache = &externalRenderCache{offsets: []int{0}}
+	}
+	c := e.renderCache
+	structChanged, resetFrom := c.syncPartBlocks(e)
+	dirty := e.dirtyParts
+	e.dirtyParts = nil
+	changed := structChanged
+	if resetFrom >= 0 {
+		c.recomputeOffsetsFrom(resetFrom)
+	}
+	minIdx := -1
+	for _, p := range dirty {
+		p.dirtyQueued = false
+		idx, ok := externalPartIndex(e, p)
+		if ok == false || idx >= len(c.blocks) {
+			continue
+		}
+		b := &c.blocks[idx]
+		if b.part != p {
+			continue
+		}
+		if b.initialized && b.gen == p.gen {
+			continue
+		}
+		oldCount := b.rowCount
+		if c.updateBlock(e, p, b) {
+			changed = true
+			c.flatValid = false
+		}
+		if b.rowCount != oldCount && (minIdx < 0 || idx < minIdx) {
+			minIdx = idx
+		}
+	}
+	if minIdx >= 0 {
+		c.recomputeOffsetsFrom(minIdx)
+		c.flatValid = false
+	}
+	partRows := c.partRows()
+	key := externalTailKey(e, partRows > 0)
+	if c.tailValid == false || key != c.tailKey {
+		c.tailRows = renderExternalTailRows(e, partRows > 0)
+		c.tailIDMap = buildRowIDMap(c.tailRows)
+		c.tailKey = key
+		c.tailValid = true
+		c.flatValid = false
+		changed = true
+	}
+	if changed {
+		e.viewGen++
+	}
+	if full && len(c.light) > 0 {
+		idxs := c.light
+		c.light = nil
+		for _, idx := range idxs {
+			if idx < 0 || idx >= len(c.blocks) {
+				continue
+			}
+			if c.blocks[idx].materialized {
+				continue
+			}
+			c.materializeBlock(e, idx)
+		}
+	}
+	return e.viewGen
+}
+
+func (e *externalViewState) ensureRenderFull() uint64 {
+	return e.ensureRender(true)
+}
+
+func (e *externalViewState) cachedRowCount() int {
+	e.ensureRender(false)
+	if e.renderCache == nil {
+		return 1
+	}
+	n := e.renderCache.totalRows()
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+func (e *externalViewState) lineCount() int {
+	return e.cachedRowCount()
+}
+
+func (c *externalRenderCache) locate(idx int) (block int, local int, tail int) {
+	partRows := c.partRows()
+	if idx < partRows {
+		i := sort.Search(len(c.blocks), func(i int) bool {
+			return c.offsets[i+1] > idx
+		})
+		if i >= len(c.blocks) {
+			i = len(c.blocks) - 1
+		}
+		if i < 0 {
+			return -1, 0, -1
+		}
+		return i, idx - c.offsets[i], -1
+	}
+	return -1, 0, idx - partRows
+}
+
+func (e *externalViewState) lineAtPrepared(idx int) string {
+	if e == nil || e.renderCache == nil {
+		return ""
+	}
+	c := e.renderCache
+	if idx < 0 || idx >= c.totalRows() {
+		return ""
+	}
+	bi, li, ti := c.locate(idx)
+	if bi >= 0 {
+		b := &c.blocks[bi]
+		if b.materialized == false {
+			c.materializeBlock(e, bi)
+		}
+		if li >= 0 && li < len(b.rows) {
+			return b.rows[li].Text
+		}
+		return ""
+	}
+	if ti >= 0 && ti < len(c.tailRows) {
+		return c.tailRows[ti].Text
+	}
+	return ""
+}
+
+func (e *externalViewState) lineAt(idx int) string {
+	if e == nil {
+		return ""
+	}
+	e.ensureRender(false)
+	return e.lineAtPrepared(idx)
+}
+
+func globalRowCopy(start, local int, r viewRowItem) viewRowItem {
+	r.Row = start + local
+	if r.Hit != nil {
+		h := *r.Hit
+		h.Y = r.Row
+		r.Hit = &h
+	}
+	return r
+}
+
+func (e *externalViewState) rowsRange(start, count int) []viewRowItem {
+	if e == nil || count <= 0 || start < 0 {
+		return nil
+	}
+	e.ensureRender(false)
+	c := e.renderCache
+	if c == nil {
+		return nil
+	}
+	total := c.totalRows()
+	if start >= total {
+		return nil
+	}
+	end := start + count
+	if end > total {
+		end = total
+	}
+	out := make([]viewRowItem, 0, end-start)
+	for idx := start; idx < end; idx++ {
+		bi, li, ti := c.locate(idx)
+		if bi >= 0 {
+			b := &c.blocks[bi]
+			if b.materialized == false {
+				c.materializeBlock(e, bi)
+			}
+			if li >= 0 && li < len(b.rows) {
+				out = append(out, globalRowCopy(c.offsets[bi], li, b.rows[li]))
+			}
+			continue
+		}
+		if ti >= 0 && ti < len(c.tailRows) {
+			out = append(out, globalRowCopy(c.partRows(), ti, c.tailRows[ti]))
+		}
+	}
+	return out
+}
+
+func (e *externalViewState) allRowsLines() ([]viewRowItem, []string) {
+	if e == nil {
+		if e == nil {
+			rows := []viewRowItem{{
+				Row: 0, ID: "empty", Kind: "note", Text: "(no output)",
+				Cells: []viewCell{{Text: "(no output)", Kind: "note", Cols: 11}},
+				Hit:   &viewHitRegion{X: 0, Y: 0, Cols: 11, Rows: 1},
+			}}
+			return rows, []string{"(no output)"}
+		}
+	}
+	e.ensureRenderFull()
+	c := e.renderCache
+	if c == nil {
+		return nil, []string{""}
+	}
+	if c.flatValid {
+		return c.flatRows, c.flatLines
+	}
+	total := c.totalRows()
+	rows := make([]viewRowItem, 0, total)
+	for bi := range c.blocks {
+		b := &c.blocks[bi]
+		if b.materialized == false {
+			c.materializeBlock(e, bi)
+		}
+		start := c.offsets[bi]
+		for li := range b.rows {
+			rows = append(rows, globalRowCopy(start, li, b.rows[li]))
+		}
+	}
+	tailStart := c.partRows()
+	for ti := range c.tailRows {
+		rows = append(rows, globalRowCopy(tailStart, ti, c.tailRows[ti]))
+	}
+	lines := make([]string, len(rows))
+	for i := range rows {
+		lines[i] = rows[i].Text
+	}
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	c.flatRows = rows
+	c.flatLines = lines
+	c.flatValid = true
+	return rows, lines
+}
+
+func (e *externalViewState) findRowIndexByID(id string) (int, bool) {
+	if e == nil || id == "" {
+		return 0, false
+	}
+	e.ensureRender(false)
+	c := e.renderCache
+	if c == nil {
+		return 0, false
+	}
+	for bi := range c.blocks {
+		b := &c.blocks[bi]
+		if b.part == nil {
+			continue
+		}
+		if b.materialized && b.idMap != nil {
+			if li, ok := b.idMap[id]; ok && li < b.rowCount {
+				return c.offsets[bi] + li, true
+			}
+		}
+		if li, ok := externalPartRowLocalIndex(b.part, id); ok && li < b.rowCount {
+			return c.offsets[bi] + li, true
+		}
+	}
+	tailStart := c.partRows()
+	if c.tailIDMap != nil {
+		if li, ok := c.tailIDMap[id]; ok {
+			return tailStart + li, true
+		}
+	}
+	for li := range c.tailRows {
+		if c.tailRows[li].ID == id {
+			return tailStart + li, true
+		}
+	}
+	return 0, false
+}
+
+func (e *externalViewState) rowIDAt(idx int) string {
+	if e == nil {
+		return ""
+	}
+	e.ensureRender(false)
+	c := e.renderCache
+	if c == nil {
+		return ""
+	}
+	if idx < 0 || idx >= c.totalRows() {
+		return ""
+	}
+	bi, li, ti := c.locate(idx)
+	if bi >= 0 {
+		b := &c.blocks[bi]
+		if b.materialized && li >= 0 && li < len(b.rows) {
+			return b.rows[li].ID
+		}
+		if b.part != nil {
+			return externalPartRowIDAt(b.part, li)
+		}
+		return ""
+	}
+	if ti >= 0 && ti < len(c.tailRows) {
+		return c.tailRows[ti].ID
+	}
+	return ""
+}
+
+// selectionIndexLight resolves the row cursor/selection without materializing
+// rows. It mirrors rowSelectionIndex(rows) semantics exactly.
+func (e *externalViewState) selectionIndexLight() (int, string, bool) {
+	if e == nil {
+		return 0, "", false
+	}
+	e.ensureRender(false)
+	c := e.renderCache
+	if c == nil {
+		return 0, "", false
+	}
+	n := c.totalRows()
+	if n <= 0 {
+		return 0, "", false
+	}
+	idx := 0
+	if e.rowSelectedID != "" {
+		if i, ok := e.findRowIndexByID(e.rowSelectedID); ok {
+			idx = i
+		} else {
+			idx = e.rowCursor
+		}
+	} else {
+		idx = e.rowCursor
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= n {
+		idx = n - 1
+	}
+	return idx, e.rowIDAt(idx), true
+}
+
+func (e *externalViewState) selectionIndex() (int, bool) {
+	idx, _, ok := e.selectionIndexLight()
+	return idx, ok
+}
+
+func (e *externalViewState) markSelectionChanged() {
+	if e == nil {
+		return
+	}
+	e.viewGen++
+}
+
+func (e *externalViewState) dropMaterializedCache() {
+	if e == nil || e.renderCache == nil {
+		return
+	}
+	c := e.renderCache
+	for i := range c.blocks {
+		b := &c.blocks[i]
+		if b.materialized || b.rows != nil || b.idMap != nil {
+			b.materialized = false
+			b.rows = nil
+			b.idMap = nil
+			c.light = append(c.light, i)
+		}
+	}
+	if c.flatRows != nil || c.flatLines != nil {
+		c.flatValid = false
+		c.flatRows = nil
+		c.flatLines = nil
+	}
+}
+
+func (e *externalViewState) materializedCacheRows() int {
+	if e == nil || e.renderCache == nil {
+		return 0
+	}
+	c := e.renderCache
+	total := 0
+	for i := range c.blocks {
+		if c.blocks[i].materialized {
+			total += len(c.blocks[i].rows)
+		}
+	}
+	total += len(c.flatRows)
+	return total
+}
+
+func externalSurfaceActionsUncached(ext *externalViewState) []map[string]any {
+	if ext == nil {
+		return nil
+	}
+	actions := []map[string]any{
+		withAdapterAction(map[string]any{"op": "code-prompt", "session": ext.SessionID, "label": "Prompt"}, ext),
+		withAdapterAction(map[string]any{"op": "code-steer", "session": ext.SessionID, "label": "Steer"}, ext),
+		withAdapterAction(map[string]any{"op": "code-interrupt", "session": ext.SessionID, "label": "Interrupt"}, ext),
+	}
+	if ext.PendingPermission != nil {
+		p := ext.PendingPermission
+		actions = append(actions,
+			withAdapterAction(map[string]any{"op": "code-permission", "session": ext.SessionID, "request_id": p.ID, "decision": "once", "label": "Allow once"}, ext),
+			withAdapterAction(map[string]any{"op": "code-permission", "session": ext.SessionID, "request_id": p.ID, "decision": "reject", "label": "Reject"}, ext),
+		)
+	}
+	if ext.PendingQuestion != nil {
+		q := ext.PendingQuestion
+		actions = append(actions, withAdapterAction(map[string]any{"op": "code-question", "session": ext.SessionID, "form_id": q.ID, "label": "Answer question"}, ext))
+	}
+	if p := findOpenPart(ext); p != nil && p.Path != "" {
+		actions = append(actions, openFileAction(p.Path, p.Line))
+	}
+	return actions
+}
+
+func (e *externalViewState) surfaceActionsCached() []map[string]any {
+	if e == nil {
+		return nil
+	}
+	e.ensureRender(false)
+	c := e.renderCache
+	if c != nil && c.actionsVer == e.viewGen && c.actions != nil {
+		return c.actions
+	}
+	actions := externalSurfaceActionsUncached(e)
+	if c != nil {
+		c.actions = actions
+		c.actionsVer = e.viewGen
+	}
+	return actions
+}

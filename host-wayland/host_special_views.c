@@ -1,0 +1,10763 @@
+/* Pane-local special views: workspace search, Man, Samples, Options, Messages and Buffers.
+ * Split mechanically from wayland-host.c; behavior preserved. */
+#include "host_internal.h"
+
+/* File-local forward declarations. */
+static const ServicePane *host_man_target_pane(Host *h);
+static void host_man_bury_ui(Host *h, const char *source);
+static void host_samples_log_status(Host *h, const char *source);
+static void host_options_log_status(Host *h, const char *source);
+static int host_options_reload(Host *h, const char *source);
+static void host_options_close_ui(Host *h, const char *source,
+                                  const char *action);
+static const ServicePane *host_special_target_pane(Host *h);
+static void host_special_add_pane(Host *h, const char *pane_id);
+static void host_special_remove_pane(Host *h, const char *pane_id);
+static void host_special_clear_panes(Host *h);
+static void host_special_begin(Host *h, int kind, const char *pane_id);
+static int host_special_pane_in_view(const ServiceView *v,
+                                     const char *pane_id);
+static const ServicePane *host_buffers_target_pane(Host *h);
+static void host_buffers_close_ui(Host *h, const char *source,
+                                  const char *action);
+static int host_buffers_refresh(Host *h, const char *source);
+static void host_buffers_filter_changed(Host *h, const char *event,
+                                        const char *source);
+static const ServicePane *host_describe_target_pane(Host *h);
+static void host_describe_close_ui(Host *h, const char *source,
+                                   const char *action);
+static void host_about_close_ui(Host *h, const char *source,
+                                const char *action);
+static void host_describe_command_close_ui(Host *h, const char *source,
+                                           const char *action);
+static void host_messages_close_ui(Host *h, const char *source,
+                                   const char *action);
+static void host_messages_log_status(Host *h, const char *source);
+static void host_messages_log_list(Host *h, const char *source);
+
+
+
+/* ---------- native workspace search (async read-only UI) ---------- */
+
+static void host_search_log_result(Host *h, const ServiceSearchResult *r,
+                                   const char *source) {
+  const char *status = r->status[0]
+                           ? r->status
+                           : (!r->ok ? "error"
+                                     : (r->timed_out ? "timed_out"
+                                                     : (r->cancelled ? "cancelled"
+                                                                     : "complete")));
+
+  printf("info search_result id=%s ok=%d status=%s matches=%d shown=%d "
+         "match_count=%d truncated=%d per_file_capped=%d scan_truncated=%d "
+         "timed_out=%d cancelled=%d files_scanned=%d files_skipped_binary=%d "
+         "files_skipped_large=%d files_skipped_symlink=%d "
+         "files_skipped_other=%d bytes_scanned=%lld timeout_ms=%d "
+         "selection=%d mode=%s code=%s source=%s\n",
+         r->request_id ? r->request_id : "", r->ok, status,
+         r->n_matches, r->n_matches, r->match_count, r->truncated,
+         r->per_file_capped, r->scan_truncated, r->timed_out, r->cancelled,
+         r->files_scanned, r->files_skipped_binary, r->files_skipped_large,
+         r->files_skipped_symlink, r->files_skipped_other, r->bytes_scanned,
+         r->timeout_ms, h->search.selection,
+         r->mode && r->mode[0] ? r->mode : (h->search.regex ? "regex" : "literal"),
+         r->code[0] ? r->code : "", source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_search_apply_result(Host *h, ServiceSearchResult *res,
+                                     const char *source) {
+  if (!h || !res)
+    return;
+  if (!h->search.in_flight || !res->request_id ||
+      strcmp(res->request_id, h->search.request_id_str) != 0) {
+    printf("info search_stale id=%s pending=%d source=%s\n",
+           res->request_id ? res->request_id : "", h->search.in_flight,
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  h->search.in_flight = 0;
+  h->search.request_id = 0;
+  h->search.request_id_str[0] = '\0';
+  service_search_result_free(&h->search.result);
+  h->search.result = *res;
+  memset(res, 0, sizeof(*res));
+  h->search.have_result = 1;
+  h->search.selection = 0;
+  h->search.scroll_top = 0;
+  host_search_log_result(h, &h->search.result, source);
+  h->redraw_needed = 1;
+}
+
+
+void host_search_poll(Host *h) {
+  ServiceSearchResult res;
+
+  if (!h || !h->svc)
+    return;
+  while (service_client_take_workspace_search(h->svc, &res)) {
+    host_search_apply_result(h, &res, "poll");
+    service_search_result_free(&res);
+  }
+}
+
+
+static int host_search_cancel_inflight(Host *h, const char *source) {
+  char rid[64];
+  char esc[128];
+  char fields[256];
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !h->search.in_flight || !h->search.request_id_str[0])
+    return 0;
+  snprintf(rid, sizeof(rid), "%s", h->search.request_id_str);
+  h->search.in_flight = 0;
+  h->search.request_id = 0;
+  h->search.request_id_str[0] = '\0';
+  if (json_escape_string(rid, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"request_id\":\"%s\"", esc);
+  ok = host_send_window_request(h, "workspace-search-cancel", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info search_cancel_request id=%s ok=%d response_ok=%d code=%s "
+         "source=%s\n",
+         rid, ok, response_ok, code ? code : "", source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return response_ok;
+}
+
+
+void host_search_log_status(Host *h, const char *source) {
+  const ServiceSearchResult *r = &h->search.result;
+  char esc_path[512];
+  const char *kind = "";
+  const char *status = "idle";
+
+  if (h->host_prompt_active)
+    kind = h->host_prompt_kind;
+  if (h->search.have_result) {
+    if (!r->ok)
+      status = "error";
+    else if (r->status[0])
+      status = r->status;
+    else
+      status = r->timed_out ? "timed_out"
+                           : (r->cancelled ? "cancelled" : "complete");
+  }
+  if (h->search.in_flight && !h->search.have_result)
+    status = "searching";
+  log_escape_text(h->search.path, esc_path, sizeof(esc_path));
+  printf("info search_status active=%d kind=%s in_flight=%d pending=%d "
+         "have_result=%d ok=%d status=%s match_count=%d shown=%d "
+         "truncated=%d timed_out=%d cancelled=%d per_file_capped=%d "
+         "scan_truncated=%d selection=%d mode=%s path=\"%s\" "
+         "case_sensitive=%d limit=%d timeout_ms=%d query_len=%zu "
+         "query_set=%d source=%s\n",
+         h->host_prompt_active, kind, h->search.in_flight,
+         h->svc ? service_client_workspace_search_pending(h->svc) : 0,
+         h->search.have_result,
+         h->search.have_result ? r->ok : 0, status,
+         h->search.have_result ? r->match_count : 0,
+         h->search.have_result && r->ok ? r->n_matches : 0,
+         h->search.have_result ? r->truncated : 0,
+         h->search.have_result ? r->timed_out : 0,
+         h->search.have_result ? r->cancelled : 0,
+         h->search.have_result ? r->per_file_capped : 0,
+         h->search.have_result ? r->scan_truncated : 0,
+         h->search.selection,
+         h->search.have_result && r->mode && r->mode[0]
+             ? r->mode
+             : (h->search.regex ? "regex" : "literal"),
+         esc_path, h->search.case_sensitive, h->search.max_results,
+         h->search.timeout_ms, strlen(h->search.query),
+         h->search.query[0] ? 1 : 0, source ? source : "");
+  fflush(stdout);
+}
+
+
+void host_search_set_prompt_text(Host *h, const char *text,
+                                        const char *event) {
+  host_prompt_set_text(h, text ? text : "", strlen(text ? text : ""));
+  h->host_prompt_history_index = -1;
+  h->host_prompt_draft[0] = '\0';
+  host_execute_selection_reset(h);
+  host_prompt_log(h, event ? event : "edit");
+  h->redraw_needed = 1;
+}
+
+
+int host_search_start(Host *h, const char *source) {
+  char err[256];
+  char esc_path[512];
+  char rid[32];
+  const char *path;
+  int id = 0;
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->search.in_flight)
+    (void)host_search_cancel_inflight(h, source ? source : "new-search");
+  if (!h->search.query[0]) {
+    host_prompt_error_log(h, "empty_query");
+    return 0;
+  }
+  if (strlen(h->search.query) > HOST_SEARCH_QUERY_CAP) {
+    host_prompt_error_log(h, "query_too_long");
+    return 0;
+  }
+  h->search.regex = h->search.prompt_regex ? 1 : 0;
+  path = h->search.path[0] ? h->search.path : ".";
+  service_search_result_free(&h->search.result);
+  memset(&h->search.result, 0, sizeof(h->search.result));
+  h->search.have_result = 0;
+  h->search.selection = 0;
+  h->search.scroll_top = 0;
+  if (h->search.case_sensitive < 0)
+    h->search.case_sensitive = 1;
+  if (h->search.max_results < 1)
+    h->search.max_results = HOST_SEARCH_DEFAULT_LIMIT;
+  if (h->search.timeout_ms < 1)
+    h->search.timeout_ms = HOST_SEARCH_DEFAULT_TIMEOUT_MS;
+  err[0] = '\0';
+  if (service_client_workspace_search(h->svc, &id, h->search.query, path,
+                                      h->search.regex,
+                                      h->search.case_sensitive,
+                                      h->search.max_results,
+                                      h->search.timeout_ms, err,
+                                      sizeof(err)) != 0) {
+    snprintf(rid, sizeof(rid), "w%d", id);
+    printf("info search_request id=%s op=workspace-search ok=0 "
+           "reason=send_failed source=%s\n",
+           rid, source ? source : "");
+    fflush(stdout);
+    memset(&h->search.result, 0, sizeof(h->search.result));
+    h->search.result.valid = 1;
+    h->search.result.ok = 0;
+    h->search.result.request_id = strdup(rid);
+    snprintf(h->search.result.status, sizeof(h->search.result.status),
+             "error");
+    snprintf(h->search.result.code, sizeof(h->search.result.code),
+             "send_failed");
+    h->search.have_result = 1;
+    h->search.in_flight = 0;
+    h->search.request_id_str[0] = '\0';
+    host_prompt_open(h, "search-results", "", "", "", "");
+    host_search_log_result(h, &h->search.result, source);
+    return 0;
+  }
+  snprintf(rid, sizeof(rid), "w%d", id);
+  h->search.in_flight = 1;
+  h->search.request_id = id;
+  snprintf(h->search.request_id_str, sizeof(h->search.request_id_str), "%s",
+           rid);
+  log_escape_text(path, esc_path, sizeof(esc_path));
+  printf("info search_request id=%s op=workspace-search ok=1 mode=%s "
+         "path=\"%s\" case_sensitive=%d limit=%d timeout_ms=%d "
+         "source=%s\n",
+         rid, h->search.regex ? "regex" : "literal", esc_path,
+         h->search.case_sensitive, h->search.max_results,
+         h->search.timeout_ms, source ? source : "");
+  fflush(stdout);
+  host_prompt_open(h, "search-results", "", "", "", "");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+void host_search_open_prompt(Host *h, int regex, const char *source) {
+  if (!h || !h->svc)
+    return;
+  if (h->host_prompt_active) {
+    if (strcmp(h->host_prompt_kind, "search-results") == 0) {
+      if (h->search.in_flight)
+        (void)host_search_cancel_inflight(h, source ? source : "open");
+    }
+    host_prompt_clear(h, "cancel");
+  }
+  h->search.prompt_regex = regex ? 1 : 0;
+  h->search.regex = regex ? 1 : 0;
+  h->search.query[0] = '\0';
+  if (!h->search.path[0])
+    snprintf(h->search.path, sizeof(h->search.path), ".");
+  host_prompt_open(h, "search-query", "", "", "", "");
+  printf("info search_open mode=%s case_sensitive=%d limit=%d timeout_ms=%d "
+         "source=%s\n",
+         h->search.prompt_regex ? "regex" : "literal",
+         h->search.case_sensitive, h->search.max_results,
+         h->search.timeout_ms, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+void host_search_submit_query(Host *h, const char *source) {
+  const char *q = h->host_prompt_text;
+  size_t used;
+
+  if (!q[0]) {
+    host_prompt_error_log(h, "empty_query");
+    return;
+  }
+  if (strlen(q) > HOST_SEARCH_QUERY_CAP) {
+    host_prompt_error_log(h, "query_too_long");
+    return;
+  }
+  used = strlen(q);
+  if (used >= sizeof(h->search.query))
+    used = sizeof(h->search.query) - 1;
+  memcpy(h->search.query, q, used);
+  h->search.query[used] = '\0';
+  host_prompt_clear(h, "submit");
+  (void)host_search_start(h, source ? source : "prompt");
+}
+
+
+void host_search_submit_path(Host *h, const char *source) {
+  char path[HOST_SEARCH_PATH_CAP];
+  char *p;
+  char *end;
+
+  snprintf(path, sizeof(path), "%s", h->host_prompt_text);
+  p = path;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  end = p + strlen(p);
+  while (end > p && (end[-1] == ' ' || end[-1] == '\t' ||
+                     end[-1] == '\r' || end[-1] == '\n'))
+    end--;
+  *end = '\0';
+  if (!*p)
+    snprintf(h->search.path, sizeof(h->search.path), ".");
+  else
+    snprintf(h->search.path, sizeof(h->search.path), "%s", p);
+  if (!h->search.query[0]) {
+    host_prompt_error_log(h, "empty_query");
+    return;
+  }
+  host_prompt_clear(h, "submit");
+  (void)host_search_start(h, source ? source : "prompt");
+}
+
+
+void host_search_cancel_ui(Host *h, const char *source) {
+  int was_in_flight = h && h->search.in_flight ? 1 : 0;
+  char kind[32];
+  int ok = 1;
+
+  if (!h)
+    return;
+  snprintf(kind, sizeof(kind), "%s",
+           h->host_prompt_active ? h->host_prompt_kind : "");
+  if (was_in_flight)
+    ok = host_search_cancel_inflight(h, source);
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  h->search.query[0] = '\0';
+  printf("info search_cancel kind=%s in_flight=%d ok=%d source=%s\n",
+         kind, was_in_flight, ok, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+void host_search_move(Host *h, int delta, const char *event) {
+  int count;
+  int sel;
+
+  if (!h)
+    return;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  sel = h->search.selection;
+  if (count <= 0) {
+    h->search.selection = 0;
+    printf("info search_select action=%s index=-1 count=0 event=%s\n",
+           delta > 0 ? "next" : "prev", event ? event : "");
+    fflush(stdout);
+    return;
+  }
+  if (sel < 0)
+    sel = 0;
+  sel += delta;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->search.selection = sel;
+  printf("info search_select action=%s index=%d count=%d event=%s\n",
+         delta > 0 ? "next" : (delta < 0 ? "prev" : "move"), sel, count,
+         event ? event : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+void host_search_select_index(Host *h, int index, const char *event) {
+  int count;
+  int sel;
+
+  if (!h)
+    return;
+  count = h->search.have_result && h->search.result.ok
+              ? h->search.result.n_matches : 0;
+  if (count <= 0) {
+    h->search.selection = 0;
+    printf("info search_select action=select index=-1 count=0 event=%s\n",
+           event ? event : "");
+    fflush(stdout);
+    return;
+  }
+  sel = index;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->search.selection = sel;
+  printf("info search_select action=select index=%d count=%d event=%s\n",
+         sel, count, event ? event : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+int host_search_open_selected(Host *h, const char *source) {
+  const ServiceSearchResult *r;
+  const ServiceSearchMatch *m;
+  char esc_path[HOST_SEARCH_PATH_CAP * 2];
+  char fields[8192];
+  int sel;
+  int line;
+  int col;
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc)
+    return 0;
+  r = &h->search.result;
+  if (!h->search.have_result || !r->ok || r->n_matches <= 0) {
+    printf("info search_open_result ok=0 reason=no_match source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  sel = h->search.selection;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= r->n_matches)
+    sel = r->n_matches - 1;
+  m = &r->matches[sel];
+  if (!m->path || !m->path[0]) {
+    printf("info search_open_result index=%d ok=0 reason=no_path source=%s\n",
+           sel, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  line = m->line > 0 ? m->line : 1;
+  col = m->col > 0 ? m->col : 1;
+  if (json_escape_string(m->path, esc_path, sizeof(esc_path)) != 0) {
+    printf("info search_open_result index=%d ok=0 reason=escape_failed "
+           "source=%s\n", sel, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(fields, sizeof(fields),
+           "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+           esc_path, line, col);
+  host_prompt_clear(h, "submit");
+  ok = host_send_window_request(h, "open-file", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info search_open_result index=%d line=%d col=%d ok=%d "
+         "response_ok=%d code=%s source=%s\n",
+         sel, line, col, ok, response_ok, code ? code : "",
+         source ? source : "");
+  fflush(stdout);
+  if (ok && response_ok)
+    (void)host_recent_add_path(h, 0, m->path, "search");
+  h->redraw_needed = 1;
+  return response_ok ? 1 : 0;
+}
+
+
+/* ---------- todo 068 workspace-symbol and references overlays ---------- */
+
+#define HOST_SYMBOL_QUERY_CAP 128
+#define HOST_SYMBOL_LIMIT_DEFAULT 50
+#define HOST_SYMBOL_TIMEOUT_DEFAULT 5000
+
+static void host_symbol_log_path(const char *path, char *out, size_t cap) {
+  if (!path || !path[0]) {
+    if (cap > 0)
+      out[0] = '\0';
+    return;
+  }
+  if (path[0] == '/' || (isalpha((unsigned char)path[0]) && path[1] == ':')) {
+    snprintf(out, cap, "<outside>");
+    return;
+  }
+  log_escape_text_limit(path, out, cap, 180);
+}
+
+static void host_symbol_trim_copy(const char *src, char *dst, size_t cap) {
+  const char *p = src ? src : "";
+  const char *end;
+  size_t n;
+
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
+    p++;
+  end = p + strlen(p);
+  while (end > p && (end[-1] == ' ' || end[-1] == '\t' ||
+                     end[-1] == '\r' || end[-1] == '\n'))
+    end--;
+  n = (size_t)(end - p);
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(dst, p, n);
+  dst[n] = '\0';
+}
+
+static int host_symbol_nonneg_int(const char *s) {
+  const char *p = s;
+
+  if (!p || !*p)
+    return 0;
+  while (*p) {
+    if (*p < '0' || *p > '9')
+      return 0;
+    p++;
+  }
+  return 1;
+}
+
+static int host_symbol_text_has_control(const char *s) {
+  for (; s && *s; s++) {
+    unsigned char c = (unsigned char)*s;
+
+    if (c < 0x20 || c == 0x7f)
+      return 1;
+  }
+  return 0;
+}
+
+static void host_symbol_send_cancel(Host *h, int *in_flight, int *request_id,
+                                    const char *idstr, const char *kind,
+                                    const char *source) {
+  char err[128];
+  char idbuf[64];
+  int ok = 0;
+
+  if (!h || !h->svc || !in_flight || !*in_flight || !idstr || !idstr[0])
+    return;
+  snprintf(idbuf, sizeof(idbuf), "%s", idstr);
+  ok = service_client_symbol_cancel(h->svc, idbuf, err, sizeof(err)) == 0;
+  printf("info host_symbol_cancel kind=%s id=%s ok=%d source=%s\n",
+         kind ? kind : "", idbuf, ok, source ? source : "");
+  fflush(stdout);
+  *in_flight = 0;
+  if (request_id)
+    *request_id = 0;
+}
+
+int host_workspace_symbol_count(const Host *h) {
+  const ServiceCandidates *c;
+
+  if (!h || !h->wsym.have_result)
+    return 0;
+  c = &h->wsym.result.candidates;
+  if (!c->present)
+    return 0;
+  return c->n_candidates;
+}
+
+int host_references_count(const Host *h) {
+  const ServiceCandidates *c;
+
+  if (!h || !h->refs.have_result)
+    return 0;
+  c = &h->refs.result.candidates;
+  if (!c->present)
+    return 0;
+  return c->n_candidates;
+}
+
+static int host_symbol_result_is_openable(const ServiceCandidates *c) {
+  const char *st;
+
+  if (!c || !c->present || !c->ok || c->n_candidates <= 0)
+    return 0;
+  if (c->timed_out || c->cancelled || c->stale)
+    return 0;
+  st = c->status;
+  return !st[0] || strcmp(st, "ok") == 0 || strcmp(st, "partial") == 0;
+}
+
+void host_workspace_symbol_log_status(Host *h, const char *source) {
+  const ServiceCandidates *c = &h->wsym.result.candidates;
+  const char *status = "idle";
+
+  if (h->wsym.have_result) {
+    if (!c->present)
+      status = "none";
+    else if (!c->ok)
+      status = "error";
+    else if (c->status[0])
+      status = c->status;
+    else
+      status = c->timed_out ? "timed_out" :
+               (c->cancelled ? "cancelled" : (c->stale ? "stale" : "ok"));
+  }
+  else if (h->wsym.in_flight)
+    status = "searching";
+  printf("info host_workspace_symbol_status active=%d kind=%s in_flight=%d "
+         "pending=%d have_result=%d ok=%d status=%s candidate_count=%d "
+         "shown=%d truncated=%d timed_out=%d cancelled=%d stale=%d "
+         "selection=%d query_len=%zu query_set=%d limit=%d timeout_ms=%d "
+         "source=%s\n",
+         h->host_prompt_active &&
+             strcmp(h->host_prompt_kind, "workspace-symbol") == 0,
+         h->host_prompt_active ? h->host_prompt_kind : "",
+         h->wsym.in_flight,
+         h->svc ? service_client_symbols_pending(h->svc) : 0,
+         h->wsym.have_result,
+         h->wsym.have_result && c->present ? c->ok : 0, status,
+         h->wsym.have_result && c->present ? c->candidate_count : 0,
+         h->wsym.have_result ? c->n_candidates : 0,
+         h->wsym.have_result && c->present ? c->truncated : 0,
+         h->wsym.have_result && c->present ? c->timed_out : 0,
+         h->wsym.have_result && c->present ? c->cancelled : 0,
+         h->wsym.have_result && c->present ? c->stale : 0,
+         h->wsym.selection, strlen(h->host_prompt_text),
+         h->host_prompt_text[0] ? 1 : 0, h->wsym.limit,
+         h->wsym.timeout_ms, source ? source : "");
+  fflush(stdout);
+}
+
+void host_references_log_status(Host *h, const char *source) {
+  const ServiceCandidates *c = &h->refs.result.candidates;
+  const char *status = "idle";
+
+  if (h->refs.have_result) {
+    if (!c->present)
+      status = "none";
+    else if (!c->ok)
+      status = "error";
+    else if (c->status[0])
+      status = c->status;
+    else
+      status = c->timed_out ? "timed_out" :
+               (c->cancelled ? "cancelled" : (c->stale ? "stale" : "ok"));
+  }
+  else if (h->refs.in_flight)
+    status = "searching";
+  printf("info host_references_status active=%d kind=%s in_flight=%d "
+         "pending=%d have_result=%d ok=%d status=%s candidate_count=%d "
+         "shown=%d truncated=%d timed_out=%d cancelled=%d stale=%d "
+         "selection=%d limit=%d timeout_ms=%d include_declaration=%d "
+         "source=%s\n",
+         h->host_prompt_active &&
+             strcmp(h->host_prompt_kind, "references-list") == 0,
+         h->host_prompt_active ? h->host_prompt_kind : "",
+         h->refs.in_flight,
+         h->svc ? service_client_symbols_pending(h->svc) : 0,
+         h->refs.have_result,
+         h->refs.have_result && c->present ? c->ok : 0, status,
+         h->refs.have_result && c->present ? c->candidate_count : 0,
+         h->refs.have_result ? c->n_candidates : 0,
+         h->refs.have_result && c->present ? c->truncated : 0,
+         h->refs.have_result && c->present ? c->timed_out : 0,
+         h->refs.have_result && c->present ? c->cancelled : 0,
+         h->refs.have_result && c->present ? c->stale : 0,
+         h->refs.selection, h->refs.limit, h->refs.timeout_ms,
+         h->refs.include_declaration, source ? source : "");
+  fflush(stdout);
+}
+
+int host_workspace_symbol_open(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
+    host_workspace_symbol_cancel(h, source ? source : "reopen");
+  else if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->wsym.in_flight)
+    host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
+                            h->wsym.request_id_str, "workspace-symbol",
+                            source);
+  service_symbol_result_free(&h->wsym.result);
+  h->wsym.have_result = 0;
+  h->wsym.selection = 0;
+  h->wsym.scroll_top = 0;
+  h->wsym.last_query[0] = '\0';
+  h->wsym.have_last_query = 0;
+  h->wsym.message[0] = '\0';
+  if (h->wsym.limit < 1)
+    h->wsym.limit = HOST_SYMBOL_LIMIT_DEFAULT;
+  if (h->wsym.timeout_ms < 1)
+    h->wsym.timeout_ms = HOST_SYMBOL_TIMEOUT_DEFAULT;
+  host_prompt_open(h, "workspace-symbol", "", "", "", "");
+  printf("info host_workspace_symbol action=open source=%s limit=%d "
+         "timeout_ms=%d\n",
+         source ? source : "command", h->wsym.limit, h->wsym.timeout_ms);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+int host_workspace_symbol_start(Host *h, const char *query,
+                                const char *source) {
+  char q[129];
+  char err[128];
+  char rid[32];
+  int id = 0;
+  size_t qlen;
+
+  if (!h || !h->svc)
+    return 0;
+  host_symbol_trim_copy(query, q, sizeof(q));
+  qlen = strlen(q);
+  if (qlen == 0 || qlen > HOST_SYMBOL_QUERY_CAP || host_symbol_text_has_control(q))
+    return 0;
+  if (h->wsym.in_flight)
+    host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
+                            h->wsym.request_id_str, "workspace-symbol",
+                            source);
+  if (h->wsym.have_last_query && strcmp(h->wsym.last_query, q) == 0)
+    return 1;
+  snprintf(h->wsym.last_query, sizeof(h->wsym.last_query), "%s", q);
+  h->wsym.have_last_query = 1;
+  service_symbol_result_free(&h->wsym.result);
+  h->wsym.have_result = 0;
+  h->wsym.selection = 0;
+  h->wsym.scroll_top = 0;
+  h->wsym.message[0] = '\0';
+  if (h->wsym.limit < 1)
+    h->wsym.limit = HOST_SYMBOL_LIMIT_DEFAULT;
+  if (h->wsym.timeout_ms < 1)
+    h->wsym.timeout_ms = HOST_SYMBOL_TIMEOUT_DEFAULT;
+  err[0] = '\0';
+  if (service_client_workspace_symbol(h->svc, &id, q, h->wsym.limit,
+                                      h->wsym.timeout_ms, err,
+                                      sizeof(err)) != 0) {
+    snprintf(h->wsym.message, sizeof(h->wsym.message), "failed");
+    printf("info host_workspace_symbol action=request id=w0 ok=0 "
+           "reason=send_failed query_len=%zu source=%s\n", qlen,
+           source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 0;
+  }
+  h->wsym.in_flight = 1;
+  h->wsym.request_id = id;
+  snprintf(rid, sizeof(rid), "w%d", id);
+  snprintf(h->wsym.request_id_str, sizeof(h->wsym.request_id_str), "%s", rid);
+  printf("info host_workspace_symbol action=request id=%s ok=1 query_len=%zu "
+         "limit=%d timeout_ms=%d source=%s\n",
+         rid, qlen, h->wsym.limit, h->wsym.timeout_ms,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+void host_workspace_symbol_text_changed(Host *h, const char *event) {
+  char q[129];
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0)
+    return;
+  host_symbol_trim_copy(h->host_prompt_text, q, sizeof(q));
+  if (!q[0] || !h->host_prompt_text[0]) {
+    if (h->wsym.in_flight) {
+      host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
+                              h->wsym.request_id_str, "workspace-symbol",
+                              event ? event : "clear");
+      printf("info host_workspace_symbol action=clear event=%s source=%s\n",
+             event ? event : "edit", event ? event : "");
+      fflush(stdout);
+    }
+    service_symbol_result_free(&h->wsym.result);
+    h->wsym.have_result = 0;
+    h->wsym.last_query[0] = '\0';
+    h->wsym.have_last_query = 0;
+    h->wsym.selection = 0;
+    h->wsym.scroll_top = 0;
+    h->wsym.message[0] = '\0';
+    h->redraw_needed = 1;
+    return;
+  }
+  if (strlen(q) > HOST_SYMBOL_QUERY_CAP || host_symbol_text_has_control(q)) {
+    host_prompt_error_log(h, "query_too_long");
+    return;
+  }
+  if (h->wsym.have_last_query && strcmp(h->wsym.last_query, q) == 0)
+    return;
+  (void)host_workspace_symbol_start(h, q, event ? event : "edit");
+}
+
+void host_symbols_note_prompt_edit(Host *h) {
+  if (!h || !h->host_prompt_active)
+    return;
+  if (strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
+    host_workspace_symbol_text_changed(h, "edit");
+}
+
+void host_workspace_symbol_move(Host *h, int delta, int page,
+                               const char *source) {
+  int count = host_workspace_symbol_count(h);
+  int sel;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0)
+    return;
+  sel = h->wsym.selection;
+  if (count <= 0) {
+    sel = 0;
+    printf("info host_symbol_select kind=workspace-symbol action=move "
+           "index=0 count=0 source=%s\n", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  if (page == 1)
+    sel = 0;
+  else if (page == -1)
+    sel = count - 1;
+  else if (page == 2)
+    sel += 12;
+  else if (page == -2)
+    sel -= 12;
+  else
+    sel += delta;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->wsym.selection = sel;
+  printf("info host_symbol_select kind=workspace-symbol action=move "
+         "index=%d count=%d source=%s\n", sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+void host_workspace_symbol_select_index(Host *h, int index,
+                                       const char *candidate_id,
+                                       const char *source) {
+  const ServiceCandidates *c;
+  int count = host_workspace_symbol_count(h);
+  int sel = -1;
+  int i;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0)
+    return;
+  c = &h->wsym.result.candidates;
+  if (!c->present || count <= 0)
+    return;
+  if (candidate_id && candidate_id[0]) {
+    for (i = 0; i < count; i++) {
+      if (c->items[i].id && strcmp(c->items[i].id, candidate_id) == 0) {
+        sel = i;
+        break;
+      }
+    }
+  }
+  else if (index >= 0 && index < count)
+    sel = index;
+  if (sel < 0)
+    return;
+  h->wsym.selection = sel;
+  printf("info host_symbol_select kind=workspace-symbol action=select "
+         "index=%d count=%d source=%s\n", sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+static const ServiceCandidate *host_symbol_selected(const Host *h,
+                                                     int wsym) {
+  const ServiceCandidates *c = wsym ? &h->wsym.result.candidates
+                                    : &h->refs.result.candidates;
+  int count = wsym ? host_workspace_symbol_count(h)
+                   : host_references_count(h);
+  int sel = wsym ? h->wsym.selection : h->refs.selection;
+
+  if (!c || !c->present || count <= 0)
+    return NULL;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  if (!c->items)
+    return NULL;
+  return &c->items[sel];
+}
+
+static int host_symbol_open_candidate(Host *h, const ServiceCandidate *it,
+                                      int split, int *response_ok_out,
+                                      const char **code_out) {
+  char pathbuf[4100];
+  char pth_esc[8300];
+  char fields[9000];
+  int ok;
+  int response_ok;
+  const char *code = "";
+
+  if (response_ok_out)
+    *response_ok_out = 0;
+  if (code_out)
+    *code_out = "failed";
+  if (!h || !h->svc || !it || !it->path || !it->path[0])
+    return 0;
+  snprintf(pathbuf, sizeof(pathbuf), "%s", it->path);
+  if (json_escape_string(pathbuf, pth_esc, sizeof(pth_esc)) != 0)
+    return 0;
+  if (split)
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
+             "\"open_in\":\"split\",\"orientation\":\"vertical\","
+             "\"replace\":true",
+             pth_esc, it->line > 0 ? it->line : 1,
+             it->col > 0 ? it->col : 1);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             pth_esc, it->line > 0 ? it->line : 1,
+             it->col > 0 ? it->col : 1);
+  ok = host_send_window_request(h, "open-file", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  if (!(ok && response_ok)) {
+    code = ok ? service_client_last_code(h->svc) : "send_failed";
+    if (!code || !code[0])
+      code = "failed";
+  }
+  if (response_ok_out)
+    *response_ok_out = response_ok;
+  if (code_out)
+    *code_out = code;
+  return ok && response_ok;
+}
+
+static int host_symbol_activate_log(Host *h, int wsym, const char *opname,
+                                    const char *source, int split) {
+  const ServiceCandidates *c = wsym ? &h->wsym.result.candidates
+                                    : &h->refs.result.candidates;
+  const ServiceCandidate *it;
+  char pth_esc[256];
+  char root_esc[128];
+  char msg[128];
+  int count = wsym ? host_workspace_symbol_count(h)
+                   : host_references_count(h);
+  int sel = wsym ? h->wsym.selection : h->refs.selection;
+  int response_ok = 0;
+  const char *code = "";
+  int ok;
+
+  if (!host_symbol_result_is_openable(c)) {
+    const char *reason = "no_result";
+
+    if (!c->present || !c->ok)
+      reason = "failed";
+    else if (c->status[0] && strcmp(c->status, "ok") != 0)
+      reason = c->status;
+    printf("info %s action=activate source=%s selection=%d count=%d ok=0 "
+           "response_ok=0 reason=%s no_mutation=1\n",
+           opname, source ? source : "", sel, count, reason);
+    fflush(stdout);
+    if (strcmp(reason, "timed_out") == 0)
+      snprintf(msg, sizeof(msg), "%s: timed out",
+               wsym ? "workspace symbols" : "find references");
+    else if (strcmp(reason, "cancelled") == 0)
+      snprintf(msg, sizeof(msg), "%s: cancelled",
+               wsym ? "workspace symbols" : "find references");
+    else if (strcmp(reason, "stale") == 0)
+      snprintf(msg, sizeof(msg), "%s: stale",
+               wsym ? "workspace symbols" : "find references");
+    else if (strcmp(reason, "no_word") == 0)
+      snprintf(msg, sizeof(msg), "find references: no word");
+    else if (count <= 0)
+      snprintf(msg, sizeof(msg), "%s: %s",
+               wsym ? "workspace symbols" : "find references",
+               wsym ? "no symbols" : "no references");
+    else
+      snprintf(msg, sizeof(msg), "%s: cannot open",
+               wsym ? "workspace symbols" : "find references");
+    host_yell(h, source ? source : "command", msg);
+    return 0;
+  }
+  it = host_symbol_selected(h, wsym);
+  if (!it) {
+    printf("info %s action=activate source=%s selection=%d count=%d ok=0 "
+           "response_ok=0 reason=invalid_candidate no_mutation=1\n",
+           opname, source ? source : "", sel, count);
+    fflush(stdout);
+    return 0;
+  }
+  host_symbol_log_path(it->path ? it->path : "", pth_esc, sizeof(pth_esc));
+  host_symbol_log_path(it->root_path ? it->root_path : "", root_esc,
+                       sizeof(root_esc));
+  if (wsym) {
+    h->wsym.in_flight = 0;
+    h->wsym.request_id = 0;
+  }
+  else {
+    h->refs.in_flight = 0;
+    h->refs.request_id = 0;
+  }
+  host_prompt_clear(h, "submit");
+  ok = host_symbol_open_candidate(h, it, split, &response_ok, &code);
+  if (wsym) {
+    printf("info host_workspace_symbol action=activate source=%s selection=%d "
+           "count=%d id=%s path=\"%s\" line=%d col=%d provider=%s root_id=%s "
+           "root_path=\"%s\" split=%d ok=%d response_ok=%d code=%s\n",
+           source ? source : "", sel, count, it->id ? it->id : "", pth_esc,
+           it->line, it->col, it->provider ? it->provider : "",
+           it->root_id ? it->root_id : "", root_esc, split ? 1 : 0, ok,
+           response_ok, code ? code : "");
+    fflush(stdout);
+  }
+  else {
+    printf("info host_references action=activate source=%s selection=%d "
+           "count=%d id=%s path=\"%s\" line=%d col=%d provider=%s root_id=%s "
+           "root_path=\"%s\" split=%d ok=%d response_ok=%d code=%s\n",
+           source ? source : "", sel, count, it->id ? it->id : "", pth_esc,
+           it->line, it->col, it->provider ? it->provider : "",
+           it->root_id ? it->root_id : "", root_esc, split ? 1 : 0, ok,
+           response_ok, code ? code : "");
+    fflush(stdout);
+  }
+  if (ok)
+    host_reveal_cursor(h);
+  h->redraw_needed = 1;
+  return ok;
+}
+
+int host_workspace_symbol_activate(Host *h, const char *source, int split) {
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0 || !h->svc)
+    return 0;
+  return host_symbol_activate_log(h, 1, "host_workspace_symbol", source,
+                                  split);
+}
+
+void host_workspace_symbol_cancel(Host *h, const char *source) {
+  int was;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "workspace-symbol") != 0)
+    return;
+  was = h->wsym.in_flight;
+  if (h->wsym.in_flight)
+    host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
+                            h->wsym.request_id_str, "workspace-symbol",
+                            source);
+  printf("info host_workspace_symbol action=cancel source=%s selection=%d "
+         "count=%d in_flight=%d no_mutation=1\n",
+         source ? source : "key", h->wsym.selection,
+         host_workspace_symbol_count(h), was);
+  fflush(stdout);
+  host_prompt_clear(h, "cancel");
+  h->redraw_needed = 1;
+}
+
+int host_workspace_symbol_closing(Host *h, const char *event) {
+  if (!h || !h->wsym.in_flight)
+    return 0;
+  host_symbol_send_cancel(h, &h->wsym.in_flight, &h->wsym.request_id,
+                          h->wsym.request_id_str, "workspace-symbol",
+                          event ? event : "close");
+  return 1;
+}
+
+int host_find_references(Host *h, const char *symbol, const char *path,
+                         int include_declaration, int limit, int timeout_ms,
+                         const char *source) {
+  char sym[257];
+  char pbuf[512];
+  char err[128];
+  char rid[32];
+  int explicit_sym = 0;
+  int id = 0;
+
+  if (!h || !h->svc)
+    return 0;
+  host_symbol_trim_copy(symbol ? symbol : "", sym, sizeof(sym));
+  host_symbol_trim_copy(path ? path : "", pbuf, sizeof(pbuf));
+  explicit_sym = sym[0] != '\0';
+  if (sym[0] && (strlen(sym) > 256 || host_symbol_text_has_control(sym))) {
+    printf("info host_references action=request ok=0 reason=invalid_symbol "
+           "no_mutation=1 source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (!explicit_sym &&
+      (host_special_on_active_pane(h) ||
+       host_entry_is_editable(host_focused_entry(h)) == 0)) {
+    printf("info host_references action=request ok=0 reason=not_editable "
+           "no_mutation=1 source=%s\n", source ? source : "");
+    fflush(stdout);
+    host_yell(h, source ? source : "command", "find references: not editable");
+    return 0;
+  }
+  if (h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "references-list") == 0)
+    host_references_cancel(h, source ? source : "reopen");
+  else if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->refs.in_flight)
+    host_symbol_send_cancel(h, &h->refs.in_flight, &h->refs.request_id,
+                            h->refs.request_id_str, "references", source);
+  service_symbol_result_free(&h->refs.result);
+  h->refs.have_result = 0;
+  h->refs.selection = 0;
+  h->refs.scroll_top = 0;
+  h->refs.message[0] = '\0';
+  if (limit < 1 || limit > 200)
+    limit = HOST_SYMBOL_LIMIT_DEFAULT;
+  if (timeout_ms < 1 || timeout_ms > 30000)
+    timeout_ms = HOST_SYMBOL_TIMEOUT_DEFAULT;
+  h->refs.limit = limit;
+  h->refs.timeout_ms = timeout_ms;
+  h->refs.include_declaration = include_declaration ? 1 : 0;
+  host_prompt_open(h, "references-list", "", "", "", "");
+  printf("info host_references action=open source=%s explicit=%d "
+         "include_declaration=%d limit=%d timeout_ms=%d\n",
+         source ? source : "command", explicit_sym ? 1 : 0,
+         h->refs.include_declaration, limit, timeout_ms);
+  fflush(stdout);
+  err[0] = '\0';
+  if (service_client_references(h->svc, &id, explicit_sym ? sym : NULL,
+                                pbuf[0] ? pbuf : NULL,
+                                h->refs.include_declaration, limit,
+                                timeout_ms, err, sizeof(err)) != 0) {
+    snprintf(h->refs.message, sizeof(h->refs.message), "failed");
+    printf("info host_references action=request id=w0 ok=0 "
+           "reason=send_failed source=%s\n", source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 0;
+  }
+  h->refs.in_flight = 1;
+  h->refs.request_id = id;
+  snprintf(rid, sizeof(rid), "w%d", id);
+  snprintf(h->refs.request_id_str, sizeof(h->refs.request_id_str), "%s", rid);
+  printf("info host_references action=request id=%s ok=1 explicit=%d "
+         "include_declaration=%d limit=%d timeout_ms=%d source=%s\n",
+         rid, explicit_sym ? 1 : 0, h->refs.include_declaration, limit,
+         timeout_ms, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+void host_references_move(Host *h, int delta, int page, const char *source) {
+  int count = host_references_count(h);
+  int sel;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "references-list") != 0)
+    return;
+  sel = h->refs.selection;
+  if (count <= 0) {
+    sel = 0;
+    printf("info host_symbol_select kind=references-list action=move "
+           "index=0 count=0 source=%s\n", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  if (page == 1)
+    sel = 0;
+  else if (page == -1)
+    sel = count - 1;
+  else if (page == 2)
+    sel += 12;
+  else if (page == -2)
+    sel -= 12;
+  else
+    sel += delta;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->refs.selection = sel;
+  printf("info host_symbol_select kind=references-list action=move "
+         "index=%d count=%d source=%s\n", sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+void host_references_select_index(Host *h, int index,
+                                  const char *candidate_id,
+                                  const char *source) {
+  const ServiceCandidates *c;
+  int count = host_references_count(h);
+  int sel = -1;
+  int i;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "references-list") != 0)
+    return;
+  c = &h->refs.result.candidates;
+  if (!c->present || count <= 0)
+    return;
+  if (candidate_id && candidate_id[0]) {
+    for (i = 0; i < count; i++) {
+      if (c->items[i].id && strcmp(c->items[i].id, candidate_id) == 0) {
+        sel = i;
+        break;
+      }
+    }
+  }
+  else if (index >= 0 && index < count)
+    sel = index;
+  if (sel < 0)
+    return;
+  h->refs.selection = sel;
+  printf("info host_symbol_select kind=references-list action=select "
+         "index=%d count=%d source=%s\n", sel, count, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+int host_references_activate(Host *h, const char *source, int split) {
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "references-list") != 0 || !h->svc)
+    return 0;
+  return host_symbol_activate_log(h, 0, "host_references", source, split);
+}
+
+void host_references_cancel(Host *h, const char *source) {
+  int was;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "references-list") != 0)
+    return;
+  was = h->refs.in_flight;
+  if (h->refs.in_flight)
+    host_symbol_send_cancel(h, &h->refs.in_flight, &h->refs.request_id,
+                            h->refs.request_id_str, "references", source);
+  printf("info host_references action=cancel source=%s selection=%d count=%d "
+         "in_flight=%d no_mutation=1\n",
+         source ? source : "key", h->refs.selection,
+         host_references_count(h), was);
+  fflush(stdout);
+  host_prompt_clear(h, "cancel");
+  h->redraw_needed = 1;
+}
+
+int host_references_closing(Host *h, const char *event) {
+  if (!h || !h->refs.in_flight)
+    return 0;
+  host_symbol_send_cancel(h, &h->refs.in_flight, &h->refs.request_id,
+                          h->refs.request_id_str, "references",
+                          event ? event : "close");
+  return 1;
+}
+
+static void host_symbol_result_message(ServiceCandidates *c, int wsym,
+                                       char *msg, size_t cap) {
+  const char *st = c->status;
+
+  if (!c->present || !c->ok)
+    snprintf(msg, cap, "failed");
+  else if (c->timed_out || strcmp(st, "timed_out") == 0)
+    snprintf(msg, cap, "timed out");
+  else if (c->cancelled || strcmp(st, "cancelled") == 0)
+    snprintf(msg, cap, "cancelled");
+  else if (c->stale || strcmp(st, "stale") == 0)
+    snprintf(msg, cap, "stale");
+  else if (strcmp(st, "no_word") == 0)
+    snprintf(msg, cap, "no word");
+  else if (strcmp(st, "no_result") == 0 || c->n_candidates <= 0)
+    snprintf(msg, cap, wsym ? "no symbols" : "no references");
+  else
+    msg[0] = '\0';
+}
+
+void host_symbols_poll(Host *h) {
+  ServiceSymbolResult sr;
+
+  if (!h || !h->svc)
+    return;
+  while (service_client_take_symbol(h->svc, &sr)) {
+    const char *id = sr.request_id ? sr.request_id : "";
+    int matched = 0;
+
+    if (h->wsym.in_flight && h->wsym.request_id_str[0] &&
+        strcmp(id, h->wsym.request_id_str) == 0) {
+      h->wsym.in_flight = 0;
+      h->wsym.request_id = 0;
+      service_symbol_result_free(&h->wsym.result);
+      h->wsym.result = sr;
+      memset(&sr, 0, sizeof(sr));
+      h->wsym.have_result = 1;
+      h->wsym.selection = 0;
+      h->wsym.scroll_top = 0;
+      host_symbol_result_message(&h->wsym.result.candidates, 1,
+                                 h->wsym.message, sizeof(h->wsym.message));
+      printf("info host_workspace_symbol action=result id=%s status=%s "
+             "candidate_count=%d shown=%d truncated=%d timed_out=%d "
+             "cancelled=%d stale=%d query_id=%s index_revision=%lld code=%s "
+             "source=poll\n",
+             id, h->wsym.result.candidates.status,
+             h->wsym.result.candidates.candidate_count,
+             h->wsym.result.candidates.n_candidates,
+             h->wsym.result.candidates.truncated,
+             h->wsym.result.candidates.timed_out,
+             h->wsym.result.candidates.cancelled,
+             h->wsym.result.candidates.stale,
+             h->wsym.result.candidates.query_id
+                 ? h->wsym.result.candidates.query_id : "",
+             h->wsym.result.candidates.index_revision,
+             h->wsym.result.candidates.ok ? "" : "error");
+      fflush(stdout);
+      if (h->host_prompt_active &&
+          strcmp(h->host_prompt_kind, "workspace-symbol") == 0 &&
+          (h->wsym.result.candidates.timed_out ||
+           h->wsym.result.candidates.cancelled ||
+           h->wsym.result.candidates.stale)) {
+        char ymsg[96];
+
+        snprintf(ymsg, sizeof(ymsg), "workspace symbols: %s",
+                 h->wsym.message[0] ? h->wsym.message : "no result");
+        host_yell(h, "symbol", ymsg);
+      }
+      matched = 1;
+    }
+    else if (h->refs.in_flight && h->refs.request_id_str[0] &&
+             strcmp(id, h->refs.request_id_str) == 0) {
+      h->refs.in_flight = 0;
+      h->refs.request_id = 0;
+      service_symbol_result_free(&h->refs.result);
+      h->refs.result = sr;
+      memset(&sr, 0, sizeof(sr));
+      h->refs.have_result = 1;
+      h->refs.selection = 0;
+      h->refs.scroll_top = 0;
+      host_symbol_result_message(&h->refs.result.candidates, 0,
+                                 h->refs.message, sizeof(h->refs.message));
+      printf("info host_references action=result id=%s status=%s "
+             "candidate_count=%d shown=%d truncated=%d timed_out=%d "
+             "cancelled=%d stale=%d query_id=%s index_revision=%lld code=%s "
+             "source=poll\n",
+             id, h->refs.result.candidates.status,
+             h->refs.result.candidates.candidate_count,
+             h->refs.result.candidates.n_candidates,
+             h->refs.result.candidates.truncated,
+             h->refs.result.candidates.timed_out,
+             h->refs.result.candidates.cancelled,
+             h->refs.result.candidates.stale,
+             h->refs.result.candidates.query_id
+                 ? h->refs.result.candidates.query_id : "",
+             h->refs.result.candidates.index_revision,
+             h->refs.result.candidates.ok ? "" : "error");
+      fflush(stdout);
+      if (h->host_prompt_active &&
+          strcmp(h->host_prompt_kind, "references-list") == 0 &&
+          h->refs.message[0] &&
+          strcmp(h->refs.message, "no references") != 0) {
+        char ymsg[96];
+
+        snprintf(ymsg, sizeof(ymsg), "find references: %s",
+                 h->refs.message);
+        host_yell(h, "symbol", ymsg);
+      }
+      matched = 1;
+    }
+    if (!matched) {
+      const char *st = sr.candidates.status[0] ? sr.candidates.status
+                                                : "stale";
+      int ws = h->wsym.request_id_str[0] &&
+               strcmp(id, h->wsym.request_id_str) == 0;
+
+      printf("info host_symbol_query action=stale kind=%s id=%s status=%s "
+             "no_mutation=1 source=poll\n",
+             ws ? "workspace-symbol" : "symbol", id, st);
+      fflush(stdout);
+    }
+    service_symbol_result_free(&sr);
+    h->redraw_needed = 1;
+  }
+}
+
+void host_symbols_cleanup(Host *h) {
+  if (!h)
+    return;
+  service_symbol_result_free(&h->wsym.result);
+  service_symbol_result_free(&h->refs.result);
+}
+
+int host_symbols_script(Host *h, const char *cmd, char *rest) {
+  char *c = rest;
+  char action[32];
+  int wsym = cmd && (strcmp(cmd, "symbols") == 0 ||
+                     strcmp(cmd, "workspace-symbol") == 0 ||
+                     strcmp(cmd, "workspace-symbols") == 0);
+
+  if (!h || !cmd || !split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (wsym) {
+    if (strcmp(action, "open") == 0) {
+      if (!host_workspace_symbol_open(h, "script"))
+        return -1;
+    }
+    else if (strcmp(action, "query") == 0 ||
+             strcmp(action, "text") == 0 ||
+             strcmp(action, "filter") == 0) {
+      char *q = trim_script_rest(c);
+      char plain[1024];
+
+      unescape_script_text(q, plain, sizeof(plain));
+      if (!h->host_prompt_active ||
+          strcmp(h->host_prompt_kind, "workspace-symbol") != 0) {
+        if (!host_workspace_symbol_open(h, "script"))
+          return -1;
+      }
+      host_prompt_set_text(h, plain, strlen(plain));
+      host_prompt_log(h, "edit");
+      host_workspace_symbol_text_changed(h, "script");
+    }
+    else if (strcmp(action, "wait") == 0) {
+      char tok[32];
+      int timeout = HOST_SERVICE_WAIT_MS;
+      double deadline;
+      int ok;
+
+      if (split_script_word(&c, tok, sizeof(tok))) {
+        if (!host_symbol_nonneg_int(tok))
+          return -1;
+        timeout = atoi(tok);
+        if (timeout < 1)
+          timeout = 1;
+        if (timeout > 60000)
+          timeout = 60000;
+      }
+      deadline = now_ms() + (double)timeout;
+      for (;;) {
+        int pending = h->wsym.in_flight ||
+                      (h->svc &&
+                       service_client_symbols_pending(h->svc) > 0);
+
+        if (!pending)
+          break;
+        if (now_ms() >= deadline)
+          break;
+        if (host_pump_service(h, 10, 0) != 0)
+          return -1;
+      }
+      if (host_pump_service(h, 0, 0) != 0)
+        return -1;
+      ok = !h->wsym.in_flight &&
+           (!h->svc || service_client_symbols_pending(h->svc) == 0);
+      printf("info host_symbol_wait kind=workspace-symbol ok=%d pending=%d "
+             "timeout_ms=%d source=script\n",
+             ok, h->wsym.in_flight, timeout);
+      fflush(stdout);
+    }
+    else if (strcmp(action, "next") == 0 ||
+             strcmp(action, "down") == 0) {
+      host_workspace_symbol_move(h, 1, 0, "script");
+    }
+    else if (strcmp(action, "prev") == 0 ||
+             strcmp(action, "up") == 0) {
+      host_workspace_symbol_move(h, -1, 0, "script");
+    }
+    else if (strcmp(action, "page-down") == 0) {
+      host_workspace_symbol_move(h, 0, 2, "script");
+    }
+    else if (strcmp(action, "page-up") == 0) {
+      host_workspace_symbol_move(h, 0, -2, "script");
+    }
+    else if (strcmp(action, "home") == 0) {
+      host_workspace_symbol_move(h, 0, 1, "script");
+    }
+    else if (strcmp(action, "end") == 0) {
+      host_workspace_symbol_move(h, 0, -1, "script");
+    }
+    else if (strcmp(action, "select") == 0) {
+      char *arg = trim_script_rest(c);
+      char *end = NULL;
+      long idx = -1;
+
+      if (!arg[0])
+        return -1;
+      idx = strtol(arg, &end, 10);
+      if (end != arg && *end == '\0') {
+        if (idx < 1 || idx > host_workspace_symbol_count(h))
+          return -1;
+        host_workspace_symbol_select_index(h, (int)idx - 1, NULL, "script");
+      }
+      else {
+        int count = host_workspace_symbol_count(h);
+        int found = 0;
+        int i;
+        const ServiceCandidates *sc = &h->wsym.result.candidates;
+
+        for (i = 0; sc->present && i < count; i++) {
+          if (sc->items[i].id && strcmp(sc->items[i].id, arg) == 0) {
+            found = 1;
+            break;
+          }
+        }
+        if (!found)
+          return -1;
+        host_workspace_symbol_select_index(h, 0, arg, "script");
+      }
+    }
+    else if (strcmp(action, "activate") == 0) {
+      char tok[32];
+      int split = 0;
+
+      if (split_script_word(&c, tok, sizeof(tok))) {
+        if (strcmp(tok, "split") == 0)
+          split = 1;
+        else if (strcmp(tok, "current") == 0 || strcmp(tok, "direct") == 0)
+          split = 0;
+        else
+          return -1;
+      }
+      if (!host_workspace_symbol_activate(h, "script", split))
+        return -1;
+    }
+    else if (strcmp(action, "cancel") == 0 ||
+             strcmp(action, "close") == 0) {
+      host_workspace_symbol_cancel(h, "script");
+    }
+    else if (strcmp(action, "timeout") == 0 ||
+             strcmp(action, "timeout-ms") == 0) {
+      char tok[32];
+      int v;
+
+      if (!split_script_word(&c, tok, sizeof(tok)) ||
+          !host_symbol_nonneg_int(tok))
+        return -1;
+      v = atoi(tok);
+      if (v < 1 || v > 30000)
+        return -1;
+      h->wsym.timeout_ms = v;
+      printf("info host_workspace_symbol action=option timeout_ms=%d "
+             "source=script\n", v);
+      fflush(stdout);
+    }
+    else if (strcmp(action, "limit") == 0) {
+      char tok[32];
+      int v;
+
+      if (!split_script_word(&c, tok, sizeof(tok)) ||
+          !host_symbol_nonneg_int(tok))
+        return -1;
+      v = atoi(tok);
+      if (v < 1 || v > 200)
+        return -1;
+      h->wsym.limit = v;
+      printf("info host_workspace_symbol action=option limit=%d source=script\n",
+             v);
+      fflush(stdout);
+    }
+    else if (strcmp(action, "status") == 0) {
+      if (host_pump_service(h, 0, 0) != 0)
+        return -1;
+      host_workspace_symbol_log_status(h, "script");
+    }
+    else
+      return -1;
+    h->redraw_needed = 1;
+    return 0;
+  }
+  if (strcmp(action, "open") == 0) {
+    if (!host_find_references(h, NULL, NULL, 0, 0, 0, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "run") == 0) {
+    char *sym = trim_script_rest(c);
+    char plain[512];
+    char tok[512];
+    char *restp;
+    char *ptr;
+
+    if (!sym[0])
+      return -1;
+    unescape_script_text(sym, plain, sizeof(plain));
+    restp = plain;
+    if (!split_script_word(&restp, tok, sizeof(tok)))
+      return -1;
+    ptr = restp;
+    while (*ptr == ' ' || *ptr == '\t')
+      ptr++;
+    if (!host_find_references(h, tok, ptr[0] ? ptr : NULL,
+                              h->refs.include_declaration, h->refs.limit,
+                              h->refs.timeout_ms, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "wait") == 0) {
+    char tok[32];
+    int timeout = HOST_SERVICE_WAIT_MS;
+    double deadline;
+    int ok;
+
+    if (split_script_word(&c, tok, sizeof(tok))) {
+      if (!host_symbol_nonneg_int(tok))
+        return -1;
+      timeout = atoi(tok);
+      if (timeout < 1)
+        timeout = 1;
+      if (timeout > 60000)
+        timeout = 60000;
+    }
+    deadline = now_ms() + (double)timeout;
+    for (;;) {
+      int pending = h->refs.in_flight ||
+                    (h->svc && service_client_symbols_pending(h->svc) > 0);
+
+      if (!pending)
+        break;
+      if (now_ms() >= deadline)
+        break;
+      if (host_pump_service(h, 10, 0) != 0)
+        return -1;
+    }
+    if (host_pump_service(h, 0, 0) != 0)
+      return -1;
+    ok = !h->refs.in_flight &&
+         (!h->svc || service_client_symbols_pending(h->svc) == 0);
+    printf("info host_symbol_wait kind=references-list ok=%d pending=%d "
+           "timeout_ms=%d source=script\n",
+           ok, h->refs.in_flight, timeout);
+    fflush(stdout);
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    host_references_move(h, 1, 0, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    host_references_move(h, -1, 0, "script");
+  }
+  else if (strcmp(action, "page-down") == 0) {
+    host_references_move(h, 0, 2, "script");
+  }
+  else if (strcmp(action, "page-up") == 0) {
+    host_references_move(h, 0, -2, "script");
+  }
+  else if (strcmp(action, "home") == 0) {
+    host_references_move(h, 0, 1, "script");
+  }
+  else if (strcmp(action, "end") == 0) {
+    host_references_move(h, 0, -1, "script");
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *arg = trim_script_rest(c);
+    char *end = NULL;
+    long idx = -1;
+
+    if (!arg[0])
+      return -1;
+    idx = strtol(arg, &end, 10);
+    if (end != arg && *end == '\0') {
+      if (idx < 1 || idx > host_references_count(h))
+        return -1;
+      host_references_select_index(h, (int)idx - 1, NULL, "script");
+    }
+    else {
+      int count = host_references_count(h);
+      int found = 0;
+      int i;
+      const ServiceCandidates *sc = &h->refs.result.candidates;
+
+      for (i = 0; sc->present && i < count; i++) {
+        if (sc->items[i].id && strcmp(sc->items[i].id, arg) == 0) {
+          found = 1;
+          break;
+        }
+      }
+      if (!found)
+        return -1;
+      host_references_select_index(h, 0, arg, "script");
+    }
+  }
+  else if (strcmp(action, "activate") == 0) {
+    char tok[32];
+    int split = 0;
+
+    if (split_script_word(&c, tok, sizeof(tok))) {
+      if (strcmp(tok, "split") == 0)
+        split = 1;
+      else if (strcmp(tok, "current") == 0 || strcmp(tok, "direct") == 0)
+        split = 0;
+      else
+        return -1;
+    }
+    if (!host_references_activate(h, "script", split))
+      return -1;
+  }
+  else if (strcmp(action, "cancel") == 0 ||
+           strcmp(action, "close") == 0) {
+    host_references_cancel(h, "script");
+  }
+  else if (strcmp(action, "timeout") == 0 ||
+           strcmp(action, "timeout-ms") == 0) {
+    char tok[32];
+    int v;
+
+    if (!split_script_word(&c, tok, sizeof(tok)) ||
+        !host_symbol_nonneg_int(tok))
+      return -1;
+    v = atoi(tok);
+    if (v < 1 || v > 30000)
+      return -1;
+    h->refs.timeout_ms = v;
+    printf("info host_references action=option timeout_ms=%d source=script\n",
+           v);
+    fflush(stdout);
+  }
+  else if (strcmp(action, "limit") == 0) {
+    char tok[32];
+    int v;
+
+    if (!split_script_word(&c, tok, sizeof(tok)) ||
+        !host_symbol_nonneg_int(tok))
+      return -1;
+    v = atoi(tok);
+    if (v < 1 || v > 200)
+      return -1;
+    h->refs.limit = v;
+    printf("info host_references action=option limit=%d source=script\n", v);
+    fflush(stdout);
+  }
+  else if (strcmp(action, "include-declaration") == 0 ||
+           strcmp(action, "include_declaration") == 0) {
+    char tok[32];
+
+    if (!split_script_word(&c, tok, sizeof(tok)))
+      return -1;
+    if (strcmp(tok, "on") == 0 || strcmp(tok, "true") == 0 ||
+        strcmp(tok, "1") == 0)
+      h->refs.include_declaration = 1;
+    else if (strcmp(tok, "off") == 0 || strcmp(tok, "false") == 0 ||
+             strcmp(tok, "0") == 0)
+      h->refs.include_declaration = 0;
+    else
+      return -1;
+    printf("info host_references action=option include_declaration=%d "
+           "source=script\n", h->refs.include_declaration);
+    fflush(stdout);
+  }
+  else if (strcmp(action, "status") == 0) {
+    if (host_pump_service(h, 0, 0) != 0)
+      return -1;
+    host_references_log_status(h, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+/* ---------- native man page viewer (async read-only UI) ---------- */
+
+static int host_man_valid_page(const char *page) {
+  size_t i;
+  size_t len;
+
+  if (!page || !page[0])
+    return 0;
+  len = strlen(page);
+  if (len > HOST_MAN_PAGE_CAP)
+    return 0;
+  for (i = 0; i < len; i++) {
+    unsigned char c = (unsigned char)page[i];
+
+    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+      continue;
+    if (i > 0 && (c == '.' || c == '_' || c == '-'))
+      continue;
+    return 0;
+  }
+  return 1;
+}
+
+
+static int host_man_valid_section(const char *section) {
+  size_t i;
+  size_t len;
+
+  if (!section || !section[0])
+    return 1;
+  len = strlen(section);
+  if (len > HOST_MAN_SECTION_CAP)
+    return 0;
+  if (section[0] < '1' || section[0] > '9')
+    return 0;
+  for (i = 1; i < len; i++) {
+    if (section[i] < 'a' || section[i] > 'z')
+      return 0;
+  }
+  return 1;
+}
+
+
+/* Parse "page", "page section" or "page(section)" from a bounded prompt or
+ * script string into safe page/section buffers. Never echoes the input. */
+int host_man_parse_query(const char *text, char *page, size_t pagecap,
+                                char *section, size_t seccap,
+                                const char **reason) {
+  char buf[2048];
+  char *p;
+  char *end;
+  char *q;
+  size_t n;
+
+  if (reason)
+    *reason = "invalid_page";
+  if (page && pagecap)
+    page[0] = '\0';
+  if (section && seccap)
+    section[0] = '\0';
+  if (!text)
+    text = "";
+  n = strlen(text);
+  if (n >= sizeof(buf))
+    n = sizeof(buf) - 1;
+  memcpy(buf, text, n);
+  buf[n] = '\0';
+  p = buf;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  end = p + strlen(p);
+  while (end > p && (end[-1] == ' ' || end[-1] == '\t' ||
+                     end[-1] == '\r' || end[-1] == '\n'))
+    end--;
+  *end = '\0';
+  if (!*p) {
+    if (reason)
+      *reason = "empty_page";
+    return 0;
+  }
+  for (q = p; *q; q++) {
+    unsigned char c = (unsigned char)*q;
+
+    if (c < 0x20 || c == 0x7f) {
+      if (reason)
+        *reason = "invalid_page";
+      return 0;
+    }
+  }
+  q = p;
+  while (*q && *q != ' ' && *q != '\t' && *q != '(')
+    q++;
+  n = (size_t)(q - p);
+  if (n == 0) {
+    if (reason)
+      *reason = "invalid_page";
+    return 0;
+  }
+  if (n > HOST_MAN_PAGE_CAP) {
+    if (reason)
+      *reason = "page_too_long";
+    return 0;
+  }
+  if (page && pagecap) {
+    if (n >= pagecap)
+      n = pagecap - 1;
+    memcpy(page, p, n);
+    page[n] = '\0';
+  }
+  {
+    char pagebuf[HOST_MAN_PAGE_CAP + 1];
+    size_t pn = (size_t)(q - p);
+    char secbuf[HOST_MAN_SECTION_CAP + 1];
+
+    if (pn > HOST_MAN_PAGE_CAP)
+      pn = HOST_MAN_PAGE_CAP;
+    memcpy(pagebuf, p, pn);
+    pagebuf[pn] = '\0';
+    secbuf[0] = '\0';
+    while (*q == ' ' || *q == '\t')
+      q++;
+    if (*q == '(') {
+      char *close = strchr(q + 1, ')');
+      char *after;
+
+      if (!close) {
+        if (reason)
+          *reason = "invalid_section";
+        return 0;
+      }
+      n = (size_t)(close - (q + 1));
+      if (n > HOST_MAN_SECTION_CAP) {
+        if (reason)
+          *reason = "invalid_section";
+        return 0;
+      }
+      memcpy(secbuf, q + 1, n);
+      secbuf[n] = '\0';
+      after = close + 1;
+      while (*after == ' ' || *after == '\t')
+        after++;
+      if (*after) {
+        if (reason)
+          *reason = "invalid_section";
+        return 0;
+      }
+    }
+    else if (*q) {
+      char *s = q;
+
+      while (*q && *q != ' ' && *q != '\t')
+        q++;
+      n = (size_t)(q - s);
+      if (n > HOST_MAN_SECTION_CAP) {
+        if (reason)
+          *reason = "invalid_section";
+        return 0;
+      }
+      memcpy(secbuf, s, n);
+      secbuf[n] = '\0';
+      while (*q == ' ' || *q == '\t')
+        q++;
+      if (*q) {
+        if (reason)
+          *reason = "invalid_section";
+        return 0;
+      }
+    }
+    if (!host_man_valid_page(pagebuf)) {
+      if (reason)
+        *reason = *pagebuf ? "invalid_page" : "empty_page";
+      return 0;
+    }
+    if (secbuf[0] && !host_man_valid_section(secbuf)) {
+      if (reason)
+        *reason = "invalid_section";
+      return 0;
+    }
+    if (page && pagecap)
+      snprintf(page, pagecap, "%s", pagebuf);
+    if (section && seccap)
+      snprintf(section, seccap, "%s", secbuf);
+  }
+  return 1;
+}
+
+
+static void host_man_log_result(Host *h, const ServiceManResult *r,
+                                const char *source) {
+  const char *status;
+  char statusbuf[32];
+
+  if (!r || !h)
+    return;
+  status = r->status;
+  if (!status || !status[0]) {
+    if (!r->ok)
+      status = "error";
+    else if (r->timed_out)
+      status = "timed_out";
+    else if (r->cancelled)
+      status = "cancelled";
+    else
+      status = "ok";
+  }
+  snprintf(statusbuf, sizeof(statusbuf), "%s", status);
+  printf("info man_result id=%s ok=%d status=%s lines=%d line_count=%d "
+         "output_bytes=%d sections=%d links=%d ambiguous_sections=%d "
+         "truncated=%d truncated_bytes=%d truncated_lines=%d "
+         "truncated_width=%d links_truncated=%d sections_truncated=%d "
+         "timed_out=%d cancelled=%d timeout_ms=%d code=%s line_index=%d "
+         "section_index=%d link_index=%d source=%s\n",
+         r->request_id ? r->request_id : "", r->ok, statusbuf, r->n_lines,
+         r->line_count, r->output_bytes, r->n_sections, r->n_links,
+         r->n_ambiguous_sections, r->truncated, r->truncated_bytes,
+         r->truncated_lines, r->truncated_width, r->links_truncated,
+         r->sections_truncated, r->timed_out, r->cancelled, r->timeout_ms,
+         r->code, h->man.scroll_top, h->man.section_index, h->man.link_index,
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+int host_man_active(const Host *h) {
+  return h && h->man.active && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_MAN;
+}
+
+
+static const ServicePane *host_man_target_pane(Host *h) {
+  if (!host_man_active(h))
+    return NULL;
+  return host_special_target_pane(h);
+}
+
+
+static void host_man_attach_active_pane(Host *h) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+
+  if (!h)
+    return;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v)
+    p = service_active_pane(v);
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MAN) {
+    if (p && p->id && p->id[0]) {
+      host_special_add_pane(h, p->id);
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    }
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_MAN,
+                       p && p->id && p->id[0] ? p->id : NULL);
+  h->man.active = 1;
+}
+
+
+static void host_man_close_other_specials(Host *h, const char *source) {
+  if (!h)
+    return;
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "man", "close");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "man", "close");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "man", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "man", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "man", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "man", "close");
+}
+
+
+static void host_man_reset_view(Host *h) {
+  if (!h)
+    return;
+  h->man.active = 0;
+  h->man.have_view = 0;
+  h->man.suppress_close = 0;
+  h->man.have_result = 0;
+  h->man.scroll_top = 0;
+  h->man.section_index = -1;
+  h->man.link_index = -1;
+  h->man.page[0] = '\0';
+  h->man.section[0] = '\0';
+  service_man_result_free(&h->man.result);
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MAN) {
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    host_special_clear_panes(h);
+  }
+}
+
+
+static void host_man_apply_result(Host *h, ServiceManResult *res,
+                                  const char *source) {
+  if (!h || !res)
+    return;
+  if (!h->man.in_flight || !res->request_id ||
+      strcmp(res->request_id, h->man.request_id_str) != 0) {
+    printf("info man_stale id=%s pending=%d source=%s\n",
+           res->request_id ? res->request_id : "", h->man.in_flight,
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  h->man.in_flight = 0;
+  h->man.request_id = 0;
+  h->man.request_id_str[0] = '\0';
+  service_man_result_free(&h->man.result);
+  h->man.result = *res;
+  memset(res, 0, sizeof(*res));
+  h->man.have_result = 1;
+  h->man.have_view = 1;
+  if (h->man.active) {
+    const ServiceView *v = h->svc ? service_client_view(h->svc) : NULL;
+    const ServicePane *p = v ? service_active_pane(v) : NULL;
+
+    if (!(h->special.active &&
+          h->special.kind == HOST_SPECIAL_VIEW_MAN))
+      host_special_begin(h, HOST_SPECIAL_VIEW_MAN, NULL);
+    if (h->special.n_panes == 0 && p && p->id && p->id[0])
+      host_special_add_pane(h, p->id);
+  }
+  if (h->man.result.ok) {
+    if (h->man.result.page && h->man.result.page[0])
+      snprintf(h->man.page, sizeof(h->man.page), "%s",
+               h->man.result.page);
+    if (h->man.result.section)
+      snprintf(h->man.section, sizeof(h->man.section), "%s",
+               h->man.result.section);
+  }
+  h->man.scroll_top = 0;
+  h->man.section_index = h->man.result.n_sections > 0 ? 0 : -1;
+  h->man.link_index = h->man.result.n_links > 0 ? 0 : -1;
+  host_man_log_result(h, &h->man.result, source);
+  h->redraw_needed = 1;
+}
+
+
+void host_man_poll(Host *h) {
+  ServiceManResult res;
+
+  if (!h || !h->svc)
+    return;
+  while (service_client_take_man(h->svc, &res)) {
+    host_man_apply_result(h, &res, "poll");
+    service_man_result_free(&res);
+  }
+}
+
+
+static int host_man_cancel_inflight(Host *h, const char *source) {
+  char rid[64];
+  char esc[128];
+  char fields[256];
+  int ok;
+  int response_ok;
+  const char *code;
+
+  if (!h || !h->svc || !h->man.in_flight || !h->man.request_id_str[0])
+    return 0;
+  snprintf(rid, sizeof(rid), "%s", h->man.request_id_str);
+  h->man.in_flight = 0;
+  h->man.request_id = 0;
+  h->man.request_id_str[0] = '\0';
+  if (json_escape_string(rid, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"request_id\":\"%s\"", esc);
+  {
+    int prev_suppress = h->man.suppress_close;
+
+    h->man.suppress_close = 1;
+    ok = host_send_window_request(h, "man-cancel", fields);
+    h->man.suppress_close = prev_suppress;
+  }
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info man_cancel_request id=%s ok=%d response_ok=%d code=%s "
+         "source=%s\n",
+         rid, ok, response_ok, code ? code : "", source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return response_ok;
+}
+
+
+int host_man_start(Host *h, const char *page, const char *section,
+                          const char *source) {
+  char err[256];
+  char rid[32];
+  char keep_panes[HOST_SPECIAL_MAX_PANES][HOST_SPECIAL_PANE_CAP];
+  int keep_n = 0;
+  int id = 0;
+  int i;
+
+  if (!h || !h->svc || !page || !page[0])
+    return 0;
+  if (host_man_active(h)) {
+    keep_n = h->special.n_panes;
+    if (keep_n > HOST_SPECIAL_MAX_PANES)
+      keep_n = HOST_SPECIAL_MAX_PANES;
+    for (i = 0; i < keep_n; i++)
+      snprintf(keep_panes[i], sizeof(keep_panes[i]), "%s",
+               h->special.panes[i]);
+  }
+  if (h->man.in_flight)
+    (void)host_man_cancel_inflight(h, source ? source : "new-man");
+  host_man_close_other_specials(h, source ? source : "man");
+  host_man_reset_view(h);
+  if (keep_n > 0) {
+    host_special_begin(h, HOST_SPECIAL_VIEW_MAN, NULL);
+    for (i = 0; i < keep_n; i++)
+      host_special_add_pane(h, keep_panes[i]);
+    h->man.active = 1;
+  }
+  else
+    host_man_attach_active_pane(h);
+  h->man.have_view = 1;
+  snprintf(h->man.page, sizeof(h->man.page), "%s", page);
+  snprintf(h->man.section, sizeof(h->man.section), "%s",
+           section ? section : "");
+  if (h->man.timeout_ms < 1)
+    h->man.timeout_ms = HOST_MAN_DEFAULT_TIMEOUT_MS;
+  if (h->man.timeout_ms > HOST_MAN_MAX_TIMEOUT_MS)
+    h->man.timeout_ms = HOST_MAN_MAX_TIMEOUT_MS;
+  err[0] = '\0';
+  if (service_client_man(h->svc, &id, page,
+                         section ? section : "", h->man.timeout_ms, err,
+                         sizeof(err)) != 0) {
+    snprintf(rid, sizeof(rid), "m%d", id);
+    printf("info man_request id=%s op=man ok=0 reason=send_failed "
+           "source=%s\n", rid, source ? source : "");
+    fflush(stdout);
+    h->man.result.valid = 1;
+    h->man.result.ok = 0;
+    h->man.result.request_id = strdup(rid);
+    snprintf(h->man.result.status, sizeof(h->man.result.status), "%s",
+             "error");
+    snprintf(h->man.result.code, sizeof(h->man.result.code), "%s",
+             "send_failed");
+    h->man.have_result = 1;
+    h->man.in_flight = 0;
+    h->man.request_id_str[0] = '\0';
+    host_man_log_result(h, &h->man.result, source ? source : "");
+    h->redraw_needed = 1;
+    return 0;
+  }
+  snprintf(rid, sizeof(rid), "m%d", id);
+  h->man.in_flight = 1;
+  h->man.request_id = id;
+  snprintf(h->man.request_id_str, sizeof(h->man.request_id_str), "%s", rid);
+  printf("info man_request id=%s op=man ok=1 has_section=%d timeout_ms=%d "
+         "source=%s\n",
+         rid, section && section[0] ? 1 : 0, h->man.timeout_ms,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_man_open_prompt(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  if (h->man.in_flight)
+    (void)host_man_cancel_inflight(h, source ? source : "open");
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_man_close_other_specials(h, source ? source : "man");
+  host_man_reset_view(h);
+  host_prompt_open(h, "man-query", "", "", "", "");
+  printf("info man_open action=prompt timeout_ms=%d source=%s\n",
+         h->man.timeout_ms, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static int host_man_restore(Host *h, const char *source) {
+  if (!h || !h->svc || !h->man.have_view)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_man_close_other_specials(h, source ? source : "man");
+  host_man_attach_active_pane(h);
+  h->man.have_view = 1;
+  h->pending_prefix[0] = '\0';
+  printf("info man_open action=restore timeout_ms=%d source=%s\n",
+         h->man.timeout_ms, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_man_show_or_prompt(Host *h, const char *source) {
+  if (!h || !h->svc)
+    return 0;
+  if (host_man_active(h))
+    return host_man_open_prompt(h, source);
+  if (h->man.have_view)
+    return host_man_restore(h, source);
+  return host_man_open_prompt(h, source);
+}
+
+
+void host_man_prompt_set_text(Host *h, const char *text,
+                                     const char *event) {
+  host_prompt_set_text(h, text ? text : "", strlen(text ? text : ""));
+  h->host_prompt_history_index = -1;
+  h->host_prompt_draft[0] = '\0';
+  host_execute_selection_reset(h);
+  host_prompt_log(h, event ? event : "edit");
+  h->redraw_needed = 1;
+}
+
+
+void host_man_submit_prompt(Host *h, const char *source) {
+  char page[HOST_MAN_PAGE_CAP + 1];
+  char section[HOST_MAN_SECTION_CAP + 1];
+  const char *reason = NULL;
+
+  if (!h || !h->svc)
+    return;
+  if (!h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "man-query") != 0)
+    return;
+  if (!host_man_parse_query(h->host_prompt_text, page, sizeof(page),
+                            section, sizeof(section), &reason)) {
+    host_prompt_error_log(h, reason ? reason : "invalid_page");
+    return;
+  }
+  host_prompt_clear(h, "submit");
+  (void)host_man_start(h, page, section, source ? source : "prompt");
+}
+
+
+int host_man_page_rows(const Host *h) {
+  const ServicePane *p = host_man_target_pane((Host *)h);
+  int total = 0;
+
+  if (p) {
+    int has_tabs = 0;
+
+    total = p->viewport_rows > 0 ? p->viewport_rows
+                                 : p->rows - (has_tabs ? 1 : 0);
+  }
+  else if (h && h->line_h > 0)
+    total = (h->status_top - h->content_top) / h->line_h;
+  if (total < 1)
+    total = 1;
+  if (total >= 4)
+    return total - 3;
+  if (total > 1)
+    return total - 1;
+  return 1;
+}
+
+
+void host_man_scroll_to(Host *h, int top, const char *action,
+                               int delta, const char *source) {
+  int lines = h->man.have_result && h->man.result.ok
+                  ? h->man.result.n_lines : 0;
+  int rows = host_man_page_rows(h);
+  int max_top = lines > rows ? lines - rows : 0;
+
+  if (top < 0)
+    top = 0;
+  if (top > max_top)
+    top = max_top;
+  h->man.scroll_top = top;
+  printf("info man_scroll action=%s delta=%d line_index=%d max_line=%d "
+         "line_count=%d rows=%d source=%s\n",
+         action ? action : "move", delta, h->man.scroll_top, max_top, lines,
+         rows, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+void host_man_section_move(Host *h, int delta, const char *source) {
+  int count = h->man.have_result && h->man.result.ok
+                  ? h->man.result.n_sections : 0;
+  int sel;
+  int line = -1;
+
+  if (!h || !host_man_active(h))
+    return;
+  if (count <= 0) {
+    h->man.section_index = -1;
+    printf("info man_section action=%s index=-1 count=0 line=-1 source=%s\n",
+           delta >= 0 ? "next" : "prev", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  sel = h->man.section_index;
+  if (sel < 0)
+    sel = 0;
+  else if (delta > 0)
+    sel++;
+  else if (delta < 0)
+    sel--;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->man.section_index = sel;
+  if (h->man.result.sections[sel].line >= 0)
+    line = h->man.result.sections[sel].line;
+  host_man_scroll_to(h, line, delta >= 0 ? "section-next" : "section-prev",
+                     0, source);
+  printf("info man_section action=%s index=%d count=%d line=%d source=%s\n",
+         delta >= 0 ? "next" : "prev", sel, count, h->man.scroll_top,
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+void host_man_section_select(Host *h, int index, const char *source) {
+  int count = h->man.have_result && h->man.result.ok
+                  ? h->man.result.n_sections : 0;
+  int sel;
+  int line = -1;
+
+  if (!h || !host_man_active(h))
+    return;
+  if (count <= 0) {
+    h->man.section_index = -1;
+    printf("info man_section action=select index=-1 count=0 line=-1 "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  sel = index;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->man.section_index = sel;
+  if (h->man.result.sections[sel].line >= 0)
+    line = h->man.result.sections[sel].line;
+  host_man_scroll_to(h, line, "section-select", 0, source);
+  printf("info man_section action=select index=%d count=%d line=%d "
+         "source=%s\n", sel, count, h->man.scroll_top, source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_man_ensure_line_visible(Host *h, int line) {
+  int rows = host_man_page_rows(h);
+  int lines = h->man.have_result && h->man.result.ok
+                  ? h->man.result.n_lines : 0;
+  int max_top = lines > rows ? lines - rows : 0;
+
+  if (line < 0)
+    return;
+  if (line < h->man.scroll_top)
+    h->man.scroll_top = line;
+  else if (line >= h->man.scroll_top + rows)
+    h->man.scroll_top = line - rows + 1;
+  if (h->man.scroll_top < 0)
+    h->man.scroll_top = 0;
+  if (h->man.scroll_top > max_top)
+    h->man.scroll_top = max_top;
+}
+
+
+void host_man_link_move(Host *h, int delta, const char *source) {
+  int count = h->man.have_result && h->man.result.ok
+                  ? h->man.result.n_links : 0;
+  int sel;
+  int line = -1;
+
+  if (!h || !host_man_active(h))
+    return;
+  if (count <= 0) {
+    h->man.link_index = -1;
+    printf("info man_link action=%s index=-1 count=0 line=-1 source=%s\n",
+           delta >= 0 ? "next" : "prev", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  sel = h->man.link_index;
+  if (sel < 0)
+    sel = delta >= 0 ? 0 : count - 1;
+  else if (delta > 0)
+    sel = (sel + 1) % count;
+  else if (delta < 0)
+    sel = (sel - 1 + count) % count;
+  if (sel < 0)
+    sel = 0;
+  h->man.link_index = sel;
+  line = h->man.result.links[sel].line;
+  host_man_ensure_line_visible(h, line);
+  printf("info man_link action=%s index=%d count=%d line=%d source=%s\n",
+         delta >= 0 ? "next" : "prev", sel, count, h->man.scroll_top,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+int host_man_open_link(Host *h, int index, int has_index,
+                              const char *source) {
+  const ServiceManLink *l;
+  char page[HOST_MAN_PAGE_CAP + 1];
+  char section[HOST_MAN_SECTION_CAP + 1];
+  int count;
+  int sel;
+
+  if (!h || !h->svc || !host_man_active(h))
+    return 0;
+  count = h->man.have_result && h->man.result.ok
+              ? h->man.result.n_links : 0;
+  if (count <= 0) {
+    printf("info man_open_link ok=0 reason=no_link link_index=-1 "
+           "link_count=0 source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  sel = has_index ? index : h->man.link_index;
+  if (sel < 0)
+    sel = 0;
+  if (sel >= count)
+    sel = count - 1;
+  h->man.link_index = sel;
+  l = &h->man.result.links[sel];
+  page[0] = '\0';
+  section[0] = '\0';
+  if (!l->href || strncmp(l->href, "man:", 4) != 0) {
+    printf("info man_open_link ok=0 reason=unsupported_link link_index=%d "
+           "link_count=%d source=%s\n",
+           sel, count, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (l->page && l->page[0]) {
+    snprintf(page, sizeof(page), "%s", l->page);
+    if (l->section)
+      snprintf(section, sizeof(section), "%s", l->section);
+  }
+  else {
+    const char *p = l->href + 4;
+    const char *lp = strchr(p, '(');
+    const char *rp = lp ? strchr(lp + 1, ')') : NULL;
+    size_t pn;
+    size_t sn;
+
+    if (!lp || !rp) {
+      printf("info man_open_link ok=0 reason=unsafe_link link_index=%d "
+             "link_count=%d source=%s\n",
+             sel, count, source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+    pn = (size_t)(lp - p);
+    sn = (size_t)(rp - (lp + 1));
+    if (pn > HOST_MAN_PAGE_CAP)
+      pn = HOST_MAN_PAGE_CAP;
+    if (sn > HOST_MAN_SECTION_CAP)
+      sn = HOST_MAN_SECTION_CAP;
+    memcpy(page, p, pn);
+    page[pn] = '\0';
+    memcpy(section, lp + 1, sn);
+    section[sn] = '\0';
+  }
+  if (!host_man_valid_page(page) ||
+      (section[0] && !host_man_valid_section(section))) {
+    printf("info man_open_link ok=0 reason=unsafe_link link_index=%d "
+           "link_count=%d source=%s\n",
+           sel, count, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  printf("info man_open_link ok=1 link_index=%d link_count=%d has_section=%d "
+         "line=%d source=%s\n",
+         sel, count, section[0] ? 1 : 0, l->line, source ? source : "");
+  fflush(stdout);
+  return host_man_start(h, page, section, source ? source : "link");
+}
+
+
+int host_man_refresh(Host *h, const char *source) {
+  char page[HOST_MAN_PAGE_CAP + 1];
+  char section[HOST_MAN_SECTION_CAP + 1];
+
+  if (!h || !h->svc || !host_man_active(h) || !h->man.have_result ||
+      !h->man.result.ok)
+    return 0;
+  page[0] = '\0';
+  section[0] = '\0';
+  if (h->man.result.page && h->man.result.page[0])
+    snprintf(page, sizeof(page), "%s", h->man.result.page);
+  else
+    snprintf(page, sizeof(page), "%s", h->man.page);
+  if (h->man.result.section)
+    snprintf(section, sizeof(section), "%s", h->man.result.section);
+  else
+    snprintf(section, sizeof(section), "%s", h->man.section);
+  if (!host_man_valid_page(page))
+    return 0;
+  printf("info man_refresh action=refresh page_len=%zu has_section=%d "
+         "source=%s\n", strlen(page), section[0] ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  return host_man_start(h, page, section, "refresh");
+}
+
+
+void host_man_log_status(Host *h, const char *source) {
+  const ServiceManResult *r = &h->man.result;
+  const char *status = "idle";
+  char statusbuf[32];
+
+  if (h->man.in_flight && !h->man.have_result)
+    status = "searching";
+  else if (h->man.have_result) {
+    if (!r->ok)
+      status = "error";
+    else if (r->status[0])
+      status = r->status;
+    else
+      status = r->timed_out ? "timed_out"
+                            : (r->cancelled ? "cancelled" : "ok");
+  }
+  snprintf(statusbuf, sizeof(statusbuf), "%s", status);
+  printf("info man_status active=%d kind=%s in_flight=%d pending=%d "
+         "have_result=%d ok=%d status=%s lines=%d line_count=%d "
+         "line_index=%d sections=%d section_index=%d links=%d link_index=%d "
+         "truncated=%d timed_out=%d cancelled=%d timeout_ms=%d code=%s "
+         "source=%s\n",
+         h->man.active,
+         h->host_prompt_active ? h->host_prompt_kind : "",
+         h->man.in_flight,
+         h->svc ? service_client_man_pending(h->svc) : 0,
+         h->man.have_result, h->man.have_result ? r->ok : 0, statusbuf,
+         h->man.have_result && r->ok ? r->n_lines : 0,
+         h->man.have_result ? r->line_count : 0, h->man.scroll_top,
+         h->man.have_result && r->ok ? r->n_sections : 0,
+         h->man.section_index,
+         h->man.have_result && r->ok ? r->n_links : 0, h->man.link_index,
+         h->man.have_result ? r->truncated : 0,
+         h->man.have_result ? r->timed_out : 0,
+         h->man.have_result ? r->cancelled : 0,
+         r->timeout_ms > 0 ? r->timeout_ms : h->man.timeout_ms, r->code,
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+void host_man_cancel_ui(Host *h, const char *source) {
+  int was_in_flight = h && h->man.in_flight ? 1 : 0;
+  char kind[32];
+  int ok = 1;
+
+  if (!h)
+    return;
+  snprintf(kind, sizeof(kind), "%s",
+           h->host_prompt_active ? h->host_prompt_kind
+                                 : (h->man.active ? "man-view" : ""));
+  if (was_in_flight)
+    ok = host_man_cancel_inflight(h, source);
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_man_reset_view(h);
+  printf("info man_cancel kind=%s in_flight=%d ok=%d source=%s\n",
+         kind, was_in_flight, ok, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+static void host_man_bury_ui(Host *h, const char *source) {
+  if (!host_man_active(h))
+    return;
+  printf("info man_cancel kind=man-view in_flight=%d ok=1 source=%s\n",
+         h->man.in_flight, source ? source : "");
+  fflush(stdout);
+  h->man.active = 0;
+  h->man.suppress_close = 0;
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+int host_man_page_key(Host *h, const char *seq, const char *source) {
+  if (!host_man_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top + host_man_page_rows(h),
+                       "page-down", host_man_page_rows(h),
+                       source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top - host_man_page_rows(h),
+                       "page-up", -host_man_page_rows(h),
+                       source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_man_key(Host *h, const char *seq) {
+  if (!h || !host_man_active(h) || h->host_prompt_active)
+    return 0;
+  if (!seq)
+    return 1;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "n") == 0) {
+    host_man_section_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "p") == 0) {
+    host_man_section_move(h, -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Tab") == 0 || strcmp(seq, "C-i") == 0) {
+    host_man_link_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Shift-Tab") == 0 || strcmp(seq, "Backtab") == 0 ||
+      strcmp(seq, "ISO_Left_Tab") == 0) {
+    host_man_link_move(h, -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0 ||
+      strcmp(seq, "o") == 0) {
+    (void)host_man_open_link(h, 0, 0, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0 ||
+      strcmp(seq, "Page_Down") == 0 || strcmp(seq, "PageDown") == 0 ||
+      strcmp(seq, "C-v") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top + host_man_page_rows(h),
+                       "page-down", host_man_page_rows(h), "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0 || strcmp(seq, "A-v") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top - host_man_page_rows(h),
+                       "page-up", -host_man_page_rows(h), "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top + 1, "line-down", 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0) {
+    host_man_scroll_to(h, h->man.scroll_top - 1, "line-up", -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_man_scroll_to(h, 0, "top", 0, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_man_scroll_to(h, 0x7fffffff, "bottom", 0, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_man_refresh(h, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+/* ---------- native bundled samples (Trich-compatible Dir open) ---------- */
+
+static int host_samples_dir_check(const char *raw, char *resolved, size_t cap,
+                                  const char **reason) {
+  struct stat lst;
+  struct stat st;
+  char rp[HOST_SAMPLES_DIR_CAP];
+
+  if (reason)
+    *reason = "dir_missing";
+  if (!raw || !raw[0] || strlen(raw) >= HOST_SAMPLES_DIR_CAP ||
+      host_file_path_has_control(raw)) {
+    if (reason)
+      *reason = "invalid_path";
+    return 0;
+  }
+  if (lstat(raw, &lst) != 0) {
+    if (reason)
+      *reason = (errno == ENOENT || errno == ENOTDIR) ? "dir_missing"
+                                                      : "dir_unreadable";
+    return 0;
+  }
+  if (S_ISLNK(lst.st_mode)) {
+    if (reason)
+      *reason = "dir_symlink";
+    return 0;
+  }
+  if (!S_ISDIR(lst.st_mode)) {
+    if (reason)
+      *reason = "dir_not_dir";
+    return 0;
+  }
+  if (!realpath(raw, rp)) {
+    if (reason)
+      *reason = "dir_unreadable";
+    return 0;
+  }
+  if (stat(rp, &st) != 0 || !S_ISDIR(st.st_mode)) {
+    if (reason)
+      *reason = "dir_not_dir";
+    return 0;
+  }
+  if (access(rp, R_OK | X_OK) != 0) {
+    if (reason)
+      *reason = "dir_unreadable";
+    return 0;
+  }
+  if (strlen(rp) >= cap) {
+    if (reason)
+      *reason = "invalid_path";
+    return 0;
+  }
+  snprintf(resolved, cap, "%s", rp);
+  return 1;
+}
+
+
+static int host_samples_default_dir(char *resolved, size_t cap,
+                                    const char **reason) {
+  char exe[HOST_SAMPLES_DIR_CAP];
+  char cur[HOST_SAMPLES_DIR_CAP];
+  ssize_t n;
+  char *slash;
+  int depth;
+
+  if (reason)
+    *reason = "default_unavailable";
+  n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n <= 0 || (size_t)n >= sizeof(exe)) {
+    if (reason)
+      *reason = "default_unavailable";
+    return 0;
+  }
+  exe[n] = '\0';
+  slash = strrchr(exe, '/');
+  if (slash)
+    *slash = '\0';
+  else
+    snprintf(exe, sizeof(exe), "%s", ".");
+  if (!exe[0])
+    snprintf(exe, sizeof(exe), "%s", "/");
+  snprintf(cur, sizeof(cur), "%s", exe);
+  for (depth = 0; depth < 16; depth++) {
+    char cand[HOST_SAMPLES_DIR_CAP];
+    struct stat st;
+    int k;
+
+    {
+      char parent[4096];
+      struct stat pst;
+      const char *base = strrchr(cur, '/');
+      int kp;
+
+      base = base ? base + 1 : cur;
+      if (strcmp(base, "host-wayland") == 0) {
+        snprintf(parent, sizeof(parent), "%s", cur);
+        k = (int)strlen(parent);
+        while (k > 1 && parent[k - 1] != '/')
+          k--;
+        if (k > 1)
+          parent[k - 1] = '\0';
+        else
+          snprintf(parent, sizeof(parent), "%s", "/");
+        kp = snprintf(cand, sizeof(cand), "%s/samples", parent);
+      } else {
+        kp = snprintf(cand, sizeof(cand), "%s/package.json", cur);
+        if (kp <= 0 || (size_t)kp >= sizeof(cand) ||
+            stat(cand, &pst) != 0 || !S_ISREG(pst.st_mode))
+          kp = 0;
+        if (kp)
+          k = snprintf(cand, sizeof(cand), "%s/samples", cur);
+      }
+      if (kp > 0 && (k > 0) && (size_t)k < sizeof(cand) &&
+          lstat(cand, &st) == 0 && S_ISDIR(st.st_mode))
+        return host_samples_dir_check(cand, resolved, cap, reason);
+    }
+    if (strcmp(cur, "/") == 0 || !cur[0])
+      break;
+    slash = strrchr(cur, '/');
+    if (!slash)
+      break;
+    if (slash == cur)
+      snprintf(cur, sizeof(cur), "%s", "/");
+    else
+      *slash = '\0';
+  }
+  if (reason)
+    *reason = "default_missing";
+  return 0;
+}
+
+
+static int host_samples_resolve_dir(Host *h, char *resolved, size_t cap,
+                                    const char **reason) {
+  const char *raw = NULL;
+
+  if (h->opt.samples_dir && h->opt.samples_dir[0])
+    raw = h->opt.samples_dir;
+  else {
+    const char *env = getenv("TRICH_SAMPLES_DIR");
+
+    if (env && env[0])
+      raw = env;
+  }
+  if (raw)
+    return host_samples_dir_check(raw, resolved, cap, reason);
+  return host_samples_default_dir(resolved, cap, reason);
+}
+
+
+int host_samples_command(Host *h, const char *source) {
+  char resolved[HOST_SAMPLES_DIR_CAP];
+  char esc[8192];
+  char fields[12000];
+  const char *reason = NULL;
+  const char *src = source ? source : "";
+  const char *code = NULL;
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  int ok;
+  int response_ok;
+  int files = 0;
+  int selection = -1;
+
+  if (!h || !h->svc) {
+    printf("info samples_open ok=0 active=0 mode=none files=0 selection=-1 "
+           "reason=no_service source=%s\n", src);
+    printf("info samples_error action=open reason=no_service source=%s\n",
+           src);
+    fflush(stdout);
+    return 0;
+  }
+  if (!host_samples_resolve_dir(h, resolved, sizeof(resolved), &reason)) {
+    printf("info samples_open ok=0 active=0 mode=none files=0 selection=-1 "
+           "reason=%s source=%s\n", reason ? reason : "dir_unavailable", src);
+    printf("info samples_error action=open reason=%s source=%s\n",
+           reason ? reason : "dir_unavailable", src);
+    fflush(stdout);
+    return 0;
+  }
+  if (json_escape_string(resolved, esc, sizeof(esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"dir\":\"%s\",\"replace\":true",
+           esc);
+  /* host_send_window_request redacts samples-open fields from window_request
+   * logs; keys are also dropped explicitly below if the request fails early. */
+  ok = host_send_window_request(h, "samples-open", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  if (!ok || !response_ok) {
+    const char *why = code && code[0] ? code : "event_failed";
+
+    if (strcmp(why, "invalid_request") == 0 || strcmp(why, "send_failed") == 0)
+      why = "dir_unreadable";
+    printf("info samples_open ok=0 active=0 mode=none files=0 selection=-1 "
+           "reason=%s source=%s\n", why, src);
+    printf("info samples_error action=open reason=%s source=%s\n", why, src);
+    fflush(stdout);
+    return 0;
+  }
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (host_entry_is_dir(ae)) {
+    files = ae->listing_entries;
+    selection = ae->listing_cursor;
+  }
+  printf("info samples_open ok=1 active=1 mode=dir files=%d selection=%d "
+         "source=%s\n", files, selection, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_samples_log_status(Host *h, const char *source) {
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServiceViewEntry *e = h && h->svc ? service_active_entry(v) : NULL;
+  int active = host_entry_is_dir(e) ? 1 : 0;
+
+  if (!active) {
+    printf("info samples_status active=0 mode=none files=0 selection=-1 "
+           "source=%s\n", source ? source : "");
+  }
+  else {
+    printf("info samples_status active=1 mode=dir files=%d selection=%d "
+           "path=%s source=%s\n",
+           e->listing_entries, e->listing_cursor,
+           e->listing_path ? e->listing_path : ".", source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+int host_samples_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    (void)host_samples_command(h, "script");
+    return 0;
+  }
+  if (strcmp(action, "status") == 0) {
+    host_samples_log_status(h, "script");
+    return 0;
+  }
+  return -1;
+}
+
+
+int host_open_recent_prompt(Host *h) {
+  char paths[2048];
+  size_t used = 0;
+  int i;
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_prompt_open(h, "open-recent", "", "", "", "");
+  paths[0] = '\0';
+  for (i = 0; i < h->host_recent_file_count && i < HOST_RECENT_CAP; i++) {
+    char esc[256];
+    int k;
+
+    log_escape_text_limit(h->host_recent_files[i], esc, sizeof(esc), 180);
+    k = snprintf(paths + used, sizeof(paths) - used, "%s%s", i ? "|" : "",
+                 esc);
+    if (k < 0 || (size_t)k >= sizeof(paths) - used)
+      break;
+    used += (size_t)k;
+  }
+  printf("info host_prompt_recent kind=open-recent action=list count=%d "
+         "paths=\"%s\" event=open\n", h->host_recent_file_count, paths);
+  fflush(stdout);
+  return 1;
+}
+
+
+/* ---------- host-owned Options overlay + bounded option state ---------- */
+
+static PJson *pj_clone(const PJson *src) {
+  PJson *v;
+  int i;
+
+  if (!src)
+    return NULL;
+  v = calloc(1, sizeof(*v));
+  if (!v)
+    return NULL;
+  v->kind = src->kind;
+  v->boolean = src->boolean;
+  v->num = src->num;
+  if (src->kind == PJ_STR) {
+    v->str = strdup(src->str ? src->str : "");
+    if (!v->str) {
+      free(v);
+      return NULL;
+    }
+  }
+  else if (src->kind == PJ_ARR || src->kind == PJ_OBJ) {
+    if (src->n > 0) {
+      v->items = calloc((size_t)src->n, sizeof(*v->items));
+      if (!v->items) {
+        pj_free(v);
+        return NULL;
+      }
+      if (src->kind == PJ_OBJ) {
+        v->keys = calloc((size_t)src->n, sizeof(*v->keys));
+        if (!v->keys) {
+          pj_free(v);
+          return NULL;
+        }
+      }
+      for (i = 0; i < src->n; i++) {
+        if (src->kind == PJ_OBJ) {
+          v->keys[i] = strdup(src->keys[i] ? src->keys[i] : "");
+          if (!v->keys[i]) {
+            v->n = i;
+            pj_free(v);
+            return NULL;
+          }
+        }
+        v->items[i] = pj_clone(src->items[i]);
+        if (!v->items[i]) {
+          if (v->keys)
+            free(v->keys[i]);
+          v->n = i;
+          pj_free(v);
+          return NULL;
+        }
+        v->n = i + 1;
+      }
+    }
+  }
+  return v;
+}
+
+
+static int pj_equal(const PJson *a, const PJson *b) {
+  int i;
+
+  if (!a || !b)
+    return a == b;
+  if (a->kind != b->kind)
+    return 0;
+  switch (a->kind) {
+  case PJ_NULL:
+    return 1;
+  case PJ_BOOL:
+    return a->boolean == b->boolean;
+  case PJ_NUM:
+    return a->num == b->num;
+  case PJ_STR:
+    return strcmp(a->str ? a->str : "", b->str ? b->str : "") == 0;
+  case PJ_ARR:
+  case PJ_OBJ:
+    if (a->n != b->n)
+      return 0;
+    for (i = 0; i < a->n; i++) {
+      if (a->kind == PJ_OBJ &&
+          strcmp(a->keys[i] ? a->keys[i] : "", b->keys[i] ? b->keys[i] : "") != 0)
+        return 0;
+      if (!pj_equal(a->items[i], b->items[i]))
+        return 0;
+    }
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+
+static PJson *pj_make_bool(int b) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (v) {
+    v->kind = PJ_BOOL;
+    v->boolean = b ? 1 : 0;
+  }
+  return v;
+}
+
+
+static PJson *pj_make_num(double d) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (v) {
+    v->kind = PJ_NUM;
+    v->num = d;
+  }
+  return v;
+}
+
+
+static PJson *pj_make_str(const char *s) {
+  PJson *v = calloc(1, sizeof(*v));
+
+  if (!v)
+    return NULL;
+  v->kind = PJ_STR;
+  v->str = strdup(s ? s : "");
+  if (!v->str) {
+    free(v);
+    return NULL;
+  }
+  return v;
+}
+
+
+static void pj_out_putn(PjOut *o, const char *s, size_t n) {
+  size_t avail;
+
+  if (!o || o->truncated || o->cap == 0)
+    return;
+  if (o->len + n + 1 > o->cap) {
+    avail = o->cap > o->len + 1 ? o->cap - o->len - 1 : 0;
+    if (avail > n)
+      avail = n;
+    if (avail > 0) {
+      memcpy(o->buf + o->len, s, avail);
+      o->len += avail;
+    }
+    o->truncated = 1;
+    o->buf[o->len] = '\0';
+    return;
+  }
+  memcpy(o->buf + o->len, s, n);
+  o->len += n;
+  o->buf[o->len] = '\0';
+}
+
+
+static void pj_out_puts(PjOut *o, const char *s) {
+  if (s)
+    pj_out_putn(o, s, strlen(s));
+}
+
+
+static void pj_out_indent(PjOut *o, int n) {
+  int i;
+
+  for (i = 0; i < n; i++)
+    pj_out_puts(o, " ");
+}
+
+
+static void pj_out_string(PjOut *o, const char *s) {
+  char tmp[8];
+
+  pj_out_puts(o, "\"");
+  for (; s && *s; s++) {
+    unsigned char c = (unsigned char)*s;
+
+    if (c == '"' || c == '\\') {
+      char ec[2];
+
+      ec[0] = '\\';
+      ec[1] = (char)c;
+      pj_out_putn(o, ec, 2);
+    }
+    else if (c == '\b') {
+      pj_out_puts(o, "\\b");
+    }
+    else if (c == '\f') {
+      pj_out_puts(o, "\\f");
+    }
+    else if (c == '\n') {
+      pj_out_puts(o, "\\n");
+    }
+    else if (c == '\r') {
+      pj_out_puts(o, "\\r");
+    }
+    else if (c == '\t') {
+      pj_out_puts(o, "\\t");
+    }
+    else if (c < 0x20 || c == 0x7f) {
+      snprintf(tmp, sizeof(tmp), "\\u%04x", (unsigned int)c);
+      pj_out_puts(o, tmp);
+    }
+    else {
+      pj_out_putn(o, (const char *)s, 1);
+    }
+  }
+  pj_out_puts(o, "\"");
+}
+
+
+static void pj_out_num(PjOut *o, double d) {
+  char tmp[64];
+
+  if (d == 0.0)
+    d = 0.0;
+  if (isfinite(d) && floor(d) == d && fabs(d) <= 9007199254740992.0)
+    snprintf(tmp, sizeof(tmp), "%.0f", d);
+  else
+    snprintf(tmp, sizeof(tmp), "%.17g", d);
+  pj_out_puts(o, tmp);
+}
+
+
+static void pj_write_compact(PjOut *o, const PJson *v) {
+  int i;
+
+  if (!v || o->truncated) {
+    pj_out_puts(o, "null");
+    return;
+  }
+  switch (v->kind) {
+  case PJ_NULL:
+    pj_out_puts(o, "null");
+    break;
+  case PJ_BOOL:
+    pj_out_puts(o, v->boolean ? "true" : "false");
+    break;
+  case PJ_NUM:
+    pj_out_num(o, v->num);
+    break;
+  case PJ_STR:
+    pj_out_string(o, v->str ? v->str : "");
+    break;
+  case PJ_ARR:
+    pj_out_puts(o, "[");
+    for (i = 0; i < v->n; i++) {
+      if (i)
+        pj_out_puts(o, ",");
+      pj_write_compact(o, v->items[i]);
+    }
+    pj_out_puts(o, "]");
+    break;
+  case PJ_OBJ:
+    pj_out_puts(o, "{");
+    for (i = 0; i < v->n; i++) {
+      if (i)
+        pj_out_puts(o, ",");
+      pj_out_string(o, v->keys[i] ? v->keys[i] : "");
+      pj_out_puts(o, ":");
+      pj_write_compact(o, v->items[i]);
+    }
+    pj_out_puts(o, "}");
+    break;
+  default:
+    pj_out_puts(o, "null");
+    break;
+  }
+}
+
+
+static void pj_write_pretty(PjOut *o, const PJson *v, int indent) {
+  int i;
+
+  if (!v || o->truncated) {
+    pj_out_puts(o, "null");
+    return;
+  }
+  if (v->kind == PJ_ARR && v->n > 0) {
+    pj_out_puts(o, "[\n");
+    for (i = 0; i < v->n; i++) {
+      pj_out_indent(o, indent + 2);
+      pj_write_pretty(o, v->items[i], indent + 2);
+      pj_out_puts(o, i + 1 < v->n ? ",\n" : "\n");
+    }
+    pj_out_indent(o, indent);
+    pj_out_puts(o, "]");
+  }
+  else if (v->kind == PJ_OBJ && v->n > 0) {
+    pj_out_puts(o, "{\n");
+    for (i = 0; i < v->n; i++) {
+      pj_out_indent(o, indent + 2);
+      pj_out_string(o, v->keys[i] ? v->keys[i] : "");
+      pj_out_puts(o, ": ");
+      pj_write_pretty(o, v->items[i], indent + 2);
+      pj_out_puts(o, i + 1 < v->n ? ",\n" : "\n");
+    }
+    pj_out_indent(o, indent);
+    pj_out_puts(o, "}");
+  }
+  else {
+    pj_write_compact(o, v);
+  }
+}
+
+
+static int host_option_name_safe(const char *name) {
+  const unsigned char *p;
+  size_t n;
+
+  if (!name || !name[0])
+    return 0;
+  n = strlen(name);
+  if (n >= HOST_OPTION_NAME_CAP)
+    return 0;
+  for (p = (const unsigned char *)name; *p; p++)
+    if (*p < 0x20 || *p == 0x7f)
+      return 0;
+  return 1;
+}
+
+
+static int host_option_name_sensitive(const char *name) {
+  char lower[HOST_OPTION_NAME_CAP];
+  char *seg;
+  char *save = NULL;
+  char work[HOST_OPTION_NAME_CAP];
+  size_t i;
+
+  if (!name)
+    return 0;
+  for (i = 0; name[i] && i + 1 < sizeof(lower); i++)
+    lower[i] = (char)tolower((unsigned char)name[i]);
+  lower[i] = '\0';
+  snprintf(work, sizeof(work), "%s", lower);
+  for (seg = strtok_r(work, "._-/:", &save); seg;
+       seg = strtok_r(NULL, "._-/:", &save)) {
+    if (strcmp(seg, "key") == 0 || strcmp(seg, "keys") == 0 ||
+        strcmp(seg, "secret") == 0 || strcmp(seg, "token") == 0 ||
+        strcmp(seg, "password") == 0 || strcmp(seg, "passwd") == 0 ||
+        strcmp(seg, "auth") == 0 || strcmp(seg, "authorization") == 0 ||
+        strstr(seg, "secret") || strstr(seg, "token") ||
+        strstr(seg, "password") || strstr(seg, "passwd") ||
+        strstr(seg, "credential") || strstr(seg, "apikey"))
+      return 1;
+  }
+  return 0;
+}
+
+
+static const char *host_option_infer_type(const PJson *v) {
+  if (!v)
+    return "null";
+  switch (v->kind) {
+  case PJ_BOOL:
+    return "bool";
+  case PJ_NUM:
+    if (isfinite(v->num) && floor(v->num) == v->num &&
+        fabs(v->num) <= 9007199254740992.0)
+      return "int";
+    return "float";
+  case PJ_STR:
+    return "str";
+  case PJ_ARR:
+    return "array";
+  case PJ_OBJ:
+    return "struct";
+  default:
+    return "null";
+  }
+}
+
+
+static void host_option_display_text(const HostOption *opt, char *out,
+                                     size_t cap) {
+  PjOut o;
+  size_t usecap;
+  size_t i;
+  size_t used = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!opt)
+    return;
+  if (opt->sensitive) {
+    snprintf(out, cap, "%s", "********");
+    return;
+  }
+  if (!opt->value) {
+    snprintf(out, cap, "%s", "undefined");
+    return;
+  }
+  if (opt->value->kind == PJ_STR) {
+    const char *s = opt->value->str ? opt->value->str : "";
+
+    for (i = 0; s[i] && used + 5 < cap; i++) {
+      unsigned char c = (unsigned char)s[i];
+
+      if (c == '\n') {
+        out[used++] = '\\';
+        out[used++] = 'n';
+      }
+      else if (c == '\r') {
+        out[used++] = '\\';
+        out[used++] = 'r';
+      }
+      else if (c == '\t') {
+        out[used++] = '\\';
+        out[used++] = 't';
+      }
+      else if (c < 0x20 || c == 0x7f) {
+        out[used++] = '?';
+      }
+      else {
+        out[used++] = (char)c;
+      }
+    }
+    if (s[i])
+      snprintf(out + used, cap - used, "%s", "...");
+    else
+      out[used] = '\0';
+    return;
+  }
+  if (opt->value->kind == PJ_BOOL) {
+    snprintf(out, cap, "%s", opt->value->boolean ? "true" : "false");
+    return;
+  }
+  if (opt->value->kind == PJ_NULL) {
+    snprintf(out, cap, "%s", "null");
+    return;
+  }
+  usecap = cap > 5 ? cap - 4 : cap;
+  o.buf = out;
+  o.cap = usecap;
+  o.len = 0;
+  o.truncated = 0;
+  pj_write_compact(&o, opt->value);
+  if (o.truncated && cap > 4)
+    snprintf(out + o.len, cap - o.len, "%s", "...");
+}
+
+
+static void host_option_detail_text(const HostOption *opt, char *out,
+                                    size_t cap) {
+  PjOut o;
+  size_t usecap;
+  size_t i;
+  int lines = 1;
+  int line_cut = 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!opt)
+    return;
+  if (opt->sensitive) {
+    snprintf(out, cap, "%s", "********");
+    return;
+  }
+  usecap = cap > 8 ? cap - 4 : cap;
+  o.buf = out;
+  o.cap = usecap;
+  o.len = 0;
+  o.truncated = 0;
+  pj_write_pretty(&o, opt->value, 0);
+  for (i = 0; out[i]; i++) {
+    if (out[i] == '\n') {
+      lines++;
+      if (lines > HOST_OPTION_DETAIL_MAX_LINES) {
+        out[i] = '\0';
+        line_cut = 1;
+        break;
+      }
+    }
+  }
+  if ((o.truncated || line_cut) && cap > 4) {
+    size_t len = strlen(out);
+
+    if (len + 4 < cap)
+      snprintf(out + len, cap - len, "%s", "\n...");
+  }
+}
+
+
+static int host_option_detail_line_count(const HostOption *opt) {
+  char buf[HOST_OPTION_DETAIL_CAP];
+  int lines = 1;
+  size_t i;
+
+  host_option_detail_text(opt, buf, sizeof(buf));
+  for (i = 0; buf[i]; i++)
+    if (buf[i] == '\n')
+      lines++;
+  return lines;
+}
+
+
+static int host_options_cmp(const void *a, const void *b) {
+  const HostOption *oa = a;
+  const HostOption *ob = b;
+
+  return strcmp(oa->name, ob->name);
+}
+
+
+static int host_option_scope_index(const char *scope) {
+  if (!scope)
+    return -1;
+  if (strcmp(scope, "global") == 0)
+    return 0;
+  if (strcmp(scope, "profile") == 0)
+    return 1;
+  if (strcmp(scope, "init") == 0)
+    return 2;
+  return -1;
+}
+
+
+static const char *host_option_scope_name(int idx) {
+  if (idx == 0)
+    return "global";
+  if (idx == 1)
+    return "profile";
+  if (idx == 2)
+    return "init";
+  return "default";
+}
+
+
+static void host_option_free_item(HostOption *o) {
+  int i;
+
+  if (!o)
+    return;
+  pj_free(o->value);
+  pj_free(o->initial);
+  pj_free(o->default_value);
+  pj_free(o->enum_values);
+  for (i = 0; i < 3; i++) {
+    pj_free(o->layer_value[i]);
+    pj_free(o->orig_value[i]);
+  }
+  memset(o, 0, sizeof(*o));
+}
+
+
+static void host_options_free_items(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.count; i++)
+    host_option_free_item(&h->options.items[i]);
+  h->options.count = 0;
+  h->options.selection = 0;
+  h->options.scroll = 0;
+  h->options.truncated = 0;
+}
+
+
+static void host_options_free_pending(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.n_pending; i++) {
+    pj_free(h->options.pending[i].initial);
+    pj_free(h->options.pending[i].value);
+  }
+  memset(h->options.pending, 0, sizeof(h->options.pending));
+  h->options.n_pending = 0;
+}
+
+
+int host_options_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_OPTIONS;
+}
+
+
+static const ServicePane *host_options_target_pane(Host *h) {
+  if (!host_options_active(h))
+    return NULL;
+  return host_special_target_pane(h);
+}
+
+
+void host_options_cleanup(Host *h) {
+  if (!h)
+    return;
+  host_options_free_items(h);
+  host_options_free_pending(h);
+  h->options.active = 0;
+  h->options.suppress_close = 0;
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    host_special_clear_panes(h);
+  }
+}
+
+
+static int host_options_find(const Host *h, const char *name) {
+  int i;
+
+  if (!h || !name)
+    return -1;
+  for (i = 0; i < h->options.count; i++)
+    if (strcmp(h->options.items[i].name, name) == 0)
+      return i;
+  return -1;
+}
+
+
+static int host_options_pending_find(const Host *h, const char *name) {
+  int i;
+
+  if (!h || !name)
+    return -1;
+  for (i = 0; i < h->options.n_pending; i++)
+    if (strcmp(h->options.pending[i].name, name) == 0)
+      return i;
+  return -1;
+}
+
+
+static void host_options_pending_remove(Host *h, int idx) {
+  int i;
+
+  if (!h || idx < 0 || idx >= h->options.n_pending)
+    return;
+  pj_free(h->options.pending[idx].initial);
+  pj_free(h->options.pending[idx].value);
+  for (i = idx; i + 1 < h->options.n_pending; i++)
+    h->options.pending[i] = h->options.pending[i + 1];
+  h->options.n_pending--;
+  memset(&h->options.pending[h->options.n_pending], 0,
+         sizeof(h->options.pending[h->options.n_pending]));
+}
+
+
+static void host_option_set_layer(HostOption *o, int idx, int present,
+                                  const PJson *value) {
+  if (!o || idx < 0 || idx > 2)
+    return;
+  pj_free(o->layer_value[idx]);
+  o->layer_value[idx] = NULL;
+  o->layer_present[idx] = present ? 1 : 0;
+  if (present && value)
+    o->layer_value[idx] = pj_clone(value);
+}
+
+
+static void host_option_clear_layer(HostOption *o, int idx) {
+  host_option_set_layer(o, idx, 0, NULL);
+}
+
+
+static void host_options_record_pending(Host *h, HostOption *o, int scope) {
+  int present;
+  int orig_present;
+  const PJson *cur;
+  const PJson *orig;
+  int differs;
+  int existing;
+  HostOptionPending *p;
+  PJson *new_initial = NULL;
+  PJson *new_value = NULL;
+
+  if (!h || !o || scope < 0 || scope > 1)
+    return;
+  present = o->layer_present[scope];
+  orig_present = o->orig_present[scope];
+  cur = present ? o->layer_value[scope] : NULL;
+  orig = orig_present ? o->orig_value[scope] : NULL;
+  differs = 0;
+  if (present != orig_present)
+    differs = 1;
+  else if (present && !pj_equal(cur, orig))
+    differs = 1;
+  existing = host_options_pending_find(h, o->name);
+  if (differs == 0) {
+    if (existing >= 0)
+      host_options_pending_remove(h, existing);
+    return;
+  }
+  if (orig_present && orig)
+    new_initial = pj_clone(orig);
+  if (present && cur)
+    new_value = pj_clone(cur);
+  if ((orig_present && !new_initial) || (present && !new_value)) {
+    pj_free(new_initial);
+    pj_free(new_value);
+    return;
+  }
+  if (existing < 0) {
+    if (h->options.n_pending >= HOST_OPTIONS_MAX) {
+      pj_free(new_initial);
+      pj_free(new_value);
+      return;
+    }
+    existing = h->options.n_pending++;
+    memset(&h->options.pending[existing], 0,
+           sizeof(h->options.pending[existing]));
+    snprintf(h->options.pending[existing].name,
+             sizeof(h->options.pending[existing].name), "%s", o->name);
+  }
+  p = &h->options.pending[existing];
+  snprintf(p->scope, sizeof(p->scope), "%s", host_option_scope_name(scope));
+  p->deleted = present ? 0 : 1;
+  p->has_initial = orig_present;
+  pj_free(p->initial);
+  pj_free(p->value);
+  p->initial = new_initial;
+  p->value = new_value;
+}
+
+
+static int host_option_recompute_effective(Host *h, HostOption *o) {
+  int idx;
+  int changed = 0;
+  const char *src = "default";
+  PJson *nv = NULL;
+
+  if (!h || !o)
+    return 0;
+  for (idx = 2; idx >= 0; idx--) {
+    if (o->layer_present[idx] && o->layer_value[idx]) {
+      src = host_option_scope_name(idx);
+      nv = pj_clone(o->layer_value[idx]);
+      break;
+    }
+  }
+  if (!nv) {
+    if (o->has_default && o->default_value)
+      nv = pj_clone(o->default_value);
+    else if (strcmp(o->name, "core.theme.mode") == 0)
+      nv = pj_make_str(h->opt.theme ? h->opt.theme : "dark");
+    else if (strcmp(o->name, "core.fontSize") == 0)
+      nv = pj_make_num((double)h->opt.size_px);
+  }
+  if (strcmp(o->source, src) != 0)
+    changed = 1;
+  if (o->value && nv && !pj_equal(o->value, nv))
+    changed = 1;
+  if (!o->value && nv)
+    changed = 1;
+  if (!o->value && !nv)
+    changed = 0;
+  if (changed) {
+    pj_free(o->value);
+    o->value = nv;
+    snprintf(o->source, sizeof(o->source), "%s", src);
+  }
+  else {
+    pj_free(nv);
+  }
+  return changed;
+}
+
+
+static void host_option_apply_fallback_meta(HostOption *o, int present) {
+  if (!o)
+    return;
+  snprintf(o->source, sizeof(o->source), "%s",
+           present ? "profile" : "default");
+  if (present) {
+    o->layer_present[1] = 1;
+    pj_free(o->layer_value[1]);
+    o->layer_value[1] = o->sensitive ? NULL : pj_clone(o->initial);
+    o->orig_present[1] = 1;
+    pj_free(o->orig_value[1]);
+    o->orig_value[1] = o->sensitive ? NULL : pj_clone(o->initial);
+  }
+}
+
+
+static void host_option_apply_meta(HostOption *o, const PJson *meta,
+                                   int fallback_present) {
+  PJson *v;
+  int i;
+
+  if (!o || !meta || meta->kind != PJ_OBJ)
+    return;
+  v = pj_get(meta, "type");
+  if (v && v->kind == PJ_STR && v->str &&
+      (strcmp(v->str, "bool") == 0 || strcmp(v->str, "int") == 0 ||
+       strcmp(v->str, "float") == 0 || strcmp(v->str, "str") == 0 ||
+       strcmp(v->str, "array") == 0 || strcmp(v->str, "struct") == 0 ||
+       strcmp(v->str, "null") == 0))
+    snprintf(o->type, sizeof(o->type), "%s", v->str);
+  else if (!o->type[0])
+    snprintf(o->type, sizeof(o->type), "%s",
+             host_option_infer_type(o->value));
+  v = pj_get(meta, "source");
+  if (v && v->kind == PJ_STR && v->str &&
+      host_option_scope_index(v->str) >= 0)
+    snprintf(o->source, sizeof(o->source), "%s", v->str);
+  else if (v && v->kind == PJ_STR && v->str &&
+           strcmp(v->str, "default") == 0)
+    snprintf(o->source, sizeof(o->source), "%s", "default");
+  else
+    snprintf(o->source, sizeof(o->source), "%s",
+             fallback_present ? "profile" : "default");
+  v = pj_get(meta, "shadowed");
+  if (v && v->kind == PJ_BOOL)
+    o->shadowed = v->boolean ? 1 : 0;
+  v = pj_get(meta, "sensitive");
+  if (v && v->kind == PJ_BOOL)
+    o->sensitive = v->boolean ? 1 : 0;
+  v = pj_get(meta, "dynamic");
+  if (v && v->kind == PJ_BOOL)
+    o->dynamic = v->boolean ? 1 : 0;
+  v = pj_get(meta, "default");
+  if (v && !o->sensitive) {
+    pj_free(o->default_value);
+    o->default_value = pj_clone(v);
+    o->has_default = o->default_value ? 1 : 0;
+  }
+  v = pj_get(meta, "enum");
+  if (v && v->kind == PJ_ARR) {
+    pj_free(o->enum_values);
+    o->enum_values = pj_clone(v);
+  }
+  v = pj_get(meta, "min");
+  if (v && v->kind == PJ_NUM && isfinite(v->num)) {
+    o->has_min = 1;
+    o->min_num = v->num;
+  }
+  v = pj_get(meta, "max");
+  if (v && v->kind == PJ_NUM && isfinite(v->num)) {
+    o->has_max = 1;
+    o->max_num = v->num;
+  }
+  v = pj_get(meta, "value_type");
+  if (v && v->kind == PJ_STR && v->str && strcmp(v->str, "str") == 0)
+    o->struct_str_values = 1;
+  v = pj_get(meta, "layers");
+  if (v && v->kind == PJ_OBJ) {
+    for (i = 0; i < 3; i++) {
+      const char *name = host_option_scope_name(i);
+      PJson *lv = pj_get(v, name);
+
+      pj_free(o->layer_value[i]);
+      o->layer_value[i] = NULL;
+      o->layer_present[i] = 0;
+      pj_free(o->orig_value[i]);
+      o->orig_value[i] = NULL;
+      o->orig_present[i] = 0;
+      if (!lv)
+        continue;
+      o->layer_present[i] = 1;
+      o->orig_present[i] = 1;
+      if (!o->sensitive) {
+        o->layer_value[i] = pj_clone(lv);
+        o->orig_value[i] = pj_clone(lv);
+      }
+    }
+  }
+}
+
+
+static void host_options_apply_meta_all(Host *h, const PJson *root) {
+  const PJson *meta = pj_get(root, "option_meta");
+  const PJson *opts = pj_get(root, "options");
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.count; i++) {
+    HostOption *o = &h->options.items[i];
+    const PJson *m = meta && meta->kind == PJ_OBJ
+                     ? pj_get(meta, o->name) : NULL;
+    int present = opts && opts->kind == PJ_OBJ &&
+                  pj_get(opts, o->name) != NULL;
+
+    if (m && m->kind == PJ_OBJ)
+      host_option_apply_meta(o, m, present);
+    else
+      host_option_apply_fallback_meta(o, present);
+  }
+}
+
+
+int host_option_value_valid(const HostOption *o, const PJson *v) {
+  int i;
+
+  if (!o || !v)
+    return 0;
+  if (strcmp(o->type, "bool") == 0)
+    return v->kind == PJ_BOOL;
+  if (strcmp(o->type, "int") == 0) {
+    if (v->kind != PJ_NUM || !isfinite(v->num) ||
+        floor(v->num) != v->num)
+      return 0;
+    if (o->has_min && v->num < o->min_num)
+      return 0;
+    if (o->has_max && v->num > o->max_num)
+      return 0;
+    return 1;
+  }
+  if (strcmp(o->type, "float") == 0)
+    return v->kind == PJ_NUM && isfinite(v->num);
+  if (strcmp(o->type, "str") == 0) {
+    if (v->kind != PJ_STR)
+      return 0;
+    if (o->enum_values && o->enum_values->kind == PJ_ARR) {
+      for (i = 0; i < o->enum_values->n; i++) {
+        PJson *ev = o->enum_values->items[i];
+
+        if (ev && ev->kind == PJ_STR && v->str &&
+            strcmp(ev->str, v->str) == 0)
+          return 1;
+      }
+      return 0;
+    }
+    return 1;
+  }
+  if (strcmp(o->type, "array") == 0)
+    return v->kind == PJ_ARR;
+  if (strcmp(o->type, "struct") == 0) {
+    if (v->kind != PJ_OBJ)
+      return 0;
+    if (o->struct_str_values)
+      for (i = 0; i < v->n; i++)
+        if (!v->items[i] || v->items[i]->kind != PJ_STR)
+          return 0;
+    return 1;
+  }
+  if (strcmp(o->type, "null") == 0)
+    return v->kind == PJ_NULL;
+  return 1;
+}
+
+
+static int host_option_add_builtin(Host *h, const char *name, const char *type,
+                                   PJson *value) {
+  int idx;
+  HostOption *o;
+
+  if (!h || !name || h->options.count >= HOST_OPTIONS_MAX)
+    return -1;
+  idx = h->options.count++;
+  o = &h->options.items[idx];
+  memset(o, 0, sizeof(*o));
+  snprintf(o->name, sizeof(o->name), "%s", name);
+  snprintf(o->type, sizeof(o->type), "%s", type);
+  snprintf(o->source, sizeof(o->source), "%s", "default");
+  o->sensitive = 0;
+  o->expanded = 0;
+  o->value = value;
+  o->initial = pj_clone(value);
+  return idx;
+}
+
+
+void host_options_sync_effective_values(Host *h) {
+  PJson *v;
+  int idx;
+  HostOption *o;
+  int pending_idx;
+
+  if (!h)
+    return;
+  v = pj_make_num((double)h->opt.size_px);
+  if (v) {
+    idx = host_options_find(h, "core.fontSize");
+    if (idx < 0) {
+      if (h->options.count < HOST_OPTIONS_MAX) {
+        idx = host_option_add_builtin(h, "core.fontSize", "int", pj_clone(v));
+        qsort(h->options.items, (size_t)h->options.count,
+              sizeof(h->options.items[0]), host_options_cmp);
+      }
+    }
+    if (idx >= 0) {
+      o = &h->options.items[host_options_find(h, "core.fontSize")];
+      pj_free(o->value);
+      o->value = pj_clone(v);
+      pending_idx = host_options_pending_find(h, "core.fontSize");
+      if (pending_idx < 0) {
+        pj_free(o->initial);
+        o->initial = pj_clone(v);
+      }
+    }
+    pj_free(v);
+  }
+  v = pj_make_str(host_theme_name(h));
+  if (v) {
+    idx = host_options_find(h, "core.theme.mode");
+    if (idx < 0) {
+      if (h->options.count < HOST_OPTIONS_MAX) {
+        idx = host_option_add_builtin(h, "core.theme.mode", "str",
+                                      pj_clone(v));
+        qsort(h->options.items, (size_t)h->options.count,
+              sizeof(h->options.items[0]), host_options_cmp);
+      }
+    }
+    if (idx >= 0) {
+      o = &h->options.items[host_options_find(h, "core.theme.mode")];
+      pj_free(o->value);
+      o->value = pj_clone(v);
+      pending_idx = host_options_pending_find(h, "core.theme.mode");
+      if (pending_idx < 0) {
+        pj_free(o->initial);
+        o->initial = pj_clone(v);
+      }
+    }
+    pj_free(v);
+  }
+  if (h->options.selection >= h->options.count)
+    h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
+}
+
+
+static void host_options_reapply_pending(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.n_pending; i++) {
+    HostOptionPending *p = &h->options.pending[i];
+    int idx = host_options_find(h, p->name);
+
+    if (idx < 0)
+      continue;
+    HostOption *o = &h->options.items[idx];
+    int scope = host_option_scope_index(p->scope);
+
+    if (scope < 0)
+      continue;
+    if (scope == 2)
+      continue;
+    if (p->deleted)
+      host_option_clear_layer(o, scope);
+    else
+      host_option_set_layer(o, scope, 1, p->value);
+    if (host_option_recompute_effective(h, o) &&
+        strcmp(o->name, "core.theme.mode") == 0 &&
+        o->value && o->value->kind == PJ_STR)
+      (void)host_theme_apply(h, o->value->str, "options");
+  }
+}
+
+
+void host_options_load_from_root(Host *h, const PJson *root) {
+  const PJson *opts;
+  int i;
+
+  if (!h)
+    return;
+  if (h->options.target_scope[0] == '\0')
+    snprintf(h->options.target_scope, sizeof(h->options.target_scope), "%s",
+             "profile");
+  host_options_free_items(h);
+  opts = pj_get(root, "options");
+  if (opts && opts->kind == PJ_OBJ) {
+    for (i = 0; i < opts->n; i++) {
+      const char *name = opts->keys[i];
+      const PJson *val = opts->items[i];
+      HostOption *o;
+      int idx;
+
+      if (!host_option_name_safe(name))
+        continue;
+      if (strcmp(name, "core.fontSize") == 0 ||
+          strcmp(name, "core.theme.mode") == 0)
+        continue;
+      if (h->options.count >= HOST_OPTIONS_MAX - 2) {
+        h->options.truncated = 1;
+        continue;
+      }
+      idx = h->options.count++;
+      o = &h->options.items[idx];
+      memset(o, 0, sizeof(*o));
+      snprintf(o->name, sizeof(o->name), "%s", name);
+      snprintf(o->type, sizeof(o->type), "%s",
+               host_option_infer_type(val));
+      snprintf(o->source, sizeof(o->source), "%s", "profile");
+      o->sensitive = host_option_name_sensitive(name);
+      o->expanded = 0;
+      o->value = pj_clone(val);
+      o->initial = pj_clone(val);
+      if (!o->value || !o->initial) {
+        host_option_free_item(o);
+        h->options.count--;
+      }
+    }
+  }
+  host_options_sync_effective_values(h);
+  host_options_apply_meta_all(h, root);
+  qsort(h->options.items, (size_t)h->options.count,
+        sizeof(h->options.items[0]), host_options_cmp);
+  host_options_reapply_pending(h);
+  if (h->options.selection >= h->options.count)
+    h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
+  if (h->options.selection < 0)
+    h->options.selection = 0;
+}
+
+
+int host_options_bridge_json(Host *h, char *out, size_t cap) {
+  PjOut o;
+  int i;
+  int first = 1;
+  int order[HOST_OPTIONS_MAX];
+  int n = 0;
+  int j;
+
+  if (!h || !out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (h->options.n_pending <= 0)
+    return 0;
+  for (i = 0; i < h->options.n_pending && i < HOST_OPTIONS_MAX; i++)
+    order[n++] = i;
+  for (i = 1; i < n; i++) {
+    int key = order[i];
+
+    j = i - 1;
+    while (j >= 0 && strcmp(h->options.pending[order[j]].name,
+                            h->options.pending[key].name) > 0) {
+      order[j + 1] = order[j];
+      j--;
+    }
+    order[j + 1] = key;
+  }
+  o.buf = out;
+  o.cap = cap;
+  o.len = 0;
+  o.truncated = 0;
+  pj_out_puts(&o, "{");
+  for (i = 0; i < n; i++) {
+    const HostOptionPending *p = &h->options.pending[order[i]];
+
+    if (!first)
+      pj_out_puts(&o, ",");
+    first = 0;
+    pj_out_string(&o, p->name);
+    pj_out_puts(&o, ":{\"scope\":");
+    pj_out_string(&o, p->scope);
+    if (p->deleted)
+      pj_out_puts(&o, ",\"delete\":true}");
+    else {
+      pj_out_puts(&o, ",\"value\":");
+      pj_write_compact(&o, p->value);
+      pj_out_puts(&o, "}");
+    }
+  }
+  pj_out_puts(&o, "}");
+  if (o.truncated) {
+    out[0] = '\0';
+    return -1;
+  }
+  return 1;
+}
+
+
+static void host_options_log_items(Host *h, const char *source) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.count; i++) {
+    const HostOption *o = &h->options.items[i];
+    char nbuf[256];
+
+    log_escape_text(o->name, nbuf, sizeof(nbuf));
+    printf("info options_item index=%d name=\"%s\" type=%s expanded=%d "
+           "sensitive=%d selected_scope=%s shadowed=%d target=%s source=%s\n",
+           i, nbuf, o->type, o->expanded, o->sensitive,
+           o->source[0] ? o->source : "default", o->shadowed,
+           h->options.target_scope[0] ? h->options.target_scope : "profile",
+           source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+static void host_options_log_list(Host *h, const char *source) {
+  if (!h)
+    return;
+  if (host_options_active(h))
+    (void)host_special_target_pane(h);
+  printf("info options_list active=%d count=%d selection=%d scroll=%d "
+         "pending=%d truncated=%d target=%s pane=%s source=%s\n",
+         h->options.active, h->options.count, h->options.selection,
+         h->options.scroll, h->options.n_pending, h->options.truncated,
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         host_options_active(h) ? h->special.pane : "",
+         source ? source : "");
+  host_options_log_items(h, source);
+}
+
+
+static void host_options_log_status(Host *h, const char *source) {
+  const HostOption *sel = NULL;
+  char nbuf[256] = "";
+  int expanded_count = 0;
+  int sensitive_count = 0;
+  int i;
+
+  if (!h)
+    return;
+  if (h->options.selection >= 0 &&
+      h->options.selection < h->options.count)
+    sel = &h->options.items[h->options.selection];
+  if (sel)
+    log_escape_text(sel->name, nbuf, sizeof(nbuf));
+  for (i = 0; i < h->options.count; i++) {
+    if (h->options.items[i].expanded)
+      expanded_count++;
+    if (h->options.items[i].sensitive)
+      sensitive_count++;
+  }
+  if (host_options_active(h))
+    (void)host_special_target_pane(h);
+  printf("info options_status active=%d count=%d selection=%d "
+         "selected_name=\"%s\" selected_type=%s selected_scope=%s "
+         "selected_shadowed=%d target=%s expanded=%d expanded_count=%d "
+         "sensitive_count=%d scroll=%d pending=%d truncated=%d pane=%s "
+         "source=%s\n",
+         h->options.active, h->options.count, h->options.selection, nbuf,
+         sel ? sel->type : "-",
+         sel ? (sel->source[0] ? sel->source : "default") : "-",
+         sel ? sel->shadowed : 0,
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         sel ? sel->expanded : 0, expanded_count, sensitive_count,
+         h->options.scroll, h->options.n_pending, h->options.truncated,
+         host_options_active(h) ? h->special.pane : "",
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+int host_options_set_scope(Host *h, const char *scope, const char *source) {
+  char previous[HOST_OPTION_SCOPE_CAP];
+
+  if (!h)
+    return 0;
+  if (!scope || (strcmp(scope, "profile") != 0 &&
+                 strcmp(scope, "global") != 0)) {
+    printf("info options_scope ok=0 reason=invalid_scope source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(previous, sizeof(previous), "%s",
+           h->options.target_scope[0] ? h->options.target_scope : "profile");
+  snprintf(h->options.target_scope, sizeof(h->options.target_scope), "%s",
+           scope);
+  printf("info options_scope ok=1 scope=%s previous=%s active=%d "
+         "source=%s\n", scope, previous, h->options.active,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_options_open(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  const char *pane_id = "";
+
+  if (!h)
+    return 0;
+  if (h->options.target_scope[0] == '\0')
+    snprintf(h->options.target_scope, sizeof(h->options.target_scope), "%s",
+             "profile");
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (host_man_active(h))
+    host_man_cancel_ui(h, source ? source : "options");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "options", "activate");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "options", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "options", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "options", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "options", "close");
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    p = service_active_pane(v);
+    if (p && p->id)
+      pane_id = p->id;
+  }
+  host_options_sync_effective_values(h);
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
+    if (pane_id[0])
+      host_special_add_pane(h, pane_id);
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_OPTIONS,
+                       pane_id[0] ? pane_id : NULL);
+  if (pane_id[0])
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
+  h->options.active = 1;
+  h->options.suppress_close = 0;
+  if (h->options.count <= 0)
+    h->options.selection = 0;
+  else if (h->options.selection < 0)
+    h->options.selection = 0;
+  if (h->options.selection >= h->options.count && h->options.count > 0)
+    h->options.selection = h->options.count - 1;
+  h->options.scroll = h->options.selection;
+  h->pending_prefix[0] = '\0';
+  printf("info options_open ok=1 active=1 count=%d selection=%d scroll=%d "
+         "pending=%d truncated=%d target=%s pane=%s source=%s\n",
+         h->options.count, h->options.selection, h->options.scroll,
+         h->options.n_pending, h->options.truncated,
+         h->options.target_scope, h->special.pane,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_options_close_ui(Host *h, const char *source,
+                                  const char *action) {
+  if (!h || (h->options.active == 0 && host_options_active(h) == 0))
+    return;
+  printf("info options_close action=%s count=%d selection=%d pane=%s "
+         "source=%s\n",
+         action ? action : "close", h->options.count, h->options.selection,
+         host_options_active(h) ? h->special.pane : "",
+         source ? source : "");
+  fflush(stdout);
+  h->options.active = 0;
+  h->options.suppress_close = 0;
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_OPTIONS) {
+    h->special.active = 0;
+    h->special.kind = HOST_SPECIAL_VIEW_NONE;
+    host_special_clear_panes(h);
+  }
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_write_state_if_mapped(Host *h) {
+  if (h && h->mapped && h->opt.window_state_file)
+    host_write_window_state(h);
+}
+
+
+static int host_options_target_scope_index(const Host *h) {
+  if (h && h->options.target_scope[0] &&
+      strcmp(h->options.target_scope, "global") == 0)
+    return 0;
+  return 1;
+}
+
+
+static void host_options_log_change(Host *h, const HostOption *o,
+                                    const char *action, int scope_idx,
+                                    const char *source) {
+  char nbuf[256];
+
+  if (!h || !o)
+    return;
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_change action=%s name=\"%s\" type=%s scope=%s "
+         "pending=%d effective_scope=%s shadowed=%d source=%s\n",
+         action ? action : "set", nbuf, o->type,
+         host_option_scope_name(scope_idx), h->options.n_pending,
+         o->source[0] ? o->source : "default", o->shadowed,
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_options_apply_theme_effective(Host *h, HostOption *o) {
+  if (!h || !o || strcmp(o->name, "core.theme.mode") != 0)
+    return;
+  if (!o->value || o->value->kind != PJ_STR || !o->value->str)
+    return;
+  if (strcmp(host_theme_name(h), o->value->str) != 0)
+    (void)host_theme_apply(h, o->value->str, "options");
+}
+
+
+static void host_options_toggle_bool(Host *h, int idx, const char *source) {
+  HostOption *o;
+  int scope;
+  int cur;
+  PJson *nv;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->type, "bool") != 0)
+    return;
+  scope = host_options_target_scope_index(h);
+  if (o->layer_present[scope] && o->layer_value[scope] &&
+      o->layer_value[scope]->kind == PJ_BOOL)
+    cur = o->layer_value[scope]->boolean ? 1 : 0;
+  else if (o->value && o->value->kind == PJ_BOOL)
+    cur = o->value->boolean ? 1 : 0;
+  else {
+    char nbuf2[256];
+
+    log_escape_text(o->name, nbuf2, sizeof(nbuf2));
+    printf("info options_toggle ok=0 action=toggle name=\"%s\" type=bool "
+           "reason=no_value scope=%s source=%s\n", nbuf2,
+           host_option_scope_name(scope), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  nv = pj_make_bool(cur ? 0 : 1);
+  if (!nv)
+    return;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=bool "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_toggle_theme(Host *h, int idx, const char *source) {
+  HostOption *o;
+  int scope;
+  const char *cur;
+  const char *next;
+  PJson *nv;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->name, "core.theme.mode") != 0)
+    return;
+  scope = host_options_target_scope_index(h);
+  if (o->layer_present[scope] && o->layer_value[scope] &&
+      o->layer_value[scope]->kind == PJ_STR && o->layer_value[scope]->str) {
+    cur = o->layer_value[scope]->str;
+  }
+  else if (o->value && o->value->kind == PJ_STR && o->value->str) {
+    cur = o->value->str;
+  }
+  else {
+    cur = host_theme_name(h);
+  }
+  next = strcmp(cur, "light") == 0 ? "dark" : "light";
+  nv = pj_make_str(next);
+  if (!nv)
+    return;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  host_options_apply_theme_effective(h, o);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=str "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_delete_index(Host *h, int idx, const char *source) {
+  HostOption *o;
+  int scope;
+  int changed;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  scope = host_options_target_scope_index(h);
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  if (!o->layer_present[scope]) {
+    printf("info options_delete ok=0 action=delete name=\"%s\" type=%s "
+           "scope=%s reason=absent pending=%d source=%s\n",
+           nbuf, o->type, scope_name, h->options.n_pending,
+           source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return;
+  }
+  host_option_clear_layer(o, scope);
+  host_options_record_pending(h, o, scope);
+  changed = host_option_recompute_effective(h, o);
+  if (changed)
+    host_options_apply_theme_effective(h, o);
+  printf("info options_delete ok=1 action=delete name=\"%s\" type=%s "
+         "scope=%s pending=%d effective_scope=%s changed=%d source=%s\n",
+         nbuf, o->type, scope_name, h->options.n_pending,
+         o->source[0] ? o->source : "default", changed,
+         source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "delete", scope, source);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
+
+static int host_options_set_value(Host *h, int idx, int scope,
+                                  const PJson *value, const char *source) {
+  HostOption *o;
+  int changed;
+  char nbuf[256];
+
+  if (!h || idx < 0 || idx >= h->options.count || !value || scope < 0 ||
+      scope > 1)
+    return 0;
+  o = &h->options.items[idx];
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  if (!host_option_value_valid(o, value)) {
+    printf("info options_set ok=0 action=set name=\"%s\" type=%s scope=%s "
+           "reason=invalid_value source=%s\n", nbuf, o->type,
+           host_option_scope_name(scope), source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  host_option_set_layer(o, scope, 1, value);
+  host_options_record_pending(h, o, scope);
+  changed = host_option_recompute_effective(h, o);
+  if (changed)
+    host_options_apply_theme_effective(h, o);
+  printf("info options_set ok=1 action=set name=\"%s\" type=%s scope=%s "
+         "pending=%d effective_scope=%s changed=%d source=%s\n",
+         nbuf, o->type, host_option_scope_name(scope),
+         h->options.n_pending, o->source[0] ? o->source : "default",
+         changed, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_options_toggle_detail(Host *h, int idx, const char *source) {
+  HostOption *o;
+  int lines;
+  char nbuf[256];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->type, "array") != 0 && strcmp(o->type, "struct") != 0)
+    return;
+  o->expanded = o->expanded ? 0 : 1;
+  lines = o->expanded ? host_option_detail_line_count(o) : 0;
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_detail ok=1 action=toggle_detail name=\"%s\" "
+         "type=%s expanded=%d lines=%d sensitive=%d source=%s\n",
+         nbuf, o->type, o->expanded, lines, o->sensitive,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_activate_index(Host *h, int idx, const char *source) {
+  HostOption *o;
+  char nbuf[256];
+
+  if (!h || idx < 0 || idx >= h->options.count) {
+    printf("info options_activate ok=0 reason=no_selection source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  o = &h->options.items[idx];
+  h->options.selection = idx;
+  if (strcmp(o->type, "bool") == 0) {
+    host_options_toggle_bool(h, idx, source);
+    return;
+  }
+  if (strcmp(o->name, "core.theme.mode") == 0) {
+    host_options_toggle_theme(h, idx, source);
+    return;
+  }
+  if (strcmp(o->type, "array") == 0 || strcmp(o->type, "struct") == 0) {
+    host_options_toggle_detail(h, idx, source);
+    return;
+  }
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_activate ok=0 name=\"%s\" type=%s "
+         "reason=not_actionable source=%s\n",
+         nbuf, o->type, source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_options_select_index(Host *h, int index, const char *action,
+                                      const char *source) {
+  HostOption *o = NULL;
+  char nbuf[256] = "";
+
+  if (!h)
+    return;
+  if (h->options.count <= 0) {
+    h->options.selection = 0;
+  }
+  else {
+    if (index < 0)
+      index = 0;
+    if (index >= h->options.count)
+      index = h->options.count - 1;
+    h->options.selection = index;
+    o = &h->options.items[index];
+    log_escape_text(o->name, nbuf, sizeof(nbuf));
+  }
+  printf("info options_select index=%d count=%d name=\"%s\" type=%s "
+         "action=%s source=%s\n",
+         h->options.selection, h->options.count, nbuf,
+         o ? o->type : "-", action ? action : "select",
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+static void host_options_move(Host *h, int delta, const char *source) {
+  if (!h || h->options.count <= 0)
+    return;
+  host_options_select_index(h, h->options.selection + delta,
+                            delta >= 0 ? "next" : "prev", source);
+}
+
+
+static int host_options_find_name(const Host *h, const char *name) {
+  int i;
+
+  if (!h || !name)
+    return -1;
+  for (i = 0; i < h->options.count; i++)
+    if (strcmp(h->options.items[i].name, name) == 0)
+      return i;
+  return -1;
+}
+
+
+static int host_options_refresh(Host *h, const char *source) {
+  char keep[HOST_OPTION_NAME_CAP];
+  int had_keep = 0;
+  int idx;
+  int ok;
+
+  if (!h)
+    return 0;
+  if (h->options.selection >= 0 &&
+      h->options.selection < h->options.count) {
+    snprintf(keep, sizeof(keep), "%s",
+             h->options.items[h->options.selection].name);
+    had_keep = 1;
+  }
+  ok = host_options_reload(h, source);
+  if (had_keep) {
+    idx = host_options_find_name(h, keep);
+    if (idx >= 0)
+      h->options.selection = idx;
+  }
+  if (h->options.selection >= h->options.count && h->options.count > 0)
+    h->options.selection = h->options.count - 1;
+  if (h->options.selection < 0)
+    h->options.selection = 0;
+  h->options.scroll = h->options.selection;
+  printf("info options_refresh ok=%d count=%d selection=%d scroll=%d "
+         "pending=%d truncated=%d source=%s\n",
+         ok, h->options.count, h->options.selection, h->options.scroll,
+         h->options.n_pending, h->options.truncated,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok;
+}
+
+
+static int host_options_reload(Host *h, const char *source) {
+  PJson *root = NULL;
+  char why[128];
+
+  (void)source;
+  if (!h)
+    return 0;
+  if (h->opt.profile_config_path && h->opt.profile_config_path[0]) {
+    root = host_profile_read_json(h->opt.profile_config_path, why,
+                                  sizeof(why));
+    if (!root) {
+      printf("info options_refresh ok=0 reason=%s source=%s\n",
+             why[0] ? why : "unavailable", source ? source : "");
+      fflush(stdout);
+      host_options_sync_effective_values(h);
+      return 0;
+    }
+  }
+  host_options_load_from_root(h, root);
+  pj_free(root);
+  return 1;
+}
+
+
+static int host_options_page_rows(Host *h) {
+  const ServicePane *p = host_options_target_pane(h);
+  int rows;
+
+  if (p) {
+    int has_tabs = 0;
+
+    rows = p->viewport_rows > 0 ? p->viewport_rows
+                                : p->rows - (has_tabs ? 1 : 0);
+  }
+  else {
+    int row_h = h && h->line_h > 0 ? h->line_h : 1;
+
+    rows = h ? (h->status_top - h->content_top) / row_h : 1;
+  }
+  if (rows > 1)
+    rows--;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static int host_options_option_lines(const HostOption *o) {
+  if (!o)
+    return 1;
+  if (o->expanded)
+    return 1 + host_option_detail_line_count(o);
+  return 1;
+}
+
+
+static int host_options_span_lines(const Host *h, int from, int to) {
+  int total = 0;
+  int i;
+
+  if (!h)
+    return 0;
+  if (from < 0)
+    from = 0;
+  if (to >= h->options.count)
+    to = h->options.count - 1;
+  for (i = from; i <= to; i++)
+    total += host_options_option_lines(&h->options.items[i]);
+  return total;
+}
+
+
+static void host_options_ensure_visible(Host *h) {
+  int body_rows;
+  int sel;
+
+  if (!h || h->options.count <= 0)
+    return;
+  body_rows = host_options_page_rows(h);
+  if (h->options.selection < 0)
+    h->options.selection = 0;
+  if (h->options.selection >= h->options.count)
+    h->options.selection = h->options.count - 1;
+  sel = h->options.selection;
+  if (h->options.scroll < 0)
+    h->options.scroll = 0;
+  if (h->options.scroll > sel)
+    h->options.scroll = sel;
+  while (h->options.scroll < sel &&
+         host_options_span_lines(h, h->options.scroll, sel) > body_rows)
+    h->options.scroll++;
+  if (h->options.scroll >= h->options.count)
+    h->options.scroll = h->options.count - 1;
+}
+
+
+int host_options_page_key(Host *h, const char *seq,
+                                 const char *source) {
+  int rows;
+
+  if (!host_options_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  rows = host_options_page_rows(h);
+  if (rows > 1)
+    rows--;
+  if (rows < 1)
+    rows = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_options_select_index(h, h->options.selection + rows, "page-down",
+                              source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_options_select_index(h, h->options.selection - rows, "page-up",
+                              source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_options_key(Host *h, const char *seq) {
+  int rows;
+
+  if (!host_options_active(h))
+    return 0;
+  if (!seq)
+    return 1;
+  rows = host_options_page_rows(h);
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    /* Options mode inherits View bury: hide the special buffer and bury the
+     * focused view through the shared service ring. */
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "j") == 0 ||
+      strcmp(seq, "n") == 0 || strcmp(seq, "C-n") == 0) {
+    host_options_move(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "k") == 0 ||
+      strcmp(seq, "p") == 0 || strcmp(seq, "C-p") == 0) {
+    host_options_move(h, -1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Page_Down") == 0 || strcmp(seq, "PageDown") == 0 ||
+      strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0 ||
+      strcmp(seq, "C-v") == 0) {
+    int delta = rows > 1 ? rows - 1 : 1;
+
+    host_options_select_index(h, h->options.selection + delta, "page-down",
+                              "key");
+    return 1;
+  }
+  if (strcmp(seq, "Page_Up") == 0 || strcmp(seq, "PageUp") == 0 ||
+      strcmp(seq, "Backspace") == 0 || strcmp(seq, "A-v") == 0) {
+    int delta = rows > 1 ? rows - 1 : 1;
+
+    host_options_select_index(h, h->options.selection - delta, "page-up",
+                              "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_options_select_index(h, 0, "home", "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_options_select_index(h, h->options.count - 1, "end", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    host_options_activate_index(h, h->options.selection, "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_options_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "t") == 0) {
+    const char *next =
+        h->options.target_scope[0] &&
+        strcmp(h->options.target_scope, "global") == 0 ? "profile" : "global";
+
+    (void)host_options_set_scope(h, next, "key");
+    return 1;
+  }
+  if (strcmp(seq, "d") == 0 || strcmp(seq, "Delete") == 0) {
+    host_options_delete_index(h, h->options.selection, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+int host_options_hit_at(Host *h, double lx, double ly,
+                               int *out_index, int *out_detail) {
+  const ServiceView *v;
+  const ServicePane *p;
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int has_tabs;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int row_h;
+  int line;
+  int rem;
+  int i;
+
+  if (out_index)
+    *out_index = -1;
+  if (out_detail)
+    *out_detail = 0;
+  if (!host_options_active(h))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  p = v ? host_special_pane_at(h, lx, ly, NULL) : NULL;
+  if (v && !p)
+    return 0;
+  if (p) {
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > h->width * s)
+      x1 = h->width * s;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    has_tabs = 0;
+    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                        : p->rows - (has_tabs ? 1 : 0);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_bottom = content_y0 + content_rows * h->line_h;
+    if (content_bottom > y1)
+      content_bottom = y1;
+  }
+  else {
+    x0 = h->margin_px;
+    x1 = h->width * s - h->margin_px;
+    y0 = h->content_top;
+    y1 = h->status_top;
+    content_y0 = y0;
+    content_bottom = y1;
+  }
+  row_h = h->line_h > 0 ? h->line_h : 1;
+  if (x1 <= x0 || content_bottom <= content_y0)
+    return 0;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  line = (by - content_y0) / row_h;
+  if (line < 1)
+    return 0;
+  rem = line - 1;
+  for (i = h->options.scroll; i < h->options.count; i++) {
+    const HostOption *o = &h->options.items[i];
+
+    if (rem == 0) {
+      if (out_index)
+        *out_index = i;
+      return 1;
+    }
+    rem--;
+    if (o->expanded) {
+      int dlines = host_option_detail_line_count(o);
+
+      if (rem < dlines) {
+        if (out_index)
+          *out_index = i;
+        if (out_detail)
+          *out_detail = 1;
+        return 1;
+      }
+      rem -= dlines;
+    }
+  }
+  return 0;
+}
+
+
+int host_options_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+  int detail = 0;
+
+  if (!host_options_active(h))
+    return 0;
+  host_options_ensure_visible(h);
+  if (!host_options_hit_at(h, lx, ly, &index, &detail))
+    return 0;
+  if (index < 0 || index >= h->options.count)
+    return 1;
+  if (detail) {
+    host_options_select_index(h, index, "click", "pointer");
+    host_options_toggle_detail(h, index, "pointer");
+    return 1;
+  }
+  host_options_select_index(h, index, "click", "pointer");
+  host_options_activate_index(h, index, "pointer");
+  return 1;
+}
+
+
+int host_options_scroll_by(Host *h, int delta, const char *source) {
+  int before;
+
+  if (!host_options_active(h) || delta == 0)
+    return 0;
+  before = h->options.selection;
+  host_options_select_index(h, h->options.selection + delta,
+                            delta >= 0 ? "next" : "prev",
+                            source ? source : "axis");
+  return h->options.selection != before;
+}
+
+
+void host_options_draw_pane(Host *h, ShmBuffer *b,
+                                   const ServicePane *p, int x0, int y0,
+                                   int x1, int y1, int content_y0,
+                                   int content_rows, int has_tabs,
+                                   int focused) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom;
+  int total_rows;
+  int row = 1;
+  int i;
+  char header[512];
+
+  (void)p;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  if (!host_options_active(h) || !b)
+    return;
+  host_options_sync_effective_values(h);
+  host_options_ensure_visible(h);
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (x1 <= x0 || content_bottom <= content_y0)
+    return;
+  total_rows = content_rows;
+  if (total_rows < 1)
+    return;
+  snprintf(header, sizeof(header), "Options  target: %s",
+           h->options.target_scope[0] ? h->options.target_scope : "profile");
+  draw_text_run(h, b, header, strlen(header), (double)(x0 + 6 * s),
+                (double)content_y0 + (double)h->ascent_px, x0, content_y0,
+                x1, content_bottom, pal->text_emph, 0);
+  if (h->options.count <= 0) {
+    const char *msg = "(no options)";
+
+    if (total_rows > 1)
+      draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 6 * s),
+                    (double)(content_y0 + h->line_h) +
+                        (double)h->ascent_px, x0, content_y0, x1,
+                    content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (i = h->options.scroll; i < h->options.count && row < total_rows; i++) {
+    HostOption *o = &h->options.items[i];
+    int row_y = content_y0 + row * h->line_h;
+    char line[HOST_OPTION_NAME_CAP + HOST_OPTION_DISPLAY_CAP + 96];
+    char display[HOST_OPTION_DISPLAY_CAP];
+    char marker[HOST_OPTION_SCOPE_CAP + 4];
+    double baseline;
+
+    if (i == h->options.selection)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    host_option_display_text(o, display, sizeof(display));
+    snprintf(marker, sizeof(marker), "%s%s",
+             o->source[0] ? o->source : "default",
+             o->shadowed ? "*" : "");
+    snprintf(line, sizeof(line), "%-28.28s  %-40.40s  %-7.7s  %s",
+             o->name, display, o->type, marker);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 6 * s), baseline,
+                  x0, content_y0, x1, content_bottom,
+                  i == h->options.selection ? pal->text_emph
+                                            : pal->text_primary,
+                  0);
+    row++;
+    if (o->expanded && row < total_rows) {
+      char detail[HOST_OPTION_DETAIL_CAP];
+      char *dp;
+      char *nl;
+
+      host_option_detail_text(o, detail, sizeof(detail));
+      dp = detail;
+      while (dp && row < total_rows) {
+        char dline[HOST_OPTION_DETAIL_CAP + 8];
+        size_t n;
+
+        nl = strchr(dp, '\n');
+        n = nl ? (size_t)(nl - dp) : strlen(dp);
+        if (n > sizeof(dline) - 6)
+          n = sizeof(dline) - 6;
+        dline[0] = ' ';
+        dline[1] = ' ';
+        dline[2] = ' ';
+        dline[3] = ' ';
+        memcpy(dline + 4, dp, n);
+        dline[4 + n] = '\0';
+        row_y = content_y0 + row * h->line_h;
+        baseline = (double)row_y + (double)h->ascent_px;
+        draw_text_run(h, b, dline, strlen(dline),
+                      (double)(x0 + 6 * s), baseline, x0, content_y0, x1,
+                      content_bottom, pal->text_dim, 0);
+        row++;
+        if (!nl)
+          break;
+        dp = nl + 1;
+      }
+    }
+  }
+}
+
+
+int host_options_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    (void)host_options_open(h, "script");
+  }
+  else if (strcmp(action, "list") == 0) {
+    host_options_log_list(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "prev") == 0) {
+    if (!h->options.active)
+      host_options_open(h, "script");
+    host_options_move(h, strcmp(action, "next") == 0 ? 1 : -1, "script");
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *target = trim_script_rest(c);
+
+    if (!h->options.active)
+      host_options_open(h, "script");
+    if (!target[0]) {
+      printf("info options_select ok=0 reason=empty_target source=script\n");
+      fflush(stdout);
+    }
+    else {
+      int digits = 1;
+      int i;
+      int found;
+
+      for (i = 0; target[i]; i++)
+        if (target[i] < '0' || target[i] > '9') {
+          digits = 0;
+          break;
+        }
+      if (digits) {
+        long idx = strtol(target, NULL, 10);
+
+        if (idx > 0x7fffffff)
+          idx = 0x7fffffff;
+        host_options_select_index(h, (int)idx, "select", "script");
+      }
+      else {
+        found = host_options_find_name(h, target);
+        if (found >= 0)
+          host_options_select_index(h, found, "select", "script");
+        else {
+          printf("info options_select ok=0 reason=not_found source=script\n");
+          fflush(stdout);
+        }
+      }
+    }
+  }
+  else if (strcmp(action, "toggle") == 0 || strcmp(action, "activate") == 0) {
+    char *target = trim_script_rest(c);
+    int idx;
+
+    if (!h->options.active)
+      host_options_open(h, "script");
+    idx = h->options.selection;
+    if (target[0]) {
+      int found = host_options_find_name(h, target);
+
+      if (found >= 0)
+        idx = found;
+      else {
+        printf("info options_toggle ok=0 reason=not_found source=script\n");
+        fflush(stdout);
+        h->redraw_needed = 1;
+        return 0;
+      }
+    }
+    host_options_activate_index(h, idx, "script");
+  }
+  else if (strcmp(action, "detail") == 0 || strcmp(action, "expand") == 0 ||
+           strcmp(action, "collapse") == 0 ||
+           strcmp(action, "toggle-detail") == 0) {
+    char *target = trim_script_rest(c);
+    int idx;
+
+    if (!h->options.active)
+      host_options_open(h, "script");
+    idx = h->options.selection;
+    if (target[0]) {
+      int found = host_options_find_name(h, target);
+
+      if (found >= 0)
+        idx = found;
+      else {
+        printf("info options_detail ok=0 reason=not_found source=script\n");
+        fflush(stdout);
+        h->redraw_needed = 1;
+        return 0;
+      }
+    }
+    if (idx < 0 || idx >= h->options.count) {
+      printf("info options_detail ok=0 reason=no_selection source=script\n");
+      fflush(stdout);
+    }
+    else {
+      HostOption *o = &h->options.items[idx];
+
+      h->options.selection = idx;
+      if (strcmp(o->type, "array") != 0 &&
+          strcmp(o->type, "struct") != 0) {
+        printf("info options_detail ok=0 reason=not_expandable source=script\n");
+        fflush(stdout);
+      }
+      else if (strcmp(action, "expand") == 0) {
+        if (!o->expanded)
+          host_options_toggle_detail(h, idx, "script");
+      }
+      else if (strcmp(action, "collapse") == 0) {
+        if (o->expanded)
+          host_options_toggle_detail(h, idx, "script");
+      }
+      else
+        host_options_toggle_detail(h, idx, "script");
+    }
+  }
+  else if (strcmp(action, "scope") == 0 ||
+           strcmp(action, "target") == 0) {
+    char *target = trim_script_rest(c);
+
+    if (!target[0]) {
+      printf("info options_scope ok=0 reason=empty_target source=script\n");
+      fflush(stdout);
+    }
+    else
+      (void)host_options_set_scope(h, target, "script");
+  }
+  else if (strcmp(action, "delete") == 0 ||
+           strcmp(action, "unset") == 0 ||
+           strcmp(action, "reset") == 0) {
+    char *target = trim_script_rest(c);
+    char *cursor = target;
+    char first[256];
+    const char *key = target;
+    int scope = -1;
+    int found;
+
+    if (!h->options.active)
+      host_options_open(h, "script");
+    scope = host_options_target_scope_index(h);
+    if (split_script_word(&cursor, first, sizeof(first)) &&
+        (strcmp(first, "profile") == 0 || strcmp(first, "global") == 0)) {
+      char *restkey = trim_script_rest(cursor);
+
+      if (restkey[0]) {
+        scope = strcmp(first, "global") == 0 ? 0 : 1;
+        key = restkey;
+      }
+    }
+    if (!key || !key[0]) {
+      printf("info options_delete ok=0 reason=empty_target source=script\n");
+      fflush(stdout);
+    }
+    else {
+      found = host_options_find_name(h, key);
+      if (found < 0) {
+        printf("info options_delete ok=0 reason=not_found scope=%s "
+               "source=script\n", host_option_scope_name(scope));
+        fflush(stdout);
+      }
+      else {
+        char saved[HOST_OPTION_SCOPE_CAP];
+
+        snprintf(saved, sizeof(saved), "%s",
+                 h->options.target_scope[0] ? h->options.target_scope
+                                            : "profile");
+        snprintf(h->options.target_scope, sizeof(h->options.target_scope),
+                 "%s", host_option_scope_name(scope));
+        host_options_delete_index(h, found, "script");
+        if (strcmp(saved, host_option_scope_name(scope)) != 0)
+          snprintf(h->options.target_scope,
+                   sizeof(h->options.target_scope), "%s", saved);
+      }
+    }
+  }
+  else if (strcmp(action, "set") == 0) {
+    char *cursor = c;
+    char first[256];
+    char keybuf[256];
+    char *key = keybuf;
+    char *value_text = NULL;
+    int scope = -1;
+    int found;
+    PJson *parsed;
+
+    keybuf[0] = '\0';
+    if (!h->options.active)
+      host_options_open(h, "script");
+    scope = host_options_target_scope_index(h);
+    if (!split_script_word(&cursor, first, sizeof(first))) {
+      printf("info options_set ok=0 reason=empty_target source=script\n");
+      fflush(stdout);
+    }
+    else {
+      char *next;
+
+      snprintf(keybuf, sizeof(keybuf), "%s", first);
+      next = cursor;
+      if ((strcmp(first, "profile") == 0 || strcmp(first, "global") == 0)) {
+        if (split_script_word(&next, keybuf, sizeof(keybuf))) {
+          scope = strcmp(first, "global") == 0 ? 0 : 1;
+        }
+      }
+      value_text = trim_script_rest(next);
+      if (!value_text || !value_text[0]) {
+        printf("info options_set ok=0 reason=invalid_json scope=%s "
+               "source=script\n", host_option_scope_name(scope));
+        fflush(stdout);
+      }
+      else {
+        parsed = host_json_parse(value_text, strlen(value_text));
+        if (!parsed) {
+          printf("info options_set ok=0 reason=invalid_json scope=%s "
+                 "source=script\n", host_option_scope_name(scope));
+          fflush(stdout);
+        }
+        else {
+          found = host_options_find_name(h, key);
+          if (found < 0) {
+            printf("info options_set ok=0 reason=not_found scope=%s "
+                   "source=script\n", host_option_scope_name(scope));
+            fflush(stdout);
+          }
+          else
+            (void)host_options_set_value(h, found, scope, parsed, "script");
+          pj_free(parsed);
+        }
+      }
+    }
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!h->options.active)
+      host_options_open(h, "script");
+    (void)host_options_refresh(h, "script");
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_options_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    HostCmdResult br = host_service_bury_action(h, "script");
+
+    if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+      return -1;
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_options_log_status(h, "script");
+    host_options_log_items(h, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+/* ---------- pane-local Messages special view ---------- */
+
+static int host_messages_body_rows(Host *h) {
+  int rows = 1;
+
+  if (!h)
+    return 1;
+  if (h->svc) {
+    const ServicePane *p = host_special_target_pane(h);
+
+    if (p) {
+      int has_tabs = 0;
+
+      rows = p->viewport_rows > 0 ? p->viewport_rows
+                                  : p->rows - (has_tabs ? 1 : 0);
+    }
+    else if (h->line_h > 0)
+      rows = (h->status_top - h->content_top) / h->line_h;
+  }
+  else if (h->line_h > 0)
+    rows = (h->status_top - h->content_top) / h->line_h;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static void host_messages_clamp(Host *h, int *count_out, int *scroll_out,
+                                int *rows_out) {
+  int count;
+  int rows;
+  int max_scroll;
+  int scroll;
+
+  if (!h)
+    return;
+  count = h->msglog.count;
+  rows = host_messages_body_rows(h);
+  max_scroll = count > rows ? count - rows : 0;
+  scroll = h->messages.scroll;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  h->messages.scroll = scroll;
+  if (count_out)
+    *count_out = count;
+  if (scroll_out)
+    *scroll_out = scroll;
+  if (rows_out)
+    *rows_out = rows;
+}
+
+
+void host_messages_status_text(Host *h, char *out, size_t cap,
+                                      int log_safe) {
+  (void)log_safe;
+  if (!h || !out || cap == 0)
+    return;
+  if (h->msglog.count <= 0)
+    snprintf(out, cap, "%s", "Messages");
+  else if (h->msglog.count == 1)
+    snprintf(out, cap, "%s", "Messages: 1 message");
+  else
+    snprintf(out, cap, "Messages: %d messages", h->msglog.count);
+}
+
+
+static void host_messages_log_status(Host *h, const char *source) {
+  int count = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!h)
+    return;
+  host_messages_clamp(h, &count, &scroll, &rows);
+  printf("info messages_status active=%d pane=%s entries=%d scroll=%d "
+         "rows=%d source=%s\n",
+         host_messages_active(h) ? 1 : 0,
+         host_messages_active(h) && h->special.pane[0] ? h->special.pane : "-",
+         count, scroll, rows, source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_messages_log_list(Host *h, const char *source) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->msglog.count; i++) {
+    const HostMessageEntry *e = &h->msglog.items[i];
+    char esc[720];
+
+    log_escape_text_limit(e->text, esc, sizeof(esc), 300);
+    printf("info messages_item index=%d seq=%d type=%s time=%lld source=%s "
+           "text=\"%s\"\n",
+           i, e->seq, e->type == HOST_ECHO_YELL ? "yell" : "say",
+           e->time_sec, e->source[0] ? e->source : "-", esc);
+  }
+  fflush(stdout);
+  (void)source;
+}
+
+
+int host_messages_open(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  const char *pane_id = "";
+  int count = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!h)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "messages", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "messages");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "messages", "close");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "messages", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "messages", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "messages", "close");
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    p = v ? service_active_pane(v) : NULL;
+    if (p && p->id)
+      pane_id = p->id;
+  }
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_MESSAGES) {
+    if (pane_id[0])
+      host_special_add_pane(h, pane_id);
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_MESSAGES,
+                       pane_id[0] ? pane_id : NULL);
+  if (pane_id[0])
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
+  h->messages.suppress_close = 0;
+  h->messages.scroll = 0x7fffffff;
+  h->pending_prefix[0] = '\0';
+  host_messages_clamp(h, &count, &scroll, &rows);
+  printf("info messages_open ok=1 active=1 pane=%s entries=%d scroll=%d "
+         "rows=%d source=%s\n",
+         h->special.pane[0] ? h->special.pane : "-", count, scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_messages_close_ui(Host *h, const char *source,
+                                   const char *action) {
+  int count = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_messages_active(h))
+    return;
+  host_messages_clamp(h, &count, &scroll, &rows);
+  printf("info messages_close action=%s pane=%s entries=%d scroll=%d "
+         "source=%s\n",
+         action ? action : "close",
+         h->special.pane[0] ? h->special.pane : "-", count, scroll,
+         source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->messages.scroll = 0;
+  h->messages.suppress_close = 0;
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+int host_messages_scroll_by(Host *h, int delta, const char *source) {
+  int count = 0;
+  int rows = 0;
+  int before;
+  long long want;
+  int scrolled = 0;
+
+  if (!host_messages_active(h) || delta == 0)
+    return 0;
+  host_messages_clamp(h, &count, NULL, &rows);
+  before = h->messages.scroll;
+  want = (long long)before + (long long)delta;
+  if (want < 0)
+    want = 0;
+  if (want > 0x7fffffff)
+    want = 0x7fffffff;
+  h->messages.scroll = (int)want;
+  host_messages_clamp(h, &count, &scrolled, &rows);
+  printf("info messages_scroll action=%s delta=%d entries=%d scroll=%d "
+         "old_scroll=%d rows=%d moved=%d source=%s\n",
+         delta >= 0 ? "down" : "up", delta, count, h->messages.scroll,
+         before, rows, h->messages.scroll != before ? 1 : 0,
+         source ? source : "key");
+  fflush(stdout);
+  if (h->messages.scroll != before)
+    h->redraw_needed = 1;
+  return h->messages.scroll != before;
+}
+
+
+static int host_messages_refresh(Host *h, const char *source) {
+  int count = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_messages_active(h))
+    return 0;
+  h->messages.scroll = 0x7fffffff;
+  host_messages_clamp(h, &count, &scroll, &rows);
+  printf("info messages_refresh ok=1 pane=%s entries=%d scroll=%d rows=%d "
+         "source=%s\n",
+         h->special.pane[0] ? h->special.pane : "-", count, scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_messages_page_key(Host *h, const char *seq,
+                                  const char *source) {
+  int body;
+
+  if (!host_messages_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  body = host_messages_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_messages_scroll_by(h, body, source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_messages_scroll_by(h, -body, source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_messages_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_messages_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_messages_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_messages_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_messages_scroll_by(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_messages_scroll_by(h, -1, "key");
+    return 1;
+  }
+  if (host_messages_page_key(h, seq, "key"))
+    return 1;
+  body = host_messages_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_messages_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_messages_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_messages_scroll_by(h, -0x7fffffff, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_messages_scroll_by(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+static void host_messages_draw_rows(Host *h, ShmBuffer *b, int x0, int y0,
+                                    int x1, int y1, int content_y0,
+                                    int content_rows) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int count = 0;
+  int scroll = 0;
+  int rows = 0;
+  int content_bottom;
+  int row;
+
+  (void)y0;
+  if (!host_messages_active(h) || !b)
+    return;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  host_messages_clamp(h, &count, &scroll, &rows);
+  if (count <= 0) {
+    const char *msg = "(no messages)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    const HostMessageEntry *e;
+    struct tm tmv;
+    time_t tt;
+    char line[HOST_MESSAGE_TEXT_CAP + 32];
+    double baseline;
+    HostColor fg;
+
+    if (idx < 0 || idx >= count)
+      break;
+    e = &h->msglog.items[idx];
+    tt = (time_t)e->time_sec;
+    if (localtime_r(&tt, &tmv) != NULL)
+      snprintf(line, sizeof(line), "%02d:%02d  %c  %s", tmv.tm_hour,
+               tmv.tm_min, e->type == HOST_ECHO_YELL ? 'Y' : 'S', e->text);
+    else
+      snprintf(line, sizeof(line), "--:--  %c  %s",
+               e->type == HOST_ECHO_YELL ? 'Y' : 'S', e->text);
+    baseline = (double)(content_y0 + row * h->line_h) +
+               (double)h->ascent_px;
+    fg = e->type == HOST_ECHO_YELL ? pal->syntax[SYN_ERROR]
+                                   : pal->text_primary;
+    draw_text_run(h, b, line, strlen(line), (double)(x0 + 4 * s),
+                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+  }
+}
+
+
+void host_messages_draw_pane(Host *h, ShmBuffer *b,
+                                    const ServicePane *p, int x0, int y0,
+                                    int x1, int y1, int content_y0,
+                                    int content_rows, int has_tabs,
+                                    int focused) {
+  (void)p;
+  (void)has_tabs;
+  (void)focused;
+  if (!host_messages_active(h) || !b)
+    return;
+  host_messages_draw_rows(h, b, x0, y0, x1, y1, content_y0, content_rows);
+}
+
+
+int host_messages_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    (void)host_messages_open(h, "script");
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_messages_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_messages_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_messages_active(h) && !host_messages_open(h, "script"))
+      return -1;
+    (void)host_messages_refresh(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_messages_log_status(h, "script");
+    host_messages_log_list(h, "script");
+  }
+  else if (strcmp(action, "list") == 0) {
+    host_messages_log_list(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_messages_active(h))
+      (void)host_messages_open(h, "script");
+    host_messages_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_messages_active(h))
+      (void)host_messages_open(h, "script");
+    host_messages_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_messages_active(h))
+      (void)host_messages_open(h, "script");
+    body = host_messages_body_rows(h);
+    if (body > 1)
+      body--;
+    if (body < 1)
+      body = 1;
+    host_messages_scroll_by(h,
+                            strcmp(action, "page-down") == 0 ? body : -body,
+                            "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_messages_active(h))
+      (void)host_messages_open(h, "script");
+    host_messages_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_messages_active(h))
+      (void)host_messages_open(h, "script");
+    host_messages_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+/* ---------- pane-local Buffers list (normal host special buffer) ---------- */
+
+static int host_options_pseudo_live(const Host *h) {
+  (void)h;
+  return 1;
+}
+
+
+static void host_options_pseudo_activate(Host *h) {
+  (void)host_options_open(h, "buffers");
+}
+
+
+int host_buffers_default_pseudo(Host *h, HostPseudoBuffer *out,
+                                       int max) {
+  (void)h;
+  /* Extensible provider for host normal-buffer entries. Options is a
+   * singleton host buffer, listed as an openable pseudo row alongside service
+   * views without entering the service ring or restore state. */
+  if (!out || max <= 0)
+    return 0;
+  memset(&out[0], 0, sizeof(out[0]));
+  snprintf(out[0].id, sizeof(out[0].id), "%s", "Options");
+  snprintf(out[0].mode, sizeof(out[0].mode), "%s", "view");
+  snprintf(out[0].name, sizeof(out[0].name), "%s", "Options");
+  out[0].path[0] = '\0';
+  out[0].is_live = host_options_pseudo_live;
+  out[0].activate = host_options_pseudo_activate;
+  return 1;
+}
+
+
+static void host_buffers_copy_safe(char *dst, size_t cap, const char *src) {
+  size_t n = 0;
+
+  if (!dst || cap == 0)
+    return;
+  dst[0] = '\0';
+  if (!src)
+    return;
+  while (src[n] && n + 1 < cap) {
+    unsigned char c = (unsigned char)src[n];
+
+    if (c < 0x20 || c == 0x7f)
+      dst[n] = ' ';
+    else
+      dst[n] = (char)c;
+    n++;
+  }
+  dst[n] = '\0';
+}
+
+
+static const char *host_buffers_basename(const char *path) {
+  const char *slash;
+
+  if (!path || !path[0])
+    return "";
+  slash = strrchr(path, '/');
+  return slash && slash[1] ? slash + 1 : path;
+}
+
+
+static int host_buffers_char_lower(int c) {
+  if (c >= 'A' && c <= 'Z')
+    return c + ('a' - 'A');
+  return c;
+}
+
+
+static int host_buffers_contains_ci(const char *hay, const char *needle) {
+  size_t nlen;
+  const char *p;
+
+  if (!needle || !needle[0])
+    return 1;
+  if (!hay)
+    return 0;
+  nlen = strlen(needle);
+  for (p = hay; *p; p++) {
+    size_t i;
+
+    for (i = 0; i < nlen; i++) {
+      if (!p[i])
+        return 0;
+      if (host_buffers_char_lower((unsigned char)p[i]) !=
+          host_buffers_char_lower((unsigned char)needle[i]))
+        break;
+    }
+    if (i == nlen)
+      return 1;
+  }
+  return 0;
+}
+
+
+static void host_buffers_fill_row(const ServiceViewEntry *e,
+                                  const char *id, HostBuffersRow *r,
+                                  int ring_index) {
+  const char *path = "";
+  const char *name = id ? id : "";
+  const char *mode = "View";
+  char icon = 'V';
+  char marker = ' ';
+
+  if (!r)
+    return;
+  memset(r, 0, sizeof(*r));
+  host_buffers_copy_safe(r->view, sizeof(r->view), id ? id : "");
+  r->ring_index = ring_index;
+  if (!e) {
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "missing");
+    host_buffers_copy_safe(r->mode, sizeof(r->mode), "None");
+    host_buffers_copy_safe(r->name, sizeof(r->name), name);
+    host_buffers_copy_safe(r->path, sizeof(r->path), "");
+    r->mode_icon = '?';
+    r->marker = ' ';
+    return;
+  }
+  if (host_entry_is_dir(e)) {
+    mode = "Dir";
+    icon = 'D';
+    path = e->listing_path ? e->listing_path : "";
+    name = e->title ? e->title : (path[0] ? path : name);
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "dir");
+  }
+  else if (host_entry_is_code(e)) {
+    mode = "Code";
+    icon = 'C';
+    marker = '@';
+    path = e->session_id ? e->session_id : (e->surface ? e->surface : "");
+    name = e->title ? e->title
+                    : (e->ext_title ? e->ext_title
+                                    : (e->session_id ? e->session_id : name));
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "code");
+  }
+  else if (host_entry_is_output(e)) {
+    int compile =
+        (e->surface && strcmp(e->surface, "compile") == 0) ||
+        (e->output_kind && strcmp(e->output_kind, "compile") == 0);
+
+    mode = compile ? "Compile" : "Shell";
+    icon = compile ? 'K' : 'S';
+    marker = '~';
+    path = e->output_cwd ? e->output_cwd : "";
+    name = e->title ? e->title
+                    : (e->output_command ? e->output_command : name);
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "output");
+  }
+  else if (host_entry_is_editable(e)) {
+    mode = "File";
+    icon = 'F';
+    path = (e->buffer_name && e->buffer_name[0])
+               ? e->buffer_name
+               : (e->title ? e->title : "");
+    name = path[0] ? host_buffers_basename(path)
+                   : (e->buffer_name ? e->buffer_name : name);
+    r->modified = e->modified ? 1 : 0;
+    host_buffers_copy_safe(r->kind, sizeof(r->kind), "editable");
+  }
+  else {
+    mode = "View";
+    icon = 'V';
+    path = e->title ? e->title : "";
+    name = e->title ? e->title : name;
+    host_buffers_copy_safe(r->kind, sizeof(r->kind),
+                           e->kind ? e->kind : "view");
+  }
+  host_buffers_copy_safe(r->mode, sizeof(r->mode), mode);
+  host_buffers_copy_safe(r->name, sizeof(r->name), name);
+  host_buffers_copy_safe(r->path, sizeof(r->path), path);
+  r->mode_icon = icon;
+  r->marker = marker;
+  {
+    HostModeInfo mi;
+
+    host_mode_info_for_entry(e, &mi);
+    if (mi.valid) {
+      snprintf(r->mode_key, sizeof(r->mode_key), "%s", mi.mode_key);
+      snprintf(r->lang, sizeof(r->lang), "%s", mi.lang);
+      snprintf(r->icon_name, sizeof(r->icon_name), "%s", mi.icon_name);
+      snprintf(r->icon_badge, sizeof(r->icon_badge), "%s", mi.badge);
+      r->icon_kind = mi.icon_kind;
+    }
+  }
+}
+
+
+static int host_buffers_row_matches(const HostBuffersRow *r,
+                                    const char *filter) {
+  if (!filter || !filter[0])
+    return 1;
+  return host_buffers_contains_ci(r->view, filter) ||
+         host_buffers_contains_ci(r->kind, filter) ||
+         host_buffers_contains_ci(r->mode, filter) ||
+         host_buffers_contains_ci(r->name, filter) ||
+         host_buffers_contains_ci(r->path, filter);
+}
+
+
+static int host_buffers_collect(Host *h, HostBuffersRow *rows, int max,
+                                int *total_out, int *truncated_out) {
+  const ServiceView *v;
+  HostPseudoBuffer pbuf[HOST_BUFFERS_MAX_PSEUDO];
+  HostBuffersRow focus_row;
+  int have_focus = 0;
+  int np = 0;
+  int count = 0;
+  int total = 0;
+  int truncated = 0;
+  int scan;
+  int i;
+
+  memset(&focus_row, 0, sizeof(focus_row));
+
+  if (total_out)
+    *total_out = 0;
+  if (truncated_out)
+    *truncated_out = 0;
+  if (!h || !h->svc || !rows || max <= 0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  memset(pbuf, 0, sizeof(pbuf));
+  if (h->buflist.pseudo_hook)
+    np = h->buflist.pseudo_hook(h, pbuf, HOST_BUFFERS_MAX_PSEUDO);
+  if (np < 0)
+    np = 0;
+  if (np > HOST_BUFFERS_MAX_PSEUDO)
+    np = HOST_BUFFERS_MAX_PSEUDO;
+  total = v->n_ring + np;
+  scan = v->n_ring < HOST_BUFFERS_MAX_SCAN ? v->n_ring
+                                           : HOST_BUFFERS_MAX_SCAN;
+  if (v->n_ring > HOST_BUFFERS_MAX_SCAN)
+    truncated = 1;
+  for (i = 0; i < scan; i++) {
+    const char *id = v->ring ? v->ring[i] : NULL;
+    const ServiceViewEntry *e;
+    HostBuffersRow row;
+
+    if (!id || !id[0])
+      continue;
+    e = service_view_find_entry(v, id);
+    host_buffers_fill_row(e, id, &row, i);
+    if (h->buflist.prompt_mode && v->focus && strcmp(id, v->focus) == 0) {
+      if (host_buffers_row_matches(&row, h->buflist.filter)) {
+        focus_row = row;
+        have_focus = 1;
+      }
+      continue;
+    }
+    if (!host_buffers_row_matches(&row, h->buflist.filter))
+      continue;
+    if (count >= max) {
+      truncated = 1;
+      break;
+    }
+    rows[count++] = row;
+  }
+  for (i = 0; i < np; i++) {
+    const HostPseudoBuffer *p = &pbuf[i];
+    HostBuffersRow row;
+
+    if (p->is_live && !p->is_live(h))
+      continue;
+    memset(&row, 0, sizeof(row));
+    host_buffers_copy_safe(row.view, sizeof(row.view),
+                           p->id[0] ? p->id : "pseudo");
+    host_buffers_copy_safe(row.kind, sizeof(row.kind), "pseudo");
+    host_buffers_copy_safe(row.mode, sizeof(row.mode),
+                           p->mode[0] ? p->mode : "Host");
+    host_buffers_copy_safe(row.name, sizeof(row.name),
+                           p->name[0] ? p->name : row.view);
+    host_buffers_copy_safe(row.path, sizeof(row.path),
+                           p->path[0] ? p->path : "");
+    row.mode_icon = 'P';
+    row.marker = ' ';
+    snprintf(row.mode_key, sizeof(row.mode_key), "%s", "host");
+    row.icon_kind = HOST_MODE_ICON_TEXT;
+    snprintf(row.icon_name, sizeof(row.icon_name), "%s", "text");
+    row.ring_index = -1;
+    row.pseudo = 1;
+    row.pseudo_activate = p->activate;
+    if (!host_buffers_row_matches(&row, h->buflist.filter))
+      continue;
+    if (count >= max) {
+      truncated = 1;
+      break;
+    }
+    rows[count++] = row;
+  }
+  if (have_focus) {
+    if (count >= max)
+      truncated = 1;
+    else
+      rows[count++] = focus_row;
+  }
+  if (total_out)
+    *total_out = total;
+  if (truncated_out)
+    *truncated_out = truncated;
+  return count;
+}
+
+
+int host_buffers_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_BUFFERS;
+}
+
+
+static int host_special_find_pane(const Host *h, const char *pane_id) {
+  int i;
+
+  if (!h || !pane_id || !pane_id[0])
+    return -1;
+  for (i = 0; i < h->special.n_panes; i++) {
+    if (strcmp(h->special.panes[i], pane_id) == 0)
+      return i;
+  }
+  return -1;
+}
+
+
+int host_special_has_pane(const Host *h, const char *pane_id) {
+  return host_special_find_pane(h, pane_id) >= 0;
+}
+
+
+static void host_special_sync_primary_pane(Host *h) {
+  if (!h)
+    return;
+  if (h->special.n_panes > 0)
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s",
+             h->special.panes[0]);
+  else
+    h->special.pane[0] = '\0';
+}
+
+
+static void host_special_clear_panes(Host *h) {
+  if (!h)
+    return;
+  h->special.n_panes = 0;
+  h->special.pane[0] = '\0';
+  memset(h->special.panes, 0, sizeof(h->special.panes));
+}
+
+
+static void host_special_prune_to_layout(Host *h) {
+  const ServiceView *v;
+  int i = 0;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return;
+  while (i < h->special.n_panes) {
+    if (!host_special_pane_in_view(v, h->special.panes[i]))
+      host_special_remove_pane(h, h->special.panes[i]);
+    else
+      i++;
+  }
+}
+
+static void host_special_add_pane(Host *h, const char *pane_id) {
+  host_special_prune_to_layout(h);
+  if (!h || !pane_id || !pane_id[0])
+    return;
+  if (host_special_find_pane(h, pane_id) >= 0)
+    return;
+  if (h->special.n_panes >= HOST_SPECIAL_MAX_PANES)
+    return;
+  snprintf(h->special.panes[h->special.n_panes],
+           sizeof(h->special.panes[0]), "%s", pane_id);
+  h->special.n_panes++;
+  if (!h->special.pane[0])
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", pane_id);
+}
+
+
+static void host_special_remove_pane(Host *h, const char *pane_id) {
+  int idx;
+  int i;
+
+  if (!h || !pane_id || !pane_id[0])
+    return;
+  idx = host_special_find_pane(h, pane_id);
+  if (idx < 0)
+    return;
+  for (i = idx; i + 1 < h->special.n_panes; i++)
+    memcpy(h->special.panes[i], h->special.panes[i + 1],
+           sizeof(h->special.panes[0]));
+  h->special.n_panes--;
+  memset(h->special.panes[h->special.n_panes], 0,
+         sizeof(h->special.panes[0]));
+  if (strcmp(h->special.pane, pane_id) == 0)
+    host_special_sync_primary_pane(h);
+}
+
+
+static void host_special_begin(Host *h, int kind, const char *pane_id) {
+  if (!h)
+    return;
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_VC &&
+      kind != HOST_SPECIAL_VIEW_VC)
+    host_vc_cancel_ui(h, "switch");
+  h->special.active = 1;
+  h->special.kind = kind;
+  host_special_clear_panes(h);
+  if (pane_id && pane_id[0])
+    host_special_add_pane(h, pane_id);
+}
+
+void host_special_begin_ui(Host *h, int kind, const char *pane_id) {
+  host_special_begin(h, kind, pane_id);
+}
+
+void host_special_reset_ui(Host *h) {
+  if (!h)
+    return;
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+}
+
+void host_special_attach_ui(Host *h, int kind) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (v)
+    p = service_active_pane(v);
+  if (h->special.active && h->special.kind == kind) {
+    if (p && p->id && p->id[0]) {
+      host_special_add_pane(h, p->id);
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    }
+  }
+  else
+    host_special_begin(h, kind, p && p->id && p->id[0] ? p->id : NULL);
+}
+
+
+static int host_special_active_pane_member(Host *h) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!h || !h->special.active)
+    return 0;
+  if (!h->svc)
+    return 1;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 1;
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0])
+    return h->special.n_panes == 0;
+  return host_special_has_pane(h, p->id);
+}
+
+
+int host_special_on_active_pane(const Host *h) {
+  if (!h || !h->special.active || h->special.kind == HOST_SPECIAL_VIEW_NONE)
+    return 0;
+  return host_special_active_pane_member((Host *)h);
+}
+
+
+static const ServicePane *host_special_target_pane(Host *h) {
+  const ServiceView *v;
+  const ServicePane *active;
+  int i;
+
+  if (!h || !h->special.active || !h->svc)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v)
+    return NULL;
+  active = service_active_pane(v);
+  if (active && active->id && host_special_has_pane(h, active->id)) {
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", active->id);
+    return active;
+  }
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (p->id && host_special_has_pane(h, p->id)) {
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+      return p;
+    }
+  }
+  if (h->special.n_panes > 0) {
+    i = 0;
+    while (i < h->special.n_panes) {
+      if (!host_special_pane_in_view(v, h->special.panes[i]))
+        host_special_remove_pane(h, h->special.panes[i]);
+      else
+        i++;
+    }
+  }
+  if (active && active->id) {
+    host_special_add_pane(h, active->id);
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", active->id);
+    return active;
+  }
+  if (v->n_panes > 0) {
+    const ServicePane *p = &v->panes[0];
+
+    if (p->id) {
+      host_special_add_pane(h, p->id);
+      snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+    }
+    return p;
+  }
+  return NULL;
+}
+
+
+const ServicePane *host_special_pane_at(Host *h, double lx,
+                                               double ly,
+                                               const ServiceView **out_v) {
+  const ServiceView *v;
+  int s;
+  int bx;
+  int by;
+  int cell_col;
+  int cell_row;
+  int i;
+
+  if (out_v)
+    *out_v = NULL;
+  if (!h || !h->svc || !h->special.active || h->cell_w <= 0.0 ||
+      h->line_h <= 0)
+    return NULL;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return NULL;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
+  cell_row = (by - h->content_top) / h->line_h;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (!p->id || !host_special_has_pane(h, p->id))
+      continue;
+    if (cell_col >= p->x && cell_col < p->x + p->cols &&
+        cell_row >= p->y && cell_row < p->y + p->rows) {
+      if (out_v)
+        *out_v = v;
+      return p;
+    }
+  }
+  return NULL;
+}
+
+
+/* ---------- man page pointer link hit-testing ---------- */
+
+typedef struct {
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int row_h;
+  int text_x0;
+  int total_rows;
+  int page_rows;
+} HostManPaneGeom;
+
+/* Mirror host_man_draw_pane's pane/full-window rectangle, header/body/footer
+ * row grid and text origin in physical pixels. */
+static int host_man_pane_geom(Host *h, double lx, double ly,
+                              HostManPaneGeom *g) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  int s;
+  int W;
+  int has_tabs;
+  int content_rows;
+  int content_y0;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+
+  if (!h || !g || !host_man_active(h) || h->line_h <= 0 ||
+      h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->n_panes > 0) {
+    p = host_special_pane_at(h, lx, ly, NULL);
+    if (!p)
+      return 0;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    has_tabs = 0;
+    content_rows = p->viewport_rows > 0
+                       ? p->viewport_rows
+                       : p->rows - (has_tabs ? 1 : 0);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+        p == host_confirm_pane(h)) {
+      int shift = host_confirm_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v)) {
+      content_y0 += h->line_h;
+      content_rows -= 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+  }
+  else {
+    x0 = h->margin_px;
+    x1 = W - h->margin_px;
+    y0 = h->content_top;
+    y1 = h->status_top;
+    content_rows = (y1 - y0) / h->line_h;
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0;
+  }
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > W)
+    x1 = W;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  if (content_y0 < y0)
+    content_y0 = y0;
+  memset(g, 0, sizeof(*g));
+  g->s = s;
+  g->bx = (int)(lx * (double)s);
+  g->by = (int)(ly * (double)s);
+  g->x0 = x0;
+  g->y0 = y0;
+  g->x1 = x1;
+  g->y1 = y1;
+  g->content_y0 = content_y0;
+  g->content_rows = content_rows;
+  g->content_bottom = content_y0 + content_rows * h->line_h;
+  if (g->content_bottom > y1)
+    g->content_bottom = y1;
+  if (g->content_bottom <= content_y0)
+    return 0;
+  g->row_h = h->line_h;
+  g->text_x0 = x0 + 6 * s;
+  g->total_rows = content_rows;
+  g->page_rows = content_rows >= 4
+                     ? content_rows - 3
+                     : (content_rows > 1 ? content_rows - 1 : 1);
+  if (g->page_rows < 1)
+    g->page_rows = 1;
+  return 1;
+}
+
+
+static int host_man_footer_link_at(Host *h, const HostManPaneGeom *g,
+                                   int *link_index) {
+  const ServiceManResult *r = &h->man.result;
+  char links[2048];
+  size_t used;
+  int click_col;
+  int i;
+
+  if (!r->ok || r->n_links <= 0 || g->bx < g->text_x0)
+    return 0;
+  click_col = (int)floor(((double)g->bx - (double)g->text_x0) /
+                         h->cell_w);
+  if (click_col < 0)
+    return 0;
+  used = (size_t)snprintf(links, sizeof(links), "Links:");
+  for (i = 0; i < r->n_links && used + 24 < sizeof(links); i++) {
+    const ServiceManLink *l = &r->links[i];
+    char token[1200];
+    size_t sep_len;
+    size_t start;
+    size_t add;
+    size_t remaining;
+    int n;
+    int c0;
+    int c1;
+
+    n = snprintf(token, sizeof(token), "%s%s%s(%s)%s", i ? " | " : " ",
+                 i == h->man.link_index ? ">" : "",
+                 l->text ? l->text : "", l->href ? l->href : "",
+                 i == h->man.link_index ? "<" : "");
+    if (n < 0)
+      break;
+    sep_len = i ? 3 : 1;
+    remaining = sizeof(links) - used;
+    add = (size_t)n;
+    if (add >= remaining)
+      add = remaining - 1;
+    start = used + sep_len;
+    memcpy(links + used, token, add);
+    used += add;
+    links[used] = '\0';
+    if (start < used) {
+      c0 = display_width_segment(links, start, NULL);
+      c1 = display_width_segment(links, used, NULL);
+      if (click_col >= c0 && click_col < c1) {
+        *link_index = i;
+        return 1;
+      }
+    }
+    if ((size_t)n >= remaining)
+      break;
+  }
+  return 0;
+}
+
+
+static int host_man_inline_link_at(Host *h, const HostManPaneGeom *g,
+                                   const char *line, int li,
+                                   int *link_index) {
+  const ServiceManResult *r = &h->man.result;
+  int click_col;
+  int i;
+
+  if (!r->ok || !line || g->bx < g->text_x0)
+    return 0;
+  click_col = (int)floor(((double)g->bx - (double)g->text_x0) /
+                         h->cell_w);
+  if (click_col < 0)
+    return 0;
+  for (i = 0; i < r->n_links; i++) {
+    const ServiceManLink *l = &r->links[i];
+    const char *needle = l->text;
+    const char *p;
+    size_t nlen;
+
+    if (!needle || !needle[0] || l->line != li)
+      continue;
+    nlen = strlen(needle);
+    p = line;
+    while ((p = strstr(p, needle)) != NULL) {
+      size_t off = (size_t)(p - line);
+      int c0 = display_width_segment(line, off, NULL);
+      int c1 = display_width_segment(line, off + nlen, NULL);
+
+      if (click_col >= c0 && click_col < c1) {
+        *link_index = i;
+        return 1;
+      }
+      p += nlen;
+    }
+  }
+  return 0;
+}
+
+
+static int host_man_hit_test(Host *h, double lx, double ly,
+                             HostManPaneGeom *g_out, int *link_index,
+                             const char **region) {
+  const ServiceManResult *r = &h->man.result;
+  HostManPaneGeom g;
+  int row;
+
+  if (link_index)
+    *link_index = -1;
+  if (region)
+    *region = "outside";
+  if (!host_man_pane_geom(h, lx, ly, &g))
+    return 0;
+  if (g_out)
+    *g_out = g;
+  if (g.bx < g.x0 || g.bx >= g.x1 || g.by < g.y0 || g.by >= g.y1) {
+    if (region)
+      *region = "outside";
+    return 0;
+  }
+  if (g.by < g.content_y0 || g.by >= g.content_bottom) {
+    if (region)
+      *region = "pane_chrome";
+    return 1;
+  }
+  row = (g.by - g.content_y0) / g.row_h;
+  if (row == 0) {
+    if (region)
+      *region = "header";
+    return 1;
+  }
+  if (g.total_rows >= 4) {
+    if (row == g.total_rows - 2) {
+      if (region)
+        *region = "sections";
+      return 1;
+    }
+    if (row == g.total_rows - 1) {
+      if (host_man_footer_link_at(h, &g, link_index)) {
+        if (region)
+          *region = "footer_link";
+      }
+      else if (region) {
+        *region = "footer";
+      }
+      return 1;
+    }
+  }
+  if (row >= 1 && row <= g.page_rows) {
+    int li = h->man.scroll_top + row - 1;
+
+    if (r->ok && h->man.have_result && li >= 0 && li < r->n_lines) {
+      const char *line = r->lines[li] ? r->lines[li] : "";
+
+      if (host_man_inline_link_at(h, &g, line, li, link_index)) {
+        if (region)
+          *region = "inline_link";
+      }
+      else if (region) {
+        *region = "body";
+      }
+    }
+    else if (region) {
+      *region = "body";
+    }
+    return 1;
+  }
+  if (region)
+    *region = "blank";
+  return 1;
+}
+
+
+int host_man_link_hit_at(Host *h, double lx, double ly) {
+  int link = -1;
+
+  if (!host_man_active(h))
+    return -1;
+  (void)host_man_hit_test(h, lx, ly, NULL, &link, NULL);
+  return link;
+}
+
+
+int host_man_pointer_click(Host *h, double lx, double ly,
+                           const char *source) {
+  const ServiceManResult *r = NULL;
+  const char *region = "outside";
+  const char *src = source ? source : "pointer";
+  int link = -1;
+  int count = 0;
+  int hit;
+
+  if (!host_man_active(h))
+    return 0;
+  if (h->man.have_result && h->man.result.ok) {
+    r = &h->man.result;
+    count = r->n_links;
+  }
+  hit = host_man_hit_test(h, lx, ly, NULL, &link, &region);
+  if (hit && link >= 0) {
+    printf("info man_pointer action=select source=%s region=%s link_index=%d "
+           "link_count=%d\n", src, region ? region : "link", link, count);
+    fflush(stdout);
+    (void)host_man_open_link(h, link, 1, src);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  printf("info man_pointer action=noop source=%s region=%s reason=%s "
+         "link_index=-1 link_count=%d\n",
+         src, hit ? (region ? region : "body") : "outside",
+         hit ? "non_link" : "outside", count);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static const ServicePane *host_buffers_target_pane(Host *h) {
+  if (!host_buffers_active(h))
+    return NULL;
+  return host_special_target_pane(h);
+}
+
+
+static int host_buffers_body_rows(Host *h) {
+  const ServicePane *p = host_buffers_target_pane(h);
+  int rows;
+
+  if (p) {
+    int has_tabs = 0;
+
+    rows = p->viewport_rows > 0 ? p->viewport_rows
+                                : p->rows - (has_tabs ? 1 : 0);
+  }
+  else {
+    rows = h && h->line_h > 0
+               ? (h->status_top - h->content_top) / h->line_h : 1;
+  }
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static int host_buffers_ensure(Host *h, HostBuffersRow *rows, int *count_out,
+                               int *total_out, int *truncated_out) {
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int max_scroll;
+
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0) {
+    h->buflist.selection = 0;
+    h->buflist.scroll = 0;
+  }
+  else {
+    if (h->buflist.selection < 0)
+      h->buflist.selection = 0;
+    if (h->buflist.selection >= count)
+      h->buflist.selection = count - 1;
+    body = host_buffers_body_rows(h);
+    max_scroll = count > body ? count - body : 0;
+    if (h->buflist.scroll < 0)
+      h->buflist.scroll = 0;
+    if (h->buflist.scroll > max_scroll)
+      h->buflist.scroll = max_scroll;
+    if (h->buflist.selection < h->buflist.scroll)
+      h->buflist.scroll = h->buflist.selection;
+    if (h->buflist.selection >= h->buflist.scroll + body)
+      h->buflist.scroll = h->buflist.selection - body + 1;
+    if (h->buflist.scroll < 0)
+      h->buflist.scroll = 0;
+    if (h->buflist.scroll > max_scroll)
+      h->buflist.scroll = max_scroll;
+  }
+  if (count_out)
+    *count_out = count;
+  if (total_out)
+    *total_out = total;
+  if (truncated_out)
+    *truncated_out = truncated;
+  return count;
+}
+
+
+static const char *host_buffers_marker_name(char marker) {
+  if (marker == '~')
+    return "shell";
+  if (marker == '@')
+    return "code";
+  return "none";
+}
+
+
+static void host_buffers_log_items(Host *h, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int i;
+
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  for (i = 0; i < count; i++) {
+    const HostBuffersRow *r = &rows[i];
+    char vbuf[128];
+
+    log_escape_text(r->view, vbuf, sizeof(vbuf));
+    printf("info buffers_item index=%d ring_index=%d view=\"%s\" kind=%s "
+           "mode=%s marker=%s icon=%c modified=%d selected=%d pseudo=%d "
+           "name_len=%zu path_len=%zu source=%s mode_key=%s lang=%s "
+           "icon_name=%s\n",
+           i, r->ring_index, vbuf, r->kind, r->mode,
+           host_buffers_marker_name(r->marker), r->mode_icon, r->modified,
+           i == h->buflist.selection ? 1 : 0, r->pseudo,
+           strlen(r->name), strlen(r->path), source ? source : "",
+           r->mode_key[0] ? r->mode_key : "-",
+           r->lang[0] ? r->lang : "-",
+           r->icon_name[0] ? r->icon_name : "-");
+  }
+  fflush(stdout);
+}
+
+
+static void host_buffers_log_list(Host *h, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h)) {
+    printf("info buffers_list active=0 pane= total=0 count=0 selection=0 "
+           "scroll=0 filter_active=0 filter_edit=0 filter_len=0 truncated=0 "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  printf("info buffers_list active=1 pane=%s total=%d count=%d selection=%d "
+         "scroll=%d filter_active=%d filter_edit=%d filter_len=%zu "
+         "truncated=%d source=%s\n",
+         h->special.pane, total, count, h->buflist.selection,
+         h->buflist.scroll, h->buflist.filter[0] ? 1 : 0,
+         h->buflist.filter_edit, strlen(h->buflist.filter), truncated,
+         source ? source : "");
+  fflush(stdout);
+  (void)count;
+  host_buffers_log_items(h, source);
+}
+
+
+static void host_buffers_log_status(Host *h, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  const HostBuffersRow *sel = NULL;
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h)) {
+    printf("info buffers_status active=0 pane= total=0 count=0 selection=0 "
+           "selected_view= selected_kind= selected_mode= scroll=0 rows=%d "
+           "filter_active=0 filter_edit=0 filter_len=0 truncated=0 source=%s\n",
+           host_buffers_body_rows(h), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  if (count > 0 && h->buflist.selection >= 0 &&
+      h->buflist.selection < count)
+    sel = &rows[h->buflist.selection];
+  {
+    char vbuf[128] = "";
+
+    if (sel)
+      log_escape_text(sel->view, vbuf, sizeof(vbuf));
+    printf("info buffers_status active=1 pane=%s total=%d count=%d "
+           "selection=%d selected_view=\"%s\" selected_kind=%s "
+           "selected_mode=%s scroll=%d rows=%d filter_active=%d "
+           "filter_edit=%d filter_len=%zu truncated=%d source=%s\n",
+           h->special.pane, total, count, h->buflist.selection, vbuf,
+           sel ? sel->kind : "-", sel ? sel->mode : "-",
+           h->buflist.scroll, host_buffers_body_rows(h),
+           h->buflist.filter[0] ? 1 : 0, h->buflist.filter_edit,
+           strlen(h->buflist.filter), truncated, source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+void host_buffers_status_text(Host *h, char *out, size_t cap,
+                                     int log_safe) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  const HostBuffersRow *sel = NULL;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  char fbuf[HOST_BUFFERS_FILTER_CAP];
+
+  if (!h || !out || cap == 0)
+    return;
+  out[0] = '\0';
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  if (count > 0 && h->buflist.selection >= 0 &&
+      h->buflist.selection < count)
+    sel = &rows[h->buflist.selection];
+  if (log_safe)
+    snprintf(fbuf, sizeof(fbuf), "%s",
+             h->buflist.filter[0] ? "<redacted>" : "");
+  else
+    snprintf(fbuf, sizeof(fbuf), "%s", h->buflist.filter);
+  if (h->buflist.prompt_mode) {
+    if (fbuf[0] || h->buflist.filter[0])
+      snprintf(out, cap, "Switch to Buffer: %s",
+               fbuf[0] ? fbuf : "<redacted>");
+    else
+      snprintf(out, cap, "Switch to Buffer");
+  }
+  else if (h->buflist.filter_edit) {
+    if (fbuf[0] || h->buflist.filter[0])
+      snprintf(out, cap, "Buffers filter: %s",
+               fbuf[0] ? fbuf : (log_safe ? "<redacted>" : ""));
+    else
+      snprintf(out, cap, "Buffers filter");
+  }
+  else {
+    if (h->buflist.filter[0])
+      snprintf(out, cap, "Buffers: %s", fbuf);
+    else
+      snprintf(out, cap, "Buffers");
+  }
+  (void)count;
+  (void)total;
+  (void)truncated;
+  (void)sel;
+}
+
+
+static void host_buffers_close_ui(Host *h, const char *source,
+                                  const char *action) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int sel;
+  int scroll;
+
+  if (!host_buffers_active(h))
+    return;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  sel = h->buflist.selection;
+  scroll = h->buflist.scroll;
+  printf("info buffers_close action=%s total=%d count=%d selection=%d "
+         "scroll=%d truncated=%d source=%s\n",
+         action ? action : "close", total, count, sel, scroll, truncated,
+         source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->buflist.filter_edit = 0;
+  h->buflist.prompt_mode = 0;
+  h->buflist.suppress_close = 0;
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+void host_special_close_ui(Host *h, const char *source,
+                                  const char *action) {
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source, action);
+  else if (host_about_active(h))
+    host_about_close_ui(h, source, action);
+  else if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source, action);
+  else if (host_buffers_active(h))
+    host_buffers_close_ui(h, source, action);
+  else if (host_options_active(h))
+    host_options_close_ui(h, source, action);
+  else if (host_messages_active(h))
+    host_messages_close_ui(h, source, action);
+  else if (host_man_active(h)) {
+    if (action && strcmp(action, "bury") == 0)
+      host_man_bury_ui(h, source);
+    else
+      host_man_cancel_ui(h, source);
+  }
+  else if (host_vc_active(h)) {
+    if (action && strcmp(action, "bury") == 0)
+      host_vc_bury_ui(h, source);
+    else
+      host_vc_cancel_ui(h, source);
+  }
+}
+
+
+/* Close/bury a special buffer from the active pane only. Splitting clones the
+ * buffer view into another pane just like Electron Bred's same-Buf split, so
+ * replacing/burying it in one pane leaves the other pane's view intact; the
+ * full special state is reset only when the last pane view goes away. */
+void host_special_dismiss_active(Host *h, const char *source,
+                                        const char *action) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!h || !h->special.active)
+    return;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    host_special_prune_to_layout(h);
+    if (v && v->n_panes > 0) {
+      p = service_active_pane(v);
+      if (p && p->id && p->id[0] &&
+          host_special_has_pane(h, p->id) && h->special.n_panes > 1) {
+        host_special_remove_pane(h, p->id);
+        h->pending_prefix[0] = '\0';
+        h->redraw_needed = 1;
+        return;
+      }
+      if (!p || !p->id || !p->id[0] ||
+          !host_special_has_pane(h, p->id)) {
+        /* If the special still belongs to another pane in the current layout
+         * (for example a split sibling after burying this pane's copy), keep
+         * it alive there. Otherwise the active area tab switched away from
+         * the pane that owned it, so dismiss the stale host-local special. */
+        if (h->special.n_panes > 0)
+          return;
+        host_special_close_ui(h, source, action);
+        return;
+      }
+    }
+  }
+  host_special_close_ui(h, source, action);
+}
+
+
+static int host_special_pane_in_view(const ServiceView *v,
+                                     const char *pane_id) {
+  int i;
+
+  if (!v || !pane_id || !pane_id[0])
+    return 0;
+  for (i = 0; i < v->n_panes; i++) {
+    if (v->panes[i].id && strcmp(v->panes[i].id, pane_id) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+
+static int host_special_pane_in_snapshot(
+    char pre_panes[][HOST_SPECIAL_PANE_CAP], int pre_n_panes,
+    const char *pane_id) {
+  int i;
+
+  if (!pane_id || !pane_id[0])
+    return 0;
+  for (i = 0; i < pre_n_panes; i++) {
+    if (pre_panes[i][0] && strcmp(pre_panes[i], pane_id) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+
+void host_special_after_pane_request(
+    Host *h, const char *fields_json,
+    char pre_panes[][HOST_SPECIAL_PANE_CAP], int pre_n_panes,
+    const char *pre_active_pane, int pre_active_special) {
+  const ServiceView *v;
+  int i;
+
+  if (!h || !h->svc || !fields_json)
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  if (strstr(fields_json, "\"action\":\"split\"") != NULL) {
+    if (h->special.active && pre_active_special &&
+        strstr(fields_json, "\"view\":") == NULL) {
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+
+        if (!p->id || !p->id[0])
+          continue;
+        if (!host_special_pane_in_snapshot(pre_panes, pre_n_panes, p->id))
+          host_special_add_pane(h, p->id);
+      }
+    }
+    (void)pre_active_pane;
+    return;
+  }
+  if (strstr(fields_json, "\"action\":\"close\"") != NULL ||
+      strstr(fields_json, "\"action\":\"max\"") != NULL) {
+    if (h->special.active) {
+      i = 0;
+      while (h->special.active && i < h->special.n_panes) {
+        if (!host_special_pane_in_view(v, h->special.panes[i]))
+          host_special_remove_pane(h, h->special.panes[i]);
+        else
+          i++;
+      }
+      if (h->special.active && h->special.n_panes == 0)
+        host_special_close_ui(h, "service", "close");
+    }
+  }
+}
+
+
+int host_special_suppress_close(const Host *h) {
+  if (host_describe_active(h) && h->describe.suppress_close)
+    return 1;
+  if (host_about_active(h) && h->about.suppress_close)
+    return 1;
+  if (host_describe_command_active(h) && h->dcmd.suppress_close)
+    return 1;
+  if (host_buffers_active(h) && h->buflist.suppress_close)
+    return 1;
+  if (host_options_active(h) && h->options.suppress_close)
+    return 1;
+  if (host_man_active(h) && h->man.suppress_close)
+    return 1;
+  if (host_vc_active(h) && h->vc.suppress_close)
+    return 1;
+  if (host_messages_active(h) && h->messages.suppress_close)
+    return 1;
+  return 0;
+}
+
+
+static int host_buffers_open_impl(Host *h, const char *source,
+                                  int prompt_mode) {
+  const ServiceView *v;
+  const ServicePane *p;
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int was;
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!h || !h->svc)
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "buffers", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "buffers");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "buffers", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "buffers", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "buffers", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "buffers", "close");
+  v = service_client_view(h->svc);
+  p = service_active_pane(v);
+  if (!p || !p->id || !p->id[0]) {
+    printf("info buffers_open ok=0 active=0 reason=no_pane source=%s\n",
+           source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  was = host_buffers_active(h);
+  if (!was || prompt_mode || h->buflist.prompt_mode != prompt_mode) {
+    h->buflist.selection = 0;
+    h->buflist.scroll = 0;
+    h->buflist.filter[0] = '\0';
+    h->buflist.filter_before[0] = '\0';
+    h->buflist.filter_edit = prompt_mode ? 1 : 0;
+    h->buflist.prompt_mode = prompt_mode ? 1 : 0;
+    h->buflist.suppress_close = 0;
+  }
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_BUFFERS)
+    host_special_add_pane(h, p->id);
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_BUFFERS, p->id);
+  snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  h->pending_prefix[0] = '\0';
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  printf("info buffers_open ok=1 active=1 pane=%s total=%d count=%d "
+         "selection=%d scroll=%d filter_active=%d filter_len=%zu "
+         "truncated=%d prompt_mode=%d refreshed=%d source=%s\n",
+         h->special.pane, total, count, h->buflist.selection,
+         h->buflist.scroll, h->buflist.filter[0] ? 1 : 0,
+         strlen(h->buflist.filter), truncated, h->buflist.prompt_mode,
+         was ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (prompt_mode)
+    host_buffers_filter_changed(h, "prompt", source ? source : "key");
+  (void)rows;
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_buffers_open(Host *h, const char *source) {
+  return host_buffers_open_impl(h, source, 0);
+}
+
+
+int host_buffers_open_switch(Host *h, const char *source) {
+  return host_buffers_open_impl(h, source, 1);
+}
+
+
+static void host_buffers_log_select(Host *h, const HostBuffersRow *row,
+                                    int index, int count, const char *action,
+                                    const char *source) {
+  char vbuf[128] = "";
+
+  (void)h;
+  if (row)
+    log_escape_text(row->view, vbuf, sizeof(vbuf));
+  printf("info buffers_select index=%d view=\"%s\" kind=%s mode=%s count=%d "
+         "action=%s source=%s\n",
+         index, vbuf, row ? row->kind : "-", row ? row->mode : "-", count,
+         action ? action : "select", source ? source : "");
+  fflush(stdout);
+}
+
+
+static int host_buffers_select_index(Host *h, int index, const char *action,
+                                     const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  const HostBuffersRow *row = NULL;
+
+  if (!host_buffers_active(h))
+    return 0;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count > 0) {
+    if (index < 0)
+      index = 0;
+    if (index >= count)
+      index = count - 1;
+    h->buflist.selection = index;
+    row = &rows[index];
+  }
+  else {
+    index = 0;
+    h->buflist.selection = 0;
+  }
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  if (count > 0 && h->buflist.selection >= 0 &&
+      h->buflist.selection < count)
+    row = &rows[h->buflist.selection];
+  else
+    row = NULL;
+  host_buffers_log_select(h, row, h->buflist.selection, count, action,
+                          source);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+void host_buffers_move(Host *h, int delta, const char *action,
+                              const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h))
+    return;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0) {
+    host_buffers_select_index(h, 0, action, source);
+    return;
+  }
+  if (h->buflist.selection < 0)
+    h->buflist.selection = 0;
+  if (h->buflist.selection >= count)
+    h->buflist.selection = count - 1;
+  host_buffers_select_index(h, h->buflist.selection + delta, action,
+                            source);
+}
+
+
+static int host_buffers_refresh(Host *h, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h))
+    return 0;
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  printf("info buffers_refresh ok=1 pane=%s total=%d count=%d selection=%d "
+         "scroll=%d filter_active=%d filter_len=%zu truncated=%d source=%s\n",
+         h->special.pane, total, count, h->buflist.selection,
+         h->buflist.scroll, h->buflist.filter[0] ? 1 : 0,
+         strlen(h->buflist.filter), truncated, source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static void host_buffers_filter_changed(Host *h, const char *event,
+                                        const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h))
+    return;
+  h->buflist.selection = 0;
+  h->buflist.scroll = 0;
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  printf("info buffers_filter event=%s active=1 filter_len=%zu total=%d "
+         "count=%d selection=%d scroll=%d truncated=%d source=%s\n",
+         event ? event : "edit", strlen(h->buflist.filter), total, count,
+         h->buflist.selection, h->buflist.scroll, truncated,
+         source ? source : "");
+  fflush(stdout);
+  h->redraw_needed = 1;
+}
+
+
+static int host_buffers_filter_append(Host *h, const char *text,
+                                      const char *source) {
+  size_t used = strlen(h->buflist.filter);
+  size_t add = text ? strlen(text) : 0;
+  size_t i;
+
+  if (!host_buffers_active(h) || !h->buflist.filter_edit)
+    return 0;
+  for (i = 0; i < add && used + 1 < sizeof(h->buflist.filter); i++) {
+    unsigned char c = (unsigned char)text[i];
+
+    if (c < 0x20 || c == 0x7f)
+      continue;
+    h->buflist.filter[used++] = (char)c;
+  }
+  h->buflist.filter[used] = '\0';
+  host_buffers_filter_changed(h, "edit", source ? source : "key");
+  return 1;
+}
+
+
+static void host_buffers_filter_backspace(Host *h, const char *source) {
+  size_t n = strlen(h->buflist.filter);
+
+  if (n == 0)
+    return;
+  n--;
+  while (n > 0 && ((unsigned char)h->buflist.filter[n] & 0xc0) == 0x80)
+    n--;
+  h->buflist.filter[n] = '\0';
+  host_buffers_filter_changed(h, "edit", source ? source : "key");
+}
+
+
+static int host_buffers_find_target(Host *h, const char *target) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int i;
+  int digits = 1;
+
+  if (!target || !target[0])
+    return -1;
+  for (i = 0; target[i]; i++) {
+    if (target[i] < '0' || target[i] > '9') {
+      digits = 0;
+      break;
+    }
+  }
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0)
+    return -1;
+  if (digits) {
+    long idx = strtol(target, NULL, 10);
+
+    if (idx < 0)
+      return -1;
+    if (idx >= count)
+      return count - 1;
+    return (int)idx;
+  }
+  for (i = 0; i < count; i++) {
+    if (strcmp(rows[i].view, target) == 0)
+      return i;
+  }
+  for (i = 0; i < count; i++) {
+    if (strcmp(rows[i].name, target) == 0 ||
+        strcmp(host_buffers_basename(rows[i].name), target) == 0 ||
+        strcmp(rows[i].path, target) == 0)
+      return i;
+  }
+  for (i = 0; i < count; i++) {
+    if (host_buffers_contains_ci(rows[i].name, target) ||
+        host_buffers_contains_ci(rows[i].path, target) ||
+        host_buffers_contains_ci(rows[i].view, target))
+      return i;
+  }
+  return -1;
+}
+
+
+int host_buffers_activate_index(Host *h, int index,
+                                       const char *action,
+                                       const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  const HostBuffersRow *row;
+  const ServicePane *p;
+  const ServiceView *v;
+  char escview[256];
+  char escpane[256];
+  char fields[1024];
+  const char *op = "tab";
+  const char *code = "";
+  const char *focus = "";
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int ok;
+  int resp_ok;
+  int seq = 0;
+
+  if (!host_buffers_active(h) || !h->svc)
+    return 0;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0 || index < 0) {
+    printf("info buffers_activate ok=0 action=%s index=%d view= "
+           "reason=no_selection count=%d source=%s\n",
+           action ? action : "enter", index, count, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (index >= count)
+    index = count - 1;
+  h->buflist.selection = index;
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  row = &rows[index];
+  if (row->pseudo) {
+    printf("info buffers_activate ok=1 action=%s index=%d view=\"%s\" "
+           "mode=%s pseudo=1 source=%s\n",
+           action ? action : "enter", index, row->view, row->mode,
+           source ? source : "");
+    fflush(stdout);
+    h->redraw_needed = 1;
+    if (row->pseudo_activate)
+      row->pseudo_activate(h);
+    return 1;
+  }
+  if (json_escape_string(row->view, escview, sizeof(escview)) != 0) {
+    printf("info buffers_activate ok=0 action=%s index=%d view= "
+           "reason=escape_failed source=%s\n",
+           action ? action : "enter", index, source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  p = host_buffers_target_pane(h);
+  v = service_client_view(h->svc);
+  if (p && p->id && p->id[0] &&
+      v && host_area_tab_view_count(v, row->view) > 0 &&
+      json_escape_string(p->id, escpane, sizeof(escpane)) == 0) {
+    op = "tab";
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"select\",\"view\":\"%s\",\"pane\":\"%s\"",
+             escview, escpane);
+  }
+  else {
+    op = "focus";
+    op = "focus";
+    snprintf(fields, sizeof(fields), "\"view\":\"%s\"", escview);
+  }
+  h->buflist.suppress_close = 1;
+  ok = host_send_window_request(h, op, fields);
+  resp_ok = ok && service_client_last_ok(h->svc);
+  code = service_client_last_code(h->svc);
+  h->buflist.suppress_close = 0;
+  v = service_client_view(h->svc);
+  if (v) {
+    seq = v->seq;
+    focus = v->focus ? v->focus : "";
+  }
+  printf("info buffers_activate ok=%d action=%s index=%d view=\"%s\" "
+         "kind=%s mode=%s pane=%s op=%s response_ok=%d code=%s seq=%d "
+         "focus=%s source=%s\n",
+         resp_ok, action ? action : "enter", index, row->view, row->kind,
+         row->mode, h->special.pane, op, resp_ok, code ? code : "", seq,
+         focus, source ? source : "");
+  fflush(stdout);
+  if (resp_ok)
+    host_special_dismiss_active(h, source, "activate");
+  h->redraw_needed = 1;
+  return resp_ok;
+}
+
+
+int host_buffers_page_key(Host *h, const char *seq,
+                                 const char *source) {
+  int body;
+
+  if (!host_buffers_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  body = host_buffers_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_buffers_move(h, body, "page-down", source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_buffers_move(h, -body, "page-up", source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_buffers_key(Host *h, const char *seq) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (!host_buffers_active(h) || !seq)
+    return 0;
+  if (h->buflist.filter_edit) {
+    if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+      if (h->buflist.prompt_mode) {
+        host_special_dismiss_active(h, "key", "close");
+        return 1;
+      }
+      snprintf(h->buflist.filter, sizeof(h->buflist.filter), "%s",
+               h->buflist.filter_before);
+      h->buflist.filter_edit = 0;
+      host_buffers_filter_changed(h, "cancel", "key");
+      return 1;
+    }
+    if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+      if (h->buflist.prompt_mode) {
+        (void)host_buffers_activate_index(h, h->buflist.selection, "enter",
+                                          "key");
+        return 1;
+      }
+      h->buflist.filter_edit = 0;
+      (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+      printf("info buffers_filter event=commit active=1 filter_len=%zu "
+             "total=%d count=%d selection=%d scroll=%d truncated=%d "
+             "source=key\n", strlen(h->buflist.filter), total, count,
+             h->buflist.selection, h->buflist.scroll, truncated);
+      fflush(stdout);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (strcmp(seq, "Backspace") == 0) {
+      host_buffers_filter_backspace(h, "key");
+      return 1;
+    }
+    if (strcmp(seq, "C-u") == 0) {
+      h->buflist.filter[0] = '\0';
+      host_buffers_filter_changed(h, "clear", "key");
+      return 1;
+    }
+    if (h->buflist.prompt_mode) {
+      if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+          strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+        host_buffers_move(h, 1, "next", "key");
+        return 1;
+      }
+      if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+          strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+        host_buffers_move(h, -1, "prev", "key");
+        return 1;
+      }
+      if (host_buffers_page_key(h, seq, "key"))
+        return 1;
+      if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+        host_buffers_select_index(h, 0, "home", "key");
+        return 1;
+      }
+      if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+        host_buffers_select_index(h, 0x7fffffff, "end", "key");
+        return 1;
+      }
+      if (strcmp(seq, "g") == 0) {
+        (void)host_buffers_refresh(h, "key");
+        return 1;
+      }
+    }
+    else {
+      if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0) {
+        host_buffers_move(h, 1, "next", "key");
+        return 1;
+      }
+      if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0) {
+        host_buffers_move(h, -1, "prev", "key");
+        return 1;
+      }
+    }
+    if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+      host_buffers_filter_append(h, " ", "key");
+      return 1;
+    }
+    if (strlen(seq) == 1) {
+      unsigned char c = (unsigned char)seq[0];
+
+      if (c >= 0x20 && c != 0x7f) {
+        host_buffers_filter_append(h, seq, "key");
+        return 1;
+      }
+    }
+    host_key_empty(h, seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    /* Buffers mode inherits View bury: hide the list and bury the focused
+     * buffer through the shared service ring. */
+    (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_buffers_move(h, 1, "next", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_buffers_move(h, -1, "prev", "key");
+    return 1;
+  }
+  if (host_buffers_page_key(h, seq, "key"))
+    return 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    int body = host_buffers_body_rows(h);
+
+    if (body > 1)
+      body--;
+    host_buffers_move(h, body > 0 ? body : 1, "page-down", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    int body = host_buffers_body_rows(h);
+
+    if (body > 1)
+      body--;
+    host_buffers_move(h, -(body > 0 ? body : 1), "page-up", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_buffers_select_index(h, 0, "home", "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_buffers_select_index(h, 0x7fffffff, "end", "key");
+    return 1;
+  }
+  if (strcmp(seq, "Enter") == 0 || strcmp(seq, "Return") == 0) {
+    (void)host_buffers_activate_index(h, h->buflist.selection, "enter",
+                                      "key");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_buffers_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "f") == 0 || strcmp(seq, "/") == 0) {
+    snprintf(h->buflist.filter_before,
+             sizeof(h->buflist.filter_before), "%s", h->buflist.filter);
+    h->buflist.filter_edit = 1;
+    host_buffers_filter_changed(h, "open", "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+int host_buffers_text(Host *h, const char *text) {
+  if (!host_buffers_active(h))
+    return 0;
+  if (h->buflist.filter_edit) {
+    (void)host_buffers_filter_append(h, text, "key");
+    return 1;
+  }
+  /* Real Wayland plain keyboard keys arrive through host_apply_text_input;
+   * route single-character list keys (q/n/p/j/k/g/f/Space) to the list key
+   * handler so they behave like script key steps. */
+  if (text && text[0] && !text[1])
+    return host_buffers_key(h, text);
+  return 1;
+}
+
+
+int host_buffers_hit_at(Host *h, double lx, double ly,
+                               int *out_index) {
+  const ServiceView *v;
+  const ServicePane *p;
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int has_tabs;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int row;
+  int index;
+  int count;
+  int total = 0;
+  int truncated = 0;
+
+  if (out_index)
+    *out_index = -1;
+  if (!host_buffers_active(h) || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  p = host_special_pane_at(h, lx, ly, NULL);
+  if (!v || !p || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  x1 = h->margin_px +
+       (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > h->width * s)
+    x1 = h->width * s;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  has_tabs = 0;
+  content_y0 = y0 + (has_tabs ? h->line_h : 0);
+  content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                      : p->rows - (has_tabs ? 1 : 0);
+  if (content_rows < 1)
+    content_rows = 1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (bx < x0 || bx >= x1 || by < content_y0 || by >= content_bottom)
+    return 0;
+  row = (by - content_y0) / h->line_h;
+  if (row < 0 || row >= content_rows)
+    return 0;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  index = h->buflist.scroll + row;
+  if (out_index && index >= 0 && index < count)
+    *out_index = index;
+  return 1;
+}
+
+
+int host_buffers_pointer_click(Host *h, double lx, double ly) {
+  int index = -1;
+
+  if (!host_buffers_active(h))
+    return 0;
+  if (!host_buffers_hit_at(h, lx, ly, &index))
+    return 0;
+  if (index >= 0)
+    (void)host_buffers_activate_index(h, index, "click", "pointer");
+  return 1;
+}
+
+
+int host_buffers_scroll_by(Host *h, int delta, const char *source) {
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int body;
+  int max_scroll;
+  int before;
+
+  if (!host_buffers_active(h) || delta == 0)
+    return 0;
+  count = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &total,
+                               &truncated);
+  if (count <= 0) {
+    h->buflist.selection = 0;
+    h->buflist.scroll = 0;
+    return 0;
+  }
+  body = host_buffers_body_rows(h);
+  max_scroll = count > body ? count - body : 0;
+  before = h->buflist.scroll;
+  h->buflist.scroll += delta;
+  if (h->buflist.scroll < 0)
+    h->buflist.scroll = 0;
+  if (h->buflist.scroll > max_scroll)
+    h->buflist.scroll = max_scroll;
+  if (h->buflist.selection < h->buflist.scroll)
+    h->buflist.selection = h->buflist.scroll;
+  if (h->buflist.selection >= h->buflist.scroll + body)
+    h->buflist.selection = h->buflist.scroll + body - 1;
+  if (h->buflist.selection < 0)
+    h->buflist.selection = 0;
+  if (h->buflist.selection >= count)
+    h->buflist.selection = count - 1;
+  printf("info buffers_scroll action=scroll delta=%d total=%d count=%d "
+         "scroll=%d old_scroll=%d selection=%d rows=%d moved=%d source=%s\n",
+         delta, total, count, h->buflist.scroll, before,
+         h->buflist.selection, body, h->buflist.scroll != before ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  if (h->buflist.scroll != before)
+    h->redraw_needed = 1;
+  return h->buflist.scroll != before;
+}
+
+
+void host_buffers_draw_pane(Host *h, ShmBuffer *b,
+                                   const ServicePane *p, int x0, int y0,
+                                   int x1, int y1, int content_y0,
+                                   int content_rows, int has_tabs,
+                                   int focused) {
+  const HostPalette *pal = host_palette(h);
+  HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int count;
+  int total = 0;
+  int truncated = 0;
+  int content_bottom;
+  int row;
+  int i;
+
+  if (!host_buffers_active(h) || !p || !b)
+    return;
+  (void)y0;
+  (void)has_tabs;
+  (void)focused;
+  (void)host_buffers_ensure(h, rows, &count, &total, &truncated);
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (count <= 0) {
+    const char *msg = h->buflist.filter[0] ? "(no matching buffers)"
+                                           : "(no buffers)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  for (row = 0; row < content_rows; row++) {
+    int idx = h->buflist.scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    char prefix[HOST_BUFFERS_VIEW_CAP + 16];
+    char suffix[HOST_BUFFERS_MODE_CAP + HOST_BUFFERS_NAME_CAP +
+                HOST_BUFFERS_PATH_CAP + 40];
+    double baseline;
+    HostColor fg;
+    int icon_size = h->line_h - 4 * s;
+    int icon_x;
+
+    if (idx < 0 || idx >= count)
+      break;
+    i = idx;
+    if (i == h->buflist.selection)
+      buf_fill_color(b, x0 + 2 * s, row_y, x1 - 2 * s, row_y + h->line_h,
+                     pal->overlay_selected_bg);
+    fg = i == h->buflist.selection ? pal->text_emph : pal->text_primary;
+    snprintf(prefix, sizeof(prefix), "%c %-10.10s ",
+             rows[i].marker, rows[i].view);
+    baseline = (double)row_y + (double)h->ascent_px;
+    draw_text_run(h, b, prefix, strlen(prefix), (double)(x0 + 4 * s),
+                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+    if (icon_size < 6)
+      icon_size = 6;
+    if (icon_size > h->line_h - 2 * s)
+      icon_size = h->line_h - 2 * s;
+    icon_x = x0 + 4 * s +
+             (int)llround(13.0 * h->cell_w) +
+             (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
+                           (double)icon_size) / 2.0);
+    host_draw_mode_icon(h, b, rows[i].icon_kind, rows[i].icon_name,
+                        rows[i].icon_badge[0] ? rows[i].icon_badge : NULL,
+                        icon_x, row_y + (h->line_h - icon_size) / 2,
+                        icon_size, s, fg, x0, content_y0, x1,
+                        content_bottom);
+    snprintf(suffix, sizeof(suffix), "%-8.8s %-22.22s %s",
+             rows[i].mode, rows[i].name, rows[i].path);
+    draw_text_run(h, b, suffix, strlen(suffix),
+                  (double)(x0 + 4 * s) +
+                      (double)(1 + 1 + 10 + 1 + HOST_ML_ICON_COLS) *
+                          h->cell_w,
+                  baseline, x0, content_y0, x1, content_bottom, fg, 0);
+    (void)icon_x;
+  }
+}
+
+
+int host_buffers_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    (void)host_buffers_open(h, "script");
+  }
+  else if (strcmp(action, "prompt") == 0 ||
+           strcmp(action, "switch") == 0) {
+    (void)host_buffers_open_switch(h, "script");
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_buffers_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "list") == 0) {
+    host_buffers_log_list(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_buffers_log_status(h, "script");
+    host_buffers_log_items(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "prev") == 0) {
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    host_buffers_move(h, strcmp(action, "next") == 0 ? 1 : -1, action,
+                      "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    body = host_buffers_body_rows(h);
+    if (body > 1)
+      body--;
+    host_buffers_move(h, strcmp(action, "page-down") == 0 ? body : -body,
+                      action, "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    host_buffers_select_index(h, 0, "home", "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    host_buffers_select_index(h, 0x7fffffff, "end", "script");
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *target = trim_script_rest(c);
+    int found;
+
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    if (!target[0]) {
+      printf("info buffers_select ok=0 reason=empty_target source=script\n");
+      fflush(stdout);
+    }
+    else {
+      found = host_buffers_find_target(h, target);
+      if (found >= 0)
+        host_buffers_select_index(h, found, "select", "script");
+      else {
+        printf("info buffers_select ok=0 reason=not_found source=script\n");
+        fflush(stdout);
+      }
+    }
+  }
+  else if (strcmp(action, "filter") == 0) {
+    char *target = trim_script_rest(c);
+    size_t n = strlen(target);
+
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    if (n >= sizeof(h->buflist.filter))
+      n = sizeof(h->buflist.filter) - 1;
+    memcpy(h->buflist.filter, target, n);
+    h->buflist.filter[n] = '\0';
+    h->buflist.filter_edit = h->buflist.prompt_mode ? 1 : 0;
+    host_buffers_filter_changed(h, "script", "script");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    (void)host_buffers_refresh(h, "script");
+  }
+  else if (strcmp(action, "activate") == 0 ||
+           strcmp(action, "enter") == 0 ||
+           strcmp(action, "open-selected") == 0) {
+    if (!host_buffers_active(h))
+      (void)host_buffers_open(h, "script");
+    (void)host_buffers_activate_index(h, h->buflist.selection, action,
+                                      "script");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    HostCmdResult br = host_service_bury_action(h, "script");
+
+    if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+      return -1;
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  (void)host_buffers_scroll_by;
+  return 0;
+}
+
+
+int host_describe_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE;
+}
+
+
+static const ServicePane *host_describe_target_pane(Host *h) {
+  const ServiceView *v;
+
+  if (!h || !h->svc)
+    return NULL;
+  if (host_describe_active(h))
+    return host_special_target_pane(h);
+  v = service_client_view(h->svc);
+  return v ? service_active_pane(v) : NULL;
+}
+
+
+static void host_describe_dirname(const char *path, char *out, size_t cap) {
+  const char *slash;
+  size_t n;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!path || !path[0])
+    return;
+  slash = strrchr(path, '/');
+  if (!slash) {
+    snprintf(out, cap, "%s", ".");
+    return;
+  }
+  n = (size_t)(slash - path);
+  if (n == 0) {
+    snprintf(out, cap, "%s", "/");
+    return;
+  }
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(out, path, n);
+  out[n] = '\0';
+}
+
+
+static int host_describe_gather(Host *h, HostDescribeTarget *t) {
+  if (!t)
+    return 0;
+  memset(t, 0, sizeof(*t));
+  if (!h)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p;
+    const ServiceViewEntry *e = NULL;
+
+    if (!v)
+      return 0;
+    p = host_describe_target_pane(h);
+    if (h->describe.target_view[0])
+      e = service_view_find_entry(v, h->describe.target_view);
+    if (!e)
+      e = service_active_entry(v);
+    if (e) {
+      const char *path = "";
+      int compile;
+
+      host_mode_info_for_entry(e, &t->mi);
+      t->var_modified = e->modified ? 1 : 0;
+      snprintf(t->var_surface, sizeof(t->var_surface), "%s",
+               e->surface ? e->surface : (e->kind ? e->kind : ""));
+      snprintf(t->var_kind, sizeof(t->var_kind), "%s",
+               e->kind ? e->kind : "");
+      snprintf(t->var_view, sizeof(t->var_view), "%s",
+               e->id ? e->id : "");
+      if (e->kind && strcmp(e->kind, "editable") == 0) {
+        t->var_has_point = 1;
+        t->var_point_line = e->point_line;
+        t->var_point_col = e->point_col;
+      }
+      if (host_entry_is_dir(e)) {
+        path = e->listing_path ? e->listing_path : "";
+        host_buffers_copy_safe(t->name, sizeof(t->name),
+                               e->title ? e->title : path);
+        host_buffers_copy_safe(t->file, sizeof(t->file), "");
+        host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "dir");
+        host_buffers_copy_safe(t->dir, sizeof(t->dir), path);
+        host_buffers_copy_safe(t->path, sizeof(t->path), path);
+      }
+      else if (host_entry_is_code(e)) {
+        const char *sess = e->session_id ? e->session_id : "";
+
+        host_buffers_copy_safe(t->name, sizeof(t->name),
+                               e->title ? e->title : sess);
+        host_buffers_copy_safe(t->file, sizeof(t->file), "");
+        host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "code");
+        host_buffers_copy_safe(t->dir, sizeof(t->dir), "");
+        host_buffers_copy_safe(t->path, sizeof(t->path), sess);
+      }
+      else if (host_entry_is_output(e)) {
+        compile = (e->surface && strcmp(e->surface, "compile") == 0) ||
+                  (e->output_kind && strcmp(e->output_kind, "compile") == 0);
+
+        host_buffers_copy_safe(t->name, sizeof(t->name),
+                               e->title ? e->title : (compile ? "Compile"
+                                                              : "Shell"));
+        host_buffers_copy_safe(t->file, sizeof(t->file), "");
+        host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "output");
+        host_buffers_copy_safe(t->dir, sizeof(t->dir),
+                               e->output_cwd ? e->output_cwd : "");
+        host_buffers_copy_safe(t->path, sizeof(t->path),
+                               e->output_cwd ? e->output_cwd : "");
+      }
+      else if (host_entry_is_editable(e)) {
+        const char *bpath = (e->buffer_name && e->buffer_name[0])
+                                ? e->buffer_name
+                                : (e->title ? e->title : "");
+
+        host_buffers_copy_safe(t->name, sizeof(t->name),
+                               e->title ? e->title
+                                        : host_buffers_basename(bpath));
+        host_buffers_copy_safe(t->file, sizeof(t->file), bpath);
+        host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "file");
+        host_describe_dirname(bpath, t->dir, sizeof(t->dir));
+        host_buffers_copy_safe(t->path, sizeof(t->path), bpath);
+      }
+      else {
+        host_buffers_copy_safe(t->name, sizeof(t->name),
+                               e->title ? e->title : (e->id ? e->id : ""));
+        host_buffers_copy_safe(t->file, sizeof(t->file), "");
+        host_buffers_copy_safe(t->file_type, sizeof(t->file_type),
+                               e->kind ? e->kind
+                                       : (e->surface ? e->surface : "view"));
+        host_buffers_copy_safe(t->dir, sizeof(t->dir), "");
+        host_buffers_copy_safe(t->path, sizeof(t->path),
+                               e->title ? e->title : "");
+      }
+      (void)p;
+      host_mode_comment_tokens(t->mi.lang, t->comment_line,
+                               sizeof(t->comment_line), t->comment_block,
+                               sizeof(t->comment_block));
+      return 1;
+    }
+    if (v->n_panes == 0 && v->has_buffer) {
+      const char *name = v->buffer_name ? v->buffer_name : "";
+
+      host_mode_from_syntax(syntax_detect_language(name, NULL), "editable",
+                            v->modified ? 1 : 0, &t->mi);
+      host_buffers_copy_safe(t->name, sizeof(t->name),
+                             host_buffers_basename(name));
+      host_buffers_copy_safe(t->file, sizeof(t->file), name);
+      host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "file");
+      host_describe_dirname(name, t->dir, sizeof(t->dir));
+      host_buffers_copy_safe(t->path, sizeof(t->path), name);
+      t->var_modified = v->modified ? 1 : 0;
+      snprintf(t->var_surface, sizeof(t->var_surface), "%s", "window");
+      snprintf(t->var_kind, sizeof(t->var_kind), "%s", "editable");
+      snprintf(t->var_view, sizeof(t->var_view), "%s", "");
+      host_mode_comment_tokens(t->mi.lang, t->comment_line,
+                               sizeof(t->comment_line), t->comment_block,
+                               sizeof(t->comment_block));
+      return 1;
+    }
+    return 0;
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    const char *name = slice_current_name(h->core);
+    int line = 0;
+    int col = 0;
+
+    name = name ? name : "";
+    host_mode_from_syntax(syntax_detect_language(name, NULL), "core",
+                          slice_current_modified(h->core) ? 1 : 0, &t->mi);
+    host_buffers_copy_safe(t->name, sizeof(t->name),
+                           host_buffers_basename(name));
+    host_buffers_copy_safe(t->file, sizeof(t->file), name);
+    host_buffers_copy_safe(t->file_type, sizeof(t->file_type), "file");
+    host_describe_dirname(name, t->dir, sizeof(t->dir));
+    host_buffers_copy_safe(t->path, sizeof(t->path), name);
+    t->var_modified = slice_current_modified(h->core) ? 1 : 0;
+    snprintf(t->var_surface, sizeof(t->var_surface), "%s", "core");
+    snprintf(t->var_kind, sizeof(t->var_kind), "%s", "core");
+    snprintf(t->var_view, sizeof(t->var_view), "%s", name);
+    core_cursor_line_col(h, &line, &col);
+    t->var_has_point = 1;
+    t->var_point_line = line + 1;
+    t->var_point_col = col + 1;
+    host_mode_comment_tokens(t->mi.lang, t->comment_line,
+                             sizeof(t->comment_line), t->comment_block,
+                             sizeof(t->comment_block));
+    return 1;
+  }
+  return 0;
+}
+
+
+static void host_describe_add_line(char lines[][HOST_DESCRIBE_LINE_CAP],
+                                   int max, int *count, const char *fmt, ...) {
+  va_list ap;
+
+  if (!lines || !count || max <= 0 || *count >= max || !fmt)
+    return;
+  va_start(ap, fmt);
+  vsnprintf(lines[*count], HOST_DESCRIBE_LINE_CAP, fmt, ap);
+  va_end(ap);
+  (*count)++;
+}
+
+
+static int host_describe_build_lines(Host *h, HostDescribeTarget *t,
+                                     char lines[][HOST_DESCRIBE_LINE_CAP],
+                                     int max) {
+  int n = 0;
+  int i;
+  const char *space = " ";
+
+  if (!t || !lines || max <= 0)
+    return 0;
+  if (!host_describe_gather(h, t))
+    return 0;
+  host_describe_add_line(lines, max, &n, "%s", "Buffer Details");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "Buffer Name: %s",
+                         t->name[0] ? t->name : "-");
+  host_describe_add_line(lines, max, &n, "Buffer File: %s",
+                         t->file[0] ? t->file : "-");
+  host_describe_add_line(lines, max, &n, "Buffer File Type: %s",
+                         t->file_type[0] ? t->file_type : "-");
+  host_describe_add_line(lines, max, &n, "Buffer Dir: %s",
+                         t->dir[0] ? t->dir : "-");
+  host_describe_add_line(lines, max, &n, "Buffer Path: %s",
+                         t->path[0] ? t->path : "-");
+  host_describe_add_line(lines, max, &n, "Mode Name: %s", t->mi.mode_name);
+  host_describe_add_line(lines, max, &n, "Mode Key: %s", t->mi.mode_key);
+  host_describe_add_line(lines, max, &n, "Mode Backend Lang: %s",
+                         t->mi.lang[0] ? t->mi.lang : "-");
+  host_describe_add_line(lines, max, &n, "Comment Token: Line: %s",
+                         t->comment_line[0] ? t->comment_line : "-");
+  host_describe_add_line(lines, max, &n, "Comment Token: Block: %s",
+                         t->comment_block[0] ? t->comment_block : "-");
+  host_describe_add_line(lines, max, &n, "Mode Icon Name: %s",
+                         t->mi.icon_name[0] ? t->mi.icon_name : "-");
+  host_describe_add_line(lines, max, &n, "Minor Modes: %s", "(none)");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "%s", "Options");
+  if (h && h->options.count > 0) {
+    for (i = 0; i < h->options.count; i++) {
+      const HostOption *o = &h->options.items[i];
+      char disp[HOST_OPTION_DISPLAY_CAP];
+
+      host_option_display_text(o, disp, sizeof(disp));
+      host_describe_add_line(lines, max, &n, "  %s: %s (%s)", o->name,
+                             disp[0] ? disp : "-", o->type);
+    }
+  }
+  else
+    host_describe_add_line(lines, max, &n, "  %s", "(none)");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "%s", "Vars");
+  host_describe_add_line(lines, max, &n, "  surface: %s",
+                         t->var_surface[0] ? t->var_surface : space);
+  host_describe_add_line(lines, max, &n, "  kind: %s",
+                         t->var_kind[0] ? t->var_kind : space);
+  host_describe_add_line(lines, max, &n, "  view: %s",
+                         t->var_view[0] ? t->var_view : space);
+  host_describe_add_line(lines, max, &n, "  modified: %d",
+                         t->var_modified);
+  if (t->var_has_point)
+    host_describe_add_line(lines, max, &n, "  point: %d:%d",
+                           t->var_point_line, t->var_point_col);
+  return n;
+}
+
+
+static int host_describe_body_rows(Host *h) {
+  int rows;
+
+  if (!h)
+    return 1;
+  if (h->svc) {
+    const ServicePane *p = host_describe_target_pane(h);
+
+    if (p) {
+      int has_tabs = 0;
+
+      rows = p->viewport_rows > 0 ? p->viewport_rows
+                                  : p->rows - (has_tabs ? 1 : 0);
+    }
+    else
+      rows = h->line_h > 0
+                 ? (h->status_top - h->content_top) / h->line_h : 1;
+  }
+  else
+    rows = h && h->line_h > 0
+               ? (h->status_top - h->content_top) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static void host_describe_clamp(Host *h, int *lines_out,
+                                HostDescribeTarget *t_out,
+                                int *scroll_out, int *rows_out) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n;
+  int rows;
+  int max_scroll;
+
+  n = host_describe_active(h)
+          ? host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES)
+          : 0;
+  rows = host_describe_body_rows(h);
+  max_scroll = n > rows ? n - rows : 0;
+  if (h) {
+    if (h->describe.scroll < 0)
+      h->describe.scroll = 0;
+    if (h->describe.scroll > max_scroll)
+      h->describe.scroll = max_scroll;
+  }
+  if (lines_out)
+    *lines_out = n;
+  if (t_out)
+    *t_out = t;
+  if (scroll_out)
+    *scroll_out = h ? h->describe.scroll : 0;
+  if (rows_out)
+    *rows_out = rows;
+}
+
+
+static void host_describe_log_lines(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n;
+  int i;
+
+  n = h && host_describe_active(h)
+          ? host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES)
+          : 0;
+  for (i = 0; i < n; i++) {
+    char esc[HOST_DESCRIBE_LINE_CAP * 2];
+
+    log_escape_text(lines[i], esc, sizeof(esc));
+    printf("info describe_buffer_line index=%d text=\"%s\" source=%s\n",
+           i, esc, source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+static void host_describe_log_status(Host *h, const char *source) {
+  char vbuf[160] = "";
+  int n = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_describe_active(h)) {
+    printf("info describe_buffer_status active=0 pane= target_view= "
+           "surface=- mode_key=- lang=- icon=- lines=0 scroll=0 rows=%d "
+           "source=%s\n",
+           host_describe_body_rows(h), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  host_describe_clamp(h, &n, NULL, &scroll, &rows);
+  log_escape_text(h->describe.target_view, vbuf, sizeof(vbuf));
+  printf("info describe_buffer_status active=1 pane=%s target_view=\"%s\" "
+         "surface=%s mode_key=%s lang=%s icon=%s lines=%d scroll=%d rows=%d "
+         "source=%s\n",
+         h->special.pane, vbuf,
+         h->describe.surface[0] ? h->describe.surface : "-",
+         h->describe.mode_key[0] ? h->describe.mode_key : "-",
+         h->describe.lang[0] ? h->describe.lang : "-",
+         h->describe.icon_name[0] ? h->describe.icon_name : "-",
+         n, scroll, rows, source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_describe_close_ui(Host *h, const char *source,
+                                   const char *action) {
+  int n = 0;
+  int scroll = 0;
+
+  if (!host_describe_active(h))
+    return;
+  host_describe_clamp(h, &n, NULL, &scroll, NULL);
+  printf("info describe_buffer_close action=%s pane=%s target_view=\"%s\" "
+         "lines=%d scroll=%d source=%s\n",
+         action ? action : "close", h->special.pane,
+         h->describe.target_view, n, scroll, source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->describe.target_view[0] = '\0';
+  h->describe.scroll = 0;
+  h->describe.suppress_close = 0;
+  h->describe.last_lines = 0;
+  h->describe.surface[0] = '\0';
+  h->describe.mode_key[0] = '\0';
+  h->describe.lang[0] = '\0';
+  h->describe.icon_name[0] = '\0';
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+int host_describe_buffer_open(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n = 0;
+  int was;
+  int rows;
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *e = NULL;
+  char vbuf[160] = "";
+
+  if (!h || (!h->svc && !h->core))
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "describe", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "describe");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "describe", "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "describe", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "describe", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "describe", "close");
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    e = service_active_entry(v);
+    if ((!p || !p->id) && !(v->n_panes == 0 && v->has_buffer)) {
+      printf("info describe_buffer_open ok=0 active=0 reason=no_pane "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+  }
+  was = host_describe_active(h);
+  if (!was)
+    h->describe.scroll = 0;
+  h->describe.suppress_close = 0;
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE) {
+    if (p && p->id)
+      host_special_add_pane(h, p->id);
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE,
+                       p && p->id ? p->id : NULL);
+  if (p && p->id)
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  else
+    h->special.pane[0] = '\0';
+  if (h->svc) {
+    snprintf(h->describe.target_view, sizeof(h->describe.target_view), "%s",
+             e && e->id ? e->id : "");
+  }
+  else
+    h->describe.target_view[0] = '\0';
+  h->pending_prefix[0] = '\0';
+  n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
+  if (n <= 0) {
+    host_describe_close_ui(h, source, "close");
+    printf("info describe_buffer_open ok=0 active=0 reason=no_buffer "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(h->describe.surface, sizeof(h->describe.surface), "%s",
+           t.mi.surface);
+  snprintf(h->describe.mode_key, sizeof(h->describe.mode_key), "%s",
+           t.mi.mode_key);
+  snprintf(h->describe.lang, sizeof(h->describe.lang), "%s", t.mi.lang);
+  snprintf(h->describe.icon_name, sizeof(h->describe.icon_name), "%s",
+           t.mi.icon_name);
+  h->describe.last_lines = n;
+  host_describe_clamp(h, &n, &t, NULL, &rows);
+  log_escape_text(h->describe.target_view, vbuf, sizeof(vbuf));
+  printf("info describe_buffer_open ok=1 active=1 pane=%s target_view=\"%s\" "
+         "surface=%s mode_key=%s lang=%s icon=%s lines=%d scroll=%d rows=%d "
+         "refreshed=%d source=%s\n",
+         h->special.pane, vbuf, t.mi.surface, t.mi.mode_key,
+         t.mi.lang[0] ? t.mi.lang : "-", t.mi.icon_name, n,
+         h->describe.scroll, rows, was ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  host_describe_log_lines(h, source ? source : "open");
+  (void)e;
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static int host_describe_refresh(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n;
+  int rows;
+
+  if (!host_describe_active(h))
+    return 0;
+  n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
+  if (n > 0) {
+    snprintf(h->describe.surface, sizeof(h->describe.surface), "%s",
+             t.mi.surface);
+    snprintf(h->describe.mode_key, sizeof(h->describe.mode_key), "%s",
+             t.mi.mode_key);
+    snprintf(h->describe.lang, sizeof(h->describe.lang), "%s", t.mi.lang);
+    snprintf(h->describe.icon_name, sizeof(h->describe.icon_name), "%s",
+             t.mi.icon_name);
+  }
+  h->describe.last_lines = n;
+  host_describe_clamp(h, &n, &t, NULL, &rows);
+  printf("info describe_buffer_refresh ok=1 pane=%s target_view=\"%s\" "
+         "surface=%s mode_key=%s lang=%s icon=%s lines=%d scroll=%d rows=%d "
+         "source=%s\n",
+         h->special.pane, h->describe.target_view,
+         t.mi.surface, t.mi.mode_key, t.mi.lang[0] ? t.mi.lang : "-",
+         t.mi.icon_name, n, h->describe.scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+  host_describe_log_lines(h, source ? source : "refresh");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_describe_scroll_by(Host *h, int delta, const char *source) {
+  int n = 0;
+  int rows = 0;
+  int before;
+  int max_scroll;
+
+  if (!host_describe_active(h) || delta == 0)
+    return 0;
+  host_describe_clamp(h, &n, NULL, NULL, &rows);
+  max_scroll = n > rows ? n - rows : 0;
+  before = h->describe.scroll;
+  h->describe.scroll += delta;
+  if (h->describe.scroll < 0)
+    h->describe.scroll = 0;
+  if (h->describe.scroll > max_scroll)
+    h->describe.scroll = max_scroll;
+  printf("info describe_buffer_scroll action=scroll delta=%d lines=%d "
+         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         delta, n, h->describe.scroll, before, rows, max_scroll,
+         h->describe.scroll != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (h->describe.scroll != before)
+    h->redraw_needed = 1;
+  return h->describe.scroll != before;
+}
+
+
+int host_describe_page_key(Host *h, const char *seq,
+                                  const char *source) {
+  int body;
+
+  if (!host_describe_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  body = host_describe_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_describe_scroll_by(h, body, source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_describe_scroll_by(h, -body, source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_describe_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_describe_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_describe_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_describe_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_describe_scroll_by(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_describe_scroll_by(h, -1, "key");
+    return 1;
+  }
+  if (host_describe_page_key(h, seq, "key"))
+    return 1;
+  body = host_describe_body_rows(h);
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_describe_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_describe_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_describe_scroll_by(h, -0x7fffffff, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_describe_scroll_by(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+int host_describe_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    if (!host_describe_buffer_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_describe_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_describe_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_describe_active(h) &&
+        !host_describe_buffer_open(h, "script"))
+      return -1;
+    (void)host_describe_refresh(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_describe_log_status(h, "script");
+    host_describe_log_lines(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_describe_active(h))
+      (void)host_describe_buffer_open(h, "script");
+    host_describe_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_describe_active(h))
+      (void)host_describe_buffer_open(h, "script");
+    host_describe_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_describe_active(h))
+      (void)host_describe_buffer_open(h, "script");
+    body = host_describe_body_rows(h);
+    if (body > 1)
+      body--;
+    host_describe_scroll_by(h,
+                            strcmp(action, "page-down") == 0 ? body : -body,
+                            "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_describe_active(h))
+      (void)host_describe_buffer_open(h, "script");
+    host_describe_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_describe_active(h))
+      (void)host_describe_buffer_open(h, "script");
+    host_describe_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+static void host_describe_draw_lines(Host *h, ShmBuffer *b,
+                                     char lines[][HOST_DESCRIBE_LINE_CAP],
+                                     int n, int scroll, int x0, int y0,
+                                     int x1, int y1, int content_y0,
+                                     int content_rows) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom = content_y0 + content_rows * h->line_h;
+  int row;
+
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (n <= 0) {
+    const char *msg = "(no buffer details)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  if (scroll < 0)
+    scroll = 0;
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    double baseline = (double)row_y + (double)h->ascent_px;
+    int heading;
+
+    if (idx < 0 || idx >= n)
+      break;
+    if (!lines[idx][0])
+      continue;
+    heading = strcmp(lines[idx], "Buffer Details") == 0 ||
+              strcmp(lines[idx], "Options") == 0 ||
+              strcmp(lines[idx], "Vars") == 0;
+    draw_text_run(h, b, lines[idx], strlen(lines[idx]),
+                  (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                  content_bottom,
+                  heading ? pal->text_emph : pal->text_primary, 0);
+  }
+  (void)y0;
+}
+
+
+void host_describe_draw_pane(Host *h, ShmBuffer *b,
+                                    const ServicePane *p, int x0, int y0,
+                                    int x1, int y1, int content_y0,
+                                    int content_rows, int has_tabs,
+                                    int focused) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n;
+  int scroll;
+
+  if (!host_describe_active(h) || !p || !b)
+    return;
+  (void)has_tabs;
+  (void)focused;
+  n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
+  host_describe_clamp(h, &n, NULL, &scroll, NULL);
+  host_describe_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1,
+                           content_y0, content_rows);
+}
+
+
+void host_describe_draw_core(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n;
+  int scroll;
+  int rows;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+
+  if (!host_describe_active(h) || !b)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0)
+      return;
+  }
+  x0 = h->margin_px;
+  x1 = b->w - h->margin_px;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->background);
+  n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
+  scroll = h->describe.scroll;
+  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  if (n > rows) {
+    if (scroll > n - rows)
+      scroll = n - rows;
+  }
+  else
+    scroll = 0;
+  if (scroll < 0)
+    scroll = 0;
+  h->describe.scroll = scroll;
+  host_describe_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, y0,
+                           rows);
+  (void)s;
+}
+
+
+void host_describe_status_text(Host *h, char *out, size_t cap,
+                                      int log_safe) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  HostDescribeTarget t;
+  int n = 0;
+  int scroll;
+  int rows;
+
+  if (!h || !out || cap == 0)
+    return;
+  out[0] = '\0';
+  n = host_describe_build_lines(h, &t, lines, HOST_DESCRIBE_MAX_LINES);
+  host_describe_clamp(h, &n, NULL, &scroll, &rows);
+  (void)log_safe;
+  (void)scroll;
+  (void)rows;
+  if (t.name[0])
+    snprintf(out, cap, "Help: Buffer  %s", t.name);
+  else if (log_safe && h->describe.target_view[0])
+    snprintf(out, cap, "Help: Buffer");
+  else if (t.mi.valid && t.mi.mode_name[0])
+    snprintf(out, cap, "Help: Buffer  %s", t.mi.mode_name);
+  else
+    snprintf(out, cap, "Help: Buffer");
+}
+
+
+/* ---------- About help special view (C-h a / C-h C-a / "about") ---------- */
+
+int host_about_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_ABOUT;
+}
+
+
+static int host_help_body_rows(Host *h, const ServicePane *p) {
+  int rows = 1;
+
+  if (p) {
+    int has_tabs = 0;
+
+    rows = p->viewport_rows > 0 ? p->viewport_rows
+                                : p->rows - (has_tabs ? 1 : 0);
+  }
+  else if (h && h->line_h > 0)
+    rows = (h->status_top - h->content_top) / h->line_h;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+#define HOST_ABOUT_MAX_LINKS 8
+#define HOST_ABOUT_PATH_CAP 4096
+#define HOST_ABOUT_LINK_DIR 1
+#define HOST_ABOUT_LINK_FILE 2
+
+typedef struct {
+  int line;
+  int byte_start;
+  int byte_len;
+  int kind;
+  const char *target;
+  char path[HOST_ABOUT_PATH_CAP];
+} HostAboutLink;
+
+typedef struct {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  HostAboutLink links[HOST_ABOUT_MAX_LINKS];
+  int n_links;
+} HostAboutModel;
+
+/* Resolve the Trich app/checkout root from the running host executable without
+ * spilling the path into logs (A-g e / goto trich uses the same rule in
+ * host_commands.c; kept local so the About work stays host-only). */
+static int host_about_app_dir_resolve(char *out, size_t cap) {
+  char exe[4096];
+  char cur[4096];
+  char cand[4096];
+  char rp[4096];
+  ssize_t n;
+  char *slash;
+  int depth;
+
+  if (!out || cap < 2)
+    return 0;
+  out[0] = '\0';
+  n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (n <= 0 || (size_t)n >= sizeof(exe))
+    return 0;
+  exe[n] = '\0';
+  slash = strrchr(exe, '/');
+  if (slash)
+    *slash = '\0';
+  else
+    snprintf(exe, sizeof(exe), "%s", ".");
+  if (!exe[0])
+    snprintf(exe, sizeof(exe), "%s", "/");
+  snprintf(cur, sizeof(cur), "%s", exe);
+  for (depth = 0; depth < 16; depth++) {
+    const char *base = strrchr(cur, '/');
+    char *s;
+
+    base = base ? base + 1 : cur;
+    if (strcmp(base, "host-wayland") == 0) {
+      struct stat st;
+
+      snprintf(cand, sizeof(cand), "%s", cur);
+      s = strrchr(cand, '/');
+      if (s) {
+        if (s == cand)
+          snprintf(cand, sizeof(cand), "%s", "/");
+        else
+          *s = '\0';
+        if (stat(cand, &st) == 0 && S_ISDIR(st.st_mode)) {
+          if (realpath(cand, rp))
+            snprintf(out, cap, "%s", rp);
+          else
+            snprintf(out, cap, "%s", cand);
+          return 1;
+        }
+      }
+    }
+    {
+      struct stat st;
+      int k = snprintf(cand, sizeof(cand), "%s/package.json", cur);
+
+      if (k > 0 && (size_t)k < sizeof(cand) &&
+          stat(cand, &st) == 0 && S_ISREG(st.st_mode)) {
+        if (realpath(cur, rp))
+          snprintf(out, cap, "%s", rp);
+        else
+          snprintf(out, cap, "%s", cur);
+        return 1;
+      }
+    }
+    if (strcmp(cur, "/") == 0 || !cur[0])
+      break;
+    slash = strrchr(cur, '/');
+    if (!slash)
+      break;
+    if (slash == cur)
+      snprintf(cur, sizeof(cur), "%s", "/");
+    else
+      *slash = '\0';
+  }
+  return 0;
+}
+
+static void host_about_add_line(HostAboutModel *m, const char *fmt, ...) {
+  va_list ap;
+
+  if (!m || !fmt || m->n >= HOST_DESCRIBE_MAX_LINES)
+    return;
+  va_start(ap, fmt);
+  vsnprintf(m->lines[m->n], HOST_DESCRIBE_LINE_CAP, fmt, ap);
+  va_end(ap);
+  m->n++;
+}
+
+/* Append a labelled path row and, when linkable, record only the path value
+ * bytes as the clickable segment (labels stay plain text). */
+static void host_about_add_path_line(HostAboutModel *m, const char *label,
+                                     const char *path, int kind,
+                                     const char *target, int linkable) {
+  char prefix[128];
+  int idx;
+  size_t plen;
+  size_t plen_line;
+
+  if (!m || !label)
+    return;
+  if (!path || !path[0]) {
+    host_about_add_line(m, "  %s: (none)", label);
+    return;
+  }
+  if (!linkable) {
+    host_about_add_line(m, "  %s: %s", label, path);
+    return;
+  }
+  idx = m->n;
+  if (idx >= HOST_DESCRIBE_MAX_LINES)
+    return;
+  plen = (size_t)snprintf(prefix, sizeof(prefix), "  %s: ", label);
+  if (plen >= sizeof(prefix))
+    return;
+  m->n++;
+  snprintf(m->lines[idx], HOST_DESCRIBE_LINE_CAP, "%s%s", prefix, path);
+  plen_line = strlen(m->lines[idx]);
+  if (m->n_links < HOST_ABOUT_MAX_LINKS && plen < plen_line &&
+      strlen(path) < HOST_ABOUT_PATH_CAP) {
+    HostAboutLink *l = &m->links[m->n_links];
+
+    memset(l, 0, sizeof(*l));
+    l->line = idx;
+    l->byte_start = (int)plen;
+    l->byte_len = (int)(plen_line - plen);
+    l->kind = kind;
+    l->target = target ? target : "path";
+    snprintf(l->path, sizeof(l->path), "%s", path);
+    m->n_links++;
+  }
+}
+
+static int host_about_build_model(Host *h, HostAboutModel *m) {
+  const char *profile;
+  const char *profile_cfg;
+  const char *workspace;
+  const char *working;
+  const char *service;
+  char app_dir[4096];
+  char copying[4104];
+  int app_ok;
+  int schema = 0;
+  int cfg_ok;
+  int workspace_ok;
+  int working_ok;
+
+  if (!h || !m)
+    return 0;
+  memset(m, 0, sizeof(*m));
+  profile = h->profile.loaded && h->profile.profile[0]
+                ? h->profile.profile : "default";
+  profile_cfg = h->opt.profile_config_path &&
+                        h->opt.profile_config_path[0]
+                    ? h->opt.profile_config_path : "(none)";
+  workspace = h->host_file_root[0]
+                  ? h->host_file_root
+                  : (h->opt.work_dir && h->opt.work_dir[0]
+                         ? h->opt.work_dir : "(unset)");
+  working = h->opt.work_dir && h->opt.work_dir[0]
+                ? h->opt.work_dir : "(unset)";
+  cfg_ok = h->opt.profile_config_path && h->opt.profile_config_path[0];
+  workspace_ok = workspace[0] && strcmp(workspace, "(unset)") != 0;
+  working_ok = h->opt.work_dir && h->opt.work_dir[0];
+  app_dir[0] = '\0';
+  app_ok = host_about_app_dir_resolve(app_dir, sizeof(app_dir));
+  if (app_ok)
+    snprintf(copying, sizeof(copying), "%s/COPYING", app_dir);
+  else
+    snprintf(copying, sizeof(copying), "%s", "(unavailable)");
+  if (h->svc) {
+    schema = service_client_negotiated_schema(h->svc);
+    service = "connected (trich-context v1)";
+  }
+  else
+    service = "not connected (core mode)";
+
+  host_about_add_line(m, "%s", "Trich");
+  host_about_add_line(m, "%s", "");
+  host_about_add_line(m, "%s",
+                      "Browser editor thing.");
+  host_about_add_line(m, "%s",
+                      "Trich is the direct Wayland host and slice "
+                      "core.");
+  host_about_add_line(m, "%s", "");
+  host_about_add_line(m, "%s", "Runtime");
+  host_about_add_line(m, "  Host: Trich");
+  host_about_add_line(m, "  Version: %s", TRICH_HOST_VERSION);
+  host_about_add_line(m, "  Host PID: %ld", (long)getpid());
+  host_about_add_line(m, "  Host Binary: trich-host");
+  host_about_add_line(m, "  Host Build: trich");
+  host_about_add_line(m,
+                      "  Protocol: trich-context v1 (Unix socket)");
+  host_about_add_line(m, "  Adapters: Wayland "
+                      "(xdg-shell, wl_shm, xkbcommon), fontconfig/"
+                      "FreeType/HarfBuzz, slice core");
+  host_about_add_line(m, "  Service: %s", service);
+  if (h->svc && schema > 0)
+    host_about_add_line(m, "  View Schema: %d", schema);
+  host_about_add_line(m, "  Backend: %s",
+                      h->svc ? "context service" : "slice core");
+  host_about_add_line(m, "%s", "");
+  host_about_add_line(m, "%s", "Locations");
+  host_about_add_line(m, "  Profile: %s", profile);
+  host_about_add_path_line(m, "Profile Config", profile_cfg,
+                           HOST_ABOUT_LINK_FILE, "profile_config", cfg_ok);
+  host_about_add_path_line(m, "Init File", profile_cfg,
+                           HOST_ABOUT_LINK_FILE, "init_file", cfg_ok);
+  host_about_add_path_line(m, "Workspace Root", workspace,
+                           HOST_ABOUT_LINK_DIR, "workspace_root",
+                           workspace_ok);
+  host_about_add_path_line(m, "Working Dir", working,
+                           HOST_ABOUT_LINK_DIR, "working_dir", working_ok);
+  host_about_add_path_line(m, "App Dir",
+                           app_ok ? app_dir : "(unavailable)",
+                           HOST_ABOUT_LINK_DIR, "app_dir", app_ok);
+  host_about_add_line(m, "  Options: Options buffer "
+                      "(A-x options)");
+  host_about_add_line(m, "%s", "");
+  host_about_add_line(m, "%s", "Licence");
+  host_about_add_path_line(m, "COPYING", copying,
+                           HOST_ABOUT_LINK_FILE, "copying", app_ok);
+  host_about_add_line(m, "%s",
+                      "  CC0 1.0 Universal public domain dedication.");
+  host_about_add_line(m, "%s",
+                      "  Distributed without warranty; see COPYING in the "
+                      "Trich repository root.");
+  return m->n;
+}
+
+
+static void host_about_clamp_scroll(Host *h, int n, int *scroll_out,
+                                    int *rows_out) {
+  const ServicePane *p = host_about_active(h)
+                             ? host_special_target_pane(h) : NULL;
+  int rows = host_help_body_rows(h, p);
+  int max_scroll = n > rows ? n - rows : 0;
+
+  if (h) {
+    if (h->about.scroll < 0)
+      h->about.scroll = 0;
+    if (h->about.scroll > max_scroll)
+      h->about.scroll = max_scroll;
+  }
+  if (scroll_out)
+    *scroll_out = h ? h->about.scroll : 0;
+  if (rows_out)
+    *rows_out = rows;
+}
+
+
+static int host_about_clamp(Host *h, int *lines_out, int *scroll_out,
+                            int *rows_out) {
+  HostAboutModel m;
+  int n = host_about_active(h)
+              ? host_about_build_model(h, &m) : 0;
+
+  host_about_clamp_scroll(h, n, scroll_out, rows_out);
+  if (lines_out)
+    *lines_out = n;
+  return n;
+}
+
+
+static void host_about_log_lines(Host *h, const char *source) {
+  HostAboutModel m;
+  int n;
+  int i;
+
+  n = h && host_about_active(h)
+          ? host_about_build_model(h, &m) : 0;
+  for (i = 0; i < n; i++) {
+    char esc[HOST_DESCRIBE_LINE_CAP * 2];
+
+    log_escape_text(m.lines[i], esc, sizeof(esc));
+    printf("info about_line index=%d text=\"%s\" source=%s\n",
+           i, esc, source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+static void host_about_log_status(Host *h, const char *source) {
+  int n = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_about_active(h)) {
+    printf("info about_status active=0 pane= lines=0 scroll=0 rows=%d "
+           "source=%s\n",
+           host_help_body_rows(h, NULL), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  host_about_clamp(h, &n, &scroll, &rows);
+  printf("info about_status active=1 pane=%s lines=%d scroll=%d rows=%d "
+         "source=%s\n",
+         h->special.pane, n, scroll, rows, source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_about_close_ui(Host *h, const char *source,
+                                const char *action) {
+  int n = 0;
+  int scroll = 0;
+
+  if (!host_about_active(h))
+    return;
+  host_about_clamp(h, &n, &scroll, NULL);
+  printf("info about_close action=%s pane=%s lines=%d scroll=%d source=%s\n",
+         action ? action : "close", h->special.pane, n, scroll,
+         source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->about.scroll = 0;
+  h->about.suppress_close = 0;
+  h->about.last_lines = 0;
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+int host_about_open(Host *h, const char *source) {
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  HostAboutModel m;
+  int n = 0;
+  int was;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!h || (!h->svc && !h->core))
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "about", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "about");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "about", "close");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "about", "close");
+  if (host_describe_command_active(h))
+    host_describe_command_close_ui(h, source ? source : "about", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "about", "close");
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    if ((!p || !p->id) && !(v->n_panes == 0 && v->has_buffer)) {
+      printf("info about_open ok=0 active=0 reason=no_pane source=%s\n",
+             source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+  }
+  was = host_about_active(h);
+  if (!was) {
+    h->about.scroll = 0;
+    h->about.suppress_close = 0;
+  }
+  if (h->special.active && h->special.kind == HOST_SPECIAL_VIEW_ABOUT) {
+    if (p && p->id)
+      host_special_add_pane(h, p->id);
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_ABOUT,
+                       p && p->id ? p->id : NULL);
+  if (p && p->id)
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  else
+    h->special.pane[0] = '\0';
+  h->pending_prefix[0] = '\0';
+  n = host_about_build_model(h, &m);
+  h->about.last_lines = n;
+  host_about_clamp_scroll(h, n, &scroll, &rows);
+  printf("info about_open ok=1 active=1 pane=%s lines=%d scroll=%d rows=%d "
+         "refreshed=%d source=%s\n",
+         h->special.pane, n, scroll, rows, was ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  host_about_log_lines(h, source ? source : "open");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static int host_about_refresh(Host *h, const char *source) {
+  HostAboutModel m;
+  int n;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_about_active(h))
+    return 0;
+  n = host_about_build_model(h, &m);
+  h->about.last_lines = n;
+  host_about_clamp_scroll(h, n, &scroll, &rows);
+  printf("info about_refresh ok=1 pane=%s lines=%d scroll=%d rows=%d "
+         "source=%s\n", h->special.pane, n, scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+  host_about_log_lines(h, source ? source : "refresh");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_about_scroll_by(Host *h, int delta, const char *source) {
+  int n = 0;
+  int rows = 0;
+  int before;
+  int max_scroll;
+
+  if (!host_about_active(h) || delta == 0)
+    return 0;
+  host_about_clamp(h, &n, NULL, &rows);
+  max_scroll = n > rows ? n - rows : 0;
+  before = h->about.scroll;
+  h->about.scroll += delta;
+  if (h->about.scroll < 0)
+    h->about.scroll = 0;
+  if (h->about.scroll > max_scroll)
+    h->about.scroll = max_scroll;
+  printf("info about_scroll action=scroll delta=%d lines=%d scroll=%d "
+         "old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         delta, n, h->about.scroll, before, rows, max_scroll,
+         h->about.scroll != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (h->about.scroll != before)
+    h->redraw_needed = 1;
+  return h->about.scroll != before;
+}
+
+
+int host_about_page_key(Host *h, const char *seq, const char *source) {
+  int body;
+
+  if (!host_about_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_about_scroll_by(h, body, source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_about_scroll_by(h, -body, source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_about_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_about_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_about_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_about_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_about_scroll_by(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_about_scroll_by(h, -1, "key");
+    return 1;
+  }
+  if (host_about_page_key(h, seq, "key"))
+    return 1;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_about_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_about_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_about_scroll_by(h, -0x7fffffff, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_about_scroll_by(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+int host_about_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    if (!host_about_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_about_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_about_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_about_active(h) && !host_about_open(h, "script"))
+      return -1;
+    (void)host_about_refresh(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_about_log_status(h, "script");
+    host_about_log_lines(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_about_active(h))
+      (void)host_about_open(h, "script");
+    host_about_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_about_active(h))
+      (void)host_about_open(h, "script");
+    host_about_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_about_active(h))
+      (void)host_about_open(h, "script");
+    body = host_help_body_rows(h, host_special_target_pane(h));
+    if (body > 1)
+      body--;
+    host_about_scroll_by(h,
+                         strcmp(action, "page-down") == 0 ? body : -body,
+                         "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_about_active(h))
+      (void)host_about_open(h, "script");
+    host_about_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_about_active(h))
+      (void)host_about_open(h, "script");
+    host_about_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+static void host_help_draw_lines(Host *h, ShmBuffer *b,
+                                 char lines[][HOST_DESCRIBE_LINE_CAP],
+                                 int n, int scroll, int x0, int y0,
+                                 int x1, int y1, int content_y0,
+                                 int content_rows, int dcmd) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom = content_y0 + content_rows * h->line_h;
+  int row;
+
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (n <= 0) {
+    const char *msg = dcmd ? "(no command details)" : "(no about details)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  if (scroll < 0)
+    scroll = 0;
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    double baseline = (double)row_y + (double)h->ascent_px;
+    int heading;
+
+    if (idx < 0 || idx >= n)
+      break;
+    if (!lines[idx][0])
+      continue;
+    heading = strcmp(lines[idx], "Trich") == 0 ||
+              strcmp(lines[idx], "Runtime") == 0 ||
+              strcmp(lines[idx], "Locations") == 0 ||
+              strcmp(lines[idx], "Licence") == 0 ||
+              strcmp(lines[idx], "Describe Cmd") == 0;
+    draw_text_run(h, b, lines[idx], strlen(lines[idx]),
+                  (double)(x0 + 4 * s), baseline, x0, content_y0, x1,
+                  content_bottom,
+                  heading ? pal->text_emph : pal->text_primary, 0);
+  }
+  (void)y0;
+}
+
+
+static int host_about_heading(const char *line) {
+  return strcmp(line, "Trich") == 0 ||
+         strcmp(line, "Runtime") == 0 ||
+         strcmp(line, "Locations") == 0 ||
+         strcmp(line, "Licence") == 0;
+}
+
+
+/* Draw About rows with plain labels/headings and link-colored path values.
+ * The link spans match HostAboutModel byte offsets and host_about_pane_geom's
+ * display-column hit grid. */
+static void host_about_draw_lines(Host *h, ShmBuffer *b,
+                                  const HostAboutModel *m, int scroll,
+                                  int x0, int y0, int x1, int y1,
+                                  int content_y0, int content_rows) {
+  const HostPalette *pal = host_palette(h);
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int content_bottom = content_y0 + content_rows * h->line_h;
+  int row;
+
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0 || x1 <= x0)
+    return;
+  if (!m || m->n <= 0) {
+    const char *msg = "(no about details)";
+
+    draw_text_run(h, b, msg, strlen(msg), (double)(x0 + 4 * s),
+                  (double)content_y0 + (double)h->ascent_px, x0,
+                  content_y0, x1, content_bottom, pal->text_dim, 0);
+    return;
+  }
+  if (scroll < 0)
+    scroll = 0;
+  for (row = 0; row < content_rows; row++) {
+    int idx = scroll + row;
+    int row_y = content_y0 + row * h->line_h;
+    double baseline = (double)row_y + (double)h->ascent_px;
+    const char *line;
+    size_t line_len;
+    size_t off = 0;
+    double pen_x = (double)(x0 + 4 * s);
+    HostColor base_color;
+    int li;
+
+    if (idx < 0 || idx >= m->n)
+      break;
+    line = m->lines[idx];
+    if (!line[0])
+      continue;
+    base_color = host_about_heading(line) ? pal->text_emph
+                                          : pal->text_primary;
+    line_len = strlen(line);
+    for (li = 0; li < m->n_links; li++) {
+      const HostAboutLink *l = &m->links[li];
+      size_t st;
+      size_t len;
+      int cols;
+
+      if (l->line != idx)
+        continue;
+      st = (size_t)l->byte_start;
+      len = (size_t)l->byte_len;
+      if (st > line_len)
+        continue;
+      if (st + len > line_len)
+        len = line_len - st;
+      if (st < off) {
+        off = st + len;
+        continue;
+      }
+      if (st > off) {
+        size_t seg = st - off;
+
+        draw_text_run(h, b, line + off, seg, pen_x, baseline, x0,
+                      content_y0, x1, content_bottom, base_color, 0);
+        cols = display_width_segment(line + off, seg, NULL);
+        pen_x += (double)cols * h->cell_w;
+      }
+      if (len > 0) {
+        draw_text_run(h, b, line + st, len, pen_x, baseline, x0,
+                      content_y0, x1, content_bottom, pal->dir_link, 0);
+        cols = display_width_segment(line + st, len, NULL);
+        pen_x += (double)cols * h->cell_w;
+      }
+      off = st + len;
+    }
+    if (off < line_len) {
+      draw_text_run(h, b, line + off, line_len - off, pen_x, baseline, x0,
+                    content_y0, x1, content_bottom, base_color, 0);
+    }
+  }
+  (void)y0;
+}
+
+
+void host_about_draw_pane(Host *h, ShmBuffer *b,
+                                const ServicePane *p, int x0, int y0,
+                                int x1, int y1, int content_y0,
+                                int content_rows, int has_tabs,
+                                int focused) {
+  HostAboutModel m;
+  int scroll = 0;
+
+  if (!host_about_active(h) || !p || !b)
+    return;
+  (void)has_tabs;
+  (void)focused;
+  host_about_build_model(h, &m);
+  host_about_clamp_scroll(h, m.n, &scroll, NULL);
+  host_about_draw_lines(h, b, &m, scroll, x0, y0, x1, y1,
+                        content_y0, content_rows);
+}
+
+
+void host_about_draw_core(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  HostAboutModel m;
+  int scroll;
+  int rows;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+
+  if (!host_about_active(h) || !b)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0)
+      return;
+  }
+  x0 = h->margin_px;
+  x1 = b->w - h->margin_px;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->background);
+  host_about_build_model(h, &m);
+  scroll = h->about.scroll;
+  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  if (m.n > rows) {
+    if (scroll > m.n - rows)
+      scroll = m.n - rows;
+  }
+  else
+    scroll = 0;
+  if (scroll < 0)
+    scroll = 0;
+  h->about.scroll = scroll;
+  host_about_draw_lines(h, b, &m, scroll, x0, y0, x1, y1, y0, rows);
+}
+
+
+typedef struct {
+  int s;
+  int bx;
+  int by;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int row_h;
+  int text_x0;
+} HostAboutPaneGeom;
+
+/* Mirror host_about_draw_pane/draw_core and the service pane grid in physical
+ * pixels so pointer hit-testing shares the scaled drawing/scroll geometry. */
+static int host_about_pane_geom(Host *h, double lx, double ly,
+                                HostAboutPaneGeom *g) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  int s;
+  int W;
+  int content_rows;
+  int content_y0;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+
+  if (!h || !g || !host_about_active(h) || h->line_h <= 0 ||
+      h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->n_panes > 0) {
+    p = host_special_pane_at(h, lx, ly, NULL);
+    if (!p)
+      return 0;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    content_rows = p->viewport_rows > 0 ? p->viewport_rows
+                                        : p->rows;
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0;
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+        p == host_confirm_pane(h)) {
+      int shift = host_confirm_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v)) {
+      content_y0 += h->line_h;
+      content_rows -= 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+  }
+  else {
+    x0 = h->margin_px;
+    x1 = W - h->margin_px;
+    y0 = h->content_top;
+    y1 = h->status_top;
+    content_rows = (y1 - y0) / h->line_h;
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0;
+  }
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > W)
+    x1 = W;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  if (content_y0 < y0)
+    content_y0 = y0;
+  memset(g, 0, sizeof(*g));
+  g->s = s;
+  g->bx = (int)(lx * (double)s);
+  g->by = (int)(ly * (double)s);
+  g->x0 = x0;
+  g->y0 = y0;
+  g->x1 = x1;
+  g->y1 = y1;
+  g->content_y0 = content_y0;
+  g->content_rows = content_rows;
+  g->content_bottom = content_y0 + content_rows * h->line_h;
+  if (g->content_bottom > y1)
+    g->content_bottom = y1;
+  if (g->content_bottom <= content_y0)
+    return 0;
+  g->row_h = h->line_h;
+  g->text_x0 = x0 + 4 * s;
+  return 1;
+}
+
+
+static int host_about_hit_test(Host *h, double lx, double ly,
+                               HostAboutModel *m_out, int *link_index,
+                               int *line_out, const char **region) {
+  HostAboutModel m;
+  HostAboutPaneGeom g;
+  int n;
+  int scroll;
+  int rows_clamp;
+  int max_scroll;
+  int row;
+  int idx;
+  int click_col;
+  int i;
+
+  if (link_index)
+    *link_index = -1;
+  if (line_out)
+    *line_out = -1;
+  if (region)
+    *region = "outside";
+  if (!host_about_active(h))
+    return 0;
+  if (!host_about_pane_geom(h, lx, ly, &g))
+    return 0;
+  if (g.bx < g.x0 || g.bx >= g.x1 || g.by < g.y0 || g.by >= g.y1) {
+    if (region)
+      *region = "outside";
+    return 0;
+  }
+  if (g.by < g.content_y0 || g.by >= g.content_bottom) {
+    if (region)
+      *region = "pane_chrome";
+    return 1;
+  }
+  n = host_about_build_model(h, &m);
+  rows_clamp = host_help_body_rows(h, host_special_target_pane(h));
+  max_scroll = n > rows_clamp ? n - rows_clamp : 0;
+  scroll = h ? h->about.scroll : 0;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  row = (g.by - g.content_y0) / g.row_h;
+  if (row < 0 || row >= g.content_rows) {
+    if (region)
+      *region = "blank";
+    return 1;
+  }
+  idx = scroll + row;
+  if (line_out)
+    *line_out = idx;
+  if (idx < 0 || idx >= n || g.bx < g.text_x0) {
+    if (region)
+      *region = idx < 0 || idx >= n ? "out_of_range" : "text_prefix";
+    return 1;
+  }
+  click_col = (int)floor(((double)g.bx - (double)g.text_x0) /
+                         h->cell_w);
+  if (click_col < 0)
+    click_col = 0;
+  for (i = 0; i < m.n_links; i++) {
+    const HostAboutLink *l = &m.links[i];
+    const char *line;
+    size_t line_len;
+    size_t st;
+    size_t len;
+    int c0;
+    int c1;
+
+    if (l->line != idx)
+      continue;
+    line = m.lines[idx];
+    line_len = strlen(line);
+    st = (size_t)l->byte_start;
+    len = (size_t)l->byte_len;
+    if (st > line_len)
+      continue;
+    if (st + len > line_len)
+      len = line_len - st;
+    c0 = display_width_segment(line, st, NULL);
+    c1 = display_width_segment(line, st + len, NULL);
+    if (click_col >= c0 && click_col < c1) {
+      if (link_index)
+        *link_index = i;
+      if (m_out)
+        *m_out = m;
+      if (region)
+        *region = "link";
+      return 1;
+    }
+  }
+  if (region)
+    *region = "body";
+  if (m_out)
+    *m_out = m;
+  return 1;
+}
+
+
+int host_about_link_hit_at(Host *h, double lx, double ly) {
+  int link = -1;
+
+  if (!host_about_active(h))
+    return -1;
+  (void)host_about_hit_test(h, lx, ly, NULL, &link, NULL, NULL);
+  return link;
+}
+
+
+static void host_about_link_result_log(Host *h, const HostAboutLink *l,
+                                       int line, const char *action,
+                                       const char *region,
+                                       const char *reason, const char *source,
+                                       int ok, int response_ok,
+                                       const char *code, int no_mutation) {
+  char esc_path[768];
+  char esc_code[128];
+
+  (void)h;
+  log_escape_text_limit(l && l->path[0] ? l->path : "",
+                        esc_path, sizeof(esc_path), 240);
+  log_escape_text_limit(code ? code : "", esc_code, sizeof(esc_code), 60);
+  printf("info about_link action=%s source=%s region=%s target=%s kind=%s "
+         "line=%d path=\"%s\" ok=%d response_ok=%d code=%s%s%s%s\n",
+         action ? action : "noop", source ? source : "pointer",
+         region ? region : "outside",
+         l ? l->target : "-",
+         l ? (l->kind == HOST_ABOUT_LINK_DIR ? "dir" : "file") : "-",
+         line, esc_path, ok, response_ok, esc_code,
+         reason && reason[0] ? " reason=" : "",
+         reason && reason[0] ? reason : "",
+         no_mutation ? " no_mutation=1" : "");
+  fflush(stdout);
+}
+
+
+static int host_about_open_link(Host *h, const HostAboutLink *l, int line,
+                                const char *source) {
+  char esc_path[HOST_ABOUT_PATH_CAP * 2];
+  char fields[HOST_ABOUT_PATH_CAP * 2 + 256];
+  const char *op;
+  const char *code;
+  int ok;
+  int response_ok;
+
+  if (!h || !l || !l->path[0]) {
+    host_about_link_result_log(h, l, line, "noop", "link", "invalid_path",
+                               source, 0, 0, "invalid_path", 1);
+    return 0;
+  }
+  op = l->kind == HOST_ABOUT_LINK_DIR ? "open-dir" : "open-file";
+  if (!h->svc) {
+    host_about_link_result_log(h, l, line, "noop", "link", "no_service",
+                               source, 0, 0, "no_service", 1);
+    return 0;
+  }
+  if (json_escape_string(l->path, esc_path, sizeof(esc_path)) != 0) {
+    host_about_link_result_log(h, l, line, "noop", "link", "invalid_path",
+                               source, 0, 0, "invalid_path", 1);
+    return 0;
+  }
+  if (strcmp(op, "open-dir") == 0)
+    snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+             esc_path);
+  else
+    snprintf(fields, sizeof(fields),
+             "\"path\":\"%s\",\"line\":1,\"col\":1,\"replace\":true",
+             esc_path);
+  ok = host_send_window_request(h, op, fields);
+  response_ok = ok && service_client_last_ok(h->svc) ? 1 : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  if (ok && response_ok) {
+    if (l->kind == HOST_ABOUT_LINK_DIR)
+      (void)host_recent_add_path(h, 1, l->path, "about");
+    else
+      (void)host_recent_add_path(h, 0, l->path, "about");
+  }
+  host_about_link_result_log(h, l, line, "select", "link", NULL, source,
+                             ok && response_ok, response_ok, code, 0);
+  h->redraw_needed = 1;
+  return ok && response_ok;
+}
+
+
+int host_about_pointer_click(Host *h, double lx, double ly,
+                             const char *source) {
+  HostAboutModel m;
+  const char *region = "outside";
+  const char *src = source ? source : "pointer";
+  int link = -1;
+  int line = -1;
+  int hit;
+
+  if (!host_about_active(h))
+    return 0;
+  memset(&m, 0, sizeof(m));
+  hit = host_about_hit_test(h, lx, ly, &m, &link, &line, &region);
+  if (hit && link >= 0 && link < m.n_links) {
+    const HostAboutLink *l = &m.links[link];
+
+    (void)host_about_open_link(h, l, line, src);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  {
+    const char *reason = "outside";
+
+    if (hit) {
+      if (region && strcmp(region, "out_of_range") == 0)
+        reason = "out_of_range";
+      else
+        reason = "non_link";
+    }
+    host_about_link_result_log(h, NULL, line, "noop",
+                               hit ? (region ? region : "body") : "outside",
+                               reason, src, 0, 0, "", 1);
+  }
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+void host_about_status_text(Host *h, char *out, size_t cap, int log_safe) {
+  if (!h || !out || cap == 0)
+    return;
+  (void)log_safe;
+  snprintf(out, cap, "Help: About Trich");
+}
+
+
+/* ---------- Describe Cmd help special view (C-h c / "describe command") --- */
+
+int host_describe_command_active(const Host *h) {
+  return h && h->special.active &&
+         h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_COMMAND;
+}
+
+
+static int host_describe_command_build_lines(
+    Host *h, char lines[][HOST_DESCRIBE_LINE_CAP], int max) {
+  const HostCommand *cmd = NULL;
+  char keys[512];
+  char ctx[64];
+  char surf[96];
+  int n = 0;
+
+  if (!h || !lines || max <= 0)
+    return 0;
+  if (h->dcmd.command[0])
+    cmd = host_command_find_name(h, h->dcmd.command);
+  if (cmd) {
+    if (cmd->key && cmd->key[0]) {
+      if (strcmp(cmd->name, "about") == 0)
+        snprintf(keys, sizeof(keys), "%s (alias C-h C-a)", cmd->key);
+      else
+        snprintf(keys, sizeof(keys), "%s", cmd->key);
+    }
+    else
+      snprintf(keys, sizeof(keys), "%s", "(unbound)");
+    host_command_contexts_text(cmd, ctx, sizeof(ctx));
+    host_command_modes_text(cmd, surf, sizeof(surf));
+  }
+  else {
+    snprintf(keys, sizeof(keys), "%s", "(unbound)");
+    snprintf(ctx, sizeof(ctx), "%s", "none");
+    snprintf(surf, sizeof(surf), "%s", "none");
+  }
+  host_describe_add_line(lines, max, &n, "%s", "Describe Cmd");
+  host_describe_add_line(lines, max, &n, "%s", "");
+  host_describe_add_line(lines, max, &n, "Command: %s",
+                         cmd ? cmd->name
+                             : (h->dcmd.command[0] ? h->dcmd.command : "-"));
+  host_describe_add_line(lines, max, &n, "Description: %s",
+                         cmd && cmd->description && cmd->description[0]
+                             ? cmd->description : "-");
+  host_describe_add_line(lines, max, &n, "Keys: %s", keys);
+  host_describe_add_line(lines, max, &n, "Contexts: %s", ctx);
+  host_describe_add_line(lines, max, &n, "Surfaces: %s", surf);
+  host_describe_add_line(lines, max, &n,
+                         "Source File: host-wayland/host_commands.c");
+  host_describe_add_line(lines, max, &n, "Source Symbol: host_commands[]");
+  return n;
+}
+
+
+static int host_describe_command_clamp(Host *h, int *lines_out,
+                                       int *scroll_out, int *rows_out) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  const ServicePane *p = host_describe_command_active(h)
+                             ? host_special_target_pane(h) : NULL;
+  int n = host_describe_command_active(h)
+              ? host_describe_command_build_lines(
+                    h, lines, HOST_DESCRIBE_MAX_LINES)
+              : 0;
+  int rows = host_help_body_rows(h, p);
+  int max_scroll = n > rows ? n - rows : 0;
+
+  if (h) {
+    if (h->dcmd.scroll < 0)
+      h->dcmd.scroll = 0;
+    if (h->dcmd.scroll > max_scroll)
+      h->dcmd.scroll = max_scroll;
+  }
+  if (lines_out)
+    *lines_out = n;
+  if (scroll_out)
+    *scroll_out = h ? h->dcmd.scroll : 0;
+  if (rows_out)
+    *rows_out = rows;
+  return n;
+}
+
+
+static void host_describe_command_log_lines(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int i;
+
+  n = h && host_describe_command_active(h)
+          ? host_describe_command_build_lines(h, lines,
+                                              HOST_DESCRIBE_MAX_LINES)
+          : 0;
+  for (i = 0; i < n; i++) {
+    char esc[HOST_DESCRIBE_LINE_CAP * 2];
+
+    log_escape_text(lines[i], esc, sizeof(esc));
+    printf("info describe_command_line index=%d text=\"%s\" source=%s\n",
+           i, esc, source ? source : "");
+  }
+  fflush(stdout);
+}
+
+
+static void host_describe_command_log_status(Host *h, const char *source) {
+  int n = 0;
+  int scroll = 0;
+  int rows = 0;
+
+  if (!host_describe_command_active(h)) {
+    printf("info describe_command_status active=0 pane= command= lines=0 "
+           "scroll=0 rows=%d source=%s\n",
+           host_help_body_rows(h, NULL), source ? source : "");
+    fflush(stdout);
+    return;
+  }
+  host_describe_command_clamp(h, &n, &scroll, &rows);
+  printf("info describe_command_status active=1 pane=%s command=\"%s\" "
+         "lines=%d scroll=%d rows=%d source=%s\n",
+         h->special.pane, h->dcmd.command, n, scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+}
+
+
+static void host_describe_command_close_ui(Host *h, const char *source,
+                                           const char *action) {
+  int n = 0;
+  int scroll = 0;
+
+  if (!host_describe_command_active(h))
+    return;
+  host_describe_command_clamp(h, &n, &scroll, NULL);
+  printf("info describe_command_close action=%s pane=%s command=\"%s\" "
+         "lines=%d scroll=%d source=%s\n",
+         action ? action : "close", h->special.pane, h->dcmd.command, n,
+         scroll, source ? source : "");
+  fflush(stdout);
+  h->special.active = 0;
+  h->special.kind = HOST_SPECIAL_VIEW_NONE;
+  host_special_clear_panes(h);
+  h->dcmd.scroll = 0;
+  h->dcmd.suppress_close = 0;
+  h->dcmd.last_lines = 0;
+  h->dcmd.command[0] = '\0';
+  h->pending_prefix[0] = '\0';
+  h->redraw_needed = 1;
+}
+
+
+int host_describe_command_open(Host *h, const char *name,
+                                      const char *source) {
+  const HostCommand *cmd;
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n = 0;
+  int was;
+  int scroll = 0;
+  int rows = 0;
+  char canon[256];
+
+  if (!h || !name || !name[0])
+    return 0;
+  if (h->host_prompt_active)
+    host_prompt_clear(h, "cancel");
+  host_command_canon(name, canon, sizeof(canon));
+  cmd = host_command_find_name(h, canon);
+  if (!cmd) {
+    printf("info describe_command_open ok=0 active=0 reason=unknown_command "
+           "source=%s\n", source ? source : "");
+    fflush(stdout);
+    return 0;
+  }
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    p = service_active_pane(v);
+    if ((!p || !p->id) && !(v->n_panes == 0 && v->has_buffer)) {
+      printf("info describe_command_open ok=0 active=0 reason=no_pane "
+             "source=%s\n", source ? source : "");
+      fflush(stdout);
+      return 0;
+    }
+  }
+  if (h->options.active || host_options_active(h))
+    host_options_close_ui(h, source ? source : "describe-command", "close");
+  if (host_man_active(h) || h->man.active)
+    host_man_cancel_ui(h, source ? source : "describe-command");
+  if (host_buffers_active(h))
+    host_buffers_close_ui(h, source ? source : "describe-command", "close");
+  if (host_describe_active(h))
+    host_describe_close_ui(h, source ? source : "describe-command",
+                           "close");
+  if (host_about_active(h))
+    host_about_close_ui(h, source ? source : "describe-command", "close");
+  if (host_messages_active(h))
+    host_messages_close_ui(h, source ? source : "describe-command",
+                           "close");
+  was = host_describe_command_active(h);
+  if (!was || strcmp(h->dcmd.command, cmd->name) != 0) {
+    h->dcmd.command[0] = '\0';
+    snprintf(h->dcmd.command, sizeof(h->dcmd.command), "%s", cmd->name);
+    h->dcmd.scroll = 0;
+    h->dcmd.suppress_close = 0;
+  }
+  if (h->special.active &&
+      h->special.kind == HOST_SPECIAL_VIEW_DESCRIBE_COMMAND) {
+    if (p && p->id)
+      host_special_add_pane(h, p->id);
+  }
+  else
+    host_special_begin(h, HOST_SPECIAL_VIEW_DESCRIBE_COMMAND,
+                       p && p->id ? p->id : NULL);
+  if (p && p->id)
+    snprintf(h->special.pane, sizeof(h->special.pane), "%s", p->id);
+  else
+    h->special.pane[0] = '\0';
+  h->pending_prefix[0] = '\0';
+  n = host_describe_command_build_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+  h->dcmd.last_lines = n;
+  host_describe_command_clamp(h, &n, &scroll, &rows);
+  printf("info describe_command_open ok=1 active=1 pane=%s command=\"%s\" "
+         "lines=%d scroll=%d rows=%d refreshed=%d source=%s\n",
+         h->special.pane, cmd->name, n, scroll, rows, was ? 1 : 0,
+         source ? source : "");
+  fflush(stdout);
+  host_describe_command_log_lines(h, source ? source : "open");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+static int host_describe_command_refresh(Host *h, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+  int rows;
+
+  if (!host_describe_command_active(h))
+    return 0;
+  n = host_describe_command_build_lines(h, lines,
+                                        HOST_DESCRIBE_MAX_LINES);
+  h->dcmd.last_lines = n;
+  host_describe_command_clamp(h, &n, &scroll, &rows);
+  printf("info describe_command_refresh ok=1 pane=%s command=\"%s\" "
+         "lines=%d scroll=%d rows=%d source=%s\n",
+         h->special.pane, h->dcmd.command, n, scroll, rows,
+         source ? source : "");
+  fflush(stdout);
+  host_describe_command_log_lines(h, source ? source : "refresh");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
+int host_describe_command_scroll_by(Host *h, int delta,
+                                           const char *source) {
+  int n = 0;
+  int rows = 0;
+  int before;
+  int max_scroll;
+
+  if (!host_describe_command_active(h) || delta == 0)
+    return 0;
+  host_describe_command_clamp(h, &n, NULL, &rows);
+  max_scroll = n > rows ? n - rows : 0;
+  before = h->dcmd.scroll;
+  h->dcmd.scroll += delta;
+  if (h->dcmd.scroll < 0)
+    h->dcmd.scroll = 0;
+  if (h->dcmd.scroll > max_scroll)
+    h->dcmd.scroll = max_scroll;
+  printf("info describe_command_scroll action=scroll delta=%d lines=%d "
+         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         delta, n, h->dcmd.scroll, before, rows, max_scroll,
+         h->dcmd.scroll != before ? 1 : 0, source ? source : "");
+  fflush(stdout);
+  if (h->dcmd.scroll != before)
+    h->redraw_needed = 1;
+  return h->dcmd.scroll != before;
+}
+
+
+int host_describe_command_page_key(Host *h, const char *seq,
+                                          const char *source) {
+  int body;
+
+  if (!host_describe_command_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
+      strcmp(seq, "PageDown") == 0) {
+    host_describe_command_scroll_by(h, body, source ? source : "key");
+    return 1;
+  }
+  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
+      strcmp(seq, "PageUp") == 0) {
+    host_describe_command_scroll_by(h, -body, source ? source : "key");
+    return 1;
+  }
+  return 0;
+}
+
+
+int host_describe_command_key(Host *h, const char *seq) {
+  int body;
+
+  if (!host_describe_command_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_describe_command_close_ui(h, "key", "bury");
+    return 1;
+  }
+  if (strcmp(seq, "g") == 0) {
+    (void)host_describe_command_refresh(h, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_describe_command_scroll_by(h, 1, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_describe_command_scroll_by(h, -1, "key");
+    return 1;
+  }
+  if (host_describe_command_page_key(h, seq, "key"))
+    return 1;
+  body = host_help_body_rows(h, host_special_target_pane(h));
+  if (body > 1)
+    body--;
+  if (body < 1)
+    body = 1;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0) {
+    host_describe_command_scroll_by(h, body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Backspace") == 0) {
+    host_describe_command_scroll_by(h, -body, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_describe_command_scroll_by(h, -0x7fffffff, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_describe_command_scroll_by(h, 0x7fffffff, "key");
+    return 1;
+  }
+  host_key_empty(h, seq, "key");
+  return 1;
+}
+
+
+int host_describe_command_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0 || strcmp(action, "prompt") == 0) {
+    if (!host_describe_command_prompt_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "command") == 0 ||
+           strcmp(action, "view") == 0) {
+    char *target = trim_script_rest(c);
+
+    if (!target[0] || !host_describe_command_open(h, target, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "select") == 0) {
+    char *target = trim_script_rest(c);
+    const HostCommand *list[256];
+    int n;
+    int sel = -1;
+    int i;
+    int digits = 1;
+    long idx;
+
+    if (!h->host_prompt_active ||
+        strcmp(h->host_prompt_kind, "describe-command") != 0 ||
+        !target[0])
+      return -1;
+    n = host_describe_command_filter(h, h->host_prompt_text, list, 256);
+    if (n <= 0)
+      return -1;
+    for (i = 0; target[i]; i++)
+      if (target[i] < '0' || target[i] > '9') {
+        digits = 0;
+        break;
+      }
+    if (digits) {
+      idx = strtol(target, NULL, 10);
+      if (idx < 0)
+        idx = 0;
+      if (idx >= n)
+        idx = n - 1;
+      sel = (int)idx;
+    }
+    else {
+      char want[256];
+
+      host_command_canon(target, want, sizeof(want));
+      for (i = 0; i < n; i++)
+        if (strcmp(list[i]->name, want) == 0) {
+          sel = i;
+          break;
+        }
+    }
+    if (sel < 0)
+      return -1;
+    h->host_execute_selection = sel;
+    host_execute_overlay_log(h, "select");
+  }
+  else if (strcmp(action, "submit") == 0) {
+    if (!h->host_prompt_active ||
+        strcmp(h->host_prompt_kind, "describe-command") != 0)
+      return -1;
+    host_describe_command_prompt_submit(h);
+  }
+  else if (strcmp(action, "cancel") == 0) {
+    if (!h->host_prompt_active ||
+        strcmp(h->host_prompt_kind, "describe-command") != 0)
+      return -1;
+    host_prompt_clear(h, "cancel");
+  }
+  else if (strcmp(action, "close") == 0) {
+    host_describe_command_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_describe_command_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_describe_command_active(h) &&
+        !host_describe_command_open(h, h->dcmd.command, "script"))
+      return -1;
+    (void)host_describe_command_refresh(h, "script");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_describe_command_log_status(h, "script");
+    host_describe_command_log_lines(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_describe_command_active(h))
+      return -1;
+    host_describe_command_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_describe_command_active(h))
+      return -1;
+    host_describe_command_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    int body;
+
+    if (!host_describe_command_active(h))
+      return -1;
+    body = host_help_body_rows(h, host_special_target_pane(h));
+    if (body > 1)
+      body--;
+    host_describe_command_scroll_by(
+        h, strcmp(action, "page-down") == 0 ? body : -body, "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_describe_command_active(h))
+      return -1;
+    host_describe_command_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_describe_command_active(h))
+      return -1;
+    host_describe_command_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
+
+void host_describe_command_draw_pane(Host *h, ShmBuffer *b,
+                                            const ServicePane *p,
+                                            int x0, int y0, int x1, int y1,
+                                            int content_y0, int content_rows,
+                                            int has_tabs, int focused) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+
+  if (!host_describe_command_active(h) || !p || !b)
+    return;
+  (void)has_tabs;
+  (void)focused;
+  n = host_describe_command_build_lines(h, lines,
+                                        HOST_DESCRIBE_MAX_LINES);
+  host_describe_command_clamp(h, &n, &scroll, NULL);
+  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1,
+                       content_y0, content_rows, 1);
+}
+
+
+void host_describe_command_draw_core(Host *h, ShmBuffer *b) {
+  const HostPalette *pal = host_palette(h);
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  int n;
+  int scroll;
+  int rows;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+
+  if (!host_describe_command_active(h) || !b)
+    return;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0)
+      return;
+  }
+  x0 = h->margin_px;
+  x1 = b->w - h->margin_px;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, pal->background);
+  n = host_describe_command_build_lines(h, lines,
+                                        HOST_DESCRIBE_MAX_LINES);
+  scroll = h->dcmd.scroll;
+  rows = h->line_h > 0 ? (y1 - y0) / h->line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  if (n > rows) {
+    if (scroll > n - rows)
+      scroll = n - rows;
+  }
+  else
+    scroll = 0;
+  if (scroll < 0)
+    scroll = 0;
+  h->dcmd.scroll = scroll;
+  host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, y0, rows,
+                       1);
+}
+
+
+void host_describe_command_status_text(Host *h, char *out, size_t cap,
+                                              int log_safe) {
+  if (!h || !out || cap == 0)
+    return;
+  (void)log_safe;
+  if (h->dcmd.command[0])
+    snprintf(out, cap, "Help: Describe Cmd  %s", h->dcmd.command);
+  else
+    snprintf(out, cap, "Help: Describe Cmd");
+}

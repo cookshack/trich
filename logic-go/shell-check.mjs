@@ -1,0 +1,847 @@
+#!/usr/bin/env node
+// Native shell command in buffer / compile deterministic service checks.
+// Covers bounded async runner (stdout/stderr/exit/timeout/cap/cwd/rerun/
+// interrupt), socket role gating, read-only output views + scroll/range,
+// command history-free protocol behavior, restore metadata and secret
+// non-leakage (capability token, env secrets, output/command not persisted).
+
+import { spawn, spawnSync } from 'node:child_process'
+import Fs from 'node:fs'
+import Net from 'node:net'
+import Path from 'node:path'
+import Process from 'node:process'
+
+const bin = Process.argv[2]
+if (!bin) {
+  console.error('usage: shell-check.mjs <trich-service>')
+  Process.exit(2)
+}
+let fails = 0
+function check(cond, msg) {
+  if (!cond) {
+    fails++
+    console.error('shell-check: FAIL ' + msg)
+  }
+}
+function fail(msg) {
+  console.error('shell-check: FAIL ' + msg)
+  Process.exit(1)
+}
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+const tmp = Fs.mkdtempSync('/tmp/opencode/trich-shell-check-')
+const work = Path.join(tmp, 'work')
+const runtime = Path.join(tmp, 'runtime')
+const restorePath = Path.join(tmp, 'restore.json')
+Fs.mkdirSync(Path.join(work, 'sub'), { recursive: true })
+Fs.mkdirSync(runtime, { recursive: true })
+Fs.chmodSync(runtime, 0o700)
+Fs.writeFileSync(Path.join(work, 'sub', 'a.txt'), 'alpha\n')
+Fs.mkdirSync(Path.join(work, 'runline'), { recursive: true })
+Fs.writeFileSync(Path.join(work, 'runline', 'lines.sh'),
+  "printf 'runline-one\\n'\n# comment line\n   \necho runline-err; exit 7\n")
+Fs.writeFileSync(Path.join(work, 'runline', 'notes.md'),
+  'before\n```sh\necho code-one\n# code comment\nprintf \'code-two\\n\'\n```\nafter\ninline `printf \'inline-ok\\n\'` end\n')
+Fs.writeFileSync(Path.join(work, 'runline', 'sel.sh'),
+  "printf 'sel-ok\\n'\n")
+Fs.writeFileSync(Path.join(work, 'runline', 'sec.txt'),
+  "env; printf 'source-secret-output\\n'\n")
+Process.on('exit', () => {
+  try { Fs.rmSync(tmp, { recursive: true, force: true }) } catch {}
+})
+
+const secretEnv = 'shell-env-secret-xyz'
+const svc = spawn(bin, [
+  '--service', 'socket', '--runtime-dir', runtime,
+  '--work', work, '--context-id', 'ctx-shell-check', '--role', 'command',
+  '--subscribe-queue', '8', '--response-queue', '64',
+  '--dir-watch-interval', '0', '--restore-file', restorePath,
+], {
+  stdio: [ 'ignore', 'pipe', 'pipe' ],
+  env: { ...Process.env, TRICH_SECRET_TOKEN: secretEnv, API_KEY: secretEnv },
+})
+let svcOut = ''
+let svcErr = ''
+svc.stdout.on('data', d => { svcOut += d })
+svc.stderr.on('data', d => { svcErr += d })
+const sock = Path.join(runtime, 'context.sock')
+const tokenPath = Path.join(runtime, 'token')
+
+async function waitSocket() {
+  for (let i = 0; i < 100; i++) {
+    if (Fs.existsSync(sock) && Fs.existsSync(tokenPath))
+      return
+    if (svc.exitCode != null)
+      fail('service exited early: ' + svcErr)
+    await wait(20)
+  }
+  fail('service socket did not appear')
+}
+
+class Client {
+  constructor(role, token) {
+    this.role = role
+    this.token = token
+    this.buf = ''
+    this.next = 0
+    this.pending = new Map()
+    this.events = []
+    this.listeners = new Set()
+    this.socket = Net.createConnection(sock)
+    this.ready = new Promise((resolve, reject) => {
+      this.socket.once('connect', resolve)
+      this.socket.once('error', reject)
+    })
+    this.socket.setEncoding('utf8')
+    this.socket.on('data', chunk => this.onData(chunk))
+  }
+  onData(chunk) {
+    this.buf += chunk
+    for (;;) {
+      const nl = this.buf.indexOf('\n')
+      if (nl < 0) break
+      const line = this.buf.slice(0, nl)
+      this.buf = this.buf.slice(nl + 1)
+      if (!line.trim()) continue
+      const msg = JSON.parse(line)
+      if (msg.type === 'event') {
+        this.events.push(msg)
+        for (const fn of [ ...this.listeners ]) fn(msg)
+        continue
+      }
+      const key = JSON.stringify(msg.id)
+      const p = this.pending.get(key)
+      if (p) {
+        this.pending.delete(key)
+        clearTimeout(p.timer)
+        p.resolve(msg)
+      }
+    }
+  }
+  async hello(extra = {}) {
+    await this.ready
+    this.socket.write(JSON.stringify({
+      v: 1, id: 'hello', op: 'hello', protocol: 'trich-context',
+      protocol_version: 1, role: this.role, token: this.token, ...extra,
+    }) + '\n')
+    return this.waitId('hello')
+  }
+  waitId(id, ms = 10000) {
+    return new Promise((resolve, reject) => {
+      const key = JSON.stringify(id)
+      const timer = setTimeout(() => {
+        this.pending.delete(key)
+        reject(new Error('timeout waiting response id=' + id))
+      }, ms)
+      this.pending.set(key, { resolve, timer })
+    })
+  }
+  async request(fields) {
+    const id = 'c' + (++this.next)
+    const p = this.waitId(id)
+    this.socket.write(JSON.stringify({
+      v: 1, id, source: 'agent', actor: 'shell-check', ...fields,
+    }) + '\n')
+    return p
+  }
+  onEvent(fn) {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  close() {
+    this.socket.destroy()
+  }
+}
+
+function viewEntry(view, id) {
+  return view && Array.isArray(view.views)
+    ? view.views.find(v => v.id === id) : null
+}
+
+async function waitDone(client, viewId, timeoutMs = 5000) {
+  const start = Date.now()
+  for (;;) {
+    const res = await client.request({ op: 'view' })
+    if (!res.ok) fail('view failed while waiting: ' + JSON.stringify(res).slice(0, 300))
+    const e = viewEntry(res.view, viewId)
+    if (e && e.output && !e.output.running)
+      return { entry: e, view: res.view }
+    if (Date.now() - start > timeoutMs)
+      fail('timed out waiting for output view ' + viewId + ': ' + JSON.stringify(e && e.output))
+    await wait(20)
+  }
+}
+
+try {
+  await waitSocket()
+  const token = Fs.readFileSync(tokenPath, 'utf8').trim()
+  check(token.length > 0, 'token file empty')
+
+  const ro = new Client('read-only', token)
+  const edit = new Client('edit', token)
+  const cmd = new Client('command', token)
+  const hro = await ro.hello()
+  const hed = await edit.hello()
+  const hcmd = await cmd.hello()
+  check(hro.ok && hed.ok && hcmd.ok, 'hello failed for roles')
+  check(Array.isArray(hed.capabilities) && hed.capabilities.includes('shell-run'),
+        'hello capabilities missing shell-run')
+  check(Array.isArray(hed.surface_kinds) && hed.surface_kinds.includes('output'),
+        'hello surface_kinds missing output')
+
+  // Read-only role denied, no mutation.
+  {
+    const r = await ro.request({ op: 'shell-run', surface: 'shell', command: 'echo no' })
+    check(r.ok === false && r.code === 'capability_denied' && r.seq === 0,
+          'read-only shell-run not denied cleanly: ' + JSON.stringify(r).slice(0, 250))
+    const ri = await ro.request({ op: 'shell-interrupt', view: 'view-0' })
+    check(ri.ok === false && ri.code === 'capability_denied' && ri.seq === 0,
+          'read-only shell-interrupt not denied: ' + JSON.stringify(ri).slice(0, 250))
+  }
+
+  // Selected file directory cwd, stdout/stderr combined, exit status, events.
+  {
+    const open = await edit.request({ op: 'open-file', path: 'sub/a.txt' })
+    check(open.ok === true, 'open-file sub/a.txt failed')
+    const sub = await edit.request({ op: 'subscribe', since_seq: open.seq })
+    check(sub.ok === true, 'subscribe failed')
+    let sawAsyncUpdate = null
+    const off = edit.onEvent(ev => {
+      if (ev.audit && ev.audit.source === 'shell' && ev.view &&
+          ev.view.views)
+        sawAsyncUpdate = ev
+    })
+    const r = await edit.request({
+      op: 'shell-run', surface: 'shell',
+      command: 'pwd; printf "out\\n"; printf "err\\n" >&2; exit 3',
+    })
+    check(r.ok === true && r.view_id && r.shell && r.shell.running === true,
+          'shell-run response mismatch: ' + JSON.stringify(r).slice(0, 300))
+    check(r.shell.cwd === 'sub', 'selected cwd = ' + r.shell.cwd + ', want sub')
+    check(r.shell.output_limit === 65536 && r.shell.timeout_ms === 30000,
+          'shell limits mismatch: ' + JSON.stringify(r.shell))
+    const done = await waitDone(edit, r.view_id)
+    const out = done.entry.output
+    check(out.status === 'exited' && out.exit_code === 3,
+          'exit status mismatch: ' + JSON.stringify(out))
+    const text = done.entry.lines.join('\n')
+    check(text.includes('out') && text.includes('err'),
+          'stdout/stderr missing: ' + text)
+    check(text.includes('/sub'), 'pwd not in selected dir: ' + text)
+    check(done.entry.kind === 'output' && done.entry.surface === 'shell' &&
+          done.entry.editable === false && done.entry.title.startsWith('Shell: '),
+          'output view metadata mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
+    check(sawAsyncUpdate != null, 'no async shell event observed')
+    off()
+
+    // Focus is the new read-only output view: edits/saves/point rejected.
+    for (const req of [
+      { op: 'apply', event: [ 'type', 'Z' ] },
+      { op: 'save' },
+      { op: 'view-point', view: r.view_id, line: 0, col: 0 },
+    ]) {
+      const rr = await edit.request(req)
+      check(rr.ok === false && rr.code === 'read_only_view',
+            'output view not read-only for ' + req.op + ': ' + JSON.stringify(rr).slice(0, 250))
+    }
+  }
+
+  // Async liveness: shell-run returns immediately, view responds while running.
+  {
+    const t0 = Date.now()
+    const r = await edit.request({
+      op: 'shell-run', surface: 'shell',
+      command: 'printf start; sleep 0.35; printf end',
+    })
+    const runMs = Date.now() - t0
+    check(r.ok === true, 'async shell-run failed')
+    check(runMs < 300, 'shell-run blocked ' + runMs + 'ms')
+    const t1 = Date.now()
+    const mid = await edit.request({ op: 'view' })
+    const viewMs = Date.now() - t1
+    check(mid.ok === true && viewMs < 300, 'view blocked ' + viewMs + 'ms')
+    const me = viewEntry(mid.view, r.view_id)
+    check(me && me.output && me.output.running === true,
+          'running state not visible while command sleeps')
+    const done = await waitDone(edit, r.view_id)
+    const text = done.entry.lines.join('\n')
+    check(done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 0 &&
+          text.includes('start') && text.includes('end'),
+          'async output incomplete: ' + JSON.stringify(done.entry.output))
+  }
+
+  // Timeout kills the process group and reports timed_out.
+  {
+    const t0 = Date.now()
+    const r = await edit.request({
+      op: 'shell-run', surface: 'shell', command: 'sleep 5', timeout_ms: 120,
+    })
+    check(r.ok === true, 'timeout shell-run failed')
+    const done = await waitDone(edit, r.view_id, 2500)
+    const ms = Date.now() - t0
+    check(ms < 2000, 'timeout took ' + ms + 'ms')
+    check(done.entry.output.status === 'timed_out' &&
+          done.entry.output.running === false &&
+          done.entry.output.exit_code === -1,
+          'timeout status mismatch: ' + JSON.stringify(done.entry.output))
+  }
+
+  // Output cap + truncation marker + bounded lines/range.
+  {
+    const r = await edit.request({
+      op: 'shell-run', surface: 'shell', command: 'seq 1 30000',
+    })
+    check(r.ok === true, 'large shell-run failed')
+    const done = await waitDone(edit, r.view_id)
+    const out = done.entry.output
+    check(out.truncated === true && out.output_bytes === 65536 &&
+          out.output_limit === 65536,
+          'cap mismatch: ' + JSON.stringify(out))
+    check(done.entry.lines.join('\n').includes('output truncated at 65536 bytes'),
+          'missing truncation marker')
+    const range = await edit.request({
+      op: 'view-range', view: r.view_id, start_line: 0, count: 8,
+    })
+    check(range.ok === true && Array.isArray(range.lines) &&
+          range.lines.length <= 8 && range.lines.length > 0 &&
+          range.line_count > 8,
+          'view-range on output mismatch: ' + JSON.stringify(range).slice(0, 250))
+    const scroll = await edit.request({ op: 'view-scroll', y: 5 })
+    check(scroll.ok === true && scroll.scroll && scroll.scroll.y === 5,
+          'view-scroll on output mismatch: ' + JSON.stringify(scroll).slice(0, 250))
+  }
+
+  // Compile surface: title/footer/exit code.
+  {
+    const r = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: 'printf "compile-ok"; exit 2',
+    })
+    check(r.ok === true, 'compile shell-run failed')
+    const done = await waitDone(edit, r.view_id)
+    check(done.entry.surface === 'compile' &&
+          done.entry.title.startsWith('Compile: ') &&
+          done.entry.output.kind === 'compile' &&
+          done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 2,
+          'compile metadata mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
+    const text = done.entry.lines.join('\n')
+    check(text.includes('compile-ok') &&
+          text.includes('### Compile exit with 2'),
+          'compile footer missing: ' + text)
+  }
+
+  // Compiler/tool diagnostics: parse, navigate/stop/skip, line action,
+  // legacy+windowed metadata, role non-leak/role gating.
+  let errorViewId = null
+  {
+    Fs.writeFileSync(Path.join(work, 'main.go'),
+      'package main\n\nfunc main() {\n\tx\n}\n')
+    Fs.mkdirSync(Path.join(work, 'sub'), { recursive: true })
+    Fs.writeFileSync(Path.join(work, 'sub', 'a.c'),
+      'int main(){\n  return 0\n}\n')
+    Fs.writeFileSync(Path.join(work, 'real.go'), 'package main\n')
+    Fs.writeFileSync(Path.join(work, 'f.go'), 'package main\n')
+    const r = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: "printf 'main.go:4:2: undefined: x\\nsub/a.c:2:3: warning: unused variable\\n'",
+    })
+    check(r.ok === true, 'diagnostic compile-run failed')
+    errorViewId = r.view_id
+    const done = await waitDone(edit, errorViewId)
+    const out = done.entry.output
+    check(out.diagnostic_count === 2 && out.diagnostic_index === -1 &&
+          out.diagnostic_limit === 64 && out.diagnostics_truncated !== true &&
+          Array.isArray(out.diagnostics) && out.diagnostics.length === 2,
+          'compile diagnostic metadata mismatch: ' + JSON.stringify(out).slice(0, 400))
+    check(out.diagnostics[0].path === 'main.go' &&
+          out.diagnostics[0].line === 4 && out.diagnostics[0].col === 2 &&
+          out.diagnostics[0].severity === 'error' &&
+          out.diagnostics[0].message === 'undefined: x' &&
+          out.diagnostics[0].output_line === 1,
+          'Go diagnostic parse mismatch: ' + JSON.stringify(out.diagnostics[0]))
+    check(out.diagnostics[1].path === 'sub/a.c' &&
+          out.diagnostics[1].severity === 'warning' &&
+          out.diagnostics[1].output_line === 2,
+          'gcc warning diagnostic parse mismatch: ' + JSON.stringify(out.diagnostics[1]))
+
+    const roErr = await ro.request({
+      op: 'shell-error', action: 'next', view: errorViewId,
+    })
+    check(roErr.ok === false && roErr.code === 'capability_denied',
+          'read-only shell-error not denied: ' + JSON.stringify(roErr).slice(0, 250))
+
+    let sr = await edit.request({
+      op: 'shell-error', action: 'next', view: errorViewId,
+    })
+    check(sr.ok === true && sr.error_nav === true && sr.status === 'selected' &&
+          sr.path === 'main.go' && sr.line === 4 && sr.col === 2 &&
+          sr.diagnostic_index === 0 && sr.diagnostic_count === 2,
+          'next error 0 mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const seq0 = sr.seq
+    sr = await edit.request({ op: 'shell-error', action: 'next', view: errorViewId })
+    check(sr.ok === true && sr.status === 'selected' && sr.path === 'sub/a.c' &&
+          sr.severity === 'warning' && sr.diagnostic_index === 1 &&
+          sr.seq > seq0, 'next error 1 mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const seq1 = sr.seq
+    sr = await edit.request({ op: 'shell-error', action: 'next', view: errorViewId })
+    check(sr.ok === true && sr.status === 'end' && sr.path === 'sub/a.c' &&
+          sr.diagnostic_index === 1 && sr.seq === seq1,
+          'next error stop mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    sr = await edit.request({ op: 'shell-error', action: 'prev', view: errorViewId })
+    check(sr.ok === true && sr.status === 'selected' && sr.path === 'main.go' &&
+          sr.diagnostic_index === 0, 'prev error 0 mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const seqStart = sr.seq
+    sr = await edit.request({ op: 'shell-error', action: 'prev', view: errorViewId })
+    check(sr.ok === true && sr.status === 'start' && sr.path === 'main.go' &&
+          sr.diagnostic_index === 0 && sr.seq === seqStart,
+          'prev error stop mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    sr = await edit.request({
+      op: 'shell-error', action: 'line', view: errorViewId, line: 2,
+    })
+    check(sr.ok === true && sr.status === 'selected' && sr.path === 'sub/a.c' &&
+          sr.diagnostic_index === 1,
+          'error line select mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const seqLine = sr.seq
+    sr = await edit.request({
+      op: 'shell-error', action: 'line', view: errorViewId, line: 0,
+    })
+    check(sr.ok === true && sr.status === 'no_diagnostic_on_line' &&
+          sr.seq === seqLine,
+          'clean output line not a nonfatal noop: ' + JSON.stringify(sr).slice(0, 350))
+
+    // Windowed client sees the same bounded diagnostics metadata.
+    const win = new Client('edit', token)
+    const hwin = await win.hello({
+      view_schema: 2, capabilities: [ 'view-window-v1' ],
+    })
+    check(hwin.ok === true && hwin.view_schema === 2,
+          'windowed hello failed: ' + JSON.stringify(hwin).slice(0, 250))
+    const wv = await win.request({ op: 'view' })
+    const wentry = viewEntry(wv.view, errorViewId)
+    check(wentry && wentry.kind === 'output' && wentry.output &&
+          wentry.output.diagnostic_count === 2 &&
+          wentry.output.diagnostics &&
+          wentry.output.diagnostics.length === 2 &&
+          wentry.window && Array.isArray(wentry.window.lines),
+          'windowed output diagnostics metadata mismatch: ' +
+          JSON.stringify(wentry && { o: wentry.output, w: wentry.window }).slice(0, 400))
+    win.close()
+
+    // Missing/directory diagnostics are skipped; escapes are rejected.
+    const skip = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: "printf 'missing.c:1:1: error: gone\\nsub:1:1: error: dir\\nreal.go:2:1: error: real\\n'",
+    })
+    const skipDone = await waitDone(edit, skip.view_id)
+    check(skipDone.entry.output.diagnostic_count === 3,
+          'skip diagnostics count mismatch: ' + JSON.stringify(skipDone.entry.output))
+    sr = await edit.request({
+      op: 'shell-error', action: 'next', view: skip.view_id,
+    })
+    check(sr.ok === true && sr.status === 'selected' && sr.path === 'real.go' &&
+          sr.skipped === 2 && sr.diagnostic_index === 2,
+          'skip missing/dir mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const seqSkip = sr.seq
+    sr = await edit.request({
+      op: 'shell-error', action: 'prev', view: skip.view_id,
+    })
+    check(sr.ok === true && sr.status === 'missing_file' &&
+          sr.path === 'missing.c' && sr.seq === seqSkip && sr.view === undefined,
+          'all-unopenable status mismatch: ' + JSON.stringify(sr).slice(0, 350))
+    const escape = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: "printf '%s\\n' '../outside.c:1:1: error: escape' '" +
+               tmp.replace(/'/g, "") + "/outside.c:1:1: error: abs'",
+    })
+    const escapeDone = await waitDone(edit, escape.view_id)
+    check(escapeDone.entry.output.diagnostic_count === 2 &&
+          escapeDone.entry.output.diagnostics.some(d => d.path.includes('outside.c')),
+          'outside diagnostics not parsed: ' +
+          JSON.stringify(escapeDone.entry.output.diagnostics))
+    sr = await edit.request({
+      op: 'shell-error', action: 'next', view: escape.view_id,
+    })
+    check(sr.ok === true && sr.status !== 'no_errors' &&
+          typeof sr.path === 'string' && sr.path.includes('outside.c'),
+          'outside diagnostic navigation mismatch: ' + JSON.stringify(sr).slice(0, 250))
+
+    const big = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: "seq 1 200 | sed 's/^/f.go:/;s/$/:1: error: big/'",
+    })
+    const bigDone = await waitDone(edit, big.view_id)
+    check(bigDone.entry.output.diagnostic_count === 64 &&
+          bigDone.entry.output.diagnostics_truncated === true &&
+          bigDone.entry.output.diagnostics.length === 64,
+          'bounded diagnostics mismatch: ' +
+          JSON.stringify({ c: bigDone.entry.output.diagnostic_count,
+                           t: bigDone.entry.output.diagnostics_truncated }).slice(0, 250))
+    const clean = await edit.request({
+      op: 'shell-run', surface: 'compile', command: 'printf compile-clean',
+    })
+    const cleanDone = await waitDone(edit, clean.view_id)
+    check(cleanDone.entry.output.diagnostic_count === 0,
+          'clean compile has diagnostics')
+    sr = await edit.request({
+      op: 'shell-error', action: 'next', view: clean.view_id,
+    })
+    check(sr.ok === true && sr.status === 'no_errors',
+          'clean compile no_errors mismatch: ' + JSON.stringify(sr).slice(0, 250))
+  }
+
+  // Rerun same view replaces output; interrupt running command.
+  {
+    Fs.writeFileSync(Path.join(work, 'run.txt'), 'one\n')
+    const r = await edit.request({ op: 'shell-run', surface: 'shell', command: 'cat run.txt' })
+    const first = await waitDone(edit, r.view_id)
+    check(first.entry.lines.join('\n').includes('one'), 'rerun initial output missing')
+    Fs.writeFileSync(Path.join(work, 'run.txt'), 'two\n')
+    const rr = await edit.request({ op: 'shell-run', action: 'rerun', view: r.view_id })
+    check(rr.ok === true && rr.view_id === r.view_id, 'rerun failed: ' + JSON.stringify(rr).slice(0, 250))
+    const second = await waitDone(edit, r.view_id)
+    const stext = second.entry.lines.join('\n')
+    check(stext.includes('two') && !stext.includes('one'),
+          'rerun did not replace output: ' + stext)
+    const long = await edit.request({
+      op: 'shell-run', surface: 'shell', command: 'sleep 5', timeout_ms: 5000,
+    })
+    const ir = await edit.request({ op: 'shell-interrupt', view: long.view_id })
+    check(ir.ok === true && ir.interrupted === true,
+          'shell-interrupt failed: ' + JSON.stringify(ir).slice(0, 250))
+    const done = await waitDone(edit, long.view_id, 2500)
+    check(done.entry.output.status === 'interrupted' &&
+          done.entry.output.running === false,
+          'interrupted status mismatch: ' + JSON.stringify(done.entry.output))
+  }
+
+  // Invalid/validation/bounded errors stay structured no-ops.
+  {
+    const empty = await edit.request({ op: 'shell-run', surface: 'shell', command: '   ' })
+    check(empty.ok === false && empty.code === 'invalid_request', 'empty command accepted')
+    const surface = await edit.request({ op: 'shell-run', surface: 'nope', command: 'echo x' })
+    check(surface.ok === false && surface.code === 'invalid_request', 'bad surface accepted')
+    const timeout = await edit.request({ op: 'shell-run', command: 'echo x', timeout_ms: 999999 })
+    check(timeout.ok === false && timeout.code === 'invalid_request', 'bad timeout accepted')
+    const cwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: '..' })
+    check(cwd.ok === true, 'outside cwd not attempted: ' + JSON.stringify(cwd).slice(0, 250))
+    const cwdDone = await waitDone(edit, cwd.view_id)
+    check(cwdDone.entry.lines.join('\n').trim().split('\n').pop() === tmp,
+          'outside cwd pwd mismatch: ' + JSON.stringify(cwdDone.entry.lines))
+    const absCwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: tmp })
+    check(absCwd.ok === true, 'absolute cwd not attempted: ' + JSON.stringify(absCwd).slice(0, 250))
+    const absDone = await waitDone(edit, absCwd.view_id)
+    check(absDone.entry.lines.join('\n').trim().split('\n').pop() === tmp,
+          'absolute cwd pwd mismatch: ' + JSON.stringify(absDone.entry.lines))
+    const badCwd = await edit.request({ op: 'shell-run', command: 'pwd', cwd: 'bad\u0000cwd' })
+    check(badCwd.ok === false && badCwd.code === 'invalid_request', 'invalid cwd accepted')
+    const longcmd = await edit.request({ op: 'shell-run', command: 'x'.repeat(5000) })
+    check(longcmd.ok === false && longcmd.code === 'invalid_request', 'long command accepted')
+  }
+
+  // Secret/token non-leakage: env filtered, restore-only metadata, logs/view clean.
+  {
+    const r = await edit.request({
+      op: 'shell-run', surface: 'shell',
+      command: 'env; printf "secret-output-xyz\\n"',
+    })
+    check(r.ok === true, 'secret run failed')
+    const done = await waitDone(edit, r.view_id)
+    const outText = done.entry.lines.join('\n')
+    check(!outText.includes(token), 'capability token leaked into shell output')
+    check(!outText.includes(secretEnv), 'secret env leaked into shell output')
+    check(outText.includes('secret-output-xyz'), 'command output missing')
+    const rs = await cmd.request({ op: 'restore-save' })
+    check(rs.ok === true, 'restore-save failed: ' + JSON.stringify(rs).slice(0, 250))
+    const restoreText = Fs.readFileSync(restorePath, 'utf8')
+    check(!restoreText.includes(token), 'capability token leaked into restore file')
+    check(!restoreText.includes(secretEnv), 'secret env leaked into restore file')
+    check(!restoreText.includes('secret-output-xyz'), 'output leaked into restore file')
+    check(!restoreText.includes('printf') && !restoreText.includes('env;'),
+          'command leaked into restore metadata')
+    const rf = JSON.parse(restoreText)
+    const outView = rf.views.find(v => v.kind === 'output')
+    check(outView && outView.surface === 'shell' && outView.title === 'Shell',
+          'restore output view metadata mismatch: ' + JSON.stringify(outView))
+    check(!JSON.stringify(svcOut + svcErr).includes(token),
+          'capability token leaked into service logs')
+    check(!JSON.stringify(svcOut + svcErr).includes(secretEnv),
+          'secret env leaked into service logs')
+  }
+
+  // Run-this-line/region/code source modes over socket (service resolves the
+  // command from the focused editable buffer; cwd follows source buffer dir).
+  {
+    let open = await edit.request({
+      op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1,
+    })
+    check(open.ok === true, 'runline open-file failed: ' + JSON.stringify(open).slice(0, 250))
+    let r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line',
+    })
+    check(r.ok === true && r.shell && r.shell.command === "printf 'runline-one\\n'" &&
+          r.shell.cwd === 'runline',
+          'runline line response mismatch: ' + JSON.stringify(r).slice(0, 300))
+    check(!JSON.stringify(r).includes('"command_source"') ||
+          JSON.stringify(r).includes('"kind":"output"'),
+          'runline response shape unexpected')
+    let done = await waitDone(edit, r.view_id)
+    let text = done.entry.lines.join('\n')
+    check(done.entry.title === "Shell: printf 'runline-one\\n'" &&
+          done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 0 &&
+          text.includes('runline-one') &&
+          done.entry.kind === 'output' && done.entry.editable === false,
+          'runline line output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
+
+    // Comment line runs (exit 0), whitespace is rejected no-op, error exit 7.
+    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 2, col: 1 })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
+    check(r.ok === true, 'runline comment run failed: ' + JSON.stringify(r).slice(0, 250))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.output.command === '# comment line' &&
+          done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 0,
+          'runline comment mismatch: ' + JSON.stringify(done.entry.output))
+    const seqBefore = (await edit.request({ op: 'view' })).seq
+    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 3, col: 1 })
+    const seqEditable = (await edit.request({ op: 'view' })).seq
+    const blank = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line',
+      base_seq: seqEditable,
+    })
+    check(blank.ok === false && blank.code === 'invalid_request' && blank.seq === seqEditable,
+          'runline whitespace line not rejected cleanly: ' + JSON.stringify(blank).slice(0, 250))
+    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 4, col: 1 })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
+    check(r.ok === true, 'runline error-line run failed')
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.output.command === 'echo runline-err; exit 7' &&
+          done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 7 &&
+          done.entry.lines.join('\n').includes('runline-err'),
+          'runline error exit mismatch: ' + JSON.stringify(done.entry.output))
+
+    // Region line range (multiline comment/whitespace/command), mark selection.
+    await edit.request({ op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1 })
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'region',
+      start_line: 0, end_line: 1,
+    })
+    check(r.ok === true && r.shell.command === "printf 'runline-one\\n'\n# comment line",
+          'runline region response mismatch: ' + JSON.stringify(r).slice(0, 300))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.output.status === 'exited' &&
+          done.entry.output.exit_code === 0 &&
+          done.entry.lines.join('\n').includes('runline-one') &&
+          done.entry.title.startsWith('Shell: printf'),
+          'runline region output mismatch: ' + JSON.stringify(done.entry).slice(0, 300))
+
+    // Mark/point selection (no explicit line range) through editor commands.
+    await edit.request({ op: 'open-file', path: 'runline/sel.sh', line: 1, col: 1 })
+    await edit.request({ op: 'apply', event: [ 'command', 'set-point', 0 ] })
+    await edit.request({ op: 'apply', event: [ 'command', 'set-mark' ] })
+    await edit.request({ op: 'apply', event: [ 'command', 'set-point', 17 ] })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'region' })
+    check(r.ok === true && r.shell.command === "printf 'sel-ok\\n'",
+          'runline mark region mismatch: ' + JSON.stringify(r).slice(0, 300))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.lines.join('\n').includes('sel-ok') &&
+          done.entry.output.exit_code === 0,
+          'runline mark region output mismatch')
+
+    // Code at point: fenced block, inline span, plain text reject, range.
+    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 3, col: 1 })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
+    check(r.ok === true &&
+          r.shell.command === "echo code-one\n# code comment\nprintf 'code-two\\n'",
+          'runline fenced code mismatch: ' + JSON.stringify(r).slice(0, 300))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.output.exit_code === 0 &&
+          done.entry.lines.join('\n').includes('code-one') &&
+          done.entry.lines.join('\n').includes('code-two'),
+          'runline fenced output mismatch')
+    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 8, col: 10 })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
+    check(r.ok === true && r.shell.command === "printf 'inline-ok\\n'",
+          'runline inline code mismatch: ' + JSON.stringify(r).slice(0, 300))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.lines.join('\n').includes('inline-ok'), 'runline inline output mismatch')
+    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 7, col: 1 })
+    const nocode = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
+    check(nocode.ok === false && nocode.code === 'invalid_request',
+          'runline plain text code not rejected: ' + JSON.stringify(nocode).slice(0, 250))
+    await edit.request({ op: 'open-file', path: 'runline/notes.md', line: 1, col: 1 })
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'code',
+      start_line: 2, end_line: 4,
+    })
+    check(r.ok === true &&
+          r.shell.command === "echo code-one\n# code comment\nprintf 'code-two\\n'",
+          'runline code range mismatch: ' + JSON.stringify(r).slice(0, 300))
+    await waitDone(edit, r.view_id)
+
+    // Rerun keeps resolved command and view.
+    const rr = await edit.request({
+      op: 'shell-run', action: 'rerun', view: r.view_id,
+    })
+    check(rr.ok === true && rr.view_id === r.view_id && rr.rerun === true,
+          'runline rerun failed: ' + JSON.stringify(rr).slice(0, 250))
+    done = await waitDone(edit, r.view_id)
+    check(done.entry.output.status === 'exited' &&
+          done.entry.lines.join('\n').includes('code-one'),
+          'runline rerun output mismatch')
+    check((await edit.request({ op: 'view' })).seq > seqBefore, 'runline seq did not advance')
+
+    // Role denial for source modes (read-only).
+    const roLine = await ro.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
+    check(roLine.ok === false && roLine.code === 'capability_denied',
+          'read-only runline not denied: ' + JSON.stringify(roLine).slice(0, 250))
+    const roCode = await ro.request({ op: 'shell-run', surface: 'shell', command_source: 'code' })
+    check(roCode.ok === false && roCode.code === 'capability_denied',
+          'read-only runline code not denied: ' + JSON.stringify(roCode).slice(0, 250))
+
+    // Source-run secret filtering + restore metadata (buffer text is not a
+    // command field; output view command/output never persisted).
+    await edit.request({ op: 'open-file', path: 'runline/sec.txt', line: 1, col: 1 })
+    r = await edit.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
+    check(r.ok === true, 'runline secret source failed')
+    done = await waitDone(edit, r.view_id)
+    const secText = done.entry.lines.join('\n')
+    check(secText.includes('source-secret-output'), 'runline secret output missing')
+    check(!secText.includes(token) && !secText.includes(secretEnv),
+          'runline source output leaked token/env secret')
+    const rs2 = await cmd.request({ op: 'restore-save' })
+    check(rs2.ok === true, 'runline restore-save failed')
+    const restore2 = Fs.readFileSync(restorePath, 'utf8')
+    check(!restore2.includes(token) && !restore2.includes(secretEnv),
+          'runline restore leaked token/env secret')
+    const rf2 = JSON.parse(restore2)
+    const outView2 = rf2.views.find(v => v.id === r.view_id)
+    check(outView2 && outView2.kind === 'output' && outView2.surface === 'shell' &&
+          outView2.title === 'Shell' && outView2.output === undefined,
+          'runline restore output metadata mismatch: ' + JSON.stringify(outView2))
+    check(!JSON.stringify(svcOut + svcErr).includes(token) &&
+          !JSON.stringify(svcOut + svcErr).includes(secretEnv),
+          'runline token/env leaked into service logs')
+  }
+
+  // Windowed connection uses the same service-side source resolution while
+  // returning a bounded v2 view (no full editable lines).
+  {
+    const win = new Client('edit', token)
+    const hw = await win.hello({
+      capabilities: [ 'view-window-v1', 'view-only-events' ], view_schema: 2,
+    })
+    check(hw.ok === true && hw.view_schema === 2,
+          'runline windowed hello mismatch: ' + JSON.stringify(hw).slice(0, 250))
+    let open = await win.request({
+      op: 'open-file', path: 'runline/lines.sh', line: 1, col: 1,
+    })
+    check(open.ok === true, 'runline windowed open-file failed')
+    const wr = await win.request({ op: 'shell-run', surface: 'shell', command_source: 'line' })
+    check(wr.ok === true && wr.shell.command === "printf 'runline-one\\n'" &&
+          wr.view && wr.view.view_schema === 2,
+          'runline windowed run mismatch: ' + JSON.stringify(wr).slice(0, 300))
+    const wdone = await waitDone(win, wr.view_id)
+    const wlines = wdone.entry.lines ||
+      (wdone.entry.window && wdone.entry.window.lines) || []
+    check(wdone.entry.output.status === 'exited' &&
+          wdone.entry.output.exit_code === 0 &&
+          wlines.join('\n').includes('runline-one'),
+          'runline windowed output mismatch: ' + JSON.stringify(wdone.entry).slice(0, 300))
+    win.close()
+  }
+
+  // agent-cli semantic shell-run/shell-interrupt pass-through over runtime.
+  {
+    const cli = Path.resolve(Path.dirname(new URL(import.meta.url).pathname),
+                             '..', 'agent-cli', 'agent-cli.mjs')
+    const r = spawnSync(Process.execPath, [
+      cli, '--runtime', runtime, '--role', 'edit', '--session', 'ses_shell_cli',
+    ], {
+      encoding: 'utf8',
+      input: [
+        JSON.stringify({ id: 's1', op: 'shell-run', surface: 'shell',
+                         command: 'sleep 5' }),
+        JSON.stringify({ id: 's2', op: 'shell-interrupt' }),
+      ].join('\n') + '\n',
+    })
+    check(r.status == 0, 'agent-cli exited ' + r.status + ': ' + r.stderr)
+    const sol = (r.stdout || '').trim().split('\n').map(l => JSON.parse(l))
+    const s1 = sol.find(x => x.id === 's1')
+    const s2 = sol.find(x => x.id === 's2')
+    check(s1 && s1.ok === true && s1.shell && s1.shell.running === true,
+          'agent-cli shell-run semantic mismatch: ' + JSON.stringify(s1).slice(0, 500))
+    check(s2 && s2.ok === true && s2.interrupted === true,
+          'agent-cli shell-interrupt semantic mismatch: ' + JSON.stringify(s2).slice(0, 500))
+    const errRun = await edit.request({
+      op: 'shell-run', surface: 'compile',
+      command: "printf 'main.go:4:2: error: cli\\n'",
+    })
+    await waitDone(edit, errRun.view_id)
+    const c2 = spawnSync(Process.execPath, [
+      cli, '--runtime', runtime, '--role', 'edit', '--session', 'ses_shell_cli_err',
+    ], {
+      encoding: 'utf8',
+      input: JSON.stringify({ id: 's3', op: 'shell-error', action: 'next',
+                              view: errRun.view_id }) + '\n',
+    })
+    check(c2.status == 0, 'agent-cli shell-error exited ' + c2.status + ': ' + c2.stderr)
+    const s3 = (c2.stdout || '').trim().split('\n').map(l => JSON.parse(l))
+      .find(x => x.id === 's3')
+    check(s3 && s3.ok === true && s3.error_nav === true &&
+          s3.status === 'selected' && s3.path === 'main.go' && s3.line === 4 &&
+          s3.col === 2,
+          'agent-cli shell-error semantic mismatch: ' + JSON.stringify(s3).slice(0, 500))
+  }
+
+  // agent-cli semantic runline command_source pass-through over runtime.
+  {
+    const cli = Path.resolve(Path.dirname(new URL(import.meta.url).pathname),
+                             '..', 'agent-cli', 'agent-cli.mjs')
+    const r = spawnSync(Process.execPath, [
+      cli, '--runtime', runtime, '--role', 'edit', '--session', 'ses_runline_cli',
+    ], {
+      encoding: 'utf8',
+      input: [
+        JSON.stringify({ id: 'o', op: 'open-file', path: 'runline/lines.sh',
+                         line: 1, col: 1 }),
+        JSON.stringify({ id: 'r', op: 'shell-run', surface: 'shell',
+                         command_source: 'line' }),
+      ].join('\n') + '\n',
+    })
+    check(r.status == 0, 'runline agent-cli exited ' + r.status + ': ' + r.stderr)
+    const sol = (r.stdout || '').trim().split('\n').map(l => JSON.parse(l))
+    const ropen = sol.find(x => x.id === 'o')
+    const rrun = sol.find(x => x.id === 'r')
+    check(ropen && ropen.ok === true, 'runline agent-cli open-file failed')
+    check(rrun && rrun.ok === true && rrun.shell &&
+          rrun.shell.command === "printf 'runline-one\\n'",
+          'runline agent-cli semantic mismatch: ' + JSON.stringify(rrun).slice(0, 500))
+  }
+
+  // Quit via command role cleans up.
+  {
+    const q = await cmd.request({ op: 'quit' })
+    check(q.ok === true && q.quitting === true, 'quit failed')
+  }
+  ro.close()
+  edit.close()
+  cmd.close()
+  await new Promise(resolve => {
+    const t = setTimeout(() => { svc.kill('SIGTERM'); resolve() }, 1000)
+    svc.once('exit', () => { clearTimeout(t); resolve() })
+  })
+} catch (err) {
+  try { svc.kill('SIGTERM') } catch {}
+  fail(err && err.stack ? err.stack : String(err))
+}
+
+if (fails > 0) {
+  console.error('shell-check: ' + fails + ' failure(s)')
+  Process.exit(1)
+}
+console.log('shell-check: PASS native shell/compile runner, roles, caps, timeout, restore, secrets')

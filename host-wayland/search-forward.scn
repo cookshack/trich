@@ -1,0 +1,7 @@
+(scenario "search-forward"
+  (version 0)
+  (description "Open a multi-line fixture and run incremental forward search (C-s)")
+  (fixture file "search.txt" "one\ntwo\nthree\nfour\n")
+  (events (open "search.txt") (key "C-s") (type "three"))
+  (expect (buffer "search.txt" (equals "one\ntwo\nthree\nfour\n")))
+)

@@ -1,0 +1,1075 @@
+#!/bin/sh
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# ---------------- native Buffers list (pane-local host special buffer) ----------------
+BUF_DIR="$TMP/buffers"
+BUF_RUNTIME="$BUF_DIR/runtime"
+BUF_WORK="$BUF_DIR/work"
+BUF_SOCK="$BUF_RUNTIME/context.sock"
+BUF_TOKEN="$BUF_RUNTIME/token"
+BUF_STEPS="$BUF_DIR/steps"
+BUF_FILTER_SECRET="FILTER_SECRET_5bd1"
+mkdir -p "$BUF_RUNTIME" "$BUF_WORK/sub" "$BUF_STEPS"
+chmod 700 "$BUF_RUNTIME"
+i=1
+while [ "$i" -le 10 ]; do
+  printf 'line one %d\nline two %d\n' "$i" "$i" >"$BUF_WORK/f$(printf '%02d' "$i").txt"
+  i=$((i + 1))
+done
+printf 'sub file\n' >"$BUF_WORK/sub/x.txt"
+cat >"$BUF_DIR/profile.json" <<'EOF'
+{"schema":"trich-init/v1","profile":"BufProfile","options":{},"commands":[],"bindings":[{"key":"C-c b","command":"buffers"},{"key":"C-c s","command":"switch to buffer"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$BUF_DIR/profile.json"
+"$GO_WRAPPER" --service socket --runtime-dir "$BUF_RUNTIME" --work "$BUF_WORK" \
+  --context-id ctx-host-buffers --role command --subscribe-queue 8 \
+  --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
+  >"$BUF_DIR/svc.out" 2>"$BUF_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$BUF_SOCK" ] && [ "$i" -lt 300 ]; do
+  kill -0 "$SVC_PID" 2>/dev/null || { cat "$BUF_DIR/svc.err" >&2; exit 1; }
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$BUF_SOCK" ] || { cat "$BUF_DIR/svc.err" >&2; exit 1; }
+BUF_TOKEN_VALUE=$(cat "$BUF_TOKEN")
+
+cat >"$BUF_DIR/script.txt" <<'SCRIPT'
+command list
+open-file f01.txt 1 1
+open-file f02.txt 1 1
+open-file f03.txt 1 1
+open-file f04.txt 1 1
+open-file f05.txt 1 1
+open-file f06.txt 1 1
+open-file f07.txt 1 1
+open-file f08.txt 1 1
+open-file f09.txt 1 1
+open-file f10.txt 1 1
+open-dir .
+focus ses_main
+command run shell command in buffer
+text printf shell-ok
+key Enter
+shell-wait 3000
+buffers open
+buffers status
+command run buffers
+key j
+key k
+text n
+text p
+key C-n
+key C-p
+key Page_Down
+key Page_Up
+key C-v
+key A-v
+key End
+key Home
+key g
+buffers filter f03
+buffers status
+buffers filter SECRETFILTER
+buffers status
+buffers filter
+key f
+key C-u
+text f0
+key Backspace
+text 2
+key Enter
+buffers status
+key f
+key Escape
+buffers filter
+buffers select f03.txt
+buffers status
+buffers activate
+buffers open
+key Enter
+key C-x
+key A-b
+key C-x
+key A-b
+key Escape
+buffers open
+key C-h
+key k
+key C-x
+key A-b
+buffers open
+key C-x
+key C-j
+buffers open
+text q
+buffers open
+key C-x
+key C-b
+buffers open
+click active 1 5
+buffers close
+buffers status
+key C-x
+key b
+buffers status
+text f03
+key Enter
+buffers status
+key C-x
+key b
+key Escape
+buffers status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
+  --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role edit --work "$BUF_WORK" \
+  --exit-after-ready --script "$BUF_DIR/script.txt" \
+  --ppm-step-dir "$BUF_STEPS" --ppm "$BUF_DIR/run.ppm" \
+  --width 800 --height 400 >"$BUF_DIR/run.out" 2>"$BUF_DIR/run.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: buffers host rc=$rc" >&2
+  cat "$BUF_DIR/run.out" "$BUF_DIR/run.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$BUF_DIR/run.out"; then
+  echo "test: buffers script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$BUF_DIR/run.out" >&2 || true
+  cat "$BUF_DIR/run.out" >&2 || true
+  exit 1
+fi
+if grep -q '^info service_response .*ok=0' "$BUF_DIR/run.out"; then
+  echo "test: buffers service error" >&2
+  grep '^info service_response .*ok=0' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+fi
+grep -q '^info host_command_list .* name="buffers" key="C-x A-b" contexts=service description="List open buffers" modes=global$' \
+  "$BUF_DIR/run.out" || {
+  echo "test: buffers command table entry missing" >&2
+  grep 'host_command_list.*buffers' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command_list .* name="switch to buffer" key="C-x b" contexts=service description="Switch to another open buffer" modes=global$' \
+  "$BUF_DIR/run.out" || {
+  echo "test: switch to buffer command table entry missing" >&2
+  grep 'host_command_list.*switch to buffer' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command_list .* name="next tab" key="" contexts=service description="Select next tab in active pane" modes=global$' \
+  "$BUF_DIR/run.out" || {
+  echo "test: next tab command should be unbound" >&2
+  grep 'host_command_list.*next tab' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command_list .* name="previous tab" key="C-x C-p" contexts=service description="Select previous tab in active pane" modes=global$' \
+  "$BUF_DIR/run.out" || {
+  echo "test: previous tab key binding regression" >&2
+  grep 'host_command_list.*previous tab' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command kind=execute command="buffers" source=direct .*ok=1 ' "$BUF_DIR/run.out" || {
+  echo "test: buffers command dispatch missing" >&2
+  grep 'host_command .*command="buffers"' "$BUF_DIR/run.out" >&2 || true
+  exit 1
+}
+if grep -Fq "$BUF_FILTER_SECRET" "$BUF_DIR/run.out" "$BUF_DIR/run.err"; then
+  echo "test: buffers filter text leaked into logs" >&2
+  exit 1
+fi
+if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/run.out" "$BUF_DIR/run.err" \
+    "$BUF_DIR/run.ppm"; then
+  echo "test: buffers leaked capability token" >&2
+  exit 1
+fi
+node - "$BUF_DIR/run.out" <<'NODE'
+const Fs = require('fs')
+const file = process.argv[2]
+const lines = Fs.readFileSync(file, 'utf8').split('\n')
+function fail(m) { console.error('test: buffers ' + m); process.exit(1) }
+const opens = lines.filter(l => l.startsWith('info buffers_open '))
+const closes = lines.filter(l => l.startsWith('info buffers_close '))
+const selects = lines.filter(l => l.startsWith('info buffers_select '))
+const items = lines.filter(l => l.startsWith('info buffers_item '))
+const activates = lines.filter(l => l.startsWith('info buffers_activate '))
+const buries = lines.filter(l => l.startsWith('info host_bury '))
+const reqs = lines.filter(l => l.startsWith('info window_request '))
+const descs = lines.filter(l => l.startsWith('info describe_key '))
+const statuses = lines.filter(l => l.startsWith('info buffers_status '))
+if (opens.length < 6) fail('expected multiple buffers_open logs, got ' + opens.length)
+if (!opens.some(l => / active=1 .* refreshed=0 source=script$/.test(l))) fail('script open log missing')
+if (!opens.some(l => / active=1 .* refreshed=1 source=key$/.test(l))) fail('C-x A-b refresh log missing')
+if (!opens.some(l => / source=key$/.test(l))) fail('C-x A-b open log missing')
+if (!closes.some(l => / action=bury .* source=key$/.test(l))) fail('q/C-x C-b close-on-bury log missing')
+if (!closes.some(l => / action=activate .*/.test(l))) fail('activate close log missing')
+if (!closes.some(l => / action=close .* source=service$/.test(l))) fail('C-x C-j service auto-close missing')
+if (!closes.some(l => / action=close .* source=key$/.test(l))) fail('Escape close log missing')
+if (!statuses.some(l => / active=0 pane= total=0 count=0/.test(l))) fail('closed buffers_status missing')
+if (!items.some(l => / kind=editable mode=File marker=none icon=F /.test(l))) fail('editable row missing')
+if (!items.some(l => / kind=dir mode=Dir marker=none icon=D /.test(l))) fail('dir row missing')
+if (!items.some(l => / kind=output mode=Shell marker=shell icon=S /.test(l))) fail('shell marker row missing')
+if (!items.some(l => / kind=code mode=Code marker=code icon=C /.test(l))) fail('code marker row missing')
+if (!selects.some(l => / action=next source=key$/.test(l))) fail('j/n/C-n movement missing')
+if (!selects.some(l => / action=prev source=key$/.test(l))) fail('k/p/C-p movement missing')
+if (!selects.some(l => / action=page-down source=key$/.test(l))) fail('page down movement missing')
+if (!selects.some(l => / action=page-up source=key$/.test(l))) fail('page up movement missing')
+if (!selects.some(l => / action=home source=key$/.test(l))) fail('Home movement missing')
+if (!selects.some(l => / action=end source=key$/.test(l))) fail('End movement missing')
+if (!lines.some(l => /^info buffers_filter event=script active=1 filter_len=\d+ total=\d+ count=1 /.test(l))) fail('filter script count missing')
+if (!lines.some(l => /^info buffers_filter event=open /.test(l))) fail('filter edit open missing')
+if (!lines.some(l => /^info buffers_filter event=edit /.test(l))) fail('filter edit update missing')
+if (!lines.some(l => /^info buffers_filter event=commit /.test(l))) fail('filter commit missing')
+if (!lines.some(l => /^info buffers_filter event=cancel /.test(l))) fail('filter cancel missing')
+if (!lines.some(l => /^info buffers_filter event=clear /.test(l))) fail('filter clear missing')
+if (!lines.some(l => /^info buffers_refresh ok=1 .* source=key$/.test(l))) fail('g refresh log missing')
+if (!lines.some(l => /^info buffers_scroll action=scroll .* source=axis$/.test(l)) &&
+    !lines.some(l => /^info buffers_select .* action=page-down /.test(l))) fail('scroll log missing')
+if (!activates.some(l => / ok=1 action=activate .* view="view-/.test(l) &&
+    /pane=pane-[0-9]+ op=tab response_ok=1 /.test(l))) fail('script activate row missing')
+if (!activates.some(l => / ok=1 action=enter .* response_ok=1 /.test(l))) fail('Enter activate missing')
+if (!activates.some(l => / ok=1 action=click .* source=pointer$/.test(l))) fail('pointer click activate missing')
+if (!reqs.some(l => /op=tab .*fields="action":"select","view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('tab select request missing')
+if (!reqs.some(l => /op=open-dir .*fields="path":"\.","replace":true/.test(l))) fail('C-x C-j global parent request missing')
+if (!descs.some(l => / key="C-x A-b" command="buffers" desc="List open buffers" context="service" mode=editable found=1$/.test(l))) fail('C-h k describe-key for C-x A-b missing')
+if (!buries.some(l => /action=bury source=key ok=1/.test(l))) fail('bury via q/C-x C-b missing')
+const steps = lines.filter(l => l.startsWith('info script_step '))
+if (!lines.some(l => /^info buffers_filter event=prompt active=1 .*source=key$/.test(l))) fail('C-x b switch prompt open missing')
+if (!lines.some(l => /^info buffers_close action=close .* source=key$/.test(l))) fail('C-x b Esc cancel close missing')
+{
+  const firstPrompt = lines.findIndex(l => /^info buffers_filter event=prompt active=1 /.test(l))
+  if (firstPrompt < 0) fail('C-x b switch prompt event missing')
+  if (!lines.slice(firstPrompt).some(l => /^info buffers_activate ok=1 action=enter .*response_ok=1 /.test(l)))
+    fail('C-x b Enter did not switch selected buffer')
+}
+if (!steps.some(l => /command=buffers filter <redacted>/.test(l))) fail('buffers script step not redacted')
+if (!steps.some(l => /command=text <redacted>/.test(l))) fail('buffers text step not redacted')
+console.log('  buffers list assertions PASS')
+NODE
+check_ppm_ink "$BUF_STEPS/step-18.ppm" 800 400 100
+check_ppm_ink "$BUF_STEPS/step-19.ppm" 800 400 100
+if cmp -s "$BUF_STEPS/step-18.ppm" "$BUF_STEPS/step-21.ppm"; then
+  echo "test: buffers list movement did not change PPM" >&2
+  exit 1
+fi
+
+cat >"$BUF_DIR/profile-script.txt" <<'SCRIPT'
+key C-c b
+buffers status
+key Escape
+buffers status
+key C-c s
+buffers status
+key Escape
+buffers status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role edit --work "$BUF_WORK" \
+  --profile-config "$BUF_DIR/profile.json" --exit-after-ready \
+  --script "$BUF_DIR/profile-script.txt" --width 800 --height 400 \
+  >"$BUF_DIR/profile.out" 2>"$BUF_DIR/profile.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: buffers profile host rc=$rc" >&2
+  cat "$BUF_DIR/profile.out" "$BUF_DIR/profile.err" >&2 || true
+  exit 1
+}
+grep -q '^info profile_binding key="C-c b" command="buffers" source=key$' \
+  "$BUF_DIR/profile.out" || {
+  echo "test: buffers profile binding log missing" >&2
+  grep 'profile_binding' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command kind=execute command="buffers" source=key .*ok=1 ' \
+  "$BUF_DIR/profile.out" || {
+  echo "test: buffers profile binding dispatch missing" >&2
+  grep 'host_command .*command="buffers"' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+grep -q '^info buffers_open ok=1 active=1 pane=pane-[0-9]* ' "$BUF_DIR/profile.out" || {
+  echo "test: buffers profile binding did not open list" >&2
+  grep 'buffers_open' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+grep -q '^info profile_binding key="C-c s" command="switch to buffer" source=key$' \
+  "$BUF_DIR/profile.out" || {
+  echo "test: switch to buffer profile binding log missing" >&2
+  grep 'profile_binding' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command kind=execute command="switch to buffer" source=key .*ok=1 ' \
+  "$BUF_DIR/profile.out" || {
+  echo "test: switch to buffer profile binding dispatch missing" >&2
+  grep 'host_command .*switch to buffer' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+grep -q '^info buffers_open ok=1 active=1 pane=pane-[0-9]* .*prompt_mode=1 .*source=' \
+  "$BUF_DIR/profile.out" || {
+  echo "test: switch to buffer profile binding did not open prompt" >&2
+  grep 'buffers_open' "$BUF_DIR/profile.out" >&2 || true
+  exit 1
+}
+if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/profile.out" "$BUF_DIR/profile.err"; then
+  echo "test: buffers profile run leaked token" >&2
+  exit 1
+fi
+cat >"$BUF_DIR/switch-script.txt" <<'SCRIPT'
+open-file f01.txt 1 1
+open-file f02.txt 1 1
+open-file f03.txt 1 1
+open-dir .
+key C-x
+key b
+buffers status
+key Down
+key Up
+key n
+key p
+key j
+key k
+key C-n
+key C-p
+key Page_Down
+key Page_Up
+key Home
+key End
+key g
+key Escape
+buffers status
+key C-x
+key b
+text f01
+buffers status
+key Enter
+buffers status
+open-file f03.txt 1 1
+key C-x
+key b
+text f02
+key C-g
+buffers status
+key C-x
+key b
+text dir
+buffers status
+key Enter
+buffers status
+open-file f02.txt 1 1
+command run switch to buffer
+buffers status
+command run switch to next buffer
+command run switch to previous buffer
+command run switch to selected buffer
+buffers status
+open-file f03.txt 1 1
+key C-x
+key b
+key C-h
+key k
+key C-x
+key b
+buffers status
+key Escape
+buffers status
+key C-x
+key b
+key Escape
+buffers status
+command run options
+key C-x
+key b
+buffers status
+key Escape
+options status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+  --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role edit --work "$BUF_WORK" \
+  --exit-after-ready --script "$BUF_DIR/switch-script.txt" \
+  --ppm-step-dir "$BUF_DIR/switch-steps" --ppm "$BUF_DIR/switch.ppm" \
+  --width 800 --height 400 >"$BUF_DIR/switch.out" 2>"$BUF_DIR/switch.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: switch buffer host rc=$rc" >&2
+  cat "$BUF_DIR/switch.out" "$BUF_DIR/switch.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$BUF_DIR/switch.out"; then
+  echo "test: switch buffer script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$BUF_DIR/switch.out" >&2 || true
+  cat "$BUF_DIR/switch.out" >&2 || true
+  exit 1
+fi
+if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/switch.out" "$BUF_DIR/switch.err" \
+    "$BUF_DIR/switch.ppm"; then
+  echo "test: switch buffer leaked capability token" >&2
+  exit 1
+fi
+node - "$BUF_DIR/switch.out" <<'NODE'
+const Fs = require('fs')
+const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: switch buffer ' + m); process.exit(1) }
+const opens = lines.filter(l => l.startsWith('info buffers_open '))
+const filters = lines.filter(l => l.startsWith('info buffers_filter '))
+const selects = lines.filter(l => l.startsWith('info buffers_select '))
+const activates = lines.filter(l => l.startsWith('info buffers_activate '))
+const closes = lines.filter(l => l.startsWith('info buffers_close '))
+const reqs = lines.filter(l => l.startsWith('info window_request '))
+const cmds = lines.filter(l => l.startsWith('info host_command kind=execute '))
+const descs = lines.filter(l => l.startsWith('info describe_key '))
+const statuses = lines.filter(l => l.startsWith('info buffers_status '))
+const steps = lines.filter(l => l.startsWith('info script_step '))
+if (!opens.some(l => / active=1 .* prompt_mode=1 .*source=key$/.test(l))) fail('C-x b prompt open source=key missing')
+if (!filters.some(l => /^info buffers_filter event=prompt active=1 /.test(l))) fail('prompt open filter event missing')
+if (!selects.some(l => / action=next source=key$/.test(l))) fail('n/j/C-n next movement missing')
+if (!selects.some(l => / action=prev source=key$/.test(l))) fail('p/k/C-p prev movement missing')
+if (!selects.some(l => / action=page-down source=key$/.test(l))) fail('page-down movement missing')
+if (!selects.some(l => / action=page-up source=key$/.test(l))) fail('page-up movement missing')
+if (!selects.some(l => / action=home source=key$/.test(l))) fail('home movement missing')
+if (!selects.some(l => / action=end source=key$/.test(l))) fail('end movement missing')
+if (!lines.some(l => /^info buffers_refresh ok=1 .* source=key$/.test(l))) fail('g refresh in switch prompt missing')
+if (!filters.some(l => /^info buffers_filter event=edit active=1 .*count=1 /.test(l))) fail('typing filter count=1 missing')
+if (!closes.some(l => / action=close .* source=key$/.test(l))) fail('Esc/C-g cancel close missing')
+if (!activates.some(l => / ok=1 action=enter .* op=tab response_ok=1 .* source=key$/.test(l))) fail('Enter switch via key missing')
+if (!activates.some(l => / ok=1 action=enter .* response_ok=1 .* source=command$/.test(l))) fail('switch to selected buffer command missing')
+if (!cmds.some(l => /host_command kind=execute command="switch to buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to buffer command dispatch missing')
+if (!cmds.some(l => /host_command kind=execute command="switch to next buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to next buffer command missing')
+if (!cmds.some(l => /host_command kind=execute command="switch to previous buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to previous buffer command missing')
+if (!cmds.some(l => /host_command kind=execute command="switch to selected buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to selected buffer command missing')
+if (!descs.some(l => / key="C-x b" command="switch to buffer" desc="Switch to another open buffer" context="service" .*found=1$/.test(l))) fail('C-h k describe-key C-x b missing')
+if (!reqs.some(l => /op=tab .*fields="action":"select","view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('tab select request missing')
+if (reqs.some(l => /op=tab .*fields="action":"next"/.test(l))) fail('C-x b regressed to next tab request')
+if (!steps.some(l => /command=key Enter /.test(l) && /active_title="f01\.txt"/.test(l))) fail('C-x b filter Enter did not select f01.txt')
+if (!steps.some(l => /command=key Enter /.test(l) && /active_title="Dir \."/.test(l))) fail('C-x b mode filter did not select Dir')
+if (!steps.some(l => /command=key C-g /.test(l) && /active_title="f03\.txt"/.test(l))) fail('C-x b C-g cancel changed active view')
+if (!steps.some(l => /command=text <redacted>/.test(l))) fail('switch prompt text step not redacted')
+if (!statuses.some(l => / active=1 .* filter_edit=1 /.test(l))) fail('switch prompt status filter_edit missing')
+if (!lines.some(l => /^info options_open ok=1 .* source=command$/.test(l))) fail('options open before C-x b missing')
+// MRU focus-last ordering: after open-dir . the first selected row is not the
+// focused Dir view (f03 was the newest buffer before Dir).
+{
+  const firstPromptIdx = lines.findIndex(l => l.startsWith('info buffers_open ') && /prompt_mode=1 /.test(l) && /source=key$/.test(l))
+  if (firstPromptIdx < 0) fail('first C-x b open missing')
+  let firstSel = null
+  for (let i = firstPromptIdx + 1; i < lines.length; i++) {
+    if (lines[i].startsWith('info buffers_status ')) {
+      const m = lines[i].match(/ selected_view="([^"]*)"/)
+      if (m) firstSel = m[1]
+      break
+    }
+  }
+  if (!firstSel) fail('first prompt selected view missing')
+  if (!/selected_view="view-\d+"/.test('selected_view="' + firstSel + '"')) fail('first prompt selected view not a view')
+  if (!steps.some(l => /active_title="Dir \."/.test(l)))
+    fail('Dir active before switch prompt missing')
+}
+for (const l of lines) {
+  if (l.startsWith('info script_step ') && /filter /.test(l) && !/<redacted>/.test(l))
+    fail('switch filter script step not redacted: ' + l)
+}
+console.log('  switch to buffer assertions PASS')
+NODE
+if cmp -s "$BUF_DIR/switch-steps/step-08.ppm" "$BUF_DIR/switch-steps/step-09.ppm"; then
+  echo "test: switch to buffer prompt PPM did not change" >&2
+  exit 1
+fi
+check_ppm_ink "$BUF_DIR/switch-steps/step-06.ppm" 800 400 100
+# C-o in Buffers splits the pane and keeps the list buffer visible in both
+# panes (same-Buf split), focuses the new pane, cycles panes on further C-o,
+# and q/Escape bury or close only the active pane's list view.
+BUF_SPLIT_STEPS="$BUF_DIR/split-steps"
+mkdir -p "$BUF_SPLIT_STEPS"
+cat >"$BUF_DIR/split-script.txt" <<'SCRIPT'
+open-file f03.txt 1 1
+buffers open
+buffers status
+key C-o
+buffers status
+key C-o
+buffers status
+key q
+buffers status
+key C-o
+buffers status
+key Escape
+buffers status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+  --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role edit --work "$BUF_WORK" \
+  --exit-after-ready --script "$BUF_DIR/split-script.txt" \
+  --ppm-step-dir "$BUF_SPLIT_STEPS" --ppm "$BUF_DIR/split.ppm" \
+  --width 800 --height 400 >"$BUF_DIR/split.out" 2>"$BUF_DIR/split.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: buffers split host rc=$rc" >&2
+  cat "$BUF_DIR/split.out" "$BUF_DIR/split.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$BUF_DIR/split.out"; then
+  echo "test: buffers split script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$BUF_DIR/split.out" >&2 || true
+  exit 1
+fi
+if grep -q '^info buffers_close .*source=service$' "$BUF_DIR/split.out"; then
+  echo "test: C-o split unexpectedly auto-closed Buffers" >&2
+  grep 'buffers_close' "$BUF_DIR/split.out" >&2 || true
+  exit 1
+fi
+if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/split.out" "$BUF_DIR/split.err" \
+    "$BUF_SPLIT_STEPS"/*.ppm; then
+  echo "test: buffers split leaked capability token" >&2
+  exit 1
+fi
+node - "$BUF_DIR/split.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: buffers split ' + m); process.exit(1) }
+const steps = {}
+const reqs = []
+const opens = []
+const closes = []
+const statuses = []
+const buries = []
+let cur = { reqs: [], closes: [], statuses: [], buries: [] }
+for (const l of lines) {
+  if (l.startsWith('info window_request ')) cur.reqs.push(l)
+  else if (l.startsWith('info buffers_open ')) opens.push(l)
+  else if (l.startsWith('info buffers_close ')) cur.closes.push(l)
+  else if (l.startsWith('info buffers_status ')) cur.statuses.push(l)
+  else if (l.startsWith('info host_bury ')) cur.buries.push(l)
+  else if (l.startsWith('info script_step ')) {
+    const m = l.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line: l, ...cur }
+      cur = { reqs: [], closes: [], statuses: [], buries: [] }
+    }
+  }
+}
+if (!opens.some(l => / active=1 .* source=script$/.test(l))) fail('buffers open missing')
+if (!steps[1] || !/ active_pane=pane-\d+ panes=1 /.test(steps[1].line)) fail('initial single pane missing')
+const initialPane = (steps[1].line.match(/ active_pane=(\S+) /) || [])[1]
+const splitPane = (steps[4].line.match(/ active_pane=(\S+) /) || [])[1]
+if (!steps[4] || !/ panes=2 /.test(steps[4].line) || !splitPane || splitPane === initialPane)
+  fail('C-o split new active pane missing')
+if (!steps[4].reqs.some(l => /op=pane .*fields="action":"split","orientation":"horizontal"/.test(l))) fail('C-o split request missing')
+if (!steps[5].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('buffers status in new pane missing')
+if (steps[4].closes.length) fail('C-o split closed buffers')
+if (!steps[6].reqs.some(l => new RegExp('op=focus .*fields="pane":"' + initialPane + '"').test(l))) fail('second C-o focus next pane missing')
+if (!steps[6].line.includes('active_pane=' + initialPane)) fail('second C-o active pane wrong')
+if (!steps[7].statuses.some(l => new RegExp(' active=1 pane=' + initialPane + ' ').test(l))) fail('buffers visible in focused pane missing')
+if (!steps[8].buries.some(l => /action=bury source=key ok=1 result=ok /.test(l))) fail('q from split pane did not bury service view')
+if (!steps[9].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('q in one pane did not leave buffers visible in other pane')
+if (!steps[10].reqs.some(l => new RegExp('op=focus .*fields="pane":"' + splitPane + '"').test(l))) fail('C-o focus remaining pane missing')
+if (!steps[11].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('buffers visible in remaining pane missing')
+if (!steps[12].closes.some(l => / action=close .* source=key$/.test(l))) fail('Escape did not close last pane list view')
+if (!steps[13].statuses.some(l => / active=0 pane= total=0 count=0/.test(l))) fail('closed buffers status missing')
+if (closes.some(l => /source=service/.test(l))) fail('service auto-closed buffers')
+console.log('  buffers split/bury assertions PASS')
+NODE
+if cmp -s "$BUF_DIR/split-steps/step-03.ppm" "$BUF_DIR/split-steps/step-04.ppm"; then
+  echo "test: buffers C-o split did not change rendered PPM" >&2
+  exit 1
+fi
+check_ppm_halves_ink "$BUF_DIR/split-steps/step-04.ppm" 800 400 1000
+printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$BUF_DIR/quit.jsonl"
+node "$AGENT_CLI" --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role command \
+  --session ses_buf_quit <"$BUF_DIR/quit.jsonl" \
+  >"$BUF_DIR/quit.out" 2>"$BUF_DIR/quit.err"
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || { echo "test: buffers service quit rc=$rc" >&2; exit 1; }
+echo "test: PASS native Buffers list pane-local rows/keys/filter/scroll/activate/refresh/bury/global keys/PPM/profile"
+
+# ---------------- native mode/language metadata, Dir tab icon + describe buffer ----------------
+MH_DIR="$TMP/modehelp"
+MH_RUNTIME="$MH_DIR/runtime"
+MH_WORK="$MH_DIR/work"
+MH_SOCK="$MH_RUNTIME/context.sock"
+MH_TOKEN="$MH_RUNTIME/token"
+MH_STEPS="$MH_DIR/steps"
+MH_SECRET="MODEHELP_SECRET_4c91e7"
+mkdir -p "$MH_RUNTIME" "$MH_WORK/sub" "$MH_STEPS"
+chmod 700 "$MH_RUNTIME"
+printf 'package main\n// hello\nfunc main() {}\n' >"$MH_WORK/hello.go"
+printf 'plain text\n' >"$MH_WORK/plain.txt"
+printf '#!/bin/sh\necho hi\n' >"$MH_WORK/script.sh"
+printf 'sub\n' >"$MH_WORK/sub/x.txt"
+cat >"$MH_DIR/profile.json" <<EOF
+{"schema":"trich-init/v1","profile":"ModeHelpProfile","options":{"core.fontSize":16,"auth.secret":"$MH_SECRET"},"commands":[],"bindings":[{"key":"C-c d","command":"describe buffer"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$MH_DIR/profile.json"
+"$GO_WRAPPER" --service socket --runtime-dir "$MH_RUNTIME" --work "$MH_WORK" \
+  --context-id ctx-host-modehelp --role command --subscribe-queue 8 \
+  --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
+  >"$MH_DIR/svc.out" 2>"$MH_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$MH_SOCK" ] && [ "$i" -lt 300 ]; do
+  kill -0 "$SVC_PID" 2>/dev/null || { cat "$MH_DIR/svc.err" >&2; exit 1; }
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$MH_SOCK" ] || { cat "$MH_DIR/svc.err" >&2; exit 1; }
+MH_TOKEN_VALUE=$(cat "$MH_TOKEN")
+
+cat >"$MH_DIR/script.txt" <<'SCRIPT'
+open-file hello.go 1 1
+open-file plain.txt 1 1
+open-file script.sh 1 1
+open-dir .
+focus ses_main
+open-file hello.go 1 1
+cursor-probe 39 9
+cursor-probe 100 9
+command run describe buffer
+describe-buffer status
+key g
+key j
+key k
+key C-h
+key k
+key C-x
+key C-j
+describe-buffer status
+key C-x
+key C-j
+describe-buffer status
+command run describe buffer
+describe-buffer status
+key q
+describe-buffer status
+command run describe buffer
+key C-x
+key C-b
+describe-buffer status
+key C-c
+key d
+describe-buffer status
+key Escape
+describe-buffer status
+key C-h
+key b
+key C-h
+key b
+key Escape
+describe-buffer status
+command list
+key Escape
+click-at 39 9
+key Escape
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
+  --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role edit --work "$MH_WORK" \
+  --profile-config "$MH_DIR/profile.json" --exit-after-ready \
+  --script "$MH_DIR/script.txt" --ppm-step-dir "$MH_STEPS" \
+  --ppm "$MH_DIR/run.ppm" --width 800 --height 400 \
+  >"$MH_DIR/run.out" 2>"$MH_DIR/run.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp host rc=$rc" >&2
+  cat "$MH_DIR/run.out" "$MH_DIR/run.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$MH_DIR/run.out"; then
+  echo "test: modehelp script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$MH_DIR/run.out" >&2 || true
+  exit 1
+fi
+if grep -q '^info service_response .*ok=0' "$MH_DIR/run.out"; then
+  echo "test: modehelp service error" >&2
+  grep '^info service_response .*ok=0' "$MH_DIR/run.out" >&2 || true
+  exit 1
+fi
+grep -q '^info host_command_list .* name="describe buffer" key="C-h b" contexts=service,core description="Describe current buffer" modes=global$' \
+  "$MH_DIR/run.out" || {
+  echo "test: modehelp describe buffer command table entry missing" >&2
+  grep 'host_command_list.*describe buffer' "$MH_DIR/run.out" >&2 || true
+  exit 1
+}
+if grep -Fq "$MH_SECRET" "$MH_DIR/run.out" "$MH_DIR/run.err" \
+    "$MH_DIR/svc.out" "$MH_DIR/svc.err" "$MH_DIR/run.ppm"; then
+  echo "test: modehelp leaked sensitive option value" >&2
+  exit 1
+fi
+if grep -Fq "$MH_TOKEN_VALUE" "$MH_DIR/run.out" "$MH_DIR/run.err" \
+    "$MH_DIR"/svc.* "$MH_DIR/run.ppm" "$MH_STEPS"/*.ppm; then
+  echo "test: modehelp leaked capability token" >&2
+  exit 1
+fi
+node - "$MH_DIR/run.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: modehelp ' + m); process.exit(1) }
+function has(re, what) {
+  if (!lines.some(l => re.test(l))) fail(what + ' missing')
+}
+const modelines = lines.filter(l => l.startsWith('info host_modeline ') &&
+  l.includes('source=status'))
+if (!modelines.some(l => / surface=editable .* mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 clickable=0 /.test(l)))
+  fail('editable Go modeline icon missing')
+if (!modelines.some(l => / surface=editable .* mode_key=text mode_name=Text lang=plain icon=text icon_kind=text modified=0 /.test(l)))
+  fail('editable text modeline icon missing')
+if (!modelines.some(l => / surface=editable .* mode_key=shell mode_name=Shell lang=shell icon=shell icon_kind=shell /.test(l)))
+  fail('editable shell modeline icon missing')
+if (!modelines.some(l => / surface=dir .* mode_key=dir mode_name=Dir lang=- icon=dir icon_kind=dir /.test(l)))
+  fail('Dir modeline icon missing')
+if (!modelines.some(l => / surface=code .* mode_key=code mode_name=Code lang=- icon=robot icon_kind=robot /.test(l)))
+  fail('Code modeline icon missing')
+if (!modelines.some(l => / icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status$/.test(l)))
+  fail('modeline topbar slots not cleared')
+if (modelines.some(l => / clickable=1 /.test(l)))
+  fail('topbar modeline icon unexpectedly clickable')
+if (!lines.some(l => /^info host_cursor kind=default .* source=probe x=39\.00 y=9\.00$/.test(l)))
+  fail('old topbar icon slot cursor probe not default')
+if (!lines.some(l => /^info host_cursor kind=default .* source=probe x=100\.00 y=9\.00$/.test(l)))
+  fail('status text default cursor probe missing')
+has(/^info topbar_click action=execute source=pointer x=39 y=9$/, 'topbar click-to-execute')
+has(/^info execute_overlay active=1 kind=execute /, 'topbar click opened execute overlay')
+if (lines.some(l => /^info host_modeline_click /.test(l)))
+  fail('topbar modeline icon click log unexpectedly present')
+has(/^info host_command kind=execute command="describe buffer" source=direct .*ok=1 /, 'describe buffer command run')
+has(/^info host_command kind=execute command="describe buffer" source=key .*ok=1 /, 'describe buffer profile dispatch')
+has(/^info profile_binding key="C-c d" command="describe buffer" source=key$/, 'describe buffer profile binding')
+has(/^info describe_buffer_open ok=1 active=1 pane=pane-[0-9]+ target_view="view-\d+" surface=editable mode_key=go lang=go icon=letter-g lines=\d+ scroll=0 rows=\d+ refreshed=0 source=command$/, 'command-open describe buffer')
+has(/^info describe_buffer_open ok=1 active=1 pane=pane-[0-9]+ target_view="view-\d+" surface=dir mode_key=dir lang=- icon=dir .* source=command$/, 'Dir describe buffer open')
+has(/^info describe_buffer_open ok=1 active=1 pane=pane-[0-9]+ .* refreshed=1 source=key$/, 'C-h b refresh-open describe buffer')
+has(/^info describe_buffer_open ok=1 active=1 pane=pane-[0-9]+ .* source=key$/, 'C-h b open describe buffer')
+has(/^info describe_buffer_refresh ok=1 pane=pane-[0-9]+ target_view="view-\d+" surface=editable mode_key=go .* source=key$/, 'g refresh describe buffer')
+has(/^info describe_buffer_scroll action=scroll delta=1 .* moved=1 source=key$/, 'j scroll describe buffer')
+has(/^info describe_buffer_scroll action=scroll delta=-1 .* moved=1 source=key$/, 'k scroll describe buffer')
+has(/^info describe_buffer_status active=1 pane=pane-[0-9]+ .* mode_key=go .* source=script$/, 'active describe status')
+has(/^info describe_buffer_status active=0 pane= target_view= .* source=script$/, 'closed describe status')
+has(/^info describe_buffer_close action=bury .* source=key$/, 'describe q/C-x C-b bury')
+has(/^info describe_buffer_close action=close .* source=service$/, 'describe C-x C-j auto-close')
+has(/^info describe_buffer_close action=close .* source=key$/, 'describe Escape close')
+has(/^info describe_key key="C-x C-j" command="parent" desc="Open\/reveal parent Dir of current file" context="service" mode=editable found=1$/, 'describe-key global C-x C-j')
+has(/^info window_request .* op=open-dir .* fields="path":"\.","replace":true,"reveal":"hello\.go"/, 'global parent request from describe')
+if (lines.filter(l => /^info host_bury action=bury source=key ok=1 /.test(l)).length < 2)
+  fail('expected service buries from describe q and C-x C-b')
+const dl = lines.filter(l => l.startsWith('info describe_buffer_line '))
+function line(s) {
+  if (!dl.some(l => l.includes('text="' + s + '"')))
+    fail('describe line missing: ' + s)
+}
+for (const s of [
+  'Buffer Details', 'Buffer Name: hello.go', 'Buffer File: hello.go',
+  'Buffer File Type: file', 'Buffer Dir: .', 'Buffer Path: hello.go',
+  'Mode Name: Go', 'Mode Key: go', 'Mode Backend Lang: go',
+  'Comment Token: Line: //', 'Comment Token: Block: /* ... */',
+  'Mode Icon Name: letter-g', 'Minor Modes: (none)', 'Options',
+  '  auth.secret: ******** (str)', '  core.fontSize: 16 (int)',
+  '  core.theme.mode: dark (str)', 'Vars', '  surface: document',
+  '  kind: editable', '  modified: 0', '  point: 0:0'
+])
+  line(s)
+if (!dl.some(l => l.includes('text="Buffer File Type: dir"')))
+  fail('Dir describe line missing')
+if (!dl.some(l => l.includes('text="Mode Name: Dir"')))
+  fail('Dir describe mode line missing')
+if (dl.some(l => l.includes('MODEHELP_SECRET')))
+  fail('describe lines leaked secret value')
+const steps = lines.filter(l => l.startsWith('info script_step '))
+if (!steps.some(l => /command=describe-buffer status <redacted>/.test(l)))
+  fail('describe-buffer script step not redacted')
+console.log('  modehelp modeline/describe assertions PASS')
+NODE
+check_ppm_ink "$MH_STEPS/step-09.ppm" 800 400 100
+check_ppm_ink "$MH_STEPS/step-12.ppm" 800 400 100
+check_ppm_ink "$MH_DIR/run.ppm" 800 400 100
+if ! cmp -s "$MH_STEPS/step-09.ppm" "$MH_STEPS/step-11.ppm"; then
+  echo "test: modehelp describe refresh changed PPM" >&2
+  exit 1
+fi
+if cmp -s "$MH_STEPS/step-11.ppm" "$MH_STEPS/step-12.ppm"; then
+  echo "test: modehelp describe j scroll did not change PPM" >&2
+  exit 1
+fi
+if ! cmp -s "$MH_STEPS/step-11.ppm" "$MH_STEPS/step-13.ppm"; then
+  echo "test: modehelp describe k scroll did not restore PPM" >&2
+  exit 1
+fi
+
+# Describing buffer under C-o split behaves like a normal buffer: split keeps
+# the describe view in both panes, C-o cycles panes, q leaves the other pane's
+# view, and Escape closes the last pane view.
+MH_SPLIT_STEPS="$MH_DIR/split-steps"
+mkdir -p "$MH_SPLIT_STEPS"
+cat >"$MH_DIR/split-script.txt" <<'SCRIPT'
+open-file hello.go 1 1
+key C-h b
+describe-buffer status
+key C-o
+describe-buffer status
+key C-o
+describe-buffer status
+key q
+describe-buffer status
+key C-o
+describe-buffer status
+key Escape
+describe-buffer status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+  --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role edit --work "$MH_WORK" \
+  --profile-config "$MH_DIR/profile.json" --exit-after-ready \
+  --script "$MH_DIR/split-script.txt" --ppm-step-dir "$MH_SPLIT_STEPS" \
+  --ppm "$MH_DIR/split.ppm" --width 800 --height 400 \
+  >"$MH_DIR/split.out" 2>"$MH_DIR/split.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp describe split host rc=$rc" >&2
+  cat "$MH_DIR/split.out" "$MH_DIR/split.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$MH_DIR/split.out"; then
+  echo "test: modehelp describe split script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$MH_DIR/split.out" >&2 || true
+  exit 1
+fi
+if grep -q '^info describe_buffer_close .*source=service$' "$MH_DIR/split.out"; then
+  echo "test: C-o split unexpectedly auto-closed describe buffer" >&2
+  grep 'describe_buffer_close' "$MH_DIR/split.out" >&2 || true
+  exit 1
+fi
+if grep -Fq "$MH_TOKEN_VALUE" "$MH_DIR/split.out" "$MH_DIR/split.err" \
+    "$MH_SPLIT_STEPS"/*.ppm; then
+  echo "test: modehelp describe split leaked capability token" >&2
+  exit 1
+fi
+node - "$MH_DIR/split.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(m) { console.error('test: modehelp describe split ' + m); process.exit(1) }
+const steps = {}
+let cur = { reqs: [], closes: [], statuses: [], buries: [], opens: [] }
+for (const l of lines) {
+  if (l.startsWith('info window_request ')) cur.reqs.push(l)
+  else if (l.startsWith('info describe_buffer_open ')) cur.opens.push(l)
+  else if (l.startsWith('info describe_buffer_close ')) cur.closes.push(l)
+  else if (l.startsWith('info describe_buffer_status ')) cur.statuses.push(l)
+  else if (l.startsWith('info host_bury ')) cur.buries.push(l)
+  else if (l.startsWith('info script_step ')) {
+    const m = l.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line: l, ...cur }
+      cur = { reqs: [], closes: [], statuses: [], buries: [], opens: [] }
+    }
+  }
+}
+if (!steps[2].opens.some(l => / active=1 pane=pane-[0-9]+ .* source=key$/.test(l))) fail('describe open missing')
+if (!steps[3].statuses.some(l => / active=1 pane=pane-[0-9]+ /.test(l))) fail('describe status active missing')
+const describeOpens = steps[2].opens.find(l => / active=1 pane=pane-[0-9]+ .* source=key$/.test(l))
+const initialPane = (describeOpens.match(/ pane=(\S+) /) || [])[1]
+const splitPane = (steps[4].line.match(/ active_pane=(\S+) /) || [])[1]
+if (!steps[4].reqs.some(l => /op=pane .*fields="action":"split","orientation":"horizontal"/.test(l))) fail('C-o split request missing')
+if (!/ panes=2 /.test(steps[4].line) || !splitPane || splitPane === initialPane) fail('C-o split new active pane missing')
+if (!steps[5].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('describe visible in split pane missing')
+if (steps[4].closes.length) fail('C-o split closed describe buffer')
+if (!steps[6].reqs.some(l => new RegExp('op=focus .*fields="pane":"' + initialPane + '"').test(l))) fail('second C-o focus next pane missing')
+if (!steps[7].statuses.some(l => new RegExp(' active=1 pane=' + initialPane + ' ').test(l))) fail('describe visible in focused pane missing')
+if (!steps[8].buries.some(l => /action=bury source=key ok=1 result=ok /.test(l))) fail('q from split describe pane did not bury service view')
+if (!steps[9].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('q in one pane did not leave describe visible in other pane')
+if (!steps[10].reqs.some(l => new RegExp('op=focus .*fields="pane":"' + splitPane + '"').test(l))) fail('C-o focus remaining pane missing')
+if (!steps[11].statuses.some(l => new RegExp(' active=1 pane=' + splitPane + ' ').test(l))) fail('describe visible in remaining pane missing')
+if (!steps[12].closes.some(l => / action=close .* source=key$/.test(l))) fail('Escape did not close last pane describe view')
+if (!steps[13].statuses.some(l => / active=0 pane= target_view= /.test(l))) fail('closed describe status missing')
+console.log('  describe split/bury assertions PASS')
+NODE
+if cmp -s "$MH_SPLIT_STEPS/step-03.ppm" "$MH_SPLIT_STEPS/step-04.ppm"; then
+  echo "test: describe C-o split did not change rendered PPM" >&2
+  exit 1
+fi
+check_ppm_halves_ink "$MH_SPLIT_STEPS/step-04.ppm" 800 400 1000
+
+# Light-theme plain topbar status PPM + log (no mode icon slots).
+cat >"$MH_DIR/light-script.txt" <<'SCRIPT'
+open-file hello.go 1 1
+command run say
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role edit --work "$MH_WORK" \
+  --profile-config "$MH_DIR/profile.json" --theme light --exit-after-ready \
+  --script "$MH_DIR/light-script.txt" --ppm "$MH_DIR/light.ppm" \
+  --width 800 --height 400 >"$MH_DIR/light.out" 2>"$MH_DIR/light.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp light host rc=$rc" >&2
+  cat "$MH_DIR/light.out" "$MH_DIR/light.err" >&2 || true
+  exit 1
+}
+[ -s "$MH_DIR/light.ppm" ] || { echo "test: modehelp light ppm missing" >&2; exit 1; }
+grep -q '^info host_status text=".*" theme=light$' "$MH_DIR/light.out" || {
+  echo "test: modehelp light host_status missing" >&2
+  exit 1
+}
+
+# Core surface mode metadata + describe buffer open/refresh/close.
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 20 "$BIN" \
+  "$MH_WORK/hello.go" --exit-after-ready --width 800 --height 400 \
+  --ppm "$MH_DIR/core-base.ppm" >"$MH_DIR/core-base.out" 2>"$MH_DIR/core-base.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp core base rc=$rc" >&2
+  cat "$MH_DIR/core-base.out" "$MH_DIR/core-base.err" >&2 || true
+  exit 1
+}
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 20 "$BIN" \
+  "$MH_WORK/hello.go" --exit-after-ready --width 800 --height 400 \
+  --send-key C-h --send-key b --send-key g \
+  --ppm "$MH_DIR/core-desc.ppm" >"$MH_DIR/core-desc.out" 2>"$MH_DIR/core-desc.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp core describe rc=$rc" >&2
+  cat "$MH_DIR/core-desc.out" "$MH_DIR/core-desc.err" >&2 || true
+  exit 1
+}
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 20 "$BIN" \
+  "$MH_WORK/hello.go" --exit-after-ready --width 800 --height 400 \
+  --send-key C-h --send-key b --send-key q \
+  --ppm "$MH_DIR/core-close.ppm" >"$MH_DIR/core-close.out" 2>"$MH_DIR/core-close.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: modehelp core close rc=$rc" >&2
+  cat "$MH_DIR/core-close.out" "$MH_DIR/core-close.err" >&2 || true
+  exit 1
+}
+grep -q '^info host_modeline surface=core pane=- view="hello\.go" mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 clickable=0 ' \
+  "$MH_DIR/core-base.out" || {
+  echo "test: modehelp core modeline log missing" >&2
+  grep 'host_modeline' "$MH_DIR/core-base.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_buffer_open ok=1 active=1 pane= target_view="" surface=core mode_key=go lang=go icon=letter-g .* source=key$' \
+  "$MH_DIR/core-desc.out" || {
+  echo "test: modehelp core describe open missing" >&2
+  grep 'describe_buffer' "$MH_DIR/core-desc.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_buffer_refresh ok=1 pane= target_view="" surface=core mode_key=go .* source=key$' \
+  "$MH_DIR/core-desc.out" || {
+  echo "test: modehelp core describe refresh missing" >&2
+  grep 'describe_buffer_refresh' "$MH_DIR/core-desc.out" >&2 || true
+  exit 1
+}
+grep -q 'text="Buffer Name: hello\.go" source=key' "$MH_DIR/core-desc.out" || {
+  echo "test: modehelp core describe content missing" >&2
+  grep 'describe_buffer_line' "$MH_DIR/core-desc.out" >&2 || true
+  exit 1
+}
+grep -q 'text="Comment Token: Line: //" source=key' "$MH_DIR/core-desc.out" || {
+  echo "test: modehelp core describe comment tokens missing" >&2
+  exit 1
+}
+grep -q '^info host_status text="Help: Buffer .*" theme=dark$' "$MH_DIR/core-desc.out" || {
+  echo "test: modehelp core describe status missing" >&2
+  grep 'host_status' "$MH_DIR/core-desc.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_buffer_close action=bury pane= target_view="" .* source=key$' \
+  "$MH_DIR/core-close.out" || {
+  echo "test: modehelp core q bury close missing" >&2
+  grep 'describe_buffer_close' "$MH_DIR/core-close.out" >&2 || true
+  exit 1
+}
+if cmp -s "$MH_DIR/core-base.ppm" "$MH_DIR/core-desc.ppm"; then
+  echo "test: modehelp core describe did not change PPM" >&2
+  exit 1
+fi
+if ! cmp -s "$MH_DIR/core-base.ppm" "$MH_DIR/core-close.ppm"; then
+  echo "test: modehelp core q close did not restore PPM" >&2
+  exit 1
+fi
+check_ppm_ink "$MH_DIR/core-base.ppm" 800 400 100
+check_ppm_ink "$MH_DIR/core-desc.ppm" 800 400 100
+
+node - "$MH_DIR/light.out" "$MH_DIR/light.ppm" \
+  "$MH_DIR/core-base.out" "$MH_DIR/core-base.ppm" <<'NODE'
+const fs = require('fs')
+const [ lightOut, lightPpm, coreOut, corePpm ] = process.argv.slice(2)
+function fail(m) { console.error('test: modehelp ' + m); process.exit(1) }
+function readPPM(file) {
+  const b = fs.readFileSync(file)
+  let p = 0
+  function tok() {
+    while (b[p] <= 32) p++
+    const s = p
+    while (b[p] > 32) p++
+    return b.toString('ascii', s, p)
+  }
+  if (tok() !== 'P6') throw new Error('bad PPM ' + file)
+  const w = +tok(), h = +tok()
+  tok()
+  p++
+  return { w, h, d: b.subarray(p) }
+}
+function nonBg(im, x0, y0, x1, y1, bg) {
+  let n = 0
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++) {
+      const i = (y * im.w + x) * 3
+      if (im.d[i] !== bg[0] || im.d[i + 1] !== bg[1] || im.d[i + 2] !== bg[2]) n++
+    }
+  return n
+}
+function check(name, outFile, ppmFile, bg) {
+  const out = fs.readFileSync(outFile, 'utf8')
+  const m = out.match(/info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+  if (!m) fail('missing viewport in ' + outFile)
+  const scale = +m[1], cell = +m[2], top = +m[4]
+  const im = readPPM(ppmFile)
+  const margin = 8 * scale
+  const slot = Math.round(2 * cell)
+  const bar_bottom = top - scale
+  let firstInk = -1
+  for (let x = 0; x < margin + 4 * slot && firstInk < 0; x++)
+    for (let y = 0; y < bar_bottom; y++) {
+      const i = (y * im.w + x) * 3
+      if (im.d[i] !== bg[0] || im.d[i + 1] !== bg[1] || im.d[i + 2] !== bg[2]) {
+        firstInk = x
+        break
+      }
+    }
+  const leftInk = nonBg(im, margin, 0, margin + slot, bar_bottom, bg)
+  if (leftInk <= 0) fail(name + ' status text missing at left margin')
+  if (firstInk < margin || firstInk >= margin + slot)
+    fail(name + ' topbar still reserves icon slots (firstInk=' + firstInk + ')')
+  console.log('  ' + name + ' topbar plain status firstInk=' + firstInk + ' PASS')
+}
+check('light', lightOut, lightPpm, [ 238, 232, 213 ])
+check('core', coreOut, corePpm, [ 21, 65, 75 ])
+NODE
+
+printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$MH_DIR/quit.jsonl"
+node "$AGENT_CLI" --socket "$MH_SOCK" --token-file "$MH_TOKEN" --role command \
+  --session ses_mh_quit <"$MH_DIR/quit.jsonl" \
+  >"$MH_DIR/quit.out" 2>"$MH_DIR/quit.err"
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || { echo "test: modehelp service quit rc=$rc" >&2; exit 1; }
+echo "test: PASS native mode metadata + describe buffer pane special view (service/core, topbar click-to-execute/keys/refresh/bury/redaction/PPM)"

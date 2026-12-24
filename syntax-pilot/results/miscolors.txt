@@ -1,0 +1,141 @@
+M7-T25 capture-quality refinement / miscolor before-after examples
+==================================================================
+Reproduce from syntax-pilot with:
+  ./build/syntax-pilot --lang go --spans ../logic-go/core.go
+  ./build/syntax-pilot --lang go --spans fixtures/m7t25_go.go
+  ./build/syntax-pilot --lang c --spans fixtures/c_small.c
+  ./build/syntax-pilot --lang c --spans fixtures/m7t25_c.c
+  ./build/syntax-pilot --lang go --spans fixtures/broken_<case>.go
+
+Supplements live in queries/{go,c,json}.scm and are appended verbatim after
+the pinned vendor highlights.scm by gen_queries.py; both the CLI harness and
+engine/trich_syntax.c include the same generated header, so precedence is
+identical. Pinned vendor files and vendor/SHA256SUMS are byte-unchanged.
+
+1. Go package identifier (was plain; now type/namespace class)
+   core.go:1  package main
+   before:    keyword='package' plain='main'
+   after:     keyword='package' plain=' ' type='main'
+   fixture m7t25_go.go:1 -> type='main'. Documented decision: package/module
+   namespace is represented by the type/class token class (no namespace class
+   in the 14-class model).
+
+2. Go const declaration names (were variable; now constant)
+   core.go:31  SLICE_EVENT_OPEN SliceEventType = iota
+   before:     variable='SLICE_EVENT_OPEN' type='SliceEventType' operator='=' constant='iota'
+   after:      constant='SLICE_EVENT_OPEN' type='SliceEventType' operator='=' constant='iota'
+   Multi-name specs are covered (first four names per const_spec) via anchored
+   const_spec patterns; fixture m7t25_go.go:8 `const Single, Second = 1, 2`
+   yields constant='Single' constant='Second' number='1' number='2'.
+   Values that are identifiers still remain variable (not falsely constant).
+
+3. Go rune literal decision (was string; now constant)
+   core.go:250  ... p[i] != '/' {
+   before:      operator='!=' string="'/'"
+   after:       operator='!=' constant="'/'"
+   fixture m7t25_go.go has `Alpha = 'a'`, `Beta = '✓'`, `return 'a'` all
+   constant; rune literals are character constants (dot-specific capture
+   `@constant.rune` outranks vendor `@string`). Strings remain string.
+   Raw strings and block comments still split correctly per line, preserving
+   UTF-8: multiline.go:5-7 string pieces, lines 9-10 comment pieces.
+
+4. Go selector/property mapping (intentional; unchanged)
+   core.go:500  Modified: b.Modified,
+   spans:       variable='Modified' operator=':' variable='b' operator='.'
+                variable='Modified' operator=','
+   Selector fields stay variable via vendor `(field_identifier) @property`
+   (property maps to variable). There is no property class in the 14-class
+   model; call selectors still become function via `@function.method`.
+
+5. Go builtin predicate filtering preserved
+   core.go: captures_seen=18276, captures=17486, captures_filtered=790
+   (non-builtin call identifiers rejected from @function.builtin); call targets
+   still map to function. C @constant #match? filtering also stays active
+   (c_small.c captures_seen=67, captures_filtered=10; m7t25_c 7 filtered).
+
+6. C preprocessor directives/include paths/macros (were keyword/string/mixed;
+   now preprocessor)
+   c_small.c:1  #include <stdio.h>
+   before:      keyword='#include' plain=' ' string='<stdio.h>'
+   after:       preprocessor='#include <stdio.h>' (0..18 dense one span)
+   m7t25_c.c:
+     #include <stdio.h>            -> preprocessor span 0..18
+     #define LIMIT 4               -> preprocessor span 19..34
+     #define STR "hello"           -> preprocessor span 35..54 (macro arg too)
+     #define ADD(a, b) ((a) + (b)) -> preprocessor with delimiter params/args
+   Both `system_lib_string`/include `string_literal` and `preproc_directive`,
+   macro names, params and `preproc_arg` map to preprocessor with dot-specific
+   captures; vendor @keyword/@string/@constant/@function.special are overridden
+   deterministically (same span, more dot components).
+
+7. C char literals (were number; now constant)
+   fixture m7t25_c.c:
+     return 'x';   -> constant='x'
+     char multi = 'ab'; -> constant='ab' (multi-char no longer misleading number)
+     char newline = '\n'; -> constant='\n'
+   Decision: C char literals are character constants (constant class, aligned
+   with Go rune literals above); numeric literals stay number.
+
+8. C/Go punctuation/delimiter consistency (was C . ; operator, Go punctuation
+   mostly plain; now both map the same delimiter set to operator/punctuation)
+   c_small.c:4  return a + b;
+   before:      keyword='return' variable='a' operator='+' variable='b' operator=';'
+   after:       keyword='return' variable='a' operator='+' variable='b'
+                operator=';' (and parens/braces/commas/colon in both languages)
+   Go core.go:250 `i < len(p) && p[i] != '/'` now has operator punctuation
+   parens/brackets/dots/operators; one alternation per query, no query
+   explosion. Token coverage rose on core.go 75.0% -> 84.1%.
+
+9. Broken syntax: ERROR / malformed regions (were plain/variable; now error or
+   recovered)
+   broken_unterminated_comment.go:3  /* this block comment never closes
+   before:  operator='/*' variable='this' variable='block' variable='comment' ...
+   after:   error='/* this block comment never closes' (14..48), no variable
+            or plain in that malformed line; line 5 later recovered string stays
+            string (grammar recovers following function/string).
+   broken_unterminated_string.go:4  s := "this string never closes
+   before:  variable='s' operator=':=' + plain tail (no string/error capture)
+   after:   variable='s' operator=':=' error='"this string never closes' (34..59)
+   broken_missing_brace.go:
+     unmatched `{` (26..27) and malformed gaps are error; recovered `if` keyword,
+     `true` constant, `println` function and string remain correctly typed;
+     parentheses inside the recovered call remain operator punctuation.
+   Query supplements: `(ERROR) @error`, `(ERROR (_) @error)`, punctuation
+   inside ERROR, and a Go unary_expression malformed-comment refinement so
+   `/* ...` parse recovery is not random variables. Documented limits:
+   tree-sitter has no unclosed-comment token; the FULL rest-of-line/file span
+   after a malformed comment/string is only partially represented by ERROR
+   nodes and later lines may be recovered as valid Go (here line 5 becomes a
+   recovered string). Missing `}` has no node at EOF (only the ERROR region);
+   C malformed strings/comments similarly depend on the grammar's recovery and
+   are not heuristically re-lexed. No crash/hang/timeout/cap regressions.
+
+10. JSON key/string merge and remaining limitations (intentional)
+    JSON object keys remain string (`string.special.key` -> string); escapes ->
+    string; no separate property/key class in 14 classes. JSON now has ERROR ->
+    error supplementation. Go regexp/text/template still has no regexp capture;
+    Go preprocessor meta is not guessed; `regexp` is populated when a query
+    emits @regexp, `meta` by C @label, `preprocessor` by C directives, `error`
+    by ERROR nodes. Pattern PCRE/POSIX predicate subset remains M7-T20's.
+    C grammar is C only (no C++); `.h` uses the C grammar.
+
+11. Caps/timeout/determinism unaffected
+    check_normalize.sh covers dense/sorted/non-overlap/UTF-8, cap degrade
+    (capture_cap/span_cap/line_span_cap), range windows, predicate subset,
+    timeout plain fallback, deterministic SHA-256 repeats and the fixed M7-T25
+    reproductions. Current quality evidence: core.go 84.1% token coverage;
+    random_4kb 2,410 captures/555 spans; random_100kb 76,258 captures/13,124
+    spans (dense, no crash); random_1mb with --timeout-ms 200 cancels parse at
+    ~200 ms (parse_timeout, 4,188 dense plain spans); go_1mb with
+    --max-captures 100000 stops at 100k captures and emits 62,209 plain spans
+    (capture_cap). Engine/harness span parity remains exact
+    (engine_check.sh).
+
+12. Solarized token palette proposal (new; results/palette.txt)
+    palette/solarized_tokens.json defines all 14 classes for dark (#1e1e1e) and
+    light (#fdf6e3 + #eee8d5) with WCAG normal-text contrast >= 3.5:1 on every
+    background (no exceptions; min dark 3.60:1 error, min light 3.57:1 regexp)
+    and pairwise RGB distance >= 20 (min dark 34.4, min light 23.1 plain/
+    comment; comment is italic). Raw M7-T12/Solarized accents are used where
+    they pass; light accents are 30-35% base03 mixes to meet 3.5:1. Proposal
+    only: no host integration, M7-T18 remains blocked on owner decision.

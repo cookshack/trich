@@ -1,0 +1,23 @@
+(state
+  (version 0)
+  (buffer "a.txt"
+    (id 1)
+    (mode "ed")
+    (modified 0)
+    (text "alpha\nbeta\n")
+  )
+  (tab (id 1) (active 1))
+  (pane
+    (id 1)
+    (tab 1)
+    (buffer "a.txt")
+    (active 1)
+    (point 11)
+    (mark nil)
+    (scroll 0)
+    (rect 0 0 80 23)
+  )
+  (prompt (id 1) (kind "minibuffer") (text "") (active 0))
+  (option "mode-line" "1")
+  (option "tab-width" "4")
+)

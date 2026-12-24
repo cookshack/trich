@@ -1,0 +1,10 @@
+(scenario "open-edit-save"
+  (version 0)
+  (description "Open a fixture file, move to end, type, save, and assert content")
+  (fixture file "a.txt" "alpha\n")
+  (events (open "a.txt") (key "A->") (type "beta\n") (key "C-x C-s"))
+  (expect
+    (buffer "a.txt" (contains "alpha\nbeta\n"))
+    (file "a.txt" (equals "alpha\nbeta\n"))
+  )
+)

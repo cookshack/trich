@@ -1,0 +1,319 @@
+/* In-process host logic harness (todo 089): links the production host modules
+ * directly and exercises pure/parser/metrics/formatting helpers without Weston
+ * or spawning trich-host per case.  Assertions mirror the equivalent E2E
+ * checks in feature scripts (kept in the full tier as well). */
+#include "host_internal.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int failures = 0;
+static int checks = 0;
+
+#define CHECK(cond, msg) do { \
+  checks++; \
+  if (!(cond)) { \
+    fprintf(stderr, "unit: FAIL %s:%d: %s\n", __FILE__, __LINE__, msg); \
+    failures++; \
+  } \
+} while (0)
+
+#define CHECK_STR(got, want, msg) do { \
+  checks++; \
+  if (strcmp((got), (want)) != 0) { \
+    fprintf(stderr, "unit: FAIL %s:%d: %s (got \"%s\" want \"%s\")\n", \
+            __FILE__, __LINE__, msg, (got), (want)); \
+    failures++; \
+  } \
+} while (0)
+
+#define CHECK_INT(got, want, msg) do { \
+  checks++; \
+  if ((got) != (want)) { \
+    fprintf(stderr, "unit: FAIL %s:%d: %s (got %d want %d)\n", \
+            __FILE__, __LINE__, msg, (int)(got), (int)(want)); \
+    failures++; \
+  } \
+} while (0)
+
+static void test_command_canon(void) {
+  char out[64];
+
+  host_command_canon("  Indent   Region\t", out, sizeof(out));
+  CHECK_STR(out, "indent region", "command canon trims/collapses/lowercases");
+  host_command_canon("C-x\tC-S", out, sizeof(out));
+  CHECK_STR(out, "c-x c-s", "command canon tab separator");
+  host_command_canon(NULL, out, sizeof(out));
+  CHECK_STR(out, "", "command canon NULL");
+  host_command_canon("abc", out, 2);
+  CHECK_STR(out, "a", "command canon respects cap");
+}
+
+static void test_display_metrics(void) {
+  int adjust = -1;
+  const char *s = "a\xe4\xb8\xad" "e\xcc\x81x"; /* a 中 e combining-acute x */
+  const char *t = "a\tb";
+
+  CHECK_INT(host_cp_display_width('A', 1), 1, "ASCII cell width");
+  CHECK_INT(host_cp_display_width(0x4e2d, 1), 2, "CJK wide cell width");
+  CHECK_INT(host_cp_display_width(0x0301, 1), 0, "combining zero width");
+  CHECK_INT(host_cp_display_width(0x1f600, 1), 2, "emoji wide width");
+  CHECK_INT(host_cp_display_width(0x4e2d, 0), 1, "invalid byte one cell");
+  CHECK_INT(host_cp_display_width(0x01, 1), 1, "control one cell");
+  CHECK_INT(display_width_segment(s, strlen(s), &adjust), 5, "UTF8 segment width");
+  CHECK_INT(adjust, 1, "UTF8 segment adjust flag");
+  CHECK_INT(display_width_segment("abc", 3, &adjust), 3, "ASCII segment width");
+  CHECK_INT(adjust, 0, "ASCII segment no adjust");
+  CHECK_INT(display_width_segment(t, strlen(t), &adjust), 9, "tab stops width");
+  CHECK_INT(adjust, 1, "tab segment adjust");
+
+  /* tab/wide/combining cursor offset mapping */
+  CHECK_INT(offset_for_line_text(s, strlen(s), 0), 0, "offset col0");
+  CHECK_INT(offset_for_line_text(s, strlen(s), 1), 1, "offset after a");
+  CHECK_INT(offset_for_line_text(s, strlen(s), 2), 1, "offset mid wide clamps before glyph");
+  CHECK_INT(offset_for_line_text(s, strlen(s), 3), 4, "offset after wide");
+  CHECK_INT(offset_for_line_text(s, strlen(s), 4), 7, "offset after e includes combining mark");
+  CHECK_INT(offset_for_line_text(t, strlen(t), 8), 2, "offset to tab stop");
+  CHECK_INT(offset_for_line_text(t, strlen(t), 10), 3, "offset after tab+b");
+
+  CHECK_INT(count_lines("", 0), 1, "count_lines empty");
+  CHECK_INT(count_lines("a\nb\n", 4), 3, "count_lines trailing newline");
+  CHECK_INT(host_gutter_number_width(9), 2, "gutter min 2");
+  CHECK_INT(host_gutter_number_width(99), 2, "gutter 2 digits");
+  CHECK_INT(host_gutter_number_width(100), 3, "gutter 3 digits");
+  CHECK_INT(host_gutter_number_width(10000), 5, "gutter 5 digits");
+
+  CHECK(host_tab_title_is_dir("Dir samples"), "tab title dir prefix");
+  CHECK(!host_tab_title_is_dir("samples"), "tab title non-dir");
+  CHECK_INT(host_tab_title_cells("foo"), 3, "tab title cells");
+  CHECK_INT(host_tab_title_cells("Dir samples"), HOST_ML_ICON_COLS + 1 + 7,
+            "dir tab title cells include icon");
+  CHECK_INT(host_tab_title_cells(NULL), 0, "null tab title cells");
+}
+
+static void test_paths_man_actions(void) {
+  char out[64], a[32], b[32];
+  const char *reason = NULL;
+
+  CHECK(host_file_path_has_control("safe/path.txt") == 0, "clean path accepted");
+  CHECK(host_file_path_has_control("bad\npath") == 1, "newline path rejected");
+  CHECK(host_file_path_has_control("bad\x7fpath") == 1, "DEL path rejected");
+  CHECK_INT(host_path_join(out, sizeof(out), "/tmp/a", "b.txt"), 0, "path join");
+  CHECK_STR(out, "/tmp/a/b.txt", "path join slash");
+  CHECK_INT(host_path_join(out, sizeof(out), "/", "x"), 0, "root join");
+  CHECK_STR(out, "/x", "root join slash");
+  CHECK_INT(host_path_join(out, 4, "/tmp/a", "b.txt"), -1, "path join small cap");
+
+  CHECK(host_man_parse_query("printf(1)", a, sizeof(a), b, sizeof(b), &reason) == 1,
+        "man query page(section)");
+  CHECK_STR(a, "printf", "man page");
+  CHECK_STR(b, "1", "man section");
+  CHECK(host_man_parse_query("  printf 3  ", a, sizeof(a), b, sizeof(b), &reason) == 1,
+        "man query page section");
+  CHECK_STR(a, "printf", "man page section page");
+  CHECK_STR(b, "3", "man page section section");
+  CHECK(host_man_parse_query("printf(3", a, sizeof(a), b, sizeof(b), &reason) == 0,
+        "man query unclosed paren rejected");
+  CHECK_STR(reason, "invalid_section", "man unclosed reason");
+  CHECK(host_man_parse_query("   ", a, sizeof(a), b, sizeof(b), &reason) == 0,
+        "man empty query rejected");
+  CHECK_STR(reason, "empty_page", "man empty reason");
+  CHECK(host_man_parse_query("bad/page", a, sizeof(a), b, sizeof(b), &reason) == 0,
+        "man slash page rejected");
+  CHECK(host_man_parse_query("printf(zz)", a, sizeof(a), b, sizeof(b), &reason) == 0,
+        "man invalid section rejected");
+  CHECK_STR(reason, "invalid_section", "man invalid section reason");
+
+  CHECK(host_quit_kind("quit-busy") == 1, "quit busy kind");
+  CHECK(host_quit_kind("quit-unsaved") == 1, "quit unsaved kind");
+  CHECK(host_quit_kind("other") == 0, "quit other kind");
+  CHECK(host_prompt_is_yesno("dir-delete-confirm") == 1, "yesno dir delete");
+  CHECK(host_prompt_is_yesno("close-buffer") == 1, "close-buffer confirm is yesno");
+  CHECK(host_prompt_is_close_buffer("close-buffer") == 1, "close-buffer kind");
+  CHECK(host_prompt_is_close_buffer("dir-delete-confirm") == 0, "dir delete not close-buffer");
+}
+
+static void test_escapes_axes(void) {
+  char buf[64];
+  uint32_t axis = 99;
+
+  CHECK_INT(json_escape_string("a\"b\\c\nd\re\tf\x01g", buf, sizeof(buf)), 0,
+            "json escape ok");
+  CHECK_STR(buf, "a\\\"b\\\\c\\nd\\re\\tf g", "json escape output");
+  CHECK_INT(json_escape_string("xxxxxxxx", buf, 4), -1, "json escape small cap");
+  CHECK_INT(axis_parse_name("vertical", &axis), 0, "axis vertical name");
+  CHECK_INT(axis, WL_POINTER_AXIS_VERTICAL_SCROLL, "axis vertical value");
+  CHECK_INT(axis_parse_name("H", &axis), 0, "axis h alias");
+  CHECK_INT(axis, WL_POINTER_AXIS_HORIZONTAL_SCROLL, "axis horizontal value");
+  CHECK_INT(axis_parse_name("diagonal", &axis), -1, "axis invalid name");
+  CHECK(axis_is_touchpad(WL_POINTER_AXIS_SOURCE_FINGER), "finger touchpad");
+  CHECK(axis_is_touchpad(WL_POINTER_AXIS_SOURCE_CONTINUOUS), "continuous touchpad");
+  CHECK(!axis_is_touchpad(WL_POINTER_AXIS_SOURCE_WHEEL), "wheel not touchpad");
+}
+
+static void test_ppm_writer(void) {
+  char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
+  unsigned char data[2 * 2 * 4] = {
+    0x1e, 0x1e, 0x1e, 0xff, 0x01, 0x02, 0x03, 0xff,
+    0x04, 0x05, 0x06, 0xff, 0x07, 0x08, 0x09, 0xff
+  };
+  const unsigned char want[] =
+    "P6\n2 2\n255\n"
+    "\x1e\x1e\x1e" "\x03\x02\x01" "\x06\x05\x04" "\x09\x08\x07";
+  ShmBuffer b;
+  FILE *f;
+  unsigned char got[sizeof(want) + 8];
+  size_t n;
+
+  memset(&b, 0, sizeof(b));
+  b.data = data;
+  b.w = 2;
+  b.h = 2;
+  b.stride = 8;
+  {
+    int fd = mkstemp(path);
+    CHECK(fd >= 0, "mkstemp");
+    if (fd >= 0)
+      close(fd);
+  }
+  CHECK_INT(write_ppm(&b, path), 0, "write_ppm ok");
+  f = fopen(path, "rb");
+  CHECK(f != NULL, "reopen ppm");
+  n = f ? fread(got, 1, sizeof(got), f) : 0;
+  if (f)
+    fclose(f);
+  CHECK_INT(n, sizeof(want) - 1, "ppm byte length");
+  CHECK(n == sizeof(want) - 1 && memcmp(got, want, sizeof(want) - 1) == 0,
+        "ppm exact P6 bytes");
+  unlink(path);
+}
+
+static int count_framebuffer_ink(const ShmBuffer *b) {
+  int x;
+  int y;
+  int n = 0;
+
+  for (y = 0; y < b->h; y++)
+    for (x = 0; x < b->w; x++) {
+      const unsigned char *p =
+          b->data + (size_t)y * (size_t)b->stride + (size_t)x * 4;
+
+      if (p[0] || p[1] || p[2])
+        n++;
+    }
+  return n;
+}
+
+static void test_css_syntax_meta(void) {
+  HostModeInfo mi;
+  char line[32];
+  char block[32];
+
+  CHECK_INT(syntax_detect_language("web/site.css", NULL), SYN_LANG_CSS, "detect .css");
+  CHECK_INT(syntax_detect_language("web/SITE.CSS", NULL), SYN_LANG_CSS, "detect .CSS");
+  CHECK_INT(syntax_detect_language("web/site.scss", NULL), SYN_LANG_PLAIN, "scss plain");
+  CHECK_INT(syntax_detect_language("web/site.less", NULL), SYN_LANG_PLAIN, "less plain");
+  CHECK_INT(syntax_detect_language("web/site.sass", NULL), SYN_LANG_PLAIN, "sass plain");
+  host_mode_from_syntax(SYN_LANG_CSS, "editable", 0, &mi);
+  CHECK_STR(mi.mode_key, "css", "css mode key");
+  CHECK_STR(mi.mode_name, "CSS", "css mode name");
+  CHECK_STR(mi.lang, "css", "css mode lang");
+  CHECK_STR(mi.icon_name, "css", "css icon name");
+  CHECK_INT(mi.icon_kind, HOST_MODE_ICON_BADGE, "css icon kind");
+  host_mode_comment_tokens("css", line, sizeof(line), block, sizeof(block));
+  CHECK_STR(line, "", "css has no line comment token");
+  CHECK_STR(block, "/* ... */", "css block comment token");
+  CHECK_INT(host_icon_font_codepoint("css"), 0xf742, "css icon codepoint");
+}
+
+static void test_icon_mode(ShmBuffer *b) {
+  int a = count_framebuffer_ink(b);
+
+  host_draw_mode_icon(NULL, b, HOST_MODE_ICON_TEXT, "text", NULL, 4, 4, 16,
+                      1, (HostColor){ 255, 255, 255 }, 0, 0, b->w, b->h);
+  CHECK(count_framebuffer_ink(b) > a, "procedural fallback icon draws ink");
+}
+
+static void test_icon_font(void) {
+  Host h;
+  ShmBuffer b;
+  unsigned char pixels[32 * 32 * 4];
+  unsigned char pixels2[32 * 32 * 4];
+  HostColor white = { 255, 255, 255 };
+
+  CHECK_INT(host_icon_font_codepoint("text"), 0xf38b, "text icon codepoint");
+  CHECK_INT(host_icon_font_codepoint("dir"), 0xf3d1, "dir icon codepoint");
+  CHECK_INT(host_icon_font_codepoint("letter-g"), 0xf362, "go icon codepoint");
+  CHECK_INT(host_icon_font_codepoint("javascript"), 0xf74c, "js icon codepoint");
+  CHECK_INT(host_icon_font_codepoint("unknown"), 0, "unknown icon codepoint");
+  CHECK_INT(host_icon_font_codepoint(NULL), 0, "null icon codepoint");
+
+  memset(&h, 0, sizeof(h));
+  memset(&b, 0, sizeof(b));
+  memset(pixels, 0, sizeof(pixels));
+  memset(pixels2, 0, sizeof(pixels2));
+  b.data = pixels;
+  b.w = 32;
+  b.h = 32;
+  b.stride = 32 * 4;
+  test_icon_mode(&b);
+
+  {
+    Host hf;
+
+    memset(&hf, 0, sizeof(hf));
+    CHECK(FT_Init_FreeType(&hf.ft) == 0, "unit fallback freetype init");
+    setenv("TRICH_ICON_FONT", "/nonexistent/trich-icon.woff", 1);
+    CHECK_INT(host_icon_font_ensure(&hf), 0, "missing icon font falls back");
+    memset(pixels2, 0, sizeof(pixels2));
+    b.data = pixels2;
+    host_draw_mode_icon(&hf, &b, HOST_MODE_ICON_TEXT, "text", NULL, 4, 4, 16,
+                        1, (HostColor){ 255, 255, 255 }, 0, 0, b.w, b.h);
+    CHECK(count_framebuffer_ink(&b) > 0, "missing icon font draws fallback ink");
+    host_render_caches_free(&hf);
+    FT_Done_FreeType(hf.ft);
+    b.data = pixels;
+  }
+
+  if (access("assets/bootstrap-icons.woff", R_OK) != 0) {
+    printf("unit: icon font asset absent; procedural fallback check passed\n");
+    return;
+  }
+  memset(pixels, 0, sizeof(pixels));
+  setenv("TRICH_ICON_FONT", "assets/bootstrap-icons.woff", 1);
+  CHECK(FT_Init_FreeType(&h.ft) == 0, "unit icon freetype init");
+  CHECK_INT(host_icon_font_ensure(&h), 1, "unit icon font ensure loads");
+  CHECK(h.icon_face != NULL, "unit icon face loaded");
+  host_draw_mode_icon(&h, &b, HOST_MODE_ICON_BADGE, "json", NULL, 4, 4, 16,
+                      1, white, 0, 0, b.w, b.h);
+  CHECK(count_framebuffer_ink(&b) > 0, "icon font glyph draws ink");
+
+  b.data = pixels2;
+  host_draw_mode_icon(&h, &b, HOST_MODE_ICON_DIR, "dir", NULL, 4, 4, 16,
+                      1, white, 0, 0, b.w, b.h);
+  CHECK(memcmp(pixels, pixels2, sizeof(pixels)) != 0,
+        "different mode glyphs differ");
+  b.data = pixels;
+  host_draw_mode_icon(&h, &b, HOST_MODE_ICON_BADGE, "unknown", "G", 4, 4, 16,
+                      1, white, 0, 0, b.w, b.h);
+  CHECK(count_framebuffer_ink(&b) > 0,
+        "unknown icon name falls back to procedural badge");
+  host_icon_font_free(&h);
+  host_render_caches_free(&h);
+  if (h.ft)
+    FT_Done_FreeType(h.ft);
+}
+
+int main(void) {
+  test_command_canon();
+  test_display_metrics();
+  test_paths_man_actions();
+  test_css_syntax_meta();
+  test_escapes_axes();
+  test_ppm_writer();
+  test_icon_font();
+  printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
+  return failures == 0 ? 0 : 1;
+}

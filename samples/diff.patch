@@ -1,0 +1,21 @@
+diff --git a/sample.txt b/sample.txt
+index 3f2a1b0..9c4d5e6 100644
+--- a/sample.txt
++++ b/sample.txt
+@@ -1,6 +1,7 @@
+ line one
+-line two
++line two (edited)
+ line three
++line three and a half
+ line four
+ line five
+ line six
+@@ -10,3 +11,4 @@ second hunk
+ context alpha
+-old value
++new value
+ context omega
++final line
+-- 
+2.43.0

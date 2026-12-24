@@ -1,0 +1,2271 @@
+package logic
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func fixtureDefaultAgents() []AdapterAgentInfo {
+	return []AdapterAgentInfo{
+		{ID: "build", Name: "Build", Mode: "primary", Description: "Default coding agent"},
+		{ID: "planner", Name: "Planner", Mode: "primary", Description: "Plan changes before editing"},
+		{ID: "explore", Name: "Explore", Mode: "subagent", Description: "Read-only exploration", Hidden: true},
+		{ID: "general", Name: "General", Mode: "subagent", Description: "General subagent", Hidden: true},
+	}
+}
+
+func fixtureDefaultModels() []AdapterModelInfo {
+	return []AdapterModelInfo{
+		{ID: "gpt-5", ModelID: "gpt-5", ProviderID: "openai", Name: "GPT-5",
+			Variants: []string{"low", "medium", "high"}, Status: "active", Enabled: true},
+		{ID: "claude-sonnet-4", ModelID: "claude-sonnet-4", ProviderID: "anthropic",
+			Name: "Claude Sonnet 4", Variants: []string{"low", "high"},
+			Status: "active", Enabled: true},
+	}
+}
+
+type OpenCodeAdapterOptions struct {
+	FixturePath        string
+	URL                string
+	TokenEnv           string
+	workRoot           string
+	restoreSessions    []string
+	reattachDelayMs    int
+	ImportLimit        int
+	ImportLimitSet     bool
+	ManifestPath       string
+	SupervisorPath     string
+	RuntimeKind        string
+	Image              string
+	MountsExtra        string
+	ContainerTimeoutMs int
+	MountsFixture      string
+}
+
+func (o OpenCodeAdapterOptions) effectiveImportLimit() int {
+	if o.ImportLimitSet {
+		return o.ImportLimit
+	}
+	return DefaultOpenCodeImportLimit
+}
+
+type fixtureAdapter struct {
+	name          string
+	events        []OpenCodeEvent
+	extraSessions map[string]bool
+	created       map[string]bool
+	importLimit   int
+	agents        []AdapterAgentInfo
+	models        []AdapterModelInfo
+	emit          func(OpenCodeEvent)
+	mu            sync.Mutex
+	calls         int
+}
+
+func newFixtureAdapter(path string) (*fixtureAdapter, error) {
+	return newFixtureAdapterWithOptions(path, "fake-opencode", nil)
+}
+
+func newFixtureAdapterWithOptions(path, name string, extraSessions []string) (*fixtureAdapter, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open opencode fixture: %s", StrerrorLike(err))
+	}
+	defer f.Close()
+	events := []OpenCodeEvent{}
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	lineNo := 0
+	for scanner.Scan() {
+		lineNo++
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			return nil, fmt.Errorf("opencode fixture line %d: invalid JSON: %s", lineNo, TruncBytes(err.Error(), 120))
+		}
+		ev := OpenCodeEventFromMap(raw)
+		if ev.Type == "" {
+			return nil, fmt.Errorf("opencode fixture line %d: missing event type", lineNo)
+		}
+		events = append(events, ev)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("cannot read opencode fixture: %s", StrerrorLike(err))
+	}
+	if name == "" {
+		name = "fake-opencode"
+	}
+	extra := make(map[string]bool)
+	for _, sid := range extraSessions {
+		if sid != "" {
+			extra[sid] = true
+		}
+	}
+	return &fixtureAdapter{
+		name: name, events: events, extraSessions: extra,
+		created: make(map[string]bool), importLimit: DefaultOpenCodeImportLimit,
+		agents: fixtureDefaultAgents(), models: fixtureDefaultModels(),
+	}, nil
+}
+
+func (a *fixtureAdapter) Name() string                   { return a.name }
+func (a *fixtureAdapter) InitialEvents() []OpenCodeEvent { return a.events }
+func (a *fixtureAdapter) Start(emit func(OpenCodeEvent)) {
+	a.mu.Lock()
+	a.emit = emit
+	a.mu.Unlock()
+}
+func (a *fixtureAdapter) Close() {}
+func (a *fixtureAdapter) CallCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.calls
+}
+
+func (a *fixtureAdapter) CreateSession(title, agent string) (AdapterResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if title == "" {
+		title = "New session"
+	}
+	if agent == "" {
+		agent = "build"
+	}
+	sid := fmt.Sprintf("ses_created_%d", a.calls)
+	if a.created != nil {
+		a.created[sid] = true
+	}
+	return AdapterResult{
+		Adapter: a.name, Action: "session.create",
+		SessionID: sid, Title: title, Agent: agent,
+	}, nil
+}
+
+func (a *fixtureAdapter) sessionKnownLocked(sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	if a.created != nil && a.created[sessionID] {
+		return true
+	}
+	if a.extraSessions[sessionID] {
+		return true
+	}
+	for _, ev := range a.events {
+		if OpenCodeEventSessionID(ev) == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *fixtureAdapter) AttachSession(sessionID string) (AdapterResult, []OpenCodeEvent, error) {
+	a.mu.Lock()
+	a.calls++
+	known := a.sessionKnownLocked(sessionID)
+	a.mu.Unlock()
+	if sessionID == "" || known == false {
+		return AdapterResult{}, nil, fmt.Errorf("%w: %s",
+			ErrOpenCodeSessionNotFound, TruncBytes(sessionID, 120))
+	}
+	events := []OpenCodeEvent{}
+	title := ""
+	agent := ""
+	modelID := ""
+	provider := ""
+	variant := ""
+	for _, ev := range a.events {
+		if OpenCodeEventSessionID(ev) != sessionID {
+			continue
+		}
+		events = append(events, ev)
+		if title == "" && (ev.Type == "session.created" || ev.Type == "session.renamed" ||
+			ev.Type == "session.updated") {
+			title = GetStr(ev.Data, "title")
+		}
+		switch ev.Type {
+		case "session.created", "session.updated":
+			if a := SanitizeCatalogText(GetStr(ev.Data, "agent"),
+				MaxOpenCodeCatalogID); a != "" {
+				agent = a
+			}
+		case "session.agent.selected":
+			if a := SanitizeCatalogText(GetStr(ev.Data, "agent"),
+				MaxOpenCodeCatalogID); a != "" {
+				agent = a
+			}
+		}
+		if ref, ok := ExternalModelRefFromData(ev.Data); ok &&
+			(ev.Type == "session.created" || ev.Type == "session.updated" ||
+				ev.Type == "session.model.selected") {
+			modelID = ref.ID
+			provider = ref.ProviderID
+			variant = ref.Variant
+		}
+	}
+	if title == "" {
+		title = sessionID
+	}
+	hasCreated := false
+	for _, ev := range events {
+		if ev.Type == "session.created" {
+			hasCreated = true
+			break
+		}
+	}
+	if hasCreated == false {
+		events = append([]OpenCodeEvent{{
+			Type: "session.created",
+			Data: map[string]any{"sessionID": sessionID, "title": title},
+		}}, events...)
+	}
+	return AdapterResult{
+		Adapter: a.name, Action: "session.attach", SessionID: sessionID, Title: title,
+		Agent: agent, Model: modelID, Provider: provider, Variant: variant,
+	}, events, nil
+}
+
+func (a *fixtureAdapter) Diagnostics() map[string]any {
+	known := a.KnownSessions()
+	a.mu.Lock()
+	limit := a.importLimit
+	a.mu.Unlock()
+	return map[string]any{
+		"state":               "ok",
+		"last_error":          "",
+		"sessions_discovered": 0,
+		"sessions_imported":   len(known),
+		"sessions_skipped":    0,
+		"import_limit":        limit,
+		"sse_state":           "not_applicable",
+		"sse_reconnects":      0,
+	}
+}
+
+func (a *fixtureAdapter) Prompt(sessionID, text, delivery string) (AdapterResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	if delivery == "" {
+		delivery = "queue"
+	}
+	return AdapterResult{
+		Adapter: a.name, Action: "session.prompt", SessionID: sessionID,
+		SubmissionID: fmt.Sprintf("fake-inbox-%d", a.calls), Delivery: delivery,
+	}, nil
+}
+
+func (a *fixtureAdapter) Interrupt(sessionID string) (AdapterResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	yes := true
+	return AdapterResult{
+		Adapter: a.name, Action: "session.interrupt", SessionID: sessionID,
+		Interrupted: &yes,
+	}, nil
+}
+
+func (a *fixtureAdapter) AnswerPermission(sessionID, requestID, decision string) (AdapterResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	return AdapterResult{
+		Adapter: a.name, Action: "permission.reply", SessionID: sessionID,
+		RequestID: requestID, Decision: decision,
+	}, nil
+}
+
+func (a *fixtureAdapter) AnswerQuestion(sessionID, formID string, answer map[string]any, cancel bool) (AdapterResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	action := "session.form.reply"
+	if cancel {
+		action = "session.form.cancel"
+	}
+	return AdapterResult{
+		Adapter: a.name, Action: action, SessionID: sessionID,
+		RequestID: formID, Answer: answer,
+	}, nil
+}
+
+func (a *fixtureAdapter) ListAgents() ([]AdapterAgentInfo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	return CopyAdapterAgents(a.agents), nil
+}
+
+func (a *fixtureAdapter) ListModels() ([]AdapterModelInfo, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.calls++
+	return CopyAdapterModels(a.models), nil
+}
+
+func (a *fixtureAdapter) SwitchAgent(sessionID, agent string) (AdapterResult, error) {
+	agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
+	if agent == "" {
+		return AdapterResult{}, fmt.Errorf("%w: empty agent", ErrOpenCodeAgentNotFound)
+	}
+	a.mu.Lock()
+	a.calls++
+	if a.sessionKnownLocked(sessionID) == false {
+		a.mu.Unlock()
+		return AdapterResult{}, fmt.Errorf("%w: %s",
+			ErrOpenCodeSessionNotFound, TruncBytes(sessionID, 120))
+	}
+	found := false
+	for _, ai := range a.agents {
+		if ai.ID == agent {
+			found = true
+			break
+		}
+	}
+	if found == false {
+		a.mu.Unlock()
+		return AdapterResult{}, fmt.Errorf("%w: %s", ErrOpenCodeAgentNotFound, agent)
+	}
+	emit := a.emit
+	name := a.name
+	a.mu.Unlock()
+	if emit != nil {
+		emit(OpenCodeEvent{Type: "session.agent.selected", Data: map[string]any{
+			"sessionID": sessionID, "agent": agent,
+		}})
+	}
+	return AdapterResult{
+		Adapter: name, Action: "session.agent", SessionID: sessionID, Agent: agent,
+	}, nil
+}
+
+func (a *fixtureAdapter) SwitchModel(sessionID string, model AdapterModelRef) (AdapterResult, error) {
+	model.ID = SanitizeCatalogText(model.EffectiveID(), MaxOpenCodeCatalogID)
+	model.ProviderID = SanitizeCatalogText(model.ProviderID, MaxOpenCodeCatalogID)
+	model.Variant = SanitizeCatalogText(model.Variant, 64)
+	a.mu.Lock()
+	a.calls++
+	if a.sessionKnownLocked(sessionID) == false {
+		a.mu.Unlock()
+		return AdapterResult{}, fmt.Errorf("%w: %s",
+			ErrOpenCodeSessionNotFound, TruncBytes(sessionID, 120))
+	}
+	var matched *AdapterModelInfo
+	for i := range a.models {
+		m := &a.models[i]
+		if m.ID == model.ID && (model.ProviderID == "" || m.ProviderID == model.ProviderID) {
+			matched = m
+			break
+		}
+	}
+	if matched == nil {
+		a.mu.Unlock()
+		return AdapterResult{}, fmt.Errorf("%w: %s/%s",
+			ErrOpenCodeModelNotFound, TruncBytes(model.ProviderID, 64),
+			TruncBytes(model.ID, 64))
+	}
+	if matched.ProviderID != model.ProviderID {
+		if model.ProviderID == "" {
+			model.ProviderID = matched.ProviderID
+		}
+	}
+	if model.Variant != "" {
+		ok := false
+		for _, v := range matched.Variants {
+			if v == model.Variant {
+				ok = true
+				break
+			}
+		}
+		if ok == false {
+			a.mu.Unlock()
+			return AdapterResult{}, fmt.Errorf("%w: %s", ErrOpenCodeVariantUnsupported,
+				TruncBytes(model.Variant, 64))
+		}
+	}
+	model.ID = matched.ID
+	model.ProviderID = matched.ProviderID
+	emit := a.emit
+	name := a.name
+	a.mu.Unlock()
+	if emit != nil {
+		emit(OpenCodeEvent{Type: "session.model.selected", Data: map[string]any{
+			"sessionID": sessionID,
+			"model": map[string]any{
+				"id": model.ID, "providerID": model.ProviderID, "variant": model.Variant,
+			},
+		}})
+	}
+	return AdapterResult{
+		Adapter: name, Action: "session.model", SessionID: sessionID,
+		Model: model.ID, Provider: model.ProviderID, Variant: model.Variant,
+	}, nil
+}
+
+func newOpenCodeAdapter(opts OpenCodeAdapterOptions) (OpenCodeAdapter, error) {
+	if opts.FixturePath != "" && opts.URL != "" {
+		return nil, fmt.Errorf("choose one of --opencode-fixture or --opencode-url")
+	}
+	if opts.FixturePath != "" {
+		a, err := newFixtureAdapter(opts.FixturePath)
+		if err != nil {
+			return nil, err
+		}
+		a.importLimit = opts.effectiveImportLimit()
+		return a, nil
+	}
+	if opts.URL != "" {
+		return newHTTPOpenCodeAdapter(opts.URL, opts.TokenEnv, opts.workRoot, opts.restoreSessions,
+			opts.reattachDelayMs, opts.effectiveImportLimit())
+	}
+	return nil, nil
+}
+
+func (s *contextService) configureAdapter(opts OpenCodeAdapterOptions) error {
+	if opts.workRoot == "" && s.core != nil {
+		opts.workRoot = s.core.WorkRoot
+	}
+	if len(opts.restoreSessions) == 0 {
+		opts.restoreSessions = s.restoredPendingSessions()
+	}
+	opts.reattachDelayMs = int(s.reattachDelay / time.Millisecond)
+	if opts.ManifestPath != "" {
+		return s.configureManifestAdapters(opts)
+	}
+	a, err := newOpenCodeAdapter(opts)
+	if err != nil {
+		return err
+	}
+	if a == nil {
+		if s.restoreLoaded {
+			s.markRestoredUnconfigured()
+		}
+		return nil
+	}
+	reg := newAdapterRegistry()
+	reg.primary = legacyPrimaryAdapterID
+	entry := &adapterEntry{
+		ID: legacyPrimaryAdapterID, Name: a.Name(), Adapter: a,
+		Legacy: true, ReattachDelay: s.reattachDelay,
+		ImportLimit: opts.effectiveImportLimit(),
+	}
+	reg.add(entry)
+	s.adapters = reg
+	s.vm.adapterName = a.Name()
+	s.extEvents = newExternalEventQueue()
+	emit := s.adapterEmitFunc(legacyPrimaryAdapterID)
+	if s.restoreLoaded {
+		if err := s.rebindRestoredExternalAdapters(); err != nil {
+			return err
+		}
+		restored := s.restoredPendingSessionsFor(legacyPrimaryAdapterID)
+		if len(restored) > 0 {
+			if h, ok := a.(restoringOpenCodeAdapter); ok {
+				s.startRestoredHTTPAdapter(h, legacyPrimaryAdapterID, restored, emit)
+			} else {
+				a.Start(emit)
+				s.scheduleFixtureReattach(legacyPrimaryAdapterID, a, restored, emit, s.reattachDelay)
+			}
+			s.scheduleAdapterReattachTimeout(legacyPrimaryAdapterID)
+		} else {
+			a.Start(emit)
+		}
+	} else {
+		initial := a.InitialEvents()
+		for _, ev := range initial {
+			ev.AdapterID = legacyPrimaryAdapterID
+			s.applyOpenCodeEvent(ev, false)
+		}
+		a.Start(emit)
+	}
+	return nil
+}
+
+func (s *contextService) handleExternalEvent(ev OpenCodeEvent) {
+	s.applyExternalEventBatch([]OpenCodeEvent{ev})
+}
+
+func (s *contextService) handleExternalEventBatch() {
+	if s.extEvents == nil {
+		return
+	}
+	window := time.Duration(externalEventBatchWindow) * time.Millisecond
+	events := s.extEvents.drain(externalEventBatchMax, window)
+	if len(events) == 0 {
+		return
+	}
+	s.applyExternalEventBatch(events)
+}
+
+// applyExternalEventBatch applies every event in order (preserving per-event
+// seq increments for determinism) and publishes one coalesced snapshot for the
+// whole batch when any event changed state. Audit carries the last changed
+// event's source/actor. Control __reattach.* events are applied in order; only
+// the batch's final state is published.
+func (s *contextService) applyExternalEventBatch(events []OpenCodeEvent) {
+	changed := false
+	var lastAudit *auditMeta
+	flush := func() {
+		if changed == false {
+			return
+		}
+		snap := s.makeSnapshot(lastAudit)
+		s.publish(snap)
+		changed = false
+		lastAudit = nil
+	}
+	for i := range events {
+		ev := events[i]
+		if ev.AdapterID == "" {
+			ev.AdapterID = s.primaryAdapterID()
+		}
+		if strings.HasPrefix(ev.Type, "__reattach.") {
+			// Reattach controls are publication barriers: a pending replay
+			// snapshot is observable before the attached/error transition.
+			flush()
+			if audit, ch := s.applyReattachControl(ev); ch {
+				snap := s.makeSnapshot(audit)
+				s.publish(snap)
+			}
+			continue
+		}
+		if s.applyOpenCodeEvent(ev, true) {
+			changed = true
+			lastAudit = &auditMeta{Source: "opencode", Actor: "adapter:" + s.adapterDisplayNameForID(ev.AdapterID)}
+		}
+	}
+	flush()
+}
+
+/* ------------------------------------------------------------------------- */
+/* External-line view state */
+
+type externalDiffLine struct {
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	Line int    `json:"line,omitempty"`
+}
+
+type externalPart struct {
+	ID          string             `json:"id"`
+	Type        string             `json:"type"`
+	Path        string             `json:"path,omitempty"`
+	Line        int                `json:"line,omitempty"`
+	Diff        []externalDiffLine `json:"diff,omitempty"`
+	Additions   int                `json:"additions,omitempty"`
+	Deletions   int                `json:"deletions,omitempty"`
+	Hunks       int                `json:"hunks,omitempty"`
+	Text        string             `json:"text,omitempty"`
+	Tool        string             `json:"tool,omitempty"`
+	Status      string             `json:"status,omitempty"`
+	Input       any                `json:"input,omitempty"`
+	Output      string             `json:"output,omitempty"`
+	Error       string             `json:"error,omitempty"`
+	Description string             `json:"description,omitempty"`
+	Metadata    any                `json:"metadata,omitempty"`
+	Time        int64              `json:"time,omitempty"`
+
+	lineAuto     bool
+	childSession string
+
+	// Cache/revision bookkeeping (never serialized). gen/textGen identify the
+	// exact part state an external-row cache block was built from; appendOnly
+	// marks a running delta-append sequence over Text so the row cache can
+	// append only the new suffix instead of re-rendering the whole part.
+	gen                uint64
+	textGen            uint64
+	appendOnly         bool
+	appendStartTextGen uint64
+	dirtyQueued        bool
+}
+
+type externalPermission struct {
+	ID        string   `json:"id"`
+	Action    string   `json:"action"`
+	Resources []string `json:"resources,omitempty"`
+	Save      []string `json:"save,omitempty"`
+	CallID    string   `json:"call_id,omitempty"`
+	Metadata  any      `json:"metadata,omitempty"`
+}
+
+type externalQuestionOption struct {
+	Value       string `json:"value"`
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+type externalQuestionField struct {
+	Key      string                   `json:"key"`
+	Header   string                   `json:"header,omitempty"`
+	Question string                   `json:"question,omitempty"`
+	Custom   bool                     `json:"custom,omitempty"`
+	Multiple bool                     `json:"multiple,omitempty"`
+	Options  []externalQuestionOption `json:"options,omitempty"`
+}
+
+type externalQuestion struct {
+	ID      string                  `json:"id"`
+	Title   string                  `json:"title,omitempty"`
+	Fields  []externalQuestionField `json:"fields"`
+	Session string                  `json:"session_id"`
+}
+
+type externalQueuedPrompt struct {
+	InboxID string `json:"inbox_id"`
+	Text    string `json:"text"`
+}
+
+type externalPromptPayload struct {
+	Active  bool                   `json:"active"`
+	Last    string                 `json:"last"`
+	LastID  string                 `json:"last_id,omitempty"`
+	Queued  []externalQueuedPrompt `json:"queued"`
+	Blocked string                 `json:"blocked,omitempty"`
+}
+
+type externalViewState struct {
+	Adapter           string                `json:"adapter"`
+	AdapterID         string                `json:"adapter_id,omitempty"`
+	BufferID          string                `json:"buffer_id,omitempty"`
+	ContainerRef      string                `json:"container_ref,omitempty"`
+	SessionID         string                `json:"session_id"`
+	ParentSessionID   string                `json:"parent_session_id"`
+	Lane              string                `json:"lane"`
+	LaneKind          string                `json:"lane_kind"`
+	Title             string                `json:"title"`
+	Agent             string                `json:"agent,omitempty"`
+	Model             string                `json:"model,omitempty"`
+	Provider          string                `json:"provider,omitempty"`
+	Variant           string                `json:"variant,omitempty"`
+	Status            string                `json:"status"`
+	Error             string                `json:"error,omitempty"`
+	Reattach          string                `json:"reattach,omitempty"`
+	Parts             []*externalPart       `json:"parts"`
+	Permissions       []externalPermission  `json:"permissions"`
+	PendingPermission *externalPermission   `json:"pending_permission,omitempty"`
+	Questions         []externalQuestion    `json:"questions"`
+	PendingQuestion   *externalQuestion     `json:"pending_question,omitempty"`
+	Prompt            externalPromptPayload `json:"prompt"`
+
+	adapterRef    string
+	bufferWork    string
+	mountRefs     []string
+	restoreError  string
+	partIdx       map[string]int
+	toolNames     map[string]string
+	toolInputs    map[string]any
+	toolStreaming map[string]bool
+	toolFragments map[string]string
+	heldPrompts   map[string]string
+	stopped       bool
+
+	// External-stream row cursor/selection (view JSON only, never canonical
+	// .state/.frame). Selection is tracked by row_id so live stream updates can
+	// preserve it while the row still exists, else clamp deterministically.
+	// rowExplicit distinguishes a user/restore selection from the default row-0
+	// display so default views stay non-persistent across restore/reattach.
+	rowCursor     int
+	rowSelectedID string
+	rowExplicit   bool
+
+	// Per-view derived render cache and revision tracking (unexported).
+	renderCache *externalRenderCache
+	dirtyParts  []*externalPart
+	viewGen     uint64
+}
+
+func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, agent string) *externalViewState {
+	return &externalViewState{
+		Adapter:         "fake-opencode",
+		SessionID:       sessionID,
+		ParentSessionID: parentID,
+		Lane:            lane,
+		LaneKind:        laneKind,
+		Title:           title,
+		Agent:           agent,
+		Status:          "idle",
+		Parts:           []*externalPart{},
+		Permissions:     []externalPermission{},
+		Questions:       []externalQuestion{},
+		Prompt:          externalPromptPayload{Queued: []externalQueuedPrompt{}},
+		partIdx:         make(map[string]int),
+		toolNames:       make(map[string]string),
+		toolInputs:      make(map[string]any),
+		toolStreaming:   make(map[string]bool),
+		toolFragments:   make(map[string]string),
+		heldPrompts:     make(map[string]string),
+	}
+}
+
+func (e *externalViewState) refreshDerived() {
+	if e.Parts == nil {
+		e.Parts = []*externalPart{}
+	}
+	if e.Permissions == nil {
+		e.Permissions = []externalPermission{}
+	}
+	if e.Questions == nil {
+		e.Questions = []externalQuestion{}
+	}
+	if e.Prompt.Queued == nil {
+		e.Prompt.Queued = []externalQueuedPrompt{}
+	}
+	if len(e.Permissions) > 0 {
+		p := e.Permissions[0]
+		e.PendingPermission = &p
+	} else {
+		e.PendingPermission = nil
+	}
+	if len(e.Questions) > 0 {
+		q := e.Questions[0]
+		e.PendingQuestion = &q
+	} else {
+		e.PendingQuestion = nil
+	}
+	if len(e.Permissions) > 0 {
+		e.Prompt.Blocked = "permission"
+	} else if len(e.Questions) > 0 {
+		e.Prompt.Blocked = "question"
+	} else {
+		e.Prompt.Blocked = ""
+	}
+}
+
+// rowSelectionIndex returns the current selected row index without mutating
+// selection state. A stored row_id wins when that row is still present; else
+// the stored index is clamped into the current row list.
+func (e *externalViewState) rowSelectionIndex(rows []viewRowItem) (int, bool) {
+	n := len(rows)
+	if n == 0 {
+		return 0, false
+	}
+	if e != nil && e.rowSelectedID != "" {
+		for _, r := range rows {
+			if r.ID == e.rowSelectedID {
+				return r.Row, true
+			}
+		}
+	}
+	idx := 0
+	if e != nil {
+		idx = e.rowCursor
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= n {
+		idx = n - 1
+	}
+	return idx, true
+}
+
+// reconcileRowSelection resolves and persists the selected row index/row_id
+// against the current rows after stream updates or navigation.
+func (e *externalViewState) reconcileRowSelection(rows []viewRowItem) (int, bool) {
+	if e == nil {
+		return 0, false
+	}
+	idx, ok := e.rowSelectionIndex(rows)
+	if !ok {
+		e.rowCursor = 0
+		e.rowSelectedID = ""
+		return 0, false
+	}
+	changed := e.rowCursor != idx || e.rowSelectedID != rows[idx].ID
+	e.rowCursor = idx
+	e.rowSelectedID = rows[idx].ID
+	if changed {
+		e.markSelectionChanged()
+	}
+	return idx, true
+}
+
+func (e *externalViewState) setRowSelection(rows []viewRowItem, idx int) bool {
+	if len(rows) == 0 {
+		return false
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(rows) {
+		idx = len(rows) - 1
+	}
+	e.rowCursor = idx
+	e.rowSelectedID = rows[idx].ID
+	e.rowExplicit = true
+	e.markSelectionChanged()
+	return true
+}
+
+func (e *externalViewState) upsertPart(id, typ string, created int64) *externalPart {
+	if e.partIdx == nil {
+		e.partIdx = make(map[string]int)
+	}
+	if idx, ok := e.partIdx[id]; ok && idx >= 0 && idx < len(e.Parts) {
+		return e.Parts[idx]
+	}
+	p := &externalPart{ID: id, Type: typ, Time: created, gen: 1, textGen: 1}
+	e.Parts = append(e.Parts, p)
+	e.partIdx[id] = len(e.Parts) - 1
+	e.markPartDirty(p)
+	return p
+}
+
+// markPartDirty records p for the next cache sync without bumping its
+// content generations (used for freshly created parts).
+func (e *externalViewState) markPartDirty(p *externalPart) {
+	if e == nil || p == nil {
+		return
+	}
+	if p.dirtyQueued == false {
+		p.dirtyQueued = true
+		e.dirtyParts = append(e.dirtyParts, p)
+	}
+}
+
+// touchPart marks a non-append mutation of p: it invalidates any cached
+// rendering of that part, bumps its generations, and bumps the view's
+// content version so windowed content_revision advances on actual changes.
+func (e *externalViewState) touchPart(p *externalPart) {
+	if e == nil || p == nil {
+		return
+	}
+	p.gen++
+	p.textGen++
+	p.appendOnly = false
+	p.appendStartTextGen = p.textGen
+	e.markPartDirty(p)
+}
+
+// appendPartText appends delta to p's Text while preserving an in-progress
+// append sequence so the row cache can incrementally split only the suffix.
+func (e *externalViewState) appendPartText(p *externalPart, delta string) {
+	if e == nil || p == nil {
+		return
+	}
+	if p.appendOnly == false {
+		p.appendOnly = true
+		p.appendStartTextGen = p.textGen
+	}
+	p.Text += delta
+	p.gen++
+	p.textGen++
+	e.markPartDirty(p)
+}
+
+func (e *externalViewState) findPart(id string) *externalPart {
+	if e.partIdx == nil {
+		return nil
+	}
+	idx, ok := e.partIdx[id]
+	if !ok || idx < 0 || idx >= len(e.Parts) {
+		return nil
+	}
+	return e.Parts[idx]
+}
+
+func (e *externalViewState) setQueued(inboxID, text string) {
+	if e.heldPrompts == nil {
+		e.heldPrompts = make(map[string]string)
+	}
+	if inboxID == "" {
+		return
+	}
+	if _, exists := e.heldPrompts[inboxID]; !exists {
+		e.Prompt.Queued = append(e.Prompt.Queued, externalQueuedPrompt{InboxID: inboxID, Text: text})
+	} else {
+		for i := range e.Prompt.Queued {
+			if e.Prompt.Queued[i].InboxID == inboxID {
+				e.Prompt.Queued[i].Text = text
+			}
+		}
+	}
+	e.heldPrompts[inboxID] = text
+}
+
+func (e *externalViewState) takeQueued(inboxID string) (string, bool) {
+	if e.heldPrompts == nil {
+		return "", false
+	}
+	text, ok := e.heldPrompts[inboxID]
+	if !ok {
+		return "", false
+	}
+	delete(e.heldPrompts, inboxID)
+	keep := e.Prompt.Queued[:0]
+	for _, q := range e.Prompt.Queued {
+		if q.InboxID != inboxID {
+			keep = append(keep, q)
+		}
+	}
+	e.Prompt.Queued = keep
+	return text, true
+}
+
+func (e *externalViewState) applyPromptQueue(inboxID, text string) {
+	e.setQueued(inboxID, text)
+}
+
+/* ------------------------------------------------------------------------- */
+/* Adapter event ingestion */
+
+func extApplyAgentModel(ext *externalViewState, agent string, model AdapterModelRef, hasModel bool) bool {
+	if ext == nil {
+		return false
+	}
+	changed := false
+	agent = SanitizeCatalogText(agent, MaxOpenCodeCatalogID)
+	if agent != "" && ext.Agent != agent {
+		ext.Agent = agent
+		changed = true
+	}
+	if hasModel {
+		if model.ID != "" && ext.Model != model.ID {
+			ext.Model = model.ID
+			changed = true
+		}
+		if model.ProviderID != "" && ext.Provider != model.ProviderID {
+			ext.Provider = model.ProviderID
+			changed = true
+		}
+		if ext.Variant != model.Variant {
+			ext.Variant = model.Variant
+			changed = true
+		}
+	}
+	return changed
+}
+
+func getStringSlice(m map[string]any, key string) []string {
+	if m == nil {
+		return nil
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch x := v.(type) {
+	case string:
+		return []string{x}
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, it := range x {
+			if s, ok := it.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return append([]string(nil), x...)
+	}
+	return nil
+}
+
+// sanitizeLivePermissionMetadata applies the same bounded M6-T7 sanitizer as
+// restore save/load to live permission metadata so secrets, URLs, credential
+// keys/values and unsafe callIDs never enter views/frames/logs. The adapter's
+// metadata.callID is retained only as a documented duplicate of the canonical
+// top-level call_id (fixture compatibility); restore strips it.
+func sanitizeLivePermissionMetadata(raw any, callID string) any {
+	clean, _ := sanitizeRestoreMetadata(raw).(map[string]any)
+	if callID != "" {
+		if clean == nil {
+			clean = map[string]any{}
+		}
+		clean["callID"] = callID
+	}
+	if len(clean) == 0 {
+		return nil
+	}
+	return clean
+}
+
+// sanitizeLiveToolMetadata applies the bounded restore metadata sanitizer to
+// live tool metadata on every ingest (fixture, history replay, SSE) so secrets,
+// URLs, credentials, absolute paths and oversized shapes never enter live
+// views/frames/snapshots. Structural child-session linkage is kept separately
+// on the part (childSession) rather than exposed in metadata.
+func sanitizeLiveToolMetadata(raw any) any {
+	return sanitizeRestoreMetadata(raw)
+}
+
+func textOfContent(content any) string {
+	arr, ok := content.([]any)
+	if !ok {
+		return ""
+	}
+	var parts []string
+	for _, it := range arr {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if GetStr(m, "type") == "text" {
+			parts = append(parts, GetStr(m, "text"))
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+func asMap(v any) map[string]any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	return map[string]any{}
+}
+
+func (s *contextService) ensureExternalRecord(adapterID, sessionID, parentID, title, agent, laneKind string) (*serviceViewRec, bool) {
+	if adapterID == "" {
+		adapterID = s.primaryAdapterID()
+	}
+	if rec := s.vm.findExternal(adapterID, sessionID); rec != nil {
+		s.exposeAdapterID(rec.External)
+		s.syncDynamicExternalFields(adapterID, rec)
+		return rec, false
+	}
+	if parentID != "" && parentID != sessionID && s.vm.findExternal(adapterID, parentID) == nil {
+		// Ensure the parent main view exists first so layout order is stable.
+		parentRec := s.vm.createExternalView(adapterID, s.adapterDisplayNameForID(adapterID), parentID, "", parentID, "", "main", s.core)
+		s.syncDynamicExternalFields(adapterID, parentRec)
+	}
+	rec := s.vm.createExternalView(adapterID, s.adapterDisplayNameForID(adapterID), sessionID, parentID, title, agent, laneKind, s.core)
+	s.exposeAdapterID(rec.External)
+	s.syncDynamicExternalFields(adapterID, rec)
+	return rec, true
+}
+
+func (s *contextService) applyOpenCodeEvent(ev OpenCodeEvent, publish bool) bool {
+	return s.applyOpenCodeEventCore(ev, publish, true)
+}
+
+func (s *contextService) applyOpenCodeEventQuiet(ev OpenCodeEvent) bool {
+	return s.applyOpenCodeEventCore(ev, false, false)
+}
+
+func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, bumpSeq bool) bool {
+	if ev.Type == "" || ev.Type == "server.connected" {
+		return false
+	}
+	adapterID := ev.AdapterID
+	if adapterID == "" {
+		adapterID = s.primaryAdapterID()
+	}
+	switch ev.Type {
+	case "permission.v2.asked":
+		ev.Type = "permission.asked"
+	case "permission.v2.replied":
+		ev.Type = "permission.replied"
+	}
+	data := ev.Data
+	if data == nil {
+		data = map[string]any{}
+	}
+	sessionID := GetStr(data, "sessionID")
+	if sessionID == "" {
+		sessionID = GetStr(data, "sessionId")
+	}
+	if sessionID == "" && ev.Type == "form.created" {
+		if form, ok := MapGet(data, "form"); ok {
+			sessionID = GetStr(form, "sessionID")
+		}
+	}
+	if sessionID == "" && (ev.Type == "session.created" || ev.Type == "session.renamed" || ev.Type == "session.updated") {
+		if info, ok := MapGet(data, "info"); ok {
+			sessionID = GetStr(info, "id")
+		}
+	}
+	changed := false
+	var rec *serviceViewRec
+	switch ev.Type {
+	case "session.created":
+		parentID := GetStr(data, "parentID")
+		title := GetStr(data, "title")
+		agent := GetStr(data, "agent")
+		modelRef, hasModel := ExternalModelRefFromData(data)
+		laneKind := "main"
+		if parentID != "" && parentID != sessionID {
+			laneKind = "adopt"
+		}
+		var created bool
+		rec, created = s.ensureExternalRecord(adapterID, sessionID, parentID, title, agent, laneKind)
+		ext := rec.External
+		if created {
+			changed = true
+		}
+		if title != "" && ext.Title != title {
+			ext.Title = title
+			changed = true
+		}
+		if extApplyAgentModel(ext, agent, modelRef, hasModel) {
+			changed = true
+		}
+		if parentID != "" && parentID != sessionID {
+			if ext.ParentSessionID != parentID {
+				ext.ParentSessionID = parentID
+				ext.Lane = "subagent"
+				ext.LaneKind = laneKind
+				changed = true
+			}
+			word := "Subsession"
+			if ext.LaneKind == "call" {
+				word = "Task"
+			}
+			ag := ext.Agent
+			if ag == "" {
+				ag = "general"
+			}
+			label := word + " (" + ag + " agent)"
+			if ext.Title != "" {
+				label = word + ": " + ext.Title + " (" + ag + " agent)"
+			}
+			rec.Title = label
+			rec.Surface = "code-subagent"
+		} else {
+			if ext.Title != "" {
+				rec.Title = "Code: " + ext.Title
+			} else {
+				rec.Title = "Code: " + sessionID
+			}
+			rec.Surface = "code-session"
+		}
+		if !created && changed {
+			// still publish a state update for title/agent changes
+		}
+	case "session.renamed", "session.updated":
+		if sessionID == "" {
+			// An info-only event without any session id cannot target an
+			// existing session; ignore it instead of creating an empty view.
+			return false
+		}
+		rec = s.vm.findExternal(adapterID, sessionID)
+		if rec == nil {
+			rec, _ = s.ensureExternalRecord(adapterID, sessionID, "", sessionID, "", "main")
+			changed = true
+		}
+		title := GetStr(data, "title")
+		if title == "" {
+			if info, ok := MapGet(data, "info"); ok {
+				title = GetStr(info, "title")
+			}
+		}
+		if title != "" && rec.External.Title != title {
+			rec.External.Title = title
+			if rec.External.Lane == "subagent" {
+				word := "Subsession"
+				if rec.External.LaneKind == "call" {
+					word = "Task"
+				}
+				ag := rec.External.Agent
+				if ag == "" {
+					ag = "general"
+				}
+				rec.Title = word + ": " + title + " (" + ag + " agent)"
+			} else {
+				rec.Title = "Code: " + title
+			}
+			changed = true
+		}
+		agent := GetStr(data, "agent")
+		if agent == "" {
+			if info, ok := MapGet(data, "info"); ok {
+				agent = GetStr(info, "agent")
+			}
+		}
+		modelRef, hasModel := ExternalModelRefFromData(data)
+		if hasModel == false {
+			if info, ok := MapGet(data, "info"); ok {
+				modelRef, hasModel = ExternalModelRefFromData(info)
+			}
+		}
+		if extApplyAgentModel(rec.External, agent, modelRef, hasModel) {
+			changed = true
+		}
+	case "session.agent.selected":
+		if sessionID == "" {
+			return false
+		}
+		rec = s.existingOrMain(adapterID, sessionID)
+		agent := GetStr(data, "agent")
+		if agent == "" {
+			agent = GetStr(data, "selected")
+		}
+		if extApplyAgentModel(rec.External, agent, AdapterModelRef{}, false) {
+			changed = true
+		}
+	case "session.model.selected":
+		if sessionID == "" {
+			return false
+		}
+		rec = s.existingOrMain(adapterID, sessionID)
+		if modelRef, ok := ExternalModelRefFromData(data); ok {
+			if extApplyAgentModel(rec.External, "", modelRef, true) {
+				changed = true
+			}
+		}
+	case "session.status":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		status, _ := MapGet(data, "status")
+		st := GetStr(status, "type")
+		switch st {
+		case "busy":
+			changed = extSetBusy(ext) || changed
+		case "idle":
+			changed = extSetIdle(ext, false) || changed
+		case "retry":
+			changed = extSetBusy(ext) || changed
+		default:
+			if st != "" && ext.Status != st {
+				ext.Status = st
+				changed = true
+			}
+		}
+	case "session.execution.started":
+		rec = s.existingOrMain(adapterID, sessionID)
+		changed = extSetBusy(rec.External) || changed
+	case "session.execution.succeeded":
+		rec = s.existingOrMain(adapterID, sessionID)
+		changed = extSetIdle(rec.External, false) || changed
+	case "session.execution.interrupted":
+		rec = s.existingOrMain(adapterID, sessionID)
+		changed = extSetIdle(rec.External, true) || changed
+	case "session.execution.failed":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		if msg := ErrorText(data["error"]); msg != "" {
+			ext.Error = msg
+			part := ext.upsertPart("error:"+ext.SessionID, "error", ev.Created)
+			part.Text = msg
+			ext.touchPart(part)
+			ext.Status = "error"
+			ext.Prompt.Active = false
+			changed = true
+		}
+	case "session.idle":
+		rec = s.existingOrMain(adapterID, sessionID)
+		changed = extSetIdle(rec.External, false) || changed
+	case "session.step.failed":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		msg := ErrorText(data["error"])
+		if msg != "" {
+			part := ext.upsertPart(fmt.Sprintf("steperr:%d", len(ext.Parts)), "error", ev.Created)
+			part.Text = msg
+			ext.touchPart(part)
+			changed = true
+		}
+	case "session.synthetic":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		if id == "" {
+			id = fmt.Sprintf("synthetic:%d", len(ext.Parts))
+		}
+		part := ext.upsertPart(id, "synthetic", ev.Created)
+		part.Text = GetStr(data, "text")
+		part.Description = GetStr(data, "description")
+		ext.touchPart(part)
+		changed = true
+	case "session.skill.activated":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		if id == "" {
+			id = "skill:" + GetStr(data, "name")
+		}
+		part := ext.upsertPart(id, "skill", ev.Created)
+		part.Text = GetStr(data, "text")
+		part.Description = GetStr(data, "name")
+		ext.touchPart(part)
+		changed = true
+	case "session.instructions.updated":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		if _, has := data["text"]; !has {
+			return false
+		}
+		part := ext.upsertPart(fmt.Sprintf("instructions:%d", len(ext.Parts)), "instructions", ev.Created)
+		part.Text = GetStr(data, "text")
+		if delta, ok := MapGet(data, "delta"); ok {
+			files := make([]string, 0, len(delta))
+			for k := range delta {
+				files = append(files, k)
+			}
+			sort.Strings(files)
+			part.Description = strings.Join(files, ",")
+		}
+		ext.touchPart(part)
+		changed = true
+	case "session.compaction.started", "session.compaction.ended", "session.compaction.failed":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		phase := strings.TrimPrefix(ev.Type, "session.compaction.")
+		part := ext.upsertPart("compaction:"+phase, "compaction", ev.Created)
+		part.Status = phase
+		if text := GetStr(data, "text"); text != "" {
+			part.Text = text
+		} else if part.Text == "" {
+			part.Text = phase
+		}
+		if reason := GetStr(data, "reason"); reason != "" {
+			part.Description = reason
+		}
+		if msg := ErrorText(data["error"]); msg != "" {
+			part.Error = msg
+		}
+		ext.touchPart(part)
+		changed = true
+	case "session.retry.scheduled":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		attempt := GetInt(data, "attempt")
+		part := ext.upsertPart(fmt.Sprintf("retry:%d", attempt), "retry", ev.Created)
+		msg := ""
+		if em, ok := MapGet(data, "error"); ok {
+			msg = ErrorText(em)
+		}
+		part.Text = fmt.Sprintf("retry attempt %d", attempt)
+		part.Error = msg
+		ext.touchPart(part)
+		changed = true
+	case "session.text.started":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:text:%d", mid, ord)
+		part := rec.External.upsertPart(id, "text", ev.Created)
+		part.Type = "text"
+		if part.Text == "" {
+			part.Text = ""
+		}
+		rec.External.touchPart(part)
+		changed = true
+	case "session.text.delta":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:text:%d", mid, ord)
+		part := rec.External.upsertPart(id, "text", ev.Created)
+		part.Type = "text"
+		rec.External.appendPartText(part, GetStr(data, "delta"))
+		changed = true
+	case "session.text.ended":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:text:%d", mid, ord)
+		part := rec.External.upsertPart(id, "text", ev.Created)
+		part.Type = "text"
+		part.Text = GetStr(data, "text")
+		rec.External.touchPart(part)
+		changed = true
+	case "session.reasoning.started":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:reason:%d", mid, ord)
+		part := rec.External.upsertPart(id, "reasoning", ev.Created)
+		part.Type = "reasoning"
+		rec.External.touchPart(part)
+		changed = true
+	case "session.reasoning.delta":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:reason:%d", mid, ord)
+		part := rec.External.upsertPart(id, "reasoning", ev.Created)
+		part.Type = "reasoning"
+		rec.External.appendPartText(part, GetStr(data, "delta"))
+		changed = true
+	case "session.reasoning.ended":
+		rec = s.existingOrMain(adapterID, sessionID)
+		mid := GetStr(data, "assistantMessageID")
+		ord := GetInt(data, "ordinal")
+		id := fmt.Sprintf("%s:reason:%d", mid, ord)
+		part := rec.External.upsertPart(id, "reasoning", ev.Created)
+		part.Type = "reasoning"
+		part.Text = GetStr(data, "text")
+		rec.External.touchPart(part)
+		changed = true
+	case "session.tool.input.started":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		name := GetStr(data, "name")
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Type = "tool"
+		part.Tool = name
+		part.Status = "pending"
+		ext.toolNames[id] = name
+		ext.toolStreaming[id] = true
+		ext.toolFragments[id] = ""
+		ext.touchPart(part)
+		changed = true
+	case "session.tool.input.delta":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		if ext.toolStreaming[id] {
+			ext.toolFragments[id] += GetStr(data, "delta")
+			part := ext.upsertPart(id, "tool", ev.Created)
+			part.Tool = ext.toolNames[id]
+			part.Status = "pending"
+			part.Input = ext.toolFragments[id]
+			ext.touchPart(part)
+			changed = true
+		}
+	case "session.tool.input.ended":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		delete(ext.toolStreaming, id)
+		var parsed any
+		text := GetStr(data, "text")
+		if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+			parsed = map[string]any{}
+		}
+		ext.toolInputs[id] = parsed
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Tool = ext.toolNames[id]
+		part.Status = "pending"
+		part.Input = parsed
+		ext.touchPart(part)
+		changed = true
+	case "session.tool.called":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		name := GetStr(data, "name")
+		if name == "" {
+			name = ext.toolNames[id]
+		}
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Type = "tool"
+		part.Tool = name
+		part.Status = "running"
+		input := data["input"]
+		if input == nil {
+			input = ext.toolInputs[id]
+		}
+		ext.toolInputs[id] = input
+		part.Input = input
+		part.Metadata = sanitizeLiveToolMetadata(data["metadata"])
+		ext.touchPart(part)
+		if name == "subagent" || name == "task" {
+			md, _ := MapGet(data, "metadata")
+			childID := GetStr(md, "sessionID")
+			if childID == "" {
+				childID = GetStr(md, "sessionId")
+			}
+			if childID != "" {
+				part.childSession = childID
+				in, _ := MapGet(data, "input")
+				desc := GetStr(in, "description")
+				agent := GetStr(in, "agent")
+				if agent == "" {
+					agent = GetStr(in, "subagent_type")
+				}
+				if agent == "" {
+					agent = "general"
+				}
+				child, created := s.ensureExternalRecord(adapterID, childID, sessionID, desc, agent, "call")
+				cex := child.External
+				cex.Lane = "subagent"
+				cex.LaneKind = "call"
+				cex.ParentSessionID = sessionID
+				if desc != "" {
+					cex.Title = desc
+				}
+				if agent != "" {
+					cex.Agent = agent
+				}
+				if prompt := GetStr(in, "prompt"); prompt != "" && cex.Prompt.Last == "" {
+					cex.Prompt.Last = prompt
+				}
+				ag := cex.Agent
+				if ag == "" {
+					ag = "general"
+				}
+				label := "Task (" + ag + " agent)"
+				if cex.Title != "" {
+					label = "Task: " + cex.Title + " (" + ag + " agent)"
+				}
+				child.Title = label
+				child.Surface = "code-subagent"
+				if created || true {
+					changed = true
+				}
+			}
+		}
+	case "session.tool.progress":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Tool = ext.toolNames[id]
+		if part.Tool == "" {
+			part.Tool = GetStr(data, "name")
+		}
+		part.Status = "running"
+		if data["metadata"] != nil {
+			part.Metadata = sanitizeLiveToolMetadata(data["metadata"])
+		}
+		ext.touchPart(part)
+		changed = true
+	case "session.tool.success":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Tool = ext.toolNames[id]
+		if part.Tool == "" {
+			part.Tool = GetStr(data, "name")
+		}
+		part.Status = "completed"
+		part.Output = textOfContent(data["content"])
+		part.Error = ""
+		if data["metadata"] != nil {
+			part.Metadata = sanitizeLiveToolMetadata(data["metadata"])
+		}
+		ext.touchPart(part)
+		changed = true
+		if part.Tool == "subagent" || part.Tool == "task" {
+			s.finishChildLane(adapterID, part, "done", "")
+		}
+	case "session.tool.failed":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		part := ext.upsertPart(id, "tool", ev.Created)
+		part.Tool = ext.toolNames[id]
+		if part.Tool == "" {
+			part.Tool = GetStr(data, "name")
+		}
+		part.Status = "error"
+		part.Output = textOfContent(data["content"])
+		part.Error = ErrorText(data["error"])
+		if data["metadata"] != nil {
+			part.Metadata = sanitizeLiveToolMetadata(data["metadata"])
+		}
+		ext.touchPart(part)
+		changed = true
+		if part.Tool == "subagent" || part.Tool == "task" {
+			s.finishChildLane(adapterID, part, "error", part.Error)
+		}
+	case "session.inbox.enqueued":
+		rec = s.existingOrMain(adapterID, sessionID)
+		item, _ := MapGet(data, "item")
+		if GetStr(item, "type") == "user" {
+			payload, _ := MapGet(item, "payload")
+			text := GetStr(payload, "text")
+			inboxID := GetStr(data, "inboxID")
+			if inboxID == "" {
+				inboxID = GetStr(data, "inboxId")
+			}
+			if inboxID != "" && text != "" && rec.External.heldPrompts[inboxID] == "" {
+				rec.External.setQueued(inboxID, text)
+				changed = true
+			}
+		}
+	case "session.inbox.delivered":
+		rec = s.existingOrMain(adapterID, sessionID)
+		inboxID := GetStr(data, "inboxID")
+		if inboxID == "" {
+			inboxID = GetStr(data, "inboxId")
+		}
+		if text, ok := rec.External.takeQueued(inboxID); ok {
+			part := rec.External.upsertPart(inboxID, "user", ev.Created)
+			part.Type = "user"
+			part.Text = text
+			rec.External.touchPart(part)
+			rec.External.Prompt.Last = text
+			rec.External.Prompt.LastID = inboxID
+			changed = true
+		}
+	case "session.inbox.cancelled":
+		rec = s.existingOrMain(adapterID, sessionID)
+		inboxID := GetStr(data, "inboxID")
+		if inboxID == "" {
+			inboxID = GetStr(data, "inboxId")
+		}
+		if _, ok := rec.External.takeQueued(inboxID); ok {
+			changed = true
+		}
+	case "permission.asked":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		if id == "" {
+			return false
+		}
+		action := GetStr(data, "action")
+		if action == "" {
+			action = "?"
+		}
+		save := sanitizeRestoreStringList(getStringSlice(data, "save"))
+		md, _ := MapGet(data, "metadata")
+		callID := GetStr(md, "callID")
+		if callID != "" && !restoreMetadataStringSafe(callID) {
+			callID = ""
+		}
+		perm := externalPermission{
+			ID: id, Action: action,
+			Resources: sanitizeRestoreStringList(getStringSlice(data, "resources")),
+			Save:      save,
+			CallID:    callID,
+			Metadata:  sanitizeLivePermissionMetadata(data["metadata"], callID),
+		}
+		if len(perm.Resources) == 0 {
+			perm.Resources = sanitizeRestoreStringList(getStringSlice(data, "patterns"))
+		}
+		found := false
+		for _, existing := range ext.Permissions {
+			if existing.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ext.Permissions = append(ext.Permissions, perm)
+			changed = true
+		}
+	case "permission.replied":
+		rec = s.vm.findExternal(adapterID, sessionID)
+		if rec == nil {
+			return false
+		}
+		ext := rec.External
+		rid := GetStr(data, "requestID")
+		if rid == "" {
+			rid = GetStr(data, "id")
+		}
+		keep := ext.Permissions[:0]
+		removed := false
+		for _, p := range ext.Permissions {
+			if p.ID == rid {
+				removed = true
+				continue
+			}
+			keep = append(keep, p)
+		}
+		ext.Permissions = keep
+		if removed {
+			changed = true
+		}
+	case "form.created":
+		rec = s.existingOrMain(adapterID, sessionID)
+		if form, ok := MapGet(data, "form"); ok {
+			ext := rec.External
+			id := GetStr(form, "id")
+			if id == "" {
+				return false
+			}
+			q := externalQuestion{ID: id, Title: GetStr(form, "title"), Session: sessionID, Fields: []externalQuestionField{}}
+			if fields, ok := form["fields"].([]any); ok {
+				for _, fv := range fields {
+					fm, ok := fv.(map[string]any)
+					if !ok {
+						continue
+					}
+					qf := externalQuestionField{
+						Key:      GetStr(fm, "key"),
+						Header:   GetStr(fm, "title"),
+						Question: GetStr(fm, "description"),
+						Custom:   GetBool(fm, "custom"),
+						Multiple: GetStr(fm, "type") == "multiselect",
+					}
+					if opts, ok := fm["options"].([]any); ok {
+						for _, ov := range opts {
+							om, ok := ov.(map[string]any)
+							if !ok {
+								continue
+							}
+							label := GetStr(om, "label")
+							value := GetStr(om, "value")
+							if value == "" {
+								value = label
+							}
+							qf.Options = append(qf.Options, externalQuestionOption{
+								Value: value, Label: label,
+								Description: GetStr(om, "description"),
+							})
+						}
+					}
+					q.Fields = append(q.Fields, qf)
+				}
+			}
+			found := false
+			for _, existing := range ext.Questions {
+				if existing.ID == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				ext.Questions = append(ext.Questions, q)
+				changed = true
+			}
+		}
+	case "form.cancelled", "form.replied":
+		rec = s.vm.findExternal(adapterID, sessionID)
+		if rec == nil {
+			return false
+		}
+		ext := rec.External
+		id := GetStr(data, "id")
+		keep := ext.Questions[:0]
+		removed := false
+		for _, q := range ext.Questions {
+			if q.ID == id {
+				removed = true
+				continue
+			}
+			keep = append(keep, q)
+		}
+		ext.Questions = keep
+		if removed {
+			changed = true
+		}
+	case "question.v2.asked":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		id := GetStr(data, "id")
+		if id == "" {
+			return false
+		}
+		q := externalQuestion{ID: id, Session: sessionID, Fields: []externalQuestionField{}}
+		if arr, ok := data["questions"].([]any); ok {
+			for i, qv := range arr {
+				qm, ok := qv.(map[string]any)
+				if !ok {
+					continue
+				}
+				header := GetStr(qm, "header")
+				question := GetStr(qm, "question")
+				if q.Title == "" {
+					if header != "" {
+						q.Title = header
+					} else {
+						q.Title = question
+					}
+				}
+				key := header
+				if key == "" {
+					key = fmt.Sprintf("%d", i)
+				}
+				qf := externalQuestionField{
+					Key: key, Header: header, Question: question,
+					Custom: GetBool(qm, "custom"), Multiple: GetBool(qm, "multiple"),
+				}
+				if opts, ok := qm["options"].([]any); ok {
+					for _, ov := range opts {
+						om, ok := ov.(map[string]any)
+						if !ok {
+							continue
+						}
+						label := GetStr(om, "label")
+						value := GetStr(om, "value")
+						if value == "" {
+							value = label
+						}
+						qf.Options = append(qf.Options, externalQuestionOption{
+							Value: value, Label: label, Description: GetStr(om, "description"),
+						})
+					}
+				}
+				q.Fields = append(q.Fields, qf)
+			}
+		}
+		found := false
+		for _, existing := range ext.Questions {
+			if existing.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ext.Questions = append(ext.Questions, q)
+			changed = true
+		}
+	case "question.v2.replied", "question.v2.rejected":
+		rec = s.vm.findExternal(adapterID, sessionID)
+		if rec == nil {
+			return false
+		}
+		ext := rec.External
+		id := GetStr(data, "requestID")
+		if id == "" {
+			id = GetStr(data, "id")
+		}
+		keep := ext.Questions[:0]
+		removed := false
+		for _, q := range ext.Questions {
+			if q.ID == id {
+				removed = true
+				continue
+			}
+			keep = append(keep, q)
+		}
+		ext.Questions = keep
+		if removed {
+			changed = true
+		}
+	default:
+		return false
+	}
+	if rec == nil {
+		rec = s.vm.findExternal(adapterID, sessionID)
+	}
+	if rec != nil && rec.External != nil {
+		s.populateExternalPartFiles(rec)
+		// Reattach settles only on __reattach.done / timeout / error control
+		// events, never on the first replayed event.
+		before := extDerivedSignature(rec.External)
+		rec.External.refreshDerived()
+		if before != extDerivedSignature(rec.External) {
+			changed = true
+		}
+	}
+	if changed && bumpSeq {
+		s.seq++
+	}
+	return changed
+}
+
+func (s *contextService) workspaceRelPath(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || servicePathHasControl(raw) {
+		return ""
+	}
+	for _, seg := range strings.Split(filepath.ToSlash(raw), "/") {
+		if seg == ".." {
+			return ""
+		}
+	}
+	clean := filepath.Clean(raw)
+	if filepath.IsAbs(clean) {
+		root := "."
+		if s.core != nil && s.core.WorkRoot != "" {
+			root = filepath.Clean(s.core.WorkRoot)
+		}
+		rel, err := filepath.Rel(root, clean)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			return ""
+		}
+		clean = rel
+	}
+	clean = filepath.ToSlash(clean)
+	if clean == "." || !relPathOK(clean) || !sliceSafeRelPath(clean) || strings.ContainsAny(clean, "\r\n\x00") {
+		return ""
+	}
+	return clean
+}
+
+func mapString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func mapIntPositive(m map[string]any, keys ...string) int {
+	for _, k := range keys {
+		if n := GetInt(m, k); n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+func parseHunkNewStart(ln string) (int, bool) {
+	s := strings.TrimSpace(ln)
+	if !strings.HasPrefix(s, "@@") {
+		return 0, false
+	}
+	for _, field := range strings.Fields(s) {
+		if !strings.HasPrefix(field, "+") {
+			continue
+		}
+		num := strings.TrimPrefix(field, "+")
+		if i := strings.IndexByte(num, ','); i >= 0 {
+			num = num[:i]
+		}
+		n, err := strconv.Atoi(num)
+		if err != nil {
+			return 0, false
+		}
+		return n, true
+	}
+	return 0, false
+}
+
+func parseToolDiffLines(text string) []externalDiffLine {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	out := make([]externalDiffLine, 0, len(lines))
+	curLine := 0
+	inHunk := false
+	for _, ln := range lines {
+		if start, ok := parseHunkNewStart(ln); ok {
+			curLine = start
+			inHunk = true
+			out = append(out, externalDiffLine{Kind: "context", Text: ln})
+			continue
+		}
+		switch {
+		case strings.HasPrefix(ln, "+") && !strings.HasPrefix(ln, "+++"):
+			dl := externalDiffLine{Kind: "add", Text: ln}
+			if inHunk {
+				dl.Line = curLine
+				curLine++
+			}
+			out = append(out, dl)
+		case strings.HasPrefix(ln, "-") && !strings.HasPrefix(ln, "---"):
+			dl := externalDiffLine{Kind: "del", Text: ln}
+			if inHunk {
+				dl.Line = curLine
+			}
+			out = append(out, dl)
+		default:
+			dl := externalDiffLine{Kind: "context", Text: ln}
+			if inHunk {
+				dl.Line = curLine
+				curLine++
+			}
+			out = append(out, dl)
+		}
+	}
+	return out
+}
+
+func prefixDiffLines(prefix, text string) []externalDiffLine {
+	if text == "" {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	out := make([]externalDiffLine, 0, len(lines))
+	for _, ln := range lines {
+		out = append(out, externalDiffLine{Kind: map[string]string{"+": "add", "-": "del"}[prefix], Text: prefix + ln})
+	}
+	return out
+}
+
+func (s *contextService) populateExternalPartFiles(rec *serviceViewRec) {
+	if rec == nil || rec.External == nil {
+		return
+	}
+	dirty := rec.External.dirtyParts
+	for _, p := range dirty {
+		if p == nil || p.Type != "tool" {
+			continue
+		}
+		oldPath, oldLine, oldLineAuto := p.Path, p.Line, p.lineAuto
+		oldAdds, oldDels, oldHunks, oldDiff := p.Additions, p.Deletions, p.Hunks, len(p.Diff)
+		in, _ := p.Input.(map[string]any)
+		md, _ := p.Metadata.(map[string]any)
+		if p.Path == "" {
+			raw := mapString(in, "filePath", "filepath", "path", "file", "filename")
+			if raw == "" {
+				raw = mapString(md, "filePath", "filepath", "path", "file")
+			}
+			if raw == "" {
+				if files, ok := md["files"].([]any); ok {
+					for _, fv := range files {
+						if fm, ok := fv.(map[string]any); ok {
+							raw = mapString(fm, "file", "path", "filePath")
+							if raw != "" {
+								break
+							}
+						}
+					}
+				}
+			}
+			if rel := s.workspaceRelPath(raw); rel != "" {
+				p.Path = rel
+			}
+		}
+		if len(p.Diff) == 0 {
+			if diffText := mapString(md, "diff"); diffText != "" {
+				p.Diff = parseToolDiffLines(diffText)
+			}
+			if len(p.Diff) == 0 {
+				if files, ok := md["files"].([]any); ok {
+					for _, fv := range files {
+						if fm, ok := fv.(map[string]any); ok {
+							if patch := mapString(fm, "patch", "diff"); patch != "" {
+								p.Diff = append(p.Diff, parseToolDiffLines(patch)...)
+							}
+						}
+					}
+				}
+			}
+			if len(p.Diff) == 0 && in != nil {
+				oldS := mapString(in, "oldString", "old_string")
+				newS := mapString(in, "newString", "new_string")
+				if oldS != "" || newS != "" {
+					if oldS != "" {
+						p.Diff = append(p.Diff, prefixDiffLines("-", oldS)...)
+					}
+					if newS != "" {
+						p.Diff = append(p.Diff, prefixDiffLines("+", newS)...)
+					}
+				}
+			}
+		}
+		p.Additions = 0
+		p.Deletions = 0
+		p.Hunks = 0
+		for _, dl := range p.Diff {
+			switch dl.Kind {
+			case "add":
+				p.Additions++
+			case "del":
+				p.Deletions++
+			}
+			if strings.HasPrefix(strings.TrimSpace(dl.Text), "@@") {
+				p.Hunks++
+			}
+		}
+		explicitLine := mapIntPositive(in, "line", "offset", "startLine")
+		if explicitLine == 0 {
+			explicitLine = mapIntPositive(md, "line", "offset")
+		}
+		if explicitLine > 0 {
+			p.Line = explicitLine
+			p.lineAuto = false
+		} else if p.Line == 0 || p.lineAuto {
+			derivedLine := 0
+			for _, dl := range p.Diff {
+				if dl.Line > 0 {
+					derivedLine = dl.Line
+					break
+				}
+			}
+			if derivedLine > 0 {
+				p.Line = derivedLine
+				p.lineAuto = true
+			} else if p.Path != "" {
+				p.Line = 1
+				p.lineAuto = true
+			} else {
+				p.Line = 0
+				p.lineAuto = true
+			}
+		}
+		if p.Path != oldPath || p.Line != oldLine || p.lineAuto != oldLineAuto ||
+			p.Additions != oldAdds || p.Deletions != oldDels || p.Hunks != oldHunks ||
+			len(p.Diff) != oldDiff {
+			rec.External.touchPart(p)
+		}
+	}
+}
+
+func findOpenPart(ext *externalViewState) *externalPart {
+	if ext == nil {
+		return nil
+	}
+	var best *externalPart
+	var bestNonErr *externalPart
+	for _, p := range ext.Parts {
+		if p != nil && p.Type == "tool" && p.Path != "" {
+			best = p
+			if !isToolErrorPart(p) {
+				bestNonErr = p
+			}
+		}
+	}
+	if bestNonErr != nil {
+		return bestNonErr
+	}
+	return best
+}
+
+func openFileAction(path string, line int) map[string]any {
+	if line < 1 {
+		line = 1
+	}
+	return map[string]any{
+		"op": "open-file", "path": path, "line": line, "col": 1,
+		"label": "Open " + path + " at line " + fmt.Sprintf("%d", line),
+	}
+}
+
+func extDerivedSignature(e *externalViewState) string {
+	pid, qid := "", ""
+	if e.PendingPermission != nil {
+		pid = e.PendingPermission.ID
+	}
+	if e.PendingQuestion != nil {
+		qid = e.PendingQuestion.ID
+	}
+	return fmt.Sprintf("%s|%s|%s", e.Prompt.Blocked, pid, qid)
+}
+
+func (s *contextService) existingOrMain(adapterID, sessionID string) *serviceViewRec {
+	if rec := s.vm.findExternal(adapterID, sessionID); rec != nil {
+		return rec
+	}
+	rec, _ := s.ensureExternalRecord(adapterID, sessionID, "", sessionID, "", "main")
+	return rec
+}
+
+func (s *contextService) finishChildLane(adapterID string, part *externalPart, status, errMsg string) {
+	childID := ""
+	if part != nil {
+		childID = part.childSession
+	}
+	if childID == "" {
+		var metadata map[string]any
+		if part != nil {
+			if m, ok := part.Metadata.(map[string]any); ok {
+				metadata = m
+			}
+		}
+		if metadata != nil {
+			childID = GetStr(metadata, "sessionID")
+			if childID == "" {
+				childID = GetStr(metadata, "sessionId")
+			}
+		}
+	}
+	if childID == "" {
+		return
+	}
+	child := s.vm.findExternal(adapterID, childID)
+	if child == nil || child.External == nil {
+		return
+	}
+	ext := child.External
+	if status == "done" {
+		// A background call's completion is only its launch; its own idle ends it.
+		background := false
+		if in, ok := part.Input.(map[string]any); ok {
+			background = GetBool(in, "background")
+		}
+		if !background && ext.Status == "running" {
+			ext.Status = "done"
+		}
+	} else {
+		ext.Status = "error"
+		if errMsg != "" {
+			ext.Error = errMsg
+		}
+		ext.Prompt.Active = false
+	}
+}
+
+func extSetBusy(e *externalViewState) bool {
+	if e == nil {
+		return false
+	}
+	status := "busy"
+	if e.Lane == "subagent" {
+		status = "running"
+	}
+	changed := false
+	if e.Status != status {
+		e.Status = status
+		changed = true
+	}
+	if !e.Prompt.Active {
+		e.Prompt.Active = true
+		changed = true
+	}
+	if e.Lane == "subagent" && e.stopped {
+		e.stopped = false
+		changed = true
+	}
+	return changed
+}
+
+func extSetIdle(e *externalViewState, interrupted bool) bool {
+	if e == nil {
+		return false
+	}
+	changed := false
+	if interrupted {
+		if !e.stopped {
+			e.stopped = true
+			changed = true
+		}
+	}
+	status := "idle"
+	if e.Lane == "subagent" {
+		if e.stopped {
+			status = "stopped"
+		} else {
+			status = "done"
+		}
+	}
+	if e.Status != status {
+		e.Status = status
+		changed = true
+	}
+	if e.Prompt.Active {
+		e.Prompt.Active = false
+		changed = true
+	}
+	return changed
+}
+
+/* ------------------------------------------------------------------------- */
+/* Rendering external views into generic rows/lines and actions */
+
+func renderExternalLines(ext *externalViewState) []string {
+	_, lines := buildExternalRows(ext)
+	return lines
+}
+
+func withAdapterAction(m map[string]any, ext *externalViewState) map[string]any {
+	if ext != nil && ext.AdapterID != "" {
+		m["adapter_id"] = ext.AdapterID
+	}
+	return m
+}
+
+func splitNormalizedLines(text string) []string {
+	if text == "" {
+		return []string{""}
+	}
+	return strings.Split(text, "\n")
+}
+
+func buildExternalRows(ext *externalViewState) ([]viewRowItem, []string) {
+	if ext == nil {
+		rows := []viewRowItem{{
+			Row: 0, ID: "empty", Kind: "note", Text: "(no output)",
+			Cells: []viewCell{{Text: "(no output)", Kind: "note", Cols: 11}},
+			Hit:   &viewHitRegion{X: 0, Y: 0, Cols: 11, Rows: 1},
+		}}
+		return rows, []string{"(no output)"}
+	}
+	return ext.allRowsLines()
+}
+
+func externalSurfaceActions(ext *externalViewState) []map[string]any {
+	return ext.surfaceActionsCached()
+}
+
+func strIndent(s, prefix string) string {
+	if s == "" {
+		return prefix
+	}
+	return prefix + s
+}

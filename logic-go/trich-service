@@ -1,0 +1,58 @@
+#!/bin/sh
+# Build (on demand, with go build) and run the M2-T2 Go logic backend.
+# GO=/path/to/go overrides the baked /home/matt/tools/m2/go/bin/go path.
+set -eu
+
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+bin="$dir/.build/trich-service"
+
+rebuild=0
+if [ ! -x "$bin" ]; then
+  rebuild=1
+else
+  for f in "$dir/go.mod" $(find "$dir" -type f -name '*.go' | LC_ALL=C sort); do
+    if [ "$f" -nt "$bin" ]; then
+      rebuild=1
+      break
+    fi
+  done
+fi
+
+# Only resolve/build the toolchain when the prebuilt binary is missing or stale.
+# A fresh container-built .build/trich-service runs on the host (owner-live.sh)
+# even when the host has no Go toolchain.
+if [ "$rebuild" = 1 ]; then
+  if [ -n "${GO:-}" ]; then
+    go_bin=$GO
+  elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+    go_bin=/home/matt/tools/m2/go/bin/go
+  else
+    go_bin=$(command -v go || true)
+  fi
+  if [ -z "$go_bin" ] || [ ! -x "$go_bin" ]; then
+    echo "trich-service: go toolchain not found to build $bin (set GO=/path/to/go, or run 'make -C logic-go build' in the dev container)" >&2
+    exit 2
+  fi
+  key=$(
+    export LC_ALL=C
+    {
+      printf 'trich-service-build-key-v1\n'
+      "$go_bin" version
+      cat "$dir/go.mod"
+      cd "$dir" && find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort | while IFS= read -r f; do
+        printf '\nFILE %s\n' "$f"
+        cat "$f"
+      done
+    } | sha256sum | cut -c1-24
+  )
+  mkdir -p "$dir/.build"
+  tmp="$bin.tmp.$$"
+  if ! (cd "$dir" && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 \
+      "$go_bin" build -ldflags "-X trich.BuildKey=v1-$key" -o "$tmp" ./cmd/trich-service); then
+    rm -f "$tmp"
+    exit 1
+  fi
+  mv -f "$tmp" "$bin"
+fi
+
+exec "$bin" "$@"

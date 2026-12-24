@@ -1,0 +1,39 @@
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Fix parser","agent":"build"}}
+{"type":"session.execution.started","data":{"sessionID":"ses_main"}}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"inbox_1","item":{"type":"user","payload":{"text":"Fix the parser bug and tune the formatter"}}}}
+{"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"inbox_1"}}
+{"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
+{"type":"session.text.delta","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"delta":"I will inspect "},"created":1700000000001}
+{"type":"session.text.delta","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"delta":"the parser."},"created":1700000000002}
+{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"I will inspect the parser."},"created":1700000000003}
+{"type":"session.reasoning.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000004}
+{"type":"session.reasoning.delta","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"delta":"compare both hunks"},"created":1700000000005}
+{"type":"session.reasoning.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"compare both hunks"},"created":1700000000006}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_read","name":"read"},"created":1700000000007}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_read","text":"{\"filePath\":\"parser.go\",\"line\":3}"},"created":1700000000008}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_read","name":"read","input":{"filePath":"parser.go","line":3}},"created":1700000000009}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_read","content":[{"type":"text","text":"line 3: bad token"}]},"created":1700000000010}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_patch","name":"edit"},"created":1700000000011}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_patch","text":"{\"filePath\":\"parser.go\",\"line\":2}"},"created":1700000000012}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_patch","name":"edit","input":{"filePath":"parser.go","line":2}},"created":1700000000013}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_patch","content":[{"type":"text","text":"Updated parser.go (2 hunks)"}],"metadata":{"filePath":"parser.go","line":2,"diff":"@@ -2,4 +2,5 @@\n func parse() {\n-\treturn \"bad\"\n+\treturn \"good\"\n+\t// validated\n }\n@@ -12,3 +13,3 @@\n func format() {\n-\treturn \"old\"\n+\treturn \"new\"\n }"}},"created":1700000000014}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_error","name":"edit"},"created":1700000000015}
+{"type":"session.tool.input.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_error","text":"{\"filePath\":\"parser.go\",\"line\":9,\"oldString\":\"\\t// old comment\",\"newString\":\"\\t// new comment\"}"},"created":1700000000016}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_error","name":"edit","input":{"filePath":"parser.go","line":9,"oldString":"\t// old comment","newString":"\t// new comment"}},"created":1700000000017}
+{"type":"session.tool.failed","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_error","name":"edit","content":[{"type":"text","text":"edit failed: target snippet not found"}],"error":{"message":"target snippet not found"},"metadata":{"filePath":"parser.go","line":9}},"created":1700000000018}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_sub","name":"subagent"},"created":1700000000019}
+{"type":"session.tool.called","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_sub","name":"subagent","input":{"description":"scan tests","agent":"explore","subagent_type":"explore","prompt":"Find parser tests"},"metadata":{"sessionID":"ses_sub"}},"created":1700000000020}
+{"type":"session.created","data":{"sessionID":"ses_sub","parentID":"ses_main","title":"scan tests","agent":"explore"},"created":1700000000021}
+{"type":"session.execution.started","data":{"sessionID":"ses_sub"},"created":1700000000022}
+{"type":"session.text.started","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0},"created":1700000000023}
+{"type":"session.text.delta","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0,"delta":"Found "},"created":1700000000024}
+{"type":"session.text.delta","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0,"delta":"2 tests"},"created":1700000000025}
+{"type":"session.text.ended","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","ordinal":0,"text":"Found 2 tests"},"created":1700000000026}
+{"type":"session.tool.input.started","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","id":"call_sub_err","name":"read"},"created":1700000000027}
+{"type":"session.tool.called","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","id":"call_sub_err","name":"read","input":{"filePath":"tests/missing_test.go","line":1}},"created":1700000000028}
+{"type":"session.tool.failed","data":{"sessionID":"ses_sub","assistantMessageID":"msg_sub","id":"call_sub_err","name":"read","content":[{"type":"text","text":"read failed: file not found"}],"error":{"message":"file not found: tests/missing_test.go"},"metadata":{"filePath":"tests/missing_test.go","line":1}},"created":1700000000029}
+{"type":"session.execution.succeeded","data":{"sessionID":"ses_sub"},"created":1700000000030}
+{"type":"session.tool.success","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","id":"call_sub","content":[{"type":"text","text":"Subagent scan complete"}],"metadata":{"sessionID":"ses_sub"}},"created":1700000000031}
+{"type":"permission.v2.asked","data":{"id":"perm_1","sessionID":"ses_main","action":"edit","resources":["parser.go"],"metadata":{"callID":"call_patch"}},"created":1700000000032}
+{"type":"form.created","data":{"sessionID":"ses_main","form":{"id":"form_1","sessionID":"ses_main","title":"Choose scope","fields":[{"key":"scope","title":"Scope","description":"Which hunks?","type":"select","options":[{"value":"all","label":"All","description":"Apply both hunks"},{"value":"changed","label":"Changed","description":"Only changed files"}]}]}},"created":1700000000033}

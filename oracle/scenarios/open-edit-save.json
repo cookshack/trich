@@ -1,0 +1,55 @@
+{
+  "name": "open-edit-save",
+  "description": "Open a fixture file through Trich's renderer Pane.open API, move, type, save, and verify buffer and file content.",
+  "files": {
+    "a.txt": "alpha\n"
+  },
+  "steps": [
+    {
+      "event": "open",
+      "path": "a.txt"
+    },
+    {
+      "wait": "buffer",
+      "path": "a.txt",
+      "hasEd": true,
+      "ready": true
+    },
+    {
+      "event": "key",
+      "keys": "C-n"
+    },
+    {
+      "event": "type",
+      "text": "beta\n"
+    },
+    {
+      "wait": "buffer",
+      "path": "a.txt",
+      "text": "alpha\nbeta\n"
+    },
+    {
+      "event": "key",
+      "keys": "C-x C-s"
+    },
+    {
+      "wait": "echo",
+      "equals": "Saved"
+    },
+    {
+      "wait": "file",
+      "path": "a.txt",
+      "text": "alpha\nbeta\n"
+    }
+  ],
+  "expect": {
+    "current": {
+      "name": "a.txt",
+      "modified": 0,
+      "text": "alpha\nbeta\n"
+    },
+    "files": {
+      "a.txt": "alpha\nbeta\n"
+    }
+  }
+}

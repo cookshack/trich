@@ -1,0 +1,561 @@
+package logic
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func closeBufferReq(t *testing.T, svc *contextService, ioc *revealCaptureIO, line string) map[string]any {
+	t.Helper()
+	svc.handleLine(line)
+	return ioc.lastResponse(t)
+}
+
+func openCloseTestFile(t *testing.T, svc *contextService, ioc *revealCaptureIO, path string) string {
+	t.Helper()
+	r := closeBufferReq(t, svc, ioc,
+		fmt.Sprintf(`{"v":1,"id":"open-%s","op":"open-file","path":"%s"}`, path, path))
+	if r["ok"] != true {
+		t.Fatalf("open-file %s failed: %v", path, r)
+	}
+	id, _ := r["view_id"].(string)
+	if id == "" {
+		t.Fatalf("open-file %s missing view_id: %v", path, r)
+	}
+	return id
+}
+
+func writeCloseTestFiles(t *testing.T, work string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func settleRevealEvents(ioc *revealCaptureIO) {
+	last := ioc.eventCount()
+	stableSince := time.Now()
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		cur := ioc.eventCount()
+		if cur != last {
+			last = cur
+			stableSince = time.Now()
+			continue
+		}
+		if time.Since(stableSince) >= 25*time.Millisecond {
+			return
+		}
+	}
+}
+
+func TestCloseBufferRemovesEditableBufferAndKeepsOthersIntact(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt", "b.txt", "c.txt")
+	svc, ioc := newRevealTestService(t, work)
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"sub","op":"subscribe"}`); r["ok"] != true {
+		t.Fatalf("subscribe failed: %v", r)
+	}
+
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	bID := openCloseTestFile(t, svc, ioc, "b.txt")
+	cID := openCloseTestFile(t, svc, ioc, "c.txt")
+
+	// Give b distinctive state that must survive closing a.
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"focus-b","op":"focus","view":"`+bID+`"}`); r["ok"] != true {
+		t.Fatalf("focus b failed: %v", r)
+	}
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"edit-b","op":"apply","event":["type","B "]}`); r["ok"] != true {
+		t.Fatalf("edit b failed: %v", r)
+	}
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"point-b","op":"apply","event":["command","set-point","1"]}`); r["ok"] != true {
+		t.Fatalf("set-point b failed: %v", r)
+	}
+	bBufBefore := curBuf(svc.core)
+	if bBufBefore.Name != "b.txt" || bBufBefore.Text != "B b.txt\n" ||
+		bBufBefore.Point != 1 || bBufBefore.Modified == false || len(bBufBefore.Undo) != 1 {
+		t.Fatalf("b setup state mismatch: %+v", bBufBefore)
+	}
+	bIDInt := bBufBefore.ID
+	cBufBefore := findBuffer(svc.core, "c.txt")
+	if cBufBefore < 0 {
+		t.Fatal("c buffer missing before close")
+	}
+	cStateBefore := *svc.core.Buffers[cBufBefore]
+
+	// Focus a so closing b is an explicit inactive-view close. Let any queued
+	// subscriber writes from prior mutations drain before snapshotting counts.
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"focus-a","op":"focus","view":"`+aID+`"}`); r["ok"] != true {
+		t.Fatalf("focus a failed: %v", r)
+	}
+	settleRevealEvents(ioc)
+	seq := svc.seq
+	events := ioc.eventCount()
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-b","op":"close-buffer","view":"`+bID+`"}`)
+	if r["ok"] != true || r["action"] != "close-buffer" || r["changed"] != true ||
+		r["closed_view_id"] != bID || r["closed_buffer"] != "b.txt" {
+		t.Fatalf("close b response = %v", r)
+	}
+	waitEventCount(t, ioc, events+1)
+	if svc.seq != seq+1 || ioc.eventCount() != events+1 {
+		t.Fatalf("close b seq/events mismatch: seq %d->%d events %d->%d",
+			seq, svc.seq, events, ioc.eventCount())
+	}
+	closed := responseStringSlice(t, r, "closed_view_ids")
+	if len(closed) != 1 || closed[0] != bID {
+		t.Fatalf("close b closed_view_ids = %v", closed)
+	}
+	if findBuffer(svc.core, "b.txt") >= 0 {
+		t.Fatal("closed buffer b.txt still in core.Buffers")
+	}
+	if svc.vm.byID[bID] != nil || svc.vm.byBufferID[bIDInt] != nil {
+		t.Fatal("closed view/buffer index still present")
+	}
+	for _, v := range svc.vm.views {
+		if v != nil && (v.ID == bID || v.BufferID == bIDInt) {
+			t.Fatalf("closed view still in vm.views: %+v", v)
+		}
+	}
+	for _, id := range svc.vm.ringSnapshot() {
+		if id == bID {
+			t.Fatalf("closed view still in ring: %v", svc.vm.ringSnapshot())
+		}
+	}
+	for _, p := range svc.vm.allAreaPanes() {
+		if p.View == bID {
+			t.Fatalf("closed view still in pane %s", p.ID)
+		}
+		for _, hid := range p.History {
+			if hid == bID {
+				t.Fatalf("closed view still in pane %s history: %v", p.ID, p.History)
+			}
+		}
+	}
+	if svc.vm.focus != aID {
+		t.Fatalf("closing inactive b changed focus to %q, want %q", svc.vm.focus, aID)
+	}
+	// Remaining buffers intact (b removal did not touch a/c ids/text/undo/point/modified).
+	if findBuffer(svc.core, "a.txt") < 0 || findBuffer(svc.core, "c.txt") < 0 {
+		t.Fatalf("remaining buffers missing: %+v", svc.core.Buffers)
+	}
+	cBufAfter := curBuf(svc.core)
+	if cBufAfter.Name == "c.txt" {
+		cStateAfter := *cBufAfter
+		cStateAfter.lineStarts = nil
+		want := cStateBefore
+		want.lineStarts = nil
+		want.colCacheValid = false
+		cStateAfter.colCacheValid = false
+		if cStateAfter.ID != want.ID || cStateAfter.Text != want.Text ||
+			cStateAfter.Point != want.Point || cStateAfter.Modified != want.Modified ||
+			len(cStateAfter.Undo) != len(want.Undo) {
+			t.Fatalf("c buffer changed after close: got=%+v want=%+v", cStateAfter, want)
+		}
+	}
+	// Switch to b via path fails, and b is absent from state snapshots.
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"reopen-b","op":"focus","path":"b.txt"}`)
+	if r["ok"] != false || r["code"] != "view_not_found" {
+		t.Fatalf("focus closed path response = %v", r)
+	}
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"state","op":"state"}`)
+	stateText, _ := r["state"].(string)
+	if strings.Contains(stateText, "b.txt") {
+		t.Fatalf("state still references closed buffer: %s", stateText)
+	}
+
+	// Closing the now-focused active buffer a removes it and falls back to c.
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"close-a","op":"close-buffer"}`)
+	if r["ok"] != true || r["closed_view_id"] != aID || r["fallback_created"] != false {
+		t.Fatalf("close active a response = %v", r)
+	}
+	if svc.vm.focus != cID {
+		t.Fatalf("close active a focus = %q, want %q", svc.vm.focus, cID)
+	}
+	if findBuffer(svc.core, "a.txt") >= 0 || findBuffer(svc.core, "c.txt") < 0 {
+		t.Fatalf("close active a buffers wrong: %+v", svc.core.Buffers)
+	}
+	if curBuf(svc.core) == nil || curBuf(svc.core).Name != "c.txt" {
+		t.Fatalf("close active a current buffer = %+v", curBuf(svc.core))
+	}
+}
+
+func TestCloseBufferSingleViewSharedAcrossSplitPanesAndDuplicateRecords(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt", "b.txt")
+	svc, ioc := newRevealTestService(t, work)
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	bID := openCloseTestFile(t, svc, ioc, "b.txt")
+
+	// Focus a and split with a: classic split keeps the same view in both panes.
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"focus-a","op":"focus","view":"`+aID+`"}`); r["ok"] != true {
+		t.Fatalf("focus a failed: %v", r)
+	}
+	if r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"split-a","op":"pane","action":"split","orientation":"vertical","view":"`+aID+`"}`); r["ok"] != true {
+		t.Fatalf("split a failed: %v", r)
+	}
+	panes := svc.vm.allPanes()
+	if len(panes) != 2 {
+		t.Fatalf("split panes = %d, want 2", len(panes))
+	}
+	// Add a duplicate editable view record for the same buffer to verify every
+	// matching record is removed, not just the target id.
+	bIdx := findBuffer(svc.core, "a.txt")
+	if bIdx < 0 {
+		t.Fatal("a buffer missing")
+	}
+	bufID := svc.core.Buffers[bIdx].ID
+	dup := svc.vm.newView(viewKindEditable, "document", "a.txt")
+	dup.BufferID = bufID
+	svc.vm.appendViewAsTab(svc.core, dup.ID, false)
+	panes[1].History = append(panes[1].History, dup.ID)
+
+	// Close via a target id while b exists; both panes should fall back to b
+	// and every closed record/id must vanish.
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-a","op":"close-buffer","view":"`+aID+`"}`)
+	if r["ok"] != true || r["fallback_created"] != false {
+		t.Fatalf("close split a response = %v", r)
+	}
+	closed := map[string]bool{}
+	for _, id := range responseStringSlice(t, r, "closed_view_ids") {
+		closed[id] = true
+	}
+	if closed[aID] == false || closed[dup.ID] == false || len(closed) != 2 {
+		t.Fatalf("closed_view_ids = %v, want a=%s dup=%s", closed, aID, dup.ID)
+	}
+	if svc.vm.byID[aID] != nil || svc.vm.byID[dup.ID] != nil {
+		t.Fatal("closed split/duplicate views remain indexed")
+	}
+	for _, p := range svc.vm.allPanes() {
+		if p.View != bID {
+			t.Fatalf("pane %s not repaired to fallback %s: %+v", p.ID, bID, p)
+		}
+		for _, h := range p.History {
+			if closed[h] {
+				t.Fatalf("pane %s history retained closed view %s", p.ID, h)
+			}
+		}
+	}
+	if svc.vm.focus != bID {
+		t.Fatalf("focus after split close = %q, want %q", svc.vm.focus, bID)
+	}
+	if findBuffer(svc.core, "a.txt") >= 0 || findBuffer(svc.core, "b.txt") < 0 {
+		t.Fatalf("split close buffers wrong: %+v", svc.core.Buffers)
+	}
+}
+
+func TestCloseBufferLastBufferBootFallbackAndRestoreValidation(t *testing.T) {
+	work := t.TempDir()
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newRestoreAuditService(t, work, "command", "ctx-close-restore", restorePath, nil)
+	r := restoreAuditReq(t, svc, ioc, map[string]any{
+		"id": "open-a", "op": "open-file", "path": "a.txt",
+	})
+	if r["ok"] != true {
+		t.Fatalf("open a failed: %v", r)
+	}
+	aView, _ := r["view_id"].(string)
+	if r := restoreAuditReq(t, svc, ioc, map[string]any{
+		"id": "split-a", "op": "pane", "action": "split",
+		"orientation": "horizontal", "view": aView,
+	}); r["ok"] != true {
+		t.Fatalf("split a failed: %v", r)
+	}
+	r = restoreAuditReq(t, svc, ioc, map[string]any{
+		"id": "close-a", "op": "close-buffer", "view": aView,
+	})
+	if r["ok"] != true || r["fallback_created"] != true || r["action"] != "close-buffer" {
+		t.Fatalf("close last buffer response = %v", r)
+	}
+	fallback, _ := r["fallback_view"].(string)
+	if fallback == "" || fallback == aView {
+		t.Fatalf("boot fallback view = %q", fallback)
+	}
+	if len(svc.core.Buffers) != 1 || svc.core.Buffers[0].Name != "*scratch*" ||
+		svc.core.Buffers[0].Text != "" || svc.core.Buffers[0].Modified != false {
+		t.Fatalf("boot buffer state = %+v", svc.core.Buffers)
+	}
+	if svc.vm.focus != fallback || svc.vm.byID[fallback] == nil {
+		t.Fatalf("boot fallback focus = %q view=%v", svc.vm.focus, svc.vm.byID[fallback])
+	}
+	for _, p := range svc.vm.allPanes() {
+		if p.View != fallback {
+			t.Fatalf("pane %s boot fallback mismatch: %+v", p.ID, p)
+		}
+		for _, h := range p.History {
+			if h == aView {
+				t.Fatalf("pane %s history retained closed view", p.ID)
+			}
+		}
+	}
+	if svc.vm.byID[aView] != nil || findBuffer(svc.core, "a.txt") >= 0 {
+		t.Fatal("closed a refs remain after boot fallback")
+	}
+
+	// Restore-save must contain no closed buffer/view reference and must load.
+	data := saveRestoreAudit(t, svc, ioc, restorePath)
+	text := string(data)
+	if strings.Contains(text, "a.txt") || strings.Contains(text, aView) {
+		t.Fatalf("restore retained closed refs: %s", text)
+	}
+	var rf restoreFile
+	if err := json.Unmarshal(data, &rf); err != nil {
+		t.Fatalf("restore JSON invalid: %v", err)
+	}
+	if len(rf.Buffers) != 1 || rf.Buffers[0].Name != "*scratch*" ||
+		len(rf.Views) != 1 || rf.Views[0].ID != fallback ||
+		rf.Layout.Focus != fallback {
+		t.Fatalf("restore after close mismatch: %+v", rf)
+	}
+	restored, rio := newRestoreAuditService(t, work, "command", "ctx-close-restore", restorePath, nil)
+	if loaded, err := restored.loadRestoreIfExists(restorePath); err != nil || loaded == false {
+		t.Fatalf("restoring after close failed: loaded=%v err=%v", loaded, err)
+	}
+	if restored.vm.focus != fallback || len(restored.core.Buffers) != 1 ||
+		restored.core.Buffers[0].Name != "*scratch*" {
+		t.Fatalf("restored close state mismatch: focus=%q buffers=%+v",
+			restored.vm.focus, restored.core.Buffers)
+	}
+	_ = rio
+	// The boot scratch buffer closes cleanly too (new scratch fallback).
+	r = restoreAuditReq(t, restored, rio, map[string]any{
+		"id": "close-boot", "op": "close-buffer",
+	})
+	if r["ok"] != true || r["fallback_created"] != true {
+		t.Fatalf("close boot scratch response = %v", r)
+	}
+}
+
+func TestCloseBufferDirLastViewFallsBackToScratch(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newRevealTestService(t, work)
+	bootID := openCloseTestFile(t, svc, ioc, "a.txt")
+	r := closeBufferReq(t, svc, ioc, `{"v":1,"id":"dir","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	dirID, _ := r["view_id"].(string)
+	// Close the editable boot buffer, leaving only the Dir view.
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-boot","op":"close-buffer","view":"`+bootID+`"}`)
+	if r["ok"] != true || r["fallback_created"] != false {
+		t.Fatalf("close boot editable response = %v", r)
+	}
+	if svc.vm.byID[dirID] == nil || svc.vm.focus != dirID {
+		t.Fatalf("Dir not active after closing boot buffer: focus=%q", svc.vm.focus)
+	}
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-dir-last","op":"close-buffer","view":"`+dirID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != "listing" ||
+		r["fallback_created"] != true || r["action"] != "close-buffer" {
+		t.Fatalf("close last Dir response = %v", r)
+	}
+	fallback, _ := r["fallback_view"].(string)
+	if fallback == "" || fallback == dirID || svc.vm.byID[fallback] == nil {
+		t.Fatalf("Dir last-view fallback = %q", fallback)
+	}
+	if len(svc.core.Buffers) != 1 || svc.core.Buffers[0].Name != "*scratch*" ||
+		svc.core.Buffers[0].Text != "" || svc.core.Buffers[0].Modified != false {
+		t.Fatalf("Dir fallback buffers = %+v", svc.core.Buffers)
+	}
+	if svc.vm.byID[dirID] != nil || svc.vm.byDirPath["."] != nil {
+		t.Fatal("closed last Dir view/index remains")
+	}
+	for _, p := range svc.vm.allPanes() {
+		if p.View != fallback {
+			t.Fatalf("pane %s Dir fallback mismatch: %+v", p.ID, p)
+		}
+		for _, h := range p.History {
+			if h == dirID || h == bootID {
+				t.Fatalf("pane %s history retained closed view %s", p.ID, h)
+			}
+		}
+	}
+	if svc.vm.focus != fallback {
+		t.Fatalf("Dir fallback focus = %q, want %q", svc.vm.focus, fallback)
+	}
+}
+
+func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newRevealTestService(t, work)
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+
+	seq := svc.seq
+	events := ioc.eventCount()
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"unknown","op":"close-buffer","view":"view-999"}`)
+	if r["ok"] != false || r["code"] != "view_not_found" || r["no_mutation"] != true {
+		t.Fatalf("unknown close-buffer response = %v", r)
+	}
+	if svc.seq != seq || ioc.eventCount() != events {
+		t.Fatalf("unknown close-buffer mutated seq/events")
+	}
+	// Bad shape.
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"bad-shape","op":"close-buffer","view":7}`)
+	if r["ok"] != false || r["code"] != "invalid_request" || svc.seq != seq ||
+		ioc.eventCount() != events {
+		t.Fatalf("bad-shape close-buffer response = %v", r)
+	}
+	// Stale base_seq conflict no-op.
+	r = closeBufferReq(t, svc, ioc,
+		fmt.Sprintf(`{"v":1,"id":"conflict","op":"close-buffer","base_seq":%d}`, seq-1))
+	if r["ok"] != false || r["code"] != "conflict" || svc.seq != seq ||
+		ioc.eventCount() != events {
+		t.Fatalf("conflict close-buffer response = %v", r)
+	}
+
+	// Close a, then repeat the same target: stale view is structured no-op.
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-a","op":"close-buffer","view":"`+aID+`"}`)
+	if r["ok"] != true {
+		t.Fatalf("close a failed: %v", r)
+	}
+	seq = svc.seq
+	events = ioc.eventCount()
+	bufCount := len(svc.core.Buffers)
+	viewCount := len(svc.vm.views)
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"stale-a","op":"close-buffer","view":"`+aID+`"}`)
+	if r["ok"] != false || r["code"] != "view_not_found" || r["no_mutation"] != true {
+		t.Fatalf("stale close-buffer response = %v", r)
+	}
+	if svc.seq != seq || ioc.eventCount() != events ||
+		len(svc.core.Buffers) != bufCount || len(svc.vm.views) != viewCount {
+		t.Fatalf("stale close-buffer mutated state")
+	}
+
+	// Dir listing buffer: close removes its view/indexes/watch state and
+	// repairs panes/focus, leaving document buffers untouched.
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"dir","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	dirID, _ := r["view_id"].(string)
+	if dirID == "" || svc.vm.byID[dirID] == nil || svc.vm.byDirPath["."] == nil {
+		t.Fatalf("open-dir missing view/index: %v", r)
+	}
+	seq = svc.seq
+	viewsBefore := len(svc.vm.views)
+	buffersBefore := len(svc.core.Buffers)
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-dir","op":"close-buffer","view":"`+dirID+`"}`)
+	if r["ok"] != true || r["action"] != "close-buffer" || r["changed"] != true ||
+		r["closed_view_id"] != dirID || r["closed_kind"] != "listing" ||
+		r["closed_buffer"] != "Dir ." || r["closed_dir"] != "." ||
+		r["fallback_created"] != false {
+		t.Fatalf("close Dir response = %v", r)
+	}
+	closedDirs := responseStringSlice(t, r, "closed_view_ids")
+	if len(closedDirs) != 1 || closedDirs[0] != dirID {
+		t.Fatalf("close Dir closed_view_ids = %v", closedDirs)
+	}
+	if svc.seq != seq+1 {
+		t.Fatalf("close Dir seq mismatch: %d->%d", seq, svc.seq)
+	}
+	if len(svc.vm.views) != viewsBefore-1 || len(svc.core.Buffers) != buffersBefore {
+		t.Fatalf("close Dir views/buffers wrong: views %d->%d buffers %d->%d",
+			viewsBefore, len(svc.vm.views), buffersBefore, len(svc.core.Buffers))
+	}
+	if svc.vm.byID[dirID] != nil || svc.vm.byDirPath["."] != nil {
+		t.Fatal("closed Dir view/path index still present")
+	}
+	for _, id := range svc.vm.ringSnapshot() {
+		if id == dirID {
+			t.Fatalf("closed Dir still in ring: %v", svc.vm.ringSnapshot())
+		}
+	}
+	for _, p := range svc.vm.allAreaPanes() {
+		if p.View == dirID {
+			t.Fatalf("closed Dir still in pane %s", p.ID)
+		}
+		for _, hid := range p.History {
+			if hid == dirID {
+				t.Fatalf("closed Dir still in pane %s history: %v", p.ID, p.History)
+			}
+		}
+	}
+	if svc.vm.focus == dirID || svc.vm.focus == "" || svc.vm.byID[svc.vm.focus] == nil {
+		t.Fatalf("focus after close Dir = %q", svc.vm.focus)
+	}
+	if findBuffer(svc.core, "*scratch*") < 0 {
+		t.Fatalf("closing Dir disturbed document buffers: %+v", svc.core.Buffers)
+	}
+
+	// Default target focused Dir closes the same way.
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"dir2","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("re-open-dir failed: %v", r)
+	}
+	dir2ID, _ := r["view_id"].(string)
+	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"close-dir-default","op":"close-buffer"}`)
+	if r["ok"] != true || r["closed_view_id"] != dir2ID ||
+		r["closed_kind"] != "listing" || r["fallback_created"] != false {
+		t.Fatalf("default close Dir response = %v", r)
+	}
+	if svc.vm.byID[dir2ID] != nil || svc.vm.byDirPath["."] != nil {
+		t.Fatal("default close Dir left view/index present")
+	}
+
+	// Non-editable external Code view: unsupported no-op, no teardown/corruption.
+	ext := svc.vm.createExternalView("fake-adapter", "Fake", "ses_close_safe", "", "Code", "build", "main", svc.core)
+	if ext == nil {
+		t.Fatal("createExternalView nil")
+	}
+	seq = svc.seq
+	events = ioc.eventCount()
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-code","op":"close-buffer","view":"`+ext.ID+`"}`)
+	if r["ok"] != false || r["code"] != "unsupported_view_kind" ||
+		r["kind"] != "external-stream" || r["no_mutation"] != true {
+		t.Fatalf("close Code response = %v", r)
+	}
+	if svc.seq != seq || ioc.eventCount() != events || svc.vm.byID[ext.ID] == nil {
+		t.Fatalf("close Code mutated state")
+	}
+
+	// Read-only role: structured capability_denied, no mutation/seq bump.
+	roIO := &revealCaptureIO{}
+	ro := newContextService(sliceNew(work), roIO, "ctx-close-ro", "read-only", 8)
+	ro.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"read-only"}`)
+	if hr := roIO.lastResponse(t); hr["ok"] != true {
+		t.Fatalf("ro hello failed: %v", hr)
+	}
+	roBuf := createBuffer(ro.core, "a.txt", "a.txt\n")
+	ro.core.Current = 0
+	roRec := ro.vm.newView(viewKindEditable, "document", "a.txt")
+	roRec.BufferID = roBuf.ID
+	ro.vm.byBufferID[roBuf.ID] = roRec
+	ro.vm.appendViewAsTab(ro.core, roRec.ID, true)
+	roSeq := ro.seq
+	roEvents := roIO.eventCount()
+	r = closeBufferReq(t, ro, roIO,
+		`{"v":1,"id":"ro-close","op":"close-buffer","view":"`+roRec.ID+`"}`)
+	if r["ok"] != false || r["code"] != "capability_denied" {
+		t.Fatalf("read-only close-buffer response = %v", r)
+	}
+	if ro.seq != roSeq || roIO.eventCount() != roEvents ||
+		findBuffer(ro.core, "a.txt") < 0 || ro.vm.byID[roRec.ID] == nil {
+		t.Fatal("read-only close-buffer mutated state")
+	}
+}

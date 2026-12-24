@@ -1,0 +1,748 @@
+#!/bin/sh
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 111. Code prompt/steer editing parity and prompt history:
+#     per-session in-memory Code prompt/steer history (32 bounded newest-first,
+#     consecutive duplicate suppression, draft save/restore, reopen reset,
+#     cancel/empty-safe, service-error retention, session isolation), shared
+#     prompt editing (C-y clipboard paste with Wayland/internal precedence and
+#     no service events, CR/LF/TAB/control single-line normalization, UTF-8
+#     cursor stepping and cap-safe truncation, A-b/M-b/A-f/M-f word movement,
+#     C-k kill-to-end with slice kill-ring/editor semantics, save-as/open-file prompt
+#     coverage), shell/compile history isolation, PPM/log/token/workspace
+#     non-leak.
+CPH_DIR="$TMP/cph"
+CPH_RUNTIME="$CPH_DIR/runtime"
+CPH_WORK="$CPH_DIR/work"
+CPH_SOCK="$CPH_RUNTIME/context.sock"
+CPH_TOKEN="$CPH_RUNTIME/token"
+CPH_STEPS="$CPH_DIR/steps"
+mkdir -p "$CPH_RUNTIME" "$CPH_WORK" "$CPH_STEPS"
+chmod 700 "$CPH_RUNTIME"
+printf 'package parser\n' >"$CPH_WORK/parser.go"
+printf 'hello world\n' >"$CPH_WORK/clip.txt"
+printf 'alpha\n' >"$CPH_WORK/a.txt"
+( cd "$CPH_WORK" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+  sha256sum "$f"
+done ) >"$CPH_DIR/workspace.before"
+
+"$GO_WRAPPER" --service socket --runtime-dir "$CPH_RUNTIME" --work "$CPH_WORK" \
+  --context-id ctx-host-cph --role command --subscribe-queue 8 \
+  --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
+  >"$CPH_DIR/svc.out" 2>"$CPH_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$CPH_SOCK" ] && [ "$i" -lt 250 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: 111 socket service exited early" >&2
+    cat "$CPH_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$CPH_SOCK" ] || {
+  echo "test: 111 context socket did not appear" >&2
+  cat "$CPH_DIR/svc.err" >&2 || true
+  exit 1
+}
+CPH_TOKEN_VALUE=$(cat "$CPH_TOKEN")
+
+run_cph_host() {
+  name=$1
+  role=$2
+  script=$3
+  shift 3
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+    timeout 45 "$BIN" --socket "$CPH_SOCK" --token-file "$CPH_TOKEN" \
+    --role "$role" --exit-after-ready --script "$script" "$@" \
+    >"$CPH_DIR/$name.out" 2>"$CPH_DIR/$name.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "test: 111 host $name exited $rc" >&2
+    cat "$CPH_DIR/$name.out" "$CPH_DIR/$name.err" >&2 || true
+    exit 1
+  fi
+  grep -q '^stage ready ' "$CPH_DIR/$name.err" || {
+    echo "test: 111 host $name missing ready stage" >&2
+    cat "$CPH_DIR/$name.err" >&2 || true
+    exit 1
+  }
+}
+
+# ---- 1. Code prompt/steer history editing + isolation -------------------
+cat >"$CPH_DIR/history.txt" <<'EOF'
+focus ses_main
+key C-x p
+key Space
+text prompt one
+key Space
+key Enter
+key C-x p
+key A-p
+key A-n
+text prompt two
+key Enter
+key C-x p
+text draft text
+key A-p
+key A-p
+key A-p
+key A-n
+key A-n
+key A-n
+key Up
+key Down
+key C-g
+key C-x p
+key A-p
+key Escape
+key C-x p
+text prompt two
+key Enter
+key C-x p
+key A-p
+key A-p
+key C-g
+key C-x v
+text steer alpha
+key Enter
+key C-x v
+key A-p
+key A-n
+text steer beta
+key Enter
+key C-x v
+key A-p
+key A-p
+key A-n
+key A-n
+key C-g
+key C-x p
+key Space
+key Space
+key Enter
+key A-p
+key C-g
+focus ses_sub
+key C-x p
+key A-p
+text sub one
+key Enter
+key C-x p
+key A-p
+key C-g
+focus ses_main
+key C-x p
+key A-p
+key A-n
+key Escape
+EOF
+run_cph_host history edit "$CPH_DIR/history.txt" \
+  --ppm-step-dir "$CPH_STEPS" --ppm "$CPH_DIR/history.ppm" \
+  --width 800 --height 400
+
+node - "$CPH_DIR/history.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], histories: [], pastes: [], results: [],
+           errors: [], reqs: [], responses: [], events: [], clip: [], statuses: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_paste ')) pending.pastes.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info service_response ')) pending.responses.push(line)
+  else if (line.startsWith('info window_event ')) pending.events.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clip.push(line)
+  else if (line.startsWith('info host_status ')) pending.statuses.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 history ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 65)
+  fail('expected 65 script steps, got ' + Object.keys(steps).length)
+for (let n = 1; n <= 65; n++) {
+  const st = step(n)
+  if (!/response_ok=1 /.test(st.line))
+    fail('step ' + n + ' response_ok mismatch: ' + st.line)
+}
+// Trimmed submit records non-empty history once and sends trimmed text.
+one(step(2).prompts, /^info host_prompt active=1 kind=code-prompt target=ses_main session=ses_main text="" event=open$/, 'open code prompt')
+one(step(6).prompts, /^info host_prompt active=1 kind=code-prompt .*text="prompt one" event=submit$/, 'trimmed submit text')
+one(step(6).histories, /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/, 'first add')
+one(step(6).reqs, /op=code-prompt .*fields="session":"ses_main","text":"prompt one"$/, 'trimmed request')
+one(step(6).results, /^info host_prompt_result kind=code-prompt action=submit session=ses_main ok=1 response_ok=1 code=$/, 'submit result')
+// Recall after reopen starts at newest; next restores the empty draft.
+one(step(8).prompts, /kind=code-prompt .*text="prompt one" event=history$/, 'A-p recall')
+one(step(8).histories, /kind=code-prompt action=prev session=ses_main index=0 count=1$/, 'A-p metadata')
+one(step(9).prompts, /kind=code-prompt .*text="" event=history$/, 'A-n restore empty draft')
+one(step(9).histories, /action=next session=ses_main index=-1 count=1$/, 'A-n metadata')
+one(step(11).histories, /action=add session=ses_main index=0 count=2$/, 'second add')
+one(step(11).reqs, /op=code-prompt .*"session":"ses_main","text":"prompt two"$/, 'second request')
+// Draft save / navigate / restore and boundary no-ops.
+one(step(14).prompts, /kind=code-prompt .*text="prompt two" event=history$/, 'draft saved, newest recalled')
+one(step(15).prompts, /kind=code-prompt .*text="prompt one" event=history$/, 'older recalled')
+none(step(16).histories, /action=(prev|next|add)/, 'A-p at oldest no-op')
+none(step(16).prompts, /event=history/, 'A-p at oldest no prompt log')
+one(step(17).prompts, /text="prompt two" event=history$/, 'A-n forward')
+one(step(18).prompts, /text="draft text" event=history$/, 'draft restored')
+one(step(18).histories, /action=next .*index=-1 count=2$/, 'draft restore metadata')
+none(step(19).histories, /action=(prev|next|add)/, 'A-n at newest no-op')
+one(step(20).prompts, /text="prompt two" event=history$/, 'Up recall')
+one(step(21).prompts, /text="draft text" event=history$/, 'Down restore draft')
+// Cancel neither adds nor corrupts history.
+one(step(22).prompts, /kind=code-prompt .*text="draft text" event=cancel$/, 'cancel prompt')
+none(step(22).reqs, /op=code-prompt|op=code-steer/, 'cancel no request')
+none(step(22).histories, /action=add/, 'cancel no history add')
+one(step(24).prompts, /text="prompt two" event=history$/, 'reopen after cancel starts newest')
+// Consecutive duplicate newest is ignored.
+one(step(28).histories, /kind=code-prompt action=duplicate session=ses_main index=0 count=2$/, 'duplicate suppressed')
+none(step(28).histories, /action=add/, 'duplicate no add')
+one(step(30).prompts, /text="prompt two" event=history$/, 'duplicate recall newest')
+one(step(31).prompts, /text="prompt one" event=history$/, 'duplicate not between history items')
+// Steer shares the per-session history and records trims.
+one(step(35).histories, /kind=code-steer action=add session=ses_main index=0 count=3$/, 'steer add')
+one(step(35).reqs, /op=code-steer .*"session":"ses_main","text":"steer alpha"$/, 'steer request')
+one(step(35).results, /kind=code-steer action=submit session=ses_main ok=1 response_ok=1 code=$/, 'steer result')
+one(step(37).prompts, /kind=code-steer .*text="steer alpha" event=history$/, 'steer recall')
+one(step(38).prompts, /kind=code-steer .*text="" event=history$/, 'steer A-n draft')
+one(step(40).histories, /kind=code-steer action=add session=ses_main index=0 count=4$/, 'second steer add')
+one(step(42).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'steer beta recall')
+one(step(43).prompts, /kind=code-steer .*text="steer alpha" event=history$/, 'steer alpha recall')
+one(step(44).prompts, /kind=code-steer .*text="steer beta" event=history$/, 'steer forward')
+one(step(45).prompts, /kind=code-steer .*text="" event=history$/, 'steer draft restore')
+// Empty submit rejected, prompt stays open, no request/history add.
+one(step(50).errors, /^info host_prompt_error kind=code-prompt target=ses_main reason=empty_prompt$/, 'empty submit error')
+none(step(50).reqs, /op=code-prompt|op=code-steer/, 'empty submit no request')
+none(step(50).histories, /action=add/, 'empty submit no history add')
+none(step(50).prompts, /event=(submit|cancel)/, 'empty submit prompt stays open')
+one(step(51).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'empty submit history intact')
+// Session isolation: ses_sub starts empty and ses_main still has its own list.
+one(step(54).prompts, /kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'ses_sub open')
+one(step(55).histories, /kind=code-prompt action=prev_empty session=ses_sub index=-1 count=0$/, 'ses_sub empty history')
+one(step(57).histories, /action=add session=ses_sub index=0 count=1$/, 'ses_sub add')
+one(step(57).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
+one(step(59).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall')
+one(step(63).histories, /action=prev session=ses_main index=0 count=4$/, 'ses_main isolated history')
+one(step(63).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_main newest recall')
+one(step(64).prompts, /kind=code-prompt .*text="" event=history$/, 'ses_main draft restore')
+const reqText = Object.values(steps).flatMap(s => s.reqs)
+const cp = reqText.filter(l => /op=code-prompt /.test(l))
+const cs = reqText.filter(l => /op=code-steer /.test(l))
+if (cp.length !== 4) fail('expected 4 code-prompt requests got ' + cp.length)
+if (cs.length !== 2) fail('expected 2 code-steer requests got ' + cs.length)
+for (const l of Object.values(steps).flatMap(s => s.histories)) {
+  if (/ text=/.test(l)) fail('history metadata leaked text: ' + l)
+}
+console.log('  code prompt/steer history editing/isolation assertions PASS')
+NODE
+check_ppm_ink "$CPH_DIR/history.ppm" 800 400 100
+
+# ---- 2. Word editing and C-k in save-as / open-file prompts -------------
+cat >"$CPH_DIR/edit.txt" <<'EOF'
+open-file a.txt 1 1
+key C-x C-w
+key A-b
+key A-b
+key A-f
+key A-f
+key Home
+key A-f
+key C-k
+key C-k
+key End
+text .txt
+key C-a
+key A-f
+key C-k
+key C-g
+key C-x C-f
+text one two three
+key A-b
+key A-b
+key A-f
+key C-k
+key C-k
+key Home
+key A-f
+key M-b
+key M-f
+key End
+key A-b
+key Escape
+EOF
+run_cph_host edit edit "$CPH_DIR/edit.txt" --width 800 --height 300
+
+node - "$CPH_DIR/edit.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], reqs: [], errors: [], clip: [], events: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info host_prompt_error ')) pending.errors.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clip.push(line)
+  else if (line.startsWith('info window_event ')) pending.events.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 edit ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 30)
+  fail('expected 30 edit steps, got ' + Object.keys(steps).length)
+function cursor(n, cur, len, text, kind) {
+  one(step(n).cursors, new RegExp('^info host_prompt_cursor active=1 kind=' +
+      kind + ' cursor=' + cur + ' len=' + len + ' text="' + text +
+      '" event=edit$'), 'step ' + n + ' cursor')
+}
+one(step(2).cursors, /^info host_prompt_cursor active=1 kind=save-as cursor=5 len=5 text="a\.txt" event=open$/, 'save-as open cursor')
+cursor(3, 2, 5, 'a\\.txt', 'save-as')
+cursor(4, 0, 5, 'a\\.txt', 'save-as')
+cursor(5, 1, 5, 'a\\.txt', 'save-as')
+cursor(6, 5, 5, 'a\\.txt', 'save-as')
+cursor(7, 0, 5, 'a\\.txt', 'save-as')
+cursor(8, 1, 5, 'a\\.txt', 'save-as')
+cursor(9, 1, 1, 'a', 'save-as')
+none(step(10).cursors, /event=edit/, 'C-k at end no-op')
+none(step(10).prompts, /event=edit/, 'C-k at end no prompt edit')
+none(step(11).cursors, /event=edit/, 'End at end no-op')
+cursor(12, 5, 5, 'a\\.txt', 'save-as')
+cursor(13, 0, 5, 'a\\.txt', 'save-as')
+cursor(14, 1, 5, 'a\\.txt', 'save-as')
+cursor(15, 1, 1, 'a', 'save-as')
+one(step(16).prompts, /kind=save-as .*text="a" event=cancel$/, 'save-as cancel')
+none(step(16).reqs, /op=save-as/, 'save-as cancel no request')
+one(step(17).prompts, /kind=open-file .*text="" event=open$/, 'open-file open')
+cursor(18, 13, 13, 'one two three', 'open-file')
+cursor(19, 8, 13, 'one two three', 'open-file')
+cursor(20, 4, 13, 'one two three', 'open-file')
+cursor(21, 7, 13, 'one two three', 'open-file')
+cursor(22, 7, 7, 'one two', 'open-file')
+none(step(23).cursors, /event=edit/, 'C-k at end no-op open-file')
+cursor(24, 0, 7, 'one two', 'open-file')
+cursor(25, 3, 7, 'one two', 'open-file')
+cursor(26, 0, 7, 'one two', 'open-file')
+cursor(27, 3, 7, 'one two', 'open-file')
+cursor(28, 7, 7, 'one two', 'open-file')
+cursor(29, 4, 7, 'one two', 'open-file')
+one(step(30).prompts, /kind=open-file .*text="one two" event=cancel$/, 'open-file cancel')
+none(step(30).reqs, /op=open-file/, 'open-file cancel no request')
+for (const n of [3,4,5,6,7,8,9,12,13,14,15,18,19,20,21,22,24,25,26,27,28,29]) {
+  const m = step(n).line.match(/response_ok=(\d+)/)
+  if (!m || m[1] !== '1') fail('edit step ' + n + ' response_ok mismatch')
+}
+console.log('  prompt word edit/C-k save-as/open-file assertions PASS')
+NODE
+
+# ---- 3. Clipboard paste in prompts: precedence, normalization, UTF-8 ----
+cat >"$CPH_DIR/paste.txt" <<'EOF'
+open-file clip.txt 1 1
+point 0
+key C-space
+point 5
+key A-w
+focus ses_main
+key C-x p
+key C-y
+key Escape
+clipboard set line1\nline2\tend
+key C-x p
+key C-y
+key Escape
+key C-x p
+text AB
+key Left
+clipboard set xé😀y
+key C-y
+key Left
+key Left
+key Left
+key Left
+key Left
+key Right
+key Right
+key Right
+key Right
+key Escape
+key C-x p
+clipboard clear
+key C-y
+key Escape
+EOF
+run_cph_host paste edit "$CPH_DIR/paste.txt" --width 800 --height 300
+
+node - "$CPH_DIR/paste.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], cursors: [], pastes: [], reqs: [], events: [],
+           clip: [], histories: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info host_prompt_paste ')) pending.pastes.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info window_event ')) pending.events.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clip.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 paste ' + msg); process.exit(1) }
+function step(n) {
+  if (!steps[n]) fail('missing script step ' + n)
+  return steps[n]
+}
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
+}
+if (Object.keys(steps).length !== 32)
+  fail('expected 32 paste steps, got ' + Object.keys(steps).length)
+one(step(5).clip, /^info clipboard action=copy source=key ok=1 bytes=5$/, 'internal copy')
+one(step(8).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=kill-ring action=paste ok=1 bytes=5 inserted=5 truncated=0 cursor=5$/, 'kill-ring paste log')
+one(step(8).prompts, /kind=code-prompt .*text="hello" event=edit$/, 'kill-ring paste text')
+one(step(8).cursors, /kind=code-prompt cursor=5 len=5 text="hello" event=edit$/, 'kill-ring paste cursor')
+none(step(8).events, /C-y|yank-text/, 'prompt paste no service key/yank')
+none(step(8).reqs, /op=apply|op=code-prompt|op=code-steer/, 'prompt paste no request')
+one(step(12).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=15 inserted=15 truncated=0 cursor=15$/, 'control normalization paste')
+one(step(12).prompts, /kind=code-prompt .*text="line1 line2 end" event=edit$/, 'control normalization text')
+one(step(12).cursors, /kind=code-prompt cursor=15 len=15 text="line1 line2 end" event=edit$/, 'control normalization cursor')
+none(step(12).events, /C-y|yank-text/, 'normalized paste no service event')
+one(step(18).pastes, /kind=code-prompt source=key origin=internal action=paste ok=1 bytes=8 inserted=8 truncated=0 cursor=9$/, 'utf8 paste log')
+one(step(18).prompts, /kind=code-prompt .*text="Axé😀yB" event=edit$/, 'utf8 paste text')
+one(step(18).cursors, /kind=code-prompt cursor=9 len=10 text="Axé😀yB" event=edit$/, 'utf8 paste cursor')
+const utf8Cursors = [[19,8],[20,4],[21,2],[22,1],[23,0],[24,1],[25,2],[26,4],[27,8]]
+for (const [n, cur] of utf8Cursors) {
+  one(step(n).cursors, new RegExp('kind=code-prompt cursor=' + cur +
+      ' len=10 text="Axé😀yB" event=edit$'), 'step ' + n + ' utf8 cursor')
+  none(step(n).events, /C-y|yank-text/, 'step ' + n + ' no service event')
+}
+one(step(28).prompts, /kind=code-prompt .*text="Axé😀yB" event=cancel$/, 'utf8 cancel text')
+one(step(30).clip, /^info clipboard action=clear source=script ok=1$/, 'clipboard clear')
+one(step(31).pastes, /^info host_prompt_paste kind=code-prompt source=key origin=none action=paste ok=0 bytes=0 inserted=0 truncated=0 reason=no_clipboard$/, 'empty clipboard paste no-op')
+none(step(31).events, /C-y|yank-text/, 'empty paste no service event')
+none(step(31).reqs, /op=apply/, 'empty paste no service apply')
+console.log('  prompt clipboard paste normalization/UTF-8 assertions PASS')
+NODE
+
+# ---- 4. Prompt paste never logs content or sends service events --------
+cat >"$CPH_DIR/paste-secret.txt" <<'EOF'
+focus ses_main
+key C-x p
+clipboard set PASTESECRET\nvalue
+key C-y
+key Escape
+EOF
+run_cph_host paste-secret edit "$CPH_DIR/paste-secret.txt" --width 800 --height 300
+node - "$CPH_DIR/paste-secret.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 paste-secret ' + msg); process.exit(1) }
+let pasteLine = null
+for (const l of lines) {
+  if (l.startsWith('info host_prompt_paste ')) {
+    pasteLine = pasteLine || l
+    if (l.includes('PASTESECRET'))
+      fail('paste log leaked clipboard content: ' + l)
+  }
+  if (l.startsWith('info clipboard ') && l.includes('PASTESECRET'))
+    fail('clipboard log leaked clipboard content: ' + l)
+  if (/^info window_event .*C-y|^info window_event .*yank-text/.test(l))
+    fail('prompt paste leaked service event: ' + l)
+  if (/^info window_event type=apply/.test(l))
+    fail('prompt paste leaked service apply: ' + l)
+}
+if (!pasteLine ||
+    !/origin=internal action=paste ok=1 bytes=17 inserted=17 truncated=0/.test(pasteLine))
+  fail('paste log missing/mismatch: ' + pasteLine)
+console.log('  prompt paste no-secret/no-service-event assertions PASS')
+NODE
+
+# ---- 5. Prompt paste cap: bounded truncation + UTF-8 boundary -----------
+CPH_LONG=$(node -e 'process.stdout.write("a".repeat(3000))')
+cat >"$CPH_DIR/paste-long.txt" <<'EOF'
+focus ses_main
+key C-x p
+key C-y
+key Escape
+EOF
+run_cph_host paste-long edit "$CPH_DIR/paste-long.txt" \
+  --clipboard-text "$CPH_LONG" --width 800 --height 300
+node - "$CPH_DIR/paste-long.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 paste-long ' + msg); process.exit(1) }
+function one(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=3000 inserted=2047 truncated=1 cursor=2047$/, 'bounded paste log')
+one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=2047 len=2047 /, 'bounded paste prompt len')
+console.log('  prompt paste prompt-cap truncation assertions PASS')
+NODE
+CPH_UTF8_LONG=$(node -e 'process.stdout.write("a".repeat(2046)+"é"+"b".repeat(100))')
+run_cph_host paste-long-utf8 edit "$CPH_DIR/paste-long.txt" \
+  --clipboard-text "$CPH_UTF8_LONG" --width 800 --height 300
+node - "$CPH_DIR/paste-long-utf8.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 paste-long-utf8 ' + msg); process.exit(1) }
+function one(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+one(/^info host_prompt_paste kind=code-prompt source=key origin=internal action=paste ok=1 bytes=2148 inserted=2046 truncated=1 cursor=2046$/, 'utf8 cap-safe paste log')
+one(/^info host_prompt_cursor active=1 kind=code-prompt cursor=2046 len=2046 /, 'utf8 cap-safe prompt len')
+console.log('  prompt paste UTF-8 cap-boundary assertions PASS')
+NODE
+
+# ---- 6. History bound (32 newest entries, oldest dropped) --------------
+{
+  echo 'focus ses_main'
+  i=1
+  while [ "$i" -le 34 ]; do
+    echo 'key C-x p'
+    echo "text p$i"
+    echo 'key Enter'
+    i=$((i + 1))
+  done
+  echo 'key C-x p'
+  i=1
+  while [ "$i" -le 33 ]; do
+    echo 'key A-p'
+    i=$((i + 1))
+  done
+  echo 'key Escape'
+} >"$CPH_DIR/bound.txt"
+run_cph_host bound edit "$CPH_DIR/bound.txt" --width 800 --height 300
+node - "$CPH_DIR/bound.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 bound ' + msg); process.exit(1) }
+const adds = lines.filter(l => /^info host_prompt_history kind=code-prompt action=add /.test(l))
+if (adds.length !== 34) fail('expected 34 add logs got ' + adds.length)
+const counts = adds.map(l => Number((l.match(/ count=(\d+)/) || [])[1]))
+if (counts[31] !== 32 || counts[32] !== 32 || counts[33] !== 32)
+  fail('history did not cap at 32: ' + counts.slice(-4))
+const rec = lines.filter(l => /^info host_prompt_history kind=code-prompt action=prev /.test(l))
+if (rec.length !== 32)
+  fail('expected 32 prev moves (33rd at oldest no-op) got ' + rec.length)
+const last = rec[rec.length - 1]
+if (!/ index=31 count=32$/.test(last))
+  fail('oldest recall metadata wrong: ' + last)
+if (!lines.some(l => /^info host_prompt_cursor active=1 kind=code-prompt cursor=2 len=2 text="p3" event=history$/.test(l)))
+  fail('oldest retained entry should be p3')
+const prompts = lines.filter(l => /^info host_prompt active=1 kind=code-prompt /.test(l))
+const recalls = prompts.filter(l => /event=history$/.test(l))
+if (recalls.length !== 32)
+  fail('expected 32 history prompt logs got ' + recalls.length)
+if (!/text="p34" event=history$/.test(recalls[0]))
+  fail('newest recall should be p34: ' + recalls[0])
+if (!/text="p3" event=history$/.test(recalls[31]))
+  fail('oldest recall should be p3: ' + recalls[31])
+console.log('  prompt history 32-entry bound assertions PASS')
+NODE
+
+# ---- 7. Service-error submit keeps history ------------------------------
+cat >"$CPH_DIR/readonly.txt" <<'EOF'
+focus ses_main
+key C-x p
+text denied prompt
+key Enter
+key C-x p
+key Up
+key Escape
+EOF
+run_cph_host readonly read-only "$CPH_DIR/readonly.txt" --width 800 --height 300
+node - "$CPH_DIR/readonly.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = blank()
+function blank() {
+  return { prompts: [], histories: [], results: [], responses: [], reqs: [] }
+}
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_prompt_history ')) pending.histories.push(line)
+  else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
+  else if (line.startsWith('info service_response ')) pending.responses.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = blank()
+    }
+  }
+}
+function fail(msg) { console.error('test: 111 readonly ' + msg); process.exit(1) }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
+}
+one(steps[4].results, /^info host_prompt_result kind=code-prompt action=submit session=ses_main ok=1 response_ok=0 code=capability_denied$/, 'denied submit result')
+one(steps[4].responses, /^info service_response .*ok=0 .*code=capability_denied/, 'denied service response')
+one(steps[4].histories, /action=add session=ses_main index=0 count=1$/, 'denied submit recorded')
+one(steps[6].prompts, /kind=code-prompt .*text="denied prompt" event=history$/, 'history survives service error')
+one(steps[6].histories, /action=prev session=ses_main index=0 count=1$/, 'history recall after error')
+console.log('  prompt history service-error retention assertions PASS')
+NODE
+
+# ---- 8. Shell/compile histories stay separate and unchanged -------------
+cat >"$CPH_DIR/shellcompile.txt" <<'EOF'
+focus ses_main
+key C-x p
+text code-only
+key Enter
+command run shell command in buffer
+text true
+key Enter
+shell-wait 3000
+focus ses_main
+command run shell command in buffer
+key Up
+key Up
+key Down
+key Escape
+command run compile
+text true
+key Enter
+shell-wait 3000
+focus ses_main
+command run compile
+key Up
+key Up
+key Down
+key Escape
+EOF
+run_cph_host shellcompile edit "$CPH_DIR/shellcompile.txt" --width 800 --height 300
+node - "$CPH_DIR/shellcompile.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: 111 shellcompile ' + msg); process.exit(1) }
+const shellPrompts = lines.filter(l => l.startsWith('info host_prompt ') && /kind=shell /.test(l))
+const compilePrompts = lines.filter(l => l.startsWith('info host_prompt ') && /kind=compile /.test(l))
+if (!shellPrompts.some(l => /text="true" event=history$/.test(l)))
+  fail('shell history Up did not recall true')
+if (!shellPrompts.some(l => /text="" event=history$/.test(l)))
+  fail('shell history Down did not restore draft')
+if (shellPrompts.some(l => /text="code-only"/.test(l)))
+  fail('shell history merged Code history')
+if (!compilePrompts.some(l => /text="true" event=history$/.test(l)))
+  fail('compile history Up did not recall true')
+if (!compilePrompts.some(l => /text="" event=history$/.test(l)))
+  fail('compile history Down did not restore draft')
+if (compilePrompts.some(l => /text="code-only"/.test(l)))
+  fail('compile history merged Code history')
+if (lines.some(l => /^info host_prompt_history kind=(shell|compile) /.test(l)))
+  fail('shell/compile history unexpectedly used Code history metadata')
+if (!lines.some(l => /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/.test(l)))
+  fail('Code history add missing before shell/compile checks')
+console.log('  shell/compile history isolation assertions PASS')
+NODE
+
+# ---- Global checks: workspace, token, no secret in paste/clipboard -------
+( cd "$CPH_WORK" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+  sha256sum "$f"
+done ) >"$CPH_DIR/workspace.after"
+cmp -s "$CPH_DIR/workspace.before" "$CPH_DIR/workspace.after" || {
+  echo "test: 111 workspace mutated" >&2
+  diff -u "$CPH_DIR/workspace.before" "$CPH_DIR/workspace.after" >&2 || true
+  exit 1
+}
+if grep -Fq "$CPH_TOKEN_VALUE" "$CPH_DIR"/*.out "$CPH_DIR"/*.err \
+    "$CPH_DIR"/svc.* 2>/dev/null; then
+  echo "test: 111 capability token leaked into logs" >&2
+  exit 1
+fi
+if grep -E '^info (host_prompt_paste|clipboard) ' "$CPH_DIR/paste-secret.out" |
+   grep -Fq 'PASTESECRET'; then
+  echo "test: 111 pasted secret leaked into paste/clipboard logs" >&2
+  exit 1
+fi
+
+cat >"$CPH_DIR/quit.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"quit"}}
+EOF
+node "$AGENT_CLI" --socket "$CPH_SOCK" --token-file "$CPH_TOKEN" --role command \
+  --session ses_cph_quit <"$CPH_DIR/quit.jsonl" \
+  >"$CPH_DIR/quit.out" 2>"$CPH_DIR/quit.err"
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || {
+  echo "test: 111 service quit exit want 0 got $rc" >&2
+  cat "$CPH_DIR/svc.err" >&2 || true
+  exit 1
+}
+[ ! -e "$CPH_SOCK" ] && [ ! -e "$CPH_TOKEN" ] || {
+  echo "test: 111 service cleanup incomplete" >&2
+  exit 1
+}
+echo "test: PASS Code prompt editing parity/history/paste under Weston"

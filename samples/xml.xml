@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Small XML sample for the bundled samples Dir -->
+<catalog xmlns:trich="https://example.invalid/trich" version="1">
+  <sample id="1" language="go">
+    <name>sample.go</name>
+    <lines>24</lines>
+    <tags>
+      <tag>code</tag>
+      <tag>go</tag>
+    </tags>
+  </sample>
+  <sample id="2" language="python">
+    <name>sample.py</name>
+    <lines>28</lines>
+    <tags>
+      <tag>code</tag>
+      <tag>python</tag>
+    </tags>
+  </sample>
+  <meta>
+    <![CDATA[Editable sample <not-a-tag> content &amp; more]]>
+    <owner>Trich</owner>
+    <empty/>
+  </meta>
+</catalog>
