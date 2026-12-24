@@ -429,13 +429,33 @@ for (const l of lines) {
   if (/n\/p hunk|Enter open|g refresh|q bury|Esc close|Esc\/C-g cancel/.test(l))
     fail('removed key hint/legend leaked in log: ' + l)
 }
-// Read-only VC log reads never mutate seq (no source open in this script).
-const steps = lines.filter(l => l.startsWith('info script_step '))
-if (!steps.length) fail('missing script steps')
-for (const l of steps) {
-  const m = l.match(/ seq=(\d+) /)
-  if (!m || Number(m[1]) !== 4)
-    fail('vc log read-only step mutated seq: ' + l.slice(0, 180))
+// Read-only VC log service requests never mutate seq; persistent builtin
+// open/close lifecycle may bump seq outside the vc request itself.
+{
+  let lastSeq = -1
+  const pending = new Map()
+  let vcCount = 0
+  for (const l of lines) {
+    const sr = l.match(/^info service_response id=([^ ]+) ok=\d+ seq=(\d+)/)
+    if (sr) {
+      if (pending.has(sr[1])) {
+        const want = pending.get(sr[1])
+        pending.delete(sr[1])
+        if (Number(sr[2]) !== want)
+          fail('vc log read-only request mutated seq: ' + sr[1] + ' ' + want + ' -> ' + sr[2])
+      }
+      lastSeq = Number(sr[2])
+      continue
+    }
+    const vcReq = l.match(/^info vc_request id=(v\d+) /)
+    if (vcReq) {
+      if (lastSeq < 0) fail('missing prior service seq before vc request')
+      pending.set(vcReq[1], lastSeq)
+      vcCount++
+    }
+  }
+  if (pending.size > 0) fail('unmatched vc request response')
+  if (vcCount === 0) fail('missing vc requests in main run')
 }
 // No commit subject/body/search term/remote/token in logs.
 for (const line of lines) {

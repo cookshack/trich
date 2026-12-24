@@ -257,19 +257,34 @@ has(/^info vc_result id=v\d+ ok=1 action=diff status=ok files=4 file_count=4 .* 
 has(/^info host_status text="VC: equal branch  4 files  hunk 1\/3 /, 'equal branch visible header')
 has(/^info vc_hunk action=select index=1 count=2 .*log_index=1 .*source=script$/, 'log hunk select commit row')
 has(/^info vc_commit action=open ok=1 index=1 count=2 source=key$/, 'log second commit pick')
-// Read-only VC reads never mutate seq until a source open.
-const steps = lines.filter(l => l.startsWith('info script_step '))
-const firstWait = steps.find(l => /command=vc wait <redacted>/.test(l))
-const seq0 = firstWait ? Number((firstWait.match(/ seq=(\d+)/) || [])[1]) : -1
-if (seq0 < 0) fail('missing initial vc wait seq')
-const beforeOpen = lines.slice(0, lines.findIndex(l => l.startsWith('info vc_open_source ')))
-const readSteps = beforeOpen.filter(l => l.startsWith('info script_step '))
-const openIdx = readSteps.findIndex(l => /command=open-file /.test(l))
-if (openIdx >= 0 && readSteps.slice(openIdx).some(l => {
-  const m = l.match(/ seq=(\d+) /)
-  return !m || Number(m[1]) !== seq0
-}))
-  fail('vc equal read operations mutated seq before open source')
+// Read-only VC service requests never mutate seq; persistent builtin open/close
+// lifecycle may bump seq outside the vc request itself.
+{
+  let lastSeq = -1
+  const pending = new Map()
+  let vcCount = 0
+  for (const l of lines) {
+    const sr = l.match(/^info service_response id=([^ ]+) ok=\d+ seq=(\d+)/)
+    if (sr) {
+      if (pending.has(sr[1])) {
+        const want = pending.get(sr[1])
+        pending.delete(sr[1])
+        if (Number(sr[2]) !== want)
+          fail('vc equal read-only request mutated seq: ' + sr[1] + ' ' + want + ' -> ' + sr[2])
+      }
+      lastSeq = Number(sr[2])
+      continue
+    }
+    const vcReq = l.match(/^info vc_request id=(v\d+) /)
+    if (vcReq) {
+      if (lastSeq < 0) fail('missing prior service seq before vc request')
+      pending.set(vcReq[1], lastSeq)
+      vcCount++
+    }
+  }
+  if (pending.size > 0) fail('unmatched vc request response')
+  if (vcCount === 0) fail('missing vc requests')
+}
 console.log('  vc equal assertions PASS')
 NODE
 
