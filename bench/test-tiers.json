@@ -117,7 +117,8 @@
       "156-code-enter-prompt.sh",
       "157-dir-header-absolute.sh",
       "158-top-followup.sh",
-      "159-tabless-live-startup.sh"
+      "159-tabless-live-startup.sh",
+      "160-display-buffer-keys.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -220,14 +221,15 @@
       "156-code-enter-prompt.sh",
       "157-dir-header-absolute.sh",
       "158-top-followup.sh",
-      "159-tabless-live-startup.sh"
+      "159-tabless-live-startup.sh",
+      "160-display-buffer-keys.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 97,
+      "feature": 98,
       "toplevel": 5,
-      "full": 102,
-      "fast": 94
+      "full": 103,
+      "fast": 95
     }
   },
   "logic_go": {

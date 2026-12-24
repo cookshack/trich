@@ -60,9 +60,9 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   check('committed manifest matches live runners',
     cov.ok == 1 && cov.errors.length == 0,
     cov.errors.join('; '))
-  check('coverage counts full=173 fast=125',
-    cov.counts.full_total == 173 && cov.counts.fast_total == 125 &&
-    cov.counts.host_full == 102 && cov.counts.host_fast == 94 &&
+  check('coverage counts full=174 fast=126',
+    cov.counts.full_total == 174 && cov.counts.fast_total == 126 &&
+    cov.counts.host_full == 103 && cov.counts.host_fast == 95 &&
     cov.counts.logic_full == 60 && cov.counts.logic_fast == 27 &&
     cov.counts.m5_full == 11 && cov.counts.m5_fast == 4,
     JSON.stringify(cov.counts))
@@ -128,14 +128,14 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   const data = JSON.parse(Fs.readFileSync(covJson, 'utf8'))
 
   check('test-coverage CLI passes and writes JSON',
-    r.status == 0 && /test-coverage: PASS full=173 fast=125/.test(r.stdout) &&
-    data.ok == 1 && data.counts.full_total == 173,
+    r.status == 0 && /test-coverage: PASS full=174 fast=126/.test(r.stdout) &&
+    data.ok == 1 && data.counts.full_total == 174,
     'status=' + r.status + ' out=' + r.stdout.slice(-200))
   const rm = run(coverageScript, [ '--matrix' ])
   check('test-coverage --matrix emits full matrix',
     rm.status == 0 && /# Test tier coverage matrix/.test(rm.stdout) &&
     /Coverage parity: PASS/.test(rm.stdout) &&
-    (rm.stdout.match(/\| feature \|/g) || []).length == 97 &&
+    (rm.stdout.match(/\| feature \|/g) || []).length == 98 &&
     (rm.stdout.match(/\| toplevel \|/g) || []).length == 5,
     'status=' + rm.status)
 }
@@ -155,7 +155,7 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   const rf = run(gateScript, [ '--fast', '--list' ])
   const jf = JSON.parse(rf.stdout)
   check('test-gate --fast --list plan',
-    rf.status == 0 && jf.mode == 'fast' && jf.selected['host-wayland'].length == 94 &&
+    rf.status == 0 && jf.mode == 'fast' && jf.selected['host-wayland'].length == 95 &&
     jf.selected['logic-go'].length == 27 && jf.selected.m5.length == 4 &&
     jf.skipped_details.length == 8 + 33 + 7,
     'status=' + rf.status + ' out=' + rf.stdout.slice(0, 200))
@@ -163,7 +163,7 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   const jfull = JSON.parse(rfull.stdout)
   check('test-gate --full --list plan (no silent skips)',
     rfull.status == 0 && jfull.mode == 'full' &&
-    jfull.selected['host-wayland'].length == 102 &&
+    jfull.selected['host-wayland'].length == 103 &&
     jfull.selected['logic-go'].length == 60 && jfull.selected.m5.length == 9 &&
     jfull.skipped['host-wayland'].length == 0 && jfull.skipped['logic-go'].length == 0 &&
     jfull.skipped.m5.length == 2 &&
