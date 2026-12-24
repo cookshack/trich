@@ -500,7 +500,7 @@ open-file $CT_WORK/parser.go 1 1
 SCRIPT
   cat >"$CT_DIR/scripts/dirpane.txt" <<SCRIPT
 open-dir $CT_WORK
-pane split vertical $CT_WORK/parser.go
+pane split vertical parser.go
 key A-x
 key Escape
 key C-x C-f
