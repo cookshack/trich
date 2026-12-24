@@ -705,19 +705,34 @@ func sanitizeProfileConfig(raw map[string]any, profile string) map[string]any {
 				clean["dynamic"] = true
 			}
 			if enum, ok := entry["enum"].([]any); ok {
-				if len(enum) > 16 {
-					enum = enum[:16]
+				if len(enum) > 32 {
+					enum = enum[:32]
 				}
 				clean["enum"] = enum
 			} else if enumS, ok := entry["enum"].([]string); ok {
 				conv := make([]any, 0, len(enumS))
 				for i, s := range enumS {
-					if i >= 16 {
+					if i >= 32 {
 						break
 					}
 					conv = append(conv, s)
 				}
 				clean["enum"] = conv
+			}
+			if itemsRaw, ok := entry["items"].([]any); ok {
+				if len(itemsRaw) > 32 {
+					itemsRaw = itemsRaw[:32]
+				}
+				clean["items"] = itemsRaw
+			} else if itemsS, ok := entry["items"].([]string); ok {
+				conv := make([]any, 0, len(itemsS))
+				for i, s := range itemsS {
+					if i >= 32 {
+						break
+					}
+					conv = append(conv, s)
+				}
+				clean["items"] = conv
 			}
 			if minV, ok := asFloat(entry["min"]); ok && !math.IsNaN(minV) && !math.IsInf(minV, 0) {
 				clean["min"] = entry["min"]
