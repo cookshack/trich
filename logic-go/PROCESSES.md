@@ -1096,25 +1096,21 @@ JSON key, which is always `"processes"`):
    command role alone denied; `--processes-access=off` denies all and never
    samples. Multi-client assertions prove per-connection redaction and no
    leaked rows in unauthorized subscriber events.
-4. **Host headless Weston scenario (Stage 2/060):**
-   New host feature script named `NNN-top-processes.sh` where `NNN` is the next
-   free number **strictly above 125** at implementation time, verified against
-   `tests/run.sh --list` and active host worktrees before choosing it (do not
-   hard-code a number from this contract; at this contract's writing 126-128
-   are occupied by todo 054's shell runner wrappers, so the next free number is
-   129, e.g. `129-top-processes.sh`). Place it under
-   `host-wayland/tests/` and ensure it is registered in the host
-   feature runner: `tests/run.sh` auto-discovers `tests/[0-9][0-9][0-9]-*.sh`,
-   so `tests/run.sh --list` must list it and `./test-headless.sh`/`make -C
-   host-wayland check` must run it. Using headless Weston, a fixture
-   `--proc-root`, `--proc-manual-tick`/fixture service, `--script` and
-   `--ppm-step-dir`, assert `A-x top`/command palette/script `top` opens the
-   table in a normal profile, summary header and columns render, `top-sort`/
-   `top-filter`/cursor/scroll/row click update frames, windowed
-   `processes-update` updates render, no edit/mutation keys modify state,
-   `read_only_view` behavior, `top open_in:"current"`/`"split"` placement
-   including repeated split creating another pane occurrence, and no secret
-   sentinels in frames/logs/PPM metadata.
+4. **Host headless Weston scenario (Stage 2/060; expanded todo 120):**
+   Existing `tests/131-top-processes.sh` and `tests/132-top-attribution.sh`
+   cover A-x/registry/script open, summary/table render, sort/filter/cursor/
+   scroll/click, chords, attribution, windowed updates, denial/redaction,
+   error/off/restore, and PPM/log non-leak (updated for multi-line header-row
+   geometry and trailing attribution columns). Todo 120 adds focused
+   `tests/145-top-layout-cmdline.sh` covering the procps multi-line summary
+   blocks (`top - ...`, `Tasks:`, `%CpuN`, `MiB Mem`, `MiB Swap`, status/trich
+   line) and header-aware click/scroll geometry, default full-command display
+   and redacted/truncated cmdlines, `c`/rawkey/command/script/A-x/describe-key
+   `top toggle command` binding (processes-scoped only), per-view state
+   preservation across sort/filter/cursor/tick/refresh/scroll, selection
+   highlight/PPM frame changes, and no sentinel/token leaks in logs/PPMs.
+   `tests/run.sh` auto-discovers `tests/[0-9][0-9][0-9]-*.sh`;
+   `./test-headless.sh`/`make -C host-wayland check` run all of them.
 5. **Restart-other-trich durability scenario (Stage 3/061):**
    `bin/trich-processes-durability-check.sh` (wired into 061 and the
    full gate) starts a monitor context A with `top` open (fixture procfs),
