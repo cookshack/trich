@@ -420,20 +420,8 @@ const expect = [
 for (const mode of [ 'legacy', 'windowed' ]) {
   const out = fs.readFileSync(path.join(dir, 'follow-' + mode + '.out'), 'utf8')
   const lines = out.split('\n')
-  const scrollReqs = lines.filter(l => l.startsWith('info window_request ') &&
-    /op=view-scroll/.test(l))
-  if (mode === 'legacy' && scrollReqs.length)
-    fail(mode + ' sent redundant host view-scroll request: ' + JSON.stringify(scrollReqs))
-  if (mode === 'windowed') {
-    // The per-pane modeline consumes one content row: when service follow
-    // lands the selected row on the 18th pane row, the host scrolls y by one
-    // so it remains visible in the 17-row modeline-aware content viewport.
-    if (scrollReqs.length !== 2 ||
-        !scrollReqs.some(l => /op=view-scroll .*"y":24$/.test(l)) ||
-        !scrollReqs.some(l => /op=view-scroll .*"y":94$/.test(l)))
-      fail(mode + ' modeline-aware host view-scroll requests mismatch: ' +
-        JSON.stringify(scrollReqs))
-  }
+  if (lines.some(l => l.startsWith('info window_request ') && /op=view-scroll/.test(l)))
+    fail(mode + ' sent redundant host view-scroll request')
   const steps = []
   let pending = { panes: [], listings: [] }
   for (const l of lines) {

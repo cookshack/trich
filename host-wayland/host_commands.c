@@ -3494,14 +3494,8 @@ int host_service_parent_action(Host *h) {
              e->listing_path && e->listing_path[0] ? e->listing_path : ".");
     if (listing[0] == '/') {
       if (host_parent_norm_rel(listing, norm, sizeof(norm))) {
-        if (h->host_file_root[0] && strcmp(norm, h->host_file_root) == 0) {
-          snprintf(dir, sizeof(dir), ".");
-          reveal[0] = '\0';
-        }
-        else {
-          host_parent_dirname(norm, dir, sizeof(dir));
-          snprintf(reveal, sizeof(reveal), "%s", norm);
-        }
+        host_parent_dirname(norm, dir, sizeof(dir));
+        snprintf(reveal, sizeof(reveal), "%s", norm);
       }
     }
     else if (host_parent_norm_rel(listing, norm, sizeof(norm))) {

@@ -332,15 +332,13 @@ function checkEnd(n, eventRe, desc) {
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
   const total = Number(sf.match(/ line_count=(\d+) /)[1])
-  // Per-pane modeline consumes one of the pane rows for host content; the
-  // host requests that modeline-aware max, while service first_line clamps to
-  // its pane-row max.
-  const hostMaxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
-  const serviceMaxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
-  if (!(hostMaxScroll > 0)) fail(desc + ' expected positive max scroll')
-  if (first !== serviceMaxScroll)
-    fail(desc + ' first_line ' + first + ' != service max ' + serviceMaxScroll)
-  any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + hostMaxScroll + '$'), desc + ' view-scroll')
+  // Per-pane modeline consumes one pane row: both host target and service
+  // first_line clamp use the modeline-aware content max.
+  const maxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
+  if (!(maxScroll > 0)) fail(desc + ' expected positive max scroll')
+  if (first !== maxScroll)
+    fail(desc + ' first_line ' + first + ' != max ' + maxScroll)
+  any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + maxScroll + '$'), desc + ' view-scroll')
   none(s.reqs, /"dy":/, desc + ' local dy')
 }
 function checkStart(n, eventRe, desc) {
@@ -445,17 +443,11 @@ function checkEdge(n, end, desc) {
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  const serviceMax = Math.max(0, total - (rows > 1 ? rows : 1))
-  const hostMax = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
-  if (end) {
-    // Windowed Dir follow accounts for the per-pane modeline row: host asks
-    // for one modeline-aware step while service first_line clamps at its pane max.
-    any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + hostMax + '$'), desc + ' host reveal scroll')
-  } else {
-    none(s.reqs, /op=view-scroll/, desc + ' start local scroll request')
-  }
-  if (first !== (end ? serviceMax : 0))
-    fail(desc + ' first_line ' + first + ' != ' + (end ? serviceMax : 0))
+  // Dir pane table rows = raw rows - modeline - pinned path header.
+  const maxScroll = Math.max(0, total - (rows > 2 ? rows - 2 : 1))
+  none(s.reqs, /op=view-scroll/, desc + ' local scroll request')
+  if (first !== (end ? maxScroll : 0))
+    fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
 }
 checkEdge(1, true, 'key A->')
 checkEdge(2, false, 'key A-<')
@@ -530,7 +522,7 @@ function checkEdge(n, end, desc) {
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  const maxScroll = Math.max(0, 120 - (rows > 1 ? rows : 1))
+  const maxScroll = Math.max(0, 120 - (rows > 2 ? rows - 2 : 1))
   if (first !== (end ? maxScroll : 0))
     fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
 }
@@ -653,7 +645,7 @@ function checkEdge(n, end, desc) {
   none(s.reqs, /"dy":/, desc + ' relative scroll')
   none(s.reqs, /op=code-row/, desc + ' code-row change')
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) /, desc + ' pane')
-  const wantFirst = end ? serviceMaxScroll : 0
+  const wantFirst = y
   if (Number(pane.match(/ first_line=(\d+) /)[1]) !== wantFirst)
     fail(desc + ' first_line != ' + wantFirst + ': ' + pane)
   const row = last(s.rows, / selection_row=(\d+) /, desc + ' row cursor')
@@ -737,7 +729,7 @@ function checkEdge(n, end, desc) {
   const y = end ? hostMaxScroll : 0
   any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + y + '$'), desc + ' view-scroll y=' + y)
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) /, desc + ' pane')
-  const wantFirst = end ? serviceMaxScroll : 0
+  const wantFirst = y
   if (Number(pane.match(/ first_line=(\d+) /)[1]) !== wantFirst)
     fail(desc + ' first_line != ' + wantFirst + ': ' + pane)
   const row = last(s.rows, / selection_row=(\d+) /, desc + ' row cursor')

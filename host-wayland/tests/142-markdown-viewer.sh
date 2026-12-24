@@ -197,7 +197,7 @@ run_m_host() {
 start_m_service
 
 # ---------- A. samples Dir Enter -> rendered markdown -> e edit/save ----------
-cat >"$M_TOP/script-samples.txt" <<'SCRIPT'
+cat >"$M_TOP/script-samples.txt" <<SCRIPT
 open-file docs/plain.txt 1 1
 samples open
 samples status
@@ -303,8 +303,8 @@ check_ppm_ink "$M_TOP/samples.ppm" 800 400 120
 
 # ---------- B. docs links/anchors/external/relative + read-only no-op + light/scale ----------
 rm -f "$M_XDG_LOG"
-cat >"$M_TOP/script-links.txt" <<'SCRIPT'
-open-markdown docs/links.md
+cat >"$M_TOP/script-links.txt" <<SCRIPT
+open-markdown $M_WORK/docs/links.md
 markdown status
 key x
 text Y
@@ -323,8 +323,8 @@ command run history back
 cmd markdown status
 SCRIPT
 # 'call'/'cmd' are not script verbs; replace with real markdown-link/command lines.
-cat >"$M_TOP/script-links.txt" <<'SCRIPT'
-open-markdown docs/links.md
+cat >"$M_TOP/script-links.txt" <<SCRIPT
+open-markdown $M_WORK/docs/links.md
 markdown status
 key x
 text Y
@@ -361,7 +361,7 @@ if (!Fs.existsSync(xdgFile) || Fs.readFileSync(xdgFile, 'utf8') !== 'https://exa
   fail('xdg-open did not receive exact argv URL')
 one(/^info host_markdown_link action=open index=2 count=6 kind=file .* ok=1 response_ok=1 /, 'relative markdown link open')
 one(/^info script_step .* command=markdown-link 2 .* active_kind=markdown active_title="Rich: other\.md" /, 'relative markdown rendered')
-one(/^info script_step .* command=markdown-link 3 .* active_kind=editable active_title="docs\/plain\.txt" /, 'editable file link open')
+one(/^info script_step .* command=markdown-link 3 .* active_kind=editable active_title="[^"]*docs\/plain\.txt" /, 'editable file link open')
 if (!lines.some(l => l.includes('active_kind=markdown active_title="Rich: links.md"') && l.includes('command=command run history back')))
   fail('history back did not return to links markdown')
 if (count(/^info script_step .* active_kind=markdown active_title="Rich: links\.md"/) < 3)
@@ -374,18 +374,18 @@ console.log('  markdown links/anchors/external/read-only PPM light+scale asserti
 NODE
 
 # ---------- C. multi-view split/tab/close, fallbacks, wide overflow, dark PPM ----------
-cat >"$M_TOP/script-multi.txt" <<'SCRIPT'
-open-markdown docs/sample.md
-open-markdown docs/other.md split horizontal
+cat >"$M_TOP/script-multi.txt" <<SCRIPT
+open-markdown $M_WORK/docs/sample.md
+open-markdown $M_WORK/docs/other.md split horizontal
 markdown status
 command run pane next
-open-markdown docs/bad.md
+open-markdown $M_WORK/docs/bad.md
 markdown status
-open-markdown docs/binary.md
+open-markdown $M_WORK/docs/binary.md
 markdown status
-open-markdown docs/large.md
+open-markdown $M_WORK/docs/large.md
 markdown status
-open-markdown docs/wide.md
+open-markdown $M_WORK/docs/wide.md
 markdown status
 key C-x >
 markdown status
@@ -407,12 +407,12 @@ const text = Fs.readFileSync(outFile, 'utf8')
 const lines = text.split('\n')
 function fail(m) { console.error('test: markdown multi ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
-one(/^info script_step .* command=open-markdown docs\/other\.md split horizontal .* panes=2 .* active_kind=markdown active_title="Rich: other\.md" /, 'split markdown view')
+one(/^info script_step .* command=open-markdown \S*docs\/other\.md split horizontal .* panes=2 .* active_kind=markdown active_title="Rich: other\.md" /, 'split markdown view')
 one(/^info script_step .* command=command run pane next .* panes=2 .* active_kind=markdown /, 'pane next markdown')
 one(/^info host_markdown_status active=1 view=view-\d+ status=ok .* links=.* anchors=/, 'bad/unclosed markdown renders')
-one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=binary_file .* path="docs\/binary\.md"/, 'binary fallback')
-one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=too_large .*truncated=1 .*path="docs\/large\.md"/, 'oversized fallback')
-one(/^info script_step .* command=open-markdown docs\/wide\.md .* active_kind=markdown active_title="Rich: wide\.md"/, 'wide table rendered')
+one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=binary_file .* path="[^"]*docs\/binary\.md"/, 'binary fallback')
+one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=too_large .*truncated=1 .*path="[^"]*docs\/large\.md"/, 'oversized fallback')
+one(/^info script_step .* command=open-markdown \S*docs\/wide\.md .* active_kind=markdown active_title="Rich: wide\.md"/, 'wide table rendered')
 one(/^info script_step .* command=key C-x > .* active_kind=markdown .* scroll_x=[1-9]/, 'wide markdown horizontal scroll')
 one(/^info script_step .* command=command run add tab .* active_kind=markdown /, 'add tab markdown')
 one(/^info script_step .* command=command run close tab .* active_kind=markdown /, 'close tab preserves markdown')
@@ -423,8 +423,8 @@ console.log('  markdown multi/fallback/wide assertions PASS')
 NODE
 
 # ---------- D. error links: escape/missing/broken/malformed safe no-op ----------
-cat >"$M_TOP/script-errors.txt" <<'SCRIPT'
-open-markdown docs/links.md
+cat >"$M_TOP/script-errors.txt" <<SCRIPT
+open-markdown $M_WORK/docs/links.md
 markdown-link 4
 markdown-link 5
 markdown-link 99
@@ -449,7 +449,7 @@ console.log('  markdown link error safety assertions PASS')
 NODE
 
 # ---------- D1b. Dir e opens editable source, Dir Enter renders markdown ----------
-cat >"$M_TOP/script-dire.txt" <<'SCRIPT'
+cat >"$M_TOP/script-dire.txt" <<SCRIPT
 open-dir .
 dir sort name-asc
 dir select 7
@@ -467,10 +467,10 @@ const Fs = require('fs')
 const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: markdown dir-e ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
-one(/^info script_step .* command=key e .* active_kind=editable active_title="docs\/sample\.md"/, 'Dir e editable')
-one(/^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir docs"/, 'parent Dir from editable markdown')
+one(/^info script_step .* command=key e .* active_kind=editable active_title="[^"]*docs\/sample\.md"/, 'Dir e editable')
+one(/^info script_step .* command=key C-x C-j .* active_kind=listing active_title="Dir [^"]*docs"/, 'parent Dir from editable markdown')
 one(/^info script_step .* command=key Enter .* active_kind=markdown active_title="Rich: sample\.md"/, 'Dir Enter rendered markdown')
-one(/^info host_markdown_status active=1 view=view-\d+ status=ok .* path="docs\/sample\.md"/, 'Dir Enter markdown status')
+one(/^info host_markdown_status active=1 view=view-\d+ status=ok .* path="[^"]*docs\/sample\.md"/, 'Dir Enter markdown status')
 console.log('  markdown Dir e/Enter assertions PASS')
 NODE
 
@@ -479,9 +479,9 @@ cat >"$M_TOP/profile.json" <<'JSON'
 {"schema":"trich-init/v1","profile":"MarkdownProfile","options":{},"commands":[],"bindings":[{"key":"C-c m","command":"rich"}],"places":[],"roots":[],"warnings":[]}
 JSON
 chmod 600 "$M_TOP/profile.json"
-cat >"$M_TOP/script-commands.txt" <<'SCRIPT'
+cat >"$M_TOP/script-commands.txt" <<SCRIPT
 command list
-open-markdown docs/sample.md
+open-markdown $M_WORK/docs/sample.md
 describe-key open
 describe-key key e
 describe-key open
@@ -525,12 +525,12 @@ if (!lines.some(l => l.includes('command=key e') && l.includes('active_kind=edit
 console.log('  markdown commands/A-x/profile/describe-key assertions PASS')
 NODE
 
-cat >"$M_TOP/probe.txt" <<'SCRIPT'
-open-markdown docs/click.md
+cat >"$M_TOP/probe.txt" <<SCRIPT
+open-markdown $M_WORK/docs/click.md
 markdown status
 SCRIPT
 run_m_host probe "$M_TOP/probe.txt" 0 --theme dark
-node - "$M_TOP/probe.out" "$M_TOP/script-click.txt" <<'NODE'
+M_WORK="$M_WORK" node - "$M_TOP/probe.out" "$M_TOP/script-click.txt" <<'NODE'
 const Fs = require('fs')
 const [ probeFile, scriptFile ] = process.argv.slice(2)
 const text = Fs.readFileSync(probeFile, 'utf8')
@@ -557,7 +557,7 @@ const xNoop = (textX0 + (noopCol + 0.5) * cell) / scale
 const y = (contentY0 + (line + 0.5) * lineH) / scale
 const f = n => n.toFixed(3)
 Fs.writeFileSync(scriptFile, [
-  'open-markdown docs/click.md',
+  'open-markdown ' + process.env.M_WORK + '/docs/click.md',
   'click-at ' + f(xNoop) + ' ' + f(y),
   'markdown status',
   'click-at ' + f(xLink) + ' ' + f(y),
@@ -599,8 +599,8 @@ while [ ! -S "$RUNTIME/wayland-test-s2" ] && [ "$i" -lt 250 ]; do
   i=$((i + 1))
 done
 [ -S "$RUNTIME/wayland-test-s2" ] || { cat "$M_TOP/weston-s2.log" >&2; exit 1; }
-cat >"$M_TOP/script-scale.txt" <<'SCRIPT'
-open-markdown docs/sample.md
+cat >"$M_TOP/script-scale.txt" <<SCRIPT
+open-markdown $M_WORK/docs/sample.md
 markdown status
 SCRIPT
 M_WAYLAND_DISPLAY=wayland-test-s2 run_m_host scale "$M_TOP/script-scale.txt" 0 --theme dark
@@ -642,9 +642,9 @@ cat >"$M_WORK/docs/other.md" <<'EOF'
 
 ORIGINAL_OTHER_BODY
 EOF
-cat >"$M_TOP/restore-mode.sh" <<'SCRIPT'
-open-markdown docs/sample.md
-open-markdown docs/other.md split vertical
+cat >"$M_TOP/restore-mode.sh" <<SCRIPT
+open-markdown $M_WORK/docs/sample.md
+open-markdown $M_WORK/docs/other.md split vertical
 command run restore-save
 SCRIPT
 # restart service with restore file enabled (same context id as first service)
@@ -705,7 +705,7 @@ while [ ! -S "$M_SOCK" ] && [ "$i" -lt 400 ]; do
   sleep 0.02
   i=$((i + 1))
 done
-cat >"$M_TOP/script-restore.txt" <<'SCRIPT'
+cat >"$M_TOP/script-restore.txt" <<SCRIPT
 markdown status
 key r
 markdown status
@@ -724,8 +724,8 @@ const lines = Fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: markdown restore ' + m); process.exit(1) }
 function one(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re) }
 one(/^info script_step .* command=markdown status .* active_kind=markdown active_title="Rich: other\.md"/, 'restored active markdown')
-one(/^info host_markdown_status active=1 .* status=ok .* path="docs\/other\.md"/, 'restored markdown status')
-one(/^info script_step .* command=key e .* active_kind=editable active_title="docs\/other\.md"/, 'restored markdown e edit')
+one(/^info host_markdown_status active=1 .* status=ok .* path="[^"]*docs\/other\.md"/, 'restored markdown status')
+one(/^info script_step .* command=key e .* active_kind=editable active_title="[^"]*docs\/other\.md"/, 'restored markdown e edit')
 one(/^info script_step .* command=rich .* active_kind=markdown active_title="Rich: other\.md"/, 'restored markdown rich')
 if (!Fs.readFileSync(otherFile, 'utf8').includes('RESTORED_'))
   fail('restored markdown edit/save did not update source')
