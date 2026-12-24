@@ -485,10 +485,10 @@ func vcTargetFromPath(workRoot, raw string, given bool) (targetAbs, dir string, 
 	return targetAbs, dir, false
 }
 
-func vcDiscover(rootDir string, d *vcDeadline) (root string, outcome vcOutcome, failed bool) {
+func vcDiscover(rootDir string, d *vcDeadline, action string, timeoutMs int) (root string, outcome vcOutcome, failed bool) {
 	rr := d.git(rootDir, "rev-parse", "--show-toplevel")
 	if rr.status != vcStatusOK {
-		out := vcResultForGitStatus(vcResult{}, rr.status)
+		out := vcResultForGitStatus(vcResult{Action: action, TimeoutMs: timeoutMs}, rr.status)
 		if out.code != "" || out.stopped || out.result.Status != "" {
 			return "", out, true
 		}
@@ -892,7 +892,7 @@ func vcRunInfo(args struct {
 	res := vcResult{Action: "info", Status: vcStatusOK, TimeoutMs: args.timeoutMs}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	targetAbs, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
-	root, out, failed := vcDiscover(dir, d)
+	root, out, failed := vcDiscover(dir, d, res.Action, args.timeoutMs)
 	if failed {
 		return out
 	}
@@ -919,7 +919,7 @@ func vcRunStatusAction(args struct {
 		Files: []vcFile{}, Lines: []string{}, LineKinds: []string{}, Hunks: []vcHunk{}, Commits: []vcCommit{}}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	_, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
-	root, out, failed := vcDiscover(dir, d)
+	root, out, failed := vcDiscover(dir, d, res.Action, args.timeoutMs)
 	if failed {
 		return out
 	}
@@ -1081,7 +1081,7 @@ func vcRunLog(args struct {
 		Commits: []vcCommit{}}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	_, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
-	root, out, failed := vcDiscover(dir, d)
+	root, out, failed := vcDiscover(dir, d, res.Action, args.timeoutMs)
 	if failed {
 		return out
 	}
@@ -1278,7 +1278,7 @@ func vcRunDiff(args struct {
 		Hunks: []vcHunk{}, Files: []vcFile{}, Commits: []vcCommit{}}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	targetAbs, dir, targetIsDir := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
-	root, out, failed := vcDiscover(dir, d)
+	root, out, failed := vcDiscover(dir, d, res.Action, args.timeoutMs)
 	if failed {
 		return out
 	}
@@ -1929,7 +1929,7 @@ func vcRunShow(args struct {
 		Hunks: []vcHunk{}, Files: []vcFile{}, Commits: []vcCommit{}}
 	d := newVCDeadline(args.timeoutMs, cancel, stop)
 	_, dir, _ := vcTargetFromPath(args.workRoot, args.rawPath, args.pathGiven)
-	root, out, failed := vcDiscover(dir, d)
+	root, out, failed := vcDiscover(dir, d, res.Action, args.timeoutMs)
 	if failed {
 		return out
 	}
