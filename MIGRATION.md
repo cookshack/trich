@@ -38,11 +38,13 @@ checkout.
   baselines, not valid provenance for `trich`. Recapture them on clean
   reachable `trich` commits (see `bench/README.md` runbook) and update the
   provenance base/expected lists.
-- `bin/trich-dev-check.sh` hits pre-existing LEDGER/task-ID validation errors
-  in `trich-dev status --check`; `bin/trich-profile-e2e-check.sh` hits the
-  pre-existing agent-cli confinement expectation mismatch after owner
-  direction 075. Both reproduce on the pre-split tree and are unrelated to the
-  rename/move.
+- Resolved pre-existing check follow-ups (unrelated to the rename/move):
+  `trich-dev status --check` now validates the ledger's `M8-T9/service`-style
+  subtask IDs, `## M8` section milestone heading, and `todo 048` queue-reference
+  row against `todo/` cards without relaxing malformed-row/task-card checks;
+  `bin/trich-profile-e2e-check.sh` already matches owner direction 075
+  path-attempt/OS-semantics expectations (agent-cli exit 0, outside/`..`/symlink
+  attempts permitted) and passes on current main.
 - Owner cutover: create the VPS bare repo, add the origin, push from the
   owner's host, stop old services, migrate `~/.config/bred-native` to
   `~/.config/trich` (and stored paths), rebuild in the dev container, and run

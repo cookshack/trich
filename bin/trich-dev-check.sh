@@ -336,10 +336,10 @@ EOF
     || { cat "$TMP/check-bad-$label.txt" >&2; fail "bad ledger fixture ($label) missing: $want"; }
 }
 
-check_bad_ledger malformed-id 'M0-T9/bad id' done 'malformed task ID "M0-T9/bad id"'
-check_bad_ledger unknown-status 'M0-T3' mystery 'unknown status "mystery"'
-check_bad_ledger unknown-milestone 'M9-T1' done 'references unknown milestone M9'
-check_bad_ledger missing-todo 'todo 999' queued 'references no card under todo/999-*.md'
+check_bad_ledger malformed-id 'M0-T9/bad id' 'done' 'malformed task ID "M0-T9/bad id"'
+check_bad_ledger unknown-status 'M0-T3' 'mystery' 'unknown status "mystery"'
+check_bad_ledger unknown-milestone 'M9-T1' 'done' 'references unknown milestone M9'
+check_bad_ledger missing-todo 'todo 999' 'queued' 'references no card under todo/999-*.md'
 pass "ledger check still rejects malformed IDs, statuses, milestones, todo refs"
 
 node - <<'EOF'

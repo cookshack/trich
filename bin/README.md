@@ -958,7 +958,9 @@ bin/trich-dev status --root /path/to/trich
 
 - `LEDGER.md` exists and contains well-formed milestone and task tables (column
   count, required cells, known statuses, valid/unique IDs, known milestone
-  prefix).
+  prefix). Task IDs may carry a `/subtask` suffix; an `M<number>` task section
+  heading records that milestone when the Milestones table omits it; `todo NNN`
+  rows are queue references validated against exactly one `todo/NNN-*.md` card.
 - Every task card under `tasks/*.md` has a filename and `# M0-TX ...` heading
   that agree, references an existing ledger row, has a valid `Status:` and
   `Owner:`, and matches the ledger row's status/owner.
