@@ -2351,8 +2351,12 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 	}
 	findVP(layout.Root)
 	paneRows := 1
+	paneCols := 80
 	if vp != nil && vp.Rows > 0 {
 		paneRows = vp.Rows
+		if vp.Cols > 0 {
+			paneCols = vp.Cols
+		}
 	}
 	if rec := s.vm.byID[p.View]; rec != nil {
 		if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
@@ -2362,7 +2366,7 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 				y = builtinMaxScroll
 			}
 		} else {
-			lines := s.vm.viewLineCount(s.core, rec)
+			lines := s.vm.viewLineCountForCols(s.core, rec, paneCols)
 			tableRows := paneTableRowsFor(rec, paneRows)
 			maxScroll := lines - tableRows
 			if maxScroll < 0 {
