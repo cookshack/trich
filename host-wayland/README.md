@@ -4182,8 +4182,10 @@ trich-context v1`, `Adapters: Wayland (xdg-shell, wl_shm, xkbcommon),
 fontconfig/FreeType/HarfBuzz, slice core`, service connection state and
 negotiated view schema when connected, `Backend: context service` or `slice
 core`); `Locations` (`Profile`, `Profile Config`, `Init File` = the native
-profile config path or `(none)`, `Workspace Root`, `Working Dir`, `App Dir`
-resolved from the host executable like `A-g e`, `Options` pointer); and
+profile config path or `(none)`, `Global Init` = the global declarative init
+path `${XDG_CONFIG_HOME:-$HOME/.config}/trich/init.json`, `Workspace Root`,
+`Working Dir`, `App Dir` resolved from the host executable like `A-g e`,
+`Options` pointer); and
 `Licence` (CC0 1.0 Universal public domain dedication without warranty plus a
 `COPYING: <App Dir>/COPYING` path row). `Version` is compiled from the
 repository-root `package.json` through the Makefile-generated
@@ -4194,10 +4196,20 @@ suffix is invented. `Host PID` is `getpid()`; the protocol has no service PID
 field, so the view stays host-only instead of adding protocol/secrets. Electron
 fields intentionally omitted as not truthfully available natively or unsafe:
 Node/Electron/Chrome/V8/CodeMirror/SQLite versions, renderer PID, JS `init.mjs`
-path, Home/Config Dir/Secrets File/Profile Dir, and any secrets-file content,
-capability-token or environment value. Opening the profile config buffer still
+path, Home/Config Dir/Secrets File/Profile Dir (apart from the resolved Global
+Init path), and any secrets-file content, capability-token or environment value
+beyond that safe path. Opening the profile config buffer still
 redacts its contents from `service_text` diagnostics so `auth.secret` values do
 not leak into logs.
+
+`Global Init` resolves the same optional global declarative init file as the
+Go launcher/JS profile config without spawning Node/Go: use `XDG_CONFIG_HOME`
+when non-empty and a bounded absolute path (lexically normalized like
+`filepath.Join`/`Path.join`), otherwise `$HOME/.config`; relative, empty or
+control-bearing XDG values fall back to HOME, and invalid/unset HOME also shows
+`(unavailable)`. The resolved path is shown (and clickable) even when the file
+or its directory is absent, and only that safe path is rendered/logged, never
+other environment values.
 
 Path value segments (not their labels) are a real link model rendered in the
 palette `dir_link` violet color; hovering a path shows the pointer/hand cursor
@@ -4205,8 +4217,9 @@ and clicking runs the same scaled pane/core row-and-column hit-test as drawing,
 scroll and partial redraw (plain labels, non-link rows, out-of-range rows and
 stale/no-service clicks are safe consumed no-ops). Directory rows (`Workspace
 Root`, `Working Dir`, `App Dir`) click through `open-dir` with `replace:true`;
-file rows (`Profile Config`, `Init File`, `COPYING`) click through `open-file`
-with `line:1, col:1, replace:true`. Absolute, `..`, symlink and outside-`--work`
+file rows (`Profile Config`, `Init File`, `Global Init`, `COPYING`) click
+through `open-file` with `line:1, col:1, replace:true` (`about_link` target
+`global_init` for the global declarative init row). Absolute, `..`, symlink and outside-`--work`
 paths are attempted with normal 075 OS/service semantics rather than rejected
 by host confinement; denied/missing targets report the normal structured
 service error/yell and leave About usable. Each click logs bounded safe
@@ -4253,11 +4266,17 @@ logs: `describe_command_prompt`, `describe_command_open`,
 `describe_command_close`, and `execute_overlay ... kind=describe-command`.
 `tests/104-about-describe-command.sh` covers `C-h a`/`C-h C-a`/`C-h c` (script
 keys, live `rawkey` path, and core `--send-key`), About Version/PID/App Dir/
-COPYING fields, link-colored path PPM style, pointer cursor and path-value
-hit-testing (label no-op, dir/file click open requests, missing target
-structured denial), profile/workspace/licence, picker all-command
-filtering/selection, cancel/close/bury/reopen, Describe Cmd fields/scroll/PPM
-ink, service/Dir/Code/core contexts, redacted script arguments, and
+COPYING and Global Init fields, link-colored path PPM style, pointer cursor and
+path-value hit-testing (label no-op, dir/file click open requests, missing
+profile/global-init target structured denial), profile/workspace/licence,
+picker all-command filtering/selection, cancel/close/bury/reopen, Describe Cmd
+fields/scroll/PPM ink, service/Dir/Code/core contexts, redacted script
+arguments, and token/profile-secret non-leak.
+`tests/153-about-global-init.sh` focuses on `Global Init` launcher/JS
+config-home resolution (XDG set/trailing slash/lexical normalization, HOME
+fallback, relative/empty XDG fallback, unavailable when HOME/XDG are invalid),
+XDG click `open-file` request, missing-file safe error/yell with About still
+usable, hover/cursor, dark/light/scale=2 per-row violet PPM styling and
 token/profile-secret non-leak.
 
 ## Global key routing, pane next or split, A-g goto bindings and goto line
