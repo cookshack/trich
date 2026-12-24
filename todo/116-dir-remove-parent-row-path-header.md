@@ -1,9 +1,9 @@
 # 116 — Dir: remove `../` parent row and add Trich-style clickable path header
 
-Status: queued: ready follow-up — main `4b0c00a` already contains old WIP 116 (`ac0b777`..`a704f57`) removing `../` and adding a clickable Dir header, but owner feedback 2026-12-24 requires the header to show the absolute path and, like Trich/Bred, each path element to be clickable and navigate to that directory; current `dirListingHeaderForPath` uses workspace-relative `rel`/root `.` and alias labels, so follow-up fixes absolute display + per-prefix click targets. No active workers.
+Status: done 2026-12-24 — follow-up merged `0f18f2d` ("todo 116 follow-up: absolute canonical Dir header path segments + clickable navigation"; host_commands/input/internal/render/README, tests/150 + new tests/157, host unit, PROTOCOL/logic README + dir.go/header tests/latency/responsive/restore/samples/views).
 Priority: p1
 Area: Dir service listing rows / host Dir header path links / pointer targeting
-Verified against: main `4b0c00a` (2026-12-24; old WIP 116 merged: `logic-go/dir.go` `dirListingHeaderForPath(rel)` builds workspace-relative segments with `/` target `.` for workspace paths and alias labels; host `host_draw_dir_header`/`host_dir_header_click_request` render/click these metadata segments; main also has 106 cwd baseline)
+Verified against: main `0f18f2d` (2026-12-24; 116 follow-up merged; 126 merged `6628ebb`; 106 fixture work through `386633a`; 112 WIP `54cb149` and 120/121 branches at base with no WIP commits yet)
 Touches: `logic-go/{dir.go,dir_*_test.go,listing.go if needed,
 PROTOCOL.md if listing metadata changes,test.sh,*check.mjs}`;
 `host-wayland/{host_render.c,host_commands.c,host_input.c,
