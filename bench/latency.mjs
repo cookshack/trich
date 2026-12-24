@@ -852,7 +852,7 @@ async function startWeston
 }
 
 async function startService
-(scenarioDir, serviceBin, fixture, scenario, mock) {
+(scenarioDir, serviceBin, fixture, scenario, mock, workRoot) {
   const runtime = Path.join(scenarioDir, 'runtime')
   const sock = Path.join(runtime, 'context.sock')
   const token = Path.join(runtime, 'token')
@@ -863,7 +863,7 @@ async function startService
   const args = [
     '--service', 'socket',
     '--runtime-dir', runtime,
-    '--work', fixture.root,
+    '--work', workRoot || fixture.root,
     '--context-id', 'latency-' + scenario.name,
     '--role', 'command',
     '--subscribe-queue', '8',
@@ -916,7 +916,14 @@ async function runOne
     waylandRuntime = weston.runtime
     waylandDisplay = 'wayland-test'
   }
-  const service = await startService(scenarioDir, opts.service, fixture, scenario, mock)
+  // Watcher-active scenarios use an isolated empty workspace root so the
+  // persistent startup Dir watcher cannot observe harness files or the large
+  // fixture tree during startup; the scenario opens dir-large by absolute path.
+  const watcherRoot = scenario.watcher ? Path.join(scenarioDir, 'watch-root') : null
+  if (watcherRoot)
+    Fs.mkdirSync(watcherRoot, { recursive: true })
+  const service = await startService(scenarioDir, opts.service, fixture, scenario, mock,
+    watcherRoot || fixture.root)
 
   if (mock) {
     const connected = await mock.waitForStream(5000)
@@ -938,7 +945,9 @@ async function runOne
   const hostErr = Path.join(scenarioDir, 'host.err')
 
   Fs.writeFileSync(benchPath, bench.text)
-  Fs.writeFileSync(scriptPath, scenario.setup.join('\n') + (scenario.setup.length ? '\n' : ''))
+  const setupLines = scenario.setup.map(line =>
+    scenario.watcher ? line.replace(/\bdir-large\b/g, fixture.largeDir) : line)
+  Fs.writeFileSync(scriptPath, setupLines.join('\n') + (setupLines.length ? '\n' : ''))
 
   const hostArgs = [
     '--socket', service.sock,
@@ -1687,7 +1696,10 @@ async function main
   selected.forEach((s, i) => {
                            s.dirName = 's' + i
                          })
-  const fixture = makeFixture(runTemp, opts)
+  // Keep scenario run/log output outside the service workspace root so the
+  // persistent startup Dir watcher cannot observe harness files as external
+  // changes during watcher-active scenarios.
+  const fixture = makeFixture(Path.join(runTemp, 'fixture'), opts)
   const started = performance.now()
   const results = []
 
