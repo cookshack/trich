@@ -10313,14 +10313,14 @@ static void draw_attention_overlay(Host *h, ShmBuffer *b) {
 
 static void draw_execute_overlay(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
-  const HostCommand *list[256];
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
   HostExecuteGeom g;
   int is_dcmd = h->host_prompt_active &&
                 strcmp(h->host_prompt_kind, "describe-command") == 0;
   int n = is_dcmd
               ? host_describe_command_filter(h, h->host_prompt_text, list,
-                                             256)
-              : host_command_filter(h, h->host_prompt_text, list, 256);
+                                             HOST_COMMAND_PICKER_MAX)
+              : host_command_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   int sel = host_execute_selection_clamp(h, n);
   int s = h->scale > 0 ? h->scale : 1;
   int x0;

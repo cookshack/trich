@@ -395,7 +395,7 @@ static int host_command_filter_impl(Host *h, const char *needle,
   }
   for (i = 0; i < n && i < max; i++)
     out[i] = all[idx[i]];
-  return n;
+  return n > max ? max : n;
 }
 
 
@@ -447,8 +447,8 @@ void host_execute_selection_reset(Host *h) {
 
 
 void host_execute_move(Host *h, int delta) {
-  const HostCommand *list[256];
-  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
+  int n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   int sel;
   int next;
 
@@ -563,7 +563,7 @@ int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g) {
 
 
 int host_execute_scroll_by(Host *h, int delta, const char *source) {
-  const HostCommand *list[256];
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
   int n;
   int before;
   int next;
@@ -571,7 +571,7 @@ int host_execute_scroll_by(Host *h, int delta, const char *source) {
   (void)source;
   if (!h || !host_prompt_is_execute_picker(h) || delta == 0)
     return 0;
-  n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   if (n <= 0)
     return 0;
   before = host_execute_selection_clamp(h, n);
@@ -595,7 +595,7 @@ int host_execute_scroll_by(Host *h, int delta, const char *source) {
 int host_execute_hit_at(Host *h, double lx, double ly,
                                int *out_index) {
   HostExecuteGeom g;
-  const HostCommand *list[256];
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
   int s;
   int bx;
   int by;
@@ -622,7 +622,7 @@ int host_execute_hit_at(Host *h, double lx, double ly,
   line = (by - g.y0) / row_h;
   if (line < 1)
     return 1;
-  n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   sel = host_execute_selection_clamp(h, n);
   max_rows = (g.y1 - g.y0) / row_h - 1;
   if (max_rows < 1)
@@ -9753,8 +9753,8 @@ const char *host_cmd_result_name(HostCmdResult r) {
 
 
 void host_execute_overlay_log(Host *h, const char *event) {
-  const HostCommand *list[256];
-  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
+  int n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   int sel = host_execute_selection_clamp(h, n);
   const char *pk = h && h->host_prompt_kind[0] ? h->host_prompt_kind : "execute";
   HostExecuteGeom g;
@@ -9919,8 +9919,8 @@ int host_execute_named(Host *h, const char *input, const char *source,
 
 static int host_execute_run_index(Host *h, int index, const char *source,
                                   const char *action) {
-  const HostCommand *list[256];
-  int n = host_picker_filter(h, h->host_prompt_text, list, 256);
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
+  int n = host_picker_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   int sel;
   char name[160];
   const char *ctx = h->svc ? "service" : "core";
@@ -9950,7 +9950,7 @@ int host_execute_prompt_submit(Host *h) {
 
 
 int host_describe_command_prompt_submit_index(Host *h, int index) {
-  const HostCommand *list[256];
+  const HostCommand *list[HOST_COMMAND_PICKER_MAX];
   int n;
   int sel;
   char name[256];
@@ -9961,7 +9961,7 @@ int host_describe_command_prompt_submit_index(Host *h, int index) {
   if (!h || !h->host_prompt_active ||
       strcmp(h->host_prompt_kind, "describe-command") != 0)
     return 0;
-  n = host_describe_command_filter(h, h->host_prompt_text, list, 256);
+  n = host_describe_command_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
   if (n <= 0) {
     host_prompt_error_log(h, "no_match");
     printf("info host_prompt_result kind=describe-command action=submit "

@@ -11942,7 +11942,7 @@ int host_describe_command_script(Host *h, char *rest) {
   }
   else if (strcmp(action, "select") == 0) {
     char *target = trim_script_rest(c);
-    const HostCommand *list[256];
+    const HostCommand *list[HOST_COMMAND_PICKER_MAX];
     int n;
     int sel = -1;
     int i;
@@ -11953,7 +11953,7 @@ int host_describe_command_script(Host *h, char *rest) {
         strcmp(h->host_prompt_kind, "describe-command") != 0 ||
         !target[0])
       return -1;
-    n = host_describe_command_filter(h, h->host_prompt_text, list, 256);
+    n = host_describe_command_filter(h, h->host_prompt_text, list, HOST_COMMAND_PICKER_MAX);
     if (n <= 0)
       return -1;
     for (i = 0; target[i]; i++)
