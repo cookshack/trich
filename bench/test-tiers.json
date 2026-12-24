@@ -102,7 +102,18 @@
       "140-assist-vc.sh",
       "141-symbol-ux.sh",
       "142-markdown-viewer.sh",
-      "143-process-detail-actions.sh"
+      "143-process-detail-actions.sh",
+      "144-vc-equal.sh",
+      "145-top-layout-cmdline.sh",
+      "146-vc-log.sh",
+      "147-middle-primary.sh",
+      "148-host-persistent-buffers.sh",
+      "149-tab-bar-zero.sh",
+      "150-dir-header.sh",
+      "151-touchpad-bounds.sh",
+      "152-tabbar-emph.sh",
+      "153-about-global-init.sh",
+      "155-color-themes.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -190,14 +201,25 @@
       "140-assist-vc.sh",
       "141-symbol-ux.sh",
       "142-markdown-viewer.sh",
-      "143-process-detail-actions.sh"
+      "143-process-detail-actions.sh",
+      "144-vc-equal.sh",
+      "145-top-layout-cmdline.sh",
+      "146-vc-log.sh",
+      "147-middle-primary.sh",
+      "148-host-persistent-buffers.sh",
+      "149-tab-bar-zero.sh",
+      "150-dir-header.sh",
+      "151-touchpad-bounds.sh",
+      "152-tabbar-emph.sh",
+      "153-about-global-init.sh",
+      "155-color-themes.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 82,
+      "feature": 93,
       "toplevel": 5,
-      "full": 87,
-      "fast": 79
+      "full": 98,
+      "fast": 90
     }
   },
   "logic_go": {
@@ -531,7 +553,7 @@
         "seq": 55,
         "id": "55/55",
         "tier": "full",
-        "name": "todo 059 processes surface, procfs sampler and top checks"
+        "name": "todo 059/120 processes surface, procfs sampler, procps layout/cmdline top checks"
       },
       {
         "seq": 56,
