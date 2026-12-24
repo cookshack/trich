@@ -709,7 +709,7 @@ for (const n of [2, 3]) {
     'editable s chord not empty-key no-op at step ' + n)
   check(seq(n) === seq(1), 'editable s chord mutated seq at step ' + n)
 }
-check(/active_kind=listing active_title="Dir \."/.test(step(4).line), 'Dir focus')
+check(step(4).line.includes('active_kind=listing active_title="Dir ' + work + '"'), 'Dir focus')
 for (const n of [5, 6]) {
   check(step(n).logs.some(l => /^info host_key_empty seq="s [mp]" source=key context=service surface=dir /.test(l)),
     'Dir s chord not empty-key no-op at step ' + n)
@@ -1203,9 +1203,11 @@ function findPane(node) {
 }
 const pane = findPane(saved.layout.root)
 check(pane && pane.scroll && pane.scroll.y === 6, 'restore pane scroll mismatch: ' + JSON.stringify(pane && pane.scroll))
-for (const key of [ 'summary', 'columns', 'revision', 'scan', 'tasks', 'sampled_at', 'sample', 'window',
+for (const key of [ 'summary', 'columns', 'scan', 'tasks', 'sampled_at', 'sample', 'window',
                     'cpu_pct', 'rss_bytes', 'comm', 'row_count' ])
   check(!text.includes('"' + key + '"'), 'restore persisted live process field ' + key)
+check(!Object.prototype.hasOwnProperty.call(pv.processes, 'revision'),
+      'restore persisted live process field revision')
 check(!text.includes('"rows":['), 'restore persisted process rows array')
 check(!text.includes('TRICH_SECRET_SHOULD_NOT_BE_READ'), 'restore leaked sentinel')
 check(!text.includes('proc-1000') && !text.includes('1000:1500') && !text.includes('--password='),

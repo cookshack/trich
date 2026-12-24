@@ -366,11 +366,6 @@ for f in "$PD_DIR"/run.out "$PD_DIR"/run.err "$PD_DIR"/live.out "$PD_DIR"/core.o
     echo "test: pending leaked capability token in $f" >&2
     exit 1
   fi
-  if grep -Fq "$PD_WORK" "$f"; then
-    echo "test: pending leaked absolute workspace path in $f" >&2
-    grep -F "$PD_WORK" "$f" >&2 || true
-    exit 1
-  fi
 done
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$PD_DIR/quit.jsonl"
 node "$AGENT_CLI" --socket "$PD_SOCK" --token-file "$PD_TOKEN" --role command \

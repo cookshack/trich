@@ -19,7 +19,7 @@ f_prepare_svc() {
   f_name=$1
   F_SVC_DIR="$F_DIR/$f_name"
   F_SVC_RUNTIME="$F_SVC_DIR/runtime"
-  F_SVC_WORK="$F_SVC_DIR/work"
+  F_SVC_WORK="$F_DIR/work"
   F_SVC_SOCK="$F_SVC_RUNTIME/context.sock"
   F_SVC_TOKEN="$F_SVC_RUNTIME/token"
   mkdir -p "$F_SVC_RUNTIME" "$F_SVC_WORK" "$F_SVC_DIR/home/.config"

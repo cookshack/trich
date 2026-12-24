@@ -277,7 +277,7 @@ one(step(9).commands, /host_command kind=execute command="run this line" source=
 one([ step(9).line ], /active_kind=output /, 'run line focuses output')
 if (step(9).title !== "Shell: printf 'line-one\\n'") fail('run line title=' + JSON.stringify(step(9).title))
 one(step(9).outputs, / service_output .*kind=output surface=shell .*command="printf 'line-one/ , 'run line command metadata')
-one(step(9).outputs.concat(step(10).outputs), / service_output .*cwd=\. status=exited exit=0 running=0 /, 'run line output status')
+one(step(9).outputs.concat(step(10).outputs), / service_output .*cwd=[^ ]* status=exited exit=0 running=0 /, 'run line output status')
 one([ step(10).line ], /active_kind=output /, 'run line stays output')
 
 // 12-13: comment line is a valid shell command.

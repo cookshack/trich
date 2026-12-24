@@ -118,12 +118,12 @@ const at = (r) => x.toFixed(3) + ' ' + rowY(r).toFixed(3)
 const script = [
   'open-file use.txt 1 1',
   'command run goto definition',
-  'open-file use.txt 2 1',
+  'open-file ../use.txt 2 1',
   'command run goto definition',
   'picker next',
   'picker select 2',
   'picker activate',
-  'open-file use.txt 2 1',
+  'open-file ../use.txt 2 1',
   'command run goto definition',
   'key Down',
   'key Escape',
@@ -131,7 +131,7 @@ const script = [
   'command run goto definition',
   'click-at ' + at(2),
   'click-at ' + at(2),
-  'open-file use.txt 2 1',
+  'open-file ../use.txt 2 1',
   'command run goto definition',
   'key C-g',
 ]

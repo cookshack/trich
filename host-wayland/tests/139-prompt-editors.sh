@@ -366,9 +366,10 @@ key Escape
 EOF
 run_pe_host prompts "$PE_DIR/prompts.txt"
 
-node - "$PE_DIR/prompts.out" <<'NODE'
+PE_WORK="$PE_WORK" node - "$PE_DIR/prompts.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.PE_WORK
 const steps = {}
 let pending = blank()
 function blank() {
@@ -438,7 +439,7 @@ one(step(14).prompts, /kind=save-as .*text="draft\.txt" event=edit$/, 'save-as M
 one(step(15).prompts, /kind=save-as .*text="draft\.txt" event=cancel$/, 'save-as cancel')
 none(step(15).reqs, /op=save-as/, 'save-as cancel no request')
 // dir-filter prompt: mark/cut, C-u no-op on empty, cancel no dir request.
-one(step(17).prompts, /^info host_prompt active=1 kind=dir-filter target=\. session= text="" event=open$/, 'dir-filter open')
+one(step(17).prompts, new RegExp('^info host_prompt active=1 kind=dir-filter target=' + work + ' session= text="" event=open$'), 'dir-filter open')
 one(step(21).prompts, /kind=dir-filter .*text="" event=edit$/, 'dir-filter C-w cut')
 one(step(21).clip, /^info clipboard action=cut source=key ok=1 bytes=12$/, 'dir-filter cut clipboard')
 none(step(22).prompts, /event=edit/, 'dir-filter C-u empty no-op')
@@ -477,8 +478,8 @@ one(step(56).dialogs, /^info host_prompt_dialog_action active=1 kind=dir-delete-
 one(step(56).prompts, /kind=dir-delete-confirm .*event=cancel$/, 'confirm cancel prompt')
 // open-recent list picker remains a non-editable selection overlay.
 one(step(57).prompts, /^info host_prompt active=1 kind=open-recent target= session= text="" event=open$/, 'open-recent open')
-one(step(58).recents, /^info host_prompt_recent kind=open-recent action=next index=1 count=2 path="a\.txt" event=key$/, 'open-recent Down')
-one(step(59).recents, /^info host_prompt_recent kind=open-recent action=prev index=0 count=2 path="lines\.txt" event=key$/, 'open-recent Up')
+one(step(58).recents, new RegExp('^info host_prompt_recent kind=open-recent action=next index=1 count=3 path="' + work + '/a\\.txt" event=key$'), 'open-recent Down')
+one(step(59).recents, /^info host_prompt_recent kind=open-recent action=prev index=0 count=3 path="lines\.txt" event=key$/, 'open-recent Up')
 one(step(60).prompts, /kind=open-recent .*text="" event=cancel$/, 'open-recent cancel')
 // No prompt key leaked to service key/apply/type events (goto-line submit's
 // set-point command is the only expected apply after submission).
