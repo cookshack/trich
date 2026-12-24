@@ -1,15 +1,9 @@
 # 116 — Dir: remove `../` parent row and add Trich-style clickable path header
 
-Status: queued: ready — owner feedback 2026-12-24: "remove ../ from Dir lists.
-Have a path link at the top of Dir bufs like trich does".
+Status: queued: ready follow-up — main `4b0c00a` already contains old WIP 116 (`ac0b777`..`a704f57`) removing `../` and adding a clickable Dir header, but owner feedback 2026-12-24 requires the header to show the absolute path and, like Trich/Bred, each path element to be clickable and navigate to that directory; current `dirListingHeaderForPath` uses workspace-relative `rel`/root `.` and alias labels, so follow-up fixes absolute display + per-prefix click targets. No active workers.
 Priority: p1
 Area: Dir service listing rows / host Dir header path links / pointer targeting
-Verified against: main `0633e2dc4` (2026-12-24; `logic-go/dir.go` synthesizes a
-`..  parent` row at index 0 via `dirParentRow`/`dirParentOffset`; host
-`host_draw_dir_row` draws `../` for `kind == "parent"`; `host_dir_click_target`
-handles `HOST_DIR_CLICK_UP`; Electron `js/dir.mjs` `divW`/`nav(path)` renders
-a header with the Dir icon and clickable path segments `/`, `dir-h-dir` with
-`data-path`, separated by `/`, in link color, plus a clear-marks button)
+Verified against: main `4b0c00a` (2026-12-24; old WIP 116 merged: `logic-go/dir.go` `dirListingHeaderForPath(rel)` builds workspace-relative segments with `/` target `.` for workspace paths and alias labels; host `host_draw_dir_header`/`host_dir_header_click_request` render/click these metadata segments; main also has 106 cwd baseline)
 Touches: `logic-go/{dir.go,dir_*_test.go,listing.go if needed,
 PROTOCOL.md if listing metadata changes,test.sh,*check.mjs}`;
 `host-wayland/{host_render.c,host_commands.c,host_input.c,
@@ -19,48 +13,28 @@ tests/096-samples-list-nav.sh,tests/072-m7-dir-keys.sh,
 tests/080-m8-feedback-close.sh,tests/142-markdown-viewer.sh,new focused
 test}`. No launcher/bench/Electron changes and no
 `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none with active **111**
-(logic-go restore/service/socket/PROTOCOL/test.sh vs 116 dir.go/listing row
-model; service.go additive listing fields split named handlers if needed; docs/
-test.sh/test numbering doc-only) or active **099/101** production where named
-splits are assigned: **099** owns top sort key/pending handling in
-`host_commands.c`/`host_input.c`/tests131-132; 116 owns Dir header click
-targets/parent-key behavior in `host_commands.c`/`host_input.c`/tests133/096/
-072/080/142 — split named sections (099 top keys; 116 Dir click/row/header) or
-serialize; **101** owns Man heading draw/palette in `host_render.c`/
-`host_internal.h`; 116 owns Dir row/header rendering in `host_render.c`/
-`host_internal.h` — named split or serialize. Queued **117** owns pane top-bar
-chrome in host_render/internal; split named host_render/internal hunks or
-serialize. Queued **118** host persistent built-ins touches host_render/
-commands/input; split if overlapping Dir/special routing; **114** shares
-`tests/096-samples-list-nav.sh` sample filename assertions vs 116 Dir parent/
-header assertions — split test096 hunks/coordinate or serialize. Queued
-**098/103/104/105/106/107/108/109/110/115/118/119** touch shared logic/host
-large files in different functions/sections; assign named splits or serialize
-(106 owns cwd/path resolution vs 116 Dir listing rows/header links; 098 owns
-persistent view/ring model vs 116 Dir row/header model; 119 owns touchpad
-scroll host_input/trich-host vs 116 Dir click host_input — split). **Doc-only
-coordination:** host/logic README, PROTOCOL/listing docs, test.sh/test
-numbering and shared test096/142 hunks; lead integrates docs. **Parallel-safe
-with:** active **111** (logic dir.go vs restore/service/socket; docs/test.sh
-only), queued **114** (samples content/tests142 disjoint production; tests096
-split/merge coordination only), and other cards whose host/logic production
-files avoid Dir listing/header/click sections after named splits. Preserve
-`@samples` alias read-only/security, HOME/workspace confinement, root `/`,
-profile roots, windowed Dir rows, marks/selection, sort/filter, and
-`C-x C-j`/`^`/`dir up` parent navigation. Do not edit `LEDGER.md`/`STATUS.md`/
-`DECISIONS.md`.
-
+Conflicts: **Hard deps:** none. **Hard file conflicts:** none isolated; **split required** named sections with live cards: **098** persistent view/ring model vs 116 Dir header metadata/row model (mostly production disjoint; PROTOCOL/test docs only); **106** cwd/path resolution in `dir.go` vs 116 Dir header absolute-path metadata; **121** last-tab/hidden-bar state vs 116 header render geometry only if host_render hunks overlap; **103/105** VC host commands/input; **104/107/108/109/110/117/118/119/120/122/124** shared host_render/commands/input/internal/service-client/README/tests sections; **125** display-buffer q/Space/Backspace standard — named function/hunk ownership or serialize. **Doc-only coordination:** README/PROTOCOL/test.sh/test numbering/tests096/142/150 hunks; lead integrates docs. **Parallel-safe with:** **098** (logic-only service production files; PROTOCOL/test docs only), **113** (runner files disjoint; 112 capture quiet/serialize). Preserve 075 path-attempt policy, canonical root/absolute Dir paths, bounded listing/window semantics, redaction, alias confinement, and existing marks/bulk/open behavior. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 ## Goal
 
 Remove the synthetic `../` parent row from every Dir listing and instead put a
 Trich-style clickable path header at the top of each Dir buffer so the user can
 see where they are and click any path segment (including `/` and parent
-segments) to navigate directly.
+segments) to navigate directly. Owner follow-ups 2026-12-24: "the header in Dir
+bufs must show the absolute path" and "the header in Dir must be like bred,
+where each path element is clickable and goes to that dir" — show the canonical
+absolute filesystem path and make every path element (root `/` and each prefix)
+navigate to its absolute directory.
 
-## Current state (verified on main `0633e2dc4`)
+## Current state (verified on main `4b0c00a`)
 
-- `logic-go/dir.go`: `dirParentRow` synthesizes a row with
+- Main `4b0c00a` already includes old WIP 116 (`ac0b777`..`a704f57`):
+  parent rows are removed and `logic-go/dir.go` `dirListingHeaderForPath(rel)`
+  builds clickable header metadata, but it emits workspace-relative `Path: rel`
+  segments (root `/` targets `"."` for workspace paths) and `@samples`/`@home`
+  alias labels instead of canonical absolute paths; owner follow-up requires
+  absolute path display and every path element clickable to its absolute target.
+- Historical pre-116 evidence (before old WIP landed): `logic-go/dir.go`:
+  `dirParentRow` synthesizes a row with
   `Kind: "parent"`, ID `dir:..`, cells `..`/`parent`, text `..  parent`,
   action `{op:"dir", action:"up"}`. Listings with a parent use
   `dirParentOffset(d)` (1) to shift all entry rows, and `dirRowCount` includes
@@ -100,19 +74,28 @@ segments) to navigate directly.
   target the parent directory) must still work for workspace/subdirs/profile
   roots/root `/` safe no-op; sample alias behavior stays read-only/confined
   (parent of `@samples` must not escape or become writable).
-- Add a Trich-style clickable path header at the top of every Dir buffer:
-  render the Dir mode icon/badge and a breadcrumb-style path made of `/` and
-  each path segment (e.g. `/`, `workspace`, `sub`; workspace-relative and
-  absolute/root paths, `@samples`/HOME aliases as appropriate), with segments
-  in link color (`pal->dir_link`/Trich `--clr-nb0` link styling) and separators/
-  states visible in dark and light themes. The header is chrome, not a
-  listing row: it must not be selectable/markable/windowed as an entry, and
-  the listing must still start at the first real entry below it. Keep it
-  visible at the top of Dir buffers (pinned above scrolling rows if feasible,
-  matching Trich's fixed header), handle narrow panes/truncation/scroll
-  without corrupting row rendering, and keep existing tab/status/focus chrome.
-- Clicking a path segment navigates that Dir buffer to exactly that bounded
-  path (sending the canonical Dir request minus `replace` or equivalent,
+- Add a Trich-style clickable path header at the top of every Dir buffer
+  (follow-up to old WIP 116): show the **canonical absolute filesystem path**
+  (owner: "the header in Dir bufs must show the absolute path"; e.g.
+  `/home/matt/src/trich/...` for workspace/subdir, canonical absolute path for
+  profile/outside-work/external/root `/`, resolve `@samples`/HOME aliases to
+  their canonical absolute target when exposed by the service, otherwise
+  document a virtual-path exception with lead). Render the Dir mode icon/badge
+  and a Bred-style breadcrumb made of `/` and every absolute path element;
+  **every element is clickable and navigates to that exact absolute prefix
+  directory** like `js/dir.mjs` `divW`/`nav` (`/`, `/home`, `/home/matt`, ...,
+  full current path), not only root/workspace segments. Target paths must stay
+  bounded/safe through normal Dir navigation (075 path attempts; alias
+  read-only/confined; clock/click logs redacted/bounded; long absolute paths
+  truncate/scroll with hit-testing still mapped to correct segments). Segment
+  styling uses `pal->dir_link`/Trich `--clr-nb0` link styling with separators/
+  states visible dark+light; header is chrome, not a listing row/selectable/
+  markable/windowed; listing starts at first real entry; keep header pinned/
+  visible above scrolling rows, narrow-pane safe, and preserve tab/status/focus.
+- Clicking any path element (including `/` and every absolute prefix, not
+  just workspace-relative segments) navigates that Dir buffer to exactly that
+  bounded absolute path (sending the canonical Dir request minus `replace` or
+  equivalent,
   updating title/listing/cursor/history as normal Dir navigation), with
   segment hit regions/logs that identify the target path and do not leak
   sensitive paths beyond existing redaction rules. The root `/` segment and a
@@ -137,10 +120,13 @@ segments) to navigate directly.
   `^`/`dir up`/`C-x C-j` still navigate parent and root stays a safe no-op;
   `@samples`/HOME/workspace confinement and read-only behavior are preserved.
 - Every Dir buffer shows a Trich-style top path header with Dir icon and
-  clickable link-colored path segments; pointer click on a segment navigates
-  to that directory, updates title/listing/cursor, and logs/diagnoses the
-  target; header is not a selectable listing row and row offsets/selection/
-  marks/windowing remain correct.
+  clickable link-colored path segments **showing the canonical absolute
+  filesystem path** (workspace root/subdirs, profile/outside-work/external,
+  root `/`; alias handling documented); **every path element** (root `/` and
+  each absolute prefix segment) navigates to that exact absolute directory,
+  updates title/listing/cursor, logs/diagnoses bounded target, and hit-tests
+  correctly under truncation/scroll; header is not a selectable listing row
+  and row offsets/selection/marks/windowing remain correct.
 - Affected logic-go Dir tests and focused host Dir/samples tests pass twice;
   full `make -C host-wayland check` and logic-go `test.sh` pass as
   appropriate. Report branch, commit, exact tests/log/PPM evidence, header

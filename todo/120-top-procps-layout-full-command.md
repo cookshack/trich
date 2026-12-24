@@ -1,23 +1,10 @@
 # 120 — `top`: procps-like multi-line summary/table layout + `c` full-command toggle (default full command)
 
-Status: queued: ready — owner feedback 2026-12-24: "i like this layout for top"
-(pasted procps top output with `top - HH:MM:SS up ..., load average`,
-`Tasks:`, per-CPU `%CpuN` lines, `MiB Mem`/`MiB Swap` lines, then
-`PID USER PR NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND`) and "i also like
-top's c key, which shows the full command (i always start it showing full
-command)".
+Status: queued: ready follow-up — main `4b0c00a` already contains old WIP 120 (`3b2d62d`..`7306dd7`: procps multi-line summary/table + `c` full-command toggle/default full command), but owner follow-up 2026-12-24 adds: `M`/`P` sort by memory/CPU, `1` hides the `%Cpu` lines, `m` toggles the two `MiB Mem`/`MiB Swap` lines, and the table scrollbar must align with the scrollable process-table viewport instead of the full pane edge. No active workers.
 Priority: p1
 Area: top/processes summary+table model / host custom renderer / keymap+command
 / bounded redacted cmdline sampling / tests+docs
-Verified against: main `9dc2d7da6` (2026-12-24; `logic-go/processes.go`
-`processesColumns()` defines `pid, ppid, comm, state, cpu_pct, rss_bytes,
-mem_pct, threads, profile, context, kind, ref`; `host_processes.c`
-`proc_summary_line()` renders one compact summary line and
-`HOST_PROCESSES_HEADER_ROWS=2` (summary + one column header) — not procps multi-
-line summary/table; no default `c` binding/toggle for full command; cmdline is
-off in v1 per `PROCESSES.md` §6.2, which already defines the normative bounded/
-redacted opt-in cmdline rule; 099 top sort chords merged `14e3bfa26`; 101
-merged `f160d4391`; 114/115 active; 111 active/restoring)
+Verified against: main `4b0c00a` (2026-12-24; old WIP 120 merged: `host_processes_key` handles top `c`/`d`/`s m`/`s p` only — no direct `M`/`P`, `1`, or `m` toggles; `host_processes.c` procps summary always renders per-CPU `%CpuN` and `MiB Mem`/`MiB Swap` lines; generic scrollbar spans full pane content edge while only process table rows scroll; 063/111/099/101/069 merged baseline)
 Touches: `logic-go/{processes.go,processes_*_test.go,PROCESSES.md,
 PROTOCOL.md,README.md,test.sh,*check.mjs}`; `host-wayland/
 {host_processes.c,host_processes.h,host_commands.c,host_input.c,
@@ -26,61 +13,30 @@ tests/131-top-processes.sh,tests/132-top-attribution.sh,new focused top
 layout/cmdline test}`; optional `agent-cli/` docs only if additive row field/
 command docs need alignment; no launcher/bench production changes and no
 `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
-Conflicts: **Hard deps:** none (060-062/099 merged; 063 detail/actions is
-separate ready and must not add cmdline display duplicating this card; 064
-broad top polish/options/bench has its layout/full-command slice superseded by
-this card — 064 keeps only remaining options/bench work after this lands).
-**Hard file conflict:** none isolated; **split required** where shared files
-overlap active/queued cards in different functions/sections:
-- active **111** owns logic-go restore/service/socket/PROTOCOL/test.sh;
-  120 owns processes sampling/summary/columns/cmdline in `processes.go` and
-  additive row/summary fields/handlers in service/PROTOCOL only as needed —
-  named function/hunk split or wait; README/PROTOCOL/test.sh/test numbering
-  doc-only.
-- active **115** owns host symbol `A-g` command-table/keymap sections in
-  `host_commands.c`/`host_input.c`/README/tests141/136/099; 120 owns top
-  commands/key `c` in processes surface and `host_processes.c`/tests131/132 —
-  named split for `host_commands.c`/`host_input.c` (115 symbol keymap; 120 top
-  `c` toggle/commands) or serialize; tests disjoint except README docs.
-- active **114** samples files/README/tests096/142 are production-disjoint;
-  sample docs/README test numbering doc-only.
-- queued **119** owns touchpad axis/async scroll in `host_input.c`/
-  `wayland-host.c`; 120 owns top surface key handling/command `c` in
-  `host_input.c`/`host_commands.c` — named split or serialize; tests131/132 vs
-  082/070/091 disjoint.
-- queued **116/117/118** touch host_commands/input/render/internal and tests;
-  120 uses custom `host_processes.c` + top entries; split shared
-  `host_commands.c`/`host_input.c`/`host_render.c` (if palette helper) hunks or
-  serialize. **063** top detail overlay/actions must coordinate row/columns/
-  cmdline fields and avoid duplicate cmdline/security policy (named split or
-  sequence after/with 120). **064** top polish/options/bench blocked on 063/
-  earlier work; its layout/cmdline portions are superseded by 120, remaining
-  options/bench work waits. **104** host hint/legend removal touches
-  host_processes? card 104 Touches does not list host_processes.c but may touch
-  visible top row hints if added — split/coordinate. **098/103/105/106/107/
-  108/109/110/112/113** shared logic/host large files/test numbering —
-  doc-only/split where shared files overlap. **Doc-only coordination:**
-  PROCESSES.md/PROTOCOL/README/test.sh/test numbering/PPM baselines; lead
-  integrates docs. **Parallel-safe with:** queued **114** (sample content/
-  tests096/142 disjoint), **115** only with named `host_commands.c`/
-  `host_input.c` split, **111** only with named service/processes split, and
-  other cards avoiding processes/logic-go process model/host_processes files.
-  Preserve 058/062/075 visibility/security boundary: never read
-  `/proc/<pid>/environ`; no process data in logs/traces/restore/bench/canonical
-  fixtures; capability/role grants still gate all process data; argv-only/
-  no-shell read-only sampling; symlink-bounded `--proc-root`; redaction rules
-  below. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
-
+Conflicts: **Hard deps:** none (060-062/063/099/101/069 merged; 064 waits on 120). **Hard file conflicts:** none isolated; **split required** named sections with live cards: **098** logic service/views/ring vs 120 processes sampling/summary/columns/cmdline in `processes.go` (service/PROTOCOL additive hooks named split; docs only); **103/104/105/107/108/109/110/116/118/119/121/122/124/125** shared host_processes/host_commands/host_input/host_render/README/tests sections; **121** last-tab hidden-bar state/geometry vs top scrollbar/header geometry; **125** display-buffer q/Space/Backspace standard including top main-table bury/page in `host_processes_key`/shared scroll helper — named function/hunk ownership or serialize. **064** dependent/after 120. **Doc-only coordination:** PROCESSES/PROTOCOL/README/test.sh/test numbering/PPM baselines; lead integrates docs. **Parallel-safe with:** **098** (processes.go vs view/service production split; docs only), **113** (runner files disjoint; 112 capture quiet/serialize). Preserve 058/062/063/075 security/redaction/no-environ/no-persist/no-log process rules, safe-actions policy, bounded cmdline redaction, and existing tests131/132 behavior. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 ## Goal
 
 Match the familiar procps `top` layout the owner likes for the built-in `top`
 surface, and add procps `c`-style command-line display so `top` starts showing
 each process's full command (bounded/redacted) and `c` toggles between full
-command line and short command/`comm` like `top`.
+command line and short command/`comm` like `top`. Owner follow-up 2026-12-24:
+"in top M and P should sort by memory and cpu", "in top 1 must hide the %cpu
+lines", "in top m must hide (actually it must toggle) the two MiB lines", and
+"in top its so strange that the scroll bar only scrolls the table, but is along
+the full edge of the page" — fix these alongside the procps layout/full-command
+work (see follow-up requirements below).
 
-## Current state (verified on main `9dc2d7da6`)
+## Current state (verified on main `4b0c00a`)
 
-- `logic-go/processes.go`: `processesSummary` currently carries
+- Main `4b0c00a` already includes old WIP 120 (`3b2d62d`..`7306dd7`):
+  procps-like multi-line summary/table and `c` full-command toggle/default full
+  command are present (`host_processes_key` handles `c`, `d`, `s m`/`s p`; no
+  direct `M`/`P` sort, no `1` per-CPU-line toggle, no `m` MiB-lines toggle;
+  summary lines always render; generic pane scrollbar spans full content edge
+  while only process table rows scroll). The bullet list below records original
+  pre-WIP evidence; apply the owner follow-up requirements in the new section
+  before/alongside any remaining old-card gaps.
+- Historical pre-120 evidence: `logic-go/processes.go`: `processesSummary` currently carries
   uptime/loadavg/CPU aggregate/memory/swap/tasks/attribution fields;
   `processesColumns()` returns `PID`, `PPID`, `COMMAND` (`comm`), `STAT`,
   `%CPU`, `RSS`, `%MEM`, `THR`, plus attribution `PROFILE`, `CTX`, `KIND`,
@@ -149,6 +105,34 @@ command line and short command/`comm` like `top`.
   marks/click-sort/scroll/restore contracts updated coherently (header rows
   now multiple; no off-by-one click/scroll/windowed payload issues; existing
   sort chords `s p`/`s m` from 099 keep working).
+- **Follow-up — `M`/`P` direct sort keys:** in a focused processes/top pane,
+  uppercase `M` sorts by memory (`mem_pct`) and uppercase `P` sorts by CPU
+  (`cpu_pct`), matching procps `top` direct keys and owner feedback. Keep
+  merged 099 `s m`/`s p` chords/commands, header clicks, scripts and
+  attribution sort behavior working; default numeric direction descending with
+  repeat-same-key asc/desc toggle, switching key resets default desc, and
+  cursor/selection/filter/scroll/refresh survive. Surface-scoped only (no new
+  global default), discoverable via describe-key/A-x/command docs and tested
+  with real/raw keys.
+- **Follow-up — `1` hides per-CPU `%Cpu` lines:** pressing `1` in the
+  processes/top pane hides the procps `%CpuN : ...` per-CPU summary lines
+  (owner: "in top 1 must hide the %cpu lines"). Keep aggregate summary and
+  process `%CPU` column intact; header-row count/click/scroll/viewport geometry
+  adapts cleanly. Prefer procps-like visibility toggle (repeat restores) and
+  document exact behavior; surface-scoped only.
+- **Follow-up — `m` toggles the two MiB summary lines:** pressing `m` in the
+  processes/top pane toggles `MiB Mem : ...` and `MiB Swap: ...` together
+  between shown and hidden (owner correction: "in top m must hide (actually it
+  must toggle) the two MiB lines"). Not one-way hide; per-view state survives
+  ticks/refresh/filter/sort/cursor/scroll, safe restore/no sampled-data
+  persistence; header-row/click/scroll geometry adapts; surface-scoped only.
+- **Follow-up — scrollbar geometry matches table viewport:** the `top` vertical
+  scrollbar track/thumb/arrows/hover/drag/wheel hit-testing/redraw/partial
+  hash must align with the actual scrollable process-table viewport below the
+  fixed summary/header rows, not the full pane edge above non-scrolling summary
+  rows (owner quote above). Recompute dynamically when multi-line summary and
+  `1`/`m`/`c` toggles change header height; no scrollbar targets over summary/
+  header rows; preserve pane-width/windowed/restore, dark/light/scale PPM/logs.
 - **`c` full-command display:** implement procps `top` `c` key behavior:
   - register a surface-scoped `top` command (e.g. `top toggle command`/
     `toggle command`) bound to `c` in processes mode (no new global default
@@ -187,6 +171,16 @@ command line and short command/`comm` like `top`.
   summary/header rows excluded from process selection and correct header-click/
   scroll/window alignment; stale/pending/error/attribution states remain
   bounded/visible.
+- Follow-up tests prove `M` sorts by `mem_pct` and `P` by `cpu_pct` (repeat
+  toggle/state preservation, `s m`/`s p` intact), `1` hides per-CPU `%Cpu`
+  lines while keeping process `%CPU`, and `m` toggles both `MiB Mem`/`MiB Swap`
+  lines together; header-row/click/scroll geometry adjusts with clean PPM/log
+  evidence.
+- Scrollbar geometry/PPM/log tests prove the `top` scrollbar starts below the
+  fixed summary/header rows and spans only the scrollable table viewport,
+  adapts when header lines change (`1`/`m`/`c`/multi-line summary), drag/click/
+  wheel scrolls process rows only, and no full-edge track/header-row hit
+  regions remain.
 - `top` starts in full-command mode showing bounded/redacted full command
   lines; `c` toggles to short command/`comm` and back via real key handling,
   command-list/A-x/script/describe-key; state survives ticks/filter/sort/
