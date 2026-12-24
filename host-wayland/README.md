@@ -5513,8 +5513,9 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 ## Todo 089 test runtime rewrite (in-process harness, persistent fixture, fast/full tiers)
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
-baseline feature scripts + 4 baseline top-level suites mapped; 68 feature +
-5 scheduled top-level cases in the final full tier, no assertion removed).
+original baseline feature scripts + 4 baseline top-level suites remain mapped;
+current main has 98 feature scripts and 5 scheduled top-level cases in the
+full tier, parity counts in `bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in
   `TEST-COVERAGE.md`. Baseline measured on this branch before rewrite: 70

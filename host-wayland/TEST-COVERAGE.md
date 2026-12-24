@@ -1,118 +1,333 @@
-# Host-wayland test coverage matrix (todo 089)
-Baseline main `f43c8e240` had **66 feature scripts** (`tests/010..129`) and **4 top-level suites** (`test-clipboard.sh`, `test-saveas.sh`, `test-editops.sh`, `test-keys.sh`) = 70 scripts. Every baseline assertion is preserved in the full tier.
-- New feature cases: `005-host-inprocess.sh` (direct in-process C harness + native `ppm-check` self-check) and `006-fixture-selftest.sh` (persistent fixture reset/cleanup/failure/private-Weston/parity self-check).
-- `test-editops.sh` is split for scheduling/failure attribution into `test-editops-legacy.sh` and `test-editops-windowed.sh`; running `./test-editops.sh` directly still runs both modes in parallel (`TRICH_EDITOPS_MODE=both`). The runner `--with-toplevel` selection therefore has 5 scheduled cases covering the 4 original top-level suites.
-- Full tier (`tests/run.sh --with-toplevel`) selects **86 cases**: 81 feature + 5 top-level, 0 skipped. Fast tier (`--fast`, or `--fast --with-toplevel`) selects **76 feature** (+5 top-level) and explicitly skips 3 tagged full-only stress/soak cases (`077`, `078`, `101`).
-- Full tier retains all real-Wayland E2E and canonical PPM/scenario checks; `005` adds direct in-process coverage for pure helpers without removing their E2E assertions. `100%` of baseline scripts remain mapped below.
+# Host-wayland test coverage matrix
+
+Current coverage for main `b1de9fa` (merged through todo 126, 120/121
+follow-ups, 125 display-buffer keys, and 112 phase-A manifest). Counts match
+committed `bench/test-tiers.json`; parity is verified by
+`node bench/test-coverage.mjs`, and the generated tier matrix is
+`bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
+
+## Current counts
+
+| Component | Full | Fast worker subset |
+|---|---:|---:|
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 98 | 95 |
+| host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
+| logic-go stages (`logic-go/test.sh`) | 60 | 27 |
+| m5/check stages (`m5/check.mjs`) | 11 | 4 |
+| **total mapped entries** | **174** | **126** |
+
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **103**
+  cases: 98 feature + 5 top-level, 0 skipped. The full orchestrator includes
+  top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
+  `host-wayland-check` are replaced by the top-level logic-go/host-wayland
+  stages so full runs do not duplicate them.
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **95 feature
+  scripts** and explicitly skips 3 full-only stress/soak scripts tagged
+  `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`, and
+  `101-messages.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
+  false`, so the fast host selection includes 0 top-level cases; the full host
+  tier runs all 5. `make check-fast` is the feature-only fast subset. There are
+  no silent skips: selected/skipped counts and names are printed.
+- logic-go has 60 stages (27 fast); m5/check has 11 stages (4 fast). Total
+  mapped entries are **174 full / 126 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=174`
+  `fast=126`, host `95/103`, logic `27/60`, m5 `4/11`).
+
+### Runner defaults (todo 113)
+
+- Direct `tests/run.sh` default is `--jobs auto = min(nproc,4)`, `--timeout
+  120`; env overrides `TRICH_HOST_TEST_JOBS`, `TRICH_HOST_TEST_TIMEOUT`,
+  `TRICH_HOST_TEST_JSON`, `TRICH_HOST_TEST_LOG_DIR`. Explicit `--jobs N` and
+  env values override auto (`--jobs 1` is serial). Todo 113 lowered the auto
+  cap from `min(nproc,8)` to `min(nproc,4)` after timing-sensitive host
+  scripts (`088-man.sh`, `113-render-hotpath.sh`, `118-input-pipeline.sh`)
+  flaked under 8-way concurrency plus sibling load while bounded jobs passed;
+  no assertions or timing bounds were relaxed and there are no hidden retries.
+  Under load prefer `HOST_TEST_JOBS=2`–`3` or `bench/test-gate.mjs --full`
+  (single outer heavy lock, explicit bounded jobs).
+- The runner starts one shared headless Weston per invocation under
+  `$LOG_DIR/wl`; feature scripts reuse it with private per-script
+  runtime/socket/PIDs and fall back to private Weston when absent. Top-level
+  and split cases keep a fresh private Weston per case. `078` remains
+  `# serial: 1` (CPU/memory-heavy 10MiB tree-sitter/timing gates);
+  `126/127/128` are not serialized (each runs its own top-level script with
+  private Weston/runtime/socket). Full feature and `--with-toplevel` runs take
+  the single outer heavy lock (`TRICH_HEAVY_LOCK_HELD=1` inherited);
+  `--list`/`--only` focused runs stay lock-free.
+- `--with-toplevel` schedules the 5 manifest cases: `test-clipboard.sh`,
+  `test-saveas.sh`, `test-editops-legacy.sh`, `test-editops-windowed.sh`, and
+  `test-keys.sh`. `test-editops.sh` remains standalone and runs both modes
+  (`TRICH_EDITOPS_MODE=both`). Top-level `test-shell-compile.sh`,
+  `test-shell-errors.sh`, and `test-runline.sh` are invoked through scheduled
+  feature wrappers `126`, `127`, and `128` rather than listed separately in
+  `toplevel_scripts`. `test-headless.sh`, `test-buffer-keys.sh`, and
+  `test-syntax-host.sh` are standalone/direct scripts, not separately
+  manifest-scheduled cases.
+
+### Pending / numbering gap
+
+- `154` (`per-buffer-cwd` coverage) is **not present on main `b1de9fa`** and is
+  intentionally absent from `bench/test-tiers.json`, `bench/TEST-TIERS.md`, and
+  this matrix. It is pending active todo 106 host-fixtures recovery; when it
+  lands, add the host script plus manifest/matrix rows, parity counts, and
+  negative coverage checks. Do not claim a 154 test exists or include it in
+  the current 98/95 host counts.
+- `154` is the only absent entry in the recent `144`–`160` series; all other
+  current manifest scripts (`144`–`153`, `155`–`160`) are present and listed
+  below.
 
 ## Feature scripts (`tests/[0-9]*.sh`)
 
+All 98 scheduled feature scripts are listed. Tier `fast + full` means selected
+by both full and `--fast`; `full only (# fast: 0)` means skipped only by
+`--fast`.
+
 | Case | Tier | Class | Coverage / mapping |
 |---|---|---|---|
-| `005-host-inprocess.sh` | fast + full | in-process C harness | In-process/direct host harness + native PPM helper self-check (todo 089).; Pure logic/parser/metrics helpers (command canon, display widths/offsets/tab titles/gutter, path policy, man query parser, quit/yesno/close-buffer, JSON escaping, axis names, write_ppm bytes) + ppm-check self-check. Mirrors E2E assertions kept in 073/075/088/089/095/097/104/111/129. |
-| `006-fixture-selftest.sh` | fast + full | fixture self-check | the runner's shared headless Weston, resets fresh work/runtime/token/steps; Persistent shared-Weston fixture: fresh work/runtime/token/steps resets, no cross-scenario leakage, aborted-host/service-kill recovery, private-Weston fallback, canonical open-edit-save state/frame/trace/PPM parity, no stray service. |
-| `010-core-host.sh` | fast + full | E2E real-Wayland | 1. Legacy --exit-after-ready/--ppm path, now rendering the scratch core buffer. |
-| `020-service-client.sh` | fast + full | E2E real-Wayland | 3. M3-T3 Wayland host as a client of an existing Go context socket: |
-| `030-unified.sh` | fast + full | E2E real-Wayland | 4. M3-T6 unified surfaces/layout model: fixture opencode Code + subagent |
-| `040-restore.sh` | fast + full | E2E real-Wayland | 5. M3-T5 restore/reattach: save a context restore file with Code main+subagent |
-| `050-m5.sh` | fast + full | E2E real-Wayland | 6. M5-T3 host cockpit UX: attention focus, Code quick actions, host transient |
-| `060-m6-dir.sh` | fast + full | E2E real-Wayland | 7. M6-T3 host Dir filter/sort interactive UX: parse/log/render listing |
-| `061-m6-code.sh` | fast + full | E2E real-Wayland | 8. M6-T2 host new Code session UX: window-owned `code-new` transient prompt |
-| `062-m6-session-attention.sh` | fast + full | E2E real-Wayland | 11. M6-T20 host Code session switcher: service-client domain.sessions |
-| `070-m7-touch.sh` | fast + full | E2E real-Wayland | M7-T1 touchpad/high-resolution pointer axis regression under headless Weston: |
-| `071-m7-openfile-zoom.sh` | fast + full | E2E real-Wayland | M7-T2 service-mode C-x C-f consistency under headless Weston: Code and |
-| `072-m7-dir-keys.sh` | fast + full | E2E real-Wayland | M7-T5 host Dir keymap alignment with Electron Bred Dir/View bindings plus |
-| `073-m7-commands.sh` | fast + full | E2E real-Wayland | M7-T14 host command registry + A-x execute overlay under headless Weston. |
-| `074-m7-panes.sh` | fast + full | E2E real-Wayland | M7-T10 host pane close/max keys + Electron split orientation/terms + Dir |
-| `075-m7-theme.sh` | fast + full | E2E real-Wayland | M7-T12 host light/dark theme: palette table, --theme flag (core+service), |
-| `076-m7-syntax.sh` | fast + full | E2E real-Wayland | M7-T13 host token-span renderer + bounded lexical syntax fallback: core |
-| `077-m7-windowed.sh` | full only (`# fast: 0`) | E2E stress/soak | M7-T22 host windowed view consumption (opt-in --windowed-view) + legacy; Windowed-view + 1MiB/10MiB shared-service stress; full tier only (fast:0). |
-| `078-m7-tree-sitter.sh` | full only (`# fast: 0`) | E2E stress/soak (serial:1) | M7-T18 tree-sitter host integration (host_bridge + libtrich_syntax.a):; Tree-sitter host integration, 10MiB async first-frame latency/RSS/timing gates, service stale/cancel/recolor; full tier only (fast:0, serial). |
-| `080-m8-feedback-close.sh` | fast + full | E2E real-Wayland | Host feedback acceptance pass: |
-| `081-m8-command-filter.sh` | fast + full | E2E real-Wayland | M8-T18 focused-surface/mode command filtering for A-x/M-x execute overlay. |
-| `082-m8-touch-scroll.sh` | fast + full | E2E real-Wayland | M8-T17 touchpad smooth accumulation + kinetic fling under headless Weston: |
+| `005-host-inprocess.sh` | fast + full | in-process C harness | In-process/direct host harness + native `ppm-check` self-check (todo 089): pure command/display/gutter/path/man/quit/yesno/close-buffer/JSON/axis/PPM helpers without Weston; mirrors E2E assertions kept in 073/075/088/089/095/097/104/111/129. |
+| `006-fixture-selftest.sh` | fast + full | fixture self-check | Persistent shared-Weston fixture: fresh work/runtime/token/steps resets, no cross-scenario leakage, aborted-host/service-kill recovery, private-Weston fallback, canonical open-edit-save state/frame/trace/PPM parity, no stray service. |
+| `010-core-host.sh` | fast + full | E2E real-Wayland | Legacy `--exit-after-ready`/`--ppm` path rendering the scratch core buffer. |
+| `020-service-client.sh` | fast + full | E2E real-Wayland | M3-T3 Wayland host as a client of an existing Go context socket: attach/render structured view, resize/window event, live agent edits visible and after reattach, detach survival, token/role denial, conflict no-op, lifecycle quit cleanup. |
+| `030-unified.sh` | fast + full | E2E real-Wayland | M3-T6 unified surfaces/layout: fixture opencode Code + subagent external views, file jump/edit/search/save/split, Code permission op, return to Code, Dir listing navigation/open/edit/refresh with external changes. |
+| `040-restore.sh` | fast + full | E2E real-Wayland | M3-T5 restore/reattach: restore file with Code main+subagent and editable split, stop/restart service with surviving fixture, first frame with pending async Code reattach, reattach/steer/edit/search/save, detach survival, token non-leak. |
+| `050-m5.sh` | fast + full | E2E real-Wayland | M5-T3 host cockpit UX: attention focus, Code quick actions, host transient prompts, Dir keys/script file ops/marks/reveal, live Dir watcher, PPM step/final ink and changed-frame evidence. |
+| `060-m6-dir.sh` | fast + full | E2E real-Wayland | M6-T3 Dir filter/sort UX: listing sort/filter parse/log/render, `F` `dir-filter` prompt preload/edit/Backspace/Enter/empty-clear/Escape, `s s`/`s n` chords and `dir filter`/`dir sort` script commands, Dir tab folder icon/log/label and icon-width pointer tab selection. |
+| `061-m6-code.sh` | fast + full | E2E real-Wayland | M6-T2 new Code session UX: window-owned `code-new` prompt via `C-x n`/script, empty-title service default, cancel no-request, `code-session` create with window audit/base_seq, focused/rendered new Code view/title/domain session, optional code-prompt, unchanged workspace/restore, PPM/token non-leak. |
+| `062-m6-session-attention.sh` | fast + full | E2E real-Wayland | M6-T20 Code session switcher: `domain.sessions` parsing (id/session/session_id/title/agent/lane/view/status), `C-x j/k` cycle and `C-x l` numeric/id/title picker with cursor editing/Escape/stale no-op, script hooks, focus request `base_seq`/window audit, stale conflict no-op, active rendering/PPM. |
+| `070-m7-touch.sh` | fast + full | E2E real-Wayland | M7-T1 touchpad/high-resolution pointer axis regression: full `wl_pointer` listener, fractional accumulation, discrete/value120, horizontal safety, burst clamp/coalescing, service pane scroll/PPM shift, service survival, token non-leak. |
+| `071-m7-openfile-zoom.sh` | fast + full | E2E real-Wayland | M7-T2 service-mode `C-x C-f` consistency across Code and editable focused surfaces: host open-file prompt (never core minibuffer), create/open focuses editable, cursor editing, Escape cancel with no request. |
+| `072-m7-dir-keys.sh` | fast + full | E2E real-Wayland | M7-T5 host Dir keymap alignment with Electron Bred bindings + global `C-x C-j` parent alias: n/p/Up/Down/C-n/C-p, Enter, `^`, `g`, marks m/u/U/t, `s n`/`s s` chords, `F` filter, r/+ /c/d/D/T/e/o prompts/ops, scrolling, removed invented keys non-colliding, unsupported keys as no-ops, parent reveal, `C-x d` prompt, PPM/token. |
+| `073-m7-commands.sh` | fast + full | E2E real-Wayland | M7-T14 command registry + `A-x` execute overlay: list metadata/canonical names, word-prefix in-order matching/ranking, recent history promotion, selection clamp/edit, Enter/submit/direct run, save/split/frame split/pane close/max/parent/open-dir/replace/zoom/open-file, cancel no mutation, Dir/Code mismatch no request/seq bump, service/core modes, PPM/token. |
+| `074-m7-panes.sh` | fast + full | E2E real-Wayland | M7-T10 pane close/max keys + Electron split orientation/terms + Dir sort time: `C-x 0/1/2/3`, last-pane close rejection, script split/close/max pass-through, command consistency, focused Dir `s t` sort time and repeated `s n`/`s s`/`s t` toggles, PPM/token. |
+| `075-m7-theme.sh` | fast + full | E2E real-Wayland | M7-T12 light/dark theme: palette table, `--theme` (core+service), A-x/script light/dark/toggle, additive theme/status/command logs, PPM probe pixels across Dir/Code/prompt/overlay/panes/split/zoom, per-session only, token non-leak. |
+| `076-m7-syntax.sh` | fast + full | E2E real-Wayland | M7-T13 token-span renderer + bounded lexical fallback: Go/JS/JSON/Python/C/diff/shell/Markdown dark+light, multi-line comment state, degraded/oversized/wide fallback, `--no-syntax` PPM equality, service theme-switch recolor cache, edit dirty invalidation, Code diff colors, syntax status, token non-leak. |
+| `077-m7-windowed.sh` | full only (`# fast: 0`) | E2E stress/soak | M7-T22 windowed view consumption (`--windowed-view`) + legacy fallback: negotiation/fallback, small-window PPM parity, 1MiB/20k open/scroll/edit/save byte-exact windows, UTF-8/invalid sanitization, 10MiB/200k shared-service stress/RSS/payload, cursor/pointer/Dir/Code paths, multi-pane/tab independent windows, logs/token; full tier only. |
+| `078-m7-tree-sitter.sh` | full only (`# fast: 0`, `# serial: 1`) | E2E stress/soak (serial) | M7-T18 tree-sitter host integration (`host_bridge` + `libtrich_syntax.a`): highlighted frames/palette, broken/unterminated/random/oversize lexical fallback, large-file window without full parse/blocking first frame, service stale revision/cancel and theme recolor without reparse, 10MiB async/timing gates via `test-syntax-host.sh`; full tier only, serial. |
+| `080-m8-feedback-close.sh` | fast + full | E2E real-Wayland | Host feedback acceptance: content starts row 0 (no 28px top bar), tab-strip drag affordance, local `C-x C-c` host exit with service survival, `C-x C-j` combined open-dir+reveal, Dir viewport selection follow, close tab / close buffer / prev-next / A-1..A-9 tab selection, 0-tab and modified close safety. |
+| `081-m8-command-filter.sh` | fast + full | E2E real-Wayland | M8-T18 focused-surface/mode command filtering for `A-x`/`M-x`: editable/Dir/Code/global/core list/count/result/selection/execution-context checks with M7-T14 matching/history/rank behavior intact. |
+| `082-m8-touch-scroll.sh` | fast + full | E2E real-Wayland | M8-T17 touchpad smooth accumulation + kinetic fling: fractional faster mapping, multi-tick decaying fling with pane/PPM movement, wheel/discrete/value120 no-fling, horizontal safety, cancel on button/new input/key, bounded fling distance, scroll bounds stop, event-loop idle/exit liveness. |
 | `083-m8-window-state.sh` | fast + full | E2E real-Wayland | M8-T19 window state bridge and maximized/fullscreen flags. |
-| `084-m8-describe-ui.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `085-profile-config.sh` | fast + full | E2E real-Wayland | Host consumes trich-init/v1 profile config: places/personal go commands |
-| `086-open-prompts.sh` | fast + full | E2E real-Wayland | 10. Host open-file/open-dir prompt completion, directory listing |
-| `087-workspace-search.sh` | fast + full | E2E real-Wayland | Native host workspace-search UI (async read-only workspace-search + |
-| `088-man.sh` | fast + full | E2E real-Wayland | Native host man page buffer (read-only async man + man-cancel) under headless |
-| `089-dir-ops.sh` | fast + full | E2E real-Wayland | Host Dir service operations under headless Weston: hidden/backup visibility |
-| `090-edit-keys.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `091-core-editor.sh` | fast + full | E2E real-Wayland | Native core-buffer horizontal scroll + auto-reveal (keys through core slice). |
-| `092-modind-cg.sh` | fast + full | E2E real-Wayland | Core: clean/modified/undo logs and topbar stays plain status text (no icon/[+]). |
-| `093-gutter.sh` | fast + full | E2E real-Wayland | Native Trich-like editor line-number gutter: core and service editable panes. |
-| `094-cursor.sh` | fast + full | E2E real-Wayland | Pointer cursor kind selection + theme sizing/scale probes: |
-| `095-buffers-modehelp.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `096-samples-list-nav.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `097-yn-prompt.sh` | fast + full | E2E real-Wayland | 21. Native y/n confirmation inline prompt: Dir delete prompt renders as a Trich-like pane-top inline band (buttons adjacent after message, 1.4x message font, bounded truncation, pointer/key/light/PPM/token). |
-| `098-startup-latency.sh` | fast + full | E2E real-Wayland | Focused startup latency + lazy/parallel cursor/gsettings benchmark: |
-| `099-globalkeys.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `100-shrug.sh` | fast + full | E2E real-Wayland | Electron Bred shows U.shrug in the minibuffer/status when a complete key |
-| `101-messages.sh` | full only (`# fast: 0`) | E2E + timeout soak | Host feedback: Trich-like host say/yell messages, pane-local Messages special; Say/yell/messages/special view/direct Code/PPM/redaction plus 5.6s real-time hot-message timeout soak; full tier only (fast:0). |
-| `102-clean-ui.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `103-code-config.sh` | fast + full | E2E real-Wayland | 103. Code agent/model selection and status: code-config script hook, |
-| `103-newline-indent.sh` | fast + full | E2E real-Wayland | Enter/newline editing parity: command registry/A-x/describe-key/profile, |
-| `104-about-describe-command.sh` | fast + full | E2E real-Wayland | M8-T24 About help buffer (C-h a / C-h C-a / about) and Describe Cmd |
-| `105-file-change-guard.sh` | fast + full | E2E real-Wayland | 104. External file-change detection, modified-on-disk indicator, and save |
-| `106-add-tab.sh` | fast + full | E2E real-Wayland | 106. Add tab (C-t / add tab): legacy + windowed host coverage for duplicate |
-| `107-pane-edges.sh` | fast + full | E2E real-Wayland | Top/bottom of pane (A-, / A-.): service editable legacy/windowed, core |
-| `108-mouse-selection.sh` | fast + full | E2E real-Wayland | 108. Mouse text selection in editable core and service (legacy + windowed): |
-| `109-dabbrev-complete.sh` | fast + full | E2E real-Wayland | Local dabbrev completion A-/ / complete: command registry/A-x/describe-key, |
-| `110-interactive-latency.sh` | fast + full | E2E real-Wayland | 110: additive interactive latency recorder (--latency-samples) and |
-| `111-code-prompt-history.sh` | fast + full | E2E real-Wayland | 111. Code prompt/steer editing parity and prompt history: |
-| `112-code-click-rows.sh` | fast + full | E2E real-Wayland | 112. Code transcript pointer rows/actions: |
-| `113-render-hotpath.sh` | fast + full | E2E real-Wayland | 113: renderer hot path (todo 010) — optimized default build, bounded |
-| `114-open-line-dir.sh` | fast + full | E2E real-Wayland | Electron keymap parity: C-x o open line + C-x d/C-x C-d open directory. |
-| `115-overlay-clicks.sh` | fast + full | E2E real-Wayland | 115. Prompt overlays/pickers and Man link pointer interactions: |
-| `116-assist-sidebar.sh` | fast + full | E2E real-Wayland | 116. Assist sidebar shell + contextual summary (todo 026): command registry |
-| `117-dir-windowed.sh` | fast + full | E2E real-Wayland | Windowed v2 Dir listing coverage: bounded listing.entries aligned to the |
-| `118-input-pipeline.sh` | fast + full | E2E real-Wayland | 118: ordered non-blocking interactive input pipeline + conflict retry policy: |
-| `119-safe-quit.sh` | fast + full | E2E real-Wayland | 119. Safe quit/restart/close guard (todo 023): clean immediate quit, dirty |
-| `120-assist-extras.sh` | fast + full | E2E real-Wayland | 120. Assist sidebar mode extras and clickable navigation (todo 027): |
-| `121-pane-resize.sh` | fast + full | E2E real-Wayland | 121. Resizable split panes/frames (todo 022): divider hit-test + drag in |
-| `122-frame-pacing.sh` | fast + full | E2E real-Wayland | 122: frame-pacing pipeline (todo 030). Up to two frame callbacks may be in |
-| `123-option-scope.sh` | fast + full | E2E real-Wayland | Host E2E scenario script |
-| `126-shell-compile.sh` | fast + full | E2E wrapper | Host E2E scenario script; Runs top-level test-shell-compile.sh; own private Weston/runtime/socket; parallel-safe. |
-| `127-shell-errors.sh` | fast + full | E2E wrapper | Host E2E scenario script; Runs top-level test-shell-errors.sh; own private Weston/runtime/socket; parallel-safe. |
-| `128-shell-runline.sh` | fast + full | E2E wrapper | Host E2E scenario script; Runs top-level test-runline.sh; own private Weston/runtime/socket; parallel-safe. |
-| `129-code-mounts.sh` | fast + full | E2E real-Wayland | 129: Code-new per-buffer container mount checklist (todo 048): code-mounts |
-
-| `136-goto-picker.sh` | fast + full | E2E real-Wayland | todo 066 goto-definition multi-candidate picker: single direct open with legacy logs, ambiguous overlay rows/selection/keys/script/pointer activation, Esc/C-g cancel no mutation, PPM overlay/selection/open/cancel evidence, safe relative logs and token/secret non-leak. |
-| `138-vc.sh` | fast + full | E2E real-Wayland | todo 039 VC/Git viewer: C-x v prefix commands/registry/A-x/describe-key/profile/script, async diff/status/log/info, hunks/scroll/click/pointer/open-source, refresh/close/cancel, non-git UX, timeout/cancel/stale, light/dark/scale, partial/full PPM parity, safe logs/token/URL/line non-leak. |
-| `139-prompt-editors.sh` | fast + full | E2E real-Wayland | todo 087 real-editor prompts: transient slice-core-backed prompt editor keymap (mark/region copy/cut/yank, kill-ring coalescing/yank-roll, undo/redo, word delete/motion/case, transpose, quoted/UTF-8 insert) across shell/compile and other prompt kinds; history/completion/execute/picker/confirm precedence; pending-prefix/profile/service non-leak; clipboard normalization; mutation/log/token/secret/window-state/PPM checks. |
-| `140-assist-vc.sh` | fast + full | E2E real-Wayland | todo 040 Assist sidebar VC/Git branch context + bottom Dir footer: cached async 039 vc info snapshot (no host git/synchronous subprocess), branch/head/dirty/detached/unborn/non-git/not-loaded states, focus/nested-repo updates, explicit assist refresh + save-induced dirty update, VC viewer info/status/log mirroring, clickable vc-status/vc-log row actions, headingless Dir footer last across editable/Dir/Code/Man/About modes with file/listing/workspace/cwd scopes and bounded path display, small-window scroll reachability, footer/VC pointer cursor/click consistency, light/dark/scale PPMs, bounded safe logs and token/remote-URL/branch/content non-leak. |
-| `143-process-detail-actions.sh` | fast + full | E2E real-Wayland | todo 063 top row detail overlay and owner-approved safe actions: bounded detail overlay open/close/scroll/refresh/vanished PPMs, host-local copy PID/detail via clipboard without confirmation/service mutation, y/n/Cancel confirmation (No/Cancel no-op) for own-instance focus-session and open-log, own bounded redacted log overlay open/scroll/close/cancel, out-of-scope row denial, stale selection-change confirm no-op, no destructive top commands, socket capability/role denial matrix and secret/token/log-content non-leak in host/service logs/PPMs. |
-| `142-markdown-viewer.sh` | fast + full | E2E real-Wayland | todo 076 native rendered Markdown viewer: samples Dir Enter renders read-only Rich view / e edits saves / rich/view renders editable, Dir e editable vs Enter render, read-only typing/undo/save noops, link/anchor/external xdg-open argv safety, relative markdown/editable target open + escape/missing errors, command list/describe-key/profile binding, pointer link hit-test/body noop/anchor jump, light/dark/scale=2 PPM + partial redraw, split/tab/pane/close/multi-view, binary/oversized/unclosed-fence fallbacks, restore path-only re-render/updated/missing fallback, samples alias/secret/token/absolute-path non-leak. |
-| `160-display-buffer-keys.sh` | fast + full | E2E real-Wayland | todo 125 uniform display/view-buffer loose standard: q bury / Space page down / Backspace page up across top main table (bounded, header-aware, cursor/filter/sort preserved, safe host_processes_scroll logs), Dir, Markdown, VC, Man, output, Samples, Options, Buffers, Describe Buffer, About, Describe Command, Messages; single-buffer top q no-op, overlay/y-n/prompt/editable precedence, describe-key mapping, dark/light PPM/step evidence, token/secret non-leak. |
-| `155-color-themes.sh` | fast + full | E2E real-Wayland | todo 124 named color themes + modern palette family: shared UI/lexical/tree-sitter palette registry/metadata, --theme legacy aliases/named variants/unknown rejection, script/A-x family/polarity/cycle switching + command filter, Options core.theme.palette/core.theme.mode toggle+redraw/bridge, profile/global palette precedence + --theme override, per-session isolation, logs/status/bridge compatibility, --no-syntax, modern-dark/light PPM probes for editor/Dir/Code/Man/Markdown/VC/top/Assist/tab-top bar/prompt-overlay/panes, token non-leak. |
+| `084-m8-describe-ui.sh` | fast + full | E2E real-Wayland | M8 host describe/UI scenario: multi-view fixture service, single-buffer/sole Dir `q` no-op, core/no-service describe-key, M8-T21 interactive same-pane opens, Dir `o` next-pane/horizontal split, frameless window controls, zoom bridge, binary-open guard, restart control/command exit-7 logs. |
+| `085-profile-config.sh` | fast + full | E2E real-Wayland | Host consumes `trich-init/v1` profile config: places/personal go commands (Dir navigation), bindings into keymap/command dispatch (including builtin bindings), `core.fontSize` precedence explicit `--size` > bridge > profile opt, invalid config warning/fallback; service runs without profile config here (launcher forwarding pinned by `trich-check.sh`). |
+| `086-open-prompts.sh` | fast + full | E2E real-Wayland | Host open-file/open-dir prompt completion, directory listing suggestions, bounded in-memory recents, escape/hidden rejection, `A-x open recent` command. |
+| `087-workspace-search.sh` | fast + full | E2E real-Wayland | Native host workspace-search UI (`workspace-search` + `workspace-search-cancel`): A-x command search, query/path prompts, literal/regex/case/subdir/no-match/truncated/timeout/cancel/error cases, deterministic overlay navigation and exact-line open, concurrent async responses, stale response handling, PPM/ink and query/result/token non-leak. |
+| `088-man.sh` | fast + full | E2E real-Wayland | Native host man page buffer (read-only async `man` + `man-cancel`) with deterministic fake man: A-x command man and `C-h u` prompt, safe page+section input, rendered indented page/title/section/line header, scrolling keys/hooks, section/link navigation and man link open, missing/ambiguous/failed errors, timeout/cancel/close, service-op auto-close, stale isolation, pane-local special buffer draw/bury/restore, global keys, PPM/ink and page/title/path/topic/link/token non-leak. |
+| `089-dir-ops.sh` | fast + full | E2E real-Wayland | Host Dir service operations: hidden/backup visibility chords/commands/script, chmod prompt/prefill/validation/Symbolic+octal, link prompt/empty/existing/workspace symlink, touch selected/marked/script, create-file command, service response fields, listings/status additive fields, PPM and token/prompt-mode non-leak. |
+| `090-edit-keys.sh` | fast + full | E2E real-Wayland | Electron-Bred edit keys/commands and profile bindings: A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e, command table/A-x/describe-key/profile hooks, editable vs Dir/Code/prompt routing, legacy/windowed PPM and token non-leak. |
+| `091-core-editor.sh` | fast + full | E2E real-Wayland | Native core-buffer horizontal scroll + auto-reveal through the core slice. |
+| `092-modind-cg.sh` | fast + full | E2E real-Wayland | Modified-buffer indication (Trich modeline save icon): core clean/modified/undo logs and topbar plain status text with no icon/`[+]`; service edit/undo/save/save-as/revert area-tab save icon, PPM/log/token. |
+| `093-gutter.sh` | fast + full | E2E real-Wayland | Native Trich-like editor line-number gutter in core and service editable panes (geometry/width/current-line highlight/scroll/theme/zoom/PPM/log/token). |
+| `094-cursor.sh` | fast + full | E2E real-Wayland | Pointer cursor kind selection + theme sizing/scale probes: window controls (incl. restart), scrollbar, clickable tabs, Dir cells, Options rows/details, editable text vs gutter/default, additive `host_cursor` probe logs, `XCURSOR_SIZE`, raster theme effective scale. |
+| `095-buffers-modehelp.sh` | fast + full | E2E real-Wayland | Native Buffers list (pane-local host special buffer) + mode/language metadata, Dir tab icon + describe buffer, split/multi-pane `C-o`, bury/close, light-theme plain topbar PPM/log, core surface metadata/describe, PPM/token. |
+| `096-samples-list-nav.sh` | fast + full | E2E real-Wayland | Samples normal Dir view in current pane/editable files: workspace-relative paths, external samples dir bounded `@samples` alias, current split pane, focused n/p list navigation parity (non-editable lists/pickers/overlays; prompts keep typing). |
+| `097-yn-prompt.sh` | fast + full | E2E real-Wayland | Native y/n confirmation inline prompt: Dir delete pane-top inline band (not centered modal), shifted pane content, message first with lowercase yes/no/cancel buttons adjacent, 1.4x message font, bounded ellipsis truncation, first-letter emphasis, no key-hint line, y/n/Left/Right/Tab/Enter/Esc/C-g semantics, pointer hover/click/gap hit-test/hand cursor, dark/light palette, additive dialog logs, PPM pane-top/text/selection, token non-leak. |
+| `098-startup-latency.sh` | fast + full | E2E real-Wayland | Focused startup latency + lazy/parallel cursor/gsettings benchmark: `--exit-after-ready` frame without cursor config/gsettings; parallel gsettings size+theme queries under one 250ms deadline. |
+| `099-globalkeys.sh` | fast + full | E2E real-Wayland | Global key routing, `C-o` pane next/split, `A-g` prefix goto logic-go/home/definition/line (workspace symbols/find references registered but unbound by default), goto-line inline band, `TAGS.mjs` goto-definition, prompt/Options/describe/Dir routing, outside-workspace errors, shrug logs, token/absolute-path non-leak. |
+| `100-shrug.sh` | fast + full | E2E real-Wayland | Native missing-command shrug parity: `shrug` host command via A-x/M-x/profile/command/describe-key/list, Dir/Code/list/overlay missing-key shrug, bound keys/typing unaffected, prompt/execute typing, pending C-x/C-c/A-g/s prefixes, status PPM/logs, token non-leak. |
+| `101-messages.sh` | full only (`# fast: 0`) | E2E + timeout soak | Host feedback: Trich-like host say/yell messages, pane-local Messages special view (split/bury/global keys/scrolling/timeout), direct Code focus/create and `code_unavailable` failure yell/no-blank/no-leak, command/key/script and status styling (hot/quiet/cleared/say/prompt/overlay) across Dir/editable/Code, plus 5.6s real-time hot-message timeout soak; full tier only. |
+| `102-clean-ui.sh` | fast + full | E2E real-Wayland | Clean visible A-x/list UI regression (no telemetry): A-x filter cancel, Buffers/Options escape, session picker, `C-x a`, open-recent, search overlay, PPM/log/token checks. |
+| `103-code-config.sh` | fast + full | E2E real-Wayland | Code agent/model selection and status: code-config script hook, `b`/`p` Code keys, command registry/chooser/picker (agents + provider->model->variant stages, scroll/select/cancel/Escape/C-g), remembered defaults for code-new while default create stays build, session isolation, subagent lane blocked, permission keys unaffected, service/status/PPM evidence, describe-key, workspace/token non-leak. |
+| `103-newline-indent.sh` | fast + full | E2E real-Wayland | Enter/newline editing parity: command registry/A-x/describe-key/profile/script hooks, Enter newline+indent, `C-j`/`A-j` plain new line, JsDoc/comment slash close, self-insert `}` indent, editable vs Dir/Code/prompt routing, PPM/token (legacy + windowed). |
+| `104-about-describe-command.sh` | fast + full | E2E real-Wayland | M8-T24 About help buffer (`C-h a`/`C-h C-a`/`about`) and Describe Cmd (`C-h c`/`describe command`) in service and core contexts. |
+| `105-file-change-guard.sh` | fast + full | E2E real-Wayland | External file-change detection, modified-on-disk indicator, save conflict guard: `--file-watch-interval`, focused status indicator + additive logs, `C-x C-s` inline `File has changed on disk. Overwrite?` y/Enter vs n/Esc/C-g no write/flag loss, apply overwrite, clean/dirty revert clearing indicator, PPM/token/log non-leak. |
+| `106-add-tab.sh` | fast + full | E2E real-Wayland | Add tab (`C-t`/add tab) legacy + windowed: duplicate tabs of same shared editable buffer/view, Dir view identity, key/script/command paths, `A-N` by tab_index, click-tab selection, add from 0-tab area, closing every tab including last (0 tabs/hidden bar), close one duplicate, service layout snapshot, tab-strip PPM, metadata, token non-leak. |
+| `107-pane-edges.sh` | fast + full | E2E real-Wayland | Top/bottom of pane (`A-,`/`A-.`): service editable legacy/windowed, core standalone, command table/A-x/describe-key/profile/script hooks, real xkb Alt+comma/period tokens, scroll-preserving/clamped multi-page/empty/short/wide files, Dir/Code/read-only safe no-ops, PPM/log evidence, token non-leak. |
+| `108-mouse-selection.sh` | fast + full | E2E real-Wayland | Mouse text selection in editable core and service (legacy+windowed): press/drag anchor->point across lines/newlines, release leaves selection, plain click clears, shift-click extends, double-click word/glyph run, triple-click line, wide/combining/tab display cells, horizontal scroll/scrolled window lines, outside-pane motion/release no stray requests, `A-w` copy/`C-w` cut/`C-g`/Escape clear, Dir drag untouched, selection PPM/log/offset evidence. |
+| `109-dabbrev-complete.sh` | fast + full | E2E real-Wayland | Local dabbrev completion `A-/`/complete: command registry/A-x/describe-key, profile binding, script hooks, same-line/before/after/other-buffer search, cycling/duplicate-skip/exhaustion/word-empty echo, undo/mark/dirty, `M-/` redo regression, non-editable Dir/Code/prompt safety, windowed view, PPM, token/env-secret non-leak. |
+| `110-interactive-latency.sh` | fast + full | E2E real-Wayland | Additive interactive latency recorder (`--latency-samples`) and deterministic event-loop bench scheduler (`--latency-bench`) off by default (stdout/PPM unchanged), compact JSONL without typed text/paths, injected input/key-repeat event counts, legacy and windowed modes. |
+| `111-code-prompt-history.sh` | fast + full | E2E real-Wayland | Code prompt/steer editing parity and prompt history: per-session bounded newest-first recall (32, consecutive duplicate suppression, draft save/restore, reopen reset, cancel/empty-safe, service-error retention, session isolation), shared prompt editing (`C-y` clipboard paste precedence, CR/LF/TAB/control single-line normalization, UTF-8 stepping/cap truncation, A-b/M-b/A-f/M-f, `C-k` kill), save-as/open-file prompt coverage, shell/compile history isolation, PPM/log/token/workspace non-leak. |
+| `112-code-click-rows.sh` | fast + full | E2E real-Wayland | Code transcript pointer rows/actions: click maps geometry to ServiceRow and selects via `code-row` row_id with source=pointer; header/blank/no-row clicks consume with no mutation; cursor hand/default; selected-row action chips activate question skip/permission once/always/reject/focus/open-file exact line; double-click single activation; keyboard row keys intact. |
+| `113-render-hotpath.sh` | fast + full | E2E real-Wayland | Renderer hot path (todo 010): optimized default build, bounded glyph/expansion/shaped-run caches, dirty-row partial redraw + double-buffer sync, opt-in `--quiet-log`; partial-vs-forced-full PPM byte parity across typing/cursor/scroll/Dir/theme/zoom/prompt frames; quiet preserves pixels while suppressing hot logs. |
+| `114-open-line-dir.sh` | fast + full | E2E real-Wayland | Electron keymap parity: `C-x o` open line + `C-x d`/`C-x C-d` open directory through host key/command/A-x/script/profile/describe-key; Go core open-line semantics, editable-only routing guards, selection/undo/redo/save, `C-o` pane next/split intact, open-dir prompt open/submit/cancel/validation/recents without direct pre-submit request, `C-x C-j` parent unchanged, `open dir` unbound direct root, PPM/token/log. |
+| `115-overlay-clicks.sh` | fast + full | E2E real-Wayland | Prompt overlays/pickers and Man link pointer interactions: search-results click select/open exact match source=pointer, session picker click switch, attention overlay click focus, open-recent click open, open-file/open-dir suggestion click validated completion/dir descent/confinement/empty safe, header/blank/outside consume no requests, Man footer/inline links open safely/unsafe URL refuse/non-link no-op, cursor probes, PPM/token non-leak. |
+| `116-assist-sidebar.sh` | fast + full | E2E real-Wayland | Assist sidebar shell + contextual summary (todo 026): command registry/A-x/profile/script hooks, right-column layout/PPM main-width reservation/toggle back, narrow clamp/hide, summary refresh on editable/Dir/Code/output/Man and sort/filter/marks/session/status updates, sidebar scroll, topbar clean/echo/shrug/describe/click-to-execute preservation, click containment, light/dark/scale rendering, partial/full dirty-row PPM parity, window-state persistence/old-corrupt-unsafe fallback, safe bounded host_assist logs, token/content non-leak. |
+| `117-dir-windowed.sh` | fast + full | E2E real-Wayland | Windowed v2 Dir listing: bounded `listing.entries` aligned to active viewport window plus additive totals/hidden/backup/kind counts, `service_listing` logs/status/empty-dir/rich columns, row actions (open file/dir, chmod, link, touch, mark/toggle-marks, create file, up/back) on windowed rows with offscreen selection metadata. |
+| `118-input-pipeline.sh` | fast + full | E2E real-Wayland | Ordered non-blocking interactive input pipeline + conflict retry policy: rapid text/key burst through real event loop (no lost/duplicate/reordered chars, exact point/undo/save), explicit save/quit/prompt/resize barriers, concurrent watcher seq churn retried/rebased without dropping input, Dir move/select during churn, windowed conflict bounded payload, async-scroll regression, `--script`/`--send-key` sync compatibility, disconnect while queued input outstanding. |
+| `119-safe-quit.sh` | fast + full | E2E real-Wayland | Safe quit/restart/close guard (todo 023): clean immediate quit, dirty buffer `C-x C-c` prompt (n/Esc/y), save-all including hidden/closed-tab dirty buffers, bounded list truncation, save failure staying running with partial save+conflict intact, busy Code agents before dirty files (plural prompt/cancel/Yes/Esc/fresh retry), restart wording/source command/titlebar, window-control/toplevel close second-request ignore, raw `C-q`/Escape guard, optional save-and-exit/relaunch commands, PPM/dialog/log/token non-leak. |
+| `120-assist-extras.sh` | fast + full | E2E real-Wayland | Assist sidebar mode extras and clickable navigation (todo 027): Dir counts + Code Sessions (titles/status/current, click switch, None/empty), Code Session title/Main/Subagents/Subsessions extras (headings, statuses/current marker, click switches, current/stale no-op, section scroll preserved), Man Sections list from host Man result (current marker, click jump, n/p preserved, hidden with no sections), editable Pages (N) form-feed/CRLF pages, current marker, click point/reveal, no pages without formfeed/diff/patch, dir line extra, partial/full PPM parity, light/dark/scale, pointer click cursor/action, safe bounded logs/token/secret non-leak. |
+| `121-pane-resize.sh` | fast + full | E2E real-Wayland | Resizable split panes/frames (todo 022): divider hit-test + drag for vertical/horizontal splits, live resize requests with base_seq + updated pane geometry, min-size clamp, click-without-drag consume/no pane focus, resize cursor probes, scrollbar/tab/editable click precedence unaffected, PPM evidence, pane split/max/close regression, restore ratio rendering, token non-leak. |
+| `122-frame-pacing.sh` | fast + full | E2E real-Wayland | Frame-pacing pipeline (todo 030/047): up to two in-flight frame callbacks (one per shm buffer) so input response presents when buffer free; rapid typing/scroll/zoom/theme/split/overlay/prompt/resize transitions preserve input order, exact save, per-commit frame-done attribution, per-attach shm-buffer/canvas pixel parity (including busy-buffer catch-up damage), partial-vs-full pixel parity under pipelined frames. |
+| `123-option-scope.sh` | fast + full | E2E real-Wayland | Options overlay scope markers/target layer/bridge: scope-aware option status/toggle/select/set/delete, global/profile switching and refresh, theme PPM parity both directions, scale=2 parity under second headless Weston, bounded bridge JSON + oversized pending map rejection, safe logs and secret/token non-leak. |
+| `126-shell-compile.sh` | fast + full | E2E wrapper | Host E2E wrapper; runs top-level `test-shell-compile.sh` under its own private Weston/runtime/socket; parallel-safe (shell command in buffer/compile: command/keys, prompts/history, output view rendering/scroll/title/status/exit, rerun/read-only/bury, token non-leak). |
+| `127-shell-errors.sh` | fast + full | E2E wrapper | Host E2E wrapper; runs top-level `test-shell-errors.sh` under its own private Weston/runtime/socket; parallel-safe (compile/shell diagnostic navigation: next/previous error commands + output-mode keys n/p, A-x/script hook, stop/skip, open-file replace/point, Enter on diagnostic line, legacy/windowed reveal, role/context safety, token non-leak). |
+| `128-shell-runline.sh` | fast + full | E2E wrapper | Host E2E wrapper; runs top-level `test-runline.sh` under its own private Weston/runtime/socket; parallel-safe (run-this-line/run-code/run-region: command table + A-x contexts, editable-only routing, current line/fenced/inline/region/mark, script hooks, rerun/output status, legacy+windowed views, token/secret non-leak). |
+| `129-code-mounts.sh` | fast + full | E2E real-Wayland | Code-new per-buffer container mount checklist (todo 048): code-mounts checklist render/navigation/toggle/confirm/cancel, value 0/1 defaults, `[ro]` marker metadata/UI, explicit selected mounts/work in create, script hooks, empty candidates, code-mounts failure Yell/no-mutation/non-leak, static fallback, PPM/theme/scale/partial-redraw/non-leak. |
+| `130-pending-status.sh` | fast + full | E2E real-Wayland | Pending key-sequence display in top bar: unresolved `C-x`/`C-h`/`C-c`/`A-g`/profile/Dir-`s` prefixes shown as clean bracketed tokens and cleared on resolution/cancel/focus/prompt/overlay; script `key` + live rawkey modifier preservation, unbound shrug fallthrough, prompt/overlay precedence, PPM/no-stale-pixel evidence, core pending status log, token/absolute-path non-leak. |
+| `131-top-processes.sh` | fast + full | E2E real-Wayland | Built-in top/processes surface host UI (todo 060): A-x/registry/script open, procps summary header + sortable columns + cursor/scroll/click (row select + header sort with multi-line geometry), filter prompt, tabs/splits, windowed `processes-update` live updates, focus/theme/zoom/resize, error state, read-only/redacted rendering, `s m`/`s p` chords and live rawkey, pending `[s]`, describe-key, no secret/token/comm leaks. |
+| `132-top-attribution.sh` | fast + full | E2E real-Wayland | Built-in top attribution overlay host UI (todo 062): additive trich columns (profile/context/kind/ref), attribution summary header, filtering/sorting by attribution fields, windowed `processes-update` redraws on metadata changes, preservation of the 058 host-window-only role/redaction boundary. |
+| `133-dir-root.sh` | fast + full | E2E real-Wayland | Root/absolute Dir navigation: `C-x d` submit `/` opens filesystem root (not blank) with canonical `/...` paths/title/status, root prompt suggestions, n/p/`^`/`g` navigation and refresh, pointer click open and header root-segment navigation, Dir back history `/` <-> child, `C-x C-j` parent no-op at `/`, rows/status/PPM, structured OS errors for missing/non-directory absolute paths, token non-leak. |
+| `134-makefile-window.sh` | fast + full | E2E real-Wayland | Makefile tree-sitter window framing (`077`): multi-screen Makefile fixture with comments/variables/`$(shell ...)`/continuations/nested conditionals/includes/tab recipes/long lines/broken final line; page/scroll across recipe/conditional boundaries, no transient red ERROR block on ordinary lines, error coloring only broken line, stable top-of-file PPM on return, tree-sitter ready window logs. |
+| `135-man-style.sh` | fast + full | E2E real-Wayland | Man page styled rendering: service style spans (headings/bold/italic/underline/links/normal + SGR color) rendered with Trich palette colors (headings blue/`--clr-nb0`/SYN_TYPE, bold emphasis text_emph, etc.) in dark/light themes while pointer link hit-testing geometry lands exactly. |
+| `136-goto-picker.sh` | fast + full | E2E real-Wayland | Todo 066 goto-definition candidate picker: single candidate opens directly (legacy log/path unchanged); duplicate names open bounded picker overlay (name/kind/scope/path/line/provider); Up/Down/script index/candidate_id selection, Enter and double-click open selected target with one seq bump; Esc/C-g cancel no request/mutation; PPM overlay/selection/open/cancel; safe relative logs, token/secret non-leak; script hooks. |
+| `137-css-syntax.sh` | fast + full | E2E real-Wayland | CSS syntax highlighting parity: native detection/mode, tree-sitter READY highlight classes/palettes dark+light, lexical fallback, timeout/budget degradation, windowed page/scroll stability, malformed/random safety, token non-leak. |
+| `138-vc.sh` | fast + full | E2E real-Wayland | Todo 039/103 native VC/Git viewer: `C-x v` prefix commands (diff/status/log/refresh/next/prev/open/close), registry/A-x/describe-key/profile/script, bounded read-only Go service vc diff/status/log/info with branch/HEAD/upstream/remote-without-URL, multi-file equal/hunks/source open, scroll/click hit-testing/pointer cursor, refresh/close/cancel/non-git error UX, theme/scale/partial-vs-full PPM parity, timeout/cancel/stale isolation, safe logs and no secret/remote-URL/token/line leak. |
+| `139-prompt-editors.sh` | fast + full | E2E real-Wayland | Todo 087 prompts-as-real-editors: window-owned transient prompt editor backed by slice core keymap: mark/region copy/cut/yank, kill-ring coalescing, yank-roll, undo/redo, word delete/motion/case, word/char transpose, quoted/UTF-8 insert, `C-u` clear across shell/compile and other prompt kinds; history/completion/execute/picker/confirm precedence; pending `C-x`/`C-c` prefixes resolved inside prompts without profile/global/service leaks; clipboard normalization; active-mark `C-g`/Escape vs cancel semantics; non-editable confirm/picker preservation; PPM diff; token/secret/window-state/workspace non-leak. |
+| `140-assist-vc.sh` | fast + full | E2E real-Wayland | Todo 040/110 Assist sidebar VC/Git branch context + pinned bottom Dir footer: cached async 039 vc info snapshot (no host git/synchronous subprocess), branch/head/dirty/detached/unborn/non-git/not-loaded states, focus/nested-repo updates, explicit refresh + save-induced dirty update, VC viewer info/status/log mirroring, clickable vc-status/vc-log row actions, headingless Dir footer last across editable/Dir/Code/Man/About with file/listing/workspace/cwd scopes, bounded path display, small-window scroll reachability, footer/VC pointer cursor/hover/click consistency, light/dark/scale PPM, bounded safe logs and token/remote-URL/branch/content non-leak. |
+| `141-symbol-ux.sh` | fast + full | E2E real-Wayland | Todo 068 symbol UX end-to-end: `A-g d`/goto definition candidate picker preview/split/history across gvmd+gvm-libs roots, workspace symbols prompt (typed filter -> async query/selection/activate/cancel/stale/timeout no-op), find references bounded list jump/history (both unbound by default; `A-g s`/`A-g r` stay in owner's A-g init namespace and shrug when unbound), cross-root editable open/save/restore, agent-cli semantic parity and read-only denial, clean secret/token-free logs, PPM overlay checks. |
+| `142-markdown-viewer.sh` | fast + full | E2E real-Wayland | Todo 076 native rendered Markdown viewer: samples Dir Enter renders read-only Rich view / `e` edits source and saves / `rich`/view renders editable; Dir `e` editable vs Enter render; read-only typing/undo/save no-ops; link/anchor/external xdg-open argv safety; relative markdown/editable targets, escape/missing errors; command list/describe-key/profile binding; pointer link hit-test/body noop/anchor jump; light/dark/scale=2 PPM + partial redraw; split/tab/pane/close/multi-view; binary/oversized/unclosed-fence fallbacks; restore path-only re-render/updated/missing fallback; samples alias/secret/token/absolute-path non-leak. |
+| `143-process-detail-actions.sh` | fast + full | E2E real-Wayland | Todo 063 top row detail overlay and owner-approved safe actions: bounded detail overlay open/close/scroll/refresh/vanished PPMs, host-local copy PID/detail via clipboard without confirmation/service mutation, y/n/Cancel confirmation (No/Cancel no-op) for own-instance focus-session and open-log, own bounded redacted log overlay open/scroll/close/cancel, out-of-scope denial, stale selection-change confirm no-op, no destructive top commands, socket capability/role denial matrix, secret/token/log-content non-leak in host/service logs/PPMs. |
+| `144-vc-equal.sh` | fast + full | E2E real-Wayland | Todo 103 native VC equal parity: `C-x v =`/`vc equal` whole-tree working diff across modified/staged/deleted/renamed/untracked (large untracked skip note), not just focused file; per-file hunk path mapping opens source lines across files; `<`/`>` and vc previous/next walk HEAD~n and log picks with Start/End-of-log structured yells and return to working-tree diff; `C-u C-x v =`/`vc equal branch` diffs against origin/main merge base; `vc diff` explicit path/mode single-file remains; PPM/ink + log evidence, read-only/no secret or commit-subject leaks. |
+| `145-top-layout-cmdline.sh` | fast + full | E2E real-Wayland | Todo 120 built-in top procps-like multi-line summary/table layout and `c` full-command vs short-comm toggle: header-row geometry (click/scroll/window), default full command with bounded/redacted cmdline, `c` key/command/script/A-x/describe-key discoverability, state preservation across actions, no sentinel/token leaks in logs/PPMs. |
+| `146-vc-log.sh` | fast + full | E2E real-Wayland | Todo 105 native VC log parity: full `vc log` on `C-x v L`, one-line on `C-x v l`, search prompts on `C-x v S`/`C-x v s`, command list/describe-key/A-x dispatch; all 55 commits (no implicit 20 cap) for full/one-line, explicit-limit truncation marker/footer, multiline body rows, `-S` search variants, prompt history/empty/too-long rejection/no request/term redaction; highlighted full/one-line rows (hash accent/clickable, distinct field colors), selection cursor, n/p/Tab/C-Tab navigation, Enter/e/`=`/hash-row click commit-patch read-only, `<`/`>` stepping, `L` full conversion, g/l refresh, PPM/theme/scale partial-full parity, no subject/body/search-term/remote/token leaks. |
+| `147-middle-primary.sh` | fast + full | E2E real-Wayland | Todo 109/146 middle-click PRIMARY paste + focused selection publication: Wayland BTN_MIDDLE/script focuses pane/view, places point at clicked cell, pastes bounded PRIMARY text as one undoable edit; MIME variants (text/plain;charset=utf-8/UTF8_STRING/text/plain), missing/empty/oversized/non-UTF8 no-op without mutation, editable prompt normalized paste + invalid fallback, yes/no + Dir read-only no-op, focus switch without left-click actions, selected text published as PRIMARY (focus/unfocus/cancel/send), `--primary-text` override, legacy+windowed service, dark/light/scale PPM/log/token/secret non-leak. |
+| `148-host-persistent-buffers.sh` | fast + full | E2E real-Wayland | Todo 144/118 service-backed persistent built-in pane buffers: About/Options/Man/Buffers/Describe/Describe Cmd/Messages/VC (plus restored Samples/top) as shared ring/buffer-list records, singleton reuse/scroll preservation, About link->Dir->bury, split per-pane scroll, normal close-buffer/reopen identity, read-only/quit guards, dark/light PPM, token/secret non-leak. |
+| `149-tab-bar-zero.sh` | fast + full | E2E real-Wayland | Focused last-tab/hidden-bar geometry regression (todo 121): last-tab close keeps live tab/panes/content/ring in hidden-bar/tabless state with no reserved row (pane y=0/full rows), stale tab-coordinate clicks send no tab request, hidden select/next/prev/repeat-close safe no-ops, `C-t`/open-file reveal bar with fresh IDs preserving original live tab; legacy dark default size + windowed light zoomed size. |
+| `150-dir-header.sh` | fast + full | E2E real-Wayland | Todo 116 owner follow-up: Dir entry-only listings (no synthetic `../` parent row) + Trich-style pinned clickable absolute-path header: Dir icon + link-colored absolute path segments (`/` + every absolute prefix), header clicks navigate Dir buffer to exact absolute targets (workspace base/sub/nested, filesystem root `/`), `@samples` alias same-path confined, clear-marks header control, row clicks below header, marks/selection/scroll/windowed bounds, no parent row anywhere, dark/light PPM header link color, token/absolute-samples non-leak. |
+| `151-touchpad-bounds.sh` | fast + full | E2E real-Wayland | Todo 119 touchpad axis/async scroll must not wedge at top/bottom of long buffer: reaching bound and continuing outward can receive clamped view-scroll reply with unchanged visible hash; host releases per-frame async-scroll gate without unrelated redraw, preserves reverse/continuing deltas queued behind reply, moves immediately; sync touchpad top/bottom/reverse, kinetic fling hit-bound then reverse gesture, async coalescing across boundary no-op, bounded requests/frames while pegged at bound. |
+| `152-tabbar-emph.sh` | fast + full | E2E real-Wayland | Focused tab-bar emphasis/no-bracket regression: current/active tab title, Dir icon/label and close target use palette text_emph; other tabs use regular tab text (`tab_text`); labels have no `[ ]` brackets and active/inactive entries share geometry (one leading padding + title/icon + one trailing cell); active trailing cell after title is close hit target, active title/leading safe no-op, any inactive entry cell selects; legacy dark/light, windowed light zoomed, scale-2 dark PPM color/no-bracket probes + click geometry. |
+| `153-about-global-init.sh` | fast + full | E2E real-Wayland | Todo 108/153 focused About -> Global Init link/path metadata: launcher/JS config-home rules (`XDG_CONFIG_HOME` absolute, `HOME/.config` fallback, relative/unsafe fallback, lexical normalization, unavailable), clickable file link open-file request, missing-target safe error, cursor hover, dark/light/scale PPM link styling, token/profile-secret non-leak. |
+| `155-color-themes.sh` | fast + full | E2E real-Wayland | Todo 124 named color themes + modern palette family: shared UI/lexical/tree-sitter palette registry/metadata, `--theme` legacy aliases/named variants/unknown rejection, script/A-x family/polarity/cycle switching + command filter, Options `core.theme.palette`/`core.theme.mode` toggle+redraw/bridge, profile/global palette precedence + `--theme` override, per-session isolation, logs/status/bridge compatibility, `--no-syntax`, modern-dark/light PPM probes for editor/Dir/Code/Man/Markdown/VC/top/Assist/tab-top bar/prompt-overlay/panes, token non-leak. |
+| `156-code-enter-prompt.sh` | fast + full | E2E real-Wayland | Focused Code buffer `Enter`/`Return`/`C-m` opens fresh Code prompt entry (`code-prompt`) for active/selected Code session through existing editor-backed prompt/history path instead of activating selected row or `action_open_path`; live rawkey Return + script Enter/Return/C-m, selected action row/selected diff row/offscreen row/no-row fake service/subagent lane/read-only role, prompt/overlay/question/y-n precedence, cancel no mutation, per-session history parity, PPM/log/token/workspace non-leak, explicit command/script/pointer row action parity. |
+| `157-dir-header-absolute.sh` | fast + full | E2E real-Wayland | Todo 116 follow-up: Dir header absolute path + every element clickable: absolute workspace path segments (root `/`, first absolute component `/tmp`, workspace base, nested/current segment), exact absolute Dir navigation title/listing/row/history, long-path truncation + horizontal scroll with hit-testing mapped to correct clipped segment, pinned root/blank no-op clicks, token/workspace non-leak. |
+| `158-top-followup.sh` | fast + full | E2E real-Wayland | Todo 120 owner follow-up for built-in top: direct `M`/`P` memory/CPU sorts (script + live rawkey shift tokens, repeat direction toggles, `s m`/`s p` intact), `1` per-CPU `%Cpu` line toggle + aggregate fallback, `m` MiB Mem/MiB Swap line toggle, command-list/A-x/describe-key discovery (processes-scoped only), dynamic header-row click/scroll geometry, header-aware view-scroll clamp, scrollbar drag/arrow/hit-testing restricted to process-table viewport across toggles, dark/light PPM gutter-top evidence, surface scoping on editable, secret/token/log non-leak. |
+| `159-tabless-live-startup.sh` | fast + full | E2E real-Wayland | Focused todo 121 follow-up regression: fresh blank startup hides tab bar with no reserved row (hidden live implicit startup Dir tab, legacy dark + windowed light/zoomed PPM/log/geometry, `C-t` reveals with fresh clone IDs); nontrivial hidden last-tab (split panes, two buffers, unsaved edits, scroll; close last tab via command keeps exact panes/buffers/content/focus/scroll live; hidden bar persists across select/next/prev/repeat-close/redraw/scroll/open-file-in-current-pane/close-buffer fallback; `C-t`/open-file reveal preserving original hidden tab/layout + fresh IDs); legacy 0-tab restore file compatibility hidden blank area y=0 no bar. |
+| `160-display-buffer-keys.sh` | fast + full | E2E real-Wayland | Todo 125 uniform display/view-buffer loose standard: `q` bury, `Space` page down, `Backspace` page up across top (main table/header geometry/boundaries/cursor/filter/sort preserved), Dir, Markdown, VC, Man, output, Samples, Options, Buffers, Describe Buffer, About, Describe Command, Messages; single-buffer top `q` no-op, detail-overlay `q` close precedence, editable/prompt/y-n/overlay non-interference, describe-key mapping, dark/light PPM/step evidence, token/process-secret non-leak. |
 
 ## Top-level suite cases (`--with-toplevel`)
 
+The 5 manifest-scheduled top-level cases below are all full-tier cases (0 in
+the fast worker subset). The extra top-level scripts in `host-wayland/` are
+standalone/direct helpers or wrappers as noted under Runner defaults above.
+
 | Case | Tier | Class | Coverage / mapping |
 |---|---|---|---|
-| `test-clipboard.sh` | fast + full (`--with-toplevel`) | E2E real-Wayland | Clipboard/PRIMARY/kill-ring/raw-key selection coverage (standalone top-level script). |
-| `test-saveas.sh` | fast + full (`--with-toplevel`) | E2E real-Wayland | Save-as/new/overwrite/revert/path-safety/Code/Dir coverage (standalone top-level script). |
-| `test-editops-legacy.sh` | fast + full (`--with-toplevel`) | E2E real-Wayland (split case) | Independent runner case for test-editops.sh legacy mode; all phase1-7 edit/comment/trim/hscroll/wide/PPM/security assertions preserved. |
-| `test-editops-windowed.sh` | fast + full (`--with-toplevel`) | E2E real-Wayland (split case) | Independent runner case for test-editops.sh windowed mode; same assertions as legacy with --windowed-view. |
-| `test-keys.sh` | fast + full (`--with-toplevel`) | E2E real-Wayland | Live xkb/rawkey, modifier, goto-line, Dir/open-file, describe/command, profile coverage. |
+| `test-clipboard.sh` | full (`--with-toplevel`) | E2E real-Wayland | Editable region/clipboard/kill-ring: host shortcuts + command table + script clipboard hooks + kill-ring/log assertions + byte-exact save/undo/redo + read-only Code/Dir safety + no-focus fallback + real `wl_data_device` selection write. |
+| `test-saveas.sh` | full (`--with-toplevel`) | E2E real-Wayland | Save-as/new/overwrite/revert/path-safety/Code/Dir coverage: prompt default/inline editing/cursor, new file, overwrite confirm/cancel, A-x save as/revert commands, outside path/errors/invalid syntax/binary/symlink safety, read-only/Code/Dir safety, dirty revert confirm/cancel, external disk reload/point/no-write, clean/missing errors, legacy/windowed, PPM/log/token non-leak. |
+| `test-editops-legacy.sh` | full (`--with-toplevel`) | E2E real-Wayland (split case) | Independent runner case for `test-editops.sh` legacy mode; all phase 1–7 edit/comment/trim/hscroll/wide/PPM/security assertions preserved. |
+| `test-editops-windowed.sh` | full (`--with-toplevel`) | E2E real-Wayland (split case) | Independent runner case for `test-editops.sh` windowed mode; same assertions as legacy with `--windowed-view`. |
+| `test-keys.sh` | full (`--with-toplevel`) | E2E real-Wayland | Live xkb/rawkey key event path: synthetic evdev keycodes/modifier state, C-x A-b, Ctrl-leftover/Meta/Mod4/Shift variants, modifier pending-prefix preservation, live A-g l/e/d/h, C-o pane next/split, prompt C-x C-j, unbound A-g shrug, modifier/token repeat suppression, isearch exit, pending C-x status/PPM, token/absolute-path non-leak. |
+
+## Logic-go stages (`logic-go/test.sh`)
+
+Stage list and tier membership from `logic-go/test.sh --list` and
+`bench/test-tiers.json` (60 total: 27 fast+full, 33 full-only; 0 skipped in
+full).
+
+| # | Stage id | Tier | Coverage / name |
+|---:|---|---|---|
+| 1 | `1/40` | fast+full | wrapper on-demand build |
+| 2 | `2/40` | fast+full | Go unit tests (slow-subscriber nonblocking, view parity, audit sanitize) |
+| 3 | `3/40` | fast+full | compile C baseline into temp dir (no writes under slice/) |
+| 4 | `4/40` | full | scenario parity vs C baseline + contract checks |
+| 5 | `5/40` | fast+full | legacy v0 protocol sessions: direct-vs-protocol canonical output, file/point, error probes |
+| 6 | `6/40` | fast+full | protocol v1 context service checks vs C baseline |
+| 7 | `7/40` | fast+full | socket transport/auth/roles/multi-client/slow-subscriber/lifecycle checks |
+| 8 | `8/40` | fast+full | legacy v0 raw protocol transcript parity vs C baseline |
+| 9 | `9/40` | full | oracle-flow fields (open-edit-save, search-forward, open-file-prompt) |
+| 10 | `10/40` | fast+full | temp workspace cleanup |
+| 11 | `11/40` | full | agent CLI socket demo (headless edit/search/save, token/role, conflict) |
+| 12 | `12/40` | fast+full | M3-T6 unified surfaces/layout/Code adapter/Dir checks |
+| 13 | `13/40` | full | M3-T5 restore/reattach schema, first frame, async Code/HTTP reattach, isolation, metrics |
+| 14 | `14/40` | full | M3-T4 version-keyed warm standby pool, isolation, fallback, cleanup, cold/warm/restore metrics |
+| 15 | `15/40` | fast+full | M5-T1 live Dir watcher + file ops/marks/reveal checks |
+| 16 | `16/40` | full | M5-T2 Code/subagent attention + diff UX + open-file create checks |
+| 17 | `17/40` | full | M5-T7 protocol/socket/watcher/restore adversarial hardening + soak checks |
+| 18 | `18/40` | full | M6-T1 code-session create (fixture/HTTP/real-compatible, focus/seq/errors) |
+| 19 | `19/40` | full | M6-T12 expanded scenarios + C/Go byte-parity/contracts check |
+| 20 | `20/40` | full | M6-T10 edge fixture translation (two mains/streams/inbox/questions/restore) |
+| 21 | `21/40` | full | M6-T4 Code external-stream row cursor/selection/activation checks |
+| 22 | `22/40` | fast+full | M6-T5 Dir mark consistency + bulk marked operations checks |
+| 23 | `23/40` | full | M6-T6 editor keymap search/prompt cursor/word motion checks |
+| 24 | `24/40` | full | M6-T7 restore attention cursor/scroll clamp/listing/fields/metadata checks |
+| 25 | `25/40` | full | M6-T8 Dir watcher pane-attached scope checks |
+| 26 | `26/40` | fast+full | M6-T17 contracts validator bare (save) scenario/trace regression check |
+| 27 | `27/40` | fast+full | todo 075 path-access checks for outside-workspace open/save + Dir listing/navigation + root/absolute canonical paths |
+| 28 | `28/40` | full | M6-T11 opencode HTTP/SSE adapter resilience edge checks |
+| 29 | `29/40` | full | M6-T19 agent CLI semantic code-row/code-session checks |
+| 30 | `30/40` | full | M6-T18 Dir watcher stale-mark pruning on out-of-band changes checks |
+| 31 | `31/40` | full | M6-T16 opencode event fidelity (info-only/option value/reattach settle/metadata) checks |
+| 32 | `32/40` | full | M6-T22 Code external row cursor/selection restore/reattach checks |
+| 33 | `33/40` | fast+full | M7-T4 native query-replace (A-%) checks |
+| 34 | `34/40` | fast+full | M7-T6 native Dir sort time/direction checks |
+| 35 | `35/40` | full | M7-T9 native pane close/max checks |
+| 36 | `36/40` | full | M7-T15 service large-file foundation checks |
+| 37 | `37/40` | full | M7-T16 windowed view v2 checks |
+| 38 | `38/40` | full | Dir default sort/navigation/scroll + large-tree watcher latency checks |
+| 39 | `39/40` | full | M8-T6 multi-adapter opencode manifest/routing/restore checks |
+| 40 | `40/40` | fast+full | M8-T14 URL validation/redaction, discovery scope, metadata sanitization, restore/attention collisions |
+| 41 | `41/40` | full | native shell command in buffer / compile runner, roles, caps, timeout, restore, secrets |
+| 42 | `42/42` | fast+full | S2/M8 per-buffer container mount privacy audit checks |
+| 43 | `43/43` | fast+full | workspace-search service/agent-cli checks |
+| 44 | `44/44` | full | man page read service/socket/agent-cli checks |
+| 45 | `45/45` | fast+full | regular editable buffer save audit checks |
+| 46 | `46/47` | fast+full | Dir chmod/touch/link metadata and symlink file ops checks |
+| 47 | `47/47` | fast+full | Dir hidden/backup visibility defaults/toggles/watcher/restore/agent-cli checks |
+| 48 | `48/48` | fast+full | Electron-Bred edit keys/commands (A-d/A-Backspace/A-c/A-l/A-u/A-t/C-x t/A-=/C-A-a/C-A-e) checks |
+| 49 | `49/49` | full | opencode session discovery scope + explicit attach + sanitized diagnostics checks |
+| 50 | `50/50` | fast+full | code-config agent/model catalogs, switching, status, create-with-model, restore + HTTP auth/redaction/errors checks |
+| 51 | `51/51` | fast+full | service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions) |
+| 52 | `52/52` | fast+full | native split pane resize ratios/addressing/clamp/close-split-max/restore checks |
+| 53 | `53/53` | full | service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open) |
+| 54 | `54/55` | fast+full | focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore) |
+| 55 | `55/55` | full | todo 059/120 processes surface, procfs sampler, procps layout/cmdline top checks |
+| 56 | `56/56` | full | todo 066 tags++ provider: cached async multi-root symbol candidates, host picker service checks |
+| 57 | `57/57` | fast+full | todo 039 bounded async VC/Git read service diff/status/log/hunks checks |
+| 58 | `58/58` | full | todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks |
+| 59 | `59/59` | full | todo 076 native markdown parser/render/view/links/restore checks |
+| 60 | `60/60` | full | todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks |
+
+## m5/check stages (`m5/check.mjs`)
+
+Stage list and tier membership from `m5/check.mjs --list` and
+`bench/test-tiers.json` (11 total, 4 fast, 11 full; full orchestrator replaces
+`logic-go-test` and `host-wayland-check` with top-level workflow stages).
+Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
+`m4-check`, `oracle`, `m5-perf`, and `m5-workflow`.
+
+| Stage | Tier | Coverage / description |
+|---|---|---|
+| `build` | fast+full | build logic-go + host-wayland prerequisites |
+| `fixture` | fast+full | M5 cockpit fixture view/diff/attention assertions |
+| `logic-go-test` | full | logic-go/test.sh full stage suite |
+| `agent-cli-demo` | fast+full | agent-cli demo edit/search/save |
+| `agent-cli-socket-demo` | full | agent-cli socket demo token/role/conflict |
+| `host-wayland-check` | full | host-wayland make check full host suite |
+| `m4-check` | full | m4 deterministic + real-smoke check |
+| `contracts` | fast+full | scenario contract check/replay |
+| `oracle` | full | oracle fixture static validation (legacy Electron opt-in) |
+| `m5-perf` | full | m5 cold/warm/restore perf budgets |
+| `m5-workflow` | full | m5 workflow-host.sh |
 
 ## Assertion-preservation and test-only robustness notes
 
-- No baseline assertion, canonical PPM/state/frame/trace check, or service/scenario contract was removed or weakened. Changed test-only robustness points:
-  - `tests/129-code-mounts.sh`: async fake-supervisor `ensure` log lines are compared as an unordered set of mount sets (both explicit selected-mount arrays still required).
-  - `test-shell-errors.sh`: compile completion metadata may land on the submit step or `shell-wait` step depending on scheduler timing (same metadata regex/status assertions preserved).
-  - `test-editops.sh`: samples watcher restore waits for `file_watch` count to remain stable before the next host script, avoiding a delayed watcher seq conflict under parallel load.
-  - Readiness/cleanup polling sleeps shortened from 0.1s to 0.02s with loop bounds scaled 5x to keep the same bounded timeouts.
-  - `test-shell-errors.sh` comment/metadata assertion accepts step 4/5 timing while keeping the same service output metadata check.
-  - `test-editops` `/tmp` step/PPM assertions and all canonical PPM checks unchanged.
+- No baseline assertion, canonical PPM/state/frame/trace check, or
+  service/scenario contract was removed or weakened. Changed test-only
+  robustness points:
+  - `tests/129-code-mounts.sh`: async fake-supervisor `ensure` log lines are
+    compared as an unordered set of mount sets (both explicit selected-mount
+    arrays still required).
+  - `test-shell-errors.sh`: compile completion metadata may land on the submit
+    step or `shell-wait` step depending on scheduler timing (same metadata
+    regex/status assertions preserved), and its comment/metadata assertion
+    accepts step 4/5 timing while keeping the service output metadata check.
+  - `test-editops.sh`: samples watcher restore waits for `file_watch` count to
+    remain stable before the next host script, avoiding a delayed watcher seq
+    conflict under parallel load.
+  - Readiness/cleanup polling sleeps shortened from 0.1s to 0.02s with loop
+    bounds scaled 5x to keep the same bounded timeouts.
+  - `test-editops` `/tmp` step/PPM assertions and all canonical PPM checks
+    unchanged.
   - `tests/061-m6-code.sh` prompt edit sequence now uses `A-Backspace` for
     previous-word deletion (the real editor binding); `C-w` is region cut in
     real-editor prompts (todo 087), covering the same resulting prompt text.
-- `# serial: 1` remains on `078-m7-tree-sitter.sh` (CPU/10MiB timing stress). `126/127/128` no longer serialize: each runs its own top-level script with private Weston/runtime/socket and passed concurrent repeat stress.
+- `# serial: 1` remains on `078-m7-tree-sitter.sh` (CPU/10MiB timing stress).
+  `126/127/128` no longer serialize: each runs its own top-level script with
+  private Weston/runtime/socket and passed concurrent repeat stress.
+- `tests/160-display-buffer-keys.sh` is the todo 125 loose-standard coverage;
+  `tests/154*.sh` does not exist on main (see Pending / numbering gap).
 
 ## Fast/full classification summary
 
-1. **In-process/direct C harness:** `005` (pure helpers/parser/metrics/PPM writer + `ppm-check`), `006` fixture self-check (uses one host process for fixture scenarios and one canonical scenario reset pair).
-2. **Real-Wayland host E2E:** all other feature scripts and the 5 top-level cases (legacy scenario/core/service/Code/Dir/prompts/special views/render/cache/input/PPM), scheduled on the runner's shared per-shard headless Weston with private per-script runtime/service/temp state and private-Weston fallback (`TRICH_HOST_TEST_PRIVATE_WESTON=1` or missing socket).
-3. **Stress/soak full-only (`# fast: 0`):** `077` windowed large-view stress, `078` tree-sitter 10MiB/timing stress (`# serial: 1`), `101` 5.6s real-time message-timeout soak. Full tier still runs all three explicitly; no silent skips.
+1. **In-process/direct C harness:** `005` (pure helpers/parser/metrics/PPM
+   writer + `ppm-check`), `006` fixture self-check (one host process fixture
+   scenarios and canonical scenario reset pair).
+2. **Real-Wayland host E2E:** all other feature scripts and the 5 top-level
+   cases (legacy scenario/core/service/Code/Dir/prompts/special views/render/
+   cache/input/PPM), scheduled on the runner's shared per-shard headless
+   Weston with private per-script runtime/service/temp state and
+   private-Weston fallback (`TRICH_HOST_TEST_PRIVATE_WESTON=1` or missing
+   socket).
+3. **Stress/soak full-only (`# fast: 0`):** `077` windowed large-view stress,
+   `078` tree-sitter 10MiB/timing stress (`# serial: 1`), `101` 5.6s
+   real-time message-timeout soak. Full tier still runs all three explicitly;
+   no silent skips.
