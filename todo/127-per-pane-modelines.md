@@ -1,10 +1,10 @@
 # 127 — Per-buffer modelines belong at the top of the pane holding that buffer, not once at the top of the frame/window
 
-Status: done 2026-12-24 — merged `c330f11` (127 per-pane modeline row geometry/draw/log/hash/redraw/damage/special-view geometry/disk suffix, tests/161 per-pane-modelines + pointer/modeline fixes, host WAYLAND docs + README; docs test coverage refresh and 112 tier test161 in main; branch `agent/trich-todo-127-pane-modelines` removed).
+Status: done 2026-12-24 — merged `c330f11` (127 per-pane modeline row geometry/draw/log/hash/redraw/damage/special-view geometry/disk suffix, tests/161 + pointer fixes, docs/tier counts); follow-up scroll/reveal geometry fix is in-flight on branch `agent/trich-fix-modeline-scroll` WIP `824b5bc` ("wip(127): content-row-aware pane scroll/reveal geometry"), not yet merged; branch `agent/trich-todo-127-pane-modelines` removed.
 Priority: p1
 Area: host pane chrome / per-pane modeline rendering / layout geometry /
 focus+pointer / status surfaces / tests+docs
-Verified against: main `c330f11` (2026-12-24; 127 merged through `c330f11`/`1c1c146`; 106 profile go targets current-dir commit `cdb9204`; in-flight 106 fixtures WIP `515920a`, symbol baseline WIP `a1deaad`)
+Verified against: main `a11147d` (2026-12-24; 127 merged `c330f11`; in-flight 127 scroll follow-up WIP `824b5bc`, 106 fixtures WIP `25dd495`)
 Touches: `host-wayland/{host_render.c,host_internal.h,host_input.c if
 hit-testing/scroll/assist geometry,host_commands.c if pane/modeline helpers or
 focus/scroll/status logs,host_platform.c if geometry/hash fields,host_assist.c
