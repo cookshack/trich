@@ -108,7 +108,7 @@ no new dependencies.
   oversized/unclosed-fence fallbacks; restore path-only file + updated-source
   re-render/missing fallback; samples alias/secret/token/absolute-path
   non-leak.
-- `tests/144-host-persistent-buffers.sh` — todo 118 persistent built-in pane
+- `tests/148-host-persistent-buffers.sh` — todo 118 persistent built-in pane
   buffers: About/Options/Man/Buffers/Describe/Describe Cmd/Messages/VC as
   service `kind:"builtin"` records with canonical title/read-only/restore
   metadata in the shared ring and `C-x A-b` Buffers list; singleton reuse and
@@ -4015,7 +4015,7 @@ fields redacted from logs. About path links still send `open-dir`/`open-file`
 with `replace:true`; the Dir/file replaces the focused pane while the About
 record remains in the ring, so burying Dir returns to About with preserved
 scroll. Core/no-service behavior remains the host-local singleton path.
-`tests/144-host-persistent-buffers.sh` plus extended `tests/104`, `085`, `088`,
+`tests/148-host-persistent-buffers.sh` plus extended `tests/104`, `085`, `088`,
 `095`, `099`, `101`, `138`, `140` cover the lifecycle, split/scroll, close/quit
 guards, dark/light PPM and non-leak; `test-headless.sh` keeps C-o split
 duplication, focus cycling and both-pane PPM ink coverage.
