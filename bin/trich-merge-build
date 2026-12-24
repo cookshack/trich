@@ -1,0 +1,106 @@
+#!/bin/sh
+# Rebuild the canonical Trich prebuilt binaries after a merge into main.
+#
+# Agents work in git worktrees whose .build artifacts are separate from the
+# canonical checkout, so a merge into canonical main leaves .build binaries
+# older than the merged sources. Run this from the dev container after every
+# merge landing Go/host/syntax changes; the installed .git/hooks/post-merge
+# hook invokes it automatically with --post-merge.
+set -eu
+
+mode=${1:-}
+case "$mode" in
+  ""|--post-merge|--install-hook) ;;
+  *)
+    echo "usage: trich-merge-build [--post-merge] [--install-hook]" >&2
+    exit 2
+    ;;
+esac
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+script_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
+repo=$script_root
+if command -v git >/dev/null 2>&1; then
+  common=$(git -C "$script_root" rev-parse --git-common-dir 2>/dev/null || true)
+  case "$common" in
+    "") ;;
+    /*) ;;
+    *) common="$script_root/$common" ;;
+  esac
+  if [ -n "$common" ] && [ "$(basename -- "$common")" = ".git" ]; then
+    cand=$(CDPATH='' cd -- "$(dirname -- "$common")" 2>/dev/null && pwd || true)
+    if [ -n "$cand" ] && [ -f "$cand/logic-go/go.mod" ]; then
+      repo=$cand
+    fi
+  fi
+fi
+if [ ! -f "$repo/logic-go/go.mod" ]; then
+  echo "trich-merge-build: cannot locate Trich checkout from $script_root" >&2
+  [ "$mode" = "--post-merge" ] && exit 0
+  exit 1
+fi
+
+if [ "$mode" = "--install-hook" ]; then
+  hooks_dir=$(git -C "$repo" rev-parse --git-common-dir)
+  case "$hooks_dir" in
+    /*) ;;
+    *) hooks_dir="$repo/$hooks_dir" ;;
+  esac
+  mkdir -p "$hooks_dir/hooks"
+  hook="$hooks_dir/hooks/post-merge"
+  cat >"$hook" <<'HOOK'
+#!/bin/sh
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+if [ -x "$root/bin/trich-merge-build" ]; then
+  exec "$root/bin/trich-merge-build" --post-merge
+fi
+exit 0
+HOOK
+  chmod 755 "$hook"
+  echo "trich-merge-build: installed $hook"
+  exit 0
+fi
+
+go_bin=""
+if [ -n "${GO:-}" ]; then
+  if [ -x "$GO" ]; then
+    go_bin=$GO
+  else
+    echo "trich-merge-build: GO=$GO is not an executable Go toolchain" >&2
+    [ "$mode" = "--post-merge" ] && exit 0
+    exit 2
+  fi
+elif [ -x /home/matt/tools/m2/go/bin/go ]; then
+  go_bin=/home/matt/tools/m2/go/bin/go
+elif command -v go >/dev/null 2>&1; then
+  go_bin=$(command -v go)
+fi
+if [ -z "$go_bin" ]; then
+  echo "trich-merge-build: no Go toolchain; skipped canonical rebuild ($repo)" >&2
+  [ "$mode" = "--post-merge" ] && exit 0
+  exit 2
+fi
+
+echo "trich-merge-build: rebuilding canonical binaries in $repo"
+if ! GO="$go_bin" make -C "$repo/logic-go" build; then
+  echo "trich-merge-build: logic-go build failed" >&2
+  exit 1
+fi
+
+if ! command -v make >/dev/null 2>&1; then
+  echo "trich-merge-build: make not found; skipped host rebuild" >&2
+  [ "$mode" = "--post-merge" ] && exit 0
+  exit 1
+fi
+if ! make -C "$repo/host-wayland" trich-host; then
+  echo "trich-merge-build: host-wayland build failed" >&2
+  exit 1
+fi
+
+if command -v node >/dev/null 2>&1 && [ -x "$repo/bin/trich-build" ]; then
+  if ! TRICH_BUILD_ROOT="$repo" "$repo/bin/trich-build" --check --quiet; then
+    echo "trich-merge-build: binaries are still stale after rebuild" >&2
+    exit 1
+  fi
+fi
+echo "trich-merge-build: canonical binaries fresh ($repo)"

@@ -488,6 +488,18 @@ func TestServiceFreshnessAndPreflight(t *testing.T) {
 	if err := servicePreflight(cfg); err != nil {
 		t.Fatalf("fresh preflight: %v", err)
 	}
+	// Newer test-only source does not mark the service stale.
+	testSrc := filepath.Join(logic, "cmd", "x", "main_test.go")
+	writeFileTest(t, testSrc, "package main\n", 0o600)
+	testTime := future.Add(time.Hour)
+	_ = os.Chtimes(testSrc, testTime, testTime)
+	if d := serviceBinaryRebuild(cfg); d.rebuild {
+		t.Fatalf("test-only source marked stale: %+v", d)
+	}
+	if err := servicePreflight(cfg); err != nil {
+		t.Fatalf("test-only source preflight: %v", err)
+	}
+	_ = os.Remove(testSrc)
 	// Newer recursive source triggers stale reason naming it.
 	newer := future.Add(time.Hour)
 	_ = os.Chtimes(filepath.Join(logic, "cmd", "x", "main.go"), newer, newer)

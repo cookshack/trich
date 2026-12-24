@@ -3,7 +3,6 @@
 GO ?= /home/matt/tools/m2/go/bin/go
 BIN := .build/trich-service
 NATIVE_BIN := .build/trich
-SRC := $(shell find . -type f -name '*.go' | LC_ALL=C sort)
 NON_TEST_SRC := $(shell find . -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 # Version key for the warm standby pool: hash of the build inputs (toolchain,
 # go.mod, all non-test Go sources recursively). Matches the wrapper's key
@@ -15,11 +14,11 @@ all: build
 
 build: $(BIN) $(NATIVE_BIN)
 
-$(BIN): go.mod $(SRC)
+$(BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/trich-service
 
-$(NATIVE_BIN): go.mod $(SRC)
+$(NATIVE_BIN): go.mod Makefile $(NON_TEST_SRC)
 	@mkdir -p .build
 	cd . && GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(NATIVE_BIN) ./cmd/trich
 

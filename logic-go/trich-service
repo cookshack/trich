@@ -10,7 +10,7 @@ rebuild=0
 if [ ! -x "$bin" ]; then
   rebuild=1
 else
-  for f in "$dir/go.mod" $(find "$dir" -type f -name '*.go' | LC_ALL=C sort); do
+  for f in "$dir/go.mod" "$dir/Makefile" $(find "$dir" -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort); do
     if [ "$f" -nt "$bin" ]; then
       rebuild=1
       break

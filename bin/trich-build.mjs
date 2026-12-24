@@ -48,7 +48,7 @@ Modes:
                   output is still printed)
 
 Freshness follows the launcher preflight: service = go.mod, Makefile, optional
-go.sum and all *.go recursively; host = host-wayland/Makefile plus its derived
+go.sum and all non-test *.go recursively (test files are excluded); host = host-wayland/Makefile plus its derived
 inputs (HOST_SOURCES, HOST_HEADERS, CLIENT_SOURCE, CORE_OBJS -> ../slice/*.c,
 CORE_HEADERS, SYNTAX_HEADERS, SYNTAX_DEPS, SYNTAX_LIB and XDG_SHELL_XML/
 VIEWPORTER_XML, honoring WAYLAND_PROTOCOLS_DIR). The binary must be executable,
@@ -252,7 +252,7 @@ function serviceInputs
         walk(child)
         continue
       }
-      if (ent.name.endsWith('.go'))
+      if (ent.name.endsWith('.go') && ent.name.endsWith('_test.go') == false)
         inputs.push(Path.join(paths.serviceDir, child))
     }
   }

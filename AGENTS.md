@@ -21,6 +21,19 @@ For agents working in the Trich repository.
   heavy parallel release builds in the owner's daily instances.
 - Never push. Commit in your worktree with `Loop-item:` or the task id in the
   commit message when applicable, then hand off to the lead for integration.
+- **Rebuild canonical binaries after every merge.** Workers build in
+  worktrees; those `.build` artifacts are not shared with the canonical
+  checkout. After fast-forwarding any task into `/home/matt/src/trich` `main`
+  in the dev container, run
+  `/home/matt/src/trich/bin/trich-merge-build` (or
+  `make -C logic-go build` + `make -C host-wayland trich-host`) and verify
+  `/home/matt/src/trich/bin/trich-build --check` before reporting the merge
+  done. `bin/trich` fails closed on stale binaries on the host (no Go
+  toolchain), so stale canonical artifacts block the owner's daily launch.
+  Rebuilding ignored binary artifacts in canonical is required and is not a
+  tracked-file edit. Test-only (`*_test.go`) changes are excluded from
+  freshness/rebuild inputs. Install the automation once per clone with
+  `bin/trich-merge-build --install-hook` (writes `.git/hooks/post-merge`).
 
 ## Definition of done
 

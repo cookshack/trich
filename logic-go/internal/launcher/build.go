@@ -585,7 +585,8 @@ func serviceBinaryRebuild(cfg *launcherConfig) buildDecision {
 				}
 				continue
 			}
-			if strings.HasSuffix(ent.Name(), ".go") {
+			if strings.HasSuffix(ent.Name(), ".go") &&
+				!strings.HasSuffix(ent.Name(), "_test.go") {
 				names = append(names, child)
 			}
 		}

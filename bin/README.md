@@ -27,7 +27,7 @@ attached to it. The daily launcher is a compiled, stdlib-only Go binary
 6296-line JS orchestrator has been retired (recoverable from git history if
 needed for reference only). `bin/trich` is now a thin POSIX
 `exec` wrapper/build-freshness shim: when `.build/trich` is missing or
-older than `logic-go` `*.go`/`go.mod`/`Makefile`/`go.sum` it rebuilds it with
+older than non-test `logic-go` `*.go`/`go.mod`/`Makefile`/`go.sum` it rebuilds it with
 `GO` (env override), the baked toolchain path, or `go` on `PATH` (passing the
 same `LDFLAGS` build key as the Makefile), then execs it so argv, stdin/stdout/
 stderr, exit codes, signals, and log paths pass straight through. Build it in a
@@ -52,13 +52,23 @@ a dev container with Go available for stale/missing builds).
 Host with no Go toolchain (e.g. host g): Go is only needed to rebuild
 `logic-go/.build/trich-service`; the launcher runs a preflight before starting
 a new service (not for live reuse, `status`, or `stop`). If the service binary
-is missing or older than `logic-go/go.mod`/`*.go` (recursively) and no usable Go toolchain is
+is missing or older than `logic-go/go.mod`/`Makefile`/non-test `*.go` (recursively) and no usable Go toolchain is
 found (`GO` if set, baked `/home/matt/tools/m2/go/bin/go`, or `go` on `PATH`),
 it exits nonzero before creating the runtime dir or writing pid/log/argv, with
 a message naming `make -C logic-go build` (or `GO=/path/to/go`).
 Refresh the binary in the dev container after merges; a live socket+token is
 still reused/attached even when the local binary is stale, and `status`/`stop`
 never require Go or a fresh binary.
+
+**Canonical post-merge rebuild:** agents build in git worktrees, whose
+gitignored `.build` artifacts are separate from the canonical checkout. After
+merging into canonical `main` in the dev container, run
+`bin/trich-merge-build` to rebuild canonical `.build/trich`,
+`.build/trich-service` and `host-wayland/trich-host` (then check with
+`bin/trich-build --check`). Install the automatic `.git/hooks/post-merge`
+wrapper once per clone with `bin/trich-merge-build --install-hook`. That keeps
+fail-closed freshness checks satisfied on a Go-less host where agents do all
+coding; test-only (`*_test.go`) edits are excluded from rebuild inputs.
 
 Host binary: unless `--no-build` is given the launcher first checks the host
 binary freshness directly, deriving its inputs from the host `Makefile`
@@ -76,7 +86,8 @@ build and requires an executable `trich-host`. The host `Makefile` depends
 explicitly on syntax sources/archive so an up-to-date `make` does not relink
 the host binary on every invocation. Service freshness also checks
 `logic-go/Makefile` (and `go.sum` if present) in addition to `go.mod` and all
-`*.go` recursively (including `cmd/` and `internal/`).
+non-test `*.go` recursively (including `cmd/` and `internal/`); test-only
+`*_test.go` edits do not force a rebuild.
 
 Startup fast path: the Go launcher opens the profile JSON store (`profile.json`,
 see `PROFILE-STORE.md`) once per launch

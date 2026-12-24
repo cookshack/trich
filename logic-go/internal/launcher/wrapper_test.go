@@ -188,6 +188,21 @@ exit 0
 	if n := buildCount(); n != 1 {
 		t.Fatalf("fresh binary rebuilt unexpectedly: count=%d", n)
 	}
+	// Newer test-only source does not trigger a rebuild.
+	testSrc := filepath.Join(logic, "cmd", "trich", "main_test.go")
+	if err := os.WriteFile(testSrc, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testFuture := time.Now().Add(time.Hour)
+	if err := os.Chtimes(testSrc, testFuture, testFuture); err != nil {
+		t.Fatal(err)
+	}
+	if got := run("test-only"); got != "stdin=hello-stdin args=test-only\n" {
+		t.Fatalf("test-only rebuild output = %q", got)
+	}
+	if n := buildCount(); n != 1 {
+		t.Fatalf("test-only source triggered rebuild: count=%d", n)
+	}
 	// Newer source triggers rebuild.
 	src := filepath.Join(logic, "cmd", "trich", "main.go")
 	future := time.Now().Add(2 * time.Second)

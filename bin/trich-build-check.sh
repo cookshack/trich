@@ -505,7 +505,12 @@ check_service_category "go.sum" "$SANDBOX/logic-go/go.sum"
 check_service_category "go.mod" "$SANDBOX/logic-go/go.mod"
 check_service_category "service Makefile" "$SANDBOX/logic-go/Makefile"
 check_service_category "core.go" "$SANDBOX/logic-go/core.go"
-check_service_category "core_test.go" "$SANDBOX/logic-go/core_test.go"
+# Test-only Go sources never make the service stale.
+touch -d "$NEW_TS" "$SANDBOX/logic-go/core_test.go"
+expect_ok "sandbox service fresh with newer test source" cli_sandbox --check --service
+assert_contains "sandbox newer test source status" "$LAST_OUT" 'service: fresh'
+restore_sandbox_file "$SANDBOX/logic-go/core_test.go"
+expect_ok "sandbox service fresh after test source restored" cli_sandbox --check --service
 
 mv "$SANDBOX/logic-go/go.mod" "$TMP/sandbox-go.mod"
 expect_exit 1 "sandbox missing service go.mod" cli_sandbox --check --service
