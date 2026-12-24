@@ -98,6 +98,8 @@ AAT_TOKEN_VALUE=$(cat "$AAT_TOKEN")
 cat >"$AAT_DIR/editable-add.txt" <<'SCRIPT'
 key C-t
 command run add tab
+command run close tab
+command run close tab
 key C-h
 key k
 key C-t
@@ -115,10 +117,12 @@ AAT_DIR="$AAT_DIR" node <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.env.AAT_DIR + '/editable-add.out', 'utf8').split('\n')
 const steps = []
-let cur = { reqs: [], tabs: [], cmds: [], descs: [], lists: [] }
+let cur = { reqs: [], tabs: [], cmds: [], descs: [], lists: [], bars: [] }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) cur.reqs.push(line)
   else if (line.startsWith('info host_tab_action ')) cur.tabs.push(line)
+  else if (line.startsWith('info host_bar ')) cur.bars.push(line)
+  else if (line.startsWith('info host_tab_bar ')) cur.bars.push(line)
   else if (line.startsWith('info host_command kind=')) cur.cmds.push(line)
   else if (line.startsWith('info describe_key ')) cur.descs.push(line)
   else if (line.startsWith('info host_command_list ')) cur.lists.push(line)
@@ -126,7 +130,7 @@ for (const line of lines) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[ Number(m[1]) ] = { line, ...cur }
-      cur = { reqs: [], tabs: [], cmds: [], descs: [], lists: [] }
+      cur = { reqs: [], tabs: [], cmds: [], descs: [], lists: [], bars: [] }
     }
   }
 }
@@ -140,25 +144,30 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 function st(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
-for (let n = 1; n <= 12; n++)
+for (let n = 1; n <= 14; n++)
   if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
     fail('step ' + n + ' response_ok mismatch: ' + (steps[n] && steps[n].line))
-// Empty 0-tab area C-t / command add tab each create a fresh scratch tab with
-// fresh tab/pane ids and restore the visible tab bar.
-one(st(1).tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t empty add log')
-one(st(1).reqs, /op=tab .*fields="action":"add"$/, 'C-t empty add request')
-one(st(1).tabs, /^info host_tab_action /, 'C-t empty add tab log')
-one(st(2).cmds, /host_command kind=execute command="add tab" source=direct context=service ok=1 result=ok/, 'empty add tab command ok')
-one(st(2).reqs, /op=tab .*fields="action":"add"$/, 'empty add tab command request')
+// Hidden blank-startup implicit Dir tab: C-t / command add tab clone it into
+// fresh tabs with fresh tab/pane ids and reveal the visible tab bar; then
+// close the two extra wide Dir clones leaving the original live Dir tab.
+one(st(1).tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t hidden add log')
+one(st(1).reqs, /op=tab .*fields="action":"add"$/, 'C-t hidden add request')
+one(st(1).bars, /^info host_tab_bar event=ok action=add visible=1 tabs=2 active_tab_index=1 .*tab_bar_hidden=0$/, 'C-t hidden reveals bar tabs=2')
+one(st(2).cmds, /host_command kind=execute command="add tab" source=direct context=service ok=1 result=ok/, 'add tab command ok')
+one(st(2).reqs, /op=tab .*fields="action":"add"$/, 'add tab command request')
+for (const n of [3, 4]) {
+  one(st(n).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close extra Dir clone step ' + n)
+  one(st(n).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close extra Dir clone log step ' + n)
+}
 // Describe-key for C-t includes add tab metadata.
-one(st(5).descs, /^info describe_key key="C-t" command="add tab" desc="Add a new tab showing the current buffer" context="service" .*found=1$/, 'describe-key C-t')
+one(st(7).descs, /^info describe_key key="C-t" command="add tab" desc="Add a new tab showing the current buffer" context="service" .*found=1$/, 'describe-key C-t')
 // C-t key, command and direct script tab add each send an additive tab add request.
-one(st(8).reqs, /op=tab .*fields="action":"add"$/, 'C-t key add request')
-one(st(8).tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t key add log')
-one(st(10).reqs, /op=tab .*fields="action":"add"$/, 'second C-t add request')
-one(st(11).cmds, /host_command kind=execute command="add tab" source=direct context=service ok=1 result=ok/, 'add tab command ok')
-one(st(11).reqs, /op=tab .*fields="action":"add"$/, 'command add tab request')
-one(st(12).reqs, /op=tab .*fields="action":"add"$/, 'script tab add request')
+one(st(10).reqs, /op=tab .*fields="action":"add"$/, 'C-t key add request')
+one(st(10).tabs, /^info host_tab_action action=add ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'C-t key add log')
+one(st(12).reqs, /op=tab .*fields="action":"add"$/, 'second C-t add request')
+one(st(13).cmds, /host_command kind=execute command="add tab" source=direct context=service ok=1 result=ok/, 'add tab command ok')
+one(st(13).reqs, /op=tab .*fields="action":"add"$/, 'command add tab request')
+one(st(14).reqs, /op=tab .*fields="action":"add"$/, 'script tab add request')
 NODE
 # The command-list check is easier against the full log (script does not run
 # `command list`, so check describe/metadata via a separate tiny host script).
@@ -202,44 +211,46 @@ if (!res.ok) fail('view request failed: ' + JSON.stringify(res))
 const v = res.view
 const root = v.layout.root
 const tabs = v.layout.tabs || []
-if (tabs.length !== 7) fail('expected 2 scratch + 5 a.txt area tabs, got ' + tabs.length)
-const scratchView = tabs[0].view
-const viewId = tabs[2].view
-if (!scratchView || !viewId || scratchView === viewId) fail('scratch/a view ids mismatch')
-if (!tabs.slice(0, 2).every(t => t.view === scratchView && t.kind === 'editable' && t.title === '*scratch*'))
-  fail('0-tab add tabs did not share scratch view identity: ' + JSON.stringify(tabs))
-if (!tabs.slice(2).every(t => t.view === viewId && t.kind === 'editable' && t.title === 'a.txt'))
+if (tabs.length !== 6) fail('expected 1 Dir + 5 a.txt area tabs, got ' + tabs.length)
+const dirView = tabs[0].view
+const viewId = tabs[1].view
+if (!dirView || !viewId || dirView === viewId) fail('Dir/a view ids mismatch')
+if (!tabs.slice(0, 1).every(t => t.view === dirView && t.kind === 'listing'))
+  fail('startup Dir tab lost listing view identity: ' + JSON.stringify(tabs))
+if (!tabs.slice(1).every(t => t.view === viewId && t.kind === 'editable' && t.title === 'a.txt'))
   fail('a.txt area tabs do not share editable view identity: ' + JSON.stringify(tabs))
-if (v.layout.active_tab !== tabs[6].id || v.layout.active_tab_index !== 6)
+if (v.layout.active_tab !== tabs[5].id || v.layout.active_tab_index !== 5)
   fail('active duplicate area tab index mismatch: active=' + v.layout.active_tab +
     ' index=' + v.layout.active_tab_index)
 if (root.tabs !== undefined || root.active_tab !== undefined ||
     root.active_tab_index !== undefined || root.view !== viewId)
   fail('active area layout root still carries per-pane tabs or wrong view: ' + JSON.stringify(root))
 const av = v.views.find(x => x.id === viewId)
-const sv = v.views.find(x => x.id === scratchView)
-if (v.views.length !== 2 || v.layout.focus !== viewId || !av || !sv ||
-    !av.buffer || !sv.buffer)
-  fail('duplicate/scratch tabs created wrong service views: ' + JSON.stringify(v.views.map(x => x.id)))
+const dv = v.views.find(x => x.id === dirView)
+if (v.views.length !== 2 || v.layout.focus !== viewId || !av || !dv ||
+    !av.buffer || !dv.listing)
+  fail('duplicate/Dir tabs created wrong service views: ' + JSON.stringify(v.views.map(x => x.id)))
 const b = av.buffer
 if (!b || b.text !== 'SHARED-AFTERalpha\n' || b.modified !== true)
   fail('shared buffer edit/unsaved state mismatch: ' + JSON.stringify(b))
-if (sv.buffer.text !== '' || sv.buffer.modified !== false)
-  fail('scratch buffer state mismatch: ' + JSON.stringify(sv.buffer))
-console.log('  layout after add: 2 scratch + 5 a.txt tabs view=' + viewId +
-  ' active_index=6 shared_text=ok')
+if (v.layout.tab_bar_hidden) fail('visible bar after add missing tab_bar_hidden=false')
+console.log('  layout after add: 1 Dir + 5 a.txt tabs view=' + viewId +
+  ' active_index=5 shared_text=ok')
 NODE
 
-# Host2 switches tabs individually by A-2/A-5/prev/next/A-1, clicks a
+# Host2 first closes the remaining Dir tab deterministically (A-1 then close),
+# then switches the 5 duplicate a.txt tabs by A-2/A-5/prev/next/A-1, clicks a
 # duplicate tab, and closes two duplicate tabs one at a time.
 cat >"$AAT_DIR/switch-close.txt" <<'SCRIPT'
+key A-1
+command run close tab
 key A-2
 key A-5
 key C-x
 key C-p
 command run next tab
 key A-1
-click-tab 3
+click-tab 2
 command run close tab
 command run close tab
 SCRIPT
@@ -249,16 +260,17 @@ AAT_DIR="$AAT_DIR" node <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.env.AAT_DIR + '/switch-close.out', 'utf8').split('\n')
 const steps = []
-let cur = { reqs: [], tabs: [], cmds: [] }
+let cur = { reqs: [], tabs: [], cmds: [], bars: [] }
 for (const line of lines) {
   if (line.startsWith('info window_request ')) cur.reqs.push(line)
   else if (line.startsWith('info host_tab_action ')) cur.tabs.push(line)
   else if (line.startsWith('info host_command kind=')) cur.cmds.push(line)
+  else if (line.startsWith('info host_tab_bar ')) cur.bars.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[ Number(m[1]) ] = { line, ...cur }
-      cur = { reqs: [], tabs: [], cmds: [] }
+      cur = { reqs: [], tabs: [], cmds: [], bars: [] }
     }
   }
 }
@@ -272,19 +284,25 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 function st(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
-for (let n = 1; n <= 9; n++)
+for (let n = 1; n <= 11; n++)
   if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
     fail('step ' + n + ' response fail')
-one(st(1).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-2 area tab select')
-one(st(2).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-5 area tab select')
-one(st(4).reqs, /op=tab .*fields="action":"prev"$/, 'C-x C-p prev duplicate')
-one(st(5).cmds, /host_command kind=execute command="next tab" source=direct context=service ok=1 result=ok/, 'next tab command')
-one(st(5).reqs, /op=tab .*fields="action":"next"$/, 'next tab duplicate request')
-one(st(6).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-1 area tab select')
-one(st(7).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'click-tab area tab select')
-one(st(8).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close active area tab')
-one(st(8).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close duplicate tab log')
-one(st(9).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close second area tab')
+one(st(1).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-1 startup Dir select')
+one(st(2).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close Dir tab')
+one(st(2).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close Dir tab log')
+one(st(2).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=5 active_tab_index=0 .*tab_bar_hidden=0$/, 'visible bar after Dir close')
+one(st(3).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-2 area tab select')
+one(st(4).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-5 area tab select')
+one(st(6).reqs, /op=tab .*fields="action":"prev"$/, 'C-x C-p prev duplicate')
+one(st(7).cmds, /host_command kind=execute command="next tab" source=direct context=service ok=1 result=ok/, 'next tab command')
+one(st(7).reqs, /op=tab .*fields="action":"next"$/, 'next tab duplicate request')
+one(st(8).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'A-1 area tab select')
+one(st(9).reqs, /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'click-tab area tab select')
+one(st(10).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close active area tab')
+one(st(10).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close duplicate tab log')
+one(st(10).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=4 active_tab_index=2 .*tab_bar_hidden=0$/, 'bar visible after non-last a close')
+one(st(11).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close second area tab')
+one(st(11).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=3 active_tab_index=2 .*tab_bar_hidden=0$/, 'bar visible down to 3 a tabs')
 NODE
 query_aat_view after-switch
 AAT_DIR="$AAT_DIR" node <<'NODE'
@@ -296,29 +314,24 @@ if (!res.ok) fail('view failed')
 const v = res.view
 const root = v.layout.root
 const tabs = v.layout.tabs || []
-if (tabs.length !== 5) fail('expected 5 area tabs after two a.txt closes (2 scratch + 3 a.txt), got ' + tabs.length)
-const scratchView = tabs[0].view
-const aView = tabs[2].view
-if (!tabs.slice(0, 2).every(t => t.view === scratchView && t.kind === 'editable' && t.title === '*scratch*'))
-  fail('remaining scratch tabs lost shared view: ' + JSON.stringify(tabs))
-if (!tabs.slice(2).every(t => t.view === aView && t.kind === 'editable' && t.title === 'a.txt'))
+if (tabs.length !== 3) fail('expected 3 a.txt area tabs after Dir + two a.txt closes, got ' + tabs.length)
+const aView = tabs[0].view
+if (!tabs.every(t => t.view === aView && t.kind === 'editable' && t.title === 'a.txt'))
   fail('remaining a.txt area tabs lost shared view: ' + JSON.stringify(tabs))
-if (v.layout.active_tab_index !== 3) fail('active index after closes = ' + v.layout.active_tab_index + ', want 3')
+if (v.layout.active_tab_index !== 2) fail('active index after closes = ' + v.layout.active_tab_index + ', want 2')
 if (v.views.length !== 2) fail('views changed across switch/close: ' + JSON.stringify(v.views.map(x => x.id)))
 const av = v.views.find(x => x.id === aView)
 if (!av || av.buffer.text !== 'SHARED-AFTERalpha\n' || av.buffer.modified !== true)
   fail('shared buffer changed across switches/close: ' + JSON.stringify(v.views))
-console.log('  layout after switch/close: 2 scratch + 3 a.txt tabs active_index=3 shared_text=ok')
+console.log('  layout after switch/close: 3 a.txt tabs active_index=2 shared_text=ok')
 NODE
 
-# Host3 closes every remaining tab one by one through the last tab: the 0-tab
-# area hides the tab bar with no reserved row, then opening a Dir tab from 0
-# tabs creates the first tab and shows the bar again; C-t duplicates preserve
-# one listing view identity.
+# Host3 closes the remaining 3 a.txt tabs one by one through the last visible
+# tab: the last-tab close hides the bar while keeping the final live a.txt tab
+# (always at least one implicit live tab), repeat close is a hidden-bar no-op,
+# then opening a Dir tab from hidden area shows the bar again preserving the
+# original a tab; C-t duplicates preserve one listing view identity.
 cat >"$AAT_DIR/close-all.txt" <<'SCRIPT'
-key A-1
-command run close tab
-command run close tab
 command run close tab
 command run close tab
 command run close tab
@@ -349,31 +362,32 @@ function one(list, re, desc) {
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
 }
 function st(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
-for (let n = 1; n <= 7; n++)
+for (let n = 1; n <= 4; n++)
   if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
     fail('step ' + n + ' response fail')
-for (let n = 2; n <= 6; n++) {
+for (let n = 1; n <= 3; n++) {
   one(st(n).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close tab request step ' + n)
   one(st(n).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ .*no_mutation=0$/, 'close tab ok log step ' + n)
 }
-for (let n = 2; n <= 5; n++)
-  one(st(n).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=[1-4] active_tab_index=\d+ /, 'visible bar after non-last close step ' + n)
-one(st(6).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0$/, 'last tab close ok log')
-one(st(6).bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'hidden bar after last close')
-if (st(6).tabs.some(l => /reason=last_tab/.test(l)) || st(6).bars.some(l => /visible=1/.test(l)))
+for (let n = 1; n <= 2; n++)
+  one(st(n).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=(2|1) active_tab_index=\d+ .*tab_bar_hidden=0$/, 'visible bar after non-last close step ' + n)
+one(st(2).bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 .*tab_bar_hidden=0$/, 'bar visible down to one visible tab')
+one(st(3).tabs, /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'last visible tab close ok log keeps live view')
+one(st(3).bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden bar after last tab close keeps live tab')
+if (st(3).tabs.some(l => /reason=last_tab/.test(l)) || st(3).bars.some(l => /visible=1/.test(l)))
   fail('last tab close still refused or reported a visible bar')
-if (st(7).reqs.some(l => /op=tab /.test(l)))
-  fail('repeat close on 0-tab area sent a tab request')
-one(st(7).tabs, /^info host_tab_action action=close ok=0 reason=no_tab no_mutation=1$/, '0-tab repeat close no-op log')
-one(st(7).bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=0 active_tab_index=-1 /, '0-tab repeat close bar log')
-const seq5 = (st(5).line.match(/ seq=(\d+)/) || [])[1]
-const seq6 = (st(6).line.match(/ seq=(\d+)/) || [])[1]
-const seq7 = (st(7).line.match(/ seq=(\d+)/) || [])[1]
-if (!seq5 || !seq6 || Number(seq6) !== Number(seq5) + 1)
-  fail('last tab close did not bump seq: ' + seq5 + ' -> ' + seq6)
-if (!seq7 || seq7 !== seq6) fail('0-tab repeat close changed seq: ' + seq6 + ' -> ' + seq7)
-console.log('  close-all: 5 closes including last + 0-tab no-op, seq ' + seq5 + '->' + seq6 +
-    '->' + seq7 + ', hidden bar at 0 tabs')
+if (st(4).reqs.some(l => /op=tab /.test(l)))
+  fail('repeat hidden-bar close sent a tab request')
+one(st(4).tabs, /^info host_tab_action action=close ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden repeat close no-op log')
+one(st(4).bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden repeat close bar log')
+const seq2 = (st(2).line.match(/ seq=(\d+)/) || [])[1]
+const seq3 = (st(3).line.match(/ seq=(\d+)/) || [])[1]
+const seq4 = (st(4).line.match(/ seq=(\d+)/) || [])[1]
+if (!seq2 || !seq3 || Number(seq3) !== Number(seq2) + 1)
+  fail('last tab close did not bump seq: ' + seq2 + ' -> ' + seq3)
+if (!seq4 || seq4 !== seq3) fail('hidden repeat close changed seq: ' + seq3 + ' -> ' + seq4)
+console.log('  close-all: closes incl last visible -> hidden live tab + repeat no-op, seq ' + seq2 +
+    '->' + seq3 + '->' + seq4 + ', hidden bar tabs=1')
 NODE
 query_aat_view after-zero
 AAT_DIR="$AAT_DIR" node <<'NODE'
@@ -385,14 +399,17 @@ if (!res.ok) fail('view failed')
 const v = res.view
 const root = v.layout.root
 const tabs = v.layout.tabs || []
-if (tabs.length !== 0) fail('expected 0 area tabs after closing last tab, got ' + tabs.length)
-if (v.layout.active_tab !== undefined || v.layout.active_tab_index !== undefined)
-  fail('0-tab layout still carries active tab metadata: ' + JSON.stringify(v.layout))
-if (!root || root.kind !== 'pane' || root.view !== undefined && root.view !== '')
-  fail('0-tab blank layout root mismatch: ' + JSON.stringify(root))
-if (v.layout.focus) fail('0-tab focus not cleared: ' + v.layout.focus)
-if (v.views.length !== 2) fail('closed tab views not kept live for reopen: ' + JSON.stringify(v.views.map(x => x.id)))
-console.log('  after-zero: 0 tabs, blank root pane=' + root.id + ', 2 live views kept')
+if (tabs.length !== 1) fail('expected 1 live implicit hidden tab after closing last tab, got ' + tabs.length)
+if (v.layout.tab_bar_hidden !== true || v.layout.active_tab !== tabs[0].id ||
+    v.layout.active_tab_index !== 0)
+  fail('hidden-bar live tab layout mismatch: ' + JSON.stringify(v.layout))
+if (!root || root.kind !== 'pane' || !root.view || root.view !== tabs[0].view ||
+    root.rect.y !== 0)
+  fail('hidden-bar live layout root mismatch: ' + JSON.stringify(root))
+if (!v.layout.focus || v.layout.focus !== tabs[0].view)
+  fail('hidden-bar live focus not retained: ' + v.layout.focus)
+if (v.views.length !== 2) fail('hidden/live views not kept for reopen: ' + JSON.stringify(v.views.map(x => x.id)))
+console.log('  after-zero: hidden bar tabs=1 live root pane=' + root.id + ', 2 live views kept')
 NODE
 
 cat >"$AAT_DIR/after-dir.txt" <<'SCRIPT'
@@ -429,11 +446,11 @@ function st(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
 for (let n = 1; n <= 4; n++)
   if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
     fail('step ' + n + ' response fail')
-one(st(1).reqs, /op=open-dir .*fields="path":"\."$/, 'open-dir from 0 tabs')
-one(st(2).reqs, /op=tab .*fields="action":"add"$/, 'C-t after 0-tab reopen')
-one(st(3).reqs, /op=tab .*fields="action":"add"$/, 'second C-t after 0-tab reopen')
+one(st(1).reqs, /op=open-dir .*fields="path":"\."$/, 'open-dir from hidden live tab')
+one(st(2).reqs, /op=tab .*fields="action":"add"$/, 'C-t after hidden reopen')
+one(st(3).reqs, /op=tab .*fields="action":"add"$/, 'second C-t after hidden reopen')
 one(st(4).reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close cloned Dir tab')
-one(st(2).bars, /^info host_tab_bar event=ok action=add visible=1 tabs=2 active_tab_index=1 /, 'bar visible when C-t opens second tab after 0-tab reopen')
+one(st(2).bars, /^info host_tab_bar event=ok action=add visible=1 tabs=3 active_tab_index=2 /, 'bar visible when C-t opens Dir clone after hidden open-dir')
 NODE
 query_aat_view after-dir
 AAT_DIR="$AAT_DIR" node <<'NODE'
@@ -445,53 +462,54 @@ if (!res.ok) fail('view failed')
 const v = res.view
 const root = v.layout.root
 const tabs = v.layout.tabs || []
-if (tabs.length !== 2) fail('expected 2 Dir area tabs, got ' + tabs.length)
+if (tabs.length !== 3) fail('expected hidden live a tab + 2 Dir area tabs, got ' + tabs.length)
 const dirTabs = tabs.filter(t => t.kind === 'listing')
-if (dirTabs.length !== 2 || dirTabs[0].view !== dirTabs[1].view)
-  fail('Dir duplicate area tabs lost listing view identity: ' + JSON.stringify(tabs))
+const aTabs = tabs.filter(t => t.kind === 'editable')
+if (dirTabs.length !== 2 || aTabs.length !== 1 || dirTabs[0].view !== dirTabs[1].view)
+  fail('Dir duplicate/hidden area tabs lost identity: ' + JSON.stringify(tabs))
 const listings = v.views.filter(x => x.kind === 'listing')
 if (listings.length !== 1 || listings[0].id !== dirTabs[0].view)
   fail('Dir duplicate area tabs created extra listing views: ' + JSON.stringify(listings.map(x => x.id)))
-if (v.layout.active_tab !== dirTabs[1].id || v.layout.active_tab_index !== 1)
+if (v.layout.active_tab !== dirTabs[1].id || v.layout.active_tab_index !== 2)
   fail('Dir active duplicate mismatch: ' + v.layout.active_tab + '/' + v.layout.active_tab_index)
 if (!root || root.kind !== 'pane')
   fail('Dir area tab root missing single pane: ' + JSON.stringify(root))
-console.log('  Dir duplicate tabs from 0-tab area share listing view=' + dirTabs[0].view)
+console.log('  Dir duplicate tabs from hidden area share listing view=' + dirTabs[0].view)
 NODE
 
 check_ppm_ink "$AAT_DIR/editable-add.ppm" 800 400 100
 check_ppm_ink "$AAT_DIR/switch-close.ppm" 800 400 100
 check_ppm_ink "$AAT_DIR/close-all.ppm" 800 400 100
 check_ppm_ink "$AAT_DIR/after-dir.ppm" 800 400 100
-for step in "$AAT_STEPS/editable-add/step-06.ppm" \
-            "$AAT_STEPS/editable-add/step-08.ppm" \
-            "$AAT_STEPS/editable-add/step-12.ppm" \
-            "$AAT_STEPS/switch-close/step-06.ppm" \
-            "$AAT_STEPS/switch-close/step-07.ppm" \
-            "$AAT_STEPS/close-all/step-05.ppm" \
-            "$AAT_STEPS/close-all/step-06.ppm" \
+for step in "$AAT_STEPS/editable-add/step-08.ppm" \
+            "$AAT_STEPS/editable-add/step-10.ppm" \
+            "$AAT_STEPS/editable-add/step-14.ppm" \
+            "$AAT_STEPS/switch-close/step-08.ppm" \
+            "$AAT_STEPS/switch-close/step-09.ppm" \
+            "$AAT_STEPS/close-all/step-02.ppm" \
+            "$AAT_STEPS/close-all/step-03.ppm" \
             "$AAT_STEPS/after-dir/step-01.ppm" \
             "$AAT_STEPS/after-dir/step-02.ppm"; do
   check_ppm_ink "$step" 800 400 100
 done
-if cmp -s "$AAT_STEPS/editable-add/step-06.ppm" "$AAT_STEPS/editable-add/step-08.ppm"; then
+if cmp -s "$AAT_STEPS/editable-add/step-08.ppm" "$AAT_STEPS/editable-add/step-10.ppm"; then
   echo "test: 106 tab strip PPM unchanged after first C-t add tab" >&2
   exit 1
 fi
-if cmp -s "$AAT_STEPS/editable-add/step-08.ppm" "$AAT_STEPS/editable-add/step-12.ppm"; then
+if cmp -s "$AAT_STEPS/editable-add/step-10.ppm" "$AAT_STEPS/editable-add/step-14.ppm"; then
   echo "test: 106 tab strip PPM unchanged after repeated add tab" >&2
   exit 1
 fi
-if cmp -s "$AAT_STEPS/switch-close/step-06.ppm" "$AAT_STEPS/switch-close/step-07.ppm"; then
-  echo "test: 106 tab strip PPM unchanged when switching duplicate tab (A-1 vs click-tab 3)" >&2
+if cmp -s "$AAT_STEPS/switch-close/step-08.ppm" "$AAT_STEPS/switch-close/step-09.ppm"; then
+  echo "test: 106 tab strip PPM unchanged when switching duplicate tab (A-1 vs click-tab 2)" >&2
   exit 1
 fi
-if cmp -s "$AAT_STEPS/close-all/step-05.ppm" "$AAT_STEPS/close-all/step-06.ppm"; then
-  echo "test: 106 PPM unchanged when last tab closed (bar must hide)" >&2
+if cmp -s "$AAT_STEPS/close-all/step-02.ppm" "$AAT_STEPS/close-all/step-03.ppm"; then
+  echo "test: 106 PPM unchanged when last visible tab closed (bar must hide)" >&2
   exit 1
 fi
-if cmp -s "$AAT_STEPS/close-all/step-06.ppm" "$AAT_STEPS/after-dir/step-01.ppm"; then
-  echo "test: 106 PPM unchanged when first tab opens from 0-tab area (bar must show)" >&2
+if cmp -s "$AAT_STEPS/close-all/step-03.ppm" "$AAT_STEPS/after-dir/step-01.ppm"; then
+  echo "test: 106 PPM unchanged when Dir tab opens from hidden area (bar must show)" >&2
   exit 1
 fi
 if cmp -s "$AAT_STEPS/after-dir/step-01.ppm" "$AAT_STEPS/after-dir/step-02.ppm"; then
@@ -530,13 +548,13 @@ function strip(file) {
   const y1 = Math.min(im.h, 2 * lh)
   return im.d.subarray(y0 * im.w * 3, y1 * im.w * 3)
 }
-const s06 = strip(dir + '/steps/editable-add/step-06.ppm')
 const s08 = strip(dir + '/steps/editable-add/step-08.ppm')
-const s12 = strip(dir + '/steps/editable-add/step-12.ppm')
-if (s06.equals(s08)) fail('one-tab and two-tab strips identical')
-if (s08.equals(s12)) fail('two-tab and five-tab strips identical')
-const sw06 = strip(dir + '/steps/switch-close/step-06.ppm')
-const sw07 = strip(dir + '/steps/switch-close/step-07.ppm')
+const s10 = strip(dir + '/steps/editable-add/step-10.ppm')
+const s12 = strip(dir + '/steps/editable-add/step-14.ppm')
+if (s08.equals(s10)) fail('one-a-tab and two-a-tab strips identical')
+if (s10.equals(s12)) fail('two-a-tab and five-a-tab strips identical')
+const sw06 = strip(dir + '/steps/switch-close/step-08.ppm')
+const sw07 = strip(dir + '/steps/switch-close/step-09.ppm')
 if (sw06.equals(sw07)) fail('active duplicate tab strip highlight did not change')
 console.log('  tab-strip PPM region differs for add and duplicate tab selection')
 NODE
@@ -561,6 +579,8 @@ AAT_TOKEN_VALUE=$(cat "$AAT_TOKEN")
 cat >"$AAT_DIR/windowed.txt" <<'SCRIPT'
 key C-t
 command run add tab
+command run close tab
+command run close tab
 open-file a.txt 1 1
 text W-
 key C-t
@@ -592,12 +612,12 @@ if (!res.ok) fail('view failed')
 const v = res.view
 const root = v.layout.root
 const tabs = v.layout.tabs || []
-if (tabs.length !== 4) fail('expected 2 scratch + 2 a.txt area tabs in windowed, got ' + tabs.length)
-const scratchView = tabs[0].view
-const id = tabs[2].view
-if (!tabs.slice(0, 2).every(t => t.view === scratchView && t.kind === 'editable' && t.title === '*scratch*'))
-  fail('windowed 0-tab add scratch tabs mismatch: ' + JSON.stringify(tabs))
-if (!tabs.slice(2).every(t => t.view === id && t.kind === 'editable' && t.title === 'a.txt'))
+if (tabs.length !== 3) fail('expected 1 Dir + 2 a.txt area tabs in windowed after close, got ' + tabs.length)
+const dirView = tabs[0].view
+const id = tabs[1].view
+if (!tabs.slice(0, 1).every(t => t.view === dirView && t.kind === 'listing'))
+  fail('windowed hidden startup/Dir tab mismatch: ' + JSON.stringify(tabs))
+if (!tabs.slice(1).every(t => t.view === id && t.kind === 'editable' && t.title === 'a.txt'))
   fail('windowed a.txt area tabs lost shared view: ' + JSON.stringify(tabs))
 if (v.layout.active_tab_index !== 2 || v.layout.active_tab !== tabs[2].id)
   fail('windowed active area tab index mismatch: ' + v.layout.active_tab + '/' + v.layout.active_tab_index)
@@ -610,12 +630,12 @@ if (!root || root.view !== id)
 const lines = fs.readFileSync(dir + '/windowed.out', 'utf8').split('\n')
 if (!lines.some(l => /^info window_request .*op=tab .*fields="action":"add"$/.test(l)))
   fail('windowed add request missing')
-console.log('  windowed: 2 scratch + 2 a.txt tabs active_index=2 shared_text=ok')
+console.log('  windowed: 1 Dir + 2 a.txt tabs active_index=2 shared_text=ok')
 NODE
 check_ppm_ink "$AAT_DIR/windowed.ppm" 800 400 100
-check_ppm_ink "$AAT2_STEPS/step-05.ppm" 800 400 100
-check_ppm_ink "$AAT2_STEPS/step-06.ppm" 800 400 100
-if cmp -s "$AAT2_STEPS/step-05.ppm" "$AAT2_STEPS/step-06.ppm"; then
+check_ppm_ink "$AAT2_STEPS/step-07.ppm" 800 400 100
+check_ppm_ink "$AAT2_STEPS/step-08.ppm" 800 400 100
+if cmp -s "$AAT2_STEPS/step-07.ppm" "$AAT2_STEPS/step-08.ppm"; then
   echo "test: 106 windowed tab strip PPM unchanged after C-t" >&2
   exit 1
 fi
