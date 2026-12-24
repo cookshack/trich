@@ -332,10 +332,15 @@ function checkEnd(n, eventRe, desc) {
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
   const total = Number(sf.match(/ line_count=(\d+) /)[1])
-  const maxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
-  if (!(maxScroll > 0)) fail(desc + ' expected positive max scroll')
-  if (first !== maxScroll) fail(desc + ' first_line ' + first + ' != max ' + maxScroll)
-  any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + maxScroll + '$'), desc + ' view-scroll')
+  // Per-pane modeline consumes one of the pane rows for host content; the
+  // host requests that modeline-aware max, while service first_line clamps to
+  // its pane-row max.
+  const hostMaxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
+  const serviceMaxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
+  if (!(hostMaxScroll > 0)) fail(desc + ' expected positive max scroll')
+  if (first !== serviceMaxScroll)
+    fail(desc + ' first_line ' + first + ' != service max ' + serviceMaxScroll)
+  any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + hostMaxScroll + '$'), desc + ' view-scroll')
   none(s.reqs, /"dy":/, desc + ' local dy')
 }
 function checkStart(n, eventRe, desc) {
@@ -427,7 +432,6 @@ function checkEdge(n, end, desc) {
   const s = step(n)
   const delta = end ? 1073741824 : -1073741824
   any(s.reqs, new RegExp('op=dir .*"action":"move","delta":' + delta + ',"view":"view-\\d+"$'), desc + ' dir move')
-  none(s.reqs, /op=view-scroll/, desc + ' local scroll request')
   const listing = last(s.listings, / path=many /, desc + ' listing')
   const cursor = Number(listing.match(/ cursor=(\d+) /)[1])
   const total = Number(listing.match(/ line_count=(\d+) /)[1])
@@ -441,9 +445,17 @@ function checkEdge(n, end, desc) {
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  const maxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
-  if (first !== (end ? maxScroll : 0))
-    fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
+  const serviceMax = Math.max(0, total - (rows > 1 ? rows : 1))
+  const hostMax = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
+  if (end) {
+    // Windowed Dir follow accounts for the per-pane modeline row: host asks
+    // for one modeline-aware step while service first_line clamps at its pane max.
+    any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + hostMax + '$'), desc + ' host reveal scroll')
+  } else {
+    none(s.reqs, /op=view-scroll/, desc + ' start local scroll request')
+  }
+  if (first !== (end ? serviceMax : 0))
+    fail(desc + ' first_line ' + first + ' != ' + (end ? serviceMax : 0))
 }
 checkEdge(1, true, 'key A->')
 checkEdge(2, false, 'key A-<')
@@ -628,20 +640,22 @@ const firstWin = last(step(1).windows, / line_count=(\d+) /, 'code window line_c
 const total = Number(firstWin.match(/ line_count=(\d+) /)[1])
 const firstPane = last(step(1).panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, 'code pane')
 const rows = Number(firstPane.match(/ rows=(\d+) /)[1])
-const maxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
-if (!(maxScroll > 0)) fail('code transcript does not exceed viewport')
+const serviceMaxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
+const hostMaxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
+if (!(serviceMaxScroll > 0)) fail('code transcript does not exceed viewport')
 const selection = last(step(1).rows, / selection_row=(\d+) /, 'code selection row')
 const selId = selection.match(/ selection_row_id=(\S+) /)[1]
 if (!/ selection_row=2 /.test(selection)) fail('code initial selection row not 2')
 function checkEdge(n, end, desc) {
   const s = step(n)
-  const y = end ? maxScroll : 0
+  const y = end ? hostMaxScroll : 0
   any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + y + '$'), desc + ' view-scroll y=' + y)
   none(s.reqs, /"dy":/, desc + ' relative scroll')
   none(s.reqs, /op=code-row/, desc + ' code-row change')
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) /, desc + ' pane')
-  if (Number(pane.match(/ first_line=(\d+) /)[1]) !== y)
-    fail(desc + ' first_line != ' + y + ': ' + pane)
+  const wantFirst = end ? serviceMaxScroll : 0
+  if (Number(pane.match(/ first_line=(\d+) /)[1]) !== wantFirst)
+    fail(desc + ' first_line != ' + wantFirst + ': ' + pane)
   const row = last(s.rows, / selection_row=(\d+) /, desc + ' row cursor')
   if (!/ selection_row=2 /.test(row) || !row.includes(' selection_row_id=' + selId + ' '))
     fail(desc + ' selection row changed: ' + row)
@@ -712,18 +726,20 @@ const total = Number((ext.match(/ line_count=(\d+) /) || ext.match(/ lines=(\d+)
 if (!(total > 0)) fail('legacy code line count missing: ' + ext)
 const firstPane = last(step(1).panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, 'legacy code pane')
 const rows = Number(firstPane.match(/ rows=(\d+) /)[1])
-const maxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
-if (!(maxScroll > 0)) fail('legacy code transcript does not exceed viewport')
+const serviceMaxScroll = Math.max(0, total - (rows > 1 ? rows : 1))
+const hostMaxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
+if (!(serviceMaxScroll > 0)) fail('legacy code transcript does not exceed viewport')
 const selection = last(step(1).rows, / selection_row=(\d+) /, 'legacy code selection')
 const selId = selection.match(/ selection_row_id=(\S+) /)[1]
 if (!/ selection_row=1 /.test(selection)) fail('legacy code initial selection row not 1')
 function checkEdge(n, end, desc) {
   const s = step(n)
-  const y = end ? maxScroll : 0
+  const y = end ? hostMaxScroll : 0
   any(s.reqs, new RegExp('op=view-scroll .*"pane":"pane-\\d+","y":' + y + '$'), desc + ' view-scroll y=' + y)
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) /, desc + ' pane')
-  if (Number(pane.match(/ first_line=(\d+) /)[1]) !== y)
-    fail(desc + ' first_line != ' + y + ': ' + pane)
+  const wantFirst = end ? serviceMaxScroll : 0
+  if (Number(pane.match(/ first_line=(\d+) /)[1]) !== wantFirst)
+    fail(desc + ' first_line != ' + wantFirst + ': ' + pane)
   const row = last(s.rows, / selection_row=(\d+) /, desc + ' row cursor')
   if (!/ selection_row=1 /.test(row) || !row.includes(' selection_row_id=' + selId + ' '))
     fail(desc + ' selection row changed: ' + row)

@@ -512,8 +512,8 @@ for (const l of pageLogs) {
   if (!/ surface=editable /.test(l) || !/ response_ok=1$/.test(l))
     fail('host_page log mismatch: ' + l)
 }
-one(/^info host_page action=down source=key seq=C-v page=17 surface=editable from_line=0 to_line=17 /, 'editable key page log')
-one(/^info host_page action=down source=command seq=C-v page=17 surface=editable from_line=17 to_line=34 /, 'editable command page log')
+one(/^info host_page action=down source=key seq=C-v page=16 surface=editable from_line=0 to_line=16 /, 'editable key page log')
+one(/^info host_page action=down source=command seq=C-v page=16 surface=editable from_line=16 to_line=32 /, 'editable command page log')
 none(/^info window_event type=apply .*"Page_Down"/, 'pending page key forwarded')
 none(/^info window_event type=apply .*"C-x"/, 'pending C-x forwarded')
 
@@ -1427,7 +1427,8 @@ for (const line of lines) {
 }
 if (!cursorVp) fail('missing viewport metrics')
 const cursorTopBarY0 = cursorVp.contentTop + cursorPaneY * cursorVp.lineH
-const cursorTopBarH = Math.max(1, Math.round(16 * 0.2 * cursorVp.scale))
+// Skip the pane focus top bar plus the per-pane modeline row (one line tall).
+const cursorChromeBottom = cursorTopBarY0 + cursorVp.lineH
 function readPpm(file) {
   const b = Fs.readFileSync(file)
   let p = 0
@@ -1448,7 +1449,7 @@ function cursorPixels(file) {
   const im = readPpm(file)
   let n = 0
   for (let y = 0; y < im.h - 20; y++) {
-    if (y >= cursorTopBarY0 && y < cursorTopBarY0 + cursorTopBarH)
+    if (y >= cursorTopBarY0 && y < cursorChromeBottom)
       continue
     for (let x = 12; x < im.w - 8; x++) {
       const i = (y * im.w + x) * 3
@@ -1739,9 +1740,9 @@ for (let i = 0; i < exp.length; i++) {
     else p++
     const colCount = new Array(w).fill(0)
     const focusTopY0 = vp.contentTop + cursorPaneY * vp.lineH
-    const focusTopH = Math.max(1, Math.round(16 * 0.2 * vp.scale))
+    const chromeBottom = focusTopY0 + vp.lineH
     for (let y = 0; y < h - 20; y++) {
-      if (y >= focusTopY0 && y < focusTopY0 + focusTopH)
+      if (y >= focusTopY0 && y < chromeBottom)
         continue
       for (let x = 12; x < w; x++) {
         // Inactive-line gutter numbers use the same blue as the cursor;
