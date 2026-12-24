@@ -2518,7 +2518,10 @@ void host_assist_log(Host *h, const char *source, const char *event,
   uint64_t sig = 1469598103934665603ULL;
   char srcbuf[64], evbuf[64], vb[160], pb[128], safe[192], cur[192];
   int forced = force ? 1 : 0;
+  int visible_cells = 0;
+  int visible_dir = 0;
   int i;
+  int j;
 
   if (!h || h->opt.quiet_log)
     return;
@@ -2591,6 +2594,16 @@ void host_assist_log(Host *h, const char *source, const char *event,
     return;
   a->log_sig = sig;
   a->log_valid = 1;
+  for (i = 0; i < a->n_cells; i++) {
+    for (j = 0; j < a->footer_display_n; j++) {
+      if (a->cells[i].line == a->footer_display[j]) {
+        visible_cells++;
+        if (a->cells[i].action_kind == HOST_ASSIST_ACTION_OPEN_DIR)
+          visible_dir++;
+        break;
+      }
+    }
+  }
   log_escape_text(source ? source : "", srcbuf, sizeof(srcbuf));
   log_escape_text(event ? event : "", evbuf, sizeof(evbuf));
   log_escape_text(a->view, vb, sizeof(vb));
@@ -2618,8 +2631,8 @@ void host_assist_log(Host *h, const char *source, const char *event,
          a->sep_x0, a->body_x1, a->y0, a->y1, a->content_rows,
          a->content_lines, a->content_lines, a->content_view_rows,
          a->scroll_max, a->footer_lines, a->footer_rows, a->footer_first_row,
-         a->footer_y, a->content_lines, a->n_cells,
-         a->n_cells, a->dir_segments, a->dir_link_cells,
+         a->footer_y, a->content_lines, visible_cells,
+         visible_cells, a->dir_segments, visible_dir,
          a->n_sections, a->scroll_top,
          (unsigned long long)a->content_hash, h->scale,
          host_theme_name(h), safe, a->n_actions, cur, a->dir_counts_valid,
@@ -3108,7 +3121,8 @@ static int assist_footer_cell_at(const Host *h, const HostAssist *a,
 static void host_assist_activate_cell(Host *h, int cell_idx,
                                       const char *source) {
   HostAssist *a;
-  const HostAssistCell *c;
+  HostAssistCell cell_copy;
+  const HostAssistCell *c = &cell_copy;
   const HostAssistLine *ln;
   char seckey[HOST_ASSIST_SECTION_KEY_CAP];
   int row;
@@ -3126,7 +3140,7 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
                              "invalid_cell");
     return;
   }
-  c = &a->cells[cell_idx];
+  cell_copy = a->cells[cell_idx];
   if (c->line < 0 || c->line >= a->n_lines) {
     assist_log_footer_action(h, source, "activate", c->action_kind, "", -1,
                              cell_idx, c->col, c->target_len, c->target_fp,
@@ -3134,6 +3148,12 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
     return;
   }
   ln = &a->lines[c->line];
+  if (c->line >= a->n_lines) {
+    assist_log_footer_action(h, source, "activate", c->action_kind, "", -1,
+                             cell_idx, c->col, c->target_len, c->target_fp,
+                             c->scope, "stale", 0, 1, "stale_line");
+    return;
+  }
   row = ln->row;
   seckey[0] = '\0';
   if (ln->section >= 0 && ln->section < a->n_key_sections)

@@ -459,12 +459,12 @@ const dirSec = secs.find(s => s.key === 'dir')
 if (!pages || pages.heading !== 'Pages (2)' || pages.rows !== '2' ||
     pages.shown !== '2' || pages.current !== '-1' || pages.action_rows !== '2')
   fail('pages section mismatch: ' + JSON.stringify(secs))
-if (!dirSec || dirSec.rows !== '1' || dirSec.action_rows !== '0')
+if (!dirSec || dirSec.rows !== '1' || dirSec.action_rows !== '1')
   fail('editable dir line section missing: ' + JSON.stringify(secs))
 if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* sections=2 .* text="Assist Text: File, Pages \(2\)"/.test(l)))
   fail('Pages text missing')
-if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=2 /.test(l)))
-  fail('Pages actions count missing')
+if (!lines.some(l => /^info host_assist .* surface=document .* mode=text .* actions=3 /.test(l)))
+  fail('Pages + Dir link actions count missing')
 fs.writeFileSync(Path.join(dir, 'pages-action.txt'), [
   'assist on',
   'open-file pages.txt 1 1',
