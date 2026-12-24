@@ -210,7 +210,7 @@ grep -q "^info service_listing view=.* path=$UWORK/sub .*entries=1 lines=1" "$UN
   grep '^info service_listing ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
 }
-grep -q "script_step .*command=dir open current .*active_kind=editable active_title=\"$UWORK/parser.go\"" "$UNIFIED_DIR/script2.out" || {
+grep -q "script_step .*command=dir open current .*active_kind=editable active_title=\"parser.go\"" "$UNIFIED_DIR/script2.out" || {
   echo "test: unified host Dir open selected file failed" >&2
   grep 'script_step ' "$UNIFIED_DIR/script2.out" >&2 || true
   exit 1
