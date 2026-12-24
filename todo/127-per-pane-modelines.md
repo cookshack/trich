@@ -1,20 +1,10 @@
 # 127 — Per-buffer modelines belong at the top of the pane holding that buffer, not once at the top of the frame/window
 
-Status: queued: ready — owner feedback 2026-12-24: "the per buf modelines
-should be at the top of the pane holding the buf; currently it looks like it's
-always at the top of the frame/win". No active workers.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-127-pane-modelines` has WIP `b06b45d` ("WIP 127: per-pane modeline row geometry/draw/log/hash"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: host pane chrome / per-pane modeline rendering / layout geometry /
 focus+pointer / status surfaces / tests+docs
-Verified against: main `4b0c00a` (2026-12-24; `host-wayland/host_render.c`
-`draw_status`/`h->content_top`/`h->status_top` render one global top status/
-modeline surface for the active entry; `host_log_modeline` /
-`host_mode_info_current` emit one `info host_modeline` record for the active
-view/pane, `host_modeline_icon_hit` returns 0 with the top bar reserving no
-modeline icon slot; README documents the single top status/area-tab-bar
-geometry and `host_draw_mode_icon` only in Dir header/tab icons; Split panes
-share the global content rectangle and have no per-pane modeline row; no
-active workers)
+Verified against: main `e8c9733` (2026-12-24; 120 `ea2f773`/116 `0f18f2d`/126 `6628ebb` merged; in-flight 127 WIP `b06b45d`, 125 WIP `deb36af`, 121 WIP `edbec4e`, 106 fixtures WIP `471c9dd`, 112 WIP `54cb149`)
 Touches: `host-wayland/{host_render.c,host_internal.h,host_input.c if
 hit-testing/scroll/assist geometry,host_commands.c if pane/modeline helpers or
 focus/scroll/status logs,host_platform.c if geometry/hash fields,host_assist.c

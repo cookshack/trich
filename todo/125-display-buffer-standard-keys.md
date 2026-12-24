@@ -1,9 +1,9 @@
 # 125 — Uniform loose standard for display (non-editable / "div") buffers: `q` bury, `Space` page down, `Backspace` page up
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-125-display-buffer-keys` has WIP `76655a7` ("WIP 125: display-buffer q/Space/Backspace helper, top main-table bury/page, special surface pages + samples keys"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-125-display-buffer-keys` has WIP `deb36af` ("WIP 125: unify Dir/Markdown/output page logs, adapt 131 top page-key expectation"; earlier `76655a7`), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: host key dispatch / display-buffer navigation / read-only surfaces / tests+docs
-Verified against: main `ea2f773` (2026-12-24; 120 follow-up merged; in-flight 125 WIP `76655a7`, 121 WIP `7f27496`, 106 fixtures WIP `e9e7893`, 112 WIP `54cb149`; 127 branch at base with no WIP yet)
+Verified against: main `e8c9733` (2026-12-24; 120/116/126 merged; in-flight 125 WIP `deb36af`, 121 WIP `edbec4e`, 127 WIP `b06b45d`, 106 fixtures WIP `471c9dd`, 112 WIP `54cb149`)
 Touches: `host-wayland/{host_processes.c,host_processes.h,host_input.c,
 host_commands.c,host_render.c,host_internal.h,host_special_views.c,host_vc.c,
 host_markdown.c,host_assist.c if footer/body surface,README.md,

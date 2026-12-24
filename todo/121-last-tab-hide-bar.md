@@ -1,9 +1,9 @@
 # 121 — Last-tab close / blank startup hide the tab bar while keeping live bufs/layout; bar returns when a new tab opens
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-121-tabless-live` has WIP `7f27496` ("WIP 121: adapt 106 add-tab host test to hidden startup Dir + live hidden last-tab"; previous `93fd995` tabless hidden-bar/startup Dir/restore flags), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-121-tabless-live` has WIP `edbec4e` ("WIP 121: docs hidden-bar/tabless contract + logic check fixtures live hidden compatibility"; earlier `7f27496`, `93fd995`), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: area tab lifecycle / last-tab close / tab-bar visibility+geometry / startup blank state / host click+render / service hidden-bar state / tests+docs
-Verified against: main `ea2f773` (2026-12-24; 120 follow-up merged; in-flight 121 WIP `7f27496`, 125 WIP `76655a7`, 106 fixtures WIP `e9e7893`, 112 WIP `54cb149`; 127 branch at base with no WIP yet)
+Verified against: main `e8c9733` (2026-12-24; 120/116/126 merged; in-flight 121 WIP `edbec4e`, 125 WIP `deb36af`, 127 WIP `b06b45d`, 106 fixtures WIP `471c9dd`, 112 WIP `54cb149`)
 Touches: `logic-go/{view_ops.go,views.go,restore.go if needed,
 tab_close_test.go,add_tab_test.go,PROTOCOL.md,README.md,test.sh,*check.mjs}`;
 `host-wayland/{host_commands.c,host_input.c,host_render.c if
