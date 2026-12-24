@@ -566,7 +566,7 @@ for (const l of lines) {
 }
 if (!opens.some(l => / active=1 .* source=script$/.test(l))) fail('buffers open missing')
 if (!steps[1] || !/ active_pane=pane-\d+ panes=1 /.test(steps[1].line)) fail('initial single pane missing')
-const initialPane = (steps[1].line.match(/ active_pane=(\S+) /) || [])[1]
+const initialPane = (steps[2].line.match(/ active_pane=(\S+) /) || [])[1]
 const splitPane = (steps[4].line.match(/ active_pane=(\S+) /) || [])[1]
 if (!steps[4] || !/ panes=2 /.test(steps[4].line) || !splitPane || splitPane === initialPane)
   fail('C-o split new active pane missing')
