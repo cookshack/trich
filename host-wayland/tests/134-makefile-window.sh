@@ -163,6 +163,9 @@ scroll 1
 scroll 1
 scroll -1
 scroll -1
+# Reset the point to line 0 too: the initial frame had the active gutter on
+# line 0, while paging leaves point on line 4 after returning to the top.
+point 0
 scroll -40
 EOF
 
