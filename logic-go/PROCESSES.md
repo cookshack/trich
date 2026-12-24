@@ -63,21 +63,30 @@ All computed percentage/float fields are rounded to **two decimal places**
 (`round(x*100)/100`) for deterministic traces. Negative deltas or divide-by-
 zero produce `0`.
 
-**Summary/header geometry (todo 120):** the host renders a procps-like
-multi-line summary block: title (`top - HH:MM:SS up ..., N users, load average:
-a, b, c`), `Tasks:`, one `%CpuN : us, sy, ni, id, wa, hi, si, st` line per
-sampled CPU (or one aggregate `%Cpu(s):` fallback when no per-CPU entries are
-available), `MiB Mem : total, free, used, buff/cache`, `MiB Swap: total, free,
-used, avail Mem`, a compact `state ... [err ...] [| trich S H C A O]` line,
-then the sortable column header row. The number of header rows is therefore
-`processesHeaderRows = 6 + max(1, len(summary.cpu.per_cpu))` (5 summary lines
-plus the CPU line count plus the column header row). Those header rows are
-excluded from selectable process rows and count as viewport overhead: table
+**Summary/header geometry (todo 120 + owner follow-up 2026-12-24):** the host
+renders a procps-like multi-line summary block: title (`top - HH:MM:SS up ...,
+N users, load average: a, b, c`), `Tasks:`, one `%CpuN : us, sy, ni, id, wa, hi,
+si, st` line per sampled CPU when `show_per_cpu:true` (default) or one
+aggregate `%Cpu(s):` line when `show_per_cpu:false` (`1` hides the per-CPU
+`%CpuN` lines and keeps the aggregate summary + process `%CPU` column),
+optional `MiB Mem : total, free, used, buff/cache` and `MiB Swap: total, free,
+used, avail Mem` lines when `show_mem_lines:true` (default; `m` toggles both
+together), a compact `state ... [err ...] [| trich S H C A O]` line, then the
+sortable column header row. Let
+`cpuLines = show_per_cpu ? max(1, len(summary.cpu.per_cpu)) : 1` and
+`memLines = show_mem_lines ? 2 : 0`; the number of header rows is
+`processesHeaderRows = 3 + cpuLines + memLines + 1` (title, Tasks, CPU lines,
+state line + column header; default 2 CPUs + Mem/Swap = 8). Those header rows
+are excluded from selectable process rows and count as viewport overhead: table
 rows per pane = `max(1, paneRows - processesHeaderRows)`; scroll clamps to
 `max(0, N - tableRows)`; row-window ideal limit is `tableRows + 2*overscan`;
 header-row clicks are inert except the column header row, which sorts by the
 clicked column. Summary lines are pane-width clipped (no overflow into other
-panes/status).
+panes/status). The host `top` vertical scrollbar track/thumb/arrows/hover/drag
+hit-testing/redraw/partial hash aligns with this actual scrollable process-table
+viewport below the fixed summary/column-header rows (never the full pane edge),
+recomputing when header height changes via `1`/`m`/sample CPU count; clicks in
+summary/header rows cannot target the scrollbar.
 
 ### 1.3 Payload shape
 
@@ -171,6 +180,8 @@ Minimum payload for an authorized `SurfaceView` of kind `processes`:
       {"key": "ref", "title": "REF", "align": "left", "sortable": true}
     ],
     "command_mode": "full",
+    "show_per_cpu": true,
+    "show_mem_lines": true,
     "rows": [
       {
         "id": "1001:500", "pid": 1001, "ppid": 1, "user": "root", "uid": 0,
@@ -268,8 +279,10 @@ Field rules:
   and `s == 0` when `N == 0`). The exact invariants are:
   - Ideal window count `W = min(N - s, max(0, tableRows + 2 * processesOverscan), processesMaxWindowRows)`
     where `tableRows = max(1, viewport.rows - processesHeaderRows)` and
-    `processesHeaderRows = 6 + max(1, len(summary.cpu.per_cpu))`; before the
-    byte budget, `len(processes.rows) == W`.
+    `processesHeaderRows = 3 + cpuLines + memLines + 1` with
+    `cpuLines = show_per_cpu ? max(1, len(summary.cpu.per_cpu)) : 1` and
+    `memLines = show_mem_lines ? 2 : 0`; before the byte budget,
+    `len(processes.rows) == W`.
   - The byte budget may only truncate to the largest prefix of those rows that
     fits `processesMaxWindowBytes` at a row boundary, so
     `len(processes.rows) <= W` (and `>= 1` whenever `N > s`); it never splits a
@@ -280,8 +293,10 @@ Field rules:
     over the same window).
   - `SurfaceView.line_count == processes.row_count == processes.filtered_count == N`
     (minimum 0; an empty table still renders a header state). Scroll is clamped
-    against `max(0, N - tableRows)`, and pane/header geometry uses the same
-    `processesHeaderRows` count.
+    against `max(0, N - tableRows)`, and pane/header/scrollbar viewport geometry
+    uses the same `processesHeaderRows` count (both `processes` action `scroll`
+    and generic `view-scroll` on a processes pane, plus host rendering and
+    scrollbar hit-testing).
   - `processes.window.start_row == row_start`,
     `processes.window.row_count == len(processes.rows)`,
     `window.overscan == 4`, `window.max_rows == 256`, and
@@ -442,7 +457,7 @@ rules. Existing unknown-op behavior is unchanged for other names.
 | `processes` | `edit` (or `command`) + granted `processes` capability | see actions | target optional `view` (default: focused `processes` view, else the singleton if present; explicit unknown view id -> `view_not_found`; no resolvable target or resolved non-processes view -> `processes_required`), `action`, action fields, optional `base_seq` | Structured table/view-config op (actions below). Target resolution: an explicit nonexistent `view` returns `view_not_found`; an omitted target with no focused `processes` view and no singleton, or any target resolving to a non-processes view, returns structured `processes_required` (`ok:false`, `code:"processes_required"`, `op:"processes"`, `no_mutation:true`, plus target `view_id`/`kind` when known). `processes_required` is the sole code for a non-processes target here (never `unsupported_view_kind`), with no mutation and no `seq` bump. |
 | `apply` / editor mutating ops on a focused `processes` view | as existing | no | — | Every `apply` event except window-global `resize`/`quit` (text edits, key/command/search/editor events, including undo/redo key or command events) and `save`/`save-as`/`revert-buffer` on a `processes` target return `{"ok":false,"code":"read_only_view","view_id":...,"kind":"processes","op":...,"editable":false}` with no state change, no file write, no `seq` bump. Undo/redo have no editable buffer and are rejected through the same `read_only_view` path at `apply`; no undo/redo state or `seq` changes. `save-all` is not a view-targeted edit: it saves only modified editable file-backed buffers and skips a `processes` view because it has no buffer (no error and no `seq`/state change for the skipped view; normal save-all semantics apply to other buffers, including the all-clean no-op). `close-buffer` targeting a `processes` view remains structured `unsupported_view_kind` (`kind:"processes"`, `editable:false`, `no_mutation:true`) with no teardown/`seq` bump (use `processes action:"close"` or tab close). |
 | `focus`/`tab`/`pane`/`history` | existing edit-role rules | yes (existing) | — | Layout operations include the processes surface like any tab. A `processes` view becomes ephemeral: when its last pane-tab occurrence is removed (tab close, pane close/max collapse removing it, or `processes action:"close"`), the view record, index/ring entries, and sampler state are destroyed (unlike detached editable/Dir views). `tab action:"close"` closing the last area tab succeeds (area becomes hidden-bar 0-tab blank layout), and the processes view record/index/ring/sampler are destroyed because no pane shows it any more. |
-| `view-scroll` on a processes pane | `edit` or `command` + granted `processes` capability | yes (existing) | existing fields | Scrolls the pane; `y` is clamped to `max(0, processes_row_count - pane_rows)`; updates the bounded row window. If the caller lacks the `processes` capability, a `view-scroll` targeting a processes view/pane returns `capability_denied` (`capability:"processes"`, `no_mutation:true`, no `seq` bump); read-only gets the existing role denial (`capability_denied` with `role`/`op`) before capability checks. This op never uses `processes_required`. |
+| `view-scroll` on a processes pane | `edit` or `command` + granted `processes` capability | yes (existing) | existing fields | Scrolls the pane; `y` is clamped to `max(0, processes_row_count - tableRows)` where `tableRows = max(1, paneRows - processesHeaderRows)` is header-aware (same as `processes` action `scroll`); updates the bounded row window. If the caller lacks the `processes` capability, a `view-scroll` targeting a processes view/pane returns `capability_denied` (`capability:"processes"`, `no_mutation:true`, no `seq` bump); read-only gets the existing role denial (`capability_denied` with `role`/`op`) before capability checks. This op never uses `processes_required`. |
 | `view` / `state` / `subscribe` | all roles | no | — | Return the current view with processes data only for granted connections; unauthorized connections receive the redacted placeholder (§1.4). `state`/`frame` remain canonical editable-only and never include process data. |
 
 `top` placement matrix (one view record/sampler per context; occurrences may
@@ -469,9 +484,11 @@ both source and new panes.
 | `filter` | yes | `value` (string, <=128 bytes, no NUL/control; empty clears) | Set display filter (§1.3). Cursor/selection reconcile by id else clamp; `revision++`, publish. Host filter prompt sends this on accept. |
 | `clear-filter` | yes | — | Set `filter:""` (no-op `changed:false,no_mutation:true` if already empty). |
 | `toggle-command` | yes | optional `mode:"full"\|"comm"`, optional `toggle:true` (default true) | Todo 120 `c` display toggle: switch per-view `command_mode` between full bounded/redacted command line (`full`, default) and short `comm` (`comm`); omitted `mode` toggles current mode; explicit same mode returns `changed:false,no_mutation:true` no seq bump; invalid mode/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, publishes snapshot, and returns `action:"toggle-command"`, `command_mode`, `view_id`, `revision`; state is per view (shared by all pane occurrences) and preserved across refresh/tick/filter/sort/cursor/scroll. |
+| `toggle-cpu-lines` | yes | optional `visible` bool (explicit set), optional `toggle` bool (default true; ignored when `visible` present) | Todo 120 follow-up `1` toggle: set per-view `show_per_cpu` (default true). When false the host renders one aggregate `%Cpu(s):` line instead of the per-CPU `%CpuN` lines; process `%CPU` column/rows unchanged. Explicit same value or `toggle:false` returns `changed:false,no_mutation:true`/no seq bump; invalid visible/toggle returns `invalid_request` no-op. Success bumps `seq`/`revision`, clamps pane scroll to the new header-aware table viewport, publishes snapshot, and returns `action:"toggle-cpu-lines"`, `show_per_cpu`, `view_id`, `revision`; per-view state survives refresh/tick/filter/sort/cursor/scroll and is not persisted (restored default true). |
+| `toggle-mem-lines` | yes | optional `visible` bool, optional `toggle` bool (default true) | Todo 120 follow-up `m` toggle: toggle both `MiB Mem` and `MiB Swap` summary lines together via per-view `show_mem_lines` (default true); same validation/no-op/seq/revision/scroll-clamp semantics and response `action:"toggle-mem-lines"`, `show_mem_lines`, `view_id`, `revision` as `toggle-cpu-lines`; per-view state preserved and not persisted (restored default true). |
 | `move` | yes | one of `delta` (int, clamped), `index`/`row` (non-negative int, clamped), `row_id`/`id` (string; if absent falls back to delta/index behavior), optional `to:"top"\|"bottom"` | Move cursor to deterministic clamped row; selection follows cursor. Out-of-range index clamps; unknown explicit `row_id` returns `row_not_found` no-op. `revision` unchanged (only cursor/selection), `seq++`/publish. |
 | `select` | yes | `row`/`index` or `row_id`/`id` | Explicitly select that row (same clamping/`row_not_found` rules); selection follows cursor. |
-| `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - pane_rows)`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
+| `scroll` | yes | `y` (non-negative int), or `dy`/`delta` (int applied to current pane `scroll.y`) | Pane-scroll convenience equivalent to `view-scroll` bytes `y`/`dy` on the pane showing the processes view (clamped to `max(0, row_count - tableRows)` with header-aware `tableRows`); requires granted `processes` capability; updates bounded row window, `seq++`/publish, response includes `scroll`/`pane`/`view`. |
 | `refresh` | no (`seq` unchanged) | — | Request an immediate re-scan. Live mode schedules the sampler's out-of-band scan (no interval clock change); manual mode performs one synchronous scan at the current virtual `sampled_at` (no clock advance). A successful scan applies a normal sampled update (updates the sample index and `sampled_at`, same value in manual refresh) and follows the §3 revision/event rule: `revision++` and runtime `processes-update` only if the observable payload changed (excluding the volatile `sample`/`sampled_at` fields); response `{ok,action:"refresh",view,...}` with current `seq`. Coalesced/ignored if a manual-mode scan is already in flight (live sampler coalesces to latest). |
 | `tick` | no (`seq` unchanged) | — | **Test-only** deterministic step: valid only when the service was started with `--proc-manual-tick` (or in Go unit tests with the manual clock); otherwise `invalid_request` no-op. In manual mode, advance the virtual clock by exactly `interval_ms`, perform one scan synchronously, and apply it: on success advance `sample` and set `sampled_at` to the new virtual clock, increment per-view `revision` and publish `processes-update` only if the observable payload changed per §3 (ignoring the volatile `sample`/`sampled_at`), and return the updated `view` in the response. No `seq` bump. |
 | `close` | yes | — | Destroy the singleton processes view (remove from `views`/indexes/ring and all pane tabs/history/active tabs, repair empty pane with existing deterministic fallback like `close-buffer`), stop sampler if no processes view remains, `seq++`, publish normal snapshot. Returns `{ok,action:"close",closed_view_id,focus,fallback_view,view}`. |
@@ -498,11 +515,16 @@ Notes:
   `top next`, `top previous`, `top sort cpu`, `top sort mem`, `top sort pid`,
   `top sort comm`, `top filter` (opens the existing host prompt; on accept it
   sends `processes action:"filter", value:<text>`; empty/cancel is a no-op),
-  `top clear filter`, `top refresh`, `top toggle command`, and `top close`.
+  `top clear filter`, `top refresh`, `top toggle command`, `top toggle cpu
+  lines`, `top toggle mem lines`, and `top close`.
   They are available only while a `processes` view is focused; `top` itself is
   global in every profile. No new default global binding is added: `top toggle
-  command` is processes-scoped and bound to `c` in processes mode (so ordinary
-  Dir/editor `c` bindings are unaffected), shown by command-list/A-x/describe-key.
+  command` is processes-scoped and bound to `c`, `top toggle cpu lines` to `1`,
+  `top toggle mem lines` to `m`, and uppercase `M`/`P` direct sort keys map to
+  `top sort mem`/`top sort cpu` (describe-key aliases) on the processes surface
+  only (ordinary Dir/editor keys and Dir `m`/`M` unaffected), shown by
+  command-list/A-x/describe-key; `s m`/`s p` chords and script `top-sort`
+  remain intact.
 - **Script/headless names** (normative for 060 host scripts and 059 checks):
   service ops are `top` and `processes` (with the actions above). Host script
   commands mirror the registry: `top` (optional argument `split` ->
@@ -902,7 +924,10 @@ granted by ordinary role negotiation alone:
   include `cmdline` (redacted display string) and `cmdline_truncated` (bool),
   with `processes.command_mode` `"full"` by default and `"comm"` after `c` /
   `processes action:"toggle-command"`; toggling never changes sampling or
-  persisted state. The normative redaction transform is: split on NUL, join
+  persisted state. Follow-up `M`/`P` sorts, `1`/`m` visibility toggles, and
+  table-viewport scrollbar state also never sample/read secrets or persist
+  display state; logs carry only counts/flags/actions (never summary text,
+  cmdline, comm, PIDs, or env). The normative redaction transform is: split on NUL, join
   with single spaces, replace control/NUL bytes and invalid UTF-8
   deterministically (NUL delimiters split; controls/invalid bytes -> `?`),
   trim trailing NUL/CR/LF, truncate to 256 bytes at a UTF-8 boundary and mark
@@ -1013,11 +1038,13 @@ JSON key, which is always `"processes"`):
 - **Never persisted:** `summary`, `sampled_at`, `sample`, `revision`, `rows`,
   `columns` (recomputed deterministic), `detail`/children, `pid`/`ppid`/`user`/
   `uid`/`pr`/`ni`/`comm`/`state`/`cmdline`/`cmdline_truncated`/CPU/RSS/VIRT/
-  SHR/TIME+/memory/task/scan counters, command lines, `command_mode`, environment,
+  SHR/TIME+/memory/task/scan counters, command lines, `command_mode`,
+  `show_per_cpu`, `show_mem_lines`, environment,
   action target identity, log overlay contents, errors, `host_token` or any
   token, sampled rows/events. Restored processes views resume the default
-  full-command display mode (`command_mode:"full"`) without persisting any
-  sampled cmdline text or display-mode state. Process data and summary/rows are absent
+  display configuration (`command_mode:"full"`, `show_per_cpu:true`,
+  `show_mem_lines:true`) without persisting any sampled cmdline text or
+  display-mode/visibility state. Process data and summary/rows are absent
   from the restore file even if a sample was visible when saved.
 - **On load:** restore creates/recreates the single `processes` view record in
   the saved layout. The same view id may be referenced by multiple pane/tab
@@ -1087,6 +1114,13 @@ JSON key, which is always `"processes"`):
    (password/token/api-key/bearer/JWT/hex/base64/URL userinfo), and no raw
    cmdline/`--password=`/`cmdline-decoy` leaks; `c`/`toggle-command` default
    full and toggle back/forth state preservation plus restore default full.
+   Follow-up `TestProcessesFollowupTogglesHeaderScrollAndRestore` covers
+   `toggle-cpu-lines`/`toggle-mem-lines` default/payload fields, header-row
+   formulas (8/7/6/5 for 2 CPUs), pane/view-scroll header-aware clamp, state
+   preservation across tick/refresh/sort/filter/move/scroll, explicit
+   visible/no-op/invalid/`toggle:false` validation, row/column preservation,
+   and restore defaults without persisted visibility fields; `processes-check.mjs`
+   checks the same protocol contract plus multi-CPU header formulas.
 3. **Role/visibility denial test:** in `processes-check.mjs` (stdio + socket
    modes): `read-only` gets `capability_denied` for `top`/`processes`
    (no seq bump/sampling) and redacted placeholder in `view` even after an
@@ -1109,6 +1143,14 @@ JSON key, which is always `"processes"`):
    `top toggle command` binding (processes-scoped only), per-view state
    preservation across sort/filter/cursor/tick/refresh/scroll, selection
    highlight/PPM frame changes, and no sentinel/token leaks in logs/PPMs.
+   Todo 120 follow-up `tests/158-top-followup.sh` covers direct `M`/`P`
+   memory/CPU sorts (script + live rawkey shift tokens, repeat asc/desc,
+   `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle + aggregate fallback,
+   `m` MiB Mem/MiB Swap toggle, command-list/A-x/describe-key discovery,
+   dynamic header-row click/scroll clamp (8/7/6/5), scrollbar track/thumb/
+   arrows/drag hit-testing aligned only to the table viewport (summary/header
+   rows never target the scrollbar), dark/light PPM gutter-top evidence across
+   toggles, surface scoping on editable, and secret/token non-leak in logs/PPMs.
    `tests/run.sh` auto-discovers `tests/[0-9][0-9][0-9]-*.sh`;
    `./test-headless.sh`/`make -C host-wayland check` run all of them.
 5. **Restart-other-trich durability scenario (Stage 3/061):**

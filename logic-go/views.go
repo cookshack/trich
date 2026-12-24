@@ -2053,7 +2053,7 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 						hdr := 0
 						if rec.Processes != nil {
 							hdr = processesHeaderRows(&rec.Processes.Summary,
-							rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
+								rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
 						} else {
 							hdr = processesHeaderRows(nil, true, true)
 						}

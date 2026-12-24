@@ -272,6 +272,15 @@ no new dependencies.
   discoverability (processes-scoped only), per-view state preserved across
   sort/filter/clear/move/tick/refresh/scroll, PPM frame/selection changes, and
   sentinel/token non-leak in logs/PPMs.
+- `tests/158-top-followup.sh` — todo 120 owner follow-up coverage: direct
+  `M`/`P` memory/CPU sorts (script + live rawkey shift tokens, repeat
+  direction toggles, `s m`/`s p` intact), `1` per-CPU %Cpu-line toggle +
+  aggregate fallback, `m` MiB Mem/MiB Swap toggle, command-list/A-x/
+  describe-key discovery (processes-scoped only), dynamic header-row click/
+  scroll geometry (8/7/6/5), header-aware view-scroll clamp, scrollbar
+  drag/arrow/hit-testing restricted to the table viewport across toggles (no
+  summary/header scrollbar targets), dark/light PPM gutter-top evidence,
+  surface scoping on editable, and secret/token non-leak in logs/PPMs.
 - `test-keys.sh` — focused headless acceptance test for the live xkb
   `handle_key_event` path using synthetic evdev keycodes/modifier state
   (`rawkey`): live `C-x A-b` from Dir/editable/Options/Buffers/Man/Code,
@@ -1797,8 +1806,12 @@ Commands:
   `set agent build` (`b`), `set agent planner` (`p`), `toggle code agent`,
   `set code model` (provider/model/variant chooser).
 - Focused processes/top: `top filter`, `top clear filter`, `top next`,
-  `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`),
-  `top sort mem` (`s m`), and `top sort comm|context|kind|pid|profile|ref`.
+  `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
+  sort mem` (`s m`), `top toggle cpu lines` (`1`), `top toggle mem lines`
+  (`m`), `top toggle command` (`c`), and `top sort
+  comm|context|kind|pid|profile|ref`; uppercase `M`/`P` direct sort keys are
+  describe-key aliases for `top sort mem`/`top sort cpu` on the processes
+  surface only.
 
 Host keys `C-x 0`/`C-x 1`/`C-x 2`/`C-x 3` now match these command actions
 (M7-T10): `C-x 2` sends horizontal `split` (stacked panes top/bottom), `C-x 3`
@@ -5508,12 +5521,23 @@ normal pane/area-tab/split machinery: a procps-like multi-line summary block
 (`top - HH:MM:SS up ..., N users, load average: ...`; `Tasks:`; one `%CpuN :
 us, sy, ni, id, wa, hi, si, st` line per sampled CPU with aggregate fallback;
 `MiB Mem : ... buff/cache`; `MiB Swap: ... avail Mem`; compact `state`/error/
-`trich` attribution line), sortable column header (`PID USER PR NI VIRT RES SHR
-S %CPU %MEM TIME+ COMMAND` plus trailing attribution columns when pane width
-allows) with active sort direction marker, windowed table rows from the
-service payload (header rows count as pane viewport overhead for scroll/window
-geometry, never selectable process rows), cursor highlight on the selected row,
-and a redacted placeholder for unauthorized/off connections. Column-header-row
+`trich` attribution line; toggles below), sortable column header (`PID USER PR
+NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND` plus trailing attribution columns
+when pane width allows) with active sort direction marker, windowed table rows
+from the service payload (header rows count as pane viewport overhead for
+scroll/window geometry, never selectable process rows), cursor highlight on the
+selected row, and a redacted placeholder for unauthorized/off connections.
+Owner follow-up 2026-12-24: focused key `1` / processes-scoped `top toggle cpu
+lines` toggles per-view `show_per_cpu` (`%CpuN` lines hidden, one aggregate
+`%Cpu(s)` line kept, process `%CPU` intact); key `m` / `top toggle mem lines`
+toggles both `MiB Mem` and `MiB Swap` together; direct uppercase `M`/`P` sort by
+`mem_pct`/`cpu_pct` with same-key repeat direction toggle / switched-key
+default desc while `s m`/`s p` chords, header clicks, scripts and attribution
+sort remain; header-row count/click/scroll/viewport and the vertical scrollbar
+track/thumb/arrows/hover/drag/redraw/partial hash align to the scrollable
+process-table viewport below the fixed summary/header rows (never the full pane
+edge; no scrollbar hit over summary/header rows), recomputing as the summary
+height changes. Column-header-row
 click sorts by the clicked column; summary lines are inert; table row clicks
 send `processes action:"select"`. `top` starts in full-command mode showing
 bounded/redacted `cmdline` (fallback `comm` when empty/unreadable); `c` /
@@ -5524,7 +5548,8 @@ and `processes action:"toggle-command"` expose it. `top filter` opens the
 existing prompt infrastructure (kind `top-filter`, prefill/current filter,
 Enter submits `processes action:"filter"`, Escape/C-g cancels; prompt text is
 redacted in logs) and `top clear filter`, `top next/previous`, `top sort
-cpu|mem|pid|comm`, `top refresh`, `top toggle command` (key `c`), `top close`
+cpu|mem|pid|comm`, `top refresh`, `top toggle command` (key `c`), `top toggle
+cpu lines` (key `1`), `top toggle mem lines` (key `m`), `top close`
 are surface-scoped registry commands available only on the `processes`
 surface, while global `top` is
 available in every profile/surface through `A-x top` and the script hook

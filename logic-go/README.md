@@ -845,7 +845,14 @@ trich-service --help
   `Tasks:`, per-CPU `%CpuN`, `MiB Mem`/`MiB Swap`, compact state/attribution
   line) and procps table columns (`PID USER PR NI VIRT RES SHR S %CPU %MEM
   TIME+ COMMAND` followed by trailing attribution columns), with header rows
-  excluded from selection/scroll/viewport geometry. `/proc/<pid>/environ` is
+  excluded from selection/scroll/viewport geometry. Owner follow-up 2026-12-24:
+  per-view `show_per_cpu`/`show_mem_lines` (default true) toggle the per-CPU
+  `%CpuN` lines (`1`, aggregate `%Cpu(s)` fallback kept) and both `MiB Mem`/
+  `MiB Swap` lines (`m`) via `processes action:"toggle-cpu-lines"`/
+  `"toggle-mem-lines"`; header-aware table rows/scroll clamps and host scrollbar
+  geometry adapt to the current header height, and direct uppercase `M`/`P`
+  sort by `mem_pct`/`cpu_pct` while merged `s m`/`s p` chords remain intact.
+  `/proc/<pid>/environ` is
   never read; `/proc/<pid>/cmdline` is read bounded (`processesMaxCmdlineBytes+1`)
   and rendered redacted by default (`command_mode:"full"`; `c` /
   `processes action:"toggle-command"` toggles to short `comm` and back);

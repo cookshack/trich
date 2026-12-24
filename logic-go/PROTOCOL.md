@@ -2395,23 +2395,33 @@ unchanged.
 - New `processes` SurfaceView kind: non-editable, singleton record per context,
   `surface:"top"`, `title:"top"`, payload under `processes` (§1.3), bounded
   row window (`overscan:4`, max 256 rows, 256 KiB; gated by the multi-line
-  procps summary/column header rows `6 + max(1, per_cpu)`, which are excluded
-  from selectable rows and scroll viewport), stable ids
-  `<pid>:<starttime>`. Todo 120 adds procps summary fields (`clock_time`,
-  `users`, `cpu.per_cpu[]`, `memory.buff_cache_bytes`), procps row fields
-  (`user`, `uid`, `pr`, `ni`, `virt_bytes`, `shr_bytes`, `time_ticks`,
-  default bounded/redacted `cmdline` + `cmdline_truncated`, `command_mode`)
-  and procps columns (`PID USER PR NI VIRT RES SHR S %CPU %MEM TIME+ COMMAND`)
-  followed by the four attribution columns. Unauthorized connections receive the redacted
+  procps summary/column header rows `3 + cpuLines + memLines + 1`, where
+  `cpuLines = show_per_cpu ? max(1, per_cpu) : 1` and
+  `memLines = show_mem_lines ? 2 : 0`, excluded from selectable rows and
+  scroll viewport), stable ids `<pid>:<starttime>`. Todo 120 adds procps
+  summary fields (`clock_time`, `users`, `cpu.per_cpu[]`,
+  `memory.buff_cache_bytes`), procps row fields (`user`, `uid`, `pr`, `ni`,
+  `virt_bytes`, `shr_bytes`, `time_ticks`, default bounded/redacted `cmdline`
+  + `cmdline_truncated`, `command_mode`), payload view-config `show_per_cpu`
+  (default true; `1` hides per-CPU `%CpuN` lines with aggregate `%Cpu(s)`
+  fallback, process `%CPU` intact) and `show_mem_lines` (default true; `m`
+  toggles both `MiB Mem`/`MiB Swap` lines), and procps columns (`PID USER PR NI
+  VIRT RES SHR S %CPU %MEM TIME+ COMMAND`) followed by the four attribution
+  columns. The host `top` scrollbar track/thumb/arrows/hit/drag/redraw/partial
+  hash spans only the scrollable table viewport below these fixed header rows
+  and recomputes when the header height changes. Unauthorized connections receive the redacted
   `{kind:"processes",available:false,reason:"capability_denied|processes_disabled"}`
   placeholder and no process counts/PIDs/revision. `state`/`frame` canonical
   outputs never include process data.
 - Ops: `top` (optional `open_in:"current"|"split"`, `orientation`);
   `processes` actions `sort`, `filter`, `clear-filter`, `toggle-command`
   (optional `mode:"full"|"comm"`, `toggle`; per-view command display, default
-  `full`, preserved across refresh/tick/filter/sort/cursor/scroll), `move`,
-  `select`, `scroll`, `refresh`, `tick` (only with `--proc-manual-tick`),
-  `close`.
+  `full`, preserved across refresh/tick/filter/sort/cursor/scroll),
+  `toggle-cpu-lines`/`toggle-mem-lines` (optional `visible`/`toggle`; per-view
+  `show_per_cpu`/`show_mem_lines` default true, preserved across
+  refresh/tick/filter/sort/cursor/scroll, header-aware scroll clamp, restored
+  default true without persistence), `move`, `select`, `scroll`, `refresh`,
+  `tick` (only with `--proc-manual-tick`), `close`.
   Batch layout ops include processes tabs/panes; last occurrence removal
   destroys the ephemeral process view and stops its sampler. `view-scroll` on a
   processes pane clamps to filtered row count and requires the processes
@@ -2426,7 +2436,8 @@ unchanged.
   `row_not_found`.
 - Restore v1 adds optional `restoreView.processes` (`sort`, `filter`, `cursor`,
   optional `selected_id`) config-only; rows/summary/PIDs/comm/environment/
-  cmdlines/tokens are never persisted. Pane `scroll` (existing layout restore
+  cmdlines/tokens are never persisted, and restored views resume default
+  visibility `show_per_cpu:true`/`show_mem_lines:true` and `command_mode:"full"`. Pane `scroll` (existing layout restore
   field) persists and is clamped against the fresh filtered row count after
   restore; `selected_id` reconciles to its fresh row else saved `cursor` clamps.
   Restore reopens the top tab/tab occurrence(s) in the saved layout and
@@ -2448,8 +2459,13 @@ unchanged.
   invalid UTF-8 sanitize, UTF-8 boundary truncation + `cmdline_truncated`,
   secret flag/token/JWT/hex/base64/URL-userinfo values -> `[redacted]`, raw
   cmdlines never logged/persisted; missing/empty falls back to `comm`).
-  Host-scoped `top toggle command` is bound to `c` in processes mode only (no
-  new global default binding); script `top-toggle-command [full|comm]`.
+  Follow-up `M`/`P`/`1`/`m` keys and toggles never alter sampling, read
+  `/environ`, or persist/log process rows/secrets.
+  Host-scoped `top toggle command` is bound to `c`, `top toggle cpu lines` to
+  `1`, and `top toggle mem lines` to `m` in processes mode only (no new global
+  default binding); uppercase `M`/`P` direct sorts map to `top sort mem`/`top
+  sort cpu` on the same surface (describe-key aliases; `s m`/`s p` intact);
+  script `top-toggle-command [full|comm]`.
   Restored views resume default `full` display without persisting cmdline
   text or `command_mode`; bounded uid/user lookup reads `/proc/<pid>/status`
   `Uid:` plus capped `/etc/passwd` (never secrets/utmp/environ/arbitrary files).

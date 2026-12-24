@@ -277,9 +277,9 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		FilteredCount: p.FilteredCount, Revision: p.Revision,
 		Sort: p.Sort, Filter: filter, Cursor: p.Cursor, Selection: p.Selection,
 		Window: p.Window, Detail: p.Detail,
-		CommandMode:   processesNormalizeCommandMode(p.CommandMode),
-		ShowPerCPU:    p.ShowPerCPU,
-		ShowMemLines:  p.ShowMemLines,
+		CommandMode:  processesNormalizeCommandMode(p.CommandMode),
+		ShowPerCPU:   p.ShowPerCPU,
+		ShowMemLines: p.ShowMemLines,
 	})
 }
 
@@ -402,16 +402,16 @@ type processesState struct {
 	ShowPerCPU   bool
 	ShowMemLines bool
 	Cursor       int
-	SelectedID  string
-	Revision    int
-	Rows        []processesRow
-	Summary     processesSummary
-	HasSample   bool
-	Sample      int
-	SampledAt   int64
-	VirtualMs   int64
-	State       string
-	ErrorCode   string
+	SelectedID   string
+	Revision     int
+	Rows         []processesRow
+	Summary      processesSummary
+	HasSample    bool
+	Sample       int
+	SampledAt    int64
+	VirtualMs    int64
+	State        string
+	ErrorCode    string
 }
 
 func newProcessesState(intervalMs int) *processesState {

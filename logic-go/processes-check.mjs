@@ -544,7 +544,10 @@ function checkProcessInvariants(sv, proc, paneRows) {
   check(proc.rows.length <= 256, 'window rows exceed 256')
   if (N > proc.row_start) {
     const avail = N - proc.row_start
-    const headerRows = 6 + Math.max(1, (proc.summary.cpu.per_cpu || []).length)
+    const cpuLines = proc.show_per_cpu === false
+      ? 1 : Math.max(1, (proc.summary.cpu.per_cpu || []).length)
+    const memLines = proc.show_mem_lines === false ? 0 : 2
+    const headerRows = 3 + cpuLines + memLines + 1
     const tableRows = Math.max(1, (paneRows || sv.viewport.rows) - headerRows)
     const limit = Math.max(0, tableRows + 8)
     const ideal = Math.min(avail, limit)
@@ -629,6 +632,8 @@ async function testBasicManual(work) {
     check(proc.summary.clock_time === '00:00:00' && proc.summary.users === 1,
           'summary procps clock/users mismatch')
     check(proc.command_mode === 'full', 'default command_mode should be full')
+    check(proc.show_per_cpu === true && proc.show_mem_lines === true,
+          'default summary visibility flags should be true')
     check(proc.summary.uptime_seconds === 100.5, 'uptime_seconds mismatch')
     check(JSON.stringify(proc.summary.loadavg) === JSON.stringify([ 0.25, 0.5, 0.75 ]), 'loadavg mismatch')
     check(proc.summary.memory.total_bytes === 4194304000 &&
@@ -2117,6 +2122,137 @@ async function testCmdlineToggle(work) {
   }
 }
 
+
+async function testFollowupToggles(work) {
+  const root = copyFixture('basic', work)
+  const restorePath = Path.join(work, 'restore.json')
+  const s = new StdioSession(stdioArgs(work, root,
+    [ '--role', 'command', '--restore-file', restorePath ]), 'followup-toggles')
+
+  try {
+    await s.request('hello', { protocol: 'trich-context', protocol_version: 1,
+                                role: 'command', capabilities: [ 'processes' ] })
+    let r = await s.request('top')
+    let { sv, proc } = payloadOfResponse(r)
+
+    check(proc.show_per_cpu === true && proc.show_mem_lines === true,
+          'initial visibility flags mismatch')
+    check(proc.command_mode === 'full', 'initial command mode full')
+    const rows0 = JSON.stringify(proc.rows)
+    const cols0 = JSON.stringify(proc.columns)
+    // Default procps header: 7 summary rows (title, Tasks, 2 per-CPU, Mem,
+    // Swap, state) + column header; hidden toggles shrink the summary block.
+    const headerRowsFor = (p) => {
+      const cpu = p.show_per_cpu === false
+        ? 1 : Math.max(1, (p.summary.cpu.per_cpu || []).length)
+      return 3 + cpu + (p.show_mem_lines === false ? 0 : 2) + 1
+    }
+    check(headerRowsFor(proc) === 8, 'default header rows should be 8')
+    const seq0 = r.seq
+    const rev0 = proc.revision
+
+    // `1`: hide per-CPU %Cpu lines (aggregate fallback keeps process %CPU).
+    r = await s.request('processes', { action: 'toggle-cpu-lines' })
+    check(r.ok === true && r.changed === true && r.show_per_cpu === false &&
+          r.seq === seq0 + 1, 'toggle-cpu-lines hide mismatch: ' +
+          JSON.stringify(r).slice(0, 200))
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(proc.show_per_cpu === false && proc.show_mem_lines === true &&
+          proc.revision === rev0 + 1 && headerRowsFor(proc) === 7,
+          '1-hidden visibility/header mismatch')
+    check(JSON.stringify(proc.rows) === rows0 && JSON.stringify(proc.columns) === cols0,
+          '1 toggle should not alter rows/columns')
+    check(proc.columns.some(c => c.key === 'cpu_pct'), 'process %CPU column missing')
+    r = await s.request('processes', { action: 'toggle-cpu-lines' })
+    check(r.ok === true && r.changed === true && r.show_per_cpu === true,
+          '1 restore mismatch')
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(headerRowsFor(proc) === 8, '1 restored header rows should be 8')
+
+    // `m`: toggle both MiB Mem and MiB Swap lines together.
+    r = await s.request('processes', { action: 'toggle-mem-lines' })
+    check(r.ok === true && r.changed === true && r.show_mem_lines === false,
+          'toggle-mem-lines hide mismatch')
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(proc.show_mem_lines === false && proc.show_per_cpu === true &&
+          headerRowsFor(proc) === 6, 'm-hidden visibility/header mismatch')
+    r = await s.request('processes', { action: 'toggle-mem-lines' })
+    check(r.ok === true && r.changed === true && r.show_mem_lines === true,
+          'm restore mismatch')
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(headerRowsFor(proc) === 8, 'm restored header rows should be 8')
+
+    // Both hidden simultaneously then state preservation across ops.
+    await s.request('processes', { action: 'toggle-cpu-lines', visible: false })
+    r = await s.request('processes', { action: 'toggle-mem-lines', visible: false })
+    check(r.ok === true && r.changed === true, 'explicit hide both')
+    ;({ sv, proc } = payloadOfResponse(r))
+    check(proc.show_per_cpu === false && proc.show_mem_lines === false &&
+          headerRowsFor(proc) === 5, 'both-hidden header should be 5')
+    for (const [ op, req ] of [
+      [ 'refresh', { action: 'refresh' } ],
+      [ 'tick', { action: 'tick' } ],
+      [ 'sort', { action: 'sort', key: 'mem_pct', direction: 'desc' } ],
+      [ 'filter', { action: 'filter', value: 'proc' } ],
+      [ 'clear', { action: 'clear-filter' } ],
+      [ 'move', { action: 'move', delta: 1 } ],
+      [ 'scroll', { action: 'scroll', y: 0 } ],
+    ]) {
+      r = await s.request('processes', req)
+      check(r.ok === true, 'visibility preservation ' + op + ' failed')
+      const pp = payloadOfResponse(r).proc
+      check(pp.show_per_cpu === false && pp.show_mem_lines === false,
+            'visibility flags lost after ' + op)
+    }
+    // Explicit same value no-op, toggle:false no-op, invalid visible rejected.
+    r = await s.request('processes', { action: 'toggle-cpu-lines', visible: false })
+    check(r.ok === true && r.changed === false && r.no_mutation === true &&
+          r.show_per_cpu === false, 'explicit same visibility should no-op')
+    const seqNoop = r.seq
+    r = await s.request('processes', { action: 'toggle-mem-lines', toggle: false })
+    check(r.ok === true && r.changed === false && r.no_mutation === true &&
+          r.seq === seqNoop, 'toggle:false should no-op')
+    r = await s.request('processes', { action: 'toggle-mem-lines', visible: 'no' })
+    check(r.ok === false && r.code === 'invalid_request' &&
+          r.no_mutation === true && r.seq === seqNoop,
+          'invalid visible should reject no-op')
+    r = await s.request('processes', { action: 'toggle-cpu-lines', visible: true })
+    check(r.ok === true && r.changed === true && r.show_per_cpu === true,
+          'explicit visible true cpu')
+    r = await s.request('processes', { action: 'toggle-mem-lines', visible: true })
+    check(r.ok === true && r.changed === true && r.show_mem_lines === true,
+          'explicit visible true mem')
+
+    // Safe restore: visibility config is not persisted; restored defaults true.
+    await s.request('processes', { action: 'toggle-cpu-lines', visible: false })
+    await s.request('processes', { action: 'toggle-mem-lines', visible: false })
+    const save = await s.request('restore-save')
+
+    check(save.ok === true, 'followup restore-save failed')
+    const saved = Fs.readFileSync(restorePath, 'utf8')
+    for (const leak of [ 'show_per_cpu', 'show_mem_lines', 'proc one', '1001:500' ])
+      check(!saved.includes(leak), 'followup restore leaked ' + leak)
+    const s2 = new StdioSession(stdioArgs(work, root,
+      [ '--role', 'command', '--restore-file', restorePath ]), 'followup-restore')
+
+    try {
+      await s2.request('hello', { protocol: 'trich-context', protocol_version: 1,
+                                  role: 'command', capabilities: [ 'processes' ] })
+      const v = await s2.request('view')
+      const rp = v.view.views.find(x => x.kind === 'processes').processes
+
+      check(rp.show_per_cpu === true && rp.show_mem_lines === true,
+            'restored visibility flags should default true/true')
+    }
+    finally {
+      await s2.close()
+    }
+  }
+  finally {
+    await s.close()
+  }
+}
+
 async function testAttributionOverlay(work) {
   const attrRoot = copyAttributionFixture(work, 'attrib-meta')
   const procRoot = Path.join(fixturesDir, 'attribution')
@@ -2467,6 +2603,7 @@ async function main() {
   await testBasicManual(Path.join(work, 'basic-work'))
   await testTrickyManual(Path.join(work, 'tricky-work'))
   await testCmdlineToggle(Path.join(work, 'cmdline-work'))
+  await testFollowupToggles(Path.join(work, 'followup-work'))
   await testTopPlacement(Path.join(work, 'place-work'))
   await testLargeWindows(Path.join(work, 'large-work'))
   await testReadOnlySTDIO(Path.join(work, 'ro-work'))

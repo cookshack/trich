@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -787,4 +788,233 @@ func TestProcessesFullCommandDefaultToggleAndFallback(t *testing.T) {
 		t.Fatalf("restore leaked cmdline/display state: %s", text)
 	}
 	_ = p2
+}
+
+func addProcFixturePids(t *testing.T, root string, srcPid, count int) {
+	t.Helper()
+	src := filepath.Join(root, strconv.Itoa(srcPid))
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < count; i++ {
+		pid := 2000 + i
+		dst := filepath.Join(root, strconv.Itoa(pid))
+		if err := os.MkdirAll(dst, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for _, ent := range entries {
+			if ent.IsDir() {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(src, ent.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ent.Name() == "stat" {
+				line := string(data)
+				if sp := strings.IndexByte(line, ' '); sp > 0 {
+					line = strconv.Itoa(pid) + line[sp:]
+				}
+				data = []byte(line)
+			}
+			if err := os.WriteFile(filepath.Join(dst, ent.Name()), data, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestProcessesFollowupTogglesHeaderScrollAndRestore(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "many")
+	copyProcTree(t, procFixturePath(t, "basic"), root)
+	addProcFixturePids(t, root, 1001, 36)
+	work := t.TempDir()
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	svc, ioc := newProcTestService(t, work, root, "command", "host", true)
+	defer svc.closeAsync()
+	svc.restorePath = restorePath
+
+	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
+	p := r["processes"].(map[string]any)
+	if p["show_per_cpu"] != true || p["show_mem_lines"] != true {
+		t.Fatalf("default visibility flags mismatch: %v", p)
+	}
+	if p["command_mode"] != "full" {
+		t.Fatalf("default command mode not full: %v", p["command_mode"])
+	}
+	N := int(p["row_count"].(float64))
+	if N != 39 {
+		t.Fatalf("fixture row count want 39 got %d", N)
+	}
+	st := svc.processesSingleton().Processes
+	if got := processesHeaderRows(&st.Summary, true, true); got != 8 {
+		t.Fatalf("default header rows want 8 got %d", got)
+	}
+	if got := processesHeaderRows(&st.Summary, false, true); got != 7 {
+		t.Fatalf("1-hidden header rows want 7 got %d", got)
+	}
+	if got := processesHeaderRows(&st.Summary, true, false); got != 6 {
+		t.Fatalf("m-hidden header rows want 6 got %d", got)
+	}
+	if got := processesHeaderRows(&st.Summary, false, false); got != 5 {
+		t.Fatalf("both-hidden header rows want 5 got %d", got)
+	}
+	scrollY := func(t *testing.T, resp map[string]any) int {
+		t.Helper()
+		sc, _ := resp["scroll"].(map[string]any)
+		if sc == nil {
+			t.Fatalf("scroll response missing: %v", resp)
+		}
+		return int(sc["y"].(float64))
+	}
+	scroll := procCall(t, svc, ioc, `{"v":1,"id":"sc","op":"processes","action":"scroll","y":9999}`)
+	defaultMax := scrollY(t, scroll)
+	if defaultMax <= 3 {
+		t.Fatalf("fixture scroll max too small: %d", defaultMax)
+	}
+	paneRows := N - defaultMax + 8
+	maxFor := func(filtered, headerRows int) int {
+		m := filtered - (paneRows - headerRows)
+		if m < 0 {
+			return 0
+		}
+		return m
+	}
+	pane := svc.vm.activePaneState()
+	if pane == nil || pane.ScrollY != maxFor(N, 8) {
+		t.Fatalf("pane scroll clamp default want %d: %v", maxFor(N, 8), pane)
+	}
+
+	// Toggle 1: hide per-CPU lines; header shrinks by one row, scroll clamps,
+	// and state persists.
+	seqBefore := scroll["seq"].(float64)
+	revBefore := p["revision"].(float64)
+	tog := procCall(t, svc, ioc, `{"v":1,"id":"c1","op":"processes","action":"toggle-cpu-lines"}`)
+	if tog["ok"] != true || tog["changed"] != true || tog["show_per_cpu"] != false ||
+		tog["seq"].(float64) != seqBefore+1 || tog["revision"].(float64) != revBefore+1 {
+		t.Fatalf("toggle-cpu-lines mismatch: %v", tog)
+	}
+	pp := procPayloadFromResp(t, tog)
+	if pp["show_per_cpu"] != false || pp["show_mem_lines"] != true ||
+		pp["command_mode"] != "full" {
+		t.Fatalf("toggle-cpu-lines payload flags: %v", pp)
+	}
+	if got := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines); got != 7 {
+		t.Fatalf("1-hidden header rows state got %d", got)
+	}
+	if pane.ScrollY != maxFor(N, 7) {
+		t.Fatalf("1-hidden pane scroll clamp want %d got %d", maxFor(N, 7), pane.ScrollY)
+	}
+
+	// Configure sort/filter/cursor/command mode before toggling memory lines.
+	for _, line := range []string{
+		`{"v":1,"id":"s","op":"processes","action":"sort","key":"mem_pct","direction":"desc"}`,
+		`{"v":1,"id":"f","op":"processes","action":"filter","value":"proc"}`,
+		`{"v":1,"id":"m","op":"processes","action":"move","delta":2}`,
+		`{"v":1,"id":"cc","op":"processes","action":"toggle-command","mode":"comm"}`,
+	} {
+		if resp := procCall(t, svc, ioc, line); resp["ok"] != true {
+			t.Fatalf("setup op failed %s: %v", line, resp)
+		}
+	}
+	tog = procCall(t, svc, ioc, `{"v":1,"id":"m1","op":"processes","action":"toggle-mem-lines"}`)
+	if tog["ok"] != true || tog["changed"] != true || tog["show_mem_lines"] != false {
+		t.Fatalf("toggle-mem-lines mismatch: %v", tog)
+	}
+	pp = procPayloadFromResp(t, tog)
+	if pp["show_per_cpu"] != false || pp["show_mem_lines"] != false ||
+		pp["command_mode"] != "comm" || pp["filter"] != "proc" ||
+		pp["sort"].(map[string]any)["key"] != "mem_pct" {
+		t.Fatalf("state lost across toggles: %v", pp)
+	}
+	if got := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines); got != 5 {
+		t.Fatalf("both-hidden header rows state got %d", got)
+	}
+	if got, want := pane.ScrollY, maxFor(int(pp["filtered_count"].(float64)), 5); got != want {
+		t.Fatalf("both-hidden pane scroll clamp want %d got %d", want, got)
+	}
+	// Both flags survive sample/config/cursor/scroll operations.
+	for _, line := range []string{
+		`{"v":1,"id":"tk","op":"processes","action":"tick"}`,
+		`{"v":1,"id":"rf","op":"processes","action":"refresh"}`,
+		`{"v":1,"id":"so","op":"processes","action":"sort","key":"pid","direction":"asc"}`,
+		`{"v":1,"id":"cf","op":"processes","action":"clear-filter"}`,
+		`{"v":1,"id":"fl","op":"processes","action":"filter","value":"proc"}`,
+		`{"v":1,"id":"mv","op":"processes","action":"move","delta":1}`,
+		`{"v":1,"id":"sc2","op":"processes","action":"scroll","y":0}`,
+	} {
+		resp := procCall(t, svc, ioc, line)
+		cur := procPayloadFromResp(t, resp)
+		if cur["show_per_cpu"] != false || cur["show_mem_lines"] != false ||
+			cur["command_mode"] != "comm" {
+			t.Fatalf("toggle state lost after %s: %v", line, cur)
+		}
+	}
+	// Rows/columns unaffected (process %CPU column still present).
+	if pp["columns"].([]any)[8].(map[string]any)["key"] != "cpu_pct" {
+		t.Fatalf("process %%CPU column lost: %v", pp["columns"])
+	}
+
+	// Explicit visible no-op / set / invalid + toggle:false no-op.
+	seqNow := procCall(t, svc, ioc, `{"v":1,"id":"noop","op":"processes","action":"toggle-cpu-lines","visible":false}`)
+	if seqNow["changed"] != false || seqNow["no_mutation"] != true ||
+		seqNow["show_per_cpu"] != false {
+		t.Fatalf("explicit same visibility should no-op: %v", seqNow)
+	}
+	seqVal := seqNow["seq"].(float64)
+	bad := procCall(t, svc, ioc, `{"v":1,"id":"bad","op":"processes","action":"toggle-mem-lines","visible":"no"}`)
+	if bad["ok"] != false || bad["code"] != "invalid_request" ||
+		bad["no_mutation"] != true || bad["seq"].(float64) != seqVal {
+		t.Fatalf("invalid visible should reject no-op: %v", bad)
+	}
+	badToggle := procCall(t, svc, ioc, `{"v":1,"id":"bt","op":"processes","action":"toggle-mem-lines","toggle":false}`)
+	if badToggle["ok"] != true || badToggle["changed"] != false ||
+		badToggle["no_mutation"] != true || badToggle["seq"].(float64) != seqVal {
+		t.Fatalf("toggle:false should no-op: %v", badToggle)
+	}
+	showMem := procCall(t, svc, ioc, `{"v":1,"id":"sm","op":"processes","action":"toggle-mem-lines","visible":true}`)
+	if showMem["ok"] != true || showMem["changed"] != true || showMem["show_mem_lines"] != true {
+		t.Fatalf("visible true mem toggle failed: %v", showMem)
+	}
+	showCPU := procCall(t, svc, ioc, `{"v":1,"id":"sp","op":"processes","action":"toggle-cpu-lines","visible":true}`)
+	if showCPU["ok"] != true || showCPU["changed"] != true || showCPU["show_per_cpu"] != true {
+		t.Fatalf("visible true cpu toggle failed: %v", showCPU)
+	}
+	pp = procPayloadFromResp(t, showCPU)
+	if pp["show_per_cpu"] != true || pp["show_mem_lines"] != true {
+		t.Fatalf("visibility restore flags: %v", pp)
+	}
+	scroll = procCall(t, svc, ioc, `{"v":1,"id":"sc3","op":"processes","action":"scroll","y":9999}`)
+	if got, want := scrollY(t, scroll), maxFor(int(pp["filtered_count"].(float64)), 8); got != want {
+		t.Fatalf("default scroll clamp after visibility restore want %d got %d", want, got)
+	}
+
+	// Restore remains config-only and never persists visibility toggles; a
+	// restored view resumes defaults (per-CPU + MiB lines visible).
+	procCall(t, svc, ioc, `{"v":1,"id":"h1","op":"processes","action":"toggle-cpu-lines","visible":false}`)
+	procCall(t, svc, ioc, `{"v":1,"id":"h2","op":"processes","action":"toggle-mem-lines","visible":false}`)
+	save := procCall(t, svc, ioc, `{"v":1,"id":"rs","op":"restore-save"}`)
+	if save["ok"] != true {
+		t.Fatalf("restore-save failed: %v", save)
+	}
+	raw, err := os.ReadFile(restorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "show_per_cpu") ||
+		strings.Contains(string(raw), "show_mem_lines") {
+		t.Fatalf("restore persisted visibility toggles: %s", raw)
+	}
+	svc2, ioc2 := newProcTestService(t, work, root, "command", "host", true)
+	defer svc2.closeAsync()
+	svc2.restorePath = restorePath
+	if _, err := svc2.loadRestoreIfExists(restorePath); err != nil {
+		t.Fatalf("restore load failed: %v", err)
+	}
+	restored := procCall(t, svc2, ioc2, `{"v":1,"id":"v","op":"view"}`)
+	rp := procPayloadFromResp(t, restored)
+	if rp["show_per_cpu"] != true || rp["show_mem_lines"] != true {
+		t.Fatalf("restored visibility should default visible: %v", rp)
+	}
 }
