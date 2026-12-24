@@ -2307,6 +2307,20 @@ func (s *contextService) repairRestoreLegacyLayoutForLoad(layout *restoreLayout,
 	if layout.Root == nil {
 		return fmt.Errorf("restore file is missing layout root")
 	}
+	// Canonical 0-tab areas (blank layout root, no tabs/active-tab/focus) are
+	// valid as-is: do not synthesize a fallback scratch tab/view. Detached live
+	// view records may still exist in the restore file.
+	if restoreLayoutIsBlankZeroTab(*layout) {
+		if restoreFirstPaneID(layout.Root) == "" {
+			return fmt.Errorf("restore layout has no panes")
+		}
+		repairRestoreLayoutNode(layout.Root, valid, "", report)
+		if layout.ActivePane == "" || !restoreNodeContainsPane(layout.Root, layout.ActivePane) {
+			layout.ActivePane = restoreFirstPaneID(layout.Root)
+			report.repairLayout("active_pane_repaired")
+		}
+		return nil
+	}
 	if len(valid) == 0 {
 		if err := s.restoreEnsureFallbackView(valid, report); err != nil {
 			return err
@@ -3623,6 +3637,20 @@ func restoreLayoutHasAnyView(rn *restoreLayoutNode) bool {
 		}
 	}
 	return false
+}
+
+// restoreLayoutIsBlankZeroTab reports whether the decoded layout is the
+// canonical 0-tab area shape: no area tabs, no active-tab metadata/focus, and
+// a blank layout tree with no view references. Such layouts round-trip as an
+// empty area instead of being salvaged into a synthetic fallback tab.
+func restoreLayoutIsBlankZeroTab(layout restoreLayout) bool {
+	if len(layout.Tabs) != 0 || layout.Root == nil {
+		return false
+	}
+	if layout.ActiveTab != "" || layout.ActiveTabIndex != nil || layout.Focus != "" {
+		return false
+	}
+	return !restoreLayoutHasAnyView(layout.Root)
 }
 
 func filterRestoreLayout(rn *restoreLayoutNode, skipped map[string]bool) {

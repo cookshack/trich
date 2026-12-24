@@ -260,7 +260,7 @@ func TestCloseBufferSingleViewSharedAcrossSplitPanesAndDuplicateRecords(t *testi
 	}
 }
 
-func TestCloseBufferLastBufferBootFallbackAndRestoreValidation(t *testing.T) {
+func TestCloseBufferLastBufferZeroAreaRestoreRoundtrip(t *testing.T) {
 	work := t.TempDir()
 	restorePath := filepath.Join(t.TempDir(), "restore.json")
 	writeCloseTestFiles(t, work, "a.txt")
@@ -281,69 +281,66 @@ func TestCloseBufferLastBufferBootFallbackAndRestoreValidation(t *testing.T) {
 	r = restoreAuditReq(t, svc, ioc, map[string]any{
 		"id": "close-a", "op": "close-buffer", "view": aView,
 	})
-	if r["ok"] != true || r["fallback_created"] != true || r["action"] != "close-buffer" {
+	if r["ok"] != true || r["fallback_created"] != false || r["action"] != "close-buffer" ||
+		r["changed"] != true || r["fallback_view"] != "" {
 		t.Fatalf("close last buffer response = %v", r)
 	}
-	fallback, _ := r["fallback_view"].(string)
-	if fallback == "" || fallback == aView {
-		t.Fatalf("boot fallback view = %q", fallback)
+	if len(svc.core.Buffers) != 0 {
+		t.Fatalf("close last buffer synthesized a scratch buffer: %+v", svc.core.Buffers)
 	}
-	if len(svc.core.Buffers) != 1 || svc.core.Buffers[0].Name != "*scratch*" ||
-		svc.core.Buffers[0].Text != "" || svc.core.Buffers[0].Modified != false {
-		t.Fatalf("boot buffer state = %+v", svc.core.Buffers)
+	if len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 || svc.vm.focus != "" {
+		t.Fatalf("close last buffer area state tabs=%d active=%d focus=%q",
+			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus)
 	}
-	if svc.vm.focus != fallback || svc.vm.byID[fallback] == nil {
-		t.Fatalf("boot fallback focus = %q view=%v", svc.vm.focus, svc.vm.byID[fallback])
-	}
-	for _, p := range svc.vm.allPanes() {
-		if p.View != fallback {
-			t.Fatalf("pane %s boot fallback mismatch: %+v", p.ID, p)
-		}
-		for _, h := range p.History {
-			if h == aView {
-				t.Fatalf("pane %s history retained closed view", p.ID)
-			}
-		}
+	ps := svc.vm.allPanes()
+	if len(ps) != 1 || ps[0].View != "" || len(ps[0].History) != 0 {
+		t.Fatalf("close last buffer blank area panes = %+v", ps)
 	}
 	if svc.vm.byID[aView] != nil || findBuffer(svc.core, "a.txt") >= 0 {
-		t.Fatal("closed a refs remain after boot fallback")
+		t.Fatal("closed a refs remain after 0-tab close")
 	}
 
-	// Restore-save must contain no closed buffer/view reference and must load.
+	// Restore-save must contain no closed buffer/view/tab reference, must keep
+	// the blank 0-tab layout, and must load back as a valid 0-tab area.
 	data := saveRestoreAudit(t, svc, ioc, restorePath)
 	text := string(data)
-	if strings.Contains(text, "a.txt") || strings.Contains(text, aView) {
+	if strings.Contains(text, "a.txt") || strings.Contains(text, aView) ||
+		strings.Contains(text, "tab-0") {
 		t.Fatalf("restore retained closed refs: %s", text)
 	}
 	var rf restoreFile
 	if err := json.Unmarshal(data, &rf); err != nil {
 		t.Fatalf("restore JSON invalid: %v", err)
 	}
-	if len(rf.Buffers) != 1 || rf.Buffers[0].Name != "*scratch*" ||
-		len(rf.Views) != 1 || rf.Views[0].ID != fallback ||
-		rf.Layout.Focus != fallback {
-		t.Fatalf("restore after close mismatch: %+v", rf)
+	if len(rf.Buffers) != 0 || len(rf.Views) != 0 ||
+		len(rf.Layout.Tabs) != 0 || rf.Layout.ActiveTab != "" ||
+		rf.Layout.ActiveTabIndex != nil || rf.Layout.Root == nil ||
+		rf.Layout.Focus != "" {
+		t.Fatalf("restore after 0-tab close mismatch: %+v", rf)
 	}
 	restored, rio := newRestoreAuditService(t, work, "command", "ctx-close-restore", restorePath, nil)
 	if loaded, err := restored.loadRestoreIfExists(restorePath); err != nil || loaded == false {
 		t.Fatalf("restoring after close failed: loaded=%v err=%v", loaded, err)
 	}
-	if restored.vm.focus != fallback || len(restored.core.Buffers) != 1 ||
-		restored.core.Buffers[0].Name != "*scratch*" {
-		t.Fatalf("restored close state mismatch: focus=%q buffers=%+v",
-			restored.vm.focus, restored.core.Buffers)
+	if len(restored.vm.tabs) != 0 || restored.vm.activeTab != -1 ||
+		restored.vm.focus != "" || len(restored.core.Buffers) != 0 ||
+		restored.vm.activePaneState() == nil ||
+		restored.vm.activePaneState().View != "" {
+		t.Fatalf("restored 0-tab close state mismatch: tabs=%d active=%d focus=%q buffers=%+v",
+			len(restored.vm.tabs), restored.vm.activeTab, restored.vm.focus,
+			restored.core.Buffers)
 	}
-	_ = rio
-	// The boot scratch buffer closes cleanly too (new scratch fallback).
+	// Opening a first tab from the restored 0-tab area restores the visible bar.
 	r = restoreAuditReq(t, restored, rio, map[string]any{
-		"id": "close-boot", "op": "close-buffer",
+		"id": "add-after-restore", "op": "tab", "action": "add",
 	})
-	if r["ok"] != true || r["fallback_created"] != true {
-		t.Fatalf("close boot scratch response = %v", r)
+	if r["ok"] != true || r["tabs"] != float64(1) || r["active_tab_index"] != float64(0) ||
+		len(restored.vm.tabs) != 1 || restored.vm.focus == "" {
+		t.Fatalf("tab add after restored 0-tab area = %v", r)
 	}
 }
 
-func TestCloseBufferDirLastViewFallsBackToScratch(t *testing.T) {
+func TestCloseBufferDirLastViewBecomesZeroTab(t *testing.T) {
 	work := t.TempDir()
 	writeCloseTestFiles(t, work, "a.txt")
 	svc, ioc := newRevealTestService(t, work)
@@ -365,32 +362,32 @@ func TestCloseBufferDirLastViewFallsBackToScratch(t *testing.T) {
 	r = closeBufferReq(t, svc, ioc,
 		`{"v":1,"id":"close-dir-last","op":"close-buffer","view":"`+dirID+`"}`)
 	if r["ok"] != true || r["closed_kind"] != "listing" ||
-		r["fallback_created"] != true || r["action"] != "close-buffer" {
+		r["fallback_created"] != false || r["fallback_view"] != "" ||
+		r["action"] != "close-buffer" || r["changed"] != true {
 		t.Fatalf("close last Dir response = %v", r)
 	}
-	fallback, _ := r["fallback_view"].(string)
-	if fallback == "" || fallback == dirID || svc.vm.byID[fallback] == nil {
-		t.Fatalf("Dir last-view fallback = %q", fallback)
+	if len(svc.core.Buffers) != 0 {
+		t.Fatalf("Dir last-view close synthesized a scratch buffer: %+v", svc.core.Buffers)
 	}
-	if len(svc.core.Buffers) != 1 || svc.core.Buffers[0].Name != "*scratch*" ||
-		svc.core.Buffers[0].Text != "" || svc.core.Buffers[0].Modified != false {
-		t.Fatalf("Dir fallback buffers = %+v", svc.core.Buffers)
+	if len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 || svc.vm.focus != "" {
+		t.Fatalf("Dir last-view close area state tabs=%d active=%d focus=%q",
+			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus)
 	}
 	if svc.vm.byID[dirID] != nil || svc.vm.byDirPath["."] != nil {
 		t.Fatal("closed last Dir view/index remains")
 	}
+	if len(svc.vm.views) != 0 {
+		t.Fatalf("Dir last-view close left views: %+v", svc.vm.views)
+	}
 	for _, p := range svc.vm.allPanes() {
-		if p.View != fallback {
-			t.Fatalf("pane %s Dir fallback mismatch: %+v", p.ID, p)
+		if p.View != "" {
+			t.Fatalf("pane %s Dir zero-tab mismatch: %+v", p.ID, p)
 		}
 		for _, h := range p.History {
 			if h == dirID || h == bootID {
 				t.Fatalf("pane %s history retained closed view %s", p.ID, h)
 			}
 		}
-	}
-	if svc.vm.focus != fallback {
-		t.Fatalf("Dir fallback focus = %q, want %q", svc.vm.focus, fallback)
 	}
 }
 
@@ -495,14 +492,16 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 			}
 		}
 	}
-	if svc.vm.focus == dirID || svc.vm.focus == "" || svc.vm.byID[svc.vm.focus] == nil {
-		t.Fatalf("focus after close Dir = %q", svc.vm.focus)
+	if svc.vm.focus != "" || len(svc.vm.tabs) != 0 || svc.vm.activeTab != -1 {
+		t.Fatalf("focus/area after close last Dir = %q tabs=%d active=%d",
+			svc.vm.focus, len(svc.vm.tabs), svc.vm.activeTab)
 	}
-	if findBuffer(svc.core, "*scratch*") < 0 {
-		t.Fatalf("closing Dir disturbed document buffers: %+v", svc.core.Buffers)
+	if len(svc.core.Buffers) != 0 {
+		t.Fatalf("closing last Dir synthesized/changed buffers: %+v", svc.core.Buffers)
 	}
 
-	// Default target focused Dir closes the same way.
+	// Default target focused Dir closes the same way: opening it from the
+	// 0-tab area shows the bar/first tab again, and closing it returns to 0.
 	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"dir2","op":"open-dir","path":"."}`)
 	if r["ok"] != true {
 		t.Fatalf("re-open-dir failed: %v", r)
@@ -510,8 +509,10 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 	dir2ID, _ := r["view_id"].(string)
 	r = closeBufferReq(t, svc, ioc, `{"v":1,"id":"close-dir-default","op":"close-buffer"}`)
 	if r["ok"] != true || r["closed_view_id"] != dir2ID ||
-		r["closed_kind"] != "listing" || r["fallback_created"] != false {
-		t.Fatalf("default close Dir response = %v", r)
+		r["closed_kind"] != "listing" || r["fallback_created"] != false ||
+		len(svc.vm.tabs) != 0 || svc.vm.focus != "" {
+		t.Fatalf("default close Dir response = %v tabs=%d focus=%q",
+			r, len(svc.vm.tabs), svc.vm.focus)
 	}
 	if svc.vm.byID[dir2ID] != nil || svc.vm.byDirPath["."] != nil {
 		t.Fatal("default close Dir left view/index present")
