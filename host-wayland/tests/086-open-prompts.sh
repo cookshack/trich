@@ -52,7 +52,7 @@ done
   exit 1
 }
 FP_TOKEN_VALUE=$(cat "$FP_TOKEN")
-cat >"$FP_DIR/script.txt" <<'EOF'
+cat >"$FP_DIR/script.txt" <<EOF
 key C-x C-f
 text par
 key Tab
@@ -93,7 +93,7 @@ key C-x C-d
 text ~/dirO
 key Tab
 key Enter
-open-file parser.go 1 1
+open-file $FP_WORK/parser.go 1 1
 key C-x C-d
 text ~
 key Tab
@@ -117,7 +117,7 @@ key Escape
 key C-x C-f
 text /etc/passwd
 key Enter
-open-file parser.go 1 1
+open-file $FP_WORK/parser.go 1 1
 key C-x C-f
 text escape/passwd
 key Enter
@@ -125,7 +125,7 @@ key Escape
 key C-x C-d
 text parser.go
 key Enter
-open-file parser.go 1 1
+open-file $FP_WORK/parser.go 1 1
 key C-x C-f
 text PAR
 key Tab
@@ -242,7 +242,7 @@ one(step(3).prompts, /kind=open-file target= session= text="parser\.go" event=ed
 one(step(3).completions, /^info host_prompt_completion kind=open-file action=complete text="parser\.go" count=1 selection=0 candidate="parser\.go" event=tab$/, 'step3 completion')
 one(step(4).reqs, /op=open-file .*"path":"parser\.go","replace":true/, 'step4 open req')
 one(step(4).results, /host_prompt_result kind=open-file action=submit path="parser\.go" ok=1 response_ok=1 code=$/, 'step4 result')
-one(step(4).recents, /^info host_recent kind=file action=add path="parser\.go" count=1 source=prompt$/, 'step4 recent')
+one(step(4).recents, /^info host_recent kind=file action=add path="[^"]*parser\.go" count=1 source=prompt$/, 'step4 recent')
 one([step(4).line], /active_kind=editable active_title="parser\.go"/, 'step4 active')
 one(step(6).suggests, /text="a" dir="\." partial="a" count=2 .*candidates="alpha1\.txt\|alpha2\.txt"/, 'step6 a suggest')
 one(step(7).completions, /action=common_prefix text="alpha" count=2 selection=-1 candidate="" event=tab/, 'step7 common prefix')
@@ -253,26 +253,26 @@ one(step(10).completions, /action=cycle text="alpha1\.txt" count=2 selection=0 c
 one(step(11).completions, /action=cycle text="alpha2\.txt" count=2 selection=1 candidate="alpha2\.txt" event=key/, 'step11 down')
 one(step(12).completions, /action=prev text="alpha1\.txt" count=2 selection=0 candidate="alpha1\.txt" event=key/, 'step12 up')
 one(step(13).reqs, /op=open-file .*"path":"alpha1\.txt","replace":true/, 'step13 req')
-one(step(13).recents, /^info host_recent kind=file action=add path="alpha1\.txt" count=2 source=prompt$/, 'step13 recent')
-one(step(15).recents, /^info host_prompt_recent kind=open-file action=next index=0 count=2 path="alpha1\.txt" event=key$/, 'step15 recent next')
-one(step(15).prompts, /text="alpha1\.txt" event=edit$/, 'step15 text')
-one(step(16).recents, /^info host_prompt_recent kind=open-file action=next index=1 count=2 path="parser\.go" event=key$/, 'step16 recent next')
-one(step(17).recents, /^info host_prompt_recent kind=open-file action=next index=0 count=2 path="alpha1\.txt" event=key$/, 'step17 recent wrap')
-one(step(18).prompts, /kind=open-file .*text="alpha1\.txt" event=cancel$/, 'step18 cancel')
+one(step(13).recents, /^info host_recent kind=file action=add path="[^"]*alpha1\.txt" count=2 source=prompt$/, 'step13 recent')
+one(step(15).recents, /^info host_prompt_recent kind=open-file action=next index=0 count=2 path="[^"]*alpha1\.txt" event=key$/, 'step15 recent next')
+one(step(15).prompts, /text="[^"]*alpha1\.txt" event=edit$/, 'step15 text')
+one(step(16).recents, /^info host_prompt_recent kind=open-file action=next index=1 count=2 path="[^"]*parser\.go" event=key$/, 'step16 recent next')
+one(step(17).recents, /^info host_prompt_recent kind=open-file action=next index=0 count=2 path="[^"]*alpha1\.txt" event=key$/, 'step17 recent wrap')
+one(step(18).prompts, /kind=open-file .*text="[^"]*alpha1\.txt" event=cancel$/, 'step18 cancel')
 none(step(18).reqs, /op=open-file/, 'step18 cancel no req')
 one(step(19).commandsExec, /host_command kind=execute command="open recent" source=direct context=service ok=1/, 'step19 open recent cmd')
 one(step(19).prompts, /kind=open-recent .*event=open$/, 'step19 open recent prompt')
-one(step(19).recents, /^info host_prompt_recent kind=open-recent action=list count=2 paths="alpha1\.txt\|parser\.go" event=open$/, 'step19 recent list')
-one(step(20).reqs, /op=open-file .*"path":"alpha1\.txt","create":true,"replace":true/, 'step20 open recent req')
-one(step(20).results, /host_prompt_result kind=open-recent action=submit path="alpha1\.txt" ok=1 response_ok=1 code=$/, 'step20 result')
+one(step(19).recents, /^info host_prompt_recent kind=open-recent action=list count=2 paths="[^"]*alpha1\.txt\|[^"]*parser\.go" event=open$/, 'step19 recent list')
+one(step(20).reqs, /op=open-file .*"path":"[^"]*alpha1\.txt","create":true,"replace":true/, 'step20 open recent req')
+one(step(20).results, /host_prompt_result kind=open-recent action=submit path="[^"]*alpha1\.txt" ok=1 response_ok=1 code=$/, 'step20 result')
 one(step(23).completions, /action=complete text="notes\.md" count=1 selection=0 candidate="notes\.md" event=tab/, 'step23 notes tab')
 one(step(24).reqs, /"path":"notes\.md"/, 'step24 notes open')
-one(step(24).recents, /^info host_recent kind=file action=add path="notes\.md" count=3 source=prompt$/, 'step24 recent')
+one(step(24).recents, /^info host_recent kind=file action=add path="[^"]*notes\.md" count=3 source=prompt$/, 'step24 recent')
 one(step(27).completions, /action=complete text="~\/parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step27 tilde tab')
 one(step(27).prompts, /text="~\/parser\.go" event=edit$/, 'step27 tilde text')
 one(step(28).reqs, /"path":"parser\.go","replace":true/, 'step28 normalized path')
 one(step(28).prompts, /kind=open-file .*text="~\/parser\.go" event=submit$/, 'step28 raw submit text')
-one(step(28).recents, /^info host_recent kind=file action=add path="parser\.go" count=3 source=prompt$/, 'step28 recent')
+one(step(28).recents, /^info host_recent kind=file action=add path="[^"]*parser\.go" count=3 source=prompt$/, 'step28 recent')
 one(step(31).completions, /action=complete text="\.\/sub\/util\.go" count=1 selection=0 candidate="util\.go" event=tab/, 'step31 dot tab')
 one(step(32).prompts, /kind=open-file .*text="\.\/sub\/util\.go" event=cancel$/, 'step32 subdir prompt cancel')
 none(step(32).reqs, /op=open-file/, 'step32 cancel no request')
@@ -283,10 +283,10 @@ one(step(37).suggests, /kind=open-dir text="" dir="\." partial="" count=3 .*cand
 one(step(39).completions, /action=complete text="~\/dirOne\/" count=1 selection=0 candidate="dirOne\/" event=tab/, 'step39 dir tab')
 one(step(40).reqs, /op=open-dir .*"path":"dirOne","replace":true/, 'step40 open-dir req')
 one(step(40).results, /host_prompt_result kind=open-dir action=submit path="dirOne" ok=1 response_ok=1 code=$/, 'step40 result')
-one(step(40).recents, /^info host_recent kind=dir action=add path="dirOne" count=1 source=prompt$/, 'step40 recent dir')
+one(step(40).recents, /^info host_recent kind=dir action=add path="[^"]*dirOne" count=1 source=prompt$/, 'step40 recent dir')
 one(step(43).suggests, /kind=open-dir text="~" dir="\." partial="" count=4 .*candidates="\.secretdir\/\|dirOne\/\|escape\/\|sub\/"/, 'step42 tilde root dirs')
 one(step(44).completions, /action=cycle text="~\/\.secretdir\/" count=4 selection=0 candidate="\.secretdir\/" event=tab/, 'step43 tilde cycle')
-one(step(47).recents, /^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="dirOne" event=key$/, 'step46 recent dir')
+one(step(47).recents, /^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="[^"]*dirOne" event=key$/, 'step46 recent dir')
 one(step(50).suggests, /kind=open-file text="\.hidden" dir="\." partial="\.hidden" count=1 .*candidates="\.hidden\.txt"/, 'step49 hidden suggest')
 one(step(51).completions, /action=complete text="\.hidden\.txt" count=1 selection=0 candidate="\.hidden\.txt" event=tab/, 'step50 hidden tab')
 one(step(54).suggests, /kind=open-file text="hidden" dir="\." partial="hidden" count=0 selection=-1 candidates="" recents=.* reason= event=edit$/, 'step53 hidden filtered')
@@ -588,7 +588,7 @@ none(step(30).reqs, /"create":true/, 'step30 hidden no create')
 one(step(32).suggests, /kind=open-dir text="proj" dir="\." partial="proj" count=1 .*candidates="projdir\/"/, 'step32 dir partial suggest')
 one(step(33).reqs, /op=open-dir .*"path":"projdir","replace":true/, 'step33 dir partial opens')
 one(step(33).results, /host_prompt_result kind=open-dir action=submit path="projdir" ok=1 response_ok=1 code=$/, 'step33 dir result')
-one([step(33).line], /active_kind=listing active_title="Dir projdir"/, 'step33 dir active')
+one([step(33).line], /active_kind=listing active_title="Dir [^"]*projdir"/, 'step33 dir active')
 console.log('  openmatch Enter selection assertion PASS')
 NODE
 check_ppm_ink "$OMP_STEPS/step-01.ppm" 800 400 100

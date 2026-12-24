@@ -720,7 +720,9 @@ int host_markdown_open_path(Host *h, const char *path, const char *open_in,
     return 0;
   if (json_escape_string(path, esc_path, sizeof(esc_path)) != 0)
     return 0;
-  snprintf(fields, sizeof(fields), "\"action\":\"open\",\"path\":\"%s\"%s",
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"open\",\"path\":\"%s\"%s,"
+           "\"base\":\"workspace\"",
            esc_path, replace ? ",\"replace\":true" : "");
   used = strlen(fields);
   if (open_in && open_in[0])

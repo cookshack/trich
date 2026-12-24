@@ -3144,7 +3144,8 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
     const char *open_code;
 
     snprintf(open_fields, sizeof(open_fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+             "\"base\":\"workspace\"",
              path_esc, oline, ocol);
     if (!host_send_window_request(h, "open-file", open_fields)) {
       printf("info host_output action=open_error view=%s source=%s ok=0 "
@@ -3462,10 +3463,12 @@ int host_service_parent_action(Host *h) {
   char esc_dir[1024];
   char esc_reveal[1024];
   const ServiceViewEntry *e;
-  char dir[512];
-  char reveal[512];
-  char norm[512];
-  char listing[512];
+  char dir[1024];
+  char reveal[1024];
+  char norm[1024];
+  char listing[1024];
+  char cur[1024];
+  char fileabs[2048];
 
   if (!h->svc)
     return 0;
@@ -3484,7 +3487,19 @@ int host_service_parent_action(Host *h) {
   if (host_entry_is_dir(e)) {
     snprintf(listing, sizeof(listing), "%s",
              e->listing_path && e->listing_path[0] ? e->listing_path : ".");
-    if (host_parent_norm_rel(listing, norm, sizeof(norm))) {
+    if (listing[0] == '/') {
+      if (host_parent_norm_rel(listing, norm, sizeof(norm))) {
+        if (h->host_file_root[0] && strcmp(norm, h->host_file_root) == 0) {
+          snprintf(dir, sizeof(dir), ".");
+          reveal[0] = '\0';
+        }
+        else {
+          host_parent_dirname(norm, dir, sizeof(dir));
+          snprintf(reveal, sizeof(reveal), "%s", norm);
+        }
+      }
+    }
+    else if (host_parent_norm_rel(listing, norm, sizeof(norm))) {
       if (strcmp(norm, ".") == 0) {
         snprintf(dir, sizeof(dir), ".");
         reveal[0] = '\0';
@@ -3497,16 +3512,67 @@ int host_service_parent_action(Host *h) {
   }
   else if (host_entry_is_editable(e) && e->buffer_name &&
            e->buffer_name[0] && e->buffer_name[0] != '*') {
-    if (host_parent_norm_rel(e->buffer_name, norm, sizeof(norm)) &&
-        strcmp(norm, ".") != 0) {
+    if (e->buffer_name[0] == '/') {
+      if (host_parent_norm_rel(e->buffer_name, norm, sizeof(norm)) &&
+          strcmp(norm, ".") != 0) {
+        host_parent_dirname(norm, dir, sizeof(dir));
+        snprintf(reveal, sizeof(reveal), "%s", norm);
+      }
+    }
+    else if (host_entry_current_dir(h, e, cur, sizeof(cur)) &&
+             cur[0] == '/') {
+      const char *base = strrchr(e->buffer_name, '/');
+      base = base ? base + 1 : e->buffer_name;
+      if (snprintf(fileabs, sizeof(fileabs), "%s/%s", cur, base) > 0 &&
+          host_parent_norm_rel(fileabs, norm, sizeof(norm))) {
+        snprintf(dir, sizeof(dir), "%s", cur);
+        snprintf(reveal, sizeof(reveal), "%s", norm);
+      }
+    }
+    else if (host_entry_current_dir(h, e, cur, sizeof(cur)) && cur[0] &&
+             cur[0] != '/' && e->buffer_name[0] != '@' &&
+             e->buffer_name[0] != '~' &&
+             strncmp(e->buffer_name, "home:", 5) != 0 &&
+             host_parent_norm_rel(e->buffer_name, norm, sizeof(norm))) {
+      snprintf(dir, sizeof(dir), ".");
+      snprintf(reveal, sizeof(reveal), "%s", norm);
+    }
+    else if (host_parent_norm_rel(e->buffer_name, norm, sizeof(norm)) &&
+             strcmp(norm, ".") != 0) {
       host_parent_dirname(norm, dir, sizeof(dir));
       snprintf(reveal, sizeof(reveal), "%s", norm);
     }
   }
   else if (host_entry_is_markdown(e) && e->markdown.source_path &&
            e->markdown.source_path[0]) {
-    if (host_parent_norm_rel(e->markdown.source_path, norm, sizeof(norm)) &&
-        strcmp(norm, ".") != 0) {
+    if (e->markdown.source_path[0] == '/') {
+      if (host_parent_norm_rel(e->markdown.source_path, norm, sizeof(norm)) &&
+          strcmp(norm, ".") != 0) {
+        host_parent_dirname(norm, dir, sizeof(dir));
+        snprintf(reveal, sizeof(reveal), "%s", norm);
+      }
+    }
+    else if (host_entry_current_dir(h, e, cur, sizeof(cur)) &&
+             cur[0] == '/') {
+      const char *base = strrchr(e->markdown.source_path, '/');
+      base = base ? base + 1 : e->markdown.source_path;
+      if (snprintf(fileabs, sizeof(fileabs), "%s/%s", cur, base) > 0 &&
+          host_parent_norm_rel(fileabs, norm, sizeof(norm))) {
+        snprintf(dir, sizeof(dir), "%s", cur);
+        snprintf(reveal, sizeof(reveal), "%s", norm);
+      }
+    }
+    else if (host_entry_current_dir(h, e, cur, sizeof(cur)) && cur[0] &&
+             cur[0] != '/' && e->markdown.source_path[0] != '@' &&
+             e->markdown.source_path[0] != '~' &&
+             strncmp(e->markdown.source_path, "home:", 5) != 0 &&
+             host_parent_norm_rel(e->markdown.source_path, norm,
+                                  sizeof(norm))) {
+      snprintf(dir, sizeof(dir), ".");
+      snprintf(reveal, sizeof(reveal), "%s", norm);
+    }
+    else if (host_parent_norm_rel(e->markdown.source_path, norm, sizeof(norm)) &&
+             strcmp(norm, ".") != 0) {
       host_parent_dirname(norm, dir, sizeof(dir));
       snprintf(reveal, sizeof(reveal), "%s", norm);
     }
@@ -4061,11 +4127,12 @@ int host_goto_picker_activate_mode(Host *h, const char *source, int split) {
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
              "\"open_in\":\"split\",\"orientation\":\"vertical\","
-             "\"replace\":true",
+             "\"replace\":true,\"base\":\"workspace\"",
              pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
   else
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+             "\"base\":\"workspace\"",
              pth_esc, line > 0 ? line : 1, col > 0 ? col : 1);
   host_prompt_clear(h, "submit");
   ok = host_send_window_request(h, "open-file", fields);

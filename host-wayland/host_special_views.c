@@ -470,7 +470,8 @@ int host_search_open_selected(Host *h, const char *source) {
     return 0;
   }
   snprintf(fields, sizeof(fields),
-           "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+           "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+           "\"base\":\"workspace\"",
            esc_path, line, col);
   host_prompt_clear(h, "submit");
   ok = host_send_window_request(h, "open-file", fields);
@@ -923,12 +924,13 @@ static int host_symbol_open_candidate(Host *h, const ServiceCandidate *it,
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
              "\"open_in\":\"split\",\"orientation\":\"vertical\","
-             "\"replace\":true",
+             "\"replace\":true,\"base\":\"workspace\"",
              pth_esc, it->line > 0 ? it->line : 1,
              it->col > 0 ? it->col : 1);
   else
     snprintf(fields, sizeof(fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true",
+             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+             "\"base\":\"workspace\"",
              pth_esc, it->line > 0 ? it->line : 1,
              it->col > 0 ? it->col : 1);
   ok = host_send_window_request(h, "open-file", fields);

@@ -251,9 +251,9 @@ write('files.txt', [
   'click-at ' + at(xRow(1), yRow(1)),
   'click-at ' + at(xRow(2), yRow(2)),
   'key C-x C-d',
-  'text sub',
+  'text ../sub',
   'click-at ' + at(xRow(1), yRow(1)),
-  'open-file parser.go 1 1',
+  'open-file ../parser.go 1 1',
   'key C-x C-f',
   'text ../nonexistent',
   'click-at ' + at(xRow(1), yRow(1)),
@@ -380,7 +380,7 @@ none(12, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step12 outside no r
 one(13, 'pointers', /^info prompt_pointer kind=search-results action=activate source=pointer row=2 index=1 count=3 reason=row$/, 'step13 click row2')
 one(13, 'selects', /^info search_select action=select index=1 count=3 event=pointer$/, 'step13 pointer select')
 one(13, 'opens', /^info search_open_result index=1 line=2 col=4 ok=1 response_ok=1 code= source=pointer$/, 'step13 pointer open')
-one(13, 'reqs', /op=open-file .*"path":"searchtarget\.txt","line":2,"col":4,"replace":true/, 'step13 exact open request')
+one(13, 'reqs', /op=open-file .*"path":"[^"]*searchtarget\.txt","line":2,"col":4,"replace":true/, 'step13 exact open request')
 one(18, 'pointers', /^info prompt_pointer kind=search-results action=noop source=pointer row=1 index=-1 count=0 reason=no_match$/, 'step18 no-match consume')
 none(18, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step18 no-match no request')
 console.log('  prompt search pointer assertions PASS')
@@ -447,8 +447,8 @@ one(17, 'results', /^info host_prompt_result kind=open-file action=submit path="
 one(17, 'reqs', /op=open-file .*"path":"sub\/util\.go","replace":true/, 'step17 file open request')
 one(18, 'prompts', /^info host_prompt active=1 kind=open-dir .* event=open$/, 'step18 open-dir prompt')
 one(20, 'pointers', /^info prompt_pointer kind=open-dir action=activate source=pointer row=1 index=0 count=1 reason=row$/, 'step20 open-dir click')
-one(20, 'results', /^info host_prompt_result kind=open-dir action=submit path="sub" ok=1 response_ok=1 code=$/, 'step20 open-dir result')
-one(20, 'reqs', /op=open-dir .*"path":"sub","replace":true/, 'step20 open-dir request')
+one(20, 'results', /^info host_prompt_result kind=open-dir action=submit path="\.\.\/sub" ok=1 response_ok=1 code=$/, 'step20 open-dir result')
+one(20, 'reqs', /op=open-dir .*"path":"\.\.\/sub","replace":true/, 'step20 open-dir request')
 one(23, 'suggests', /^info host_prompt_suggest kind=open-file text="\.\.\/nonexistent" dir="\.\." partial="nonexistent" count=0 .*reason= event=edit$/, 'step23 outside missing suggest')
 one(24, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer row=1 index=-1 count=0 reason=empty$/, 'step24 empty click consume')
 none(24, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step24 empty no request')
@@ -563,8 +563,8 @@ one(6, 'pointers', /^info prompt_pointer kind=session-picker action=noop source=
 none(6, 'reqs', /op=(focus|open-file|dir|set-point)\b/, 'step6 outside no request')
 one(7, 'pointers', /^info prompt_pointer kind=session-picker action=activate source=pointer row=2 index=1 count=2 reason=row$/, 'step7 picker row click')
 one(7, 'reqs', /op=focus .*"session":"ses_sub"/, 'step7 focus ses_sub')
-one(7, 'focus', /^info service_focus action=picker session=ses_sub view=view-1 ok=1 .* source=window actor=window$/, 'step7 focus log')
-one(7, 'switches', /^info session_switch action=picker target=ses_sub view=view-1 ok=1 .* source=window actor=window$/, 'step7 switch log')
+one(7, 'focus', /^info service_focus action=picker session=ses_sub view=view-2 ok=1 .* source=window actor=window$/, 'step7 focus log')
+one(7, 'switches', /^info session_switch action=picker target=ses_sub view=view-2 ok=1 .* source=window actor=window$/, 'step7 switch log')
 none(7, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step7 no underlying request')
 console.log('  session picker pointer assertions PASS')
 NODE

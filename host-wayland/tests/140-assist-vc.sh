@@ -154,25 +154,26 @@ run_a_host() {
 }
 
 # ---- 1. Focus/repo switches + all modes + footer presence -----------------
-cat >"$A_DIR/main.txt" <<'SCRIPT'
+cat >"$A_DIR/main.txt" <<SCRIPT
 assist on
-open-file main/clean.txt 1 1
+assist width 62
+open-file $A_WORK/main/clean.txt 1 1
 assist vc-wait 5000
 assist status
 assist sections
-open-file nested/nested.txt 1 1
+open-file $A_WORK/nested/nested.txt 1 1
 assist vc-wait 5000
 assist status
-open-file detached/clean.txt 1 1
+open-file $A_WORK/detached/clean.txt 1 1
 assist vc-wait 5000
 assist status
-open-file unborn/file.txt 1 1
+open-file $A_WORK/unborn/file.txt 1 1
 assist vc-wait 5000
 assist status
-open-file plain/file.txt 1 1
+open-file $A_WORK/plain/file.txt 1 1
 assist vc-wait 5000
 assist status
-open-dir main
+open-dir $A_WORK/main
 assist vc-wait 5000
 assist status
 assist sections
@@ -192,9 +193,11 @@ run_a_host main "$A_DIR/main.txt" 800 400 \
 A_MAIN_LEN=$(printf %s "$A_BRANCH_MARKER" | wc -c | tr -d ' ')
 A_NESTED_LEN=128
 A_UNBORN_LEN=$(printf %s unborn-branch | wc -c | tr -d ' ')
-node - "$A_DIR/main.out" "$A_MAIN_LEN" "$A_NESTED_LEN" "$A_UNBORN_LEN" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/main.out" "$A_MAIN_LEN" "$A_NESTED_LEN" "$A_UNBORN_LEN" <<'NODE'
 const fs = require('fs')
 const [ outFile, mainLen, nestedLen, unbornLen ] = process.argv.slice(2)
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: 140 main ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
@@ -257,10 +260,10 @@ if (!statuses.some(s => s.mode === 'about' && s.text === 'Assist About: View'))
 const repoStatuses = statuses.filter(s => s.mode === 'text')
 const mainS = repoStatuses.find(s => s.vc_state === 'ok' && s.vc_branch_len === mainLen && s.vc_head_len === '12' && s.vc_dirty === '0' && s.vc_detached === '0' && s.vc_no_head === '0')
 if (!mainS) fail('main repo VC snapshot missing: ' + JSON.stringify(repoStatuses.map(s => [s.vc_state, s.vc_branch_len, s.vc_head_len, s.vc_dirty, s.dir_path_len])))
-if (mainS.dir_footer_scope !== 'file' || mainS.dir_path_len !== '4')
+if (mainS.dir_footer_scope !== 'file' || mainS.dir_path_len !== String(W + 5))
   fail('main editable Dir footer scope/path: ' + JSON.stringify(mainS))
-if (mainS.actions !== '3' || mainS.footer_cells !== '4' ||
-    mainS.footer_dir_segments !== '1' || mainS.footer_dir_links !== '1')
+if (mainS.actions !== '3' || mainS.footer_cells !== '8' ||
+    mainS.footer_dir_segments !== '5' || mainS.footer_dir_links !== '5')
   fail('main repo footer link cells wrong: ' + JSON.stringify(mainS))
 const nestedS = repoStatuses.find(s => s.vc_state === 'ok' && s.vc_branch_len === nestedLen && s.vc_head_len === '12' && s.vc_dirty === '0')
 if (!nestedS) fail('nested repo branch snapshot missing')
@@ -270,12 +273,12 @@ const detachedS = repoStatuses.find(s => s.vc_state === 'ok' && s.vc_branch_len 
 if (!detachedS) fail('detached snapshot missing')
 const unbornS = repoStatuses.find(s => s.vc_state === 'ok' && s.vc_branch_len === unbornLen && s.vc_head_len === '0' && s.vc_no_head === '1' && s.vc_dirty === '1')
 if (!unbornS) fail('unborn snapshot missing')
-const plainS = repoStatuses.find(s => s.dir_footer_scope === 'file' && s.dir_path_len === '5' && s.vc_state === 'not_repository')
+const plainS = repoStatuses.find(s => s.dir_footer_scope === 'file' && s.dir_path_len === String(W + 6) && s.vc_state === 'not_repository')
 if (!plainS) fail('non-git fallback snapshot missing')
 if (plainS.vc_loaded !== '1' || plainS.vc_branch_len !== '0' || plainS.vc_head_len !== '0')
   fail('non-git fallback fields wrong: ' + JSON.stringify(plainS))
-if (plainS.actions !== '1' || plainS.footer_cells !== '1' ||
-    plainS.footer_dir_segments !== '1' || plainS.footer_dir_links !== '1')
+if (plainS.actions !== '1' || plainS.footer_cells !== '5' ||
+    plainS.footer_dir_segments !== '5' || plainS.footer_dir_links !== '5')
   fail('non-git VC fallback row should be non-actionable (Dir only): ' +
        JSON.stringify(plainS))
 // Focus changes sent coalesced async info requests per target/repo.
@@ -302,7 +305,7 @@ for (const l of lines) {
 const dirS = statuses.find(s => s.mode === 'dir')
 if (dirS.vc_state !== 'ok' || dirS.vc_branch_len !== mainLen)
   fail('Dir listing repo VC missing: ' + JSON.stringify([dirS.vc_state, dirS.vc_branch_len]))
-if (dirS.dir_footer_scope !== 'listing' || dirS.dir_path_len !== '4')
+if (dirS.dir_footer_scope !== 'listing' || dirS.dir_path_len !== String(W + 5))
   fail('Dir footer listing scope/path: ' + JSON.stringify(dirS))
 let lastDirStart = -1
 for (let i = 0; i < sections.length; i++)
@@ -340,7 +343,8 @@ done
 # ---- 2. Refresh + dirty update through save, VC viewer interactions ------
 cat >"$A_DIR/refresh.txt" <<SCRIPT
 assist on
-open-file main/clean.txt 1 1
+assist width 62
+open-file $A_WORK/main/clean.txt 1 1
 assist vc-wait 5000
 assist status
 assist sections
@@ -363,7 +367,7 @@ key Escape
 assist refresh
 assist vc-wait 5000
 assist status
-open-file main/clean.txt 1 1
+open-file $A_WORK/main/clean.txt 1 1
 text $A_EDIT_MARKER
 save
 assist refresh
@@ -379,7 +383,7 @@ assist status
 SCRIPT
 run_a_host refresh "$A_DIR/refresh.txt" 800 400 \
   --ppm-step-dir "$A_DIR/steps-refresh"
-node - "$A_DIR/refresh.out" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/refresh.out" <<'NODE'
 const fs = require('fs')
 const [ outFile ] = process.argv.slice(2)
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
@@ -453,9 +457,10 @@ done
 cp "$A_DIR/clean.orig" "$A_WORK/main/clean.txt"
 
 # ---- 3. Small window scroll reachability + footer/VC pointer actions -----
-cat >"$A_DIR/small.txt" <<'SCRIPT'
+cat >"$A_DIR/small.txt" <<SCRIPT
 assist on
-open-file main/pages.txt 1 1
+assist width 62
+open-file $A_WORK/main/pages.txt 1 1
 assist vc-wait 5000
 assist status
 assist sections
@@ -466,10 +471,12 @@ assist sections
 SCRIPT
 run_a_host small "$A_DIR/small.txt" 800 200 \
   --ppm-step-dir "$A_DIR/steps-small"
-node - "$A_DIR/small.out" "$A_DIR" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/small.out" "$A_DIR" <<'NODE'
 const fs = require('fs')
 const Path = require('path')
 const [ outFile, dir ] = process.argv.slice(2)
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: 140 small ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
@@ -502,8 +509,8 @@ if (Number(bottomS.scroll_max) !==
   fail('small scroll_max includes footer lines')
 if (bottomS.vc_state !== 'ok' || bottomS.dir_footer_scope !== 'file')
   fail('small window VC/footer state wrong')
-if (bottomS.footer_cells !== '4' || bottomS.footer_dir_links !== '1' ||
-    bottomS.footer_dir_segments !== '1')
+if (bottomS.footer_cells !== '8' || bottomS.footer_dir_links !== '5' ||
+    bottomS.footer_dir_segments !== '5')
   fail('small footer link cells wrong: ' + JSON.stringify(bottomS))
 const vp = lines.filter(l => l.startsWith('info viewport ')).pop() || ''
 const vpMatch = vp.match(/ scale=(\d+) .* line_h=(\d+)/)
@@ -536,7 +543,8 @@ const pick = (section, row, action, style) =>
 const iconCell = pick('vc', 0, 'vc-branch', 'branch-icon')
 const branchCell = pick('vc', 0, 'vc-status', 'link')
 const headCell = pick('vc', 1, 'vc-log', 'link')
-const dirCell = pick('dir', 0, 'open-dir', 'link')
+const dirCell = vis.find(c => c.section === 'dir' && c.action === 'open-dir' &&
+                              c.style === 'link' && c.target_len === String(W + 5))
 if (!iconCell || !branchCell || !headCell || !dirCell)
   fail('footer link cell metadata missing: ' + JSON.stringify(vis))
 const f = (n) => Number(n).toFixed(3)
@@ -549,7 +557,8 @@ const blankY = Number(iconCell.y)
 const borderY = (Number(bottomS.footer_y) + 0.1) / scale
 fs.writeFileSync(Path.join(dir, 'small-pointer.txt'), [
   'assist on',
-  'open-file main/pages.txt 1 1',
+  'assist width 62',
+  'open-file ' + process.env.A_WORK + '/main/pages.txt 1 1',
   'assist vc-wait 5000',
   'assist status',
   'pointer-move ' + f(dirCenter.x) + ' ' + f(dirCenter.y),
@@ -582,8 +591,10 @@ console.log('  small-window pinned-footer/scroll/link-cell assertions PASS')
 NODE
 run_a_host pointer "$A_DIR/small-pointer.txt" 800 200 \
   --ppm-step-dir "$A_DIR/steps-pointer"
-node - "$A_DIR/pointer.out" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/pointer.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: 140 pointer ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
@@ -636,13 +647,13 @@ if (!lines.some(l => /^info host_assist_action action=activate source=pointer ki
 if (!lines.some(l => /^info vc_request .* action=log .* source=assist$/.test(l)))
   fail('head pointer click did not request log')
 if (!lines.some(l => /^info host_assist_footer event=click source=pointer kind=open-dir section=dir row=0 .* result=hit ok=1 no_mutation=1/.test(l)) ||
-    !lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=4 target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1/.test(l)))
+    !lines.some(l => new RegExp('^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=' + (W + 5) + ' target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1').test(l)))
   fail('Dir segment open-dir click safe logs missing: ' + JSON.stringify(lines.filter(l => l.startsWith('info host_assist_footer') || /op=open-dir/.test(l)).slice(-14)))
 if (!lines.some(l => /^info host_assist_action action=activate source=pointer kind=open-dir section=dir row=0 .* result=opened ok=1 no_mutation=1$/.test(l)))
   fail('Dir segment open-dir action log missing')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true,"base":"workspace"$/.test(l)))
+if (!lines.some(l => l.includes('op=open-dir') && l.includes('fields="path":"' + work + '/main","replace":true')))
   fail('Dir segment click did not send open-dir request')
-if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === '4'))
+if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === String(W + 5)))
   fail('Dir segment click did not open directory view')
 if (lines.some(l => /^info window_request .* op=focus /.test(l)))
   fail('footer/VC/Dir assist click sent focus request')
@@ -655,45 +666,50 @@ for st in 02 04 06; do
 done
 
 # ---- 4. Multi-segment Dir links, non-git fallback, tiny clamp, home ~ -----
-cat >"$A_DIR/dirlinks-probe.txt" <<'SCRIPT'
+cat >"$A_DIR/dirlinks-probe.txt" <<SCRIPT
 assist on
-open-file main/sub/child.txt 1 1
+assist width 62
+open-file $A_WORK/main/sub/child.txt 1 1
 assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
 assist footer
 SCRIPT
-run_a_host dirlinks-probe "$A_DIR/dirlinks-probe.txt" 800 400
-node - "$A_DIR/dirlinks-probe.out" "$A_DIR" <<'NODE'
+run_a_host dirlinks-probe "$A_DIR/dirlinks-probe.txt" 1000 400
+A_WORK="$A_WORK" node - "$A_DIR/dirlinks-probe.out" "$A_DIR" <<'NODE'
 const fs = require('fs')
 const Path = require('path')
 const [ outFile, dir ] = process.argv.slice(2)
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: 140 dirlinks-probe ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
 const statuses = lines.filter(l => l.startsWith('info host_assist ') && / event=status /.test(l)).map(fields)
 if (!statuses.length) fail('missing status log')
 const s = statuses[0]
-if (s.dir_footer_scope !== 'file' || s.dir_path_len !== '8' ||
-    s.footer_dir_segments !== '2' || s.footer_dir_links !== '2' ||
-    s.footer_cells !== '5' || s.actions !== '3')
+if (s.dir_footer_scope !== 'file' || s.dir_path_len !== String(W + 9) ||
+    s.footer_dir_segments !== '6' || s.footer_dir_links !== '6' ||
+    s.footer_cells !== '9' || s.actions !== '3')
   fail('multi-segment Dir footer metadata wrong: ' + JSON.stringify(s))
 const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell')).map(fields)
   .filter(c => c.visible === '1' && c.section === 'dir' && c.action === 'open-dir')
-if (cells.length !== 2) fail('expected 2 visible Dir segment cells: ' + cells.length)
+if (cells.length !== 6) fail('expected 6 visible Dir segment cells: ' + cells.length)
 cells.sort((a, b) => Number(a.col) - Number(b.col))
-if (cells[0].target_len !== '4' || cells[1].target_len !== '8' ||
-    cells[0].style !== 'link' || cells[1].style !== 'link')
+const mainCell = cells.find(c => c.target_len === String(W + 5))
+const subCell = cells.find(c => c.target_len === String(W + 9))
+if (!mainCell || !subCell || mainCell.style !== 'link' || subCell.style !== 'link')
   fail('Dir segment target lengths/styles wrong: ' + JSON.stringify(cells))
-const percol = (Number(cells[0].x1) - Number(cells[0].x0)) / Number(cells[0].cols)
+const percol = (Number(mainCell.x1) - Number(mainCell.x0)) / Number(mainCell.cols)
 const center = c => ({ x: (Number(c.x0) + Number(c.x1)) / 2, y: Number(c.y) })
-const mainC = center(cells[0]), subC = center(cells[1])
-const slash = { x: Number(cells[0].x1) + percol * 0.5, y: Number(cells[0].y) }
+const mainC = center(mainCell), subC = center(subCell)
+const slash = { x: Number(mainCell.x1) + percol * 0.5, y: Number(mainCell.y) }
 const f = n => Number(n).toFixed(3)
 fs.writeFileSync(Path.join(dir, 'dirlinks.txt'), [
   'assist on',
-  'open-file main/sub/child.txt 1 1',
+  'assist width 62',
+  'open-file ' + process.env.A_WORK + '/main/sub/child.txt 1 1',
   'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
@@ -701,7 +717,7 @@ fs.writeFileSync(Path.join(dir, 'dirlinks.txt'), [
   'assist status',
   'click-at ' + f(mainC.x) + ' ' + f(mainC.y),
   'assist status',
-  'open-file main/sub/child.txt 1 1',
+  'open-file ' + process.env.A_WORK + '/main/sub/child.txt 1 1',
   'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
@@ -710,10 +726,12 @@ fs.writeFileSync(Path.join(dir, 'dirlinks.txt'), [
 ].join('\n') + '\n')
 console.log('  multi-segment Dir link cell geometry PASS')
 NODE
-run_a_host dirlinks "$A_DIR/dirlinks.txt" 800 400 \
+run_a_host dirlinks "$A_DIR/dirlinks.txt" 1000 400 \
   --ppm-step-dir "$A_DIR/steps-dirlinks"
-node - "$A_DIR/dirlinks.out" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/dirlinks.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: 140 dirlinks ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
@@ -723,27 +741,28 @@ if (!lines.some(l => /^info host_assist_footer event=click source=pointer kind=n
   fail('slash separator blank click not consumed no-op')
 const opens = lines.filter(l => /^info window_request .* op=open-dir /.test(l))
 if (opens.length !== 2) fail('expected 2 open-dir requests, got ' + JSON.stringify(opens))
-if (!opens.some(l => /fields="path":"main","replace":true,"base":"workspace"$/.test(l)) ||
-    !opens.some(l => /fields="path":"main\/sub","replace":true,"base":"workspace"$/.test(l)))
+if (!opens.some(l => l.includes('fields="path":"' + work + '/main","replace":true')) ||
+    !opens.some(l => l.includes('fields="path":"' + work + '/main/sub","replace":true')))
   fail('open-dir paths wrong: ' + JSON.stringify(opens))
-if (!lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=4 target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1/.test(l)) ||
-    !lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=8 target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1/.test(l)))
+if (!lines.some(l => new RegExp('^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=' + (W + 5) + ' target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1').test(l)) ||
+    !lines.some(l => new RegExp('^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=' + (W + 9) + ' target_fp=[0-9a-f]+ scope=file result=opened ok=1 no_mutation=1').test(l)))
   fail('multi-segment open-dir activate logs missing')
 if (lines.some(l => /^info vc_request /.test(l)))
   fail('Dir segment click triggered VC action')
-if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === '4'))
+if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === String(W + 5)))
   fail('main segment did not open main directory')
-if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === '8'))
+if (!statuses.some(s => s.surface === 'dir' && s.dir_footer_scope === 'listing' && s.dir_path_len === String(W + 9)))
   fail('sub segment did not open main/sub directory')
 if (lines.some(l => /^info window_request .* op=focus /.test(l)))
   fail('Dir segment click sent focus request')
 console.log('  multi-segment Dir open-dir segment assertions PASS')
 NODE
-check_ppm_ink "$A_DIR/dirlinks.ppm" 800 400 50
+check_ppm_ink "$A_DIR/dirlinks.ppm" 1000 400 50
 
-cat >"$A_DIR/fallback-probe.txt" <<'SCRIPT'
+cat >"$A_DIR/fallback-probe.txt" <<SCRIPT
 assist on
-open-file plain/file.txt 1 1
+assist width 62
+open-file $A_WORK/plain/file.txt 1 1
 assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
@@ -751,23 +770,28 @@ assist status
 assist footer
 SCRIPT
 run_a_host fallback-probe "$A_DIR/fallback-probe.txt" 800 400
-node - "$A_DIR/fallback-probe.out" "$A_DIR" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/fallback-probe.out" "$A_DIR" <<'NODE'
 const fs = require('fs')
 const Path = require('path')
 const [ outFile, dir ] = process.argv.slice(2)
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 function fail(m) { console.error('test: 140 fallback-probe ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
 const s = lines.filter(l => l.startsWith('info host_assist ') && / event=status /.test(l)).map(fields)[0]
 if (!s) fail('missing status log')
 if (s.vc_state !== 'not_repository' || s.footer_lines !== '2' ||
-    s.actions !== '1' || s.footer_cells !== '1' ||
-    s.dir_footer_scope !== 'file' || s.dir_path_len !== '5')
+    s.actions !== '1' || s.footer_cells !== '5' ||
+    s.dir_footer_scope !== 'file' || s.dir_path_len !== String(W + 6))
   fail('non-git fallback footer metadata wrong: ' + JSON.stringify(s))
 const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell')).map(fields)
   .filter(c => c.visible === '1' && c.section === 'dir')
-if (cells.length !== 1 || cells[0].action !== 'open-dir' || cells[0].target_len !== '5')
-  fail('fallback Dir cell wrong: ' + JSON.stringify(cells))
+if (cells.length !== 5 || !cells.every(c => c.action === 'open-dir'))
+  fail('fallback Dir cells wrong: ' + JSON.stringify(cells))
+cells.sort((a, b) => Number(a.col) - Number(b.col))
+const targetCell = cells.find(c => c.target_len === String(W + 6))
+if (!targetCell) fail('fallback Dir target cell missing: ' + JSON.stringify(cells))
 const vp = lines.filter(l => l.startsWith('info viewport ')).pop() || ''
 const vpm = vp.match(/ scale=(\d+) .* line_h=(\d+)/)
 if (!vpm) fail('viewport geometry missing')
@@ -775,11 +799,12 @@ const scale = Number(vpm[1]), lineH = Number(vpm[2])
 const percol = (Number(cells[0].x1) - Number(cells[0].x0)) / Number(cells[0].cols)
 const bodyX = Number(cells[0].x0) - Number(cells[0].col) * percol
 const vcY = (Number(s.footer_y) + 0.5 * lineH) / scale
-const dirC = { x: (Number(cells[0].x0) + Number(cells[0].x1)) / 2, y: Number(cells[0].y) }
+const dirC = { x: (Number(targetCell.x0) + Number(targetCell.x1)) / 2, y: Number(targetCell.y) }
 const f = n => Number(n).toFixed(3)
 fs.writeFileSync(Path.join(dir, 'fallback.txt'), [
   'assist on',
-  'open-file plain/file.txt 1 1',
+  'assist width 62',
+  'open-file ' + process.env.A_WORK + '/plain/file.txt 1 1',
   'assist vc-wait 5000',
   'assist refresh',
   'assist vc-wait 5000',
@@ -791,8 +816,10 @@ fs.writeFileSync(Path.join(dir, 'fallback.txt'), [
 console.log('  non-git fallback footer cells PASS')
 NODE
 run_a_host fallback "$A_DIR/fallback.txt" 800 400
-node - "$A_DIR/fallback.out" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/fallback.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: 140 fallback ' + m); process.exit(1) }
 if (!lines.some(l => /^info host_cursor kind=default .* source=probe /.test(l)))
@@ -803,27 +830,30 @@ if (lines.some(l => /^info host_assist_footer event=activate .* kind=(vc-branch|
   fail('VC fallback row should not be clickable')
 if (lines.some(l => /^info vc_request /.test(l)))
   fail('VC fallback click sent vc request')
-if (!lines.some(l => /^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=5 .* scope=file result=opened ok=1 no_mutation=1/.test(l)))
+if (!lines.some(l => new RegExp('^info host_assist_footer event=activate source=pointer kind=open-dir section=dir row=0 .* target_len=' + (W + 6) + ' .* scope=file result=opened ok=1 no_mutation=1').test(l)))
   fail('fallback Dir link click did not open directory')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"plain","replace":true,"base":"workspace"$/.test(l)))
+if (!lines.some(l => l.includes('op=open-dir') && l.includes('fields="path":"' + work + '/plain","replace":true')))
   fail('fallback Dir click open-dir request missing')
 console.log('  non-git VC fallback no-op + Dir link assertions PASS')
 NODE
 
-cat >"$A_DIR/tiny.txt" <<'SCRIPT'
+cat >"$A_DIR/tiny.txt" <<SCRIPT
 assist on
-open-file main/clean.txt 1 1
+assist width 62
+open-file $A_WORK/main/clean.txt 1 1
 assist vc-wait 5000
 assist refresh
 assist vc-wait 5000
 assist status
 assist footer
-assist row dir 0 0
+assist row dir 0
 assist status
 SCRIPT
 run_a_host tiny "$A_DIR/tiny.txt" 800 80
-node - "$A_DIR/tiny.out" <<'NODE'
+A_WORK="$A_WORK" node - "$A_DIR/tiny.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.A_WORK
+const W = Buffer.byteLength(work, 'utf8')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 function fail(m) { console.error('test: 140 tiny ' + m); process.exit(1) }
 const fields = l => Object.fromEntries([...l.matchAll(/ (\w+)=("[^"]*"|[^ ]+)/g)].map(m => [m[1], m[2].replace(/^"|"$/g, '')]))
@@ -837,16 +867,17 @@ if (Number(s.footer_rows) > Number(s.rows) - 1 || Number(s.footer_y) <= Number(s
   fail('tiny footer overlaps content/negative area: ' + JSON.stringify(s))
 if (Number(s.dir_footer_line) !== Number(s.content_total) + Number(s.footer_lines) - 1)
   fail('tiny Dir footer index wrong')
-if (s.footer_cells !== '3' || s.footer_dir_links !== '1' || s.footer_dir_segments !== '1')
+if (s.footer_cells !== '7' || s.footer_dir_links !== '5' || s.footer_dir_segments !== '5')
   fail('tiny visible footer cells wrong: ' + JSON.stringify(s))
 const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell')).map(fields)
 const head = cells.find(c => c.section === 'vc' && c.action === 'vc-log')
-const dirCell = cells.find(c => c.section === 'dir' && c.action === 'open-dir')
+const dirCell = cells.find(c => c.section === 'dir' && c.action === 'open-dir' &&
+                              c.target_len === String(W + 5))
 if (!head || head.visible !== '0') fail('clamped head row cell should be hidden: ' + JSON.stringify(cells))
 if (!dirCell || dirCell.visible !== '1') fail('clamped Dir row cell should remain visible: ' + JSON.stringify(cells))
-if (!lines.some(l => /^info host_assist_footer event=activate source=script kind=open-dir section=dir row=0 .* target_len=4 .* scope=file result=opened ok=1 no_mutation=1/.test(l)))
+if (!lines.some(l => new RegExp('^info host_assist_footer event=activate source=script kind=open-dir section=dir row=0 .* target_len=' + (W + 5) + ' .* scope=file result=opened ok=1 no_mutation=1').test(l)))
   fail('clamped tiny Dir link click failed')
-if (!lines.some(l => /^info window_request .* op=open-dir .*fields="path":"main","replace":true,"base":"workspace"$/.test(l)))
+if (!lines.some(l => l.includes('op=open-dir') && l.includes('fields="path":"' + work + '/main","replace":true')))
   fail('clamped tiny Dir link did not send open-dir')
 if (!statuses.some(x => x.surface === 'dir' && x.dir_footer_scope === 'listing'))
   fail('clamped tiny Dir link did not open directory')
@@ -856,6 +887,7 @@ check_ppm_ink "$A_DIR/tiny.ppm" 800 80 20
 
 cat >"$A_DIR/home.txt" <<'SCRIPT'
 assist on
+assist width 62
 about open
 assist vc-wait 5000
 assist refresh
@@ -903,7 +935,7 @@ const cells = lines.filter(l => l.startsWith('info host_assist_footer event=cell
 if (cells.length !== 1 || cells[0].target_len !== String(Buffer.byteLength(work, 'utf8')) ||
     cells[0].scope !== 'workspace')
   fail('home ~ resolved target length wrong: ' + JSON.stringify(cells))
-if (!lines.some(l => /^info window_request .* op=open-dir .*"replace":true,"base":"workspace"$/.test(l)) ||
+if (!lines.some(l => l.includes('op=open-dir') && l.includes('"path":"' + work + '","replace":true')) ||
     !lines.some(l => l.startsWith('info host_assist_footer event=activate ') &&
       /kind=open-dir section=dir row=0 /.test(l) &&
       /scope=workspace result=opened ok=1 no_mutation=1/.test(l)))

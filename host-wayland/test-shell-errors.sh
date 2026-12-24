@@ -9,6 +9,7 @@ set -eu
 export TRICH_HOST_TEST_FAST_STEPS="${TRICH_HOST_TEST_FAST_STEPS:-1}"
 
 cd "$(dirname "$0")"
+SCRIPT_DIR=$(pwd)
 ROOT=$(cd .. && pwd)
 BIN="$SCRIPT_DIR/tests/host-shim.sh"
 GO_WRAPPER="$SCRIPT_DIR/tests/go-shim.sh"
@@ -140,15 +141,15 @@ text echo main.go:20:3: error: first; echo sub/a.c:2:2: warning: second; echo mi
 key Enter
 shell-wait 5000
 key n
-output-error next view-0
-output-error next view-0
-output-error next view-0
-output-error prev view-0
-output-error prev view-0
-output-error prev view-0
-output-error line 2 view-0
-output-error line 0 view-0
-output-error line 3 view-0
+output-error next view-1
+output-error next view-1
+output-error next view-1
+output-error prev view-1
+output-error prev view-1
+output-error prev view-1
+output-error line 2 view-1
+output-error line 0 view-1
+output-error line 3 view-1
 command run compile
 text printf clean
 key Enter
@@ -256,43 +257,43 @@ if (step(4).outputs.concat(step(5).outputs).some(l =>
 one(step(5).statuses, /status: Compile:/, 'compile status diagnostics')
 
 // 6: key n jumps to first diagnostic via shell-error + open-file replace.
-one(step(6).reqs, /op=shell-error .*"action":"next","view":"view-0"/, 'key n shell-error request')
+one(step(6).reqs, /op=shell-error .*"action":"next","view":"view-1"/, 'key n shell-error request')
 one(step(6).reqs, /op=open-file .*"path":"main.go","line":20,"col":3,"replace":true/, 'key n open-file replace')
-one(step(6).hostouts, / action=next view=view-0 source=key .*status=selected .*count=4 index=0 skipped=0 .*path="main.go" line=20 col=3 severity=error message="first" output_line=1/, 'key n current diagnostic log')
-one(step(6).hostouts, / action=open_error view=view-0 source=key ok=1 .*point_line=19 point_col=2/, 'key n open point log')
+one(step(6).hostouts, / action=next view=view-1 source=key .*status=selected .*count=4 index=0 skipped=0 .*path="main.go" line=20 col=3 severity=error message="first" output_line=1/, 'key n current diagnostic log')
+one(step(6).hostouts, / action=open_error view=view-1 source=key ok=1 .*point_line=19 point_col=2/, 'key n open point log')
 one(step(6).surfaces, / service_surface .*buffer=main.go .*point_line=19 point_col=2/, 'opened main.go point')
 if (step(6).kind !== 'editable' || step(6).title !== 'main.go')
   fail('key n active mismatch: ' + step(6).kind + ' ' + step(6).title)
 
 // 7: script hook next -> second diagnostic (warning) via explicit output view.
-one(step(7).reqs, /op=shell-error .*"action":"next","view":"view-0"/, 'script next request')
+one(step(7).reqs, /op=shell-error .*"action":"next","view":"view-1"/, 'script next request')
 one(step(7).reqs, /op=open-file .*"path":"sub\/a.c","line":2,"col":2,"replace":true/, 'script next open-file')
-one(step(7).hostouts, / action=next view=view-0 source=script .*status=selected .*index=1 skipped=0 .*path="sub\/a.c" line=2 col=2 severity=warning message="second"/, 'script next diagnostic log')
+one(step(7).hostouts, / action=next view=view-1 source=script .*status=selected .*index=1 skipped=0 .*path="sub\/a.c" line=2 col=2 severity=warning message="second"/, 'script next diagnostic log')
 
 // 8: skips missing.go to real.go (diagnostic index 3, skipped=1).
 one(step(8).reqs, /op=open-file .*"path":"real.go","line":1,"col":1,"replace":true/, 'skip missing open-file')
-one(step(8).hostouts, / action=next view=view-0 source=script .*status=selected .*index=3 skipped=1 .*path="real.go"/, 'skip missing log')
+one(step(8).hostouts, / action=next view=view-1 source=script .*status=selected .*index=3 skipped=1 .*path="real.go"/, 'skip missing log')
 // 9: stop at end, nonfatal no open-file request.
-one(step(9).reqs, /op=shell-error .*"action":"next","view":"view-0"/, 'end shell-error request')
+one(step(9).reqs, /op=shell-error .*"action":"next","view":"view-1"/, 'end shell-error request')
 none(step(9).reqs, /op=open-file/, 'end stop no open')
-one(step(9).hostouts, / action=next view=view-0 source=script ok=1 status=end .*index=3 .*path="real.go"/, 'end stop log')
+one(step(9).hostouts, / action=next view=view-1 source=script ok=1 status=end .*index=3 .*path="real.go"/, 'end stop log')
 // 10: prev skips missing.go backward to sub/a.c.
 one(step(10).reqs, /op=open-file .*"path":"sub\/a.c","line":2,"col":2,"replace":true/, 'prev skip missing open-file')
-one(step(10).hostouts, / action=prev view=view-0 source=script .*status=selected .*index=1 skipped=1 .*path="sub\/a.c"/, 'prev skip log')
+one(step(10).hostouts, / action=prev view=view-1 source=script .*status=selected .*index=1 skipped=1 .*path="sub\/a.c"/, 'prev skip log')
 // 11: prev to main.go; 12: stop at start no open.
 one(step(11).reqs, /op=open-file .*"path":"main.go","line":20,"col":3,"replace":true/, 'prev first open-file')
-one(step(11).hostouts, / action=prev view=view-0 source=script .*status=selected .*index=0 skipped=0 .*path="main.go"/, 'prev first log')
-one(step(12).hostouts, / action=prev view=view-0 source=script ok=1 status=start .*index=0 .*path="main.go"/, 'start stop log')
+one(step(11).hostouts, / action=prev view=view-1 source=script .*status=selected .*index=0 skipped=0 .*path="main.go"/, 'prev first log')
+one(step(12).hostouts, / action=prev view=view-1 source=script ok=1 status=start .*index=0 .*path="main.go"/, 'start stop log')
 none(step(12).reqs, /op=open-file/, 'start stop no open')
 
 // 13: line action on output diagnostic line (line 2 -> sub/a.c warning).
-one(step(13).reqs, /op=shell-error .*"action":"line","view":"view-0","line":2/, 'line select request')
+one(step(13).reqs, /op=shell-error .*"action":"line","view":"view-1","line":2/, 'line select request')
 one(step(13).reqs, /op=open-file .*"path":"sub\/a.c","line":2,"col":2,"replace":true/, 'line select open-file')
-one(step(13).hostouts, / action=line view=view-0 source=script .*status=selected .*index=1 .*path="sub\/a.c"/, 'line select log')
+one(step(13).hostouts, / action=line view=view-1 source=script .*status=selected .*index=1 .*path="sub\/a.c"/, 'line select log')
 // 14: line with no diagnostic is nonfatal no-op; 15: missing path diagnostic.
-one(step(14).hostouts, / action=line view=view-0 source=script ok=1 status=no_diagnostic_on_line /, 'clean line status')
+one(step(14).hostouts, / action=line view=view-1 source=script ok=1 status=no_diagnostic_on_line /, 'clean line status')
 none(step(14).reqs, /op=open-file/, 'clean line no open')
-one(step(15).hostouts, / action=line view=view-0 source=script ok=1 status=missing_file .*path="missing.go" line=1 col=1/, 'missing line status')
+one(step(15).hostouts, / action=line view=view-1 source=script ok=1 status=missing_file .*path="missing.go" line=1 col=1/, 'missing line status')
 none(step(15).reqs, /op=open-file/, 'missing line no open')
 
 // 19-20: clean compile output has no errors; key n is a nonfatal no_errors noop.
@@ -447,10 +448,10 @@ for (const line of lines) {
 function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
 one(step(3).outputs, / service_output .*surface=compile .*diagnostic_count=1 diagnostic_index=-1 diagnostic_limit=64/, 'windowed output diagnostics metadata')
 one(step(3).windows, / service_window .*has_window=1 /, 'windowed output window metadata')
-one(step(5).reqs, /op=shell-error .*"action":"next","view":"view-0"/, 'windowed shell-error request')
+one(step(5).reqs, /op=shell-error .*"action":"next","view":"view-1"/, 'windowed shell-error request')
 one(step(5).reqs, /op=open-file .*"path":"main.go","line":35,"col":4,"replace":true/, 'windowed open-file replace')
-one(step(5).hostouts, / action=next view=view-0 source=key .*status=selected .*path="main.go" line=35 col=4/, 'windowed current diagnostic log')
-one(step(5).hostouts, / action=open_error view=view-0 source=key ok=1 .*point_line=34 point_col=3/, 'windowed open point log')
+one(step(5).hostouts, / action=next view=view-1 source=key .*status=selected .*path="main.go" line=35 col=4/, 'windowed current diagnostic log')
+one(step(5).hostouts, / action=open_error view=view-1 source=key ok=1 .*point_line=34 point_col=3/, 'windowed open point log')
 one(step(5).reveals, / service_reveal kind=cursor .*target=34 .*first_line=0 /, 'windowed cursor reveal')
 one(step(5).surfaces, / service_surface .*buffer=main.go .*point_line=34 point_col=3/, 'windowed main.go point')
 if (step(5).kind !== 'editable' || step(5).title !== 'main.go')

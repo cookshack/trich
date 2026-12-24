@@ -5288,8 +5288,20 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
   {
     const ServiceView *sv = service_client_view(c);
     const ServiceViewEntry *ae = NULL;
-    const ServicePane *ap = sv ? service_active_pane(sv) : NULL;
+    const ServicePane *ap = NULL;
+    int pi;
 
+    if (sv) {
+      for (pi = 0; pi < sv->n_panes; pi++) {
+        if (sv->active_pane && sv->panes[pi].id &&
+            strcmp(sv->active_pane, sv->panes[pi].id) == 0) {
+          ap = &sv->panes[pi];
+          break;
+        }
+      }
+      if (!ap && sv->n_panes > 0)
+        ap = &sv->panes[0];
+    }
     if (sv && sv->focus && sv->focus[0])
       ae = service_view_find_entry(sv, sv->focus);
     if (!ae && ap && ap->view && ap->view[0])
@@ -5312,7 +5324,6 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
     }
   }
   if (sb_puts(&b, ",\"regex\":") != 0 ||
-      sb_puts(&b, regex ? "true" : "false") != 0 ||
       sb_puts(&b, regex ? "true" : "false") != 0 ||
       sb_puts(&b, ",\"case_sensitive\":") != 0 ||
       sb_puts(&b, case_sensitive ? "true" : "false") != 0 ||

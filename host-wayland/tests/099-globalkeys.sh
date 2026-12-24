@@ -46,7 +46,7 @@ done
 [ -S "$GK_SOCK" ] || { cat "$GK_DIR/svc.err" >&2; exit 1; }
 GK_TOKEN_VALUE=$(cat "$GK_TOKEN")
 
-cat >"$GK_DIR/run-a.txt" <<'EOF'
+cat >"$GK_DIR/run-a.txt" <<EOF
 open-file lines.txt 1 1
 command list
 command run options
@@ -81,7 +81,7 @@ key A-g
 key h
 key A-g
 key l
-open-file lines.txt 1 1
+open-file $GK_WORK/lines.txt 1 1
 key C-o
 key C-o
 command run pane next or split
@@ -306,8 +306,10 @@ set -e
   cat "$GK_DIR/run-b.out" "$GK_DIR/run-b.err" >&2 || true
   exit 1
 }
-node - "$GK_DIR/run-b.out" <<'NODE'
+GK_WORK="$GK_WORK" node - "$GK_DIR/run-b.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.GK_WORK
+const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -362,7 +364,7 @@ has(17, /^info host_prompt active=1 kind=open-file .* event=cancel$/, 'prompt C-
 has(17, /^info host_bury action=bury source=key ok=1 result=ok /, 'prompt C-x C-b bury')
 has(20, /^info host_prompt active=1 kind=open-file .* event=open$/, 'prompt before C-x C-j')
 has(22, /^info host_prompt active=1 kind=open-file .* event=cancel$/, 'prompt C-x C-j cancel')
-has(22, /^info window_request .* op=open-dir .* fields="path":"\.","replace":true,"reveal":"lines\.txt"$/, 'prompt C-x C-j parent reveal')
+has(22, new RegExp('^info window_request .* op=open-dir .* fields="path":"' + escWork + '","replace":true,"reveal":"' + escWork + '/lines\\.txt"$'), 'prompt C-x C-j parent reveal')
 has(24, /^info host_prompt active=1 kind=execute .* event=open$/, 'execute prompt open')
 has(25, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'prompt C-o cancel')
 has(25, /^info host_command kind=execute command="pane next or split" source=key context=service ok=1 result=ok /, 'prompt C-o registry')
@@ -379,18 +381,18 @@ console.log('  globalkeys B prompt/overlay/global routing assertions PASS')
 NODE
 
 # Goto trich resolves the checkout/app directory and opens it (inside or outside workspace).
-cp "$BIN" "$GK_WORK/host-wayland/trich-host"
+cp "$REAL_HOST" "$GK_WORK/host-wayland/trich-host"
 cat >"$GK_DIR/run-c.txt" <<'EOF'
 open-file a.txt 1 1
 key A-g
 key e
 EOF
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 \
+(cd "$GK_WORK" && XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 \
   "$GK_WORK/host-wayland/trich-host" \
   --socket "$GK_SOCK" --token-file "$GK_TOKEN" --role edit \
-  --work "$GK_WORK" --exit-after-ready --script "$GK_DIR/run-c.txt" \
-  --width 800 --height 400 >"$GK_DIR/run-c.out" 2>"$GK_DIR/run-c.err"
+  --exit-after-ready --script "$GK_DIR/run-c.txt" \
+  --width 800 --height 400) >"$GK_DIR/run-c.out" 2>"$GK_DIR/run-c.err"
 rc=$?
 set -e
 [ "$rc" -eq 0 ] || {
@@ -398,8 +400,9 @@ set -e
   cat "$GK_DIR/run-c.out" "$GK_DIR/run-c.err" >&2 || true
   exit 1
 }
-node - "$GK_DIR/run-c.out" <<'NODE'
+GK_WORK="$GK_WORK" node - "$GK_DIR/run-c.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.GK_WORK
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -425,19 +428,19 @@ function has(n, re, desc) {
 }
 has(3, /^info host_goto command="goto trich" target=trich key="A-g e" path="\." ok=1 response_ok=1 result=ok context=service mode=editable source=key$/, 'goto trich success')
 has(3, /^info window_request .* op=open-dir .* fields="path":"\.","replace":true$/, 'goto trich open-dir')
-has(3, / active_kind=listing active_title="Dir \." /, 'goto trich active Dir')
+has(3, new RegExp(' active_kind=listing active_title="Dir ' + work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '" '), 'goto trich active Dir')
 if (lines.some(l => l.includes('/hometest') && l.startsWith('info host_goto')))
   fail('goto home leaked absolute path')
 console.log('  globalkeys C goto trich workspace success assertions PASS')
 NODE
 
-cat >"$GK_DIR/run-d.txt" <<'EOF'
+cat >"$GK_DIR/run-d.txt" <<EOF
 open-dir .
 key A-g
 key h
 key Down
 key Return
-open-file lines.txt 2 1
+open-file $GK_WORK/lines.txt 2 1
 key A-g
 key d
 open-dir .
@@ -456,8 +459,10 @@ set -e
   cat "$GK_DIR/run-d.out" "$GK_DIR/run-d.err" >&2 || true
   exit 1
 }
-node - "$GK_DIR/run-d.out" <<'NODE'
+GK_WORK="$GK_WORK" node - "$GK_DIR/run-d.out" <<'NODE'
 const fs = require('fs')
+const work = process.env.GK_WORK
+const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = []
@@ -489,7 +494,7 @@ function seq(n) {
   const m = step(n).line.match(/ seq=(\d+)/)
   return m ? Number(m[ 1 ]) : -1
 }
-has(1, / active_title="Dir \." /, 'open-dir workspace root')
+has(1, new RegExp(' active_title="Dir ' + escWork + '" '), 'open-dir workspace root')
 has(3, /^info host_goto command="goto home" target=home key="A-g h" path="~" ok=1 response_ok=1 result=ok files=2 context=service mode=dir source=key$/, 'goto home from Dir context')
 has(3, / active_kind=listing active_title="Dir ~" /, 'goto home Dir active')
 has(5, / active_kind=editable active_title="@home\/homefile.txt" /, 'home file opened from Dir listing')
@@ -512,9 +517,9 @@ for f in "$GK_DIR"/*.out "$GK_DIR"/*.err; do
     grep -F "$GK_HOME" "$f" >&2 || true
     exit 1
   fi
-  if grep -Fq "$GK_WORK" "$f"; then
-    echo "test: globalkeys leaked absolute workspace path in $f" >&2
-    grep -F "$GK_WORK" "$f" >&2 || true
+  if grep -Fq "$GK_HOME" "$f"; then
+    echo "test: globalkeys leaked absolute home path in $f" >&2
+    grep -F "$GK_HOME" "$f" >&2 || true
     exit 1
   fi
   if grep -Fq "$GK_TOKEN_VALUE" "$f"; then

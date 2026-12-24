@@ -144,7 +144,7 @@ grep -q '^info script_step index=3 .*active_kind=editable active_title="notes.tx
   grep '^info script_step ' "$FB_DIR/exit-editable.out" >&2 || true
   exit 1
 }
-grep -q '^info script_step index=3 .*active_kind=listing active_title="Dir \."' "$FB_DIR/exit-dir.out" || {
+grep -q '^info script_step index=3 .*active_kind=listing active_title="Dir '"$FB_WORK"'"' "$FB_DIR/exit-dir.out" || {
   echo "test: host feedback exit-dir did not exit from Dir" >&2
   grep '^info script_step ' "$FB_DIR/exit-dir.out" >&2 || true
   exit 1
@@ -292,8 +292,13 @@ if grep -q 'response_ok=0' "$FB_DIR/parent.out"; then
   grep 'script_step .*response_ok=0' "$FB_DIR/parent.out" >&2 || true
   exit 1
 fi
-node - "$FB_DIR/parent.out" <<'NODE'
+FB_WORK="$FB_WORK" node - "$FB_DIR/parent.out" <<'NODE'
 const fs = require('fs')
+const Path = require('path')
+const work = process.env.FB_WORK
+const parent = Path.dirname(work)
+const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const escParent = parent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = { reqs: [], listings: [] }
@@ -317,29 +322,29 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-one(steps[2].reqs, /op=open-dir .*fields="path":"sub","replace":true,"reveal":"sub\/util\.go"$/, 'editable combined open-dir reveal')
+one(steps[2].reqs, new RegExp('op=open-dir .*fields="path":"' + escWork + '/sub","replace":true,"reveal":"' + escWork + '/sub/util\\.go"$'), 'editable combined open-dir reveal')
 none(steps[2].reqs, /op=dir .*"action":"reveal"/, 'editable no fallback reveal')
-if (!steps[2].listings.some(l => / path=sub .* selection=sub\/util\.go /.test(l)))
+if (!steps[2].listings.some(l => l.includes(' path=' + work + '/sub ') && l.includes(' selection=' + work + '/sub/util.go ')))
   fail('editable parent reveal did not select sub/util.go')
-if (!/active_kind=listing active_title="Dir sub"/.test(steps[2].line))
+if (!steps[2].line.includes('active_kind=listing active_title="Dir ' + work + '/sub"'))
   fail('editable parent did not open Dir sub')
-one(steps[3].reqs, /op=open-dir .*fields="path":"\.","replace":true,"reveal":"sub"$/, 'Dir sub combined parent reveal')
+one(steps[3].reqs, new RegExp('op=open-dir .*fields="path":"' + escWork + '","replace":true,"reveal":"' + escWork + '/sub"$'), 'Dir sub combined parent reveal')
 none(steps[3].reqs, /op=dir .*"action":"reveal"/, 'Dir sub no fallback reveal')
-if (!steps[3].listings.some(l => / path=\. .* selection=sub /.test(l)))
+if (!steps[3].listings.some(l => l.includes(' path=' + work + ' ') && l.includes(' selection=' + work + '/sub ')))
   fail('Dir sub parent reveal did not select sub in root')
-if (!/active_kind=listing active_title="Dir \."/.test(steps[3].line))
-  fail('Dir sub parent did not open Dir .')
-one(steps[5].reqs, /op=open-dir .*fields="path":"\.","replace":true$/, 'Dir root parent open-dir .')
-none(steps[5].reqs, /"reveal"/, 'Dir root parent no reveal')
-if (!/active_kind=listing active_title="Dir \."/.test(steps[5].line))
-  fail('Dir root parent did not open Dir .')
+if (!steps[3].line.includes('active_kind=listing active_title="Dir ' + work + '"'))
+  fail('Dir sub parent did not open work root')
+one(steps[5].reqs, new RegExp('op=open-dir .*fields="path":"' + escParent + '","replace":true,"reveal":"' + escWork + '"$'), 'Dir root parent open-dir parent')
+none(steps[5].reqs, /op=dir .*"action":"reveal"/, 'Dir root parent no fallback reveal')
+if (!steps[5].line.includes('active_kind=listing active_title="Dir ' + parent + '"'))
+  fail('Dir root parent did not open parent directory')
 console.log('  host feedback parent combined open-dir+reveal assertions PASS')
 NODE
 
 # ---- 3. Dir > viewport selection follows viewport for n/p/select/reveal.
 cat >"$FB_DIR/prep-dir-follow.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"many"}}
+{"op":"raw","request":{"op":"open-dir","path":"many","base":"workspace"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
 {"op":"raw","request":{"op":"dir","action":"select","index":39}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
@@ -658,6 +663,7 @@ FB_WORK="$FB_WORK" FBT_DIR="$FB_DIR" node <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.FBT_DIR
+const work = process.env.FB_WORK
 function fail(msg) { console.error('test: host feedback tabs ' + msg); process.exit(1) }
 function parse(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n')
@@ -702,8 +708,9 @@ function seqOf(st) {
   for (let n = 1; n <= 38; n++)
     if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
       fail('legacy step ' + n + ' response_ok mismatch')
-  tabLog(1, steps[1], /^info host_tab_action action=close ok=0 reason=no_tab no_mutation=1$/, 'empty close no-op')
-  none(steps[1].reqs, /op=tab /, 'legacy empty close no-op')
+  req(1, steps[1], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'startup Dir close tab request')
+  tabLog(1, steps[1], /^info host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0$/, 'startup Dir close last tab ok')
+  one(steps[1].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'startup Dir close hidden bar')
   tabLog(2, steps[2], /^info host_tab_action action=prev ok=0 reason=no_tab no_mutation=1$/, 'empty prev no-op')
   none(steps[2].reqs, /op=tab /, 'legacy empty prev no-op')
   tabLog(3, steps[3], /^info host_tab_action action=next ok=0 reason=no_tab no_mutation=1$/, 'empty next no-op')
@@ -824,7 +831,7 @@ function seqOf(st) {
     if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
       fail('windowed step ' + n + ' response_ok mismatch')
   req(1, steps[1], /op=open-dir .*fields="path":"\."$/, 'windowed fresh open-dir')
-  if (!/active_kind=listing active_title="Dir \."/.test(steps[1].line))
+  if (!steps[1].line.includes('active_kind=listing active_title="Dir ' + work + '"'))
     fail('windowed fresh open-dir did not activate Dir: ' + steps[1].line)
   req(2, steps[2], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close last Dir request')
   tabLog(2, steps[2], /host_tab_action action=close ok=1 pane=pane-\d+ view= no_mutation=0/, 'windowed last tab close log')
@@ -983,6 +990,19 @@ done
 }
 CB_TOKEN_VALUE=$(cat "$CB_TOKEN")
 
+cat >"$CB_DIR/prep-close-dir.txt" <<'EOF'
+command run close tab
+EOF
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 25 "$BIN" --socket "$CB_SOCK" --token-file "$CB_TOKEN" \
+  --role edit --exit-after-ready --script "$CB_DIR/prep-close-dir.txt" \
+  --width 800 --height 400 >"$CB_DIR/prep-close-dir.out" 2>"$CB_DIR/prep-close-dir.err"
+if grep -q 'response_ok=0' "$CB_DIR/prep-close-dir.out"; then
+  echo "test: close-buffer prep close startup Dir failed" >&2
+  cat "$CB_DIR/prep-close-dir.out" >&2 || true
+  exit 1
+fi
+
 cat >"$CB_DIR/clean.txt" <<'EOF'
 command list
 open-file alpha.txt 1 1
@@ -1098,7 +1118,6 @@ CS_TOKEN_VALUE=$(cat "$CS_TOKEN")
 cat >"$CB_DIR/scratch.txt" <<'EOF'
 open-file gamma.txt 1 1
 key C-x k
-key C-t
 key C-x k
 EOF
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -1310,27 +1329,21 @@ function seqOf(st) {
   const { lines, steps } = parse(dir + '/scratch.out')
   const gammaView = focusOf(step(steps, 1, 'scratch'))
   if (!gammaView) fail('scratch missing gamma view id')
-  one(step(steps, 2, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + gammaView + '"$'), 'last buffer close request')
-  one(step(steps, 2, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'last buffer close log')
-  if (/active_title="\*scratch\*"/.test(step(steps, 2, 'scratch').line) ||
-      /active_title="gamma\.txt"/.test(step(steps, 2, 'scratch').line) ||
-      focusOf(step(steps, 2, 'scratch')))
-    fail('last buffer close did not leave blank 0-tab area: ' + step(steps, 2, 'scratch').line)
-  one(step(steps, 2, 'scratch').bars, /^info host_tab_bar event=ok action=close-buffer visible=0 tabs=0 active_tab_index=-1 /, 'last buffer close hidden bar log')
-  one(step(steps, 3, 'scratch').reqs, /op=tab .*fields="action":"add"$/, 'C-t after last-buffer close request')
-  if (!/active_title="\*scratch\*"/.test(step(steps, 3, 'scratch').line))
-    fail('C-t after last-buffer close did not open scratch tab: ' + step(steps, 3, 'scratch').line)
-  one(step(steps, 3, 'scratch').bars, /^info host_tab_bar event=ok action=add visible=1 tabs=1 active_tab_index=0 /, 'C-t after last-buffer close shows bar')
-  const scratchView = focusOf(step(steps, 3, 'scratch'))
-  if (!scratchView || scratchView === gammaView) fail('fresh scratch tab view id wrong')
-  one(step(steps, 4, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + scratchView + '"$'), 'scratch direct close request')
-  none(step(steps, 4, 'scratch').prompts, /host_prompt active=1 kind=close-buffer /, 'scratch close must not prompt')
-  one(step(steps, 4, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'scratch direct close log')
-  if (/active_title="\*scratch\*"/.test(step(steps, 4, 'scratch').line) ||
-      focusOf(step(steps, 4, 'scratch')))
-    fail('scratch close did not return to blank 0-tab area: ' + step(steps, 4, 'scratch').line)
-  one(step(steps, 4, 'scratch').bars, /^info host_tab_bar event=ok action=close-buffer visible=0 tabs=0 active_tab_index=-1 /, 'scratch close hidden bar log')
-  console.log('  close-buffer last-buffer/scratch 0-tab assertions PASS')
+  one(step(steps, 2, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + gammaView + '"$'), 'gamma close request')
+  one(step(steps, 2, 'scratch').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'gamma close log')
+  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 2, 'scratch').line))
+    fail('gamma close did not fall back to startup Dir: ' + step(steps, 2, 'scratch').line)
+  const dirView = focusOf(step(steps, 2, 'scratch'))
+  if (!dirView || dirView === gammaView) fail('startup Dir fallback view id wrong: ' + dirView)
+  one(step(steps, 3, 'scratch').reqs, new RegExp('op=close-buffer .*fields="view":"' + dirView + '"$'), 'last buffer close request')
+  one(step(steps, 3, 'scratch').closeLogs, /phase=close .*ok=0 response_ok=0 code=event_failed .*no_mutation=1$/, 'last buffer refusal log')
+  none(step(steps, 3, 'scratch').prompts, /host_prompt active=1 kind=close-buffer /, 'last buffer close must not prompt')
+  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 3, 'scratch').line) ||
+      focusOf(step(steps, 3, 'scratch')) !== dirView)
+    fail('last buffer refusal mutated layout: ' + step(steps, 3, 'scratch').line)
+  if (seqOf(step(steps, 3, 'scratch')) !== seqOf(step(steps, 2, 'scratch')))
+    fail('last buffer refusal bumped seq: ' + seqOf(step(steps, 2, 'scratch')) + '->' + seqOf(step(steps, 3, 'scratch')))
+  console.log('  close-buffer gamma fallback/startup-Dir last-buffer refusal assertions PASS')
 }
 NODE
 

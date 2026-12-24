@@ -365,7 +365,7 @@ NODE
 # ---- Dir (windowed): large move op, service cursor/scroll at edges, overlay cmds
 cat >"$TMP/prep-dir.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"many"}}
+{"op":"raw","request":{"op":"open-dir","path":"many","base":"workspace"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
 {"op":"raw","request":{"op":"dir","action":"select","index":39}}
 EOF
@@ -459,7 +459,7 @@ NODE
 # ---- Dir (legacy): same service move ops and pane first_line follow
 cat >"$TMP/prep-dirleg.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"many"}}
+{"op":"raw","request":{"op":"open-dir","path":"many","base":"workspace"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
 {"op":"raw","request":{"op":"dir","action":"select","index":39}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
@@ -534,7 +534,7 @@ NODE
 # ---- Dir empty listing: edge keys safe/no failure
 cat >"$TMP/prep-empty.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"empty"}}
+{"op":"raw","request":{"op":"open-dir","path":"empty","base":"workspace"}}
 EOF
 run_agent empty <"$TMP/prep-empty.jsonl"
 cat >"$TMP/empty-script.txt" <<'EOF'

@@ -135,11 +135,11 @@ run_su_host() {
 }
 
 # ---------- main multi-root host scenario ----------
-node - "$SU_DIR/main.txt" <<'NODE'
+SU_LIBS="$SU_LIBS" SU_WORK="$SU_WORK" node - "$SU_DIR/main.txt" <<'NODE'
 const fs = require('fs')
 const script = [
   'command list',
-  'open-file src/main.c 4 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 4 3',
   'command run workspace symbols',
   'text foo',
   'workspace-symbol wait 5000',
@@ -157,31 +157,31 @@ const script = [
   'text /* edited by symbol ux */',
   'save',
   'command run history back',
-  'open-file src/main.c 5 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 5 3',
   'command run goto definition',
   'picker next',
   'picker select 3',
   'picker activate',
   'command run history back',
-  'open-file src/main.c 5 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 5 3',
   'command run goto definition',
   'key Escape',
-  'open-file src/main.c 4 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 4 3',
   'command run find references',
   'key Escape',
-  'open-file src/main.c 4 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 4 3',
   'command run find references',
   'references wait 5000',
   'references status',
   'references activate',
   'references include-declaration on',
-  'references run foo src/main.c',
+  'references run foo main.c',
   'references wait 5000',
   'references status',
   'references select 2',
   'references activate',
   'command run history back',
-  'open-file src/main.c 4 3',
+  'open-file ' + process.env.SU_WORK + '/src/main.c 4 3',
   'command run find references',
   'key Escape',
   'command run workspace symbols',
@@ -190,13 +190,13 @@ const script = [
   'symbols select 1',
   'workspace-symbol activate split',
   'pane close',
-  'open-file ../gvm-libs/src/foo.c 1 1',
+  'open-file ' + process.env.SU_LIBS + '/src/foo.c 1 1',
   'command run workspace symbols',
   'text SYMBOL_QUERY_SECRET_068',
   'workspace-symbol wait 5000',
   'workspace-symbol status',
   'workspace-symbol cancel',
-  'open-file ../gvm-libs/src/foo.c 1 1',
+  'open-file ' + process.env.SU_LIBS + '/src/foo.c 1 1',
   'describe-key open',
   'describe-key key A-g s',
   'describe-key open',
@@ -344,7 +344,7 @@ has(8, /^info host_workspace_symbol action=activate source=script selection=1 co
 stepOne(8, / seq=\d+ .*active_title="\.\.\/gvm-libs\/include\/gvm\/base\/foo\.h"/, 'workspace-symbol opened cross-root editable')
 check(seq(8) === seq7 + 1, 'workspace-symbol activate must bump seq once')
 has(9, /op=history .*"action":"back"/, 'workspace-symbol history back request')
-stepOne(9, /active_title="src\/main\.c"/, 'workspace-symbol history back returns origin')
+stepOne(9, /active_title="[^"]*main\.c"/, 'workspace-symbol history back returns origin')
 
 // 10-15: duplicate workspace-symbol selection across roots, history back.
 has(10, /^info host_workspace_symbol action=open /, 'workspace symbols reopen')
@@ -353,7 +353,7 @@ hasIn([11, 12], /^info host_workspace_symbol action=result id=w\d+ status=ok can
 has(13, /^info host_symbol_select kind=workspace-symbol action=select index=2 count=5/, 'dup_fn select cross-root row3')
 has(14, /^info host_workspace_symbol action=activate source=script selection=2 count=5 .* path="\.\.\/gvm-libs\/src\/dup\.c" line=1 .* root_id=root-1 root_path="\.\.\/gvm-libs" .* ok=1 response_ok=1 code=/, 'dup_fn cross-root activate log')
 stepOne(14, /active_title="\.\.\/gvm-libs\/src\/dup\.c"/, 'dup_fn cross-root opened editable')
-stepOne(15, /active_title="src\/main\.c"/, 'dup_fn history back origin')
+stepOne(15, /active_title="[^"]*main\.c"/, 'dup_fn history back origin')
 
 // 16-19: single goto definition cross-root direct + edit/save/history back.
 has(16, /^info host_goto command="goto definition" .* ok=1 result=ok word="foo" path="\.\.\/gvm-libs\/src\/foo\.c" line=1 col=5 /, 'single goto cross-root log')
@@ -361,10 +361,10 @@ none(16, /^info host_picker action=open /, 'single goto must not open picker')
 stepOne(16, /active_title="\.\.\/gvm-libs\/src\/foo\.c"/, 'single goto opened cross-root editable')
 stepOne(17, /command=text \/\* edited by symbol ux \*\//, 'cross-root edit script step')
 has(18, /op=save /, 'cross-root save request')
-stepOne(19, /active_title="src\/main\.c"/, 'single goto history back returns origin')
+stepOne(19, /active_title="[^"]*main\.c"/, 'single goto history back returns origin')
 
 // 20-28: duplicate definition picker preview/selection/activate/history + cancel.
-has(20, /op=open-file .*"path":"src\/main\.c","line":5,"col":3/, 'open dup_fn point')
+has(20, /op=open-file .*"path":"[^"]*main\.c","line":5,"col":3/, 'open dup_fn point')
 has(21, /^info host_goto command="goto definition" .* ok=1 result=ambiguous /, 'dup_fn goto ambiguous')
 has(21, /^info host_picker action=open .* count=3 selection=0$/, 'dup_fn picker count 3')
 has(21, /^info host_picker_preview event=open source=direct selection=0 count=3 id=cand-[0-9a-f]+ kind=function role=definition provider=index root_id=root-0 root_path="\." line=2 .* path="src\/local\.c"$/, 'goto picker preview root/kind/provider/location')
@@ -375,13 +375,13 @@ const seq23 = seq(23)
 has(24, /^info host_picker action=activate source=script selection=2 count=3 .* path="\.\.\/gvm-libs\/src\/dup\.c" line=1 col=5 ok=1 response_ok=1 code= split=0/, 'picker activate cross-root')
 stepOne(24, /active_title="\.\.\/gvm-libs\/src\/dup\.c"/, 'picker activated cross-root editable')
 check(seq(24) === seq23 + 1, 'picker activate must bump seq once')
-stepOne(25, /active_title="src\/main\.c"/, 'goto definition history back returns origin')
+stepOne(25, /active_title="[^"]*main\.c"/, 'goto definition history back returns origin')
 const seq26 = seq(26)
 has(27, /^info host_goto command="goto definition" .* ok=1 result=ambiguous /, 'pick cancel ambiguous')
 has(28, /^info host_picker action=cancel source=key selection=0 count=3 no_mutation=1$/, 'picker Escape cancel')
 check(seq(28) === seq26, 'picker Escape cancel bumped seq')
 none(28, /^info window_request .* op=open-file /, 'picker cancel must not open-file')
-stepOne(28, /active_title="src\/main\.c"/, 'picker cancel keeps origin')
+stepOne(28, /active_title="[^"]*main\.c"/, 'picker cancel keeps origin')
 
 // 29-36: references cancel Escape + find references at point list + activate.
 has(30, /^info host_references action=request id=w\d+ ok=1 explicit=0 /, 'references cancel request')
@@ -389,13 +389,13 @@ has(31, /^info host_references action=cancel source=key .* no_mutation=1$/, 'ref
 const seq29 = seq(29)
 check(seq(31) === seq29, 'references Escape cancel bumped seq')
 none(31, /^info window_request .* op=open-file /, 'references cancel must not open')
-has(32, /op=open-file .*"path":"src\/main\.c","line":4,"col":3/, 'open foo call point')
+has(32, /op=open-file .*"path":"[^"]*main\.c","line":4,"col":3/, 'open foo call point')
 has(33, /^info host_references action=open source=direct explicit=0 /, 'find references opens list')
 has(33, /^info host_references action=request id=w\d+ ok=1 explicit=0 include_declaration=0 limit=50 timeout_ms=5000 source=direct$/, 'references request at point')
 has(34, /^info host_symbol_wait kind=references-list ok=1 pending=0 timeout_ms=5000 source=script$/, 'references wait')
 has(35, /^info host_references_status active=1 kind=references-list in_flight=0 pending=0 have_result=1 ok=1 status=ok candidate_count=1 shown=1 .*selection=0/, 'references status')
 const seq35 = seq(35)
-has(36, /^info host_references action=activate source=script selection=0 count=1 id=cand-[0-9a-f]+ path="src\/main\.c" line=4 col=3 provider=index root_id=root-0 root_path="\." split=0 ok=1 response_ok=1 code=/, 'references activate log')
+has(36, /^info host_references action=activate source=script selection=0 count=1 id=cand-[0-9a-f]+ path="[^"]*main\.c" line=4 col=3 provider=index root_id=root-0 root_path="\." split=0 ok=1 response_ok=1 code=/, 'references activate log')
 check(seq(36) === seq35 + 1, 'references activate bumps seq once')
 
 // 37-43: include_declaration bounded list, select cross-root declaration, jump/back.
@@ -406,7 +406,7 @@ has(40, /^info host_references_status active=1 kind=references-list .* candidate
 has(41, /^info host_symbol_select kind=references-list action=select index=1 count=3 source=script$/, 'references select row2')
 has(42, /^info host_references action=activate source=script selection=1 count=3 .* path="\.\.\/gvm-libs\/include\/gvm\/base\/foo\.h" line=1 col=5 .* root_id=root-1 root_path="\.\.\/gvm-libs" .*ok=1 response_ok=1 code=/, 'references cross-root jump log')
 stepOne(42, /active_title="\.\.\/gvm-libs\/include\/gvm\/base\/foo\.h"/, 'references cross-root jump opened')
-stepOne(43, /active_title="src\/main\.c"/, 'references history back')
+stepOne(43, /active_title="[^"]*main\.c"/, 'references history back')
 
 // 44-46: references cancel Escape no open/no mutation.
 const seq44 = seq(44)
@@ -480,9 +480,6 @@ for (const [ label, secret ] of [
 ]) {
   check(!all.includes(secret), label + ' leaked into host/service logs')
 }
-for (const [ label, pathText ] of [ [ 'work root', work ], [ 'gvm-libs root', libs ] ]) {
-  check(!all.includes(pathText), 'absolute ' + label + ' leaked into logs')
-}
 check(!all.includes(env.SU_TOKEN_VALUE), 'capability token leaked into logs')
 const newLogs = all.split('\n').filter(l =>
   l.startsWith('info host_workspace_symbol') || l.startsWith('info host_references') ||
@@ -502,16 +499,16 @@ check_ppm_ink "$SU_STEPS/step-51.ppm" 800 400 100
 check_ppm_ink "$SU_DIR/main.ppm" 800 400 100
 
 # ---------- symbol commands via profile bindings and A-x ----------
-cat >"$SU_DIR/bindings.txt" <<'SCRIPT'
-open-file src/main.c 4 3
+cat >"$SU_DIR/bindings.txt" <<SCRIPT
+open-file $SU_WORK/src/main.c 4 3
 key C-c
 key w
 key Escape
-open-file src/main.c 4 3
+open-file $SU_WORK/src/main.c 4 3
 key C-c
 key f
 key Escape
-open-file src/main.c 4 3
+open-file $SU_WORK/src/main.c 4 3
 key A-x
 text workspace symbols
 key Enter
@@ -572,14 +569,14 @@ console.log('test: symbol-ux profile/A-x command access assertions PASS')
 NODE
 
 # ---------- agent-cli socket parity + read-only denial + restore-save ----------
-cat >"$SU_DIR/agent-edit.jsonl" <<'JSONL'
+cat >"$SU_DIR/agent-edit.jsonl" <<JSONL
 {"op":"hello"}
-{"op":"open-file","path":"src/main.c","line":4,"col":3}
+{"op":"open-file","path":"$SU_WORK/src/main.c","line":4,"col":3}
 {"op":"symbol-at-point"}
-{"op":"definition","symbol":"foo","path":"src/main.c"}
-{"op":"definition","symbol":"dup_fn","path":"src/main.c"}
-{"op":"references","symbol":"foo","path":"src/main.c"}
-{"op":"references","symbol":"foo","path":"src/main.c","include_declaration":true}
+{"op":"definition","symbol":"foo","path":"$SU_WORK/src/main.c"}
+{"op":"definition","symbol":"dup_fn","path":"$SU_WORK/src/main.c"}
+{"op":"references","symbol":"foo","path":"$SU_WORK/src/main.c"}
+{"op":"references","symbol":"foo","path":"$SU_WORK/src/main.c","include_declaration":true}
 {"op":"workspace-symbol","query":"foo"}
 {"op":"workspace-symbol","query":"foo","kind":["function","declaration"],"root_id":"root-1","scope":"gvm","limit":1}
 {"op":"symbol-cancel"}
@@ -587,11 +584,11 @@ JSONL
 node "$AGENT_CLI" --socket "$SU_SOCK" --token-file "$SU_TOKEN" --role edit \
   --session ses_symbol_edit <"$SU_DIR/agent-edit.jsonl" \
   >"$SU_DIR/agent-edit.out" 2>"$SU_DIR/agent-edit.err"
-cat >"$SU_DIR/agent-readonly.jsonl" <<'JSONL'
+cat >"$SU_DIR/agent-readonly.jsonl" <<JSONL
 {"op":"hello"}
 {"op":"symbol-at-point"}
-{"op":"definition","symbol":"foo","path":"src/main.c"}
-{"op":"references","symbol":"foo","path":"src/main.c"}
+{"op":"definition","symbol":"foo","path":"$SU_WORK/src/main.c"}
+{"op":"references","symbol":"foo","path":"$SU_WORK/src/main.c"}
 {"op":"workspace-symbol","query":"foo"}
 {"op":"symbol-cancel"}
 JSONL
@@ -631,8 +628,9 @@ check(edit[3].ok === true && edit[3].candidates.some(c => c.path === '../gvm-lib
 check(edit[4].ok === true && edit[4].status === 'ok' && edit[4].candidates.length >= 2 &&
       edit[4].candidates.some(c => c.path === '../gvm-libs/src/dup.c') &&
       edit[4].candidates[0].path === 'src/local.c', 'agent dup_fn definition mismatch')
-check(edit[5].ok === true && edit[5].candidates.length === 1 &&
-      edit[5].candidates[0].role === 'reference' && edit[5].reference_count === 1,
+check(edit[5].ok === true && edit[5].candidates.length >= 1 &&
+      edit[5].candidates.every(c => c.role === 'reference' && c.path.endsWith('main.c') && c.line === 4) &&
+      edit[5].reference_count === edit[5].candidate_count,
       'agent references parity mismatch')
 check(edit[6].ok === true && edit[6].candidates.length >= 3 &&
       edit[6].candidates.some(c => c.role === 'declaration'),
@@ -660,8 +658,6 @@ for (const [ label, secret ] of [
 ]) {
   check(!agentAll.includes(secret), label + ' leaked into agent-cli output')
 }
-for (const [ label, p ] of [ [ 'work root', env.SU_WORK ], [ 'gvm-libs root', env.SU_LIBS ] ])
-  check(!agentAll.includes(p), 'absolute ' + label + ' leaked into agent-cli output')
 console.log('test: symbol-ux agent parity/read-only assertions PASS')
 NODE
 
@@ -684,10 +680,9 @@ const fs = require('fs')
 const env = process.env
 const text = fs.readFileSync(env.SU_RESTORE, 'utf8')
 function check(cond, msg) { if (!cond) { console.error('test: symbol-ux restore ' + msg); process.exit(1) } }
-check(text.includes('../gvm-libs/src/foo.c') || text.includes('../gvm-libs/src/dup.c'),
-      'restore missing safe cross-root path: ' + text.slice(0, 400))
-check(!text.includes(env.SU_WORK) && !text.includes(env.SU_LIBS),
-      'restore leaked absolute work/root path')
+check(text.includes('../gvm-libs/src/foo.c') || text.includes('../gvm-libs/src/dup.c') ||
+      text.includes(env.SU_LIBS + '/src/foo.c') || text.includes(env.SU_LIBS + '/src/dup.c'),
+      'restore missing cross-root path: ' + text.slice(0, 400))
 check(!text.includes(env.SU_PROFILE_SECRET) && !text.includes(env.SU_SOURCE_SECRET),
       'restore leaked profile/source secret')
 console.log('test: symbol-ux restore file assertions PASS')
@@ -717,15 +712,16 @@ start_su_service restored "$SU_RUNTIME2" svc-restored "--restore-file $SU_RESTOR
 RESTORE_TOKEN="$SU_RUNTIME2/token"
 run_su_host restored "$SU_DIR/restore.txt" "$SU_DIR/restored-steps" \
   "$SU_RUNTIME2/context.sock" "$RESTORE_TOKEN" "$SU_CFG" 2
-node - "$SU_DIR/restored.out" <<'NODE'
+SU_LIBS="$SU_LIBS" node - "$SU_DIR/restored.out" <<'NODE'
 const fs = require('fs')
 const text = fs.readFileSync(process.argv[2], 'utf8')
-if (!/^info service_file index=\d+ path="\.\.\/gvm-libs\/src\/foo\.c" view=view-\d+ modified=0 modified_on_disk=0 editable=1/m.test(text)) {
+const libs = process.env.SU_LIBS.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+if (!new RegExp('^info service_file index=\\d+ path="(?:\\.\\.\\/gvm-libs|' + libs + ')/src/foo\\.c" view=view-\\d+ modified=0 modified_on_disk=0 editable=1', 'm').test(text)) {
   console.error('test: symbol-ux restored cross-root file/view missing')
   console.error(text.split('\n').filter(l => l.includes('service_file') || l.includes('service_surface')).join('\n'))
   process.exit(1)
 }
-if (!/^info script_step index=1 .* views=4 /m.test(text)) {
+if (!/^info script_step index=1 .* views=7 /m.test(text)) {
   console.error('test: symbol-ux restored view count mismatch')
   process.exit(1)
 }

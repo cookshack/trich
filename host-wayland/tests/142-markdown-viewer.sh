@@ -450,7 +450,7 @@ NODE
 
 # ---------- D1b. Dir e opens editable source, Dir Enter renders markdown ----------
 cat >"$M_TOP/script-dire.txt" <<'SCRIPT'
-open-dir docs
+open-dir .
 dir sort name-asc
 dir select 7
 key e
@@ -663,8 +663,8 @@ while [ ! -S "$M_SOCK" ] && [ "$i" -lt 400 ]; do
 done
 cat >"$M_TOP/restore-build.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"markdown","action":"open","path":"docs/sample.md","replace":true}}
-{"op":"raw","request":{"op":"markdown","action":"open","path":"docs/other.md","replace":true,"open_in":"split","orientation":"vertical"}}
+{"op":"raw","request":{"op":"markdown","action":"open","path":"docs/sample.md","replace":true,"base":"workspace"}}
+{"op":"raw","request":{"op":"markdown","action":"open","path":"docs/other.md","replace":true,"open_in":"split","orientation":"vertical","base":"workspace"}}
 {"op":"raw","request":{"op":"restore-save"}}
 {"op":"raw","request":{"op":"quit"}}
 EOF

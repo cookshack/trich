@@ -107,7 +107,7 @@ key C-x C-d
 text sub
 key Enter
 key C-x d
-text .
+text ..
 key Enter
 key C-x C-d
 text a.txt
@@ -198,9 +198,11 @@ fi
   exit 1
 }
 
-OLD_DIR="$OLD_DIR" OLD_TOKEN_VALUE="$OLD_TOKEN_VALUE" node - "$OLD_DIR/run.out" <<'NODE'
+OLD_DIR="$OLD_DIR" OLD_WORK="$OLD_WORK" OLD_TOKEN_VALUE="$OLD_TOKEN_VALUE" node - "$OLD_DIR/run.out" <<'NODE'
 const fs = require('fs')
 const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const work = process.env.OLD_WORK
+const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const steps = []
 let pending = blank()
 function blank() {
@@ -285,11 +287,11 @@ one(step(36).edits, /^info edit_command command="open line" source=key key=C-x o
 one(step(42).events, /^info window_event .* event=\["key","C-x r"\]/, 'redo key event')
 
 // Step 45: C-x C-j editable combined reveal unchanged.
-hasReq(45, /op=open-dir .*fields="path":"sub","replace":true,"reveal":"sub\/util\.go"$/, 'C-x C-j editable reveal')
-one([ step(45).line ], /active_kind=listing active_title="Dir sub"/, 'C-x C-j opens Dir sub')
+hasReq(45, new RegExp('op=open-dir .*fields="path":"' + escWork + '/sub","replace":true,"reveal":"' + escWork + '/sub/util\\.go"'), 'C-x C-j editable reveal')
+one([ step(45).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '/sub"'), 'C-x C-j opens Dir sub')
 noReq(45, /op=dir .*"action":"reveal"/, 'C-x C-j no redundant reveal')
 // Step 46: C-x C-j Dir parent.
-hasReq(46, /op=open-dir .*fields="path":"[.]","replace":true,"reveal":"sub"$/, 'C-x C-j Dir parent reveal')
+hasReq(46, new RegExp('op=open-dir .*fields="path":"' + escWork + '","replace":true,"reveal":"' + escWork + '/sub"'), 'C-x C-j Dir parent reveal')
 
 // Steps 47/48: C-x d opens prompt, cancel no request.
 one(step(47).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x d opens prompt')
@@ -300,28 +302,28 @@ noReq(48, /op=open-dir /, 'C-x d cancel no request')
 // Steps 49..51: C-x C-d prompt submit.
 one(step(49).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x C-d opens prompt')
 noReq(49, /op=open-dir /, 'C-x C-d prompt no request before submit')
-hasReq(51, /op=open-dir .*fields="path":"sub","replace":true$/, 'C-x C-d submit request')
+hasReq(51, /op=open-dir .*fields="path":"sub","replace":true/, 'C-x C-d submit request')
 one(step(51).results, /^info host_prompt_result kind=open-dir action=submit path="sub" ok=1 response_ok=1 code=$/, 'C-x C-d submit result')
-one([ step(51).line ], /active_kind=listing active_title="Dir sub"/, 'C-x C-d submit opens Dir sub')
+one([ step(51).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '/sub"'), 'C-x C-d submit opens Dir sub')
 
 // Steps 52..54: C-x d prompt submit root.
 one(step(52).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x d opens prompt again')
 noReq(52, /op=open-dir /, 'C-x d second prompt no request')
-hasReq(54, /op=open-dir .*fields="path":"[.]","replace":true$/, 'C-x d submit root request')
-one(step(54).results, /^info host_prompt_result kind=open-dir action=submit path="\." ok=1 response_ok=1 code=$/, 'C-x d submit result')
-one([ step(54).line ], /active_kind=listing active_title="Dir \."/, 'C-x d submit opens Dir .')
+hasReq(54, /op=open-dir .*fields="path":"\.\.","replace":true/, 'C-x d submit root request')
+one(step(54).results, /^info host_prompt_result kind=open-dir action=submit path="\.\." ok=1 response_ok=1 code=$/, 'C-x d submit result')
+one([ step(54).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '"'), 'C-x d submit opens work root')
 
 // Steps 55..58: non-directory target is attempted through the service.
 one(step(55).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x C-d invalid prompt')
 one(step(56).prompts, /^info host_prompt active=1 kind=open-dir .*text="a\.txt" event=edit$/, 'open-dir a.txt text')
-hasReq(57, /op=open-dir .*fields="path":"a\.txt","replace":true$/, 'open-dir non-directory attempt req')
+hasReq(57, /op=open-dir .*fields="path":"a\.txt","replace":true/, 'open-dir non-directory attempt req')
 one(step(57).results, /^info host_prompt_result kind=open-dir action=submit path="a\.txt" ok=1 response_ok=0 code=event_failed$/, 'open-dir non-directory OS error')
 none(step(57).errors, /not_a_directory/, 'open-dir no local not-directory block')
 none(step(58).prompts, /active=1 kind=open-dir/, 'open-dir cleared after submit')
 noReq(58, /op=open-dir /, 'open-dir invalid Escape no request')
 
 // Steps 59..61: recents cycle uses existing open-dir recents.
-one(step(60).cens, /^info host_prompt_recent kind=open-dir action=next index=0 count=2 path="[.]" event=key$/, 'open-dir recent root')
+one(step(60).cens, /^info host_prompt_recent kind=open-dir action=next index=0 count=2 path="[^"]*" event=key$/, 'open-dir recent root')
 one(step(61).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'open-dir recent Escape cancel')
 noReq(61, /op=open-dir /, 'open-dir recent cancel no request')
 
@@ -356,7 +358,7 @@ one(step(74).commands, /^info host_command kind=execute command="open directory"
 one(step(74).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'command open directory opens prompt')
 noReq(74, /op=open-dir /, 'command open directory no direct request')
 one(step(75).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'command open directory Escape cancel')
-hasReq(76, /op=open-dir .*fields="path":"[.]","replace":true$/, 'open dir direct root preserved')
+hasReq(76, /op=open-dir .*fields="path":"[.]","replace":true/, 'open dir direct root preserved')
 
 // End: describe-key on Dir surface reports C-x o unbound.
 one(step(78).describe, /^info describe_key key="C-x o" command="" desc="" context="service" mode=dir found=0$/, 'describe C-x o unbound on Dir')

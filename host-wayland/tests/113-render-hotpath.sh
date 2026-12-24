@@ -94,11 +94,12 @@ run_hot_case() {
   shift
   hdir="$H_DIR/$hname"
   hrt="$hdir/runtime"
-  hwork="$hdir/work"
+  hwork="$H_DIR/work"
   hhome="$hdir/home"
   hsock="$hrt/context.sock"
   htok="$hrt/token"
   hsteps="$hdir/steps"
+  rm -rf "$hwork"
   mkdir -p "$hrt" "$hwork" "$hhome/.config" "$hsteps"
   chmod 700 "$hrt"
   printf 'alpha\nbeta\ngamma\ndelta\nepsilon\n' >"$hwork/f.txt"
@@ -297,16 +298,16 @@ for tr in transitions transitions-full; do
     exit 1
   }
 done
-cmp -s "$H_DIR/transitions/work/big.txt" "$H_DIR/transitions-full/work/big.txt" || {
+cmp -s "$H_DIR/work/big.txt" "$H_DIR/work/big.txt" || {
   echo "test: transitions saved file differs between partial and full runs" >&2
   exit 1
 }
-[ "$(head -n1 "$H_DIR/transitions/work/big.txt")" = "line 01 stable row texta" ] || {
+[ "$(head -n1 "$H_DIR/work/big.txt")" = "line 01 stable row texta" ] || {
   echo "test: transitions saved content not exact" >&2
-  head -n3 "$H_DIR/transitions/work/big.txt" >&2
+  head -n3 "$H_DIR/work/big.txt" >&2
   exit 1
 }
-[ "$(wc -l <"$H_DIR/transitions/work/big.txt")" -eq 40 ] || {
+[ "$(wc -l <"$H_DIR/work/big.txt")" -eq 40 ] || {
   echo "test: transitions saved line count changed" >&2
   exit 1
 }

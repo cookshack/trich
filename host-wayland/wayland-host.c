@@ -2872,6 +2872,8 @@ man_script_done:
       snprintf(fields + used, sizeof(fields) - used, ",\"view\":\"%s\"",
                esc_view);
     }
+    snprintf(fields + strlen(fields), sizeof(fields) - strlen(fields),
+             ",\"base\":\"workspace\"");
     if (!host_send_window_request(h, "save-as", fields))
       return -1;
   }

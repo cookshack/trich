@@ -765,7 +765,7 @@ fi
 #      reveal/open through listing.selection metadata
 cat >"$M7T22_DIR/prep-dir-top.jsonl" <<'EOF'
 {"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"many"}}
+{"op":"raw","request":{"op":"open-dir","path":"many","base":"workspace"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
 EOF
@@ -808,7 +808,7 @@ NODE
 cat >"$M7T22_DIR/prep-dir-off.jsonl" <<'EOF'
 {"op":"hello"}
 {"op":"raw","request":{"op":"dir","action":"select","index":89}}
-{"op":"raw","request":{"op":"open-dir","path":"many"}}
+{"op":"raw","request":{"op":"open-dir","path":"many","base":"workspace"}}
 {"op":"raw","request":{"op":"dir","action":"sort","value":"name"}}
 {"op":"raw","request":{"op":"dir","action":"select","index":89}}
 {"op":"raw","request":{"op":"view-scroll","y":0}}
@@ -1092,13 +1092,13 @@ open-file long4.txt 1 1 split vertical
 open-file big1.txt 1 1 split vertical
 open-file big10.txt 1 1 split vertical
 open-file long6.txt 1 1 split vertical
-pane focus pane-1
-scroll 3
 pane focus pane-2
-scroll 2
+scroll 3
 pane focus pane-3
+scroll 2
+pane focus pane-4
 scroll 4
-pane focus pane-7
+pane focus pane-8
 open-file long5.txt 1 1
 tab select long6.txt
 EOF
@@ -1139,8 +1139,8 @@ function fail(msg) { console.error('test: M7-T22 ' + msg); process.exit(1) }
 const out = Fs.readFileSync(Path.join(dir, 'multipane.out'), 'utf8')
 const lines = out.split('\n')
 const panesFinal = lines.filter(l => l.startsWith('info service_pane '))
-if (!panesFinal.some(l => / pane=pane-7 .* active=1$/.test(l)))
-  fail('multi-pane final active pane-7 missing')
+if (!panesFinal.some(l => / pane=pane-8 .* active=1$/.test(l)))
+  fail('multi-pane final active pane-8 missing')
 const paneIds = new Set()
 for (const l of panesFinal) {
   const m = l.match(/ pane=(pane-\d+) /)
@@ -1150,7 +1150,7 @@ if (paneIds.size < 4) fail('multi-pane 4 pane logs missing: ' + JSON.stringify([
 const paneFirst = new Map()
 for (const l of panesFinal) {
   const p = l.match(/ pane=(pane-\d+) .*first_line=(\d+)/)
-  if (p && (p[1] === 'pane-1' || p[1] === 'pane-2' || p[1] === 'pane-3'))
+  if (p && (p[1] === 'pane-2' || p[1] === 'pane-3' || p[1] === 'pane-4'))
     paneFirst.set(p[1], Number(p[2]))
 }
 if (new Set([ ...paneFirst.values() ]).size < 2)
@@ -1159,7 +1159,7 @@ if (!lines.some(l => l.startsWith('info script_step index=16 ') &&
     /active_kind=editable active_title="long6\.txt"/.test(l)))
   fail('multi-pane tab select long6 active title missing: ' +
     JSON.stringify(lines.filter(l => l.startsWith('info script_step ')).slice(-3)))
-if (!lines.some(l => l.startsWith('info service_window pane=pane-7 ') &&
+if (!lines.some(l => l.startsWith('info service_window pane=pane-8 ') &&
     / has_window=1 /.test(l)))
   fail('multi-pane tab select long6 active window missing')
 const long5States = lines.filter(l => l.startsWith('info service_surface ') &&
