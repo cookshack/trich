@@ -49,8 +49,8 @@ func TestAreaTabCloseLastTabHidesBarKeepsLiveTabAndReopens(t *testing.T) {
 	if r["reason"] != nil || r["last_tab"] != nil || r["no_mutation"] != nil {
 		t.Fatalf("close last tab retained refusal markers: %v", r)
 	}
-	if svc.seq != seq+1 || ioc.eventCount() < events+1 {
-		t.Fatalf("close last tab seq/events seq=%d want=%d events=%d", svc.seq, seq+1, ioc.eventCount())
+	if svc.seq != seq+1 {
+		t.Fatalf("close last tab seq=%d want=%d", svc.seq, seq+1)
 	}
 	waitEventCount(t, ioc, events+1)
 	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID ||
