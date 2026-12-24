@@ -4,7 +4,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 145. Todo 105 native VC log parity:
+# 146. Todo 105 native VC log parity:
 #   - full `vc log` on C-x v L, one-line `vc log one-line` on C-x v l,
 #     search prompts `vc log search` on C-x v S / `vc log search one-line`
 #     on C-x v s, command list/describe-key/A-x dispatch;
@@ -33,7 +33,7 @@ mkdir -p "$VC_RUNTIME" "$VC_WORK" "$VC_STEPS"
 chmod 700 "$VC_RUNTIME"
 
 if ! command -v git >/dev/null 2>&1; then
-  echo "test: 145 vc log requires git" >&2
+  echo "test: 146 vc log requires git" >&2
   exit 1
 fi
 git -C "$VC_WORK" init -q -b main
@@ -68,7 +68,7 @@ SVC_PID=$!
 i=0
 while [ ! -S "$VC_SOCK" ] && [ "$i" -lt 400 ]; do
   if ! kill -0 "$SVC_PID" 2>/dev/null; then
-    echo "test: 145 vc log service exited early" >&2
+    echo "test: 146 vc log service exited early" >&2
     cat "$VC_DIR/svc.err" >&2 || true
     exit 1
   fi
@@ -76,7 +76,7 @@ while [ ! -S "$VC_SOCK" ] && [ "$i" -lt 400 ]; do
   i=$((i + 1))
 done
 [ -S "$VC_SOCK" ] || {
-  echo "test: 145 vc log socket did not appear" >&2
+  echo "test: 146 vc log socket did not appear" >&2
   cat "$VC_DIR/svc.err" >&2 || true
   exit 1
 }
@@ -98,17 +98,17 @@ run_log_host() {
   rc=$?
   set -e
   [ "$rc" -eq 0 ] || {
-    echo "test: 145 vc log host $name exited $rc" >&2
+    echo "test: 146 vc log host $name exited $rc" >&2
     cat "$VC_DIR/$name.out" "$VC_DIR/$name.err" >&2 || true
     exit 1
   }
   grep -q '^stage ready ' "$VC_DIR/$name.err" || {
-    echo "test: 145 vc log host $name missing ready stage" >&2
+    echo "test: 146 vc log host $name missing ready stage" >&2
     cat "$VC_DIR/$name.err" >&2 || true
     exit 1
   }
   if grep -q 'response_ok=0' "$VC_DIR/$name.out"; then
-    echo "test: 145 vc log host $name rejected a script action" >&2
+    echo "test: 146 vc log host $name rejected a script action" >&2
     grep 'script_step .*response_ok=0' "$VC_DIR/$name.out" >&2 || true
     exit 1
   fi
@@ -131,7 +131,7 @@ XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
 rc=$?
 set -e
 [ "$rc" -eq 0 ] || {
-  echo "test: 145 vc log probe host exited $rc" >&2
+  echo "test: 146 vc log probe host exited $rc" >&2
   cat "$VC_DIR/probe.out" "$VC_DIR/probe.err" >&2 || true
   exit 1
 }
@@ -323,7 +323,7 @@ node - "$VC_DIR/main.out" <<'NODE'
 const fs = require('fs')
 const outFile = process.argv[2]
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
-function fail(msg) { console.error('test: 145 vc log ' + msg); process.exit(1) }
+function fail(msg) { console.error('test: 146 vc log ' + msg); process.exit(1) }
 function has(re, desc) {
   if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
 }
@@ -498,31 +498,31 @@ run_parity_log() {
   rc=$?
   set -e
   [ "$rc" -eq 0 ] || {
-    echo "test: 145 vc log parity host $name exited $rc" >&2
+    echo "test: 146 vc log parity host $name exited $rc" >&2
     cat "$VC_DIR/par-$name.out" "$VC_DIR/par-$name.err" >&2 || true
     exit 1
   }
   grep -q '^stage ready ' "$VC_DIR/par-$name.err" || {
-    echo "test: 145 vc log parity host $name missing ready stage" >&2
+    echo "test: 146 vc log parity host $name missing ready stage" >&2
     exit 1
   }
 }
 run_parity_log partial
 run_parity_log full --full-redraw
 if ! grep -q '^info redraw .*full=0 ' "$VC_DIR/par-partial.out"; then
-  echo "test: 145 vc log partial redraw never used" >&2
+  echo "test: 146 vc log partial redraw never used" >&2
   grep 'info redraw' "$VC_DIR/par-partial.out" >&2 || true
   exit 1
 fi
 if grep -q '^info redraw .*full=0 ' "$VC_DIR/par-full.out"; then
-  echo "test: 145 vc log --full-redraw emitted partial redraw" >&2
+  echo "test: 146 vc log --full-redraw emitted partial redraw" >&2
   exit 1
 fi
 for ppm in "$VC_DIR"/steps-partial/step-*.ppm; do
   [ -e "$ppm" ] || continue
   base=$(basename "$ppm")
   if ! cmp -s "$ppm" "$VC_DIR/steps-full/$base"; then
-    echo "test: 145 vc log partial/full PPM differs: $base" >&2
+    echo "test: 146 vc log partial/full PPM differs: $base" >&2
     exit 1
   fi
 done
@@ -534,7 +534,7 @@ for st in 03 04 07 08 10 12 14 15 17 21 26 28 30; do
 done
 cmp_diff() {
   if cmp -s "$(ppm_at "$1")" "$(ppm_at "$2")"; then
-    echo "test: 145 vc log PPM unchanged steps $1/$2" >&2
+    echo "test: 146 vc log PPM unchanged steps $1/$2" >&2
     exit 1
   fi
 }
@@ -555,28 +555,28 @@ echo "test: PASS vc log full/one-line highlighting, search, navigation, PPM pari
 for f in "$VC_DIR"/*.out "$VC_DIR"/*.err "$VC_DIR"/svc.* "$VC_DIR"/probe.*; do
   [ -f "$f" ] || continue
   if grep -Fq "$VC_TOKEN_VALUE" "$f"; then
-    echo "test: 145 vc log capability token leaked into $f" >&2
+    echo "test: 146 vc log capability token leaked into $f" >&2
     exit 1
   fi
   if grep -Fq "$VC_SEARCH_TERM" "$f"; then
-    echo "test: 145 vc log search term leaked into $f" >&2
+    echo "test: 146 vc log search term leaked into $f" >&2
     exit 1
   fi
   if grep -Fq "$VC_SUBJECT_SECRET" "$f"; then
-    echo "test: 145 vc log commit subject leaked into $f" >&2
+    echo "test: 146 vc log commit subject leaked into $f" >&2
     exit 1
   fi
   if grep -Fq "$VC_BODY_SECRET" "$f"; then
-    echo "test: 145 vc log commit body leaked into $f" >&2
+    echo "test: 146 vc log commit body leaked into $f" >&2
     exit 1
   fi
   if grep -Fq "$VC_REMOTE_SECRET" "$f" || grep -Fq "https://user:" "$f"; then
-    echo "test: 145 vc log remote URL/credential leaked into $f" >&2
+    echo "test: 146 vc log remote URL/credential leaked into $f" >&2
     exit 1
   fi
 done
 if grep -Fq "$VC_TOKEN_VALUE" "$VC_DIR"/*.ppm "$VC_DIR"/*/step-*.ppm 2>/dev/null; then
-  echo "test: 145 vc log token leaked into PPM" >&2
+  echo "test: 146 vc log token leaked into PPM" >&2
   exit 1
 fi
 echo "test: PASS vc log host highlighting/search/navigation/read-only (todo 105)"

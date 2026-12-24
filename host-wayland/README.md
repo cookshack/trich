@@ -82,7 +82,7 @@ no new dependencies.
   timeout/cancel/stale isolation against a fake slow git, light/dark/scale +
   partial-vs-full redraw PPM parity, and safe logs (no raw diff content/remote
   URL/credential/capability token leak).
-- `tests/145-vc-log.sh` — todo 105 VC log parity: `C-x v L` full `vc log`,
+- `tests/146-vc-log.sh` — todo 105 VC log parity: `C-x v L` full `vc log`,
   `C-x v l` `vc log one-line`, `C-x v S`/`C-x v s` `vc log search` variants
   with prompt/history and redacted term, all 55 commits without an implicit 20
   cap plus explicit-limit truncation markers/footers, multiline body rows,
