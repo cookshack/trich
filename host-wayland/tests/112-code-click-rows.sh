@@ -128,6 +128,7 @@ const textX0 = x0 + 4 * scale
 const xAt = (col) => (textX0 + (col + 0.5) * cell) / scale
 const yAt = (row) => (top + (py + hasTabs + row + 0.5) * lineH) / scale
 const headerX = (x0 + (pcols - 6) * cell) / scale
+const tabX = (textX0 + 4.5 * cell) / scale
 const headerY = (top + 0.5 * lineH) / scale
 const f = (n) => n.toFixed(3)
 const write = (name, lines) => fs.writeFileSync(Path.join(dir, name), lines.join('\n') + '\n')
@@ -139,7 +140,7 @@ write('script-a.txt', [
   'click active ' + blankRow + ' 1',
   'click-at ' + f(xAt(1)) + ' ' + f(yAt(blankRow)),
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(0)),
-  'cursor-probe ' + f(headerX) + ' ' + f(headerY),
+  'cursor-probe ' + f(tabX) + ' ' + f(headerY),
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(blankRow)),
   'click active 6 1',
   'cursor-probe ' + f(xAt(1)) + ' ' + f(yAt(6)),
