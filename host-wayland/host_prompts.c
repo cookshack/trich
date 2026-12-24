@@ -5654,7 +5654,7 @@ static void host_prompt_normalize_paste(const char *in, size_t inlen,
 }
 
 
-static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
+static int host_prompt_paste_impl(Host *h, int primary, const char *source) {
   char *src = NULL;
   char *allocated = NULL;
   size_t srclen = 0;
@@ -5674,7 +5674,7 @@ static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
            "reason=no_editor\n",
            h->host_prompt_kind, srcname);
     fflush(stdout);
-    return;
+    return 0;
   }
   if (primary) {
     read_ok = host_clipboard_primary_read(h, &allocated, &srclen, &origin,
@@ -5711,7 +5711,7 @@ static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
                h->host_prompt_kind, srcname, head_len,
                after >= before ? after - before : 0, h->host_prompt_cursor);
         fflush(stdout);
-        return;
+        return 1;
       }
     }
     printf("info host_prompt_paste kind=%s source=%s origin=%s action=paste "
@@ -5721,7 +5721,7 @@ static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
                                                                : "none",
            primary ? "no_primary" : "no_clipboard");
     fflush(stdout);
-    return;
+    return 0;
   }
   len = strlen(slice_current_text(h->prompt_editor));
   avail = (sizeof(h->host_prompt_text) - 1) - (len < 2047 ? len : 2047);
@@ -5736,7 +5736,7 @@ static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
     fflush(stdout);
     if (allocated)
       free(allocated);
-    return;
+    return 0;
   }
   {
     HostPromptEditorSnap snap;
@@ -5764,10 +5764,11 @@ static void host_prompt_paste_impl(Host *h, int primary, const char *source) {
   fflush(stdout);
   if (allocated)
     free(allocated);
+  return 1;
 }
 
 static void host_prompt_paste(Host *h) {
-  host_prompt_paste_impl(h, 0, "key");
+  (void)host_prompt_paste_impl(h, 0, "key");
 }
 
 /* Middle-click PRIMARY paste into an editable prompt/overlay at its cursor:
@@ -5778,8 +5779,7 @@ int host_prompt_paste_primary(Host *h, const char *source) {
     return 0;
   if (host_prompt_code_mounts_active(h))
     return 0;
-  host_prompt_paste_impl(h, 1, source ? source : "pointer");
-  return 1;
+  return host_prompt_paste_impl(h, 1, source ? source : "pointer");
 }
 
 static int host_prompt_editor_key(Host *h, const char *seq) {

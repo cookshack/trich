@@ -6544,7 +6544,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
     }
     else {
       host_middle_result_log(h, "noop", "prompt", "", "", 0, 0, 0, 0, 0,
-                             "none", "prompt_not_editable", 1, src);
+                             "none", "prompt_noop", 1, src);
     }
     return;
   }
