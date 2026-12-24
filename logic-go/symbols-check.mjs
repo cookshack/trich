@@ -210,7 +210,7 @@ async function main() {
     // 1. Multi-root gvmd+gvm-libs: definition/declaration ranking, duplicates.
     {
       const r = await client.request({
-        op: 'definition', symbol: 'foo', path: 'src/main.c',
+        op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c',
       })
 
       check(r.ok === true && r.status === 'ok' && Array.isArray(r.candidates),
@@ -228,7 +228,7 @@ async function main() {
       check(def.confidence > decl.confidence, 'foo definition confidence > declaration')
       noAbs(r, [ root ], 'multiroot foo')
       const dup = await client.request({
-        op: 'definition', symbol: 'dup_fn', path: 'src/main.c',
+        op: 'definition', base: 'workspace', symbol: 'dup_fn', path: 'src/main.c',
       })
 
       check(dup.ok === true && dup.status === 'ok', 'dup_fn definition failed')
@@ -240,7 +240,7 @@ async function main() {
       check(dep.root_id === 'root-1' && dep.root_path === '../gvm-libs', 'dep root metadata')
       check(dup.candidates[0].path === 'src/local.c', 'local dup_fn must rank first')
       const cb = await client.request({
-        op: 'definition', symbol: 'gvmd_callback', path: '../gvm-libs/src/callback.c',
+        op: 'definition', base: 'workspace', symbol: 'gvmd_callback', path: '../gvm-libs/src/callback.c',
       })
 
       check(cb.ok === true && cb.candidates[0].path === 'src/callback.c' &&
@@ -251,7 +251,7 @@ async function main() {
     // 2. Ambiguous duplicates: no silent first match; candidates preserved.
     {
       await client.request({
-        op: 'open-file', path: 'src/main.c', line: 5, col: 3,
+        op: 'open-file', base: 'workspace', path: 'src/main.c', line: 5, col: 3,
       })
       const before = await client.request({ id: 'amb-seq', op: 'state' })
       const r = await client.request({ id: 'amb', op: 'goto-definition' })
@@ -264,7 +264,7 @@ async function main() {
 
       check(after.seq === before.seq, 'ambiguous goto bumped seq')
       const openReq = await client.request({
-        op: 'definition', symbol: 'dup_fn', path: 'src/main.c', open: true,
+        op: 'definition', base: 'workspace', symbol: 'dup_fn', path: 'src/main.c', open: true,
       })
 
       check(openReq.ok === true && openReq.status === 'ambiguous' &&
@@ -279,7 +279,7 @@ async function main() {
     // 3. Legacy goto-definition exact fields + single-target open.
     {
       writeFile(Path.join(work, 'use_alpha.txt'), 'alpha\n')
-      await client.request({ op: 'open-file', path: 'use_alpha.txt', line: 1, col: 1 })
+      await client.request({ op: 'open-file', base: 'workspace', path: 'use_alpha.txt', line: 1, col: 1 })
       const before = await client.request({ id: 'legacy-seq', op: 'state' })
       const r = await client.request({ id: 'legacy', op: 'goto-definition' })
 
@@ -310,7 +310,7 @@ async function main() {
         '"name": "foo", "path": "../gvm-libs/src/foo.c", "pattern": "/^int foo(int x) {$/", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 1, "col": 5',
         '"name": "foo", "path": "../gvm-libs/src/foo.c", "pattern": "/^int foo(int x) {$/", "kind": "function", "scope": "gvm", "scopeKind": "namespace", "line": 2, "col": 5'))
       const r = await client.request({
-        op: 'definition', symbol: 'foo', path: 'src/main.c',
+        op: 'definition', base: 'workspace', symbol: 'foo', path: 'src/main.c',
       })
 
       check(r.ok === true && r.status === 'ok' &&
@@ -376,7 +376,7 @@ async function main() {
       check(ph.ok === true, 'perf hello failed')
       const cold0 = Date.now()
       const cold = await perfClient.request({
-        id: 'perf-cold', op: 'definition', symbol: 'alpha', path: 'src/a.c',
+        id: 'perf-cold', op: 'definition', base: 'workspace', symbol: 'alpha', path: 'src/a.c',
       }, 10000)
       const coldWall = Date.now() - cold0
 
@@ -386,7 +386,7 @@ async function main() {
       for (let i = 0; i < 12; i++) {
         const t0 = Date.now()
         const w = await perfClient.request({
-          id: 'perf-warm-' + i, op: 'definition', symbol: 'alpha', path: 'src/a.c',
+          id: 'perf-warm-' + i, op: 'definition', base: 'workspace', symbol: 'alpha', path: 'src/a.c',
         }, 10000)
 
         warmTotal += Date.now() - t0
@@ -400,7 +400,7 @@ async function main() {
       writeFile(Path.join(perfWork, 'src', 'a.c'), 'package main\n\n// shifted\nfunc alpha() {\n}\n')
       writeFile(tagsPath, invText + '// rewritelarge\n')
       const inv = await perfClient.request({
-        id: 'perf-inv', op: 'definition', symbol: 'alpha', path: 'src/a.c',
+        id: 'perf-inv', op: 'definition', base: 'workspace', symbol: 'alpha', path: 'src/a.c',
       }, 10000)
       const invWall = Date.now() - inv0
 
