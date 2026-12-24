@@ -4,7 +4,7 @@ Status: queued: in-flight worker observed — branch `agent/trich-todo-127-pane-
 Priority: p1
 Area: host pane chrome / per-pane modeline rendering / layout geometry /
 focus+pointer / status surfaces / tests+docs
-Verified against: main `e8c9733` (2026-12-24; 120 `ea2f773`/116 `0f18f2d`/126 `6628ebb` merged; in-flight 127 WIP `b06b45d`, 125 WIP `deb36af`, 121 WIP `edbec4e`, 106 fixtures WIP `471c9dd`, 112 WIP `54cb149`)
+Verified against: main `2afcc33` (2026-12-24; 121/125/112 merged; in-flight 127 WIP `b06b45d`, 106 fixtures WIP `1ef9752`)
 Touches: `host-wayland/{host_render.c,host_internal.h,host_input.c if
 hit-testing/scroll/assist geometry,host_commands.c if pane/modeline helpers or
 focus/scroll/status logs,host_platform.c if geometry/hash fields,host_assist.c

@@ -1,9 +1,9 @@
 # 121 — Last-tab close / blank startup hide the tab bar while keeping live bufs/layout; bar returns when a new tab opens
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-121-tabless-live` has WIP `edbec4e` ("WIP 121: docs hidden-bar/tabless contract + logic check fixtures live hidden compatibility"; earlier `7f27496`, `93fd995`), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
+Status: done 2026-12-24 — merged `2afcc33` (tabless hidden-bar state keeps last tab live; hidden startup Dir; restore/parse flags; dir reveal fallback/absolute selection; tests 149/159 + open-file reuse + logic tab/unit stability; host/docs/fixtures; branch `agent/trich-todo-121-tabless-live` removed).
 Priority: p1
 Area: area tab lifecycle / last-tab close / tab-bar visibility+geometry / startup blank state / host click+render / service hidden-bar state / tests+docs
-Verified against: main `e8c9733` (2026-12-24; 120/116/126 merged; in-flight 121 WIP `edbec4e`, 125 WIP `deb36af`, 127 WIP `b06b45d`, 106 fixtures WIP `471c9dd`, 112 WIP `54cb149`)
+Verified against: main `2afcc33` (2026-12-24; 121/125/112 merged in main; in-flight 127 WIP `b06b45d`, 106 fixtures WIP `1ef9752`)
 Touches: `logic-go/{view_ops.go,views.go,restore.go if needed,
 tab_close_test.go,add_tab_test.go,PROTOCOL.md,README.md,test.sh,*check.mjs}`;
 `host-wayland/{host_commands.c,host_input.c,host_render.c if
