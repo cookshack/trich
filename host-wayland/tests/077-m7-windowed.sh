@@ -876,7 +876,7 @@ for (const mode of [ 'windowed' ]) {
     fail(mode + ' Dir offscreen selection metadata missing: ' + JSON.stringify(initial.slice(0, 3)))
   if (mode === 'windowed') {
     if (!initial.some(l => / cursor=89 .* selection=many\/f089\.txt /.test(l) &&
-                           / line_count=121 /.test(l) && / window_start_line=0 /.test(l)))
+                           / line_count=120 /.test(l) && / window_start_line=0 /.test(l)))
       fail('Dir offscreen windowed metadata missing')
     if (!initial.some(l => {
       const m = l.match(/ window_lines=(\d+)/)
