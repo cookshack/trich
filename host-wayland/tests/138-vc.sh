@@ -570,6 +570,7 @@ vc wait 5000
 vc status
 vc timeout 5000
 vc open log
+vc wait 500
 vc cancel
 vc wait 5000
 vc status
