@@ -1224,29 +1224,32 @@ async function testLargeWindows(work) {
           proc.summary.tasks.total === 1024, 'large fixture summary')
     check(proc.row_count === 1024 && proc.filtered_count === 1024 && sv.line_count === 1024,
           'large counts')
-    check(proc.rows.length === 22, 'large initial window rows (table 14 + overscan 8)')
-    check(proc.window.start_row === 0 && proc.window.row_count === 22 &&
+    check(sv.viewport.modeline_rows === 1 &&
+          sv.viewport.content_rows === sv.viewport.rows - 1,
+          'large pane content/modeline geometry mismatch: ' + JSON.stringify(sv.viewport))
+    check(proc.rows.length === 21, 'large initial window rows (table 13 + overscan 8)')
+    check(proc.window.start_row === 0 && proc.window.row_count === 21 &&
           proc.window.truncated === false, 'large initial window metadata')
-    check(proc.rows[ 0 ].id === '1000:1500' && proc.rows[ 21 ].id === '1021:1521',
+    check(proc.rows[ 0 ].id === '1000:1500' && proc.rows[ 20 ].id === '1020:1520',
           'large initial sorted ids')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
     check(!JSON.stringify(r).includes(SENTINEL), 'large sentinel leak')
 
     r = await s.request('processes', { action: 'scroll', y: 500 })
     ;({ sv, proc } = payloadOfResponse(r))
-    check(proc.row_start === 500 && proc.window.start_row === 500 && proc.rows.length === 22 &&
+    check(proc.row_start === 500 && proc.window.start_row === 500 && proc.rows.length === 21 &&
           proc.rows[ 0 ].id === '1500:2000' && r.scroll.y === 500, 'large scroll y=500 window')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
 
     r = await s.request('processes', { action: 'scroll', y: 2000 })
     ;({ sv, proc } = payloadOfResponse(r))
-    check(r.scroll.y === 1010 && proc.row_start === 1010 && proc.rows.length === 14 &&
-          proc.rows[ 0 ].id === '2010:2510', 'large scroll clamp to max')
+    check(r.scroll.y === 1011 && proc.row_start === 1011 && proc.rows.length === 13 &&
+          proc.rows[ 0 ].id === '2011:2511', 'large scroll clamp to max')
     checkProcessInvariants(sv, proc, sv.viewport.rows)
 
     r = await s.request('processes', { action: 'scroll', y: 0 })
     ;({ proc } = payloadOfResponse(r))
-    check(proc.row_start === 0 && proc.rows.length === 22, 'large scroll back to 0')
+    check(proc.row_start === 0 && proc.rows.length === 21, 'large scroll back to 0')
 
     // Window cap 256 with truncated true at a tall viewport (rows=300).
     r = await s.request('apply', { event: [ 'resize', 80, 300 ] })
@@ -1795,7 +1798,7 @@ async function testRestoreScrollLiveAndStale(work) {
 
       check(proc.summary.state === 'ok' && proc.summary.sample === 0 && proc.summary.sampled_at === 0,
             'scroll restore manual immediate sample')
-      check(proc.row_count === 60 && proc.row_start === 5 && proc.rows.length === 22,
+      check(proc.row_count === 60 && proc.row_start === 5 && proc.rows.length === 21,
             'scroll restore pane scroll window: ' + proc.row_start)
       check(proc.filter === 'proc-1' && proc.sort.key === 'pid' && proc.sort.direction === 'asc',
             'scroll restore config')
@@ -1878,7 +1881,7 @@ async function testRestoreScrollLiveAndStale(work) {
             proc.row_count === 60, 'restore null processes defaults')
       const ps = findPaneScroll(r.view.layout.root, pv.id)
 
-      check(ps && ps.y === 46, 'restore pane scroll clamp to row_count - table rows: ' + JSON.stringify(ps))
+      check(ps && ps.y === 47, 'restore pane scroll clamp to row_count - content/table rows: ' + JSON.stringify(ps))
     }
     finally {
       await s.close()
