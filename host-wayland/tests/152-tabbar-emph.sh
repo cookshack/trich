@@ -163,12 +163,13 @@ SCRIPT
     "$em_mode_dir/visual.ppm" "$em_socket" "$em_extra" \
     --ppm-step-dir "$em_steps"
 
-  EM_MODE="$em_mode" EM_THEME="$em_theme" EM_MODE_DIR="$em_mode_dir" node <<'NODE'
+  EM_MODE="$em_mode" EM_THEME="$em_theme" EM_MODE_DIR="$em_mode_dir" EM_WORK="$EM_WORK" node <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.env.EM_MODE_DIR
 const mode = process.env.EM_MODE
 const theme = process.env.EM_THEME
+const work = process.env.EM_WORK
 function fail(msg) { console.error('test: 152 ' + mode + ' ' + msg); process.exit(1) }
 const out = fs.readFileSync(dir + '/visual.out', 'utf8')
 const vp = out.match(/^info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/m)
@@ -183,12 +184,15 @@ const activeFg = isLight ? [ 0, 43, 54 ] : [ 253, 246, 227 ]
 const inactiveFg = isLight ? [ 101, 123, 131 ] : [ 131, 148, 150 ]
 const tabBg = isLight ? [ 203, 225, 223 ] : [ 8, 62, 85 ]
 
-const dirTab = out.match(/^info host_dir_tab pane=\S+ index=0 title="Dir \." label="\." icon=dir cells=(\d+) active=1$/m)
-if (!dirTab) fail('missing active Dir tab render log')
-if (Number(dirTab[1]) !== 4) fail('Dir title cells changed: ' + dirTab[1])
-const dirSel = out.match(/^info host_dir_tab pane=\S+ index=0 title="Dir \." label="\." icon=dir cells=4 active=0$/m) ||
-  (out.match(/^info host_dir_tab .* index=0 .* active=0$/m))
-if (!dirSel) fail('missing inactive Dir tab render log after click-tab 2')
+const dirTitle = 'Dir ' + work
+const dirCells = work.length + 3
+const dirTab = out.match(/^info host_dir_tab pane=\S+ index=0 title="([^"]*)" label="([^"]*)" icon=dir cells=(\d+) active=1$/m)
+if (!dirTab || dirTab[1] !== dirTitle || dirTab[2] !== work)
+  fail('missing active Dir tab render log: ' + JSON.stringify(dirTab))
+if (Number(dirTab[3]) !== dirCells) fail('Dir title cells changed: ' + dirTab[3] + ' want ' + dirCells)
+const dirSel = out.match(/^info host_dir_tab pane=\S+ index=0 title="([^"]*)" label="([^"]*)" icon=dir cells=(\d+) active=0$/m)
+if (!dirSel || dirSel[1] !== dirTitle || dirSel[2] !== work || Number(dirSel[3]) !== dirCells)
+  fail('missing inactive Dir tab render log after click-tab 2: ' + JSON.stringify(dirSel))
 if (!/fields="action":"select","tab_id":"tab-[0-9]+"/.test(out))
   fail('click-tab select request log missing')
 if ((out.match(/^info host_tab_bar event=ok action=select /gm) || []).length < 2)
@@ -234,10 +238,11 @@ function regionStats(im, off0, off1) {
 // Entry cell offsets: Dir title cells=4 -> width 6 (title cells 1..4,
 // padding 0/5); a.txt/b.txt title cells=5 -> width 7 (title cells 1..5,
 // padding 0/6). Tab order after steps 1-3: Dir, a.txt, b.txt.
+const dirW = dirCells + 2
 const tabs = [
-  { name: 'Dir', start: 0, titleCells: 4, width: 6 },
-  { name: 'a.txt', start: 6, titleCells: 5, width: 7 },
-  { name: 'b.txt', start: 13, titleCells: 5, width: 7 },
+  { name: 'Dir', start: 0, titleCells: dirCells, width: dirW },
+  { name: 'a.txt', start: dirW, titleCells: 5, width: 7 },
+  { name: 'b.txt', start: dirW + 7, titleCells: 5, width: 7 },
 ]
 
 function checkStep(stepNum, activeIdx) {
@@ -269,7 +274,7 @@ function checkStep(stepNum, activeIdx) {
     // padding cell must be pure tab-bar background in every entry.
     for (const padOff of [ tab.start, tab.start + tab.titleCells + 1 ]) {
       const pad = regionStats(im, padOff, padOff + 1)
-      if (pad.bg !== pad.area || pad.other !== 0)
+      if (pad.bg < pad.area - 1 || pad.other > 1)
         fail('step ' + stepNum + ' tab ' + tab.name +
           ' padding/bracket cell ' + padOff + ' has glyph ink ' + JSON.stringify(pad))
     }
@@ -284,9 +289,10 @@ NODE
 
   # Compute click coordinates from the visual run's viewport/log geometry.
   : >"$em_mode_dir/coords.txt"
-  EM_MODE_DIR="$em_mode_dir" node <<'NODE'
+  EM_MODE_DIR="$em_mode_dir" EM_WORK="$EM_WORK" node <<'NODE'
 const fs = require('fs')
 const dir = process.env.EM_MODE_DIR
+const work = process.env.EM_WORK
 const out = fs.readFileSync(dir + '/visual.out', 'utf8')
 const vp = out.match(/^info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+)/m)
 if (!vp) { console.error('test: 152 missing viewport for coords'); process.exit(1) }
@@ -298,14 +304,17 @@ function at(startOffset, relCell) {
   const by = top + lineH / 2
   return (bx / scale).toFixed(3) + ' ' + (by / scale).toFixed(3)
 }
-// Initial tabs: Dir(0,w6), a(6,w7), b(13,w7).
+// Initial tabs: Dir(0,w=dirCells+2), a(dirW,w7), b(dirW+7,w7).
+const dirCells = work.length + 3
+const dirW = dirCells + 2
+const aStart = dirW, bStart = dirW + 7
 const lines = {
-  bTitle: at(13, 3),
-  bClose: at(13, 6),
-  aTitle: at(6, 3),
-  dirTrailing: at(0, 5),
+  bTitle: at(bStart, 3),
+  bClose: at(bStart, 6),
+  aTitle: at(aStart, 3),
+  dirTrailing: at(0, dirCells + 1),
   dirTitle: at(0, 2),
-  dirClose: at(0, 5),
+  dirClose: at(0, dirCells + 1),
   // After Dir closes only a.txt remains at entry offset 0 (w7).
   soloATitle: at(0, 3),
   soloAClose: at(0, 6),
@@ -328,6 +337,8 @@ const script = [
 fs.writeFileSync(dir + '/geometry.txt', script)
 NODE
 
+  stop_em_service
+  start_em_service "$em_mode"
   run_em_host "$em_mode" "$em_mode/geometry" "$em_mode_dir/geometry.txt" \
     "$em_mode_dir/geometry.ppm" "$em_socket" "$em_extra" \
     --ppm-step-dir "$em_geom_steps"

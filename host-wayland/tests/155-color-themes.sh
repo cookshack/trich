@@ -495,19 +495,19 @@ grep -q '^info host_theme theme=dark source=flag$' "$CT_DIR/after-isolation.out"
 # Each script exercises a focused host surface; Node checks modern palette
 # colors in rendered PPM steps and absence of Solarized backgrounds.
 write_scripts() {
-  cat >"$CT_DIR/scripts/editor.txt" <<'SCRIPT'
-open-file parser.go 1 1
+  cat >"$CT_DIR/scripts/editor.txt" <<SCRIPT
+open-file $CT_WORK/parser.go 1 1
 SCRIPT
-  cat >"$CT_DIR/scripts/dirpane.txt" <<'SCRIPT'
-open-dir .
-pane split vertical parser.go
+  cat >"$CT_DIR/scripts/dirpane.txt" <<SCRIPT
+open-dir $CT_WORK
+pane split vertical $CT_WORK/parser.go
 key A-x
 key Escape
 key C-x C-f
 key Escape
 SCRIPT
-  cat >"$CT_DIR/scripts/markdown.txt" <<'SCRIPT'
-open-file docs/sample.md 1 1
+  cat >"$CT_DIR/scripts/markdown.txt" <<SCRIPT
+open-file $CT_WORK/docs/sample.md 1 1
 key Enter
 SCRIPT
   cat >"$CT_DIR/scripts/man.txt" <<'SCRIPT'
@@ -515,13 +515,13 @@ man query body 1
 man submit
 man wait 5000
 SCRIPT
-  cat >"$CT_DIR/scripts/code.txt" <<'SCRIPT'
-open-file parser.go 1 1
+  cat >"$CT_DIR/scripts/code.txt" <<SCRIPT
+open-file $CT_WORK/parser.go 1 1
 focus ses_main
 code-row select 0
 SCRIPT
-  cat >"$CT_DIR/scripts/vc.txt" <<'SCRIPT'
-open-file parser.go 1 1
+  cat >"$CT_DIR/scripts/vc.txt" <<SCRIPT
+open-file $CT_WORK/parser.go 1 1
 vc open diff
 vc wait 5000
 vc open log
@@ -530,8 +530,8 @@ SCRIPT
   cat >"$CT_DIR/scripts/top.txt" <<'SCRIPT'
 command run top
 SCRIPT
-  cat >"$CT_DIR/scripts/assist.txt" <<'SCRIPT'
-open-file parser.go 1 1
+  cat >"$CT_DIR/scripts/assist.txt" <<SCRIPT
+open-file $CT_WORK/parser.go 1 1
 assist on
 theme modern-light
 SCRIPT
