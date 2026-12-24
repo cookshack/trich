@@ -1970,17 +1970,29 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 			}
 			firstLine := 0
 			if rec := vm.byID[p.View]; rec != nil {
-				lines := vm.viewLineCountForCols(core, rec, rect.Cols)
-				maxScroll := lines - paneRows
-				if maxScroll < 0 {
-					maxScroll = 0
-				}
-				firstLine = p.ScrollY
-				if firstLine < 0 {
-					firstLine = 0
-				}
-				if firstLine > maxScroll {
-					firstLine = maxScroll
+				if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
+					// Host-rendered built-in content length is unknown to the
+					// service; preserve per-pane scroll bounded, never clamp to 0.
+					firstLine = p.ScrollY
+					if firstLine < 0 {
+						firstLine = 0
+					}
+					if firstLine > builtinMaxScroll {
+						firstLine = builtinMaxScroll
+					}
+				} else {
+					lines := vm.viewLineCountForCols(core, rec, rect.Cols)
+					maxScroll := lines - paneRows
+					if maxScroll < 0 {
+						maxScroll = 0
+					}
+					firstLine = p.ScrollY
+					if firstLine < 0 {
+						firstLine = 0
+					}
+					if firstLine > maxScroll {
+						firstLine = maxScroll
+					}
 				}
 			}
 			vp := viewPaneViewport{Cols: rect.Cols, Rows: paneRows, FirstLine: firstLine}

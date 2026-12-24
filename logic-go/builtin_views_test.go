@@ -369,8 +369,19 @@ func TestBuiltinAboutReplaceDirBuryLifecycleAndClose(t *testing.T) {
 		t.Fatal("about record destroyed by pane max/split")
 	}
 
-	// Tab close removing the only pane occurrence drops it from the ring while
-	// keeping the live record; reopening the built-in reuses the same view ID.
+	// Tab add/close and replacing About in another tab keeps About live even
+	// when a tab close drops it from the ring; reopening the built-in reuses
+	// the same view ID.
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-add-about","op":"tab","action":"add"}`)
+	if r["ok"] != true {
+		t.Fatalf("tab add about failed: %v", r)
+	}
+	// Active tab is the new duplicate; replacing About there leaves the
+	// original About in tab-0 only.
+	r = builtinReq(t, svc, ioc, `{"v":1,"id":"file2","op":"open-file","path":"notes.txt","replace":true}`)
+	if r["ok"] != true {
+		t.Fatalf("open-file in second tab failed: %v", r)
+	}
 	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-close-about","op":"tab","action":"close","view":"`+aboutID+`"}`)
 	if r["ok"] != true {
 		t.Fatalf("tab close about failed: %v", r)
@@ -707,10 +718,12 @@ func TestBuiltinRestorePolicyRoundTripAndValidation(t *testing.T) {
 		t.Fatal("duplicate builtin view not skipped")
 	}
 	// 4) Builtin field on a non-builtin view is quarantined.
+	wrongTargetID := ""
 	wrongField := mkBase(func(rf map[string]any) {
 		for _, it := range rf["views"].([]any) {
 			rv := it.(map[string]any)
 			if rv["kind"] == viewKindEditable {
+				wrongTargetID, _ = rv["id"].(string)
 				rv["builtin"] = map[string]any{"surface": "about", "mode": "read-only"}
 				break
 			}
@@ -721,8 +734,11 @@ func TestBuiltinRestorePolicyRoundTripAndValidation(t *testing.T) {
 	if err := wf.loadRestoreBytes(wrongField); err != nil {
 		t.Fatalf("wrong-kind builtin field should salvage skip, got error: %v", err)
 	}
-	if wf.vm.byBuiltin[builtinSurfaceAbout] != nil {
-		t.Fatal("builtin field on editable view restored")
+	if wrongTargetID == "" || wf.vm.byID[wrongTargetID] != nil {
+		t.Fatalf("editable view with builtin field was not skipped: id=%q", wrongTargetID)
+	}
+	if !strings.Contains(wf.restoreSalvage.summaryLine(), "invalid_builtin_field") {
+		t.Fatalf("wrong-kind builtin field missing salvage reason: %s", wf.restoreSalvage.summaryLine())
 	}
 	// 5) Builtin view missing builtin object is skipped.
 	missing := mkBase(func(rf map[string]any) {
