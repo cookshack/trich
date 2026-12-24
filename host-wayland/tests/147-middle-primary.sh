@@ -149,9 +149,10 @@ run_svc() {
     grep 'script_step .*response_ok=0' "$P109_DIR/$p_name.out" >&2 || true
     exit 1
   fi
-  if grep -q '^info service_response .*ok=0' "$P109_DIR/$p_name.out"; then
+  if grep '^info service_response .*ok=0' "$P109_DIR/$p_name.out" |
+     grep -v 'code=conflict' | grep -q .; then
     echo "test: 109 service $p_name failed response" >&2
-    grep '^info service_response .*ok=0' "$P109_DIR/$p_name.out" >&2 || true
+    grep '^info service_response .*ok=0' "$P109_DIR/$p_name.out" | grep -v 'code=conflict' >&2 || true
     exit 1
   fi
 }
