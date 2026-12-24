@@ -24,7 +24,8 @@ chmod 600 "$CLIENT_DIR/wrong.token"
 
 "$GO_WRAPPER" --service socket --runtime-dir "$CRUNTIME" --work "$CWORK" \
   --context-id ctx-host-client --role command --subscribe-queue 4 \
-  --response-queue 16 >"$CLIENT_DIR/svc.out" 2>"$CLIENT_DIR/svc.err" &
+  --response-queue 16 --dir-watch-interval 0 --file-watch-interval 0 \
+  >"$CLIENT_DIR/svc.out" 2>"$CLIENT_DIR/svc.err" &
 SVC_PID=$!
 
 i=0
