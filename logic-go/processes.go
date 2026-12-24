@@ -2603,7 +2603,7 @@ func (s *contextService) newProcessesState() *processesState {
 		return newProcessesState(interval)
 	}
 	st := newProcessesState(interval)
-	key := s.topOptionString("top.sort.key", st.SortKey)
+	key := s.topOptionString("top.sort.field", st.SortKey)
 	if validProcessesSortKey(key) {
 		st.SortKey = key
 	}

@@ -144,9 +144,9 @@
         "desc"
       ],
       "dynamic": true,
-      "source": "built-in top sort direction default derived from top.sort.key"
+      "source": "built-in top sort direction default derived from top.sort.field"
     },
-    "top.sort.key": {
+    "top.sort.field": {
       "type": "str",
       "enum": [
         "cpu_pct",

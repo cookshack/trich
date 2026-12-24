@@ -184,7 +184,7 @@ if (d.options["minimap.enabled"] !== true || d.options["minimap.text.type"] !== 
     || d.options["query.search.url.prefix"] !== "https://google.com/search?q="
     || d.options["query.model.local"] !== "mistral"
     || d.options["top.intervalMs"] !== 1000
-    || d.options["top.sort.key"] !== "cpu_pct"
+    || d.options["top.sort.field"] !== "cpu_pct"
     || d.options["top.commandMode"] !== "full"
     || d.options["top.showPerCpu"] !== true
     || d.options["top.showMemLines"] !== true
@@ -218,7 +218,7 @@ const tsi = d.option_meta["top.intervalMs"]
 if (tsi.type !== "int" || tsi.min !== 100 || tsi.max !== 60000
     || tsi.default !== 1000 || tsi.source !== "default"
     || tsi.shadowed !== false) fail("top interval meta shape " + JSON.stringify(tsi))
-const tsk = d.option_meta["top.sort.key"]
+const tsk = d.option_meta["top.sort.field"]
 if (tsk.type !== "str" || tsk.default !== "cpu_pct" || !tsk.enum.includes("mem_pct")
     || !tsk.enum.includes("ref")) fail("top sort key meta shape " + JSON.stringify(tsk))
 const tsd = d.option_meta["top.sort.direction"]

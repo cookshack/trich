@@ -2511,7 +2511,7 @@ unchanged.
 - Options / polish (todo 064, `PROCESSES.md` §2.3): effective top options
   follow the shared schema/layers (defaults < global < global_init < profile <
   init) with validated keys `top.intervalMs` (int 100..60000, default 1000;
-  explicit `--proc-tick-ms` wins), `top.sort.key` (valid processes sort key,
+  explicit `--proc-tick-ms` wins), `top.sort.field` (valid processes sort key,
   default `cpu_pct`), `top.sort.direction` (dynamic enum `asc|desc`, derived
   from key when unset), `top.commandMode` (`full|comm`, default `full`;
   cmdline remains bounded/redacted), `top.showPerCpu`/`top.showMemLines`

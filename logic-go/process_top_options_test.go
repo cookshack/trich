@@ -17,9 +17,9 @@ func TestTopOptionSchemaValidation(t *testing.T) {
 		{"top.intervalMs", json.Number("100")},
 		{"top.intervalMs", json.Number("60000")},
 		{"top.intervalMs", float64(1000)},
-		{"top.sort.key", "cpu_pct"},
-		{"top.sort.key", "time"},
-		{"top.sort.key", "ref"},
+		{"top.sort.field", "cpu_pct"},
+		{"top.sort.field", "time"},
+		{"top.sort.field", "ref"},
 		{"top.sort.direction", "asc"},
 		{"top.sort.direction", "desc"},
 		{"top.commandMode", "full"},
@@ -44,8 +44,8 @@ func TestTopOptionSchemaValidation(t *testing.T) {
 		{"top.intervalMs", json.Number("60001")},
 		{"top.intervalMs", json.Number("500.5")},
 		{"top.intervalMs", "500"},
-		{"top.sort.key", "not_a_key"},
-		{"top.sort.key", json.Number("1")},
+		{"top.sort.field", "not_a_key"},
+		{"top.sort.field", json.Number("1")},
 		{"top.sort.direction", "up"},
 		{"top.commandMode", "raw"},
 		{"top.showPerCpu", json.Number("1")},
@@ -62,7 +62,7 @@ func TestTopOptionSchemaValidation(t *testing.T) {
 		}
 	}
 	secret := "TOP_OPTION_SECRET_SENTINEL_7f3"
-	_, _, msg := ValidateOptionValue("top.sort.key", secret)
+	_, _, msg := ValidateOptionValue("top.sort.field", secret)
 	if strings.Contains(msg, secret) {
 		t.Fatalf("validation error leaked value: %q", msg)
 	}
@@ -72,7 +72,7 @@ func TestTopOptionSchemaValidation(t *testing.T) {
 		t.Fatalf("top.intervalMs override lost: %v", merged.Options["top.intervalMs"])
 	}
 	if merged.Options["top.commandMode"] != "full" || merged.Options["top.showPerCpu"] != true ||
-		merged.Options["top.showMemLines"] != true || merged.Options["top.sort.key"] != "cpu_pct" ||
+		merged.Options["top.showMemLines"] != true || merged.Options["top.sort.field"] != "cpu_pct" ||
 		merged.Options["top.units"] != "human" {
 		t.Fatalf("top static defaults missing: %v", merged.Options)
 	}
@@ -97,7 +97,7 @@ func TestProcessesTopOptionsDefaultsAndExplicitTickPrecedence(t *testing.T) {
 	defer svc.closeAsync()
 	svc.profileConfig = topOptionsProfile(map[string]any{
 		"top.intervalMs":     json.Number("500"),
-		"top.sort.key":       "pid",
+		"top.sort.field":     "pid",
 		"top.sort.direction": "asc",
 		"top.commandMode":    "comm",
 		"top.showPerCpu":     false,
@@ -136,7 +136,7 @@ func TestProcessesTopOptionsDefaultsAndExplicitTickPrecedence(t *testing.T) {
 	// Invalid option layers fall back without panicking or leaking values.
 	svc.profileConfig = topOptionsProfile(map[string]any{
 		"top.intervalMs":     json.Number("50"),
-		"top.sort.key":       "bogus",
+		"top.sort.field":     "bogus",
 		"top.sort.direction": "sideways",
 		"top.commandMode":    "raw",
 		"top.showPerCpu":     "yes",
@@ -163,14 +163,14 @@ func TestTopOptionsSortDirectionDerivedFromKey(t *testing.T) {
 	work := t.TempDir()
 	svc, ioc := newProcTestService(t, work, procFixturePath(t, "basic"), "edit", "host", true)
 	defer svc.closeAsync()
-	svc.profileConfig = topOptionsProfile(map[string]any{"top.sort.key": "comm"})
+	svc.profileConfig = topOptionsProfile(map[string]any{"top.sort.field": "comm"})
 	r := procCall(t, svc, ioc, `{"v":1,"id":"top","op":"top"}`)
 	p := procPayloadFromResp(t, r)
 	sortPayload := p["sort"].(map[string]any)
 	if sortPayload["key"] != "comm" || sortPayload["direction"] != "asc" {
 		t.Fatalf("text sort key should derive asc: %v", sortPayload)
 	}
-	svc.profileConfig = topOptionsProfile(map[string]any{"top.sort.key": "rss_bytes"})
+	svc.profileConfig = topOptionsProfile(map[string]any{"top.sort.field": "rss_bytes"})
 	st := svc.newProcessesState()
 	if st.SortKey != "rss_bytes" || st.SortDir != "desc" {
 		t.Fatalf("numeric sort key should derive desc: %+v", st)

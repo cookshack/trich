@@ -1214,8 +1214,8 @@ expect_ok "schema valid variant agent" sch_profile --string opt set code.variant
 expect_ok "schema valid query prefix" sch_profile --string opt set query.search.url.prefix 'https://x/?q='
 expect_ok "schema valid query local" sch_profile --string opt set query.model.local tiny
 expect_ok "schema valid top interval" sch_profile opt set top.intervalMs 500
-expect_ok "schema valid top sort key" sch_profile --string opt set top.sort.key mem_pct
-expect_ok "schema valid top sort dir" sch_profile opt set top.sort.direction asc
+expect_ok "schema valid top sort key" sch_profile --string opt set top.sort.field mem_pct
+expect_ok "schema valid top sort dir" sch_profile --string opt set top.sort.direction asc
 expect_ok "schema valid top command mode" sch_profile --string opt set top.commandMode comm
 expect_ok "schema valid top show per cpu" sch_profile opt set top.showPerCpu false
 expect_ok "schema valid top show mem lines" sch_profile opt set top.showMemLines false
@@ -1252,14 +1252,14 @@ for bad_cmd in \
   'opt set top.intervalMs 99' \
   'opt set top.intervalMs 60001' \
   'opt set top.intervalMs 500.5' \
-  'opt set top.sort.key "not_a_key"' \
-  'opt set top.sort.direction sideways' \
-  'opt set top.commandMode raw' \
+  'opt set top.sort.field "not_a_key"' \
+  '--string opt set top.sort.direction sideways' \
+  '--string opt set top.commandMode raw' \
   'opt set top.showPerCpu 1' \
   'opt set top.showMemLines "true"' \
   'opt set top.hiddenColumns ["pid","bogus"]' \
   'opt set top.hiddenColumns "pid"' \
-  'opt set top.units mib'
+  '--string opt set top.units mib'
 do
   set +e
   # shellcheck disable=SC2086,SC2090

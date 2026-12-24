@@ -123,9 +123,9 @@ var optionSchemaGo = map[string]OptionSpec{
 	},
 	"top.sort.direction": {
 		Type: "str", Enum: []string{"asc", "desc"}, Dynamic: true,
-		Source: "built-in top sort direction default derived from top.sort.key",
+		Source: "built-in top sort direction default derived from top.sort.field",
 	},
-	"top.sort.key": {
+	"top.sort.field": {
 		Type: "str", Enum: []string{
 			"cpu_pct", "mem_pct", "rss_bytes", "pid", "ppid", "time",
 			"comm", "state", "user", "pr", "ni", "virt_bytes", "shr_bytes",
@@ -786,7 +786,7 @@ func sanitizeOptionMetaGo(rawMeta map[string]any, options map[string]any) map[st
 		if rawEnum, ok := raw["enum"].([]any); ok {
 			values := make([]any, 0, 16)
 			for _, v := range rawEnum {
-				if s, ok := v.(string); ok && len(values) < 16 {
+				if s, ok := v.(string); ok && len(values) < 32 {
 					values = append(values, s)
 				}
 			}

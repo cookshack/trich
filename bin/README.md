@@ -330,7 +330,7 @@ profile with the option layers, for example:
 
 ```sh
 ./bin/trich-profile --profile Monitor opt set top.intervalMs 2000
-./bin/trich-profile --profile Monitor opt set top.sort.key mem_pct
+./bin/trich-profile --profile Monitor opt set top.sort.field mem_pct
 ./bin/trich-profile --profile Monitor opt set top.commandMode comm
 ./bin/trich-profile --profile Monitor opt set top.showPerCpu false
 ./bin/trich-profile --profile Monitor opt set top.hiddenColumns '["shr_bytes","profile","context"]'
@@ -595,8 +595,8 @@ native options:
 | `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
 | `query.model.local` | str | default `mistral` | |
 | `top.intervalMs` | int | `1000`, range 100..60000 | default top sampler interval; explicit `--proc-tick-ms` wins |
-| `top.sort.key` | str | enum of processes sort keys, default `cpu_pct` | default sort for newly created top views |
-| `top.sort.direction` | str | dynamic enum `asc|desc` | derived from `top.sort.key` when unset; numeric defaults desc, text asc |
+| `top.sort.field` | str | enum of processes sort keys, default `cpu_pct` | default sort for newly created top views |
+| `top.sort.direction` | str | dynamic enum `asc|desc` | derived from `top.sort.field` when unset; numeric defaults desc, text asc |
 | `top.commandMode` | str | enum `full|comm`, default `full` | initial top display; cmdline stays bounded/redacted |
 | `top.showPerCpu` | bool | `true` | initial per-CPU `%CpuN` summary lines default |
 | `top.showMemLines` | bool | `true` | initial `MiB Mem`/`MiB Swap` lines default |

@@ -26,7 +26,7 @@ node "$ROOT/logic-go/fixtures/procfs/generate-large.mjs" "$OP_PROC" 40
 printf 'note\n' >"$OP_WORK/note.txt"
 
 cat >"$OP_PROFILE" <<EOF
-{"schema":"trich-init/v1","profile":"Monitor","options":{"top.intervalMs":500,"top.sort.key":"pid","top.sort.direction":"asc","top.commandMode":"comm","top.showPerCpu":false,"top.showMemLines":false,"top.hiddenColumns":["rss_bytes","shr_bytes"],"top.units":"bytes","auth.secret":"$OP_SECRET"},"option_meta":{"auth.secret":{"type":"str","source":"profile","shadowed":false,"sensitive":true,"layers":{"profile":true}},"top.commandMode":{"type":"str","default":"full","enum":["full","comm"],"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"comm"}},"top.hiddenColumns":{"type":"array","default":[],"items":["pid","user","pr","ni","virt_bytes","rss_bytes","shr_bytes","state","cpu_pct","mem_pct","time","comm","profile","context","kind","ref"],"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":["rss_bytes","shr_bytes"]}},"top.intervalMs":{"type":"int","min":100,"max":60000,"default":1000,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":500}},"top.showMemLines":{"type":"bool","default":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":false}},"top.showPerCpu":{"type":"bool","default":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":false}},"top.sort.direction":{"type":"str","enum":["asc","desc"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"asc"}},"top.sort.key":{"type":"str","enum":["cpu_pct","mem_pct","rss_bytes","pid","ppid","time","comm","state","user","pr","ni","virt_bytes","shr_bytes","threads","profile","context","kind","ref"],"default":"cpu_pct","source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"pid"}},"top.units":{"type":"str","enum":["human","bytes"],"default":"human","source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"bytes"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Monitor","options":{"top.intervalMs":500,"top.sort.field":"pid","top.sort.direction":"asc","top.commandMode":"comm","top.showPerCpu":false,"top.showMemLines":false,"top.hiddenColumns":["rss_bytes","shr_bytes"],"top.units":"bytes","auth.secret":"$OP_SECRET"},"option_meta":{"auth.secret":{"type":"str","source":"profile","shadowed":false,"sensitive":true,"layers":{"profile":true}},"top.commandMode":{"type":"str","default":"full","enum":["full","comm"],"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"comm"}},"top.hiddenColumns":{"type":"array","default":[],"items":["pid","user","pr","ni","virt_bytes","rss_bytes","shr_bytes","state","cpu_pct","mem_pct","time","comm","profile","context","kind","ref"],"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":["rss_bytes","shr_bytes"]}},"top.intervalMs":{"type":"int","min":100,"max":60000,"default":1000,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":500}},"top.showMemLines":{"type":"bool","default":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":false}},"top.showPerCpu":{"type":"bool","default":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":false}},"top.sort.direction":{"type":"str","enum":["asc","desc"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"asc"}},"top.sort.field":{"type":"str","enum":["cpu_pct","mem_pct","rss_bytes","pid","ppid","time","comm","state","user","pr","ni","virt_bytes","shr_bytes","threads","profile","context","kind","ref"],"default":"cpu_pct","source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"pid"}},"top.units":{"type":"str","enum":["human","bytes"],"default":"human","source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"bytes"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
 EOF
 chmod 600 "$OP_PROFILE"
 
@@ -180,7 +180,7 @@ check(openIdx >= 0, 'top open step missing')
 const serviceViews = lines.filter(l => l.startsWith('info service_processes view='))
 check(serviceViews.length > 0, 'no service_processes view logs')
 check(/sort_key=pid sort_dir=asc /.test(serviceViews[0]),
-  'top.sort.key/direction option defaults missing: ' + serviceViews[0].slice(0, 260))
+  'top.sort.field/direction option defaults missing: ' + serviceViews[0].slice(0, 260))
 check(/command_mode=comm /.test(serviceViews[0]),
   'top.commandMode option default missing: ' + serviceViews[0].slice(0, 260))
 check(lines.some(l => /^info host_processes action=tick source=script ok=1/.test(l)),
@@ -209,7 +209,7 @@ check(lines.some(l => /^info options_open ok=1 active=1 /.test(l)), 'options ope
 for (const [ name, type ] of [
   [ 'top.intervalMs', 'int' ], [ 'top.hiddenColumns', 'array' ],
   [ 'top.commandMode', 'str' ], [ 'top.units', 'str' ],
-  [ 'top.sort.key', 'str' ], [ 'top.sort.direction', 'str' ] ]) {
+  [ 'top.sort.field', 'str' ], [ 'top.sort.direction', 'str' ] ]) {
   check(lines.some(l => new RegExp('^info options_item .* name="' + name.replace('.', '\\.') + '" type=' + type + ' .*selected_scope=profile ').test(l)),
     'option row missing/invalid: ' + name)
 }

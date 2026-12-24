@@ -140,9 +140,9 @@ export const OPTIONS_SCHEMA = Object.freeze({
     type: 'str',
     enum: [ 'asc', 'desc' ],
     dynamic: true,
-    source: 'built-in top sort direction default derived from top.sort.key',
+    source: 'built-in top sort direction default derived from top.sort.field',
   },
-  'top.sort.key': {
+  'top.sort.field': {
     type: 'str',
     enum: [ 'cpu_pct', 'mem_pct', 'rss_bytes', 'pid', 'ppid', 'time',
              'comm', 'state', 'user', 'pr', 'ni', 'virt_bytes', 'shr_bytes',
@@ -605,7 +605,7 @@ export function sanitizeOptionMeta
     if (raw.dynamic === true)
       entry.dynamic = true
     if (Array.isArray(raw.enum)) {
-      const values = raw.enum.filter(v => typeof v == 'string').slice(0, 16)
+      const values = raw.enum.filter(v => typeof v == 'string').slice(0, 32)
 
       if (values.length)
         entry.enum = values

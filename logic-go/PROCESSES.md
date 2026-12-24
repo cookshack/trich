@@ -616,7 +616,7 @@ CLI/service flags win downstream). Known keys (validated strictly by
 | key | type | default / rule | consumed by |
 | --- | --- | --- | --- |
 | `top.intervalMs` | int | `1000`, range 100..60000 | sampler default interval; explicit `--proc-tick-ms` wins |
-| `top.sort.key` | str | enum of valid processes sort keys, default `cpu_pct` | default sort for newly created views |
+| `top.sort.field` | str | enum of valid processes sort keys, default `cpu_pct` | default sort for newly created views |
 | `top.sort.direction` | str | enum `asc\|desc`, dynamic (unset derives numeric `desc` / text `asc` from the key) | default direction for newly created views |
 | `top.commandMode` | str | enum `full\|comm`, default `full` | initial display mode (cmdline stays bounded/redacted per §6.2) |
 | `top.showPerCpu` | bool | `true` | initial summary per-CPU lines default |

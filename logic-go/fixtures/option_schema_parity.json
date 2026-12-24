@@ -23,7 +23,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human"
         },
         "option_meta": {
@@ -231,11 +231,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -346,7 +346,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human",
           "unknown.global": {
             "a": 1
@@ -611,11 +611,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -755,7 +755,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human"
         },
         "option_meta": {
@@ -969,11 +969,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -1075,7 +1075,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human",
           "unknown.null": null
         },
@@ -1315,11 +1315,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -1554,7 +1554,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human",
           "z.unknown.000": 0,
           "z.unknown.001": 1,
@@ -1902,11 +1902,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -3076,7 +3076,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human"
         },
         "option_meta": {
@@ -3290,11 +3290,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -3369,7 +3369,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human"
         },
         "option_meta": {
@@ -3577,11 +3577,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
@@ -3829,7 +3829,7 @@
           "top.intervalMs": 1000,
           "top.showMemLines": true,
           "top.showPerCpu": true,
-          "top.sort.key": "cpu_pct",
+          "top.sort.field": "cpu_pct",
           "top.units": "human",
           "x.global": "g",
           "x.global_init": "gi",
@@ -4060,11 +4060,11 @@
               "desc"
             ]
           },
-          "top.sort.key": {
+          "top.sort.field": {
             "type": "str",
             "source": "default",
             "shadowed": false,
-            "sensitive": true,
+            "sensitive": false,
             "layers": {},
             "default": "cpu_pct",
             "enum": [
