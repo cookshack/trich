@@ -168,6 +168,11 @@ no new dependencies.
   `info host_profile_command ... target="..." ok=1`, and preserve
   absolute/alias fallback; `tests/085-profile-config.sh` carries the matching
   active-cwd profile config case.
+- `tests/164-symbol-polish.sh` — todo 070 native host symbol overlay UX polish:
+  UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer/keyboard
+  click select/activate parity, in-flight activation `searching` and references
+  timeout messages, light-theme/zoomed PPMs, clean headers and token/path
+  non-leak.
 - `test-headless.sh` + `tests/` — full headless Weston acceptance suite
   (`make check`): `test-headless.sh` is a thin deterministic aggregator over
   feature scripts `tests/NNN-*.sh` with shared setup/helpers in
@@ -5653,8 +5658,8 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
 original baseline feature scripts + 4 baseline top-level suites remain mapped;
-current main has 101 feature scripts and 5 scheduled top-level cases — 106
-full host cases, 98 fast features — and mapped coverage totals 177 full / 129
+current main has 102 feature scripts and 5 scheduled top-level cases — 107
+full host cases, 99 fast features — and mapped coverage totals 178 full / 130
 fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in

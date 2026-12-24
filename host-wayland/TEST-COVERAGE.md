@@ -1,28 +1,29 @@
 # Host-wayland test coverage matrix
 
-Current coverage for main `7fb92bb` (includes recovered 154 per-buffer-current-dir
-coverage, test 162 profile-go-cwd and active-cwd target resolution, per-pane
-modelines through todo 127/fix161, 126, 120/121 follow-ups, 125 display-buffer
-keys, and 112 phase-A manifest). Counts match committed `bench/test-tiers.json`;
-parity is verified by `node bench/test-coverage.mjs`, and the generated tier
-matrix is `bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
+Current coverage for main `42a7704` (includes test 164 symbol-polish overlay UX
+and todo 070 symbol bench, recovered 154 per-buffer-current-dir coverage,
+test 162 profile-go-cwd and active-cwd target resolution, per-pane modelines
+through todo 127/fix161, 126, 120/121 follow-ups, 125 display-buffer keys, and
+112 phase-A manifest). Counts match committed `bench/test-tiers.json`; parity
+is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
+`bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
 
 ## Current counts
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 101 | 98 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 102 | 99 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 60 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **177** | **129** |
+| **total mapped entries** | **178** | **130** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **106**
-  cases: 101 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **107**
+  cases: 102 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **98 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **99 feature
   scripts** and explicitly skips 3 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`, and
   `101-messages.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -30,9 +31,9 @@ matrix is `bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 60 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **177 full / 129 fast**.
-- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=177`
-  `fast=129`, host `98/106`, logic `27/60`, m5 `4/11`).
+  mapped entries are **178 full / 130 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=178`
+  `fast=130`, host `99/107`, logic `27/60`, m5 `4/11`).
 
 ### Runner defaults (todo 113)
 
@@ -67,13 +68,18 @@ matrix is `bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
 
 ### Completeness note
 
-- All `101` current feature scripts are listed below, including recovered
-  `154-buffer-cwd.sh` (todo 106 host-fixtures recovery); no recent numbering gap
-  remains across `144`–`162`.
+- All `102` current feature scripts are listed below, including recovered
+  `154-buffer-cwd.sh` (todo 106 host-fixtures recovery) and todo 070
+  `164-symbol-polish.sh`; `163` is pending todo 064 and not yet
+  manifest-mapped (`144`–`162` and `164` are otherwise contiguous).
+- `164-symbol-polish.sh` covers native host symbol overlay polish: UTF-8
+  rune-boundary truncation, pointer/keyboard click parity, in-flight message
+  and references timeout handling, light-font/zoomed PPMs, clean logs and
+  token/path non-leak.
 
 ## Feature scripts (`tests/[0-9]*.sh`)
 
-All 101 scheduled feature scripts are listed. Tier `fast + full` means selected
+All 102 scheduled feature scripts are listed. Tier `fast + full` means selected
 by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 `--fast`.
 
@@ -180,6 +186,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `160-display-buffer-keys.sh` | fast + full | E2E real-Wayland | Todo 125 uniform display/view-buffer loose standard: `q` bury, `Space` page down, `Backspace` page up across top (main table/header geometry/boundaries/cursor/filter/sort preserved), Dir, Markdown, VC, Man, output, Samples, Options, Buffers, Describe Buffer, About, Describe Command, Messages; single-buffer top `q` no-op, detail-overlay `q` close precedence, editable/prompt/y-n/overlay non-interference, describe-key mapping, dark/light PPM/step evidence, token/process-secret non-leak. |
 | `161-per-pane-modelines.sh` | fast + full | E2E real-Wayland | Todo 127 per-pane modelines: every pane in single/vertical/horizontal splits (Dir/editable/Code/processes buffers) renders its own top modeline row inside its pane rect with per-pane mode/save/modified/disk metadata; modeline click focuses the pane (active click no-op), modeline vs content hit boundaries, content viewport below modeline, pane-local scroll/damage, edit/undo/save and `[disk]` suffix only in owning pane, dark/light/windowed/scale/tiny geometry and PPMs, hidden-tab-bar/blank startup geometry, partial/full redraw parity, token non-leak. |
 | `162-profile-go-cwd.sh` | fast + full | E2E real-Wayland | Todo 106 profile go/place target resolution relative to active buffer current dir (not host `--work` root): focused Dir outside `--work` with profile `go`/place commands (home `:tmp/` place vs root `/tmp/` absolute `resolved_path`; custom `C-c t`/`C-c T` / `A-g t`/`A-g T`/`A-g L`-style bindings) sends distinct correct active-relative `open-dir` requests (`tmp` vs `../../root/tmp`, replace:true), logs `host_profile_command ... target="..." ok=1`, and preserves alias/absolute fallback; extends 085 profile-config coverage. |
+| `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
 
 ## Top-level suite cases (`--with-toplevel`)
 
@@ -315,8 +322,9 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/161-per-pane-modelines.sh` is the todo 127 per-pane modeline coverage
   (plus fix161 zero-tab reopen/tabless geometry); `tests/162-profile-go-cwd.sh`
   is todo 106 profile go/place active-cwd target coverage (with matching
-  `tests/085-profile-config.sh` assertions); `tests/154-buffer-cwd.sh` is the
-  recovered todo 106 per-buffer current-directory host coverage.
+  `tests/085-profile-config.sh` assertions); `tests/164-symbol-polish.sh` is
+  the todo 070 host symbol overlay polish coverage; `tests/154-buffer-cwd.sh`
+  is the recovered todo 106 per-buffer current-directory host coverage.
 
 ## Fast/full classification summary
 

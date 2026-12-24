@@ -8,11 +8,11 @@ parity with `node bench/test-coverage.mjs` (CI/lead gate).
 
 | Component | Full | Fast worker subset |
 | --- | ---: | ---: |
-| host-wayland feature scripts | 101 | 98 |
+| host-wayland feature scripts | 102 | 99 |
 | host-wayland top-level scripts | 5 | 0 |
 | logic-go stages | 60 | 27 |
 | m5/check stages | 11 | 4 |
-| **total mapped entries** | **177** | **129** |
+| **total mapped entries** | **178** | **130** |
 
 Coverage parity: PASS
 
@@ -121,6 +121,7 @@ Coverage parity: PASS
 | feature | `160-display-buffer-keys.sh` | fast+full |
 | feature | `161-per-pane-modelines.sh` | fast+full |
 | feature | `162-profile-go-cwd.sh` | fast+full |
+| feature | `164-symbol-polish.sh` | fast+full |
 | toplevel | `test-clipboard.sh` | full |
 | toplevel | `test-saveas.sh` | full |
 | toplevel | `test-editops-legacy.sh` | full |
@@ -211,7 +212,7 @@ Coverage parity: PASS
 Full orchestration runs host-wayland (all + top-level), logic-go (all 60) and
 m5/check `--skip-logic --skip-host`; the two skipped m5 stages are replaced by
 the orchestrator `logic-go` / `host-wayland` full stages (no silent skips).
-Fast orchestration overlaps manifest host fast scripts (98/106), logic `--fast` (27/60),
+Fast orchestration overlaps manifest host fast scripts (99/107), logic `--fast` (27/60),
 and m5 `--tier fast` (4/11); all other stages are listed under `skipped` in the
 gate JSON. Lock: full = exclusive outer heavy lock; fast = fast-gate lock +
 shared heavy lock (serialized fast, excludes/waits for full).
@@ -268,7 +269,7 @@ node bench/perf-gate.mjs \
 
 Host runner 089 `9c06aa535` is integrated: `discoverHost` now reads
 `run.sh --with-toplevel --list` / `--fast --list`; the current manifest has
-101 feature + 5 top-level full scripts and 98 runner-native fast scripts
+102 feature + 5 top-level full scripts and 99 runner-native fast scripts
 (3 explicit `# fast: 0` skips: 077/078/101); `test-gate.mjs` invokes the
 runner-native `--fast` / `--with-toplevel` paths. Measured on merged main
 after 089 (8 vCPU, heavy lock, warm build): fast gate **23.08 s** wall
@@ -326,9 +327,10 @@ Direct runner defaults are conservative and have no hidden retry policy:
   failures on `aa0620d`, so historical timing flake rates could not be
   independently reproduced on this baseline.
 - Todo 112 phase-A coverage refresh note: current main now maps host
-  scripts 144–162 (including recovered 154 `per-buffer-cwd`) and logic
-  stage 55/120 prose in `test-tiers.json`; coverage parity and
-  `test-gate-selftest.mjs` expected counts are refreshed to 177/129 full/fast.
+  scripts 144–162 and 164 (including recovered 154 `per-buffer-cwd`;
+  163 pending todo 064) and logic stage 55/120 prose in `test-tiers.json`;
+  coverage parity and `test-gate-selftest.mjs` expected counts are
+  refreshed to 178/130 full/fast.
   Committed forward/latency/build/
   launcher-level benchmark artifacts still predate the drained repo history
   and stay stale/red until todo 112 phase-B recapture on a clean reachable

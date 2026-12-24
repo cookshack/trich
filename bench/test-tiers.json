@@ -121,7 +121,8 @@
       "159-tabless-live-startup.sh",
       "160-display-buffer-keys.sh",
       "161-per-pane-modelines.sh",
-      "162-profile-go-cwd.sh"
+      "162-profile-go-cwd.sh",
+      "164-symbol-polish.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -228,14 +229,15 @@
       "159-tabless-live-startup.sh",
       "160-display-buffer-keys.sh",
       "161-per-pane-modelines.sh",
-      "162-profile-go-cwd.sh"
+      "162-profile-go-cwd.sh",
+      "164-symbol-polish.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 101,
+      "feature": 102,
       "toplevel": 5,
-      "full": 106,
-      "fast": 98
+      "full": 107,
+      "fast": 99
     }
   },
   "logic_go": {
