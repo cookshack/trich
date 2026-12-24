@@ -10349,12 +10349,14 @@ static uint64_t host_assist_geometry_hash(uint64_t ph, const Host *h) {
   ph = host_visual_hash_i64(ph, a->y0);
   ph = host_visual_hash_i64(ph, a->y1);
   ph = host_visual_hash_i64(ph, a->content_rows);
-  ph = host_visual_hash_i64(ph, a->content_lines);
-  ph = host_visual_hash_i64(ph, a->footer_lines);
-  ph = host_visual_hash_i64(ph, a->footer_rows);
-  ph = host_visual_hash_i64(ph, a->content_view_rows);
-  ph = host_visual_hash_i64(ph, a->footer_first_row);
-  ph = host_visual_hash_i64(ph, a->footer_y);
+  if (a->visible) {
+    ph = host_visual_hash_i64(ph, a->content_lines);
+    ph = host_visual_hash_i64(ph, a->footer_lines);
+    ph = host_visual_hash_i64(ph, a->footer_rows);
+    ph = host_visual_hash_i64(ph, a->content_view_rows);
+    ph = host_visual_hash_i64(ph, a->footer_first_row);
+    ph = host_visual_hash_i64(ph, a->footer_y);
+  }
   return ph;
 }
 

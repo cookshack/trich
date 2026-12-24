@@ -3148,12 +3148,6 @@ static void host_assist_activate_cell(Host *h, int cell_idx,
     return;
   }
   ln = &a->lines[c->line];
-  if (c->line >= a->n_lines) {
-    assist_log_footer_action(h, source, "activate", c->action_kind, "", -1,
-                             cell_idx, c->col, c->target_len, c->target_fp,
-                             c->scope, "stale", 0, 1, "stale_line");
-    return;
-  }
   row = ln->row;
   seckey[0] = '\0';
   if (ln->section >= 0 && ln->section < a->n_key_sections)

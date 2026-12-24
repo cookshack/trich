@@ -125,18 +125,20 @@ no new dependencies.
   prompts without profile/global/service leaks; clipboard normalization;
   active-mark C-g/Escape vs cancel; non-editable confirm/open-recent
   semantics; PPM diff and token/secret/window-state/workspace non-leak.
-- `tests/140-assist-vc.sh` — todo 040 Assist sidebar VC/Git branch context and
-  bottom Dir footer: cached async 039 `vc info` snapshot keyed by focus/target
-  directory (no host git or synchronous subprocess), branch/head/dirty/
-  detached/unborn/non-git/not-loaded states, repo/focus switches in one
+- `tests/140-assist-vc.sh` — todo 040/110 Assist sidebar VC/Git context and
+  pinned bottom footer links: cached async 039 `vc info` snapshot keyed by
+  focus/target directory (no host git or synchronous subprocess), branch/head/
+  dirty/detached/unborn/non-git/not-loaded states, repo/focus switches in one
   service, explicit `assist refresh`/`assist vc-wait` plus save-induced dirt
-  update, VC viewer info/status/log result mirroring, clickable `Branch:`/
-  `Head:` rows opening the 039 status/log viewer (`vc-status`/`vc-log`),
-  headingless `Dir:` footer last across editable/Dir/Code/Man/About special
-  modes with file/listing/workspace/cwd scopes and bounded path text, small
-  window overflow scroll reachability, pointer cursor/hit consistency and safe
-  no-op footer click, light/dark/scale PPM evidence, bounded safe logs and
-  token/remote-URL/branch/buffer-content non-leak.
+  update, VC viewer info/status/log result mirroring, link-styled clickable
+  branch-icon (`vc-branch` -> read-only `vc info`), branch-name (`vc-status` ->
+  status viewer), head-hash (`vc-log` -> log viewer) and per-segment clickable
+  `Dir:` path links opening directories via `open-dir`, pinned bottom footer
+  across short/long content with content-only scrolling, tiny-window clamp,
+  home `~` display + resolved target, blank/border footer no-op and wheel-over-
+  footer scroll separation, multi-segment Dir links, non-git fallback no-op,
+  light/dark/scale PPM evidence, bounded safe footer/action logs and token/
+  remote-URL/branch/path/buffer-content non-leak.
 - `test-headless.sh` + `tests/` — full headless Weston acceptance suite
   (`make check`): `test-headless.sh` is a thin deterministic aggregator over
   feature scripts `tests/NNN-*.sh` with shared setup/helpers in
@@ -5056,20 +5058,18 @@ render/snapshot path or host-side git ownership:
   log viewer; both log `host_assist_action action=activate ... kind=vc-status|
   vc-log result=opened ok=1 no_mutation=1` and keep 027 section/action/scroll
   memory.
-- **Bottom `Dir:` footer**: every mode ends with a headingless `dir` section
-  containing one `Dir: <path>` row (`%.180s`, cleaned, UTF-8/column-fit with
-  ellipsis) at the true last flat line (`dir_footer_line = total - 1`): editable
-  buffers use the file parent (`file` scope), Dir listings the listing path
-  (`listing`), Output the output cwd (`cwd`) or workspace fallback, and
-  Code/Man/About and other host special views the workspace/worktree dir
-  (`workspace`); legacy/no-view buffers also use workspace. A three-line footer
-  budget is reserved during content building so long Pages/code-session/man
-  sections hitting the 96-line cap can never truncate the VC or Dir rows; the
-  footer participates in normal line windowing/scroll (wheel/`assist scroll
-  bottom`), so in a small window it is below the fold at top and reachable at
-  the bottom. The Dir row stays a safe no-op click (`kind=none result=no_action
-  ok=0 no_mutation=1`) with default cursor, matching card 027; its path is
-  logged only as length/scope/short fingerprint.
+- **Bottom `Dir:` footer (card 040; updated by card 110 below)**: every mode
+  ends with a headingless `dir` section containing one `Dir: <path>` row
+  (`%.180s`, cleaned, UTF-8/column-fit with ellipsis): editable buffers use the
+  file parent (`file` scope), Dir listings the listing path (`listing`), Output
+  the output cwd (`cwd`) or workspace fallback, and Code/Man/About and other
+  host special views the workspace/worktree dir (`workspace`); legacy/no-view
+  buffers also use workspace. A three-line footer budget is reserved during
+  content building so long Pages/code-session/man sections hitting the 96-line
+  cap can never truncate the VC or Dir rows. Card 040 originally windowed the
+  footer with content; card 110 now pins it to the pane bottom with content-
+  only scrolling and makes each Dir path segment a clickable `open-dir` link
+  (see below). Its path is logged only as length/scope/short fingerprint.
 - **Diagnostics/tests**: `host_assist` appends `dir_footer=... dir_footer_line=
   ... dir_footer_scope=... dir_path_len=... dir_footer_len=... dir_footer_fp=
   ... vc_loaded=... vc_state=... vc_branch_len=... vc_head_len=... vc_dirty=
@@ -5083,6 +5083,86 @@ render/snapshot path or host-side git ownership:
   scroll reachability and footer/VC pointer hit/cursor behavior, light/dark/
   scale PPMs and non-leak; existing 116/120 parity/theme/geometry assertions
   stay intact.
+
+## Assist sidebar pinned bottom footer and clickable links (todo 110)
+
+Card 110 pins the VC and Dir footer to the bottom of the Assist pane and turns
+both into Trich-style clickable link rows while preserving 027 section/scroll/
+action state and 040's cached async VC snapshot (still no host git/subprocess):
+
+- **Pinned geometry**: the pane is split into a scrollable content area
+  (`content_rows = rows - footer_rows`) and a fixed bottom footer
+  (`footer_lines` = up to 2 VC lines + headingless Dir line, drawn at
+  `footer_y = y1 - footer_rows * line_h` with a `pane_divider` rule above).
+  `scroll_max = max(0, content_total - content_rows)`; wheel, `assist scroll
+  up|down|top|bottom`, and the sidebar scrollbar clamp only content, so the
+  footer stays visible at all scroll offsets even with overflowing content.
+  When the pane is too tiny for all footer lines, `footer_rows` clamps to
+  `rows > 1 ? rows - 1 : 1` (at least one content row when possible), keeping
+  the Dir row bottom-most and fitting leading VC cells above it (for a 2-row
+  footer: branch row + Dir; for 1 row: Dir only) with no overlap or negative
+  area; narrow windows still hide safely. Section metadata keeps `vc`/`dir`
+  rows and `first_row_line` in the combined flat line index space;
+  `first_row_line(content_total..)` and `dir_footer_line =
+  content_total + footer_lines - 1` remain true while `total` is content lines.
+- **Link cells/style/cursor**: footer rows are built from bounded, cleaned,
+  UTF-8-safe, column-fit segments (`assist_footer_add_line`, 192-byte line cap,
+  sidebar_cols-1 budget, ellipsis truncation). Each visible link segment records
+  a `HostAssistCell` (`line`, display `col`/`cols`, style, action kind,
+  internal target, `target_len`, non-reversible `target_fp`, `scope`); text is
+  link-colored with `pal->dir_link` emphasis (branch icon is a small link-
+  colored vector glyph), the pointer cannot extend past the visible columns,
+  and cursor/hover hit-testing returns pointer only over link cells. Clicking a
+  footer prefix/separator/blank/oversized-hidden space or the top border is
+  consumed as a safe no-op (`result=no_action ok=0 no_mutation=1`); wheel over
+  the footer scrolls content globally (never a section mapping from a footer
+  row).
+- **VC link mapping**: Branch row = branch-icon cell `vc-branch` (read-only
+  mapping to existing `vc info`; native has no mutating `vc branch` command)
+  plus branch-name link cell `vc-status` (existing status viewer); Head row =
+  short-hash link cell `vc-log` (existing full log viewer) plus plain
+  dirty/clean state. Detached `(detached)` and unborn `(unborn)` fallbacks stay
+  clickable where the 040 snapshot is `ok`; not-loaded/non-git/error renders a
+  single plain non-clickable `VC: -` row. Trich's three clickable branch targets
+  (icon, branch name, short hash) are all present; the hash sits on the Head
+  row so an 18–20-column sidebar does not truncate the branch name away, and
+  dirty/clean fits when columns allow (truncated safely otherwise).
+- **Dir link mapping**: `Dir: <path>` splits the display path into plain `/`
+  separators and link-colored per-segment cells; `$HOME` prefixes shorten to
+  `~` for display while the `~` and descendant cells carry resolved absolute
+  targets (relative paths accumulate relative targets). Clicking a segment
+  validates the internal target and uses the existing `open-dir` window request
+  (`"path":"<resolved>","replace":true`, same pane/focus/recent-path semantics
+  as open link/native open-dir); service denial/missing returns structured
+  `result=failed ok=0 no_mutation=1 code=<service code>` without mutation.
+  Raw paths/branch names/text never enter Assist logs (only lengths, scopes and
+  fingerprints); long paths are column-fit/truncated with ellipsis and only
+  visible columns are clickable.
+- **Logs/script hooks**: `host_assist` appends `content_total=... total=...
+  content_rows=... scroll_max=... footer_lines=... footer_rows=...
+  footer_first_row=... footer_y=... footer_first_line=... footer_cells=...
+  footer_links=... footer_dir_segments=... footer_dir_links=...` (plus existing
+  `dir_footer_*`/VC fields); new safe additive `host_assist_footer
+  event=summary|cell|click|activate ...` lines carry geometry/cell columns/
+  style/action/`target_len`/`target_fp`/`scope`/`result`/`ok`/`no_mutation`/
+  structured `code` without raw text/paths/branches. Script hook `assist
+  footer` prints the summary plus each cell's visible columns/action/logical
+  x0/x1/y, and `assist row <key> <row> [cell]` can activate an optional cell
+  ordinal; existing `assist sections`/`assist scroll`/`assist row` semantics are
+  preserved (`dir` section is now one actionable row). `host_assist_action`
+  keeps session/man/page/VC logs and adds safe `vc-branch`/`open-dir` kinds
+  (open-dir `target="-"` with detail only in `host_assist_footer`).
+- **Partial redraw/tests**: sidebar geometry hash includes content/footer
+  layout; scene row hash hashes scrollable content rows plus the fixed footer
+  row mapping and cell metadata so content scrolling dirties only content rows
+  while footer rows stay fixed and partial vs `--full-redraw` PPMs remain
+  byte-identical. `tests/140-assist-vc.sh` covers short/long pinned footer,
+  scroll independence, tiny clamp, link cursors/styles, branch-icon/name/head
+  and multi-segment Dir clicks with service request evidence, home `~` target
+  resolution, non-git no-op fallback, blank/border clicks, wheel-over-footer
+  scroll separation, dark/light/scale PPMs, partial parity via 116/120, and
+  token/branch/path/content non-leak; 116/120 keep theme/geometry/partial parity
+  and updated footer action-row expectations.
 
 ## Resizable split panes/frames (todo 022)
 
