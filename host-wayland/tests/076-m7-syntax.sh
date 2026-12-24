@@ -431,7 +431,9 @@ for (const [ key, exp ] of Object.entries(coreExpect)) {
 }
 {
   const im = readPPM(path.join(dir, 'note-dark.ppm'))
-  const top = 19, lineH = 19
+  // 127 per-pane modelines reserve the top content row (content_top 19 +
+  // one modeline row 19) before buffer text begins.
+  const top = 38, lineH = 19
   if (count(im, tsColors.dark.comment, 0, top, im.w, top + 3 * lineH) < 30)
     fail('note multi-line comment rows missing comment color')
   if (count(im, tsColors.dark.keyword, 0, top + lineH, im.w, top + 2 * lineH) !== 0)
@@ -454,7 +456,9 @@ for (const [ key, exp ] of Object.entries(coreExpect)) {
     const go = readPPM(path.join(dir, 'go-' + theme + '.ppm'))
     function bufferBytes(im) {
       const out = []
-      for (let y = 20; y < im.h; y++) {
+      // Skip the 127 per-pane modeline row (content_top 19 + row 19); its
+      // mode/file label legitimately differs between plain and sample.go.
+      for (let y = 38; y < im.h; y++) {
         const off = y * im.w * 3
         for (let x = 0; x < im.w * 3; x++) out.push(im.data[off + x])
       }
