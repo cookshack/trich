@@ -6651,7 +6651,10 @@ void host_special_sync_ui(Host *h) {
 #define HOST_SYNC_BUILTIN_SCROLL(field)                                      \
   do {                                                                       \
     int hy = (field);                                                        \
-    if (py != 0 || hy <= 0 || hy > 1000000)                                  \
+    int keep_host_saved = (!prev_active ||                                \
+                            prev_kind == HOST_SPECIAL_VIEW_NONE) &&           \
+                          py == 0 && hy > 0 && hy <= 1000000;                 \
+    if (!keep_host_saved)                                                     \
       (field) = py;                                                          \
   } while (0)
     switch (kind) {

@@ -108,6 +108,14 @@ no new dependencies.
   oversized/unclosed-fence fallbacks; restore path-only file + updated-source
   re-render/missing fallback; samples alias/secret/token/absolute-path
   non-leak.
+- `tests/144-host-persistent-buffers.sh` — todo 118 persistent built-in pane
+  buffers: About/Options/Man/Buffers/Describe/Describe Cmd/Messages/VC as
+  service `kind:"builtin"` records with canonical title/read-only/restore
+  metadata in the shared ring and `C-x A-b` Buffers list; singleton reuse and
+  scroll preservation, bury/reopen, split per-pane independent scroll, normal
+  `close-buffer` fresh identity, About link->Dir->bury (extended in `104`),
+  restored/focused host-rendered Samples record, `top` parity, clean quit
+  guard with only a builtin focused, dark/light PPM and token/secret non-leak.
 - `tests/139-prompt-editors.sh` — todo 087 real-editor prompts: shell/compile
   prompts (including `shell command in buffer`) with mark/region copy/cut/yank,
   kill-ring coalescing, yank-roll, undo/redo aliases, word deletion/motion,
@@ -680,9 +688,11 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   centers the point line vertically in editable/core text buffers (clamped,
   point offset unchanged, `info host_recenter ...`), and is a silent no-op in
   non-editor views like Trich `Pane.recenter`. Prompts keep their own key
-  precedence; Options, Buffers, and Samples are pane-local host/Dir buffers
-  and the Man page viewer and Messages log are pane-local normal special
-  buffers, all with global routing first and their own local keys; host
+  precedence; Options, Buffers, Man, Describe/Describe Cmd, About, Messages
+  and VC are service-backed persistent `kind:"builtin"` pane buffers whose
+  content is rendered host-side per record (Samples command remains the
+  service-owned Dir listing; a restored `builtin` Samples record also renders
+  host-side), all with global routing first and their own local keys; host
   say/yell status echo styling and Messages view are described in "Host
   messages (`say`/`yell`/`messages`) and direct `code`" below; Dir/Code
   Space/Backspace/`j`/`k` semantics and buffer start/end keys are unchanged.
@@ -3313,7 +3323,7 @@ universal-argument pending prefix for `C-u C-x v =`. Opening the VC view is
 pane-local (same special buffer model as Man/Options/Buffers), keeps pane
 focus/split/bury semantics and editor editing keys intact outside the VC
 view; opening a source line or any successful non-preserve service op
-auto-closes it.
+auto-closes it. A persistent service `kind:"builtin"` record (`surface:"vc"`, restore policy `cleared`) is rendered host-side: the first request keeps the source editable focused until the async result resolves the repo/file path, then the record is focused (the vc path/return focus are remembered for refresh/close), split duplicates the same view ID with independent per-pane scroll, `q`/`C-x C-b` bury through the shared ring, and `Escape`/`C-g`/`vc close` perform normal `close-buffer` semantics and focus the remembered editable target; opening a source line or any successful non-preserve service op auto-closes it.
 
 `vc equal` (`C-x v =`) diffs the whole repository working tree across all
 modified/staged/deleted/renamed tracked files plus non-ignored untracked
@@ -3416,24 +3426,30 @@ ms); the shared async response table tracks search/man request kinds
 separately from sync responses, so other service ops keep working while a page
 renders and async results never clobber sync state.
 
-The man page is a pane-local normal host special buffer/view
-(`HostSpecialView` kind MAN + `HostMan` in `wayland-host.c`), like the Buffers
-list, Options and Help: Buffer views. Visible headers use concise human text
+The man page is a persistent service `kind:"builtin"` record (`surface:"man"`,
+restore policy `cleared`) with host-rendered content (`HostMan` in
+`host_special_views.c`), like the other built-in pane buffers. Its pane
+membership is derived from service panes showing that record, and focused
+pane scroll is mirrored from the service pane (`view-scroll`). Visible headers
+use concise human text
 (`Man: title(section)  lines X-Y of N`, state notes such as `(truncated)`,
 `loading...`, `page not found`), with `Sections:`/`Links:` lists and `<`
 markers instead of raw counters; log status remains safe (`Man: page`). `HostSpecialView` tracks a bounded list
-of panes showing the special buffer (membership), so it behaves like the same
+of service panes showing the same builtin view ID, so it behaves like the same
 Buf in multiple Electron panes: `C-o`/`C-x 2`/`C-x 3` pane split on a pane
-showing Man duplicates the view into the new pane, focuses the new pane, and
-keeps the buffer visible in both panes; further `C-o` cycles pane focus
-without closing or cancelling it. It is drawn inside every member pane's own
+showing Man duplicates the view ID into the new pane with independent pane
+scroll, focuses the new pane, and keeps the buffer visible in both panes;
+further `C-o` cycles pane focus without closing or cancelling it. Re-running
+`man` restores/focuses the existing record and preserves completed
+content/scroll; switching away keeps the record in the ring, while in-flight
+reads are cancelled only when closing the view. It is drawn inside every member pane's own
 content rectangle (inside the pane rect, below the area tab bar when visible,
 clipped to that pane) — not as a
 whole-window overlay — showing a title/section/line header, scrollable styled
 page lines preserving indentation/plain text layout, a section list, and a link
-list, while keeping pane chrome/area tab bar/focus border and the service
-layout/ring untouched, without bumping service `seq`, publishing events,
-mutating buffers/views, or entering restore state. The service `man` response
+list, while keeping pane chrome/area tab bar/focus border; pane scroll uses
+service `view-scroll`, the record stays in the ring unless closed, and man
+reads never mutate text buffers or enter restore content state. The service `man` response
 adds bounded sparse `spans[]` (byte-offset runs over unchanged plain `lines`);
 the host client clamps/caps them and `host_man_draw_pane` draws each run with
 Trich theme palette emphasis rather than stamping every page line emphasized:
@@ -3796,18 +3812,19 @@ token non-leak, in addition to service/core page scroll and recenter checks.
 Command `options` ("Show options") is registered for both contexts and all
 surfaces with no default key, so `A-x options`, `M-x options`, `command run
 options`, profile bindings, and the script hooks above switch the current pane
-to the singleton host Options buffer. Like Electron `js/opt-ui.mjs` (Buf
-`Options`, view mode) it is a normal pane-local host special buffer/view
-(`HostSpecialView` kind Options + `HostOptions` in `wayland-host.c`), not a
-whole-window overlay: it is drawn inside the active pane's content rectangle
-(inside the pane rect, below the area tab bar and pane chrome when visible,
-clipped to that pane), keeps pane focus and area tabs, the
-service layout/ring and `seq` untouched, and never enters service
-context/restore state. Options participates in the shared `HostSpecialView`
-pane membership: `C-o`/pane split duplicates the Options view into both panes
-(focus moves to the new pane), further `C-o` cycles pane focus, and
-`options` in another pane adds/opens the singleton buffer view there; its
-selection, expanded details and pending edits persist while buried.
+to the persistent service `kind:"builtin"` Options record
+(`surface:"options"`, canonical title `Options`, restore policy `identity`,
+mode `read-only`). Like Electron `js/opt-ui.mjs` (Buf `Options`, view mode) it
+is rendered host-side (`HostOptions` in `host_special_views.c`) inside the
+active pane's content rectangle (inside the pane rect, below the area tab bar
+and pane chrome when visible, clipped to that pane). Options is a real shared
+ring/view record: re-running `options` reuses/focuses it preserving selection
+and scroll, `C-x A-b` lists it as a truthful `kind=builtin` row, `C-o`/pane
+split duplicates the same view ID with independent per-pane scroll, and
+`q`/`C-x C-b` bury it through the shared ring. Expanded details and pending
+edits persist while buried; live cursor/selected/line_count are updated via
+bounded `builtin action:"select"` (selection/cursor/line_count redacted from
+logs and never persisted).
 
 The buffer mirrors the Electron Options UI in the native cell grid: a
 concise `Options  target: <profile|global>` header and status (no
@@ -3831,9 +3848,11 @@ selected key in the target layer so the effective value falls back
 profile -> global -> default (the displayed value/source updates immediately
 from `option_meta` layers/defaults). `g` re-reads the profile config file,
 preserving pending edits and the selected option; `Escape`/`C-g` closes the
-special view without touching service state, while `q` and `C-x C-b` bury it
-through the shared service ring leaving the previous/next service buffer
-visible (the singleton `options` command brings it back). Script hooks add
+view through normal `close-buffer` semantics (removing the persistent built-in
+record; the next `options` creates a fresh record), while `q` and `C-x C-b`
+bury it through the shared service ring leaving the previous/next view
+visible and keeping the record live (re-running `options` brings it back with
+its preserved selection). Script hooks add
 `options scope|target profile|global`, `options set <key> <json>` (optional
 leading scope), and `options delete <key>` (optional leading scope); `A-x
 options global`/`options profile` are registered command-palette entries.
@@ -3849,13 +3868,13 @@ Because Options is a normal host special buffer, global routing runs before
 its local keys: `C-h k` describe-key, `C-x C-j` parent, `C-o` pane
 next-or-split, `C-x A-b` Buffers list, `A-x`, profile bindings and other
 `C-x`/`C-h`/`C-c` keys are not swallowed, and successful non-Options service
-requests auto-close only the active pane's view (a split pane keeps its own
-view); `q`/`C-x C-b`/`Escape` remove the active pane's view, resetting the
-singleton state only when the last member pane view is gone. The Buffers list
-`pseudo_hook` provides
-Options as a singleton pseudo row (`view="Options"`, `name="Options"`,
-`mode="view"`, icon `P`); Enter/click on that row opens the pane-local Options
-buffer in the active pane.
+requests transition focus away without destroying the built-in record (the
+record stays in the ring, and its host-rendered content/scroll is preserved);
+`q`/`C-x C-b` bury through the shared ring and `Escape` closes via
+`close-buffer`. Service-mode Buffers lists Options as a real shared-ring
+`kind=builtin` row (the legacy Options pseudo row hook remains only for
+core/no-service callers); Enter/click on that row focuses the persistent
+Options view.
 
 Changed options are recorded in a bounded host pending map (keyed by option
 name with the selected `profile`/`global` scope, value or delete, compared to
@@ -3900,9 +3919,10 @@ rows stay in service MRU order with the focused/current buffer moved last so
 the first selected row is another buffer; typing filters immediately by
 name/path/mode/kind, Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
 keys move the selection, Enter switches the active pane to the selected
-service view (or activates the Options pseudo row) and closes the prompt,
-Escape/`C-g` cancels/closes, `g` refreshes, and the filter text is never
-logged. Plain Wayland text input goes through the prompt filter; script
+service view (including builtin rows, focused by view ID; the legacy Options
+pseudo row is core/no-service only) and cancels the prompt without changing the
+active view, Escape/`C-g` cancels/closes, `g` refreshes, and the filter text is
+never logged. Plain Wayland text input goes through the prompt filter; script
 commands `buffers ...` act on the active list (`buffers prompt` opens the
 prompt, `buffers filter`, `buffers select`, `buffers activate`, `buffers
 refresh`, etc.), and `command run switch to buffer` opens it through the
@@ -3915,22 +3935,18 @@ and `switch to selected buffer` operate on the active prompt/list. The old
 Command `buffers` ("List open buffers") is registered for service windows and
 all surfaces with default key `C-x A-b` (`A-x buffers`, profile bindings,
 `command run buffers`, describe-key and the script hooks above all dispatch
-through the same registry entry). Like the pane-local Options and Man page
-buffer and unlike whole-window overlays, the Buffers list is a pane-local normal
-host special buffer/view (`HostSpecialView` + `HostBuffers` in
-`wayland-host.c`): its bounded pane membership lets `C-o`/pane split clone the
-view into the new pane (both panes render the list, focus moves to the new
-pane), further `C-o` cycles pane focus, pointer hit-testing/cursor use the
-pane under the pointer, and bury/activate/close affects the active pane's
-view while another split pane keeps its list. It is drawn inside each member
-pane's content rectangle, keeps pane chrome/area tab bar/focus border and the service
-layout/ring untouched, and does not bump `seq`, publish events, or enter
-restore state.
-`h->buflist.pseudo_hook` is an extensible provider seam for host
-normal-buffer entries; it currently supplies the singleton Options pseudo
-row (`view="Options"`, `name="Options"`, `mode="view"`, icon `P`), whose
-activation opens Options in the active pane (extending for future Samples is
-additive).
+through the same registry entry). The Buffers list is a persistent service
+`kind:"builtin"` record (`surface:"buffers"`, title `Buffers`, restore policy
+`identity`) rendered host-side by `HostBuffers`. It is a real shared-ring view:
+`C-o`/pane split duplicates the view ID into the new pane (both panes render
+the list with independent pane scroll, focus moves to the new pane), further
+`C-o` cycles pane focus, pointer hit-testing/cursor use the pane under the
+pointer, and bury activates the next ring view while the record stays live;
+`Escape`/`C-x k` close via normal `close-buffer`. Rows list service ring views
+including built-ins as truthful `kind=builtin` entries (and `top`/processes,
+Dir, editable, Code, output rows). Service-mode `h->buflist.pseudo_hook` is
+disabled because built-ins now appear directly in the shared ring (the legacy
+Options pseudo row remains for core/no-service compatibility).
 
 Visible status text is concise: `Buffers`, `Buffers: <filter>`,
 `Switch to Buffer[: <filter>]` and `Buffers filter[: <filter>]` (redacted in
@@ -3962,8 +3978,8 @@ Additive logs for verification: `buffers_open`, `buffers_list`/`buffers_item`,
 indices, view ids, kinds/modes and flags only (no filter text, buffer paths,
 or secrets). `test-headless.sh` covers script/command/key open, row
 kinds/markers (editable/dir/shell/code), movement/paging/filter/refresh/scroll,
-Enter and pointer activation via tab-select, the Options pseudo row and its
-Options-buffer activation, `g`, bury via `q` and `C-x C-b`, `C-x A-b`
+Enter and pointer activation via tab-select, the Options builtin row and its
+Options-buffer focus, `g`, bury via `q` and `C-x C-b`, `C-x A-b`
 refresh, `C-h k` describe-key, `C-x C-j` global parent service close, profile
 binding, filter/text redaction, PPM changes, and token non-leak.
 `C-x b` Switch to Buffer is covered from Dir and editable views, filter typing
@@ -3973,17 +3989,33 @@ describe-key, profile binding, script commands, no next-tab regression (the
 `next tab` command still works when run by name), MRU focus-last ordering,
 redaction and token non-leak.
 
-Host special buffers (Man, Buffers, Options, Help: Buffer) use a shared
-singleton buffer state with a bounded per-pane view membership list; pane split
-duplicates that buffer view into both panes, and per-pane output is clipped to
-each pane rect with pointer/cursor/scrollbar geometry derived from the pane
-under the pointer. The remaining design direction is to promote host special
-buffers to first-class per-pane buffer views (like Electron Bred Buffers):
-independent per-pane scroll/selection view state, opening a different special
-buffer in one split pane without replacing another pane's special buffer, and
-normal buffer lifecycle/ring/save/revert hooks for host-owned buffers.
-`test-headless.sh` covers C-o split duplication, focus cycling, pane-local
-bury/close, and both-pane PPM ink for Man, Buffers, Options and Describe.
+## Persistent built-in pane buffers (todo 118)
+
+About, Options, Samples, Man, Buffers, Describe Buffer, Describe Cmd, Messages
+and VC are service-owned persistent `kind:"builtin"` view records (todo 098 in
+`logic-go/PROTOCOL.md`): stable view ID, canonical kind/surface/title/read-only
+mode/restore policy, shared MRU ring and `layout`/tabs/panes entries. The
+service stores only identity/layout/ring/scroll and bounded live
+cursor/selected/line_count; all rendered content (About version/PID/locations,
+Options config bridge, Man/VC async results, Messages log, Buffers/Describe
+rows, Samples catalog) stays host-side per record and is never persisted,
+logged, or leaked. The host projects the focused record onto the existing
+host content state (`HostSpecialView` kind/panes + per-surface structs), but
+draws built-in panes per snapshot entry (`kind:"builtin"`) with independent
+service pane scroll (`view-scroll`); re-running a built-in command/key/script
+reuses/focuses the singleton (no duplicates) and preserves host content/scroll,
+while bury/switch/tab/split/max/close of other views keeps records alive.
+`Escape`/`C-x k`/script close uses normal `close-buffer` semantics (fresh ID
+on later open); About/Options/Buffers/Man/Describe/Describe Cmd/Messages/VC
+select/cursor/line_count use bounded `builtin action:"select"` with selection
+fields redacted from logs. About path links still send `open-dir`/`open-file`
+with `replace:true`; the Dir/file replaces the focused pane while the About
+record remains in the ring, so burying Dir returns to About with preserved
+scroll. Core/no-service behavior remains the host-local singleton path.
+`tests/144-host-persistent-buffers.sh` plus extended `tests/104`, `085`, `088`,
+`095`, `099`, `101`, `138`, `140` cover the lifecycle, split/scroll, close/quit
+guards, dark/light PPM and non-leak; `test-headless.sh` keeps C-o split
+duplication, focus cycling and both-pane PPM ink coverage.
 
 ## Native mode/language metadata (`host_modeline`) and tab mode icons
 
@@ -4042,11 +4074,12 @@ whose visible status is the concise `Help: Buffer  <name>`/`Help: Buffer` (no
 mode/lang/lines/scroll key=value dump; full metadata remains in the additive
 describe logs):
 inside the active pane content rectangle for service windows (or the core
-content area), keeping pane chrome/area tab bar/focus border, service layout/ring/
-focus untouched, no whole-window modal, and global `C-x`/`C-h`/`C-c` routing
-intact (`C-h k`, `C-x C-j`, `A-x`, profile bindings, `C-h b` refresh). It
-captures the focused view id so `g` refresh continues to describe that buffer
-(current metadata/options) without mutating service state. Body rows mirror
+content area), keeping pane chrome/area tab bar/focus border, no whole-window
+modal, and global `C-x`/`C-h`/`C-c` routing intact (`C-h k`, `C-x C-j`, `A-x`,
+profile bindings, `C-h b` refresh). In service mode it is the persistent
+`describe` builtin record; it captures the target view id from the previously
+focused entry (and `C-x C-j` parent resolves that target's path for
+open-dir+reveal) so `g` refresh continues to describe that buffer. Body rows mirror
 Electron `js/about.mjs`'s Help: Buffer details: `Buffer Details` heading,
 `Buffer Name`, `Buffer File`, `Buffer File Type`, `Buffer Dir`, `Buffer Path`,
 `Mode Name`, `Mode Key`, `Mode Backend Lang`, `Comment Token: Line`, `Comment
@@ -4059,7 +4092,8 @@ arrows, `C-n`/`C-p`, page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/
 `Backspace`), `Home`/`End` and wheel scroll the clamped body; `g` refreshes
 and logs detail lines again; `q` buries the focused view through the shared
 ring (core closes the special view), `C-x C-b` buries, and `Escape`/`C-g`
-closes; successful non-describe service requests auto-close the view.
+closes via normal `close-buffer`; successful service ops that change focus
+leave the record live in the ring without destroying it.
 Additive logs: `describe_buffer_open`, `describe_buffer_status`,
 `describe_buffer_line`, `describe_buffer_refresh`, `describe_buffer_scroll`,
 `describe_buffer_close`, plus existing `window_request`/`host_bury`/
@@ -4076,11 +4110,11 @@ redaction, and token/secret non-leak.
 contexts on all focused surfaces with default key `C-h a` and alias `C-h C-a`
 (A-x, profile bindings, `command run about`, `C-h k` describe-key, and the
 script hooks all dispatch through the same registry entry/handler). It opens a
-pane-local `About` help special view (`HostSpecialView` kind ABOUT +
-`HostAbout`) in the active pane with concise status `Help: About Trich`,
-keeping pane chrome/area tab bar/focus border and service layout/ring/focus untouched;
-re-opening from the same pane reuses/focuses the existing view and preserves
-scroll, matching describe-buffer behavior. Body rows are truthful native
+persistent service `about` builtin record rendered host-side (`HostAbout`) in
+the active pane with concise status `Help: About Trich`. Re-running `about`
+reuses/focuses the existing record and preserves scroll; `C-x A-b` lists it as
+a truthful `kind=builtin` row; bury/switch keeps it live in the ring; `q`/`C-x
+C-b` bury and `Escape`/`C-g`/`C-x k` close via normal `close-buffer`. Body rows are truthful native
 equivalents of Electron `js/about.mjs`, not fake Electron/Node values:
 `Trich` description; `Runtime` (`Host: Trich`, `Version`, `Host
 PID`, `Host Binary: trich-host`, `Host Build: trich`, `Protocol:
@@ -4118,12 +4152,14 @@ by host confinement; denied/missing targets report the normal structured
 service error/yell and leave About usable. Each click logs bounded safe
 `about_link` evidence (`action=select|noop`, `source`, `region`, `target`,
 `kind`, `line`, truncated escaped `path`, `ok`, `response_ok`, `code`,
-optional `reason`/`no_mutation`), and successful opens dismiss the special view
-through the normal service-request path. Only public host
-build/profile/workspace metadata is rendered and logged (`about_open`,
-`about_status`, `about_line`, `about_refresh`, `about_scroll`, `about_close`,
-`about_link`); About open/status/scroll/refresh/close are host-only and never
-mutate service context or bump `seq` (normal link opens may request as usual).
+optional `reason`/`no_mutation`). A successful link `open-dir`/`open-file`
+`replace:true` replaces the focused pane's view with Dir/file while the About
+record stays live in the shared ring; burying Dir returns to About with its
+preserved scroll. Only public host build/profile/workspace metadata is
+rendered and logged (`about_open`, `about_status`, `about_line`,
+`about_refresh`, `about_scroll`, `about_close`, `about_link`); in service mode
+About open/scroll/select/close use additive `builtin`/`view-scroll`/
+`close-buffer` lifecycle ops (and core/no-service About remains host-only).
 `j`/`k`, `n`/`p`, arrows, `C-n`/`C-p`, page keys
 (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`), `Home`/`End` and
 wheel scroll clamp the body; `g` refreshes, `q`/`C-x C-b` bury through the
@@ -4140,9 +4176,10 @@ can be typed/selected (e.g. `dir refresh` from an editable buffer). Up/Down/
 `C-n`/`C-p`, cursor/text editing (`C-u`, `C-w`, Backspace, Delete, Home/End,
 arrows), Enter submit, and Escape/`C-g` cancel match execute; cancel logs
 `host_prompt_result kind=describe-command action=cancel ... no_mutation=1` and
-sends no request or `seq` bump. Enter opens a pane-local `Describe Cmd` help
-special view (`HostSpecialView` kind DESCRIBE_COMMAND + `HostDescribeCommand`)
-with status `Help: Describe Cmd  <name>` showing `Command:`, `Description:`,
+sends no request or `seq` bump. Enter opens the persistent service `describe-command`
+builtin record rendered host-side (`HostDescribeCommand`; reuse preserves
+scroll for the same command, close uses normal `close-buffer`) with status
+`Help: Describe Cmd  <name>` showing `Command:`, `Description:`,
 `Keys:` (native registry key plus `C-h C-a` alias for `about`, or `(unbound)`),
 `Contexts:` (`service`, `core`, or `service,core`), `Surfaces:` (global or
 applicable mode list), `Source File: host-wayland/host_commands.c`,
@@ -4444,16 +4481,18 @@ event loop wakes at the hot deadline to redraw as quiet red. `host_say source=
 ... text="..."`, `host_yell source=... op=... code=... hot_ms=5000 entries=...
 text="..."`, and `host_status` log bounded/escaped evidence.
 
-`messages` (command, `C-h s` global shortcut, or script hooks) opens the
-pane-local normal host special view `HOST_SPECIAL_VIEW_MESSAGES` in the active
-pane, replacing other specials. It shows chronological `HH:MM  S|Y  text` rows
+`messages` (command, `C-h s` global shortcut, or script hooks) opens/focuses
+the persistent service `messages` builtin record rendered host-side in the
+active pane (other built-ins stay live in the ring). It shows chronological `HH:MM  S|Y  text` rows
 (red yell/primary say, `(no messages)` when empty) in the fixed status layout
 with `Messages: N messages` status; local keys scroll/jump/page (`j`/`k`,
 `n`/`p`/arrows/`C-n`/`C-p`, `C-v`/`A-v`/Page keys/Space/Backspace, `Home`/`End`/
 `A-<`/`A->`), `g` refreshes to newest, `q`/`C-x C-b` bury, and `Escape`/`C-g`
-close; wheel/axis/pointer and scrollbar/hscroll paths are safe. Splitting clones
-the Messages view into both panes, bury/close affects only the active pane, and
-the last pane closes it; global `C-x`/`C-h`/`C-c` routing still works. Additive
+close (normal `close-buffer` for the record); wheel/axis/pointer and
+scrollbar/hscroll paths are safe. Splitting duplicates the same builtin view
+ID into both panes with independent pane scroll; bury/switch keeps the record
+live and another split pane can keep showing it; global `C-x`/`C-h`/`C-c`
+routing still works. Additive
 logs: `messages_open`, `messages_status`, `messages_item`, `messages_scroll`,
 `messages_refresh`, `messages_close` (counts/indices/safe text only).
 
@@ -4571,12 +4610,13 @@ returns `conflict`, non-closable Code/output/special views return
 `capability_denied`; all structured errors leave state/`seq` unchanged.
 Restore-save/state contain no closed refs and the restored layout validates.
 
-Host prompts and pane-local special views are buffers too for `C-x k`:
+Host prompts and built-in pane views are buffers too for `C-x k`:
 `close buffer` on a host prompt/overlay (A-x execute, pickers, file prompts,
 y/n confirms) dismisses it with the normal prompt cancel logs, and on a
-special view (Buffers/Options/Man/Describe/Messages) closes that special UI
-instead of acting on the underlying service view, leaving no stray requests;
-these log additive `host_close_buffer ... view=prompt|special ... code=closed_prompt|closed_special`.
+service-backed builtin view (About/Options/Man/Buffers/Describe/Describe Cmd/
+Messages/VC) logs `host_close_buffer ... view=special ...` and performs normal
+service `close-buffer` semantics on that view record (core/no-service still
+closes the host-local special UI without requests).
 
 Host dirty prompt: `close buffer` resolves the active editable or Dir entry;
 Dir buffers and clean/scratch (`*...`/unnamed) editable buffers close
