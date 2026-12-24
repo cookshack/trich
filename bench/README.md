@@ -661,8 +661,10 @@ milestones or from the lead's post-merge gate. Supported schemas:
 The unified fast/full gate lives in `bench/test-gate.mjs` with the
 committed tier manifest `bench/test-tiers.json`, coverage/parity
 checker `test-coverage.mjs` and generated matrix `TEST-TIERS.md`. It does not
-change production behavior or default `make check`/hooks; timing targets are
-informational and regression enforcement is opt-in via `perf-gate.mjs`.
+change production behavior or test assertions; direct runner concurrency
+defaults were lowered separately in todo 113 (see the direct-runner section
+below). Timing targets are informational and regression enforcement is opt-in
+via `perf-gate.mjs`.
 
 ```
 # Worker fast gate (documented subset: host fast scripts, logic-go 27/60,
@@ -749,3 +751,61 @@ node bench/perf-gate.mjs \
   selftest 51/51; launcher/init artifacts remain at clean `85928272c`). Note `m5/check.mjs` additive options: `--list`,
   `--tier fast|full`/`--fast`, `--skip-logic`, `--skip-host`; existing skip
   flags/semantics preserved.
+
+## Direct runner concurrency defaults and timing-flake policy (todo 113)
+
+Direct runners are now conservative by default so repeated `make` runs do not
+oversaturate timing-sensitive scripts under sibling load. No assertions or
+timing budgets were removed/relaxed, no stage/script selections or counts
+changed, and there are **no automatic/hidden retries** (a first-run failure is
+reported as a failure with its stage/script log; JSON reports the same row):
+
+- `make -C host-wayland check` / `host-wayland/tests/run.sh` auto jobs:
+  `min(nproc,4)` (was `min(nproc,8)`; 8-vCPU container -> default 4).
+- `make -C logic-go test` / `logic-go/test.sh` default `--jobs`: `3` (was `6`).
+- Explicit overrides are preserved everywhere: host `--jobs N`,
+  `HOST_TEST_JOBS=N` (`make check HOST_TEST_JOBS=N`), logic `--jobs N`,
+  `TRICH_LOGIC_TEST_JOBS=N` (range 1..8); `--fast`, `--only`,
+  `--with-toplevel`, `--list`, timing/status JSON, and full/fast selections
+  and counts are unchanged. `bench/test-gate.mjs` keeps its explicit bounded
+  jobs (host fast 5 / full 4, logic 3) and lock policy unchanged; `m5/check.mjs`
+  already passed explicit host 3 / logic 3, so no orchestrator change was
+  needed.
+- Runbook: quiet host can use the direct defaults above; under sibling/heavy
+  load use `HOST_TEST_JOBS=2`–`3` / `TRICH_LOGIC_TEST_JOBS=2` for direct runs,
+  or the shared full gate (`node bench/test-gate.mjs --full`, one outer heavy
+  lock). `node bench/test-gate.mjs --fast` remains the documented worker subset
+  (unchanged job settings/coverage). Never run two full direct suites
+  concurrently expecting isolation from focused lock-free runs; focused runs
+  (`--only`) intentionally stay lock-free for worker use.
+
+### Baseline evidence (2026-12-24, 8 vCPU container, main `aa0620d`)
+
+Controlled sibling load = two concurrent light focused host test jobs
+(`./host-wayland/tests/run.sh --only 020 --jobs 1` loops; lock-free `--only`)
+plus the target run. Exact logs from the verification session were kept under
+`/tmp/opencode/113-*.log|json`; summary:
+
+| Target / default | Quiet | Under 2 sibling light jobs | Observed first failure |
+| --- | --- | --- | --- |
+| Before: host `make check` auto=8 | 0/1 PASS (1/1 fail) | 0/1 PASS (1/1 fail) | `078-m7-tree-sitter.sh`: script `pane close pane-5` got `response_code=last_pane` (deterministic pre-existing test expectation vs area-tab/new pane model) |
+| After: host `make check` auto=4 | 0/1 PASS (1/1 fail) | 0/1 PASS (1/1 fail) | same `078` deterministic failure before timing scripts run |
+| Before: logic `make test` default=6 | 0/1 PASS (1/1 fail) | 0/1 PASS (1/1 fail) | deterministic stages: 2 (`TestSymbolIndexMultiRoot...`/`TestSymbolsTags...` empty candidates), 11 (`socket-demo` read-only/seq), 53 (`open-file large.txt` resolved as `big/large.txt` after Dir focus) |
+| After: logic `make test` default=3 | 0/1 PASS (1/1 fail) | 0/1 PASS (1/1 fail) | same deterministic stage 2/53 (and 11 under preview ordering); job counts in logs/JSON are 4 host / 3 logic |
+| Focused host `--only 088,118 --jobs 4` | 5/5 PASS | 5/5 PASS | none (timing-sensitive scripts stable; `113-render-hotpath` still has its pre-existing deterministic PPM-step failure on `aa0620d`) |
+| Focused logic `--only 54 --jobs 3` | 3/3 PASS | 3/3 PASS | none (stages 17/25/60/53 have pre-existing deterministic fixture/cwd failures on `aa0620d`) |
+
+Limit/caveat honestly recorded: on `aa0620d` the direct full suites are **not
+baseline-green** for reasons unrelated to concurrency: `078` pane-close
+expectation, logic stage 2 symbol fixture/index assertions, stage 11 socket
+demo expectations/seq, stage 53 workspace-relative path resolution (missing
+legacy `base:"workspace"` fixture updates from the per-buffer-cwd work), plus
+focused 17/25/60/113 fixture updates. `112`/owner integration is expected to
+refresh/land those test fixture updates and the committed `test-tiers.json`
+manifest (currently 11 new host scripts 144–155 are unlisted and logic stage
+55's description differs), so `test-coverage.mjs`, `test-gate-selftest.mjs`,
+`test-gate --fast/--full`, `perf-gate-selftest.mjs` and the provenance checks
+remain red/stale on `aa0620d` (pre-existing before this card; no baselines were
+recaptured and no 112 artifacts changed here). The conservative defaults above
+match the already-stable explicit gate settings (host 4 / logic 3) and are the
+chosen policy; no retry masking was introduced.

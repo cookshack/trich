@@ -683,7 +683,8 @@ lifecycle/perf checks (stage 60; optional `lsp-real-smoke.mjs` with clangd).
 
 ### Todo 069 opt-in LSP provider measured numbers (this worktree, shared host)
 
-`make -C logic-go test` (full 60/60 stages, default `--jobs 6`)
+`make -C logic-go test` historical measurement (full 60/60 stages, `--jobs 6`
+at the time; direct default is now `--jobs 3`, todo 113)
 measured `symbol-lsp-check.mjs`: unconfigured hello 4 ms / query 10 ms; lazy
 configured hello 5 ms (no spawn until first symbol query); first LSP spawn+
 definition 71 ms; warm mock definition p50 6 ms / max 10 ms; fallback empty
@@ -1056,23 +1057,32 @@ only (no wall-clock assertions). A full run acquires
 `bin/with-heavy-lock` once at entry; nested invocations inherit
 `TRICH_HEAVY_LOCK_HELD=1` and skip re-locking.
 
-`--jobs N` (or env `TRICH_LOGIC_TEST_JOBS`, default 1, constrained to 1..3 for
-the shared host-load budget) runs independent Node/Go checks concurrently;
-default jobs=1 preserves the exact serial stage order. In parallel mode stages
-1-3 (wrapper build, Go unit tests, C baseline) stay serial prerequisites;
-stages 10 and 19 (global `trich-slice-*` temp-workspace scans) are barriers
-after the parallel batch so concurrent stage temp dirs cannot race them;
-stages 13 (first-frame timing medians), 14 (warm pool/host-load timing), 37
-(windowed timing bounds), 38 (Dir latency p50/max bounds) and 53 (service
-responsiveness/soak) stay serial for deterministic timing assertions. Every
-other stage owns per-stage temp dirs/fixtures/sockets and runs under the
-bounded scheduler with clear per-stage log/failure attribution. Per-stage
-timing rows remain complete (54 rows on PASS), and `unrun` reports skipped
+`--jobs N` (or env `TRICH_LOGIC_TEST_JOBS`, default 3, validated 1..8) runs
+independent Node/Go checks concurrently; explicit `--jobs 1` preserves the
+serial stage order. In parallel mode stages 1, 3, 26 and 42 run as the bounded
+prerequisite phase, then stage 2 and the remaining stages run longest-first
+with stage 14 (`# serial:14` warm standby) run alone after the pool so its
+25 ms host-load bound is deterministic (stages consuming the C baseline use
+stage 3's `TRICH_C_BIN`). Every other stage owns per-stage
+temp dirs/fixtures/sockets and runs under the bounded scheduler with clear
+per-stage log/failure attribution. Per-stage timing rows remain complete (60
+rows on PASS), and `unrun` reports skipped
 stages on failure. Test scripts were also hardened against event-loop idle
 timers/cleanup races (`raceTimeout` clears shutdown deadlines) and the 1MiB
 long-line fixture builds its text linearly; no assertion or fixture bytes
 changed. Deep persistent/in-process architecture conversion remains phase-3
 cards 089-091.
+
+Direct runner concurrency/flake policy (todo 113): `test.sh`/`make -C
+logic-go test` now defaults to `--jobs 3` (was 6) so direct full runs no
+longer oversubscribe timing-sensitive stages under sibling work; explicit
+`--jobs N`/`TRICH_LOGIC_TEST_JOBS`, `--fast`, `--only`, `--list`, timing JSON
+and all 60 stage selections/counts are unchanged. There are no retries or
+hidden skips: first-run failures and stage logs are surfaced exactly as
+before. Under heavy sibling load prefer `--jobs 1`–`2` or the shared
+`bench/test-gate.mjs --full` orchestrator (explicit `--logic-jobs 3`, host 4,
+one outer heavy lock). Reproducer evidence and current main caveats are in
+`bench/TEST-TIERS.md` ("Direct runner concurrency defaults (todo 113)").
 
 `test.sh` runs Go unit tests (`service_test.go`, `socket_test.go`), compiles the C baseline from
 `slice/*.c` into its temp directory (no writes under `slice/`),
@@ -1365,7 +1375,7 @@ gates added.
 
 ## Test harness, tiers, concurrency and coverage (todo 090)
 
-`test.sh` defaults to bounded `--jobs 6` (range 1..8; `--jobs 1` preserves the
+`test.sh` defaults to bounded `--jobs 3` (range 1..8; `--jobs 1` preserves the
 full serial order), supports `--fast` (27-stage documented worker subset),
 `--only LIST` (stage numbers/ranges), `--list` (lock-free stage/tier manifest)
 and `--json PATH`. Real runs still acquire the outer `with-heavy-lock`;
@@ -1388,17 +1398,19 @@ save/saveas/saveall/restore groups; all other stages retain their
 process/socket/stdio/CLI/HTTP/C-parity/timing assertions. The complete
 60-stage coverage matrix, conversion notes, parallel-load robustness notes and
 measured timings live in [`TEST-COVERAGE.md`](TEST-COVERAGE.md). Measured in
-this worktree under the heavy lock: full `--jobs 6` **19.7 s** (54/54; from
-162.8 s serial), fast **7.4 s** (26/26), `--jobs 8` 20.7 s; rebased full gate
-24.3 s; residual bottlenecks are stages 53/38/36/2/11. Further Node-check
-conversions remain for follow-up.
+this worktree under the heavy lock: full `--jobs 6` **19.7 s** (historical
+54/54 serial-before measurement; from 162.8 s serial), fast **7.4 s** (26/26),
+`--jobs 8` 20.7 s; rebased full gate 24.3 s; residual bottlenecks are stages
+53/38/36/2/11. Further Node-check conversions remain for follow-up. Direct
+runner default is now `--jobs 3` (todo 113); the explicit jobs-6 figures above
+are retained as historical measurements, not the current default.
 
 ### Unified fast/full test gate (todo 091)
 
 The test-harness contract above is consumed by
-`bench/test-gate.mjs` (`--fast` runs `test.sh --fast --jobs 4`;
-`--full` runs all 60 stages with `--jobs 5` concurrently with host-wayland and
-m5/check). `test.sh --list` feeds coverage parity (`bench/test-coverage.mjs` /
+`bench/test-gate.mjs` (`--fast` runs `test.sh --fast --jobs 3`;
+`--full` runs all 60 stages with `--jobs 3` concurrently with host-wayland
+at `--host-jobs 4` and m5/check). `test.sh --list` feeds coverage parity (`bench/test-coverage.mjs` /
 `bench/test-tiers.json` / `bench/TEST-TIERS.md`); all 60 stages remain mapped,
 fast is a documented 27-stage subset, and no assertions were removed. Lock
 policy/coverage counts/runbook are in `bench/TEST-TIERS.md` and

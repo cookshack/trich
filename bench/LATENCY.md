@@ -1469,3 +1469,11 @@ should be re-ratified; observed 40.7–50.4 ms with commit→frame p50 ~24 ms),
 large-file windowed ≤ 50 / ≤ 75 ms (observed 15–32 / 63.6–63.7 ms), and
 host-attributable queue+render+commit p95 ≤ 40 ms for service-bound
 scroll/Dir/cockpit with end-to-end left service/frame-pacing bound.
+
+Direct test-runner timing note (todo 113): `make -C host-wayland check` now
+defaults to auto jobs `min(nproc,4)` and `make -C logic-go test` defaults to
+`--jobs 3` for timing-stable repeated runs under sibling load; explicit
+overrides and all timing budgets/assertions are unchanged. See
+`bench/TEST-TIERS.md` ("Direct runner concurrency defaults and timing-flake
+policy (todo 113)") for baseline/reproducer evidence and the open `aa0620d`
+fixture/manifest caveats.

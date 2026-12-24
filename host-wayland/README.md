@@ -306,8 +306,8 @@ no new dependencies.
 ```sh
 cd host-wayland
 make              # generates build/xdg-shell-*, ./trich-host, build/ppm-check, build/host-unit-tests
-make check        # full suite: 79 feature scripts + 5 scheduled top-level cases (4 original suites; editops split)
-make check-fast   # features minus full-only stress/soak tags (runner --fast)
+make check        # full suite: all feature scripts + 5 scheduled top-level cases (4 original suites; editops split)
+make check-fast   # features minus full-only stress/soak tags (runner --fast); see --list for exact selection
 make clean
 ```
 
@@ -325,13 +325,14 @@ comma-separated; selected/skipped counts and names printed); `--fast` skips
 scripts tagged `# fast: 0` (currently `077-m7-windowed.sh` 10MiB/200k stress,
 `078-m7-tree-sitter.sh` M7-T18 large syntax stress, and `101-messages.sh`
 5.6s real-time hot-message timeout soak; default remains full; `make
-check-fast` is the feature-only fast subset, 76 features); `--with-toplevel`
-adds the 5 scheduled top-level cases as `kind=toplevel` entries (84 entries
-total; default runner JSON uses the `trich-host-tests/v1`
-schema); `--jobs N` (default auto = `min(nproc,8)` on the 8-vCPU dev
-container, env `TRICH_HOST_TEST_JOBS` / `make check HOST_TEST_JOBS=N`;
-explicit `--jobs 1` gives serial; each script owns its temp/runtime/socket/PIDs
-so bounded 2–8 jobs are parallel-safe); `--timeout SEC` (default 120, env
+check-fast` is the feature-only fast subset; see `--list` for exact counts); `--with-toplevel`
+adds the 5 scheduled top-level cases as `kind=toplevel` entries (default runner JSON uses the `trich-host-tests/v1`
+schema); `--jobs N` (default auto = `min(nproc,4)` on the 8-vCPU dev
+container; env `TRICH_HOST_TEST_JOBS` / `make check HOST_TEST_JOBS=N`;
+explicit `--jobs 1` gives serial and explicit overrides win, e.g. `--jobs 8`
+or 2–3 under heavy sibling load; each script owns its
+temp/runtime/socket/PIDs so bounded jobs are parallel-safe); `--timeout SEC`
+(default 120, env
 `TRICH_HOST_TEST_TIMEOUT`, per-script hard anti-hang bound; timeout names the
 script and preserves its log); `--json PATH` (or env `TRICH_HOST_TEST_JSON`)
 writes per-script `name`/`kind`/`status`/`wall_ms`/`exit_code`, plus `selected`,
@@ -339,7 +340,8 @@ writes per-script `name`/`kind`/`status`/`wall_ms`/`exit_code`, plus `selected`,
 slowest-first order for baselines/lead gates. Per-script wall ms, total and
 slowest-first summary print to stderr; no tight wall-clock assertions are part
 of `make check`. `make check` variables: `HOST_TEST_JOBS` (default empty = auto
-`min(nproc,8)`; pass 1 for serial), `HOST_TEST_TIMEOUT`, `HOST_TEST_JSON`.
+`min(nproc,4)`; pass 1 for serial, 2-3 under heavy sibling load, or explicit
+4-8); `HOST_TEST_TIMEOUT`, `HOST_TEST_JSON`.
 Optional per-script `# weight: N` headers are runner scheduling hints
 (serial jobs run alone first, then longest-weight jobs start first; selection/
 JSON order stays deterministic).
@@ -350,13 +352,27 @@ once (`flock` on `$git-common-dir/trich-heavy-gate.lock`, override
 `TRICH_HEAVY_LOCK`), exports `TRICH_HEAVY_LOCK_HELD=1`, and runs all feature +
 top-level jobs inside that single outer lock; focused `--list`/`--only` runs
 stay lock-free and nested calls inherit the env without re-locking. Full
-`make check` default is jobs=auto (`min(nproc,8)`; set `HOST_TEST_JOBS=1` for
-serial or 2/3/4 for smaller bounded shards; all top-level/split cases are
+`make check` default is jobs=auto (`min(nproc,4)`; set `HOST_TEST_JOBS=1` for
+serial, `HOST_TEST_JOBS=2`/`3` under heavy sibling load, or explicit 4-8 for
+bounded shards; all top-level/split cases are
 parallel-safe: private `$$` temp/runtime dirs, per-runtime wayland sockets,
 setsid Weston groups and service cleanup). Fast worker subset:
-`./test-headless.sh --fast` (skips `077`/`078`/`101`; 76 features) or a
+`./test-headless.sh --fast` (skips `077`/`078`/`101`) or a
 mapped focused run such as `./test-headless.sh --only 010,097,test-keys.sh
 --with-toplevel --jobs 2`.
+
+Direct runner concurrency/flake policy (todo 113): the default auto cap was
+lowered from `min(nproc,8)` to `min(nproc,4)` after timing-sensitive host
+scripts (`088-man.sh`, `113-render-hotpath.sh`, `118-input-pipeline.sh`)
+flaked under 8-way concurrency plus sibling load while bounded jobs passed.
+No assertions or timing budgets were relaxed and there are no hidden retries:
+failures remain first-run failures and JSON/logs report them unchanged.
+Explicit `--jobs N`, `HOST_TEST_JOBS`, `--fast`, `--with-toplevel`, and
+selection/counts are preserved. For repeated direct runs under load prefer
+`HOST_TEST_JOBS=2`–`3` or the shared `bench/test-gate.mjs --full`
+orchestrator (explicit `--host-jobs 4`, `--logic-jobs 3`, one outer heavy
+lock). Repro/evidence table and current main caveats live in
+`bench/TEST-TIERS.md` ("Direct runner concurrency defaults (todo 113)").
 
 Shared Weston and phase-2 runtime changes (todo 088): the runner starts one
 headless Weston per invocation under `$LOG_DIR/wl` and exports
@@ -5450,7 +5466,8 @@ baseline feature scripts + 4 baseline top-level suites mapped; 68 feature +
   runtime/socket; `078` remains `# serial: 1`.
 - **Commands/timing baseline:**
   `cd host-wayland && make check HOST_TEST_JSON=/tmp/opencode/host-full.json`
-  (default auto jobs; `HOST_TEST_JOBS=1` serial, `--jobs 3` bounded);
+  (default auto jobs now `min(nproc,4)`; `HOST_TEST_JOBS=1` serial, 2-3
+  under heavy sibling load, explicit `--jobs N` preserved);
   `make check-fast HOST_TEST_JSON=/tmp/opencode/host-fast.json`;
   `./test-headless.sh --list|--only SPEC|--fast|--with-toplevel`;
   `./tests/run.sh --only 005,006,test-editops --with-toplevel --jobs 2`.

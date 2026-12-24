@@ -272,3 +272,46 @@ stage/tier listing), `--tier fast|full`/`--fast`, `--skip-logic`,
 `m5/check.mjs --skip-logic --skip-host` so those two stages are replaced,
 not silently skipped; existing `--skip-oracle`/`--skip-real`/
 `--with-workflow`/`--skip-workflow` semantics and stages are unchanged.
+
+## Direct runner concurrency defaults and timing-flake policy (todo 113)
+
+Direct runner defaults are conservative and have no hidden retry policy:
+
+- `host-wayland/tests/run.sh` / `make -C host-wayland check` auto jobs =
+  `min(nproc,4)` (was `min(nproc,8)`).
+- `logic-go/test.sh` / `make -C logic-go test` default `--jobs 3` (was 6).
+- Explicit `--jobs N`, `HOST_TEST_JOBS`, `TRICH_LOGIC_TEST_JOBS` (logic
+  1..8), `--fast`/`--only`/`--with-toplevel`/`--list`, timing JSON, stage/
+  script selections and counts are preserved. `bench/test-gate.mjs` explicit
+  jobs (host fast 5 / full 4, logic 3) and `m5/check.mjs` explicit host 3 /
+  logic 3 are unchanged, so coverage parity/tier membership is unchanged by
+  this card. No assertions or timing bounds were removed/relaxed; a failure is
+  reported on first run with its stage/script log (no silent retries).
+- Runbook under load: direct `make` runs are safe by default on a quiet host;
+  under sibling/heavy load set `HOST_TEST_JOBS=2`–`3` and/or
+  `TRICH_LOGIC_TEST_JOBS=2`, or run `node bench/test-gate.mjs --full` (one
+  outer heavy lock, explicit bounded jobs). Worker fast gate remains
+  `node bench/test-gate.mjs --fast`. Focused `--only` and `--list` host runs
+  remain lock-free; full direct runs still take the single outer heavy lock.
+- Reproducer evidence (2026-12-24, 8-vCPU container, `aa0620d` baseline vs
+  this change; logs kept under `/tmp/opencode/113-*`): quiet and 2-sibling
+  light focused test load direct `make check` runs were blocked before timing
+  measurement by deterministic `078` `last_pane` expectation (1/1 quiet, 1/1
+  load at both auto=8 and auto=4); direct `make test` was blocked by
+  deterministic stages 2 (symbol fixture candidates), 11 (socket-demo
+  expectation/seq) and 53 (`open-file large.txt` resolved as `big/large.txt`)
+  at both jobs=6 and jobs=3 (1/1 quiet, 1/1 load). Focused timing-sensitive
+  host `--only 088,118` passed 5/5 quiet and 5/5 under sibling load at
+  jobs=4; focused logic stage 54 passed 3/3 quiet and 3/3 load at jobs=3;
+  stages 17/25/60/53 and host 113 have pre-existing deterministic fixture/cwd
+  failures on `aa0620d`, so historical timing flake rates could not be
+  independently reproduced on this baseline.
+- Open baseline caveat: on `aa0620d`, `test-coverage.mjs` fails because
+  `test-tiers.json` predates newly landed host scripts 144–155 and logic stage
+  55's name; `test-gate-selftest.mjs` fails 6/15 manifest/coverage-list checks
+  (plus its expected counts 157/109 are stale vs the manifest's 158/110),
+  `perf-gate-selftest.mjs` (4 committed-provenance failures),
+  `test-gate.mjs --fast/--full` (stop at coverage parity), and
+  `check-perf/build/launcher-provenance.mjs` (stale committed harness/commit
+  artifacts) remain red until todo 112 refresh; this card did not recapture
+  or alter those artifacts/baselines.
