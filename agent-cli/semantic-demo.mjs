@@ -2146,14 +2146,17 @@ async function scenarioTopProcesses(tempRoot) {
         r.seq === seq + 1, 'select row mismatch')
   seq = r.seq
 
+  // 127 per-pane modeline: pane rows 11 leave content_rows 10; the processes
+  // summary/header occupies 8 rows (3 + 2 per-CPU + 2 mem + 1 column header)
+  // leaving 2 table rows for 3 processes, so the bottom clamp is y=1.
   r = await step({ op: 'processes', action: 'scroll', y: 50 }, 'scroll y clamp')
-  check(r.ok === true && r.action === 'scroll' && r.scroll.y === 0 &&
+  check(r.ok === true && r.action === 'scroll' && r.scroll.y === 1 &&
         typeof r.pane === 'string' && r.seq === seq + 1, 'scroll y mismatch')
   seq = r.seq
 
   r = await step({ op: 'processes', action: 'scroll', dy: 10 },
                  'scroll dy clamp')
-  check(r.ok === true && r.scroll.y === 0 && r.seq === seq + 1,
+  check(r.ok === true && r.scroll.y === 1 && r.seq === seq + 1,
         'scroll dy mismatch')
   seq = r.seq
 
