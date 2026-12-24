@@ -241,7 +241,7 @@ no new dependencies.
   command-list keys, A-x search, `describe-key` resolution, unbound `s n`/`s t`
   no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
   PPM/log evidence.
-- `tests/144-top-layout-cmdline.sh` — focused todo 120 procps layout and
+- `tests/145-top-layout-cmdline.sh` — focused todo 120 procps layout and
   full-command coverage: multi-line summary band ink (title/Tasks/per-CPU/
   Mem/Swap/state/header), header-aware column-header click at row 7, inert
   summary-row click, table row click, scroll window row_start, default
