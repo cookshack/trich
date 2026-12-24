@@ -2962,7 +2962,12 @@ func (s *contextService) resolveSymbolPosition(req *JsonVal, op string, allowDis
 	if code != "" || b == nil {
 		if hasPath && allowDisk {
 			// Disk-only position target (path supplied, no editable view).
-			raw := pathField
+			// Relative path defaults resolve against the active/target view
+			// current dir (todo 106), preserving absolute/.. attempts per 075.
+			raw, _, baseCode, baseMsg := s.requestPathAttempt(req, pathField)
+			if baseCode != "" {
+				return out, baseCode, baseMsg, nil
+			}
 			abs := filepath.Clean(filepath.Join(s.dirWorkAbs(), filepath.FromSlash(raw)))
 			if filepath.IsAbs(raw) {
 				abs = filepath.Clean(raw)
@@ -3808,7 +3813,12 @@ func (s *contextService) handleDefinition(req *JsonVal, id any, audit *auditMeta
 		}
 		origin := ""
 		if hasPath {
-			origin = pathField
+			resolved, _, baseCode, baseMsg := s.requestPathAttempt(req, pathField)
+			if baseCode != "" {
+				s.respondError(id, baseCode, baseMsg, audit, nil)
+				return
+			}
+			origin = resolved
 		}
 		target := symbolPositionTarget{word: word, path: origin, revision: rev}
 		job := s.newSymbolJobFromRequest(req, id, audit, "definition", false, word, target, true)

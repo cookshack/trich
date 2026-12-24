@@ -2478,43 +2478,57 @@ func (s *contextService) vcTargetUnsaved(workRoot, rawPath string, pathGiven boo
 	return false
 }
 
+// vcActiveTargetPath derives the default VC target path from the active
+// buffer's current-directory model (todo 106). Editable file-backed buffers
+// keep their file path so file-scope diff keeps its file semantics while repo
+// discovery still uses the file parent (the current dir); Dir listings use the
+// exact listed path; output/Code/Markdown use their cwd/worktree/source path.
+// Empty/scratch/builtin targets fall back to workspace root when no target is
+// returned.
 func (s *contextService) vcActiveTargetPath() (string, bool) {
 	if s == nil || s.vm == nil {
 		return "", false
 	}
 	rec := s.vm.byID[s.vm.focus]
+	if rec == nil {
+		if p := s.vm.activePaneState(); p != nil && p.View != "" {
+			rec = s.vm.byID[p.View]
+		}
+	}
 	if rec != nil {
 		switch rec.Kind {
 		case viewKindEditable:
 			// handled below via buffer lookup
 		case viewKindListing:
-			if rec.Dir != nil && rec.Dir.Path != "" && pathAttemptOK(rec.Dir.Path) {
+			p := s.viewCurrentDirAttempt(rec)
+			if rec.Dir != nil && rec.Dir.Path != "" && !isEphemeralAliasPath(rec.Dir.Path) &&
+				pathAttemptOK(rec.Dir.Path) {
 				return rec.Dir.Path, true
 			}
-			return "", false
+			return p, p != ""
 		case viewKindOutput:
 			if rec.Output != nil && rec.Output.Cwd != "" && pathAttemptOK(rec.Output.Cwd) {
 				return rec.Output.Cwd, true
 			}
-			return "", false
+			return s.viewCurrentDirAttempt(rec), true
 		case viewKindMarkdown:
 			if rec.Markdown != nil && rec.Markdown.SourcePath != "" &&
 				pathAttemptOK(rec.Markdown.SourcePath) {
 				return rec.Markdown.SourcePath, true
 			}
-			return "", false
+			return s.viewCurrentDirAttempt(rec), true
 		case viewKindExternal:
 			if rec.External != nil && rec.External.bufferWork != "" &&
 				pathAttemptOK(rec.External.bufferWork) {
 				return rec.External.bufferWork, true
 			}
-			return "", false
+			return s.viewCurrentDirAttempt(rec), true
 		default:
 			return "", false
 		}
 	}
 	var b *Buffer
-	if rec != nil {
+	if rec != nil && s.core != nil {
 		for i := range s.core.Buffers {
 			if s.core.Buffers[i].ID == rec.BufferID {
 				b = s.core.Buffers[i]
@@ -2522,10 +2536,10 @@ func (s *contextService) vcActiveTargetPath() (string, bool) {
 			}
 		}
 	}
-	if b == nil {
+	if b == nil && s.core != nil {
 		b = curBuf(s.core)
 	}
-	if b == nil || b.Name == "" || b.Name == "*scratch*" {
+	if b == nil || b.Name == "" || strings.HasPrefix(b.Name, "*") {
 		return "", false
 	}
 	if !pathAttemptOK(b.Name) {
@@ -2591,10 +2605,46 @@ func (s *contextService) handleVC(req *JsonVal, id any, audit *auditMeta) {
 		rawPath = pv.Str
 		pathGiven = true
 	}
+	workspaceBase := false
 	if !pathGiven {
 		if p, ok := s.vcActiveTargetPath(); ok {
 			rawPath = p
 			pathGiven = true
+			workspaceBase = true
+		} else {
+			workspaceBase = true
+		}
+	}
+	if pathGiven && !workspaceBase {
+		baseMode := "current"
+		if v := jsonGet(req, "base"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				s.respondError(id, "invalid_request", "vc base must be a string", audit, nil)
+				return
+			}
+			if v.Str != "current" && v.Str != "workspace" {
+				s.respondError(id, "invalid_request", "vc base must be current or workspace", audit, nil)
+				return
+			}
+			baseMode = v.Str
+		}
+		baseDir := "."
+		if baseMode == "current" {
+			base, _, baseCode, baseMsg := s.requestCurrentDirBase(req)
+			if baseCode != "" {
+				s.respondError(id, baseCode, baseMsg, audit, nil)
+				return
+			}
+			baseDir = base
+		}
+		rawPath = joinCwdAttempt(baseDir, rawPath)
+		if !pathAttemptOK(rawPath) {
+			s.respondError(id, "invalid_path", "invalid vc path",
+				audit, map[string]any{"no_mutation": true})
+			return
+		}
+		if workspaceBase {
+			// workspaceBase true from default path: already workspace-relative.
 		}
 	}
 	mode := vcModeHead

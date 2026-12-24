@@ -1,0 +1,299 @@
+package logic
+
+import (
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+// Per-buffer/view current directory model (todo 106).
+//
+// Every service view exposes a current directory (`SurfaceView.current_dir`)
+// used as the base for relative path commands aimed at the active pane/view:
+//   - editable file-backed buffer -> parent directory of the buffer path;
+//   - scratch/unsaved editable view -> explicit origin override if set, else
+//     workspace root "." (fallback);
+//   - Dir listing -> exact listed directory (rec.Dir.Path), updated by
+//     enter/up/back/navigate;
+//   - Code/external session -> its buffer/worktree directory when known, else
+//     workspace root fallback;
+//   - shell/compile output -> command cwd when present, else workspace fallback;
+//   - rendered Markdown -> parent directory of the source path, else workspace
+//     fallback;
+//   - builtins/special/processes -> documented workspace fallback ".".
+//
+// Values are path attempts (workspace-relative or absolute) resolved with the
+// todo 075 OS path-attempt policy; no secret/token values are derived here.
+
+func normalizeCwdAttempt(raw string) (string, bool) {
+	if raw == "" || !pathAttemptOK(raw) {
+		return "", false
+	}
+	clean := path.Clean(filepath.ToSlash(raw))
+	if clean == "" {
+		clean = "."
+	}
+	return clean, true
+}
+
+// joinCwdAttempt resolves a user path attempt against a base current dir
+// attempt. Absolute paths and bounded aliases are preserved; relative paths
+// (including `..`) are lexically joined onto the base. The result is still a
+// path attempt validated/attempted by the OS under todo 075.
+func joinCwdAttempt(base, raw string) string {
+	if raw == "" {
+		return raw
+	}
+	if isSamplesAliasPath(raw) || isHomeAliasPath(raw) {
+		return path.Clean(filepath.ToSlash(raw))
+	}
+	cleanRaw := path.Clean(filepath.ToSlash(raw))
+	if strings.HasPrefix(cleanRaw, "/") {
+		return cleanRaw
+	}
+	cleanBase, ok := normalizeCwdAttempt(base)
+	if !ok || cleanBase == "." || cleanBase == "" {
+		return cleanRaw
+	}
+	if strings.HasPrefix(cleanBase, "/") {
+		return path.Clean(cleanBase + "/" + cleanRaw)
+	}
+	return path.Clean(cleanBase + "/" + cleanRaw)
+}
+
+// pathParentAttempt returns the parent directory path attempt for a file path
+// attempt (for example "sub/a.txt" -> "sub", "a.txt" -> ".", "/a" -> "/").
+func pathParentAttempt(file string) string {
+	clean, ok := normalizeCwdAttempt(file)
+	if !ok {
+		return "."
+	}
+	parent := path.Dir(clean)
+	if parent == "" {
+		return "."
+	}
+	return parent
+}
+
+func (s *contextService) bufferForViewRec(rec *serviceViewRec) *Buffer {
+	if s == nil || s.core == nil || rec == nil {
+		return nil
+	}
+	if rec.Kind == viewKindEditable && rec.BufferID > 0 {
+		for _, b := range s.core.Buffers {
+			if b != nil && b.ID == rec.BufferID {
+				return b
+			}
+		}
+	}
+	return nil
+}
+
+// viewCurrentDirAttemptFor is the single current-directory derivation for a
+// view record. It returns a normalized path attempt, always falling back to
+// workspace root ".".
+func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
+	if rec == nil {
+		return "."
+	}
+	switch rec.Kind {
+	case viewKindEditable:
+		var b *Buffer
+		if core != nil {
+			for _, cand := range core.Buffers {
+				if cand != nil && cand.ID == rec.BufferID {
+					b = cand
+					break
+				}
+			}
+		}
+		if b != nil && b.Name != "" && !strings.HasPrefix(b.Name, "*") &&
+			pathAttemptOK(b.Name) && !isEphemeralAliasPath(b.Name) {
+			return pathParentAttempt(b.Name)
+		}
+		if rec.currentDir != "" {
+			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
+				return clean
+			}
+		}
+		return "."
+	case viewKindListing:
+		if rec.Dir != nil && rec.Dir.Path != "" && !isEphemeralAliasPath(rec.Dir.Path) {
+			if clean, ok := normalizeCwdAttempt(rec.Dir.Path); ok {
+				return clean
+			}
+		}
+		return "."
+	case viewKindExternal:
+		if rec.External != nil && rec.External.bufferWork != "" &&
+			!isEphemeralAliasPath(rec.External.bufferWork) {
+			if clean, ok := normalizeCwdAttempt(rec.External.bufferWork); ok {
+				return clean
+			}
+		}
+		return "."
+	case viewKindOutput:
+		if rec.Output != nil && rec.Output.Cwd != "" &&
+			!isEphemeralAliasPath(rec.Output.Cwd) {
+			if clean, ok := normalizeCwdAttempt(rec.Output.Cwd); ok {
+				return clean
+			}
+		}
+		return "."
+	case viewKindMarkdown:
+		if rec.Markdown != nil && rec.Markdown.SourcePath != "" &&
+			!isEphemeralAliasPath(rec.Markdown.SourcePath) &&
+			pathAttemptOK(rec.Markdown.SourcePath) {
+			return pathParentAttempt(rec.Markdown.SourcePath)
+		}
+		return "."
+	default:
+		if rec.currentDir != "" {
+			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
+				return clean
+			}
+		}
+		return "."
+	}
+}
+
+func (s *contextService) viewCurrentDirAttempt(rec *serviceViewRec) string {
+	var core *SliceCore
+	if s != nil {
+		core = s.core
+	}
+	return viewCurrentDirAttemptFor(core, rec)
+}
+
+// activeViewRec prefers the active pane's shown view (the real focus source),
+// falling back to the focused view record.
+func (s *contextService) activeViewRec() *serviceViewRec {
+	if s == nil || s.vm == nil {
+		return nil
+	}
+	if s.vm.focus != "" {
+		if rec := s.vm.byID[s.vm.focus]; rec != nil {
+			return rec
+		}
+	}
+	if p := s.vm.activePaneState(); p != nil && p.View != "" {
+		if rec := s.vm.byID[p.View]; rec != nil {
+			return rec
+		}
+	}
+	return nil
+}
+
+func (s *contextService) currentDirAttemptForRequest(req *JsonVal) string {
+	base, _, code, _ := s.requestCurrentDirBase(req)
+	if code != "" {
+		return "."
+	}
+	return base
+}
+
+// requestCurrentDirBase resolves the explicit base/target context for a path
+// command:
+//   - optional `base:"workspace"` resolves against the workspace WorkRoot;
+//   - optional `base:"current"` (default) resolves against the selected view;
+//   - explicit `view` or `pane` (or `session`) selects that target's dir;
+//   - otherwise the active pane's view (then focused view) current dir is used;
+//   - no current dir / unavailable target view falls back to workspace root ".".
+func (s *contextService) requestCurrentDirBase(req *JsonVal) (base string, rec *serviceViewRec, code, msg string) {
+	baseMode := "current"
+	if req != nil {
+		if v := jsonGet(req, "base"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				return "", nil, "invalid_request", "base must be a string"
+			}
+			switch v.Str {
+			case "current", "workspace":
+				baseMode = v.Str
+			default:
+				return "", nil, "invalid_request", "base must be current or workspace"
+			}
+		}
+	}
+	var targetReq *JsonVal
+	if req != nil && (jsonGet(req, "view") != nil && jsonGet(req, "view").Kind != JSONNull ||
+		jsonGet(req, "pane") != nil && jsonGet(req, "pane").Kind != JSONNull ||
+		jsonGet(req, "session") != nil && jsonGet(req, "session").Kind != JSONNull) {
+		// A copy is unnecessary: pass the original request but avoid the
+		// target keys for base-only mode below.
+		targetReq = req
+	}
+	if targetReq != nil && (baseMode == "current" || baseMode == "workspace") {
+		if v := jsonGet(targetReq, "pane"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString {
+				return "", nil, "invalid_request", "pane must be a string"
+			}
+			if s == nil || s.vm == nil {
+				return "", nil, "pane_not_found", "unknown pane: " + TruncBytes(v.Str, 120)
+			}
+			p := s.vm.findPane(v.Str)
+			if p == nil {
+				return "", nil, "pane_not_found", "unknown pane: " + TruncBytes(v.Str, 120)
+			}
+			if p.View != "" {
+				rec = s.vm.byID[p.View]
+			}
+		}
+		if rec == nil {
+			if v := jsonGet(targetReq, "view"); v != nil && v.Kind != JSONNull {
+				if v.Kind != JSONString {
+					return "", nil, "invalid_request", "view must be a string"
+				}
+				if s == nil || s.vm == nil {
+					return "", nil, "view_not_found", "unknown view: " + TruncBytes(v.Str, 120)
+				}
+				rec = s.vm.byID[v.Str]
+				if rec == nil {
+					return "", nil, "view_not_found", "unknown view: " + TruncBytes(v.Str, 120)
+				}
+			}
+		}
+		if rec == nil {
+			if v := jsonGet(targetReq, "session"); v != nil && v.Kind != JSONNull {
+				if v.Kind != JSONString {
+					return "", nil, "invalid_request", "session must be a string"
+				}
+				if s != nil && s.vm != nil {
+					for _, r := range s.vm.views {
+						if r != nil && r.Kind == viewKindExternal && r.External != nil &&
+							r.External.SessionID == v.Str {
+							rec = r
+							break
+						}
+					}
+				}
+				if rec == nil {
+					return "", nil, "view_not_found", "unknown session: " + TruncBytes(v.Str, 120)
+				}
+			}
+		}
+	}
+	if baseMode == "workspace" {
+		return ".", rec, "", ""
+	}
+	if rec == nil {
+		rec = s.activeViewRec()
+	}
+	if rec == nil {
+		return ".", nil, "", ""
+	}
+	base = s.viewCurrentDirAttempt(rec)
+	if base == "" {
+		base = "."
+	}
+	return base, rec, "", ""
+}
+
+// requestPathAttempt resolves a raw user path for an op request against its
+// target view current directory (or workspace base when requested).
+func (s *contextService) requestPathAttempt(req *JsonVal, raw string) (string, *serviceViewRec, string, string) {
+	base, rec, code, msg := s.requestCurrentDirBase(req)
+	if code != "" {
+		return "", rec, code, msg
+	}
+	return joinCwdAttempt(base, raw), rec, "", ""
+}

@@ -581,7 +581,20 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 				fmt.Sprintf("shell command is too long (max %d bytes)", shellMaxCommandBytes), audit, nil)
 			return
 		}
-		cwd = s.selectedShellCwd()
+		base, _, baseCode, baseMsg := s.requestCurrentDirBase(req)
+		if baseCode != "" {
+			s.respondError(id, baseCode, baseMsg, audit, nil)
+			return
+		}
+		cwd = "."
+		if base != "." {
+			c, cerr := normalizeShellCwd(s.shellRoot(), base)
+			if cerr != nil {
+				s.respondError(id, "invalid_request", cerr.Error(), audit, nil)
+				return
+			}
+			cwd = c
+		}
 	} else {
 		var srcRec *serviceViewRec
 		var code, msg string
@@ -614,7 +627,13 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 			s.respondError(id, "invalid_request", "cwd must be a string", audit, nil)
 			return
 		}
-		c, err := normalizeShellCwd(s.shellRoot(), v.Str)
+		base, _, baseCode, baseMsg := s.requestCurrentDirBase(req)
+		if baseCode != "" {
+			s.respondError(id, baseCode, baseMsg, audit, nil)
+			return
+		}
+		effectiveCwd := joinCwdAttempt(base, v.Str)
+		c, err := normalizeShellCwd(s.shellRoot(), effectiveCwd)
 		if err != nil {
 			s.respondError(id, "invalid_request", err.Error(), audit, nil)
 			return

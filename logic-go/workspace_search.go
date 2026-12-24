@@ -562,6 +562,12 @@ func (s *contextService) handleWorkspaceSearch(req *JsonVal, id any, audit *audi
 	if s.core != nil && s.core.WorkRoot != "" {
 		workRoot = s.core.WorkRoot
 	}
+	baseDir, _, baseCode, baseMsg := s.requestCurrentDirBase(req)
+	if baseCode != "" {
+		s.respondError(id, baseCode, baseMsg, audit, nil)
+		return
+	}
+	rootRel = joinCwdAttempt(baseDir, rootRel)
 	if !pathAttemptOK(rootRel) {
 		s.respondError(id, "invalid_path", "invalid workspace-search path", audit, nil)
 		return

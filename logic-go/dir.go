@@ -101,9 +101,9 @@ type dirListingHeaderSegment struct {
 }
 
 type dirListingHeader struct {
-	Icon     string                      `json:"icon"`
-	Path     string                      `json:"path"`
-	Segments []dirListingHeaderSegment   `json:"segments"`
+	Icon     string                    `json:"icon"`
+	Path     string                    `json:"path"`
+	Segments []dirListingHeaderSegment `json:"segments"`
 }
 
 type dirListingState struct {
@@ -1160,7 +1160,12 @@ func (s *contextService) handleOpenDir(req *JsonVal, id any, audit *auditMeta) {
 		s.respondError(id, "event_failed", "samples directory unavailable", audit, nil)
 		return
 	}
-	norm, err := s.normalizeDirPathFor(rawPath)
+	resolvedPath, _, baseCode, baseMsg := s.requestPathAttempt(req, rawPath)
+	if baseCode != "" {
+		s.respondError(id, baseCode, baseMsg, audit, nil)
+		return
+	}
+	norm, err := s.normalizeDirPathFor(resolvedPath)
 	if err != nil {
 		s.respondError(id, "event_failed", err.Error(), audit, nil)
 		return

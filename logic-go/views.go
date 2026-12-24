@@ -307,6 +307,10 @@ type SurfaceView struct {
 	Processes       *processesPayload  `json:"processes,omitempty"`
 	Markdown        map[string]any     `json:"markdown,omitempty"`
 	Builtin         *builtinViewState  `json:"builtin,omitempty"`
+	// CurrentDir is the additive per-view current directory path attempt
+	// (todo 106): editable file parent, Dir listing path, Code worktree,
+	// output cwd, Markdown source parent, or workspace fallback ".".
+	CurrentDir string `json:"current_dir"`
 }
 
 type domainContext struct {
@@ -379,6 +383,10 @@ type serviceViewRec struct {
 	Processes *processesState
 	Markdown  *markdownState
 	Builtin   *builtinViewState
+	// currentDir is an explicit runtime origin directory for views without a
+	// file/listing/cwd source (for example an unsaved scratch editable view);
+	// path commands resolve against this and file-backed derivations override.
+	currentDir string
 	// contentRev is a monotonic per-view content generation (>=1) used by
 	// view_schema 2 windows; contentGen tracks the buffer textGen last
 	// observed for editable views (0 = not yet synced, so newly created/
@@ -2423,13 +2431,14 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 	budget := viewWindowMaxBytes
 	for _, rec := range vm.views {
 		sv := SurfaceView{
-			ID:        rec.ID,
-			Kind:      rec.Kind,
-			Surface:   rec.Surface,
-			Title:     rec.Title,
-			Editable:  rec.Kind == viewKindEditable,
-			Cursor:    viewCursorState{Kind: "none"},
-			Selection: viewSelectionState{Kind: "none"},
+			ID:         rec.ID,
+			Kind:       rec.Kind,
+			Surface:    rec.Surface,
+			Title:      rec.Title,
+			Editable:   rec.Kind == viewKindEditable,
+			Cursor:     viewCursorState{Kind: "none"},
+			Selection:  viewSelectionState{Kind: "none"},
+			CurrentDir: viewCurrentDirAttemptFor(core, rec),
 		}
 		if !windowed {
 			sv.Lines = []string{""}

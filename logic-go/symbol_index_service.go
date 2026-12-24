@@ -190,7 +190,12 @@ func (s *contextService) handleReferences(req *JsonVal, id any, audit *auditMeta
 		}
 		origin := ""
 		if hasPath {
-			origin = pathField
+			resolved, _, baseCode, baseMsg := s.requestPathAttempt(req, pathField)
+			if baseCode != "" {
+				s.respondError(id, baseCode, baseMsg, audit, nil)
+				return
+			}
+			origin = resolved
 		}
 		target := symbolPositionTarget{word: word, path: origin}
 		job := s.newSymbolJobFromRequest(req, id, audit, "references", false, word, target, true)

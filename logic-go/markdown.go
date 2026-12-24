@@ -613,7 +613,12 @@ func (s *contextService) handleMarkdown(req *JsonVal, id any, audit *auditMeta) 
 			}
 			replace = v.Boolean
 		}
-		rec, code, msg := s.openMarkdownInternal(pv.Str, openIn, orientation, replace, nil)
+		openPath, _, baseCode, baseMsg := s.requestPathAttempt(req, pv.Str)
+		if baseCode != "" {
+			s.respondError(id, baseCode, baseMsg, audit, nil)
+			return
+		}
+		rec, code, msg := s.openMarkdownInternal(openPath, openIn, orientation, replace, nil)
 		if rec == nil {
 			s.respondError(id, code, msg, audit, nil)
 			return
@@ -628,7 +633,12 @@ func (s *contextService) handleMarkdown(req *JsonVal, id any, audit *auditMeta) 
 				s.respondError(id, "invalid_request", "path must be a string", audit, nil)
 				return
 			}
-			overridePath = v.Str
+			resolvedPath, _, baseCode, baseMsg := s.requestPathAttempt(req, v.Str)
+			if baseCode != "" {
+				s.respondError(id, baseCode, baseMsg, audit, nil)
+				return
+			}
+			overridePath = resolvedPath
 			pv = v
 		}
 		_ = pv

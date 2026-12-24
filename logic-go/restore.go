@@ -261,6 +261,10 @@ type restoreView struct {
 	Processes *restoreProcesses `json:"processes,omitempty"`
 	Markdown  *restoreMarkdown  `json:"markdown,omitempty"`
 	Builtin   *restoreBuiltin   `json:"builtin,omitempty"`
+	// CurrentDir is the additive per-view current-dir origin (todo 106) for
+	// views without a file/listing/cwd source (scratch editable views). It is
+	// persisted only as a canonical workspace-relative safe path.
+	CurrentDir string `json:"current_dir,omitempty"`
 	// Presence markers distinguish absent from `null` for `processes` and
 	// `builtin` validation on non-matching views.
 	processesPresent bool
@@ -614,12 +618,21 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			switch rec.Kind {
 			case viewKindEditable:
 				modified := false
+				var ebuf *Buffer
 				for _, b := range s.core.Buffers {
 					if b.ID == rec.BufferID {
+						ebuf = b
 						rv.Title = b.Name
 						rv.Buffer = b.Name
 						modified = b.Modified
 						break
+					}
+				}
+				if ebuf != nil && (ebuf.Name == "" || strings.HasPrefix(ebuf.Name, "*")) {
+					attempt := s.viewCurrentDirAttempt(rec)
+					if attempt != "." && validBufferWorkRel(attempt) &&
+						!isEphemeralAliasPath(attempt) {
+						rv.CurrentDir = attempt
 					}
 				}
 				if isEphemeralAliasPath(rv.Title) || isEphemeralAliasPath(rv.Buffer) {
@@ -2749,6 +2762,16 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			rec.Title = b.Name
 			rec.BufferID = b.ID
 			s.vm.byBufferID[b.ID] = rec
+			if rv.CurrentDir != "" {
+				currentDirBad := !validBufferWorkRel(rv.CurrentDir) ||
+					isEphemeralAliasPath(rv.CurrentDir) ||
+					restoreConfinePath(s.core.WorkRoot, rv.CurrentDir) != nil
+				if currentDirBad {
+					repairViewField("current_dir_dropped")
+				} else if b.Name == "" || strings.HasPrefix(b.Name, "*") {
+					rec.currentDir = rv.CurrentDir
+				}
+			}
 		case viewKindExternal:
 			if rv.External == nil {
 				skipView("missing_external_refs")

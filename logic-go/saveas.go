@@ -166,7 +166,18 @@ func (s *contextService) handleSaveAs(req *JsonVal, id any, audit *auditMeta) {
 		}
 		overwrite = v.Boolean
 	}
-	rel, c, m := s.saveAsRelPath(pathVal.Str)
+	base := s.viewCurrentDirAttempt(rec)
+	if v := jsonGet(req, "base"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString || (v.Str != "current" && v.Str != "workspace") {
+			s.respondError(id, "invalid_request", "base must be current or workspace", audit, nil)
+			return
+		}
+		if v.Str == "workspace" {
+			base = "."
+		}
+	}
+	effectivePath := joinCwdAttempt(base, pathVal.Str)
+	rel, c, m := s.saveAsRelPath(effectivePath)
 	if c != "" {
 		s.respondError(id, c, m, audit, nil)
 		return

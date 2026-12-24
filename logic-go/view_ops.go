@@ -262,7 +262,11 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 		}
 		replace = v.Boolean
 	}
-	openPath := path.Str
+	openPath, _, baseCode, baseMsg := s.requestPathAttempt(req, path.Str)
+	if baseCode != "" {
+		s.respondError(id, baseCode, baseMsg, audit, nil)
+		return
+	}
 	created := false
 	if create && isEphemeralAliasPath(path.Str) {
 		s.respondError(id, "invalid_request",
@@ -270,7 +274,7 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 		return
 	}
 	if create {
-		norm, ok := normalizeAttemptPath(path.Str)
+		norm, ok := normalizeAttemptPath(openPath)
 		if !ok || isEphemeralAliasPath(norm) {
 			s.respondError(id, "invalid_request",
 				confinedPathError("invalid open-file path", path.Str), audit, nil)
@@ -669,8 +673,10 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 					})
 				return
 			}
+			originDir := s.currentDirAttemptForRequest(req)
 			rec := s.vm.newView(viewKindEditable, "document", b.Name)
 			rec.BufferID = b.ID
+			rec.currentDir = originDir
 			s.vm.byBufferID[b.ID] = rec
 			s.core.Current = findBuffer(s.core, b.Name)
 			s.vm.newAreaTabWithPane(rec.ID)
