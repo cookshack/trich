@@ -325,6 +325,30 @@ A GNOME `.desktop` file works the same way (`Exec=sh -c 'cd <path> && exec <path
 The same `top` command (`A-x top` or `command run top`) remains available in
 every trich.
 
+Per-profile top defaults (todo 064) can be set in the dedicated monitor
+profile with the option layers, for example:
+
+```sh
+./bin/trich-profile --profile Monitor opt set top.intervalMs 2000
+./bin/trich-profile --profile Monitor opt set top.sort.key mem_pct
+./bin/trich-profile --profile Monitor opt set top.commandMode comm
+./bin/trich-profile --profile Monitor opt set top.showPerCpu false
+./bin/trich-profile --profile Monitor opt set top.hiddenColumns '["shr_bytes","profile","context"]'
+# or a shared default for every profile (profile/init still override it):
+./bin/trich-profile --global opt set top.units bytes
+```
+
+Validated keys/ranges are listed in the option schema above; the Options
+overlay (`A-x options`) shows/edit/reset them in profile or global scope through
+the existing bridge. `top.intervalMs` is overridden by an explicit
+`--proc-tick-ms`; service-consumed top options take effect when the profile
+config is regenerated on the next launch/restart, while `top.hiddenColumns` and
+`top.units` apply live to the host renderer. Read-only scope: `top` observes
+processes only (host `/proc`, no `/environ`, bounded/redacted cmdline); the
+owner-approved safe actions are copy/focus-own-session/open-own-log only and
+all destructive process actions are deferred/unsupported (PROCESSES.md §2.2),
+and filter text/history is window-only and never persisted or logged.
+
 Durability behavior:
 
 - Closing/reopening a trich's window detaches/reattaches only the host; its
@@ -570,6 +594,14 @@ native options:
 | `code.variant.agent` | str | default `""` | |
 | `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
 | `query.model.local` | str | default `mistral` | |
+| `top.intervalMs` | int | `1000`, range 100..60000 | default top sampler interval; explicit `--proc-tick-ms` wins |
+| `top.sort.key` | str | enum of processes sort keys, default `cpu_pct` | default sort for newly created top views |
+| `top.sort.direction` | str | dynamic enum `asc|desc` | derived from `top.sort.key` when unset; numeric defaults desc, text asc |
+| `top.commandMode` | str | enum `full|comm`, default `full` | initial top display; cmdline stays bounded/redacted |
+| `top.showPerCpu` | bool | `true` | initial per-CPU `%CpuN` summary lines default |
+| `top.showMemLines` | bool | `true` | initial `MiB Mem`/`MiB Swap` lines default |
+| `top.hiddenColumns` | array | default `[]`; items enum of process column keys | host-rendered visibility (payload columns unchanged) |
+| `top.units` | str | enum `human|bytes`, default `human` | host memory/size cell units |
 
 `core.theme.palette` is the additive palette-family selection for the host
 named theme families (`solarized` legacy dark/light + `modern` modern-dark/
@@ -592,8 +624,9 @@ The effective config keeps schema `trich-init/v1` and adds an additive sorted
 verified by existing contract fixtures/tests). Each entry has `type`, `source`
 (`default|global|global_init|profile|init`), `shadowed`, `sensitive`, present
 `layers` (including `global_init`; redacted to `true` markers for sensitive names), optional static `default`,
-`dynamic`, `enum`, `min`, `max`, and `value_type` (for string-valued structs
-such as `core.vc.github.pr.dirs`). `option_meta` is bounded (max 128 keys,
+`dynamic`, `enum`, `items` (array item enum, e.g. `top.hiddenColumns`),
+`min`, `max`, and `value_type` (for string-valued structs such as
+`core.vc.github.pr.dirs`). `option_meta` is bounded (max 128 keys,
 oversized layer values reduced to presence markers) and deterministic; when
 init config owns a key its persisted profile copy is hidden from `option_meta`
 so repeated runs are byte-stable, and removing init reveals the profile layer

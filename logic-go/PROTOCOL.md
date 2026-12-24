@@ -2508,6 +2508,26 @@ unchanged.
   service/host argv or logs). Service flags: `--proc-root PATH` (default
   `/proc`), `--proc-tick-ms N` (default 1000; 1..60000), `--proc-manual-tick`
   (test-only deterministic virtual clock), `--processes-access host|socket|off`.
+- Options / polish (todo 064, `PROCESSES.md` §2.3): effective top options
+  follow the shared schema/layers (defaults < global < global_init < profile <
+  init) with validated keys `top.intervalMs` (int 100..60000, default 1000;
+  explicit `--proc-tick-ms` wins), `top.sort.key` (valid processes sort key,
+  default `cpu_pct`), `top.sort.direction` (dynamic enum `asc|desc`, derived
+  from key when unset), `top.commandMode` (`full|comm`, default `full`;
+  cmdline remains bounded/redacted), `top.showPerCpu`/`top.showMemLines`
+  (bool default true), `top.hiddenColumns` (array of column-key enum, host
+  visibility only; payload `columns` stays complete) and `top.units`
+  (`human|bytes`, host renderer). New views use the configured defaults;
+  restore's saved sort/filter/cursor overrides `top.sort.*` and display toggles
+  still are not persisted. Options overlay lists/edits/resets these through the
+  scope-aware profile/global bridge (enum/int/bool actions; validation rejects
+  invalid values without echo; no values or process data in logs). Host top is
+  processes-scoped only: expanded `top sort <key>` commands for every sort key
+  share the service `sort` action with `s m`/`s p`, `M`/`P` and header clicks
+  (no new global or conflicting `s` chords), and the filter prompt keeps a
+  bounded window-only Up/Down history (never persisted/logged, text redacted).
+  Default interval/update/frame/editor-RTT/parallel-load numbers live in
+  `bench/results/top-bench.json` + `bench/LATENCY.md`.
 - `/proc/<pid>/environ` is never opened. Todo 120 supersedes v1 cmdline-off:
   `/proc/<pid>/cmdline` is read bounded (`processesMaxCmdlineBytes+1` bytes) by
   default and rendered redacted (`PROCESSES.md` §6.2: NUL split/join, control/

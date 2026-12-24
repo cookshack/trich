@@ -182,7 +182,15 @@ if (d.options["minimap.enabled"] !== true || d.options["minimap.text.type"] !== 
     || d.options["code.model.agent"] !== "deepseek/deepseek-v4.1-flash"
     || d.options["code.variant.agent"] !== ""
     || d.options["query.search.url.prefix"] !== "https://google.com/search?q="
-    || d.options["query.model.local"] !== "mistral")
+    || d.options["query.model.local"] !== "mistral"
+    || d.options["top.intervalMs"] !== 1000
+    || d.options["top.sort.key"] !== "cpu_pct"
+    || d.options["top.commandMode"] !== "full"
+    || d.options["top.showPerCpu"] !== true
+    || d.options["top.showMemLines"] !== true
+    || d.options["top.units"] !== "human"
+    || JSON.stringify(d.options["top.hiddenColumns"]) !== "[]"
+    || d.options["top.sort.direction"] !== undefined)
   fail("static defaults missing")
 const metaKeys = Object.keys(d.option_meta || {})
 if (metaKeys.join(",") !== [...metaKeys].sort().join(",")) fail("option_meta keys not sorted")
@@ -206,6 +214,21 @@ if (mnt.type !== "array" || mnt.dynamic !== true
 const prd = d.option_meta["core.vc.github.pr.dirs"]
 if (prd.type !== "struct" || prd.value_type !== "str"
     || JSON.stringify(prd.default) !== "{}") fail("pr dirs meta shape " + JSON.stringify(prd))
+const tsi = d.option_meta["top.intervalMs"]
+if (tsi.type !== "int" || tsi.min !== 100 || tsi.max !== 60000
+    || tsi.default !== 1000 || tsi.source !== "default"
+    || tsi.shadowed !== false) fail("top interval meta shape " + JSON.stringify(tsi))
+const tsk = d.option_meta["top.sort.key"]
+if (tsk.type !== "str" || tsk.default !== "cpu_pct" || !tsk.enum.includes("mem_pct")
+    || !tsk.enum.includes("ref")) fail("top sort key meta shape " + JSON.stringify(tsk))
+const tsd = d.option_meta["top.sort.direction"]
+if (tsd.type !== "str" || tsd.dynamic !== true || tsd.default !== undefined
+    || JSON.stringify(tsd.enum) !== JSON.stringify([ "asc", "desc" ]))
+  fail("top sort direction meta shape " + JSON.stringify(tsd))
+const thc = d.option_meta["top.hiddenColumns"]
+if (thc.type !== "array" || JSON.stringify(thc.default) !== "[]"
+    || !Array.isArray(thc.items) || !thc.items.includes("rss_bytes")
+    || !thc.items.includes("ref")) fail("top hidden columns meta shape " + JSON.stringify(thc))
 for (const f of [ "commands", "bindings", "places", "roots" ]) if (JSON.stringify(d[f]) !== "[]") fail(f)
 if (JSON.stringify(d.warnings) !== "[{\"code\":\"init_missing\"}]") fail("warnings " + JSON.stringify(d.warnings))
 ' || fail "missing init contract"

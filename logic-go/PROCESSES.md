@@ -606,6 +606,59 @@ an unauthorized caller receives `capability_denied`. No process control/signal/
 kill/renice/attach syscall or code path exists; adding any requires a future
 explicit owner decision.
 
+### 2.3 Top option defaults, host polish, and scope (todo 064)
+
+Top options use the existing 044/045 layers and committed schema
+(`defaults < global < global_init < profile < init.mjs Opt.set`; explicit
+CLI/service flags win downstream). Known keys (validated strictly by
+`bin/trich-option-schema.mjs` and its Go mirror; unknown keys stay preserved):
+
+| key | type | default / rule | consumed by |
+| --- | --- | --- | --- |
+| `top.intervalMs` | int | `1000`, range 100..60000 | sampler default interval; explicit `--proc-tick-ms` wins |
+| `top.sort.key` | str | enum of valid processes sort keys, default `cpu_pct` | default sort for newly created views |
+| `top.sort.direction` | str | enum `asc\|desc`, dynamic (unset derives numeric `desc` / text `asc` from the key) | default direction for newly created views |
+| `top.commandMode` | str | enum `full\|comm`, default `full` | initial display mode (cmdline stays bounded/redacted per §6.2) |
+| `top.showPerCpu` | bool | `true` | initial summary per-CPU lines default |
+| `top.showMemLines` | bool | `true` | initial `MiB Mem`/`MiB Swap` lines default |
+| `top.hiddenColumns` | array | default `[]`; items enum of column keys (`pid`, `user`, `pr`, `ni`, `virt_bytes`, `rss_bytes`, `shr_bytes`, `state`, `cpu_pct`, `mem_pct`, `time`, `comm`, `profile`, `context`, `kind`, `ref`) | host-rendered column visibility (payload `columns` stays complete/normative) |
+| `top.units` | str | enum `human\|bytes`, default `human` | host-rendered memory/size cell units (`K/M/G` vs exact bytes) |
+
+The Options overlay (`A-x options`, `/` profile or global scope) lists all
+effective options including these keys and their source/shadowed metadata;
+Enter toggles bools and cycles enum values, `top.intervalMs` steps through
+bounded presets, script `options set/delete` validates whole values
+(invalid/out-of-range/enum/item values rejected without echoing values), and
+`d`/delete/reset removes the selected layer key so the value falls back
+profile -> global -> default. Overlay edits persist through the existing
+scope-aware window-state bridge only to the selected profile/global store;
+host-rendered `top.hiddenColumns`/`top.units` apply live, while service-consumed
+keys apply to new/restored views after the profile config is next generated
+(new service launch/restart, like other launcher-consumed options). Option
+stores/logs/artifacts never contain process rows/PIDs/comm/cmdline/env or
+secret values; option values are never echoed in validation/bridge logs.
+
+Host polish (processes-scoped only; no new global keymap defaults):
+- Existing `s m`/`s p` presets, direct `M`/`P`, header clicks, and
+  `top sort <key>` commands all share the same service `sort` action
+  (`toggle:true` on same field, default direction on switch). Command registry
+  adds processes-scoped commands for every sort key (`comm`, `context`, `cpu`,
+  `kind`, `mem`, `ni`, `pid`, `ppid`, `pr`, `profile`, `ref`, `rss`, `shr`,
+  `state`, `threads`, `time`, `user`, `virt`), discoverable via A-x /
+  describe-key without conflicting with Dir `s` chords (`s n`/`s t` stay
+  unbound no-ops on top).
+- Filter prompt (`top filter` / command) keeps a bounded window-only history
+  (16 entries x 160 bytes, newest first) recalled with Up/Down or C-p/C-n/A-p/
+  A-n inside the top-filter prompt only; history is never persisted to
+  restore/option stores, never logged (prompt text remains redacted), and does
+  not change pending-key/echo/prompt precedence (typing in the prompt never
+  shows a pending `[s]`). Filter text is still excluded from logs/artifacts.
+- Header geometry, sort-direction marker, summary visibility toggles (`1`/`m`
+  or option defaults), selection highlight, scrollbar table-viewport
+  alignment, resize/windowed layout, theme/font/zoom, pane modeline, and tab
+  title/icon behavior stay coherent with §1.2/§1.3, `view-scroll`, and the
+  existing host tests (131/132/145/158/160/161 plus focused 163).
+
 ---
 
 ## 3. Update, `seq`, and subscription policy
@@ -1041,11 +1094,13 @@ JSON key, which is always `"processes"`):
   SHR/TIME+/memory/task/scan counters, command lines, `command_mode`,
   `show_per_cpu`, `show_mem_lines`, environment,
   action target identity, log overlay contents, errors, `host_token` or any
-  token, sampled rows/events. Restored processes views resume the default
-  display configuration (`command_mode:"full"`, `show_per_cpu:true`,
-  `show_mem_lines:true`) without persisting any sampled cmdline text or
-  display-mode/visibility state. Process data and summary/rows are absent
-  from the restore file even if a sample was visible when saved.
+  token, sampled rows/events. Restored processes views resume the configured
+  default display configuration (`top.commandMode` default `"full"`,
+  `top.showPerCpu`/`top.showMemLines` default `true`) without persisting any
+  sampled cmdline text or display-mode/visibility state; saved `processes`
+  sort/filter/cursor/selected_id still override the `top.sort.*` option
+  defaults on load. Process data and summary/rows are absent from the restore
+  file even if a sample was visible when saved.
 - **On load:** restore creates/recreates the single `processes` view record in
   the saved layout. The same view id may be referenced by multiple pane/tab
   occurrences in the saved layout (one record, multiple occurrences, as with
@@ -1179,3 +1234,20 @@ JSON key, which is always `"processes"`):
    `.state`/`.frame`/`.trace` bytes remain byte-identical; `make -C
    trich test` passes including the new stage; later host checks
    run twice plus `make -C host-wayland check`.
+8. **Top options, polish, and monitor evidence (todo 064):**
+   Go tests (`process_top_options_test.go`, `option_schema_test.go`) cover
+   top.* schema type/range/enum/array-item validation without value leaks,
+   static/dynamic defaults and layer precedence, service defaults
+   (`top.intervalMs`/sort/command/visibility), explicit `--proc-tick-ms`
+   precedence over the option, invalid fallback, and profile-config parsing.
+   Host `tests/163-top-options-polish.sh` covers top.* option rows and
+   profile scope, Options overlay enum/int/bool edit, validation rejection,
+   delete/reset, live hidden-column/unit frame changes, dynamic header click
+   geometry (4 summary rows when per-CPU/mem lines are hidden), expanded sort
+   commands, filter history Up/Down recall with redacted logs/no pending
+   leakage, theme/zoom/pending cancellation, and secret/token/comm non-leak.
+   `bench/top-bench.mjs` + committed `bench/results/top-bench.json` record
+   reproducible headless-Weston numbers for monitor idle CPU/RSS at default
+   interval, top update/frame cost, editor RTT with top open, and default
+   sampling under 3 parallel nice-10 jobs (aggregate counts/timings only, no
+   paths/tokens/process data).

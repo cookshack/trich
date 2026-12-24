@@ -321,6 +321,17 @@ no new dependencies.
   drag/arrow/hit-testing restricted to the table viewport across toggles (no
   summary/header scrollbar targets), dark/light PPM gutter-top evidence,
   surface scoping on editable, and secret/token non-leak in logs/PPMs.
+- `tests/163-top-options-polish.sh` — focused todo 064 top options/polish
+  coverage: profile top.* option rows and scope in the Options overlay
+  (sampling interval, sort key/direction, command mode full/comm, summary
+  visibility bools, hidden columns array, units human/bytes), Enter enum/int
+  stepping, `options set` valid/invalid-value rejection and delete/reset,
+  live hidden-columns/units PPM frame changes, dynamic 4-row summary header
+  click geometry, expanded processes-scoped `top sort time|rss|user|state`
+  commands with default directions (no extra `s` chords; `s m`/`s p` kept),
+  window-only top-filter prompt history Up/Up/Down recall with redacted logs
+  and no pending `[s]` leakage while the prompt is active, theme/zoom/pending
+  cancel precedence, and secret/token/filter/comm non-leak in logs/PPMs.
 - `test-keys.sh` — focused headless acceptance test for the live xkb
   `handle_key_event` path using synthetic evdev keycodes/modifier state
   (`rawkey`): live `C-x A-b` from Dir/editable/Options/Buffers/Man/Code,
@@ -1912,9 +1923,20 @@ Commands:
   `top previous`, `top refresh`, `top close`, `top sort cpu` (`s p`), `top
   sort mem` (`s m`), `top toggle cpu lines` (`1`), `top toggle mem lines`
   (`m`), `top toggle command` (`c`), and `top sort
-  comm|context|kind|pid|profile|ref`; uppercase `M`/`P` direct sort keys are
-  describe-key aliases for `top sort mem`/`top sort cpu` on the processes
-  surface only.
+  comm|context|kind|mem|ni|pid|ppid|pr|profile|ref|rss|shr|state|threads|time|user|virt`;
+  uppercase `M`/`P` direct sort keys are describe-key aliases for `top sort
+  mem`/`top sort cpu` on the processes surface only, and all sort commands,
+  `s m`/`s p` and header clicks share the same service sort action (no new
+  global or conflicting `s` chords; Dir `s n`/`s t` remain unbound no-ops on
+  top). The filter prompt keeps a bounded window-only history (Up/Down/C-p/
+  C-n/A-p/A-n; never persisted or logged; text stays redacted and never
+  leaks pending tokens while typing). Todo 064 top.* options shown in the
+  Options overlay (profile/global scope, Enter cycles bool/enum and steps
+  `top.intervalMs` presets; script set/delete validates and resets) apply
+  `top.hiddenColumns` and `top.units` live in the host renderer; service-side
+  defaults (`top.intervalMs`, `top.sort.*`, `top.commandMode`,
+  `top.showPerCpu`/`top.showMemLines`) apply to new/restored views when the
+  profile config is regenerated.
 
 Host keys `C-x 0`/`C-x 1`/`C-x 2`/`C-x 3` now match these command actions
 (M7-T10): `C-x 2` sends horizontal `split` (stacked panes top/bottom), `C-x 3`

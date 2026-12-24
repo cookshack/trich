@@ -50,3 +50,15 @@ explicitly via `trich-profile migrate`; see `bin/PROFILE-STORE.md`.
 Bindings/places/commands stay in `init.mjs`; secrets stay out of opt stores.
 See `bin/README.md` ("Option layers and `trich-profile`") for usage, migration,
 and the owner worked example.
+
+Built-in `top` (`A-x top` / `command run top`) is a normal read-only process
+table available in every profile/context (`logic-go/PROCESSES.md`). A durable
+monitor is just a profile whose own context service keeps a `top` tab open on
+its own workspace, e.g.
+`cd <trich> && exec ./bin/trich --profile Monitor --runtime <trich>/out/monitor --open top`
+(see `bin/README.md` "Monitor trich (`top`) durability workflow" for GNOME
+shortcut/`.desktop` recipes). Per-profile top defaults such as sampling
+interval, sort preset, command-mode display, summary visibility, hidden columns
+and units are `top.*` options managed with `trich-profile`/the Options overlay;
+the committed performance numbers are in `bench/results/top-bench.json` and
+`bench/LATENCY.md`.

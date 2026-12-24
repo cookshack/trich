@@ -1068,6 +1068,24 @@ trich-service --help
   (`policy:"deferred"`, `no_mutation:true`); no process-control/signal code path
   exists. Audit logs carry only action/result/source/actor/target kind/profile/
   context/decision/reason (no PID/comm/cmdline/env/paths/log contents/tokens).
+  Top polish/options/evidence (todo 064, `PROCESSES.md` §2.3):
+  `process_top_options_test.go` proves top.* schema validation/clamping
+  (`top.intervalMs` 100..60000, sort key/direction enum, command mode
+  full/comm, per-CPU/mem bools, hiddenColumns item enum, units human/bytes),
+  layer defaults/precedence, service application to new views, explicit
+  `--proc-tick-ms` precedence, invalid-option fallback and profile-config
+  parsing without value leaks. The Options overlay lists/edits/resets top.*
+  through the existing scope-aware layers/bridge; `top.hiddenColumns` and
+  `top.units` apply live in the host renderer while service-consumed options
+  apply when the profile config is next generated. Host `top` keeps the
+  existing `s m`/`s p`, `M`/`P`, header-click sort parity, adds
+  processes-scoped `top sort <key>` commands for every sort key without new
+  conflicting `s` chords, and adds bounded window-only filter prompt history
+  (Up/Down/C-p/C-n/A-p/A-n; never persisted/logged, redacted in prompt logs).
+  `tests/163-top-options-polish.sh` covers those paths/PPM/dynamic header
+  geometry/no-leak, and `bench/top-bench.mjs` records monitor idle CPU/RSS at
+  default interval, update/frame cost, editor RTT with top open and sampling
+  under parallel load in `bench/results/top-bench.json` (`bench/LATENCY.md`).
 
 ## Warm start (M3-T4)
 
