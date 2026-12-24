@@ -911,13 +911,19 @@ M3-T6 rendering and routing:
   top status/minibuffer bar, spanning the full content width above the pane
   layout) whenever `layout.tabs` is non-empty; with 0 tabs the bar is hidden
   completely with no reserved row (panes start at content row 0). Tab IDs and
-  active tab/index come from the service layout; entries render an active
-  bracket (`[title]`) plus close bracket, and a fixed two-cell save-icon slot
-  at the left of the bar shows a Trich-style save icon when the active pane's
-  editable buffer is modified. Dir tab titles replace the visible `Dir `
-  service-title prefix with the native folder mode icon plus the readable dir
-  name/path (for example folder icon + `.` or `src`), while underlying service
-  titles/logs stay stable; tab hit geometry accounts for the icon width.
+  active tab/index come from the service layout; entries render clean titles
+  with no `[ ]` bracket glyphs: one leading padding cell, the title/icon cells
+  and one trailing cell, with identical active/inactive entry widths and
+  spacing (title/icon cells + 2 cells). The current/active tab title, Dir
+  folder icon/label and close target use the palette emphasis color
+  (`text_emph`), while every non-current tab uses regular tab text
+  (`tab_text`, matching Trich `--clr-text`/`--clr-emph`); a fixed two-cell
+  save-icon slot at the left of the bar shows a Trich-style save icon in
+  `text_emph` when the active pane's editable buffer is modified. Dir tab
+  titles replace the visible `Dir ` service-title prefix with the native
+  folder mode icon plus the readable dir name/path (for example folder icon +
+  `.` or `src`), while underlying service titles/logs stay stable; tab hit
+  geometry accounts for the icon width.
   Panes have no tab strips: each pane renders only its rect, active surface
   lines with clipping, and the editable cursor bar on the focused editable
   surface. The top status line has no save/mode icon slots
@@ -933,13 +939,15 @@ M3-T6 rendering and routing:
   and used for divider rendering and pointer hit-testing. Status line reports
   active surface kind/session/status or Dir path/entries/cursor.
 - Pointer clicks hit-test the area tab bar first only when visible on content
-  row 0: clicking a non-active tab selects it by `tab_id` (or view+`tab_index`
-  fallback), clicking an active tab's close bracket sends `tab action:"close"`
-  (including the last open tab, which removes it and hides the bar), and empty
-  bar space is consumed without a request. With 0 tabs the hidden bar consumes
-  no hit-testing (no stale tab clicks; row 0 clicks reach the pane content
-  directly). Clicks then hit-test pane rects, focus a non-active pane, and send
-  `set-point` only for editable surfaces. Dir panes
+  row 0: clicking any cell of a non-active tab selects it by `tab_id` (or
+  view+`tab_index` fallback); on the active tab its leading padding, title/icon
+  cells are a safe no-op and its trailing close-hit cell (the single cell
+  immediately after the title, where the removed `]` bracket used to be) sends
+  `tab action:"close"` (including the last open tab, which removes it and
+  hides the bar); empty bar space is consumed without a request. With 0 tabs
+  the hidden bar consumes no hit-testing (no stale tab clicks; row 0 clicks
+  reach the pane content directly). Clicks then hit-test pane rects, focus a
+  non-active pane, and send `set-point` only for editable surfaces. Dir panes
   handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
   PageDown send `view-scroll` for layout panes (Dir page keys move the point).
   Keyboard input applies to the focused editable surface; external/listing
@@ -1905,14 +1913,14 @@ change to canonical v0 `.state`/`.frame`/`.trace` or Dir/Code metadata.
 | `prompt_bg` | `#282828` | `#e8ead8` cyanVeryLight |
 | `prompt_border` | `#3a3a3a` | `#268bd2` blue |
 | `pane_divider` | `#443a3a` | `#93a1a1` base1 |
-| `tab_bg` | `#2c2828` | `#eee8d5` base2 |
-| `tab_bg_focused` | `#423836` | `#cbe1df` blueLight |
+| `tab_bg` | `#15414b` base02Light | `#eee8d5` base2 |
+| `tab_bg_focused` | `#083e55` blueLight | `#cbe1df` blueLight |
 | `pane_focus_border` | `#268bd2` blue | `#268bd2` blue |
 | `pane_focus_top` | `#268bd2` nb0 blue | `#268bd2` nb0 blue |
 | `text_primary` (buffer/panes) | `#e6e6e6` | `#586e75` base01 |
 | `text_dim` (title/status) | `#d8d8d8` | `#657b83` base00 |
-| `text_emph` (focused tab/overlay) | `#f0f0f0` | `#002b36` base03 |
-| `tab_text` (unfocused) | `#c0c0c0` | `#657b83` base00 |
+| `text_emph` (active tab title/Dir icon/label/close target, save icon, overlay) | `#fdf6e3` base3 | `#002b36` base03 |
+| `tab_text` (inactive tab title/Dir icon/label) | `#839496` base0 | `#657b83` base00 |
 | `cursor` | `#e6b060` | `#268bd2` blue |
 | `dir_selected_bg` | `#384656` | `#cbe1df` blueLight |
 | `code_selected_bg` | `#58452c` | `#cbe1df` blueLight |
@@ -1928,7 +1936,13 @@ byte-identical; light draws diff add/delete/replace row fills (Code fixture rows
 `diff-add`/`diff-del`; `diff-replace` is in the palette for future patch kinds).
 Focused Dir rows, Code selected rows, host prompts (status fill + top border),
 execute/session-picker/attention overlays, the area tab bar, pane focus borders,
-dividers, split panes, zoom and cursor all use the active palette.
+dividers, split panes, zoom and cursor all use the active palette. The area
+tab bar uses `tab_bg_focused` for its row fill, `text_emph` for the active tab
+title/close target and save icon, and `tab_text` for every non-current tab
+title/close target (dark/light both visibly distinguish active vs inactive);
+tab labels draw no `[ ]` brackets, and hit-testing follows the same
+leading-padding + title/icon + trailing-cell entry grid (the active trailing
+cell is the close target).
 
 Trich's current-pane emphasis (`css/bred.css` `.frame.current > .paneWW.current`
 inset `0 0.2rem var(--clr-nb0)`) is drawn as `pane_focus_top`: an nb0 blue bar
@@ -4568,9 +4582,11 @@ with wrap-around; `close` removes the area tab (including last/only tab above),
 leaves view records live for reopen, and activates the deterministic neighbor
 for non-last closes. Host tab-bar clicks, `A-1..A-9` and `close tab` send
 area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
-payloads without IDs); clicking the close bracket on the active tab sends
-`tab close`, empty bar space is consumed as a safe no-op, and stale tab
-indices/clicks are safe no-ops. Close buffer (`C-x k`/close-buffer) removing the
+payloads without IDs); clicking the trailing close-hit cell after the active
+tab title sends `tab close` (active title/leading clicks are a safe no-op and
+any non-active entry cell selects), empty bar space is consumed as a safe
+no-op, and stale tab indices/clicks are safe no-ops. Close buffer
+(`C-x k`/close-buffer) removing the
 last buffer/view with no live views also leaves the blank hidden-bar 0-tab
 area (no synthetic scratch tab); other live views keep fallback. The area tab
 bar renders a two-cell save-icon slot for the active pane's editable modified
@@ -4587,10 +4603,13 @@ hiding the bar, shared editable buffer and Dir view identity, service layout
 snapshots (panes carry no tab fields), one-tab-bar/0-tab PPM geometry with/without
 bar, restore roundtrip, command/describe-key metadata, and token non-leak;
 `tests/080-m8-feedback-close.sh` covers tab/close-buffer last-tab 0-tab state;
-`tests/149-tab-bar-zero.sh` covers active close-bracket last-tab click, hidden
-bar/no reserved row, stale clicks/redraw/scroll/no-op stability and reopen
-geometry in legacy dark + windowed light zoomed modes; `test-keys.sh` covers
-live `rawkey` `C-t`.
+`tests/149-tab-bar-zero.sh` covers active trailing close-hit cell last-tab
+click, hidden bar/no reserved row, stale clicks/redraw/scroll/no-op stability
+and reopen geometry in legacy dark + windowed light zoomed modes;
+`tests/152-tabbar-emph.sh` covers active `text_emph` vs inactive `tab_text`
+title and Dir icon/label colors, no-bracket padding cells and active-close /
+inactive-select hit geometry across legacy dark/light, windowed light zoomed
+and scale-2 dark PPMs; `test-keys.sh` covers live `rawkey` `C-t`.
 
 The exact status/log string stays `¯\_(ツ)_/¯` (UTF-8), but hosts whose
 installed fonts lack Katakana (DejaVu Sans Mono, minimal containers) previously

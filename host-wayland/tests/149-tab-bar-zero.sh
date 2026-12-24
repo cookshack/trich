@@ -4,12 +4,12 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 149. Focused last-tab / 0-tab tab-bar visibility and geometry regression:
-#      close tabs one-by-one including the last via the active tab close
-#      bracket click, verify 0 tabs + tab bar hidden with no reserved row
-#      (service pane y=0/full rows, PPM identical across redraw/focus/scroll/
-#      no-op clicks), verify stale tab clicks consume nothing, then reopen via
-#      C-t / open-file and verify the bar/geometry/click mapping return.
-#      Runs legacy dark default size and windowed light zoomed size.
+#      close tabs one-by-one including the last via the active tab trailing
+#      close-hit cell click, verify 0 tabs + tab bar hidden with no reserved
+#      row (service pane y=0/full rows, PPM identical across redraw/focus/
+#      scroll/no-op clicks), verify stale tab clicks consume nothing, then
+#      reopen via C-t / open-file and verify the bar/geometry/click mapping
+#      return. Runs legacy dark default size and windowed light zoomed size.
 
 TZ_DIR="$TMP/tabzero"
 TZ_WORK="$TZ_DIR/work"
@@ -109,9 +109,10 @@ EOF
   run_tz_host "$tz_mode" "$tz_mode/before" "$tz_mode_dir/before.txt" \
     "$tz_mode_dir/before.ppm" "$tz_extra"
 
-  # Compute the active tab close bracket center from the observed viewport
-  # metrics (margin=8*scale, tabs start after 4*scale + 2-cell icon slot;
-  # a.txt title=5 cells, active entry lead=1 cell -> close bracket cell 6).
+  # Compute the active tab trailing close-hit cell center from the observed
+  # viewport metrics (margin=8*scale, tabs start after 4*scale + 2-cell icon
+  # slot; a.txt title=5 cells, entry lead=1 cell -> close-hit cell 6, the cell
+  # after the title where the removed `]` bracket used to be).
   TZ_MODE_DIR="$tz_mode_dir" node <<'NODE'
 const fs = require('fs')
 const dir = process.env.TZ_MODE_DIR
@@ -223,11 +224,11 @@ if (!before.steps[1] || !/response_ok=1 /.test(before.steps[1].line))
 one(before.steps[1].reqs, /op=open-file .*fields="path":"a\.txt"/, 'before open-file request')
 const baseSeq = seqOf(before.steps[1])
 
-// Step 1: click active a.txt close bracket -> closes the only/last tab.
+// Step 1: click active a.txt trailing close-hit cell -> closes only/last tab.
 const s1 = st(after.steps, 1, 'after')
-one(s1.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'bracket close last tab request')
-none(s1.tabs, /reason=last_tab/, 'bracket close last tab refusal')
-one(s1.bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'bar hidden after bracket close')
+one(s1.reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close-hit last tab request')
+none(s1.tabs, /reason=last_tab/, 'close-hit last tab refusal')
+one(s1.bars, /^info host_tab_bar event=ok action=close visible=0 tabs=0 active_tab_index=-1 /, 'bar hidden after close-hit close')
 one(s1.panes, / x=\d+ y=0 cols=\d+ rows=\d+ /, '0-tab pane begins at content row 0')
 const hiddenRows = Number((s1.panes.slice(-1)[0].match(/ rows=(\d+) /) || [])[1])
 if (!hiddenRows) fail('0-tab pane rows missing')
@@ -301,7 +302,7 @@ const closeBase = Number((closeReq.match(/base_seq=(\d+)/) || [])[1])
 if (!closeBase || seqOf(s1) !== closeBase + 1 || seqOf(s1) <= baseSeq)
   fail('last-tab close seq mismatch base=' + closeBase + ' step=' + seqOf(s1) +
     ' before=' + baseSeq)
-console.log('  149 ' + mode + ': bracket close last -> hidden bar rows ' +
+console.log('  149 ' + mode + ': close-hit close last -> hidden bar rows ' +
   hiddenRows + ', stale clicks/scroll/no-ops stable, reopen rows ' +
   visibleRows + ' + select/close geometry PASS')
 NODE
