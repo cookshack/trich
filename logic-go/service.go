@@ -1500,9 +1500,11 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		caps = append(caps, "code-containers")
 	}
 	surfaceKinds := []string{viewKindEditable, viewKindExternal, viewKindListing, viewKindOutput}
-	if builtinRequested {
-		// Appended before markdown/processes so processes stays last for
-		// legacy capability negotiation compatibility.
+	if builtinRequested || !procRequested {
+		// Advertised by default (and when requested); omitted for legacy
+		// capabilities:["processes"]-only hello so the committed processes
+		// trace fixture stays byte-identical. Appended before markdown/
+		// processes so processes stays last for that legacy negotiation.
 		surfaceKinds = append(surfaceKinds, viewKindBuiltin)
 	}
 	if !procRequested || mdRequested {

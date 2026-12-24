@@ -792,6 +792,23 @@ trich-service --help
   `--opencode-reattach-delay`, or HTTP/SSE live events) with update events/`seq`;
   missing/unreachable sessions become structured `reattach:"error"` attention
   without blocking the editor or other contexts.
+- Persistent built-in pane surfaces (todo 098, additive `builtin` op): About,
+  Options, Samples, Man, Buffers list, Describe Buffer, Describe Cmd, Messages
+  and VC are service-owned non-editable `kind:"builtin"` view records with
+  canonical surface/title/read-only metadata, singleton reuse/focus semantics,
+  per-view live selection and independent per-pane scroll, normal MRU ring/
+  bury/replace/tab/split/close-buffer/tab-close lifecycle, and `hello`
+  `builtin-buffers` capability (`surface_kinds` includes `builtin` by default
+  and before markdown/processes; legacy processes-only hello/trace fixtures
+  stay byte-identical). The service stores only safe identity/restore-policy
+  metadata (host renders all content: About/Options/Man/VC/Messages/etc. per
+  card 118); restore persists canonical `kind:"builtin"` identity/layout/ring/
+  scroll with `identity` vs `cleared` policies, never content/selection/paths/
+  secrets, repairs invalid metadata, quarantines wrong-kind/unknown/duplicate
+  built-in entries, and rejects unknown secret fields transactionally.
+  `builtin_views_test.go` covers metadata/ring/reuse/per-pane state/About->
+  Dir->bury/close/role/conflict/restore salvage/round-trip/no-leak; canonical
+  `.state`/`.frame`/`.trace` and existing v0/v1 fixtures are unchanged.
 - Built-in `top`/processes surface (todo 059, contract
   [`PROCESSES.md`](PROCESSES.md)): `--proc-root PATH` selects a read-only procfs
   fixture root (default `/proc`), `--proc-tick-ms N` the sampling interval

@@ -128,6 +128,23 @@ func TestBuiltinSurfacesMetadataRingReuseAndPerPaneState(t *testing.T) {
 		t.Fatalf("surface_kinds ordering unexpected: %v", kinds)
 	}
 
+	// A default (non-processes) hello advertises the builtin kind; a
+	// processes-only hello keeps the legacy list for the committed trace.
+	hDefault := builtinReq(t, svc, ioc, `{"v":1,"id":"hello-default","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	if hDefault["ok"] != true {
+		t.Fatalf("default hello failed: %v", hDefault)
+	}
+	defaultKinds, _ := hDefault["surface_kinds"].([]any)
+	defaultBuiltin := false
+	for _, k := range defaultKinds {
+		if k == viewKindBuiltin {
+			defaultBuiltin = true
+		}
+	}
+	if !defaultBuiltin {
+		t.Fatalf("default hello surface_kinds missing builtin: %v", defaultKinds)
+	}
+
 	// Every listed built-in surface gets one stable persistent record with
 	// canonical kind/surface/title/mode/restore policy metadata.
 	ids := map[string]string{}
