@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 147. Focused last-tab / 0-tab tab-bar visibility and geometry regression:
+# 149. Focused last-tab / 0-tab tab-bar visibility and geometry regression:
 #      close tabs one-by-one including the last via the active tab close
 #      bracket click, verify 0 tabs + tab bar hidden with no reserved row
 #      (service pane y=0/full rows, PPM identical across redraw/focus/scroll/
@@ -32,10 +32,11 @@ start_tz_service() {
     --opencode-fixture "$TZ_FIXTURE" \
     >"$TZ_DIR/svc-$tz_name.out" 2>"$TZ_DIR/svc-$tz_name.err" &
   TZ_PID=$!
+  SVC_PID=$TZ_PID
   i=0
   while [ ! -S "$TZ_SOCK" ] && [ "$i" -lt 500 ]; do
     if ! kill -0 "$TZ_PID" 2>/dev/null; then
-      echo "test: 147 service $tz_name exited early" >&2
+      echo "test: 149 service $tz_name exited early" >&2
       cat "$TZ_DIR/svc-$tz_name.err" >&2 || true
       exit 1
     fi
@@ -43,7 +44,7 @@ start_tz_service() {
     i=$((i + 1))
   done
   [ -S "$TZ_SOCK" ] || {
-    echo "test: 147 service $tz_name socket missing" >&2
+    echo "test: 149 service $tz_name socket missing" >&2
     cat "$TZ_DIR/svc-$tz_name.err" >&2 || true
     exit 1
   }
@@ -51,9 +52,13 @@ start_tz_service() {
 
 stop_tz_service() {
   if [ -n "${TZ_PID:-}" ]; then
+    tz_old=$TZ_PID
     kill -TERM "$TZ_PID" 2>/dev/null || true
     wait "$TZ_PID" 2>/dev/null || true
     TZ_PID=""
+    if [ "${SVC_PID:-}" = "$tz_old" ]; then
+      SVC_PID=""
+    fi
   fi
 }
 
@@ -65,6 +70,7 @@ run_tz_host() {
   tz_extra=$5
   shift 5
   set +e
+  # shellcheck disable=SC2086
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
     timeout 45 "$BIN" --socket "$TZ_SOCK" --token-file "$TZ_TOKEN" \
     --role edit --work "$TZ_WORK" --width 800 --height 400 \
@@ -73,17 +79,17 @@ run_tz_host() {
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then
-    echo "test: 147 host $tz_name/$tz_out exited $rc" >&2
+    echo "test: 149 host $tz_name/$tz_out exited $rc" >&2
     cat "$TZ_DIR/$tz_out.out" "$TZ_DIR/$tz_out.err" >&2 || true
     exit 1
   fi
   grep -q '^stage ready ' "$TZ_DIR/$tz_out.err" || {
-    echo "test: 147 host $tz_name/$tz_out missing ready" >&2
+    echo "test: 149 host $tz_name/$tz_out missing ready" >&2
     cat "$TZ_DIR/$tz_out.err" >&2 || true
     exit 1
   }
   if grep -q 'response_ok=0' "$TZ_DIR/$tz_out.out"; then
-    echo "test: 147 host $tz_name/$tz_out rejected a script step" >&2
+    echo "test: 149 host $tz_name/$tz_out rejected a script step" >&2
     grep 'script_step .*response_ok=0' "$TZ_DIR/$tz_out.out" >&2 || true
     exit 1
   fi
@@ -111,7 +117,7 @@ const fs = require('fs')
 const dir = process.env.TZ_MODE_DIR
 const out = fs.readFileSync(dir + '/before.out', 'utf8')
 const vp = out.match(/^info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/m)
-if (!vp) { console.error('test: 147 missing viewport metrics'); process.exit(1) }
+if (!vp) { console.error('test: 149 missing viewport metrics'); process.exit(1) }
 const scale = Number(vp[3]), cell = Number(vp[4]), lineH = Number(vp[5]),
   contentTop = Number(vp[6])
 const margin = 8 * scale
@@ -142,12 +148,12 @@ NODE
   stop_tz_service
   if grep -Fq "$tz_tok_value" "$tz_mode_dir"/*.out "$tz_mode_dir"/*.err \
       "$TZ_DIR"/svc-"$tz_mode".* "$TZ_WORK"/* 2>/dev/null; then
-    echo "test: 147 capability token leaked into $tz_mode output/log/workspace" >&2
+    echo "test: 149 capability token leaked into $tz_mode output/log/workspace" >&2
     exit 1
   fi
   if grep -aFq "$tz_tok_value" "$tz_mode_dir"/*.ppm \
       "$tz_mode_dir"/steps/*.ppm 2>/dev/null; then
-    echo "test: 147 capability token leaked into $tz_mode PPM" >&2
+    echo "test: 149 capability token leaked into $tz_mode PPM" >&2
     exit 1
   fi
 
@@ -155,7 +161,7 @@ NODE
 const fs = require('fs')
 const dir = process.env.TZ_MODE_DIR
 const mode = process.env.TZ_MODE
-function fail(msg) { console.error('test: 147 ' + mode + ' ' + msg); process.exit(1) }
+function fail(msg) { console.error('test: 149 ' + mode + ' ' + msg); process.exit(1) }
 function parse(file) {
   const lines = fs.readFileSync(file, 'utf8').split('\n')
   const steps = []
@@ -295,7 +301,7 @@ const closeBase = Number((closeReq.match(/base_seq=(\d+)/) || [])[1])
 if (!closeBase || seqOf(s1) !== closeBase + 1 || seqOf(s1) <= baseSeq)
   fail('last-tab close seq mismatch base=' + closeBase + ' step=' + seqOf(s1) +
     ' before=' + baseSeq)
-console.log('  147 ' + mode + ': bracket close last -> hidden bar rows ' +
+console.log('  149 ' + mode + ': bracket close last -> hidden bar rows ' +
   hiddenRows + ', stale clicks/scroll/no-ops stable, reopen rows ' +
   visibleRows + ' + select/close geometry PASS')
 NODE

@@ -4520,7 +4520,7 @@ hiding the bar, shared editable buffer and Dir view identity, service layout
 snapshots (panes carry no tab fields), one-tab-bar/0-tab PPM geometry with/without
 bar, restore roundtrip, command/describe-key metadata, and token non-leak;
 `tests/080-m8-feedback-close.sh` covers tab/close-buffer last-tab 0-tab state;
-`tests/147-tab-bar-zero.sh` covers active close-bracket last-tab click, hidden
+`tests/149-tab-bar-zero.sh` covers active close-bracket last-tab click, hidden
 bar/no reserved row, stale clicks/redraw/scroll/no-op stability and reopen
 geometry in legacy dark + windowed light zoomed modes; `test-keys.sh` covers
 live `rawkey` `C-t`.
