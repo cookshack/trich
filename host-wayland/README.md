@@ -141,6 +141,14 @@ no new dependencies.
   footer scroll separation, multi-segment Dir links, non-git fallback no-op,
   light/dark/scale PPM evidence, bounded safe footer/action logs and token/
   remote-URL/branch/path/buffer-content non-leak.
+- `tests/161-per-pane-modelines.sh` — todo 127 per-pane modeline coverage:
+  every pane in single/vertical/horizontal splits with distinct
+  Dir/editable/Code/processes buffers renders its own top modeline row inside
+  its pane rect with pane-local mode/save/modified/disk metadata; modeline
+  pointer focus vs active no-op, modeline/content hit boundaries, pane-local
+  scroll/damage, edit/undo/save and `[disk]` suffix only in the owning pane,
+  dark/light/windowed/scale/tiny PPMs, hidden-tab-bar/blank startup geometry,
+  partial/full redraw parity and token non-leak.
 - `test-headless.sh` + `tests/` — full headless Weston acceptance suite
   (`make check`): `test-headless.sh` is a thin deterministic aggregator over
   feature scripts `tests/NNN-*.sh` with shared setup/helpers in
@@ -998,11 +1006,27 @@ M3-T6 rendering and routing:
   folder mode icon plus the readable dir name/path (for example folder icon +
   `.` or `src`), while underlying service titles/logs stay stable; tab hit
   geometry accounts for the icon width.
-  Panes have no tab strips: each pane renders only its rect, active surface
-  lines with clipping, and the editable cursor bar on the focused editable
-  surface. The top status line has no save/mode icon slots
-  (no clickable modeline icon): status/echo/prompt/yell/execute text starts at
-  the left margin, and a top-bar click outside window controls opens A-x.
+  Panes have no tab strips: each pane renders its own top modeline row
+  (`HOST_PANE_MODELINE_ROWS=1`, one `line_h`) inside its pane rect, with that
+  pane's own mode icon, save/modified icon slot and status label (mode name
+  plus buffer name, plus ` [disk]` when that pane's editable buffer is
+  modified on disk). Content viewport rows start below that modeline row:
+  editable/Dir/Code/processes/special-view/prompt bands, pane-local scroll
+  compensation and damage geometry all inset below it (Dir's pinned header and
+  y/n/goto bands follow below). Blank
+  startup and hidden-tab-bar/tabless geometry preserve the todo 121 rule: with
+  the tab bar hidden (live hidden tab or 0 tabs) panes stay at `y=0` with full
+  rows and the top pane modeline starts at `content_top`; with the bar visible
+  panes start at `y=1` and the modeline is the first row inside each pane.
+  Core/no-service renders one non-clickable modeline row at `content_top` (no
+  tab bar). Known residual (pending logic change): the service `view-scroll`
+  clamp for editable panes still uses the wire pane row count while the host
+  reserves the modeline row, so editable bottom-end scroll can stop one row
+  short until the service clamp is updated; host-side content/scroll geometry
+  already subtracts the modeline row. The global top status line still has no
+  save/mode icon slots (no clickable modeline icon): status/echo/prompt/yell/
+  execute text starts at the left margin, and a top-bar click outside window
+  controls opens A-x.
   Layout splits
   follow the service wire schema:
   orientation `horizontal` stacks panes top/bottom (Electron Bred **pane**
@@ -1020,8 +1044,14 @@ M3-T6 rendering and routing:
   `tab action:"close"` (including the last open tab, which removes it and
   hides the bar); empty bar space is consumed without a request. With 0 tabs
   the hidden bar consumes no hit-testing (no stale tab clicks; row 0 clicks
-  reach the pane content directly). Clicks then hit-test pane rects, focus a
-  non-active pane, and send `set-point` only for editable surfaces. Dir panes
+  reach the pane content directly). Clicks hit each pane's top modeline row
+  first: clicking a non-focused pane's modeline focuses that pane and logs
+  `host_modeline_pointer action=focus pane=... view="..." mode_key=...
+  source=pointer` (no set-point/view request); clicking the already-focused
+  pane's modeline logs `action=noop` with no request. Modeline rows expose the
+  pointer cursor while content rows keep their text/row cursor. Below the
+  modeline, clicks hit-test pane content rects, focus a non-active pane, and
+  send `set-point` only for editable surfaces. Dir panes
   handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
   PageDown send `view-scroll` for layout panes (Dir page keys move the point).
   Keyboard input applies to the focused editable surface; external/listing
@@ -2825,35 +2855,47 @@ the emphasis colour because `Ed.setIcon(..., 'save', 'save')` gives the slot
 `setModifiedFromSaved` (undo/redo) and view init set `modified=0`/blank.
 Tabs carry only the mode icon, not the modified state.
 
-The native host mirrors this without adding a pane row: the single area tab
-bar reserves the two-cell icon slot at the left and draws the same
-Trich-style floppy save icon (palette `text_emph`, blank when clean) when the
-active pane of the active area tab has an editable entry with
-`buffer.modified`/top-level `modified` set. The top
-status line has no save or mode icon slot and no `[+]` suffix: status, echo,
-prompt, say/yell and execute text starts at the left margin and is the only
-thing drawn in the top bar left region. Core has no area tab bar, so its
-modified state is reflected in the status/surface/indicator logs and PPM
-transitions rather than a top-bar icon. Service-mode `modified` transitions on
-edit, save, undo, revert-buffer and save-as update the area-tab icon
-automatically from the parsed `ServiceViewEntry` (`buffer.modified` with
-additive top-level `modified` fallback).
+The native host renders Electron-style per-pane modelines at the top of every
+pane holding a buffer (todo 127): each service pane in a single window,
+vertical split, or horizontal split has its own one-row modeline inside its
+pane rect (mode icon, save/modified icon slot, and status label), derived from
+that pane's `ServiceViewEntry` (`buffer.modified` with additive top-level
+`modified` fallback). The save slot draws the same Trich-style floppy save
+icon (palette `text_emph`, blank when clean) when that pane's editable buffer
+is modified; edit, save, undo, revert-buffer and save-as transitions update
+only the owning pane's modeline. The single area tab bar still reserves the
+two-cell icon slot at the left and draws a save icon for the active pane's
+modified editable buffer; the global top status line still has no save or mode
+icon slot and no `[+]` suffix: status, echo, prompt, say/yell and execute text
+starts at the left margin and is the only thing drawn in the top bar left
+region. Core/no-service renders one non-clickable modeline row at `content_top`
+(no area tab bar), so its modified state appears in the modeline save slot plus
+the status/surface/indicator logs and PPM transitions.
 
-External disk changes do not replace the save icon: the focused editable status
-text gains a `[modified on disk]` suffix while the service reports
-`modified_on_disk`, and flagged panes emit additive `info host_disk_indicator
-surface=service pane=... view=... buffer="..." focused=0|1
-modified_on_disk=1 indicator=disk` lines; clean/cleared frames remain
-byte-identical to the existing status output.
+External disk changes do not replace the save icon: the owning pane's modeline
+label appends ` [disk]` and its `host_modeline` log sets `disk=1` (`modified`
+still reflects the buffer's own dirty state), while non-owning panes keep
+`disk=0`. The existing focused editable top status text keeps its
+`[modified on disk]` suffix while the service reports `modified_on_disk`, and
+only flagged owner panes emit additive `info host_disk_indicator surface=service pane=...
+view=... buffer="..." focused=0|1 modified_on_disk=1 indicator=disk` lines;
+disk PPM/log changes stay within the owning pane modeline row (plus the global
+top status), and clean/cleared frames remain byte-identical to the prior
+status output.
 
 Additive log: `info host_modified_indicator surface=service|core pane=... view=...
 buffer="..." editable=0|1 modified=0|1 indicator=blank|save tab_icon=0|1
-status_icon=0 focused=0|1`, emitted each rendered frame. `status_icon` is
-always 0 because the top bar no longer reserves a status-icon slot. `test-headless.sh`
-checks clean/modified/undo/save/save-as/revert log transitions, PPM area-tab
-save-icon slot pixels for service panes, topbar plain-status pixels (no icon
-or `[+]` change across clean/edit/undo for core and service), plus token
-non-leak.
+status_icon=0 focused=0|1`, emitted each rendered frame per pane. `status_icon`
+is always 0 because the top bar no longer reserves a status-icon slot;
+`tab_icon` reflects the area-tab bar save slot, while per-pane modeline save
+state/geometry is in `host_modeline` (`modified`/`disk`/`save_x/y/w/h`/
+`row_y`/`row_h` above). `test-headless.sh` checks clean/modified/undo/save/
+save-as/revert log transitions, PPM area-tab and per-pane modeline save-icon
+slot pixels, topbar plain-status pixels (no icon or `[+]` change across
+clean/edit/undo for core and service), plus token non-leak. `tests/161-per-pane-modelines.sh`
+covers per-pane edit/undo/save/disk ownership, modeline/pointer geometry,
+pane-local scroll/damage, hidden-tab/core blank geometry and partial/full
+redraw parity.
 
 ## Run-this-line / run-code / run-region (host commands + script hooks)
 
@@ -4284,17 +4326,23 @@ duplication, focus cycling and both-pane PPM ink coverage.
 
 Electron Bred's `.edMl` modeline begins with an `edMl-type` mode icon (derived
 from the buffer's mode/language and drawn as a native 14px-class vector)
-followed by `.edMl-mod` save icon and status text. The native top status bar
-no longer draws either icon slot: status/echo/prompt/yell/execute text starts
-at the left margin, and there is no clickable status modeline icon or cursor
-interception over the top bar (a pointer click anywhere on the top bar outside
-window controls opens A-x execute and logs `info topbar_click
-action=execute ...`). Mode metadata is still derived only from safe existing
-view data: service focused entry kind/path/extension (`editable`, `Dir`,
-`Code`, `Shell`, `Compile`) or core current buffer name/syntax. It covers text
+followed by `.edMl-mod` save icon and status text. The native host renders
+this as a per-pane top modeline row inside each pane rect (see "Modified-buffer
+indication" and pane chrome above): service panes each show their own mode
+icon, save/modified slot and mode/name label; core/no-service shows one
+non-clickable row at `content_top`. The global top status bar still draws
+neither icon slot: status/echo/prompt/yell/execute text starts at the left
+margin, and there is no clickable status modeline icon or cursor interception
+over the top bar (a pointer click anywhere on the top bar outside window
+controls opens A-x execute and logs `info topbar_click action=execute ...`).
+Mode metadata is still derived per pane only from safe existing view data:
+service entry kind/path/extension/processes (`editable`, `Dir`, `Code`,
+`Shell`, `Compile`, `processes`/`top`) or core current buffer name/syntax. It
+covers text
 (`text`), language badges/letter fallbacks (`go`/`letter-g`, `c`/`letter-c`,
 `javascript`, `python`, `json`, `markdown`, `diff`, `sql`, `html`, `xml`,
-`makefile`, `cmake`, `css`), Dir folder, Code robot, and shell prompt icons, each
+`makefile`, `cmake`, `css`), Dir folder, Code robot, and shell prompt icons,
+plus `top`/text for the processes surface, each
 drawn with bounded geometry from the active dark/light palette (`text_emph`)
 where used. When the gitignored MIT Bootstrap Icons font is present
 (`../bin/trich-fetch-icons`, or `make icons`), those mode/language icons render
@@ -4314,16 +4362,30 @@ host_dir_tab pane=... index=... title="Dir ." label="." icon=dir cells=4
 active=1`); the underlying service title/log fields stay `Dir ...`, while tab
 hit/pointer selection geometry includes the icon width.
 
-Additive `info host_modeline surface=... pane=... view=... mode_key=...
-mode_name=... lang=... icon=... icon_kind=... modified=... clickable=0
-icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status` logs provide
-per-render metadata evidence; geometry/clickable fields are zero because the
-top bar has no icon slot and `host_modeline_click` no longer fires on top-bar
-clicks. They never include option values or capability tokens.
+Additive per-render per-pane evidence: `info host_modeline surface=service|core
+pane=... view=... mode_key=... mode_name=... lang=... icon=... icon_kind=...
+modified=0|1 disk=0|1 clickable=0|1 icon_x=... icon_y=... icon_w=... icon_h=...
+slot=... save_x=... save_y=... save_w=... save_h=... pane_x=... pane_y=...
+pane_w=... pane_h=... row_y=... row_h=... focused=0|1 source=modeline`.
+Service panes emit one row per pane with `clickable=1` and geometry clipped to
+the owning pane; core/no-service emits one `surface=core pane=- clickable=0`
+row; missing/invalid metadata uses zero geometry and `source=modeline`.
+`row_y` is the modeline row top, `row_h` its clipped height, `pane_y` the pane
+rect top, `slot` the icon slot width, and `save_x/y/w/h` the modified save
+slot geometry; `modified`/`disk` are pane-local. A modeline pointer click logs
+`info host_modeline_pointer action=focus|noop pane=... view="..." mode_key=...
+source=pointer` (focus only for a non-active pane, active click is a no-op
+with no request/set-point). The legacy `host_modeline_click` top-bar click
+path no longer fires; top-bar clicks keep `topbar_click` execute behavior.
+Logs never include option values or capability tokens.
 `test-headless.sh` covers service editable/Dir/Code and core mode metadata
 logs, plain top-bar PPM (first status ink at the left margin, no reserved icon
 slots in dark/light), top-bar click-to-execute, and Dir tab folder icon/log/PPM
-plus icon-width pointer tab selection.
+plus icon-width pointer tab selection. `tests/161-per-pane-modelines.sh` covers
+per-pane mode metadata/icons across Dir/editable/Code/processes splits, modeline
+pointer focus/no-op, owner-only `[disk]` suffix, hidden-tab-bar/core blank
+geometry, dark/light/windowed/scale/tiny PPMs, partial/full redraw parity and
+token non-leak.
 
 ## Native describe buffer (`describe buffer`, `C-h b`)
 
@@ -5514,8 +5576,9 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
 original baseline feature scripts + 4 baseline top-level suites remain mapped;
-current main has 98 feature scripts and 5 scheduled top-level cases in the
-full tier, parity counts in `bench/TEST-TIERS.md`, no assertion removed).
+current main has 99 feature scripts and 5 scheduled top-level cases — 104
+full host cases, 96 fast features — and mapped coverage totals 175 full / 127
+fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in
   `TEST-COVERAGE.md`. Baseline measured on this branch before rewrite: 70
