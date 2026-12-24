@@ -537,21 +537,22 @@ type contextService struct {
 	vcJobs                 map[string]*vcJob
 	vcWG                   sync.WaitGroup
 	// todo 059 processes/top surface state and background sampler.
-	procRoot       string
-	procAttribRoot string
-	procTickMs     int
-	procManualTick bool
-	procAccessMode string
-	hostToken      string
-	procSampler    *procSampler
-	procScanner    *procScanner
-	procNotify     chan struct{}
-	procMu         sync.Mutex
-	procPending    *procPendingSample
-	procSamples    int64
-	procSkipped    int64
-	procCoalesced  int64
-	procLastDurMs  int64
+	procRoot         string
+	procAttribRoot   string
+	procTickMs       int
+	procManualTick   bool
+	procAccessMode   string
+	procTickExplicit bool
+	hostToken        string
+	procSampler      *procSampler
+	procScanner      *procScanner
+	procNotify       chan struct{}
+	procMu           sync.Mutex
+	procPending      *procPendingSample
+	procSamples      int64
+	procSkipped      int64
+	procCoalesced    int64
+	procLastDurMs    int64
 	// todo 066 cached async symbol/tags queries (off the serialized loop).
 	symbolEvents chan symbolEvent
 	nextQueryID  uint64

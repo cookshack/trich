@@ -17,7 +17,14 @@
           "minimap.text.type": "blocks",
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
-          "ruler.col": 100
+          "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human"
         },
         "option_meta": {
           "code.model.agent": {
@@ -147,6 +154,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           }
         },
         "layers": {
@@ -218,6 +341,13 @@
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 95,
           "shared.key": "init",
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human",
           "unknown.global": {
             "a": 1
           },
@@ -405,6 +535,122 @@
               "init": true
             }
           },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
+          },
           "unknown.global": {
             "type": "struct",
             "source": "global",
@@ -503,7 +749,14 @@
           "minimap.text.type": "blocks",
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
-          "ruler.col": 90
+          "ruler.col": 90,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human"
         },
         "option_meta": {
           "code.model.agent": {
@@ -639,6 +892,122 @@
               "profile": 90
             },
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           }
         },
         "layers": {
@@ -701,6 +1070,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human",
           "unknown.null": null
         },
         "option_meta": {
@@ -862,6 +1238,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           },
           "unknown.null": {
             "type": "null",
@@ -1057,6 +1549,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human",
           "z.unknown.000": 0,
           "z.unknown.001": 1,
           "z.unknown.002": 2,
@@ -1326,6 +1825,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           },
           "z.unknown.000": {
             "type": "int",
@@ -2280,78 +2895,6 @@
             "layers": {
               "global": 105
             }
-          },
-          "z.unknown.106": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 106
-            }
-          },
-          "z.unknown.107": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 107
-            }
-          },
-          "z.unknown.108": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 108
-            }
-          },
-          "z.unknown.109": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 109
-            }
-          },
-          "z.unknown.110": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 110
-            }
-          },
-          "z.unknown.111": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 111
-            }
-          },
-          "z.unknown.112": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 112
-            }
-          },
-          "z.unknown.113": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 113
-            }
           }
         },
         "layers": {
@@ -2527,7 +3070,14 @@
           "minimap.text.type": "blocks",
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
-          "ruler.col": 100
+          "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human"
         },
         "option_meta": {
           "code.model.agent": {
@@ -2663,6 +3213,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           }
         },
         "layers": {
@@ -2697,7 +3363,14 @@
           "minimap.text.type": "blocks",
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
-          "ruler.col": 100
+          "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human"
         },
         "option_meta": {
           "code.model.agent": {
@@ -2827,6 +3500,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           }
         },
         "layers": {
@@ -3035,6 +3824,13 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.key": "cpu_pct",
+          "top.units": "human",
           "x.global": "g",
           "x.global_init": "gi",
           "x.init": "i",
@@ -3187,6 +3983,122 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.key": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": true,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
           },
           "x.global": {
             "type": "str",

@@ -3938,6 +3938,11 @@ static void host_option_apply_meta(HostOption *o, const PJson *meta,
     pj_free(o->enum_values);
     o->enum_values = pj_clone(v);
   }
+  v = pj_get(meta, "items");
+  if (v && v->kind == PJ_ARR) {
+    pj_free(o->enum_values);
+    o->enum_values = pj_clone(v);
+  }
   v = pj_get(meta, "min");
   if (v && v->kind == PJ_NUM && isfinite(v->num)) {
     o->has_min = 1;
@@ -4032,8 +4037,32 @@ int host_option_value_valid(const HostOption *o, const PJson *v) {
     }
     return 1;
   }
-  if (strcmp(o->type, "array") == 0)
-    return v->kind == PJ_ARR;
+  if (strcmp(o->type, "array") == 0) {
+    if (v->kind != PJ_ARR)
+      return 0;
+    if (o->enum_values && o->enum_values->kind == PJ_ARR) {
+      for (i = 0; i < v->n; i++) {
+        PJson *item = v->items[i];
+        int j;
+        int found = 0;
+
+        if (!item || item->kind != PJ_STR || !item->str)
+          return 0;
+        for (j = 0; j < o->enum_values->n; j++) {
+          PJson *ev = o->enum_values->items[j];
+
+          if (ev && ev->kind == PJ_STR && ev->str &&
+              strcmp(ev->str, item->str) == 0) {
+            found = 1;
+            break;
+          }
+        }
+        if (!found)
+          return 0;
+      }
+    }
+    return 1;
+  }
   if (strcmp(o->type, "struct") == 0) {
     if (v->kind != PJ_OBJ)
       return 0;
@@ -4184,6 +4213,7 @@ static void host_options_reapply_pending(Host *h) {
          strcmp(o->name, "core.theme.palette") == 0))
       host_options_apply_theme_effective(h, o);
   }
+  host_processes_options_sync(h);
 }
 
 
@@ -4237,6 +4267,7 @@ void host_options_load_from_root(Host *h, const PJson *root) {
   qsort(h->options.items, (size_t)h->options.count,
         sizeof(h->options.items[0]), host_options_cmp);
   host_options_reapply_pending(h);
+  host_processes_options_sync(h);
   if (h->options.selection >= h->options.count)
     h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
   if (h->options.selection < 0)
@@ -4619,6 +4650,7 @@ static void host_options_toggle_bool(Host *h, int idx, const char *source) {
   pj_free(nv);
   host_options_record_pending(h, o, scope);
   host_option_recompute_effective(h, o);
+  host_processes_options_sync(h);
   log_escape_text(o->name, nbuf, sizeof(nbuf));
   printf("info options_toggle ok=1 action=toggle name=\"%s\" type=bool "
          "changed=1 source=%s\n", nbuf, source ? source : "");
@@ -4738,6 +4770,155 @@ static void host_options_toggle_palette(Host *h, int idx,
 }
 
 
+static void host_options_toggle_enum(Host *h, int idx, const char *source) {
+  HostOption *o;
+  int scope;
+  int n;
+  int i;
+  int cur_idx = -1;
+  int next_idx;
+  PJson *nv;
+  const char *next;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->type, "str") != 0 || !o->enum_values ||
+      o->enum_values->kind != PJ_ARR || o->enum_values->n <= 0)
+    return;
+  n = o->enum_values->n;
+  scope = host_options_target_scope_index(h);
+  if (o->layer_present[scope] && o->layer_value[scope] &&
+      o->layer_value[scope]->kind == PJ_STR && o->layer_value[scope]->str)
+    for (i = 0; i < n; i++) {
+      PJson *ev = o->enum_values->items[i];
+
+      if (ev && ev->kind == PJ_STR && ev->str &&
+          strcmp(ev->str, o->layer_value[scope]->str) == 0) {
+        cur_idx = i;
+        break;
+      }
+    }
+  else if (o->value && o->value->kind == PJ_STR && o->value->str)
+    for (i = 0; i < n; i++) {
+      PJson *ev = o->enum_values->items[i];
+
+      if (ev && ev->kind == PJ_STR && ev->str &&
+          strcmp(ev->str, o->value->str) == 0) {
+        cur_idx = i;
+        break;
+      }
+    }
+  next_idx = (cur_idx + 1) % n;
+  for (i = 0; i < n; i++) {
+    int idx2 = (next_idx + i) % n;
+    PJson *ev = o->enum_values->items[idx2];
+
+    if (ev && ev->kind == PJ_STR && ev->str && ev->str[0]) {
+      next = ev->str;
+      next_idx = idx2;
+      break;
+    }
+  }
+  if (i >= n)
+    return;
+  nv = pj_make_str(next);
+  if (!nv)
+    return;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  host_options_apply_theme_effective(h, o);
+  host_processes_options_sync(h);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=str "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
+static void host_options_step_interval(Host *h, int idx, const char *source) {
+  static const int presets[] = { 100, 250, 500, 1000, 2000, 5000, 10000 };
+  HostOption *o;
+  int scope;
+  int cur = -1;
+  int next = presets[0];
+  int i;
+  int found = 0;
+  PJson *nv;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || idx < 0 || idx >= h->options.count)
+    return;
+  o = &h->options.items[idx];
+  if (strcmp(o->name, "top.intervalMs") != 0)
+    return;
+  scope = host_options_target_scope_index(h);
+  {
+    PJson *val = NULL;
+
+    if (o->layer_present[scope] && o->layer_value[scope])
+      val = o->layer_value[scope];
+    else if (o->value)
+      val = o->value;
+    if (val && val->kind == PJ_NUM && isfinite(val->num))
+      cur = (int)val->num;
+  }
+  for (i = 0; i < (int)(sizeof(presets) / sizeof(presets[0])); i++) {
+    if (presets[i] == cur) {
+      next = presets[(i + 1) % (int)(sizeof(presets) / sizeof(presets[0]))];
+      found = 1;
+      break;
+    }
+  }
+  if (!found) {
+    for (i = 0; i < (int)(sizeof(presets) / sizeof(presets[0])); i++) {
+      if (presets[i] > cur) {
+        next = presets[i];
+        found = 1;
+        break;
+      }
+    }
+  }
+  if (!found)
+    next = presets[0];
+  nv = pj_make_num((double)next);
+  if (!nv)
+    return;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  host_processes_options_sync(h);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=int "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+}
+
 static void host_options_delete_index(Host *h, int idx, const char *source) {
   HostOption *o;
   int scope;
@@ -4765,6 +4946,7 @@ static void host_options_delete_index(Host *h, int idx, const char *source) {
   changed = host_option_recompute_effective(h, o);
   if (changed)
     host_options_apply_theme_effective(h, o);
+  host_processes_options_sync(h);
   printf("info options_delete ok=1 action=delete name=\"%s\" type=%s "
          "scope=%s pending=%d effective_scope=%s changed=%d source=%s\n",
          nbuf, o->type, scope_name, h->options.n_pending,
@@ -4800,6 +4982,7 @@ static int host_options_set_value(Host *h, int idx, int scope,
   changed = host_option_recompute_effective(h, o);
   if (changed)
     host_options_apply_theme_effective(h, o);
+  host_processes_options_sync(h);
   printf("info options_set ok=1 action=set name=\"%s\" type=%s scope=%s "
          "pending=%d effective_scope=%s changed=%d source=%s\n",
          nbuf, o->type, host_option_scope_name(scope),
@@ -4859,6 +5042,15 @@ static void host_options_activate_index(Host *h, int idx, const char *source) {
   }
   if (strcmp(o->name, "core.theme.palette") == 0) {
     host_options_toggle_palette(h, idx, source);
+    return;
+  }
+  if (strcmp(o->name, "top.intervalMs") == 0) {
+    host_options_step_interval(h, idx, source);
+    return;
+  }
+  if (strcmp(o->type, "str") == 0 && o->enum_values &&
+      o->enum_values->kind == PJ_ARR && o->enum_values->n > 0) {
+    host_options_toggle_enum(h, idx, source);
     return;
   }
   if (strcmp(o->type, "array") == 0 || strcmp(o->type, "struct") == 0) {

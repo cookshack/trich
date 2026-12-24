@@ -440,6 +440,7 @@ func protocolMain(args []string, defaultVersion int) int {
 				return 2
 			}
 			procOpts.TickMs = n
+			procOpts.TickMsExplicit = true
 			procFlagsSet = true
 			i++
 		case "--proc-manual-tick":

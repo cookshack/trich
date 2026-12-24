@@ -105,6 +105,57 @@ export const OPTIONS_SCHEMA = Object.freeze({
     default: 100,
     source: 'ext/ruler/ruler.mjs',
   },
+  'top.commandMode': {
+    type: 'str',
+    enum: [ 'full', 'comm' ],
+    default: 'full',
+    source: 'built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md §6.2)',
+  },
+  'top.hiddenColumns': {
+    type: 'array',
+    items: [ 'pid', 'user', 'pr', 'ni', 'virt_bytes', 'rss_bytes',
+             'shr_bytes', 'state', 'cpu_pct', 'mem_pct', 'time', 'comm',
+             'profile', 'context', 'kind', 'ref' ],
+    default: [],
+    source: 'built-in top column visibility defaults (processesColumns keys)',
+  },
+  'top.intervalMs': {
+    type: 'int',
+    min: 100,
+    max: 60000,
+    default: 1000,
+    source: 'built-in top sampler default interval (explicit --proc-tick-ms wins)',
+  },
+  'top.showMemLines': {
+    type: 'bool',
+    default: true,
+    source: 'built-in top summary MiB Mem/MiB Swap lines default',
+  },
+  'top.showPerCpu': {
+    type: 'bool',
+    default: true,
+    source: 'built-in top summary per-CPU %Cpu lines default',
+  },
+  'top.sort.direction': {
+    type: 'str',
+    enum: [ 'asc', 'desc' ],
+    dynamic: true,
+    source: 'built-in top sort direction default derived from top.sort.key',
+  },
+  'top.sort.key': {
+    type: 'str',
+    enum: [ 'cpu_pct', 'mem_pct', 'rss_bytes', 'pid', 'ppid', 'time',
+             'comm', 'state', 'user', 'pr', 'ni', 'virt_bytes', 'shr_bytes',
+             'threads', 'profile', 'context', 'kind', 'ref' ],
+    default: 'cpu_pct',
+    source: 'built-in top default sort key (processes sort keys)',
+  },
+  'top.units': {
+    type: 'str',
+    enum: [ 'human', 'bytes' ],
+    default: 'human',
+    source: 'built-in top memory/size cell units (host renderer)',
+  },
 })
 
 export function compareStrings
@@ -254,6 +305,8 @@ function expectedText
     return 'int in range ' + String(schema.min) + '..' + String(schema.max)
   if (schema.mounts)
     return 'array of mount paths or {path,ro?,value?} entries'
+  if (schema.type == 'array' && Array.isArray(schema.items))
+    return 'array of one of ' + schema.items.join('|')
   if (schema.type == 'struct' && schema.valueType == 'str')
     return 'object of strings'
   return schema.type
@@ -285,8 +338,16 @@ export function validateOptionValue
     if (ok && Array.isArray(schema.enum))
       ok = schema.enum.includes(value)
   }
-  else if (schema.type == 'array')
-    ok = schema.mounts ? validMountList(value) : Array.isArray(value)
+  else if (schema.type == 'array') {
+    if (schema.mounts)
+      ok = validMountList(value)
+    else {
+      ok = Array.isArray(value)
+      if (ok && Array.isArray(schema.items))
+        ok = value.every(item => typeof item == 'string'
+                                 && schema.items.includes(item))
+    }
+  }
   else if (schema.type == 'struct') {
     ok = value != null && typeof value == 'object' && Array.isArray(value) == 0
     if (ok && schema.valueType == 'str')
@@ -402,6 +463,8 @@ function buildOptionMeta
         entry.dynamic = true
       if (Array.isArray(schema.enum))
         entry.enum = [ ...schema.enum ]
+      if (Array.isArray(schema.items))
+        entry.items = [ ...schema.items ]
       if (schema.min != null)
         entry.min = schema.min
       if (schema.max != null)
@@ -546,6 +609,12 @@ export function sanitizeOptionMeta
 
       if (values.length)
         entry.enum = values
+    }
+    if (Array.isArray(raw.items)) {
+      const values = raw.items.filter(v => typeof v == 'string').slice(0, 32)
+
+      if (values.length)
+        entry.items = values
     }
     if (typeof raw.min == 'number' && Number.isFinite(raw.min))
       entry.min = raw.min

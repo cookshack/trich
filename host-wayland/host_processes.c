@@ -117,6 +117,70 @@ static const ProcCol proc_default_cols[16] = {
   { "ref", "REF", 0 },
 };
 
+static int proc_col_key_known(const char *key) {
+  int i;
+
+  if (!key || !key[0])
+    return 0;
+  for (i = 0; i < 16; i++)
+    if (strcmp(proc_default_cols[i].key, key) == 0)
+      return 1;
+  return 0;
+}
+
+static int proc_col_hidden(const Host *h, const char *key) {
+  int i;
+
+  if (!h || !key)
+    return 0;
+  for (i = 0; i < h->top_hidden_count && i < 16; i++)
+    if (strcmp(h->top_hidden_cols[i], key) == 0)
+      return 1;
+  return 0;
+}
+
+/* Read effective top.hiddenColumns / top.units values from the window's
+ * Options item list (loaded from the merged profile config). Bounded,
+ * validated and never logged or persisted beyond the window lifetime. */
+void host_processes_options_sync(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  h->top_hidden_count = 0;
+  memset(h->top_hidden_cols, 0, sizeof(h->top_hidden_cols));
+  h->top_units_bytes = 0;
+  for (i = 0; i < h->options.count; i++) {
+    const HostOption *o = &h->options.items[i];
+
+    if (o->sensitive || !o->value)
+      continue;
+    if (strcmp(o->name, "top.hiddenColumns") == 0 &&
+        o->value->kind == PJ_ARR) {
+      int j;
+
+      for (j = 0; j < o->value->n && h->top_hidden_count < 16; j++) {
+        PJson *item = o->value->items[j];
+        const char *key;
+
+        if (!item || item->kind != PJ_STR || !item->str)
+          continue;
+        key = item->str;
+        if (!proc_col_key_known(key) || strlen(key) >= 24)
+          continue;
+        snprintf(h->top_hidden_cols[h->top_hidden_count],
+                 sizeof(h->top_hidden_cols[0]), "%s", key);
+        h->top_hidden_count++;
+      }
+    }
+    else if (strcmp(o->name, "top.units") == 0 &&
+             o->value->kind == PJ_STR && o->value->str) {
+      if (strcmp(o->value->str, "bytes") == 0)
+        h->top_units_bytes = 1;
+    }
+  }
+}
+
 static int proc_col_fixed_width(const char *key) {
   if (strcmp(key, "pid") == 0)
     return 6;
@@ -173,8 +237,9 @@ static int proc_sortable_key(const char *key) {
 }
 
 /* Build effective column list + widths for a text width in cells. */
-static int proc_make_layout(const ServiceProcesses *p, int avail_cols,
-                           ProcCol *cols, int *widths, int max_cols) {
+static int proc_make_layout(Host *h, const ServiceProcesses *p,
+                           int avail_cols, ProcCol *cols, int *widths,
+                           int max_cols) {
   int n = 0;
   int i;
   int fixed = 0;
@@ -185,6 +250,8 @@ static int proc_make_layout(const ServiceProcesses *p, int avail_cols,
       const ServiceProcessColumn *c = &p->columns[i];
 
       if (!c->key || !c->key[0])
+        continue;
+      if (proc_col_hidden(h, c->key))
         continue;
       cols[n].key = c->key;
       cols[n].title = c->title && c->title[0] ? c->title : c->key;
@@ -432,9 +499,11 @@ static void proc_fmt_time_ticks(long long ticks, int user_hz, char *out,
   snprintf(out, cap, "%lld:%02lld.%02lld", minutes, seconds, hundredths);
 }
 
-static void proc_cell_value(const ServiceProcesses *p,
+static void proc_cell_value(const Host *h, const ServiceProcesses *p,
                             const ServiceProcessRow *r, const char *key, char *out,
                             size_t cap) {
+  int raw_units = h && h->top_units_bytes;
+
   if (!out || cap == 0)
     return;
   out[0] = '\0';
@@ -450,12 +519,24 @@ static void proc_cell_value(const ServiceProcesses *p,
     snprintf(out, cap, "%d", r->pr);
   else if (strcmp(key, "ni") == 0)
     snprintf(out, cap, "%d", r->ni);
-  else if (strcmp(key, "virt_bytes") == 0)
-    proc_fmt_bytes(r->virt_bytes, out, cap);
-  else if (strcmp(key, "rss_bytes") == 0)
-    proc_fmt_bytes(r->rss_bytes, out, cap);
-  else if (strcmp(key, "shr_bytes") == 0)
-    proc_fmt_bytes(r->shr_bytes, out, cap);
+  else if (strcmp(key, "virt_bytes") == 0) {
+    if (raw_units)
+      snprintf(out, cap, "%lldB", r->virt_bytes);
+    else
+      proc_fmt_bytes(r->virt_bytes, out, cap);
+  }
+  else if (strcmp(key, "rss_bytes") == 0) {
+    if (raw_units)
+      snprintf(out, cap, "%lldB", r->rss_bytes);
+    else
+      proc_fmt_bytes(r->rss_bytes, out, cap);
+  }
+  else if (strcmp(key, "shr_bytes") == 0) {
+    if (raw_units)
+      snprintf(out, cap, "%lldB", r->shr_bytes);
+    else
+      proc_fmt_bytes(r->shr_bytes, out, cap);
+  }
   else if (strcmp(key, "comm") == 0) {
     const char *mode = p && p->command_mode ? p->command_mode : "full";
     const char *cmd = r->comm ? r->comm : "";
@@ -1037,7 +1118,7 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
   avail_cols = h->cell_w > 0.0
                    ? (int)((double)(text_x1 - text_x0) / h->cell_w)
                    : 0;
-  ncols = proc_make_layout(pr, avail_cols, cols, widths, 16);
+  ncols = proc_make_layout(h, pr, avail_cols, cols, widths, 16);
   cursor_row = pr->cursor_row;
 
   /* Multi-line procps-like summary block: title, Tasks, per-CPU lines,
@@ -1162,7 +1243,7 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
           for (i = 0; i < ncols; i++) {
             char val[256];
 
-            proc_cell_value(pr, prr, cols[i].key, val, sizeof(val));
+            proc_cell_value(h, pr, prr, cols[i].key, val, sizeof(val));
             proc_append_cell(line, sizeof(line), &lu, val, widths[i],
                              cols[i].align_right);
           }
@@ -1589,15 +1670,94 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   return 0;
 }
 
+/* Bounded window-only filter prompt history (never logged/persisted; entries
+ * are the user's filter text, redacted in prompt logs). */
+void host_processes_filter_history_add(Host *h, const char *value) {
+  char entry[HOST_PROCESS_FILTER_TEXT_CAP];
+  size_t len;
+  int i;
+
+  if (!h || !value || !value[0])
+    return;
+  len = strlen(value);
+  if (len > 128 || len >= sizeof(entry))
+    return;
+  for (i = 0; i < (int)len; i++) {
+    unsigned char c = (unsigned char)value[i];
+
+    if (c < 0x20 || c == 0x7f)
+      return;
+  }
+  snprintf(entry, sizeof(entry), "%s", value);
+  if (h->proc_filter_history_count > 0 &&
+      strcmp(h->proc_filter_history[0], entry) == 0)
+    return;
+  if (h->proc_filter_history_count < HOST_PROCESS_FILTER_HISTORY_MAX)
+    h->proc_filter_history_count++;
+  for (i = h->proc_filter_history_count - 1; i > 0; i--)
+    memcpy(h->proc_filter_history[i], h->proc_filter_history[i - 1],
+           sizeof(h->proc_filter_history[i]));
+  snprintf(h->proc_filter_history[0],
+           sizeof(h->proc_filter_history[0]), "%s", entry);
+}
+
+void host_processes_filter_history_recall(Host *h, int dir) {
+  int count;
+
+  if (!h || !h->host_prompt_active ||
+      strcmp(h->host_prompt_kind, "top-filter") != 0)
+    return;
+  count = h->proc_filter_history_count;
+  if (count <= 0)
+    return;
+  if (dir < 0) {
+    if (h->proc_filter_history_index < 0) {
+      snprintf(h->host_prompt_draft, sizeof(h->host_prompt_draft), "%s",
+               h->host_prompt_text);
+      h->proc_filter_history_index = 0;
+    }
+    else if (h->proc_filter_history_index < count - 1) {
+      h->proc_filter_history_index++;
+    }
+    else {
+      return;
+    }
+    host_prompt_set_text(h,
+                         h->proc_filter_history[h->proc_filter_history_index],
+                         strlen(h->proc_filter_history[h->proc_filter_history_index]));
+  }
+  else {
+    if (h->proc_filter_history_index < 0)
+      return;
+    if (h->proc_filter_history_index > 0) {
+      h->proc_filter_history_index--;
+      host_prompt_set_text(h,
+                           h->proc_filter_history[h->proc_filter_history_index],
+                           strlen(h->proc_filter_history[h->proc_filter_history_index]));
+    }
+    else {
+      h->proc_filter_history_index = -1;
+      host_prompt_set_text(h, h->host_prompt_draft,
+                           strlen(h->host_prompt_draft));
+    }
+  }
+  host_prompt_log(h, "history");
+  h->redraw_needed = 1;
+}
+
 int host_processes_filter(Host *h, const char *value, const char *view_id,
                           const char *source) {
   char ev[1024];
   char extra[1200];
+  int ok;
 
   if (json_escape_string(value ? value : "", ev, sizeof(ev)) != 0)
     return 0;
   snprintf(extra, sizeof(extra), "\"value\":\"%s\"", ev);
-  return proc_send_fields(h, "filter", extra, view_id, source);
+  ok = proc_send_fields(h, "filter", extra, view_id, source);
+  if (ok && value && value[0])
+    host_processes_filter_history_add(h, value);
+  return ok;
 }
 
 int host_processes_clear_filter(Host *h, const char *source) {
@@ -1643,8 +1803,8 @@ int host_processes_close(Host *h, const char *source) {
 
 /* ---------- pointer click ---------- */
 
-static const char *proc_column_at(const ServiceViewEntry *ae, int avail_cols,
-                                  int logical_col) {
+static const char *proc_column_at(Host *h, const ServiceViewEntry *ae,
+                                  int avail_cols, int logical_col) {
   ProcCol cols[16];
   int widths[16];
   int ncols;
@@ -1653,7 +1813,7 @@ static const char *proc_column_at(const ServiceViewEntry *ae, int avail_cols,
 
   if (!ae || !ae->has_processes)
     return NULL;
-  ncols = proc_make_layout(&ae->processes, avail_cols, cols, widths, 16);
+  ncols = proc_make_layout(h, &ae->processes, avail_cols, cols, widths, 16);
   for (i = 0; i < ncols; i++) {
     if (logical_col >= pos && logical_col < pos + widths[i]) {
       if (proc_sortable_key(cols[i].key))
@@ -1693,7 +1853,7 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
       const char *key;
 
       avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
-      key = proc_column_at(ae, avail_cols, logical_col);
+      key = proc_column_at(h, ae, avail_cols, logical_col);
       if (key) {
         printf("info host_processes_click kind=header column=%s hit=%d "
                "source=%s\n",

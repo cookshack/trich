@@ -20,6 +20,8 @@ struct ShmBuffer;
 #define HOST_PROCESS_LOG_LINE_CAP 240
 #define HOST_PROCESS_LOG_READ_BYTES 32768
 #define HOST_PROCESS_COPY_MAX_BYTES 4800
+#define HOST_PROCESS_FILTER_HISTORY_MAX 16
+#define HOST_PROCESS_FILTER_TEXT_CAP 160
 
 int host_processes_header_rows(const ServiceProcesses *p);
 /* Scrollable process-table viewport below the fixed summary/column header
@@ -68,6 +70,11 @@ int host_processes_key(struct Host *h, const ServiceViewEntry *e,
                        const char *tok, const char *source);
 int host_processes_filter(struct Host *h, const char *value,
                           const char *view_id, const char *source);
+void host_processes_filter_history_add(struct Host *h, const char *value);
+void host_processes_filter_history_recall(struct Host *h, int dir);
+/* Todo 064 effective top.* profile options (hidden columns / units) synced
+ * from the window's Options buffer into host render state; never persisted. */
+void host_processes_options_sync(struct Host *h);
 int host_processes_clear_filter(struct Host *h, const char *source);
 int host_processes_refresh(struct Host *h, const char *source);
 int host_processes_tick(struct Host *h, const char *source);

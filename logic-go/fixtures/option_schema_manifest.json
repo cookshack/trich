@@ -87,6 +87,98 @@
       "type": "int",
       "default": 100,
       "source": "ext/ruler/ruler.mjs"
+    },
+    "top.commandMode": {
+      "type": "str",
+      "enum": [
+        "full",
+        "comm"
+      ],
+      "default": "full",
+      "source": "built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md §6.2)"
+    },
+    "top.hiddenColumns": {
+      "type": "array",
+      "items": [
+        "pid",
+        "user",
+        "pr",
+        "ni",
+        "virt_bytes",
+        "rss_bytes",
+        "shr_bytes",
+        "state",
+        "cpu_pct",
+        "mem_pct",
+        "time",
+        "comm",
+        "profile",
+        "context",
+        "kind",
+        "ref"
+      ],
+      "default": [],
+      "source": "built-in top column visibility defaults (processesColumns keys)"
+    },
+    "top.intervalMs": {
+      "type": "int",
+      "min": 100,
+      "max": 60000,
+      "default": 1000,
+      "source": "built-in top sampler default interval (explicit --proc-tick-ms wins)"
+    },
+    "top.showMemLines": {
+      "type": "bool",
+      "default": true,
+      "source": "built-in top summary MiB Mem/MiB Swap lines default"
+    },
+    "top.showPerCpu": {
+      "type": "bool",
+      "default": true,
+      "source": "built-in top summary per-CPU %Cpu lines default"
+    },
+    "top.sort.direction": {
+      "type": "str",
+      "enum": [
+        "asc",
+        "desc"
+      ],
+      "dynamic": true,
+      "source": "built-in top sort direction default derived from top.sort.key"
+    },
+    "top.sort.key": {
+      "type": "str",
+      "enum": [
+        "cpu_pct",
+        "mem_pct",
+        "rss_bytes",
+        "pid",
+        "ppid",
+        "time",
+        "comm",
+        "state",
+        "user",
+        "pr",
+        "ni",
+        "virt_bytes",
+        "shr_bytes",
+        "threads",
+        "profile",
+        "context",
+        "kind",
+        "ref"
+      ],
+      "default": "cpu_pct",
+      "source": "built-in top default sort key (processes sort keys)"
+    },
+    "top.units": {
+      "type": "str",
+      "enum": [
+        "human",
+        "bytes"
+      ],
+      "default": "human",
+      "source": "built-in top memory/size cell units (host renderer)"
     }
   }
 }

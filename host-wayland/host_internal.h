@@ -1924,6 +1924,12 @@ struct Host {
   /* VC log pickaxe search prompt history (bounded; term redacted in logs). */
   char host_vc_log_history[32][2048];
   int host_vc_log_history_count;
+  /* Todo 064 top filter prompt history (window UI only; bounded, never
+   * persisted or logged; filter text is redacted in prompt logs). */
+  char proc_filter_history[HOST_PROCESS_FILTER_HISTORY_MAX]
+                          [HOST_PROCESS_FILTER_TEXT_CAP];
+  int proc_filter_history_count;
+  int proc_filter_history_index;
   HostCodePromptHistory host_code_prompt_history[HOST_CODE_HISTORY_SESSION_MAX];
   unsigned long long host_code_prompt_history_clock;
   /* Window-only last clicked output line (Enter on a diagnostic line). */
@@ -1944,6 +1950,11 @@ struct Host {
   int proc_detail_scroll;
   int proc_log_open;
   int proc_log_scroll;
+  /* Todo 064 top render defaults read from effective profile options
+   * (top.hiddenColumns / top.units; window UI only, never persisted). */
+  char top_hidden_cols[16][24];
+  int top_hidden_count;
+  int top_units_bytes;
   int proc_action_kind;
   char proc_action_row_id[128];
   int proc_action_pid;

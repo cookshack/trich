@@ -3701,6 +3701,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_text[0] = '\0';
   h->host_prompt_cursor = 0;
   h->host_prompt_history_index = -1;
+  h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';
   h->host_prompt_dir_marks = 0;
   h->host_prompt_confirm_selection = 0;
@@ -4102,6 +4103,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   host_prompt_set_text(h, text ? text : "",
                        strlen(text ? text : ""));
   h->host_prompt_history_index = -1;
+  h->proc_filter_history_index = -1;
   h->host_prompt_draft[0] = '\0';
   h->host_prompt_dir_marks = 0;
   h->host_prompt_confirm_selection = 0;
@@ -8164,6 +8166,18 @@ int host_prompt_key(Host *h, const char *seq) {
         (void)host_file_prompt_cycle(h, -1, "key");
       else
         (void)host_file_prompt_recent(h, -1, "key");
+      return 1;
+    }
+  }
+  if (strcmp(h->host_prompt_kind, "top-filter") == 0) {
+    if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+        strcmp(seq, "A-p") == 0) {
+      host_processes_filter_history_recall(h, -1);
+      return 1;
+    }
+    if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+        strcmp(seq, "A-n") == 0) {
+      host_processes_filter_history_recall(h, 1);
       return 1;
     }
   }

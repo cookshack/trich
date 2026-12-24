@@ -1824,6 +1824,13 @@ type procSampler struct {
 }
 
 func (s *contextService) procIntervalMs() int {
+	if !s.procTickExplicit && s.profileConfig != nil {
+		if _, present := s.profileConfig.Options["top.intervalMs"]; present {
+			if n := s.topOptionInt("top.intervalMs", 0, 100, 60000); n > 0 {
+				return n
+			}
+		}
+	}
 	if s.procTickMs < 1 || s.procTickMs > 60000 {
 		return 1000
 	}
@@ -2303,7 +2310,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	}
 	st := rec.Processes
 	if st == nil {
-		st = newProcessesState(s.procIntervalMs())
+		st = s.newProcessesState()
 	}
 	rows := processesFilteredSorted(st)
 	N := len(rows)
@@ -2489,11 +2496,12 @@ func (c viewCell) MarshalJSON() ([]byte, error) {
 
 // ProcessesOptions configures the headless processes/top surface.
 type ProcessesOptions struct {
-	Root       string
-	AttribRoot string
-	TickMs     int
-	ManualTick bool
-	Access     string
+	Root           string
+	AttribRoot     string
+	TickMs         int
+	TickMsExplicit bool
+	ManualTick     bool
+	Access         string
 }
 
 func DefaultProcessesOptions() ProcessesOptions {
@@ -2518,9 +2526,96 @@ func (s *contextService) applyProcessesOptions(opts ProcessesOptions) {
 	opts = NormalizeProcessesOptions(opts)
 	s.procRoot = opts.Root
 	s.procTickMs = opts.TickMs
+	s.procTickExplicit = opts.TickMsExplicit
 	s.procManualTick = opts.ManualTick
 	s.procAccessMode = opts.Access
 	s.procAttribRoot = opts.AttribRoot
+}
+
+// topOptionValue returns a raw effective profile-config option value without
+// logging or echoing it.
+func (s *contextService) topOptionValue(name string) (any, bool) {
+	if s == nil || s.profileConfig == nil {
+		return nil, false
+	}
+	v, ok := s.profileConfig.Options[name]
+	return v, ok
+}
+
+func (s *contextService) topOptionBool(name string, def bool) bool {
+	v, ok := s.topOptionValue(name)
+	if !ok {
+		return def
+	}
+	b, ok := v.(bool)
+	if !ok {
+		return def
+	}
+	return b
+}
+
+func (s *contextService) topOptionInt(name string, def, min, max int) int {
+	v, ok := s.topOptionValue(name)
+	if !ok {
+		return def
+	}
+	okv, _, _ := ValidateOptionValue(name, v)
+	if !okv {
+		return def
+	}
+	n, isInt, ok := optionNumber(v)
+	if !ok || !isInt || n < float64(min) || n > float64(max) {
+		return def
+	}
+	return int(n)
+}
+
+func (s *contextService) topOptionString(name, def string, allowed ...string) string {
+	v, ok := s.topOptionValue(name)
+	if !ok {
+		return def
+	}
+	str, ok := v.(string)
+	if !ok {
+		return def
+	}
+	if len(allowed) == 0 {
+		return str
+	}
+	for _, a := range allowed {
+		if str == a {
+			return str
+		}
+	}
+	return def
+}
+
+// newProcessesState applies the effective top.* option defaults (from the
+// merged profile config) to a fresh processes view state. Explicit per-view
+// actions/restore config still override these defaults; no process data or
+// option values are logged.
+func (s *contextService) newProcessesState() *processesState {
+	if s == nil {
+		return newProcessesState(1000)
+	}
+	interval := s.procIntervalMs()
+	if s.profileConfig == nil {
+		return newProcessesState(interval)
+	}
+	st := newProcessesState(interval)
+	key := s.topOptionString("top.sort.key", st.SortKey)
+	if validProcessesSortKey(key) {
+		st.SortKey = key
+	}
+	if _, present := s.topOptionValue("top.sort.direction"); present {
+		st.SortDir = s.topOptionString("top.sort.direction", defaultProcessesDirection(st.SortKey), "asc", "desc")
+	} else {
+		st.SortDir = defaultProcessesDirection(st.SortKey)
+	}
+	st.CommandMode = s.topOptionString("top.commandMode", st.CommandMode, "full", "comm")
+	st.ShowPerCPU = s.topOptionBool("top.showPerCpu", st.ShowPerCPU)
+	st.ShowMemLines = s.topOptionBool("top.showMemLines", st.ShowMemLines)
+	return st
 }
 
 func (s *contextService) processesGrantFor(role, transport string, requestedProc, hostTokenOK bool) bool {
@@ -2620,7 +2715,7 @@ func (s *contextService) handleTop(req *JsonVal, id any, audit *auditMeta) {
 	created := rec == nil
 	if created {
 		rec = s.vm.newView(viewKindProcesses, "top", "top")
-		rec.Processes = newProcessesState(s.procIntervalMs())
+		rec.Processes = s.newProcessesState()
 		rec.contentRev = 1
 	}
 	var paneID string
@@ -2783,7 +2878,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		return
 	}
 	if rec.Processes == nil {
-		rec.Processes = newProcessesState(s.procIntervalMs())
+		rec.Processes = s.newProcessesState()
 	}
 	st := rec.Processes
 	errorNoMutation := func(code, message string, extra map[string]any) {

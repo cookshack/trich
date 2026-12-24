@@ -2376,20 +2376,21 @@ func (s *contextService) loadRestoreBytes(data []byte) error {
 	// receiver (which contains sync primitives); only read-only runtime config
 	// and freshly allocated core/view state are shared with the apply step.
 	tmp := &contextService{
-		core:           &SliceCore{WorkRoot: s.core.WorkRoot},
-		vm:             newViewManager(),
-		contextID:      s.contextID,
-		profileConfig:  s.profileConfig,
-		adapters:       s.adapters,
-		workspaceID:    s.workspaceID,
-		worktreeID:     s.worktreeID,
-		seq:            s.seq,
-		procRoot:       s.procRoot,
-		procAttribRoot: s.procAttribRoot,
-		procTickMs:     s.procTickMs,
-		procManualTick: s.procManualTick,
-		procAccessMode: s.procAccessMode,
-		procNotify:     make(chan struct{}, 1),
+		core:             &SliceCore{WorkRoot: s.core.WorkRoot},
+		vm:               newViewManager(),
+		contextID:        s.contextID,
+		profileConfig:    s.profileConfig,
+		adapters:         s.adapters,
+		workspaceID:      s.workspaceID,
+		worktreeID:       s.worktreeID,
+		seq:              s.seq,
+		procRoot:         s.procRoot,
+		procAttribRoot:   s.procAttribRoot,
+		procTickMs:       s.procTickMs,
+		procTickExplicit: s.procTickExplicit,
+		procManualTick:   s.procManualTick,
+		procAccessMode:   s.procAccessMode,
+		procNotify:       make(chan struct{}, 1),
 	}
 	if err := tmp.applyRestoreBytes(data); err != nil {
 		return err
@@ -3168,7 +3169,7 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			if rec.Title == "" {
 				rec.Title = "top"
 			}
-			st := newProcessesState(s.procIntervalMs())
+			st := s.newProcessesState()
 			st.SortKey = key
 			st.SortDir = dir
 			st.Filter = filter

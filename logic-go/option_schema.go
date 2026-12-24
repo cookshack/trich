@@ -38,6 +38,7 @@ type OptionSpec struct {
 	Min        *int64
 	Max        *int64
 	Enum       []string
+	Items      []string
 	ValueType  string
 	Mounts     bool
 	Source     string
@@ -96,6 +97,46 @@ var optionSchemaGo = map[string]OptionSpec{
 	"ruler.col": {
 		Type: "int", HasDefault: true, Default: 100, Source: "ext/ruler/ruler.mjs",
 	},
+	"top.commandMode": {
+		Type: "str", Enum: []string{"full", "comm"}, HasDefault: true, Default: "full",
+		Source: "built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md §6.2)",
+	},
+	"top.hiddenColumns": {
+		Type: "array", Items: []string{
+			"pid", "user", "pr", "ni", "virt_bytes", "rss_bytes",
+			"shr_bytes", "state", "cpu_pct", "mem_pct", "time", "comm",
+			"profile", "context", "kind", "ref",
+		}, HasDefault: true, Default: []any{},
+		Source: "built-in top column visibility defaults (processesColumns keys)",
+	},
+	"top.intervalMs": {
+		Type: "int", Min: i64ptr(100), Max: i64ptr(60000), HasDefault: true, Default: 1000,
+		Source: "built-in top sampler default interval (explicit --proc-tick-ms wins)",
+	},
+	"top.showMemLines": {
+		Type: "bool", HasDefault: true, Default: true,
+		Source: "built-in top summary MiB Mem/MiB Swap lines default",
+	},
+	"top.showPerCpu": {
+		Type: "bool", HasDefault: true, Default: true,
+		Source: "built-in top summary per-CPU %Cpu lines default",
+	},
+	"top.sort.direction": {
+		Type: "str", Enum: []string{"asc", "desc"}, Dynamic: true,
+		Source: "built-in top sort direction default derived from top.sort.key",
+	},
+	"top.sort.key": {
+		Type: "str", Enum: []string{
+			"cpu_pct", "mem_pct", "rss_bytes", "pid", "ppid", "time",
+			"comm", "state", "user", "pr", "ni", "virt_bytes", "shr_bytes",
+			"threads", "profile", "context", "kind", "ref",
+		}, HasDefault: true, Default: "cpu_pct",
+		Source: "built-in top default sort key (processes sort keys)",
+	},
+	"top.units": {
+		Type: "str", Enum: []string{"human", "bytes"}, HasDefault: true, Default: "human",
+		Source: "built-in top memory/size cell units (host renderer)",
+	},
 }
 
 func OptionSchemaSpec(name string) (OptionSpec, bool) {
@@ -135,6 +176,13 @@ func (spec OptionSpec) ManifestMap() map[string]any {
 			enums[i] = v
 		}
 		m["enum"] = enums
+	}
+	if len(spec.Items) > 0 {
+		items := make([]any, len(spec.Items))
+		for i, v := range spec.Items {
+			items[i] = v
+		}
+		m["items"] = items
 	}
 	if spec.ValueType != "" {
 		m["valueType"] = spec.ValueType
@@ -340,6 +388,9 @@ func optionExpectedText(spec OptionSpec) string {
 	if spec.Mounts {
 		return "array of mount paths or {path,ro?,value?} entries"
 	}
+	if spec.Type == "array" && len(spec.Items) > 0 {
+		return "array of one of " + strings.Join(spec.Items, "|")
+	}
 	if spec.Type == "struct" && spec.ValueType == "str" {
 		return "object of strings"
 	}
@@ -387,7 +438,28 @@ func ValidateOptionValue(name string, value any) (bool, string, string) {
 		if spec.Mounts {
 			valid = validMountList(value)
 		} else {
-			_, valid = value.([]any)
+			list, isArr := value.([]any)
+			valid = isArr
+			if valid && len(spec.Items) > 0 {
+				for _, item := range list {
+					s, isStr := item.(string)
+					if !isStr {
+						valid = false
+						break
+					}
+					found := false
+					for _, allowed := range spec.Items {
+						if s == allowed {
+							found = true
+							break
+						}
+					}
+					if !found {
+						valid = false
+						break
+					}
+				}
+			}
 		}
 	case "struct":
 		obj, ok := value.(map[string]any)
@@ -535,6 +607,13 @@ func buildOptionMetaGo(effective map[string]any, layers map[string]map[string]an
 					enums[i] = v
 				}
 				entry["enum"] = enums
+			}
+			if len(spec.Items) > 0 {
+				items := make([]any, len(spec.Items))
+				for i, v := range spec.Items {
+					items[i] = v
+				}
+				entry["items"] = items
 			}
 			if spec.Min != nil {
 				entry["min"] = *spec.Min
@@ -713,6 +792,17 @@ func sanitizeOptionMetaGo(rawMeta map[string]any, options map[string]any) map[st
 			}
 			if len(values) > 0 {
 				entry["enum"] = values
+			}
+		}
+		if rawItems, ok := raw["items"].([]any); ok {
+			values := make([]any, 0, 32)
+			for _, v := range rawItems {
+				if s, ok := v.(string); ok && len(values) < 32 {
+					values = append(values, s)
+				}
+			}
+			if len(values) > 0 {
+				entry["items"] = values
 			}
 		}
 		if v, _, ok := optionNumber(raw["min"]); ok {
