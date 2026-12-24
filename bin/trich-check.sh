@@ -6451,7 +6451,7 @@ grep -q '^trich: timing stage=build_host .* rebuilt=0 ' "$TMP/fresh-final.err" \
 pass "host build freshness lists derived from Makefile ($FRESH_DEPS inputs incl SYNTAX_DEPS/SYNTAX_LIB/protocol XMLs); newer/missing/unreadable dep triggers rebuild, up-to-date skips make"
 
 # 56b. Service build freshness is derived from logic-go/Makefile/go.mod/all
-#      *.go/optional go.sum; probe via read-only doctor in a copied sandbox so
+#      non-test *.go/optional go.sum; probe via read-only doctor in a copied sandbox so
 #      canonical binaries/sources and mtimes are never touched.
 FSHS="$TMP/sandbox-svc-freshness"
 FSHS_LOGIC="$FSHS/logic-go"
@@ -6509,7 +6509,7 @@ svc_assert_fresh go-sum-old
 svc_deps=("$FSHS_LOGIC/Makefile" "$FSHS_LOGIC/go.mod" "$FSHS_LOGIC/go.sum")
 while IFS= read -r dep; do
   svc_deps+=("$dep")
-done < <(find "$FSHS_LOGIC" -type f -name '*.go' | LC_ALL=C sort)
+done < <(find "$FSHS_LOGIC" -type f -name '*.go' ! -name '*_test.go' | LC_ALL=C sort)
 SVC_DEPS=${#svc_deps[@]}
 svc_idx=0
 for dep in "${svc_deps[@]}"; do
@@ -6535,7 +6535,7 @@ if [ "$(id -u)" -ne 0 ]; then
     || { cat "$TMP/svc-fresh-unreadable-dir.out" "$TMP/svc-fresh-unreadable-dir.err" >&2 || true; fail "unreadable service source dir reason did not name $FSHS_LOGIC"; }
 fi
 svc_assert_fresh final
-pass "service build freshness covers Makefile/go.mod/all *.go recursively/optional go.sum ($SVC_DEPS inputs); stale/missing/unreadable reasons name paths, fresh passes"
+pass "service build freshness covers Makefile/go.mod/all non-test *.go recursively/optional go.sum ($SVC_DEPS inputs); stale/missing/unreadable reasons name paths, fresh passes"
 
 # 57. Global option layer: launch merge/precedence, profile overrides, CLI
 #     flags win, Options bridge writes profile-only + delete fallback, invalid/
