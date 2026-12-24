@@ -1,9 +1,9 @@
 # 106 — Per-buffer current directory (`buf.dir`): prompts, commands, and Dir buffers use the active buffer's dir
 
-Status: queued: in-flight — main `c22faff` already contains WIP 106 model/startup Dir/host prompts/regression matrix/fixture adaptations (`26aa988`..`386633a`), and branch `agent/trich-fix-106-host-fixtures` has WIP `55b385f` ("host fixtures: adapt M7 tests to startup Dir, cwd-relative ops, and open-file replacement"), not yet merged; avoid duplicate launch/edits; lead integrates/clears fixtures when ready.
+Status: queued: in-flight — main `ea2f773` has WIP 106 model/startup Dir/host prompts/matrix/fixtures through `386633a`, and branch `agent/trich-fix-106-host-fixtures` has WIP `e9e7893` (adapt pane edges, dabbrev, code click rows, windowed Dir, Assist extras and pane resize tests), not yet merged; avoid duplicate launch/edits; lead integrates/clears when ready.
 Priority: p1
 Area: workspace/current-directory model / service paths / host prompts+Assist
-Verified against: main `c22faff` (2026-12-24; 126 `6628ebb` + 116 `0f18f2d` merged; WIP 106 in main through `386633a`; active fixture branch `agent/trich-fix-106-host-fixtures` WIP `55b385f`; in-flight 120 WIP `ea1992f`, 121 WIP `93fd995`, 112 WIP `54cb149`)
+Verified against: main `ea2f773` (2026-12-24; 120 follow-up merged; in-flight 106 fixtures WIP `e9e7893`, 121 WIP `7f27496`, 125 WIP `76655a7`, 112 WIP `54cb149`; 127 branch at base no WIP yet)
 Touches: `logic-go/{views.go,view_ops.go,service.go,dir.go,dir_file_ops.go,save.go,saveas.go,shell.go,runline.go,vc.go,symbols*.go,restore.go,PROTOCOL.md,*_test.go,*check.mjs,test.sh}`;
 `host-wayland/{host_prompts.c,host_commands.c,host_input.c,host_special_views.c,host_assist.c,host_internal.h,wayland-host.c,README.md,tests/*.sh}`;
 `agent-cli/` only if new path/dir fields/ops need docs/demos.

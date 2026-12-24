@@ -1,21 +1,9 @@
 # 125 — Uniform loose standard for display (non-editable / "div") buffers: `q` bury, `Space` page down, `Backspace` page up
 
-Status: queued: ready — owner feedback 2026-12-24: "q should bury top, space
-and backspace should page up and down. this must be a loose standard through
-the entire editor; if a buf is a 'div' buf (we need a better name, as opposed
-to an ed buf) then it must have q, spc, backspace." No active workers.
+Status: queued: in-flight worker observed — branch `agent/trich-todo-125-display-buffer-keys` has WIP `76655a7` ("WIP 125: display-buffer q/Space/Backspace helper, top main-table bury/page, special surface pages + samples keys"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
 Priority: p1
 Area: host key dispatch / display-buffer navigation / read-only surfaces / tests+docs
-Verified against: main `4b0c00a` (2026-12-24; `host_processes_key` in
-`host-wayland/host_processes.c` handles detail/log overlays, `c` full-command
-toggle, `d` detail and `s m`/`s p` sort chords but has no main-table `q` bury,
-`Space` page-down or `Backspace` page-up; `q`/`Space`/`Backspace` exist
-individually in Dir (`host_commands.c`), VC (`host_vc.c`), Man/Options/Buffers/
-Describe/About/Describe Command/Messages (`host_special_views.c`), rich
-Markdown (`host_markdown.c`), and output (`host_commands.c`), with differing
-page-step conventions/logging; `host_scroll_page_key_dir` matches only
-C-v/A-v/Page_Down/Page_Up, not Space/Backspace; 063/111/116/121/124 merged or
-in main; no active workers)
+Verified against: main `ea2f773` (2026-12-24; 120 follow-up merged; in-flight 125 WIP `76655a7`, 121 WIP `7f27496`, 106 fixtures WIP `e9e7893`, 112 WIP `54cb149`; 127 branch at base with no WIP yet)
 Touches: `host-wayland/{host_processes.c,host_processes.h,host_input.c,
 host_commands.c,host_render.c,host_internal.h,host_special_views.c,host_vc.c,
 host_markdown.c,host_assist.c if footer/body surface,README.md,

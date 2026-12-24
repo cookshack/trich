@@ -1,10 +1,10 @@
 # 120 — `top`: procps-like multi-line summary/table layout + `c` full-command toggle (default full command)
 
-Status: queued: in-flight worker observed — branch `agent/trich-todo-120-top-followup` has WIP `ea1992f` ("WIP 120 follow-up: M/P sort, 1/m summary toggles, table-viewport scrollbar geometry"), not yet merged into main; avoid duplicate launch/edits; lead integrates when ready.
+Status: done 2026-12-24 — merged `ea2f773` (WIP 120 follow-up `74db608` M/P sort, `1`/`m` summary toggles, table-viewport scrollbar geometry; `d0da1c1` + `ea2f773` tests/158-top-followup.sh, host/README/PROTOCOL/PROCESSES/logic docs + processes.go/tests/check; branch removed).
 Priority: p1
 Area: top/processes summary+table model / host custom renderer / keymap+command
 / bounded redacted cmdline sampling / tests+docs
-Verified against: main `4762479` (2026-12-24; 116 `0f18f2d` and 126 `6628ebb` merged; in-flight 120 WIP `ea1992f`, 121 WIP `93fd995`, 112 WIP `54cb149`, 106 fixtures branch `1ab26cf`; no active non-prunable worktrees)
+Verified against: main `ea2f773` (2026-12-24; 120 follow-up merged through `ea2f773`; 116 `0f18f2d` + 126 `6628ebb` merged; in-flight 125 WIP `76655a7`, 121 WIP `7f27496`, 106 fixtures WIP `e9e7893`, 112 WIP `54cb149`; 127 branch at base with no WIP yet)
 Touches: `logic-go/{processes.go,processes_*_test.go,PROCESSES.md,
 PROTOCOL.md,README.md,test.sh,*check.mjs}`; `host-wayland/
 {host_processes.c,host_processes.h,host_commands.c,host_input.c,
