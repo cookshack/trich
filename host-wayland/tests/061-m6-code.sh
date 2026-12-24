@@ -364,7 +364,8 @@ chmod 700 "$M6Q_RUNTIME"
 printf 'package parser\n' >"$M6Q_WORK/parser.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6Q_RUNTIME" --work "$M6Q_WORK" \
   --context-id ctx-host-m6q --role command --subscribe-queue 8 \
-  --response-queue 64 --opencode-fixture "$M6Q_FIXTURE" \
+  --response-queue 64 --dir-watch-interval 0 --file-watch-interval 0 \
+  --opencode-fixture "$M6Q_FIXTURE" \
   >"$M6Q_DIR/svc.out" 2>"$M6Q_DIR/svc.err" &
 SVC_PID=$!
 i=0
