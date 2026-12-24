@@ -940,6 +940,16 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->builtin_mode);
   free(e->builtin_restore_policy);
   free(e->builtin_selected);
+  free(e->listing_header_icon);
+  free(e->listing_header_path);
+  for (i = 0; i < e->n_listing_header_segments; i++) {
+    ServiceListingHeaderSegment *hs = &e->listing_header_segments[i];
+
+    free(hs->label);
+    free(hs->path);
+    free(hs->kind);
+  }
+  free(e->listing_header_segments);
   free(e->output_kind);
   free(e->output_command);
   free(e->output_cwd);
@@ -2120,6 +2130,36 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
               le->hidden = jbool(it, "hidden", 0);
               le->backup = jbool(it, "backup", 0);
               le->link_broken = jbool(it, "link_broken", 0);
+            }
+          }
+        }
+        {
+          const JVal *header = jget(list, "header");
+
+          if (header && header->kind == J_OBJ) {
+            const JVal *segs = jget(header, "segments");
+
+            e->listing_header_icon = dup_json_str(header, "icon");
+            e->listing_header_path = dup_json_str(header, "path");
+            if (segs && segs->kind == J_ARR && segs->len > 0) {
+              int si;
+
+              e->listing_header_segments = calloc(
+                  (size_t)segs->len, sizeof(ServiceListingHeaderSegment));
+              if (e->listing_header_segments) {
+                e->n_listing_header_segments = segs->len;
+                for (si = 0; si < segs->len; si++) {
+                  const JVal *it = segs->items[si];
+                  ServiceListingHeaderSegment *hs =
+                      &e->listing_header_segments[si];
+
+                  if (!it || it->kind != J_OBJ)
+                    continue;
+                  hs->label = dup_json_str(it, "label");
+                  hs->path = dup_json_str(it, "path");
+                  hs->kind = dup_json_str(it, "kind");
+                }
+              }
             }
           }
         }

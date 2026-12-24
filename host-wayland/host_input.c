@@ -5688,32 +5688,37 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
         if (content_rows < 1)
           content_rows = 1;
         content_y0 = y0 + (has_tabs ? h->line_h : 0);
-        content_cols = host_pane_content_cols(p);
-        scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
-        pane_total = ae ? service_entry_line_count(ae) : 0;
-        memset(&gv, 0, sizeof(gv));
-        memset(&gh, 0, sizeof(gh));
-        pane_key[0] = '\0';
-        snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
-        has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
-                               content_rows, p->first_line, 0, 0, &gv);
-        text_x1 = x1;
-        if (has_v) {
-          text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
-          if (text_x1 < x0 + 4 * s)
-            text_x1 = x1;
+        {
+          int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
+          int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
+
+          content_cols = host_pane_content_cols(p);
+          scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+          pane_total = ae ? service_entry_line_count(ae) : 0;
+          memset(&gv, 0, sizeof(gv));
+          memset(&gh, 0, sizeof(gh));
+          pane_key[0] = '\0';
+          snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
+          has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
+                                 content_rows, p->first_line, 0, 0, &gv);
+          text_x1 = x1;
+          if (has_v) {
+            text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+            if (text_x1 < x0 + 4 * s)
+              text_x1 = x1;
+          }
+          if (has_v &&
+              host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key,
+                                 bx, by, click, source))
+            return 1;
+          p_max_x = ae ? host_pane_max_scroll_x(h, v, p, ae) : 0;
+          has_h = host_sb_h_geom(s, x0, body_y0, text_x1, y1, p_max_x,
+                                 content_cols, scroll_x, &gh);
+          if (has_h &&
+              host_sb_geom_event(h, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key,
+                                 bx, by, click, source))
+            return 1;
         }
-        if (has_v &&
-            host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key,
-                               bx, by, click, source))
-          return 1;
-        p_max_x = ae ? host_pane_max_scroll_x(h, v, p, ae) : 0;
-        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
-                               content_cols, scroll_x, &gh);
-        if (has_h &&
-            host_sb_geom_event(h, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key,
-                               bx, by, click, source))
-          return 1;
       }
       return 0;
     }
@@ -7475,15 +7480,28 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
           int content_start = p->y + (has_tabs ? 1 : 0);
 
           if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
-            int line = p->first_line + (cell_row - content_start);
+            int row_offset = cell_row - content_start;
             int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
             int text_x0 = x0 + 4 * s;
             int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
-            int logical_col =
-                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
-                scroll_x;
 
-            host_dir_click_request(h, ae, p, line, logical_col, "pointer");
+            if (cell_row < content_start || cell_row >= p->y + p->rows)
+              return;
+            if (row_offset == 0) {
+              int header_col =
+                  (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+
+              host_dir_header_click_request(h, ae, p, header_col, "pointer");
+              return;
+            }
+            {
+              int line = p->first_line + (row_offset - 1);
+              int logical_col =
+                  (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                  scroll_x;
+
+              host_dir_click_request(h, ae, p, line, logical_col, "pointer");
+            }
             return;
           }
           if (ae && host_entry_is_markdown(ae)) {
@@ -7793,20 +7811,33 @@ static int host_cursor_desired_kind(Host *h) {
         ae = p->view ? service_view_find_entry(v, p->view) : NULL;
         if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
           int content_start = p->y + (has_tabs ? 1 : 0);
-          int line = p->first_line + (cell_row - content_start);
+          int row_offset = cell_row - content_start;
           int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           int text_x0 = x0 + 4 * s;
           int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
-          int logical_col =
-              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
-              scroll_x;
-          int target = host_dir_click_target(ae, line, logical_col, NULL,
-                                             NULL);
 
-          if (target == HOST_DIR_CLICK_UP || target == HOST_DIR_CLICK_MARK ||
-              target == HOST_DIR_CLICK_CHMOD ||
-              target == HOST_DIR_CLICK_OPEN)
-            return HOST_CURSOR_KIND_POINTER;
+          if (row_offset == 0) {
+            int header_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+
+            return host_dir_header_hit(
+                       ae, host_pane_content_cols_for(h, p, ae), header_col,
+                       NULL) > 0
+                       ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+          }
+          if (row_offset > 0) {
+            int line = p->first_line + (row_offset - 1);
+            int logical_col =
+                (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+                scroll_x;
+            int target = host_dir_click_target(ae, line, logical_col, NULL,
+                                               NULL);
+
+            if (target == HOST_DIR_CLICK_MARK ||
+                target == HOST_DIR_CLICK_CHMOD ||
+                target == HOST_DIR_CLICK_OPEN)
+              return HOST_CURSOR_KIND_POINTER;
+          }
           return HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_code(ae)) {

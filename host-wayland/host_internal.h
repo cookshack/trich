@@ -473,6 +473,22 @@ typedef struct {
 
 #define HOST_DIR_NAME_COL 55
 
+/* Trich-style Dir path header chrome above scrolling listing rows. */
+#define HOST_DIR_HEADER_PATH_COL 3
+#define HOST_DIR_HEADER_CLEAR_LABEL "clear marks"
+#define HOST_DIR_HEADER_MAX_SEGS 64
+
+typedef struct {
+  int cols;
+  int path_col;
+  int path_limit;
+  int clear_start;
+  int n_segments;
+  int seg_start[HOST_DIR_HEADER_MAX_SEGS];
+  int seg_width[HOST_DIR_HEADER_MAX_SEGS];
+  int seg_sep[HOST_DIR_HEADER_MAX_SEGS];
+} HostDirHeaderGeom;
+
 
 /* ---------- Host y/n inline confirmation prompt ---------- */
 
@@ -2364,7 +2380,6 @@ typedef enum {
   HOST_DIR_CLICK_NONE = 0,
   HOST_DIR_CLICK_NO_ROW,
   HOST_DIR_CLICK_NO_ENTRY,
-  HOST_DIR_CLICK_UP,
   HOST_DIR_CLICK_MARK,
   HOST_DIR_CLICK_CHMOD,
   HOST_DIR_CLICK_OPEN
@@ -3117,6 +3132,17 @@ int host_dir_click_target(const ServiceViewEntry *ae, int line,
 int host_dir_click_request(Host *h, const ServiceViewEntry *ae,
                                   const ServicePane *p, int line, int logical_col,
                                   const char *source);
+int host_dir_header_segment_count(const ServiceViewEntry *ae);
+const char *host_dir_header_segment_label(const ServiceViewEntry *ae, int i);
+const char *host_dir_header_segment_path(const ServiceViewEntry *ae, int i);
+const char *host_dir_header_segment_kind(const ServiceViewEntry *ae, int i);
+int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
+                                HostDirHeaderGeom *g);
+int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int col,
+                               int *seg_index);
+int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
+                                         const ServicePane *p, int col,
+                                         const char *source);
 int host_dir_chmod_submit(Host *h, const char *source,
                                  const char *action);
 int host_dir_link_submit(Host *h, const char *source,

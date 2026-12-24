@@ -7952,7 +7952,7 @@ const ServiceListingEntry *host_dir_find_entry(
   const char *name = NULL;
   int i;
 
-  if (!ae || !r || (r->kind && strcmp(r->kind, "parent") == 0))
+  if (!ae || !r)
     return NULL;
   if (r->n_cells > 0 && r->cells[0].text && r->cells[0].text[0])
     name = r->cells[0].text;
@@ -8137,6 +8137,69 @@ static void host_dir_draw_cell(Host *h, ShmBuffer *b, const char *text,
 }
 
 
+static void host_draw_dir_header(Host *h, ShmBuffer *b,
+                                 const ServiceViewEntry *ae,
+                                 int content_cols, int text_x0, int text_x1,
+                                 int y0) {
+  const HostPalette *pal = host_palette(h);
+  HostDirHeaderGeom g;
+  int s = h->scale > 0 ? h->scale : 1;
+  int baseline = y0 + h->ascent_px;
+  int icon_size = h->line_h - 6 * s;
+  int icon_x;
+  int path_clip_x1;
+  int i;
+
+  if (!h || !b || !ae || text_x1 <= text_x0)
+    return;
+  buf_fill_color(b, text_x0, y0, text_x1, y0 + h->line_h, pal->status_bg);
+  if (icon_size < 6)
+    icon_size = 6 > h->line_h ? h->line_h : 6;
+  icon_x = text_x0 + (int)llround(
+      ((double)HOST_ML_ICON_COLS * h->cell_w - (double)icon_size) / 2.0);
+  host_draw_mode_icon(h, b, HOST_MODE_ICON_DIR, "dir", NULL, icon_x,
+                      y0 + (h->line_h - icon_size) / 2, icon_size, s,
+                      pal->dir_dir, text_x0, y0, text_x1, y0 + h->line_h);
+  host_dir_header_geom(ae, content_cols, &g);
+  path_clip_x1 = text_x0 + (int)llround((double)g.path_limit * h->cell_w);
+  if (path_clip_x1 > text_x1)
+    path_clip_x1 = text_x1;
+  if (path_clip_x1 < text_x0)
+    path_clip_x1 = text_x0;
+  for (i = 0; i < g.n_segments; i++) {
+    const char *label = host_dir_header_segment_label(ae, i);
+    int start_w = g.seg_start[i];
+    int width = g.seg_width[i];
+
+    if (start_w >= g.path_limit || width <= 0 || !label || !label[0])
+      continue;
+    if (g.seg_sep[i] >= 0 && g.seg_sep[i] < g.path_limit) {
+      double pen = (double)text_x0 +
+                   (double)g.seg_sep[i] * h->cell_w;
+
+      draw_text_run(h, b, "/", 1, pen, (double)baseline, text_x0, y0,
+                    path_clip_x1, y0 + h->line_h, pal->text_dim, 0);
+    }
+    {
+      double pen = (double)text_x0 + (double)start_w * h->cell_w;
+
+      draw_text_run(h, b, label, strlen(label), pen, (double)baseline,
+                    text_x0, y0, path_clip_x1, y0 + h->line_h,
+                    pal->dir_link, 0);
+    }
+  }
+  if (g.clear_start >= 0) {
+    double pen = (double)text_x0 +
+                 (double)g.clear_start * h->cell_w;
+
+    draw_text_run(h, b, HOST_DIR_HEADER_CLEAR_LABEL,
+                  strlen(HOST_DIR_HEADER_CLEAR_LABEL), pen,
+                  (double)baseline, text_x0, y0, text_x1,
+                  y0 + h->line_h, pal->dir_link, 0);
+  }
+}
+
+
 static void host_draw_dir_row(Host *h, ShmBuffer *b,
                               const ServiceViewEntry *ae,
                               const ServiceRow *r,
@@ -8146,12 +8209,8 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
   const HostPalette *pal = host_palette(h);
   HostColor meta = pal->text_primary;
 
-  if (!r || (r->kind && strcmp(r->kind, "parent") == 0) || !le) {
-    host_dir_draw_cell(h, b, "../", HOST_DIR_NAME_COL, 0, 0, scroll_x,
-                       text_x0, baseline, clip_y0, clip_y1, clip_x1,
-                       pal->dir_dir);
+  if (!r || !le)
     return;
-  }
   {
     int marked = host_dir_row_marked(ae, le->path);
     char modebuf[16];
@@ -8594,6 +8653,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int text_x1;
     int pane_total = 0;
     int p_max_x = 0;
+    int is_dir = 0;
+    int body_y0;
     char pane_key[96];
 
     if (p->cols <= 0 || p->rows <= 0)
@@ -8618,6 +8679,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + (has_tabs ? h->line_h : 0);
+    is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
         p == host_confirm_pane(h)) {
       int shift = host_confirm_shift_rows(h, p);
@@ -8634,7 +8696,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       if (content_rows < 1)
         content_rows = 1;
     }
-    content_bottom = content_y0 + content_rows * h->line_h;
+    // Dir buffers reserve the first content row for the pinned path header;
+    // service viewport rows already exclude it, so listing rows start below.
+    body_y0 = content_y0 + (is_dir ? h->line_h : 0);
+    content_bottom = body_y0 + content_rows * h->line_h;
     if (content_bottom > y1)
       content_bottom = y1;
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
@@ -8670,8 +8735,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     pane_key[0] = '\0';
     snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
     pane_total = ae ? service_entry_line_count(ae) : 0;
-    if (pane_total > 0 && content_y0 < y1)
-      has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+    if (pane_total > 0 && body_y0 < y1)
+      has_v = host_sb_v_geom(s, x0, body_y0, x1, y1, pane_total,
                              content_rows, p->first_line, 0, 0, &gv);
     text_x1 = x1;
     if (has_v) {
@@ -8681,8 +8746,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     }
     if (ae) {
       p_max_x = host_pane_max_scroll_x(h, v, p, ae);
-      if (p_max_x > 0 && content_y0 < y1)
-        has_h = host_sb_h_geom(s, x0, content_y0, text_x1, y1, p_max_x,
+      if (p_max_x > 0 && body_y0 < content_bottom)
+        has_h = host_sb_h_geom(s, x0, body_y0, text_x1, y1, p_max_x,
                                content_cols, scroll_x, &gh);
     }
     if (v->n_panes > 1) {
@@ -8752,7 +8817,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                focused);
     }
     else if (ae && (ae->n_lines > 0 || (h->windowed_on && ae->has_window))) {
-      int is_dir = ae->surface && strcmp(ae->surface, "dir") == 0;
       int is_code = ae->kind && strcmp(ae->kind, "external-stream") == 0;
       int is_output = host_entry_is_output(ae);
       int code_sel = is_code ? host_code_row_selected_index(ae) : -1;
@@ -8790,6 +8854,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       if (editable_gutter && content_bottom > content_y0)
         buf_fill_color(b, gutter_left, content_y0, gutter_right,
                        content_bottom, pal->gutter_bg);
+      if (is_dir)
+        host_draw_dir_header(h, b, ae, content_cols, text_x0, text_x1,
+                             content_y0);
       for (r = 0; r < content_rows; r++) {
         int li = p->first_line + r;
         const char *line_kind = NULL;
@@ -8817,17 +8884,17 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (li < 0 || li >= total || !h->windowed_on)
             continue;
           baseline =
-              (double)(content_y0 + r * h->line_h) + (double)h->ascent_px;
+              (double)(body_y0 + r * h->line_h) + (double)h->ascent_px;
           h->window_missing_rows++;
           h->window_render_payload += 3;
           draw_text_run(h, b, "\xe2\x80\xa6", 3, (double)text_x0,
-                        baseline, text_x0, content_y0, text_x1,
-                        content_y0 + content_rows * h->line_h, pal->text_dim,
+                        baseline, text_x0, body_y0, text_x1,
+                        body_y0 + content_rows * h->line_h, pal->text_dim,
                         0);
           continue;
         }
         if (editable_gutter) {
-          int row_y = content_y0 + r * h->line_h;
+          int row_y = body_y0 + r * h->line_h;
           int row_bottom = row_y + h->line_h;
           int active = ae->editable && li == ae->point_line;
           size_t gutter_len = strlen(line_text);
@@ -8843,38 +8910,38 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                              : pal->gutter_fg;
           if (!host_gutter_line_blank(line_text, gutter_len))
             host_draw_gutter_number(h, b, gutter_left, gutter_right,
-                                    number_width, li + 1, row_y, content_y0,
+                                    number_width, li + 1, row_y, body_y0,
                                     content_bottom, num_color);
         }
         if (is_code) {
           line_kind = host_code_line_kind(ae, li);
           if (line_kind && strcmp(line_kind, "diff-add") == 0)
-            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
-                           x1 - s, content_y0 + (r + 1) * h->line_h,
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
+                           x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_add_bg);
           else if (line_kind &&
                    (strcmp(line_kind, "diff-del") == 0 ||
                     strcmp(line_kind, "diff-delete") == 0))
-            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
-                           x1 - s, content_y0 + (r + 1) * h->line_h,
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
+                           x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_del_bg);
           else if (line_kind &&
                    (strcmp(line_kind, "diff-replace") == 0 ||
                     strcmp(line_kind, "diff-repl") == 0))
-            buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h,
-                           x1 - s, content_y0 + (r + 1) * h->line_h,
+            buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
+                           x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_replace_bg);
         }
         if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
-          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
-                         content_y0 + (r + 1) * h->line_h, pal->status_bg);
+          buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                         body_y0 + (r + 1) * h->line_h, pal->status_bg);
         if (is_dir && li == ae->listing_cursor)
-          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
-                         content_y0 + (r + 1) * h->line_h,
+          buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                         body_y0 + (r + 1) * h->line_h,
                          pal->dir_selected_bg);
         if (is_code && li == code_sel)
-          buf_fill_color(b, x0 + 2 * s, content_y0 + r * h->line_h, x1 - s,
-                         content_y0 + (r + 1) * h->line_h,
+          buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
+                         body_y0 + (r + 1) * h->line_h,
                          pal->code_selected_bg);
         line_len = strlen(line_text);
         if (h->windowed_on)
@@ -8886,7 +8953,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (host_service_selection_line(h, ae, v, li, line_text, line_len,
                                           &sel0, &sel1))
             host_draw_selection_span(h, b, text_x0,
-                                     content_y0 + r * h->line_h, h->line_h,
+                                     body_y0 + r * h->line_h, h->line_h,
                                      scroll_x, text_x0, text_x1, sel0, sel1);
         }
         {
@@ -8904,22 +8971,22 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                 &spans, &n_spans);
           }
           baseline =
-              (double)(content_y0 + r * h->line_h) + (double)h->ascent_px;
+              (double)(body_y0 + r * h->line_h) + (double)h->ascent_px;
           if (is_dir && dir_row)
             host_draw_dir_row(h, b, ae, dir_row, dir_entry, scroll_x,
-                              text_x0, (int)llround(baseline), content_y0,
-                              content_y0 + content_rows * h->line_h, text_x1);
+                              text_x0, (int)llround(baseline), body_y0,
+                              body_y0 + content_rows * h->line_h, text_x1);
           else if (is_dir && ae->listing_entries == 0 && line_len == 0 &&
                    li == 0)
             host_dir_draw_cell(h, b, "Empty directory", HOST_DIR_NAME_COL, 0,
                                0, scroll_x, text_x0, (int)llround(baseline),
-                               content_y0,
-                               content_y0 + content_rows * h->line_h, text_x1,
+                               body_y0,
+                               body_y0 + content_rows * h->line_h, text_x1,
                                pal->text_dim);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
-                               baseline, text_x0, content_y0, text_x1,
-                               content_y0 + content_rows * h->line_h, 1, spans,
+                               baseline, text_x0, body_y0, text_x1,
+                               body_y0 + content_rows * h->line_h, 1, spans,
                                n_spans, ts_line, scroll_x);
         }
         if (is_code && li == code_sel && code_row &&
@@ -8940,18 +9007,18 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                             (double)(chip_col - scroll_x) * h->cell_w;
 
               draw_text_run(h, b, chip, strlen(chip), cpen, baseline,
-                            text_x0, content_y0, text_x1, content_bottom,
+                            text_x0, body_y0, text_x1, content_bottom,
                             pal->text_emph, 0);
             }
             chip_col += cw + 1;
           }
         }
         if (ae->editable && li == ae->point_line) {
-          int uy = content_y0 + (r + 1) * h->line_h - s;
+          int uy = body_y0 + (r + 1) * h->line_h - s;
           int ux0 = editable_gutter ? gutter_right : x0 + 2 * s;
 
-          if (uy < content_y0 + r * h->line_h)
-            uy = content_y0 + r * h->line_h;
+          if (uy < body_y0 + r * h->line_h)
+            uy = body_y0 + r * h->line_h;
           buf_fill_color(b, ux0, uy, x1 - s, uy + s,
                          focused ? pal->active_line : pal->active_line_dim);
         }

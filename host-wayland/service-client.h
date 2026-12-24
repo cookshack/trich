@@ -57,6 +57,12 @@ typedef struct {
 } ServiceListingEntry;
 
 typedef struct {
+  char *label;
+  char *path;
+  char *kind;
+} ServiceListingHeaderSegment;
+
+typedef struct {
   char *op;
   char *label;
   char *path;
@@ -449,6 +455,10 @@ typedef struct {
   int n_listing_marks;
   ServiceListingEntry *listing_entry_items;
   int n_listing_entry_items;
+  char *listing_header_icon;
+  char *listing_header_path;
+  ServiceListingHeaderSegment *listing_header_segments;
+  int n_listing_header_segments;
   /* Shell/compile output view metadata (kind "output"). */
   char *output_kind;
   char *output_command;

@@ -1317,9 +1317,6 @@ static const char *host_dir_selection(const ServiceViewEntry *e, char *buf,
   buf[0] = '\0';
   if (!e)
     return buf;
-  if (e->listing_selection_kind &&
-      strcmp(e->listing_selection_kind, "parent") == 0)
-    return buf;
   if (e->listing_selection_path && e->listing_selection_path[0]) {
     snprintf(buf, cap, "%s", e->listing_selection_path);
     if (strcmp(buf, ".") == 0)
@@ -1344,8 +1341,6 @@ static const char *host_dir_selection(const ServiceViewEntry *e, char *buf,
     }
     else if (e->listing_selection_name && e->listing_selection_name[0]) {
       snprintf(buf, cap, "%s", e->listing_selection_name);
-      if (strcmp(buf, "..") == 0)
-        buf[0] = '\0';
     }
   }
   return buf;
@@ -1430,8 +1425,6 @@ static void host_dir_toggle_marks(Host *h, const ServiceViewEntry *e,
 
       if (filter_vp && (r->row < vp_first || r->row >= vp_first + vp_rows))
         continue;
-      if (r->kind && strcmp(r->kind, "parent") == 0)
-        continue;
       if (r->n_cells > 0 && r->cells[0].text && r->cells[0].text[0]) {
         n = r->cells[0].text;
       }
@@ -1446,7 +1439,7 @@ static void host_dir_toggle_marks(Host *h, const ServiceViewEntry *e,
         name[k] = '\0';
         n = name;
       }
-      if (!n || !n[0] || strcmp(n, "..") == 0)
+      if (!n || !n[0])
         continue;
       names[n_names] = strdup(n);
       if (names[n_names])
@@ -1913,6 +1906,177 @@ static int host_dir_chmod_prompt_entry(Host *h, const ServiceViewEntry *e,
 }
 
 
+int host_dir_header_segment_count(const ServiceViewEntry *ae) {
+  int n;
+
+  if (!ae)
+    return 0;
+  if (ae->n_listing_header_segments > 0) {
+    n = ae->n_listing_header_segments;
+    return n > HOST_DIR_HEADER_MAX_SEGS ? HOST_DIR_HEADER_MAX_SEGS : n;
+  }
+  if (ae->listing_path && ae->listing_path[0])
+    return 1;
+  return 0;
+}
+
+const char *host_dir_header_segment_label(const ServiceViewEntry *ae, int i) {
+  if (i < 0 || i >= host_dir_header_segment_count(ae))
+    return "";
+  if (ae->n_listing_header_segments > 0) {
+    const ServiceListingHeaderSegment *hs = &ae->listing_header_segments[i];
+
+    return hs->label ? hs->label : "";
+  }
+  return ae->listing_path ? ae->listing_path : "";
+}
+
+const char *host_dir_header_segment_path(const ServiceViewEntry *ae, int i) {
+  if (i < 0 || i >= host_dir_header_segment_count(ae))
+    return "";
+  if (ae->n_listing_header_segments > 0) {
+    const ServiceListingHeaderSegment *hs = &ae->listing_header_segments[i];
+
+    return hs->path ? hs->path : "";
+  }
+  return ae->listing_path ? ae->listing_path : "";
+}
+
+const char *host_dir_header_segment_kind(const ServiceViewEntry *ae, int i) {
+  if (i < 0 || i >= host_dir_header_segment_count(ae))
+    return "";
+  if (ae->n_listing_header_segments > 0) {
+    const ServiceListingHeaderSegment *hs = &ae->listing_header_segments[i];
+
+    return hs->kind ? hs->kind : "";
+  }
+  return "segment";
+}
+
+int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
+                                HostDirHeaderGeom *g) {
+  int n;
+  int clear_cols = (int)strlen(HOST_DIR_HEADER_CLEAR_LABEL);
+  int cursor;
+  int i;
+
+  if (!g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  g->cols = cols > 0 ? cols : 1;
+  g->path_col = HOST_DIR_HEADER_PATH_COL;
+  g->path_limit = g->cols;
+  g->clear_start = -1;
+  n = host_dir_header_segment_count(ae);
+  g->n_segments = n;
+  if (g->cols >= g->path_col + 8 + clear_cols) {
+    g->clear_start = g->cols - clear_cols;
+    g->path_limit = g->clear_start - 1;
+  }
+  cursor = g->path_col;
+  for (i = 0; i < n; i++) {
+    const char *label = host_dir_header_segment_label(ae, i);
+    const char *kind = host_dir_header_segment_kind(ae, i);
+    int width = display_width_segment(label, strlen(label), NULL);
+
+    g->seg_sep[i] = -1;
+    if (i > 0) {
+      const char *prev_kind = host_dir_header_segment_kind(ae, i - 1);
+
+      if (!prev_kind || strcmp(prev_kind, "root") != 0) {
+        g->seg_sep[i] = cursor;
+        cursor++;
+      }
+    }
+    (void)kind;
+    g->seg_start[i] = cursor;
+    g->seg_width[i] = width;
+    cursor += width;
+  }
+  return 1;
+}
+
+int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int col,
+                               int *seg_index) {
+  HostDirHeaderGeom g;
+  int i;
+
+  if (seg_index)
+    *seg_index = -1;
+  if (!ae || col < 0)
+    return 0;
+  host_dir_header_geom(ae, cols, &g);
+  if (g.clear_start >= 0 && col >= g.clear_start && col < g.cols)
+    return 2;
+  if (col >= g.path_limit)
+    return 0;
+  for (i = 0; i < g.n_segments; i++) {
+    if (g.seg_width[i] > 0 && col >= g.seg_start[i] &&
+        col < g.seg_start[i] + g.seg_width[i]) {
+      if (seg_index)
+        *seg_index = i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
+                                         const ServicePane *p, int col,
+                                         const char *source) {
+  char view[128];
+  char path[1024];
+  char label[512];
+  char esc_path[1024];
+  char esc_label[512];
+  char fields[2048];
+  int cols;
+  int seg = -1;
+  int hit;
+
+  if (!h || !ae || col < 0)
+    return 0;
+  if (json_escape_string(ae->id ? ae->id : "", view, sizeof(view)) != 0)
+    return 0;
+  cols = host_pane_content_cols_for(h, p, ae);
+  hit = host_dir_header_hit(ae, cols, col, &seg);
+  if (hit == 1 && seg >= 0) {
+    const char *raw_path = host_dir_header_segment_path(ae, seg);
+    const char *raw_label = host_dir_header_segment_label(ae, seg);
+
+    if (!raw_path || !raw_path[0])
+      return 1;
+    snprintf(path, sizeof(path), "%s", raw_path);
+    snprintf(label, sizeof(label), "%s", raw_label ? raw_label : "");
+    log_escape_text(path, esc_path, sizeof(esc_path));
+    log_escape_text(label, esc_label, sizeof(esc_label));
+    printf("info dir_header_click action=navigate source=%s view=%s col=%d "
+           "segment=%d label=\"%s\" path=\"%s\"\n",
+           source ? source : "pointer", view, col, seg, esc_label, esc_path);
+    fflush(stdout);
+    if (json_escape_string(path, esc_path, sizeof(esc_path)) != 0)
+      return 0;
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"navigate\",\"path\":\"%s\",\"view\":\"%s\"",
+             esc_path, view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  if (hit == 2) {
+    printf("info dir_header_click action=clear-marks source=%s view=%s "
+           "col=%d\n",
+           source ? source : "pointer", view, col);
+    fflush(stdout);
+    snprintf(fields, sizeof(fields),
+             "\"action\":\"clear-marks\",\"view\":\"%s\"", view);
+    return host_send_window_request(h, "dir", fields);
+  }
+  printf("info dir_header_click action=none source=%s view=%s col=%d "
+         "reason=no_segment\n",
+         source ? source : "pointer", view, col);
+  fflush(stdout);
+  return 1;
+}
+
 int host_dir_click_target(const ServiceViewEntry *ae, int line,
                                  int logical_col, const ServiceRow **out_dr,
                                  const ServiceListingEntry **out_le) {
@@ -1937,9 +2101,6 @@ int host_dir_click_target(const ServiceViewEntry *ae, int line,
     *out_le = le;
   if (!dr)
     return HOST_DIR_CLICK_NO_ROW;
-  if (dr->kind && strcmp(dr->kind, "parent") == 0)
-    return logical_col >= HOST_DIR_NAME_COL ? HOST_DIR_CLICK_UP
-                                             : HOST_DIR_CLICK_NONE;
   if (!le)
     return HOST_DIR_CLICK_NO_ENTRY;
   if (logical_col < 2)
@@ -1981,15 +2142,6 @@ int host_dir_click_request(Host *h, const ServiceViewEntry *ae,
            "reason=no_entry\n",
            source ? source : "pointer", view, line, logical_col);
     fflush(stdout);
-    return 1;
-  }
-  if (target == HOST_DIR_CLICK_UP) {
-    printf("info dir_click action=up source=%s view=%s line=%d col=%d\n",
-           source ? source : "pointer", view, line, logical_col);
-    fflush(stdout);
-    snprintf(fields, sizeof(fields), "\"action\":\"up\",\"view\":\"%s\"",
-             view);
-    host_send_window_request(h, "dir", fields);
     return 1;
   }
   if (target == HOST_DIR_CLICK_NONE)
