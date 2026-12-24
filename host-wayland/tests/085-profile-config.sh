@@ -123,6 +123,54 @@ grep -q 'window_request .*op=save ' "$PC_DIR/run.out" || {
 }
 check_ppm_ink "$PC_DIR/steps/step-01.ppm" 800 400 50
 
+# Profile go targets resolve relative to the active buffer current dir (todo
+# 106), not the host --work root; two absolute targets under different bases
+# must produce distinct correct relative requests.
+PC_HOME="$PC_DIR/cwd-home"
+PC_ROOT="$PC_DIR/cwd-root"
+mkdir -p "$PC_HOME/tmp" "$PC_ROOT/tmp"
+cat >"$PC_CFG_CWD" <<EOF
+{"schema":"trich-init/v1","profile":"Main","init_file":"$PC_DIR/init.mjs","options":{},"commands":[{"name":"go home tmp","kind":"go","key":"C-c t","description":"Open home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp","place":true},{"name":"go root tmp","kind":"go","key":"C-c T","description":"Open root tmp","path":"/tmp/","resolved_path":"$PC_ROOT/tmp","place":false}],"bindings":[{"key":"C-c t","command":"go home tmp"},{"key":"C-c T","command":"go root tmp"}],"places":[{"name":"home tmp","path":":tmp/","resolved_path":"$PC_HOME/tmp"}],"roots":["$PC_HOME","$PC_ROOT"],"warnings":[]}
+EOF
+chmod 600 "$PC_CFG_CWD"
+cat >"$PC_DIR/cwd-script.txt" <<SCRIPT
+open-dir $PC_HOME
+key C-c t
+key C-c T
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$PC_SOCK" --token-file "$PC_TOKEN" --role edit --work "$PC_WORK" \
+  --profile-config "$PC_CFG_CWD" --exit-after-ready --script "$PC_DIR/cwd-script.txt" \
+  >"$PC_DIR/cwd.out" 2>"$PC_DIR/cwd.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: profile config active-cwd host rc=$rc" >&2
+  cat "$PC_DIR/cwd.out" "$PC_DIR/cwd.err" >&2 || true
+  exit 1
+}
+grep -q '^info host_profile_command name="go home tmp" kind=go action=open-dir target="tmp" ok=1$' "$PC_DIR/cwd.out" || {
+  echo "test: profile go home tmp did not target active cwd tmp" >&2
+  grep 'host_profile_command' "$PC_DIR/cwd.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_profile_command name="go root tmp" kind=go action=open-dir target="\.\./\.\./cwd-root/tmp" ok=1$' "$PC_DIR/cwd.out" || {
+  echo "test: profile go root tmp did not target ../cwd-root/tmp from active cwd" >&2
+  grep 'host_profile_command' "$PC_DIR/cwd.out" >&2 || true
+  exit 1
+}
+grep -q 'window_request .*op=open-dir .*fields="path":"tmp","replace":true' "$PC_DIR/cwd.out" || {
+  echo "test: profile go home tmp open-dir request missing active-relative path" >&2
+  grep 'op=open-dir' "$PC_DIR/cwd.out" >&2 || true
+  exit 1
+}
+grep -q 'window_request .*op=open-dir .*fields="path":"\.\./\.\./cwd-root/tmp","replace":true' "$PC_DIR/cwd.out" || {
+  echo "test: profile go root tmp open-dir request missing active-relative path" >&2
+  grep 'op=open-dir' "$PC_DIR/cwd.out" >&2 || true
+  exit 1
+}
+
 # Explicit --size wins over profile option.
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 25 "$BIN" \

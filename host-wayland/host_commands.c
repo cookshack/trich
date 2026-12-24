@@ -6762,7 +6762,31 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
   }
   if (!host_profile_abs_norm(target, abs_target, sizeof(abs_target)))
     return 0;
-  if (!h || !h->opt.work_dir || !h->opt.work_dir[0]) {
+  if (!h) {
+    snprintf(out, cap, "%s", abs_target);
+    return 1;
+  }
+  /* Per-buffer cwd (todo 106): relative open-dir/open-file targets resolve
+   * against the active buffer current dir, not the host --work root. Prefer
+   * the active current dir as the relative base so profile go commands land
+   * at their exact resolved_path regardless of which Dir/file is focused.
+   * Alias current dirs (@home/@samples) cannot be joined to an absolute base
+   * here; fall back to the absolute resolved path (service handles aliases). */
+  {
+    char cur[1024];
+    char cur_abs[4096];
+
+    if (host_active_current_dir(h, cur, sizeof(cur))) {
+      if (cur[0] == '@')
+        return 0;
+      if (host_current_dir_abs(h, cur, cur_abs, sizeof(cur_abs)) == 0 &&
+          cur_abs[0] == '/') {
+        snprintf(work_raw, sizeof(work_raw), "%s", cur_abs);
+        goto have_base;
+      }
+    }
+  }
+  if (!h->opt.work_dir || !h->opt.work_dir[0]) {
     snprintf(out, cap, "%s", abs_target);
     return 1;
   }
@@ -6785,6 +6809,7 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
       memcpy(work_raw + clen + 1, h->opt.work_dir, wlen + 1);
     }
   }
+have_base:
   if (!host_profile_abs_norm(work_raw, work, sizeof(work))) {
     snprintf(out, cap, "%s", abs_target);
     return 1;
