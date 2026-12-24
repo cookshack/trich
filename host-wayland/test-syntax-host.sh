@@ -560,7 +560,8 @@ function count(im, rgb) {
 }
 function bufferBytes(im) {
   const out = []
-  for (let y = 20; y < im.h; y++) {
+  // Skip top bar (19px) and per-pane modeline row (19px): compare buffer only.
+  for (let y = 38; y < im.h; y++) {
     const off = y * im.w * 3
     for (let x = 0; x < im.w * 3; x++) out.push(im.data[off + x])
   }
