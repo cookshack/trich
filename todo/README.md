@@ -1228,8 +1228,8 @@ contracts, 089/090/091 tiers, 086/091/093/112 artifacts, owner D9 budgets,
 058/062/063 security/actions, per-pane modeline/current-dir/hidden-tab
 contracts, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
-**Planner sync (2026-12-25 #59, trich):** main advanced to `42a7704` —
-**070 merged** cleanly (`b628c8d..42a7704`, 8 rebased commits on top of
+**Planner sync (2026-12-25 #59, trich):** main advanced through `42a7704`
+— **070 merged** cleanly (`b628c8d..42a7704`, 8 rebased commits on top of
 `7d5dd6b`: symbol cache disable/cleanup/lifecycle diagnostics, symbol overlay
 truncation/pointer parity/host test164, omnisearch handoff doc/fixture
 snapshot check/docs/recipe, symbol bench harness/provenance/doc/result, cache
@@ -1783,7 +1783,7 @@ full suite once.
 
 ## Active work already in flight (do not duplicate)
 
-Active workers as of planner sync 2026-12-25 #59 (main `42a7704`): **064**
+Active workers as of planner sync 2026-12-25 #59 (main `ec9ea09`; planner sync #59 merged afterward): **064**
 in-flight branch `agent/trich-todo-064` WIP `14dde0e` on base `939c964`
 (commits `1ad5aad` top option schema/layers, options overlay edit/reset,
 filter history, sort commands, focused test163; `f4a9bc4` docs options/keymap/
@@ -1810,7 +1810,7 @@ README.md,OMNISEARCH-HANDOFF.md,fixtures/symbols/gvmd-gvm-libs/*}`,
 `host-wayland/{host_render.c,host_special_views.c,README.md,
 tests/164-symbol-polish.sh}`, `bench/{SYMBOL-NAV.md,check-symbol-provenance.mjs,
 symbol-bench.mjs,results/symbol-bench.json}`, `agent-cli/README.md`; now
-preserve-only baseline). No other active `agent/trich-*` worker branches.
+preserve-only baseline). Main then advanced to `ec9ea09` (WIP 112/070: add host test 164 symbol-polish to tiers/selftests/coverage docs in `bench/{README.md,TEST-TIERS.md,check-perf-provenance.mjs,perf-gate-selftest.mjs,test-gate-selftest.mjs,test-tier-config.mjs,test-tiers.json}`, `host-wayland/{README.md,TEST-COVERAGE.md}`; docs/test-tier metadata only). No other active `agent/trich-*` worker branches.
 Recent merges also 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127
 `330c28c`/`c330f11`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123
 `7826d931c`, 114 `7d04e110a`, 115 `fbf73b617`, 111 `751437f74`, 102
