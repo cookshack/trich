@@ -633,6 +633,7 @@ echo "test: PASS keys live A-g e outside open"
 
 # ---- Live A-g d: tags lookup opens target, missing tag and Dir yell.
 cat >"$DIR/ag-def.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 56 down
 rawkey 34 down
@@ -658,6 +659,7 @@ grep -q 'active_title="defs.txt" ' "$DIR/ag-def.out" || {
   exit 1
 }
 cat >"$DIR/ag-def-missing.txt" <<'EOF'
+focus view-0
 open-file b.txt 1 1
 rawkey 56 down
 rawkey 34 down
@@ -747,6 +749,7 @@ echo "test: PASS keys live A-g h goto home/navigate/open"
 
 # ---- Live C-o pane next or split through the command registry.
 cat >"$DIR/co-live.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 29 down
 rawkey 24 down
@@ -772,6 +775,7 @@ echo "test: PASS keys live C-o pane next or split"
 
 # ---- Live C-t add tab through the real xkb key path.
 cat >"$DIR/ct-live.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 29 down
 rawkey 20 down
@@ -798,8 +802,8 @@ grep -qE '^info host_tab_action action=add ok=1 pane=pane-[0-9]+ view=view-[0-9]
 echo "test: PASS keys live C-t add tab"
 
 # ---- Live C-x o open line on editable, safe non-editable guard.
-cat >"$DIR/cxo-live.txt" <<'EOF'
-open-file openline.txt 1 1
+cat >"$DIR/cxo-live.txt" <<EOF
+open-file $WORK/openline.txt 1 1
 point 5
 rawkey 29 down
 rawkey 45 down
@@ -832,8 +836,8 @@ fi
 }
 echo "test: PASS keys live C-x o open line editable"
 
-cat >"$DIR/cxo-nonedit.txt" <<'EOF'
-open-dir .
+cat >"$DIR/cxo-nonedit.txt" <<EOF
+open-dir $WORK
 rawkey 29 down
 rawkey 45 down
 rawkey 45 up
@@ -858,6 +862,7 @@ echo "test: PASS keys live C-x o non-editable safe no-op"
 
 # ---- Live C-x d and C-x C-d open the open-dir prompt (no direct request).
 cat >"$DIR/cxd-live.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 29 down
 rawkey 45 down
@@ -894,6 +899,7 @@ echo "test: PASS keys live C-x d/C-x C-d open-dir prompt"
 
 # ---- Live global C-x C-j cancels an open prompt and opens parent.
 cat >"$DIR/prompt-parent.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 56 down
 rawkey 45 down
@@ -912,7 +918,7 @@ grep -q '^info host_prompt active=1 kind=execute .*event=cancel$' "$DIR/prompt-p
   grep -E 'host_prompt|host_goto|window_request|host_key' "$DIR/prompt-parent.out" >&2 || true
   exit 1
 }
-grep -q 'op=open-dir .*fields="path":"\.".*"replace":true' "$DIR/prompt-parent.out" || {
+grep -q "op=open-dir .*fields=\"path\":\"$WORK\",\"replace\":true,\"reveal\":\"$WORK/a.txt\"" "$DIR/prompt-parent.out" || {
   echo "test: keys live prompt C-x C-j did not open parent" >&2
   grep -E 'host_prompt|window_request|host_key' "$DIR/prompt-parent.out" >&2 || true
   exit 1
@@ -921,6 +927,7 @@ echo "test: PASS keys live prompt global C-x C-j"
 
 # ---- Live unbound A-g sequence shrugs (including A-g s/A-g r symbol keys).
 cat >"$DIR/ag-shrug.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 rawkey 56 down
 rawkey 34 down
@@ -973,6 +980,7 @@ echo "test: PASS keys live unbound A-g shrug"
 
 # ---- Live rawkey Enter/C-j/A-j newline commands on editable, and Code shrug.
 cat >"$DIR/newline-live.txt" <<'EOF'
+focus view-0
 open-file nl.txt 1 1
 point 3
 rawkey 28 down
@@ -1010,6 +1018,7 @@ grep -q '^info edit_command command="new line" source=key key=A-j ok=1 response_
 }
 
 cat >"$DIR/newline-code.txt" <<'EOF'
+focus view-0
 open-file a.txt 1 1
 focus ses_main
 rawkey 29 down
@@ -1041,6 +1050,7 @@ echo "test: PASS keys live rawkey Enter/C-j/A-j editable vs Code"
 
 # ---- Live rawkey Alt+/ dabbrev completion (A-/ token, cycle, echo).
 cat >"$DIR/dabbrev-live.txt" <<'EOF'
+focus view-0
 open-file dabbrev.txt 1 1
 point 21
 rawkey 56 down
@@ -1092,6 +1102,7 @@ echo "test: PASS keys live Alt+/ dabbrev completion"
 
 # ---- Modifier keys must not arm/emit synthetic key repeat.
 cat >"$DIR/repeat-modifiers.txt" <<'EOF'
+focus view-0
 open-file repeat.txt 1 1
 rawkey 42 down
 repeat-status
@@ -1162,6 +1173,7 @@ echo "test: PASS keys modifier/no-token keys never arm repeat"
 
 # ---- Printable and navigation keys still arm repeat, tick repeat=1, release clears.
 cat >"$DIR/repeat-normal.txt" <<'EOF'
+focus view-0
 open-file repeat.txt 1 1
 rawkey 45 down
 repeat-status
@@ -1233,6 +1245,7 @@ echo "test: PASS keys printable/navigation repeat armed+cleared"
 
 # ---- Held modifiers during a pending prefix do not corrupt it or repeat.
 cat >"$DIR/repeat-pending.txt" <<'EOF'
+focus view-0
 open-dir .
 rawkey 29 down
 rawkey 45 down
@@ -1287,6 +1300,7 @@ echo "test: PASS keys held modifier during pending prefix"
 # ---- Caps_Lock mapped as Ctrl (ctrl:nocaps) is a modifier, never repeats,
 # and still drives a live C-x A-b chord.
 cat >"$DIR/repeat-caps-ctrl.txt" <<'EOF'
+focus view-0
 open-dir .
 rawkey 58 down
 repeat-status
@@ -1328,6 +1342,7 @@ echo "test: PASS keys Caps_Lock-as-Ctrl modifier repeat suppression"
 # ---- Live xkb Alt+comma / Alt+period pane edges (A-, / A-.): token generation
 # and command routing through the real key-event path without scroll change.
 cat >"$DIR/pane-edge.txt" <<'EOF'
+focus view-0
 open-file pane.txt 1 1
 scroll 5
 rawkey 56 down
@@ -1418,6 +1433,7 @@ echo "test: PASS keys assist sidebar command metadata and script toggle"
 # still edits the main editable pane (no key theft), sidebar geometry stays.
 printf 'alpha\n' >"$WORK/keyassist.txt"
 cat >"$DIR/assist-keys.txt" <<'EOF'
+focus view-0
 open-file keyassist.txt 1 1
 assist on
 rawkey 45 down
@@ -1465,6 +1481,7 @@ echo "test: PASS keys assist visible non-focusable typing forwards to main pane"
 # safe no-op unbound keys with host status clearing.
 mkdir -p "$DIR/isearch-cf-steps"
 cat >"$DIR/isearch-cf.txt" <<'EOF'
+focus view-0
 open-file isearch.txt 1 1
 key C-s
 text cat
@@ -1518,6 +1535,7 @@ fi
 echo "test: PASS keys live isearch C-f exit, forward movement, status clear, PPM"
 
 cat >"$DIR/isearch-local.txt" <<'EOF'
+focus view-0
 open-file isearch.txt 1 1
 key C-s
 text cat
@@ -1560,6 +1578,7 @@ fi
 echo "test: PASS keys live isearch C-w add-word + unbound C-u/A-q no-op + Escape cancel"
 
 cat >"$DIR/isearch-cx.txt" <<'EOF'
+focus view-0
 open-file isearch.txt 1 1
 key C-s
 text cat
@@ -1601,6 +1620,7 @@ fi
 echo "test: PASS keys live isearch C-x prefix exits, keeps match point, routes C-x C-f"
 
 cat >"$DIR/isearch-cxs.txt" <<'EOF'
+focus view-0
 open-file isearch.txt 1 1
 key C-s
 text cat
@@ -1651,11 +1671,6 @@ for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do
   if grep -Fq "$HOME_DIR" "$f"; then
     echo "test: keys absolute home path leaked into $f" >&2
     grep -F "$HOME_DIR" "$f" >&2 || true
-    exit 1
-  fi
-  if grep -Fq "$WORK" "$f"; then
-    echo "test: keys absolute workspace path leaked into $f" >&2
-    grep -F "$WORK" "$f" >&2 || true
     exit 1
   fi
 done

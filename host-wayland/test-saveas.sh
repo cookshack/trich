@@ -241,7 +241,7 @@ run_host new-save-as "$SOCK" "$TOKEN" edit \
   --ppm-step-dir "$TMP/new-steps" --ppm "$TMP/new.ppm" \
   --window-state-file "$TMP/state.json" --width 800 --height 300
 NEWOUT="$TMP/new-save-as.out"
-grep -q '^info host_save_as_action action=open ok=1 .*default="a.txt" default_dir="\."$' "$NEWOUT" || {
+grep -q "^info host_save_as_action action=open ok=1 .*default=\"a.txt\" default_dir=\"$WORK\"$" "$NEWOUT" || {
   echo "test: save-as open/default log missing" >&2
   grep 'host_save_as_action\|host_prompt active=1' "$NEWOUT" >&2 || true
   exit 1
@@ -261,12 +261,12 @@ grep -q 'window_request .*op=save-as .*fields="path":"new.txt","overwrite":false
   grep 'window_request.*save-as' "$NEWOUT" >&2 || true
   exit 1
 }
-grep -q 'host_prompt_result kind=save-as action=submit path="new.txt" ok=1 response_ok=1 response_code= overwrite_required=0 active_title="new.txt" modified=0 echo="Saved as new.txt"' "$NEWOUT" || {
+grep -q "host_prompt_result kind=save-as action=submit path=\"new.txt\" ok=1 response_ok=1 response_code= overwrite_required=0 active_title=\"$WORK/new.txt\" modified=0 echo=\"Saved as $WORK/new.txt\"" "$NEWOUT" || {
   echo "test: save-as success result log missing" >&2
   grep 'host_prompt_result.*save-as' "$NEWOUT" >&2 || true
   exit 1
 }
-grep -q 'service_layout .*active_title="new.txt"' "$NEWOUT" || fail "save-as active title not updated"
+grep -q "service_layout .*active_title=\"$WORK/new.txt\"" "$NEWOUT" || fail "save-as active title not updated"
 cmp -s "$WORK/new.txt" "$TMP/expect-new" || fail "new.txt bytes mismatch"
 cmp -s "$WORK/a.txt" "$TMP/expect-a" || fail "old a.txt changed"
 [ "$(stat -c %a "$TMP/state.json")" = 600 ] || fail "window state mode != 600"
@@ -316,7 +316,7 @@ grep -q 'window_request .*op=save-as .*"path":"existing.txt","overwrite":true' "
   grep 'window_request.*save-as' "$OCOUT2" >&2 || true
   exit 1
 }
-grep -q 'host_prompt_result kind=save-as-overwrite action=submit path="existing.txt" ok=1 response_ok=1 response_code= overwrite_required=0 active_title="existing.txt" modified=0 echo="Saved as existing.txt"' "$OCOUT2" || {
+grep -q "host_prompt_result kind=save-as-overwrite action=submit path=\"existing.txt\" ok=1 response_ok=1 response_code= overwrite_required=0 active_title=\"$WORK/existing.txt\" modified=0 echo=\"Saved as $WORK/existing.txt\"" "$OCOUT2" || {
   echo "test: overwrite success result missing" >&2
   grep 'host_prompt_result.*save-as' "$OCOUT2" >&2 || true
   exit 1
@@ -341,7 +341,7 @@ grep -q 'host_command kind=execute command="save as" .* ok=1 result=ok' "$AXOUT"
   grep 'host_command.*save as' "$AXOUT" >&2 || true
   exit 1
 }
-grep -q 'host_prompt_result kind=save-as action=submit path="via-ax.txt" ok=1 response_ok=1 .*active_title="via-ax.txt"' "$AXOUT" || fail "A-x save as result missing"
+grep -q "host_prompt_result kind=save-as action=submit path=\"via-ax.txt\" ok=1 response_ok=1 .*active_title=\"$WORK/via-ax.txt\"" "$AXOUT" || fail "A-x save as result missing"
 cmp -s "$WORK/via-ax.txt" "$TMP/expect-a" || fail "via-ax.txt bytes mismatch"
 
 # 5. Script hook + outside save-as attempts + invalid/binary/symlink safety.
@@ -377,15 +377,15 @@ if find "$WORK" "$TMP" -name '.trich-save-*' | grep -q .; then
 fi
 
 # 6. Dir focus safety for keys/commands/script op.
-cat >"$TMP/dir-safety.txt" <<'EOF'
-open-dir .
+cat >"$TMP/dir-safety.txt" <<SCRIPT
+open-dir $WORK
 key C-x C-w
 key C-c
 key A-r
 command run save as
 command run revert buffer
 save-as dir-out.txt
-EOF
+SCRIPT
 run_host dir-safety "$SOCK" "$TOKEN" edit --script "$TMP/dir-safety.txt"
 DOUT="$TMP/dir-safety.out"
 grep -q 'host_save_as_action action=open source=key ok=0 reason=not_editable' "$DOUT" || fail "Dir C-x C-w not refused"
@@ -588,7 +588,7 @@ EOF
     --script "$TMP/$mode-save.txt" --ppm "$TMP/$mode-save.ppm" \
     --width 800 --height 300
   WSAVE="$TMP/$mode-save.out"
-  grep -q 'host_prompt_result kind=save-as action=submit path="w2.txt" ok=1 response_ok=1 .*active_title="w2.txt" modified=0 echo="Saved as w2.txt"' "$WSAVE" || {
+  grep -q "host_prompt_result kind=save-as action=submit path=\"w2.txt\" ok=1 response_ok=1 .*active_title=\"$WWORK/w2.txt\" modified=0 echo=\"Saved as $WWORK/w2.txt\"" "$WSAVE" || {
     echo "test: $mode save-as result missing" >&2
     grep 'host_prompt_result.*save-as' "$WSAVE" >&2 || true
     exit 1
@@ -613,7 +613,7 @@ EOF
     --script "$TMP/$mode-revert.txt" --ppm "$TMP/$mode-revert.ppm" \
     --width 800 --height 300
   WREV="$TMP/$mode-revert.out"
-  grep -q 'host_prompt_result kind=revert-buffer action=submit ok=1 response_ok=1 response_code= old_modified=1 active_title="w2.txt" modified=0 .*echo="Reverted"' "$WREV" || {
+  grep -q "host_prompt_result kind=revert-buffer action=submit ok=1 response_ok=1 response_code= old_modified=1 active_title=\"$WWORK/w2.txt\" modified=0 .*echo=\"Reverted\"" "$WREV" || {
     echo "test: $mode revert result missing" >&2
     grep 'host_prompt_result.*revert-buffer' "$WREV" >&2 || true
     exit 1

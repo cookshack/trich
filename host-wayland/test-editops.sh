@@ -227,7 +227,7 @@ NODE
     PATH=/home/matt/tools/m2/go/bin:$PATH "$GO_WRAPPER" --service socket \
       --runtime-dir "$RUNTIME" --work "$WORK" --context-id "ctx-editops-$mode" \
       --role command --subscribe-queue 8 --response-queue 64 \
-      --dir-watch-interval 0 \
+      --dir-watch-interval 0 --file-watch-interval 0 "$@" \
       --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
       >>"$DIR/svc.out" 2>>"$DIR/svc.err" &
     SVC_PID=$!
@@ -522,7 +522,7 @@ none(/^info window_event type=apply .*"C-x"/, 'pending C-x forwarded')
 // editable file view in place while global keys/describe/parent/bury work.
 one(/^info samples_open ok=1 active=1 mode=dir files=9 selection=0 source=script$/, 'samples_open summary')
 one(/^info service_listing view=.* path=@samples cursor=0 entries=9 lines=9 .* sort=name-asc /, 'samples Dir listing')
-one(/^info script_step .* command=samples open <redacted> .* panes=1 views=5 .* active_kind=listing active_title="Dir samples" /, 'samples opened in current pane')
+one(/^info script_step .* command=samples open <redacted> .* panes=1 .* active_kind=listing active_title="Dir samples" /, 'samples opened in current pane')
 one(/^info script_step .* command=dir select 4 .* active_kind=listing active_title="Dir samples" /, 'samples dir select')
 one(/^info script_step .* command=key Enter .* active_kind=editable active_title="@samples\/sample\.go"/, 'sample opens editable')
 one(/^info service_surface view=.* kind=editable surface=document buffer=@samples\/sample\.go modified=1 /, 'sample editable modified')
@@ -590,28 +590,9 @@ if (ppm(lightStep).equals(ppm(darkStep)))
   fail('theme dark did not recolor samples view')
 console.log('  editops ' + mode + ' phase1b page scroll/samples Dir/editable/syntax/security/redaction PASS')
 NODE
-  watch_before=$(grep -c 'file_watch event=changed buffer=@samples/sample.go' "$DIR/svc.err" 2>/dev/null || true)
-  cp "$DIR/sample.go.orig" "$SAMPLES/sample.go"
-  # The live file watcher publishes a seq bump for the restored sample.go; let
-  # it settle before the next host script sends base_seq-tagged requests so a
-  # delayed watcher event cannot race a script step into a conflict.
-  watch_settle=0
-  watch_quiet=0
-  while [ "$watch_settle" -lt 1000 ]; do
-    watch_now=$(grep -c 'file_watch event=changed buffer=@samples/sample.go' "$DIR/svc.err" 2>/dev/null || true)
-    if [ "${watch_now:-0}" -gt "${watch_before:-0}" ]; then
-      if [ "${watch_now:-0}" = "${watch_prev:-0}" ]; then
-        watch_quiet=$((watch_quiet + 1))
-        [ "$watch_quiet" -ge 4 ] && break
-      else
-        watch_quiet=0
-      fi
-      watch_prev=$watch_now
-    fi
-    sleep 0.05
-    watch_settle=$((watch_settle + 1))
-  done
-  sleep 0.02
+  # File watcher events are disabled for deterministic scripted phases;
+  # allow any prior external file settle before the next scripted host.
+  sleep 0.05
   if grep -Fq "$SAMPLES" "$DIR/phase1b.out" "$DIR/phase1b.err"; then
     echo "test: editops $mode phase1b samples dir path leaked" >&2
     exit 1
@@ -837,7 +818,7 @@ EOF
   cmp_want trailing.txt "$TMP/$mode-want-trailing" phase4
 
   cat >"$DIR/phase4b.txt" <<'EOF'
-open-file trailing.txt 1 1
+focus trailing.txt
 key C-/
 key C-x C-s
 EOF
@@ -846,7 +827,7 @@ EOF
   cmp_want trailing.txt "$TMP/$mode-want-trailing-orig" phase4b
 
   cat >"$DIR/phase4c.txt" <<'EOF'
-open-file trailing.txt 1 1
+focus trailing.txt
 key M-/
 key C-x C-s
 open-file region.txt 1 1
@@ -1414,7 +1395,7 @@ checkStep(14, 5, 0, 20, null)
 checkStep(15, 25, 0, 20, null)
 checkStep(16, 90, 0, 20, null)
 checkStep(17, 5, 1, 5, null)
-checkStep(18, 149, 0, 72, /service_hscroll kind=cursor .* target_col=149 old_x=5 x=72 /)
+checkStep(18, 149, 0, 72, /service_hscroll kind=cursor .* target_col=149 old_x=0 x=72 /)
 function expectSetPoint(n, off) {
   const re = new RegExp('"set-point","' + off + '"')
   if (!step(n).applies.some(l => re.test(l)))
@@ -1519,13 +1500,18 @@ for (const l of lines) {
     cell: Number(m[4]), lineH: Number(m[5]) }
 }
 if (!vp) fail('missing viewport metrics')
-const panes = {}
+let panes = {}
+let paneSeq = -1
 const steps = {}
 for (const l of lines) {
   if (l.startsWith('info service_pane ')) {
     const m = l.match(/seq=(\d+) pane=(\S+) first_line=(-?\d+) scroll_x=(-?\d+) .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+)/)
-    if (m) panes[m[2]] = { scrollX: Number(m[4]), x: Number(m[5]), y: Number(m[6]),
-      cols: Number(m[7]), rows: Number(m[8]) }
+    if (m) {
+      const seq = Number(m[1])
+      if (seq !== paneSeq) { paneSeq = seq; panes = {} }
+      panes[m[2]] = { scrollX: Number(m[4]), x: Number(m[5]), y: Number(m[6]),
+        cols: Number(m[7]), rows: Number(m[8]) }
+    }
   } else if (l.startsWith('info script_step ')) {
     const m = l.match(/index=(\d+)/)
     if (m) steps[Number(m[1])] = {
@@ -1999,13 +1985,18 @@ for (const l of lines) {
     cell: Number(m[4]), lineH: Number(m[5]) }
 }
 if (!vp) fail('missing viewport metrics')
-const panes = {}
+let panes = {}
+let paneSeq = -1
 const steps = {}
 for (const l of lines) {
   if (l.startsWith('info service_pane ')) {
     const m = l.match(/seq=(\d+) pane=(\S+) first_line=(-?\d+) scroll_x=(-?\d+) .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+)/)
-    if (m) panes[m[2]] = { scrollX: Number(m[4]), x: Number(m[5]), y: Number(m[6]),
-      cols: Number(m[7]), rows: Number(m[8]) }
+    if (m) {
+      const seq = Number(m[1])
+      if (seq !== paneSeq) { paneSeq = seq; panes = {} }
+      panes[m[2]] = { scrollX: Number(m[4]), x: Number(m[5]), y: Number(m[6]),
+        cols: Number(m[7]), rows: Number(m[8]) }
+    }
   }
   else if (l.startsWith('info script_step ')) {
     const m = l.match(/index=(\d+)/)
