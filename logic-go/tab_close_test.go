@@ -212,6 +212,7 @@ func TestAreaTabCloseLastTabHidesAreaAndReopens(t *testing.T) {
 	if r["ok"] != true || r["tabs"] != float64(0) {
 		t.Fatalf("close scratch tab failed: %v", r)
 	}
+	settleRevealEvents(ioc)
 	seq = svc.seq
 	events = ioc.eventCount()
 	for _, line := range []string{
