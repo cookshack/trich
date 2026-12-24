@@ -5920,8 +5920,9 @@ static void host_confirm_update_hover(Host *h, const char *source) {
 
 /* Handle a click on the single area/window tab bar row (hidden at 0 tabs).
  * Clicking a non-active entry selects it by tab_id; clicking the close bracket
- * of the active entry closes it (last-tab click is a safe no-op). Empty bar
- * space is consumed as a safe no-op. Returns 1 when the row was consumed. */
+ * of the active entry closes it (including the last open tab, which hides the
+ * area tab bar). Empty bar space is consumed as a safe no-op. Returns 1 when
+ * the row was consumed. */
 static int host_area_tab_bar_click(Host *h, const ServiceView *v,
                                    int bx, int by) {
   int s = h->scale > 0 ? h->scale : 1;
@@ -5967,8 +5968,6 @@ static int host_area_tab_bar_click(Host *h, const ServiceView *v,
 
     if (active) {
       if (rel < start + 1 + title_cells)
-        return 1;
-      if (v->n_tabs <= 1)
         return 1;
       if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
         snprintf(fields, sizeof(fields),

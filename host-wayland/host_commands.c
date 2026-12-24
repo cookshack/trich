@@ -5170,6 +5170,17 @@ static void host_tab_ok_log(const char *action, const char *pane,
 }
 
 
+static void host_tab_bar_log(const char *event, const char *action,
+                             const ServiceView *v) {
+  printf("info host_tab_bar event=%s action=%s visible=%d tabs=%d "
+         "active_tab_index=%d panes=%d\n",
+         event ? event : "", action ? action : "",
+         host_area_tab_bar_visible(v) ? 1 : 0, v ? v->n_tabs : 0,
+         v ? v->active_tab_index : -1, v ? v->n_panes : 0);
+  fflush(stdout);
+}
+
+
 static const char *host_tab_active_view(const ServiceView *v) {
   const ServicePane *ap = NULL;
 
@@ -5196,8 +5207,9 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     return HOST_TAB_FAILED;
   v = service_client_view(h->svc);
   p = service_active_pane(v);
-  if (!v || v->n_tabs <= 0) {
+  if (!v) {
     host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
+    host_tab_bar_log("no_tab", action, v);
     return HOST_TAB_NOOP;
   }
   active_view = host_tab_active_view(v);
@@ -5222,7 +5234,13 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     np = service_active_pane(nv);
     host_tab_ok_log("add", np && np->id ? np->id : pane_id,
                     host_tab_active_view(nv), 0, 0);
+    host_tab_bar_log("ok", "add", nv);
     return HOST_TAB_OK;
+  }
+  if (v->n_tabs <= 0) {
+    host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
+    host_tab_bar_log("no_tab", action, v);
+    return HOST_TAB_NOOP;
   }
   if (strcmp(action, "close") == 0) {
     char tab_esc[128];
@@ -5231,12 +5249,8 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     const char *tab_id;
     int idx = v->active_tab_index;
 
-    /* Trich Tab.close: closing the area's only/last tab is a no-op; never
-     * leave an empty tab or blank view. */
-    if (v->n_tabs <= 1) {
-      host_tab_noop_log("close", 0, 0, "last_tab");
-      return HOST_TAB_NOOP;
-    }
+    /* Closing the last area tab succeeds: the service returns a 0-tab area
+     * and the host hides the tab bar with no reserved row. */
     if (idx < 0 || idx >= v->n_tabs)
       idx = 0;
     tab_id = v->tabs[idx].id;
@@ -5275,6 +5289,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
 
       host_tab_ok_log("close", np && np->id ? np->id : "",
                       host_tab_active_view(nv), 0, 0);
+      host_tab_bar_log("ok", "close", nv);
     }
     return HOST_TAB_OK;
   }
@@ -5294,6 +5309,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
     np = service_active_pane(nv);
     host_tab_ok_log(action, np && np->id ? np->id : pane_id,
                     host_tab_active_view(nv), 0, 0);
+    host_tab_bar_log("ok", action, nv);
     return HOST_TAB_OK;
   }
   if (strcmp(action, "switch") == 0) {
@@ -5340,6 +5356,7 @@ static int host_service_tab_action(Host *h, const char *action, int index) {
       return HOST_TAB_FAILED;
     }
     host_tab_ok_log("switch", pane_id, target_buf, index, 1);
+    host_tab_bar_log("ok", "switch", service_client_view(h->svc));
     return HOST_TAB_OK;
   }
   return HOST_TAB_FAILED;
