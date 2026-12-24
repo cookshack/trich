@@ -2801,6 +2801,9 @@ int host_core_max_scroll_x(Host *h);
 void update_scroll(Host *h);
 int host_scroll_by(Host *h, int delta);
 int host_scroll_page_key_dir(const char *seq);
+/* Display/view buffer loose page standard (todo 125): Space/Backspace plus
+ * C-v/A-v and Page_Down/Page_Up aliases; never used for editable buffers. */
+int host_display_page_key_dir(const char *seq);
 int host_service_edit_point_state(Host *h, const ServiceView *v,
                                          const ServiceViewEntry **out_ae,
                                          int *out_line, int *out_goal_col,
@@ -3075,6 +3078,9 @@ void host_special_attach_ui(Host *h, int kind);
 void host_special_reset_ui(Host *h);
 int host_samples_command(Host *h, const char *source);
 int host_samples_script(Host *h, char *rest);
+int host_samples_active(const Host *h);
+int host_samples_page_key(Host *h, const char *seq, const char *source);
+int host_samples_key(Host *h, const char *seq);
 int host_open_recent_prompt(Host *h);
 int host_prompt_is_yesno(const char *kind);
 int host_prompt_is_close_buffer(const char *kind);

@@ -7272,6 +7272,25 @@ int host_scroll_page_key_dir(const char *seq) {
   return 0;
 }
 
+/* Uniform loose standard for non-editable display/view buffers (todo 125):
+ * Space pages down and Backspace pages up alongside the existing C-v/A-v and
+ * Page_Down/Page_Up aliases. Editable buffers and prompts keep Space/Backspace
+ * as editing keys, so this helper is used only by display surfaces (never by
+ * host_scroll_page_key_dir before editable dispatch). */
+int host_display_page_key_dir(const char *seq) {
+  int dir = host_scroll_page_key_dir(seq);
+
+  if (dir)
+    return dir;
+  if (!seq)
+    return 0;
+  if (strcmp(seq, "Space") == 0 || strcmp(seq, " ") == 0)
+    return 1;
+  if (strcmp(seq, "Backspace") == 0)
+    return -1;
+  return 0;
+}
+
 
 /* Resolve the focused service editable buffer state used by page navigation
  * and recenter. Returns 0 for non-editor views so they keep viewport-only
@@ -7975,6 +7994,9 @@ int host_scroll_page_key(Host *h, const char *seq, const char *source) {
 
     if (fe && host_entry_is_dir(fe))
       return host_dir_key(h, fe, seq);
+    if (fe && host_entry_is_processes(fe) &&
+        host_display_page_key_dir(seq) != 0)
+      return host_processes_key(h, fe, seq, source ? source : "key");
   }
   return host_scroll_page_dir(h, dir, source ? source : "key", seq);
 }

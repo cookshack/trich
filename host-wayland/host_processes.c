@@ -1378,53 +1378,83 @@ int host_processes_toggle_command(Host *h, const char *mode,
   return proc_send_fields(h, "toggle-command", NULL, NULL, source);
 }
 
-static void proc_log_layout_state(Host *h, const char *action, int ok,
-                                  const char *source) {
-  const ServiceViewEntry *e = h ? host_focused_entry(h) : NULL;
-  const ServiceProcesses *p = e && host_entry_is_processes(e)
-                                  ? &e->processes : NULL;
-
-  printf("info host_processes_layout action=%s source=%s ok=%d "
-         "show_per_cpu=%d show_mem_lines=%d header_rows=%d\n",
-         action ? action : "", source && source[0] ? source : "key", ok,
-         p ? p->show_per_cpu : -1, p ? p->show_mem_lines : -1,
-         p ? host_processes_header_rows(p) : -1);
-  fflush(stdout);
-}
-
-int host_processes_toggle_cpu_lines(Host *h, int visible, int has_visible,
-                                    const char *source) {
-  char extra[64];
-  int ok;
-
-  if (!h || !h->svc)
-    return 0;
-  if (has_visible) {
-    snprintf(extra, sizeof(extra), "\"visible\":%s",
-             visible ? "true" : "false");
-    ok = proc_send_fields(h, "toggle-cpu-lines", extra, NULL, source);
-  }
-  else
-    ok = proc_send_fields(h, "toggle-cpu-lines", NULL, NULL, source);
-  proc_log_layout_state(h, "toggle-cpu-lines", ok, source);
+  proc_log_layout_state(h, "toggle-mem-lines", ok, source);
   return ok;
 }
 
-int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
+/* Main top process-table paging (todo 125): scroll the table-only viewport
+ * below the fixed procps summary/header rows through the existing processes
+ * `scroll` action (which clamps against max(1, paneRows - headerRows) and
+ * preserves cursor/selection/filter/sort). Logs only structural counts, never
+ * process rows, comm, PIDs, cmdlines, filters, or secrets. */
+static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
+                                    int dir, const char *tok,
                                     const char *source) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  const ServiceProcesses *pr;
+  char kbuf[64];
   char extra[64];
-  int ok;
+  int i;
+  int content_rows;
+  int header_rows;
+  int table_rows;
+  int total_rows;
+  int old_start;
+  int max_start;
+  long long raw_target;
+  int target;
+  int clamped;
+  int moved;
+  int ok = 0;
+  const char *src = source && source[0] ? source : "key";
 
-  if (!h || !h->svc)
+  if (!h || !h->svc || !e || !e->has_processes)
     return 0;
-  if (has_visible) {
-    snprintf(extra, sizeof(extra), "\"visible\":%s",
-             visible ? "true" : "false");
-    ok = proc_send_fields(h, "toggle-mem-lines", extra, NULL, source);
+  pr = &e->processes;
+  v = service_client_view(h->svc);
+  if (v) {
+    for (i = 0; i < v->n_panes; i++) {
+      const ServicePane *cand = &v->panes[i];
+
+      if (!cand->view || !e->id || strcmp(cand->view, e->id) != 0)
+        continue;
+      if (!p || (cand->id && v->active_pane &&
+                 strcmp(cand->id, v->active_pane) == 0))
+        p = cand;
+    }
   }
-  else
-    ok = proc_send_fields(h, "toggle-mem-lines", NULL, NULL, source);
-  proc_log_layout_state(h, "toggle-mem-lines", ok, source);
+  content_rows = p ? host_pane_content_rows(p) : (h->vis_rows > 0 ? h->vis_rows : 1);
+  if (content_rows < 1)
+    content_rows = 1;
+  header_rows = host_processes_header_rows(pr);
+  table_rows = content_rows - header_rows;
+  if (table_rows < 1)
+    table_rows = 1;
+  total_rows = pr->row_count > 0 ? pr->row_count : 0;
+  old_start = pr->row_start > 0 ? pr->row_start : 0;
+  max_start = total_rows > table_rows ? total_rows - table_rows : 0;
+  raw_target = (long long)old_start + (long long)dir * table_rows;
+  target = raw_target < 0 ? 0 : (raw_target > max_start ? max_start
+                                                       : (int)raw_target);
+  clamped = target != raw_target;
+  moved = target != old_start;
+  log_escape_text(tok ? tok : "-", kbuf, sizeof(kbuf));
+  h->axis_pending_dy = 0;
+  h->axis_accum_y = 0.0;
+  if (moved) {
+    snprintf(extra, sizeof(extra), "\"y\":%d", target);
+    ok = proc_send_fields(h, "scroll", extra, e->id, source);
+    if (ok)
+      h->redraw_needed = 1;
+  }
+  printf("info host_processes_scroll action=%s source=%s seq=%s "
+         "kind=processes page=%d rows=%d table_rows=%d old_start=%d "
+         "new_start=%d moved=%d clamped=%d no_mutation=%d ok=%d\n",
+         dir > 0 ? "down" : "up", src, kbuf, table_rows, total_rows,
+         table_rows, old_start, target, moved, clamped,
+         moved ? 0 : 1, moved ? (ok ? 1 : 0) : 1);
+  fflush(stdout);
   return ok;
 }
 
@@ -1475,6 +1505,20 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
   if (strcmp(tok, "m") == 0) {
     (void)host_processes_toggle_mem_lines(h, 0, 0, src);
     return 1;
+  }
+  if (strcmp(tok, "q") == 0) {
+    /* Display/view buffer loose standard: q buries top safely (single-view
+     * no-op, never closes/destroys process state). */
+    (void)host_service_bury_action(h, src);
+    return 1;
+  }
+  {
+    int dir = host_display_page_key_dir(tok);
+
+    if (dir != 0) {
+      (void)host_processes_main_page(h, e, dir, tok, src);
+      return 1;
+    }
   }
   if (strcmp(tok, "c") == 0) {
     (void)host_processes_toggle_command(h, NULL, src);

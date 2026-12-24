@@ -2705,22 +2705,19 @@ static void host_man_bury_ui(Host *h, const char *source) {
 
 
 int host_man_page_key(Host *h, const char *seq, const char *source) {
+  int dir;
+  int page;
+
   if (!host_man_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_man_scroll_to(h, h->man.scroll_top + host_man_page_rows(h),
-                       "page-down", host_man_page_rows(h),
-                       source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_man_scroll_to(h, h->man.scroll_top - host_man_page_rows(h),
-                       "page-up", -host_man_page_rows(h),
-                       source ? source : "key");
+  dir = host_display_page_key_dir(seq);
+  if (dir != 0) {
+    page = host_man_page_rows(h);
+    host_man_scroll_to(h, h->man.scroll_top + (dir > 0 ? page : -page),
+                       dir > 0 ? "page-down" : "page-up",
+                       dir > 0 ? page : -page, source ? source : "key");
     return 1;
   }
   return 0;
@@ -5062,29 +5059,25 @@ static void host_options_ensure_visible(Host *h) {
 int host_options_page_key(Host *h, const char *seq,
                                  const char *source) {
   int rows;
+  int dir;
 
   if (!host_options_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   rows = host_options_page_rows(h);
   if (rows > 1)
     rows--;
   if (rows < 1)
     rows = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_options_select_index(h, h->options.selection + rows, "page-down",
-                              source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_options_select_index(h, h->options.selection - rows, "page-up",
-                              source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_options_select_index(h,
+                            h->options.selection + (dir > 0 ? rows : -rows),
+                            dir > 0 ? "page-down" : "page-up",
+                            source ? source : "key");
+  return 1;
 }
 
 
@@ -5947,27 +5940,23 @@ static int host_messages_refresh(Host *h, const char *source) {
 int host_messages_page_key(Host *h, const char *seq,
                                   const char *source) {
   int body;
+  int dir;
 
   if (!host_messages_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   body = host_messages_body_rows(h);
   if (body > 1)
     body--;
   if (body < 1)
     body = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_messages_scroll_by(h, body, source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_messages_scroll_by(h, -body, source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_messages_scroll_by(h, dir > 0 ? body : -body,
+                          source ? source : "key");
+  return 1;
 }
 
 
@@ -8536,27 +8525,24 @@ int host_buffers_activate_index(Host *h, int index,
 int host_buffers_page_key(Host *h, const char *seq,
                                  const char *source) {
   int body;
+  int dir;
 
   if (!host_buffers_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   body = host_buffers_body_rows(h);
   if (body > 1)
     body--;
   if (body < 1)
     body = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_buffers_move(h, body, "page-down", source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_buffers_move(h, -body, "page-up", source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_buffers_move(h, dir > 0 ? body : -body,
+                    dir > 0 ? "page-down" : "page-up",
+                    source ? source : "key");
+  return 1;
 }
 
 
@@ -9691,27 +9677,23 @@ int host_describe_scroll_by(Host *h, int delta, const char *source) {
 int host_describe_page_key(Host *h, const char *seq,
                                   const char *source) {
   int body;
+  int dir;
 
   if (!host_describe_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   body = host_describe_body_rows(h);
   if (body > 1)
     body--;
   if (body < 1)
     body = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_describe_scroll_by(h, body, source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_describe_scroll_by(h, -body, source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_describe_scroll_by(h, dir > 0 ? body : -body,
+                          source ? source : "key");
+  return 1;
 }
 
 
@@ -10590,27 +10572,23 @@ int host_about_scroll_by(Host *h, int delta, const char *source) {
 
 int host_about_page_key(Host *h, const char *seq, const char *source) {
   int body;
+  int dir;
 
   if (!host_about_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   body = host_help_body_rows(h, host_special_target_pane(h));
   if (body > 1)
     body--;
   if (body < 1)
     body = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_about_scroll_by(h, body, source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_about_scroll_by(h, -body, source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_about_scroll_by(h, dir > 0 ? body : -body,
+                       source ? source : "key");
+  return 1;
 }
 
 
@@ -11617,27 +11595,23 @@ int host_describe_command_scroll_by(Host *h, int delta,
 int host_describe_command_page_key(Host *h, const char *seq,
                                           const char *source) {
   int body;
+  int dir;
 
   if (!host_describe_command_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
   body = host_help_body_rows(h, host_special_target_pane(h));
   if (body > 1)
     body--;
   if (body < 1)
     body = 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_describe_command_scroll_by(h, body, source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_describe_command_scroll_by(h, -body, source ? source : "key");
-    return 1;
-  }
-  return 0;
+  host_describe_command_scroll_by(h, dir > 0 ? body : -body,
+                                  source ? source : "key");
+  return 1;
 }
 
 
@@ -12005,6 +11979,96 @@ void host_samples_draw_pane(Host *h, ShmBuffer *b, const ServicePane *p,
     scroll = 0;
   host_help_draw_lines(h, b, lines, n, scroll, x0, y0, x1, y1, content_y0,
                        content_rows, 0);
+}
+
+int host_samples_active(const Host *h) {
+  if (!h || !h->special.active ||
+      h->special.kind != HOST_SPECIAL_VIEW_SAMPLES)
+    return 0;
+  if (h->svc)
+    return host_special_focused_builtin_kind(h) == HOST_SPECIAL_VIEW_SAMPLES;
+  return 1;
+}
+
+/* Display-buffer loose standard for the host-rendered Samples builtin
+ * surface (todo 125): Space/page-down and Backspace/page-up scroll the model
+ * viewport with the shared display page helper; q uses existing safe bury. */
+int host_samples_page_key(Host *h, const char *seq, const char *source) {
+  char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+  const ServicePane *p;
+  char kbuf[64];
+  int dir;
+  int n;
+  int rows;
+  int page;
+  int old_scroll;
+  int max_scroll;
+  int target;
+  int moved;
+  int clamped;
+
+  if (!host_samples_active(h) || !seq || !seq[0])
+    return 0;
+  if (strcmp(seq, "C-l") == 0)
+    return 1;
+  dir = host_display_page_key_dir(seq);
+  if (dir == 0)
+    return 0;
+  p = host_special_target_pane(h);
+  rows = p ? host_pane_content_rows(p)
+           : (h->line_h > 0 ? (h->status_top - h->content_top) / h->line_h : 1);
+  if (rows < 1)
+    rows = 1;
+  page = rows > 1 ? rows - 1 : 1;
+  n = host_samples_model_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+  max_scroll = n > rows ? n - rows : 0;
+  old_scroll = p && p->first_line > 0 ? p->first_line : 0;
+  if (old_scroll > max_scroll)
+    old_scroll = max_scroll;
+  target = old_scroll + (dir > 0 ? page : -page);
+  clamped = 0;
+  if (target < 0) {
+    target = 0;
+    clamped = 1;
+  }
+  else if (target > max_scroll) {
+    target = max_scroll;
+    clamped = 1;
+  }
+  moved = target != old_scroll;
+  if (moved)
+    host_builtin_scroll_sync_ui(h, target, source ? source : "key");
+  log_escape_text(seq, kbuf, sizeof(kbuf));
+  printf("info host_samples_scroll action=%s source=%s seq=%s kind=samples "
+         "page=%d rows=%d lines=%d old_scroll=%d scroll=%d max_scroll=%d "
+         "moved=%d clamped=%d no_mutation=%d\n",
+         dir > 0 ? "down" : "up", source ? source : "key", kbuf, page,
+         rows, n, old_scroll, target, max_scroll, moved, clamped,
+         moved ? 0 : 1);
+  fflush(stdout);
+  if (moved)
+    h->redraw_needed = 1;
+  return 1;
+}
+
+int host_samples_key(Host *h, const char *seq) {
+  if (!host_samples_active(h) || !seq)
+    return 0;
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
+    host_special_dismiss_active(h, "key", "close");
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_special_dismiss_active(h, "key", "bury");
+    return 1;
+  }
+  if (host_samples_page_key(h, seq, "key"))
+    return 1;
+  host_key_empty(h, seq, "key");
+  return 1;
 }
 
 /* ---------- live-only builtin selection/cursor/line_count sync (todo 118) ---------- */

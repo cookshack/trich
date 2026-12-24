@@ -3503,6 +3503,15 @@ int host_apply_key_seq(Host *h, const char *seq) {
         return 1;
       return host_messages_key(h, key);
     }
+    if (host_samples_active(h)) {
+      if (host_key_seq_prefixed(h, key)) {
+        host_key_empty(h, key, "key");
+        return 1;
+      }
+      if (host_samples_page_key(h, key, "key"))
+        return 1;
+      return host_samples_key(h, key);
+    }
   }
   if ((h->svc || h->core) && !host_special_on_active_pane(h)) {
     const char *edge = NULL;
@@ -3700,6 +3709,18 @@ int host_apply_text_input(Host *h, const char *text) {
         return 1;
       }
       if (host_messages_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_samples_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];
 

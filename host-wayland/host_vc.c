@@ -2557,22 +2557,19 @@ int host_vc_pointer_click(Host *h, double lx, double ly,
 }
 
 int host_vc_page_key(Host *h, const char *seq, const char *source) {
+  int dir;
+  int page;
+
   if (!host_vc_active(h) || !seq || !seq[0])
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
-  if (strcmp(seq, "C-v") == 0 || strcmp(seq, "Page_Down") == 0 ||
-      strcmp(seq, "PageDown") == 0) {
-    host_vc_scroll_to(h, h->vc.scroll_top + host_vc_page_rows(h),
-                      "page-down", host_vc_page_rows(h),
-                      source ? source : "key");
-    return 1;
-  }
-  if (strcmp(seq, "A-v") == 0 || strcmp(seq, "Page_Up") == 0 ||
-      strcmp(seq, "PageUp") == 0) {
-    host_vc_scroll_to(h, h->vc.scroll_top - host_vc_page_rows(h),
-                      "page-up", -host_vc_page_rows(h),
-                      source ? source : "key");
+  dir = host_display_page_key_dir(seq);
+  if (dir != 0) {
+    page = host_vc_page_rows(h);
+    host_vc_scroll_to(h, h->vc.scroll_top + (dir > 0 ? page : -page),
+                      dir > 0 ? "page-down" : "page-up",
+                      dir > 0 ? page : -page, source ? source : "key");
     return 1;
   }
   return 0;
