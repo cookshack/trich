@@ -1395,7 +1395,7 @@ checkStep(14, 5, 0, 20, null)
 checkStep(15, 25, 0, 20, null)
 checkStep(16, 90, 0, 20, null)
 checkStep(17, 5, 1, 5, null)
-checkStep(18, 149, 0, 72, /service_hscroll kind=cursor .* target_col=149 old_x=0 x=72 /)
+checkStep(18, 149, 0, 72, /service_hscroll kind=cursor .* target_col=149 old_x=5 x=72 /)
 function expectSetPoint(n, off) {
   const re = new RegExp('"set-point","' + off + '"')
   if (!step(n).applies.some(l => re.test(l)))
