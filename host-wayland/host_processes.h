@@ -21,7 +21,7 @@ struct ShmBuffer;
 #define HOST_PROCESS_LOG_READ_BYTES 32768
 #define HOST_PROCESS_COPY_MAX_BYTES 4800
 
-int host_processes_header_rows(void);
+int host_processes_header_rows(const ServiceProcesses *p);
 int host_processes_entry(const ServiceViewEntry *e);
 
 /* Custom pane renderer: summary header + sortable column header + windowed
@@ -44,11 +44,14 @@ int host_processes_click(struct Host *h, const ServiceViewEntry *ae,
 int host_processes_move(struct Host *h, int delta, const char *source);
 int host_processes_sort(struct Host *h, const char *key, const char *direction,
                         int toggle, int has_toggle, const char *source);
-/* Focused processes/top keymap: Dir-style `s` pending prefix with `s m`
- * (mem_pct) and `s p` (cpu_pct) sort chords. Same-field repeats pass
- * toggle:true so the service flips asc/desc; switching fields uses the
- * service default direction. Unbound `s <x>` chords show the empty-key shrug
- * like Dir. Returns 1 when tok is consumed on the processes surface. */
+int host_processes_toggle_command(struct Host *h, const char *mode,
+                                  const char *source);
+/* Focused processes/top keymap: `c` toggles full command line vs short
+ * comm; Dir-style `s` pending prefix with `s m` (mem_pct) and `s p`
+ * (cpu_pct) sort chords. Same-field repeats pass toggle:true so the service
+ * flips asc/desc; switching fields uses the service default direction.
+ * Unbound `s <x>` chords show the empty-key shrug like Dir. Returns 1 when
+ * tok is consumed on the processes surface. */
 int host_processes_key(struct Host *h, const ServiceViewEntry *e,
                        const char *tok, const char *source);
 int host_processes_filter(struct Host *h, const char *value,

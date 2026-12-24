@@ -98,15 +98,19 @@ typedef struct {
   int align_right;
 } ProcCol;
 
-static const ProcCol proc_default_cols[12] = {
+static const ProcCol proc_default_cols[16] = {
   { "pid", "PID", 1 },
-  { "ppid", "PPID", 1 },
-  { "comm", "COMMAND", 0 },
-  { "state", "STAT", 0 },
+  { "user", "USER", 0 },
+  { "pr", "PR", 1 },
+  { "ni", "NI", 1 },
+  { "virt_bytes", "VIRT", 1 },
+  { "rss_bytes", "RES", 1 },
+  { "shr_bytes", "SHR", 1 },
+  { "state", "S", 0 },
   { "cpu_pct", "%CPU", 1 },
-  { "rss_bytes", "RSS", 1 },
   { "mem_pct", "%MEM", 1 },
-  { "threads", "THR", 1 },
+  { "time", "TIME+", 1 },
+  { "comm", "COMMAND", 0 },
   { "profile", "PROFILE", 0 },
   { "context", "CTX", 0 },
   { "kind", "KIND", 0 },
@@ -118,14 +122,26 @@ static int proc_col_fixed_width(const char *key) {
     return 6;
   if (strcmp(key, "ppid") == 0)
     return 6;
-  if (strcmp(key, "state") == 0)
+  if (strcmp(key, "user") == 0)
+    return 8;
+  if (strcmp(key, "pr") == 0)
     return 4;
-  if (strcmp(key, "cpu_pct") == 0)
-    return 7;
+  if (strcmp(key, "ni") == 0)
+    return 4;
+  if (strcmp(key, "virt_bytes") == 0)
+    return 10;
   if (strcmp(key, "rss_bytes") == 0)
     return 9;
+  if (strcmp(key, "shr_bytes") == 0)
+    return 9;
+  if (strcmp(key, "state") == 0)
+    return 3;
+  if (strcmp(key, "cpu_pct") == 0)
+    return 7;
   if (strcmp(key, "mem_pct") == 0)
     return 6;
+  if (strcmp(key, "time") == 0)
+    return 9;
   if (strcmp(key, "threads") == 0)
     return 4;
   if (strcmp(key, "profile") == 0)
@@ -141,8 +157,9 @@ static int proc_col_fixed_width(const char *key) {
 
 static int proc_sortable_key(const char *key) {
   static const char *keys[] = {
-    "pid", "ppid", "comm", "state", "cpu_pct", "rss_bytes", "mem_pct",
-    "threads", "profile", "context", "kind", "ref",
+    "pid", "ppid", "user", "pr", "ni", "virt_bytes", "rss_bytes",
+    "shr_bytes", "comm", "state", "cpu_pct", "mem_pct", "time", "threads",
+    "profile", "context", "kind", "ref",
   };
   size_t i;
 
@@ -176,7 +193,7 @@ static int proc_make_layout(const ServiceProcesses *p, int avail_cols,
     }
   }
   if (n == 0) {
-    for (i = 0; i < 12 && n < max_cols; i++)
+    for (i = 0; i < 16 && n < max_cols; i++)
       cols[n++] = proc_default_cols[i];
   }
   for (i = 0; i < n; i++) {
@@ -203,9 +220,68 @@ static int proc_make_layout(const ServiceProcesses *p, int avail_cols,
 
 /* ---------- rendering ---------- */
 
-static void proc_summary_line(const ServiceProcesses *p, char *out,
-                              size_t cap) {
-  char mem_u[32], mem_t[32], swap_u[32], swap_t[32];
+static void proc_fmt_mib(long long bytes, char *out, size_t cap) {
+  double v = bytes > 0 ? (double)bytes / (1024.0 * 1024.0) : 0.0;
+
+  if (out && cap > 0)
+    snprintf(out, cap, "%.1f", v);
+}
+
+static void proc_fmt_uptime(double seconds, char *out, size_t cap) {
+  long long s = seconds > 0 ? (long long)seconds : 0;
+  long long days = s / 86400;
+  long long rem = s % 86400;
+  long long hh = rem / 3600;
+  long long mm = (rem % 3600) / 60;
+  long long ss = rem % 60;
+
+  if (!out || cap == 0)
+    return;
+  if (days > 0)
+    snprintf(out, cap, "%lld day%s, %2lld:%02lld", days, days == 1 ? "" : "s",
+             hh, mm);
+  else if (hh > 0)
+    snprintf(out, cap, "%lld:%02lld:%02lld", hh, mm, ss);
+  else
+    snprintf(out, cap, "%lld:%02lld", mm, ss);
+}
+
+static void proc_summary_clock(const ServiceProcesses *p, char *out,
+                               size_t cap) {
+  long long ms = 0;
+  long long sec;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (p->clock_time && p->clock_time[0]) {
+    snprintf(out, cap, "%s", p->clock_time);
+    return;
+  }
+  ms = p->sampled_at > 0 ? p->sampled_at : 0;
+  sec = (ms / 1000) % 86400;
+  snprintf(out, cap, "%02lld:%02lld:%02lld", sec / 3600, (sec / 60) % 60,
+           sec % 60);
+}
+
+static int proc_summary_cpu_lines(const ServiceProcesses *p) {
+  if (p && p->n_per_cpu > 0)
+    return p->n_per_cpu;
+  return 1;
+}
+
+static int proc_summary_rows(const ServiceProcesses *p) {
+  return 5 + proc_summary_cpu_lines(p);
+}
+
+int host_processes_header_rows(const ServiceProcesses *p) {
+  return proc_summary_rows(p) + 1;
+}
+
+static void proc_summary_title(const ServiceProcesses *p, char *out,
+                               size_t cap) {
+  char clock[32], up[64];
+  int users;
 
   if (!out || cap == 0)
     return;
@@ -215,50 +291,123 @@ static void proc_summary_line(const ServiceProcesses *p, char *out,
              p && p->reason && p->reason[0] ? p->reason : "capability_denied");
     return;
   }
-  proc_fmt_bytes(p->mem_used_bytes, mem_u, sizeof(mem_u));
-  proc_fmt_bytes(p->mem_total_bytes, mem_t, sizeof(mem_t));
-  proc_fmt_bytes(p->swap_used_bytes, swap_u, sizeof(swap_u));
-  proc_fmt_bytes(p->swap_total_bytes, swap_t, sizeof(swap_t));
+  proc_summary_clock(p, clock, sizeof(clock));
+  proc_fmt_uptime(p->uptime_seconds, up, sizeof(up));
+  users = p->users;
   snprintf(out, cap,
-           "load %.2f %.2f %.2f | cpu %.2f%% (idle %.2f%%) | "
-           "mem %s/%s %.2f%% | swap %s/%s | up %.2fs | "
-           "tasks %d R%d S%d T%d Z%d",
-           p->loadavg[0], p->loadavg[1], p->loadavg[2], p->cpu_busy_pct,
-           p->cpu_idle_pct, mem_u, mem_t,
-           p->mem_total_bytes > 0
-               ? 100.0 * (double)p->mem_used_bytes /
-                     (double)p->mem_total_bytes
-               : 0.0,
-           swap_u, swap_t, p->uptime_seconds, p->tasks_total,
-           p->tasks_running, p->tasks_sleeping, p->tasks_stopped,
-           p->tasks_zombie);
-  if (p->summary_state && p->summary_state[0] &&
-      strcmp(p->summary_state, "ok") != 0) {
-    size_t used = strlen(out);
+           "top - %s up %s, %d %s, load average: %.2f, %.2f, %.2f", clock, up,
+           users, users == 1 ? "user" : "users", p->loadavg[0],
+           p->loadavg[1], p->loadavg[2]);
+}
 
-    snprintf(out + used, cap > used ? cap - used : 0, " | state %s%s%s",
-             p->summary_state,
-             p->error && p->error[0] ? " err " : "",
-             p->error && p->error[0] ? p->error : "");
+static void proc_summary_line_at(const ServiceProcesses *p, int line,
+                                 char *out, size_t cap) {
+  int ncpu = proc_summary_cpu_lines(p);
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!p || !p->available) {
+    if (line == 0)
+      proc_summary_title(p, out, cap);
+    return;
   }
-  else if (p->stale || (p->error && p->error[0])) {
-    size_t used = strlen(out);
-
-    snprintf(out + used, cap > used ? cap - used : 0, " | state stale%s%s",
-             p->error && p->error[0] ? " err " : "",
-             p->error && p->error[0] ? p->error : "");
+  if (line == 0) {
+    proc_summary_title(p, out, cap);
   }
-  if (p->has_attribution) {
-    size_t used = strlen(out);
+  else if (line == 1) {
+    snprintf(out, cap,
+             "Tasks: %d total, %d running, %d sleeping, %d stopped, %d zombie",
+             p->tasks_total, p->tasks_running, p->tasks_sleeping,
+             p->tasks_stopped, p->tasks_zombie);
+  }
+  else if (line >= 2 && line < 2 + ncpu) {
+    int idx = line - 2;
 
-    snprintf(out + used, cap > used ? cap - used : 0,
-             " | trich S%d H%d C%d A%d O%d", p->attr_service, p->attr_host,
-             p->attr_container, p->attr_agent, p->attr_other);
+    if (p->n_per_cpu > 0 && idx < p->n_per_cpu) {
+      const ServiceProcessCpu *c = &p->per_cpu[idx];
+
+      snprintf(out, cap,
+               "%%Cpu%d : %5.1f us, %5.1f sy, %5.1f ni, %5.1f id, %5.1f wa, "
+               "%5.1f hi, %5.1f si, %5.1f st",
+               c->index, c->user_pct, c->system_pct, c->nice_pct,
+               c->idle_pct, c->iowait_pct, c->irq_pct, c->softirq_pct,
+               c->steal_pct);
+    }
+    else {
+      snprintf(out, cap,
+               "%%Cpu(s): %5.1f us, %5.1f sy, %5.1f ni, %5.1f id, %5.1f wa, "
+               "%5.1f hi, %5.1f si, %5.1f st",
+               p->cpu_user_pct, p->cpu_system_pct, p->cpu_nice_pct,
+               p->cpu_idle_pct, p->cpu_iowait_pct, p->cpu_irq_pct,
+               p->cpu_softirq_pct, p->cpu_steal_pct);
+    }
+  }
+  else if (line == 2 + ncpu) {
+    char tot[32], fre[32], used[32], bc[32];
+    long long buffcache = p->mem_buff_cache_bytes;
+
+    if (buffcache == 0)
+      buffcache = p->mem_buffers_bytes + p->mem_cached_bytes;
+    proc_fmt_mib(p->mem_total_bytes, tot, sizeof(tot));
+    proc_fmt_mib(p->mem_free_bytes, fre, sizeof(fre));
+    proc_fmt_mib(p->mem_used_bytes, used, sizeof(used));
+    proc_fmt_mib(buffcache, bc, sizeof(bc));
+    snprintf(out, cap,
+             "MiB Mem : %7s total, %7s free, %7s used, %7s buff/cache",
+             tot, fre, used, bc);
+  }
+  else if (line == 3 + ncpu) {
+    char tot[32], fre[32], used[32], avail[32];
+
+    proc_fmt_mib(p->swap_total_bytes, tot, sizeof(tot));
+    proc_fmt_mib(p->swap_free_bytes, fre, sizeof(fre));
+    proc_fmt_mib(p->swap_used_bytes, used, sizeof(used));
+    proc_fmt_mib(p->mem_available_bytes, avail, sizeof(avail));
+    snprintf(out, cap,
+             "MiB Swap: %7s total, %7s free, %7s used. %7s avail Mem",
+             tot, fre, used, avail);
+  }
+  else if (line == 4 + ncpu) {
+    const char *state = p->summary_state && p->summary_state[0]
+                            ? p->summary_state
+                            : "pending";
+    size_t used;
+
+    snprintf(out, cap, "state %s", state);
+    used = strlen(out);
+    if (p->error && p->error[0])
+      snprintf(out + used, cap > used ? cap - used : 0, " err %s", p->error);
+    used = strlen(out);
+    if (p->has_attribution)
+      snprintf(out + used, cap > used ? cap - used : 0,
+               " | trich S%d H%d C%d A%d O%d", p->attr_service, p->attr_host,
+               p->attr_container, p->attr_agent, p->attr_other);
   }
 }
 
-static void proc_cell_value(const ServiceProcessRow *r, const char *key,
-                            char *out, size_t cap) {
+static void proc_fmt_time_ticks(long long ticks, int user_hz, char *out,
+                               size_t cap) {
+  long long hz = user_hz > 0 ? user_hz : 100;
+  long long cs;
+  long long minutes;
+  long long seconds;
+  long long hundredths;
+
+  if (!out || cap == 0)
+    return;
+  if (ticks < 0)
+    ticks = 0;
+  cs = (ticks * 100) / hz;
+  minutes = cs / 6000;
+  seconds = (cs % 6000) / 100;
+  hundredths = cs % 100;
+  snprintf(out, cap, "%lld:%02lld.%02lld", minutes, seconds, hundredths);
+}
+
+static void proc_cell_value(const ServiceProcesses *p,
+                            const ServiceProcessRow *r, const char *key, char *out,
+                            size_t cap) {
   if (!out || cap == 0)
     return;
   out[0] = '\0';
@@ -268,16 +417,34 @@ static void proc_cell_value(const ServiceProcessRow *r, const char *key,
     snprintf(out, cap, "%d", r->pid);
   else if (strcmp(key, "ppid") == 0)
     snprintf(out, cap, "%d", r->ppid);
-  else if (strcmp(key, "comm") == 0)
-    snprintf(out, cap, "%s", r->comm ? r->comm : "");
+  else if (strcmp(key, "user") == 0)
+    snprintf(out, cap, "%s", r->user ? r->user : "");
+  else if (strcmp(key, "pr") == 0)
+    snprintf(out, cap, "%d", r->pr);
+  else if (strcmp(key, "ni") == 0)
+    snprintf(out, cap, "%d", r->ni);
+  else if (strcmp(key, "virt_bytes") == 0)
+    proc_fmt_bytes(r->virt_bytes, out, cap);
+  else if (strcmp(key, "rss_bytes") == 0)
+    proc_fmt_bytes(r->rss_bytes, out, cap);
+  else if (strcmp(key, "shr_bytes") == 0)
+    proc_fmt_bytes(r->shr_bytes, out, cap);
+  else if (strcmp(key, "comm") == 0) {
+    const char *mode = p && p->command_mode ? p->command_mode : "full";
+    const char *cmd = r->comm ? r->comm : "";
+
+    if (strcmp(mode, "comm") != 0 && r->cmdline && r->cmdline[0])
+      cmd = r->cmdline;
+    snprintf(out, cap, "%s", cmd);
+  }
   else if (strcmp(key, "state") == 0)
     snprintf(out, cap, "%s", r->state ? r->state : "");
   else if (strcmp(key, "cpu_pct") == 0)
     snprintf(out, cap, "%.2f", r->cpu_pct_ready ? r->cpu_pct : 0.0);
-  else if (strcmp(key, "rss_bytes") == 0)
-    proc_fmt_bytes(r->rss_bytes, out, cap);
   else if (strcmp(key, "mem_pct") == 0)
     snprintf(out, cap, "%.2f", r->mem_pct);
+  else if (strcmp(key, "time") == 0)
+    proc_fmt_time_ticks(r->time_ticks, p ? p->user_hz : 100, out, cap);
   else if (strcmp(key, "threads") == 0)
     snprintf(out, cap, "%d", r->threads);
   else if (strcmp(key, "profile") == 0)
@@ -846,136 +1013,140 @@ void host_processes_draw_pane(Host *h, ShmBuffer *b,
   ncols = proc_make_layout(pr, avail_cols, cols, widths, 16);
   cursor_row = pr->cursor_row;
 
-  /* Row 0: summary header. */
-  if (content_rows >= 1) {
-    char summary[512];
-    int row_top = content_y0;
-    int clip_bottom = row_top + h->line_h;
-
-    if (clip_bottom > content_bottom)
-      clip_bottom = content_bottom;
-    proc_summary_line(pr, summary, sizeof(summary));
-    if (clip_bottom > row_top)
-      draw_text_run(h, b, summary, strlen(summary), (double)text_x0,
-                    (double)row_top + (double)h->ascent_px, text_x0, row_top,
-                    text_x1, clip_bottom,
-                    pr->available ? pal->text_primary : pal->text_dim, 0);
-  }
-
-  /* Row 1: sortable column header with active sort direction marker. */
-  if (content_rows >= 2) {
-    int row_top = content_y0 + h->line_h;
-    int clip_bottom = row_top + h->line_h;
+  /* Multi-line procps-like summary block: title, Tasks, per-CPU lines,
+   * MiB Mem, MiB Swap, compact state/attribution line. */
+  {
+    int summary_rows = proc_summary_rows(pr);
+    int header_rows = summary_rows + 1;
     int i;
 
-    if (clip_bottom > content_bottom)
-      clip_bottom = content_bottom;
-    header[0] = '\0';
-    used = 0;
-    if (pr->available) {
-      for (i = 0; i < ncols; i++) {
-        char title[64];
-        const char *active = pr->sort_key;
-
-        if (active && strcmp(active, cols[i].key) == 0) {
-          snprintf(title, sizeof(title), "%s%s", cols[i].title,
-                   pr->sort_dir && strcmp(pr->sort_dir, "asc") == 0 ? "^"
-                                                                   : "v");
-        }
-        else
-          snprintf(title, sizeof(title), "%s", cols[i].title);
-        proc_append_cell(header, sizeof(header), &used, title, widths[i],
-                         cols[i].align_right);
-      }
-    }
-    else
-      snprintf(header, sizeof(header), "no process table data");
-    while (used > 0 && header[used - 1] == ' ')
-      used--;
-    header[used] = '\0';
-    if (clip_bottom > row_top)
-      draw_text_run(h, b, header, strlen(header), (double)text_x0,
-                    (double)row_top + (double)h->ascent_px, text_x0, row_top,
-                    text_x1, clip_bottom,
-                    pr->available ? pal->text_emph : pal->text_dim, 0);
-  }
-
-  /* Table rows. When the service window lands on the tail and holds at most
-   * two rows beyond the table capacity, anchor the display to the last row so
-   * the final process rows remain reachable with the 2-row header. */
-  if (content_rows > HOST_PROCESSES_HEADER_ROWS) {
-    int max_rows = content_rows - HOST_PROCESSES_HEADER_ROWS;
-    int row_offset = 0;
-
-    if (pr->n_rows > max_rows &&
-        pr->n_rows - max_rows <= HOST_PROCESSES_HEADER_ROWS)
-      row_offset = pr->n_rows - max_rows;
-    for (r = 0; r < max_rows; r++) {
-      int display_index = r + row_offset;
-      int row_top = content_y0 + (r + HOST_PROCESSES_HEADER_ROWS) * h->line_h;
+    for (i = 0; i < summary_rows; i++) {
+      char sline[512];
+      int row_top = content_y0 + i * h->line_h;
       int clip_bottom = row_top + h->line_h;
-      const ServiceProcessRow *prr;
+
+      if (row_top >= content_bottom)
+        break;
+      if (clip_bottom > content_bottom)
+        clip_bottom = content_bottom;
+      proc_summary_line_at(pr, i, sline, sizeof(sline));
+      if (sline[0] && clip_bottom > row_top)
+        draw_text_run(h, b, sline, strlen(sline), (double)text_x0,
+                      (double)row_top + (double)h->ascent_px, text_x0, row_top,
+                      text_x1, clip_bottom,
+                      i == 0 ? pal->text_emph
+                             : (i == summary_rows - 1 ? pal->text_dim
+                                                      : pal->text_primary),
+                      0);
+    }
+
+    /* Sortable column header with active sort direction marker. */
+    if (content_rows > summary_rows) {
+      int row_top = content_y0 + summary_rows * h->line_h;
+      int clip_bottom = row_top + h->line_h;
 
       if (clip_bottom > content_bottom)
         clip_bottom = content_bottom;
-      if (clip_bottom <= row_top)
-        break;
-      if (!pr->available || display_index >= pr->n_rows) {
-        if (r == 0 && row_offset == 0 &&
-            (!pr->available ||
-             (pr->n_rows == 0 &&
-              pr->summary_state &&
-              strcmp(pr->summary_state, "pending") == 0) ||
-             (pr->n_rows == 0 && pr->summary_state &&
-              strcmp(pr->summary_state, "error") == 0))) {
-          const char *msg = "Waiting for first process sample...";
-
-          if (!pr->available)
-            msg = "Process table hidden for this client";
-          else if (pr->summary_state &&
-                   strcmp(pr->summary_state, "error") == 0)
-            msg = "No process data (scan error)";
-          draw_text_run(h, b, msg, strlen(msg), (double)text_x0,
-                        (double)row_top + (double)h->ascent_px, text_x0,
-                        row_top, text_x1, clip_bottom, pal->text_dim, 0);
-        }
-        continue;
-      }
-      prr = &pr->rows[display_index];
-      {
-        int global_row = pr->row_start + display_index;
-        int selected = (global_row == cursor_row);
-        char line[1024];
-        size_t lu = 0;
-        int i;
-
-        if (selected) {
-          int bx0 = x0 + 2 * s;
-          int bx1 = text_x1;
-
-          if (bx0 < text_x0)
-            bx0 = text_x0;
-          if (bx1 > text_x1)
-            bx1 = text_x1;
-          if (bx1 > bx0)
-            buf_fill_color(b, bx0, row_top, bx1, clip_bottom,
-                           pal->dir_selected_bg);
-        }
-        line[0] = '\0';
+      header[0] = '\0';
+      used = 0;
+      if (pr->available) {
         for (i = 0; i < ncols; i++) {
-          char val[256];
+          char title[64];
+          const char *active = pr->sort_key;
 
-          proc_cell_value(prr, cols[i].key, val, sizeof(val));
-          proc_append_cell(line, sizeof(line), &lu, val, widths[i],
+          if (active && strcmp(active, cols[i].key) == 0) {
+            snprintf(title, sizeof(title), "%s%s", cols[i].title,
+                     pr->sort_dir && strcmp(pr->sort_dir, "asc") == 0 ? "^"
+                                                                     : "v");
+          }
+          else
+            snprintf(title, sizeof(title), "%s", cols[i].title);
+          proc_append_cell(header, sizeof(header), &used, title, widths[i],
                            cols[i].align_right);
         }
-        while (lu > 0 && line[lu - 1] == ' ')
-          lu--;
-        line[lu] = '\0';
-        draw_text_run(h, b, line, lu, (double)text_x0,
-                      (double)row_top + (double)h->ascent_px, text_x0,
-                      row_top, text_x1, clip_bottom,
-                      selected ? pal->text_emph : pal->text_primary, 0);
+      }
+      else
+        snprintf(header, sizeof(header), "no process table data");
+      while (used > 0 && header[used - 1] == ' ')
+        used--;
+      header[used] = '\0';
+      if (clip_bottom > row_top)
+        draw_text_run(h, b, header, strlen(header), (double)text_x0,
+                      (double)row_top + (double)h->ascent_px, text_x0, row_top,
+                      text_x1, clip_bottom,
+                      pr->available ? pal->text_emph : pal->text_dim, 0);
+    }
+
+    /* Table rows: header rows are not selectable process rows. */
+    if (content_rows > header_rows) {
+      int max_rows = content_rows - header_rows;
+
+      for (r = 0; r < max_rows; r++) {
+        int display_index = r;
+        int row_top = content_y0 + (r + header_rows) * h->line_h;
+        int clip_bottom = row_top + h->line_h;
+        const ServiceProcessRow *prr;
+
+        if (clip_bottom > content_bottom)
+          clip_bottom = content_bottom;
+        if (clip_bottom <= row_top)
+          break;
+        if (!pr->available || display_index >= pr->n_rows) {
+          if (r == 0 &&
+              (!pr->available ||
+               (pr->n_rows == 0 && pr->summary_state &&
+                strcmp(pr->summary_state, "pending") == 0) ||
+               (pr->n_rows == 0 && pr->summary_state &&
+                strcmp(pr->summary_state, "error") == 0))) {
+            const char *msg = "Waiting for first process sample...";
+
+            if (!pr->available)
+              msg = "Process table hidden for this client";
+            else if (pr->summary_state &&
+                     strcmp(pr->summary_state, "error") == 0)
+              msg = "No process data (scan error)";
+            draw_text_run(h, b, msg, strlen(msg), (double)text_x0,
+                          (double)row_top + (double)h->ascent_px, text_x0,
+                          row_top, text_x1, clip_bottom, pal->text_dim, 0);
+          }
+          continue;
+        }
+        prr = &pr->rows[display_index];
+        {
+          int global_row = pr->row_start + display_index;
+          int selected = (global_row == cursor_row);
+          char line[1024];
+          size_t lu = 0;
+          int i;
+
+          if (selected) {
+            int bx0 = x0 + 2 * s;
+            int bx1 = text_x1;
+
+            if (bx0 < text_x0)
+              bx0 = text_x0;
+            if (bx1 > text_x1)
+              bx1 = text_x1;
+            if (bx1 > bx0)
+              buf_fill_color(b, bx0, row_top, bx1, clip_bottom,
+                             pal->dir_selected_bg);
+          }
+          line[0] = '\0';
+          for (i = 0; i < ncols; i++) {
+            char val[256];
+
+            proc_cell_value(pr, prr, cols[i].key, val, sizeof(val));
+            proc_append_cell(line, sizeof(line), &lu, val, widths[i],
+                             cols[i].align_right);
+          }
+          while (lu > 0 && line[lu - 1] == ' ')
+            lu--;
+          line[lu] = '\0';
+          draw_text_run(h, b, line, lu, (double)text_x0,
+                        (double)row_top + (double)h->ascent_px, text_x0,
+                        row_top, text_x1, clip_bottom,
+                        selected ? pal->text_emph : pal->text_primary, 0);
+        }
       }
     }
   }
@@ -1165,6 +1336,21 @@ int host_processes_sort(Host *h, const char *key, const char *direction,
   return proc_send_fields(h, "sort", extra, NULL, source);
 }
 
+int host_processes_toggle_command(Host *h, const char *mode,
+                                  const char *source) {
+  char extra[128];
+
+  if (!h || !h->svc)
+    return 0;
+  if (mode && mode[0]) {
+    if (strcmp(mode, "full") != 0 && strcmp(mode, "comm") != 0)
+      return 0;
+    snprintf(extra, sizeof(extra), "\"mode\":\"%s\"", mode);
+    return proc_send_fields(h, "toggle-command", extra, NULL, source);
+  }
+  return proc_send_fields(h, "toggle-command", NULL, NULL, source);
+}
+
 int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
                        const char *source) {
   const char *src = source && source[0] ? source : "key";
@@ -1199,6 +1385,10 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
     if (strcmp(tok, "PageUp") == 0 || strcmp(tok, "Backspace") == 0)
       return (void)host_processes_detail_scroll(h, -10, src), 1;
     host_key_empty(h, tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "c") == 0) {
+    (void)host_processes_toggle_command(h, NULL, src);
     return 1;
   }
   if (strcmp(tok, "d") == 0) {
@@ -1314,42 +1504,34 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
   table_row = cell_row - content_start;
   if (table_row < 0)
     return 0;
-  if (table_row == 1) {
-    const char *key;
-
-    avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
-    if (avail_cols > 4)
-      avail_cols -= 0;
-    key = proc_column_at(ae, avail_cols, logical_col);
-    if (key) {
-      printf("info host_processes_click kind=header column=%s hit=%d "
-             "source=%s\n",
-             key, 1, source && source[0] ? source : "pointer");
-      fflush(stdout);
-      return host_processes_sort(h, key, NULL, 1, 1,
-                                 source ? source : "pointer");
-    }
-    printf("info host_processes_click kind=header column=none hit=0 "
-           "source=%s\n",
-           source && source[0] ? source : "pointer");
-    fflush(stdout);
-    return 0;
-  }
-  if (table_row < HOST_PROCESSES_HEADER_ROWS)
-    return 0;
   {
-    int idx = table_row - HOST_PROCESSES_HEADER_ROWS;
-    int max_rows = p->viewport_rows > 0 ? p->viewport_rows : p->rows;
-    int row_offset = 0;
+    int summary_rows = proc_summary_rows(pr);
+    int header_rows = summary_rows + 1;
+    int idx;
     int row_index;
 
-    max_rows -= HOST_PROCESSES_HEADER_ROWS;
-    if (max_rows < 1)
-      max_rows = 1;
-    if (pr->n_rows > max_rows &&
-        pr->n_rows - max_rows <= HOST_PROCESSES_HEADER_ROWS)
-      row_offset = pr->n_rows - max_rows;
-    idx += row_offset;
+    if (table_row == summary_rows) {
+      const char *key;
+
+      avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
+      key = proc_column_at(ae, avail_cols, logical_col);
+      if (key) {
+        printf("info host_processes_click kind=header column=%s hit=%d "
+               "source=%s\n",
+               key, 1, source && source[0] ? source : "pointer");
+        fflush(stdout);
+        return host_processes_sort(h, key, NULL, 1, 1,
+                                   source ? source : "pointer");
+      }
+      printf("info host_processes_click kind=header column=none hit=0 "
+             "source=%s\n",
+             source && source[0] ? source : "pointer");
+      fflush(stdout);
+      return 0;
+    }
+    if (table_row < header_rows)
+      return 0;
+    idx = table_row - header_rows;
     if (!pr->available || idx < 0 || idx >= pr->n_rows) {
       printf("info host_processes_click kind=row hit=0 source=%s\n",
              source && source[0] ? source : "pointer");
@@ -1411,6 +1593,8 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_str(h, p->summary_state);
   h = proc_hash_i64(h, p->stale);
   h = proc_hash_str(h, p->error);
+  h = proc_hash_str(h, p->clock_time);
+  h = proc_hash_i64(h, p->users);
   h = proc_hash_dbl(h, p->uptime_seconds);
   for (i = 0; i < 3; i++)
     h = proc_hash_dbl(h, p->loadavg[i]);
@@ -1418,8 +1602,26 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_dbl(h, p->cpu_idle_pct);
   h = proc_hash_dbl(h, p->cpu_user_pct);
   h = proc_hash_dbl(h, p->cpu_system_pct);
+  h = proc_hash_i64(h, p->n_per_cpu);
+  for (i = 0; i < p->n_per_cpu; i++) {
+    const ServiceProcessCpu *c = &p->per_cpu[i];
+
+    h = proc_hash_i64(h, c->index);
+    h = proc_hash_i64(h, c->ready);
+    h = proc_hash_dbl(h, c->user_pct);
+    h = proc_hash_dbl(h, c->system_pct);
+    h = proc_hash_dbl(h, c->nice_pct);
+    h = proc_hash_dbl(h, c->idle_pct);
+    h = proc_hash_dbl(h, c->iowait_pct);
+    h = proc_hash_dbl(h, c->irq_pct);
+    h = proc_hash_dbl(h, c->softirq_pct);
+    h = proc_hash_dbl(h, c->steal_pct);
+  }
   h = proc_hash_i64(h, p->mem_total_bytes);
   h = proc_hash_i64(h, p->mem_used_bytes);
+  h = proc_hash_i64(h, p->mem_free_bytes);
+  h = proc_hash_i64(h, p->mem_available_bytes);
+  h = proc_hash_i64(h, p->mem_buff_cache_bytes);
   h = proc_hash_i64(h, p->swap_total_bytes);
   h = proc_hash_i64(h, p->swap_used_bytes);
   h = proc_hash_i64(h, p->tasks_total);
@@ -1458,6 +1660,7 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
   h = proc_hash_str(h, p->sort_key);
   h = proc_hash_str(h, p->sort_dir);
   h = proc_hash_str(h, p->filter);
+  h = proc_hash_str(h, p->command_mode);
   h = proc_hash_i64(h, p->row_start);
   h = proc_hash_i64(h, p->row_count);
   h = proc_hash_i64(h, p->filtered_count);
@@ -1479,14 +1682,23 @@ uint64_t host_processes_visual_sig(const ServiceViewEntry *e) {
     h = proc_hash_str(h, r->id);
     h = proc_hash_i64(h, r->pid);
     h = proc_hash_i64(h, r->ppid);
+    h = proc_hash_str(h, r->user);
+    h = proc_hash_i64(h, r->uid);
+    h = proc_hash_i64(h, r->pr);
+    h = proc_hash_i64(h, r->ni);
     h = proc_hash_str(h, r->comm);
     h = proc_hash_str(h, r->state);
     h = proc_hash_dbl(h, r->cpu_pct);
     h = proc_hash_i64(h, r->cpu_pct_ready);
+    h = proc_hash_i64(h, r->virt_bytes);
     h = proc_hash_i64(h, r->rss_bytes);
+    h = proc_hash_i64(h, r->shr_bytes);
     h = proc_hash_dbl(h, r->mem_pct);
     h = proc_hash_i64(h, r->threads);
+    h = proc_hash_i64(h, r->time_ticks);
     h = proc_hash_i64(h, r->starttime);
+    h = proc_hash_str(h, r->cmdline);
+    h = proc_hash_i64(h, r->cmdline_truncated);
     h = proc_hash_str(h, r->trich_kind);
     h = proc_hash_str(h, r->trich_profile);
     h = proc_hash_str(h, r->trich_context);

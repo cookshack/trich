@@ -65,7 +65,7 @@ for (let i = 0; i < count; i++) {
   Fs.writeFileSync(Path.join(dir, 'statm'),
     `${rssPages * 4} ${rssPages} 0 0 0 0 0\n`)
   Fs.writeFileSync(Path.join(dir, 'status'),
-    `Name:\t${comm}\nState:\t${state} (synthetic)\nVmRSS:\t ${rssPages * 4} kB\n`)
+    `Name:\t${comm}\nUid:\t0\t0\t0\t0\nState:\t${state} (synthetic)\nVmRSS:\t ${rssPages * 4} kB\n`)
   Fs.writeFileSync(Path.join(dir, 'comm'), comm + '\n')
   Fs.writeFileSync(Path.join(dir, 'environ'),
     `TRICH_SECRET_SHOULD_NOT_BE_READ=procfs-large-${pid}-ENV-DECOY\n`)

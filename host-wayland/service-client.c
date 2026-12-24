@@ -658,6 +658,9 @@ static void processes_clear(ServiceProcesses *p) {
   free(p->reason);
   free(p->summary_state);
   free(p->error);
+  free(p->clock_time);
+  free(p->per_cpu);
+  free(p->command_mode);
   for (i = 0; i < p->n_columns; i++) {
     free(p->columns[i].key);
     free(p->columns[i].title);
@@ -666,8 +669,10 @@ static void processes_clear(ServiceProcesses *p) {
   free(p->columns);
   for (i = 0; i < p->n_rows; i++) {
     free(p->rows[i].id);
+    free(p->rows[i].user);
     free(p->rows[i].comm);
     free(p->rows[i].state);
+    free(p->rows[i].cmdline);
     free(p->rows[i].trich_kind);
     free(p->rows[i].trich_profile);
     free(p->rows[i].trich_context);
@@ -1301,6 +1306,8 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
     p->sample = (int)jint(summary, "sample", -1);
     p->interval_ms = (int)jint(summary, "interval_ms", 0);
     p->uptime_seconds = jnum(summary, "uptime_seconds", 0);
+    p->clock_time = dup_json_str(summary, "clock_time");
+    p->users = (int)jint(summary, "users", 0);
     if (la && la->kind == J_ARR) {
       for (i = 0; i < 3 && i < la->len; i++) {
         const JVal *it = la->items[i];
@@ -1321,6 +1328,39 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
       p->cpu_softirq_pct = jnum(cpu, "softirq_pct", 0);
       p->cpu_steal_pct = jnum(cpu, "steal_pct", 0);
       p->cpu_busy_pct = jnum(cpu, "busy_pct", 0);
+      {
+        const JVal *arr = jget(cpu, "per_cpu");
+
+        if (arr && arr->kind == J_ARR && arr->len > 0) {
+          int n = arr->len;
+          int j;
+
+          if (n > 256)
+            n = 256;
+          p->per_cpu = calloc((size_t)n, sizeof(ServiceProcessCpu));
+          if (p->per_cpu) {
+            p->n_per_cpu = n;
+            for (j = 0; j < n; j++) {
+              const JVal *it = arr->items[j];
+              ServiceProcessCpu *ce = &p->per_cpu[j];
+
+              if (!it || it->kind != J_OBJ)
+                continue;
+              ce->index = (int)jint(it, "index", j);
+              ce->ready = jbool(it, "ready", 0);
+              ce->user_pct = jnum(it, "user_pct", 0);
+              ce->nice_pct = jnum(it, "nice_pct", 0);
+              ce->system_pct = jnum(it, "system_pct", 0);
+              ce->idle_pct = jnum(it, "idle_pct", 0);
+              ce->iowait_pct = jnum(it, "iowait_pct", 0);
+              ce->irq_pct = jnum(it, "irq_pct", 0);
+              ce->softirq_pct = jnum(it, "softirq_pct", 0);
+              ce->steal_pct = jnum(it, "steal_pct", 0);
+              ce->busy_pct = jnum(it, "busy_pct", 0);
+            }
+          }
+        }
+      }
     }
     if (mem && mem->kind == J_OBJ) {
       p->mem_total_bytes = jint(mem, "total_bytes", 0);
@@ -1329,6 +1369,7 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
       p->mem_used_bytes = jint(mem, "used_bytes", 0);
       p->mem_buffers_bytes = jint(mem, "buffers_bytes", 0);
       p->mem_cached_bytes = jint(mem, "cached_bytes", 0);
+      p->mem_buff_cache_bytes = jint(mem, "buff_cache_bytes", 0);
     }
     if (sw && sw->kind == J_OBJ) {
       p->swap_total_bytes = jint(sw, "total_bytes", 0);
@@ -1451,14 +1492,23 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
         row->id = dup_json_str(r, "id");
         row->pid = (int)jint(r, "pid", 0);
         row->ppid = (int)jint(r, "ppid", 0);
+        row->user = dup_json_str(r, "user");
+        row->uid = (int)jint(r, "uid", -1);
+        row->pr = (int)jint(r, "pr", 0);
+        row->ni = (int)jint(r, "ni", 0);
         row->comm = dup_json_str(r, "comm");
         row->state = dup_json_str(r, "state");
         row->cpu_pct = jnum(r, "cpu_pct", 0);
         row->cpu_pct_ready = jbool(r, "cpu_pct_ready", 0);
+        row->virt_bytes = jint(r, "virt_bytes", 0);
         row->rss_bytes = jint(r, "rss_bytes", 0);
+        row->shr_bytes = jint(r, "shr_bytes", 0);
         row->mem_pct = jnum(r, "mem_pct", 0);
         row->threads = (int)jint(r, "threads", 0);
+        row->time_ticks = jint(r, "time_ticks", 0);
         row->starttime = jint(r, "starttime", 0);
+        row->cmdline = dup_json_str(r, "cmdline");
+        row->cmdline_truncated = jbool(r, "cmdline_truncated", 0);
         {
           const JVal *trich = jget(r, "trich");
 
@@ -1483,6 +1533,7 @@ static void parse_processes_obj(ServiceProcesses *p, const JVal *po) {
     p->sort_dir = dup_json_str(sort, "direction");
   }
   p->filter = dup_json_str(po, "filter");
+  p->command_mode = dup_json_str(po, "command_mode");
   cursor = jget(po, "cursor");
   if (cursor && cursor->kind == J_OBJ) {
     p->cursor_row = (int)jint(cursor, "row", 0);

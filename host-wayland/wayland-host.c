@@ -491,7 +491,7 @@ static void host_log_service_view(Host *h) {
                "state=%s stale=%d revision=%d rows=%d row_start=%d "
                "row_count=%d filtered_count=%d cursor=%d sort_key=%s "
                "sort_dir=%s filter_set=%d window_truncated=%d tasks=%d "
-               "cpu_busy=%.2f%s\n",
+               "cpu_busy=%.2f command_mode=%s users=%d cpus=%d%s\n",
                e->id ? e->id : "", pp->available,
                pp->reason ? pp->reason : "",
                pp->summary_state ? pp->summary_state : "", pp->stale,
@@ -500,7 +500,9 @@ static void host_log_service_view(Host *h) {
                pp->sort_key ? pp->sort_key : "",
                pp->sort_dir ? pp->sort_dir : "",
                pp->filter && pp->filter[0] ? 1 : 0, pp->window_truncated,
-               pp->tasks_total, pp->cpu_busy_pct, wsuffix);
+               pp->tasks_total, pp->cpu_busy_pct,
+               pp->command_mode && pp->command_mode[0] ? pp->command_mode : "full",
+               pp->users, pp->n_per_cpu, wsuffix);
       }
       else if (e->kind && strcmp(e->kind, "external-stream") == 0) {
         char errbuf[200];
@@ -1020,7 +1022,7 @@ static void usage(const char *argv0) {
           "                       (samples: samples open|status; opens samples Dir in the current pane)\n"
           "                       (options UI: options open|list|next|prev|select <n|name>|toggle [name]|detail [name]|expand|collapse|refresh|close|status)\n"
           "                       (dir UI: dir refresh|up|back|move <d>|select <i>|sort <v>|filter <v>|open|create|mkdir|rename|copy|delete|mark|clear-marks|reveal|show-hidden [bool]|show-backups [bool]|chmod <mode> [path]|touch [path]|link <dest>|<target> <dest>)\n"
-          "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
+          "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-command [full|comm]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
           "                       (focused Dir keys/chords: n/p/Enter/^/g/F/m/u/U/t/s n/s s/s t/s h show hidden/s b show backups, M chmod prompt, l link prompt, T touch; command create file)\n"
           "  --ppm-step-dir DIR   client mode: write DIR/step-NN.ppm after each script step\n"
           "  Global page scroll: A-v/Page_Up/PageUp up, C-v/Page_Down/PageDown down\n"
@@ -3362,6 +3364,21 @@ man_script_done:
     if (!h->svc)
       return -1;
     (void)host_processes_close(h, "script");
+  }
+  else if (strcmp(cmd, "top-toggle-command") == 0 ||
+           strcmp(cmd, "top-command") == 0) {
+    char *c = rest;
+    char tok[32];
+    const char *mode = NULL;
+
+    if (!h->svc)
+      return -1;
+    if (split_script_word(&c, tok, sizeof(tok))) {
+      if (strcmp(tok, "full") != 0 && strcmp(tok, "comm") != 0)
+        return -1;
+      mode = tok;
+    }
+    (void)host_processes_toggle_command(h, mode, "script");
   }
   else if (strcmp(cmd, "top-detail") == 0) {
     char *c = rest;

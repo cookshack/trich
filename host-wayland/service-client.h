@@ -79,17 +79,40 @@ typedef struct {
 } ServiceProcessColumn;
 
 typedef struct {
+  int index;
+  int ready;
+  double user_pct;
+  double nice_pct;
+  double system_pct;
+  double idle_pct;
+  double iowait_pct;
+  double irq_pct;
+  double softirq_pct;
+  double steal_pct;
+  double busy_pct;
+} ServiceProcessCpu;
+
+typedef struct {
   char *id;
   int pid;
   int ppid;
+  char *user;
+  int uid;
+  int pr;
+  int ni;
   char *comm;
   char *state;
   double cpu_pct;
   int cpu_pct_ready;
+  long long virt_bytes;
   long long rss_bytes;
+  long long shr_bytes;
   double mem_pct;
   int threads;
+  long long time_ticks;
   long long starttime;
+  char *cmdline;
+  int cmdline_truncated;
   /* Additive trich attribution (todo 062): safe identifiers only. */
   char *trich_kind;
   char *trich_profile;
@@ -153,6 +176,8 @@ typedef struct {
   int sample;
   int interval_ms;
   double uptime_seconds;
+  char *clock_time;
+  int users;
   double loadavg[3];
   int cpu_count;
   int cpu_ready;
@@ -165,12 +190,15 @@ typedef struct {
   double cpu_softirq_pct;
   double cpu_steal_pct;
   double cpu_busy_pct;
+  ServiceProcessCpu *per_cpu;
+  int n_per_cpu;
   long long mem_total_bytes;
   long long mem_free_bytes;
   long long mem_available_bytes;
   long long mem_used_bytes;
   long long mem_buffers_bytes;
   long long mem_cached_bytes;
+  long long mem_buff_cache_bytes;
   long long swap_total_bytes;
   long long swap_free_bytes;
   long long swap_used_bytes;
@@ -228,6 +256,7 @@ typedef struct {
   int window_max_rows;
   int window_max_bytes;
   int window_truncated;
+  char *command_mode;
   ServiceProcessDetail detail;
 } ServiceProcesses;
 

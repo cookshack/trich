@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -69,18 +70,27 @@ type processesColumn struct {
 }
 
 type processesRow struct {
-	ID          string         `json:"id"`
-	PID         int            `json:"pid"`
-	PPID        int            `json:"ppid"`
-	Comm        string         `json:"comm"`
-	State       string         `json:"state"`
-	CPUPct      float64        `json:"cpu_pct"`
-	CPUPctReady bool           `json:"cpu_pct_ready"`
-	RSSBytes    int64          `json:"rss_bytes"`
-	MemPct      float64        `json:"mem_pct"`
-	Threads     int            `json:"threads"`
-	Starttime   int64          `json:"starttime"`
-	Trich       processesTrich `json:"trich"`
+	ID               string         `json:"id"`
+	PID              int            `json:"pid"`
+	PPID             int            `json:"ppid"`
+	User             string         `json:"user"`
+	UID              int            `json:"uid"`
+	PR               int            `json:"pr"`
+	NI               int            `json:"ni"`
+	Comm             string         `json:"comm"`
+	State            string         `json:"state"`
+	CPUPct           float64        `json:"cpu_pct"`
+	CPUPctReady      bool           `json:"cpu_pct_ready"`
+	VirtBytes        int64          `json:"virt_bytes"`
+	RSSBytes         int64          `json:"rss_bytes"`
+	SHRBytes         int64          `json:"shr_bytes"`
+	MemPct           float64        `json:"mem_pct"`
+	Threads          int            `json:"threads"`
+	TimeTicks        int64          `json:"time_ticks"`
+	Starttime        int64          `json:"starttime"`
+	Cmdline          string         `json:"cmdline"`
+	CmdlineTruncated bool           `json:"cmdline_truncated"`
+	Trich            processesTrich `json:"trich"`
 }
 
 type processesSort struct {
@@ -88,8 +98,8 @@ type processesSort struct {
 	Direction string `json:"direction"`
 }
 
-type processesCPU struct {
-	Count      int     `json:"count"`
+type processesCPUEntry struct {
+	Index      int     `json:"index"`
 	Ready      bool    `json:"ready"`
 	UserPct    float64 `json:"user_pct"`
 	NicePct    float64 `json:"nice_pct"`
@@ -102,6 +112,21 @@ type processesCPU struct {
 	BusyPct    float64 `json:"busy_pct"`
 }
 
+type processesCPU struct {
+	Count      int                 `json:"count"`
+	Ready      bool                `json:"ready"`
+	UserPct    float64             `json:"user_pct"`
+	NicePct    float64             `json:"nice_pct"`
+	SystemPct  float64             `json:"system_pct"`
+	IdlePct    float64             `json:"idle_pct"`
+	IowaitPct  float64             `json:"iowait_pct"`
+	IrqPct     float64             `json:"irq_pct"`
+	SoftirqPct float64             `json:"softirq_pct"`
+	StealPct   float64             `json:"steal_pct"`
+	BusyPct    float64             `json:"busy_pct"`
+	PerCPU     []processesCPUEntry `json:"per_cpu"`
+}
+
 type processesMemory struct {
 	TotalBytes     int64 `json:"total_bytes"`
 	FreeBytes      int64 `json:"free_bytes"`
@@ -109,6 +134,7 @@ type processesMemory struct {
 	UsedBytes      int64 `json:"used_bytes"`
 	BuffersBytes   int64 `json:"buffers_bytes"`
 	CachedBytes    int64 `json:"cached_bytes"`
+	BuffCacheBytes int64 `json:"buff_cache_bytes"`
 }
 
 type processesSwap struct {
@@ -142,6 +168,8 @@ type processesSummary struct {
 	Sample        int                         `json:"sample"`
 	IntervalMs    int                         `json:"interval_ms"`
 	UptimeSeconds float64                     `json:"uptime_seconds"`
+	ClockTime     string                      `json:"clock_time"`
+	Users         int                         `json:"users"`
 	Loadavg       [3]float64                  `json:"loadavg"`
 	CPU           processesCPU                `json:"cpu"`
 	Memory        processesMemory             `json:"memory"`
@@ -192,6 +220,7 @@ type processesPayload struct {
 	Selection     *processesSelection `json:"selection,omitempty"`
 	Window        *processesWindow    `json:"window,omitempty"`
 	Detail        *processesDetail    `json:"detail,omitempty"`
+	CommandMode   string              `json:"command_mode,omitempty"`
 }
 
 // MarshalJSON emits the full payload for available views (all normative keys
@@ -224,6 +253,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		Selection     *processesSelection `json:"selection"`
 		Window        *processesWindow    `json:"window"`
 		Detail        *processesDetail    `json:"detail"`
+		CommandMode   string              `json:"command_mode"`
 	}
 	rows := p.Rows
 	if rows == nil {
@@ -243,6 +273,7 @@ func (p *processesPayload) MarshalJSON() ([]byte, error) {
 		FilteredCount: p.FilteredCount, Revision: p.Revision,
 		Sort: p.Sort, Filter: filter, Cursor: p.Cursor, Selection: p.Selection,
 		Window: p.Window, Detail: p.Detail,
+		CommandMode: processesNormalizeCommandMode(p.CommandMode),
 	})
 }
 
@@ -253,13 +284,17 @@ func redactedProcessesPayload(reason string) *processesPayload {
 func processesColumns() []processesColumn {
 	return []processesColumn{
 		{Key: "pid", Title: "PID", Align: "right", Sortable: true},
-		{Key: "ppid", Title: "PPID", Align: "right", Sortable: true},
-		{Key: "comm", Title: "COMMAND", Align: "left", Sortable: true},
-		{Key: "state", Title: "STAT", Align: "left", Sortable: true},
+		{Key: "user", Title: "USER", Align: "left", Sortable: true},
+		{Key: "pr", Title: "PR", Align: "right", Sortable: true},
+		{Key: "ni", Title: "NI", Align: "right", Sortable: true},
+		{Key: "virt_bytes", Title: "VIRT", Align: "right", Sortable: true},
+		{Key: "rss_bytes", Title: "RES", Align: "right", Sortable: true},
+		{Key: "shr_bytes", Title: "SHR", Align: "right", Sortable: true},
+		{Key: "state", Title: "S", Align: "left", Sortable: true},
 		{Key: "cpu_pct", Title: "%CPU", Align: "right", Sortable: true},
-		{Key: "rss_bytes", Title: "RSS", Align: "right", Sortable: true},
 		{Key: "mem_pct", Title: "%MEM", Align: "right", Sortable: true},
-		{Key: "threads", Title: "THR", Align: "right", Sortable: true},
+		{Key: "time", Title: "TIME+", Align: "right", Sortable: true},
+		{Key: "comm", Title: "COMMAND", Align: "left", Sortable: true},
 		{Key: "profile", Title: "PROFILE", Align: "left", Sortable: true},
 		{Key: "context", Title: "CTX", Align: "left", Sortable: true},
 		{Key: "kind", Title: "KIND", Align: "left", Sortable: true},
@@ -269,7 +304,8 @@ func processesColumns() []processesColumn {
 
 func validProcessesSortKey(k string) bool {
 	switch k {
-	case "pid", "ppid", "comm", "state", "cpu_pct", "rss_bytes", "mem_pct", "threads",
+	case "pid", "ppid", "user", "pr", "ni", "virt_bytes", "rss_bytes", "shr_bytes",
+		"comm", "state", "cpu_pct", "mem_pct", "time", "threads",
 		"profile", "context", "kind", "ref":
 		return true
 	}
@@ -278,10 +314,35 @@ func validProcessesSortKey(k string) bool {
 
 func processesNumericKey(k string) bool {
 	switch k {
-	case "pid", "ppid", "cpu_pct", "rss_bytes", "mem_pct", "threads":
+	case "pid", "ppid", "pr", "ni", "virt_bytes", "rss_bytes", "shr_bytes",
+		"cpu_pct", "mem_pct", "time", "threads":
 		return true
 	}
 	return false
+}
+
+func processesNormalizeCommandMode(mode string) string {
+	if mode == "comm" {
+		return "comm"
+	}
+	return "full"
+}
+
+func processesCommandMode(st *processesState) string {
+	if st == nil {
+		return "full"
+	}
+	return processesNormalizeCommandMode(st.CommandMode)
+}
+
+// formatProcessClock renders the sample-relative wall clock deterministic in
+// manual fixture mode (sampled_at 0 -> 00:00:00).
+func formatProcessClock(ms int64) string {
+	if ms < 0 {
+		ms = 0
+	}
+	sec := (ms / 1000) % 86400
+	return fmt.Sprintf("%02d:%02d:%02d", sec/3600, (sec/60)%60, sec%60)
 }
 
 func defaultProcessesDirection(k string) string {
@@ -311,9 +372,11 @@ func defaultProcessesSummary(intervalMs int) processesSummary {
 		IntervalMs:    intervalMs,
 		UptimeSeconds: 0,
 		Loadavg:       [3]float64{},
-		CPU:           processesCPU{Ready: false},
+		CPU:           processesCPU{Ready: false, PerCPU: []processesCPUEntry{}},
 		Memory:        processesMemory{},
 		Swap:          processesSwap{},
+		ClockTime:     "00:00:00",
+		Users:         0,
 		Tasks:         processesTasks{},
 		Scan:          processesScan{},
 		Attribution:   defaultProcessesAttribution(),
@@ -326,33 +389,35 @@ func defaultProcessesSummary(intervalMs int) processesSummary {
 /* View state and interior */
 
 type processesState struct {
-	SortKey    string
-	SortDir    string
-	Filter     string
-	Cursor     int
-	SelectedID string
-	Revision   int
-	Rows       []processesRow
-	Summary    processesSummary
-	HasSample  bool
-	Sample     int
-	SampledAt  int64
-	VirtualMs  int64
-	State      string
-	ErrorCode  string
+	SortKey     string
+	SortDir     string
+	Filter      string
+	CommandMode string
+	Cursor      int
+	SelectedID  string
+	Revision    int
+	Rows        []processesRow
+	Summary     processesSummary
+	HasSample   bool
+	Sample      int
+	SampledAt   int64
+	VirtualMs   int64
+	State       string
+	ErrorCode   string
 }
 
 func newProcessesState(intervalMs int) *processesState {
 	return &processesState{
-		SortKey:   "cpu_pct",
-		SortDir:   "desc",
-		Filter:    "",
-		Cursor:    0,
-		Revision:  0,
-		Sample:    -1,
-		State:     "pending",
-		ErrorCode: "",
-		Summary:   defaultProcessesSummary(intervalMs),
+		SortKey:     "cpu_pct",
+		SortDir:     "desc",
+		Filter:      "",
+		CommandMode: "full",
+		Cursor:      0,
+		Revision:    0,
+		Sample:      -1,
+		State:       "pending",
+		ErrorCode:   "",
+		Summary:     defaultProcessesSummary(intervalMs),
 	}
 }
 
@@ -378,7 +443,9 @@ func processesFilteredSorted(st *processesState) []processesRow {
 	for _, r := range st.Rows {
 		if filter != "" {
 			match := false
-			if strings.Contains(strings.ToLower(r.Comm), lower) {
+			if strings.Contains(strings.ToLower(r.Comm), lower) ||
+				strings.Contains(strings.ToLower(r.Cmdline), lower) ||
+				strings.Contains(strings.ToLower(r.User), lower) {
 				match = true
 			}
 			if !match {
@@ -412,6 +479,21 @@ func processesFilteredSorted(st *processesState) []processesRow {
 			c = cmpInt(a.PID, b.PID)
 		case "ppid":
 			c = cmpInt(a.PPID, b.PPID)
+		case "user":
+			c = strings.Compare(a.User, b.User)
+			if c == 0 {
+				c = cmpInt(a.UID, b.UID)
+			}
+		case "pr":
+			c = cmpInt(a.PR, b.PR)
+		case "ni":
+			c = cmpInt(a.NI, b.NI)
+		case "virt_bytes":
+			c = cmpInt64(a.VirtBytes, b.VirtBytes)
+		case "shr_bytes":
+			c = cmpInt64(a.SHRBytes, b.SHRBytes)
+		case "time":
+			c = cmpInt64(a.TimeTicks, b.TimeTicks)
 		case "comm":
 			c = strings.Compare(a.Comm, b.Comm)
 		case "state":
@@ -536,10 +618,11 @@ func observableProcessesSignature(st *processesState) []byte {
 		rows = []processesRow{}
 	}
 	b, _ := json.Marshal(struct {
-		State   string           `json:"state"`
-		Summary processesSummary `json:"summary"`
-		Rows    []processesRow   `json:"rows"`
-	}{State: st.State, Summary: sum, Rows: rows})
+		State       string           `json:"state"`
+		Summary     processesSummary `json:"summary"`
+		Rows        []processesRow   `json:"rows"`
+		CommandMode string           `json:"command_mode"`
+	}{State: st.State, Summary: sum, Rows: rows, CommandMode: processesCommandMode(st)})
 	return b
 }
 
@@ -553,6 +636,7 @@ type procProcBaseline struct {
 
 type procCpuBaseline struct {
 	Fields [8]int64
+	PerCPU map[int][8]int64
 	TimeMs int64
 }
 
@@ -651,6 +735,29 @@ func parseDecimalNonNeg(s string) (int64, bool) {
 	return v, true
 }
 
+func parseSignedDecimal(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	start := 0
+	if s[0] == '-' {
+		if len(s) == 1 {
+			return 0, false
+		}
+		start = 1
+	}
+	for i := start; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	v, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
+}
+
 func isAllDecimalDigits(s string) bool {
 	if s == "" {
 		return false
@@ -687,10 +794,14 @@ type procStatParsed struct {
 	Comm          string
 	State         string
 	PPID          int
+	PR            int
+	NI            int
 	UTime         int64
 	STime         int64
 	Threads       int
 	Starttime     int64
+	VirtBytes     int64
+	VirtOK        bool
 	RSSPages      int64
 	RSSFromStatOK bool
 }
@@ -729,6 +840,14 @@ func parseProcStatLine(line string) (procStatParsed, bool) {
 	if !ok || ppid64 > 1<<30 {
 		return out, false
 	}
+	pr64, ok := parseSignedDecimal(rest[15])
+	if !ok || pr64 < -100000 || pr64 > 100000 {
+		return out, false
+	}
+	ni64, ok := parseSignedDecimal(rest[16])
+	if !ok || ni64 < -100000 || ni64 > 100000 {
+		return out, false
+	}
 	utime, ok := parseDecimalNonNeg(rest[11])
 	if !ok {
 		return out, false
@@ -747,6 +866,7 @@ func parseProcStatLine(line string) (procStatParsed, bool) {
 	}
 	out = procStatParsed{
 		PID: int(pid64), Comm: commRaw, State: rest[0], PPID: int(ppid64),
+		PR: int(pr64), NI: int(ni64),
 		UTime: utime, STime: stime, Threads: int(threads64), Starttime: start64,
 	}
 	if len(rest) >= 22 {
@@ -757,19 +877,31 @@ func parseProcStatLine(line string) (procStatParsed, bool) {
 		out.RSSPages = rss64
 		out.RSSFromStatOK = true
 	}
+	if len(rest) >= 21 {
+		if vs, ok := parseDecimalNonNeg(rest[20]); ok {
+			out.VirtBytes = int64(vs)
+			out.VirtOK = true
+		}
+	}
 	return out, true
 }
 
-func parseProcStatmResident(data []byte) (int64, bool) {
+func parseProcStatmStats(data []byte) (sizePages, residentPages, sharedPages int64, ok bool) {
 	fields := strings.Fields(string(data))
-	if len(fields) < 2 {
-		return 0, false
+	if len(fields) < 3 {
+		return 0, 0, 0, false
 	}
-	v, ok := parseDecimalNonNeg(fields[1])
-	return v, ok
+	sz, ok1 := parseDecimalNonNeg(fields[0])
+	res, ok2 := parseDecimalNonNeg(fields[1])
+	shr, ok3 := parseDecimalNonNeg(fields[2])
+	if !ok2 || !ok1 || !ok3 {
+		return 0, 0, 0, false
+	}
+	return sz, res, shr, true
 }
 
-func parseProcStatus(data []byte) (name string, vmRSSKiB int64, rssOK bool) {
+func parseProcStatus(data []byte) (name string, vmRSSKiB int64, rssOK bool, uid int, uidOK bool) {
+	uid = -1
 	lines := strings.Split(string(data), "\n")
 	for _, ln := range lines {
 		ln = strings.TrimRight(ln, "\r")
@@ -787,8 +919,17 @@ func parseProcStatus(data []byte) (name string, vmRSSKiB int64, rssOK bool) {
 				}
 			}
 		}
+		if strings.HasPrefix(ln, "Uid:") {
+			fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(ln, "Uid:")))
+			if len(fields) >= 1 {
+				if v, ok := parseDecimalNonNeg(fields[0]); ok && v <= 1<<30 {
+					uid = int(v)
+					uidOK = true
+				}
+			}
+		}
 	}
-	return name, vmRSSKiB, rssOK
+	return name, vmRSSKiB, rssOK, uid, uidOK
 }
 
 func parseProcMeminfo(data []byte) (memTotal, memFree, memAvail, buffers, cached, swapTotal, swapFree int64, hasAvail bool, ok bool) {
@@ -881,9 +1022,264 @@ func parseProcUptime(data []byte) (float64, bool) {
 	return round2(f), true
 }
 
-func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
+var procPasswdOnce struct {
+	once  sync.Once
+	users map[int]string
+}
+
+// procUserName maps a uid through bounded /etc/passwd parsing (64 KiB cap,
+// 4096 entries, safe charset) with numeric fallback. Only uid 0 is assumed to
+// be root for deterministic fixtures when /etc/passwd is unavailable.
+func procUserName(uid int) string {
+	if uid < 0 {
+		return "-"
+	}
+	procPasswdOnce.once.Do(func() {
+		procPasswdOnce.users = map[int]string{}
+		f, err := os.Open("/etc/passwd")
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, 65536))
+		if err != nil {
+			return
+		}
+		for _, ln := range strings.Split(string(data), "\n") {
+			if len(procPasswdOnce.users) >= 4096 {
+				break
+			}
+			parts := strings.Split(ln, ":")
+			if len(parts) < 4 {
+				continue
+			}
+			name := parts[0]
+			if !validProcUserName(name) {
+				continue
+			}
+			v, ok := parseDecimalNonNeg(parts[2])
+			if !ok || v > 1<<30 {
+				continue
+			}
+			if _, exists := procPasswdOnce.users[int(v)]; !exists {
+				procPasswdOnce.users[int(v)] = name
+			}
+		}
+	})
+	if name, ok := procPasswdOnce.users[uid]; ok && name != "" {
+		return name
+	}
+	if uid == 0 {
+		return "root"
+	}
+	return strconv.Itoa(uid)
+}
+
+func validProcUserName(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func procSensitiveKey(key string) bool {
+	k := strings.ToLower(strings.TrimSpace(key))
+	k = strings.TrimLeft(k, "-")
+	k = strings.ReplaceAll(k, "_", "-")
+	if k == "" {
+		return false
+	}
+	keys := []string{
+		"password", "passwd", "pass", "secret", "token", "auth", "credential",
+		"api-key", "apikey", "key", "session", "cookie", "bearer", "private",
+	}
+	for _, needle := range keys {
+		if k == needle || strings.Contains(k, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func procValueLooksSecret(val string) (redacted bool) {
+	v := strings.TrimSpace(val)
+	if len(v) < 8 {
+		return false
+	}
+	lower := strings.ToLower(v)
+	if strings.Contains(v, "://") {
+		rest := v[strings.Index(v, "://")+3:]
+		authority := rest
+		if i := strings.IndexAny(authority, "/?#"); i >= 0 {
+			authority = authority[:i]
+		}
+		if strings.Contains(authority, "@") {
+			return true
+		}
+	}
+	if strings.Contains(lower, "bearer ") && len(v) > 7 {
+		return true
+	}
+	// JWT: three dot-separated base64url segments.
+	if strings.Count(v, ".") == 2 {
+		parts := strings.Split(v, ".")
+		if len(parts[0]) >= 4 && len(parts[1]) >= 4 && len(parts[2]) >= 4 {
+			if isProcTokenChars(parts[0]) && isProcTokenChars(parts[1]) && isProcTokenChars(parts[2]) {
+				return true
+			}
+		}
+	}
+	// Hex credential.
+	if len(v) >= 16 && len(v)%2 == 0 {
+		hex := true
+		hasAlpha := false
+		for i := 0; i < len(v); i++ {
+			c := v[i]
+			if (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+				hasAlpha = true
+			} else if !(c >= '0' && c <= '9') {
+				hex = false
+				break
+			}
+		}
+		if hex && hasAlpha {
+			return true
+		}
+	}
+	// Base64/high-entropy token.
+	if len(v) >= 20 && isProcTokenChars(v) {
+		var hasUpper, hasLower, hasDigit bool
+		counts := [256]int{}
+		for i := 0; i < len(v); i++ {
+			c := v[i]
+			counts[c]++
+			if c >= 'A' && c <= 'Z' {
+				hasUpper = true
+			} else if c >= 'a' && c <= 'z' {
+				hasLower = true
+			} else if c >= '0' && c <= '9' {
+				hasDigit = true
+			}
+		}
+		if (hasUpper && hasLower && hasDigit) || strings.ContainsAny(v, "+/=") {
+			entropy := 0.0
+			n := float64(len(v))
+			for _, c := range counts {
+				if c > 0 {
+					p := float64(c) / n
+					entropy -= p * math.Log2(p)
+				}
+			}
+			if entropy >= 3.4 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isProcTokenChars(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			(c >= '0' && c <= '9') || c == '-' || c == '_' || c == '+' ||
+			c == '/' || c == '=' || c == '.' || c == '~' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func truncateProcUTF8(s string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s, false
+	}
+	cut := 0
+	for i := 0; i < len(s); {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if size <= 0 {
+			size = 1
+		}
+		if i+size > maxBytes {
+			break
+		}
+		i += size
+		cut = i
+	}
+	return s[:cut], true
+}
+
+// redactProcCmdline implements the normative PROCESSES.md §6.2 bounded/redacted
+// command-line transform. Raw bytes are never logged or persisted.
+func redactProcCmdline(data []byte) (string, bool) {
+	truncated := len(data) > processesMaxCmdlineBytes
+	raw := bytes.TrimRight(data, "\x00\r\n")
+	if len(raw) == 0 {
+		return "", truncated
+	}
+	pieces := bytes.Split(raw, []byte{0})
+	args := make([]string, 0, len(pieces))
+	for _, piece := range pieces {
+		args = append(args, sanitizeProcText(string(piece), 0))
+	}
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "" {
+			continue
+		}
+		if eq := strings.IndexByte(arg, '='); eq > 0 {
+			key := arg[:eq]
+			val := arg[eq+1:]
+			if procSensitiveKey(key) || procValueLooksSecret(val) {
+				out = append(out, key+"=[redacted]")
+			} else {
+				out = append(out, arg)
+			}
+			continue
+		}
+		if procSensitiveKey(arg) {
+			if strings.HasPrefix(arg, "-") {
+				out = append(out, arg)
+				if i+1 < len(args) && args[i+1] != "" {
+					out = append(out, "[redacted]")
+					i++
+				}
+				continue
+			}
+			out = append(out, "[redacted]")
+			continue
+		}
+		if procValueLooksSecret(arg) {
+			out = append(out, "[redacted]")
+			continue
+		}
+		out = append(out, arg)
+	}
+	joined := strings.Join(out, " ")
+	joined, cut := truncateProcUTF8(joined, processesMaxCmdlineBytes)
+	if cut {
+		truncated = true
+	}
+	return joined, truncated
+}
+
+func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, perCPU map[int][8]int64, ok bool) {
 	hasCPU := false
 	seenN := 0
+	perCPU = map[int][8]int64{}
 	for _, ln := range strings.Split(string(data), "\n") {
 		ln = strings.TrimSpace(strings.TrimRight(ln, "\r"))
 		if ln == "" {
@@ -895,7 +1291,7 @@ func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
 		}
 		if f[0] == "cpu" {
 			if len(f) < 5 {
-				return fields, 0, false
+				return fields, 0, nil, false
 			}
 			for i := 0; i < 8; i++ {
 				idx := i + 1
@@ -905,7 +1301,7 @@ func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
 				}
 				v, vok := parseDecimalNonNeg(f[idx])
 				if !vok {
-					return fields, 0, false
+					return fields, 0, nil, false
 				}
 				fields[i] = v
 			}
@@ -915,11 +1311,33 @@ func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
 		if strings.HasPrefix(f[0], "cpu") && len(f[0]) > 3 {
 			if isAllDecimalDigits(f[0][3:]) {
 				seenN++
+				idxVal, perr := strconv.Atoi(f[0][3:])
+				if perr != nil || idxVal < 0 || idxVal > 4096 || len(f) < 5 {
+					continue
+				}
+				var cf [8]int64
+				valid := true
+				for i := 0; i < 8; i++ {
+					fi := i + 1
+					if fi >= len(f) {
+						cf[i] = 0
+						continue
+					}
+					v, vok := parseDecimalNonNeg(f[fi])
+					if !vok {
+						valid = false
+						break
+					}
+					cf[i] = v
+				}
+				if valid {
+					perCPU[idxVal] = cf
+				}
 			}
 		}
 	}
 	if !hasCPU {
-		return fields, 0, false
+		return fields, 0, nil, false
 	}
 	if seenN == 0 {
 		seenN = runtime.NumCPU()
@@ -927,7 +1345,7 @@ func parseProcStatCPU(data []byte) (fields [8]int64, cpuCount int, ok bool) {
 			seenN = 1
 		}
 	}
-	return fields, seenN, true
+	return fields, seenN, perCPU, true
 }
 
 func round2MaybeNeg(x float64) float64 {
@@ -1045,6 +1463,8 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 		statusName := ""
 		statusRSSKiB := int64(0)
 		statusRSSOK := false
+		statusUID := -1
+		statusUIDOK := false
 		statusLoaded := false
 		loadStatus := func() {
 			if statusLoaded {
@@ -1053,12 +1473,15 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 			statusLoaded = true
 			sr := procReadAtBounded(dirfd, "status", 4096, pe.name+"/status")
 			if !sr.Missing && !sr.Denied {
-				n, v, vok := parseProcStatus(sr.Data)
+				n, v, vok, uid, uidok := parseProcStatus(sr.Data)
 				statusName = n
 				statusRSSKiB = v
 				statusRSSOK = vok
+				statusUID = uid
+				statusUIDOK = uidok
 			}
 		}
+		loadStatus()
 		if comm == "" {
 			cr := procReadAtBounded(dirfd, "comm", 4096, pe.name+"/comm")
 			if !cr.Missing && !cr.Denied {
@@ -1067,15 +1490,20 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 			}
 		}
 		if comm == "" {
-			loadStatus()
 			comm = sanitizeProcText(statusName, processesMaxCommBytes)
 		}
-		var rssPages int64
+		var rssPages, virtPages, shrPages int64
+		virtAvailable := false
+		shrAvailable := false
 		rssAvailable := false
 		if mres := procReadAtBounded(dirfd, "statm", 4096, pe.name+"/statm"); !mres.Missing && !mres.Denied {
-			if v, vok := parseProcStatmResident(mres.Data); vok {
-				rssPages = v
+			if sz, res, shr, vok := parseProcStatmStats(mres.Data); vok {
+				rssPages = res
 				rssAvailable = true
+				virtPages = sz
+				virtAvailable = true
+				shrPages = shr
+				shrAvailable = true
 			}
 		}
 		if !rssAvailable && parsed.RSSFromStatOK {
@@ -1085,15 +1513,27 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 		var rssBytes int64
 		if rssAvailable {
 			rssBytes = rssPages * int64(sc.pageSize)
-		} else {
-			loadStatus()
-			if statusRSSOK {
-				rssBytes = statusRSSKiB * 1024
-			}
+		} else if statusRSSOK {
+			rssBytes = statusRSSKiB * 1024
+		}
+		var virtBytes int64
+		if virtAvailable {
+			virtBytes = virtPages * int64(sc.pageSize)
+		} else if parsed.VirtOK {
+			virtBytes = parsed.VirtBytes
+		}
+		var shrBytes int64
+		if shrAvailable {
+			shrBytes = shrPages * int64(sc.pageSize)
 		}
 		cgroup := ""
 		if cgres := procReadAtBounded(dirfd, "cgroup", 4096, pe.name+"/cgroup"); !cgres.Missing && !cgres.Denied {
 			cgroup = string(cgres.Data)
+		}
+		cmdline := ""
+		cmdlineTruncated := false
+		if cres := procReadAtBounded(dirfd, "cmdline", processesMaxCmdlineBytes+1, pe.name+"/cmdline"); !cres.Missing && !cres.Denied {
+			cmdline, cmdlineTruncated = redactProcCmdline(cres.Data)
 		}
 		_ = syscall.Close(dirfd)
 		id := fmt.Sprintf("%d:%d", parsed.PID, parsed.Starttime)
@@ -1118,12 +1558,19 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 		if totalBytes > 0 {
 			memPct = round2(100.0 * float64(rssBytes) / float64(totalBytes))
 		}
+		uid := statusUID
+		if !statusUIDOK {
+			uid = -1
+		}
 		row := processesRow{
-			ID: id, PID: parsed.PID, PPID: parsed.PPID, Comm: comm,
-			State: parsed.State, CPUPct: cpuPct, CPUPctReady: cpuReady,
-			RSSBytes: rssBytes, MemPct: memPct, Threads: parsed.Threads,
-			Starttime: parsed.Starttime,
-			Trich:     attrIdx.match(parsed.PID, comm, cgroup),
+			ID: id, PID: parsed.PID, PPID: parsed.PPID,
+			User: procUserName(uid), UID: uid, PR: parsed.PR, NI: parsed.NI,
+			Comm: comm, State: parsed.State, CPUPct: cpuPct, CPUPctReady: cpuReady,
+			VirtBytes: virtBytes, RSSBytes: rssBytes, SHRBytes: shrBytes,
+			MemPct: memPct, Threads: parsed.Threads,
+			TimeTicks: ticks, Starttime: parsed.Starttime,
+			Cmdline: cmdline, CmdlineTruncated: cmdlineTruncated,
+			Trich: attrIdx.match(parsed.PID, comm, cgroup),
 		}
 		newRows = append(newRows, row)
 		switch parsed.State {
@@ -1140,11 +1587,17 @@ func (sc *procScanner) scan(sampleTimeMs int64, stopCh <-chan struct{}) procScan
 	tasks.Total = len(newRows)
 	scan.RowsKept = len(newRows)
 	scan.Truncated = truncated
-	scan.SkippedDenied = scan.SkippedDenied
+	usersSet := map[int]bool{}
+	for _, r := range newRows {
+		if r.UID >= 0 {
+			usersSet[r.UID] = true
+		}
+	}
 	out := sysOutcome
 	out.OK = true
 	out.Rows = newRows
 	out.Summary.Tasks = tasks
+	out.Summary.Users = len(usersSet)
 	out.Summary.Scan = scan
 	out.Summary.Attribution = computeProcessesAttribution(newRows, attrIdx.meta)
 	out.Summary.IntervalMs = sc.intervalMs
@@ -1197,7 +1650,7 @@ func (sc *procScanner) scanSystem(sampleTimeMs int64) (procScanOutcome, bool) {
 	if !mok {
 		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
 	}
-	cpuFields, cpuCount, cok := parseProcStatCPU(statData)
+	cpuFields, cpuCount, perCPUFields, cok := parseProcStatCPU(statData)
 	if !cok {
 		return procScanOutcome{OK: false, ErrorCode: "proc_stat_malformed"}, false
 	}
@@ -1209,8 +1662,9 @@ func (sc *procScanner) scanSystem(sampleTimeMs int64) (procScanOutcome, bool) {
 	summary.PageSizeBytes = sc.pageSize
 	summary.UserHZ = processesUserHZ
 	summary.UptimeSeconds = uptime
+	summary.ClockTime = formatProcessClock(sampleTimeMs)
 	summary.Loadavg = loadavg
-	summary.CPU = processesCPU{Count: cpuCount, Ready: false}
+	cpu := processesCPU{Count: cpuCount, Ready: false, PerCPU: []processesCPUEntry{}}
 	if sc.cpuBase != nil {
 		var d [8]int64
 		var total int64
@@ -1227,29 +1681,75 @@ func (sc *procScanner) scanSystem(sampleTimeMs int64) (procScanOutcome, bool) {
 		}
 		if anyDelta && total > 0 {
 			pct := func(v int64) float64 { return round2(100.0 * float64(v) / float64(total)) }
-			c := processesCPU{
-				Count: cpuCount, Ready: true,
-				UserPct:    round2(100.0 * float64(d[0]+d[1]) / float64(total)),
-				NicePct:    pct(d[1]),
-				SystemPct:  pct(d[2]),
-				IdlePct:    pct(d[3]),
-				IowaitPct:  pct(d[4]),
-				IrqPct:     pct(d[5]),
-				SoftirqPct: pct(d[6]),
-				StealPct:   pct(d[7]),
+			cpu.Ready = true
+			cpu.UserPct = round2(100.0 * float64(d[0]+d[1]) / float64(total))
+			cpu.NicePct = pct(d[1])
+			cpu.SystemPct = pct(d[2])
+			cpu.IdlePct = pct(d[3])
+			cpu.IowaitPct = pct(d[4])
+			cpu.IrqPct = pct(d[5])
+			cpu.SoftirqPct = pct(d[6])
+			cpu.StealPct = pct(d[7])
+			cpu.BusyPct = 100.0 - cpu.IdlePct
+			if cpu.BusyPct < 0 {
+				cpu.BusyPct = 0
 			}
-			c.BusyPct = 100.0 - c.IdlePct
-			if c.BusyPct < 0 {
-				c.BusyPct = 0
+			if cpu.BusyPct > 100 {
+				cpu.BusyPct = 100
 			}
-			if c.BusyPct > 100 {
-				c.BusyPct = 100
-			}
-			c.BusyPct = round2(c.BusyPct)
-			summary.CPU = c
+			cpu.BusyPct = round2(cpu.BusyPct)
 		}
 	}
-	sc.cpuBase = &procCpuBaseline{Fields: cpuFields, TimeMs: sampleTimeMs}
+	indices := make([]int, 0, len(perCPUFields))
+	for idx := range perCPUFields {
+		indices = append(indices, idx)
+	}
+	sort.Ints(indices)
+	for _, idx := range indices {
+		entry := processesCPUEntry{Index: idx, Ready: false}
+		if sc.cpuBase != nil {
+			if prev, ok := sc.cpuBase.PerCPU[idx]; ok {
+				var d [8]int64
+				var total int64
+				var anyDelta bool
+				for i := 0; i < 8; i++ {
+					d[i] = perCPUFields[idx][i] - prev[i]
+					if d[i] < 0 {
+						d[i] = 0
+					}
+					if d[i] > 0 {
+						anyDelta = true
+					}
+					total += d[i]
+				}
+				if anyDelta && total > 0 {
+					pct := func(v int64) float64 { return round2(100.0 * float64(v) / float64(total)) }
+					entry.Ready = true
+					entry.UserPct = pct(d[0])
+					entry.NicePct = pct(d[1])
+					entry.SystemPct = pct(d[2])
+					entry.IdlePct = pct(d[3])
+					entry.IowaitPct = pct(d[4])
+					entry.IrqPct = pct(d[5])
+					entry.SoftirqPct = pct(d[6])
+					entry.StealPct = pct(d[7])
+					entry.BusyPct = 100.0 - entry.IdlePct
+					if entry.BusyPct < 0 {
+						entry.BusyPct = 0
+					}
+					if entry.BusyPct > 100 {
+						entry.BusyPct = 100
+					}
+					entry.BusyPct = round2(entry.BusyPct)
+				}
+			}
+		}
+		cpu.PerCPU = append(cpu.PerCPU, entry)
+	}
+	summary.CPU = cpu
+	sc.cpuBase = &procCpuBaseline{
+		Fields: cpuFields, PerCPU: perCPUFields, TimeMs: sampleTimeMs,
+	}
 	memUsed := memTotal - memAvail
 	if memUsed < 0 {
 		memUsed = 0
@@ -1258,9 +1758,14 @@ func (sc *procScanner) scanSystem(sampleTimeMs int64) (procScanOutcome, bool) {
 	if swapUsed < 0 {
 		swapUsed = 0
 	}
+	buffCache := buffers + cached
+	if buffCache > memTotal && memTotal > 0 {
+		buffCache = memTotal
+	}
 	summary.Memory = processesMemory{
 		TotalBytes: memTotal, FreeBytes: memFree, AvailableBytes: memAvail,
 		UsedBytes: memUsed, BuffersBytes: buffers, CachedBytes: cached,
+		BuffCacheBytes: buffCache,
 	}
 	summary.Swap = processesSwap{TotalBytes: swapTotal, FreeBytes: swapFree, UsedBytes: swapUsed}
 	out := procScanOutcome{OK: true, Summary: summary}
@@ -1539,6 +2044,8 @@ func (s *contextService) applyProcessesOutcome(rec *serviceViewRec, out procScan
 			sum.Error = code
 			sum.Sample = st.Sample
 			sum.SampledAt = sampleTimeMs
+			sum.ClockTime = formatProcessClock(sampleTimeMs)
+			sum.Users = 0
 			sum.PageSizeBytes = pageSize
 			st.Summary = sum
 		} else {
@@ -1585,7 +2092,12 @@ func (s *contextService) processesReconcileAndClamp(rec *serviceViewRec) {
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
-		maxScroll := N - paneRows
+		headerRows := processesHeaderRows(&rec.Processes.Summary)
+		tableRows := paneRows - headerRows
+		if tableRows < 1 {
+			tableRows = 1
+		}
+		maxScroll := N - tableRows
 		if maxScroll < 0 {
 			maxScroll = 0
 		}
@@ -1643,21 +2155,29 @@ func (s *contextService) publishProcessesUpdate(viewID string) {
 /* ------------------------------------------------------------------------- */
 /* Surface payload building */
 
-func processesRowCells(r processesRow) (string, []viewCell) {
+func processesRowCells(r processesRow, mode string) (string, []viewCell) {
 	cpuText := "0"
 	if r.CPUPctReady {
 		cpuText = fmt.Sprintf("%.2f", r.CPUPct)
 	}
+	command := r.Comm
+	if processesNormalizeCommandMode(mode) == "full" && r.Cmdline != "" {
+		command = r.Cmdline
+	}
 	trich := processesRowTrich(r)
 	parts := []string{
 		strconv.Itoa(r.PID),
-		strconv.Itoa(r.PPID),
-		r.Comm,
+		r.User,
+		strconv.Itoa(r.PR),
+		strconv.Itoa(r.NI),
+		strconv.FormatInt(r.VirtBytes, 10),
+		strconv.FormatInt(r.RSSBytes, 10),
+		strconv.FormatInt(r.SHRBytes, 10),
 		r.State,
 		cpuText,
-		strconv.FormatInt(r.RSSBytes, 10),
 		fmt.Sprintf("%.2f", r.MemPct),
-		strconv.Itoa(r.Threads),
+		strconv.FormatInt(r.TimeTicks, 10),
+		command,
 		trich.Profile,
 		trich.Context,
 		trich.Kind,
@@ -1672,6 +2192,20 @@ func processesRowCells(r processesRow) (string, []viewCell) {
 		x += cols + 1
 	}
 	return text, cells
+}
+
+// processesHeaderRows mirrors the host procps multi-line header: title, Tasks,
+// one %CpuN line per sampled CPU (or one aggregate fallback), MiB Mem, MiB Swap,
+// state/attribution line, then the column header row.
+func processesHeaderRows(sum *processesSummary) int {
+	n := 0
+	if sum != nil {
+		n = len(sum.CPU.PerCPU)
+	}
+	if n < 1 {
+		n = 1
+	}
+	return 6 + n
 }
 
 // buildProcessesSurface builds the processes payload + generic surface row
@@ -1736,6 +2270,11 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	}
 	rows := processesFilteredSorted(st)
 	N := len(rows)
+	headerRows := processesHeaderRows(&st.Summary)
+	tableRows := paneRows - headerRows
+	if tableRows < 1 {
+		tableRows = 1
+	}
 	// Reconcile local cursor view without mutating state.
 	cursorIdx := 0
 	selectedID := ""
@@ -1763,7 +2302,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 		}
 		selectedID = rows[cursorIdx].ID
 	}
-	maxScroll := N - paneRows
+	maxScroll := N - tableRows
 	if maxScroll < 0 {
 		maxScroll = 0
 	}
@@ -1785,7 +2324,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	if N > rowStart {
 		avail = N - rowStart
 	}
-	viewLimit := paneRows + 2*processesOverscan
+	viewLimit := tableRows + 2*processesOverscan
 	if viewLimit < 0 {
 		viewLimit = 0
 	}
@@ -1821,6 +2360,9 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	sum.IntervalMs = s.procIntervalMs()
 	sum.UserHZ = processesUserHZ
 	sum.PageSizeBytes = os.Getpagesize()
+	if sum.ClockTime == "" {
+		sum.ClockTime = formatProcessClock(sum.SampledAt)
+	}
 	switch st.State {
 	case "ok":
 		sum.State = "ok"
@@ -1871,11 +2413,12 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 			Overscan: processesOverscan, MaxRows: processesMaxWindowRows,
 			MaxBytes: processesMaxWindowBytes, Truncated: truncated,
 		},
-		Detail: buildProcessesDetail(st, rows, selectedID, sum.UptimeSeconds),
+		Detail:      buildProcessesDetail(st, rows, selectedID, sum.UptimeSeconds),
+		CommandMode: processesCommandMode(st),
 	}
 	displayRows := make([]viewRowItem, 0, len(included))
 	for i, row := range included {
-		text, cells := processesRowCells(row)
+		text, cells := processesRowCells(row, processesCommandMode(st))
 		displayRows = append(displayRows, viewRowItem{
 			Row: rowStart + i, ID: row.ID, Kind: "process", Text: text, Cells: cells,
 		})
@@ -2316,6 +2859,48 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 			"action": "clear-filter", "changed": true, "filter": "",
 			"view_id": rec.ID, "revision": st.Revision,
 		})
+	case "toggle-command":
+		mode := ""
+		if v := jsonGet(req, "mode"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONString || (v.Str != "full" && v.Str != "comm") {
+				errorNoMutation("invalid_request", "mode must be full or comm", nil)
+				return
+			}
+			mode = v.Str
+		}
+		toggle := true
+		if v := jsonGet(req, "toggle"); v != nil && v.Kind != JSONNull {
+			if v.Kind != JSONBool {
+				errorNoMutation("invalid_request", "toggle must be a boolean", nil)
+				return
+			}
+			toggle = v.Boolean
+		}
+		curMode := processesCommandMode(st)
+		if mode == "" {
+			if toggle {
+				if curMode == "full" {
+					mode = "comm"
+				} else {
+					mode = "full"
+				}
+			} else {
+				mode = curMode
+			}
+		}
+		if mode == curMode {
+			finishNoSeq(map[string]any{
+				"action": "toggle-command", "changed": false, "no_mutation": true,
+				"command_mode": curMode, "view_id": rec.ID, "revision": st.Revision,
+			})
+			return
+		}
+		st.CommandMode = mode
+		st.bumpRevision()
+		finishMut(map[string]any{
+			"action": "toggle-command", "changed": true, "command_mode": mode,
+			"view_id": rec.ID, "revision": st.Revision,
+		})
 	case "move", "select":
 		rows := processesFilteredSorted(st)
 		N := len(rows)
@@ -2481,8 +3066,13 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
+		headerRows := processesHeaderRows(&st.Summary)
+		tableRows := paneRows - headerRows
+		if tableRows < 1 {
+			tableRows = 1
+		}
 		N := len(processesFilteredSorted(st))
-		maxScroll := N - paneRows
+		maxScroll := N - tableRows
 		if maxScroll < 0 {
 			maxScroll = 0
 		}

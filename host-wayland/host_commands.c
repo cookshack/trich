@@ -709,6 +709,7 @@ static int host_cmd_name_is_top_surface(const char *name) {
       strcmp(name, "top filter") == 0 ||
       strcmp(name, "top clear filter") == 0 ||
       strcmp(name, "top refresh") == 0 || strcmp(name, "top close") == 0 ||
+      strcmp(name, "top toggle command") == 0 ||
       strcmp(name, "top detail") == 0 ||
       strcmp(name, "top detail close") == 0 ||
       strcmp(name, "top copy pid") == 0 ||
@@ -1235,7 +1236,7 @@ void host_reveal_selection(Host *h) {
   first = p->first_line;
   rows = host_pane_content_rows(p);
   if (kind && strcmp(kind, "processes") == 0) {
-    rows -= HOST_PROCESSES_HEADER_ROWS;
+    rows -= host_processes_header_rows(&ae->processes);
     if (rows < 1)
       rows = 1;
   }
@@ -7124,6 +7125,22 @@ static HostCmdResult host_cmd_top_close(Host *h, const char *arg) {
   return host_processes_close(h, src) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
+static HostCmdResult host_cmd_top_toggle_command(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  const char *mode = NULL;
+
+  if (!host_top_focused_entry(h))
+    return HOST_CMD_CONTEXT;
+  if (arg && arg[0]) {
+    if (strcmp(arg, "full") == 0 || strcmp(arg, "comm") == 0)
+      mode = arg;
+    else
+      return HOST_CMD_FAILED;
+  }
+  return host_processes_toggle_command(h, mode, src) ? HOST_CMD_OK
+                                                     : HOST_CMD_FAILED;
+}
+
 static HostCmdResult host_cmd_top_detail(Host *h, const char *arg) {
   const char *src = host_action_source(h, "command");
 
@@ -7737,6 +7754,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_top_sort, "profile", HOST_SURF_PROCESSES },
   { "top sort ref", "Sort process table by container/session ref", "",
     HOST_CTX_SERVICE, host_cmd_top_sort, "ref", HOST_SURF_PROCESSES },
+  { "top toggle command", "Toggle full command line vs short command", "c",
+    HOST_CTX_SERVICE, host_cmd_top_toggle_command, NULL, HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",
     HOST_CTX_BOTH, host_cmd_pane_edge, "top",
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
