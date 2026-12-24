@@ -728,8 +728,8 @@ function has(re, what) {
   if (!lines.some(l => re.test(l))) fail(what + ' missing')
 }
 const modelines = lines.filter(l => l.startsWith('info host_modeline ') &&
-  l.includes('source=status'))
-if (!modelines.some(l => / surface=editable .* mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 clickable=0 /.test(l)))
+  l.includes('source=modeline'))
+if (!modelines.some(l => / surface=editable .* mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 disk=0 clickable=1 /.test(l)))
   fail('editable Go modeline icon missing')
 if (!modelines.some(l => / surface=editable .* mode_key=text mode_name=Text lang=plain icon=text icon_kind=text modified=0 /.test(l)))
   fail('editable text modeline icon missing')
@@ -739,10 +739,10 @@ if (!modelines.some(l => / surface=dir .* mode_key=dir mode_name=Dir lang=- icon
   fail('Dir modeline icon missing')
 if (!modelines.some(l => / surface=code .* mode_key=code mode_name=Code lang=- icon=robot icon_kind=robot /.test(l)))
   fail('Code modeline icon missing')
-if (!modelines.some(l => / icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 source=status$/.test(l)))
-  fail('modeline topbar slots not cleared')
-if (modelines.some(l => / clickable=1 /.test(l)))
-  fail('topbar modeline icon unexpectedly clickable')
+if (!modelines.some(l => / icon_x=[1-9][0-9]* .* row_y=[1-9][0-9]* row_h=[1-9][0-9]* focused=[01] source=modeline$/.test(l)))
+  fail('per-pane modeline geometry missing')
+if (!modelines.some(l => / clickable=1 /.test(l)))
+  fail('per-pane modeline icon not clickable')
 if (!lines.some(l => /^info host_cursor kind=default .* source=probe x=39\.00 y=9\.00$/.test(l)))
   fail('old topbar icon slot cursor probe not default')
 if (!lines.some(l => /^info host_cursor kind=default .* source=probe x=100\.00 y=9\.00$/.test(l)))
@@ -967,7 +967,7 @@ set -e
   cat "$MH_DIR/core-close.out" "$MH_DIR/core-close.err" >&2 || true
   exit 1
 }
-grep -q '^info host_modeline surface=core pane=- view="hello\.go" mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 clickable=0 ' \
+grep -q '^info host_modeline surface=core pane=- view="hello\.go" mode_key=go mode_name=Go lang=go icon=letter-g icon_kind=badge modified=0 disk=0 clickable=0 ' \
   "$MH_DIR/core-base.out" || {
   echo "test: modehelp core modeline log missing" >&2
   grep 'host_modeline' "$MH_DIR/core-base.out" >&2 || true

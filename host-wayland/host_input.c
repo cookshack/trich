@@ -7452,9 +7452,12 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                     &ml_index)) {
       HostModeInfo ml_mi;
       char ml_view[160] = "-";
+      char ml_pane[96] = "-";
       int focused = 0;
       int ok = host_mode_info_for_service_pane(pv, sp, &ml_mi, &focused);
 
+      if (sp->id)
+        snprintf(ml_pane, sizeof(ml_pane), "%s", sp->id);
       if (sp->view) {
         const ServiceViewEntry *ml_e = service_view_find_entry(pv, sp->view);
 
@@ -7464,12 +7467,12 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       if (!focused && sp->id && sp->id[0]) {
         char fields[256];
 
-        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", sp->id);
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", ml_pane);
         host_send_window_request(h, "focus", fields);
       }
       printf("info host_modeline_pointer action=%s pane=%s view=\"%s\" "
              "mode_key=%s source=pointer\n",
-             focused ? "noop" : "focus", sp->id ? sp->id : "-", ml_view,
+             focused ? "noop" : "focus", ml_pane, ml_view,
              ok && ml_mi.mode_key[0] ? ml_mi.mode_key : "-");
       fflush(stdout);
       return;
@@ -7596,19 +7599,21 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
             memset(&ml_mi, 0, sizeof(ml_mi));
           if (!focused && p->id && p->id[0]) {
             char fields[256];
+            char ml_pane[96];
 
-            snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", p->id);
+            snprintf(ml_pane, sizeof(ml_pane), "%s", pane_id);
+            snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", ml_pane);
             host_send_window_request(h, "focus", fields);
             printf("info host_modeline_pointer action=focus pane=%s view=\"%s\" "
                    "mode_key=%s source=pointer\n",
-                   p->id, ml_view,
+                   ml_pane, ml_view,
                    ml_mi.valid ? ml_mi.mode_key : "-");
             fflush(stdout);
           }
           else {
             printf("info host_modeline_pointer action=noop pane=%s view=\"%s\" "
                    "mode_key=%s source=pointer\n",
-                   p->id ? p->id : "-", ml_view,
+                   pane_id[0] ? pane_id : "-", ml_view,
                    ml_mi.valid ? ml_mi.mode_key : "-");
             fflush(stdout);
           }

@@ -2658,6 +2658,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   int row_h;
   int sep;
   int i;
+  int full_y1;
 
   if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
@@ -2669,6 +2670,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
     pane_x0 = 0;
   if (pane_y0 < 0)
     pane_y0 = 0;
+  full_y1 = pane_y1;
   row_h = pane_y1 - pane_y0;
   if (row_h < 1)
     return 0;
@@ -2689,7 +2691,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   g->pane_x0 = pane_x0;
   g->pane_y0 = pane_y0;
   g->pane_x1 = pane_x1;
-  g->pane_y1 = pane_y1;
+  g->pane_y1 = full_y1;
   g->row_y0 = pane_y0;
   g->row_y1 = pane_y1;
   g->slot_px = slot;
