@@ -383,7 +383,7 @@ SVC_PID=""
   exit 1
 }
 
-# Empty pane / no focused entry: only global commands are listed/run.
+# Hidden startup Dir: Dir-mode overlays list global+dir commands and filter.
 M8T18G_DIR="$M8T18_DIR/global"
 M8T18G_RUNTIME="$M8T18G_DIR/runtime"
 M8T18G_WORK="$M8T18G_DIR/work"
@@ -415,18 +415,6 @@ done
   exit 1
 }
 M8T18G_TOKEN_VALUE=$(cat "$M8T18G_TOKEN")
-cat >"$M8T18G_DIR/prep-close-dir.jsonl" <<'EOF'
-{"op":"hello"}
-{"op":"raw","request":{"op":"tab","action":"close"}}
-EOF
-node "$AGENT_CLI" --socket "$M8T18G_SOCK" --token-file "$M8T18G_TOKEN" --role command \
-  --session ses_m8t18g_prep <"$M8T18G_DIR/prep-close-dir.jsonl" \
-  >"$M8T18G_DIR/prep-close-dir.out" 2>"$M8T18G_DIR/prep-close-dir.err"
-grep -q '"ok":true' "$M8T18G_DIR/prep-close-dir.out" || {
-  echo "test: M8-T18 global prep close startup Dir tab failed" >&2
-  cat "$M8T18G_DIR/prep-close-dir.out" "$M8T18G_DIR/prep-close-dir.err" >&2 || true
-  exit 1
-}
 cat >"$M8T18G_DIR/script.txt" <<'EOF'
 command open pane
 command cancel
@@ -495,24 +483,28 @@ function names(n, desc) {
     fail(desc + ' missing results')
   return m[ 1 ] ? m[ 1 ].split('|') : []
 }
-one(step(1).overlays, /execute_overlay active=1 kind=execute needle="pane" count=5 selection=0 command="pane close" .*mode=global$/, 'global pane overlay')
+one(step(1).overlays, /execute_overlay active=1 kind=execute needle="pane" count=5 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|dir open other pane" .*mode=dir$/, 'hidden startup Dir pane overlay')
 const full = names(3, 'global full overlay')
 if (full.length < 34)
   fail('global full overlay count ' + full.length + ' < 34')
-one(step(3).overlays, new RegExp('execute_overlay .*needle="" count=' + full.length + ' selection=0 .*mode=global$'), 'global full count/mode')
+one(step(3).overlays, new RegExp('execute_overlay .*needle="" count=' + full.length + ' selection=0 .*mode=dir$'), 'hidden startup Dir full count/mode')
 for (const name of [ 'open file', 'open dir', 'open directory', 'pane max', 'pane close', 'pane next', 'toggle theme', 'dark mode', 'light mode', 'quit', 'zoom in', 'attention next', 'close tab', 'parent', 'code', 'new code session' ])
   if (full.indexOf(name) < 0)
     fail('global full overlay missing ' + name)
-for (const name of [ 'save', 'undo', 'redo', 'query replace', 'search forward', 'search backward', 'dir refresh', 'dir sort name', 'dir enter', 'dir filter', 'code prompt', 'code row next', 'permission once', 'answer question', 'session picker' ])
+for (const name of [ 'save', 'undo', 'redo', 'query replace', 'search forward', 'search backward', 'code prompt', 'code row next', 'permission once', 'answer question', 'session picker' ])
   if (full.indexOf(name) >= 0)
-    fail('global full overlay unexpectedly listed ' + name)
-one(step(5).overlays, /needle="save" count=2 selection=0 command="save and exit" results="save and exit\|save and relaunch" .*mode=global$/, 'global save filter empty')
-one(step(7).overlays, /needle="dir" count=3 selection=0 command="dir open other pane" results="dir open other pane\|open dir\|open directory" .*mode=global$/, 'global dir filter')
-one(step(9).overlays, /needle="code" count=2 selection=0 command="code" results="code\|new code session" .*mode=global$/, 'global code filter finds code/new code session')
-one(step(11).overlays, new RegExp('execute_overlay active=1 kind=execute needle="" count=' + full.length + ' selection=0 .*mode=global$'), 'global A-x overlay safe')
-one(step(11).prompts, /host_prompt active=1 kind=execute .*event=open/, 'global A-x opens execute')
-one(step(12).prompts, /host_prompt active=1 kind=execute .*event=cancel/, 'global A-x Escape cancels')
-console.log('  m8t18 global empty-pane assertions PASS')
+    fail('hidden startup Dir full overlay unexpectedly listed ' + name)
+one(step(5).overlays, /needle="save" count=2 selection=0 command="save and exit" results="save and exit\|save and relaunch" .*mode=dir$/, 'hidden startup Dir save filter')
+one(step(7).overlays, /needle="dir" count=23 selection=0 command="dir clear marks" .*mode=dir$/, 'hidden startup Dir dir filter')
+const dirNames = names(7, 'hidden startup Dir dir filter')
+for (const name of [ 'dir refresh', 'dir sort name', 'dir filter', 'dir open other pane', 'open dir', 'open directory' ])
+  if (dirNames.indexOf(name) < 0)
+    fail('hidden startup Dir dir filter missing ' + name)
+one(step(9).overlays, /needle="code" count=2 selection=0 command="code" results="code\|new code session" .*mode=dir$/, 'hidden startup Dir code filter finds code/new code session')
+one(step(11).overlays, new RegExp('execute_overlay active=1 kind=execute needle="" count=' + full.length + ' selection=0 .*mode=dir$'), 'hidden startup Dir A-x overlay safe')
+one(step(11).prompts, /host_prompt active=1 kind=execute .*event=open/, 'hidden startup Dir A-x opens execute')
+one(step(12).prompts, /host_prompt active=1 kind=execute .*event=cancel/, 'hidden startup Dir A-x Escape cancels')
+console.log('  m8t18 hidden-startup-Dir overlay assertions PASS')
 NODE
 check_ppm_ink "$M8T18G_DIR/global.ppm" 800 400 100
 if grep -Fq "$M8T18G_TOKEN_VALUE" "$M8T18G_DIR"/*.out "$M8T18G_DIR"/*.err \
