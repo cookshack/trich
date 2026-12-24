@@ -2129,11 +2129,7 @@ func (s *contextService) processesReconcileAndClamp(rec *serviceViewRec) {
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
-		headerRows := processesHeaderRows(&rec.Processes.Summary, rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
-		tableRows := paneRows - headerRows
-		if tableRows < 1 {
-			tableRows = 1
-		}
+		tableRows := paneTableRowsFor(rec, paneRows)
 		maxScroll := N - tableRows
 		if maxScroll < 0 {
 			maxScroll = 0
@@ -2311,11 +2307,7 @@ func (s *contextService) buildProcessesSurfaceWithPane(rec *serviceViewRec, gran
 	}
 	rows := processesFilteredSorted(st)
 	N := len(rows)
-	headerRows := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines)
-	tableRows := paneRows - headerRows
-	if tableRows < 1 {
-		tableRows = 1
-	}
+	tableRows := paneTableRowsFor(rec, paneRows)
 	// Reconcile local cursor view without mutating state.
 	cursorIdx := 0
 	selectedID := ""
@@ -3165,11 +3157,7 @@ func (s *contextService) handleProcessesOp(req *JsonVal, id any, audit *auditMet
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
 			paneRows = vp.Rows
 		}
-		headerRows := processesHeaderRows(&st.Summary, st.ShowPerCPU, st.ShowMemLines)
-		tableRows := paneRows - headerRows
-		if tableRows < 1 {
-			tableRows = 1
-		}
+		tableRows := paneTableRowsFor(rec, paneRows)
 		N := len(processesFilteredSorted(st))
 		maxScroll := N - tableRows
 		if maxScroll < 0 {

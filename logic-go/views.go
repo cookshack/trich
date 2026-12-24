@@ -156,6 +156,12 @@ const (
 	// rejects absurd/overflowing line/col counters instead of looping.
 	viewPointTabWidth   = 8
 	viewPointMaxCounter = 1 << 30
+	// paneModelineRows is the fixed per-pane top modeline row reserved by the
+	// renderer inside each pane rect. Pane rect/viewport rows keep their raw
+	// wire meaning; scroll/reveal/window row math below uses content rows
+	// (raw pane rows minus this modeline chrome) so editable bottom-end scroll
+	// can reach the final line without breaking canonical layout contracts.
+	paneModelineRows = 1
 )
 
 type viewRect struct {
@@ -169,6 +175,85 @@ type viewPaneViewport struct {
 	Cols      int `json:"cols"`
 	Rows      int `json:"rows"`
 	FirstLine int `json:"first_line"`
+	// Additive per-pane content geometry (todo 127 residual): Rows stays the
+	// raw pane rect row count; ModelineRows is the top modeline chrome and
+	// ContentRows the rows below it usable by pane content. Both are bounded
+	// non-negative and partition Rows for normal panes; legacy/absent
+	// metadata defaults to one modeline row (content rows derived).
+	ModelineRows int `json:"modeline_rows,omitempty"`
+	ContentRows  int `json:"content_rows,omitempty"`
+}
+
+// paneContentGeometry splits raw pane rect rows into bounded top modeline
+// rows and content rows below the modeline. Wire geometry is allowed to be 0
+// for a one-row pane; scrolling/reveal math clamps to at least one row.
+func paneContentGeometry(paneRows int) (modelineRows, contentRows int) {
+	if paneRows < 1 {
+		paneRows = 1
+	}
+	modelineRows = paneModelineRows
+	if modelineRows > paneRows {
+		modelineRows = paneRows
+	}
+	contentRows = paneRows - modelineRows
+	if contentRows < 0 {
+		contentRows = 0
+	}
+	return modelineRows, contentRows
+}
+
+// paneContentRowsFor returns the usable content rows below the modeline row
+// (at least 1 for viewport/scroll math even inside one-row panes).
+func paneContentRowsFor(paneRows int) int {
+	_, content := paneContentGeometry(paneRows)
+	if content < 1 {
+		return 1
+	}
+	return content
+}
+
+// paneViewportContentRows resolves content rows from validated viewport
+// metadata when present, otherwise derives them from the raw pane rows.
+func paneViewportContentRows(vp *viewPaneViewport, paneRows int) int {
+	if vp != nil && vp.ModelineRows >= 0 && vp.ModelineRows <= paneModelineRows &&
+		vp.ContentRows >= 0 && vp.ContentRows <= paneRows &&
+		vp.ContentRows+vp.ModelineRows <= paneRows {
+		if vp.ContentRows < 1 {
+			return 1
+		}
+		return vp.ContentRows
+	}
+	return paneContentRowsFor(paneRows)
+}
+
+// paneTableRowsFor returns the scrolling rows visible in a pane's content
+// area after the per-pane modeline and any fixed view-specific chrome (Dir
+// path header, processes summary/header rows). The result is always >= 1.
+func paneTableRowsFor(rec *serviceViewRec, paneRows int) int {
+	tableRows := paneContentRowsFor(paneRows)
+	if rec != nil {
+		switch rec.Kind {
+		case viewKindProcesses:
+			hdr := 0
+			if rec.Processes != nil {
+				hdr = processesHeaderRows(&rec.Processes.Summary,
+					rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
+			} else {
+				hdr = processesHeaderRows(nil, true, true)
+			}
+			tableRows -= hdr
+		case viewKindListing:
+			if rec.Dir != nil {
+				// Dir buffers pin a one-row Trich-style path header above the
+				// scrolling entry rows.
+				tableRows--
+			}
+		}
+	}
+	if tableRows < 1 {
+		tableRows = 1
+	}
+	return tableRows
 }
 
 // viewWindowLimits documents the deterministic caps applied to a window.
@@ -2070,28 +2155,7 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					}
 				} else {
 					lines := vm.viewLineCountForCols(core, rec, rect.Cols)
-					tableRows := paneRows
-					if rec.Kind == viewKindProcesses {
-						hdr := 0
-						if rec.Processes != nil {
-							hdr = processesHeaderRows(&rec.Processes.Summary,
-								rec.Processes.ShowPerCPU, rec.Processes.ShowMemLines)
-						} else {
-							hdr = processesHeaderRows(nil, true, true)
-						}
-						tableRows = paneRows - hdr
-						if tableRows < 1 {
-							tableRows = 1
-						}
-					} else if rec.Kind == viewKindListing && rec.Dir != nil {
-						// Dir buffers pin a one-row Trich-style path header
-						// above the scrolling entry rows; viewport rows are
-						// listing rows only so cursor/scroll bounds stay exact.
-						tableRows = paneRows - 1
-						if tableRows < 1 {
-							tableRows = 1
-						}
-					}
+					tableRows := paneTableRowsFor(rec, paneRows)
 					maxScroll := lines - tableRows
 					if maxScroll < 0 {
 						maxScroll = 0
@@ -2105,7 +2169,11 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					}
 				}
 			}
-			vp := viewPaneViewport{Cols: rect.Cols, Rows: paneRows, FirstLine: firstLine}
+			modelineRows, contentRows := paneContentGeometry(paneRows)
+			vp := viewPaneViewport{
+				Cols: rect.Cols, Rows: paneRows, FirstLine: firstLine,
+				ModelineRows: modelineRows, ContentRows: contentRows,
+			}
 			sc := viewScroll{X: p.ScrollX, Y: firstLine}
 			if viewports != nil {
 				viewports[p.ID] = &vp
@@ -2527,16 +2595,32 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 		if windowed && isActive && active != "" {
 			displayPane = active
 		}
+		var displayVP *viewPaneViewport
 		if displayPane != "" {
 			if vp := viewports[displayPane]; vp != nil {
 				cols = vp.Cols
 				rows = vp.Rows
+				displayVP = vp
 			}
 			if sc := scrolls[displayPane]; sc != nil {
 				sv.Scroll = *sc
 			}
 		}
-		sv.Viewport = viewPaneViewport{Cols: cols, Rows: rows, FirstLine: sv.Scroll.Y}
+		modelineRows, contentRows := paneContentGeometry(rows)
+		if displayVP != nil && displayVP.ModelineRows >= 0 &&
+			displayVP.ContentRows >= 0 && displayVP.ContentRows <= rows &&
+			displayVP.ContentRows+displayVP.ModelineRows <= rows {
+			modelineRows = displayVP.ModelineRows
+			contentRows = displayVP.ContentRows
+		}
+		contentViewRows := contentRows
+		if contentViewRows < 1 {
+			contentViewRows = 1
+		}
+		sv.Viewport = viewPaneViewport{
+			Cols: cols, Rows: rows, FirstLine: sv.Scroll.Y,
+			ModelineRows: modelineRows, ContentRows: contentRows,
+		}
 		if windowed {
 			sv.ContentRevision = viewContentRev(rec)
 		}
@@ -2553,7 +2637,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.Title = b.Name
 				sv.Buffer = makeViewBufferMode(b, windowed)
 				line, col := b.pointLineCol(b.Point)
-				cx, cy := cursorPositionForBuffer(b, cols, rows)
+				cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
 				sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
 				sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
 				sv.Modified = b.Modified
@@ -2565,7 +2649,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					if isActive {
 						first := sv.Viewport.FirstLine
 						start := first - viewWindowOverscan
-						end := first + rows + viewWindowOverscan
+						end := first + contentViewRows + viewWindowOverscan
 						var dirty *int
 						if b.Modified && rec.dirtyFrom >= 0 {
 							d := rec.dirtyFrom
@@ -2609,7 +2693,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					ext.ensureRender(false)
 					first := sv.Viewport.FirstLine
 					start := first - viewWindowOverscan
-					end := first + rows + viewWindowOverscan
+					end := first + contentViewRows + viewWindowOverscan
 					w, included := extractViewWindow(n, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
 						return ext.lineAtPrepared(i)
 					})
@@ -2637,7 +2721,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 					if isActive {
 						first := sv.Viewport.FirstLine
 						start := first - viewWindowOverscan
-						end := first + rows + viewWindowOverscan
+						end := first + contentViewRows + viewWindowOverscan
 						w, _ := extractViewWindow(n, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
 							return rec.Output.lineAt(i)
 						})
@@ -2669,7 +2753,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 						if start >= n {
 							start = n - 1
 						}
-						end := first + rows + viewWindowOverscan
+						end := first + paneTableRowsFor(rec, rows) + viewWindowOverscan
 						if end > n {
 							end = n
 						}

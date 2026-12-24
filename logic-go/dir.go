@@ -2915,10 +2915,11 @@ func (s *contextService) ensureDirSelectionVisible(rec *serviceViewRec) {
 		if p.View != rec.ID {
 			continue
 		}
-		rowsInPane := 1
+		paneRows := 1
 		if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
-			rowsInPane = vp.Rows
+			paneRows = vp.Rows
 		}
+		rowsInPane := paneTableRowsFor(rec, paneRows)
 		maxScroll := rows - rowsInPane
 		if maxScroll < 0 {
 			maxScroll = 0

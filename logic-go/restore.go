@@ -3539,7 +3539,7 @@ func (s *contextService) clampRestoredPaneScroll() {
 				}
 				continue
 			}
-			maxScroll = s.vm.viewLineCountForCols(s.core, rec, cols) - rows
+			maxScroll = s.vm.viewLineCountForCols(s.core, rec, cols) - paneTableRowsFor(rec, rows)
 			if maxScroll < 0 {
 				maxScroll = 0
 			}

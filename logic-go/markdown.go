@@ -781,11 +781,12 @@ func (s *contextService) markdownScrollToLine(rec *serviceViewRec, line int, sou
 	if p == nil {
 		return 0, false
 	}
-	rows := 1
+	paneRows := 1
 	_, viewports, _ := s.vm.buildLayout(s.core)
 	if vp := viewports[p.ID]; vp != nil && vp.Rows > 0 {
-		rows = vp.Rows
+		paneRows = vp.Rows
 	}
+	rows := paneTableRowsFor(rec, paneRows)
 	rend := s.markdownRendered(rec)
 	lineCount := len(rend.Lines)
 	maxScroll := lineCount - rows
