@@ -555,7 +555,8 @@ async function main() {
         writeFile(Path.join(perfWork, 'src', `d${d}`, `f${i}.c`), text)
       }
       writeFile(Path.join(perfWork, 'include', 'common.h'), 'int fn_0(int x);\n')
-      const pStarted = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: cacheDir })
+      const perfCacheDir = Path.join(root, 'cache-perf')
+      const pStarted = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: perfCacheDir })
 
       perfClient = pStarted.client
       const ph = await perfClient.request(helloReq(pStarted.token))
@@ -638,7 +639,7 @@ async function main() {
       perfClient = null
 
       // Cache file owner-only, secret/absolute-path free, schema/versioned.
-      const symbolsCache = Path.join(cacheDir, 'trich', 'symbols')
+      const symbolsCache = Path.join(perfCacheDir, 'trich', 'symbols')
       const cacheEntries = Fs.readdirSync(symbolsCache)
 
       check(cacheEntries.some(n => n.endsWith('.json')), 'cache file missing after first service')
@@ -659,7 +660,7 @@ async function main() {
               'cache entry unsafe: ' + JSON.stringify(ent).slice(0, 120))
       }
       // Warm restart from cache: first query still fast/correct.
-      const p2 = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: cacheDir })
+      const p2 = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: perfCacheDir })
 
       perfClient2 = p2.client
       const p2h = await perfClient2.request(helloReq(p2.token))
@@ -677,7 +678,7 @@ async function main() {
       perfClient2 = null
       // Corrupted cache still rebuilds cold and answers.
       Fs.writeFileSync(cacheFile, '{broken cache', { mode: 0o600 })
-      const p3Started = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: cacheDir })
+      const p3Started = startService(root, perfWork, null, 'command', 'ctx-index-perf', [], { XDG_CACHE_HOME: perfCacheDir })
       const p3 = p3Started.client
 
       try {
