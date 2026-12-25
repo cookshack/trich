@@ -3206,7 +3206,6 @@ static int host_cu_parse(const char *seq, int *count, char *rest,
 
 static int host_search_prompt_active(Host *h);
 static void host_search_exit_keep(Host *h);
-static int host_key_global_candidate(Host *h, const char *seq);
 
 /* Todo 162: one global key/chord routing table shared by every surface.
  * Global bindings (quit/restart alias, save/open/close/bury/buffers/parent,

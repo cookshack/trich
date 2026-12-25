@@ -5417,28 +5417,53 @@ special-buffer split/dismiss semantics:
   and profile/init bindings). With no profile/init binding, `A-g s`/`A-g r`
   follow the normal unknown `A-g` shrug path with no symbol UI or mutation; with
   an owner profile/init binding they take precedence and dispatch normally.
-- Global `C-h k` (describe-key prompt), `C-h b` (describe buffer), `C-h a`/
-  `C-h C-a` (about), `C-h c` (describe command picker), `C-h u` (man),
-  `C-x C-j` (parent), `C-x C-b` (bury), `C-x A-b` (buffers), `C-o`, the `A-g`
-  prefix and profile bindings also route while Dir/editable/Code/samples Dir
-  views, Options, Buffers, Man, describe-buffer, About, Describe Cmd or host
-  prompts are active.
-  Global actions cancel/replace a non-describe-key prompt or close the active
-  special view per the existing split/dismiss rules (service ops auto-close the
-  active pane's special view; bury uses the service ring; `C-o` keeps special
-  views visible in both split panes), while `Escape`/`C-g` cancellation, prompt
-  cursor/text editing and self-insert text typing remain unchanged. The
-  describe-key prompt still captures key sequences verbatim (including
-  `C-h k` itself), and prefixed sequences with no command in a prompt or
-  special surface shrug instead of falling through to local text handlers.
+- Todo 162 centralizes the global key/chord route in
+  `host_global_key_apply` (before prompt/overlay/context-menu/special/utility
+  local handlers). `C-x C-c` and `C-x C-z` invoke the one safe
+  `host_quit_request_event` path with `source=key` and the resolved key
+  sequence from every surface: editable/Dir/Code/Markdown/output,
+  Options/Buffers/Man/VC/Messages/Docker/Samples/Describe/Describe Cmd/About,
+  Describe Key/ASCII utility views, prompts/overlays and core/no-service. Clean
+  hosts exit immediately, dirty buffers open `quit-unsaved`, busy Code agents
+  open `quit-busy`, a second quit request while a quit prompt is active logs
+  `reason=prompt_active`, and another active host prompt safely logs
+  `reason=other_prompt` without overlap. `C-x C-s` (save), `C-x C-f` (open-file),
+  `C-x k` (close buffer), `C-x C-b` (bury), `C-x A-b` (buffers), `C-x C-j`
+  (parent), `C-o` (pane next/split), `C-h k`/`C-h a`/`C-h C-a`/`C-h c`/
+  `C-h b`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`
+  prefix and profile bindings route globally on those surfaces; non-editable
+  save/spell targets produce structured `host_command` no-op/context results
+  instead of `key_empty`/`read_only_view` fallthrough. Core/no-service keeps
+  its slice `prompt-open` for `C-x C-f`/core normal save while special/utility
+  overlays are dismissed first.
+  Precedence is: (1) pending-prefix/cancel resolution (`C-g`/Escape cancel a
+  prefix first; combined `C-x`/`C-h`/`C-c`/`A-g`/profile/unbound prefixes
+  resolve into one sequence and unbound ones shrug through
+  `host_key_empty`/`host_shrug`); (2) describe-key capture takes every key
+  verbatim; (3) global keys/prefixes cancel a non-describe prompt and act, or
+  cancel an open context menu with `reason=key_global` before dispatching;
+  (4) local surface contracts retain keys they own: prompt text/editor
+  bindings, yes/no `y/n/c` answers, About/Options/Buffers/Man/VC/Messages/
+  Docker/Samples/Describe/Describe Cmd navigation/edit/scroll, Describe
+  Key/ASCII scroll/source/refresh, and core/slice editing shortcuts.
+  Profile bindings apply on special/utility/core surfaces but remain swallowed
+  inside editable prompts (prompt editing owns local keys). Global actions
+  cancel/replace a non-describe-key prompt or close the active special view
+  per the existing split/dismiss rules (service ops auto-close the active
+  pane's special view; bury uses the service ring; `C-o` keeps special views
+  visible in both split panes). Context-menu navigation owns Escape/C-g/arrows/
+  Home/End/Enter/Space and unconsumed non-global keys cancel the menu
+  (`reason=key_other`); a global chord/prefix cancels the menu first
+  (`reason=key_global`) and then runs globally. The y/n `y/n/c`, prompt
+  mark/editor commands, and About `q/n/p`/scroll semantics are unchanged.
 - Unbound root/prefixed sequences and unknown Dir `s <key>` completions invoke
   the shared shrug path: additive `info host_key_empty seq="..." source=...
   context=... surface=... mode=... reason=no_command`, `host_shrug` status
   evidence and `info host_key_noop key="..." command="..." reason=...
   context=... mode=... source=...` logs for structured no-context actions.
-  Existing core/slice keys (`C-x C-f`, `C-x C-s`, `C-x u`, `C-x C-r`,
-  `C-x r`, `C-x C-x`, `C-x C-c`) and edit/clipboard shortcuts continue to
-  pass through; `C-x C-j`/`C-x C-b`/`C-h k` etc. are handled globally first.
+  Core/slice editing keys (`C-x u`, `C-x C-r`, `C-x r`, `C-x C-x`, etc.) and
+  edit/clipboard shortcuts continue to pass through; global keys listed above
+  are handled globally first.
 
 - **Goto-definition candidate picker (todo 066):** the existing `goto definition`
   command/`A-g d` now consumes the service's additive `candidates[]`. A single
