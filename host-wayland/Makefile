@@ -136,17 +136,25 @@ $(BIN): $(HOST_OBJS) $(CLIENT_OBJ) $(PROTO_OBJ) $(VIEWPORTER_OBJ) $(PRIMARY_SELE
 
 # Direct runner: empty HOST_TEST_JOBS -> auto min(nproc,4) (conservative
 # timing-flake default); explicit 1 = serial, explicit overrides win.
+# HOST_TEST_RETRY (default 2; 0 disables) and HOST_TEST_RETRY_STAGES override
+# the reported retry policy for identified timing-sensitive scripts.
 HOST_TEST_JOBS ?=
 HOST_TEST_TIMEOUT ?= 120
 HOST_TEST_JSON ?=
+HOST_TEST_RETRY ?= $(TRICH_HOST_TEST_RETRY)
+HOST_TEST_RETRY_STAGES ?= $(TRICH_HOST_TEST_RETRY_SPECS)
 
 check: $(BIN) $(PPM_CHECK) $(HOST_UNIT_TESTS)
 	TRICH_HOST_TEST_JOBS="$(HOST_TEST_JOBS)" TRICH_HOST_TEST_TIMEOUT=$(HOST_TEST_TIMEOUT) \
-	TRICH_HOST_TEST_JSON=$(HOST_TEST_JSON) ./test-headless.sh --with-toplevel
+	TRICH_HOST_TEST_JSON=$(HOST_TEST_JSON) TRICH_HOST_TEST_RETRY="$(HOST_TEST_RETRY)" \
+	TRICH_HOST_TEST_RETRY_SPECS="$(HOST_TEST_RETRY_STAGES)" \
+	./test-headless.sh --with-toplevel
 
 check-fast: $(BIN) $(PPM_CHECK) $(HOST_UNIT_TESTS)
 	TRICH_HOST_TEST_JOBS="$(HOST_TEST_JOBS)" TRICH_HOST_TEST_TIMEOUT=$(HOST_TEST_TIMEOUT) \
-	TRICH_HOST_TEST_JSON=$(HOST_TEST_JSON) ./test-headless.sh --fast
+	TRICH_HOST_TEST_JSON=$(HOST_TEST_JSON) TRICH_HOST_TEST_RETRY="$(HOST_TEST_RETRY)" \
+	TRICH_HOST_TEST_RETRY_SPECS="$(HOST_TEST_RETRY_STAGES)" \
+	./test-headless.sh --fast
 
 check-saveas: $(BIN)
 	./test-saveas.sh

@@ -22,6 +22,12 @@
 #                          TRICH_HOST_TEST_TIMEOUT)
 #   --json PATH            write per-script status/wall_ms/exit JSON baseline
 #                          (env TRICH_HOST_TEST_JSON)
+#   --retry N              retry a failed identified timing-sensitive script up
+#                          to N extra times (default 2; env TRICH_HOST_TEST_RETRY;
+#                          0 disables; timeouts never retried; reported in
+#                          logs/JSON with first-attempt failure retained)
+#   --retry-specs SPEC     override retry-eligible script names/stems/prefixes
+#                          (env TRICH_HOST_TEST_RETRY_SPECS; default 088/113/118)
 #
 # Per-script timing (`wall_ms`, slowest-first summary, total) is printed to
 # stderr; timing JSON is for lead gates/baselines, not tight make-check

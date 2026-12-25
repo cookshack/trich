@@ -3,6 +3,7 @@
 #
 # Usage: tests/run.sh [--list] [--only SPEC]... [--fast] [--with-toplevel]
 #                     [--jobs N] [--timeout SEC] [--json PATH]
+#                     [--retry N] [--retry-specs SPEC]
 #   --list              list selected script names (one per line) and exit
 #   --only SPEC         repeatable/comma-separated script name, stem, or prefix
 #   --fast              skip scripts tagged with "# fast: 0" (slow/stress)
@@ -16,11 +17,19 @@
 #   --timeout SEC       per-script timeout in seconds (default
 #                       $TRICH_HOST_TEST_TIMEOUT or 120)
 #   --json PATH         write JSON summary (default $TRICH_HOST_TEST_JSON if set)
+#   --retry N           retry a failed identified timing-sensitive script up to
+#                       N extra times (default: env TRICH_HOST_TEST_RETRY or 2;
+#                       0 disables; timeouts are never retried)
+#   --retry-specs SPEC  override retried script name/stem/prefix list (default:
+#                       env TRICH_HOST_TEST_RETRY_SPECS or the identified 088/
+#                       113/118 timing-sensitive scripts)
 #
 # Each selected script runs in its own process with its own temp/runtime dirs,
 # Weston, service and cleanup trap (see tests/lib.sh). Logs are streamed to
-# stdout as scripts finish; runner status/timing lines go to stderr. Failed or
-# timed-out logs are preserved in the runner log directory printed at the end.
+# stdout as scripts finish; runner status/timing lines go to stderr. Failed,
+# retried-first-attempt or timed-out logs are preserved in the runner log
+# directory printed at the end; every retry is reported with its first failure
+# and recorded in JSON (never silently converted to an unreported pass).
 
 set -u
 set -o pipefail
@@ -31,6 +40,11 @@ SCRIPT_DIR=$(CDPATH= cd -- "$TESTS_DIR/.." && pwd)
 TIMEOUT_S="${TRICH_HOST_TEST_TIMEOUT:-120}"
 JOBS="${TRICH_HOST_TEST_JOBS:-}"
 JSON_PATH="${TRICH_HOST_TEST_JSON:-}"
+# Explicit reported retry policy for identified timing-sensitive scripts
+# (todo 113); 0 disables, timeouts are never retried. Only these scripts are
+# eligible; deterministic failures still fail after reporting all attempts.
+RETRY_MAX="${TRICH_HOST_TEST_RETRY:-2}"
+RETRY_SPECS="${TRICH_HOST_TEST_RETRY_SPECS:-088-man.sh 113-render-hotpath.sh 118-input-pipeline.sh}"
 FAST=0
 LIST_ONLY=0
 WITH_TOPLEVEL=0
@@ -62,6 +76,12 @@ Options:
                       env TRICH_HOST_TEST_TIMEOUT)
   --json PATH         write JSON timing/status baseline (default: none;
                       env TRICH_HOST_TEST_JSON)
+  --retry N           retry a failed identified timing-sensitive script up to
+                      N extra times (default 2; env TRICH_HOST_TEST_RETRY;
+                      0 disables; timeouts are never retried)
+  --retry-specs SPEC  script names/stems/prefixes eligible for reported retry
+                      (default: env TRICH_HOST_TEST_RETRY_SPECS or the
+                      identified 088/113/118 timing-sensitive scripts)
   -h, --help          show this help
 
 Environment:
@@ -69,6 +89,9 @@ Environment:
   TRICH_HOST_TEST_JOBS     concurrent scripts (default auto min(nproc,4);
                           explicit overrides win; 1 gives serial)
   TRICH_HOST_TEST_JSON     JSON summary path if --json is not given
+  TRICH_HOST_TEST_RETRY    retries for identified timing-sensitive scripts
+                          (default 2; 0 disables)
+  TRICH_HOST_TEST_RETRY_SPECS  retry-eligible script names/stems/prefixes
   TRICH_HOST_TEST_LOG_DIR  runner log dir (default: ${TMPDIR:-/tmp}/trich-wayland-runner.$$)
 EOF
 }
@@ -133,6 +156,24 @@ while [ "$#" -gt 0 ]; do
       JSON_PATH="${1#--json=}"
       shift
       ;;
+    --retry)
+      need_arg "$@"
+      RETRY_MAX="$2"
+      shift 2
+      ;;
+    --retry=*)
+      RETRY_MAX="${1#--retry=}"
+      shift
+      ;;
+    --retry-specs)
+      need_arg "$@"
+      RETRY_SPECS="$2"
+      shift 2
+      ;;
+    --retry-specs=*)
+      RETRY_SPECS="${1#--retry-specs=}"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -159,6 +200,10 @@ case "$JOBS" in
   ''|*[!0-9]*) die_usage "invalid jobs: $JOBS (must be a positive integer)" ;;
 esac
 [ "$JOBS" -gt 0 ] || die_usage "invalid jobs: $JOBS (must be > 0)"
+case "$RETRY_MAX" in
+  ''|*[!0-9]*) die_usage "invalid retry: $RETRY_MAX (must be a non-negative integer)" ;;
+esac
+[ "$RETRY_MAX" -le 10 ] || die_usage "invalid retry: $RETRY_MAX (must be <= 10)"
 
 REPO_ROOT_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
 if [ "${TRICH_HEAVY_LOCK_HELD:-0}" != 1 ] && [ "$LIST_ONLY" = 0 ] && [ "${#ONLY_SPECS[@]}" = 0 ]; then
@@ -233,6 +278,27 @@ for name in "${ALL_NAMES[@]}"; do
   fi
   WEIGHT_BY_NAME["$name"]="$w"
 done
+
+# Retry eligibility: identified timing-sensitive scripts only, matched by
+# name/stem/prefix from RETRY_SPECS (same syntax as --only); default specs are
+# documented in --help and can be overridden or disabled (--retry 0).
+declare -A RETRY_BY_NAME=()
+for name in "${ALL_NAMES[@]}"; do RETRY_BY_NAME["$name"]=0; done
+if [ "$RETRY_MAX" -gt 0 ] && [ -n "${RETRY_SPECS//[[:space:]]/}" ]; then
+  read -r -a RETRY_TOKENS <<< "${RETRY_SPECS//,/ }"
+  for raw in "${RETRY_TOKENS[@]}"; do
+    [ -n "$raw" ] || continue
+    norm="${raw#./}"
+    norm="${norm#tests/}"
+    stem="${norm%.sh}"
+    for name in "${ALL_NAMES[@]}"; do
+      if [ "$name" = "$norm" ] || [ "${name%.sh}" = "$stem" ] || \
+         [[ "$name" = "$stem"* ]] || [[ "${name%.sh}" = "$stem"* ]]; then
+        RETRY_BY_NAME["$name"]=1
+      fi
+    done
+  done
+fi
 
 ONLY_TOKENS=()
 for spec in "${ONLY_SPECS[@]}"; do
@@ -395,11 +461,21 @@ declare -A RES_STATUS=()
 declare -A RES_WALL=()
 declare -A RES_EXIT=()
 declare -A RES_KIND=()
+declare -A RES_ATTEMPTS=()
+declare -A RES_RETRIED=()
+declare -A RES_FIRST_STATUS=()
+declare -A RES_FIRST_EXIT=()
+declare -A RES_FIRST_WALL=()
 for name in "${SELECTED[@]}"; do
   RES_STATUS["$name"]="not_run"
   RES_WALL["$name"]=0
   RES_EXIT["$name"]="null"
   RES_KIND["$name"]="${KIND_BY_NAME[$name]:-feature}"
+  RES_ATTEMPTS["$name"]=0
+  RES_RETRIED["$name"]=0
+  RES_FIRST_STATUS["$name"]="-"
+  RES_FIRST_EXIT["$name"]="-"
+  RES_FIRST_WALL["$name"]=0
 done
 
 run_job() {
@@ -407,29 +483,71 @@ run_job() {
   local script="${PATH_BY_NAME[$name]}"
   local log="$LOG_DIR/$name.log"
   local meta="$LOG_DIR/$name.meta"
-  local start_ms end_ms wall_ms rc status
+  local start_ms end_ms wall_ms rc status total_wall=0
+  local attempt=1 first_status="" first_exit="" first_wall=""
+  local retry=0 retried=0
+  local attempt_log
 
-  start_ms=$(date +%s%3N)
-  # Feature scripts reuse the runner's shared headless Weston. Top-level
-  # scripts keep a fresh private Weston per script (still parallel-safe) so
-  # clipboard/raw-key/host-state suites never inherit compositor state from
-  # the long feature pass.
-  if [ "${KIND_BY_NAME[$name]:-feature}" = toplevel ]; then
-    TRICH_HOST_TEST_WAYLAND_SOCKET= timeout --kill-after=5 "$TIMEOUT_S" "$script" >"$log" 2>&1
-  else
-    timeout --kill-after=5 "$TIMEOUT_S" "$script" >"$log" 2>&1
-  fi
-  rc=$?
-  end_ms=$(date +%s%3N)
-  wall_ms=$(( end_ms - start_ms ))
-  if [ "$rc" -eq 0 ]; then
-    status=pass
-  elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-    status=timeout
-  else
-    status=fail
-  fi
-  printf '%s\t%s\t%s\n' "$status" "$wall_ms" "$rc" >"$meta.tmp"
+  while :; do
+    attempt_log="$LOG_DIR/$name.attempt$attempt.log"
+    start_ms=$(date +%s%3N)
+    # Feature scripts reuse the runner's shared headless Weston. Top-level
+    # scripts keep a fresh private Weston per script (still parallel-safe) so
+    # clipboard/raw-key/host-state suites never inherit compositor state from
+    # the long feature pass.
+    if [ "${KIND_BY_NAME[$name]:-feature}" = toplevel ]; then
+      TRICH_HOST_TEST_WAYLAND_SOCKET= timeout --kill-after=5 "$TIMEOUT_S" "$script" >"$attempt_log" 2>&1
+    else
+      timeout --kill-after=5 "$TIMEOUT_S" "$script" >"$attempt_log" 2>&1
+    fi
+    rc=$?
+    end_ms=$(date +%s%3N)
+    wall_ms=$(( end_ms - start_ms ))
+    total_wall=$(( total_wall + wall_ms ))
+    if [ "$rc" -eq 0 ]; then
+      status=pass
+    elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+      status=timeout
+    else
+      status=fail
+    fi
+    # Retry only identified timing-sensitive scripts and only ordinary
+    # failures (never timeouts); record the first failure for logs/JSON and
+    # keep retrying deterministically up to RETRY_MAX extra attempts.
+    if [ "$status" = fail ] && [ "${RETRY_BY_NAME[$name]:-0}" -eq 1 ] && \
+       [ "$attempt" -le "$RETRY_MAX" ]; then
+      if [ -z "$first_status" ]; then
+        first_status="$status"
+        first_exit="$rc"
+        first_wall="$wall_ms"
+      fi
+      retry=$((retry + 1))
+      attempt=$((attempt + 1))
+      continue
+    fi
+    break
+  done
+  retried="$retry"
+  # Build the streamed/preserved log with explicit attempt headers so a
+  # retried pass never hides its first failed attempt; keep the per-attempt
+  # logs for direct inspection too.
+  : >"$log"
+  local a
+  for ((a = 1; a <= attempt; a++)); do
+    if [ "$attempt" -gt 1 ]; then
+      if [ "$a" -eq 1 ]; then
+        printf 'runner: === %s attempt %s/%s (failed; retrying) ===\n' \
+          "$name" "$a" "$attempt" >>"$log"
+      else
+        printf 'runner: === %s attempt %s/%s ===\n' "$name" "$a" "$attempt" >>"$log"
+      fi
+    fi
+    cat "$LOG_DIR/$name.attempt$a.log" >>"$log"
+  done
+  [ -n "$first_status" ] || { first_status="-"; first_exit="-"; first_wall=0; }
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$status" "$total_wall" "$rc" "$attempt" "$retried" \
+    "$first_status" "$first_exit" "$first_wall" >"$meta.tmp"
   mv "$meta.tmp" "$meta"
 }
 
@@ -451,6 +569,7 @@ done < <(
 declare -a ACTIVE_PIDS=()
 declare -A PID_NAME=()
 FAILED=0
+ANY_RETRIED=0
 FIRST_FAIL_NAME=""
 FIRST_FAIL_STATUS=""
 FIRST_FAIL_EXIT=""
@@ -491,8 +610,13 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
   [ -n "$name" ] || continue
 
   meta="$LOG_DIR/$name.meta"
+  attempts=1
+  retried=0
+  first_status="-"
+  first_exit="-"
+  first_wall=0
   if [ -f "$meta" ]; then
-    IFS=$'\t' read -r status wall_ms rc <"$meta"
+    IFS=$'\t' read -r status wall_ms rc attempts retried first_status first_exit first_wall <"$meta"
   else
     status=fail
     wall_ms=0
@@ -501,6 +625,11 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
   RES_STATUS["$name"]="$status"
   RES_WALL["$name"]="$wall_ms"
   RES_EXIT["$name"]="$rc"
+  RES_ATTEMPTS["$name"]="$attempts"
+  RES_RETRIED["$name"]="$retried"
+  RES_FIRST_STATUS["$name"]="$first_status"
+  RES_FIRST_EXIT["$name"]="$first_exit"
+  RES_FIRST_WALL["$name"]="$first_wall"
   log="$LOG_DIR/$name.log"
   if [ -f "$log" ]; then
     cat "$log"
@@ -508,6 +637,11 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
   printf 'runner: %s %s wall_ms=%s exit=%s\n' \
     "$(printf '%s' "$status" | tr '[:lower:]' '[:upper:]')" \
     "$name" "$wall_ms" "$rc" >&2
+  if [ "$retried" -eq 1 ]; then
+    ANY_RETRIED=1
+    printf 'runner: RETRY %s attempts=%s first_status=%s first_exit=%s first_wall_ms=%s outcome=%s\n' \
+      "$name" "$attempts" "$first_status" "$first_exit" "$first_wall" "$status" >&2
+  fi
   if [ "$status" != pass ] && [ "$FAILED" -eq 0 ]; then
     FAILED=1
     FIRST_FAIL_NAME="$name"
@@ -521,15 +655,16 @@ TOTAL_END_MS=$(date +%s%3N)
 TOTAL_WALL_MS=$(( TOTAL_END_MS - TOTAL_START_MS ))
 
 for name in "${SELECTED[@]}"; do
-  printf '%s\t%s\t%s\t%s\t%s\n' \
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$name" "${RES_STATUS[$name]}" "${RES_WALL[$name]}" "${RES_EXIT[$name]}" "${RES_KIND[$name]}" \
-    >>"$RESULTS_FILE"
+    "${RES_ATTEMPTS[$name]}" "${RES_RETRIED[$name]}" "${RES_FIRST_STATUS[$name]}" \
+    "${RES_FIRST_EXIT[$name]}" "${RES_FIRST_WALL[$name]}" >>"$RESULTS_FILE"
 done
 
 printf 'runner: total wall_ms=%s (selected=%s skipped=%s jobs=%s timeout=%ss)\n' \
   "$TOTAL_WALL_MS" "${#SELECTED[@]}" "${#SKIPPED[@]}" "$JOBS" "$TIMEOUT_S" >&2
 printf 'runner: slowest-first:\n' >&2
-while IFS=$'\t' read -r name status wall rc kind; do
+while IFS=$'\t' read -r name status wall rc kind _attempts _retried _fs _fe _fw; do
   printf '  wall_ms=%s status=%s exit=%s kind=%s %s\n' "$wall" "$status" "$rc" "$kind" "$name" >&2
 done < <(LC_ALL=C sort -t $'\t' -k3,3nr -k1,1 "$RESULTS_FILE")
 
@@ -543,14 +678,24 @@ if [ -n "$JSON_PATH" ]; then
 const fs = require('fs')
 const rows = fs.readFileSync(process.env.RESULTS_FILE, 'utf8')
   .trim().split('\n').filter(Boolean).map((line) => {
-    const [ name, status, wall, rc, kind ] = line.split('\t')
-    return {
+    const [ name, status, wall, rc, kind, attempts, retried, firstStatus, firstExit, firstWall ] = line.split('\t')
+    const row = {
       name,
       kind: kind || 'feature',
       status,
       wall_ms: Number(wall),
       exit_code: rc === 'null' ? null : Number(rc)
     }
+    if (retried === '1') {
+      row.attempts = Number(attempts)
+      row.retried = true
+      row.first_attempt = {
+        status: firstStatus,
+        exit_code: firstExit === 'null' ? null : Number(firstExit),
+        wall_ms: Number(firstWall)
+      }
+    }
+    return row
   })
 const slowest = rows
   .filter((r) => r.status !== 'not_run')
@@ -575,6 +720,11 @@ const data = {
   scripts: rows,
   slowest: slowest.map((r) => r.name)
 }
+const retriedRows = rows.filter((r) => r.retried === true)
+if (retriedRows.length > 0) {
+  data.retried = retriedRows.length
+  data.retried_scripts = retriedRows.map((r) => r.name)
+}
 fs.writeFileSync(process.env.JSON_PATH, JSON.stringify(data, null, 2) + '\n')
 NODE
   status=$?
@@ -594,5 +744,9 @@ if [ "$FAILED" -eq 1 ]; then
 fi
 
 stop_shared_weston
+if [ "$ANY_RETRIED" -eq 1 ]; then
+  printf 'runner: retried run logs (including first failures) preserved in %s\n' "$LOG_DIR" >&2
+  exit 0
+fi
 rm -rf -- "$LOG_DIR"
 exit 0

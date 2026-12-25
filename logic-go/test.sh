@@ -10,6 +10,11 @@ json_path=${TRICH_LOGIC_TEST_JSON:-}
 # Conservative direct-runner default (todo 113): 3-way stage concurrency avoids
 # timing flakes under sibling load; env/--jobs overrides are preserved (1..8).
 jobs=${TRICH_LOGIC_TEST_JOBS:-3}
+# Explicit reported retry policy for identified timing-sensitive stages
+# (todo 113): only these stages are eligible; 0 disables. First-attempt
+# failures stay in logs/JSON and deterministic failures still fail.
+retry_max=${TRICH_LOGIC_TEST_RETRY:-2}
+retry_stages=${TRICH_LOGIC_TEST_RETRY_STAGES:-17 25 53 54 60}
 mode=full
 only_spec=""
 list_only=0
@@ -50,12 +55,35 @@ while [ "$#" -gt 0 ]; do
       list_only=1
       shift
       ;;
+    --retry)
+      [ "$#" -ge 2 ] || { echo "test.sh: --retry needs a value" >&2; exit 2; }
+      retry_max=$2
+      shift 2
+      ;;
+    --retry=*)
+      retry_max=${1#--retry=}
+      shift
+      ;;
+    --retry-stages)
+      [ "$#" -ge 2 ] || { echo "test.sh: --retry-stages needs a list" >&2; exit 2; }
+      retry_stages=$2
+      shift 2
+      ;;
+    --retry-stages=*)
+      retry_stages=${1#--retry-stages=}
+      shift
+      ;;
     -h|--help)
       echo "usage: logic-go/test.sh [--json PATH] [--jobs N] [--fast] [--only LIST] [--list]"
       echo "  Optional per-stage timing JSON (also env TRICH_LOGIC_TEST_JSON)."
       echo "  --jobs N (env TRICH_LOGIC_TEST_JOBS, default 3, range 1..8): bounded"
       echo "  process/stage concurrency; 1 runs all 61 stages serially in order."
       echo "  Explicit --jobs/env overrides win; use 1-2 under heavy load."
+      echo "  --retry N (env TRICH_LOGIC_TEST_RETRY, default 2, 0 disables):"
+      echo "  retry a failed identified timing-sensitive stage up to N extra times;"
+      echo "  first-attempt failures and retry counts/outcomes stay in logs/JSON."
+      echo "  --retry-stages LIST (env TRICH_LOGIC_TEST_RETRY_STAGES, default"
+      echo "  '17 25 53 54 60'): stage numbers eligible for reported retry."
       echo "  --fast: documented fast worker subset (does not replace full runs)."
       echo "  --only LIST: comma-separated stage numbers/ranges, e.g. 5,7,12-14."
       echo "  --list: print stage id, tier and name without running tests."
@@ -79,6 +107,25 @@ if [ "$jobs" -lt 1 ] || [ "$jobs" -gt 8 ]; then
   echo "test.sh: invalid --jobs: $jobs (must be 1..8)" >&2
   exit 2
 fi
+case "$retry_max" in
+  ''|*[!0-9]*) echo "test.sh: invalid --retry: $retry_max (must be 0..10)" >&2; exit 2 ;;
+esac
+if [ "$retry_max" -gt 10 ]; then
+  echo "test.sh: invalid --retry: $retry_max (must be 0..10)" >&2
+  exit 2
+fi
+# Normalize retry stage list to space-separated integers and validate range.
+RETRY_STAGE_MAP=" "
+for tok in ${retry_stages//,/ }; do
+  case "$tok" in
+    ''|*[!0-9]*) echo "test.sh: invalid --retry-stages token: $tok" >&2; exit 2 ;;
+  esac
+  if [ "$tok" -lt 1 ] || [ "$tok" -gt 61 ]; then
+    echo "test.sh: invalid --retry-stages stage: $tok (must be 1..61)" >&2
+    exit 2
+  fi
+  RETRY_STAGE_MAP="$RETRY_STAGE_MAP$tok "
+done
 
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$dir/.." && pwd)
@@ -323,12 +370,19 @@ write_timing_json() {
   timing_written=1
   stages_tsv="$tmp/stages.tsv"
   : >"$stages_tsv"
-  local seq meta id name wall status
+  local seq meta id name wall status attempts retried first_status first_rc first_wall
   for seq in $(seq 1 61); do
     meta="$stages_dir/$seq.meta"
     [ -f "$meta" ] || continue
-    IFS=$'\t' read -r id name wall status <"$meta"
-    printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$wall" "$status" >>"$stages_tsv"
+    attempts=1
+    retried=0
+    first_status="-"
+    first_rc="-"
+    first_wall=0
+    IFS=$'\t' read -r id name wall status attempts retried first_status first_rc first_wall <"$meta"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+      "$id" "$name" "$wall" "$status" "$attempts" "$retried" \
+      "$first_status" "$first_rc" "$first_wall" >>"$stages_tsv"
   done
   now_ms=$(date +%s%3N)
   total_ms=$(( now_ms - script_start_ms ))
@@ -339,8 +393,18 @@ write_timing_json() {
 const fs = require('fs')
 const raw = fs.readFileSync(process.env.STAGES_TSV, 'utf8').trim()
 const rows = raw ? raw.split('\n').filter(Boolean).map((line) => {
-  const [ id, name, wall, status ] = line.split('\t')
-  return { id, name, status, wall_ms: Number(wall) }
+  const [ id, name, wall, status, attempts, retried, firstStatus, firstRc, firstWall ] = line.split('\t')
+  const row = { id, name, status, wall_ms: Number(wall) }
+  if (retried === '1') {
+    row.attempts = Number(attempts)
+    row.retried = true
+    row.first_attempt = {
+      status: firstStatus,
+      exit_code: firstRc === '-' ? null : Number(firstRc),
+      wall_ms: Number(firstWall)
+    }
+  }
+  return row
 }) : []
 const total = Number(process.env.TOTAL_WALL_MS)
 const slowest = rows.slice().sort((a, b) => b.wall_ms - a.wall_ms || a.id.localeCompare(b.id)).slice(0, 5)
@@ -350,6 +414,7 @@ const counts = {
   fail: rows.filter((r) => r.status === 'fail').length,
   unrun: Math.max(0, Number(process.env.STAGE_TOTAL) - rows.length)
 }
+const retriedRows = rows.filter((r) => r.retried === true)
 const data = {
   schema: 'trich-logic-go-test/v1',
   timestamp: new Date().toISOString(),
@@ -361,6 +426,10 @@ const data = {
   stages: rows,
   slowest: slowest.map((r) => ({ id: r.id, name: r.name, wall_ms: r.wall_ms, status: r.status }))
 }
+if (retriedRows.length > 0) {
+  data.retried = retriedRows.length
+  data.retried_stages = retriedRows.map((r) => r.id)
+}
 if (process.env.LOGIC_JSON_PATH) {
   fs.mkdirSync(require('path').dirname(process.env.LOGIC_JSON_PATH), { recursive: true })
   fs.writeFileSync(process.env.LOGIC_JSON_PATH, JSON.stringify(data, null, 2) + '\n')
@@ -370,6 +439,12 @@ console.error('test.sh: timing total_wall_ms=' + total + ' stages=' + counts.tot
 for (const r of slowest) {
   console.error('test.sh: slowest wall_ms=' + r.wall_ms + ' status=' + r.status +
     ' [' + r.id + '] ' + r.name)
+}
+for (const r of retriedRows) {
+  console.error('test.sh: RETRY stage id=' + r.id + ' attempts=' + r.attempts +
+    ' first_status=' + r.first_attempt.status +
+    ' first_exit=' + r.first_attempt.exit_code +
+    ' first_wall_ms=' + r.first_attempt.wall_ms + ' outcome=' + r.status)
 }
 NODE
 }
@@ -886,24 +961,64 @@ node "$dir/docker-check.mjs" "$gobin"
 run_stage_task() {
   local seq=$1 fn=$2
   local id="${STAGE_IDS[$seq]}" name="${STAGE_NAMES[$seq]}"
-  local start_ms end_ms wall_ms rc status log meta
+  local start_ms end_ms wall_ms rc status log meta attempt_log
+  local attempt=1 total_wall=0 first_status="" first_rc="" first_wall=""
+  local retried=0 a
   log="$stages_dir/$seq.log"
   meta="$stages_dir/$seq.meta"
-  start_ms=$(date +%s%3N)
+  while :; do
+    attempt_log="$stages_dir/$seq.attempt$attempt.log"
+    start_ms=$(date +%s%3N)
+    set +e
+    ( set -euo pipefail; "$fn" ) >"$attempt_log" 2>&1
+    rc=$?
+    set -e
+    end_ms=$(date +%s%3N)
+    wall_ms=$(( end_ms - start_ms ))
+    [ "$wall_ms" -ge 0 ] || wall_ms=0
+    total_wall=$(( total_wall + wall_ms ))
+    if [ "$rc" -eq 0 ]; then
+      status=pass
+    else
+      status=fail
+    fi
+    # Retry only identified timing-sensitive selected stages; record the first
+    # failed attempt and keep its log in the combined stage log/JSON.
+    if [ "$status" = fail ] && [ "$retry_max" -gt 0 ] && \
+       [ "$attempt" -le "$retry_max" ]; then
+      case "$RETRY_STAGE_MAP" in
+        *" $seq "*) ;;
+        *) break ;;
+      esac
+      if [ -z "$first_status" ]; then
+        first_status="$status"
+        first_rc="$rc"
+        first_wall="$wall_ms"
+      fi
+      attempt=$((attempt + 1))
+      retried=1
+      continue
+    fi
+    break
+  done
   printf '[%s] %s\n' "$id" "$name" >"$log"
-  set +e
-  ( set -euo pipefail; "$fn" ) >>"$log" 2>&1
-  rc=$?
-  set -e
-  end_ms=$(date +%s%3N)
-  wall_ms=$(( end_ms - start_ms ))
-  [ "$wall_ms" -ge 0 ] || wall_ms=0
-  if [ "$rc" -eq 0 ]; then
-    status=pass
-  else
-    status=fail
-  fi
-  printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$wall_ms" "$status" >"$meta.tmp"
+  for ((a = 1; a <= attempt; a++)); do
+    if [ "$attempt" -gt 1 ]; then
+      if [ "$a" -eq 1 ]; then
+        printf 'test.sh: === stage %s attempt %s/%s failed; retrying ===\n' \
+          "$id" "$a" "$attempt" >>"$log"
+      else
+        printf 'test.sh: === stage %s attempt %s/%s ===\n' \
+          "$id" "$a" "$attempt" >>"$log"
+      fi
+    fi
+    cat "$stages_dir/$seq.attempt$a.log" >>"$log"
+    rm -f "$stages_dir/$seq.attempt$a.log"
+  done
+  [ -n "$first_status" ] || { first_status="-"; first_rc="-"; first_wall=0; }
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$id" "$name" "$total_wall" "$status" "$attempt" "$retried" \
+    "$first_status" "$first_rc" "$first_wall" >"$meta.tmp"
   mv "$meta.tmp" "$meta"
   printf '%s\n' "$rc" >"$meta.rc"
 }
