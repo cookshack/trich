@@ -100,7 +100,8 @@ export function stableStringify
   return '{' + keys.map(key => JSON.stringify(key) + ':' + stableStringify(value[key])).join(',') + '}'
 }
 
-const WINDOW_FIELDS = new Set([ 'width', 'height', 'maximized', 'fullscreen', 'bounds' ])
+const WINDOW_FIELDS = new Set([ 'width', 'height', 'maximized', 'fullscreen', 'bounds', 'assist', 'assist_width' ])
+const WINDOW_ASSIST_MAX_WIDTH = 1000
 const BOUNDS_FIELDS = new Set([ 'x', 'y', 'width', 'height' ])
 
 function validatePositiveInteger
@@ -140,6 +141,19 @@ export function validateWindowState
     height,
     maximized: input.maximized,
     fullscreen: input.fullscreen
+  }
+
+  if (Object.hasOwn(input, 'assist') && input.assist !== undefined) {
+    if (typeof input.assist !== 'boolean')
+      throw new ProfileError('invalid window assist', 2)
+    normalized.assist = input.assist
+  }
+  if (Object.hasOwn(input, 'assist_width') && input.assist_width !== undefined) {
+    const width = input.assist_width
+    if (typeof width !== 'number' || Number.isSafeInteger(width) == 0 ||
+        width < 0 || width > WINDOW_ASSIST_MAX_WIDTH)
+      throw new ProfileError('invalid window assist width', 2)
+    normalized.assist_width = width
   }
 
   if (Object.hasOwn(input, 'bounds') && input.bounds !== undefined) {

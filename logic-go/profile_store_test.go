@@ -629,6 +629,125 @@ func TestProfileStoreStaleLockAndConcurrency(t *testing.T) {
 	}
 }
 
+func TestProfileStoreWindowAssistState(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	dir := filepath.Join(base, "Main")
+	store := mustEnsureProfileStore(t, dir, "Main")
+	storePath := filepath.Join(dir, ProfileStoreProfileFilename)
+
+	// Old window state without assist keys remains valid and defaults hidden/auto.
+	oldDoc := `{"schema":"trich-profile-store/v1","scope":"profile","profile":"Main","meta":{"schema_version":"1","profile_name":"Main"},"opt":{},"state":{},"window":{"width":640,"height":480,"maximized":false,"fullscreen":false}}`
+	if err := os.WriteFile(storePath, []byte(oldDoc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldWin, err := store.GetWindow()
+	if err != nil || oldWin == nil || oldWin.Width != 640 || oldWin.Height != 480 || oldWin.Assist || oldWin.AssistWidth != 0 {
+		t.Fatalf("old window defaults = %#v err=%v", oldWin, err)
+	}
+
+	// Assist true + width round-trips and persists additively in profile.json.
+	want := &StoreWindow{Width: 800, Height: 400, Maximized: false, Fullscreen: false, Assist: true, AssistWidth: 26}
+	got, err := store.SetWindow(want)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("set assist window = %#v err=%v", got, err)
+	}
+	raw, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawDoc map[string]any
+	if err := json.Unmarshal(raw, &rawDoc); err != nil {
+		t.Fatal(err)
+	}
+	rawWin, _ := rawDoc["window"].(map[string]any)
+	if rawWin["assist"] != true || rawWin["assist_width"] != float64(26) {
+		t.Fatalf("raw assist window = %#v", rawWin)
+	}
+	got, err = store.GetWindow()
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("get assist window = %#v err=%v", got, err)
+	}
+	store.Close()
+	reopened := mustEnsureProfileStore(t, dir, "Main")
+	got, err = reopened.GetWindow()
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("reopen assist window = %#v err=%v", got, err)
+	}
+
+	// Disabled with a retained width keeps both keys explicit.
+	disabled := &StoreWindow{Width: 800, Height: 400, Assist: false, AssistWidth: 26}
+	if _, err := reopened.SetWindow(disabled); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(storePath)
+	rawDoc = nil
+	if err := json.Unmarshal(raw, &rawDoc); err != nil {
+		t.Fatal(err)
+	}
+	rawWin, _ = rawDoc["window"].(map[string]any)
+	if rawWin["assist"] != false || rawWin["assist_width"] != float64(26) {
+		t.Fatalf("raw disabled assist window = %#v", rawWin)
+	}
+
+	// Default false/auto omits assist keys for old-reader/exact-output compatibility.
+	if _, err := reopened.SetWindow(&StoreWindow{Width: 800, Height: 400}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ = os.ReadFile(storePath)
+	rawDoc = nil
+	if err := json.Unmarshal(raw, &rawDoc); err != nil {
+		t.Fatal(err)
+	}
+	rawWin, _ = rawDoc["window"].(map[string]any)
+	if _, ok := rawWin["assist"]; ok {
+		t.Fatalf("default window serialized assist: %#v", rawWin)
+	}
+	if _, ok := rawWin["assist_width"]; ok {
+		t.Fatalf("default window serialized assist_width: %#v", rawWin)
+	}
+
+	// Out-of-range widths are rejected before write and leave the store intact.
+	before, err := os.ReadFile(storePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeSum := sha256.Sum256(before)
+	for _, width := range []int64{-1, ProfileStoreMaxAssistWidth + 1} {
+		if _, err := reopened.SetWindow(&StoreWindow{Width: 800, Height: 400, Assist: true, AssistWidth: width}); err == nil {
+			t.Fatalf("invalid assist width %d accepted", width)
+		}
+	}
+	after, _ := os.ReadFile(storePath)
+	if sha256.Sum256(after) != beforeSum {
+		t.Fatal("invalid assist width modified store")
+	}
+	reopened.Close()
+
+	// Malformed/out-of-range assist fields in stored JSON corrupt the window.
+	for name, win := range map[string]string{
+		"assist string":       `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist":"yes"}`,
+		"assist null":         `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist":null}`,
+		"assist width string": `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist_width":"26"}`,
+		"assist width float":  `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist_width":1.5}`,
+		"assist width neg":    `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist_width":-1}`,
+		"assist width huge":   `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist_width":1001}`,
+		"assist width null":   `{"width":800,"height":400,"maximized":false,"fullscreen":false,"assist_width":null}`,
+	} {
+		dir2 := filepath.Join(base, "Bad"+strings.Title(strings.ReplaceAll(name, " ", "")))
+		sub := mustEnsureProfileStore(t, dir2, "Main")
+		badPath := filepath.Join(dir2, ProfileStoreProfileFilename)
+		sub.Close()
+		doc := `{"schema":"trich-profile-store/v1","scope":"profile","profile":"Main","meta":{"schema_version":"1","profile_name":"Main"},"opt":{},"state":{},"window":` + win + `}`
+		if err := os.WriteFile(badPath, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if doc2, err := ReadProfileStore(dir2, "Main"); err == nil || doc2 != nil {
+			t.Fatalf("%s accepted: %#v err=%v", name, doc2, err)
+		}
+	}
+}
+
 func TestProfileStoreCrossLanguage(t *testing.T) {
 	t.Parallel()
 	dir := os.Getenv("TRICH_GO_STORE_CHECK_DIR")

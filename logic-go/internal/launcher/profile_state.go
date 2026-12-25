@@ -294,10 +294,12 @@ func loadLaunchGlobalLayer(cfg *launcherConfig, stderr io.Writer) *launchGlobalL
 }
 
 type savedWindow struct {
-	width      *int
-	height     *int
-	maximized  bool
-	fullscreen bool
+	width       *int
+	height      *int
+	maximized   bool
+	fullscreen  bool
+	assist      bool
+	assistWidth int
 }
 
 type launchProfileState struct {
@@ -395,7 +397,13 @@ func normalizeSavedWindow(win *logic.StoreWindow, stderr io.Writer) *savedWindow
 	} else {
 		windowWarn(stderr, "ignoring invalid saved window height (using default)")
 	}
-	return &savedWindow{width: width, height: height, maximized: win.Maximized, fullscreen: win.Fullscreen}
+	assistWidth := int(win.AssistWidth)
+	if assistWidth < 0 || assistWidth > HostAssistMaxCols {
+		windowWarn(stderr, "ignoring invalid saved assist width (using auto)")
+		assistWidth = 0
+	}
+	return &savedWindow{width: width, height: height, maximized: win.Maximized, fullscreen: win.Fullscreen,
+		assist: win.Assist, assistWidth: assistWidth}
 }
 
 func persistedStateFromRaw(raw any, present bool) (map[string]any, string) {

@@ -587,14 +587,10 @@ func launchLoop(cfg *launcherConfig, state *launcherState, launchProfile *launch
 		}
 		state.timingLog("profile_config_write", "")
 		saveWindow := hostShouldSaveWindow(cfg)
-		var bridgePath *string
-		if saveWindow {
-			p := filepath.Join(cfg.runtime, fmt.Sprintf("window-state.%d.json", os.Getpid()))
-			bridgePath = &p
-		}
-		if bridgePath != nil {
-			removeBridgeFile(*bridgePath, stderr)
-		}
+		bridgeFile := filepath.Join(cfg.runtime, fmt.Sprintf("window-state.%d.json", os.Getpid()))
+		bridgePath := &bridgeFile
+		removeBridgeFile(*bridgePath, stderr)
+		seed := seedWindowStateBridge(*bridgePath, savedWindow, stderr)
 		hostArgs := buildHostArgs(cfg, savedWindow, savedZoom, bridgePath)
 		state.timingLog("host_spawn", "")
 		code := 1
@@ -602,8 +598,10 @@ func launchLoop(cfg *launcherConfig, state *launcherState, launchProfile *launch
 		if hostErr == nil {
 			code = hostCode
 		}
-		if bridgePath != nil {
-			syncWindowStateBridge(cfg, *bridgePath, code, launchProfile, stderr)
+		if saveWindow {
+			syncWindowStateBridge(cfg, *bridgePath, code, launchProfile, seed, stderr)
+		} else {
+			removeBridgeFile(*bridgePath, stderr)
 		}
 		if hostErr != nil {
 			return 1, hostErr

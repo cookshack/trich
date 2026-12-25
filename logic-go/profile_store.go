@@ -47,12 +47,13 @@ const (
 	ProfileStoreMaxMapKeys      = 4096
 	ProfileStoreMaxString       = 1024 * 1024
 	StoreLockTimeout            = 10 * time.Second
+	ProfileStoreMaxAssistWidth  = int64(1000)
 	maxSafeInteger              = int64(9007199254740991)
 )
 
 var (
 	storeProfileNamePattern = regexp.MustCompile(`^[A-Z][a-z]+$`)
-	storeWindowsFields      = map[string]bool{"width": true, "height": true, "maximized": true, "fullscreen": true, "bounds": true}
+	storeWindowsFields      = map[string]bool{"width": true, "height": true, "maximized": true, "fullscreen": true, "bounds": true, "assist": true, "assist_width": true}
 	storeBoundsFields       = map[string]bool{"x": true, "y": true, "width": true, "height": true}
 )
 
@@ -64,11 +65,13 @@ type StoreWindowBounds struct {
 }
 
 type StoreWindow struct {
-	Width      int64              `json:"width"`
-	Height     int64              `json:"height"`
-	Maximized  bool               `json:"maximized"`
-	Fullscreen bool               `json:"fullscreen"`
-	Bounds     *StoreWindowBounds `json:"bounds,omitempty"`
+	Width       int64              `json:"width"`
+	Height      int64              `json:"height"`
+	Maximized   bool               `json:"maximized"`
+	Fullscreen  bool               `json:"fullscreen"`
+	Bounds      *StoreWindowBounds `json:"bounds,omitempty"`
+	Assist      bool               `json:"assist,omitempty"`
+	AssistWidth int64              `json:"assist_width,omitempty"`
 }
 
 type ProfileStoreDoc struct {
@@ -417,6 +420,26 @@ func parseStoreWindowRawGo(raw json.RawMessage) (*StoreWindow, error) {
 		return nil, err
 	}
 	w := &StoreWindow{Width: width, Height: height, Maximized: maximized, Fullscreen: fullscreen}
+	if rawAssist, ok := fields["assist"]; ok {
+		if string(bytes.TrimSpace(rawAssist)) == "null" {
+			return nil, errors.New("invalid window assist")
+		}
+		var b bool
+		if err := json.Unmarshal(rawAssist, &b); err != nil {
+			return nil, errors.New("invalid window assist")
+		}
+		w.Assist = b
+	}
+	if rawAssistWidth, ok := fields["assist_width"]; ok {
+		n, err := safeIntGo(rawAssistWidth)
+		if err != nil {
+			return nil, errors.New("invalid window assist width")
+		}
+		if n < 0 || n > ProfileStoreMaxAssistWidth {
+			return nil, errors.New("invalid window assist width")
+		}
+		w.AssistWidth = n
+	}
 	if rawBounds, ok := fields["bounds"]; ok {
 		if string(bytes.TrimSpace(rawBounds)) == "null" {
 			return nil, errors.New("invalid window bounds")
@@ -467,7 +490,11 @@ func validateWindowStructGo(w *StoreWindow) (*StoreWindow, error) {
 	if w.Width <= 0 || w.Width > maxSafeInteger || w.Height <= 0 || w.Height > maxSafeInteger {
 		return nil, errors.New("invalid window dimensions")
 	}
-	out := &StoreWindow{Width: w.Width, Height: w.Height, Maximized: w.Maximized, Fullscreen: w.Fullscreen}
+	if w.AssistWidth < 0 || w.AssistWidth > ProfileStoreMaxAssistWidth {
+		return nil, errors.New("invalid window assist width")
+	}
+	out := &StoreWindow{Width: w.Width, Height: w.Height, Maximized: w.Maximized, Fullscreen: w.Fullscreen,
+		Assist: w.Assist, AssistWidth: w.AssistWidth}
 	if w.Bounds != nil {
 		b := w.Bounds
 		if b.Width <= 0 || b.Width > maxSafeInteger || b.Height <= 0 || b.Height > maxSafeInteger {
@@ -631,6 +658,10 @@ func storeWindowMapGo(w *StoreWindow) map[string]any {
 		"height":     json.Number(strconv.FormatInt(w.Height, 10)),
 		"maximized":  w.Maximized,
 		"fullscreen": w.Fullscreen,
+	}
+	if w.Assist || w.AssistWidth > 0 {
+		m["assist"] = w.Assist
+		m["assist_width"] = json.Number(strconv.FormatInt(w.AssistWidth, 10))
 	}
 	if w.Bounds != nil {
 		m["bounds"] = map[string]any{

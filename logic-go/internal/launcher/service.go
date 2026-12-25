@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"os/exec"
@@ -1837,6 +1838,8 @@ type bridgeState struct {
 	height        int
 	maximized     bool
 	fullscreen    bool
+	assist        bool
+	assistWidth   int
 	sizePx        any
 	hasSize       bool
 	theme         string
@@ -1845,10 +1848,11 @@ type bridgeState struct {
 }
 
 type bridgeRead struct {
-	ok      bool
-	missing bool
-	why     string
-	state   *bridgeState
+	ok       bool
+	missing  bool
+	why      string
+	warnings []string
+	state    *bridgeState
 }
 
 func cloneBridgeJSONValue(value any, depth int, budget *int) (any, bool) {
@@ -2052,6 +2056,23 @@ func readBridgeState(path string) bridgeRead {
 		return bridgeRead{why: "bridge state flags invalid"}
 	}
 	state := &bridgeState{width: int(w), height: int(h), maximized: maximized, fullscreen: fullscreen}
+	warnings := []string{}
+	if assistVal, present := obj["assist"]; present {
+		assist, ok := assistVal.(bool)
+		if !ok {
+			warnings = append(warnings, "ignoring invalid window state bridge assist field (using default)")
+		} else {
+			state.assist = assist
+		}
+	}
+	if assistWidthVal, present := obj["assist_width"]; present {
+		f, ok := asFloat(assistWidthVal)
+		if !ok || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f || f < 0 || f > HostAssistMaxCols {
+			warnings = append(warnings, "ignoring invalid window state bridge assist_width field (using auto)")
+		} else {
+			state.assistWidth = int(f)
+		}
+	}
 	if sizeVal, present := obj["size_px"]; present {
 		if !saneFontSize(sizeVal) {
 			return bridgeRead{why: "bridge zoom invalid"}
@@ -2085,7 +2106,7 @@ func readBridgeState(path string) bridgeRead {
 		}
 		state.optionChanges = changes
 	}
-	return bridgeRead{ok: true, state: state}
+	return bridgeRead{ok: true, warnings: warnings, state: state}
 }
 
 func bridgeValueInheritsGlobal(lp *launchProfileState, key string, value any) bool {
@@ -2140,6 +2161,7 @@ func saveProfileWindowState(cfg *launcherConfig, state *bridgeState, lp *launchP
 			if _, err := store.SetWindow(&logic.StoreWindow{
 				Width: int64(state.width), Height: int64(state.height),
 				Maximized: state.maximized, Fullscreen: state.fullscreen,
+				Assist: state.assist, AssistWidth: int64(state.assistWidth),
 			}); err != nil {
 				windowWarn(stderr, "cannot save profile window state: "+err.Error())
 				failed = true
@@ -2250,9 +2272,141 @@ func removeBridgeFile(path string, stderr io.Writer) {
 	}
 }
 
-func syncWindowStateBridge(cfg *launcherConfig, bridgePath string, exitCode int, lp *launchProfileState, stderr io.Writer) {
+type bridgeSeed struct {
+	dev       uint64
+	ino       uint64
+	size      int64
+	mtimeSec  int64
+	mtimeNsec int64
+}
+
+type seededWindowState struct {
+	Schema      string `json:"schema"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Maximized   bool   `json:"maximized"`
+	Fullscreen  bool   `json:"fullscreen"`
+	Assist      bool   `json:"assist"`
+	AssistWidth int    `json:"assist_width"`
+}
+
+func seedWindowStateBridge(path string, saved *savedWindow, stderr io.Writer) *bridgeSeed {
+	width, height := HostDefaultWidth, HostDefaultHeight
+	maximized, fullscreen := false, false
+	assist, assistWidth := false, 0
+	if saved != nil {
+		if saved.width != nil {
+			width = *saved.width
+		}
+		if saved.height != nil {
+			height = *saved.height
+		}
+		maximized = saved.maximized
+		fullscreen = saved.fullscreen
+		assist = saved.assist
+		assistWidth = saved.assistWidth
+	}
+	if assistWidth < 0 || assistWidth > HostAssistMaxCols {
+		windowWarn(stderr, "ignoring invalid saved assist width (using auto)")
+		assistWidth = 0
+	}
+	data, err := json.Marshal(seededWindowState{
+		Schema: WindowStateSchema, Width: width, Height: height,
+		Maximized: maximized, Fullscreen: fullscreen,
+		Assist: assist, AssistWidth: assistWidth,
+	})
+	if err != nil || len(data)+1 > BridgeStateMaxBytes {
+		windowWarn(stderr, "cannot seed window state bridge: invalid state")
+		return nil
+	}
+	data = append(data, '\n')
+	fi, err := lstatOrNil(path)
+	if err != nil {
+		windowWarn(stderr, "cannot seed window state bridge: "+errnoCode(err))
+		return nil
+	}
+	if fi != nil {
+		windowWarn(stderr, "refusing existing window state bridge path")
+		return nil
+	}
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	if err != nil {
+		windowWarn(stderr, "cannot seed window state bridge: "+errnoCode(err))
+		return nil
+	}
+	f := os.NewFile(uintptr(fd), path)
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		windowWarn(stderr, "cannot seed window state bridge: "+errnoCode(err))
+		return nil
+	}
+	off := 0
+	for off < len(data) {
+		n, werr := f.Write(data[off:])
+		if werr != nil {
+			_ = f.Close()
+			_ = os.Remove(path)
+			windowWarn(stderr, "cannot seed window state bridge: "+errnoCode(werr))
+			return nil
+		}
+		off += n
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		windowWarn(stderr, "cannot seed window state bridge: "+errnoCode(err))
+		return nil
+	}
+	// Mark the seed with an old mtime so an unchanged bridge after host exit
+	// means the host never wrote state (treat as missing, never save the seed).
+	seedTime := time.Unix(1, 0)
+	_ = os.Chtimes(path, seedTime, seedTime)
+	seeded, err := lstatOrNil(path)
+	if err != nil || seeded == nil {
+		_ = os.Remove(path)
+		windowWarn(stderr, "cannot verify window state bridge seed")
+		return nil
+	}
+	st, ok := seeded.Sys().(*syscall.Stat_t)
+	if !ok || !seeded.Mode().IsRegular() || !sameUID(seeded) || seeded.Mode().Perm() != 0o600 {
+		_ = os.Remove(path)
+		windowWarn(stderr, "cannot verify window state bridge seed")
+		return nil
+	}
+	return &bridgeSeed{dev: st.Dev, ino: st.Ino, size: st.Size,
+		mtimeSec: st.Mtim.Sec, mtimeNsec: st.Mtim.Nsec}
+}
+
+func bridgeSeedUnchanged(path string, seed *bridgeSeed) bool {
+	if seed == nil {
+		return false
+	}
+	fi, err := lstatOrNil(path)
+	if err != nil || fi == nil || fi.Mode()&os.ModeSymlink != 0 ||
+		!fi.Mode().IsRegular() || !sameUID(fi) || fi.Mode().Perm() != 0o600 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	return st.Dev == seed.dev && st.Ino == seed.ino && st.Size == seed.size &&
+		st.Mtim.Sec == seed.mtimeSec && st.Mtim.Nsec == seed.mtimeNsec
+}
+
+func syncWindowStateBridge(cfg *launcherConfig, bridgePath string, exitCode int, lp *launchProfileState, seed *bridgeSeed, stderr io.Writer) {
+	if bridgeSeedUnchanged(bridgePath, seed) {
+		if exitCode == 0 {
+			windowWarn(stderr, "window state bridge missing after host exit (saved state unchanged)")
+		}
+		removeBridgeFile(bridgePath, stderr)
+		return
+	}
 	read := readBridgeState(bridgePath)
 	if read.ok {
+		for _, warning := range read.warnings {
+			windowWarn(stderr, warning)
+		}
 		saveProfileWindowState(cfg, read.state, lp, stderr)
 	} else if read.missing {
 		if exitCode == 0 {
