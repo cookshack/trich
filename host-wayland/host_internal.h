@@ -2377,6 +2377,17 @@ typedef struct {
   char badge[4];
   int icon_kind;
   int modified;
+  /* Additive shell/compile output view status (todo 152): footer/modeline
+   * busy/exit/error state derived from existing ServiceViewEntry fields. */
+  int output;
+  int output_running;
+  int output_has_exit;
+  int output_exit_code;
+  int output_error;
+  char output_state[16];
+  char output_icon[16];
+  char output_status_text[160];
+  char output_modeline[32];
 } HostModeInfo;
 
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
@@ -2395,6 +2406,9 @@ typedef struct {
   int dir_x, dir_y, dir_w, dir_h, dir_cols;
   int close_x, close_y, close_w, close_h;
   int close_present;
+  /* Additive right-aligned output busy/exit segment before the close slot
+   * (Bred .ml-busy; todo 152). Zero for non-output modelines. */
+  int busy_x, busy_y, busy_w, busy_h, busy_cols;
 } HostModelineGeom;
 
 
@@ -2959,6 +2973,7 @@ int host_pane_base_rows(const ServicePane *p);
 int host_pane_is_dir(const Host *h, const ServicePane *p);
 int host_pane_render_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_rows(const Host *h, const ServicePane *p);
+int host_pane_output_footer_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_y0(const Host *h, const ServicePane *p);
 int host_local_content_rows(const Host *h);
 int host_local_content_y0(const Host *h);

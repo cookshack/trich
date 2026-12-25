@@ -1662,6 +1662,43 @@ int host_pane_is_dir(const Host *h, const ServicePane *p) {
 }
 
 
+/* A pane whose bound service entry is a shell/compile output view. */
+static int host_pane_is_output(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+
+  if (!h || !p || !h->svc || !p->view)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  e = service_view_find_entry(v, p->view);
+  return host_entry_is_output(e);
+}
+
+
+/* Pinned bottom busy/done footer rows for a shell/compile output pane (todo
+ * 152). One compact row is reserved when the clipped pane has room for the
+ * top modeline, at least one output body row, and the footer; one/two-row
+ * tiny panes keep the existing modeline/body clamp with no footer. */
+int host_pane_output_footer_rows(const Host *h, const ServicePane *p) {
+  int base;
+  int eff;
+  int mr;
+
+  if (!h || !p || !host_pane_is_output(h, p))
+    return 0;
+  if (host_utility_view_visible_on_pane(h, p))
+    return 0;
+  base = host_pane_base_rows(p);
+  eff = base;
+  if (p->rows > 0 && p->rows < eff)
+    eff = p->rows;
+  mr = host_pane_modeline_rows(h, p);
+  return eff - mr >= 2 ? 1 : 0;
+}
+
+
 /* Validated per-pane modeline row count from additive layout viewport
  * metadata, falling back to deterministic host values when absent/invalid.
  * Dir panes have modeline_rows=0 (their path header is the top line); all
@@ -1694,12 +1731,15 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
   int mr = host_pane_modeline_rows(h, p);
   int rows = base - mr;
   int is_dir = host_pane_is_dir(h, p);
+  int footer = host_pane_output_footer_rows(h, p);
 
   if (p && p->content_rows >= 0 && p->content_rows <= base &&
       p->content_rows == base - mr)
     rows = p->content_rows;
   if (is_dir && !(h && p && host_utility_view_visible_on_pane(h, p)))
     rows -= 1;
+  else if (footer > 0)
+    rows -= footer;
   return rows > 0 ? rows : 1;
 }
 
@@ -1710,6 +1750,7 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
 int host_pane_render_rows(const Host *h, const ServicePane *p) {
   int mr;
   int extra;
+  int footer;
   int rows;
   int avail;
 
@@ -1720,8 +1761,9 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
                   !(h && p && host_utility_view_visible_on_pane(h, p))
               ? 1
               : 0;
-  rows = host_pane_base_rows(p) - mr - extra;
-  avail = p->rows - mr - extra;
+  footer = host_pane_output_footer_rows(h, p);
+  rows = host_pane_base_rows(p) - mr - extra - footer;
+  avail = p->rows - mr - extra - footer;
   if (avail < 0)
     avail = 0;
   if (rows > avail)

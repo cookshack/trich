@@ -6225,7 +6225,11 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
         {
           int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
           int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
+          int sb_y1 = y1;
 
+          if (host_pane_output_footer_rows(h, p) > 0 &&
+              y1 - h->line_h >= body_y0)
+            sb_y1 = y1 - h->line_h;
           content_cols = host_pane_content_cols(p);
           scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
           pane_total = ae ? service_entry_line_count(ae) : 0;
@@ -6243,7 +6247,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
               sb_visible = host_processes_table_rows(&ae->processes,
                                                      content_rows);
             }
-            has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total,
+            has_v = host_sb_v_geom(s, x0, sb_y0, x1, sb_y1, pane_total,
                                    sb_visible, p->first_line, 0, 0, &gv);
           }
           text_x1 = x1;
@@ -6257,7 +6261,7 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
                                  bx, by, click, source))
             return 1;
           p_max_x = ae ? host_pane_max_scroll_x(h, v, p, ae) : 0;
-          has_h = host_sb_h_geom(s, x0, body_y0, text_x1, y1, p_max_x,
+          has_h = host_sb_h_geom(s, x0, body_y0, text_x1, sb_y1, p_max_x,
                                  content_cols, scroll_x, &gh);
           if (has_h &&
               host_sb_geom_event(h, &gh, HOST_SB_TARGET_SERVICE_PANE, pane_key,
@@ -8439,9 +8443,23 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
             return;
           }
           if (ae && host_entry_is_output(ae)) {
-            int line = p->first_line + (cell_row - content_start);
-            int line_count = service_entry_line_count(ae);
+            int footer_rows = host_pane_output_footer_rows(h, p);
+            int line;
+            int line_count;
 
+            /* Pinned footer chrome is display-only (Bred .shell-exit-dir):
+             * clicks there never change the output point/diagnostic line. */
+            if (footer_rows > 0 &&
+                cell_row >= p->y + host_pane_modeline_rows(h, p) +
+                                host_pane_content_rows(h, p)) {
+              printf("info host_output_footer_pointer action=noop pane=%s "
+                     "view=%s source=pointer\n",
+                     p->id ? p->id : "", ae->id ? ae->id : "");
+              fflush(stdout);
+              return;
+            }
+            line = p->first_line + (cell_row - content_start);
+            line_count = service_entry_line_count(ae);
             if (line >= 0 && (line < line_count || line_count <= 0)) {
               h->host_output_line = line;
               snprintf(h->host_output_line_view,

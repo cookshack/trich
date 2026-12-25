@@ -2807,6 +2807,76 @@ void host_mode_from_syntax(SyntaxLang lang, const char *surface,
 }
 
 
+/* Derive additive output view busy/exit/error state from existing service
+ * snapshot fields. Error text is bounded, control-free and credential-marker
+ * redacted by host_close_buffer_safe_target (never raw tokens/secrets). */
+static void host_output_fill_status(const ServiceViewEntry *e,
+                                    HostModeInfo *mi) {
+  int running;
+  int error;
+  int has_exit;
+  int code;
+
+  if (!mi)
+    return;
+  mi->output = 1;
+  if (!e)
+    return;
+  running = e->output_running ||
+            (e->output_status && strcmp(e->output_status, "running") == 0);
+  has_exit = e->output_has_exit_code;
+  code = e->output_exit_code;
+  error = (e->output_error && e->output_error[0]) ||
+          (e->output_status && strcmp(e->output_status, "error") == 0);
+  mi->output_running = running ? 1 : 0;
+  mi->output_has_exit = has_exit ? 1 : 0;
+  mi->output_exit_code = code;
+  mi->output_error = error ? 1 : 0;
+  if (running) {
+    snprintf(mi->output_state, sizeof(mi->output_state), "%s", "busy");
+    snprintf(mi->output_icon, sizeof(mi->output_icon), "%s", "wave");
+    snprintf(mi->output_status_text, sizeof(mi->output_status_text), "%s",
+             "BUSY");
+    snprintf(mi->output_modeline, sizeof(mi->output_modeline), "%s",
+             "busy");
+  }
+  else if (error) {
+    char msg[120];
+
+    host_close_buffer_safe_target(
+        e->output_error && e->output_error[0] ? e->output_error : "",
+        msg, sizeof(msg));
+    snprintf(mi->output_state, sizeof(mi->output_state), "%s", "error");
+    snprintf(mi->output_icon, sizeof(mi->output_icon), "%s", "skull");
+    if (msg[0])
+      snprintf(mi->output_status_text, sizeof(mi->output_status_text),
+               "ERR %s", msg);
+    else
+      snprintf(mi->output_status_text, sizeof(mi->output_status_text), "%s",
+               "ERR");
+    snprintf(mi->output_modeline, sizeof(mi->output_modeline), "%s",
+             "exit err");
+  }
+  else if (has_exit) {
+    snprintf(mi->output_state, sizeof(mi->output_state), "%s", "exit");
+    snprintf(mi->output_icon, sizeof(mi->output_icon), "%s",
+             code == 0 ? "check" : "cross");
+    snprintf(mi->output_status_text, sizeof(mi->output_status_text), "%d",
+             code);
+    snprintf(mi->output_modeline, sizeof(mi->output_modeline), "exit %d",
+             code);
+  }
+  else {
+    snprintf(mi->output_state, sizeof(mi->output_state), "%s", "unknown");
+    snprintf(mi->output_icon, sizeof(mi->output_icon), "%s", "question");
+    snprintf(mi->output_status_text, sizeof(mi->output_status_text), "%s",
+             "?");
+    snprintf(mi->output_modeline, sizeof(mi->output_modeline), "%s",
+             "exit ?");
+  }
+}
+
+
 void host_mode_info_for_entry(const ServiceViewEntry *e,
                                      HostModeInfo *mi) {
   if (!mi)
@@ -2834,6 +2904,7 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
     else
       host_mode_set(mi, "output", "shell", "Shell", "shell", "shell",
                     HOST_MODE_ICON_SHELL, "");
+    host_output_fill_status(e, mi);
     return;
   }
   if (host_entry_is_processes(e)) {
@@ -3161,11 +3232,80 @@ static int host_modeline_fit_tail(const char *raw, int max_cols, char *out,
   }
 }
 
-/* Right-side modeline layout: editable directory region before the close-x
- * slot; close slot clipped to pane and hidden when too narrow to avoid
- * overlapping the left icon/save/label region. */
+/* Prefix-fit a short modeline token (busy/exit state) with a trailing
+ * ellipsis when narrow panes cannot show the full value. UTF-8 safe. */
+static int host_modeline_fit_head(const char *raw, int max_cols, char *out,
+                                  size_t cap) {
+  typedef struct {
+    size_t off;
+    int cols;
+  } MlCp;
+  MlCp cps[64];
+  size_t len = raw ? strlen(raw) : 0;
+  size_t pos = 0;
+  int n = 0;
+  int total = 0;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!raw || !raw[0] || max_cols <= 0)
+    return 0;
+  while (pos < len && n < (int)(sizeof(cps) / sizeof(cps[0]))) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(raw, len, pos, &cp, &valid);
+    int w;
+
+    if (step == 0)
+      break;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    cps[n].off = pos;
+    cps[n].cols = w;
+    n++;
+    total += w;
+    pos += step;
+  }
+  if (total <= max_cols) {
+    snprintf(out, cap, "%s", raw);
+    return total;
+  }
+  {
+    int reserve = max_cols >= 2 ? 1 : 0;
+    int avail = max_cols - reserve;
+    int used = 0;
+    int count = 0;
+    size_t prefix_len;
+    size_t used_bytes = 0;
+
+    while (count < n && used + cps[count].cols <= avail) {
+      used += cps[count].cols;
+      count++;
+    }
+    if (count <= 0)
+      return 0;
+    prefix_len = count < n ? cps[count].off : len;
+    if (prefix_len + (reserve ? 3 : 0) + 1 > cap)
+      return 0;
+    memcpy(out, raw, prefix_len);
+    used_bytes = prefix_len;
+    if (reserve) {
+      memcpy(out + used_bytes, "\xe2\x80\xa6", 3);
+      used_bytes += 3;
+    }
+    out[used_bytes] = '\0';
+    return used + reserve;
+  }
+}
+
+/* Right-side modeline layout: output busy/exit segment and editable directory
+ * region before the close-x slot; close slot clipped to pane and hidden when
+ * too narrow to avoid overlapping the left icon/save/label region. */
 static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
-                                       int editable, const char *dir_raw) {
+                                       int editable, const char *dir_raw,
+                                       const char *busy_raw) {
   int s;
   int close_w;
   int right_limit;
@@ -3180,6 +3320,8 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
   g->close_w = 0;
   g->close_h = 0;
   g->close_present = 0;
+  g->busy_x = g->busy_y = g->busy_w = g->busy_h = 0;
+  g->busy_cols = 0;
   close_w = host_modified_slot_px(h);
   if (close_w < 2 * s)
     close_w = (int)llround((double)HOST_ML_ICON_COLS * h->cell_w);
@@ -3202,6 +3344,46 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
   if (right_limit < g->text_x)
     right_limit = g->text_x;
   g->text_x1 = right_limit;
+  if (busy_raw && busy_raw[0] && h->cell_w > 0.0) {
+    int max_busy_px = right_limit - g->text_x;
+    if (max_busy_px > 0) {
+      int max_cols = (int)floor((double)max_busy_px / h->cell_w);
+      char fit[64];
+      int cols;
+
+      if (max_cols > 0) {
+        cols = host_modeline_fit_head(busy_raw, max_cols, fit, sizeof(fit));
+        if (cols > max_cols)
+          cols = max_cols;
+        if (cols > 0 && fit[0]) {
+          int wpx = (int)llround((double)cols * h->cell_w);
+          int bx;
+
+          if (wpx > max_busy_px) {
+            cols--;
+            if (cols > 0) {
+              (void)host_modeline_fit_head(busy_raw, cols, fit, sizeof(fit));
+              wpx = (int)llround((double)cols * h->cell_w);
+            }
+            else
+              wpx = 0;
+          }
+          if (cols > 0 && wpx > 0 && wpx <= max_busy_px) {
+            bx = right_limit - wpx;
+            if (bx < g->text_x)
+              bx = g->text_x;
+            g->busy_x = bx;
+            g->busy_y = g->row_y0;
+            g->busy_w = wpx;
+            g->busy_h = g->row_y1 - g->row_y0;
+            g->busy_cols = cols;
+            right_limit = bx > g->text_x + 2 * s ? bx - 2 * s : g->text_x;
+            g->text_x1 = right_limit;
+          }
+        }
+      }
+    }
+  }
   if (editable && dir_raw && dir_raw[0] && h->cell_w > 0.0) {
     avail_px = right_limit - g->text_x;
     if (avail_px > 0) {
@@ -3380,14 +3562,27 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   if (g->text_x1 < g->text_x)
     g->text_x1 = g->text_x;
   dir[0] = '\0';
-  if (v && p->view) {
-    ae = service_view_find_entry(v, p->view);
-    if (ae && ae->editable && host_entry_is_editable(ae)) {
-      editable = 1;
-      (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
+  {
+    char busy[64];
+
+    busy[0] = '\0';
+    if (v && p->view) {
+      ae = service_view_find_entry(v, p->view);
+      if (ae && ae->editable && host_entry_is_editable(ae)) {
+        editable = 1;
+        (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
+      }
+      else if (ae && host_entry_is_output(ae)) {
+        HostModeInfo omi;
+
+        memset(&omi, 0, sizeof(omi));
+        host_mode_info_for_entry(ae, &omi);
+        snprintf(busy, sizeof(busy), "%s", omi.output_modeline);
+      }
     }
+    host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
+                               busy[0] ? busy : NULL);
   }
-  host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL);
   g->clickable = p->id && p->id[0] ? 1 : 0;
   return 1;
 }
@@ -3431,7 +3626,7 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
   }
   if (editable)
     (void)host_modeline_core_dir_text(h, dir, sizeof(dir));
-  host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL);
+  host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL, NULL);
   g->clickable = 0;
   g->pane_index = -1;
   return 1;
@@ -3561,6 +3756,19 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                     pal->text_primary, 0);
     }
   }
+  if (mi && mi->output && mi->output_modeline[0] && g->busy_w > 0 &&
+      g->busy_cols > 0) {
+    char fit[64];
+    int cols;
+    double baseline = (double)g->row_y0 + (double)h->ascent_px;
+
+    cols = host_modeline_fit_head(mi->output_modeline, g->busy_cols, fit,
+                                  sizeof(fit));
+    if (cols > 0 && fit[0])
+      draw_text_run(h, b, fit, strlen(fit), (double)g->busy_x, baseline,
+                    g->busy_x, g->row_y0, g->busy_x + g->busy_w, g->row_y1,
+                    focused ? pal->text_emph : pal->text_primary, 0);
+  }
   if (g->close_present && g->close_w >= 6 && g->close_h >= 6 &&
       host_modeline_close_visible(h, g, focused)) {
     int icon_size = h->line_h - 6 * s;
@@ -3585,6 +3793,389 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
   }
 }
 
+
+/* ---- Output view bottom busy/done footer (todo 152) -------------------- */
+typedef struct {
+  int visible;
+  int pane_x0, pane_y0, pane_x1, pane_y1;
+  int x0, y0, x1, y1;
+  int icon_x, icon_y, icon_w, icon_h;
+  int text_x, text_y, text_w, text_h, text_cols;
+  int text_clip_x1;
+  int cwd_x, cwd_y, cwd_w, cwd_h, cwd_cols;
+  int busy_bg;
+  char state[16];
+  char icon[16];
+  char status_text[160];
+  char modeline_text[32];
+  char cwd_full[512];
+  char cwd_fit[512];
+} HostOutputFooterGeom;
+
+static void host_output_icon_line(ShmBuffer *b, int x0, int y0, int x1,
+                                  int y1, int t, HostColor color,
+                                  int cx0, int cy0, int cx1, int cy1) {
+  int dx = x1 - x0;
+  int dy = y1 - y0;
+  int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+  int i;
+
+  if (t < 1)
+    t = 1;
+  if (steps < 1)
+    steps = 1;
+  for (i = 0; i <= steps; i++) {
+    int px = x0 + (dx * i) / steps;
+    int py = y0 + (dy * i) / steps;
+
+    host_icon_fill(b, px - t / 2, py - t / 2, px + (t + 1) / 2,
+                   py + (t + 1) / 2, color, cx0, cy0, cx1, cy1);
+  }
+}
+
+static void host_output_icon_draw(Host *h, ShmBuffer *b, const char *icon,
+                                  int x, int y, int size, int scale,
+                                  HostColor fg, HostColor bg, int cx0, int cy0,
+                                  int cx1, int cy1) {
+  int t;
+
+  if (!h || !b || !icon || size < 4)
+    return;
+  t = size / 7;
+  if (t < scale)
+    t = scale > 0 ? scale : 1;
+  if (t > size / 3)
+    t = size / 3;
+  if (t < 1)
+    t = 1;
+  if (strcmp(icon, "wave") == 0) {
+    int pass;
+    int thick = size / 8;
+
+    if (thick < 1)
+      thick = 1;
+    for (pass = 0; pass < 2; pass++) {
+      int cy = y + (pass == 0 ? size * 2 / 5 : size * 7 / 10);
+      int xx;
+
+      for (xx = 0; xx < size; xx++) {
+        double ang = (double)xx * 3.14159265358979323846 * 2.0 /
+                     (double)(size > 1 ? size - 1 : 1);
+        int dy = (int)llround(sin(ang) * (double)size * 0.14);
+
+        host_icon_fill(b, x + xx, cy + dy - thick / 2, x + xx + 1,
+                       cy + dy + (thick + 1) / 2, fg, cx0, cy0, cx1, cy1);
+        if (size >= 14) {
+          host_icon_fill(b, x + xx, cy + dy + (thick + 1) / 2,
+                         x + xx + 1, cy + dy + (thick + 1) / 2 + 1, fg, cx0,
+                         cy0, cx1, cy1);
+        }
+      }
+    }
+    return;
+  }
+  if (strcmp(icon, "check") == 0) {
+    int midx = x + size * 42 / 100;
+    int midy = y + size * 68 / 100;
+
+    host_output_icon_line(b, x + size * 15 / 100, y + size * 52 / 100, midx,
+                          midy, t + scale, fg, cx0, cy0, cx1, cy1);
+    host_output_icon_line(b, midx, midy, x + size * 86 / 100,
+                          y + size * 24 / 100, t + scale, fg, cx0, cy0, cx1,
+                          cy1);
+    return;
+  }
+  if (strcmp(icon, "cross") == 0) {
+    int a0 = x + size * 24 / 100;
+    int b0 = x + size * 76 / 100;
+
+    host_output_icon_line(b, a0, y + size * 24 / 100, b0,
+                          y + size * 76 / 100, t + scale, fg, cx0, cy0, cx1,
+                          cy1);
+    host_output_icon_line(b, b0, y + size * 24 / 100, a0,
+                          y + size * 76 / 100, t + scale, fg, cx0, cy0, cx1,
+                          cy1);
+    return;
+  }
+  if (strcmp(icon, "skull") == 0) {
+    int head_x0 = x + size * 18 / 100;
+    int head_x1 = x + size * 82 / 100;
+    int head_y0 = y + size * 12 / 100;
+    int head_y1 = y + size * 62 / 100;
+    int jaw_x0 = x + size * 30 / 100;
+    int jaw_x1 = x + size * 70 / 100;
+    int jaw_y0 = head_y1;
+    int jaw_y1 = y + size * 86 / 100;
+    int eye = size / 6;
+
+    if (eye < 2)
+      eye = 2;
+    host_icon_fill(b, head_x0, head_y0, head_x1, head_y1, fg, cx0, cy0,
+                   cx1, cy1);
+    host_icon_fill(b, jaw_x0, jaw_y0, jaw_x1, jaw_y1, fg, cx0, cy0, cx1,
+                   cy1);
+    host_icon_fill(b, x + size * 30 / 100, y + size * 34 / 100,
+                   x + size * 30 / 100 + eye, y + size * 34 / 100 + eye, bg,
+                   cx0, cy0, cx1, cy1);
+    host_icon_fill(b, x + size * 69 / 100 - eye, y + size * 34 / 100,
+                   x + size * 69 / 100, y + size * 34 / 100 + eye, bg, cx0,
+                   cy0, cx1, cy1);
+    host_icon_fill(b, x + size * 46 / 100, y + size * 48 / 100,
+                   x + size * 54 / 100, y + size * 54 / 100, bg, cx0, cy0,
+                   cx1, cy1);
+    host_icon_fill(b, x + size * 46 / 100, jaw_y0, x + size * 50 / 100,
+                   jaw_y1, bg, cx0, cy0, cx1, cy1);
+    host_icon_fill(b, x + size * 55 / 100, jaw_y0, x + size * 59 / 100,
+                   jaw_y1, bg, cx0, cy0, cx1, cy1);
+    return;
+  }
+  if (strcmp(icon, "question") == 0) {
+    double baseline = (double)y + (double)h->ascent_px * (double)size /
+                      (double)(h->line_h > 0 ? h->line_h : 1);
+    double pen = (double)x + ((double)size - h->cell_w) / 2.0;
+
+    draw_text_run(h, b, "?", 1, pen, baseline, x, y, x + size, y + size, fg,
+                  0);
+    return;
+  }
+  host_icon_fill(b, x + size / 3, y + size / 3, x + size * 2 / 3,
+                 y + size * 2 / 3, fg, cx0, cy0, cx1, cy1);
+}
+
+static int host_output_footer_build(const Host *h, const ServiceViewEntry *ae,
+                                    const ServicePane *p, int x0, int x1,
+                                    int content_y0, int content_rows, int y1,
+                                    HostOutputFooterGeom *g) {
+  const HostPalette *pal = h ? host_palette(h) : NULL;
+  HostModeInfo mi;
+  int s;
+  int line_h;
+  int row_h;
+  int left;
+  int right;
+  int icon_size;
+  int status_px;
+  int cwd_start;
+  char raw[512];
+  char shortp[512];
+
+  if (!h || !ae || !p || !g || !pal || h->line_h <= 0 ||
+      !host_entry_is_output(ae))
+    return 0;
+  if (host_pane_output_footer_rows(h, p) <= 0)
+    return 0;
+  line_h = h->line_h;
+  if (y1 - content_y0 < line_h)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  s = h->scale > 0 ? h->scale : 1;
+  g->visible = 1;
+  g->pane_x0 = x0;
+  g->pane_x1 = x1;
+  g->pane_y0 = content_y0;
+  g->pane_y1 = y1;
+  g->x0 = x0 + s;
+  if (g->x0 > x1)
+    g->x0 = x1;
+  g->x1 = x1;
+  g->y1 = y1;
+  g->y0 = y1 - line_h;
+  if (g->y0 < content_y0)
+    g->y0 = content_y0;
+  row_h = g->y1 - g->y0;
+  if (row_h < 1)
+    return 0;
+  memset(&mi, 0, sizeof(mi));
+  host_mode_info_for_entry(ae, &mi);
+  snprintf(g->state, sizeof(g->state), "%s", mi.output_state);
+  snprintf(g->icon, sizeof(g->icon), "%s", mi.output_icon);
+  snprintf(g->status_text, sizeof(g->status_text), "%s",
+           mi.output_status_text);
+  snprintf(g->modeline_text, sizeof(g->modeline_text), "%s",
+           mi.output_modeline);
+  g->busy_bg = mi.output_running ? 1 : 0;
+  left = x0 + 4 * s;
+  if (left < x0)
+    left = x0;
+  right = x1 - 4 * s;
+  if (right < left)
+    right = left;
+  icon_size = row_h - 6 * s;
+  if (icon_size < 6)
+    icon_size = 6;
+  if (icon_size > row_h - 2 * s)
+    icon_size = row_h - 2 * s;
+  if (icon_size < 1)
+    icon_size = 1;
+  if (icon_size > row_h)
+    icon_size = row_h;
+  g->icon_x = left;
+  g->icon_y = g->y0 + (row_h - icon_size) / 2;
+  g->icon_w = icon_size;
+  g->icon_h = icon_size;
+  if (g->icon_x + g->icon_w > right)
+    g->icon_w = right > g->icon_x ? right - g->icon_x : 0;
+  if (g->icon_w > 0 && g->icon_x + g->icon_w > x1)
+    g->icon_w = x1 > g->icon_x ? x1 - g->icon_x : 0;
+  if (g->icon_h > row_h)
+    g->icon_h = row_h;
+  g->text_x = left + icon_size + 2 * s;
+  if (g->text_x > right)
+    g->text_x = right;
+  g->text_y = g->y0;
+  g->text_h = row_h;
+  g->text_cols = display_width_segment(g->status_text,
+                                       strlen(g->status_text), NULL);
+  status_px = (int)llround((double)g->text_cols * h->cell_w);
+  g->text_w = status_px;
+  g->text_clip_x1 = right;
+  raw[0] = '\0';
+  if (ae->output_cwd && ae->output_cwd[0])
+    snprintf(raw, sizeof(raw), "%s", ae->output_cwd);
+  else if (ae->current_dir && ae->current_dir[0])
+    snprintf(raw, sizeof(raw), "%s", ae->current_dir);
+  if (raw[0]) {
+    host_dir_short_home(raw, shortp, sizeof(shortp));
+    host_close_buffer_safe_target(shortp, g->cwd_full, sizeof(g->cwd_full));
+  }
+  cwd_start = g->text_x + status_px + 3 * s;
+  if (cwd_start < right && g->cwd_full[0] && h->cell_w > 0.0) {
+    int avail_px = right - cwd_start;
+    int max_cols = (int)floor((double)avail_px / h->cell_w);
+    int cols;
+
+    if (max_cols > 0) {
+      cols = host_modeline_fit_tail(g->cwd_full, max_cols, g->cwd_fit,
+                                    sizeof(g->cwd_fit));
+      if (cols > max_cols)
+        cols = max_cols;
+      if (cols > 0 && g->cwd_fit[0]) {
+        int wpx = (int)llround((double)cols * h->cell_w);
+        int dx;
+
+        if (wpx > avail_px) {
+          cols--;
+          if (cols > 0) {
+            (void)host_modeline_fit_tail(g->cwd_full, cols, g->cwd_fit,
+                                         sizeof(g->cwd_fit));
+            wpx = (int)llround((double)cols * h->cell_w);
+          }
+          else
+            wpx = 0;
+        }
+        if (cols > 0 && wpx > 0 && wpx <= avail_px) {
+          dx = right - wpx;
+          if (dx < cwd_start)
+            dx = cwd_start;
+          g->cwd_x = dx;
+          g->cwd_y = g->y0;
+          g->cwd_w = wpx;
+          g->cwd_h = row_h;
+          g->cwd_cols = cols;
+          g->text_clip_x1 = dx > g->text_x + 2 * s ? dx - 2 * s : g->text_x;
+        }
+      }
+    }
+  }
+  if (g->text_clip_x1 < g->text_x)
+    g->text_clip_x1 = g->text_x;
+  if (g->text_clip_x1 > right)
+    g->text_clip_x1 = right;
+  (void)content_rows;
+  return 1;
+}
+
+static void host_output_footer_draw(Host *h, ShmBuffer *b,
+                                    const HostOutputFooterGeom *g) {
+  const HostPalette *pal;
+  HostColor fg;
+  HostColor bg;
+  double baseline;
+
+  if (!h || !b || !g || !g->visible || g->y1 <= g->y0 || g->x1 <= g->x0)
+    return;
+  pal = host_palette(h);
+  /* Bred --clr-busy maps to --clr-fill-aux-light; the existing palette
+   * equivalent is prompt_bg (solarized dark #084048 / light #e8ead8 match
+   * Bred exactly; modern uses prompt_bg #1c2128 / #f6f8fa). */
+  bg = g->busy_bg ? pal->prompt_bg : pal->background;
+  fg = pal->text_emph;
+  buf_fill_color(b, g->x0, g->y0, g->x1, g->y1, bg);
+  if (g->icon_w > 0 && g->icon_h > 0)
+    host_output_icon_draw(h, b, g->icon, g->icon_x, g->icon_y,
+                          g->icon_w < g->icon_h ? g->icon_w : g->icon_h,
+                          h->scale > 0 ? h->scale : 1, fg, bg, g->x0, g->y0,
+                          g->x1, g->y1);
+  baseline = (double)g->y0 + (double)h->ascent_px;
+  if (g->text_x < g->text_clip_x1 && g->status_text[0]) {
+    if (strcmp(g->state, "exit") == 0)
+      draw_text_run_scaled(h, b, g->status_text, strlen(g->status_text),
+                           (double)g->text_x, baseline, 1.0, 1, g->text_x,
+                           g->y0, g->text_clip_x1, g->y1, fg);
+    else
+      draw_text_run(h, b, g->status_text, strlen(g->status_text),
+                    (double)g->text_x, baseline, g->text_x, g->y0,
+                    g->text_clip_x1, g->y1, fg, 0);
+  }
+  if (g->cwd_w > 0 && g->cwd_cols > 0 && g->cwd_fit[0]) {
+    draw_text_run(h, b, g->cwd_fit, strlen(g->cwd_fit), (double)g->cwd_x,
+                  baseline, g->cwd_x, g->y0, g->cwd_x + g->cwd_w, g->y1,
+                  pal->text_primary, 0);
+  }
+}
+
+/* Recompute output footer geometry for an arbitrary pane (logs/row hashes);
+ * mirrors draw_service_panes prompt-panel/goto/confirm content shifts. */
+static int host_output_footer_pane_geom(const Host *h, const ServiceView *v,
+                                        const ServicePane *p, int x0, int y0,
+                                        int x1, int y1,
+                                        HostOutputFooterGeom *g) {
+  const ServiceViewEntry *ae;
+  int content_rows;
+  int content_y0;
+  int line_h;
+
+  if (!h || !v || !p || !g || h->line_h <= 0 || p->cols <= 0 || p->rows <= 0)
+    return 0;
+  ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (!ae || !host_entry_is_output(ae) ||
+      host_pane_output_footer_rows(h, p) <= 0)
+    return 0;
+  line_h = h->line_h;
+  content_rows = host_pane_render_rows(h, p);
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * line_h;
+  if (content_y0 > y1)
+    content_y0 = y1;
+  if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+    int shift = host_prompt_panel_shift_rows(h, p);
+
+    content_y0 += shift * line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  else if (h->host_prompt_active &&
+           host_prompt_is_yesno(h->host_prompt_kind) &&
+           p == host_confirm_pane(h)) {
+    int shift = host_confirm_shift_rows(h, p);
+
+    content_y0 += shift * line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  else if (host_prompt_inline_goto_line(h) &&
+           p == service_active_pane(v)) {
+    content_y0 += line_h;
+    content_rows -= 1;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  if (content_y0 > y1)
+    content_y0 = y1;
+  return host_output_footer_build(h, ae, p, x0, x1, content_y0,
+                                  content_rows, y1, g);
+}
 
 static const char *host_mode_icon_kind_name(int kind) {
   switch (kind) {
@@ -8267,11 +8858,41 @@ int host_scroll_by(Host *h, int delta) {
     p = service_active_pane(v);
     if (v->n_panes > 0) {
       char fields[256];
+      const ServiceViewEntry *sae = p && p->view
+          ? service_view_find_entry(v, p->view) : NULL;
 
       if (!p || !p->id || !p->id[0])
         return 0;
-      snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
-               p->id, delta);
+      if (sae && host_entry_is_output(sae) &&
+          host_pane_output_footer_rows(h, p) > 0) {
+        /* Host footer reserves one more body row than service wire geometry:
+         * send an absolute base y alongside the existing dy so the service's
+         * own (one-row larger) clamp cannot scroll the final output line out
+         * of the shortened host body. */
+        int lines = service_entry_line_count(sae);
+        int rows = host_pane_content_rows(h, p);
+        int max_scroll = lines > rows ? lines - rows : 0;
+        int target = p->first_line + delta;
+        int base;
+        int dy;
+
+        if (max_scroll < 0)
+          max_scroll = 0;
+        if (target < 0)
+          target = 0;
+        if (target > max_scroll)
+          target = max_scroll;
+        base = target - delta;
+        if (base < 0)
+          base = 0;
+        dy = target - base;
+        snprintf(fields, sizeof(fields),
+                 "\"pane\":\"%s\",\"y\":%d,\"dy\":%d", p->id, base, dy);
+      }
+      else {
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
+                 p->id, delta);
+      }
       host_send_window_request(h, "view-scroll", fields);
       return 1;
     }
@@ -10803,6 +11424,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     int ml_label_ok;
     HostDiskPopupGeom disk_pg;
     int disk_pg_ok = 0;
+    HostOutputFooterGeom out_fg;
+    int out_footer = 0;
+    int sb_y1;
 
     if (p->cols <= 0 || p->rows <= 0)
       continue;
@@ -10903,6 +11527,16 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     content_bottom = body_y0 + content_rows * h->line_h;
     if (content_bottom > y1)
       content_bottom = y1;
+    memset(&out_fg, 0, sizeof(out_fg));
+    out_footer = host_output_footer_build(h, ae, p, x0, x1, content_y0,
+                                          content_rows, y1, &out_fg);
+    if (out_footer && out_fg.y0 < content_bottom) {
+      content_bottom = out_fg.y0;
+      content_rows = h->line_h > 0
+                         ? (content_bottom - body_y0) / h->line_h : 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
     scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
@@ -10935,6 +11569,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     pane_key[0] = '\0';
     snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
     pane_total = ae ? service_entry_line_count(ae) : 0;
+    sb_y1 = y1;
+    if (out_footer && out_fg.y0 < sb_y1)
+      sb_y1 = out_fg.y0;
     {
       int sb_y0 = body_y0;
       int sb_visible = content_rows;
@@ -10944,9 +11581,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        h->line_h);
         sb_visible = host_processes_table_rows(&ae->processes, content_rows);
       }
-      if (pane_total > 0 && sb_y0 < y1)
-        has_v = host_sb_v_geom(s, x0, sb_y0, x1, y1, pane_total, sb_visible,
-                               p->first_line, 0, 0, &gv);
+      if (pane_total > 0 && sb_y0 < sb_y1)
+        has_v = host_sb_v_geom(s, x0, sb_y0, x1, sb_y1, pane_total,
+                               sb_visible, p->first_line, 0, 0, &gv);
     }
     text_x1 = x1;
     if (has_v) {
@@ -10957,7 +11594,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (ae) {
       p_max_x = host_pane_max_scroll_x(h, v, p, ae);
       if (p_max_x > 0 && body_y0 < content_bottom)
-        has_h = host_sb_h_geom(s, x0, body_y0, text_x1, y1, p_max_x,
+        has_h = host_sb_h_geom(s, x0, body_y0, text_x1, sb_y1, p_max_x,
                                content_cols, scroll_x, &gh);
     }
     if (v->n_panes > 1) {
@@ -11275,6 +11912,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                        pal->gutter_border);
       }
     }
+    if (out_footer)
+      host_output_footer_draw(h, b, &out_fg);
     if (focused && ae && ae->editable) {
       int line = ae->point_line;
       int poff = -1;
@@ -13539,6 +14178,124 @@ static void host_log_modeline(Host *h) {
 }
 
 
+/* Additive output footer/modeline busy/exit evidence (todo 152): safe,
+ * bounded, control-free log fields per shell/compile output pane. */
+static void host_log_output_footers(Host *h) {
+  const ServiceView *v;
+  int s;
+  int W;
+  int i;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *ae = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    HostModeInfo mi;
+    HostOutputFooterGeom fg;
+    HostModelineGeom ml;
+    char vbuf[160];
+    char pbuf[96];
+    char kindbuf[48];
+    char statusbuf[120];
+    char errbuf[240];
+    char sfbuf[80];
+    char iconbuf[32];
+    char textbuf[256];
+    char cwdbuf[512];
+    char cwdfit[512];
+    char busybuf[80];
+    char exitbuf[32];
+    int x0, y0, x1, y1;
+    int have_fg = 0;
+    int have_ml = 0;
+
+    if (!ae || !host_entry_is_output(ae))
+      continue;
+    memset(&mi, 0, sizeof(mi));
+    host_mode_info_for_entry(ae, &mi);
+    memset(&fg, 0, sizeof(fg));
+    memset(&ml, 0, sizeof(ml));
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (p->cols > 0 && p->rows > 0 && x1 > x0 && y1 > y0) {
+      have_fg = host_output_footer_pane_geom(h, v, p, x0, y0, x1, y1, &fg);
+      have_ml = host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml);
+    }
+    log_escape_text_limit(ae->id ? ae->id : "", vbuf, sizeof(vbuf), 120);
+    log_escape_text_limit(p->id ? p->id : "", pbuf, sizeof(pbuf), 80);
+    log_escape_text_limit(
+        ae->output_kind && ae->output_kind[0] ? ae->output_kind
+        : (ae->surface ? ae->surface : ""),
+        kindbuf, sizeof(kindbuf), 32);
+    host_close_buffer_safe_target(ae->output_status ? ae->output_status : "",
+                                  sfbuf, sizeof(sfbuf));
+    log_escape_text_limit(sfbuf, statusbuf, sizeof(statusbuf), 64);
+    host_close_buffer_safe_target(ae->output_error ? ae->output_error : "",
+                                  sfbuf, sizeof(sfbuf));
+    log_escape_text_limit(sfbuf, errbuf, sizeof(errbuf), 200);
+    log_escape_text_limit(mi.output_icon, iconbuf, sizeof(iconbuf), 24);
+    log_escape_text_limit(mi.output_status_text, textbuf, sizeof(textbuf),
+                          200);
+    host_close_buffer_safe_target(fg.cwd_full, cwdbuf, sizeof(cwdbuf));
+    host_close_buffer_safe_target(fg.cwd_fit, cwdfit, sizeof(cwdfit));
+    log_escape_text_limit(mi.output_modeline, busybuf, sizeof(busybuf), 48);
+    if (ae->output_has_exit_code)
+      snprintf(exitbuf, sizeof(exitbuf), "%d", ae->output_exit_code);
+    else
+      snprintf(exitbuf, sizeof(exitbuf), "-");
+    printf("info host_output_footer pane=%s view=%s kind=%s state=%s "
+           "running=%d exit_code=%s status=%s error=\"%s\" "
+           "footer_visible=%d footer_y=%d footer_h=%d footer_bg=%d "
+           "footer_icon=%s footer_text=\"%s\" status_cols=%d "
+           "cwd=\"%s\" cwd_visible=\"%s\" cwd_x=%d cwd_w=%d cwd_cols=%d "
+           "text_x=%d text_w=%d icon_x=%d icon_w=%d "
+           "modeline_busy=\"%s\" busy_x=%d busy_y=%d busy_w=%d busy_h=%d "
+           "busy_cols=%d\n",
+           pbuf, vbuf, kindbuf, mi.output_state, mi.output_running,
+           exitbuf, statusbuf, errbuf,
+           have_fg ? 1 : 0,
+           have_fg ? fg.y0 : 0,
+           have_fg ? fg.y1 - fg.y0 : 0,
+           have_fg ? fg.busy_bg : 0,
+           iconbuf[0] ? iconbuf : "-",
+           textbuf, have_fg ? fg.text_cols : 0,
+           cwdbuf, cwdfit,
+           have_fg ? fg.cwd_x : 0,
+           have_fg ? fg.cwd_w : 0,
+           have_fg ? fg.cwd_cols : 0,
+           have_fg ? fg.text_x : 0,
+           have_fg ? fg.text_w : 0,
+           have_fg ? fg.icon_x : 0,
+           have_fg ? fg.icon_w : 0,
+           busybuf,
+           have_ml ? ml.busy_x : 0,
+           have_ml ? ml.busy_y : 0,
+           have_ml ? ml.busy_w : 0,
+           have_ml ? ml.busy_h : 0,
+           have_ml ? ml.busy_cols : 0);
+    fflush(stdout);
+  }
+}
+
+
 static uint64_t host_visual_hash_bytes(uint64_t h, const void *data,
                                         size_t len) {
   const unsigned char *p = data;
@@ -14371,6 +15128,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     int is_dir = 0;
     int body_y0;
     char dirtext[1024];
+    HostOutputFooterGeom out_fg;
+    int out_fg_ok = 0;
     uint64_t pbase;
     int g0;
     int g1;
@@ -14488,6 +15247,17 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         pbase = host_visual_hash_str(pbase, pmi.badge);
         pbase = host_visual_hash_i64(pbase, pmi.icon_kind);
         pbase = host_visual_hash_i64(pbase, pmi.modified);
+        pbase = host_visual_hash_i64(pbase, pmi.output);
+        if (pmi.output) {
+          pbase = host_visual_hash_i64(pbase, pmi.output_running);
+          pbase = host_visual_hash_i64(pbase, pmi.output_has_exit);
+          pbase = host_visual_hash_i64(pbase, pmi.output_exit_code);
+          pbase = host_visual_hash_i64(pbase, pmi.output_error);
+          pbase = host_visual_hash_str(pbase, pmi.output_state);
+          pbase = host_visual_hash_str(pbase, pmi.output_icon);
+          pbase = host_visual_hash_str(pbase, pmi.output_status_text);
+          pbase = host_visual_hash_str(pbase, pmi.output_modeline);
+        }
       }
       if (pml_geom) {
         pbase = host_visual_hash_i64(pbase, pml_g.row_y0);
@@ -14511,10 +15281,42 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         pbase = host_visual_hash_i64(pbase, pml_g.close_w);
         pbase = host_visual_hash_i64(pbase, pml_g.close_h);
         pbase = host_visual_hash_i64(pbase, pml_g.close_present);
+        pbase = host_visual_hash_i64(pbase, pml_g.busy_x);
+        pbase = host_visual_hash_i64(pbase, pml_g.busy_y);
+        pbase = host_visual_hash_i64(pbase, pml_g.busy_w);
+        pbase = host_visual_hash_i64(pbase, pml_g.busy_h);
+        pbase = host_visual_hash_i64(pbase, pml_g.busy_cols);
         pbase = host_visual_hash_i64(pbase,
             host_modeline_close_visible(h, &pml_g, focused));
       }
       pbase = host_visual_hash_str(pbase, dirtext);
+    }
+    memset(&out_fg, 0, sizeof(out_fg));
+    out_fg_ok = host_output_footer_pane_geom(h, v, p, x0, y0, x1, y1,
+                                             &out_fg);
+    pbase = host_visual_hash_i64(pbase, out_fg_ok);
+    if (out_fg_ok) {
+      pbase = host_visual_hash_i64(pbase, out_fg.y0);
+      pbase = host_visual_hash_i64(pbase, out_fg.y1);
+      pbase = host_visual_hash_i64(pbase, out_fg.x0);
+      pbase = host_visual_hash_i64(pbase, out_fg.x1);
+      pbase = host_visual_hash_i64(pbase, out_fg.busy_bg);
+      pbase = host_visual_hash_i64(pbase, out_fg.icon_x);
+      pbase = host_visual_hash_i64(pbase, out_fg.icon_y);
+      pbase = host_visual_hash_i64(pbase, out_fg.icon_w);
+      pbase = host_visual_hash_i64(pbase, out_fg.icon_h);
+      pbase = host_visual_hash_i64(pbase, out_fg.text_x);
+      pbase = host_visual_hash_i64(pbase, out_fg.text_w);
+      pbase = host_visual_hash_i64(pbase, out_fg.text_cols);
+      pbase = host_visual_hash_i64(pbase, out_fg.cwd_x);
+      pbase = host_visual_hash_i64(pbase, out_fg.cwd_w);
+      pbase = host_visual_hash_i64(pbase, out_fg.cwd_cols);
+      pbase = host_visual_hash_str(pbase, out_fg.state);
+      pbase = host_visual_hash_str(pbase, out_fg.icon);
+      pbase = host_visual_hash_str(pbase, out_fg.status_text);
+      pbase = host_visual_hash_str(pbase, out_fg.modeline_text);
+      pbase = host_visual_hash_str(pbase, out_fg.cwd_full);
+      pbase = host_visual_hash_str(pbase, out_fg.cwd_fit);
     }
     pbase = host_visual_hash_i64(pbase, editable_gutter);
     pbase = host_visual_hash_i64(pbase, gutter_left);
@@ -15377,6 +16179,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_log_modified_indicators(h);
     host_disk_popup_log_sync(h);
     host_log_modeline(h);
+    host_log_output_footers(h);
   }
   if (h->windowed_on && h->opt.quiet_log == 0) {
     printf("info service_render missing=%d payload=%zu ms=%.3f\n",
