@@ -614,6 +614,12 @@
         "id": "60/60",
         "tier": "full",
         "name": "todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks"
+      },
+      {
+        "seq": 61,
+        "id": "61/61",
+        "tier": "full",
+        "name": "todo 135 bounded host-window docker service op/security checks"
       }
     ],
     "fast_stages": [
@@ -646,9 +652,9 @@
       57
     ],
     "counts": {
-      "total": 60,
+      "total": 61,
       "fast": 27,
-      "full": 60
+      "full": 61
     }
   },
   "m5": {

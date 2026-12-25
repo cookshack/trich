@@ -60,10 +60,10 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   check('committed manifest matches live runners',
     cov.ok == 1 && cov.errors.length == 0,
     cov.errors.join('; '))
-  check('coverage counts full=184 fast=136',
-    cov.counts.full_total == 184 && cov.counts.fast_total == 136 &&
+  check('coverage counts full=185 fast=136',
+    cov.counts.full_total == 185 && cov.counts.fast_total == 136 &&
     cov.counts.host_full == 113 && cov.counts.host_fast == 105 &&
-    cov.counts.logic_full == 60 && cov.counts.logic_fast == 27 &&
+    cov.counts.logic_full == 61 && cov.counts.logic_fast == 27 &&
     cov.counts.m5_full == 11 && cov.counts.m5_fast == 4,
     JSON.stringify(cov.counts))
 }
@@ -128,8 +128,8 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   const data = JSON.parse(Fs.readFileSync(covJson, 'utf8'))
 
   check('test-coverage CLI passes and writes JSON',
-    r.status == 0 && /test-coverage: PASS full=184 fast=136/.test(r.stdout) &&
-    data.ok == 1 && data.counts.full_total == 184,
+    r.status == 0 && /test-coverage: PASS full=185 fast=136/.test(r.stdout) &&
+    data.ok == 1 && data.counts.full_total == 185,
     'status=' + r.status + ' out=' + r.stdout.slice(-200))
   const rm = run(coverageScript, [ '--matrix' ])
   check('test-coverage --matrix emits full matrix',
@@ -157,14 +157,14 @@ const live = { host: discoverHost(), logic: discoverLogic(), m5: discoverM5() }
   check('test-gate --fast --list plan',
     rf.status == 0 && jf.mode == 'fast' && jf.selected['host-wayland'].length == 105 &&
     jf.selected['logic-go'].length == 27 && jf.selected.m5.length == 4 &&
-    jf.skipped_details.length == 8 + 33 + 7,
+    jf.skipped_details.length == 8 + 34 + 7,
     'status=' + rf.status + ' out=' + rf.stdout.slice(0, 200))
   const rfull = run(gateScript, [ '--full', '--list' ])
   const jfull = JSON.parse(rfull.stdout)
   check('test-gate --full --list plan (no silent skips)',
     rfull.status == 0 && jfull.mode == 'full' &&
     jfull.selected['host-wayland'].length == 113 &&
-    jfull.selected['logic-go'].length == 60 && jfull.selected.m5.length == 9 &&
+    jfull.selected['logic-go'].length == 61 && jfull.selected.m5.length == 9 &&
     jfull.skipped['host-wayland'].length == 0 && jfull.skipped['logic-go'].length == 0 &&
     jfull.skipped.m5.length == 2 &&
     jfull.skipped_details.every(d => /replaced by orchestrator/.test(d.reason)),

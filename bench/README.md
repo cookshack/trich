@@ -684,7 +684,7 @@ below). Timing targets are informational and regression enforcement is opt-in
 via `perf-gate.mjs`.
 
 ```
-# Worker fast gate (documented subset: host fast scripts, logic-go 27/60,
+# Worker fast gate (documented subset: host fast scripts, logic-go 27/61,
 # m5/check --tier fast 4/11; <=30s target, lock wait reported separately)
 node bench/test-gate.mjs --fast \
   --json /tmp/opencode/test-gate-fast.json
@@ -712,11 +712,11 @@ node bench/perf-gate.mjs \
 ```
 
 - Tiers: host fast 105/113 scripts (runner-native `# fast: 0` exclusions
-  077/078/101; full = all 108 feature + 5 top-level scripts), logic-go 27/60
-  fast stages (full 60/60), m5 4/11 fast stages (`build`, `fixture`,
+  077/078/101; full = all 108 feature + 5 top-level scripts), logic-go 27/61
+  fast stages (full 61/61), m5 4/11 fast stages (`build`, `fixture`,
   `agent-cli-demo`, `contracts`; full 11/11 with `logic-go-test`/
   `host-wayland-check` explicitly replaced by orchestrator stages). Total
-  mapped entries: 184 full / 136 fast; `TEST-TIERS.md` is the committed count
+  mapped entries: 185 full / 136 fast; `TEST-TIERS.md` is the committed count
   matrix and `test-coverage.mjs` fails if live runners drift from the manifest
   or if fast references anything outside full / full skips anything silently.
 - Orchestration: one `build` prerequisite then longest-first bounded CPU-slot
@@ -823,7 +823,7 @@ refreshed `test-tiers.json`/`TEST-TIERS.md`/coverage selftest expectations for
 the landed host scripts 144–164 (including recovered 154 `per-buffer-cwd`,
 todo 064 163 `top-options-polish`, and todo 070 164 `symbol-polish`) and logic
 stage 55 name: coverage parity and `test-gate-selftest.mjs` pass
-(184 full / 136 fast mapped entries); future host test additions must refresh
+(185 full / 136 fast mapped entries); future host test additions must refresh
 manifest/matrix/selftest counts with negative coverage. Committed
 forward/latency/build/launcher
 benchmark artifacts still predate the drained repo history, so

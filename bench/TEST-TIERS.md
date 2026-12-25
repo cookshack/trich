@@ -10,9 +10,9 @@ parity with `node bench/test-coverage.mjs` (CI/lead gate).
 | --- | ---: | ---: |
 | host-wayland feature scripts | 108 | 105 |
 | host-wayland top-level scripts | 5 | 0 |
-| logic-go stages | 60 | 27 |
+| logic-go stages | 61 | 27 |
 | m5/check stages | 11 | 4 |
-| **total mapped entries** | **184** | **136** |
+| **total mapped entries** | **185** | **136** |
 
 Coverage parity: PASS
 
@@ -198,6 +198,7 @@ Coverage parity: PASS
 | 58 | `58/58` | full | todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks |
 | 59 | `59/59` | full | todo 076 native markdown parser/render/view/links/restore checks |
 | 60 | `60/60` | full | todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks |
+| 61 | `61/61` | full | todo 135 bounded host-window docker service op/security checks |
 
 ## m5/check stages
 
@@ -215,10 +216,10 @@ Coverage parity: PASS
 | `m5-perf` | full | m5 cold/warm/restore perf budgets |
 | `m5-workflow` | full | m5 workflow-host.sh |
 
-Full orchestration runs host-wayland (all + top-level), logic-go (all 60) and
+Full orchestration runs host-wayland (all + top-level), logic-go (all 61) and
 m5/check `--skip-logic --skip-host`; the two skipped m5 stages are replaced by
 the orchestrator `logic-go` / `host-wayland` full stages (no silent skips).
-Fast orchestration overlaps manifest host fast scripts (105/113), logic `--fast` (27/60),
+Fast orchestration overlaps manifest host fast scripts (105/113), logic `--fast` (27/61),
 and m5 `--tier fast` (4/11); all other stages are listed under `skipped` in the
 gate JSON. Lock: full = exclusive outer heavy lock; fast = fast-gate lock +
 shared heavy lock (serialized fast, excludes/waits for full).
@@ -336,7 +337,7 @@ Direct runner defaults are conservative and have no hidden retry policy:
   scripts 144–164 (including recovered 154 `per-buffer-cwd`, todo 064
   163 `top-options-polish` and todo 070 164 `symbol-polish`) and logic
   stage 55/120 prose in `test-tiers.json`; coverage parity and
-  `test-gate-selftest.mjs` expected counts are refreshed to 184/136 full/fast.
+  `test-gate-selftest.mjs` expected counts are refreshed to 185/136 full/fast.
   Committed forward/latency/build/
   launcher-level benchmark artifacts still predate the drained repo history
   and stay stale/red until todo 112 phase-B recapture on a clean reachable
