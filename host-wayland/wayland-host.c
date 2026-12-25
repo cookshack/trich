@@ -5668,6 +5668,22 @@ static int init_service_client(Host *h) {
            service_client_processes_granted(h->svc));
     printf("info service_process_actions granted=%d\n",
            service_client_has_negotiated(h->svc, "process-actions"));
+    if (service_client_docker_access_present(h->svc) ||
+        service_client_has_negotiated(h->svc, "docker") ||
+        service_client_has_negotiated(h->svc, "docker-actions")) {
+      char dpol[64], drsn[96];
+
+      log_escape_text(service_client_docker_stop_policy(h->svc), dpol,
+                      sizeof(dpol));
+      log_escape_text(service_client_docker_stop_reason(h->svc), drsn,
+                      sizeof(drsn));
+      printf("info service_docker_access present=%d granted=%d "
+             "negotiated=%d stop_granted=%d stop_policy=%s stop_reason=%s\n",
+             service_client_docker_access_present(h->svc),
+             service_client_docker_granted(h->svc),
+             service_client_has_negotiated(h->svc, "docker"), 
+             service_client_docker_stop_granted(h->svc), dpol, drsn);
+    }
   }
   if (h->opt.windowed_view) {
     if (fallback) {

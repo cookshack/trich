@@ -116,6 +116,32 @@ void host_docker_sanitize(const char *raw, char *out, size_t cap) {
         i++;
       continue;
     }
+    if ((docker_ci_prefix(tmp + i, "http://") ||
+         docker_ci_prefix(tmp + i, "https://")) &&
+        n + 5 < cap) {
+      memcpy(out + n, "[url]", 5);
+      n += 5;
+      while (i < t && tmp[i] != ' ' && tmp[i] != '"' && tmp[i] != '\'' &&
+             tmp[i] != '<' && tmp[i] != '>')
+        i++;
+      continue;
+    }
+    if (tmp[i] == '/' &&
+        (i == 0 || strchr(" \t\"'([{=:,", tmp[i - 1]) != NULL) &&
+        n + 6 < cap) {
+      memcpy(out + n, "[path]", 6);
+      n += 6;
+      i++;
+      while (i < t) {
+        unsigned char c = (unsigned char)tmp[i];
+
+        if (!(isalnum(c) || c == '.' || c == '_' || c == '~' || c == '@' ||
+              c == '%' || c == '+' || c == '-' || c == '/'))
+          break;
+        i++;
+      }
+      continue;
+    }
     out[n++] = tmp[i++];
   }
   /* Trim a possibly cut trailing UTF-8 sequence so display stays valid. */
@@ -386,10 +412,28 @@ static int docker_role_allows_stop(const Host *h) {
   return 1;
 }
 
+static int docker_access_role_denied_reason(const Host *h, const char **out) {
+  if (docker_role_allows_stop(h))
+    return 0;
+  if (out)
+    *out = "read_only_role";
+  return 1;
+}
+
 static int docker_capability_granted(const Host *h) {
   if (!h || !h->svc)
     return 0;
+  if (docker_access_role_denied_reason(h, NULL))
+    return 0;
   return service_client_docker_granted(h->svc);
+}
+
+static const char *docker_capability_denied_reason(const Host *h) {
+  const char *reason = NULL;
+
+  if (docker_access_role_denied_reason(h, &reason))
+    return reason ? reason : "read_only_role";
+  return "missing_action_capability";
 }
 
 static int docker_stop_policy_deferred(const Host *h) {
@@ -402,10 +446,8 @@ static int docker_stop_policy_deferred(const Host *h) {
     return 0;
   policy = service_client_docker_stop_policy(h->svc);
   reason = service_client_docker_stop_reason(h->svc);
-  if ((policy && strcmp(policy, "deferred") == 0) ||
-      (reason && strcmp(reason, "owner_approval_required") == 0))
-    return 1;
-  return 1;
+  return (policy && strcmp(policy, "deferred") == 0) ||
+         (reason && strcmp(reason, "owner_approval_required") == 0);
 }
 
 static int docker_stop_granted(const Host *h) {
@@ -420,13 +462,35 @@ static const char *docker_stop_denied_reason(const Host *h) {
   if (!h || !h->svc || !docker_capability_granted(h))
     return "missing_action_capability";
   reason = service_client_docker_stop_reason(h->svc);
-  return reason && reason[0] ? reason : "stop_deferred";
+  if (reason && reason[0])
+    return reason;
+  return docker_stop_policy_deferred(h) ? "stop_deferred" : "stop_unavailable";
 }
 
 static const char *docker_stop_denied_message(const Host *h) {
   if (docker_stop_policy_deferred(h))
     return "Container stop is deferred pending owner approval";
   return "Container stop is unavailable for this window";
+}
+
+static void docker_log_stop_denied(const Host *h, const char *shortid,
+                                   const char *source, int rows) {
+  char polbuf[48];
+  char rsbuf[80];
+  const char *policy = h && h->svc ? service_client_docker_stop_policy(h->svc)
+                                   : "";
+  const char *reason = docker_stop_denied_reason(h);
+
+  host_docker_sanitize(policy && policy[0] ? policy : "deferred", polbuf,
+                       sizeof(polbuf));
+  host_docker_sanitize(reason, rsbuf, sizeof(rsbuf));
+  printf("info host_docker_stop action=stop ok=0 code=capability_denied "
+         "capability=docker-stop policy=%s reason=%s stop_enabled=0 "
+         "read_only=1 no_mutation=1 container=%s rows=%d denied=1 "
+         "mode=host_policy source=%s\n",
+         polbuf, rsbuf, shortid ? shortid : "", rows,
+         source && source[0] ? source : "window");
+  fflush(stdout);
 }
 
 static void docker_log_action(const Host *h, const char *action,
@@ -437,16 +501,19 @@ static void docker_log_action(const Host *h, const char *action,
   char idbuf[32];
   char codebuf[96];
   char reasonbuf[96];
+  char decisionbuf[64];
 
   host_docker_short_id(short_id ? short_id : "", idbuf, sizeof(idbuf));
   host_docker_sanitize(code ? code : "", codebuf, sizeof(codebuf));
   host_docker_sanitize(reason ? reason : "", reasonbuf, sizeof(reasonbuf));
+  host_docker_sanitize(decision ? decision : "", decisionbuf,
+                       sizeof(decisionbuf));
   printf("info host_docker_action action=%s result=%s ok=%d response_ok=%d "
          "code=%s decision=%s reason=%s source=%s container=%s actor=window "
          "no_mutation=%d\n",
          action ? action : "", result ? result : "", ok ? 1 : 0,
-         response_ok ? 1 : 0, codebuf, decision ? decision : "",
-         reasonbuf, source && source[0] ? source : "window", idbuf,
+         response_ok ? 1 : 0, codebuf, decisionbuf, reasonbuf,
+         source && source[0] ? source : "window", idbuf,
          no_mutation ? 1 : 0);
   fflush(stdout);
   (void)h;
@@ -455,6 +522,8 @@ static void docker_log_action(const Host *h, const char *action,
 static int docker_cancel_inflight(Host *h, const char *rid, const char *source) {
   char esc[128];
   char fields[256];
+  char ridbuf[64];
+  char codebuf[96];
   int ok;
   int response_ok;
   const char *code;
@@ -468,9 +537,11 @@ static int docker_cancel_inflight(Host *h, const char *rid, const char *source) 
   ok = host_send_window_request(h, "docker", fields);
   response_ok = ok && service_client_last_ok(h->svc);
   code = ok ? service_client_last_code(h->svc) : "send_failed";
+  host_docker_sanitize(rid, ridbuf, sizeof(ridbuf));
+  host_docker_sanitize(code ? code : "", codebuf, sizeof(codebuf));
   printf("info host_docker_cancel id=%s ok=%d response_ok=%d code=%s "
          "source=%s\n",
-         rid, ok, response_ok, code ? code : "",
+         ridbuf, ok, response_ok, codebuf,
          source && source[0] ? source : "window");
   fflush(stdout);
   return response_ok;
@@ -484,6 +555,26 @@ static int docker_request_list(Host *h, const char *source) {
 
   if (!h || !h->svc)
     return 0;
+  if (!docker_capability_granted(h)) {
+    h->docker.list_in_flight = 0;
+    h->docker.list_request_id = 0;
+    h->docker.list_request_id_str[0] = '\0';
+    h->docker.list_state = 3;
+    h->docker.list_seen = 1;
+    docker_store_code(h->docker.list_code, sizeof(h->docker.list_code),
+                      "capability_denied");
+    if (h->docker.n_rows == 0)
+      h->docker.selection = -1;
+    printf("info host_docker_list action=list ok=0 code=capability_denied "
+           "rows=%d row_count=%d selection=%d denied=1 reason=%s source=%s\n",
+           h->docker.n_rows, h->docker.row_count, h->docker.selection,
+           docker_capability_denied_reason(h),
+           source && source[0] ? source : "window");
+    fflush(stdout);
+    host_yell(h, "docker", "Permission denied");
+    h->redraw_needed = 1;
+    return 0;
+  }
   if (h->docker.list_in_flight && h->docker.list_request_id_str[0]) {
     char oldrid[32];
 
@@ -541,6 +632,25 @@ static int docker_request_details(Host *h, const char *container_id,
 
   if (!h || !h->svc || !container_id || !container_id[0])
     return 0;
+  if (!docker_capability_granted(h)) {
+    h->docker.details_in_flight = 0;
+    h->docker.details_request_id = 0;
+    h->docker.details_request_id_str[0] = '\0';
+    h->docker.details_state = 3;
+    h->docker.details_seen = 1;
+    h->docker.details_have = 0;
+    docker_store_code(h->docker.details_code, sizeof(h->docker.details_code),
+                      "capability_denied");
+    printf("info host_docker_details action=details ok=0 "
+           "code=capability_denied container=%s denied=1 reason=%s "
+           "source=%s\n", h->docker.details_short_id,
+           docker_capability_denied_reason(h),
+           source && source[0] ? source : "window");
+    fflush(stdout);
+    host_yell(h, "docker", "Permission denied");
+    h->redraw_needed = 1;
+    return 0;
+  }
   if (h->docker.details_in_flight && h->docker.details_request_id_str[0]) {
     char oldrid[32];
 
@@ -812,6 +922,14 @@ int host_docker_open(Host *h, const char *source) {
 
   if (!h || !h->svc)
     return 0;
+  if (!docker_capability_granted(h)) {
+    printf("info host_docker action=open result=denied ok=0 "
+           "code=capability_denied reason=%s source=%s\n",
+           docker_capability_denied_reason(h), src);
+    fflush(stdout);
+    host_yell(h, "docker", "Permission denied");
+    return 0;
+  }
   existed = host_special_builtin_live(h, HOST_SPECIAL_VIEW_DOCKER);
   if (!host_builtin_open_ui(h, HOST_SPECIAL_VIEW_DOCKER, src, "open", 0)) {
     printf("info host_docker action=open result=failed ok=0 source=%s\n",
@@ -937,8 +1055,8 @@ int host_docker_stop(Host *h, const char *source) {
   if (!docker_capability_granted(h)) {
     host_yell(h, "docker", "Container stop is unavailable for this window");
     docker_log_action(h, "stop", "denied", 0, 0, "capability_denied",
-                      "denied", "missing_action_capability", src, shortid,
-                      1);
+                      "denied", docker_capability_denied_reason(h), src,
+                      shortid, 1);
     return 0;
   }
   if (!docker_stop_granted(h)) {
@@ -946,6 +1064,7 @@ int host_docker_stop(Host *h, const char *source) {
     docker_log_action(h, "stop", "denied", 0, 0, "capability_denied",
                       "denied", docker_stop_denied_reason(h), src, shortid,
                       1);
+    docker_log_stop_denied(h, shortid, src, h->docker.n_rows);
     return 0;
   }
   if (h->docker.stop_in_flight) {
@@ -1035,7 +1154,8 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
   }
   if (!docker_capability_granted(h)) {
     docker_log_action(h, "stop", "denied", 0, 0, "capability_denied",
-                      "denied", "missing_action_capability", src, shortid, 1);
+                      "denied", docker_capability_denied_reason(h), src,
+                      shortid, 1);
     host_yell(h, "docker", "Container stop is unavailable for this window");
     return 0;
   }
@@ -1043,6 +1163,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
     docker_log_action(h, "stop", "denied", 0, 0, "capability_denied",
                       "denied", docker_stop_denied_reason(h), src, shortid,
                       1);
+    docker_log_stop_denied(h, shortid, src, h->docker.n_rows);
     host_yell(h, "docker", docker_stop_denied_message(h));
     return 0;
   }

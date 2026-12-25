@@ -4414,6 +4414,8 @@ static void docker_result_parse(ServiceDockerResult *r, const JVal *root,
     r->count = (int)jint(root, "container_count", 0);
   r->row_count = (int)jint(root, "row_count", 0);
   r->truncated = jbool(root, "truncated", 0);
+  if (r->output_truncated || r->rows_truncated || r->fields_truncated)
+    r->truncated = 1;
   r->timed_out = jbool(root, "timed_out", 0);
   r->cancelled = jbool(root, "cancelled", 0);
   r->timeout_ms = (int)jint(root, "timeout_ms", 0);
@@ -5691,8 +5693,6 @@ int service_client_docker(ServiceClient *c, int *id_out, const char *action,
   }
   if (container && container[0]) {
     if (sb_puts(&b, ",\"container\":") != 0 ||
-        sb_json_string(&b, container) != 0 ||
-        sb_puts(&b, ",\"container_id\":") != 0 ||
         sb_json_string(&b, container) != 0) {
       free(b.data);
       snprintf(errbuf, errcap, "out of memory");
