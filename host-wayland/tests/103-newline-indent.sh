@@ -66,6 +66,7 @@ describe-key open
 describe-key key }
 describe-key open
 describe-key key C-m
+describe-key close
 point 28
 key }
 key C-j

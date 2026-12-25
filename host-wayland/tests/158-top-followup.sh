@@ -121,6 +121,7 @@ describe-key open
 describe-key key M
 describe-key open
 describe-key key P
+describe-key close
 command open top toggle
 key Escape
 key A-x

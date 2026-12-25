@@ -492,6 +492,7 @@ describe-key open
 describe-key key r
 describe-key open
 describe-key key C-c A-r
+describe-key close
 key e
 command run rich
 markdown status

@@ -63,6 +63,7 @@ describe-key open
 describe-key key A-/
 describe-key open
 describe-key key M-/
+describe-key close
 point 21
 key A-/
 key A-/

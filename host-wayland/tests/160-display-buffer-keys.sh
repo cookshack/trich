@@ -340,6 +340,7 @@ describe-key open
 describe-key key Space
 describe-key open
 describe-key key Backspace
+describe-key close
 key q
 open-file note.txt 1 1
 describe-command view about

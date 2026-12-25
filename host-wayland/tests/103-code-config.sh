@@ -342,7 +342,7 @@ one(step(39).configs, /host_code_config action=list kind=all session=ses_main vi
 // 40-41: C-h k describes b on Code surface; prior selection/episode intact.
 one(step(40).prompts, /host_prompt active=1 kind=describe-key .*event=open/)
 one(step(41).describes, /^info describe_key key="b" command="set agent build" .*context="service" mode=code found=1/)
-status(41, /status: Code: Fix parser  ses_main  busy  agent=planner  model=openai\/gpt-5  variant=high  \[describe_key: b -> set agent build\]/)
+status(41, /Help: Describe Key  b -> set agent build  \[describe_key: b -> set agent build\]/)
 
 // Final state integrity: no isolation/subagent changes; error steps didn't
 // mutate the focused session; new session from step 2 stayed build/no model.

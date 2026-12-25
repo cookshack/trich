@@ -109,6 +109,7 @@ describe-key open
 describe-key key A-,
 describe-key open
 describe-key key A-.
+describe-key close
 scroll -1000
 scroll 10
 key A-,
@@ -201,11 +202,11 @@ for (const [ name, key, desc ] of [
 has(4, /^info describe_key key="A-," command="top of pane" desc="Move to first visible line of focused pane" context="service" mode=editable found=1$/, 'describe A-,')
 has(6, /^info describe_key key="A\-\." command="bottom of pane" desc="Move to last visible line of focused pane" context="service" mode=editable found=1$/, 'describe A-.')
 
-const before = checkPane(8, 10)
+const before = checkPane(9, 10)
 if (!(before.rows > 1 && before.rows < 80)) fail('unexpected pane rows ' + before.rows)
 
 // key A-,: top visible line start (line 10 offset 80), scroll stays 10.
-const top = has(9, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable editable=1 /, 'A-, host_pane_edge')
+const top = has(10, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable editable=1 /, 'A-, host_pane_edge')
 for (const [ k, v ] of [ [ 'target_line', 10 ], [ 'rows', before.rows ],
   [ 'lines', 80 ], [ 'first_line', 10 ], [ 'first_line_after', 10 ],
   [ 'point_offset', 0 ], [ 'target_offset', 80 ], [ 'moved', 1 ],
@@ -213,13 +214,13 @@ for (const [ k, v ] of [ [ 'target_line', 10 ], [ 'rows', before.rows ],
   if (Number(field(top, k)) !== v) fail('A-, ' + k + ' want ' + v + ': ' + top)
 }
 if (field(top, 'result') !== 'ok') fail('A-, result: ' + top)
-has(9, /^info window_event .*event=\["command","set-point","80"\]$/, 'A-, set-point event')
-none(9, /^info window_request .*op=view-scroll /, 'A-, no view-scroll')
-checkPane(9, 10)
-checkPoint(9, 10, 80)
+has(10, /^info window_event .*event=\["command","set-point","80"\]$/, 'A-, set-point event')
+none(10, /^info window_request .*op=view-scroll /, 'A-, no view-scroll')
+checkPane(10, 10)
+checkPoint(10, 10, 80)
 
 // key A-.: last visible line start, scroll stays 10.
-const bottom = has(10, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable editable=1 /, 'A-. host_pane_edge')
+const bottom = has(11, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable editable=1 /, 'A-. host_pane_edge')
 const rows = Number(field(bottom, 'rows'))
 if (!(rows > 0 && rows <= before.rows)) fail('A-. rows invalid: ' + bottom)
 const wantBottom = Math.min(10 + rows - 1, 79)
@@ -230,99 +231,99 @@ for (const [ k, v ] of [ [ 'target_line', wantBottom ], [ 'lines', 80 ],
   if (Number(field(bottom, k)) !== v) fail('A-. ' + k + ' want ' + v + ': ' + bottom)
 }
 if (field(bottom, 'result') !== 'ok') fail('A-. result: ' + bottom)
-has(10, new RegExp('^info window_event .*event=\\["command","set-point","' + off(wantBottom) + '"\\]$'), 'A-. set-point event')
-none(10, /^info window_request .*op=view-scroll /, 'A-. no view-scroll')
-checkPane(10, 10)
-checkPoint(10, wantBottom, off(wantBottom))
+has(11, new RegExp('^info window_event .*event=\\["command","set-point","' + off(wantBottom) + '"\\]$'), 'A-. set-point event')
+none(11, /^info window_request .*op=view-scroll /, 'A-. no view-scroll')
+checkPane(11, 10)
+checkPoint(11, wantBottom, off(wantBottom))
 
 // Existing A-< / A-> buffer edges unchanged.
-has(11, /^info window_event .*event=\["key","A-<"\]$/, 'A-< event')
-none(11, /^info host_pane_edge /, 'A-< not pane edge')
-checkPoint(11, 0, 0)
-has(12, /^info window_event .*event=\["key","A->"\]$/, 'A-> event')
-none(12, /^info host_pane_edge /, 'A-> not pane edge')
-checkPoint(12, 79, longSize, 7)
+has(12, /^info window_event .*event=\["key","A-<"\]$/, 'A-< event')
+none(12, /^info host_pane_edge /, 'A-< not pane edge')
+checkPoint(12, 0, 0)
+has(13, /^info window_event .*event=\["key","A->"\]$/, 'A-> event')
+none(13, /^info host_pane_edge /, 'A-> not pane edge')
+checkPoint(13, 79, longSize, 7)
 
 // command run top/bottom of pane (direct source).
-checkPane(14, 10)
-has(15, /^info host_command kind=execute command="top of pane" source=direct context=service ok=1 result=ok /, 'command run top')
-has(15, /^info host_pane_edge action=top key=A-, source=direct context=service mode=editable .*target_line=10 .*first_line=10 first_line_after=10 .*target_offset=80 .*result=ok$/, 'command top action')
-none(15, /^info window_request .*op=view-scroll /, 'command top no view-scroll')
 checkPane(15, 10)
-checkPoint(15, 10, 80)
-const cbottom = has(16, /^info host_pane_edge action=bottom key=A-\. source=direct context=service mode=editable /, 'command bottom action')
+has(16, /^info host_command kind=execute command="top of pane" source=direct context=service ok=1 result=ok /, 'command run top')
+has(16, /^info host_pane_edge action=top key=A-, source=direct context=service mode=editable .*target_line=10 .*first_line=10 first_line_after=10 .*target_offset=80 .*result=ok$/, 'command top action')
+none(16, /^info window_request .*op=view-scroll /, 'command top no view-scroll')
+checkPane(16, 10)
+checkPoint(16, 10, 80)
+const cbottom = has(17, /^info host_pane_edge action=bottom key=A-\. source=direct context=service mode=editable /, 'command bottom action')
 const crows = Number(field(cbottom, 'rows'))
 const cwant = Math.min(10 + crows - 1, 79)
 if (Number(field(cbottom, 'target_line')) !== cwant ||
     Number(field(cbottom, 'target_offset')) !== off(cwant) ||
     Number(field(cbottom, 'first_line_after')) !== 10)
   fail('command bottom mismatch: ' + cbottom)
-none(16, /^info window_request .*op=view-scroll /, 'command bottom no view-scroll')
-checkPane(16, 10)
-checkPoint(16, cwant, off(cwant))
+none(17, /^info window_request .*op=view-scroll /, 'command bottom no view-scroll')
+checkPane(17, 10)
+checkPoint(17, cwant, off(cwant))
 
 // Script hooks top-of-pane / bottom-of-pane (script source).
-checkPane(18, 10)
-has(19, /^info host_command kind=execute command="top of pane" source=script context=service ok=1 result=ok /, 'script top')
-has(19, /^info host_pane_edge action=top key=A-, source=script context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'script top action')
-none(19, /^info window_request .*op=view-scroll /, 'script top no view-scroll')
 checkPane(19, 10)
-checkPoint(19, 10, 80)
-has(20, /^info host_command kind=execute command="bottom of pane" source=script context=service ok=1 result=ok /, 'script bottom')
-const sbottom = has(20, /^info host_pane_edge action=bottom key=A-\. source=script context=service mode=editable /, 'script bottom action')
+has(20, /^info host_command kind=execute command="top of pane" source=script context=service ok=1 result=ok /, 'script top')
+has(20, /^info host_pane_edge action=top key=A-, source=script context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'script top action')
+none(20, /^info window_request .*op=view-scroll /, 'script top no view-scroll')
+checkPane(20, 10)
+checkPoint(20, 10, 80)
+has(21, /^info host_command kind=execute command="bottom of pane" source=script context=service ok=1 result=ok /, 'script bottom')
+const sbottom = has(21, /^info host_pane_edge action=bottom key=A-\. source=script context=service mode=editable /, 'script bottom action')
 const srows = Number(field(sbottom, 'rows'))
 const swant = Math.min(10 + srows - 1, 79)
 if (Number(field(sbottom, 'target_line')) !== swant ||
     Number(field(sbottom, 'target_offset')) !== off(swant) ||
     Number(field(sbottom, 'first_line_after')) !== 10)
   fail('script bottom mismatch: ' + sbottom)
-none(20, /^info window_request .*op=view-scroll /, 'script bottom no view-scroll')
-checkPane(20, 10)
-checkPoint(20, swant, off(swant))
+none(21, /^info window_request .*op=view-scroll /, 'script bottom no view-scroll')
+checkPane(21, 10)
+checkPoint(21, swant, off(swant))
 
 // Profile bindings C-c t / C-c b.
-checkPane(22, 10)
-has(23, /^info profile_binding key="C-c t" command="top of pane" source=key$/, 'profile top binding')
-has(23, /^info host_command kind=execute command="top of pane" source=key context=service ok=1 result=ok /, 'profile top command')
-has(23, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'profile top action')
-none(23, /^info window_request .*op=view-scroll /, 'profile top no view-scroll')
 checkPane(23, 10)
-checkPoint(23, 10, 80)
-has(24, /^info profile_binding key="C-c b" command="bottom of pane" source=key$/, 'profile bottom binding')
-const pbottom = has(24, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable /, 'profile bottom action')
+has(24, /^info profile_binding key="C-c t" command="top of pane" source=key$/, 'profile top binding')
+has(24, /^info host_command kind=execute command="top of pane" source=key context=service ok=1 result=ok /, 'profile top command')
+has(24, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'profile top action')
+none(24, /^info window_request .*op=view-scroll /, 'profile top no view-scroll')
+checkPane(24, 10)
+checkPoint(24, 10, 80)
+has(25, /^info profile_binding key="C-c b" command="bottom of pane" source=key$/, 'profile bottom binding')
+const pbottom = has(25, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable /, 'profile bottom action')
 const prows = Number(field(pbottom, 'rows'))
 const pwant = Math.min(10 + prows - 1, 79)
 if (Number(field(pbottom, 'target_line')) !== pwant ||
     Number(field(pbottom, 'target_offset')) !== off(pwant) ||
     Number(field(pbottom, 'first_line_after')) !== 10)
   fail('profile bottom mismatch: ' + pbottom)
-none(24, /^info window_request .*op=view-scroll /, 'profile bottom no view-scroll')
-checkPane(24, 10)
-checkPoint(24, pwant, off(pwant))
+none(25, /^info window_request .*op=view-scroll /, 'profile bottom no view-scroll')
+checkPane(25, 10)
+checkPoint(25, pwant, off(pwant))
 
 // Real xkb Alt+comma / Alt+period path.
-checkPane(26, 10)
-has(28, /^key source=wayland keycode=51 .*alt=1 .*token=A-, /, 'raw Alt+comma token')
-has(28, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'raw Alt+comma action')
-none(28, /^info window_request .*op=view-scroll /, 'raw top no view-scroll')
-checkPoint(28, 10, 80)
-has(32, /^key source=wayland keycode=52 .*alt=1 .*token=A-\. /, 'raw Alt+period token')
-const rbottom = has(32, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable /, 'raw Alt+period action')
+checkPane(27, 10)
+has(29, /^key source=wayland keycode=51 .*alt=1 .*token=A-, /, 'raw Alt+comma token')
+has(29, /^info host_pane_edge action=top key=A-, source=key context=service mode=editable .*target_line=10 .*first_line_after=10 .*target_offset=80 .*result=ok$/, 'raw Alt+comma action')
+none(29, /^info window_request .*op=view-scroll /, 'raw top no view-scroll')
+checkPoint(29, 10, 80)
+has(33, /^key source=wayland keycode=52 .*alt=1 .*token=A-\. /, 'raw Alt+period token')
+const rbottom = has(33, /^info host_pane_edge action=bottom key=A-\. source=key context=service mode=editable /, 'raw Alt+period action')
 const rrows = Number(field(rbottom, 'rows'))
 const rwant = Math.min(10 + rrows - 1, 79)
 if (Number(field(rbottom, 'target_line')) !== rwant ||
     Number(field(rbottom, 'target_offset')) !== off(rwant) ||
     Number(field(rbottom, 'first_line_after')) !== 10)
   fail('raw bottom mismatch: ' + rbottom)
-none(32, /^info window_request .*op=view-scroll /, 'raw bottom no view-scroll')
-checkPoint(32, rwant, off(rwant))
+none(33, /^info window_request .*op=view-scroll /, 'raw bottom no view-scroll')
+checkPoint(33, rwant, off(rwant))
 console.log('  pane-edges ' + mode + ' A commands/keys/profile/rawkey PASS')
 NODE
 
-  check_ppm_ink "$PE_STEPS/main/step-08.ppm" 800 400 100
   check_ppm_ink "$PE_STEPS/main/step-09.ppm" 800 400 100
+  check_ppm_ink "$PE_STEPS/main/step-10.ppm" 800 400 100
   check_ppm_ink "$DIR/main.ppm" 800 400 100
-  if cmp -s "$PE_STEPS/main/step-08.ppm" "$PE_STEPS/main/step-09.ppm"; then
+  if cmp -s "$PE_STEPS/main/step-09.ppm" "$PE_STEPS/main/step-10.ppm"; then
     echo "test: pane-edges $pe_mode A comma did not move visible cursor/active line" >&2
     exit 1
   fi

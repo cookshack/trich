@@ -135,6 +135,7 @@ key Enter
 key C-x k
 describe-key open
 describe-key key C-x k
+describe-key close
 key A-x
 text close buffer
 key Enter
@@ -254,50 +255,50 @@ one(step(11).prompts, /host_prompt active=1 kind=describe-key .*event=open/, 'de
 one(step(12).describe, /describe_key key="C-x k" command="close buffer" desc="Close active buffer" context="service" mode=code found=1$/, 'describe-key C-x k close buffer on Code')
 
 // Steps 13-15: A-x execute close buffer on Keep One Code closes it.
-one(step(13).overlays, /execute_overlay active=1 kind=execute needle="" .*mode=code$/, 'A-x overlay on Code')
-one(step(15).reqs, /op=close-buffer /, 'A-x close buffer on Code request')
-one(step(15).closeLogs, /phase=close .*response_ok=1 .*code= /, 'A-x close buffer on Code ok')
+one(step(14).overlays, /execute_overlay active=1 kind=execute needle="" .*mode=code$/, 'A-x overlay on Code')
+one(step(16).reqs, /op=close-buffer /, 'A-x close buffer on Code request')
+one(step(16).closeLogs, /phase=close .*response_ok=1 .*code= /, 'A-x close buffer on Code ok')
 
 // Step 19 command run close buffer on Command Three Code.
-one([step(18).line], /active_kind=external-stream active_title="Code: Command Three"/, 'Command Three Code active')
-one(step(19).commands, /host_command kind=execute command="close buffer" source=direct context=service ok=1 result=ok .*mode=code$/, 'command run close buffer Code ok')
-one(step(19).reqs, /op=close-buffer /, 'command run close buffer Code request')
-one(step(19).closeLogs, /phase=close .*response_ok=1 .*code= /, 'command run close buffer Code log')
+one([step(19).line], /active_kind=external-stream active_title="Code: Command Three"/, 'Command Three Code active')
+one(step(20).commands, /host_command kind=execute command="close buffer" source=direct context=service ok=1 result=ok .*mode=code$/, 'command run close buffer Code ok')
+one(step(20).reqs, /op=close-buffer /, 'command run close buffer Code request')
+one(step(20).closeLogs, /phase=close .*response_ok=1 .*code= /, 'command run close buffer Code log')
 
 // Step 23 profile binding C-c k dispatch to close buffer on Profile Four Code.
-one([step(22).line], /active_kind=external-stream active_title="Code: Profile Four"/, 'Profile Four Code active')
-one(step(23).commands, /host_command kind=execute command="close buffer" source=key context=service ok=1 result=ok .*mode=code$/, 'profile C-c k close buffer Code ok')
-one(step(23).reqs, /op=close-buffer /, 'profile C-c k close buffer request')
-one(step(23).closeLogs, /phase=close .*response_ok=1 .*code= /, 'profile C-c k close buffer log')
+one([step(23).line], /active_kind=external-stream active_title="Code: Profile Four"/, 'Profile Four Code active')
+one(step(24).commands, /host_command kind=execute command="close buffer" source=key context=service ok=1 result=ok .*mode=code$/, 'profile C-c k close buffer Code ok')
+one(step(24).reqs, /op=close-buffer /, 'profile C-c k close buffer request')
+one(step(24).closeLogs, /phase=close .*response_ok=1 .*code= /, 'profile C-c k close buffer log')
 
 // Step 28 C-x k on shell output view.
-one([step(27).line], /active_kind=output /, 'shell output focused before close')
-one(step(28).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k output close ok')
-one(step(28).reqs, /op=close-buffer /, 'C-x k output close request')
-one([steps[28].line], /active_kind=editable|active_kind=markdown|active_kind=listing|active_kind=external-stream/, 'output close deterministic fallback')
+one([step(28).line], /active_kind=output /, 'shell output focused before close')
+one(step(29).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k output close ok')
+one(step(29).reqs, /op=close-buffer /, 'C-x k output close request')
+one([steps[29].line], /active_kind=editable|active_kind=markdown|active_kind=listing|active_kind=external-stream/, 'output close deterministic fallback')
 
 // Step 30 C-x k on top/processes view.
-one([step(29).line], /active_kind=processes /, 'top/processes focused before close')
-one(step(30).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k top close ok')
-one(step(30).reqs, /op=close-buffer /, 'C-x k top close request')
-if (/active_kind=processes /.test(steps[30].line))
-  fail('top/processes view remained focused after close: ' + steps[30].line)
+one([step(30).line], /active_kind=processes /, 'top/processes focused before close')
+one(step(31).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k top close ok')
+one(step(31).reqs, /op=close-buffer /, 'C-x k top close request')
+if (/active_kind=processes /.test(steps[31].line))
+  fail('top/processes view remained focused after close: ' + steps[31].line)
 
 // Steps 31-33: A-x prompt then command run close buffer closes only the prompt.
-one(step(33).results, /host_prompt_result kind=execute action=cancel/, 'command close buffer cancels A-x prompt')
-one(step(33).closeLogs, /phase=close .*source=direct action=direct choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'command close buffer prompt log')
-none(step(33).reqs, /op=close-buffer /, 'closing prompt sent close-buffer')
+one(step(34).results, /host_prompt_result kind=execute action=cancel/, 'command close buffer cancels A-x prompt')
+one(step(34).closeLogs, /phase=close .*source=direct action=direct choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'command close buffer prompt log')
+none(step(34).reqs, /op=close-buffer /, 'closing prompt sent close-buffer')
 
 // Steps 34-35: command run close buffer on About builtin closes special via close-buffer.
-one(step(35).closeLogs, /phase=close .*source=direct action=direct choice=none view=special path="about" ok=1 response_ok=1 code=closed_special /, 'command close buffer About special log')
-one(step(35).reqs, /op=close-buffer /, 'command close buffer About close-buffer request')
-none(step(35).closeLogs, /no_mutation=1/, 'About close not a no-op')
+one(step(36).closeLogs, /phase=close .*source=direct action=direct choice=none view=special path="about" ok=1 response_ok=1 code=closed_special /, 'command close buffer About special log')
+one(step(36).reqs, /op=close-buffer /, 'command close buffer About close-buffer request')
+none(step(36).closeLogs, /no_mutation=1/, 'About close not a no-op')
 
 // Step 37 C-x k on rendered Markdown; step 39 C-x k on Dir.
-one([step(36).line], /active_kind=markdown /, 'Markdown focused before close')
-one(step(37).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k markdown close ok')
-one([step(38).line], /active_kind=listing /, 'Dir focused before close')
-one(step(39).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k Dir close ok')
+one([step(37).line], /active_kind=markdown /, 'Markdown focused before close')
+one(step(38).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k markdown close ok')
+one([step(39).line], /active_kind=listing /, 'Dir focused before close')
+one(step(40).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k Dir close ok')
 
 // No token/secret leaks in any host output/log or step PPM text.
 for (const leak of [token, secret]) {
@@ -319,12 +320,12 @@ if (!fs.readFileSync(dir + '/sup.log', 'utf8').includes('--buffer-id'))
 if (text.includes(secret) || fs.readFileSync(dir + '/sup.log', 'utf8').includes(secret))
   fail('supervisor secret leaked into logs')
 // Code close-buffer evidence must not include the workspace path.
-const closeLines = [10, 15, 19, 23].flatMap(n => step(n).closeLogs).join('\n')
+const closeLines = [10, 16, 20, 24].flatMap(n => step(n).closeLogs).join('\n')
 if (closeLines.includes(work))
   fail('Code close-buffer log leaked workspace path')
 // Second Code session survived first close before its own close: check close
 // steps referenced distinct Code view ids.
-const codeCloseReqs = [10, 15, 19, 23].map(n => (step(n).reqs.find(l => /op=close-buffer /.test(l)) || ''))
+const codeCloseReqs = [10, 16, 20, 24].map(n => (step(n).reqs.find(l => /op=close-buffer /.test(l)) || ''))
 if (codeCloseReqs.some(l => !/fields="view":"view-[0-9]+"$/.test(l)))
   fail('missing Code close-buffer requests: ' + JSON.stringify(codeCloseReqs))
 if (new Set(codeCloseReqs.map(l => (l.match(/"view":"([^"]+)"/) || [])[1])).size !== 4)
@@ -339,15 +340,17 @@ grep -q '^info profile_binding key="C-c k" command="close buffer" source=key$' "
   grep 'profile_binding' "$CB_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info host_yell \|no_mutation=1' "$CB_DIR/run.out" && {
+unexpected=$(grep '^info host_yell \|no_mutation=1' "$CB_DIR/run.out" |
+  grep -v '^info describe_key_view_open .* no_mutation=1$' || true)
+if [ -n "$unexpected" ]; then
   echo "test: close-all unexpected no-op/yell in clean run" >&2
-  grep 'no_mutation=1\|host_yell' "$CB_DIR/run.out" >&2 || true
+  printf '%s\n' "$unexpected" >&2
   exit 1
-} || true
+fi
 check_ppm_ink "$CB_DIR/closeall.ppm" 800 400 100
 check_ppm_ink "$CB_STEPS/step-10.ppm" 800 400 100
-check_ppm_ink "$CB_STEPS/step-28.ppm" 800 400 100
-check_ppm_ink "$CB_STEPS/step-30.ppm" 800 400 100
+check_ppm_ink "$CB_STEPS/step-29.ppm" 800 400 100
+check_ppm_ink "$CB_STEPS/step-31.ppm" 800 400 100
 
 # capability token non-leak over all artifacts
 for cb_f in "$CB_DIR"/*.out "$CB_DIR"/*.err "$CB_DIR"/svc.* "$CB_DIR"/sup.log; do

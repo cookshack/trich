@@ -401,6 +401,7 @@ describe-key open
 describe-key key C-x C-j
 describe-key open
 describe-key key C-x C-b
+describe-key close
 text X
 key C-x C-s
 key C-x C-j
