@@ -868,7 +868,6 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(host_prompt_panel_kind(&h), 0, "execute overlay not a panel kind");
 }
 
-<<<<<<< HEAD
 static void test_buffers_filter_key_status(void) {
   Host h;
   char out[128];
@@ -908,60 +907,7 @@ static void test_buffers_filter_key_status(void) {
   h.buflist.filter[0] = '\0';
   host_buffers_status_text(&h, out, sizeof(out), 0);
   CHECK_STR(out, "Buffers", "unfiltered Buffers status");
-=======
-
-static void test_docker_helpers(void) {
-  char out[512];
-  char shortid[16];
-  int id_w = 0, name_w = 0, image_w = 0, prefix_w = 0, icon_w = 0;
-  HostDocker d;
-  HostDockerRow row;
-
-  host_docker_sanitize("evil\x1b[31mname\nTOKEN=SECRET_136 x", out,
-                       sizeof(out));
-  CHECK_STR(out, "evilname TOKEN=<redacted> x", "docker sanitize controls/secret");
-  host_docker_sanitize("curl https://secret.example/x --token=abc /home/matt/x",
-                       out, sizeof(out));
-  CHECK_STR(out, "curl [url] --token=<redacted> [path]",
-            "docker sanitize URL/path/secret");
-  host_docker_sanitize("  a\t\tb  ", out, sizeof(out));
-  CHECK_STR(out, "a b", "docker sanitize whitespace");
-
-  host_docker_short_id("0123456789abcdef", shortid, sizeof(shortid));
-  CHECK_STR(shortid, "0123456789ab", "docker short id 12 chars");
-  host_docker_format_image("sha256:0123456789abcdef", out, sizeof(out));
-  CHECK_STR(out, "0123456789ab", "docker sha256 short image");
-  host_docker_format_image("ghcr.io/example/app:1", out, sizeof(out));
-  CHECK_STR(out, "ghcr.io/example/app:1", "docker registry image intact");
-
-  memset(&d, 0, sizeof(d));
-  d.n_rows = 2;
-  strcpy(d.rows[0].id, "0123456789abcdef");
-  strcpy(d.rows[0].name, "svc-01");
-  strcpy(d.rows[0].image, "sha256:0123456789abcdef");
-  strcpy(d.rows[1].id, "fedcba9876543210");
-  strcpy(d.rows[1].name, "api");
-  strcpy(d.rows[1].image, "ghcr.io/example/app:1");
-  host_docker_layout_columns(&d, 80, &id_w, &name_w, &image_w, &prefix_w,
-                             &icon_w);
-  CHECK_INT(id_w, 12, "docker layout id width");
-  CHECK_INT(name_w, 6, "docker layout name width");
-  CHECK_INT(prefix_w, 22, "docker layout prefix width");
-  CHECK_INT(icon_w, 1, "docker layout stop icon width");
-  host_docker_format_row(&d.rows[0], id_w, name_w, image_w, out,
-                         sizeof(out));
-  CHECK_STR(out, "0123456789ab  svc-01  0123456789ab  \xE2\x8F\xB9",
-            "docker row columns/icon");
-
-  memset(&row, 0, sizeof(row));
-  strcpy(row.id, "0123456789abcdef");
-  strcpy(row.name, "svc-01");
-  strcpy(row.image, "ghcr.io/example/app:1");
-  row.stopping = 1;
-  host_docker_format_row(&row, id_w, name_w, image_w, out, sizeof(out));
-  CHECK_STR(out, "0123456789ab  svc-01  Stopping...", "docker stopping row");
 }
-
 
 static void test_docker_helpers(void) {
   char out[512];
@@ -1023,9 +969,16 @@ static void test_docker_helpers(void) {
   strcpy(d.rows[0].name, "very-long-container-name-over-28-cells-xyz");
   host_docker_layout_columns(&d, 24, &id_w, &name_w, &image_w, &prefix_w,
                              &icon_w);
+<<<<<<< HEAD
   CHECK(id_w + name_w + image_w > 0, "docker narrow columns still positive");
   CHECK(prefix_w + 2 + icon_w <= 24, "docker narrow columns prefix fits");
 >>>>>>> 753924f (WIP 136: docker details sanitize/empty log/partial redraw + focused test 175 and unit tests (Loop-item: 136))
+=======
+  CHECK(id_w >= 1 && id_w <= 12, "docker narrow id width bounded");
+  CHECK(name_w >= 1 && name_w <= 28, "docker narrow name width bounded");
+  CHECK(image_w >= 1 && image_w <= 128, "docker narrow image width bounded");
+  CHECK(prefix_w >= 4 && icon_w > 0, "docker narrow columns positive");
+>>>>>>> 984c0d6 (WIP 136: fix docker unit helper tests compile and narrow bounds (Loop-item: 136))
 }
 
 int main(void) {
@@ -1043,11 +996,8 @@ int main(void) {
   test_disk_popup_geometry();
   test_primary_helpers();
   test_prompt_panel_geom();
-<<<<<<< HEAD
   test_buffers_filter_key_status();
-=======
   test_docker_helpers();
->>>>>>> 753924f (WIP 136: docker details sanitize/empty log/partial redraw + focused test 175 and unit tests (Loop-item: 136))
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }
