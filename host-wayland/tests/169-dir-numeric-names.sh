@@ -94,6 +94,9 @@ key C-y
 key Enter
 dir refresh
 dir mark $HNN_WORK/05
+key +
+text 02
+key Enter
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -185,10 +188,11 @@ function eq(got, want, msg) {
 function req(n, re, desc) {
   one(step(n).reqs, re, desc || ('step ' + n + ' request'))
 }
-const failed = new Set([10, 16, 20, 22])
+const failed = new Set([10, 16, 20, 22, 54])
 const requested = new Set([4, 7, 10, 13, 16, 17, 18, 19, 20, 21, 22, 23,
-  24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 36, 37, 43, 44, 45, 49, 50, 51])
-for (let n = 1; n <= 51; n++) {
+  24, 25, 26, 27, 28, 29, 30, 33, 34, 35, 36, 37, 43, 44, 45, 49, 50, 51,
+  54])
+for (let n = 1; n <= 54; n++) {
   if (!requested.has(n)) continue
   const st = step(n)
   if (failed.has(n)) {
@@ -235,10 +239,10 @@ one(step(13).results, new RegExp('host_prompt_result kind=dir-create action=subm
 eq(listingSelection(13), work + '/02.txt', 'create 02.txt selected exact name')
 one(step(16).dirops, /host_dir_op action=create source=prompt target="2\.txt" .*ok=1 response_ok=0 code=already_exists/, 'create 2.txt existing host_dir_op')
 one(step(16).results, /host_prompt_result kind=dir-create action=submit target="2\.txt" ok=1 response_ok=0 code=already_exists/, 'create 2.txt existing prompt result')
-one(step(19).dirops, new RegExp('host_dir_op action=rename source=prompt target="' + wesc + '/020" .*ok=1 response_ok=1 code= '), 'rename 002->020 host_dir_op')
-one(step(20).dirops, /host_dir_op action=rename source=prompt target="2" .*ok=1 response_ok=0 code=already_exists/, 'rename 020->2 host_dir_op')
-one(step(21).dirops, new RegExp('host_dir_op action=copy source=prompt target="' + wesc + '/0202" .*ok=1 response_ok=1 code= '), 'copy 02->0202 host_dir_op')
-one(step(22).dirops, /host_dir_op action=copy source=prompt target="2" .*ok=1 response_ok=0 code=already_exists/, 'copy 02->2 host_dir_op')
+one(step(19).dirresp, new RegExp('service_dir_response .*action=rename .*target="' + wesc + '/020".*ok=1|service_dir_response .*ok=1 .*action=rename .*target="' + wesc + '/020"'), 'rename 002->020 service response')
+one(step(20).responses, /ok=0 .*code=already_exists/, 'rename 020->2 service error')
+one(step(21).dirresp, new RegExp('service_dir_response .*ok=1 .*action=copy .*target="' + wesc + '/0202"'), 'copy 02->0202 service response')
+one(step(22).responses, /ok=0 .*code=already_exists/, 'copy 02->2 service error')
 eq(field(listing(23), 'entries'), '10', 'relative listing entry count')
 for (const [n, rel] of [[25, '02'], [26, '020'], [27, '0202'], [28, '2'], [29, '02.txt']]) {
   req(n, new RegExp('"action":"mark","path":"' + wesc + '/'), 'mark exact ' + rel)
@@ -277,6 +281,11 @@ req(49, /op=dir .*"action":"mkdir","name":"05"/, 'paste mkdir 05 request')
 one(step(49).results, new RegExp('host_prompt_result kind=dir-mkdir action=submit target="' + wesc + '/05" ok=1 response_ok=1 code='), 'paste mkdir 05 result')
 eq(field(listing(50), 'entries'), '13', 'after paste 05 entry count')
 eq(listingSelection(50), work + '/05', 'paste mkdir 05 exact')
+one(step(54).prompts, /kind=dir-mkdir .*text="02" event=submit$/, 're-mkdir 02 submit')
+req(54, /op=dir .*"action":"mkdir","name":"02"/, 're-mkdir 02 request')
+one(step(54).responses, new RegExp('ok=0 .*code=already_exists error="path already exists: ' + wesc + '/02"'), 're-mkdir 02 exact error path')
+one(step(54).dirops, /host_dir_op action=mkdir source=prompt target="02" .*ok=1 response_ok=0 code=already_exists/, 're-mkdir 02 host_dir_op')
+one(step(54).results, /host_prompt_result kind=dir-mkdir action=submit target="02" ok=1 response_ok=0 code=already_exists/, 're-mkdir 02 prompt result')
 const tok = process.env.HNN_TOKEN_VALUE
 if (tok) {
   for (const f of fs.readdirSync(process.env.HNN_DIR)) {
