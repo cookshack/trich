@@ -1104,8 +1104,8 @@ function seqOf(st) {
   one(step(steps, 5, 'split').reqs, new RegExp('op=close-buffer .*fields="view":"' + betaView + '"$'), 'split close-buffer request')
   one(step(steps, 5, 'split').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'split close success log')
   if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 5, 'split').line) ||
-      !/panes=1 /.test(step(steps, 5, 'split').line))
-    fail('split close buffer did not close pane/fall back to alpha: ' + step(steps, 5, 'split').line)
+      !/panes=2 /.test(step(steps, 5, 'split').line))
+    fail('split close buffer did not keep split/fall back to alpha: ' + step(steps, 5, 'split').line)
   none(step(steps, 7, 'split').items, new RegExp('view="' + betaView + '"'), 'split closed beta still listed')
   one(step(steps, 7, 'split').items, new RegExp('view="' + alphaView + '" kind=editable'), 'split fallback alpha missing')
   if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 9, 'split').line))
@@ -1116,8 +1116,8 @@ function seqOf(st) {
   one(step(steps, 10, 'split').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'C-x k on Dir close success log')
   one(step(steps, 10, 'split').commands, /host_command kind=execute command="close buffer" source=key context=service ok=1 result=ok .*mode=dir$/, 'C-x k on Dir close command ok')
   if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 10, 'split').line) ||
-      !/panes=1 /.test(step(steps, 10, 'split').line))
-    fail('C-x k on Dir did not close Dir tab and fall back to alpha: ' + step(steps, 10, 'split').line)
+      !/panes=2 /.test(step(steps, 10, 'split').line))
+    fail('C-x k on Dir did not close Dir view and fall back to alpha in split: ' + step(steps, 10, 'split').line)
   console.log('  close-buffer split/multi-view + Dir close assertions PASS')
 }
 {

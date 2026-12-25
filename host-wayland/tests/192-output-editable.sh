@@ -539,8 +539,10 @@ set -e
   cat "$OE/hidden.out" "$OE/hidden.err" >&2 || true; exit 1; }
 grep -q '^stage ready ' "$OE/hidden.err" || {
   echo "test: 189 hidden host missing ready" >&2; exit 1; }
-grep -q 'tab_bar_hidden=1' "$OE/hidden.out" || {
-  echo "test: 189 hidden-tab output missing hidden state" >&2; exit 1; }
+if grep -qE '^info (host_tab_bar|host_tab_action) |^info window_request .* op=tab ' "$OE/hidden.out"; then
+  echo "test: 189 no-tab output emitted tab chrome/request" >&2; exit 1; fi
+grep -q '^info service_pane .* y=0 ' "$OE/hidden.out" || {
+  echo "test: 189 no-tab output pane did not start at y=0" >&2; exit 1; }
 if ! kill -0 "$HID_PID" 2>/dev/null; then
   echo "test: 189 hidden service died" >&2; exit 1
 fi

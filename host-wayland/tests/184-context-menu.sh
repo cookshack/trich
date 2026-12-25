@@ -740,7 +740,7 @@ function noControls(lines, desc) {
   if (opens.length < 8) fail('basic expected many opens got ' + opens.length)
   const o = opens[0]
   eqField(o.kv, 'source', 'script', 'basic open source')
-  eqField(o.kv, 'pane', 'pane-1', 'basic open pane')
+  eqField(o.kv, 'pane', 'pane-0', 'basic open pane')
   eqField(o.kv, 'view', 'view-1', 'basic open view')
   eqField(o.kv, 'surface', 'editable', 'basic open surface')
   eqField(o.kv, 'editable', 1, 'basic open editable')
@@ -801,7 +801,7 @@ function noControls(lines, desc) {
   const statuses = parsed(lines, 'info host_context_menu_status ')
   if (statuses.length < 6) fail('basic status lines ' + statuses.length)
   eqField(statuses[0], 'active', 1, 'basic status active')
-  eqField(statuses[0], 'pane', 'pane-1', 'basic status pane')
+  eqField(statuses[0], 'pane', 'pane-0', 'basic status pane')
   eqField(statuses[0], 'view', 'view-1', 'basic status view')
   eqField(statuses[0], 'surface', 'editable', 'basic status surface')
   eqField(statuses[0], 'selected', -1, 'basic status selected')
@@ -841,9 +841,9 @@ function noControls(lines, desc) {
     fail('basic keyboard selected disabled item: ' + selItems)
   const hov = one(lines, /^info host_context_menu event=hover item=3 name="Cut" cmd="cut" key="C-w" enabled=1 source=script$/,
                   'basic hover Cut')
-  const dis = one(lines, /^info host_context_menu event=disabled pane=pane-1 view=view-1 surface=editable item=5 name="Paste" cmd="paste" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
+  const dis = one(lines, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=5 name="Paste" cmd="paste" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
                   'basic disabled Paste')
-  const act = one(lines, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  const act = one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
                   'basic pointer Copy action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/, 'basic copy clipboard')
   one(lines, /^info service_clipboard id=\S+ action=copy bytes=5$/, 'basic copy service clipboard')
@@ -914,12 +914,12 @@ function noControls(lines, desc) {
     if (st.point_offset !== 5) fail('rawkey menu moved point: ' + st.command)
   }
   if (!armed) fail('rawkey point 5 step missing')
-  one(lines, /^info host_context_menu event=open source=script pane=pane-1 view=view-1 /,
+  one(lines, /^info host_context_menu event=open source=script pane=pane-0 view=view-1 /,
       'rawkey open pane')
 
   const pl = readLines('precedence')
   one(pl, /^info host_prompt active=1 kind=open-file /, 'precedence prompt open')
-  one(pl, /^info host_context_menu event=open source=script pane=pane-1 /,
+  one(pl, /^info host_context_menu event=open source=script pane=pane-0 /,
       'precedence menu open over prompt')
   const psts = parsed(pl, 'info host_context_menu_status ')
   if (psts.length < 2 || psts[0].active !== '1' || psts[1].active !== '0')
@@ -964,7 +964,7 @@ function noControls(lines, desc) {
   const lines = readLines('copy')
   const opens = openBlocks(lines)
   eqField(opens[0].kv, 'selection', 1, 'copy initial selection')
-  one(lines, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
       'copy action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/, 'copy clipboard')
   one(lines, /^info service_clipboard id=\S+ action=copy bytes=5$/, 'copy service clipboard')
@@ -1150,7 +1150,7 @@ function noControls(lines, desc) {
   const outs = lines.filter(l => l.includes('info service_output ') &&
     l.includes('command="printf LINE_OK"') && l.includes('status=exited exit=0'))
   if (outs.length < 2) fail('otherpane outputs did not finish: ' + outs.length)
-  const focusPane1 = reqs.filter(l => l.includes('op=focus ') && l.includes('"pane":"pane-1"'))
+  const focusPane1 = reqs.filter(l => l.includes('op=focus ') && l.includes('"pane":"pane-0"'))
   if (focusPane1.length < 2)
     fail('otherpane did not refocus clicked pane: ' + focusPane1.length)
   const splitReqIdx = reqs.findIndex(l => l.includes('op=pane '))
@@ -1159,13 +1159,13 @@ function noControls(lines, desc) {
     fail('otherpane split did not precede shell-run')
   if (steps[8].command !== 'context-menu activate 10' ||
       steps[8].active_kind !== 'editable' ||
-      steps[8].active_title !== 'a.txt' || steps[8].active_pane !== 'pane-1' ||
+      steps[8].active_title !== 'a.txt' || steps[8].active_pane !== 'pane-0' ||
       steps[8].panes !== 2)
     fail('otherpane final refocus/clicked-pane mismatch: ' + JSON.stringify(steps[8]))
   const lastStep = steps[steps.length - 1]
   if (!lastStep || lastStep.command !== 'context-menu status' ||
       lastStep.active_kind !== 'editable' || lastStep.active_title !== 'a.txt' ||
-      lastStep.active_pane !== 'pane-1')
+      lastStep.active_pane !== 'pane-0')
     fail('otherpane final status not on clicked editable pane')
 
   // otherpane-code
@@ -1186,7 +1186,7 @@ function noControls(lines, desc) {
   const cSteps = parseSteps(cLines)
   const cLast = cSteps[cSteps.length - 1]
   if (cLast.active_kind !== 'editable' || cLast.active_title !== 'a.txt' ||
-      cLast.active_pane !== 'pane-1' || cLast.panes !== 2)
+      cLast.active_pane !== 'pane-0' || cLast.panes !== 2)
     fail('otherpane-code final refocus mismatch')
 }
 
@@ -1229,18 +1229,18 @@ function noControls(lines, desc) {
 
   const ssl = readLines('spell-split')
   const sso = openBlocks(ssl)[0]
-  eqField(sso.kv, 'pane', 'pane-1', 'spell-split clicked pane')
+  eqField(sso.kv, 'pane', 'pane-0', 'spell-split clicked pane')
   eqField(sso.kv, 'view', 'view-1', 'spell-split clicked view')
   eqField(sso.kv, 'click_line', 0, 'spell-split line')
-  one(ssl, /^info host_context_menu event=focus pane=pane-1 source=script$/,
+  one(ssl, /^info host_context_menu event=focus pane=pane-0 source=script$/,
       'spell-split focus clicked pane')
   one(ssl, /^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=1 no_raw_word=1 source=context$/,
       'spell-split clicked-pane word')
-  one(ssl, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=7 name="Spell Check Word" cmd="spell check word at click" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(ssl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=7 name="Spell Check Word" cmd="spell check word at click" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'spell-split action')
   const sss = parseSteps(ssl)
   const sLast = sss[sss.length - 1]
-  if (!sLast || sLast.focus !== 'view-1' || sLast.active_pane !== 'pane-1' ||
+  if (!sLast || sLast.focus !== 'view-1' || sLast.active_pane !== 'pane-0' ||
       sLast.active_title !== 'c.txt')
     fail('spell-split final focus/title mismatch')
 }
@@ -1249,62 +1249,62 @@ function noControls(lines, desc) {
 {
   const sl = readLines('split-copy')
   const so = openBlocks(sl)[0]
-  eqField(so.kv, 'pane', 'pane-1', 'split-copy pane')
+  eqField(so.kv, 'pane', 'pane-0', 'split-copy pane')
   eqField(so.kv, 'view', 'view-1', 'split-copy view')
   eqField(so.kv, 'focused', 0, 'split-copy focused')
   eqField(so.kv, 'fallback', 0, 'split-copy fallback')
   eqField(so.kv, 'selection', 1, 'split-copy selection')
-  one(sl, /^info host_context_menu event=focus pane=pane-1 source=script$/,
+  one(sl, /^info host_context_menu event=focus pane=pane-0 source=script$/,
       'split-copy focus target')
-  one(sl, /^info window_request .* op=focus .*"pane":"pane-1"/,
+  one(sl, /^info window_request .* op=focus .*"pane":"pane-0"/,
       'split-copy focus request')
   one(sl, /^info service_clipboard id=\S+ action=copy bytes=5$/,
       'split-copy clipboard from clicked pane')
   one(sl, /^info clipboard action=copy source=command ok=1 bytes=5$/,
       'split-copy clipboard action')
-  one(sl, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(sl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'split-copy action')
   const ss = parseSteps(sl)
   const sStatus = stepValues(ss).find(s => s.command === 'context-menu status')
-  if (!sStatus || sStatus.focus !== 'view-2' || sStatus.active_pane !== 'pane-2')
-    fail('split-copy status should still show focused pane-2')
+  if (!sStatus || sStatus.focus !== 'view-2' || sStatus.active_pane !== 'pane-1')
+    fail('split-copy status should still show focused pane-1')
   const sAct = stepValues(ss).find(s => s.command === 'context-menu activate 4')
-  if (!sAct || sAct.focus !== 'view-1' || sAct.active_pane !== 'pane-1' ||
+  if (!sAct || sAct.focus !== 'view-1' || sAct.active_pane !== 'pane-0' ||
       sAct.active_title !== 'a.txt' || sAct.point_offset !== 5)
     fail('split-copy activate did not target clicked pane')
 
   const pl = readLines('parent')
   const po = openBlocks(pl)[0]
-  eqField(po.kv, 'pane', 'pane-1', 'parent pane')
+  eqField(po.kv, 'pane', 'pane-0', 'parent pane')
   eqField(po.kv, 'focused', 0, 'parent focused')
   one(pl, /^info host_context_menu event=select item=0 name="⋀" cmd="parent" key="" enabled=1 source=key$/,
       'parent keyboard select')
-  one(pl, /^info host_context_menu event=focus pane=pane-1 source=key$/,
+  one(pl, /^info host_context_menu event=focus pane=pane-0 source=key$/,
       'parent focus target source key')
-  one(pl, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=0 name="⋀" cmd="parent" enabled=1 ok=1 result=ok focus_changed=1 source=key no_mutation=0$/,
+  one(pl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=0 name="⋀" cmd="parent" enabled=1 ok=1 result=ok focus_changed=1 source=key no_mutation=0$/,
       'parent action')
   one(pl, /^info window_request .* op=open-dir .*"path":".*\/work".*"replace":true,"reveal":".*\/work\/a.txt"/,
       'parent open-dir request')
   const ps = parseSteps(pl)
   const pLast = ps[ps.length - 1]
-  if (!pLast || pLast.focus !== 'view-0' || pLast.active_pane !== 'pane-1' ||
+  if (!pLast || pLast.focus !== 'view-0' || pLast.active_pane !== 'pane-0' ||
       pLast.active_kind !== 'listing' || pLast.panes !== 2)
     fail('parent final state mismatch')
 
   const bl = readLines('bury')
   const bo = openBlocks(bl)[0]
-  eqField(bo.kv, 'pane', 'pane-1', 'bury pane')
+  eqField(bo.kv, 'pane', 'pane-0', 'bury pane')
   eqField(bo.kv, 'focused', 0, 'bury focused')
-  one(bl, /^info host_context_menu event=focus pane=pane-1 source=script$/,
+  one(bl, /^info host_context_menu event=focus pane=pane-0 source=script$/,
       'bury focus target')
   one(bl, /^info window_request .* op=bury /, 'bury request')
   one(bl, /^info host_bury action=bury source=command ok=1 result=ok reason= buried=view-1 focus=view-2 /,
       'bury host log')
-  one(bl, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=1 name="⟱" cmd="bury" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
+  one(bl, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=1 name="⟱" cmd="bury" enabled=1 ok=1 result=ok focus_changed=1 source=script no_mutation=0$/,
       'bury action')
   const bs = parseSteps(bl)
   const bLast = bs[bs.length - 1]
-  if (!bLast || bLast.active_pane !== 'pane-1' || bLast.focus !== 'view-2' ||
+  if (!bLast || bLast.active_pane !== 'pane-0' || bLast.focus !== 'view-2' ||
       bLast.active_title !== 'b.txt')
     fail('bury final state mismatch')
 }
@@ -1365,8 +1365,8 @@ function noControls(lines, desc) {
   eqField(co[0].kv, 'y', 209, 'clamp y')
   eqField(co[0].kv, 'w', 286, 'clamp w')
   eqField(co[0].kv, 'h', 181, 'clamp h')
-  eqField(co[0].kv, 'pane', 'pane-1', 'clamp first pane')
-  eqField(co[1].kv, 'pane', 'pane-2', 'clamp split pane')
+  eqField(co[0].kv, 'pane', 'pane-0', 'clamp first pane')
+  eqField(co[1].kv, 'pane', 'pane-1', 'clamp split pane')
   eqField(co[1].kv, 'view', 'view-2', 'clamp split view')
   eqField(co[1].kv, 'focused', 1, 'clamp split focused')
   eqField(co[1].kv, 'x', 504, 'clamp split x')
@@ -1406,11 +1406,11 @@ function noControls(lines, desc) {
     fail('narrow Home scroll reset status missing')
   one(nl, /^info host_context_menu event=cancel reason=escape source=script .* no_mutation=1$/,
       'narrow Escape cancel')
-  one(nl, /^info host_context_menu event=disabled pane=pane-1 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
+  one(nl, /^info host_context_menu event=disabled pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=0 ok=0 result=disabled no_mutation=1 source=script$/,
       'narrow disabled pointer click')
-  one(nl, /^info host_context_menu_status active=1 pane=pane-1 view=view-1 surface=editable selected=-1 hover=4 items=11 scroll=0 max_scroll=41 /,
+  one(nl, /^info host_context_menu_status active=1 pane=pane-0 view=view-1 surface=editable selected=-1 hover=4 items=11 scroll=0 max_scroll=41 /,
       'narrow disabled keeps menu open')
-  one(nl, /^info host_context_menu event=scroll pane=pane-1 view=view-1 scroll=2 max_scroll=41 source=pointer$/,
+  one(nl, /^info host_context_menu event=scroll pane=pane-0 view=view-1 scroll=2 max_scroll=41 source=pointer$/,
       'narrow wheel axis scroll')
   const narrowRenders = parsed(nl, 'info host_context_menu event=render ')
   if (!narrowRenders.some(r => r.x === '60' && r.y === '10' && r.w === '286' && r.h === '140' &&
@@ -1473,7 +1473,7 @@ function noControls(lines, desc) {
       'scale2 cursor probe pointer')
   one(lines, /^info host_context_menu event=hover item=4 name="Copy" cmd="copy" key="A-w" enabled=1 source=script$/,
       'scale2 hover Copy')
-  one(lines, /^info host_context_menu event=action pane=pane-1 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
+  one(lines, /^info host_context_menu event=action pane=pane-0 view=view-1 surface=editable item=4 name="Copy" cmd="copy" enabled=1 ok=1 result=ok focus_changed=0 source=script no_mutation=0$/,
       'scale2 pointer action')
   one(lines, /^info clipboard action=copy source=command ok=1 bytes=5$/,
       'scale2 copy clipboard')
@@ -1597,13 +1597,13 @@ function noControls(lines, desc) {
 {
   const il = readLines('invalidate')
   const io = openBlocks(il)[0]
-  eqField(io.kv, 'pane', 'pane-2', 'invalidate open pane')
+  eqField(io.kv, 'pane', 'pane-1', 'invalidate open pane')
   eqField(io.kv, 'view', 'view-2', 'invalidate open view')
   eqField(io.kv, 'focused', 1, 'invalidate open focused')
   eqField(io.kv, 'surface', 'editable', 'invalidate open surface')
   eqField(io.kv, 'click_x', 500, 'invalidate click_x')
   eqField(io.kv, 'click_y', 60, 'invalidate click_y')
-  one(il, /^info host_context_menu event=cancel reason=view_changed source=validate pane=pane-2 view=view-2 surface=editable selected=-1 hover=-1 no_mutation=1$/,
+  one(il, /^info host_context_menu event=cancel reason=view_changed source=validate pane=pane-1 view=view-2 surface=editable selected=-1 hover=-1 no_mutation=1$/,
       'invalidate view_changed cancel')
   const is = parsed(il, 'info host_context_menu_status ')
   if (is[0].active !== '1' || is[is.length - 1].active !== '0')
@@ -1618,7 +1618,7 @@ function noControls(lines, desc) {
       'resize maximize configure')
   one(rl, /^info host_context_menu event=open source=script .* click_x=60 click_y=60 /,
       'resize open menu')
-  one(rl, /^info host_context_menu event=cancel reason=resize source=resize pane=pane-1 view=view-1 surface=editable selected=-1 hover=-1 no_mutation=1$/,
+  one(rl, /^info host_context_menu event=cancel reason=resize source=resize pane=pane-0 view=view-1 surface=editable selected=-1 hover=-1 no_mutation=1$/,
       'resize cancel event')
   one(rl, /^info host_detach reason=exit_after_ms$/, 'resize host detach')
   one(rl, /^info window_control action=maximize source=pointer which=2 ok=1$/,
@@ -1704,7 +1704,7 @@ function noControls(lines, desc) {
       'cmdpar A-x execute')
   one(lines, /^info describe_key key="F5" command="context menu" desc="Open the right-click context menu at the pointer" context="service" mode=editable found=1$/,
       'cmdpar describe-key report')
-  one(lines, /^info describe_key_view_open ok=1 active=1 pane=pane-1 key="F5" command="context menu" desc="Open the right-click context menu at the pointer" context=service mode=editable surface=global found=1 source_file="host-wayland\/host_commands.c" source_line=unavailable source_available=1 s_binding=source /,
+  one(lines, /^info describe_key_view_open ok=1 active=1 pane=pane-0 key="F5" command="context menu" desc="Open the right-click context menu at the pointer" context=service mode=editable surface=global found=1 source_file="host-wayland\/host_commands.c" source_line=unavailable source_available=1 s_binding=source /,
       'cmdpar describe-key view')
   one(lines, /^info describe_key_line index=3 text="Command: context menu" source=key$/,
       'cmdpar describe-key command line')
@@ -1713,7 +1713,7 @@ function noControls(lines, desc) {
   const opens = openBlocks(lines)
   if (opens.length < 3) fail('cmdpar open count ' + opens.length)
   for (const o of opens) {
-    eqField(o.kv, 'pane', 'pane-1', 'cmdpar open pane')
+    eqField(o.kv, 'pane', 'pane-0', 'cmdpar open pane')
     eqField(o.kv, 'surface', 'editable', 'cmdpar open surface')
     eqField(o.kv, 'items', 11, 'cmdpar open items')
   }
