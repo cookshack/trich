@@ -2479,6 +2479,20 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
                   HOST_MODE_ICON_BADGE, "M");
     return;
   }
+  if (e->has_builtin && e->builtin_surface) {
+    int dk = host_special_kind_for_surface(e->builtin_surface);
+
+    if (dk == HOST_SPECIAL_VIEW_DOCKER) {
+      host_mode_set(mi, "docker", "docker", "Docker", "", "text",
+                    HOST_MODE_ICON_BADGE, "D");
+      return;
+    }
+    if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS) {
+      host_mode_set(mi, "docker-details", "docker-details",
+                    "Docker Details", "", "text", HOST_MODE_ICON_BADGE, "D");
+      return;
+    }
+  }
   if (host_entry_is_editable(e)) {
     const char *path = (e->buffer_name && e->buffer_name[0])
                            ? e->buffer_name
@@ -9412,6 +9426,10 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
     return h->vc.scroll_top;
+  case HOST_SPECIAL_VIEW_DOCKER:
+    return h->docker.scroll;
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    return h->docker.details_scroll;
   default:
     return 0;
   }
@@ -9442,6 +9460,12 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_VC:
     h->vc.scroll_top = v;
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER:
+    h->docker.scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    h->docker.details_scroll = v;
     break;
   default:
     break;
@@ -9507,6 +9531,11 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   case HOST_SPECIAL_VIEW_SAMPLES:
     host_samples_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
                            content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER:
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    host_docker_draw_pane(h, b, NULL, p, x0, y0, x1, y1, content_y0,
+                          content_rows, has_tabs, focused);
     break;
   default:
     break;
@@ -10213,7 +10242,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                   ? ae->title
                                   : (v->buffer_name ? v->buffer_name : ""));
 
-      host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+      if (ae && ae->has_builtin && ae->builtin_surface &&
+          (strcmp(ae->builtin_surface, "docker") == 0 ||
+           strcmp(ae->builtin_surface, "docker-details") == 0))
+        host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
+      else
+        host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
       if (ae && ae->modified_on_disk) {
         size_t lu = strlen(ml_label);
 
@@ -12725,7 +12759,12 @@ static void host_log_modeline(Host *h) {
                                       : (v->buffer_name ? v->buffer_name : ""));
           size_t lu;
 
-          host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
+          if (qe && qe->has_builtin && qe->builtin_surface &&
+              (strcmp(qe->builtin_surface, "docker") == 0 ||
+               strcmp(qe->builtin_surface, "docker-details") == 0))
+            host_docker_modeline_label(h, qe, labeltext, sizeof(labeltext));
+          else
+            host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
           lu = strlen(labeltext);
           if (qe && qe->modified_on_disk && lu + 8 < sizeof(labeltext))
             strcat(labeltext, " [disk]");

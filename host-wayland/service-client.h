@@ -1005,6 +1005,58 @@ int service_client_vc_apply(ServiceClient *c, int *id_out, const char *path,
 int service_client_vc_pending(const ServiceClient *c);
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out);
 
+/* Todo 136 bounded async Docker container service result (additive `docker`
+ * op contract from 135). All fields are bounded copies; the host never runs
+ * docker/shell and never persists container data. */
+#define SERVICE_CLIENT_MAX_DOCKER_ROWS 128
+#define SERVICE_DOCKER_ID_CAP 128
+#define SERVICE_DOCKER_NAME_CAP 192
+#define SERVICE_DOCKER_IMAGE_CAP 256
+#define SERVICE_DOCKER_STATUS_CAP 96
+#define SERVICE_DOCKER_PORTS_CAP 320
+#define SERVICE_DOCKER_CREATED_CAP 160
+#define SERVICE_DOCKER_COMMAND_CAP 640
+#define SERVICE_DOCKER_LINE_CAP 1024
+typedef struct {
+  char *id;
+  char *name;
+  char *image;
+  char *status;
+  char *ports;
+  char *created;
+  char *command;
+} ServiceDockerContainer;
+typedef struct {
+  int valid;
+  char *request_id;
+  char action[32];
+  int ok;
+  char status[32];
+  char code[80];
+  char error[256];
+  char runtime[32];
+  char *container_id;
+  int count;
+  int n_containers;
+  int row_count;
+  int truncated;
+  int timed_out;
+  int cancelled;
+  int timeout_ms;
+  int stopped;
+  ServiceDockerContainer *containers;
+} ServiceDockerResult;
+void service_docker_result_free(ServiceDockerResult *r);
+/* Send one asynchronous bounded Docker service request. action is
+ * list/details/stop; container is the safe validated target id/ref for
+ * details/stop (NULL/empty for list). Returns 0 on send and fills *id_out;
+ * -1 on failure without echoing container data in errbuf. */
+int service_client_docker(ServiceClient *c, int *id_out, const char *action,
+                          const char *container, int timeout_ms,
+                          char *errbuf, size_t errcap);
+int service_client_docker_pending(const ServiceClient *c);
+int service_client_take_docker(ServiceClient *c, ServiceDockerResult *out);
+
 /* Send one asynchronous man page read request. Registers the request id in
  * the shared async table by kind so its response never clobbers serialized
  * sync response state and never blocks other service requests. Returns 0 on

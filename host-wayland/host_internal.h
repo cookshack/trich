@@ -92,6 +92,9 @@
 
 #include "host_processes.h"
 
+#include "host_docker.h"
+#include "host_docker.h"
+
 #include "trich_version.h"
 
 #include "host_bridge.h"
@@ -369,9 +372,14 @@ typedef struct {
 
 #define HOST_SURF_MARKDOWN 128
 
+#define HOST_SURF_DOCKER 256
+
+#define HOST_SURF_DOCKER_DETAILS 512
+
 #define HOST_SURF_ALL (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CODE | \
                        HOST_SURF_CORE | HOST_SURF_GLOBAL | HOST_SURF_OUTPUT | \
-                       HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN)
+                       HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN | \
+                       HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS)
 
 
 /* ---------- software surface drawing ---------- */
@@ -1238,7 +1246,9 @@ typedef enum {
   HOST_SPECIAL_VIEW_MAN,
   HOST_SPECIAL_VIEW_MESSAGES,
   HOST_SPECIAL_VIEW_VC,
-  HOST_SPECIAL_VIEW_SAMPLES
+  HOST_SPECIAL_VIEW_SAMPLES,
+  HOST_SPECIAL_VIEW_DOCKER,
+  HOST_SPECIAL_VIEW_DOCKER_DETAILS
 } HostSpecialViewKind;
 
 
@@ -2087,6 +2097,9 @@ struct Host {
   HostDiskPopupTracker disk_popups[HOST_DISK_POPUP_MAX_PANES];
   /* Host-owned singleton VC/Git read buffer (pane-local special; read-only). */
   HostVc vc;
+  /* Todo 136 host-only Docker Containers/Details view state (window-only;
+   * content comes from the bounded service `docker` op; never persisted). */
+  HostDocker docker;
   /* Host-owned singleton Options buffer (window-only; edits profile options). */
   HostOptions options;
   /* Window-owned Assist sidebar visibility/width/geometry + cached summary. */

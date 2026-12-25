@@ -47,6 +47,7 @@ const ServicePane *service_active_pane(const ServiceView *v);
 #define SERVICE_CLIENT_ASYNC_VC 3
 #define SERVICE_CLIENT_ASYNC_SYMBOL 4
 #define SERVICE_CLIENT_ASYNC_SYMBOL_CANCEL 5
+#define SERVICE_CLIENT_ASYNC_DOCKER 6
 #define SERVICE_CLIENT_MAX_SYMBOL_RESULTS 16
 
 /* ---------- minimal JSON parser (responses/views) ---------- */
@@ -2669,6 +2670,8 @@ struct ServiceClient {
   int n_man_results;
   ServiceVcResult vc_results[SERVICE_CLIENT_MAX_ASYNC_RESULTS];
   int n_vc_results;
+  ServiceDockerResult docker_results[SERVICE_CLIENT_MAX_ASYNC_RESULTS];
+  int n_docker_results;
   ServiceSymbolResult symbol_results[SERVICE_CLIENT_MAX_SYMBOL_RESULTS];
   int n_symbol_results;
   int closed;
@@ -2909,12 +2912,14 @@ static void service_client_reset(ServiceClient *c) {
     service_search_result_free(&c->async_results[i]);
     service_man_result_free(&c->man_results[i]);
     service_vc_result_free(&c->vc_results[i]);
+    service_docker_result_free(&c->docker_results[i]);
   }
   for (i = 0; i < SERVICE_CLIENT_MAX_SYMBOL_RESULTS; i++)
     service_symbol_result_free(&c->symbol_results[i]);
   c->n_async_results = 0;
   c->n_man_results = 0;
   c->n_vc_results = 0;
+  c->n_docker_results = 0;
   c->n_symbol_results = 0;
   c->closed = 0;
   c->view_changed = 0;
@@ -4250,6 +4255,180 @@ static void parse_save_all_response(ServiceSaveAll *sa, const JVal *root,
   fflush(stdout);
 }
 
+static const char *docker_field_str(const JVal *o, const char *k1,
+                                     const char *k2, const char *k3) {
+  const char *s = jstr(o, k1);
+
+  if (s)
+    return s;
+  if (k2) {
+    s = jstr(o, k2);
+    if (s)
+      return s;
+  }
+  if (k3) {
+    s = jstr(o, k3);
+    if (s)
+      return s;
+  }
+  return NULL;
+}
+
+void service_docker_result_free(ServiceDockerResult *r) {
+  int i;
+
+  if (!r)
+    return;
+  free(r->request_id);
+  free(r->container_id);
+  for (i = 0; i < r->n_containers; i++) {
+    free(r->containers[i].id);
+    free(r->containers[i].name);
+    free(r->containers[i].image);
+    free(r->containers[i].status);
+    free(r->containers[i].ports);
+    free(r->containers[i].created);
+    free(r->containers[i].command);
+  }
+  free(r->containers);
+  memset(r, 0, sizeof(*r));
+}
+
+static void docker_container_parse(ServiceDockerContainer *d,
+                                   const JVal *o) {
+  memset(d, 0, sizeof(*d));
+  if (!o || o->kind != J_OBJ)
+    o = NULL;
+  d->id = xstrdup_cap(o ? docker_field_str(o, "id", "container_id", "ref")
+                        : "", SERVICE_DOCKER_ID_CAP);
+  d->name = xstrdup_cap(o ? docker_field_str(o, "name", "names", NULL) : "",
+                        SERVICE_DOCKER_NAME_CAP);
+  d->image = xstrdup_cap(o ? docker_field_str(o, "image", NULL, NULL) : "",
+                         SERVICE_DOCKER_IMAGE_CAP);
+  d->status =
+      xstrdup_cap(o ? docker_field_str(o, "status", "state", NULL) : "",
+                  SERVICE_DOCKER_STATUS_CAP);
+  d->ports = xstrdup_cap(o ? docker_field_str(o, "ports", NULL, NULL) : "",
+                         SERVICE_DOCKER_PORTS_CAP);
+  d->created = xstrdup_cap(
+      o ? docker_field_str(o, "created", "created_at", "createdAt") : "",
+      SERVICE_DOCKER_CREATED_CAP);
+  d->command = xstrdup_cap(o ? docker_field_str(o, "command", "cmd", NULL) : "",
+                           SERVICE_DOCKER_COMMAND_CAP);
+}
+
+static void docker_result_parse(ServiceDockerResult *r, const JVal *root,
+                                const char *idstr) {
+  const JVal *arr = NULL;
+  const JVal *single = NULL;
+  const char *sv;
+  int i;
+  int n = 0;
+
+  memset(r, 0, sizeof(*r));
+  r->valid = 1;
+  r->ok = jbool(root, "ok", 0);
+  r->request_id = xstrdup0(idstr ? idstr : "");
+  sv = jstr(root, "action");
+  if (sv)
+    snprintf(r->action, sizeof(r->action), "%.31s", sv);
+  sv = jstr(root, "status");
+  snprintf(r->status, sizeof(r->status), "%s",
+           sv && sv[0] ? sv : (r->ok ? "ok" : "error"));
+  sv = jstr(root, "code");
+  if (sv)
+    snprintf(r->code, sizeof(r->code), "%.79s", sv);
+  sv = jstr(root, "error");
+  if (sv)
+    snprintf(r->error, sizeof(r->error), "%.255s", sv);
+  sv = jstr(root, "runtime");
+  if (sv)
+    snprintf(r->runtime, sizeof(r->runtime), "%.31s", sv);
+  sv = docker_field_str(root, "container_id", "container", "target");
+  if (sv)
+    r->container_id = xstrdup_cap(sv, SERVICE_DOCKER_ID_CAP);
+  r->count = (int)jint(root, "count", 0);
+  if (r->count <= 0)
+    r->count = (int)jint(root, "container_count", 0);
+  r->row_count = (int)jint(root, "row_count", 0);
+  r->truncated = jbool(root, "truncated", 0);
+  r->timed_out = jbool(root, "timed_out", 0);
+  r->cancelled = jbool(root, "cancelled", 0);
+  r->timeout_ms = (int)jint(root, "timeout_ms", 0);
+  r->stopped = jbool(root, "stopped", 0);
+  arr = jget(root, "containers");
+  if (!arr || arr->kind != J_ARR)
+    arr = jget(root, "items");
+  if (arr && arr->kind == J_ARR)
+    n = arr->len;
+  if (n <= 0) {
+    single = jget(root, "container");
+    if (!single || single->kind != J_OBJ)
+      single = jget(root, "details");
+    if (single && single->kind == J_OBJ)
+      n = 1;
+  }
+  if (n > SERVICE_CLIENT_MAX_DOCKER_ROWS)
+    n = SERVICE_CLIENT_MAX_DOCKER_ROWS;
+  if (n > 0) {
+    r->containers = calloc((size_t)n, sizeof(*r->containers));
+    if (r->containers) {
+      for (i = 0; i < n; i++) {
+        const JVal *it = single ? single : arr->items[i];
+
+        if (!it || it->kind != J_OBJ)
+          continue;
+        docker_container_parse(&r->containers[r->n_containers], it);
+        r->n_containers++;
+      }
+    }
+  }
+  if (r->count <= 0 && r->n_containers > 0)
+    r->count = r->n_containers;
+  if (r->row_count <= 0 && r->n_containers > 0)
+    r->row_count = r->n_containers;
+  if (!r->ok)
+    r->stopped = 0;
+}
+
+static void docker_result_queue(ServiceClient *c, ServiceDockerResult *r) {
+  if (!c || !r)
+    return;
+  if (c->n_docker_results >= SERVICE_CLIENT_MAX_ASYNC_RESULTS) {
+    service_docker_result_free(&c->docker_results[0]);
+    memmove(&c->docker_results[0], &c->docker_results[1],
+            (size_t)(SERVICE_CLIENT_MAX_ASYNC_RESULTS - 1) *
+                sizeof(c->docker_results[0]));
+    memset(&c->docker_results[SERVICE_CLIENT_MAX_ASYNC_RESULTS - 1], 0,
+           sizeof(c->docker_results[0]));
+    c->n_docker_results = SERVICE_CLIENT_MAX_ASYNC_RESULTS - 1;
+  }
+  memset(&c->docker_results[c->n_docker_results], 0,
+         sizeof(c->docker_results[0]));
+  c->docker_results[c->n_docker_results++] = *r;
+  memset(r, 0, sizeof(*r));
+}
+
+static void sc_log_docker_response(const ServiceDockerResult *r,
+                                   long long seq) {
+  if (!r)
+    return;
+  if (r->ok)
+    printf("info service_response id=%s ok=1 seq=%lld\n",
+           r->request_id ? r->request_id : "", seq);
+  else
+    printf("info service_response id=%s ok=0 seq=%lld code=%s error=\"\"\n",
+           r->request_id ? r->request_id : "", seq, r->code);
+  printf("info service_docker_response id=%s ok=%d action=%s status=%s "
+         "containers=%d count=%d row_count=%d truncated=%d timed_out=%d "
+         "cancelled=%d timeout_ms=%d stopped=%d runtime=%s code=%s\n",
+         r->request_id ? r->request_id : "", r->ok, r->action,
+         r->status[0] ? r->status : (r->ok ? "ok" : "error"),
+         r->n_containers, r->count, r->row_count, r->truncated, r->timed_out,
+         r->cancelled, r->timeout_ms, r->stopped, r->runtime, r->code);
+  fflush(stdout);
+}
+
 static void sc_process_line(ServiceClient *c, const char *line) {
   JVal *root = json_parse(line, strlen(line));
   const char *type;
@@ -4290,6 +4469,14 @@ static void sc_process_line(ServiceClient *c, const char *line) {
         vc_result_parse(&vr, root, idstr);
         vc_result_queue(c, &vr);
         sc_log_vc_response(&c->vc_results[c->n_vc_results - 1], seq);
+      }
+      else if (async_kind == SERVICE_CLIENT_ASYNC_DOCKER) {
+        ServiceDockerResult dr;
+
+        docker_result_parse(&dr, root, idstr);
+        docker_result_queue(c, &dr);
+        sc_log_docker_response(&c->docker_results[c->n_docker_results - 1],
+                               seq);
       }
       else if (async_kind == SERVICE_CLIENT_ASYNC_SYMBOL) {
         ServiceSymbolResult sr;
@@ -5016,6 +5203,10 @@ int service_client_vc_pending(const ServiceClient *c) {
   return async_pending_kind(c, SERVICE_CLIENT_ASYNC_VC);
 }
 
+int service_client_docker_pending(const ServiceClient *c) {
+  return async_pending_kind(c, SERVICE_CLIENT_ASYNC_DOCKER);
+}
+
 int service_client_take_vc(ServiceClient *c, ServiceVcResult *out) {
   if (!c || !out || c->n_vc_results <= 0)
     return 0;
@@ -5025,6 +5216,20 @@ int service_client_take_vc(ServiceClient *c, ServiceVcResult *out) {
             (size_t)(c->n_vc_results - 1) * sizeof(c->vc_results[0]));
   c->n_vc_results--;
   memset(&c->vc_results[c->n_vc_results], 0, sizeof(c->vc_results[0]));
+  return 1;
+}
+
+int service_client_take_docker(ServiceClient *c, ServiceDockerResult *out) {
+  if (!c || !out || c->n_docker_results <= 0)
+    return 0;
+  *out = c->docker_results[0];
+  if (c->n_docker_results > 1)
+    memmove(&c->docker_results[0], &c->docker_results[1],
+            (size_t)(c->n_docker_results - 1) *
+                sizeof(c->docker_results[0]));
+  c->n_docker_results--;
+  memset(&c->docker_results[c->n_docker_results], 0,
+         sizeof(c->docker_results[0]));
   return 1;
 }
 
@@ -5342,6 +5547,73 @@ int service_client_workspace_search(ServiceClient *c, int *id_out,
   if (send_async_request(c, b.data, idbuf, SERVICE_CLIENT_ASYNC_SEARCH) != 0) {
     free(b.data);
     snprintf(errbuf, errcap, "cannot send workspace-search");
+    return -1;
+  }
+  free(b.data);
+  if (id_out)
+    *id_out = id;
+  return 0;
+}
+
+int service_client_docker(ServiceClient *c, int *id_out, const char *action,
+                          const char *container, int timeout_ms,
+                          char *errbuf, size_t errcap) {
+  StrBuf b;
+  char idbuf[64];
+  char nbuf[64];
+  int id;
+
+  if (!c || !action || !action[0]) {
+    snprintf(errbuf, errcap, "missing docker action");
+    return -1;
+  }
+  if ((strcmp(action, "details") == 0 || strcmp(action, "stop") == 0) &&
+      (!container || !container[0])) {
+    snprintf(errbuf, errcap, "missing container target");
+    return -1;
+  }
+  id = service_client_next_id(c);
+  snprintf(idbuf, sizeof(idbuf), "d%d", id);
+  memset(&b, 0, sizeof(b));
+  if (sb_puts(&b, "{\"v\":1,\"id\":\"") != 0 ||
+      sb_puts(&b, idbuf) != 0 ||
+      sb_puts(&b, "\",\"op\":\"docker\",\"action\":") != 0 ||
+      sb_json_string(&b, action) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (container && container[0]) {
+    if (sb_puts(&b, ",\"container\":") != 0 ||
+        sb_json_string(&b, container) != 0 ||
+        sb_puts(&b, ",\"container_id\":") != 0 ||
+        sb_json_string(&b, container) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (timeout_ms > 0) {
+    if (sb_puts(&b, ",\"timeout_ms\":") != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+    snprintf(nbuf, sizeof(nbuf), "%d", timeout_ms);
+    if (sb_puts(&b, nbuf) != 0) {
+      free(b.data);
+      snprintf(errbuf, errcap, "out of memory");
+      return -1;
+    }
+  }
+  if (sb_puts(&b, ",\"source\":\"window\",\"actor\":\"window\"}") != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "out of memory");
+    return -1;
+  }
+  if (send_async_request(c, b.data, idbuf, SERVICE_CLIENT_ASYNC_DOCKER) != 0) {
+    free(b.data);
+    snprintf(errbuf, errcap, "cannot send docker request");
     return -1;
   }
   free(b.data);

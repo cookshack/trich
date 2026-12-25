@@ -6715,6 +6715,10 @@ int host_special_kind_for_surface(const char *surface) {
     return HOST_SPECIAL_VIEW_MESSAGES;
   if (strcmp(surface, "vc") == 0)
     return HOST_SPECIAL_VIEW_VC;
+  if (strcmp(surface, "docker") == 0)
+    return HOST_SPECIAL_VIEW_DOCKER;
+  if (strcmp(surface, "docker-details") == 0)
+    return HOST_SPECIAL_VIEW_DOCKER_DETAILS;
   return HOST_SPECIAL_VIEW_NONE;
 }
 
@@ -6738,6 +6742,10 @@ const char *host_special_surface_for_kind(int kind) {
     return "messages";
   case HOST_SPECIAL_VIEW_VC:
     return "vc";
+  case HOST_SPECIAL_VIEW_DOCKER:
+    return "docker";
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    return "docker-details";
   default:
     return "";
   }
@@ -7075,6 +7083,12 @@ void host_special_sync_ui(Host *h) {
     case HOST_SPECIAL_VIEW_VC:
       HOST_SYNC_BUILTIN_SCROLL(h->vc.scroll_top);
       break;
+    case HOST_SPECIAL_VIEW_DOCKER:
+      HOST_SYNC_BUILTIN_SCROLL(h->docker.scroll);
+      break;
+    case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+      HOST_SYNC_BUILTIN_SCROLL(h->docker.details_scroll);
+      break;
     default:
       break;
     }
@@ -7102,6 +7116,10 @@ static int host_builtin_host_scroll(Host *h, int kind) {
     return h->messages.scroll;
   case HOST_SPECIAL_VIEW_VC:
     return h->vc.scroll_top;
+  case HOST_SPECIAL_VIEW_DOCKER:
+    return h->docker.scroll;
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    return h->docker.details_scroll;
   default:
     return 0;
   }
@@ -12434,6 +12452,18 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
     line_count = host_vc_body_lines(h);
     snprintf(selected, sizeof(selected), "%s",
              h->vc.action[0] ? h->vc.action : "vc");
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER:
+    cursor = h->docker.selection >= 0 ? h->docker.selection : 0;
+    line_count = h->docker.n_rows;
+    snprintf(selected, sizeof(selected), "%s", h->docker.selected_id);
+    break;
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    cursor = h->docker.details_scroll;
+    line_count = h->docker.details_last_lines;
+    snprintf(selected, sizeof(selected), "%s",
+             h->docker.details_short_id[0] ? h->docker.details_short_id
+                                           : h->docker.details_target_id);
     break;
   case HOST_SPECIAL_VIEW_SAMPLES:
     break;
