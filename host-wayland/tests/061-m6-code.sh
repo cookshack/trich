@@ -62,18 +62,8 @@ node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command 
   exit 1
 }
 cp "$M6N_RESTORE" "$M6N_DIR/restore.before"
-cat >"$M6N_DIR/prep-close-dir.jsonl" <<'EOF'
-{"op":"hello"}
-{"op":"raw","request":{"op":"tab","action":"close"}}
-EOF
-node "$AGENT_CLI" --socket "$M6N_SOCK" --token-file "$M6N_TOKEN" --role command \
-  --session ses_m6n_prep_close <"$M6N_DIR/prep-close-dir.jsonl" \
-  >"$M6N_DIR/prep-close-dir.out" 2>"$M6N_DIR/prep-close-dir.err"
-grep -q '"ok":true' "$M6N_DIR/prep-close-dir.out" || {
-  echo "test: M6N prep close startup Dir tab failed" >&2
-  cat "$M6N_DIR/prep-close-dir.out" "$M6N_DIR/prep-close-dir.err" >&2 || true
-  exit 1
-}
+# Tabs were removed (156/157): service state is already single-area; no
+# legacy op=tab prep is needed or accepted.
 
 cat >"$M6N_DIR/script.txt" <<'EOF'
 key C-x n
@@ -1060,8 +1050,8 @@ req(8, /op=code-row .*fields="action":"activate"$/)
 rrow(8, /session=ses_sub action=activate row=3 row_id=part:call_sub_err:tool-error row_kind=tool-error row_action=focus .*focus=view-2/)
 if (!/focus=view-2 .*active_kind=external-stream active_title="Subsession: scan tests \(explore agent\)"/.test(step(8).line))
   fail('step 8 tool-error activate focus mismatch: ' + step(8).line)
-req(10, /op=view-scroll .*fields="pane":"pane-1","dy":1$/)
-req(11, /op=view-scroll .*fields="pane":"pane-1","dy":-1$/)
+req(10, /op=view-scroll .*fields="pane":"pane-0","dy":1$/)
+req(11, /op=view-scroll .*fields="pane":"pane-0","dy":-1$/)
 req(12, /op=code-permission .*"session":"ses_main","request_id":"perm_1","decision":"once"/)
 if (!step(12).cursors.some(l => / selection_row_id=question:form_1 /.test(l)))
   fail('step 12 live permission removal did not preserve selected question row_id: ' +

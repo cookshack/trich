@@ -213,18 +213,7 @@ done
   exit 1
 }
 M7T13_TOKEN_VALUE=$(cat "$M7T13_TOKEN")
-cat >"$M7T13_DIR/prep-close-dir.jsonl" <<'EOF'
-{"op":"hello"}
-{"op":"raw","request":{"op":"tab","action":"close"}}
-EOF
-node "$AGENT_CLI" --socket "$M7T13_SOCK" --token-file "$M7T13_TOKEN" --role command \
-  --session ses_m7t13_prep_close <"$M7T13_DIR/prep-close-dir.jsonl" \
-  >"$M7T13_DIR/prep-close-dir.out" 2>"$M7T13_DIR/prep-close-dir.err"
-grep -q '"ok":true' "$M7T13_DIR/prep-close-dir.out" || {
-  echo "test: M7-T13 prep close startup Dir tab failed" >&2
-  cat "$M7T13_DIR/prep-close-dir.out" "$M7T13_DIR/prep-close-dir.err" >&2 || true
-  exit 1
-}
+# Tabs were removed (156/157): no legacy op=tab close prep is needed.
 
 run_m7t13_service() {
   name=$1
@@ -255,8 +244,13 @@ run_m7t13_service() {
   fi
 }
 
-run_m7t13_service code-dark --ppm "$M7T13_DIR/code-dark.ppm"
-run_m7t13_service code-light --theme light --ppm "$M7T13_DIR/code-light.ppm"
+cat >"$M7T13_DIR/code-focus.txt" <<'EOF'
+focus ses_main
+EOF
+run_m7t13_service code-dark --script "$M7T13_DIR/code-focus.txt" \
+  --ppm "$M7T13_DIR/code-dark.ppm"
+run_m7t13_service code-light --theme light --script "$M7T13_DIR/code-focus.txt" \
+  --ppm "$M7T13_DIR/code-light.ppm"
 cat >"$M7T13_DIR/code-rows.txt" <<'EOF'
 focus ses_main
 code-row move 1
@@ -337,7 +331,8 @@ function count(im, color, x0, y0, x1, y1) {
 }
 function lineLog(file) {
   const txt = fs.readFileSync(file, 'utf8')
-  const m = txt.match(/^info host_syntax (.*)$/m)
+  const ms = [ ...txt.matchAll(/^info host_syntax (.*)$/gm) ]
+  const m = ms[ms.length - 1]
   if (!m) fail('missing host_syntax in ' + path.basename(file))
   const f = {}
   for (const part of m[1].split(' ')) {
