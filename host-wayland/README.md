@@ -2218,17 +2218,24 @@ Host keys and script/command actions:
   `toggle:true` (M7-T6 service time sort); repeated `s n`/`s s`/`s t` send
   `toggle:true` when the same field is pressed again, flipping asc/desc like
   Electron `sortBy` (switching fields sends the bare value so the service
-  default/canonicalization applies). The focused Dir view id is preserved on
-  every sort request. `s b`/`s h` send `dir` `show-backups`/`show-hidden` and
-  share the same pending `s` prefix.
+  default/canonicalization applies: legacy `name`/`size`/`time` normalize to
+  `name-asc`/`size-asc`/`time-desc` in `listing.sort`, e.g. first `s s` from
+  another field lists `size-asc`, repeated `s s` flips to `size-desc`).
+  Directories and files are intermingled in one sorted list by the requested
+  field/direction (no dirs-first grouping, matching Electron Bred's single
+  `co.sort`; equal size/mtime keys tie by entry name ascending then path).
+  The focused Dir view id is preserved on every sort request. `s b`/`s h`
+  send `dir` `show-backups`/`show-hidden` and share the same pending `s`
+  prefix.
 
 Headless Weston M7-T10 section covers `C-x 0` close collapse/focus, `C-x 1` max
 leaving one pane, last-pane close rejection (`last_pane`, no mutation/seq bump),
 `C-x 2` top/bottom pane rects, `C-x 3` left/right frame rects, script
 `pane split` explicit orientation plus `pane close [pane]`/`pane max`, command
 registry split/frame split/pane close/pane max, focused Dir `s n`/`s s`/`s t`
-sort requests with `toggle:true` and repeated direction toggles (listing sort
-`time-desc`/`time-asc`, `name-desc`, `size-asc`), PPM change/ink checks, and
+sort requests with `toggle:true` and repeated direction toggles (canonical
+listing sort `time-desc`/`time-asc`, `name-asc`/`name-desc`,
+`size-asc`/`size-desc`), PPM change/ink checks, and
 capability-token non-leak.
 
 ## M7-T12 — host color themes and named palettes

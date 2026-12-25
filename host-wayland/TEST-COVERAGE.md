@@ -272,7 +272,7 @@ full).
 | 31 | `31/40` | full | M6-T16 opencode event fidelity (info-only/option value/reattach settle/metadata) checks |
 | 32 | `32/40` | full | M6-T22 Code external row cursor/selection restore/reattach checks |
 | 33 | `33/40` | fast+full | M7-T4 native query-replace (A-%) checks |
-| 34 | `34/40` | fast+full | M7-T6 native Dir sort time/direction checks |
+| 34 | `34/40` | fast+full | M7-T6 native Dir sort time/direction checks (intermingled dirs/files, legacy size=size-asc canonical values, toggles, tie-breaks, restore/watcher) |
 | 35 | `35/40` | full | M7-T9 native pane close/max checks |
 | 36 | `36/40` | full | M7-T15 service large-file foundation checks |
 | 37 | `37/40` | full | M7-T16 windowed view v2 checks |

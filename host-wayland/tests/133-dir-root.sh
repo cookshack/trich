@@ -209,7 +209,7 @@ checkCanonicalListing(listing(nav, 3), '/', 'step3 root listing')
 
 // step 4-6: sort name-asc, key n/p movement on canonical rows.
 one(stepOf(nav, 4).reqs, /op=dir .*"action":"sort","value":"name"/, 'step4 sort name')
-one(stepOf(nav, 4).listings, /^info service_listing .* path=\/ .*sort=name /, 'step4 root sorted listing')
+one(stepOf(nav, 4).listings, /^info service_listing .* path=\/ .*sort=name-asc /, 'step4 root sorted listing')
 one(stepOf(nav, 5).reqs, /op=dir .*"action":"move","delta":1/, 'step5 key n move')
 one(stepOf(nav, 6).reqs, /op=dir .*"action":"move","delta":-1/, 'step6 key p move')
 check(field(listing(nav, 5), 'path') === '/' && field(listing(nav, 6), 'path') === '/',

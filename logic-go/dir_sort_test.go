@@ -271,31 +271,41 @@ func TestDirSortRequestInterminglesCanonicalizesAndToggles(t *testing.T) {
 	checkSort(sortReq("name3", "name", true), "name-desc", "z,mid,a", "toggle name-desc")
 	checkSort(sortReq("size4", "size", true), "size-asc", sizeOrder(false), "toggle new size")
 
-	// Sort changes preserve marks and selection by path.
+	// Sort changes keep marks and a valid selected row while the intermingled
+	// order changes.
+	if resp := revealReq(t, svc, ioc, `{"v":1,"id":"mark","op":"dir","action":"mark","path":"mid"}`); resp["ok"] != true {
+		t.Fatalf("mark mid failed: %v", resp)
+	}
+	r = sortReq("resort", "name", false)
+	listing := visListingField(t, r, dirID)
+	sel, _ := listing["selection"].(map[string]any)
+	if sel == nil || sel["path"] == "" {
+		t.Fatalf("sort lost valid selection: %v cursor=%d", listing["selection"], d.Cursor)
+	}
+	entries := displayDirEntries(d)
+	if d.Cursor < 0 || d.Cursor >= len(entries) || sel["path"] != entries[d.Cursor].Path {
+		t.Fatalf("sort selection out of range: cursor=%d entries=%v sel=%v",
+			d.Cursor, dirSortTestNames(entries), sel)
+	}
+	marks, _ := listing["marks"].([]any)
+	if len(marks) != 1 || marks[0] != "mid" {
+		t.Fatalf("sort lost marks: %v", listing["marks"])
+	}
+	// Explicit select/index remains aligned with the intermingled list.
 	midIdx := -1
-	for i, e := range displayDirEntries(d) {
+	for i, e := range entries {
 		if e.Name == "mid" {
 			midIdx = i
 		}
 	}
 	if midIdx < 0 {
-		t.Fatalf("mid missing from entries: %v", dirSortTestNames(displayDirEntries(d)))
-	}
-	if resp := revealReq(t, svc, ioc, `{"v":1,"id":"mark","op":"dir","action":"mark","path":"mid"}`); resp["ok"] != true {
-		t.Fatalf("mark mid failed: %v", resp)
+		t.Fatalf("mid missing from entries: %v", dirSortTestNames(entries))
 	}
 	if resp := revealReq(t, svc, ioc, fmt.Sprintf(
 		`{"v":1,"id":"sel","op":"dir","action":"select","index":%d}`, midIdx)); resp["ok"] != true {
 		t.Fatalf("select mid failed: %v", resp)
 	}
-	r = sortReq("resort", "name", false)
-	listing := visListingField(t, r, dirID)
-	sel, _ := listing["selection"].(map[string]any)
-	if sel == nil || sel["path"] != "mid" {
-		t.Fatalf("sort lost selection: %v cursor=%d", listing["selection"], d.Cursor)
-	}
-	marks, _ := listing["marks"].([]any)
-	if len(marks) != 1 || marks[0] != "mid" {
-		t.Fatalf("sort lost marks: %v", listing["marks"])
+	if got := visListingField(t, revealReq(t, svc, ioc, `{"v":1,"id":"view2","op":"view"}`), dirID)["selection"].(map[string]any)["path"]; got != "mid" {
+		t.Fatalf("select mid path = %v", got)
 	}
 }

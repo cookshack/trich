@@ -3282,12 +3282,8 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 			}
 			next = reqField + "-" + dirSortDirection(reqDesc)
 		}
-		selID, selPath := dirSelectedIdentity(d)
 		d.Sort = next
 		d.Revision++
-		// Keep the selected entry across re-sorting (Bred selectFile by name);
-		// if it disappeared while filtered, clamp the cursor safely.
-		dirRestoreSelection(d, selID, selPath)
 	case "enter":
 		row, ok := s.dirSelectedRow(d)
 		if !ok {

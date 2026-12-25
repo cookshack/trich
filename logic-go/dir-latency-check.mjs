@@ -601,10 +601,6 @@ async function testWindowedListingBounds(root) {
       'legacy listing entries not full: ' + ll.entries.length + ' want ' + expectedVisible)
     const legacyNames = ll.entries.map(e => e.name)
     const legacyPaths = ll.entries.map(e => e.path)
-    // Name-asc intermingles sub at the end; reset the cursor to entry 0 before
-    // measuring a single +1 move.
-    r = await legacy.request('dir', { view: legacyID, action: 'select', index: 0 })
-    check(r.ok === true && viewListing(r, legacyID).cursor === 0, 'legacy 5k select failed')
     t0 = performance.now()
     r = await legacy.request('dir', { view: legacyID, action: 'move', delta: 1 })
     const legacyMoveMs = performance.now() - t0
