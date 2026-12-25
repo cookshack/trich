@@ -928,12 +928,14 @@ async function testBasicManual(work) {
     check(rr.ok === true && rr.seq === seqRO, 'save-all must skip processes with no seq change')
     rr = await s.request('close-buffer')
 
-    check(rr.ok === false && rr.code === 'unsupported_view_kind' && rr.kind === 'processes' &&
-          rr.editable === false && rr.no_mutation === true && rr.seq === seqRO, 'close-buffer on processes')
+    check(rr.ok === false && rr.code === 'event_failed' && rr.reason === 'last_buffer' &&
+          rr.view_id === 'view-0' && rr.no_mutation === true && rr.seq === seqRO,
+          'close-buffer last processes buffer')
     rr = await s.request('close-buffer', { view: 'view-0' })
 
-    check(rr.ok === false && rr.code === 'unsupported_view_kind' && rr.no_mutation === true,
-          'explicit close-buffer on processes')
+    check(rr.ok === false && rr.code === 'event_failed' && rr.reason === 'last_buffer' &&
+          rr.view_id === 'view-0' && rr.no_mutation === true && rr.seq === seqRO,
+          'explicit close-buffer last processes buffer')
     check((await s.request('view')).seq === seqRO, 'read-only rejections changed seq')
     const stateAfter = await s.request('state')
 
