@@ -327,7 +327,7 @@ if (tabs.length !== 1 || layout.tab_bar_hidden !== true ||
     !root || !((root.kind === 'split' || root.kind === 'pane') && countPanes(root) >= 2))
   process.exit(1)
 NODE
-grep -q '^info service_layout .*panes=2 .*active_title="Dir .*/work"' "$TMP/restore-pending.out" || { grep '^info service_layout ' "$TMP/restore-pending.out" >&2; fail "restored split layout missing"; }
+grep -q '^info service_layout .*panes=3 .*active_title="Dir .*/work"' "$TMP/restore-pending.out" || { grep '^info service_layout ' "$TMP/restore-pending.out" >&2; fail "restored split layout missing"; }
 grep -q '^info service_external .*session=ses_sub .*reattach=pending' "$TMP/restore-pending.out" || fail "restored subagent view not pending"
 sleep 1.0
 cat >"$TMP/post.txt" <<'EOS'
@@ -347,7 +347,7 @@ grep -q '^info service_external .*session=ses_main .*reattach=attached' "$TMP/re
 grep -q '^info service_external .*session=ses_sub .*reattach=attached' "$TMP/restore-attached.out" || fail "subagent reattach did not attach"
 grep -q 'window_request .*op=code-steer .*"session":"ses_main","text":"after restore"' "$TMP/restore-attached.out" || fail "post-reattach steer missing"
 grep -Fq '/*restored*/' "$WORK/parser.go" || { cat "$WORK/parser.go" >&2; fail "post-reattach file edit/save failed"; }
-grep -q '^info service_layout .*panes=2 .*active_title="Dir .*/work"' "$TMP/restore-attached.out" || fail "post-reattach layout not restored"
+grep -q '^info service_layout .*panes=3 .*active_title="Dir .*/work"' "$TMP/restore-attached.out" || fail "post-reattach layout not restored"
 TOKEN2_VALUE=$(cat "$TOKEN2")
 if grep -Fq "$TOKEN2_VALUE" "$TMP"/*.out "$TMP"/*.err "$RESTORE" 2>/dev/null; then fail "second token leaked"; fi
 
