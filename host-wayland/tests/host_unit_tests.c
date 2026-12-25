@@ -831,6 +831,71 @@ static void test_close_x_glyph_geometry(void) {
   }
 }
 
+static void test_modeline_row_fill(void) {
+  static const int scales[2] = { 1, 2 };
+  unsigned char pixels[320 * 80 * 4];
+  Host h;
+  HostModelineGeom g;
+  ShmBuffer b;
+  int id;
+  int si;
+  int focused;
+
+  memset(&h, 0, sizeof(h));
+  memset(&g, 0, sizeof(g));
+  memset(pixels, 0, sizeof(pixels));
+  memset(&b, 0, sizeof(b));
+  b.data = pixels;
+  b.w = 320;
+  b.h = 80;
+  b.stride = b.w * 4;
+  for (id = 0; id < 4; id++) {
+    for (si = 0; si < 2; si++) {
+      int s = scales[si];
+
+      h.palette_id = id;
+      h.scale = s;
+      h.line_h = 19 * s;
+      h.ascent_px = 14 * s;
+      memset(&g, 0, sizeof(g));
+      g.pane_x0 = 8 * s;
+      g.pane_x1 = 150 * s;
+      g.row_y0 = 19 * s;
+      g.row_y1 = g.row_y0 + h.line_h;
+      for (focused = 0; focused <= 1; focused++) {
+        const HostPalette *pal = host_palette(&h);
+        int x;
+        int y;
+        int bad = 0;
+        int border = 0;
+
+        memset(pixels, 0, sizeof(pixels));
+        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL);
+        for (y = g.row_y0; y < g.row_y1; y++) {
+          for (x = g.pane_x0; x < g.pane_x1; x++) {
+            if (!px_is_color(&b, x, y, pal->status_bg))
+              bad++;
+            if (px_is_color(&b, x, y, pal->status_border) ||
+                px_is_color(&b, x, y, pal->pane_focus_border))
+              border++;
+          }
+        }
+        CHECK_INT(bad, 0, "modeline row uniformly status_bg fill");
+        CHECK_INT(border, 0,
+                  "modeline row has no status/focus border strip");
+        if (focused)
+          CHECK(!px_is_color(&b, g.pane_x0, g.row_y1 - 1,
+                             pal->pane_focus_border),
+                "focused modeline bottom row is fill not focus border");
+        else
+          CHECK(!px_is_color(&b, g.pane_x0, g.row_y1 - 1,
+                             pal->status_border),
+                "unfocused modeline bottom row is fill not status border");
+      }
+    }
+  }
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -2352,6 +2417,7 @@ int main(void) {
   test_dir_size_format();
   test_active_line_palette();
   test_close_x_glyph_geometry();
+  test_modeline_row_fill();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

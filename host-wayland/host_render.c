@@ -3765,10 +3765,10 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
   pal = host_palette(h);
   s = h->scale > 0 ? h->scale : 1;
   bg = pal->status_bg;
+  /* Bred parity (todo 165): the modeline row is a uniform fill across the
+   * pane width/height with no 1px bottom border strip; focus is conveyed by
+   * the emphasis text/icon colour. */
   buf_fill_color(b, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1, bg);
-  if (g->row_y1 - s >= g->row_y0)
-    buf_fill_color(b, g->pane_x0, g->row_y1 - s, g->pane_x1, g->row_y1,
-                   focused ? pal->pane_focus_border : pal->status_border);
   fg = focused ? pal->text_emph : pal->text_primary;
   icon_color = focused ? pal->text_emph : pal->text_primary;
   if (mi && mi->valid) {
