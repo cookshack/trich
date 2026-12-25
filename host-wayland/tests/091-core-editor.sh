@@ -175,6 +175,7 @@ command open recenter
 command cancel
 describe-key open
 describe-key key C-l
+describe-key close
 point 6
 key C-v
 key A-v
@@ -353,7 +354,7 @@ one(listLines, / host_command_list .* name="recenter" key="C-l" contexts=service
 one(step(3).overlays, /execute_overlay .*needle="recenter" count=1 selection=0 command="recenter"/, 'recenter overlay')
 one(step(6).descs, /^info describe_key key="C-l" command="recenter" .*mode=editable found=1$/, 'describe C-l')
 
-const p8 = step(8).pages.length === 1 ? step(8).pages[0] : null
+const p8 = step(9).pages.length === 1 ? step(9).pages[0] : null
 if (!p8) fail('step 8 host_page missing')
 const PAGE = num(p8, 'page')
 if (!(PAGE >= 1)) fail('step 8 page invalid: ' + p8)
@@ -364,7 +365,7 @@ if (field(p8, 'action') !== 'down' || field(p8, 'source') !== 'key' ||
     num(p8, 'old_first') !== 0 || num(p8, 'first') !== PAGE ||
     num(p8, 'response_ok') !== 1)
   fail('step 8 host_page mismatch: ' + p8)
-const pane8 = last(step(8).panes, / pane=pane-[0-9]+ /, 'step 8 pane')
+const pane8 = last(step(9).panes, / pane=pane-[0-9]+ /, 'step 8 pane')
 const ROWS = num(pane8, 'viewport_row_span')
 if (!(ROWS >= 2) || ROWS !== PAGE + 1)
   fail('step 8 rows/page mismatch rows=' + ROWS + ' page=' + PAGE)
@@ -401,19 +402,19 @@ function checkEditablePage(n, dir, seq, source, fromLine, toLine, goalCol,
       'step ' + n + ' set-point event')
 }
 
-checkEditablePage(8, 'down', 'C-v', 'key', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
-one(step(8).reqs, new RegExp('op=view-scroll .*"dy":' + PAGE + '$'), 'step 8 view-scroll dy')
-checkEditablePage(9, 'up', 'A-v', 'key', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
-checkEditablePage(10, 'down', 'Page_Down', 'key', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
-checkEditablePage(11, 'up', 'Page_Up', 'key', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
-checkEditablePage(12, 'up', 'A-v', 'key', 0, 0, 6, 6, 6, 0, 0, 0)
-checkEditablePage(13, 'down', 'C-v', 'command', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
-checkEditablePage(14, 'up', 'A-v', 'command', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
+checkEditablePage(9, 'down', 'C-v', 'key', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
+one(step(9).reqs, new RegExp('op=view-scroll .*"dy":' + PAGE + '$'), 'step 8 view-scroll dy')
+checkEditablePage(10, 'up', 'A-v', 'key', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
+checkEditablePage(11, 'down', 'Page_Down', 'key', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
+checkEditablePage(12, 'up', 'Page_Up', 'key', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
+checkEditablePage(13, 'up', 'A-v', 'key', 0, 0, 6, 6, 6, 0, 0, 0)
+checkEditablePage(14, 'down', 'C-v', 'command', 0, PAGE, 6, lineOff(PAGE), 6, 0, PAGE, 1)
+checkEditablePage(15, 'up', 'A-v', 'command', PAGE, 0, 6, 6, 6, PAGE, 0, 1)
 
 let curLine = 0
 let curFirst = 0
 let prevOff = 6
-for (let n = 15; n <= 27; n++) {
+for (let n = 16; n <= 28; n++) {
   const to = Math.min(80, curLine + PAGE)
   const nf = Math.min(MAXSCROLL, curFirst + PAGE)
   const off = lineOff(to)
@@ -425,13 +426,13 @@ for (let n = 15; n <= 27; n++) {
 }
 if (curLine !== 80 || curFirst !== MAXSCROLL)
   fail('end clamp did not reach last line/max scroll: line=' + curLine + ' first=' + curFirst)
-checkEditablePage(28, 'up', 'A-v', 'key', 80, 80 - PAGE, 6,
+checkEditablePage(29, 'up', 'A-v', 'key', 80, 80 - PAGE, 6,
                   lineOff(80 - PAGE), 6, MAXSCROLL,
                   Math.max(0, MAXSCROLL - PAGE), 1)
 curLine = 80 - PAGE
 curFirst = Math.max(0, MAXSCROLL - PAGE)
 prevOff = lineOff(curLine)
-for (let n = 29; n <= 41; n++) {
+for (let n = 30; n <= 42; n++) {
   const to = Math.max(0, curLine - PAGE)
   const nf = Math.max(0, curFirst - PAGE)
   const off = lineOff(to)
@@ -469,51 +470,51 @@ function checkRecenter(n, source, line, rows, expectedFirst, pointOff, moved,
 }
 const target40 = Math.max(0, Math.min(MAXSCROLL, 40 - Math.floor(ROWS / 2)))
 const target30 = Math.max(0, Math.min(MAXSCROLL, 30 - Math.floor(ROWS / 2)))
-checkRecenter(43, 'key', 40, ROWS, target40, 440, 1, 0, 'editable')
-checkRecenter(45, 'key', 2, ROWS, 0, 22, 1, 0, 'editable')
-checkRecenter(47, 'key', 79, ROWS, MAXSCROLL, 869, 1, 0, 'editable')
-checkRecenter(49, 'command', 30, ROWS, target30, 330, 1, 1, 'editable')
-one(step(49).commands, /host_command kind=execute command="recenter" source=direct context=service ok=1 result=ok .*mode=editable/, 'recenter command execute log')
+checkRecenter(44, 'key', 40, ROWS, target40, 440, 1, 0, 'editable')
+checkRecenter(46, 'key', 2, ROWS, 0, 22, 1, 0, 'editable')
+checkRecenter(48, 'key', 79, ROWS, MAXSCROLL, 869, 1, 0, 'editable')
+checkRecenter(50, 'command', 30, ROWS, target30, 330, 1, 1, 'editable')
+one(step(50).commands, /host_command kind=execute command="recenter" source=direct context=service ok=1 result=ok .*mode=editable/, 'recenter command execute log')
 
-if (!/active_kind=listing /.test(step(51).line))
-  fail('Dir focus missing at step 51: ' + step(51).line)
-none(step(51).pages, /./, 'Dir page host_page')
-one(step(51).dirpages, /^info host_dir_page action=down source=key seq=C-v page=\d+$/, 'Dir C-v host_dir_page')
-none(step(51).scrolls, /^info host_scroll /, 'Dir C-v host_scroll')
-none(step(51).events, /set-point|"command"/, 'Dir C-v apply')
-one(step(51).reqs, /op=view-scroll .*"pane":"pane-[0-9]+","dy":[1-9]/, 'Dir C-v view-scroll dy')
-one(step(51).reqs, /op=dir .*"action":"move","delta":[1-9]/, 'Dir C-v dir move')
-const dirPage51 = step(51).dirpages.find(l => /^info host_dir_page /.test(l))
+if (!/active_kind=listing /.test(step(52).line))
+  fail('Dir focus missing at step 51: ' + step(52).line)
+none(step(52).pages, /./, 'Dir page host_page')
+one(step(52).dirpages, /^info host_dir_page action=down source=key seq=C-v page=\d+$/, 'Dir C-v host_dir_page')
+none(step(52).scrolls, /^info host_scroll /, 'Dir C-v host_scroll')
+none(step(52).events, /set-point|"command"/, 'Dir C-v apply')
+one(step(52).reqs, /op=view-scroll .*"pane":"pane-[0-9]+","dy":[1-9]/, 'Dir C-v view-scroll dy')
+one(step(52).reqs, /op=dir .*"action":"move","delta":[1-9]/, 'Dir C-v dir move')
+const dirPage51 = step(52).dirpages.find(l => /^info host_dir_page /.test(l))
 const DIRPAGE = num(dirPage51, 'page')
 if (!(DIRPAGE > 0)) fail('Dir C-v page missing: ' + dirPage51)
-const dirListing51 = last(step(51).listings, new RegExp(' path=' + wesc + '/many '), 'step 51 Dir listing')
+const dirListing51 = last(step(52).listings, new RegExp(' path=' + wesc + '/many '), 'step 51 Dir listing')
 const dirCursor51 = num(dirListing51, 'cursor')
 if (dirCursor51 !== DIRPAGE)
   fail('Dir C-v cursor mismatch cursor=' + dirCursor51 + ' page=' + DIRPAGE +
        ' want page (entry-only rows)')
-const pane51 = last(step(51).panes, / pane=pane-[0-9]+ /, 'step 51 pane')
+const pane51 = last(step(52).panes, / pane=pane-[0-9]+ /, 'step 51 pane')
 const dirFirst51 = num(pane51, 'first_line')
 if (!(dirFirst51 <= dirCursor51 && dirCursor51 < dirFirst51 + ROWS))
   fail('Dir C-v cursor not visible first=' + dirFirst51 + ' cursor=' + dirCursor51)
-none(step(52).pages, /./, 'Dir A-v host_page')
-one(step(52).dirpages, /^info host_dir_page action=up source=key seq=A-v page=\d+$/, 'Dir A-v host_dir_page')
-none(step(52).scrolls, /^info host_scroll /, 'Dir A-v host_scroll')
-none(step(52).events, /set-point|"command"/, 'Dir A-v apply')
-one(step(52).reqs, /op=view-scroll .*"pane":"pane-[0-9]+","dy":-[1-9]/, 'Dir A-v view-scroll dy')
-one(step(52).reqs, /op=dir .*"action":"move","delta":-[1-9]/, 'Dir A-v dir move')
-const dirPage52 = step(52).dirpages.find(l => /^info host_dir_page /.test(l))
+none(step(53).pages, /./, 'Dir A-v host_page')
+one(step(53).dirpages, /^info host_dir_page action=up source=key seq=A-v page=\d+$/, 'Dir A-v host_dir_page')
+none(step(53).scrolls, /^info host_scroll /, 'Dir A-v host_scroll')
+none(step(53).events, /set-point|"command"/, 'Dir A-v apply')
+one(step(53).reqs, /op=view-scroll .*"pane":"pane-[0-9]+","dy":-[1-9]/, 'Dir A-v view-scroll dy')
+one(step(53).reqs, /op=dir .*"action":"move","delta":-[1-9]/, 'Dir A-v dir move')
+const dirPage52 = step(53).dirpages.find(l => /^info host_dir_page /.test(l))
 const DIRPAGE_UP = num(dirPage52, 'page')
 if (DIRPAGE_UP !== DIRPAGE)
   fail('Dir A-v page mismatch up=' + DIRPAGE_UP + ' down=' + DIRPAGE)
-const dirListing52 = last(step(52).listings, new RegExp(' path=' + wesc + '/many '), 'step 52 Dir listing')
+const dirListing52 = last(step(53).listings, new RegExp(' path=' + wesc + '/many '), 'step 52 Dir listing')
 const dirCursor52 = num(dirListing52, 'cursor')
 if (dirCursor52 !== 0)
   fail('Dir A-v cursor mismatch cursor=' + dirCursor52 + ' want first entity row 0')
-const pane52 = last(step(52).panes, / pane=pane-[0-9]+ /, 'step 52 pane')
+const pane52 = last(step(53).panes, / pane=pane-[0-9]+ /, 'step 52 pane')
 if (num(pane52, 'first_line') !== 0)
   fail('Dir A-v clamp mismatch first=' + field(pane52, 'first_line'))
 {
-  const r53 = step(53).recents.find(l => /^info host_recenter /.test(l))
+  const r53 = step(54).recents.find(l => /^info host_recenter /.test(l))
   if (!r53 || field(r53, 'source') !== 'key' || field(r53, 'seq') !== 'C-l' ||
       field(r53, 'mode') !== 'dir' || num(r53, 'editable') !== 0 ||
       field(r53, 'moved') !== '0' || field(r53, 'result') !== 'noop' ||
@@ -521,11 +522,11 @@ if (num(pane52, 'first_line') !== 0)
       field(r53, 'old_first') !== field(r53, 'first'))
     fail('Dir C-l noop log mismatch: ' + r53)
 }
-none(step(53).reqs, /./, 'Dir C-l request')
-none(step(53).events, /./, 'Dir C-l apply')
-one(step(54).commands, /host_command kind=execute command="recenter" source=direct context=service ok=0 result=noop .*mode=dir/, 'Dir recenter command noop')
+none(step(54).reqs, /./, 'Dir C-l request')
+none(step(54).events, /./, 'Dir C-l apply')
+one(step(55).commands, /host_command kind=execute command="recenter" source=direct context=service ok=0 result=noop .*mode=dir/, 'Dir recenter command noop')
 {
-  const r54 = step(54).recents.find(l => /^info host_recenter /.test(l))
+  const r54 = step(55).recents.find(l => /^info host_recenter /.test(l))
   if (!r54 || field(r54, 'source') !== 'command' ||
       field(r54, 'seq') !== 'C-l' || field(r54, 'mode') !== 'dir' ||
       num(r54, 'editable') !== 0 || field(r54, 'moved') !== '0' ||
@@ -534,16 +535,16 @@ one(step(54).commands, /host_command kind=execute command="recenter" source=dire
       field(r54, 'old_first') !== field(r54, 'first'))
     fail('Dir recenter command log mismatch: ' + r54)
 }
-none(step(54).reqs, /./, 'Dir recenter command request')
-none(step(54).events, /./, 'Dir recenter command apply')
-if (!/active_kind=external-stream /.test(step(56).line))
-  fail('Code focus missing at step 56: ' + step(56).line)
-none(step(56).pages, /./, 'Code page host_page')
-one(step(56).scrolls, /^info host_scroll action=down source=key seq=C-v page=\d+$/, 'Code C-v host_scroll')
-none(step(56).events, /set-point|"command"/, 'Code C-v apply')
-one(step(56).reqs, /op=view-scroll .*"dy":[1-9]/, 'Code C-v view-scroll dy')
+none(step(55).reqs, /./, 'Dir recenter command request')
+none(step(55).events, /./, 'Dir recenter command apply')
+if (!/active_kind=external-stream /.test(step(57).line))
+  fail('Code focus missing at step 56: ' + step(57).line)
+none(step(57).pages, /./, 'Code page host_page')
+one(step(57).scrolls, /^info host_scroll action=down source=key seq=C-v page=\d+$/, 'Code C-v host_scroll')
+none(step(57).events, /set-point|"command"/, 'Code C-v apply')
+one(step(57).reqs, /op=view-scroll .*"dy":[1-9]/, 'Code C-v view-scroll dy')
 {
-  const r57 = step(57).recents.find(l => /^info host_recenter /.test(l))
+  const r57 = step(58).recents.find(l => /^info host_recenter /.test(l))
   if (!r57 || field(r57, 'source') !== 'key' || field(r57, 'seq') !== 'C-l' ||
       field(r57, 'mode') !== 'code' || num(r57, 'editable') !== 0 ||
       field(r57, 'moved') !== '0' || field(r57, 'result') !== 'noop' ||
@@ -551,11 +552,11 @@ one(step(56).reqs, /op=view-scroll .*"dy":[1-9]/, 'Code C-v view-scroll dy')
       field(r57, 'old_first') !== field(r57, 'first'))
     fail('Code C-l noop log mismatch: ' + r57)
 }
-none(step(57).reqs, /./, 'Code C-l request')
-none(step(57).events, /./, 'Code C-l apply')
-one(step(58).commands, /host_command kind=execute command="recenter" source=direct context=service ok=0 result=noop .*mode=code/, 'Code recenter command noop')
+none(step(58).reqs, /./, 'Code C-l request')
+none(step(58).events, /./, 'Code C-l apply')
+one(step(59).commands, /host_command kind=execute command="recenter" source=direct context=service ok=0 result=noop .*mode=code/, 'Code recenter command noop')
 {
-  const r58 = step(58).recents.find(l => /^info host_recenter /.test(l))
+  const r58 = step(59).recents.find(l => /^info host_recenter /.test(l))
   if (!r58 || field(r58, 'source') !== 'command' ||
       field(r58, 'seq') !== 'C-l' || field(r58, 'mode') !== 'code' ||
       num(r58, 'editable') !== 0 || field(r58, 'moved') !== '0' ||
@@ -564,23 +565,23 @@ one(step(58).commands, /host_command kind=execute command="recenter" source=dire
       field(r58, 'old_first') !== field(r58, 'first'))
     fail('Code recenter command log mismatch: ' + r58)
 }
-none(step(58).reqs, /./, 'Code recenter command request')
-none(step(58).events, /./, 'Code recenter command apply')
+none(step(59).reqs, /./, 'Code recenter command request')
+none(step(59).events, /./, 'Code recenter command apply')
 if (lines.filter(l => /^info host_page /.test(l)).length !== 34)
   fail('host_page count ' + lines.filter(l => /^info host_page /.test(l)).length + ' != 34')
 none(lines, /window_event type=apply .*"(C-v|A-v|Page_Down|Page_Up|PageUp|C-l)"/, 'page/recenter key forwarded')
 console.log('  editnav ' + mode + ' page-follow/goal/clamp/recenter/non-editor PASS')
 NODE
   check_ppm_ink "$EN_MODE_STEPS/step-02.ppm" 800 400 100
-  check_ppm_ink "$EN_MODE_STEPS/step-08.ppm" 800 400 100
-  check_ppm_ink "$EN_MODE_STEPS/step-43.ppm" 800 400 100
-  check_ppm_ink "$EN_MODE_STEPS/step-51.ppm" 800 400 100
-  check_ppm_ink "$EN_MODE_STEPS/step-56.ppm" 800 400 100
-  if cmp -s "$EN_MODE_STEPS/step-07.ppm" "$EN_MODE_STEPS/step-08.ppm"; then
+  check_ppm_ink "$EN_MODE_STEPS/step-09.ppm" 800 400 100
+  check_ppm_ink "$EN_MODE_STEPS/step-44.ppm" 800 400 100
+  check_ppm_ink "$EN_MODE_STEPS/step-52.ppm" 800 400 100
+  check_ppm_ink "$EN_MODE_STEPS/step-57.ppm" 800 400 100
+  if cmp -s "$EN_MODE_STEPS/step-08.ppm" "$EN_MODE_STEPS/step-09.ppm"; then
     echo "test: editnav $en_mode page down PPM unchanged" >&2
     exit 1
   fi
-  if cmp -s "$EN_MODE_STEPS/step-42.ppm" "$EN_MODE_STEPS/step-43.ppm"; then
+  if cmp -s "$EN_MODE_STEPS/step-43.ppm" "$EN_MODE_STEPS/step-44.ppm"; then
     echo "test: editnav $en_mode recenter PPM unchanged" >&2
     exit 1
   fi

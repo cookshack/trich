@@ -51,6 +51,7 @@ key C-c n
 focus a.txt
 describe-key open
 describe-key key C-c n
+describe-key close
 open-file a.txt 1 1
 text Z
 key C-c s
