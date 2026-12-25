@@ -1508,6 +1508,139 @@ static void test_utility_ascii_helpers(void) {
   CHECK_INT(line, 0, "command source NULL line 0");
 }
 
+static void write_spell_fixture(const char *path, const char *text) {
+  FILE *f = fopen(path, "wb");
+
+  CHECK(f != NULL, "spell fixture open");
+  if (!f)
+    return;
+  fwrite(text, 1, strlen(text), f);
+  fclose(f);
+}
+
+static void test_spell_helpers(void) {
+  char out[HOST_SPELL_WORD_CAP];
+  char path[256];
+  char path2[256];
+  HostSpellResult res;
+  const char *dict =
+      "the 100000\nhello 1000\nhelp 500\nhell 400\nhellos 10\nworld 900\n"
+      "can't 300\n";
+  const char *dict2 =
+      "aaa 10\naaaaa 9\naaab 8\naaac 7\naaad 6\naaae 5\naaaf 4\n";
+
+  CHECK_INT(host_spell_word_at_point("hello world", 11, 0, out,
+                                     sizeof(out)), 1, "spell word col0");
+  CHECK_STR(out, "hello", "spell word col0 token");
+  CHECK_INT(host_spell_word_at_point("hello world", 11, 4, out,
+                                     sizeof(out)), 1, "spell word inside");
+  CHECK_STR(out, "hello", "spell word inside token");
+  CHECK_INT(host_spell_word_at_point("hello world", 11, 5, out,
+                                     sizeof(out)), 0, "spell word on space");
+  CHECK_INT(host_spell_word_at_point("hello world", 11, 6, out,
+                                     sizeof(out)), 1, "spell word second");
+  CHECK_STR(out, "world", "spell word second token");
+  CHECK_INT(host_spell_word_at_point("hello world", 11, 99, out,
+                                     sizeof(out)), 1, "spell word past eol");
+  CHECK_STR(out, "world", "spell word past eol walks back last token");
+  CHECK_INT(host_spell_word_at_point("hello", 5, 5, out, sizeof(out)), 1,
+            "spell word at eol");
+  CHECK_STR(out, "hello", "spell word at eol token");
+  CHECK_INT(host_spell_word_at_point("", 0, 0, out, sizeof(out)), 0,
+            "spell word empty line");
+  CHECK_INT(host_spell_word_at_point("hello  world", 12, 7, out,
+                                     sizeof(out)), 1, "spell word double space");
+  CHECK_STR(out, "world", "spell word double space token");
+  CHECK_INT(host_spell_word_at_point("hello  world", 12, 5, out,
+                                     sizeof(out)), 0,
+            "spell word first of double space");
+  CHECK_INT(host_spell_word_at_point(" foo", 4, 2, out, sizeof(out)), 0,
+            "spell word single leading space Bred parity");
+  CHECK_INT(host_spell_word_at_point("hello,", 6, 2, out, sizeof(out)), 1,
+            "spell word punctuation");
+  CHECK_STR(out, "hello,", "spell word punctuation kept");
+  CHECK_INT(host_spell_word_at_point("can't", 5, 1, out, sizeof(out)), 1,
+            "spell word apostrophe");
+  CHECK_STR(out, "can't", "spell word apostrophe kept");
+  CHECK_INT(host_spell_word_at_point("foo-bar", 7, 4, out, sizeof(out)), 1,
+            "spell word hyphen");
+  CHECK_STR(out, "foo-bar", "spell word hyphen kept");
+  CHECK_INT(host_spell_word_at_point("a\tb", 3, 2, out, sizeof(out)), 1,
+            "spell word tab is not a space delimiter");
+  CHECK_STR(out, "a\tb", "spell word tab kept");
+  CHECK_INT(host_spell_word_at_point("h\xc3\xa9llo world", 12, 1, out,
+                                     sizeof(out)), 1, "spell word utf8");
+  CHECK_STR(out, "h\xc3\xa9llo", "spell word utf8 token");
+  CHECK_INT(host_spell_word_at_point("world h\xc3\xa9llo", 12, 8, out,
+                                     sizeof(out)), 1,
+            "spell word utf8 after ascii");
+  CHECK_STR(out, "h\xc3\xa9llo", "spell word utf8 after ascii token");
+
+  snprintf(path, sizeof(path), "/tmp/trich-spell-unit-%ld.txt",
+           (long)getpid());
+  snprintf(path2, sizeof(path2), "/tmp/trich-spell-unit2-%ld.txt",
+           (long)getpid());
+  write_spell_fixture(path, dict);
+  write_spell_fixture(path2, dict2);
+  unsetenv("TRICH_SPELL_LOADING");
+  setenv("TRICH_SPELL_SYNC", "1", 1);
+  setenv("TRICH_SPELL_DICTIONARY", path, 1);
+  host_spell_reset_for_tests();
+  host_spell_check("hello", &res);
+  CHECK_INT(res.status, HOST_SPELL_OK, "spell known word status");
+  CHECK_STR(res.message, "OK", "spell known word message");
+  host_spell_check("HeLLo", &res);
+  CHECK_INT(res.status, HOST_SPELL_OK, "spell case-insensitive");
+  CHECK_STR(res.message, "OK", "spell case-insensitive message");
+  host_spell_check("helo", &res);
+  CHECK_INT(res.status, HOST_SPELL_SUGGESTIONS, "spell misspelling status");
+  CHECK_INT(res.total_suggestions, 4, "spell misspelling count");
+  CHECK_STR(res.message, "hello (OR  help hell hellos)",
+            "spell misspelling format");
+  host_spell_check("zzzzzz", &res);
+  CHECK_INT(res.status, HOST_SPELL_UNKNOWN, "spell no suggestions status");
+  CHECK_STR(res.message, "??", "spell no suggestions message");
+  host_spell_check("", &res);
+  CHECK_INT(res.status, HOST_SPELL_UNKNOWN, "spell empty status");
+  CHECK_STR(res.message, "??", "spell empty message");
+  host_spell_check("hello,", &res);
+  CHECK_INT(res.status, HOST_SPELL_SUGGESTIONS,
+            "spell punctuation suggestion status");
+  CHECK(strstr(res.message, "hello") == res.message,
+        "spell punctuation suggests hello");
+
+  setenv("TRICH_SPELL_DICTIONARY", path2, 1);
+  host_spell_reset_for_tests();
+  host_spell_check("aaaa", &res);
+  CHECK_INT(res.status, HOST_SPELL_SUGGESTIONS, "spell cap status");
+  CHECK_INT(res.total_suggestions, 7, "spell cap count");
+  CHECK_INT(res.truncated, 1, "spell cap truncated");
+  CHECK_STR(res.message, "aaa (OR  aaaaa aaab aaac aaad...)",
+            "spell cap/ellipsis format");
+
+  unsetenv("TRICH_SPELL_SYNC");
+  setenv("TRICH_SPELL_LOADING", "1", 1);
+  host_spell_reset_for_tests();
+  host_spell_init();
+  host_spell_check("hello", &res);
+  CHECK_INT(res.status, HOST_SPELL_LOADING, "spell loading status");
+  CHECK_STR(res.message, "Spell checker still loading",
+            "spell loading message");
+  unsetenv("TRICH_SPELL_LOADING");
+  setenv("TRICH_SPELL_SYNC", "1", 1);
+  setenv("TRICH_SPELL_DICTIONARY", "/nonexistent/trich-spell-dict", 1);
+  host_spell_reset_for_tests();
+  host_spell_check("hello", &res);
+  CHECK_INT(res.status, HOST_SPELL_UNAVAILABLE, "spell unavailable status");
+  CHECK_STR(res.message, "Spell checker unavailable",
+            "spell unavailable message");
+  host_spell_reset_for_tests();
+  unsetenv("TRICH_SPELL_DICTIONARY");
+  unsetenv("TRICH_SPELL_SYNC");
+  unlink(path);
+  unlink(path2);
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -1531,6 +1664,7 @@ int main(void) {
   test_first_line_mode_detection();
   test_ruler_geometry();
   test_utility_ascii_helpers();
+  test_spell_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

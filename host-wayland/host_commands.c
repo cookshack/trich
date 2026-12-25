@@ -578,7 +578,8 @@ int host_prompt_panel_kind(const Host *h) {
          strcmp(k, "man-query") == 0 ||
          strcmp(k, "search-query") == 0 ||
          strcmp(k, "search-path") == 0 ||
-         strcmp(k, "vc-log-search") == 0;
+         strcmp(k, "vc-log-search") == 0 ||
+         strcmp(k, "spell-check") == 0;
 }
 
 
@@ -725,6 +726,8 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "Search path");
   else if (strcmp(k, "vc-log-search") == 0)
     snprintf(out, cap, "VC log search");
+  else if (strcmp(k, "spell-check") == 0)
+    snprintf(out, cap, "Check spelling of");
   else
     host_prompt_panel_clean(k, out, cap);
 }
@@ -8934,6 +8937,266 @@ static HostCmdResult host_cmd_yell(Host *h, const char *arg) {
 }
 
 
+/* ---------- todo 151 Bred spell check word prompt/point ---------- */
+
+static int host_spell_trim_word(const char *text, char *out, size_t cap) {
+  const unsigned char *s = (const unsigned char *)(text ? text : "");
+  size_t n;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')
+    s++;
+  n = strlen((const char *)s);
+  while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' ||
+                   s[n - 1] == '\r' || s[n - 1] == '\n'))
+    n--;
+  if (n >= cap)
+    n = cap - 1;
+  memcpy(out, s, n);
+  out[n] = '\0';
+  return (int)n;
+}
+
+static const char *host_spell_context_name(const Host *h) {
+  if (h && h->svc)
+    return "service";
+  if (h && h->core)
+    return "core";
+  return "host";
+}
+
+static int host_spell_emit_result(Host *h, HostSpellResult *res,
+                                  const char *mode, const char *source,
+                                  const char *surface, int line, int col) {
+  const char *status = host_spell_status_name(res->status);
+  const char *reason = res->reason && res->reason[0] ? res->reason : "-";
+
+  printf("info spell_check mode=%s surface=%s context=%s result=%s status=%s "
+         "word_len=%d suggestions=%d alternatives=%d truncated=%d reason=%s "
+         "line=%d col=%d no_raw_word=1 source=%s\n",
+         mode ? mode : "at-point", surface ? surface : "-",
+         host_spell_context_name(h), status, status, res->word_len,
+         res->total_suggestions, res->alternatives, res->truncated, reason,
+         line, col, source ? source : "command");
+  fflush(stdout);
+  if (res->status == HOST_SPELL_OK)
+    host_say(h, "spell", res->message);
+  else
+    host_yell(h, "spell", res->message);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+static void host_spell_no_word(Host *h, const char *mode, const char *source,
+                               const char *surface, int line, int col,
+                               const char *reason) {
+  printf("info spell_check mode=%s surface=%s context=%s result=noop "
+         "status=unknown word_len=0 suggestions=0 alternatives=0 truncated=0 "
+         "reason=%s line=%d col=%d no_raw_word=1 source=%s\n",
+         mode ? mode : "at-point", surface ? surface : "-",
+         host_spell_context_name(h), reason ? reason : "no_word", line, col,
+         source ? source : "command");
+  fflush(stdout);
+  host_yell(h, "spell", "??");
+  h->redraw_needed = 1;
+}
+
+static const char *host_spell_service_line(Host *h,
+                                           const ServiceViewEntry *e,
+                                           size_t *len_out) {
+  const char *text;
+  int line;
+  size_t p;
+  size_t len;
+
+  if (len_out)
+    *len_out = 0;
+  if (!e)
+    return NULL;
+  line = e->point_line >= 0 ? e->point_line : 0;
+  if (e->has_buffer_text && e->text) {
+    text = e->text;
+    len = strlen(text);
+    p = 0;
+    while (line > 0) {
+      const char *nl = strchr(text + p, '\n');
+
+      if (!nl)
+        return NULL;
+      p = (size_t)(nl - text) + 1;
+      line--;
+    }
+    {
+      size_t end = p;
+
+      while (end < len && text[end] != '\n')
+        end++;
+      if (end > p && text[end - 1] == '\r')
+        end--;
+      if (len_out)
+        *len_out = end - p;
+      return text + p;
+    }
+  }
+  text = host_entry_line_for_render(h, e, line);
+  if (!text)
+    return NULL;
+  if (len_out)
+    *len_out = strlen(text);
+  return text;
+}
+
+static int host_spell_core_line(Host *h, const char **line_out,
+                                size_t *len_out, int *line_no_out,
+                                int *col_out) {
+  const char *text;
+  size_t len;
+  size_t pt;
+  size_t start;
+  size_t end;
+  size_t p;
+  int line = 0;
+  int col = 0;
+
+  if (!h || !h->core)
+    return 0;
+  text = slice_current_text(h->core);
+  if (!text)
+    return 0;
+  len = strlen(text);
+  pt = slice_point(h->core);
+  if (pt > len)
+    pt = len;
+  start = pt;
+  while (start > 0 && text[start - 1] != '\n')
+    start--;
+  end = pt;
+  while (end < len && text[end] != '\n')
+    end++;
+  if (end > start && text[end - 1] == '\r')
+    end--;
+  for (p = 0; p < start; p++)
+    if (text[p] == '\n')
+      line++;
+  p = start;
+  while (p < pt && p < end) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(text, end, p, &cp, &valid);
+
+    if (step < 1)
+      step = 1;
+    p += step;
+    col++;
+  }
+  *line_out = text + start;
+  *len_out = end - start;
+  *line_no_out = line;
+  *col_out = col;
+  return 1;
+}
+
+static HostCmdResult host_spell_at_point(Host *h, const char *mode,
+                                         const char *source) {
+  char word[HOST_SPELL_WORD_CAP];
+  HostSpellResult res;
+  const char *surface;
+  const char *src;
+  int line = -1;
+  int col = 0;
+  int have = 0;
+
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  src = source ? source : host_action_source(h, "command");
+  surface = host_command_surface_name(h);
+  if (strcmp(mode ? mode : "", "click") == 0) {
+    printf("info spell_click surface=%s context=%s context_menu=none "
+           "fallback=point no_mutation=1 source=%s\n",
+           surface, host_spell_context_name(h), src);
+    fflush(stdout);
+  }
+  if (h->svc) {
+    const ServiceViewEntry *e = host_focused_entry(h);
+    size_t llen = 0;
+    const char *lt;
+
+    if (!e || !host_entry_is_editable(e)) {
+      host_spell_no_word(h, mode, src, surface, 0, 0, "not_editable");
+      return HOST_CMD_NOOP;
+    }
+    line = e->point_line >= 0 ? e->point_line : 0;
+    col = e->point_col >= 0 ? e->point_col : 0;
+    lt = host_spell_service_line(h, e, &llen);
+    have = lt && lt != NULL &&
+           host_spell_word_at_point(lt, llen, col, word, sizeof(word));
+  }
+  else if (h->core) {
+    const char *lt = NULL;
+    size_t llen = 0;
+
+    if (host_special_on_active_pane(h) ||
+        host_utility_on_active_pane(h)) {
+      host_spell_no_word(h, mode, src, surface, 0, 0, "not_editable");
+      return HOST_CMD_NOOP;
+    }
+    if (host_spell_core_line(h, &lt, &llen, &line, &col))
+      have = host_spell_word_at_point(lt, llen, col, word, sizeof(word));
+  }
+  else {
+    host_spell_no_word(h, mode, src, surface, 0, 0, "no_context");
+    return HOST_CMD_NOOP;
+  }
+  if (!have) {
+    host_spell_no_word(h, mode, src, surface, line, col, "no_word");
+    return HOST_CMD_OK;
+  }
+  host_spell_check(word, &res);
+  (void)host_spell_emit_result(h, &res, mode, src, surface, line, col);
+  return HOST_CMD_OK;
+}
+
+int host_spell_prompt_check(Host *h, const char *text) {
+  char word[HOST_SPELL_WORD_CAP];
+  HostSpellResult res;
+
+  if (!h)
+    return 0;
+  host_spell_trim_word(text, word, sizeof(word));
+  host_spell_check(word, &res);
+  (void)host_spell_emit_result(h, &res, "prompt", "prompt",
+                               host_command_surface_name(h), -1, 0);
+  printf("info host_prompt_result kind=spell-check action=submit ok=1 "
+         "result=%s word_len=%d suggestions=%d alternatives=%d truncated=%d "
+         "no_raw_word=1\n",
+         host_spell_status_name(res.status), res.word_len,
+         res.total_suggestions, res.alternatives, res.truncated);
+  fflush(stdout);
+  return 1;
+}
+
+static HostCmdResult host_cmd_spell_word(Host *h, const char *arg) {
+  const char *src;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  src = host_action_source(h, "command");
+  host_prompt_open(h, "spell-check", "", "", "", "");
+  printf("info spell_command mode=prompt action=open source=%s\n", src);
+  fflush(stdout);
+  return HOST_CMD_OK;
+}
+
+static HostCmdResult host_cmd_spell_at_point(Host *h, const char *arg) {
+  const char *mode = arg && strcmp(arg, "click") == 0 ? "click" : "at-point";
+
+  return host_spell_at_point(h, mode, host_action_source(h, "command"));
+}
+
+
 static HostCmdResult host_cmd_messages(Host *h, const char *arg) {
   (void)arg;
   if (!h)
@@ -9716,6 +9979,14 @@ static const HostCommand host_commands[] = {
     host_cmd_docker_refresh, NULL, HOST_SURF_DOCKER },
   { "source", "Open described command source location", "", HOST_CTX_BOTH,
     host_cmd_source, NULL, HOST_SURF_ALL },
+  { "spell check word", "Check spelling of a word", "", HOST_CTX_BOTH,
+    host_cmd_spell_word, NULL, HOST_SURF_ALL },
+  { "spell check word at click",
+    "Check spelling of the word at the click/point position (context-menu "
+    "fallback)", "", HOST_CTX_BOTH, host_cmd_spell_at_point, "click",
+    HOST_SURF_ALL },
+  { "spell check word at point", "Check spelling of the word at point",
+    "A-$", HOST_CTX_BOTH, host_cmd_spell_at_point, NULL, HOST_SURF_ALL },
   { "save", "Save current buffer", "C-x C-s", HOST_CTX_BOTH, host_cmd_save,
     NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "save and exit", "Save all modified files and exit", "", HOST_CTX_BOTH,

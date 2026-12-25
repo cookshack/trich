@@ -92,7 +92,8 @@ static size_t host_message_secret_marker_len(const char *s) {
  * credential/token markers before a message enters the host log or status
  * line. Service error strings are already contract-bounded; this is defense
  * in depth so no token/secret is ever displayed/logged by the host. */
-static void host_message_clean(const char *raw, char *out, size_t cap) {
+static void host_message_clean_ex(const char *raw, char *out, size_t cap,
+                                  int preserve_spaces) {
   char tmp[HOST_MESSAGE_TEXT_CAP];
   size_t start;
   size_t end;
@@ -110,6 +111,14 @@ static void host_message_clean(const char *raw, char *out, size_t cap) {
 
     if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
         c == '\v') {
+      if (preserve_spaces && c == ' ') {
+        /* Todo 151: Bred spell suggestions keep their exact "(OR  word ...)"
+         * spacing; other host messages keep the historical collapse. */
+        if (t > 0)
+          tmp[t++] = ' ';
+        last_space = 1;
+        continue;
+      }
       if (!last_space && t > 0)
         tmp[t++] = ' ';
       last_space = 1;
@@ -150,6 +159,11 @@ static void host_message_clean(const char *raw, char *out, size_t cap) {
     out[n++] = tmp[i++];
   }
   out[n] = '\0';
+}
+
+
+static void host_message_clean(const char *raw, char *out, size_t cap) {
+  host_message_clean_ex(raw, out, cap, 0);
 }
 
 
@@ -238,7 +252,8 @@ static void host_message_show(Host *h, int kind, const char *source,
     }
     return;
   }
-  host_message_clean(text, clean, sizeof(clean));
+  host_message_clean_ex(text, clean, sizeof(clean),
+                        source && strcmp(source, "spell") == 0);
   if (!clean[0])
     return;
   host_message_source_sanitize(source ? source : "host", src, sizeof(src));
@@ -1863,7 +1878,8 @@ void host_prompt_log(Host *h, const char *event) {
       strcmp(h->host_prompt_kind, "man-query") == 0 ||
       strcmp(h->host_prompt_kind, "top-filter") == 0 ||
       strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
-      strcmp(h->host_prompt_kind, "vc-log-search") == 0;
+      strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
+      strcmp(h->host_prompt_kind, "spell-check") == 0;
 
   if (host_processes_confirm_kind(h->host_prompt_kind))
     snprintf(target, sizeof(target), "%s",
@@ -4611,6 +4627,7 @@ void host_prompt_clear(Host *h, const char *event) {
   int was_execute;
   int was_describe_command;
   int was_quit;
+  int was_spell;
 
   if (!h->host_prompt_active)
     return;
@@ -4622,6 +4639,7 @@ void host_prompt_clear(Host *h, const char *event) {
   was_describe_command =
       strcmp(h->host_prompt_kind, "describe-command") == 0;
   was_quit = host_quit_kind(h->host_prompt_kind);
+  was_spell = strcmp(h->host_prompt_kind, "spell-check") == 0;
   if (host_processes_confirm_kind(h->host_prompt_kind))
     host_processes_action_reset(h);
   host_prompt_log(h, event);
@@ -4635,6 +4653,12 @@ void host_prompt_clear(Host *h, const char *event) {
     printf("info host_prompt_result kind=describe-command action=cancel "
            "command=\"\" ok=1 source=prompt context=%s result=cancel "
            "no_mutation=1\n", h->svc ? "service" : "core");
+    fflush(stdout);
+  }
+  if (was_spell && event && strcmp(event, "cancel") == 0) {
+    printf("info host_prompt_result kind=spell-check action=cancel ok=1 "
+           "source=prompt context=%s result=cancel no_mutation=1 "
+           "no_raw_word=1\n", h->svc ? "service" : "core");
     fflush(stdout);
   }
   if (event && strcmp(event, "cancel") == 0 &&
@@ -7382,6 +7406,14 @@ int host_prompt_submit(Host *h) {
   }
   if (host_docker_confirm_kind(kind)) {
     (void)host_docker_confirm_submit(h, kind, "prompt");
+    return 1;
+  }
+  if (strcmp(kind, "spell-check") == 0) {
+    char text[sizeof(h->host_prompt_text)];
+
+    snprintf(text, sizeof(text), "%s", h->host_prompt_text);
+    host_prompt_clear(h, "submit");
+    (void)host_spell_prompt_check(h, text);
     return 1;
   }
   if (strcmp(kind, "quit-busy") == 0) {

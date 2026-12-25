@@ -1316,6 +1316,8 @@ static void host_prompt_display_cleanup(const Host *h, char *s, size_t cap) {
     snprintf(label, sizeof(label), "%s", "Code");
   else if (strcmp(kind, "code-new") == 0)
     snprintf(label, sizeof(label), "%s", "New Code session");
+  else if (strcmp(kind, "spell-check") == 0)
+    snprintf(label, sizeof(label), "%s", "Check spelling of");
   else {
     snprintf(label, sizeof(label), "%s", kind);
     for (i = 0, j = 0; label[i] && j + 1 < sizeof(label); i++) {
@@ -1815,7 +1817,8 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
             (strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
              strcmp(h->host_prompt_kind, "top-filter") == 0 ||
              strcmp(h->host_prompt_kind, "workspace-symbol") == 0 ||
-             strcmp(h->host_prompt_kind, "references-list") == 0))
+             strcmp(h->host_prompt_kind, "references-list") == 0 ||
+             strcmp(h->host_prompt_kind, "spell-check") == 0))
           ptext = h->host_prompt_text[0] ? "<redacted>" : "";
         snprintf(out, cap, "Host prompt [%s]: %s%s", h->host_prompt_kind,
                  h->host_prompt_target[0] ? h->host_prompt_target : "",
@@ -3272,6 +3275,10 @@ static int host_global_key_apply(Host *h, const char *seq) {
     (void)host_man_show_or_prompt(h, "key");
     return 1;
   }
+  if (strcmp(seq, "A-$") == 0 && !h->host_prompt_active) {
+    (void)host_execute_named(h, "spell check word at point", "key", "run");
+    return 1;
+  }
   if (strcmp(seq, "C-x C-j") == 0) {
     host_global_parent(h, seq, "key");
     return 1;
@@ -3414,7 +3421,8 @@ static int host_key_global_candidate(Host *h, const char *seq) {
       strcmp(seq, "C-h c") == 0 || strcmp(seq, "C-h b") == 0 ||
       strcmp(seq, "C-h s") == 0 || strcmp(seq, "C-h u") == 0 ||
       strcmp(seq, "C-x C-j") == 0 || strcmp(seq, "C-x C-b") == 0 ||
-      strcmp(seq, "C-x A-b") == 0 || strcmp(seq, "C-o") == 0)
+      strcmp(seq, "C-x A-b") == 0 || strcmp(seq, "C-o") == 0 ||
+      strcmp(seq, "A-$") == 0)
     return 1;
   if (strncmp(seq, "A-g", 3) == 0 && (seq[3] == '\0' || seq[3] == ' '))
     return 1;
@@ -4393,6 +4401,8 @@ static void format_alt_token(xkb_keysym_t sym, char *out, size_t cap) {
     snprintf(out, cap, "A-.");
   else if (low == '/')
     snprintf(out, cap, "A-/");
+  else if (sym == XKB_KEY_dollar || low == '$')
+    snprintf(out, cap, "A-$");
   else if (sym == XKB_KEY_percent || low == '%')
     snprintf(out, cap, "A-%%");
   else if (sym >= XKB_KEY_1 && sym <= XKB_KEY_9)

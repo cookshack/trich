@@ -5007,6 +5007,7 @@ static int run_host_script(Host *h) {
                   strcmp(h->host_prompt_kind, "vc-log-search") == 0 ||
                   strcmp(h->host_prompt_kind, "top-filter") == 0 ||
                   strcmp(h->host_prompt_kind, "dir-chmod") == 0 ||
+                  strcmp(h->host_prompt_kind, "spell-check") == 0 ||
                   strcmp(h->host_prompt_kind, "describe-command") == 0)) ||
                 h->options.active || host_options_active(h) ||
                 host_buffers_active(h) || host_describe_active(h) ||
@@ -5956,6 +5957,7 @@ int main(int argc, char **argv) {
     return 2;
   }
   host_apply_window_flags(h);
+  host_spell_init();
   mark(&h->tm, "ready");
 
   if (h->opt.script_path) {
