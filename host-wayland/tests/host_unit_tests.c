@@ -551,6 +551,63 @@ static void test_dir_size_format(void) {
   }
 }
 
+static void test_active_line_palette(void) {
+  static const int expected_dim[4][3] = {
+    { 0x0f, 0x51, 0x74 }, /* solarized dark */
+    { 0xa7, 0xcb, 0xdc }, /* solarized light */
+    { 0x2b, 0x4d, 0x74 }, /* modern dark */
+    { 0x9d, 0xc3, 0xf0 }, /* modern light */
+  };
+  Host h;
+  int id;
+
+  memset(&h, 0, sizeof(h));
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const HostPalette *pal;
+    HostColor focused;
+    HostColor inactive;
+    int ch;
+
+    h.palette_id = id;
+    pal = host_palette(&h);
+    CHECK_INT(pal->active_line.r, pal->cursor.r,
+              "active_line red equals cursor red");
+    CHECK_INT(pal->active_line.g, pal->cursor.g,
+              "active_line green equals cursor green");
+    CHECK_INT(pal->active_line.b, pal->cursor.b,
+              "active_line blue equals cursor blue");
+    CHECK_INT(pal->active_line_dim.r, expected_dim[id][0],
+              "active_line_dim red table");
+    CHECK_INT(pal->active_line_dim.g, expected_dim[id][1],
+              "active_line_dim green table");
+    CHECK_INT(pal->active_line_dim.b, expected_dim[id][2],
+              "active_line_dim blue table");
+    focused = host_active_line_color(pal, 1);
+    inactive = host_active_line_color(pal, 0);
+    CHECK_INT(focused.r, pal->cursor.r, "focused underline red = cursor");
+    CHECK_INT(focused.g, pal->cursor.g, "focused underline green = cursor");
+    CHECK_INT(focused.b, pal->cursor.b, "focused underline blue = cursor");
+    CHECK_INT(inactive.r, pal->active_line_dim.r,
+              "inactive underline red = active_line_dim");
+    CHECK_INT(inactive.g, pal->active_line_dim.g,
+              "inactive underline green = active_line_dim");
+    CHECK_INT(inactive.b, pal->active_line_dim.b,
+              "inactive underline blue = active_line_dim");
+    for (ch = 0; ch < 3; ch++) {
+      int bgv = ch == 0 ? pal->background.r
+                        : (ch == 1 ? pal->background.g : pal->background.b);
+      int curv = ch == 0 ? pal->cursor.r
+                         : (ch == 1 ? pal->cursor.g : pal->cursor.b);
+      int dimv = ch == 0 ? pal->active_line_dim.r
+                         : (ch == 1 ? pal->active_line_dim.g
+                                    : pal->active_line_dim.b);
+
+      CHECK_INT(dimv, (3 * bgv + 2 * curv + 2) / 5,
+                "active_line_dim is 40% cursor over background");
+    }
+  }
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -1102,6 +1159,7 @@ int main(void) {
   test_escapes_axes();
   test_modeline_label();
   test_dir_size_format();
+  test_active_line_palette();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

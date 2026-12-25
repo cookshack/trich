@@ -174,6 +174,34 @@ def check_ui(c_ui, palette_dir):
                     errors.append(f'{name}.lexical.{k} C={lex[name].get(k)} JSON={spec["lexical"].get(k)}')
         u = spec['ui']
         bg = parse_hex(u['background'])
+        cursor_rgb = parse_hex(u['cursor'])
+        active_rgb = parse_hex(u['active_line'])
+        dim_rgb = parse_hex(u['active_line_dim'])
+        selection_rgb = parse_hex(u['selection_bg'])
+        if active_rgb != cursor_rgb:
+            errors.append(f'{name}.ui.active_line {u["active_line"]} != '
+                          f'cursor {u["cursor"]}')
+        # Inactive pane underline: cursor hue blended 40% over background
+        # (Bred-like dimmed point-current highlight on non-current panes).
+        expect_dim = tuple(int(round(float(b) + 0.4 * (float(c) - float(b))))
+                           for b, c in zip(bg, cursor_rgb))
+        if dim_rgb != expect_dim:
+            errors.append(f'{name}.ui.active_line_dim {u["active_line_dim"]} '
+                          f'!= 40% cursor over background #%02x%02x%02x' % expect_dim)
+        if contrast(cursor_rgb, bg) < 3.0:
+            errors.append(f'{name}.ui focused underline contrast '
+                          f'{contrast(cursor_rgb, bg):.2f} < 3.0')
+        if contrast(dim_rgb, bg) < 1.4:
+            errors.append(f'{name}.ui inactive underline contrast '
+                          f'{contrast(dim_rgb, bg):.2f} < 1.4')
+        if contrast(cursor_rgb, dim_rgb) < 2.0:
+            errors.append(f'{name}.ui focused/inactive underline contrast '
+                          f'{contrast(cursor_rgb, dim_rgb):.2f} < 2.0')
+        if dist(dim_rgb, bg) < min_dist or \
+                dist(dim_rgb, selection_rgb) < min_dist or \
+                dist(cursor_rgb, dim_rgb) < min_dist:
+            errors.append(f'{name}.ui active-line dim/focused/background/'
+                          'selection distinctness below min_rgb_distance')
         modern = spec['family'] == 'modern'
         body_floor = modern_body_target if modern else body_t
         sec_floor = modern_sec_t if modern else sec_t
@@ -228,7 +256,8 @@ def main():
     parts += [f'{k}_min_dist={v[1]:.1f}' for k, v in sorted(tstats.items())]
     for k, v in sorted(ustats.items()):
         parts.append(f'{k}_ui_body/sec/accent={v[0]:.2f}/{v[1]:.2f}/{v[2]:.2f}')
-    print('palette: PASS JSON parity + WCAG contrast/distinctness '
+    print('palette: PASS JSON parity + WCAG contrast/distinctness + '
+          'active-line=cursor/dim-cursor relations '
           '(14 classes x 4 palettes + UI/lexical metadata) ' + ' '.join(parts))
     return 0
 

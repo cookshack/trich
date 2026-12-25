@@ -10627,7 +10627,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (uy < body_y0 + r * h->line_h)
             uy = body_y0 + r * h->line_h;
           buf_fill_color(b, ux0, uy, x1 - s, uy + s,
-                         focused ? pal->active_line : pal->active_line_dim);
+                         host_active_line_color(pal, focused));
         }
       }
       if (editable_gutter && content_bottom > content_y0 &&

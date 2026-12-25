@@ -910,6 +910,16 @@ typedef struct {
   HostColor syntax[SYN_CLASS_COUNT];
 } HostPalette;
 
+/* Active-line underline fill (Bred parity): focused editable panes use the
+ * exact cursor color; inactive panes use the cursor hue dimmed toward the
+ * background.  The shared palette registry also keeps active_line == cursor
+ * and active_line_dim == 40% cursor over background (checked by
+ * syntax/palette/check_palette.py). */
+static inline HostColor host_active_line_color(const HostPalette *pal,
+                                               int focused) {
+  return focused ? pal->cursor : pal->active_line_dim;
+}
+
 
 typedef struct {
   int exit_after_ready;

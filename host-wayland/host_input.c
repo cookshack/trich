@@ -2393,7 +2393,7 @@ void draw_cursor(Host *h, ShmBuffer *b) {
       if (uy < h->content_top + (line - h->scroll_top) * h->line_h)
         uy = h->content_top + (line - h->scroll_top) * h->line_h;
       buf_fill_color(b, ux0, uy, b->w - h->margin_px, uy + s,
-                     pal->active_line);
+                     host_active_line_color(pal, 1));
     }
     if (col < scroll_x || col >= scroll_x + cols)
       return;

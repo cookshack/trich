@@ -1414,7 +1414,9 @@ if (mode === 'windowed') {
     fail('windowed click step 17 line/col/offset wrong: ' + JSON.stringify(step(17).clicks))
 }
 // PPM cursor-color probe below the focused pane's top nb0 bar and right of
-// the left focus border (dark cursor = 38,139,210).
+// the left focus border (dark cursor = 38,139,210). Todo 128: the focused
+// active-line underline now uses the same cursor color, so exclude the
+// active-line underline row and count only the vertical cursor bar pixels.
 let cursorVp = null
 let cursorPaneY = 0
 for (const line of lines) {
@@ -1450,6 +1452,11 @@ function cursorPixels(file) {
   let n = 0
   for (let y = 0; y < im.h - 20; y++) {
     if (y >= cursorTopBarY0 && y < cursorChromeBottom)
+      continue
+    // Mask each content row's bottom pixel row (active-line underline) so
+    // only the cursor bar itself counts; a missing cursor bar still fails.
+    if (y >= cursorChromeBottom &&
+        ((y - cursorChromeBottom) % cursorVp.lineH) === cursorVp.lineH - 1)
       continue
     for (let x = 12; x < im.w - 8; x++) {
       const i = (y * im.w + x) * 3
