@@ -265,6 +265,110 @@ void buf_fill_color(ShmBuffer *b, int x0, int y0, int x1, int y1,
 }
 
 
+/* Todo 137 editor ruler guide: resolve effective ruler.enabled / ruler.col
+ * from the window's Options items (loaded from the merged profile config),
+ * with window-only per-buffer override for `buffer enable ruler`. Invalid or
+ * missing values fall back to Bred defaults (enabled=true, col=100); a
+ * non-positive column hides the guide. */
+void host_ruler_options_resolve(const Host *h, const char *buffer_key,
+                                HostRulerOptions *out) {
+  int enabled = 1;
+  int col = 100;
+  int i;
+
+  if (!out)
+    return;
+  if (h) {
+    for (i = 0; i < h->options.count; i++) {
+      const HostOption *o = &h->options.items[i];
+
+      if (o->sensitive || !o->value)
+        continue;
+      if (strcmp(o->name, "ruler.enabled") == 0 &&
+          o->value->kind == PJ_BOOL)
+        enabled = o->value->boolean ? 1 : 0;
+      else if (strcmp(o->name, "ruler.col") == 0 &&
+               o->value->kind == PJ_NUM && isfinite(o->value->num) &&
+               floor(o->value->num) == o->value->num) {
+        double d = o->value->num;
+
+        if (d <= 0.0)
+          col = d < 0.0 ? -1 : 0;
+        else if (d > 1000000.0)
+          col = 1000000;
+        else
+          col = (int)d;
+      }
+    }
+    if (buffer_key && buffer_key[0]) {
+      for (i = 0; i < h->ruler_override_count &&
+                  i < HOST_RULER_OVERRIDE_MAX; i++) {
+        if (strcmp(h->ruler_overrides[i].key, buffer_key) == 0) {
+          enabled = h->ruler_overrides[i].enabled ? 1 : 0;
+          break;
+        }
+      }
+    }
+  }
+  out->enabled = enabled;
+  out->col = col;
+}
+
+
+/* Pure ruler geometry helper (unit-testable): the guide sits at document
+ * cell ruler.col, shifted by horizontal scroll, measured from the pane text
+ * origin in cell_w pixels, clipped to the pane text columns and vertical
+ * body rect. Hidden when disabled, col <= 0, scrolled off-left, or beyond
+ * the visible text width; line thickness is one logical pixel (scale aware). */
+int host_ruler_geometry(const HostRulerOptions *opt, int scroll_x,
+                        int pane_cols, int text_x0, int text_x1,
+                        double cell_w, int scale, int y0, int y1,
+                        HostRulerGeom *out) {
+  int cell;
+  int x;
+  int width;
+
+  if (out)
+    memset(out, 0, sizeof(*out));
+  if (!opt || !out || !opt->enabled || opt->col <= 0 || pane_cols <= 0 ||
+      cell_w <= 0.0 || y1 <= y0 || text_x1 <= text_x0 || scroll_x < 0)
+    return 0;
+  if (opt->col < scroll_x)
+    return 0;
+  cell = opt->col - scroll_x;
+  if (cell < 0 || cell >= pane_cols)
+    return 0;
+  x = text_x0 + (int)llround((double)cell * cell_w);
+  width = scale > 0 ? scale : 1;
+  if (x < text_x0 || x >= text_x1)
+    return 0;
+  if (x + width > text_x1)
+    width = text_x1 - x;
+  if (width < 1)
+    return 0;
+  out->visible = 1;
+  out->enabled = opt->enabled;
+  out->col = opt->col;
+  out->scroll_x = scroll_x;
+  out->cell = cell;
+  out->x = x;
+  out->width = width;
+  out->y0 = y0;
+  out->y1 = y1;
+  return 1;
+}
+
+
+void host_draw_ruler(Host *h, ShmBuffer *b, const HostRulerGeom *g) {
+  const HostPalette *pal;
+
+  if (!h || !b || !g || !g->visible || g->width <= 0 || g->y1 <= g->y0)
+    return;
+  pal = host_palette(h);
+  buf_fill_color(b, g->x, g->y0, g->x + g->width, g->y1, pal->gutter_border);
+}
+
+
 static int host_sb_clamp(int v, int lo, int hi) {
   if (v < lo)
     return lo;
@@ -10720,6 +10824,20 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       if (editable_gutter && content_bottom > content_y0)
         buf_fill_color(b, gutter_left, content_y0, gutter_right,
                        content_bottom, pal->gutter_bg);
+      if (editable_gutter && content_bottom > body_y0) {
+        char rkey[HOST_RULER_KEY_CAP];
+        const char *rid = ae && ae->id ? ae->id
+                                       : (p->view ? p->view : "");
+        HostRulerOptions ro;
+        HostRulerGeom rg;
+
+        snprintf(rkey, sizeof(rkey), "svc:%s", rid);
+        host_ruler_options_resolve(h, rkey, &ro);
+        if (host_ruler_geometry(&ro, scroll_x, content_cols, text_x0,
+                                text_x1, h->cell_w, s, body_y0,
+                                content_bottom, &rg))
+          host_draw_ruler(h, b, &rg);
+      }
       if (is_dir)
         host_draw_dir_header(h, b, ae, content_cols, text_x0, x1,
                              scroll_x, content_y0, focused,
@@ -13253,6 +13371,40 @@ static uint64_t host_assist_visual_hash(uint64_t ph, const Host *h) {
 }
 
 
+/* Todo 137 ruler override/options fingerprint for view/scene hashes so
+ * option or buffer-toggle changes dirty the owning pane rows. */
+static uint64_t host_ruler_overrides_hash(uint64_t ph, const Host *h) {
+  int i;
+
+  if (!h)
+    return host_visual_hash_i64(ph, 0);
+  ph = host_visual_hash_i64(ph, h->ruler_override_count);
+  for (i = 0; i < h->ruler_override_count && i < HOST_RULER_OVERRIDE_MAX; i++) {
+    ph = host_visual_hash_str(ph, h->ruler_overrides[i].key);
+    ph = host_visual_hash_i64(ph, h->ruler_overrides[i].enabled);
+  }
+  return ph;
+}
+
+static uint64_t host_ruler_pane_hash(uint64_t ph, const Host *h,
+                                     const ServiceViewEntry *ae,
+                                     const ServicePane *p) {
+  char rkey[HOST_RULER_KEY_CAP];
+  const char *rid;
+  HostRulerOptions ro;
+
+  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+    return host_visual_hash_i64(ph, 0);
+  rid = ae->id ? ae->id : (p && p->view ? p->view : "");
+  snprintf(rkey, sizeof(rkey), "svc:%s", rid);
+  host_ruler_options_resolve(h, rkey, &ro);
+  ph = host_visual_hash_i64(ph, 1);
+  ph = host_visual_hash_i64(ph, ro.enabled);
+  ph = host_visual_hash_i64(ph, ro.col);
+  return ph;
+}
+
+
 int host_visual_modal_active(const Host *h) {
   if (!h)
     return 1;
@@ -13291,6 +13443,7 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, h->opt.size_px);
   ph = host_visual_hash_i64(ph, host_theme_cache_key(h));
   ph = host_assist_visual_hash(ph, h);
+  ph = host_ruler_overrides_hash(ph, h);
   ph = host_visual_hash_i64(ph, h->vis_cols);
   ph = host_visual_hash_i64(ph, h->vis_rows);
   ph = host_visual_hash_i64(ph, v->n_panes);
@@ -13327,7 +13480,11 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, v->n_visible);
   if (v->n_panes == 0) {
     HostDiskPopupGeom lpg;
+    HostRulerOptions rlo;
 
+    host_ruler_options_resolve(h, NULL, &rlo);
+    ph = host_visual_hash_i64(ph, rlo.enabled);
+    ph = host_visual_hash_i64(ph, rlo.col);
     ph = host_visual_hash_str(ph, v->buffer_text);
     for (i = 0; i < v->n_visible; i++)
       ph = host_visual_hash_str(ph, v->visible_lines ? v->visible_lines[i]
@@ -13372,6 +13529,7 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_i64(ph, p->viewport_cols);
     ph = host_visual_hash_i64(ph, p->viewport_rows);
     ph = host_visual_hash_str(ph, p->view);
+    ph = host_ruler_pane_hash(ph, h, ae, p);
     if (!ae)
       continue;
     ph = host_visual_hash_str(ph, ae->id);
@@ -13755,6 +13913,7 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   ph = host_visual_hash_i64(ph, h->width);
   ph = host_visual_hash_i64(ph, h->height);
   ph = host_assist_geometry_hash(ph, h);
+  ph = host_ruler_overrides_hash(ph, h);
   ph = host_visual_hash_bytes(ph, &h->pointer_x, sizeof(h->pointer_x));
   ph = host_visual_hash_bytes(ph, &h->pointer_y, sizeof(h->pointer_y));
   ph = host_visual_hash_i64(ph, h->pointer_in);
@@ -13773,11 +13932,14 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   }
   for (i = 0; i < v->n_panes; i++) {
     const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *ae = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
 
     ph = host_visual_hash_i64(ph, p->x);
     ph = host_visual_hash_i64(ph, p->y);
     ph = host_visual_hash_i64(ph, p->cols);
     ph = host_visual_hash_i64(ph, p->rows);
+    ph = host_ruler_pane_hash(ph, h, ae, p);
   }
   return ph ? ph : 1;
 }
@@ -14064,6 +14226,35 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, text_x1);
     pbase = host_visual_hash_i64(pbase, scroll_x);
     pbase = host_visual_hash_i64(pbase, content_cols_text);
+    if (ae && ae->editable && host_entry_is_editable(ae)) {
+      char rkey[HOST_RULER_KEY_CAP];
+      const char *rid = ae->id ? ae->id : (p->view ? p->view : "");
+      HostRulerOptions ro;
+      HostRulerGeom rg;
+      int rb = body_y0 + content_rows * row_h;
+
+      if (rb > y1)
+        rb = y1;
+      snprintf(rkey, sizeof(rkey), "svc:%s", rid);
+      host_ruler_options_resolve(h, rkey, &ro);
+      pbase = host_visual_hash_i64(pbase, ro.enabled);
+      pbase = host_visual_hash_i64(pbase, ro.col);
+      if (host_ruler_geometry(&ro, scroll_x, content_cols_text, text_x0,
+                              text_x1, h->cell_w, s, body_y0, rb, &rg)) {
+        pbase = host_visual_hash_i64(pbase, 1);
+        pbase = host_visual_hash_i64(pbase, rg.x);
+        pbase = host_visual_hash_i64(pbase, rg.width);
+        pbase = host_visual_hash_i64(pbase, rg.y0);
+        pbase = host_visual_hash_i64(pbase, rg.y1);
+      }
+      else
+        pbase = host_visual_hash_i64(pbase, 0);
+    }
+    else {
+      pbase = host_visual_hash_i64(pbase, 0);
+      pbase = host_visual_hash_i64(pbase, 0);
+      pbase = host_visual_hash_i64(pbase, 0);
+    }
     pbase = host_visual_hash_str(pbase, p->id);
     pbase = host_visual_hash_str(pbase, p->view);
     pbase = host_visual_hash_i64(pbase, has_v);

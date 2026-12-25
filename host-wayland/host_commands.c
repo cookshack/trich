@@ -8581,6 +8581,136 @@ static HostCmdResult host_cmd_options_scope(Host *h, const char *arg) {
 }
 
 
+/* Todo 137 Bred ext/ruler command parity: `enable ruler` toggles the
+ * profile-layer ruler.enabled option; `buffer enable ruler` toggles a
+ * window-only per-buffer override keyed by the focused view id (never
+ * persisted, never logs buffer names/paths). */
+static int host_ruler_current_buffer_key(Host *h, char *out, size_t cap) {
+  if (!h || !out || cap == 0)
+    return 0;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *ae = service_active_entry(v);
+    const ServicePane *p = service_active_pane(v);
+    const char *rid;
+
+    if (!ae || !host_entry_is_editable(ae))
+      return 0;
+    rid = ae->id && ae->id[0] ? ae->id
+                              : (p && p->view ? p->view : "");
+    snprintf(out, cap, "svc:%s", rid);
+    return 1;
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    const char *nm = slice_current_name(h->core);
+
+    snprintf(out, cap, "core:%s", nm ? nm : "");
+    return 1;
+  }
+  return 0;
+}
+
+static int host_ruler_toggle_buffer_override(Host *h, const char *key,
+                                             const char *source) {
+  HostRulerOptions base;
+  int i;
+  int idx = -1;
+  int newval;
+  int enabled;
+
+  if (!h || !key || !key[0])
+    return -1;
+  host_ruler_options_resolve(h, NULL, &base);
+  for (i = 0; i < h->ruler_override_count &&
+              i < HOST_RULER_OVERRIDE_MAX; i++) {
+    if (strcmp(h->ruler_overrides[i].key, key) == 0) {
+      idx = i;
+      break;
+    }
+  }
+  if (idx >= 0)
+    newval = !h->ruler_overrides[idx].enabled;
+  else
+    newval = !base.enabled;
+  if (newval == base.enabled) {
+    if (idx >= 0) {
+      for (i = idx; i + 1 < h->ruler_override_count; i++)
+        h->ruler_overrides[i] = h->ruler_overrides[i + 1];
+      h->ruler_override_count--;
+      memset(&h->ruler_overrides[h->ruler_override_count], 0,
+             sizeof(h->ruler_overrides[0]));
+    }
+  }
+  else {
+    if (idx < 0) {
+      if (h->ruler_override_count >= HOST_RULER_OVERRIDE_MAX) {
+        for (i = 0; i + 1 < h->ruler_override_count; i++)
+          h->ruler_overrides[i] = h->ruler_overrides[i + 1];
+        h->ruler_override_count = HOST_RULER_OVERRIDE_MAX - 1;
+      }
+      idx = h->ruler_override_count++;
+      memset(&h->ruler_overrides[idx], 0,
+             sizeof(h->ruler_overrides[idx]));
+      snprintf(h->ruler_overrides[idx].key,
+               sizeof(h->ruler_overrides[idx].key), "%s", key);
+    }
+    h->ruler_overrides[idx].enabled = newval;
+  }
+  {
+    HostRulerOptions eff;
+
+    host_ruler_options_resolve(h, key, &eff);
+    enabled = eff.enabled;
+  }
+  (void)source;
+  h->redraw_needed = 1;
+  return enabled;
+}
+
+static HostCmdResult host_cmd_enable_ruler(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  HostRulerOptions ro;
+  int ok;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  ok = host_options_toggle_bool_named(h, "ruler.enabled", 1, src);
+  host_ruler_options_resolve(h, NULL, &ro);
+  printf("info ruler_command action=toggle scope=profile name=\"ruler.enabled\" "
+         "enabled=%d ok=%d source=%s\n", ro.enabled, ok, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
+
+static HostCmdResult host_cmd_buffer_enable_ruler(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+  char key[HOST_RULER_KEY_CAP];
+  int enabled;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!host_ruler_current_buffer_key(h, key, sizeof(key))) {
+    printf("info ruler_command action=buffer-toggle scope=buffer "
+           "name=\"ruler.enabled\" enabled=0 ok=0 reason=not_editable "
+           "no_mutation=1 source=%s\n", src);
+    fflush(stdout);
+    return HOST_CMD_CONTEXT;
+  }
+  enabled = host_ruler_toggle_buffer_override(h, key, src);
+  if (enabled < 0)
+    return HOST_CMD_FAILED;
+  printf("info ruler_command action=buffer-toggle scope=buffer "
+         "name=\"ruler.enabled\" enabled=%d ok=1 source=%s\n",
+         enabled, src);
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return HOST_CMD_OK;
+}
+
+
 static HostCmdResult host_cmd_shrug(Host *h, const char *arg) {
   (void)arg;
   if (!h)
@@ -9099,6 +9229,9 @@ static const HostCommand host_commands[] = {
   { "bottom of pane", "Move to last visible line of focused pane", "A-.",
     HOST_CTX_BOTH, host_cmd_pane_edge, "bottom",
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+  { "buffer enable ruler", "Toggle the editor ruler guide for the focused buffer",
+    "", HOST_CTX_BOTH, host_cmd_buffer_enable_ruler, NULL,
+    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "buffer end", "Move to end of focused buffer/view", "A->", HOST_CTX_BOTH,
     host_cmd_buffer_edge, "end", HOST_SURF_ALL },
   { "buffer start", "Move to start of focused buffer/view", "A-<",
@@ -9208,6 +9341,8 @@ static const HostCommand host_commands[] = {
     host_cmd_docker, NULL, HOST_SURF_ALL },
   { "docker details", "Show Docker container details", "", HOST_CTX_SERVICE,
     host_cmd_docker_details, NULL, HOST_SURF_DOCKER },
+  { "enable ruler", "Toggle the vertical editor ruler guide in editable buffers",
+    "", HOST_CTX_BOTH, host_cmd_enable_ruler, NULL, HOST_SURF_ALL },
   { "execute command", "Execute a command by name", "A-x", HOST_CTX_BOTH,
     host_cmd_execute, NULL, HOST_SURF_ALL },
   { "frame split", "Split into side-by-side frames (vertical split)", "C-x 3",

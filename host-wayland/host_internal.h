@@ -1245,6 +1245,32 @@ typedef struct {
   int suppress_close;
 } HostOptions;
 
+/* Todo 137 editor ruler guide geometry/options and window-only per-buffer
+ * `buffer enable ruler` overrides (bounded; never persisted or restored). */
+#define HOST_RULER_OVERRIDE_MAX 32
+#define HOST_RULER_KEY_CAP 96
+typedef struct {
+  char key[HOST_RULER_KEY_CAP];
+  int enabled;
+} HostRulerOverride;
+
+typedef struct {
+  int enabled;
+  int col;
+} HostRulerOptions;
+
+typedef struct {
+  int visible;
+  int enabled;
+  int col;
+  int scroll_x;
+  int cell;
+  int x;
+  int width;
+  int y0;
+  int y1;
+} HostRulerGeom;
+
 typedef enum {
   HOST_SPECIAL_VIEW_NONE = 0,
   HOST_SPECIAL_VIEW_BUFFERS,
@@ -2152,6 +2178,10 @@ struct Host {
   HostDocker docker;
   /* Host-owned singleton Options buffer (window-only; edits profile options). */
   HostOptions options;
+  /* Todo 137 window-only per-buffer ruler.enabled overrides (bounded,
+   * never persisted/restored; Bred buffer enable ruler parity). */
+  HostRulerOverride ruler_overrides[HOST_RULER_OVERRIDE_MAX];
+  int ruler_override_count;
   /* Window-owned Assist sidebar visibility/width/geometry + cached summary. */
   HostAssist assist;
   /* Pane-local normal host special view + Buffers list/describe state
@@ -3554,6 +3584,17 @@ void host_options_draw_pane(Host *h, ShmBuffer *b,
                                    int content_rows, int has_tabs,
                                    int focused);
 int host_options_script(Host *h, char *rest);
+int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
+                                   const char *source);
+
+/* Todo 137 editor ruler guide (Bred ext/ruler parity). */
+void host_ruler_options_resolve(const Host *h, const char *buffer_key,
+                                HostRulerOptions *out);
+int host_ruler_geometry(const HostRulerOptions *opt, int scroll_x,
+                        int pane_cols, int text_x0, int text_x1,
+                        double cell_w, int scale, int y0, int y1,
+                        HostRulerGeom *out);
+void host_draw_ruler(Host *h, ShmBuffer *b, const HostRulerGeom *g);
 void host_messages_status_text(Host *h, char *out, size_t cap,
                                       int log_safe);
 int host_messages_open(Host *h, const char *source);

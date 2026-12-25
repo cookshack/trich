@@ -2105,6 +2105,21 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_service_local_max_scroll_x(h, v);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
+    if (!ae || (ae->editable && host_entry_is_editable(ae))) {
+      char rkey[HOST_RULER_KEY_CAP];
+      const char *rid = ae && ae->id ? ae->id : (name ? name : "");
+      HostRulerOptions ro;
+      HostRulerGeom rg;
+
+      snprintf(rkey, sizeof(rkey), "svc:%s", rid);
+      host_ruler_options_resolve(h, rkey, &ro);
+      if (host_ruler_geometry(&ro,
+                              h->scroll_left > 0 ? h->scroll_left : 0,
+                              host_service_local_content_cols(h, v),
+                              text_x0, text_x1, h->cell_w, s,
+                              h->content_top, content_bottom, &rg))
+        host_draw_ruler(h, b, &rg);
+    }
     if (h->windowed_on && ae && ae->has_window) {
       for (r = 0; r < h->vis_rows; r++) {
         int line_index = h->scroll_top + r;
@@ -2273,6 +2288,20 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_core_max_scroll_x(h);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
+    {
+      char rkey[HOST_RULER_KEY_CAP];
+      HostRulerOptions ro;
+      HostRulerGeom rg;
+
+      snprintf(rkey, sizeof(rkey), "core:%s", name ? name : "");
+      host_ruler_options_resolve(h, rkey, &ro);
+      if (host_ruler_geometry(&ro,
+                              h->scroll_left > 0 ? h->scroll_left : 0,
+                              host_core_content_cols(h), text_x0, text_x1,
+                              h->cell_w, s, h->content_top, content_bottom,
+                              &rg))
+        host_draw_ruler(h, b, &rg);
+    }
     for (r = 0; r < h->vis_rows; r++) {
       int line_index = h->scroll_top + r;
       size_t start;

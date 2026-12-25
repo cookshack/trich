@@ -1196,6 +1196,7 @@ static void test_docker_helpers(void) {
   CHECK(prefix_w >= 4 && icon_w > 0, "docker narrow columns positive");
 }
 
+EAD
 static void test_first_line_mode_detection(void) {
   char longline[9000];
   ServiceViewEntry e;
@@ -1352,6 +1353,69 @@ static void test_first_line_mode_detection(void) {
             "view .sh filename wins over content");
 }
 
+static void test_ruler_geometry(void) {
+  HostRulerOptions opt = { 1, 100 };
+  HostRulerGeom g;
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 1, "ruler default col100 visible");
+  CHECK_INT(g.x, 820, "ruler x = text_x0 + col * cell_w");
+  CHECK_INT(g.cell, 100, "ruler cell col100");
+  CHECK_INT(g.width, 1, "ruler width 1 logical px");
+  CHECK_INT(g.y0, 10, "ruler top clipped to body");
+  CHECK_INT(g.y1, 210, "ruler bottom clipped to body");
+
+  opt.enabled = 0;
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 0, "ruler disabled hidden");
+  CHECK_INT(g.visible, 0, "ruler disabled geom cleared");
+  opt.enabled = 1;
+
+  opt.col = 0;
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 0, "ruler col0 hidden");
+  opt.col = -5;
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 0, "ruler negative col hidden");
+  opt.col = 100;
+
+  CHECK_INT(host_ruler_geometry(&opt, 0, 100, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 0, "ruler at pane width edge hidden");
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 820, 8.0, 1, 10, 210,
+                                &g), 0, "ruler at text x1 hidden");
+
+  CHECK_INT(host_ruler_geometry(&opt, 20, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 1, "ruler scrolled visible");
+  CHECK_INT(g.cell, 80, "ruler cell shifts by scroll_x");
+  CHECK_INT(g.x, 660, "ruler x shifts by scroll_x cells");
+  CHECK_INT(host_ruler_geometry(&opt, 100, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 1, "ruler col == scroll_x at left edge");
+  CHECK_INT(g.cell, 0, "ruler col == scroll_x cell 0");
+  CHECK_INT(g.x, 20, "ruler col == scroll_x x at text origin");
+  CHECK_INT(host_ruler_geometry(&opt, 120, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 0, "ruler scrolled past col hidden");
+
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 2, 10, 210,
+                                &g), 1, "ruler scale2 visible");
+  CHECK_INT(g.width, 2, "ruler scale2 width 2 px");
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 821, 8.0, 2, 10, 210,
+                                &g), 1, "ruler scale2 clipped at text x1");
+  CHECK_INT(g.width, 1, "ruler scale2 partial width clipped");
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 210, 210,
+                                &g), 0, "ruler empty height hidden");
+  opt.col = 1;
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.5, 1, 10, 210,
+                                &g), 1, "ruler fractional cell_w visible");
+  CHECK_INT(g.x, 29, "ruler x rounds cell_w like cursor");
+  opt.col = 100;
+  opt.enabled = 0;
+  host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210, &g);
+  opt.enabled = 1;
+  CHECK_INT(host_ruler_geometry(&opt, 0, 120, 20, 1040, 8.0, 1, 10, 210,
+                                &g), 1, "ruler geometry re-enabled");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -1372,7 +1436,9 @@ int main(void) {
   test_buffers_filter_key_status();
   test_message_echo_clear();
   test_docker_helpers();
+EAD
   test_first_line_mode_detection();
+  test_ruler_geometry();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

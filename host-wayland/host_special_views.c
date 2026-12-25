@@ -4668,6 +4668,83 @@ static void host_options_toggle_bool(Host *h, int idx, const char *source) {
 }
 
 
+/* Todo 137: toggle a named bool option in the profile layer (creating a
+ * builtin default item if a handcrafted profile config omitted it). Used by
+ * the Bred-parity `enable ruler` command; goes through the same pending
+ * bridge/log path as an Options overlay toggle so the launcher persists the
+ * change without touching global or leaking values. */
+int host_options_toggle_bool_named(Host *h, const char *name, int default_val,
+                                   const char *source) {
+  HostOption *o;
+  int idx;
+  int cur;
+  int scope = 1; /* profile */
+  PJson *nv;
+  char nbuf[256];
+  char scope_name[HOST_OPTION_SCOPE_CAP];
+
+  if (!h || !name || !name[0])
+    return 0;
+  idx = host_options_find(h, name);
+  if (idx < 0) {
+    if (h->options.count >= HOST_OPTIONS_MAX)
+      return 0;
+    idx = h->options.count++;
+    o = &h->options.items[idx];
+    memset(o, 0, sizeof(*o));
+    snprintf(o->name, sizeof(o->name), "%s", name);
+    snprintf(o->type, sizeof(o->type), "%s", "bool");
+    snprintf(o->source, sizeof(o->source), "%s", "default");
+    o->value = pj_make_bool(default_val ? 1 : 0);
+    o->initial = pj_clone(o->value);
+    o->default_value = pj_clone(o->value);
+    o->has_default = o->default_value ? 1 : 0;
+    if (!o->value || !o->initial) {
+      host_option_free_item(o);
+      h->options.count--;
+      return 0;
+    }
+    qsort(h->options.items, (size_t)h->options.count,
+          sizeof(h->options.items[0]), host_options_cmp);
+    if (h->options.selection >= h->options.count)
+      h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
+    idx = host_options_find(h, name);
+    if (idx < 0)
+      return 0;
+  }
+  o = &h->options.items[idx];
+  if (strcmp(o->type, "bool") != 0)
+    return 0;
+  if (o->value && o->value->kind == PJ_BOOL)
+    cur = o->value->boolean ? 1 : 0;
+  else
+    cur = default_val ? 1 : 0;
+  nv = pj_make_bool(cur ? 0 : 1);
+  if (!nv)
+    return 0;
+  snprintf(scope_name, sizeof(scope_name), "%s", host_option_scope_name(scope));
+  host_option_set_layer(o, scope, 1, nv);
+  pj_free(nv);
+  host_options_record_pending(h, o, scope);
+  host_option_recompute_effective(h, o);
+  host_processes_options_sync(h);
+  log_escape_text(o->name, nbuf, sizeof(nbuf));
+  printf("info options_toggle ok=1 action=toggle name=\"%s\" type=bool "
+         "changed=1 source=%s\n", nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_log_change(h, o, "set", scope, source);
+  printf("info options_scope_change action=toggle scope=%s effective=%s "
+         "target=%s name=\"%s\" source=%s\n", scope_name,
+         o->source[0] ? o->source : "default",
+         h->options.target_scope[0] ? h->options.target_scope : "profile",
+         nbuf, source ? source : "");
+  fflush(stdout);
+  host_options_write_state_if_mapped(h);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
 static void host_options_toggle_theme(Host *h, int idx, const char *source) {
   HostOption *o;
   int scope;
