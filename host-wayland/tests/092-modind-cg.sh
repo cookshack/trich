@@ -249,7 +249,10 @@ surf(10, new RegExp('buffer=' + mod2Path + ' modified=0 '), 'revert surface modi
 status(1, /^info host_status text="status: modind\.txt" theme=dark$/, 'clean status no [+]')
 status(2, /^info host_status text="status: modind\.txt" theme=dark$/, 'modified status no [+]')
 status(5, /^info host_status text="Saved" theme=dark$/, 'save status clean no [+]')
-status(6, /^info host_status text="Saved" theme=dark$/, 'edit-after-save status no [+]')
+// Todo 134: typing after save clears the transient Saved echo immediately
+// (Bred Mess.echoMore) and returns to plain status without icon/[+].
+status(6, /^info host_status text="status: modind\.txt" theme=dark$/, 'edit-after-save cleared echo no [+]')
+status(8, /^info host_status text="status: .*modind2\.txt" theme=dark$/, 'edit-after-save-as cleared echo no [+]')
 function readPPM(file) {
   const b = fs.readFileSync(file)
   let p = 0
@@ -292,10 +295,15 @@ function topbar(n) {
 }
 if (!topbar(1).equals(topbar(2)) || !topbar(1).equals(topbar(3)))
   fail('topbar changed on edit/undo (status icon/[+] not removed)')
-if (!topbar(5).equals(topbar(6)))
-  fail('topbar changed on edit after save (status icon/[+] not removed)')
-if (!topbar(7).equals(topbar(8)))
-  fail('topbar changed on edit after save-as (status icon/[+] not removed)')
+// Todo 134: Saved / Saved as echoes clear on next edit back to the plain
+// status text, so the saved-echo topbar intentionally differs from the
+// following edit; verify the cleared edit bar matches the plain status bar.
+if (topbar(5).equals(topbar(6)))
+  fail('edit-after-save kept transient Saved echo topbar')
+if (topbar(7).equals(topbar(8)))
+  fail('edit-after-save-as kept transient Saved-as echo topbar')
+if (!topbar(6).equals(topbar(2)))
+  fail('cleared edit-after-save topbar changed beyond plain status style')
 if (fs.readFileSync(stepsDir + '/step-01.ppm').equals(
     fs.readFileSync(stepsDir + '/step-03.ppm')) === false)
   fail('undo did not restore clean step PPM')

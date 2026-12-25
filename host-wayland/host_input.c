@@ -1430,6 +1430,9 @@ void host_pending_check_context(Host *h) {
     host_pending_clear(h, "context_changed");
 }
 
+static int host_service_echo_suppressed(const Host *h,
+                                        const ServiceView *v);
+
 /* Pending prefix precedence: echo/shrug, explicit prompts, inline/nested
  * confirm bands and special-view overlays own the top bar; the pending
  * sequence only appends to ordinary status when none of them is active. */
@@ -1451,7 +1454,7 @@ static int host_pending_status_visible(const Host *h) {
       return 0;
     if (v->prompt_active)
       return 0;
-    if (v->echo && v->echo[0])
+    if (v->echo && v->echo[0] && !host_service_echo_suppressed(h, v))
       return 0;
   }
   else if (h->core) {
@@ -1479,6 +1482,7 @@ static void host_status_append_pending(Host *h, char *out, size_t cap) {
 static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   int inline_prompt;
   int panel_prompt;
+  int svc_echo_suppressed = 0;
 
   if (out && cap > 0)
     out[0] = '\0';
@@ -1915,6 +1919,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       }
       return;
     }
+    svc_echo_suppressed = host_service_echo_suppressed(h, v);
+    if (h->host_echo_suppress_active && !svc_echo_suppressed) {
+      h->host_echo_suppress_active = 0;
+      h->host_echo_suppress_text[0] = '\0';
+    }
     if (v->prompt_active) {
       const char *kind = v->prompt_kind ? v->prompt_kind : "prompt";
       const char *text = v->prompt_text ? v->prompt_text : "";
@@ -1924,14 +1933,21 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       else
         snprintf(out, cap, "%s: %s", kind, text);
     }
-    else if (v->echo && v->echo[0] != '\0')
+    else if (!svc_echo_suppressed && v->echo && v->echo[0] != '\0')
       snprintf(out, cap, "%s", v->echo);
-    else if (v->status && v->status[0] != '\0') {
+    else if (v->status && v->status[0] != '\0' &&
+             !(svc_echo_suppressed &&
+               strncmp(v->status, "echo: ", 6) == 0)) {
       if (log_safe)
         snprintf(out, cap, "%s", v->status);
       else if (strncmp(v->status, "status: ", 8) != 0)
         snprintf(out, cap, "%s", v->status);
     }
+    else if (svc_echo_suppressed && log_safe)
+      snprintf(out, cap, "status: %s",
+               ae && ae->buffer_name && ae->buffer_name[0]
+                   ? ae->buffer_name
+                   : (ae && ae->title ? ae->title : ""));
     else if (log_safe)
       snprintf(out, cap, "status: (no buffer)");
     if (ae && host_entry_is_editable(ae) && ae->modified_on_disk) {
@@ -3324,8 +3340,11 @@ static int host_resend_key_json(Host *h, const char *key) {
  * (prompts/overlays/special views/prefixes/local commands) clears a stale
  * service/core echo after the outermost input dispatch returned. */
 void host_input_echo_generation_bump(Host *h) {
-  if (h)
-    h->host_input_echo_gen++;
+  if (!h)
+    return;
+  h->host_input_echo_gen++;
+  h->host_echo_suppress_active = 0;
+  h->host_echo_suppress_text[0] = '\0';
 }
 
 static const char *host_input_current_state_echo(const Host *h) {
@@ -3374,7 +3393,12 @@ void host_input_echo_guard_leave(Host *h, int outer, const char *old_echo,
     h->host_input_dispatch_depth--;
   if (!outer || h->host_input_dispatch_depth != 0)
     return;
-  if (!old_echo || !old_echo[0] || h->host_input_echo_gen != gen)
+  if (h->host_input_echo_gen != gen) {
+    h->host_echo_suppress_active = 0;
+    h->host_echo_suppress_text[0] = '\0';
+    return;
+  }
+  if (!old_echo || !old_echo[0])
     return;
   cur = host_input_current_state_echo(h);
   if (!cur || strcmp(cur, old_echo) != 0)
@@ -3383,7 +3407,10 @@ void host_input_echo_guard_leave(Host *h, int outer, const char *old_echo,
     printf("info host_echo_clear context=service source=input "
            "reason=stale cleared=1\n");
     fflush(stdout);
-    (void)host_send_apply_json(h, "[\"command\",\"echo\"]");
+    snprintf(h->host_echo_suppress_text,
+             sizeof(h->host_echo_suppress_text), "%s", old_echo);
+    h->host_echo_suppress_active = 1;
+    h->redraw_needed = 1;
   }
   else if (h->core) {
     SliceResult res;
@@ -3396,6 +3423,14 @@ void host_input_echo_guard_leave(Host *h, int outer, const char *old_echo,
     slice_result_free(&res);
     h->redraw_needed = 1;
   }
+}
+
+static int host_service_echo_suppressed(const Host *h,
+                                        const ServiceView *v) {
+  if (!h || !v || !v->echo || !v->echo[0])
+    return 0;
+  return h->host_echo_suppress_active &&
+         strcmp(v->echo, h->host_echo_suppress_text) == 0;
 }
 
 static int host_apply_key_seq_impl(Host *h, const char *seq);

@@ -1387,7 +1387,11 @@ lines around point (approximated from core rows), remaining current buffer,
 then other open buffers in stable order; bounded by 16 MiB edit/4 MiB scan
 caps, skips ctags, cycles unique suffixes, echoes `word empty`/`That's all`,
 clears stale echo on a successful completion, and keeps runtime-only state
-(not serialized/restored).
+(not serialized/restored). Todo 134 also clears stale prior `core.Echo` after
+any user key/type/command/save apply that does not explicitly set/reassert a
+result echo (with one `echo` state diff), matching Bred's `Mess.echoMore`
+input clearing while preserving `Saved`/count/completion feedback until the
+next input/command; canonical v0 open-edit-save trace bytes stay unchanged.
 
 M3-T6 scope/limitations: one generic surface model (editable documents,
 external-stream Code/agent views, listing/Dir) shares one context, layout,

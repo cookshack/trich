@@ -5252,6 +5252,27 @@ event loop wakes at the hot deadline to redraw as quiet red. `host_say source=
 ... text="..."`, `host_yell source=... op=... code=... hot_ms=5000 entries=...
 text="..."`, and `host_status` log bounded/escaped evidence.
 
+Todo 134 input clearing matches Bred `Mess.echoMore`: every user key/text/
+command input entry clears host say/yell/shrug/hot state immediately (hot timer
+included) and also clears stale service `view.echo`/core `slice_echo` feedback.
+Core/service `key`/`type`/`command`/`save` apply events clear the prior echo
+after the handler runs unless that handler explicitly set a new result echo
+(e.g. `save` -> `Saved`, count region, completion `word empty`/`That's all`),
+so command feedback still stays until the next input/command while typing
+clears it; `Saved`/`Saved as` are reasserted on repeated save. Host-handled
+input paths that do not forward an apply (pending prefixes, prompts/overlays,
+special views, Dir keys, local commands, save conflict prompts) acknowledge
+the stale service echo host-side (`host_echo_clear context=service|core
+source=input reason=stale cleared=1`; service echo hidden until fresh
+feedback) without issuing a rejected read-only apply, and core mode clears the
+C slice echo directly. Pending prefix display, prompts/confirm dialogs and
+overlay text editors remain visible/editable; only transient echo/shrug state
+clears, while the Messages log retains every `host_say`/`host_yell` entry with
+redaction. Covered by `tests/179-clear-on-input.sh` (service/core, script/
+rawkey Wayland input, save/core echo, pending, prompt/overlay, special view,
+Dir, PPM hot-clear, history, redaction) and updated `092-modind-cg.sh` status
+transitions; `101-messages.sh` keeps the 5s hot timeout/history baselines.
+
 `messages` (command, `C-h s` global shortcut, or script hooks) opens/focuses
 the persistent service `messages` builtin record rendered host-side in the
 active pane (other built-ins stay live in the ring). It shows chronological `HH:MM  S|Y  text` rows

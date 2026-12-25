@@ -16,7 +16,10 @@ line-delimited JSON stdio protocol over the same core/event/state path.
   search, minimal `C-x C-f` prompt, save, echo, quit, `set-point`/`complete`
   commands, and local dabbrev completion (`A-/`, bounded/scoped/cycling with
   `word empty`/`That's all` echo; `M-/` remains redo) plus resolved command,
-  effect, and diff records for traces.
+  effect, and diff records for traces; todo 134 clears stale prior echo after
+  key/type/command/save events unless the handler explicitly sets/reasserts a
+  new echo (one `echo` diff), matching Go `logic-go/core.go` transient input
+  clearing.
 - `sexpr.h` / `sexpr.c` — S-expression parser and canonical v0 printer matching
   `contracts/sexpr.mjs` (72-column wrap rules).
 - `scenario.h` / `scenario.c` — shared v0 scenario runner (fixtures, events,

@@ -1084,6 +1084,52 @@ static void test_buffers_filter_key_status(void) {
   CHECK_STR(out, "Buffers", "unfiltered Buffers status");
 }
 
+static void test_message_echo_clear(void) {
+  Host h;
+  char old[8];
+  unsigned long gen = 0;
+  int outer;
+
+  memset(&h, 0, sizeof(h));
+  h.host_echo_kind = HOST_ECHO_YELL;
+  snprintf(h.host_echo_text, sizeof(h.host_echo_text), "%s", "Hot yell");
+  h.host_echo_hot_until_ms = 1234.0;
+  h.redraw_needed = 0;
+  host_message_echo_clear(&h);
+  CHECK_INT(h.host_echo_kind, HOST_ECHO_NONE, "echo clear resets kind");
+  CHECK_STR(h.host_echo_text, "", "echo clear resets text");
+  CHECK(h.host_echo_hot_until_ms == 0.0, "echo clear resets hot timeout");
+  CHECK_INT(h.redraw_needed, 1, "echo clear requests redraw");
+  h.host_echo_kind = HOST_ECHO_SAY;
+  snprintf(h.host_echo_text, sizeof(h.host_echo_text), "%s", "Say");
+  host_message_echo_clear(&h);
+  CHECK_INT(h.host_echo_kind, HOST_ECHO_NONE, "say clear resets kind");
+  CHECK_STR(h.host_echo_text, "", "say clear resets text");
+  h.host_shrug_active = 1;
+  h.redraw_needed = 0;
+  host_shrug_clear(&h);
+  CHECK_INT(h.host_shrug_active, 0, "shrug clear resets active");
+  CHECK_INT(h.redraw_needed, 1, "shrug clear requests redraw");
+
+  snprintf(h.host_echo_suppress_text, sizeof(h.host_echo_suppress_text),
+           "%s", "Saved");
+  h.host_echo_suppress_active = 1;
+  h.host_input_echo_gen = 0;
+  host_input_echo_generation_bump(&h);
+  CHECK_INT((int)h.host_input_echo_gen, 1, "echo generation bumps");
+  CHECK_INT(h.host_echo_suppress_active, 0,
+            "fresh echo generation clears stale suppression");
+  CHECK_STR(h.host_echo_suppress_text, "",
+            "fresh echo generation clears suppression text");
+
+  outer = host_input_echo_guard_enter(&h, old, sizeof(old), &gen);
+  CHECK_INT(outer, 1, "input guard outermost enter");
+  CHECK_INT(h.host_input_dispatch_depth, 1, "input guard depth increments");
+  CHECK_INT((int)gen, 1, "input guard snapshots generation");
+  host_input_echo_guard_leave(&h, outer, old, gen);
+  CHECK_INT(h.host_input_dispatch_depth, 0, "input guard depth decrements");
+}
+
 static void test_docker_helpers(void) {
   char out[512];
   char row[512];
@@ -1324,6 +1370,7 @@ int main(void) {
   test_prompt_panel_geom();
   test_quit_prompt_state_isolation();
   test_buffers_filter_key_status();
+  test_message_echo_clear();
   test_docker_helpers();
   test_first_line_mode_detection();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);

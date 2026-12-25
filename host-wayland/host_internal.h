@@ -1949,6 +1949,11 @@ struct Host {
    * stale service/core echo text clears it after dispatch. */
   int host_input_dispatch_depth;
   unsigned long host_input_echo_gen;
+  /* Host-side acknowledgment for stale service view echo left by a
+   * host-handled input (prompts/overlays/Dir/special/prefix): hide this
+   * exact echo value until new service feedback arrives. */
+  char host_echo_suppress_text[HOST_MESSAGE_TEXT_CAP];
+  int host_echo_suppress_active;
   /* Display-column goal shared by consecutive editable page moves (dropped
    * by any other point movement/edit, like CodeMirror goalColumn memory). */
   int page_goal_col;

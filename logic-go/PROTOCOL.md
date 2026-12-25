@@ -560,6 +560,14 @@ Notes:
   not context lifecycle control: `["command","quit"]` only sets the core quit
   flag and leaves the context service running; context shutdown requires the
   command-role top-level `quit` or `lifecycle action:"quit"` op.
+- Additive todo 134 transient echo clearing: `key`/`type`/`command`/`save`
+  apply events clear a stale prior `core.Echo` (view `echo` / `echo:` status)
+  after the handler runs unless that handler explicitly sets/reasserts a result
+  echo (for example save `Saved`, count region, completion `word empty`/
+  `That's all`), matching Electron Bred `Mess.echoMore('')` on user input; the
+  clear is a normal `echo` diff old -> `""` and command feedback stays visible
+  until the next input/command. Window/read-only views keep their existing
+  `read_only_view` apply rejection semantics.
 - The reserved `proposal`/`role:"proposal"` path is still unimplemented.
 - **Path access policy (todo 075; supersedes M5-T7/M6-T13 confinement):**
   service `open`/`open-file`/`save`/`save-as`/`save-all`/`revert-buffer` and
@@ -2142,7 +2150,9 @@ no service/protocol change (it is a normal apply key/command):
   skipping duplicate suffixes. Exhaustion echoes `That's all` and leaves the
   buffer/point/undo/modified unchanged while resetting the cycle. A successful
   completion clears any stale echo (`echo` diff old -> `""`), matching Electron
-  Trich's transient echo behavior. Any other
+  Trich's transient echo behavior; todo 134 likewise clears stale prior echo
+  after any other user key/text/command/save apply unless the handler sets new
+  feedback. Any other
   key, command, text/open/save event, buffer switch, or external edit/point
   change resets the cycle. Cycle state is runtime-only and never appears in
   canonical state/frame/trace or restore/protocol data.

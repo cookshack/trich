@@ -5542,10 +5542,10 @@ static void host_save_as_result_log(Host *h, const char *kind,
 }
 
 
-static int host_send_save_as_request(Host *h, const char *path,
-                                     const char *view_id, int overwrite,
-                                     const char *prompt_kind,
-                                     const char *action) {
+static int host_send_save_as_request_impl(Host *h, const char *path,
+                                          const char *view_id, int overwrite,
+                                          const char *prompt_kind,
+                                          const char *action) {
   char esc_path[2048];
   char esc_view[256];
   char fields[4096];
@@ -5590,6 +5590,25 @@ static int host_send_save_as_request(Host *h, const char *path,
 }
 
 
+static int host_send_save_as_request(Host *h, const char *path,
+                                     const char *view_id, int overwrite,
+                                     const char *prompt_kind,
+                                     const char *action) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int rc;
+
+  if (!h || !h->svc || !path || !path[0])
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  rc = host_send_save_as_request_impl(h, path, view_id, overwrite,
+                                      prompt_kind, action);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return rc;
+}
+
+
 static void host_save_result_log(Host *h, const char *source,
                                  const char *action, int overwrite,
                                  const char *path, int ok, int response_ok,
@@ -5618,8 +5637,8 @@ static void host_save_result_log(Host *h, const char *source,
 }
 
 
-int host_send_save_request(Host *h, const char *source, int overwrite,
-                           const char *path) {
+static int host_send_save_request_impl(Host *h, const char *source,
+                                       int overwrite, const char *path) {
   char esc_path[2048];
   char fields[4096];
   int ok;
@@ -5673,6 +5692,22 @@ int host_send_save_request(Host *h, const char *source, int overwrite,
 }
 
 
+int host_send_save_request(Host *h, const char *source, int overwrite,
+                           const char *path) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int rc;
+
+  if (!h || !h->svc)
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  rc = host_send_save_request_impl(h, source, overwrite, path);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return rc;
+}
+
+
 static void host_revert_result_log(Host *h, const char *kind,
                                    const char *action, int old_modified,
                                    int ok, int response_ok, const char *code) {
@@ -5694,9 +5729,10 @@ static void host_revert_result_log(Host *h, const char *kind,
 }
 
 
-static int host_send_revert_request(Host *h, const char *view_id,
-                                    int old_modified, const char *prompt_kind,
-                                    const char *action) {
+static int host_send_revert_request_impl(Host *h, const char *view_id,
+                                         int old_modified,
+                                         const char *prompt_kind,
+                                         const char *action) {
   char esc_view[256];
   char fields[512];
   int ok;
@@ -5721,6 +5757,24 @@ static int host_send_revert_request(Host *h, const char *view_id,
     h->redraw_needed = 1;
   }
   return 1;
+}
+
+
+static int host_send_revert_request(Host *h, const char *view_id,
+                                    int old_modified, const char *prompt_kind,
+                                    const char *action) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int rc;
+
+  if (!h || !h->svc)
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  rc = host_send_revert_request_impl(h, view_id, old_modified, prompt_kind,
+                                     action);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return rc;
 }
 
 
@@ -5765,14 +5819,12 @@ int host_open_save_as_prompt(Host *h) {
 }
 
 
-int host_service_revert_action(Host *h, const char *source) {
+static int host_service_revert_action_impl(Host *h, const char *source) {
   const ServiceViewEntry *e;
   const char *path;
   char pathbuf[512];
   char viewbuf[128];
 
-  if (!h || !h->svc)
-    return 0;
   e = host_focused_entry(h);
   if (host_entry_is_markdown(e))
     return host_markdown_reload(h, source ? source : "key");
@@ -5797,6 +5849,23 @@ int host_service_revert_action(Host *h, const char *source) {
     return 1;
   }
   return host_send_revert_request(h, e->id, 0, "revert-buffer", "direct");
+}
+
+
+int host_service_revert_action(Host *h, const char *source) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int rc;
+
+  if (!h || !h->svc)
+    return 0;
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  rc = host_service_revert_action_impl(h, source);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return rc;
 }
 
 
