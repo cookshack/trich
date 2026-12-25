@@ -936,6 +936,26 @@ func TestCloseBufferOutputAndProcessesViews(t *testing.T) {
 		}
 	}
 
+	// Completed compile output view closes directly without needing a cancel
+	// signal, reports the compile surface and keeps editable buffers intact.
+	compileID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-compile", "op": "shell-run", "surface": "compile",
+		"command": "printf 'compile-up-to-date\\n'",
+	})
+	waitShellDone(t, svc, compileID)
+	seq = svc.seq
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-compile","op":"close-buffer","view":"`+compileID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != viewKindOutput ||
+		r["closed_surface"] != "compile" || r["output_terminated"] != false ||
+		r["changed"] != true {
+		t.Fatalf("close compile output response = %v", r)
+	}
+	if svc.seq != seq+1 || svc.vm.byID[compileID] != nil || svc.vm.byID[aID] == nil {
+		t.Fatalf("close compile output state wrong: seq %d->%d view=%v a=%v",
+			seq, svc.seq, svc.vm.byID[compileID] != nil, svc.vm.byID[aID] != nil)
+	}
+
 	// Processes/top view close removes its record and stops the sampler.
 	pwork := t.TempDir()
 	writeCloseTestFiles(t, pwork, "a.txt")
