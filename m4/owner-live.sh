@@ -116,7 +116,6 @@ key Enter
 save
 pane split vertical ses_main
 focus parser.go
-tab next
 focus ses_main
 code-prompt ses_main Fix parser now
 code-steer ses_main focus on diff
