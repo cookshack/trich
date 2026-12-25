@@ -5807,6 +5807,7 @@ int main(int argc, char **argv) {
   timings_init(&h->tm);
   h->ts.active_slot = -1;
   h->search.case_sensitive = 1;
+  h->host_universal_arg = 1;
   h->search.max_results = HOST_SEARCH_DEFAULT_LIMIT;
   h->search.timeout_ms = HOST_SEARCH_DEFAULT_TIMEOUT_MS;
   snprintf(h->search.path, sizeof(h->search.path), ".");

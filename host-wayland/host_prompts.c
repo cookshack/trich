@@ -312,6 +312,7 @@ void host_key_empty(Host *h, const char *seq, const char *source) {
 
   if (!h)
     return;
+  host_universal_reset(h);
   mode = host_command_mode_name(h);
   ctx = h->svc ? "service" : "core";
   log_escape_text_limit(seq ? seq : "", seqbuf, sizeof(seqbuf), 120);
@@ -3939,6 +3940,7 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_session[0] = '\0';
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_text[0] = '\0';
+  h->host_prompt_placeholder[0] = '\0';
   h->host_prompt_cursor = 0;
   h->host_prompt_history_index = -1;
   h->proc_filter_history_index = -1;
@@ -4203,6 +4205,408 @@ static void host_code_history_recall(Host *h, int dir) {
 }
 
 
+/* Todo 159: Bred U.urlAt/Prompt.file atPoint detection and file URL -> local
+ * path conversion for C-u open-file (single C-u, universal arg == 4). */
+typedef struct {
+  int found;
+  int placeholder;
+  char protocol[32];
+  char path[2048];
+  char reason[32];
+} HostOpenAtPoint;
+
+static size_t host_open_cp_advance(const char *s, size_t len, size_t pos) {
+  if (pos >= len)
+    return len;
+  pos++;
+  while (pos < len && (((unsigned char)s[pos] & 0xc0) == 0x80))
+    pos++;
+  return pos;
+}
+
+static size_t host_open_pos_for_cp(const char *s, size_t len, int steps) {
+  size_t pos = 0;
+  int n = 0;
+
+  while (pos < len && n < steps) {
+    pos = host_open_cp_advance(s, len, pos);
+    n++;
+  }
+  return pos;
+}
+
+/* Bred stripAnsi: /\x1B\[[0-?9;]*[mK]/g (SGR and erase-line sequences). */
+static void host_open_strip_ansi(const char *in, size_t inlen, char *out,
+                                 size_t cap) {
+  size_t i = 0;
+  size_t o = 0;
+
+  if (!out || cap == 0)
+    return;
+  while (i < inlen && o + 1 < cap) {
+    if ((unsigned char)in[i] == 0x1b && i + 1 < inlen && in[i + 1] == '[') {
+      size_t j = i + 2;
+
+      while (j < inlen) {
+        unsigned char c = (unsigned char)in[j];
+
+        if ((c >= '0' && c <= '?') || c == ';') {
+          j++;
+          continue;
+        }
+        break;
+      }
+      if (j < inlen && (in[j] == 'm' || in[j] == 'K')) {
+        i = j + 1;
+        continue;
+      }
+    }
+    out[o++] = in[i++];
+  }
+  out[o] = '\0';
+}
+
+static void host_open_home_dir(char *out, size_t cap) {
+  const char *home = getenv("HOME");
+  size_t len;
+
+  if (!out || cap == 0)
+    return;
+  if (!home || !home[0])
+    home = "/";
+  snprintf(out, cap, "%s", home);
+  len = strlen(out);
+  if (len == 0 || out[len - 1] != '/') {
+    if (len + 1 < cap) {
+      out[len] = '/';
+      out[len + 1] = '\0';
+    }
+  }
+}
+
+/* Percent-decode a file URL/local path token into a safe absolute local path.
+ * Rejects NUL/control bytes, invalid UTF-8, non-absolute paths and size over
+ * the bounded placeholder cap; malformed % escapes stay literal like URL
+ * pathname. */
+static int host_open_decode_path(const char *src, char *out, size_t cap,
+                                 const char **reason) {
+  size_t i = 0;
+  size_t o = 0;
+
+  if (reason)
+    *reason = "invalid_path";
+  if (!out || cap == 0 || !src)
+    return 0;
+  out[0] = '\0';
+  while (src[i]) {
+    unsigned char b;
+
+    if (src[i] == '%' && src[i + 1] && src[i + 2] &&
+        isxdigit((unsigned char)src[i + 1]) &&
+        isxdigit((unsigned char)src[i + 2])) {
+      int hi = isdigit((unsigned char)src[i + 1])
+                   ? src[i + 1] - '0'
+                   : (tolower((unsigned char)src[i + 1]) - 'a' + 10);
+      int lo = isdigit((unsigned char)src[i + 2])
+                   ? src[i + 2] - '0'
+                   : (tolower((unsigned char)src[i + 2]) - 'a' + 10);
+
+      b = (unsigned char)((hi << 4) | lo);
+      i += 3;
+    }
+    else {
+      b = (unsigned char)src[i++];
+    }
+    if (b == 0 || b < 0x20 || b == 0x7f) {
+      out[0] = '\0';
+      if (reason)
+        *reason = "invalid_path";
+      return 0;
+    }
+    if (o + 1 >= cap) {
+      out[0] = '\0';
+      if (reason)
+        *reason = "oversized";
+      return 0;
+    }
+    out[o++] = (char)b;
+  }
+  out[o] = '\0';
+  if (o == 0 || out[0] != '/') {
+    out[0] = '\0';
+    if (reason)
+      *reason = "invalid_path";
+    return 0;
+  }
+  if (!host_text_utf8_valid(out, o)) {
+    out[0] = '\0';
+    if (reason)
+      *reason = "invalid_utf8";
+    return 0;
+  }
+  if (reason)
+    *reason = "ok";
+  return 1;
+}
+
+static void host_open_cut_query(char *path) {
+  char *q = strchr(path, '?');
+  char *h = strchr(path, '#');
+
+  if (q && (!h || q < h))
+    *q = '\0';
+  else if (h)
+    *h = '\0';
+}
+
+static void host_open_at_point_detect(Host *h, HostOpenAtPoint *r) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  const char *line = NULL;
+  char linebuf[8192];
+  char stripped[8192];
+  char token[4096];
+  char rawpath[4096];
+  char home[2048];
+  size_t copied = 0;
+  size_t cursor = 0;
+  size_t pos;
+  size_t toklen;
+  int truncated = 0;
+  int line_no;
+
+  memset(r, 0, sizeof(*r));
+  snprintf(r->reason, sizeof(r->reason), "%s", "no_url");
+  if (!h || !h->svc) {
+    snprintf(r->reason, sizeof(r->reason), "%s", "no_service");
+    return;
+  }
+  v = service_client_view(h->svc);
+  e = v ? service_active_entry(v) : NULL;
+  if (!e || !host_entry_is_editable(e)) {
+    snprintf(r->reason, sizeof(r->reason), "%s", "non_editable");
+    return;
+  }
+  line_no = e->point_line < 0 ? 0 : e->point_line;
+  if (e->has_buffer_text && e->text) {
+    size_t len = strlen(e->text);
+    size_t start = 0;
+    size_t end = 0;
+
+    line_bounds(e->text, len, line_no, &start, &end);
+    copied = end - start;
+    if (copied > sizeof(linebuf) - 1) {
+      copied = sizeof(linebuf) - 1;
+      truncated = 1;
+    }
+    memcpy(linebuf, e->text + start, copied);
+    linebuf[copied] = '\0';
+    if (e->has_point_offset && e->point_offset >= (int)start &&
+        e->point_offset <= (int)end) {
+      cursor = (size_t)(e->point_offset - (int)start);
+      if (cursor > copied)
+        cursor = copied;
+    }
+    else {
+      cursor = host_open_pos_for_cp(linebuf, copied, e->point_col);
+    }
+  }
+  else {
+    line = service_entry_line_at(e, line_no);
+    if (!line) {
+      snprintf(r->reason, sizeof(r->reason), "%s", "line_unavailable");
+      return;
+    }
+    copied = strlen(line);
+    if (copied > sizeof(linebuf) - 1) {
+      copied = sizeof(linebuf) - 1;
+      truncated = 1;
+    }
+    memcpy(linebuf, line, copied);
+    linebuf[copied] = '\0';
+    cursor = host_open_pos_for_cp(linebuf, copied, e->point_col);
+  }
+  if (copied == 0) {
+    snprintf(r->reason, sizeof(r->reason), "%s", "empty_line");
+    return;
+  }
+  if (cursor < copied && linebuf[cursor] == ' ') {
+    snprintf(r->reason, sizeof(r->reason), "%s", "cursor_space");
+    return;
+  }
+  pos = cursor;
+  while (pos > 0) {
+    if (pos < copied && linebuf[pos] == ' ') {
+      pos++;
+      break;
+    }
+    pos--;
+  }
+  host_open_strip_ansi(linebuf + pos, copied - pos, stripped,
+                       sizeof(stripped));
+  if (!stripped[0]) {
+    snprintf(r->reason, sizeof(r->reason), "%s", "empty_line");
+    return;
+  }
+  {
+    char *sp = strchr(stripped, ' ');
+
+    toklen = sp ? (size_t)(sp - stripped) : strlen(stripped);
+    if (sp)
+      *sp = '\0';
+  }
+  if (toklen == 0) {
+    snprintf(r->reason, sizeof(r->reason), "%s", "no_url");
+    return;
+  }
+  if (toklen >= sizeof(token) || toklen >= sizeof(rawpath)) {
+    /* Token likely exceeds local bounds: only URL-looking tokens count as
+     * found; reject oversized safely. */
+    if (stripped[0] == '/' || strncmp(stripped, "~/", 2) == 0 ||
+        strncasecmp(stripped, "file:", 5) == 0) {
+      r->found = 1;
+      snprintf(r->protocol, sizeof(r->protocol), "%s", "file");
+      snprintf(r->reason, sizeof(r->reason), "%s", "oversized");
+    }
+    return;
+  }
+  memcpy(token, stripped, toklen + 1);
+
+  if (token[0] == '~' && token[1] == '/') {
+    size_t hlen;
+    size_t rlen;
+
+    host_open_home_dir(home, sizeof(home));
+    hlen = strlen(home);
+    rlen = strlen(token + 2);
+    if (hlen + rlen >= sizeof(rawpath)) {
+      r->found = 1;
+      snprintf(r->protocol, sizeof(r->protocol), "%s", "file");
+      snprintf(r->reason, sizeof(r->reason), "%s", "oversized");
+      return;
+    }
+    memcpy(rawpath, home, hlen);
+    memcpy(rawpath + hlen, token + 2, rlen + 1);
+    r->found = 1;
+    snprintf(r->protocol, sizeof(r->protocol), "%s", "file");
+    host_open_cut_query(rawpath);
+    {
+      const char *reason = "invalid_path";
+
+      if (host_open_decode_path(rawpath, r->path, sizeof(r->path), &reason)) {
+        r->placeholder = 1;
+        snprintf(r->reason, sizeof(r->reason), "%s", "ok");
+      }
+      else {
+        snprintf(r->reason, sizeof(r->reason), "%s",
+                 reason ? reason : "invalid_path");
+      }
+    }
+    return;
+  }
+  if (token[0] == '/') {
+    r->found = 1;
+    snprintf(r->protocol, sizeof(r->protocol), "%s", "file");
+    snprintf(rawpath, sizeof(rawpath), "%s", token);
+    host_open_cut_query(rawpath);
+    {
+      const char *reason = "invalid_path";
+
+      if (host_open_decode_path(rawpath, r->path, sizeof(r->path), &reason)) {
+        r->placeholder = 1;
+        snprintf(r->reason, sizeof(r->reason), "%s", "ok");
+      }
+      else {
+        snprintf(r->reason, sizeof(r->reason), "%s",
+                 reason ? reason : "invalid_path");
+      }
+    }
+    return;
+  }
+  {
+    const char *colon = strchr(token, ':');
+    size_t slen;
+    char scheme[32];
+
+    if (!colon || colon == token) {
+      snprintf(r->reason, sizeof(r->reason), "%s", "no_url");
+      return;
+    }
+    slen = (size_t)(colon - token);
+    if (slen >= sizeof(scheme))
+      slen = sizeof(scheme) - 1;
+    memcpy(scheme, token, slen);
+    scheme[slen] = '\0';
+    if (!isalpha((unsigned char)scheme[0]) ||
+        strspn(scheme + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-") != slen - 1) {
+      snprintf(r->reason, sizeof(r->reason), "%s", "no_url");
+      return;
+    }
+    {
+      size_t k;
+
+      for (k = 0; k < slen; k++)
+        scheme[k] = (char)tolower((unsigned char)scheme[k]);
+    }
+    if (strcmp(scheme, "file") != 0) {
+      const char *rest = colon + 1;
+      int is_special = strcmp(scheme, "http") == 0 ||
+                       strcmp(scheme, "https") == 0 ||
+                       strcmp(scheme, "ftp") == 0 ||
+                       strcmp(scheme, "ws") == 0 ||
+                       strcmp(scheme, "wss") == 0;
+
+      if (!rest[0] || (is_special && !(rest[0] == '/' && rest[1] == '/' &&
+                                       rest[2] != '\0'))) {
+        snprintf(r->reason, sizeof(r->reason), "%s", "no_url");
+        return;
+      }
+      r->found = 1;
+      snprintf(r->protocol, sizeof(r->protocol), "%s", scheme);
+      snprintf(r->reason, sizeof(r->reason), "%s", "non_file_url");
+      return;
+    }
+    r->found = 1;
+    snprintf(r->protocol, sizeof(r->protocol), "%s", "file");
+    {
+      const char *rest = colon + 1;
+      const char *p;
+
+      if (rest[0] == '/' && rest[1] == '/') {
+        const char *auth = rest + 2;
+
+        p = strpbrk(auth, "/?#");
+        if (!p || *p != '/')
+          p = "/";
+      }
+      else if (rest[0] == '/') {
+        p = rest;
+      }
+      else {
+        /* Node URL file:foo pathname is /foo; file: resolves at root. */
+        snprintf(rawpath, sizeof(rawpath), "/%s", rest);
+        p = rawpath;
+      }
+      if (p != rawpath)
+        snprintf(rawpath, sizeof(rawpath), "%s", p);
+    }
+    host_open_cut_query(rawpath);
+    {
+      const char *reason = "invalid_path";
+
+      if (host_open_decode_path(rawpath, r->path, sizeof(r->path), &reason)) {
+        r->placeholder = 1;
+        snprintf(r->reason, sizeof(r->reason), "%s", "ok");
+      }
+      else {
+        snprintf(r->reason, sizeof(r->reason), "%s",
+                 reason ? reason : "invalid_path");
+      }
+    }
+  }
+  (void)truncated;
+}
+
 void host_prompt_clear(Host *h, const char *event) {
   int was_execute;
   int was_describe_command;
@@ -4210,6 +4614,8 @@ void host_prompt_clear(Host *h, const char *event) {
 
   if (!h->host_prompt_active)
     return;
+  if (event && strcmp(event, "cancel") == 0)
+    host_universal_reset(h);
   host_pending_clear(h, "prompt_clear");
   host_shrug_clear(h);
   was_execute = strcmp(h->host_prompt_kind, "execute") == 0;
@@ -4316,6 +4722,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   host_question_clear(&h->host_prompt_question);
   host_prompt_mounts_reset(h);
   host_prompt_cleanup(h);
+  h->host_prompt_placeholder[0] = '\0';
   snprintf(h->host_prompt_kind, sizeof(h->host_prompt_kind), "%s",
            kind ? kind : "");
   snprintf(h->host_prompt_target, sizeof(h->host_prompt_target), "%s",
@@ -4394,6 +4801,41 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
            strcmp(h->host_prompt_kind, "save-overwrite") == 0)
     host_current_dir_log(h, h->host_prompt_kind, "host", "open");
   h->redraw_needed = 1;
+}
+
+
+int host_prompt_open_file(Host *h, int universal_arg, const char *source) {
+  HostOpenAtPoint ap;
+  const char *src = source && source[0] ? source : "command";
+  const char *proto;
+  int at_point = universal_arg == 4;
+
+  if (!h)
+    return 0;
+  memset(&ap, 0, sizeof(ap));
+  if (at_point)
+    host_open_at_point_detect(h, &ap);
+  host_prompt_open(h, "open-file", "", "", "", "");
+  if (at_point && ap.placeholder && ap.path[0])
+    snprintf(h->host_prompt_placeholder, sizeof(h->host_prompt_placeholder),
+             "%s", ap.path);
+  proto = ap.protocol[0] ? ap.protocol : "none";
+  printf("info host_prompt_open event=open kind=open-file source=%s arg=%d "
+         "at_point=%d found=%d protocol=%s placeholder=%d placeholder_len=%zu "
+         "no_mutation=1\n",
+         src, universal_arg, at_point, at_point ? ap.found : 0, proto,
+         h->host_prompt_placeholder[0] ? 1 : 0,
+         strlen(h->host_prompt_placeholder));
+  if (at_point) {
+    printf("info host_open_at_point event=detect source=%s arg=%d found=%d "
+           "protocol=%s placeholder=%d path_len=%zu reason=%s no_mutation=1\n",
+           src, universal_arg, ap.found, proto, ap.placeholder ? 1 : 0,
+           ap.placeholder ? strlen(ap.path) : (size_t)0,
+           ap.reason[0] ? ap.reason : "no_url");
+  }
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
 }
 
 
@@ -7323,12 +7765,23 @@ int host_prompt_submit(Host *h) {
     int response_ok;
     int sel;
     int recent_sel = h->host_prompt_recent_cursor >= 0;
+    const char *submit_text;
+    int using_placeholder = 0;
 
     if (!h->host_prompt_text[0]) {
-      host_prompt_clear(h, "cancel");
-      return 1;
+      if (h->host_prompt_placeholder[0]) {
+        submit_text = h->host_prompt_placeholder;
+        using_placeholder = 1;
+      }
+      else {
+        host_prompt_clear(h, "cancel");
+        return 1;
+      }
     }
-    sel = host_file_prompt_selected_index(h);
+    else {
+      submit_text = h->host_prompt_text;
+    }
+    sel = using_placeholder ? -1 : host_file_prompt_selected_index(h);
     if (sel >= 0) {
       char rel[2048];
       int cand_is_dir = 0;
@@ -7361,7 +7814,7 @@ int host_prompt_submit(Host *h) {
       fflush(stdout);
       return ok;
     }
-    stn = host_file_path_normalize(h->host_prompt_text, norm, sizeof(norm));
+    stn = host_file_path_normalize(submit_text, norm, sizeof(norm));
     if (stn != HOST_PATH_OK) {
       host_prompt_error_log(h, "invalid_path");
       return 1;
@@ -7371,9 +7824,10 @@ int host_prompt_submit(Host *h) {
       return 1;
     }
     (void)host_current_dir_abs(h,
-                               recent_sel ? "."
-                                          : (h->host_prompt_dir[0]
-                                                 ? h->host_prompt_dir : "."),
+                               recent_sel || using_placeholder
+                                   ? "."
+                                   : (h->host_prompt_dir[0]
+                                          ? h->host_prompt_dir : "."),
                                base, sizeof(base));
     if (norm[0] == '/')
       snprintf(full, sizeof(full), "%s", norm);

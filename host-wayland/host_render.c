@@ -11568,6 +11568,47 @@ static void draw_prompt_panel(Host *h, ShmBuffer *b) {
         draw_text_run(h, b, pbuf, dn, pen_x, baseline, clip_x0, clip_y0,
                       clip_x1, clip_y1, pal->text_emph, 0);
       }
+      else if (h->host_prompt_placeholder[0]) {
+        /* Ghost at-point path hint when the prompt text is empty (todo 159):
+         * drawn dim from the input left edge, sanitized/clipped to input cols;
+         * never part of prompt text/logs. */
+        const char *ph = h->host_prompt_placeholder;
+        size_t phlen = strlen(ph);
+        size_t ppos = 0;
+        size_t gdn = 0;
+        int gcol = 0;
+        double baseline = (double)g.input_y0 + (double)h->ascent_px;
+
+        if (baseline > (double)g.input_y1)
+          baseline = (double)g.input_y1;
+        while (ppos < phlen && gdn + 1 < sizeof(pbuf) &&
+               gcol < g.input_cols) {
+          uint32_t cp2 = 0;
+          int v2 = 0;
+          size_t st2 = host_utf8_decode(ph, phlen, ppos, &cp2, &v2);
+          int w2;
+          size_t kk;
+
+          if (st2 < 1)
+            st2 = 1;
+          w2 = host_cp_display_width(cp2, v2);
+          if (w2 < 0)
+            w2 = 0;
+          for (kk = 0; kk < st2 && gdn + 1 < sizeof(pbuf); kk++) {
+            unsigned char c2 = (unsigned char)ph[ppos + kk];
+
+            if (c2 < 0x20 || c2 == 0x7f)
+              c2 = ' ';
+            pbuf[gdn++] = (char)c2;
+          }
+          gcol += w2;
+          ppos += st2;
+        }
+        pbuf[gdn] = '\0';
+        if (gdn > 0)
+          draw_text_run(h, b, pbuf, gdn, (double)g.input_text_x0, baseline,
+                        clip_x0, clip_y0, clip_x1, clip_y1, pal->text_dim, 0);
+      }
       (void)start;
     }
     if (g.cursor_visible) {

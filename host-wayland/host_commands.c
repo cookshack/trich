@@ -6589,8 +6589,11 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
 
 
 int host_service_shortcut(Host *h, const char *seq) {
+  int universal_arg;
+
   if (!h->svc || !seq || !seq[0])
     return 0;
+  universal_arg = host_universal_take(h, seq);
   if (strcmp(seq, "C-t") == 0) {
     (void)host_service_tab_action(h, "add", 0);
     return 1;
@@ -6760,8 +6763,9 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x C-f") == 0) {
     /* Service mode owns file opening in the host transient prompt for every
        focused surface (editable/Code/Dir); never fall through to the core
-       editor's generic minibuffer prompt. */
-    host_prompt_open(h, "open-file", "", "", "", "");
+       editor's generic minibuffer prompt. Todo 159: universal_arg was taken
+       above (C-u C-x C-f arrives via the C-u prefix branch). */
+    (void)host_prompt_open_file(h, universal_arg, "key");
     return 1;
   }
   return 0;
@@ -6769,6 +6773,71 @@ int host_service_shortcut(Host *h, const char *seq) {
 
 
 /* ---------- M7-T14 command handlers/table/dispatch ---------- */
+
+/* Todo 159 Bred Cmd.universal/setUniversal equivalent. C-u multiplies the
+ * armed argument by 4 (1 -> 4 -> 16 ...); the next non-universal command
+ * consumes it and resets to 1, while consecutive universal argument commands
+ * keep multiplying. Bounded against overflow (predicate is u == 4). */
+void host_universal_reset(Host *h) {
+  if (!h)
+    return;
+  h->host_universal_arg = 1;
+  h->host_universal_chain = 0;
+}
+
+int host_universal_current(const Host *h) {
+  if (!h || h->host_universal_arg <= 0)
+    return 1;
+  return h->host_universal_arg;
+}
+
+int host_universal_take(Host *h, const char *command) {
+  int u;
+  int is_univ;
+
+  if (!h)
+    return 1;
+  is_univ = command && strcmp(command, "universal argument") == 0;
+  u = host_universal_current(h);
+  if (is_univ) {
+    if (h->host_universal_chain <= 0) {
+      h->host_universal_arg = 1;
+      h->host_universal_chain = 0;
+    }
+    return u;
+  }
+  h->host_universal_arg = 1;
+  h->host_universal_chain = 0;
+  return u;
+}
+
+void host_universal_press(Host *h, const char *source) {
+  int arg;
+
+  if (!h)
+    return;
+  arg = host_universal_current(h);
+  if (h->host_universal_chain <= 0)
+    arg = 1;
+  if (arg <= (1 << 28))
+    arg *= 4;
+  else
+    arg = 1 << 30;
+  h->host_universal_arg = arg;
+  if (h->host_universal_chain < 64)
+    h->host_universal_chain++;
+  printf("info host_universal action=press arg=%d chain=%d source=%s "
+         "command=\"universal argument\"\n",
+         h->host_universal_arg, h->host_universal_chain,
+         source && source[0] ? source : "command");
+  fflush(stdout);
+}
+
+static HostCmdResult host_cmd_universal_argument(Host *h, const char *arg) {
+  (void)arg;
+  host_universal_press(h, host_action_source(h, "command"));
+  return HOST_CMD_OK;
+}
 
 int host_send_service_key(Host *h, const char *seq) {
   char esc[512];
@@ -6831,7 +6900,11 @@ static HostCmdResult host_cmd_revert_buffer(Host *h, const char *arg) {
 static HostCmdResult host_cmd_open_file(Host *h, const char *arg) {
   (void)arg;
   if (h->svc) {
-    host_prompt_open(h, "open-file", "", "", "", "");
+    int u = h->host_active_universal_arg;
+    const char *source =
+        strcmp(h->host_active_source, "key") == 0 ? "key" : "command";
+
+    (void)host_prompt_open_file(h, u, source);
     return HOST_CMD_OK;
   }
   if (!h->core)
@@ -9934,6 +10007,8 @@ static const HostCommand host_commands[] = {
     host_cmd_edit, "unindent region", HOST_SURF_EDITABLE },
   { "untabify", "Expand tabs to spaces in buffer or region", "",
     HOST_CTX_SERVICE, host_cmd_edit, "untabify", HOST_SURF_EDITABLE },
+  { "universal argument", "Prefix next command with universal argument (C-u = 4)",
+    "C-u", HOST_CTX_BOTH, host_cmd_universal_argument, NULL, HOST_SURF_ALL },
 };
 
 
@@ -11567,6 +11642,8 @@ static int host_execute_named_impl(Host *h, const char *input,
   log_escape_text(canon[0] ? canon : (input ? input : ""), esc,
                   sizeof(esc));
   if (!cmd) {
+    if (h)
+      host_universal_reset(h);
     printf("info host_command kind=execute command=\"%s\" source=%s "
            "context=%s ok=0 result=unknown response_ok=0 seq=0 "
            "reason=unknown_command mode=%s\n",
@@ -11586,11 +11663,14 @@ static int host_execute_named_impl(Host *h, const char *input,
     r = HOST_CMD_CONTEXT;
   else {
     char prev_source[16];
+    int prev_u = h->host_active_universal_arg;
 
     snprintf(prev_source, sizeof(prev_source), "%s", h->host_active_source);
     snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
              source ? source : "command");
+    h->host_active_universal_arg = host_universal_take(h, cmd->name);
     r = cmd->handler(h, cmd->arg);
+    h->host_active_universal_arg = prev_u;
     snprintf(h->host_active_source, sizeof(h->host_active_source), "%s",
              prev_source);
   }

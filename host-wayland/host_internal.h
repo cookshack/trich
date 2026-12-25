@@ -1953,6 +1953,13 @@ struct Host {
   int scenario_mode;
   int scenario_events;
   char pending_prefix[32];
+  /* Todo 159 Bred-compatible universal argument state (window UI only):
+   * C-u multiplies arg by 4 (1 -> 4 -> 16 ...), the next non-universal
+   * command consumes it and resets; chain counts consecutive Universal
+   * Argument executions. */
+  int host_universal_arg;
+  int host_universal_chain;
+  int host_active_universal_arg;
   /* Focus/prompt/overlay snapshot captured when pending_prefix was set; a
    * change clears the displayed pending sequence so it never sticks across
    * focus/tab/overlay transitions. Window-only, never service state. */
@@ -2016,6 +2023,9 @@ struct Host {
    * current_dir path attempt; window-only, never persisted). */
   char host_prompt_dir[1024];
   char host_prompt_text[2048];
+  /* Window-only ghost placeholder for prompts such as C-u open-file at point;
+   * never persisted/logged raw, cleared with the prompt. */
+  char host_prompt_placeholder[2048];
   size_t host_prompt_cursor;
   /* Window-owned transient prompt editor buffer (separate from the focused
    * service/core buffer): a single-line/transient core editor whose keys go
@@ -3267,6 +3277,13 @@ void host_prompt_clear(Host *h, const char *event);
 void host_prompt_open(Host *h, const char *kind, const char *target,
                              const char *view, const char *session,
                              const char *text);
+/* Todo 159: open the open-file prompt with Bred universal-argument at-point
+ * detection (arg == 4 enables path/URL at cursor; source key|command). */
+int host_prompt_open_file(Host *h, int universal_arg, const char *source);
+void host_universal_reset(Host *h);
+int host_universal_take(Host *h, const char *command);
+int host_universal_current(const Host *h);
+void host_universal_press(Host *h, const char *source);
 void host_prompt_set_text(Host *h, const char *text, size_t cursor);
 void host_prompt_cleanup(Host *h);
 void host_search_poll(Host *h);

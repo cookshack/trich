@@ -1435,8 +1435,12 @@ void host_pending_check_context(Host *h) {
     snprintf(h->pending_context, sizeof(h->pending_context), "%s", now);
     return;
   }
-  if (strcmp(now, h->pending_context) != 0)
+  if (strcmp(now, h->pending_context) != 0) {
+    if (strcmp(h->pending_prefix, "C-u") == 0 ||
+        strncmp(h->pending_prefix, "C-u ", 4) == 0)
+      host_universal_reset(h);
     host_pending_clear(h, "context_changed");
+  }
 }
 
 static int host_service_echo_suppressed(const Host *h,
@@ -3134,6 +3138,35 @@ static int host_global_bury(Host *h, const char *key, const char *source) {
 }
 
 
+static int host_seq_has_cu_prefix(const char *seq) {
+  return seq && (strcmp(seq, "C-u") == 0 || strncmp(seq, "C-u ", 4) == 0);
+}
+
+/* Parse leading C-u key tokens from a combined pending sequence. */
+static int host_cu_parse(const char *seq, int *count, char *rest,
+                         size_t restcap) {
+  const char *p = seq;
+  int n = 0;
+
+  if (rest && restcap)
+    rest[0] = '\0';
+  if (!p)
+    return 0;
+  while (strncmp(p, "C-u", 3) == 0 && (p[3] == '\0' || p[3] == ' ')) {
+    n++;
+    p += 3;
+    while (*p == ' ')
+      p++;
+  }
+  if (n == 0)
+    return 0;
+  if (count)
+    *count = n;
+  if (rest && restcap)
+    snprintf(rest, restcap, "%s", p);
+  return 1;
+}
+
 static int host_global_key_apply(Host *h, const char *seq) {
   if (!h || !seq || !seq[0])
     return 0;
@@ -3147,24 +3180,64 @@ static int host_global_key_apply(Host *h, const char *seq) {
       return 1;
     return 0;
   }
-  if (strncmp(seq, "C-u ", 4) == 0) {
-    const char *rest = seq + 4;
+  {
+    int cu_count = 0;
+    char cu_rest[160];
 
-    if (strcmp(rest, "C-x v =") == 0) {
-      if (h->host_prompt_active &&
-          strcmp(h->host_prompt_kind, "describe-key") != 0)
-        host_prompt_clear(h, "cancel");
-      if (h->svc) {
-        (void)host_execute_named(h, "vc equal branch", "key", "run");
+    if (host_cu_parse(seq, &cu_count, cu_rest, sizeof(cu_rest)) &&
+        !h->host_prompt_active && !host_special_on_active_pane(h)) {
+      int guard = 0;
+
+      /* Todo 159 Bred universal argument: C-u = 4, repeated C-u multiplies
+       * (4 -> 16 ...), the next command consumes/resets it. Consecutive key
+       * tokens reuse host_universal_chain so only new C-u tokens press. */
+      while (h->host_universal_chain < cu_count && guard < 64) {
+        (void)host_execute_named(h, "universal argument", "key", "run");
+        guard++;
+      }
+      if (!cu_rest[0]) {
+        host_pending_set(h, seq, "prefix");
         return 1;
       }
-    }
-    if (strcmp(seq, "C-u C-x") == 0 || strcmp(seq, "C-u C-x v") == 0) {
-      host_pending_set(h, seq, "prefix");
+      if (strcmp(cu_rest, "C-x v =") == 0) {
+        if (h->svc) {
+          (void)host_execute_named(h, "vc equal branch", "key", "run");
+          return 1;
+        }
+        host_universal_reset(h);
+        host_key_empty(h, seq, "key");
+        return 1;
+      }
+      if (strcmp(cu_rest, "C-x") == 0 || strcmp(cu_rest, "C-x v") == 0) {
+        host_pending_set(h, seq, "prefix");
+        return 1;
+      }
+      if (strcmp(cu_rest, "C-x C-f") == 0) {
+        int u = host_universal_take(h, "open file");
+
+        if (h->svc) {
+          (void)host_prompt_open_file(h, u, "key");
+          return 1;
+        }
+        host_key_empty(h, seq, "key");
+        return 1;
+      }
+      if (strcmp(cu_rest, "A-x") == 0 || strcmp(cu_rest, "M-x") == 0) {
+        /* Bred A-x execute receives the universal arg and passes it to the
+         * selected command (open file at-point); cancellation resets it. */
+        (void)host_execute_open(h, "");
+        return 1;
+      }
+      if (host_profile_binding_command(h, cu_rest) != NULL)
+        return host_profile_binding_apply(h, cu_rest, "key");
+      if (host_profile_binding_prefix(h, cu_rest)) {
+        host_pending_set(h, seq, "prefix");
+        return 1;
+      }
+      host_universal_reset(h);
+      host_key_empty(h, seq, "key");
       return 1;
     }
-    host_key_empty(h, seq, "key");
-    return 1;
   }
   if (strcmp(seq, "C-h k") == 0) {
     (void)host_open_describe_key(h);
@@ -3556,11 +3629,15 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   }
   else if (h->pending_prefix[0] != '\0') {
     if (strcmp(key, "Escape") == 0 || strcmp(key, "C-g") == 0) {
+      if (host_seq_has_cu_prefix(h->pending_prefix))
+        host_universal_reset(h);
       host_pending_clear(h, "cancel");
       return 1;
     }
     if (!overlay_active &&
         (host_scroll_page_key_dir(key) != 0 || strcmp(key, "C-l") == 0)) {
+      if (host_seq_has_cu_prefix(h->pending_prefix))
+        host_universal_reset(h);
       host_pending_clear(h, "superseded");
     }
     else if (key[0]) {
@@ -3572,6 +3649,8 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       return host_apply_key_seq(h, combined);
     }
     else {
+      if (host_seq_has_cu_prefix(h->pending_prefix))
+        host_universal_reset(h);
       host_pending_clear(h, "empty_key");
       return 1;
     }
@@ -4611,8 +4690,12 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
         host_apply_key_seq(h, token);
     }
     else if (plain_text && text[0]) {
-      if (h->pending_prefix[0] != '\0')
+      if (h->pending_prefix[0] != '\0') {
+        if (strcmp(h->pending_prefix, "C-u") == 0 ||
+            strncmp(h->pending_prefix, "C-u ", 4) == 0)
+          host_universal_reset(h);
         host_pending_clear(h, "text_input");
+      }
       else
         host_apply_text_input(h, text);
     }
