@@ -201,6 +201,13 @@ no new dependencies.
   swap and non-editable Dir hiding, all four palettes, scale=2, narrow/tiny
   hide, core/no-service fallback, partial/full redraw PPM byte parity,
   bounded content-free logs/hash and token/secret non-leak.
+- `tests/199-modeline-dir-link.sh` — todo 170 editable/core modeline
+  right-dir per-segment links: home-shortened display preserved, each rendered
+  component opens its absolute directory via existing `open-dir` request,
+  separators/`~`/tail-fit ellipsis non-link, hover background highlight and
+  hand cursor, tail truncation mapping, split focus, four palettes, scale=2,
+  core/no-service no-op boundary, PPM/log/pointer evidence and token/home-path
+  non-leak.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs

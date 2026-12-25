@@ -987,6 +987,77 @@ static void test_modeline_row_fill(void) {
   }
 }
 
+static void test_modeline_dir_segment_hover(void) {
+  static unsigned char pixels[320 * 80 * 4];
+  Host h;
+  HostModelineGeom g;
+  ShmBuffer b;
+  const HostPalette *pal;
+  int x;
+  int y;
+
+  memset(&h, 0, sizeof(h));
+  memset(&g, 0, sizeof(g));
+  memset(pixels, 0, sizeof(pixels));
+  memset(&b, 0, sizeof(b));
+  h.palette_id = 0;
+  h.scale = 1;
+  h.line_h = 19;
+  h.ascent_px = 14;
+  h.cell_w = 9.0;
+  h.width = 40;
+  h.height = 10;
+  h.pointer_in = 1;
+  b.data = pixels;
+  b.w = 320;
+  b.h = 80;
+  b.stride = b.w * 4;
+  g.pane_x0 = 8;
+  g.pane_x1 = 150;
+  g.row_y0 = 19;
+  g.row_y1 = 38;
+  g.text_x = 40;
+  g.text_x1 = 140;
+  g.dir_x = 60;
+  g.dir_y = 19;
+  g.dir_w = 63;
+  g.dir_h = 19;
+  g.dir_cols = 7;
+  g.dir_seg_count = 2;
+  g.dir_seg_start[0] = 0;
+  g.dir_seg_width[0] = 2;
+  g.dir_seg_tok[0] = 1;
+  g.dir_seg_start[1] = 3;
+  g.dir_seg_width[1] = 3;
+  g.dir_seg_tok[1] = 2;
+  g.dir_seg_hover = -1;
+  pal = host_palette(&h);
+
+  /* Pointer over the second rendered component (columns 3..5 of
+   * "ab/cdef"): its background highlights; separator/non-hover cells keep
+   * the uniform status_bg row fill. */
+  h.pointer_x = (double)g.dir_x + 4.5 * h.cell_w;
+  h.pointer_y = (double)g.dir_y + 5.0;
+  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef");
+  for (y = g.row_y0; y < g.row_y1; y++) {
+    for (x = g.dir_x + 3 * 9; x < g.dir_x + 6 * 9; x++)
+      CHECK(px_is_color(&b, x, y, pal->background),
+            "hovered modeline dir segment paints background highlight");
+    for (x = g.dir_x; x < g.dir_x + 3 * 9; x++)
+      CHECK(px_is_color(&b, x, y, pal->status_bg),
+            "non-hover modeline dir prefix keeps status_bg fill");
+  }
+
+  /* Hovering the separator (column 2) leaves the row unhighlighted. */
+  memset(pixels, 0, sizeof(pixels));
+  h.pointer_x = (double)g.dir_x + 2.5 * h.cell_w;
+  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef");
+  for (y = g.row_y0; y < g.row_y1; y++)
+    for (x = g.dir_x; x < g.dir_x + g.dir_w; x++)
+      CHECK(px_is_color(&b, x, y, pal->status_bg),
+            "separator hover keeps modeline row status_bg");
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -2608,6 +2679,7 @@ int main(void) {
   test_close_x_glyph_geometry();
   test_close_x_row_color();
   test_modeline_row_fill();
+  test_modeline_dir_segment_hover();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

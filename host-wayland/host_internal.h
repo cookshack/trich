@@ -2456,10 +2456,14 @@ typedef struct {
   char output_modeline[32];
 } HostModeInfo;
 
+#define HOST_MODELINE_DIR_MAX_SEGS 64
+
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
  * and pointer hit-testing. All coordinates are clipped to the owning pane.
  * Right-side editable directory text sits before the close-x slot; both are
- * part of the modeline/equivalent top-line geometry. */
+ * part of the modeline/equivalent top-line geometry. Todo 170: per-segment
+ * dir link spans in rendered (tail-fitted) text columns, with the full
+ * display token index and pointer hover span. */
 typedef struct {
   int pane_x0, pane_y0, pane_x1, pane_y1;
   int row_y0, row_y1;
@@ -2470,6 +2474,11 @@ typedef struct {
   int clickable;
   int pane_index;
   int dir_x, dir_y, dir_w, dir_h, dir_cols;
+  int dir_seg_count;
+  int dir_seg_start[HOST_MODELINE_DIR_MAX_SEGS];
+  int dir_seg_width[HOST_MODELINE_DIR_MAX_SEGS];
+  int dir_seg_tok[HOST_MODELINE_DIR_MAX_SEGS];
+  int dir_seg_hover;
   int close_x, close_y, close_w, close_h;
   int close_present;
   /* Additive right-aligned output busy/exit segment before the close slot
@@ -3082,6 +3091,12 @@ void host_draw_dir_clear_icon(ShmBuffer *b, int x, int y, int size,
 int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e, char *out,
                            size_t cap);
 int host_modeline_core_dir_text(const Host *h, char *out, size_t cap);
+int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
+                             int *out_pane_index, int *out_seg,
+                             int *out_in_dir);
+int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
+                                    const char *source);
+int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly);
 void host_mode_comment_tokens(const char *lang, char *line,
                                      size_t linecap, char *block,
                                      size_t blockcap);

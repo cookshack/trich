@@ -3157,6 +3157,369 @@ static int host_modeline_fit_tail(const char *raw, int max_cols, char *out,
   }
 }
 
+/* Todo 170: editable/core modeline right-dir per-segment link helpers. The
+ * display text keeps the existing home-shortened form; each non-empty path
+ * component other than the leading "~" is a clickable span whose absolute
+ * target is derived from the normalized absolute directory. Separators, the
+ * leading "~" and the tail-fit ellipsis stay non-link text. */
+typedef struct {
+  int start;
+  int width;
+  int is_home;
+} HostMlDirTok;
+
+static int host_ml_dir_fit_window(const char *disp, int max_cols,
+                                  int *out_vis_start, int *out_ellipsis,
+                                  int *out_vis_cols) {
+  typedef struct {
+    int cols;
+  } HostMlCp;
+  HostMlCp cps[512];
+  size_t len = disp ? strlen(disp) : 0;
+  size_t pos = 0;
+  int n = 0;
+  int total = 0;
+  int reserve;
+  int avail;
+  int used = 0;
+  int start;
+
+  if (!disp || !disp[0] || max_cols <= 0)
+    return 0;
+  while (pos < len && n < (int)(sizeof(cps) / sizeof(cps[0]))) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(disp, len, pos, &cp, &valid);
+    int w;
+
+    if (step == 0)
+      break;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    cps[n++].cols = w;
+    total += w;
+    pos += step;
+  }
+  if (total <= max_cols) {
+    if (out_vis_start)
+      *out_vis_start = 0;
+    if (out_ellipsis)
+      *out_ellipsis = 0;
+    if (out_vis_cols)
+      *out_vis_cols = total;
+    return 1;
+  }
+  reserve = max_cols >= 2 ? 1 : 0;
+  avail = max_cols - reserve;
+  start = n;
+  while (start > 0 && used + cps[start - 1].cols <= avail) {
+    start--;
+    used += cps[start].cols;
+  }
+  if (start >= n)
+    return 0;
+  if (out_vis_start)
+    *out_vis_start = total - used;
+  if (out_ellipsis)
+    *out_ellipsis = reserve;
+  if (out_vis_cols)
+    *out_vis_cols = used;
+  return 1;
+}
+
+static int host_ml_dir_tokens(const char *disp, HostMlDirTok *toks,
+                              int max_toks, int *out_count) {
+  size_t len;
+  size_t pos = 0;
+  int col = 0;
+  int n = 0;
+
+  if (out_count)
+    *out_count = 0;
+  if (!disp || !disp[0] || host_file_path_has_control(disp))
+    return 0;
+  if (disp[0] == '~' && disp[1] != '/' && disp[1] != '\0')
+    return 0;
+  len = strlen(disp);
+  while (pos < len) {
+    int tstart_col;
+    size_t tstart;
+
+    if (disp[pos] == '/') {
+      pos++;
+      col++;
+      continue;
+    }
+    tstart = pos;
+    tstart_col = col;
+    while (pos < len && disp[pos] != '/') {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(disp, len, pos, &cp, &valid);
+      int w;
+
+      if (step == 0)
+        break;
+      w = host_cp_display_width(cp, valid);
+      if (w < 0)
+        w = 0;
+      col += w;
+      pos += step;
+    }
+    if (n >= max_toks)
+      return 0;
+    toks[n].start = tstart_col;
+    toks[n].width = col - tstart_col;
+    toks[n].is_home = (n == 0 && pos - tstart == 1 && disp[tstart] == '~');
+    n++;
+  }
+  if (out_count)
+    *out_count = n;
+  return 1;
+}
+
+static void host_modeline_dir_spans(const char *disp, int max_cols,
+                                    HostModelineGeom *g,
+                                    int *out_fit_cols) {
+  HostMlDirTok toks[HOST_MODELINE_DIR_MAX_SEGS];
+  int ntoks = 0;
+  int vis_start = 0;
+  int ellipsis = 0;
+  int vis_cols = 0;
+  int i;
+
+  if (out_fit_cols)
+    *out_fit_cols = 0;
+  if (!g)
+    return;
+  g->dir_seg_count = 0;
+  g->dir_seg_hover = -1;
+  if (!disp || !disp[0] || max_cols <= 0)
+    return;
+  if (!host_ml_dir_fit_window(disp, max_cols, &vis_start, &ellipsis,
+                              &vis_cols))
+    return;
+  if (out_fit_cols)
+    *out_fit_cols = vis_cols + ellipsis;
+  if (!host_ml_dir_tokens(disp, toks, HOST_MODELINE_DIR_MAX_SEGS, &ntoks))
+    return;
+  for (i = 0; i < ntoks; i++) {
+    int ts;
+    int te;
+    int rs;
+    int re;
+
+    if (toks[i].is_home || toks[i].width <= 0)
+      continue;
+    ts = toks[i].start > vis_start ? toks[i].start : vis_start;
+    te = toks[i].start + toks[i].width;
+    if (te > vis_start + vis_cols)
+      te = vis_start + vis_cols;
+    if (te <= ts)
+      continue;
+    rs = ellipsis + (ts - vis_start);
+    re = ellipsis + (te - vis_start);
+    if (re <= rs || g->dir_seg_count >= HOST_MODELINE_DIR_MAX_SEGS)
+      continue;
+    g->dir_seg_start[g->dir_seg_count] = rs;
+    g->dir_seg_width[g->dir_seg_count] = re - rs;
+    g->dir_seg_tok[g->dir_seg_count] = i;
+    g->dir_seg_count++;
+  }
+}
+
+static int host_modeline_dir_hover_seg(const Host *h,
+                                       const HostModelineGeom *g) {
+  int s;
+  int bx;
+  int by;
+  int col;
+  int i;
+
+  if (!h || !g || g->dir_seg_count <= 0 || !h->pointer_in ||
+      h->cell_w <= 0.0 || g->dir_w <= 0 || g->dir_h <= 0)
+    return -1;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  if (by < g->dir_y || by >= g->dir_y + g->dir_h ||
+      bx < g->dir_x || bx >= g->dir_x + g->dir_w)
+    return -1;
+  col = (int)floor(((double)bx - (double)g->dir_x) / h->cell_w);
+  for (i = 0; i < g->dir_seg_count; i++) {
+    if (col >= g->dir_seg_start[i] &&
+        col < g->dir_seg_start[i] + g->dir_seg_width[i])
+      return i;
+  }
+  return -1;
+}
+
+static int host_modeline_dir_abs_for(const Host *h,
+                                     const ServiceViewEntry *e, int core,
+                                     char *out, size_t cap) {
+  char raw[4096];
+  char abs[4096];
+  char cwd[4096];
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!h)
+    return 0;
+  raw[0] = '\0';
+  if (core || !e) {
+    if (h->svc) {
+      const ServiceView *v = service_client_view(h->svc);
+
+      if (!v || v->n_panes != 0 || !v->has_buffer)
+        return 0;
+      if (!host_active_current_dir(h, raw, sizeof(raw)) || !raw[0]) {
+        if (h->opt.work_dir && h->opt.work_dir[0] == '/')
+          snprintf(raw, sizeof(raw), "%s", h->opt.work_dir);
+        else if (h->launch_cwd[0])
+          snprintf(raw, sizeof(raw), "%s", h->launch_cwd);
+        else if (getcwd(cwd, sizeof(cwd)))
+          snprintf(raw, sizeof(raw), "%s", cwd);
+        else
+          return 0;
+      }
+    }
+    else {
+      if (!h->core || slice_current_index(h->core) < 0 ||
+          host_special_on_active_pane(h))
+        return 0;
+      if (h->opt.work_dir && h->opt.work_dir[0] == '/')
+        snprintf(raw, sizeof(raw), "%s", h->opt.work_dir);
+      else if (h->launch_cwd[0])
+        snprintf(raw, sizeof(raw), "%s", h->launch_cwd);
+      else if (getcwd(cwd, sizeof(cwd)))
+        snprintf(raw, sizeof(raw), "%s", cwd);
+      else
+        return 0;
+    }
+  }
+  else {
+    if (!host_entry_is_text_editable(e))
+      return 0;
+    (void)host_entry_current_dir(h, e, raw, sizeof(raw));
+    if (!raw[0])
+      return 0;
+  }
+  (void)host_current_dir_abs(h, raw, abs, sizeof(abs));
+  if (abs[0] != '/' || host_file_path_has_control(abs))
+    return 0;
+  snprintf(out, cap, "%s", abs);
+  return 1;
+}
+
+static int host_modeline_dir_token_path(const char *disp, const char *abs,
+                                        int tok_index, char *out,
+                                        size_t cap) {
+  HostMlDirTok toks[HOST_MODELINE_DIR_MAX_SEGS];
+  int ntoks = 0;
+  int home_marker;
+  int k;
+  int offset;
+  int ri;
+  int nraw = 0;
+  int comp = 0;
+  const char *p;
+  size_t used = 0;
+
+  if (!out || cap < 2 || !disp || !abs || abs[0] != '/')
+    return 0;
+  if (host_file_path_has_control(abs) ||
+      !host_ml_dir_tokens(disp, toks, HOST_MODELINE_DIR_MAX_SEGS, &ntoks))
+    return 0;
+  if (tok_index < 0 || tok_index >= ntoks || toks[tok_index].is_home)
+    return 0;
+  home_marker = ntoks > 0 && toks[0].is_home ? 1 : 0;
+  k = ntoks - home_marker;
+  for (p = abs; *p;) {
+    if (*p == '/') {
+      p++;
+      continue;
+    }
+    nraw++;
+    while (*p && *p != '/')
+      p++;
+  }
+  offset = nraw - k;
+  if (offset < 0)
+    return 0;
+  ri = offset + (tok_index - home_marker);
+  if (ri < 0 || ri >= nraw)
+    return 0;
+  out[used++] = '/';
+  p = abs;
+  while (*p) {
+    const char *seg;
+
+    if (*p == '/') {
+      p++;
+      continue;
+    }
+    seg = p;
+    while (*p && *p != '/')
+      p++;
+    if (comp > 0) {
+      if (used + 1 >= cap)
+        return 0;
+      out[used++] = '/';
+    }
+    if (used + (size_t)(p - seg) >= cap)
+      return 0;
+    memcpy(out + used, seg, (size_t)(p - seg));
+    used += (size_t)(p - seg);
+    if (comp == ri)
+      break;
+    comp++;
+  }
+  out[used] = '\0';
+  if (out[0] != '/' || host_dir_header_target_reason(out) != NULL)
+    return 0;
+  return 1;
+}
+
+static uint64_t host_modeline_dir_fingerprint(const char *s) {
+  uint64_t h = 1469598103934665603ULL;
+
+  while (s && *s) {
+    h ^= (unsigned char)*s++;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+static size_t host_ml_dir_byte_at_col(const char *fit, int col) {
+  size_t len = fit ? strlen(fit) : 0;
+  size_t pos = 0;
+  int c = 0;
+
+  if (col <= 0)
+    return 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(fit, len, pos, &cp, &valid);
+    int w;
+
+    if (step == 0)
+      break;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (c + w > col)
+      return pos;
+    c += w;
+    pos += step;
+    if (c == col)
+      return pos;
+  }
+  return len;
+}
+
 /* Prefix-fit a short modeline token (busy/exit state) with a trailing
  * ellipsis when narrow panes cannot show the full value. UTF-8 safe. */
 static int host_modeline_fit_head(const char *raw, int max_cols, char *out,
@@ -3240,6 +3603,8 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
     return;
   s = h->scale > 0 ? h->scale : 1;
   g->dir_x = g->dir_y = g->dir_w = g->dir_h = g->dir_cols = 0;
+  g->dir_seg_count = 0;
+  g->dir_seg_hover = -1;
   g->close_x = g->pane_x1;
   g->close_y = g->row_y0;
   g->close_w = 0;
@@ -3343,6 +3708,7 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
             g->dir_w = wpx;
             g->dir_h = g->row_y1 - g->row_y0;
             g->dir_cols = cols;
+            host_modeline_dir_spans(dir_raw, g->dir_cols, g, NULL);
             if (dx > g->text_x + 2 * s)
               g->text_x1 = dx - 2 * s;
             else
@@ -3508,6 +3874,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
     host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
                                busy[0] ? busy : NULL);
   }
+  g->dir_seg_hover = host_modeline_dir_hover_seg(h, g);
   g->clickable = p->id && p->id[0] ? 1 : 0;
   return 1;
 }
@@ -3552,11 +3919,309 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
   if (editable)
     (void)host_modeline_core_dir_text(h, dir, sizeof(dir));
   host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL, NULL);
+  g->dir_seg_hover = host_modeline_dir_hover_seg(h, g);
   g->clickable = 0;
   g->pane_index = -1;
   return 1;
 }
 
+
+int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
+                             int *out_pane_index, int *out_seg,
+                             int *out_in_dir) {
+  int s;
+  int bx;
+  int by;
+  int W;
+
+  if (out_pane_index)
+    *out_pane_index = -1;
+  if (out_seg)
+    *out_seg = -1;
+  if (out_in_dir)
+    *out_in_dir = 0;
+  if (!h || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  W = h->width * s;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0) {
+      int i;
+
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+        HostModelineGeom g;
+        int x0, y0, x1, y1;
+        int col;
+        int j;
+
+        if (p->cols <= 0 || p->rows <= 0)
+          continue;
+        x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+        x1 = h->margin_px +
+             (int)llround((double)(p->x + p->cols) * h->cell_w);
+        y0 = h->content_top + p->y * h->line_h;
+        y1 = h->content_top + (p->y + p->rows) * h->line_h;
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+          continue;
+        if (g.dir_seg_count <= 0 || g.dir_w <= 0 || g.dir_h <= 0)
+          continue;
+        if (by < g.dir_y || by >= g.dir_y + g.dir_h ||
+            bx < g.dir_x || bx >= g.dir_x + g.dir_w)
+          continue;
+        if (out_in_dir)
+          *out_in_dir = 1;
+        if (out_pane_index)
+          *out_pane_index = i;
+        col = (int)floor(((double)bx - (double)g.dir_x) / h->cell_w);
+        for (j = 0; j < g.dir_seg_count; j++) {
+          if (col >= g.dir_seg_start[j] &&
+              col < g.dir_seg_start[j] + g.dir_seg_width[j]) {
+            if (out_seg)
+              *out_seg = j;
+            return 1;
+          }
+        }
+        return 0;
+      }
+      return 0;
+    }
+    if (!v || !v->has_buffer)
+      return 0;
+  }
+  else if (!h->core || slice_current_index(h->core) < 0) {
+    return 0;
+  }
+  {
+    HostModelineGeom g;
+    int col;
+    int j;
+
+    if (!host_core_modeline_geom(h, &g))
+      return 0;
+    if (g.dir_seg_count <= 0 || g.dir_w <= 0 || g.dir_h <= 0)
+      return 0;
+    if (by < g.dir_y || by >= g.dir_y + g.dir_h ||
+        bx < g.dir_x || bx >= g.dir_x + g.dir_w)
+      return 0;
+    if (out_in_dir)
+      *out_in_dir = 1;
+    col = (int)floor(((double)bx - (double)g.dir_x) / h->cell_w);
+    for (j = 0; j < g.dir_seg_count; j++) {
+      if (col >= g.dir_seg_start[j] &&
+          col < g.dir_seg_start[j] + g.dir_seg_width[j]) {
+        if (out_seg)
+          *out_seg = j;
+        if (out_pane_index)
+          *out_pane_index = -1;
+        return 1;
+      }
+    }
+  }
+  return 0;
+}
+
+int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
+                                    const char *source) {
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *e = NULL;
+  HostModelineGeom g;
+  char disp[1024];
+  char abs[4096];
+  char path[4097];
+  char esc[8200];
+  char fields[8600];
+  char pane_buf[160];
+  char view_buf[192];
+  char label_buf[160];
+  const char *src = source && source[0] ? source : "pointer";
+  const char *reason = NULL;
+  const char *code = "";
+  const char *base;
+  int core = 0;
+  int tok;
+  int ok;
+  int response_ok;
+  uint64_t fp;
+
+  if (!h)
+    return 0;
+  memset(&g, 0, sizeof(g));
+  memset(disp, 0, sizeof(disp));
+  memset(abs, 0, sizeof(abs));
+  pane_buf[0] = '\0';
+  view_buf[0] = '\0';
+  label_buf[0] = '\0';
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0) {
+      if (pane_index < 0 || pane_index >= v->n_panes) {
+        reason = "no_pane";
+        goto fail;
+      }
+      p = &v->panes[pane_index];
+      e = p->view ? service_view_find_entry(v, p->view) : NULL;
+      if (!e || !host_entry_is_text_editable(e)) {
+        reason = "no_target";
+        goto fail;
+      }
+      if (p->id)
+        log_escape_text_limit(p->id, pane_buf, sizeof(pane_buf), 100);
+      if (e->id)
+        log_escape_text_limit(e->id, view_buf, sizeof(view_buf), 140);
+      else if (p->view)
+        log_escape_text_limit(p->view, view_buf, sizeof(view_buf), 140);
+      (void)host_modeline_dir_text(h, e, disp, sizeof(disp));
+      if (!disp[0] ||
+          !host_modeline_dir_abs_for(h, e, 0, abs, sizeof(abs))) {
+        reason = "no_dir";
+        goto fail;
+      }
+      {
+        int s = h->scale > 0 ? h->scale : 1;
+        int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+        int x1 = h->margin_px +
+                 (int)llround((double)(p->x + p->cols) * h->cell_w);
+        int y0 = h->content_top + p->y * h->line_h;
+        int y1 = h->content_top + (p->y + p->rows) * h->line_h;
+        int W = h->width * s;
+
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g)) {
+          reason = "no_geom";
+          goto fail;
+        }
+      }
+    }
+    else if (v && v->n_panes == 0 && v->has_buffer && pane_index < 0) {
+      core = 1;
+      snprintf(pane_buf, sizeof(pane_buf), "-");
+      snprintf(view_buf, sizeof(view_buf), "%s",
+               v->buffer_name ? v->buffer_name : "-");
+      (void)host_modeline_core_dir_text(h, disp, sizeof(disp));
+      if (!disp[0] ||
+          !host_modeline_dir_abs_for(h, NULL, 1, abs, sizeof(abs))) {
+        reason = "no_dir";
+        goto fail;
+      }
+      if (!host_core_modeline_geom(h, &g)) {
+        reason = "no_geom";
+        goto fail;
+      }
+    }
+    else {
+      reason = "no_pane";
+      goto fail;
+    }
+  }
+  else if (h->core && pane_index < 0) {
+    const char *nm = slice_current_name(h->core);
+
+    core = 1;
+    snprintf(pane_buf, sizeof(pane_buf), "-");
+    snprintf(view_buf, sizeof(view_buf), "%s", nm ? nm : "-");
+    (void)host_modeline_core_dir_text(h, disp, sizeof(disp));
+    if (!disp[0] ||
+        !host_modeline_dir_abs_for(h, NULL, 1, abs, sizeof(abs))) {
+      reason = "no_dir";
+      goto fail;
+    }
+    if (!host_core_modeline_geom(h, &g)) {
+      reason = "no_geom";
+      goto fail;
+    }
+  }
+  else {
+    reason = "no_context";
+    goto fail;
+  }
+  if (seg < 0 || seg >= g.dir_seg_count) {
+    reason = "no_segment";
+    goto fail;
+  }
+  tok = g.dir_seg_tok[seg];
+  if (!host_modeline_dir_token_path(disp, abs, tok, path, sizeof(path))) {
+    reason = "invalid_target";
+    goto fail;
+  }
+  base = strrchr(path, '/');
+  base = base && base[1] ? base + 1 : path;
+  log_escape_text_limit(base, label_buf, sizeof(label_buf), 80);
+  fp = host_modeline_dir_fingerprint(path);
+  if (!h->svc) {
+    printf("info host_modeline_dir_click action=none source=%s pane=%s "
+           "view=\"%s\" segment=%d label=\"%s\" target_hash=%016llx "
+           "reason=no_service\n",
+           src, pane_buf[0] ? pane_buf : "-", view_buf[0] ? view_buf : "-",
+           seg, label_buf, (unsigned long long)fp);
+    fflush(stdout);
+    return 1;
+  }
+  if (!core && p && p->id && p->id[0] && v && v->active_pane &&
+      strcmp(p->id, v->active_pane) != 0) {
+    char pesc[256];
+    char focus_fields[320];
+
+    if (json_escape_string(p->id, pesc, sizeof(pesc)) == 0) {
+      snprintf(focus_fields, sizeof(focus_fields), "\"pane\":\"%s\"",
+               pesc);
+      (void)host_send_window_request(h, "focus", focus_fields);
+    }
+  }
+  if (json_escape_string(path, esc, sizeof(esc)) != 0) {
+    reason = "invalid_path";
+    goto fail;
+  }
+  snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+           esc);
+  ok = host_send_window_request(h, "open-dir", fields);
+  response_ok = ok ? service_client_last_ok(h->svc) : 0;
+  code = ok ? service_client_last_code(h->svc) : "send_failed";
+  printf("info host_modeline_dir_click action=navigate source=%s pane=%s "
+         "view=\"%s\" segment=%d label=\"%s\" target_hash=%016llx "
+         "path_len=%zu ok=%d response_ok=%d code=%s reason=%s\n",
+         src, pane_buf[0] ? pane_buf : "-", view_buf[0] ? view_buf : "-",
+         seg, label_buf, (unsigned long long)fp, strlen(path), ok, response_ok,
+         code ? code : "",
+         ok && response_ok ? "" : (ok ? "response_error" : "send_failed"));
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
+fail:
+  printf("info host_modeline_dir_click action=none source=%s pane=%s "
+         "view=\"%s\" segment=%d reason=%s\n",
+         src, pane_buf[0] ? pane_buf : "-", view_buf[0] ? view_buf : "-",
+         seg, reason ? reason : "failed");
+  fflush(stdout);
+  return 1;
+}
+
+int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly) {
+  int in_dir = 0;
+
+  (void)host_modeline_dir_hit_at(h, lx, ly, NULL, NULL, &in_dir);
+  return in_dir;
+}
 
 /* Shared close-x glyph (todo 168): one geometry/stroke source for the
  * window titlebar close control and the per-pane modeline / Dir header close
@@ -3694,10 +4359,81 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
     if (host_modeline_fit_tail(dir, g->dir_cols, fit, sizeof(fit)) > 0 &&
         fit[0]) {
       double baseline = (double)g->row_y0 + (double)h->ascent_px;
+      int hover = host_modeline_dir_hover_seg(h, g);
+      int draw_col = 0;
+      size_t fit_len = strlen(fit);
+      int i;
 
-      draw_text_run(h, b, fit, strlen(fit), (double)g->dir_x, baseline,
-                    g->dir_x, g->row_y0, g->dir_x + g->dir_w, g->row_y1,
-                    pal->text_primary, 0);
+      if (g->dir_seg_count <= 0) {
+        draw_text_run(h, b, fit, fit_len, (double)g->dir_x, baseline,
+                      g->dir_x, g->row_y0, g->dir_x + g->dir_w, g->row_y1,
+                      pal->text_primary, 0);
+      }
+      else {
+        for (i = 0; i < g->dir_seg_count; i++) {
+          int sstart = g->dir_seg_start[i];
+          int sw = g->dir_seg_width[i];
+          size_t off0;
+          size_t off1;
+          size_t soff0;
+          size_t soff1;
+
+          if (sw <= 0 || sstart < draw_col)
+            continue;
+          off0 = host_ml_dir_byte_at_col(fit, draw_col);
+          off1 = host_ml_dir_byte_at_col(fit, sstart);
+          if (off1 > off0)
+            draw_text_run(h, b, fit + off0, off1 - off0,
+                          (double)g->dir_x + (double)draw_col * h->cell_w,
+                          baseline, g->dir_x, g->row_y0,
+                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
+                          0);
+          soff0 = off1;
+          soff1 = host_ml_dir_byte_at_col(fit, sstart + sw);
+          if (i == hover) {
+            int hx0 = (int)floor((double)g->dir_x +
+                                 (double)sstart * h->cell_w);
+            int hx1 = (int)ceil((double)g->dir_x +
+                                (double)(sstart + sw) * h->cell_w);
+
+            if (hx0 < g->dir_x)
+              hx0 = g->dir_x;
+            if (hx1 > g->dir_x + g->dir_w)
+              hx1 = g->dir_x + g->dir_w;
+            if (hx1 > hx0)
+              buf_fill_color(b, hx0, g->row_y0, hx1, g->row_y1,
+                             pal->background);
+            if (soff1 > soff0)
+              draw_text_run(h, b, fit + soff0, soff1 - soff0,
+                            (double)g->dir_x +
+                                (double)sstart * h->cell_w,
+                            baseline, g->dir_x, g->row_y0,
+                            g->dir_x + g->dir_w, g->row_y1, pal->text_emph,
+                            0);
+          }
+          else if (soff1 > soff0) {
+            draw_text_run(h, b, fit + soff0, soff1 - soff0,
+                          (double)g->dir_x + (double)sstart * h->cell_w,
+                          baseline, g->dir_x, g->row_y0,
+                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
+                          0);
+          }
+          draw_col = sstart + sw;
+        }
+        {
+          size_t off0 = host_ml_dir_byte_at_col(fit, draw_col);
+          size_t off1 = host_ml_dir_byte_at_col(fit, g->dir_cols);
+
+          if (off1 > fit_len)
+            off1 = fit_len;
+          if (off0 < fit_len && off1 > off0)
+            draw_text_run(h, b, fit + off0, off1 - off0,
+                          (double)g->dir_x + (double)draw_col * h->cell_w,
+                          baseline, g->dir_x, g->row_y0,
+                          g->dir_x + g->dir_w, g->row_y1, pal->text_primary,
+                          0);
+        }
+      }
     }
   }
   if (mi && mi->output && mi->output_modeline[0] && g->busy_w > 0 &&
@@ -15825,6 +16561,20 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         pbase = host_visual_hash_i64(pbase, pml_g.dir_w);
         pbase = host_visual_hash_i64(pbase, pml_g.dir_h);
         pbase = host_visual_hash_i64(pbase, pml_g.dir_cols);
+        pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_count);
+        pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_hover);
+        {
+          int ds_i;
+
+          for (ds_i = 0; ds_i < pml_g.dir_seg_count &&
+                          ds_i < HOST_MODELINE_DIR_MAX_SEGS; ds_i++) {
+            pbase = host_visual_hash_i64(pbase,
+                                         pml_g.dir_seg_start[ds_i]);
+            pbase = host_visual_hash_i64(pbase,
+                                         pml_g.dir_seg_width[ds_i]);
+            pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_tok[ds_i]);
+          }
+        }
         pbase = host_visual_hash_i64(pbase, pml_g.close_x);
         pbase = host_visual_hash_i64(pbase, pml_g.close_y);
         pbase = host_visual_hash_i64(pbase, pml_g.close_w);

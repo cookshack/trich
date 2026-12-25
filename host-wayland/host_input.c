@@ -6992,6 +6992,8 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
   h->cursor_fallback = 0;
   h->pointer_x = lx;
   h->pointer_y = ly;
+  if (host_modeline_dir_pointer_redraw(h, lx, ly))
+    h->redraw_needed = 1;
   host_confirm_update_hover(h, "enter");
   host_sb_update_hover(h);
   host_cursor_refresh(h, "enter");
@@ -6999,9 +7001,14 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
 
 
 static void host_pointer_leave_state(Host *h, uint32_t serial) {
+  int was_dir = h && h->pointer_in
+      ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
+
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
+  if (was_dir)
+    h->redraw_needed = 1;
   if (host_context_menu_active(h) && h->context_menu.hover >= 0) {
     h->context_menu.hover = -1;
     h->redraw_needed = 1;
@@ -7069,9 +7076,17 @@ void host_pointer_script_leave(Host *h) {
 
 static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
                                       double ly) {
+  int was_dir;
+  int is_dir;
+
   (void)time;
+  was_dir = h->pointer_in
+      ? host_modeline_dir_pointer_redraw(h, h->pointer_x, h->pointer_y) : 0;
   h->pointer_x = lx;
   h->pointer_y = ly;
+  is_dir = host_modeline_dir_pointer_redraw(h, lx, ly);
+  if (was_dir || is_dir)
+    h->redraw_needed = 1;
   if (host_context_menu_active(h)) {
     host_cursor_update(h);
     printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
@@ -8291,11 +8306,24 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
 
     if (sp) {
       int close_idx = -1;
+      int dir_pane = -1;
+      int dir_seg = -1;
+      int dir_in = 0;
 
       if (host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y,
                                       &close_idx) &&
           close_idx >= 0) {
         host_modeline_close_request(h, close_idx, "pointer");
+        return;
+      }
+      if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
+                                   &dir_pane, &dir_seg, &dir_in) &&
+          dir_seg >= 0) {
+        host_modeline_dir_click_request(h, dir_pane, dir_seg, "pointer");
+        return;
+      }
+      if (dir_in) {
+        host_modeline_dir_click_request(h, dir_pane, -1, "pointer");
         return;
       }
     }
@@ -8442,6 +8470,22 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
             close_idx >= 0) {
           host_modeline_close_request(h, close_idx, "pointer");
           return;
+        }
+        if (cell_row < content_start) {
+          int dir_pane = -1;
+          int dir_seg = -1;
+          int dir_in = 0;
+
+          if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
+                                       &dir_pane, &dir_seg, &dir_in) &&
+              dir_seg >= 0) {
+            host_modeline_dir_click_request(h, dir_pane, dir_seg, "pointer");
+            return;
+          }
+          if (dir_in) {
+            host_modeline_dir_click_request(h, dir_pane, -1, "pointer");
+            return;
+          }
         }
         if (cell_row < content_start) {
           HostModeInfo ml_mi;
@@ -8699,6 +8743,20 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       if (bx < h->margin_px || bx >= h->width * s - h->margin_px)
         return;
       if (by < local_y0) {
+        int dir_pane = -1;
+        int dir_seg = -1;
+        int dir_in = 0;
+
+        if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
+                                     &dir_pane, &dir_seg, &dir_in) &&
+            dir_seg >= 0) {
+          host_modeline_dir_click_request(h, dir_pane, dir_seg, "pointer");
+          return;
+        }
+        if (dir_in) {
+          host_modeline_dir_click_request(h, dir_pane, -1, "pointer");
+          return;
+        }
         printf("info host_modeline_pointer action=noop pane=- view=- "
                "mode_key=- source=pointer\n");
         fflush(stdout);
@@ -8949,9 +9007,19 @@ static int host_cursor_desired_kind(Host *h) {
       }
       if (!p || by < h->content_top || by >= h->status_top)
         return HOST_CURSOR_KIND_DEFAULT;
-      if (cell_row < p->y + host_pane_modeline_rows(h, p))
+      if (cell_row < p->y + host_pane_modeline_rows(h, p)) {
+        int in_dir = 0;
+        int dir_seg = -1;
+
+        if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y, NULL,
+                                     &dir_seg, &in_dir) &&
+            dir_seg >= 0)
+          return HOST_CURSOR_KIND_POINTER;
+        if (in_dir)
+          return HOST_CURSOR_KIND_DEFAULT;
         return p->id && p->id[0] ? HOST_CURSOR_KIND_POINTER
                                   : HOST_CURSOR_KIND_DEFAULT;
+      }
       if (host_utility_view_visible_on_pane(h, p))
         return HOST_CURSOR_KIND_DEFAULT;
       {
@@ -9047,8 +9115,16 @@ static int host_cursor_desired_kind(Host *h) {
       int gutter_cols;
       int gutter_right = h->margin_px;
 
-      if (by < host_local_content_y0(h))
+      if (by < host_local_content_y0(h)) {
+        int dir_pane = -1;
+        int dir_seg = -1;
+
+        if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
+                                     &dir_pane, &dir_seg, NULL) &&
+            dir_seg >= 0)
+          return HOST_CURSOR_KIND_POINTER;
         return HOST_CURSOR_KIND_DEFAULT;
+      }
       gutter_cols = host_service_local_gutter_cols(h, v);
 
       if (gutter_cols > 0)
@@ -9067,8 +9143,16 @@ static int host_cursor_desired_kind(Host *h) {
     int gutter_cols;
     int gutter_right = h->margin_px;
 
-    if (by < host_local_content_y0(h))
+    if (by < host_local_content_y0(h)) {
+      int dir_pane = -1;
+      int dir_seg = -1;
+
+      if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
+                                   &dir_pane, &dir_seg, NULL) &&
+          dir_seg >= 0)
+        return HOST_CURSOR_KIND_POINTER;
       return HOST_CURSOR_KIND_DEFAULT;
+    }
     gutter_cols = host_core_gutter_cols(h);
 
     if (gutter_cols > 0)
