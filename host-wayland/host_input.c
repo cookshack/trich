@@ -6965,9 +6965,9 @@ static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
 
 
 static void host_pointer_leave_state(Host *h, uint32_t serial) {
+  host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
-  host_cursor_leave(h, serial);
   host_pane_drag_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
@@ -6984,6 +6984,7 @@ static void pointer_enter(void *data, struct wl_pointer *pointer,
 
   (void)pointer;
   (void)surface;
+  h->cursor_test_raw = 0;
   printf("pointer enter serial=%u x=%.2f y=%.2f\n", serial, lx, ly);
   fflush(stdout);
   host_pointer_enter_state(h, serial, lx, ly);

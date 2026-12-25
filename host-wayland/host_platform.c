@@ -1316,7 +1316,9 @@ void host_cursor_apply(Host *h, int kind) {
     buffer = wl_cursor_image_get_buffer(m.image);
     if (!buffer)
       continue;
-    applied = try_kind;
+    /* A missing kind resolves to the default arrow image in lookup; report
+     * the actually applied kind (default) so logs/state match the surface. */
+    applied = m.fallback ? HOST_CURSOR_KIND_DEFAULT : try_kind;
     fallback = m.fallback || (try_kind != requested);
     break;
   }
@@ -1337,7 +1339,7 @@ void host_cursor_apply(Host *h, int kind) {
   wl_surface_attach(h->cursor_surface, buffer, 0, 0);
   wl_surface_damage(h->cursor_surface, 0, 0, m.lw, m.lh);
   wl_surface_commit(h->cursor_surface);
-  if (h->pointer && h->pointer_enter_serial)
+  if (!h->cursor_test_raw && h->pointer && h->pointer_enter_serial)
     wl_pointer_set_cursor(h->pointer, h->pointer_enter_serial,
                           h->cursor_surface, hx, hy);
   h->cursor_set = 1;
@@ -1359,14 +1361,18 @@ void host_cursor_apply(Host *h, int kind) {
 
 void host_cursor_leave(Host *h, uint32_t serial) {
   int was_set;
+  uint32_t enter_serial;
 
   if (!h)
     return;
   was_set = h->cursor_set;
-  /* Compositor pointer focus has already left the surface; hide explicitly
-   * when possible and always reset logical state so re-enter re-applies. */
-  if (h->pointer && serial)
-    wl_pointer_set_cursor(h->pointer, serial, NULL, 0, 0);
+  enter_serial = h->pointer_enter_serial;
+  /* Compositor pointer focus has already left the surface. Hide explicitly
+   * when the enter serial is still valid (never use the leave serial for
+   * wl_pointer.set_cursor), and always reset logical state so re-enter
+   * re-applies the correct kind instead of keeping a stale hand cursor. */
+  if (!h->cursor_test_raw && h->pointer && enter_serial)
+    wl_pointer_set_cursor(h->pointer, enter_serial, NULL, 0, 0);
   h->cursor_set = 0;
   h->cursor_kind = HOST_CURSOR_KIND_DEFAULT;
   h->cursor_desired_kind = HOST_CURSOR_KIND_DEFAULT;

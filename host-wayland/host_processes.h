@@ -47,12 +47,6 @@ int host_processes_cursor_hit_at(struct Host *h, const ServiceViewEntry *ae,
                                  const ServicePane *p, int cell_row,
                                  int logical_col);
 
-/* Pointer hover hit-test: sortable header/toolbar columns and visible table
- * rows are pointer targets; summary/empty rows stay default. */
-int host_processes_cursor_hit_at(struct Host *h, const ServiceViewEntry *ae,
-                                 const ServicePane *p, int cell_row,
-                                 int logical_col);
-
 /* Pointer click inside a processes pane: header row 1 sorts by the clicked
  * column; table rows select the clicked row via the processes service op. */
 int host_processes_click(struct Host *h, const ServiceViewEntry *ae,
