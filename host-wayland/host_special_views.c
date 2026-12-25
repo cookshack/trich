@@ -5483,7 +5483,7 @@ int host_options_hit_at(Host *h, double lx, double ly,
       y1 = h->status_top;
     has_tabs = 0;
     (void)has_tabs;
-    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
@@ -7739,7 +7739,7 @@ static int host_man_pane_geom(Host *h, double lx, double ly,
     content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
         p == host_confirm_pane(h)) {
       int shift = host_confirm_shift_rows(h, p);
@@ -9190,7 +9190,7 @@ int host_buffers_hit_at(Host *h, double lx, double ly,
     y1 = h->status_top;
   has_tabs = 0;
   (void)has_tabs;
-  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
@@ -11370,7 +11370,7 @@ static int host_about_pane_geom(Host *h, double lx, double ly,
     content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
         p == host_confirm_pane(h)) {
       int shift = host_confirm_shift_rows(h, p);

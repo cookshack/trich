@@ -6949,23 +6949,44 @@ static void host_pane_drag_release(Host *h) {
 }
 
 
+static void host_pointer_enter_state(Host *h, uint32_t serial, double lx,
+                                     double ly) {
+  h->pointer_in = 1;
+  h->pointer_enter_serial = serial;
+  h->cursor_set = 0;
+  h->cursor_desired_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_fallback = 0;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  host_confirm_update_hover(h, "enter");
+  host_sb_update_hover(h);
+  host_cursor_refresh(h, "enter");
+}
+
+
+static void host_pointer_leave_state(Host *h, uint32_t serial) {
+  h->pointer_in = 0;
+  h->pointer_enter_serial = 0;
+  host_cursor_leave(h, serial);
+  host_pane_drag_cancel(h, "leave");
+  host_axis_abort_motion(h, "leave");
+  host_confirm_update_hover(h, "leave");
+  host_sb_update_hover(h);
+}
+
+
 static void pointer_enter(void *data, struct wl_pointer *pointer,
                           uint32_t serial, struct wl_surface *surface,
                           wl_fixed_t surface_x, wl_fixed_t surface_y) {
   Host *h = data;
+  double lx = wl_fixed_to_double(surface_x);
+  double ly = wl_fixed_to_double(surface_y);
 
   (void)pointer;
   (void)surface;
-  h->pointer_in = 1;
-  h->pointer_enter_serial = serial;
-  h->pointer_x = wl_fixed_to_double(surface_x);
-  h->pointer_y = wl_fixed_to_double(surface_y);
-  host_cursor_update(h);
-  printf("pointer enter serial=%u x=%.2f y=%.2f\n", serial, h->pointer_x,
-         h->pointer_y);
+  printf("pointer enter serial=%u x=%.2f y=%.2f\n", serial, lx, ly);
   fflush(stdout);
-  host_confirm_update_hover(h, "enter");
-  host_sb_update_hover(h);
+  host_pointer_enter_state(h, serial, lx, ly);
 }
 
 
@@ -6975,15 +6996,35 @@ static void pointer_leave(void *data, struct wl_pointer *pointer,
 
   (void)pointer;
   (void)surface;
-  h->pointer_in = 0;
-  h->pointer_enter_serial = 0;
-  h->cursor_set = 0;
-  host_pane_drag_cancel(h, "leave");
-  host_axis_abort_motion(h, "leave");
   printf("pointer leave serial=%u\n", serial);
   fflush(stdout);
-  host_confirm_update_hover(h, "leave");
-  host_sb_update_hover(h);
+  host_pointer_leave_state(h, serial);
+}
+
+
+void host_pointer_script_enter(Host *h, double lx, double ly) {
+  if (!h)
+    return;
+  h->cursor_test_raw = 1;
+  h->cursor_test_serial++;
+  if (h->cursor_test_serial == 0)
+    h->cursor_test_serial = 1;
+  printf("pointer enter serial=%u x=%.2f y=%.2f source=script\n",
+         h->cursor_test_serial, lx, ly);
+  fflush(stdout);
+  host_pointer_enter_state(h, h->cursor_test_serial, lx, ly);
+}
+
+
+void host_pointer_script_leave(Host *h) {
+  uint32_t serial;
+
+  if (!h)
+    return;
+  serial = h->pointer_enter_serial;
+  printf("pointer leave serial=%u source=script\n", serial);
+  fflush(stdout);
+  host_pointer_leave_state(h, serial);
 }
 
 
@@ -6992,7 +7033,6 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   (void)time;
   h->pointer_x = lx;
   h->pointer_y = ly;
-  host_cursor_update(h);
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
   host_confirm_update_hover(h, "motion");
@@ -7003,6 +7043,7 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   if (!h->pdrag_active)
     host_pointer_selection_motion(h);
   host_sb_update_hover(h);
+  host_cursor_refresh(h, "motion");
 }
 
 
@@ -7292,6 +7333,7 @@ void host_pointer_script_middle_down(Host *h, double lx, double ly,
          (unsigned)BTN_MIDDLE, lx, ly);
   fflush(stdout);
   host_pointer_middle_press(h, 0, time, "script");
+  host_cursor_refresh(h, "button");
 }
 
 void host_pointer_script_middle_up(Host *h, double lx, double ly,
@@ -7306,6 +7348,7 @@ void host_pointer_script_middle_up(Host *h, double lx, double ly,
          (unsigned)BTN_MIDDLE, lx, ly);
   fflush(stdout);
   host_pointer_middle_release(h, time, "script");
+  host_cursor_refresh(h, "button");
 }
 
 void host_pointer_script_middle_click(Host *h, double lx, double ly,
@@ -7356,6 +7399,7 @@ void pointer_click(Host *h, uint32_t serial) {
   time = host_pointer_script_next_time(h);
   host_pointer_press_event(h, serial, time, host_pointer_shift_active(h));
   host_pointer_release_event(h, time);
+  host_cursor_refresh(h, "click");
 }
 
 
@@ -7367,6 +7411,7 @@ void host_pointer_script_down(Host *h, double lx, double ly, uint32_t time,
   h->pointer_x = lx;
   h->pointer_y = ly;
   host_pointer_press_event(h, 0, time, shift);
+  host_cursor_refresh(h, "button");
 }
 
 
@@ -7385,6 +7430,7 @@ void host_pointer_script_up(Host *h, double lx, double ly, uint32_t time) {
   h->pointer_x = lx;
   h->pointer_y = ly;
   host_pointer_release_event(h, time);
+  host_cursor_refresh(h, "button");
 }
 
 
@@ -8578,10 +8624,21 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
 }
 
 
+static int host_cursor_has_service_panes(const Host *h) {
+  const ServiceView *v;
+
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  return v && v->n_panes > 0;
+}
+
+
 static int host_cursor_desired_kind(Host *h) {
   int s;
   int bx;
   int by;
+  int has_panes;
 
   if (!h)
     return HOST_CURSOR_KIND_DEFAULT;
@@ -8638,18 +8695,31 @@ static int host_cursor_desired_kind(Host *h) {
   if (!h->host_prompt_active && (h->svc || h->core) &&
       host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
     return HOST_CURSOR_KIND_POINTER;
-  if (host_utility_on_active_pane(h) && !h->host_prompt_active)
+  has_panes = host_cursor_has_service_panes(h);
+  if (!has_panes && host_utility_on_active_pane(h) && !h->host_prompt_active)
     return HOST_CURSOR_KIND_DEFAULT;
-  if (host_man_active(h))
-    return host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
-               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
-  if (host_vc_active(h))
-    return (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
-            host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
-               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
-  if (host_about_active(h) && !h->host_prompt_active)
-    return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
-               ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  /* Builtin utility surfaces (Man/VC/About) can occupy one pane while other
+   * panes stay interactive: only return default when not in a multi-pane
+   * layout, otherwise fall through to per-pane hit testing off the utility. */
+  if (host_man_active(h)) {
+    if (host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+      return HOST_CURSOR_KIND_POINTER;
+    if (!has_panes)
+      return HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (host_vc_active(h)) {
+    if (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+        host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+      return HOST_CURSOR_KIND_POINTER;
+    if (!has_panes)
+      return HOST_CURSOR_KIND_DEFAULT;
+  }
+  if (host_about_active(h) && !h->host_prompt_active) {
+    if (host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+      return HOST_CURSOR_KIND_POINTER;
+    if (!has_panes)
+      return HOST_CURSOR_KIND_DEFAULT;
+  }
   if (h->svc && h->special.active &&
       host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL) {
     if (host_modeline_pane_at(h, h->pointer_x, h->pointer_y, NULL))
@@ -8657,12 +8727,15 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_man_active(h))
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_vc_active(h))
-      return HOST_CURSOR_KIND_DEFAULT;
+      return (host_vc_hunk_hit_at(h, h->pointer_x, h->pointer_y) >= 0 ||
+              host_vc_log_hit_at(h, h->pointer_x, h->pointer_y) >= 0)
+                 ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+    if (host_about_active(h) && !h->host_prompt_active)
+      return host_about_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
+                 ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
     if (host_docker_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_describe_active(h) && !h->host_prompt_active)
-      return HOST_CURSOR_KIND_DEFAULT;
-    if (host_about_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_describe_command_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
@@ -8743,9 +8816,19 @@ static int host_cursor_desired_kind(Host *h) {
           by >= h->content_top && by < h->status_top) {
         int offset = (int)floor(((double)bx -
                                  (double)(h->margin_px + 4 * s)) / h->cell_w);
+        int x1 = v->cols > 0
+                     ? h->margin_px +
+                           (int)llround((double)v->cols * h->cell_w)
+                     : h->width * s;
+        int strip_end = host_area_tab_strip_end(v);
 
-        return host_area_tab_at(v, offset) >= 0
-                   ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+        if (x1 > h->width * s)
+          x1 = h->width * s;
+        if (bx >= h->margin_px && bx < x1 &&
+            offset >= HOST_ML_ICON_COLS && offset < strip_end &&
+            host_area_tab_at(v, offset) >= 0)
+          return HOST_CURSOR_KIND_POINTER;
+        return HOST_CURSOR_KIND_DEFAULT;
       }
       for (i = 0; i < v->n_panes; i++) {
         const ServicePane *q = &v->panes[i];
@@ -8761,6 +8844,8 @@ static int host_cursor_desired_kind(Host *h) {
       if (cell_row < p->y + host_pane_modeline_rows(h, p))
         return p->id && p->id[0] ? HOST_CURSOR_KIND_POINTER
                                   : HOST_CURSOR_KIND_DEFAULT;
+      if (host_utility_view_visible_on_pane(h, p))
+        return HOST_CURSOR_KIND_DEFAULT;
       {
         int has_tabs = 0;
         const ServiceViewEntry *ae;
@@ -8781,9 +8866,8 @@ static int host_cursor_desired_kind(Host *h) {
                 ae, host_pane_content_cols_for(h, p, ae), scroll_x,
                 header_col, NULL);
 
-            (void)hit;
-            return p->id && p->id[0] ? HOST_CURSOR_KIND_POINTER
-                                      : HOST_CURSOR_KIND_DEFAULT;
+            return (hit > 0 && p->id && p->id[0])
+                       ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
           }
           if (row_offset > 0) {
             int line = p->first_line + (row_offset - 1);
@@ -8816,17 +8900,20 @@ static int host_cursor_desired_kind(Host *h) {
           return HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_markdown(ae)) {
-          return host_markdown_link_hit_at(h, h->pointer_x,
-                                          h->pointer_y) >= 0
+          return host_markdown_link_hit_at_pane(h, p, ae, h->pointer_x,
+                                               h->pointer_y) >= 0
                      ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_processes(ae)) {
-          int content_start = p->y + host_pane_modeline_rows(h, p);
-          int row = cell_row - content_start;
+          int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+          int text_x0 = x0 + 4 * s;
+          int scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+          int logical_col =
+              (int)floor(((double)bx - (double)text_x0) / h->cell_w) +
+              scroll_x;
 
-          if (row >= 1 && ae->processes.n_rows > 0)
-            return HOST_CURSOR_KIND_POINTER;
-          return HOST_CURSOR_KIND_DEFAULT;
+          return host_processes_cursor_hit_at(h, ae, p, cell_row, logical_col)
+                     ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
         }
         if (ae && host_entry_is_output(ae))
           return HOST_CURSOR_KIND_DEFAULT;
@@ -8882,19 +8969,33 @@ static int host_cursor_desired_kind(Host *h) {
   return HOST_CURSOR_KIND_DEFAULT;
 }
 
-
 void host_cursor_update(Host *h) {
   int kind;
 
-  if (!h)
+  if (!h || !h->pointer_in)
     return;
   host_cursor_load(h);
-  if (!h->pointer_in)
-    return;
   kind = host_cursor_desired_kind(h);
-  if (h->cursor_set && h->cursor_kind == kind)
-    return;
+  if (h->cursor_set) {
+    if (h->cursor_kind == kind)
+      return;
+    /* A missing action image already fell back to the default arrow for this
+     * desired kind; do not re-apply/log it on every redraw. */
+    if (h->cursor_fallback && h->cursor_desired_kind == kind)
+      return;
+  }
   host_cursor_apply(h, kind);
+}
+
+
+void host_cursor_refresh(Host *h, const char *reason) {
+  if (!h)
+    return;
+  if (reason && reason[0])
+    snprintf(h->cursor_reason, sizeof(h->cursor_reason), "%.24s", reason);
+  else
+    h->cursor_reason[0] = '\0';
+  host_cursor_update(h);
 }
 
 
@@ -8951,6 +9052,7 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
     else if (state == WL_POINTER_BUTTON_STATE_RELEASED)
       host_pointer_middle_release(h, time, "pointer");
   }
+  host_cursor_refresh(h, "button");
 }
 
 

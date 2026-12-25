@@ -2240,7 +2240,7 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
-  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   content_bottom = content_y0 + content_rows * h->line_h;
   if (content_bottom > h->status_top)
     content_bottom = h->status_top;
@@ -2334,7 +2334,7 @@ static int host_vc_pane_geom(Host *h, double lx, double ly,
     content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
-    content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   }
   else {
     x0 = h->margin_px;

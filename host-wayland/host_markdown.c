@@ -405,11 +405,10 @@ typedef struct {
   int content_row;
 } HostMarkdownHit;
 
-static int host_markdown_hit_active(Host *h, double lx, double ly,
-                                    HostMarkdownHit *out) {
+static int host_markdown_hit_pane(Host *h, const ServicePane *p,
+                                  const ServiceViewEntry *ae, double lx,
+                                  double ly, HostMarkdownHit *out) {
   const ServiceView *v;
-  const ServicePane *p;
-  const ServiceViewEntry *ae;
   int s;
   int bx;
   int by;
@@ -430,8 +429,10 @@ static int host_markdown_hit_active(Host *h, double lx, double ly,
   v = service_client_view(h->svc);
   if (!v)
     return 0;
-  p = service_active_pane(v);
-  ae = service_active_entry(v);
+  if (!p)
+    p = service_active_pane(v);
+  if (!ae)
+    ae = service_active_entry(v);
   if (!p || !ae || !host_entry_is_markdown(ae) || h->line_h <= 0 ||
       h->cell_w <= 0.0)
     return 0;
@@ -445,7 +446,7 @@ static int host_markdown_hit_active(Host *h, double lx, double ly,
     x0 = 0;
   if (x1 > h->width * s)
     x1 = h->width * s;
-  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
@@ -524,12 +525,19 @@ static int host_markdown_link_at(const ServiceViewEntry *ae, int line,
   return -1;
 }
 
-int host_markdown_link_hit_at(Host *h, double lx, double ly) {
+int host_markdown_link_hit_at_pane(Host *h, const ServicePane *p,
+                                   const ServiceViewEntry *ae, double lx,
+                                   double ly) {
   HostMarkdownHit hit;
 
-  if (!host_markdown_hit_active(h, lx, ly, &hit))
+  if (!host_markdown_hit_pane(h, p, ae, lx, ly, &hit))
     return -1;
   return host_markdown_link_at(hit.ae, hit.line, hit.logical_col);
+}
+
+
+int host_markdown_link_hit_at(Host *h, double lx, double ly) {
+  return host_markdown_link_hit_at_pane(h, NULL, NULL, lx, ly);
 }
 
 /* ---------- external URL handling (argv-only, no shell) ---------- */

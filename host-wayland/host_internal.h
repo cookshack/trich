@@ -1807,6 +1807,11 @@ struct Host {
   int cursor_ready;
   int cursor_set;
   int cursor_kind;
+  int cursor_desired_kind;
+  int cursor_fallback;
+  int cursor_test_raw;
+  uint32_t cursor_test_serial;
+  char cursor_reason[32];
   int cursor_config_loaded;
   int cursor_size;
   char cursor_size_source[24];
@@ -2659,6 +2664,7 @@ typedef struct {
   int32_t hx;
   int32_t hy;
   int viewport;
+  int fallback;
 } HostCursorMetrics;
 
 
@@ -3248,6 +3254,7 @@ void host_cursor_config_resolve(Host *h);
 void host_cursor_load(Host *h);
 int host_cursor_metrics(Host *h, int kind, HostCursorMetrics *m);
 void host_cursor_apply(Host *h, int kind);
+void host_cursor_leave(Host *h, uint32_t serial);
 void host_cursor_cleanup(Host *h);
 void buffers_destroy(Host *h);
 int buffer_alloc_all(Host *h);
@@ -3796,7 +3803,10 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
                                const char *source);
 void host_pointer_middle_release(Host *h, uint32_t time, const char *source);
 void host_cursor_update(Host *h);
+void host_cursor_refresh(Host *h, const char *reason);
 void host_cursor_probe(Host *h, double lx, double ly);
+void host_pointer_script_enter(Host *h, double lx, double ly);
+void host_pointer_script_leave(Host *h);
 int host_pane_split_hit(Host *h, double lx, double ly, int *out_index);
 void host_pane_drag_tick(Host *h);
 void host_pane_drag_cancel(Host *h, const char *reason);
@@ -3874,6 +3884,9 @@ int host_markdown_pointer_click(Host *h, const ServiceView *v,
                                 int content_row, int logical_col,
                                 const char *source);
 int host_markdown_link_hit_at(Host *h, double lx, double ly);
+int host_markdown_link_hit_at_pane(Host *h, const ServicePane *p,
+                                   const ServiceViewEntry *ae, double lx,
+                                   double ly);
 int host_markdown_script(Host *h, char *rest);
 int host_markdown_render_current(Host *h, const char *source);
 int host_markdown_edit_action(Host *h, const char *source);

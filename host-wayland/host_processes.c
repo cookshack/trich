@@ -1825,6 +1825,44 @@ static const char *proc_column_at(Host *h, const ServiceViewEntry *ae,
   return NULL;
 }
 
+int host_processes_cursor_hit_at(Host *h, const ServiceViewEntry *ae,
+                                 const ServicePane *p, int cell_row,
+                                 int logical_col) {
+  int content_start;
+  int table_row;
+  int avail_cols;
+  const ServiceProcesses *pr;
+
+  if (!h || !ae || !ae->has_processes || !p)
+    return 0;
+  pr = &ae->processes;
+  content_start = p->y + host_pane_modeline_rows(h, p);
+  if (host_prompt_panel_kind(h) && h->svc) {
+    const ServiceView *pv = service_client_view(h->svc);
+
+    if (pv && p == service_active_pane(pv))
+      content_start += host_prompt_panel_shift_rows(h, p);
+  }
+  table_row = cell_row - content_start;
+  if (table_row < 0)
+    return 0;
+  {
+    int summary_rows = proc_summary_rows(pr);
+    int header_rows = summary_rows + 1;
+    int idx;
+
+    if (table_row == summary_rows) {
+      avail_cols = p->viewport_cols > 0 ? p->viewport_cols : p->cols;
+      return proc_column_at(h, ae, avail_cols, logical_col) != NULL;
+    }
+    if (table_row < header_rows)
+      return 0;
+    idx = table_row - header_rows;
+    return pr->available && idx >= 0 && idx < pr->n_rows;
+  }
+}
+
+
 int host_processes_click(Host *h, const ServiceViewEntry *ae,
                          const ServicePane *p, int cell_row, int logical_col,
                          int click_type, const char *source) {

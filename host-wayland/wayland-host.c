@@ -993,6 +993,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   }
   view_t = now_ms();
   host_input_pump(h, poll_t, view_t);
+  host_cursor_refresh(h, "service");
   host_latency_pump_end(h, pump_t0, poll_t, view_t, view_updated, external);
   return 0;
 }
@@ -1861,6 +1862,18 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
     if (!has_time)
       time = host_pointer_script_next_time(h);
     host_pointer_script_down(h, lx, ly, time, shift);
+  }
+  else if (strcmp(cmd, "pointer-enter") == 0) {
+    char *c = trim_script_rest(rest);
+    double lx;
+    double ly;
+
+    if (!script_pointer_xy(&c, &lx, &ly))
+      return -1;
+    host_pointer_script_enter(h, lx, ly);
+  }
+  else if (strcmp(cmd, "pointer-leave") == 0) {
+    host_pointer_script_leave(h);
   }
   else if (strcmp(cmd, "pointer-move") == 0) {
     char *c = trim_script_rest(rest);
@@ -5085,6 +5098,7 @@ static int redraw_if_needed(Host *h) {
   host_scroll_flush(h);
   if (host_apply_pending_resize(h) != 0)
     return -1;
+  host_cursor_refresh(h, "redraw");
   if (h->redraw_needed && host_present_ready(h)) {
     int pr = present_frame(h, 0, h->svc != NULL && h->opt.ppm_final);
 

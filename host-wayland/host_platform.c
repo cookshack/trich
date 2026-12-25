@@ -1022,6 +1022,9 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
 
   if (!theme)
     return NULL;
+  if (kind == HOST_CURSOR_KIND_DEFAULT)
+    return host_cursor_lookup_names(theme, defaults,
+                                    sizeof(defaults) / sizeof(defaults[0]));
   if (kind == HOST_CURSOR_KIND_POINTER)
     cursor = host_cursor_lookup_names(theme, pointers,
                                       sizeof(pointers) / sizeof(pointers[0]));
@@ -1034,9 +1037,8 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
   else if (kind == HOST_CURSOR_KIND_RESIZE_V)
     cursor = host_cursor_lookup_names(theme, resize_v,
                                       sizeof(resize_v) / sizeof(resize_v[0]));
-  if (!cursor)
-    cursor = host_cursor_lookup_names(theme, pointers,
-                                      sizeof(pointers) / sizeof(pointers[0]));
+  /* Missing action cursors fall back to the default arrow, never to the
+   * hand pointer (a missing text/resize cursor must not become a stuck hand). */
   if (!cursor)
     cursor = host_cursor_lookup_names(theme, defaults,
                                       sizeof(defaults) / sizeof(defaults[0]));
@@ -1071,6 +1073,8 @@ void host_cursor_load(Host *h) {
   h->cursor_scale = scale;
   h->cursor_ready = 0;
   h->cursor_set = 0;
+  h->cursor_desired_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_fallback = 0;
   for (i = 0; i < HOST_CURSOR_KIND_COUNT; i++)
     h->cursor_cache[i] = NULL;
   if (!h->cursor_surface)
@@ -1213,6 +1217,11 @@ int host_cursor_metrics(Host *h, int kind, HostCursorMetrics *m) {
   cursor = host_cursor_get(h, kind);
   if (!cursor)
     return 0;
+  if (kind != HOST_CURSOR_KIND_DEFAULT) {
+    struct wl_cursor *def = host_cursor_get(h, HOST_CURSOR_KIND_DEFAULT);
+
+    m->fallback = def && cursor == def;
+  }
   image = host_cursor_pick_image(cursor, size, output_scale);
   if (!image)
     return 0;
@@ -1281,16 +1290,36 @@ static void host_cursor_unset_viewport(Host *h) {
 
 void host_cursor_apply(Host *h, int kind) {
   HostCursorMetrics m;
-  struct wl_buffer *buffer;
+  struct wl_buffer *buffer = NULL;
   int32_t hx;
   int32_t hy;
+  int requested = kind;
+  int applied = kind;
+  int attempt;
+  int fallback = 0;
 
-  if (!h || !h->pointer || !h->pointer_in || !h->pointer_enter_serial ||
-      !h->cursor_ready || !h->cursor_theme || !h->cursor_surface)
+  if (!h || !h->pointer_in)
     return;
-  if (!host_cursor_metrics(h, kind, &m) || !m.image)
+  if (!h->cursor_ready || !h->cursor_theme || !h->cursor_surface)
     return;
-  buffer = wl_cursor_image_get_buffer(m.image);
+  /* The headless test hook allows raw pointer enter/move transitions to drive
+   * the same apply/fallback/log path without a compositor wl_pointer seat. */
+  if ((!h->pointer || !h->pointer_enter_serial) && !h->cursor_test_raw)
+    return;
+  for (attempt = 0; attempt < 2; attempt++) {
+    int try_kind = attempt == 0 ? requested : HOST_CURSOR_KIND_DEFAULT;
+
+    if (attempt == 1 && requested == HOST_CURSOR_KIND_DEFAULT)
+      break;
+    if (!host_cursor_metrics(h, try_kind, &m) || !m.image)
+      continue;
+    buffer = wl_cursor_image_get_buffer(m.image);
+    if (!buffer)
+      continue;
+    applied = try_kind;
+    fallback = m.fallback || (try_kind != requested);
+    break;
+  }
   if (!buffer)
     return;
   if (m.viewport) {
@@ -1308,17 +1337,45 @@ void host_cursor_apply(Host *h, int kind) {
   wl_surface_attach(h->cursor_surface, buffer, 0, 0);
   wl_surface_damage(h->cursor_surface, 0, 0, m.lw, m.lh);
   wl_surface_commit(h->cursor_surface);
-  wl_pointer_set_cursor(h->pointer, h->pointer_enter_serial,
-                        h->cursor_surface, hx, hy);
+  if (h->pointer && h->pointer_enter_serial)
+    wl_pointer_set_cursor(h->pointer, h->pointer_enter_serial,
+                          h->cursor_surface, hx, hy);
   h->cursor_set = 1;
-  h->cursor_kind = kind;
+  h->cursor_kind = applied;
+  h->cursor_desired_kind = requested;
+  h->cursor_fallback = fallback;
   printf("info host_cursor kind=%s size=%d scale=%d buffer_scale=%d "
          "image=%ux%u logical=%dx%d hotspot=%d,%d size_source=%s "
-         "theme_source=%s viewport=%d\n",
-         host_cursor_kind_name(kind), m.size, m.scale, m.buffer_scale,
+         "theme_source=%s viewport=%d source=apply reason=%s fallback=%d "
+         "requested=%s\n",
+         host_cursor_kind_name(applied), m.size, m.scale, m.buffer_scale,
          m.image->width, m.image->height, m.lw, m.lh, hx, hy,
-         h->cursor_size_source, h->cursor_theme_source, m.viewport);
+         h->cursor_size_source, h->cursor_theme_source, m.viewport,
+         h->cursor_reason[0] ? h->cursor_reason : "update", fallback,
+         host_cursor_kind_name(requested));
   fflush(stdout);
+}
+
+
+void host_cursor_leave(Host *h, uint32_t serial) {
+  int was_set;
+
+  if (!h)
+    return;
+  was_set = h->cursor_set;
+  /* Compositor pointer focus has already left the surface; hide explicitly
+   * when possible and always reset logical state so re-enter re-applies. */
+  if (h->pointer && serial)
+    wl_pointer_set_cursor(h->pointer, serial, NULL, 0, 0);
+  h->cursor_set = 0;
+  h->cursor_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_desired_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_fallback = 0;
+  if (was_set || h->cursor_test_raw) {
+    printf("info host_cursor_reset reason=leave serial=%u surface=null "
+           "was_set=%d source=apply\n", serial, was_set);
+    fflush(stdout);
+  }
 }
 
 
@@ -1332,7 +1389,7 @@ static void host_cursor_on_scale_change(Host *h) {
     return;
   host_cursor_load(h);
   if (h->pointer_in)
-    host_cursor_update(h);
+    host_cursor_refresh(h, "scale");
 }
 
 
@@ -1364,6 +1421,11 @@ void host_cursor_cleanup(Host *h) {
   h->cursor_scale = 0;
   h->cursor_set = 0;
   h->cursor_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_desired_kind = HOST_CURSOR_KIND_DEFAULT;
+  h->cursor_fallback = 0;
+  h->cursor_test_raw = 0;
+  h->cursor_test_serial = 0;
+  h->cursor_reason[0] = '\0';
 }
 
 
@@ -3052,6 +3114,7 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
   if (host_apply_pending_resize(h) != 0)
     return -1;
   layout_sync(h);
+  host_cursor_refresh(h, "redraw");
   b = pick_buffer(h);
   if (!b) {
     fprintf(stderr, "host: no free shm buffer\n");
