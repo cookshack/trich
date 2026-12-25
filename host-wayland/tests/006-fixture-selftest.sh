@@ -102,11 +102,15 @@ fi
 # yields byte-identical state/frame/trace/PPM.
 run_scenario_reset() {
   _tag=$1
+  # Use the same fresh work path for each reset run: the visible core-local
+  # modeline now includes the editable buffer's current directory (todo 129),
+  # so differing fixture tag directories would intentionally change the PPM
+  # while state/frame/trace remain byte-identical; reset still wipes the path.
   fixture_reset "$FIX_ROOT" "scenario-$_tag"
-  mkdir -p "$FIX_WORK"
+  mkdir -p "$FIX_ROOT/work"
   set +e
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
-    timeout 20 "$BIN" --scenario "$OPEN_SCN" --work "$FIX_WORK" \
+    timeout 20 "$BIN" --scenario "$OPEN_SCN" --work "$FIX_ROOT/work" \
     --state "$FIX_ROOT/$_tag.state" --frame "$FIX_ROOT/$_tag.frame" \
     --trace "$FIX_ROOT/$_tag.trace" --ppm "$FIX_ROOT/$_tag.ppm" \
     --width 800 --height 320 >"$FIX_ROOT/$_tag.out" 2>"$FIX_ROOT/$_tag.err"
