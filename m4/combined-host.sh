@@ -194,7 +194,6 @@ key Enter
 save
 pane split vertical ses_main
 focus parser.go
-tab next
 focus parser.go
 focus ses_main
 code-prompt ses_main Fix parser now
@@ -318,13 +317,14 @@ focus view-0
 EOS
 run_host restore-pending "$SOCK2" "$TOKEN2" "$TMP/pre.txt"
 grep -q '^info service_external .*session=ses_main .*reattach=pending' "$TMP/restore-pending.out" || { cat "$TMP/restore-pending.out" >&2; fail "restored Code view not pending"; }
-RESTORE_FILE="$RESTORE" node <<'NODE' || fail "restored area tabs/split layout missing from restore file"
+RESTORE_FILE="$RESTORE" node <<'NODE' || fail "restored single-area split layout missing from restore file"
 const Fs = require('fs')
 const layout = JSON.parse(Fs.readFileSync(process.env.RESTORE_FILE, 'utf8')).layout || {}
 const tabs = Array.isArray(layout.tabs) ? layout.tabs : []
-if (tabs.length < 4 ||
-    tabs.filter(t => t.root && t.root.kind == 'split' &&
-      Array.isArray(t.root.children) && t.root.children.length == 2).length < 2)
+const countPanes = (n) => !n ? 0 : n.kind === 'split' ? (Array.isArray(n.children) ? n.children.reduce((a, c) => a + countPanes(c), 0) : 0) : n.kind === 'pane' ? 1 : 0
+const root = tabs[0] && tabs[0].root
+if (tabs.length !== 1 || layout.tab_bar_hidden !== true ||
+    !root || !((root.kind === 'split' || root.kind === 'pane') && countPanes(root) >= 2))
   process.exit(1)
 NODE
 grep -q '^info service_layout .*panes=2 .*active_title="Dir .*/work"' "$TMP/restore-pending.out" || { grep '^info service_layout ' "$TMP/restore-pending.out" >&2; fail "restored split layout missing"; }
@@ -438,7 +438,7 @@ grep -q '^info host_command_list .* name="syntax status" key="" contexts=service
 grep -q '^info host_command_list .* name="save as" key="C-x C-w" contexts=service .*modes=editable$' "$P5" || fail "phase5 command list missing save as"
 grep -q '^info host_command_list .* name="revert buffer" key="C-c A-r" contexts=service .*modes=editable$' "$P5" || fail "phase5 command list missing revert buffer"
 grep -q '^info host_command_list .* name="dir open other pane" key="o" contexts=service .*modes=editable,dir,core$' "$P5" || fail "phase5 command list missing dir open other pane modes"
-grep -Fq 'execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane close" results="pane close|pane max|pane next|pane next or split|bottom of pane|dir open other pane|top of pane" ' "$P5" || { grep 'execute_overlay' "$P5" >&2 || true; fail "phase5 editable command overlay surface filter wrong"; }
+grep -Fq 'execute_overlay active=1 kind=execute needle="pane" count=9 selection=0 command="pane close" results="pane close|pane max|pane next|pane next or split|bottom of pane|dir open other pane|run this code in other pane|run this line in other pane|top of pane" ' "$P5" || { grep 'execute_overlay' "$P5" >&2 || true; fail "phase5 editable command overlay surface filter wrong"; }
 check_ppm_ink "$TMP/steps5/step-04.ppm" 800 400 100
 check_ppm_ink "$TMP/steps5/step-20.ppm" 800 400 100
 check_ppm_ink "$TMP/phase5-interactive.ppm" 800 400 100

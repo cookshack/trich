@@ -563,7 +563,7 @@ grep -q '^info host_command_list .* name="revert buffer" key="C-c A-r" contexts=
 grep -q '^info host_command_list .* name="open recent" key="" contexts=service .*modes=global$' "$INTER4" || fail "phase4 command list missing open recent"
 grep -q '^info host_command_list .* name="dir open other pane" key="o" contexts=service .*modes=editable,dir,core$' "$INTER4" || fail "phase4 command list missing dir open other pane surface modes"
 grep -q '^info host_command_list .* name="copy" key="A-w" contexts=service .*modes=editable$' "$INTER4" || fail "phase4 command list missing copy"
-grep -Fq 'execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane close" results="pane close|pane max|pane next|pane next or split|bottom of pane|dir open other pane|top of pane" ' "$INTER4" || { grep 'execute_overlay' "$INTER4" >&2 || true; fail "phase4 editable surface command filtering mismatched"; }
+grep -Fq 'execute_overlay active=1 kind=execute needle="pane" count=9 selection=0 command="pane close" results="pane close|pane max|pane next|pane next or split|bottom of pane|dir open other pane|run this code in other pane|run this line in other pane|top of pane" ' "$INTER4" || { grep 'execute_overlay' "$INTER4" >&2 || true; fail "phase4 editable surface command filtering mismatched"; }
 check_ppm_ink "$TMP/steps4/step-04.ppm" 800 400 100
 check_ppm_ink "$TMP/steps4/step-20.ppm" 800 400 100
 check_ppm_ink "$TMP/phase4-interactive.ppm" 800 400 100
