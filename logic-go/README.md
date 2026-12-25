@@ -350,13 +350,9 @@ canonical relative-path fixtures stay unchanged.
   canonical helpers/header absolute metadata/bounds/alias-redaction/
   navigation/clear-marks/reveal/marks and structured OS errors, and
   `path-access-check.mjs` covers root/absolute protocol navigation, read-only
-  denial, absolute watcher and token non-leak. Dir sort compares directories
-  and files as one intermingled list like Electron Bred's single `co.sort`
-  (no dirs-first grouping), normalizes legacy `name`/`size`/`time` to
-  canonical `name-asc`/`size-asc`/`time-desc` in `listing.sort` and restore
-  (explicit `-asc`/`-desc` preserved), ties equal size/mtime keys by name
-  ascending then path, and covers the comparator/toggle/restore/watcher
-  contract in `dir_sort_test.go`/`dir-sort-check.mjs`. Derived sorted/filtered entries, lookup
+  denial, absolute watcher and token non-leak. `dir_sort_test.go` and
+  `dir-sort-check.mjs` cover the intermingled comparator/tie-break, canonical
+  legacy normalization, toggle and restore/watcher sort contract. Derived sorted/filtered entries, lookup
   maps/counts and full rows are cached per actual content/derivation generation
   so cursor/marks/revision changes never rebuild them; windowed v2 active
   listings build only viewport-window rows lazily and bound `listing.entries`
