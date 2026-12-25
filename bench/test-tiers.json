@@ -147,6 +147,7 @@
       "186-spell-word-at-point.sh",
       "187-output-footer-modeline.sh",
       "188-pointer-cursor-reset.sh",
+      "189-assist-restart.sh",
       "190-tilde-open-paths.sh"
     ],
     "toplevel_scripts": [
@@ -279,14 +280,15 @@
       "185-shellrun-pane-reuse.sh",
       "187-output-footer-modeline.sh",
       "188-pointer-cursor-reset.sh",
+      "189-assist-restart.sh",
       "190-tilde-open-paths.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 127,
+      "feature": 128,
       "toplevel": 5,
-      "full": 132,
-      "fast": 123
+      "full": 133,
+      "fast": 124
     }
   },
   "logic_go": {
