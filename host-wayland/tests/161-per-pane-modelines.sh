@@ -526,6 +526,7 @@ run_m161_host light "$M161_DIR/static.txt" --theme light
 run_m161_host windowed "$M161_DIR/static.txt" --windowed-view
 run_m161_host tiny "$M161_DIR/static.txt" --width 240 --height 140
 run_m161_host modern "$M161_DIR/static.txt" --theme modern-dark
+run_m161_host narrow "$M161_DIR/static.txt" --width 120 --height 100
 M161_DIR="$M161_DIR" M161_TOKEN_VALUE="$M161_TOKEN_VALUE" node <<'NODE'
 const Fs = require('fs')
 const dir = process.env.M161_DIR
@@ -538,7 +539,7 @@ function canReadPpm(file) {
   if (b.subarray(0, 2).toString() !== 'P6') fail('bad ppm ' + file)
   return b.length > 100
 }
-for (const name of [ 'light', 'windowed', 'tiny', 'modern' ]) {
+for (const name of [ 'light', 'windowed', 'tiny', 'modern', 'narrow' ]) {
   const text = Fs.readFileSync(dir + '/' + name + '.out', 'utf8')
   const mls = text.split('\n').filter(l => l.startsWith('info host_modeline ') && / source=modeline$/.test(l))
   if (mls.length < 4) fail(name + ' missing per-pane modelines: ' + mls.length)
@@ -575,7 +576,7 @@ for (const name of [ 'light', 'windowed', 'tiny', 'modern' ]) {
       const label = (l.match(/ label="([^"]*)"/) || [])[1] || ''
       if (/^(Text|Dir|Code|Rich|JavaScript|Go|CSS)[ :]/.test(label))
         fail(name + ' editable label has mode-name text: ' + l)
-      if (name !== 'tiny' && !(/ dir_w=[1-9]/.test(l)))
+      if (name !== 'tiny' && name !== 'narrow' && !(/ dir_w=[1-9]/.test(l)))
         fail(name + ' editable dir missing: ' + l)
     }
   }
@@ -608,8 +609,25 @@ for (const l of Fs.readFileSync(dir + '/tiny.out', 'utf8').split('\n')) {
     fail('tiny pane modeline icon overflow: ' + l)
 }
 if (!canReadPpm(dir + '/light.ppm') || !canReadPpm(dir + '/windowed.ppm') ||
-    !canReadPpm(dir + '/tiny.ppm') || !canReadPpm(dir + '/modern.ppm'))
+    !canReadPpm(dir + '/tiny.ppm') || !canReadPpm(dir + '/modern.ppm') ||
+    !canReadPpm(dir + '/narrow.ppm'))
   fail('variant ppm missing')
+// Ultra-narrow 4-pane layout must hide non-overlapping close slots (no false
+// close geometry) while keeping every pane's top line safely clipped.
+let narrowHidden = 0
+for (const l of Fs.readFileSync(dir + '/narrow.out', 'utf8').split('\n')) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  const px = fnum(l, 'pane_x'), pw = fnum(l, 'pane_w')
+  const cp = fnum(l, 'close_present'), cx = fnum(l, 'close_x')
+  const cw = fnum(l, 'close_w')
+  if (cp === 0) {
+    narrowHidden++
+    if (cw !== 0) fail('narrow hidden close slot has geometry: ' + l)
+  } else if (cx < px || cx + cw > px + pw + 0.01) {
+    fail('narrow close slot overflow: ' + l)
+  }
+}
+if (!narrowHidden) fail('ultra-narrow layout did not hide any close slot')
 console.log('  dark/light/windowed/narrow/tiny/modern modeline geometry/PPM PASS')
 NODE
 
@@ -834,6 +852,84 @@ const b = Fs.readFileSync(dir + '/core-blank.ppm')
 if (b.subarray(0, 2).toString() !== 'P6') { console.error('test: 161 core blank ppm bad'); process.exit(1) }
 console.log('  core blank startup modeline at content_top (no tab bar) PASS')
 NODE
+
+# ---- 5a. Core/no-service host-local About close x --------------------------
+cat >"$M161_DIR/core-about-probe.txt" <<'SCRIPT'
+command run about
+cursor-probe 0 0
+SCRIPT
+run_c161_core_about() {
+  ca_name=$1
+  ca_script=$2
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 25 "$BIN" \
+    --exit-after-ready --width 400 --height 200 --theme dark \
+    --script "$ca_script" --ppm "$M161_DIR/core-about-$ca_name.ppm" \
+    >"$M161_DIR/core-about-$ca_name.out" 2>"$M161_DIR/core-about-$ca_name.err"
+  ca_rc=$?
+  set -e
+  [ "$ca_rc" -eq 0 ] || {
+    echo "test: 161 core-about $ca_name host exited $ca_rc" >&2
+    cat "$M161_DIR/core-about-$ca_name.out" "$M161_DIR/core-about-$ca_name.err" >&2 || true
+    exit 1
+  }
+  grep -q '^stage ready ' "$M161_DIR/core-about-$ca_name.err" || {
+    echo "test: 161 core-about $ca_name missing ready" >&2
+    exit 1
+  }
+  if grep -q 'response_ok=0' "$M161_DIR/core-about-$ca_name.out"; then
+    echo "test: 161 core-about $ca_name rejected action" >&2
+    exit 1
+  fi
+}
+run_c161_core_about probe "$M161_DIR/core-about-probe.txt"
+M161_DIR="$M161_DIR" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.M161_DIR
+const out = fs.readFileSync(path.join(dir, 'core-about-probe.out'), 'utf8').split('\n')
+function fail(m) { console.error('test: 161 core-about probe ' + m); process.exit(1) }
+const vp = out.find(l => l.startsWith('info viewport ')) || ''
+const scale = Number((vp.match(/scale=(\d+)/) || [])[1]) || 1
+const ml = out.filter(l => l.startsWith('info host_modeline surface=core ') &&
+  / source=modeline$/.test(l)).pop() || ''
+if (!ml) fail('core modeline missing')
+if (!/ close_present=1 /.test(ml)) fail('core About close slot missing: ' + ml)
+if (!/ dir=""/.test(ml)) fail('core About modeline kept cwd while special active: ' + ml)
+if (/label="Text[ :]/.test(ml))
+  fail('core About modeline leaked mode-name prefix: ' + ml)
+const fnum = (l, k) => Number((l.match(new RegExp(' ' + k + '=(-?[0-9.]+)')) || [])[1])
+const cx = fnum(ml, 'close_x'), cy = fnum(ml, 'close_y')
+const cw = fnum(ml, 'close_w'), ch = fnum(ml, 'close_h')
+const x = (cx + cw / 2) / scale, y = (cy + ch / 2) / scale
+fs.writeFileSync(path.join(dir, 'core-about-act.txt'), [
+  'command run about',
+  'cursor-probe ' + x.toFixed(3) + ' ' + y.toFixed(3),
+  'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3),
+  'cursor-probe 0 0',
+].join('\n') + '\n')
+NODE
+run_c161_core_about act "$M161_DIR/core-about-act.txt"
+grep -q '^info host_cursor kind=pointer .* source=probe ' "$M161_DIR/core-about-act.out" || {
+  echo "test: 161 core-about close pointer cursor missing" >&2
+  exit 1
+}
+grep -q '^info host_close_buffer phase=close source=pointer action=close choice=none view=special path="about" ok=1 response_ok=1 code=closed_special .*no_mutation=0$' \
+  "$M161_DIR/core-about-act.out" || {
+  echo "test: 161 core-about closed_special log missing" >&2
+  grep 'host_close_buffer' "$M161_DIR/core-about-act.out" >&2 || true
+  exit 1
+}
+grep -q '^info about_close action=close .* source=pointer$' "$M161_DIR/core-about-act.out" || {
+  echo "test: 161 core-about about_close missing" >&2
+  exit 1
+}
+if grep -q '^info host_modeline_pointer ' "$M161_DIR/core-about-act.out"; then
+  echo "test: 161 core-about close fell through to modeline pointer" >&2
+  exit 1
+fi
+check_ppm_ink "$M161_DIR/core-about-act.ppm" 400 200 100
+echo "  core/no-service About close x fallback PASS"
 
 # ---- 5b. Editable dir right-align/per-pane cwd + close-x/Dir focus/dirty prompt
 ED_DIR="$M161_DIR/edml"

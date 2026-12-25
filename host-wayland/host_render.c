@@ -9990,7 +9990,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
   int i;
-  int t;
   int s = h->scale > 0 ? h->scale : 1;
 
   host_special_sync_ui(h);
@@ -12825,7 +12824,6 @@ static void host_log_modified_indicators(Host *h) {
       int modified = editable && ae && ae->modified;
       int focused = p->id && v->active_pane &&
                     strcmp(p->id, v->active_pane) == 0;
-      int has_tabs = 0;
       char namebuf[256];
 
       log_escape_text(ae && ae->buffer_name ? ae->buffer_name

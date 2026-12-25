@@ -1073,28 +1073,44 @@ M3-T6 rendering and routing:
   folder mode icon plus the readable dir name/path (for example folder icon +
   `.` or `src`), while underlying service titles/logs stay stable; tab hit
   geometry accounts for the icon width.
-  Panes have no tab strips: each pane renders its own top modeline row
+  Panes have no tab strips: each non-Dir pane renders its own top modeline row
   (`HOST_PANE_MODELINE_ROWS=1`, one `line_h`) inside its pane rect, with that
-  pane's own mode icon, save/modified icon slot and status label (mode name
-  plus buffer name, plus ` [disk]` when that pane's editable buffer is
-  modified on disk). Content viewport rows start below that modeline row:
-  editable/Dir/Code/processes/special-view/prompt bands, pane-local scroll
-  compensation and damage geometry all inset below it (Dir's pinned header and
-  y/n/goto bands follow below). Blank
+  pane's own mode icon, save/modified icon slot and visible label. Visible
+  labels carry only the buffer name/title (plus ` [disk]` when that pane's
+  editable buffer is modified on disk); a leading service mode-name prefix
+  (`Text`, `Dir`, `Code`, `Rich`, `JavaScript`, ...) is stripped so mode names
+  never appear as text (mode metadata stays in `host_modeline` logs/icons).
+  Editable panes also right-align their current buffer directory (`~`
+  home-shortened, bounded/control-free UTF-8-safe tail truncation, per-pane
+  cwd from 106) before a trailing close-x slot; every pane's top line has a
+  close `x` visible on the focused/current or hovered pane (hidden on panes
+  too narrow for a non-overlapping slot) which invokes normal close-buffer
+  semantics for that pane's buffer/view (dirty `close-buffer` prompt,
+  host-special built-in close fallback, last-buffer/capability errors; never
+  `close tab`). Dir panes do **not** render a separate modeline row: their
+  pinned full-path header row is the Dir modeline equivalent (Dir mode icon,
+  full clickable path segments, a compact clear-marks tick icon present only
+  while the Dir buffer has marks, and the same right-side close `x`). Content
+  viewport rows start below that one top line:
+  editable/Code/processes/special-view/prompt bands, pane-local scroll
+  compensation and damage geometry all inset below it (Dir listing rows start
+  immediately below its single header row; y/n/goto bands follow). Blank
   startup and hidden-tab-bar/tabless geometry preserve the todo 121 rule: with
   the tab bar hidden (live hidden tab or 0 tabs) panes stay at `y=0` with full
   rows and the top pane modeline starts at `content_top`; with the bar visible
   panes start at `y=1` and the modeline is the first row inside each pane.
   Core/no-service renders one non-clickable modeline row at `content_top` (no
   tab bar). The service `view-scroll`/reveal/window row math accounts for the
-  per-pane modeline row through additive `modeline_rows`/`content_rows`
-  viewport geometry (raw pane rect `rows`/`viewport.rows` stay unchanged,
-  `modeline_rows=1`, `content_rows=rows-modeline_rows`): editable bottom-end
-  scroll reaches the final line, Dir subtracts its pinned path header and
-  processes subtracts its fixed header rows from content rows, and split panes
-  clamp independently. Host validates the additive metadata and falls back to
-  its one-row modeline geometry; canonical `.state`/`.frame` contracts are
-  unchanged. The global top status line still has no
+  per-pane top line through additive `modeline_rows`/`content_rows` viewport
+  geometry (raw pane rect `rows`/`viewport.rows` stay unchanged): non-Dir panes
+  keep `modeline_rows=1`, `content_rows=rows-modeline_rows`; Dir panes use
+  `modeline_rows=0`, `content_rows=rows` with the fixed path header consuming
+  one content row (visible listing body rows `rows-1`) so editable bottom-end
+  scroll reaches the final line, Dir scroll/reveal/window math subtracts only
+  its header row, processes subtracts its fixed header rows, and split panes
+  clamp independently. Host validates both additive shapes and falls back
+  deterministically to the Dir top-line geometry when metadata is absent or
+  stale; canonical `.state`/`.frame` contracts are unchanged. The global top status line still has no
   save/mode icon slots (no clickable modeline icon): status/echo/prompt/yell/
   execute text starts at the left margin, and a top-bar click outside window
   controls opens A-x.
@@ -1115,14 +1131,23 @@ M3-T6 rendering and routing:
   `tab action:"close"` (including the last open tab, which removes it and
   hides the bar); empty bar space is consumed without a request. With 0 tabs
   the hidden bar consumes no hit-testing (no stale tab clicks; row 0 clicks
-  reach the pane content directly). Clicks hit each pane's top modeline row
-  first: clicking a non-focused pane's modeline focuses that pane and logs
+  reach the pane content directly). Close-x hit takes precedence over top-line
+  focus/no-op and Dir path/clear hits: clicking a pane's close `x` targets that
+  pane's buffer/view and sends normal `close-buffer` semantics (logs
+  `host_close_buffer phase=close source=pointer action=close ...`; dirty
+  editable/Markdown close opens the inline `close-buffer` prompt; host-special
+  built-ins use the existing close fallback; narrow panes hide the slot so no
+  false hits exist, and `close tab` is never substituted). On the remaining top
+  line, clicking a non-focused non-Dir pane focuses it and logs
   `host_modeline_pointer action=focus pane=... view="..." mode_key=...
-  source=pointer` (no set-point/view request); clicking the already-focused
-  pane's modeline logs `action=noop` with no request. Modeline rows expose the
-  pointer cursor while content rows keep their text/row cursor. Below the
-  modeline, clicks hit-test pane content rects, focus a non-active pane, and
-  send `set-point` only for editable surfaces. Dir panes
+  source=pointer` (active click `action=noop`, no set-point/view request); Dir
+  header path segments navigate as above, the conditional clear icon sends
+  `dir_header_click action=clear-marks` only while marks exist, and blank/icon
+  header cells keep `dir_header_click action=none reason=no_segment` plus the
+  modeline-equivalent focus/no-op log. Top-line rows and close/clear/path hit
+  targets expose the pointer cursor while content rows keep their text/row
+  cursor. Below the top line, clicks hit-test pane content rects, focus a
+  non-active pane, and send `set-point` only for editable surfaces. Dir panes
   handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
   PageDown send `view-scroll` for layout panes (Dir page keys move the point).
   Keyboard input applies to the focused editable surface; external/listing
@@ -2961,11 +2986,13 @@ the emphasis colour because `Ed.setIcon(..., 'save', 'save')` gives the slot
 Tabs carry only the mode icon, not the modified state.
 
 The native host renders Electron-style per-pane modelines at the top of every
-pane holding a buffer (todo 127): each service pane in a single window,
-vertical split, or horizontal split has its own one-row modeline inside its
-pane rect (mode icon, save/modified icon slot, and status label), derived from
-that pane's `ServiceViewEntry` (`buffer.modified` with additive top-level
-`modified` fallback). The save slot draws the same Trich-style floppy save
+non-Dir pane holding a buffer (todo 127/129): each service pane in a single
+window, vertical split, or horizontal split has its own one-row modeline
+inside its pane rect (mode icon, save/modified icon slot, name/title label,
+right-side editable dir and close `x`), derived from that pane's
+`ServiceViewEntry` (`buffer.modified` with additive top-level `modified`
+fallback); Dir panes use their pinned path-header top line instead of a
+second modeline row. The save slot draws the same Trich-style floppy save
 icon (palette `text_emph`, blank when clean) when that pane's editable buffer
 is modified; edit, save, undo, revert-buffer and save-as transitions update
 only the owning pane's modeline. The single area tab bar still reserves the
@@ -3000,8 +3027,12 @@ slot pixels, topbar plain-status pixels (no icon or `[+]` change across
 clean/edit/undo for core and service), plus token non-leak. `tests/161-per-pane-modelines.sh`
 covers per-pane edit/undo/save/disk ownership, modeline/pointer geometry,
 pane-local scroll/damage, editable bottom-end content-row scroll clamp
-reaching the final line without redrawing the modeline row, hidden-tab/core
-blank geometry and partial/full redraw parity.
+reaching the final line without redrawing the modeline row, editable dir
+right-align/per-pane cwd save-as updates, close-x geometry/click across
+editable/Dir/Code/top/Markdown/VC/host-special built-ins, dirty close-x prompt
+path, Dir top-line/no-extra-modeline geometry, conditional clear-marks icon,
+hover close visibility, hidden-tab/core blank geometry, dark/light/windowed/
+narrow/tiny/modern/scale2 PPMs and partial/full redraw parity.
 
 ### Modified-on-disk popup overlay (todo 133)
 
@@ -4473,10 +4504,13 @@ duplication, focus cycling and both-pane PPM ink coverage.
 Electron Bred's `.edMl` modeline begins with an `edMl-type` mode icon (derived
 from the buffer's mode/language and drawn as a native 14px-class vector)
 followed by `.edMl-mod` save icon and status text. The native host renders
-this as a per-pane top modeline row inside each pane rect (see "Modified-buffer
-indication" and pane chrome above): service panes each show their own mode
-icon, save/modified slot and mode/name label; core/no-service shows one
-non-clickable row at `content_top`. The global top status bar still draws
+this as a per-pane top modeline row inside each non-Dir pane rect (see
+"Modified-buffer indication" and pane chrome above): service panes each show
+their own mode icon, save/modified slot, name/title label without visible
+mode-name text, right-side editable dir and close `x`; Dir panes draw one
+pinned path-header top line (path segments + conditional clear-marks tick +
+close `x`, no extra modeline row); core/no-service shows one non-clickable row
+at `content_top` (with editable dir/close x geometry). The global top status bar still draws
 neither icon slot: status/echo/prompt/yell/execute text starts at the left
 margin, and there is no clickable status modeline icon or cursor interception
 over the top bar (a pointer click anywhere on the top bar outside window
@@ -4512,33 +4546,55 @@ Additive per-render per-pane evidence: `info host_modeline surface=service|core
 pane=... view=... mode_key=... mode_name=... lang=... icon=... icon_kind=...
 modified=0|1 disk=0|1 clickable=0|1 icon_x=... icon_y=... icon_w=... icon_h=...
 slot=... save_x=... save_y=... save_w=... save_h=... pane_x=... pane_y=...
-pane_w=... pane_h=... row_y=... row_h=... focused=0|1 source=modeline`.
-Service panes emit one row per pane with `clickable=1` and geometry clipped to
-the owning pane; core/no-service emits one `surface=core pane=- clickable=0`
-row; missing/invalid metadata uses zero geometry and `source=modeline`.
+pane_w=... pane_h=... row_y=... row_h=... label="..." dir="..." dir_x=...
+dir_y=... dir_w=... dir_h=... close_present=0|1 close_x=... close_y=...
+close_w=... close_h=... close_visible=0|1 modeline_rows=... content_rows=...
+body_rows=... clear_icon=0|1 focused=0|1 source=modeline`.
+Service panes emit one row per pane with geometry clipped to the owning pane;
+`mode_key`/`mode_name`/`lang`/icon metadata stay intact even though visible
+`label` carries only the bounded/escaped name/title (never a mode-name
+prefix); `dir` is the bounded/escaped home-shortened editable cwd and
+`dir_x/y/w/h` its right-aligned region; `close_*` is the top-line close slot
+geometry/visibility; Dir rows log `modeline_rows=0`, `content_rows=rows`,
+`body_rows=rows-1`, `row_y=pane_y`, empty `label` and `clear_icon` presence
+(header geometry clears when marks empty); non-Dir keeps `modeline_rows=1`.
+Core/no-service emits one `surface=core pane=- clickable=0` row; missing/
+invalid metadata uses zero geometry and `source=modeline`.
 Layout and surface pane viewports additionally carry the additive per-pane
-content geometry (`modeline_rows=1`, `content_rows=rows-modeline_rows`); raw
-`rows` stay unchanged, host validates the fields (bounded non-negative,
-partitioning raw rows) and falls back to its fixed one-row modeline when
-absent/invalid; service scroll/reveal/window math uses content rows below the
-modeline (and fixed Dir/processes header rows) so bottom-end editable scroll
-reaches the final line.
+content geometry (`modeline_rows=1`/`content_rows=rows-1` for non-Dir; Dir
+`modeline_rows=0`/`content_rows=rows`); raw `rows` stay unchanged, host
+validates the fields (bounded non-negative, partitioning raw rows) and falls
+back deterministically for stale/absent Dir metadata; service scroll/reveal/
+window math uses content rows below the top line (and fixed Dir/processes
+header rows) so bottom-end editable scroll reaches the final line.
 `row_y` is the modeline row top, `row_h` its clipped height, `pane_y` the pane
-rect top, `slot` the icon slot width, and `save_x/y/w/h` the modified save
-slot geometry; `modified`/`disk` are pane-local. A modeline pointer click logs
+rect top, `slot` the icon slot width, `save_x/y/w/h` the modified save slot
+geometry, `dir_*` the right-side editable directory region and `close_*` the
+close-x slot; `modified`/`disk`/`clear_icon`/`close_visible` are pane-local.
+Close-x clicks log `host_close_buffer phase=close source=pointer action=close`
+(normal close-buffer semantics, dirty prompt `phase=prompt`, host-special
+built-ins via close fallback). A remaining top-line pointer click logs
 `info host_modeline_pointer action=focus|noop pane=... view="..." mode_key=...
 source=pointer` (focus only for a non-active pane, active click is a no-op
-with no request/set-point). The legacy `host_modeline_click` top-bar click
+with no request/set-point). Logs are sanitized/bounded and never include
+tokens or option secrets. The legacy `host_modeline_click` top-bar click
 path no longer fires; top-bar clicks keep `topbar_click` execute behavior.
 Logs never include option values or capability tokens.
 `test-headless.sh` covers service editable/Dir/Code and core mode metadata
 logs, plain top-bar PPM (first status ink at the left margin, no reserved icon
 slots in dark/light), top-bar click-to-execute, and Dir tab folder icon/log/PPM
 plus icon-width pointer tab selection. `tests/161-per-pane-modelines.sh` covers
-per-pane mode metadata/icons across Dir/editable/Code/processes splits, modeline
-pointer focus/no-op, owner-only `[disk]` suffix, hidden-tab-bar/core blank
-geometry, dark/light/windowed/scale/tiny PPMs, partial/full redraw parity and
-token non-leak.
+per-pane mode metadata/icons across Dir/editable/Code/processes splits,
+mode-name-free labels, editable dir right-align/per-pane cwd save-as, close x
+across editable/Dir/Code/top/Markdown/VC/About built-in, dirty close prompt,
+Dir top-line/no-extra-modeline geometry, conditional clear-marks icon,
+hovered close visibility, modeline pointer focus/no-op, owner-only `[disk]`
+suffix, hidden-tab-bar/core blank geometry, dark/light/windowed/modern/
+scale2/tiny PPMs, partial/full redraw parity and token non-leak.
+`tests/150-dir-header.sh` / `tests/157-dir-header-absolute.sh` cover the Dir
+path-header top line (no modeline row), conditional clear-marks tick pixels/
+hit/click/gone-after-clear, close-slot path-limit geometry and long-path scroll
+hit-testing.
 
 ## Native describe buffer (`describe buffer`, `C-h b`)
 

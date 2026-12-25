@@ -7618,6 +7618,15 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     }
     return;
   }
+  if (!h->host_prompt_active && (h->svc || h->core)) {
+    int close_idx = -1;
+
+    if (host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y,
+                                    &close_idx)) {
+      host_modeline_close_request(h, close_idx, "pointer");
+      return;
+    }
+  }
   if (h->svc) {
     int split_idx = -1;
 
@@ -8114,6 +8123,9 @@ static int host_cursor_desired_kind(Host *h) {
     return host_assist_hit_action(h, h->pointer_x, h->pointer_y)
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
   }
+  if (!h->host_prompt_active && (h->svc || h->core) &&
+      host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
+    return HOST_CURSOR_KIND_POINTER;
   if (host_man_active(h))
     return host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
