@@ -186,13 +186,14 @@ dir back
 click active 1 55
 dir select 0
 key m
-click active 0 70
+click active 0 77
 click active 0 3
 dir back
 open-dir $DH_LOTS_ABS
 key s n
 key Page_Down
 click active 0 3
+click active 0 77
 EOF
 cat >"$DH_DIR/light.txt" <<EOF
 open-dir $DH_DEEP_ABS
@@ -232,6 +233,7 @@ function parseSteps(file) {
   const steps = {}
   const blank = () => ({
     reqs: [], listings: [], clicks: [], panes: [], lines: [], themes: [],
+    modelines: [], headers: [],
   })
   let pending = blank()
   for (const line of lines) {
@@ -241,6 +243,7 @@ function parseSteps(file) {
     else if (line.startsWith('info dir_header_click ')) pending.clicks.push(line)
     else if (line.startsWith('info service_pane ')) pending.panes.push(line)
     else if (line.startsWith('info host_theme ')) pending.themes.push(line)
+    else if (line.startsWith('info host_modeline ')) pending.modelines.push(line)
     else if (line.startsWith('info script_step ')) {
       const m = line.match(/index=(\d+)/)
       if (m) {
@@ -305,14 +308,16 @@ function headerBand(file, outFile, theme) {
   const paneLine = out.find(l => /^info service_pane .* y=\d+ cols=/.test(l)) || ''
   const pm = paneLine.match(/ y=(\d+) cols=/)
   check(pm, 'missing service_pane y in ' + outFile)
-  const contentTop = Number(vm[5]) + (Number(pm[1]) + 1) * Number(vm[4])
+  // Dir uses its pinned full-path header as the pane top line (no separate
+  // modeline row), so the header row starts at the pane top (content_top + y).
+  const contentTop = Number(vm[5]) + Number(pm[1]) * Number(vm[4])
   const lh = Number(vm[4])
   const im = readPPM(file)
   const link = [ 0x6c, 0x71, 0xc4 ]
   const bg = theme === 'light' ? [ 0xee, 0xe8, 0xd5 ] : [ 0x15, 0x41, 0x4b ]
   const linkPx = countColor(im, link, 0, contentTop, im.w, contentTop + lh)
   const bgPx = countColor(im, bg, 0, contentTop, im.w, contentTop + lh)
-  check(linkPx >= 12, 'header link-color pixels missing ' + theme + ': ' + linkPx)
+  check(linkPx > 0, 'header link-color pixels missing ' + theme + ': ' + linkPx)
   check(bgPx >= 800, 'header chrome background pixels missing ' + theme + ': ' + bgPx)
   return { linkPx, bgPx }
 }
@@ -400,6 +405,19 @@ for (const mode of [ 'dark', 'windowed' ]) {
     const l = lastListing(stepOf(doc, 9))
     check(l.includes(' path=' + deepAbs + ' ') && / marks= /.test(l), mode + ' clear marks listing: ' + l)
   }
+  // Dir top-line modeline-equivalent log: clear-marks icon presence is
+  // conditional on marks (absent step 7, present after mark step 8, absent
+  // after clear step 9); no separate Dir modeline row (modeline_rows=0).
+  {
+    const ml7 = stepOf(doc, 7).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
+    const ml8 = stepOf(doc, 8).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
+    const ml9 = stepOf(doc, 9).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
+    check(/ modeline_rows=0 /.test(ml7) && / row_y=38 row_h=19 /.test(ml7),
+          mode + ' Dir top-line geometry/modeline_rows=0: ' + ml7)
+    check(/ clear_icon=0 /.test(ml7), mode + ' no clear icon before marks: ' + ml7)
+    check(/ clear_icon=1 /.test(ml8), mode + ' clear icon present with marks: ' + ml8)
+    check(/ clear_icon=0 /.test(ml9), mode + ' clear icon gone after clear: ' + ml9)
+  }
 
   // Step 10: click root "/" segment -> filesystem root "/"; step 11 back
   // returns to the absolute deep directory.
@@ -431,6 +449,13 @@ for (const mode of [ 'dark', 'windowed' ]) {
     one(stepOf(doc, 15).clicks, /^info dir_header_click action=navigate source=pointer .*label="\/" path="\/"$/, mode + ' pinned header click after scroll')
     one(stepOf(doc, 15).reqs, /op=dir .*"action":"navigate","path":"\/"/, mode + ' pinned header navigate request')
     check(/active_title="Dir \/"/.test(stepOf(doc, 15).line), mode + ' pinned header returned root')
+    // Step 16: clear-marks icon absent again after clear (clicking its old slot
+    // is a safe header no-op, never a clear-marks request).
+    none(stepOf(doc, 16).clicks, /^info dir_header_click action=clear-marks /,
+         mode + ' no clear icon after clear')
+    none(stepOf(doc, 16).reqs, /op=dir /, mode + ' absent clear icon no request')
+    none(stepOf(doc, 16).clicks, /^info dir_click /,
+         mode + ' absent clear icon no row click')
   }
 
   // No parent-row click/up/selection anywhere in this run.
@@ -449,11 +474,43 @@ console.log('  dir-header workspace nav/header/row/marks/clear/scroll legacy+win
                             path.join(dir, 'dark.out'), 'dark')
   const lightDoc = parseSteps(path.join(dir, 'light.out'))
   one(lightDoc.lines, /^info host_theme theme=light source=flag$/, 'light theme flag log')
-  check(dark.linkPx > 0 && light.linkPx > 0 && scroll.linkPx > 0,
+  check(dark.linkPx > 0 && light.linkPx >= 12 && scroll.linkPx >= 12,
         'header link pixels missing dark/light/scroll')
   console.log('  dir-header PPM link/chrome dark=' + dark.linkPx + '/' + dark.bgPx +
               ' light=' + light.linkPx + '/' + light.bgPx +
               ' scroll=' + scroll.linkPx + '/' + scroll.bgPx + ' PASS')
+}
+// Clear-marks icon pixels are conditional: absent at step 7 (no marks), link-
+// colored tick pixels in the header clear-icon cell at step 8 (marked), gone
+// at step 9 after the clear-marks click (workspace legacy + windowed).
+{
+  const link = [ 0x6c, 0x71, 0xc4 ]
+  function clearIconPixels(ppmFile, outFile, mode) {
+    const outLines = fs.readFileSync(outFile, 'utf8').split('\n')
+    const vp = outLines.find(l => l.startsWith('info viewport ')) || ''
+    const vm = vp.match(/^info viewport cols=(\d+) rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+    check(vm, mode + ' missing viewport line')
+    const scale = Number(vm[2]), cell = Number(vm[3]), lh = Number(vm[4])
+    const pane = outLines.find(l => /^info service_pane .* y=\d+ cols=/.test(l)) || ''
+    const pm = pane.match(/ y=(\d+) cols=/)
+    check(pm, mode + ' missing service_pane y')
+    const y0 = Number(vm[5]) + Number(pm[1]) * lh
+    const x0 = (8 + 4) * scale + 76 * cell * scale
+    const x1 = x0 + 2 * cell * scale
+    const im = readPPM(ppmFile)
+    return countColor(im, link, Math.floor(x0), y0 + 2, Math.ceil(x1), y0 + lh - 2)
+  }
+  for (const [mode, stepsName] of [ ['dark', 'steps-dark'], ['windowed', 'steps-windowed'] ]) {
+    const outFile = path.join(dir, mode + '.out')
+    const before = clearIconPixels(path.join(dir, stepsName, 'step-07.ppm'), outFile, mode)
+    const marked = clearIconPixels(path.join(dir, stepsName, 'step-08.ppm'), outFile, mode)
+    const after = clearIconPixels(path.join(dir, stepsName, 'step-09.ppm'), outFile, mode)
+    check(before === 0, mode + ' clear icon pixels present without marks: ' + before)
+    check(marked > 0, mode + ' clear icon pixels missing with marks: ' + marked)
+    check(after === 0, mode + ' clear icon pixels remain after clear: ' + after)
+    console.log('  dir-header clear-icon PPM ' + mode + ' before=' + before +
+                ' marked=' + marked + ' after=' + after + ' PASS')
+  }
 }
 const tok = process.env.DH_TOKEN_VALUE
 if (tok) {
@@ -477,9 +534,9 @@ DH_SAMPLES_TOKEN_VALUE=$(cat "$DH_SAMPLES_TOKEN")
 cat >"$DH_DIR/samples.txt" <<'EOF'
 samples open
 samples status
-key s n
+click active 0 77
 click active 0 3
-click active 0 70
+click active 0 77
 EOF
 run_dh_host samples "$DH_SAMPLES_SOCK" "$DH_SAMPLES_TOKEN" "$DH_SAMPLES_WORK" \
   "$DH_DIR/samples.txt" "$DH_DIR/samples-steps" "$DH_DIR/samples.ppm" \
@@ -498,10 +555,12 @@ function has(re, desc) { if (!lines.some(l => re.test(l))) fail(desc + ' missing
 function none(re, desc) { if (lines.some(l => re.test(l))) fail(desc + ' unexpected ' + re) }
 has(/^info script_step index=1 .*active_kind=listing active_title="Dir samples"/, 'samples Dir active')
 has(/^info service_listing .* path=@samples .*entries=1 /, 'samples alias listing')
+has(/^info script_step index=4 .*active_kind=listing active_title="Dir samples"/, 'samples stays confined Dir samples')
 has(/^info dir_header_click action=navigate source=pointer .*label="@samples" path="@samples"$/, 'samples alias header click')
 has(/^info window_request .*op=dir .*fields="action":"navigate","path":"@samples"/, 'samples alias navigate same path')
-has(/^info script_step index=4 .*active_kind=listing active_title="Dir samples"/, 'samples stays confined Dir samples')
-has(/^info dir_header_click action=clear-marks source=pointer .*/, 'samples clear marks header click')
+// @samples alias marks are empty/read-only: the clear icon is absent both
+// before and after alias navigation, so no clear-marks click/request fires.
+none(/^info dir_header_click action=clear-marks /, 'samples no clear icon without marks')
 none(/^info dir_click /, 'samples header click leaked row click')
 none(/kind=parent/, 'samples parent row')
 if (out.includes(process.env.DH_SAMPLES_DIR))

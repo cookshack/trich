@@ -7847,6 +7847,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
               int focused = p->id && v->active_pane &&
                             strcmp(p->id, v->active_pane) == 0;
 
+              /* Blank/icon Dir top-line clicks keep the existing safe no-op
+               * dir_header_click evidence and act as the modeline equivalent
+               * for pane focus/no-op. */
+              host_dir_header_click_request(h, dae, p, scroll_x, header_col,
+                                            "pointer");
               host_mode_info_for_entry(dae, &ml_mi);
               if (dae->id)
                 log_escape_text(dae->id, ml_view, sizeof(ml_view));

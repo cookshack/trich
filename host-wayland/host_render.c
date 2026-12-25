@@ -2621,6 +2621,7 @@ static const char *host_dir_short_home(const char *raw, char *out,
  * name/title remains (mode_key/mode_name/icon metadata stay in logs/icons). */
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap) {
+  const char *p = name ? name : "";
   size_t used = 0;
 
   if (!out || cap == 0)
@@ -2628,8 +2629,29 @@ void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
   out[0] = '\0';
   if (!mi || !mi->valid)
     return;
-  if (name && name[0] && cap > 1)
-    host_modeline_append_text(out, cap, &used, name, 200);
+  /* Strip a leading "<mode_name>:"/"<mode_name> " service title prefix so
+   * visible modelines never start with Text/Dir/Code/Rich/... mode names. */
+  if (mi->mode_name[0]) {
+    size_t ml = strlen(mi->mode_name);
+
+    if (ml > 0 && strncasecmp(p, mi->mode_name, ml) == 0) {
+      const char *q = p + ml;
+
+      if (*q == ':') {
+        q++;
+        while (*q == ' ')
+          q++;
+        p = q;
+      }
+      else if (*q == ' ' || *q == '\t') {
+        while (*q == ' ' || *q == '\t')
+          q++;
+        p = q;
+      }
+    }
+  }
+  if (p[0] && cap > 1)
+    host_modeline_append_text(out, cap, &used, p, 200);
 }
 
 /* Bounded, control-free, home-shortened editable buffer directory text. */
@@ -2665,18 +2687,38 @@ int host_modeline_core_dir_text(const Host *h, char *out, size_t cap) {
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (!h || !h->core || slice_current_index(h->core) < 0 ||
-      host_special_on_active_pane(h))
+  if (!h)
     return 0;
-  if (h->opt.work_dir && h->opt.work_dir[0] == '/')
-    src = h->opt.work_dir;
-  else if (h->launch_cwd[0])
-    src = h->launch_cwd;
-  else if (getcwd(cwd, sizeof(cwd)))
-    src = cwd;
-  if (!src || !src[0])
-    return 0;
-  snprintf(raw, sizeof(raw), "%s", src);
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    if (!v || v->n_panes != 0 || !v->has_buffer)
+      return 0;
+    if (!host_active_current_dir(h, raw, sizeof(raw)) || !raw[0]) {
+      if (h->opt.work_dir && h->opt.work_dir[0] == '/')
+        snprintf(raw, sizeof(raw), "%s", h->opt.work_dir);
+      else if (h->launch_cwd[0])
+        snprintf(raw, sizeof(raw), "%s", h->launch_cwd);
+      else if (getcwd(cwd, sizeof(cwd)))
+        snprintf(raw, sizeof(raw), "%s", cwd);
+      else
+        return 0;
+    }
+  }
+  else {
+    if (!h->core || slice_current_index(h->core) < 0 ||
+        host_special_on_active_pane(h))
+      return 0;
+    if (h->opt.work_dir && h->opt.work_dir[0] == '/')
+      src = h->opt.work_dir;
+    else if (h->launch_cwd[0])
+      src = h->launch_cwd;
+    else if (getcwd(cwd, sizeof(cwd)))
+      src = cwd;
+    if (!src || !src[0])
+      return 0;
+    snprintf(raw, sizeof(raw), "%s", src);
+  }
   host_dir_short_home(raw, shortp, sizeof(shortp));
   host_modeline_append_text(out, cap, &used, shortp, cap > 1 ? cap - 1 : 0);
   return out[0] ? 1 : 0;
@@ -3004,8 +3046,13 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
                                h->status_top, g))
     return 0;
   dir[0] = '\0';
-  editable = h->core && slice_current_index(h->core) >= 0 &&
-             !host_special_on_active_pane(h);
+  editable = (h->core && slice_current_index(h->core) >= 0 &&
+              !host_special_on_active_pane(h));
+  if (h->svc) {
+    const ServiceView *lv = service_client_view(h->svc);
+
+    editable = lv && lv->n_panes == 0 && lv->has_buffer;
+  }
   if (editable)
     (void)host_modeline_core_dir_text(h, dir, sizeof(dir));
   host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL);
@@ -12003,24 +12050,33 @@ static void host_log_modeline_line(const char *surface,
                                    int focused, int clickable,
                                    const char *dir_text, int modeline_rows,
                                    int content_rows, int body_rows,
-                                   int clear_icon, int close_visible) {
+                                   int clear_icon, int close_visible,
+                                   const char *label_text) {
   char safe_dir[256];
   char dirbuf[512];
+  char safe_label[256];
+  char labelbuf[512];
 
   safe_dir[0] = '\0';
   dirbuf[0] = '\0';
+  safe_label[0] = '\0';
+  labelbuf[0] = '\0';
   if (dir_text && dir_text[0]) {
     host_close_buffer_safe_target(dir_text, safe_dir, sizeof(safe_dir));
     log_escape_text_limit(safe_dir, dirbuf, sizeof(dirbuf), 180);
+  }
+  if (label_text && label_text[0]) {
+    host_close_buffer_safe_target(label_text, safe_label, sizeof(safe_label));
+    log_escape_text_limit(safe_label, labelbuf, sizeof(labelbuf), 200);
   }
   if (!mi || !mi->valid) {
     printf("info host_modeline surface=%s pane=%s view=- mode_key=- "
            "mode_name=- lang=- icon=blank icon_kind=none modified=0 disk=0 "
            "clickable=0 icon_x=0 icon_y=0 icon_w=0 icon_h=0 slot=0 "
            "save_x=0 save_y=0 save_w=0 save_h=0 pane_x=0 pane_y=0 pane_w=0 "
-           "pane_h=0 row_y=0 row_h=0 dir=\"\" dir_x=0 dir_y=0 dir_w=0 "
-           "dir_h=0 close_x=0 close_y=0 close_w=0 close_h=0 "
-           "close_visible=0 modeline_rows=0 content_rows=0 body_rows=0 "
+           "pane_h=0 row_y=0 row_h=0 label=\"\" dir=\"\" dir_x=0 dir_y=0 "
+           "dir_w=0 dir_h=0 close_present=0 close_x=0 close_y=0 close_w=0 "
+           "close_h=0 close_visible=0 modeline_rows=0 content_rows=0 body_rows=0 "
            "clear_icon=0 focused=%d source=modeline\n",
            surface ? surface : "", pane && pane[0] ? pane : "-", focused);
     fflush(stdout);
@@ -12031,8 +12087,9 @@ static void host_log_modeline_line(const char *surface,
          "clickable=%d "
          "icon_x=%d icon_y=%d icon_w=%d icon_h=%d slot=%d save_x=%d "
          "save_y=%d save_w=%d save_h=%d pane_x=%d pane_y=%d pane_w=%d "
-         "pane_h=%d row_y=%d row_h=%d dir=\"%s\" dir_x=%d dir_y=%d dir_w=%d "
-         "dir_h=%d close_x=%d close_y=%d close_w=%d close_h=%d "
+         "pane_h=%d row_y=%d row_h=%d label=\"%s\" dir=\"%s\" dir_x=%d "
+         "dir_y=%d dir_w=%d dir_h=%d close_present=%d close_x=%d "
+         "close_y=%d close_w=%d close_h=%d "
          "close_visible=%d modeline_rows=%d content_rows=%d body_rows=%d "
          "clear_icon=%d focused=%d source=modeline\n",
          mi->surface, pane && pane[0] ? pane : "-", view_esc ? view_esc : "-",
@@ -12043,10 +12100,11 @@ static void host_log_modeline_line(const char *surface,
          g ? g->save_x : 0, g ? g->save_y : 0, g ? g->save_w : 0,
          g ? g->save_h : 0, g ? g->pane_x0 : 0, g ? g->pane_y0 : 0,
          g ? g->pane_x1 - g->pane_x0 : 0, g ? g->pane_y1 - g->pane_y0 : 0,
-         g ? g->row_y0 : 0, g ? g->row_y1 - g->row_y0 : 0, dirbuf,
+         g ? g->row_y0 : 0, g ? g->row_y1 - g->row_y0 : 0, labelbuf, dirbuf,
          g ? g->dir_x : 0, g ? g->dir_y : 0, g ? g->dir_w : 0,
-         g ? g->dir_h : 0, g ? g->close_x : 0, g ? g->close_y : 0,
-         g ? g->close_w : 0, g ? g->close_h : 0, close_visible,
+         g ? g->dir_h : 0, g ? g->close_present : 0, g ? g->close_x : 0,
+         g ? g->close_y : 0, g ? g->close_w : 0, g ? g->close_h : 0,
+         close_visible,
          modeline_rows, content_rows, body_rows, clear_icon, focused);
   fflush(stdout);
 }
@@ -12060,13 +12118,11 @@ static void host_log_modeline(Host *h) {
   char pane[96];
   int s;
   int W;
-  int H;
 
   if (!h)
     return;
   s = h->scale > 0 ? h->scale : 1;
   W = h->width * s;
-  H = h->height * s;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
 
@@ -12088,8 +12144,10 @@ static void host_log_modeline(Host *h) {
         int clear_icon = 0;
         int close_visible = 0;
         char dirtext[1024];
+        char labeltext[256];
 
         dirtext[0] = '\0';
+        labeltext[0] = '\0';
         vbuf[0] = '\0';
         pane[0] = '\0';
         if (qe && qe->id)
@@ -12123,6 +12181,19 @@ static void host_log_modeline(Host *h) {
         }
         if (ok && !is_dir && qe && qe->editable)
           (void)host_modeline_dir_text(h, qe, dirtext, sizeof(dirtext));
+        if (ok && !is_dir && mi.valid) {
+          const char *nm = qe && qe->buffer_name && qe->buffer_name[0]
+                               ? qe->buffer_name
+                               : (qe && qe->title && qe->title[0]
+                                      ? qe->title
+                                      : (v->buffer_name ? v->buffer_name : ""));
+          size_t lu;
+
+          host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
+          lu = strlen(labeltext);
+          if (qe && qe->modified_on_disk && lu + 8 < sizeof(labeltext))
+            strcat(labeltext, " [disk]");
+        }
         if (ok && is_dir && qe) {
           HostDirHeaderGeom hg;
           int cols = host_pane_content_cols_for(h, q, qe);
@@ -12139,7 +12210,7 @@ static void host_log_modeline(Host *h) {
                                ok ? &g : NULL, focused,
                                ok ? g.clickable : 0, dirtext, mr,
                                content_rows, body_rows, clear_icon,
-                               close_visible);
+                               close_visible, labeltext);
       }
       return;
     }
@@ -12159,15 +12230,21 @@ static void host_log_modeline(Host *h) {
       memset(&g, 0, sizeof(g));
       have_g = host_core_modeline_geom(h, &g);
       (void)host_modeline_core_dir_text(h, dirtext, sizeof(dirtext));
-      host_log_modeline_line("service", "-", vbuf[0] ? vbuf : "-", &mi,
-                             mi.modified, 0, have_g ? &g : NULL, 1,
-                             have_g ? g.clickable : 0, dirtext, 1,
-                             local_rows + 1, local_rows, 0,
-                             have_g && g.close_present ? 1 : 0);
+      {
+        char labeltext[256];
+        const char *nm = v->buffer_name ? v->buffer_name : "";
+
+        host_modeline_label(&mi, nm, labeltext, sizeof(labeltext));
+        host_log_modeline_line("service", "-", vbuf[0] ? vbuf : "-", &mi,
+                               mi.modified, 0, have_g ? &g : NULL, 1,
+                               have_g ? g.clickable : 0, dirtext, 1,
+                               local_rows + 1, local_rows, 0,
+                               have_g && g.close_present ? 1 : 0, labeltext);
+      }
       return;
     }
     host_log_modeline_line("service", "-", "-", NULL, 0, 0, NULL, 0, 0,
-                           "", 0, 0, 0, 0, 0);
+                           "", 0, 0, 0, 0, 0, "");
     return;
   }
   if (h->core && host_mode_info_current(h, &mi, &e, &p)) {
@@ -12186,17 +12263,23 @@ static void host_log_modeline(Host *h) {
     memset(&g, 0, sizeof(g));
     have_g = host_core_modeline_geom(h, &g);
     (void)host_modeline_core_dir_text(h, dirtext, sizeof(dirtext));
-    host_log_modeline_line("core", "-", vbuf[0] ? vbuf : "-", &mi,
-                           mi.modified, 0, have_g ? &g : NULL, 1,
-                           have_g ? g.clickable : 0, dirtext, 1,
-                           local_rows, local_rows, 0,
-                           have_g && g.close_present ? 1 : 0);
+    {
+      char labeltext[256];
+      const char *nm = slice_current_name(h->core);
+
+      host_modeline_label(&mi, nm ? nm : "", labeltext, sizeof(labeltext));
+      host_log_modeline_line("core", "-", vbuf[0] ? vbuf : "-", &mi,
+                             mi.modified, 0, have_g ? &g : NULL, 1,
+                             have_g ? g.clickable : 0, dirtext, 1,
+                             local_rows, local_rows, 0,
+                             have_g && g.close_present ? 1 : 0, labeltext);
+    }
     return;
   }
   if (!h->core)
     return;
   host_log_modeline_line("core", "-", "-", NULL, 0, 0, NULL, 0, 0, "",
-                         0, 0, 0, 0, 0);
+                         0, 0, 0, 0, 0, "");
 }
 
 

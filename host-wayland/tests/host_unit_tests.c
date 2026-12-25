@@ -168,14 +168,48 @@ static void test_escapes_axes(void) {
   CHECK(!axis_is_touchpad(WL_POINTER_AXIS_SOURCE_WHEEL), "wheel not touchpad");
 }
 
+static void test_modeline_label(void) {
+  HostModeInfo mi;
+  char out[64];
+
+  memset(&mi, 0, sizeof(mi));
+  mi.valid = 1;
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Dir");
+  snprintf(mi.mode_key, sizeof(mi.mode_key), "%s", "dir");
+  host_modeline_label(&mi, "alpha.txt", out, sizeof(out));
+  CHECK_STR(out, "alpha.txt", "modeline label has no mode-name prefix");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Code");
+  host_modeline_label(&mi, "Code: Fix parser", out, sizeof(out));
+  CHECK_STR(out, "Fix parser", "modeline label strips Code: title prefix");
+  host_modeline_label(&mi, "Directory.txt", out, sizeof(out));
+  CHECK_STR(out, "Directory.txt", "modeline label keeps non-prefix names");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "JavaScript");
+  host_modeline_label(&mi, "a\tb\n.c", out, sizeof(out));
+  CHECK_STR(out, "ab.c", "modeline label strips controls");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Rich");
+  host_modeline_label(&mi, "Rich: note.md", out, sizeof(out));
+  CHECK_STR(out, "note.md", "modeline label strips Rich: title prefix");
+  host_modeline_label(&mi, "\xe4\xb8\xad\xe6\x96\x87.txt", out, sizeof(out));
+  CHECK_STR(out, "\xe4\xb8\xad\xe6\x96\x87.txt", "modeline label UTF-8 preserved");
+  host_modeline_label(&mi, "alpha.txt", out, 4);
+  CHECK_STR(out, "alp", "modeline label bounded/truncated");
+  mi.valid = 0;
+  host_modeline_label(&mi, "alpha.txt", out, sizeof(out));
+  CHECK_STR(out, "", "invalid modeline metadata has empty label");
+  host_modeline_label(NULL, "alpha.txt", out, sizeof(out));
+  CHECK_STR(out, "", "null modeline metadata has empty label");
+}
+
 static void test_dir_header_geom(void) {
   ServiceViewEntry ae;
+  ServiceViewEntry ae_marks;
   ServiceListingHeaderSegment segs[4] = {
     { "/", "/", "root" },
     { "home", "/home", "segment" },
     { "matt", "/home/matt", "segment" },
     { "sub", "/home/matt/sub", "segment" },
   };
+  char *marks[1] = { (char *)"/home/matt" };
   HostDirHeaderGeom g;
   int seg = -1;
   char longp[HOST_DIR_HEADER_PATH_MAX + 2];
@@ -192,8 +226,12 @@ static void test_dir_header_geom(void) {
   CHECK_INT(g.seg_sep[2], 8, "component separator col");
   CHECK_INT(g.seg_start[2], 9, "second component start");
   CHECK_INT(g.path_end, 17, "header path end");
-  CHECK_INT(g.clear_start, 29, "clear start pinned right");
-  CHECK_INT(g.path_limit, 28, "path limit before clear");
+  CHECK_INT(g.close_present, 1, "close slot present");
+  CHECK_INT(g.close_start, 38, "close slot right aligned");
+  CHECK_INT(g.close_w, HOST_DIR_HEADER_CLOSE_COLS, "close slot width");
+  CHECK_INT(g.clear_present, 0, "clear icon absent without marks");
+  CHECK_INT(g.clear_start, -1, "no clear start without marks");
+  CHECK_INT(g.path_limit, 37, "path limit before close slot");
   CHECK_INT(host_dir_header_hit(&ae, 40, 0, 3, &seg), 1, "hit root");
   CHECK_INT(seg, 0, "root index");
   CHECK_INT(host_dir_header_hit(&ae, 40, 0, 4, &seg), 1, "hit home");
@@ -203,14 +241,41 @@ static void test_dir_header_geom(void) {
   CHECK_INT(seg, 2, "matt index");
   CHECK_INT(host_dir_header_hit(&ae, 40, 0, 14, &seg), 1, "hit sub");
   CHECK_INT(seg, 3, "sub index");
-  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 29, &seg), 2, "clear control hit");
-  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 39, &seg), 2, "clear control end hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 38, &seg), 3, "close control hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 39, &seg), 3, "close control end hit");
+  CHECK_INT(host_dir_header_hit(&ae, 40, 0, 29, &seg), 0, "no clear slot without marks");
   CHECK_INT(host_dir_header_hit(&ae, 40, 0, 0, &seg), 0, "icon region not path hit");
   CHECK_INT(host_dir_header_hit(&ae, 40, 10, 3, &seg), 0, "scrolled root off/separator no hit");
   CHECK_INT(host_dir_header_hit(&ae, 40, 10, 4, &seg), 1, "scrolled logical col maps segment");
   CHECK_INT(seg, 3, "scrolled sub index");
   CHECK_INT(host_dir_header_hit(&ae, 12, 0, 3, &seg), 1, "narrow pane root hit");
   CHECK_INT(host_dir_header_hit(&ae, 12, 0, 20, &seg), 0, "out-of-bounds col no hit");
+
+  ae_marks = ae;
+  ae_marks.n_listing_marks = 1;
+  ae_marks.listing_marks = marks;
+  CHECK(host_dir_header_geom(&ae_marks, 40, &g) == 1, "marked header geom ok");
+  CHECK_INT(g.clear_present, 1, "clear icon present with marks");
+  CHECK_INT(g.clear_start, 35, "clear icon before close slot");
+  CHECK_INT(g.clear_w, HOST_DIR_HEADER_CLEAR_COLS, "clear icon width");
+  CHECK_INT(g.close_start, 38, "close slot stays right aligned with marks");
+  CHECK_INT(g.path_limit, 34, "path limit recomputed around clear+close");
+  CHECK_INT(host_dir_header_hit(&ae_marks, 40, 0, 35, &seg), 2,
+            "clear icon hit with marks");
+  CHECK_INT(host_dir_header_hit(&ae_marks, 40, 0, 36, &seg), 2,
+            "clear icon end hit with marks");
+  CHECK_INT(host_dir_header_hit(&ae_marks, 40, 0, 38, &seg), 3,
+            "close slot precedence over clear/path");
+  CHECK_INT(host_dir_header_hit(&ae_marks, 40, 0, 34, &seg), 0,
+            "path limit excludes cell before clear icon");
+  CHECK(host_dir_header_geom(&ae, 12, &g) == 1, "tiny header geom ok");
+  CHECK_INT(g.close_present, 0, "tiny pane hides close slot");
+  CHECK_INT(g.close_start, -1, "tiny pane no close start");
+  CHECK_INT(g.clear_present, 0, "tiny pane hides clear icon");
+  CHECK_INT(g.path_limit, 12, "tiny pane full path limit");
+  CHECK(host_dir_header_geom(&ae_marks, 14, &g) == 1, "narrow marked geom ok");
+  CHECK_INT(g.close_present, 1, "narrow marked keeps close slot");
+  CHECK_INT(g.clear_present, 0, "narrow marked hides clear icon");
   CHECK(host_dir_header_target_reason("/tmp/x") == NULL, "absolute target allowed");
   CHECK(host_dir_header_target_reason("@home/sub") == NULL, "alias target allowed");
   CHECK(host_dir_header_target_reason(".") == NULL, "relative target syntactically safe");
@@ -306,10 +371,17 @@ static void test_css_syntax_meta(void) {
 
 static void test_icon_mode(ShmBuffer *b) {
   int a = count_framebuffer_ink(b);
+  HostColor white = { 255, 255, 255 };
 
   host_draw_mode_icon(NULL, b, HOST_MODE_ICON_TEXT, "text", NULL, 4, 4, 16,
-                      1, (HostColor){ 255, 255, 255 }, 0, 0, b->w, b->h);
+                      1, white, 0, 0, b->w, b->h);
   CHECK(count_framebuffer_ink(b) > a, "procedural fallback icon draws ink");
+  a = count_framebuffer_ink(b);
+  host_draw_modeline_close_icon(b, 4, 4, 14, 1, white, 0, 0, b->w, b->h);
+  CHECK(count_framebuffer_ink(b) > a, "modeline close x icon draws ink");
+  a = count_framebuffer_ink(b);
+  host_draw_dir_clear_icon(b, 4, 4, 14, 1, white, 0, 0, b->w, b->h);
+  CHECK(count_framebuffer_ink(b) > a, "Dir clear-marks tick icon draws ink");
 }
 
 static void test_icon_font(void) {
@@ -574,6 +646,7 @@ int main(void) {
   test_paths_man_actions();
   test_css_syntax_meta();
   test_escapes_axes();
+  test_modeline_label();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

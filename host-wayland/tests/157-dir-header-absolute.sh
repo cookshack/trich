@@ -81,11 +81,12 @@ LA_COL_ROOT=$(la_header_col "$LA_DEEP_ABS" "/")
 LA_COL_FIRST=$(la_header_col "$LA_DEEP_ABS" "$LA_FIRST_ABS")
 LA_COL_SUB=$(la_header_col "$LA_DEEP_ABS" "$LA_SUB_ABS")
 LA_COL_WORK=$(la_header_col "$LA_SUB_ABS" "$LA_WORK_ABS")
-# At width 800 the host content viewport is 81 cols; "clear marks" occupies the
-# trailing 11 cells so the pinned path area ends at logical col 69. After
-# scroll-to-x max the deepest segment ends exactly at that path limit, so the
-# second-last clipped segment is clickable at path_limit - last - sep - offset.
-LA_PATH_LIMIT=69
+# At width 800 the host content viewport is 81 cols; the close-x slot occupies
+# the trailing 2 cells with a gap cell so the pinned path area ends at logical
+# col 78 when no marks/clear icon are present. After scroll-to-x max the
+# deepest segment ends exactly at that path limit, so the second-last clipped
+# segment is clickable at path_limit - last - sep - offset.
+LA_PATH_LIMIT=78
 LA_LAST_LABEL=$(basename "$LA_LONG_ABS")
 LA_MID_LABEL=$(basename "$LA_MID_ABS")
 LA_MID_START=$((LA_PATH_LIMIT - ${#LA_LAST_LABEL} - 1 - ${#LA_MID_LABEL}))

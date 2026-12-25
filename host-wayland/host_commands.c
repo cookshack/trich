@@ -6361,12 +6361,15 @@ static int host_close_buffer_entry_exec(Host *h, const ServiceViewEntry *e,
                                         const char *source, const char *action) {
   const char *raw;
   char safe[256];
+  char view_id[160];
   int file_backed;
 
-  if (!h || !e || !e->id || !e->id[0]) {
+  view_id[0] = '\0';
+  if (e && e->id && e->id[0])
+    snprintf(view_id, sizeof(view_id), "%s", e->id);
+  if (!h || !e || !view_id[0]) {
     host_close_buffer_result_log(h, "close", source, action, "none",
-                                 e && e->id ? e->id : "", "", 0, 0,
-                                 "no_target", 1);
+                                 view_id, "", 0, 0, "no_target", 1);
     return 0;
   }
   if (host_entry_is_markdown(e) && e->markdown.source_path &&
@@ -6382,17 +6385,17 @@ static int host_close_buffer_entry_exec(Host *h, const ServiceViewEntry *e,
   host_close_buffer_safe_target(raw, safe, sizeof(safe));
   file_backed = host_entry_is_file_backed(e);
   if (file_backed && e->modified) {
-    host_prompt_open(h, "close-buffer", safe, e->id, "", "");
-    host_close_buffer_result_log(h, "prompt", source, "prompt", "", e->id,
+    host_prompt_open(h, "close-buffer", safe, view_id, "", "");
+    host_close_buffer_result_log(h, "prompt", source, "prompt", "", view_id,
                                  safe, 1, 0, "", 1);
     printf("info host_prompt_result kind=close-buffer action=prompt "
            "choice=none ok=1 result=awaiting_choice view=%s path=\"%s\" "
            "no_mutation=1\n",
-           e->id, safe);
+           view_id, safe);
     fflush(stdout);
     return 1;
   }
-  if (host_close_buffer_send(h, e->id, safe, source, action, "none")) {
+  if (host_close_buffer_send(h, view_id, safe, source, action, "none")) {
     host_log_tab_bar("ok", "close-buffer", service_client_view(h->svc));
     return 1;
   }
@@ -6475,9 +6478,11 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
     if (e && e->id && e->id[0])
       return host_close_buffer_entry_exec(h, e, source, "close");
     if (p->view && p->view[0]) {
-      int ok = host_close_buffer_send(h, p->view, "", source, "close",
-                                      "none");
+      char view_id[160];
+      int ok;
 
+      snprintf(view_id, sizeof(view_id), "%s", p->view);
+      ok = host_close_buffer_send(h, view_id, "", source, "close", "none");
       if (ok)
         h->redraw_needed = 1;
       return ok;
@@ -6491,17 +6496,21 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
     if (e && e->id && e->id[0])
       return host_close_buffer_entry_exec(h, e, source, "close");
     if (v->focus && v->focus[0]) {
-      int ok = host_close_buffer_send(h, v->focus, "", source, "close",
-                                      "none");
+      char view_id[160];
+      int ok;
 
+      snprintf(view_id, sizeof(view_id), "%s", v->focus);
+      ok = host_close_buffer_send(h, view_id, "", source, "close", "none");
       if (ok)
         h->redraw_needed = 1;
       return ok;
     }
     if (v->active_view && v->active_view[0]) {
-      int ok = host_close_buffer_send(h, v->active_view, "", source, "close",
-                                      "none");
+      char view_id[160];
+      int ok;
 
+      snprintf(view_id, sizeof(view_id), "%s", v->active_view);
+      ok = host_close_buffer_send(h, view_id, "", source, "close", "none");
       if (ok)
         h->redraw_needed = 1;
       return ok;

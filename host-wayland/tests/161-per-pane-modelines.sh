@@ -525,6 +525,7 @@ printf 'cursor-probe 0 0\n' >"$M161_DIR/static.txt"
 run_m161_host light "$M161_DIR/static.txt" --theme light
 run_m161_host windowed "$M161_DIR/static.txt" --windowed-view
 run_m161_host tiny "$M161_DIR/static.txt" --width 240 --height 140
+run_m161_host modern "$M161_DIR/static.txt" --theme modern-dark
 M161_DIR="$M161_DIR" M161_TOKEN_VALUE="$M161_TOKEN_VALUE" node <<'NODE'
 const Fs = require('fs')
 const dir = process.env.M161_DIR
@@ -537,7 +538,7 @@ function canReadPpm(file) {
   if (b.subarray(0, 2).toString() !== 'P6') fail('bad ppm ' + file)
   return b.length > 100
 }
-for (const name of [ 'light', 'windowed', 'tiny' ]) {
+for (const name of [ 'light', 'windowed', 'tiny', 'modern' ]) {
   const text = Fs.readFileSync(dir + '/' + name + '.out', 'utf8')
   const mls = text.split('\n').filter(l => l.startsWith('info host_modeline ') && / source=modeline$/.test(l))
   if (mls.length < 4) fail(name + ' missing per-pane modelines: ' + mls.length)
@@ -546,11 +547,44 @@ for (const name of [ 'light', 'windowed', 'tiny' ]) {
     if (!l) fail(name + ' missing pane modeline ' + pane)
     if (fnum(l, 'clickable') !== 1) fail(name + ' pane modeline not clickable')
     if (!(fnum(l, 'pane_w') > 0 && fnum(l, 'row_h') > 0)) fail(name + ' bad geometry')
+    const px = fnum(l, 'pane_x'), py = fnum(l, 'pane_y')
+    const pw = fnum(l, 'pane_w'), ry = fnum(l, 'row_y'), rh = fnum(l, 'row_h')
+    const cp = fnum(l, 'close_present'), cx = fnum(l, 'close_x')
+    const cw = fnum(l, 'close_w'), cy = fnum(l, 'close_y'), ch = fnum(l, 'close_h')
+    if (cp === 1) {
+      if (!(cw > 0 && ch > 0 && cy === ry && ch === rh))
+        fail(name + ' close slot row geometry wrong: ' + l)
+      if (cx < px || cx + cw > px + pw + 0.01)
+        fail(name + ' close slot overflow: ' + l)
+    } else if (cp !== 0 || cw !== 0) {
+      fail(name + ' hidden close slot must have zero geometry: ' + l)
+    }
+    const dw = fnum(l, 'dir_w'), dx = fnum(l, 'dir_x')
+    if (dw > 0) {
+      const right = cp === 1 ? cx : px + pw
+      if (dx < px || dx + dw > right + 0.01)
+        fail(name + ' dir region overlap/overflow: ' + l)
+    }
+    if (/ surface=dir /.test(l)) {
+      if (fnum(l, 'modeline_rows') !== 0 || ry !== py)
+        fail(name + ' Dir top-line geometry wrong: ' + l)
+      if ((l.match(/ label="([^"]*)"/) || [])[1] !== '')
+        fail(name + ' Dir top line drew a visible label: ' + l)
+    }
+    if (/ surface=editable /.test(l)) {
+      const label = (l.match(/ label="([^"]*)"/) || [])[1] || ''
+      if (/^(Text|Dir|Code|Rich|JavaScript|Go|CSS)[ :]/.test(label))
+        fail(name + ' editable label has mode-name text: ' + l)
+      if (name !== 'tiny' && !(/ dir_w=[1-9]/.test(l)))
+        fail(name + ' editable dir missing: ' + l)
+    }
   }
   if (!canReadPpm(dir + '/' + name + '.ppm')) fail(name + ' ppm missing')
 }
 const light = Fs.readFileSync(dir + '/light.out', 'utf8')
 if (!/info host_theme theme=light/.test(light)) fail('light theme log missing')
+const modern = Fs.readFileSync(dir + '/modern.out', 'utf8')
+if (!/info host_theme theme=modern-dark/.test(modern)) fail('modern theme log missing')
 const win = Fs.readFileSync(dir + '/windowed.out', 'utf8')
 if (!/info service_window |windowed|has_window=1/.test(win)) fail('windowed evidence missing')
 // Existing 4-pane geometry remains identical across light/windowed; narrow
@@ -574,9 +608,112 @@ for (const l of Fs.readFileSync(dir + '/tiny.out', 'utf8').split('\n')) {
     fail('tiny pane modeline icon overflow: ' + l)
 }
 if (!canReadPpm(dir + '/light.ppm') || !canReadPpm(dir + '/windowed.ppm') ||
-    !canReadPpm(dir + '/tiny.ppm'))
+    !canReadPpm(dir + '/tiny.ppm') || !canReadPpm(dir + '/modern.ppm'))
   fail('variant ppm missing')
-console.log('  dark/light/windowed/narrow/tiny modeline geometry/PPM PASS')
+console.log('  dark/light/windowed/narrow/tiny/modern modeline geometry/PPM PASS')
+NODE
+
+# ---- 4b. Per-pane close x across editable/Dir/Code/top (close precedence) ---
+# Reuse the live 4-pane service (geometry from setup): close x on editable and
+# Dir closes via normal close-buffer; Code/top close x sends the same normal
+# close-buffer request for the owning pane's view (service may reject with
+# unsupported_view_kind until the all-buffers logic slice; no host mutation/
+# focus/no-op fallback).
+M161_DIR="$M161_DIR" node <<'NODE'
+const Fs = require('fs')
+const dir = process.env.M161_DIR
+const meta = JSON.parse(Fs.readFileSync(dir + '/meta.json', 'utf8'))
+const text = Fs.readFileSync(dir + '/setup.out', 'utf8')
+const lines = text.split('\n')
+const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+const scale = Number((vp.match(/scale=(\d+)/) || [])[1]) || 1
+const last = new Map()
+for (const l of lines) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  const pane = (l.match(/ pane=([^ ]+)/) || [])[1]
+  const view = (l.match(/ view="([^"]+)"/) || [])[1] || ''
+  const surface = (l.match(/ surface=([^ ]+)/) || [])[1]
+  const cx = Number((l.match(/ close_x=(-?\d+)/) || [])[1])
+  const cy = Number((l.match(/ close_y=(-?\d+)/) || [])[1])
+  const cw = Number((l.match(/ close_w=(-?\d+)/) || [])[1])
+  const ch = Number((l.match(/ close_h=(-?\d+)/) || [])[1])
+  const cp = Number((l.match(/ close_present=(\d+)/) || [])[1])
+  if (pane) last.set(pane, { pane, view, surface, cx, cy, cw, ch, cp })
+}
+const metaOut = {}
+const script = []
+for (const [name, pane] of [['alpha', meta.alphaId], ['dir', meta.dirId],
+                             ['code', meta.codeId], ['proc', meta.procId]]) {
+  const g = last.get(pane)
+  if (!g || g.cp !== 1 || !g.view || !(g.cw > 0))
+    throw new Error('161 closex geometry missing for ' + name + ': ' + JSON.stringify(g))
+  const x = (g.cx + g.cw / 2) / scale
+  const y = (g.cy + g.ch / 2) / scale
+  metaOut[name] = { ...g, click: 'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3) }
+  script.push(metaOut[name].click)
+}
+Fs.writeFileSync(dir + '/closex.json', JSON.stringify(metaOut, null, 2))
+Fs.writeFileSync(dir + '/closex.txt', script.join('\n') + '\n')
+NODE
+mkdir -p "$M161_DIR/closex"
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
+  --socket "$M161_SOCK" --token-file "$M161_TOKEN" \
+  --host-token-file "$M161_HOSTTOKEN" --role edit --work "$M161_W" \
+  --exit-after-ready --script "$M161_DIR/closex.txt" --ppm "$M161_DIR/closex.ppm" \
+  --width 800 --height 400 >"$M161_DIR/closex.out" 2>"$M161_DIR/closex.err"
+CLX_RC=$?
+set -e
+[ "$CLX_RC" -eq 0 ] || {
+  echo "test: 161 closex host exited $CLX_RC" >&2
+  cat "$M161_DIR/closex.out" "$M161_DIR/closex.err" >&2 || true
+  exit 1
+}
+grep -q '^stage ready ' "$M161_DIR/closex.err" || {
+  echo "test: 161 closex missing ready" >&2
+  exit 1
+}
+M161_DIR="$M161_DIR" node <<'NODE'
+const Fs = require('fs')
+const dir = process.env.M161_DIR
+const meta = JSON.parse(Fs.readFileSync(dir + '/closex.json', 'utf8'))
+const text = Fs.readFileSync(dir + '/closex.out', 'utf8')
+const lines = text.split('\n')
+function fail(m) { console.error('test: 161 closex ' + m); process.exit(1) }
+function one(re, desc) {
+  if (!lines.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+function none(re, desc) {
+  if (lines.some(l => re.test(l))) fail(desc + ' unexpected ' + re)
+}
+for (const name of ['alpha', 'dir', 'code', 'proc']) {
+  const m = meta[name]
+  one(new RegExp('^info window_request .* op=close-buffer .*"view":"' + m.view + '"'), name + ' close-buffer request')
+  one(new RegExp('^info host_close_buffer phase=close source=pointer action=close choice=none view=' + m.view + ' '), name + ' close log')
+  one(new RegExp('^info host_close_buffer .* source=pointer action=close .* view=' + m.view + ''), name + ' pointer close target')
+}
+one(/^info host_close_buffer phase=close source=pointer action=close .* view=[^ ]+ .*response_ok=1 .*no_mutation=0/, 'editable/Dir close succeeded')
+// Close hit takes precedence over modeline focus/no-op (no focus request or
+// modeline pointer log from close clicks).
+none(/^info host_modeline_pointer /, 'close click did not fall through to modeline focus/noop')
+// Final rendered frame after closes has no editable/Dir views (alpha+Dir
+// closed; Code/top rejected unchanged by service close-buffer semantics).
+const paneMl = new Map()
+for (const l of lines) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  const pane = (l.match(/ pane=([^ ]+)/) || [])[1]
+  if (pane) paneMl.set(pane, l)
+}
+for (const [pane, l] of paneMl) {
+  if (/ surface=editable /.test(l)) fail('editable view remained after closex ' + pane + ': ' + l)
+  if (/ surface=dir /.test(l)) fail('Dir view remained after closex ' + pane + ': ' + l)
+}
+const codeLog = lines.find(l => l.startsWith('info host_close_buffer ') &&
+  new RegExp(' view=' + meta.code.view + ' ').test(l))
+const procLog = lines.find(l => l.startsWith('info host_close_buffer ') &&
+  new RegExp(' view=' + meta.proc.view + ' ').test(l))
+if (!codeLog || !procLog) fail('Code/top close logs missing')
+console.log('  close x editable/Dir close + Code/top close-buffer requests/precedence PASS')
 NODE
 
 # ---- 5. Blank-startup/hidden tab bar geometry + zero-tab hidden bar ---------
@@ -698,15 +835,643 @@ if (b.subarray(0, 2).toString() !== 'P6') { console.error('test: 161 core blank 
 console.log('  core blank startup modeline at content_top (no tab bar) PASS')
 NODE
 
+# ---- 5b. Editable dir right-align/per-pane cwd + close-x/Dir focus/dirty prompt
+ED_DIR="$M161_DIR/edml"
+ED_HOME="$ED_DIR/home"
+ED_WORK="$ED_HOME/proj"
+ED_RT="$ED_DIR/runtime"
+ED_STEPS_GEOM="$ED_DIR/steps-geom"
+ED_STEPS_ACT="$ED_DIR/steps-act"
+mkdir -p "$ED_RT" "$ED_WORK/sub" "$ED_WORK/moved" "$ED_WORK/docs" \
+  "$ED_STEPS_GEOM" "$ED_STEPS_ACT"
+chmod 700 "$ED_RT"
+printf 'a1 secret-free\na2\na3\n' >"$ED_WORK/alpha.txt"
+printf 'o1\no2\n' >"$ED_WORK/sub/one.txt"
+printf '# note\n' >"$ED_WORK/docs/note.md"
+printf '{"type":"server.connected","data":{}}\n' >"$ED_DIR/empty.events"
+"$GO_WRAPPER" --service socket --runtime-dir "$ED_RT" --work "$ED_WORK" \
+  --context-id ctx-host-161-edml --role command --subscribe-queue 8 \
+  --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$ED_DIR/empty.events" \
+  >"$ED_DIR/svc.out" 2>"$ED_DIR/svc.err" &
+ED_SVC_PID=$!
+i=0
+while [ ! -S "$ED_RT/context.sock" ] && [ "$i" -lt 500 ]; do
+  if ! kill -0 "$ED_SVC_PID" 2>/dev/null; then
+    echo "test: 161 edml service exited early" >&2
+    cat "$ED_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$ED_RT/context.sock" ] || {
+  echo "test: 161 edml service socket missing" >&2
+  cat "$ED_DIR/svc.err" >&2 || true
+  exit 1
+}
+ed_run_host() {
+  ed_name=$1
+  ed_script=$2
+  shift 2
+  ed_steps="$ED_DIR/steps-$ed_name"
+  mkdir -p "$ed_steps"
+  set +e
+  HOME="$ED_HOME" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+    timeout 45 "$BIN" --socket "$ED_RT/context.sock" --token-file "$ED_RT/token" \
+    --role edit --work "$ED_WORK" --exit-after-ready --script "$ed_script" \
+    --ppm-step-dir "$ed_steps" --ppm "$ED_DIR/$ed_name.ppm" \
+    --width 800 --height 400 "$@" >"$ED_DIR/$ed_name.out" 2>"$ED_DIR/$ed_name.err"
+  ed_rc=$?
+  set -e
+  [ "$ed_rc" -eq 0 ] || {
+    echo "test: 161 edml host $ed_name exited $ed_rc" >&2
+    cat "$ED_DIR/$ed_name.out" "$ED_DIR/$ed_name.err" >&2 || true
+    exit 1
+  }
+  grep -q '^stage ready ' "$ED_DIR/$ed_name.err" || {
+    echo "test: 161 edml host $ed_name missing ready" >&2
+    exit 1
+  }
+  if grep -q 'script_step .*response_ok=0' "$ED_DIR/$ed_name.out"; then
+    echo "test: 161 edml host $ed_name rejected action" >&2
+    grep 'script_step .*response_ok=0' "$ED_DIR/$ed_name.out" >&2 || true
+    exit 1
+  fi
+  if grep -q '^info service_response .*ok=0' "$ED_DIR/$ed_name.out"; then
+    echo "test: 161 edml host $ed_name saw failed service response" >&2
+    grep '^info service_response .*ok=0' "$ED_DIR/$ed_name.out" >&2 || true
+    exit 1
+  fi
+}
+cat >"$ED_DIR/geom.txt" <<'SCRIPT'
+open-file alpha.txt 1 1 split vertical
+open-file sub/one.txt 1 1 split horizontal
+cursor-probe 0 0
+SCRIPT
+ed_run_host geom "$ED_DIR/geom.txt"
+ED_DIR="$ED_DIR" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.ED_DIR
+const out = fs.readFileSync(path.join(dir, 'geom.out'), 'utf8').split('\n')
+function fail(m) { console.error('test: 161 edml geom ' + m); process.exit(1) }
+function fstr(l, k) {
+  const m = l.match(new RegExp(' ' + k + '="([^"]*)"'))
+  return m ? m[1] : ''
+}
+function fval(l, k) {
+  const m = l.match(new RegExp(' ' + k + '=([^ ]+)'))
+  return m ? m[1] : ''
+}
+function fnum(l, k) {
+  const m = l.match(new RegExp(' ' + k + '=(-?[0-9.]+)'))
+  return m ? Number(m[1]) : NaN
+}
+const vp = out.find(l => l.startsWith('info viewport ')) || ''
+const scale = Number(fnum(vp, 'scale')) || 1
+const top = fnum(vp, 'content_top')
+const last = new Map()
+for (const l of out) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  const pane = fval(l, 'pane')
+  if (pane) last.set(pane, l)
+}
+if (last.size !== 3) fail('expected 3 panes, got ' + last.size)
+const panes = []
+for (const [pane, line] of last) {
+  panes.push({ pane, line, surface: fval(line, 'surface'),
+    view: fstr(line, 'view'), label: fstr(line, 'label'),
+    dir: fstr(line, 'dir') })
+}
+const dirPane = panes.find(p => p.surface === 'dir')
+const alpha = panes.find(p => p.label === 'alpha.txt')
+const one = panes.find(p => p.label === 'sub/one.txt')
+if (!dirPane || !alpha || !one)
+  fail('pane metadata missing: ' + JSON.stringify(panes.map(p => [p.surface, p.label, p.dir])))
+for (const p of panes) {
+  const l = p.line
+  if (/^Text[ :]|^Dir[ :]|^Code[ :]|^Rich[ :]|^JavaScript[ :]|^Go[ :]|^CSS[ :]/.test(p.label))
+    fail('visible label still has mode-name text: ' + p.label)
+  if (fnum(l, 'close_present') !== 1 || !(fnum(l, 'close_w') > 0) ||
+      !(fnum(l, 'close_h') > 0))
+    fail('close slot missing on ' + p.surface)
+  const px = fnum(l, 'pane_x'), pw = fnum(l, 'pane_w')
+  const cx = fnum(l, 'close_x'), cw = fnum(l, 'close_w')
+  if (cx < px || cx + cw > px + pw + 0.01)
+    fail('close slot overflows pane ' + p.surface + ': ' + l)
+}
+if (fnum(dirPane.line, 'modeline_rows') !== 0)
+  fail('Dir pane must have modeline_rows=0')
+if (fnum(dirPane.line, 'row_y') !== fnum(dirPane.line, 'pane_y'))
+  fail('Dir header row must be at pane top: ' + dirPane.line)
+if (fnum(dirPane.line, 'body_rows') !==
+    fnum(dirPane.line, 'content_rows') - 1)
+  fail('Dir body rows must be content_rows minus header: ' + dirPane.line)
+if (dirPane.label !== '' || dirPane.dir !== '' || fnum(dirPane.line, 'clear_icon') !== 0)
+  fail('Dir top line should have no label/dir/clear icon without marks: ' + dirPane.line)
+for (const p of [alpha, one]) {
+  const l = p.line
+  if (fnum(l, 'modeline_rows') !== 1 || fnum(l, 'content_rows') !== fnum(l, 'body_rows'))
+    fail('editable modeline/content rows wrong: ' + l)
+  if (!(fnum(l, 'dir_w') > 0) || !p.dir.startsWith('~/proj'))
+    fail('editable modeline dir missing/home-shortened: ' + JSON.stringify(p))
+  const dx = fnum(l, 'dir_x'), dw = fnum(l, 'dir_w')
+  const cx = fnum(l, 'close_x')
+  if (dx < fnum(l, 'pane_x') || dx + dw > cx + 0.01)
+    fail('dir text overlaps left/close region: ' + l)
+  const gap = cx - (dx + dw)
+  if (gap < 1.5 * scale || gap > 2.5 * scale)
+    fail('dir text not right-aligned before close slot gap=' + gap + ': ' + l)
+}
+if (alpha.dir !== '~/proj' || one.dir !== '~/proj/sub')
+  fail('per-pane editable dirs wrong: alpha=' + alpha.dir + ' one=' + one.dir)
+if (fnum(alpha.line, 'close_visible') !== 0 || fnum(dirPane.line, 'close_visible') !== 0)
+  fail('non-focused non-hovered panes should hide close x')
+if (fnum(one.line, 'focused') !== 1 || fnum(one.line, 'close_visible') !== 1)
+  fail('focused pane must show close x: ' + one.line)
+// PPM evidence: dir text pixels in both editable panes, close x pixels on
+// focused pane only, hidden close slot has no icon pixels.
+function readPPM(file) {
+  const b = fs.readFileSync(file)
+  let p = 0
+  function tok() { while (b[p] <= 32) p++; const s = p; while (b[p] > 32) p++; return b.toString('ascii', s, p) }
+  if (tok() !== 'P6') fail('bad ppm')
+  const w = Number(tok()), h = Number(tok()); tok()
+  if (b[p] === 13 && b[p + 1] === 10) p += 2; else p++
+  return { w, h, data: b.subarray(p) }
+}
+function countNonBg(im, x0, y0, x1, y1, bg) {
+  let n = 0
+  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(im.h, Math.ceil(y1)); y++)
+    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(im.w, Math.ceil(x1)); x++) {
+      const i = (y * im.w + x) * 3
+      if (im.data[i] !== bg[0] || im.data[i + 1] !== bg[1] || im.data[i + 2] !== bg[2]) n++
+    }
+  return n
+}
+const stepFiles = fs.readdirSync(path.join(dir, 'steps-geom')).filter(f => /^step-\d+\.ppm$/.test(f)).sort()
+if (!stepFiles.length) fail('geom step PPMs missing')
+const im = readPPM(path.join(dir, 'steps-geom', stepFiles[stepFiles.length - 1]))
+const bg = [0x15, 0x41, 0x4b]
+for (const p of [alpha, one]) {
+  const l = p.line
+  const n = countNonBg(im, fnum(l, 'dir_x'), fnum(l, 'dir_y') + 2,
+                       fnum(l, 'dir_x') + fnum(l, 'dir_w'),
+                       fnum(l, 'dir_y') + fnum(l, 'dir_h') - 2, bg)
+  if (n <= 0) fail('dir region has no visible text pixels for ' + p.label)
+}
+{
+  const l = one.line
+  const n = countNonBg(im, fnum(l, 'close_x'), fnum(l, 'close_y') + 2,
+                       fnum(l, 'close_x') + fnum(l, 'close_w'),
+                       fnum(l, 'close_y') + fnum(l, 'close_h') - 2, bg)
+  if (n <= 0) fail('focused close x icon has no pixels')
+  const al = alpha.line
+  const h = countNonBg(im, fnum(al, 'close_x'), fnum(al, 'close_y') + 2,
+                       fnum(al, 'close_x') + fnum(al, 'close_w'),
+                       fnum(al, 'close_y') + fnum(al, 'close_h') - 2, bg)
+  if (h !== 0) fail('non-focused hidden close slot unexpectedly drew pixels: ' + h)
+}
+function clickAt(l) {
+  const x = (fnum(l, 'close_x') + fnum(l, 'close_w') / 2) / scale
+  const y = (fnum(l, 'close_y') + fnum(l, 'close_h') / 2) / scale
+  return 'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3)
+}
+const meta = {
+  scale, top,
+  dir: { pane: dirPane.pane, view: dirPane.view, click: clickAt(dirPane.line) },
+  alpha: { pane: alpha.pane, view: alpha.view, click: clickAt(alpha.line),
+           pane_x: fnum(alpha.line, 'pane_x'), pane_y: fnum(alpha.line, 'pane_y'),
+           pane_w: fnum(alpha.line, 'pane_w'), row_y: fnum(alpha.line, 'row_y'),
+           row_h: fnum(alpha.line, 'row_h'),
+           dir_x: fnum(alpha.line, 'dir_x'), dir_y: fnum(alpha.line, 'dir_y'),
+           dir_w: fnum(alpha.line, 'dir_w'), dir_h: fnum(alpha.line, 'dir_h') },
+  one: { pane: one.pane, view: one.view, click: clickAt(one.line),
+         dir: one.dir, label: one.label },
+}
+fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2))
+fs.writeFileSync(path.join(dir, 'act.txt'), [
+  'focus alpha.txt',
+  'cursor-probe 0 0',
+  'save-as moved/alpha-moved.txt',
+  'cursor-probe 0 0',
+  'key x',
+  'cursor-probe ' + meta.alpha.click.replace('click-at ', ''),
+  meta.alpha.click,
+  'key n',
+  'cursor-probe ' + meta.dir.click.replace('click-at ', ''),
+  meta.dir.click,
+  'cursor-probe 0 0',
+].join('\n') + '\n')
+console.log('  editable modeline dir right-align/home-short/per-pane cwd + close visibility PASS')
+NODE
+# Scale=2 + modern-light editable dir/close/Dir-topline geometry & PPM parity
+printf 'cursor-probe 0 0\n' >"$ED_DIR/static.txt"
+if command -v setsid >/dev/null 2>&1; then
+  XDG_RUNTIME_DIR="$RUNTIME" setsid weston \
+    --backend=headless-backend.so --socket=wayland-test-m161ed2 --scale=2 \
+    --use-pixman --idle-time=0 --no-config --width=1024 --height=640 \
+    --log="$ED_DIR/weston-s2.log" >/dev/null 2>&1 &
+else
+  XDG_RUNTIME_DIR="$RUNTIME" weston \
+    --backend=headless-backend.so --socket=wayland-test-m161ed2 --scale=2 \
+    --use-pixman --idle-time=0 --no-config --width=1024 --height=640 \
+    --log="$ED_DIR/weston-s2.log" >/dev/null 2>&1 &
+fi
+ED_W2_PID=$!
+i=0
+while [ ! -S "$RUNTIME/wayland-test-m161ed2" ] && [ "$i" -lt 250 ]; do
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$RUNTIME/wayland-test-m161ed2" ] || {
+  echo "test: 161 edml scale2 weston socket missing" >&2
+  cat "$ED_DIR/weston-s2.log" >&2 || true
+  kill -TERM -"$ED_W2_PID" 2>/dev/null || true
+  kill -KILL -"$ED_W2_PID" 2>/dev/null || true
+  exit 1
+}
+set +e
+HOME="$ED_HOME" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test-m161ed2 \
+  timeout 25 "$BIN" --socket "$ED_RT/context.sock" --token-file "$ED_RT/token" \
+  --role edit --work "$ED_WORK" --exit-after-ready --script "$ED_DIR/static.txt" \
+  --ppm "$ED_DIR/scale2.ppm" --width 400 --height 200 --theme modern-light \
+  >"$ED_DIR/scale2.out" 2>"$ED_DIR/scale2.err"
+ED_S2_RC=$?
+set -e
+kill -TERM -"$ED_W2_PID" 2>/dev/null || true
+i=0
+while kill -0 "$ED_W2_PID" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.02; i=$((i + 1)); done
+kill -KILL -"$ED_W2_PID" 2>/dev/null || true
+wait "$ED_W2_PID" 2>/dev/null || true
+[ "$ED_S2_RC" -eq 0 ] || {
+  echo "test: 161 edml scale2 host exited $ED_S2_RC" >&2
+  cat "$ED_DIR/scale2.out" "$ED_DIR/scale2.err" >&2 || true
+  exit 1
+}
+grep -q '^stage ready ' "$ED_DIR/scale2.err" || {
+  echo "test: 161 edml scale2 missing ready" >&2
+  exit 1
+}
+grep -q '^info surface=.*scale=2' "$ED_DIR/scale2.out" || {
+  echo "test: 161 edml scale2 surface scale evidence missing" >&2
+  exit 1
+}
+grep -q '^info host_theme theme=modern-light' "$ED_DIR/scale2.out" || {
+  echo "test: 161 edml scale2 modern-light theme log missing" >&2
+  exit 1
+}
+ED_DIR="$ED_DIR" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.ED_DIR
+const out = fs.readFileSync(path.join(dir, 'scale2.out'), 'utf8').split('\n')
+function fail(m) { console.error('test: 161 edml scale2 ' + m); process.exit(1) }
+function fstr(l, k) { const m = l.match(new RegExp(' ' + k + '="([^"]*)"')); return m ? m[1] : '' }
+function fnum(l, k) { const m = l.match(new RegExp(' ' + k + '=(-?[0-9.]+)')); return m ? Number(m[1]) : NaN }
+const vp = out.find(l => l.startsWith('info viewport ')) || ''
+const lineH = Number((vp.match(/ line_h=(\d+)/) || [])[1])
+if (!(lineH > 0)) fail('scale2 viewport line_h missing')
+const last = new Map()
+for (const l of out) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  const pane = (l.match(/ pane=([^ ]+)/) || [])[1]
+  if (pane) last.set(pane, l)
+}
+if (last.size !== 3) fail('expected 3 scale2 panes, got ' + last.size)
+let dirP = null, editable = 0
+for (const l of last.values()) {
+  const px = fnum(l, 'pane_x'), py = fnum(l, 'pane_y')
+  const pw = fnum(l, 'pane_w'), ph = fnum(l, 'pane_h')
+  const cx = fnum(l, 'close_x'), cy = fnum(l, 'close_y')
+  const cw = fnum(l, 'close_w'), ch = fnum(l, 'close_h')
+  if (fnum(l, 'close_present') !== 1 || !(cw > 0) || !(ch > 0))
+    fail('scale2 close slot missing: ' + l)
+  if (cx < px || cx + cw > px + pw + 0.01 || cy < py || cy + ch > py + ph + 0.01)
+    fail('scale2 close slot overflow: ' + l)
+  if (/ surface=dir /.test(l)) {
+    dirP = l
+    if (fnum(l, 'modeline_rows') !== 0 || fnum(l, 'row_y') !== py ||
+        fnum(l, 'row_h') !== lineH)
+      fail('scale2 Dir top-line geometry wrong: ' + l)
+    if (fstr(l, 'label') !== '') fail('scale2 Dir label not empty')
+  }
+  if (/ surface=editable /.test(l)) {
+    editable++
+    const label = fstr(l, 'label')
+    if (/^(Text|Dir|Code|Rich)[ :]/.test(label))
+      fail('scale2 editable label has mode-name prefix: ' + l)
+    if (!(fnum(l, 'dir_w') > 0) || !fstr(l, 'dir').startsWith('~/proj'))
+      fail('scale2 editable dir missing: ' + l)
+    const dx = fnum(l, 'dir_x'), dw = fnum(l, 'dir_w')
+    if (dx < px || dx + dw > cx + 0.01)
+      fail('scale2 dir overlaps/overflows close slot: ' + l)
+  }
+}
+if (!dirP || editable !== 2) fail('scale2 pane surfaces wrong')
+console.log('  scale2/modern-light editable dir/close/Dir top-line geometry PASS')
+NODE
+check_ppm_ink "$ED_DIR/scale2.ppm" 800 400 100
+
+ed_run_host act "$ED_DIR/act.txt"
+ED_DIR="$ED_DIR" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.ED_DIR
+const meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8'))
+const lines = fs.readFileSync(path.join(dir, 'act.out'), 'utf8').split('\n')
+const steps = []
+let pending = blank()
+function blank() {
+  return { modelines: [], pointers: [], cursors: [], reqs: [], windows: [],
+           prompts: [], results: [], closes: [], lines: [], layouts: [] }
+}
+function fail(m) { console.error('test: 161 edml act ' + m); process.exit(1) }
+for (const l of lines) {
+  if (l.startsWith('info host_modeline ')) pending.modelines.push(l)
+  else if (l.startsWith('info host_modeline_pointer ')) pending.pointers.push(l)
+  else if (l.startsWith('info host_cursor ')) pending.cursors.push(l)
+  else if (l.startsWith('info window_request ')) pending.reqs.push(l)
+  else if (l.startsWith('info window_event ')) pending.windows.push(l)
+  else if (l.startsWith('info host_prompt ')) pending.prompts.push(l)
+  else if (l.startsWith('info host_prompt_result ')) pending.results.push(l)
+  else if (l.startsWith('info host_close_buffer ')) pending.closes.push(l)
+  else if (l.startsWith('info service_layout ')) pending.layouts.push(l)
+  else if (l.startsWith('info script_step ')) {
+    const m = l.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line: l, ...pending }; pending = blank() }
+  }
+}
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l)))
+    fail(desc + ' unexpected ' + re)
+}
+function fstr(l, k) { const m = l.match(new RegExp(' ' + k + '="([^"]*)"')); return m ? m[1] : '' }
+function fnum(l, k) { const m = l.match(new RegExp(' ' + k + '=(-?[0-9.]+)')); return m ? Number(m[1]) : NaN }
+function mlFor(n, pane) {
+  const l = step(n).modelines.find(x => x.includes(' pane=' + pane + ' ') &&
+                                        / source=modeline$/.test(x))
+  if (!l) fail('step ' + n + ' missing modeline for ' + pane)
+  return l
+}
+// Step 2/4: save-as updates only the owning editable pane dir/label; PPM diff
+// stays in owning modeline row + global top status.
+const a2 = mlFor(2, meta.alpha.pane), o2 = mlFor(2, meta.one.pane)
+const a4 = mlFor(4, meta.alpha.pane), o4 = mlFor(4, meta.one.pane)
+if (fstr(a2, 'dir') !== '~/proj') fail('baseline alpha dir wrong: ' + a2)
+if (fstr(a4, 'dir') !== '~/proj/moved') fail('alpha dir did not update on save-as: ' + a4)
+if (!fstr(a4, 'label').includes('alpha-moved.txt') ||
+    /^Text[ :]/.test(fstr(a4, 'label')))
+  fail('alpha label did not update without mode-name text: ' + a4)
+if (fstr(o2, 'dir') !== fstr(o4, 'dir') || fstr(o2, 'dir') !== '~/proj/sub')
+  fail('other pane dir changed during alpha save-as: ' + o2 + ' | ' + o4)
+if (fstr(o2, 'label') !== fstr(o4, 'label'))
+  fail('other pane label changed during alpha save-as')
+function readPPM(file) {
+  const b = fs.readFileSync(file)
+  let p = 0
+  function tok() { while (b[p] <= 32) p++; const s = p; while (b[p] > 32) p++; return b.toString('ascii', s, p) }
+  tok(); const w = Number(tok()), h = Number(tok()); tok()
+  if (b[p] === 13 && b[p + 1] === 10) p += 2; else p++
+  return { w, h, data: b.subarray(p) }
+}
+const p2 = readPPM(path.join(dir, 'steps-act', 'step-02.ppm'))
+const p4 = readPPM(path.join(dir, 'steps-act', 'step-04.ppm'))
+let diffMl = 0
+for (let y = 0; y < p2.h; y++)
+  for (let x = 0; x < p2.w; x++) {
+    const i = (y * p2.w + x) * 3
+    if (p2.data[i] === p4.data[i] && p2.data[i+1] === p4.data[i+1] &&
+        p2.data[i+2] === p4.data[i+2]) continue
+    if (y < meta.top) continue
+    const sx = x * meta.scale, sy = y * meta.scale
+    const inAlphaMl = sx >= meta.alpha.pane_x &&
+        sx < meta.alpha.pane_x + meta.alpha.pane_w &&
+        sy >= meta.alpha.row_y && sy < meta.alpha.row_y + meta.alpha.row_h
+    if (!inAlphaMl) fail('save-as changed pixels outside owning modeline row at ' + x + ',' + y)
+    if (sx >= meta.alpha.dir_x && sx < meta.alpha.dir_x + meta.alpha.dir_w)
+      diffMl++
+  }
+if (!diffMl) fail('save-as did not visibly redraw owning dir region')
+// Step 6: cursor over close x shows pointer; step 7 opens normal close-buffer
+// prompt (no focus fallback, no close/save request while awaiting choice).
+one(step(6).cursors, /^info host_cursor kind=pointer .*/, 'close x pointer cursor')
+none(step(6).pointers, /host_modeline_pointer/, 'cursor over close x no modeline focus')
+one(step(7).closes, new RegExp('^info host_close_buffer phase=prompt source=pointer action=prompt .*view=' + meta.alpha.view + ' '), 'prompt phase source pointer target alpha view')
+one(step(7).prompts, new RegExp('^info host_prompt active=1 kind=close-buffer target=.*alpha-moved\\.txt .*event=open'), 'dirty close-buffer prompt open')
+none(step(7).pointers, /host_modeline_pointer/, 'close x no modeline focus/noop fallback')
+none(step(7).reqs, /op=(close-buffer|save) /, 'dirty prompt open sends no close/save')
+one(step(7).results, /host_prompt_result kind=close-buffer action=prompt choice=none ok=1 result=awaiting_choice/, 'dirty prompt awaiting choice')
+// Step 8: key n discards+closes the owning alpha view via close-buffer.
+one(step(8).results, /host_prompt_result kind=close-buffer action=submit choice=no ok=1 result=discard/, 'dirty n discard result')
+one(step(8).reqs, new RegExp('^info window_request .* op=close-buffer .*"view":"' + meta.alpha.view + '"'), 'dirty n close-buffer alpha view')
+one(step(8).closes, new RegExp('^info host_close_buffer phase=close .*action=submit choice=no .*view=' + meta.alpha.view + ' .*response_ok=1'), 'dirty n close log')
+// Step 9: hover over non-focused Dir top-line close slot shows it and pointer cursor.
+one(step(9).cursors, /^info host_cursor kind=pointer .*/, 'Dir close hover pointer cursor')
+one(step(9).modelines.filter(l => l.includes(' surface=dir ') && / source=modeline$/.test(l)),
+    / close_visible=1 /, 'hovered Dir top-line close visible')
+// Step 10: close x targets Dir header close slot -> normal close-buffer on Dir view.
+none(step(10).pointers, /host_modeline_pointer/, 'Dir close no modeline focus/noop fallback')
+one(step(10).reqs, new RegExp('^info window_request .* op=close-buffer .*"view":"' + meta.dir.view + '"'), 'Dir close-buffer request')
+one(step(10).closes, new RegExp('^info host_close_buffer phase=close source=pointer action=close choice=none view=' + meta.dir.view + ' .*response_ok=1'), 'Dir close log')
+// Step 11 final: Dir view gone, no false close requests elsewhere.
+none(lines, /^info window_request .* op=close-tab /, 'close x never substitutes close tab')
+const closeReqs = lines.filter(l => /^info window_request .* op=close-buffer /.test(l))
+if (closeReqs.length !== 2 ||
+    !closeReqs.some(l => l.includes('"view":"' + meta.alpha.view + '"')) ||
+    !closeReqs.some(l => l.includes('"view":"' + meta.dir.view + '"')))
+  fail('unexpected close-buffer requests: ' + JSON.stringify(closeReqs))
+for (const l of step(11).modelines) {
+  if (!/ source=modeline$/.test(l)) continue
+  if (/ surface=dir /.test(l)) fail('Dir modeline row still present after close')
+  if (fstr(l, 'view') === meta.alpha.view) fail('alpha view still present after close')
+}
+console.log('  save-as single-pane dir redraw + dirty close-x prompt/discard + Dir hover/close PASS')
+NODE
+kill -TERM "$ED_SVC_PID" 2>/dev/null || true
+wait "$ED_SVC_PID" 2>/dev/null || true
+ED_SVC_PID=""
+
+# ---- 5c. Close x across Markdown/Rich, VC and host special built-in -------
+CB_DIR="$M161_DIR/closebuf"
+CB_WORK="$CB_DIR/work"
+CB_RT="$CB_DIR/runtime"
+mkdir -p "$CB_RT" "$CB_WORK/docs"
+chmod 700 "$CB_RT"
+printf 'alpha\n' >"$CB_WORK/a.txt"
+printf '# note\n\ntext\n' >"$CB_WORK/docs/note.md"
+git -C "$CB_WORK" init -q -b main
+git -C "$CB_WORK" config user.name "Close Buf Test"
+git -C "$CB_WORK" config user.email "close-buf@example.test"
+git -C "$CB_WORK" add a.txt docs/note.md
+git -C "$CB_WORK" commit -q -m "initial"
+printf '{"type":"server.connected","data":{}}\n' >"$CB_DIR/empty.events"
+"$GO_WRAPPER" --service socket --runtime-dir "$CB_RT" --work "$CB_WORK" \
+  --context-id ctx-host-161-closebuf --role command --subscribe-queue 8 \
+  --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$CB_DIR/empty.events" \
+  >"$CB_DIR/svc.out" 2>"$CB_DIR/svc.err" &
+CB_SVC_PID=$!
+i=0
+while [ ! -S "$CB_RT/context.sock" ] && [ "$i" -lt 500 ]; do
+  if ! kill -0 "$CB_SVC_PID" 2>/dev/null; then
+    echo "test: 161 closebuf service exited early" >&2
+    cat "$CB_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$CB_RT/context.sock" ] || {
+  echo "test: 161 closebuf service socket missing" >&2
+  cat "$CB_DIR/svc.err" >&2 || true
+  exit 1
+}
+cb_run_host() {
+  cb_name=$1
+  cb_script=$2
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
+    --socket "$CB_RT/context.sock" --token-file "$CB_RT/token" --role edit \
+    --work "$CB_WORK" --exit-after-ready --script "$cb_script" \
+    --ppm "$CB_DIR/$cb_name.ppm" --width 800 --height 400 \
+    >"$CB_DIR/$cb_name.out" 2>"$CB_DIR/$cb_name.err"
+  cb_rc=$?
+  set -e
+  [ "$cb_rc" -eq 0 ] || {
+    echo "test: 161 closebuf host $cb_name exited $cb_rc" >&2
+    cat "$CB_DIR/$cb_name.out" "$CB_DIR/$cb_name.err" >&2 || true
+    exit 1
+  }
+  grep -q '^stage ready ' "$CB_DIR/$cb_name.err" || {
+    echo "test: 161 closebuf host $cb_name missing ready" >&2
+    exit 1
+  }
+  if grep -q 'script_step .*response_ok=0' "$CB_DIR/$cb_name.out"; then
+    echo "test: 161 closebuf host $cb_name rejected action" >&2
+    grep 'script_step .*response_ok=0' "$CB_DIR/$cb_name.out" >&2 || true
+    exit 1
+  fi
+  if grep -q '^info service_response .*ok=0' "$CB_DIR/$cb_name.out"; then
+    echo "test: 161 closebuf host $cb_name saw failed service response" >&2
+    grep '^info service_response .*ok=0' "$CB_DIR/$cb_name.out" >&2 || true
+    exit 1
+  fi
+}
+cb_probe_close() {
+  cb_target=$1
+  cb_surface=$2
+  cb_open_cmd=$3
+  cat >"$CB_DIR/${cb_target}-probe.txt" <<EOF
+$cb_open_cmd
+EOF
+  if [ "$cb_surface" = vc ]; then
+    printf 'vc wait 5000\n' >>"$CB_DIR/${cb_target}-probe.txt"
+  fi
+  printf 'cursor-probe 0 0\n' >>"$CB_DIR/${cb_target}-probe.txt"
+  cb_run_host "${cb_target}-probe" "$CB_DIR/${cb_target}-probe.txt"
+  CB_DIR="$CB_DIR" CB_TARGET="$cb_target" CB_SURFACE="$cb_surface" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.CB_DIR
+const target = process.env.CB_TARGET
+const surface = process.env.CB_SURFACE
+const lines = fs.readFileSync(path.join(dir, target + '-probe.out'), 'utf8').split('\n')
+function fail(m) { console.error('test: 161 closebuf probe ' + m); process.exit(1) }
+const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+const scale = Number((vp.match(/scale=(\d+)/) || [])[1]) || 1
+let best = null
+for (const l of lines) {
+  if (!l.startsWith('info host_modeline ') || !/ source=modeline$/.test(l)) continue
+  if (!new RegExp(' surface=' + surface + ' ').test(l)) continue
+  best = l
+}
+if (!best) fail('missing modeline surface=' + surface)
+const fnum = (l, k) => Number((l.match(new RegExp(' ' + k + '=(-?[0-9.]+)')) || [])[1])
+const fstr = (l, k) => (l.match(new RegExp(' ' + k + '="([^"]*)"')) || [])[1] || ''
+const view = fstr(best, 'view')
+const cx = fnum(best, 'close_x'), cy = fnum(best, 'close_y')
+const cw = fnum(best, 'close_w'), ch = fnum(best, 'close_h')
+if (fnum(best, 'close_present') !== 1 || !(cw > 0) || !view)
+  fail('close geometry missing for ' + surface + ': ' + best)
+const x = (cx + cw / 2) / scale, y = (cy + ch / 2) / scale
+const meta = { surface, view, label: fstr(best, 'label'),
+               click: 'click-at ' + x.toFixed(3) + ' ' + y.toFixed(3) }
+fs.writeFileSync(path.join(dir, target + '-meta.json'), JSON.stringify(meta, null, 2))
+fs.writeFileSync(path.join(dir, target + '-close.txt'),
+                 meta.click + '\ncursor-probe 0 0\n')
+NODE
+  cb_run_host "$cb_target-close" "$CB_DIR/${cb_target}-close.txt"
+}
+cb_probe_close markdown markdown "open-markdown docs/note.md"
+cb_probe_close about about "command run about"
+cb_probe_close vc vc "vc open info"
+CB_DIR="$CB_DIR" node <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const dir = process.env.CB_DIR
+const targets = ['markdown', 'about', 'vc']
+const lines = []
+const metas = {}
+for (const t of targets) {
+  metas[t] = JSON.parse(fs.readFileSync(path.join(dir, t + '-meta.json'), 'utf8'))
+  lines.push(...fs.readFileSync(path.join(dir, t + '-probe.out'), 'utf8').split('\n'))
+  lines.push(...fs.readFileSync(path.join(dir, t + '-close.out'), 'utf8').split('\n'))
+}
+function fail(m) { console.error('test: 161 closebuf ' + m); process.exit(1) }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l))) fail(desc + ' missing ' + re)
+}
+function none(list, re, desc) {
+  if (list.some(l => re.test(l))) fail(desc + ' unexpected ' + re)
+}
+if (metas.markdown.label !== 'note.md')
+  fail('Markdown visible label must strip Rich: mode prefix: ' + metas.markdown.label)
+if (/^Rich[ :]|^View[ :]/.test(metas.about.label))
+  fail('About label has mode-name prefix: ' + metas.about.label)
+for (const t of targets) {
+  const closeLines = fs.readFileSync(path.join(dir, t + '-close.out'), 'utf8').split('\n')
+  const view = metas[t].view
+  one(closeLines, new RegExp('^info window_request .* op=close-buffer .*"view":"' + view + '"'),
+      t + ' close-buffer request')
+  none(closeLines, /^info host_modeline_pointer /, t + ' close no focus fallback')
+  none(closeLines, /op=close-tab /, t + ' close never uses close-tab')
+  if (t === 'markdown') {
+    one(closeLines, new RegExp('^info host_close_buffer phase=close source=pointer action=close choice=none view=' + view + ' .*response_ok=1 .*no_mutation=0'),
+        'markdown close log')
+  } else {
+    one(closeLines, new RegExp('^info host_close_buffer phase=close source=pointer action=close choice=none view=special path="' + t + '" ok=1 response_ok=1 code=closed_special .*no_mutation=0'),
+        t + ' special close log')
+  }
+  const lastMl = closeLines.filter(l => l.startsWith('info host_modeline ') && / source=modeline$/.test(l)).pop() || ''
+  if (!/ surface=dir /.test(lastMl))
+    fail(t + ' close did not fall back to Dir view: ' + lastMl)
+}
+// About/VC built-in close requests use the built-in view IDs parsed from logs.
+one(lines, new RegExp('^info host_close_buffer .* view=special path="about" '), 'About closed_special')
+one(lines, new RegExp('^info host_close_buffer .* view=special path="vc" '), 'VC closed_special')
+console.log('  close x Markdown/Rich + About built-in + VC built-in normal close PASS')
+NODE
+kill -TERM "$CB_SVC_PID" 2>/dev/null || true
+wait "$CB_SVC_PID" 2>/dev/null || true
+CB_SVC_PID=""
+
 # ---- 6. Partial vs full redraw parity with modeline dirtiness --------------
 start_p161_parity() {
   p_name=$1
   p_rt="$M161_DIR/parity-$p_name/runtime"
   p_work="$M161_DIR/parity-work"
-  mkdir -p "$p_rt" "$p_work"
+  mkdir -p "$p_rt" "$p_work/fixed"
   chmod 700 "$p_rt"
   printf 'a1\na2\na3\na4\na5\na6\na7\na8\n' >"$p_work/parity-a.txt"
   printf 'b1\nb2\nb3\nb4\nb5\nb6\n' >"$p_work/parity-b.txt"
+  printf 'fixed\n' >"$p_work/fixed/p.txt"
+  touch -t 202501010000 "$p_work/fixed/p.txt"
   printf '{"type":"server.connected","data":{}}\n' >"$M161_DIR/parity-empty.events"
   "$GO_WRAPPER" --service socket --runtime-dir "$p_rt" --work "$p_work" \
     --context-id "ctx-host-161-$p_name-$$" --role command \
@@ -760,14 +1525,21 @@ open-file parity-b.txt 1 1 split vertical
 key x
 scroll 3
 key C-x C-s
-key C-/
+key C-x u
+command run pane next
+open-dir .
+dir select 0
+key m
+command run dir clear marks
 SCRIPT
+PARITY_SCRIPT='open-file parity-a.txt 1 1\nopen-file parity-b.txt 1 1 split vertical\nkey x\nscroll 3\nkey C-x C-s\nkey C-x u\ncommand run pane next\nopen-dir fixed\ndir select 0\nkey m\ncommand run dir clear marks\n'
+mkdir -p "$M161_DIR/parity-partial" "$M161_DIR/parity-full"
 start_p161_parity partial
-printf 'open-file parity-a.txt 1 1\nopen-file parity-b.txt 1 1 split vertical\nkey x\nscroll 3\nkey C-x C-s\nkey C-x u\n' >"$M161_DIR/parity-partial/script.txt"
+printf "$PARITY_SCRIPT" >"$M161_DIR/parity-partial/script.txt"
 run_p161_parity_host partial
 stop_p161_parity
 start_p161_parity full
-printf 'open-file parity-a.txt 1 1\nopen-file parity-b.txt 1 1 split vertical\nkey x\nscroll 3\nkey C-x C-s\nkey C-x u\n' >"$M161_DIR/parity-full/script.txt"
+printf "$PARITY_SCRIPT" >"$M161_DIR/parity-full/script.txt"
 run_p161_parity_host full --full-redraw
 stop_p161_parity
 if ! grep -q '^info redraw .*full=0 ' "$M161_DIR/parity-partial/host.out"; then
@@ -849,19 +1621,17 @@ check_ppm_ink "$M161_DIR/scale2.ppm" 800 400 100
 kill -TERM "$SVC_PID" 2>/dev/null || true
 wait "$SVC_PID" 2>/dev/null || true
 SVC_PID=""
-if grep -Fq "$M161_TOKEN_VALUE" "$M161_DIR"/*.out "$M161_DIR"/*.err \
-    "$M161_DIR"/parity-*/host.out "$M161_DIR"/parity-*/host.err \
-    "$M161_DIR"/parity-*/svc.* "$M161_W"/* 2>/dev/null; then
-  echo "test: 161 capability token leaked" >&2
+TOKEN_LEAKS=$(find "$M161_DIR" -type f ! -path '*/runtime/*' -print0 2>/dev/null |
+  xargs -0 grep -l -aF "$M161_TOKEN_VALUE" 2>/dev/null || true)
+if [ -n "$TOKEN_LEAKS" ]; then
+  echo "test: 161 capability token leaked: $TOKEN_LEAKS" >&2
   exit 1
 fi
-if grep -aFq "$M161_TOKEN_VALUE" "$M161_DIR"/*.ppm "$M161_STEPS"/*/*.ppm \
-    "$M161_DIR"/parity-*/steps/*.ppm 2>/dev/null; then
-  echo "test: 161 capability token leaked into PPM" >&2
-  exit 1
-fi
-if grep -Fq "$M161_SECRET" "$M161_DIR"/*.out "$M161_DIR"/*.err 2>/dev/null; then
-  echo "test: 161 disk marker leaked into logs" >&2
+SECRET_LEAKS=$(find "$M161_DIR" -type f \( -name '*.out' -o -name '*.err' \) \
+    ! -path '*/runtime/*' -print0 2>/dev/null |
+  xargs -0 grep -l -aF "$M161_SECRET" 2>/dev/null || true)
+if [ -n "$SECRET_LEAKS" ]; then
+  echo "test: 161 disk marker leaked into logs: $SECRET_LEAKS" >&2
   exit 1
 fi
 if [ -f "$M161_DIR/zero/runtime/token" ]; then
@@ -872,4 +1642,4 @@ if [ -f "$M161_DIR/zero/runtime/token" ]; then
     exit 1
   fi
 fi
-echo "test: PASS per-pane modelines (todo 127)"
+echo "test: PASS per-pane modelines + editable dir/close x/Dir top-line/clear icon (todo 127/129)"

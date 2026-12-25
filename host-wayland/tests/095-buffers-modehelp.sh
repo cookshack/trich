@@ -742,7 +742,7 @@ if (!modelines.some(l => / surface=dir .* mode_key=dir mode_name=Dir lang=- icon
   fail('Dir modeline icon missing')
 if (!modelines.some(l => / surface=code .* mode_key=code mode_name=Code lang=- icon=robot icon_kind=robot /.test(l)))
   fail('Code modeline icon missing')
-if (!modelines.some(l => / icon_x=[1-9][0-9]* .* row_y=[1-9][0-9]* row_h=[1-9][0-9]* focused=[01] source=modeline$/.test(l)))
+if (!modelines.some(l => / icon_x=[1-9][0-9]* .* row_y=[1-9][0-9]* row_h=[1-9][0-9]* .* focused=[01] source=modeline$/.test(l)))
   fail('per-pane modeline geometry missing')
 if (!modelines.some(l => / clickable=1 /.test(l)))
   fail('per-pane modeline icon not clickable')

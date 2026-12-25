@@ -1737,7 +1737,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
            (int)llround(((double)col + 0.5) * h->cell_w);
     }
     by = h->content_top +
-         (int)llround(((double)p->y + HOST_PANE_MODELINE_ROWS +
+         (int)llround(((double)p->y + host_pane_modeline_rows(h, p) +
                        (has_tabs ? 1 : 0) + (double)row + 0.5) * h->line_h);
     h->pointer_in = 1;
     h->pointer_x = (double)bx / (double)s;
@@ -1787,7 +1787,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       bx = base_x0 + (gutter_w > 1 ? gutter_w / 2 : 1);
     }
     by = h->content_top +
-         (int)llround(((double)p->y + HOST_PANE_MODELINE_ROWS +
+         (int)llround(((double)p->y + host_pane_modeline_rows(h, p) +
                        (has_tabs ? 1 : 0) + (double)row + 0.5) * h->line_h);
     h->pointer_in = 1;
     h->pointer_x = (double)bx / (double)s;
