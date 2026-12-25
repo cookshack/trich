@@ -121,8 +121,10 @@ command list
 open-dir .
 describe-key open
 describe-key key A-,
+describe-key close
 describe-key open
 describe-key key A-.
+describe-key close
 dir sort name
 dir select 0
 scroll 10
@@ -188,10 +190,10 @@ for (const [ name, key, desc ] of [
     'command list ' + name)
 }
 has(4, /^info describe_key key="A-," command="top of pane" desc="Move to first visible line of focused pane" context="service" mode=dir found=1$/, 'describe Dir A-,')
-has(6, /^info describe_key key="A-\." command="bottom of pane" desc="Move to last visible line of focused pane" context="service" mode=dir found=1$/, 'describe Dir A-.')
-has(8, new RegExp('^info service_listing .* entries=' + total + ' .* sort=name-asc '), 'Dir listing sorted name')
-const pane9 = has(9, /^info service_pane .* active=1$/, 'scrolled pane')
-const rows = Number(field(pane9, 'viewport_row_span'))
+has(7, /^info describe_key key="A-\." command="bottom of pane" desc="Move to last visible line of focused pane" context="service" mode=dir found=1$/, 'describe Dir A-.')
+has(10, new RegExp('^info service_listing .* entries=' + total + ' .* sort=name-asc '), 'Dir listing sorted name')
+const pane11 = has(11, /^info service_pane .* active=1$/, 'scrolled pane')
+const rows = Number(field(pane11, 'viewport_row_span'))
 if (!(rows > 1 && rows < total)) fail('unexpected Dir rows ' + rows)
 const first = 10
 const topTarget = first
@@ -236,34 +238,34 @@ function checkEdge(n, action, key, source, target, current, desc, movedWant = 1)
     '" source=' + source +
     ' context=service ok=1 result=ok '), desc + ' host_command')
 }
-checkEdge(10, 'top', 'A-,', 'key', topTarget, 0, 'key A-,')
-checkEdge(11, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'key A-.')
-checkEdge(12, 'bottom', 'A-\\.', 'direct', bottomTarget, bottomTarget, 'command bottom', 0)
-checkEdge(13, 'top', 'A-,', 'direct', topTarget, bottomTarget, 'command top')
-checkEdge(14, 'top', 'A-,', 'script', topTarget, topTarget, 'script top', 0)
-checkEdge(15, 'bottom', 'A-\\.', 'script', bottomTarget, topTarget, 'script bottom')
-checkEdge(16, 'bottom', 'A-\\.', 'key', bottomTarget, bottomTarget, 'profile bottom', 0)
-has(16, /^info profile_binding key="C-c b" command="bottom of pane" source=key$/, 'profile bottom binding')
-checkEdge(17, 'top', 'A-,', 'key', topTarget, bottomTarget, 'profile top')
-has(17, /^info profile_binding key="C-c t" command="top of pane" source=key$/, 'profile top binding')
-has(19, /^key source=wayland keycode=51 .*alt=1 .*token=A-, /, 'raw Alt+comma token')
-checkEdge(19, 'top', 'A-,', 'key', topTarget, topTarget, 'raw Alt+comma top', 0)
-has(23, /^key source=wayland keycode=52 .*alt=1 .*token=A-\. /, 'raw Alt+period token')
-checkEdge(23, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'raw Alt+period bottom')
+checkEdge(12, 'top', 'A-,', 'key', topTarget, 0, 'key A-,')
+checkEdge(13, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'key A-.')
+checkEdge(14, 'bottom', 'A-\\.', 'direct', bottomTarget, bottomTarget, 'command bottom', 0)
+checkEdge(15, 'top', 'A-,', 'direct', topTarget, bottomTarget, 'command top')
+checkEdge(16, 'top', 'A-,', 'script', topTarget, topTarget, 'script top', 0)
+checkEdge(17, 'bottom', 'A-\\.', 'script', bottomTarget, topTarget, 'script bottom')
+checkEdge(18, 'bottom', 'A-\\.', 'key', bottomTarget, bottomTarget, 'profile bottom', 0)
+has(18, /^info profile_binding key="C-c b" command="bottom of pane" source=key$/, 'profile bottom binding')
+checkEdge(19, 'top', 'A-,', 'key', topTarget, bottomTarget, 'profile top')
+has(19, /^info profile_binding key="C-c t" command="top of pane" source=key$/, 'profile top binding')
+has(21, /^key source=wayland keycode=51 .*alt=1 .*token=A-, /, 'raw Alt+comma token')
+checkEdge(21, 'top', 'A-,', 'key', topTarget, topTarget, 'raw Alt+comma top', 0)
+has(25, /^key source=wayland keycode=52 .*alt=1 .*token=A-\. /, 'raw Alt+period token')
+checkEdge(25, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'raw Alt+period bottom')
 // Marked row preserved across pane edges (selection moves to idx 7, then scroll).
-has(27, /^info window_request .*op=dir .*fields="action":"mark".*"view":"view-\d+"$/, 'm mark row7')
-has(27, /^info service_listing .* marks=[^ ]*entry-07\.txt[^ ]* /, 'listing mark row7')
+has(29, /^info window_request .*op=dir .*fields="action":"mark".*"view":"view-\d+"$/, 'm mark row7')
+has(29, /^info service_listing .* marks=[^ ]*entry-07\.txt[^ ]* /, 'listing mark row7')
 // After scroll reset to first_line=10, top/bottom still select visible rows.
-checkEdge(30, 'top', 'A-,', 'key', topTarget, 7, 'marked key A-,')
-has(30, /^info service_listing .* cursor=10 .* marks=[^ ]*entry-07\.txt[^ ]* /, 'mark preserved top')
-checkEdge(31, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'marked key A-.')
-has(31, new RegExp('^info service_listing .* cursor=' + bottomTarget +
+checkEdge(32, 'top', 'A-,', 'key', topTarget, 7, 'marked key A-,')
+has(32, /^info service_listing .* cursor=10 .* marks=[^ ]*entry-07\.txt[^ ]* /, 'mark preserved top')
+checkEdge(33, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'marked key A-.')
+has(33, new RegExp('^info service_listing .* cursor=' + bottomTarget +
   ' .* marks=[^ ]*entry-07\\.txt[^ ]* '), 'mark preserved bottom')
 // A-x execute overlay lists/executes top of pane from Dir focus.
-const ov = has(32, /^info execute_overlay .*kind=execute .*mode=dir$/, 'A-x overlay Dir')
+const ov = has(34, /^info execute_overlay .*kind=execute .*mode=dir$/, 'A-x overlay Dir')
 if (!/results="[^"]*top of pane/.test(ov)) fail('A-x overlay missing top of pane: ' + ov)
-checkEdge(33, 'top', 'A-,', 'prompt', topTarget, bottomTarget, 'A-x prompt top')
-checkEdge(34, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'final key A-.')
+checkEdge(35, 'top', 'A-,', 'prompt', topTarget, bottomTarget, 'A-x prompt top')
+checkEdge(36, 'bottom', 'A-\\.', 'key', bottomTarget, topTarget, 'final key A-.')
 // Host pane-edge logs must not leak row names or absolute path/secret.
 for (const stepObj of steps) {
   if (!stepObj) continue
@@ -275,15 +277,15 @@ for (const stepObj of steps) {
 }
 console.log('  dir-pane-edges ' + mode + ' A dispatch/scroll/marks/header PASS')
 NODE
-  check_ppm_ink "$DP_STEPS/main/step-09.ppm" 800 400 100
-  check_ppm_ink "$DP_STEPS/main/step-10.ppm" 800 400 100
-  check_ppm_ink "$DP_STEPS/main/step-11.ppm" 800 400 100
+  check_ppm_ink "$DP_STEPS/main/step-13.ppm" 800 400 100
+  check_ppm_ink "$DP_STEPS/main/step-12.ppm" 800 400 100
+  check_ppm_ink "$DP_STEPS/main/step-13.ppm" 800 400 100
   check_ppm_ink "$DIR/main.ppm" 800 400 100
-  if cmp -s "$DP_STEPS/main/step-10.ppm" "$DP_STEPS/main/step-11.ppm"; then
+  if cmp -s "$DP_STEPS/main/step-12.ppm" "$DP_STEPS/main/step-13.ppm"; then
     echo "test: 182 $dp_mode top/bottom Dir selection PPM did not move highlight" >&2
     exit 1
   fi
-  node - "$DP_STEPS/main/step-09.ppm" "$DP_STEPS/main/step-10.ppm" "$DIR/main.out" <<'NODE'
+  node - "$DP_STEPS/main/step-13.ppm" "$DP_STEPS/main/step-12.ppm" "$DIR/main.out" <<'NODE'
 const Fs = require('fs')
 const [ aFile, bFile, outFile ] = process.argv.slice(2)
 function readPpm(file) {
