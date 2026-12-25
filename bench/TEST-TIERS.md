@@ -209,7 +209,7 @@ Coverage parity: PASS
 | 51 | `51/51` | fast+full | service view snapshot hot path (long Code transcript, burst coalescing, inactive cache, revisions) |
 | 52 | `52/52` | fast+full | native split pane resize ratios/addressing/clamp/close-split-max/restore checks |
 | 53 | `53/53` | full | service responsiveness under load (async large Dir nav/queue, watcher idle soak, concurrent Code stream, large-file open) |
-| 54 | `54/55` | fast+full | focused duplicate-view targeting matrix (split duplication, tab/history/scroll/pane close-max/attention/restore) |
+| 54 | `54/55` | fast+full | focused duplicate-view targeting matrix (split duplication, removed-tab/history/scroll/pane close-max/attention/restore) |
 | 55 | `55/55` | full | todo 059/120 processes surface, procfs sampler, procps layout/cmdline top checks |
 | 56 | `56/56` | full | todo 066 tags++ provider: cached async multi-root symbol candidates, host picker service checks |
 | 57 | `57/57` | fast+full | todo 039 bounded async VC/Git read service diff/status/log/hunks checks |

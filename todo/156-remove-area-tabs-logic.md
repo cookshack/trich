@@ -1,6 +1,6 @@
 # 156 — Remove window/area tabs entirely (logic-go service slice: single frame/pane area + buffer ring)
 
-Status: in flight: agent/trich-todo-156-remove-area-tabs-logic WIP `40ba0eb` (2026-12-25; planner sync #80) — adapt logic check scripts to no-tab single area model after `791160b`; companion host slice 157 is also in flight WIP `11f2c56`.
+Status: done 2026-12-25 — merged `419d7ff` (rebased `791160b`/`40ba0eb`/`f7e9a35` onto `6d55911`): single implicit area root/pane tree (layout.tabs exactly one `tab-0`, active_tab_index 0, tab_bar_hidden true internally for canonical compatibility), all open/builtin/Code/Dir/output/runline/restore paths replace active pane or split with no user-visible tabs, `tab` op structured unsupported/no-mutation, legacy multi-tab/per-pane/0-tab restore normalization, MRU ring/splits/resize/focus/history/scroll/close-buffer preserved, PROTOCOL/README/tests/check scripts adapted. Worker gate: full Go `go test . ./cmd/... ./internal/...` PASS, focused Go twice PASS, full `test.sh` 61/61 PASS twice; lead post-rebase focused Go + cmd/internal PASS, canonical rebuilt fresh, ops manifest stage-54 name synchronized. Residual: host companion 157 removes host tab bar/keys/geometry; host/client must not depend on legacy tab success responses.
 Priority: p1
 Area: logic-go layout/restore/operations single-area no-tabs model + protocol/tests
 Verified against: main `10090d0` (2026-12-25; planner sync #80; 107 done `0221e7e`; in flight 113/155/156/157; owner-feedback 161-168 ready; includes merged 129/154/160 bases)
