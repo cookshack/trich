@@ -1349,6 +1349,7 @@ echo "test: PASS keys Caps_Lock-as-Ctrl modifier repeat suppression"
 cat >"$DIR/pane-edge.txt" <<'EOF'
 focus view-0
 open-file pane.txt 1 1
+scroll -1000
 scroll 5
 rawkey 56 down
 rawkey 51 down
@@ -1396,10 +1397,10 @@ for (const [ i, edge, want ] of [ [ 0, edges[0], 5 ], [ 1, edges[1], bottom ] ])
     want + ' point_col=0 .* point_offset=' + (want * 8) + ' ').test(l))
   if (!surfaces.length) fail('edge ' + i + ' missing service_surface at line ' + want)
 }
-// The explicit initial scroll is the only view-scroll request; pane edges do
-// not send another one and keep first_line=5.
+// The explicit scroll reset + scroll 5 are the only view-scroll requests;
+// pane edges do not send another one and keep first_line=5.
 const scrolls = lines.filter(l => /^info window_request .*op=view-scroll /.test(l))
-if (scrolls.length !== 1) fail('expected one initial view-scroll, got ' + scrolls.length + ': ' + JSON.stringify(scrolls))
+if (scrolls.length !== 2) fail('expected two initial view-scroll requests, got ' + scrolls.length + ': ' + JSON.stringify(scrolls))
 console.log('  pane-edge live Alt+comma/period tokens + scroll-preserve PASS')
 NODE
 # Dir focused live Alt+comma/Alt+period pane edges select visible listing rows
