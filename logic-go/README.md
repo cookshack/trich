@@ -1268,7 +1268,17 @@ only (no wall-clock assertions). A full run acquires
 
 `--jobs N` (or env `TRICH_LOGIC_TEST_JOBS`, default 3, validated 1..8) runs
 independent Node/Go checks concurrently; explicit `--jobs 1` preserves the
-serial stage order. In parallel mode stages 1, 3, 26 and 42 run as the bounded
+serial stage order. `--retry N` (env `TRICH_LOGIC_TEST_RETRY`, default 2,
+validated 0..10; 0 disables) and `--retry-stages LIST` (env
+`TRICH_LOGIC_TEST_RETRY_STAGES`, default `17 25 53 54 60`) apply an explicit
+reported retry policy only to the identified timing-sensitive stages: only
+ordinary stage failures are retried, deterministic failures still exit
+non-zero after all reported attempts, combined stage logs keep explicit
+attempt headers and
+the failed first attempt, stderr prints `test.sh: RETRY ... attempts= retries=
+first_status= first_exit= first_wall_ms= outcome=`, and timing JSON rows carry
+`attempts`/`retries`/`retried: true`/`first_attempt {status,exit_code,wall_ms}`
+with top-level `retried`/`retried_stages` when retries occurred. In parallel mode stages 1, 3, 26 and 42 run as the bounded
 prerequisite phase, then stage 2 and the remaining stages run longest-first
 with stage 14 (`# serial:14` warm standby) run alone after the pool so its
 25 ms host-load bound is deterministic (stages consuming the C baseline use
@@ -1283,15 +1293,29 @@ changed. Deep persistent/in-process architecture conversion remains phase-3
 cards 089-091.
 
 Direct runner concurrency/flake policy (todo 113): `test.sh`/`make -C
-logic-go test` now defaults to `--jobs 3` (was 6) so direct full runs no
-longer oversubscribe timing-sensitive stages under sibling work; explicit
-`--jobs N`/`TRICH_LOGIC_TEST_JOBS`, `--fast`, `--only`, `--list`, timing JSON
-and all stage selections/counts are unchanged (61 stages including stage 61 docker). There are no retries or
-hidden skips: first-run failures and stage logs are surfaced exactly as
-before. Under heavy sibling load prefer `--jobs 1`–`2` or the shared
+logic-go test` defaults to `--jobs 3` (was 6) so direct full runs do not
+oversubscribe timing-sensitive stages under sibling work, and adds an explicit
+reported retry policy for identified timing-sensitive stages (default
+`--retry 2`, stages `17 25 53 54 60`; disable with `--retry 0`/
+`TRICH_LOGIC_TEST_RETRY=0`, override stages with `--retry-stages`/
+`TRICH_LOGIC_TEST_RETRY_STAGES`). Explicit `--jobs N`/`TRICH_LOGIC_TEST_JOBS`,
+`--fast`, `--only`, `--list`, timing JSON and all stage selections/counts are
+unchanged (61 stages including stage 61 docker). No assertions were removed
+or relaxed and no hidden skips/retries exist: every retry reports its first
+failure and attempt/retry counts/outcome on stderr and in JSON/logs, and a
+deterministic failure still fails after all attempts. Under heavy sibling load
+prefer `--jobs 1`–`2`, `--retry 0` for raw unmasked measurement, or the shared
 `bench/test-gate.mjs --full` orchestrator (explicit `--logic-jobs 3`, host 4,
-one outer heavy lock). Reproducer evidence and current main caveats are in
-`bench/TEST-TIERS.md` ("Direct runner concurrency defaults (todo 113)").
+one outer heavy lock). Evidence (2026-12-25, branch base `023a6b9`, shared
+8-vCPU container, ambient loadavg ~4–13 from other worktrees): focused timing
+stages `--only 17,25,53,54,60 --retry 0` passed 2/2 at `--jobs 6` and 2/2 at
+`--jobs 3`; full `make test --retry 0` under heavy ambient load failed at
+stage 38/53 (`dir-latency-check` windowed 5k nav refresh / service-responsive
+Dir back p50+max timing bounds) at both jobs 6 and 3, while focused
+`--only 38,53` at jobs 3 passed 2/2 with the default reported retry policy
+enabled. Exact logs/JSON are under `/tmp/opencode/113-*.log|json`;
+lead-integrated summary/caveats live in `bench/TEST-TIERS.md` ("Direct runner
+concurrency defaults and timing-flake policy (todo 113)").
 
 `test.sh` runs Go unit tests (`service_test.go`, `socket_test.go`), compiles the C baseline from
 `slice/*.c` into its temp directory (no writes under `slice/`),

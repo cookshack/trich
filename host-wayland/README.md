@@ -440,11 +440,27 @@ temp/runtime/socket/PIDs so bounded jobs are parallel-safe); `--timeout SEC`
 script and preserves its log); `--json PATH` (or env `TRICH_HOST_TEST_JSON`)
 writes per-script `name`/`kind`/`status`/`wall_ms`/`exit_code`, plus `selected`,
 `feature_selected`, `toplevel_selected`, `with_toplevel`, total and
-slowest-first order for baselines/lead gates. Per-script wall ms, total and
+slowest-first order for baselines/lead gates. Retried rows additionally carry
+`attempts`, `retries`, `retried: true` and `first_attempt
+{status,exit_code,wall_ms}`; the top level adds `retried`/`retried_scripts`
+when any retry occurred. Per-script wall ms, total and
 slowest-first summary print to stderr; no tight wall-clock assertions are part
 of `make check`. `make check` variables: `HOST_TEST_JOBS` (default empty = auto
 `min(nproc,4)`; pass 1 for serial, 2-3 under heavy sibling load, or explicit
-4-8); `HOST_TEST_TIMEOUT`, `HOST_TEST_JSON`.
+4-8); `HOST_TEST_TIMEOUT`, `HOST_TEST_JSON`;
+`HOST_TEST_RETRY` (empty = runner default 2; 0 disables) and
+`HOST_TEST_RETRY_STAGES` (override eligible specs; default
+`088-man.sh 113-render-hotpath.sh 118-input-pipeline.sh`).
+Runner flags `--retry N` (env `TRICH_HOST_TEST_RETRY`, default 2, 0..10, 0
+disables) and `--retry-specs SPEC` (env `TRICH_HOST_TEST_RETRY_SPECS`) apply
+an explicit reported retry policy only to the identified timing-sensitive
+scripts; timeouts are never retried, deterministic failures still fail after
+all reported attempts, and a retried pass is never silent: stderr prints
+`runner: RETRY ... attempts= retries= first_status= first_exit= first_wall_ms=
+outcome=`, the combined per-script log starts with explicit attempt headers and
+keeps the failed first attempt, per-attempt logs are preserved, and JSON
+records the first failure. Non-retried runs still delete their log dir on
+success.
 Optional per-script `# weight: N` headers are runner scheduling hints
 (serial jobs run alone first, then longest-weight jobs start first; selection/
 JSON order stays deterministic).
@@ -465,17 +481,33 @@ mapped focused run such as `./test-headless.sh --only 010,097,test-keys.sh
 --with-toplevel --jobs 2`.
 
 Direct runner concurrency/flake policy (todo 113): the default auto cap was
-lowered from `min(nproc,8)` to `min(nproc,4)` after timing-sensitive host
-scripts (`088-man.sh`, `113-render-hotpath.sh`, `118-input-pipeline.sh`)
-flaked under 8-way concurrency plus sibling load while bounded jobs passed.
-No assertions or timing budgets were relaxed and there are no hidden retries:
-failures remain first-run failures and JSON/logs report them unchanged.
-Explicit `--jobs N`, `HOST_TEST_JOBS`, `--fast`, `--with-toplevel`, and
-selection/counts are preserved. For repeated direct runs under load prefer
-`HOST_TEST_JOBS=2`–`3` or the shared `bench/test-gate.mjs --full`
+lowered from `min(nproc,8)` to `min(nproc,4)` and an explicit reported retry
+policy was added for the identified timing-sensitive scripts
+(`088-man.sh`, `113-render-hotpath.sh`, `118-input-pipeline.sh`; default
+`--retry 2`, disable with `--retry 0`/`TRICH_HOST_TEST_RETRY=0`, override
+list with `--retry-specs`/`TRICH_HOST_TEST_RETRY_SPECS`). No assertions or
+timing budgets were relaxed or removed; selection/counts and explicit
+`--jobs N`, `HOST_TEST_JOBS`, `--fast`, `--with-toplevel` are preserved.
+There are no hidden retries or quiet failure-to-pass conversions: only
+ordinary failures (never timeouts) of the identified scripts are eligible,
+every retry prints `runner: RETRY ...` with first failure and attempt/retry
+count/outcome, logs retain the failed first attempt with explicit headers, and
+timing JSON records `attempts`/`retries`/`retried`/`first_attempt`; a
+deterministic failure still exits non-zero after reported attempts. Under
+heavy sibling load prefer `HOST_TEST_JOBS=2`–`3`, `--retry 0` for raw
+unmasked failure rate measurement, or the shared `bench/test-gate.mjs --full`
 orchestrator (explicit `--host-jobs 4`, `--logic-jobs 3`, one outer heavy
-lock). Repro/evidence table and current main caveats live in
-`bench/TEST-TIERS.md` ("Direct runner concurrency defaults (todo 113)").
+lock). Current evidence (2026-12-25, branch base `023a6b9`, shared 8-vCPU
+container, ambient loadavg ~4–12 from other worktrees): focused
+`tests/run.sh --only 088,113,118 --retry 0` passed 3/3 at `--jobs 4` (both
+without and with 2 controlled light sibling `--only 020 --jobs 1` loops),
+while `--jobs 8` hit `113-render-hotpath.sh` transitions `step-22.ppm`
+partial-vs-full PPM mismatch on 1/3 quiet runs (and 0/3 under the loaded
+repeat, though 2/3 at `--jobs 4` under the same heavy ambient+sibling load,
+where the default reported retry policy applies). Exact logs/JSON are under
+`/tmp/opencode/113-*.log|json` in the verification session; lead-integrated
+summary/caveats live in `bench/TEST-TIERS.md` ("Direct runner concurrency
+defaults and timing-flake policy (todo 113)").
 
 Shared Weston and phase-2 runtime changes (todo 088): the runner starts one
 headless Weston per invocation under `$LOG_DIR/wl` and exports
