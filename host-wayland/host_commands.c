@@ -4306,17 +4306,32 @@ static int host_app_dir_resolve(char *out, size_t cap) {
 }
 
 
+/* Todo 147: goto/open-dir targets under the 106 per-buffer current-dir
+ * model. The service resolves relative open-dir/open-file path attempts
+ * against the active buffer current dir, not the host --work root, so a host
+ * caller that intends one specific directory must send an absolute normalized
+ * path instead of "." or a host_file_root-relative suffix. */
+static int host_goto_abs_target(const char *raw, char *out, size_t cap) {
+  char norm[4096];
+
+  if (!raw || !raw[0] || cap < 2 || raw[0] != '/')
+    return 0;
+  if (!host_parent_norm_rel(raw, norm, sizeof(norm)) || norm[0] != '/')
+    return 0;
+  snprintf(out, cap, "%s", norm);
+  return 1;
+}
+
+
 static HostCmdResult host_goto_open_dir(Host *h, const char *command,
                                         const char *target_label,
                                         const char *target_abs,
                                         const char *key, const char *source) {
-  char rel[4096];
+  char path[4096];
   char esc[8192];
   char fields[8600];
   char msg[384];
   const char *reason = NULL;
-  size_t rootlen;
-  size_t tlen;
   const char *mode = host_command_mode_name(h);
   int ok;
   int response_ok;
@@ -4332,20 +4347,9 @@ static HostCmdResult host_goto_open_dir(Host *h, const char *command,
     reason = "no_workspace";
     goto fail;
   }
-  rootlen = strlen(h->host_file_root);
-  tlen = strlen(target_abs);
-  if (strcmp(target_abs, h->host_file_root) == 0)
-    snprintf(rel, sizeof(rel), "%s", ".");
-  else if (strcmp(h->host_file_root, "/") == 0 && target_abs[0] == '/' &&
-           target_abs[1])
-    snprintf(rel, sizeof(rel), "%s", target_abs + 1);
-  else if (rootlen > 0 && tlen > rootlen &&
-           strncmp(target_abs, h->host_file_root, rootlen) == 0 &&
-           target_abs[rootlen] == '/')
-    snprintf(rel, sizeof(rel), "%s", target_abs + rootlen + 1);
-  else
-    snprintf(rel, sizeof(rel), "%s", target_abs);
-  if (json_escape_string(rel, esc, sizeof(esc)) != 0) {
+  if (!host_goto_abs_target(target_abs, path, sizeof(path)))
+    snprintf(path, sizeof(path), "%s", target_abs);
+  if (json_escape_string(path, esc, sizeof(esc)) != 0) {
     reason = "invalid_path";
     goto fail;
   }
@@ -7597,9 +7601,12 @@ static HostCmdResult host_cmd_open_dir(Host *h, const char *arg) {
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
+  /* Todo 147: "open dir" means the workspace root, not the active buffer's
+   * 106 current dir; request the service workspace base explicitly rather
+   * than relying on "." resolving against the active cwd. */
   return host_send_window_request(
              h, "open-dir",
-             "\"path\":\".\",\"replace\":true")
+             "\"path\":\".\",\"replace\":true,\"base\":\"workspace\"")
              ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
