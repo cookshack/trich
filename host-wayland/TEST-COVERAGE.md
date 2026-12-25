@@ -69,7 +69,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `112` current feature scripts are listed below, including recovered
+- All `113` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -366,8 +366,9 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/167-prompt-panel.sh` is the todo 138 prominent editable prompt
   panel coverage.  `tests/172-goto-trich-cwd.sh` is the todo 147 goto-trich
   per-buffer-cwd absolute open-dir coverage; `tests/173-dir-size-highlight.sh`
-  is the todo 144 Dir size thousands highlight coverage; `tests/175-docker-ui.sh`
-  is the todo 136 native host Docker Containers/Details UI coverage.
+  is the todo 144 Dir size thousands highlight coverage; `tests/174-cancelled-quit-close-buffer.sh`
+  is the todo 146 cancelled-quit/close-buffer prompt state coverage;
+  `tests/175-docker-ui.sh` is the todo 136 native host Docker Containers/Details UI coverage.
 
 ## Fast/full classification summary
 

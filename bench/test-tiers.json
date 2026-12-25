@@ -132,6 +132,7 @@
       "171-close-all-buffers.sh",
       "172-goto-trich-cwd.sh",
       "173-dir-size-highlight.sh",
+      "174-cancelled-quit-close-buffer.sh",
       "175-docker-ui.sh"
     ],
     "toplevel_scripts": [
@@ -250,14 +251,15 @@
       "171-close-all-buffers.sh",
       "172-goto-trich-cwd.sh",
       "173-dir-size-highlight.sh",
+      "174-cancelled-quit-close-buffer.sh",
       "175-docker-ui.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 112,
+      "feature": 113,
       "toplevel": 5,
-      "full": 117,
-      "fast": 109
+      "full": 118,
+      "fast": 110
     }
   },
   "logic_go": {
