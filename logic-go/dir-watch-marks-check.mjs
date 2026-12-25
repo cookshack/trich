@@ -478,7 +478,7 @@ async function testStdioWatcherMarks(root) {
 
     check(listing.entries.every(e => e.name !== 'zzz.txt') &&
           listing.cursor >= 0 && listing.cursor < newRows.length &&
-          listing.cursor === newRows.length - 1 &&
+          listing.cursor === Math.min(zzzIdx, newRows.length - 1) &&
           (!listing.selection || listing.selection.path !== 'zzz.txt') &&
           listing.marks.join(',') === 'live/keep.txt,live/sub/deep.txt',
           'selection/clamp mismatch: ' + JSON.stringify(listing).slice(0, 400))

@@ -400,9 +400,9 @@ async function scenarioSemanticSuccess(tempRoot) {
         'dir filter mismatch')
   r = await step({ op: 'dir', action: 'sort', value: 'size' }, 'dir sort size')
   listing = findView(r.view, dirViewID).listing
-  check(r.ok === true && listing.sort === 'size', 'dir sort size mismatch')
+  check(r.ok === true && listing.sort === 'size-asc', 'dir sort size mismatch')
   r = await step({ op: 'dir', action: 'sort', value: 'name' }, 'dir sort name')
-  check(r.ok === true && findView(r.view, dirViewID).listing.sort === 'name',
+  check(r.ok === true && findView(r.view, dirViewID).listing.sort === 'name-asc',
         'dir sort name mismatch')
   r = await step({ op: 'dir', action: 'filter', value: '' }, 'dir filter clear')
   listing = findView(r.view, dirViewID).listing

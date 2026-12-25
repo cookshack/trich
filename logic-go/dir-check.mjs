@@ -444,7 +444,7 @@ async function testStdioWatcher(root) {
     ev = await svc.waitEvent(e => e.seq === seq + 1 && e.audit &&
       e.audit.source === 'dir-watch', 'dir-watch preserve event')
     listing = viewListing(ev, dirViewID)
-    check(listing.sort === 'size' && listing.filter === 'go' &&
+    check(listing.sort === 'size-asc' && listing.filter === 'go' &&
           listing.marks.includes('parser.go') &&
           listing.selection && listing.selection.path === 'parser.go' &&
           listing.entries.some(e => e.name === 'zznew.go'),

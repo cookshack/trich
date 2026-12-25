@@ -733,12 +733,15 @@ async function testStdioUnified(tempRoot) {
           r.view.views.find(x => x.id === dirViewID).listing.selection.kind === 'file',
           'dir select/move failed: ' + JSON.stringify(r).slice(0, 280))
     seq = r.seq
+    const dirRowCount = dirView.rows.length
+    const afterDown = Math.max(0, fileRowIdx - 1)
     r = await request('dir', { action: 'move', delta: -1, base_seq: seq })
-    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.cursor === fileRowIdx - 1,
+    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.cursor === afterDown,
           'dir move delta failed')
     seq = r.seq
     r = await request('dir', { action: 'move', delta: 1, base_seq: seq })
-    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.cursor === fileRowIdx,
+    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.cursor ===
+          Math.min(dirRowCount - 1, afterDown + 1),
           'dir move restore failed')
     seq = r.seq
     r = await request('dir', { action: 'filter', value: 'parser', base_seq: seq })
@@ -752,7 +755,7 @@ async function testStdioUnified(tempRoot) {
           'dir filter clear failed')
     seq = r.seq
     r = await request('dir', { action: 'sort', value: 'size', base_seq: seq })
-    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.sort === 'size',
+    check(r.ok === true && r.view.views.find(x => x.id === dirViewID).listing.sort === 'size-asc',
           'dir sort failed')
     seq = r.seq
     r = await request('dir', { action: 'sort', value: 'name', base_seq: seq })
