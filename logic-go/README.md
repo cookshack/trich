@@ -1313,9 +1313,17 @@ stages `--only 17,25,53,54,60 --retry 0` passed 2/2 at `--jobs 6` and 2/2 at
 stage 38/53 (`dir-latency-check` windowed 5k nav refresh / service-responsive
 Dir back p50+max timing bounds) at both jobs 6 and 3, while focused
 `--only 38,53` at jobs 3 passed 2/2 with the default reported retry policy
-enabled. Exact logs/JSON are under `/tmp/opencode/113-*.log|json`;
-lead-integrated summary/caveats live in `bench/TEST-TIERS.md` ("Direct runner
-concurrency defaults and timing-flake policy (todo 113)").
+enabled. Direct full `make -C logic-go test` with the default policy passed
+61/61 (jobs=3, 51,596 ms, loadavg 7.03->5.55; JSON
+`/tmp/opencode/113-logic-default-r1.json`) and exercised the reported path:
+stage 60/60 (todo 069 LSP) failed attempt 1 in 492 ms (`mock LSP child still
+alive after group kill`), retried once, and passed attempt 2 in 6,764 ms total
+with `test.sh: RETRY ... attempts=2 retries=1 ... outcome=pass`, the failed
+attempt kept under explicit headers in the combined stage log, and JSON
+`retried_stages:["60/60"]` / `first_attempt` retained. Exact logs/JSON are
+under `/tmp/opencode/113-*.log|json`; lead-integrated summary/caveats live in
+`bench/TEST-TIERS.md` ("Direct runner concurrency defaults and timing-flake
+policy (todo 113)").
 
 `test.sh` runs Go unit tests (`service_test.go`, `socket_test.go`), compiles the C baseline from
 `slice/*.c` into its temp directory (no writes under `slice/`),

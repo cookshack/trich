@@ -504,7 +504,14 @@ without and with 2 controlled light sibling `--only 020 --jobs 1` loops),
 while `--jobs 8` hit `113-render-hotpath.sh` transitions `step-22.ppm`
 partial-vs-full PPM mismatch on 1/3 quiet runs (and 0/3 under the loaded
 repeat, though 2/3 at `--jobs 4` under the same heavy ambient+sibling load,
-where the default reported retry policy applies). Exact logs/JSON are under
+where the default reported retry policy applies). Direct full
+`make -C host-wayland check` with default policy passed 129/129 (jobs=4,
+retried=0, 129,989 ms, loadavg 4.63->7.47; JSON
+`/tmp/opencode/113-host-default-r1.json`), while retry-disabled old
+`HOST_TEST_JOBS=8 HOST_TEST_RETRY=0` / new jobs=4 raw runs under heavy ambient
+loadavg 8–16 were blocked before timing-script completion by first failures
+`091-core-editor.sh` (script step index mismatch) and `099-globalkeys.sh`
+(Dir home listing missing). Exact logs/JSON are under
 `/tmp/opencode/113-*.log|json` in the verification session; lead-integrated
 summary/caveats live in `bench/TEST-TIERS.md` ("Direct runner concurrency
 defaults and timing-flake policy (todo 113)").
