@@ -69,7 +69,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `115` current feature scripts are listed below, including recovered
+- All `119` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -77,7 +77,9 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   the `144`–`169` series is continuous (`169` todo 142); `171-close-all-buffers.sh` is todo 141;
   `174-cancelled-quit-close-buffer.sh` is todo 146; `175-docker-ui.sh` is todo 136 host Docker Containers/Details UI.
   `176-assist-spacing-headers.sh` is todo 148; `177-active-line-color.sh` is todo 128;
-  `179-clear-on-input.sh` is todo 134 clear-on-input status; `181-first-line-mode.sh` is todo 149 first-line mode detection.
+  `178-describe-key-ascii.sh` is todo 131 Describe Key/ASCII coverage;
+  `179-clear-on-input.sh` is todo 134 clear-on-input status; `180-ruler-guide.sh` is todo 137 ruler;
+  `181-first-line-mode.sh` is todo 149 first-line mode detection.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
@@ -388,6 +390,7 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/175-docker-ui.sh` is the todo 136 native host Docker Containers/Details UI coverage;
   `tests/176-assist-spacing-headers.sh` is the todo 148 Assist spacing/header fill coverage;
   `tests/177-active-line-color.sh` is the todo 128 active-line cursor-color coverage;
+  `tests/178-describe-key-ascii.sh` is the todo 131 Describe Key/ASCII coverage;
   `tests/179-clear-on-input.sh` is the todo 134 clear-on-input status coverage;
   `tests/180-ruler-guide.sh` is the todo 137 editor ruler guide coverage;
   `tests/181-first-line-mode.sh` is the todo 149 first-line mode detection coverage.

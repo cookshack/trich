@@ -135,7 +135,11 @@
       "174-cancelled-quit-close-buffer.sh",
       "175-docker-ui.sh",
       "176-assist-spacing-headers.sh",
-      "177-active-line-color.sh"
+      "177-active-line-color.sh",
+      "178-describe-key-ascii.sh",
+      "179-clear-on-input.sh",
+      "180-ruler-guide.sh",
+      "181-first-line-mode.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -256,14 +260,18 @@
       "174-cancelled-quit-close-buffer.sh",
       "175-docker-ui.sh",
       "176-assist-spacing-headers.sh",
-      "177-active-line-color.sh"
+      "177-active-line-color.sh",
+      "178-describe-key-ascii.sh",
+      "179-clear-on-input.sh",
+      "180-ruler-guide.sh",
+      "181-first-line-mode.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 115,
+      "feature": 119,
       "toplevel": 5,
-      "full": 120,
-      "fast": 112
+      "full": 124,
+      "fast": 116
     }
   },
   "logic_go": {
