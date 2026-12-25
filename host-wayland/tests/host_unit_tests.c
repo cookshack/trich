@@ -1641,6 +1641,78 @@ static void test_spell_helpers(void) {
   unlink(path2);
 }
 
+static void test_modeline_output_status(void) {
+  ServiceViewEntry ae;
+  HostModeInfo mi;
+
+  memset(&ae, 0, sizeof(ae));
+  memset(&mi, 0, sizeof(mi));
+  ae.kind = "output";
+  ae.surface = "shell";
+  ae.output_kind = "shell";
+  ae.output_status = "running";
+  ae.output_running = 1;
+  host_mode_info_for_entry(&ae, &mi);
+  CHECK_INT(mi.output, 1, "output status metadata flagged");
+  CHECK_STR(mi.output_state, "busy", "output busy state");
+  CHECK_STR(mi.output_icon, "wave", "output busy icon");
+  CHECK_STR(mi.output_status_text, "BUSY", "output busy footer text");
+  CHECK_STR(mi.output_modeline, "busy", "output busy modeline text");
+  CHECK_STR(mi.mode_key, "shell", "output shell mode key preserved");
+
+  ae.output_running = 0;
+  ae.output_status = "exited";
+  ae.output_has_exit_code = 1;
+  ae.output_exit_code = 0;
+  memset(&mi, 0, sizeof(mi));
+  host_mode_info_for_entry(&ae, &mi);
+  CHECK_STR(mi.output_state, "exit", "output exit state");
+  CHECK_STR(mi.output_icon, "check", "output exit0 icon");
+  CHECK_STR(mi.output_status_text, "0", "output exit0 footer code");
+  CHECK_STR(mi.output_modeline, "exit 0", "output exit0 modeline text");
+
+  ae.output_exit_code = 7;
+  memset(&mi, 0, sizeof(mi));
+  host_mode_info_for_entry(&ae, &mi);
+  CHECK_STR(mi.output_icon, "cross", "output exit7 icon");
+  CHECK_STR(mi.output_status_text, "7", "output exit7 footer code");
+  CHECK_STR(mi.output_modeline, "exit 7", "output exit7 modeline text");
+
+  ae.surface = "compile";
+  ae.output_kind = "compile";
+  ae.output_has_exit_code = 0;
+  ae.output_status = "error";
+  ae.output_error = "spawn failed token=SEKRET123 password:hunter2\nnext";
+  memset(&mi, 0, sizeof(mi));
+  host_mode_info_for_entry(&ae, &mi);
+  CHECK_STR(mi.output_state, "error", "output error state");
+  CHECK_STR(mi.output_icon, "skull", "output error icon");
+  CHECK(strstr(mi.output_status_text, "ERR ") == mi.output_status_text,
+        "output error footer ERR prefix");
+  CHECK(strstr(mi.output_status_text, "<redacted>") != NULL,
+        "output error footer redacts markers");
+  CHECK(strstr(mi.output_status_text, "SEKRET123") == NULL &&
+        strstr(mi.output_status_text, "hunter2") == NULL,
+        "output error footer omits secret values");
+  CHECK(strchr(mi.output_status_text, '\n') == NULL,
+        "output error footer strips controls");
+  CHECK_STR(mi.output_modeline, "exit err", "output error modeline text");
+  CHECK_STR(mi.mode_key, "compile", "output compile mode key preserved");
+
+  memset(&ae, 0, sizeof(ae));
+  ae.kind = "output";
+  ae.surface = "shell";
+  ae.output_kind = "shell";
+  ae.output_status = "restored";
+  ae.output_restored = 1;
+  memset(&mi, 0, sizeof(mi));
+  host_mode_info_for_entry(&ae, &mi);
+  CHECK_STR(mi.output_state, "unknown", "output unknown state");
+  CHECK_STR(mi.output_icon, "question", "output unknown icon");
+  CHECK_STR(mi.output_status_text, "?", "output unknown footer text");
+  CHECK_STR(mi.output_modeline, "exit ?", "output unknown modeline text");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -1649,6 +1721,7 @@ int main(void) {
   test_css_syntax_meta();
   test_escapes_axes();
   test_modeline_label();
+  test_modeline_output_status();
   test_dir_size_format();
   test_active_line_palette();
   test_dir_header_geom();

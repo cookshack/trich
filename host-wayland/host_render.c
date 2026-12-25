@@ -14572,6 +14572,17 @@ uint64_t host_view_visual_hash(const Host *h) {
       ph = host_visual_hash_str(ph, pmi.icon_name);
       ph = host_visual_hash_i64(ph, pmi.icon_kind);
       ph = host_visual_hash_i64(ph, pmi.modified);
+      ph = host_visual_hash_i64(ph, pmi.output);
+      if (pmi.output) {
+        ph = host_visual_hash_i64(ph, pmi.output_running);
+        ph = host_visual_hash_i64(ph, pmi.output_has_exit);
+        ph = host_visual_hash_i64(ph, pmi.output_exit_code);
+        ph = host_visual_hash_i64(ph, pmi.output_error);
+        ph = host_visual_hash_str(ph, pmi.output_state);
+        ph = host_visual_hash_str(ph, pmi.output_icon);
+        ph = host_visual_hash_str(ph, pmi.output_status_text);
+        ph = host_visual_hash_str(ph, pmi.output_modeline);
+      }
     }
     ph = host_visual_hash_i64(ph, pfocused);
     ph = host_visual_hash_i64(ph, host_pane_modeline_rows(h, p));
@@ -14613,6 +14624,53 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_i64(ph, ae->editable);
     ph = host_visual_hash_i64(ph, ae->modified);
     ph = host_visual_hash_i64(ph, ae->modified_on_disk);
+    if (host_entry_is_output(ae)) {
+      HostOutputFooterGeom ofg;
+      int ofg_ok;
+      int rr_x0, rr_y0, rr_x1, rr_y1;
+      int rr_s = h->scale > 0 ? h->scale : 1;
+
+      ph = host_visual_hash_str(ph, ae->output_kind);
+      ph = host_visual_hash_str(ph, ae->output_cwd);
+      ph = host_visual_hash_str(ph, ae->output_status);
+      ph = host_visual_hash_str(ph, ae->output_error);
+      ph = host_visual_hash_i64(ph, ae->output_has_exit_code);
+      ph = host_visual_hash_i64(ph, ae->output_exit_code);
+      ph = host_visual_hash_i64(ph, ae->output_running);
+      ph = host_visual_hash_i64(ph, ae->output_restored);
+      rr_x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+      rr_x1 = h->margin_px +
+              (int)llround((double)(p->x + p->cols) * h->cell_w);
+      rr_y0 = h->content_top + p->y * h->line_h;
+      rr_y1 = h->content_top + (p->y + p->rows) * h->line_h;
+      if (rr_x0 < 0)
+        rr_x0 = 0;
+      if (rr_x1 > h->width * rr_s)
+        rr_x1 = h->width * rr_s;
+      if (rr_y0 < h->content_top)
+        rr_y0 = h->content_top;
+      if (rr_y1 > h->status_top)
+        rr_y1 = h->status_top;
+      memset(&ofg, 0, sizeof(ofg));
+      ofg_ok = rr_x1 > rr_x0 && rr_y1 > rr_y0 &&
+               host_output_footer_pane_geom(h, v, p, rr_x0, rr_y0, rr_x1,
+                                            rr_y1, &ofg);
+      ph = host_visual_hash_i64(ph, ofg_ok);
+      if (ofg_ok) {
+        ph = host_visual_hash_i64(ph, ofg.y0);
+        ph = host_visual_hash_i64(ph, ofg.y1);
+        ph = host_visual_hash_i64(ph, ofg.busy_bg);
+        ph = host_visual_hash_str(ph, ofg.state);
+        ph = host_visual_hash_str(ph, ofg.icon);
+        ph = host_visual_hash_str(ph, ofg.status_text);
+        ph = host_visual_hash_str(ph, ofg.modeline_text);
+        ph = host_visual_hash_str(ph, ofg.cwd_full);
+        ph = host_visual_hash_str(ph, ofg.cwd_fit);
+        ph = host_visual_hash_i64(ph, ofg.cwd_x);
+        ph = host_visual_hash_i64(ph, ofg.cwd_w);
+        ph = host_visual_hash_i64(ph, ofg.cwd_cols);
+      }
+    }
     {
       HostDiskPopupGeom pg;
 
