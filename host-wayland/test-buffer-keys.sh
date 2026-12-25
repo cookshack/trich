@@ -443,8 +443,8 @@ function checkEdge(n, end, desc) {
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  // Dir pane table rows = raw rows - modeline - pinned path header.
-  const maxScroll = Math.max(0, total - (rows > 2 ? rows - 2 : 1))
+  // Dir top line is the pinned path header (modeline_rows=0): body rows = rows - 1.
+  const maxScroll = Math.max(0, total - (rows > 2 ? rows - 1 : 1))
   none(s.reqs, /op=view-scroll/, desc + ' local scroll request')
   if (first !== (end ? maxScroll : 0))
     fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
@@ -522,7 +522,7 @@ function checkEdge(n, end, desc) {
   const pane = last(s.panes, / pane=pane-\d+ first_line=(\d+) .* rows=(\d+) /, desc + ' pane')
   const first = Number(pane.match(/ first_line=(\d+) /)[1])
   const rows = Number(pane.match(/ rows=(\d+) /)[1])
-  const maxScroll = Math.max(0, 120 - (rows > 2 ? rows - 2 : 1))
+  const maxScroll = Math.max(0, 120 - (rows > 2 ? rows - 1 : 1))
   if (first !== (end ? maxScroll : 0))
     fail(desc + ' first_line ' + first + ' != ' + (end ? maxScroll : 0))
 }
