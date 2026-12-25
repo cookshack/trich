@@ -94,6 +94,7 @@
 
 #include "host_docker.h"
 #include "host_utility_views.h"
+#include "host_spell.h"
 
 #include "trich_version.h"
 
