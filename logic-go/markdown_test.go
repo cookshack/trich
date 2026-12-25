@@ -881,26 +881,36 @@ func TestMarkdownViewRangePointDirEditableAndRestoreFallback(t *testing.T) {
 
 	// Watch flags changed/deleted/recreated sources as modified_on_disk while
 	// keeping the stale rendered content; explicit reload/revert applies the
-	// current disk state and clears the flag.
+	// current disk state and clears the flag. restore.md was removed earlier
+	// above, so observe that deletion first for a deterministic transition.
 	svc.fileWatchIntervalMs = 1000
 	rec1 := svc.vm.byID[viewID]
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not detect deleted source")
+	}
+	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "deleted" ||
+		rec1.Markdown.DiskReason != "file_not_found" || rec1.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Restore Me") ||
+		mdTestHasLine(rec1.Markdown.renderedFor(80), "file_not_found") {
+		t.Fatalf("markdown watch delete flag/stale content wrong: %+v", rec1.Markdown)
+	}
 	if err := os.WriteFile(filepath.Join(work, "docs", "restore.md"), []byte("# Watch V2\n\nnew watch body\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if !svc.scanMarkdownWatch() {
-		t.Fatalf("markdown watch did not detect changed source")
+		t.Fatalf("markdown watch did not detect recreated source")
 	}
-	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "changed" ||
+	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "recreated" ||
 		rec1.Markdown.Status != "ok" ||
 		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Restore Me") ||
 		mdTestHasLine(rec1.Markdown.renderedFor(80), "Watch V2") {
-		t.Fatalf("markdown watch changed flag/stale content wrong: %+v", rec1.Markdown)
+		t.Fatalf("markdown watch recreate flag/stale content wrong: %+v", rec1.Markdown)
 	}
 	if err := os.Remove(filepath.Join(work, "docs", "restore.md")); err != nil {
 		t.Fatal(err)
 	}
 	if !svc.scanMarkdownWatch() {
-		t.Fatalf("markdown watch did not detect deleted source")
+		t.Fatalf("markdown watch did not detect second deleted source")
 	}
 	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "deleted" ||
 		rec1.Markdown.DiskReason != "file_not_found" || rec1.Markdown.Status != "ok" ||
