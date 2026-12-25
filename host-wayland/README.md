@@ -6240,3 +6240,25 @@ backend does not yet register `docker`/`docker-details` builtin surfaces in
 the service, so real-service end-to-end host use remains blocked on that
 additive registration; 175 uses a fake 135-contract fixture. The host side
 does not mutate Docker state directly and never leaks container/token data.
+
+## Assist sidebar spacing and section-header fills (todo 148)
+
+Assist sidebar rows share one layout geometry table derived from Bred
+`ext/assist/assist.css` and the host font pixel unit (`px = size_px * scale`):
+outer content padding `0.5rem` (`px/2`), `0.5rem` section-header gaps,
+`0.25rem` (`px/4`) padded header bands with `status_bg` fill as Bred
+`--clr-fill` (Solarized dark `#15414b`, light `#eee8d5`, modern dark `#161b22`,
+modern light `#f6f8fa`), `0.25rem` body-group padding with a 1px fill
+border-bottom, and a `2rem` end spacer. Body/gap pixels use palette
+`background`; text/footer/ellipsis widths follow the inset column; wheel/scroll
+limits and reveal use pixel-height-aware geometry while preserving line-index
+scroll state. Draw, pointer hit-testing, scroll routing, and partial redraw
+band hashes all use the same geometry (hidden Assist geometry stays out of the
+scene head hash so hidden-pane churn does not force partial redraws). Tiny
+panes (`<=3` rows) drop vertical rhythm to keep rows visible above the pinned
+footer; long Dir footer links may ellipsize one segment earlier. Additive
+`assist geometry` script/log action reports safe numeric geometry only.
+Headless coverage: `tests/176-assist-spacing-headers.sh` (PPM/pixel counts for
+all four palettes, geometry/gap/pointer/scroll assertions, tiny/narrow/small/
+split/scale2, partial/full parity, token/secret non-leak); 120/140 updated for
+the geometry-inset footer/scroll expectations.

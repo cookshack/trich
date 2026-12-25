@@ -721,6 +721,7 @@ rawkey 56 up
 rawkey 35 down
 rawkey 35 up
 key Down
+key Up
 key Return
 EOF
 run_host ag-home --exit-after-ready --script "$DIR/ag-home.txt"

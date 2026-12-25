@@ -133,7 +133,9 @@
       "172-goto-trich-cwd.sh",
       "173-dir-size-highlight.sh",
       "174-cancelled-quit-close-buffer.sh",
-      "175-docker-ui.sh"
+      "175-docker-ui.sh",
+      "176-assist-spacing-headers.sh",
+      "177-active-line-color.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -252,14 +254,16 @@
       "172-goto-trich-cwd.sh",
       "173-dir-size-highlight.sh",
       "174-cancelled-quit-close-buffer.sh",
-      "175-docker-ui.sh"
+      "175-docker-ui.sh",
+      "176-assist-spacing-headers.sh",
+      "177-active-line-color.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 113,
+      "feature": 115,
       "toplevel": 5,
-      "full": 118,
-      "fast": 110
+      "full": 120,
+      "fast": 112
     }
   },
   "logic_go": {
