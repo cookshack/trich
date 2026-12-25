@@ -122,6 +122,7 @@
       "160-display-buffer-keys.sh",
       "161-per-pane-modelines.sh",
       "162-profile-go-cwd.sh",
+      "163-top-options-polish.sh",
       "164-symbol-polish.sh"
     ],
     "toplevel_scripts": [
@@ -230,14 +231,15 @@
       "160-display-buffer-keys.sh",
       "161-per-pane-modelines.sh",
       "162-profile-go-cwd.sh",
+      "163-top-options-polish.sh",
       "164-symbol-polish.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 102,
+      "feature": 103,
       "toplevel": 5,
-      "full": 107,
-      "fast": 99
+      "full": 108,
+      "fast": 100
     }
   },
   "logic_go": {

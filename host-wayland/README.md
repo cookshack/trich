@@ -5680,8 +5680,8 @@ phase-1 baseline. `078`/`118` repeated 3/3 PASS serial (17.5/18.3/18.6 s) and
 
 See `TEST-COVERAGE.md` for the complete per-script coverage matrix (all 66
 original baseline feature scripts + 4 baseline top-level suites remain mapped;
-current main has 102 feature scripts and 5 scheduled top-level cases — 107
-full host cases, 99 fast features — and mapped coverage totals 178 full / 130
+current main has 103 feature scripts and 5 scheduled top-level cases — 108
+full host cases, 100 fast features — and mapped coverage totals 179 full / 131
 fast with `bench/test-tiers.json`/`bench/TEST-TIERS.md`, no assertion removed).
 
 - **Measure/classify + speed:** script-level fast/full classification is in

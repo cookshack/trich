@@ -228,13 +228,13 @@ function main
             typeof result.meta.lock_wait_ms == 'number',
             file + ': elapsed_ms and lock_wait_ms recorded')
       if (wantMode == 'fast')
-        check(verified.host_selected == 99 && verified.logic_selected == 27 &&
+        check(verified.host_selected == 100 && verified.logic_selected == 27 &&
               verified.m5_selected == 4 && verified.m5_skipped == 7,
-              file + ': fast selected counts (host 99 / logic 27 / m5 4, 7 documented skips)')
+              file + ': fast selected counts (host 100 / logic 27 / m5 4, 7 documented skips)')
       else
-        check(verified.host_selected == 107 && verified.logic_selected == 60 &&
+        check(verified.host_selected == 108 && verified.logic_selected == 60 &&
               verified.m5_selected == 9 && verified.m5_skipped == 2,
-              file + ': full selected counts (host 107 / logic 60 / m5 9, 2 replaced skips)')
+              file + ': full selected counts (host 108 / logic 60 / m5 9, 2 replaced skips)')
     }
 
     if (file == 'latency-current.json') {
