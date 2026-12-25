@@ -8824,9 +8824,8 @@ static int host_cursor_desired_kind(Host *h) {
 
         if (x1 > h->width * s)
           x1 = h->width * s;
-        if (bx >= h->margin_px && bx < x1 &&
-            offset >= HOST_ML_ICON_COLS && offset < strip_end &&
-            host_area_tab_at(v, offset) >= 0)
+        if (bx >= h->margin_px + 4 * s && bx < x1 && offset >= 0 &&
+            offset < strip_end && host_area_tab_at(v, offset) >= 0)
           return HOST_CURSOR_KIND_POINTER;
         return HOST_CURSOR_KIND_DEFAULT;
       }
