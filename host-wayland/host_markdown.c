@@ -771,7 +771,8 @@ int host_markdown_edit_action(Host *h, const char *source) {
                             ae->id ? ae->id : "", source);
 }
 
-int host_markdown_reload(Host *h, const char *source) {
+static int host_markdown_reload_action(Host *h, const char *action,
+                                       const char *source) {
   char fields[512];
   char esc_id[256];
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
@@ -782,9 +783,17 @@ int host_markdown_reload(Host *h, const char *source) {
   if (json_escape_string(ae->id ? ae->id : "", esc_id, sizeof(esc_id)) != 0)
     return 0;
   snprintf(fields, sizeof(fields),
-           "\"action\":\"reload\",\"view\":\"%s\"", esc_id);
-  return host_markdown_send(h, "markdown", fields, "reload",
+           "\"action\":\"%s\",\"view\":\"%s\"", action, esc_id);
+  return host_markdown_send(h, "markdown", fields, action,
                             ae->id ? ae->id : "", source);
+}
+
+int host_markdown_reload(Host *h, const char *source) {
+  return host_markdown_reload_action(h, "reload", source);
+}
+
+int host_markdown_revert(Host *h, const char *source) {
+  return host_markdown_reload_action(h, "revert", source);
 }
 
 int host_markdown_link_move(Host *h, int delta, const char *source) {

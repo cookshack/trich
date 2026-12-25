@@ -8967,6 +8967,613 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   }
 }
 
+/* ---------- todo 133: modified-on-disk popup overlay geometry/draw ---------- */
+
+int host_disk_popup_eligible(const ServiceViewEntry *ae) {
+  return ae && ae->modified_on_disk &&
+         (host_entry_is_editable(ae) || host_entry_is_markdown(ae));
+}
+
+static int host_disk_popup_max_int(int a, int b) {
+  return a > b ? a : b;
+}
+
+int host_disk_popup_layout(const Host *h, const ServiceViewEntry *ae,
+                           const ServicePane *p, int pane_x0, int pane_y0,
+                           int pane_x1, int pane_y1, int content_y0,
+                           int content_rows, HostDiskPopupGeom *g) {
+  int s;
+  int line_h;
+  int border;
+  int accent;
+  int pad_x;
+  int cell;
+  int box_x0;
+  int box_x1;
+  int content_y1;
+  int inner_x0;
+  int inner_x1;
+  int avail_w;
+  int marker_sz;
+  int gap;
+  int text_cols;
+  int btn_cols[2];
+  int btn_w[2];
+  int btn_gap;
+  int btn_pad;
+  int rows;
+  int total_btn;
+  int kind;
+  int text_row_h;
+  int btn_row_y;
+  int btn_h;
+  int ascent;
+  int i;
+  const char *label0;
+  const char *label1;
+
+  if (!h || !g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (!host_disk_popup_eligible(ae))
+    return 0;
+  if (h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  line_h = h->line_h;
+  border = s > 0 ? s : 1;
+  accent = HOST_DISK_POPUP_ACCENT_LOGICAL * s;
+  if (accent < s)
+    accent = s;
+  pad_x = 4 * s;
+  if (pad_x < 2)
+    pad_x = 2;
+  cell = (int)llround(h->cell_w);
+  if (cell < 1)
+    cell = 1;
+  {
+    int W = h->width > 0 ? h->width * s : pane_x1;
+
+    if (W > 0 && pane_x1 > W)
+      pane_x1 = W;
+  }
+  if (pane_x0 < 0)
+    pane_x0 = 0;
+  if (pane_y1 > h->status_top && h->status_top > pane_y0)
+    pane_y1 = h->status_top;
+  if (content_rows < 1 || pane_x1 <= pane_x0 || pane_y1 <= pane_y0)
+    return 0;
+  content_y1 = content_y0 + content_rows * line_h;
+  if (content_y1 > pane_y1)
+    content_y1 = pane_y1;
+  if (content_y1 <= content_y0)
+    return 0;
+  box_x0 = pane_x0 + s;
+  box_x1 = pane_x1 - s;
+  if (p && ae) {
+    int total = service_entry_line_count(ae);
+    HostScrollbarGeom sb;
+
+    memset(&sb, 0, sizeof(sb));
+    if (total > content_rows &&
+        host_sb_v_geom(s, pane_x0, content_y0, pane_x1, pane_y1, total,
+                       content_rows, p->first_line, 0, 0, &sb))
+      box_x1 = sb.x0;
+  }
+  if (box_x1 <= box_x0 + accent + 2)
+    return 0;
+  inner_x0 = box_x0 + accent + pad_x;
+  inner_x1 = box_x1 - pad_x;
+  avail_w = inner_x1 - inner_x0;
+  if (avail_w < 1)
+    return 0;
+
+  kind = host_entry_is_markdown(ae) ? 1 : 0;
+  label0 = "Revert";
+  label1 = kind ? "Reload" : "Overwrite";
+  btn_cols[0] = display_width_segment(label0, strlen(label0), NULL);
+  btn_cols[1] = display_width_segment(label1, strlen(label1), NULL);
+  btn_pad = 2 * s;
+  if (btn_pad < 1)
+    btn_pad = 1;
+  btn_gap = 2 * s;
+  if (btn_gap < s)
+    btn_gap = s;
+  btn_w[0] = btn_cols[0] * cell + 2 * btn_pad;
+  btn_w[1] = btn_cols[1] * cell + 2 * btn_pad;
+  if (btn_w[0] < 2 * s)
+    btn_w[0] = 2 * s;
+  if (btn_w[1] < 2 * s)
+    btn_w[1] = 2 * s;
+  marker_sz = line_h - border - 4 * s;
+  if (marker_sz < 2 * s)
+    marker_sz = line_h - border - 2 * s;
+  if (marker_sz < 2)
+    marker_sz = 2;
+  if (marker_sz > line_h - border)
+    marker_sz = line_h - border;
+  if (marker_sz < 1)
+    marker_sz = 1;
+  gap = 3 * s;
+  if (gap < 2)
+    gap = 2;
+  text_cols = display_width_segment(HOST_DISK_POPUP_TEXT,
+                                    strlen(HOST_DISK_POPUP_TEXT), NULL);
+  rows = 1;
+  total_btn = btn_w[0] + btn_gap + btn_w[1];
+  if (marker_sz + gap + text_cols * cell + gap + total_btn > avail_w &&
+      content_rows >= 2)
+    rows = 2;
+  if (rows == 2) {
+    int row2_avail = avail_w;
+
+    if (total_btn > row2_avail && total_btn > 0) {
+      int gap_total = btn_gap;
+      int width_avail = row2_avail - gap_total;
+      int sum = btn_w[0] + btn_w[1];
+
+      if (width_avail < 2) {
+        btn_gap = 0;
+        width_avail = row2_avail;
+      }
+      if (width_avail < 2)
+        width_avail = 2;
+      if (sum > width_avail && sum > 0) {
+        int n0 = (int)((long long)btn_w[0] * width_avail / sum);
+
+        if (n0 < 1)
+          n0 = 1;
+        if (n0 >= width_avail)
+          n0 = width_avail - 1;
+        if (n0 < 1)
+          n0 = 1;
+        btn_w[0] = n0;
+        btn_w[1] = width_avail - n0;
+        if (btn_w[1] < 1) {
+          btn_w[1] = 1;
+          btn_w[0] = width_avail - 1;
+          if (btn_w[0] < 1)
+            btn_w[0] = 1;
+        }
+      }
+    }
+    g->text_x = inner_x0 + marker_sz + gap;
+    g->text_w = inner_x1 - g->text_x;
+    if (g->text_w < 0)
+      g->text_w = 0;
+    g->btn_x0[0] = inner_x0;
+    g->btn_x1[0] = inner_x0 + btn_w[0];
+    g->btn_x0[1] = g->btn_x1[0] + btn_gap;
+    g->btn_x1[1] = g->btn_x0[1] + btn_w[1];
+    if (g->btn_x1[1] > inner_x1) {
+      g->btn_x1[1] = inner_x1;
+      g->btn_x0[1] = g->btn_x1[1] - btn_w[1];
+      if (g->btn_x0[1] < g->btn_x1[0])
+        g->btn_x0[1] = g->btn_x1[0];
+    }
+  }
+  else {
+    int reserve = marker_sz + gap + gap;
+    int max_btns = avail_w - reserve;
+    int min_text = 2 * cell;
+
+    if (max_btns < 2)
+      max_btns = 2;
+    if (avail_w - reserve - max_btns > min_text)
+      min_text = avail_w - reserve - max_btns;
+    if (max_btns > avail_w - reserve - min_text)
+      max_btns = avail_w - reserve - min_text;
+    if (max_btns < 2)
+      max_btns = 2;
+    if (total_btn > max_btns) {
+      int width_avail = max_btns - btn_gap;
+      int sum = btn_w[0] + btn_w[1];
+
+      if (width_avail < 2) {
+        btn_gap = 0;
+        width_avail = max_btns;
+      }
+      if (width_avail < 2)
+        width_avail = 2;
+      if (sum > width_avail && sum > 0) {
+        int n0 = (int)((long long)btn_w[0] * width_avail / sum);
+
+        if (n0 < 1)
+          n0 = 1;
+        if (n0 >= width_avail)
+          n0 = width_avail - 1;
+        if (n0 < 1)
+          n0 = 1;
+        btn_w[0] = n0;
+        btn_w[1] = width_avail - n0;
+        if (btn_w[1] < 1) {
+          btn_w[1] = 1;
+          btn_w[0] = width_avail - 1;
+          if (btn_w[0] < 1)
+            btn_w[0] = 1;
+        }
+      }
+    }
+    g->btn_x1[1] = inner_x1;
+    g->btn_x0[1] = g->btn_x1[1] - btn_w[1];
+    g->btn_x1[0] = g->btn_x0[1] - btn_gap;
+    g->btn_x0[0] = g->btn_x1[0] - btn_w[0];
+    if (g->btn_x0[0] < inner_x0) {
+      g->btn_x0[0] = inner_x0;
+      g->btn_x1[0] = inner_x0 + btn_w[0];
+      g->btn_x0[1] = g->btn_x1[0] + btn_gap;
+      g->btn_x1[1] = g->btn_x0[1] + btn_w[1];
+      if (g->btn_x1[1] > inner_x1)
+        g->btn_x1[1] = inner_x1;
+    }
+    g->text_x = inner_x0 + marker_sz + gap;
+    g->text_w = g->btn_x0[0] - gap - g->text_x;
+    if (g->text_w < 0)
+      g->text_w = 0;
+  }
+
+  if (rows > content_rows)
+    rows = content_rows;
+  if (rows < 1)
+    rows = 1;
+  g->visible = 1;
+  g->kind = kind;
+  g->rows = rows;
+  g->pane_index = 0;
+  g->pane_x0 = pane_x0;
+  g->pane_y0 = pane_y0;
+  g->pane_x1 = pane_x1;
+  g->pane_y1 = pane_y1;
+  g->content_y0 = content_y0;
+  g->content_y1 = content_y1;
+  g->box_x0 = box_x0;
+  g->box_x1 = box_x1;
+  g->box_y0 = content_y0;
+  g->box_y1 = content_y0 + rows * line_h;
+  if (g->box_y1 > content_y1)
+    g->box_y1 = content_y1;
+  if (g->box_y1 <= g->box_y0)
+    return 0;
+  g->accent_x0 = box_x0;
+  g->accent_x1 = box_x0 + accent;
+  if (g->accent_x1 > box_x1)
+    g->accent_x1 = box_x1;
+  g->border_y0 = g->box_y0;
+  g->border_y1 = g->box_y0 + border;
+  if (g->border_y1 > g->box_y1)
+    g->border_y1 = g->box_y1;
+  g->marker_x0 = inner_x0;
+  g->marker_x1 = inner_x0 + marker_sz;
+  if (g->marker_x1 > inner_x1)
+    g->marker_x1 = inner_x1;
+  text_row_h = line_h;
+  if (rows == 1 && g->box_y1 - g->box_y0 < text_row_h)
+    text_row_h = g->box_y1 - g->box_y0;
+  g->marker_y0 = g->box_y0 + border +
+                 host_disk_popup_max_int(0, (text_row_h - border - marker_sz) / 2);
+  g->marker_y1 = g->marker_y0 + marker_sz;
+  if (g->marker_y1 > g->box_y0 + text_row_h)
+    g->marker_y1 = g->box_y0 + text_row_h;
+  if (g->marker_y1 <= g->marker_y0) {
+    g->marker_y0 = g->box_y0 + border;
+    g->marker_y1 = g->marker_y0 + 1;
+    if (g->marker_y1 > g->box_y1)
+      g->marker_y1 = g->box_y1;
+  }
+  g->text_y = g->box_y0;
+  g->text_h = text_row_h;
+  g->text_rows = rows > 1 ? 2 : 1;
+  ascent = h->ascent_px > 0 ? h->ascent_px : line_h * 3 / 4;
+  btn_row_y = rows > 1 ? g->box_y0 + line_h : g->box_y0 + border;
+  {
+    int row_avail_h = (rows > 1 ? (g->box_y1 - btn_row_y)
+                                : (g->box_y1 - btn_row_y));
+
+    if (row_avail_h < 1)
+      row_avail_h = 1;
+    btn_h = line_h - border - 2 * s;
+    if (btn_h < row_avail_h - 2)
+      btn_h = row_avail_h - 2;
+    if (btn_h > row_avail_h)
+      btn_h = row_avail_h;
+    if (btn_h < 1)
+      btn_h = 1;
+    {
+      int by0 = btn_row_y + (row_avail_h - btn_h) / 2;
+
+      if (by0 < btn_row_y)
+        by0 = btn_row_y;
+      g->btn_y0[0] = by0;
+      g->btn_y0[1] = by0;
+      g->btn_y1[0] = by0 + btn_h;
+      g->btn_y1[1] = by0 + btn_h;
+      if (g->btn_y1[0] > g->box_y1)
+        g->btn_y1[0] = g->box_y1;
+      if (g->btn_y1[1] > g->box_y1)
+        g->btn_y1[1] = g->box_y1;
+    }
+  }
+  (void)ascent;
+  g->btn_count = 2;
+  g->btn_action[0] = 0;
+  g->btn_action[1] = 1;
+  snprintf(g->btn_label[0], sizeof(g->btn_label[0]), "%s", label0);
+  snprintf(g->btn_label[1], sizeof(g->btn_label[1]), "%s", label1);
+  snprintf(g->btn_state[0], sizeof(g->btn_state[0]), "%s", "revert");
+  snprintf(g->btn_state[1], sizeof(g->btn_state[1]), "%s",
+           kind ? "reload" : "overwrite");
+  for (i = 0; i < 2; i++) {
+    if (g->btn_x1[i] < g->btn_x0[i])
+      g->btn_x1[i] = g->btn_x0[i];
+    if (g->btn_x0[i] < box_x0)
+      g->btn_x0[i] = box_x0;
+    if (g->btn_x1[i] > box_x1)
+      g->btn_x1[i] = box_x1;
+    if (g->btn_x1[i] <= g->btn_x0[i])
+      g->btn_x1[i] = g->btn_x0[i] + 1;
+    if (g->btn_y1[i] <= g->btn_y0[i])
+      g->btn_y1[i] = g->btn_y0[i] + 1;
+  }
+  if (p) {
+    if (p->id)
+      snprintf(g->pane, sizeof(g->pane), "%s", p->id);
+    if (p->view)
+      snprintf(g->view, sizeof(g->view), "%s", p->view);
+  }
+  if (ae->id && !g->view[0])
+    snprintf(g->view, sizeof(g->view), "%s", ae->id);
+  if (ae->buffer_name && ae->buffer_name[0])
+    snprintf(g->buffer, sizeof(g->buffer), "%.255s", ae->buffer_name);
+  else if (ae->title)
+    snprintf(g->buffer, sizeof(g->buffer), "%.255s", ae->title);
+  return 1;
+}
+
+int host_disk_popup_pane_geom(const Host *h, const ServiceView *v,
+                              const ServicePane *p, HostDiskPopupGeom *g) {
+  const ServiceViewEntry *ae;
+  int s;
+  int W;
+  int x0;
+  int y0;
+  int x1;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int i;
+  int ok;
+
+  if (!h || !v || !p || !g)
+    return 0;
+  if (p->cols <= 0 || p->rows <= 0)
+    return 0;
+  ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (!host_disk_popup_eligible(ae))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width > 0 ? h->width * s : p->x + p->cols;
+  if (W <= 0)
+    return 0;
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  x1 = h->margin_px + (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > W)
+    x1 = W;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top && h->status_top > y0)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  content_rows = host_pane_render_rows(h, p);
+  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  if (content_y0 > y1)
+    content_y0 = y1;
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+      p == host_confirm_pane(h)) {
+    int shift = host_confirm_shift_rows(h, p);
+
+    content_y0 += shift * h->line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  else if (host_prompt_inline_goto_line(h) &&
+           p == service_active_pane(v)) {
+    content_y0 += h->line_h;
+    content_rows -= 1;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  if (content_rows < 1)
+    return 0;
+  ok = host_disk_popup_layout(h, ae, p, x0, y0, x1, y1, content_y0,
+                              content_rows, g);
+  if (!ok)
+    return 0;
+  g->pane_index = 0;
+  for (i = 0; i < v->n_panes; i++) {
+    if (&v->panes[i] == p) {
+      g->pane_index = i;
+      break;
+    }
+  }
+  g->focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+  return 1;
+}
+
+int host_disk_popup_local_geom(const Host *h, HostDiskPopupGeom *g) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  int s;
+  int W;
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int shift_rows = 0;
+  int ok;
+
+  if (!h || !g || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes > 0)
+    return 0;
+  ae = service_active_entry(v);
+  if (!host_disk_popup_eligible(ae))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width > 0 ? h->width * s : 0;
+  if (W <= 0 || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  x0 = h->margin_px;
+  x1 = W - h->margin_px;
+  if (h->assist.visible && h->assist.sep_x0 > x0 &&
+      h->assist.sep_x0 < x1)
+    x1 = h->assist.sep_x0;
+  y0 = h->content_top;
+  y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
+  content_rows = host_local_content_rows(h);
+  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+    shift_rows = host_confirm_shift_rows(h, NULL);
+  else if (host_prompt_inline_goto_line(h))
+    shift_rows = 1;
+  if (shift_rows > 0) {
+    content_y0 += shift_rows * h->line_h;
+    content_rows -= shift_rows;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  ok = host_disk_popup_layout(h, ae, NULL, x0, y0, x1, y1, content_y0,
+                              content_rows, g);
+  if (!ok)
+    return 0;
+  g->focused = 1;
+  g->pane[0] = '\0';
+  if (ae->id)
+    snprintf(g->view, sizeof(g->view), "%s", ae->id);
+  return 1;
+}
+
+void host_disk_popup_draw_geom(Host *h, ShmBuffer *b,
+                               const HostDiskPopupGeom *g) {
+  const HostPalette *pal;
+  HostColor bg;
+  HostColor accent;
+  HostColor fg;
+  HostColor btn_bg;
+  HostColor btn_hover_bg;
+  int s;
+  int line_h;
+  int ascent;
+  int cell;
+  int bx;
+  int by;
+  int i;
+
+  if (!h || !b || !g || !g->visible)
+    return;
+  pal = host_palette(h);
+  if (!pal)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  ascent = h->ascent_px > 0 ? h->ascent_px : line_h * 3 / 4;
+  cell = (int)llround(h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s);
+  if (cell < 1)
+    cell = 1;
+  bg = pal->diff_del_bg;
+  accent = pal->dir_link_broken;
+  if (accent.r == 0 && accent.g == 0 && accent.b == 0)
+    accent = pal->syntax[SYN_ERROR];
+  fg = pal->text_emph;
+  btn_bg = pal->status_bg;
+  btn_hover_bg = pal->overlay_selected_bg;
+  bx = (int)floor(h->pointer_x * (double)s);
+  by = (int)floor(h->pointer_y * (double)s);
+  if (g->box_x1 <= g->box_x0 || g->box_y1 <= g->box_y0)
+    return;
+  buf_fill_color(b, g->box_x0, g->box_y0, g->box_x1, g->box_y1, bg);
+  if (g->border_y1 > g->border_y0)
+    buf_fill_color(b, g->box_x0, g->border_y0, g->box_x1, g->border_y1,
+                   accent);
+  if (g->accent_x1 > g->accent_x0)
+    buf_fill_color(b, g->accent_x0, g->box_y0, g->accent_x1, g->box_y1,
+                   accent);
+  if (g->marker_x1 > g->marker_x0 && g->marker_y1 > g->marker_y0) {
+    int mw = g->marker_x1 - g->marker_x0;
+    int mh = g->marker_y1 - g->marker_y0;
+    double pen_x = (double)g->marker_x0 + ((double)mw - (double)cell) / 2.0;
+    double baseline = (double)g->marker_y0 +
+                      ((double)mh + (double)ascent) / 2.0;
+
+    buf_fill_color(b, g->marker_x0, g->marker_y0, g->marker_x1,
+                   g->marker_y1, accent);
+    if (pen_x < (double)g->marker_x0)
+      pen_x = (double)g->marker_x0;
+    draw_text_run_scaled(h, b, "!", 1, pen_x, baseline, 1.0, 1,
+                         g->marker_x0, g->marker_y0, g->marker_x1,
+                         g->marker_y1, bg);
+  }
+  if (g->text_w > 0 && g->text_h > 0 &&
+      g->text_y + g->text_h > g->content_y0) {
+    int ty0 = g->text_y + g->border_y1 - g->border_y0;
+    int ty1 = g->text_y + g->text_h;
+
+    if (ty0 < g->box_y0)
+      ty0 = g->box_y0;
+    if (ty1 > g->box_y1)
+      ty1 = g->box_y1;
+    if (ty1 > ty0)
+      draw_text_run(h, b, HOST_DISK_POPUP_TEXT, strlen(HOST_DISK_POPUP_TEXT),
+                    (double)g->text_x, (double)g->text_y + (double)ascent,
+                    g->text_x, ty0, g->text_x + g->text_w, ty1, fg, 0);
+  }
+  for (i = 0; i < g->btn_count && i < 2; i++) {
+    int x0 = g->btn_x0[i];
+    int y0 = g->btn_y0[i];
+    int x1 = g->btn_x1[i];
+    int y1 = g->btn_y1[i];
+    int hovered;
+    int bw;
+    int cols;
+    int lw;
+    double tx;
+    double baseline;
+    const char *label = g->btn_label[i];
+
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    hovered = h->pointer_in && bx >= x0 && bx < x1 && by >= y0 && by < y1;
+    bw = s > 0 ? s : 1;
+    buf_fill_color(b, x0, y0, x1, y1,
+                   hovered ? btn_hover_bg : btn_bg);
+    buf_fill_color(b, x0, y0, x1, y0 + bw, accent);
+    if (y1 - bw > y0)
+      buf_fill_color(b, x0, y1 - bw, x1, y1, accent);
+    buf_fill_color(b, x0, y0, x0 + bw, y1, accent);
+    if (x1 - bw > x0)
+      buf_fill_color(b, x1 - bw, y0, x1, y1, accent);
+    cols = display_width_segment(label, strlen(label), NULL);
+    lw = cols * cell;
+    tx = (double)x0 + ((double)(x1 - x0) - (double)lw) / 2.0;
+    if (tx < (double)(x0 + bw))
+      tx = (double)(x0 + bw);
+    baseline = (double)y0 + ((double)(y1 - y0) + (double)ascent) / 2.0;
+    draw_text_run(h, b, label, strlen(label), tx, baseline, x0 + bw,
+                  y0 + bw, x1 - bw > x0 + bw ? x1 - bw : x1,
+                  y1 - bw > y0 + bw ? y1 - bw : y1, fg, 0);
+  }
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -9019,6 +9626,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     char ml_label[256];
     int ml_ok;
     int ml_label_ok;
+    HostDiskPopupGeom disk_pg;
+    int disk_pg_ok = 0;
 
     if (p->cols <= 0 || p->rows <= 0)
       continue;
@@ -9083,6 +9692,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     }
     // Dir buffers reserve the first content row for the pinned path header;
     // service viewport rows already exclude it, so listing rows start below.
+    memset(&disk_pg, 0, sizeof(disk_pg));
+    disk_pg_ok = host_disk_popup_pane_geom(h, v, p, &disk_pg);
     body_y0 = content_y0 + (is_dir ? h->line_h : 0);
     content_bottom = body_y0 + content_rows * h->line_h;
     if (content_bottom > y1)
@@ -9455,6 +10066,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         }
       }
     }
+    if (disk_pg_ok)
+      host_disk_popup_draw_geom(h, b, &disk_pg);
     if (has_v)
       host_draw_scrollbar(h, b, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key);
     if (has_h)
@@ -11077,6 +11690,50 @@ static uint64_t host_visual_hash_i64(uint64_t h, long long v) {
 }
 
 
+/* Todo 133 modified-on-disk popup visibility/geometry fingerprint included in
+ * view/scene hashes so show/hide/theme/scale/geometry changes dirty the owning
+ * pane rows for partial/full redraw parity. */
+int host_disk_popup_scene_hash(uint64_t ph,
+                               const HostDiskPopupGeom *g) {
+  int i;
+
+  if (!g || !g->visible)
+    return host_visual_hash_i64(ph, 0);
+  ph = host_visual_hash_i64(ph, 1);
+  ph = host_visual_hash_i64(ph, g->kind);
+  ph = host_visual_hash_i64(ph, g->rows);
+  ph = host_visual_hash_i64(ph, g->focused);
+  ph = host_visual_hash_i64(ph, g->box_x0);
+  ph = host_visual_hash_i64(ph, g->box_y0);
+  ph = host_visual_hash_i64(ph, g->box_x1);
+  ph = host_visual_hash_i64(ph, g->box_y1);
+  ph = host_visual_hash_i64(ph, g->accent_x1 - g->accent_x0);
+  ph = host_visual_hash_i64(ph, g->border_y1 - g->border_y0);
+  ph = host_visual_hash_i64(ph, g->marker_x0);
+  ph = host_visual_hash_i64(ph, g->marker_y0);
+  ph = host_visual_hash_i64(ph, g->marker_x1);
+  ph = host_visual_hash_i64(ph, g->marker_y1);
+  ph = host_visual_hash_i64(ph, g->text_x);
+  ph = host_visual_hash_i64(ph, g->text_y);
+  ph = host_visual_hash_i64(ph, g->text_w);
+  ph = host_visual_hash_i64(ph, g->text_h);
+  ph = host_visual_hash_i64(ph, g->btn_count);
+  ph = host_visual_hash_str(ph, g->pane);
+  ph = host_visual_hash_str(ph, g->view);
+  ph = host_visual_hash_str(ph, g->buffer);
+  for (i = 0; i < g->btn_count && i < 2; i++) {
+    ph = host_visual_hash_i64(ph, g->btn_action[i]);
+    ph = host_visual_hash_str(ph, g->btn_label[i]);
+    ph = host_visual_hash_str(ph, g->btn_state[i]);
+    ph = host_visual_hash_i64(ph, g->btn_x0[i]);
+    ph = host_visual_hash_i64(ph, g->btn_y0[i]);
+    ph = host_visual_hash_i64(ph, g->btn_x1[i]);
+    ph = host_visual_hash_i64(ph, g->btn_y1[i]);
+  }
+  return ph;
+}
+
+
 /* Assist sidebar geometry fingerprint. Scene-level keys must not include
  * sidebar content: hidden sidebar state or a changed summary line must only
  * dirty the affected rows, never force a whole-frame redraw. */
@@ -11197,10 +11854,15 @@ uint64_t host_view_visual_hash(const Host *h) {
   ph = host_visual_hash_i64(ph, v->n_sessions);
   ph = host_visual_hash_i64(ph, v->n_visible);
   if (v->n_panes == 0) {
+    HostDiskPopupGeom lpg;
+
     ph = host_visual_hash_str(ph, v->buffer_text);
     for (i = 0; i < v->n_visible; i++)
       ph = host_visual_hash_str(ph, v->visible_lines ? v->visible_lines[i]
                                                      : NULL);
+    memset(&lpg, 0, sizeof(lpg));
+    ph = host_disk_popup_scene_hash(ph, host_disk_popup_local_geom(h, &lpg) ?
+                                         &lpg : NULL);
   }
   for (i = 0; i < v->n_panes; i++) {
     const ServicePane *p = &v->panes[i];
@@ -11250,6 +11912,13 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_i64(ph, ae->editable);
     ph = host_visual_hash_i64(ph, ae->modified);
     ph = host_visual_hash_i64(ph, ae->modified_on_disk);
+    {
+      HostDiskPopupGeom pg;
+
+      memset(&pg, 0, sizeof(pg));
+      ph = host_disk_popup_scene_hash(
+          ph, host_disk_popup_pane_geom(h, v, p, &pg) ? &pg : NULL);
+    }
     ph = host_visual_hash_i64(ph, ae->point_line);
     ph = host_visual_hash_i64(ph, ae->point_col);
     ph = host_visual_hash_i64(ph, ae->has_point_offset);
@@ -11334,6 +12003,173 @@ uint64_t host_view_visual_hash(const Host *h) {
     }
   }
   return ph ? ph : 1;
+}
+
+
+static void host_disk_popup_key(const Host *h, const HostDiskPopupGeom *g,
+                                char *out, size_t cap) {
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h || !g || !g->visible)
+    return;
+  snprintf(out, cap,
+           "%s|%s|%d|%s|%d|%d|%d,%d,%d,%d|%d,%d,%d,%d|%d,%d,%d,%d|%d,%d,%d,%d",
+           g->pane, g->view, g->kind, host_theme_name(h),
+           h->scale > 0 ? h->scale : 1, g->focused, g->box_x0, g->box_y0,
+           g->box_x1 - g->box_x0, g->box_y1 - g->box_y0, g->rows, g->text_x,
+           g->text_w, g->text_h, g->btn_x0[0], g->btn_y0[0],
+           g->btn_x1[0] - g->btn_x0[0], g->btn_y1[0] - g->btn_y0[0],
+           g->btn_x0[1], g->btn_y0[1], g->btn_x1[1] - g->btn_x0[1],
+           g->btn_y1[1] - g->btn_y0[1]);
+}
+
+static void host_disk_popup_log_event(const Host *h, const char *event,
+                                      const HostDiskPopupGeom *g,
+                                      const char *pane, const char *view,
+                                      int kind, const char *buffer,
+                                      int focused, const char *reason) {
+  char buf[512];
+  char pb[128];
+  char vb[160];
+  char kb[16];
+
+  if (!h || !event || !event[0])
+    return;
+  log_escape_text_limit(pane ? pane : "", pb, sizeof(pb), 80);
+  log_escape_text_limit(view ? view : "", vb, sizeof(vb), 120);
+  log_escape_text_limit(buffer ? buffer : "", buf, sizeof(buf), 180);
+  snprintf(kb, sizeof(kb), "%s", kind == 1 ? "markdown" : "editable");
+  printf("info host_disk_popup event=%s pane=%s view=%s kind=%s buffer=\"%s\" "
+         "theme=%s scale=%d focused=%d",
+         event, pb[0] ? pb : "-", vb[0] ? vb : "-", kb, buf,
+         host_theme_name(h), h->scale > 0 ? h->scale : 1, focused);
+  if (g && g->visible) {
+    int i;
+
+    printf(" x=%d y=%d w=%d h=%d content_y=%d content_h=%d rows=%d "
+           "text=\"%s\" text_x=%d text_y=%d text_w=%d text_h=%d "
+           "buttons=%d",
+           g->box_x0, g->box_y0, g->box_x1 - g->box_x0,
+           g->box_y1 - g->box_y0, g->content_y0,
+           g->content_y1 - g->content_y0, g->rows, HOST_DISK_POPUP_TEXT,
+           g->text_x, g->text_y, g->text_w, g->text_h, g->btn_count);
+    for (i = 0; i < g->btn_count && i < 2; i++)
+      printf(" btn%d=%s label%d=\"%s\" btn%d_x=%d btn%d_y=%d btn%d_w=%d "
+             "btn%d_h=%d",
+             i, g->btn_state[i], i, g->btn_label[i], i, g->btn_x0[i], i,
+             g->btn_y0[i], i, g->btn_x1[i] - g->btn_x0[i], i,
+             g->btn_y1[i] - g->btn_y0[i]);
+  }
+  if (reason)
+    printf(" reason=%s", reason);
+  printf(" source=render\n");
+  fflush(stdout);
+}
+
+void host_disk_popup_log_sync(Host *h) {
+  const ServiceView *v;
+  HostDiskPopupGeom cur[HOST_DISK_POPUP_MAX_PANES];
+  int cur_n = 0;
+  int i;
+  int j;
+
+  if (!h)
+    return;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  memset(cur, 0, sizeof(cur));
+  if (h->svc) {
+    if (v && v->n_panes > 0) {
+      for (i = 0; i < v->n_panes && cur_n < HOST_DISK_POPUP_MAX_PANES; i++) {
+        HostDiskPopupGeom pg;
+
+        memset(&pg, 0, sizeof(pg));
+        if (host_disk_popup_pane_geom(h, v, &v->panes[i], &pg))
+          cur[cur_n++] = pg;
+      }
+    }
+    else if (v && cur_n < HOST_DISK_POPUP_MAX_PANES) {
+      HostDiskPopupGeom pg;
+
+      memset(&pg, 0, sizeof(pg));
+      if (host_disk_popup_local_geom(h, &pg))
+        cur[cur_n++] = pg;
+    }
+  }
+  for (i = 0; i < HOST_DISK_POPUP_MAX_PANES; i++) {
+    HostDiskPopupTracker *t = &h->disk_popups[i];
+
+    if (!t->used)
+      continue;
+    for (j = 0; j < cur_n; j++) {
+      if (strcmp(t->pane, cur[j].pane) == 0 &&
+          strcmp(t->view, cur[j].view) == 0)
+        break;
+    }
+    if (j < cur_n) {
+      char key[HOST_DISK_POPUP_KEY_CAP];
+
+      host_disk_popup_key(h, &cur[j], key, sizeof(key));
+      if (strcmp(key, t->key) != 0) {
+        snprintf(t->key, sizeof(t->key), "%s", key);
+        snprintf(t->buffer, sizeof(t->buffer), "%s", cur[j].buffer);
+        host_disk_popup_log_event(h, "update", &cur[j], t->pane, t->view,
+                                  t->kind, t->buffer, cur[j].focused, NULL);
+      }
+      continue;
+    }
+    {
+      const ServiceViewEntry *e = NULL;
+      const char *reason = "cleared";
+
+      if (!h->svc || !v)
+        reason = "detach";
+      else if (t->view[0])
+        e = service_view_find_entry(v, t->view);
+      if (!h->svc || !v)
+        reason = "detach";
+      else if (!e)
+        reason = "closed";
+      else if (!e->modified_on_disk)
+        reason = "cleared";
+      else
+        reason = "hidden";
+      host_disk_popup_log_event(h, "hide", NULL, t->pane, t->view, t->kind,
+                                t->buffer, 0, reason);
+      t->used = 0;
+    }
+  }
+  for (j = 0; j < cur_n; j++) {
+    char key[HOST_DISK_POPUP_KEY_CAP];
+
+    for (i = 0; i < HOST_DISK_POPUP_MAX_PANES; i++) {
+      if (h->disk_popups[i].used &&
+          strcmp(h->disk_popups[i].pane, cur[j].pane) == 0 &&
+          strcmp(h->disk_popups[i].view, cur[j].view) == 0)
+        break;
+    }
+    if (i < HOST_DISK_POPUP_MAX_PANES)
+      continue;
+    for (i = 0; i < HOST_DISK_POPUP_MAX_PANES; i++) {
+      if (!h->disk_popups[i].used)
+        break;
+    }
+    if (i >= HOST_DISK_POPUP_MAX_PANES)
+      continue;
+    host_disk_popup_key(h, &cur[j], key, sizeof(key));
+    h->disk_popups[i].used = 1;
+    snprintf(h->disk_popups[i].pane, sizeof(h->disk_popups[i].pane), "%s",
+             cur[j].pane);
+    snprintf(h->disk_popups[i].view, sizeof(h->disk_popups[i].view), "%s",
+             cur[j].view);
+    h->disk_popups[i].kind = cur[j].kind;
+    snprintf(h->disk_popups[i].buffer, sizeof(h->disk_popups[i].buffer),
+             "%s", cur[j].buffer);
+    snprintf(h->disk_popups[i].key, sizeof(h->disk_popups[i].key), "%s", key);
+    host_disk_popup_log_event(h, "show", &cur[j], cur[j].pane, cur[j].view,
+                              cur[j].kind, cur[j].buffer, cur[j].focused,
+                              NULL);
+  }
 }
 
 
@@ -11514,8 +12350,17 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
   if (!h->svc)
     return;
   v = service_client_view(h->svc);
-  if (!v || v->n_panes <= 0)
+  if (!v || v->n_panes <= 0) {
+    if (v && h->svc) {
+      HostDiskPopupGeom lg;
+      uint64_t lh = host_disk_popup_scene_hash(
+          base, host_disk_popup_local_geom(h, &lg) ? &lg : NULL);
+
+      for (i = 0; i < n; i++)
+        out[i] = host_scene_mix(out[i], lh);
+    }
     return;
+  }
   for (i = 0; i < n; i++)
     out[i] = host_visual_hash_i64(out[i], v->tab_bar_hidden);
   if (host_area_tab_bar_visible(v)) {
@@ -11756,6 +12601,13 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_i64(pbase, ae->n_lines);
       pbase = host_visual_hash_i64(pbase, service_entry_line_count(ae));
       pbase = host_visual_hash_i64(pbase, host_entry_is_output(ae));
+    }
+    {
+      HostDiskPopupGeom dpg;
+
+      memset(&dpg, 0, sizeof(dpg));
+      pbase = host_disk_popup_scene_hash(
+          pbase, host_disk_popup_pane_geom(h, v, p, &dpg) ? &dpg : NULL);
     }
     g0 = y0 / row_h;
     g1 = (y1 + row_h - 1) / row_h;
@@ -12379,9 +13231,13 @@ void render_buffer(Host *h, ShmBuffer *b) {
     int shift_rows = 0;
     HostModeInfo ml_mi;
     HostModelineGeom ml_g;
+    HostDiskPopupGeom local_disk_pg;
+    int local_disk_ok;
     char ml_label[256];
     const char *ml_name = "";
 
+    memset(&local_disk_pg, 0, sizeof(local_disk_pg));
+    local_disk_ok = host_disk_popup_local_geom(h, &local_disk_pg);
     if (host_mode_info_current(h, &ml_mi, NULL, NULL) &&
         host_core_modeline_geom(h, &ml_g)) {
       if (h->svc) {
@@ -12414,6 +13270,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
     }
     draw_buffer_rows(h, cb);
     draw_cursor(h, cb);
+    if (local_disk_ok)
+      host_disk_popup_draw_geom(h, cb, &local_disk_pg);
     if (host_describe_active(h))
       host_describe_draw_core(h, cb);
     if (host_about_active(h))
@@ -12514,6 +13372,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   draw_focused_pane_focus_chrome(h, cb);
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
+    host_disk_popup_log_sync(h);
     host_log_modeline(h);
   }
   if (h->windowed_on && h->opt.quiet_log == 0) {

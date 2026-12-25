@@ -2533,6 +2533,10 @@ man_script_done:
       (void)host_markdown_open_link(h, (int)n, 1, "script");
     }
   }
+  else if (strcmp(cmd, "disk-popup") == 0) {
+    if (host_disk_popup_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "options") == 0) {
     if (host_options_script(h, rest) != 0)
       return -1;

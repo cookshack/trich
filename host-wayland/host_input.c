@@ -7327,6 +7327,155 @@ static void host_code_pointer_click(Host *h, const ServiceView *v,
 }
 
 
+/* ---------- todo 133: modified-on-disk popup pointer hit/actions ---------- */
+
+static int host_disk_popup_box_hit(const Host *h, const HostDiskPopupGeom *g,
+                                   double lx, double ly, int *out_region) {
+  int s;
+  int bx;
+  int by;
+  int i;
+
+  if (out_region)
+    *out_region = 0;
+  if (!h || !g || !g->visible)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  if (bx < g->box_x0 || bx >= g->box_x1 || by < g->box_y0 ||
+      by >= g->box_y1)
+    return 0;
+  for (i = 0; i < g->btn_count && i < 2; i++) {
+    if (bx >= g->btn_x0[i] && bx < g->btn_x1[i] && by >= g->btn_y0[i] &&
+        by < g->btn_y1[i]) {
+      if (out_region)
+        *out_region = 2 + i;
+      return 1;
+    }
+  }
+  if (out_region)
+    *out_region = 1;
+  return 1;
+}
+
+int host_disk_popup_pane_hit(const Host *h, const ServiceView *v,
+                             const ServicePane *p, double lx, double ly,
+                             HostDiskPopupGeom *g, int *out_region) {
+  HostDiskPopupGeom pg;
+
+  if (out_region)
+    *out_region = 0;
+  if (!h || !v || !p)
+    return 0;
+  memset(&pg, 0, sizeof(pg));
+  if (!host_disk_popup_pane_geom(h, v, p, &pg))
+    return 0;
+  if (!host_disk_popup_box_hit(h, &pg, lx, ly, out_region))
+    return 0;
+  if (g)
+    *g = pg;
+  return 1;
+}
+
+int host_disk_popup_hit_at(const Host *h, double lx, double ly,
+                           HostDiskPopupGeom *g, int *out_region) {
+  const ServiceView *v;
+
+  if (out_region)
+    *out_region = 0;
+  if (!h || !h->svc)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  if (v->n_panes > 0) {
+    int i;
+
+    for (i = 0; i < v->n_panes; i++) {
+      if (host_disk_popup_pane_hit(h, v, &v->panes[i], lx, ly, g,
+                                   out_region))
+        return 1;
+    }
+    return 0;
+  }
+  {
+    HostDiskPopupGeom pg;
+
+    memset(&pg, 0, sizeof(pg));
+    if (host_disk_popup_local_geom(h, &pg) &&
+        host_disk_popup_box_hit(h, &pg, lx, ly, out_region)) {
+      if (g)
+        *g = pg;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int host_disk_popup_pointer_hover(const Host *h, double lx, double ly) {
+  HostDiskPopupGeom g;
+  int region = 0;
+
+  if (!host_disk_popup_hit_at(h, lx, ly, &g, &region))
+    return 0;
+  return region >= 2 && region <= 3;
+}
+
+int host_disk_popup_pointer_press(Host *h, double lx, double ly,
+                                  const char *source) {
+  HostDiskPopupGeom g;
+  int region = 0;
+  const char *src = source ? source : "pointer";
+
+  if (!h || !h->svc)
+    return 0;
+  memset(&g, 0, sizeof(g));
+  if (!host_disk_popup_hit_at(h, lx, ly, &g, &region))
+    return 0;
+  if (!g.focused && g.pane[0]) {
+    char esc[256];
+    char fields[320];
+
+    if (json_escape_string(g.pane, esc, sizeof(esc)) == 0) {
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
+      (void)host_send_window_request(h, "focus", fields);
+      memset(&g, 0, sizeof(g));
+      region = 0;
+      if (!host_disk_popup_hit_at(h, lx, ly, &g, &region)) {
+        printf("info host_disk_popup event=pointer action=noop "
+               "region=vanished source=%s\n", src);
+        fflush(stdout);
+        h->redraw_needed = 1;
+        return 1;
+      }
+    }
+    else {
+      printf("info host_disk_popup event=pointer action=noop "
+             "region=invalid_pane source=%s\n", src);
+      fflush(stdout);
+      return 1;
+    }
+  }
+  if (region >= 2 && region <= 3) {
+    (void)host_disk_popup_action(h, &g, region - 2, src);
+  }
+  else {
+    char pb[128];
+    char vb[160];
+
+    log_escape_text_limit(g.pane, pb, sizeof(pb), 80);
+    log_escape_text_limit(g.view, vb, sizeof(vb), 120);
+    printf("info host_disk_popup event=pointer action=noop region=body "
+           "pane=%s view=%s kind=%s source=%s\n",
+           pb[0] ? pb : "-", vb[0] ? vb : "-",
+           g.kind == 1 ? "markdown" : "editable", src);
+    fflush(stdout);
+  }
+  h->redraw_needed = 1;
+  return 1;
+}
+
 static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                     int shift) {
   if (serial)
@@ -7353,6 +7502,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   }
   printf("info click x=%d y=%d\n", lx, ly);
   fflush(stdout);
+  if (host_disk_popup_pointer_press(h, h->pointer_x, h->pointer_y, "pointer"))
+    return;
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {
     int hit = host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y);
 
@@ -7822,6 +7973,8 @@ static int host_cursor_desired_kind(Host *h) {
     return HOST_CURSOR_KIND_DEFAULT;
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y))
+    return HOST_CURSOR_KIND_POINTER;
+  if (host_disk_popup_pointer_hover(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
     return host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y) >= 0

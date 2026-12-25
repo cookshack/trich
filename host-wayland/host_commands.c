@@ -9737,6 +9737,234 @@ void host_profile_bridge_apply(Host *h) {
 }
 
 
+/* ---------- todo 133: modified-on-disk popup actions/script hook ---------- */
+
+static int host_disk_popup_focus_geom(Host *h, HostDiskPopupGeom *g) {
+  const ServiceView *v;
+  const ServicePane *p;
+
+  if (!h || !g || !h->svc)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  if (v->n_panes > 0) {
+    p = service_active_pane(v);
+    if (!p)
+      return 0;
+    return host_disk_popup_pane_geom(h, v, p, g);
+  }
+  return host_disk_popup_local_geom(h, g);
+}
+
+static void host_disk_popup_action_log(Host *h, const char *action,
+                                       int kind, const char *pane,
+                                       const char *view, const char *buffer,
+                                       const char *source, int ok,
+                                       int response_ok, int prompt,
+                                       const char *code, const char *result) {
+  char pb[128];
+  char vb[160];
+  char bb[512];
+  char cb[96];
+
+  if (!h)
+    return;
+  log_escape_text_limit(pane ? pane : "", pb, sizeof(pb), 80);
+  log_escape_text_limit(view ? view : "", vb, sizeof(vb), 120);
+  log_escape_text_limit(buffer ? buffer : "", bb, sizeof(bb), 180);
+  log_escape_text_limit(code ? code : "", cb, sizeof(cb), 80);
+  printf("info host_disk_popup action=%s kind=%s pane=%s view=%s "
+         "buffer=\"%s\" source=%s ok=%d response_ok=%d prompt=%d code=%s "
+         "result=%s\n",
+         action ? action : "-", kind == 1 ? "markdown" : "editable",
+         pb[0] ? pb : "-", vb[0] ? vb : "-", bb, source ? source : "pointer",
+         ok, response_ok, prompt, cb, result ? result : "-");
+  fflush(stdout);
+}
+
+int host_disk_popup_action(Host *h, const HostDiskPopupGeom *g, int btn,
+                           const char *source) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const char *src = source ? source : "pointer";
+  const char *code = "";
+  const char *result = "failed";
+  const char *action = "revert";
+  const char *buffer = "";
+  char pane[128];
+  char view[160];
+  int kind = 0;
+  int ok = 0;
+  int response_ok = 0;
+  int prompt = 0;
+  int flagged = 0;
+
+  if (!h || !h->svc || !g || !g->visible)
+    return 0;
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  pane[0] = '\0';
+  view[0] = '\0';
+  if (g->pane[0])
+    snprintf(pane, sizeof(pane), "%s", g->pane);
+  if (g->view[0])
+    snprintf(view, sizeof(view), "%s", g->view);
+  else if (ae && ae->id)
+    snprintf(view, sizeof(view), "%s", ae->id);
+  if (ae && ae->buffer_name && ae->buffer_name[0])
+    buffer = ae->buffer_name;
+  else if (ae && ae->title)
+    buffer = ae->title;
+  else if (g->buffer[0])
+    buffer = g->buffer;
+  kind = (ae && host_entry_is_markdown(ae)) ? 1 : g->kind;
+  if (btn < 0 || btn > 1)
+    btn = 0;
+  action = kind == 1 ? (btn == 0 ? "revert" : "reload")
+                     : (btn == 0 ? "revert" : "overwrite");
+  flagged = ae && host_disk_popup_eligible(ae) &&
+            (g->view[0] == '\0' ||
+             (ae->id && strcmp(ae->id, g->view) == 0));
+  if (!flagged) {
+    host_disk_popup_action_log(h, action, kind, pane, view, buffer, src, 0,
+                               0, 0, "no_popup", "noop");
+    return 0;
+  }
+  if (kind == 0) {
+    if (btn == 0) {
+      int rc = host_service_revert_action(h, src);
+
+      ok = rc ? 1 : 0;
+      prompt = h->host_prompt_active &&
+               strcmp(h->host_prompt_kind, "revert-buffer") == 0;
+      response_ok = ok ? service_client_last_ok(h->svc) : 0;
+      code = ok ? service_client_last_code(h->svc) : "send_failed";
+      if (!ok)
+        result = "failed";
+      else if (prompt)
+        result = "confirm";
+      else if (response_ok)
+        result = "reverted";
+      else
+        result = "denied";
+    }
+    else {
+      ok = host_send_save_request(h, src, 0, NULL) ? 1 : 0;
+      prompt = h->host_prompt_active &&
+               strcmp(h->host_prompt_kind, "save-overwrite") == 0;
+      response_ok = ok ? service_client_last_ok(h->svc) : 0;
+      code = ok ? service_client_last_code(h->svc) : "send_failed";
+      if (!ok)
+        result = "failed";
+      else if (prompt)
+        result = "confirm";
+      else if (response_ok)
+        result = "saved";
+      else
+        result = "denied";
+    }
+  }
+  else {
+    if (btn == 0)
+      ok = host_markdown_revert(h, src) ? 1 : 0;
+    else
+      ok = host_markdown_reload(h, src) ? 1 : 0;
+    response_ok = ok ? 1 : 0;
+    code = ok ? "" : service_client_last_code(h->svc);
+    if (!code || !code[0])
+      code = ok ? "" : "denied";
+    result = ok ? "reloaded" : "denied";
+  }
+  host_disk_popup_action_log(h, action, kind, pane, view, buffer, src,
+                             ok || prompt, response_ok, prompt, code, result);
+  h->redraw_needed = 1;
+  return ok || prompt;
+}
+
+int host_disk_popup_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[64];
+  char arg[64];
+  HostDiskPopupGeom g;
+  int btn = 0;
+  int status_only = 0;
+
+  if (!h || !split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "status") == 0 || strcmp(action, "geometry") == 0)
+    status_only = 1;
+  else if (strcmp(action, "button") == 0) {
+    long n = 0;
+    char *end = NULL;
+
+    if (!split_script_word(&c, arg, sizeof(arg)))
+      return -1;
+    n = strtol(arg, &end, 10);
+    if (!end || *end != '\0' || (n != 0 && n != 1))
+      return -1;
+    btn = (int)n;
+  }
+  else if (strcmp(action, "revert") == 0)
+    btn = 0;
+  else if (strcmp(action, "overwrite") == 0 || strcmp(action, "reload") == 0)
+    btn = 1;
+  else
+    return -1;
+  memset(&g, 0, sizeof(g));
+  if (!host_disk_popup_focus_geom(h, &g)) {
+    printf("info host_disk_popup_status active=0 pane=- view=- kind=- "
+           "source=script\n");
+    if (!status_only) {
+      const char *name = action[0] ? action : (btn == 0 ? "revert" : "button1");
+      int kind = host_entry_is_markdown(host_focused_entry(h)) ? 1 : 0;
+
+      if (strcmp(name, "overwrite") == 0 && kind == 1)
+        name = "reload";
+      if (strcmp(name, "reload") == 0 && kind == 0)
+        name = "overwrite";
+      if (strcmp(name, "button") == 0)
+        name = btn == 0 ? "revert" : (kind == 1 ? "reload" : "overwrite");
+      host_disk_popup_action_log(h, name, kind, "", "", "",
+                                 "script", 0, 0, 0, "no_popup", "noop");
+    }
+    fflush(stdout);
+    return 0;
+  }
+  if (status_only) {
+    printf("info host_disk_popup_status active=1 pane=%s view=%s kind=%s "
+           "focused=%d x=%d y=%d w=%d h=%d rows=%d buttons=%d "
+           "btn0=%s btn1=%s source=script\n",
+           g.pane[0] ? g.pane : "-", g.view[0] ? g.view : "-",
+           g.kind == 1 ? "markdown" : "editable", g.focused, g.box_x0,
+           g.box_y0, g.box_x1 - g.box_x0, g.box_y1 - g.box_y0, g.rows,
+           g.btn_count, g.btn_state[0], g.btn_state[1]);
+    fflush(stdout);
+    return 0;
+  }
+  {
+    const char *name = action;
+
+    if (strcmp(name, "button") == 0) {
+      btn = btn == 0 ? 0 : 1;
+    }
+    else if (strcmp(name, "revert") == 0) {
+      btn = 0;
+    }
+    else if (strcmp(name, "overwrite") == 0) {
+      btn = 1;
+    }
+    else if (strcmp(name, "reload") == 0) {
+      btn = 1;
+    }
+    else
+      return -1;
+    (void)host_disk_popup_action(h, &g, btn, "script");
+  }
+  return 0;
+}
+
 int host_modeline_icon_click(Host *h, const char *source) {
   const ServiceView *v;
   const ServicePane *p;

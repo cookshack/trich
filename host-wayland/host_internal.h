@@ -1649,6 +1649,44 @@ typedef struct {
 } HostShapeCache;
 
 
+typedef struct {
+  int visible;
+  int kind; /* 0 editable buffer, 1 rendered Markdown */
+  int rows;
+  int pane_index;
+  int pane_x0, pane_y0, pane_x1, pane_y1;
+  int content_y0, content_y1;
+  int box_x0, box_y0, box_x1, box_y1;
+  int accent_x0, accent_x1;
+  int border_y0, border_y1;
+  int marker_x0, marker_y0, marker_x1, marker_y1;
+  int text_x, text_y, text_w, text_h;
+  int text_rows;
+  int btn_count;
+  int btn_action[2];
+  char btn_label[2][16];
+  char btn_state[2][16];
+  int btn_x0[2], btn_y0[2], btn_x1[2], btn_y1[2];
+  int focused;
+  char pane[96];
+  char view[128];
+  char buffer[256];
+} HostDiskPopupGeom;
+
+/* Per-pane last-logged popup state (window UI only; todo 133). Keeps
+ * host_disk_popup show/hide/update transitions bounded/one-shot per pane. */
+#define HOST_DISK_POPUP_MAX_PANES 32
+#define HOST_DISK_POPUP_KEY_CAP 512
+typedef struct {
+  int used;
+  char pane[96];
+  char view[128];
+  int kind;
+  char buffer[256];
+  char key[HOST_DISK_POPUP_KEY_CAP];
+} HostDiskPopupTracker;
+
+
 struct Host {
   Options opt;
   char launch_cwd[4096];
@@ -2032,6 +2070,9 @@ struct Host {
    * view id; never service/context/restore state). */
   char host_markdown_view[96];
   int host_markdown_link;
+  /* Todo 133 per-pane modified-on-disk popup render/log state (window-only;
+   * never service/context/restore state). */
+  HostDiskPopupTracker disk_popups[HOST_DISK_POPUP_MAX_PANES];
   /* Host-owned singleton VC/Git read buffer (pane-local special; read-only). */
   HostVc vc;
   /* Host-owned singleton Options buffer (window-only; edits profile options). */
@@ -2948,6 +2989,33 @@ void draw_window_controls(Host *h, ShmBuffer *b);
 int host_modeline_icon_hit(Host *h, double lx, double ly);
 int host_modeline_pane_at(const Host *h, double lx, double ly,
                           int *out_index);
+/* Todo 133 prominent "Buffer modified on disk" popup geometry/draw/hit/actions. */
+#define HOST_DISK_POPUP_TEXT "Buffer modified on disk"
+#define HOST_DISK_POPUP_ACCENT_LOGICAL 6
+int host_disk_popup_eligible(const ServiceViewEntry *ae);
+int host_disk_popup_layout(const Host *h, const ServiceViewEntry *ae,
+                           const ServicePane *p, int pane_x0, int pane_y0,
+                           int pane_x1, int pane_y1, int content_y0,
+                           int content_rows, HostDiskPopupGeom *g);
+int host_disk_popup_pane_geom(const Host *h, const ServiceView *v,
+                              const ServicePane *p, HostDiskPopupGeom *g);
+int host_disk_popup_local_geom(const Host *h, HostDiskPopupGeom *g);
+void host_disk_popup_draw_geom(Host *h, ShmBuffer *b,
+                               const HostDiskPopupGeom *g);
+int host_disk_popup_pane_hit(const Host *h, const ServiceView *v,
+                             const ServicePane *p, double lx, double ly,
+                             HostDiskPopupGeom *g, int *out_region);
+int host_disk_popup_hit_at(const Host *h, double lx, double ly,
+                           HostDiskPopupGeom *g, int *out_region);
+int host_disk_popup_pointer_press(Host *h, double lx, double ly,
+                                  const char *source);
+int host_disk_popup_pointer_hover(const Host *h, double lx, double ly);
+int host_disk_popup_action(Host *h, const HostDiskPopupGeom *g, int btn,
+                           const char *source);
+int host_disk_popup_script(Host *h, char *rest);
+void host_disk_popup_log_sync(Host *h);
+int host_disk_popup_scene_hash(uint64_t ph,
+                               const HostDiskPopupGeom *g);
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap);
 void render_buffer(Host *h, ShmBuffer *b);
@@ -3549,6 +3617,7 @@ int host_markdown_script(Host *h, char *rest);
 int host_markdown_render_current(Host *h, const char *source);
 int host_markdown_edit_action(Host *h, const char *source);
 int host_markdown_reload(Host *h, const char *source);
+int host_markdown_revert(Host *h, const char *source);
 int host_markdown_link_move(Host *h, int delta, const char *source);
 int host_markdown_open_link(Host *h, int index, int has_index,
                             const char *source);
