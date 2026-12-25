@@ -527,7 +527,7 @@ run_job() {
     fi
     break
   done
-  retried="$retry"
+  if [ "$retry" -gt 0 ]; then retried=1; else retried=0; fi
   # Build the streamed/preserved log with explicit attempt headers so a
   # retried pass never hides its first failed attempt; keep the per-attempt
   # logs for direct inspection too.
@@ -639,8 +639,8 @@ while [ "${#PENDING[@]}" -gt 0 ] || [ "${#ACTIVE_PIDS[@]}" -gt 0 ]; do
     "$name" "$wall_ms" "$rc" >&2
   if [ "$retried" -eq 1 ]; then
     ANY_RETRIED=1
-    printf 'runner: RETRY %s attempts=%s first_status=%s first_exit=%s first_wall_ms=%s outcome=%s\n' \
-      "$name" "$attempts" "$first_status" "$first_exit" "$first_wall" "$status" >&2
+    printf 'runner: RETRY %s attempts=%s retries=%s first_status=%s first_exit=%s first_wall_ms=%s outcome=%s\n' \
+      "$name" "$attempts" "$((attempts - 1))" "$first_status" "$first_exit" "$first_wall" "$status" >&2
   fi
   if [ "$status" != pass ] && [ "$FAILED" -eq 0 ]; then
     FAILED=1
@@ -688,6 +688,7 @@ const rows = fs.readFileSync(process.env.RESULTS_FILE, 'utf8')
     }
     if (retried === '1') {
       row.attempts = Number(attempts)
+      row.retries = Number(attempts) - 1
       row.retried = true
       row.first_attempt = {
         status: firstStatus,

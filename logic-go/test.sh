@@ -397,6 +397,7 @@ const rows = raw ? raw.split('\n').filter(Boolean).map((line) => {
   const row = { id, name, status, wall_ms: Number(wall) }
   if (retried === '1') {
     row.attempts = Number(attempts)
+    row.retries = Number(attempts) - 1
     row.retried = true
     row.first_attempt = {
       status: firstStatus,
@@ -442,6 +443,7 @@ for (const r of slowest) {
 }
 for (const r of retriedRows) {
   console.error('test.sh: RETRY stage id=' + r.id + ' attempts=' + r.attempts +
+    ' retries=' + r.retries +
     ' first_status=' + r.first_attempt.status +
     ' first_exit=' + r.first_attempt.exit_code +
     ' first_wall_ms=' + r.first_attempt.wall_ms + ' outcome=' + r.status)
