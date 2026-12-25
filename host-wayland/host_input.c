@@ -3204,17 +3204,60 @@ static int host_cu_parse(const char *seq, int *count, char *rest,
   return 1;
 }
 
+static int host_search_prompt_active(Host *h);
+static void host_search_exit_keep(Host *h);
+static int host_key_global_candidate(Host *h, const char *seq);
+
+/* Todo 162: one global key/chord routing table shared by every surface.
+ * Global bindings (quit/restart alias, save/open/close/bury/buffers/parent,
+ * pane next, help/describe/messages/man, spell, execute, profile bindings and
+ * prefix tokens) are dispatched before prompts, overlays and local special/
+ * utility key handlers. Surfaces retain only keys they explicitly own:
+ * describe-key verbatim capture, editable prompt text/editor bindings,
+ * yes/no answers, context-menu navigation, and special-buffer navigation/
+ * scrolling. Unbound prefixed keys still fall through to key_empty/shrug. */
+static int host_global_key_is_direct(const Host *h, const char *seq) {
+  static const char *const keys[] = {
+    "C-x k", "C-x C-c", "C-x C-z", "C-x C-s", "C-x C-f",
+    "C-x C-j", "C-x C-b", "C-x A-b",
+    "C-o", "C-h k", "C-h a", "C-h C-a", "C-h c", "C-h b", "C-h s",
+    "C-h u", "A-x", "M-x", "A-$"
+  };
+  size_t i;
+
+  (void)h;
+  if (!seq || !seq[0])
+    return 0;
+  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    if (strcmp(seq, keys[i]) == 0)
+      return 1;
+  if (strncmp(seq, "A-g", 3) == 0 && (seq[3] == '\0' || seq[3] == ' '))
+    return 1;
+  return 0;
+}
+
+static void host_global_prompt_cancel(Host *h) {
+  if (h && h->host_prompt_active &&
+      strcmp(h->host_prompt_kind, "describe-key") != 0)
+    host_prompt_clear(h, "cancel");
+}
+
 static int host_global_key_apply(Host *h, const char *seq) {
   if (!h || !seq || !seq[0])
     return 0;
   /* C-x k / close buffer treats host prompts and pane-local special views
    * as buffers too: close the prompt overlay (A-x execute, pickers, file
    * prompts, y/n confirms) or special view instead of leaving it stuck or
-   * closing an unrelated underlying service buffer. Normal service/core
-   * buffers still route through the close buffer command handler below. */
+   * closing an unrelated underlying service buffer. Normal service buffers
+   * still route through the close buffer command handler below; core/no-
+   * service routes the global command for a structured result/no-op. */
   if (strcmp(seq, "C-x k") == 0) {
     if (host_close_buffer_ui_target(h, "key", "close"))
       return 1;
+    if (!h->svc) {
+      (void)host_execute_named(h, "close buffer", "key", "run");
+      return 1;
+    }
     return 0;
   }
   {
@@ -3285,6 +3328,58 @@ static int host_global_key_apply(Host *h, const char *seq) {
   if (!h->host_prompt_active &&
       host_profile_binding_apply(h, seq, "key"))
     return 1;
+  /* C-x C-c quit and C-x C-z quit alias use the one safe host quit path from
+   * every surface (service, core/no-service, special/utility, overlays) with
+   * source=key and the resolved key sequence; an active non-quit prompt keeps
+   * its documented other_prompt block. */
+  if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
+    host_universal_reset(h);
+    (void)host_quit_request_event(h, 0, "key", seq);
+    return 1;
+  }
+  if (strcmp(seq, "C-x C-s") == 0) {
+    host_global_prompt_cancel(h);
+    if (h->svc) {
+      (void)host_execute_named(h, "save", "key", "run");
+      return 1;
+    }
+    if (h->core) {
+      if (host_special_on_active_pane(h) || host_utility_on_active_pane(h)) {
+        (void)host_execute_named(h, "save", "key", "run");
+        return 1;
+      }
+      /* Preserve the legacy core/slice C-x C-s pass-through when no
+       * special/utility overlay owns the pane. */
+      return 0;
+    }
+    return 0;
+  }
+  if (strcmp(seq, "C-x C-f") == 0) {
+    if (h->svc) {
+      int u;
+
+      host_global_prompt_cancel(h);
+      u = host_universal_take(h, "open file");
+      (void)host_prompt_open_file(h, u, "key");
+      return 1;
+    }
+    if (h->core) {
+      host_global_prompt_cancel(h);
+      if (host_utility_on_active_pane(h))
+        (void)host_utility_close_active(h, "key", "close");
+      if (host_special_on_active_pane(h))
+        host_special_dismiss_active(h, "key", "close");
+      /* Core/no-service keeps its slice minibuffer prompt-open handling. */
+      return 0;
+    }
+    return 0;
+  }
+  if (strcmp(seq, "A-x") == 0 || strcmp(seq, "M-x") == 0) {
+    if (host_search_prompt_active(h))
+      host_search_exit_keep(h);
+    host_global_prompt_cancel(h);
+    return host_execute_open(h, "");
+  }
   if (strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0) {
     (void)host_about_open(h, "key");
     return 1;
@@ -3309,7 +3404,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
     (void)host_man_show_or_prompt(h, "key");
     return 1;
   }
-  if (strcmp(seq, "A-$") == 0 && !h->host_prompt_active) {
+  if (strcmp(seq, "A-$") == 0) {
+    host_global_prompt_cancel(h);
     (void)host_execute_named(h, "spell check word at point", "key", "run");
     return 1;
   }
@@ -3450,15 +3546,7 @@ static void host_search_exit_keep(Host *h) {
 static int host_key_global_candidate(Host *h, const char *seq) {
   if (!h || !seq || !seq[0])
     return 0;
-  if (strcmp(seq, "C-x k") == 0 || strcmp(seq, "C-h k") == 0 ||
-      strcmp(seq, "C-h a") == 0 || strcmp(seq, "C-h C-a") == 0 ||
-      strcmp(seq, "C-h c") == 0 || strcmp(seq, "C-h b") == 0 ||
-      strcmp(seq, "C-h s") == 0 || strcmp(seq, "C-h u") == 0 ||
-      strcmp(seq, "C-x C-j") == 0 || strcmp(seq, "C-x C-b") == 0 ||
-      strcmp(seq, "C-x A-b") == 0 || strcmp(seq, "C-o") == 0 ||
-      strcmp(seq, "A-$") == 0)
-    return 1;
-  if (strncmp(seq, "A-g", 3) == 0 && (seq[3] == '\0' || seq[3] == ' '))
+  if (host_global_key_is_direct(h, seq))
     return 1;
   if (host_key_global_prefix_token(h, seq))
     return 1;
@@ -3634,8 +3722,15 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   host_shrug_clear(h);
   host_message_echo_clear(h);
   host_axis_abort_motion(h, "key");
-  if (host_context_menu_active(h))
-    return host_context_menu_key(h, key, "key");
+  if (host_context_menu_active(h)) {
+    /* Context-menu navigation owns Escape/C-g/Down/Up/Home/End/Enter/Space;
+     * a global chord/prefix/prefix binding cancels the menu first and then
+     * dispatches globally instead of being consumed by the menu. */
+    if (host_key_global_candidate(h, key))
+      host_context_menu_cancel(h, "key_global", "key");
+    else
+      return host_context_menu_key(h, key, "key");
+  }
 
   /* The describe-key prompt captures every key sequence verbatim. */
   if (h->host_prompt_active &&
@@ -3727,11 +3822,6 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       return 1;
     }
     return host_prompt_key(h, key);
-  }
-  if (strcmp(key, "A-x") == 0 || strcmp(key, "M-x") == 0) {
-    if (host_search_prompt_active(h))
-      host_search_exit_keep(h);
-    return host_execute_open(h, "");
   }
   if (h->svc && host_search_prompt_active(h) &&
       host_search_service_shortcut_exit(key))
@@ -4713,8 +4803,12 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
     snprintf(ctok, sizeof(ctok), "%s", src ? src : "");
     if (is_repeat && h->repeat_key == key)
       h->repeat_key = 0;
-    (void)host_context_menu_key(h, ctok, "key");
-    return 1;
+    if (host_key_global_candidate(h, ctok))
+      host_context_menu_cancel(h, "key_global", "key");
+    else {
+      (void)host_context_menu_key(h, ctok, "key");
+      return 1;
+    }
   }
   if (pressed) {
     if (ctrl && sym == XKB_KEY_q) {

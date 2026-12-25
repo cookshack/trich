@@ -6961,6 +6961,10 @@ static int host_command_service_editable(Host *h) {
 static HostCmdResult host_cmd_save(Host *h, const char *arg) {
   const ServiceViewEntry *fe;
   (void)arg;
+  /* Todo 162: a focused host special/utility buffer is not an editable target
+   * even when it overlays an editable service view or core buffer. */
+  if (host_special_on_active_pane(h) || host_utility_on_active_pane(h))
+    return HOST_CMD_CONTEXT;
   if (h->svc) {
     const char *source;
     char titlebuf[256];
