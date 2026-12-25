@@ -31,10 +31,10 @@ expose.
   `first_present`, `ppm_dump`, `ready`), flags, frame pacing, async scroll,
   scenario/headless/`--exit-after-ready` behavior are preserved. Added logs are
   bounded numeric/state only:
-  - `info configure_ack serial=N mapped=0|1`
+  - `info configure_ack acked=1 mapped=0|1`
   - `info present_commit first=1 mapped=1 buffer=WxH damage_full=0|1 frame_pending=N flush=ok`
-  - `info present_roundtrip first=1 mapped=1 frame_pending=N pending_resize=0|1 redraw=0|1`
-  - `info frame_callback first=1 frame_seq=N frame_pending=N mapped=0|1`
+  - `info present_roundtrip first=1 mapped=1 roundtrip=ok`
+  - `info frame_callback first=1 mapped=0|1`
   - `info first_expose trigger=post_map mapped=1 frame_pending=N`
   - existing `info redraw ... full=N bands=N force=0|1` (additive `force`).
 
@@ -48,7 +48,7 @@ The container has no GNOME session; run this on the owner host after building
    or move/minimize the window for 3 seconds: the painted UI must appear on its
    own every time.
 2. Capture startup stdout/stderr (`bin/trich` host log) and confirm this order:
-   - `info toplevel_configure ...` before `info configure_ack serial=N mapped=0`
+   - `info toplevel_configure ...` before `info configure_ack acked=1 mapped=0`
    - `info configure_ack ...` before `info window=wayland ... configure_serial_acked=1`
    - `info surface=...` before `info present_commit first=1 mapped=1 ... damage_full=1 ... flush=ok`
    - `info present_commit first=1 ...` before `info present_roundtrip first=1 mapped=1 ...`

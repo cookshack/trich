@@ -1961,7 +1961,7 @@ static void xdg_surface_configure(void *data, struct xdg_surface *xs,
   h->configured = 1;
   h->configured_acked = 1;
   if (first_ack) {
-    printf("info configure_ack serial=%u mapped=%d\n", serial, h->mapped);
+    printf("info configure_ack acked=1 mapped=%d\n", h->mapped);
     fflush(stdout);
   }
 }
@@ -2091,9 +2091,7 @@ static void frame_done(void *data, struct wl_callback *callback,
   if (frame_seq > 0)
     host_latency_frame_done(h, frame_seq);
   if (first_done) {
-    printf("info frame_callback first=1 frame_seq=%d frame_pending=%d "
-           "mapped=%d\n",
-           frame_seq, h->frame_pending, h->mapped);
+    printf("info frame_callback first=1 mapped=%d\n", h->mapped);
     fflush(stdout);
   }
 }
@@ -3327,9 +3325,7 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
       fprintf(stderr, "host: wl_display_roundtrip failed on first present\n");
       return -1;
     }
-    printf("info present_roundtrip first=1 mapped=1 frame_pending=%d "
-           "pending_resize=%d redraw=%d\n",
-           h->frame_pending, h->pending_resize, h->redraw_needed);
+    printf("info present_roundtrip first=1 mapped=1 roundtrip=ok\n");
     fflush(stdout);
     mark(&h->tm, "first_present");
   }

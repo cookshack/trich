@@ -123,7 +123,7 @@ if grep -q '^info warning=frame_wait_timeout' "$E_OUT"; then
   cat "$E_OUT" >&2
   exit 1
 fi
-grep -q -E '^info configure_ack serial=[0-9]+ mapped=0$' "$E_OUT" || {
+grep -q -E '^info configure_ack acked=1 mapped=0$' "$E_OUT" || {
   echo "test: 200 initial configure ack log missing" >&2
   grep -E '^(info toplevel_configure|info configure_ack|info window=wayland)' "$E_OUT" >&2 || true
   exit 1
