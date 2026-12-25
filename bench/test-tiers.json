@@ -151,6 +151,7 @@
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
       "192-output-editable.sh",
+      "194-global-keys-everywhere.sh",
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
       "197-modeline-fill.sh"
@@ -289,16 +290,17 @@
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
       "192-output-editable.sh",
+      "194-global-keys-everywhere.sh",
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
       "197-modeline-fill.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 133,
+      "feature": 134,
       "toplevel": 5,
-      "full": 138,
-      "fast": 129
+      "full": 139,
+      "fast": 130
     }
   },
   "logic_go": {
