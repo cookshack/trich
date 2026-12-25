@@ -815,6 +815,8 @@ loop:
 			svc.handleManEvent(mev)
 		case vev := <-svc.vcEvents:
 			svc.handleVCEvent(vev)
+		case dev := <-svc.dockerEvents:
+			svc.handleDockerEvent(dev)
 		case sev := <-svc.symbolEvents:
 			svc.handleSymbolEvent(sev)
 		case <-watch.channel():
