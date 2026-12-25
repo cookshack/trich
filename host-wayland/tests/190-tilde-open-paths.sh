@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 189. Todo 166 focused `~` path handling for Open File / Open Dir prompts:
+# 190. Todo 166 focused `~` path handling for Open File / Open Dir prompts:
 #   - `~/tmp/0/fruit` expands to absolute temp HOME independent of active cwd
 #     for suggestions/completion, submit request fields, results and recents;
 #   - Open Dir `~/tmp/0` resolves under HOME and bare `~` lists HOME;
