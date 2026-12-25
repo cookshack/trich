@@ -152,7 +152,8 @@
       "191-modeline-basename.sh",
       "192-output-editable.sh",
       "195-close-x-icon-match.sh",
-      "196-active-line-cursor-orange.sh"
+      "196-active-line-cursor-orange.sh",
+      "197-modeline-fill.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -289,14 +290,15 @@
       "191-modeline-basename.sh",
       "192-output-editable.sh",
       "195-close-x-icon-match.sh",
-      "196-active-line-cursor-orange.sh"
+      "196-active-line-cursor-orange.sh",
+      "197-modeline-fill.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 132,
+      "feature": 133,
       "toplevel": 5,
-      "full": 137,
-      "fast": 128
+      "full": 138,
+      "fast": 129
     }
   },
   "logic_go": {

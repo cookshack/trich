@@ -1,6 +1,6 @@
 # 165 — Remove modeline bottom border; use fill color like Bred
 
-Status: in flight: agent/trich-todo-165-modeline-fill WIP `e39a5d8` (2026-12-25; planner sync #83) — modeline row uniform fill without bottom border + unit check (`f03c6b9`), focused test 197 and minimal docs; 4 slots full.
+Status: done 2026-12-25 — merged `8c17e40` (rebased f03c6b9/e39a5d8 onto aa7bcb7): `host_draw_modeline_row` uniform `status_bg` fill with bottom status/focus border strip removed; focus text/icon emphasis, 161 basename/right dir, 168 close-x, 127/129 geometry/hit preserved; new focused `tests/197-modeline-fill.sh` 4-palette/scale2/service+core/split/Dir/output PPM evidence (status_border/pane_focus_border 0 pixels, 30 rows checked), host_unit `test_modeline_row_fill`, README/TEST-COVERAGE. Worker gates: build/unit 1109/0 twice, 197 PASS twice, 129/127/177/187 PASS twice, 191/195 PASS, 161 only known pending zero-tab section; full check stopped at pending 157 078 baseline. Lead post-rebase host-unit 1157/0, 197 PASS, canonical rebuilt fresh, ops tiers 197 (210/160). Residual: Dir header already no border; 161/078 pending 157.
 Priority: p1
 Area: host modeline row drawing / fill vs border / PPM+geometry tests
 Verified against: main `2c044c6` (2026-12-25; planner sync #83; 155 done `b857e45`, 161 done `193dc31`, 168 done `48aebf9`; in flight 157/162/164/165; ready 167 only; includes merged 156/113/107/129/154/160 bases)
