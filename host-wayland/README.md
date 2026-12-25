@@ -557,8 +557,10 @@ Options:
   `.cmake.in` suffix rules run before extension fallback; the title/alt hint
   is used when the filename path is unknown. Lexical fallback also covers shell
   (`.sh .bash .zsh .ksh .dash` and rc/profile basenames), Markdown, and
-  diff/patch; unknown paths stay `plain`/unsupported. `--no-syntax` renders all
-  text plain.
+  diff/patch; unknown paths stay `plain`/unsupported. When filename/title
+  detection is unknown or plain/text (e.g. no-extension scripts or `.txt`),
+  the bounded Bred-compatible first-line mode fallback below may promote the
+  effective mode/language; `--no-syntax` renders all text plain.
 - `--size PX` — logical pixel size (default 16).
 - `--width N --height N` — preferred logical surface size (default 800x200).
 - `--ppm PATH` — dump presented surface as P6 PPM (first frame normally, final
@@ -2545,6 +2547,69 @@ HTML embedded CSS/JS injection or multi-line tag state, and heuristic
 function/type/property/regexp classification; broken/unterminated input is
 bounded and degrades safely. Production service mode uses the tree-sitter
 spans whenever the bridge is ready.
+
+### Bred-compatible first-line mode detection (todo 149)
+
+Editable effective mode/language is filename/title detection first, with a
+Bred `modeFromFirstLine`-compatible fallback **only** when filename detection
+is unknown or plain/text (so `.sh` with a Python shebang stays Shell, `.py`
+with `#!/bin/sh` stays Python, `Makefile`/`.md`/`.js` are unchanged, while
+no-extension `script` and `.txt` files can be promoted). The pure host helper
+`syntax_detect_first_line` scans only a bounded first line (4 KiB, CRLF
+tolerant, NUL/control/invalid-UTF-8 safe, UTF-8 boundary truncation, no full
+file copy) in Bred order:
+
+1. JavaScript firstLine regex `^#!.*\b(node|gjs)` -> `javascript`/`js`
+   (`#!/usr/bin/env node`, `#!/usr/bin/node`, `#!/usr/bin/env -S node`,
+   `#!/usr/bin/env gjs`; oracle has no trailing word boundary).
+2. Exact byte-0 prefixes: `#!/bin/sh` -> `shell`; `#!/bin/bash` -> `shell`;
+   `#!/usr/bin/env bash` -> `shell`; `#!/usr/bin/make` -> `makefile`;
+   `#!/usr/bin/env python` -> `python` (prefix match, so `python3` matches).
+   Bred gaps are mirrored: `#!/usr/bin/env sh`, `#!/bin/dash`, `#!/bin/zsh`
+   do not match, a BOM before `#!` does not match, and leading blank/comment
+   lines prevent shebang matching.
+3. Emacs modeline `/-\*-\s*(?:mode:\s*)?(\S+).*-\*-/` on the first line,
+   value lowercased and accepted only when present in the host mode registry:
+   `text`/`plain`, `go`, `c`, `javascript`/`js`, `python`, `json`,
+   `shell`/`sh`/`bash`, `markdown`, `diff`/`patch`, `sql`, `html`, `xml`,
+   `makefile`/`make`, `cmake`, `css` (mapping shown in parity table below).
+   Unknown keys and the first unknown match are ignored; unlike Bred's
+   whole-content regex match this bounded helper intentionally reads line 0
+   only, so modelines later in the file are ignored (known bounded difference).
+
+| Bred/oracle mode key | Host mode_key / mode_name / lang | Icon |
+| --- | --- | --- |
+| `sh` (prefix or modeline alias) | `shell` / `Shell` / `shell` | `shell` (shell kind) |
+| `shell` / `bash` modeline aliases | `shell` / `Shell` / `shell` | `shell` (shell kind) |
+| `makefile` / `make` alias | `makefile` / `Makefile` / `make` | `letter-m` badge |
+| `python` | `python` / `Python` / `python` | `python` badge |
+| `javascript` / `js` | `javascript` / `Javascript` / `js` | `javascript` badge |
+| other registry keys | existing `host_mode_from_syntax` projection | existing icon |
+
+The effective language is computed once per view
+
+- modeline/mode metadata, icons, Buffers rows, Assist summary, Describe Buffer
+  (`host_mode_info_for_entry`, `host_mode_info_current`,
+  `host_mode_info_for_service_pane`),
+- syntax highlighting/lexer selection and tree-sitter bridge requests
+  (`host_entry_syntax_language`, `host_core_syntax_language`,
+  `host_view_buffer_syntax_language`), and
+- gutter/token views and core/service render loops.
+
+Service legacy v1 entries already ship full text; negotiated windowed v2
+entries now carry additive `buffer.first_line` (bounded 4096-byte derived
+metadata, never persisted/logged) so a scrolled/large/inactive windowed view
+or restored windowed buffer still detects Shell/Python/Makefile/JS without
+shipping full buffer text. Detection is derived, not persisted/mutated; open,
+reopen/focus, save-as rename, revert, modified-on-disk reload and restore all
+recompute it from fresh buffer text/lines. `tests/181-first-line-mode.sh`
+covers the fixture matrix (prefixes, node/gjs, modelines, precedence, CRLF/
+BOM/blank/long/safe binary/empty, unknown mode, cwd), core/legacy/windowed/
+large/restore/reload/save-as paths, modeline/icon/gutter/syntax/Assist/
+Buffers/Describe agreement, dark/light/modern/narrow/scale2 PPMs, and
+first-line/content/token non-leak; unit helper parity lives in
+`tests/host_unit_tests.c` and Go windowed metadata coverage in
+`logic-go/firstline_test.go`.
 
 ### Cache, dirty invalidation, caps and degrade states
 
@@ -4628,8 +4693,9 @@ over the top bar (a pointer click anywhere on the top bar outside window
 controls opens A-x execute and logs `info topbar_click action=execute ...`).
 Mode metadata is still derived per pane only from safe existing view data:
 service entry kind/path/extension/processes (`editable`, `Dir`, `Code`,
-`Shell`, `Compile`, `processes`/`top`) or core current buffer name/syntax. It
-covers text
+`Shell`, `Compile`, `processes`/`top`) or core current buffer name/syntax,
+plus the bounded first-line fallback for editable plain/text buffers (todo
+149; see "Bred-compatible first-line mode detection" above). It covers text
 (`text`), language badges/letter fallbacks (`go`/`letter-g`, `c`/`letter-c`,
 `javascript`, `python`, `json`, `markdown`, `diff`, `sql`, `html`, `xml`,
 `makefile`, `cmake`, `css`), Dir folder, Code robot, and shell prompt icons,
@@ -4702,6 +4768,9 @@ Dir top-line/no-extra-modeline geometry, conditional clear-marks icon,
 hovered close visibility, modeline pointer focus/no-op, owner-only `[disk]`
 suffix, hidden-tab-bar/core blank geometry, dark/light/windowed/modern/
 scale2/tiny PPMs, partial/full redraw parity and token non-leak.
+`tests/181-first-line-mode.sh` covers first-line shebang/modeline mode
+projection into modeline/icon/gutter/syntax/Buffers/Assist/Describe across
+core, legacy and windowed/large/restored buffers.
 `tests/150-dir-header.sh` / `tests/157-dir-header-absolute.sh` cover the Dir
 path-header top line (no modeline row), conditional clear-marks tick pixels/
 hit/click/gone-after-clear, close-slot path-limit geometry and long-path scroll

@@ -1782,9 +1782,13 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
 `modified`, `external`, `listing`), but the heavy payload is bounded:
 
 - `lines[]` is omitted from entries and `buffer.text` is omitted from entries
-  and top-level `buffer` (metadata name/id/mode/modified/point/mark remain).
-  Top-level `visible_lines` keeps only display-truncated viewport rows, and
-  `rows`/external/listing rows are the windowed subset for active views.
+  and top-level `buffer` (metadata name/id/mode/modified/point/mark remain,
+  plus additive todo 149 `buffer.first_line`: the bounded UTF-8-safe document
+  first line, at most 4096 bytes, emitted only in negotiated windowed views so
+  the host can apply first-line mode detection without full buffer text; never
+  logged and absent from legacy v1/restore files). Top-level `visible_lines`
+  keeps only display-truncated viewport rows, and `rows`/external/listing rows
+  are the windowed subset for active views.
 - Panes in the active area tab (and the focused view) carry
   `window: {start_line, lines[], line_count, content_revision,
   dirty_from_line?, truncated?, truncated_lines?, truncated_window?, limits}`.
