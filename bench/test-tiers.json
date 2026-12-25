@@ -150,6 +150,7 @@
       "189-assist-restart.sh",
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
+      "192-output-editable.sh",
       "195-close-x-icon-match.sh"
     ],
     "toplevel_scripts": [
@@ -285,14 +286,15 @@
       "189-assist-restart.sh",
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
+      "192-output-editable.sh",
       "195-close-x-icon-match.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 130,
+      "feature": 131,
       "toplevel": 5,
-      "full": 135,
-      "fast": 126
+      "full": 136,
+      "fast": 127
     }
   },
   "logic_go": {

@@ -1,6 +1,6 @@
 # Host-wayland test coverage matrix
 
-Current coverage for main `48aebf9` (includes todo 154 logic output-editable
+Current coverage for main `b857e45` (includes todo 154 logic output-editable
 buffers, todo 160 native right-click context menu `184-context-menu.sh`,
 todo 153 pointer cursor reset `188-pointer-cursor-reset.sh`, test 163
 top-options-polish, test 164 symbol-polish overlay UX, todo 064 top-bench and
