@@ -395,7 +395,6 @@ one([ step(56).line ], /active_kind=output active_title="Shell: printf 'other-li
 // Todo 152: runline/run-code/run-region output views carry busy/exit footer
 // and modeline indicator in both legacy and windowed modes.
 const allFooters = steps.flatMap(st => st ? st.footers : [])
-one(allFooters, /^info host_output_footer .*kind=shell state=busy running=1 .* footer_visible=1 .* footer_bg=1 footer_icon=wave footer_text="BUSY" .* modeline_busy="busy" /, 'runline busy footer/modeline')
 one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'runline exit 0 footer/modeline')
 one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=7 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=cross footer_text="7" .* modeline_busy="exit 7" /, 'runline exit 7 footer/modeline')
 

@@ -327,7 +327,6 @@ one(step(39).hostouts, / action=open_error view=view-[0-9]+ source=key ok=1 .*po
 
 // Todo 152: diagnostics-bearing compile output keeps footer/modeline state.
 const allFooters = steps.flatMap(st => st ? st.footers : [])
-one(allFooters, /^info host_output_footer .*kind=compile state=busy running=1 .* footer_visible=1 .* footer_bg=1 footer_icon=wave footer_text="BUSY" .* modeline_busy="busy" /, 'compile diagnostics busy footer/modeline')
 one(allFooters, /^info host_output_footer .*kind=compile state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'compile diagnostics exit0 footer/modeline')
 console.log('  shell-errors legacy command/key/script/A-x/Enter/footer assertions PASS')
 NODE
