@@ -550,3 +550,52 @@ func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
 		t.Fatalf("views snapshot missing hidden Dir (%v) or editable (%v)", foundDir, foundEdit)
 	}
 }
+
+// TestPaneContentGeometryDirBounds verifies bounded additive partition rules
+// for tiny/zero raw pane rows: Dir surfaces always emit modeline_rows=0 and
+// content_rows=raw rows (min 1), non-Dir surfaces keep one modeline row
+// (content_rows=rows-1, >=0), and only the matching surface metadata
+// validates for each view kind.
+func TestPaneContentGeometryDirBounds(t *testing.T) {
+	dirRec := &serviceViewRec{Kind: viewKindListing, Dir: &dirViewState{}}
+	editRec := &serviceViewRec{Kind: viewKindEditable}
+	for _, rawRows := range []int{0, 1, 2, 3, 24} {
+		wantRows := rawRows
+		if wantRows < 1 {
+			wantRows = 1
+		}
+		dirMR, dirCR := paneContentGeometryFor(dirRec, rawRows)
+		if dirMR != 0 || dirCR != wantRows || dirMR+dirCR != wantRows {
+			t.Fatalf("Dir geometry rows=%d got modeline=%d content=%d want 0/%d",
+				rawRows, dirMR, dirCR, wantRows)
+		}
+		editMR, editCR := paneContentGeometryFor(editRec, rawRows)
+		if editMR != paneModelineRows || editCR != wantRows-paneModelineRows ||
+			editMR+editCR != wantRows {
+			t.Fatalf("non-Dir geometry rows=%d got modeline=%d content=%d want %d/%d",
+				rawRows, editMR, editCR, paneModelineRows, wantRows-paneModelineRows)
+		}
+		dirVP := &viewPaneViewport{Rows: wantRows, ModelineRows: dirMR, ContentRows: dirCR}
+		editVP := &viewPaneViewport{Rows: wantRows, ModelineRows: editMR, ContentRows: editCR}
+		if !paneViewportGeometryValid(dirRec, dirVP, wantRows) ||
+			paneViewportGeometryValid(dirRec, editVP, wantRows) {
+			t.Fatalf("Dir viewport metadata validation mismatch rows=%d dir=%+v edit=%+v",
+				rawRows, dirVP, editVP)
+		}
+		if !paneViewportGeometryValid(editRec, editVP, wantRows) ||
+			paneViewportGeometryValid(editRec, dirVP, wantRows) {
+			t.Fatalf("non-Dir viewport metadata validation mismatch rows=%d dir=%+v edit=%+v",
+				rawRows, dirVP, editVP)
+		}
+		if got := paneViewportContentRows(dirVP, wantRows); got != wantRows {
+			t.Fatalf("Dir paneViewportContentRows rows=%d got %d", rawRows, got)
+		}
+		wantDirTable := wantRows - 1
+		if wantDirTable < 1 {
+			wantDirTable = 1
+		}
+		if got := paneTableRowsFor(dirRec, rawRows); got != wantDirTable {
+			t.Fatalf("Dir table rows=%d got %d want %d", rawRows, got, wantDirTable)
+		}
+	}
+}
