@@ -3013,6 +3013,8 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			} else if !validDirSortMode(sortMode) {
 				sortMode = "time-desc"
 				repairViewField("listing_sort_default")
+			} else {
+				sortMode = canonicalDirSortMode(sortMode)
 			}
 			history := make([]string, 0, len(rl.History))
 			for _, h := range rl.History {

@@ -522,9 +522,10 @@ func dirChildPath(parent, name string) string {
 }
 
 // validDirSortMode reports whether mode is an accepted dir sort value.
-// Bare legacy values keep their original semantics: name/name-asc are name
-// ascending, size/size-desc are size descending, and time/time-desc are mtime
-// descending (matching Electron's default Dir time sort).
+// Bare legacy values follow Electron Bred's normalization: name/name-asc are
+// name ascending, size/size-asc are size ascending, and time/time-desc are
+// mtime descending (Electron's default Dir time sort). Explicit -asc/-desc
+// suffixes always win.
 func validDirSortMode(mode string) bool {
 	switch mode {
 	case "name", "name-asc", "name-desc",
@@ -536,17 +537,18 @@ func validDirSortMode(mode string) bool {
 }
 
 // dirSortField resolves a sort value to its field and descending direction.
-// Unknown values fall back to legacy name ascending.
+// Bare legacy values match Electron Bred: name -> name-asc, size -> size-asc,
+// time -> time-desc. Unknown values fall back to legacy name ascending.
 func dirSortField(mode string) (string, bool) {
 	switch mode {
 	case "name", "name-asc":
 		return "name", false
 	case "name-desc":
 		return "name", true
-	case "size", "size-desc":
-		return "size", true
-	case "size-asc":
+	case "size", "size-asc":
 		return "size", false
+	case "size-desc":
+		return "size", true
 	case "time", "time-desc":
 		return "time", true
 	case "time-asc":
@@ -562,11 +564,18 @@ func dirSortDirection(desc bool) string {
 	return "asc"
 }
 
-// sortDirEntries filters and sorts entries deterministically. Directories
-// always sort before files (for every sort value and direction); within each
-// group the requested field/direction orders entries, and equal size/mtime
-// keys break ties by entry name ascending. Time sorting uses entry mtime in
-// Unix nanoseconds.
+// canonicalDirSortMode normalizes any accepted sort value to its explicit
+// field-direction form (Electron Bred stores the normalized dir.sort value).
+func canonicalDirSortMode(mode string) string {
+	field, desc := dirSortField(mode)
+	return field + "-" + dirSortDirection(desc)
+}
+
+// sortDirEntries filters and sorts entries deterministically. Directories and
+// files are sorted as one intermingled list by the requested field/direction
+// (matching Electron Bred's single co.sort); entry kind never affects order.
+// Equal size/mtime keys break ties by entry name ascending then path. Time
+// sorting uses entry mtime in Unix nanoseconds.
 func sortDirEntries(entries []dirEntry, sortMode, filter string) []dirEntry {
 	out := make([]dirEntry, 0, len(entries))
 	needle := strings.ToLower(filter)
@@ -579,10 +588,6 @@ func sortDirEntries(entries []dirEntry, sortMode, filter string) []dirEntry {
 	field, desc := dirSortField(sortMode)
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		ad, bd := a.Kind == "dir", b.Kind == "dir"
-		if ad != bd {
-			return ad
-		}
 		switch field {
 		case "size":
 			if a.Size != b.Size {
@@ -3268,7 +3273,7 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 				audit, nil)
 			return
 		}
-		next := val
+		next := canonicalDirSortMode(val)
 		if toggle {
 			reqField, reqDesc := dirSortField(val)
 			curField, curDesc := dirSortField(d.Sort)
@@ -3277,8 +3282,12 @@ func (s *contextService) handleDirOp(req *JsonVal, id any, audit *auditMeta) {
 			}
 			next = reqField + "-" + dirSortDirection(reqDesc)
 		}
+		selID, selPath := dirSelectedIdentity(d)
 		d.Sort = next
 		d.Revision++
+		// Keep the selected entry across re-sorting (Bred selectFile by name);
+		// if it disappeared while filtered, clamp the cursor safely.
+		dirRestoreSelection(d, selID, selPath)
 	case "enter":
 		row, ok := s.dirSelectedRow(d)
 		if !ok {

@@ -2,12 +2,13 @@
 
 // M7-T6 Dir listing sort by time/direction acceptance check (stdio + socket
 // v1 service, canonical v0 scenario parity). Covers name/size/time legacy and
-// explicit asc/desc ordering with documented dirs-first layout and mtime tie
-// breaks, toggle behavior, invalid/stale/read-only/confine no mutation/seq,
-// restore-save/reload preservation and validation of all sort values, watcher
-// refresh preserving sort/selection/marks, canonical state/frame unchanged,
-// canonical scenario parity vs C baseline, and token non-leak. Node stdlib
-// only.
+// explicit asc/desc ordering with Bred-compatible intermingled dirs/files,
+// legacy size -> size-asc (name -> name-asc, time -> time-desc) canonical
+// listing.sort, name-ascending tie breaks, toggle behavior, invalid/stale/
+// read-only/confine no mutation/seq, restore-save/reload preservation and
+// validation of all sort values, watcher refresh preserving sort/selection/
+// marks, canonical state/frame unchanged, canonical scenario parity vs C
+// baseline, and token non-leak. Node stdlib only.
 
 import { spawn, spawnSync } from './test-spawn.mjs'
 import Fs from 'node:fs'
@@ -104,13 +105,17 @@ const SORT_WORK = {
     { name: 'dirC', mtime: 1700000200 },
   ],
   files: [
+    { name: 'tiny.txt', size: 1, mtime: 1700000400 },
     { name: 'a.txt', size: 10, mtime: 1700000400 },
     { name: 'b.txt', size: 30, mtime: 1700000100 },
     { name: 'c.txt', size: 20, mtime: 1700000300 },
     { name: 'tie-a.txt', size: 15, mtime: 1700000200 },
     { name: 'tie-b.txt', size: 15, mtime: 1700000200 },
+    { name: 'big.txt', size: 9000, mtime: 1700000100 },
   ],
 }
+
+const SORT_DIR_SIZES = {}
 
 function writeSortedWork(work) {
   Fs.mkdirSync(work, { recursive: true })
@@ -123,92 +128,100 @@ function writeSortedWork(work) {
       text += String.fromCharCode(97 + (i % 26))
     Fs.writeFileSync(Path.join(work, f.name), text, 'utf8')
   }
-  for (const d of SORT_WORK.dirs)
+  for (const d of SORT_WORK.dirs) {
     setTime(Path.join(work, d.name), d.mtime)
+    SORT_DIR_SIZES[d.name] = Fs.statSync(Path.join(work, d.name)).size
+  }
   for (const f of SORT_WORK.files)
     setTime(Path.join(work, f.name), f.mtime)
 }
 
-// Expected ordering: directories always sort before files. Within each group
-// the requested field/direction applies; equal size/mtime keys break ties by
-// name ascending. Directory size is filesystem-dependent, so size sorts check
-// the dir group as a set while name/time check exact dir order too.
-const EXPECT = {
-  'name': {
-    dirs: [ 'dirA', 'dirB', 'dirC' ],
-    files: [ 'a.txt', 'b.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt' ],
-    exactDirs: true,
-  },
-  'name-asc': {
-    dirs: [ 'dirA', 'dirB', 'dirC' ],
-    files: [ 'a.txt', 'b.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt' ],
-    exactDirs: true,
-  },
-  'name-desc': {
-    dirs: [ 'dirC', 'dirB', 'dirA' ],
-    files: [ 'tie-b.txt', 'tie-a.txt', 'c.txt', 'b.txt', 'a.txt' ],
-    exactDirs: true,
-  },
-  'size': {
-    dirs: [ 'dirA', 'dirB', 'dirC' ],
-    files: [ 'b.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt', 'a.txt' ],
-    exactDirs: false,
-  },
-  'size-desc': {
-    dirs: [ 'dirA', 'dirB', 'dirC' ],
-    files: [ 'b.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt', 'a.txt' ],
-    exactDirs: false,
-  },
-  'size-asc': {
-    dirs: [ 'dirA', 'dirB', 'dirC' ],
-    files: [ 'a.txt', 'tie-a.txt', 'tie-b.txt', 'c.txt', 'b.txt' ],
-    exactDirs: false,
-  },
-  'time': {
-    dirs: [ 'dirA', 'dirC', 'dirB' ],
-    files: [ 'a.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt', 'b.txt' ],
-    exactDirs: true,
-  },
-  'time-desc': {
-    dirs: [ 'dirA', 'dirC', 'dirB' ],
-    files: [ 'a.txt', 'c.txt', 'tie-a.txt', 'tie-b.txt', 'b.txt' ],
-    exactDirs: true,
-  },
-  'time-asc': {
-    dirs: [ 'dirB', 'dirC', 'dirA' ],
-    files: [ 'b.txt', 'tie-a.txt', 'tie-b.txt', 'c.txt', 'a.txt' ],
-    exactDirs: true,
-  },
+// Electron Bred normalizes legacy values to explicit field-direction sort
+// modes (size -> size-asc, name -> name-asc, time -> time-desc) and stores
+// that canonical value as listing.sort.
+function canonicalSortValue(sortValue) {
+  const map = {
+    'name': 'name-asc',
+    'size': 'size-asc',
+    'time': 'time-desc',
+  }
+
+  return map[sortValue] || sortValue
+}
+
+function compareSortNames(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+// Expected ordering: directories and files are one intermingled list keyed by
+// the requested field/direction (no kind grouping); equal size/mtime keys
+// break ties by name ascending, then path. Directory size is the filesystem
+// stat size (owner fixture semantics: dir 096/ size 4 between a size 2 and b
+// size 18).
+function expectedSortNames(sortValue) {
+  const canon = canonicalSortValue(sortValue)
+  const [ field, dir ] = canon.split('-')
+  const desc = dir === 'desc'
+  const items = []
+
+  for (const d of SORT_WORK.dirs) {
+    items.push({
+      name: d.name,
+      path: d.name,
+      kind: 'dir',
+      size: SORT_DIR_SIZES[d.name],
+      mtime: d.mtime * 1e9,
+    })
+  }
+  for (const f of SORT_WORK.files) {
+    items.push({
+      name: f.name,
+      path: f.name,
+      kind: 'file',
+      size: f.size,
+      mtime: f.mtime * 1e9,
+    })
+  }
+  items.sort((a, b) => {
+    if (field === 'size' && a.size !== b.size)
+      return desc ? b.size - a.size : a.size - b.size
+    if (field === 'time' && a.mtime !== b.mtime)
+      return desc ? b.mtime - a.mtime : a.mtime - b.mtime
+    if (field === 'name' && a.name !== b.name) {
+      const c = compareSortNames(a.name, b.name)
+
+      return desc ? -c : c
+    }
+    const n = compareSortNames(a.name, b.name)
+
+    if (n !== 0)
+      return n
+    return compareSortNames(a.path, b.path)
+  })
+  return items.map(it => it.name)
 }
 
 function assertOrdering(listing, sortValue, label) {
-  const exp = EXPECT[sortValue]
-
-  check(exp, label + ': missing expectation for ' + sortValue)
+  const canon = canonicalSortValue(sortValue)
+  const expectNames = expectedSortNames(canon)
   const entries = listing.entries
-  const nd = exp.dirs.length
 
-  check(entries.length === nd + exp.files.length,
-    label + ': entry count want ' + (nd + exp.files.length) + ' got ' + entries.length +
+  check(entries.length === expectNames.length,
+    label + ': entry count want ' + expectNames.length + ' got ' + entries.length +
     ' (' + names(entries) + ')')
-  const gotDirs = entries.slice(0, nd)
-
-  check(gotDirs.every(e => e.kind === 'dir'),
-    label + ': dirs do not sort first: ' + names(entries))
-  const gotDirNames = gotDirs.map(e => e.name)
-
-  if (exp.exactDirs)
-    check(gotDirNames.join(',') === exp.dirs.join(','),
-      label + ': dir order want ' + exp.dirs.join(',') + ' got ' + gotDirNames.join(','))
-  else
-    check([ ...gotDirNames ].sort().join(',') === [ ...exp.dirs ].sort().join(','),
-      label + ': dir set mismatch got ' + gotDirNames.join(','))
-  const gotFiles = entries.slice(nd)
-
-  check(gotFiles.every(e => e.kind === 'file'),
-    label + ': files group kind mismatch: ' + names(entries))
-  check(gotFiles.map(e => e.name).join(',') === exp.files.join(','),
-    label + ': file order want ' + exp.files.join(',') + ' got ' + gotFiles.map(e => e.name).join(','))
+  check(names(entries) === expectNames.join(','),
+    label + ': order want ' + expectNames.join(',') + ' got ' + names(entries))
+  if (canon.startsWith('size-')) {
+    // Intermingling is observable: at least one file precedes a dir and at
+    // least one file follows a dir (fixture has tiny/big files around dir
+    // stat size).
+    check(entries.some((e, i) => e.kind === 'file' &&
+      entries.slice(i + 1).some(x => x.kind === 'dir')),
+      label + ': no file before directory in size sort: ' + names(entries))
+    check(entries.some((e, i) => e.kind === 'dir' &&
+      entries.slice(i + 1).some(x => x.kind === 'file')),
+      label + ': no file after directory in size sort: ' + names(entries))
+  }
   // Entries expose deterministic numeric mtimes (Unix nanoseconds) and no
   // host absolute paths.
   for (const e of entries) {
@@ -217,8 +230,8 @@ function assertOrdering(listing, sortValue, label) {
     check(e.path.startsWith('/') === false && e.path.includes('/../') === false,
       label + ': entry path not workspace-relative: ' + JSON.stringify(e))
   }
-  check(listing.sort === sortValue,
-    label + ': listing.sort want ' + sortValue + ' got ' + listing.sort)
+  check(listing.sort === canon,
+    label + ': listing.sort want ' + canon + ' got ' + listing.sort)
 }
 
 function assertRowsMatchEntries(response, viewID, listing, label) {
@@ -578,11 +591,11 @@ async function testStdioSort(root) {
       seq = r.seq
       listing = viewListing(r, dirID)
       assertOrdering(listing, value, 'sort ' + value)
-      if ([ 'name', 'name-desc', 'size-desc', 'size-asc', 'time-desc', 'time-asc' ].includes(value))
-        assertRowsMatchEntries(r, dirID, listing, 'sort ' + value)
+      assertRowsMatchEntries(r, dirID, listing, 'sort ' + value)
     }
 
-    // Legacy name/size semantics remain compatible with aliases.
+    // Legacy aliases map to Bred's canonical field-direction values and
+    // ordering (size -> size-asc, name -> name-asc, time -> time-desc).
     const getNames = async (value) => {
       const res = await svc.request('dir', {
         view: dirID, action: 'sort', value, base_seq: seq,
@@ -593,8 +606,8 @@ async function testStdioSort(root) {
       return names(viewListing(res, dirID).entries)
     }
 
-    check(await getNames('size') === await getNames('size-desc'),
-      'legacy size != size-desc')
+    check(await getNames('size') === await getNames('size-asc'),
+      'legacy size != size-asc')
     check(await getNames('name') === await getNames('name-asc'),
       'legacy name != name-asc')
     check(await getNames('time') === await getNames('time-desc'),
@@ -602,16 +615,18 @@ async function testStdioSort(root) {
 
     // Toggle: same field flips current direction; switching fields adopts the
     // requested/default direction and stores the canonical explicit value.
+    // Bred sortBy('size') from a new field starts ascending (size-asc).
     r = await svc.request('dir', {
       view: dirID, action: 'sort', value: 'name', base_seq: seq,
     })
-    check(r.ok === true && viewListing(r, dirID).sort === 'name', 'reset name failed')
+    check(r.ok === true && viewListing(r, dirID).sort === 'name-asc',
+      'reset name failed')
     seq = r.seq
     const toggleSteps = [
       [ 'name', true, 'name-desc' ],
       [ 'name', true, 'name-asc' ],
-      [ 'size', true, 'size-desc' ],
       [ 'size', true, 'size-asc' ],
+      [ 'size', true, 'size-desc' ],
       [ 'time', true, 'time-desc' ],
       [ 'time', true, 'time-asc' ],
       [ 'time-desc', true, 'time-desc' ],
@@ -685,7 +700,7 @@ async function testStdioSort(root) {
     svc.s.child.kill('SIGKILL')
     throw err
   }
-  console.log('dir-sort-check: PASS name/size/time asc+desc, dirs-first, tie-break, toggle, invalid/stale, canonical unchanged')
+  console.log('dir-sort-check: PASS name/size/time asc+desc, intermingled dirs/files, legacy size=size-asc, tie-break, toggle, invalid/stale, canonical unchanged')
 }
 
 async function testReadOnly(root) {
@@ -786,9 +801,16 @@ async function loadRestoreSort(work, contextID, restoreFile, expectedSort, label
   check(listingView && listingView.listing,
     label + ': restored listing view missing')
   assertOrdering(listingView.listing, expectedSort, label)
-  // Restoring/re-saving keeps the value byte-for-byte deterministic.
+  // Restoring/re-saving normalizes legacy aliases to the canonical
+  // field-direction value deterministically.
   r = await svc.request('restore-save')
   check(r.ok === true, label + ': restore-save after load failed')
+  const savedListing = JSON.parse(Fs.readFileSync(restoreFile, 'utf8'))
+    .views.find(v => v.kind === 'listing').listing
+  const canonical = canonicalSortValue(expectedSort)
+
+  check(savedListing.sort === canonical,
+    label + ': re-saved sort want ' + canonical + ' got ' + savedListing.sort)
   await svc.s.close()
 }
 
@@ -993,9 +1015,12 @@ async function testWatcherPreserve(root) {
     })
     check(r.ok === true && r.marks.join(',') === 'a.txt', 'socket mark failed')
     seq = r.seq
+    const selIndex = expectedSortNames('time-desc').indexOf('c.txt')
+
+    check(selIndex >= 0, 'c.txt missing from time-desc expectation')
     r = await c.request({
       v: 1, id: 'sel', op: 'dir', view: dirID,
-      action: 'select', index: 4, base_seq: seq,
+      action: 'select', index: selIndex, base_seq: seq,
     })
     check(r.ok === true && viewListing(r, dirID).selection &&
       viewListing(r, dirID).selection.path === 'c.txt',
@@ -1044,7 +1069,7 @@ async function testWatcherPreserve(root) {
     check(watched.selection && watched.selection.path === 'c.txt',
       'watch did not preserve selection: ' + JSON.stringify(watched.selection))
     check(names(watched.entries) ===
-      'dirA,dirC,dirB,new.txt,a.txt,c.txt,tie-a.txt,tie-b.txt,b.txt',
+      'new.txt,' + expectedSortNames('time-desc').join(','),
       'watch time-desc order mismatch: ' + names(watched.entries))
     check(ev.view.views.find(v => v.id === dirID).rows.findIndex(row =>
       row.kind === 'file' && row.cells[ 0 ].text === 'new.txt') >= 0,

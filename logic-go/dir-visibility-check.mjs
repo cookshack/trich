@@ -507,7 +507,7 @@ async function testStdioVisibility(root) {
     seq = r.seq
     listing = viewListing(r, dirID)
     check(entryNames(listing).join(',') ===
-          '.hdir,sub,.both~,.hidden,alpha.txt,backup~,visible.txt',
+          '.both~,.hdir,.hidden,alpha.txt,backup~,sub,visible.txt',
           'sort visible ordering mismatch: ' + entryNames(listing).join(','))
     assertListingRows(r, dirID, listing, 'sort-all')
 

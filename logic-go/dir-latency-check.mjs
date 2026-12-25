@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 // Dir listing responsiveness + navigation acceptance check: default sort is
-// Electron-compatible time-desc (dirs first, mtime desc, name tie-break),
+// Electron-compatible time-desc (intermingled dirs/files, mtime desc, name
+// tie-break),
 // n/p-equivalent move deltas advance/clamp the selection, active pane scroll
 // follows the selected row, open-dir/move/select stay fast on a large nested
 // tree while the async watcher scans off the serialized service loop, and the
@@ -260,18 +261,22 @@ async function testSortMoveScroll(root) {
 
     check(listing.sort === 'time-desc',
       'default sort want time-desc got ' + listing.sort)
-    check(listing.entries[ 0 ].name === 'zdir' && listing.entries[ 0 ].kind === 'dir',
-      'dirs-first default order mismatch: ' + listing.entries.slice(0, 3).map(e => e.name).join(','))
-    check(listing.entries[ 1 ].name === 'f59.txt' && listing.entries[ 2 ].name === 'f58.txt',
-      'default time-desc file order mismatch: ' +
+    check(listing.entries[ 0 ].name === 'f59.txt' &&
+      listing.entries[ 1 ].name === 'f58.txt' &&
+      listing.entries[ 2 ].name === 'f57.txt',
+      'default time-desc order mismatch: ' +
       listing.entries.slice(0, 4).map(e => e.name).join(','))
+    check(listing.entries[ listing.entries.length - 1 ].name === 'zdir' &&
+      listing.entries[ listing.entries.length - 1 ].kind === 'dir',
+      'oldest dir not intermingled at time-desc tail: ' +
+      listing.entries.slice(-3).map(e => e.name).join(','))
     check(listing.cursor === 0 && listing.selection &&
-      listing.selection.path === 'zdir', 'initial cursor/selection mismatch')
+      listing.selection.path === 'f59.txt', 'initial cursor/selection mismatch')
 
     // n/p equivalent move: +1/-1 step and clamp at bounds.
     r = await c.request('dir', { view: id, action: 'move', delta: 1 })
     check(r.ok === true && viewListing(r, id).cursor === 1 &&
-      viewListing(r, id).selection.path === 'f59.txt',
+      viewListing(r, id).selection.path === 'f58.txt',
       'n move mismatch: ' + JSON.stringify(viewListing(r, id)).slice(0, 300))
     r = await c.request('dir', { view: id, action: 'move', delta: -1 })
     check(r.ok === true && viewListing(r, id).cursor === 0,
@@ -596,6 +601,10 @@ async function testWindowedListingBounds(root) {
       'legacy listing entries not full: ' + ll.entries.length + ' want ' + expectedVisible)
     const legacyNames = ll.entries.map(e => e.name)
     const legacyPaths = ll.entries.map(e => e.path)
+    // Name-asc intermingles sub at the end; reset the cursor to entry 0 before
+    // measuring a single +1 move.
+    r = await legacy.request('dir', { view: legacyID, action: 'select', index: 0 })
+    check(r.ok === true && viewListing(r, legacyID).cursor === 0, 'legacy 5k select failed')
     t0 = performance.now()
     r = await legacy.request('dir', { view: legacyID, action: 'move', delta: 1 })
     const legacyMoveMs = performance.now() - t0
@@ -682,30 +691,30 @@ async function testWindowedListingBounds(root) {
     check(r.ok === true, 'windowed 5k select failed')
     wl = viewListing(r, winID)
     check(wl.cursor === 2500 && wl.selection &&
-      wl.selection.name === 'f02499.txt' &&
-      wl.selection.path === 'f02499.txt',
+      wl.selection.name === 'f02500.txt' &&
+      wl.selection.path === 'f02500.txt',
       'windowed 5k select metadata mismatch: ' + JSON.stringify(wl.selection))
     r = await win.request('view-scroll', { view: winID, y: 0 })
     check(r.ok === true, 'windowed 5k scroll away failed')
     wl = viewListing(r, winID)
     check(wl.cursor === 2500 && wl.selection &&
-      wl.selection.name === 'f02499.txt' &&
-      wl.selection.path === 'f02499.txt',
+      wl.selection.name === 'f02500.txt' &&
+      wl.selection.path === 'f02500.txt',
       'offscreen selection metadata/name lost: ' + JSON.stringify(wl.selection))
-    check(wl.entries.every(e => e.name !== 'f02499.txt'),
+    check(wl.entries.every(e => e.name !== 'f02500.txt'),
       'offscreen selected entry unexpectedly inside window')
     check(wl.entries.length < 80, 'offscreen window entries unbounded')
-    r = await win.request('dir', { view: winID, action: 'reveal', path: 'f02499.txt' })
+    r = await win.request('dir', { view: winID, action: 'reveal', path: 'f02500.txt' })
     check(r.ok === true, 'windowed 5k reveal failed')
     wl = viewListing(r, winID)
-    check(wl.cursor === 2500 && wl.selection.path === 'f02499.txt' &&
-      wl.entries.some(e => e.name === 'f02499.txt'),
+    check(wl.cursor === 2500 && wl.selection.path === 'f02500.txt' &&
+      wl.entries.some(e => e.name === 'f02500.txt'),
       'reveal did not bring selected entry into window')
     check(wl.entries.length < 80, 'revealed window entries unbounded')
 
     // Row open file + dir navigation (enter/up/back/refresh) with the watcher
     // active on the 5k-entry directory.
-    r = await win.request('dir', { view: winID, action: 'select', index: 1 })
+    r = await win.request('dir', { view: winID, action: 'select', index: 0 })
     t0 = performance.now()
     r = await win.request('dir', { view: winID, action: 'open', replace: true })
     const winFileOpenMs = performance.now() - t0
@@ -845,7 +854,7 @@ async function testCacheInvalidationAndRestore(root) {
     r = await c.request('dir', { view: id, action: 'sort', value: 'name-asc' })
     let l = viewListing(r, id)
 
-    check(l.entries.map(e => e.name).join(',') === 'sub,a.txt,b.txt',
+    check(l.entries.map(e => e.name).join(',') === 'a.txt,b.txt,sub',
       'initial sorted entries mismatch: ' + l.entries.map(e => e.name).join(','))
     r = await c.request('dir', { view: id, action: 'reveal', path: 'a.txt' })
     check(r.ok === true && viewListing(r, id).selection.path === 'a.txt',
@@ -863,7 +872,7 @@ async function testCacheInvalidationAndRestore(root) {
     check(l.marks.includes('a.txt'), 'filter lost mark')
     r = await c.request('dir', { view: id, action: 'filter', value: '' })
     l = viewListing(r, id)
-    check(l.entries.map(e => e.name).join(',') === 'sub,a.txt,b.txt' &&
+    check(l.entries.map(e => e.name).join(',') === 'a.txt,b.txt,sub' &&
       l.entries_total === 3, 'filter clear mismatch')
     // Visibility toggles refresh entries and additive counts.
     r = await c.request('dir', { view: id, action: 'show-hidden' })
@@ -884,7 +893,7 @@ async function testCacheInvalidationAndRestore(root) {
     l = viewListing(r, id)
     check(l.show_backups === false && l.sort === 'name-asc' &&
       l.marks.includes('a.txt') &&
-      l.entries.map(e => e.name).join(',') === 'sub,a.txt,b.txt',
+      l.entries.map(e => e.name).join(',') === 'a.txt,b.txt,sub',
       'visibility toggle lost sort/marks/entries: ' + JSON.stringify(l).slice(0, 300))
     // External create + refresh invalidates entries/totals, preserves sort/marks.
     Fs.writeFileSync(Path.join(work, 'c.txt'), 'ccc\n', 'utf8')
@@ -894,7 +903,7 @@ async function testCacheInvalidationAndRestore(root) {
     check(r.ok === true, 'reveal before refresh failed')
     r = await c.request('dir', { view: id, action: 'refresh' })
     l = viewListing(r, id)
-    check(l.entries.map(e => e.name).join(',') === 'sub,a.txt,b.txt,c.txt' &&
+    check(l.entries.map(e => e.name).join(',') === 'a.txt,b.txt,c.txt,sub' &&
       l.entries_total === 4 && l.sort === 'name-asc' &&
       l.marks.includes('a.txt') && l.marks.includes('c.txt') &&
       l.selection && l.selection.path === 'a.txt',

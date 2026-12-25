@@ -41,8 +41,8 @@ func TestDirCacheReuseAndInvalidation(t *testing.T) {
 	if len(rows1) < 3 || len(entries1) < 3 {
 		t.Fatalf("unexpected rows/entries: %d/%d", len(rows1), len(entries1))
 	}
-	if got := entries1[0].Name; got != "sub" {
-		t.Fatalf("dirs-first name-asc order mismatch: %q", got)
+	if got := dirSortTestNames(entries1); got != "a.txt,b.txt,sub" {
+		t.Fatalf("intermingled name-asc order mismatch: %q", got)
 	}
 	// Windowed lazy row builder matches the full cached row bytes.
 	for i := range rows1 {

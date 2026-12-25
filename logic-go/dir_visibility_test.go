@@ -231,13 +231,14 @@ func TestDirVisibilityDefaultsTogglesSortFilterAndRows(t *testing.T) {
 	if e["hidden"] != true || e["backup"] != true {
 		t.Fatalf(".both~ flags mismatch: %v", e)
 	}
-	// Rows and listing entries stay in lockstep, dirs first.
+	// Rows and listing entries stay in lockstep in the same intermingled
+	// order (entry kind never groups rows).
 	rowNames = visRowNames(r, dirID)
 	if len(rowNames) != 8 {
 		t.Fatalf("all-visible rows = %v, want 8 entries", rowNames)
 	}
-	if rowNames[0] != ".hdir" && rowNames[0] != "hdir~" && rowNames[0] != "sub" {
-		t.Fatalf("first row not a directory: %v", rowNames)
+	if strings.Join(rowNames, ",") != visListingNames(listing) {
+		t.Fatalf("rows %v do not match listing order %s", rowNames, visListingNames(listing))
 	}
 
 	// Explicit flags on show-hidden/show-backups set rather than toggle.
@@ -291,13 +292,11 @@ func TestDirVisibilityDefaultsTogglesSortFilterAndRows(t *testing.T) {
 		"show_hidden": true, "show_backups": true,
 	})
 	listing = visListingField(t, r, dirID)
-	names := strings.Split(visListingNames(listing), ",")
-	if len(names) != 8 || names[0] != ".both~" && names[0] != ".hdir" {
-		// Dirs always sort first; verify exact dirs-first name ordering.
-		want := ".hdir,hdir~,sub,.both~,.hidden,alpha.txt,backup~,visible.txt"
-		if visListingNames(listing) != want {
-			t.Fatalf("name-asc visible ordering = %s, want %s", visListingNames(listing), want)
-		}
+	// Directories and files intermingle in lexical name order (no kind
+	// grouping), matching Bred's single sorted list.
+	want := ".both~,.hdir,.hidden,alpha.txt,backup~,hdir~,sub,visible.txt"
+	if got := visListingNames(listing); got != want {
+		t.Fatalf("name-asc visible ordering = %s, want %s", got, want)
 	}
 	// Listings are entry-only: no synthetic parent row under visibility toggles.
 	r = visReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "sub"})
