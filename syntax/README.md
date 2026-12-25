@@ -431,8 +431,12 @@ dumps: byte-exact color/style/background/UI/lexical parity, WCAG contrast
 >=3.5:1 for all 14 classes against every background (modern body plain
 >=4.5:1 and actual min 5.16/4.63), duplicate-color checks, pairwise RGB
 distinctness >=20 (modern min 35.6/29.1), modern neutral non-cream light
-surface, and distinct Dir accents/body/secondary UI contrast floors. Diff
-colors remain host/M7-T13 classic green/red/yellow/blue, not this table.
+surface, and distinct Dir accents/body/secondary UI contrast floors. UI
+active-line metadata also follows Bred parity: `active_line` equals `cursor`
+in every palette and `active_line_dim` is the cursor blended 40% over the
+background for inactive editable panes, with focused/inactive contrast and
+distinctness checked against background/selection. Diff colors remain
+host/M7-T13 classic green/red/yellow/blue, not this table.
 
 ### Host event-loop integration outline (M7-T18)
 

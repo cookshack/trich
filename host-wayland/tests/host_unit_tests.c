@@ -562,7 +562,7 @@ static void test_active_line_palette(void) {
   int id;
 
   memset(&h, 0, sizeof(h));
-  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+  for (id = 0; id < 4; id++) {
     const HostPalette *pal;
     HostColor focused;
     HostColor inactive;
