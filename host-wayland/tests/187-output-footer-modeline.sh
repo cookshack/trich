@@ -833,7 +833,7 @@ start_parity_svc() {
 cat >"$M187/parity.txt" <<'SCRIPT'
 open-file sub/a.txt 1 1
 command run shell command in buffer
-text printf 'parity\n'; sleep 0.3; exit 0
+text sleep 0.3; printf 'parity\n'; exit 0
 key Enter
 shell-wait 5000
 key g
