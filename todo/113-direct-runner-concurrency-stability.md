@@ -1,16 +1,16 @@
 # 113 — Direct host/logic runner concurrency defaults and timing-flake policy
 
-Status: in flight: agent/trich-todo-113-runner-stability WIP `4f2a38c` (2026-12-25; planner sync #78) — reported retry policy/boolean retried/runner evidence; all test-editing/feature cards 064/070/124/154/160 and reconciled queue merged; production runner files disjoint; serialize quiet capture/timing docs if lead recaptures 112 again
+Status: in flight: agent/trich-todo-113-runner-stability WIP `adbcc9e` (2026-12-25; planner sync #80) — added full default-suite and real retry evidence to runner docs; production runner files disjoint; serialize quiet capture/timing docs if lead recaptures 112 again
 Priority: p1
 Area: test reliability / direct runner defaults / timing-sensitive flakes /
 worker runbook
-Verified against: main `09062c5` (2026-12-25; planner sync #79; 107/113/155/156 in flight; 157 + owner-feedback 161-168 ready; includes merged 129/154/160 + bfa5698 queue reconcile bases)
+Verified against: main `10090d0` (2026-12-25; planner sync #80; 107 done `0221e7e`; in flight 113/155/156/157; owner-feedback 161-168 ready; includes merged 129/154/160 bases)
 Touches: `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`,
 `logic-go/{test.sh,README.md}`, `bench/{README.md,TEST-TIERS.md,timing wording}`;
 optional `m5/check.mjs` only if a verified orchestration bug.
 No production behavior changes, no deleting assertions, no loosening timing
 bounds or silently hiding failed stages.
-Conflicts: **Hard deps:** none. **Hard file conflicts:** none live; this card edits `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`, `logic-go/{test.sh,README.md}`, and `bench/{README.md,TEST-TIERS.md}` timing wording; optional `m5/check.mjs` only for a verified orchestration bug. Live **107/155/156/157** production files are disjoint; coordinate only README/test-numbering/timing/bench docs with their merges (lead integrates docs; never a launch blocker). **Split required:** none live. **Doc-only coordination:** host/logic/bench READMEs, timing/bench docs, test numbering; lead integrates wording/counts. **Parallel-safe with:** **107**, **155**, **156**, **157** (production files disjoint; docs/timing coordination only). Preserve all assertions/timing bounds/coverage; do not delete tests or silently hide failed stages. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
+Conflicts: **Hard deps:** none. **Hard file conflicts:** none live; this card edits `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`, `logic-go/{test.sh,README.md}`, and `bench/{README.md,TEST-TIERS.md}` timing wording; optional `m5/check.mjs` only for a verified orchestration bug. Live **155/156/157** production files are disjoint; merged **107** (`0221e7e`) is preserve-only baseline; coordinate only README/test-numbering/timing/bench docs with their merges (lead integrates docs; never a launch blocker). **Split required:** none live. **Doc-only coordination:** host/logic/bench READMEs, timing/bench docs, test numbering; lead integrates wording/counts. **Parallel-safe with:** **155**, **156**, **157** (production files disjoint; docs/timing coordination only); merged **107** baseline preserve-only. Preserve all assertions/timing bounds/coverage; do not delete tests or silently hide failed stages. Do not edit `LEDGER.md`/`STATUS.md`/`DECISIONS.md`.
 
 ## Current state
 
