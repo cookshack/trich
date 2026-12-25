@@ -74,7 +74,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
   defaults for new sessions), todo 133 `166-modified-on-disk-popup.sh`, and todo 138 `167-prompt-panel.sh`;
-  the `144`–`168` series is continuous; `171-close-all-buffers.sh` is todo 141.
+  the `144`–`169` series is continuous (`169` todo 142); `171-close-all-buffers.sh` is todo 141.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
