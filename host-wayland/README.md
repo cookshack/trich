@@ -6352,3 +6352,68 @@ Headless coverage: `tests/176-assist-spacing-headers.sh` (PPM/pixel counts for
 all four palettes, geometry/gap/pointer/scroll assertions, tiny/narrow/small/
 split/scale2, partial/full parity, token/secret non-leak); 120/140 updated for
 the geometry-inset footer/scroll expectations.
+## Editor ruler guide (`ruler.enabled`/`ruler.col`, todo 137)
+
+Bred `ext/ruler` parity: the option schema adds the additive bool
+`ruler.enabled` (default `true`, source `ext/ruler/ruler.mjs`) alongside the
+existing `ruler.col` int (default `100`); both are kept in parity across
+`bin/trich-option-schema.mjs`, `logic-go/option_schema.go`, and the shared
+manifest/merge/sanitize fixtures.
+
+Editable buffers (service editable panes, service-local fallback, and
+core-local slice buffers) draw a thin vertical guide at document cell
+`ruler.col`, positioned from the pane text origin (`text_x0` after the line
+number gutter) plus `(ruler.col - scroll_x) * cell_w`, with one logical pixel
+width (`scale=2` draws 2 px) and zoom-aware cell width. The guide spans only
+the pane's body rectangle below the top bar/modeline/prompt band down to the
+pane content bottom (never the modeline rows, Dir header, non-editable views,
+or special buffers); it is clipped to the visible text columns (including a
+vertical scrollbar) and hidden when disabled, `ruler.col <= 0`, scrolled off
+the left edge, or when the pane text width/visible columns cannot reach the
+column. It uses the active palette `gutter_border` token (subtle but visible
+in Solarized dark/light and modern dark/light) and is drawn before text,
+selection, active-line underline and cursor, with no pointer hit region, so
+text/hit-test/cursor/modeline behavior is unchanged. Ruler state (resolved
+options, per-buffer overrides, and visible geometry) is part of the
+view/scene/pane visual hashes so option changes, toggles, scrolling, zoom,
+resize and theme switches dirty the owning rows and partial/full redraws stay
+byte-identical while disabled/hidden states clear stale pixels.
+
+The effective `ruler.enabled`/`ruler.col` values come from the window's
+Options items loaded from the merged profile config (global < profile < init
+layers), with safe defaults when absent and live re-resolution after Options
+overlay toggles/sets, profile/global changes, commands and pending bridge
+writes. Options overlay rows for both keys work through the existing generic
+metadata/toggle/set/delete path (`ruler.enabled` Enter toggles; `ruler.col`
+set/profile/global/script edits apply live).
+
+Commands (no default key binding is added):
+
+- `enable ruler` (`HOST_CTX_BOTH`, all surfaces): toggles `ruler.enabled` in
+  the profile layer through the same pending-bridge/options-change path as
+  the Options overlay, and logs additive
+  `info ruler_command action=toggle scope=profile name="ruler.enabled"
+  enabled=<0|1> ok=<0|1> source=<source>` (no option values/secret paths).
+- `buffer enable ruler` (editable/core surfaces): toggles a bounded
+  window-only per-view override (keyed by the focused view id internally; never
+  persisted, restored, or logged), so a buffer can show the ruler while the
+  profile/global option is disabled and vice versa; toggling back to the
+  profile value removes the override. Logs
+  `info ruler_command action=buffer-toggle scope=buffer
+  name="ruler.enabled" enabled=<0|1> ok=<1> source=<source>`.
+
+Residual limitation: `Fill to ruler` / `A-q` paragraph wrap-to-`ruler.col` is
+not implemented in this slice. The visual ruler, options, commands and
+per-buffer toggle are primary; there is no existing deterministic service/core
+wrap operation, and this card forbids logic-go service/restore/PROTOCOL
+behavior changes beyond option-schema parity, so no default `A-q` binding or
+unbacked service edit is added. Bred's universal-prefix "disable" variant of
+`enable ruler`/`buffer enable ruler` is not modeled; the host commands toggle
+the effective option/override. Headless coverage: `tests/180-ruler-guide.sh`
+(default col 100 / custom profile/global/Options col, disabled/col0/offscreen
+hidden equality, all four palette colors, horizontal scroll/scroll-past-hide,
+zoom and scale=2 width/geometry, Dir non-editable no-ruler equality,
+modeline/cursor/active-line/selection pixel-preservation via ruler-only
+column diffs, command list/A-x/Options metadata/pending bridge/buffer override,
+partial-vs-full redraw parity with `--verify-frame-parity`, core-local ruler,
+and secret/token non-leak).
