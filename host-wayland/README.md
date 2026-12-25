@@ -3302,7 +3302,13 @@ through the bounded shell runner. Output uses the existing read-only output view
 (`Shell: <command>`, status/exit/truncate fields, `g` rerun, `q` bury), so
 read-only/Code/Dir/output safety and role/cap/timeout/secret filtering are
 unchanged. Rerun repeats the resolved command text (not a re-read of the
-buffer).
+buffer). Shell-run output replaces the focused pane's buffer in place with no
+new tab (Bred `shellOrSpawn1`/`Pane.setBuf`), and matching idle surface+command
+runs reuse the same output view id; compile/`shell command in buffer` prompt
+submissions use the same service path (see the placement/reuse and new-tab
+audit section below). Additive `host_runline` and shell/compile
+`host_prompt_result` logs include `tabs`/`active_tab_index`/`tab_bar_hidden`/
+`active_view` for no-tab-creep evidence.
 
 Script hooks supply line-range/selection commands, and interactive mark/point
 selections (C-space mark, point movement) are highlighted in editable text
@@ -3323,8 +3329,44 @@ service/agent-cli use accepts `command_source` plus optional `line`, `col`,
 `../logic-go/PROTOCOL.md`). Headless coverage is `test-runline.sh` under
 private Weston for legacy and `--windowed-view` (commands/overlays, line
 printf/comment/whitespace/error exit, fenced/inline code, explicit/range/mark
-region, script hooks, rerun/status, editable-only contexts, token/env-secret
-non-leak), plus `../logic-go/shell-check.mjs` and `runline_test.go`.
+region, script hooks, rerun/status, editable-only contexts, pane reuse/no new
+tabs/repeated-command output reuse, token/env-secret non-leak), plus
+`../logic-go/shell-check.mjs` and `runline_test.go`.
+
+### Shell-run output placement and new-tab audit (todo 150)
+
+Run This Line, Run This Code in Shell, Run This Region in Shell, compile (`C-c c`)
+and `shell command in buffer` all send `shell-run` (`action:"run"`). The service
+installs the output view in the active/focused pane, replacing that pane's
+buffer in place like Electron Bred `shellOrSpawn1`/`Pane.setBuf`: tab id/index/
+count and `tab_bar_hidden` do not change, split panes other than the active pane
+are untouched, focus/output title/cwd/status/exit/diagnostics update normally,
+and the previous view stays live in views/ring so `q` bury/`C-x b`/buffers/
+history return to the source editable with text/point/modified intact. A live
+hidden-bar tab stays hidden (no reserved bar row); a blank 0-tab startup pane
+becomes the deterministic first live tab. Same surface+command reuses an idle
+matching output record (same `view_id`, old output/diagnostics/exit cleared,
+new cwd/timeout/run; title `Shell: <cmd>`/`Compile: <cmd>` corresponds to
+Bred's `SC: <cmd>` match by surface + full command); a still-running match
+returns structured `event_failed` `"Command already running"` with
+`no_mutation:true` and no view/tab/seq change; a different command or surface
+creates a separate output view that still replaces the current pane, leaving
+the previous output live in views/ring. Explicit `g`/`action:"rerun"` remains
+in-place on its view. Restore keeps the same output identity/surface/generic
+title/tab layout schema.
+
+Audit of other `appendViewAsTab`/new-tab paths: intentional new-tab commands
+remain unchanged — `tab add`/`C-t` creates/reveals a fresh tab, `open-file`
+without `replace` keeps existing add-tab semantics while interactive prompts/
+diagnostic jumps use `replace:true`, new/open `open-dir` listings and startup
+Dir own their tabs, Code sessions/subagents each open their area tab, and
+`top`/processes keeps its full-screen tab/split behavior. No other output/help
+command unconditionally spawns tabs; built-ins (`About`/`Options`/`Man`/
+`Buffers`/`Describe`/Messages/VC) already replace/reuse current pane records,
+and `shell-run` was the only unconditional output append. `tests/
+185-shellrun-pane-reuse.sh` covers hidden-tab/visible-tab/split/narrow/scale2
+PPMs, prompt/runline/script paths, repeated-command reuse, running conflict,
+no tab creep, and token/env-secret non-leak.
 
 ## Native shell/compile diagnostic navigation
 

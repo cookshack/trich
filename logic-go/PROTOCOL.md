@@ -2061,6 +2061,39 @@ cwd, timeout, and same output view. Output view title is `Shell: <command>` (or
 env filtering/redaction/caps/timeouts/concurrency bounds are shared with the
 prompt runner.
 
+**Output placement and buffer reuse (`action:"run"`, todo 150):** a run's
+output view replaces the active/focused pane's buffer in place (Bred
+`shellOrSpawn1` + `Pane.setBuf`; `Shell: <command>`/`Compile: <command>` map to
+Bred's `SC: <command>` title, matched internally by surface + full
+`output.command` rather than by the 160-byte display title). A new output view
+is installed in the current pane position without creating a new area tab,
+split, or tab-bar state change: the tab id/index/count, `tab_bar_hidden`, and a
+split's other panes are unchanged; the previous view remains live in
+`views`/`ring`/buffers so `bury`/`q`/`C-x b`/buffers/history can return to the
+source editable with its text/point/modified state intact. A blank 0-tab
+startup pane becomes the deterministic first live tab/pane; a live hidden-bar
+tab keeps `tab_bar_hidden:true` with no reserved bar row. When an idle output
+view with the same surface + command already exists, that record is reused
+(same `view_id`, layout/ring placement revealed in the current pane, no new
+view): `prepareShellView` resets command/cwd/kind/status/exit/timeout/output
+bytes/truncation/error/restored/diagnostics/run state, while the previous
+output is cleared and the new run starts. Restored output placeholders
+(command cleared, generic `Shell`/`Compile` title) are never reused. A different
+command or surface creates a separate output view and replaces the current
+pane; the previous output remains live detached in `views`/`ring` (one output
+buffer per surface+command, matching Bred's separate `SC:` buffers). If the
+matching command is still running, `run` fails with `ok:false`,
+`code:"event_failed"`, `error:"Command already running"`,
+`no_mutation:true`, `view_id` and `status:"running"` (no seq/event/view/tab/
+pane/focus/output mutation); `shell-interrupt` then cancels it normally. The
+running cap still bounds actual processes across all views. Explicit
+`action:"rerun"` on a `view` remains unchanged: it reruns that view in place
+even when another view is focused, with no duplicate side effects. Restore
+keeps the existing output-view identity/surface/layout schema (generic title,
+no command/output/secrets), including repeated-run reuse producing one tab/view
+record; host logs `host_runline` and shell/compile `host_prompt_result` add
+tabs/active_tab_index/tab_bar_hidden/active_view fields for pane/tab evidence.
+
 ## Native indentation, comments, and whitespace commands (additive)
 
 The editable core implements Trich-like plain editing commands through the
