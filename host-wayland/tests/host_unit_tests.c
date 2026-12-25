@@ -99,13 +99,6 @@ static void test_display_metrics(void) {
   CHECK_INT(host_gutter_number_width(99), 2, "gutter 2 digits");
   CHECK_INT(host_gutter_number_width(100), 3, "gutter 3 digits");
   CHECK_INT(host_gutter_number_width(10000), 5, "gutter 5 digits");
-
-  CHECK(host_tab_title_is_dir("Dir samples"), "tab title dir prefix");
-  CHECK(!host_tab_title_is_dir("samples"), "tab title non-dir");
-  CHECK_INT(host_tab_title_cells("foo"), 3, "tab title cells");
-  CHECK_INT(host_tab_title_cells("Dir samples"), HOST_ML_ICON_COLS + 1 + 7,
-            "dir tab title cells include icon");
-  CHECK_INT(host_tab_title_cells(NULL), 0, "null tab title cells");
 }
 
 static void seed_stale_quit_state(Host *h) {

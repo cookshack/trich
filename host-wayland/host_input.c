@@ -3561,12 +3561,9 @@ static int host_key_global_candidate(Host *h, const char *seq) {
 static int host_search_service_shortcut_exit(const char *seq) {
   if (!seq || !seq[0])
     return 0;
-  if (strcmp(seq, "C-t") == 0 || strcmp(seq, "C-c A-r") == 0 ||
+  if (strcmp(seq, "C-c A-r") == 0 ||
       strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
       strcmp(seq, "C-c") == 0)
-    return 1;
-  if (seq[0] == 'A' && seq[1] == '-' && seq[2] >= '1' && seq[2] <= '9' &&
-      seq[3] == '\0')
     return 1;
   if (strncmp(seq, "C-h ", 3) == 0)
     return 1;
@@ -6674,123 +6671,6 @@ static void host_confirm_update_hover(Host *h, const char *source) {
 }
 
 
-/* Handle a click on the single area/window tab bar row (hidden at 0 tabs).
- * Tab entries have one leading padding cell, the title/icon cells and one
- * trailing cell (no bracket glyphs). Clicking any cell of a non-active entry
- * selects it by tab_id; on the active entry the title/leading cells are a
- * safe no-op and the trailing cell after the title is the documented close
- * hit target (including closing the last open tab, which hides the area tab
- * bar). Empty bar space is consumed as a safe no-op. Returns 1 when the row
- * was consumed. */
-static int host_area_tab_bar_click(Host *h, const ServiceView *v,
-                                   int bx, int by) {
-  int s = h->scale > 0 ? h->scale : 1;
-  int cell_row;
-  int cell_col;
-  int offset;
-  int tab;
-  int win_w;
-  int x0;
-  int x1;
-
-  if (!h || !v || !host_area_tab_bar_visible(v) || h->line_h <= 0 ||
-      h->cell_w <= 0.0)
-    return 0;
-  if (by < h->content_top || by >= h->status_top)
-    return 0;
-  cell_row = (by - h->content_top) / h->line_h;
-  if (cell_row != 0)
-    return 0;
-  win_w = h->width * s;
-  x0 = h->margin_px;
-  x1 = v->cols > 0
-           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
-           : win_w;
-  if (x1 > win_w)
-    x1 = win_w;
-  if (bx < x0 || bx >= x1)
-    return 1;
-  cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
-  offset = (int)floor(((double)bx -
-                       (double)(h->margin_px + 4 * s)) / h->cell_w);
-  tab = host_area_tab_at(v, offset);
-  (void)cell_col;
-  if (tab >= 0 && tab < v->n_tabs) {
-    int rel = offset - HOST_ML_ICON_COLS;
-    int start = host_area_tab_start_cells(v, tab);
-    const char *title = v->tabs[tab].title ? v->tabs[tab].title : "?";
-    int title_cells = host_tab_title_cells(title);
-    int active = v->active_tab_index == tab;
-    char fields[512];
-    char esc[160];
-    const char *tid = v->tabs[tab].id;
-
-    if (active) {
-      if (rel < start + 1 + title_cells)
-        return 1;
-      if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"close\",\"tab_id\":\"%s\"", esc);
-      else {
-        const char *tv = v->tabs[tab].view;
-
-        if (!tv || !tv[0] ||
-            json_escape_string(tv, esc, sizeof(esc)) != 0)
-          return 1;
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"close\",\"view\":\"%s\","
-                 "\"tab_index\":%d",
-                 esc, tab);
-      }
-      host_send_window_request(h, "tab", fields);
-      host_log_tab_bar(service_client_last_ok(h->svc) ? "ok" : "error",
-                       "close", service_client_view(h->svc));
-      return 1;
-    }
-    if (tid && tid[0] && json_escape_string(tid, esc, sizeof(esc)) == 0)
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"select\",\"tab_id\":\"%s\"", esc);
-    else {
-      const char *tv = v->tabs[tab].view;
-
-      if (!tv || !tv[0] || json_escape_string(tv, esc, sizeof(esc)) != 0)
-        return 1;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"select\",\"view\":\"%s\","
-               "\"tab_index\":%d",
-               esc, tab);
-    }
-    host_send_window_request(h, "tab", fields);
-    host_log_tab_bar(service_client_last_ok(h->svc) ? "ok" : "error",
-                     "select", service_client_view(h->svc));
-  }
-  return 1;
-}
-
-
-static int host_point_on_tab_strip(Host *h, const ServiceView *v,
-                                   int bx, int by) {
-  int s = h->scale > 0 ? h->scale : 1;
-  int cell_row;
-  int x0;
-  int x1;
-
-  if (!h || !v || !host_area_tab_bar_visible(v) || h->line_h <= 0)
-    return 0;
-  if (by < h->content_top || by >= h->status_top)
-    return 0;
-  cell_row = (by - h->content_top) / h->line_h;
-  if (cell_row != 0)
-    return 0;
-  x0 = h->margin_px;
-  x1 = v->cols > 0
-           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
-           : h->width * s;
-  if (x1 > h->width * s)
-    x1 = h->width * s;
-  return bx >= x0 + 4 * s && bx < x1;
-}
-
 
 int host_pane_split_hit(Host *h, double lx, double ly, int *out_index) {
   const ServiceView *v;
@@ -6813,8 +6693,6 @@ int host_pane_split_hit(Host *h, double lx, double ly, int *out_index) {
   bx = (int)(lx * (double)s);
   by = (int)(ly * (double)s);
   if (by < h->content_top || by >= h->status_top)
-    return 0;
-  if (host_point_on_tab_strip(h, v, bx, by))
     return 0;
   band = 3 * s;
   if (band < 3)
@@ -7400,11 +7278,6 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
     int split_idx = -1;
 
     v = service_client_view(h->svc);
-    if (v && host_point_on_tab_strip(h, v, bx, by)) {
-      host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0,
-                             "none", "tab_strip", 1, src);
-      return;
-    }
     if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, &split_idx)) {
       host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0,
                              "none", "pane_split", 1, src);
@@ -8547,9 +8420,6 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       char pane_id[96];
       int i;
 
-      if (by >= h->content_top && by < h->status_top &&
-          host_area_tab_bar_click(h, v, bx, by))
-        return;
       pane_id[0] = '\0';
       for (i = 0; i < v->n_panes; i++) {
         const ServicePane *q = &v->panes[i];
@@ -9068,23 +8938,6 @@ static int host_cursor_desired_kind(Host *h) {
         return HOST_CURSOR_KIND_DEFAULT;
       cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
       cell_row = (by - h->content_top) / h->line_h;
-      if (host_area_tab_bar_visible(v) && cell_row == 0 &&
-          by >= h->content_top && by < h->status_top) {
-        int offset = (int)floor(((double)bx -
-                                 (double)(h->margin_px + 4 * s)) / h->cell_w);
-        int x1 = v->cols > 0
-                     ? h->margin_px +
-                           (int)llround((double)v->cols * h->cell_w)
-                     : h->width * s;
-        int strip_end = host_area_tab_strip_end(v);
-
-        if (x1 > h->width * s)
-          x1 = h->width * s;
-        if (bx >= h->margin_px + 4 * s && bx < x1 && offset >= 0 &&
-            offset < strip_end && host_area_tab_at(v, offset) >= 0)
-          return HOST_CURSOR_KIND_POINTER;
-        return HOST_CURSOR_KIND_DEFAULT;
-      }
       for (i = 0; i < v->n_panes; i++) {
         const ServicePane *q = &v->panes[i];
 

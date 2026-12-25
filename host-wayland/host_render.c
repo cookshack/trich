@@ -1398,110 +1398,6 @@ int host_modified_slot_px(const Host *h) {
 }
 
 
-int host_tab_title_is_dir(const char *title) {
-  return title && strncmp(title, "Dir ", 4) == 0;
-}
-
-
-int host_tab_title_cells(const char *title) {
-  int name_cells;
-
-  if (!title)
-    return 0;
-  if (host_tab_title_is_dir(title)) {
-    const char *name = title + 4;
-
-    name_cells = display_width_segment(name, strlen(name), NULL);
-    if (name_cells < 0)
-      name_cells = 0;
-    return HOST_ML_ICON_COLS + 1 + name_cells;
-  }
-  name_cells = display_width_segment(title, strlen(title), NULL);
-  return name_cells > 0 ? name_cells : 0;
-}
-
-
-int host_area_tab_bar_visible(const ServiceView *v) {
-  /* Hidden-bar/tabless live area (tab_bar_hidden) and legacy 0-tab blank areas
-   * both hide the tab bar completely with no reserved row. */
-  return v && v->n_tabs > 0 && !v->tab_bar_hidden;
-}
-
-
-/* Tab bar entry geometry, in display cells: one leading padding cell, the
- * title/icon cells, and one trailing cell. Active and inactive entries have
- * the same width and spacing (no bracket glyphs). For the active entry the
- * trailing cell after the title is its close hit target; inactive entries
- * select on any entry cell. */
-int host_tab_entry_cells(const ServiceView *v, int t) {
-  const char *title;
-  int cells;
-
-  if (!v || t < 0 || t >= v->n_tabs)
-    return 0;
-  title = v->tabs[t].title ? v->tabs[t].title : "?";
-  cells = host_tab_title_cells(title);
-  return cells + 2;
-}
-
-
-/* Count how many area tabs show the same service view id. Duplicate tabs
- * (tab add clones the active layout) need explicit tab_id/tab_index. */
-int host_area_tab_view_count(const ServiceView *v, const char *view_id) {
-  int count = 0;
-  int i;
-
-  if (!v || !view_id || !view_id[0])
-    return 0;
-  for (i = 0; i < v->n_tabs; i++) {
-    if (v->tabs[i].view && strcmp(v->tabs[i].view, view_id) == 0)
-      count++;
-  }
-  return count;
-}
-
-
-int host_area_tab_start_cells(const ServiceView *v, int t) {
-  int acc = 0;
-  int i;
-
-  if (!v)
-    return 0;
-  for (i = 0; i < t && i < v->n_tabs; i++)
-    acc += host_tab_entry_cells(v, i);
-  return acc;
-}
-
-
-int host_area_tab_strip_end(const ServiceView *v) {
-  int acc = HOST_ML_ICON_COLS;
-  int t;
-
-  if (!v)
-    return acc;
-  for (t = 0; t < v->n_tabs; t++)
-    acc += host_tab_entry_cells(v, t);
-  return acc;
-}
-
-
-int host_area_tab_at(const ServiceView *v, int offset) {
-  int acc = HOST_ML_ICON_COLS;
-  int t;
-
-  if (!v || v->n_tabs <= 0)
-    return -1;
-  for (t = 0; t < v->n_tabs; t++) {
-    int tw = host_tab_entry_cells(v, t);
-
-    if (offset < acc + tw)
-      return t;
-    acc += tw;
-  }
-  return -1;
-}
-
-
 static size_t utf8_cp_step(const char *s, size_t len, size_t pos) {
   if (pos >= len)
     return len;
@@ -10469,100 +10365,6 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
 }
 
 
-static void draw_area_tab_bar(Host *h, ShmBuffer *b, const ServiceView *v) {
-  const HostPalette *pal = host_palette(h);
-  int s = h->scale > 0 ? h->scale : 1;
-  int x0, x1, y0;
-  int slot;
-  int tabs_x;
-  int acc = 0;
-  int t;
-  int active_index = v ? v->active_tab_index : -1;
-  const ServicePane *ap = service_active_pane(v);
-  const ServiceViewEntry *aae = ap && ap->view
-      ? service_view_find_entry(v, ap->view) : NULL;
-  int bar_modified = host_entry_is_editable(aae) && aae->modified;
-  double baseline;
-
-  if (!v || v->n_tabs <= 0 || v->tab_bar_hidden)
-    return;
-  x0 = h->margin_px;
-  x1 = v->cols > 0
-           ? h->margin_px + (int)llround((double)v->cols * h->cell_w)
-           : b->w;
-  if (x0 < 0)
-    x0 = 0;
-  if (x1 > b->w)
-    x1 = b->w;
-  y0 = h->content_top;
-  if (x1 <= x0 || y0 < 0 || y0 + h->line_h > b->h)
-    return;
-  slot = host_modified_slot_px(h);
-  tabs_x = x0 + 4 * s + slot;
-  baseline = (double)y0 + (double)h->ascent_px;
-  buf_fill_color(b, x0, y0, x1, y0 + h->line_h, pal->tab_bg_focused);
-  if (bar_modified) {
-    int icon_size = h->line_h - 6 * s;
-
-    if (icon_size >= 6)
-      host_draw_save_icon(b, x0 + 4 * s + (s > 1 ? s : 2),
-                          y0 + (h->line_h - icon_size) / 2, icon_size, s,
-                          pal->text_emph, x0, y0, tabs_x, y0 + h->line_h);
-  }
-  for (t = 0; t < v->n_tabs; t++) {
-    const char *title = v->tabs[t].title ? v->tabs[t].title : "?";
-    int active = active_index == t;
-    int title_cells = host_tab_title_cells(title);
-    int content_x = tabs_x + (int)llround((double)(acc + 1) * h->cell_w);
-    HostColor tab_fg = active ? pal->text_emph : pal->tab_text;
-
-    /* Clean labels: no bracket glyphs. Every entry reserves one leading
-     * padding cell and one trailing cell (the active close hit target), so
-     * entry geometry/spacing is identical for active and inactive tabs; only
-     * the active entry uses the emphasis color and the others regular tab
-     * text. The save icon keeps its own fixed slot and emphasis color. */
-    if (host_tab_title_is_dir(title)) {
-      const char *name = title + 4;
-      int icon_size = h->line_h - 6 * s;
-      int icon_slot_w =
-          (int)llround((double)HOST_ML_ICON_COLS * h->cell_w);
-      char title_esc[256];
-
-      log_escape_text(title, title_esc, sizeof(title_esc));
-      if (h->opt.quiet_log == 0)
-        printf("info host_dir_tab pane=%s index=%d title=\"%s\" "
-               "label=\"%s\" icon=dir cells=%d active=%d\n",
-               v->active_pane ? v->active_pane : "", t, title_esc, name,
-               title_cells, active);
-      int icon_x = content_x +
-          (int)llround(((double)HOST_ML_ICON_COLS * h->cell_w -
-                        (double)icon_size) / 2.0);
-      int icon_y = y0 + (h->line_h - icon_size) / 2;
-      int icon_clip_x1 = content_x + icon_slot_w;
-
-      if (icon_clip_x1 > x1)
-        icon_clip_x1 = x1;
-      if (icon_size >= 6)
-        host_draw_mode_icon(h, b, HOST_MODE_ICON_DIR, "dir", NULL, icon_x,
-                            icon_y, icon_size, s, tab_fg, content_x, y0,
-                            icon_clip_x1, y0 + h->line_h);
-      if (name[0]) {
-        int name_x = content_x +
-            (int)llround((double)(HOST_ML_ICON_COLS + 1) * h->cell_w);
-
-        draw_text_run(h, b, name, strlen(name), (double)name_x, baseline,
-                      name_x, y0, x1, y0 + h->line_h, tab_fg, 0);
-      }
-    }
-    else {
-      draw_text_run(h, b, title, strlen(title), (double)content_x,
-                    baseline, content_x, y0, x1, y0 + h->line_h, tab_fg, 0);
-    }
-    acc += host_tab_entry_cells(v, t);
-  }
-}
-
-
 /* Trich's active pane draws an inset nb0 top bar (Electron Bred
  * `.frame.current > .paneWW.current { box-shadow: inset 0 0.2rem var(--clr-nb0) }`).
  * Approximate 0.2rem from the scaled host font size, minimum 1px. */
@@ -10577,8 +10379,8 @@ static int host_pane_focus_top_height(const Host *h) {
 
 /* Draw the focused pane's top focus bar and left border after pane-local
  * overlays/prompts so overlay content cannot erase the top highlight. Pane
- * rects are clipped like draw_service_panes: inside the content area, below
- * the area tab bar and above the top status/echo row, and only across the
+ * rects are clipped like draw_service_panes: inside the content area,
+ * below the top echo row and above the bottom row, and only across the
  * focused pane (unfocused split panes keep only the shared divider edge). */
 static void draw_focused_pane_focus_chrome(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
@@ -11717,12 +11519,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
   host_special_sync_ui(h);
   v = service_client_view(h->svc);
 
-  if (!h->tab_bar_seen) {
-    h->tab_bar_seen = 1;
-    host_log_tab_bar("startup", "render", v);
-  }
-  if (host_area_tab_bar_visible(v))
-    draw_area_tab_bar(h, b, v);
   h->cursor_x = 0;
   h->cursor_y = 0;
   for (i = 0; i < v->n_panes; i++) {
@@ -15000,16 +14796,6 @@ uint64_t host_view_visual_hash(const Host *h) {
   }
   ph = host_visual_hash_str(ph, v->active_pane);
   ph = host_visual_hash_str(ph, v->focus);
-  ph = host_visual_hash_i64(ph, v->n_tabs);
-  ph = host_visual_hash_i64(ph, v->active_tab_index);
-  ph = host_visual_hash_str(ph, v->active_tab);
-  ph = host_visual_hash_i64(ph, v->tab_bar_hidden);
-  for (i = 0; i < v->n_tabs; i++) {
-    ph = host_visual_hash_str(ph, v->tabs[i].id);
-    ph = host_visual_hash_str(ph, v->tabs[i].view);
-    ph = host_visual_hash_str(ph, v->tabs[i].title);
-    ph = host_visual_hash_str(ph, v->tabs[i].kind);
-  }
   ph = host_visual_hash_str(ph, v->status);
   ph = host_visual_hash_str(ph, v->buffer_name);
   ph = host_visual_hash_i64(ph, v->has_buffer);
@@ -15680,11 +15466,10 @@ static void host_log_modified_indicators(Host *h) {
                                                    ? ae->title : ""),
                       namebuf, sizeof(namebuf));
       printf("info host_modified_indicator surface=service pane=%s view=%s "
-             "buffer=\"%s\" editable=%d modified=%d indicator=%s tab_icon=%d "
+             "buffer=\"%s\" editable=%d modified=%d indicator=%s "
              "status_icon=0 focused=%d\n",
              p->id ? p->id : "", ae && ae->id ? ae->id : "", namebuf,
-             editable, modified, modified ? "save" : "blank",
-             modified && host_area_tab_bar_visible(v), focused);
+             editable, modified, modified ? "save" : "blank", focused);
       if (ae && ae->modified_on_disk)
         printf("info host_disk_indicator surface=service pane=%s view=%s "
                "buffer=\"%s\" focused=%d modified_on_disk=1 "
@@ -15698,7 +15483,7 @@ static void host_log_modified_indicators(Host *h) {
       log_escape_text(v->buffer_name ? v->buffer_name : "", namebuf,
                       sizeof(namebuf));
       printf("info host_modified_indicator surface=service pane= view= "
-             "buffer=\"%s\" editable=1 modified=%d indicator=%s tab_icon=0 "
+             "buffer=\"%s\" editable=1 modified=%d indicator=%s "
              "status_icon=0 focused=1\n",
              namebuf, modified, modified ? "save" : "blank");
     }
@@ -15712,7 +15497,7 @@ static void host_log_modified_indicators(Host *h) {
 
     log_escape_text(name, namebuf, sizeof(namebuf));
     printf("info host_modified_indicator surface=core pane= view= "
-           "buffer=\"%s\" editable=%d modified=%d indicator=%s tab_icon=0 "
+           "buffer=\"%s\" editable=%d modified=%d indicator=%s "
            "status_icon=0 focused=1\n",
            namebuf, have, modified, modified ? "save" : "blank");
   }
@@ -15850,40 +15635,6 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     }
     host_context_menu_mix_rows(h, out, n);
     return;
-  }
-  for (i = 0; i < n; i++)
-    out[i] = host_visual_hash_i64(out[i], v->tab_bar_hidden);
-  if (host_area_tab_bar_visible(v)) {
-    int br = h->content_top / row_h;
-    uint64_t ah = base;
-    const ServicePane *ap = service_active_pane(v);
-    const ServiceViewEntry *aae = ap && ap->view
-        ? service_view_find_entry(v, ap->view) : NULL;
-
-    ah = host_visual_hash_i64(ah, 1);
-    ah = host_visual_hash_i64(ah, v->n_tabs);
-    ah = host_visual_hash_i64(ah, v->active_tab_index);
-    ah = host_visual_hash_str(ah, v->active_tab);
-    ah = host_visual_hash_i64(ah, h->scale);
-    ah = host_visual_hash_i64(ah, h->line_h);
-    ah = host_visual_hash_i64(ah, host_modified_slot_px(h));
-    ah = host_visual_hash_i64(ah, host_entry_is_editable(aae));
-    ah = host_visual_hash_i64(ah, aae && aae->modified ? 1 : 0);
-    for (i = 0; i < v->n_tabs; i++) {
-      const char *title = v->tabs[i].title ? v->tabs[i].title : "?";
-      int active = v->active_tab_index == i;
-
-      ah = host_visual_hash_str(ah, v->tabs[i].id);
-      ah = host_visual_hash_str(ah, v->tabs[i].view);
-      ah = host_visual_hash_str(ah, title);
-      ah = host_visual_hash_str(ah, v->tabs[i].kind);
-      ah = host_visual_hash_i64(ah, active);
-      ah = host_visual_hash_i64(ah, host_tab_title_cells(title));
-      ah = host_visual_hash_i64(ah, host_tab_title_is_dir(title));
-      ah = host_visual_hash_i64(ah, host_tab_entry_cells(v, i));
-    }
-    if (br >= 0 && br < n)
-      out[br] = host_scene_mix(out[br], ah);
   }
   for (i = 0; i < v->n_panes; i++) {
     const ServicePane *p = &v->panes[i];

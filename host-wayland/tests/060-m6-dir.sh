@@ -7,7 +7,7 @@ set -eu
 #    sort/filter, focused-Dir `F` transient prompt (dir-filter) with preload,
 #    edit/backspace/Enter/empty-clear/Escape cancel, `s s`/`s n` sort chords,
 #    `dir filter`/`dir sort` script commands, status/log/listing/PPM evidence,
-#    plus Dir tab folder-icon/log/label and icon-width pointer tab selection.
+#    with no area tab bar/icon/tab selection (tabs removed, buffer ring/panes).
 M6_DIR="$TMP/m6"
 M6_RUNTIME="$M6_DIR/runtime"
 M6_WORK="$M6_DIR/work"
@@ -70,8 +70,6 @@ key Escape
 dir filter
 dir sort size
 dir sort name
-click-tab 1
-click-tab 0
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -245,55 +243,11 @@ check_ppm_ink "$M6_STEPS/step-09.ppm" 800 400 100
 check_ppm_ink "$M6_STEPS/step-18.ppm" 800 400 50
 check_ppm_ink "$M6_STEPS/step-24.ppm" 800 400 100
 check_ppm_ink "$M6_DIR/m6.ppm" 800 400 100
-grep -q "^info host_dir_tab pane=pane-[0-9][0-9]* index=0 title=\"Dir $M6_WORK\" label=\"$M6_WORK\" icon=dir cells=[0-9][0-9]* active=1$" "$M6_DIR/m6.out" || {
-  echo "test: M6 Dir tab icon/log missing" >&2
-  grep 'host_dir_tab' "$M6_DIR/m6.out" >&2 || true
+if grep -qE '^info host_dir_tab |^info window_request .*op=tab ' "$M6_DIR/m6.out"; then
+  echo "test: M6 rendered/requested removed area tabs" >&2
+  grep -E '^info host_dir_tab |op=tab ' "$M6_DIR/m6.out" >&2 || true
   exit 1
-}
-grep -q '^info script_step index=25 .*command=click-tab 1 .*active_kind=external-stream' "$M6_DIR/m6.out" || {
-  echo "test: M6 click-tab 1 did not select Code tab" >&2
-  grep '^info script_step index=25' "$M6_DIR/m6.out" >&2 || true
-  exit 1
-}
-grep -q "^info script_step index=26 .*command=click-tab 0 .*active_kind=listing active_title=\"Dir $M6_WORK\"" "$M6_DIR/m6.out" || {
-  echo "test: M6 click-tab 0 did not select Dir tab (icon width geometry)" >&2
-  grep '^info script_step index=26' "$M6_DIR/m6.out" >&2 || true
-  exit 1
-}
-[ "$(grep -cE '^info window_request .*op=tab .*fields="action":"select",("tab_id":"tab-[0-9]+"|"view":"view-[0-9]+")' "$M6_DIR/m6.out")" -ge 2 ] || {
-  echo "test: M6 Dir tab pointer select requests missing" >&2
-  grep '^info window_request .*op=tab' "$M6_DIR/m6.out" >&2 || true
-  exit 1
-}
-node - "$M6_DIR/m6.out" "$M6_STEPS/step-01.ppm" <<'NODE'
-const fs = require('fs')
-const out = fs.readFileSync(process.argv[2], 'utf8')
-const vp = out.match(/info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
-if (!vp) { console.error('test: M6 missing viewport'); process.exit(1) }
-const scale = +vp[1], cell = +vp[2], lh = +vp[3], top = +vp[4]
-const b = fs.readFileSync(process.argv[3])
-let p = 0
-function tok() { while (b[p] <= 32) p++; const s = p; while (b[p] > 32) p++; return b.toString('ascii', s, p) }
-if (tok() !== 'P6') throw new Error('bad PPM')
-const w = +tok(), h = +tok()
-tok(); p++
-const d = b.subarray(p)
-const margin = 8 * scale, slot = Math.round(2 * cell)
-const tabsX = margin + 4 * scale + slot
-const contentX = tabsX + Math.round(cell)
-const iconSlot = Math.round(2 * cell)
-let icon = 0
-for (let y = top; y < top + lh - 1; y++)
-  for (let x = contentX; x < contentX + iconSlot && x < w; x++) {
-    const i = (y * w + x) * 3
-    if (d[i] !== 8 || d[i + 1] !== 62 || d[i + 2] !== 85) icon++
-  }
-if (icon <= 0) {
-  console.error('test: M6 Dir tab folder icon pixels missing')
-  process.exit(1)
-}
-console.log('  M6 Dir tab folder icon pixels=' + icon + ' PASS')
-NODE
+fi
 if cmp -s "$M6_STEPS/step-03.ppm" "$M6_STEPS/step-04.ppm"; then
   echo "test: M6 dir key s s/s n sort chord PPM did not change" >&2
   exit 1

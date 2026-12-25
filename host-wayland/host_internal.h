@@ -879,6 +879,8 @@ typedef struct {
   HostColor prompt_bg;
   HostColor prompt_border;
   HostColor pane_divider;
+  /* Retained for shared palette table compatibility (todo 124 baseline);
+   * todo 157 no longer draws any area tab bar/colors. */
   HostColor tab_bg;
   HostColor tab_bg_focused;
   HostColor pane_focus_border;
@@ -2066,8 +2068,6 @@ struct Host {
   /* M3-T3 service client mode (context/buffers live in the Go service). */
   ServiceClient *svc;
   int svc_req_cols;
-  /* One-shot startup tab-bar visibility evidence logged on first render. */
-  int tab_bar_seen;
   int svc_req_rows;
   int external_update;
   double exit_deadline_ms;
@@ -2757,13 +2757,6 @@ typedef enum {
 } HostDirClick;
 
 
-enum {
-  HOST_TAB_FAILED = 0,
-  HOST_TAB_NOOP = 1,
-  HOST_TAB_OK = 2
-};
-
-
 /* ---------- bounded JSON reader for profile config ---------- */
 
 typedef enum {
@@ -2998,16 +2991,6 @@ int host_cp_display_width(uint32_t cp, int valid);
 size_t host_utf8_decode(const char *s, size_t len, size_t pos,
                                uint32_t *cp_out, int *valid_out);
 int display_width_segment(const char *s, size_t len, int *out_adjust);
-int host_tab_title_is_dir(const char *title);
-int host_tab_title_cells(const char *title);
-int host_area_tab_bar_visible(const ServiceView *v);
-void host_log_tab_bar(const char *event, const char *action,
-                      const ServiceView *v);
-int host_tab_entry_cells(const ServiceView *v, int t);
-int host_area_tab_view_count(const ServiceView *v, const char *view_id);
-int host_area_tab_start_cells(const ServiceView *v, int t);
-int host_area_tab_strip_end(const ServiceView *v);
-int host_area_tab_at(const ServiceView *v, int offset);
 void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
                           double pen_x, double baseline, int clip_x0,
                           int clip_y0, int clip_x1, int clip_y1,

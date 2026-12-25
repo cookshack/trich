@@ -370,27 +370,25 @@ function runlineField(st, key) {
   const m = l.match(new RegExp(' ' + key + '=([^ ]+)'))
   return m ? m[1] : ''
 }
-const repeatTabs = runlineField(step(49), 'tabs')
 const firstRepeatView = runlineField(step(49), 'active_view')
-if (!repeatTabs || repeatTabs === '0' || !firstRepeatView)
-  fail('repeat runline log missing tabs/active_view: ' + JSON.stringify(step(49).runlines))
+if (!firstRepeatView)
+  fail('repeat runline log missing active_view: ' + JSON.stringify(step(49).runlines))
+if (step(49).runlines.some(l => / tabs=| tab_bar_hidden=/.test(l)))
+  fail('runline log still carries removed tab fields: ' + JSON.stringify(step(49).runlines))
 if (step(49).kind !== 'output' || step(49).title !== "Shell: printf 'repeat-line\\n'")
   fail('repeat first runline output mismatch: ' + step(49).kind + ' ' + step(49).title)
 one(step(49).reqs, /op=shell-run .*"command_source":"line"/, 'repeat first request')
 one([ step(50).line ], /active_kind=output active_title="Shell: printf 'repeat-line\\n'"/, 'repeat output active')
-if (runlineField(step(52), 'tabs') !== repeatTabs ||
-    runlineField(step(52), 'active_view') !== firstRepeatView)
-  fail('repeated runline added tab or new view: step49=' +
-       JSON.stringify({ tabs: repeatTabs, view: firstRepeatView }) +
-       ' step52=' + JSON.stringify({ tabs: runlineField(step(52), 'tabs'), view: runlineField(step(52), 'active_view') }))
+if (runlineField(step(52), 'active_view') !== firstRepeatView)
+  fail('repeated runline created new view: step49=' + firstRepeatView +
+       ' step52=' + runlineField(step(52), 'active_view'))
 if (step(52).title !== "Shell: printf 'repeat-line\\n'")
   fail('reused runline output title mismatch: ' + step(52).title)
 one([ step(53).line ], /active_kind=output active_title="Shell: printf 'repeat-line\\n'"/, 'reused output active')
-if (runlineField(step(55), 'tabs') !== repeatTabs ||
-    runlineField(step(55), 'active_view') === firstRepeatView ||
+if (runlineField(step(55), 'active_view') === firstRepeatView ||
     !runlineField(step(55), 'active_view'))
-  fail('different runline command added tab/reused old view: ' +
-       JSON.stringify({ tabs: runlineField(step(55), 'tabs'), view: runlineField(step(55), 'active_view') }))
+  fail('different runline command reused old/empty view: ' +
+       JSON.stringify({ view: runlineField(step(55), 'active_view') }))
 if (step(55).title !== "Shell: printf 'other-line\\n'")
   fail('different line title mismatch: ' + step(55).title)
 one([ step(56).line ], /active_kind=output active_title="Shell: printf 'other-line\\n'"/, 'different line output active')

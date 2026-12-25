@@ -9,9 +9,10 @@ set -eu
 # profile bindings and describe-key reach it on Code/container sessions,
 # shell/compile output, top/processes, host prompts, persistent builtins, Dir,
 # Markdown and editable buffers. Closing focused Code stops only its own
-# container/supervisor entry, leaves other sessions alive, removes views/tabs,
-# advances seq and falls back deterministically; close tab remains tab-only
-# (covered in 080/159). PPM ink and capability-token/supervisor-secret non-leak.
+# container/supervisor entry, leaves other sessions alive, removes views from
+# layout/ring, advances seq and falls back deterministically; area/window tabs
+# were removed entirely (covered in 080/189 no-tab host). PPM ink and
+# capability-token/supervisor-secret non-leak.
 CB_DIR="$TMP/closeall"
 CB_RUNTIME="$CB_DIR/runtime"
 CB_WORK="$CB_DIR/work"

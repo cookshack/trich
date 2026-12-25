@@ -2038,40 +2038,7 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       pointer_click(h, 0);
     }
   }
-  else if (strcmp(cmd, "click-tab") == 0 ||
-           strcmp(cmd, "click-strip") == 0) {
-    char *c = rest;
-    char idx_tok[32];
-    int idx = 0;
-    int offset = 0;
-    int s = h->scale > 0 ? h->scale : 1;
-    int bx;
-    int by;
-    int bar_cols = v->cols > 0 ? v->cols : 80;
 
-    if (!host_area_tab_bar_visible(v) || h->cell_w <= 0.0 || h->line_h <= 0)
-      return -1;
-    if (split_script_word(&c, idx_tok, sizeof(idx_tok)))
-      idx = atoi(idx_tok);
-    if (strcmp(cmd, "click-tab") == 0) {
-      if (idx < 0 || idx >= v->n_tabs)
-        return -1;
-      offset = HOST_ML_ICON_COLS + host_area_tab_start_cells(v, idx) +
-               host_tab_entry_cells(v, idx) / 2;
-    }
-    else
-      offset = host_area_tab_strip_end(v) + 2;
-    if (offset >= bar_cols)
-      offset = bar_cols - 1;
-    bx = h->margin_px + 4 * s +
-         (int)llround(((double)offset + 0.5) * h->cell_w);
-    by = h->content_top +
-         (int)llround(0.5 * (double)h->line_h);
-    h->pointer_in = 1;
-    h->pointer_x = (double)bx / (double)s;
-    h->pointer_y = (double)by / (double)s;
-    pointer_click(h, 0);
-  }
   else if (strcmp(cmd, "vc") == 0) {
     char *c = rest;
     char action[32];
@@ -3057,27 +3024,6 @@ man_script_done:
       host_session_select(h, target, "select");
     }
     else
-      return -1;
-  }
-  else if (strcmp(cmd, "tab") == 0) {
-    char *c = rest;
-    char action[32], target[256], idbuf[128], esc[256], fields[1024];
-    const char *id;
-
-    if (!split_script_word(&c, action, sizeof(action)))
-      snprintf(action, sizeof(action), "select");
-    if (split_script_word(&c, target, sizeof(target))) {
-      id = resolve_script_view(v, target, idbuf, sizeof(idbuf));
-      if (!id)
-        id = target;
-      if (json_escape_string(id, esc, sizeof(esc)) != 0)
-        return -1;
-      snprintf(fields, sizeof(fields), "\"action\":\"%s\",\"view\":\"%s\"",
-               action, esc);
-    }
-    else
-      snprintf(fields, sizeof(fields), "\"action\":\"%s\"", action);
-    if (!host_send_window_request(h, "tab", fields))
       return -1;
   }
   else if (strcmp(cmd, "pane") == 0) {

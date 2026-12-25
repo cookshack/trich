@@ -1100,7 +1100,7 @@ pane focus pane-4
 scroll 4
 pane focus pane-8
 open-file long5.txt 1 1
-tab select long6.txt
+focus long6.txt
 scroll 3
 EOF
 set +e

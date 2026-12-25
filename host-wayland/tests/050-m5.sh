@@ -111,7 +111,6 @@ key C-x i
 key C-x 2
 key C-x 3
 key C-o
-command run next tab
 key C-x [
 key C-x ]
 EOF
@@ -257,10 +256,11 @@ grep -q 'window_request .*op=focus .*"pane":"pane-' "$M5_DIR/m5a.out" || {
   echo "test: M5 C-o focus next pane request missing" >&2
   exit 1
 }
-grep -q 'window_request .*op=tab .*"action":"next"' "$M5_DIR/m5a.out" || {
-  echo "test: M5 next tab command request missing" >&2
+if grep -q 'window_request .*op=tab ' "$M5_DIR/m5a.out"; then
+  echo "test: M5 sent removed area tab request" >&2
+  grep 'window_request .*op=tab ' "$M5_DIR/m5a.out" >&2 || true
   exit 1
-}
+fi
 grep -q 'window_request .*op=history .*"action":"back"' "$M5_DIR/m5a.out" || {
   echo "test: M5 C-x [ history back request missing" >&2
   exit 1

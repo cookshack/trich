@@ -1219,20 +1219,6 @@ static uint64_t assist_content_signature(Host *h) {
         sig = assist_hash_str(sig, p->id);
         sig = assist_hash_str(sig, p->view);
       }
-      sig = assist_hash_i64(sig, v->active_tab_index);
-      sig = assist_hash_i64(sig, v->n_tabs);
-      sig = assist_hash_str(sig, v->active_tab);
-      sig = assist_hash_i64(sig, v->tab_bar_hidden);
-      {
-        int ti;
-
-        for (ti = 0; ti < v->n_tabs; ti++) {
-          sig = assist_hash_str(sig, v->tabs[ti].id);
-          sig = assist_hash_str(sig, v->tabs[ti].view);
-          sig = assist_hash_str(sig, v->tabs[ti].title);
-          sig = assist_hash_str(sig, v->tabs[ti].kind);
-        }
-      }
       if (e) {
         sig = assist_hash_str(sig, e->id);
         sig = assist_hash_str(sig, e->kind);

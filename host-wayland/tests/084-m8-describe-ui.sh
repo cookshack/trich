@@ -419,7 +419,8 @@ cat >"$M8T20S_DIR/script.txt" <<SCRIPT
 open-dir .
 key q
 open-file a.txt 1 1
-tab close view-0
+focus view-0
+key C-x k
 command run bury
 open-dir .
 key q
@@ -480,23 +481,27 @@ one(step(2).buries, /^info host_bury action=bury source=key ok=0 result=noop rea
 none(step(2).reqs, /./, 'sole Dir q request')
 none(step(2).prompts, /./, 'sole Dir q prompt')
 if (step(2).seq !== step(1).seq) fail('sole Dir q changed seq')
-// 3-5: close Dir tab -> sole editable A; bury no-op no request.
+// 3-5: open A, focus Dir, close Dir buffer -> sole editable A; bury no-op no request.
 if (step(3).title !== 'a.txt' || step(3).ring.length !== 2) fail('open A ring')
-one(step(4).reqs, /op=tab .*"action":"close"/, 'close Dir tab request')
+one(step(4).reqs, /op=focus .*fields="view":"view-0"$/, 'focus Dir request')
+if (step(4).kind !== 'listing') fail('focus Dir did not activate Dir: ' + step(4).line)
+one(step(5).reqs, /op=close-buffer /, 'close Dir buffer request')
+none(step(5).reqs, /op=tab /, 'no removed tab request')
 if (step(5).ring.length !== 1) fail('sole A ring length: ' + step(5).ring)
-one(step(5).buries, /^info host_bury action=bury source=command ok=0 result=noop reason=single_buffer no_mutation=1 /, 'sole A bury noop')
-none(step(5).reqs, /./, 'sole A bury request')
-if (step(5).seq !== step(4).seq) fail('sole A bury changed seq')
-if (step(5).title !== 'a.txt') fail('sole A focus changed')
-// 6-9: reopen Dir -> multi ring; q and command bury switch to A.
-if (step(6).kind !== 'listing' || step(6).ring.length !== 2) fail('reopen Dir ring')
-one(step(7).reqs, /op=bury /, 'multi Dir q request')
-one(step(7).buries, /^info host_bury action=bury source=key ok=1 result=ok/, 'multi Dir q host_bury')
-if (step(7).title !== 'a.txt') fail('multi Dir q focus')
-if (step(8).title !== 'Dir ' + work || step(8).ring[0] !== step(6).focus) fail('refocus Dir')
-one(step(9).reqs, /op=bury /, 'multi Dir command bury request')
-one(step(9).buries, /^info host_bury action=bury source=command ok=1 result=ok/, 'multi Dir command host_bury')
-if (step(9).title !== 'a.txt') fail('multi Dir command focus')
+if (step(5).title !== 'a.txt') fail('close Dir did not fall back to A: ' + step(5).line)
+one(step(6).buries, /^info host_bury action=bury source=command ok=0 result=noop reason=single_buffer no_mutation=1 /, 'sole A bury noop')
+none(step(6).reqs, /./, 'sole A bury request')
+if (step(6).seq !== step(5).seq) fail('sole A bury changed seq')
+if (step(6).title !== 'a.txt') fail('sole A focus changed')
+// 7-10: reopen Dir -> multi ring; q and command bury switch to A.
+if (step(7).kind !== 'listing' || step(7).ring.length !== 2) fail('reopen Dir ring')
+one(step(8).reqs, /op=bury /, 'multi Dir q request')
+one(step(8).buries, /^info host_bury action=bury source=key ok=1 result=ok/, 'multi Dir q host_bury')
+if (step(8).title !== 'a.txt') fail('multi Dir q focus')
+if (step(9).title !== 'Dir ' + work || step(9).ring[0] !== step(7).focus) fail('refocus Dir')
+one(step(10).reqs, /op=bury /, 'multi Dir command bury request')
+one(step(10).buries, /^info host_bury action=bury source=command ok=1 result=ok/, 'multi Dir command host_bury')
+if (step(10).title !== 'a.txt') fail('multi Dir command focus')
 console.log('  m8t20 sole-buffer/Dir-q-noop assertions PASS')
 NODE
 kill -0 "$SVC_PID" 2>/dev/null || { echo "M8-T20 sole service died" >&2; exit 1; }

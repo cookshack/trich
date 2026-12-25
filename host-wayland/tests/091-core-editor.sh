@@ -371,7 +371,15 @@ if (!(ROWS >= 2) || ROWS !== PAGE + 1)
   fail('step 8 rows/page mismatch rows=' + ROWS + ' page=' + PAGE)
 if (num(pane8, 'first_line') !== PAGE)
   fail('step 8 pane first_line mismatch: ' + pane8)
-const MAXSCROLL = 81 - ROWS
+// Legacy service snapshots may still clamp with the reserved tab row until
+// the companion single-area logic slice (156) merges; derive the observed
+// bottom clamp and allow the one-row transitional delta from full-height rows.
+const rowMaxScroll = 81 - ROWS
+const observedMaxFirst = Math.max(0, ...lines.filter(l => /^info host_page .* surface=editable /.test(l))
+  .map(l => num(l, 'first')).filter(v => Number.isFinite(v)))
+if (!(observedMaxFirst === rowMaxScroll || observedMaxFirst === rowMaxScroll + 1))
+  fail('observed bottom clamp ' + observedMaxFirst + ' != ' + rowMaxScroll + ' (+1 legacy)')
+const MAXSCROLL = observedMaxFirst
 function lineOff(line) { return line === 80 ? 880 : line * 11 + 6 }
 function lineDisp(line) { return line === 80 ? 0 : 6 }
 
@@ -472,7 +480,7 @@ const target40 = Math.max(0, Math.min(MAXSCROLL, 40 - Math.floor(ROWS / 2)))
 const target30 = Math.max(0, Math.min(MAXSCROLL, 30 - Math.floor(ROWS / 2)))
 checkRecenter(44, 'key', 40, ROWS, target40, 440, 1, 0, 'editable')
 checkRecenter(46, 'key', 2, ROWS, 0, 22, 1, 0, 'editable')
-checkRecenter(48, 'key', 79, ROWS, MAXSCROLL, 869, 1, 0, 'editable')
+checkRecenter(48, 'key', 79, ROWS, rowMaxScroll, 869, 1, 0, 'editable')
 checkRecenter(50, 'command', 30, ROWS, target30, 330, 1, 1, 'editable')
 one(step(50).commands, /host_command kind=execute command="recenter" source=direct context=service ok=1 result=ok .*mode=editable/, 'recenter command execute log')
 

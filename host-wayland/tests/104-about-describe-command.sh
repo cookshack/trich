@@ -668,8 +668,8 @@ const copyPath = esc(exp.copy.path)
 const giPath = esc(exp.gi.path)
 // 1-6: open About, scroll to bottom (path links are on lower rows).
 one(step(3).opens, /^info about_open ok=1 active=1 .*lines=31 .*source=key$/, 'about link open')
-one(step(4).statuses, /^info about_status active=1 .*lines=31 scroll=0 rows=17 /, 'about status top')
-one(step(6).statuses, /^info about_status active=1 .*lines=31 scroll=14 rows=17 /, 'about status bottom')
+one(step(4).statuses, /^info about_status active=1 .*lines=31 scroll=0 rows=18 /, 'about status top')
+one(step(6).statuses, /^info about_status active=1 .*lines=31 scroll=13 rows=18 /, 'about status bottom')
 // 7-9: cursor is default over label, hand over dir/file path links.
 one(step(7).cursors, /^info host_cursor kind=default .* source=probe /, 'label cursor default')
 one(step(8).cursors, /^info host_cursor kind=pointer .* source=probe /, 'workspace link cursor pointer')
@@ -687,7 +687,7 @@ one(step(13).statuses, /^info about_status active=0 /, 'about unfocused after wo
 // 14-15: burying Dir returns to the same live About record with its scroll.
 one(step(14).reqs, /^info window_request .*op=bury /, 'Dir bury request returns About')
 one(step(14).buries, /^info host_bury action=bury source=key ok=1 result=ok /, 'Dir bury host_bury')
-one(step(15).statuses, /^info about_status active=1 .*lines=31 scroll=14 rows=17 /, 'about returns after bury Dir with scroll')
+one(step(15).statuses, /^info about_status active=1 .*lines=31 scroll=13 rows=18 /, 'about returns after bury Dir with scroll')
 // 16-22: re-focus About, Profile Config label no-op, path click opens file.
 one(step(17).opens, /^info about_open ok=1 active=1 .*source=key$/, 'about reopen after Dir')
 one(step(19).links, /^info about_link action=noop source=pointer region=body target=- kind=- line=19 path="" ok=0 response_ok=0 code= reason=non_link no_mutation=1$/, 'profile label click noop')

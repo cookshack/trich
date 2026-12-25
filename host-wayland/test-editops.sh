@@ -513,8 +513,9 @@ for (const l of pageLogs) {
   if (!/ surface=editable /.test(l) || !/ response_ok=1$/.test(l))
     fail('host_page log mismatch: ' + l)
 }
-one(/^info host_page action=down source=key seq=C-v page=16 surface=editable from_line=0 to_line=16 /, 'editable key page log')
-one(/^info host_page action=down source=command seq=C-v page=16 surface=editable from_line=16 to_line=32 /, 'editable command page log')
+// No tab bar (todo 157): full pane height yields one more content row per page.
+one(/^info host_page action=down source=key seq=C-v page=17 surface=editable from_line=0 to_line=17 /, 'editable key page log')
+one(/^info host_page action=down source=command seq=C-v page=17 surface=editable from_line=17 to_line=34 /, 'editable command page log')
 none(/^info window_event type=apply .*"Page_Down"/, 'pending page key forwarded')
 none(/^info window_event type=apply .*"C-x"/, 'pending C-x forwarded')
 

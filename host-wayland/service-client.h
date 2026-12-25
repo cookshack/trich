@@ -572,8 +572,11 @@ typedef struct {
   int content_rows;
 } ServicePane;
 
-/* Additive area/window-level tab descriptor parsed from layout.tabs. Each
- * tab owns its complete split layout; panes no longer carry tab strips. */
+/* Deprecated compatibility parse of layout.tabs (todo 157 host removes all
+ * tab UI/commands/geometry; todo 156 emits one implicit layout record). Kept
+ * only to tolerate legacy/restored snapshots; the host never renders or acts
+ * on these entries. Legacy visible-bar layouts are normalized to full-height
+ * no-tab pane/scroll geometry by the service client. */
 typedef struct {
   char *id;
   char *view;
@@ -630,6 +633,8 @@ typedef struct {
   int n_entries;
   ServicePane *panes;
   int n_panes;
+  /* Deprecated tab compatibility fields (parsed tolerantly, ignored for
+   * host UI/geometry/commands; see ServiceAreaTab comment). */
   ServiceAreaTab *tabs;
   int n_tabs;
   char *active_tab;

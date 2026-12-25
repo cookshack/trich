@@ -30,17 +30,17 @@ run_modind_core() {
 run_modind_core clean
 run_modind_core dirty --send-key x
 run_modind_core undo --send-key x --send-key C-/
-grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=0 indicator=blank tab_icon=0 status_icon=0 focused=1$' "$TMP/modind-core-clean.out" || {
+grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=0 indicator=blank status_icon=0 focused=1$' "$TMP/modind-core-clean.out" || {
   echo "test: modind core clean indicator log missing" >&2
   grep 'host_modified_indicator' "$TMP/modind-core-clean.out" >&2 || true
   exit 1
 }
-grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=1 indicator=save tab_icon=0 status_icon=0 focused=1$' "$TMP/modind-core-dirty.out" || {
+grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=1 indicator=save status_icon=0 focused=1$' "$TMP/modind-core-dirty.out" || {
   echo "test: modind core dirty indicator log missing" >&2
   grep 'host_modified_indicator' "$TMP/modind-core-dirty.out" >&2 || true
   exit 1
 }
-grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=0 indicator=blank tab_icon=0 status_icon=0 focused=1$' "$TMP/modind-core-undo.out" || {
+grep -q '^info host_modified_indicator surface=core pane= view= buffer="\*scratch\*" editable=1 modified=0 indicator=blank status_icon=0 focused=1$' "$TMP/modind-core-undo.out" || {
   echo "test: modind core undo indicator log missing" >&2
   grep 'host_modified_indicator' "$TMP/modind-core-undo.out" >&2 || true
   exit 1
@@ -218,7 +218,7 @@ function want(n, mod, ind, tab, status, buffer) {
   const line = lastIndicator(n)
   const re = new RegExp(' surface=service .*buffer="' +
     (buffer || 'modind\\.txt') + '" editable=1 modified=' + mod +
-    ' indicator=' + ind + ' tab_icon=' + tab + ' status_icon=' + status +
+    ' indicator=' + ind + ' status_icon=' + status +
     ' focused=1$')
   if (!re.test(line)) fail('step ' + n + ' indicator mismatch: ' + line)
 }
@@ -281,14 +281,9 @@ const outText = fs.readFileSync(dir + '/run.out', 'utf8')
 const vp = outText.match(/info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
 if (!vp) fail('missing viewport line')
 const scale = +vp[1], cell = +vp[2], lh = +vp[3], top = +vp[4], st = +vp[5]
-const margin = 8 * scale, slot = Math.round(2 * cell)
-const wantMod = { 1: 0, 2: 1, 3: 0, 4: 1, 5: 0, 6: 1, 7: 0, 8: 1, 9: 1, 10: 0 }
-for (let n = 1; n <= 10; n++) {
-  const im = readPPM(stepsDir + '/step-' + String(n).padStart(2, '0') + '.ppm')
-  const tab = nonBg(im, margin + 4 * scale, top, margin + 4 * scale + slot, top + lh, [ 8, 62, 85 ])
-  if ((wantMod[n] && tab <= 0) || (!wantMod[n] && tab !== 0))
-    fail('step ' + n + ' tab save-icon slot pixels=' + tab)
-}
+// No area tab bar/save slot exists anymore (todo 157): top row belongs to the
+// global status/echo top bar, never a tab row. The pane modeline save icon is
+// still covered by host_modified_indicator/modeline tests.
 function topbar(n) {
   const im = readPPM(stepsDir + '/step-' + String(n).padStart(2, '0') + '.ppm')
   return Buffer.from(im.d.subarray(0, top * im.w * 3))
@@ -307,7 +302,7 @@ if (!topbar(6).equals(topbar(2)))
 if (fs.readFileSync(stepsDir + '/step-01.ppm').equals(
     fs.readFileSync(stepsDir + '/step-03.ppm')) === false)
   fail('undo did not restore clean step PPM')
-console.log('  modind service pane icon slots + plain status transitions PASS')
+console.log('  modind service no-tab topbar + plain status transitions PASS')
 NODE
 check_ppm_ink "$MODIND_DIR/modind.ppm" 800 400 100
 check_ppm_ink "$MODIND_STEPS/step-02.ppm" 800 400 100

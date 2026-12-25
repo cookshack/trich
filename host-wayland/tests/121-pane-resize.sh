@@ -491,31 +491,6 @@ if cmp -s "$PR_DIR/drag-h-steps/step-03.ppm" "$PR_DIR/drag-h-steps/step-04.ppm";
   exit 1
 fi
 
-# Tab click on bottom pane tab row must still select tab, not start resize drag.
-cat >"$PR_DIR/tab-h.txt" <<'EOF'
-pane resize root 0.5
-click-tab 0
-EOF
-run_pr_host tab-h "$PR_DIR/tab-h.txt" "$PR_DIR/tab-h-steps"
-node - "$PR_DIR/tab-h.out" <<'NODE'
-const Fs = require('fs')
-const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
-const steps = []
-let pending = []
-function fail(m) { console.error('test: pane-resize tabH ' + m); process.exit(1) }
-for (const l of lines) {
-  if (l.startsWith('info script_step ')) {
-    const m = l.match(/index=(\d+)/); if (m) { steps[+m[1]] = { line: l, logs: pending }; pending = [] }
-  }
-  else if (l.startsWith('info ')) pending.push(l)
-}
-function has(n, re, d) { const h = steps[n] && steps[n].logs.find(l => re.test(l)); if (!h) fail(d + ' missing ' + re); return h }
-function none(n, re, d) { if (steps[n] && steps[n].logs.some(l => re.test(l))) fail(d + ' unexpected ' + re) }
-has(2, /^info window_request .*op=tab .*"action":"select"/, 'tab select request')
-none(2, /^info pane_resize action=start/, 'tab click not divider drag')
-console.log('  pane-resize H tab-precedence PASS')
-NODE
-
 # ---- Pane close regression after resized split; ratios preserved service-side ----
 stop_pr_service
 PR_CLOSE_RUNTIME="$PR_DIR/close-runtime"
@@ -548,8 +523,8 @@ const W = Number(lm[1]), H = Number(lm[2])
 const pane = [...lines].reverse().find(l => /^info service_pane /.test(l))
 const pm = pane && pane.match(/pane=pane-1 .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) /)
 if (!pm) fail('missing remaining pane geometry')
-if (+pm[1] !== 0 || +pm[2] !== 1 || +pm[3] !== W || +pm[4] !== H - 2)
-  fail('remaining pane not full content size below tab bar: ' + JSON.stringify({ W, H, pane }))
+if (+pm[1] !== 0 || +pm[2] !== 0 || +pm[3] !== W || +pm[4] !== H - 1)
+  fail('remaining pane not full no-tab content size: ' + JSON.stringify({ W, H, pane }))
 console.log('  pane-resize close/split regression PASS')
 NODE
 

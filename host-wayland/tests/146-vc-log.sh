@@ -527,19 +527,7 @@ run_parity_log() {
     exit 1
   }
 }
-reset_vc_tabs() {
-  rname=$1
-  : >"$VC_DIR/reset-$rname.txt"
-  ri=0
-  while [ "$ri" -lt 12 ]; do
-    printf 'command run close tab\n' >>"$VC_DIR/reset-$rname.txt"
-    ri=$((ri + 1))
-  done
-  run_log_host "reset-$rname" "$VC_DIR/reset-$rname.txt" "$VC_DIR/reset-$rname-steps"
-}
-reset_vc_tabs partial
 run_parity_log partial
-reset_vc_tabs full
 run_parity_log full --full-redraw
 if ! grep -q '^info redraw .*full=0 ' "$VC_DIR/par-partial.out"; then
   echo "test: 146 vc log partial redraw never used" >&2

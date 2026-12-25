@@ -6369,235 +6369,6 @@ int host_code_config_script(Host *h, char *rest, const char *session_forced) {
   return -1;
 }
 
-static void host_tab_noop_log(const char *action, int index, int has_index,
-                              const char *reason) {
-  if (has_index)
-    printf("info host_tab_action action=%s index=%d ok=0 reason=%s "
-           "no_mutation=1\n",
-           action ? action : "", index, reason ? reason : "no_tab");
-  else
-    printf("info host_tab_action action=%s ok=0 reason=%s no_mutation=1\n",
-           action ? action : "", reason ? reason : "no_tab");
-  fflush(stdout);
-}
-
-
-static void host_tab_ok_log(const char *action, const char *pane,
-                            const char *view, int index, int has_index) {
-  if (has_index)
-    printf("info host_tab_action action=%s index=%d ok=1 pane=%s view=%s "
-           "no_mutation=0\n",
-           action ? action : "", index, pane ? pane : "",
-           view ? view : "");
-  else
-    printf("info host_tab_action action=%s ok=1 pane=%s view=%s "
-           "no_mutation=0\n",
-           action ? action : "", pane ? pane : "", view ? view : "");
-  fflush(stdout);
-}
-
-
-void host_log_tab_bar(const char *event, const char *action,
-                      const ServiceView *v) {
-  printf("info host_tab_bar event=%s action=%s visible=%d tabs=%d "
-         "active_tab_index=%d panes=%d tab_bar_hidden=%d\n",
-         event ? event : "", action ? action : "",
-         host_area_tab_bar_visible(v) ? 1 : 0, v ? v->n_tabs : 0,
-         v ? v->active_tab_index : -1, v ? v->n_panes : 0,
-         v && v->tab_bar_hidden ? 1 : 0);
-  fflush(stdout);
-}
-
-
-static const char *host_tab_active_view(const ServiceView *v) {
-  const ServicePane *ap = NULL;
-
-  if (!v)
-    return "";
-  ap = service_active_pane(v);
-  if (ap && ap->view && ap->view[0])
-    return ap->view;
-  if (v->active_view && v->active_view[0])
-    return v->active_view;
-  if (v->active_tab_index >= 0 && v->active_tab_index < v->n_tabs &&
-      v->tabs[v->active_tab_index].view)
-    return v->tabs[v->active_tab_index].view;
-  return "";
-}
-
-
-static int host_service_tab_action(Host *h, const char *action, int index) {
-  const ServiceView *v;
-  const ServicePane *p;
-  const char *active_view;
-
-  if (!h || !h->svc || !action || !action[0])
-    return HOST_TAB_FAILED;
-  v = service_client_view(h->svc);
-  p = service_active_pane(v);
-  if (!v) {
-    host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
-    host_log_tab_bar("no_tab", action, v);
-    return HOST_TAB_NOOP;
-  }
-  active_view = host_tab_active_view(v);
-  if (strcmp(action, "add") == 0) {
-    char pane_id[128];
-    const ServiceView *nv;
-    const ServicePane *np;
-
-    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
-    if (!host_send_window_request(h, "tab", "\"action\":\"add\"")) {
-      host_tab_noop_log("add", 0, 0, "send_failed");
-      return HOST_TAB_FAILED;
-    }
-    if (!service_client_last_ok(h->svc)) {
-      const char *code = service_client_last_code(h->svc);
-
-      host_tab_noop_log("add", 0, 0,
-                        code && code[0] ? code : "service_error");
-      return HOST_TAB_FAILED;
-    }
-    nv = service_client_view(h->svc);
-    np = service_active_pane(nv);
-    host_tab_ok_log("add", np && np->id ? np->id : pane_id,
-                    host_tab_active_view(nv), 0, 0);
-    host_log_tab_bar("ok", "add", nv);
-    return HOST_TAB_OK;
-  }
-  if (v->tab_bar_hidden) {
-    /* Hidden-bar/tabless live area: select/next/prev/close are safe no-ops
-     * without sending a request; add/C-t above still reveals the bar. */
-    host_tab_noop_log(action, index, strcmp(action, "switch") == 0,
-                      "tab_bar_hidden");
-    host_log_tab_bar("no_tab", action, v);
-    return HOST_TAB_NOOP;
-  }
-  if (v->n_tabs <= 0) {
-    host_tab_noop_log(action, index, strcmp(action, "switch") == 0, "no_tab");
-    host_log_tab_bar("no_tab", action, v);
-    return HOST_TAB_NOOP;
-  }
-  if (strcmp(action, "close") == 0) {
-    char tab_esc[128];
-    char view_esc[160];
-    char fields[512];
-    const char *tab_id;
-    int idx = v->active_tab_index;
-
-    /* Closing the last area tab succeeds: the service returns a 0-tab area
-     * and the host hides the tab bar with no reserved row. */
-    if (idx < 0 || idx >= v->n_tabs)
-      idx = 0;
-    tab_id = v->tabs[idx].id;
-    if (tab_id && tab_id[0]) {
-      if (json_escape_string(tab_id, tab_esc, sizeof(tab_esc)) != 0)
-        return HOST_TAB_FAILED;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"close\",\"tab_id\":\"%s\"", tab_esc);
-    }
-    else {
-      const char *target = active_view;
-
-      if (!target || !target[0])
-        target = v->tabs[idx].view;
-      if (!target || !target[0] ||
-          json_escape_string(target, view_esc, sizeof(view_esc)) != 0)
-        return HOST_TAB_FAILED;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"close\",\"view\":\"%s\",\"tab_index\":%d",
-               view_esc, idx);
-    }
-    if (!host_send_window_request(h, "tab", fields)) {
-      host_tab_noop_log("close", 0, 0, "send_failed");
-      return HOST_TAB_FAILED;
-    }
-    if (!service_client_last_ok(h->svc)) {
-      const char *code = service_client_last_code(h->svc);
-
-      host_tab_noop_log("close", 0, 0,
-                        code && code[0] ? code : "service_error");
-      return HOST_TAB_FAILED;
-    }
-    {
-      const ServiceView *nv = service_client_view(h->svc);
-      const ServicePane *np = service_active_pane(nv);
-
-      host_tab_ok_log("close", np && np->id ? np->id : "",
-                      host_tab_active_view(nv), 0, 0);
-      host_log_tab_bar("ok", "close", nv);
-    }
-    return HOST_TAB_OK;
-  }
-  if (strcmp(action, "prev") == 0 || strcmp(action, "next") == 0) {
-    char fields[64];
-    char pane_id[128];
-    const ServiceView *nv;
-    const ServicePane *np;
-
-    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
-    snprintf(fields, sizeof(fields), "\"action\":\"%s\"", action);
-    if (!host_send_window_request(h, "tab", fields)) {
-      host_tab_noop_log(action, 0, 0, "send_failed");
-      return HOST_TAB_FAILED;
-    }
-    nv = service_client_view(h->svc);
-    np = service_active_pane(nv);
-    host_tab_ok_log(action, np && np->id ? np->id : pane_id,
-                    host_tab_active_view(nv), 0, 0);
-    host_log_tab_bar("ok", action, nv);
-    return HOST_TAB_OK;
-  }
-  if (strcmp(action, "switch") == 0) {
-    const char *target;
-    const char *tab_id;
-    char target_buf[160];
-    char target_esc[160];
-    char tab_esc[128];
-    char pane_id[128];
-    char fields[512];
-
-    if (index < 1 || index > v->n_tabs) {
-      host_tab_noop_log("switch", index, 1, "out_of_range");
-      return HOST_TAB_NOOP;
-    }
-    target = v->tabs[index - 1].view;
-    tab_id = v->tabs[index - 1].id;
-    if ((!target || !target[0]) && (!tab_id || !tab_id[0])) {
-      host_tab_noop_log("switch", index, 1, "no_tab");
-      return HOST_TAB_NOOP;
-    }
-    snprintf(target_buf, sizeof(target_buf), "%s", target ? target : "");
-    snprintf(pane_id, sizeof(pane_id), "%s", p ? (p->id ? p->id : "") : "");
-    if (tab_id && tab_id[0]) {
-      if (json_escape_string(tab_id, tab_esc, sizeof(tab_esc)) != 0)
-        return HOST_TAB_FAILED;
-      snprintf(fields, sizeof(fields),
-               "\"action\":\"select\",\"tab_id\":\"%s\"", tab_esc);
-    }
-    else {
-      if (!target_buf[0] ||
-          json_escape_string(target_buf, target_esc, sizeof(target_esc)) != 0)
-        return HOST_TAB_FAILED;
-      if (host_area_tab_view_count(v, target_buf) > 1)
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"select\",\"view\":\"%s\",\"tab_index\":%d",
-                 target_esc, index - 1);
-      else
-        snprintf(fields, sizeof(fields),
-                 "\"action\":\"select\",\"view\":\"%s\"", target_esc);
-    }
-    if (!host_send_window_request(h, "tab", fields)) {
-      host_tab_noop_log("switch", index, 1, "send_failed");
-      return HOST_TAB_FAILED;
-    }
-    host_tab_ok_log("switch", pane_id, target_buf, index, 1);
-    host_log_tab_bar("ok", "switch", service_client_view(h->svc));
-    return HOST_TAB_OK;
-  }
-  return HOST_TAB_FAILED;
-}
-
 HostCmdResult host_service_bury_action(Host *h, const char *source) {
   const ServiceView *v;
   char before[160];
@@ -6695,10 +6466,6 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (!h->svc || !seq || !seq[0])
     return 0;
   universal_arg = host_universal_take(h, seq);
-  if (strcmp(seq, "C-t") == 0) {
-    (void)host_service_tab_action(h, "add", 0);
-    return 1;
-  }
   if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
     (void)host_quit_request_event(h, 0, "key", seq);
     return 1;
@@ -6782,10 +6549,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_buffers_open_switch(h, "key");
     return 1;
   }
-  if (strcmp(seq, "C-x C-p") == 0) {
-    (void)host_service_tab_action(h, "prev", 0);
-    return 1;
-  }
   if (strcmp(seq, "C-x [") == 0) {
     return host_send_window_request(h, "history", "\"action\":\"back\"");
   }
@@ -6796,11 +6559,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     return host_session_cycle(h, 1, "next");
   if (strcmp(seq, "C-x k") == 0) {
     (void)host_execute_named(h, "close buffer", "key", "run");
-    return 1;
-  }
-  if (seq[0] == 'A' && seq[1] == '-' && seq[2] >= '1' && seq[2] <= '9' &&
-      seq[3] == '\0') {
-    (void)host_service_tab_action(h, "switch", seq[2] - '0');
     return 1;
   }
   if (strcmp(seq, "C-x l") == 0)
@@ -7117,46 +6875,6 @@ static HostCmdResult host_cmd_pane_next(Host *h, const char *arg) {
 }
 
 
-static HostCmdResult host_cmd_tab_result(int r) {
-  if (r == HOST_TAB_OK)
-    return HOST_CMD_OK;
-  if (r == HOST_TAB_NOOP)
-    return HOST_CMD_NOOP;
-  return HOST_CMD_FAILED;
-}
-
-
-static HostCmdResult host_cmd_add_tab(Host *h, const char *arg) {
-  (void)arg;
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  return host_cmd_tab_result(host_service_tab_action(h, "add", 0));
-}
-
-
-static HostCmdResult host_cmd_next_tab(Host *h, const char *arg) {
-  (void)arg;
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  return host_cmd_tab_result(host_service_tab_action(h, "next", 0));
-}
-
-
-static HostCmdResult host_cmd_prev_tab(Host *h, const char *arg) {
-  (void)arg;
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  return host_cmd_tab_result(host_service_tab_action(h, "prev", 0));
-}
-
-
-static HostCmdResult host_cmd_close_tab(Host *h, const char *arg) {
-  (void)arg;
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  return host_cmd_tab_result(host_service_tab_action(h, "close", 0));
-}
-
 
 /* Shared close-buffer entry execution (normal close-buffer semantics: dirty
  * inline close-buffer prompt, service close-buffer request, safe target log).
@@ -7199,10 +6917,8 @@ static int host_close_buffer_entry_exec(Host *h, const ServiceViewEntry *e,
     fflush(stdout);
     return 1;
   }
-  if (host_close_buffer_send(h, view_id, safe, source, action, "none")) {
-    host_log_tab_bar("ok", "close-buffer", service_client_view(h->svc));
+  if (host_close_buffer_send(h, view_id, safe, source, action, "none"))
     return 1;
-  }
   return 0;
 }
 
@@ -7417,8 +7133,8 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
  * file-backed buffers open the inline y/n confirm (`close-buffer`); y saves
  * the target then closes only if the save succeeds, n discards+closes,
  * Esc/C-g cancels. Clean, scratch, Dir, Code, output, processes and builtins
- * close directly via the service close-buffer contract. `close tab` remains
- * a separate command/script/tab-click path. */
+ * close directly via the service close-buffer contract. Area/window tabs were
+ * removed entirely (todo 157); use the buffer ring and pane splits instead. */
 static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
   const ServiceViewEntry *e;
   const ServiceView *v;
@@ -7452,10 +7168,8 @@ static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
       snprintf(view_id, sizeof(view_id), "%s", ap->view);
   }
   if (view_id[0]) {
-    if (host_close_buffer_send(h, view_id, "", source, "direct", "none")) {
-      host_log_tab_bar("ok", "close-buffer", v);
+    if (host_close_buffer_send(h, view_id, "", source, "direct", "none"))
       return HOST_CMD_OK;
-    }
     return HOST_CMD_FAILED;
   }
   host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0, 0,
@@ -7463,21 +7177,6 @@ static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
   return HOST_CMD_CONTEXT;
 }
 
-
-static HostCmdResult host_cmd_switch_tab(Host *h, const char *arg) {
-  int index;
-
-  if (!h->svc)
-    return HOST_CMD_CONTEXT;
-  if (!arg || !arg[0])
-    return HOST_CMD_NOOP;
-  index = atoi(arg);
-  if (index < 1 || index > 9) {
-    host_tab_noop_log("switch", index, 1, "out_of_range");
-    return HOST_CMD_NOOP;
-  }
-  return host_cmd_tab_result(host_service_tab_action(h, "switch", index));
-}
 
 
 static HostCmdResult host_cmd_history(Host *h, const char *arg) {
@@ -7726,14 +7425,11 @@ int host_run_source_send(Host *h, const char *source, int line,
   code = service_client_last_code(h->svc);
   nv = service_client_view(h->svc);
   printf("info host_runline command_source=%s line=%d col=%d start_line=%d "
-         "end_line=%d ok=%d response_ok=%d code=%s focus=%s tabs=%d "
-         "active_tab_index=%d tab_bar_hidden=%d active_view=%s\n",
+         "end_line=%d ok=%d response_ok=%d code=%s focus=%s active_view=%s\n",
          source, has_line ? line : -1, has_col ? col : -1,
          has_start ? start_line : -1, has_end ? end_line : -1,
          ok, response_ok, code ? code : "",
          nv && nv->focus ? nv->focus : "",
-         nv ? nv->n_tabs : 0, nv ? nv->active_tab_index : -1,
-         nv && nv->tab_bar_hidden ? 1 : 0,
          nv && nv->active_view ? nv->active_view : "");
   fflush(stdout);
   return ok;
@@ -11642,8 +11338,6 @@ static HostCmdResult host_cmd_run_source_other(Host *h, const char *arg) {
 static const HostCommand host_commands[] = {
   { "about", "Open the About help buffer", "C-h a", HOST_CTX_BOTH,
     host_cmd_about, NULL, HOST_SURF_ALL },
-  { "add tab", "Add a new tab showing the current buffer", "C-t",
-    HOST_CTX_SERVICE, host_cmd_add_tab, NULL, HOST_SURF_ALL },
   { "answer question", "Answer pending Code question", "q", HOST_CTX_SERVICE,
     host_cmd_code_answer_question, NULL, HOST_SURF_CODE },
   { "ascii", "Show ASCII character table", "", HOST_CTX_BOTH,
@@ -11676,8 +11370,6 @@ static const HostCommand host_commands[] = {
     host_cmd_dir_chmod, NULL, HOST_SURF_DIR },
   { "close buffer", "Close active buffer", "C-x k", HOST_CTX_BOTH,
     host_cmd_close_buffer, NULL, HOST_SURF_ALL },
-  { "close tab", "Close active tab", "", HOST_CTX_SERVICE,
-    host_cmd_close_tab, NULL, HOST_SURF_ALL },
   { "compile", "Prompt for a compile command and run it in a buffer", "",
     HOST_CTX_SERVICE, host_cmd_compile, NULL, HOST_SURF_ALL },
   { "context menu", "Open the right-click context menu at the pointer", "",
@@ -11825,16 +11517,12 @@ static const HostCommand host_commands[] = {
     HOST_SURF_EDITABLE },
   { "next error", "Jump to next error in shell/compile output", "n",
     HOST_CTX_SERVICE, host_cmd_output_error, "next", HOST_SURF_OUTPUT },
-  { "next tab", "Select next tab in active pane", "", HOST_CTX_SERVICE,
-    host_cmd_next_tab, NULL, HOST_SURF_ALL },
   { "output scroll down", "Scroll shell/compile output down", "Space",
     HOST_CTX_SERVICE, host_cmd_output_scroll, "down", HOST_SURF_OUTPUT },
   { "output scroll up", "Scroll shell/compile output up", "Backspace",
     HOST_CTX_SERVICE, host_cmd_output_scroll, "up", HOST_SURF_OUTPUT },
   { "previous error", "Jump to previous error in shell/compile output", "p",
     HOST_CTX_SERVICE, host_cmd_output_error, "prev", HOST_SURF_OUTPUT },
-  { "previous tab", "Select previous tab in active pane", "C-x C-p",
-    HOST_CTX_SERVICE, host_cmd_prev_tab, NULL, HOST_SURF_ALL },
   { "open directory", "Open directory with path prompt", "C-x d",
     HOST_CTX_SERVICE, host_cmd_open_directory, NULL, HOST_SURF_ALL },
   { "open dir", "Open workspace root Dir directly", "", HOST_CTX_SERVICE,
@@ -12004,24 +11692,6 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_docker_stop, NULL, HOST_SURF_DOCKER },
   { "switch to buffer", "Switch to another open buffer", "C-x b",
     HOST_CTX_SERVICE, host_cmd_switch_buffer, NULL, HOST_SURF_ALL },
-  { "switch to tab 1", "Switch active pane to tab 1", "A-1",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "1", HOST_SURF_ALL },
-  { "switch to tab 2", "Switch active pane to tab 2", "A-2",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "2", HOST_SURF_ALL },
-  { "switch to tab 3", "Switch active pane to tab 3", "A-3",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "3", HOST_SURF_ALL },
-  { "switch to tab 4", "Switch active pane to tab 4", "A-4",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "4", HOST_SURF_ALL },
-  { "switch to tab 5", "Switch active pane to tab 5", "A-5",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "5", HOST_SURF_ALL },
-  { "switch to tab 6", "Switch active pane to tab 6", "A-6",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "6", HOST_SURF_ALL },
-  { "switch to tab 7", "Switch active pane to tab 7", "A-7",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "7", HOST_SURF_ALL },
-  { "switch to tab 8", "Switch active pane to tab 8", "A-8",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "8", HOST_SURF_ALL },
-  { "switch to tab 9", "Switch active pane to tab 9", "A-9",
-    HOST_CTX_SERVICE, host_cmd_switch_tab, "9", HOST_SURF_ALL },
   { "switch to next buffer", "Select next buffer in the buffer switcher",
     "", HOST_CTX_SERVICE, host_cmd_switch_move_buffer, "next",
     HOST_SURF_ALL },

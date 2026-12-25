@@ -1215,6 +1215,56 @@ static void parse_layout_node(ServiceView *v, const JVal *node,
   }
 }
 
+/* Todo 157: the host removed area/window tabs entirely. Newer service
+ * snapshots (todo 156) emit a single implicit layout record with
+ * tab_bar_hidden set and panes starting at y=0. Legacy snapshots still
+ * reserve row 0 for the removed tab bar (root/panes y=1 and layout rows =
+ * content rows - 1). Keep parsing the legacy tab fields tolerantly, but
+ * reclaim that removed row so the host always renders full-height no-tab
+ * geometry until 156 merges. */
+static void normalize_legacy_tab_rows(ServiceView *v, int legacy_visible_bar) {
+  int content_bottom;
+  int i;
+  int shifted = 0;
+
+  if (!v || !legacy_visible_bar || v->rows <= 1)
+    return;
+  for (i = 0; i < v->n_panes; i++) {
+    if (v->panes[i].y > 0) {
+      shifted = 1;
+      break;
+    }
+  }
+  if (!shifted)
+    return;
+  content_bottom = v->rows - 1;
+  for (i = 0; i < v->n_panes; i++) {
+    ServicePane *p = &v->panes[i];
+    int old_rows = p->rows;
+    int extended = p->y + p->rows == content_bottom;
+
+    if (p->y > 0)
+      p->y -= 1;
+    if (extended)
+      p->rows = old_rows + 1;
+    if (extended && p->viewport_rows == old_rows)
+      p->viewport_rows = old_rows + 1;
+    if (extended && p->content_rows >= 0)
+      p->content_rows += 1;
+  }
+  for (i = 0; i < v->n_splits; i++) {
+    ServiceSplit *sp = &v->splits[i];
+    int extended = sp->y + sp->rows == content_bottom;
+
+    if (sp->y > 0)
+      sp->y -= 1;
+    if (extended)
+      sp->rows += 1;
+    if (sp->orientation && sp->orientation[0] == 'h' && sp->divider > 0)
+      sp->divider -= 1;
+  }
+}
+
 static void parse_row_actions(ServiceRow *r, const JVal *actions) {
   int i;
 
@@ -2564,6 +2614,7 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
     }
     root = jget(x, "root");
     parse_layout_node(v, root, "root");
+    normalize_legacy_tab_rows(v, v->n_tabs > 0 && !v->tab_bar_hidden);
   }
   parse_view_entries(v, jget(o, "views"));
   parse_view_domain(v, jget(o, "domain"));

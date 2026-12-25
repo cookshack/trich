@@ -63,19 +63,20 @@ run_cursor_host() {
   fi
 }
 cat >"$CUR_DIR/script.txt" <<'SCRIPT'
-# Body/content probes include the 127 per-pane modeline row (+19px).
+# Body/content probes include the pane top modeline/header row at content_top
+# (no area tab bar; full-height panes start at y=19).
 open-file a.txt 1 1
-cursor-probe 100 69
-cursor-probe 10 69
+cursor-probe 100 50
+cursor-probe 10 50
 open-file long.txt 1 1
 cursor-probe 30 28
 cursor-probe 785 200
 open-dir .
-cursor-probe 25 79
-cursor-probe 600 79
+cursor-probe 25 60
+cursor-probe 600 60
 options open
-cursor-probe 100 83
 cursor-probe 100 64
+cursor-probe 100 45
 options close
 cursor-probe 708 12
 cursor-probe 100 12

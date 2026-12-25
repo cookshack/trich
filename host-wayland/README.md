@@ -48,7 +48,7 @@ no new dependencies.
   pane/tab/pointer routing; client `--script`).
 - `service-client.c` / `service-client.h` — narrow C client for the Go context
   service protocol v1 on a Unix socket: hello token auth/role, structured
-  `view` JSON parsing including `layout` area tabs/tree/panes/rects/scroll/viewport
+  `view` JSON parsing including `layout` legacy area-tab compatibility fields/tree/panes/rects/scroll/viewport
   and `views` entries/external/listing metadata (including external
   `reattach`/`error` state, M5 listing revision/invalidation/selection/marks,
   pending question, `domain.attention`/`sessions`/`files` with additive
@@ -1048,7 +1048,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   seat/compositor/shm are available, creates its own cursor `wl_surface`, and
   selects/caches the cursor image per kind: `pointer`
   (`pointer`/`hand2`/`hand`) over window controls (including restart), Trich
-  scrollbar buttons/track/thumb, clickable tabs, clickable Dir cells/rows,
+  scrollbar buttons/track/thumb, clickable Dir cells/rows,
   execute overlay result rows inside the active pane, and Options buffer
   rows/details;
   `text` (`xterm`/`ibeam`) over editable service text and core text (outside
@@ -1173,33 +1173,26 @@ the Go service (`--restore-file` + `restore-save`) and measured in
 
 M3-T6 rendering and routing:
 
-- The client parses the service `layout.tabs`/`active_tab`/
-  `active_tab_index` area-tab metadata and the active tab's `layout.root` tree
-  into area tabs and flat panes with rects/view/scroll/viewport/history/focus,
-  and `views` into per-surface entries
+- The client parses the service `layout.root` tree into flat panes with
+  rects/view/scroll/viewport/history/focus, and `views` into per-surface entries
   (`kind/surface/title/lines/rows/actions/external/listing`). It never
   synthesizes Code/session/Dir state locally: every label/status/line comes
   from the latest service snapshot; logs include `service_layout`,
-  `service_external`, `service_listing`, and `service_surface`.
-- One area/window tab bar renders at the top of the content area (below the
-  top status/minibuffer bar, spanning the full content width above the pane
-  layout) whenever `layout.tabs` is non-empty and `layout.tab_bar_hidden` is
-  false; with `tab_bar_hidden:true` (hidden-bar/tabless live tab) or 0 tabs the
-  bar is hidden completely with no reserved row (panes start at content row 0). Tab IDs and
-  active tab/index come from the service layout; entries render clean titles
-  with no `[ ]` bracket glyphs: one leading padding cell, the title/icon cells
-  and one trailing cell, with identical active/inactive entry widths and
-  spacing (title/icon cells + 2 cells). The current/active tab title, Dir
-  folder icon/label and close target use the palette emphasis color
-  (`text_emph`), while every non-current tab uses regular tab text
-  (`tab_text`, matching Trich `--clr-text`/`--clr-emph`); a fixed two-cell
-  save-icon slot at the left of the bar shows a Trich-style save icon in
-  `text_emph` when the active pane's editable buffer is modified. Dir tab
-  titles replace the visible `Dir ` service-title prefix with the native
-  folder mode icon plus the readable dir name/path (for example folder icon +
-  `.` or `src`), while underlying service titles/logs stay stable; tab hit
-  geometry accounts for the icon width.
-  Panes have no tab strips: each non-Dir pane renders its own top modeline row
+  `service_external`, `service_listing`, and `service_surface`. Area/window
+  tabs were removed entirely (todo 157; owner UX decision 2026-12-25 "just
+  remove tabs entirely ... i always just use the buf ring"): the canonical
+  wire layout keeps one implicit single-area layout record internally for
+  compatibility (todo 156 decision), and the host tolerates legacy
+  `layout.tabs`/`active_tab`/`active_tab_index`/`tab_bar_hidden` snapshots
+  without rendering tabs, reserving rows, creating hits, or sending
+  `op=tab` requests. Legacy visible-tab-bar snapshots (pane `y=1`, layout rows
+  minus one) are normalized by `service-client.c` to full-height no-tab
+  geometry so content always starts at content row 0. No area tab bar, tab
+  icon/title/close-x, modified save slot, or tab-row geometry exists on any
+  surface/palette/scale/windowed/narrow/core layout; navigation is the shared
+  buffer ring (`C-x b` Switch to Buffer, `buffers`/`C-x A-b`, `C-x C-b` bury,
+  `C-x k` close buffer) plus pane splits/focus/resize/max/close/history.
+Panes have no tab strips: each non-Dir pane renders its own top modeline row
   (`HOST_PANE_MODELINE_ROWS=1`, one `line_h`) inside its pane rect, with that
   pane's own mode icon, save/modified icon slot and visible label. The row is
   a uniform `status_bg` fill across focused/unfocused panes with no 1px bottom
@@ -1216,21 +1209,20 @@ M3-T6 rendering and routing:
   close `x` visible on the focused/current or hovered pane (hidden on panes
   too narrow for a non-overlapping slot) which invokes normal close-buffer
   semantics for that pane's buffer/view (dirty `close-buffer` prompt,
-  host-special built-in close fallback, last-buffer/capability errors; never
-  `close tab`). Dir panes do **not** render a separate modeline row: their
+  host-special built-in close fallback, last-buffer/capability errors; no
+  removed tab close path). Dir panes do **not** render a separate modeline row: their
   pinned full-path header row is the Dir modeline equivalent (Dir mode icon,
   full clickable path segments, a compact clear-marks tick icon present only
   while the Dir buffer has marks, and the same right-side close `x`). Content
   viewport rows start below that one top line:
   editable/Code/processes/special-view/prompt bands, pane-local scroll
   compensation and damage geometry all inset below it (Dir listing rows start
-  immediately below its single header row; y/n/goto bands follow). Blank
-  startup and hidden-tab-bar/tabless geometry preserve the todo 121 rule: with
-  the tab bar hidden (live hidden tab or 0 tabs) panes stay at `y=0` with full
-  rows and the top pane modeline starts at `content_top`; with the bar visible
-  panes start at `y=1` and the modeline is the first row inside each pane.
-  Core/no-service renders one non-clickable modeline row at `content_top` (no
-  tab bar). The service `view-scroll`/reveal/window row math accounts for the
+  immediately below its single header row; y/n/goto bands follow). No-tab geometry is permanent (todo 157,
+  generalizing the todo 121 hidden-bar rule): panes always stay at `y=0` with
+  full rows and the top pane modeline starts at `content_top`; there is never a
+  `y=1` reserved tab row or bar. Blank startup, restored legacy layouts and
+  0-tab compatibility normalize to the same layout. Core/no-service renders one
+  non-clickable modeline row at `content_top` (no tab bar). The service `view-scroll`/reveal/window row math accounts for the
   per-pane top line through additive `modeline_rows`/`content_rows` viewport
   geometry (raw pane rect `rows`/`viewport.rows` stay unchanged): non-Dir panes
   keep `modeline_rows=1`, `content_rows=rows-modeline_rows`; Dir panes use
@@ -1270,21 +1262,19 @@ M3-T6 rendering and routing:
   into `ServiceSplit` records (`path`/`orientation`/rect/`divider`/`ratio`)
   and used for divider rendering and pointer hit-testing. Status line reports
   active surface kind/session/status or Dir path/entries/cursor.
-- Pointer clicks hit-test the area tab bar first only when visible on content
-  row 0: clicking any cell of a non-active tab selects it by `tab_id` (or
-  view+`tab_index` fallback); on the active tab its leading padding, title/icon
-  cells are a safe no-op and its trailing close-hit cell (the single cell
-  immediately after the title, where the removed `]` bracket used to be) sends
-  `tab action:"close"` (including the last open tab, which removes it and
-  hides the bar); empty bar space is consumed without a request. With 0 tabs
-  the hidden bar consumes no hit-testing (no stale tab clicks; row 0 clicks
-  reach the pane content directly). Close-x hit takes precedence over top-line
+- Pointer clicks never hit-test an area tab bar (tabs removed; no tab strip
+  hit/cursor/hover path): content row 0 belongs directly to the pane top
+  modeline/Dir header. Clicking a non-focused non-Dir pane's top line focuses
+  it and logs `host_modeline_pointer`; clicking a focused pane's top line is a
+  safe no-op. With no tab bar there are no stale tab-coordinate requests and
+  no `tab action:"select"/"close"` paths.
+  Close-x hit takes precedence over top-line
   focus/no-op and Dir path/clear hits: clicking a pane's close `x` targets that
   pane's buffer/view and sends normal `close-buffer` semantics (logs
   `host_close_buffer phase=close source=pointer action=close ...`; dirty
   editable/Markdown close opens the inline `close-buffer` prompt; host-special
   built-ins use the existing close fallback; narrow panes hide the slot so no
-  false hits exist, and `close tab` is never substituted). On the remaining top
+  false hits exist; no removed tab close path exists). On the remaining top
   line, clicking a non-focused non-Dir pane focuses it and logs
   `host_modeline_pointer action=focus pane=... view="..." mode_key=...
   source=pointer` (active click `action=noop`, no set-point/view request); Dir
@@ -1544,16 +1534,18 @@ M5 host cockpit (M5-T3, pure service client):
   pane switch; Dir/Code and prompts reject/unbind it deterministically with no
   mutation, while editable output views route it through the same editops
   path; `pane next` remains an unbound A-x/script command), `C-x b`
-  Switch to Buffer, `C-t` `add tab` (clones the active area tab layout and
-  view into a new active area tab; works on editable/Dir/Code/global surfaces),
-  `C-x C-p` previous tab (`next tab` remains a command with
-  no default key), `C-x [`/`]` history back/forward, `C-x p`/`v` Code prompt/steer prompt,
+  Switch to Buffer, `C-x [`/`]` history back/forward, `C-x p`/`v` Code prompt/steer prompt,
   `C-x i` interrupt, `C-x C-f` host open-file prompt when focused view is not
-  editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity;
-  `close tab` is now an unbound command/script path), `C-x l` session picker
+  editable, `C-x j` next Code session, `C-x k` close buffer (Trich parity),
+  `C-x l` session picker
   overlay (1-based index, exact id/title; Enter select, Escape cancel), `C-x a`
   attention overlay/list (0-based index or id/row_id/kind; Enter focus, Escape
-  cancel, empty/no-match/stale structured no-op). Focused Dir (Electron Bred
+  cancel, empty/no-match/stale structured no-op). Removed area-tab keys
+  `C-t` (`add tab`), `A-1..A-9` (`switch to tab 1..9`), and `C-x C-p`
+  (`previous tab`) are unbound safe no-ops with no service request/mutation;
+  describe-key reports them unbound and `A-x`/command lists contain no tab
+  commands (`add tab`, `close tab`, `next tab`, `previous tab`, `switch to
+  tab N` absent). Focused Dir (Electron Bred
   Dir/View mapping): `n`/`p` (+ Up/Down/`C-n`/`C-p`) move, `Enter` open/select,
   `^` up (the host also accepts `asciicircum` and a dead-circumflex key on a
   Dir surface, mapping both to `^`), `g` refresh, `m` mark current (idempotent),
@@ -2164,16 +2156,13 @@ Commands:
 - Global/all surfaces: `save`, `open file`, `parent`, `split` (horizontal pane
   split, top/bottom, matching Electron), `split frame` / `frame split` (vertical
   side-by-side frame split), `pane close`, `pane max`, `pane next` (unbound
-  A-x/script command; `C-o` is `pane next or split`), `add tab` (`C-t`; clones
-  the active area tab layout into a new tab and activates it), `next tab`,
-  `close buffer` (`C-x k`, context service+core, modes global; works on every
+  A-x/script command; `C-o` is `pane next or split`), `close buffer`
+  (`C-x k`, context service+core, modes global; works on every
   focused buffer/view incl Code/external session cleanup via shared supervisor
   stop, output cancel, processes sampler stop, prompt/special/builtin/Dir/
   Markdown/editable; dirty editable confirms saves only on success; supervisor
   failure stays open with `supervisor_error`/no mutation/retryable; removes all
-  views of the buffer, not just a tab), `close tab`
-  (unbound by default; closes only the active area tab), `previous tab` (`C-x C-p`),
-  `switch to buffer`
+  views of the buffer), `switch to buffer`
   (`C-x b`), `switch to next buffer`, `switch to previous buffer`,
   `switch to selected buffer`, `history back`, `history forward`,
   `attention next`, `attention prev`,
@@ -2307,8 +2296,8 @@ Execute overlay behaviour and matching (Electron `js/exec.mjs` oracle):
   the selected command; Escape or `C-g` cancels without any request/mutation.
 - Rendering: the execute UI is pane-local like Electron Bred's execute buffer
   (M7-T14 follow-up): it draws and clips strictly inside the active service
-  pane's content rectangle (inside the pane rect, below the area tab bar when
-  visible, inside the left divider/focus border, never over the task/status
+  pane's content rectangle (inside the pane rect, below the pane top
+  modeline/Dir header chrome and no tab bar, inside the left divider/focus border, never over the task/status
   chrome, other split panes or the pane focus border), and sizes its
   header/list/selection scrolling to that
   pane's rows and columns. With no service pane (core mode / legacy local) it
@@ -2519,12 +2508,11 @@ switch, partial/full redraw parity, cursor geometry, gutter-number color
 parity, and token/secret non-leak).
 
 Photorealism/behavior notes: focused Dir rows, Code selected rows, host prompts
-(status fill + top border), execute/session-picker/attention overlays, the
-area tab bar, pane focus borders, dividers, split panes, zoom and cursor all use
-the active palette. The area tab bar uses `tab_bg_focused` for its row fill,
-`text_emph` for the active tab title/close target and save icon, and `tab_text`
-for non-current tab titles (active vs inactive visibly distinct; no `[ ]`
-brackets). Dark diff backgrounds equal the dark background on Solarized so
+(status fill + top border), execute/session-picker/attention overlays, pane
+focus borders, dividers, split panes, zoom and cursor all use the active
+palette. The shared palette table retains `tab_bg`/`tab_bg_focused`/`tab_text`
+for the todo 124 theme baseline, but the host no longer draws any area tab bar
+(todo 157); Dark diff backgrounds equal the dark background on Solarized so
 existing render output stays byte-identical; modern dark/light draw visible
 diff add/delete/replace fills (`diff_add_bg`/`diff_del_bg`/`diff_replace_bg`)
 for Code and VC rows. Current-pane emphasis is `pane_focus_top` (height
@@ -3336,8 +3324,6 @@ the emphasis colour because `Ed.setIcon(..., 'save', 'save')` gives the slot
 `data-run="save"`) when the document differs from the text last read/written.
 `wode-view.mjs` sets `modified=1`/save on editable changes; `saveTo`,
 `setModifiedFromSaved` (undo/redo) and view init set `modified=0`/blank.
-Tabs carry only the mode icon, not the modified state.
-
 The native host renders Electron-style per-pane modelines at the top of every
 non-Dir pane holding a buffer (todo 127/129): each service pane in a single
 window, vertical split, or horizontal split has its own one-row modeline
@@ -3348,14 +3334,14 @@ fallback); Dir panes use their pinned path-header top line instead of a
 second modeline row. The save slot draws the same Trich-style floppy save
 icon (palette `text_emph`, blank when clean) when that pane's editable buffer
 is modified; edit, save, undo, revert-buffer and save-as transitions update
-only the owning pane's modeline. The single area tab bar still reserves the
-two-cell icon slot at the left and draws a save icon for the active pane's
-modified editable buffer; the global top status line still has no save or mode
-icon slot and no `[+]` suffix: status, echo, prompt, say/yell and execute text
-starts at the left margin and is the only thing drawn in the top bar left
-region. Core/no-service renders one non-clickable modeline row at `content_top`
-(no area tab bar), so its modified state appears in the modeline save slot plus
-the status/surface/indicator logs and PPM transitions.
+only the owning pane's modeline. The area tab bar and its save-icon slot were removed (todo 157); only each
+pane's own modeline save slot indicates modified state. The global top status
+line still has no save or mode icon slot and no `[+]` suffix: status, echo,
+prompt, say/yell and execute text starts at the left margin and is the only
+thing drawn in the top bar left region. Core/no-service renders one
+non-clickable modeline row at `content_top`, so its modified state appears in
+the modeline save slot plus the status/surface/indicator logs and PPM
+transitions.
 
 External disk changes do not replace the save icon: the owning pane's modeline
 label appends ` [disk]` and its `host_modeline` log sets `disk=1` (`modified`
@@ -3369,15 +3355,16 @@ top status), and clean/cleared frames remain byte-identical to the prior
 status output.
 
 Additive log: `info host_modified_indicator surface=service|core pane=... view=...
-buffer="..." editable=0|1 modified=0|1 indicator=blank|save tab_icon=0|1
+buffer="..." editable=0|1 modified=0|1 indicator=blank|save
 status_icon=0 focused=0|1`, emitted each rendered frame per pane. `status_icon`
-is always 0 because the top bar no longer reserves a status-icon slot;
-`tab_icon` reflects the area-tab bar save slot, while per-pane modeline save
-state/geometry is in `host_modeline` (`modified`/`disk`/`save_x/y/w/h`/
-`row_y`/`row_h` above). `test-headless.sh` checks clean/modified/undo/save/
-save-as/revert log transitions, PPM area-tab and per-pane modeline save-icon
-slot pixels, topbar plain-status pixels (no icon or `[+]` change across
-clean/edit/undo for core and service), plus token non-leak. `tests/161-per-pane-modelines.sh`
+is always 0 because the top bar no longer reserves a status-icon slot; the old
+`tab_icon` field and area-tab save slot were removed with tabs (todo 157).
+Per-pane modeline save state/geometry is in `host_modeline`
+(`modified`/`disk`/`save_x/y/w/h`/`row_y`/`row_h` above).
+`test-headless.sh` checks clean/modified/undo/save/save-as/revert log
+transitions, per-pane modeline save-icon slot pixels, topbar plain-status
+pixels (no icon or `[+]` change across clean/edit/undo for core and service),
+plus token non-leak. `tests/161-per-pane-modelines.sh`
 covers per-pane edit/undo/save/disk ownership, modeline/pointer geometry,
 pane-local scroll/damage, editable bottom-end content-row scroll clamp
 reaching the final line without redrawing the modeline row, editable dir
@@ -3457,8 +3444,8 @@ new tab (Bred `shellOrSpawn1`/`Pane.setBuf`), and matching idle surface+command
 runs reuse the same output view id; compile/`shell command in buffer` prompt
 submissions use the same service path (see the placement/reuse and new-tab
 audit section below). Additive `host_runline` and shell/compile
-`host_prompt_result` logs include `tabs`/`active_tab_index`/`tab_bar_hidden`/
-`active_view` for no-tab-creep evidence.
+`host_prompt_result` and `host_runline` logs no longer carry tab fields; they
+report `active_view` (tabs removed, so no `op=tab` tab-creep path exists).
 
 Script hooks supply line-range/selection commands, and interactive mark/point
 selections (C-space mark, point movement) are highlighted in editable text
@@ -3488,13 +3475,13 @@ tabs/repeated-command output reuse, token/env-secret non-leak), plus
 Run This Line, Run This Code in Shell, Run This Region in Shell, compile (`C-c c`)
 and `shell command in buffer` all send `shell-run` (`action:"run"`). The service
 installs the output view in the active/focused pane, replacing that pane's
-buffer in place like Electron Bred `shellOrSpawn1`/`Pane.setBuf`: tab id/index/
-count and `tab_bar_hidden` do not change, split panes other than the active pane
-are untouched, focus/output title/cwd/status/exit/diagnostics update normally,
-and the previous view stays live in views/ring so `q` bury/`C-x b`/buffers/
-history return to the source editable with text/point/modified intact. A live
-hidden-bar tab stays hidden (no reserved bar row); a blank 0-tab startup pane
-becomes the deterministic first live tab. Same surface+command reuses an idle
+buffer in place like Electron Bred `shellOrSpawn1`/`Pane.setBuf`: there is no
+tab id/index/count or `tab_bar_hidden` chrome (tabs removed; legacy layout
+fields tolerated invisibly), split panes other than the active pane are
+untouched, focus/output title/cwd/status/exit/diagnostics update normally, and
+the previous view stays live in views/ring so `q` bury/`C-x b`/buffers/history
+return to the source editable with text/point/modified intact. Every pane stays
+at `y=0` with full rows (no reserved bar row). Same surface+command reuses an idle
 matching output record (same `view_id`, old output/diagnostics/exit cleared,
 new cwd/timeout/run; title `Shell: <cmd>`/`Compile: <cmd>` corresponds to
 Bred's `SC: <cmd>` match by surface + full command); a still-running match
@@ -3505,18 +3492,17 @@ the previous output live in views/ring. Explicit `g`/`action:"rerun"` remains
 in-place on its view. Restore keeps the same output identity/surface/generic
 title/tab layout schema.
 
-Audit of other `appendViewAsTab`/new-tab paths: intentional new-tab commands
-remain unchanged — `tab add`/`C-t` creates/reveals a fresh tab, `open-file`
-without `replace` keeps existing add-tab semantics while interactive prompts/
-diagnostic jumps use `replace:true`, new/open `open-dir` listings and startup
-Dir own their tabs, Code sessions/subagents each open their area tab, and
-`top`/processes keeps its full-screen tab/split behavior. No other output/help
-command unconditionally spawns tabs; built-ins (`About`/`Options`/`Man`/
-`Buffers`/`Describe`/Messages/VC) already replace/reuse current pane records,
-and `shell-run` was the only unconditional output append. `tests/
-185-shellrun-pane-reuse.sh` covers hidden-tab/visible-tab/split/narrow/scale2
-PPMs, prompt/runline/script paths, repeated-command reuse, running conflict,
-no tab creep, and token/env-secret non-leak.
+Audit of new-tab paths (todo 157): area tabs no longer exist; `tab add`/`C-t`
+and all tab commands are removed/unbound. `open-file`/`open-dir`/Dir/Code/
+builtin/top/compile/runline opens replace or split the active pane/pane tree
+according to current/split placement and never send host `op=tab` requests or
+render a tab bar; legacy service snapshots that still emit `layout.tabs` are
+tolerated invisibly. The shared buffer ring keeps previous views live for
+`C-x b`/`buffers`/bury/history. `tests/185-shellrun-pane-reuse.sh` covers
+single-area repeat/split/narrow/scale2 PPMs, prompt/runline/script paths,
+repeated-command reuse, running conflict, no tab requests/logs, and
+token/env-secret non-leak; `tests/193-no-tab-host.sh` is the focused no-tab
+host suite.
 
 ### Editable shell/compile output buffers (todo 154 service contract; host 155)
 
@@ -4487,11 +4473,11 @@ further `C-o` cycles pane focus without closing or cancelling it. Re-running
 `man` restores/focuses the existing record and preserves completed
 content/scroll; switching away keeps the record in the ring, while in-flight
 reads are cancelled only when closing the view. It is drawn inside every member pane's own
-content rectangle (inside the pane rect, below the area tab bar when visible,
-clipped to that pane) — not as a
+content rectangle (inside the pane rect, below the pane top modeline/Dir
+header chrome and no tab bar, clipped to that pane) — not as a
 whole-window overlay — showing a title/section/line header, scrollable styled
 page lines preserving indentation/plain text layout, a section list, and a link
-list, while keeping pane chrome/area tab bar/focus border; pane scroll uses
+list, while keeping pane chrome/focus border; pane scroll uses
 service `view-scroll`, the record stays in the ring unless closed, and man
 reads never mutate text buffers or enter restore content state. The service `man` response
 adds bounded sparse `spans[]` (byte-offset runs over unchanged plain `lines`);
@@ -4865,8 +4851,8 @@ to the persistent service `kind:"builtin"` Options record
 (`surface:"options"`, canonical title `Options`, restore policy `identity`,
 mode `read-only`). Like Electron `js/opt-ui.mjs` (Buf `Options`, view mode) it
 is rendered host-side (`HostOptions` in `host_special_views.c`) inside the
-active pane's content rectangle (inside the pane rect, below the area tab bar
-and pane chrome when visible, clipped to that pane). Options is a real shared
+active pane's content rectangle (inside the pane rect, below pane chrome
+including the top modeline/Dir header; no area tab bar, clipped to that pane). Options is a real shared
 ring/view record: re-running `options` reuses/focuses it preserving selection
 and scroll, `C-x A-b` lists it as a truthful `kind=builtin` row, `C-o`/pane
 split duplicates the same view ID with independent per-pane scroll, and
@@ -4986,10 +4972,10 @@ commands `buffers ...` act on the active list (`buffers prompt` opens the
 prompt, `buffers filter`, `buffers select`, `buffers activate`, `buffers
 refresh`, etc.), and `command run switch to buffer` opens it through the
 registry. The commands `switch to next buffer`, `switch to previous buffer`
-and `switch to selected buffer` operate on the active prompt/list. The old
-`C-x b` next-tab binding is removed; `next tab` remains available by name,
-`A-x` and profile bindings with no default key, while `C-x C-p` stays
-`previous tab`.
+and `switch to selected buffer` operate on the active prompt/list. `C-x b`
+Switch to Buffer and `C-x C-b` bury are the switching UX; area-tab commands
+(`add tab`, `close tab`, `next tab`, `previous tab`, `switch to tab N`) and
+keys (`C-t`, `A-1..A-9`, `C-x C-p`) were removed entirely (todo 157).
 
 Command `buffers` ("List open buffers") is registered for service windows and
 all surfaces with default key `C-x A-b` (`A-x buffers`, profile bindings,
@@ -5051,8 +5037,8 @@ redacted status/PPM and no page-up jump), Buffers `f`/`/` filter Backspace
 editing and committed-filter list-mode Backspace page-up,
 Up/Down/`n`/`p`/`C-n`/`C-p`/page movement, Enter switch, Escape/`C-g`
 cancel, refresh, related commands, `C-h k` describe-key, profile binding,
-script commands, no next-tab regression (the `next tab` command still works
-when run by name), MRU focus-last ordering, redaction and token non-leak.
+script commands, removed-tab-command/key absence, MRU focus-last ordering,
+redaction and token non-leak.
 
 ## Persistent built-in pane buffers (todo 118)
 
@@ -5071,10 +5057,10 @@ service pane scroll (`view-scroll`); re-running a built-in command/key/script
 reuses/focuses the singleton (no duplicates) and preserves host content/scroll,
 while bury/switch/tab/split/max/close of other views keeps records alive.
 `Escape`/`C-x k`/script close uses normal `close-buffer` semantics (fresh ID
-on later open); when the focused built-in is the only view in its area tab and
-other tabs exist, the host first focuses the previous ring view via `bury` so
-closing the record preserves the underlying view/tab instead of dropping the
-tab; About/Options/Buffers/Man/Describe/Describe Cmd/Messages/VC
+on later open); closing a built-in falls back through the buffer ring/pane
+layout deterministically (no tab-level pruning; legacy multi-tab snapshots
+keep the previous-ring bury compatibility path). About/Options/Buffers/Man/
+Describe/Describe Cmd/Messages/VC
 select/cursor/line_count use bounded `builtin action:"select"` with selection
 fields redacted from logs. About path links still send `open-dir`/`open-file`
 with `replace:true`; the Dir/file replaces the focused pane while the About
@@ -5122,12 +5108,10 @@ logs `info icon_font=loaded source=assets|env`; if the asset is absent or
 unreadable it logs `info icon_font=missing` or `info icon_font=error` with
 `fallback=procedural` and uses the bounded geometry above. `TRICH_ICON_FONT`
 overrides the font path. Buffer-list rows draw the same mode icon in their mode
-icon column and log additive `mode_key`/`lang`/`icon_name` fields. Dir entries
-in the area tab bar replace the visible `Dir ` title prefix with the folder
-mode icon (`HOST_MODE_ICON_DIR`) plus the readable dir label (`info
-host_dir_tab pane=... index=... title="Dir ." label="." icon=dir cells=4
-active=1`); the underlying service title/log fields stay `Dir ...`, while tab
-hit/pointer selection geometry includes the icon width.
+icon column and log additive `mode_key`/`lang`/`icon_name` fields. Dir panes
+draw their folder mode icon on the pinned Dir path-header top line; the area
+tab-bar `host_dir_tab` icon/label log and tab hit geometry were removed with
+tabs (todo 157), while underlying service title/log fields stay `Dir ...`.
 
 Additive per-render per-pane evidence: `info host_modeline surface=service|core
 pane=... view=... mode_key=... mode_name=... lang=... icon=... icon_kind=...
@@ -5198,7 +5182,7 @@ whose visible status is the concise `Help: Buffer  <name>`/`Help: Buffer` (no
 mode/lang/lines/scroll key=value dump; full metadata remains in the additive
 describe logs):
 inside the active pane content rectangle for service windows (or the core
-content area), keeping pane chrome/area tab bar/focus border, no whole-window
+content area), keeping pane chrome/focus border (no area tab bar), no whole-window
 modal, and global `C-x`/`C-h`/`C-c` routing intact (`C-h k`, `C-x C-j`, `A-x`,
 profile bindings, `C-h b` refresh). In service mode it is the persistent
 `describe` builtin record; it captures the target view id from the previously
@@ -5732,86 +5716,30 @@ attention paths, and apply paths surface through Yell using the new borrowed
 `code` create/focus yells the sanitized error code/message and leaves the
 existing pane/view intact (no blank buffer).
 
-Closing the last open tab hides only the tab-bar chrome while keeping the live
-tab: the host precheck and the Go service both allow closing an area's
-only/last visible tab (`host_tab_action action=close ok=1 ... no_mutation=0`;
-service `ok:true, changed:true`, `tabs:1`, `tab_bar_hidden:true`, same tab/
-pane/views/focus/history/ring with normal seq bump/publication). The service
-layout keeps `layout.tabs[0]` and active tab/index live with additive
-`layout.tab_bar_hidden:true` (panes stay at `y:0` with full content rows); the
-host parses it and hides the bar completely with no reserved row:
-`host_area_tab_bar_visible(v)` is false for `v->tab_bar_hidden` (and for
-legacy 0-tab `n_tabs == 0`), tab hit-testing consumes nothing so stale
-tab-coordinate clicks reach the live pane content without a tab request, and
-status/prompt/overlay/assist geometry, dirty visual hashes and partial redraws
-follow the hidden-bar layout. The bar stays hidden across redraw/focus/status/
-scroll no-ops, open-file-in-current-pane and close-buffer fallback; hidden
-`select`/`next`/`prev`/repeat-close are safe `reason=tab_bar_hidden` no-ops
-without service requests (the service also returns structured
-`event_failed`/`reason:"tab_bar_hidden"`/`no_mutation:true`), and the bar
-reappears only when a new tab explicitly opens (`tab add`/`C-t` clones the live
-hidden tab into a fresh visible tab preserving the original, open-file/Dir new
-tab, or restored >=1 tabs), with one-tab-bar geometry again. Blank startup also
-hides the bar: the implicit launch-dir Dir tab is created in hidden-bar state
-(`tabs:1`, `tab_bar_hidden:true`, `y:0`); fresh blank 0-tab/legacy-restore
-layouts remain hidden by `n_tabs == 0` (`y:0`). `info host_tab_bar event=...
-action=... visible=... tabs=... active_tab_index=... panes=... tab_bar_hidden=...`
-records tab-bar visibility on tab/close-buffer actions and one-shot
-`event=startup action=render` on first render (and `service_pane` logs show
-pane `y:0`/larger rows for hidden/0 tabs vs `y:1` for visible tabs).
-
-Tabs belong to the area/window: the service emits one ordered `layout.tabs`
-list with `active_tab`/`active_tab_index`, and the host renders one area tab
-bar at the top of the content area (hidden at 0 tabs, with pane rects shifting
-up when hidden). Add tab matches Electron Bred `C-t` / `Cmd.add('add tab')`:
-`tab action:"add"` clones the active area tab's complete layout/focus/views
-into a new area tab with fresh tab/pane IDs, appends it and activates it
-(repeated adds append deterministically); on a 0-tab area it creates a fresh
-`*scratch*` editable tab/view/buffer with fresh IDs, active/focused and normal
-seq/publication so the tab bar/correct click geometry return. The clone keeps
-one shared service view/buffer per view (editable text/undo/modified and
-Code/Dir view identity are shared), keeps the MRU ring deduplicated, and never
-mutates the source or other area-tab layouts. `tab select` switches by
-`tab_id`, 0-based `tab_index`, or view target; `next`/`prev` cycle area tabs
-with wrap-around; `close` removes a non-last area tab, leaves view records live for reopen, and
-activates the deterministic neighbor; closing the last/only visible tab keeps
-its layout/panes/views/focus/ring live in hidden-bar state (`tab_bar_hidden`). Host tab-bar clicks, `A-1..A-9` and `close tab` send
-area-tab `tab_id` requests (falling back to view+`tab_index` for legacy
-payloads without IDs); clicking the trailing close-hit cell after the active
-tab title sends `tab close` (active title/leading clicks are a safe no-op and
-any non-active entry cell selects), empty bar space is consumed as a safe
-no-op, and stale tab indices/clicks are safe no-ops. Close buffer
-(`C-x k`/close-buffer) in a hidden-bar final tab keeps deterministic live
-fallback on screen without blanking panes or resurrecting the bar; closing the
-truly last remaining buffer/view remains a safe `last_buffer` refusal; legacy
-blank 0-tab restore areas remain compatible. The area tab
-bar renders a two-cell save-icon slot for the active pane's editable modified
-state and replaces `Dir ` with the folder icon/label;
-`host_area_tab_bar_visible`/geometry helpers drive render, hit-testing,
-partial-redraw hashes and assistant geometry. Restore serializes/validates area
-tabs with per-tab layouts (`layout.tabs[].root`, legacy per-pane tabs migrate
-deterministically), active tab/index, duplicate views and cross-pane duplicate
-view IDs; a canonical blank 0-tab layout round-trips without synthetic
-fallback and a later open/new tab restores the visible bar.
-`tests/106-add-tab.sh` covers legacy + `--windowed-view`, key/script/command
-paths, 0-tab add, area tab bar add/select/close/cycle including last-tab close
-hiding the bar, shared editable buffer and Dir view identity, service layout
-snapshots (panes carry no tab fields), one-tab-bar/0-tab PPM geometry with/without
-bar, restore roundtrip, command/describe-key metadata, and token non-leak;
-`tests/080-m8-feedback-close.sh` covers tab/close-buffer last-tab 0-tab state;
-`tests/149-tab-bar-zero.sh` covers active trailing close-hit cell last-tab
-click keeping live content, hidden bar/no reserved row, stale clicks/redraw/
-scroll/no-op stability and C-t/new-file reopen geometry in legacy dark +
-windowed light zoomed modes; `tests/159-tabless-live-startup.sh` covers fresh
-blank startup hidden bar (legacy + windowed light/zoomed PPM/log/geometry),
-nontrivial hidden last-tab (split/two buffers/unsaved/scroll/focus) retained
-across no-ops/scroll/open-file-in-current-pane/close-buffer fallback, C-t/new
-file reveal preserving the original hidden tab + fresh IDs, and legacy 0-tab
-restore compatibility;
-`tests/152-tabbar-emph.sh` covers active `text_emph` vs inactive `tab_text`
-title and Dir icon/label colors, no-bracket padding cells and active-close /
-inactive-select hit geometry across legacy dark/light, windowed light zoomed
-and scale-2 dark PPMs; `test-keys.sh` covers live `rawkey` `C-t`.
+Area/window tabs are removed entirely (todo 157, owner decision 2026-12-25;
+companion logic 156 single-area canonical decision). There is no area tab bar,
+tab hit-testing, tab commands/keys, tab save icon, or hidden/tabless bar state
+in the host: panes always start at `y=0` with full rows and the top pane
+modeline starts at `content_top`. The service-client still parses legacy
+`layout.tabs`/`active_tab`/`active_tab_index`/`tab_bar_hidden` snapshots
+tolerantly (ignored for UI/commands/geometry) and normalizes legacy visible
+bar panes (`y=1`, rows-1) to full-height no-tab geometry so old restore files
+render single-area without a bar or crash. The host sends no `op=tab` requests
+(add/select/next/prev/close); old keys `C-t`, `A-1..A-9`, `C-x C-p` are unbound
+safe no-ops, describe-key reports them unbound, and command lists omit `add
+tab`/`close tab`/`next tab`/`previous tab`/`switch to tab 1..9`. Buffer
+switching uses the shared MRU ring (`C-x b` Switch to Buffer, `buffers`/`C-x
+A-b`, `C-x C-b` bury, `C-x k` close buffer). Observed logs no longer include
+`host_tab_bar`, `host_tab_action`, `host_dir_tab`, `tab_icon`, `tabs=`,
+`active_tab_index`, or `tab_bar_hidden`; `host_runline`/`host_prompt_result`
+log `active_view` only. Tests `tests/106-add-tab.sh`,
+`tests/149-tab-bar-zero.sh`, `tests/152-tabbar-emph.sh`, and
+`tests/159-tabless-live-startup.sh` were removed as obsolete; the focused
+`tests/193-no-tab-host.sh` covers no-tab geometry/commands/keys/hit/cursor/
+ring/splits/describe-key/PPM across legacy/windowed/narrow, and `tests/080`,
+`060`, `073`, `081`, `084`, `092`, `095`, `119`, `121`, `139`, `142`, `146`,
+`161`, `166`, `167`, `171`, `185`, `187`, `test-keys.sh`, `test-buffer-keys.sh`
+and `test-shell-compile.sh` were updated to no-tab assertions.
 
 The exact status/log string stays `¯\_(ツ)_/¯` (UTF-8), but hosts whose
 installed fonts lack Katakana (DejaVu Sans Mono, minimal containers) previously
@@ -5832,14 +5760,14 @@ diagonal ink, while the surrounding status glyphs still render and the
 ## Native close buffer (`C-x k`) parity
 
 Intentional keymap change: `C-x k` now runs Electron Bred's `close buffer`
-instead of `close tab`. `close buffer` is a host `HostCommand` registered for
-service windows on focused editable and Dir surfaces (`A-x`, profile bindings,
-describe-key `C-h k C-x k`, `command run close buffer`, and the script hooks
-all dispatch through it), with key `C-x k`. `close tab` keeps its command
-entry (`Close active tab`, all surfaces) but has no default key; area tab-bar
-selection/tab-close command paths still close only the area tab and leave the
-buffer/view record alive. Running `C-x k` on a non-closable Code/output
-surface is a structured `context_mismatch` no-op with no request.
+instead of the removed `close tab`. `close buffer` is a host `HostCommand`
+registered for service windows on focused editable and Dir surfaces (`A-x`,
+profile bindings, describe-key `C-h k C-x k`, `command run close buffer`, and
+the script hooks all dispatch through it), with key `C-x k`. Area/window tabs
+and their commands/keys (`add tab`, `close tab`, `next tab`, `previous tab`,
+`switch to tab N`, `C-t`, `A-1..A-9`, `C-x C-p`) were removed entirely (todo
+157); running `C-x k` on a non-closable Code/output surface is a structured
+`context_mismatch` no-op with no request.
 
 Service op `close-buffer` (edit/command role, additive; documented in
 `logic-go/PROTOCOL.md`) targets `view`/`session`/`path`/`dir` or the focused
@@ -5886,8 +5814,8 @@ service errors (no mutation). Additive bounded/redacted logs:
 `host_close_buffer` (`phase=prompt|save|close`, source, action, choice,
 view/path, ok/response_ok/code, focus/pane/seq, no_mutation) plus existing
 `host_prompt`/`host_prompt_result`/`host_prompt_dialog*` evidence. `README`
-and `test-headless.sh` cover clean/split/multi-view close, close-tab
-separation, buffers list `C-x b`/`C-x A-b`, dirty y/n/Esc/save-failure/
+and `test-headless.sh` cover clean/split/multi-view close, buffers ring
+(`C-x b`/`C-x A-b`/bury), dirty y/n/Esc/save-failure/
 read-only discard, scratch direct, key metadata/describe-key/A-x, PPM/ink and
 capability-token non-leak; `tests/174-cancelled-quit-close-buffer.sh` covers
 state isolation after cancelled quit/restart guards (including pointer
@@ -5899,7 +5827,7 @@ Host y/n confirmations (`dir-delete-confirm`, `save-as-overwrite`,
 `save-overwrite`, `revert-buffer`, `close-buffer`, `quit-busy` and
 `quit-unsaved`) render like Electron Bred: there are zero popups/centered
 modal boxes. The prompt is an inline band inside the active pane at the top of
-its content area (below the area tab bar when visible and any pane chrome), spanning the pane width with
+its content area (immediately below the pane top modeline/Dir header chrome; no area tab bar), spanning the pane width with
 Trich-like padding (`16px` logical, reduced on narrow panes), theme-aware
 background fill (`background`) and a 2px bottom accent border
 (`prompt_border`), with no box frame on the top/sides. The pane's buffer/page
@@ -6121,8 +6049,9 @@ existing buffer edge keys are unchanged.
   keycodes 51/52 with Alt/Held Mod1, including separate modifier press/release
   events) generate the same tokens.
 - **Service editable views (legacy and `--windowed-view`)**: the active pane's
-  `first_line`/`scroll_y` and visible content rows (after the area tab bar and inline
-  prompt/confirm shift, via `host_pane_visible_rows`) determine the target:
+  `first_line`/`scroll_y` and visible content rows (after the pane top header
+  row and inline prompt/confirm shift, no area tab bar, via
+  `host_pane_visible_rows`) determine the target:
   top = `first_line`; bottom = `first_line + rows - 1`, clamped to
   `lines - 1`. Empty/short/single-line files clamp to line 0 / the last line;
   wide/UTF-8 lines use byte offset of the target line start. The offset is

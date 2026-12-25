@@ -412,7 +412,7 @@ for (const mode of [ 'dark', 'windowed' ]) {
     const ml7 = stepOf(doc, 7).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
     const ml8 = stepOf(doc, 8).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
     const ml9 = stepOf(doc, 9).modelines.find(l => / surface=dir .* source=modeline$/.test(l)) || ''
-    check(/ modeline_rows=0 /.test(ml7) && / row_y=38 row_h=19 /.test(ml7),
+    check(/ modeline_rows=0 /.test(ml7) && / row_y=19 row_h=19 /.test(ml7),
           mode + ' Dir top-line geometry/modeline_rows=0: ' + ml7)
     check(/ clear_icon=0 /.test(ml7), mode + ' no clear icon before marks: ' + ml7)
     check(/ clear_icon=1 /.test(ml8), mode + ' clear icon present with marks: ' + ml8)

@@ -8397,7 +8397,7 @@ void host_special_dismiss_active(Host *h, const char *source,
           !host_special_has_pane(h, p->id)) {
         /* If the special still belongs to another pane in the current layout
          * (for example a split sibling after burying this pane's copy), keep
-         * it alive there. Otherwise the active area tab switched away from
+         * it alive there. Otherwise the active pane/view switched away from
          * the pane that owned it, so dismiss the stale host-local special. */
         if (h->special.n_panes > 0)
           return;
@@ -8876,19 +8876,13 @@ int host_buffers_activate_index(Host *h, int index,
   }
   p = host_buffers_target_pane(h);
   v = service_client_view(h->svc);
+  op = "focus";
   if (p && p->id && p->id[0] &&
-      v && host_area_tab_view_count(v, row->view) > 0 &&
-      json_escape_string(p->id, escpane, sizeof(escpane)) == 0) {
-    op = "tab";
+      json_escape_string(p->id, escpane, sizeof(escpane)) == 0)
     snprintf(fields, sizeof(fields),
-             "\"action\":\"select\",\"view\":\"%s\",\"pane\":\"%s\"",
-             escview, escpane);
-  }
-  else {
-    op = "focus";
-    op = "focus";
+             "\"view\":\"%s\",\"pane\":\"%s\"", escview, escpane);
+  else
     snprintf(fields, sizeof(fields), "\"view\":\"%s\"", escview);
-  }
   h->buflist.suppress_close = 1;
   ok = host_send_window_request(h, op, fields);
   resp_ok = ok && service_client_last_ok(h->svc);

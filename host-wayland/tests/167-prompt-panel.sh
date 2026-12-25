@@ -11,7 +11,7 @@ set -eu
 # (suggestions/recents/mounts), shifted buffer content and pointer/click hit
 # geometry; prompt key/history/paste/submit/cancel semantics and y/n/goto-line
 # composition remain intact. PPM/log evidence across dark/light/modern,
-# split/narrow/tiny/scale2/windowed/hidden-tab layouts, pointer probes,
+# split/narrow/tiny/scale2/windowed/no-tab layouts, pointer probes,
 # redraw parity and token/path non-leak.
 PP_DIR="$TMP/prompt-panel"
 PP_RUNTIME="$PP_DIR/runtime"
@@ -788,9 +788,6 @@ run_pp_host layout-split "$PP_DIR/split.txt" \
 
 cat >"$PP_DIR/hidden.txt" <<EOF
 open-file $PP_WORK/a.txt 1 1
-key A-1
-command run close tab
-command run close tab
 command run compile
 text printf 'HIDDEN' > out.txt
 EOF
@@ -993,23 +990,23 @@ for (const [name, W, H] of [['layout-narrow', 320, 200], ['layout-tiny', 320, 11
 {
   const vp = viewportOf('layout-hidden')
   const lines = readOut('layout-hidden')
-  if (!lines.some(l => /^info host_tab_bar event=ok action=close visible=0 .*tab_bar_hidden=1($| )/.test(l)))
-    fail('hidden-tab layout did not hide bar before prompt: ' +
-         JSON.stringify(lines.filter(l => l.startsWith('info host_tab_bar ') ||
-           l.startsWith('info script_step ')).slice(-12)))
+  if (lines.some(l => l.startsWith('info host_tab_bar ')))
+    fail('no-tab layout emitted host_tab_bar log')
+  if (lines.some(l => /op=tab /.test(l)))
+    fail('no-tab layout sent op=tab request')
   if (!lines.some(l => /^info service_pane .* y=0 .*active=1($| )/.test(l)))
-    fail('hidden-tab pane did not start at y=0')
+    fail('no-tab pane did not start at y=0')
   const { panel } = panelOf('layout-hidden')
-  if (!/ theme=dark / .test(panel)) fail('hidden-tab panel theme mismatch')
+  if (!/ theme=dark / .test(panel)) fail('no-tab panel theme mismatch')
   if (field(panel, 'content_shift') !== 2 * vp.lineH)
-    fail('hidden-tab panel content shift mismatch')
+    fail('no-tab panel content shift mismatch')
   const visiblePanel = panelOf('theme-dark').panel
   const hiddenY = field(panel, 'y'), visibleY = field(visiblePanel, 'y')
-  if (!(hiddenY === visibleY - vp.lineH))
-    fail('hidden-tab panel y not shifted up by hidden tab row: ' +
+  if (hiddenY !== visibleY)
+    fail('no-tab panel y differs from always-no-bar layout: ' +
          [hiddenY, visibleY, vp.lineH].join(','))
   if (ink(readPPM(dir + '/layout-hidden.ppm')) < 100)
-    fail('hidden-tab PPM insufficient ink')
+    fail('no-tab PPM insufficient ink')
 }
 
 if (fs.existsSync(dir + '/layout-scale2.out')) {

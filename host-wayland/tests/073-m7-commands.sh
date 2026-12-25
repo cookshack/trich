@@ -218,10 +218,7 @@ function none(list, re, desc) {
 }
 const required = [
   'save', 'open file', 'parent', 'split', 'pane close', 'pane max',
-  'pane next', 'close buffer', 'close tab', 'previous tab', 'next tab',
-  'switch to tab 1', 'switch to tab 2', 'switch to tab 3',
-  'switch to tab 4', 'switch to tab 5', 'switch to tab 6',
-  'switch to tab 7', 'switch to tab 8', 'switch to tab 9',
+  'pane next', 'close buffer',
   'history back', 'history forward',
   'attention next', 'attention prev', 'attention show', 'session next',
   'session previous', 'session picker', 'new code session', 'code prompt',
@@ -247,6 +244,12 @@ if (new Set(got).size !== got.length)
 for (const name of required)
   if (got.indexOf(name) < 0)
     fail('command list missing ' + JSON.stringify(name))
+for (const name of [ 'add tab', 'close tab', 'next tab', 'previous tab',
+  'switch to tab 1', 'switch to tab 2', 'switch to tab 3',
+  'switch to tab 4', 'switch to tab 5', 'switch to tab 6',
+  'switch to tab 7', 'switch to tab 8', 'switch to tab 9' ])
+  if (got.indexOf(name) >= 0)
+    fail('removed area tab command still listed: ' + JSON.stringify(name))
 one(listLines, /host_command_list count=(\d+)/, 'command list summary')
 for (const name of [ 'save', 'split', 'dir sort time', 'code row next' ]) {
   const l = names.find(x => x.includes(' name="' + name + '"'))
@@ -254,9 +257,7 @@ for (const name of [ 'save', 'split', 'dir sort time', 'code row next' ]) {
     fail('command list metadata missing for ' + name + ': ' + l)
 }
 for (const [ name, key ] of [
-  [ 'close tab', '' ], [ 'previous tab', 'C-x C-p' ],
-  [ 'next tab', '' ], [ 'switch to buffer', 'C-x b' ], [ 'switch to tab 1', 'A-1' ],
-  [ 'switch to tab 9', 'A-9' ], [ 'session previous', '' ]
+  [ 'switch to buffer', 'C-x b' ], [ 'session previous', '' ]
 ]) {
   const l = names.find(x => x.includes(' name="' + name + '"'))
   if (!l || l.indexOf(' key="' + key + '" ') < 0 || !/contexts=service /.test(l))

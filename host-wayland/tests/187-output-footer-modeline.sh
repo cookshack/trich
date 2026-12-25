@@ -639,8 +639,8 @@ for (const name of [ 'narrow', 'tiny', 'split', 'windowed', 'hidden' ]) {
     }
   }
   if (name === 'hidden') {
-    if (!lines.some(l => /tab_bar_hidden=1/.test(l)))
-      fail('hidden-tab output run not in hidden-bar mode')
+    if (lines.some(l => /tab_bar_hidden=/.test(l) || /op=tab /.test(l)))
+      fail('no-tab output run emitted tab fields/requests')
   }
   if (name === 'windowed') {
     if (!out.includes('service_window mode=windowed'))
@@ -650,7 +650,7 @@ for (const name of [ 'narrow', 'tiny', 'split', 'windowed', 'hidden' ]) {
 const tinyOut = Fs.readFileSync(dir + '/tiny.out', 'utf8')
 if (!tinyOut.includes('info host_output_footer '))
   fail('tiny output pane missing footer status log')
-console.log('  narrow/tiny/split/windowed/hidden-tab footer geometry PASS')
+console.log('  narrow/tiny/split/windowed/no-tab footer geometry PASS')
 NODE
 
 # ---- 5. Scale=2 private headless Weston ------------------------------------

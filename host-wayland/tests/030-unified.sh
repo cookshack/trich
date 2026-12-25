@@ -31,7 +31,6 @@ key Enter
 save
 pane split vertical ses_main
 focus parser.go
-tab next
 focus parser.go
 focus ses_main
 code-steer ses_main focus on tests

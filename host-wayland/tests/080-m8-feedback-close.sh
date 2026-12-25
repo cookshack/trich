@@ -10,9 +10,8 @@ set -eu
 #  3) Trich-like C-x C-j parent sends one combined open-dir + reveal;
 #  4) Dir > viewport selection follows viewport for n/p/select/reveal (legacy +
 #     windowed) without redundant host view-scroll;
-#  5) close tab command closes only the tab; C-x k is close buffer (covered in
-#     the close-buffer section), C-x C-p prev/next-tab command, A-1..A-9 select tabs,
-#     command table entries, empty+last-tab 0-tab close/bar safety, modified close safety.
+#  5) old area-tab keys (C-t/A-1..9/C-x C-p) are unbound safe no-ops with no
+#     tab requests/logs; no-tab panes/ring/buffer switching and close safety.
 FB_DIR="$TMP/hostfb"
 FB_RUNTIME="$FB_DIR/runtime"
 FB_WORK="$FB_DIR/work"
@@ -468,8 +467,8 @@ check_ppm_ink "$FB_DIR/follow-legacy.ppm" 800 400 100
 check_ppm_ink "$FB_DIR/follow-windowed.ppm" 800 400 100
 echo "test: PASS host feedback parent reveal + Dir scroll follow legacy/windowed"
 
-# ---- 4. Tab keymap/commands/empty-close/last-tab 0-tab/bar safety (legacy +
-# windowed) on a fresh empty-fixture service.
+# ---- 4. Removed area-tab keys: unbound safe no-ops, no tab requests/logs;
+# no-tab panes/ring/buffer switching remain live (legacy + windowed).
 FBT_DIR="$FB_DIR/tabs"
 FBT_RUNTIME="$FBT_DIR/runtime"
 FBT_SOCK="$FBT_RUNTIME/context.sock"
@@ -500,44 +499,19 @@ done
 FBT_TOKEN_VALUE=$(cat "$FBT_TOKEN")
 
 cat >"$FBT_DIR/tabs-legacy.txt" <<'EOF'
-command run close tab
-key C-x C-p
-command run next tab
-key A-1
-command run close tab
-open-file parser.go 1 1
-open-file notes.txt 1 1
-open-file sub/util.go 1 1
+key C-t
 key A-1
 key A-2
 key A-9
 key C-x C-p
-command run next tab
-command run switch to tab 3
-key A-x
-text previous tab
-key Enter
-command run next tab
-command run previous tab
-command run close tab
-command run close tab
-command run close tab
-command run close tab
-click active 0 0
-scroll 1
-open-dir .
+open-file parser.go 1 1
 open-file notes.txt 1 1
 text MOD
-command run close tab
-pane split vertical
 open-file sub/util.go 1 1
-command run close tab
-command run close tab
-command run close tab
-command run close tab
-scroll 1
 key A-1
+pane split vertical
 open-dir .
+scroll 1
 EOF
 run_fb_host_at "$FBT_SOCK" "$FBT_TOKEN" tabs-legacy edit \
   --exit-after-ready --script "$FBT_DIR/tabs-legacy.txt" \
@@ -576,8 +550,7 @@ FBT_PID=""
   echo "test: host feedback legacy tabs service cleanup incomplete" >&2
   exit 1
 }
-# Fresh service for windowed-view + pointer tab-strip scripts (the legacy
-# service already exercised last-tab close to 0-tab hidden-bar state).
+# Fresh service for windowed-view no-tab keys/scroll.
 FBT2_RUNTIME="$FBT_DIR/runtime2"
 FBT2_SOCK="$FBT2_RUNTIME/context.sock"
 FBT2_TOKEN="$FBT2_RUNTIME/token"
@@ -605,21 +578,13 @@ done
   exit 1
 }
 FBT2_TOKEN_VALUE=$(cat "$FBT2_TOKEN")
-
 cat >"$FBT_DIR/tabs-windowed.txt" <<'EOF'
 open-dir .
-command run close tab
-command run close tab
 open-file parser.go 1 1
 open-file notes.txt 1 1
 key A-2
-key A-3
 key C-x C-p
-command run next tab
-command run close tab
-command run close tab
-command run close tab
-open-dir .
+scroll 1
 EOF
 run_fb_host_at "$FBT2_SOCK" "$FBT2_TOKEN" tabs-windowed edit \
   --exit-after-ready --windowed-view \
@@ -634,28 +599,6 @@ if grep -q 'response_ok=0' "$FB_DIR/tabs-windowed.out"; then
 fi
 grep -q '^info service_window mode=windowed schema=2 view_only=1$' "$FB_DIR/tabs-windowed.out" || {
   echo "test: host feedback tabs windowed negotiation missing" >&2
-  exit 1
-}
-cat >"$FBT_DIR/pointer-tabs.txt" <<'EOF'
-open-file parser.go 1 1
-open-file notes.txt 1 1
-open-file sub/util.go 1 1
-click-tab 1
-command run close tab
-command run close tab
-click-strip
-command run close tab
-EOF
-run_fb_host_at "$FBT2_SOCK" "$FBT2_TOKEN" pointer-tabs edit \
-  --exit-after-ready --script "$FBT_DIR/pointer-tabs.txt"
-grep -q 'info window_request .*op=tab .*fields="action":"select","tab_id":"tab-[0-9]*"$' "$FB_DIR/pointer-tabs.out" || {
-  echo "test: host feedback tab-bar click did not select tab" >&2
-  grep 'window_request' "$FB_DIR/pointer-tabs.out" >&2 || true
-  exit 1
-}
-grep -q 'info script_step .*command=click-strip .*response_ok=1 ' "$FB_DIR/pointer-tabs.out" || {
-  echo "test: host feedback empty tab-bar click was not a safe no-op" >&2
-  grep 'script_step.*click-strip' "$FB_DIR/pointer-tabs.out" >&2 || true
   exit 1
 }
 
@@ -698,188 +641,54 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 function req(n, st, re, desc) { one(st.reqs, re, desc || ('step ' + n + ' request')) }
-function tabLog(n, st, re, desc) { one(st.tabs, re, desc || ('step ' + n + ' tab action')) }
 function seqOf(st) {
   const m = st.line.match(/ seq=(\d+)/)
   return m ? Number(m[1]) : -1
 }
 {
-  const { steps } = parse(path.join(dir, 'tabs-legacy.out'))
-  function dirLine(n, desc) {
-    if (!steps[n] || !steps[n].line.includes('active_kind=listing active_title="Dir ' + work + '"'))
-      fail(desc + ': ' + (steps[n] ? steps[n].line : 'missing step ' + n))
-  }
-  for (let n = 1; n <= 38; n++)
-    if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
-      fail('legacy step ' + n + ' response_ok mismatch')
-  // Hidden startup Dir/tab_bar_hidden: tab commands are safe no-ops with no
-  // request/seq change until another tab reveals the bar.
-  none(steps[1].reqs, /op=tab /, 'hidden startup close no request')
-  tabLog(1, steps[1], /^info host_tab_action action=close ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden startup close no-op')
-  one(steps[1].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden startup close bar log')
-  one(steps[1].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, 'hidden startup close command noop')
-  none(steps[2].reqs, /op=tab /, 'hidden prev no request')
-  tabLog(2, steps[2], /^info host_tab_action action=prev ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden prev no-op')
-  one(steps[2].bars, /^info host_tab_bar event=no_tab action=prev visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden prev bar log')
-  none(steps[3].reqs, /op=tab /, 'hidden next no request')
-  tabLog(3, steps[3], /^info host_tab_action action=next ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden next no-op')
-  one(steps[3].bars, /^info host_tab_bar event=no_tab action=next visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'hidden next bar log')
-  one(steps[3].cmds, /host_command kind=execute command="next tab" source=direct context=service ok=0 result=noop/, 'hidden next tab command noop')
-  none(steps[4].reqs, /op=tab /, 'hidden switch no request')
-  tabLog(4, steps[4], /^info host_tab_action action=switch index=1 ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden switch no-op')
-  if (seqOf(steps[4]) !== seqOf(steps[3]))
-    fail('hidden switch changed seq')
-  none(steps[5].reqs, /op=tab /, 'hidden close tab command no request')
-  tabLog(5, steps[5], /^info host_tab_action action=close ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden close tab command no-op')
-  one(steps[5].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, 'hidden close tab command noop')
-  if (seqOf(steps[5]) !== seqOf(steps[4]))
-    fail('hidden close tab command changed seq')
-
-  // Opening files reveals the bar with Dir as tab 1; all numbering includes it.
-  const sel9 = steps[9].reqs.find(l => /op=tab .*"action":"select","tab_id":"tab-[0-9]+"/.test(l)) || ''
-  if (!sel9) fail('legacy A-1 did not send tab select tab_id')
-  dirLine(9, 'legacy A-1 did not select tab 1 Dir')
-  const sel10 = steps[10].reqs.find(l => /op=tab .*"action":"select","tab_id":"tab-[0-9]+"/.test(l)) || ''
-  if (!sel10) fail('legacy A-2 did not send tab select tab_id')
-  if (!/active_title="parser\.go"/.test(steps[10].line))
-    fail('legacy A-2 did not select tab 2 parser.go')
-  none(steps[11].reqs, /op=tab /, 'legacy A-9 out of range no request')
-  if (seqOf(steps[11]) !== seqOf(steps[10]))
-    fail('legacy A-9 changed seq')
-  tabLog(11, steps[11], /^info host_tab_action action=switch index=9 ok=0 reason=out_of_range no_mutation=1$/, 'A-9 out of range log')
-  if (!/active_title="parser\.go"/.test(steps[11].line))
-    fail('legacy A-9 changed active tab')
-  req(12, steps[12], /op=tab .*fields="action":"prev"$/, 'C-x C-p prev tab')
-  tabLog(12, steps[12], /host_tab_action action=prev ok=1 .*view=view-\d+/, 'prev tab log')
-  dirLine(12, 'legacy C-x C-p did not select previous Dir tab')
-  req(13, steps[13], /op=tab .*fields="action":"next"$/, 'next tab command')
-  if (!/active_title="parser\.go"/.test(steps[13].line))
-    fail('legacy next tab command did not select parser.go')
-  req(14, steps[14], /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'command switch to tab 3 request')
-  one(steps[14].cmds, /host_command kind=execute command="switch to tab 3" source=direct context=service ok=1 result=ok/, 'switch to tab 3 command')
-  if (!/active_title="notes\.txt"/.test(steps[14].line))
-    fail('legacy switch to tab 3 did not select notes.txt')
-  one(steps[15].prompts, /host_prompt active=1 kind=execute/, 'A-x execute prompt open')
-  one(steps[17].cmds, /host_command kind=execute command="previous tab" source=prompt context=service ok=1 result=ok/, 'execute overlay previous tab command')
-  req(17, steps[17], /op=tab .*fields="action":"prev"$/, 'execute overlay previous tab request')
-  if (!/active_title="parser\.go"/.test(steps[17].line))
-    fail('overlay previous tab did not select parser.go')
-  one(steps[18].cmds, /host_command kind=execute command="next tab" source=direct context=service ok=1 result=ok/, 'next tab command')
-  req(18, steps[18], /op=tab .*fields="action":"next"$/, 'next tab command request')
-  if (!/active_title="notes\.txt"/.test(steps[18].line))
-    fail('next tab command did not select notes.txt')
-  one(steps[19].cmds, /host_command kind=execute command="previous tab" source=direct context=service ok=1 result=ok/, 'previous tab command')
-  if (!/active_title="parser\.go"/.test(steps[19].line))
-    fail('previous tab command did not select parser.go')
-  one(steps[20].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=1 result=ok/, 'close tab command')
-  req(20, steps[20], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close tab command request')
-  if (!/active_title="notes\.txt"/.test(steps[20].line))
-    fail('close tab command did not activate notes.txt')
-  req(21, steps[21], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close tab command active tab')
-  if (!/active_title="sub\/util\.go"/.test(steps[21].line))
-    fail('close tab command did not activate util.go')
-  req(22, steps[22], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close util tab request')
-  dirLine(22, 'closing util tab did not return to Dir')
-  one(steps[22].bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=0$/, 'sole visible Dir bar stays visible')
-  req(23, steps[23], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close Dir last visible request')
-  tabLog(23, steps[23], /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'last visible close ok log')
-  one(steps[23].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'last visible close hidden bar retains live tab')
-  if (seqOf(steps[23]) !== seqOf(steps[22]) + 1)
-    fail('last visible close did not bump seq: ' + seqOf(steps[22]) + '->' + seqOf(steps[23]))
-  if (!/panes=1 /.test(steps[23].line) || !steps[23].line.includes('active_title="Dir ' + work + '"'))
-    fail('last visible close did not retain live Dir hidden tab: ' + steps[23].line)
-  none(steps[24].reqs, /./, 'hidden live pointer click no request')
-  req(25, steps[25], /op=view-scroll .*"pane":"pane-[0-9]+","dy":1$/, 'hidden live Dir pane scroll request safe')
-  req(26, steps[26], /op=open-dir .*fields="path":"\."$/, 'open dir in hidden live area')
-  dirLine(26, 'open-dir after hidden close did not activate Dir')
-  if (!/active_kind=editable active_title="notes\.txt"/.test(steps[27].line))
-    fail('open notes after hidden close did not activate notes.txt')
-  if (fs.readFileSync(path.join(process.env.FB_WORK, 'notes.txt'), 'utf8') !== 'notes\n')
-    fail('modified buffer unexpectedly changed workspace before close')
-  req(29, steps[29], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close modified editable request')
-  dirLine(29, 'closing modified notes did not return to Dir')
-  req(30, steps[30], /op=pane .*fields="action":"split","orientation":"vertical"$/, 'split pane for area tab isolation')
-  if (!/panes=2 /.test(steps[30].line))
-    fail('split did not create 2 panes')
-  if (!/active_kind=editable active_title="sub\/util\.go"/.test(steps[31].line))
-    fail('open util in new area tab failed')
-  dirLine(32, 'closing util area tab did not return to split Dir')
-  if (!/panes=2 /.test(steps[32].line))
-    fail('closing util area tab lost split Dir panes')
-  req(33, steps[33], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close Dir split visible tab')
-  tabLog(33, steps[33], /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'close Dir split tab log')
-  one(steps[33].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=2 tab_bar_hidden=1$/, 'Dir split hidden bar retains live tab')
-  if (!/panes=2 /.test(steps[33].line) || !steps[33].line.includes('active_title="Dir ' + work + '"'))
-    fail('closing Dir split last visible did not retain hidden live Dir: ' + steps[33].line)
-  none(steps[34].reqs, /op=tab /, 'hidden-bar close no request')
-  tabLog(34, steps[34], /^info host_tab_action action=close ok=0 reason=tab_bar_hidden no_mutation=1$/, 'hidden-bar close no-op log')
-  one(steps[34].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=1 active_tab_index=0 panes=2 tab_bar_hidden=1$/, 'hidden-bar close bar log')
-  if (seqOf(steps[34]) !== seqOf(steps[33]))
-    fail('hidden-bar close changed seq')
-  one(steps[35].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, 'hidden-bar close tab command noop')
-  none(steps[35].reqs, /op=tab /, 'hidden-bar close tab command no request')
-  if (seqOf(steps[35]) !== seqOf(steps[34]))
-    fail('hidden-bar close tab command changed seq')
-  req(36, steps[36], /op=view-scroll .*"pane":"pane-[0-9]+","dy":1$/, 'hidden live pane scroll after Dir close')
-  none(steps[37].reqs, /op=tab /, 'A-1 on hidden live area no request')
-  tabLog(37, steps[37], /^info host_tab_action action=switch index=1 ok=0 reason=tab_bar_hidden no_mutation=1$/, 'A-1 on hidden live area log')
-  if (seqOf(steps[37]) !== seqOf(steps[36]))
-    fail('A-1 on hidden live area changed seq')
-  req(38, steps[38], /op=open-dir .*fields="path":"\."$/, 'open dir after area tab hidden close')
-  dirLine(38, 'open-dir after area tab hidden close failed')
-  console.log('  host feedback tab keymap/commands/hidden/tabless/split/modified-close legacy assertions PASS')
-}
-{
-  const { steps } = parse(path.join(dir, 'tabs-windowed.out'))
-  function dirLine(n, desc) {
-    if (!steps[n] || !steps[n].line.includes('active_kind=listing active_title="Dir ' + work + '"'))
-      fail(desc + ': ' + (steps[n] ? steps[n].line : 'missing step ' + n))
-  }
+  const { lines, steps } = parse(path.join(dir, 'tabs-legacy.out'))
+  if (!lines.some(l => /^info host_modified_indicator /m.test(l)))
+    fail('legacy no-tab host missing modified indicator evidence')
   for (let n = 1; n <= 13; n++)
     if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
-      fail('windowed step ' + n + ' response_ok mismatch')
-  req(1, steps[1], /op=open-dir .*fields="path":"\."$/, 'windowed fresh open-dir')
-  dirLine(1, 'windowed fresh open-dir did not activate Dir')
-  for (const [n, seqBase] of [[2, 1], [3, 1]]) {
-    none(steps[n].reqs, /op=tab /, 'windowed hidden close no request step ' + n)
-    tabLog(n, steps[n], /^info host_tab_action action=close ok=0 reason=tab_bar_hidden no_mutation=1$/, 'windowed hidden close no-op step ' + n)
-    one(steps[n].bars, /^info host_tab_bar event=no_tab action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'windowed hidden close bar log step ' + n)
-    one(steps[n].cmds, /host_command kind=execute command="close tab" source=direct context=service ok=0 result=noop/, 'windowed hidden close command noop step ' + n)
+      fail('legacy step ' + n + ' response_ok mismatch')
+  for (let n = 1; n <= 5; n++) {
+    none(steps[n].reqs, /op=tab /, 'legacy removed tab key request step ' + n)
+    none(steps[n].tabs, /host_tab_action/, 'legacy removed tab action log step ' + n)
     if (seqOf(steps[n]) !== seqOf(steps[1]))
-      fail('windowed hidden close step ' + n + ' changed seq')
+      fail('legacy removed tab key changed seq at step ' + n)
   }
-  req(4, steps[4], /op=open-file .*fields="path":"parser\.go"/, 'windowed open parser from hidden Dir')
-  if (!/active_kind=editable active_title="parser\.go"/.test(steps[4].line))
-    fail('windowed open parser did not activate parser: ' + steps[4].line)
+  for (let n = 6; n <= 13; n++) {
+    none(steps[n].reqs, /op=tab /, 'legacy live step ' + n + ' op=tab request')
+    none(steps[n].tabs, /host_tab_action/, 'legacy live step ' + n + ' tab action')
+  }
+  const panes = steps[11].panes.filter(l => /^info service_pane /.test(l))
+  if (!panes.length || panes.some(l => / y=1 /.test(l)) ||
+      !panes.some(l => / y=0 /.test(l)))
+    fail('no-tab split pane geometry not y=0: ' + JSON.stringify(panes))
+  req(12, steps[12], /op=open-dir .*fields="path":"\."$/, 'open-dir request')
+  if (!/active_kind=listing active_title="Dir /.test(steps[12].line))
+    fail('open-dir did not activate Dir listing: ' + steps[12].line)
+  req(13, steps[13], /op=view-scroll .*"dy":1$/, 'scroll after no-tab open-dir')
+  console.log('  host feedback removed-tab keys unbound/no-op + no-tab split/ring legacy assertions PASS')
+}
+{
+  const { lines, steps } = parse(path.join(dir, 'tabs-windowed.out'))
+  for (let n = 1; n <= 6; n++)
+    if (!steps[n] || !/response_ok=1 /.test(steps[n].line))
+      fail('windowed step ' + n + ' response_ok mismatch')
+  for (let n = 1; n <= 6; n++) {
+    none(steps[n].reqs, /op=tab /, 'windowed removed tab key request step ' + n)
+    none(steps[n].tabs, /host_tab_action/, 'windowed tab action log step ' + n)
+  }
+  if (lines.some(l => l.startsWith('info host_tab_bar ')))
+    fail('windowed no-tab run emitted host_tab_bar logs')
+  if (!/active_kind=editable active_title="notes\.txt"/.test(steps[3].line))
+    fail('windowed open notes did not activate notes: ' + steps[3].line)
   if (!/active_kind=editable active_title="notes\.txt"/.test(steps[5].line))
-    fail('windowed open notes did not activate notes: ' + steps[5].line)
-  req(6, steps[6], /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'windowed A-2 select')
-  if (!/active_title="parser\.go"/.test(steps[6].line))
-    fail('windowed A-2 did not select parser.go')
-  req(7, steps[7], /op=tab .*fields="action":"select","tab_id":"tab-[0-9]+"$/, 'windowed A-3 select')
-  if (!/active_title="notes\.txt"/.test(steps[7].line))
-    fail('windowed A-3 did not select notes.txt')
-  req(8, steps[8], /op=tab .*fields="action":"prev"$/, 'windowed C-x C-p')
-  if (!/active_title="parser\.go"/.test(steps[8].line))
-    fail('windowed C-x C-p did not select parser.go')
-  req(9, steps[9], /op=tab .*fields="action":"next"$/, 'windowed next tab command')
-  if (!/active_title="notes\.txt"/.test(steps[9].line))
-    fail('windowed next tab command did not select notes.txt')
-  req(10, steps[10], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close notes')
-  if (!/active_title="parser\.go"/.test(steps[10].line))
-    fail('windowed closing notes did not return to parser.go')
-  req(11, steps[11], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close parser')
-  dirLine(11, 'windowed closing parser did not return to sole visible Dir')
-  one(steps[11].bars, /^info host_tab_bar event=ok action=close visible=1 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=0$/, 'windowed sole visible Dir bar log')
-  req(12, steps[12], /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'windowed close Dir last visible')
-  tabLog(12, steps[12], /^info host_tab_action action=close ok=1 pane=pane-\d+ view=view-\d+ no_mutation=0$/, 'windowed last visible close log')
-  one(steps[12].bars, /^info host_tab_bar event=ok action=close visible=0 tabs=1 active_tab_index=0 panes=1 tab_bar_hidden=1$/, 'windowed hidden bar retains live Dir')
-  dirLine(12, 'windowed last visible close did not retain live Dir')
-  if (seqOf(steps[12]) !== seqOf(steps[11]) + 1)
-    fail('windowed last visible close did not bump seq')
-  req(13, steps[13], /op=open-dir .*fields="path":"\."$/, 'windowed open-dir after hidden close')
-  dirLine(13, 'windowed open-dir after hidden close failed')
-  console.log('  host feedback tab keymap/hidden-tabless windowed assertions PASS')
+    fail('windowed removed tab key changed active view: ' + steps[5].line)
+  req(6, steps[6], /op=view-scroll .*"dy":1$/, 'windowed scroll after removed tab key')
+  console.log('  host feedback removed-tab keys/hidden-tabless windowed assertions PASS')
 }
 NODE
 check_ppm_ink "$FBT_DIR/tabs-legacy.ppm" 800 400 100
@@ -913,7 +722,7 @@ for fb_f in "$FB_DIR"/*.out "$FB_DIR"/*.err "$FBT_DIR"/*.out \
     exit 1
   fi
 done
-echo "test: PASS host feedback tab keymap/commands/empty+last-tab 0-tab/bar+split+modified close legacy/windowed"
+echo "test: PASS host feedback removed-tab keys no-op/no-tab geometry legacy/windowed"
 
 # FB service cleanup/token non-leak.
 kill -0 "$FB_PID" 2>/dev/null || {
@@ -946,9 +755,9 @@ for fb_f in "$FB_DIR"/*.out "$FB_DIR"/*.err "$FB_DIR"/svc.* \
     exit 1
   fi
 done
-# Close buffer parity: C-x k runs `close buffer` (remove buffer + all views,
-# not just tab); dirty prompt y/n/Esc/save failure; scratch direct; split
-# multi-view close; close tab still only tab; key metadata/describe-key/A-x;
+# Close buffer parity: C-x k runs `close buffer` (removes buffer + all views);
+# dirty prompt y/n/Esc/save failure; scratch direct; split multi-view close;
+# buffer ring/bury fallback; key metadata/describe-key/A-x;
 # non-editable safety; PPM/token non-leak.
 CB_DIR="$FB_DIR/closebuf"
 CB_RUNTIME="$CB_DIR/runtime"
@@ -992,7 +801,6 @@ cat >"$CB_DIR/clean.txt" <<'EOF'
 command list
 open-file alpha.txt 1 1
 open-file beta.txt 1 1
-command run close tab
 buffers open
 buffers status
 buffers close
@@ -1201,42 +1009,44 @@ function seqOf(st) {
 {
   const { lines, steps } = parse(dir + '/clean.out')
   one(step(steps, 1, 'clean').list.map(l => l), / name="close buffer" key="C-x k" contexts=service,core description="Close active buffer" modes=global$/, 'close buffer command metadata')
-  one(step(steps, 1, 'clean').list.map(l => l), / name="close tab" key="" contexts=service description="Close active tab" modes=global$/, 'close tab unbound metadata')
+  none(step(steps, 1, 'clean').list.map(l => l), / name="(add tab|close tab|next tab|previous tab|switch to tab [1-9])" /, 'removed area tab command metadata')
   const alphaView = focusOf(step(steps, 2, 'clean'))
   const betaView = focusOf(step(steps, 3, 'clean'))
   if (!alphaView || !betaView || alphaView === betaView) fail('clean missing view ids')
-  one(step(steps, 4, 'clean').reqs, /op=tab .*fields="action":"close","tab_id":"tab-[0-9]+"$/, 'close tab closes tab only request')
-  none(step(steps, 4, 'clean').reqs, /op=close-buffer /, 'close tab no close-buffer request')
-  if (!/active_title="alpha\.txt"/.test(step(steps, 4, 'clean').line))
-    fail('close tab did not return to alpha.txt: ' + step(steps, 4, 'clean').line)
-  none(step(steps, 6, 'clean').items, new RegExp('view="' + betaView + '"'), 'close tab removed closed tab view from MRU list')
-  one(step(steps, 6, 'clean').items, new RegExp('view="' + alphaView + '" kind=editable'), 'buffers list missing alpha')
-  if (!/active_title="beta\.txt"/.test(step(steps, 8, 'clean').line))
-    fail('close tab deleted beta buffer instead of only tab: ' + step(steps, 8, 'clean').line)
-  one(step(steps, 9, 'clean').reqs, new RegExp('op=close-buffer .*fields="view":"' + betaView + '"$'), 'C-x k close-buffer request')
-  one(step(steps, 9, 'clean').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'close buffer success log')
-  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 9, 'clean').line))
-    fail('clean close buffer did not activate Dir fallback: ' + step(steps, 9, 'clean').line)
-  none(step(steps, 11, 'clean').items, new RegExp('view="' + betaView + '"'), 'closed beta still listed in buffers')
-  one(step(steps, 11, 'clean').items, new RegExp('view="' + alphaView + '" kind=editable'), 'fallback alpha missing from buffers')
-  none(step(steps, 14, 'clean').items, new RegExp('view="' + betaView + '"'), 'C-x b lists closed beta')
-  one(step(steps, 16, 'clean').prompts, /host_prompt active=1 kind=describe-key .*event=open/, 'describe-key prompt open')
-  one(step(steps, 18, 'clean').describe, /describe_key key="C-x k" command="close buffer" desc="Close active buffer" context="service" mode=dir found=1$/, 'describe-key C-x k close buffer')
-  one(step(steps, 20, 'clean').overlays, /execute_overlay active=1 kind=execute needle="close buffer" count=1 selection=0 command="close buffer" results="close buffer" .*mode=dir$/, 'A-x close buffer overlay')
-  none(step(steps, 21, 'clean').reqs, /op=close-buffer /, 'A-x cancel no close-buffer request')
-  none(step(steps, 21, 'clean').events, /./, 'A-x cancel no event')
-  one(step(steps, 22, 'clean').overlays, /execute_overlay active=1 kind=execute .* event=open/, 'A-x reopen before C-x k')
-  one(step(steps, 24, 'clean').prompts, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'C-x k closes A-x execute prompt')
-  one(step(steps, 24, 'clean').results, /host_prompt_result kind=execute action=cancel/, 'C-x k A-x cancel result')
-  one(step(steps, 24, 'clean').closeLogs, /phase=close source=key action=close choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'C-x k prompt close log')
-  none(step(steps, 24, 'clean').reqs, /op=close-buffer /, 'C-x k on A-x sent close-buffer')
-  one(step(steps, 27, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="buffers" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Buffers special buffer')
-  one(step(steps, 27, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Buffers normal close-buffer')
-  one(step(steps, 30, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="messages" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Messages special buffer')
-  one(step(steps, 30, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Messages normal close-buffer')
-  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 30, 'clean').line))
-    fail('C-x k on special buffers changed active buffer: ' + step(steps, 30, 'clean').line)
-  console.log('  close-buffer clean/close-tab/buffers/key-meta/describe/A-x/prompt-special assertions PASS')
+  one(step(steps, 4, 'clean').reqs, /op=builtin .*"action":"open","surface":"buffers"/, 'buffers open request')
+  one(step(steps, 5, 'clean').items, new RegExp('view="' + betaView + '" kind=editable'), 'buffers list missing beta')
+  one(step(steps, 5, 'clean').items, new RegExp('view="' + alphaView + '" kind=editable'), 'buffers list missing alpha')
+  if (!/active_title="beta\.txt"/.test(step(steps, 6, 'clean').line))
+    fail('buffers close did not return to beta: ' + step(steps, 6, 'clean').line)
+  if (!/active_title="beta\.txt"/.test(step(steps, 7, 'clean').line))
+    fail('focus beta did not keep beta active: ' + step(steps, 7, 'clean').line)
+  one(step(steps, 8, 'clean').reqs, new RegExp('op=close-buffer .*fields="view":"' + betaView + '"$'), 'C-x k close-buffer request')
+  one(step(steps, 8, 'clean').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'close buffer success log')
+  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 8, 'clean').line))
+    fail('clean close buffer did not activate alpha fallback: ' + step(steps, 8, 'clean').line)
+  none(step(steps, 10, 'clean').items, new RegExp('view="' + betaView + '"'), 'closed beta still listed in buffers')
+  one(step(steps, 10, 'clean').items, new RegExp('view="' + alphaView + '" kind=editable'), 'fallback alpha missing from buffers')
+  none(step(steps, 13, 'clean').items, new RegExp('view="' + betaView + '"'), 'C-x b lists closed beta')
+  one(step(steps, 14, 'clean').reqs, new RegExp('op=focus .*fields="view":"' + alphaView + '"'), 'C-x b Escape refocus alpha')
+  one(step(steps, 15, 'clean').prompts, /host_prompt active=1 kind=describe-key .*event=open/, 'describe-key prompt open')
+  one(step(steps, 17, 'clean').describe, /describe_key key="C-x k" command="close buffer" desc="Close active buffer" context="service" mode=editable found=1$/, 'describe-key C-x k close buffer')
+  one(step(steps, 19, 'clean').overlays, /execute_overlay active=1 kind=execute needle="close buffer" count=1 selection=0 command="close buffer" results="close buffer" .*mode=editable$/, 'A-x close buffer overlay')
+  none(step(steps, 20, 'clean').reqs, /op=close-buffer /, 'A-x cancel no close-buffer request')
+  none(step(steps, 20, 'clean').events, /./, 'A-x cancel no event')
+  one(step(steps, 21, 'clean').overlays, /execute_overlay active=1 kind=execute .* event=open/, 'A-x reopen before C-x k')
+  one(step(steps, 23, 'clean').prompts, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'C-x k closes A-x execute prompt')
+  one(step(steps, 23, 'clean').results, /host_prompt_result kind=execute action=cancel/, 'C-x k A-x cancel result')
+  one(step(steps, 23, 'clean').closeLogs, /phase=close source=key action=close choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'C-x k prompt close log')
+  none(step(steps, 23, 'clean').reqs, /op=close-buffer /, 'C-x k on A-x sent close-buffer')
+  one(step(steps, 26, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="buffers" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Buffers special buffer')
+  one(step(steps, 26, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Buffers normal close-buffer')
+  one(step(steps, 29, 'clean').closeLogs, /phase=close source=key action=close choice=none view=special path="messages" ok=1 response_ok=1 code=closed_special /, 'C-x k closes Messages special buffer')
+  one(step(steps, 29, 'clean').reqs, /op=close-buffer .*fields="view":"view-[0-9]+"$/, 'C-x k on Messages normal close-buffer')
+  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 29, 'clean').line))
+    fail('C-x k on special buffers changed active alpha buffer: ' + step(steps, 29, 'clean').line)
+  if (lines.some(l => /^info host_tab_bar |^info host_tab_action |^info window_request .* op=tab /.test(l)))
+    fail('clean close-buffer run emitted tab chrome/request')
+  console.log('  close-buffer clean/buffers/ring/key-meta/describe/A-x/prompt-special assertions PASS')
 }
 {
   const { lines, steps } = parse(dir + '/dirty.out')
@@ -1260,8 +1070,8 @@ function seqOf(st) {
   one(step(steps, 6, 'dirty').closeLogs, /phase=save .*choice=yes .*ok=1 response_ok=1 /, 'dirty y save log')
   one(step(steps, 6, 'dirty').closeLogs, /phase=close .*choice=yes .*ok=1 response_ok=1 /, 'dirty y close log')
   one(step(steps, 6, 'dirty').results, /host_prompt_result kind=close-buffer action=submit choice=yes ok=1 result=save_close/, 'dirty y prompt result')
-  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 6, 'dirty').line))
-    fail('dirty y close did not land on Dir fallback: ' + step(steps, 6, 'dirty').line)
+  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 6, 'dirty').line))
+    fail('dirty y close did not land on alpha fallback: ' + step(steps, 6, 'dirty').line)
   one(step(steps, 9, 'dirty').prompts, /host_prompt active=1 kind=close-buffer target=dirty\.txt/, 'dirty n prompt open')
   one(step(steps, 10, 'dirty').reqs, /op=close-buffer /, 'dirty n close request')
   none(step(steps, 10, 'dirty').reqs, /op=save /, 'dirty n no save request')
@@ -1276,8 +1086,8 @@ function seqOf(st) {
   one(step(steps, 15, 'dirty').prompts, /host_prompt active=1 kind=close-buffer target=readonly\.txt/, 'readonly discard prompt open')
   one(step(steps, 16, 'dirty').reqs, /op=close-buffer /, 'readonly n discard close request')
   none(step(steps, 16, 'dirty').reqs, /op=save /, 'readonly n discard no save request')
-  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 16, 'dirty').line))
-    fail('readonly n discard did not close to Dir: ' + step(steps, 16, 'dirty').line)
+  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 16, 'dirty').line))
+    fail('readonly n discard did not close to alpha fallback: ' + step(steps, 16, 'dirty').line)
   if (seqOf(step(steps, 16, 'dirty')) <= dirtySeq)
     fail('dirty flow did not advance seq')
   console.log('  close-buffer dirty y/n/Esc/save-failure assertions PASS')
@@ -1293,9 +1103,9 @@ function seqOf(st) {
     fail('focus beta did not activate beta: ' + step(steps, 4, 'split').line)
   one(step(steps, 5, 'split').reqs, new RegExp('op=close-buffer .*fields="view":"' + betaView + '"$'), 'split close-buffer request')
   one(step(steps, 5, 'split').closeLogs, /phase=close .*ok=1 response_ok=1 /, 'split close success log')
-  if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 5, 'split').line) ||
+  if (!/active_kind=editable active_title="alpha\.txt"/.test(step(steps, 5, 'split').line) ||
       !/panes=1 /.test(step(steps, 5, 'split').line))
-    fail('split close buffer did not drop all-closed tab and fall back to Dir: ' + step(steps, 5, 'split').line)
+    fail('split close buffer did not close pane/fall back to alpha: ' + step(steps, 5, 'split').line)
   none(step(steps, 7, 'split').items, new RegExp('view="' + betaView + '"'), 'split closed beta still listed')
   one(step(steps, 7, 'split').items, new RegExp('view="' + alphaView + '" kind=editable'), 'split fallback alpha missing')
   if (!/active_kind=listing active_title="Dir [^"]*"/.test(step(steps, 9, 'split').line))
@@ -1466,7 +1276,7 @@ CB_PID=""
   echo "test: close-buffer service cleanup incomplete" >&2
   exit 1
 }
-echo "test: PASS host close buffer C-x k/close-tab/dirty-prompt/scratch/split/PPM"
+echo "test: PASS host close buffer C-x k/ring-fallback/dirty-prompt/scratch/split/PPM"
 
 "$SCRIPT_DIR/test-buffer-keys.sh"
 

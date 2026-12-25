@@ -359,14 +359,21 @@ has(/^info window_request id=w\d+ op=open-file .*"open_in":"split"/, 'o opens so
 console.log('  vc equal assertions PASS')
 NODE
 
-# PPM/log evidence: equal tree, HEAD patch, older patch, branch views all draw
-# ink and differ from one another; no raw diff/secret/subject/token leaks.
+# PPM/log evidence: equal tree, hunk selection, older patch, branch views all
+# draw ink and differ meaningfully (tabs removed: same VC hunk-0 state renders
+# byte-identically across reopen, so compare distinct hunk/branch states); no
+# raw diff/secret/subject/token leaks.
 check_ppm_ink "$VC_STEPS/step-05.ppm" 800 400 100
+check_ppm_ink "$VC_STEPS/step-14.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-20.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-23.ppm" 800 400 100
 check_ppm_ink "$VC_STEPS/step-53.ppm" 800 400 100
-if cmp -s "$VC_STEPS/step-05.ppm" "$VC_STEPS/step-20.ppm"; then
-  echo "test: 144 vc equal worktree/HEAD patch PPM identical" >&2
+if cmp -s "$VC_STEPS/step-05.ppm" "$VC_STEPS/step-14.ppm"; then
+  echo "test: 144 vc equal hunk selection PPM identical" >&2
+  exit 1
+fi
+if ! cmp -s "$VC_STEPS/step-05.ppm" "$VC_STEPS/step-20.ppm"; then
+  echo "test: 144 vc equal hunk-0 reopen PPM changed without state change" >&2
   exit 1
 fi
 if cmp -s "$VC_STEPS/step-20.ppm" "$VC_STEPS/step-23.ppm"; then

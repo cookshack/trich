@@ -373,7 +373,7 @@ if (text.includes(secret)) fail('secret leaked in markdown logs')
 console.log('  markdown links/anchors/external/read-only PPM light+scale assertions PASS')
 NODE
 
-# ---------- C. multi-view split/tab/close, fallbacks, wide overflow, dark PPM ----------
+# ---------- C. multi-view split/close-buffer, fallbacks, wide overflow, dark PPM ----------
 cat >"$M_TOP/script-multi.txt" <<SCRIPT
 open-markdown $M_WORK/docs/sample.md
 open-markdown $M_WORK/docs/other.md split horizontal
@@ -389,12 +389,8 @@ open-markdown $M_WORK/docs/wide.md
 markdown status
 key C-x >
 markdown status
-command run add tab
-markdown status
 command run close buffer
 key Escape
-command run add tab
-command run close tab
 markdown status
 SCRIPT
 run_m_host multi "$M_TOP/script-multi.txt" 0 --theme dark
@@ -414,8 +410,9 @@ one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=bi
 one(/^info host_markdown_status active=1 view=view-\d+ status=fallback reason=too_large .*truncated=1 .*path="[^"]*docs\/large\.md"/, 'oversized fallback')
 one(/^info script_step .* command=open-markdown \S*docs\/wide\.md .* active_kind=markdown active_title="Rich: wide\.md"/, 'wide table rendered')
 one(/^info script_step .* command=key C-x > .* active_kind=markdown .* scroll_x=[1-9]/, 'wide markdown horizontal scroll')
-one(/^info script_step .* command=command run add tab .* active_kind=markdown /, 'add tab markdown')
-one(/^info script_step .* command=command run close tab .* active_kind=markdown /, 'close tab preserves markdown')
+if (/op=tab /.test(text)) fail('markdown multi sent removed area tab request')
+if (/^info script_step .* command=command run (add|close) tab /m.test(text))
+  fail('removed area tab command still dispatched')
 if (text.includes('secret-binary') || text.includes('large markdown line 00001'))
   fail('fallback leaked raw source/binary content into logs')
 if (text.includes(secret)) fail('secret leaked in multi logs')

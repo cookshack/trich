@@ -230,7 +230,8 @@ for (const [ name, modes ] of [
     fail('command list modes mismatch for ' + name + ': ' + l)
 }
 one(nameLines, / name="close buffer" key="C-x k" contexts=service,core description="Close active buffer" modes=global$/, 'command list close buffer metadata')
-one(nameLines, / name="close tab" key="" contexts=service description="Close active tab" modes=global$/, 'command list close tab unbound metadata')
+if (nameLines.some(l => / name="(add tab|close tab|next tab|previous tab|switch to tab [1-9])" /.test(l)))
+  fail('removed area tab command still in command list')
 
 // Editable focus.
 one([ step(2).line ], /active_kind=editable active_title="parser.go"/, 'open parser.go editable')
@@ -324,8 +325,7 @@ hasAll(codeFull, [
   'session next', 'session picker', 'session previous', 'new code session',
   'attention next', 'attention prev', 'attention show', 'pane max', 'pane close',
   'pane next', 'toggle theme', 'dark mode', 'open dir', 'open directory',
-  'close tab',
-  'next tab', 'previous tab', 'switch to tab 1', 'parent', 'quit'
+  'parent', 'quit'
 ], 'Code full overlay')
 hasNone(codeFull, [
   'dir refresh', 'dir sort name', 'dir enter', 'dir filter', 'dir mark',
@@ -490,7 +490,7 @@ const full = names(3, 'global full overlay')
 if (full.length < 34)
   fail('global full overlay count ' + full.length + ' < 34')
 one(step(3).overlays, new RegExp('execute_overlay .*needle="" count=' + full.length + ' selection=0 .*mode=dir$'), 'hidden startup Dir full count/mode')
-for (const name of [ 'open file', 'open dir', 'open directory', 'pane max', 'pane close', 'pane next', 'toggle theme', 'dark mode', 'light mode', 'quit', 'zoom in', 'attention next', 'close tab', 'parent', 'code', 'new code session' ])
+for (const name of [ 'open file', 'open dir', 'open directory', 'pane max', 'pane close', 'pane next', 'toggle theme', 'dark mode', 'light mode', 'quit', 'zoom in', 'attention next', 'parent', 'code', 'new code session' ])
   if (full.indexOf(name) < 0)
     fail('global full overlay missing ' + name)
 for (const name of [ 'save', 'undo', 'redo', 'query replace', 'search forward', 'search backward', 'code prompt', 'code row next', 'permission once', 'answer question', 'session picker' ])

@@ -213,24 +213,24 @@ SCRIPT
 # D. Run line / inline code / fenced code in shell + output mode menu.
 cm_case run --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
-right-click-at 60 60
+right-click-at 60 41
 context-menu status
 context-menu select 9
 context-menu activate 9
 shell-wait 5000
 context-menu status
-right-click-at 100 100
+right-click-at 100 81
 context-menu status
 context-menu cancel
 open-file a.txt 1 1
-right-click-at 100 104
+right-click-at 100 85
 context-menu status
 context-menu select 11
 context-menu activate 11
 shell-wait 5000
 context-menu status
 open-file a.txt 1 1
-right-click-at 100 143
+right-click-at 100 124
 context-menu status
 context-menu select 11
 context-menu activate 11
@@ -241,11 +241,11 @@ SCRIPT
 # E. Run line/code in other pane (split + existing pane next branch).
 cm_case otherpane --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
-right-click-at 60 60
+right-click-at 60 41
 context-menu select 10
 context-menu activate 10
 context-menu status
-right-click-at 60 60
+right-click-at 60 41
 context-menu select 10
 context-menu activate 10
 context-menu status
@@ -253,7 +253,7 @@ SCRIPT
 
 cm_case otherpane-code --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
-right-click-at 100 104
+right-click-at 100 85
 context-menu select 12
 context-menu activate 12
 context-menu status
@@ -263,12 +263,12 @@ SCRIPT
 cm_case spell --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file c.txt 1 1
 point 0
-right-click-at 60 60
+right-click-at 60 41
 context-menu status
 context-menu select 7
 context-menu activate 7
 context-menu status
-right-click-at 60 80
+right-click-at 60 61
 context-menu status
 context-menu select 7
 context-menu activate 7
@@ -279,7 +279,7 @@ cm_case spell-split --width 800 --height 400 --theme dark <<'SCRIPT'
 open-file c.txt 1 1
 open-file b.txt 1 1 split vertical
 point 0
-right-click-at 60 60
+right-click-at 60 41
 context-menu status
 context-menu select 7
 context-menu activate 7
@@ -360,7 +360,7 @@ SCRIPT
 
 cm_case tiny --width 260 --height 140 --theme dark <<'SCRIPT'
 open-file a.txt 1 1
-right-click-at 100 80
+right-click-at 100 61
 context-menu status
 context-menu select 10
 context-menu status
@@ -761,7 +761,7 @@ function noControls(lines, desc) {
   eqField(o.kv, 'max_scroll', 0, 'basic open max_scroll')
   eqField(o.kv, 'rows', 11, 'basic open rows')
   eqField(o.kv, 'items', 11, 'basic open items')
-  eqField(o.kv, 'click_line', 0, 'basic open click_line')
+  eqField(o.kv, 'click_line', 1, 'basic open click_line')
   eqField(o.kv, 'click_col', 1, 'basic open click_col')
   eqField(o.kv, 'has_click', 1, 'basic open has_click')
   eqField(o.kv, 'code_at_click', 0, 'basic open code_at_click')
@@ -1508,7 +1508,7 @@ function noControls(lines, desc) {
     const o = openBlocks(lines)[0]
     eqField(o.kv, 'theme', theme, name + ' open theme')
     eqField(o.kv, 'code_at_click', 1, name + ' code_at_click')
-    eqField(o.kv, 'click_line', 2, name + ' click_line')
+    eqField(o.kv, 'click_line', 3, name + ' click_line')
     eqField(o.kv, 'click_col', 5, name + ' click_col')
     eqField(o.kv, 'items', 13, name + ' items')
     eqField(o.kv, 'rows', 13, name + ' rows')

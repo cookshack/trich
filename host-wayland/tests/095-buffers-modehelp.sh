@@ -161,18 +161,11 @@ grep -q '^info host_command_list .* name="switch to buffer" key="C-x b" contexts
   grep 'host_command_list.*switch to buffer' "$BUF_DIR/run.out" >&2 || true
   exit 1
 }
-grep -q '^info host_command_list .* name="next tab" key="" contexts=service description="Select next tab in active pane" modes=global$' \
-  "$BUF_DIR/run.out" || {
-  echo "test: next tab command should be unbound" >&2
-  grep 'host_command_list.*next tab' "$BUF_DIR/run.out" >&2 || true
+if grep -qE '^info host_command_list .* name="(add tab|close tab|next tab|previous tab|switch to tab [1-9])" ' "$BUF_DIR/run.out"; then
+  echo "test: removed area tab command still listed" >&2
+  grep 'host_command_list.* tab' "$BUF_DIR/run.out" >&2 || true
   exit 1
-}
-grep -q '^info host_command_list .* name="previous tab" key="C-x C-p" contexts=service description="Select previous tab in active pane" modes=global$' \
-  "$BUF_DIR/run.out" || {
-  echo "test: previous tab key binding regression" >&2
-  grep 'host_command_list.*previous tab' "$BUF_DIR/run.out" >&2 || true
-  exit 1
-}
+fi
 grep -q '^info host_command kind=execute command="buffers" source=direct .*ok=1 ' "$BUF_DIR/run.out" || {
   echo "test: buffers command dispatch missing" >&2
   grep 'host_command .*command="buffers"' "$BUF_DIR/run.out" >&2 || true
@@ -230,10 +223,10 @@ if (!lines.some(l => /^info buffers_refresh ok=1 .* source=key$/.test(l))) fail(
 if (!lines.some(l => /^info buffers_scroll action=scroll .* source=axis$/.test(l)) &&
     !lines.some(l => /^info buffers_select .* action=page-down /.test(l))) fail('scroll log missing')
 if (!activates.some(l => / ok=1 action=activate .* view="view-/.test(l) &&
-    /pane=pane-[0-9]+ op=tab response_ok=1 /.test(l))) fail('script activate row missing')
+    /pane=pane-[0-9]+ op=focus response_ok=1 /.test(l))) fail('script activate row missing')
 if (!activates.some(l => / ok=1 action=enter .* response_ok=1 /.test(l))) fail('Enter activate missing')
 if (!activates.some(l => / ok=1 action=click .* source=pointer$/.test(l))) fail('pointer click activate missing')
-if (!reqs.some(l => /op=tab .*fields="action":"select","view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('tab select request missing')
+if (!reqs.some(l => /op=focus .*fields="view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('buffer switch focus request missing')
 if (!reqs.some(l => /op=open-dir .*fields="path":"\.","replace":true/.test(l))) fail('C-x C-j global parent request missing')
 if (!descs.some(l => / key="C-x A-b" command="buffers" desc="List open buffers" context="service" mode=service found=1$/.test(l))) fail('C-h k describe-key for C-x A-b missing')
 if (!buries.some(l => /action=bury source=key ok=1/.test(l))) fail('bury via q/C-x C-b missing')
@@ -445,15 +438,15 @@ if (!selects.some(l => / action=end source=key$/.test(l))) fail('end movement mi
 if (!lines.some(l => /^info buffers_refresh ok=1 .* source=key$/.test(l))) fail('g refresh in switch prompt missing')
 if (!filters.some(l => /^info buffers_filter event=edit active=1 .*count=1 /.test(l))) fail('typing filter count=1 missing')
 if (!closes.some(l => / action=close .* source=key$/.test(l))) fail('Esc/C-g cancel close missing')
-if (!activates.some(l => / ok=1 action=enter .* op=tab response_ok=1 .* source=key$/.test(l))) fail('Enter switch via key missing')
+if (!activates.some(l => / ok=1 action=enter .* op=focus response_ok=1 .* source=key$/.test(l))) fail('Enter switch via key missing')
 if (!activates.some(l => / ok=1 action=enter .* response_ok=1 .* source=command$/.test(l))) fail('switch to selected buffer command missing')
 if (!cmds.some(l => /host_command kind=execute command="switch to buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to buffer command dispatch missing')
 if (!cmds.some(l => /host_command kind=execute command="switch to next buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to next buffer command missing')
 if (!cmds.some(l => /host_command kind=execute command="switch to previous buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to previous buffer command missing')
 if (!cmds.some(l => /host_command kind=execute command="switch to selected buffer" source=direct context=service ok=1 result=ok/.test(l))) fail('switch to selected buffer command missing')
 if (!descs.some(l => / key="C-x b" command="switch to buffer" desc="Switch to another open buffer" context="service" .*found=1$/.test(l))) fail('C-h k describe-key C-x b missing')
-if (!reqs.some(l => /op=tab .*fields="action":"select","view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('tab select request missing')
-if (reqs.some(l => /op=tab .*fields="action":"next"/.test(l))) fail('C-x b regressed to next tab request')
+if (!reqs.some(l => /op=focus .*fields="view":"view-\d+","pane":"pane-[0-9]+"/.test(l))) fail('buffer switch focus request missing')
+if (reqs.some(l => /op=tab /.test(l))) fail('removed tab op requested during buffer switch')
 if (!steps.some(l => /command=key Enter /.test(l) && /active_title="f01\.txt"/.test(l))) fail('C-x b filter Enter did not select f01.txt')
 if (!steps.some(l => l.includes('command=key Enter ') && l.includes('active_title="Dir ' + work + '"'))) fail('C-x b mode filter did not select Dir')
 if (!steps.some(l => /command=key C-g /.test(l) && /active_title="f03\.txt"/.test(l))) fail('C-x b C-g cancel changed active view')
@@ -804,7 +797,7 @@ if (!(commitIdx >= 0 && pageUpIdx > commitIdx))
   fail('list-mode Backspace page-up not after commit')
 if (!lines.some(l => /^info script_step .*command=key Enter .*active_title="f03\.txt"/.test(l)))
   fail('prompt filter Enter did not switch to f03.txt')
-if (!activates.some(l => / ok=1 action=enter .* op=tab response_ok=1 .* source=key$/.test(l)))
+if (!activates.some(l => / ok=1 action=enter .* op=focus response_ok=1 .* source=key$/.test(l)))
   fail('prompt filter Enter activation missing')
 if (!lines.some(l => /^key source=wayland keycode=14 .*state=pressed .*token=Backspace /.test(l)))
   fail('rawkey Backspace evdev token missing')

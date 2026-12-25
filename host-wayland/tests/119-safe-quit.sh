@@ -5,7 +5,7 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 119. Safe quit/restart/close guard (todo 023): clean immediate quit, dirty
-# buffer C-x C-c prompt (n/Esc/y), save-all including hidden/closed-tab dirty
+# buffer C-x C-c prompt (n/Esc/y), save-all including ring/background dirty
 # buffers, bounded list truncation, save failure staying running with partial
 # save + conflict intact, busy Code agents before dirty files (plural prompt,
 # cancel, Yes sequence, Esc cancel/fresh retry), restart wording/source for
@@ -232,7 +232,7 @@ qg_no "$QG_OUT" 'window_request .*op=save-all' "escape cancel must not save"
 [ "$(cat "$QG_WORK/a.txt")" = "alpha" ] || fail "escape cancel changed file bytes"
 qg_stop
 
-# ---- 4. Dirty y runs save-all for multiple buffers including a tab-closed hidden one.
+# ---- 4. Dirty y runs save-all for multiple buffers including background ring ones.
 mkdir -p "$QG_ROOT/saveall/work"
 printf 'alpha\n' >"$QG_ROOT/saveall/work/a.txt"
 printf 'beta\n' >"$QG_ROOT/saveall/work/b.txt"
@@ -243,7 +243,6 @@ open-file a.txt 1 1
 text AA
 open-file b.txt 1 1
 text BB
-command run close tab
 open-file clean.txt 1 1
 key C-x
 key C-c
@@ -257,9 +256,9 @@ qg_grep "$QG_OUT" '^info service_save_all_response ok=1 total=2 saved=2 failed=0
 qg_grep "$QG_OUT" '^info host_quit action=save kind=quit-unsaved choice=yes restart=0 source=key state=saving' "save-all host save log"
 qg_grep "$QG_OUT" '^info host_quit action=exit kind=quit-unsaved choice=yes restart=0 source=key state=saved' "save-all host exit log"
 qg_count "$QG_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "save-all exit"
-qg_grep "$QG_OUT" '^info service_file .*path="b.txt" .*modified=1 ' "hidden b.txt dirty domain evidence"
+qg_grep "$QG_OUT" '^info service_file .*path="b.txt" .*modified=1 ' "background b.txt dirty domain evidence"
 [ "$(cat "$QG_WORK/a.txt")" = "AAalpha" ] || fail "save-all a.txt bytes mismatch"
-[ "$(cat "$QG_WORK/b.txt")" = "BBbeta" ] || fail "save-all hidden b.txt bytes mismatch"
+[ "$(cat "$QG_WORK/b.txt")" = "BBbeta" ] || fail "save-all background b.txt bytes mismatch"
 [ "$(cat "$QG_WORK/clean.txt")" = "clean" ] || fail "save-all modified clean.txt"
 check_ppm_ink "$QG_DIR/saveall.ppm" 800 400 100
 qg_stop

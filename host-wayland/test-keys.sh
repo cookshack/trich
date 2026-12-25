@@ -13,7 +13,7 @@
 # while printable/navigation keys still repeat and releases clear it. Also
 # checks live Alt+comma/Alt+period A-,/A-. pane-edge tokens and scroll-preserve
 # (editable + Dir),
-# live C-t add tab through the real xkb key path, and real function-key
+# live C-t unbound safe no-op through the real xkb key path, and real function-key
 # F1-F24 tokenization (plain and C-/A-/C-A- chords), profile bindings
 # (F8 -> shell command in buffer), repeat suppression, pending-prefix
 # empty-key resolution, script key equivalence and C-h k describe-key capture
@@ -784,7 +784,7 @@ grep -q 'op=pane .*fields="action":"split","orientation":"horizontal"' "$DIR/co-
 }
 echo "test: PASS keys live C-o pane next or split"
 
-# ---- Live C-t add tab through the real xkb key path.
+# ---- Live C-t: still tokenized through xkb, now unbound safe no-op (tabs removed).
 cat >"$DIR/ct-live.txt" <<'EOF'
 focus view-0
 open-file a.txt 1 1
@@ -799,18 +799,12 @@ grep -q '^key source=wayland keycode=20 .*token=C-t ' "$DIR/ct-live.out" || {
   grep '^key source=' "$DIR/ct-live.out" >&2 || true
   exit 1
 }
-grep -q 'op=tab .*fields="action":"add"$' "$DIR/ct-live.out" || {
-  echo "test: keys live C-t did not send tab add request" >&2
-  grep -E 'window_request .*op=tab|host_tab_action' "$DIR/ct-live.out" >&2 || true
+if grep -qE 'op=tab |host_tab_action|host_tab_bar' "$DIR/ct-live.out"; then
+  echo "test: keys live C-t sent removed tab request/log" >&2
+  grep -E 'op=tab |host_tab_action|host_tab_bar' "$DIR/ct-live.out" >&2 || true
   exit 1
-}
-grep -qE '^info host_tab_action action=add ok=1 pane=pane-[0-9]+ view=view-[0-9]+ no_mutation=0$' \
-  "$DIR/ct-live.out" || {
-  echo "test: keys live C-t add tab log missing" >&2
-  grep 'host_tab_action' "$DIR/ct-live.out" >&2 || true
-  exit 1
-}
-echo "test: PASS keys live C-t add tab"
+fi
+echo "test: PASS keys live C-t safe unbound no-op (no tab request)"
 
 # ---- Live C-x o open line on editable, safe non-editable guard.
 cat >"$DIR/cxo-live.txt" <<EOF
