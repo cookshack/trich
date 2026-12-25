@@ -151,7 +151,8 @@
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
       "192-output-editable.sh",
-      "195-close-x-icon-match.sh"
+      "195-close-x-icon-match.sh",
+      "196-active-line-cursor-orange.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -287,14 +288,15 @@
       "190-tilde-open-paths.sh",
       "191-modeline-basename.sh",
       "192-output-editable.sh",
-      "195-close-x-icon-match.sh"
+      "195-close-x-icon-match.sh",
+      "196-active-line-cursor-orange.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 131,
+      "feature": 132,
       "toplevel": 5,
-      "full": 136,
-      "fast": 127
+      "full": 137,
+      "fast": 128
     }
   },
   "logic_go": {

@@ -1,6 +1,6 @@
 # 164 — Active-line underline and cursor use the same orange as the current-line gutter number
 
-Status: in flight: agent/trich-todo-164-active-line-orange WIP `bfb46ae` (2026-12-25; planner sync #83) — palette/orange active-line cursor WIP after `ce0c29c`, fix editops/196 orange probes for chrome and moved cursor; 4 slots full.
+Status: done 2026-12-25 — merged `72b15eb` (rebased ce0c29c/bfb46ae/fab50d7 onto 72b15eb base 2e9696b): palette cursor/active_line = gutter_active_fg orange across all 4 palettes, active_line_dim 40% orange over bg (dim-blue gutter_active_dim_fg preserved), palette_data.h/UI JSON/check_palette.py/syntax README/syntax checks; host comments only in active-line/cursor draw; new focused 196 orange core+service PPM parity test, updated 075/155/167/177/test-editops/host_unit/docs. Worker gates: build PASS, `make -C syntax check` PASS, host-unit 1096/0, 196/177/075/155 twice PASS, 167 cursor probes PASS; lead post-rebase host_bridge_check PASS, host-unit 1109/0, 196 PASS, canonical rebuilt fresh, ops tiers 196 (209/159). Residual: prompt/goto cursors now orange via pal->cursor; 161/test-editops/167/078 baseline failures pending 157 no-tab and editops pre-existing phase1b.
 Priority: p1
 Area: shared palette UI colors / host editable active-line underline + cursor draw / theme tests+docs
 Verified against: main `2c044c6` (2026-12-25; planner sync #83; 155 done `b857e45`, 161 done `193dc31`, 168 done `48aebf9`; in flight 157/162/164/165; ready 167 only; includes merged 156/113/107/129/154/160 bases)
