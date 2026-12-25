@@ -125,7 +125,8 @@
       "163-top-options-polish.sh",
       "164-symbol-polish.sh",
       "165-code-profile-defaults.sh",
-      "166-modified-on-disk-popup.sh"
+      "166-modified-on-disk-popup.sh",
+      "167-prompt-panel.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -236,14 +237,15 @@
       "163-top-options-polish.sh",
       "164-symbol-polish.sh",
       "165-code-profile-defaults.sh",
-      "166-modified-on-disk-popup.sh"
+      "166-modified-on-disk-popup.sh",
+      "167-prompt-panel.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 105,
+      "feature": 106,
       "toplevel": 5,
-      "full": 110,
-      "fast": 102
+      "full": 111,
+      "fast": 103
     }
   },
   "logic_go": {
