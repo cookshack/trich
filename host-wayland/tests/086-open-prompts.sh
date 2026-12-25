@@ -9,11 +9,13 @@ set -eu
 FP_DIR="$TMP/fileprompt"
 FP_RUNTIME="$FP_DIR/runtime"
 FP_WORK="$FP_DIR/work"
+FP_HOME="$FP_DIR/home"
 FP_SOCK="$FP_RUNTIME/context.sock"
 FP_TOKEN="$FP_RUNTIME/token"
 FP_STEPS="$FP_DIR/steps"
 mkdir -p "$FP_RUNTIME" "$FP_WORK/dirOne" "$FP_WORK/sub/nested" \
-  "$FP_WORK/.secretdir" "$FP_STEPS"
+  "$FP_WORK/.secretdir" "$FP_HOME/dirOne" "$FP_HOME/sub/nested" \
+  "$FP_HOME/.secretdir" "$FP_HOME/escape" "$FP_STEPS"
 chmod 700 "$FP_RUNTIME"
 printf 'alpha one\n' >"$FP_WORK/alpha1.txt"
 printf 'alpha two\n' >"$FP_WORK/alpha2.txt"
@@ -30,8 +32,15 @@ printf 'dir one\n' >"$FP_WORK/dirOne/a.txt"
 printf 'hidden\n' >"$FP_WORK/.hidden.txt"
 printf 'secret\n' >"$FP_WORK/.secretdir/secret.txt"
 ln -s /etc "$FP_WORK/escape"
+printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$FP_HOME/parser.go"
+printf 'package sub\n' >"$FP_HOME/sub/util.go"
+printf 'hidden sub\n' >"$FP_HOME/sub/.subhidden"
+printf 'deep\n' >"$FP_HOME/sub/nested/deep.txt"
+printf 'dir one\n' >"$FP_HOME/dirOne/a.txt"
+printf 'hidden\n' >"$FP_HOME/.hidden.txt"
+printf 'secret\n' >"$FP_HOME/.secretdir/secret.txt"
 find "$FP_WORK" -type f -printf '%P\n' | sort >"$FP_DIR/work.before"
-"$GO_WRAPPER" --service socket --runtime-dir "$FP_RUNTIME" --work "$FP_WORK" \
+HOME="$FP_HOME" "$GO_WRAPPER" --service socket --runtime-dir "$FP_RUNTIME" --work "$FP_WORK" \
   --context-id ctx-host-fp --role command --subscribe-queue 8 \
   --response-queue 64 --dir-watch-interval 0 \
   --opencode-fixture "$SCRIPT_DIR/m5-cockpit.events.jsonl" \
@@ -179,7 +188,7 @@ key C-f
 key Escape
 EOF
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+HOME="$FP_HOME" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 30 "$BIN" --socket "$FP_SOCK" --token-file "$FP_TOKEN" --role edit \
   --work "$FP_WORK" --exit-after-ready --script "$FP_DIR/script.txt" \
   --ppm-step-dir "$FP_STEPS" --ppm "$FP_DIR/fp.ppm" \
@@ -202,9 +211,11 @@ if [ -n "$bad_fp" ]; then
   printf '%s\n' "$bad_fp" >&2
   exit 1
 fi
-node - "$FP_DIR/run.out" <<'NODE'
+node - "$FP_DIR/run.out" "$FP_HOME" <<'NODE'
 const fs = require('fs')
 const file = process.argv[2]
+const home = process.argv[3]
+function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
 let pending = { prompts: [], opens: [], panels: [], completions: [], suggests: [], recents: [], errors: [], reqs: [], results: [], statuses: [], commands: [], commandsExec: [] }
@@ -277,11 +288,12 @@ one(step(20).results, /host_prompt_result kind=open-recent action=submit path="[
 one(step(23).completions, /action=complete text="notes\.md" count=1 selection=0 candidate="notes\.md" event=tab/, 'step23 notes tab')
 one(step(24).reqs, /"path":"notes\.md"/, 'step24 notes open')
 one(step(24).recents, /^info host_recent kind=file action=add path="[^"]*notes\.md" count=3 source=prompt$/, 'step24 recent')
+one(step(26).suggests, new RegExp('kind=open-file text="~/par" dir="' + esc(home) + '" partial="par" count=1 .*candidates="parser\\.go"'), 'step26 tilde suggest HOME')
 one(step(27).completions, /action=complete text="~\/parser\.go" count=1 selection=0 candidate="parser\.go" event=tab/, 'step27 tilde tab')
 one(step(27).prompts, /text="~\/parser\.go" event=edit$/, 'step27 tilde text')
-one(step(28).reqs, /"path":"parser\.go","replace":true/, 'step28 normalized path')
+one(step(28).reqs, new RegExp('"path":"' + esc(home) + '/parser\\.go","replace":true'), 'step28 expanded HOME path')
 one(step(28).prompts, /kind=open-file .*text="~\/parser\.go" event=submit$/, 'step28 raw submit text')
-one(step(28).recents, /^info host_recent kind=file action=add path="[^"]*parser\.go" count=3 source=prompt$/, 'step28 recent')
+one(step(28).recents, new RegExp('^info host_recent kind=file action=add path="' + esc(home) + '/parser\\.go" count=4 source=prompt$'), 'step28 recent')
 one(step(31).completions, /action=complete text="\.\/sub\/util\.go" count=1 selection=0 candidate="util\.go" event=tab/, 'step31 dot tab')
 one(step(32).prompts, /kind=open-file .*text="\.\/sub\/util\.go" event=cancel$/, 'step32 subdir prompt cancel')
 none(step(32).reqs, /op=open-file/, 'step32 cancel no request')
@@ -290,12 +302,12 @@ one(step(35).suggests, /kind=open-file text="\.\/sub\/" dir="sub" partial="" cou
 one(step(37).prompts, /kind=open-dir .*event=open$/, 'step37 open-dir prompt')
 one(step(37).suggests, /kind=open-dir text="" dir="\." partial="" count=3 .*candidates="dirOne\/\|escape\/\|sub\/"/, 'step37 dirs only')
 one(step(39).completions, /action=complete text="~\/dirOne\/" count=1 selection=0 candidate="dirOne\/" event=tab/, 'step39 dir tab')
-one(step(40).reqs, /op=open-dir .*"path":"dirOne","replace":true/, 'step40 open-dir req')
-one(step(40).results, /host_prompt_result kind=open-dir action=submit path="dirOne" ok=1 response_ok=1 code=$/, 'step40 result')
-one(step(40).recents, /^info host_recent kind=dir action=add path="[^"]*dirOne" count=1 source=prompt$/, 'step40 recent dir')
-one(step(43).suggests, /kind=open-dir text="~" dir="\." partial="" count=4 .*candidates="\.secretdir\/\|dirOne\/\|escape\/\|sub\/"/, 'step42 tilde root dirs')
+one(step(40).reqs, new RegExp('op=open-dir .*"path":"' + esc(home) + '/dirOne","replace":true'), 'step40 open-dir req')
+one(step(40).results, new RegExp('host_prompt_result kind=open-dir action=submit path="' + esc(home) + '/dirOne" ok=1 response_ok=1 code=$'), 'step40 result')
+one(step(40).recents, new RegExp('^info host_recent kind=dir action=add path="' + esc(home) + '/dirOne" count=1 source=prompt$'), 'step40 recent dir')
+one(step(43).suggests, new RegExp('kind=open-dir text="~" dir="' + esc(home) + '" partial="" count=4 .*candidates="\\.secretdir/\\|dirOne/\\|escape/\\|sub/"'), 'step42 tilde root HOME dirs')
 one(step(44).completions, /action=cycle text="~\/\.secretdir\/" count=4 selection=0 candidate="\.secretdir\/" event=tab/, 'step43 tilde cycle')
-one(step(47).recents, /^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="[^"]*dirOne" event=key$/, 'step46 recent dir')
+one(step(47).recents, new RegExp('^info host_prompt_recent kind=open-dir action=next index=0 count=1 path="' + esc(home) + '/dirOne" event=key$'), 'step46 recent dir')
 one(step(50).suggests, /kind=open-file text="\.hidden" dir="\." partial="\.hidden" count=1 .*candidates="\.hidden\.txt"/, 'step49 hidden suggest')
 one(step(51).completions, /action=complete text="\.hidden\.txt" count=1 selection=0 candidate="\.hidden\.txt" event=tab/, 'step50 hidden tab')
 one(step(54).suggests, /kind=open-file text="hidden" dir="\." partial="hidden" count=0 selection=-1 candidates="" recents=.* reason= event=edit$/, 'step53 hidden filtered')

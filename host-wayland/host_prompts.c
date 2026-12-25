@@ -2286,14 +2286,35 @@ int host_current_dir_script(Host *h, char *rest) {
   return 0;
 }
 
-/* Normalize a typed path attempt. `~`, `./`, `:` and `home:` name the
- * workspace base; absolute paths and `..` are preserved as path attempts and
- * sent to the service (OS permissions/mounts decide access). Control bytes,
- * drive paths and `~user` schemes are rejected/invalid. */
+/* Safe absolute HOME lookup for leading-`~` path attempts. Requires a
+ * non-empty absolute control-free HOME so an invalid environment never falls
+ * back to resolving `~` under the filesystem root or a relative cwd. */
+static int host_file_home_prefix(char *out, size_t cap) {
+  const char *home = getenv("HOME");
+  size_t n;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!home || home[0] != '/' || host_file_path_has_control(home))
+    return 0;
+  snprintf(out, cap, "%s", home);
+  n = strlen(out);
+  while (n > 1 && out[n - 1] == '/')
+    out[--n] = '\0';
+  return out[0] == '/';
+}
+
+/* Normalize a typed path attempt. Leading `~` / `~/...` expand to the user's
+ * absolute HOME path (todo 166); `./`, `:` and `home:` name the workspace base;
+ * absolute paths and `..` are preserved as path attempts and sent to the
+ * service (OS permissions/mounts decide access). Control bytes, drive paths,
+ * URL/file schemes and `~user` are rejected/invalid. */
 static int host_file_path_normalize(const char *text, char *out, size_t cap) {
   const char *p;
   int absolute = 0;
   char segbuf[4096];
+  char expanded[4096];
 
   if (!text || !text[0])
     return HOST_PATH_INVALID;
@@ -2302,9 +2323,20 @@ static int host_file_path_normalize(const char *text, char *out, size_t cap) {
   p = text;
   if (*p == '~') {
     if (p[1] == '/' || p[1] == '\0') {
-      p++;
-      if (*p == '/')
-        p++;
+      char home[2048];
+      size_t hlen;
+      size_t rlen;
+
+      if (!host_file_home_prefix(home, sizeof(home)))
+        return HOST_PATH_INVALID;
+      hlen = strlen(home);
+      rlen = strlen(p + 1);
+      if (hlen + rlen >= sizeof(expanded))
+        return HOST_PATH_INVALID;
+      memcpy(expanded, home, hlen);
+      memcpy(expanded + hlen, p + 1, rlen + 1);
+      p = expanded;
+      absolute = 1;
     }
     else
       return HOST_PATH_ESCAPE;
@@ -2431,7 +2463,8 @@ static int host_file_path_normalize(const char *text, char *out, size_t cap) {
 
 
 /* Split prompt text into the literal prefix to preserve (`~/`, `:`, `home:`,
- * `./`, `sub/`), normalized workspace-relative directory, and current segment. */
+ * `./`, `sub/`), normalized directory lookup path (absolute HOME for leading
+ * `~`/`~/...`, workspace-relative otherwise), and current segment. */
 static int host_file_split_input(const char *text, char *lead, size_t leadcap,
                                  char *dirrel, size_t dircap, char *partial,
                                  size_t pcap) {
@@ -2441,6 +2474,7 @@ static int host_file_split_input(const char *text, char *lead, size_t leadcap,
   size_t prefix_len;
   char baseprefix[8];
   char dirpart[2048];
+  int tilde_prefix = 0;
   int st;
 
   if (!text)
@@ -2455,8 +2489,8 @@ static int host_file_split_input(const char *text, char *lead, size_t leadcap,
     return HOST_PATH_INVALID;
   if (strcmp(text, "~") == 0) {
     snprintf(lead, leadcap, "~/");
-    snprintf(dirrel, dircap, ".");
-    return HOST_PATH_OK;
+    st = host_file_path_normalize("~", dirrel, dircap);
+    return st == HOST_PATH_OK ? HOST_PATH_OK : st;
   }
   if (strcmp(text, ":") == 0) {
     snprintf(lead, leadcap, ":");
@@ -2471,6 +2505,7 @@ static int host_file_split_input(const char *text, char *lead, size_t leadcap,
   if (text[0] == '~') {
     if (text[1] != '/')
       return HOST_PATH_ESCAPE;
+    tilde_prefix = 1;
     baseprefix[0] = '~';
     baseprefix[1] = '/';
     baseprefix[2] = '\0';
@@ -2551,8 +2586,23 @@ static int host_file_split_input(const char *text, char *lead, size_t leadcap,
     snprintf(partial, pcap, "%s", rest);
     dirpart[0] = '\0';
   }
-  if (dirpart[0] == '\0')
-    snprintf(dirrel, dircap, ".");
+  if (dirpart[0] == '\0') {
+    if (tilde_prefix) {
+      st = host_file_path_normalize("~", dirrel, dircap);
+      if (st != HOST_PATH_OK)
+        return st;
+    }
+    else
+      snprintf(dirrel, dircap, ".");
+  }
+  else if (tilde_prefix) {
+    char tildepart[2052];
+
+    snprintf(tildepart, sizeof(tildepart), "~/%s", dirpart);
+    st = host_file_path_normalize(tildepart, dirrel, dircap);
+    if (st != HOST_PATH_OK)
+      return st;
+  }
   else {
     st = host_file_path_normalize(dirpart, dirrel, dircap);
     if (st != HOST_PATH_OK)
