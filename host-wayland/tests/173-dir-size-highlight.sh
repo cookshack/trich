@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 172. Todo 144 Bred dir-size-thou Dir size column highlight:
+# 173. Todo 144 Bred dir-size-thou Dir size column highlight:
 # <1000 plain; 1000..999999 highlighted thousands group + plain remainder;
 # >=1000000 plain millions + padded highlighted thousands group + plain
 # remainder; no comma separators; files/dirs/links/marked/selected rows;
@@ -54,7 +54,7 @@ SVC_PID=$!
 i=0
 while [ ! -S "$DS_SOCK" ] && [ "$i" -lt 400 ]; do
   if ! kill -0 "$SVC_PID" 2>/dev/null; then
-    echo "test: 172 service exited early" >&2
+    echo "test: 173 service exited early" >&2
     cat "$DS_DIR/svc.err" >&2 || true
     exit 1
   fi
@@ -62,7 +62,7 @@ while [ ! -S "$DS_SOCK" ] && [ "$i" -lt 400 ]; do
   i=$((i + 1))
 done
 [ -S "$DS_SOCK" ] || {
-  echo "test: 172 service socket missing" >&2
+  echo "test: 173 service socket missing" >&2
   cat "$DS_DIR/svc.err" >&2 || true
   exit 1
 }
@@ -82,23 +82,23 @@ run_ds_host() {
   h_rc=$?
   set -e
   if [ "$h_rc" -ne 0 ]; then
-    echo "test: 172 host $h_name exited $h_rc" >&2
+    echo "test: 173 host $h_name exited $h_rc" >&2
     cat "$DS_DIR/$h_name.out" "$DS_DIR/$h_name.err" >&2 || true
     tail -30 "$DS_DIR/svc.err" >&2 || true
     exit 1
   fi
   grep -q '^stage ready ' "$DS_DIR/$h_name.err" || {
-    echo "test: 172 host $h_name missing ready stage" >&2
+    echo "test: 173 host $h_name missing ready stage" >&2
     cat "$DS_DIR/$h_name.err" >&2 || true
     exit 1
   }
   if grep -q 'response_ok=0' "$DS_DIR/$h_name.out"; then
-    echo "test: 172 host $h_name rejected a script action" >&2
+    echo "test: 173 host $h_name rejected a script action" >&2
     grep 'script_step .*response_ok=0' "$DS_DIR/$h_name.out" >&2 || true
     exit 1
   fi
   if grep -q '^info service_response .*ok=0' "$DS_DIR/$h_name.out"; then
-    echo "test: 172 host $h_name saw a failed service response" >&2
+    echo "test: 173 host $h_name saw a failed service response" >&2
     grep '^info service_response .*ok=0' "$DS_DIR/$h_name.out" >&2 || true
     exit 1
   fi
@@ -174,7 +174,7 @@ while [ ! -S "$RUNTIME/wayland-test-ds2" ] && [ "$i" -lt 250 ]; do
   i=$((i + 1))
 done
 [ -S "$RUNTIME/wayland-test-ds2" ] || {
-  echo "test: 172 scale2 weston socket missing" >&2
+  echo "test: 173 scale2 weston socket missing" >&2
   cat "$DS_DIR/weston-s2.log" >&2 || true
   kill -TERM -"$DS_W2_PID" 2>/dev/null || true
   kill -KILL -"$DS_W2_PID" 2>/dev/null || true
@@ -216,7 +216,7 @@ const fs = require('fs')
 const path = require('path')
 const dir = process.env.DS_DIR
 const work = process.env.DS_WORK
-function fail(msg) { console.error('test: 172 ' + msg); process.exit(1) }
+function fail(msg) { console.error('test: 173 ' + msg); process.exit(1) }
 function check(cond, msg) { if (!cond) fail(msg) }
 
 function readPPM(file) {
@@ -588,7 +588,7 @@ for (const f of walk(dir)) {
     fail('secret leaked into ' + path.relative(dir, f))
 }
 console.log('  dir-size token/secret non-leak PASS')
-console.log('test: PASS 172 dir-size thousands highlight (Bred dir-size-thou)')
+console.log('test: PASS 173 dir-size thousands highlight (Bred dir-size-thou)')
 NODE
 
 check_ppm_ink "$DS_DIR/dark.ppm" 800 500 100
@@ -597,4 +597,4 @@ check_ppm_ink "$DS_DIR/modern-dark.ppm" 800 500 100
 check_ppm_ink "$DS_DIR/modern-light.ppm" 800 500 100
 check_ppm_ink "$DS_DIR/steps/scale2/step-06.ppm" 1600 1000 100
 check_ppm_ink "$DS_DIR/unknown.ppm" 800 400 100
-echo "test: PASS 172 Bred Dir size thousands highlight under Weston"
+echo "test: PASS 173 Bred Dir size thousands highlight under Weston"
