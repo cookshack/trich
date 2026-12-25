@@ -23,7 +23,7 @@ no new dependencies.
 ## Files
 
 - `wayland-host.c` + `host_{platform,render,cache,input,prompts,special_views,commands,clipboard,assist,processes,vc,markdown}.c`
-  / `host_internal.h` + `host_processes.h` — host implementation split into cohesive modules:
+  / `host_internal.h` + `host_processes.h` + `host_spell.c` / `host_spell.h` — host implementation split into cohesive modules:
   `wayland-host.c` keeps main/options/event loop/script wiring and service
   glue; `host_platform.c` owns Wayland/fonts/window/present, `host_render.c`
   drawing/scrollbars/syntax/modeline (plus dirty-row scene diffing/partial
@@ -38,8 +38,10 @@ no new dependencies.
   (summary header, sortable windowed columns, cursor highlight, filter/refresh
   helpers); `host_vc.c` the todo 039 bounded read-only VC/Git viewer (diff/
   status/log/info special buffer, hunk navigation/open-source/scroll/click/
-  pointer cursor/partial scene hashing); shared
-  types/constants/prototypes live once in `host_internal.h`. Covers
+  pointer cursor/partial scene hashing); `host_spell.c`/`.h` own the todo 151
+  offline spell dictionary loader, Bred word-at-point extraction, bounded
+  Damerau-Levenshtein lookup and `OK`/`(OR  ...)`/`??` result formatting;
+  shared types/constants/prototypes live once in `host_internal.h`. Covers
   window/input/fonts/rendering, slice core driver, deterministic scenario mode,
   and M3-T3/M3-T6 service-client mode (`--socket` renders structured
   `view`/layout/surfaces, sends semantic window events and M3-T6 semantic ops;
@@ -365,6 +367,7 @@ no new dependencies.
   cancel precedence, and secret/token/filter/comm non-leak in logs/PPMs.
 - `test-keys.sh` — focused headless acceptance test for the live xkb
   `handle_key_event` path using synthetic evdev keycodes/modifier state
+  (including live Alt+Shift+4 `A-$` spell check word at point + describe-key)
   (`rawkey`): live `C-x A-b` from Dir/editable/Options/Buffers/Man/Code,
   Ctrl-leftover `C-x C-A-b` normalization, Meta/Mod4 and Shift-uppercase
   variants, modifier-press pending-prefix preservation, live `A-g l`
@@ -6536,6 +6539,68 @@ modeline/cursor/active-line/selection pixel-preservation via ruler-only
 column diffs, command list/A-x/Options metadata/pending bridge/buffer override,
 partial-vs-full redraw parity with `--verify-frame-parity`, core-local ruler,
 and secret/token non-leak).
+
+## Offline spell check word at point (todo 151)
+
+The host implements Bred `ext/spell` observable command parity offline in C
+(`host_spell.c`/`.h`, no runtime Bred dependency, no network/subprocess, and no
+`logic-go`/PROTOCOL change):
+
+- Commands: `spell check word` opens the existing pane-local editable prompt
+  with title `Check spelling of` (Enter trims/checks the bounded prompt text;
+  Escape/C-g cancels with no mutation/log-redacted result); `spell check word
+  at point` is bound to `A-$` (Alt+Shift+4, rawkey/script/profile/describe-key/
+  A-x/command-list dispatch); `spell check word at click` is the documented
+  context-click hook. The native host has no right-click context menu, so the
+  click command logs `spell_click ... context_menu=none fallback=point` and
+  checks the current/clicked point without mutating the buffer.
+- Word extraction mirrors Bred `wordAt(line, pos)`: space-delimited token;
+  empty line or cursor exactly on a space yields no word (`??`, structured
+  `reason=no_word`/`noop` log); cursor at token end or past EOL walks back to
+  the token; tabs, punctuation, apostrophes and hyphens stay in the token
+  (including the single-leading-space quirk); UTF-8 columns are mapped by
+  codepoint/display column and the token is bounded to 255 bytes. Only focused
+  editable service/core views are checked; Dir/Code/output/Markdown/read-only
+  surfaces are structured no-ops with `??` and no mutation.
+- Dictionary lookup: bundled
+  `data/spell/frequency_dictionary_en_82_765.txt` (82,765 ASCII lowercase
+  entries, 1,331,885 bytes, MIT license/provenance documented in
+  `data/spell/README.md` and `LICENSE.spellchecker-wasm`; copied verbatim from
+  Bred `ext/spell/lib`). The optional bigram dictionary is intentionally
+  omitted because Bred's commands call `checkSpelling` (single-word), not
+  `checkSpellingCompound`. Resolution order is `$TRICH_SPELL_DICTIONARY` when
+  set, then `<app_dir>/data/spell/frequency_dictionary_en_82_765.txt` (or
+  `<app_dir>/host-wayland/assets/spell/...` fallback) with cwd fallbacks where
+  `app_dir` is found from the running executable's repo/package root;
+  parsing is capped at 4 MiB/200,000 entries. Startup lazily loads it on a
+  background thread; `TRICH_SPELL_SYNC=1` loads synchronously and
+  `TRICH_SPELL_LOADING=1` forces the loading state deterministically for
+  tests. A missing/invalid asset logs `spell_loader state=error
+  reason=missing` and yells `Spell checker unavailable` without crashing;
+  loading yells `Spell checker still loading`.
+- Result behavior: ASCII lowercase exact membership says `OK`; otherwise
+  bounded Damerau-Levenshtein candidates within edit distance 2 are ranked by
+  frequency descending then word ascending (includeSelf semantics match known
+  `OK`), formatted as top suggestion + up to four alternatives in Bred's exact
+  ` (OR  a b c d...)` spacing, with `...` when more than five results and `??`
+  when none. `spell_check` logs are content-safe (`no_raw_word=1`, lengths/
+  counts/reason/line/col/source only); prompt/status/script text redaction logs
+  typed words as `<redacted>`, and visible say/yell/Messages status carries
+  only `OK`, the suggestion string, `??`, loading, or unavailable text; tokens/
+  secrets/buffer text are covered by non-leak assertions.
+- Headless coverage: `tests/186-spell-word-at-point.sh` exercises fixture and
+  real bundled dictionaries, A-$ rawkey/script/profile/A-x/describe-key,
+  word extraction boundaries/tabs/UTF-8/long lines/punctuation/apostrophe/
+  hyphen/empty/leading-space, prompt Enter/Escape/empty/UTF-8/secret redaction,
+  click pointer fallback, Dir/Code/output/Markdown no-op yells, loading/
+  unavailable states, dark/light/modern/narrow/scale2 PPM evidence, and
+  token/buffer non-leak. Existing `tests/099-globalkeys.sh` checks command-list
+  metadata/describe-key/A-$ dispatch, `test-keys.sh` checks real rawkey
+  Alt+Shift+4 + describe-key, and `tests/101-messages.sh` checks spell say/yell
+  Messages-view entries/redaction. Residual limitations: no native right-click
+  Spell Check Word context-menu item (click command uses the point fallback),
+  and no bigram compound suggestions (ASCII lowercase single-word dictionary
+  only).
 
 ## Native Describe Key buffer and ASCII chart utility (todo 131)
 

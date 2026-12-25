@@ -19,7 +19,12 @@ used by Bred's optional `ext/spell` extension and by the native Trich host
   `<app_dir>/host-wayland/assets/spell/...` if copied there). `app_dir` is the
   checkout/install root found from the running host executable (same rule as
   About / `A-g e`).
-- Bounded: the loader caps the dictionary at 4 MiB and 200,000 entries. The
-  optional Bred bigram dictionary is not bundled: `ext/spell/spell.mjs` calls
-  `checkSpelling` (single-word lookup), not `checkSpellingCompound`, so bigram
-  phrase suggestions are not observable in the Bred spell commands.
+- Bounded: the loader caps the dictionary at 4 MiB and 200,000 entries.
+  Lookup lowercases ASCII, checks exact membership, and otherwise ranks
+  deterministic Damerau-Levenshtein distance <=2 matches by frequency
+  descending then word ascending (top suggestion plus up to four alternatives
+  in Bred's `(OR  ...)` format; `...` when more than five matches; `??` when
+  none). The optional Bred bigram dictionary is not bundled:
+  `ext/spell/spell.mjs` calls `checkSpelling` (single-word lookup), not
+  `checkSpellingCompound`, so bigram phrase suggestions are not observable in
+  the Bred spell commands.
