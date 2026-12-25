@@ -788,3 +788,64 @@ func TestCurrentDirActivePaneBeatsMismatchedFocus(t *testing.T) {
 		t.Fatalf("created file unexpectedly in focus cwd a: %v", err)
 	}
 }
+
+func TestCurrentDirProfileGoTargetEquivalence(t *testing.T) {
+	// Host profile go sends a relative open-dir/open-file target computed from
+	// the active Dir base (or an absolute target for alias/unknown bases).
+	// Relative targets from relative-base Dirs and absolute targets from
+	// alias/empty-base Dirs must resolve to the exact configured place.
+	work := t.TempDir()
+	target := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "placed.txt"), []byte("placed\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "sub"})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("open relative Dir sub = %v", r)
+	}
+	rel, err := filepath.Rel(filepath.Join(work, "sub"), target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": filepath.ToSlash(rel), "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("profile-go relative open-dir from Dir sub = %v", r)
+	}
+	if got := resolveWorkPath(work, r["path"].(string)); got != target {
+		t.Fatalf("profile-go relative open-dir resolved %q, want %s", got, target)
+	}
+	// Failed resolution is explicit rather than silently staying in place.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": filepath.Join(target, "missing")})
+	if r["ok"] != false || r["code"] != "event_failed" {
+		t.Fatalf("missing profile-go Dir target = %v, want event_failed", r)
+	}
+
+	// Absolute open-dir/open-file target from an alias/empty-base context has
+	// no current-dir base requirement.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	svc2, ioc2 := newShellTestService(t, "", "edit")
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home svc2 = %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": target, "replace": true})
+	if r["ok"] != true || r["path"] != target {
+		t.Fatalf("profile-go absolute open-dir from alias = %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home svc2 reopen = %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-file", "path": filepath.Join(target, "placed.txt"), "replace": true})
+	if r["ok"] != true || r["path"] != filepath.Join(target, "placed.txt") {
+		t.Fatalf("profile-go absolute open-file from alias = %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != target {
+		t.Fatalf("profile-go absolute open-file current_dir = %q, want %s", got, target)
+	}
+}

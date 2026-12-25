@@ -179,6 +179,15 @@ no new dependencies.
   `info host_profile_command ... target="..." ok=1`, and preserve
   absolute/alias fallback; `tests/085-profile-config.sh` carries the matching
   active-cwd profile config case.
+- `tests/168-dir-profile-go.sh` — todo 140 profile `go tmp`/`A-g t` from
+  every Dir buffer kind: editable baseline, workspace Dir, Dir subdir,
+  outside-work Dir, `@home`/`@samples` alias Dirs (absolute fallback with no
+  base requirement), split-pane Dir, open-file `go` target, explicit missing
+  target `ok=0 reason=request_failed`, restored relative/absolute Dir and
+  mismatched restored `focus` vs active pane; asserts resolved
+  `open-dir`/`open-file replace:true` requests, Dir header/listing/current_dir
+  target, split inactive pane preservation, PPM ink and token/secret log
+  non-leak.
 - `tests/164-symbol-polish.sh` — todo 070 native host symbol overlay UX polish:
   UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer/keyboard
   click select/activate parity, in-flight activation `searching` and references
@@ -2010,14 +2019,25 @@ default `A-g` bindings. Profile `go`/place targets resolve their
 buffer's current directory rather than the host `--work` root, so home
 `~`/`:tmp/` places and root `/tmp/` targets produce distinct active-relative
 paths (for example `tmp` vs `../../root/tmp` from a focused Dir outside
-`--work`, including custom `A-g t`/`A-g T`/`A-g L`-style profile bindings);
-alias current dirs (`@home`/`@samples`) fall back to the absolute resolved
-path for service handling, and the relative base falls back to `--work` when
-no active cwd is available. Additive `info host_profile_command` evidence
-(`name="..." kind=go action=open-dir|open-file target="..." ok=1`) logs the
-safe relative target. `tests/085-profile-config.sh` and
-`tests/162-profile-go-cwd.sh` pin profile places/commands/bindings and
-active-cwd target resolution. Profile `bindings[]` and command `key` values
+`--work`, including custom `A-g t`/`A-g T`/`A-g L`-style profile bindings).
+Dir buffers resolve against the active pane's shown listing view (matching
+service `replace:true` pane targeting even after split/restore focus
+mismatches): the service's absolute `current_dir` is preferred, and otherwise
+the canonical absolute Dir header path supplies the listing base for
+workspace-relative/legacy restored Dirs even when host `--work` differs.
+Alias/unknown Dir bases and alias current dirs (`@home`/`@samples`) fall back
+to the absolute resolved path; the service accepts absolute path attempts
+without requiring a current-dir base (075 syntax/policy validation still
+applies), so `A-g t` from `@home`/`@samples` or restored/empty-base Dirs
+navigates instead of failing `no_buffer`. The relative base falls back to
+`--work` when no active cwd is available for non-alias views. Additive
+`info host_profile_command` evidence logs the safe target
+(`name="..." kind=go action=open-dir|open-file target="..." ok=1`), and
+failed profile-go requests log `ok=0 reason=request_failed` (or explicit
+missing/unknown/invalid target reasons) with the service error surfaced.
+`tests/085-profile-config.sh`, `tests/162-profile-go-cwd.sh` and
+`tests/168-dir-profile-go.sh` pin profile places/commands/bindings,
+active-cwd target resolution, and the Dir/alias/restored/split-pane matrix. Profile `bindings[]` and command `key` values
 use the canonical function-key grammar (`F1`–`F24` uppercase with `C-`/`A-`/
 `C-A-` prefixes); malformed/lowercase aliases are rejected on load instead of
 being silently retained, valid `F8`-style bindings dispatch through live

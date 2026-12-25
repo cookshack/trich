@@ -7620,12 +7620,12 @@ static int host_profile_dir_is_alias(const ServiceViewEntry *e) {
 }
 
 /* Authoritative absolute filesystem base for an ordinary Dir listing entry.
- * The service Dir header carries the canonical absolute path in its deepest
- * segment for ordinary directories (ephemeral @home/@samples aliases keep
- * virtual alias paths). This lets profile go resolve relative to the actual
- * listing directory even when SurfaceView.current_dir is workspace-relative
- * or host --work differs. Returns 0 for aliases/unknown bases; callers then
- * send the absolute resolved target. */
+ * Prefer the service view's absolute current_dir (its exact relative-open
+ * base); otherwise the canonical absolute path in the deepest Dir header
+ * segment handles workspace-relative/legacy restored listing paths even when
+ * host --work differs (ephemeral @home/@samples aliases keep virtual alias
+ * paths). Returns 0 for aliases/unknown bases; callers then send the absolute
+ * resolved target. */
 static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
                                      size_t cap) {
   const char *cand = NULL;
@@ -7635,7 +7635,12 @@ static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
   out[0] = '\0';
   if (!e || !host_entry_is_dir(e) || host_profile_dir_is_alias(e))
     return 0;
-  if (e->n_listing_header_segments > 0) {
+  /* An absolute service current_dir is the exact path attempt the service
+   * resolves relative open requests against (viewCurrentDirAttemptFor), so
+   * prefer it over the canonicalized header fallback. */
+  if (e->current_dir && e->current_dir[0] == '/')
+    cand = e->current_dir;
+  if (!cand && e->n_listing_header_segments > 0) {
     const ServiceListingHeaderSegment *s =
         &e->listing_header_segments[e->n_listing_header_segments - 1];
 
@@ -7662,8 +7667,9 @@ static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
         cand = s->path;
     }
   }
-  if (!cand && e->current_dir && e->current_dir[0] == '/')
-    cand = e->current_dir;
+  if (!cand && e->listing_header_path &&
+      e->listing_header_path[0] == '/')
+    cand = e->listing_header_path;
   if (!cand && e->listing_path && e->listing_path[0] == '/')
     cand = e->listing_path;
   if (!cand)
@@ -7881,11 +7887,13 @@ static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
     ok = host_send_window_request(h, "open-dir", fields);
   else
     ok = host_send_window_request(h, "open-file", fields);
+  if (ok && !service_client_last_ok(h->svc))
+    ok = 0;
   if (ok)
     printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=1\n",
            esc_name, is_dir ? "open-dir" : "open-file", esc_path);
   else
-    printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=0 reason=send_failed\n",
+    printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=0 reason=request_failed\n",
            esc_name, is_dir ? "open-dir" : "open-file", esc_path);
   fflush(stdout);
   return ok ? HOST_CMD_OK : HOST_CMD_FAILED;

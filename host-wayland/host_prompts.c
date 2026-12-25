@@ -2209,7 +2209,7 @@ void host_current_dir_log(const Host *h, const char *kind,
   char panebuf[128];
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
   const ServicePane *p = v ? service_active_pane(v) : NULL;
-  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+  const ServiceViewEntry *e = v ? host_active_view_entry(v) : NULL;
 
   if (!h)
     return;

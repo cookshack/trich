@@ -59,8 +59,15 @@ trich-service --protocol stdio --protocol-version 0
 - The service uses its process current directory as the launch cwd. Startup
   creates a Dir buffer there, and every buffer carries
   its own absolute cwd. Relative-path resolution, initial Dir, default shell
-  cwd, default search root, and UI aliases use the active buffer cwd (or the
-  launch cwd when no buffer exists); it is not a security allow-list.
+  cwd, default search root, and UI aliases use the active pane's shown view
+  cwd (matching `replace:true` pane targeting even if a restored layout's
+  `focus` names another view; or the launch cwd when no buffer exists); it is
+  not a security allow-list. `@home`/`@samples` alias Dir views emit an empty
+  `current_dir` and never inherit a previous view's cwd. Absolute path
+  attempts in `open-dir`/`open-file` and other path ops are self-contained and
+  do not require any current-dir base (so they work from alias/empty-base
+  contexts instead of failing `no_buffer`), while syntactic 075 validation
+  still applies.
   `open`/`save` and other file/Dir operations attempt absolute paths, `..`,
   and symlinks (including targets outside the launch cwd) with normal OS semantics;
   NUL/control bytes and drive-like prefixes are still rejected as invalid
