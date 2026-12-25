@@ -555,8 +555,13 @@ grep -q '^info clipboard action=cut source=key ok=0 reason=empty$' "$TMP/p4.out"
   echo "test: no-mark cut no-op missing" >&2; grep 'clipboard' "$TMP/p4.out" >&2 || true; exit 1; }
 grep -q '^info clipboard action=copy source=key ok=0 reason=empty$' "$TMP/p4.out" || {
   echo "test: no-mark copy no-op missing" >&2; grep 'clipboard' "$TMP/p4.out" >&2 || true; exit 1; }
-grep -q '"echo":"Set a mark first"' "$TMP/query-p4.out" || {
-  echo "test: no-mark copy echo missing" >&2; grep -o '"echo":"[^"]*"' "$TMP/query-p4.out" >&2 || true; exit 1; }
+grep -q '^info host_status text="Set a mark first' "$TMP/p4.out" || {
+  echo "test: no-mark copy echo missing" >&2; grep -o '"echo":"[^"]*"' "$TMP/p4.out" >&2 || true; exit 1; }
+# Todo 134: the next user input/command (mark set) clears the stale echo,
+# so the later view query reports the normal empty echo.
+grep -q '"echo":""' "$TMP/query-p4.out" || {
+  echo "test: no-mark copy stale echo not cleared by next command" >&2
+  grep -o '"echo":"[^"]*"' "$TMP/query-p4.out" >&2 || true; exit 1; }
 grep -q '^info host_command kind=execute command="mark set" source=direct context=service ok=1 result=ok .*mode=editable$' "$TMP/p4.out" || {
   echo "test: mark set command missing" >&2; grep 'host_command' "$TMP/p4.out" >&2 || true; exit 1; }
 grep -q '^info host_command kind=execute command="mark exchange" source=direct context=service ok=1 result=ok .*mode=editable$' "$TMP/p4.out" || {

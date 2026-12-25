@@ -361,6 +361,9 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
     transient `Saved`/`Saved as` service echo back to the plain `status:` bar
     (no icon/`[+]`); assertions verify the cleared status text/PPM explicitly
     instead of expecting stale `Saved` after edit.
+  - `test-clipboard.sh`: todo 134 no-mark copy `Set a mark first` echo is
+    verified in the host status log on that input; the later view query expects
+    the stale echo cleared by the following `command run mark set` input.
 - `# serial: 1` remains on `078-m7-tree-sitter.sh` (CPU/10MiB timing stress).
   `126/127/128` no longer serialize: each runs its own top-level script with
   private Weston/runtime/socket and passed concurrent repeat stress.
