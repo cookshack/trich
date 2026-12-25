@@ -847,6 +847,8 @@ static void host_confirm_dialog_message(const Host *h, char *out, size_t cap) {
     snprintf(out, cap, "Focus Code session for %s?", target);
   else if (strcmp(h->host_prompt_kind, "process-open-log") == 0)
     snprintf(out, cap, "Open instance logs for %s?", target);
+  else if (host_docker_confirm_kind(h->host_prompt_kind))
+    snprintf(out, cap, "Stop %s?", target);
   else if (strcmp(h->host_prompt_kind, "vc-apply-reverse") == 0)
     snprintf(out, cap, "Looks like hunk is already applied. Reverse it?");
   else
@@ -5350,6 +5352,7 @@ static int host_prompt_is_confirm(const char *kind) {
           strcmp(kind, "close-buffer") == 0 ||
           strcmp(kind, "vc-apply-reverse") == 0 ||
           host_processes_confirm_kind(kind) ||
+          host_docker_confirm_kind(kind) ||
           host_quit_kind(kind));
 }
 
@@ -6786,6 +6789,10 @@ int host_prompt_submit(Host *h) {
     (void)host_processes_confirm_submit(h, kind, "prompt");
     return 1;
   }
+  if (host_docker_confirm_kind(kind)) {
+    (void)host_docker_confirm_submit(h, kind, "prompt");
+    return 1;
+  }
   if (strcmp(kind, "quit-busy") == 0) {
     host_quit_after_busy_yes(h);
     return 1;
@@ -7641,6 +7648,8 @@ static int host_prompt_confirm_cancel(Host *h, const char *source) {
   host_prompt_confirm_action_log(h, "cancel", 2, source);
   if (host_processes_confirm_kind(h->host_prompt_kind))
     host_processes_confirm_cancel(h, h->host_prompt_kind, 2, source);
+  if (host_docker_confirm_kind(h->host_prompt_kind))
+    host_docker_confirm_cancel(h, h->host_prompt_kind, 2, source);
   host_prompt_clear(h, "cancel");
   return 1;
 }
@@ -7650,6 +7659,12 @@ static int host_prompt_confirm_no(Host *h, const char *source) {
   if (host_processes_confirm_kind(h->host_prompt_kind)) {
     host_prompt_confirm_action_log(h, "cancel", 1, source);
     host_processes_confirm_cancel(h, h->host_prompt_kind, 1, source);
+    host_prompt_clear(h, "cancel");
+    return 1;
+  }
+  if (host_docker_confirm_kind(h->host_prompt_kind)) {
+    host_prompt_confirm_action_log(h, "cancel", 1, source);
+    host_docker_confirm_cancel(h, h->host_prompt_kind, 1, source);
     host_prompt_clear(h, "cancel");
     return 1;
   }

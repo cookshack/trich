@@ -7893,6 +7893,8 @@ int host_scroll_by(Host *h, int delta) {
                         "scroll");
       return h->vc.scroll_top != before;
     }
+    if (host_docker_active(h))
+      return host_docker_scroll_by(h, delta, "scroll");
   }
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
@@ -8686,6 +8688,8 @@ int host_scroll_page_key(Host *h, const char *seq, const char *source) {
     return 0;
   if (h->pending_prefix[0] != '\0')
     host_pending_clear(h, "scroll_page");
+  if (host_special_on_active_pane(h) && host_docker_active(h))
+    return host_docker_page_key(h, seq, source ? source : "key");
   if (h->svc) {
     const ServiceViewEntry *fe = host_focused_entry(h);
 

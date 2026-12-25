@@ -892,6 +892,11 @@ int host_scroll_flush(Host *h) {
                           dy >= 0 ? "axis-down" : "axis-up", dy, "axis");
       return 1;
     }
+    if (host_docker_active(h)) {
+      if (dy != 0)
+        (void)host_docker_scroll_by(h, dy, "axis");
+      return 1;
+    }
   }
   if (host_scroll_async_active(h)) {
     const ServiceView *v = service_client_view(h->svc);
@@ -1656,6 +1661,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       host_vc_status_clean(h, out, cap, log_safe ? 0 : 1);
       return;
     }
+    if (host_special_on_active_pane(h) && host_docker_active(h) &&
+        !h->host_prompt_active) {
+      host_docker_status_text(h, out, cap, log_safe);
+      return;
+    }
     if (h->host_prompt_active && inline_prompt == 0 &&
         !(panel_prompt && log_safe == 0)) {
       size_t used;
@@ -1690,6 +1700,9 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       else if (strcmp(h->host_prompt_kind, "quit-unsaved") == 0)
         snprintf(out, cap, "Host prompt [quit-unsaved]: %s",
                  h->host_quit_message);
+      else if (strcmp(h->host_prompt_kind, "docker-stop") == 0)
+        snprintf(out, cap, "Host prompt [docker-stop]: Stop container? %s",
+                 h->host_prompt_target);
       else if (strcmp(h->host_prompt_kind, "code-new") == 0) {
         if (host_prompt_code_mounts_active(h)) {
           int selected = 0;
@@ -2727,7 +2740,8 @@ int host_hscroll_to(Host *h, int x, const char *source,
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
-       host_vc_active(h) || host_messages_active(h)))
+       host_vc_active(h) || host_messages_active(h) ||
+       host_docker_active(h)))
     return 0;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
@@ -2836,7 +2850,8 @@ int host_hscroll_by(Host *h, int delta, const char *source,
       (host_options_active(h) || host_buffers_active(h) ||
        host_describe_active(h) || host_about_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
-       host_vc_active(h) || host_messages_active(h)))
+       host_vc_active(h) || host_messages_active(h) ||
+       host_docker_active(h)))
     return 0;
   if (h->svc) {
     const ServiceView *v = service_client_view(h->svc);
@@ -3157,7 +3172,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
         (host_options_active(h) || host_buffers_active(h) ||
          host_describe_active(h) || host_about_active(h) ||
        host_describe_command_active(h) || host_man_active(h) ||
-         host_vc_active(h) || host_messages_active(h))) {
+         host_vc_active(h) || host_messages_active(h) ||
+         host_docker_active(h))) {
       if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE) {
         host_builtin_transition_ui(h, h->special.kind, "key", "close");
         (void)host_send_window_request(h, "bury", "");
@@ -3324,7 +3340,7 @@ int host_apply_key_seq(Host *h, const char *seq) {
                    h->options.active || host_buffers_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
                    host_describe_command_active(h) || host_man_active(h) ||
-                   host_vc_active(h);
+                   host_vc_active(h) || host_docker_active(h);
   if (h->pending_prefix[0] != '\0' &&
       h->host_prompt_active &&
       strcmp(h->host_prompt_kind, "describe-key") != 0 &&
@@ -3472,6 +3488,11 @@ int host_apply_key_seq(Host *h, const char *seq) {
       if (host_vc_page_key(h, key, "key"))
         return 1;
       return host_vc_key(h, key);
+    }
+    if (host_docker_active(h)) {
+      if (host_docker_page_key(h, key, "key"))
+        return 1;
+      return host_docker_key(h, key);
     }
     if (host_messages_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -3640,6 +3661,18 @@ int host_apply_text_input(Host *h, const char *text) {
         return 1;
       }
       if (host_vc_active(h)) {
+        if (text && text[0] && !text[1]) {
+          char tok[2];
+
+          tok[0] = text[0];
+          tok[1] = '\0';
+          if (text[0] == ' ')
+            return host_apply_key_seq(h, "Space");
+          return host_apply_key_seq(h, tok);
+        }
+        return 1;
+      }
+      if (host_docker_active(h)) {
         if (text && text[0] && !text[1]) {
           char tok[2];
 
@@ -4293,6 +4326,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
              !host_describe_active(h) && !host_about_active(h) &&
              !host_describe_command_active(h) && !host_options_active(h) &&
              !host_man_active(h) && !host_vc_active(h) &&
+             !host_docker_active(h) &&
              !host_messages_active(h) &&
              !(h->svc && host_focused_entry(h) &&
                host_entry_is_code(host_focused_entry(h)) &&
@@ -4850,7 +4884,7 @@ static int host_pointer_overlay_blocks(Host *h) {
     return 1;
   if (h->options.active || host_options_active(h) ||
       host_buffers_active(h) || host_man_active(h) ||
-      host_vc_active(h) ||
+      host_vc_active(h) || host_docker_active(h) ||
       host_describe_active(h) || host_about_active(h) ||
       host_describe_command_active(h) || host_messages_active(h))
     return 1;
@@ -5930,6 +5964,8 @@ static void host_sb_update_hover(Host *h) {
       near = 0;
     else if (host_vc_active(h))
       near = 0;
+    else if (host_docker_active(h))
+      near = 0;
     else if (h->svc) {
       const ServiceView *v = service_client_view(h->svc);
 
@@ -6671,6 +6707,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   }
   if (host_special_on_active_pane(h) || host_options_active(h) ||
       host_buffers_active(h) || host_man_active(h) || host_vc_active(h) ||
+      host_docker_active(h) ||
       host_about_active(h) || host_describe_active(h) ||
       host_describe_command_active(h) || host_messages_active(h)) {
     host_middle_result_log(h, "noop", "special", "", "", 0, 0, 0, 0, 0,
@@ -7550,6 +7587,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         host_prompt_confirm_action_log(h, "cancel", 1, "pointer");
         if (host_processes_confirm_kind(h->host_prompt_kind))
           host_processes_confirm_cancel(h, h->host_prompt_kind, 1, "pointer");
+        if (host_docker_confirm_kind(h->host_prompt_kind))
+          host_docker_confirm_cancel(h, h->host_prompt_kind, 1, "pointer");
         host_prompt_clear(h, "cancel");
       }
     }
@@ -7557,6 +7596,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       host_prompt_confirm_action_log(h, "cancel", 2, "pointer");
       if (host_processes_confirm_kind(h->host_prompt_kind))
         host_processes_confirm_cancel(h, h->host_prompt_kind, 2, "pointer");
+      if (host_docker_confirm_kind(h->host_prompt_kind))
+        host_docker_confirm_cancel(h, h->host_prompt_kind, 2, "pointer");
       host_prompt_clear(h, "cancel");
     }
     else
@@ -7680,6 +7721,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         (void)host_buffers_pointer_click(h, h->pointer_x, h->pointer_y);
       else if (host_options_active(h))
         (void)host_options_pointer_click(h, h->pointer_x, h->pointer_y);
+      else if (host_docker_active(h))
+        (void)host_docker_pointer_click(h, h->pointer_x, h->pointer_y,
+                                        "pointer");
       else if (host_man_active(h))
         (void)host_man_pointer_click(h, h->pointer_x, h->pointer_y,
                                      "pointer");
@@ -7698,6 +7742,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     if (host_buffers_active(h) &&
         host_buffers_pointer_click(h, h->pointer_x, h->pointer_y))
       return;
+    if (host_docker_active(h)) {
+      (void)host_docker_pointer_click(h, h->pointer_x, h->pointer_y,
+                                      "pointer");
+      return;
+    }
     if (host_man_active(h)) {
       (void)host_man_pointer_click(h, h->pointer_x, h->pointer_y, "pointer");
       return;
@@ -8135,6 +8184,8 @@ static int host_cursor_desired_kind(Host *h) {
     if (host_man_active(h))
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_vc_active(h))
+      return HOST_CURSOR_KIND_DEFAULT;
+    if (host_docker_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;
     if (host_describe_active(h) && !h->host_prompt_active)
       return HOST_CURSOR_KIND_DEFAULT;

@@ -957,6 +957,7 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   host_symbols_poll(h);
   host_man_poll(h);
   host_vc_poll(h);
+  host_docker_poll(h);
   if (h->vc.have_result && h->vc.result.ok && h->vc.result.path &&
       h->vc.result.path[0])
     snprintf(h->vc.path, sizeof(h->vc.path), "%s", h->vc.result.path);
@@ -2561,6 +2562,14 @@ man_script_done:
     if (host_messages_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "docker") == 0) {
+    if (host_docker_script(h, rest) != 0)
+      return -1;
+  }
+  else if (strcmp(cmd, "docker") == 0) {
+    if (host_docker_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "yell") == 0) {
     char *t = trim_script_rest(rest);
     char plain[1024];
@@ -3139,6 +3148,10 @@ man_script_done:
     if (!split_script_word(&c, tok, sizeof(tok)))
       return -1;
     dy = atoi(tok);
+    if (host_docker_active(h)) {
+      host_docker_scroll_by(h, dy, "script");
+      return 0;
+    }
     snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"dy\":%d",
              p && p->id ? p->id : "", dy);
     if (!host_send_window_request(h, "view-scroll", fields))
