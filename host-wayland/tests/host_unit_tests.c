@@ -1415,6 +1415,98 @@ static void test_ruler_geometry(void) {
                                 &g), 1, "ruler geometry re-enabled");
 }
 
+static void test_utility_ascii_helpers(void) {
+  char out[512];
+  char row[512];
+  char file[128];
+  char sym[128];
+  int line = 99;
+  const HostCommand *cmd;
+
+  host_ascii_char_acro(0, out, sizeof(out));
+  CHECK_STR(out, "NUL", "ascii acro NUL");
+  host_ascii_char_acro(31, out, sizeof(out));
+  CHECK_STR(out, "US", "ascii acro US");
+  host_ascii_char_acro(32, out, sizeof(out));
+  CHECK_STR(out, " ", "ascii acro space printable");
+  host_ascii_char_acro(65, out, sizeof(out));
+  CHECK_STR(out, "A", "ascii acro printable A");
+  host_ascii_char_acro(127, out, sizeof(out));
+  CHECK_STR(out, "DEL", "ascii acro DEL");
+  host_ascii_char_ctrl(0, out, sizeof(out));
+  CHECK_STR(out, "C-@", "ascii ctrl C-@");
+  host_ascii_char_ctrl(1, out, sizeof(out));
+  CHECK_STR(out, "C-a", "ascii ctrl C-a");
+  host_ascii_char_ctrl(27, out, sizeof(out));
+  CHECK_STR(out, "C-[", "ascii ctrl C-[");
+  host_ascii_char_ctrl(31, out, sizeof(out));
+  CHECK_STR(out, "C-_", "ascii ctrl C-_");
+  host_ascii_char_ctrl(65, out, sizeof(out));
+  CHECK_STR(out, "", "ascii ctrl printable empty");
+  host_ascii_char_spec(0, out, sizeof(out));
+  CHECK_STR(out, "\\0", "ascii spec NUL");
+  host_ascii_char_spec(7, out, sizeof(out));
+  CHECK_STR(out, "\\a", "ascii spec BEL");
+  host_ascii_char_spec(9, out, sizeof(out));
+  CHECK_STR(out, "\\t", "ascii spec HT");
+  host_ascii_char_spec(10, out, sizeof(out));
+  CHECK_STR(out, "\\n", "ascii spec LF");
+  host_ascii_char_spec(13, out, sizeof(out));
+  CHECK_STR(out, "\\r", "ascii spec CR");
+  host_ascii_char_spec(27, out, sizeof(out));
+  CHECK_STR(out, "\\e", "ascii spec ESC");
+  host_ascii_char_spec(1, out, sizeof(out));
+  CHECK_STR(out, "", "ascii spec SOH empty");
+  host_ascii_char_long(0, out, sizeof(out));
+  CHECK_STR(out, "Null", "ascii long Null");
+  host_ascii_char_long(23, out, sizeof(out));
+  CHECK_STR(out, "End of Transmission Block", "ascii long ETB");
+  host_ascii_char_long(31, out, sizeof(out));
+  CHECK_STR(out, "Unit Separator", "ascii long US");
+  host_ascii_binary(0, out, sizeof(out));
+  CHECK_STR(out, "0", "ascii binary 0");
+  host_ascii_binary(8, out, sizeof(out));
+  CHECK_STR(out, "1000", "ascii binary 8");
+  host_ascii_binary(127, out, sizeof(out));
+  CHECK_STR(out, "1111111", "ascii binary 127");
+  CHECK_INT(host_ascii_groups_per_row(0, 78), 4, "ascii default 800 cols groups");
+  CHECK_INT(host_ascii_groups_per_row(0, 40), 2, "ascii default narrow groups");
+  CHECK_INT(host_ascii_groups_per_row(0, 20), 1, "ascii default tiny groups");
+  CHECK_INT(host_ascii_groups_per_row(1, 78), 1, "ascii verbose 800 cols groups");
+  CHECK_INT(host_ascii_groups_per_row(1, 240), 4, "ascii verbose wide groups");
+  host_ascii_header_text(0, 4, 0, out, sizeof(out));
+  CHECK(strstr(out, "D  H   O C") != NULL, "ascii default header");
+  CHECK(strstr(out, "B") == NULL && strstr(out, "ctrl") == NULL,
+        "ascii default header hides verbose columns");
+  host_ascii_row_text(0, 0, 4, 0, row, sizeof(row));
+  CHECK(strstr(row, "  0  0   0 NUL") != NULL, "ascii default row 0 group");
+  CHECK(strstr(row, " 31 1f  37 US") != NULL, "ascii default row 0 end");
+  CHECK(strstr(row, "127 7f 177 DEL") != NULL, "ascii default row 127");
+  host_ascii_row_text(1, 1, 1, 0, row, sizeof(row));
+  CHECK(strstr(row, "  1  1       1   1 SOH C-a") != NULL,
+        "ascii verbose row B/ctrl");
+  CHECK(strstr(row, "Start of Heading") != NULL, "ascii verbose long name");
+  host_ascii_row_text(1, 7, 1, 0, row, sizeof(row));
+  CHECK(strstr(row, "\\a") != NULL && strstr(row, "Bell") != NULL,
+        "ascii verbose spec/long BEL");
+  host_ascii_row_text(1, 27, 1, 0, row, sizeof(row));
+  CHECK(strstr(row, "\\e") != NULL && strstr(row, "Escape") != NULL,
+        "ascii verbose spec/long ESC");
+
+  cmd = host_command_at(NULL, 0);
+  host_command_source_info(NULL, cmd, file, sizeof(file), &line, sym,
+                           sizeof(sym));
+  CHECK_STR(file, "host-wayland/host_commands.c",
+            "command source file builtin");
+  CHECK_STR(sym, "host_commands[]", "command source symbol builtin");
+  CHECK_INT(line, 0, "command source line intentionally unavailable");
+  host_command_source_info(NULL, NULL, file, sizeof(file), &line, sym,
+                           sizeof(sym));
+  CHECK_STR(file, "", "command source NULL file empty");
+  CHECK_STR(sym, "", "command source NULL symbol empty");
+  CHECK_INT(line, 0, "command source NULL line 0");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -1437,6 +1529,7 @@ int main(void) {
   test_docker_helpers();
   test_first_line_mode_detection();
   test_ruler_geometry();
+  test_utility_ascii_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

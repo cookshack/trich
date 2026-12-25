@@ -9636,8 +9636,6 @@ static const HostCommand host_commands[] = {
     host_cmd_docker_refresh, NULL, HOST_SURF_DOCKER },
   { "source", "Open described command source location", "", HOST_CTX_BOTH,
     host_cmd_source, NULL, HOST_SURF_ALL },
-  { "toggle verbose", "Toggle verbose ASCII table columns", "",
-    HOST_CTX_BOTH, host_cmd_toggle_verbose, NULL, HOST_SURF_ALL },
   { "save", "Save current buffer", "C-x C-s", HOST_CTX_BOTH, host_cmd_save,
     NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "save and exit", "Save all modified files and exit", "", HOST_CTX_BOTH,

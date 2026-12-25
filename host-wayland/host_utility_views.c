@@ -1698,7 +1698,7 @@ static void utility_draw_lines(Host *h, ShmBuffer *b,
     if (!lines[idx][0])
       continue;
     heading = strcmp(lines[idx], HOST_DESKEY_TITLE) == 0 ||
-              strcmp(lines[idx], "D") == 0 || lines[idx][0] == ' ' ||
+              strncmp(lines[idx], "  D  H", 6) == 0 ||
               (lines[idx][0] == 'D' && strstr(lines[idx], " H ") != NULL);
     (void)heading_title;
     if (heading)
