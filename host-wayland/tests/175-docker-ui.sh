@@ -550,7 +550,6 @@ start_fake() {
 
 run_docker_host() {
   name=$1
-  label=$2
   script=$3
   shift 3
   d="$D_DIR/$name"
@@ -1132,8 +1131,8 @@ for tokf in "$D_DIR"/*/runtime/token "$D_DIR"/*/runtime/host-token; do
     fail "token leaked into logs: $tokf"
   fi
 done
-if find "$D_DIR" -name '*.out' -o -name '*.err' -o -name '*.log' | \
-   xargs grep -lF 'SUPER_SECRET_TOKEN_136\|HUNTER2_SECRET\|CMD_SECRET_136\|/home/matt/secret\|secret.example' 2>/dev/null | \
+if find "$D_DIR" \( -name '*.out' -o -name '*.err' -o -name '*.log' \) -print0 | \
+   xargs -0 grep -lF 'SUPER_SECRET_TOKEN_136\|HUNTER2_SECRET\|CMD_SECRET_136\|/home/matt/secret\|secret.example' 2>/dev/null | \
    grep -v '/svc.log$' | grep -q .; then
   fail "secret/URL/path leaked into host logs"
 fi
