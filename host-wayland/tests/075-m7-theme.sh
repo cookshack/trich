@@ -565,16 +565,16 @@ assertPx(dc, 5, 100, darkBg, 'dark core content below top bar')
 // The top status bar and per-pane modeline row draw plain/emphasis text
 // using the active foreground; scan buffer content below both chrome rows
 // for light-background leftovers so chrome ink is not misread.
-// todo 167 draws the focused column indicator over the top-right content
-// cell with emphasis foreground; exclude that intentional overlay box.
+// todo 167/169 draws the focused 0-based column indicator over the top-right
+// content cell with emphasis foreground; require flush-left C0 and exclude
+// that intentional overlay box from the background leftover scan.
 const darkInd = fs.readFileSync(path.join(dir, 'dark-core.out'), 'utf8')
-  .match(/^info host_column_indicator .* x=(\d+) y=(\d+) w=(\d+) h=(\d+)/m)
+  .match(/^info host_column_indicator .* focused=1 visible=1 col=0 text="C0" .* x=(\d+) y=(\d+) w=(\d+) h=(\d+)/m)
+if (!darkInd) fail('dark core column indicator missing 0-based C0')
+const ix = Number(darkInd[1]), iy = Number(darkInd[2])
 let darkLight = count(dc, lightBg, 0, 38, dc.w, dc.h)
-if (darkInd) {
-  const ix = Number(darkInd[1]), iy = Number(darkInd[2])
-  darkLight -= count(dc, lightBg, ix, iy, ix + Number(darkInd[3]),
-                     iy + Number(darkInd[4]))
-}
+darkLight -= count(dc, lightBg, ix, iy, ix + Number(darkInd[3]),
+                   iy + Number(darkInd[4]))
 if (darkLight !== 0)
   fail('dark core contains light background pixels')
 if (count(dc, darkBar, 40, 38, dc.w, dc.h) > dc.w * 2)
