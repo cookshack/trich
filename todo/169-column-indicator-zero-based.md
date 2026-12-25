@@ -1,6 +1,6 @@
 # 169 — Column indicator is 0-based: flush left shows `C0` like Bred
 
-Status: in flight: agent/trich-todo-169-column-zero WIP `7edba53` (2026-12-25; planner sync #91) — host: make column indicator 0-based (C0 flush left); 172 close-x color merged baseline `49c7234`.
+Status: done 2026-12-25 — merged `2f79efc` (rebased 7edba53/e306896 onto 1d983e0): column indicator now 0-based (`C0` flush left, `C1` col1, `C10` col10, negative clamp 0; service/local geometries pass col0 directly, log/hash consistent, box width/right alignment 2/3+ chars preserved); updated host_unit 1203/0 checks, focused 198-column-indicator 0-based probes/click-through/palettes/scale2/core/hash parity, 075 dark-core C0 probe, host_internal comment + README/TEST-COVERAGE. Worker gates: build PASS, host_unit 1203/0, 198/075/197/191/129 twice PASS, full check attempts hit unrelated 050/030/126 flakes (all passed standalone); lead post-rebase host_unit 1267/0, focused 198 PASS + 075 PASS after one duplicate-pane flake rerun, canonical rebuilt fresh, tiers unchanged (209/159). Residual: headless Weston only; external consumers of col= now 0-based.
 Priority: p1
 Area: host column indicator overlay / display-column indexing / unit+PPM tests+docs
 Verified against: main `c5a31e6` (2026-12-25; planner sync #91; 172 done `49c7234`; in flight 169 WIP `7edba53`, 171 WIP `2d4d49e`; 170 branch pre-created at base `922271a` no WIP; includes merged 155/156/157/161-168 baselines)
