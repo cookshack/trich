@@ -767,17 +767,6 @@ func (vm *viewManager) loadActiveTab() {
 	vm.tabBarHidden = true
 }
 
-// tabIndexForPane reports whether p belongs to the single live root layout.
-func (vm *viewManager) tabIndexForPane(p *paneState) int {
-	if vm == nil || p == nil {
-		return -1
-	}
-	if _, n := findPaneNodeInRoot(vm.root, p.ID); n != nil {
-		return 0
-	}
-	return -1
-}
-
 // activateTabForPane validates that p belongs to the single live root layout;
 // there are no other area layouts to switch to.
 func (vm *viewManager) activateTabForPane(p *paneState) bool {
@@ -788,26 +777,6 @@ func (vm *viewManager) activateTabForPane(p *paneState) bool {
 		return true
 	}
 	return false
-}
-
-// activateAreaTab keeps the legacy helper shape for the single implicit area
-// record (index 0 only) and activates its active pane view.
-func (vm *viewManager) activateAreaTab(core *SliceCore, idx int, push bool) bool {
-	if vm == nil || idx != 0 || len(vm.tabs) == 0 {
-		return false
-	}
-	if vm.root == nil {
-		return false
-	}
-	if p := vm.activePaneState(); p != nil {
-		if p.View != "" && vm.byID[p.View] != nil {
-			vm.activateView(core, p, p.View, push)
-		} else {
-			vm.focus = ""
-		}
-	}
-	vm.syncActiveTab()
-	return true
 }
 
 // findPaneNodeInRoot walks a specific layout tree.
@@ -1228,19 +1197,6 @@ func (vm *viewManager) installViewInActivePane(core *SliceCore, viewID string, a
 	return p
 }
 
-// tabContainsView reports whether any pane in the area layout shows viewID.
-func tabContainsView(t *areaTab, viewID string) bool {
-	if t == nil || viewID == "" {
-		return false
-	}
-	for _, p := range walkPanes(t.Root) {
-		if p != nil && p.View == viewID {
-			return true
-		}
-	}
-	return false
-}
-
 // isTabBarHidden reports the permanent no-tab-bar state for the single live
 // implicit area layout record (always no reserved tab-bar row).
 func (vm *viewManager) isTabBarHidden() bool {
@@ -1262,21 +1218,6 @@ func (vm *viewManager) resetBlankZeroTabArea() {
 	vm.installImplicitTab()
 }
 
-// ensureActiveTab returns the single implicit area layout record, creating it
-// from the current blank root when needed (never allocates a new tab/pane if
-// the root already exists).
-func (vm *viewManager) ensureActiveTab() *areaTab {
-	if vm == nil {
-		return nil
-	}
-	if len(vm.tabs) > 0 && vm.tabs[0] != nil {
-		vm.activeTab = 0
-		vm.syncActiveTab()
-		return vm.tabs[0]
-	}
-	return vm.installImplicitTab()
-}
-
 // openViewCurrent displays viewID in the single area root. An existing pane
 // showing the view is activated; a detached view replaces the active pane's
 // current view (no new tab), leaving the previous view live in views/ring for
@@ -1293,13 +1234,6 @@ func (vm *viewManager) openViewCurrent(core *SliceCore, viewID string, push bool
 		return false
 	}
 	return vm.activateView(core, p, viewID, push)
-}
-
-// appendViewAsTab is retained only as a compatibility alias for old callers:
-// tabs no longer exist, so it installs the view in the active pane/split model
-// (replace/focus; no new tab is ever created).
-func (vm *viewManager) appendViewAsTab(core *SliceCore, viewID string, activate bool) *paneState {
-	return vm.installViewInActivePane(core, viewID, activate)
 }
 
 func (vm *viewManager) syncEditableViews(core *SliceCore, activateCurrent bool) *serviceViewRec {

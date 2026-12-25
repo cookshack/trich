@@ -222,7 +222,7 @@ func TestCloseBufferSingleViewSharedAcrossSplitPanesAndDuplicateRecords(t *testi
 	bufID := svc.core.Buffers[bIdx].ID
 	dup := svc.vm.newView(viewKindEditable, "document", "a.txt")
 	dup.BufferID = bufID
-	svc.vm.appendViewAsTab(svc.core, dup.ID, false)
+	svc.vm.installViewInActivePane(svc.core, dup.ID, false)
 	panes[1].History = append(panes[1].History, dup.ID)
 
 	// Close via a target id while b exists; both panes should fall back to b
@@ -582,7 +582,7 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 	roRec := ro.vm.newView(viewKindEditable, "document", "a.txt")
 	roRec.BufferID = roBuf.ID
 	ro.vm.byBufferID[roBuf.ID] = roRec
-	ro.vm.appendViewAsTab(ro.core, roRec.ID, true)
+	ro.vm.installViewInActivePane(ro.core, roRec.ID, true)
 	roSeq := ro.seq
 	roEvents := roIO.eventCount()
 	r = closeBufferReq(t, ro, roIO,
@@ -754,7 +754,7 @@ func TestCloseBufferCodeContainerStopSuccessMultipleViews(t *testing.T) {
 	dup.External.BufferID = "buf-one"
 	dup.External.ContainerRef = "c-one"
 	svc.vm.registerExternal(adapterID, "ses_one_dup", dup)
-	svc.vm.appendViewAsTab(svc.core, dup.ID, false)
+	svc.vm.installViewInActivePane(svc.core, dup.ID, false)
 	entry1.ViewIDs = append(entry1.ViewIDs, dup.ID)
 	ext2, entry2, adapter2 := addCloseContainerFixture(t, svc, work, "buf-two", "ses_two", "c-two", []string{"secret-two"})
 

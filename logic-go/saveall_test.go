@@ -109,7 +109,7 @@ func TestDomainListsHiddenDirtyFilesOnceAndBusySessions(t *testing.T) {
 	}
 	dup := svc.vm.newView(viewKindEditable, "document", "b.txt")
 	dup.BufferID = svc.core.Buffers[bIdx].ID
-	svc.vm.appendViewAsTab(svc.core, dup.ID, false)
+	svc.vm.installViewInActivePane(svc.core, dup.ID, false)
 	addSaveAllTestExternal(svc, "ses_main", "", "main", "main", "Fix parser", "build", "busy", true)
 	addSaveAllTestExternal(svc, "ses_sub", "ses_main", "subagent", "call", "scan tests", "explore", "running", true)
 	addSaveAllTestExternal(svc, "ses_retry", "", "main", "main", "Retry task", "planner", "retry", false)

@@ -375,10 +375,10 @@ async function testHorizontalAndTiny(root) {
     let rootNode = r.view.layout.root
 
     check(rootNode.orientation === 'horizontal' &&
-      rootNode.children[ 0 ].rect.y === 1 &&
+      rootNode.children[ 0 ].rect.y === 0 &&
       rootNode.children[ 0 ].rect.rows === 6 &&
-      rootNode.children[ 1 ].rect.rows === 6 &&
-      rootNode.children[ 1 ].rect.y === 7,
+      rootNode.children[ 1 ].rect.rows === 7 &&
+      rootNode.children[ 1 ].rect.y === 6,
       'default horizontal geometry mismatch: ' + JSON.stringify(rootNode.children.map(c => c.rect)))
 
     r = await svc.requestOp('pane', { action: 'resize', split: 'root', ratio: 0.3 })
@@ -386,17 +386,17 @@ async function testHorizontalAndTiny(root) {
     check(r.ok === true && r.orientation === 'horizontal' && r.ratio === 0.3 &&
       rootNode.ratio === 0.3 &&
       rootNode.children[ 0 ].rect.rows === 4 &&
-      rootNode.children[ 1 ].rect.rows === 8 &&
-      rootNode.children[ 1 ].rect.y === 5,
+      rootNode.children[ 1 ].rect.rows === 9 &&
+      rootNode.children[ 1 ].rect.y === 4,
       'horizontal ratio geometry mismatch: ' + JSON.stringify({ ratio: r.ratio, rects: rootNode.children.map(c => c.rect) }))
 
-    // content rows = 3 minus the 1-row area tab bar = 2 at 3x4 window: min
-    // 1 cell per side for horizontal splits.
+    // content rows = 3 at a 3x4 window (no tab-bar row): min 1 cell per side
+    // for horizontal splits.
     r = await svc.requestOp('apply', { event: [ 'resize', 3, 4 ] })
     check(r.ok === true, 'resize tiny failed')
     r = await svc.requestOp('pane', { action: 'resize', split: 'root', ratio: 0.9 })
     rootNode = r.view.layout.root
-    check(r.ok === true && rootNode.children[ 0 ].rect.rows === 1 &&
+    check(r.ok === true && rootNode.children[ 0 ].rect.rows === 2 &&
       rootNode.children[ 1 ].rect.rows === 1,
       'tiny horizontal clamp mismatch: ' + JSON.stringify(rootNode.children.map(c => c.rect)))
 
@@ -445,7 +445,7 @@ async function testNestedCloseAndRestore(root) {
       layout.root.children[ 0 ].rect.cols === 32 &&
       layout.root.children[ 1 ].rect.cols === 48 &&
       layout.root.children[ 1 ].children[ 0 ].rect.rows === 7 &&
-      layout.root.children[ 1 ].children[ 1 ].rect.rows === 15,
+      layout.root.children[ 1 ].children[ 1 ].rect.rows === 16,
       'nested ratio geometry mismatch: ' + JSON.stringify(layout.root).slice(0, 320))
 
     r = await svc.requestOp('restore-save')
@@ -467,7 +467,7 @@ async function testNestedCloseAndRestore(root) {
     check(layout.root.kind === 'split' && layout.root.orientation === 'horizontal' &&
       layout.root.ratio === 0.3 &&
       layout.root.children[ 0 ].rect.rows === 7 &&
-      layout.root.children[ 1 ].rect.rows === 15,
+      layout.root.children[ 1 ].rect.rows === 16,
       'close sibling split ratio not preserved: ' + JSON.stringify(layout.root).slice(0, 280))
 
     // New split starts at default 0.5; existing root ratio stays 0.3.
@@ -510,7 +510,7 @@ async function testNestedCloseAndRestore(root) {
     check(r.ok === true &&
       !Object.prototype.hasOwnProperty.call(innerAfter, 'ratio') &&
       innerAfter.children[ 0 ].rect.rows === 11 &&
-      innerAfter.children[ 1 ].rect.rows === 11,
+      innerAfter.children[ 1 ].rect.rows === 12,
       'resize after restore to default failed: ' + JSON.stringify(r).slice(0, 240))
   }
   finally {
@@ -535,7 +535,7 @@ async function testNestedCloseAndRestore(root) {
       layout.root.children[ 0 ].rect.cols === 40 &&
       layout.root.children[ 1 ].rect.cols === 40 &&
       layout.root.children[ 1 ].children[ 0 ].rect.rows === 11 &&
-      layout.root.children[ 1 ].children[ 1 ].rect.rows === 11,
+      layout.root.children[ 1 ].children[ 1 ].rect.rows === 12,
       'old restore without ratios did not default 50/50: ' + JSON.stringify(layout.root).slice(0, 320))
   }
   finally {

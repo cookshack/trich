@@ -454,7 +454,7 @@ func TestProcessFocusSessionOwnScopeAndOpenLog(t *testing.T) {
 	ext.BufferID = "buf-1"
 	extRec.External = ext
 	svc.vm.registerExternal(extAdapterRef(ext), "ses_main", extRec)
-	svc.vm.appendViewAsTab(svc.core, extRec.ID, true)
+	svc.vm.installViewInActivePane(svc.core, extRec.ID, true)
 	// Refocus processes view so the focus-session action must navigate away.
 	fr := procCall(t, svc, ioc, fmt.Sprintf(`{"v":1,"id":"fvp","op":"focus","view":"%s"}`, procViewID))
 	if fr["ok"] != true {

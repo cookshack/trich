@@ -542,7 +542,9 @@ async function main() {
       'large open-dir final entries_total mismatch: ' + openListing.entries_total +
       ' want ' + rootTotal)
     check(JSON.stringify(r.view).length < 96 * 1024, 'large open-dir payload unbounded')
-    r = await c.request('open-file', { path: 'edit.txt', base: 'workspace' })
+    r = await c.request('open-file', {
+      path: 'edit.txt', base: 'workspace', open_in: 'split', orientation: 'vertical',
+    })
     check(r.ok === true, 'open edit.txt failed')
     const seq0 = (await c.request('view')).seq
 

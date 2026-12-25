@@ -167,10 +167,10 @@ trich-service --protocol stdio --protocol-version 0
   absolute listing paths equal to/inside the active workspace/profile root are
   normalized to canonical relative paths such as `.`, while outside-root,
   `..`, alias and symlink-unsafe paths are skipped/dropped without being
-  accepted or followed; stale-view empty tabs/panes receive a valid fallback
-  view or a fresh scratch view/tab, while a canonical blank 0-tab area layout
-  with no view refs/tabs/focus is kept as a valid 0-tab area without synthetic
-  fallback). A successful salvage prints one bounded safe
+  accepted or followed; stale-view empty panes receive a valid fallback view or a fresh scratch
+  view, while a canonical blank single-area layout with no view refs/focus
+  (including legacy 0-tab blank files) is kept as a valid blank single implicit
+  area without synthetic fallback). A successful salvage prints one bounded safe
   `trich-slice: restore: salvaged views_skipped=... views_repaired=...
   layout_repairs=... ring_refs_dropped=... domain_refs_dropped=...
   reasons=... events=...` line (fixed reason codes/counts/allowlisted view
@@ -850,15 +850,15 @@ for a future omnisearch queue are specified in
 | `save-as` | edit | yes | `path` (work-relative, absolute, `..`, or symlink path attempt), optional `overwrite` bool, optional `view` (default focused editable), optional `base_seq` | Save the target editable buffer to the attempted path atomically (temp+fsync+rename; parent must exist; existing targets require `overwrite:true` and are rejected with structured `file_exists` + `overwrite_required:true` otherwise). Updates the buffer path/title/layout/domain, clears modified and `modified_on_disk`, refreshes the file baseline to the new path, sets echo `Saved as <path>`, preserves text/point/mark/undo/redo, rejects invalid path syntax (NUL/control/drive prefix), non-regular/directory/binary targets (`invalid_request`/`event_failed`/`binary_file`/`already_open`), and lets OS permission/mount errors surface structurally, rejects non-editable/Code/Dir views with `read_only_view`; focused/targeted shell/compile output views reject with structured `not_file_buffer` (editable true/file false/transient/no_mutation) without creating/writing files or touching `seq`; returns `path`/`old_path`/`created`/`overwritten`/`echo`/`view`; works for legacy and windowed views. |
 | `save-all` | edit | yes | optional `overwrite` bool, optional `base_seq` | Save every modified editable file-backed buffer in `core.Buffers` in buffer-ID order (hidden/buried buffers and buffers whose tab was closed included; deduplicated by buffer ID; `*scratch*`/non-file buffers excluded) through the normal atomic temp+fsync+rename save path. Each dirty buffer is attempted independently; card 019's disk-stat baseline guard applies per buffer and surfaces `file_changed_on_disk` with `overwrite_required:true`/`modified_on_disk:true` instead of silently overwriting unless `overwrite:true`; any failure leaves that buffer `modified:true` and reports safe bounded `name`/`path`/`view`/`code`/`error` metadata (never text/secrets). Returns top-level `ok` (false if any failed), `total`/`saved`/`failed`, `code:"save_all_failed"` + safe `error` (`N/M saves failed: names`, bounded) on failure, and nested `save_all:{total,saved,failed,saved_names,saved_views,saved_items,failures}` where every detail array is capped independently at 1024 entries and `save_all.truncated:true` is set if any array was clipped (top-level `total`/`saved`/`failed` remain complete; every dirty buffer is always attempted). Zero dirty buffers is a no-op with `ok:true,noop:true,total:0,saved:0,failed:0`, no `seq` bump and no publish. When at least one buffer is saved, failed/saved dirty flags are updated per buffer, saved views' `dirtyFrom`/baselines refresh, one `seq++`/snapshot is published (with `view`/`echo`), and the response includes `view`/`echo`; all-failed leaves files/state/`seq` unchanged. Invalid `overwrite` types return `invalid_request`; read-only roles return `capability_denied`; stale `base_seq` returns `conflict`, all with no mutation. |
 | `revert-buffer` | edit | yes | optional `view` (default focused editable), optional `base_seq` | Reload the target editable buffer's file from disk without writing to disk; absolute/`..`/symlink paths are attempted with OS semantics. Preserves point/mark clamped to the new text length, resets undo/redo, clears modified and `modified_on_disk`, refreshes the file baseline from the reloaded stat, sets echo `Reverted`; rejects missing files (`file_not_found`), directories/non-regular/binary/invalid-syntax paths, non-editable/Code/Dir views (`read_only_view`), and read-only roles; focused/targeted shell/compile output views are transient non-files and reject with structured `not_file_buffer` (no disk read/write, no `seq`, no diagnostics reset; user edits remain); returns `path`/`reverted`/`changed`/`discarded_modified`/`point`/`echo`/`view`; works for legacy and windowed views. |
-| `close-buffer` | edit | yes | optional target (`view`/`session`/`path`/`dir`, default focused/active view), optional `base_seq` | Trich `close buffer` for all view kinds: editable document buffers, Dir listing buffers, rendered Markdown views, persistent built-in views, Code/external session views (static and container-backed), shell/compile output views and top/processes views: for an editable target remove the buffer from `core.Buffers`, remove every editable view record for that buffer from `views`/indexes, all pane layout/history references and area-tab placement, focus and the MRU `ring`; for a Dir listing target remove its view record from `views`/`byID`/`byDirPath`, pane layout/history references and area-tab placement, focus, the MRU `ring` and its botched watcher state, leaving document buffers and the filesystem untouched; for a built-in target remove its `views`/`byID`/`byBuiltin`/pane/history/area-tab occurrence and `ring` entry (later `builtin` open creates a fresh record/ID). All publish a normal snapshot with `seq++`. Remaining buffers keep ids/text/undo/point/modified intact. If a pane would become empty and another live view remains it takes a deterministic live fallback view in ring/stable order; in a hidden-bar/tabless final tab this fallback stays on screen with `layout.tab_bar_hidden:true` and never resurrects the tab bar or blanks live panes. Closing the truly last remaining buffer/view remains the safe structured `last_buffer` refusal (`no_mutation:true`, no panes blanked/bar shown); legacy canonical 0-tab blank areas remain valid for restore compatibility. Layout tree/other panes/sessions are preserved and no dangling view ids remain in layout/state/restore (`restore-save` and loaded restore validate without closed refs). Returns `ok:true, action:"close-buffer"`, `closed_view_id`, `closed_view_ids`, `closed_kind`, `closed_buffer` (buffer name or view title), `closed_buffer_id` (editable only), optional `closed_dir` (Dir only), optional `closed_builtin` (built-in surface only), optional `closed_session`/`closed_adapter`/`closed_adapter_id`/`closed_external_buffer` (Code/external only), optional `container_stopped`/`closed_container` (container-backed Code only), optional `closed_surface`/`output_terminated` (output/processes only), `focus`, `fallback_view`, `fallback_created`, `pane` and `view`. Unknown/stale targets return `view_not_found`, stale `base_seq` returns `conflict`, invalid shapes return `invalid_request` (all with `no_mutation:true` and no seq/event change); container-backed Code close preflights the shared `code-session` supervisor stop before any view/layout mutation; stop success removes all views for that external buffer/session plus dynamic adapter/container entry/secrets and publishes snapshot/seq, while supervisor failure/unavailable returns structured `supervisor_error` with `no_mutation:true` (retryable; views/layout/seq untouched); static external Code views without a container remove view/index only; output close cancels the owning shell/run process and discards the transient editable output text/undo/point/mark (no file dirty prompt), and processes close stops the sampler when unreferenced; read-only roles return `capability_denied` with no mutation. Scratch/unnamed editable buffers are plain editable buffers here; host prompting for dirty file-backed buffers is a host concern. |
+| `close-buffer` | edit | yes | optional target (`view`/`session`/`path`/`dir`, default focused/active view), optional `base_seq` | Trich `close buffer` for all view kinds: editable document buffers, Dir listing buffers, rendered Markdown views, persistent built-in views, Code/external session views (static and container-backed), shell/compile output views and top/processes views: for an editable target remove the buffer from `core.Buffers`, remove every editable view record for that buffer from `views`/indexes, all pane layout/history references, focus and the MRU `ring`; for a Dir listing target remove its view record from `views`/`byID`/`byDirPath`, pane layout/history references, focus, the MRU `ring` and its botched watcher state, leaving document buffers and the filesystem untouched; for a built-in target remove its `views`/`byID`/`byBuiltin`/pane/history occurrence and `ring` entry (later `builtin` open creates a fresh record/ID). All publish a normal snapshot with `seq++`. Remaining buffers keep ids/text/undo/point/modified intact. If a pane would become empty and another live view remains it takes a deterministic live fallback view in ring/stable order; the no-tab area keeps `layout.tab_bar_hidden:true` with no reserved bar row and never blanks live panes. Closing the truly last remaining buffer/view remains the safe structured `last_buffer` refusal (`no_mutation:true`, no panes blanked/bar shown); legacy canonical 0-tab blank areas restore as a blank single implicit area. Layout tree/other panes/sessions are preserved and no dangling view ids remain in layout/state/restore (`restore-save` and loaded restore validate without closed refs). Returns `ok:true, action:"close-buffer"`, `closed_view_id`, `closed_view_ids`, `closed_kind`, `closed_buffer` (buffer name or view title), `closed_buffer_id` (editable only), optional `closed_dir` (Dir only), optional `closed_builtin` (built-in surface only), optional `closed_session`/`closed_adapter`/`closed_adapter_id`/`closed_external_buffer` (Code/external only), optional `container_stopped`/`closed_container` (container-backed Code only), optional `closed_surface`/`output_terminated` (output/processes only), `focus`, `fallback_view`, `fallback_created`, `pane` and `view`. Unknown/stale targets return `view_not_found`, stale `base_seq` returns `conflict`, invalid shapes return `invalid_request` (all with `no_mutation:true` and no seq/event change); container-backed Code close preflights the shared `code-session` supervisor stop before any view/layout mutation; stop success removes all views for that external buffer/session plus dynamic adapter/container entry/secrets and publishes snapshot/seq, while supervisor failure/unavailable returns structured `supervisor_error` with `no_mutation:true` (retryable; views/layout/seq untouched); static external Code views without a container remove view/index only; output close cancels the owning shell/run process and discards the transient editable output text/undo/point/mark (no file dirty prompt), and processes close stops the sampler when unreferenced; read-only roles return `capability_denied` with no mutation. Scratch/unnamed editable buffers are plain editable buffers here; host prompting for dirty file-backed buffers is a host concern. |
 | `subscribe` | read-only | no | optional `since_seq` (non-negative int) | Create a subscription on this connection and receive coalesced snapshot updates. |
-| `open-file` | edit | yes | `path`, optional `line`/`col` (1-based), `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, optional `create` bool, optional `base_seq` | Open/switch an editable document surface at line/col. `open_in:"split"` splits the active pane (orientation default `vertical`), shows the document's view in the new focused split pane of the active area tab (`active_pane`/`focus` = new pane, scroll 0), and leaves the source pane's view/scroll/history and all other area tabs untouched; a newly opened document is not added to the source pane, while an already-open document's existing pane occurrences stay where they are (so the view ID may appear in multiple panes). `open_in:"current"` keeps the existing replace/append/activate behavior. `create:true` creates a missing file at the attempted path (`O_EXCL` 0644, parent must exist) before opening and returns `created`; default missing-file behavior is unchanged; absolute/`..`/symlink paths are attempted with OS semantics. Opening establishes (or lazily re-establishes) the editable buffer's runtime file baseline for external-change detection. |
-| `focus` | edit | yes | `view` or `session` or `path` or `dir` or `pane` (optionally combined with a view target), optional `base_seq` | Focus/activate a surface (or pane's view). A plain `pane` focuses that pane (activating its owning area tab when needed). `pane` plus `view`/`session`/`path`/`dir` shows that view in the named pane (activating the pane's area tab). Without `pane`, a view target prefers the active pane when it is actively showing the view, then the first pane actively showing it in the active area tab, then panes in other area tabs in tab/layout order, then the active/containing pane; a detached view opens in the active pane. |
-| `tab` | edit | yes | `action:"add"\|"select"\|"next"\|"prev"\|"close"`, optional target (`view`/`session`/`path`/`dir`), optional `tab_id`, `tab_index?`, `pane`, `base_seq` | Area/window tab operations. Tabs live at the area/window level (`layout.tabs`), not per pane; each tab owns its own split tree of panes. `add` duplicates the active area tab/layout with fresh tab and pane IDs and makes the clone active and clears hidden-bar state; on a legacy 0-tab area `add` creates a fresh `*scratch*` tab/view/buffer with fresh IDs, active/focused and normal `seq` bump/publication so the bar reappears. `select` targets by `tab_id`, 0-based `tab_index`, or a view/session/path/dir target (optionally constrained by `tab_index`; active tab wins when the view is in multiple tabs) and switches layouts/focus/history. `next`/`prev` cycle area tabs with wrap-around. `close` closes the targeted/active area tab (`changed:true`, `closed_tab_id`/`closed_tab`/`tab_index`); closing a non-last tab removes it, prunes views shown only by it from the MRU `ring` (view records stay live), activates the deterministic neighbor and keeps the bar visible down to one visible tab. **Closing the last/only visible tab keeps that tab, its layout/panes/views/focus/scroll/history/ring exactly live in the hidden-bar/tabless state**: `layout.tabs` keeps the one live tab with active tab/index retained, `layout.tab_bar_hidden:true`, panes at `y:0` with full content rows, and focus/ring unchanged (no `last_tab` refusal, no blanking, no pane reset); the bar returns only when a new tab opens. In hidden-bar/tabless state `select`/`next`/`prev`/`close` are deterministic structured no-ops/errors (`event_failed`, `reason:"tab_bar_hidden"`, `no_mutation:true`) with no `seq` bump/publication. On a legacy 0-tab area `select`/`next`/`prev`/`close` remain structured no-ops/errors (`invalid_request`/`event_failed`, no `tab_bar_hidden` field) with no mutation. Response fields include `action`, `focus`, `pane`, `tabs` (count), `tab_id`, `tab`, `active_tab_index`, additive `tab_bar_hidden`; `add` adds `tab_index`, `close` adds `changed`/`closed_tab_id`/`closed_tab`/`tab_index`. Unknown `tab_id` returns `tab_not_found`, out-of-range/malformed requests `invalid_request`, stale `base_seq` `conflict`, read-only roles `capability_denied`, all with `no_mutation:true`. |
-| `pane` | edit | yes | `action:"split"\|"focus"\|"close"\|"max"\|"resize"`, `orientation?`, target view/session/path/dir, optional `pane`, `base_seq`; for `resize`: `split?` (deterministic split path such as `root`/`root.1`) or `pane?` with optional `orientation:"vertical"\|"horizontal"` and `edge:"left"\|"right"\|"top"\|"bottom"`, plus exactly one of `ratio` (fraction in (0,1), clamped 0.1..0.9) or `delta` (-1..1) | Pane operations act within the active area tab or the area tab owning an explicitly targeted pane (activating that tab as needed). `split` operates on an explicit `pane` source (else the active pane) and duplicates the targeted view/session/path/dir (else the source pane's `View`, else empty) into a new focused pane in the same area-tab layout: active pane/focus = new pane, single `view`, scroll 0, and the source pane's view/scroll/history and every other pane/area tab stay untouched; source and new pane may share one view ID. `close`/`max` resolve an explicit `pane` first, else a view target via `paneForView` (active tab active pane if showing it, then active-tab panes, then other tabs in tab/layout order); `close` removes the target/active pane leaf, collapses its parent split to the sibling (preserving a sibling split's ratio), and focuses a deterministic sibling pane (last pane rejects `last_pane` with no mutation; closed views remain detached/preserved for reopen, so closing one pane never deletes views/buffers); `max` closes all other panes preserving the target/active pane's view/scroll/history and deterministic focus (single-pane no-op; non-active target becomes active with its view focused). Wire layout keeps `kind:"pane"` leaves with `id`/`rect`/`view`/`scroll`/`viewport`/`history` and `kind:"split"` orientation (`horizontal` = panes stacked top/bottom, `vertical` = frames side-by-side); panes never carry tab fields. `resize` updates the target split's first-child ratio, recomputes pane rects (clamped to at least 2 cells per side when the split has room; default 0.5 keeps legacy 50/50 geometry), bumps `seq`/publishes with audit, returns `{ok, action:"resize", split, orientation, ratio, previous_ratio, changed}`, and is a no-op (`changed:false, no_mutation:true`) for an unchanged ratio. Split addressing is child-path indexing from the active tab's root binary tree (`root`, `root.0`, `root.1`, ...) recomputed deterministically after split/close/max; an unknown path or pane leaf returns `split_not_found`, unknown pane `pane_not_found`, malformed/role/edge mismatches `invalid_request`, stale `base_seq` `conflict`, read-only roles `capability_denied`, all with `no_mutation:true` and no `seq` bump. New splits start at 0.5; canonical `.state`/`.frame`/`.trace` contracts are unchanged by resize. |
-| `history` | edit | yes | `action:"back"\|"forward"`, optional `pane`, `base_seq` | Per-pane navigation history back/forward; explicit `pane` targets that pane (and its owning area tab), otherwise the active pane. Pane copies of a view across panes or area tabs keep independent histories, scroll, and layout placement; a history step mutates only the targeted pane. |
-| `view-scroll` | edit | yes | target (`pane` or `view`/`session`/`path`/`dir`), optional `x`/`y`/`dx`/`dy`, `base_seq` | Set/scroll a pane viewport (works for editable, external-stream, listing, and persistent built-in surfaces). Explicit `pane` wins (and targets its owning area tab); a view target resolves the active pane when showing it, then a pane actively showing it in the active area tab, then panes in other area tabs in tab/layout order, so duplicate copies do not scatter scroll into a hidden pane; response reports the targeted `pane`. Scroll clamping/reveal math uses per-pane content rows (`viewport.content_rows`; raw `viewport.rows`/`rect.rows` stay unchanged): non-Dir panes report `modeline_rows=1`/`content_rows=rows-1` and subtract fixed pane chrome (processes header rows); Dir panes report `modeline_rows=0`/`content_rows=rows` because the pinned path header is the top modeline-equivalent row, subtracting only the one fixed Dir path-header row, so editable and Dir bottom-end scroll reach the final line/entry and split panes clamp independently. Built-in views whose host-rendered line count is not known by the service preserve bounded per-pane scroll (0..1000000) until a live `builtin action:"select"` `line_count` is supplied. |
-| `open-dir` | edit | yes | optional `path` (default `.`; work/profile-relative, absolute, `..`, and symlink paths attempted; bounded `@samples` and registered `@home` aliases accepted), `open_in:"current"\|"split"`, `orientation?`, `show_hidden?` bool, `show_backups?` bool, `base_seq` | Open/switch a structured Dir listing surface in the pane/layout. `open_in:"split"` follows the same placement rule as `open-file`: split the active pane, show the Dir view in the new focused split pane of the active area tab (scroll 0), and leave the source pane's view/scroll/history and other area tabs untouched; a newly created listing is not added to the source pane, while an existing Dir view's source pane occurrence remains (so the view ID may appear in multiple panes). `open_in:"current"` keeps replace/append/activate behavior; `@home` and `@samples` aliases support current only (split rejected). Ordinary paths are attempted with normal OS semantics; the active buffer cwd and profile places/roots are default bases, not allow-lists. Default `show_hidden`/`show_backups` are `false` like Electron Bred (`dir.show.hidden`/`dir.show.backups`): names starting `.` and names ending `~` are hidden from the listing/rows/cursor/selection/marks/reveal/sort/filter/watcher (listings stay entry-only with no synthetic parent row). Optional booleans on open/reopen set the listing visibility flags (and refresh/re-baseline the watcher); invalid types return `invalid_request` with no mutation or `seq` bump. Responses add `show_hidden`/`show_backups`. Large listings (>512 entries or >2 ms synchronous budget) are read by a bounded background worker; the response is only sent after the complete listing is applied atomically (never a stale/partial final listing). Large `@home` listings use the same bounded probe/worker path while preserving alias validation and fixed alias paths/titles. While that read is pending, `open-dir`/`dir`/`goto-home`/`close-buffer`/`restore-save` requests are queued in arrival order (bound 64; overflow returns `queue_full` with `no_mutation:true`,`queue_bound:64`), while unrelated typing/Code/scroll/state/lifecycle requests continue immediately and observe `lifecycle dir_async`. |
+| `open-file` | edit | yes | `path`, optional `line`/`col` (1-based), `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, optional `create` bool, optional `base_seq` | Open/switch an editable document surface at line/col in the single area root; opening never creates a tab. `open_in:"split"` splits the active pane (orientation default `vertical`), shows the document's view in the new focused split pane (`active_pane`/`focus` = new pane, scroll 0), and leaves the source pane's view/scroll/history untouched; a newly opened document is not added to the source pane, while an already-open document's existing pane occurrences stay where they are (so the view ID may appear in multiple panes). `open_in:"current"` activates the view's existing pane when shown, otherwise replaces the active pane's current view in place (the previous view stays live in `views`/ring for MRU switching; explicit `replace:true` is the same current-pane replacement). `create:true` creates a missing file at the attempted path (`O_EXCL` 0644, parent must exist) before opening and returns `created`; default missing-file behavior is unchanged; absolute/`..`/symlink paths are attempted with OS semantics. Opening establishes (or lazily re-establishes) the editable buffer's runtime file baseline for external-change detection. |
+| `focus` | edit | yes | `view` or `session` or `path` or `dir` or `pane` (optionally combined with a view target), optional `base_seq` | Focus/activate a surface (or pane's view) in the single area root. A plain `pane` focuses that pane. `pane` plus `view`/`session`/`path`/`dir` shows that view in the named pane. Without `pane`, a view target prefers the active pane when it is actively showing the view, then the first pane in layout order showing it; a detached view replaces the active pane's current view (previous view stays live in `views`/ring). |
+| `tab` | edit | yes (compatibility op; unsupported result) | optional `action`, `view`/`session`/`path`/`dir`, `tab_id`, `tab_index`, `pane`, `base_seq` | **Area tabs were removed (todo 156).** The op remains in the protocol for compatibility but never executes multi-tab semantics: every request returns a structured `ok:false`, `code:"unsupported"`, `reason:"tabs_removed"`, `no_mutation:true` with no `seq` bump or publication (role/base_seq preconditions still apply: read-only is `capability_denied`, stale `base_seq` is `conflict`). There is one area root frame/pane tree with no tab bar; use the shared MRU buffer ring (`buffers`/`focus`/`open-file`/`bury`) and `pane` splits to switch/place views. Canonical `.state`/`.frame`/`.trace`/restore compatibility is retained by one implicit layout record at `layout.tabs[0]` (`id:"tab-0"`, `active_tab:"tab-0"`, `active_tab_index:0`, `tab_bar_hidden:true`), never user-visible and never multi-tab. |
+| `pane` | edit | yes | `action:"split"\|"focus"\|"close"\|"max"\|"resize"`, `orientation?`, target view/session/path/dir, optional `pane`, `base_seq`; for `resize`: `split?` (deterministic split path such as `root`/`root.1`) or `pane?` with optional `orientation:"vertical"\|"horizontal"` and `edge:"left"\|"right"\|"top"\|"bottom"`, plus exactly one of `ratio` (fraction in (0,1), clamped 0.1..0.9) or `delta` (-1..1) | Pane operations act within the single area root layout. `split` operates on an explicit `pane` source (else the active pane) and duplicates the targeted view/session/path/dir (else the source pane's `View`, else empty) into a new focused pane: active pane/focus = new pane, single `view`, scroll 0, and the source pane's view/scroll/history and other panes stay untouched; source and new pane may share one view ID. `close`/`max` resolve an explicit `pane` first, else a view target via `paneForView` (active pane if showing it, then first pane in layout order); `close` removes the target/active pane leaf, collapses its parent split to the sibling (preserving a sibling split's ratio), and focuses a deterministic sibling pane (last pane rejects `last_pane` with no mutation; closed views remain detached/preserved for reopen, so closing one pane never deletes views/buffers); `max` closes all other panes preserving the target/active pane's view/scroll/history and deterministic focus (single-pane no-op; non-active target becomes active with its view focused). Wire layout keeps `kind:"pane"` leaves with `id`/`rect`/`view`/`scroll`/`viewport`/`history` and `kind:"split"` orientation (`horizontal` = panes stacked top/bottom, `vertical` = frames side-by-side); panes never carry tab fields. `resize` updates the target split's first-child ratio, recomputes pane rects (clamped to at least 2 cells per side when the split has room; default 0.5 keeps legacy 50/50 geometry), bumps `seq`/publishes with audit, returns `{ok, action:"resize", split, orientation, ratio, previous_ratio, changed}`, and is a no-op (`changed:false, no_mutation:true`) for an unchanged ratio. Split addressing is child-path indexing from the area root binary tree (`root`, `root.0`, `root.1`, ...) recomputed deterministically after split/close/max; an unknown path or pane leaf returns `split_not_found`, unknown pane `pane_not_found`, malformed/role/edge mismatches `invalid_request`, stale `base_seq` `conflict`, read-only roles `capability_denied`, all with `no_mutation:true` and no `seq` bump. New splits start at 0.5; canonical `.state`/`.frame`/`.trace` contracts are unchanged by resize. |
+| `history` | edit | yes | `action:"back"\|"forward"`, optional `pane`, `base_seq` | Per-pane navigation history back/forward; explicit `pane` targets that pane, otherwise the active pane. Pane copies of a view across panes keep independent histories, scroll, and layout placement; a history step mutates only the targeted pane. |
+| `view-scroll` | edit | yes | target (`pane` or `view`/`session`/`path`/`dir`), optional `x`/`y`/`dx`/`dy`, `base_seq` | Set/scroll a pane viewport (works for editable, external-stream, listing, and persistent built-in surfaces). Explicit `pane` wins; a view target resolves the active pane when showing it, then the first pane in layout order showing it, so duplicate copies do not scatter scroll into a hidden pane; response reports the targeted `pane`. Scroll clamping/reveal math uses per-pane content rows (`viewport.content_rows`; raw `viewport.rows`/`rect.rows` stay unchanged): non-Dir panes report `modeline_rows=1`/`content_rows=rows-1` and subtract fixed pane chrome (processes header rows); Dir panes report `modeline_rows=0`/`content_rows=rows` because the pinned path header is the top modeline-equivalent row, subtracting only the one fixed Dir path-header row, so editable and Dir bottom-end scroll reach the final line/entry and split panes clamp independently. Built-in views whose host-rendered line count is not known by the service preserve bounded per-pane scroll (0..1000000) until a live `builtin action:"select"` `line_count` is supplied. |
+| `open-dir` | edit | yes | optional `path` (default `.`; work/profile-relative, absolute, `..`, and symlink paths attempted; bounded `@samples` and registered `@home` aliases accepted), `open_in:"current"\|"split"`, `orientation?`, `show_hidden?` bool, `show_backups?` bool, `base_seq` | Open/switch a structured Dir listing surface in the single area root/layout. `open_in:"split"` follows the same placement rule as `open-file`: split the active pane, show the Dir view in the new focused split pane (scroll 0), and leave the source pane's view/scroll/history untouched; a newly created listing is not added to the source pane, while an existing Dir view's source pane occurrence remains (so the view ID may appear in multiple panes). `open_in:"current"` activates an existing showing pane, otherwise replaces the active pane's current view in place (no tab; previous view stays live in `views`/ring); `@home` and `@samples` aliases support current only (split rejected). Ordinary paths are attempted with normal OS semantics; the active buffer cwd and profile places/roots are default bases, not allow-lists. Default `show_hidden`/`show_backups` are `false` like Electron Bred (`dir.show.hidden`/`dir.show.backups`): names starting `.` and names ending `~` are hidden from the listing/rows/cursor/selection/marks/reveal/sort/filter/watcher (listings stay entry-only with no synthetic parent row). Optional booleans on open/reopen set the listing visibility flags (and refresh/re-baseline the watcher); invalid types return `invalid_request` with no mutation or `seq` bump. Responses add `show_hidden`/`show_backups`. Large listings (>512 entries or >2 ms synchronous budget) are read by a bounded background worker; the response is only sent after the complete listing is applied atomically (never a stale/partial final listing). Large `@home` listings use the same bounded probe/worker path while preserving alias validation and fixed alias paths/titles. While that read is pending, `open-dir`/`dir`/`goto-home`/`close-buffer`/`restore-save` requests are queued in arrival order (bound 64; overflow returns `queue_full` with `no_mutation:true`,`queue_bound:64`), while unrelated typing/Code/scroll/state/lifecycle requests continue immediately and observe `lifecycle dir_async`. |
 | `dir` | edit | yes | optional `action` (`refresh`, `up`, `back`, `navigate`, `move`, `select`, `enter`, `open`, `filter`, `sort`, `show-hidden`, `show-backups`, `create`, `mkdir`, `rename`, `delete`, `copy`, `mark`, `clear-marks`, `delete-marks`, `copy-marks`, `chmod`, `touch`, `link`, `reveal`), `view?`, `pane?`, action fields (`delta`, `index`/`row`, `value`, `path`/`name`, `from`, `to`, `content`, `mode`, `target`, `link`, `dest`, `recursive`, `open_in`, `orientation`, `toggle`, `show_hidden?` bool, `show_backups?` bool), `base_seq` | Listing state op: refresh/navigate/move/select/filter/sort/open (`navigate` takes a required `path` validated through normal Dir navigation rules, pushes history when the path changes, resets cursor/title/listing like navigation, and is used by host header path links; `up` climbs to the canonical parent (including past configured roots), `@samples` remains read-only/allows only same-path `navigate`, `/` is a safe no-op); sort accepts `name`/`size`/`time` and explicit `name-asc`/`name-desc`/`size-asc`/`size-desc`/`time-asc`/`time-desc`; legacy aliases normalize like Electron Bred (`name` -> `name-asc`, `size` -> `size-asc`, `time` -> `time-desc`) and `listing.sort`/restore-save use the canonical field-direction value; `toggle:true` flips direction for same field or adopts the requested/default direction for a new field; directories and files sort as one intermingled list by field/direction with no kind grouping, equal keys tie by name ascending then path, and time uses entry mtime; visibility actions `show-hidden`/`show-backups` toggle their flag (or set it from the optional `show_hidden`/`show_backups` boolean on that request), and generic optional `show_hidden`/`show_backups` booleans set visibility alongside another action; toggling re-reads the directory, preserves selection when still visible, clamps cursor/selection safely, and re-baselines the watcher with the new flags; invalid/non-boolean flags return `invalid_request` with no mutation/`seq` bump; file ops (`create`/`mkdir`/`rename`/`delete`/`copy` with `O_EXCL`/no-overwrite, normal OS/symlink path-attempt semantics and syntactic/root rejection, `invalid_path`/`already_exists`/`not_found`/`not_empty`; child names/paths are byte-exact with no numeric coercion or leading-zero stripping so literal `02`/`002` are distinct from sibling `2`, trailing `/` is normalized only by `path.Clean`, and `already_exists` reports the exact attempted path including files/symlinks/dangling links); file-op names/paths are byte-exact: `create`/`mkdir`/`rename`/`copy`/`link` preserve leading zeros and numeric-looking names (`02` is distinct from `2`, `002`, `02.txt`) with no numeric coercion or normalization, and `already_exists` reports the exact attempted path when that path (file/dir/symlink/dangling link) exists; metadata/link ops: `chmod` (`path`/`name` or selected entry, `mode` string: 1-4 octal digits or Electron/coreutils symbolic grammar with `[ugoa]*[-+=][rwxXst]*`/class-copy clauses, process umask applied to omitted who, regular/dir target with normal symlink resolution, returns updated `mode` as 4-digit octal), `touch` (existing regular file or dir target, normal symlink resolution, sets atime/mtime to now without creating or changing content), `link` (destination `to`/`path`/`name`/`link`/`dest`/`destination`, target `target`/`from`/`source` or selected entry; creates a symlink to the attempted target, rejecting existing destination/self/invalid-syntax/control; missing targets may be linked dangling); all three are edit-role, `base_seq`-checked, refresh the listing/watcher baseline, return `target` (and `mode` for chmod / `link_target` for link), and leave files/seq unchanged on structured error (`invalid_request`/`invalid_path`/`not_found`/`already_exists`/`conflict`); large-listing `refresh`/`up`/`back`/`enter`/`open`/`reveal`/visibility refreshes use the same off-loop read and queue semantics as `open-dir`; marks (`mark`/`clear-marks`; rename remaps marks incl directory descendants, delete prunes, copy keeps source marks; hidden/backup marks stay stored but are filtered from `marks` responses/listing while hidden); bulk `delete-marks` (dirs need `recursive:true`, prevalidated) and `copy-marks` (`to` existing dir, recursive dirs, conflict/path-attempt prevalidation with no partial copies) all edit-role/no-seq-on-error; `reveal` file/dir selection in the Dir view (a filtered hidden/backup target is not selected unless its visibility flag is on). Responses keep `ok/view/action/path/view_id` and add `target`/`marks`/`mode`/`link_target`/`show_hidden`/`show_backups` where useful. |
 | `goto-home` | edit | yes | optional `replace?` bool (default `true`), optional `open_in:"current"` | Register/canonicalize `$HOME` as the bounded ephemeral `@home` Dir alias and open/replace its listing (`Dir ~`). Rejects symlinked, missing, non-directory, unreadable or control-byte HOME (`dir_symlink`/`dir_missing`/`dir_not_dir`/`dir_unreadable`/`invalid_path`/`home_unavailable`) with no mutation or `seq` bump; responses contain only the fixed alias path/title and entry count, never the absolute path. `@home` listings are read/saved through bounded-root descriptors (large listings use the shared bounded probe/async worker path, so the response is sent only after the complete listing is applied and typing/lifecycle requests stay responsive while it is pending); mutating Dir ops/marks are rejected and alias buffers/listings are skipped by restore. |
 | `goto-definition` | edit | yes | — (uses focused editable buffer point) | Resolve the identifier at point (`[._a-zA-Z0-9]`, or the byte just before point) using work-root `TAGS.mjs` JSON-line objects, classic `tags`, then `TAGS`; mirrors Trich's literal-first tag pattern matching (with regex fallback) and dotted `Ed.divW` heuristic, then opens the tag target at its line/column and returns `word`/`path`/`line`/`col`/`tag`/`point` plus the view snapshot. Missing tags return `missing_tag` (`Missing: <word>`), no tags file returns `no_tags` (`goto definition: no tags`), Dir/Code/non-editable targets return `not_editable`; absolute, `..`, outside-workspace and symlink tag targets are attempted with OS semantics, invalid syntax/control/drive paths are rejected (`tag_path_escapes`), unreadable/missing targets return `tag_unreadable`/`tag_not_found`, and failures never bump `seq`. |
@@ -923,74 +923,76 @@ Notes:
   errors; `link` creates a symlink to the attempted target path (relative
   targets stay relative, missing targets may be dangling).
 
-### Area tabs, split duplication, and duplicate-view targeting (todo 034/041)
+### Single area root, split duplication, and duplicate-view targeting (todo 034/041/156)
 
-Tabs belong to the area/window: one ordered tab list with one active tab, and
-each area tab owns its own split tree of frames/panes. One view ID can still
-appear in multiple panes (split duplicates the current view) and the same tab
-can be duplicated by `tab action:"add"`. The wire layout keeps `kind:"pane"`
-leaves carrying a single `view` plus `scroll`/`viewport`/`history`, and
-`kind:"split"` nodes; area tabs are top-level `layout.tabs` metadata with
-`layout.active_tab`/`layout.active_tab_index`, while `layout.root` is the
-active tab's layout tree. Panes carry no per-pane tab fields.
+There are no user-visible window/area tabs. The area owns one frame/pane split
+tree (splits preserved: multiple panes, orientation/ratio/history/scroll/focus)
+with no tab bar and no reserved tab-bar row; each pane shows exactly one view.
+One view ID can still appear in multiple panes (split duplicates the current
+view), and buffer switching uses the shared MRU buffer ring (`focus`,
+`open-file`, `bury`, `buffers`). The wire layout keeps `kind:"pane"` leaves
+carrying a single `view` plus `scroll`/`viewport`/`history`, and `kind:"split"`
+nodes. **Canonical contract decision:** for `.state`/`.frame`/`.trace`/restore
+schema compatibility the layout retains one implicit area layout record at
+`layout.tabs[0]` (`id:"tab-0"`, `view`/`title`/`kind` metadata for the active
+pane's view, `active_tab:"tab-0"`, `active_tab_index:0`,
+`tab_bar_hidden:true`) and the same `root` tree mirrored at top level. That
+record is never user-visible and never multi-tab; all panes start at `y:0` and
+use the full content rows.
 
-- **Area tabs:** `tab action:"add"` clones the active area tab's complete
-  layout/focus/views into a new tab with fresh tab/pane IDs (source tab
-  untouched) and activates it; `select` targets `tab_id`, `tab_index`, or a
-  view target (optionally with `tab_index`); `next`/`prev` cycle area tabs;
-  `close` removes a non-last tab (leaving view records live for reopen,
-  pruning no-longer-shown views from the MRU ring, and activating the
-  deterministic neighbor); closing the last/only visible tab keeps that tab's
-  layout/panes/views/focus/history/ring live in the hidden-bar/tabless state
-  (`layout.tab_bar_hidden:true`, no reserved row, `select`/`next`/`prev`/
-  repeated `close` are `tab_bar_hidden` no-ops) and the bar returns only when
-  a new tab opens. Legacy canonical 0-tab blank layouts remain supported and
-  `add` on them creates a fresh blank `*scratch*` tab/view that reveals the
-  bar. Area tab IDs are stable
-  (`tab-N`) across add/switch/restore; `layout.tabs[]` entries carry
-  `id`/`view`/`title`/`kind` derived from the tab's primary/active-pane view.
+- **Placement (no tab creation):** every open/create/replace path — `open-file`,
+  `open-dir`, built-ins, Markdown, Code session create/attach/subagent lanes,
+  top/processes, shell/compile/runline output, restore — installs the view by
+  replacing the active pane's current view in place, or into the requested
+  split (`open_in:"split"`, `pane split`). The previous view stays live in
+  `views`/the shared MRU ring for switching; background Code/subagent views may
+  stay detached until focused via the ring/attention. No path creates a tab or
+  tab bar. `open-file`/`open-dir` with `open_in:"split"` split the active pane
+  and show the opened document/Dir view in the new focused pane while leaving
+  the source pane untouched (an already-open view's existing pane occurrence
+  remains where it is, so a view ID may appear in multiple panes).
+- **Removed tab op:** `tab` remains accepted only as a structured compatibility
+  error: every action returns `ok:false`, `code:"unsupported"`,
+  `reason:"tabs_removed"`, `no_mutation:true` with no `seq` bump/publication
+  (role/base_seq preconditions still apply). No tab ID/action/index semantics
+  execute and multi-tab requests are deterministic no-ops.
 - **Split placement:** `pane action:"split"` takes its source as explicit
   `pane` else the active pane and its view as an explicit
   `view`/`session`/`path`/`dir` target else the source pane's `view`; it
-  operates within the area tab owning the source pane (activating that tab as
-  needed), duplicates that view into a new focused pane in the same tab
-  (`view`, scroll 0) leaving the source pane's view/scroll/history and every
-  other pane/area tab untouched (empty source creates an empty pane).
-  `open-file`/`open-dir` with `open_in:"split"` split the active pane and show
-  the opened document/Dir view in the new focused pane while leaving the
-  source pane and other area tabs untouched; a new document/listing is not
-  added to the source pane, while an already-open view's existing pane
-  occurrence remains where it is, so the view ID may appear in multiple panes.
-  New splits start at ratio 0.5; no other pane or area tab is mutated.
-- **Explicit pane wins:** wherever an op takes `pane` (`focus`, `tab`,
-  `history`, `view-scroll`, `pane focus/close/max/split/resize`), that pane is
-  targeted directly across every area tab; explicit `pane` plus a
-  view/session/path/dir target on `focus` shows that view in the named pane
-  (`view_not_found` if the view does not exist).
-- **`paneShowingView` (active-tab preference):** active pane if it shows the
-  view, else the first pane in active-tab layout order showing it, else the
-  first pane in other area tabs in tab/layout order showing it, else
-  `paneForView`. Used by `focus` without explicit `pane`, `attention`
-  focus/next/prev, `view-scroll` with a view target, and the published surface
-  `scroll`/`viewport` summary.
+  duplicates that view into a new focused pane (`view`, scroll 0) leaving the
+  source pane's view/scroll/history and other panes untouched (empty source
+  creates an empty pane). New splits start at ratio 0.5.
+- **Explicit pane wins:** wherever an op takes `pane` (`focus`, `history`,
+  `view-scroll`, `pane focus/close/max/split/resize`), that pane is targeted
+  directly in the single root; explicit `pane` plus a view/session/path/dir
+  target on `focus` shows that view in the named pane (`view_not_found` if the
+  view does not exist).
+- **`paneShowingView` (active-pane preference):** active pane if it shows the
+  view, else the first pane in layout order showing it, else `paneForView`.
+  Used by `focus` without explicit `pane`, `attention` focus/next/prev,
+  `view-scroll` with a view target, and the published surface `scroll`/
+  `viewport` summary.
 - **`paneForView` (active-pane fallback):** active pane if it shows the view,
-  else the first pane in active-tab layout order showing it, else the first
-  pane in other area tabs in tab/layout order showing it. Used by `pane
-  close`/`max` with a view target, `bury`, and other view-target operations
-  (e.g. Code session attach/open). `history` uses the explicit pane or active
-  pane (copies across panes/tabs keep independent histories); `view-scroll`
-  uses explicit pane, else `paneShowingView` for a view target, else active
-  pane.
+  else the first pane in layout order showing it. Used by `pane close`/`max`
+  with a view target, `bury`, and other view-target operations (e.g. Code
+  session attach/open). `history` uses the explicit pane or active pane
+  (copies across panes keep independent histories); `view-scroll` uses explicit
+  pane, else `paneShowingView` for a view target, else active pane.
 - **Lifecycle/restore:** `pane close` removes only the target/active pane leaf
-  from its area tab (existing views/buffers stay indexed/detached for reopen)
-  and collapses its parent split to the sibling preserving a sibling split's
-  ratio, focusing the surviving sibling's deterministic active pane when the
-  closed pane was active; closing the last pane rejects `last_pane` with no
-  mutation. `pane max` closes all other panes in that area tab preserving the
-  target/active pane's view/scroll/history and deterministic focus. Restore
-  preserves area tabs with per-tab layouts, active tab/index, duplicated
-  tabs/views, cross-pane duplicate view IDs, per-pane history/scroll, active
-  pane and focus, and migrates legacy v1 per-pane tabs deterministically.
+  (existing views/buffers stay indexed/detached for reopen) and collapses its
+  parent split to the sibling preserving a sibling split's ratio, focusing the
+  surviving sibling's deterministic active pane when the closed pane was
+  active; closing the last pane rejects `last_pane` with no mutation. `pane
+  max` closes all other panes preserving the target/active pane's
+  view/scroll/history and deterministic focus. Restore preserves the single
+  root/split layout, duplicated pane views, per-pane history/scroll, active
+  pane and focus. Legacy restore files with multiple area tabs or legacy v1
+  per-pane-tab layouts migrate deterministically: the active tab's tree becomes
+  the live root (active pane occurrence selected per pane), and views unique to
+  other tabs/extra legacy occurrences remain live/detached in `views` and the
+  shared MRU ring so no buffer is lost; tab metadata/duplicate layout is dropped
+  safely and invalid/extra tab metadata is salvaged; 0-tab blank layouts
+  normalize to a blank single implicit area.
 
 ### Service responsiveness under load (additive, todo 031)
 
@@ -1201,12 +1203,12 @@ objects live in `layout` and `domain`:
   "layout": {
     "active_pane": "pane-0", "focus": "view-0",
     "tabs": [{"id": "tab-0", "view": "view-0", "title": "Code: Fix parser", "kind": "external-stream"}],
-    "active_tab": "tab-0", "active_tab_index": 0,
+    "active_tab": "tab-0", "active_tab_index": 0, "tab_bar_hidden": true,
     "root": {
       "kind": "pane", "id": "pane-0",
-      "rect": {"x": 0, "y": 1, "cols": 80, "rows": 22},
+      "rect": {"x": 0, "y": 0, "cols": 80, "rows": 23},
       "view": "view-0", "scroll": {"x": 0, "y": 0},
-      "viewport": {"cols": 80, "rows": 22, "first_line": 0},
+      "viewport": {"cols": 80, "rows": 23, "first_line": 0},
       "history": ["view-0"], "history_index": 0
     }
   },
@@ -1253,7 +1255,9 @@ objects live in `layout` and `domain`:
   (`idle`|`busy`|`running`|`done`|`stopped`|`error`), streamed `parts`
   (with tool input/output/status), `permissions`/`pending_permission`,
   `questions`/`pending_question`, and `prompt` queue/blocked state. Subagent
-  lanes attach to the parent's area as tabs (separate views/tabs) and remain separate sessions/views.
+  lanes create separate views in the single area (main takes the active pane;
+  background subagent lanes stay live/detached in views/ring) and remain
+  separate sessions/views.
   Tool diff parts carry additive `additions`/`deletions`/`hunks` counts; diff
   lines carry an additive `line` (new-file line parsed from `@@` hunk headers)
   and per-diff-row `open-file` actions use that line. Tool-error parts
@@ -1266,20 +1270,17 @@ objects live in `layout` and `domain`:
   activates the owning view in the pane actively showing it (active pane
   first, then first showing pane in layout order), else the active/containing
   pane.
-- Layout: the area owns an ordered top-level `tabs` list (`id`/`view`/`title`/
-  `kind` metadata for each tab's primary/active-pane view), `active_tab`
-  (tab ID) and `active_tab_index` (0-based; both omitted for a 0-tab area),
-  and `root` is the active tab's layout tree (pane rects start at `y:1` when
-  the tab bar row is visible and `y:0` with full content rows when the bar is
-  hidden: `layout.tab_bar_hidden:true` for the hidden-bar/tabless live area, or
-  legacy 0-tab blank areas with no tabs/active tab). `tab_bar_hidden` is
-  additive/omitted when false and distinct from legacy 0-tab layouts. `root`
-  is either a `pane`
-  or a `split` (`orientation: vertical|horizontal`, `children` with rects);
-  panes carry one `view`, `scroll`, `viewport`, and `history` (never per-pane
-  tabs/active_tab/tab_index). Pane rects are computed deterministically from the
-  context size (content rows = size rows - 1, minus one tab-bar row when tabs
-  exist). Additive pane viewport geometry keeps raw `viewport.rows` equal to
+- Layout: there is one area root layout tree with no tab bar. For canonical
+  compatibility `layout.tabs` always contains exactly one implicit layout
+  record at index 0 (`id:"tab-0"`, `view`/`title`/`kind` metadata for the
+  active pane's view), with `active_tab:"tab-0"`, `active_tab_index:0` and
+  `tab_bar_hidden:true`; it is never user-visible and never multi-tab.
+  `root` is the single layout tree (pane rects always start at `y:0` and use
+  the full content rows; no reserved tab-bar row): either a `pane` or a
+  `split` (`orientation: vertical|horizontal`, `children` with rects); panes
+  carry one `view`, `scroll`, `viewport`, and `history` (never per-pane
+  tabs/active_tab/tab_index). Pane rects are computed deterministically from
+  the context size (content rows = size rows - 1). Additive pane viewport geometry keeps raw `viewport.rows` equal to
   `rect.rows` and adds bounded `modeline_rows` plus `content_rows`
   (partitioning raw rows, >=0): non-Dir surfaces keep `modeline_rows=1` plus
   `content_rows=rows-1` and service scroll/reveal/window row math uses content
@@ -1293,14 +1294,16 @@ objects live in `layout` and `domain`:
   bounded 0.1..0.9, default 0.5) emitted only when non-default so existing
   default snapshots remain byte-identical; `pane action:"resize"` addresses
   splits by deterministic child-path (`root`, `root.0`, `root.1`, ...). A split
-  duplicates the active view into a new pane in the same tab without changing
-  the source pane, so one view ID may appear in multiple panes; each pane keeps
-  its own scroll/history. Surface `scroll`/`viewport` report the showing
-  occurrence (active pane first, then first showing pane in active-tab layout
-  order), and restore preserves area tabs with independent layouts, duplicated
-  tabs, cross-pane duplicate view IDs, active tab/index, active pane, focus and
-  per-pane history/scroll. See "Area tabs, split duplication, and duplicate-view
-  targeting" above for the complete placement and resolution rules.
+  duplicates the active view into a new pane without changing the source pane,
+  so one view ID may appear in multiple panes; each pane keeps its own
+  scroll/history. Surface `scroll`/`viewport` report the showing occurrence
+  (active pane first, then first showing pane in layout order), and restore
+  preserves the single root/split layout, cross-pane duplicate view IDs, the
+  implicit single tab record, active pane, focus and per-pane history/scroll.
+  Legacy multi-tab restore files migrate to this single root with other-tab
+  views preserved detached in the MRU ring. See "Single area root, split
+  duplication, and duplicate-view targeting" above for the complete placement
+  and resolution rules.
 - Dir listing: `listing` carries `kind:"dir"`, `path` (work-relative or the
   absolute/`..` attempt as given), `parent` (keyboard parent-navigation target
   metadata, omitted/empty when no canonical parent), `header` (todo 116
@@ -1438,9 +1441,9 @@ objects live in `layout` and `domain`:
   errors, and duplicate discovery/restore-ref session de-dupe; structured
   `adapter_error` leaves `seq`/view/state unchanged and leaks no token/password.
 - **Host client:** the C Wayland host parses `layout`/`views`/`external`/
-  `listing`, renders the single area tab bar (hidden at 0 tabs), pane rects,
-  active surface lines/cursor/focus,
-  and routes focus/tab/pane/scroll/Dir/Code semantic ops with
+  `listing`, renders pane rects with no tab bar (host companion 157 removes
+  tab-bar rendering/commands/keys), active surface lines/cursor/focus,
+  and routes focus/pane/scroll/Dir/Code semantic ops with
   `source:"window"`, `actor:"window"`, and `base_seq`. Host script steps
   (`--script`, `--ppm-step-dir`) provide deterministic headless Weston
   acceptance for Code+subagent -> file jump/edit/search/save/split -> return,
@@ -1480,7 +1483,7 @@ processes, sockets, tokens, or workspaces.
 
 1. Start a v1 service with `--restore-file PATH` (file absent is fresh, path
    configured). Build state through normal semantic ops (Code main/subagent
-   views, editable buffers, panes/tabs/focus/history/scroll, prompt/permission
+   views, editable buffers, panes/focus/history/scroll, prompt/permission
    state).
 2. A command-role client calls `restore-save`. The service encodes and
    atomically replaces `PATH` (`0600`). Or start without `--restore-file` and
@@ -1492,9 +1495,9 @@ processes, sockets, tokens, or workspaces.
 4. Restart the service with the same launch cwd, `--context-id`, `--restore-file`,
    and opencode adapter. The file is validated/loaded before serving. The first
    usable frame immediately contains restored editable buffers/point/mark/
-   modified text, layout tree/tabs/rects (including additive split `ratio`
-   fields; old files without ratios restore at 0.5), active pane/tab, focus,
-   pane scroll, and view history; Code/subagent views carry restored identity/
+   modified text, layout tree/rects (including additive split `ratio`
+   fields; old files without ratios restore at 0.5), single implicit area
+   record, active pane, focus, pane scroll, and view history; Code/subagent views carry restored identity/
    placement/title/status/prompt/permission/question UI state with
    `external.reattach:"pending"` and no streamed parts.
 5. OpenCode session/subagent reattach runs asynchronously without blocking the
@@ -1559,32 +1562,32 @@ processes, sockets, tokens, or workspaces.
        "kind": "editable", "active_pane": "pane-1", "focus": "view-0",
        "root": {"kind": "split", "orientation": "vertical",
                 "ratio": 0.4,
-                "rect": {"x": 0, "y": 1, "cols": 80, "rows": 11},
+                "rect": {"x": 0, "y": 0, "cols": 80, "rows": 12},
                 "children": [
                   {"kind": "pane", "id": "pane-0",
-                   "rect": {"x": 0, "y": 1, "cols": 32, "rows": 11},
+                   "rect": {"x": 0, "y": 0, "cols": 32, "rows": 12},
                    "view": "view-2",
                    "scroll": {"x": 0, "y": 3},
                    "history": ["view-0", "view-2", "view-1", "view-2"],
                    "history_index": 3},
                   {"kind": "pane", "id": "pane-1",
-                   "rect": {"x": 32, "y": 1, "cols": 48, "rows": 11},
+                   "rect": {"x": 32, "y": 0, "cols": 48, "rows": 12},
                    "view": "view-0", "scroll": {"x": 0, "y": 0},
                    "history": ["view-0"], "history_index": 0}
                 ]}}
     ],
-    "active_tab": "tab-0", "active_tab_index": 0,
+    "active_tab": "tab-0", "active_tab_index": 0, "tab_bar_hidden": true,
     "root": {"kind": "split", "orientation": "vertical",
              "ratio": 0.4,
-             "rect": {"x": 0, "y": 1, "cols": 80, "rows": 11},
+             "rect": {"x": 0, "y": 0, "cols": 80, "rows": 12},
              "children": [
                {"kind": "pane", "id": "pane-0",
-                "rect": {"x": 0, "y": 1, "cols": 32, "rows": 11},
+                "rect": {"x": 0, "y": 0, "cols": 32, "rows": 12},
                 "view": "view-2", "scroll": {"x": 0, "y": 3},
                 "history": ["view-0", "view-2", "view-1", "view-2"],
                 "history_index": 3},
                {"kind": "pane", "id": "pane-1",
-                "rect": {"x": 32, "y": 1, "cols": 48, "rows": 11},
+                "rect": {"x": 32, "y": 0, "cols": 48, "rows": 12},
                 "view": "view-0", "scroll": {"x": 0, "y": 0},
                 "history": ["view-0"], "history_index": 0}
              ]}
@@ -1626,25 +1629,24 @@ Restore file rules:
   editable files to recompute fresh baselines (clearing any stale on-disk flag,
   while modified restored text keeps its persisted text and a current-disk
   baseline so saving is safe when disk did not change). `point`/`mark` are
-  clamped to text bounds; per-pane `scroll`/history, area tabs, per-tab
-  layouts, active tab/index, active pane and focus are restored. Restore
-  version 1 accepts both the area-tab schema (`layout.tabs[]` with per-tab
-  `id`/`view`/`title`/`kind`/`active_pane`/`focus`/`root`, plus top-level
-  `active_tab`/`active_tab_index` and the active layout in `layout.root`) and
-  legacy per-pane-tab layouts (pane nodes with `tabs`/`active_tab`/
-  `active_tab_index` and no area `layout.tabs`); legacy tabs migrate
-  deterministically into area tabs, preserving duplicate occurrences, active
-  occurrence selection, cross-pane duplicate view IDs, per-pane history/scroll
-  and focus without dangling view/pane IDs. Restore files with a canonical
-  0-tab layout (blank root with no view references, no tabs/active-tab/focus)
-  remain valid, round-trip as an area with no visible tab bar and live
-  detached view records preserved (no synthetic fallback tab/view), and a
-  later `tab add`/open-file creates the first visible tab normally. Hidden-bar/
-  tabless live areas persist their tab(s)/roots/focus/panes and additive
-  `layout.tab_bar_hidden:true` (no blank root, panes at `y:0`); loading restores
-  the same live tabs/views/hidden bar, a new tab clears hidden state, legacy
-  0-tab files remain safe, and socket startup's implicit launch-dir Dir view
-  starts in hidden-bar state (cleared by an explicit new tab/file/Dir). Undo/redo stacks, the
+  clamped to text bounds; per-pane `scroll`/history, the single area layout
+  root, active pane and focus are restored. **Canonical decision (todo 156):**
+  new saves always write exactly one implicit layout record at `layout.tabs[0]`
+  (`id:"tab-0"`, `active_tab:"tab-0"`, `active_tab_index:0`,
+  `tab_bar_hidden:true`) mirroring the same root tree, preserving canonical
+  schema/wire compatibility without any multi-tab behavior. Restore version 1
+  accepts that single-record schema, legacy multi-tab layout files
+  (`layout.tabs[]` with per-tab `root`) and legacy per-pane-tab layouts (pane
+  nodes with `tabs`/`active_tab`/`active_tab_index`): the active tab's tree
+  becomes the live single area root and all other tabs'/extra occurrences'
+  views remain live as detached `views` entries in the shared MRU `ring` so no
+  buffer is lost, while tab/duplicate layout metadata is dropped and invalid
+  extra metadata is salvaged safely without dangling view/pane IDs. Legacy
+  blank/0-tab files (blank root with no view references/focus) normalize to a
+  blank single implicit area (no synthetic fallback view/tab, live detached
+  views preserved). Panes always use the full content rows (`y:0`, no reserved
+  tab-bar row), `layout.tab_bar_hidden:true` is always present, and socket
+  startup's implicit launch-dir Dir view lives in the same no-bar area. Undo/redo stacks, the
   kill ring/clipboard/region text, and an active minibuffer prompt/search are
   transient and never persisted or logged; loading a restore clears any
   in-memory kill-ring/clipboard state so prior text cannot cross restore
@@ -1730,12 +1732,13 @@ Restore file rules:
   markdown/builtin/output views are skipped (never accepted); malformed processes
   sort/filter/cursor/selected fields and listing fields repair to safe defaults;
   missing/unsafe buffer refs skip the referencing view. After view salvage,
-  area tabs/per-tab layouts/panes/history/active tab/pane/focus/current buffer
-  are repaired so no dangling `view-*`/tab/pane ids remain; skipped views are
-  removed from the MRU ring and domain refs, empty panes/tabs receive a
-  deterministic valid fallback view, and if no valid view remains an editable
-  view for a valid restored buffer (or a fresh `*scratch*` buffer/view) plus a
-  valid fallback tab is created. Structural layout corruption (invalid node
+  the single area root/panes/history/active pane/focus/current buffer and
+  implicit tab record are repaired so no dangling `view-*`/tab/pane ids remain;
+  skipped views are removed from the MRU ring and domain refs, empty panes
+  receive a deterministic valid fallback view, and if no valid view remains an
+  editable view for a valid restored buffer (or a fresh `*scratch*`
+  buffer/view) plus a valid fallback implicit record is created (canonical
+  blank layouts stay blank). Structural layout corruption (invalid node
   kind/split orientation/children/ratio or duplicate/invalid pane ids) and
   duplicate view/buffer/process-session identities remain fatal whole-file
   validation errors (`exit 2`).
@@ -1803,7 +1806,7 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
   logged and absent from legacy v1/restore files). Top-level `visible_lines`
   keeps only display-truncated viewport rows, and `rows`/external/listing rows
   are the windowed subset for active views.
-- Panes in the active area tab (and the focused view) carry
+- Live panes (and the focused view) carry
   `window: {start_line, lines[], line_count, content_revision,
   dirty_from_line?, truncated?, truncated_lines?, truncated_window?, limits}`.
   It is the pane's content viewport rows (minus the fixed Dir path-header row
@@ -1851,11 +1854,11 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
     multi-line inserts report the edit start line, not the post-edit point
     line). The existing M7-T16 line-5000 single-character edit satisfies both
     and still reports `5000`. It is never updated by cursor movement, scroll,
-    focus/tab/pane/history, mark/echo, or no-op/rejected events; it clears on
+    focus/pane/history, mark/echo, or no-op/rejected events; it clears on
     save and whenever the buffer is no longer modified (e.g. undo back to the
     unmodified state), and is omitted when unmodified/unset (including fresh
     open/restore until the first edit). Legacy v1 view bytes omit both fields.
-- Inactive views (including views shown only in non-active area tabs) carry
+- Inactive/detached views (including views not currently shown in any pane) carry
   metadata/`line_count`/`content_revision` only: no `window`, no `lines[]`, no
   `rows[]`, no `buffer.text`. Layout/focus/domain/
   cursor/selection/marks/actions and Code attention/session identity remain
@@ -2078,13 +2081,12 @@ output view replaces the active/focused pane's buffer in place (Bred
 `shellOrSpawn1` + `Pane.setBuf`; `Shell: <command>`/`Compile: <command>` map to
 Bred's `SC: <command>` title, matched internally by surface + full
 `output.command` rather than by the 160-byte display title). A new output view
-is installed in the current pane position without creating a new area tab,
-split, or tab-bar state change: the tab id/index/count, `tab_bar_hidden`, and a
-split's other panes are unchanged; the previous view remains live in
-`views`/`ring`/buffers so `bury`/`q`/`C-x b`/buffers/history can return to the
-source editable with its text/point/modified state intact. A blank 0-tab
-startup pane becomes the deterministic first live tab/pane; a live hidden-bar
-tab keeps `tab_bar_hidden:true` with no reserved bar row. When an idle output
+is installed in the current pane position without creating a tab, split, or
+tab-bar state change: the implicit layout record stays `tab-0`/index 0,
+`tab_bar_hidden:true`, and a split's other panes are unchanged; the previous
+view remains live in `views`/`ring`/buffers so `bury`/`q`/`C-x b`/buffers/
+history can return to the source editable with its text/point/modified state
+intact. A blank startup pane is filled in place (no new tab/bar row). When an idle output
 view with the same surface + command already exists, that record is reused
 (same `view_id`, layout/ring placement revealed in the current pane, no new
 view): `prepareShellView` resets command/cwd/kind/status/exit/timeout/output
@@ -2096,15 +2098,16 @@ pane; the previous output remains live detached in `views`/`ring` (one output
 buffer per surface+command, matching Bred's separate `SC:` buffers). If the
 matching command is still running, `run` fails with `ok:false`,
 `code:"event_failed"`, `error:"Command already running"`,
-`no_mutation:true`, `view_id` and `status:"running"` (no seq/event/view/tab/
+`no_mutation:true`, `view_id` and `status:"running"` (no seq/event/view/
 pane/focus/output mutation); `shell-interrupt` then cancels it normally. The
 running cap still bounds actual processes across all views. Explicit
 `action:"rerun"` on a `view` remains unchanged: it reruns that view in place
 even when another view is focused, with no duplicate side effects. Restore
 keeps the existing output-view identity/surface/layout schema (generic title,
-no command/output/secrets), including repeated-run reuse producing one tab/view
-record; host logs `host_runline` and shell/compile `host_prompt_result` add
-tabs/active_tab_index/tab_bar_hidden/active_view fields for pane/tab evidence.
+no command/output/secrets), including repeated-run reuse producing one view
+record and one implicit layout record; host logs `host_runline` and
+shell/compile `host_prompt_result` keep additive layout fields for pane
+evidence (always `tabs:1`, `active_tab_index:0`, `tab_bar_hidden:true`).
 
 ### Editable shell/compile output buffers (todo 154 service slice; host companion 155)
 
@@ -2648,7 +2651,7 @@ unchanged.
   refresh/tick/filter/sort/cursor/scroll, header-aware scroll clamp, restored
   default true without persistence), `move`, `select`, `scroll`, `refresh`,
   `tick` (only with `--proc-manual-tick`), `close`.
-  Batch layout ops include processes tabs/panes; last occurrence removal
+  Batch layout ops include processes panes/splits; last occurrence removal
   destroys the ephemeral process view and stops its sampler. `view-scroll` on a
   processes pane clamps to filtered row count and requires the processes
   capability. Mutating ops carry the normal `base_seq`/`seq`/audit envelope.
@@ -2740,19 +2743,20 @@ per record and is never stored, logged, or persisted by the service.
 | `vc` | — | `VC` | `cleared` |
 
 Every surface is a singleton live record per context for its stable identity
-(`view-N` retained across bury/replace/tab close and restore); re-running
+(`view-N` retained across bury/replace/pane close and restore); re-running
 `builtin action:"open"|"focus"` reuses/focuses the existing record instead of
 duplicating, preserves per-view live `cursor`/`selected`/`line_count` state and
 per-pane scroll, and moves it to the front of the shared MRU `ring` (the same
-order used by `bury`/`focus`/`tab`/`top`). Opening/creating the first built-in
-in an empty 0-tab area creates a normal area tab; `open_in:"split"` duplicates
-the same view ID into a new focused pane with independent per-pane scroll and
-history; `replace:true` replaces the active pane's view while the previous view
-stays live in the ring. Replacing a pane with a file/Dir/view does not destroy
-a built-in record, and burying the replacement returns to the previous built-in
-via normal ring order. `tab` close removes a view shown only by the closed tab
-from the ring but keeps the live record for reopen; `pane` close/max/focus and
-close/bury/switch of other views likewise keep built-in records; `close-buffer`
+order used by `bury`/`focus`/`top`). Opening/creating the first built-in in a
+blank area replaces the blank pane in place in the single implicit area (no new
+tab/bar row); `open_in:"split"` duplicates the same view ID into a new focused
+pane with independent per-pane scroll and history; `replace:true` replaces the
+active pane's view while the previous view stays live in the ring. Replacing a
+pane with a file/Dir/view does not destroy a built-in record, and burying the
+replacement returns to the previous built-in via normal ring order. Removed
+`tab` ops are structured unsupported no-ops and never remove ring entries;
+`pane` close/max/focus and close/bury/switch of other views likewise keep
+built-in records; `close-buffer`
 supports `kind:"builtin"` with normal teardown of record/indexes/pane/history/
 ring (later open makes a fresh record/ID). Built-ins are non-editable: `save`,
 `save-as`, `revert-buffer` return `read_only_view`, `save-all` skips them
@@ -2945,7 +2949,7 @@ samples for host 136 live in `fixtures/docker/contract-samples.jsonl` and
 ## Rendered Markdown view (`markdown`, `markdown-link`, additive todo 076)
 
 `kind:"markdown"` is an additive non-editable structured view inside the normal
-area-tab/pane/split/layout/ring/restore taxonomy; `hello` advertises
+single-area/pane/split/layout/ring/restore taxonomy; `hello` advertises
 `"markdown"`/`"markdown-link"` capabilities and appends `"markdown"` to
 `surface_kinds` before `processes` (legacy `capabilities:["processes"]`-only
 negotiation without `"markdown"` retains the historical ordered list so the

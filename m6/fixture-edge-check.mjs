@@ -715,9 +715,13 @@ async function main() {
     ], 'views ordering/identity')
     expectEqual(initialView.layout.active_pane, 'pane-0', 'layout active_pane')
     expectEqual(initialView.layout.focus, 'view-0', 'layout focus')
-    expectEqual(initialView.layout.tabs.map(t => t.view), [ 'view-0', 'view-1', 'view-2' ],
-      'layout tabs order')
+    expectEqual(initialView.layout.tabs.map(t => t.view), [ 'view-0' ],
+      'layout single implicit tab order')
     expectEqual(initialView.layout.active_tab, 'tab-0', 'layout active tab')
+    expectEqual(initialView.layout.active_tab_index, 0, 'layout active tab index')
+    expectEqual(initialView.layout.tab_bar_hidden, true, 'layout no tab bar')
+    expectEqual(initialView.layout.root.view, 'view-0', 'layout root view')
+    expectEqual(initialView.layout.root.rect.y, 0, 'layout no tab-bar row')
 
     expectEqual(initialView.domain.sessions, EXPECTED_SESSIONS, 'domain sessions order/fields')
     expectEqual(initialView.domain.attention, EXPECTED_ATTENTION, 'domain attention ordering')

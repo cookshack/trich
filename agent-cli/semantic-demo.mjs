@@ -541,6 +541,11 @@ async function scenarioSemanticSuccess(tempRoot) {
         'dir link mismatch: ' + JSON.stringify(r).slice(0, 300))
 
   // Layout/navigation: pane, tab, history, view-scroll, focus.
+  // Reset the earlier open-file split to one pane in the single area root.
+  r = await step({ op: 'pane', action: 'max' }, 'pane max reset before layout checks')
+
+  check(r.ok === true && r.action === 'max' && r.changed === true,
+        'layout reset pane max mismatch: ' + JSON.stringify(r).slice(0, 300))
   r = await step({ op: 'open-file', path: 'parser.go', line: 10, col: 1 },
                  'open-file parser.go line 10')
   check(r.ok === true && r.path === 'parser.go' && r.point &&
@@ -559,25 +564,22 @@ async function scenarioSemanticSuccess(tempRoot) {
         'view-scroll dy mismatch: ' + JSON.stringify(r.scroll))
 
   const paneState = findPane(r.view, parserPaneID)
+  const seqBeforeRemovedTab = r.seq
 
-  check(r.view.layout.tabs.length >= 2 &&
-        r.view.layout.active_tab_index >= 0 &&
-        r.view.layout.tabs[r.view.layout.active_tab_index].view === parserViewID,
-        'expected multiple area tabs with parser active')
+  check(paneState && paneState.view === parserViewID &&
+        r.view.layout.tabs.length === 1 &&
+        r.view.layout.tabs[0].id === 'tab-0' &&
+        r.view.layout.tabs[0].view === parserViewID &&
+        r.view.layout.active_tab_index === 0 &&
+        r.view.layout.tab_bar_hidden === true,
+        'expected single implicit area with parser active')
 
-  r = await step({ op: 'tab', action: 'next' }, 'tab next')
-  check(r.ok === true && r.action === 'next' &&
-        r.focus !== parserViewID, 'tab next mismatch: ' + JSON.stringify(r).slice(0, 300))
-  r = await step({ op: 'tab', action: 'prev' }, 'tab prev')
-  check(r.ok === true && r.action === 'prev' && r.focus === parserViewID,
-        'tab prev mismatch')
-  r = await step({ op: 'tab', action: 'select', view: dirViewID },
-                 'tab select dir')
-  check(r.ok === true && r.action === 'select' && r.focus === dirViewID,
-        'tab select mismatch')
-  r = await step({ op: 'tab', action: 'select', view: parserViewID },
-                 'tab select parser')
-  check(r.ok === true && r.focus === parserViewID, 'tab select parser mismatch')
+  // Area tabs were removed: the single implicit layout record stays at index
+  // 0 and the shared MRU ring/history switches views without tab ops.
+  check(r.seq === seqBeforeRemovedTab &&
+        r.view.layout.tabs.length === 1 &&
+        r.view.layout.tab_bar_hidden === true,
+        'single-area layout changed unexpectedly')
 
   r = await step({ op: 'focus', pane: parserPaneID, view: dirViewID },
                  'focus dir in parser pane')
@@ -1191,85 +1193,29 @@ async function scenarioLayoutBulkMarks(tempRoot) {
   let paneID = r.view.layout.active_pane
   let seq = r.seq
 
-  // Add duplicates the active area tab/layout with fresh pane ids; select
-  // and close area tabs by tab_index; closing the last tab keeps the live
-  // tab in the hidden-bar/tabless state (no blank 0-tab area).
-  r = await step({ op: 'tab', action: 'add' }, 'tab add duplicate 1')
-  const firstAddedPane = r.pane
-  check(r.ok === true && r.action === 'add' && r.pane !== paneID &&
-        r.focus === aID && r.tabs === 2 && r.tab_index === 1 &&
-        r.seq === seq + 1 && r.view.layout.tabs.length === 2 &&
-        r.view.layout.active_tab_index === 1,
-        'tab add duplicate 1 mismatch: ' + JSON.stringify(r).slice(0, 300))
-  seq = r.seq
-  r = await step({ op: 'tab', action: 'add' }, 'tab add duplicate 2')
-  const secondAddedPane = r.pane
-  check(r.ok === true && r.tabs === 3 && r.tab_index === 2 &&
-        r.pane !== firstAddedPane && r.pane !== paneID &&
-        r.view.layout.tabs.length === 3 &&
-        r.view.layout.active_tab_index === 2 &&
-        r.view.layout.tabs.every(t => t.view === aID) &&
-        r.seq === seq + 1, 'tab add duplicate 2 mismatch')
-  seq = r.seq
-  let paneView = findPane(r.view, r.pane)
+  // Area tabs were removed: the layout keeps one implicit record at index 0
+  // with no tab bar, and every tab op is a structured unsupported no-op.
+  let paneView = findPane(r.view, paneID)
 
-  check(paneView && paneView.view === aID && paneView.tabs === undefined,
-        'duplicate tab layout mismatch: ' + JSON.stringify(paneView).slice(0, 300))
-
-  r = await step({ op: 'tab', action: 'select', view: aID, tab_index: 0 },
-                 'tab select tab_index 0')
-  check(r.ok === true && r.action === 'select' && r.focus === aID &&
-        r.seq === seq + 1 && r.view.layout.active_tab_index === 0,
-        'tab select tab_index 0 mismatch: ' + JSON.stringify(r).slice(0, 300))
-  seq = r.seq
-  r = await step({ op: 'tab', action: 'select', view: aID, tab_index: 2 },
-                 'tab select tab_index 2')
-  check(r.ok === true && r.focus === aID && r.seq === seq + 1 &&
-        r.view.layout.active_tab_index === 2,
-        'tab select tab_index 2 mismatch')
-  seq = r.seq
-  r = await step({ op: 'tab', action: 'select', view: aID, tab_index: 9 },
-                 'tab select bad tab_index')
-  check(r.ok === false && r.type === 'response' && r.code === 'invalid_request' &&
-        r.seq === seq, 'tab bad tab_index mismatch: ' + JSON.stringify(r).slice(0, 300))
-  r = await step({ op: 'tab', action: 'close', view: aID, tab_index: 2 },
-                 'tab close tab_index 2')
-  check(r.ok === true && r.action === 'close' && r.focus === aID &&
-        r.seq === seq + 1 && r.view.layout.tabs.length === 2 &&
-        r.view.layout.active_tab_index === 1 &&
-        r.view.layout.active_pane === firstAddedPane,
-        'tab close duplicate mismatch: ' + JSON.stringify(r).slice(0, 300))
-  seq = r.seq
-  r = await step({ op: 'tab', action: 'close', view: aID, tab_index: 1 },
-                 'tab close remaining duplicate')
-  check(r.ok === true && r.seq === seq + 1 &&
+  check(paneView && paneView.view === aID && paneView.tabs === undefined &&
         r.view.layout.tabs.length === 1 &&
-        r.view.layout.active_tab_index === 0 &&
-        r.view.layout.active_pane === paneID,
-        'tab close remaining duplicate mismatch')
-  seq = r.seq
-  r = await step({ op: 'tab', action: 'close', view: aID },
-                 'tab close last tab')
-  check(r.ok === true && r.action === 'close' && r.changed === true &&
-        r.tabs === 1 && r.tab_index === 0 && r.active_tab_index === 0 &&
-        r.tab_bar_hidden === true && r.tab === aID &&
-        typeof r.tab_id === 'string' && r.tab_id === r.closed_tab_id &&
-        r.focus === aID && r.seq === seq + 1 &&
-        r.view.layout.tabs.length === 1 &&
+        r.view.layout.tabs[0].id === 'tab-0' &&
         r.view.layout.tabs[0].view === aID &&
         r.view.layout.active_tab_index === 0 &&
         r.view.layout.tab_bar_hidden === true,
-        'tab close last-tab hidden-bar mismatch: ' + JSON.stringify(r).slice(0, 300))
-  seq = r.seq
-  r = await step({ op: 'open-file', path: 'a.txt' }, 'reopen a.txt in hidden bar')
-  check(r.ok === true && r.view_id === aID && r.seq === seq + 1 &&
-        r.view.layout.tabs.length === 1 &&
-        r.view.layout.tabs[0].view === aID &&
-        r.view.layout.active_tab_index === 0 &&
-        r.view.layout.tab_bar_hidden === true,
-        'reopen in hidden bar mismatch: ' + JSON.stringify(r).slice(0, 300))
-  paneID = r.view.layout.active_pane
-  seq = r.seq
+        'single implicit layout mismatch: ' + JSON.stringify(r.view.layout).slice(0, 300))
+  for (const [ label, cmd ] of [
+    [ 'tab add removed', { op: 'tab', action: 'add' } ],
+    [ 'tab select removed', { op: 'tab', action: 'select', view: aID, tab_index: 0 } ],
+    [ 'tab next removed', { op: 'tab', action: 'next' } ],
+    [ 'tab close removed', { op: 'tab', action: 'close', view: aID } ],
+  ]) {
+    r = await step(cmd, label)
+    check(r.ok === false && r.type === 'response' && r.code === 'unsupported' &&
+          r.reason === 'tabs_removed' && r.no_mutation === true &&
+          r.seq === seq && r.view === undefined,
+          label + ' mismatch: ' + JSON.stringify(r).slice(0, 300))
+  }
 
   // CLI field validation fails without sending a request or bumping seq.
   for (const [ label, cmd ] of [
@@ -1420,7 +1366,7 @@ async function scenarioLayoutBulkMarks(tempRoot) {
         'layout output line count want ' + steps.length + ' got ' + cli.lines.length)
   check(readFile(work, 'b.txt') === 'beta\n', 'layout changed b.txt')
 
-  showTranscript('layout duplicate tabs tab_index, pane split/max/close/resize, errors',
+  showTranscript('layout removed-tab noops, pane split/max/close/resize, errors',
                  steps)
   return nowMs() - started
 }
@@ -2146,17 +2092,18 @@ async function scenarioTopProcesses(tempRoot) {
         r.seq === seq + 1, 'select row mismatch')
   seq = r.seq
 
-  // 127 per-pane modeline: pane rows 11 leave content_rows 10; the processes
-  // summary/header occupies 8 rows (3 + 2 per-CPU + 2 mem + 1 column header)
-  // leaving 2 table rows for 3 processes, so the bottom clamp is y=1.
+  // No tab-bar row: 23 layout rows split horizontally give the active new
+  // pane 12 rows -> content_rows 11; the processes summary/header occupies 8
+  // rows (3 + 2 per-CPU + 2 mem + 1 column header) leaving 3 table rows for 3
+  // processes, so the bottom clamp is y=0.
   r = await step({ op: 'processes', action: 'scroll', y: 50 }, 'scroll y clamp')
-  check(r.ok === true && r.action === 'scroll' && r.scroll.y === 1 &&
+  check(r.ok === true && r.action === 'scroll' && r.scroll.y === 0 &&
         typeof r.pane === 'string' && r.seq === seq + 1, 'scroll y mismatch')
   seq = r.seq
 
   r = await step({ op: 'processes', action: 'scroll', dy: 10 },
                  'scroll dy clamp')
-  check(r.ok === true && r.scroll.y === 1 && r.seq === seq + 1,
+  check(r.ok === true && r.scroll.y === 0 && r.seq === seq + 1,
         'scroll dy mismatch')
   seq = r.seq
 

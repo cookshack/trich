@@ -4066,13 +4066,6 @@ func (s *contextService) nextFreshTabID(seen map[string]bool) string {
 // active_tab_index); split layouts keep their active split tree as the primary
 // area tab and migrate extra per-pane tab occurrences to single-pane area tabs
 // in deterministic pane/layout then tab order.
-func (s *contextService) restoreBlankRoot(rootNode *restoreLayoutNode, viewIDs map[string]*serviceViewRec) (*treeNode, error) {
-	if rootNode == nil {
-		return nil, nil
-	}
-	return s.restoreLayoutNode(rootNode, viewIDs, map[string]bool{}, nil)
-}
-
 func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[string]*serviceViewRec, paneIDs map[string]bool) ([]*areaTab, int, error) {
 	if len(layout.Tabs) > 0 {
 		// Validate every canonical/legacy area tab record, then migrate

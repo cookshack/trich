@@ -275,25 +275,31 @@ canonical relative-path fixtures stay unchanged.
   the single serialized context loop, SIGTERM/quit cleanup, disconnect
   survival; also pumps M3-T6 live adapter events through the serialized loop.
 - `views.go` — M3-T6 generic surface model: editable/external-stream/listing
-  surfaces, area/window tab model with per-tab pane layout trees, rects/
-  viewports/history/focus, workspace
-  and context/domain objects (sessions/files/attention), deterministic builders.
-  Each area tab owns a complete split layout of single-view panes; tabs live in
-  `layout.tabs` with `active_tab`/`active_tab_index`, panes carry only
-  `view`/scroll/viewport/history, and split (`pane action:"split"`) duplicates
-  the targeted/active view into a new focused pane in the same tab while
-  leaving the source pane and other area tabs untouched.
+  surfaces, single area root with one split tree of single-view panes and no
+  user-visible tabs (todo 156), rects/viewports/history/focus, workspace and
+  context/domain objects (sessions/files/attention), deterministic builders.
+  There are no window/area tabs: one frame/pane split tree, each pane shows one
+  view, and the shared MRU buffer ring is the switcher. For canonical
+  `.state`/`.frame`/`.trace`/restore compatibility the layout keeps exactly one
+  implicit record at `layout.tabs[0]` (`id:"tab-0"`,
+  `active_tab:"tab-0"`, `active_tab_index:0`, `tab_bar_hidden:true`) mirrored
+  with the same `root`; it is never user-visible/multi-tab and panes always
+  start at `y:0` with no reserved tab-bar row. Panes carry only
+  `view`/scroll/viewport/history; every open/create/replace path installs the
+  view by replacing the active pane or an explicit split, never creating a
+  tab, and `pane action:"split"` duplicates the targeted/active view into a
+  new focused pane leaving the source pane untouched.
   `open-file`/`open-dir` `open_in:"split"` split the active pane and put only
   the opened view in the new pane (a new document/listing is not added to the
   source pane; an already-open view's existing occurrence remains, so duplicates
-  can share one view ID). Explicit `pane` wins (activating its owning tab);
-  duplicate view IDs otherwise resolve via `paneShowingView` (active pane
-  showing, else active-tab panes, else other tabs in tab/layout order) for
+  can share one view ID). Explicit `pane` wins; duplicate view IDs resolve via
+  `paneShowingView` (active pane showing, else first pane in layout order) for
   focus/attention/view-scroll and `paneForView` for pane close/max and other
   view-target ops; history is per-pane (explicit pane or active). Surface
   scroll/viewport publication uses the showing occurrence; restore preserves
-  area tabs with per-tab layouts, active tab/index, cross-pane duplicates,
-  per-pane history/scroll, active pane/focus and migrates legacy per-pane tabs.
+  the single root/split layout, cross-pane duplicates, per-pane history/scroll,
+  active pane/focus and migrates legacy multi-tab/0-tab files to the single
+  root while keeping other-tab views live in the ring.
   Additive per-pane viewport geometry keeps raw `viewport.rows`/`rect.rows`
   unchanged and reports bounded `modeline_rows`/`content_rows`: non-Dir
   surfaces use `modeline_rows=1`/`content_rows=rows-1` (todo 127), while Dir
@@ -301,14 +307,17 @@ canonical relative-path fixtures stay unchanged.
   130) with the host-owned path header as the top row; Dir scroll/reveal/
   window math subtracts only that fixed path-header row so visible listing
   rows are `rows-1` and the final entry is reachable at the bottom clamp.
-  `pane_content_rows_test.go` covers editable/Dir/split/hidden-tab/0-tab/
+  `pane_content_rows_test.go` covers editable/Dir/split/detached/blank
   windowed geometry and bottom-end clamps; `dir-latency-check.mjs` and
   `windowed-view-check.mjs` cover Dir reveal/bottom/window contract parity.
-  `split_parity_test.go`, `add_tab_test.go`, `area_tabs_test.go` and
-  `duplicate-view-check.mjs` cover area-tab add/select/next/prev/close,
-  independent tab layouts, split/duplicate targeting, pane close/max,
-  read-only/stale no-mutation, and new/legacy restore round-trips;
-  `PROTOCOL.md` has the full contract.
+  `split_parity_test.go`, `add_tab_test.go`, `area_tabs_test.go`,
+  `tab_close_test.go` and `duplicate-view-check.mjs` cover the single-root
+  no-tab model, removed `tab` op structured unsupported no-ops, no new tab on
+  all open paths, ring switching/bury/close-buffer fallbacks, split/duplicate
+  targeting, pane close/max, read-only/stale no-mutation, canonical single
+  implicit record round-trips, legacy multi-tab migration preserving other-tab
+  views in the ring and legacy 0-tab blank normalization; `PROTOCOL.md` has
+  the full contract and explicit canonical decision.
   `domain.files` deduplicates multiple views of one editable buffer (hidden/
   buried views still included) and `domain.sessions` carries additive runtime
   `prompt_active` for busy-agent detection; neither changes canonical
@@ -530,28 +539,21 @@ canonical relative-path fixtures stay unchanged.
   (`m4/check.mjs`); real Docker container gap documented in
   `m4/README.md`.
 - `view_ops.go` — M3-T6 semantic op handlers (`open-file`, `focus` including
-  explicit `pane` + view targeting, `tab` area/window operations
-  add/select/next/prev/close with cloned per-tab layouts, `tab_id`/`tab_index`;
-  closing the last/only visible area tab succeeds (`changed:true`, seq
-  bump/publish) and keeps that tab's layout/panes/views/focus/scroll/history/
-  ring live in the hidden-bar/tabless state (`layout.tab_bar_hidden:true`,
-  panes at `y:0` full rows), while hidden select/next/prev/repeat-close are
-  structured `tab_bar_hidden` no-ops and the bar returns only when a new tab
-  opens; legacy 0-tab areas still accept `tab add` to create a fresh
-  `*scratch*` tab/view/buffer that reveals the bar; `tab_close_test.go`/
-  `add_tab_test.go` cover sole/last/split/hidden-live/0-tab add/reopen/restore
-  and hidden startup Dir), view-scroll targeting the pane showing the view across area
-  tabs, `history` per pane,
+  explicit `pane` + view targeting, compatibility `tab` op returning structured
+  `unsupported`/`reason:"tabs_removed"`/`no_mutation:true` for every action
+  with no seq bump/publication after normal role/base_seq preconditions, no
+  multi-tab semantics; `tab_close_test.go`/`add_tab_test.go` cover this plus the
+  single-root no-bar layout and startup Dir), view-scroll targeting the pane
+  showing the view in the single root, `history` per pane,
   `close-buffer` (Trich `close buffer`: remove an editable buffer and all of
   its views, or a Dir listing view and its path/watch indexes, plus pane
-  layouts/history, area-tab placement, focus and MRU ring entries; other live
-  views get deterministic ring/stable fallback in the hidden-bar/tabless final
-  tab without blanking panes or resurrecting the bar, while closing the truly
-  last remaining buffer/view keeps the safe `last_buffer` refusal; legacy
-  blank 0-tab restore areas remain compatible; structured
-  `unsupported_view_kind` no-op for Code/output/special views and
+  layouts/history, focus and MRU ring entries; other live views get
+  deterministic ring/stable fallback without blanking panes, while closing the
+  truly last remaining buffer/view keeps the safe `last_buffer` refusal;
+  legacy blank 0-tab restore areas normalize to the blank implicit single area;
+  structured `unsupported_view_kind` no-op for Code/output/special views and
   `view_not_found`/`conflict` no-mutation errors; `close_buffer_test.go` covers
-  inactive/multi-view/split/last-buffer and Dir/last-Dir 0-tab behavior,
+  inactive/multi-view/split/last-buffer and Dir/last-Dir behavior,
   other-buffer preservation, restore round-trip, errors, non-editable and
   read-only safety), `pane`, `history`, `view-scroll`, Code prompt/steer/
   interrupt/permission/question adapter forwarding) and non-editable
@@ -570,12 +572,15 @@ canonical relative-path fixtures stay unchanged.
   transactional salvage (stale absolute listing paths inside workspace/profile
   roots repaired to canonical relative paths; outside/escaping/alias/symlink
   paths and invalid views skipped/dropped without acceptance/following;
-  malformed listing/processes fields repaired to safe defaults; layout/tabs/
-  panes/focus/current-buffer/ring/domain refs repaired with deterministic
-  fallback view/tab; safe bounded `restore_salvage` diagnostics; whole-file
-  structural failures still exit `2`; `--no-restore` fresh-start recovery),
-  area tabs with per-tab layouts (`layout.tabs[].root`) plus legacy v1
-  per-pane-tab migration, editable buffer/layout/focus/history/scroll +
+  malformed listing/processes fields repaired to safe defaults; layout/panes/
+  implicit tab record/focus/current-buffer/ring/domain refs repaired with
+  deterministic fallback view/implicit record; safe bounded `restore_salvage`
+  diagnostics; whole-file structural failures still exit `2`; `--no-restore`
+  fresh-start recovery), canonical single implicit area layout record
+  (`layout.tabs[0]` only, `active_tab_index:0`, `tab_bar_hidden:true`) plus
+  deterministic migration of legacy multi-tab `layout.tabs[]`/per-pane-tab
+  files to the single root (other-tab views preserved detached in the ring) and
+  legacy 0-tab blank normalization, editable buffer/layout/focus/history/scroll +
   external refs/UI state restore/validation, context/domain identifier refs,
   `restore-save` handler, and asynchronous reattach control (fixture replay filtering, pending/
   attached/error transitions, timeout/unreachable attention).
@@ -653,8 +658,8 @@ canonical relative-path fixtures stay unchanged.
   logs/state/frame/view.
 - `unified-check.mjs` — M3-T6 deterministic stdio + socket checks: fixture
   Code/subagent identity/status/parts/tool output/prompt/permission/question,
-  generic rows/cells/actions, layout/focus/area-tab/pane split/history/scroll
-  including area tab add/switch and duplicate split retention with surface/scroll targeting,
+  generic rows/cells/actions, single-area layout/focus/pane split/history/scroll
+  including removed tab no-ops and duplicate split retention with surface/scroll targeting,
   Code -> file@line -> edit/search/save -> split -> return, external/listing
   read-only rejections (`read_only_view`), Code semantic ops through the
   adapter, role/capability denials, Dir list/move/select/enter/up/back/filter/
@@ -974,7 +979,8 @@ trich-service --help
   `restore_salvage` lifecycle status (stale absolute listing paths inside the
   workspace/profile root repaired to canonical relative paths; outside/
   escaping/alias/symlink paths and malformed views skipped/dropped; fields/
-  layout/tabs/panes/focus/ring/domain refs repaired with fallback view/tab),
+  layout/panes/implicit-tab/focus/ring/domain refs repaired with fallback
+  view/implicit record),
   while whole-file corrupt/structural failures still exit `2` with
   `trich-slice: restore: ...`. `--no-restore` starts fresh without loading or
   touching the restore file (the launcher prints a recovery hint on fatal
@@ -993,7 +999,7 @@ trich-service --help
   and VC are service-owned non-editable `kind:"builtin"` view records with
   canonical surface/title/read-only metadata, singleton reuse/focus semantics,
   per-view live selection and independent per-pane scroll, normal MRU ring/
-  bury/replace/tab/split/close-buffer/tab-close lifecycle, and `hello`
+  bury/replace/split/close-buffer lifecycle (removed tab ops are no-ops), and `hello`
   `builtin-buffers` capability (`surface_kinds` includes `builtin` by default
   and before markdown/processes; legacy processes-only hello/trace fixtures
   stay byte-identical). The service stores only safe identity/restore-policy
@@ -1339,20 +1345,22 @@ and compares:
   missing/unreachable container error attention, mock HTTP/SSE reattach,
   multi-client socket roles/auth, 4-context isolation/context-id/schema-version
   gates, canonical contract validation, and restore/reattach timing medians.
-- Go unit tests `split_parity_test.go`: duplicate-view scroll/focus/tab/
-  history/pane-close/surface-publication targeting and restore round-trip.
+- Go unit tests `split_parity_test.go`: duplicate-view scroll/focus/history/
+  pane-close/surface-publication targeting and restore round-trip in the single
+  area root.
 - Go unit tests `add_tab_test.go`/`area_tabs_test.go`/`tab_close_test.go`:
-  area tab add/select/next/prev/close, cloned independent tab layouts, split in
-  active tab, pane max, last-tab close to hidden-bar/tabless live area keeping
-  split panes/views/focus/ring + hidden repeat/select/next/prev no-ops, hidden
-  startup Dir, 0-tab add/reopen/structured no-ops, stale `base_seq` and
-  read-only no-mutation, hidden-bar + multi-tab restore round-trip and legacy
-  canonical 0-tab restore (no synthetic fallback; tab add restores the bar), and
-  deterministic migration of legacy v1 single-pane/split per-pane-tab layouts.
+  removed area-tab op structured unsupported no-ops/malformed/stale/read-only
+  no-mutation, single implicit layout record and always no-bar `y:0` geometry,
+  no new tab on open-file/open-dir/builtin/markdown/Code/shell paths, current
+  pane replace vs explicit split, ring switching/bury/close-buffer fallbacks,
+  startup Dir/split/pane max, canonical single-record round-trip, deterministic
+  legacy multi-tab and v1 single-pane/split per-pane-tab migration preserving
+  other-tab views in views/ring, and legacy 0-tab blank normalization (no
+  synthetic fallback).
 - `duplicate-view-check.mjs` focused duplicate-view matrix over split panes:
-  focus, tab select/next/prev/close, per-pane history, view-scroll, pane
+  focus, removed tab no-ops, per-pane history, view-scroll, pane
   close/max collapse/focus with no view/buffer loss, attention focus, and
-  restore round-trip preserving duplicated layout/tabs/focus/history/scroll.
+  restore round-trip preserving duplicated layout/focus/history/scroll.
 - `code-ux-check.mjs` duplicate-view attention/close targeting across split
   panes and after pane collapse.
 - Go unit test `TestSlowSubscriberNonBlocking`: injectable blocking transport

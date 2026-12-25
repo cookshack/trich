@@ -587,7 +587,7 @@ func TestRestoreContainerMountExtrasPrivacyAndValidation(t *testing.T) {
 	ext.Status = "idle"
 	rec.External = ext
 	svc.vm.registerExternal(adapterID, "ses_mount", rec)
-	svc.vm.appendViewAsTab(svc.core, rec.ID, true)
+	svc.vm.installViewInActivePane(svc.core, rec.ID, true)
 	svc.vm.focus = rec.ID
 	svc.vm.syncActiveTab()
 	data := saveRestoreAudit(t, svc, ioc, restorePath)
