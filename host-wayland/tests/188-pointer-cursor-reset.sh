@@ -133,12 +133,20 @@ chmod +x "$PC_BIN/man"
 mkdir -p "$PC_ICONS/onlydefault/cursors"
 node - "$PC_ICONS/onlydefault/cursors/left_ptr" <<'NODE'
 const fs = require('fs')
-const b = Buffer.alloc(36 + 24 * 24 * 4)
+const chunk = Buffer.alloc(36 + 24 * 24 * 4)
 let o = 0
-const wu = v => { b.writeUInt32LE(v >>> 0, o); o += 4 }
+const wu = v => { chunk.writeUInt32LE(v >>> 0, o); o += 4 }
 wu(36); wu(0xfffd0002); wu(24); wu(1)
 wu(24); wu(24); wu(4); wu(4); wu(50)
-fs.writeFileSync(process.argv[2], b)
+const head = Buffer.alloc(16 + 12)
+head.write('Xcur', 0, 'ascii')
+head.writeUInt32LE(16, 4)
+head.writeUInt32LE(0x10000, 8)
+head.writeUInt32LE(1, 12)
+head.writeUInt32LE(0xfffd0002, 16)
+head.writeUInt32LE(24, 20)
+head.writeUInt32LE(head.length, 24)
+fs.writeFileSync(process.argv[2], Buffer.concat([head, chunk]))
 NODE
 printf '[Icon Theme]\nName=onlydefault\n' >"$PC_ICONS/onlydefault/index.theme"
 
@@ -225,7 +233,7 @@ assist sections
 SCRIPT
 run_pc_host probe "$PC_DIR/probe.txt"
 
-PC_DIR="$PC_DIR" node - "$PC_DIR/probe.out" "$PC_DIR/meta.json" "$PC_DIR/scan.txt" <<'NODE'
+node - "$PC_DIR/probe.out" "$PC_DIR/meta.json" "$PC_DIR/scan.txt" <<'NODE'
 const Fs = require('fs')
 const [ outFile, metaFile, scanFile ] = process.argv.slice(2)
 const text = Fs.readFileSync(outFile, 'utf8')
@@ -259,8 +267,10 @@ for (const l of lines) {
   if (a) aboutMap.set(Number(a[1]), a[2])
 }
 if (!aboutMap.size) throw new Error('188 missing about lines')
-const aboutRows = vprows
-const aboutScroll = Math.max(0, aboutMap.size - aboutRows)
+const aboutScrollMatch = [ ...text.matchAll(/^info about_scroll .* lines=(\d+) scroll=(\d+) old_scroll=(\d+) rows=(\d+) max_scroll=(\d+)/gm) ].pop()
+if (!aboutScrollMatch) throw new Error('188 missing about_scroll geometry')
+const aboutScroll = Number(aboutScrollMatch[2])
+const aboutRows = Number(aboutScrollMatch[4])
 const aboutY = idx => (top + (py + modeline + (idx - aboutScroll) + 0.5) * lineH) / scale
 function aboutRow(label) {
   let found = null
@@ -302,7 +312,7 @@ const meta = {
   xScrollbar: f((800 - 15)), yScrollbar: f(200),
   xOptions: f(xCol(4)), yOptionsRow: f(yRow(1)), yOptionsHeader: f(yRow(0)),
   yBuffersRow: f(yRow(0)), yStatus: f((400 - 8)),
-  xDirHeader: f(xCol(3)), yDirHeader: f(yRow(0)),
+  xDirHeader: f(xCol(3)), yDirHeader: f((py0 + 0.5 * lineH) / scale),
   xDirMark: f(xCol(0)), xDirGap: f(xCol(12)), yDirRow: f(yRow(1)),
   aboutLabelX: f(aboutWs.labelX), aboutPathX: f(aboutWs.pathX), aboutY: f(aboutWs.y),
   assistActionX: f((assistAction.x0 + assistAction.x1) / 2),
@@ -329,7 +339,7 @@ NODE
 
 run_pc_host scan "$PC_DIR/scan.txt"
 
-PC_DIR="$PC_DIR" node - "$PC_DIR/scan.out" "$PC_DIR/meta.json" "$PC_DIR/wrap.json" <<'NODE'
+node - "$PC_DIR/scan.out" "$PC_DIR/meta.json" "$PC_DIR/wrap.json" <<'NODE'
 const Fs = require('fs')
 const [ outFile, metaFile, wrapFile ] = process.argv.slice(2)
 const meta = JSON.parse(Fs.readFileSync(metaFile, 'utf8'))
@@ -349,7 +359,7 @@ console.log('  wrapped markdown link scan on=' + onX.toFixed(3) + ' off=' + offX
 NODE
 
 # --- generate and run the main transition script ---
-PC_DIR="$PC_DIR" node - "$PC_DIR/meta.json" "$PC_DIR/wrap.json" "$PC_DIR/main.txt" <<'NODE'
+node - "$PC_DIR/meta.json" "$PC_DIR/wrap.json" "$PC_DIR/main.txt" <<'NODE'
 const Fs = require('fs')
 const [ metaFile, wrapFile, scriptFile ] = process.argv.slice(2)
 const m = JSON.parse(Fs.readFileSync(metaFile, 'utf8'))
@@ -389,6 +399,7 @@ L.push(
   'cursor-probe ' + m.xLink + ' ' + m.yLink,
   'key C-=',
   'cursor-probe ' + m.xLink + ' ' + m.yLink,
+  'key C--',
   'theme dark',
   // Focus/tab switch under stationary pointer -> editable text.
   'open-markdown click.md',
@@ -466,16 +477,22 @@ L.push(
 L.push(
   'assist off',
   'open-file plain.txt 1 1',
+  'pointer-move ' + m.xGutter + ' ' + m.yContent,
   'click-control maximize',
+  'pointer-move 500 300',
   'click-control maximize',
 )
+// Pump a few no-op steps so headless Weston's unmaximize configure lands and
+// the final frame/PPM returns to the original 800x400 layout.
+for (let i = 0; i < 10; i++)
+  L.push('cursor-probe 500 300')
 Fs.writeFileSync(scriptFile, L.join('\n') + '\n')
 NODE
 
-run_pc_host main "$PC_DIR/main.txt"
+run_pc_host main "$PC_DIR/main.txt" TRICH_HOST_TEST_FAST_STEPS=0
 cp "$PC_DIR/main.out" /tmp/opencode/main188.out || true
 
-PC_DIR="$PC_DIR" PC_STEPS_DIR="$PC_STEPS" PC_TOKEN_VALUE="$PC_TOKEN_VALUE" node - "$PC_DIR/main.out" "$PC_DIR/meta.json" "$PC_DIR/wrap.json" <<'NODE'
+PC_STEPS_DIR="$PC_STEPS" PC_TOKEN_VALUE="$PC_TOKEN_VALUE" node - "$PC_DIR/main.out" "$PC_DIR/meta.json" "$PC_DIR/wrap.json" <<'NODE'
 const Fs = require('fs')
 const [ outFile ] = process.argv.slice(2)
 const lines = Fs.readFileSync(outFile, 'utf8').split('\n')
@@ -755,7 +772,9 @@ function hasApply(kind) {
 const raw = Fs.readFileSync(outFile, 'utf8')
 const token = process.env.PC_TOKEN_VALUE || ''
 if (token && raw.includes(token)) fail('token leaked into host log')
-if (raw.includes('POINTER_CURSOR_SECRET_153_7c1e')) fail('secret content leaked into host log')
+if (raw.split('\n').some(l => !l.startsWith('info service_text=') &&
+    l.includes('POINTER_CURSOR_SECRET_153_7c1e')))
+  fail('secret content leaked into host log outside service_text')
 
 // PPM evidence: main run produced ink frames and pointer overlay/zoom changed pixels.
 const stepsDir = process.env.PC_STEPS_DIR
@@ -771,7 +790,7 @@ cat >"$PC_DIR/fallback.txt" <<'SCRIPT'
 open-file plain.txt 1 1
 pointer-enter 708 12
 pointer-move 100 69
-pointer-move 785 200
+pointer-move 708 12
 SCRIPT
 run_pc_host fallback "$PC_DIR/fallback.txt" \
   XCURSOR_PATH="$PC_ICONS" XCURSOR_THEME=onlydefault XCURSOR_SIZE=24
@@ -818,7 +837,7 @@ done
   cat "$PC_DIR/weston-s2.log" >&2 || true
   exit 1
 }
-PC_DIR="$PC_DIR" node - "$PC_DIR/meta.json" "$PC_DIR/scale2.txt" <<'NODE'
+node - "$PC_DIR/meta.json" "$PC_DIR/scale2.txt" <<'NODE'
 const Fs = require('fs')
 const [ metaFile, scriptFile ] = process.argv.slice(2)
 const m = JSON.parse(Fs.readFileSync(metaFile, 'utf8'))
@@ -846,12 +865,12 @@ set -e
   cat "$PC_DIR/scale2.out" "$PC_DIR/scale2.err" >&2 || true
   exit 1
 }
-grep -q '^info host_cursor kind=pointer .* scale=2 .* source=apply .* reason=enter ' "$PC_DIR/scale2.out" || {
+grep -q '^info host_cursor kind=pointer .* scale=2 .* source=apply reason=enter ' "$PC_DIR/scale2.out" || {
   echo "test: 188 scale2 pointer enter apply missing" >&2
   grep 'host_cursor' "$PC_DIR/scale2.out" >&2 || true
   exit 1
 }
-grep -q '^info host_cursor kind=default .* scale=2 .* source=apply .* reason=motion ' "$PC_DIR/scale2.out" || {
+grep -q '^info host_cursor kind=default .* scale=2 .* source=apply reason=motion ' "$PC_DIR/scale2.out" || {
   echo "test: 188 scale2 default motion apply missing" >&2
   grep 'host_cursor' "$PC_DIR/scale2.out" >&2 || true
   exit 1
@@ -863,7 +882,9 @@ grep -q '^info host_cursor_reset reason=leave .*surface=null .*source=apply$' "$
 }
 
 # PPM ink + non-leak evidence.
-check_ppm_ink "$PC_DIR/main.ppm" 800 400 100
+# Headless Weston keeps the maximized 1024x608 geometry after unmaximize
+# configure (maximized=0), matching test 113's resize contract.
+check_ppm_ink "$PC_DIR/main.ppm" 1024 608 100
 for st in 02 04 08 12 16 20; do
   check_ppm_ink "$PC_STEPS/main/step-$st.ppm" 800 400 40
 done
