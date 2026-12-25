@@ -383,6 +383,14 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   - `test-clipboard.sh`: todo 134 no-mark copy `Set a mark first` echo is
     verified in the host status log on that input; the later view query expects
     the stale echo cleared by the following `command run mark set` input.
+  - Main 156 single-area no-tab compatibility (host 157 pending): `test-shell-compile.sh`,
+    `tests/139-prompt-editors.sh`, and `tests/185-shellrun-pane-reuse.sh`
+    accept the implicit single-area `tabs=1 active_tab_index=0
+    tab_bar_hidden=1` logging (and no tab fields once 157 omits them);
+    `tests/139-prompt-editors.sh` picks the completed exited `service_output`
+    line rather than the initial running log; `tests/188-pointer-cursor-reset.sh`
+    resets scroll.md to top after open because no-tab pane reuse can retain
+    prior pane scroll.
 - `# serial: 1` remains on `078-m7-tree-sitter.sh` (CPU/10MiB timing stress).
   `126/127/128` no longer serialize: each runs its own top-level script with
   private Weston/runtime/socket and passed concurrent repeat stress.

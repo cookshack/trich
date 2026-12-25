@@ -295,10 +295,12 @@ const shellTabs1 = (shellSubmit1.match(/ tabs=(\d+) /) || [])[1] || '1'
 const shellTabIdx1 = (shellSubmit1.match(/ active_tab_index=(\d+) /) || [])[1] || '0'
 if (!shellView1 || !shellTabs1 || !shellTabIdx1)
   fail('first shell submit missing active output/tab fields: ' + shellSubmit1)
-const shellOut1 = lines.find(l => l.startsWith('info service_output ') &&
-  l.includes('view=' + shellView1 + ' ') && /surface=shell/.test(l)) || ''
-if (!/status=exited exit=0 running=0/.test(shellOut1))
-  fail('first shell command exit status missing: ' + shellOut1)
+const shellOut1 = lines.filter(l => l.startsWith('info service_output ') &&
+  l.includes('view=' + shellView1 + ' ') && /surface=shell/.test(l) &&
+  /status=exited exit=0 running=0/.test(l)).pop() || ''
+if (!shellOut1)
+  fail('first shell command exit status missing: ' + (lines.filter(l =>
+    l.startsWith('info service_output ') && l.includes('view=' + shellView1 + ' ')).pop() || ''))
 one(step(89).prompts, /^info host_prompt active=1 kind=shell .*event=open$/, 'second shell prompt open after q')
 one(step(91).reqs, /op=shell-run .*"surface":"shell".*"command":"printf 'EDITOR-OK' > prompt-out\.txt"/, 'repeated shell-run request')
 one(step(91).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'repeated shell submit result')
