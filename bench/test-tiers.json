@@ -128,8 +128,8 @@
       "166-modified-on-disk-popup.sh",
       "167-prompt-panel.sh",
       "168-dir-profile-go.sh",
-      "171-close-all-buffers.sh",
-      "169-dir-numeric-names.sh"
+      "169-dir-numeric-names.sh",
+      "171-close-all-buffers.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -243,8 +243,8 @@
       "166-modified-on-disk-popup.sh",
       "167-prompt-panel.sh",
       "168-dir-profile-go.sh",
-      "171-close-all-buffers.sh",
-      "169-dir-numeric-names.sh"
+      "169-dir-numeric-names.sh",
+      "171-close-all-buffers.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
