@@ -8793,6 +8793,13 @@ int host_buffers_page_key(Host *h, const char *seq,
     return 0;
   if (strcmp(seq, "C-l") == 0)
     return 1;
+  /* Todo 145: while the live filter is being edited (C-x b prompt or
+   * Buffers f// filter), Backspace edits the filter in host_buffers_key;
+   * it must never fall through to the display page-up mapping. List-mode
+   * Backspace (filter_edit=0) keeps the todo 125 page-up contract. */
+  if (h->buflist.filter_edit &&
+      (strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0))
+    return 0;
   dir = host_display_page_key_dir(seq);
   if (dir == 0)
     return 0;
@@ -8863,7 +8870,7 @@ int host_buffers_key(Host *h, const char *seq) {
       h->redraw_needed = 1;
       return 1;
     }
-    if (strcmp(seq, "Backspace") == 0) {
+    if (strcmp(seq, "Backspace") == 0 || strcmp(seq, "BS") == 0) {
       host_buffers_filter_backspace(h, "key");
       return 1;
     }
