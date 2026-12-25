@@ -117,6 +117,9 @@ grep -q '^info host_assist .*event=status .*visible=1 enabled=1 narrow=0 width=2
   grep 'host_assist' "$AR_DIR/restore.out" >&2 || true
   exit 1
 }
+echo "  $(grep '^info host_assist_state ' "$AR_DIR/restore.out" | head -n 1)"
+grep '^info host_assist .*event=status ' "$AR_DIR/restore.out" | tail -n 1 | \
+  sed 's/ text=.*//; s/^/  /'
 [ -f "$AR_DIR/restored.ppm" ] || {
   echo "test: 163 restored PPM missing" >&2
   exit 1
