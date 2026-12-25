@@ -179,6 +179,11 @@ no new dependencies.
   the basename, Dir/Markdown/About/output command labels stay unchanged, and
   core/no-service scratch/nested scenario/absolute file-arg modelines keep
   basename labels with right dir links and token/path non-leak.
+- `tests/191-close-x-icon-match.sh` — todo 168 per-pane modeline/Dir close `x`
+  matches the window close control glyph/stroke/optical size/`SYN_ERROR`
+  colour token: PPM glyph mask/colour parity across dark/light/modern-dark/
+  modern-light, focused/hover visibility, split panes, scale=2, narrow hide,
+  and close-buffer click actions.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs
@@ -3325,6 +3330,15 @@ editable/Dir/Code/top/Markdown/VC/host-special built-ins, dirty close-x prompt
 path, Dir top-line/no-extra-modeline geometry, conditional clear-marks icon,
 hover close visibility, hidden-tab/core blank geometry, dark/light/windowed/
 narrow/tiny/modern/scale2 PPMs and partial/full redraw parity.
+The per-pane modeline and Dir header close `x` share the window titlebar close
+control's procedural close-x glyph renderer/geometry (`host_draw_close_x_glyph`:
+same diagonal shape, stroke thickness and optical size from the logical
+`WINDOW_CTRL_*` slot dimensions at scale 1/2) and the same `SYN_ERROR` colour
+token; focused/hovered visibility, narrow hide, slot/pane clipping, close hit
+slots and close-buffer actions are unchanged (no separate hover/focus colour).
+`tests/191-close-x-icon-match.sh` covers window vs modeline/Dir glyph pixel
+mask/colour parity across all four palettes, focus/hover visibility, split,
+scale=2, narrow hiding and close actions.
 
 ### Modified-on-disk popup overlay (todo 133)
 
