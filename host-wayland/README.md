@@ -7019,7 +7019,9 @@ The host implements a native Bred-compatible right-click context menu
   <open [x y]|click <x> <y>|hover <x> <y>|select <i>|activate [i]|key <k>|
   next|prev|down|up|enter|submit|cancel|close|scroll <delta>|status>`.
   Up/Down/Tab/C-n/C-p/Home/End/Enter/Space navigate/activate, Escape/C-g or
-  another key cancels safely with no mutation. Escape/C-g, outside click,
+  another non-global key cancels safely with no mutation (`reason=key_other`);
+  a global chord/prefix cancels the menu first (`reason=key_global`) and then
+  dispatches globally (todo 162). Escape/C-g, outside click,
   keyboard focus loss, compositor resize, pane/view close or change (service
   snapshot validation), and scroll when the menu cannot scroll cancel/close
   safely (`event=cancel reason=... no_mutation=1`). The menu takes pointer/key
