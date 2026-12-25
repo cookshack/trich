@@ -193,9 +193,10 @@ no new dependencies.
   Dir headers, output busy/exit modelines, core/no-service, all four palettes
   and scale=2, while mode/save/close icons, labels, dir links and path text
   stay visible.
-- `tests/198-column-indicator.sh` — todo 167 Bred-style column indicator
+- `tests/198-column-indicator.sh` — todo 167/169 Bred-style column indicator
   overlay `C<col>`: focused editable pane top-right box geometry/colors/text
-  across motions/edits/tab stops/wide chars/h-scroll, 1-based display column,
+  across motions/edits/tab stops/wide chars/h-scroll, 0-based display column
+  (flush-left `C0`, column 1 `C1`, column 10 `C10`),
   pointer click-through, prompt panel + context menu precedence, split focus
   swap and non-editable Dir hiding, all four palettes, scale=2, narrow/tiny
   hide, core/no-service fallback, partial/full redraw PPM byte parity,
@@ -1242,10 +1243,15 @@ Panes have no tab strips: each non-Dir pane renders its own top modeline row
   Focused editable pane content also carries a small Bred `.bred-head-end`-style
   column indicator overlay `C<col>` at the top-right of the content rect (todo
   167), drawn after pane content/cursor and below prompts/overlays/context
-  menu/disk popup/scrollbars. `col` is the cursor's 1-based display/visual
-  column from the existing column helpers: tabs expand to 8-cell stops, wide
+  menu/disk popup/scrollbars. `col` is the cursor's 0-based display/visual
+  column from the existing column helpers (todo 169, matching Bred's 0-indexed
+  `.bred-head-col`; Bred only initializes an `'C1'` placeholder before its first
+  update): flush-left display column 0 shows `C0`, column 1 `C1`, column 10
+  `C10`. Tabs expand to 8-cell stops, wide
   glyphs are 2 cells, combining marks 0 cells, and horizontal scroll does not
-  subtract from the document column (`C1` initial). Hidden for unfocused panes
+  subtract from the document column (`C0` initial). Negative display columns
+  clamp to 0, and box width/right alignment tracks the formatted `C<col>`
+  text width. Hidden for unfocused panes
   and non-editable surfaces (Dir/Code/output/Markdown/processes/special/
   utility), and hidden on narrow/tiny content rects instead of clipping or
   overlapping. The overlay is non-interactive: it never consumes layout rows

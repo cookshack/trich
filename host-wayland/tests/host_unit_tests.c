@@ -2181,9 +2181,17 @@ static void test_column_indicator_geometry(void) {
 
   memset(&g, 0, sizeof(g));
   CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 0,
-                                       &g), 1, "indicator nonpositive col clamps");
-  CHECK_INT(g.col, 1, "indicator col clamps to 1");
-  CHECK_STR(g.text, "C1", "indicator clamped text C1");
+                                       &g), 1, "indicator C0 visible");
+  CHECK_INT(g.col, 0, "indicator 0-based col");
+  CHECK_STR(g.text, "C0", "indicator C0 text");
+  CHECK_INT(g.text_cols, 2, "indicator C0 cols");
+  CHECK_INT(g.box_x0, 476, "indicator C0 box x = x1 - 24");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, -3,
+                                       &g), 1, "indicator negative col clamps");
+  CHECK_INT(g.col, 0, "indicator negative col clamps to 0");
+  CHECK_STR(g.text, "C0", "indicator clamped text C0");
 
   memset(&g, 0, sizeof(g));
   CHECK_INT(host_column_indicator_geom(100, 50, 500, 250, 20.0, 38, 2, 10,

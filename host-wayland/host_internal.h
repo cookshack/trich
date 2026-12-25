@@ -3053,7 +3053,8 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
                             const char *label, const char *dir);
-/* Todo 167 column indicator overlay helpers (host_render.c). */
+/* Todo 167/169 column indicator overlay helpers (host_render.c); display_col
+ * is 0-based (flush-left display column 0 shows C0). */
 int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
                                int clip_y1, double cell_w, int line_h,
                                int scale, int display_col,

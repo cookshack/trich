@@ -7,7 +7,7 @@ set -eu
 
 # 198. Todo 167 Bred-style column indicator overlay (`C<col>`): a small
 # top-right overlay box of the focused editable pane content (service panes
-# plus core/local fallback), 1-based display/visual column (tabs 8-cell stops,
+# plus core/local fallback), 0-based display/visual column (flush left C0; tabs 8-cell stops,
 # wide chars 2 cells, h-scroll does not change the document column), live
 # updates on cursor/edit/pointer/scroll/focus/theme/scale/resize/split, hidden
 # for non-editable surfaces (Dir/Code/output/special/utility) and unfocused
@@ -169,8 +169,8 @@ if (!editInd || !dirInd)
   fail('missing indicator logs for panes ' + editPane + '/' + dirPane)
 const ef = parseKv(editInd)
 const df = parseKv(dirInd)
-if (ef.visible !== '1' || ef.col !== '1' || ef.text !== '"C1"' || ef.focused !== '1')
-  fail('probe editable indicator not C1 visible: ' + editInd)
+if (ef.visible !== '1' || ef.col !== '0' || ef.text !== '"C0"' || ef.focused !== '1')
+  fail('probe editable indicator not C0 visible: ' + editInd)
 if (df.visible !== '0' || df.focused !== '0')
   fail('probe unfocused Dir indicator should be hidden: ' + dirInd)
 if (ef.bg !== '#15414b' || ef.border_color !== '#268bd2' || ef.fg !== '#fdf6e3')
@@ -193,7 +193,7 @@ Fs.writeFileSync(Path.join(dir, 'meta.json'), JSON.stringify({
   scale, editPane, dirPane, clickX, clickY,
 }, null, 2))
 console.log('  probe editable pane=' + editPane + ' dir pane=' + dirPane +
-            ' C1 box=' + ef.x + ',' + ef.y + ',' + ef.w + 'x' + ef.h +
+            ' C0 box=' + ef.x + ',' + ef.y + ',' + ef.w + 'x' + ef.h +
             ' click=' + clickX + ',' + clickY)
 NODE
 
@@ -564,10 +564,10 @@ function mainInd(stepN, pane) {
   return g
 }
 const expectedCols = {
-  1: 1, 2: 1, 3: 11, 4: 1, 5: 1, 6: 2, 7: 9, 8: 10,
-  9: 1, 10: 1, 11: 3, 12: 4, 13: 5, 14: 1, 15: 1, 16: 121,
-  17: 121, 18: 121, 20: 11, 21: 11, 22: 11, 24: 11,
-  26: 11, 28: 11, 31: 11, 32: 11,
+  1: 0, 2: 0, 3: 10, 4: 0, 5: 0, 6: 1, 7: 8, 8: 9,
+  9: 0, 10: 0, 11: 2, 12: 3, 13: 4, 14: 0, 15: 0, 16: 120,
+  17: 120, 18: 120, 20: 10, 21: 10, 22: 10, 24: 10,
+  26: 10, 28: 10, 31: 10, 32: 10,
 }
 for (const [nStr, col] of Object.entries(expectedCols)) {
   const n = Number(nStr)
@@ -580,6 +580,14 @@ for (const [nStr, col] of Object.entries(expectedCols)) {
     fail('main step ' + n + ' Dir pane indicator should be hidden: ' +
          JSON.stringify(dirG))
 }
+// C0..C9 are 2 chars; C10+ is 3+ chars, right-aligned to the content clip.
+const ind0 = mainInd(1, editPane)
+const ind10 = mainInd(3, editPane)
+if (!(Number(ind10.w) > Number(ind0.w)))
+  fail('C10 box not wider than C0: ' + ind10.w + ' vs ' + ind0.w)
+if (Number(ind10.x) + Number(ind10.w) !==
+    Number(ind10.clip_x) + Number(ind10.clip_w))
+  fail('C10 box not right aligned to content clip: ' + JSON.stringify(ind10))
 // h-scroll does not change indicator text/geometry or box pixels.
 const ind16 = parseKv(lastInd(mstep(16), 'service', editPane))
 const ind17 = parseKv(lastInd(mstep(17), 'service', editPane))
@@ -591,7 +599,7 @@ const im17 = readPPM(Path.join(stepsRoot, 'main', 'step-17.ppm'))
 if (rectDiff(im16, im17, rectOf(ind16)) !== 0)
   fail('h-scroll changed indicator box pixels')
 checkBoxPixels('main step16', im16, ind16, 'dark')
-console.log('  main C1/C11/tab C9/wide C3/C4/C5/edit/h-scroll C121/box parity PASS')
+console.log('  main C0/C10/tab C8/wide C2/C3/C4/edit/h-scroll C120/box parity PASS')
 
 // Pointer click-through: clicking inside the overlay moves the content cursor.
 const step20 = main.steps[20]
@@ -599,8 +607,8 @@ const step20kv = parseKv(step20.line)
 if (Number(step20kv.cursor_line) !== 0 || Number(step20kv.cursor_col) <= 0)
   fail('click-through did not move cursor into top content row: ' + step20.line)
 const ind20 = mainInd(20, editPane)
-if (Number(ind20.col) !== Number(step20kv.cursor_col) + 1)
-  fail('indicator col != cursor display col + 1 after click: ' +
+if (Number(ind20.col) !== Number(step20kv.cursor_col))
+  fail('indicator col != 0-based cursor display col after click: ' +
        ind20.col + ' vs ' + step20kv.cursor_col)
 const im20 = readPPM(Path.join(stepsRoot, 'main', 'step-20.ppm'))
 checkBoxPixels('main step20', im20, ind20, 'dark')
@@ -674,11 +682,11 @@ console.log('  split focus swap editable/Dir hide + restore PASS')
 // ---- Palette assertions ---------------------------------------------------
 const palette = parseSteps(Path.join(dir, 'palette.out'))
 const paletteSteps = [
-  [ 2, 'dark', 1, 'C1', 'step-02.ppm' ],
-  [ 4, 'light', 1, 'C1', 'step-04.ppm' ],
-  [ 6, 'modern-dark', 1, 'C1', 'step-06.ppm' ],
-  [ 8, 'modern-light', 1, 'C1', 'step-08.ppm' ],
-  [ 10, 'modern-light', 2, 'C2', 'step-10.ppm' ],
+  [ 2, 'dark', 0, 'C0', 'step-02.ppm' ],
+  [ 4, 'light', 0, 'C0', 'step-04.ppm' ],
+  [ 6, 'modern-dark', 0, 'C0', 'step-06.ppm' ],
+  [ 8, 'modern-light', 0, 'C0', 'step-08.ppm' ],
+  [ 10, 'modern-light', 1, 'C1', 'step-10.ppm' ],
 ]
 let paletteFirstBox = null
 for (const [n, theme, col, text, pp] of paletteSteps) {
@@ -744,8 +752,8 @@ const s2editPane = parseKv(s2ml).pane
 const s2dirPane = parseKv(s2dir).pane
 const s2g1 = parseKv(lastInd(s2.steps[1], 'service', s2editPane))
 const s2g2 = parseKv(lastInd(s2.steps[4], 'service', s2editPane))
-checkGeom('scale2 step1', s2g1, 'modern-light', 1, 'C1', 2)
-checkGeom('scale2 step4', s2g2, 'modern-light', 2, 'C2', 2)
+checkGeom('scale2 step1', s2g1, 'modern-light', 0, 'C0', 2)
+checkGeom('scale2 step4', s2g2, 'modern-light', 1, 'C1', 2)
 if (Number(s2g1.h) !== Number(s2g2.h) || Number(s2g1.h) <= 24)
   fail('scale2 box height not scaled content row: ' + JSON.stringify(s2g1))
 const s2dirG = parseKv(lastInd(s2.steps[4], 'service', s2dirPane))
@@ -753,7 +761,7 @@ if (s2dirG.visible !== '0' || s2dirG.focused !== '0')
   fail('scale2 unfocused Dir indicator not hidden')
 const ims2 = readPPM(Path.join(stepsRoot, 'scale2', 'step-04.ppm'))
 checkBoxPixels('scale2 step4', ims2, s2g2, 'modern-light')
-console.log('  scale2 modern-light split C1/C2 border=' + s2g2.border +
+console.log('  scale2 modern-light split C0/C1 border=' + s2g2.border +
             ' box=' + s2g2.w + 'x' + s2g2.h + ' PASS')
 
 // ---- Core/local fallback, all four palettes ------------------------------
@@ -761,10 +769,10 @@ for (const theme of [ 'dark', 'light', 'modern-dark', 'modern-light' ]) {
   const parsed = parseSteps(Path.join(dir, 'core-' + theme + '.out'))
   const lastN = Math.max(...Object.keys(parsed.steps).map(Number))
   const g = parseKv(lastInd(parsed.steps[lastN], 'core'))
-  checkGeom('core ' + theme, g, theme, 4, 'C4', 1)
+  checkGeom('core ' + theme, g, theme, 3, 'C3', 1)
   const im = readPPM(Path.join(dir, 'core-' + theme + '.ppm'))
   checkBoxPixels('core ' + theme, im, g, theme)
-  console.log('  core ' + theme + ' C4 box=' + g.x + ',' + g.y + ',' +
+  console.log('  core ' + theme + ' C3 box=' + g.x + ',' + g.y + ',' +
               g.w + 'x' + g.h + ' PASS')
 }
 
