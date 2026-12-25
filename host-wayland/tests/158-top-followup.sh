@@ -155,8 +155,8 @@ run_tf_host clicks "$TF_DIR/clicks.txt"
 
 cat >"$TF_DIR/scroll.txt" <<'XEOF'
 command run top
-pointer-down 782 47
-pointer-up 782 47
+pointer-down 782 60
+pointer-up 782 60
 pointer-down 782 181
 pointer-up 782 181
 pointer-down 782 300
@@ -487,9 +487,10 @@ has(row.step, /host_processes_click kind=row row=2 hit=1/, 'row2 after m-only')
 // ---- scroll: scrollbar viewport hit/drag/arrow/wheel-clamp geometry ----
 const sc = readSteps('scroll')
 let s0 = stepEnv(sc, 'command=command run top', 0, 'scroll open top')
-let sOpen = stepEnv(sc, 'command=pointer-down 782 47', s0.idx + 1, 'summary scrollbar-x click')
+let sOpen = stepEnv(sc, 'command=pointer-down 782 60', s0.idx + 1, 'summary scrollbar-x click')
 none(sOpen.step, /scrollbar_drag|host_scrollbar/, 'summary-row scrollbar hit leaked')
-let sUp = stepEnv(sc, 'command=pointer-up 782 47', sOpen.idx + 1)
+none(sOpen.step, /op=close-buffer|op=view-scroll/, 'summary-row click leaked request')
+let sUp = stepEnv(sc, 'command=pointer-up 782 60', sOpen.idx + 1)
 let sHdr = stepEnv(sc, 'command=pointer-down 782 181', sUp.idx + 1, 'header scrollbar-x click')
 none(sHdr.step, /scrollbar_drag|host_scrollbar/, 'header-row scrollbar hit leaked')
 let sHdrUp = stepEnv(sc, 'command=pointer-up 782 181', sHdr.idx + 1)
