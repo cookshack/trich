@@ -89,7 +89,8 @@ trich-service --protocol stdio --protocol-version 0
   and pool modes reject it. Warm activation omits the option and uses the
   default `300`.
 - `--file-watch-interval MS` (v1 stdio/socket; default `750`, `0` disables)
-  sets the bounded background poll interval for open editable buffer files.
+  sets the bounded background poll interval for open editable buffer files and
+  open on-disk rendered Markdown sources (see "Rendered Markdown view" below).
   Each tick stats each unique buffer path (absolute or work-relative) at most once, does
   no work when no file-backed editable buffers are open, and never scans
   recursively. `lifecycle status` reports additive
@@ -2730,8 +2731,14 @@ closed/history-navigated like other views, and `close-buffer` supports them
   (`{id,line,level,text}`/`{level,line,text,anchor}`), `code_blocks[]`
   (`{start_line,end_line,lang}` 0-based half-open rendered-line ranges), and
   truncation flags (`truncated`, `truncated_lines`, `spans_truncated`,
-  `links_truncated`, `anchors_truncated`) plus `limits`. Existing fixture
-  entries without `markdown` are unchanged (field omitted).
+  `links_truncated`, `anchors_truncated`) plus `limits`. Additive runtime-only
+  stale-source metadata (omitted when clean): top-level
+  `ServiceViewEntry.modified_on_disk:true` plus `markdown.modified_on_disk:true`,
+  `markdown.disk_status` (`changed`/`deleted`/`recreated`) and
+  `markdown.disk_reason` (`source_changed`/`file_not_found`/`source_recreated`);
+  the same top-level `modified_on_disk` field contract is used by editable
+  buffers so host clients can show the modified-on-disk prompt for both.
+  Existing fixture entries without `markdown` are unchanged (field omitted).
 - **Parser/rendering:** stdlib Go parser in `markdown_parse.go` supports ATX and
   setext headings h1-h6, paragraphs, soft/hard line breaks, emphasis/strong/
   strike, inline code, fenced and indented code blocks (info/lang), blockquotes,
@@ -2755,15 +2762,35 @@ closed/history-navigated like other views, and `close-buffer` supports them
   `view-range` returns bounded rendered lines; `view-point` on markdown returns
   `read_only_view`. Edits/saves happen in the source editable buffer opened by
   `e`/`edit`.
-- **Refresh/watch and revert:** `markdown action:"reload"|"revert"` and
-  `revert-buffer` targeted at the markdown view re-read the source from disk and
-  re-render, bumping `revision`/`content_revision`/`seq` and publishing. When
-  `--file-watch-interval` is enabled (default 750 ms, `0` disables), the existing
-  bounded file watcher ticker also stats open markdown source paths and reloads
-  changed/deleted/recreated sources (logging only
-  `trich-slice: info markdown_watch event=updated view=... path=... status=...
-  reason=...` with no content). From-buffer previews are left untouched until
-  explicit reload/edit. Restore re-renders from the current source path.
+- **Refresh/watch and revert (modified on disk):** `markdown action:"reload"|"revert"`
+  and `revert-buffer` targeted at the markdown view explicitly re-read the source
+  from disk, re-render, refresh the stat baseline, clear `modified_on_disk`
+  (response additive `modified_on_disk:false`; top-level view field omitted when
+  clean), bump `revision`/`content_revision`/`seq`, and publish; missing sources
+  become the safe `status:"missing"`/`reason:"file_not_found"` fallback and
+  binary/oversized sources become bounded `fallback`/`binary_file`/`too_large`
+  statuses/reasons without exposing raw contents; markdown views never write to
+  the source. When `--file-watch-interval` is enabled (default 750 ms, `0`
+  disables), the bounded file watcher ticker also stats open on-disk markdown
+  source paths and **never silently auto-reloads** changed/deleted/recreated
+  sources: while the disk stat differs from the rendered snapshot baseline it
+  keeps the previously rendered `lines`/`status`/`reason`/`revision`/
+  `content_revision` visible/authoritative (no content/revision bump) and sets
+  additive `modified_on_disk:true` on the view entry plus
+  `markdown.modified_on_disk:true`/`disk_status`/`disk_reason`
+  (`deleted`/`file_not_found`, `recreated`/`source_recreated`,
+  `changed`/`source_changed`), advancing `seq` and publishing one normal
+  watcher update. The flag clears only by a successful explicit
+  reload/revert/revert-buffer, or when a later tick observes the disk stat back
+  at the exact rendered snapshot baseline (additive `event=cleared`
+  transition, no content/revision bump); repeated unchanged/flagged ticks
+  publish and log nothing. Transition-only safe stderr logs are bounded to
+  `trich-slice: info markdown_watch event=modified|cleared|reloaded
+  view=... path=... status=... reason=...` (escaped/truncated path, no source
+  content/secrets/tokens). From-buffer previews are left untouched until
+  explicit reload/edit. Baselines and `modified_on_disk`/`disk_*` metadata are
+  runtime-only and never persisted; restore re-renders from the current source
+  path with a fresh baseline.
 - **Restore:** optional additive `restoreView.markdown {source_path}` stores only
   the validated relative workspace/profile-root source path; raw source/rendered
   contents, absolute paths, and `@samples` alias markdown views are omitted

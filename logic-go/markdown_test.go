@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func mdTestRender(src string, width int) *mdRendered {
@@ -534,34 +535,107 @@ func TestMarkdownViewServiceLinksAnchorsRestoreAndWatch(t *testing.T) {
 		t.Fatalf("restore file leaked markdown rendered/source content")
 	}
 
-	// Watch reload: change source on disk then scanMarkdownWatch updates view.
+	// Watch flags changed source without silently reloading it: stale rendered
+	// content stays visible/authoritative and additive modified_on_disk is set.
 	svc.fileWatchIntervalMs = 1000
 	rec := svc.vm.byID[viewID]
 	beforeRev := rec.Markdown.Revision
+	beforeContentRev := rec.contentRev
+	beforeSeq := svc.seq
+	beforePublishes := svc.fileWatchPublishes
 	if err := os.WriteFile(filepath.Join(work, "docs", "links.md"), []byte("# Changed\n\nnew text\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if !svc.scanMarkdownWatch() {
 		t.Fatalf("markdown watch did not detect changed source")
 	}
-	if rec.Markdown.Revision <= beforeRev {
-		t.Fatalf("markdown watch did not bump revision")
+	if rec.Markdown.Revision != beforeRev {
+		t.Fatalf("markdown watch bumped revision for stale content: %d -> %d", beforeRev, rec.Markdown.Revision)
 	}
-	if !mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
-		t.Fatalf("markdown watch did not reload content: %v", rec.Markdown.renderedFor(80).Lines)
+	if rec.contentRev != beforeContentRev {
+		t.Fatalf("markdown watch bumped content_revision for stale content: %d -> %d", beforeContentRev, rec.contentRev)
 	}
-	// Revert-buffer command on markdown reloads disk content.
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "changed" ||
+		rec.Markdown.DiskReason != "source_changed" {
+		t.Fatalf("markdown watch flag wrong: %+v", rec.Markdown)
+	}
+	if !mdTestHasLine(rec.Markdown.renderedFor(80), "Links") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
+		t.Fatalf("markdown watch did not keep stale rendered content: %v", rec.Markdown.renderedFor(80).Lines)
+	}
+	sv := markdownSurfaceViewByID(t, svc, viewID)
+	if !sv.ModifiedOnDisk || sv.Markdown["modified_on_disk"] != true ||
+		sv.Markdown["disk_status"] != "changed" || sv.Markdown["disk_reason"] != "source_changed" || sv.Markdown["status"] != "ok" {
+		t.Fatalf("markdown surface not flagged modified_on_disk: %+v", sv)
+	}
+	if sv.ContentRevision != beforeContentRev {
+		t.Fatalf("markdown surface content_revision changed on stale flag: %d -> %d", beforeContentRev, sv.ContentRevision)
+	}
+	if svc.seq != beforeSeq+1 || svc.fileWatchPublishes != beforePublishes+1 {
+		t.Fatalf("markdown watch publish counters wrong: seq %d->%d publishes %d->%d",
+			beforeSeq, svc.seq, beforePublishes, svc.fileWatchPublishes)
+	}
+	// Repeated unchanged tick is a no-op (no publish/seq/revision churn).
+	seqAfterScan := svc.seq
+	pubAfterScan := svc.fileWatchPublishes
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch re-fired on unchanged flagged source")
+	}
+	if svc.seq != seqAfterScan || svc.fileWatchPublishes != pubAfterScan {
+		t.Fatalf("unchanged flagged scan churned seq/publishes")
+	}
+	// Explicit markdown reload re-renders the changed source and clears flag.
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"mdrel","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["reverted"] != true || r["reloaded"] != true || r["modified_on_disk"] != false {
+		t.Fatalf("markdown reload failed: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
+		t.Fatalf("markdown reload did not clear flag/rerender: %+v %v", rec.Markdown, rec.Markdown.renderedFor(80).Lines)
+	}
+	if rec.Markdown.Revision <= beforeRev || rec.contentRev <= beforeContentRev {
+		t.Fatalf("markdown reload did not bump revision/content_revision")
+	}
+	sv = markdownSurfaceViewByID(t, svc, viewID)
+	if sv.ModifiedOnDisk || sv.Markdown["modified_on_disk"] != nil || sv.Markdown["disk_status"] != nil {
+		t.Fatalf("markdown reload did not clear surface flag: %+v", sv)
+	}
+	// Revert-buffer command on markdown reloads disk content and clears flag.
 	if err := os.WriteFile(filepath.Join(work, "docs", "links.md"), []byte("# Reverted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag second change")
+	}
+	if !rec.Markdown.ModifiedOnDisk || !mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
+		t.Fatalf("markdown watch second change stale flag wrong: %+v", rec.Markdown)
+	}
 	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rev","op":"revert-buffer","view":"`+viewID+`"}`)
-	if r["ok"] != true || r["reverted"] != true || r["reloaded"] != true {
+	if r["ok"] != true || r["reverted"] != true || r["reloaded"] != true || r["modified_on_disk"] != false {
 		t.Fatalf("markdown revert failed: %v", r)
 	}
-	if !mdTestHasLine(rec.Markdown.renderedFor(80), "Reverted") {
-		t.Fatalf("markdown revert did not reload: %v", rec.Markdown.renderedFor(80).Lines)
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Reverted") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
+		t.Fatalf("markdown revert did not clear flag/reload: %+v %v", rec.Markdown, rec.Markdown.renderedFor(80).Lines)
 	}
 	_ = otherID
+}
+
+// markdownSurfaceViewByID builds the current legacy view snapshot and returns
+// the surface entry for viewID (used to assert additive modified_on_disk on the
+// top-level ServiceViewEntry as host clients receive it).
+func markdownSurfaceViewByID(t *testing.T, svc *contextService, viewID string) *SurfaceView {
+	t.Helper()
+	snap := svc.makeSnapshot(nil)
+	v := svc.snapView(&snap)
+	for i := range v.Views {
+		if v.Views[i].ID == viewID {
+			return &v.Views[i]
+		}
+	}
+	t.Fatalf("view %s missing from snapshot: %+v", viewID, v.Views)
+	return nil
 }
 
 func TestMarkdownViewServiceSamplesAliasReadOnlyAndFallback(t *testing.T) {
@@ -805,18 +879,22 @@ func TestMarkdownViewRangePointDirEditableAndRestoreFallback(t *testing.T) {
 		t.Fatalf("missing markdown fallback message missing: %v", rec3.Markdown.renderedFor(80).Lines)
 	}
 
-	// Watch detects delete -> missing fallback and recreate -> refreshed content.
+	// Watch flags changed/deleted/recreated sources as modified_on_disk while
+	// keeping the stale rendered content; explicit reload/revert applies the
+	// current disk state and clears the flag.
 	svc.fileWatchIntervalMs = 1000
+	rec1 := svc.vm.byID[viewID]
 	if err := os.WriteFile(filepath.Join(work, "docs", "restore.md"), []byte("# Watch V2\n\nnew watch body\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if !svc.scanMarkdownWatch() {
-		t.Fatalf("markdown watch did not detect recreated source")
+		t.Fatalf("markdown watch did not detect changed source")
 	}
-	rec1 := svc.vm.byID[viewID]
-	if rec1 == nil || rec1.Markdown.Status != "ok" ||
-		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Watch V2") {
-		t.Fatalf("markdown watch recreate not reloaded: %+v", rec1)
+	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "changed" ||
+		rec1.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Restore Me") ||
+		mdTestHasLine(rec1.Markdown.renderedFor(80), "Watch V2") {
+		t.Fatalf("markdown watch changed flag/stale content wrong: %+v", rec1.Markdown)
 	}
 	if err := os.Remove(filepath.Join(work, "docs", "restore.md")); err != nil {
 		t.Fatal(err)
@@ -824,8 +902,439 @@ func TestMarkdownViewRangePointDirEditableAndRestoreFallback(t *testing.T) {
 	if !svc.scanMarkdownWatch() {
 		t.Fatalf("markdown watch did not detect deleted source")
 	}
-	if rec1.Markdown.Status != "missing" ||
+	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "deleted" ||
+		rec1.Markdown.DiskReason != "file_not_found" || rec1.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Restore Me") ||
+		mdTestHasLine(rec1.Markdown.renderedFor(80), "file_not_found") {
+		t.Fatalf("markdown watch delete flag/stale content wrong: %+v", rec1.Markdown)
+	}
+	if err := os.WriteFile(filepath.Join(work, "docs", "restore.md"), []byte("# Watch Recreated\n\nfresh body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not detect recreated source")
+	}
+	if !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "recreated" ||
+		rec1.Markdown.DiskReason != "source_recreated" || rec1.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Restore Me") ||
+		mdTestHasLine(rec1.Markdown.renderedFor(80), "Watch Recreated") {
+		t.Fatalf("markdown watch recreate flag/stale content wrong: %+v", rec1.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"mdrel2","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["modified_on_disk"] != false {
+		t.Fatalf("markdown reload after recreate failed: %v", r)
+	}
+	if rec1.Markdown.ModifiedOnDisk || rec1.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec1.Markdown.renderedFor(80), "Watch Recreated") {
+		t.Fatalf("markdown reload did not apply recreated source: %+v", rec1.Markdown)
+	}
+	if err := os.Remove(filepath.Join(work, "docs", "restore.md")); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() || !rec1.Markdown.ModifiedOnDisk || rec1.Markdown.DiskStatus != "deleted" {
+		t.Fatalf("markdown watch did not re-flag deleted source: %+v", rec1.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rev2","op":"revert-buffer","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["reverted"] != true || r["modified_on_disk"] != false || r["status"] != "missing" {
+		t.Fatalf("markdown revert missing failed: %v", r)
+	}
+	if rec1.Markdown.ModifiedOnDisk || rec1.Markdown.Status != "missing" ||
 		!mdTestHasLine(rec1.Markdown.renderedFor(80), "file_not_found") {
-		t.Fatalf("markdown watch delete fallback wrong: %+v", rec1.Markdown)
+		t.Fatalf("markdown revert missing fallback wrong: %+v", rec1.Markdown)
+	}
+}
+
+func TestMarkdownWatchModifiedOnDiskLifecycleNoChurnAndSourceMatch(t *testing.T) {
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(work, "docs", "watch.md")
+	if err := os.WriteFile(path, []byte("# Original\n\noriginal body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newMarkdownTestService(t, work, "edit")
+	defer svc.closeAsync()
+	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open","op":"markdown","action":"open","path":"docs/watch.md","replace":true}`)
+	if r["ok"] != true {
+		t.Fatalf("markdown open failed: %v", r)
+	}
+	viewID := r["view_id"].(string)
+	rec := svc.vm.byID[viewID]
+	svc.fileWatchIntervalMs = 1000
+
+	capLog, cerr := startStressStderrCapture()
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	logDone := false
+	finishLogs := func() string {
+		if logDone {
+			return ""
+		}
+		logDone = true
+		return capLog.finish()
+	}
+	defer func() { _ = finishLogs() }()
+
+	baseRev := rec.Markdown.Revision
+	baseContentRev := rec.contentRev
+	seq0 := svc.seq
+	pub0 := svc.fileWatchPublishes
+	// Clean unchanged tick is a no-op.
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("unchanged markdown source flagged")
+	}
+	if svc.seq != seq0 || svc.fileWatchPublishes != pub0 ||
+		rec.Markdown.Revision != baseRev || rec.contentRev != baseContentRev {
+		t.Fatalf("unchanged markdown scan churned state")
+	}
+	// Subscribe after the initial quiet state; watcher updates carry the flag.
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"sub","op":"subscribe","since_seq":`+mdItoa(svc.seq)+`}`)
+	if r["ok"] != true {
+		t.Fatalf("subscribe failed: %v", r)
+	}
+	if err := os.WriteFile(path, []byte("# Changed\n\nchanged body\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag changed source")
+	}
+	if rec.Markdown.Revision != baseRev || rec.contentRev != baseContentRev ||
+		rec.Markdown.Status != "ok" || !rec.Markdown.ModifiedOnDisk ||
+		rec.Markdown.DiskStatus != "changed" || rec.Markdown.DiskReason != "source_changed" {
+		t.Fatalf("markdown changed state wrong: %+v", rec.Markdown)
+	}
+	if !mdTestHasLine(rec.Markdown.renderedFor(80), "Original") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Changed") {
+		t.Fatalf("stale rendered content not preserved: %v", rec.Markdown.renderedFor(80).Lines)
+	}
+	sv := markdownSurfaceViewByID(t, svc, viewID)
+	if !sv.ModifiedOnDisk || sv.Markdown["modified_on_disk"] != true || sv.ContentRevision != baseContentRev {
+		t.Fatalf("top-level ServiceViewEntry flag wrong: %+v", sv)
+	}
+	if svc.seq != seq0+1 || svc.fileWatchPublishes != pub0+1 {
+		t.Fatalf("watcher transition publish counters wrong: seq %d->%d pub %d->%d",
+			seq0, svc.seq, pub0, svc.fileWatchPublishes)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	var update []byte
+	for {
+		ioc.mu.Lock()
+		for _, ev := range ioc.events {
+			if strings.Contains(string(ev), `"event":"update"`) &&
+				strings.Contains(string(ev), `"type":"event"`) &&
+				strings.Contains(string(ev), `"modified_on_disk":true`) &&
+				strings.Contains(string(ev), viewID) {
+				update = ev
+				break
+			}
+		}
+		ioc.mu.Unlock()
+		if len(update) > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if len(update) == 0 {
+		t.Fatalf("markdown watcher did not publish subscriber update with modified_on_disk")
+	}
+
+	// Repeated unchanged tick and further edits while already flagged do not
+	// churn publishes/seq/revision or logs.
+	seqFlag := svc.seq
+	pubFlag := svc.fileWatchPublishes
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("flagged unchanged source re-fired")
+	}
+	if err := os.WriteFile(path, []byte("# Changed Again\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("already-flagged source re-published")
+	}
+	if svc.seq != seqFlag || svc.fileWatchPublishes != pubFlag ||
+		rec.Markdown.Revision != baseRev || rec.contentRev != baseContentRev {
+		t.Fatalf("flagged scan churned state")
+	}
+
+	// Delete -> deterministic deleted state keeping stale content.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag deleted source")
+	}
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "deleted" ||
+		rec.Markdown.DiskReason != "file_not_found" || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Original") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "file_not_found") {
+		t.Fatalf("markdown deleted state wrong: %+v", rec.Markdown)
+	}
+	seqDel := svc.seq
+	pubDel := svc.fileWatchPublishes
+	if svc.scanMarkdownWatch() || svc.seq != seqDel || svc.fileWatchPublishes != pubDel {
+		t.Fatalf("deleted unchanged source re-fired")
+	}
+
+	// Recreate -> deterministic recreated state still keeping stale content.
+	if err := os.WriteFile(path, []byte("# Recreated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag recreated source")
+	}
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "recreated" ||
+		rec.Markdown.DiskReason != "source_recreated" || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Original") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Recreated") {
+		t.Fatalf("markdown recreated state wrong: %+v", rec.Markdown)
+	}
+	// Runtime-only flag and source content are never persisted in restore.
+	rf := svc.buildRestoreFile()
+	encoded, err := encodeRestoreFile(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range []string{"modified_on_disk", "disk_status", "disk_reason", "Original", "Recreated", "changed body"} {
+		if strings.Contains(string(encoded), leak) {
+			t.Fatalf("markdown restore persisted runtime/content data %q", leak)
+		}
+	}
+
+	// Explicit markdown reload re-renders and clears flag, bumping revisions.
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rel","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["reverted"] != true || r["reloaded"] != true || r["modified_on_disk"] != false {
+		t.Fatalf("markdown reload failed: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Recreated") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Original") ||
+		rec.Markdown.Revision <= baseRev || rec.contentRev <= baseContentRev {
+		t.Fatalf("markdown reload did not apply/clear: %+v %v", rec.Markdown, rec.Markdown.renderedFor(80).Lines)
+	}
+	sv = markdownSurfaceViewByID(t, svc, viewID)
+	if sv.ModifiedOnDisk || sv.Markdown["modified_on_disk"] != nil ||
+		sv.Markdown["disk_status"] != nil || sv.Markdown["disk_reason"] != nil {
+		t.Fatalf("markdown reload surface flag not cleared: %+v", sv)
+	}
+
+	// Deleted + revert-buffer applies missing fallback safely and clears flag.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() || !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "deleted" {
+		t.Fatalf("markdown watch did not re-flag deleted source: %+v", rec.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rev","op":"revert-buffer","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["reverted"] != true || r["reloaded"] != true ||
+		r["modified_on_disk"] != false || r["status"] != "missing" || r["reason"] != "file_not_found" {
+		t.Fatalf("markdown revert missing failed: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "missing" ||
+		rec.Markdown.Reason != "file_not_found" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "file_not_found") {
+		t.Fatalf("markdown revert missing state wrong: %+v", rec.Markdown)
+	}
+
+	// Recreate after missing baseline flags recreated over stale missing
+	// fallback; explicit markdown reload applies the new source.
+	if err := os.WriteFile(path, []byte("# Back\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag recreation after missing")
+	}
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "recreated" ||
+		rec.Markdown.DiskReason != "source_recreated" || rec.Markdown.Status != "missing" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "file_not_found") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Back") {
+		t.Fatalf("markdown recreated-over-missing state wrong: %+v", rec.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"relback","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["modified_on_disk"] != false || r["status"] != "ok" {
+		t.Fatalf("markdown reload back failed: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Back") {
+		t.Fatalf("markdown reload back state wrong: %+v", rec.Markdown)
+	}
+
+	// Source stat matching the rendered snapshot baseline clears the flag
+	// without reload/revision bump (no implicit content change).
+	baseStat := rec.Markdown.Stat
+	revBeforeMatch := rec.Markdown.Revision
+	contentRevBeforeMatch := rec.contentRev
+	if err := os.WriteFile(path, []byte("# Diff\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() || !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "changed" {
+		t.Fatalf("markdown watch did not flag diff source: %+v", rec.Markdown)
+	}
+	seqMatch := svc.seq
+	if err := os.WriteFile(path, []byte("# Back\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mt := time.Unix(0, baseStat.mtimeNS)
+	if err := os.Chtimes(path, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not clear on baseline match")
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "" || rec.Markdown.DiskReason != "" ||
+		rec.Markdown.Revision != revBeforeMatch || rec.contentRev != contentRevBeforeMatch ||
+		rec.Markdown.Status != "ok" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "Back") ||
+		mdTestHasLine(rec.Markdown.renderedFor(80), "Diff") {
+		t.Fatalf("markdown baseline-match clear wrong: %+v %v", rec.Markdown, rec.Markdown.renderedFor(80).Lines)
+	}
+	if svc.seq != seqMatch+1 {
+		t.Fatalf("baseline-match clear did not publish once: seq %d->%d", seqMatch, svc.seq)
+	}
+	sv = markdownSurfaceViewByID(t, svc, viewID)
+	if sv.ModifiedOnDisk || sv.Markdown["modified_on_disk"] != nil {
+		t.Fatalf("baseline-match clear surface flag wrong: %+v", sv)
+	}
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("source matched baseline re-fired")
+	}
+
+	logs := finishLogs()
+	if got := strings.Count(logs, "trich-slice: info markdown_watch event="); got != 10 {
+		t.Fatalf("markdown_watch transition log count = %d, want 10:\n%s", got, logs)
+	}
+	for _, want := range []string{
+		"event=modified", "status=changed", "reason=source_changed",
+		"status=deleted", "reason=file_not_found",
+		"status=recreated", "reason=source_recreated",
+		"event=cleared", "status=matched", "reason=baseline_matched",
+		"event=reloaded", "path=docs/watch.md",
+	} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("markdown_watch logs missing %q:\n%s", want, logs)
+		}
+	}
+	for _, leak := range []string{work, "Original", "original body", "Changed", "Recreated", "Back", "Diff"} {
+		if strings.Contains(logs, leak) {
+			t.Fatalf("markdown_watch logs leaked %q:\n%s", leak, logs)
+		}
+	}
+}
+
+func TestMarkdownExplicitReloadBinaryOversizedAndFromBufferPreview(t *testing.T) {
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fallbackPath := filepath.Join(work, "docs", "fallback.md")
+	if err := os.WriteFile(fallbackPath, []byte("# Text\n\nbody\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fromBufferPath := filepath.Join(work, "docs", "preview.md")
+	if err := os.WriteFile(fromBufferPath, []byte("# On Disk\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newMarkdownTestService(t, work, "edit")
+	defer svc.closeAsync()
+	svc.fileWatchIntervalMs = 1000
+
+	// Changed source to binary marks modified_on_disk while keeping stale ok
+	// rendered text; explicit reload renders safe binary fallback and clears.
+	r := saveAsCall(t, svc, ioc, `{"v":1,"id":"open","op":"markdown","action":"open","path":"docs/fallback.md","replace":true}`)
+	if r["ok"] != true {
+		t.Fatalf("markdown open failed: %v", r)
+	}
+	viewID := r["view_id"].(string)
+	rec := svc.vm.byID[viewID]
+	if err := os.WriteFile(fallbackPath, []byte("head\x00binary-secret-token\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag binary source")
+	}
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.DiskStatus != "changed" ||
+		rec.Markdown.Status != "ok" || !mdTestHasLine(rec.Markdown.renderedFor(80), "Text") {
+		t.Fatalf("binary stale state wrong: %+v", rec.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rel-bin","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["modified_on_disk"] != false ||
+		r["status"] != "fallback" || r["reason"] != "binary_file" {
+		t.Fatalf("binary reload response wrong: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "fallback" ||
+		rec.Markdown.Reason != "binary_file" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "binary_file") {
+		t.Fatalf("binary reload state wrong: %+v", rec.Markdown)
+	}
+	for _, line := range rec.Markdown.renderedFor(80).Lines {
+		if strings.Contains(line, "binary-secret-token") {
+			t.Fatalf("binary source content leaked into fallback: %q", line)
+		}
+	}
+
+	// Oversized source flags over stale fallback; explicit reload yields safe
+	// too_large fallback with truncation and clears flag.
+	if err := os.WriteFile(fallbackPath, []byte(strings.Repeat("x\n", markdownMaxSourceBytes/2+10)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.scanMarkdownWatch() {
+		t.Fatalf("markdown watch did not flag oversized source")
+	}
+	if !rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "fallback" ||
+		rec.Markdown.Reason != "binary_file" ||
+		!mdTestHasLine(rec.Markdown.renderedFor(80), "binary_file") {
+		t.Fatalf("oversized stale state wrong: %+v", rec.Markdown)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"rel-big","op":"markdown","action":"reload","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["modified_on_disk"] != false ||
+		r["status"] != "fallback" || r["reason"] != "too_large" || r["truncated"] != true {
+		t.Fatalf("oversized reload response wrong: %v", r)
+	}
+	if rec.Markdown.ModifiedOnDisk || rec.Markdown.Status != "fallback" ||
+		rec.Markdown.Reason != "too_large" {
+		t.Fatalf("oversized reload state wrong: %+v", rec.Markdown)
+	}
+
+	// From-buffer previews are left untouched by the disk watcher until an
+	// explicit reload reads disk truth and clears the preview flag.
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"fb-open","op":"open-file","path":"docs/preview.md","replace":true}`)
+	if r["ok"] != true {
+		t.Fatalf("open-file preview.md failed: %v", r)
+	}
+	if r = saveAsCall(t, svc, ioc, `{"v":1,"id":"fb-type","op":"apply","event":["type","PREVIEW "]}`); r["ok"] != true {
+		t.Fatalf("preview type failed: %v", r)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"fb-render","op":"markdown","action":"render"}`)
+	if r["ok"] != true || r["kind"] != viewKindMarkdown {
+		t.Fatalf("markdown render from buffer failed: %v", r)
+	}
+	fbEntry := markdownActiveEntry(t, r)
+	fbID := fbEntry["id"].(string)
+	fbRec := svc.vm.byID[fbID]
+	if !fbRec.Markdown.FromBuffer || fbRec.Markdown.ModifiedOnDisk ||
+		!mdTestHasLine(fbRec.Markdown.renderedFor(80), "PREVIEW") {
+		t.Fatalf("from-buffer preview state wrong: %+v", fbRec.Markdown)
+	}
+	// Disk change while previewing from a buffer is ignored (no flag/publish).
+	seqBefore := svc.seq
+	pubBefore := svc.fileWatchPublishes
+	if err := os.WriteFile(fromBufferPath, []byte("# Changed Disk\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if svc.scanMarkdownWatch() {
+		t.Fatalf("disk watcher touched from-buffer preview")
+	}
+	if fbRec.Markdown.ModifiedOnDisk || svc.seq != seqBefore || svc.fileWatchPublishes != pubBefore {
+		t.Fatalf("from-buffer preview churned or flagged: %+v seq %d->%d", fbRec.Markdown, seqBefore, svc.seq)
+	}
+	r = saveAsCall(t, svc, ioc, `{"v":1,"id":"fb-rel","op":"markdown","action":"reload","view":"`+fbID+`"}`)
+	if r["ok"] != true || r["modified_on_disk"] != false || r["status"] != "ok" {
+		t.Fatalf("preview explicit reload failed: %v", r)
+	}
+	if fbRec.Markdown.FromBuffer || fbRec.Markdown.ModifiedOnDisk ||
+		!mdTestHasLine(fbRec.Markdown.renderedFor(80), "Changed Disk") ||
+		mdTestHasLine(fbRec.Markdown.renderedFor(80), "PREVIEW") {
+		t.Fatalf("preview reload did not read disk truth: %+v %v", fbRec.Markdown, fbRec.Markdown.renderedFor(80).Lines)
 	}
 }

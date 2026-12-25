@@ -2884,6 +2884,7 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.ContentRevision = rec.contentRev
 				sv.Markdown = rec.Markdown.payload(rend)
 				sv.Editable = false
+				sv.ModifiedOnDisk = rec.Markdown.ModifiedOnDisk
 				if rec.Markdown.Doc != nil && rec.Markdown.Doc.truncated {
 					sv.Markdown["truncated"] = true
 				}

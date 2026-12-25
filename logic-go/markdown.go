@@ -57,6 +57,38 @@ type markdownState struct {
 	Fallback   []string
 	Cache      map[int]*mdRendered
 	CacheOrder []int
+	// ModifiedOnDisk is additive runtime-only metadata (never persisted in
+	// restore): true while the on-disk source differs from the rendered
+	// snapshot (Stat) and the previously rendered content remains visible.
+	// DiskStatus/DiskReason carry the bounded deterministic watch state
+	// ("changed"/"deleted"/"recreated") for payloads and transition logs.
+	ModifiedOnDisk bool
+	DiskStatus     string
+	DiskReason     string
+}
+
+func (st *markdownState) clearModifiedOnDisk() bool {
+	if st == nil {
+		return false
+	}
+	changed := st.ModifiedOnDisk || st.DiskStatus != "" || st.DiskReason != ""
+	st.ModifiedOnDisk = false
+	st.DiskStatus = ""
+	st.DiskReason = ""
+	return changed
+}
+
+func (st *markdownState) setModifiedOnDisk(status, reason string) bool {
+	if st == nil {
+		return false
+	}
+	if st.ModifiedOnDisk && st.DiskStatus == status && st.DiskReason == reason {
+		return false
+	}
+	st.ModifiedOnDisk = true
+	st.DiskStatus = status
+	st.DiskReason = reason
+	return true
 }
 
 func (st *markdownState) invalidateCache() {
@@ -159,6 +191,15 @@ func (st *markdownState) payload(rend *mdRendered) map[string]any {
 			"max_links":          markdownMaxLinks,
 			"max_table_cells":    markdownMaxTableCells,
 		},
+	}
+	if st.ModifiedOnDisk {
+		fields["modified_on_disk"] = true
+		if st.DiskStatus != "" {
+			fields["disk_status"] = st.DiskStatus
+		}
+		if st.DiskReason != "" {
+			fields["disk_reason"] = st.DiskReason
+		}
 	}
 	return fields
 }
@@ -380,6 +421,7 @@ func (s *contextService) openMarkdownInternal(p, openIn, orientation string, rep
 		if override != nil {
 			rec.Markdown.FromBuffer = true
 			rec.Markdown.setContentParse(*override)
+			rec.Markdown.clearModifiedOnDisk()
 			rec.Markdown.Revision++
 		} else {
 			data, root, rel, fst, status, reason, errCode, errMsg := s.readMarkdownSource(openPath)
@@ -392,6 +434,7 @@ func (s *contextService) openMarkdownInternal(p, openIn, orientation string, rep
 					rec.Markdown.Root = root
 					rec.Markdown.Rel = rel
 					rec.Markdown.setFallback("missing", "file_not_found", nil)
+					rec.Markdown.clearModifiedOnDisk()
 					rec.Markdown.Revision++
 				} else {
 					return nil, errCode, errMsg
@@ -407,6 +450,7 @@ func (s *contextService) openMarkdownInternal(p, openIn, orientation string, rep
 				} else {
 					rec.Markdown.setFallback(status, reason, data)
 				}
+				rec.Markdown.clearModifiedOnDisk()
 				rec.Markdown.Revision++
 			}
 		}
@@ -458,6 +502,7 @@ func (s *contextService) reloadMarkdownRec(rec *serviceViewRec) (bool, string) {
 	}
 	st := rec.Markdown
 	oldRev := st.Revision
+	wasModified := st.ModifiedOnDisk
 	if st.FromBuffer {
 		// Explicit reload always re-reads the source file from disk.
 		st.FromBuffer = false
@@ -474,8 +519,12 @@ func (s *contextService) reloadMarkdownRec(rec *serviceViewRec) (bool, string) {
 			st.Stat = fileStat{}
 			st.Exists = false
 			st.setFallback("missing", "file_not_found", nil)
+			st.clearModifiedOnDisk()
 			st.Revision = oldRev + 1
 			rec.contentRev++
+			if wasModified {
+				s.logMarkdownWatch("reloaded", rec, st.Status, st.Reason)
+			}
 			return true, "missing"
 		}
 		return false, errCode + ": " + errMsg
@@ -489,8 +538,12 @@ func (s *contextService) reloadMarkdownRec(rec *serviceViewRec) (bool, string) {
 	} else {
 		st.setFallback(status, reason, data)
 	}
+	st.clearModifiedOnDisk()
 	st.Revision = oldRev + 1
 	rec.contentRev++
+	if wasModified {
+		s.logMarkdownWatch("reloaded", rec, st.Status, st.Reason)
+	}
 	return true, st.Status
 }
 
@@ -732,7 +785,8 @@ func (s *contextService) handleMarkdown(req *JsonVal, id any, audit *auditMeta) 
 			"ok": true, "action": "reload", "view": s.snapView(&snap),
 			"view_id": rec.ID, "path": rec.Markdown.SourcePath,
 			"reverted": true, "reloaded": true, "changed": true,
-			"status": rec.Markdown.Status, "reason": rec.Markdown.Reason,
+			"modified_on_disk": false,
+			"status":           rec.Markdown.Status, "reason": rec.Markdown.Reason,
 			"line_count": len(rend.Lines),
 			"truncated":  rend.Truncated || (rec.Markdown.Doc != nil && rec.Markdown.Doc.truncated),
 		}
@@ -1127,7 +1181,8 @@ func (s *contextService) handleMarkdownRevert(req *JsonVal, id any, audit *audit
 		"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
 		"path": rec.Markdown.SourcePath, "reverted": true, "reloaded": true,
 		"changed": true, "discarded_modified": false, "modified": false,
-		"status": rec.Markdown.Status, "reason": rec.Markdown.Reason,
+		"modified_on_disk": false,
+		"status":           rec.Markdown.Status, "reason": rec.Markdown.Reason,
 		"line_count": len(rend.Lines),
 		"truncated":  rend.Truncated || (rec.Markdown.Doc != nil && rec.Markdown.Doc.truncated),
 		"echo":       "Reverted",
@@ -1136,9 +1191,15 @@ func (s *contextService) handleMarkdownRevert(req *JsonVal, id any, audit *audit
 	s.publish(snap)
 }
 
-// scanMarkdownWatch stats open on-disk markdown views and reloads changed or
-// missing sources. It shares the bounded file-watch cadence and never reads
-// unchanged files; from-buffer previews are left alone until explicit reload.
+// scanMarkdownWatch stats open on-disk markdown views and tracks whether the
+// source differs from the rendered snapshot. It never reloads stale content
+// silently: changed/deleted/recreated sources set additive modified_on_disk
+// (and deterministic markdown disk_status/disk_reason) while the previously
+// rendered content stays visible/authoritative; the flag clears only when an
+// explicit reload/revert succeeds or the source stat matches the rendered
+// snapshot baseline. It shares the bounded file-watch cadence, never reads
+// unchanged files, leaves from-buffer previews alone, and logs/publishes only
+// on state transitions.
 func (s *contextService) scanMarkdownWatch() bool {
 	if s == nil || s.vm == nil || !s.fileWatchEnabled() {
 		return false
@@ -1166,38 +1227,18 @@ func (s *contextService) scanMarkdownWatch() bool {
 			continue
 		}
 		if fileStatEqual(stt, st.Stat) {
+			if st.ModifiedOnDisk {
+				st.clearModifiedOnDisk()
+				changedAny = true
+				s.logMarkdownWatch("cleared", rec, "matched", "baseline_matched")
+			}
 			continue
 		}
-		data, nroot, nrel, nfst, status, reason, errCode, _ := s.readMarkdownSource(p)
-		if errCode != "" {
-			if errCode != "file_not_found" {
-				continue
-			}
-			st.Root = nroot
-			st.Rel = nrel
-			st.Stat = fileStat{}
-			st.Exists = false
-			st.setFallback("missing", "file_not_found", nil)
-		} else {
-			st.Root = nroot
-			st.Rel = nrel
-			st.Stat = nfst
-			st.Exists = true
-			if status == "ok" {
-				st.setContentParse(string(data))
-			} else {
-				st.setFallback(status, reason, data)
-			}
+		status, reason := markdownDiskState(st, stt)
+		if st.setModifiedOnDisk(status, reason) {
+			changedAny = true
+			s.logMarkdownWatch("modified", rec, status, reason)
 		}
-		st.Revision++
-		rec.contentRev++
-		changedAny = true
-		safe := SanitizeAudit(p)
-		if len(safe) > 160 {
-			safe = safe[:160]
-		}
-		fmt.Fprintf(os.Stderr, "trich-slice: info markdown_watch event=updated view=%s path=%s status=%s reason=%s\n",
-			rec.ID, safe, st.Status, st.Reason)
 	}
 	if changedAny {
 		s.fileWatchPublishes++
@@ -1207,6 +1248,34 @@ func (s *contextService) scanMarkdownWatch() bool {
 		s.publish(snap)
 	}
 	return changedAny
+}
+
+// markdownDiskState classifies a source stat that differs from the rendered
+// snapshot baseline deterministically (never reading source content):
+// deleted when missing, recreated when the source appears after a missing
+// baseline/observed deletion or its file identity (dev/ino) changed, otherwise
+// changed (same file edited in place).
+func markdownDiskState(st *markdownState, cur fileStat) (string, string) {
+	if !cur.exists {
+		return "deleted", "file_not_found"
+	}
+	if !st.Stat.exists || (st.ModifiedOnDisk && st.DiskStatus == "deleted") ||
+		cur.dev != st.Stat.dev || cur.ino != st.Stat.ino {
+		return "recreated", "source_recreated"
+	}
+	return "changed", "source_changed"
+}
+
+// logMarkdownWatch writes one bounded safe markdown_watch transition line:
+// view id, escaped/truncated path attempt, and deterministic status/reason
+// only; source content, secrets, and raw tokens are never logged.
+func (s *contextService) logMarkdownWatch(event string, rec *serviceViewRec, status, reason string) {
+	if rec == nil || rec.Markdown == nil {
+		return
+	}
+	safe := TruncBytes(SanitizeAudit(rec.Markdown.SourcePath), 160)
+	fmt.Fprintf(os.Stderr, "trich-slice: info markdown_watch event=%s view=%s path=%s status=%s reason=%s\n",
+		event, rec.ID, safe, status, reason)
 }
 
 func (s *contextService) markdownStateForRestore(p string) *markdownState {

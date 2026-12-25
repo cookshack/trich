@@ -188,15 +188,23 @@ canonical relative-path fixtures stay unchanged.
   routes Dir Enter/markdown `open` to rendered views while `Dir`
   `editable:true`/host `e` and ordinary `open-file` keep editable source buffers, reuses the source
   buffer/view across `e`/render preserving unsaved edits, refreshes via
-  explicit revert or the bounded file-watch ticker (`markdown_watch` safe
-  stderr transitions only), restores only the validated relative source path
+  explicit reload/revert (and `revert-buffer` targeted at the markdown view)
+  while the bounded file-watch ticker only marks additive runtime
+  `modified_on_disk:true` (with `markdown` `disk_status`/`disk_reason`
+  `changed`/`deleted`/`recreated`) and keeps stale rendered content visible/authoritative
+  until explicit reload/revert or a stat baseline match (transition-only
+  safe `markdown_watch` stderr logs, no auto-reload/churn; from-buffer
+  previews untouched), restores only the validated relative source path
   (alias/no-raw-content policy; missing/binary/oversized fallback), keeps
   canonical `.state`/`.frame`/`.trace` unchanged, and adds
   `view-range`/`view-point`/`close-buffer`/`focus`/`path` targeting support;
   `markdown_test.go` (stage 59) covers every block/inline feature,
   alignment/caps/determinism, markup safety, link/anchor/escape/missing/role
-  behavior, Dir e/Enter and open-file routing, watch reloads, restore
-  path-only persistence/load/missing fallback and no secret/content leak.
+  behavior, Dir e/Enter and open-file routing, watch modified-on-disk
+  changed/deleted/recreated/no-churn/baseline-match lifecycle, explicit
+  reload/revert/binary/oversized/from-buffer cases, restore path-only
+  persistence (runtime flag not persisted)/load/missing fallback and no
+  secret/content leak.
 - `vc.go` — todo 039 bounded async read-only `vc`/`vc-cancel` ops: argv-only
   `git` subprocess execution (no shell interpolation, filtered environment,
   no prompts/ext-diff/textconv, bounded process group with timeout/cancel/
