@@ -4449,7 +4449,7 @@ static void host_open_at_point_detect(Host *h, HostOpenAtPoint *r) {
   }
   v = service_client_view(h->svc);
   e = v ? service_active_entry(v) : NULL;
-  if (!e || !host_entry_is_editable(e)) {
+  if (!e || !host_entry_is_text_editable(e)) {
     snprintf(r->reason, sizeof(r->reason), "%s", "non_editable");
     return;
   }
@@ -6314,6 +6314,16 @@ int host_open_save_as_prompt(Host *h) {
     return 0;
   e = host_focused_entry(h);
   if (!host_entry_is_editable(e) || !e->id || !e->id[0]) {
+    if (host_entry_is_output(e) && e->id && e->id[0]) {
+      char viewbuf[160];
+
+      log_escape_text(e->id, viewbuf, sizeof(viewbuf));
+      printf("info host_save_as_action action=open source=key ok=0 view=%s "
+             "reason=not_file_buffer no_mutation=1\n", viewbuf);
+      fflush(stdout);
+      host_yell(h, "key", "Output buffer is not a file");
+      return 0;
+    }
     printf("info host_save_as_action action=open source=key ok=0 "
            "reason=not_editable\n");
     fflush(stdout);
@@ -6352,6 +6362,17 @@ static int host_service_revert_action_impl(Host *h, const char *source) {
   if (host_entry_is_markdown(e))
     return host_markdown_reload(h, source ? source : "key");
   if (!host_entry_is_editable(e) || !e->id || !e->id[0]) {
+    if (host_entry_is_output(e) && e->id && e->id[0]) {
+      char viewbuf[160];
+
+      log_escape_text(e->id, viewbuf, sizeof(viewbuf));
+      printf("info host_revert_action action=open source=%s ok=0 view=%s "
+             "reason=not_file_buffer no_mutation=1\n",
+             source ? source : "", viewbuf);
+      fflush(stdout);
+      host_yell(h, source ? source : "key", "Output buffer is not a file");
+      return 1;
+    }
     printf("info host_revert_action action=open source=%s ok=0 "
            "reason=not_editable\n",
            source ? source : "");

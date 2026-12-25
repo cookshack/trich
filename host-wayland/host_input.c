@@ -2140,7 +2140,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     max_x = host_service_local_max_scroll_x(h, v);
     has_h = host_sb_h_geom(s, x0, y0, text_x1, y1, max_x, h->vis_cols,
                            h->scroll_left, &gh);
-    if (!ae || (ae->editable && host_entry_is_editable(ae))) {
+    if (!ae || host_entry_is_text_editable(ae)) {
       char rkey[HOST_RULER_KEY_CAP];
       const char *rid = ae && ae->id ? ae->id : (name ? name : "");
       HostRulerOptions ro;
@@ -2193,6 +2193,16 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                         : pal->gutter_fg);
         }
         h->window_render_payload += line_len;
+        if (ae && host_entry_is_output(ae)) {
+          int sel0 = 0;
+          int sel1 = 0;
+
+          if (host_service_selection_line(h, ae, v, line_index, line,
+                                          line_len, &sel0, &sel1))
+            host_draw_selection_span(h, b, text_x0, row_y, h->line_h,
+                                     h->scroll_left > 0 ? h->scroll_left : 0,
+                                     text_x0, text_x1, sel0, sel1);
+        }
         {
           int ts_line = host_ts_take_line(h, line_index, line, line_len,
                                           &spans, &n_spans);
@@ -2249,6 +2259,16 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
                                   line_index == active_line
                                       ? pal->gutter_active_fg
                                       : pal->gutter_fg);
+      }
+      if (ae && host_entry_is_output(ae)) {
+        int sel0 = 0;
+        int sel1 = 0;
+
+        if (host_service_selection_line(h, ae, v, line_index, line,
+                                        line_len, &sel0, &sel1))
+          host_draw_selection_span(h, b, text_x0, row_y, h->line_h,
+                                   h->scroll_left > 0 ? h->scroll_left : 0,
+                                   text_x0, text_x1, sel0, sel1);
       }
       {
         int ts_line = host_ts_take_line(h, line_index, line, line_len, &spans,
@@ -3856,7 +3876,7 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
       return 1;
     }
     if (host_key_seq_prefixed(h, key)) {
-      int passthrough = host_entry_is_editable(host_focused_entry(h)) &&
+      int passthrough = host_entry_is_text_editable(host_focused_entry(h)) &&
                         host_key_core_known(key) &&
                         !host_special_on_active_pane(h);
 
@@ -3867,6 +3887,16 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
         return 1;
       }
     }
+    {
+      const ServiceViewEntry *fe = host_focused_entry(h);
+
+      /* Output mode-specific overrides (Compile n/p/e/o/Enter/Space/Backspace
+       * and q; Shell exited g rerun and q) take precedence over generic Ed
+       * edit shortcuts and keys; everything else routes through editable. */
+      if (fe && host_entry_is_output(fe) &&
+          host_service_focused_key(h, key))
+        return 1;
+    }
     if (host_service_edit_key(h, key))
       return 1;
     if (host_service_clipboard_key(h, key))
@@ -3876,12 +3906,12 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     {
       const ServiceViewEntry *e = host_focused_entry(h);
 
-      if (e && !host_entry_is_editable(e)) {
+      if (e && !host_entry_is_text_editable(e)) {
         if (strcmp(key, "C-g") != 0 && strcmp(key, "Escape") != 0)
           host_key_empty(h, key, "key");
         return 1;
       }
-      if (e && host_entry_is_editable(e) &&
+      if (e && host_entry_is_text_editable(e) &&
           !host_service_editable_key_bound(h, key)) {
         host_key_empty(h, key, "key");
         return 1;
@@ -4115,7 +4145,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       const ServiceViewEntry *e = host_focused_entry(h);
       const char *label = text && text[0] && !text[1] ? text : "<text>";
 
-      if (!host_entry_is_editable(e) && !host_search_prompt_active(h)) {
+      if (!host_entry_is_text_editable(e) && !host_search_prompt_active(h)) {
         host_key_empty(h, label, "text");
         return 1;
       }
@@ -5133,7 +5163,7 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       if (cell_row < content_start || cell_row >= p->y + p->rows)
         return 0;
       ae = p->view ? service_view_find_entry(v, p->view) : NULL;
-      if (!ae || !ae->editable || !host_entry_is_editable(ae))
+      if (!ae || !host_entry_is_text_editable(ae))
         return 0;
       if (drag && want_view && want_view[0] && ae->id &&
           strcmp(want_view, ae->id) != 0)
@@ -5175,11 +5205,11 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       if (bx < h->margin_px || bx >= W - h->margin_px)
         return 0;
       if (h->windowed_on) {
-        if (!ae || !ae->editable || !host_entry_is_editable(ae))
+        if (!ae || !host_entry_is_text_editable(ae))
           return 0;
       }
       else {
-        if (ae && !host_entry_is_editable(ae))
+        if (ae && !host_entry_is_text_editable(ae))
           return 0;
         if (!ae && !v->has_buffer)
           return 0;
@@ -8639,7 +8669,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                      ae->id ? ae->id : "", line);
               fflush(stdout);
             }
-            return;
+            /* Fall through to normal editable-buffer pointer selection /
+             * set-point handling (todo 155). */
           }
           if (cell_row < content_start || cell_row >= p->y + p->rows)
             return;
@@ -8647,7 +8678,7 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
             host_code_pointer_click(h, v, p, ae, click_type, bx, by);
             return;
           }
-          if (ae && ae->editable && host_entry_is_editable(ae)) {
+          if (ae && host_entry_is_text_editable(ae)) {
             int line = p->first_line + (cell_row - content_start);
             int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
             int base_x0 = x0 + 4 * s;
@@ -8726,10 +8757,10 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         PointerTarget pt;
 
         if (h->windowed_on) {
-          if (!ae || !ae->editable || !host_entry_is_editable(ae))
+          if (!ae || !host_entry_is_text_editable(ae))
             return;
         }
-        else if (ae && !host_entry_is_editable(ae))
+        else if (ae && !host_entry_is_text_editable(ae))
           return;
         if (host_service_entry_target(h, 1, "", ae, v, row, col, &pt))
           host_pointer_selection_press(h, &pt, click_type, shift);
@@ -9044,9 +9075,7 @@ static int host_cursor_desired_kind(Host *h) {
           return host_processes_cursor_hit_at(h, ae, p, cell_row, logical_col)
                      ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
         }
-        if (ae && host_entry_is_output(ae))
-          return HOST_CURSOR_KIND_DEFAULT;
-        if (ae && ae->editable) {
+        if (ae && host_entry_is_text_editable(ae)) {
           int x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
           int base_x0 = x0 + 4 * s;
           int gutter_cols = host_entry_gutter_cols(h, ae);
@@ -9054,6 +9083,11 @@ static int host_cursor_desired_kind(Host *h) {
               ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
               : base_x0;
 
+          if (host_entry_is_output(ae) &&
+              host_pane_output_footer_rows(h, p) > 0 &&
+              cell_row >= p->y + host_pane_modeline_rows(h, p) +
+                              host_pane_content_rows(h, p))
+            return HOST_CURSOR_KIND_DEFAULT;
           if (gutter_cols > 0 && bx < gutter_right)
             return HOST_CURSOR_KIND_DEFAULT;
           return HOST_CURSOR_KIND_TEXT;
@@ -9074,7 +9108,7 @@ static int host_cursor_desired_kind(Host *h) {
       if (gutter_cols > 0 && bx < gutter_right)
         return HOST_CURSOR_KIND_DEFAULT;
       if (v && (v->has_buffer ||
-                host_entry_is_editable(service_active_entry(v))))
+                host_entry_is_text_editable(service_active_entry(v))))
         return HOST_CURSOR_KIND_TEXT;
     }
     return HOST_CURSOR_KIND_DEFAULT;

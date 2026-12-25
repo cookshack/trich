@@ -1185,6 +1185,11 @@ int host_entry_is_output(const ServiceViewEntry *e) {
 }
 
 
+int host_entry_is_text_editable(const ServiceViewEntry *e) {
+  return host_entry_is_editable(e) || host_entry_is_output(e);
+}
+
+
 int host_entry_is_processes(const ServiceViewEntry *e) {
   return e && ((e->kind && strcmp(e->kind, "processes") == 0) ||
                (e->surface && strcmp(e->surface, "top") == 0));
@@ -1328,10 +1333,17 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return strcmp(surface, "code") == 0;
   if (strcmp(cmd->name, "query replace") == 0 ||
       strcmp(cmd->name, "search forward") == 0 ||
-      strcmp(cmd->name, "search backward") == 0 ||
-      strcmp(cmd->name, "save") == 0 || strcmp(cmd->name, "undo") == 0 ||
-      strcmp(cmd->name, "redo") == 0)
+      strcmp(cmd->name, "search backward") == 0)
     return strcmp(surface, "editable") == 0;
+  if (strcmp(cmd->name, "save") == 0 || strcmp(cmd->name, "undo") == 0 ||
+      strcmp(cmd->name, "redo") == 0 || strcmp(cmd->name, "save as") == 0)
+    return strcmp(surface, "editable") == 0 ||
+           strcmp(surface, "output") == 0;
+  if (strcmp(surface, "output") == 0 &&
+      (strcmp(cmd->name, "run this line") == 0 ||
+       strcmp(cmd->name, "run this code in shell") == 0 ||
+       strcmp(cmd->name, "run this region in shell") == 0))
+    return 0;
   if (strcmp(cmd->name, "rerun command") == 0 ||
       strcmp(cmd->name, "shell interrupt") == 0 ||
       strcmp(cmd->name, "next error") == 0 ||
@@ -1345,7 +1357,8 @@ static int host_command_matches_surface(const HostCommand *cmd,
                         HOST_SURF_CORE | HOST_SURF_OUTPUT |
                         HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN |
                         HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS)) == 0)
-    return strcmp(surface, "editable") == 0;
+    return strcmp(surface, "editable") == 0 ||
+           strcmp(surface, "output") == 0;
   return 1;
 }
 
@@ -1903,7 +1916,7 @@ void host_reveal_cursor(Host *h) {
     return;
   v = service_client_view(h->svc);
   ae = service_active_entry(v);
-  if (!ae || !host_entry_is_editable(ae))
+  if (!ae || !host_entry_is_text_editable(ae))
     return;
   p = host_pane_for_entry(v, ae);
   if (!p)
@@ -3749,6 +3762,8 @@ static int host_output_line_current(Host *h, const ServiceViewEntry *e) {
 
   if (!h || !e)
     return 0;
+  if (e->has_point_offset && e->point_line >= 0)
+    return e->point_line;
   if (e->id && h->host_output_line_view[0] &&
       strcmp(h->host_output_line_view, e->id) == 0)
     return h->host_output_line;
@@ -3763,9 +3778,12 @@ static int host_output_line_current(Host *h, const ServiceViewEntry *e) {
 /* Send shell-error (navigate/select diagnostic) and, when a valid diagnostic
  * is selected, follow with the existing interactive open-file replace request
  * so point/reveal/read-only behavior matches Enter/e elsewhere. */
-HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
-                                               const char *action, int line,
-                                               const char *source) {
+static HostCmdResult host_output_error_request_ex(Host *h,
+                                                   const ServiceViewEntry *e,
+                                                   const char *action,
+                                                   int line,
+                                                   const char *source,
+                                                   int other_pane) {
   char esc[160];
   char fields[512];
   char view_id[160];
@@ -3832,10 +3850,17 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
     int open_ok;
     const char *open_code;
 
-    snprintf(open_fields, sizeof(open_fields),
-             "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
-             "\"base\":\"workspace\"",
-             path_esc, oline, ocol);
+    if (other_pane)
+      snprintf(open_fields, sizeof(open_fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,"
+               "\"open_in\":\"split\",\"orientation\":\"vertical\","
+               "\"base\":\"workspace\"",
+               path_esc, oline, ocol);
+    else
+      snprintf(open_fields, sizeof(open_fields),
+               "\"path\":\"%s\",\"line\":%d,\"col\":%d,\"replace\":true,"
+               "\"base\":\"workspace\"",
+               path_esc, oline, ocol);
     if (!host_send_window_request(h, "open-file", open_fields)) {
       printf("info host_output action=open_error view=%s source=%s ok=0 "
              "reason=send_failed\n", view_id, source ? source : "");
@@ -3858,57 +3883,69 @@ HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
 }
 
 
+HostCmdResult host_output_error_request(Host *h, const ServiceViewEntry *e,
+                                               const char *action, int line,
+                                               const char *source) {
+  return host_output_error_request_ex(h, e, action, line, source, 0);
+}
+
+
+/* Output views are editable transient Ed buffers. Only the documented
+ * Shell/Compile mode overrides remain output-specific; every other key falls
+ * through to the normal editable key/editops/clipboard path:
+ *  - q buries (both surfaces; existing Trich output override)
+ *  - Compile: n/p diagnostic nav, e/Enter edit selected diagnostic (line),
+ *    o edit in other pane (vertical split), Space/Backspace viewport scroll
+ *  - Shell: g reruns the finished command when exited/restored-no-command is
+ *    not rerunnable; while the child is still running g self-inserts. Enter
+ *    and arrows are normal Ed editing/motion because the one-shot runner has
+ *    no live stdin contract (todo 154). */
 static int host_output_key(Host *h, const ServiceViewEntry *e, const char *tok) {
-  int edge;
+  int compile;
+  int page;
 
   if (!tok || !tok[0] || !e)
     return 0;
-  edge = host_buffer_edge_token(tok);
-  if (edge >= 0)
-    return host_scroll_to_edge(h, edge);
-  if (strcmp(tok, "j") == 0 || strcmp(tok, "Down") == 0 ||
-      strcmp(tok, "C-n") == 0) {
-    host_scroll_by(h, 1);
-    return 1;
-  }
-  if (strcmp(tok, "k") == 0 || strcmp(tok, "Up") == 0 ||
-      strcmp(tok, "C-p") == 0) {
-    host_scroll_by(h, -1);
-    return 1;
-  }
-  {
-    int pdir = host_display_page_key_dir(tok);
-
-    if (pdir != 0) {
-      host_scroll_page_dir(h, pdir, "key", tok);
-      return 1;
-    }
-  }
-  if (strcmp(tok, "g") == 0) {
-    if (e->output_running) {
-      printf("info host_output action=rerun view=%s ok=0 reason=running "
-             "status=%s\n",
-             e->id ? e->id : "",
-             e->output_status ? e->output_status : "");
-      fflush(stdout);
-      return 1;
-    }
-    (void)host_output_rerun_request(h, e);
-    return 1;
-  }
-  if (strcmp(tok, "n") == 0 || strcmp(tok, "p") == 0) {
-    (void)host_output_error_request(h, e, strcmp(tok, "n") == 0 ? "next" : "prev",
-                                    -1, "key");
-    return 1;
-  }
-  if (strcmp(tok, "Enter") == 0) {
-    int line = host_output_line_current(h, e);
-
-    (void)host_output_error_request(h, e, "line", line, "key");
-    return 1;
-  }
+  compile = (e->surface && strcmp(e->surface, "compile") == 0) ||
+            (e->output_kind && strcmp(e->output_kind, "compile") == 0);
   if (strcmp(tok, "q") == 0) {
     (void)host_service_bury_action(h, "key");
+    return 1;
+  }
+  if (compile) {
+    if (strcmp(tok, "n") == 0 || strcmp(tok, "p") == 0) {
+      (void)host_output_error_request(h, e,
+                                      strcmp(tok, "n") == 0 ? "next" : "prev",
+                                      -1, "key");
+      return 1;
+    }
+    if (strcmp(tok, "e") == 0 || strcmp(tok, "Enter") == 0 ||
+        strcmp(tok, "RET") == 0 || strcmp(tok, "Return") == 0 ||
+        strcmp(tok, "C-m") == 0 || strcmp(tok, "o") == 0) {
+      int line = host_output_line_current(h, e);
+      int other = strcmp(tok, "o") == 0;
+
+      (void)host_output_error_request_ex(h, e, "line", line, "key", other);
+      return 1;
+    }
+    if (strcmp(tok, "Space") == 0 || strcmp(tok, " ") == 0 ||
+        strcmp(tok, "Backspace") == 0) {
+      page = h && h->vis_rows > 1 ? h->vis_rows - 1 : 1;
+      host_scroll_by(h, strcmp(tok, "Backspace") == 0 ? -page : page);
+      return 1;
+    }
+  }
+  else if (strcmp(tok, "g") == 0) {
+    if (e->output_running) {
+      /* Bred Shell self-inserts while the process runs; the one-shot service
+       * runner also keeps the output editable during streaming. */
+      return 0;
+    }
+    if (e->output_restored ||
+        !e->output_command || !e->output_command[0])
+      return 0;
+    if (host_output_rerun_request(h, e))
+      return 1;
     return 1;
   }
   return 0;
@@ -6654,7 +6691,7 @@ int host_service_shortcut(Host *h, const char *seq) {
   if (strcmp(seq, "C-x C-s") == 0) {
     /* Route editable saves through the host save command so a
      * file_changed_on_disk response can open the inline overwrite prompt. */
-    if (host_entry_is_editable(host_focused_entry(h))) {
+    if (host_entry_is_text_editable(host_focused_entry(h))) {
       (void)host_execute_named(h, "save", "key", "run");
       return 1;
     }
@@ -6898,17 +6935,34 @@ int host_send_service_key(Host *h, const char *seq) {
 
 
 static int host_command_service_editable(Host *h) {
-  return h->svc && host_entry_is_editable(host_focused_entry(h));
+  return h->svc && host_entry_is_text_editable(host_focused_entry(h));
 }
 
 
 static HostCmdResult host_cmd_save(Host *h, const char *arg) {
+  const ServiceViewEntry *fe;
   (void)arg;
   if (h->svc) {
     const char *source;
+    char titlebuf[256];
+    char viewbuf[160];
 
     if (!host_command_service_editable(h))
       return HOST_CMD_CONTEXT;
+    fe = host_focused_entry(h);
+    if (host_entry_is_output(fe)) {
+      source = h->host_active_source[0] ? h->host_active_source : "command";
+      log_escape_text(fe->title ? fe->title : "", titlebuf, sizeof(titlebuf));
+      log_escape_text(fe->id ? fe->id : "", viewbuf, sizeof(viewbuf));
+      printf("info host_save_action source=%s action=request overwrite=0 "
+             "path=\"%s\" view=%s ok=0 response_ok=0 "
+             "response_code=not_file_buffer active_title=\"%s\" "
+             "modified=0 modified_on_disk=0 no_mutation=1\n",
+             source, titlebuf, viewbuf, titlebuf);
+      fflush(stdout);
+      host_yell(h, source, "Output buffer is not a file");
+      return HOST_CMD_NOOP;
+    }
     source = h->host_active_source[0] ? h->host_active_source : "command";
     return host_send_save_request(h, source, 0, NULL) ? HOST_CMD_OK
                                                        : HOST_CMD_FAILED;
@@ -6920,23 +6974,52 @@ static HostCmdResult host_cmd_save(Host *h, const char *arg) {
 
 
 static HostCmdResult host_cmd_save_as(Host *h, const char *arg) {
+  const ServiceViewEntry *fe;
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
   if (!host_command_service_editable(h))
     return HOST_CMD_CONTEXT;
+  fe = host_focused_entry(h);
+  if (host_entry_is_output(fe)) {
+    const char *source =
+        h->host_active_source[0] ? h->host_active_source : "command";
+    char viewbuf[160];
+
+    log_escape_text(fe->id ? fe->id : "", viewbuf, sizeof(viewbuf));
+    printf("info host_save_as_action action=open source=%s ok=0 view=%s "
+           "reason=not_file_buffer no_mutation=1\n",
+           source, viewbuf);
+    fflush(stdout);
+    host_yell(h, source, "Output buffer is not a file");
+    return HOST_CMD_NOOP;
+  }
   return host_open_save_as_prompt(h) ? HOST_CMD_OK : HOST_CMD_FAILED;
 }
 
 
 static HostCmdResult host_cmd_revert_buffer(Host *h, const char *arg) {
+  const ServiceViewEntry *fe;
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
-  if (host_entry_is_markdown(host_focused_entry(h)))
+  fe = host_focused_entry(h);
+  if (host_entry_is_markdown(fe))
     return host_markdown_reload(h, "command") ? HOST_CMD_OK : HOST_CMD_FAILED;
   if (!host_command_service_editable(h))
     return HOST_CMD_CONTEXT;
+  if (host_entry_is_output(fe)) {
+    const char *source =
+        h->host_active_source[0] ? h->host_active_source : "command";
+    char viewbuf[160];
+
+    log_escape_text(fe->id ? fe->id : "", viewbuf, sizeof(viewbuf));
+    printf("info host_revert_action action=open source=%s ok=0 view=%s "
+           "reason=not_file_buffer no_mutation=1\n", source, viewbuf);
+    fflush(stdout);
+    host_yell(h, source, "Output buffer is not a file");
+    return HOST_CMD_NOOP;
+  }
   return host_service_revert_action(h, "command") ? HOST_CMD_OK
                                                   : HOST_CMD_FAILED;
 }
@@ -7662,7 +7745,7 @@ int host_edit_send(Host *h, const char *command, const char *arg,
   if (!h || !h->svc || !command || !command[0])
     return -1;
   e = host_focused_entry(h);
-  if (!host_entry_is_editable(e)) {
+  if (!host_entry_is_text_editable(e)) {
     printf("info edit_command command=\"%s\" source=%s%s%s ok=0 "
            "reason=not_editable no_mutation=1\n",
            command, source ? source : "", key ? " key=" : "",
@@ -8225,6 +8308,8 @@ static HostCmdResult host_cmd_query_replace(Host *h, const char *arg) {
   if (h->svc) {
     if (!host_command_service_editable(h))
       return HOST_CMD_CONTEXT;
+    if (!host_entry_is_editable(host_focused_entry(h)))
+      return HOST_CMD_CONTEXT;
     return host_apply_command(h, "query-replace", NULL) ? HOST_CMD_OK
                                                         : HOST_CMD_FAILED;
   }
@@ -8241,6 +8326,8 @@ static HostCmdResult host_cmd_search(Host *h, const char *arg) {
 
   if (h->svc) {
     if (!host_command_service_editable(h))
+      return HOST_CMD_CONTEXT;
+    if (!host_entry_is_editable(host_focused_entry(h)))
       return HOST_CMD_CONTEXT;
     return host_send_service_key(h, seq) ? HOST_CMD_OK : HOST_CMD_FAILED;
   }
@@ -8368,7 +8455,7 @@ static HostCmdResult host_cmd_buffer_edge(Host *h, const char *arg) {
       return host_dir_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
     if (host_entry_is_code(e))
       return host_code_key(h, e, tok) ? HOST_CMD_OK : HOST_CMD_FAILED;
-    if (host_entry_is_editable(e))
+    if (host_entry_is_text_editable(e))
       return host_apply_command(h, name, NULL) ? HOST_CMD_OK : HOST_CMD_FAILED;
     return HOST_CMD_CONTEXT;
   }
@@ -8835,7 +8922,7 @@ static int host_ruler_current_buffer_key(Host *h, char *out, size_t cap) {
     const ServicePane *p = service_active_pane(v);
     const char *rid;
 
-    if (!ae || !host_entry_is_editable(ae))
+    if (!ae || !host_entry_is_text_editable(ae))
       return 0;
     rid = ae->id && ae->id[0] ? ae->id
                               : (p && p->view ? p->view : "");

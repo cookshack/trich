@@ -813,7 +813,7 @@ int host_primary_selection_text(Host *h, char **out, size_t *outlen,
     size_t len;
     char *copy;
 
-    if (!v || !e || !host_entry_is_editable(e))
+    if (!v || !e || !host_entry_is_text_editable(e))
       return 0;
     if (e->has_mark) {
       has_mark = 1;
@@ -1897,7 +1897,7 @@ int host_service_clipboard_key(Host *h, const char *seq) {
   if (!action)
     return 0;
   e = host_focused_entry(h);
-  if (!host_entry_is_editable(e)) {
+  if (!host_entry_is_text_editable(e)) {
     printf("info clipboard action=%s key=%s source=key ok=0 "
            "reason=not_editable no_mutation=1\n",
            action, seq);
@@ -1924,7 +1924,7 @@ static int host_edit_key_send(Host *h, const char *seq, const char *command,
   if (!h || !h->svc || !seq || !command || !command[0])
     return -1;
   e = host_focused_entry(h);
-  if (!host_entry_is_editable(e)) {
+  if (!host_entry_is_text_editable(e)) {
     printf("info edit_command command=\"%s\" source=%s key=%s ok=0 "
            "reason=not_editable no_mutation=1\n",
            command, source ? source : "", seq);
@@ -1952,7 +1952,7 @@ int host_service_edit_key(Host *h, const char *seq) {
     return 0;
   if (host_entry_is_markdown(host_focused_entry(h)))
     return 0;
-  if (host_entry_is_editable(host_focused_entry(h))) {
+  if (host_entry_is_text_editable(host_focused_entry(h))) {
     if (strcmp(seq, "Enter") == 0 || strcmp(seq, "RET") == 0 ||
         strcmp(seq, "Return") == 0 || strcmp(seq, "C-m") == 0) {
       (void)host_edit_key_send(h, seq, "new line and indent", "key");

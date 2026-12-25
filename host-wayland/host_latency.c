@@ -218,7 +218,7 @@ static int lat_surface_for(struct Host *h) {
         return HOST_LAT_SURF_DIR;
       if (host_entry_is_code(e))
         return HOST_LAT_SURF_CODE;
-      if (host_entry_is_editable(e))
+      if (host_entry_is_text_editable(e))
         return HOST_LAT_SURF_EDITABLE;
     }
     if (v && v->has_buffer)

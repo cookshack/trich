@@ -3187,6 +3187,10 @@ int host_scroll_page_key_dir(const char *seq);
 /* Display/view buffer loose page standard (todo 125): Space/Backspace plus
  * C-v/A-v and Page_Down/Page_Up aliases; never used for editable buffers. */
 int host_display_page_key_dir(const char *seq);
+int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
+                                  const ServiceView *v, int line,
+                                  const char *line_text, size_t line_len,
+                                  int *col0, int *col1);
 int host_service_edit_point_state(Host *h, const ServiceView *v,
                                          const ServiceViewEntry **out_ae,
                                          int *out_line, int *out_goal_col,
@@ -3617,6 +3621,10 @@ int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);
 int host_entry_is_editable(const ServiceViewEntry *e);
 int host_entry_is_output(const ServiceViewEntry *e);
+/* Editable-kind buffers and editable transient shell/compile output views
+ * share host text-editing/selection/pointer/render behavior (todo 154/155).
+ * File-backed semantics still use host_entry_is_editable/file_backed. */
+int host_entry_is_text_editable(const ServiceViewEntry *e);
 int host_entry_is_processes(const ServiceViewEntry *e);
 const ServiceViewEntry *host_focused_entry(Host *h);
 int host_describe_key_input(Host *h, const char *seq);

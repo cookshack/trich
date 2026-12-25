@@ -1888,7 +1888,7 @@ static int host_selection_cols_for_line(int has_sel, int lo, int hi,
 }
 
 
-static int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
+int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
                                        const ServiceView *v, int line,
                                        const char *line_text, size_t line_len,
                                        int *col0, int *col1) {
@@ -1900,8 +1900,8 @@ static int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
   const char *text = NULL;
   size_t text_len = 0;
 
-  if (!ae || !ae->editable || !ae->has_mark || !ae->mark_active ||
-      !ae->has_point_offset)
+  if (!ae || !host_entry_is_text_editable(ae) || !ae->has_mark ||
+      !ae->mark_active || !ae->has_point_offset)
     return 0;
   lo = ae->mark < ae->point_offset ? ae->mark : ae->point_offset;
   hi = ae->mark > ae->point_offset ? ae->mark : ae->point_offset;
@@ -3140,7 +3140,7 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (!e || !e->editable || !host_entry_is_editable(e))
+  if (!e || !host_entry_is_text_editable(e))
     return 0;
   raw[0] = '\0';
   (void)host_entry_current_dir(h, e, raw, sizeof(raw));
@@ -3597,16 +3597,16 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
     busy[0] = '\0';
     if (v && p->view) {
       ae = service_view_find_entry(v, p->view);
-      if (ae && ae->editable && host_entry_is_editable(ae)) {
+      if (ae && host_entry_is_text_editable(ae)) {
         editable = 1;
         (void)host_modeline_dir_text(h, ae, dir, sizeof(dir));
-      }
-      else if (ae && host_entry_is_output(ae)) {
-        HostModeInfo omi;
+        if (host_entry_is_output(ae)) {
+          HostModeInfo omi;
 
-        memset(&omi, 0, sizeof(omi));
-        host_mode_info_for_entry(ae, &omi);
-        snprintf(busy, sizeof(busy), "%s", omi.output_modeline);
+          memset(&omi, 0, sizeof(omi));
+          host_mode_info_for_entry(ae, &omi);
+          snprintf(busy, sizeof(busy), "%s", omi.output_modeline);
+        }
       }
     }
     host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
@@ -8440,7 +8440,7 @@ int host_entry_line_count_for_gutter(Host *h,
 
 int host_entry_gutter_cols(const Host *h,
                                   const ServiceViewEntry *ae) {
-  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+  if (!ae || !host_entry_is_text_editable(ae))
     return 0;
   return host_gutter_cols_for_line_count(
       host_entry_line_count_for_gutter((Host *)h, ae));
@@ -8615,7 +8615,7 @@ int host_pane_max_scroll_x_metrics(Host *h, const ServiceView *v,
     if (w > maxw)
       maxw = w;
   }
-  if (host_entry_is_editable(ae) && ae->point_line >= 0) {
+  if (host_entry_is_text_editable(ae) && ae->point_line >= 0) {
     const char *pl = host_entry_line_for_render(h, ae, ae->point_line);
     int w = pl ? line_display_cols(pl, strlen(pl)) : 0;
     int disp_col = host_service_cursor_display_col(h, v, ae, NULL, NULL,
@@ -9029,7 +9029,7 @@ int host_service_edit_point_state(Host *h, const ServiceView *v,
   if (!h || !h->svc || !v)
     return 0;
   if (ae) {
-    if (!host_entry_is_editable(ae))
+    if (!host_entry_is_text_editable(ae))
       return 0;
     rows = (v->n_panes > 0 && p) ? host_pane_content_rows(h, p)
                                  : host_local_content_rows(h);
@@ -11575,7 +11575,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
     gutter_right = gutter_left;
-    if (ae && ae->editable && host_entry_is_editable(ae)) {
+    if (ae && host_entry_is_text_editable(ae)) {
       editable_gutter = 1;
       gutter_lines = host_entry_line_count_for_gutter(h, ae);
       number_width = host_gutter_number_width(gutter_lines);
@@ -11810,7 +11810,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         if (editable_gutter) {
           int row_y = body_y0 + r * h->line_h;
           int row_bottom = row_y + h->line_h;
-          int active = ae->editable && li == ae->point_line;
+          int active = ae && host_entry_is_text_editable(ae) &&
+                       li == ae->point_line;
           size_t gutter_len = strlen(line_text);
           HostColor num_color;
 
@@ -11860,7 +11861,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         line_len = strlen(line_text);
         if (h->windowed_on)
           h->window_render_payload += line_len;
-        if (ae->editable && !is_dir && !is_code && !is_output) {
+        if (ae && host_entry_is_text_editable(ae) &&
+            !is_dir && !is_code) {
           int sel0 = 0;
           int sel1 = 0;
 
@@ -11926,7 +11928,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             chip_col += cw + 1;
           }
         }
-        if (ae->editable && li == ae->point_line) {
+        if (ae && host_entry_is_text_editable(ae) &&
+            li == ae->point_line) {
           int uy = body_y0 + (r + 1) * h->line_h - s;
           int ux0 = editable_gutter ? gutter_right : x0 + 2 * s;
 
@@ -11948,7 +11951,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     }
     if (out_footer)
       host_output_footer_draw(h, b, &out_fg);
-    if (focused && ae && ae->editable) {
+    if (focused && ae && host_entry_is_text_editable(ae)) {
       int line = ae->point_line;
       int poff = -1;
       int pcol = 0;
@@ -14484,7 +14487,7 @@ static uint64_t host_ruler_pane_hash(uint64_t ph, const Host *h,
   const char *rid;
   HostRulerOptions ro;
 
-  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+  if (!ae || !host_entry_is_text_editable(ae))
     return host_visual_hash_i64(ph, 0);
   rid = ae->id ? ae->id : (p && p->view ? p->view : "");
   snprintf(rkey, sizeof(rkey), "svc:%s", rid);
@@ -14781,7 +14784,7 @@ uint64_t host_view_visual_hash(const Host *h) {
           ph = host_visual_hash_i64(ph, le->link_broken);
         }
       }
-      if (ae->editable && line) {
+      if (host_entry_is_text_editable(ae) && line) {
         int sel0 = 0;
         int sel1 = 0;
 
@@ -15489,7 +15492,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
     gutter_right = gutter_left;
-    if (ae && ae->editable && host_entry_is_editable(ae)) {
+    if (ae && host_entry_is_text_editable(ae)) {
       editable_gutter = 1;
       gutter_lines = host_entry_line_count_for_gutter(h, ae);
       number_width = host_gutter_number_width(gutter_lines);
@@ -15557,7 +15560,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
                                             &pml_g);
 
       dirtext[0] = '\0';
-      if (ae && ae->editable)
+      if (ae && host_entry_is_text_editable(ae))
         (void)host_modeline_dir_text(h, ae, dirtext, sizeof(dirtext));
 
       pbase = host_visual_hash_i64(pbase, pml_ok);
@@ -15652,7 +15655,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     pbase = host_visual_hash_i64(pbase, text_x1);
     pbase = host_visual_hash_i64(pbase, scroll_x);
     pbase = host_visual_hash_i64(pbase, content_cols_text);
-    if (ae && ae->editable && host_entry_is_editable(ae)) {
+    if (ae && host_entry_is_text_editable(ae)) {
       char rkey[HOST_RULER_KEY_CAP];
       const char *rid = ae->id ? ae->id : (p->view ? p->view : "");
       HostRulerOptions ro;
@@ -15851,7 +15854,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           else
             rh = host_visual_hash_i64(rh, 0);
         }
-        if (ae && ae->editable && li == ae->point_line) {
+        if (ae && host_entry_is_text_editable(ae) &&
+            li == ae->point_line) {
           rh = host_visual_hash_i64(rh, 1);
           rh = host_visual_hash_i64(rh, ae->point_col);
           rh = host_visual_hash_i64(rh, ae->has_point_offset);
