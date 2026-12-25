@@ -449,6 +449,14 @@ static int host_markdown_hit_active(Host *h, double lx, double ly,
   content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
+  if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+    int shift = host_prompt_panel_shift_rows(h, p);
+
+    content_y0 += shift * h->line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
   if (by < content_y0 || by >= content_y0 + content_rows * h->line_h ||
       bx < x0 || bx >= x1)
     return 0;

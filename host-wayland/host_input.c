@@ -1473,6 +1473,7 @@ static void host_status_append_pending(Host *h, char *out, size_t cap) {
 
 static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   int inline_prompt;
+  int panel_prompt;
 
   if (out && cap > 0)
     out[0] = '\0';
@@ -1489,7 +1490,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
   inline_prompt = h && h->host_prompt_active &&
                   (host_prompt_inline_goto_line(h) ||
                    host_prompt_is_yesno(h->host_prompt_kind));
-  if (h->host_prompt_active &&
+  /* Prominent editable prompts live in the pane-top panel, not the top-bar;
+   * the visible status falls back to normal status/echo while the log-safe
+   * status retains the diagnostic prompt line existing tests/telemetry use. */
+  panel_prompt = h && h->host_prompt_active && host_prompt_panel_kind(h);
+  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "man-query") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1509,7 +1514,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active &&
+  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "vc-log-search") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1530,7 +1535,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active &&
+  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "search-query") == 0) {
     char qbuf[1100];
     size_t used;
@@ -1553,7 +1558,7 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     return;
   }
-  if (h->host_prompt_active &&
+  if (h->host_prompt_active && !(panel_prompt && log_safe == 0) &&
       strcmp(h->host_prompt_kind, "search-path") == 0) {
     size_t used;
 
@@ -1651,7 +1656,8 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
       host_vc_status_clean(h, out, cap, log_safe ? 0 : 1);
       return;
     }
-    if (h->host_prompt_active && inline_prompt == 0) {
+    if (h->host_prompt_active && inline_prompt == 0 &&
+        !(panel_prompt && log_safe == 0)) {
       size_t used;
 
       if (strcmp(h->host_prompt_kind, "dir-delete-confirm") == 0)
@@ -2412,7 +2418,7 @@ void draw_status(Host *h, ShmBuffer *b) {
 
   if (bar_bottom > b->h)
     bar_bottom = b->h;
-  if (h->host_prompt_active ||
+  if ((h->host_prompt_active && !host_prompt_panel_kind(h)) ||
       (host_buffers_active(h) && h->buflist.filter_edit)) {
     buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->prompt_bg);
     if (bar_bottom - h->scale >= bar_y)
@@ -4734,6 +4740,8 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       has_tabs = 0;
       (void)has_tabs;
       content_start = p->y + host_pane_modeline_rows(h, p);
+      if (host_prompt_panel_kind(h) && p == service_active_pane(v))
+        content_start += host_prompt_panel_shift_rows(h, p);
       if (cell_row < content_start || cell_row >= p->y + p->rows)
         return 0;
       ae = p->view ? service_view_find_entry(v, p->view) : NULL;
@@ -6986,7 +6994,15 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
   content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
   if (content_y0 > y1)
     content_y0 = y1;
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+  if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+    int shift = host_prompt_panel_shift_rows(h, p);
+
+    content_y0 += shift * h->line_h;
+    content_rows -= shift;
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
       p == host_confirm_pane(h)) {
     int shift = host_confirm_shift_rows(h, p);
 
@@ -7582,6 +7598,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
       h->redraw_needed = 1;
     return;
   }
+  if (host_prompt_panel_pointer_click(h, h->pointer_x, h->pointer_y))
+    return;
   if (host_execute_pointer_click(h, h->pointer_x, h->pointer_y))
     return;
   if (host_prompt_overlay_pointer_click(h, h->pointer_x, h->pointer_y))
@@ -8090,6 +8108,15 @@ static int host_cursor_desired_kind(Host *h) {
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
     return host_confirm_dialog_hit(h, h->pointer_x, h->pointer_y) >= 0
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  if (host_prompt_panel_kind(h)) {
+    int ph = host_prompt_panel_cursor_hit(h, h->pointer_x, h->pointer_y);
+
+    if (ph == 2)
+      return HOST_CURSOR_KIND_TEXT;
+    if (ph == 1)
+      return HOST_CURSOR_KIND_POINTER;
+    return HOST_CURSOR_KIND_DEFAULT;
+  }
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(h->pointer_x * (double)s);
   by = (int)(h->pointer_y * (double)s);

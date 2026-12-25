@@ -540,6 +540,525 @@ int host_prompt_inline_goto_line(const Host *h) {
 }
 
 
+/* Editable window prompts rendered as the prominent multi-line pane-top panel
+ * (todo 138). Picker-only overlays, y/n confirms, goto-line inline band,
+ * execute/describe-command overlays and open-recent keep their dedicated
+ * presentation paths. */
+int host_prompt_panel_kind(const Host *h) {
+  const char *k;
+
+  if (!h || !h->host_prompt_active)
+    return 0;
+  k = h->host_prompt_kind;
+  return strcmp(k, "compile") == 0 ||
+         strcmp(k, "shell") == 0 ||
+         strcmp(k, "open-file") == 0 ||
+         strcmp(k, "open-dir") == 0 ||
+         strcmp(k, "save-as") == 0 ||
+         strcmp(k, "dir-create") == 0 ||
+         strcmp(k, "dir-mkdir") == 0 ||
+         strcmp(k, "dir-filter") == 0 ||
+         strcmp(k, "dir-chmod") == 0 ||
+         strcmp(k, "dir-link") == 0 ||
+         strcmp(k, "code-prompt") == 0 ||
+         strcmp(k, "code-steer") == 0 ||
+         strcmp(k, "code-new") == 0 ||
+         strcmp(k, "top-filter") == 0 ||
+         strcmp(k, "man-query") == 0 ||
+         strcmp(k, "search-query") == 0 ||
+         strcmp(k, "search-path") == 0 ||
+         strcmp(k, "vc-log-search") == 0;
+}
+
+
+static int host_prompt_panel_under_desired(const Host *h) {
+  const char *k;
+
+  if (!h)
+    return 0;
+  k = h->host_prompt_kind;
+  if (strcmp(k, "open-file") == 0 || strcmp(k, "open-dir") == 0) {
+    int is_dir = strcmp(k, "open-dir") == 0;
+    int count = h->host_prompt_suggest_count;
+    int rec = is_dir ? h->host_recent_dir_count : h->host_recent_file_count;
+
+    if (count < 0)
+      count = 0;
+    if (rec > HOST_RECENT_CAP)
+      rec = HOST_RECENT_CAP;
+    if (rec < 0)
+      rec = 0;
+    return count + (rec > 0 ? 1 + (rec > 4 ? 4 : rec) : 0);
+  }
+  if (strcmp(k, "code-new") == 0 && h->host_prompt_mounts_active) {
+    int count = h->host_prompt_mounts_count;
+
+    if (count < 0)
+      count = 0;
+    return 1 + (count > 0 ? count : 1);
+  }
+  return 0;
+}
+
+
+/* Number of pane-local rows the prompt panel reserves above buffer content,
+ * bounded so at least one buffer row stays visible (or one row on a one-row
+ * pane). Returns 0 when no panel prompt owns the pane (or p is not the active
+ * pane). */
+int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServicePane *ap = NULL;
+  int avail;
+  int max_panel;
+  int max_under;
+  int under;
+  int rows;
+
+  if (!host_prompt_panel_kind(h))
+    return 0;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0) {
+      ap = service_active_pane(v);
+      if (!p || p != ap)
+        return 0;
+    }
+    else if (p)
+      return 0;
+  }
+  else if (p)
+    return 0;
+  avail = p ? host_pane_content_rows(p) : host_local_content_rows(h);
+  if (avail < 1)
+    avail = 1;
+  max_panel = avail > 1 ? avail - 1 : 1;
+  max_under = max_panel > 2 ? max_panel - 2 : 0;
+  under = host_prompt_panel_under_desired(h);
+  if (under > max_under)
+    under = max_under;
+  rows = 2 + under;
+  if (rows > max_panel)
+    rows = max_panel;
+  if (rows < 1)
+    rows = 1;
+  return rows;
+}
+
+
+static void host_prompt_panel_clean(const char *src, char *out, size_t cap) {
+  size_t j = 0;
+
+  if (!out || cap == 0)
+    return;
+  if (!src)
+    src = "";
+  while (*src && j + 1 < cap) {
+    unsigned char c = (unsigned char)*src++;
+
+    if (c < 0x20 || c == 0x7f)
+      c = ' ';
+    out[j++] = (char)c;
+  }
+  out[j] = '\0';
+}
+
+
+static void host_prompt_panel_title_build(const Host *h, char *out,
+                                          size_t cap) {
+  char dir[240];
+  const char *k;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!h)
+    return;
+  host_prompt_panel_clean(h->host_prompt_dir[0] ? h->host_prompt_dir : ".",
+                          dir, sizeof(dir));
+  if (!dir[0])
+    snprintf(dir, sizeof(dir), "%s", ".");
+  k = h->host_prompt_kind;
+  if (strcmp(k, "compile") == 0)
+    snprintf(out, cap, "Compile Command in %s", dir);
+  else if (strcmp(k, "shell") == 0)
+    snprintf(out, cap, "Shell Command in %s", dir);
+  else if (strcmp(k, "open-file") == 0) {
+    if (strcmp(dir, ".") == 0)
+      snprintf(out, cap, "%s", "Open file");
+    else
+      snprintf(out, cap, "Open file in %s", dir);
+  }
+  else if (strcmp(k, "open-dir") == 0) {
+    if (strcmp(dir, ".") == 0)
+      snprintf(out, cap, "%s", "Open directory");
+    else
+      snprintf(out, cap, "Open directory in %s", dir);
+  }
+  else if (strcmp(k, "save-as") == 0)
+    snprintf(out, cap, "Save as");
+  else if (strcmp(k, "dir-create") == 0)
+    snprintf(out, cap, "Create file");
+  else if (strcmp(k, "dir-mkdir") == 0)
+    snprintf(out, cap, "Create directory");
+  else if (strcmp(k, "dir-filter") == 0)
+    snprintf(out, cap, "Filter directory");
+  else if (strcmp(k, "dir-chmod") == 0)
+    snprintf(out, cap, "Chmod");
+  else if (strcmp(k, "dir-link") == 0)
+    snprintf(out, cap, "Link");
+  else if (strcmp(k, "code-prompt") == 0)
+    snprintf(out, cap, "Code Prompt");
+  else if (strcmp(k, "code-steer") == 0)
+    snprintf(out, cap, "Code Steer");
+  else if (strcmp(k, "code-new") == 0)
+    snprintf(out, cap, "New Code Session");
+  else if (strcmp(k, "top-filter") == 0)
+    snprintf(out, cap, "Filter processes");
+  else if (strcmp(k, "man-query") == 0)
+    snprintf(out, cap, "Man page");
+  else if (strcmp(k, "search-query") == 0)
+    snprintf(out, cap, "Search");
+  else if (strcmp(k, "search-path") == 0)
+    snprintf(out, cap, "Search path");
+  else if (strcmp(k, "vc-log-search") == 0)
+    snprintf(out, cap, "VC log search");
+  else
+    host_prompt_panel_clean(k, out, cap);
+}
+
+
+static void host_prompt_panel_icon_build(const Host *h, int *kind,
+                                         char *name, size_t cap) {
+  const char *k = h ? h->host_prompt_kind : "";
+  const char *ic = "text";
+  int ik = HOST_MODE_ICON_TEXT;
+
+  if (strcmp(k, "compile") == 0) {
+    ik = HOST_MODE_ICON_SHELL;
+    ic = "compile";
+  }
+  else if (strcmp(k, "shell") == 0) {
+    ik = HOST_MODE_ICON_SHELL;
+    ic = "shell";
+  }
+  else if (strcmp(k, "open-dir") == 0 || strcmp(k, "dir-filter") == 0 ||
+           strcmp(k, "dir-create") == 0 || strcmp(k, "dir-mkdir") == 0 ||
+           strcmp(k, "dir-chmod") == 0 || strcmp(k, "dir-link") == 0) {
+    ik = HOST_MODE_ICON_DIR;
+    ic = "dir";
+  }
+  else if (strcmp(k, "code-prompt") == 0 || strcmp(k, "code-steer") == 0 ||
+           strcmp(k, "code-new") == 0) {
+    ik = HOST_MODE_ICON_ROBOT;
+    ic = "robot";
+  }
+  if (kind)
+    *kind = ik;
+  if (name && cap > 0)
+    snprintf(name, cap, "%s", ic);
+}
+
+
+int host_prompt_panel_geom(Host *h, int win_w, int win_h,
+                           HostPromptPanelGeom *g) {
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  int s;
+  int line_h;
+  int margin;
+  int pane_x0, pane_y0, pane_x1, pane_y1;
+  int x0, x1, y_start, y_limit;
+  int rows;
+  int header_rows, input_rows, under_rows;
+  int avail;
+  int i;
+
+  if (!h || !g || !host_prompt_panel_kind(h))
+    return 0;
+  if (win_w <= 0)
+    win_w = h->width * (h->scale > 0 ? h->scale : 1);
+  if (win_h <= 0)
+    win_h = h->status_top > 0 ? h->status_top : h->height;
+  if (win_w <= 0 || win_h <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  margin = h->margin_px > 0 ? h->margin_px : 8 * s;
+  memset(g, 0, sizeof(*g));
+  g->pane_index = -1;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (v && v->n_panes > 0)
+      p = service_active_pane(v);
+  }
+  if (p) {
+    if (p->cols <= 0 || p->rows <= 0 || h->cell_w <= 0.0)
+      return 0;
+    pane_x0 = margin + (int)llround((double)p->x * h->cell_w);
+    pane_x1 = margin +
+              (int)llround((double)(p->x + p->cols) * h->cell_w);
+    pane_y0 = h->content_top + p->y * line_h;
+    pane_y1 = h->content_top + (p->y + p->rows) * line_h;
+    if (pane_x0 < 0)
+      pane_x0 = 0;
+    if (pane_x1 > win_w)
+      pane_x1 = win_w;
+    if (pane_y0 < h->content_top)
+      pane_y0 = h->content_top;
+    if (pane_y1 > h->status_top)
+      pane_y1 = h->status_top;
+    if (pane_y1 > win_h)
+      pane_y1 = win_h;
+    x0 = pane_x0 + s;
+    x1 = pane_x1;
+    if (x1 <= x0)
+      x0 = pane_x0;
+    y_start = pane_y0 + HOST_PANE_MODELINE_ROWS * line_h;
+    if (y_start > pane_y1)
+      y_start = pane_y1;
+    y_limit = pane_y1;
+    if (v) {
+      for (i = 0; i < v->n_panes; i++) {
+        if (&v->panes[i] == p) {
+          g->pane_index = i;
+          break;
+        }
+      }
+    }
+  }
+  else {
+    if (h->svc) {
+      v = service_client_view(h->svc);
+      if (v && v->n_panes > 0)
+        return 0;
+    }
+    pane_x0 = margin;
+    pane_y0 = h->content_top;
+    if (pane_x0 < 0)
+      pane_x0 = 0;
+    pane_x1 = win_w - margin;
+    if (pane_x1 <= pane_x0) {
+      pane_x0 = 0;
+      pane_x1 = win_w;
+    }
+    if (pane_x1 > win_w)
+      pane_x1 = win_w;
+    pane_y1 = (h->status_top > 0 && h->status_top < win_h) ? h->status_top
+                                                           : win_h;
+    if (pane_y0 < 0)
+      pane_y0 = 0;
+    x0 = pane_x0;
+    x1 = pane_x1;
+    y_start = host_local_content_y0(h);
+    if (y_start < pane_y0)
+      y_start = pane_y0;
+    if (y_start > pane_y1)
+      y_start = pane_y1;
+    y_limit = pane_y1;
+  }
+  if (x1 <= x0 || y_limit <= y_start)
+    return 0;
+  rows = host_prompt_panel_shift_rows(h, p);
+  if (rows < 1)
+    return 0;
+  g->pane_x0 = pane_x0;
+  g->pane_y0 = pane_y0;
+  g->pane_x1 = pane_x1;
+  g->pane_y1 = pane_y1;
+  g->x0 = x0;
+  g->x1 = x1;
+  g->y0 = y_start;
+  g->y1 = y_start + rows * line_h;
+  if (g->y1 > y_limit)
+    g->y1 = y_limit;
+  g->line_h = line_h;
+  g->content_shift_rows = rows;
+  g->content_shift = rows * line_h;
+  g->content_y0 = y_start + rows * line_h;
+  if (g->content_y0 > y_limit)
+    g->content_y0 = y_limit;
+  avail = p ? host_pane_content_rows(p) : host_local_content_rows(h);
+  if (avail < 1)
+    avail = 1;
+  g->content_rows = avail - rows;
+  if (g->content_rows < 1)
+    g->content_rows = 1;
+  header_rows = rows >= 2 ? 1 : 0;
+  input_rows = rows >= 1 ? 1 : 0;
+  if (header_rows + input_rows > rows)
+    input_rows = rows - header_rows;
+  under_rows = rows - header_rows - input_rows;
+  if (under_rows < 0)
+    under_rows = 0;
+  g->header_rows = header_rows;
+  g->input_rows = input_rows;
+  g->under_rows = under_rows;
+  g->header_y0 = g->y0;
+  g->header_y1 = g->y0 + header_rows * line_h;
+  if (g->header_y1 > g->y1)
+    g->header_y1 = g->y1;
+  g->input_y0 = g->y0 + header_rows * line_h;
+  g->input_y1 = g->input_y0 + input_rows * line_h;
+  if (g->input_y1 > g->y1)
+    g->input_y1 = g->y1;
+  g->under_y0 = g->y0 + (header_rows + input_rows) * line_h;
+  if (g->under_y0 > g->y1)
+    g->under_y0 = g->y1;
+  g->under_y1 = g->y1;
+  g->input_x0 = g->x0;
+  g->input_x1 = g->x1;
+  g->input_text_x0 = g->x0 + 6 * s;
+  g->input_text_x1 = g->x1 - 6 * s;
+  if (g->input_text_x1 <= g->input_text_x0) {
+    g->input_text_x0 = g->x0;
+    g->input_text_x1 = g->x1;
+  }
+  g->font_px = (h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
+  g->header_font_px = g->font_px;
+  snprintf(g->pane, sizeof(g->pane), "%s",
+           p && p->id ? p->id : (p ? "" : ""));
+  snprintf(g->kind, sizeof(g->kind), "%s", h->host_prompt_kind);
+  host_prompt_panel_title_build(h, g->title, sizeof(g->title));
+  host_prompt_panel_icon_build(h, &g->icon_kind, g->icon_name,
+                               sizeof(g->icon_name));
+  if (header_rows) {
+    int icon_h = g->header_y1 - g->header_y0;
+
+    g->icon_w = icon_h - 4 * s;
+    if (g->icon_w < 6)
+      g->icon_w = icon_h > 6 ? icon_h : 6;
+    if (g->icon_w > icon_h)
+      g->icon_w = icon_h;
+    g->icon_h = g->icon_w;
+    g->icon_x = g->x0 + 6 * s;
+    g->icon_y = g->header_y0 + (icon_h - g->icon_h) / 2;
+    if (g->icon_x + g->icon_w > g->x1)
+      g->icon_w = g->x1 > g->icon_x ? g->x1 - g->icon_x : 0;
+    g->text_x = g->icon_x + g->icon_w + 5 * s;
+    if (g->text_x < g->icon_x)
+      g->text_x = g->icon_x;
+    g->text_x1 = g->x1 - 6 * s;
+    if (g->text_x1 <= g->text_x)
+      g->text_x1 = g->x1;
+  }
+  if (input_rows) {
+    const char *text = h->host_prompt_text;
+    double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+    size_t tlen = strlen(text);
+    size_t cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor
+                                                  : tlen;
+    int cur_col = display_width_segment(text, cursor, NULL);
+    int cols = (int)floor((double)(g->input_text_x1 - g->input_text_x0) / cw);
+    int scroll_col = 0;
+    int cx;
+
+    if (cols < 1)
+      cols = 1;
+    if (cur_col >= cols)
+      scroll_col = cur_col - cols + 1;
+    g->input_cols = cols;
+    g->cursor_col = cur_col;
+    g->scroll_col = scroll_col;
+    cx = g->input_text_x0 +
+         (int)llround((double)(cur_col - scroll_col) * cw);
+    if (cx < g->input_text_x0)
+      cx = g->input_text_x0;
+    if (cx + 2 * s > g->input_x1 - 2 * s)
+      cx = g->input_x1 - 2 * s - 2 * s;
+    if (cx < g->input_x0 + 2 * s)
+      cx = g->input_x0 + 2 * s;
+    if (cx > g->input_x1 - 2 * s)
+      cx = g->input_x1 > 2 * s ? g->input_x1 - 2 * s : g->input_x0;
+    g->cursor_x = cx;
+    g->cursor_visible = (cur_col >= scroll_col &&
+                         cur_col < scroll_col + cols) ? 1 : 0;
+  }
+  if (under_rows > 0) {
+    if (strcmp(h->host_prompt_kind, "open-file") == 0 ||
+        strcmp(h->host_prompt_kind, "open-dir") == 0) {
+      int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+      int count = h->host_prompt_suggest_count;
+      int rec = is_dir ? h->host_recent_dir_count
+                       : h->host_recent_file_count;
+      int sel = h->host_prompt_cycle_active
+                    ? h->host_prompt_suggest_selected : -1;
+      int top = 0;
+
+      if (count < 0)
+        count = 0;
+      if (rec > HOST_RECENT_CAP)
+        rec = HOST_RECENT_CAP;
+      if (rec < 0)
+        rec = 0;
+      if (sel >= 0 && sel < count) {
+        if (under_rows > 1 && sel >= under_rows - 1)
+          top = sel - (under_rows - 1) + 1;
+        else if (under_rows == 1)
+          top = sel;
+        if (top < 0)
+          top = 0;
+        if (top >= count)
+          top = count > 0 ? count - 1 : 0;
+      }
+      g->under_kind = 1;
+      g->under_count = count;
+      g->under_selected = sel;
+      g->under_top = top;
+      g->under_rec_count = rec;
+      {
+        int shown = count - top;
+        int rem;
+        int rec_shown = 0;
+
+        if (shown < 0)
+          shown = 0;
+        if (shown > under_rows)
+          shown = under_rows;
+        rem = under_rows - shown;
+        g->under_visible = shown;
+        if (rec > 0 && rem > 1) {
+          rec_shown = rec > 4 ? 4 : rec;
+          if (rec_shown > rem - 1)
+            rec_shown = rem - 1;
+        }
+        g->under_rec_shown = rec_shown;
+        g->under_rec_y = shown;
+      }
+    }
+    else if (strcmp(h->host_prompt_kind, "code-new") == 0 &&
+             h->host_prompt_mounts_active) {
+      int count = h->host_prompt_mounts_count;
+      int list_rows = under_rows > 0 ? under_rows - 1 : 0;
+      int scroll = h->host_prompt_mounts_scroll;
+      int cursor = h->host_prompt_mounts_cursor;
+
+      if (count < 0)
+        count = 0;
+      if (list_rows > 0 && count > 0) {
+        if (cursor < scroll)
+          scroll = cursor;
+        if (cursor >= scroll + list_rows)
+          scroll = cursor - list_rows + 1;
+        if (scroll < 0)
+          scroll = 0;
+        if (scroll > count - 1)
+          scroll = count - 1;
+      }
+      else if (count <= 0)
+        scroll = 0;
+      h->host_prompt_mounts_scroll = scroll;
+      g->under_kind = 2;
+      g->under_count = count;
+      g->under_top = scroll;
+      g->under_visible = count > 0 ? list_rows : 1;
+      g->under_all_count = count;
+    }
+  }
+  g->valid = 1;
+  return 1;
+}
+
+
 int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g) {
   HostExecuteGeom eg;
   int line_h;

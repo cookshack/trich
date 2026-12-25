@@ -2024,6 +2024,9 @@ struct Host {
   char host_quit_list[HOST_QUIT_LIST_MAX][HOST_QUIT_ITEM_CAP];
   /* Additive render log key for the inline goto-line prompt band. */
   char host_prompt_band_log_key[512];
+  /* Additive render log key for the prominent pane-top editable prompt panel
+   * (geometry, content shift, input fill/cursor and under-list state). */
+  char host_prompt_panel_log_key[768];
   /* Additive render log key for clean visible overlay/header/footer/Assist
    * text evidence (bounded sanitized text, kind|text key). */
   char host_ui_text_log_key[1200];
@@ -2324,6 +2327,53 @@ typedef struct {
   int x0, y0, x1, y1;
   char pane[96];
 } HostPromptBandGeom;
+
+
+/* Prominent Bred-style editable prompt panel docked at the top of the active
+ * pane above buffer content (below the per-pane modeline): a header row with
+ * icon/title, a full-width input row with its own palette fill and editor
+ * cursor, and an optional bounded under-list for suggestions/mounts. The
+ * owning pane's buffer content is shifted down by the panel height in rows.
+ * Shared by drawing, content-row geometry, logs and pointer hit-testing. */
+typedef struct {
+  int valid;
+  int pane_index;
+  int pane_x0, pane_y0, pane_x1, pane_y1;
+  int x0, y0, x1, y1;
+  int header_rows, header_y0, header_y1;
+  int input_rows, input_y0, input_y1;
+  int under_rows, under_y0, under_y1;
+  int content_y0, content_rows;
+  int content_shift_rows;
+  int content_shift;
+  int line_h;
+  int icon_x, icon_y, icon_w, icon_h;
+  int icon_kind;
+  char icon_name[40];
+  int text_x, text_x1;
+  int input_x0, input_x1;
+  int input_text_x0, input_text_x1;
+  int input_cols;
+  int cursor_x;
+  int cursor_col;
+  int scroll_col;
+  int cursor_visible;
+  int font_px;
+  int header_font_px;
+  char pane[96];
+  char kind[32];
+  char title[512];
+  int under_kind;        /* 0 none, 1 file suggestions/recents, 2 mounts */
+  int under_count;
+  int under_top;
+  int under_selected;
+  int under_visible;
+  int under_rec_count;
+  int under_rec_shown;
+  int under_rec_y;
+  int under_all_count;
+  char under_key[768];
+} HostPromptPanelGeom;
 
 
 /* ---------- Trich-style custom scrollbars ---------- */
@@ -2705,6 +2755,10 @@ void host_execute_move(Host *h, int delta);
 int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g);
 int host_prompt_inline_goto_line(const Host *h);
 int host_prompt_band_geom(Host *h, int win_w, HostPromptBandGeom *g);
+int host_prompt_panel_kind(const Host *h);
+int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p);
+int host_prompt_panel_geom(Host *h, int win_w, int win_h,
+                           HostPromptPanelGeom *g);
 int host_execute_scroll_by(Host *h, int delta, const char *source);
 int host_execute_hit_at(Host *h, double lx, double ly,
                                int *out_index);
@@ -3243,6 +3297,8 @@ int host_prompt_is_yesno(const char *kind);
 int host_prompt_is_close_buffer(const char *kind);
 int host_prompt_overlay_pointer_click(Host *h, double lx, double ly);
 int host_prompt_overlay_cursor_hit(Host *h, double lx, double ly);
+int host_prompt_panel_pointer_click(Host *h, double lx, double ly);
+int host_prompt_panel_cursor_hit(Host *h, double lx, double ly);
 void host_close_buffer_safe_target(const char *raw, char *out,
                                           size_t cap);
 void host_close_buffer_result_log(Host *h, const char *phase,

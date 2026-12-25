@@ -1840,6 +1840,12 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
     return 0;
   pr = &ae->processes;
   content_start = p->y + HOST_PANE_MODELINE_ROWS;
+  if (host_prompt_panel_kind(h) && h->svc) {
+    const ServiceView *pv = service_client_view(h->svc);
+
+    if (pv && p == service_active_pane(pv))
+      content_start += host_prompt_panel_shift_rows(h, p);
+  }
   table_row = cell_row - content_start;
   if (table_row < 0)
     return 0;

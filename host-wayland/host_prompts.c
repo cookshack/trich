@@ -3155,10 +3155,7 @@ static int host_prompt_overlay_kind(const char *kind) {
                   strcmp(kind, "references-list") == 0 ||
                   strcmp(kind, "session-picker") == 0 ||
                   strcmp(kind, "attention-overlay") == 0 ||
-                  strcmp(kind, "open-recent") == 0 ||
-                  strcmp(kind, "open-file") == 0 ||
-                  strcmp(kind, "open-dir") == 0 ||
-                  strcmp(kind, "code-new") == 0);
+                  strcmp(kind, "open-recent") == 0);
 }
 
 /* Mirrors the rendered full-window overlay geometry (margin/content_top/
@@ -3481,6 +3478,226 @@ static void host_prompt_pointer_log(const char *kind, const char *action,
 }
 
 
+static void host_file_prompt_pointer_activate(Host *h, int idx, int row,
+                                              int count,
+                                              const char *reason) {
+  const char *kind = h->host_prompt_kind;
+  char rel[2048];
+  char buf[2048];
+  int cand_is_dir = 0;
+
+  if (!host_file_prompt_selected_rel(h, idx, rel, sizeof(rel),
+                                     &cand_is_dir)) {
+    host_prompt_pointer_log(kind, "noop", row, idx, count,
+                            "invalid_selection");
+    h->redraw_needed = 1;
+    return;
+  }
+  host_prompt_pointer_log(kind, "activate", row, idx, count, reason);
+  if (strcmp(kind, "open-file") == 0 && cand_is_dir) {
+    host_file_prompt_descend_selected(h, idx);
+    h->redraw_needed = 1;
+    return;
+  }
+  if (!h->host_prompt_cycle_active)
+    snprintf(h->host_prompt_cycle_lead, sizeof(h->host_prompt_cycle_lead),
+             "%s", h->host_prompt_suggest_lead);
+  h->host_prompt_cycle_active = 1;
+  h->host_prompt_cycle_index = idx;
+  h->host_prompt_suggest_selected = idx;
+  host_text_concat_n(buf, sizeof(buf), h->host_prompt_cycle_lead,
+                     h->host_prompt_suggest[idx],
+                     strlen(h->host_prompt_suggest[idx]));
+  host_file_prompt_set_text(h, buf);
+  host_file_completion_log(h, "select", "pointer");
+  (void)host_prompt_submit(h);
+  h->redraw_needed = 1;
+}
+
+
+static size_t host_prompt_panel_click_offset(const char *text,
+                                             int target_col) {
+  size_t len = text ? strlen(text) : 0;
+  size_t pos = 0;
+  int col = 0;
+
+  if (target_col <= 0)
+    return 0;
+  while (pos < len) {
+    uint32_t cp = 0;
+    int valid = 0;
+    size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
+    int w;
+
+    if (step < 1)
+      step = 1;
+    w = host_cp_display_width(cp, valid);
+    if (w < 0)
+      w = 0;
+    if (col + w > target_col)
+      break;
+    col += w;
+    pos += step;
+  }
+  return pos > len ? len : pos;
+}
+
+
+static int host_prompt_panel_hit_row(Host *h, double lx, double ly,
+                                     HostPromptPanelGeom *g, int *out_urow) {
+  int s;
+  int bx, by;
+  int line_h;
+
+  if (!host_prompt_panel_geom(h, h->width * (h->scale > 0 ? h->scale : 1),
+                              h->height * (h->scale > 0 ? h->scale : 1), g))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  if (out_urow)
+    *out_urow = -1;
+  if (bx < g->pane_x0 || bx >= g->pane_x1 ||
+      by < g->pane_y0 || by >= g->pane_y1)
+    return 0;
+  if (bx < g->x0 || bx >= g->x1 || by < g->y0 || by >= g->y1)
+    return 0;
+  line_h = g->line_h > 0 ? g->line_h : 1;
+  if (by >= g->under_y0 && by < g->under_y1 && g->under_rows > 0 &&
+      out_urow)
+    *out_urow = (by - g->under_y0) / line_h;
+  return 1;
+}
+
+
+int host_prompt_panel_cursor_hit(Host *h, double lx, double ly) {
+  HostPromptPanelGeom g;
+  int urow = -1;
+
+  if (!host_prompt_panel_kind(h))
+    return -1;
+  if (!host_prompt_panel_hit_row(h, lx, ly, &g, &urow))
+    return 0;
+  if (g.input_rows > 0 && ly * (h->scale > 0 ? h->scale : 1) >= g.input_y0 &&
+      ly * (h->scale > 0 ? h->scale : 1) < g.input_y1 &&
+      lx * (h->scale > 0 ? h->scale : 1) >= g.input_x0 &&
+      lx * (h->scale > 0 ? h->scale : 1) < g.input_x1)
+    return 2;
+  if (urow >= 0 && g.under_rows > 0) {
+    if (g.under_kind == 2) {
+      if (urow == 0)
+        return 0;
+      if (g.under_visible > 0 && urow - 1 < g.under_visible &&
+          g.under_top + (urow - 1) >= 0 &&
+          g.under_top + (urow - 1) < g.under_count)
+        return 1;
+      return 0;
+    }
+    if (g.under_kind == 1) {
+      if (urow < g.under_visible &&
+          g.under_top + urow >= 0 && g.under_top + urow < g.under_count)
+        return 1;
+    }
+  }
+  return 0;
+}
+
+
+int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
+  HostPromptPanelGeom g;
+  int s;
+  int bx, by;
+  int urow = -1;
+  int line_h;
+  int prow;
+  const char *kind;
+
+  if (!host_prompt_panel_kind(h))
+    return 0;
+  kind = h->host_prompt_kind;
+  s = h->scale > 0 ? h->scale : 1;
+  if (!host_prompt_panel_hit_row(h, lx, ly, &g, &urow)) {
+    host_prompt_pointer_log(kind, "noop", -1, -1, 0, "outside");
+    return 1;
+  }
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  line_h = g.line_h > 0 ? g.line_h : 1;
+  prow = (by - g.y0) / line_h;
+  if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1) {
+    const char *text = h->host_prompt_text;
+    double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+    int raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw) +
+              g.scroll_col;
+    size_t off;
+
+    if (raw < 0)
+      raw = 0;
+    off = host_prompt_panel_click_offset(text, raw);
+    host_prompt_set_text(h, text, off);
+    host_prompt_log(h, "edit");
+    printf("info prompt_pointer kind=%s action=cursor source=pointer "
+           "row=%d index=%zu count=%d reason=input col=%d scroll_col=%d\n",
+           kind, prow, off, (int)strlen(text), raw, g.scroll_col);
+    fflush(stdout);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (urow >= 0 && g.under_rows > 0) {
+    if (g.under_kind == 2) {
+      if (urow == 0) {
+        host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                                "mounts_header");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      if (g.under_visible > 0 && urow - 1 < g.under_visible) {
+        int idx = g.under_top + (urow - 1);
+
+        if (idx >= 0 && idx < g.under_count) {
+          host_prompt_pointer_log(kind, "activate", prow, idx,
+                                  g.under_count, "row");
+          host_prompt_code_mounts_focus(h, 1, "pointer");
+          host_prompt_code_mounts_toggle(h, idx, "pointer");
+          h->redraw_needed = 1;
+          return 1;
+        }
+      }
+      host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                              "blank");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (g.under_kind == 1) {
+      if (urow < g.under_visible) {
+        int idx = g.under_top + urow;
+
+        if (idx >= 0 && idx < g.under_count) {
+          host_file_prompt_pointer_activate(h, idx, prow, g.under_count,
+                                            "row");
+          return 1;
+        }
+      }
+      if (urow >= g.under_rec_y && g.under_rec_shown > 0) {
+        host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                                "recent");
+        h->redraw_needed = 1;
+        return 1;
+      }
+      host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                              "blank");
+      h->redraw_needed = 1;
+      return 1;
+    }
+  }
+  host_prompt_pointer_log(kind, "noop", prow, -1, 0,
+                          g.header_rows > 0 && prow == 0 ? "header"
+                                                         : "blank");
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
 int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
   HostPromptOverlayHit hit;
   const char *kind;
@@ -3707,6 +3924,8 @@ static void host_prompt_reset(Host *h) {
   h->host_prompt_confirm_selection = 0;
   h->host_prompt_confirm_hover = -1;
   h->host_prompt_confirm_log_key[0] = '\0';
+  h->host_prompt_band_log_key[0] = '\0';
+  h->host_prompt_panel_log_key[0] = '\0';
   h->host_save_as_path[0] = '\0';
   h->host_describe_capture[0] = '\0';
   h->code_agent_count = 0;
@@ -4075,6 +4294,20 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->host_prompt_dir[0] = '\0';
   h->host_prompt_active = 1;
   if (h->svc && h->host_prompt_kind[0] &&
+      (strcmp(h->host_prompt_kind, "compile") == 0 ||
+       strcmp(h->host_prompt_kind, "shell") == 0)) {
+    const ServiceView *sv = service_client_view(h->svc);
+    const ServicePane *ap = sv ? service_active_pane(sv) : NULL;
+
+    if (ap && ap->id && ap->id[0])
+      snprintf(h->host_prompt_pane, sizeof(h->host_prompt_pane), "%s",
+               ap->id);
+    (void)host_active_current_dir(h, h->host_prompt_dir,
+                                  sizeof(h->host_prompt_dir));
+    if (!h->host_prompt_dir[0])
+      snprintf(h->host_prompt_dir, sizeof(h->host_prompt_dir), "%s", ".");
+  }
+  if (h->svc && h->host_prompt_kind[0] &&
       (strcmp(h->host_prompt_kind, "open-file") == 0 ||
        strcmp(h->host_prompt_kind, "open-dir") == 0 ||
        strcmp(h->host_prompt_kind, "open-recent") == 0 ||
@@ -4110,6 +4343,7 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
   h->host_prompt_confirm_hover = -1;
   h->host_prompt_confirm_log_key[0] = '\0';
   h->host_prompt_band_log_key[0] = '\0';
+  h->host_prompt_panel_log_key[0] = '\0';
   h->host_describe_status[0] = '\0';
   host_execute_selection_reset(h);
   host_pending_clear(h, "prompt_open");

@@ -8413,7 +8413,9 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
     rows = 1;
   if (!h || !p)
     return rows;
-  if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+  if (host_prompt_panel_kind(h) && (!v || p == service_active_pane(v)))
+    shift = host_prompt_panel_shift_rows(h, p);
+  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
       p == host_confirm_pane(h))
     shift = host_confirm_shift_rows(h, p);
   else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v))
@@ -10090,6 +10092,15 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     }
     if (content_rows < 1)
       continue;
+    is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
+    if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+      int shift = host_prompt_panel_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
     if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
         p == host_confirm_pane(h)) {
       int shift = host_confirm_shift_rows(h, p);
@@ -10554,6 +10565,396 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     has_tabs = 0;
     buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
                    pal->pane_focus_border);
+  }
+}
+
+
+static HostColor host_prompt_panel_input_fill(const HostPalette *pal) {
+  HostColor c = pal->prompt_bg;
+
+  if (c.r == pal->background.r && c.g == pal->background.g &&
+      c.b == pal->background.b)
+    c = pal->status_bg;
+  if (c.r == pal->status_bg.r && c.g == pal->status_bg.g &&
+      c.b == pal->status_bg.b) {
+    c.r = (unsigned char)(((int)c.r * 8 + (int)pal->text_dim.r * 2) / 10);
+    c.g = (unsigned char)(((int)c.g * 8 + (int)pal->text_dim.g * 2) / 10);
+    c.b = (unsigned char)(((int)c.b * 8 + (int)pal->text_dim.b * 2) / 10);
+  }
+  if (c.r == pal->background.r && c.g == pal->background.g &&
+      c.b == pal->background.b)
+    c = pal->prompt_bg;
+  return c;
+}
+
+
+static void draw_prompt_panel(Host *h, ShmBuffer *b) {
+  const HostPalette *pal;
+  HostPromptPanelGeom g;
+  int s;
+  int border;
+  int line_h;
+  size_t tlen;
+  size_t cursor;
+  char pbuf[2048];
+  char pane_esc[160];
+  char title_esc[640];
+  char key[768];
+
+  if (!h || !b || !host_prompt_panel_kind(h))
+    return;
+  if (!host_prompt_panel_geom(h, b->w, b->h, &g))
+    return;
+  pal = host_palette(h);
+  s = h->scale > 0 ? h->scale : 1;
+  border = 2 * s;
+  if (border < 1)
+    border = 1;
+  line_h = g.line_h > 0 ? g.line_h : 1;
+  tlen = strlen(h->host_prompt_text);
+  cursor = h->host_prompt_cursor <= tlen ? h->host_prompt_cursor : tlen;
+
+  /* Panel body fill uses the active buffer background; header, input field,
+   * accent borders and under-list rows use palette tokens so the panel/input
+   * stand out while shifted content remains readable. */
+  buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->background);
+  if (g.title[0])
+    host_ui_text_log(h, "prompt-panel", g.title);
+  if (g.header_rows > 0) {
+    buf_fill_color(b, g.x0, g.header_y0, g.x1, g.header_y1,
+                   pal->status_bg);
+    if (g.header_y1 - s >= g.header_y0)
+      buf_fill_color(b, g.x0, g.header_y1 - s, g.x1, g.header_y1,
+                     pal->pane_divider);
+    if (g.icon_w >= 6 && g.icon_h >= 6)
+      host_draw_mode_icon(h, b, g.icon_kind, g.icon_name,
+                          NULL, g.icon_x, g.icon_y, g.icon_w, s,
+                          pal->text_emph, g.x0, g.header_y0, g.x1,
+                          g.header_y1);
+    if (g.title[0] && g.text_x1 > g.text_x) {
+      double baseline = (double)g.header_y0 + (double)h->ascent_px;
+
+      if (baseline > (double)g.header_y1)
+        baseline = (double)g.header_y1;
+      draw_text_run(h, b, g.title, strlen(g.title), (double)g.text_x,
+                    baseline, g.text_x, g.header_y0, g.text_x1, g.header_y1,
+                    pal->text_emph, 0);
+    }
+  }
+  if (g.input_rows > 0) {
+    HostColor fill = host_prompt_panel_input_fill(pal);
+    int clip_x0 = g.input_text_x0;
+    int clip_x1 = g.input_text_x1;
+    int clip_y0 = g.input_y0 + border;
+    int clip_y1 = g.input_y1 - border;
+    double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
+    const char *text = h->host_prompt_text;
+    size_t len = strlen(text);
+
+    buf_fill_color(b, g.input_x0, g.input_y0, g.input_x1, g.input_y1, fill);
+    if (g.input_y1 - border >= g.input_y0) {
+      buf_fill_color(b, g.input_x0, g.input_y0, g.input_x1,
+                     g.input_y0 + border, pal->prompt_border);
+      buf_fill_color(b, g.input_x0, g.input_y1 - border, g.input_x1,
+                     g.input_y1, pal->prompt_border);
+    }
+    if (g.input_x0 + border <= g.input_x1)
+      buf_fill_color(b, g.input_x0, g.input_y0, g.input_x0 + border,
+                     g.input_y1, pal->prompt_border);
+    if (clip_y1 <= clip_y0) {
+      clip_y0 = g.input_y0;
+      clip_y1 = g.input_y1;
+    }
+    if (clip_x1 <= clip_x0) {
+      clip_x0 = g.input_x0;
+      clip_x1 = g.input_x1;
+    }
+    if (h->prompt_editor && slice_has_mark(h->prompt_editor) &&
+        slice_mark_active(h->prompt_editor)) {
+      size_t mark = slice_mark(h->prompt_editor);
+      int c0, c1, x0, x1;
+
+      if (mark > len)
+        mark = len;
+      c0 = display_width_segment(text, mark, NULL);
+      if (c0 > g.cursor_col) {
+        c1 = c0;
+        c0 = g.cursor_col;
+      }
+      else
+        c1 = g.cursor_col;
+      if (c1 > g.scroll_col) {
+        x0 = g.input_text_x0 + (int)llround(
+            (double)(c0 < g.scroll_col ? 0 : c0 - g.scroll_col) * cw);
+        x1 = g.input_text_x0 + (int)llround(
+            (double)(c1 - g.scroll_col) * cw);
+        if (x0 < clip_x0)
+          x0 = clip_x0;
+        if (x1 > clip_x1)
+          x1 = clip_x1;
+        if (x1 > x0 && clip_y1 > clip_y0)
+          buf_fill_color(b, x0, clip_y0, x1, clip_y1,
+                         pal->selection_bg);
+      }
+    }
+    {
+      size_t pos = 0;
+      size_t start = 0;
+      size_t dn = 0;
+      int col = 0;
+      int start_col = 0;
+
+      while (pos < len) {
+        uint32_t cp = 0;
+        int valid = 0;
+        size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
+        int w;
+
+        if (step < 1)
+          step = 1;
+        w = host_cp_display_width(cp, valid);
+        if (w < 0)
+          w = 0;
+        if (col + w <= g.scroll_col) {
+          col += w;
+          pos += step;
+          continue;
+        }
+        break;
+      }
+      start = pos;
+      start_col = col;
+      while (pos < len && dn + 1 < sizeof(pbuf)) {
+        uint32_t cp = 0;
+        int valid = 0;
+        size_t step = host_utf8_decode(text, len, pos, &cp, &valid);
+        int w;
+        size_t k;
+
+        if (step < 1)
+          step = 1;
+        w = host_cp_display_width(cp, valid);
+        if (w < 0)
+          w = 0;
+        if (col > g.scroll_col + g.input_cols + 1)
+          break;
+        for (k = 0; k < step && dn + 1 < sizeof(pbuf); k++) {
+          unsigned char c = (unsigned char)text[pos + k];
+
+          if (c < 0x20 || c == 0x7f)
+            c = ' ';
+          pbuf[dn++] = (char)c;
+        }
+        col += w;
+        pos += step;
+      }
+      pbuf[dn] = '\0';
+      if (dn > 0) {
+        double pen_x = (double)g.input_text_x0 +
+                       (double)(start_col - g.scroll_col) * cw;
+        double baseline = (double)g.input_y0 + (double)h->ascent_px;
+
+        if (baseline > (double)g.input_y1)
+          baseline = (double)g.input_y1;
+        draw_text_run(h, b, pbuf, dn, pen_x, baseline, clip_x0, clip_y0,
+                      clip_x1, clip_y1, pal->text_emph, 0);
+      }
+      (void)start;
+    }
+    if (g.cursor_visible) {
+      int bw = 2 * s;
+      int cx = g.cursor_x;
+      int cy0 = g.input_y0 + 2 * s;
+      int cy1 = g.input_y1 - 2 * s;
+
+      if (bw < 2)
+        bw = 2;
+      if (cy1 <= cy0) {
+        cy0 = g.input_y0;
+        cy1 = g.input_y1;
+      }
+      if (cx < g.input_x0 + border)
+        cx = g.input_x0 + border;
+      if (cx + bw > g.input_x1 - border)
+        cx = g.input_x1 - border - bw;
+      if (cx < g.input_x0)
+        cx = g.input_x0;
+      if (cx + bw <= g.input_x1)
+        buf_fill_color(b, cx, cy0, cx + bw, cy1, pal->cursor);
+    }
+  }
+  if (g.under_rows > 0) {
+    if (g.under_kind == 1) {
+      int is_dir = strcmp(h->host_prompt_kind, "open-dir") == 0;
+      int rec_count = is_dir ? h->host_recent_dir_count
+                             : h->host_recent_file_count;
+      int i;
+      int rec_row = g.under_rec_y;
+
+      for (i = 0; i < g.under_visible; i++) {
+        int idx = g.under_top + i;
+        int ry = g.under_y0 + i * line_h;
+        double baseline;
+
+        if (idx < 0 || idx >= g.under_count)
+          break;
+        if (ry + line_h > g.under_y1)
+          break;
+        if (idx == g.under_selected)
+          buf_fill_color(b, g.x0 + 2 * s, ry, g.x1 - 2 * s, ry + line_h,
+                         pal->overlay_selected_bg);
+        baseline = (double)ry + (double)h->ascent_px;
+        draw_text_run(h, b, h->host_prompt_suggest[idx],
+                      strlen(h->host_prompt_suggest[idx]),
+                      (double)(g.x0 + 6 * s), baseline, g.x0, ry, g.x1,
+                      ry + line_h,
+                      idx == g.under_selected ? pal->text_emph
+                                              : pal->text_primary, 0);
+      }
+      if (g.under_rec_shown > 0 && rec_row < g.under_rows) {
+        int ry = g.under_y0 + rec_row * line_h;
+        double baseline;
+
+        if (ry + line_h <= g.under_y1) {
+          baseline = (double)ry + (double)h->ascent_px;
+          draw_text_run(h, b, "Recent:", 7, (double)(g.x0 + 6 * s),
+                        baseline, g.x0, ry, g.x1, ry + line_h,
+                        pal->text_dim, 0);
+          rec_row++;
+        }
+      }
+      for (i = 0; i < g.under_rec_shown && i < rec_count &&
+                  rec_row < g.under_rows; i++) {
+        int ry = g.under_y0 + rec_row * line_h;
+        double baseline;
+        char line[640];
+        const char *rec = is_dir ? h->host_recent_dirs[i]
+                                 : h->host_recent_files[i];
+
+        if (ry + line_h > g.under_y1)
+          break;
+        snprintf(line, sizeof(line), "  %.512s", rec ? rec : "");
+        baseline = (double)ry + (double)h->ascent_px;
+        draw_text_run(h, b, line, strlen(line), (double)(g.x0 + 6 * s),
+                      baseline, g.x0, ry, g.x1, ry + line_h,
+                      pal->text_dim, 0);
+        rec_row++;
+      }
+    }
+    else if (g.under_kind == 2) {
+      int count = h->host_prompt_mounts_count;
+      int list_rows = g.under_visible;
+      int selected = 0;
+      int i;
+      char header[256];
+      char mkey[512];
+
+      for (i = 0; i < count; i++)
+        if (h->host_prompt_mounts_selected[i])
+          selected++;
+      snprintf(header, sizeof(header), "Mounts (%d/%d)  %s%s", selected,
+               count, h->host_prompt_mounts_focus ? "title" : "mounts",
+               h->host_prompt_mounts_truncated ? "  [truncated]" : "");
+      host_ui_text_log(h, "code-mounts", header);
+      {
+        double baseline = (double)g.under_y0 + (double)h->ascent_px;
+
+        draw_text_run(h, b, header, strlen(header),
+                      (double)(g.x0 + 6 * s), baseline, g.x0, g.under_y0,
+                      g.x1, g.under_y0 + line_h <= g.under_y1
+                                ? g.under_y0 + line_h : g.under_y1,
+                      pal->text_emph, 0);
+      }
+      if (count <= 0 && g.under_rows > 1) {
+        int ry = g.under_y0 + line_h;
+        double baseline = (double)ry + (double)h->ascent_px;
+        const char *msg = "(no mount candidates)";
+
+        draw_text_run(h, b, msg, strlen(msg), (double)(g.x0 + 6 * s),
+                      baseline, g.x0, ry, g.x1,
+                      ry + line_h <= g.under_y1 ? ry + line_h : g.under_y1,
+                      pal->text_dim, 0);
+      }
+      for (i = 0; i < list_rows; i++) {
+        int idx = g.under_top + i;
+        int ry = g.under_y0 + (i + 1) * line_h;
+        int is_cursor = idx == h->host_prompt_mounts_cursor;
+        char line[HOST_CODE_MOUNT_LABEL_CAP + 64];
+        double baseline;
+
+        if (idx < 0 || idx >= count)
+          break;
+        if (ry + line_h > g.under_y1)
+          break;
+        if (is_cursor && h->host_prompt_mounts_focus)
+          buf_fill_color(b, g.x0 + 2 * s, ry, g.x1 - 2 * s, ry + line_h,
+                         pal->overlay_selected_bg);
+        snprintf(line, sizeof(line), "[%s] %.160s%s",
+                 h->host_prompt_mounts_selected[idx] ? "x" : " ",
+                 h->host_prompt_mounts_label[idx],
+                 h->host_prompt_mounts_ro[idx] ? "  [ro]" : "");
+        baseline = (double)ry + (double)h->ascent_px;
+        draw_text_run(h, b, line, strlen(line),
+                      (double)(g.x0 + 6 * s), baseline, g.x0, ry, g.x1,
+                      ry + line_h,
+                      is_cursor && h->host_prompt_mounts_focus
+                          ? pal->text_emph : pal->text_primary, 0);
+      }
+      snprintf(mkey, sizeof(mkey), "%s|%d|%d,%d,%d,%d|%d|%d|%d|%d|%d",
+               host_theme_name(h), s, g.x0, g.under_y0, g.x1 - g.x0,
+               g.under_y1 - g.under_y0, count, selected,
+               h->host_prompt_mounts_cursor, g.under_top,
+               h->host_prompt_mounts_focus);
+      if (strcmp(mkey, h->host_prompt_mounts_render_key) != 0) {
+        snprintf(h->host_prompt_mounts_render_key,
+                 sizeof(h->host_prompt_mounts_render_key), "%s", mkey);
+        printf("info code_mounts_render active=1 kind=code-new theme=%s "
+               "scale=%d x=%d y=%d w=%d h=%d rows=%d count=%d selected=%d "
+               "cursor=%d scroll=%d focus=%s truncated=%d source=render\n",
+               host_theme_name(h), s, g.x0, g.under_y0, g.x1 - g.x0,
+               g.under_y1 - g.under_y0, list_rows, count, selected,
+               h->host_prompt_mounts_cursor, g.under_top,
+               h->host_prompt_mounts_focus ? "mounts" : "title",
+               h->host_prompt_mounts_truncated);
+        fflush(stdout);
+      }
+    }
+  }
+  if (g.y1 - s >= g.y0)
+    buf_fill_color(b, g.x0, g.y1 - s, g.x1, g.y1, pal->prompt_border);
+  snprintf(key, sizeof(key),
+           "%s|%s|%s|%d,%d,%d,%d|h=%d|i=%d|u=%d|shift=%d|cur=%zu|col=%d|"
+           "scroll=%d|uc=%d,%d,%d,%d,%d|%s|%s",
+           g.kind, host_theme_name(h), g.pane, g.x0, g.y0, g.x1 - g.x0,
+           g.y1 - g.y0, g.header_rows, g.input_rows, g.under_rows,
+           g.content_shift, cursor, g.cursor_col, g.scroll_col,
+           g.under_kind, g.under_count, g.under_top, g.under_selected,
+           g.under_visible, g.title, g.icon_name);
+  if (strcmp(key, h->host_prompt_panel_log_key) != 0) {
+    snprintf(h->host_prompt_panel_log_key,
+             sizeof(h->host_prompt_panel_log_key), "%s", key);
+    log_escape_text_limit(g.pane, pane_esc, sizeof(pane_esc), 120);
+    log_escape_text_limit(g.title, title_esc, sizeof(title_esc), 240);
+    printf("info host_prompt_panel active=1 kind=%s theme=%s scale=%d "
+           "pane=%s x=%d y=%d w=%d h=%d header_row=%d input_row=%d "
+           "header_rows=%d input_rows=%d under_rows=%d header_y=%d "
+           "input_y=%d under_y=%d content_y=%d content_shift=%d "
+           "content_rows=%d font_px=%d cursor=%zu cursor_col=%d "
+           "scroll_col=%d input_cols=%d cursor_x=%d input_x=%d input_w=%d "
+           "under_kind=%d under_count=%d under_visible=%d "
+           "under_selected=%d under_top=%d icon=%s title=\"%s\" "
+           "source=render\n",
+           g.kind, host_theme_name(h), s, pane_esc[0] ? pane_esc : "-",
+           g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0, 0,
+           (g.input_y0 - g.y0) / line_h, g.header_rows, g.input_rows,
+           g.under_rows, g.header_y0, g.input_y0, g.under_y0,
+           g.content_y0, g.content_shift, g.content_rows, g.font_px, cursor,
+           g.cursor_col, g.scroll_col, g.input_cols, g.cursor_x, g.input_x0,
+           g.input_x1 - g.input_x0, g.under_kind, g.under_count,
+           g.under_visible, g.under_selected, g.under_top,
+           g.icon_name[0] ? g.icon_name : "-",
+           title_esc);
+    fflush(stdout);
   }
 }
 
@@ -13925,7 +14326,9 @@ void render_buffer(Host *h, ShmBuffer *b) {
       h->content_top = h->status_top;
     if (h->svc && h->vis_rows > 1)
       h->vis_rows -= 1;
-    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
+    if (host_prompt_panel_kind(h))
+      shift_rows = host_prompt_panel_shift_rows(h, NULL);
+    else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
       shift_rows = host_confirm_shift_rows(h, NULL);
     else if (host_prompt_inline_goto_line(h))
       shift_rows = 1;
@@ -14000,6 +14403,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
     h->vis_rows = saved_vis_rows;
   }
   host_assist_draw(h, cb);
+  if (host_prompt_panel_kind(h))
+    draw_prompt_panel(h, cb);
   if (host_prompt_inline_goto_line(h))
     draw_goto_line_band(h, cb);
   else if (h->host_prompt_active &&
@@ -14028,11 +14433,13 @@ void render_buffer(Host *h, ShmBuffer *b) {
   else if (h->svc && h->host_prompt_active &&
            strcmp(h->host_prompt_kind, "attention-overlay") == 0)
     draw_attention_overlay(h, cb);
-  else if (host_prompt_code_mounts_active(h))
+  else if (host_prompt_code_mounts_active(h) &&
+           !host_prompt_panel_kind(h))
     draw_code_mounts_overlay(h, cb);
   else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind))
     draw_confirm_dialog_overlay(h, cb);
-  else if (h->host_prompt_active && host_prompt_is_file_kind(h))
+  else if (h->host_prompt_active && host_prompt_is_file_kind(h) &&
+           !host_prompt_panel_kind(h))
     draw_file_prompt_overlay(h, cb);
   draw_status(h, cb);
   draw_window_controls(h, cb);
