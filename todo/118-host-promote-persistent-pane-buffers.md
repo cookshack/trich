@@ -1,6 +1,6 @@
 # 118 — Host promotion of built-in surfaces to persistent buffers (About, Options, Samples, Man, Buffers, Describe, Messages, VC)
 
-Status: queued: blocked — **Hard dep: 098** (logic-go persistent view/buffer model/protocol contract) must land or its contract be agreed before launch; host-only slice split from 098; 106/111/127/064/070 merged baselines; no active workers; no active 118 worker
+Status: done 2026-12-25 — reconciled: implementation already merged in main on 2026-12-24 (final commit `ab39fa1`, ancestor of `485bef9`); card body/acceptance retained as history; lead queue sync no code change.
 Priority: p1
 Area: host-wayland special-view lifecycle / buffer-list + focus flows / render/
 input/tests

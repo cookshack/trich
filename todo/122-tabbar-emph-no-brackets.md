@@ -1,6 +1,6 @@
 # 122 — Tab bar current tab uses emph color, other tabs regular text; remove `[ ]` brackets around current tab
 
-Status: queued: ready — owner feedback 2026-12-24: current tab uses emph color, others regular text, drop `[ ]` brackets around current tab; 121/125/127/064/070 merged baselines; no active workers; no active 122 worker
+Status: done 2026-12-25 — reconciled: implementation already merged in main on 2026-12-24 (final commit `f285548`, ancestor of `485bef9`); card body/acceptance retained as history; lead queue sync no code change.
 Priority: p1
 Area: host area tab bar typography/colors / bracket removal / tab geometry+hit
 / PPM+docs tests

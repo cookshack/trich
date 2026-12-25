@@ -1,6 +1,6 @@
 # 098 — Logic-go persistent buffer/view model for pane-filling built-in surfaces (About, Options, Samples, Man, Buffers, Describe, Messages, VC, top)
 
-Status: queued: ready (service slice) — owner feedback 2026-12-24; service-owned persistent view/buffer model and protocol/restore contract for built-in pane-filling surfaces; host flows split to 118 (blocked on this contract); 111/106/102/112/064/070 merged; no active workers; no active 098 worker
+Status: done 2026-12-25 — reconciled: implementation already merged in main on 2026-12-24 (final commit `32400a3`, ancestor of `485bef9`); card body/acceptance retained as history; lead queue sync no code change.
 Priority: p1
 Area: layout / buffers / Go service view+ring/restore model
 Verified against: main `fab8455` (2026-12-25; includes 124 merged `9b339c1`/`6f90141`, 32f7e48 test163 tiers docs; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)

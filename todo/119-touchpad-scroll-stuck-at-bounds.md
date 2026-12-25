@@ -1,6 +1,6 @@
 # 119 — Touchpad scroll stops after reaching top/bottom (cannot reverse/hold)
 
-Status: queued: ready — owner feedback 2026-12-24: touchpad scroll stuck at top/bottom bounds (cannot reverse/hold); 101/106/111/116/120/121/125/127/064/070 merged baselines; no active workers; no active 119 worker
+Status: done 2026-12-25 — reconciled: implementation already merged in main on 2026-12-24 (final commit `66298c0`, ancestor of `485bef9`); card body/acceptance retained as history; lead queue sync no code change.
 Priority: p1
 Area: host pointer touchpad/axis async scroll pipeline / boundary clamp /
 frame-sent unstick / tests
