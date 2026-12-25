@@ -2704,6 +2704,11 @@ struct ServiceClient {
   int n_negotiated_caps;
   int proc_access_granted;
   char proc_access_mode[16];
+  int docker_access_present;
+  int docker_access_granted;
+  int docker_stop_granted;
+  char docker_stop_policy[32];
+  char docker_stop_reason[64];
   /* M7-T23 view-point response offset. */
   int last_offset;
   int last_has_offset;
@@ -2952,6 +2957,11 @@ static void service_client_reset(ServiceClient *c) {
   cap_list_clear(&c->negotiated_caps, &c->n_negotiated_caps);
   c->proc_access_granted = 0;
   c->proc_access_mode[0] = '\0';
+  c->docker_access_present = 0;
+  c->docker_access_granted = 0;
+  c->docker_stop_granted = 0;
+  c->docker_stop_policy[0] = '\0';
+  c->docker_stop_reason[0] = '\0';
   c->last_offset = 0;
   c->last_has_offset = 0;
   memset(&c->last_error_nav, 0, sizeof(c->last_error_nav));
@@ -2993,6 +3003,35 @@ int service_client_processes_granted(const ServiceClient *c) {
 
 const char *service_client_processes_access_mode(const ServiceClient *c) {
   return c && c->proc_access_mode[0] ? c->proc_access_mode : "";
+}
+
+int service_client_docker_access_present(const ServiceClient *c) {
+  return c ? c->docker_access_present : 0;
+}
+
+int service_client_docker_granted(const ServiceClient *c) {
+  if (!c)
+    return 0;
+  if (c->docker_access_present)
+    return c->docker_access_granted;
+  return service_client_has_negotiated(c, "docker") ||
+         service_client_has_negotiated(c, "docker-actions");
+}
+
+int service_client_docker_stop_granted(const ServiceClient *c) {
+  if (!service_client_docker_granted(c))
+    return 0;
+  if (c->docker_access_present)
+    return c->docker_stop_granted;
+  return 1;
+}
+
+const char *service_client_docker_stop_policy(const ServiceClient *c) {
+  return c && c->docker_stop_policy[0] ? c->docker_stop_policy : "";
+}
+
+const char *service_client_docker_stop_reason(const ServiceClient *c) {
+  return c && c->docker_stop_reason[0] ? c->docker_stop_reason : "";
 }
 
 static double now_ms(void) {
@@ -4342,8 +4381,31 @@ static void docker_result_parse(ServiceDockerResult *r, const JVal *root,
   if (sv)
     snprintf(r->error, sizeof(r->error), "%.255s", sv);
   sv = jstr(root, "runtime");
+  if (!sv)
+    sv = jstr(root, "runtime_kind");
   if (sv)
     snprintf(r->runtime, sizeof(r->runtime), "%.31s", sv);
+  sv = jstr(root, "docker_id");
+  if (sv)
+    snprintf(r->docker_id, sizeof(r->docker_id), "%.31s", sv);
+  sv = jstr(root, "capability");
+  if (sv)
+    snprintf(r->capability, sizeof(r->capability), "%.63s", sv);
+  sv = jstr(root, "policy");
+  if (sv)
+    snprintf(r->policy, sizeof(r->policy), "%.31s", sv);
+  sv = jstr(root, "reason");
+  if (sv)
+    snprintf(r->reason, sizeof(r->reason), "%.63s", sv);
+  r->stop_enabled = jbool(root, "stop_enabled", 0);
+  r->read_only = jbool(root, "read_only", 0);
+  r->no_mutation = jbool(root, "no_mutation", 0);
+  r->output_truncated = jbool(root, "output_truncated", 0);
+  r->rows_truncated = jbool(root, "rows_truncated", 0);
+  r->fields_truncated = jbool(root, "fields_truncated", 0);
+  r->output_bytes = (int)jint(root, "output_bytes", 0);
+  r->output_limit = (int)jint(root, "output_limit", 0);
+  r->rows_limit = (int)jint(root, "rows_limit", 0);
   sv = docker_field_str(root, "container_id", "container", "target");
   if (sv)
     r->container_id = xstrdup_cap(sv, SERVICE_DOCKER_ID_CAP);
@@ -4419,13 +4481,33 @@ static void sc_log_docker_response(const ServiceDockerResult *r,
   else
     printf("info service_response id=%s ok=0 seq=%lld code=%s error=\"\"\n",
            r->request_id ? r->request_id : "", seq, r->code);
-  printf("info service_docker_response id=%s ok=%d action=%s status=%s "
-         "containers=%d count=%d row_count=%d truncated=%d timed_out=%d "
-         "cancelled=%d timeout_ms=%d stopped=%d runtime=%s code=%s\n",
-         r->request_id ? r->request_id : "", r->ok, r->action,
-         r->status[0] ? r->status : (r->ok ? "ok" : "error"),
-         r->n_containers, r->count, r->row_count, r->truncated, r->timed_out,
-         r->cancelled, r->timeout_ms, r->stopped, r->runtime, r->code);
+  {
+    char abuf[80], sbuf[80], rbuf[80], cbuf[128], capbuf[80];
+    char polbuf[48], rsbuf[80], didbuf[48];
+
+    sc_log_escape(r->action, abuf, sizeof(abuf));
+    sc_log_escape(r->status[0] ? r->status : (r->ok ? "ok" : "error"), sbuf,
+                  sizeof(sbuf));
+    sc_log_escape(r->runtime, rbuf, sizeof(rbuf));
+    sc_log_escape(r->code, cbuf, sizeof(cbuf));
+    sc_log_escape(r->capability, capbuf, sizeof(capbuf));
+    sc_log_escape(r->policy, polbuf, sizeof(polbuf));
+    sc_log_escape(r->reason, rsbuf, sizeof(rsbuf));
+    sc_log_escape(r->docker_id, didbuf, sizeof(didbuf));
+    printf("info service_docker_response id=%s ok=%d action=%s status=%s "
+           "containers=%d count=%d row_count=%d truncated=%d timed_out=%d "
+           "cancelled=%d timeout_ms=%d stopped=%d runtime=%s code=%s "
+           "docker_id=%s capability=%s policy=%s reason=%s stop_enabled=%d "
+           "read_only=%d no_mutation=%d output_truncated=%d rows_truncated=%d "
+           "fields_truncated=%d output_bytes=%d output_limit=%d rows_limit=%d\n",
+           r->request_id ? r->request_id : "", r->ok, abuf, sbuf,
+           r->n_containers, r->count, r->row_count, r->truncated,
+           r->timed_out, r->cancelled, r->timeout_ms, r->stopped, rbuf, cbuf,
+           didbuf, capbuf, polbuf, rsbuf, r->stop_enabled, r->read_only,
+           r->no_mutation, r->output_truncated, r->rows_truncated,
+           r->fields_truncated, r->output_bytes, r->output_limit,
+           r->rows_limit);
+  }
   fflush(stdout);
 }
 
@@ -4657,6 +4739,30 @@ static void sc_process_line(ServiceClient *c, const char *line) {
         c->proc_access_granted = jbool(pa, "granted", 0);
         snprintf(c->proc_access_mode, sizeof(c->proc_access_mode), "%s",
                  pm ? pm : "");
+      }
+    }
+    {
+      const JVal *da = jget(root, "docker_access");
+
+      if (da && da->kind == J_OBJ) {
+        const JVal *stop = jget(da, "stop");
+        const char *pm = NULL;
+        const char *rm = NULL;
+
+        c->docker_access_present = 1;
+        c->docker_access_granted = jbool(da, "granted", 0);
+        c->docker_stop_granted = 0;
+        c->docker_stop_policy[0] = '\0';
+        c->docker_stop_reason[0] = '\0';
+        if (stop && stop->kind == J_OBJ) {
+          c->docker_stop_granted = jbool(stop, "granted", 0);
+          pm = jstr(stop, "policy");
+          rm = jstr(stop, "reason");
+          snprintf(c->docker_stop_policy, sizeof(c->docker_stop_policy), "%s",
+                   pm ? pm : "");
+          snprintf(c->docker_stop_reason, sizeof(c->docker_stop_reason), "%s",
+                   rm ? rm : "");
+        }
       }
     }
     {
@@ -6054,7 +6160,7 @@ int service_client_attach_ext(ServiceClient *c, const char *socket_path,
       }
       if (request_process_actions) {
         if ((!first_cap && sb_puts(&b, ",") != 0) ||
-            sb_puts(&b, "\"process-actions\"") != 0) {
+            sb_puts(&b, "\"process-actions\",\"docker\"") != 0) {
           free(b.data);
           snprintf(errbuf, errcap, "cannot send hello");
           return -1;

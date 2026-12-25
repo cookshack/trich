@@ -340,6 +340,15 @@ void host_docker_format_row(const HostDockerRow *row, int id_w, int name_w,
 
 /* ---------- async service request helpers ---------- */
 
+static void docker_store_code(char *dst, size_t cap, const char *raw) {
+  char tmp[96];
+
+  if (!dst || cap == 0)
+    return;
+  host_docker_sanitize(raw ? raw : "", tmp, sizeof(tmp));
+  snprintf(dst, cap, "%s", tmp);
+}
+
 static const char *docker_code_message(const char *code) {
   if (!code || !code[0])
     return "Docker request failed";
@@ -387,13 +396,15 @@ static void docker_log_action(const Host *h, const char *action,
                               const char *reason, const char *source,
                               const char *short_id, int no_mutation) {
   char idbuf[32];
+  char codebuf[96];
 
   host_docker_short_id(short_id ? short_id : "", idbuf, sizeof(idbuf));
+  host_docker_sanitize(code ? code : "", codebuf, sizeof(codebuf));
   printf("info host_docker_action action=%s result=%s ok=%d response_ok=%d "
          "code=%s decision=%s reason=%s source=%s container=%s actor=window "
          "no_mutation=%d\n",
          action ? action : "", result ? result : "", ok ? 1 : 0,
-         response_ok ? 1 : 0, code ? code : "", decision ? decision : "",
+         response_ok ? 1 : 0, codebuf, decision ? decision : "",
          reason ? reason : "", source && source[0] ? source : "window", idbuf,
          no_mutation ? 1 : 0);
   fflush(stdout);
@@ -435,6 +446,8 @@ static int docker_request_list(Host *h, const char *source) {
     docker_cancel_inflight(h, h->docker.list_request_id_str, source);
   h->docker.list_generation++;
   h->docker.list_in_flight = 1;
+  h->docker.list_request_id = 0;
+  h->docker.list_request_id_str[0] = '\0';
   h->docker.list_state = 1;
   h->docker.list_code[0] = '\0';
   h->docker.list_seen = 0;
@@ -449,8 +462,8 @@ static int docker_request_list(Host *h, const char *source) {
     h->docker.list_in_flight = 0;
     h->docker.list_state = 3;
     h->docker.list_seen = 1;
-    snprintf(h->docker.list_code, sizeof(h->docker.list_code), "%s",
-             "send_failed");
+    docker_store_code(h->docker.list_code, sizeof(h->docker.list_code),
+                      "send_failed");
     printf("info host_docker_request id=- action=list ok=0 code=send_failed "
            "source=%s\n", source && source[0] ? source : "window");
     fflush(stdout);
@@ -483,6 +496,8 @@ static int docker_request_details(Host *h, const char *container_id,
     docker_cancel_inflight(h, h->docker.details_request_id_str, source);
   h->docker.details_generation++;
   h->docker.details_in_flight = 1;
+  h->docker.details_request_id = 0;
+  h->docker.details_request_id_str[0] = '\0';
   h->docker.details_state = 1;
   h->docker.details_code[0] = '\0';
   h->docker.details_seen = 0;
@@ -493,8 +508,8 @@ static int docker_request_details(Host *h, const char *container_id,
     h->docker.details_in_flight = 0;
     h->docker.details_state = 3;
     h->docker.details_seen = 1;
-    snprintf(h->docker.details_code, sizeof(h->docker.details_code), "%s",
-             "send_failed");
+    docker_store_code(h->docker.details_code,
+                      sizeof(h->docker.details_code), "send_failed");
     printf("info host_docker_request id=- action=details ok=0 "
            "code=send_failed source=%s\n",
            source && source[0] ? source : "window");
@@ -1053,8 +1068,8 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
     snprintf(keep_id, sizeof(keep_id), "%s", h->docker.rows[sel].id);
   if (!r->ok) {
     h->docker.list_state = 3;
-    snprintf(h->docker.list_code, sizeof(h->docker.list_code), "%s",
-             r->code[0] ? r->code : "error");
+    docker_store_code(h->docker.list_code, sizeof(h->docker.list_code),
+                      r->code[0] ? r->code : "error");
     if (h->docker.n_rows == 0)
       h->docker.selection = -1;
     printf("info host_docker_list action=list ok=0 code=%s rows=%d "
@@ -1105,11 +1120,17 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
   else
     h->docker.selected_id[0] = '\0';
   docker_containers_clamp_scroll(h);
-  printf("info host_docker_list action=list ok=1 rows=%d row_count=%d "
-         "truncated=%d selection=%d scroll=%d runtime=%s source=%s\n",
-         h->docker.n_rows, h->docker.row_count, h->docker.list_truncated,
-         h->docker.selection, h->docker.scroll, r->runtime,
-         source && source[0] ? source : "poll");
+  {
+    char runtimebuf[64];
+
+    host_docker_sanitize(r->runtime, runtimebuf, sizeof(runtimebuf));
+    printf("info host_docker_list action=list ok=1 rows=%d row_count=%d "
+           "truncated=%d selection=%d scroll=%d runtime=%s source=%s\n",
+           h->docker.n_rows, h->docker.row_count, h->docker.list_truncated,
+           h->docker.selection, h->docker.scroll,
+           runtimebuf[0] ? runtimebuf : "-",
+           source && source[0] ? source : "poll");
+  }
   fflush(stdout);
   if (h->docker.active) {
     host_builtin_scroll_sync_ui(h, h->docker.scroll, "docker-list");
@@ -1130,8 +1151,9 @@ static void docker_apply_details(Host *h, const ServiceDockerResult *r,
   if (!r->ok) {
     h->docker.details_state = 3;
     h->docker.details_have = 0;
-    snprintf(h->docker.details_code, sizeof(h->docker.details_code), "%s",
-             r->code[0] ? r->code : "error");
+    docker_store_code(h->docker.details_code,
+                      sizeof(h->docker.details_code),
+                      r->code[0] ? r->code : "error");
     printf("info host_docker_details action=details ok=0 code=%s "
            "container=%s source=%s\n", h->docker.details_code,
            h->docker.details_short_id,
@@ -1194,6 +1216,8 @@ static void docker_apply_stop(Host *h, const ServiceDockerResult *r,
                       "service_error", source ? source : "poll", shortid, 1);
     host_yell(h, "docker", docker_code_message(r->code[0] ? r->code
                                                           : "stop_failed"));
+    h->docker.stop_id[0] = '\0';
+    h->docker.stop_short_id[0] = '\0';
     h->redraw_needed = 1;
     return;
   }
@@ -1243,25 +1267,33 @@ void host_docker_poll(Host *h) {
     const char *rid = res.request_id ? res.request_id : "";
     int matched = 0;
 
-    if (rid[0] && h->docker.list_request_id_str[0] &&
+    if (rid[0] && h->docker.list_in_flight &&
+        h->docker.list_request_id_str[0] &&
         strcmp(rid, h->docker.list_request_id_str) == 0) {
       matched = 1;
       docker_apply_list(h, &res, "poll");
     }
-    else if (rid[0] && h->docker.details_request_id_str[0] &&
+    else if (rid[0] && h->docker.details_in_flight &&
+             h->docker.details_request_id_str[0] &&
              strcmp(rid, h->docker.details_request_id_str) == 0) {
       matched = 1;
       docker_apply_details(h, &res, "poll");
     }
-    else if (rid[0] && h->docker.stop_request_id_str[0] &&
+    else if (rid[0] && h->docker.stop_in_flight &&
+             h->docker.stop_request_id_str[0] &&
              strcmp(rid, h->docker.stop_request_id_str) == 0) {
       matched = 1;
       docker_apply_stop(h, &res, "poll");
     }
     if (!matched) {
+      char ridbuf[64], actbuf[64], codebuf[128];
+
+      host_docker_sanitize(rid, ridbuf, sizeof(ridbuf));
+      host_docker_sanitize(res.action, actbuf, sizeof(actbuf));
+      host_docker_sanitize(res.code, codebuf, sizeof(codebuf));
       printf("info host_docker_result id=%s action=%s ok=%d stale=1 "
-             "cancelled=%d code=%s\n", rid, res.action, res.ok,
-             res.cancelled, res.code);
+             "cancelled=%d code=%s\n", ridbuf, actbuf, res.ok,
+             res.cancelled, codebuf);
       fflush(stdout);
     }
     service_docker_result_free(&res);

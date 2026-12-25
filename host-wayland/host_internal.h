@@ -93,7 +93,6 @@
 #include "host_processes.h"
 
 #include "host_docker.h"
-#include "host_docker.h"
 
 #include "trich_version.h"
 

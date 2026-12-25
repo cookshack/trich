@@ -2566,10 +2566,6 @@ man_script_done:
     if (host_docker_script(h, rest) != 0)
       return -1;
   }
-  else if (strcmp(cmd, "docker") == 0) {
-    if (host_docker_script(h, rest) != 0)
-      return -1;
-  }
   else if (strcmp(cmd, "yell") == 0) {
     char *t = trim_script_rest(rest);
     char plain[1024];
