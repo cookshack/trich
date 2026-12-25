@@ -3064,8 +3064,35 @@ static void host_modeline_append_text(char *out, size_t cap, size_t *used,
 static const char *host_dir_short_home(const char *raw, char *out,
                                        size_t cap);
 
+/* File-backed editable modeline surfaces carry a buffer path in their entry
+ * name/title. Service per-pane/legacy entries use "editable"/"service"; the
+ * core/no-service path uses "core". Non-file views (Dir/Code/Markdown/output/
+ * special/utility) keep their existing labels verbatim. */
+static int host_modeline_file_backed_surface(const HostModeInfo *mi) {
+  if (!mi || !mi->valid || !mi->surface[0])
+    return 0;
+  return strcmp(mi->surface, "editable") == 0 ||
+         strcmp(mi->surface, "core") == 0 ||
+         strcmp(mi->surface, "service") == 0;
+}
+
+/* Basename for file-backed editable labels only. Root ("/") and trailing
+ * slash/empty segments fall back to the existing label unchanged. */
+static const char *host_modeline_basename(const char *name) {
+  const char *slash;
+
+  if (!name || !name[0])
+    return name ? name : "";
+  slash = strrchr(name, '/');
+  if (!slash || !slash[1])
+    return name;
+  return slash + 1;
+}
+
 /* Remove visible mode-name text from the modeline label: only the buffer
- * name/title remains (mode_key/mode_name/icon metadata stay in logs/icons). */
+ * name/title remains (mode_key/mode_name/icon metadata stay in logs/icons).
+ * For editable file-backed buffers only the basename is shown on the left;
+ * the right-side modeline dir link still carries the directory. */
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap) {
   const char *p = name ? name : "";
@@ -3097,6 +3124,8 @@ void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
       }
     }
   }
+  if (p[0] && host_modeline_file_backed_surface(mi))
+    p = host_modeline_basename(p);
   if (p[0] && cap > 1)
     host_modeline_append_text(out, cap, &used, p, 200);
 }

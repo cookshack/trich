@@ -311,8 +311,77 @@ static void test_modeline_label(void) {
   CHECK_STR(out, "\xe4\xb8\xad\xe6\x96\x87.txt", "modeline label UTF-8 preserved");
   host_modeline_label(&mi, "alpha.txt", out, 4);
   CHECK_STR(out, "alp", "modeline label bounded/truncated");
+
+  /* Todo 161: editable file-backed buffers show basename only on the left;
+   * non-file views keep their existing path/title labels. */
+  memset(&mi, 0, sizeof(mi));
+  mi.valid = 1;
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "editable");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Go");
+  host_modeline_label(&mi, "/home/matt/tmp/x/fruit.go", out, sizeof(out));
+  CHECK_STR(out, "fruit.go", "editable absolute path label basename");
+  host_modeline_label(&mi, "sub/dir/notes.txt", out, sizeof(out));
+  CHECK_STR(out, "notes.txt", "editable relative nested path label basename");
+  host_modeline_label(&mi, "~/tmp/0/fruit", out, sizeof(out));
+  CHECK_STR(out, "fruit", "editable home-shortened path label basename");
+  host_modeline_label(&mi, "Go: /home/matt/tmp/x/fruit.go", out, sizeof(out));
+  CHECK_STR(out, "fruit.go", "editable mode prefix then basename");
+  host_modeline_label(&mi, "sub/dir/", out, sizeof(out));
+  CHECK_STR(out, "sub/dir/", "editable trailing slash falls back unchanged");
+  host_modeline_label(&mi, "/", out, sizeof(out));
+  CHECK_STR(out, "/", "editable root path falls back unchanged");
+  host_modeline_label(&mi, "", out, sizeof(out));
+  CHECK_STR(out, "", "editable empty label stays empty");
+  host_modeline_label(&mi, "*scratch*", out, sizeof(out));
+  CHECK_STR(out, "*scratch*", "editable scratch label unchanged");
+  host_modeline_label(&mi, "(none)", out, sizeof(out));
+  CHECK_STR(out, "(none)", "editable unnamed label unchanged");
+  host_modeline_label(&mi, "/x/\xe4\xb8\xad\xe6\x96\x87.txt", out, sizeof(out));
+  CHECK_STR(out, "\xe4\xb8\xad\xe6\x96\x87.txt",
+            "editable basename UTF-8 preserved");
+  host_modeline_label(&mi, "/x/a\tb\n.c", out, sizeof(out));
+  CHECK_STR(out, "ab.c", "editable basename controls stripped");
+  host_modeline_label(&mi, "/a/b/alpha.txt", out, 4);
+  CHECK_STR(out, "alp", "editable basename bounded/truncated");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "core");
+  host_modeline_label(&mi, "sub/dir/notes.txt", out, sizeof(out));
+  CHECK_STR(out, "notes.txt", "core path label basename");
+  host_modeline_label(&mi, "*scratch*", out, sizeof(out));
+  CHECK_STR(out, "*scratch*", "core scratch label unchanged");
+  host_modeline_label(&mi, "(none)", out, sizeof(out));
+  CHECK_STR(out, "(none)", "core unnamed label unchanged");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "service");
+  host_modeline_label(&mi, "/x/y/fruit", out, sizeof(out));
+  CHECK_STR(out, "fruit", "legacy service buffer label basename");
+  /* Preserve Code/Dir/Markdown/output/special/utility path/title labels. */
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "code");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Code");
+  host_modeline_label(&mi, "Code: sub/dir/parser.go", out, sizeof(out));
+  CHECK_STR(out, "sub/dir/parser.go", "Code label keeps path");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "dir");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Dir");
+  host_modeline_label(&mi, "Dir: sub/dir", out, sizeof(out));
+  CHECK_STR(out, "sub/dir", "Dir label keeps path");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "markdown");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Rich");
+  host_modeline_label(&mi, "Rich: docs/note.md", out, sizeof(out));
+  CHECK_STR(out, "docs/note.md", "Markdown label keeps path");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "output");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "Shell");
+  host_modeline_label(&mi, "Shell: /bin/ls -l", out, sizeof(out));
+  CHECK_STR(out, "/bin/ls -l", "output label keeps command path");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "about");
+  snprintf(mi.mode_name, sizeof(mi.mode_name), "%s", "View");
+  host_modeline_label(&mi, "View: About/panel", out, sizeof(out));
+  CHECK_STR(out, "About/panel", "special label keeps path");
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "utility");
+  host_modeline_label(&mi, "Describe Key/ASCII", out, sizeof(out));
+  CHECK_STR(out, "Describe Key/ASCII", "utility label keeps path");
+
+  snprintf(mi.surface, sizeof(mi.surface), "%s", "editable");
   mi.valid = 0;
-  host_modeline_label(&mi, "alpha.txt", out, sizeof(out));
+  host_modeline_label(&mi, "/home/matt/tmp/x/fruit.go", out,
+                      sizeof(out));
   CHECK_STR(out, "", "invalid modeline metadata has empty label");
   host_modeline_label(NULL, "alpha.txt", out, sizeof(out));
   CHECK_STR(out, "", "null modeline metadata has empty label");
