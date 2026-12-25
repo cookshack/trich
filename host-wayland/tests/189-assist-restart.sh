@@ -3,7 +3,7 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 163. Real launcher/profile window-state bridge persistence for Assist
+# 163 (file 189). Real launcher/profile window-state bridge persistence for Assist
 # visibility and width across exit + relaunch: saved profile assist keys,
 # seeded bridge loaded before first frame, restored visible geometry/PPM,
 # exit-after-ready non-overwrite, toggle-off persistence, old-state fallback,
@@ -46,7 +46,8 @@ run_ar_launch() {
     exit 1
   fi
   if [ -f "$AR_SESS/service.pid" ]; then
-    export SVC_PID=$(cat "$AR_SESS/service.pid")
+    SVC_PID=$(cat "$AR_SESS/service.pid")
+    export SVC_PID
   fi
   for bf in "$AR_SESS"/window-state.*.json; do
     [ ! -e "$bf" ] || {
