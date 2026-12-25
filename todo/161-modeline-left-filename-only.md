@@ -1,6 +1,6 @@
 # 161 — Editable modeline left label shows only the file name (right dir link stays)
 
-Status: queued: ready (owner feedback 2026-12-25; planner sync #79) — owner: editable buffer file name in the modeline on the left should just be the file name (currently also shows some dir path); the dir link on the right is correct.
+Status: in flight: agent/trich-todo-161-modeline-basename WIP `193dc31` (2026-12-25; planner sync #82b) — focused modeline basename tests + docs after `0dead11` modeline left label editable basename only; launched after 163/166 merged; 3 active slots (155/157/161), 1 slot open.
 Priority: p1
 Area: host modeline label formatting / editable file-backed buffer display
 Verified against: main `082da0d` (2026-12-25; planner sync #82; 163 done `d8b2e4c`, 166 done `0ae213e`; in flight 155/157; ready 161/162/164/165/167/168; includes merged 156/113/107/129/154/160 bases)
