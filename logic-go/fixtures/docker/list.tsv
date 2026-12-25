@@ -1,0 +1,3 @@
+c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6	web-frontend	ghcr.io/acme/web:latest
+d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9	postgres-main	sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2	cache-redis	redis:7-alpine

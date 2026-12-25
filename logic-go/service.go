@@ -36,7 +36,7 @@ var serviceCapabilities = []string{
 	"view-only-events", "view-range", "view-point", "bury", "shell-run",
 	"region-edit", "kill-ring", "shell-error", "workspace-search",
 	"man", "processes", "process-actions", "vc", "vc-cancel", "markdown", "markdown-link",
-	"symbol-navigation", "builtin-buffers",
+	"symbol-navigation", "builtin-buffers", "docker",
 }
 
 const (
@@ -86,7 +86,7 @@ func opAllowsRole(role, op string) bool {
 		"shell-error", "workspace-search", "workspace-search-cancel", "samples-open",
 		"goto-home", "goto-definition", "symbol-at-point", "definition",
 		"references", "workspace-symbol", "symbol-cancel",
-		"markdown", "markdown-link", "builtin":
+		"markdown", "markdown-link", "builtin", "docker":
 		return rank >= 2
 	case "lifecycle", "quit", "restore-save":
 		return rank >= 3
@@ -462,6 +462,8 @@ type clientState struct {
 	processesGranted     bool
 	procActionsRequested bool
 	procActionsGranted   bool
+	dockerRequested      bool
+	dockerGranted        bool
 	symbolLspGranted     bool
 }
 
@@ -567,6 +569,11 @@ type contextService struct {
 	lspMu  sync.Mutex
 	lspCfg *lspConfig
 	lspMgr *lspManager
+	// todo 135 bounded host-window Docker container service op.
+	dockerEvents chan dockerEvent
+	nextDockerID uint64
+	dockerJobs   map[string]*dockerJob
+	dockerWG     sync.WaitGroup
 }
 
 func newContextService(core *SliceCore, ioc serviceIO, contextID, role string, queueBound int) *contextService {
@@ -619,6 +626,8 @@ func newContextService(core *SliceCore, ioc serviceIO, contextID, role string, q
 		procNotify:             make(chan struct{}, 1),
 		symbolEvents:           make(chan symbolEvent, 32),
 		symbolJobs:             make(map[string]*symbolJob),
+		dockerEvents:           make(chan dockerEvent, 32),
+		dockerJobs:             make(map[string]*dockerJob),
 	}
 }
 
@@ -1426,6 +1435,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	procActionsRequested := helloRequestsProcessActions(req)
 	mdRequested := false
 	builtinRequested := false
+	dockerRequested := false
 	if cv := jsonGet(req, "capabilities"); cv != nil && cv.Kind == JSONArray {
 		for _, it := range cv.Items {
 			if it != nil && it.Kind == JSONString {
@@ -1434,6 +1444,8 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 					mdRequested = true
 				case "builtin-buffers":
 					builtinRequested = true
+				case "docker":
+					dockerRequested = true
 				}
 			}
 		}
@@ -1454,6 +1466,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	}
 	lspGranted := roleRank(requestedRole) >= 2 &&
 		(transport == "stdio" || (hostTokenOK && s.hostToken != ""))
+	dockerGranted := s.dockerGrantFor(requestedRole, transport, dockerRequested, hostTokenOK)
 	if s.cur != nil {
 		s.cur.role = requestedRole
 		s.cur.windowed = windowed
@@ -1463,6 +1476,8 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		s.cur.processesGranted = s.processesGrantFor(requestedRole, s.cur.transport, procRequested, hostTokenOK)
 		s.cur.procActionsRequested = procActionsRequested
 		s.cur.procActionsGranted = s.processActionsGrantFor(requestedRole, s.cur.transport, procActionsRequested, hostTokenOK)
+		s.cur.dockerRequested = dockerRequested
+		s.cur.dockerGranted = dockerGranted
 		s.cur.symbolLspGranted = lspGranted
 		s.cur.ready = true
 	}
@@ -1473,6 +1488,7 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	}
 	granted := s.cur != nil && s.cur.processesGranted
 	actionsGranted := s.cur != nil && s.cur.procActionsGranted
+	dockerAccessGranted := s.cur != nil && s.cur.dockerGranted
 	negotiated := []string{}
 	if windowed {
 		negotiated = append(negotiated, viewCapabilityWindow)
@@ -1485,6 +1501,9 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 	}
 	if procActionsRequested && actionsGranted {
 		negotiated = append(negotiated, processActionsCapability)
+	}
+	if dockerRequested && dockerAccessGranted {
+		negotiated = append(negotiated, "docker")
 	}
 	if builtinRequested {
 		negotiated = append(negotiated, "builtin-buffers")
@@ -1524,7 +1543,14 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 		"surface_kinds":          surfaceKinds,
 		"processes_access":       map[string]any{"mode": s.procAccessMode, "granted": granted},
 		"process_actions_access": map[string]any{"granted": actionsGranted},
-		"view_schema":            schema,
+		"docker_access": map[string]any{
+			"granted": dockerAccessGranted,
+			"actions": []string{"list", "details", "cancel"},
+			"stop": map[string]any{
+				"granted": false, "policy": "deferred", "reason": "owner_approval_required",
+			},
+		},
+		"view_schema": schema,
 		"reserved_ops":           reservedServiceOps,
 		"subscribe_queue_bound":  s.queueBound,
 		"legacy_v0": map[string]any{
@@ -1707,7 +1733,7 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		"workspace-search", "workspace-search-cancel",
 		"man", "man-cancel", "vc", "vc-cancel", "samples-open", "goto-home", "goto-definition",
 		"symbol-at-point", "definition", "references", "workspace-symbol", "symbol-cancel",
-		"top", "processes", "markdown", "markdown-link", "builtin":
+		"top", "processes", "markdown", "markdown-link", "builtin", "docker":
 		if !opAllowsRole(s.cur.role, op) {
 			s.respondError(id, "capability_denied",
 				fmt.Sprintf("role %q cannot use op %q", s.cur.role, op), audit,
@@ -1946,6 +1972,8 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 		s.handleVC(req, id, audit)
 	case "vc-cancel":
 		s.handleVCCancel(req, id, audit)
+	case "docker":
+		s.handleDocker(req, id, audit)
 	case "restore-save":
 		s.handleRestoreSave(req, id, audit)
 	case "subscribe":
@@ -2094,6 +2122,7 @@ func (s *contextService) removeClientSubscribers(c *clientState) {
 	s.cancelMansForClient(c)
 	s.cancelVCsForClient(c)
 	s.cancelSymbolsForClient(c)
+	s.cancelDockerForClient(c)
 	keep := s.subscribers[:0]
 	for _, sub := range s.subscribers {
 		if sub.owner == c {
@@ -2187,6 +2216,8 @@ loop:
 			svc.handleManEvent(mev)
 		case vev := <-svc.vcEvents:
 			svc.handleVCEvent(vev)
+		case dev := <-svc.dockerEvents:
+			svc.handleDockerEvent(dev)
 		case sev := <-svc.symbolEvents:
 			svc.handleSymbolEvent(sev)
 		case <-watch.channel():

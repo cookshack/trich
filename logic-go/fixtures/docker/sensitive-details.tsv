@@ -1,0 +1,1 @@
+badc0ffee1234d5e6f7a8b9c0d1e2f3a	api-secret	registry.example/acme/api:1.2	Up 5 minutes	127.0.0.1:8443->8443/tcp	2026-12-25 10:00:00 +0000 UTC	sh -c 'curl https://user:pass@example.invalid/x --token=SUPER_SECRET_TOKEN --password=HUNTER2'

@@ -4642,6 +4642,7 @@ func (s *contextService) closeAsync() {
 			s.searchWG.Wait()
 			s.manWG.Wait()
 			s.vcWG.Wait()
+			s.dockerWG.Wait()
 			s.symbolWG.Wait()
 			close(done)
 		}()

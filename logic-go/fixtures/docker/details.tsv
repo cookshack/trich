@@ -1,0 +1,1 @@
+d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9	postgres-main	sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	Up 2 hours	0.0.0.0:5432->5432/tcp	2026-12-25 09:00:00 +0000 UTC	postgres -c max_connections=200
