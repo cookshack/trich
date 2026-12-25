@@ -21,7 +21,7 @@ AC_DIR_STEPS="$AC_DIR/steps"
 AC_CORE_DIR="$AC_DIR/core"
 AC_FIXTURE="$SCRIPT_DIR/m5-cockpit.events.jsonl"
 AC_SECRET="ACTIVE_LINE_ORANGE_SECRET_164_SENTINEL"
-mkdir -p "$AC_RT" "$AC_WORK" "$AC_RT" "$AC_DIR_STEPS" "$AC_CORE_DIR"
+mkdir -p "$AC_RT" "$AC_WORK" "$AC_DIR_STEPS" "$AC_CORE_DIR"
 chmod 700 "$AC_RT"
 printf 'alpha one\nbeta two\ngamma three\ndelta four\n' >"$AC_WORK/a.txt"
 printf 'bravo one\nbravo two\nbravo three\n' >"$AC_WORK/b.txt"
@@ -55,7 +55,7 @@ run_core light light
 run_core modern-dark modern-dark
 run_core modern-light modern-light
 
-AC_CORE_DIR="$AC_CORE_DIR" node - "$AC_CORE_DIR" <<'NODE'
+node - "$AC_CORE_DIR" <<'NODE'
 const fs = require('fs')
 const path = require('path')
 const dir = process.argv[2]
