@@ -254,47 +254,47 @@ none(step(10).closeLogs, /no_mutation=1/, 'Code close not a no-op')
 one(step(11).prompts, /host_prompt active=1 kind=describe-key .*event=open/, 'describe-key opens on Code')
 one(step(12).describe, /describe_key key="C-x k" command="close buffer" desc="Close active buffer" context="service" mode=code found=1$/, 'describe-key C-x k close buffer on Code')
 
-// Steps 13-15: A-x execute close buffer on Keep One Code closes it.
+// Steps 14-16: A-x execute close buffer on Keep One Code closes it.
 one(step(14).overlays, /execute_overlay active=1 kind=execute needle="" .*mode=code$/, 'A-x overlay on Code')
 one(step(16).reqs, /op=close-buffer /, 'A-x close buffer on Code request')
 one(step(16).closeLogs, /phase=close .*response_ok=1 .*code= /, 'A-x close buffer on Code ok')
 
-// Step 19 command run close buffer on Command Three Code.
+// Steps 19-20 command run close buffer on Command Three Code.
 one([step(19).line], /active_kind=external-stream active_title="Code: Command Three"/, 'Command Three Code active')
 one(step(20).commands, /host_command kind=execute command="close buffer" source=direct context=service ok=1 result=ok .*mode=code$/, 'command run close buffer Code ok')
 one(step(20).reqs, /op=close-buffer /, 'command run close buffer Code request')
 one(step(20).closeLogs, /phase=close .*response_ok=1 .*code= /, 'command run close buffer Code log')
 
-// Step 23 profile binding C-c k dispatch to close buffer on Profile Four Code.
+// Steps 23-24 profile binding C-c k dispatch to close buffer on Profile Four Code.
 one([step(23).line], /active_kind=external-stream active_title="Code: Profile Four"/, 'Profile Four Code active')
 one(step(24).commands, /host_command kind=execute command="close buffer" source=key context=service ok=1 result=ok .*mode=code$/, 'profile C-c k close buffer Code ok')
 one(step(24).reqs, /op=close-buffer /, 'profile C-c k close buffer request')
 one(step(24).closeLogs, /phase=close .*response_ok=1 .*code= /, 'profile C-c k close buffer log')
 
-// Step 28 C-x k on shell output view.
+// Steps 28-29 C-x k on shell output view.
 one([step(28).line], /active_kind=output /, 'shell output focused before close')
 one(step(29).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k output close ok')
 one(step(29).reqs, /op=close-buffer /, 'C-x k output close request')
 one([steps[29].line], /active_kind=editable|active_kind=markdown|active_kind=listing|active_kind=external-stream/, 'output close deterministic fallback')
 
-// Step 30 C-x k on top/processes view.
+// Steps 30-31 C-x k on top/processes view.
 one([step(30).line], /active_kind=processes /, 'top/processes focused before close')
 one(step(31).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k top close ok')
 one(step(31).reqs, /op=close-buffer /, 'C-x k top close request')
 if (/active_kind=processes /.test(steps[31].line))
   fail('top/processes view remained focused after close: ' + steps[31].line)
 
-// Steps 31-33: A-x prompt then command run close buffer closes only the prompt.
+// Steps 32-34: A-x prompt then command run close buffer closes only the prompt.
 one(step(34).results, /host_prompt_result kind=execute action=cancel/, 'command close buffer cancels A-x prompt')
 one(step(34).closeLogs, /phase=close .*source=direct action=direct choice=none view=prompt path="execute" ok=1 response_ok=1 code=closed_prompt /, 'command close buffer prompt log')
 none(step(34).reqs, /op=close-buffer /, 'closing prompt sent close-buffer')
 
-// Steps 34-35: command run close buffer on About builtin closes special via close-buffer.
+// Steps 35-36: command run close buffer on About builtin closes special via close-buffer.
 one(step(36).closeLogs, /phase=close .*source=direct action=direct choice=none view=special path="about" ok=1 response_ok=1 code=closed_special /, 'command close buffer About special log')
 one(step(36).reqs, /op=close-buffer /, 'command close buffer About close-buffer request')
 none(step(36).closeLogs, /no_mutation=1/, 'About close not a no-op')
 
-// Step 37 C-x k on rendered Markdown; step 39 C-x k on Dir.
+// Steps 37-38 C-x k on rendered Markdown; steps 39-40 C-x k on Dir.
 one([step(37).line], /active_kind=markdown /, 'Markdown focused before close')
 one(step(38).closeLogs, /phase=close .*source=key .*ok=1 response_ok=1 /, 'C-x k markdown close ok')
 one([step(39).line], /active_kind=listing /, 'Dir focused before close')

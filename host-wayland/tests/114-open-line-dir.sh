@@ -264,12 +264,12 @@ one(step(8).describe, /^info describe_key key="C-x C-d" command="open directory"
 one(step(10).describe, /^info describe_key key="C-x C-j" command="parent" desc="Open\/reveal parent Dir of current file" context="service" mode=editable found=1$/, 'describe-key C-x C-j parent')
 one(step(12).describe, /^info describe_key key="C-o" command="pane next or split" desc="Focus next pane or split current pane" context="service" mode=editable found=1$/, 'describe-key C-o')
 
-// Step 14: editable C-x o routes open line key event, does not switch pane.
+// Step 15: editable C-x o routes open line key event, does not switch pane.
 one(step(15).events, /^info window_event .* event=\["key","C-x o"\]/, 'C-x o editable key event')
 one(step(15).edits, /^info edit_command command="open line" source=key key=C-x o ok=1 response_ok=1 /, 'C-x o edit_command')
 noReq(15, /op=(focus|pane) /, 'C-x o editable no pane/focus request')
 
-// Step 20: A-x open line. Step 24: profile C-c o. Step 30: script hook.
+// Step 21: A-x open line. Step 25: profile C-c o. Step 31: script hook.
 one(step(21).commands, /^info host_command kind=execute command="open line" source=prompt context=service ok=1 result=ok /, 'A-x open line command')
 one(step(21).events, /^info window_event .* event=\["command","open line"\]/, 'A-x open line event')
 one(step(25).profiles, /^info profile_binding key="C-c o" command="open line" source=key$/, 'profile C-c o open line')
@@ -282,39 +282,39 @@ one(step(27).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$
 one(step(31).edits, /^info edit_command command="open line" source=script .*ok=1 response_ok=1 /, 'script open-line hook')
 one(step(31).events, /^info window_event .* event=\["command","open line"\]/, 'script open-line event')
 
-// Step 36 selection open line; step 42 redo.
+// Step 37 selection open line; step 43 redo.
 one(step(37).events, /^info window_event .* event=\["key","C-x o"\]/, 'selection C-x o event')
 one(step(37).edits, /^info edit_command command="open line" source=key key=C-x o ok=1 response_ok=1 /, 'selection C-x o edit_command')
 one(step(43).events, /^info window_event .* event=\["key","C-x r"\]/, 'redo key event')
 
-// Step 45: C-x C-j editable combined reveal unchanged.
+// Step 46: C-x C-j editable combined reveal unchanged.
 hasReq(46, new RegExp('op=open-dir .*fields="path":"' + escWork + '/sub","replace":true,"reveal":"' + escWork + '/sub/util\\.go"'), 'C-x C-j editable reveal')
 one([ step(46).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '/sub"'), 'C-x C-j opens Dir sub')
 noReq(46, /op=dir .*"action":"reveal"/, 'C-x C-j no redundant reveal')
-// Step 46: C-x C-j Dir parent.
+// Step 47: C-x C-j Dir parent.
 hasReq(47, new RegExp('op=open-dir .*fields="path":"' + escWork + '","replace":true,"reveal":"' + escWork + '/sub"'), 'C-x C-j Dir parent reveal')
 
-// Steps 47/48: C-x d opens prompt, cancel no request.
+// Steps 48/49: C-x d opens prompt, cancel no request.
 one(step(48).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x d opens prompt')
 noReq(48, /op=open-dir /, 'C-x d prompt no request before submit')
 one(step(49).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'C-x d Escape cancel')
 noReq(49, /op=open-dir /, 'C-x d cancel no request')
 
-// Steps 49..51: C-x C-d prompt submit.
+// Steps 50..52: C-x C-d prompt submit.
 one(step(50).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x C-d opens prompt')
 noReq(50, /op=open-dir /, 'C-x C-d prompt no request before submit')
 hasReq(52, /op=open-dir .*fields="path":"sub","replace":true/, 'C-x C-d submit request')
 one(step(52).results, /^info host_prompt_result kind=open-dir action=submit path="sub" ok=1 response_ok=1 code=$/, 'C-x C-d submit result')
 one([ step(52).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '/sub"'), 'C-x C-d submit opens Dir sub')
 
-// Steps 52..54: C-x d prompt submit root.
+// Steps 53..55: C-x d prompt submit root.
 one(step(53).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x d opens prompt again')
 noReq(53, /op=open-dir /, 'C-x d second prompt no request')
 hasReq(55, /op=open-dir .*fields="path":"\.\.","replace":true/, 'C-x d submit root request')
 one(step(55).results, /^info host_prompt_result kind=open-dir action=submit path="\.\." ok=1 response_ok=1 code=$/, 'C-x d submit result')
 one([ step(55).line ], new RegExp('active_kind=listing active_title="Dir ' + escWork + '"'), 'C-x d submit opens work root')
 
-// Steps 55..58: non-directory target is attempted through the service.
+// Steps 56..59: non-directory target is attempted through the service.
 one(step(56).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'C-x C-d invalid prompt')
 one(step(57).prompts, /^info host_prompt active=1 kind=open-dir .*text="a\.txt" event=edit$/, 'open-dir a.txt text')
 hasReq(58, /op=open-dir .*fields="path":"a\.txt","replace":true/, 'open-dir non-directory attempt req')
@@ -323,19 +323,19 @@ none(step(58).errors, /not_a_directory/, 'open-dir no local not-directory block'
 none(step(59).prompts, /active=1 kind=open-dir/, 'open-dir cleared after submit')
 noReq(59, /op=open-dir /, 'open-dir invalid Escape no request')
 
-// Steps 59..61: recents cycle uses existing open-dir recents.
+// Steps 60..62: recents cycle uses existing open-dir recents.
 one(step(61).cens, /^info host_prompt_recent kind=open-dir action=next index=0 count=2 path="[^"]*" event=key$/, 'open-dir recent root')
 one(step(62).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'open-dir recent Escape cancel')
 noReq(62, /op=open-dir /, 'open-dir recent cancel no request')
 
-// Step 62/73: non-editable C-x o deterministic safe no-op (no pane/focus/event).
+// Step 63/74: non-editable C-x o deterministic safe no-op (no pane/focus/event).
 for (const n of [ 63, 74 ]) {
   one(step(n).edits, /^info edit_command command="open line" source=key key=C-x o ok=0 reason=not_editable no_mutation=1$/, 'non-editable C-x o guard step ' + n)
   none(step(n).events, /event=\["key","C-x o"\]/, 'non-editable C-x o no key event step ' + n)
   noReq(n, /op=(focus|pane) /, 'non-editable C-x o no pane/focus step ' + n)
 }
 
-// Steps 64..67: C-o pane split/next and pane next command intact.
+// Steps 65..68: C-o pane split/next and pane next command intact.
 one(step(65).edits, /^info edit_command command="open line" source=key key=C-x o ok=1 response_ok=1 /, 'C-x o after reopen editable')
 noReq(65, /op=(focus|pane) /, 'C-x o after reopen no pane focus')
 one(step(66).commands, /^info host_command kind=execute command="pane next or split" source=key context=service ok=1 result=ok /, 'C-o split command')
@@ -347,21 +347,21 @@ one(step(67).misc, /^info host_pane_next_or_split command="pane next or split" b
 one(step(68).commands, /^info host_command kind=execute command="pane next" source=direct context=service ok=1 result=ok /, 'pane next command preserved')
 hasReq(68, /op=focus .*fields="pane":"pane-/, 'pane next command focus')
 
-// Steps 68..71: prompt/pending prefix handling is not swallowed.
+// Steps 69..72: prompt/pending prefix handling is not swallowed.
 one(step(69).prompts, /^info host_prompt active=1 kind=open-file .* event=open$/, 'prompt open-file for pending check')
 one(step(71).keys, /^info host_key_empty seq="C-x o" source=key context=service .* reason=no_command$/, 'prompt C-x o unbound')
 none(step(71).edits, /^info edit_command /, 'prompt C-x o no edit command')
 none(step(71).events, /C-x o/, 'prompt C-x o no event')
 one(step(72).prompts, /^info host_prompt active=1 kind=open-file .* event=cancel$/, 'prompt still active then Escape cancels')
 
-// Steps 74..75: command run open directory prompt; 76 open dir direct root.
+// Steps 75..76: command run open directory prompt; 77 open dir direct root.
 one(step(75).commands, /^info host_command kind=execute command="open directory" source=direct context=service ok=1 result=ok /, 'command run open directory')
 one(step(75).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'command open directory opens prompt')
 noReq(75, /op=open-dir /, 'command open directory no direct request')
 one(step(76).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'command open directory Escape cancel')
 hasReq(77, new RegExp('op=open-dir .*fields="path":"' + escWork + '","replace":true$'), 'open dir direct root absolute preserved')
 
-// End: describe-key on Dir surface reports C-x o unbound.
+// End: describe-key on Dir surface reports C-x o unbound (step 79).
 one(step(79).describe, /^info describe_key key="C-x o" command="" desc="" context="service" mode=dir found=0$/, 'describe C-x o unbound on Dir')
 
 // Token must not appear in logs/workspace.
