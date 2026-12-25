@@ -715,9 +715,11 @@ canonical relative-path fixtures stay unchanged.
   existing fixtures.
 - `shell-check.mjs` — native shell command in buffer/compile runner and
   run-this-line/region/code source checks (bounded async output/exit/caps/
-  timeout/cwd, mark/range/fenced/inline sources, read-only denial, restore and
-  secret non-leak, windowed/legacy views, agent-cli pass-through; Go unit tests
-  in `shell_test.go`/`runline_test.go`).
+  timeout/cwd, mark/range/fenced/inline sources, read-only denial, editable
+  transient shell/compile output buffers with point/mark/apply/undo/view-point/
+  not_file_buffer save denials and rerun reset, restore and secret non-leak,
+  windowed/legacy views, agent-cli pass-through; Go unit tests in
+  `shell_test.go`/`runline_test.go`/`output_buffers_test.go`).
 - `oracle-flow.mjs` — oracle-bridge-equivalent field checks for the three
   recorded M0-T1 flows (`open-edit-save`, `search-forward`,
   `open-file-prompt`).

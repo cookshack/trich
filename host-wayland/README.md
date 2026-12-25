@@ -3325,11 +3325,13 @@ and `run this region in shell` (`command_source:"region"`). They appear only on
 the editable surface (not Dir/Code/output/global), send no command text in the
 window request (only source/line-range fields, so logs never carry the buffer
 line), and rely on the service to resolve the command and source-file cwd
-through the bounded shell runner. Output uses the existing read-only output view
-(`Shell: <command>`, status/exit/truncate fields, `g` rerun, `q` bury), so
-read-only/Code/Dir/output safety and role/cap/timeout/secret filtering are
-unchanged. Rerun repeats the resolved command text (not a re-read of the
-buffer). Shell-run output replaces the focused pane's buffer in place with no
+through the bounded shell runner. Output uses the shell/compile output view
+(`Shell: <command>`, status/exit/truncate fields, `g` rerun, `q` bury), which
+is an editable transient service buffer (todo 154; see the editable
+shell/compile output contract below). Host companion 155 wires editable output
+keys/selection/rendering; source resolution remains editable-buffer-only and
+read-only/Code/Dir/source role/cap/timeout/secret filtering is unchanged.
+Rerun repeats the resolved command text (not a re-read of the buffer). Shell-run output replaces the focused pane's buffer in place with no
 new tab (Bred `shellOrSpawn1`/`Pane.setBuf`), and matching idle surface+command
 runs reuse the same output view id; compile/`shell command in buffer` prompt
 submissions use the same service path (see the placement/reuse and new-tab
@@ -3395,6 +3397,62 @@ and `shell-run` was the only unconditional output append. `tests/
 PPMs, prompt/runline/script paths, repeated-command reuse, running conflict,
 no tab creep, and token/env-secret non-leak.
 
+### Editable shell/compile output buffers (todo 154 service contract; host 155)
+
+The logic service now treats shell and compile (`scib`-equivalent) output
+views as regular editable transient buffers while preserving the output
+identity (`kind:"output"`, `surface:"shell"|"compile"`), title, exit/busy
+footer data, diagnostics, rerun and placement/reuse semantics. Service
+contract for host companion 155 (documented in full in
+`../logic-go/PROTOCOL.md`):
+
+- Each output `views[]` entry reports `editable:true`, standard `buffer`
+  fields (`name`, `mode:"text"`, `point`, `mark`, `mark_active`,
+  `modified:false`; legacy full `text`; windowed omits full text and exposes
+  bounded `first_line`), `point` (`offset`/`line`/`col`), `cursor` with
+  `kind:"point"` and x/y/line/col/offset, `selection` with `kind:"none"`
+  (region selection is `buffer.mark` + `buffer.mark_active` as in editable
+  buffers), and the existing `output` metadata with optional live-only
+  `edited:true` (cleared by rerun/restore; never a file-dirty flag).
+- Focused or explicitly targeted (`apply` optional `view`) output views accept
+  `key`/`type`/`command` editing events for `edit`/`command` roles through the
+  normal editor core: motion (`set-point`, arrows/C-f/C-b/C-p/C-n/C-a/C-e,
+  word motion), mark/selection (`set-mark`/`set-selection`/`C-space`/
+  `mark-exchange`), copy/cut/cut-line/yank/yank-roll/yank-text, insert/delete/
+  backspace/Enter/C-j/C-x o/indent/comment/whitespace edit commands, and
+  buffer-local undo/redo (`C-/`/`C-z`/`C-x u`/`M-/`/`C-x C-r`/`C-x r`), with
+  normal `base_seq` conflict/no-mutation/atomic rollback rules. Host 155 should
+  route output focus keys, pointer `view-point`, mouse selection and
+  cursor/gutter/selection rendering like an editable buffer instead of
+  swallowing them as output-only navigation.
+- Output buffers are transient and never file-backed: `save`, `save-as`,
+  `revert-buffer` and apply save/open events on an output return structured
+  `not_file_buffer` (`editable:true`, `file:false`, `transient:true`,
+  `no_mutation:true`, no disk/seq/diagnostics change); `save-all` skips output;
+  output edits keep `modified:false` and must not trigger file dirty/save/quit
+  prompts in host 155. `view-point` works on output text (including
+  read-only clients) and `view-range`/windows reflect edited lines.
+  `close-buffer` on output cancels the process and discards transient edits;
+  bury/hidden/split output views stay live and share one buffer text/point/mark
+  (per-pane scroll independent).
+- Streaming output always appends at the end and preserves user point, mark,
+  selection, edits and undo/redo state; stream output remains bounded by the
+  64 KiB `output_bytes`/truncation marker and user text edits by the 256 KiB
+  transient buffer cap (over-cap edits fail closed atomically). Undo/redo
+  preserve streamed output appended after an edit exactly once. Rerun clears
+  text/undo/point/mark/`edited`/diagnostics and replays into the same view;
+  interrupt preserves current text/edits; diagnostics navigation parses
+  current edited lines and edits reset/reparse diagnostics; restored output
+  views are empty editable transient placeholders (generic title, no command/
+  cwd/output/diagnostics, no rerun, edits ephemeral/non-persisted).
+- This slice adds no host production changes. The shell runner remains the
+  bounded one-shot `/bin/sh -c` contract (no persistent interactive stdin/scib
+  prompt process in the service): Enter/live-input behavior for scib remains
+  host 155's documented decision and must not invent an unsafe shell path;
+  editing/selecting output text never executes it. Preserve todo 150 pane
+  reuse/placement, todo 152 busy/exit footer/modeline overlay, diagnostics
+  continuing to parse edited lines, 106 cwd and 075/redaction/path policy.
+
 ## Native shell/compile diagnostic navigation
 
 Shell/compile output views carry an ordered, bounded diagnostic list parsed
@@ -3422,9 +3480,13 @@ the host's existing interactive `open-file` `replace:true` request at line/col
 (no prompt), so point, read-only, Code/Dir surface gating and windowed cursor
 reveal behavior are unchanged. Enter on an output view sends `action:"line"` for
 the clicked output line (or the top visible line), jumping only when that line
-is a diagnostic. Headless coverage: `test-shell-compile.sh` (existing behavior)
-and `test-shell-errors.sh` (Go/gcc multi-error formats, stop/skip, A-x/script/
-keys, Enter, missing/escape, legacy + windowed reveal, token non-leak).
+is a diagnostic. With editable output buffers (todo 154) user text edits reset
+and lazily reparse diagnostics from the current edited lines; host 155 keeps
+Enter/diagnostic navigation and renders the same footer/modeline overlay.
+Headless coverage: `test-shell-compile.sh` (existing behavior), `test-shell-errors.sh`
+(Go/gcc multi-error formats, stop/skip, A-x/script/keys, Enter, missing/escape,
+legacy + windowed reveal, token non-leak), `shell-check.mjs` and
+`output_buffers_test.go`/`runline_test.go` for the editable output contract.
 
 ## Shell/compile output busy/done footer and modeline indicator
 
@@ -3515,8 +3577,10 @@ kill-ring/clipboard edits:
   whitespace flushes from point's line to EOF, and line filters use the whole
   buffer. Operations are bounded to 16 MiB input/output and are no-ops on
   empty text/no change; one undo step restores previous text/point/mark byte
-  exactly. Read-only roles are `capability_denied`; focused Code/Dir/output
-  views reject with `read_only_view` and no seq bump.
+  exactly. Read-only roles are `capability_denied`; focused Code/Dir views reject with
+  `read_only_view` and no seq bump (output views accept editops/indent/comment
+  commands as editable transient buffers per todo 154; host 155 wires host-side
+  output key routing).
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor
@@ -3595,9 +3659,9 @@ completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
   maps an active mark, updates modified/dirty/diffs/effects, and goes through
   the normal `word empty`/`That's all` echo status line with bounded/escaped
   host rendering (displayed as the bare message, without an `echo: ` prefix).
-- Safety: editable-only guard in host routes/validates; Code/Dir/output
-  focused surfaces log structured `not_editable`/shrug with no mutation and no
-  service apply event; open host prompts shrug `A-/`; read-only role and Dir/
+- Safety: editable-only guard in host routes/validates; Code/Dir surfaces (and
+  output until host 155 wires editable output keys) log structured
+  `not_editable`/shrug with no mutation and no service apply event; open host prompts shrug `A-/`; read-only role and Dir/
   Code focus reject through service `capability_denied`/`read_only_view` with
   no `seq` bump. `M-/` redo regression stays green.
 - Coverage: `tests/109-dabbrev-complete.sh` covers registry/A-x/describe-key/

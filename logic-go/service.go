@@ -1834,32 +1834,19 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 				audit, map[string]any{"role": s.cur.role, "capability": kind})
 			return
 		}
-		// Apply targets the explicitly named shell/compile output view when a
+		// Apply targets an explicitly named shell/compile output view when a
 		// `view` field is supplied, else the focused view. Output views are
 		// editable transient buffers (todo 154); other non-editable views
-		// remain read-only.
-		if jsonFieldPresent(req, "view") {
-			v := jsonGet(req, "view")
-			if v == nil || v.Kind != JSONString || v.Str == "" {
-				s.respondError(id, "invalid_request", "apply view must be a non-empty string", audit, nil)
-				return
-			}
-			rec := s.vm.byID[v.Str]
-			if rec == nil {
-				s.respondError(id, "view_not_found", "unknown view: "+TruncBytes(v.Str, 120), audit, nil)
-				return
-			}
-			if rec.Kind != viewKindOutput || rec.Output == nil {
-				s.respondError(id, "invalid_request",
-					"apply view target must be a shell/compile output view", audit,
-					map[string]any{"view_id": rec.ID, "kind": rec.Kind, "no_mutation": true})
-				return
-			}
-			if !windowGlobalEvent(ev) {
+		// remain read-only and non-output `view` fields keep legacy behavior.
+		if v := jsonGet(req, "view"); v != nil && v.Kind == JSONString && v.Str != "" {
+			if rec := s.vm.byID[v.Str]; rec != nil &&
+				rec.Kind == viewKindOutput && rec.Output != nil &&
+				!windowGlobalEvent(ev) {
 				s.handleOutputApply(req, id, audit, ev, rec)
 				return
 			}
-		} else if rec := s.focusedNonEditable(); rec != nil && !windowGlobalEvent(ev) {
+		}
+		if rec := s.focusedNonEditable(); rec != nil && !windowGlobalEvent(ev) {
 			if rec.Kind == viewKindOutput && rec.Output != nil {
 				s.handleOutputApply(req, id, audit, ev, rec)
 				return

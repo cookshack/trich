@@ -310,11 +310,7 @@ func (o *shellViewState) viewBuffer(windowed bool, name string) *viewBuffer {
 	}
 	if windowed {
 		vb.omitText = true
-		line := o.lineAt(0)
-		if len(line) > viewWindowMaxLineBytes {
-			line = line[:viewWindowMaxLineBytes]
-		}
-		vb.FirstLine = line
+		vb.FirstLine = bufferFirstLineForMode(b)
 	} else {
 		vb.Text = o.textSnapshot()
 	}

@@ -834,8 +834,8 @@ for a future omnisearch queue are specified in
 | `hello` | — | no | `protocol?`, `protocol_version`, `role?`, `token?`, `capabilities?`, `view_schema?` | Negotiate v1/auth/role/capabilities/context; optional `view-window-v1`/`view-only-events`/`view_schema:2` selects negotiated windowed view v2 (legacy `view_schema:1` default). |
 | `state` | read-only | no | — | Return `state` (exact canonical `.state` bytes as a string), `frame` (exact canonical `.frame` bytes), and `view`. |
 | `view` | read-only | no | — | Return structured `view` snapshot only (windowed if v2 negotiated). |
-| `view-range` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `start_line?` (0-based, default 0), `count?` (default 64, capped 256) | Bounded explicit nonvisible line range for windowed hosts: returns `{ok,view_id,kind,title,start_line,lines,line_count,content_revision,limits,truncated?,truncated_lines?,truncated_window?}` with the same 256KiB/4KiB display caps; allows read-only. |
-| `view-point` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `line` (required 0-based global line, non-negative int 0..1073741824), `col?` (0-based display cell, non-negative int 0..1073741824, default 0) | Read-only click mapping for editable (legacy or windowed) views: returns `{ok,view_id,line,col,offset,line_start,line_end,line_count,content_revision}` with exact host `offset_for_text`/`expand_line` display-cell semantics (8-column tab stops; click inside a tab stays before the tab unless `col` reaches the tab end; control/C0 and each UTF-8 rune/lead step including invalid bytes = 1 cell; past EOL clamps to `line_end`; past EOF clamps to `len(text)` matching `offset_for_text` and reports the last line). Uses the line index/`lineSlice` O(log N + line bytes) with no full-text copy/scan; never increments `seq`, mutates state/files, or publishes an event. Non-editable targets return `read_only_view` with view metadata (`view_id`/`kind`/`op`/`editable:false`); missing/negative/overflow/absurd (>1073741824) params return `invalid_request`; allows read-only. |
+| `view-range` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `start_line?` (0-based, default 0), `count?` (default 64, capped 256) | Bounded explicit nonvisible line range for windowed hosts: returns `{ok,view_id,kind,title,start_line,lines,line_count,content_revision,limits,truncated?,truncated_lines?,truncated_window?}` with the same 256KiB/4KiB display caps; allows read-only. Shell/compile output ranges reflect the current editable output text (including user edits) via the output line cache. |
+| `view-point` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `line` (required 0-based global line, non-negative int 0..1073741824), `col?` (0-based display cell, non-negative int 0..1073741824, default 0) | Read-only click mapping for editable views and editable shell/compile output views (legacy or windowed): returns `{ok,view_id,line,col,offset,line_start,line_end,line_count,content_revision}` with exact host `offset_for_text`/`expand_line` display-cell semantics (8-column tab stops; click inside a tab stays before the tab unless `col` reaches the tab end; control/C0 and each UTF-8 rune/lead step including invalid bytes = 1 cell; past EOL clamps to `line_end`; past EOF clamps to `len(text)` matching `offset_for_text` and reports the last line). Uses the line index/`lineSlice` O(log N + line bytes) with no full-text copy/scan; never increments `seq`, mutates state/files, or publishes an event. External/listing/Markdown/builtin/processes targets return `read_only_view` with view metadata (`view_id`/`kind`/`op`/`editable:false`); missing/negative/overflow/absurd (>1073741824) params return `invalid_request`; allows read-only. Output view-point works for read-only roles and reports the transient output buffer offsets. |
 | `man` | read-only | no | `page` (safe lowercase token string), optional `section` (1..9 with optional lowercase suffix, string or int), optional `timeout_ms` (1..30000, default 5000) | Bounded async read-only system man page render via `man -w`/`man -Tutf8 -P cat` (separate args, no shell): returns structured plain text/lines/title/section/path/sections/links plus caps/status flags (`ok:true` for ok/timed_out/cancelled); structured `invalid_request`/`not_found`/`man_ambiguous`/`man_failed` errors; never bumps `seq`, publishes events, mutates buffers/views, or persists to restore. |
 | `man-cancel` | read-only | no | optional `man_id` (assigned `man-N`) or `request_id` (original request id, string or number); neither cancels all in-flight reads for this client | Cancel matching running `man` reads owned by the calling client; responds `{ok,cancelled,cancelled_count,man_ids}`; unknown explicit target returns `not_found`; the cancelled read still receives one `ok:true` response with `cancelled:true,status:"cancelled"`. |
 | `docker` | edit (host-window `docker` capability) | no (read-only; stop deferred) | `action?` (`list` default, `details`, `stop`, `cancel`), `container?`/`container_id?` (strict 1..64 byte `[A-Za-z0-9][A-Za-z0-9_.-]*` ref for details/stop), `timeout_ms?` (1..30000, default 5000), `docker_id?`/`request_id?` for cancel | Additive host-window-only bounded Docker container service backend for Bred Containers/Details (companion host UI todo 136). List uses exact `ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`; details uses `ps --no-trunc --filter id=<ref> --format` seven Bred fields; stop validates ref then always returns deferred `capability_denied` (`capability:"docker-stop"`, `policy:"deferred"`, `reason:"owner_approval_required"`, `no_mutation:true`, no runtime invocation/mutation) pending owner approval; cancel kills matching running runtime process groups. No shell/no user args/formats/filters; filtered non-secret env; stdout 256 KiB/stderr 8 KiB never returned, rows <=256, columns sanitized/redacted/bounded; reuses `--opencode-runtime-kind auto|docker|podman`; structured `invalid_request`/`invalid_container`/`not_found`/`capability_denied`/`runtime_unavailable`/`docker_unavailable`/`event_failed`; async off-loop max 4 jobs; no `seq` bump/events/views/restore/state mutation; never logs/returns container rows/secrets/env/raw stderr. See "Docker container service backend (`docker`, additive todo 135)" below. |
@@ -845,12 +845,12 @@ for a future omnisearch queue are specified in
 | `markdown` | edit | yes | `action` (`open` default, `render`/`view`/`rich`, `edit`, `reload`/`revert`), `path?` (open/path override), optional `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, `replace?` bool, `view?` target (edit/reload), `base_seq` | Open or operate on the additive read-only rendered Markdown view (`kind:"markdown"`, `surface:"markdown"`, `title:"Rich: <file>"`). `open` renders a markdown source path through the normal layout/tab/pane placement rules; `render`/`view`/`rich` renders the focused editable markdown buffer (using its current buffer text, including unsaved edits) into a markdown view and preserves the editable buffer/view; `edit` opens or switches to the editable source buffer for the same path (reusing an existing buffer/view and preserving unsaved edits/focus); `reload`/`revert` re-reads the source file from disk and re-renders. Uses normal path-attempt syntax policy; bounded source bytes/lines/caps with deterministic fallback (`status:"fallback"`, `reason:"too_large"`/`"binary_file"`) or `missing`/`error`; source contents are never logged or persisted in restore. Returns `ok,action,view,view_id,kind,path,title,status,reason,line_count,links,anchors,truncated`; edit returns `view_id` of the editable view plus `source_view_id`. Read-only roles are denied. |
 | `markdown-link` | edit | yes (anchor/relative open) / no (external) | `view?` (default focused markdown view), `index` or `link_index` (0-based rendered link), or `line`+`col?` (0-based rendered line/display col), optional `open_in`, `orientation`, `replace?`, `base_seq` | Activate one rendered Markdown link span. `external` (`http`/`https`/`mailto`) returns `ok:true,action:"external",scheme,url,kind,...` with no `seq` bump/publish (host opens via argv-only browser path); `anchor` (`#slug`) resolves heading anchors and scrolls the view pane (`action:"anchor",anchor,target_line,scroll_y,scrolled,seq++/publish`); `file` relative links resolve inside the source directory/workspace or `@samples`, render markdown targets (`action:"open-markdown"`), open editable targets (`action:"open-file"`), and honor optional `#anchor`; absolute/`..`-escaping/control/drive targets return `link_escape`, missing targets `link_not_found`, unsupported schemes `link_unsupported`, missing anchors `anchor_not_found`, all with `no_mutation:true`, no `seq`/publish. External URLs are returned, never shell-interpolated. |
 | `open` | edit | yes | `path` (work-relative, absolute, `..`, or symlink path attempt), optional `base_seq` | Open/switch buffer via the same core event path as v0 `open`; attempted with normal OS semantics and syntactic validation (NUL/control/drive invalid). |
-| `apply` | edit | yes | `event` (JSON event array, same mapping as v0), optional `overwrite` bool (save-invoking events only), optional `base_seq` | Apply one scenario event atomically; `inject shell/lsp` is default-denied. Events that invoke save (`save` event, `command` save, `C-x C-s`) use the same `file_changed_on_disk` conflict guard as `save`; `overwrite:true` opts into replacing an externally changed existing target, and non-boolean `overwrite` returns `invalid_request` with no mutation/`seq` bump. |
-| `save` | edit | yes | optional `path`, optional `overwrite` bool, optional `base_seq` | Save current buffer (or to `path`) atomically as before. Before writing, compares the current target stat with the buffer baseline (established on open/save/save-as/revert/restore): if an externally changed existing target differs and `overwrite` is absent/false, rejects with `file_changed_on_disk` plus safe metadata `path`, `overwrite_required:true`, `modified_on_disk:true` and no file write/buffer mutation/`seq` bump. `overwrite:true` allows replacing the existing changed target; a missing target (external deletion) follows Electron policy as a new file and safely recreates without requiring overwrite. Invalid `overwrite` types return `invalid_request`. On success refreshes the baseline and clears `modified_on_disk` (including overwrite), so the same-process save does not flag; symlink/atomic-write/fsync guarantees are unchanged (stat failures skip the conflict path so existing structured save errors remain). |
-| `save-as` | edit | yes | `path` (work-relative, absolute, `..`, or symlink path attempt), optional `overwrite` bool, optional `view` (default focused editable), optional `base_seq` | Save the target editable buffer to the attempted path atomically (temp+fsync+rename; parent must exist; existing targets require `overwrite:true` and are rejected with structured `file_exists` + `overwrite_required:true` otherwise). Updates the buffer path/title/layout/domain, clears modified and `modified_on_disk`, refreshes the file baseline to the new path, sets echo `Saved as <path>`, preserves text/point/mark/undo/redo, rejects invalid path syntax (NUL/control/drive prefix), non-regular/directory/binary targets (`invalid_request`/`event_failed`/`binary_file`/`already_open`), and lets OS permission/mount errors surface structurally, rejects non-editable/Code/Dir views with `read_only_view`; returns `path`/`old_path`/`created`/`overwritten`/`echo`/`view`; works for legacy and windowed views. |
+| `apply` | edit | yes | `event` (JSON event array, same mapping as v0), optional `overwrite` bool (save-invoking events only), optional `view` (shell/compile output view target; default focused view), optional `base_seq` | Apply one scenario event atomically; `inject shell/lsp` is default-denied. Focused or explicitly targeted (`view`) shell/compile output views are editable transient buffers (todo 154): key/type/command editing events use the normal editor core (motion, mark/selection, copy/cut/yank, insert/delete, indent/comment/whitespace, undo/redo) while file events (`save`/`open`/`prompt-open`, `C-x C-f`/`C-x C-s`, `["save"]`) reject with `not_file_buffer` (`editable:true`, `file:false`, `transient:true`, `no_mutation:true`) and never write files/bump `seq`; non-output `view` fields keep legacy ignored behavior. Events that invoke save (`save` event, `command` save, `C-x C-s`) use the same `file_changed_on_disk` conflict guard as `save`; `overwrite:true` opts into replacing an externally changed existing target, and non-boolean `overwrite` returns `invalid_request` with no mutation/`seq` bump. |
+| `save` | edit | yes | optional `path`, optional `overwrite` bool, optional `base_seq` | Save current buffer (or to `path`) atomically as before. Before writing, compares the current target stat with the buffer baseline (established on open/save/save-as/revert/restore): if an externally changed existing target differs and `overwrite` is absent/false, rejects with `file_changed_on_disk` plus safe metadata `path`, `overwrite_required:true`, `modified_on_disk:true` and no file write/buffer mutation/`seq` bump. `overwrite:true` allows replacing the existing changed target; a missing target (external deletion) follows Electron policy as a new file and safely recreates without requiring overwrite. Invalid `overwrite` types return `invalid_request`. On success refreshes the baseline and clears `modified_on_disk` (including overwrite), so the same-process save does not flag; symlink/atomic-write/fsync guarantees are unchanged (stat failures skip the conflict path so existing structured save errors remain). A focused shell/compile output view is a transient non-file buffer: returns structured `not_file_buffer` (`view_id`/`kind`/`op`/`editable:true`/`file:false`/`transient:true`/`no_mutation:true`), no disk write/echo/`seq`/baseline; `save-all` skips output buffers (never in `core.Buffers`). |
+| `save-as` | edit | yes | `path` (work-relative, absolute, `..`, or symlink path attempt), optional `overwrite` bool, optional `view` (default focused editable), optional `base_seq` | Save the target editable buffer to the attempted path atomically (temp+fsync+rename; parent must exist; existing targets require `overwrite:true` and are rejected with structured `file_exists` + `overwrite_required:true` otherwise). Updates the buffer path/title/layout/domain, clears modified and `modified_on_disk`, refreshes the file baseline to the new path, sets echo `Saved as <path>`, preserves text/point/mark/undo/redo, rejects invalid path syntax (NUL/control/drive prefix), non-regular/directory/binary targets (`invalid_request`/`event_failed`/`binary_file`/`already_open`), and lets OS permission/mount errors surface structurally, rejects non-editable/Code/Dir views with `read_only_view`; focused/targeted shell/compile output views reject with structured `not_file_buffer` (editable true/file false/transient/no_mutation) without creating/writing files or touching `seq`; returns `path`/`old_path`/`created`/`overwritten`/`echo`/`view`; works for legacy and windowed views. |
 | `save-all` | edit | yes | optional `overwrite` bool, optional `base_seq` | Save every modified editable file-backed buffer in `core.Buffers` in buffer-ID order (hidden/buried buffers and buffers whose tab was closed included; deduplicated by buffer ID; `*scratch*`/non-file buffers excluded) through the normal atomic temp+fsync+rename save path. Each dirty buffer is attempted independently; card 019's disk-stat baseline guard applies per buffer and surfaces `file_changed_on_disk` with `overwrite_required:true`/`modified_on_disk:true` instead of silently overwriting unless `overwrite:true`; any failure leaves that buffer `modified:true` and reports safe bounded `name`/`path`/`view`/`code`/`error` metadata (never text/secrets). Returns top-level `ok` (false if any failed), `total`/`saved`/`failed`, `code:"save_all_failed"` + safe `error` (`N/M saves failed: names`, bounded) on failure, and nested `save_all:{total,saved,failed,saved_names,saved_views,saved_items,failures}` where every detail array is capped independently at 1024 entries and `save_all.truncated:true` is set if any array was clipped (top-level `total`/`saved`/`failed` remain complete; every dirty buffer is always attempted). Zero dirty buffers is a no-op with `ok:true,noop:true,total:0,saved:0,failed:0`, no `seq` bump and no publish. When at least one buffer is saved, failed/saved dirty flags are updated per buffer, saved views' `dirtyFrom`/baselines refresh, one `seq++`/snapshot is published (with `view`/`echo`), and the response includes `view`/`echo`; all-failed leaves files/state/`seq` unchanged. Invalid `overwrite` types return `invalid_request`; read-only roles return `capability_denied`; stale `base_seq` returns `conflict`, all with no mutation. |
-| `revert-buffer` | edit | yes | optional `view` (default focused editable), optional `base_seq` | Reload the target editable buffer's file from disk without writing to disk; absolute/`..`/symlink paths are attempted with OS semantics. Preserves point/mark clamped to the new text length, resets undo/redo, clears modified and `modified_on_disk`, refreshes the file baseline from the reloaded stat, sets echo `Reverted`; rejects missing files (`file_not_found`), directories/non-regular/binary/invalid-syntax paths, non-editable/Code/Dir views (`read_only_view`), and read-only roles; returns `path`/`reverted`/`changed`/`discarded_modified`/`point`/`echo`/`view`; works for legacy and windowed views. |
-| `close-buffer` | edit | yes | optional target (`view`/`session`/`path`/`dir`, default focused/active view), optional `base_seq` | Trich `close buffer` for all view kinds: editable document buffers, Dir listing buffers, rendered Markdown views, persistent built-in views, Code/external session views (static and container-backed), shell/compile output views and top/processes views: for an editable target remove the buffer from `core.Buffers`, remove every editable view record for that buffer from `views`/indexes, all pane layout/history references and area-tab placement, focus and the MRU `ring`; for a Dir listing target remove its view record from `views`/`byID`/`byDirPath`, pane layout/history references and area-tab placement, focus, the MRU `ring` and its botched watcher state, leaving document buffers and the filesystem untouched; for a built-in target remove its `views`/`byID`/`byBuiltin`/pane/history/area-tab occurrence and `ring` entry (later `builtin` open creates a fresh record/ID). All publish a normal snapshot with `seq++`. Remaining buffers keep ids/text/undo/point/modified intact. If a pane would become empty and another live view remains it takes a deterministic live fallback view in ring/stable order; in a hidden-bar/tabless final tab this fallback stays on screen with `layout.tab_bar_hidden:true` and never resurrects the tab bar or blanks live panes. Closing the truly last remaining buffer/view remains the safe structured `last_buffer` refusal (`no_mutation:true`, no panes blanked/bar shown); legacy canonical 0-tab blank areas remain valid for restore compatibility. Layout tree/other panes/sessions are preserved and no dangling view ids remain in layout/state/restore (`restore-save` and loaded restore validate without closed refs). Returns `ok:true, action:"close-buffer"`, `closed_view_id`, `closed_view_ids`, `closed_kind`, `closed_buffer` (buffer name or view title), `closed_buffer_id` (editable only), optional `closed_dir` (Dir only), optional `closed_builtin` (built-in surface only), optional `closed_session`/`closed_adapter`/`closed_adapter_id`/`closed_external_buffer` (Code/external only), optional `container_stopped`/`closed_container` (container-backed Code only), optional `closed_surface`/`output_terminated` (output/processes only), `focus`, `fallback_view`, `fallback_created`, `pane` and `view`. Unknown/stale targets return `view_not_found`, stale `base_seq` returns `conflict`, invalid shapes return `invalid_request` (all with `no_mutation:true` and no seq/event change); container-backed Code close preflights the shared `code-session` supervisor stop before any view/layout mutation; stop success removes all views for that external buffer/session plus dynamic adapter/container entry/secrets and publishes snapshot/seq, while supervisor failure/unavailable returns structured `supervisor_error` with `no_mutation:true` (retryable; views/layout/seq untouched); static external Code views without a container remove view/index only; output close cancels the owning shell/run process and processes close stops the sampler when unreferenced; read-only roles return `capability_denied` with no mutation. Scratch/unnamed editable buffers are plain editable buffers here; host prompting for dirty file-backed buffers is a host concern. |
+| `revert-buffer` | edit | yes | optional `view` (default focused editable), optional `base_seq` | Reload the target editable buffer's file from disk without writing to disk; absolute/`..`/symlink paths are attempted with OS semantics. Preserves point/mark clamped to the new text length, resets undo/redo, clears modified and `modified_on_disk`, refreshes the file baseline from the reloaded stat, sets echo `Reverted`; rejects missing files (`file_not_found`), directories/non-regular/binary/invalid-syntax paths, non-editable/Code/Dir views (`read_only_view`), and read-only roles; focused/targeted shell/compile output views are transient non-files and reject with structured `not_file_buffer` (no disk read/write, no `seq`, no diagnostics reset; user edits remain); returns `path`/`reverted`/`changed`/`discarded_modified`/`point`/`echo`/`view`; works for legacy and windowed views. |
+| `close-buffer` | edit | yes | optional target (`view`/`session`/`path`/`dir`, default focused/active view), optional `base_seq` | Trich `close buffer` for all view kinds: editable document buffers, Dir listing buffers, rendered Markdown views, persistent built-in views, Code/external session views (static and container-backed), shell/compile output views and top/processes views: for an editable target remove the buffer from `core.Buffers`, remove every editable view record for that buffer from `views`/indexes, all pane layout/history references and area-tab placement, focus and the MRU `ring`; for a Dir listing target remove its view record from `views`/`byID`/`byDirPath`, pane layout/history references and area-tab placement, focus, the MRU `ring` and its botched watcher state, leaving document buffers and the filesystem untouched; for a built-in target remove its `views`/`byID`/`byBuiltin`/pane/history/area-tab occurrence and `ring` entry (later `builtin` open creates a fresh record/ID). All publish a normal snapshot with `seq++`. Remaining buffers keep ids/text/undo/point/modified intact. If a pane would become empty and another live view remains it takes a deterministic live fallback view in ring/stable order; in a hidden-bar/tabless final tab this fallback stays on screen with `layout.tab_bar_hidden:true` and never resurrects the tab bar or blanks live panes. Closing the truly last remaining buffer/view remains the safe structured `last_buffer` refusal (`no_mutation:true`, no panes blanked/bar shown); legacy canonical 0-tab blank areas remain valid for restore compatibility. Layout tree/other panes/sessions are preserved and no dangling view ids remain in layout/state/restore (`restore-save` and loaded restore validate without closed refs). Returns `ok:true, action:"close-buffer"`, `closed_view_id`, `closed_view_ids`, `closed_kind`, `closed_buffer` (buffer name or view title), `closed_buffer_id` (editable only), optional `closed_dir` (Dir only), optional `closed_builtin` (built-in surface only), optional `closed_session`/`closed_adapter`/`closed_adapter_id`/`closed_external_buffer` (Code/external only), optional `container_stopped`/`closed_container` (container-backed Code only), optional `closed_surface`/`output_terminated` (output/processes only), `focus`, `fallback_view`, `fallback_created`, `pane` and `view`. Unknown/stale targets return `view_not_found`, stale `base_seq` returns `conflict`, invalid shapes return `invalid_request` (all with `no_mutation:true` and no seq/event change); container-backed Code close preflights the shared `code-session` supervisor stop before any view/layout mutation; stop success removes all views for that external buffer/session plus dynamic adapter/container entry/secrets and publishes snapshot/seq, while supervisor failure/unavailable returns structured `supervisor_error` with `no_mutation:true` (retryable; views/layout/seq untouched); static external Code views without a container remove view/index only; output close cancels the owning shell/run process and discards the transient editable output text/undo/point/mark (no file dirty prompt), and processes close stops the sampler when unreferenced; read-only roles return `capability_denied` with no mutation. Scratch/unnamed editable buffers are plain editable buffers here; host prompting for dirty file-backed buffers is a host concern. |
 | `subscribe` | read-only | no | optional `since_seq` (non-negative int) | Create a subscription on this connection and receive coalesced snapshot updates. |
 | `open-file` | edit | yes | `path`, optional `line`/`col` (1-based), `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, optional `create` bool, optional `base_seq` | Open/switch an editable document surface at line/col. `open_in:"split"` splits the active pane (orientation default `vertical`), shows the document's view in the new focused split pane of the active area tab (`active_pane`/`focus` = new pane, scroll 0), and leaves the source pane's view/scroll/history and all other area tabs untouched; a newly opened document is not added to the source pane, while an already-open document's existing pane occurrences stay where they are (so the view ID may appear in multiple panes). `open_in:"current"` keeps the existing replace/append/activate behavior. `create:true` creates a missing file at the attempted path (`O_EXCL` 0644, parent must exist) before opening and returns `created`; default missing-file behavior is unchanged; absolute/`..`/symlink paths are attempted with OS semantics. Opening establishes (or lazily re-establishes) the editable buffer's runtime file baseline for external-change detection. |
 | `focus` | edit | yes | `view` or `session` or `path` or `dir` or `pane` (optionally combined with a view target), optional `base_seq` | Focus/activate a surface (or pane's view). A plain `pane` focuses that pane (activating its owning area tab when needed). `pane` plus `view`/`session`/`path`/`dir` shows that view in the named pane (activating the pane's area tab). Without `pane`, a view target prefers the active pane when it is actively showing the view, then the first pane actively showing it in the active area tab, then panes in other area tabs in tab/layout order, then the active/containing pane; a detached view opens in the active pane. |
@@ -1131,8 +1131,10 @@ copy/cut/cut-line/delete-word add an optional bounded object
 `"clipboard":{"action":"copy|cut|cut-line|delete-word","text":"...","bytes":N}`
 (max 256 KiB per entry; kill ring max 32 entries / 2 MiB total). Text is never
 included in the structured `view`, subscriber events, canonical state/frame,
-or service logs. Code/Dir/read-only views keep existing `read_only_view` and
-role denials.
+or service logs. Code/Dir/Markdown/builtin/processes and read-only-role views
+keep existing `read_only_view`/`capability_denied`; shell/compile output views
+use the same editor core as transient editable buffers for edit/command roles
+(todo 154, see the editable output-buffer contract below).
 
 `["command","set-selection",anchor,point]` is additive for host pointer
 gestures (drag, shift-click, double/triple-click). Both arguments must be
@@ -1662,11 +1664,15 @@ Restore file rules:
   commands/bindings/places/roots are never persisted either.
 - **Shell/compile output views:** persist only view identity (`kind:"output"`),
   surface (`shell`/`compile`), layout placement, and a generic `Shell`/`Compile`
-  title. Command text, cwd, output bytes/lines, exit metadata, diagnostics and
-  environment values are never persisted; restored output views are read-only,
-  cleared (`restored:true`, `status:"restored"`, not running) placeholders that
-  cannot rerun and report no diagnostics. Stored/legacy output titles are
-  normalized to the generic placeholder on load.
+  title. Command text, cwd, output bytes/lines, user-edited text, point/mark/
+  selection, undo/redo, `edited` metadata, exit metadata, diagnostics and
+  environment values are never persisted; restored output views are cleared
+  empty editable transient buffers (`editable:true`, `restored:true`,
+  `status:"restored"`, not running, generic title, no command/cwd/output/
+  diagnostics) that cannot rerun; edits made to a restored placeholder are
+  ephemeral, never resaved/persisted, never file-saveable (`not_file_buffer`),
+  and never leak secrets into restore/canonical state. Stored/legacy output
+  titles are normalized to the generic placeholder on load.
 - **Listing/Dir views:** path/sort/filter/cursor/marks/history and additive
   `show_hidden`/`show_backups` flags (optional booleans defaulting to `false`
   when absent; non-boolean/unknown JSON values still reject the whole file
@@ -1887,7 +1893,8 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
   `lines:[]` at/beyond `line_count` without clamping the echoed `start_line`,
   and is allowed for `read-only` clients.
 - `view-point` (M7-T23) maps a 0-based global `line` and 0-based display cell
-  `col` (default 0) to an exact byte `offset` in editable buffer text without
+  `col` (default 0) to an exact byte `offset` in editable buffer text (and
+  editable shell/compile output buffer text, todo 154) without
   sending full text, using host `offset_for_text`/`expand_line` cell rules:
   tabs advance to the next multiple of 8 columns (`TAB_WIDTH=8`), a click in
   the middle of a tab stays at the tab start unless `col` reaches the tab end,
@@ -1898,9 +1905,10 @@ selection/actions/scroll/viewport` and kind-specific fields (`buffer`, `point`,
   `{ok,view_id,line,col,offset,line_start,line_end,line_count,
   content_revision}` with resolved/clamped `line` (last line past EOF) and
   `col` (clamped to line width; requested cell when inside a tab). Target
-  resolution mirrors `view-range`; non-editable targets return
-  `read_only_view` with `{view_id,kind,op,editable:false}`; malformed/missing/
-  negative/overflow/absurd (`>1073741824`) parameters return
+  resolution mirrors `view-range`; shell/compile output views use the output
+  editable buffer line index; external/listing/Markdown/builtin/processes
+  targets return `read_only_view` with `{view_id,kind,op,editable:false}`;
+  malformed/missing/negative/overflow/absurd (`>1073741824`) parameters return
   `invalid_request`. It uses `lineStarts`/`lineSlice` O(log N + line bytes),
   never copies/scans full text, never increments `seq`, mutates state/files,
   or publishes subscriber events, and is allowed for `read-only` clients.
@@ -2030,8 +2038,9 @@ continue on another connection).
 ## Shell run/compile and run-this-line/region/code sources (additive)
 
 `shell-run` (edit role, `seq++`/publish on success) runs one bounded async
-`/bin/sh -c` command in the workspace and streams output into a read-only
-`output` view. Fields: optional `action:"run"|"rerun"` (default `run`), optional
+`/bin/sh -c` command in the workspace and streams output into an editable
+transient `output` view (todo 154; see the editable output-buffer contract
+below). Fields: optional `action:"run"|"rerun"` (default `run`), optional
 `surface:"shell"|"compile"` (default `shell`), `command` for explicit runs,
 optional `cwd` (work-relative or absolute/`..`/symlink path attempt; default source file directory or
 `.`), optional `timeout_ms` (1..60000, default 30000), and reserved response
@@ -2052,7 +2061,10 @@ without requiring `command` (or with an explicit editable `view` target):
 For compatibility a top-level `"source":"line"|"region"|"code"|"command"` is
 also accepted when `command_source` is absent; other `source` values are the
 envelope audit source and keep default command mode. Non-editable focus
-(Code/Dir/output) is rejected with `read_only_view` and no mutation; unknown
+(Code/Dir/output) is rejected with `read_only_view` and no mutation (even
+though output views are editable transient buffers for editing, `shell-run`
+source resolution still requires an editable source buffer; documents are
+resolved from source buffers, not output text); unknown
 view/path/bad field combos/negative or out-of-range lines/oversized or NUL
 commands are `invalid_request`; read-only role is `capability_denied`. Default
 default cwd is the source file's directory; rerun reuses the resolved command,
@@ -2094,6 +2106,89 @@ no command/output/secrets), including repeated-run reuse producing one tab/view
 record; host logs `host_runline` and shell/compile `host_prompt_result` add
 tabs/active_tab_index/tab_bar_hidden/active_view fields for pane/tab evidence.
 
+### Editable shell/compile output buffers (todo 154 service slice; host companion 155)
+
+Shell and compile (`scib`-equivalent) output views are regular editable
+transient buffers on the service while keeping `kind:"output"` and all output
+footer/exit/busy/diagnostics/rerun metadata unchanged:
+
+- **View state (additive fields):** every `output` SurfaceView reports
+  `editable:true`, `buffer` in the standard editable `viewBuffer` shape
+  (`name` is the output title/placeholder, mode `text`, `point`, `mark`,
+  `mark_active`, `modified:false`; legacy views include `text`, while
+  windowed views omit full text and expose bounded `first_line`), `point`
+  (`offset`/`line`/`col`), `cursor` with `kind:"point"`/line/col/offset/x/y,
+  `selection` with `kind:"none"` (active region selection is the shared
+  editable `buffer.mark`/`buffer.mark_active` pair, matching document views),
+  and `modified:false`/`modified_on_disk:false`. The existing `output` object
+  keeps `kind`/`command`/`cwd`/`status`/`exit_code`/`running`/`truncated`/
+  `output_bytes`/`output_limit`/`timeout_ms`/`restored`/`error`/diagnostics
+  and adds optional `edited:true` after user text mutation (live-only, never
+  persisted, cleared by rerun/restore; it never means a file is dirty).
+- **Editing/apply contract:** focused output views and explicitly targeted
+  output views (`apply` optional `"view":"<output-view-id>"`) accept
+  `key`/`type`/`command` apply events for `edit` and `command` roles and run
+  them through the shared `SliceCore` editor on a buffer-local transient
+  `Buffer` (never registered in `core.Buffers`): motion commands/keys
+  (`set-point`, `set-selection`, arrows/C-f/C-b/C-p/C-n/C-a/C-e/A-f/A-b/etc.),
+  mark/selection (`set-mark`, `unset-mark`, `mark-exchange`,
+  `activate-mark`, `C-space`), kill/yank/clipboard (`copy`, `cut`, `cut-line`,
+  `yank`, `yank-roll`, `yank-text`, `A-w`/`C-w`/`C-y`), text edits
+  (`type`, insert/delete/backspace/Enter/C-j/C-x o, indent/comment/whitespace
+  commands), and buffer-local `undo`/`redo` (`C-/`/`C-z`/`C-x u`/`M-/`/
+  `C-x C-r`/`C-x r`; core 256-entry/16 MiB undo budget). `base_seq` conflicts
+  return `conflict` with no mutation; failed or over-cap edits roll back
+  atomically (`event_failed`, `no_mutation:true`, no `seq`/event/line change).
+  File events on output (`["save"]`, `["open",...]`, `["command","save"]`,
+  `["command","open",...]`, `["command","prompt-open"]`, `C-x C-f`, `C-x C-s`)
+  return structured `not_file_buffer` with `view_id`/`kind`/`op`/`editable:true`/
+  `file:false`/`transient:true`/`no_mutation:true` and never write files,
+  bump `seq`, or change text. Non-output views keep their existing
+  `read_only_view`/`not_editable` behavior; non-output `view` fields on `apply`
+  keep legacy behavior.
+- **Transient non-file semantics:** `save` (focused output), `save-as`, and
+  `revert-buffer` on an output view return the same structured
+  `not_file_buffer` (no disk write/read, no echo, no `seq`, no diagnostics
+  reset); `save-all` skips output (not in `core.Buffers`); output edits never
+  set `modified:true` or open a host dirty/save/quit confirm. `close-buffer`
+  on output cancels its process and discards transient text/undo/point/mark;
+  bury/hidden/unfocused output views remain live and keep receiving stream
+  output; split/duplicate panes share the same output view record and buffer
+  text/point/mark (standard editable buffer semantics) with independent
+  per-pane scroll. Canonical `.state`/`.frame`/`.trace` remain slice-core-only
+  and byte-identical for unedited outputs (and never include output text,
+  commands, edits, point/mark, or secrets).
+- **Streaming and bounds:** incoming child output always appends at the end of
+  the output buffer (`appendOutput`/`appendLine`) and preserves the user's
+  point, mark, selection, text edits, and undo/redo state; user edits while a
+  command runs are safe and subsequent chunks append after them. Stream bytes
+  stay capped by `output_bytes`/`shellMaxOutputBytes` (64 KiB) with existing
+  `truncated:true` and `[output truncated at N bytes]` marker; user edits are
+  bounded by `shellMaxBufferBytes` (256 KiB) and fail closed atomically over
+  cap. Undo/redo preserve streamed output appended after an edit exactly once
+  (no duplication or loss across undo/redo cycles). Output views are one-shot
+  `/bin/sh -c` buffers (no persistent interactive stdin/scib prompt process
+  contract in this slice): editing/selecting output text never executes it,
+  and host 155 maps editable keys/selection/rendering while keeping footer/
+  busy/modeline/diagnostics/rerun semantics.
+- **Rerun/interrupt/diagnostics:** `shell-run action:"rerun"` on an updated
+  output view clears text/undo/redo/point/mark/`edited`/diagnostics, resets
+  output metadata, and replays the resolved command into the same view/record;
+  `shell-interrupt` cancels the process and preserves current text/edits/
+  selection/point; `shell-error` next/prev/line parses the current edited
+  output lines; a user text edit resets diagnostics and reparses lazily (or
+  immediately if already parsed). Restored output placeholders are empty
+  editable transient buffers with generic titles, no command/cwd/output/
+  diagnostics, no rerun, and ephemeral non-persisted edits; restored
+  text/point/mark/undo/secret values are never written back to restore files.
+- **Roles/capability:** `read-only` roles are denied output `apply`, `save`,
+  `save-as`, `revert-buffer`, `shell-run` and `close-buffer` with
+  `capability_denied` and no mutation/`seq`; `view`, `view-range`, `view-point`
+  (including click mapping on output text), `view-scroll`, `state` and
+  `shell-error` reads keep their existing role rules. Redaction/secret
+  filtering (075 path-attempt policy, token/env secret redaction, command/
+  output non-persistence) is unchanged.
+
 ## Native indentation, comments, and whitespace commands (additive)
 
 The editable core implements Trich-like plain editing commands through the
@@ -2125,8 +2220,9 @@ indent` when typed or dispatched as a key. Every successful operation is one
 undo entry mapping point and an active mark through the edit; no-op/empty-text
 operations push no undo and do not mark modified. Inputs and outputs over 16
 MiB fail closed (`event_failed`, no mutation). Apply on a read-only role is
-`capability_denied`; focused Code/Dir/output views return `read_only_view` with
-no seq bump. `scripts`/host hooks and the command table are documented in
+`capability_denied`; focused Code/Dir/Markdown/builtin/processes views return
+`read_only_view` with no seq bump; shell/compile output buffers accept these
+editing commands through the transient editable output buffer path (todo 154). `scripts`/host hooks and the command table are documented in
 `../host-wayland/README.md`; Go coverage lives in `editops_test.go` and
 `newline_indent_test.go`, headless coverage in `test-editops.sh` and
 `tests/103-newline-indent.sh`.

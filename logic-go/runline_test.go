@@ -406,7 +406,8 @@ func TestShellRunSourceRoleAndSafety(t *testing.T) {
 	if !strings.Contains(strings.Join(out.lines, "\n"), "alpha") {
 		t.Fatalf("targeted run output missing: %#v", out.lines)
 	}
-	// After the run focus is the read-only output view; source line is rejected.
+	// After the run focus is the output view; source resolution still rejects
+	// output focus with read_only_view (source must be an editable buffer).
 	r = shellReq(t, svc, ioc, map[string]any{
 		"id": "outline", "op": "shell-run", "command_source": "line",
 	})
@@ -480,6 +481,98 @@ func TestShellRunLineRestoreNoSecrets(t *testing.T) {
 	if rec.Output.Command != "" || strings.Contains(strings.Join(rec.Output.lines, "\n"), "out-xyz") {
 		t.Fatalf("restored output kept command/output: %+v", rec.Output)
 	}
+}
+
+func TestShellRunLineOutputEditableBuffer(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	content := "printf 'first\\n'\nprintf 'second\\n'\n"
+	if err := os.WriteFile(filepath.Join(work, "lines.sh"), []byte(content), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newRunlineTestService(t, work, "edit", false)
+	runlineOpen(t, svc, ioc, "lines.sh", 1, 1)
+	viewID, out := runlineOutput(t, svc, ioc, map[string]any{
+		"op": "shell-run", "surface": "shell", "command_source": "line",
+	})
+	if out.Edited || out.buf == nil || out.buf.Point != 0 {
+		t.Fatalf("fresh runline output editable state mismatch: edited=%v buf=%+v", out.Edited, out.buf)
+	}
+	sv := outputSurface(t, svc, viewID, false)
+	if sv.Kind != viewKindOutput || !sv.Editable || sv.Buffer == nil ||
+		sv.Point == nil || sv.Point.Offset != 0 || sv.Output == nil ||
+		sv.Output.Command != "printf 'first\\n'" {
+		t.Fatalf("runline output view fields mismatch: %+v", sv)
+	}
+	// Edit/mark/undo/redo the runline output like a normal editable buffer.
+	for _, ev := range [][]any{
+		{"command", "set-point", 0},
+		{"type", "EDIT"},
+	} {
+		r := outputApply(t, svc, ioc, ev)
+		if r["ok"] != true {
+			t.Fatalf("runline output edit %v failed: %v", ev, r)
+		}
+	}
+	if !out.Edited || !strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
+		t.Fatalf("runline output edit not reflected: edited=%v lines=%#v", out.Edited, out.lines)
+	}
+	r := shellReq(t, svc, ioc, map[string]any{
+		"op": "view-range", "view": viewID, "start_line": 0, "count": 2,
+	})
+	if r["ok"] != true || !strings.Contains(strings.Join(anyStrings(r["lines"]), "\n"), "EDIT") {
+		t.Fatalf("runline edited output view-range mismatch: %v", r)
+	}
+	r = shellReq(t, svc, ioc, map[string]any{"op": "apply", "event": []any{"command", "undo"}})
+	if r["ok"] != true || strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
+		t.Fatalf("runline output undo failed: %v lines=%#v", r, out.lines)
+	}
+	r = shellReq(t, svc, ioc, map[string]any{"op": "apply", "event": []any{"command", "redo"}})
+	if r["ok"] != true || !strings.HasPrefix(strings.Join(out.lines, "\n"), "EDIT") {
+		t.Fatalf("runline output redo failed: %v lines=%#v", r, out.lines)
+	}
+	// Source editable focus is untouched by an explicit output-view target.
+	runlineOpen(t, svc, ioc, "lines.sh", 1, 1)
+	src := curBuf(svc.core)
+	srcText := src.Text
+	r = shellReq(t, svc, ioc, map[string]any{
+		"op": "apply", "view": viewID, "event": []any{"command", "set-point", 0},
+	})
+	if r["ok"] != true {
+		t.Fatalf("explicit runline output set-point failed: %v", r)
+	}
+	r = shellReq(t, svc, ioc, map[string]any{
+		"op": "apply", "view": viewID, "event": []any{"type", "Q"},
+	})
+	if r["ok"] != true || curBuf(svc.core) != src || src.Text != srcText {
+		t.Fatalf("explicit runline output edit touched source: %v", r)
+	}
+	// Rerun clears transient edits and repeats the resolved command.
+	r = shellReq(t, svc, ioc, map[string]any{
+		"op": "shell-run", "action": "rerun", "view": viewID,
+	})
+	if r["ok"] != true {
+		t.Fatalf("runline output rerun failed: %v", r)
+	}
+	out = waitShellDone(t, svc, viewID)
+	text := strings.Join(out.lines, "\n")
+	if out.Edited || strings.HasPrefix(text, "EDIT") || strings.HasPrefix(text, "Q") ||
+		!strings.HasPrefix(text, "$ printf 'first\\n'") ||
+		!strings.Contains(text, "first") {
+		t.Fatalf("runline rerun did not clear edits/repeat command: edited=%v text=%q",
+			out.Edited, text)
+	}
+}
+
+func anyStrings(v any) []string {
+	arr, _ := v.([]any)
+	out := make([]string, 0, len(arr))
+	for _, it := range arr {
+		if s, ok := it.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func TestShellRunLineWindowedAndLegacy(t *testing.T) {
