@@ -272,6 +272,11 @@ const cases = [
 ]
 for (const [ name, mkey, mname, lang, icon, kind, slang, skind ] of cases) {
   const out = readOut(name)
+  if (name === 'script' || name === 'python' || name === 'make' || name === 'node' ||
+      name === 'mdlpy' || name === 'large') {
+    if (!/^info gutter surface=core pane=- view=/.test(out.match(/^info gutter .*$/m) || ''))
+      fail(name + ' core gutter log missing')
+  }
   const mlRe = new RegExp('^info host_modeline surface=core .* mode_key=' + mkey +
     ' mode_name=' + mname + ' lang=' + lang + ' icon=' + icon + ' icon_kind=' + kind + ' ', 'm')
   if (!mlRe.test(out)) fail(name + ' modeline mismatch')
@@ -480,6 +485,8 @@ for (const mode of [ 'legacy', 'windowed' ]) {
       ' icon_kind=' + kind + ' ', 'm')
     if (!ml.test(blob))
       fail(mode + ' ' + name + ' modeline/icon mismatch (' + mkey + ')')
+    if (!/^info gutter surface=editable pane=pane-\d+ view=view-\d+ /m.test(blob))
+      fail(mode + ' ' + name + ' editable gutter log missing')
     const asst = new RegExp('^info host_assist .* mode=' + mkey +
       ' .* text="Assist ' + mname + ': File"', 'm')
     if (!asst.test(blob))
