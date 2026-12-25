@@ -65,6 +65,9 @@ struct SliceCore {
   int cols;
   int rows;
   char echo[256];
+  /* Incremented on every echo_set call so input can clear a stale echo
+   * unless the handler explicitly set (or reasserted) it. */
+  unsigned long echo_touch;
   int prompt_active;
   char prompt_kind[32];
   char prompt_text[1024];
@@ -558,6 +561,7 @@ static void echo_set(SliceCore *core, const char *value, SliceResult *res)
 
   snprintf(old, sizeof(old), "%s", core->echo);
   snprintf(next, sizeof(next), "%s", value ? value : "");
+  core->echo_touch++;
   snprintf(core->echo, sizeof(core->echo), "%s", next);
   if (strcmp(old, next) != 0)
     result_diff(res, "echo", val_string(old), val_string(next));
@@ -5304,12 +5308,24 @@ void slice_free(SliceCore *core)
 int slice_apply(SliceCore *core, const SliceEvent *event, SliceResult *res)
 {
   int ok = 1;
+  int clear_echo;
+  char old_echo[256];
+  unsigned long old_touch;
 
   result_clear(res);
   res->ok = 1;
   snprintf(res->command, sizeof(res->command), "none");
   if (event->type != SLICE_EVENT_KEY && event->type != SLICE_EVENT_COMMAND)
     complete_reset(core);
+  /* Todo 134: user key/text/command/save input clears a stale prior echo
+   * after the handler runs; handlers can still inspect/update echo while
+   * handling, and an explicit echo_set in this apply is kept. */
+  clear_echo = event->type == SLICE_EVENT_KEY ||
+               event->type == SLICE_EVENT_TYPE ||
+               event->type == SLICE_EVENT_COMMAND ||
+               event->type == SLICE_EVENT_SAVE;
+  snprintf(old_echo, sizeof(old_echo), "%s", core->echo);
+  old_touch = core->echo_touch;
   switch (event->type) {
   case SLICE_EVENT_OPEN:
     set_command(res, "open");
@@ -5407,6 +5423,9 @@ int slice_apply(SliceCore *core, const SliceEvent *event, SliceResult *res)
     break;
   }
   }
+  if (clear_echo && core->echo_touch == old_touch &&
+      strcmp(core->echo, old_echo) == 0 && core->echo[0] != '\0')
+    echo_set(core, "", res);
   res->ok = ok;
   return ok;
 }

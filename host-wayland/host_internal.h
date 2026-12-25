@@ -1943,6 +1943,12 @@ struct Host {
   int host_echo_kind;
   char host_echo_text[HOST_MESSAGE_TEXT_CAP];
   double host_echo_hot_until_ms;
+  /* Todo 134 user-input echo clearing: nested key/text/command/execute
+   * dispatch guard + generation counter bumped when input forwards an apply
+   * or a command produces fresh echo feedback. Host-handled input that left
+   * stale service/core echo text clears it after dispatch. */
+  int host_input_dispatch_depth;
+  unsigned long host_input_echo_gen;
   /* Display-column goal shared by consecutive editable page moves (dropped
    * by any other point movement/edit, like CodeMirror goalColumn memory). */
   int page_goal_col;
@@ -2765,6 +2771,11 @@ void host_shrug_clear(Host *h);
 void host_shrug_show(Host *h, const char *source, const char *seq);
 int host_messages_active(const Host *h);
 void host_message_echo_clear(Host *h);
+int host_input_echo_guard_enter(Host *h, char *old_echo, size_t cap,
+                                unsigned long *gen);
+void host_input_echo_guard_leave(Host *h, int outer, const char *old_echo,
+                                 unsigned long gen);
+void host_input_echo_generation_bump(Host *h);
 void host_say(Host *h, const char *source, const char *text);
 void host_yell(Host *h, const char *source, const char *text);
 void host_yell_service_error(Host *h, const char *source,

@@ -2117,6 +2117,7 @@ int json_escape_string(const char *src, char *dst, size_t cap) {
 int host_send_apply_json(Host *h, const char *event_json) {
   if (!h->svc)
     return 0;
+  host_input_echo_generation_bump(h);
   if (host_input_apply_async_eligible(h, event_json))
     return host_input_enqueue_apply(h, event_json);
   if (host_input_barrier(h) != 0)

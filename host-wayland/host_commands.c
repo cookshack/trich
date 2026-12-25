@@ -11232,8 +11232,26 @@ int host_describe_command_prompt_open(Host *h, const char *source) {
 }
 
 
+static int host_execute_named_impl(Host *h, const char *input,
+                                   const char *source, const char *action);
+
 int host_execute_named(Host *h, const char *input, const char *source,
                               const char *action) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int rc;
+
+  if (!h)
+    return -1;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  rc = host_execute_named_impl(h, input, source, action);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return rc;
+}
+
+static int host_execute_named_impl(Host *h, const char *input,
+                                   const char *source, const char *action) {
   char canon[256];
   char esc[512];
   const HostCommand *cmd;

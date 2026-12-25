@@ -5555,6 +5555,8 @@ static int host_send_save_as_request(Host *h, const char *path,
 
   if (!h || !h->svc || !path || !path[0])
     return 0;
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
   if (json_escape_string(path, esc_path, sizeof(esc_path)) != 0)
     return 0;
   snprintf(fields, sizeof(fields),
@@ -5580,8 +5582,10 @@ static int host_send_save_as_request(Host *h, const char *path,
   }
   host_save_as_result_log(h, prompt_kind, action, path, ok, response_ok,
                           code, 0);
-  if (response_ok)
+  if (response_ok) {
+    host_input_echo_generation_bump(h);
     h->redraw_needed = 1;
+  }
   return 1;
 }
 
@@ -5624,6 +5628,8 @@ int host_send_save_request(Host *h, const char *source, int overwrite,
 
   if (!h || !h->svc)
     return 0;
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
   fields[0] = '\0';
   if (path && path[0]) {
     if (json_escape_string(path, esc_path, sizeof(esc_path)) != 0)
@@ -5659,8 +5665,10 @@ int host_send_save_request(Host *h, const char *source, int overwrite,
     host_prompt_open(h, "save-overwrite", target, view, "", "");
     return 1;
   }
-  if (response_ok)
+  if (response_ok) {
+    host_input_echo_generation_bump(h);
     h->redraw_needed = 1;
+  }
   return ok;
 }
 
@@ -5697,6 +5705,8 @@ static int host_send_revert_request(Host *h, const char *view_id,
 
   if (!h || !h->svc)
     return 0;
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
   fields[0] = '\0';
   if (view_id && view_id[0] &&
       json_escape_string(view_id, esc_view, sizeof(esc_view)) == 0)
@@ -5706,8 +5716,10 @@ static int host_send_revert_request(Host *h, const char *view_id,
   code = ok ? service_client_last_code(h->svc) : "send_failed";
   host_revert_result_log(h, prompt_kind, action, old_modified, ok,
                          response_ok, code);
-  if (response_ok)
+  if (response_ok) {
+    host_input_echo_generation_bump(h);
     h->redraw_needed = 1;
+  }
   return 1;
 }
 
@@ -6419,11 +6431,21 @@ static void host_prompt_paste(Host *h) {
  * bounded/normalized via the existing prompt editor paste path, never falls
  * back to the prompt kill ring, and no-ops on yes/no/non-editable pickers. */
 int host_prompt_paste_primary(Host *h, const char *source) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int ok;
+
   if (!h || !h->host_prompt_active || !host_prompt_is_editable_kind(h))
     return 0;
   if (host_prompt_code_mounts_active(h))
     return 0;
-  return host_prompt_paste_impl(h, 1, source ? source : "pointer");
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  ok = host_prompt_paste_impl(h, 1, source ? source : "pointer");
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return ok;
 }
 
 static int host_prompt_editor_key(Host *h, const char *seq) {

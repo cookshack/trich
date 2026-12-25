@@ -150,6 +150,9 @@ type SliceCore struct {
 	Cols                   int
 	Rows                   int
 	Echo                   string
+	// echoTouch increments on every echoSet call so user input can clear a
+	// stale echo unless the handler explicitly set (or reasserted) it.
+	echoTouch              uint64
 	PromptActive           bool
 	PromptKind             string
 	PromptText             string
@@ -921,6 +924,7 @@ func addMoveEffect(res *SliceResult, b *Buffer, oldp, newp int) {
 func echoSet(core *SliceCore, value string, res *SliceResult) {
 	old := TruncBytes(core.Echo, 255)
 	next := TruncBytes(value, 255)
+	core.echoTouch++
 	core.Echo = next
 	if old != next {
 		resultDiff(res, "echo", valString(old), valString(next))
@@ -3452,6 +3456,17 @@ func sliceApply(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 	if ev.Type != SLICE_EVENT_KEY && ev.Type != SLICE_EVENT_COMMAND {
 		core.resetComplete()
 	}
+	// Todo 134: user key/text/command/save input clears a stale prior echo
+	// after the handler runs (handlers can inspect/update echo as before;
+	// an explicit echoSet in this apply is kept, otherwise old echo clears).
+	clearEcho := ev.Type == SLICE_EVENT_KEY || ev.Type == SLICE_EVENT_TYPE ||
+		ev.Type == SLICE_EVENT_COMMAND || ev.Type == SLICE_EVENT_SAVE
+	oldEcho := ""
+	oldTouch := uint64(0)
+	if clearEcho {
+		oldEcho = core.Echo
+		oldTouch = core.echoTouch
+	}
 	ok := true
 	switch ev.Type {
 	case SLICE_EVENT_OPEN:
@@ -3538,6 +3553,10 @@ func sliceApply(core *SliceCore, ev SliceEvent, res *SliceResult) bool {
 			effectArg(e, valString(""))
 		}
 		core.Quit = true
+	}
+	if clearEcho && core.echoTouch == oldTouch && core.Echo == oldEcho &&
+		core.Echo != "" {
+		echoSet(core, "", res)
 	}
 	res.OK = ok
 	return ok

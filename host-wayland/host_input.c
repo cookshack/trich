@@ -3318,7 +3318,103 @@ static int host_resend_key_json(Host *h, const char *key) {
   return host_send_apply_json(h, ev);
 }
 
+/* Todo 134: user input clears say/yell/echo/shrug like Bred Mess.echoMore.
+ * Host echo/shrug clear immediately at dispatch entry; service/core echo is
+ * cleared by the core apply when input is forwarded, while host-handled input
+ * (prompts/overlays/special views/prefixes/local commands) clears a stale
+ * service/core echo after the outermost input dispatch returned. */
+void host_input_echo_generation_bump(Host *h) {
+  if (h)
+    h->host_input_echo_gen++;
+}
+
+static const char *host_input_current_state_echo(const Host *h) {
+  if (!h)
+    return "";
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+
+    return v && v->echo ? v->echo : "";
+  }
+  if (h->core)
+    return slice_echo(h->core);
+  return "";
+}
+
+int host_input_echo_guard_enter(Host *h, char *old_echo, size_t cap,
+                                unsigned long *gen) {
+  int outer;
+
+  if (old_echo && cap > 0)
+    old_echo[0] = '\0';
+  if (gen)
+    *gen = 0;
+  if (!h)
+    return 0;
+  outer = h->host_input_dispatch_depth == 0;
+  h->host_input_dispatch_depth++;
+  if (gen)
+    *gen = h->host_input_echo_gen;
+  if (outer && old_echo && cap > 0) {
+    const char *cur = host_input_current_state_echo(h);
+
+    if (cur && cur[0])
+      snprintf(old_echo, cap, "%s", cur);
+  }
+  return outer;
+}
+
+void host_input_echo_guard_leave(Host *h, int outer, const char *old_echo,
+                                 unsigned long gen) {
+  const char *cur;
+
+  if (!h)
+    return;
+  if (h->host_input_dispatch_depth > 0)
+    h->host_input_dispatch_depth--;
+  if (!outer || h->host_input_dispatch_depth != 0)
+    return;
+  if (!old_echo || !old_echo[0] || h->host_input_echo_gen != gen)
+    return;
+  cur = host_input_current_state_echo(h);
+  if (!cur || strcmp(cur, old_echo) != 0)
+    return;
+  if (h->svc) {
+    printf("info host_echo_clear context=service source=input "
+           "reason=stale cleared=1\n");
+    fflush(stdout);
+    (void)host_send_apply_json(h, "[\"command\",\"echo\"]");
+  }
+  else if (h->core) {
+    SliceResult res;
+
+    printf("info host_echo_clear context=core source=input "
+           "reason=stale cleared=1\n");
+    fflush(stdout);
+    slice_result_init(&res);
+    (void)slice_command(h->core, "echo", NULL, 0, &res);
+    slice_result_free(&res);
+    h->redraw_needed = 1;
+  }
+}
+
+static int host_apply_key_seq_impl(Host *h, const char *seq);
+
 int host_apply_key_seq(Host *h, const char *seq) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int ok;
+
+  if (!h)
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  ok = host_apply_key_seq_impl(h, seq);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return ok;
+}
+
+static int host_apply_key_seq_impl(Host *h, const char *seq) {
   SliceResult res;
   int ok;
   int overlay_active;
@@ -3600,6 +3696,7 @@ int host_apply_key_seq(Host *h, const char *seq) {
   if (!h->core)
     return 0;
   slice_result_init(&res);
+  host_input_echo_generation_bump(h);
   ok = slice_key(h->core, key, &res);
   host_core_log_apply(h, "key", &res);
   if (ok && host_slice_has_unbound_key(&res))
@@ -3609,7 +3706,23 @@ int host_apply_key_seq(Host *h, const char *seq) {
 }
 
 
+static int host_apply_text_input_impl(Host *h, const char *text);
+
 int host_apply_text_input(Host *h, const char *text) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int ok;
+
+  if (!h)
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  ok = host_apply_text_input_impl(h, text);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return ok;
+}
+
+static int host_apply_text_input_impl(Host *h, const char *text) {
   SliceResult res;
   int ok;
 
@@ -3871,6 +3984,7 @@ int host_apply_text_input(Host *h, const char *text) {
       return 1;
   }
   slice_result_init(&res);
+  host_input_echo_generation_bump(h);
   ok = slice_insert(h->core, text, &res);
   host_core_log_apply(h, "type", &res);
   slice_result_free(&res);
@@ -3878,7 +3992,23 @@ int host_apply_text_input(Host *h, const char *text) {
 }
 
 
+static int host_apply_command_impl(Host *h, const char *name, const char *arg);
+
 int host_apply_command(Host *h, const char *name, const char *arg) {
+  char old_echo[256];
+  unsigned long gen = 0;
+  int outer;
+  int ok;
+
+  if (!h)
+    return 0;
+  outer = host_input_echo_guard_enter(h, old_echo, sizeof(old_echo), &gen);
+  ok = host_apply_command_impl(h, name, arg);
+  host_input_echo_guard_leave(h, outer, old_echo, gen);
+  return ok;
+}
+
+static int host_apply_command_impl(Host *h, const char *name, const char *arg) {
   SliceResult res;
   const char *args[1];
   int argc = 0;
@@ -3915,6 +4045,7 @@ int host_apply_command(Host *h, const char *name, const char *arg) {
     argc = 1;
   }
   slice_result_init(&res);
+  host_input_echo_generation_bump(h);
   ok = slice_command(h->core, name, args, argc, &res);
   host_core_log_apply(h, "command", &res);
   slice_result_free(&res);
@@ -5085,8 +5216,11 @@ static int host_apply_selection(Host *h, const PointerTarget *t, int anchor,
 
   snprintf(abuf, sizeof(abuf), "%d", anchor);
   snprintf(pbuf, sizeof(pbuf), "%d", point);
-  if (h)
+  if (h) {
     host_pending_clear(h, "selection");
+    host_shrug_clear(h);
+    host_message_echo_clear(h);
+  }
   if (h && h->svc) {
     char ev[160];
 
@@ -6792,6 +6926,8 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
     return;
   }
   snprintf(offbuf, sizeof(offbuf), "%d", pt.offset);
+  host_shrug_clear(h);
+  host_message_echo_clear(h);
   if (h->svc) {
     point_ok = host_apply_command(h, "set-point", offbuf);
     if (!service_client_last_ok(h->svc))
