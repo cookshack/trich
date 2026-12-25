@@ -154,7 +154,8 @@
       "194-global-keys-everywhere.sh",
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
-      "197-modeline-fill.sh"
+      "197-modeline-fill.sh",
+      "198-column-indicator.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -293,14 +294,15 @@
       "194-global-keys-everywhere.sh",
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
-      "197-modeline-fill.sh"
+      "197-modeline-fill.sh",
+      "198-column-indicator.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 134,
+      "feature": 135,
       "toplevel": 5,
-      "full": 139,
-      "fast": 130
+      "full": 140,
+      "fast": 131
     }
   },
   "logic_go": {
