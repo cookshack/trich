@@ -230,14 +230,14 @@ cat >"$TMP/script2.txt" <<'EOS'
 open-dir .
 dir move 1
 dir move -1
-dir select 0
+dir select 2
 dir enter
 dir up
 dir back
 dir up
 dir sort size
 dir sort name
-dir select 2
+dir select 1
 dir open split vertical
 text /*dir*/
 save
