@@ -131,7 +131,8 @@
       "169-dir-numeric-names.sh",
       "171-close-all-buffers.sh",
       "172-goto-trich-cwd.sh",
-      "173-dir-size-highlight.sh"
+      "173-dir-size-highlight.sh",
+      "175-docker-ui.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -248,14 +249,15 @@
       "169-dir-numeric-names.sh",
       "171-close-all-buffers.sh",
       "172-goto-trich-cwd.sh",
-      "173-dir-size-highlight.sh"
+      "173-dir-size-highlight.sh",
+      "175-docker-ui.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 111,
+      "feature": 112,
       "toplevel": 5,
-      "full": 116,
-      "fast": 108
+      "full": 117,
+      "fast": 109
     }
   },
   "logic_go": {

@@ -6152,3 +6152,34 @@ coverage: `tests/143-process-detail-actions.sh` (PPMs for detail open/close/
 scroll, log open/scroll/close, live refresh/vanished row, copy/focus/log happy
 paths, y/n/Cancel, stale selection, out-of-scope denial, no destructive
 commands and secret/token/log-content non-leak).
+
+
+## Native Docker Containers/Details host UI (todo 136)
+
+The host consumes the additive bounded service `docker` op contract (todo 135)
+without running Docker/subprocesses on the host: `docker` opens/reuses the
+Docker Containers surface, `g`/`refresh docker` re-lists, `Enter`/click or
+`docker details` opens selected-row details (split/other-pane via `o`,
+`show details other pane`), `b`/Back returns to the list, and `s`/
+`stop container`/stop-icon click opens the native y/n/Cancel confirmation
+prompt. Selection, scroll/PageUp/PageDown, q bury, Escape/C-g close, splits,
+tabs, windowed updates, focus/modeline hooks, and `describe-key`/A-x/script
+dispatch follow existing special-view conventions. List/detail/loading/empty/
+error/unavailable/timeout/truncated/cancelled/stale states are rendered in
+bounded, redacted rows (controls/ANSI/URLs/paths/secrets sanitized); details
+show breadcrumb/fields with bounded values. Capability negotiation follows
+the service contract (`docker` hello capability; host-window `--host-token-file`
+required) and role/capability denials are structured no-mutation states with
+safe `host_docker_*` logs (no raw target ids/tokens/secrets/paths). The 135
+`stop` contract is deliberately deferred owner policy: host surfaces
+`stop_enabled:false`/`stop_policy:deferred`/`owner_approval_required` and logs
+`capability_denied` / `no_mutation=1` without sending a stop op; approved-stop
+confirmation/success/error/stale paths are covered through the fake-service
+fixture. Headless coverage is `tests/175-docker-ui.sh` (list/details/back/
+split/other/refresh, pointer/key/command/A-x/describe/script/bury/close hooks,
+prompt confirm, all states/denials, redaction, themes/narrow/tiny/scale2/
+windowed/partial-full PPM parity, token/secret non-leak). Note: the merged 135
+backend does not yet register `docker`/`docker-details` builtin surfaces in
+the service, so real-service end-to-end host use remains blocked on that
+additive registration; 175 uses a fake 135-contract fixture. The host side
+does not mutate Docker state directly and never leaks container/token data.

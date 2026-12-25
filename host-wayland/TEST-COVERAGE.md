@@ -69,12 +69,12 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `106` current feature scripts are listed below, including recovered
+- All `112` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
   defaults for new sessions), todo 133 `166-modified-on-disk-popup.sh`, and todo 138 `167-prompt-panel.sh`;
-  the `144`–`169` series is continuous (`169` todo 142); `171-close-all-buffers.sh` is todo 141.
+  the `144`–`169` series is continuous (`169` todo 142); `171-close-all-buffers.sh` is todo 141; `175-docker-ui.sh` is todo 136 host Docker Containers/Details UI.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
@@ -208,6 +208,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `171-close-all-buffers.sh` | fast + full | E2E real-Wayland | Todo 141 global `close buffer`/`C-x k` across Code/container-backed sessions, shell/compile output, top/processes, host prompts, persistent builtins, Dir, Markdown and editable buffers; metadata `contexts=service,core modes=global`; C-x k/A-x/command run/profile/C-c k/describe-key routing; real container-backed Code stop only its own supervisor/container leaving other session alive; output cancel, processes sampler stop, prompt/builtin special close, dirty editable y/n prompt, close-tab separation, PPM ink and token/supervisor-secret non-leak. |
 | `172-goto-trich-cwd.sh` | fast + full | E2E real-Wayland | Todo 147 `A-g e`/`goto trich` opens the resolved checkout/app directory as an absolute normalized open-dir target from every focused surface/buffer under the 106 per-buffer cwd model (editable/Dir in repo subdir, Dir/file in `~/tmp`, outside-workspace Dir, profile `go tmp` place, `@home` alias Dir, split panes, Markdown, shell output, Code, restored relative/absolute split Dir with mismatched focus); asserts `host_goto ... path=<checkout> ok=1 response_ok=1 result=ok`, `window_request op=open-dir` absolute path, active `Dir <checkout>` listing entries, `A-g t` still lands tmp, `command run open dir` explicit workspace base still opens workspace root, direct/A-x goto trich dispatch, PPM ink and token/secret non-leak. |
 | `173-dir-size-highlight.sh` | fast + full | E2E real-Wayland | Todo 144 Bred `dir-size-thou` Dir size column thousands-group highlight: `<1000` plain; `1000..999999` highlighted thousands group + plain remainder; `>=1000000` plain millions + padded highlighted thousands group + plain remainder; no comma separators; files/directories/links/marked/selected rows; right alignment and >9-digit clipping; unknown stat `?` plain; dark/light/modern-dark/modern-light PPM segment colors (existing palette syntax keyword = Bred `--clr-syntax1` mapping); live theme switch PPM equality; partial/full redraw parity; narrow/x-scroll clipping; scale=2; pointer size-cell hit unchanged; token/secret non-leak. |
+| `175-docker-ui.sh` | fast + full | E2E real-Wayland | Todo 136 native host-only Docker Containers/Details UI over the additive 135 service `docker` op contract: `docker` list/open/reuse, row selection/scroll, `g`/`Enter`/click detail, `o` other-pane, `b` back, split/tab/windowed updates, capability/role/unavailable/empty/loading/error/timeout/truncated/cancelled/stale isolation; deferred stop owner policy (`stop_enabled:false`/`stop_policy:deferred`/`owner_approval_required`, `capability_denied`/`no_mutation`, no stop op) plus approved fake-service y/n/Escape stop confirm success/error/stale handling; sanitizer controls/ANSI/secrets/URL/path redaction and host logs; themes dark/light/modern-dark/modern-light, narrow/tiny/scale2/windowed, partial/full PPM parity; token/secret non-leak. |
 | `163-top-options-polish.sh` | fast + full | E2E real-Wayland | Todo 064 built-in top options/polish: top.* option schema values through profile layers (sampling interval, sort defaults, command mode full/comm, summary visibility, hidden columns, units), Options overlay display/toggle/set/delete/reset with validation, window-only bounded filter prompt history, expanded top sort commands/keyboard/click parity, dynamic header geometry, theme/font zoom, pending/prompt precedence, and secret/token non-leak in logs/PPM. |
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
 | `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent` options seed new Code session provider/model/variant defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
@@ -363,7 +364,8 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/167-prompt-panel.sh` is the todo 138 prominent editable prompt
   panel coverage.  `tests/172-goto-trich-cwd.sh` is the todo 147 goto-trich
   per-buffer-cwd absolute open-dir coverage; `tests/173-dir-size-highlight.sh`
-  is the todo 144 Dir size thousands highlight coverage.
+  is the todo 144 Dir size thousands highlight coverage; `tests/175-docker-ui.sh`
+  is the todo 136 native host Docker Containers/Details UI coverage.
 
 ## Fast/full classification summary
 
