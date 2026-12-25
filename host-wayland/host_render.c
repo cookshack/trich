@@ -11935,6 +11935,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
 
           if (uy < body_y0 + r * h->line_h)
             uy = body_y0 + r * h->line_h;
+          /* Focused: same orange as the current-line gutter number; inactive:
+           * 40% orange active_line_dim (todo 164). */
           buf_fill_color(b, ux0, uy, x1 - s, uy + s,
                          host_active_line_color(pal, focused));
         }
@@ -11975,6 +11977,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (cx >= text_x0 && cx < text_x1) {
             if (cw < 2)
               cw = 2;
+            /* Cursor block shares the active-line/gutter-active orange. */
             buf_fill_color(b, cx, cy + s, cx + cw, cy + h->line_h - s,
                            pal->cursor);
           }

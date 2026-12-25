@@ -471,7 +471,8 @@ const darkBg = [ 0, 43, 54 ], darkBar = [ 21, 65, 75 ]
 const oldDarkBg = [ 30, 30, 30 ], oldDarkBar = [ 40, 40, 40 ]
 const lightBg = [ 253, 246, 227 ], lightFill = [ 238, 232, 213 ]
 const lightText = [ 88, 110, 117 ], lightDim = [ 101, 123, 131 ]
-const promptBg = [ 232, 234, 216 ], blue = [ 38, 139, 210 ], border = [ 147, 161, 161 ]
+const promptBg = [ 232, 234, 216 ], blue = [ 38, 139, 210 ],
+  orange = [ 220, 50, 47 ], border = [ 147, 161, 161 ]
 const selectBg = [ 203, 225, 223 ], diffAdd = [ 206, 219, 203 ], diffDel = [ 243, 187, 173 ]
 const darkPrompt = [ 8, 64, 72 ], oldDarkPrompt = [ 50, 38, 34 ]
 
@@ -584,8 +585,10 @@ if (count(lc, lightText, 9, 20, lc.w - 9, lc.h - 10) < 40)
   fail('light core missing dark readable buffer text ink (base01)')
 if (count(lc, lightDim, 0, 0, lc.w, 20) < 20)
   fail('light core missing dim status ink (base00)')
-if (count(lc, blue, 0, 0, lc.w, lc.h) < 2)
-  fail('light core missing blue cursor accent')
+if (count(lc, orange, 0, 0, lc.w, lc.h) < 2)
+  fail('light core missing orange cursor/active-line accent')
+if (count(dc, orange, 0, 0, dc.w, dc.h) < 2)
+  fail('dark core missing orange cursor/active-line accent')
 
 const sd = readPPM(path.join(dir, 'service-dark.ppm'))
 assertPx(sd, 795, 250, darkBg, 'service dark background')

@@ -4,13 +4,15 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# 177. Todo 128 Bred-parity active-line underline color:
-# focused editable underline uses the exact cursor palette color; inactive
-# panes use active_line_dim (40% cursor over background); core-local and
-# service editable panes; all four palettes dark/light/modern-dark/
-# modern-light; split focus swaps; live theme switch redraw; partial/full
-# redraw parity; cursor geometry preserved; old red/washed-out active-line
-# colors gone; token/secret non-leak.
+# 177. Todo 128/164 Bred-parity active-line underline/cursor color:
+# focused editable underline and cursor use the exact cursor palette color,
+# which since todo 164 is the focused current-line gutter-number orange
+# (active_line == cursor == gutter_active_fg); inactive panes use
+# active_line_dim (40% orange over background); core-local and service
+# editable panes; all four palettes dark/light/modern-dark/modern-light; split
+# focus swaps; live theme switch redraw; partial/full redraw parity; cursor
+# geometry preserved; old blue/red/washed-out active-line colors gone;
+# token/secret non-leak.
 
 AL_DIR="$TMP/active-line"
 AL_WORK="$AL_DIR/work"
@@ -89,20 +91,24 @@ function count(im, color, x0, y0, x1, y1) {
 }
 const PALETTES = {
   dark: {
-    cursor: [ 38, 139, 210 ], dim: [ 15, 81, 116 ],
+    cursor: [ 220, 50, 47 ], dim: [ 88, 46, 51 ],
     oldActive: [ 110, 47, 51 ], oldDim: [ 33, 44, 53 ],
+    oldBlue: [ 38, 139, 210 ],
   },
   light: {
-    cursor: [ 38, 139, 210 ], dim: [ 167, 203, 220 ],
+    cursor: [ 220, 50, 47 ], dim: [ 240, 168, 155 ],
     oldActive: [ 237, 148, 137 ], oldDim: [ 248, 217, 200 ],
+    oldBlue: [ 38, 139, 210 ],
   },
   'modern-dark': {
-    cursor: [ 88, 166, 255 ], dim: [ 43, 77, 116 ],
+    cursor: [ 255, 166, 87 ], dim: [ 110, 77, 49 ],
     oldActive: [ 33, 38, 45 ], oldDim: [ 18, 23, 30 ],
+    oldBlue: [ 88, 166, 255 ],
   },
   'modern-light': {
-    cursor: [ 9, 105, 218 ], dim: [ 157, 195, 240 ],
+    cursor: [ 188, 76, 0 ], dim: [ 228, 183, 153 ],
     oldActive: [ 234, 238, 242 ], oldDim: [ 246, 248, 250 ],
+    oldBlue: [ 9, 105, 218 ],
   },
 }
 function parseKv(text) {
@@ -140,6 +146,8 @@ function checkCore(name, palette) {
   if (count(im, p.oldActive, x0, uy, x1, uy + scale) !== 0 ||
       count(im, p.oldDim, x0, uy, x1, uy + scale) !== 0)
     fail('core ' + palette + ' focused underline rendered old active-line color')
+  if (count(im, p.oldBlue, x0, uy, x1, uy + scale) !== 0)
+    fail('core ' + palette + ' focused underline rendered old blue cursor color')
   const cursorX = textX0
   const cursorY0 = top + row * lineH + scale
   const cursorY1 = top + (row + 1) * lineH - scale
@@ -289,20 +297,24 @@ function count(im, color, x0, y0, x1, y1) {
 }
 const PALETTES = {
   dark: {
-    cursor: [ 38, 139, 210 ], dim: [ 15, 81, 116 ],
+    cursor: [ 220, 50, 47 ], dim: [ 88, 46, 51 ],
     oldActive: [ 110, 47, 51 ], oldDim: [ 33, 44, 53 ],
+    oldBlue: [ 38, 139, 210 ],
   },
   light: {
-    cursor: [ 38, 139, 210 ], dim: [ 167, 203, 220 ],
+    cursor: [ 220, 50, 47 ], dim: [ 240, 168, 155 ],
     oldActive: [ 237, 148, 137 ], oldDim: [ 248, 217, 200 ],
+    oldBlue: [ 38, 139, 210 ],
   },
   'modern-dark': {
-    cursor: [ 88, 166, 255 ], dim: [ 43, 77, 116 ],
+    cursor: [ 255, 166, 87 ], dim: [ 110, 77, 49 ],
     oldActive: [ 33, 38, 45 ], oldDim: [ 18, 23, 30 ],
+    oldBlue: [ 88, 166, 255 ],
   },
   'modern-light': {
-    cursor: [ 9, 105, 218 ], dim: [ 157, 195, 240 ],
+    cursor: [ 188, 76, 0 ], dim: [ 228, 183, 153 ],
     oldActive: [ 234, 238, 242 ], oldDim: [ 246, 248, 250 ],
+    oldBlue: [ 9, 105, 218 ],
   },
 }
 function parseKv(text) {
@@ -408,6 +420,9 @@ function checkServiceRun(name) {
           count(im, p.oldDim, x0, uy, x1, uy + scale) !== 0)
         fail(name + ' step ' + stepNo + ' ' + palette + ' pane ' + id +
              ' underline rendered old active-line color')
+      if (count(im, p.oldBlue, x0, uy, x1, uy + scale) !== 0)
+        fail(name + ' step ' + stepNo + ' ' + palette + ' pane ' + id +
+             ' underline rendered old blue cursor color')
       const boxX0 = textX0
       const boxY0 = top + row * lineH + scale
       const boxY1 = top + (row + 1) * lineH - scale
@@ -463,4 +478,4 @@ if grep -aFq "$AL_SERVICE_TOKEN" "$AL_DIR_STEPS"/partial/*.ppm \
   echo "test: 177 service token leaked into PPM" >&2
   exit 1
 fi
-echo "test: PASS 177 active-line underline cursor color (core+service, four palettes, focus/partial/full/token)"
+echo "test: PASS 177 active-line underline cursor orange color (core+service, four palettes, focus/partial/full/token)"

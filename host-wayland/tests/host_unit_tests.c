@@ -622,10 +622,16 @@ static void test_dir_size_format(void) {
 
 static void test_active_line_palette(void) {
   static const int expected_dim[4][3] = {
-    { 0x0f, 0x51, 0x74 }, /* solarized dark */
-    { 0xa7, 0xcb, 0xdc }, /* solarized light */
-    { 0x2b, 0x4d, 0x74 }, /* modern dark */
-    { 0x9d, 0xc3, 0xf0 }, /* modern light */
+    { 0x58, 0x2e, 0x33 }, /* solarized dark */
+    { 0xf0, 0xa8, 0x9b }, /* solarized light */
+    { 0x6e, 0x4d, 0x31 }, /* modern dark */
+    { 0xe4, 0xb7, 0x99 }, /* modern light */
+  };
+  static const int expected_gutter_dim[4][3] = {
+    { 0x26, 0x8b, 0xd2 }, /* solarized dark (inactive gutter number stays blue) */
+    { 0x26, 0x8b, 0xd2 }, /* solarized light */
+    { 0x58, 0xa6, 0xff }, /* modern dark */
+    { 0x09, 0x69, 0xda }, /* modern light */
   };
   Host h;
   int id;
@@ -645,17 +651,41 @@ static void test_active_line_palette(void) {
               "active_line green equals cursor green");
     CHECK_INT(pal->active_line.b, pal->cursor.b,
               "active_line blue equals cursor blue");
+    CHECK_INT(pal->cursor.r, pal->gutter_active_fg.r,
+              "cursor red equals gutter_active_fg red");
+    CHECK_INT(pal->cursor.g, pal->gutter_active_fg.g,
+              "cursor green equals gutter_active_fg green");
+    CHECK_INT(pal->cursor.b, pal->gutter_active_fg.b,
+              "cursor blue equals gutter_active_fg blue");
+    CHECK_INT(pal->active_line.r, pal->gutter_active_fg.r,
+              "active_line red equals gutter_active_fg red");
+    CHECK_INT(pal->active_line.g, pal->gutter_active_fg.g,
+              "active_line green equals gutter_active_fg green");
+    CHECK_INT(pal->active_line.b, pal->gutter_active_fg.b,
+              "active_line blue equals gutter_active_fg blue");
     CHECK_INT(pal->active_line_dim.r, expected_dim[id][0],
               "active_line_dim red table");
     CHECK_INT(pal->active_line_dim.g, expected_dim[id][1],
               "active_line_dim green table");
     CHECK_INT(pal->active_line_dim.b, expected_dim[id][2],
               "active_line_dim blue table");
+    CHECK_INT(pal->gutter_active_dim_fg.r, expected_gutter_dim[id][0],
+              "gutter_active_dim_fg red stays documented dim blue");
+    CHECK_INT(pal->gutter_active_dim_fg.g, expected_gutter_dim[id][1],
+              "gutter_active_dim_fg green stays documented dim blue");
+    CHECK_INT(pal->gutter_active_dim_fg.b, expected_gutter_dim[id][2],
+              "gutter_active_dim_fg blue stays documented dim blue");
     focused = host_active_line_color(pal, 1);
     inactive = host_active_line_color(pal, 0);
     CHECK_INT(focused.r, pal->cursor.r, "focused underline red = cursor");
     CHECK_INT(focused.g, pal->cursor.g, "focused underline green = cursor");
     CHECK_INT(focused.b, pal->cursor.b, "focused underline blue = cursor");
+    CHECK_INT(focused.r, pal->gutter_active_fg.r,
+              "focused underline red = gutter_active_fg");
+    CHECK_INT(focused.g, pal->gutter_active_fg.g,
+              "focused underline green = gutter_active_fg");
+    CHECK_INT(focused.b, pal->gutter_active_fg.b,
+              "focused underline blue = gutter_active_fg");
     CHECK_INT(inactive.r, pal->active_line_dim.r,
               "inactive underline red = active_line_dim");
     CHECK_INT(inactive.g, pal->active_line_dim.g,

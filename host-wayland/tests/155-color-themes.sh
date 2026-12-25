@@ -587,6 +587,7 @@ const pal = {
   dark: {
     bg: [ 13, 17, 23 ], bar: [ 22, 27, 34 ], text: [ 201, 209, 217 ],
     dim: [ 139, 148, 158 ], emph: [ 240, 246, 252 ], blue: [ 88, 166, 255 ],
+    orange: [ 255, 166, 87 ],
     selected: [ 31, 58, 95 ], diffAddBg: [ 22, 58, 42 ], diffDelBg: [ 74, 29, 34 ],
     keyword: [ 255, 123, 114 ], string: [ 126, 231, 135 ], comment: [ 139, 148, 158 ],
     overlay: [ 22, 27, 34 ], prompt: [ 28, 33, 40 ], divider: [ 48, 54, 61 ],
@@ -594,6 +595,7 @@ const pal = {
   light: {
     bg: [ 255, 255, 255 ], bar: [ 246, 248, 250 ], text: [ 36, 41, 47 ],
     dim: [ 87, 96, 106 ], emph: [ 31, 35, 40 ], blue: [ 9, 105, 218 ],
+    orange: [ 188, 76, 0 ],
     selected: [ 221, 244, 255 ], diffAddBg: [ 218, 251, 225 ], diffDelBg: [ 255, 235, 233 ],
     keyword: [ 207, 34, 46 ], string: [ 17, 99, 41 ], comment: [ 87, 96, 106 ],
     overlay: [ 246, 248, 250 ], prompt: [ 246, 248, 250 ], divider: [ 208, 215, 222 ],
@@ -624,11 +626,12 @@ function checkModern(name, theme, checks, description) {
 }
 for (const theme of [ 'dark', 'light' ]) {
   const p = pal[theme]
-  // Editor: tree-sitter keyword/string/comment + background/text/gutter.
+  // Editor: tree-sitter keyword/string/comment + background/text/gutter +
+  // cursor/active-line/current-gutter orange (todo 164).
   checkModern('s-editor-' + theme, theme, [
     [ p.keyword, 20 ], [ p.string, 20 ], [ p.comment, 20 ],
-    [ p.bar, 1000 ], [ p.blue, 2 ],
-  ], 'editor syntax/top bar/cursor')
+    [ p.bar, 1000 ], [ p.blue, 2 ], [ p.orange, 2 ],
+  ], 'editor syntax/top bar/cursor orange')
   const synColor = (state, color) => Math.max(0, ...stepFiles(state).map(s => count(s.im, color)))
   const edSynKw = synColor('s-editor-dark', pal.dark.keyword)
   const edNoKw = synColor('s-editor-dark-nosyntax', pal.dark.keyword)

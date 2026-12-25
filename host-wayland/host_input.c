@@ -2493,6 +2493,7 @@ void draw_cursor(Host *h, ShmBuffer *b) {
 
       if (uy < h->content_top + (line - h->scroll_top) * h->line_h)
         uy = h->content_top + (line - h->scroll_top) * h->line_h;
+      /* Core-local active-line underline uses the cursor/gutter-active orange. */
       buf_fill_color(b, ux0, uy, b->w - h->margin_px, uy + s,
                      host_active_line_color(pal, 1));
     }
@@ -2503,6 +2504,7 @@ void draw_cursor(Host *h, ShmBuffer *b) {
     cw = 2 * s;
     if (cw < 2)
       cw = 2;
+    /* Core-local cursor block matches the active-line/gutter-active orange. */
     buf_fill_color(b, x, y + s, x + cw, y + h->line_h - s, pal->cursor);
   }
 }

@@ -1473,9 +1473,10 @@ M5 host cockpit (M5-T3, pure service client):
   is unchanged; the host parses additive `listing.entries`/`listing.header`
   metadata and falls back to the old line text if it is absent. Editable panes
   draw Trich's thin active-line underline under the cursor line using the
-  exact cursor color in focused panes and `active_line_dim` (the cursor hue
-  dimmed toward the background) in inactive panes; core panes do the same for
-  their single cursor line. `tests/150-dir-header.sh` covers absolute workspace/root/nested/
+  same warm orange as the focused current-line gutter number in focused panes
+  (`active_line == cursor == gutter_active_fg`) and `active_line_dim` (that
+  orange dimmed 40% toward the background) in inactive panes; core panes do
+  the same for their single cursor line, and prompt cursors reuse `pal->cursor`. `tests/150-dir-header.sh` covers absolute workspace/root/nested/
   @samples header clicks, row-click geometry below the header, clear-marks
   control, marks/selection/scroll/windowed bounds, no parent row, dark/light
   PPM header link color and redaction; `tests/173-dir-size-highlight.sh`
@@ -2427,7 +2428,7 @@ state without reparsing theme-independent syntax spans.
 | `text_dim` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
 | `text_emph` | `#fdf6e3` | `#002b36` | `#f0f6fc` | `#1f2328` |
 | `tab_text` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
-| `cursor` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
+| `cursor` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
 | `dir_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
 | `code_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
 | `selection_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
@@ -2437,8 +2438,8 @@ state without reparsing theme-independent syntax spans.
 | `overlay_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
 | `overlay_border` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
 | `overlay_selected_bg` | `#083e55` | `#cbe1df` | `#1f3a5f` | `#ddf4ff` |
-| `active_line` | `#268bd2` | `#268bd2` | `#58a6ff` | `#0969da` |
-| `active_line_dim` | `#0f5174` | `#a7cbdc` | `#2b4d74` | `#9dc3f0` |
+| `active_line` | `#dc322f` | `#dc322f` | `#ffa657` | `#bc4c00` |
+| `active_line_dim` | `#582e33` | `#f0a89b` | `#6e4d31` | `#e4b799` |
 | `gutter_bg` | `#15414b` | `#eee8d5` | `#161b22` | `#f6f8fa` |
 | `gutter_fg` | `#839496` | `#657b83` | `#8b949e` | `#57606a` |
 | `gutter_border` | `#244d56` | `#efe9d8` | `#30363d` | `#d0d7de` |
@@ -2459,18 +2460,29 @@ with pairwise token RGB distance >=35.6 and >=29.1; modern body
 minimum contrast remains 3.74:1 / 3.57:1 (threshold 3.5:1). Modern background
 is `#0d1117`/`#ffffff` with `#161b22`/`#f6f8fa` layered surfaces.
 
-Active-line underline follows Bred parity: focused editable panes use the exact
-cursor color (`active_line == cursor` in all four palettes), while inactive
-editable panes use `active_line_dim`, derived as 40% cursor blended over the
-background. This intentionally replaces the old red-tinted/washed-out Solarized
-`#6e2f33`/`#ed9489` and pale modern underline values; cursor, gutter,
-selection, diff and other UI tokens are unchanged. Focused and inactive
-underline colors are enforced in `syntax/palette/check_palette.py`,
-`host-wayland/tests/host_unit_tests.c`, and
-`tests/177-active-line-color.sh` (core-local + service editable PPM probes
-across dark/light/modern-dark/modern-light, split focus swap, live theme
-switch, partial/full redraw parity, cursor geometry, and token/secret
-non-leak).
+Active-line underline and cursor follow Bred parity (todo 164): focused
+editable panes use the same orange as the focused current-line gutter number
+(`active_line == cursor == gutter_active_fg` in all four palettes), while
+inactive editable panes use `active_line_dim`, derived as 40% of that orange
+blended over the background. This replaces the old blue cursor/active-line
+(`#268bd2`/`#58a6ff`/`#0969da`) and the earlier red-tinted/washed-out Solarized
+`#6e2f33`/`#ed9489` underline values. `gutter_active_dim_fg` (the inactive-pane
+current-line gutter number) intentionally stays the documented dim blue
+`#268bd2`/`#58a6ff`/`#0969da`; no new palette field or theme-engine change is
+added, and selection/diff/other UI tokens are unchanged. Prompt-panel/goto-line
+cursors reuse `pal->cursor`, so they also render orange. Checked focused/inactive
+underline contrasts: `#dc322f` on Solarized dark `#002b36` 3.25:1, on light
+`#fdf6e3` 4.29:1; modern dark `#ffa657` on `#0d1117` 9.77:1; modern light
+`#bc4c00` on `#ffffff` 5.03:1; inactive dims 1.325:1 / 1.81:1 / 2.50:1 / 1.82:1
+(Solarized dark 40% blend `#582e33` legitimately sits just under the former
+1.4 floor, so `check_palette.py` uses a documented 1.3:1 inactive decorative
+underline floor and records measured values in its PASS summary). Relations
+are enforced in `syntax/palette/check_palette.py`,
+`host-wayland/tests/host_unit_tests.c`, `tests/177-active-line-color.sh`, and
+`tests/196-active-line-cursor-orange.sh` (core-local + service editable PPM
+probes across dark/light/modern-dark/modern-light, split focus swap, live theme
+switch, partial/full redraw parity, cursor geometry, gutter-number color
+parity, and token/secret non-leak).
 
 Photorealism/behavior notes: focused Dir rows, Code selected rows, host prompts
 (status fill + top border), execute/session-picker/attention overlays, the

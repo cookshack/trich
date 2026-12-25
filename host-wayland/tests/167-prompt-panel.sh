@@ -289,7 +289,9 @@ const typed = readPPM(stepFile(3))
 const home = readPPM(stepFile(7))
 const canceled = readPPM(stepFile(12))
 const bg = [ 0, 43, 54 ], statusBg = [ 21, 65, 75 ], promptBg = [ 8, 64, 72 ]
-const cursorColor = [ 38, 139, 210 ], textEmph = [ 253, 246, 227 ]
+// Prompt-panel cursor reuses pal->cursor; since todo 164 Solarized dark
+// cursor is the same orange as the active-line/current-gutter accent.
+const cursorColor = [ 220, 50, 47 ], textEmph = [ 253, 246, 227 ]
 const hdrCount = count(open, statusBg, panelX, headerY, panelX + panelW, headerY + lineH)
 if (hdrCount < panelW * lineH * 0.5)
   fail('compile panel header fill missing count=' + hdrCount)

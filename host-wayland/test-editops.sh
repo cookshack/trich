@@ -1415,9 +1415,10 @@ if (mode === 'windowed') {
     fail('windowed click step 17 line/col/offset wrong: ' + JSON.stringify(step(17).clicks))
 }
 // PPM cursor-color probe below the focused pane's top nb0 bar and right of
-// the left focus border (dark cursor = 38,139,210). Todo 128: the focused
-// active-line underline now uses the same cursor color, so exclude the
-// active-line underline row and count only the vertical cursor bar pixels.
+// the left focus border (dark cursor = 220,50,47, same orange as the focused
+// active-line underline and current-line gutter number per todo 164). Exclude
+// the active-line underline row and gutter rects and count only the vertical
+// cursor bar pixels.
 let cursorVp = null
 let cursorPaneY = 0
 for (const line of lines) {
@@ -1448,6 +1449,12 @@ function readPpm(file) {
   else p++
   return { w, h, data: b.subarray(p) }
 }
+const cursorGutters = []
+for (const line of lines) {
+  const gm = line.match(/^info gutter surface=editable .* x0=(\d+) gutter_right=(\d+)/)
+  if (gm && !cursorGutters.some(g => g.x0 === Number(gm[1]) && g.right === Number(gm[2])))
+    cursorGutters.push({ x0: Number(gm[1]), right: Number(gm[2]) })
+}
 function cursorPixels(file) {
   const im = readPpm(file)
   let n = 0
@@ -1460,8 +1467,11 @@ function cursorPixels(file) {
         ((y - cursorChromeBottom) % cursorVp.lineH) === cursorVp.lineH - 1)
       continue
     for (let x = 12; x < im.w - 8; x++) {
+      // The focused current-line gutter number shares the cursor orange.
+      if (cursorGutters.some(g => x >= g.x0 && x < g.right))
+        continue
       const i = (y * im.w + x) * 3
-      if (im.data[i] === 38 && im.data[i + 1] === 139 && im.data[i + 2] === 210)
+      if (im.data[i] === 220 && im.data[i + 1] === 50 && im.data[i + 2] === 47)
         n++
     }
   }
@@ -1759,12 +1769,12 @@ for (let i = 0; i < exp.length; i++) {
           ((y - chromeBottom) % vp.lineH) === vp.lineH - 1)
         continue
       for (let x = 12; x < w; x++) {
-        // Inactive-line gutter numbers use the same blue as the cursor;
+        // The focused current-line gutter number shares the cursor orange;
         // mask the gutter rects found in the info gutter logs.
         if (gutters.some(g => x >= g.x0 && x < g.right))
           continue
         const k = p + (y * w + x) * 3
-        if (b[k] === 38 && b[k + 1] === 139 && b[k + 2] === 210)
+        if (b[k] === 220 && b[k + 1] === 50 && b[k + 2] === 47)
           colCount[x]++
       }
     }
