@@ -136,10 +136,11 @@ for (const n of [9, 10, 19]) {
   if (reqs.length !== 0)
     fail('horizontal step ' + n + ' sent a scroll request: ' + JSON.stringify(reqs))
 }
-// 81 logical lines (80 written + trailing newline) minus 17 content rows
-// below the per-pane modeline clamps bottom scroll at first_line=64.
-if (!panes.some(l => /pane=pane-[0-9][0-9]* .*first_line=64 /.test(l)))
-  fail('service pane did not scroll to first_line=64: ' + JSON.stringify(panes.slice(-4)))
+// 81 logical lines (80 written + trailing newline) minus 18 content rows
+// below the per-pane modeline clamps bottom scroll at first_line=63. The
+// no-tab host (156/157) reclaims the old tab-bar row for one extra row.
+if (!panes.some(l => /pane=pane-[0-9][0-9]* .*first_line=63 /.test(l)))
+  fail('service pane did not scroll to first_line=63: ' + JSON.stringify(panes.slice(-4)))
 if (panes.filter(l => /pane=pane-[0-9][0-9]* /.test(l)).length < 2)
   fail('service_pane scroll logs missing: ' + JSON.stringify(panes))
 NODE
