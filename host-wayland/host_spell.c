@@ -331,7 +331,7 @@ static int host_spell_load_file(const char *path, const char **reason_out) {
 static int host_spell_load_resolved(const char **reason_out) {
   const char *env = getenv("TRICH_SPELL_DICTIONARY");
   char app[4096];
-  char cand[4096];
+  char cand[4200];
   const char *reasons[4] = { NULL, NULL, NULL, NULL };
   int n = 0;
 
@@ -793,7 +793,7 @@ void host_spell_check(const char *word, HostSpellResult *out) {
   host_spell_ascii_lower(term);
   qlen = host_spell_word_cps(term, strlen(term), qcps,
                              HOST_SPELL_QUERY_CP_CAP);
-  if (qlen == 0 || qlen >= HOST_SPELL_QUERY_CP_CAP) {
+  if (qlen == 0 || qlen >= (int)HOST_SPELL_QUERY_CP_CAP) {
     out->status = HOST_SPELL_UNKNOWN;
     snprintf(out->message, sizeof(out->message), "%s", "??");
     return;

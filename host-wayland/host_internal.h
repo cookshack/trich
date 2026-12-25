@@ -3458,6 +3458,8 @@ int host_open_session_picker(Host *h);
 int host_open_attention_overlay(Host *h);
 void host_prompt_open_question(Host *h, const ServiceViewEntry *e);
 int host_prompt_submit(Host *h);
+int host_spell_prompt_check(Host *h, const char *text);
+int host_spell_prompt_check(Host *h, const char *text);
 void host_prompt_confirm_action_log(Host *h, const char *action,
                                            int choice, const char *source);
 int host_quit_kind(const char *kind);

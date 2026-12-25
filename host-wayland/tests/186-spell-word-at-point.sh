@@ -247,7 +247,6 @@ key Enter
 command run spell check word at point
 EOF
 run_spell main "$S/main.txt" --width 800 --height 400
-cp "$S/run-main/out" /tmp/opencode/151-main.out
 
 # Secret/token non-leak across all host/helper/service logs and PPMs.
 for f in "$S"/run-main/* "$S/runtime"/* "$S/svc.out" "$S/svc.err"; do
