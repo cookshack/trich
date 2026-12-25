@@ -400,7 +400,7 @@ function one(list, re, desc) {
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-6)))
 }
 for (let n = 1; n <= 3; n++)
-  if (!/^info script_step index=\d+ command=.* seq=\d+ focus=view-1 active_pane=pane-1 .*active_title="Code: Row actions"/.test(steps[n].line))
+  if (!/^info script_step index=\d+ command=.* seq=\d+ focus=view-1 active_pane=pane-0 .*active_title="Code: Row actions"/.test(steps[n].line))
     fail('readonly step ' + n + ' did not stay on focused Code: ' + steps[n].line)
 if (!/response_ok=0 response_code=capability_denied /.test(steps[3].line))
   fail('readonly submit step expected capability_denied: ' + steps[3].line)
