@@ -77,8 +77,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   the `144`–`169` series is continuous (`169` todo 142); `171-close-all-buffers.sh` is todo 141;
   `174-cancelled-quit-close-buffer.sh` is todo 146; `175-docker-ui.sh` is todo 136 host Docker Containers/Details UI.
   `176-assist-spacing-headers.sh` is todo 148; `177-active-line-color.sh` is todo 128;
-  `179-clear-on-input.sh` is todo 134 clear-on-input status.
-  `181-first-line-mode.sh` is todo 149 first-line mode detection.
+  `179-clear-on-input.sh` is todo 134 clear-on-input status; `181-first-line-mode.sh` is todo 149 first-line mode detection.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
