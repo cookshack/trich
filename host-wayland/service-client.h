@@ -1069,7 +1069,13 @@ int service_client_docker(ServiceClient *c, int *id_out, const char *action,
                           char *errbuf, size_t errcap);
 int service_client_docker_pending(const ServiceClient *c);
 int service_client_take_docker(ServiceClient *c, ServiceDockerResult *out);
-
+/* Todo 135 additive hello docker_access contract: granted/actions plus the
+ * separate stop policy (`{granted,policy,reason}`; currently deferred). */
+int service_client_docker_access_present(const ServiceClient *c);
+int service_client_docker_granted(const ServiceClient *c);
+int service_client_docker_stop_granted(const ServiceClient *c);
+const char *service_client_docker_stop_policy(const ServiceClient *c);
+const char *service_client_docker_stop_reason(const ServiceClient *c);
 /* Send one asynchronous man page read request. Registers the request id in
  * the shared async table by kind so its response never clobbers serialized
  * sync response state and never blocks other service requests. Returns 0 on
