@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -25,11 +26,66 @@ import (
 // Values are path attempts (workspace-relative or absolute) resolved with the
 // todo 075 OS path-attempt policy; no secret/token values are derived here.
 
+// homeAttemptRoot returns the user's absolute HOME for leading-`~` path
+// attempts. HOME must be a non-empty, absolute, control-free path; when it is
+// unavailable expansion fails safely instead of guessing a filesystem root.
+func homeAttemptRoot() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" || servicePathHasControl(home) ||
+		!filepath.IsAbs(filepath.FromSlash(home)) {
+		return "", false
+	}
+	return filepath.ToSlash(filepath.Clean(filepath.FromSlash(home))), true
+}
+
+// expandHomePathAttempt expands a leading `~` or `~/...` attempt to an
+// absolute HOME path (todo 166), lexically normalized like any other absolute
+// 075 path attempt. Bare `~` names HOME; `~/../x` cleans under HOME using
+// normal absolute-path semantics. `~user` is rejected (ok=false) rather than
+// treated as a relative filename. Non-tilde attempts are returned unchanged.
+func expandHomePathAttempt(raw string) (string, bool) {
+	if raw == "" || servicePathHasControl(raw) {
+		return "", false
+	}
+	if raw == "~" {
+		home, ok := homeAttemptRoot()
+		if !ok {
+			return "", false
+		}
+		return home, true
+	}
+	if strings.HasPrefix(raw, "~/") {
+		home, ok := homeAttemptRoot()
+		if !ok {
+			return "", false
+		}
+		return path.Clean(home + filepath.ToSlash(raw[1:])), true
+	}
+	if strings.HasPrefix(raw, "~") {
+		return "", false
+	}
+	return raw, true
+}
+
+// requestRawIsAbsolute reports whether a raw user attempt is self-contained
+// (absolute OS path or leading-`~/` HOME path) and can bypass a missing
+// current-dir base under the todo 075 path-attempt policy.
+func requestRawIsAbsolute(raw string) bool {
+	if strings.HasPrefix(filepath.ToSlash(raw), "/") {
+		return true
+	}
+	return raw == "~" || strings.HasPrefix(raw, "~/")
+}
+
 func normalizeCwdAttempt(raw string) (string, bool) {
 	if raw == "" || !pathAttemptOK(raw) {
 		return "", false
 	}
-	clean := path.Clean(filepath.ToSlash(raw))
+	expanded, ok := expandHomePathAttempt(raw)
+	if !ok {
+		return "", false
+	}
+	clean := path.Clean(filepath.ToSlash(expanded))
 	if clean == "" {
 		clean = "."
 	}
@@ -37,9 +93,10 @@ func normalizeCwdAttempt(raw string) (string, bool) {
 }
 
 // joinCwdAttempt resolves a user path attempt against a base current dir
-// attempt. Absolute paths and bounded aliases are preserved; relative paths
-// (including `..`) are lexically joined onto the base. The result is still a
-// path attempt validated/attempted by the OS under todo 075.
+// attempt. Absolute paths, leading `~`/`~/` HOME paths, and bounded aliases
+// are preserved absolute; relative paths (including `..`) are lexically joined
+// onto the base. The result is still a path attempt validated/attempted by the
+// OS under todo 075.
 func joinCwdAttempt(base, raw string) string {
 	if raw == "" {
 		return raw
@@ -48,6 +105,11 @@ func joinCwdAttempt(base, raw string) string {
 		// Preserve bounded alias path attempts verbatim (including `..`
 		// components) so the alias confined-root resolver applies 075 rules.
 		return raw
+	}
+	if expanded, ok := expandHomePathAttempt(raw); !ok {
+		return raw
+	} else if expanded != raw {
+		return path.Clean(filepath.ToSlash(expanded))
 	}
 	cleanRaw := path.Clean(filepath.ToSlash(raw))
 	if strings.HasPrefix(cleanRaw, "/") {
@@ -365,15 +427,21 @@ func (s *contextService) requestCurrentDirBase(req *JsonVal) (base string, rec *
 	return base, rec, "", ""
 }
 
-func requestRawIsAbsolute(raw string) bool {
-	return strings.HasPrefix(filepath.ToSlash(raw), "/")
-}
-
 // requestPathAttempt resolves a raw user path for an op request against its
-// target view current directory (or workspace base when requested). An
-// absolute path attempt is self-contained: it bypasses missing-base no_buffer
-// errors while still flowing through the downstream 075 path validation.
+// target view current directory (or workspace base when requested). Absolute
+// paths and leading `~`/`~/` HOME paths are self-contained: they bypass
+// missing-base no_buffer errors while still flowing through the downstream 075
+// path validation. `~user`/control/drive invalid attempts are rejected
+// explicitly instead of silently resolving relative to a cwd.
 func (s *contextService) requestPathAttempt(req *JsonVal, raw string) (string, *serviceViewRec, string, string) {
+	if raw == "" || !pathAttemptOK(raw) {
+		return "", nil, "invalid_path", "invalid path attempt"
+	}
+	expanded, ok := expandHomePathAttempt(raw)
+	if !ok {
+		return "", nil, "invalid_path", "invalid path attempt"
+	}
+	raw = expanded
 	base, rec, code, msg := s.requestCurrentDirBase(req)
 	if code != "" {
 		if code == "no_buffer" && requestRawIsAbsolute(raw) {
@@ -384,5 +452,9 @@ func (s *contextService) requestPathAttempt(req *JsonVal, raw string) (string, *
 		}
 		return "", rec, code, msg
 	}
-	return joinCwdAttempt(base, raw), rec, "", ""
+	resolved := joinCwdAttempt(base, raw)
+	if resolved == "" || !pathAttemptOK(resolved) {
+		return "", rec, "invalid_path", "invalid path attempt"
+	}
+	return resolved, rec, "", ""
 }

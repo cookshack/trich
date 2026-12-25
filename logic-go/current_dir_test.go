@@ -2,6 +2,7 @@ package logic
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -787,6 +788,162 @@ func TestCurrentDirActivePaneBeatsMismatchedFocus(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(work, "a", "created.txt")); !os.IsNotExist(err) {
 		t.Fatalf("created file unexpectedly in focus cwd a: %v", err)
+	}
+}
+
+func TestCurrentDirTildeAbsoluteHomeAttempts(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home", "user")
+	work := filepath.Join(root, "work")
+	other := filepath.Join(root, "other")
+	for _, d := range []string{
+		home, filepath.Join(home, "tmp", "0"), work, filepath.Join(work, "sub"), other,
+	} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fruit := filepath.Join(home, "tmp", "0", "fruit")
+	if err := os.WriteFile(fruit, []byte("fruit\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "tmp", "0", "new.txt"), []byte(""), 0666); err != nil {
+		t.Fatal(err)
+	}
+	parentFile := filepath.Join(root, "home", "fruit-parent.txt")
+	if err := os.WriteFile(parentFile, []byte("parent\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "sub", "cwd.txt"), []byte("cwd\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+
+	// Helper-level classification: `~/` is an absolute HOME attempt, not
+	// relative to the base cwd; `./` still joins the base.
+	if got := joinCwdAttempt("sub", "~/tmp/0/fruit"); got != filepath.ToSlash(fruit) {
+		t.Fatalf("joinCwdAttempt tilde = %q, want %q", got, filepath.ToSlash(fruit))
+	}
+	if got := joinCwdAttempt("sub", "~"); got != filepath.ToSlash(home) {
+		t.Fatalf("joinCwdAttempt bare tilde = %q, want %q", got, filepath.ToSlash(home))
+	}
+	if got := joinCwdAttempt("sub", "~/../fruit-parent.txt"); got != filepath.ToSlash(parentFile) {
+		t.Fatalf("joinCwdAttempt tilde .. = %q, want %q", got, filepath.ToSlash(parentFile))
+	}
+	if got := joinCwdAttempt("sub", "./cwd.txt"); got != "sub/cwd.txt" {
+		t.Fatalf("joinCwdAttempt relative = %q, want sub/cwd.txt", got)
+	}
+	if got := resolveWorkPath(work, "~/tmp/0/fruit"); got != fruit {
+		t.Fatalf("resolveWorkPath tilde = %q, want %q", got, fruit)
+	}
+	if got := resolveWorkPath(work, "~"); got != home {
+		t.Fatalf("resolveWorkPath bare tilde = %q, want %q", got, home)
+	}
+	if !requestRawIsAbsolute("~/tmp/0/fruit") || !requestRawIsAbsolute("~") ||
+		requestRawIsAbsolute("~user/x") || requestRawIsAbsolute("sub/x") {
+		t.Fatal("requestRawIsAbsolute tilde classification mismatch")
+	}
+
+	svc, ioc := newShellTestService(t, work, "edit")
+	// Active buffer cwd is work/sub (unrelated to HOME).
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "sub/cwd.txt"})
+	if r["ok"] != true {
+		t.Fatalf("open sub/cwd.txt failed: %v", r)
+	}
+	viewWork := r["view_id"].(string)
+	req, msg := jsonParseText(`{"op":"open-file","path":"~/tmp/0/fruit"}`)
+	if req == nil {
+		t.Fatalf("parse request failed: %s", msg)
+	}
+	if resolved, _, code, emsg := svc.requestPathAttempt(req, "~/tmp/0/fruit"); code != "" ||
+		resolved != filepath.ToSlash(fruit) {
+		t.Fatalf("requestPathAttempt tilde = %q code=%s msg=%s", resolved, code, emsg)
+	}
+	// open-file existing ~/... works from the unrelated active cwd.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "~/tmp/0/fruit"})
+	if r["ok"] != true || r["path"] != filepath.ToSlash(fruit) {
+		t.Fatalf("open-file tilde = %v", r)
+	}
+	if b := curBuf(svc.core); b == nil || b.Text != "fruit\n" || b.AbsPath != filepath.ToSlash(fruit) ||
+		b.Cwd != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
+		t.Fatalf("opened tilde buffer mismatch: %+v", b)
+	}
+	// The prior editable view's current dir is unchanged by opening tilde.
+	if got := viewCurrentDirAttemptFor(svc.core, svc.vm.byID[viewWork]); got != "sub" {
+		t.Fatalf("prior buffer cwd changed to %q, want sub", got)
+	}
+	// open-file create ~/... creates in the expanded HOME directory.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "~/tmp/0/created.txt", "create": true})
+	if r["ok"] != true || r["created"] != true || r["path"] != filepath.ToSlash(filepath.Join(home, "tmp", "0", "created.txt")) {
+		t.Fatalf("open-file create tilde = %v", r)
+	}
+	if _, err := os.Stat(filepath.Join(home, "tmp", "0", "created.txt")); err != nil {
+		t.Fatalf("created tilde file missing under HOME: %v", err)
+	}
+	// ~/../x is lexically normalized as an absolute 075 attempt.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "~/../fruit-parent.txt"})
+	if r["ok"] != true || r["path"] != filepath.ToSlash(parentFile) {
+		t.Fatalf("open-file tilde .. = %v", r)
+	}
+	// Bare ~ names HOME and open-file reports the directory error rather than
+	// resolving the workspace base alias ".".
+	beforeSeq := svc.seq
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "~"})
+	if r["ok"] != false || svc.seq != beforeSeq {
+		t.Fatalf("open-file bare tilde = %v seq=%d", r, svc.seq)
+	}
+	// open-dir ~/... works from an unrelated active cwd and keeps its absolute
+	// current_dir; relative open-dir still resolves against that Dir.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "focus", "view": viewWork})
+	if r["ok"] != true {
+		t.Fatalf("focus work view failed: %v", r)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "~/tmp/0"})
+	if r["ok"] != true || r["path"] != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
+		t.Fatalf("open-dir tilde = %v", r)
+	}
+	dirHome := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, dirHome); got != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
+		t.Fatalf("open-dir tilde current_dir = %q", got)
+	}
+	// ~user and scheme attempts are rejected.
+	for _, bad := range []string{"~user/tmp", "~user", "file:///etc/passwd", "https://example.test/x"} {
+		if pathAttemptOK(bad) {
+			t.Fatalf("pathAttemptOK(%q) = true, want rejected", bad)
+		}
+		req, _ = jsonParseText(`{"op":"open-file","path":` + fmt.Sprintf("%q", bad) + `}`)
+		if _, _, code, _ := svc.requestPathAttempt(req, bad); code == "" {
+			t.Fatalf("requestPathAttempt(%q) accepted invalid attempt", bad)
+		}
+	}
+	// home: and @home aliases keep their bounded/existing behavior.
+	if !pathAttemptOK("home:/sub") || !pathAttemptOK("@home/tmp") {
+		t.Fatal("home:/@home aliases rejected by pathAttemptOK")
+	}
+
+	// no_buffer bypass: from an @home alias view with no absolute cwd base,
+	// ~/... is still self-contained in open-dir and open-file.
+	svc2, ioc2 := newShellTestService(t, "", "edit")
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home failed: %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "~/tmp/0", "replace": true})
+	if r["ok"] != true || r["path"] != filepath.ToSlash(filepath.Join(home, "tmp", "0")) {
+		t.Fatalf("open-dir tilde from @home alias = %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-file", "path": "~/tmp/0/fruit", "replace": true})
+	if r["ok"] != true || r["path"] != filepath.ToSlash(fruit) {
+		t.Fatalf("open-file tilde from @home alias = %v", r)
+	}
+	// Relative attempts from the alias still report the missing base.
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home reopen failed: %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "tmp/0"})
+	if r["ok"] != false || r["code"] != "no_buffer" {
+		t.Fatalf("relative open-dir from alias = %v, want no_buffer", r)
 	}
 }
 

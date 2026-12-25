@@ -307,6 +307,20 @@ func pathAttemptOK(p string) bool {
 	if len(p) >= 2 && isAlphaASCII(p[0]) && p[1] == ':' {
 		return false
 	}
+	// `~user` is not a HOME path attempt (only bare `~` / `~/...` expand).
+	if strings.HasPrefix(p, "~") && p != "~" && !strings.HasPrefix(p, "~/") {
+		return false
+	}
+	// Reject URL/file/alien scheme escapes (colon before the first slash)
+	// while preserving the bounded `home:` alias and leading `:` workspace
+	// form that host prompts normalize before submission.
+	if colon := strings.IndexByte(p, ':'); colon > 0 {
+		if slash := strings.IndexByte(p, '/'); slash < 0 || colon < slash {
+			if !strings.HasPrefix(p, "home:") {
+				return false
+			}
+		}
+	}
 	return true
 }
 
@@ -325,9 +339,12 @@ func normalizeAttemptPath(raw string) (string, bool) {
 }
 
 // resolveWorkPath maps a path attempt to the absolute OS path used for access.
-// Absolute paths are used as-is; relative paths (including `..`) resolve base
-// on workRoot.
+// Absolute paths and leading `~`/`~/` HOME attempts are used as-is; relative
+// paths (including `..`) resolve base on workRoot.
 func resolveWorkPath(workRoot, p string) string {
+	if expanded, ok := expandHomePathAttempt(p); ok {
+		p = expanded
+	}
 	if filepath.IsAbs(p) {
 		return filepath.Clean(p)
 	}

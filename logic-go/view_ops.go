@@ -354,7 +354,8 @@ func (s *contextService) handleOpenFile(req *JsonVal, id any, audit *auditMeta) 
 		}
 	}
 	displayPath := path.Str
-	if !filepath.IsAbs(filepath.FromSlash(openPath)) {
+	if strings.HasPrefix(path.Str, "~") ||
+		!filepath.IsAbs(filepath.FromSlash(openPath)) {
 		displayPath = openPath
 	}
 	rec, code, msg := s.openFileInternal(openPath, displayPath, line1, col1, openIn, orientation, replace)
