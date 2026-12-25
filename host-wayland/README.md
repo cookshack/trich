@@ -6461,7 +6461,11 @@ colors readable in dark/light/modern and scale2, with partial/full redraw and
 token/path non-leak checks. Headless coverage is `tests/178-describe-key-ascii.sh`
 (service main, core, profile no-source and missing-source fixtures, themes/
 scale2/narrow PPMs, scrollbar/wheel, source open/no-service/no-source, redaction
-and no service mutation ops); affected `tests/085-profile-config.sh` and
-`tests/091-core-editor.sh` close the Describe Key view after describing before
-continuing editor work, matching the new buffer semantics while preserving
-their original assertions.
+and no service mutation ops); affected existing key/edit tests
+(`test-editops.sh`, `085-profile-config.sh`, `091-core-editor.sh`,
+`103-code-config.sh`, `103-newline-indent.sh`, `107-pane-edges.sh`,
+`109-dabbrev-complete.sh`, `114-open-line-dir.sh`, `142-markdown-viewer.sh`,
+`158-top-followup.sh`, `160-display-buffer-keys.sh`,
+`171-close-all-buffers.sh`) now close the focused Describe Key view before
+continuing normal keys/actions, with their fixed step/PPM references and
+status/no-mutation log expectations adjusted, preserving original assertions.
