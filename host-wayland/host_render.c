@@ -12987,7 +12987,8 @@ int host_visual_modal_active(const Host *h) {
   if (!h)
     return 1;
   if (h->host_prompt_active ||
-      (h->special.active && !host_vc_active(h)) || h->man.active ||
+      (h->special.active && !host_vc_active(h) &&
+       !host_docker_active(h)) || h->man.active ||
       host_messages_active(h) || h->options.active || h->host_shrug_active ||
       h->host_echo_kind != HOST_ECHO_NONE)
     return 1;
@@ -13982,6 +13983,14 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
 
       if (vh)
         out[i] = host_scene_mix(out[i], vh);
+    }
+  }
+  if (host_docker_active(h)) {
+    for (i = 0; i < n; i++) {
+      uint64_t dh = host_docker_scene_row_hash(h, i, row_h);
+
+      if (dh)
+        out[i] = host_scene_mix(out[i], dh);
     }
   }
   {

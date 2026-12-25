@@ -137,6 +137,8 @@ void host_docker_status_text(struct Host *h, char *out, size_t cap,
 void host_docker_log_status(struct Host *h, const char *source);
 void host_docker_log_lines(struct Host *h, const char *source);
 int host_docker_script(struct Host *h, char *rest);
+uint64_t host_docker_scene_row_hash(const struct Host *h, int grid_row,
+                                    int row_h);
 void host_docker_modeline_label(const struct Host *h,
                                 const ServiceViewEntry *e, char *out,
                                 size_t cap);

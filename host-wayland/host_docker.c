@@ -10,6 +10,14 @@
 
 #include <math.h>
 
+static void docker_note_dirty(Host *h) {
+  if (!h)
+    return;
+  h->redraw_needed = 1;
+  if (h->canvas_valid && host_docker_active(h))
+    h->redraw_partial_ok = 1;
+}
+
 /* ---------- pure sanitizer / formatter helpers ---------- */
 
 static int docker_ci_prefix(const char *s, const char *lit) {
@@ -572,7 +580,7 @@ static int docker_request_list(Host *h, const char *source) {
            source && source[0] ? source : "window");
     fflush(stdout);
     host_yell(h, "docker", "Permission denied");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   if (h->docker.list_in_flight && h->docker.list_request_id_str[0]) {
@@ -608,7 +616,7 @@ static int docker_request_list(Host *h, const char *source) {
            "source=%s\n", source && source[0] ? source : "window");
     fflush(stdout);
     host_yell(h, "docker", "Cannot request Docker containers");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   snprintf(rid, sizeof(rid), "d%d", id);
@@ -620,7 +628,7 @@ static int docker_request_list(Host *h, const char *source) {
          "source=%s\n", rid, HOST_DOCKER_DEFAULT_TIMEOUT_MS,
          source && source[0] ? source : "window");
   fflush(stdout);
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -648,7 +656,7 @@ static int docker_request_details(Host *h, const char *container_id,
            source && source[0] ? source : "window");
     fflush(stdout);
     host_yell(h, "docker", "Permission denied");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   if (h->docker.details_in_flight && h->docker.details_request_id_str[0]) {
@@ -681,7 +689,7 @@ static int docker_request_details(Host *h, const char *container_id,
            source && source[0] ? source : "window");
     fflush(stdout);
     host_yell(h, "docker", "Cannot request container details");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   snprintf(rid, sizeof(rid), "d%d", id);
@@ -693,7 +701,7 @@ static int docker_request_details(Host *h, const char *container_id,
          h->docker.details_short_id,
          source && source[0] ? source : "window");
   fflush(stdout);
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -812,15 +820,12 @@ static int docker_detail_lines(const HostDocker *d,
   vals[5] = d->detail.created;
   vals[6] = d->detail.command[0] ? d->detail.command : "-";
   for (i = 0; i < 7; i++) {
-    char labelbuf[24];
-
     if (n >= max)
       break;
     host_docker_sanitize(vals[i] ? vals[i] : "", clean_vals[i],
                          sizeof(clean_vals[i]));
-    snprintf(labelbuf, sizeof(labelbuf), "%-7s  %s", labels[i],
+    snprintf(lines[n], HOST_DOCKER_LINE_CAP, "%-7s  %s", labels[i],
              clean_vals[i]);
-    snprintf(lines[n], HOST_DOCKER_LINE_CAP, "%s", labelbuf);
     n++;
   }
   return n;
@@ -878,7 +883,7 @@ static void docker_update_selection(Host *h, int sel, const char *source) {
   if (h->docker.active)
     host_builtin_scroll_sync_ui(h, h->docker.scroll, source);
   docker_sync_selection_ui(h);
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 static int docker_selected_row(Host *h, int *out_index,
@@ -945,7 +950,7 @@ int host_docker_open(Host *h, const char *source) {
   fflush(stdout);
   (void)docker_request_list(h, src);
   host_docker_log_lines(h, src);
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -957,6 +962,17 @@ int host_docker_refresh(Host *h, const char *source) {
     printf("info host_docker_action action=refresh result=noop ok=1 "
            "reason=not_containers source=%s\n", src);
     fflush(stdout);
+    return 0;
+  }
+  if (!docker_capability_granted(h)) {
+    printf("info host_docker_action action=refresh result=denied ok=0 "
+           "reason=capability_denied source=%s\n", src);
+    fflush(stdout);
+    docker_log_action(h, "refresh", "denied", 0, 0, "capability_denied",
+                      "denied", docker_capability_denied_reason(h), src, "",
+                      1);
+    host_yell(h, "docker", docker_code_message("capability_denied"));
+    docker_note_dirty(h);
     return 0;
   }
   ok = docker_request_list(h, src);
@@ -973,6 +989,17 @@ static int docker_show_details_impl(Host *h, int split, const char *source) {
 
   if (!h || !h->svc)
     return 0;
+  if (!docker_capability_granted(h)) {
+    printf("info host_docker_action action=details result=denied ok=0 "
+           "reason=capability_denied source=%s\n", src);
+    fflush(stdout);
+    docker_log_action(h, "details", "denied", 0, 0, "capability_denied",
+                      "denied", docker_capability_denied_reason(h), src, "",
+                      1);
+    host_yell(h, "docker", docker_code_message("capability_denied"));
+    docker_note_dirty(h);
+    return 0;
+  }
   if (!host_docker_containers_active(h)) {
     host_yell(h, "docker", "Must be in a Docker buffer");
     printf("info host_docker_action action=details result=noop ok=0 "
@@ -1011,7 +1038,7 @@ static int docker_show_details_impl(Host *h, int split, const char *source) {
          "container=%s source=%s\n", split ? 1 : 0, shortid, src);
   fflush(stdout);
   (void)docker_request_details(h, row.id, src);
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -1090,7 +1117,7 @@ int host_docker_stop(Host *h, const char *source) {
   docker_log_action(h, "stop", "confirm", 1, 1, "", "confirm", "review", src,
                     shortid, 1);
   host_prompt_open(h, "docker-stop", target, "", "", "");
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -1114,7 +1141,7 @@ void host_docker_confirm_cancel(Host *h, const char *kind, int choice,
   h->docker.action_image[0] = '\0';
   h->docker.action_status[0] = '\0';
   h->docker.action_short_id[0] = '\0';
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
@@ -1176,7 +1203,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
     docker_log_action(h, "stop", "stale", 0, 0, "stale_row", "noop",
                       "list_changed", src, shortid, 1);
     host_yell(h, "docker", "Container list changed; no action taken");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   for (i = 0; i < h->docker.n_rows; i++) {
@@ -1189,7 +1216,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
     docker_log_action(h, "stop", "stale", 0, 0, "stale_row", "noop",
                       "container_missing", src, shortid, 1);
     host_yell(h, "docker", "Container changed; no action taken");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   if (strcmp(h->docker.rows[found].name, name) != 0 ||
@@ -1198,7 +1225,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
     docker_log_action(h, "stop", "stale", 0, 0, "stale_row", "noop",
                       "container_changed", src, shortid, 1);
     host_yell(h, "docker", "Container changed; no action taken");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   if (h->docker.stop_in_flight) {
@@ -1213,7 +1240,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
     docker_log_action(h, "stop", "failed", 0, 0, "send_failed", "denied",
                       "send_failed", src, shortid, 1);
     host_yell(h, "docker", "Cannot stop container");
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return 0;
   }
   h->docker.rows[found].stopping = 1;
@@ -1233,7 +1260,7 @@ int host_docker_confirm_submit(Host *h, const char *kind, const char *source) {
   docker_log_action(h, "stop", "sent", 1, 1, "", "allowed", "submitted", src,
                     shortid, 0);
   host_yell(h, "docker", "Stopping container...");
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 1;
 }
 
@@ -1270,7 +1297,7 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
            source && source[0] ? source : "poll");
     fflush(stdout);
     host_yell(h, "docker", docker_code_message(r->code));
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   if (r->timed_out || strcmp(r->status, "timed_out") == 0) {
@@ -1285,7 +1312,7 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
            source && source[0] ? source : "poll");
     fflush(stdout);
     host_yell(h, "docker", docker_code_message("timed_out"));
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   if (r->cancelled || strcmp(r->status, "cancelled") == 0) {
@@ -1300,7 +1327,7 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
            source && source[0] ? source : "poll");
     fflush(stdout);
     host_yell(h, "docker", docker_code_message("cancelled"));
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   h->docker.list_state = 2;
@@ -1359,7 +1386,7 @@ static void docker_apply_list(Host *h, const ServiceDockerResult *r,
     docker_sync_selection_ui(h);
   }
   host_docker_log_lines(h, source ? source : "poll");
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 static void docker_apply_details(Host *h, const ServiceDockerResult *r,
@@ -1382,7 +1409,7 @@ static void docker_apply_details(Host *h, const ServiceDockerResult *r,
            source && source[0] ? source : "poll");
     fflush(stdout);
     host_yell(h, "docker", docker_code_message(r->code));
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   if (r->timed_out || strcmp(r->status, "timed_out") == 0 ||
@@ -1400,7 +1427,7 @@ static void docker_apply_details(Host *h, const ServiceDockerResult *r,
            is_timeout ? 0 : 1, source && source[0] ? source : "poll");
     fflush(stdout);
     host_yell(h, "docker", docker_code_message(code));
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   h->docker.details_state = 2;
@@ -1422,7 +1449,7 @@ static void docker_apply_details(Host *h, const ServiceDockerResult *r,
   if (h->docker.active)
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_DOCKER_DETAILS);
   host_docker_log_lines(h, source ? source : "poll");
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 static void docker_apply_stop(Host *h, const ServiceDockerResult *r,
@@ -1477,7 +1504,7 @@ static void docker_apply_stop(Host *h, const ServiceDockerResult *r,
     host_yell(h, "docker", msg);
     h->docker.stop_id[0] = '\0';
     h->docker.stop_short_id[0] = '\0';
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
     return;
   }
   if (found >= 0) {
@@ -1514,7 +1541,7 @@ static void docker_apply_stop(Host *h, const ServiceDockerResult *r,
   }
   host_yell(h, "docker", "Stopped container");
   host_docker_log_lines(h, source ? source : "poll");
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 void host_docker_poll(Host *h) {
@@ -1605,7 +1632,7 @@ void host_docker_cancel_ui(Host *h, const char *source) {
   }
   h->docker.active = 0;
   h->docker.action_kind = 0;
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
 }
 
 void host_docker_sync_ui(Host *h) {
@@ -1940,7 +1967,7 @@ int host_docker_scroll_by(Host *h, int delta, const char *source) {
            max_scroll, h->docker.details_scroll != before ? 1 : 0, src);
     fflush(stdout);
     if (h->docker.details_scroll != before)
-      h->redraw_needed = 1;
+      docker_note_dirty(h);
     return h->docker.details_scroll != before;
   }
   rows = host_pane_content_rows(
@@ -1966,7 +1993,7 @@ int host_docker_scroll_by(Host *h, int delta, const char *source) {
          h->docker.scroll != before ? 1 : 0, src);
   fflush(stdout);
   if (h->docker.scroll != before)
-    h->redraw_needed = 1;
+    docker_note_dirty(h);
   return h->docker.scroll != before;
 }
 
@@ -2104,7 +2131,7 @@ int host_docker_key(Host *h, const char *seq) {
       h->docker.details_scroll = 0;
       if (h->svc)
         host_builtin_scroll_sync_ui(h, 0, "key");
-      h->redraw_needed = 1;
+      docker_note_dirty(h);
       return 1;
     }
     if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
@@ -2290,6 +2317,16 @@ void host_docker_log_lines(Host *h, const char *source) {
            "text=\"Loading docker containers...\" source=%s\n",
            source && source[0] ? source : "window");
   }
+  else if (h->docker.list_state == 2) {
+    printf("info host_docker_line kind=containers index=0 "
+           "text=\"No containers\" source=%s\n",
+           source && source[0] ? source : "window");
+  }
+  else {
+    printf("info host_docker_line kind=containers index=0 "
+           "text=\"No containers\" source=%s\n",
+           source && source[0] ? source : "window");
+  }
   fflush(stdout);
 }
 
@@ -2451,7 +2488,7 @@ int host_docker_script(Host *h, char *rest) {
       docker_update_selection(h, 0, "script");
     else {
       h->docker.details_scroll = 0;
-      h->redraw_needed = 1;
+      docker_note_dirty(h);
     }
   }
   else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
@@ -2482,8 +2519,177 @@ int host_docker_script(Host *h, char *rest) {
   }
   else
     return -1;
-  h->redraw_needed = 1;
+  docker_note_dirty(h);
   return 0;
+}
+
+static uint64_t docker_scene_hash_u64(uint64_t h, long long v) {
+  const unsigned char *p = (const unsigned char *)&v;
+  size_t i;
+
+  for (i = 0; i < sizeof(v); i++) {
+    h ^= (uint64_t)p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+static uint64_t docker_scene_hash_str(uint64_t h, const char *s) {
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+  size_t len = s ? strlen(s) : 0;
+
+  h = docker_scene_hash_u64(h, (long long)len);
+  for (; *p; p++) {
+    h ^= (uint64_t)*p;
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+uint64_t host_docker_scene_row_hash(const Host *h, int grid_row, int row_h) {
+  const ServiceView *v;
+  const HostDocker *d;
+  int i;
+  int s;
+  int py;
+  uint64_t ph = 1469598103934665603ULL;
+  int any = 0;
+
+  if (!h || !h->svc || row_h < 1 || !host_docker_active(h))
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  d = &h->docker;
+  s = h->scale > 0 ? h->scale : 1;
+  py = grid_row * row_h;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    const char *surf = NULL;
+    int kind;
+    int x0;
+    int x1;
+    int y0;
+    int y1;
+    int content_y0;
+    int content_rows;
+    int content_bottom;
+    int local;
+    int text_x0;
+
+    if (!e || !e->has_builtin)
+      continue;
+    surf = e->builtin_surface ? e->builtin_surface
+                              : (e->surface ? e->surface : "");
+    if (strcmp(surf, "docker") == 0)
+      kind = 1;
+    else if (strcmp(surf, "docker-details") == 0)
+      kind = 2;
+    else
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x1 <= x0 || y1 <= y0)
+      continue;
+    content_rows = host_pane_content_rows(h, p);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+    content_bottom = content_y0 + content_rows * h->line_h;
+    if (content_bottom > h->status_top)
+      content_bottom = h->status_top;
+    if (content_bottom > y1)
+      content_bottom = y1;
+    if (py < content_y0 || py >= content_bottom)
+      continue;
+    local = (py - content_y0) / row_h;
+    text_x0 = x0 + 4 * s;
+    any = 1;
+    ph = docker_scene_hash_u64(ph, kind);
+    ph = docker_scene_hash_str(ph, p->id ? p->id : "");
+    ph = docker_scene_hash_u64(ph, local);
+    ph = docker_scene_hash_u64(ph, content_rows);
+    if (kind == 1) {
+      int avail_cols = h->cell_w > 0.0
+          ? (int)((double)(x1 - text_x0) / h->cell_w) : 0;
+      int id_w, name_w, image_w;
+
+      host_docker_layout_columns(d, avail_cols, &id_w, &name_w, &image_w,
+                                 NULL, NULL);
+      ph = docker_scene_hash_u64(ph, d->list_state);
+      ph = docker_scene_hash_u64(ph, d->list_in_flight);
+      ph = docker_scene_hash_u64(ph, d->n_rows);
+      ph = docker_scene_hash_u64(ph, d->scroll);
+      ph = docker_scene_hash_u64(ph, d->selection);
+      ph = docker_scene_hash_str(ph, d->list_code);
+      if (d->n_rows <= 0) {
+        const char *msg;
+
+        if (d->list_state == 3)
+          msg = docker_code_message(d->list_code);
+        else if (d->list_state == 1 && d->list_in_flight)
+          msg = "Loading docker containers...";
+        else
+          msg = "No containers";
+        if (local == 0)
+          ph = docker_scene_hash_str(ph, msg);
+        continue;
+      }
+      if (local == 0) {
+        char header[HOST_DOCKER_LINE_CAP];
+        size_t used = 0;
+
+        docker_append_padded(header, sizeof(header), &used, "ID", id_w);
+        memcpy(header + used, "  ", 2);
+        used += 2;
+        header[used] = '\0';
+        docker_append_padded(header, sizeof(header), &used, "NAME", name_w);
+        if (used + 3 < sizeof(header)) {
+          memcpy(header + used, "  ", 2);
+          used += 2;
+          header[used] = '\0';
+        }
+        docker_clip_cells("IMAGE", image_w, header + used,
+                          sizeof(header) - used);
+        ph = docker_scene_hash_str(ph, header);
+      } else {
+        int idx = d->scroll + local - 1;
+
+        ph = docker_scene_hash_u64(ph, idx);
+        if (idx >= 0 && idx < d->n_rows) {
+          char row[HOST_DOCKER_LINE_CAP];
+
+          host_docker_format_row(&d->rows[idx], id_w, name_w, image_w,
+                                 row, sizeof(row));
+          ph = docker_scene_hash_str(ph, row);
+          ph = docker_scene_hash_u64(ph, idx == d->selection);
+        }
+      }
+    } else {
+      char lines[HOST_DOCKER_DETAIL_LINES][HOST_DOCKER_LINE_CAP];
+      int n = docker_detail_lines(d, lines, HOST_DOCKER_DETAIL_LINES);
+      int idx = d->details_scroll + local;
+
+      ph = docker_scene_hash_u64(ph, d->details_state);
+      ph = docker_scene_hash_u64(ph, d->details_have);
+      ph = docker_scene_hash_u64(ph, d->details_scroll);
+      ph = docker_scene_hash_str(ph, d->details_code);
+      ph = docker_scene_hash_u64(ph, idx);
+      ph = docker_scene_hash_u64(ph, n);
+      if (idx >= 0 && idx < n) {
+        ph = docker_scene_hash_str(ph, lines[idx]);
+        ph = docker_scene_hash_u64(ph, idx == 0);
+      }
+    }
+  }
+  if (!any)
+    return 0;
+  return ph ? ph : 1;
 }
 
 void host_docker_modeline_label(const Host *h, const ServiceViewEntry *e,
