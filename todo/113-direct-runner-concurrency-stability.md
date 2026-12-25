@@ -1,6 +1,6 @@
 # 113 — Direct host/logic runner concurrency defaults and timing-flake policy
 
-Status: in flight: agent/trich-todo-113-runner-stability WIP `adbcc9e` (2026-12-25; planner sync #80) — added full default-suite and real retry evidence to runner docs; production runner files disjoint; serialize quiet capture/timing docs if lead recaptures 112 again
+Status: done 2026-12-25 — merged `bb5e1c0` (rebased `9709ea3`/`8c533e3`/`033c23b`/`e6cb7fd` onto `2af0915`): host direct default jobs min(nproc,4), logic default jobs 3, explicit reported retry policy default 2 for host 088/113/118 and logic 17/25/53/54/60 with timeouts never retried and deterministic failures still failing, stderr `RETRY` + JSON `attempts`/`retries`/`retried`/`first_attempt` + preserved attempt logs, no assertions/bounds removed, coverage/selftest unchanged. Worker evidence: test-coverage PASS, test-gate-selftest 15/0, synthetic retry pass/fail/disabled/timeout selftests, real full logic 61/61 (stage 60 retried once PASS), direct host default 129/129 PASS 130s retried=0, focused retry evidence; lead post-rebase syntax/coverage/selftest PASS and canonical rebuilt fresh. Residual: bench docs/tiers/retry summary additive gate JSON metadata not edited (suggestions in worker notes; 112 recapture pending); ambient shared-load raw suite failures recorded honestly; host 187 cleanup race under full gate outside retry list.
 Priority: p1
 Area: test reliability / direct runner defaults / timing-sensitive flakes /
 worker runbook
