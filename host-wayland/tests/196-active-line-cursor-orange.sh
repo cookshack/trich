@@ -360,7 +360,7 @@ for (const line of lines) {
     if (s.pane) panes[s.pane] = s
   }
 }
-function checkPane(im, stepNo, palette, id, g, focused) {
+function checkPane(im, stepNo, palette, id, g, focused, cursorCol) {
   const p = PALETTES[palette]
   const pane = panes[id]
   if (!pane) fail('step ' + stepNo + ' missing service_pane ' + id)
@@ -394,15 +394,20 @@ function checkPane(im, stepNo, palette, id, g, focused) {
       count(im, p.oldBlue, x0, uy, x1, uy + scale) !== 0)
     fail('step ' + stepNo + ' ' + palette + ' pane ' + id +
          ' underline rendered non-target/old color')
-  const boxX0 = textX0
   const boxY0 = top + row * lineH + scale
   const boxY1 = top + (row + 1) * lineH - scale
-  const bar = count(im, p.orange, boxX0, boxY0, boxX0 + 2 * scale, boxY1)
+  const scrollX = Number(g.scroll_x || 0)
+  const focusedBoxX0 = textX0 + Math.round((cursorCol - scrollX) * cell)
+  const bar = count(im, p.orange, focusedBoxX0, boxY0,
+                    focusedBoxX0 + 2 * scale, boxY1)
   if (focused && bar <= 0)
-    fail('step ' + stepNo + ' focused pane ' + id + ' orange cursor bar missing')
-  if (!focused && bar !== 0)
+    fail('step ' + stepNo + ' focused pane ' + id + ' orange cursor bar missing at x=' +
+         focusedBoxX0 + ' col=' + cursorCol + ' textX0=' + textX0 +
+         ' row=' + row + ' bar=' + bar)
+  if (!focused &&
+      count(im, p.orange, textX0, boxY0, textX0 + 2 * scale, boxY1) !== 0)
     fail('step ' + stepNo + ' inactive pane ' + id +
-         ' rendered orange cursor bar pixels=' + bar)
+         ' rendered orange cursor bar pixels')
   const gutterX0 = Number(g.x0)
   const gutterX1 = Math.max(gutterX0 + 1, gr - scale)
   const rowY0 = top + row * lineH
@@ -449,8 +454,12 @@ for (let stepNo = 3; stepNo <= 10; stepNo++) {
          ' inactive=' + JSON.stringify(inactive))
   const im = readPPM(path.join(stepsRoot,
     'step-' + String(stepNo).padStart(2, '0') + '.ppm'))
+  const stepLine = section.find(l => l.startsWith('info script_step ')) || ''
+  const stepKv = parseKv(stepLine)
+  const cursorCol = stepKv.cursor_col !== undefined ? Number(stepKv.cursor_col) : 0
   for (const id of ids)
-    checkPane(im, stepNo, palette, id, gutters[id], gutters[id].focused === '1')
+    checkPane(im, stepNo, palette, id, gutters[id], gutters[id].focused === '1',
+              cursorCol)
 }
 const editA = fs.readFileSync(path.join(stepsRoot, 'step-09.ppm'))
 const editB = fs.readFileSync(path.join(stepsRoot, 'step-10.ppm'))

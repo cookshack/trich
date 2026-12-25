@@ -1458,13 +1458,12 @@ for (const line of lines) {
 function cursorPixels(file) {
   const im = readPpm(file)
   let n = 0
-  for (let y = 0; y < im.h - 20; y++) {
-    if (y >= cursorTopBarY0 && y < cursorChromeBottom)
-      continue
+  // Skip status/top-bar/modeline chrome (todo 164: orange also colors the
+  // window close-x/error glyphs there).
+  for (let y = cursorChromeBottom; y < im.h - 20; y++) {
     // Mask each content row's bottom pixel row (active-line underline) so
     // only the cursor bar itself counts; a missing cursor bar still fails.
-    if (y >= cursorChromeBottom &&
-        ((y - cursorChromeBottom) % cursorVp.lineH) === cursorVp.lineH - 1)
+    if (((y - cursorChromeBottom) % cursorVp.lineH) === cursorVp.lineH - 1)
       continue
     for (let x = 12; x < im.w - 8; x++) {
       // The focused current-line gutter number shares the cursor orange.
@@ -1760,13 +1759,14 @@ for (let i = 0; i < exp.length; i++) {
     const focusTopY0 = vp.contentTop + cursorPaneY * vp.lineH
     const chromeBottom = focusTopY0 + vp.lineH
     for (let y = 0; y < h - 20; y++) {
-      if (y >= focusTopY0 && y < chromeBottom)
+      // Skip top status bar and pane chrome/modeline rows; todo 164 orange
+      // matches error/close-x accent pixels in window chrome.
+      if (y < chromeBottom)
         continue
-      // Todo 128: focused active-line underline now shares the cursor color;
+      // Todo 128/164: focused active-line underline shares the cursor orange;
       // mask each content row's bottom underline pixel row so only the
       // vertical cursor bars remain.
-      if (y >= chromeBottom &&
-          ((y - chromeBottom) % vp.lineH) === vp.lineH - 1)
+      if (((y - chromeBottom) % vp.lineH) === vp.lineH - 1)
         continue
       for (let x = 12; x < w; x++) {
         // The focused current-line gutter number shares the cursor orange;
