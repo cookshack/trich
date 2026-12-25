@@ -452,8 +452,8 @@ func TestPaneContentRowsDirSplitAndRevealWindowed(t *testing.T) {
 }
 
 // TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab verifies Dir viewport
-// metadata for @samples/root Dir views, a Dir view hidden in an inactive tab,
-// and non-Dir 0-tab blank geometry.
+// metadata for @samples/root Dir views, a detached/hidden Dir view, and
+// non-Dir blank implicit-area geometry.
 func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
@@ -512,16 +512,13 @@ func TestPaneContentRowsDirHiddenTabAliasRootAndZeroTab(t *testing.T) {
 		}
 	}
 
-	// Hide a Dir view in an inactive tab: clone via tab add, then replace the
-	// active tab's pane with an editable file. The inactive Dir view still
-	// reports Dir modeline_rows=0/content_rows=rows.
+	// Replace the active pane's Dir view with an editable file: the detached Dir
+	// view still reports Dir modeline_rows=0/content_rows=rows (single implicit
+	// area, no tab add/bar).
 	if r := revealReq(t, svc, ioc, `{"v":1,"id":"dir","op":"open-dir","path":"many"}`); r["ok"] != true {
 		t.Fatalf("open-dir hidden fail: %v", r)
 	}
 	dirView := svc.vm.byDirPath["many"].ID
-	if r := revealReq(t, svc, ioc, `{"v":1,"id":"tab-add","op":"tab","action":"add"}`); r["ok"] != true {
-		t.Fatalf("tab add fail: %v", r)
-	}
 	r := revealReq(t, svc, ioc, `{"v":1,"id":"open-edit","op":"open-file","path":"many.txt","replace":true}`)
 	if r["ok"] != true {
 		t.Fatalf("open-file replace fail: %v", r)

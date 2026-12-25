@@ -379,10 +379,11 @@ func TestCurrentDirSplitTargetsAndBuryPreserve(t *testing.T) {
 		t.Fatalf("pane2 file missing: %v", err)
 	}
 	// Explicit pane target selects that pane's buffer current dir even while
-	// another pane is focused.
-	paneSub := svc.vm.paneContaining(viewSub)
-	if paneSub == nil {
-		t.Fatal("missing pane showing sub view")
+	// another pane is focused. The sub pane now shows the just-opened
+	// sub/pane1.txt view (open-file replaces the active pane in place).
+	paneSub := svc.vm.findPane("pane-0")
+	if paneSub == nil || paneSub.View == "" {
+		t.Fatal("missing sub pane after current-dir replaces")
 	}
 	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "pane-target.txt",
 		"create": true, "pane": paneSub.ID})

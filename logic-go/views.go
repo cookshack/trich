@@ -613,17 +613,16 @@ type viewManager struct {
 	byDirPath        map[string]*serviceViewRec
 	byMarkdownPath   map[string]*serviceViewRec
 	byBuiltin        map[string]*serviceViewRec
-	// root/activePane/focus mirror the active area tab (or a blank 0-tab
-	// layout before the first view is opened). tabs owns the area tab list.
+	// root/activePane/focus are the single live area layout. tabs always holds
+	// exactly one implicit layout record at index 0 for canonical restore/wire
+	// compatibility; there is no user-visible multi-tab behavior.
 	root       *treeNode
 	activePane string
 	focus      string
 	tabs       []*areaTab
 	activeTab  int
-	// tabBarHidden is the live-area hidden-bar/tabless state (last-tab close
-	// or implicit blank-startup content): tabs/layout/panes/ring stay live,
-	// only the tab-bar chrome is hidden with no reserved row. Cleared when a
-	// new tab explicitly opens.
+	// tabBarHidden mirrors the permanent no-tab-bar state: the single implicit
+	// implicit layout record stays live with no reserved tab-bar row.
 	tabBarHidden   bool
 	nextTab        int
 	nextView       int
@@ -639,19 +638,62 @@ type viewManager struct {
 
 func newViewManager() *viewManager {
 	p := &paneState{ID: "pane-0"}
-	return &viewManager{
+	root := &treeNode{Pane: p}
+	vm := &viewManager{
 		byID:             make(map[string]*serviceViewRec),
 		byAdapterSession: make(map[string]*serviceViewRec),
 		byBufferID:       make(map[int]*serviceViewRec),
 		byDirPath:        make(map[string]*serviceViewRec),
 		byMarkdownPath:   make(map[string]*serviceViewRec),
 		byBuiltin:        make(map[string]*serviceViewRec),
-		root:             &treeNode{Pane: p},
+		root:             root,
 		activePane:       p.ID,
-		activeTab:        -1,
+		activeTab:        0,
+		tabBarHidden:     true,
+		nextTab:          1,
 		nextPane:         1,
 		attentionIndex:   -1,
 	}
+	vm.tabs = []*areaTab{{
+		ID: "tab-0", Root: root, ActivePane: p.ID, Focus: "",
+	}}
+	return vm
+}
+
+// implicitTabID is the stable ID of the single implicit area layout record
+// kept for canonical .state/restore schema compatibility. There is only ever
+// one record, always at index 0; it is never user-visible and there is no tab
+// bar or multi-tab operation.
+const implicitTabID = "tab-0"
+
+// installImplicitTab ensures the single implicit area layout record exists and
+// points at vm.root/activePane/focus. Multi-tab state is normalized to the
+// single root (used only defensively and by legacy restore migration).
+func (vm *viewManager) installImplicitTab() *areaTab {
+	if vm == nil {
+		return nil
+	}
+	if vm.root == nil {
+		p := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
+		vm.nextPane++
+		vm.root = &treeNode{Pane: p}
+		vm.activePane = p.ID
+	}
+	if vm.activePane == "" {
+		if panes := walkPanes(vm.root); len(panes) > 0 {
+			vm.activePane = panes[0].ID
+		}
+	}
+	t := &areaTab{
+		ID:         implicitTabID,
+		Root:       vm.root,
+		ActivePane: vm.activePane,
+		Focus:      vm.focus,
+	}
+	vm.tabs = []*areaTab{t}
+	vm.activeTab = 0
+	vm.tabBarHidden = true
+	return t
 }
 
 // walkPanes returns pane leaves of a split tree in deterministic layout order.
@@ -682,103 +724,77 @@ func (vm *viewManager) allPanes() []*paneState {
 	return walkPanes(vm.root)
 }
 
-// allAreaPanes returns panes across every area tab in tab order.
+// allAreaPanes returns panes of the single area root layout.
 func (vm *viewManager) allAreaPanes() []*paneState {
 	if vm == nil {
 		return nil
 	}
-	vm.syncActiveTab()
-	var out []*paneState
-	for _, t := range vm.tabs {
-		if t != nil {
-			out = append(out, walkPanes(t.Root)...)
-		}
-	}
-	if len(vm.tabs) == 0 {
-		out = walkPanes(vm.root)
-	}
-	return out
+	return walkPanes(vm.root)
 }
 
-// syncActiveTab stores the active layout/focus fields back into the active
-// area tab entry. The mirrored vm fields are authoritative while active.
+// syncActiveTab stores the single layout/focus fields back into the implicit
+// area record at index 0. The mirrored vm fields are authoritative.
 func (vm *viewManager) syncActiveTab() {
-	if vm == nil || vm.activeTab < 0 || vm.activeTab >= len(vm.tabs) {
+	if vm == nil || len(vm.tabs) == 0 {
 		return
 	}
-	t := vm.tabs[vm.activeTab]
+	t := vm.tabs[0]
 	if t == nil {
 		return
 	}
+	t.ID = implicitTabID
 	t.Root = vm.root
 	t.ActivePane = vm.activePane
 	t.Focus = vm.focus
+	vm.activeTab = 0
+	vm.tabBarHidden = true
 }
 
-// loadActiveTab copies the active area tab layout/focus into the mirrored
-// vm fields.
+// loadActiveTab copies the single implicit area record layout/focus into the
+// mirrored vm fields.
 func (vm *viewManager) loadActiveTab() {
-	if vm == nil || vm.activeTab < 0 || vm.activeTab >= len(vm.tabs) {
+	if vm == nil || len(vm.tabs) == 0 {
 		return
 	}
-	t := vm.tabs[vm.activeTab]
+	t := vm.tabs[0]
 	if t == nil {
 		return
 	}
 	vm.root = t.Root
 	vm.activePane = t.ActivePane
 	vm.focus = t.Focus
+	vm.activeTab = 0
+	vm.tabBarHidden = true
 }
 
-// tabIndexForPane locates the area tab containing pane p (active tab wins).
+// tabIndexForPane reports whether p belongs to the single live root layout.
 func (vm *viewManager) tabIndexForPane(p *paneState) int {
 	if vm == nil || p == nil {
 		return -1
 	}
-	vm.syncActiveTab()
-	for i, t := range vm.tabs {
-		if t == nil {
-			continue
-		}
-		for _, tp := range walkPanes(t.Root) {
-			if tp == p {
-				return i
-			}
-		}
+	if _, n := findPaneNodeInRoot(vm.root, p.ID); n != nil {
+		return 0
 	}
 	return -1
 }
 
-// activateTabForPane switches the active area tab to the one owning p when
-// needed so layout mutations apply to the right tree.
+// activateTabForPane validates that p belongs to the single live root layout;
+// there are no other area layouts to switch to.
 func (vm *viewManager) activateTabForPane(p *paneState) bool {
-	idx := vm.tabIndexForPane(p)
-	if idx < 0 {
-		// Direct/test layouts may mutate the mirrored root while the area has
-		// 0 tracked tabs; those panes still belong to the current root.
-		if _, n := findPaneNodeInRoot(vm.root, p.ID); n != nil {
-			return true
-		}
+	if vm == nil || p == nil {
 		return false
 	}
-	if idx != vm.activeTab {
-		vm.syncActiveTab()
-		vm.activeTab = idx
-		vm.loadActiveTab()
+	if _, n := findPaneNodeInRoot(vm.root, p.ID); n != nil {
+		return true
 	}
-	return true
+	return false
 }
 
-// activateAreaTab switches active tab to idx, synchronizing the mirrored
-// layout/focus fields and editable core current buffer.
+// activateAreaTab keeps the legacy helper shape for the single implicit area
+// record (index 0 only) and activates its active pane view.
 func (vm *viewManager) activateAreaTab(core *SliceCore, idx int, push bool) bool {
-	if vm == nil || idx < 0 || idx >= len(vm.tabs) {
+	if vm == nil || idx != 0 || len(vm.tabs) == 0 {
 		return false
-	}
-	if idx != vm.activeTab {
-		vm.syncActiveTab()
-		vm.activeTab = idx
-		vm.loadActiveTab()
 	}
 	if vm.root == nil {
 		return false
@@ -821,21 +837,11 @@ func (vm *viewManager) findPaneNode(id string) (*treeNode, *treeNode) {
 	return findPaneNodeInRoot(vm.root, id)
 }
 
-// findPane finds an explicitly addressed pane across the active tab layout
-// (active tab first) and then every other area tab.
+// findPane finds an explicitly addressed pane in the single live layout root.
 func (vm *viewManager) findPane(id string) *paneState {
 	_, n := vm.findPaneNode(id)
 	if n != nil {
 		return n.Pane
-	}
-	vm.syncActiveTab()
-	for _, t := range vm.tabs {
-		if t == nil {
-			continue
-		}
-		if _, tn := findPaneNodeInRoot(t.Root, id); tn != nil {
-			return tn.Pane
-		}
 	}
 	return nil
 }
@@ -853,7 +859,7 @@ func (vm *viewManager) activePaneState() *paneState {
 	return p
 }
 
-// paneContaining searches the active tab then other tabs/pane layout order.
+// paneContaining searches the single root layout in pane layout order.
 func (vm *viewManager) paneContaining(viewID string) *paneState {
 	if vm == nil || viewID == "" {
 		return nil
@@ -863,23 +869,11 @@ func (vm *viewManager) paneContaining(viewID string) *paneState {
 			return p
 		}
 	}
-	vm.syncActiveTab()
-	for _, t := range vm.tabs {
-		if t == nil {
-			continue
-		}
-		for _, p := range walkPanes(t.Root) {
-			if p != nil && p.View == viewID {
-				return p
-			}
-		}
-	}
 	return nil
 }
 
 // paneForView resolves which pane an operation on viewID should affect: the
-// active tab active pane when it shows the view, then any pane in the active
-// tab, then panes in other area tabs in deterministic tab/layout order.
+// active pane when it shows the view, then the first pane in layout order.
 func (vm *viewManager) paneForView(viewID string) *paneState {
 	if vm == nil || viewID == "" {
 		return nil
@@ -887,39 +881,17 @@ func (vm *viewManager) paneForView(viewID string) *paneState {
 	if p := vm.activePaneState(); p != nil && p.View == viewID {
 		return p
 	}
-	for _, p := range vm.allPanes() {
-		if p != nil && p.View == viewID {
-			return p
-		}
-	}
 	return vm.paneContaining(viewID)
 }
 
-// paneShowingView prefers the active pane when it is currently showing the
-// view, then any pane in the active tab showing it, then panes in other tabs,
-// then the regular paneForView resolution.
+// paneShowingView prefers the active pane when it shows the view, then the
+// first pane showing it, then the regular paneForView resolution.
 func (vm *viewManager) paneShowingView(viewID string) *paneState {
 	if vm == nil || viewID == "" {
 		return nil
 	}
 	if p := vm.activePaneState(); p != nil && p.View == viewID {
 		return p
-	}
-	for _, p := range vm.allPanes() {
-		if p != nil && p.View == viewID {
-			return p
-		}
-	}
-	vm.syncActiveTab()
-	for _, t := range vm.tabs {
-		if t == nil {
-			continue
-		}
-		for _, p := range walkPanes(t.Root) {
-			if p != nil && p.View == viewID {
-				return p
-			}
-		}
 	}
 	return vm.paneForView(viewID)
 }
@@ -1054,8 +1026,9 @@ func (vm *viewManager) ringSnapshot() []string {
 }
 
 // rebuildRing derives a deterministic MRU ring after restore (restore files
-// do not carry ring order): focus at front, then layout active tabs/tabs, then
-// any remaining views in restore order.
+// do not carry ring order): focus at front, then the live layout panes, then
+// any remaining detached views (including legacy multi-tab views) in restore
+// order.
 func (vm *viewManager) rebuildRing(focus string) {
 	if vm == nil {
 		return
@@ -1182,18 +1155,14 @@ func (vm *viewManager) pushHistory(p *paneState, viewID string) {
 }
 
 // activateView shows viewID in pane p (single-view pane), makes p active and
-// focuses the view. If p belongs to a background area tab, that tab becomes
-// the active area tab so the mirrored layout/focus stays consistent.
+// focuses the view. There is one area layout root; no tab switching occurs.
 func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string, push bool) bool {
 	rec := vm.byID[viewID]
 	if rec == nil || p == nil {
 		return false
 	}
-	if !vm.activateTabForPane(p) {
-		// p may be in the current untracked 0-tab blank layout.
-		if _, n := vm.findPaneNode(p.ID); n == nil {
-			return false
-		}
+	if _, n := vm.findPaneNode(p.ID); n == nil {
+		return false
 	}
 	p.View = viewID
 	vm.activePane = p.ID
@@ -1215,7 +1184,8 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 }
 
 // replaceActiveView replaces the targeted pane's current view in place (Trich
-// Pane.open replaces the pane's current buffer) and activates it.
+// Pane.open replaces the pane's current buffer) and activates it. The previous
+// view stays live in views/ring for MRU switching.
 func (vm *viewManager) replaceActiveView(core *SliceCore, p *paneState, viewID string, push bool) bool {
 	if vm.byID[viewID] == nil || p == nil {
 		return false
@@ -1223,111 +1193,42 @@ func (vm *viewManager) replaceActiveView(core *SliceCore, p *paneState, viewID s
 	return vm.activateView(core, p, viewID, push)
 }
 
-// replaceActiveTab replaces the active pane's current view in place in its
-// owning area tab (Trich Pane.open semantics).
+// replaceActiveTab is the legacy name for replacing the active pane's view in
+// place in the single area layout.
 func (vm *viewManager) replaceActiveTab(core *SliceCore, p *paneState, viewID string, push bool) bool {
 	return vm.replaceActiveView(core, p, viewID, push)
 }
 
-// newAreaTabWithPane appends a new area tab whose layout is a single fresh
-// pane showing viewID (or "" for an empty pane) and makes it active.
-func (vm *viewManager) newAreaTabWithPane(viewID string) *areaTab {
-	// Opening a new area tab always reveals the tab bar.
-	vm.tabBarHidden = false
-	pane := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
-	vm.nextPane++
-	if viewID != "" {
-		pane.View = viewID
-	}
-	t := &areaTab{
-		ID:         fmt.Sprintf("tab-%d", vm.nextTab),
-		Root:       &treeNode{Pane: pane},
-		ActivePane: pane.ID,
-		Focus:      viewID,
-	}
-	vm.nextTab++
-	vm.tabs = append(vm.tabs, t)
-	return t
-}
-
-// cloneTreeWithNewPanes deep-copies a split tree, assigning fresh unique pane
-// IDs to every leaf (each pane belongs to exactly one tab) while preserving
-// per-pane view/scroll/history state and split ratios.
-func (vm *viewManager) cloneTreeWithNewPanes(root *treeNode, paneMap map[string]string) *treeNode {
-	if root == nil {
+// installViewInActivePane places viewID without ever creating a tab:
+//   - if a live pane already shows it, optionally activate that pane;
+//   - when activate is true, replace the active pane's current view (or fill an
+//     empty pane) and focus it; the previous view stays live in views/ring;
+//   - when activate is false and the view is detached, leave it detached in
+//     views/ring (background Code/subagent lanes).
+func (vm *viewManager) installViewInActivePane(core *SliceCore, viewID string, activate bool) *paneState {
+	if vm == nil || vm.byID[viewID] == nil {
 		return nil
 	}
-	if root.Pane != nil {
-		old := root.Pane
-		pane := &paneState{
-			ID:           fmt.Sprintf("pane-%d", vm.nextPane),
-			View:         old.View,
-			ScrollX:      old.ScrollX,
-			ScrollY:      old.ScrollY,
-			History:      append([]string(nil), old.History...),
-			HistoryIndex: old.HistoryIndex,
+	if p := vm.paneShowingView(viewID); p != nil {
+		if activate {
+			vm.activateView(core, p, viewID, true)
 		}
-		vm.nextPane++
-		if paneMap != nil {
-			paneMap[old.ID] = pane.ID
-		}
-		return &treeNode{Pane: pane}
+		return p
 	}
-	node := &treeNode{Orientation: root.Orientation, Ratio: root.Ratio}
-	for _, c := range root.Children {
-		node.Children = append(node.Children, vm.cloneTreeWithNewPanes(c, paneMap))
+	if !activate {
+		return nil
 	}
-	return node
+	p := vm.activePaneState()
+	if p == nil {
+		return nil
+	}
+	if !vm.activateView(core, p, viewID, true) {
+		return nil
+	}
+	return p
 }
 
-// cloneActiveTabAsNewTab duplicates the active area tab (view/layout/focus)
-// into a new area tab appended to the tab list and makes it active, matching
-// Trich Tab.add duplicating the current tab/layout.
-func (vm *viewManager) cloneActiveTabAsNewTab(core *SliceCore) (*areaTab, bool) {
-	if vm == nil || len(vm.tabs) == 0 {
-		return nil, false
-	}
-	vm.syncActiveTab()
-	if vm.activeTab < 0 || vm.activeTab >= len(vm.tabs) {
-		return nil, false
-	}
-	src := vm.tabs[vm.activeTab]
-	if src == nil || src.Root == nil {
-		return nil, false
-	}
-	if areaTabPrimaryView(src) == "" {
-		return nil, false
-	}
-	paneMap := make(map[string]string)
-	root := vm.cloneTreeWithNewPanes(src.Root, paneMap)
-	activePane := src.ActivePane
-	if mapped := paneMap[src.ActivePane]; mapped != "" {
-		activePane = mapped
-	}
-	if activePane == "" {
-		if panes := walkPanes(root); len(panes) > 0 {
-			activePane = panes[0].ID
-		}
-	}
-	t := &areaTab{
-		ID:         fmt.Sprintf("tab-%d", vm.nextTab),
-		Root:       root,
-		ActivePane: activePane,
-		Focus:      src.Focus,
-	}
-	vm.nextTab++
-	vm.tabs = append(vm.tabs, t)
-	vm.activeTab = len(vm.tabs) - 1
-	vm.tabBarHidden = false
-	vm.loadActiveTab()
-	if p := vm.activePaneState(); p != nil && p.View != "" && vm.byID[p.View] != nil {
-		vm.activateView(core, p, p.View, true)
-	}
-	vm.syncActiveTab()
-	return t, true
-}
-
-// tabContainsView reports whether any pane in the area tab shows viewID.
+// tabContainsView reports whether any pane in the area layout shows viewID.
 func tabContainsView(t *areaTab, viewID string) bool {
 	if t == nil || viewID == "" {
 		return false
@@ -1340,17 +1241,15 @@ func tabContainsView(t *areaTab, viewID string) bool {
 	return false
 }
 
-// isTabBarHidden reports whether the live area is in the hidden-bar/tabless
-// state: at least one live implicit tab/layout remains but the tab-bar chrome
-// is hidden with no reserved row.
+// isTabBarHidden reports the permanent no-tab-bar state for the single live
+// implicit area layout record (always no reserved tab-bar row).
 func (vm *viewManager) isTabBarHidden() bool {
-	return vm != nil && vm.tabBarHidden && len(vm.tabs) > 0
+	return vm != nil && len(vm.tabs) > 0
 }
 
-// resetBlankZeroTabArea clears the area tab list and installs a fresh blank
-// pane layout for a 0-tab area (the documented blank area state). nextTab and
-// nextPane are never rewound, so IDs belonging to closed tabs/panes are not
-// reused.
+// resetBlankZeroTabArea installs a fresh blank single implicit layout record
+// after the last view disappears (legacy 0-tab/blank area). nextPane is never
+// rewound so closed pane IDs are not reused.
 func (vm *viewManager) resetBlankZeroTabArea() {
 	if vm == nil {
 		return
@@ -1360,153 +1259,47 @@ func (vm *viewManager) resetBlankZeroTabArea() {
 	vm.root = &treeNode{Pane: pane}
 	vm.activePane = pane.ID
 	vm.focus = ""
-	vm.tabs = nil
-	vm.activeTab = -1
-	vm.tabBarHidden = false
+	vm.installImplicitTab()
 }
 
-// ensureActiveTab converts the initial blank 0-tab layout into the first area
-// tab without allocating a new pane. Returns the active tab.
+// ensureActiveTab returns the single implicit area layout record, creating it
+// from the current blank root when needed (never allocates a new tab/pane if
+// the root already exists).
 func (vm *viewManager) ensureActiveTab() *areaTab {
-	if vm.activeTab >= 0 && vm.activeTab < len(vm.tabs) {
-		return vm.tabs[vm.activeTab]
+	if vm == nil {
+		return nil
 	}
-	if len(vm.tabs) > 0 {
+	if len(vm.tabs) > 0 && vm.tabs[0] != nil {
 		vm.activeTab = 0
-		vm.loadActiveTab()
+		vm.syncActiveTab()
 		return vm.tabs[0]
 	}
-	if vm.root == nil {
-		p := &paneState{ID: fmt.Sprintf("pane-%d", vm.nextPane)}
-		vm.nextPane++
-		vm.root = &treeNode{Pane: p}
-		vm.activePane = p.ID
-	}
-	t := &areaTab{
-		ID:         fmt.Sprintf("tab-%d", vm.nextTab),
-		Root:       vm.root,
-		ActivePane: vm.activePane,
-		Focus:      vm.focus,
-	}
-	vm.nextTab++
-	vm.tabs = append(vm.tabs, t)
-	vm.activeTab = 0
-	vm.tabBarHidden = false
-	return t
+	return vm.installImplicitTab()
 }
 
-// openViewCurrent displays viewID in the active area/context. An existing
-// occurrence in the active tab is activated, an occurrence in another tab
-// switches to that tab, and a detached view opens in the active pane or as a
-// new area tab (matching Trich's append/open-tab behavior for the corrected
-// area-tab model).
+// openViewCurrent displays viewID in the single area root. An existing pane
+// showing the view is activated; a detached view replaces the active pane's
+// current view (no new tab), leaving the previous view live in views/ring for
+// MRU switching.
 func (vm *viewManager) openViewCurrent(core *SliceCore, viewID string, push bool) bool {
 	if vm == nil || vm.byID[viewID] == nil {
 		return false
 	}
-	// Existing view in active tab layout?
-	if p := vm.activePaneState(); p != nil && p.View == viewID {
+	if p := vm.paneShowingView(viewID); p != nil {
 		return vm.activateView(core, p, viewID, push)
 	}
-	for _, p := range vm.allPanes() {
-		if p != nil && p.View == viewID {
-			return vm.activateView(core, p, viewID, push)
-		}
+	p := vm.activePaneState()
+	if p == nil {
+		return false
 	}
-	// Existing view in another area tab: switch to that tab and focus it.
-	vm.syncActiveTab()
-	for i, t := range vm.tabs {
-		if t == nil || i == vm.activeTab {
-			continue
-		}
-		for _, p := range walkPanes(t.Root) {
-			if p != nil && p.View == viewID {
-				vm.activeTab = i
-				vm.loadActiveTab()
-				// loadActiveTab restores that tab's focus; activate the pane
-				// actually showing the requested view.
-				return vm.activateView(core, p, viewID, push)
-			}
-		}
-	}
-	// Detached/new view: reuse an empty active pane/tab if present, otherwise
-	// open a new area tab with a single pane.
-	if vm.activeTab < 0 && len(vm.tabs) == 0 {
-		// Initial 0-tab area: wrap the blank layout as the first tab if its
-		// active pane is empty; otherwise create a fresh tab.
-		if p := vm.activePaneState(); p != nil && p.View == "" {
-			vm.ensureActiveTab()
-			return vm.activateView(core, p, viewID, push)
-		}
-	}
-	if p := vm.activePaneState(); p != nil && p.View == "" && vm.activeTab >= 0 {
-		return vm.activateView(core, p, viewID, push)
-	}
-	vm.syncActiveTab()
-	t := vm.newAreaTabWithPane(viewID)
-	vm.activeTab = len(vm.tabs) - 1
-	vm.loadActiveTab()
-	vm.focus = viewID
-	vm.syncActiveTab()
-	vm.ringMoveFront(viewID)
-	if push {
-		if p := vm.activePaneState(); p != nil {
-			vm.pushHistory(p, viewID)
-		}
-	}
-	// Keep core current in sync for editable views.
-	if rec := vm.byID[viewID]; rec != nil && rec.Kind == viewKindEditable && core != nil {
-		for i, b := range core.Buffers {
-			if b.ID == rec.BufferID {
-				core.Current = i
-				break
-			}
-		}
-	}
-	_ = t
-	return true
+	return vm.activateView(core, p, viewID, push)
 }
 
-// showDetachedInActivePane adds a detached view as a new area tab (unless the
-// active pane/tab is empty), without replacing existing area tabs. Used by
-// external/listing/output creation paths.
+// appendViewAsTab is retained only as a compatibility alias for old callers:
+// tabs no longer exist, so it installs the view in the active pane/split model
+// (replace/focus; no new tab is ever created).
 func (vm *viewManager) appendViewAsTab(core *SliceCore, viewID string, activate bool) *paneState {
-	if vm.byID[viewID] == nil {
-		return nil
-	}
-	if vm.activeTab < 0 && len(vm.tabs) == 0 {
-		if p := vm.activePaneState(); p != nil && p.View == "" {
-			vm.ensureActiveTab()
-			if activate {
-				vm.activateView(core, p, viewID, true)
-			} else {
-				p.View = viewID
-				vm.syncActiveTab()
-			}
-			return p
-		}
-	}
-	vm.syncActiveTab()
-	t := vm.newAreaTabWithPane(viewID)
-	if activate {
-		vm.activeTab = len(vm.tabs) - 1
-		vm.loadActiveTab()
-		vm.focus = viewID
-		vm.syncActiveTab()
-		vm.ringMoveFront(viewID)
-		if p := vm.activePaneState(); p != nil {
-			vm.pushHistory(p, viewID)
-		}
-		if rec := vm.byID[viewID]; rec != nil && rec.Kind == viewKindEditable && core != nil {
-			for i, b := range core.Buffers {
-				if b.ID == rec.BufferID {
-					core.Current = i
-					break
-				}
-			}
-		}
-	}
-	return walkPanes(t.Root)[0]
+	return vm.installViewInActivePane(core, viewID, activate)
 }
 
 func (vm *viewManager) syncEditableViews(core *SliceCore, activateCurrent bool) *serviceViewRec {
@@ -1642,10 +1435,10 @@ func (vm *viewManager) createExternalView(adapterID, adapterName, sessionID, par
 		}
 		_ = parent
 	}
-	// Area-tab ownership: each external view is a tab in the active area.
-	// Only take focus when nothing is focused yet (main lane takes focus, a
-	// background subagent lane stays inactive until selected/focused).
-	vm.appendViewAsTab(core, rec.ID, vm.focus == "")
+	// Single-area placement: main lane view takes over the active pane when
+	// nothing is focused yet; a background subagent lane stays detached in
+	// views/ring until selected/focused via the buffer ring or attention.
+	vm.installViewInActivePane(core, rec.ID, vm.focus == "")
 	return rec
 }
 
@@ -1676,7 +1469,7 @@ func (vm *viewManager) createDirView(workRoot, relPath string, core *SliceCore) 
 		WorktreeID: "workspace-0",
 	}
 	vm.byDirPath[relPath] = rec
-	vm.appendViewAsTab(core, rec.ID, true)
+	vm.installViewInActivePane(core, rec.ID, true)
 	return rec, nil
 }
 
@@ -2305,12 +2098,10 @@ func (vm *viewManager) buildLayout(core *SliceCore) (ServiceLayout, map[string]*
 		contentRows = 1
 	}
 	vm.syncActiveTab()
-	hiddenBar := vm.tabBarHidden && len(vm.tabs) > 0
+	hiddenBar := len(vm.tabs) > 0
+	// No tab bar: panes always start at y:0 and use the full content rows.
 	tabRows := 0
-	if len(vm.tabs) > 0 && !hiddenBar {
-		tabRows = 1
-	}
-	layoutRows := contentRows - tabRows
+	layoutRows := contentRows
 	if layoutRows < 1 {
 		layoutRows = 1
 	}

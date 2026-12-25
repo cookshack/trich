@@ -910,6 +910,9 @@ func (s *contextService) buildRestoreFile() restoreFile {
 		}
 		layout, _, _ := s.vm.buildLayout(s.core)
 		s.vm.syncActiveTab()
+		if len(s.vm.tabs) == 0 {
+			s.vm.installImplicitTab()
+		}
 		root := restoreNodeFromLayout(layout.Root)
 		var replaceOutputTitles func(n *restoreLayoutNode)
 		replaceOutputTitles = func(n *restoreLayoutNode) {
@@ -926,24 +929,25 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			}
 		}
 		replaceOutputTitles(root)
-		areaTabs := make([]restoreAreaTab, 0, len(s.vm.tabs))
-		activeTabID := ""
-		var activeTabIdx *int
-		tabRect := viewRect{X: 0, Y: 1, Cols: 80, Rows: 23}
+		areaTabs := make([]restoreAreaTab, 0, 1)
+		activeTabID := implicitTabID
+		idx0 := 0
+		var activeTabIdx = &idx0
+		tabRect := viewRect{X: 0, Y: 0, Cols: 80, Rows: 23}
 		if layout.Root != nil {
 			tabRect = layout.Root.Rect
 		}
-		for i, t := range s.vm.tabs {
-			if t == nil {
-				continue
-			}
-			tabNode := restoreNodeFromLayout(s.vm.buildLayoutTree(s.core, t.Root, tabRect, nil, nil))
-			if tabNode == nil {
-				continue
-			}
+		// Always emit exactly one implicit area layout record at index 0 for
+		// canonical restore compatibility; no user-visible tabs/multi-tab.
+		t := s.vm.tabs[0]
+		if t == nil {
+			t = s.vm.installImplicitTab()
+		}
+		tabNode := restoreNodeFromLayout(s.vm.buildLayoutTree(s.core, s.vm.root, tabRect, nil, nil))
+		if tabNode != nil {
 			replaceOutputTitles(tabNode)
-			prim := areaTabPrimaryView(t)
-			entry := restoreAreaTab{ID: t.ID, View: prim, ActivePane: t.ActivePane, Focus: t.Focus, Root: tabNode}
+			prim := areaTabPrimaryView(&areaTab{ID: implicitTabID, Root: s.vm.root, ActivePane: s.vm.activePane, Focus: s.vm.focus})
+			entry := restoreAreaTab{ID: implicitTabID, View: prim, ActivePane: s.vm.activePane, Focus: s.vm.focus, Root: tabNode}
 			if rec := s.vm.byID[prim]; rec != nil {
 				entry.Title = rec.Title
 				entry.Kind = rec.Kind
@@ -952,11 +956,6 @@ func (s *contextService) buildRestoreFile() restoreFile {
 				entry.Title = title
 			}
 			areaTabs = append(areaTabs, entry)
-			if i == s.vm.activeTab {
-				activeTabID = t.ID
-				idx := len(areaTabs) - 1
-				activeTabIdx = &idx
-			}
 		}
 		restoreLayoutValue := restoreLayout{
 			ActivePane:     layout.ActivePane,
@@ -965,7 +964,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 			Tabs:           areaTabs,
 			ActiveTab:      activeTabID,
 			ActiveTabIndex: activeTabIdx,
-			TabBarHidden:   s.vm.isTabBarHidden(),
+			TabBarHidden:   true,
 		}
 		if len(skippedAliasViews) > 0 {
 			filterRestoreLayoutAll(&restoreLayoutValue, skippedAliasViews)
@@ -2067,6 +2066,29 @@ func restoreNodePaneConflict(root *restoreLayoutNode, others []restoreAreaTab, s
 	return false
 }
 
+// restoreLayoutIsBlankArea reports the canonical blank no-view single-area
+// shape: no focus, no pane/history/legacy-tab view references, and at most one
+// implicit empty tab record. Such layouts round-trip as the blank area without
+// synthesizing a fallback scratch view/tab (both legacy 0-tab and the
+// single-implicit-tab canonical shape are accepted).
+func restoreLayoutIsBlankArea(layout restoreLayout) bool {
+	if layout.Focus != "" || len(layout.Tabs) > 1 {
+		return false
+	}
+	if layout.Root == nil && (len(layout.Tabs) == 0 || layout.Tabs[0].Root == nil) {
+		return false
+	}
+	if layout.Root != nil && restoreLayoutHasAnyView(layout.Root) {
+		return false
+	}
+	for _, t := range layout.Tabs {
+		if t.View != "" || t.Focus != "" || restoreLayoutHasAnyView(t.Root) {
+			return false
+		}
+	}
+	return true
+}
+
 // repairRestoreLayoutForLoad makes the decoded restore layout consistent after
 // per-view salvage: all stale/skipped view references are removed, tabs/panes
 // without a valid view receive a deterministic fallback, and active
@@ -2076,6 +2098,33 @@ func restoreNodePaneConflict(root *restoreLayoutNode, others []restoreAreaTab, s
 func (s *contextService) repairRestoreLayoutForLoad(layout *restoreLayout, valid map[string]*serviceViewRec, report *restoreSalvageReport) error {
 	if layout == nil {
 		return fmt.Errorf("restore file is missing layout root")
+	}
+	if restoreLayoutIsBlankArea(*layout) {
+		root := layout.Root
+		if root == nil && len(layout.Tabs) > 0 {
+			root = layout.Tabs[0].Root
+		}
+		if root == nil {
+			return fmt.Errorf("restore layout is missing layout root")
+		}
+		repairRestoreLayoutNode(root, valid, "", report)
+		if restoreFirstPaneID(root) == "" {
+			return fmt.Errorf("restore layout has no panes")
+		}
+		layout.Root = root
+		if layout.ActivePane == "" || !restoreNodeContainsPane(root, layout.ActivePane) {
+			layout.ActivePane = restoreFirstPaneID(root)
+			report.repairLayout("active_pane_repaired")
+		}
+		layout.Focus = ""
+		idx := 0
+		layout.ActiveTab = implicitTabID
+		layout.ActiveTabIndex = &idx
+		layout.TabBarHidden = true
+		layout.Tabs = []restoreAreaTab{{
+			ID: implicitTabID, ActivePane: layout.ActivePane, Root: root,
+		}}
+		return nil
 	}
 	if len(valid) == 0 {
 		if err := s.restoreEnsureFallbackView(valid, report); err != nil {
@@ -2280,7 +2329,7 @@ func (s *contextService) repairRestoreLegacyLayoutForLoad(layout *restoreLayout,
 	// valid as-is: do not synthesize a fallback scratch tab/view. Detached live
 	// view records may still exist in the restore file.
 	if restoreLayoutIsBlankZeroTab(*layout) {
-		layout.TabBarHidden = false
+		layout.TabBarHidden = true
 		if restoreFirstPaneID(layout.Root) == "" {
 			return fmt.Errorf("restore layout has no panes")
 		}
@@ -2336,7 +2385,7 @@ func (s *contextService) repairRestoreLegacyLayoutForLoad(layout *restoreLayout,
 		layout.ActiveTabIndex = nil
 		report.repairLayout("active_tab_repaired")
 	}
-	layout.TabBarHidden = false
+	layout.TabBarHidden = true
 	return nil
 }
 
@@ -2533,8 +2582,8 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	s.vm.nextPane = 0
 	s.vm.nextTab = 0
 	s.vm.tabs = nil
-	s.vm.activeTab = -1
-	s.vm.tabBarHidden = false
+	s.vm.activeTab = 0
+	s.vm.tabBarHidden = true
 	s.vm.activePane = ""
 	s.vm.focus = ""
 	s.core.Buffers = nil
@@ -3287,24 +3336,18 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 	if len(paneIDs) == 0 {
 		return fmt.Errorf("restore layout has no panes")
 	}
-	if len(tabs) > 0 {
-		s.vm.tabs = tabs
-		if activeIdx < 0 || activeIdx >= len(tabs) {
-			activeIdx = 0
-		}
-		s.vm.activeTab = activeIdx
-		s.vm.tabBarHidden = rf.Layout.TabBarHidden
-		s.vm.loadActiveTab()
-	} else {
-		// Legacy 0-tab area: wrap the blank restored layout without a visible
-		// tab; hidden-bar-with-live-layout uses tabs above + TabBarHidden.
-		s.vm.tabs = nil
-		s.vm.activeTab = -1
-		s.vm.tabBarHidden = false
-		if legacyRoot, lerr := s.restoreBlankRoot(rf.Layout.Root, viewIDs); lerr == nil && legacyRoot != nil {
-			s.vm.root = legacyRoot
-		}
+	// Single implicit area layout record (index 0) for canonical restore
+	// compatibility; legacy 0-tab/blank and multi-tab files normalize here.
+	_ = activeIdx
+	if len(tabs) == 0 {
+		return fmt.Errorf("restore layout has no panes")
 	}
+	s.vm.tabs = []*areaTab{tabs[0]}
+	s.vm.tabs[0].ID = implicitTabID
+	s.vm.activeTab = 0
+	s.vm.tabBarHidden = true
+	s.vm.loadActiveTab()
+	s.vm.syncActiveTab()
 	if rf.Layout.ActivePane == "" {
 		return fmt.Errorf("restore layout is missing active_pane")
 	}
@@ -3316,28 +3359,20 @@ func (s *contextService) applyRestoreBytes(data []byte) error {
 			return fmt.Errorf("restore focus does not exist")
 		}
 	}
-	if len(tabs) > 0 {
-		if !treeContainsPane(s.vm.root, rf.Layout.ActivePane) {
-			return fmt.Errorf("restore active_pane does not exist")
-		}
-		if rf.Layout.ActivePane != "" {
-			s.vm.activePane = rf.Layout.ActivePane
-			if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) {
-				s.vm.tabs[s.vm.activeTab].ActivePane = rf.Layout.ActivePane
-			}
-		}
-		if rf.Layout.Focus != "" {
-			s.vm.focus = rf.Layout.Focus
-			s.vm.tabs[s.vm.activeTab].Focus = rf.Layout.Focus
-		}
-		s.vm.syncActiveTab()
-	} else {
-		s.vm.activePane = rf.Layout.ActivePane
-		s.vm.focus = rf.Layout.Focus
-		if s.vm.root == nil {
-			return fmt.Errorf("restore layout has no panes")
-		}
+	if !treeContainsPane(s.vm.root, rf.Layout.ActivePane) {
+		return fmt.Errorf("restore active_pane does not exist")
 	}
+	if rf.Layout.ActivePane != "" {
+		s.vm.activePane = rf.Layout.ActivePane
+	}
+	if rf.Layout.Focus != "" {
+		s.vm.focus = rf.Layout.Focus
+	}
+	s.vm.syncActiveTab()
+	s.vm.tabs[0].ID = implicitTabID
+	s.vm.tabs[0].Root = s.vm.root
+	s.vm.tabs[0].ActivePane = s.vm.activePane
+	s.vm.tabs[0].Focus = s.vm.focus
 
 	if rf.CurrentBuffer != "" {
 		b := byName[rf.CurrentBuffer]
@@ -4040,10 +4075,12 @@ func (s *contextService) restoreBlankRoot(rootNode *restoreLayoutNode, viewIDs m
 
 func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[string]*serviceViewRec, paneIDs map[string]bool) ([]*areaTab, int, error) {
 	if len(layout.Tabs) > 0 {
-		// Resolve which area tab is active from the metadata first so the
-		// duplicated top-level Root (kept for old-reader compatibility and the
-		// active wire layout tree) can authoritatively supply the active tab's
-		// layout tree when present.
+		// Validate every canonical/legacy area tab record, then migrate
+		// deterministically to the single implicit area layout: the active
+		// tab's panes/layout/focus/scroll/history become the live root; views
+		// shown only by other tabs remain live in views/views map/ring for
+		// buffer-ring recovery (no buffer loss, dangling refs or multi-tab
+		// behavior).
 		activeIdx := 0
 		if layout.ActiveTabIndex != nil {
 			idx := *layout.ActiveTabIndex
@@ -4132,7 +4169,10 @@ func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[strin
 			}
 			at.Focus = layout.Focus
 		}
-		return tabs, activeIdx, nil
+		// Normalize to the single implicit area record at index 0. Other tabs'
+		// view records remain live/detached in the shared ring.
+		at.ID = implicitTabID
+		return []*areaTab{at}, 0, nil
 	}
 	if layout.Root == nil {
 		return nil, -1, fmt.Errorf("restore file is missing layout root")
@@ -4146,67 +4186,10 @@ func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[strin
 	if len(panes) == 0 {
 		return nil, -1, fmt.Errorf("restore layout has no panes")
 	}
-	// Single-pane legacy tab list migrates one-to-one to area tabs, preserving
-	// tab order, duplicates and the active occurrence index.
-	if root.Pane != nil && legacy[root.Pane.ID] != nil {
-		src := root.Pane
-		info := legacy[src.ID]
-		if len(info.Views) > 0 {
-			activeIdx := info.ActiveIdx
-			if activeIdx < 0 || activeIdx >= len(info.Views) {
-				activeIdx = 0
-			}
-			seenIDs := map[string]bool{}
-			tabs := make([]*areaTab, 0, len(info.Views))
-			for i, vid := range info.Views {
-				var p *paneState
-				pid := ""
-				if i == activeIdx {
-					src.View = vid
-					p = src
-					pid = src.ID
-				} else {
-					pid = s.nextFreshPaneID(paneIDs)
-					p = &paneState{
-						ID:           pid,
-						View:         vid,
-						ScrollX:      src.ScrollX,
-						ScrollY:      src.ScrollY,
-						History:      append([]string(nil), src.History...),
-						HistoryIndex: src.HistoryIndex,
-					}
-				}
-				tabID := s.nextFreshTabID(seenIDs)
-				tabs = append(tabs, &areaTab{
-					ID:         tabID,
-					Root:       &treeNode{Pane: p},
-					ActivePane: pid,
-					Focus:      vid,
-				})
-			}
-			if layout.Focus != "" {
-				if _, ok := viewIDs[layout.Focus]; !ok {
-					return nil, -1, fmt.Errorf("restore focus does not exist")
-				}
-				tabs[activeIdx].Focus = layout.Focus
-			}
-			return tabs, activeIdx, nil
-		}
-	}
-	extraCount := 0
-	for _, p := range panes {
-		if info := legacy[p.ID]; info != nil {
-			for i := range info.Views {
-				if i == info.ActiveIdx {
-					continue
-				}
-				extraCount++
-			}
-		}
-	}
-	if !treeHasAnyView(root) && extraCount == 0 {
-		return nil, -1, nil
-	}
+	// Legacy per-pane tab lists (single-pane or split) migrate deterministically
+	// to the single area root: each pane keeps its active tab occurrence as its
+	// live view, while extra occurrences stay live as detached view records in
+	// the shared buffer ring for MRU recovery.
 	primaryPane := layout.ActivePane
 	if primaryPane == "" {
 		primaryPane = panes[0].ID
@@ -4214,7 +4197,6 @@ func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[strin
 	if !treeContainsPane(root, primaryPane) {
 		return nil, -1, fmt.Errorf("restore active_pane does not exist")
 	}
-	seenIDs := map[string]bool{}
 	primaryFocus := layout.Focus
 	if primaryFocus != "" {
 		if _, ok := viewIDs[primaryFocus]; !ok {
@@ -4226,40 +4208,16 @@ func (s *contextService) restoreAreaTabs(layout restoreLayout, viewIDs map[strin
 			primaryFocus = p.View
 		}
 	}
-	primary := &areaTab{
-		ID:         s.nextFreshTabID(seenIDs),
-		Root:       root,
-		ActivePane: primaryPane,
-		Focus:      primaryFocus,
+	if !treeHasAnyView(root) && primaryFocus == "" {
+		// Legacy canonical blank 0-tab area: keep a single empty implicit layout
+		// record with no synthetic fallback view/tab.
+		return []*areaTab{{
+			ID: implicitTabID, Root: root, ActivePane: primaryPane, Focus: "",
+		}}, 0, nil
 	}
-	tabs := []*areaTab{primary}
-	for _, p := range panes {
-		info := legacy[p.ID]
-		if info == nil {
-			continue
-		}
-		for i, vid := range info.Views {
-			if i == info.ActiveIdx {
-				continue
-			}
-			pid := s.nextFreshPaneID(paneIDs)
-			np := &paneState{
-				ID:           pid,
-				View:         vid,
-				ScrollX:      p.ScrollX,
-				ScrollY:      p.ScrollY,
-				History:      append([]string(nil), p.History...),
-				HistoryIndex: p.HistoryIndex,
-			}
-			tabs = append(tabs, &areaTab{
-				ID:         s.nextFreshTabID(seenIDs),
-				Root:       &treeNode{Pane: np},
-				ActivePane: pid,
-				Focus:      vid,
-			})
-		}
-	}
-	return tabs, 0, nil
+	return []*areaTab{{
+		ID: implicitTabID, Root: root, ActivePane: primaryPane, Focus: primaryFocus,
+	}}, 0, nil
 }
 
 /* ------------------------------------------------------------------------- */

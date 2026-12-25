@@ -194,11 +194,12 @@ func TestBufferRingMRUAndBury(t *testing.T) {
 		t.Fatalf("bury dir focus = %v, want %v", r["focus"], bID)
 	}
 
-	// Closing a tab out of every pane removes it from the ring; focusing it
-	// again re-adds it at the front without losing the view record.
-	r = bufferRingReq(t, svc, ioc, `{"v":1,"id":"close-c","op":"tab","action":"close","view":"`+cID+`"}`)
+	// close-buffer removes the view/buffer from layout and the ring; reopening
+	// the path via open-file creates a fresh view at the front without losing
+	// any other ring view. (Area-tab close is removed/unsupported.)
+	r = bufferRingReq(t, svc, ioc, `{"v":1,"id":"close-c","op":"close-buffer","view":"`+cID+`"}`)
 	if r["ok"] != true {
-		t.Fatalf("close tab c failed: %v", r)
+		t.Fatalf("close-buffer c failed: %v", r)
 	}
 	closedRing := ringOf(t, r)
 	for _, id := range closedRing {
@@ -206,14 +207,18 @@ func TestBufferRingMRUAndBury(t *testing.T) {
 			t.Fatalf("closed view %s still in ring: %v", cID, closedRing)
 		}
 	}
-	if svc.vm.byID[cID] == nil {
-		t.Fatal("close tab deleted view record")
+	if svc.vm.byID[cID] != nil {
+		t.Fatal("close-buffer retained closed view record")
 	}
-	r = bufferRingReq(t, svc, ioc, `{"v":1,"id":"reopen-c","op":"focus","view":"`+cID+`"}`)
-	if r["ok"] != true || r["focus"] != cID {
+	if findBuffer(svc.core, "c.txt") >= 0 {
+		t.Fatal("close-buffer retained closed c.txt buffer")
+	}
+	r = bufferRingReq(t, svc, ioc, `{"v":1,"id":"reopen-c","op":"open-file","path":"c.txt"}`)
+	if r["ok"] != true || r["view_id"] == nil || r["view_id"] == "" || r["view_id"] == cID {
 		t.Fatalf("reopen c failed: %v", r)
 	}
-	assertRing(t, "reopen c", ringOf(t, r), []string{cID, bID, ext.ID, aID, dirID})
+	newCID := r["view_id"].(string)
+	assertRing(t, "reopen c", ringOf(t, r), []string{newCID, bID, ext.ID, aID, dirID})
 }
 
 func TestBuryNoopRoleAndConflict(t *testing.T) {

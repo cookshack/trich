@@ -2733,15 +2733,13 @@ func (s *contextService) handleTop(req *JsonVal, id any, audit *auditMeta) {
 		if active.View == rec.ID {
 			s.vm.activateView(s.core, active, rec.ID, true)
 			paneID = active.ID
-		} else {
-			np := s.vm.appendViewAsTab(s.core, rec.ID, true)
-			if np == nil {
-				if created {
-					s.removeProcessesRecord(rec)
-				}
-				s.respondError(id, "event_failed", "cannot open processes tab", audit, nil)
-				return
+		} else if np := s.vm.installViewInActivePane(s.core, rec.ID, true); np == nil {
+			if created {
+				s.removeProcessesRecord(rec)
 			}
+			s.respondError(id, "event_failed", "cannot open processes view", audit, nil)
+			return
+		} else {
 			paneID = np.ID
 		}
 	}

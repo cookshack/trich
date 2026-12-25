@@ -542,7 +542,7 @@ func TestShellRunPaneReuseRestoreLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(rf.Layout.Tabs) != 1 || rf.Layout.ActiveTabIndex == nil ||
-		*rf.Layout.ActiveTabIndex != 0 || rf.Layout.TabBarHidden ||
+		*rf.Layout.ActiveTabIndex != 0 || !rf.Layout.TabBarHidden ||
 		rf.Layout.Root == nil || rf.Layout.Root.View != outID {
 		t.Fatalf("restore layout duplicated/changed tabs: %+v root=%+v",
 			rf.Layout, rf.Layout.Root)
@@ -559,7 +559,7 @@ func TestShellRunPaneReuseRestoreLayout(t *testing.T) {
 		t.Fatalf("restore load failed: %v", err)
 	}
 	if len(restored.vm.tabs) != 1 || restored.vm.activeTab != 0 ||
-		restored.vm.focus != outID || restored.vm.isTabBarHidden() ||
+		restored.vm.focus != outID || !restored.vm.isTabBarHidden() ||
 		restored.vm.activePaneState() == nil ||
 		restored.vm.activePaneState().View != outID ||
 		restored.vm.byID[editableID] == nil || restored.vm.byID[outID] == nil {
@@ -633,8 +633,8 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 	}
 	svc, ioc := newShellTestService(t, work, "edit")
 
-	// Fresh 0-tab startup: the first run creates a deterministic first live
-	// area tab/pane and places the output there instead of a 0-tab orphan.
+	// Fresh blank implicit area: the first run fills the existing pane (no new
+	// tab/bar row) and places the output there.
 	viewsBefore := len(svc.vm.views)
 	oneID, r := shellRun(t, svc, ioc, map[string]any{
 		"id": "run-one", "op": "shell-run", "surface": "shell",
@@ -644,7 +644,7 @@ func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
 	if out.Cwd != "." || !strings.Contains(strings.Join(out.lines, "\n"), "one") {
 		t.Fatalf("first run output mismatch: %+v lines=%#v", out, out.lines)
 	}
-	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() ||
 		svc.vm.focus != oneID || len(svc.vm.views) != viewsBefore+1 {
 		t.Fatalf("fresh run placement tabs=%d active=%d hidden=%v focus=%q views=%d",
 			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden(),

@@ -492,21 +492,20 @@ func (vm *viewManager) findShellOutputView(surface, command string) *serviceView
 // placeShellOutputView installs viewID in the active/focused pane by replacing
 // that pane's current view in place (Bred shellOrSpawn1 Pane.setBuf), without
 // adding an area tab or split. The previous view stays live in the ring/views.
-// A blank 0-tab startup pane becomes the deterministic first live area tab like
-// other open paths; the hidden-bar state of a live hidden tab is preserved.
+// There is always a single live area layout root with no tab bar.
 func (s *contextService) placeShellOutputView(viewID string) bool {
 	if s == nil || s.vm == nil || s.vm.byID[viewID] == nil {
 		return false
 	}
 	p := s.vm.activePaneState()
 	if p == nil {
-		return s.vm.appendViewAsTab(s.core, viewID, true) != nil
-	}
-	if len(s.vm.tabs) == 0 && s.vm.activeTab < 0 {
-		// 0-tab legacy blank layout: wrap the existing blank pane into the
-		// first live area tab without allocating a fresh pane.
-		s.vm.ensureActiveTab()
+		// Defensive legacy/no-root edge: install the single implicit layout
+		// record/pane, then place the output there (never a new tab).
+		s.vm.installImplicitTab()
 		p = s.vm.activePaneState()
+		if p == nil {
+			return false
+		}
 	}
 	return s.vm.replaceActiveView(s.core, p, viewID, true)
 }

@@ -2,6 +2,7 @@ package logic
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,522 +25,311 @@ func waitEventCount(t *testing.T, ioc *revealCaptureIO, want int) {
 func activeTabEntry(t *testing.T, svc *contextService) *areaTab {
 	t.Helper()
 	svc.vm.syncActiveTab()
-	if svc.vm.activeTab < 0 || svc.vm.activeTab >= len(svc.vm.tabs) {
-		t.Fatalf("activeTab out of range: %d tabs=%d", svc.vm.activeTab, len(svc.vm.tabs))
+	if svc.vm.activeTab != 0 || len(svc.vm.tabs) != 1 {
+		t.Fatalf("single implicit area invariant broken: active=%d tabs=%d",
+			svc.vm.activeTab, len(svc.vm.tabs))
 	}
-	return svc.vm.tabs[svc.vm.activeTab]
+	return svc.vm.tabs[0]
 }
 
-func TestAreaTabDuplicateSelectionSplitAndClose(t *testing.T) {
-	work := t.TempDir()
-	for _, name := range []string{"a.txt", "b.txt"} {
-		if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0666); err != nil {
-			t.Fatal(err)
-		}
-	}
-	svc, ioc := newRevealTestService(t, work)
-	if r := revealReq(t, svc, ioc, `{"v":1,"id":"sub","op":"subscribe","since_seq":0}`); r["ok"] != true {
-		t.Fatalf("subscribe failed: %v", r)
-	}
-
-	r := revealReq(t, svc, ioc, `{"v":1,"id":"open-a","op":"open-file","path":"a.txt"}`)
-	if r["ok"] != true {
-		t.Fatalf("open a failed: %v", r)
-	}
-	aID, _ := r["view_id"].(string)
-	if aID == "" {
-		t.Fatalf("open a missing view id: %v", r)
-	}
-	if r := revealReq(t, svc, ioc,
-		`{"v":1,"id":"edit-a","op":"apply","event":["type","EDIT"]}`); r["ok"] != true {
-		t.Fatalf("edit a failed: %v", r)
-	}
-	bufA := curBuf(svc.core)
-	if bufA == nil || bufA.Text != "EDITa.txt\n" || bufA.Modified == false || len(bufA.Undo) == 0 {
-		t.Fatalf("setup buffer state mismatch: %+v", bufA)
-	}
-	viewsBefore := len(svc.vm.views)
-	bufsBefore := len(svc.core.Buffers)
-	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 {
-		t.Fatalf("open a tabs=%d active=%d", len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	tab0 := activeTabEntry(t, svc)
-	if tab0.ID == "" || tab0.ActivePane != "pane-0" || tab0.Focus != aID {
-		t.Fatalf("initial area tab = %+v", tab0)
-	}
-	if p := svc.vm.activePaneState(); p == nil || p.View != aID {
-		t.Fatalf("initial active pane = %+v", p)
-	}
-
-	// First add duplicates the active area tab/layout into a fresh tab with
-	// fresh pane ids and activates it; source tab stays untouched.
-	seq := svc.seq
-	events := ioc.eventCount()
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"add-1","op":"tab","action":"add"}`)
-	if r["ok"] != true || r["action"] != "add" || r["focus"] != aID ||
-		r["tabs"] != float64(2) || r["tab_index"] != float64(1) {
-		t.Fatalf("add 1 response = %v", r)
-	}
-	waitEventCount(t, ioc, events+1)
-	if svc.seq != seq+1 {
-		t.Fatalf("add 1 seq mismatch: seq=%d want=%d", svc.seq, seq+1)
-	}
-	if len(svc.vm.views) != viewsBefore || len(svc.core.Buffers) != bufsBefore {
-		t.Fatalf("add tab created view/buffer: views=%d buffers=%d", len(svc.vm.views), len(svc.core.Buffers))
-	}
-	if ring := svc.vm.ringSnapshot(); len(ring) != 1 || ring[0] != aID {
-		t.Fatalf("add tab duplicated MRU ring entries: %v", ring)
-	}
-	if len(svc.vm.tabs) != 2 || svc.vm.activeTab != 1 {
-		t.Fatalf("add 1 area state tabs=%d active=%d", len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	tab1 := activeTabEntry(t, svc)
-	if tab0.ID == tab1.ID || tab1.ActivePane == tab0.ActivePane {
-		t.Fatalf("cloned tab did not get fresh tab/pane ids: tab0=%+v tab1=%+v", tab0, tab1)
-	}
-	if p0 := firstPaneByID(tab0.Root, "pane-0"); p0 == nil || p0.View != aID {
-		t.Fatalf("source tab pane mutated: %+v", p0)
-	}
-	if p1 := firstPaneByID(tab1.Root, tab1.ActivePane); p1 == nil || p1.View != aID {
-		t.Fatalf("cloned tab pane view mismatch: %+v", p1)
-	}
-	layout, _, _ := svc.vm.buildLayout(svc.core)
-	if len(layout.Tabs) != 2 || layout.ActiveTab != tab1.ID || layout.ActiveTabIndex == nil ||
-		*layout.ActiveTabIndex != 1 || layout.Root == nil {
-		t.Fatalf("layout area tabs mismatch: %+v", layout)
-	}
-	if layout.Tabs[0].ID == "" || layout.Tabs[1].ID == "" ||
-		layout.Tabs[1].View != aID || layout.Tabs[1].Title != "a.txt" ||
-		layout.Tabs[1].Kind != viewKindEditable {
-		t.Fatalf("layout tab metadata mismatch: %+v", layout.Tabs)
-	}
-	// Panes carry no per-pane tab-strip fields on the wire.
-	rootJSON, _ := json.Marshal(layout.Root)
-	if strings.Contains(string(rootJSON), `"tabs"`) ||
-		strings.Contains(string(rootJSON), `"active_tab"`) {
-		t.Fatalf("pane layout still carries per-pane tab fields: %s", rootJSON)
-	}
-
-	// Repeated add appends another cloned area tab and keeps the last active.
-	seq = svc.seq
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"add-2","op":"tab","action":"add"}`)
-	if r["ok"] != true || r["tabs"] != float64(3) || r["tab_index"] != float64(2) {
-		t.Fatalf("add 2 response = %v", r)
-	}
-	if len(svc.vm.tabs) != 3 || svc.vm.activeTab != 2 || svc.seq != seq+1 {
-		t.Fatalf("add 2 state tabs=%d active=%d seq=%d", len(svc.vm.tabs), svc.vm.activeTab, svc.seq)
-	}
-	tab2 := activeTabEntry(t, svc)
-	if tab2.ActivePane == tab0.ActivePane || tab2.ActivePane == tab1.ActivePane {
-		t.Fatalf("third tab reused pane id: %s", tab2.ActivePane)
-	}
-	// Snapshot emits one surface view for the shared buffer view.
-	view := svc.buildServiceView()
-	if len(view.Views) != 1 || view.Views[0].ID != aID || view.Views[0].Buffer == nil ||
-		view.Views[0].Buffer.Text != "EDITa.txt\n" {
-		t.Fatalf("duplicate tabs changed surface view identity/share: %+v", view.Views)
-	}
-
-	// next/prev cycle the area tab list.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"next","op":"tab","action":"next"}`)
-	if r["ok"] != true || svc.vm.activeTab != 0 {
-		t.Fatalf("next from last = %v active=%d", r, svc.vm.activeTab)
-	}
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"prev","op":"tab","action":"prev"}`)
-	if r["ok"] != true || svc.vm.activeTab != 2 {
-		t.Fatalf("prev wraps to last = %v active=%d", r, svc.vm.activeTab)
-	}
-
-	// select by tab_index, tab_id, and view metadata.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"sel-idx0","op":"tab","action":"select","tab_index":0}`)
-	if r["ok"] != true || svc.vm.activeTab != 0 {
-		t.Fatalf("select tab_index 0 = %v active=%d", r, svc.vm.activeTab)
-	}
-	r = revealReq(t, svc, ioc,
-		`{"v":1,"id":"sel-id2","op":"tab","action":"select","tab_id":"`+tab2.ID+`"}`)
-	if r["ok"] != true || svc.vm.activeTab != 2 {
-		t.Fatalf("select tab_id %s = %v active=%d", tab2.ID, r, svc.vm.activeTab)
-	}
-	r = revealReq(t, svc, ioc,
-		`{"v":1,"id":"sel-view1","op":"tab","action":"select","view":"`+aID+`","tab_index":1}`)
-	if r["ok"] != true || svc.vm.activeTab != 1 {
-		t.Fatalf("select view+tab_index1 = %v active=%d", r, svc.vm.activeTab)
-	}
-	seq = svc.seq
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"sel-bad","op":"tab","action":"select","tab_index":9}`)
-	if r["ok"] != false || r["code"] != "invalid_request" || svc.seq != seq {
-		t.Fatalf("bad select tab_index response=%v seq=%d", r, svc.seq)
-	}
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"sel-neg","op":"tab","action":"select","tab_index":-1}`)
-	if r["ok"] != false || r["code"] != "invalid_request" || svc.seq != seq {
-		t.Fatalf("negative select tab_index response=%v seq=%d", r, svc.seq)
-	}
-	r = revealReq(t, svc, ioc,
-		`{"v":1,"id":"sel-missing-id","op":"tab","action":"select","tab_id":"tab-99"}`)
-	if r["ok"] != false || r["code"] != "tab_not_found" || svc.seq != seq {
-		t.Fatalf("missing tab_id response=%v seq=%d", r, svc.seq)
-	}
-	r = revealReq(t, svc, ioc,
-		`{"v":1,"id":"sel-wrong-view","op":"tab","action":"select","view":"`+aID+`","tab_index":9}`)
-	if r["ok"] != false || r["code"] != "invalid_request" || svc.seq != seq {
-		t.Fatalf("select mismatched view/tab_index response=%v seq=%d", r, svc.seq)
-	}
-
-	// Edits continue to flow through the one shared buffer/view.
-	if r := revealReq(t, svc, ioc,
-		`{"v":1,"id":"edit-2","op":"apply","event":["type","SECOND"]}`); r["ok"] != true {
-		t.Fatalf("shared edit failed: %v", r)
-	}
-	bufA = curBuf(svc.core)
-	if bufA == nil || bufA.Text != "EDITSECONDa.txt\n" || len(svc.core.Buffers) != bufsBefore {
-		t.Fatalf("duplicate tabs did not share buffer state: %+v buffers=%d", bufA, len(svc.core.Buffers))
-	}
-
-	// Close a background area tab: active tab stays selected, views stay live.
-	if r := revealReq(t, svc, ioc, `{"v":1,"id":"sel0","op":"tab","action":"select","tab_index":0}`); r["ok"] != true {
-		t.Fatalf("select 0 failed: %v", r)
-	}
-	seq = svc.seq
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-bg","op":"tab","action":"close","tab_index":1}`)
-	if r["ok"] != true || r["changed"] != true || svc.seq != seq+1 {
-		t.Fatalf("close background tab = %v seq=%d", r, svc.seq)
-	}
-	if len(svc.vm.tabs) != 2 || svc.vm.activeTab != 0 || svc.vm.tabs[0] != tab0 {
-		t.Fatalf("close background tab state tabs=%d active=%d", len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	if rec := svc.vm.byID[aID]; rec == nil || len(svc.vm.views) != viewsBefore {
-		t.Fatalf("close tab deleted view: rec=%v views=%d", rec, len(svc.vm.views))
-	}
-	if ring := svc.vm.ringSnapshot(); len(ring) != 1 || ring[0] != aID {
-		t.Fatalf("close duplicate tab changed ring: %v", ring)
-	}
-
-	// Close the active tab: deterministic neighbor becomes active.
-	if r := revealReq(t, svc, ioc, `{"v":1,"id":"sel-last","op":"tab","action":"select","tab_index":1}`); r["ok"] != true {
-		t.Fatalf("select last failed: %v", r)
-	}
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-active","op":"tab","action":"close"}`)
-	if r["ok"] != true || r["changed"] != true || len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 {
-		t.Fatalf("close active tab = %v state tabs=%d active=%d", r, len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	if svc.vm.focus != aID || svc.vm.byID[aID] == nil {
-		t.Fatalf("close active tab focus/view mismatch focus=%q", svc.vm.focus)
-	}
-
-	// Last remaining tab close succeeds in hidden-bar/tabless mode: the live
-	// tab/layout/panes/views/focus/ring stay exactly live beneath the hidden
-	// bar (always at least one implicit live tab), no blanking occurs.
-	settleRevealEvents(ioc)
-	seq = svc.seq
-	events = ioc.eventCount()
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-last","op":"tab","action":"close","view":"`+aID+`"}`)
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
-		r["active_tab_index"] != float64(0) || r["focus"] != aID ||
-		r["tab_bar_hidden"] != true || r["closed_tab"] != aID ||
-		r["tab_id"] == nil || r["tab"] != aID {
-		t.Fatalf("close last tab response=%v", r)
-	}
-	waitEventCount(t, ioc, events+1)
-	if svc.seq != seq+1 {
-		t.Fatalf("close last tab mutated seq wrong: seq=%d want=%d", svc.seq, seq+1)
-	}
-	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID ||
-		svc.vm.byID[aID] == nil || !svc.vm.isTabBarHidden() ||
-		len(svc.vm.ringSnapshot()) != 1 || svc.vm.ringSnapshot()[0] != aID {
-		t.Fatalf("close last tab state tabs=%d active=%d focus=%q view=%v ring=%v hidden=%v",
-			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus,
-			svc.vm.byID[aID] != nil, svc.vm.ringSnapshot(), svc.vm.isTabBarHidden())
-	}
-	if ps := svc.vm.allPanes(); len(ps) != 1 || ps[0].View != aID {
-		t.Fatalf("close last tab retained pane mismatch: %+v", ps)
-	}
-
-	// Reopening the already-live view from hidden-bar activates it in place;
-	// open-file-in-current-pane must not resurrect the bar as a side effect.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"reopen-a","op":"open-file","path":"a.txt"}`)
-	if r["ok"] != true || r["view_id"] != aID {
-		t.Fatalf("reopen a after last close failed: %v", r)
-	}
-	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.focus != aID ||
+func assertSingleImplicitArea(t *testing.T, svc *contextService, label string) {
+	t.Helper()
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 ||
+		svc.vm.tabs[0] == nil || svc.vm.tabs[0].ID != implicitTabID ||
 		!svc.vm.isTabBarHidden() {
-		t.Fatalf("reopen after last close tabs=%d active=%d focus=%q hidden=%v",
-			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.focus, svc.vm.isTabBarHidden())
-	}
-
-	// Add a second area tab then split inside the active tab: split duplicates
-	// the current view into a new pane, leaving source pane and other tab
-	// layouts untouched.
-	if r := revealReq(t, svc, ioc, `{"v":1,"id":"add-3","op":"tab","action":"add"}`); r["ok"] != true {
-		t.Fatalf("add 3 failed: %v", r)
-	}
-	if len(svc.vm.tabs) != 2 || svc.vm.activeTab != 1 {
-		t.Fatalf("setup split tabs=%d active=%d", len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	srcTab := activeTabEntry(t, svc)
-	srcPaneID := srcTab.ActivePane
-	otherTab := svc.vm.tabs[0]
-	otherPaneCount := len(walkPanes(otherTab.Root))
-	r = revealReq(t, svc, ioc,
-		`{"v":1,"id":"split-dup","op":"pane","action":"split","orientation":"vertical"}`)
-	if r["ok"] != true || r["pane"] == srcPaneID {
-		t.Fatalf("split duplicate view failed: %v", r)
-	}
-	panes := walkPanes(srcTab.Root)
-	if len(panes) != 2 || panes[0].ID != srcPaneID || panes[0].View != aID ||
-		panes[1].ID != r["pane"].(string) || panes[1].View != aID {
-		t.Fatalf("split duplicate pane state = %+v src=%s", panes, srcPaneID)
-	}
-	if svc.vm.focus != aID || svc.vm.activePane != panes[1].ID {
-		t.Fatalf("split focus/activePane mismatch focus=%q active=%q", svc.vm.focus, svc.vm.activePane)
-	}
-	if len(walkPanes(otherTab.Root)) != otherPaneCount ||
-		walkPanes(otherTab.Root)[0].View != aID {
-		t.Fatalf("split mutated other tab layout: %+v", walkPanes(otherTab.Root))
-	}
-	// All pane ids across area tabs stay globally unique.
-	seenPane := map[string]bool{}
-	for _, tab := range svc.vm.tabs {
-		for _, p := range walkPanes(tab.Root) {
-			if seenPane[p.ID] {
-				t.Fatalf("duplicate pane id across tabs: %s", p.ID)
-			}
-			seenPane[p.ID] = true
-		}
-	}
-	// Max collapses active tab to one pane, preserving view/focus.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"max","op":"pane","action":"max","pane":"`+srcPaneID+`"}`)
-	if r["ok"] != true || len(walkPanes(activeTabEntry(t, svc).Root)) != 1 {
-		t.Fatalf("pane max failed: %v", r)
-	}
-	if len(walkPanes(otherTab.Root)) != otherPaneCount {
-		t.Fatalf("pane max mutated other tab")
+		t.Fatalf("%s: single implicit area invariant broken tabs=%d active=%d hidden=%v",
+			label, len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
 	}
 }
 
-func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
+func TestTabsRemovedSingleImplicitAreaAndStructuredUnsupported(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0666); err != nil {
 		t.Fatal(err)
 	}
 	svc, ioc := newRevealTestService(t, work)
-	seq := svc.seq
-	before := svc.makeSnapshot(nil)
-	beforeView := svc.snapshotViewFor(&before, false)
-	if len(beforeView.Layout.Tabs) != 0 || beforeView.Layout.ActiveTab != "" ||
-		beforeView.Layout.ActiveTabIndex != nil || beforeView.Layout.TabBarHidden ||
-		beforeView.Layout.Root == nil || beforeView.Layout.Root.Rect.Y != 0 {
-		t.Fatalf("fresh layout should have 0 area tabs hidden blank geometry: %+v", beforeView.Layout)
-	}
-	var r map[string]any
-	// 0-tab area safe structured no-ops/errors: select/next/prev/close do not
-	// mutate state or bump seq.
-	for _, tc := range []struct {
-		id   string
-		line string
-	}{
-		{"next-empty", `{"v":1,"id":"next-empty","op":"tab","action":"next"}`},
-		{"prev-empty", `{"v":1,"id":"prev-empty","op":"tab","action":"prev"}`},
-		{"select-empty", `{"v":1,"id":"select-empty","op":"tab","action":"select","tab_index":0}`},
-		{"close-empty", `{"v":1,"id":"close-empty","op":"tab","action":"close"}`},
-	} {
-		r = revealReq(t, svc, ioc, tc.line)
-		if r["ok"] != false || svc.seq != seq || len(svc.vm.tabs) != 0 {
-			t.Fatalf("%s on empty area response=%v seq=%d tabs=%d",
-				tc.id, r, svc.seq, len(svc.vm.tabs))
-		}
-	}
-	// tab add on the 0-tab area creates a fresh scratch tab/view/buffer with
-	// fresh tab/pane ids and normal seq/publish.
-	seq = svc.seq
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"add-empty","op":"tab","action":"add"}`)
-	if r["ok"] != true || r["action"] != "add" || r["tabs"] != float64(1) ||
-		r["active_tab_index"] != float64(0) || r["tab_index"] != float64(0) ||
-		r["pane"] != "pane-1" || r["focus"] == "" || svc.seq != seq+1 ||
-		len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 {
-		t.Fatalf("add on empty area response=%v seq=%d tabs=%d",
-			r, svc.seq, len(svc.vm.tabs))
-	}
-	if rec := svc.vm.byID[svc.vm.focus]; rec == nil ||
-		rec.Kind != viewKindEditable || rec.Title != "*scratch*" ||
-		rec.BufferID == 0 || svc.vm.byBufferID[rec.BufferID] != rec {
-		t.Fatalf("add on empty area scratch view mismatch: rec=%+v focus=%q",
-			rec, svc.vm.focus)
-	}
-	// Closing that sole tab hides the bar but keeps the live scratch tab.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"close-empty-added","op":"tab","action":"close"}`)
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
-		r["tab_bar_hidden"] != true || len(svc.vm.tabs) != 1 ||
-		svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() {
-		t.Fatalf("close sole added tab response=%v tabs=%d active=%d hidden=%v",
-			r, len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
+	assertSingleImplicitArea(t, svc, "fresh")
+
+	before := svc.buildServiceView()
+	if len(before.Layout.Tabs) != 1 || before.Layout.Tabs[0].ID != implicitTabID ||
+		before.Layout.ActiveTab != implicitTabID ||
+		before.Layout.ActiveTabIndex == nil || *before.Layout.ActiveTabIndex != 0 ||
+		!before.Layout.TabBarHidden || before.Layout.Root == nil ||
+		before.Layout.Root.Rect.Y != 0 || before.Layout.Root.Rect.Rows != 23 {
+		t.Fatalf("fresh single-area layout mismatch: %+v root=%+v", before.Layout, before.Layout.Root)
 	}
 
-	// Stale base_seq is a conflict without mutation/seq/publication.
-	r = revealReq(t, svc, ioc, `{"v":1,"id":"open-a","op":"open-file","path":"a.txt"}`)
+	// Every tab action is a structured unsupported no-op with no mutation,
+	// seq bump or publication; no tab id/action semantics execute.
+	seq := svc.seq
+	events := ioc.eventCount()
+	ringBefore := svc.vm.ringSnapshot()
+	for _, line := range []string{
+		`{"v":1,"id":"tab-add","op":"tab","action":"add"}`,
+		`{"v":1,"id":"tab-select","op":"tab","action":"select","tab_index":0}`,
+		`{"v":1,"id":"tab-next","op":"tab","action":"next"}`,
+		`{"v":1,"id":"tab-prev","op":"tab","action":"prev"}`,
+		`{"v":1,"id":"tab-close","op":"tab","action":"close"}`,
+		`{"v":1,"id":"tab-close-view","op":"tab","action":"close","view":"view-999"}`,
+		`{"v":1,"id":"tab-bogus","op":"tab","action":"bogus"}`,
+	} {
+		r := revealReq(t, svc, ioc, line)
+		if r["ok"] != false || r["code"] != "unsupported" ||
+			r["reason"] != "tabs_removed" || r["no_mutation"] != true ||
+			svc.seq != seq || ioc.eventCount() != events {
+			t.Fatalf("tab op response=%v seq=%d events=%d", r, svc.seq, ioc.eventCount())
+		}
+		assertSingleImplicitArea(t, svc, line)
+		if got := svc.vm.ringSnapshot(); len(got) != len(ringBefore) {
+			t.Fatalf("tab op mutated ring: %v -> %v", ringBefore, got)
+		}
+	}
+
+	// Stale base_seq remains conflict/no mutation; read-only role denied
+	// before the handler.
+	r := revealReq(t, svc, ioc, fmt.Sprintf(
+		`{"v":1,"id":"tab-stale","op":"tab","action":"add","base_seq":%d}`, seq+99))
+	if r["ok"] != false || r["code"] != "conflict" || svc.seq != seq {
+		t.Fatalf("stale tab op response=%v seq=%d", r, svc.seq)
+	}
+	roIO := &revealCaptureIO{}
+	ro := newContextService(sliceNew(work), roIO, "ctx-tab-ro", "read-only", 8)
+	ro.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"read-only"}`)
+	roSeq := ro.seq
+	r = revealReq(t, ro, roIO, `{"v":1,"id":"tab-ro","op":"tab","action":"add"}`)
+	if r["ok"] != false || r["code"] != "capability_denied" || ro.seq != roSeq {
+		t.Fatalf("read-only tab op response=%v seq=%d", r, ro.seq)
+	}
+}
+
+func TestNoTabsOpenPathsUseSingleRootReplaceOrSplit(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt", "notes.md"} {
+		content := name + " line\n"
+		if name == "notes.md" {
+			content = "# Notes\n\n- one\n"
+		}
+		if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc, ioc := newRevealTestService(t, work)
+	defer svc.closeAsync()
+
+	r := revealReq(t, svc, ioc, `{"v":1,"id":"open-a","op":"open-file","path":"a.txt"}`)
 	if r["ok"] != true {
 		t.Fatalf("open a failed: %v", r)
 	}
-	seq = svc.seq
-	stale := `{"v":1,"id":"add-stale","op":"tab","action":"add","base_seq":` +
-		itoaSmall(seq-1) + `}`
-	r = revealReq(t, svc, ioc, stale)
-	if r["ok"] != false || r["code"] != "conflict" || svc.seq != seq ||
-		len(svc.vm.tabs) != 2 {
-		t.Fatalf("stale add response=%v seq=%d tabs=%d", r, svc.seq, len(svc.vm.tabs))
-	}
-
-	// Read-only role is denied before handler with no mutation/seq bump.
-	roIO := &revealCaptureIO{}
-	ro := newContextService(sliceNew(work), roIO, "ctx-add-tab-ro", "read-only", 8)
-	ro.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"read-only"}`)
-	if hr := roIO.lastResponse(t); hr["ok"] != true {
-		t.Fatalf("ro hello failed: %v", hr)
-	}
-	roBuf := createBuffer(ro.core, "a.txt", "alpha\n")
-	ro.core.Current = 0
-	roRec := ro.vm.newView(viewKindEditable, "document", "a.txt")
-	roRec.BufferID = roBuf.ID
-	ro.vm.byBufferID[roBuf.ID] = roRec
-	ro.vm.appendViewAsTab(ro.core, roRec.ID, true)
-	roSeq := ro.seq
-	r = revealReq(t, ro, roIO, `{"v":1,"id":"add-ro","op":"tab","action":"add"}`)
-	if r["ok"] != false || r["code"] != "capability_denied" ||
-		ro.seq != roSeq || len(ro.vm.tabs) != 1 {
-		t.Fatalf("read-only add response=%v seq=%d tabs=%d", r, ro.seq, len(ro.vm.tabs))
-	}
-
-	// Hidden-bar restore round-trip: a closed-last-tab area saves the live tab
-	// + tab_bar_hidden:true, restores with the same retained layout/focus, and
-	// tab add reveals the bar preserving the original live tab.
-	zeroPath := filepath.Join(t.TempDir(), "restore-zero.json")
-	zsvc, zio := newRestoreAuditService(t, work, "command", "ctx-zero-restore", zeroPath, nil)
-	r = restoreAuditReq(t, zsvc, zio, map[string]any{"op": "open-file", "path": "a.txt"})
+	aID := r["view_id"].(string)
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"open-b","op":"open-file","path":"b.txt"}`)
 	if r["ok"] != true {
-		t.Fatalf("zero restore open failed: %v", r)
+		t.Fatalf("open b failed: %v", r)
 	}
-	zeroViewID, _ := r["view_id"].(string)
-	r = restoreAuditReq(t, zsvc, zio, map[string]any{
-		"op": "tab", "action": "close", "view": zeroViewID,
-	})
-	if r["ok"] != true || r["changed"] != true || r["tabs"] != float64(1) ||
-		r["tab_bar_hidden"] != true || len(zsvc.vm.tabs) != 1 ||
-		!zsvc.vm.isTabBarHidden() {
-		t.Fatalf("zero restore close last failed: %v", r)
+	bID := r["view_id"].(string)
+	assertSingleImplicitArea(t, svc, "open-file b")
+	if bID == aID || svc.vm.activePane != "pane-0" ||
+		svc.vm.activePaneState().View != bID || svc.vm.byID[aID] == nil ||
+		svc.vm.paneContaining(aID) != nil {
+		t.Fatalf("open-file did not replace current pane: active=%+v a=%v", svc.vm.activePaneState(), svc.vm.byID[aID] != nil)
 	}
-	zeroData := saveRestoreAudit(t, zsvc, zio, zeroPath)
-	var savedZero restoreFile
-	if err := json.Unmarshal(zeroData, &savedZero); err != nil {
-		t.Fatal(err)
-	}
-	if len(savedZero.Layout.Tabs) != 1 || !savedZero.Layout.TabBarHidden ||
-		savedZero.Layout.ActiveTab == "" || savedZero.Layout.ActiveTabIndex == nil ||
-		*savedZero.Layout.ActiveTabIndex != 0 || savedZero.Layout.Root == nil ||
-		savedZero.Layout.Focus != zeroViewID {
-		t.Fatalf("saved hidden restore layout mismatch: %+v", savedZero.Layout)
-	}
-	zrestored, zrio := newRestoreAuditService(t, work, "command", "ctx-zero-restore", "", nil)
-	if err := zrestored.loadRestoreBytes(zeroData); err != nil {
-		t.Fatalf("hidden restore load failed: %v", err)
-	}
-	if len(zrestored.vm.tabs) != 1 || zrestored.vm.activeTab != 0 ||
-		!zrestored.vm.isTabBarHidden() || zrestored.vm.focus != zeroViewID ||
-		zrestored.vm.activePaneState() == nil ||
-		zrestored.vm.activePaneState().View != zeroViewID {
-		t.Fatalf("restored hidden area mismatch tabs=%d active=%d focus=%q hidden=%v",
-			len(zrestored.vm.tabs), zrestored.vm.activeTab, zrestored.vm.focus,
-			zrestored.vm.isTabBarHidden())
-	}
-	r = restoreAuditReq(t, zrestored, zrio, map[string]any{
-		"op": "tab", "action": "add",
-	})
-	if r["ok"] != true || r["tabs"] != float64(2) ||
-		r["active_tab_index"] != float64(1) || r["tab_id"] == nil ||
-		r["tab_bar_hidden"] != false ||
-		len(zrestored.vm.tabs) != 2 || zrestored.vm.activeTab != 1 ||
-		zrestored.vm.isTabBarHidden() {
-		t.Fatalf("tab add after hidden restore failed: %v", r)
+	if ring := svc.vm.ringSnapshot(); len(ring) != 2 || ring[0] != bID || ring[1] != aID {
+		t.Fatalf("open-file replace ring=%v want [%s %s]", ring, bID, aID)
 	}
 
-	// Restore round-trip with duplicate area tabs and a non-first active tab.
-	restorePath := filepath.Join(t.TempDir(), "restore.json")
-	rsvc, rio := newRestoreAuditService(t, work, "command", "ctx-add-tab-restore", restorePath, nil)
-	restoreAID := ""
-	if r := restoreAuditReq(t, rsvc, rio,
-		map[string]any{"op": "open-file", "path": "a.txt"}); r["ok"] != true {
-		t.Fatalf("restore setup open failed: %v", r)
-	} else {
-		restoreAID, _ = r["view_id"].(string)
+	// Explicit split keeps source pane while adding the duplicated view.
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"split-a","op":"pane","action":"split","orientation":"vertical","view":"`+aID+`"}`)
+	if r["ok"] != true {
+		t.Fatalf("split a failed: %v", r)
 	}
-	if r := restoreAuditReq(t, rsvc, rio,
-		map[string]any{"op": "apply", "event": []any{"type", "X"}}); r["ok"] != true {
-		t.Fatalf("restore setup edit failed: %v", r)
+	splitID := r["pane"].(string)
+	panes := svc.vm.allPanes()
+	if len(panes) != 2 || panes[0].View != bID || panes[1].View != aID ||
+		svc.vm.focus != aID || svc.vm.activePane != splitID {
+		t.Fatalf("split layout mismatch panes=%+v active=%q focus=%q", panes, svc.vm.activePane, svc.vm.focus)
 	}
-	for i := 0; i < 2; i++ {
-		if r := restoreAuditReq(t, rsvc, rio,
-			map[string]any{"op": "tab", "action": "add"}); r["ok"] != true {
-			t.Fatalf("restore setup add %d failed: %v", i, r)
+	assertSingleImplicitArea(t, svc, "split")
+
+	// open_in:split adds a third pane in the same single root; no tab.
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"open-c-split","op":"open-file","path":"c.txt","open_in":"split","orientation":"horizontal"}`)
+	if r["ok"] != true {
+		t.Fatalf("open-file split c failed: %v", r)
+	}
+	cID := r["view_id"].(string)
+	if len(svc.vm.allPanes()) != 3 {
+		t.Fatalf("open-file split panes=%d want 3", len(svc.vm.allPanes()))
+	}
+	assertSingleImplicitArea(t, svc, "open-file split")
+
+	// Dir, builtin, markdown and external Code opens all replace the active
+	// pane (no new tab/root growth); previous views remain live in ring/views.
+	beforeOpenCount := len(svc.vm.views)
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"open-dir","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	dirID := r["view_id"].(string)
+	assertSingleImplicitArea(t, svc, "open-dir")
+	if len(svc.vm.allPanes()) != 3 || svc.vm.activePaneState().View != dirID {
+		t.Fatalf("open-dir placement mismatch active=%+v panes=%d", svc.vm.activePaneState(), len(svc.vm.allPanes()))
+	}
+
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"builtin-about","op":"builtin","surface":"about"}`)
+	if r["ok"] != true {
+		t.Fatalf("builtin about failed: %v", r)
+	}
+	aboutID := r["view_id"].(string)
+	assertSingleImplicitArea(t, svc, "builtin")
+	if svc.vm.activePaneState().View != aboutID || len(svc.vm.views) != beforeOpenCount+2 {
+		t.Fatalf("builtin placement mismatch active=%+v views=%d", svc.vm.activePaneState(), len(svc.vm.views))
+	}
+
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"md","op":"markdown","path":"notes.md"}`)
+	if r["ok"] != true {
+		t.Fatalf("markdown open failed: %v", r)
+	}
+	mdID, _ := r["view_id"].(string)
+	assertSingleImplicitArea(t, svc, "markdown")
+	if mdID == "" || svc.vm.activePaneState().View != mdID {
+		t.Fatalf("markdown placement mismatch active=%+v md=%q", svc.vm.activePaneState(), mdID)
+	}
+
+	// Main Code view takes focus when nothing else is focused? Here focus is
+	// md, so a main lane stays detached in views/ring without creating a tab.
+	ext := svc.vm.createExternalView("fake-adapter", "Fake", "ses_main", "", "Main", "build", "main", svc.core)
+	if ext == nil {
+		t.Fatal("createExternalView returned nil")
+	}
+	assertSingleImplicitArea(t, svc, "external")
+	if svc.vm.activePaneState().View != mdID || svc.vm.byID[ext.ID] == nil {
+		t.Fatalf("background Code view replaced active pane or vanished: active=%+v", svc.vm.activePaneState())
+	}
+	// Focusing the detached Code view installs it in the active pane without a
+	// new tab.
+	r = revealReq(t, svc, ioc, `{"v":1,"id":"focus-ext","op":"focus","view":"`+ext.ID+`"}`)
+	if r["ok"] != true {
+		t.Fatalf("focus external failed: %v", r)
+	}
+	assertSingleImplicitArea(t, svc, "focus external")
+	if svc.vm.focus != ext.ID || svc.vm.activePaneState().View != ext.ID {
+		t.Fatalf("focus external active=%+v focus=%q", svc.vm.activePaneState(), svc.vm.focus)
+	}
+	for _, id := range []string{aID, bID, cID, dirID, aboutID, mdID, ext.ID} {
+		if svc.vm.byID[id] == nil {
+			t.Fatalf("view %s lost after no-tab replacements", id)
 		}
 	}
-	if len(rsvc.vm.tabs) != 3 || rsvc.vm.activeTab != 2 {
-		t.Fatalf("restore setup tabs=%d active=%d", len(rsvc.vm.tabs), rsvc.vm.activeTab)
+	layout, _, _ := svc.vm.buildLayout(svc.core)
+	if len(layout.Tabs) != 1 || layout.Root.Rect.Y != 0 {
+		t.Fatalf("layout after open paths mismatch: %+v root=%+v", layout, layout.Root)
 	}
-	savedTabID := rsvc.vm.tabs[2].ID
-	data := saveRestoreAudit(t, rsvc, rio, restorePath)
+}
+
+func TestLegacyMultiTabRestoreMigratesToSingleRootPreservingViews(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := `{
+		"schema":"trich-restore","version":1,"context_id":"ctx-multi-tab-migrate","seq":4,
+		"size":{"cols":80,"rows":24},
+		"buffers":[
+			{"name":"a.txt","point":0,"modified":false,"text":"a.txt\n"},
+			{"name":"b.txt","point":0,"modified":false,"text":"b.txt\n"},
+			{"name":"c.txt","point":0,"modified":false,"text":"c.txt\n"}
+		],
+		"views":[
+			{"id":"view-0","kind":"editable","surface":"document","title":"a.txt","buffer":"a.txt"},
+			{"id":"view-1","kind":"editable","surface":"document","title":"b.txt","buffer":"b.txt"},
+			{"id":"view-2","kind":"editable","surface":"document","title":"c.txt","buffer":"c.txt"}
+		],
+		"layout":{"active_pane":"pane-0","focus":"view-0",
+			"root":{"kind":"split","orientation":"vertical","ratio":0.4,"children":[
+				{"kind":"pane","id":"pane-0","view":"view-0","scroll":{"x":0,"y":1},
+					"history":["view-0","view-2"],"history_index":1},
+				{"kind":"pane","id":"pane-2","view":"view-2"}
+			]},
+			"tabs":[
+				{"id":"tab-0","view":"view-1","active_pane":"pane-1","focus":"view-1",
+					"root":{"kind":"pane","id":"pane-1","view":"view-1"}},
+				{"id":"tab-1","view":"view-0","active_pane":"pane-0","focus":"view-0",
+					"root":{"kind":"split","orientation":"vertical","ratio":0.4,"children":[
+						{"kind":"pane","id":"pane-0","view":"view-0","scroll":{"x":0,"y":1},
+							"history":["view-0","view-2"],"history_index":1},
+						{"kind":"pane","id":"pane-2","view":"view-2"}
+					]}},
+				{"id":"tab-2","view":"view-2","active_pane":"pane-3","focus":"view-2",
+					"root":{"kind":"pane","id":"pane-3","view":"view-2"}}
+			],
+			"active_tab":"tab-1","active_tab_index":1,"tab_bar_hidden":false}
+	}`
+	svc, _ := newRestoreAuditService(t, work, "command", "ctx-multi-tab-migrate", "", nil)
+	if err := svc.loadRestoreBytes([]byte(raw)); err != nil {
+		t.Fatalf("legacy multi-tab restore failed: %v", err)
+	}
+	assertSingleImplicitArea(t, svc, "legacy multi-tab restore")
+	if svc.vm.activePane != "pane-0" || svc.vm.focus != "view-0" ||
+		len(svc.vm.byID) != 3 || len(svc.core.Buffers) != 3 {
+		t.Fatalf("migrated active state mismatch pane=%q focus=%q views=%d buffers=%d",
+			svc.vm.activePane, svc.vm.focus, len(svc.vm.byID), len(svc.core.Buffers))
+	}
+	panes := svc.vm.allPanes()
+	if len(panes) != 2 || panes[0].ID != "pane-0" || panes[0].View != "view-0" ||
+		panes[0].ScrollY != 0 || len(panes[0].History) != 2 ||
+		panes[0].HistoryIndex != 1 || panes[1].ID != "pane-2" || panes[1].View != "view-2" {
+		t.Fatalf("migrated active split layout mismatch: %+v", panes)
+	}
+	// Other tab's views stay live/detached and reachable through the MRU ring.
+	ring := svc.vm.ringSnapshot()
+	found := map[string]bool{}
+	for _, id := range ring {
+		found[id] = true
+	}
+	for _, id := range []string{"view-0", "view-1", "view-2"} {
+		if !found[id] || svc.vm.byID[id] == nil {
+			t.Fatalf("legacy multi-tab migration lost view %s: ring=%v views=%d", id, ring, len(svc.vm.byID))
+		}
+	}
+	if svc.vm.byID["view-1"] == nil || svc.vm.paneContaining("view-1") != nil {
+		t.Fatalf("view-1 should remain live detached: rec=%v pane=%v",
+			svc.vm.byID["view-1"] != nil, svc.vm.paneContaining("view-1"))
+	}
+
+	// Resave is canonical single implicit tab at index 0 with no bar.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var saved restoreFile
 	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.Layout.Root == nil || len(saved.Layout.Tabs) != 3 ||
-		saved.Layout.ActiveTabIndex == nil || *saved.Layout.ActiveTabIndex != 2 ||
-		saved.Layout.ActiveTab != savedTabID {
-		t.Fatalf("saved restore area tabs mismatch: %+v", saved.Layout)
+	if len(saved.Layout.Tabs) != 1 || saved.Layout.Tabs[0].ID != implicitTabID ||
+		saved.Layout.ActiveTab != implicitTabID || saved.Layout.ActiveTabIndex == nil ||
+		*saved.Layout.ActiveTabIndex != 0 || !saved.Layout.TabBarHidden ||
+		saved.Layout.Root == nil || saved.Layout.Root.Kind != "split" ||
+		len(saved.Views) != 3 || len(saved.Buffers) != 3 {
+		t.Fatalf("resaved single-area layout mismatch: %+v views=%d buffers=%d",
+			saved.Layout, len(saved.Views), len(saved.Buffers))
 	}
-	for i, tab := range saved.Layout.Tabs {
-		if tab.ID == "" || tab.Root == nil || tab.View != restoreAID || tab.ActivePane == "" {
-			t.Fatalf("saved area tab %d mismatch: %+v", i, tab)
-		}
-	}
-	restored, _ := newRestoreAuditService(t, work, "command", "ctx-add-tab-restore", "", nil)
+	restored, _ := newRestoreAuditService(t, work, "command", "ctx-multi-tab-migrate", "", nil)
 	if err := restored.loadRestoreBytes(data); err != nil {
-		t.Fatalf("restore area tabs load failed: %v", err)
+		t.Fatalf("single-area restore reload failed: %v", err)
 	}
-	if len(restored.vm.tabs) != 3 || restored.vm.activeTab != 2 ||
-		restored.vm.tabs[2].ID != savedTabID || restored.vm.focus != restoreAID {
-		t.Fatalf("restored area tabs mismatch tabs=%d active=%d focus=%q",
-			len(restored.vm.tabs), restored.vm.activeTab, restored.vm.focus)
-	}
-	seenPane := map[string]bool{}
-	for _, tab := range restored.vm.tabs {
-		panes := walkPanes(tab.Root)
-		if len(panes) != 1 || panes[0].View != restoreAID {
-			t.Fatalf("restored tab panes mismatch: %+v", panes)
-		}
-		if seenPane[panes[0].ID] {
-			t.Fatalf("restored duplicate pane id %s", panes[0].ID)
-		}
-		seenPane[panes[0].ID] = true
-	}
-	if len(restored.vm.views) != 1 || len(restored.core.Buffers) != 1 ||
-		curBuf(restored.core).Text != "Xalpha\n" || curBuf(restored.core).Modified == false {
-		t.Fatalf("restored shared buffer/view mismatch: views=%d buffers=%d buf=%+v",
-			len(restored.vm.views), len(restored.core.Buffers), curBuf(restored.core))
-	}
-	if r := restoreAuditReq(t, restored, rio,
-		map[string]any{"op": "tab", "action": "next"}); r["ok"] != true ||
-		restored.vm.activeTab != 0 {
-		t.Fatalf("restored next tab failed: %v active=%d", r, restored.vm.activeTab)
-	}
-	if r := restoreAuditReq(t, restored, rio,
-		map[string]any{"op": "tab", "action": "close", "tab_index": 0}); r["ok"] != true {
-		t.Fatalf("restored close tab failed: %v", r)
-	}
-	if len(restored.vm.tabs) != 2 || restored.vm.activeTab != 0 {
-		t.Fatalf("restored close state tabs=%d active=%d", len(restored.vm.tabs), restored.vm.activeTab)
+	assertSingleImplicitArea(t, restored, "roundtrip")
+	if restored.vm.focus != "view-0" || len(restored.vm.allPanes()) != 2 ||
+		len(restored.vm.byID) != 3 || len(restored.core.Buffers) != 3 {
+		t.Fatalf("roundtrip state mismatch focus=%q panes=%d views=%d buffers=%d",
+			restored.vm.focus, len(restored.vm.allPanes()), len(restored.vm.byID), len(restored.core.Buffers))
 	}
 
-	// Restore salvage repairs out-of-range active_tab_index and missing
-	// active_tab to a valid active tab; duplicate pane ids across tabs remain
-	// structurally fatal.
+	// Invalid extra tab metadata is salvaged/normalized safely: out-of-range
+	// active_tab_index still loads a single tab; duplicate pane IDs across
+	// tabs remain structurally fatal.
 	badIdx := 9
 	bad := saved
 	bad.Layout.ActiveTabIndex = &badIdx
@@ -550,36 +340,90 @@ func TestAreaTabErrorsRestoreAndZeroTabArea(t *testing.T) {
 	if err := restored.loadRestoreBytes(badData); err != nil {
 		t.Fatalf("bad active_tab_index salvage failed: %v", err)
 	}
-	if restored.vm.activeTab != 2 || restored.vm.tabs[2].ID != savedTabID {
-		t.Fatalf("bad active_tab_index not repaired: active=%d tabs=%d",
-			restored.vm.activeTab, len(restored.vm.tabs))
+	assertSingleImplicitArea(t, restored, "salvage active index")
+	if restored.vm.focus != "view-0" {
+		t.Fatalf("salvage active index changed focus=%q", restored.vm.focus)
 	}
-	dup := saved
-	dupTabs := append([]restoreAreaTab(nil), saved.Layout.Tabs...)
-	// Reuse the same pane id in two tabs by cloning root with same pane id.
-	rootCopy := *saved.Layout.Tabs[0].Root
-	dupTabs[1] = saved.Layout.Tabs[1]
-	dupTabs[1].Root = &rootCopy
-	dup.Layout.Tabs = dupTabs
-	dupData, err := json.Marshal(dup)
-	if err != nil {
-		t.Fatal(err)
+	legacyWithDup := strings.Replace(raw,
+		`{"id":"tab-2","view":"view-2","active_pane":"pane-3","focus":"view-2",
+					"root":{"kind":"pane","id":"pane-3","view":"view-2"}}`,
+		`{"id":"tab-2","view":"view-2","active_pane":"pane-0","focus":"view-2",
+					"root":{"kind":"pane","id":"pane-0","view":"view-2"}}`, 1)
+	if legacyWithDup == raw {
+		t.Fatal("test raw replacement did not apply")
 	}
-	if err := restored.loadRestoreBytes(dupData); err == nil ||
+	dupSvc, _ := newRestoreAuditService(t, work, "command", "ctx-multi-tab-migrate", "", nil)
+	if err := dupSvc.loadRestoreBytes([]byte(legacyWithDup)); err == nil ||
 		!strings.Contains(err.Error(), "duplicate restore pane id") {
 		t.Fatalf("duplicate pane id restore accepted or wrong error: %v", err)
 	}
-	missing := saved
-	missing.Layout.ActiveTab = "tab-99"
-	missing.Layout.ActiveTabIndex = nil
-	missingData, _ := json.Marshal(missing)
-	if err := restored.loadRestoreBytes(missingData); err != nil {
-		t.Fatalf("missing active_tab salvage failed: %v", err)
+}
+
+func TestLegacyBlankZeroTabAndSingleBlankAreaRestore(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0666); err != nil {
+		t.Fatal(err)
 	}
-	if restored.vm.activeTab < 0 || restored.vm.activeTab >= len(restored.vm.tabs) ||
-		restored.vm.tabs[restored.vm.activeTab].ID == "tab-99" {
-		t.Fatalf("missing active_tab not repaired: active=%d tabs=%d",
-			restored.vm.activeTab, len(restored.vm.tabs))
+	legacyZero := `{
+		"schema":"trich-restore","version":1,"context_id":"ctx-blank-legacy",
+		"layout":{"active_pane":"pane-0","focus":"",
+			"root":{"kind":"pane","id":"pane-0"}}
+	}`
+	svc, ioc := newRestoreAuditService(t, work, "command", "ctx-blank-legacy", "", nil)
+	if err := svc.loadRestoreBytes([]byte(legacyZero)); err != nil {
+		t.Fatalf("legacy 0-tab restore failed: %v", err)
+	}
+	assertSingleImplicitArea(t, svc, "legacy blank")
+	if len(svc.core.Buffers) != 0 || len(svc.vm.views) != 0 ||
+		svc.vm.focus != "" || svc.vm.activePaneState() == nil ||
+		svc.vm.activePaneState().View != "" {
+		t.Fatalf("legacy blank synthesized fallback state: buffers=%d views=%d focus=%q",
+			len(svc.core.Buffers), len(svc.vm.views), svc.vm.focus)
+	}
+	layout, _, _ := svc.vm.buildLayout(svc.core)
+	if len(layout.Tabs) != 1 || layout.ActiveTab != implicitTabID ||
+		layout.ActiveTabIndex == nil || *layout.ActiveTabIndex != 0 ||
+		!layout.TabBarHidden || layout.Root == nil ||
+		layout.Root.Rect.Y != 0 || layout.Root.Rect.Rows != 23 {
+		t.Fatalf("legacy blank layout mismatch: %+v root=%+v", layout, layout.Root)
+	}
+	// Resave canonical single blank implicit tab and reload safely.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved restoreFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Layout.Tabs) != 1 || saved.Layout.Tabs[0].ID != implicitTabID ||
+		saved.Layout.ActiveTab != implicitTabID || saved.Layout.ActiveTabIndex == nil ||
+		*saved.Layout.ActiveTabIndex != 0 || !saved.Layout.TabBarHidden ||
+		len(saved.Buffers) != 0 || len(saved.Views) != 0 {
+		t.Fatalf("saved blank single-area mismatch: %+v buffers=%d views=%d",
+			saved.Layout, len(saved.Buffers), len(saved.Views))
+	}
+	reloaded, _ := newRestoreAuditService(t, work, "command", "ctx-blank-legacy", "", nil)
+	if err := reloaded.loadRestoreBytes(data); err != nil {
+		t.Fatalf("blank single-area reload failed: %v", err)
+	}
+	assertSingleImplicitArea(t, reloaded, "blank reload")
+	if len(reloaded.core.Buffers) != 0 || len(reloaded.vm.views) != 0 ||
+		reloaded.vm.focus != "" || reloaded.vm.activePaneState().View != "" {
+		t.Fatalf("blank reload synthesized fallback state: buffers=%d views=%d focus=%q",
+			len(reloaded.core.Buffers), len(reloaded.vm.views), reloaded.vm.focus)
+	}
+	// First open fills the blank pane in the same implicit tab (no tab growth).
+	r := restoreAuditReq(t, reloaded, ioc, map[string]any{"op": "open-file", "path": "a.txt"})
+	if r["ok"] != true {
+		t.Fatalf("open after blank restore failed: %v", r)
+	}
+	assertSingleImplicitArea(t, reloaded, "open after blank")
+	if reloaded.vm.activePane != "pane-0" || reloaded.vm.focus == "" ||
+		reloaded.vm.activePaneState().View != reloaded.vm.focus {
+		t.Fatalf("open after blank placement mismatch active=%+v focus=%q",
+			reloaded.vm.activePaneState(), reloaded.vm.focus)
 	}
 }
 

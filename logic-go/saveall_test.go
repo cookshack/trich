@@ -93,15 +93,14 @@ func TestDomainListsHiddenDirtyFilesOnceAndBusySessions(t *testing.T) {
 	if r := saveAllReq(t, svc, ioc, `{"v":1,"id":"open-c","op":"open-file","path":"clean.txt"}`); r["ok"] != true {
 		t.Fatalf("open clean failed: %v", r)
 	}
-	// Close a's tab: the buffer/view remain alive but hidden from pane tabs.
+	// a's view is detached/hidden from panes because later open-file calls
+	// replaced the active pane in the single implicit area; its buffer/view
+	// record stays alive for save-all/domain listing.
 	if aView == "" {
 		t.Fatal("missing view id for a.txt")
 	}
-	if r := saveAllReq(t, svc, ioc, `{"v":1,"id":"close-tab-a","op":"tab","action":"close","view":"`+aView+`"}`); r["ok"] != true {
-		t.Fatalf("close tab a failed: %v", r)
-	}
 	if svc.vm.paneContaining(aView) != nil {
-		t.Fatal("closed tab a still present in a pane")
+		t.Fatal("hidden a view still present in a pane")
 	}
 	// A second view record for b's buffer must not duplicate the domain file.
 	bIdx := findBuffer(svc.core, "b.txt")
@@ -181,8 +180,10 @@ func TestSaveAllSavesHiddenDirtyBuffersAndCleanNoop(t *testing.T) {
 	if r := saveAllReq(t, svc, ioc, `{"v":1,"id":"open-c","op":"open-file","path":"clean.txt"}`); r["ok"] != true {
 		t.Fatalf("open clean failed: %v", r)
 	}
-	if r := saveAllReq(t, svc, ioc, `{"v":1,"id":"hide-a","op":"tab","action":"close","view":"`+aView+`"}`); r["ok"] != true {
-		t.Fatalf("hide a failed: %v", r)
+	// a's view is hidden/detached from panes once b and clean.txt replaced the
+	// active pane; the modified buffer remains live for save-all.
+	if svc.vm.paneContaining(aView) != nil {
+		t.Fatalf("a view should be detached after later open-file replaces")
 	}
 	// A modified non-file scratch buffer must not count or be saved to disk.
 	scratch := createBuffer(svc.core, "*scratch*", "scratch\n")

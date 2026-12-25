@@ -331,20 +331,19 @@ func TestBuiltinAboutReplaceDirBuryLifecycleAndClose(t *testing.T) {
 	if svc.vm.byID[aboutID] == nil {
 		t.Fatal("about record destroyed by open-file replace")
 	}
-	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-add","op":"tab","action":"add"}`)
-	if r["ok"] != true {
-		t.Fatalf("tab add failed: %v", r)
+	for _, line := range []string{
+		`{"v":1,"id":"tab-add","op":"tab","action":"add"}`,
+		`{"v":1,"id":"tab-next","op":"tab","action":"next"}`,
+		`{"v":1,"id":"tab-close","op":"tab","action":"close"}`,
+	} {
+		r = builtinReq(t, svc, ioc, line)
+		if r["ok"] != false || r["code"] != "unsupported" || r["reason"] != "tabs_removed" {
+			t.Fatalf("removed tab op response = %v", r)
+		}
 	}
-	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-next","op":"tab","action":"next"}`)
-	if r["ok"] != true {
-		t.Fatalf("tab next failed: %v", r)
-	}
-	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-close","op":"tab","action":"close"}`)
-	if r["ok"] != true {
-		t.Fatalf("tab close failed: %v", r)
-	}
-	if svc.vm.byID[aboutID] == nil {
-		t.Fatal("about record destroyed by tab lifecycle")
+	if svc.vm.byID[aboutID] == nil || len(svc.vm.tabs) != 1 ||
+		svc.vm.tabs[0].ID != implicitTabID {
+		t.Fatal("about record destroyed by removed tab ops")
 	}
 	r = builtinReq(t, svc, ioc, `{"v":1,"id":"close-file","op":"close-buffer","view":"`+fileID+`"}`)
 	if r["ok"] != true || r["closed_kind"] != viewKindEditable {
@@ -386,34 +385,22 @@ func TestBuiltinAboutReplaceDirBuryLifecycleAndClose(t *testing.T) {
 		t.Fatal("about record destroyed by pane max/split")
 	}
 
-	// Tab add/close and replacing About in another tab keeps About live even
-	// when a tab close drops it from the ring; reopening the built-in reuses
-	// the same view ID.
-	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-add-about","op":"tab","action":"add"}`)
-	if r["ok"] != true {
-		t.Fatalf("tab add about failed: %v", r)
-	}
-	// Active tab is the new duplicate; replacing About there leaves the
-	// original About in tab-0 only.
+	// Replacing the active pane keeps About live detached in views/ring and
+	// reopening the built-in reuses the same view ID (no tabs created).
 	r = builtinReq(t, svc, ioc, `{"v":1,"id":"file2","op":"open-file","path":"notes.txt","replace":true}`)
 	if r["ok"] != true {
-		t.Fatalf("open-file in second tab failed: %v", r)
-	}
-	r = builtinReq(t, svc, ioc, `{"v":1,"id":"tab-close-about","op":"tab","action":"close","view":"`+aboutID+`"}`)
-	if r["ok"] != true {
-		t.Fatalf("tab close about failed: %v", r)
-	}
-	for _, id := range ringOf(t, r) {
-		if id == aboutID {
-			t.Fatalf("tab-closed about still in ring: %v", ringOf(t, r))
-		}
+		t.Fatalf("open-file replace failed: %v", r)
 	}
 	if svc.vm.byID[aboutID] == nil || svc.vm.byBuiltin[builtinSurfaceAbout] == nil {
-		t.Fatal("tab close destroyed about record")
+		t.Fatal("open-file replace destroyed about record")
 	}
 	r = builtinReq(t, svc, ioc, `{"v":1,"id":"reopen-about","op":"builtin","surface":"about"}`)
 	if r["ok"] != true || r["created"] != false || r["reused"] != true || r["view_id"] != aboutID {
 		t.Fatalf("reopen about response = %v", r)
+	}
+	if len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != implicitTabID ||
+		!svc.vm.isTabBarHidden() {
+		t.Fatalf("builtin lifecycle created tab: tabs=%d", len(svc.vm.tabs))
 	}
 
 	// Normal close-buffer semantics remove the built-in from pane/ring/record;

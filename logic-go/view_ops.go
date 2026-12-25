@@ -625,390 +625,31 @@ func (s *contextService) resolvePaneLifecycleTarget(req *JsonVal) (*paneState, s
 	return p, "", ""
 }
 
-func (s *contextService) areaTabIndexByID(tabID string) int {
-	if s.vm == nil || tabID == "" {
-		return -1
-	}
-	s.vm.syncActiveTab()
-	for i, t := range s.vm.tabs {
-		if t != nil && t.ID == tabID {
-			return i
-		}
-	}
-	return -1
-}
-
-func (s *contextService) areaTabIndexForView(viewID string) int {
-	if s.vm == nil || viewID == "" {
-		return -1
-	}
-	s.vm.syncActiveTab()
-	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) {
-		if tabContainsView(s.vm.tabs[s.vm.activeTab], viewID) {
-			return s.vm.activeTab
-		}
-	}
-	for i, t := range s.vm.tabs {
-		if tabContainsView(t, viewID) {
-			return i
-		}
-	}
-	return -1
-}
-
+// handleTab is the compatibility entry point for the removed area-tab op.
+// Tabs are gone: there is a single area layout root with no tab bar, and the
+// buffer MRU ring is the switcher. Every action is a structured no-op/error
+// with no mutation, no seq bump and no publication (base_seq/role preconditions
+// still apply before this handler).
 func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
 	}
-	action := "select"
-	if v, errMsg := optStringField(req, "action"); errMsg != "" {
-		s.respondError(id, "invalid_request", errMsg, audit, nil)
-		return
-	} else if v != nil {
+	action := ""
+	if v, errMsg := optStringField(req, "action"); errMsg == "" && v != nil {
+		action = *v
+	} else if v, _ := optStringField(req, "action"); v != nil {
 		action = *v
 	}
-	tabIndex, idxErr := optIntField(req, "tab_index")
-	if idxErr != "" || (tabIndex != nil && *tabIndex < 0) {
-		if idxErr == "" {
-			idxErr = "tab_index must be a non-negative integer"
-		}
-		s.respondError(id, "invalid_request", idxErr, audit, nil)
-		return
-	}
-	var tabID *string
-	if v, errMsg := optStringField(req, "tab_id"); errMsg != "" {
-		s.respondError(id, "invalid_request", errMsg, audit, nil)
-		return
-	} else if v != nil {
-		if *v == "" {
-			s.respondError(id, "invalid_request", "tab_id must not be empty", audit, nil)
-			return
-		}
-		tabID = v
-	}
-	// Optional explicit pane target is kept for compatibility; pane tabs no
-	// longer exist, so pane only resolves the response pane and validates ids.
-	var reqPane *paneState
-	if jsonFieldPresent(req, "pane") {
-		p, perr := s.resolvePaneTarget(req)
-		if p == nil {
-			code := "pane_not_found"
-			if !strings.HasPrefix(perr, "unknown pane") {
-				code = "invalid_request"
-			}
-			s.respondError(id, code, perr, audit, nil)
-			return
-		}
-		reqPane = p
-	}
-	responsePane := func() string {
-		if reqPane != nil {
-			return reqPane.ID
-		}
-		if p := s.vm.activePaneState(); p != nil {
-			return p.ID
-		}
-		return s.vm.activePane
-	}
-	hasViewTarget := jsonFieldPresent(req, "view") || jsonFieldPresent(req, "session") ||
-		jsonFieldPresent(req, "path") || jsonFieldPresent(req, "dir")
-	if action != "add" && s.vm.isTabBarHidden() {
-		// Hidden-bar/tabless state keeps the live tab/layout underneath; tab
-		// select/next/prev/close are deterministic safe no-ops without
-		// mutation until a new tab explicitly reveals the bar again.
-		s.respondError(id, "event_failed",
-			"tab bar is hidden; open a new tab to show tabs", audit,
-			map[string]any{
-				"action": action, "pane": responsePane(),
-				"reason": "tab_bar_hidden", "no_mutation": true,
-			})
-		return
-	}
-	addedIndex := -1
-	closedTabID := ""
-	closedTarget := ""
-	closedTabIndex := -1
-	switch action {
-	case "add":
-		s.vm.syncActiveTab()
-		if len(s.vm.tabs) == 0 || s.vm.activeTab < 0 || s.vm.activeTab >= len(s.vm.tabs) {
-			// 0-tab area: `tab add` / C-t / `add tab opens a fresh tab with a
-			// blank *scratch* editable view (fresh tab/pane/view/buffer IDs,
-			// active and focused) so the tab bar reappears normally.
-			if s.core == nil {
-				s.respondError(id, "event_failed", "cannot add tab without a core",
-					audit, map[string]any{
-						"action": "add", "pane": responsePane(), "no_mutation": true,
-					})
-				return
-			}
-			name := "*scratch*"
-			for n := 2; findBuffer(s.core, name) >= 0; n++ {
-				name = fmt.Sprintf("*scratch*-%d", n)
-			}
-			b := createBuffer(s.core, name, "")
-			if b == nil {
-				s.respondError(id, "event_failed", "cannot create tab buffer",
-					audit, map[string]any{
-						"action": "add", "pane": responsePane(), "no_mutation": true,
-					})
-				return
-			}
-			rec := s.vm.newView(viewKindEditable, "document", b.Name)
-			rec.BufferID = b.ID
-			if originDir := s.currentDirAttemptForRequest(req); originDir != "" {
-				rec.currentDir = originDir
-				b.Cwd = originDir
-			}
-			s.vm.byBufferID[b.ID] = rec
-			s.core.Current = findBuffer(s.core, b.Name)
-			s.vm.newAreaTabWithPane(rec.ID)
-			addedIndex = len(s.vm.tabs) - 1
-			s.vm.activeTab = addedIndex
-			s.vm.loadActiveTab()
-			s.vm.focus = rec.ID
-			s.vm.syncActiveTab()
-			s.vm.ringMoveFront(rec.ID)
-			if p := s.vm.activePaneState(); p != nil {
-				s.vm.pushHistory(p, rec.ID)
-			}
-			tabID = nil
-			break
-		}
-		active := s.vm.tabs[s.vm.activeTab]
-		if active == nil || areaTabPrimaryView(active) == "" {
-			s.respondError(id, "event_failed", "area has no active tab to add",
-				audit, map[string]any{
-					"action": "add", "pane": responsePane(), "no_mutation": true,
-				})
-			return
-		}
-		prim := areaTabPrimaryView(active)
-		if s.vm.byID[prim] == nil {
-			s.respondError(id, "view_not_found",
-				"active tab view is missing: "+prim, audit,
-				map[string]any{"action": "add", "pane": responsePane(), "no_mutation": true})
-			return
-		}
-		t, ok := s.vm.cloneActiveTabAsNewTab(s.core)
-		if !ok || t == nil {
-			s.respondError(id, "event_failed", "cannot add tab",
-				audit, map[string]any{"action": "add", "pane": responsePane(), "no_mutation": true})
-			return
-		}
-		addedIndex = len(s.vm.tabs) - 1
-		tabID = nil
-	case "select":
-		idx := -1
-		var rec *serviceViewRec
-		if hasViewTarget {
-			r, code, msg := s.resolveViewTarget(req)
-			if r == nil {
-				s.respondError(id, code, msg, audit, nil)
-				return
-			}
-			rec = r
-		}
-		if tabID != nil {
-			idx = s.areaTabIndexByID(*tabID)
-			if idx < 0 {
-				s.respondError(id, "tab_not_found", "unknown tab: "+*tabID, audit,
-					map[string]any{"action": "select", "tab_id": *tabID, "no_mutation": true})
-				return
-			}
-		} else if tabIndex != nil {
-			idx = *tabIndex
-		} else if rec != nil {
-			idx = s.areaTabIndexForView(rec.ID)
-			if idx < 0 {
-				s.respondError(id, "view_not_found", "view not in area tab: "+rec.ID, audit,
-					map[string]any{"action": "select", "view": rec.ID, "no_mutation": true})
-				return
-			}
-		} else {
-			idx = s.vm.activeTab
-		}
-		if idx < 0 || idx >= len(s.vm.tabs) {
-			s.respondError(id, "invalid_request", "tab_index out of range", audit,
-				map[string]any{"action": "select", "no_mutation": true})
-			return
-		}
-		t := s.vm.tabs[idx]
-		if hasViewTarget && rec != nil && !tabContainsView(t, rec.ID) {
-			s.respondError(id, "invalid_request",
-				"tab_index does not select the requested view",
-				audit, map[string]any{"action": "select", "view": rec.ID, "tab_index": idx})
-			return
-		}
-		s.vm.activateAreaTab(s.core, idx, true)
-	case "next", "prev":
-		s.vm.syncActiveTab()
-		if len(s.vm.tabs) == 0 {
-			s.respondError(id, "event_failed", "area has no tabs", audit, nil)
-			return
-		}
-		idx := s.vm.activeTab
-		if idx < 0 || idx >= len(s.vm.tabs) {
-			idx = 0
-		}
-		if action == "next" {
-			idx = (idx + 1) % len(s.vm.tabs)
-		} else {
-			idx = (idx - 1 + len(s.vm.tabs)) % len(s.vm.tabs)
-		}
-		s.vm.activateAreaTab(s.core, idx, true)
-	case "close":
-		target := ""
-		if hasViewTarget {
-			if v := jsonGet(req, "view"); v != nil && v.Kind == JSONString {
-				target = v.Str
-			} else if rec, code, msg := s.resolveViewTarget(req); rec != nil {
-				target = rec.ID
-			} else if code == "session_ambiguous" || code == "adapter_not_found" {
-				s.respondError(id, code, msg, audit, nil)
-				return
-			}
-		}
-		idx := -1
-		if tabID != nil {
-			idx = s.areaTabIndexByID(*tabID)
-			if idx < 0 {
-				s.respondError(id, "tab_not_found", "unknown tab: "+*tabID, audit,
-					map[string]any{"action": "close", "tab_id": *tabID, "no_mutation": true})
-				return
-			}
-		} else if tabIndex != nil {
-			idx = *tabIndex
-		} else if target != "" {
-			if s.vm.byID[target] == nil {
-				s.respondError(id, "view_not_found", "view not found: "+target, audit, nil)
-				return
-			}
-			idx = s.areaTabIndexForView(target)
-			if idx < 0 {
-				s.respondError(id, "view_not_found", "view not in area tab: "+target, audit, nil)
-				return
-			}
-		} else {
-			s.vm.syncActiveTab()
-			idx = s.vm.activeTab
-		}
-		if idx < 0 || idx >= len(s.vm.tabs) {
-			if tabIndex != nil {
-				s.respondError(id, "invalid_request", "tab_index out of range", audit,
-					map[string]any{"action": "close", "no_mutation": true})
-				return
-			}
-			s.respondError(id, "event_failed", "no tab to close", audit, nil)
-			return
-		}
-		t := s.vm.tabs[idx]
-		if t == nil {
-			s.respondError(id, "event_failed", "tab is missing", audit, nil)
-			return
-		}
-		if target != "" && tabID == nil && tabIndex != nil && !tabContainsView(t, target) {
-			s.respondError(id, "invalid_request",
-				"tab_index does not select the requested view",
-				audit, map[string]any{"action": "close", "tab": target, "tab_index": idx})
-			return
-		}
-		prim := areaTabPrimaryView(t)
-		if target == "" {
-			target = prim
-		}
-		closedTabID = t.ID
-		closedTarget = target
-		closedTabIndex = idx
-		tabViews := make([]string, 0)
-		for _, p := range walkPanes(t.Root) {
-			if p != nil && p.View != "" {
-				tabViews = append(tabViews, p.View)
-			}
-		}
-		s.vm.syncActiveTab()
-		wasActive := s.vm.activeTab == idx
-		if len(s.vm.tabs) == 1 {
-			// Owner-clarified last-tab close: only the tab-bar chrome is
-			// removed. The tab, its layout/panes, views, focus, scroll,
-			// history and MRU ring stay exactly live as the implicit tabless
-			// hidden-bar area (always at least one live tab underneath).
-			s.vm.tabBarHidden = true
-			s.vm.syncActiveTab()
-		} else {
-			// Closing a non-last area tab removes only it; views shown only by
-			// it stay live for reopen but drop out of the MRU ring, and the
-			// deterministic neighbor becomes active when it was active. The
-			// bar remains visible down to one visible tab.
-			s.vm.tabs = append(s.vm.tabs[:idx], s.vm.tabs[idx+1:]...)
-			s.vm.tabBarHidden = false
-			if wasActive {
-				nidx := idx
-				if nidx >= len(s.vm.tabs) {
-					nidx = len(s.vm.tabs) - 1
-				}
-				if nidx < 0 {
-					nidx = 0
-				}
-				s.vm.activeTab = nidx
-				s.vm.loadActiveTab()
-				s.vm.activateAreaTab(s.core, nidx, true)
-			} else {
-				if s.vm.activeTab > idx {
-					s.vm.activeTab--
-				}
-				s.vm.syncActiveTab()
-			}
-			for _, vid := range tabViews {
-				if s.vm.paneContaining(vid) == nil {
-					s.vm.ringRemove(vid)
-				}
-			}
-			if target != "" && s.vm.focus == target && s.vm.paneContaining(target) == nil {
-				if p := s.vm.activePaneState(); p != nil && p.View != "" &&
-					s.vm.byID[p.View] != nil {
-					s.vm.focus = p.View
-				} else {
-					s.vm.focus = ""
-				}
-				s.vm.syncActiveTab()
-			}
-			s.cleanupUnreferencedProcessesViews()
-		}
-	default:
-		s.respondError(id, "invalid_request",
-			fmt.Sprintf("unknown tab action: %s (supported: add, select, next, prev, close)", TruncBytes(action, 40)),
-			audit, nil)
-		return
-	}
-	s.seq++
-	snap := s.makeSnapshot(audit)
 	fields := map[string]any{
-		"ok": true, "view": s.snapView(&snap), "action": action,
-		"focus": s.vm.focus, "pane": responsePane(),
-		"tabs": len(s.vm.tabs), "active_tab_index": s.vm.activeTab,
-		"tab_bar_hidden": s.vm.isTabBarHidden(),
+		"op": "tab", "reason": "tabs_removed", "no_mutation": true,
+		"tabs": 1, "active_tab_index": 0, "tab_bar_hidden": true,
 	}
-	if s.vm.activeTab >= 0 && s.vm.activeTab < len(s.vm.tabs) && s.vm.tabs[s.vm.activeTab] != nil {
-		fields["tab_id"] = s.vm.tabs[s.vm.activeTab].ID
-		fields["tab"] = areaTabPrimaryView(s.vm.tabs[s.vm.activeTab])
+	if action != "" {
+		fields["action"] = action
 	}
-	if action == "add" {
-		fields["tab_index"] = addedIndex
-		fields["tabs"] = len(s.vm.tabs)
-	}
-	if action == "close" {
-		fields["changed"] = true
-		fields["closed_tab_id"] = closedTabID
-		fields["closed_tab"] = closedTarget
-		if tabIndex != nil {
-			fields["tab_index"] = *tabIndex
-		} else if closedTabID != "" {
-			fields["tab_index"] = closedTabIndex
-		}
-	}
-	s.respond(id, fields, audit)
-	s.publish(snap)
+	s.respondError(id, "unsupported",
+		"area tabs were removed; use the buffer ring (buffers/open-file/focus/bury) and pane splits instead",
+		audit, fields)
 }
 
 // handleCloseBuffer implements Trich's `close buffer` for every service
@@ -1930,18 +1571,11 @@ func (s *contextService) handleBuiltin(req *JsonVal, id any, audit *auditMeta) {
 		}
 		paneID = active.ID
 	} else {
+		// Existing built-in pane occurrence is activated; otherwise the view
+		// replaces the active pane's current view (no new tab).
 		p := s.vm.paneShowingView(rec.ID)
 		if p == nil {
-			if len(s.vm.tabs) == 0 && s.vm.activeTab < 0 && active.View == "" {
-				// First view in an empty 0-tab area opens a normal area tab
-				// (matching open-file/top) so tab lifecycle works for built-ins.
-				if np := s.vm.appendViewAsTab(s.core, rec.ID, true); np != nil {
-					p = np
-				}
-			}
-			if p == nil {
-				p = active
-			}
+			p = active
 		}
 		if p == nil || !s.vm.activateView(s.core, p, rec.ID, true) {
 			if created {

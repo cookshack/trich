@@ -672,7 +672,7 @@ func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
 			secondLineOffset := len("cat data.txt\n")
 			runlineSetPoint(t, svc, ioc, secondLineOffset)
 			bufTextBefore, bufPointBefore := editableBuf.Text, editableBuf.Point
-			if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() {
+			if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() {
 				t.Fatalf("%s setup tabs=%d active=%d hidden=%v",
 					name, len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
 			}
@@ -689,7 +689,7 @@ func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
 				t.Fatalf("%s line output mismatch: %+v", name, out)
 			}
 			if len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != tabID ||
-				svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+				svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() ||
 				svc.vm.activePaneState() == nil || svc.vm.activePaneState().ID != paneID ||
 				svc.vm.activePaneState().View != oneID || svc.vm.focus != oneID ||
 				len(svc.vm.views) != viewsBefore+1 {
@@ -900,24 +900,26 @@ func TestShellRunPaneReuseSplitHiddenAndZeroTab(t *testing.T) {
 		}
 	})
 
-	t.Run("zero-tab-and-no-pane", func(t *testing.T) {
+	t.Run("blank-and-no-pane", func(t *testing.T) {
 		svc, ioc := newRunlineTestService(t, work, "edit", false)
-		if len(svc.vm.tabs) != 0 {
-			t.Fatalf("fresh service tabs=%d want 0-tab blank", len(svc.vm.tabs))
+		if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 ||
+			!svc.vm.isTabBarHidden() || svc.vm.tabs[0].ID != implicitTabID {
+			t.Fatalf("fresh service blank implicit tab mismatch tabs=%d active=%d hidden=%v",
+				len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
 		}
 		id, _ := shellRun(t, svc, ioc, map[string]any{
 			"id": "zero-run", "op": "shell-run", "surface": "shell",
 			"command": `printf 'zero\n'`,
 		})
 		waitShellDone(t, svc, id)
-		if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+		if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || !svc.vm.isTabBarHidden() ||
 			svc.vm.focus != id || len(svc.vm.allPanes()) != 1 ||
 			svc.vm.activePaneState().View != id {
-			t.Fatalf("0-tab shell-run wrong: tabs=%d active=%d hidden=%v focus=%q",
+			t.Fatalf("blank shell-run wrong: tabs=%d active=%d hidden=%v focus=%q",
 				len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden(), svc.vm.focus)
 		}
-		// Defensive legacy edge: no current pane/root at all still creates a
-		// deterministic first live pane/tab.
+		// Defensive legacy edge: no current pane/root at all still installs the
+		// deterministic implicit root/pane and places output there.
 		svc2, ioc2 := newRunlineTestService(t, work, "edit", false)
 		svc2.vm.root = nil
 		svc2.vm.activePane = ""

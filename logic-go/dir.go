@@ -1450,13 +1450,9 @@ func (s *contextService) ensureStartupDirView(dir string) error {
 	s.dirUpdateParent(rec.Dir)
 	clampDirCursor(rec.Dir)
 	s.vm.byDirPath[abs] = rec
-	s.vm.appendViewAsTab(s.core, rec.ID, true)
+	s.vm.installViewInActivePane(s.core, rec.ID, true)
 	s.vm.focus = rec.ID
 	s.vm.ringMoveFront(rec.ID)
-	// Blank startup hides the tab bar: the implicit initial Dir tab stays live
-	// in the hidden-bar/tabless state with no reserved row until an explicit
-	// new tab/file/Dir opens and reveals the bar normally.
-	s.vm.tabBarHidden = true
 	return nil
 }
 
@@ -1479,16 +1475,11 @@ func (s *contextService) finishOpenDir(rec *serviceViewRec, norm, openIn, orient
 			return
 		}
 		s.vm.replaceActiveTab(s.core, p, rec.ID, true)
-	} else {
-		p := s.vm.paneContaining(rec.ID)
-		if p != nil {
-			s.vm.activateView(s.core, p, rec.ID, true)
-		} else {
-			if np := s.vm.appendViewAsTab(s.core, rec.ID, true); np == nil {
-				s.respondError(id, "event_failed", "no active pane", audit, nil)
-				return
-			}
-		}
+	} else if p := s.vm.paneContaining(rec.ID); p != nil {
+		s.vm.activateView(s.core, p, rec.ID, true)
+	} else if np := s.vm.installViewInActivePane(s.core, rec.ID, true); np == nil {
+		s.respondError(id, "event_failed", "no active pane", audit, nil)
+		return
 	}
 	if created && openIn != "split" && rec.Dir != nil {
 		if p := s.vm.activePaneState(); p != nil && p.View == rec.ID {

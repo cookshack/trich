@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestLegacyRestoreSinglePaneTabsMigrateToAreaTabs(t *testing.T) {
+func TestLegacyRestoreSinglePaneTabsMigrateToSingleAreaRoot(t *testing.T) {
 	work := t.TempDir()
 	for name, text := range map[string]string{"a.txt": "alpha\n" + strings.Repeat("line\n", 40), "b.txt": "beta\n"} {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(text), 0666); err != nil {
@@ -40,24 +40,7 @@ func TestLegacyRestoreSinglePaneTabsMigrateToAreaTabs(t *testing.T) {
 	if err := svc.loadRestoreBytes([]byte(raw)); err != nil {
 		t.Fatalf("legacy single-pane tabs restore failed: %v", err)
 	}
-	if len(svc.vm.tabs) != 3 || svc.vm.activeTab != 2 {
-		t.Fatalf("migrated area tabs=%d active=%d, want 3/2", len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	wantViews := []string{"view-0", "view-1", "view-0"}
-	seenPane := map[string]bool{}
-	for i, tab := range svc.vm.tabs {
-		panes := walkPanes(tab.Root)
-		if len(panes) != 1 || panes[0].View != wantViews[i] {
-			t.Fatalf("migrated tab %d panes=%+v want view %s", i, panes, wantViews[i])
-		}
-		if seenPane[panes[0].ID] {
-			t.Fatalf("migrated tab %d reused pane id %s", i, panes[0].ID)
-		}
-		seenPane[panes[0].ID] = true
-		if i == 2 && panes[0].ID != "pane-0" {
-			t.Fatalf("active legacy occurrence should keep pane-0, got %s", panes[0].ID)
-		}
-	}
+	assertSingleImplicitArea(t, svc, "legacy single-pane tabs")
 	if svc.vm.activePane != "pane-0" || svc.vm.focus != "view-0" {
 		t.Fatalf("migrated active pane/focus = %q/%q", svc.vm.activePane, svc.vm.focus)
 	}
@@ -66,7 +49,20 @@ func TestLegacyRestoreSinglePaneTabsMigrateToAreaTabs(t *testing.T) {
 		len(pane.History) != 3 || pane.HistoryIndex != 2 {
 		t.Fatalf("migrated active pane state mismatch: %+v", pane)
 	}
-	// Resave in new area-tab schema and round-trip.
+	// Extra legacy tab occurrences remain live as detached view records in the
+	// shared ring (no buffer/view loss) and no multi-tab layout exists.
+	if len(svc.vm.byID) != 2 || len(svc.core.Buffers) != 2 ||
+		svc.vm.byID["view-1"] == nil || svc.vm.paneContaining("view-1") != nil {
+		t.Fatalf("legacy extra tab views mismatch views=%d buffers=%d view-1=%v pane=%v",
+			len(svc.vm.byID), len(svc.core.Buffers), svc.vm.byID["view-1"] != nil,
+			svc.vm.paneContaining("view-1"))
+	}
+	ring := svc.vm.ringSnapshot()
+	if len(ring) != 2 || ring[0] != "view-0" || ring[1] != "view-1" {
+		t.Fatalf("migrated ring mismatch: %v want [view-0 view-1]", ring)
+	}
+
+	// Resave in canonical single implicit area schema and round-trip.
 	data, err := json.Marshal(svc.buildRestoreFile())
 	if err != nil {
 		t.Fatal(err)
@@ -75,30 +71,30 @@ func TestLegacyRestoreSinglePaneTabsMigrateToAreaTabs(t *testing.T) {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Layout.Tabs) != 3 || saved.Layout.ActiveTabIndex == nil ||
-		*saved.Layout.ActiveTabIndex != 2 {
-		t.Fatalf("resaved area tabs mismatch: %+v", saved.Layout)
+	if len(saved.Layout.Tabs) != 1 || saved.Layout.ActiveTabIndex == nil ||
+		*saved.Layout.ActiveTabIndex != 0 || saved.Layout.ActiveTab != implicitTabID ||
+		!saved.Layout.TabBarHidden {
+		t.Fatalf("resaved single-area tabs mismatch: %+v", saved.Layout)
 	}
 	for i, tab := range saved.Layout.Tabs {
-		if tab.Root == nil || tab.Root.View != wantViews[i] {
+		if tab.Root == nil || tab.Root.View != "view-0" ||
+			tab.Root.Tabs != nil || tab.Root.ActiveTab != "" {
 			t.Fatalf("resaved tab %d mismatch: %+v", i, tab)
-		}
-		if tab.Root.Tabs != nil || tab.Root.ActiveTab != "" {
-			t.Fatalf("resaved tab %d still carries per-pane tab fields", i)
 		}
 	}
 	restored, _ := newRestoreAuditService(t, work, "command", "ctx-legacy-tabs", "", nil)
 	if err := restored.loadRestoreBytes(data); err != nil {
-		t.Fatalf("new area-tab restore reload failed: %v", err)
+		t.Fatalf("single-area restore reload failed: %v", err)
 	}
-	if len(restored.vm.tabs) != 3 || restored.vm.activeTab != 2 ||
-		restored.vm.focus != "view-0" {
-		t.Fatalf("restored new area tabs=%d active=%d focus=%q",
-			len(restored.vm.tabs), restored.vm.activeTab, restored.vm.focus)
+	assertSingleImplicitArea(t, restored, "legacy roundtrip")
+	if restored.vm.focus != "view-0" || len(restored.vm.byID) != 2 ||
+		restored.vm.paneContaining("view-1") != nil {
+		t.Fatalf("restored single-area mismatch focus=%q views=%d extraPane=%v",
+			restored.vm.focus, len(restored.vm.byID), restored.vm.paneContaining("view-1"))
 	}
 }
 
-func TestLegacyRestoreSplitPerPaneTabsMigrateDeterministically(t *testing.T) {
+func TestLegacyRestoreSplitPerPaneTabsMigrateToSingleRoot(t *testing.T) {
 	work := t.TempDir()
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
 		if err := os.WriteFile(filepath.Join(work, name), []byte(name+"\n"), 0666); err != nil {
@@ -132,29 +128,48 @@ func TestLegacyRestoreSplitPerPaneTabsMigrateDeterministically(t *testing.T) {
 	if err := svc.loadRestoreBytes([]byte(raw)); err != nil {
 		t.Fatalf("legacy split per-pane tabs restore failed: %v", err)
 	}
-	// Primary tab keeps the split layout with active pane views; extra tab
-	// occurrences become single-pane area tabs in deterministic pane/tab order.
-	if len(svc.vm.tabs) != 3 || svc.vm.activeTab != 0 {
-		t.Fatalf("migrated split tabs=%d active=%d, want 3/0",
-			len(svc.vm.tabs), svc.vm.activeTab)
-	}
-	primary := walkPanes(svc.vm.tabs[0].Root)
+	assertSingleImplicitArea(t, svc, "legacy split")
+	primary := svc.vm.allPanes()
 	if len(primary) != 2 || primary[0].ID != "pane-0" || primary[0].View != "view-0" ||
 		primary[1].ID != "pane-1" || primary[1].View != "view-1" {
-		t.Fatalf("primary migrated split layout mismatch: %+v", primary)
+		t.Fatalf("migrated split layout mismatch: %+v", primary)
 	}
-	if svc.vm.tabs[0].Root.Orientation != "vertical" || svc.vm.tabs[0].Root.Ratio != 0.4 {
-		t.Fatalf("primary migrated ratio/orientation mismatch: %+v", svc.vm.tabs[0].Root)
+	if svc.vm.root.Orientation != "vertical" || svc.vm.root.Ratio != 0.4 {
+		t.Fatalf("migrated ratio/orientation mismatch: %+v", svc.vm.root)
 	}
-	extra1 := walkPanes(svc.vm.tabs[1].Root)
-	extra2 := walkPanes(svc.vm.tabs[2].Root)
-	if len(extra1) != 1 || extra1[0].View != "view-1" ||
-		len(extra2) != 1 || extra2[0].View != "view-2" {
-		t.Fatalf("migrated extra tabs mismatch: %+v / %+v", extra1, extra2)
-	}
+	// Extra legacy per-pane tab occurrences (view-1 in pane-0, view-2 in pane-1)
+	// remain live/detached in views/ring without pane/tab metadata loss.
 	if svc.vm.activePane != "pane-1" || svc.vm.focus != "view-1" ||
-		len(svc.vm.byID) != 3 || len(svc.core.Buffers) != 3 {
-		t.Fatalf("migrated split state mismatch active=%q focus=%q views=%d buffers=%d",
-			svc.vm.activePane, svc.vm.focus, len(svc.vm.byID), len(svc.core.Buffers))
+		len(svc.vm.byID) != 3 || len(svc.core.Buffers) != 3 ||
+		svc.vm.paneContaining("view-2") != nil {
+		t.Fatalf("migrated split state mismatch active=%q focus=%q views=%d buffers=%d cPane=%v",
+			svc.vm.activePane, svc.vm.focus, len(svc.vm.byID), len(svc.core.Buffers),
+			svc.vm.paneContaining("view-2"))
+	}
+	ring := svc.vm.ringSnapshot()
+	found := map[string]bool{}
+	for _, id := range ring {
+		found[id] = true
+	}
+	for _, id := range []string{"view-0", "view-1", "view-2"} {
+		if !found[id] {
+			t.Fatalf("migrated split ring lost %s: %v", id, ring)
+		}
+	}
+	// Resave/reload preserves active split layout and all views.
+	data, err := json.Marshal(svc.buildRestoreFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, _ := newRestoreAuditService(t, work, "command", "ctx-legacy-split-tabs", "", nil)
+	if err := restored.loadRestoreBytes(data); err != nil {
+		t.Fatalf("split single-area reload failed: %v", err)
+	}
+	assertSingleImplicitArea(t, restored, "legacy split roundtrip")
+	if len(restored.vm.allPanes()) != 2 || len(restored.vm.byID) != 3 ||
+		restored.vm.activePane != "pane-1" || restored.vm.focus != "view-1" {
+		t.Fatalf("restored split single-area mismatch panes=%d views=%d active=%q focus=%q",
+			len(restored.vm.allPanes()), len(restored.vm.byID),
+			restored.vm.activePane, restored.vm.focus)
 	}
 }
