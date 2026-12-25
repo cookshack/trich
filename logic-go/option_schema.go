@@ -48,7 +48,7 @@ func i64ptr(v int64) *int64 { return &v }
 
 var optionSchemaGo = map[string]OptionSpec{
 	"code.model.agent": {
-		Type: "str", HasDefault: true, Default: "deepseek/deepseek-v4.1-flash",
+		Type: "str", HasDefault: true, Default: "deepseek-v4.1-flash:1214",
 		Source: "ext/code/code.mjs",
 	},
 	"code.mounts.extra": {
@@ -56,7 +56,7 @@ var optionSchemaGo = map[string]OptionSpec{
 		Source: "ext/code/code.mjs (launcher mount validation stays authoritative)",
 	},
 	"code.provider.agent": {
-		Type: "str", HasDefault: true, Default: "goat", Source: "ext/code/code.mjs",
+		Type: "str", HasDefault: true, Default: "ollama", Source: "ext/code/code.mjs",
 	},
 	"code.variant.agent": {
 		Type: "str", HasDefault: true, Default: "", Source: "ext/code/code.mjs",

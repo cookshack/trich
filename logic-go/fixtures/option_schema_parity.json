@@ -8,8 +8,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -41,7 +41,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -58,7 +58,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -373,14 +373,14 @@
         "options": {
           "auth.secret": "PROFILE_SECRET_SENTINEL",
           "auth.token": "INIT_TOKEN_SENTINEL",
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.mounts.extra": [
             {
               "path": "~/g",
               "value": 0
             }
           ],
-          "code.provider.agent": "goat",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 21,
           "core.theme.mode": "dark",
@@ -443,7 +443,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -467,7 +467,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -845,8 +845,8 @@
       },
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 22,
           "core.throwOnWarn.enabled": false,
@@ -879,7 +879,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -896,7 +896,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -1210,7 +1210,7 @@
       "expected": {
         "options": {
           "api.passwd": "PROFILE_SECRET",
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
           "code.mounts.extra": [
             "~/a",
             {
@@ -1219,7 +1219,7 @@
               "value": 0
             }
           ],
-          "code.provider.agent": "goat",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -1263,7 +1263,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -1289,7 +1289,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -1751,8 +1751,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -1924,7 +1924,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -1941,7 +1941,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -3279,8 +3279,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.theme.mode": "dark",
           "core.theme.palette": "modern",
@@ -3314,7 +3314,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -3331,7 +3331,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -3627,8 +3627,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -3660,7 +3660,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -3677,7 +3677,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -3966,8 +3966,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -3999,7 +3999,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -4016,7 +4016,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -4312,8 +4312,8 @@
       "init": {},
       "expected": {
         "options": {
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.throwOnWarn.enabled": false,
           "core.vc.github.pr.dirs": {},
@@ -4345,7 +4345,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -4362,7 +4362,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",
@@ -4827,8 +4827,8 @@
       "expected": {
         "options": {
           "auth.secret": "gi-secret",
-          "code.model.agent": "deepseek/deepseek-v4.1-flash",
-          "code.provider.agent": "goat",
+          "code.model.agent": "deepseek-v4.1-flash:1214",
+          "code.provider.agent": "ollama",
           "code.variant.agent": "",
           "core.fontSize": 22,
           "core.theme.mode": "light",
@@ -4878,7 +4878,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "deepseek/deepseek-v4.1-flash"
+            "default": "deepseek-v4.1-flash:1214"
           },
           "code.mounts.extra": {
             "type": "array",
@@ -4895,7 +4895,7 @@
             "shadowed": false,
             "sensitive": false,
             "layers": {},
-            "default": "goat"
+            "default": "ollama"
           },
           "code.variant.agent": {
             "type": "str",

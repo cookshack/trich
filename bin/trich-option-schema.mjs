@@ -29,7 +29,7 @@ export const OPTION_LAYERS_WITH_GLOBAL_INIT = [ 'global', 'global_init', 'profil
 export const OPTIONS_SCHEMA = Object.freeze({
   'code.model.agent': {
     type: 'str',
-    default: 'deepseek/deepseek-v4.1-flash',
+    default: 'deepseek-v4.1-flash:1214',
     source: 'ext/code/code.mjs',
   },
   'code.mounts.extra': {
@@ -41,7 +41,7 @@ export const OPTIONS_SCHEMA = Object.freeze({
   },
   'code.provider.agent': {
     type: 'str',
-    default: 'goat',
+    default: 'ollama',
     source: 'ext/code/code.mjs',
   },
   'code.variant.agent': {

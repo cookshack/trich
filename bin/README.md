@@ -590,8 +590,8 @@ native options:
 | `ruler.col` | int | default `100` | no invented range; host draws guide only when `> 0` and visible |
 | `ruler.enabled` | bool | `true` | static default (Bred `ext/ruler`); host vertical guide in editable buffers |
 | `core.vc.github.pr.dirs` | struct | object of strings, default `{}` | `value_type: "str"` in metadata |
-| `code.provider.agent` | str | default `goat` | |
-| `code.model.agent` | str | default `deepseek/deepseek-v4.1-flash` | |
+| `code.provider.agent` | str | default `ollama` | |
+| `code.model.agent` | str | default `deepseek-v4.1-flash:1214` | |
 | `code.variant.agent` | str | default `""` | |
 | `query.search.url.prefix` | str | default `https://google.com/search?q=` | |
 | `query.model.local` | str | default `mistral` | |
