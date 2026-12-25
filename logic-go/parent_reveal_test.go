@@ -205,8 +205,8 @@ func TestOpenDirRevealSelectsAndScrolls(t *testing.T) {
 		t.Fatalf("viewport did not follow selection: first_line=%d scroll_y=%d cursor=%d rows=%d",
 			vp.FirstLine, pane.ScrollY, rec.Dir.Cursor, vp.Rows)
 	}
-	if vp.ModelineRows != paneModelineRows || vp.ContentRows != vp.Rows-paneModelineRows {
-		t.Fatalf("pane content/modeline geometry mismatch: %+v", vp)
+	if vp.ModelineRows != 0 || vp.ContentRows != vp.Rows {
+		t.Fatalf("Dir pane content/modeline geometry mismatch: %+v", vp)
 	}
 	visibleRows := paneTableRowsFor(rec, vp.Rows)
 	if rec.Dir.Cursor < vp.FirstLine || rec.Dir.Cursor >= vp.FirstLine+visibleRows {

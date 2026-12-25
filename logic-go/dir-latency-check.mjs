@@ -285,9 +285,13 @@ async function testSortMoveScroll(root) {
     let pane = rootPane(r)
 
     listing = viewListing(r, id)
+    check(pane.viewport.modeline_rows === 0 &&
+      pane.viewport.content_rows === pane.viewport.rows,
+      'Dir top-line-as-modeline viewport geometry mismatch: ' +
+      JSON.stringify(pane.viewport))
     const contentRows = pane.viewport.content_rows ||
       Math.max(0, pane.viewport.rows - (pane.viewport.modeline_rows || 0))
-    const rows = Math.max(1, contentRows - 1) // Dir pinned path header row
+    const rows = Math.max(1, contentRows - 1) // Dir pinned path header row only
 
     check(pane.viewport.first_line > 0 &&
       listing.cursor >= pane.viewport.first_line &&
@@ -302,6 +306,20 @@ async function testSortMoveScroll(root) {
       listing.cursor >= pane.viewport.first_line &&
       listing.cursor < pane.viewport.first_line + rows,
       'move did not keep selection visible: ' + JSON.stringify(pane.viewport))
+    // Final listing entry remains reachable at bottom clamp using the
+    // rows-minus-header Dir content viewport.
+    const lastIndex = listing.entries.length - 1
+    const wantBottom = Math.max(0, listing.entries.length - rows)
+    r = await c.request('dir', { view: id, action: 'select', index: lastIndex })
+    pane = rootPane(r)
+    listing = viewListing(r, id)
+    check(r.ok === true && listing.cursor === lastIndex &&
+      pane.scroll.y === wantBottom && pane.viewport.first_line === wantBottom &&
+      listing.cursor >= pane.viewport.first_line &&
+      listing.cursor < pane.viewport.first_line + rows,
+      'Dir final entry not reachable at bottom clamp: cursor=' + listing.cursor +
+      ' want=' + wantBottom + ' pane=' + JSON.stringify(pane.viewport) +
+      ' scroll=' + JSON.stringify(pane.scroll))
     await c.quit()
   }
   catch (err) {

@@ -157,10 +157,14 @@ const (
 	viewPointTabWidth   = 8
 	viewPointMaxCounter = 1 << 30
 	// paneModelineRows is the fixed per-pane top modeline row reserved by the
-	// renderer inside each pane rect. Pane rect/viewport rows keep their raw
-	// wire meaning; scroll/reveal/window row math below uses content rows
-	// (raw pane rows minus this modeline chrome) so editable bottom-end scroll
-	// can reach the final line without breaking canonical layout contracts.
+	// renderer inside each pane rect for non-Dir surfaces. Pane rect/viewport
+	// rows keep their raw wire meaning; scroll/reveal/window row math below
+	// uses content rows (raw pane rows minus this modeline chrome) so editable
+	// bottom-end scroll can reach the final line without breaking canonical
+	// layout contracts. Dir panes treat their top path header as the
+	// modeline-equivalent row (todo 130): they report modeline_rows=0 and
+	// content_rows=rows and subtract only the fixed Dir path header row in
+	// listing scroll/reveal/window math.
 	paneModelineRows = 1
 )
 
@@ -175,23 +179,45 @@ type viewPaneViewport struct {
 	Cols      int `json:"cols"`
 	Rows      int `json:"rows"`
 	FirstLine int `json:"first_line"`
-	// Additive per-pane content geometry (todo 127 residual): Rows stays the
-	// raw pane rect row count; ModelineRows is the top modeline chrome and
+	// Additive per-pane content geometry (todo 127/130): Rows stays the raw
+	// pane rect row count; ModelineRows is the top modeline chrome and
 	// ContentRows the rows below it usable by pane content. Both are bounded
-	// non-negative and partition Rows for normal panes; legacy/absent
+	// non-negative and partition Rows. Non-Dir surfaces keep the fixed
+	// modeline_rows=1/content_rows=rows-1 contract; Dir surfaces use
+	// modeline_rows=0/content_rows=rows because the pinned path header is the
+	// top line (no separate modeline row above it). Fields are emitted even
+	// when zero so Dir modeline_rows=0 is explicit on the wire; legacy/absent
 	// metadata defaults to one modeline row (content rows derived).
-	ModelineRows int `json:"modeline_rows,omitempty"`
-	ContentRows  int `json:"content_rows,omitempty"`
+	ModelineRows int `json:"modeline_rows"`
+	ContentRows  int `json:"content_rows"`
 }
 
-// paneContentGeometry splits raw pane rect rows into bounded top modeline
-// rows and content rows below the modeline. Wire geometry is allowed to be 0
-// for a one-row pane; scrolling/reveal math clamps to at least one row.
-func paneContentGeometry(paneRows int) (modelineRows, contentRows int) {
+// paneIsDirSurface reports whether rec is a Dir listing surface. Dir panes
+// have no extra top modeline row host-side (the pinned path header is the
+// top modeline-equivalent row); all other surfaces keep the 127 modeline.
+func paneIsDirSurface(rec *serviceViewRec) bool {
+	return rec != nil && rec.Kind == viewKindListing && rec.Dir != nil
+}
+
+// paneSurfaceModelineRows returns the top modeline rows for rec's surface.
+func paneSurfaceModelineRows(rec *serviceViewRec) int {
+	if paneIsDirSurface(rec) {
+		return 0
+	}
+	return paneModelineRows
+}
+
+// paneContentGeometryFor splits raw pane rect rows into bounded top modeline
+// rows and content rows below the modeline for rec's view surface. Dir
+// surfaces reserve 0 modeline rows (content_rows=rows); non-Dir surfaces
+// reserve one modeline row (content_rows=rows-1, bounded to 0 for one-row
+// panes). Wire geometry is allowed to be 0 for a one-row pane;
+// scrolling/reveal math clamps to at least one row.
+func paneContentGeometryFor(rec *serviceViewRec, paneRows int) (modelineRows, contentRows int) {
 	if paneRows < 1 {
 		paneRows = 1
 	}
-	modelineRows = paneModelineRows
+	modelineRows = paneSurfaceModelineRows(rec)
 	if modelineRows > paneRows {
 		modelineRows = paneRows
 	}
@@ -202,18 +228,54 @@ func paneContentGeometry(paneRows int) (modelineRows, contentRows int) {
 	return modelineRows, contentRows
 }
 
-// paneContentRowsFor returns the usable content rows below the modeline row
-// (at least 1 for viewport/scroll math even inside one-row panes).
-func paneContentRowsFor(paneRows int) int {
-	_, content := paneContentGeometry(paneRows)
+// paneContentGeometry is the non-Dir (modeline_rows=1) geometry helper.
+func paneContentGeometry(paneRows int) (modelineRows, contentRows int) {
+	return paneContentGeometryFor(nil, paneRows)
+}
+
+// paneContentRowsForSurface returns the usable content rows below the modeline
+// row for rec's surface (at least 1 for viewport/scroll math even inside
+// one-row panes). Dir surfaces use raw pane rows minus only the fixed path
+// header row in paneTableRowsFor.
+func paneContentRowsForSurface(rec *serviceViewRec, paneRows int) int {
+	_, content := paneContentGeometryFor(rec, paneRows)
 	if content < 1 {
 		return 1
 	}
 	return content
 }
 
+// paneContentRowsFor returns the non-Dir usable content rows below the
+// modeline row (at least 1 for viewport/scroll math even inside one-row
+// panes).
+func paneContentRowsFor(paneRows int) int {
+	return paneContentRowsForSurface(nil, paneRows)
+}
+
+// paneViewportGeometryValid reports whether vp carries bounded additive
+// viewport geometry matching rec's surface contract: Dir panes must expose
+// modeline_rows=0/content_rows=rows; non-Dir panes keep
+// modeline_rows=1/content_rows=rows-1 (bounded for one-row panes).
+func paneViewportGeometryValid(rec *serviceViewRec, vp *viewPaneViewport, paneRows int) bool {
+	if vp == nil {
+		return false
+	}
+	if paneRows < 1 {
+		paneRows = 1
+	}
+	if vp.ModelineRows < 0 || vp.ContentRows < 0 ||
+		vp.ModelineRows > paneRows || vp.ContentRows > paneRows ||
+		vp.ContentRows+vp.ModelineRows > paneRows {
+		return false
+	}
+	wantModeline, wantContent := paneContentGeometryFor(rec, paneRows)
+	return vp.ModelineRows == wantModeline && vp.ContentRows == wantContent
+}
+
 // paneViewportContentRows resolves content rows from validated viewport
 // metadata when present, otherwise derives them from the raw pane rows.
+// Bounds validation is additive: modeline_rows=0 (Dir) and 1 (non-Dir) plus
+// their partition of raw pane rows are accepted.
 func paneViewportContentRows(vp *viewPaneViewport, paneRows int) int {
 	if vp != nil && vp.ModelineRows >= 0 && vp.ModelineRows <= paneModelineRows &&
 		vp.ContentRows >= 0 && vp.ContentRows <= paneRows &&
@@ -228,9 +290,12 @@ func paneViewportContentRows(vp *viewPaneViewport, paneRows int) int {
 
 // paneTableRowsFor returns the scrolling rows visible in a pane's content
 // area after the per-pane modeline and any fixed view-specific chrome (Dir
-// path header, processes summary/header rows). The result is always >= 1.
+// path header, processes summary/header rows). Dir surfaces have
+// modeline_rows=0 so their content rows equal raw pane rows and only the
+// fixed path header row is subtracted (one more visible listing row than the
+// old modeline+header layout). The result is always >= 1.
 func paneTableRowsFor(rec *serviceViewRec, paneRows int) int {
-	tableRows := paneContentRowsFor(paneRows)
+	tableRows := paneContentRowsForSurface(rec, paneRows)
 	if rec != nil {
 		switch rec.Kind {
 		case viewKindProcesses:
@@ -2142,7 +2207,8 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 				paneRows = 1
 			}
 			firstLine := 0
-			if rec := vm.byID[p.View]; rec != nil {
+			rec := vm.byID[p.View]
+			if rec != nil {
 				if rec.Kind == viewKindBuiltin && (rec.Builtin == nil || rec.Builtin.LineCount <= 0) {
 					// Host-rendered built-in content length is unknown to the
 					// service; preserve per-pane scroll bounded, never clamp to 0.
@@ -2169,7 +2235,7 @@ func (vm *viewManager) buildLayoutTree(core *SliceCore, rootNode *treeNode, rect
 					}
 				}
 			}
-			modelineRows, contentRows := paneContentGeometry(paneRows)
+			modelineRows, contentRows := paneContentGeometryFor(rec, paneRows)
 			vp := viewPaneViewport{
 				Cols: rect.Cols, Rows: paneRows, FirstLine: firstLine,
 				ModelineRows: modelineRows, ContentRows: contentRows,
@@ -2606,10 +2672,8 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 				sv.Scroll = *sc
 			}
 		}
-		modelineRows, contentRows := paneContentGeometry(rows)
-		if displayVP != nil && displayVP.ModelineRows >= 0 &&
-			displayVP.ContentRows >= 0 && displayVP.ContentRows <= rows &&
-			displayVP.ContentRows+displayVP.ModelineRows <= rows {
+		modelineRows, contentRows := paneContentGeometryFor(rec, rows)
+		if paneViewportGeometryValid(rec, displayVP, rows) {
 			modelineRows = displayVP.ModelineRows
 			contentRows = displayVP.ContentRows
 		}

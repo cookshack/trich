@@ -514,8 +514,13 @@ function checkEntryWindows(view, context) {
   check(view && view.view_schema === 2, context + ': expected view_schema 2')
   for (const e of view.views || []) {
     if (e.viewport) {
-      check(e.viewport.modeline_rows === 1 &&
-        e.viewport.content_rows === Math.max(0, e.viewport.rows - 1),
+      const isDir = e.kind === 'listing' && e.listing
+      const wantModeline = isDir ? 0 : 1
+      const wantContent = isDir ? e.viewport.rows
+                                : Math.max(0, e.viewport.rows - 1)
+
+      check(e.viewport.modeline_rows === wantModeline &&
+        e.viewport.content_rows === wantContent,
         context + ': bad pane content/modeline geometry ' + JSON.stringify(e.viewport))
     }
     if (e.window) {
@@ -1843,6 +1848,10 @@ async function testSemanticOps(tempRoot) {
   const dirEntry = r.view.views.find(e => e.kind === 'listing' && e.listing && e.listing.path === '.')
   check(dirEntry && dirEntry.window && dirEntry.listing.entries.length >= 2,
         'Dir active window/listing missing')
+  check(dirEntry.viewport && dirEntry.viewport.modeline_rows === 0 &&
+        dirEntry.viewport.content_rows === dirEntry.viewport.rows,
+        'Dir windowed modeline/content geometry mismatch: ' +
+        JSON.stringify(dirEntry.viewport))
   check(dirEntry.listing.marks && Array.isArray(dirEntry.listing.marks), 'Dir marks missing')
   check(dirEntry.actions && dirEntry.actions.length > 0, 'Dir actions missing')
   r = await client.request({ v: 1, op: 'dir', action: 'move', delta: 1 })

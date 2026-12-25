@@ -286,6 +286,16 @@ canonical relative-path fixtures stay unchanged.
   scroll/viewport publication uses the showing occurrence; restore preserves
   area tabs with per-tab layouts, active tab/index, cross-pane duplicates,
   per-pane history/scroll, active pane/focus and migrates legacy per-pane tabs.
+  Additive per-pane viewport geometry keeps raw `viewport.rows`/`rect.rows`
+  unchanged and reports bounded `modeline_rows`/`content_rows`: non-Dir
+  surfaces use `modeline_rows=1`/`content_rows=rows-1` (todo 127), while Dir
+  panes use top-line-as-modeline `modeline_rows=0`/`content_rows=rows` (todo
+  130) with the host-owned path header as the top row; Dir scroll/reveal/
+  window math subtracts only that fixed path-header row so visible listing
+  rows are `rows-1` and the final entry is reachable at the bottom clamp.
+  `pane_content_rows_test.go` covers editable/Dir/split/hidden-tab/0-tab/
+  windowed geometry and bottom-end clamps; `dir-latency-check.mjs` and
+  `windowed-view-check.mjs` cover Dir reveal/bottom/window contract parity.
   `split_parity_test.go`, `add_tab_test.go`, `area_tabs_test.go` and
   `duplicate-view-check.mjs` cover area-tab add/select/next/prev/close,
   independent tab layouts, split/duplicate targeting, pane close/max,
@@ -318,9 +328,12 @@ canonical relative-path fixtures stay unchanged.
   safe no-op `up` at `/`, and working `/` ↔ child `back` history; canonical
   joins cover marks/reveal/open/enter/file ops/watcher updates while
   workspace-relative `.`/`sub` paths keep their existing lexical form;
-  `dir_root_test.go`/`dir_header_test.go` cover root canonical helpers/header
-  absolute metadata/bounds/alias-redaction/navigation/clear-marks/reveal/marks
-  and structured OS errors, and
+  Dir panes report `modeline_rows=0`/`content_rows=rows` (top-line-as-
+  modeline, todo 130): the pinned path header is the top line and only that
+  row is removed from listing scroll/reveal/window math, leaving `rows-1`
+  visible listing rows. `dir_root_test.go`/`dir_header_test.go` cover root
+  canonical helpers/header absolute metadata/bounds/alias-redaction/
+  navigation/clear-marks/reveal/marks and structured OS errors, and
   `path-access-check.mjs` covers root/absolute protocol navigation, read-only
   denial, absolute watcher and token non-leak. Derived sorted/filtered entries, lookup
   maps/counts and full rows are cached per actual content/derivation generation
