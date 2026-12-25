@@ -13,18 +13,18 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 105 | 102 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 106 | 103 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 60 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **181** | **133** |
+| **total mapped entries** | **182** | **134** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **110**
-  cases: 105 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **111**
+  cases: 106 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **102 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **103 feature
   scripts** and explicitly skips 3 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`, and
   `101-messages.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -32,9 +32,9 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 60 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **181 full / 133 fast**.
-- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=181`
-  `fast=133`, host `102/110`, logic `27/60`, m5 `4/11`).
+  mapped entries are **182 full / 134 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=182`
+  `fast=134`, host `103/111`, logic `27/60`, m5 `4/11`).
 
 ### Runner defaults (todo 113)
 
@@ -69,12 +69,12 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `105` current feature scripts are listed below, including recovered
+- All `106` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
-  defaults for new sessions), and todo 133 `166-modified-on-disk-popup.sh`;
-  the `144`–`166` series is continuous.
+  defaults for new sessions), todo 133 `166-modified-on-disk-popup.sh`, and todo 138 `167-prompt-panel.sh`;
+  the `144`–`167` series is continuous.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
@@ -96,7 +96,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ## Feature scripts (`tests/[0-9]*.sh`)
 
-All 105 scheduled feature scripts are listed. Tier `fast + full` means selected
+All 106 scheduled feature scripts are listed. Tier `fast + full` means selected
 by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 `--fast`.
 
@@ -157,7 +157,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `112-code-click-rows.sh` | fast + full | E2E real-Wayland | Code transcript pointer rows/actions: click maps geometry to ServiceRow and selects via `code-row` row_id with source=pointer; header/blank/no-row clicks consume with no mutation; cursor hand/default; selected-row action chips activate question skip/permission once/always/reject/focus/open-file exact line; double-click single activation; keyboard row keys intact. |
 | `113-render-hotpath.sh` | fast + full | E2E real-Wayland | Renderer hot path (todo 010): optimized default build, bounded glyph/expansion/shaped-run caches, dirty-row partial redraw + double-buffer sync, opt-in `--quiet-log`; partial-vs-forced-full PPM byte parity across typing/cursor/scroll/Dir/theme/zoom/prompt frames; quiet preserves pixels while suppressing hot logs. |
 | `114-open-line-dir.sh` | fast + full | E2E real-Wayland | Electron keymap parity: `C-x o` open line + `C-x d`/`C-x C-d` open directory through host key/command/A-x/script/profile/describe-key; Go core open-line semantics, editable-only routing guards, selection/undo/redo/save, `C-o` pane next/split intact, open-dir prompt open/submit/cancel/validation/recents without direct pre-submit request, `C-x C-j` parent unchanged, `open dir` unbound direct root, PPM/token/log. |
-| `115-overlay-clicks.sh` | fast + full | E2E real-Wayland | Prompt overlays/pickers and Man link pointer interactions: search-results click select/open exact match source=pointer, session picker click switch, attention overlay click focus, open-recent click open, open-file/open-dir suggestion click validated completion/dir descent/confinement/empty safe, header/blank/outside consume no requests, Man footer/inline links open safely/unsafe URL refuse/non-link no-op, cursor probes, PPM/token non-leak. |
+| `115-overlay-clicks.sh` | fast + full | E2E real-Wayland | Prompt overlays/pickers and Man link pointer interactions: search-results click select/open exact match source=pointer, session picker click switch, attention overlay click focus, open-recent click open, open-file/open-dir suggestion clicks through the prominent editable prompt panel under-row geometry (validated completion/dir descent/confinement/empty safe), header/blank/outside consume no requests, Man footer/inline links open safely/unsafe URL refuse/non-link no-op, cursor probes, PPM/token non-leak. |
 | `116-assist-sidebar.sh` | fast + full | E2E real-Wayland | Assist sidebar shell + contextual summary (todo 026): command registry/A-x/profile/script hooks, right-column layout/PPM main-width reservation/toggle back, narrow clamp/hide, summary refresh on editable/Dir/Code/output/Man and sort/filter/marks/session/status updates, sidebar scroll, topbar clean/echo/shrug/describe/click-to-execute preservation, click containment, light/dark/scale rendering, partial/full dirty-row PPM parity, window-state persistence/old-corrupt-unsafe fallback, safe bounded host_assist logs, token/content non-leak. |
 | `117-dir-windowed.sh` | fast + full | E2E real-Wayland | Windowed v2 Dir listing: bounded `listing.entries` aligned to active viewport window plus additive totals/hidden/backup/kind counts, `service_listing` logs/status/empty-dir/rich columns, row actions (open file/dir, chmod, link, touch, mark/toggle-marks, create file, up/back) on windowed rows with offscreen selection metadata. |
 | `118-input-pipeline.sh` | fast + full | E2E real-Wayland | Ordered non-blocking interactive input pipeline + conflict retry policy: rapid text/key burst through real event loop (no lost/duplicate/reordered chars, exact point/undo/save), explicit save/quit/prompt/resize barriers, concurrent watcher seq churn retried/rebased without dropping input, Dir move/select during churn, windowed conflict bounded payload, async-scroll regression, `--script`/`--send-key` sync compatibility, disconnect while queued input outstanding. |
@@ -207,6 +207,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
 | `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent` options seed new Code session provider/model/variant defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
 | `166-modified-on-disk-popup.sh` | fast + full | E2E real-Wayland | Todo 133 host-only prominent Bred-style `Buffer modified on disk` popup for editable and rendered Markdown panes: geometry/draw/visual-hash/partial-full redraw parity, split pane independence, pointer body consume/button cursor/scale/narrow/tiny clipping, popup Revert/Overwrite dirty-confirm/save-overwrite safety, clean direct revert, Markdown Revert/Reload no-write, denied/clean/from-buffer no-popup, dark/light/modern/scale2/windowed/hidden-tab PPMs, bounded safe `host_disk_popup` logs and token/content/path non-leak. |
+| `167-prompt-panel.sh` | fast + full | E2E real-Wayland | Todo 138 prominent Bred-style editable prompt panel above the buffer: compile `C-c c`/command panel geometry/title/icon (`Compile Command in <dir>`), full-width distinct-fill input row, visible editor cursor tracking typing/Left/Home/mid-insert/horizontal scroll, shifted content rows and cancel baseline PPM, submit/history/paste/C-g/Escape and compile-vs-shell history separation, open-file under suggestions/recents, save-as/dir-filter/code-prompt panel parity, pointer text/pointer/default hover + input click cursor placement + suggestion click + header/outside absorption, dark/light/modern-dark/modern-light/windowed/narrow/tiny/split/hidden-tab/scale=2 PPM geometry, y/n + goto-line inline-band compose, redraw parity and token/workspace non-leak. |
 
 ## Top-level suite cases (`--with-toplevel`)
 
@@ -335,6 +336,10 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   - `tests/061-m6-code.sh` prompt edit sequence now uses `A-Backspace` for
     previous-word deletion (the real editor binding); `C-w` is region cut in
     real-editor prompts (todo 087), covering the same resulting prompt text.
+  - `tests/115-overlay-clicks.sh` open-file/open-dir suggestion pointer rows
+    moved from full-window overlay row indices to the prominent editable
+    prompt panel under-row coordinates/row indices (todo 138); the same
+    click/descend/submit/empty/no-request assertions are preserved.
 - `# serial: 1` remains on `078-m7-tree-sitter.sh` (CPU/10MiB timing stress).
   `126/127/128` no longer serialize: each runs its own top-level script with
   private Weston/runtime/socket and passed concurrent repeat stress.
@@ -350,6 +355,8 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/166-modified-on-disk-popup.sh` is todo 133 host modified-on-disk
   popup overlay coverage; `tests/154-buffer-cwd.sh` is the recovered todo 106
   per-buffer current-directory host coverage.
+  `tests/167-prompt-panel.sh` is the todo 138 prominent editable prompt
+  panel coverage.
 
 ## Fast/full classification summary
 

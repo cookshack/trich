@@ -2418,7 +2418,7 @@ void draw_status(Host *h, ShmBuffer *b) {
 
   if (bar_bottom > b->h)
     bar_bottom = b->h;
-  if ((h->host_prompt_active && !host_prompt_panel_kind(h)) ||
+  if (h->host_prompt_active ||
       (host_buffers_active(h) && h->buflist.filter_edit)) {
     buf_fill_color(b, 0, bar_y, b->w, bar_bottom, pal->prompt_bg);
     if (bar_bottom - h->scale >= bar_y)

@@ -153,7 +153,7 @@ run_c115_host() {
 }
 
 # Probe viewport + active pane geometry once with the real service layout.
-printf 'open-file parser.go 1 1\nman open body 1\nman wait 5000\nman status\n' \
+printf 'open-file parser.go 1 1\nkey C-x C-f\ntext sub\nkey Escape\nman open body 1\nman wait 5000\nman status\n' \
   >"$C115_DIR/probe.txt"
 run_c115_host probe "$C115_SOCK1" "$C115_TOKEN1" "$C115_WORK1" \
   "$C115_DIR/probe.txt"
@@ -208,6 +208,25 @@ const manX = (c) => (textX0 + (c + 0.5) * cell) / scale
 if (totalRows < 6 || contentBottom <= contentY0)
   throw new Error('unexpected man pane geometry rows=' + totalRows)
 
+// Prominent editable prompt panel geometry (todo 138): header row + full-width
+// input row + under suggestion rows inside the active pane, shifting content.
+const panelLines = text.split('\n').filter(l => l.startsWith('info host_prompt_panel ') &&
+  l.includes('kind=open-file '))
+const pLine = panelLines[panelLines.length - 1]
+if (!pLine) throw new Error('missing open-file panel geometry in probe')
+function pf(name) {
+  const m = pLine.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+  if (!m) throw new Error('panel geometry field missing: ' + name)
+  return Number(m[1])
+}
+const panelX = pf('x'), panelY = pf('y'), panelW = pf('w'), panelH = pf('h')
+const panelHeaderY = pf('header_y'), panelUnderY = pf('under_y')
+const xPanel = (panelX + Math.floor(panelW * 0.3)) / scale
+const yPanelHeader = (panelHeaderY + lineH / 2) / scale
+const yPanelUnder = (r) => (panelUnderY + (r + 0.5) * lineH) / scale
+const yPanelOutside = (panelY + panelH + lineH / 2) / scale
+if (panelH < 2 * lineH) throw new Error('panel not multi-row: ' + panelH)
+
 // Search results overlay: header row 0, rows 1.. matches.
 write('search.txt', [
   'open-file parser.go 1 1',
@@ -243,23 +262,23 @@ write('files.txt', [
   'click-at ' + at(xRow(2), yRow(2)),
   'open-file parser.go 1 1',
   'key C-x C-f',
-  'cursor-probe ' + at(xRow(1), yRow(1)),
-  'cursor-probe ' + at(xHeader, yHeader),
-  'click-at ' + at(xHeader, yHeader),
-  'click-at ' + at(xOutside, yOutside),
+  'cursor-probe ' + at(xPanel, yPanelUnder(0)),
+  'cursor-probe ' + at(xPanel, yPanelHeader),
+  'click-at ' + at(xPanel, yPanelHeader),
+  'click-at ' + at(xOutside, yPanelHeader),
   'text sub',
-  'click-at ' + at(xRow(1), yRow(1)),
-  'click-at ' + at(xRow(2), yRow(2)),
+  'click-at ' + at(xPanel, yPanelUnder(0)),
+  'click-at ' + at(xPanel, yPanelUnder(1)),
   'key C-x C-d',
   'text ../sub',
-  'click-at ' + at(xRow(1), yRow(1)),
+  'click-at ' + at(xPanel, yPanelUnder(0)),
   'open-file ../parser.go 1 1',
   'key C-x C-f',
   'text ../nonexistent',
-  'click-at ' + at(xRow(1), yRow(1)),
+  'click-at ' + at(xPanel, yPanelUnder(0)),
   'key C-u',
   'text esc',
-  'click-at ' + at(xRow(1), yRow(1)),
+  'click-at ' + at(xPanel, yPanelUnder(0)),
   'key Escape',
 ])
 
@@ -439,21 +458,21 @@ one(13, 'pointers', /^info prompt_pointer kind=open-file action=noop source=poin
 none(13, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step13 header no request')
 one(14, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer .* reason=outside$/, 'step14 open-file outside')
 none(14, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step14 outside no request')
-one(16, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=1 index=0 count=1 reason=row$/, 'step16 dir row click')
+one(16, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=2 index=0 count=1 reason=row$/, 'step16 dir row click')
 one(16, 'prompts', /^info host_prompt active=1 kind=open-file .*text="sub\/" event=edit$/, 'step16 dir descend text')
 none(16, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step16 dir descend no open request')
-one(17, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=2 index=1 count=2 reason=row$/, 'step17 file row click')
+one(17, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=3 index=1 count=2 reason=row$/, 'step17 file row click')
 one(17, 'results', /^info host_prompt_result kind=open-file action=submit path="sub\/util\.go" ok=1 response_ok=1 code=$/, 'step17 file open result')
 one(17, 'reqs', /op=open-file .*"path":"sub\/util\.go","replace":true/, 'step17 file open request')
 one(18, 'prompts', /^info host_prompt active=1 kind=open-dir .* event=open$/, 'step18 open-dir prompt')
-one(20, 'pointers', /^info prompt_pointer kind=open-dir action=activate source=pointer row=1 index=0 count=1 reason=row$/, 'step20 open-dir click')
+one(20, 'pointers', /^info prompt_pointer kind=open-dir action=activate source=pointer row=2 index=0 count=1 reason=row$/, 'step20 open-dir click')
 one(20, 'results', /^info host_prompt_result kind=open-dir action=submit path="\.\.\/sub" ok=1 response_ok=1 code=$/, 'step20 open-dir result')
 one(20, 'reqs', /op=open-dir .*"path":"\.\.\/sub","replace":true/, 'step20 open-dir request')
 one(23, 'suggests', /^info host_prompt_suggest kind=open-file text="\.\.\/nonexistent" dir="\.\." partial="nonexistent" count=0 .*reason= event=edit$/, 'step23 outside missing suggest')
-one(24, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer row=1 index=-1 count=0 reason=empty$/, 'step24 empty click consume')
+one(24, 'pointers', /^info prompt_pointer kind=open-file action=noop source=pointer row=2 index=-1 count=0 reason=empty$/, 'step24 empty click consume')
 none(24, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step24 empty no request')
 one(26, 'suggests', /^info host_prompt_suggest kind=open-file text="esc" dir="\." partial="esc" count=1 .*candidates="escape\/" .*reason= event=edit$/, 'step26 symlink suggest')
-one(27, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=1 index=0 count=1 reason=row$/, 'step27 symlink row click descend')
+one(27, 'pointers', /^info prompt_pointer kind=open-file action=activate source=pointer row=2 index=0 count=1 reason=row$/, 'step27 symlink row click descend')
 one(27, 'prompts', /^info host_prompt active=1 kind=open-file .*text="escape\/" event=edit$/, 'step27 symlink descend text')
 none(27, 'reqs', /op=(open-file|open-dir|dir|set-point)\b/, 'step27 symlink descend no request')
 one(28, 'prompts', /^info host_prompt active=1 kind=open-file .*text="escape\/" event=cancel$/, 'step28 cancel')

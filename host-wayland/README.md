@@ -5336,6 +5336,91 @@ fill pixels, hover highlight, gap click absorbed as `hit=none`, `Right`/`Left`/
 cursor, dark and light palette PPM probes, token non-leak, and deleting vs
 preserving files on confirm/cancel.
 
+## Prominent editable prompt panel above the buffer
+
+Editable window prompts (at minimum `compile`, `shell`, `open-file`,
+`open-dir`, `save-as`, `dir-create`/`dir-mkdir`, `dir-filter`, `dir-chmod`,
+`dir-link`, `code-prompt`, `code-steer`, `code-new`, `top-filter`,
+`man-query`, `search-query`, `search-path`, `vc-log-search`) render as a
+prominent multi-line Bred `Prompt.ask`-style panel docked at the top of the
+active pane's content area below its per-pane modeline, instead of as a
+single-line top-bar prompt. The panel spans the pane width and reserves rows
+inside that pane only (split siblings keep their own content position):
+
+- **Header row**: a native vector/icon-font glyph (compile uses the
+  `compile` gear glyph with the procedural shell-chevron fallback; shell
+  `shell`; file/Dir/Code kinds use text/Dir/robot/fallback icons) followed by
+  clean visible title text, e.g. `Compile Command in <dir>` /
+  `Shell Command in <dir>` using the active buffer's current directory,
+  `Open file`, `Open directory`, `Save as`, `Filter directory`, `Code Prompt`,
+  `New Code Session`, etc. No `Host prompt [kind]:` diagnostic prefix is
+  drawn.
+- **Full-width input row**: own palette fill (`prompt_bg`, distinct from the
+  `background` panel/buffer and `status_bg` header; modern-light derives a
+  distinct input fill when its `prompt_bg` equals `status_bg`), accent
+  `prompt_border` top/bottom/left edges, prompt text clipped to the field,
+  selection/mark background (`selection_bg`), and an editor-like 2px
+  `cursor` bar at the exact `host_prompt_cursor` display column. Long input
+  scrolls horizontally to keep the cursor visible in `input_cols` (Home/End/
+  arrow/mid-text insert all track); UTF-8/wide/combining widths use the same
+  display metric as editor cursor placement.
+- **Optional under area**: `open-file`/`open-dir` suggestions and bounded
+  recents render below the input; `code-new` mounts render the existing
+  `Mounts (selected/count)  title|mounts [truncated]` header (with the
+  `code_mounts_render`/`host_ui_text kind=code-mounts` evidence) plus bounded
+  scrollable mount rows. Under rows expand the panel and shift the buffer
+  further, clamped so at least one buffer row stays visible (a one-row tiny
+  pane clamps to a one-row input panel skipping the header). Header, input
+  and under rows are clipped to the owning pane/window at narrow/tiny/
+  scale=2/zoomed/windowed/hidden-tab layouts; all theme palettes (dark/light/
+  modern-dark/modern-light) use the active palette tokens.
+
+The owning pane's `content_y0`/`content_rows` are shifted down by the panel's
+row height across editable/Dir (including its pinned header)/processes/
+Markdown/Code/output draws and the matching pointer/hit/scrollbar geometry;
+services' pane rect/viewport rows are unchanged (host-side shift only). While
+a panel prompt is active, the visible top status bar falls back to normal
+status/echo rather than duplicating the prompt text (no visible
+`Host prompt [kind]` prefix), while the existing log-safe `host_status`
+diagnostic line and prompt palette bar are preserved for compatibility.
+Pointer clicks inside the input move `host_prompt_cursor` to the clicked
+display column; clicks on under suggestion/mount rows run the existing
+completion/descend/open/toggle actions; header/blank/outside clicks are
+absorbed (underlying pane/edit/selection is not hit) and hover reports
+`text` over the input, `pointer` over clickable under rows, and `default`
+elsewhere. Existing picker-only overlays (`execute`, `describe-command`,
+`goto-picker`, workspace-symbol/references/search-results/session/attention,
+`open-recent`), y/n inline confirms and the goto-line inline band keep their
+dedicated paths and compose cleanly (they are never rendered as the panel;
+cancelling one restores the baseline frame and leaves their shift/priority
+intact). Prompt editing keys/history/recents/completion/clipboard/paste/
+submit/cancel/redaction and `compile`/`shell` history separation are
+unchanged.
+
+Additive safe render/pointer logs (no prompt/secret text; bounded relative
+title/paths follow existing log policy): `info host_prompt_panel active=1
+kind=<kind> theme=<theme> scale=<n> pane=<pane> x=... y=... w=... h=...
+header_row=... input_row=... header_rows=... input_rows=... under_rows=...
+header_y=... input_y=... under_y=... content_y=... content_shift=...
+content_rows=... font_px=... cursor=<byte> cursor_col=... scroll_col=...
+input_cols=... cursor_x=... input_x=... input_w=... under_kind=...
+under_count=... under_visible=... under_selected=... under_top=...
+icon=<name> title="<clean title>" source=render` (emitted when geometry/
+cursor/under state/title changes), plus `host_ui_text kind=prompt-panel` and
+`info prompt_pointer kind=<kind> action=cursor|activate|noop source=pointer
+row=... index=<byte|row-index> count=... reason=input|row|recent|empty|
+header|blank|mounts_header|outside|... col=... scroll_col=...` for input
+cursor placement (the existing `prompt_pointer` row/index/count fields stay
+for suggestions/mounts). `tests/167-prompt-panel.sh` covers the compile
+panel geometry/title/icon/input fill/cursor/horizontal scroll/content shift/
+PPM, submit/history/paste/cancel and compile-vs-shell history, open-file under
+suggestions, other editable kinds, pointer probes/clicks/outside absorption,
+dark/light/modern/windowed/narrow/tiny/split/hidden-tab/scale=2 PPM parity,
+y/n/goto-line compose and redraw/token non-leak; `tests/115-overlay-clicks.sh`
+updated its open-file/open-dir suggestion clicks to the panel under-row
+geometry, and `tests/129-code-mounts.sh` covers the panel-mounted mounts
+under-list/render logs and scale2 PPM.
+
 Visible status/header/overlay text stays concise and human-readable: titles,
 queries, filters, paths, meaningful `path:line:col` results and state words
 (e.g. `Execute: pane`, `Search: query in .  (no matches)`, `Buffers`,
@@ -5445,12 +5530,16 @@ pacing.sh` extends partial-vs-full PPM parity to pipelined event-loop frames.
 
 ## Prompt overlay/picker pointer clicks and Man links
 
-Rendered prompt overlays and pickers now share the host pointer path with
-execute/yes-no/Code rows: clicking a row activates through the existing
-keyboard/script submit helpers and consumes every click while the overlay is
-active (header, blank, empty/no-match, recent and outside-overlay clicks are
-bounded no-ops and never reach underlying pane/edit/Dir/set-point handling).
-Search results select then open the exact match via `host_search_open_selected`
+Rendered prompt overlays, prominent editable panels and pickers now share the
+host pointer path with execute/yes-no/Code rows: clicking a row activates
+through the existing keyboard/script submit helpers and consumes every click
+while the overlay/panel is active (header, blank, empty/no-match, recent and
+outside-overlay/panel clicks are bounded no-ops and never reach underlying
+pane/edit/Dir/set-point handling). Input-row clicks in the prominent editable
+prompt panel (see above) instead position `host_prompt_cursor` at the clicked
+display column and log `prompt_pointer action=cursor`; suggestion/mount-row
+clicks keep the row logs below relative to the panel under rows. Search
+results select then open the exact match via `host_search_open_selected`
 with `source=pointer`; session picker resolves the clicked session id through
 the normal `focus` submit path; attention overlay focuses the clicked entry via
 the normal one-shot attention submit; open-recent sets the clicked row and

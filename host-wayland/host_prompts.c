@@ -3679,14 +3679,17 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
           return 1;
         }
       }
-      if (urow >= g.under_rec_y && g.under_rec_shown > 0) {
+      if (urow >= g.under_rec_y && g.under_rec_shown > 0 && g.under_count > 0) {
         host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
                                 "recent");
         h->redraw_needed = 1;
         return 1;
       }
-      host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
-                              "blank");
+      if (g.under_count <= 0)
+        host_prompt_pointer_log(kind, "noop", prow, -1, 0, "empty");
+      else
+        host_prompt_pointer_log(kind, "noop", prow, -1, g.under_count,
+                                "blank");
       h->redraw_needed = 1;
       return 1;
     }
