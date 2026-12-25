@@ -188,6 +188,17 @@ no new dependencies.
   `open-dir`/`open-file replace:true` requests, Dir header/listing/current_dir
   target, split inactive pane preservation, PPM ink and token/secret log
   non-leak.
+- `tests/172-goto-trich-cwd.sh` — todo 147 `A-g e`/`goto trich` under the 106
+  per-buffer current-dir model: checkout-like fixture host binary (resolved
+  from `/proc/self/exe`) with `--work` equal to the checkout root; asserts the
+  absolute normalized `open-dir` request, `host_goto ... path=<checkout>
+  ok=1 response_ok=1 result=ok` log, active `Dir <checkout>` title with
+  checkout listing entries and non-tmp/sub active cwd from editable/Dir in a
+  repo subdir, Dir and editable file in `~/tmp`, outside-workspace Dir,
+  profile `A-g t` `go tmp` place (still lands tmp), `@home` alias Dir, split
+  panes, Markdown, shell output, Code, `command run open dir` (explicit
+  workspace base), `command run goto trich` and A-x execute; PPM ink and
+  token/secret non-leak.
 - `tests/164-symbol-polish.sh` — todo 070 native host symbol overlay UX polish:
   UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer/keyboard
   click select/activate parity, in-flight activation `searching` and references
@@ -4812,13 +4823,21 @@ special-buffer split/dismiss semantics:
 - `A-g` is a pending root prefix (real keys, script `key A-g` + `key l`, and
   `--send-key A-g --send-key l`). `A-g e` (`goto trich`) resolves the Trich
   checkout/app directory from `/proc/self/exe` (`trich` parent or
-  `package.json` root) and opens it via an absolute path even when it lies
-  outside the workspace, logging the additive `host_goto` line with the
-  resolved path (workspace-relative when inside, absolute otherwise); missing
-  dirs, invalid paths and no-service contexts are structured
+  `package.json` root) and sends the absolute lexically normalized directory
+  in its service `open-dir` request. Because the service resolves relative
+  path attempts against the active buffer's current directory (todo 106),
+  `goto trich` never sends `.`/workspace-relative suffixes computed from the
+  host file root: it opens the resolved checkout from every focused
+  surface/buffer cwd (editable/Dir in repo or subdir, profile `go tmp` place,
+  `~/tmp` Dir/file, outside-workspace Dir, `@home` alias Dir, split panes,
+  Markdown/output and Code surfaces). The additive `host_goto` line logs the
+  actual sent absolute path (safe escaped path; existing host_goto policy);
+  missing dirs, invalid paths and no-service contexts are structured
   `result=noop`/`failed` logs with no request or mutation and show a visible
   `host_yell` status message (OS/service path attempts decide access; no
-  app-level workspace confinement rejection).
+  app-level workspace confinement rejection). The separate `open dir` command
+  explicitly requests the service workspace base (`path:".",base:"workspace"`)
+  so it still targets the workspace root rather than the active buffer cwd.
 - `A-g h` (`goto home`) sends the service `goto-home` op instead of trusting
   the host path. The service canonicalizes `$HOME` once (rejecting symlinks,
   control bytes, missing paths, non-directories and unreadable dirs), keeps it
