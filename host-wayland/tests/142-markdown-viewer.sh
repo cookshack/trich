@@ -735,6 +735,186 @@ stop_m_service
 # restart base service for any trailing checks
 start_m_service
 
+# ---------- F. Todo 133 rendered Markdown modified-on-disk popup (additive
+#             entry modified_on_disk contract; Reload clears; no write) ------
+MP_DIR="$M_TOP/mdpopup"
+MP_RT="$MP_DIR/runtime"
+MP_SOCK="$MP_RT/context.sock"
+MP_TOKEN="$MP_RT/token"
+mkdir -p "$MP_RT"
+chmod 700 "$MP_RT"
+printf 'md-popup-token-165\n' >"$MP_TOKEN"
+chmod 600 "$MP_TOKEN"
+cat >"$MP_DIR/fake-service.mjs" <<'NODE'
+import Net from 'node:net'
+import Fs from 'node:fs'
+const [ sock, tokenFile, logFile ] = process.argv.slice(2)
+let flagged = true
+let revision = 1
+let seq = 1
+function view() {
+  const lines = [ '# Popup Doc', '', 'Rendered body line', 'tail line' ]
+  return {
+    seq, size: { cols: 80, rows: 20 },
+    buffer: { name: 'Rich: popup.md', modified: 0, point: 0 },
+    point: { offset: 0, line: 0, col: 0 }, cursor: { x: 0, y: 0 },
+    visible_lines: lines, view_schema: 1,
+    layout: {
+      active_pane: 'pane-1', focus: 'view-1',
+      tabs: [ { id: 'tab-1', view: 'view-1', title: 'Rich: popup.md', kind: 'markdown' } ],
+      active_tab: 'tab-1', active_tab_index: 0,
+      root: {
+        kind: 'pane', id: 'pane-1', rect: { x: 0, y: 1, cols: 80, rows: 19 },
+        view: 'view-1', scroll: { x: 0, y: 0 },
+        viewport: { cols: 80, rows: 19, first_line: 0 }
+      }
+    },
+    views: [ {
+      id: 'view-1', kind: 'markdown', surface: 'markdown', title: 'Rich: popup.md',
+      editable: false, line_count: 4, content_revision: revision,
+      lines, modified_on_disk: flagged,
+      markdown: {
+        source_path: 'popup.md', source_name: 'popup.md', status: 'ok',
+        reason: '', read_only: true, revision, line_count: 4,
+        line_scales: [ 1, 1, 1, 1 ], spans: [], links: [], anchors: [],
+        headings: [], code_blocks: [],
+      },
+      cursor: { kind: 'line', line: 0, col: 0 },
+      selection: { kind: 'none' }, scroll: { x: 0, y: 0 },
+      viewport: { cols: 80, rows: 19, first_line: 0 },
+      actions: [],
+    } ],
+    domain: { attention: [], sessions: [], files: [] },
+  }
+}
+const log = Fs.createWriteStream(logFile, { flags: 'a' })
+const server = Net.createServer((s) => {
+  let buf = ''
+  const respond = (obj) => { s.write(JSON.stringify(obj) + '\n') }
+  s.on('data', (chunk) => {
+    buf += chunk.toString('utf8')
+    for (;;) {
+      const nl = buf.indexOf('\n'); if (nl < 0) break
+      const line = buf.slice(0, nl); buf = buf.slice(nl + 1)
+      if (!line.trim()) continue
+      const req = JSON.parse(line)
+      log.write(JSON.stringify({ op: req.op, action: req.action || '' }) + '\n')
+      const base = { v: 1, id: req.id, type: 'response', ok: true }
+      if (req.op === 'hello') {
+        const token = Fs.readFileSync(tokenFile, 'utf8').trim()
+        if (req.token !== token) {
+          respond({ ...base, ok: false, code: 'bad_token', error: 'denied' })
+          continue
+        }
+        respond({ ...base, protocol: 'trich-context', protocol_version: 1,
+          capabilities: [ 'hello', 'view', 'state', 'frame', 'subscribe' ], view_schema: 1 })
+      } else if (req.op === 'view') {
+        respond({ ...base, view: view() })
+      } else if (req.op === 'subscribe') {
+        respond({ ...base, subscriber: 'sub-0', seq })
+      } else if (req.op === 'markdown' && (req.action === 'reload' || req.action === 'revert')) {
+        flagged = false; revision++; seq++
+        respond({ ...base, seq, action: req.action, view_id: 'view-1',
+          path: 'popup.md', reverted: true, reloaded: true, changed: true,
+          status: 'ok', reason: '', line_count: 4, truncated: false, view: view() })
+      } else {
+        respond({ ...base, seq })
+      }
+    }
+  })
+  s.on('error', () => {})
+})
+server.listen(sock, () => { Fs.chmodSync(sock, 0o600) })
+process.on('SIGTERM', () => { server.close(); try { Fs.unlinkSync(sock) } catch {} process.exit(0) })
+NODE
+node "$MP_DIR/fake-service.mjs" "$MP_SOCK" "$MP_TOKEN" "$MP_DIR/svc.log" \
+  >"$MP_DIR/svc.out" 2>"$MP_DIR/svc.err" &
+MP_PID=$!
+i=0
+while [ ! -S "$MP_SOCK" ] && [ "$i" -lt 250 ]; do
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$MP_SOCK" ] || { echo "test: markdown popup fake socket missing" >&2; cat "$MP_DIR/svc.err" >&2; exit 1; }
+cat >"$MP_DIR/script.txt" <<'SCRIPT'
+disk-popup status
+disk-popup reload
+disk-popup status
+SCRIPT
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 45 "$BIN" --socket "$MP_SOCK" --token-file "$MP_TOKEN" \
+  --role edit --work "$M_WORK" --exit-after-ready --script "$MP_DIR/script.txt" \
+  --ppm "$MP_DIR/final.ppm" --width 800 --height 400 --theme dark \
+  >"$MP_DIR/host.out" 2>"$MP_DIR/host.err"
+kill -TERM "$MP_PID" 2>/dev/null || true
+wait "$MP_PID" 2>/dev/null || true
+grep -q '^stage ready ' "$MP_DIR/host.err" || {
+  echo "test: markdown popup host missing ready stage" >&2
+  cat "$MP_DIR/host.out" "$MP_DIR/host.err" >&2 || true
+  exit 1
+}
+grep -q '^info host_disk_popup event=show .*kind=markdown buffer="Rich: popup.md" .*text="Buffer modified on disk" .*buttons=2 btn0=revert label0="Revert" .*btn1=reload label1="Reload"' \
+  "$MP_DIR/host.out" || {
+  echo "test: markdown modified-on-disk popup show log missing" >&2
+  grep 'host_disk_popup' "$MP_DIR/host.out" >&2 | head -6 || true
+  exit 1
+}
+grep -q '^info host_markdown_action action=reload view=view-[0-9]* source=script ok=1 response_ok=1 code=' \
+  "$MP_DIR/host.out" || {
+  echo "test: markdown popup reload action missing" >&2
+  grep -E 'host_markdown_action|host_disk_popup action' "$MP_DIR/host.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_disk_popup action=reload kind=markdown .*source=script ok=1 response_ok=1 prompt=0 .*result=reloaded' \
+  "$MP_DIR/host.out" || {
+  echo "test: markdown popup reload evidence missing" >&2
+  grep 'host_disk_popup' "$MP_DIR/host.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_disk_popup event=hide .*kind=markdown .*reason=cleared' \
+  "$MP_DIR/host.out" || {
+  echo "test: markdown popup hide after reload missing" >&2
+  exit 1
+}
+grep -q '^info host_disk_popup_status active=0 ' "$MP_DIR/host.out" || {
+  echo "test: markdown popup status remained after reload" >&2
+  exit 1
+}
+if grep -q 'window_request .*op=\(apply\|save\|save-as\) ' "$MP_DIR/host.out" \
+   || grep -q '"op":"\(save\|save-as\)"' "$MP_DIR/svc.log"; then
+  echo "test: markdown popup reload sent write request" >&2
+  exit 1
+fi
+grep -q '"op":"markdown","action":"reload"' "$MP_DIR/svc.log" || {
+  echo "test: markdown popup reload request missing at service" >&2
+  cat "$MP_DIR/svc.log" >&2 || true
+  exit 1
+}
+MP_DIR="$MP_DIR" node <<'NODE'
+const Fs = require('fs')
+const dir = process.env.MP_DIR
+const out = Fs.readFileSync(dir + '/host.out', 'utf8').split('\n')
+const show = out.find(l => l.startsWith('info host_disk_popup event=show '))
+if (!show) { console.error('test: markdown popup show missing'); process.exit(1) }
+const v = k => Number(show.match(new RegExp(' ' + k + '=(-?\\d+)'))[1])
+const rx = v('x'), ry = v('y'), rw = v('w'), rh = v('h')
+const b = Fs.readFileSync(dir + '/final.ppm')
+let p = 0
+function tok() { while (b[p] <= 32) p++; const s = p; while (b[p] > 32) p++; return b.toString('ascii', s, p) }
+tok(); const w = Number(tok()), h = Number(tok()); tok(); p++
+let fill = 0
+for (let y = ry; y < ry + rh; y++)
+  for (let x = rx; x < rx + rw; x++) {
+    const i = p + (y * w + x) * 3
+    if (b[i] === 132 && b[i + 1] === 47 && b[i + 2] === 50) fill++
+  }
+if (fill > 2) {
+  console.error('test: markdown popup stale fill pixels after reload: ' + fill)
+  process.exit(1)
+}
+console.log('  markdown popup Reload clears popup (fill pixels=' + fill + ')')
+NODE
+
 # ---------- E. token/path leak and capability token scan ----------
 if grep -aFq "$(cat "$M_TOKEN")" "$M_TOP/svc.out" "$M_TOP/svc.err" \
   "$M_TOP"/*.out "$M_TOP"/*.err "$M_TOP"/*.ppm 2>/dev/null; then

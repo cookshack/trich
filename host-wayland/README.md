@@ -109,7 +109,18 @@ no new dependencies.
   scale=2 PPMs and partial redraw; split/tab/pane/close/multi-view; binary/
   oversized/unclosed-fence fallbacks; restore path-only file + updated-source
   re-render/missing fallback; samples alias/secret/token/absolute-path
-  non-leak.
+  non-leak; rendered Markdown `modified_on_disk` popup show/Reload clear/no
+  source write check (fake service additive 132 contract fixture).
+- `tests/166-modified-on-disk-popup.sh` — todo 133 host-only modified-on-disk
+  popup overlay: Bred-style `Buffer modified on disk` banner in flagged
+  editable and rendered Markdown panes with warning marker, thick left accent,
+  top border and palette fill text; geometry/visual-hash/partial-full redraw
+  parity; split pane independence; pointer body consume/no underlying
+  link/point leak, button pointer cursor, scale/narrow/tiny clipping; popup
+  Revert/Overwrite with dirty confirm/save-overwrite prompt safety, clean
+  direct revert, Markdown Revert/Reload (no write), denied/clean/from-buffer
+  safety, dark/light/modern/scale2/windowed/hidden-tab PPMs and bounded safe
+  `host_disk_popup` logs/token/content/path non-leak.
 - `tests/148-host-persistent-buffers.sh` — todo 118 persistent built-in pane
   buffers: About/Options/Man/Buffers/Describe/Describe Cmd/Messages/VC as
   service `kind:"builtin"` records with canonical title/read-only/restore
@@ -2963,6 +2974,46 @@ covers per-pane edit/undo/save/disk ownership, modeline/pointer geometry,
 pane-local scroll/damage, editable bottom-end content-row scroll clamp
 reaching the final line without redrawing the modeline row, hidden-tab/core
 blank geometry and partial/full redraw parity.
+
+### Modified-on-disk popup overlay (todo 133)
+
+When a service pane's editable buffer or rendered Markdown entry reports
+`modified_on_disk` (`ServiceViewEntry.modified_on_disk`; companion logic 132
+is the additive Markdown source-watch contract), the host draws a prominent
+Bred `.bred-info-w.bred-info-disk`-style banner anchored at the top of that
+pane's content below its modeline. The banner shows a warning `!` marker and
+`Buffer modified on disk`, a top border, thick left accent and palette
+`diff_del_bg` fill with `text_emph`/`dir_link_broken` accents readable across
+dark/light/modern palettes, and clickable buttons: `Revert` + `Overwrite` for
+editable buffers, `Revert` + `Reload` for read-only rendered Markdown. Geometry
+is clipped inside the owning pane, wraps buttons to a second row on narrow
+panes, scales with `scale=2`, accounts for pane scrollbar/modeline/confirm-band
+shifts, and is included in the view/scene visual hash so show/hide/geometry
+changes dirty pane rows for partial/full redraw parity and leave no stale
+pixels. Clean/own-save buffers and from-buffer Markdown previews never show
+it; splits track visibility independently per pane.
+
+Pointer hit-testing runs before content/markdown-link/confirm/modeline clicks
+and scrollbars; clicking the popup body is consumed as a safe no-op, while
+buttons use the pointer cursor and focus an unfocused owning pane first.
+Editable `Revert` reuses the existing `revert-buffer` path (dirty confirm
+preserved; clean direct revert), editable `Overwrite` runs the existing save
+path and therefore preserves the inline `File has changed on disk. Overwrite?`
+prompt and overwrite/capability semantics. Rendered Markdown buttons send
+existing `markdown` `action:"revert"` / `action:"reload"` (read-only; never
+`apply`/`save`/`save-as`) and clear the flag on success. Additive bounded logs:
+`host_disk_popup event=show|update|hide` (pane/view/kind/buffer/theme/scale/
+geometry/button rects, safe buffer title only), `host_disk_popup
+action=revert|overwrite|reload` (ok/response_ok/prompt/code/result) and
+`host_disk_popup event=pointer action=noop region=body`; existing
+`[modified on disk]` status, modeline `[disk]` and `host_disk_indicator`
+indicators remain additive. Script hook: `disk-popup
+status|revert|overwrite|reload|button 0|1` (no-popup and denied actions log
+structured safe no-ops). `tests/166-modified-on-disk-popup.sh` covers editable
+and rendered Markdown popup geometry/PPMs/actions/pointer/theme/scale/narrow/
+tiny/windowed/hidden-tab/parity and safe logs; `tests/105-file-change-guard.sh`
+and `tests/142-markdown-viewer.sh` exercise popup show/Overwrite/Revert/Reload
+and no-stale-pixel transitions.
 
 ## Run-this-line / run-code / run-region (host commands + script hooks)
 

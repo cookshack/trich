@@ -9792,7 +9792,8 @@ int host_disk_popup_action(Host *h, const HostDiskPopupGeom *g, int btn,
   const char *code = "";
   const char *result = "failed";
   const char *action = "revert";
-  const char *buffer = "";
+  const char *buffer_src = "";
+  char buffer[512];
   char pane[128];
   char view[160];
   int kind = 0;
@@ -9807,6 +9808,7 @@ int host_disk_popup_action(Host *h, const HostDiskPopupGeom *g, int btn,
   ae = service_active_entry(v);
   pane[0] = '\0';
   view[0] = '\0';
+  buffer[0] = '\0';
   if (g->pane[0])
     snprintf(pane, sizeof(pane), "%s", g->pane);
   if (g->view[0])
@@ -9814,11 +9816,12 @@ int host_disk_popup_action(Host *h, const HostDiskPopupGeom *g, int btn,
   else if (ae && ae->id)
     snprintf(view, sizeof(view), "%s", ae->id);
   if (ae && ae->buffer_name && ae->buffer_name[0])
-    buffer = ae->buffer_name;
+    buffer_src = ae->buffer_name;
   else if (ae && ae->title)
-    buffer = ae->title;
+    buffer_src = ae->title;
   else if (g->buffer[0])
-    buffer = g->buffer;
+    buffer_src = g->buffer;
+  snprintf(buffer, sizeof(buffer), "%s", buffer_src);
   kind = (ae && host_entry_is_markdown(ae)) ? 1 : g->kind;
   if (btn < 0 || btn > 1)
     btn = 0;

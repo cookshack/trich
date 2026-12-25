@@ -111,6 +111,10 @@ if grep -q 'host_disk_indicator' "$FC_DIR/initial.out"; then
   echo "test: 104 clean save rendered disk indicator" >&2
   exit 1
 fi
+if grep -q 'host_disk_popup' "$FC_DIR/initial.out"; then
+  echo "test: 104 clean save rendered modified-on-disk popup" >&2
+  exit 1
+fi
 if grep -q 'info file_watch event=' "$FC_DIR/svc.err"; then
   echo "test: 104 own save emitted watcher event" >&2
   cat "$FC_DIR/svc.err" >&2 || true
@@ -156,6 +160,12 @@ grep -q 'host_status text="Saved  \[modified on disk\]" theme=dark' \
   "$FC_OUT" || {
   echo "test: 104 modified-on-disk status text missing" >&2
   grep 'host_status' "$FC_OUT" >&2 | tail -6 || true
+  exit 1
+}
+grep -q '^info host_disk_popup event=show .*kind=editable buffer="a.txt" .*text="Buffer modified on disk" .*buttons=2 btn0=revert label0="Revert" .*btn1=overwrite label1="Overwrite"' \
+  "$FC_OUT" || {
+  echo "test: 104 modified-on-disk popup show log missing" >&2
+  grep 'host_disk_popup' "$FC_OUT" >&2 | head -4 || true
   exit 1
 }
 grep -q 'window_request .*op=save .*fields=$' "$FC_OUT" || {
@@ -237,14 +247,48 @@ fi
   exit 1
 }
 
-# 4. y confirms overwrite: retries with overwrite=true, writes buffer, clears
-#    the indicator/status.
-cat >"$FC_DIR/conflict-y.txt" <<'SCRIPT'
-key C-x C-s
+# 4. Popup Overwrite button: y confirms overwrite: retries with
+#    overwrite=true, writes buffer, clears the popup/indicator/status.
+FC_XY=$(node - "$FC_DIR/conflict-n.out" <<'NODE'
+const Fs = require('fs')
+const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const show = lines.find(l => l.startsWith('info host_disk_popup event=show '))
+if (!show) { console.error('test: 104 popup show log missing for click coords'); process.exit(1) }
+const v = k => Number(show.match(new RegExp(' ' + k + '=(-?\\d+)'))[1])
+const scale = v('scale')
+const cx = (i) => ((v('btn' + i + '_x') + v('btn' + i + '_w') / 2) / scale).toFixed(3)
+const cy = (i) => ((v('btn' + i + '_y') + v('btn' + i + '_h') / 2) / scale).toFixed(3)
+process.stdout.write(`${cx(0)} ${cy(0)} ${cx(1)} ${cy(1)}\n`)
+NODE
+)
+FC_REV_X=$(echo "$FC_XY" | cut -d' ' -f1)
+FC_REV_Y=$(echo "$FC_XY" | cut -d' ' -f2)
+FC_OVR_X=$(echo "$FC_XY" | cut -d' ' -f3)
+FC_OVR_Y=$(echo "$FC_XY" | cut -d' ' -f4)
+cat >"$FC_DIR/conflict-y.txt" <<SCRIPT
+click-at $FC_OVR_X $FC_OVR_Y
 key y
 SCRIPT
 run_fc_host conflict-y "$FC_DIR/conflict-y.txt" --ppm-step-dir "$FC_DIR/steps-y"
 FC_OUT="$FC_DIR/conflict-y.out"
+grep -q '^info host_disk_popup action=overwrite kind=editable .*source=pointer ok=1 response_ok=0 prompt=1 code=file_changed_on_disk result=confirm' \
+  "$FC_OUT" || {
+  echo "test: 104 popup overwrite action log missing" >&2
+  grep 'host_disk_popup' "$FC_OUT" >&2 | head -6 || true
+  exit 1
+}
+grep -q 'host_save_conflict action=prompt source=pointer .*code=file_changed_on_disk overwrite_required=1' \
+  "$FC_OUT" || {
+  echo "test: 104 popup overwrite conflict log missing" >&2
+  grep 'host_save_conflict' "$FC_OUT" >&2 || true
+  exit 1
+}
+grep -q '^info host_disk_popup event=hide .*kind=editable buffer="a.txt" .*reason=cleared' \
+  "$FC_OUT" || {
+  echo "test: 104 popup overwrite hide log missing" >&2
+  grep 'host_disk_popup' "$FC_OUT" >&2 | head -6 || true
+  exit 1
+}
 grep -q 'window_request .*op=save .*"path":"a.txt","overwrite":true' "$FC_OUT" || {
   echo "test: 104 conflict overwrite retry request missing" >&2
   grep 'window_request.*op=save' "$FC_OUT" >&2 || true
@@ -298,16 +342,28 @@ if (step2.status.some(l => l.includes('modified on disk'))) {
 }
 NODE
 
-# 5. Script save overwrite support and clean revert from indicator state.
+# 5. Script save overwrite support and clean revert via popup Revert button.
 FC_MARKER2='REVERT-DISK-PAYLOAD-b41c'
 printf '%s\n' "$FC_MARKER2" >"$FC_WORK/a.txt"
 wait_fc_changed 2
-cat >"$FC_DIR/revert-clean.txt" <<'SCRIPT'
-key C-c A-r
+cat >"$FC_DIR/revert-clean.txt" <<SCRIPT
+click-at $FC_REV_X $FC_REV_Y
 SCRIPT
 run_fc_host revert-clean "$FC_DIR/revert-clean.txt" \
   --ppm-step-dir "$FC_DIR/steps-rev"
 FC_OUT="$FC_DIR/revert-clean.out"
+grep -q '^info host_disk_popup action=revert kind=editable .*source=pointer ok=1 response_ok=1 prompt=0 code= result=reverted' \
+  "$FC_OUT" || {
+  echo "test: 104 popup revert action log missing" >&2
+  grep 'host_disk_popup' "$FC_OUT" >&2 | head -6 || true
+  exit 1
+}
+grep -q '^info host_disk_popup event=hide .*kind=editable buffer="a.txt" .*reason=cleared' \
+  "$FC_OUT" || {
+  echo "test: 104 popup revert hide log missing" >&2
+  grep 'host_disk_popup' "$FC_OUT" >&2 | head -6 || true
+  exit 1
+}
 grep -q 'service_surface .*buffer=a.txt .*modified_on_disk=1' "$FC_OUT" || {
   echo "test: 104 indicator missing before clean revert" >&2
   exit 1
@@ -532,7 +588,47 @@ if (ink < 100) {
   console.error('test: 104 indicator status bar ink too low: ' + ink)
   process.exit(1)
 }
-console.log('  fc PPM indicator status ink=' + ink + ' differs from cleared frame')
+// Popup banner PPM evidence: dark diff_del_bg fill present in flagged pane
+// content, gone after Overwrite/clean Revert, and not over modeline/status row.
+const cshow = fs.readFileSync(dir + '/conflict-n.out', 'utf8').split('\n')
+  .find(l => l.startsWith('info host_disk_popup event=show '))
+if (!cshow) { console.error('test: 104 popup show log missing'); process.exit(1) }
+const v = k => Number(cshow.match(new RegExp(' ' + k + '=(-?\\d+)'))[1])
+const rx = v('x'), ry = v('y'), rw = v('w'), rh = v('h')
+const lh = (() => {
+  const m = fs.readFileSync(dir + '/conflict-n.out', 'utf8')
+    .match(/info viewport .* line_h=(\d+)/)
+  return m ? +m[1] : 19
+})()
+if (!(ry >= lh && rx >= 0 && rx + rw <= 800 && ry + rh <= 400)) {
+  console.error('test: 104 popup rect overlapped modeline/status or out of bounds')
+  process.exit(1)
+}
+function fillCount(file) {
+  const p = readPpm(file)
+  let n = 0
+  for (let yy = ry; yy < ry + rh; yy++)
+    for (let xx = rx; xx < rx + rw; xx++) {
+      const i = (yy * p.w + xx) * 3
+      if (p.d[i] === 132 && p.d[i + 1] === 47 && p.d[i + 2] === 50) n++
+    }
+  return n
+}
+const flaggedFill = fillCount(dir + '/steps-n/step-02.ppm')
+const overwrittenFill = fillCount(dir + '/steps-y/step-02.ppm')
+const revertedFill = fillCount(dir + '/revert-clean.ppm')
+if (flaggedFill < 100) {
+  console.error('test: 104 flagged PPM popup fill pixels too low: ' + flaggedFill)
+  process.exit(1)
+}
+if (overwrittenFill > 2 || revertedFill > 2) {
+  console.error('test: 104 stale popup pixels after overwrite/revert: '
+    + overwrittenFill + '/' + revertedFill)
+  process.exit(1)
+}
+console.log('  fc PPM popup fill pixels=' + flaggedFill
+  + ' cleared=' + overwrittenFill + '/' + revertedFill
+  + ' status ink=' + ink)
 NODE
 
 # 8. Safe log + token non-leak checks.

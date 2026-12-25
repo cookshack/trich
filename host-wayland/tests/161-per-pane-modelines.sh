@@ -470,6 +470,18 @@ if (!disks.some(l => new RegExp(' pane=' + meta.alphaId + ' .*modified_on_disk=1
 if (disks.some(l => l.includes('pane=' + meta.dirId) || l.includes('pane=' + meta.codeId) ||
                      l.includes('pane=' + meta.procId)))
   fail('disk indicator leaked to other pane: ' + JSON.stringify(disks))
+// Todo 133: owning pane also shows the prominent "Buffer modified on disk"
+// popup overlay anchored in its content area below the modeline row.
+const popups = lines.filter(l => l.startsWith('info host_disk_popup event=show '))
+if (popups.length !== 1 ||
+    !new RegExp(' pane=' + meta.alphaId + ' .*kind=editable .*text="Buffer modified on disk"'
+      ).test(popups[0]))
+  fail('owning pane modified-on-disk popup show missing/wrong: ' + JSON.stringify(popups))
+const psx = fnum(popups[0], 'x'), psy = fnum(popups[0], 'y')
+const psw = fnum(popups[0], 'w'), psh = fnum(popups[0], 'h')
+function inPopup(sx, sy) {
+  return sx >= psx && sx < psx + psw && sy >= psy && sy < psy + psh
+}
 function readPPM(file) {
   const b = Fs.readFileSync(file)
   let p = 0
@@ -481,6 +493,16 @@ const a = readPPM(dir + '/steps/main/step-17.ppm')
 const b = readPPM(dir + '/steps/disk/step-01.ppm')
 const px = fnum(alphaMl, 'pane_x'), py = fnum(alphaMl, 'row_y')
 const pw = fnum(alphaMl, 'pane_w'), rh = fnum(alphaMl, 'row_h')
+const apane = meta.panes[meta.alphaId]
+const ax0 = meta.margin + apane.x * meta.cell
+const ax1 = meta.margin + (apane.x + apane.cols) * meta.cell
+const ay0 = meta.top + apane.y * meta.lineH
+const ay1 = meta.top + (apane.y + apane.rows) * meta.lineH
+if (!(psx >= ax0 && psx + psw <= ax1 && psy >= py + rh && psy + psh <= ay1))
+  fail('popup rect outside owning pane content: ' + JSON.stringify({ psx, psy, psw, psh, ax0, ax1, ay0, ay1, py, rh }))
+function inModelineRow(sx, sy) {
+  return sx >= px && sx < px + pw && sy >= py && sy < py + rh
+}
 let diff = 0
 for (let y = 0; y < a.h; y++)
   for (let x = 0; x < a.w; x++) {
@@ -489,11 +511,13 @@ for (let y = 0; y < a.h; y++)
     diff++
     const sx = x * meta.scale, sy = y * meta.scale
     if (sy < meta.top) continue // global top status keeps [modified on disk]
-    if (!(sx >= px && sx < px + pw && sy >= py && sy < py + rh))
-      fail('disk change changed pixels outside owning modeline row at ' + x + ',' + y)
+    if (!(sx >= ax0 && sx < ax1 && sy >= ay0 && sy < ay1))
+      fail('disk change changed pixels outside owning pane at ' + x + ',' + y)
+    if (!inModelineRow(sx, sy) && !inPopup(sx, sy))
+      fail('disk change changed owning content outside popup at ' + x + ',' + y)
   }
-if (!diff) fail('disk change did not visibly update owning modeline')
-console.log('  disk change indicator/suffix only in owning pane PASS')
+if (!diff) fail('disk change did not visibly update owning modeline/popup')
+console.log('  disk change indicator/suffix + popup only in owning pane PASS')
 NODE
 
 # ---- 4. Dark/light/windowed/narrow/tiny geometry + PPM evidence ------------

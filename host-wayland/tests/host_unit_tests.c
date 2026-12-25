@@ -367,6 +367,138 @@ static void test_icon_font(void) {
     FT_Done_FreeType(h.ft);
 }
 
+static void test_disk_popup_geometry(void) {
+  Host h;
+  HostDiskPopupGeom g;
+  ServiceViewEntry ae;
+
+  memset(&h, 0, sizeof(h));
+  h.line_h = 19;
+  h.ascent_px = 14;
+  h.cell_w = 9.0;
+  h.width = 800;
+  h.height = 400;
+  h.content_top = 19;
+  h.status_top = 380;
+  h.margin_px = 8;
+  h.scale = 1;
+  h.palette_id = 0;
+  h.opt.size_px = 14;
+  memset(&ae, 0, sizeof(ae));
+  ae.id = "view-1";
+  ae.kind = "editable";
+  ae.editable = 1;
+  ae.buffer_name = "note.txt";
+  ae.modified_on_disk = 0;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            0, "popup absent when flag clear");
+  ae.modified_on_disk = 1;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            1, "popup layout editable");
+  CHECK_INT(g.visible, 1, "popup visible");
+  CHECK_INT(g.kind, 0, "popup editable kind");
+  CHECK_INT(g.rows, 1, "popup one row wide");
+  CHECK_INT(g.box_y0, 38, "popup anchors below modeline/content top");
+  CHECK_INT(g.box_x0, 9, "popup inset inside pane left");
+  CHECK_INT(g.box_x1, 727, "popup inset inside pane right");
+  CHECK_INT(g.accent_x1 - g.accent_x0,
+            HOST_DISK_POPUP_ACCENT_LOGICAL, "popup thick left accent");
+  CHECK_INT(g.border_y1 - g.border_y0, 1, "popup top border");
+  CHECK_INT(g.btn_count, 2, "popup two buttons");
+  CHECK_STR(g.btn_label[0], "Revert", "popup revert label");
+  CHECK_STR(g.btn_label[1], "Overwrite", "popup overwrite label");
+  CHECK_STR(g.btn_state[0], "revert", "popup revert action");
+  CHECK_STR(g.btn_state[1], "overwrite", "popup overwrite action");
+  CHECK(g.text_x >= g.marker_x1 && g.text_w > 0, "popup text after marker");
+  CHECK(g.btn_x0[0] >= g.box_x0 && g.btn_x1[1] <= g.box_x1,
+        "popup buttons clipped inside box");
+  CHECK(g.btn_y0[0] >= g.box_y0 && g.btn_y1[1] <= g.box_y1,
+        "popup buttons vertically inside box");
+  CHECK(g.btn_x1[0] <= g.btn_x0[1], "popup buttons non-overlapping");
+  {
+    uint64_t a = host_disk_popup_scene_hash(1469598103934665603ULL, &g);
+    uint64_t b = host_disk_popup_scene_hash(1469598103934665603ULL, &g);
+
+    CHECK(a == b, "popup scene hash deterministic");
+    g.btn_x0[0]++;
+    CHECK(host_disk_popup_scene_hash(1469598103934665603ULL, &g) != a,
+          "popup scene hash covers geometry");
+  }
+
+  /* Rendered Markdown uses Revert/Reload (never overwrite/save). */
+  memset(&ae, 0, sizeof(ae));
+  ae.id = "view-2";
+  ae.kind = "markdown";
+  ae.surface = "markdown";
+  ae.title = "Rich: doc.md";
+  ae.modified_on_disk = 1;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            1, "popup layout markdown");
+  CHECK_INT(g.kind, 1, "popup markdown kind");
+  CHECK_STR(g.btn_label[0], "Revert", "markdown popup revert label");
+  CHECK_STR(g.btn_label[1], "Reload", "markdown popup reload label");
+  CHECK_STR(g.btn_state[1], "reload", "markdown popup reload action");
+  CHECK_STR(g.buffer, "Rich: doc.md", "markdown popup safe title");
+  ae.modified_on_disk = 0;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            0, "no popup on clean/from-buffer markdown");
+
+  /* Dir and output are never popup surfaces. */
+  memset(&ae, 0, sizeof(ae));
+  ae.kind = "dir";
+  ae.surface = "dir";
+  ae.modified_on_disk = 1;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            0, "no popup on dir");
+  ae.kind = "output";
+  ae.surface = "output";
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 8, 19, 728, 380, 38, 18,
+                                   &g),
+            0, "no popup on output");
+
+  /* Narrow/tiny panes wrap buttons to a second row and remain clipped. */
+  memset(&ae, 0, sizeof(ae));
+  ae.kind = "editable";
+  ae.editable = 1;
+  ae.modified_on_disk = 1;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 0, 19, 198, 380, 38, 18,
+                                   &g),
+            1, "popup narrow layout");
+  CHECK_INT(g.rows, 2, "narrow popup wraps to two rows");
+  CHECK(g.box_x1 <= 198, "narrow popup clipped to pane");
+  CHECK(g.text_x >= g.box_x0 && g.text_x + g.text_w <= g.box_x1,
+        "narrow popup text clipped");
+  CHECK(g.btn_x0[0] >= g.box_x0 && g.btn_x1[1] <= g.box_x1,
+        "narrow popup buttons inside pane");
+  CHECK(g.btn_y0[1] >= g.box_y0 + h.line_h, "narrow second button row ");
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 0, 19, 99, 380, 38, 2,
+                                   &g),
+            1, "popup tiny layout");
+  CHECK(g.box_x1 <= 99 && g.box_y1 <= 38 + 2 * h.line_h,
+        "tiny popup clipped to 2 rows");
+  CHECK(g.btn_x1[1] > g.btn_x0[1] && g.btn_y1[1] > g.btn_y0[1],
+        "tiny popup buttons still hit-testable");
+
+  /* scale=2 scales accent/borders and keeps geometry deterministic. */
+  h.scale = 2;
+  h.line_h = 38;
+  h.cell_w = 18.0;
+  h.width = 800;
+  h.status_top = 760;
+  CHECK_INT(host_disk_popup_layout(&h, &ae, NULL, 16, 38, 1456, 760, 76, 18,
+                                   &g),
+            1, "popup scale2 layout");
+  CHECK_INT(g.accent_x1 - g.accent_x0,
+            2 * HOST_DISK_POPUP_ACCENT_LOGICAL, "scale2 popup accent");
+  CHECK_INT(g.border_y1 - g.border_y0, 2, "scale2 popup top border");
+  CHECK(g.marker_y1 > g.marker_y0 && g.text_h >= 38, "scale2 popup text");
+}
+
 static void test_primary_helpers(void) {
   Host h;
   SliceCore *core;
@@ -429,6 +561,7 @@ int main(void) {
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();
+  test_disk_popup_geometry();
   test_primary_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;

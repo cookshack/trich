@@ -12048,12 +12048,14 @@ static void host_disk_popup_log_event(const Host *h, const char *event,
     int i;
 
     printf(" x=%d y=%d w=%d h=%d content_y=%d content_h=%d rows=%d "
-           "text=\"%s\" text_x=%d text_y=%d text_w=%d text_h=%d "
-           "buttons=%d",
+           "accent=%d border=%d text=\"%s\" text_x=%d text_y=%d "
+           "text_w=%d text_h=%d buttons=%d",
            g->box_x0, g->box_y0, g->box_x1 - g->box_x0,
            g->box_y1 - g->box_y0, g->content_y0,
-           g->content_y1 - g->content_y0, g->rows, HOST_DISK_POPUP_TEXT,
-           g->text_x, g->text_y, g->text_w, g->text_h, g->btn_count);
+           g->content_y1 - g->content_y0, g->rows,
+           g->accent_x1 - g->accent_x0, g->border_y1 - g->border_y0,
+           HOST_DISK_POPUP_TEXT, g->text_x, g->text_y, g->text_w, g->text_h,
+           g->btn_count);
     for (i = 0; i < g->btn_count && i < 2; i++)
       printf(" btn%d=%s label%d=\"%s\" btn%d_x=%d btn%d_y=%d btn%d_w=%d "
              "btn%d_h=%d",

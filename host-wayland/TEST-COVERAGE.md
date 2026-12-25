@@ -13,18 +13,18 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 103 | 100 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 105 | 102 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 60 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **179** | **131** |
+| **total mapped entries** | **181** | **133** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **108**
-  cases: 103 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **110**
+  cases: 105 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **100 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **102 feature
   scripts** and explicitly skips 3 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`, and
   `101-messages.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -32,9 +32,9 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 60 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **179 full / 131 fast**.
-- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=179`
-  `fast=131`, host `100/108`, logic `27/60`, m5 `4/11`).
+  mapped entries are **181 full / 133 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=181`
+  `fast=133`, host `102/110`, logic `27/60`, m5 `4/11`).
 
 ### Runner defaults (todo 113)
 
@@ -69,11 +69,12 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All current feature scripts are listed below, including recovered
+- All `105` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
-  `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`, and
+  `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
-  defaults for new sessions); the `144`–`165` series is continuous.
+  defaults for new sessions), and todo 133 `166-modified-on-disk-popup.sh`;
+  the `144`–`166` series is continuous.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
@@ -87,10 +88,15 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   `code.provider.agent`/`code.model.agent`/`code.variant.agent` options
   seeding new-session model defaults (with untouched no-option hosts preserving
   the agent-only create request).
+- `166-modified-on-disk-popup.sh` covers the todo 133 host modified-on-disk
+  popup overlay for editable and rendered Markdown panes: show/hide/log/PPM
+  geometry, pointer precedence/buttons/scale clipping, Revert/Overwrite
+  safety, Markdown Revert/Reload no-write + denied/clean/from-buffer, hidden
+  tab bar, partial/full redraw parity and safe logs.
 
 ## Feature scripts (`tests/[0-9]*.sh`)
 
-All 103 scheduled feature scripts are listed. Tier `fast + full` means selected
+All 105 scheduled feature scripts are listed. Tier `fast + full` means selected
 by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 `--fast`.
 
@@ -141,7 +147,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `103-code-config.sh` | fast + full | E2E real-Wayland | Code agent/model selection and status: code-config script hook, `b`/`p` Code keys, command registry/chooser/picker (agents + provider->model->variant stages, scroll/select/cancel/Escape/C-g), remembered defaults for code-new while default create stays build, session isolation, subagent lane blocked, permission keys unaffected, service/status/PPM evidence, describe-key, workspace/token non-leak. |
 | `103-newline-indent.sh` | fast + full | E2E real-Wayland | Enter/newline editing parity: command registry/A-x/describe-key/profile/script hooks, Enter newline+indent, `C-j`/`A-j` plain new line, JsDoc/comment slash close, self-insert `}` indent, editable vs Dir/Code/prompt routing, PPM/token (legacy + windowed). |
 | `104-about-describe-command.sh` | fast + full | E2E real-Wayland | M8-T24 About help buffer (`C-h a`/`C-h C-a`/`about`) and Describe Cmd (`C-h c`/`describe command`) in service and core contexts. |
-| `105-file-change-guard.sh` | fast + full | E2E real-Wayland | External file-change detection, modified-on-disk indicator, save conflict guard: `--file-watch-interval`, focused status indicator + additive logs, `C-x C-s` inline `File has changed on disk. Overwrite?` y/Enter vs n/Esc/C-g no write/flag loss, apply overwrite, clean/dirty revert clearing indicator, PPM/token/log non-leak. |
+| `105-file-change-guard.sh` | fast + full | E2E real-Wayland | External file-change detection, modified-on-disk indicator + prominent popup banner, save conflict guard: `--file-watch-interval`, focused status indicator + additive logs, popup show/geometry/PPM fill, pointer `Overwrite` button -> `C-x C-s` inline `File has changed on disk. Overwrite?` y/Enter vs n/Esc/C-g no write/flag loss, apply overwrite, pointer `Revert` clean/dirty revert confirm clearing popup/indicator with no stale pixels, PPM/token/log non-leak. |
 | `106-add-tab.sh` | fast + full | E2E real-Wayland | Add tab (`C-t`/add tab) legacy + windowed: duplicate tabs of same shared editable buffer/view, Dir view identity, key/script/command paths, `A-N` by tab_index, click-tab selection, add from 0-tab area, closing every tab including last (0 tabs/hidden bar), close one duplicate, service layout snapshot, tab-strip PPM, metadata, token non-leak. |
 | `107-pane-edges.sh` | fast + full | E2E real-Wayland | Top/bottom of pane (`A-,`/`A-.`): service editable legacy/windowed, core standalone, command table/A-x/describe-key/profile/script hooks, real xkb Alt+comma/period tokens, scroll-preserving/clamped multi-page/empty/short/wide files, Dir/Code/read-only safe no-ops, PPM/log evidence, token non-leak. |
 | `108-mouse-selection.sh` | fast + full | E2E real-Wayland | Mouse text selection in editable core and service (legacy+windowed): press/drag anchor->point across lines/newlines, release leaves selection, plain click clears, shift-click extends, double-click word/glyph run, triple-click line, wide/combining/tab display cells, horizontal scroll/scrolled window lines, outside-pane motion/release no stray requests, `A-w` copy/`C-w` cut/`C-g`/Escape clear, Dir drag untouched, selection PPM/log/offset evidence. |
@@ -176,7 +182,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `139-prompt-editors.sh` | fast + full | E2E real-Wayland | Todo 087 prompts-as-real-editors: window-owned transient prompt editor backed by slice core keymap: mark/region copy/cut/yank, kill-ring coalescing, yank-roll, undo/redo, word delete/motion/case, word/char transpose, quoted/UTF-8 insert, `C-u` clear across shell/compile and other prompt kinds; history/completion/execute/picker/confirm precedence; pending `C-x`/`C-c` prefixes resolved inside prompts without profile/global/service leaks; clipboard normalization; active-mark `C-g`/Escape vs cancel semantics; non-editable confirm/picker preservation; PPM diff; token/secret/window-state/workspace non-leak. |
 | `140-assist-vc.sh` | fast + full | E2E real-Wayland | Todo 040/110 Assist sidebar VC/Git branch context + pinned bottom Dir footer: cached async 039 vc info snapshot (no host git/synchronous subprocess), branch/head/dirty/detached/unborn/non-git/not-loaded states, focus/nested-repo updates, explicit refresh + save-induced dirty update, VC viewer info/status/log mirroring, clickable vc-status/vc-log row actions, headingless Dir footer last across editable/Dir/Code/Man/About with file/listing/workspace/cwd scopes, bounded path display, small-window scroll reachability, footer/VC pointer cursor/hover/click consistency, light/dark/scale PPM, bounded safe logs and token/remote-URL/branch/content non-leak. |
 | `141-symbol-ux.sh` | fast + full | E2E real-Wayland | Todo 068 symbol UX end-to-end: `A-g d`/goto definition candidate picker preview/split/history across gvmd+gvm-libs roots, workspace symbols prompt (typed filter -> async query/selection/activate/cancel/stale/timeout no-op), find references bounded list jump/history (both unbound by default; `A-g s`/`A-g r` stay in owner's A-g init namespace and shrug when unbound), cross-root editable open/save/restore, agent-cli semantic parity and read-only denial, clean secret/token-free logs, PPM overlay checks. |
-| `142-markdown-viewer.sh` | fast + full | E2E real-Wayland | Todo 076 native rendered Markdown viewer: samples Dir Enter renders read-only Rich view / `e` edits source and saves / `rich`/view renders editable; Dir `e` editable vs Enter render; read-only typing/undo/save no-ops; link/anchor/external xdg-open argv safety; relative markdown/editable targets, escape/missing errors; command list/describe-key/profile binding; pointer link hit-test/body noop/anchor jump; light/dark/scale=2 PPM + partial redraw; split/tab/pane/close/multi-view; binary/oversized/unclosed-fence fallbacks; restore path-only re-render/updated/missing fallback; samples alias/secret/token/absolute-path non-leak. |
+| `142-markdown-viewer.sh` | fast + full | E2E real-Wayland | Todo 076 native rendered Markdown viewer: samples Dir Enter renders read-only Rich view / `e` edits source and saves / `rich`/view renders editable; Dir `e` editable vs Enter render; read-only typing/undo/save no-ops; link/anchor/external xdg-open argv safety; relative markdown/editable targets, escape/missing errors; command list/describe-key/profile binding; pointer link hit-test/body noop/anchor jump; light/dark/scale=2 PPM + partial redraw; split/tab/pane/close/multi-view; binary/oversized/unclosed-fence fallbacks; restore path-only re-render/updated/missing fallback; samples alias/secret/token/absolute-path non-leak; rendered Markdown `modified_on_disk` popup show/Reload clear/no-write contract fixture (todo 133 + 132 additive contract). |
 | `143-process-detail-actions.sh` | fast + full | E2E real-Wayland | Todo 063 top row detail overlay and owner-approved safe actions: bounded detail overlay open/close/scroll/refresh/vanished PPMs, host-local copy PID/detail via clipboard without confirmation/service mutation, y/n/Cancel confirmation (No/Cancel no-op) for own-instance focus-session and open-log, own bounded redacted log overlay open/scroll/close/cancel, out-of-scope denial, stale selection-change confirm no-op, no destructive top commands, socket capability/role denial matrix, secret/token/log-content non-leak in host/service logs/PPMs. |
 | `144-vc-equal.sh` | fast + full | E2E real-Wayland | Todo 103 native VC equal parity: `C-x v =`/`vc equal` whole-tree working diff across modified/staged/deleted/renamed/untracked (large untracked skip note), not just focused file; per-file hunk path mapping opens source lines across files; `<`/`>` and vc previous/next walk HEAD~n and log picks with Start/End-of-log structured yells and return to working-tree diff; `C-u C-x v =`/`vc equal branch` diffs against origin/main merge base; `vc diff` explicit path/mode single-file remains; PPM/ink + log evidence, read-only/no secret or commit-subject leaks. |
 | `145-top-layout-cmdline.sh` | fast + full | E2E real-Wayland | Todo 120 built-in top procps-like multi-line summary/table layout and `c` full-command vs short-comm toggle: header-row geometry (click/scroll/window), default full command with bounded/redacted cmdline, `c` key/command/script/A-x/describe-key discoverability, state preservation across actions, no sentinel/token leaks in logs/PPMs. |
@@ -200,6 +206,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `163-top-options-polish.sh` | fast + full | E2E real-Wayland | Todo 064 built-in top options/polish: top.* option schema values through profile layers (sampling interval, sort defaults, command mode full/comm, summary visibility, hidden columns, units), Options overlay display/toggle/set/delete/reset with validation, window-only bounded filter prompt history, expanded top sort commands/keyboard/click parity, dynamic header geometry, theme/font zoom, pending/prompt precedence, and secret/token non-leak in logs/PPM. |
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
 | `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent` options seed new Code session provider/model/variant defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
+| `166-modified-on-disk-popup.sh` | fast + full | E2E real-Wayland | Todo 133 host-only prominent Bred-style `Buffer modified on disk` popup for editable and rendered Markdown panes: geometry/draw/visual-hash/partial-full redraw parity, split pane independence, pointer body consume/button cursor/scale/narrow/tiny clipping, popup Revert/Overwrite dirty-confirm/save-overwrite safety, clean direct revert, Markdown Revert/Reload no-write, denied/clean/from-buffer no-popup, dark/light/modern/scale2/windowed/hidden-tab PPMs, bounded safe `host_disk_popup` logs and token/content/path non-leak. |
 
 ## Top-level suite cases (`--with-toplevel`)
 
@@ -338,8 +345,10 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/085-profile-config.sh` assertions); `tests/163-top-options-polish.sh`
   is todo 064 top options/polish coverage; `tests/164-symbol-polish.sh` is
   the todo 070 host symbol overlay polish coverage; `tests/165-code-profile-defaults.sh`
-  is profile Code provider/model/variant new-session defaults; `tests/154-buffer-cwd.sh`
-  is the recovered todo 106 per-buffer current-directory host coverage.
+  is profile Code provider/model/variant new-session defaults;
+  `tests/166-modified-on-disk-popup.sh` is todo 133 host modified-on-disk
+  popup overlay coverage; `tests/154-buffer-cwd.sh` is the recovered todo 106
+  per-buffer current-directory host coverage.
 
 ## Fast/full classification summary
 
