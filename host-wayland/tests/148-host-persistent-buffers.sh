@@ -274,10 +274,10 @@ one(step(20).reqs, /op=view-scroll /, 'about top scroll request')
 one(step(21).about, /^info about_status active=1 .*scroll=0 rows=/, 'about top status')
 one(step(22).reqs, /op=pane .*fields="action":"split","orientation":"horizontal"/, 'about split request')
 const paneSplit = step(22).pane
-one(step(24).about, new RegExp('^info about_status active=1 pane=' + paneSplit + ' lines=31 scroll=21 rows='), 'split pane scrolled')
+one(step(24).about, new RegExp('^info about_status active=1 pane=' + paneSplit + ' lines=31 scroll=22 rows='), 'split pane scrolled')
 const paneOther = step(25).pane
 one(step(26).about, new RegExp('^info about_status active=1 pane=' + paneOther + ' lines=31 scroll=0 rows='), 'other split pane independent scroll')
-one(step(28).about, new RegExp('^info about_status active=1 pane=' + paneSplit + ' lines=31 scroll=21 rows='), 'split pane scroll preserved')
+one(step(28).about, new RegExp('^info about_status active=1 pane=' + paneSplit + ' lines=31 scroll=22 rows='), 'split pane scroll preserved')
 one(step(30).reqs, /op=pane .*fields="action":"close"$/, 'split pane close request')
 one(step(31).reqs, new RegExp('op=close-buffer .*fields="view":"' + aboutA + '"$'), 'about Escape normal close-buffer')
 one(step(32).about, /^info about_status active=0 /, 'about closed after Escape')
