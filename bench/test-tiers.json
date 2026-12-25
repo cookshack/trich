@@ -141,7 +141,8 @@
       "180-ruler-guide.sh",
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
-      "183-cu-open-file-at-point.sh"
+      "183-cu-open-file-at-point.sh",
+      "185-shellrun-pane-reuse.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -268,14 +269,15 @@
       "180-ruler-guide.sh",
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
-      "183-cu-open-file-at-point.sh"
+      "183-cu-open-file-at-point.sh",
+      "185-shellrun-pane-reuse.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 121,
+      "feature": 122,
       "toplevel": 5,
-      "full": 126,
-      "fast": 118
+      "full": 127,
+      "fast": 119
     }
   },
   "logic_go": {
