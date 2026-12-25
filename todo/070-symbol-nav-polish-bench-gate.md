@@ -3,7 +3,7 @@
 Status: done 2026-12-25 — merged `b628c8d..42a7704` (8 rebased commits: symbol cache disable/cleanup counters/safe lifecycle diagnostics, symbol overlay truncation/pointer parity/in-flight messages/host test164, omnisearch handoff doc/fixture snapshot check/symbol docs/recipe, symbol bench harness/provenance checker/doc, clean symbol bench result/doc, cache prune/invalidation bench gate, isolated perf cache fixture, clean bench recapture; 22 files in `logic-go/{symbol_index*,lsp*,service.go,PROTOCOL.md,SYMBOLS.md,README.md,OMNISEARCH-HANDOFF.md,fixtures/symbols/gvmd-gvm-libs/*}`, `host-wayland/{host_render.c,host_special_views.c,README.md,tests/164-symbol-polish.sh}`, `bench/{SYMBOL-NAV.md,check-symbol-provenance.mjs,symbol-bench.mjs,results/symbol-bench.json}`, `agent-cli/README.md`; old duplicate 112B tail not merged; branch removed)
 Priority: p2
 Area: options/workspace UX / bench / docs / regression / omnisearch handoff
-Verified against: main `1ae4c41` (2026-12-25; 070 merged through `42a7704` on top of 7d5dd6b; ec9ea09 test164 tiers docs; 064 integrated `9689c1e..1ae4c41`; 112B/112A/106/127/116/120/126/123/114/115/111/102/101/100/099/069 merged; no active workers)
+Verified against: main `32f7e48` (2026-12-25; 32f7e48 112/064 test163 tiers/selftests/coverage docs; 070 merged through `42a7704` on top of 7d5dd6b; ec9ea09 test164 tiers docs; 064 integrated `9689c1e..1ae4c41`; 112B/112A/106/127/116/120/126/123/114/115/111/102/101/100/099/069 merged; no active workers)
 Touches: `logic-go/` (cache/root/option polish if needed, checks,
 PROTOCOL/README/SYMBOLS); `host-wayland/` (UX polish/tests/README);
 `agent-cli/` (docs/demos if needed); `bin/` (roots/

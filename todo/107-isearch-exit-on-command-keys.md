@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: isearch exits on non-search keys/commands like Trich (`C-f` ends isearch and moves forward); 099/101/106/111/116/120/121/125/127/064/070 merged baselines; no active workers; no active 107 worker
 Priority: p1
 Area: editor incremental search / prompt key dispatch / keymap parity
-Verified against: main `1ae4c41` (2026-12-25; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
+Verified against: main `32f7e48` (2026-12-25; 32f7e48 112/064 test163 tiers/selftests/coverage docs; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
 Touches: `logic-go/{core.go,editkeys.go,editops.go if needed,PROTOCOL.md,README.md,*_test.go,editor-keymap-check.mjs,test.sh}`;
 `host-wayland/{host_input.c,host_render.c if status/settle needs
 adjustment,README.md,tests/010-core-host.sh,test-keys.sh,affected tests}`;

@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: middle-click paste from PRIMARY and publish selection as PRIMARY; 101/106/111/116/120/121/125/127/064/070 merged baselines; no active workers; no active 109 worker
 Priority: p1
 Area: host pointer input / clipboard+PRIMARY selection / editable insert
-Verified against: main `1ae4c41` (2026-12-25; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
+Verified against: main `32f7e48` (2026-12-25; 32f7e48 112/064 test163 tiers/selftests/coverage docs; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
 Touches: `host-wayland/{host_input.c,host_platform.c,host_clipboard.c,host_internal.h,host_prompts.c if prompt paste,host_commands.c if script hooks,wayland-host.c,README.md,tests/*.sh,test-keys.sh or new pointer/primary test}`;
 no logic-go/service/protocol production changes unless an additive
 `yank-text`/insert op is needed (existing clipboard/yank-text/paste paths should

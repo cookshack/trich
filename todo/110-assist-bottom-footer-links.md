@@ -3,7 +3,7 @@
 Status: queued: ready — owner feedback 2026-12-24: pin Assist VC/Dir footer to pane bottom and make them Bred-style links; 040/100/106/111/116/127/064/070 merged baselines; no active workers; no active 110 worker
 Priority: p1
 Area: host Assist sidebar layout / pinned footer / clickable link rows
-Verified against: main `1ae4c41` (2026-12-25; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
+Verified against: main `32f7e48` (2026-12-25; 32f7e48 112/064 test163 tiers/selftests/coverage docs; includes 064 integrated `9689c1e..1ae4c41`, 070 merged `b628c8d..42a7704`, ec9ea09 test164 tiers/selftests/coverage docs, 112B `b5797be`, 112A/121/125 `2afcc33`, 106 `3674d3a`, 127 `330c28c`, 116 `0f18f2d`, 120 `ea2f773`, 126 `6628ebb`, 123 `7826d931c`, 114/115/111/102/101/100/099/069 merged; no active workers)
 Touches: `host-wayland/{host_assist.c,host_internal.h,host_input.c,host_render.c if partial/redraw geometry,README.md,tests/140-assist-vc.sh,tests/116-assist-sidebar.sh,tests/120-assist-extras.sh,other assist PPM tests affected}`;
 no logic-go/service/protocol production changes (reuse existing VC
 status/log/read-only actions and open-dir requests; if a link needs an additive
