@@ -152,7 +152,8 @@
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
       "197-modeline-fill.sh",
-      "198-column-indicator.sh"
+      "198-column-indicator.sh",
+      "199-modeline-dir-link.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -289,14 +290,15 @@
       "195-close-x-icon-match.sh",
       "196-active-line-cursor-orange.sh",
       "197-modeline-fill.sh",
-      "198-column-indicator.sh"
+      "198-column-indicator.sh",
+      "199-modeline-dir-link.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 132,
+      "feature": 133,
       "toplevel": 5,
-      "full": 137,
-      "fast": 128
+      "full": 138,
+      "fast": 129
     }
   },
   "logic_go": {
