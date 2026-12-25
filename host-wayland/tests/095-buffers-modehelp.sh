@@ -599,6 +599,12 @@ check_ppm_halves_ink "$BUF_DIR/split-steps/step-04.ppm" 800 400 1000
 BUF_FILTER_STEPS="$BUF_DIR/filter-steps"
 mkdir -p "$BUF_FILTER_STEPS"
 BUF_FILTER_145_SECRET="FILTER145_SECRET_9e73"
+BUF_FILTER_145_LONG=""
+j=0
+while [ "$j" -lt 140 ]; do
+  BUF_FILTER_145_LONG="${BUF_FILTER_145_LONG}x"
+  j=$((j + 1))
+done
 cat >"$BUF_DIR/filter-script.txt" <<SCRIPT
 open-file f01.txt 1 1
 open-file f02.txt 1 1
@@ -658,6 +664,11 @@ buffers status
 key C-x
 key b
 text $BUF_FILTER_145_SECRET
+key Backspace
+buffers status
+key C-u
+text $BUF_FILTER_145_LONG
+buffers status
 key Backspace
 buffers status
 key C-u
@@ -741,6 +752,9 @@ if (!statuses.some(l => / filter_edit=1 filter_len=3 /.test(l)))
   fail('prompt status filter_edit=1 filter_len=3 missing')
 if (!statuses.some(l => / filter_edit=1 filter_len=2 /.test(l)))
   fail('status filter_edit=1 filter_len=2 missing')
+if (!statuses.some(l => / filter_edit=1 filter_len=127 /.test(l)) ||
+    !statuses.some(l => / filter_edit=1 filter_len=126 /.test(l)))
+  fail('bounded filter_len 127/126 status missing')
 if (!statuses.some(l => / filter_edit=0 .*filter_len=2 /.test(l)))
   fail('committed list status filter_edit=0 filter_len=2 missing')
 // Exact ordered filter/edit/cancel/commit sequence: every Backspace deletes
@@ -760,6 +774,7 @@ const expected = [
   'edit:6:key', 'edit:3:key', 'edit:0:key',
   'prompt:0:key', 'edit:3:key', 'edit:2:key', 'edit:1:key', 'edit:3:key',
   'prompt:0:key', 'edit:21:key', 'edit:20:key', 'clear:0:key',
+  'edit:127:key', 'edit:126:key', 'clear:0:key',
   'open:0:key',
   'edit:2:key', 'edit:1:key', 'edit:0:key',
   'edit:6:key', 'edit:3:key', 'edit:0:key',
