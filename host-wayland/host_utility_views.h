@@ -109,6 +109,10 @@ int host_utility_close_active(struct Host *h, const char *source,
                               const char *action);
 int host_utility_close_for_pane(struct Host *h, const ServicePane *p,
                                 const char *source, const char *action);
+int host_utility_close_for_view(struct Host *h, const char *view_id,
+                                const char *source, const char *action);
+int host_utility_close_for_pane_id(struct Host *h, const char *pane_id,
+                                   const char *source, const char *action);
 
 /* Status/rendering/modeline hooks. */
 int host_utility_status_text(struct Host *h, char *out, size_t cap,

@@ -8266,6 +8266,40 @@ static void host_buffers_close_ui(Host *h, const char *source,
 
 void host_special_close_ui(Host *h, const char *source,
                                   const char *action) {
+  if (!h)
+    return;
+  /* A host-local utility overlay (Describe Key / ASCII) layered over a host
+   * special view closes with the underlying special view, so a closed/reopened
+   * builtin never resurrects a stale overlay or steals the special's keys. */
+  if (host_utility_modal_active(h)) {
+    const char *usrc = source ? source : "service";
+    const char *uact = action ? action : "close";
+    int closed = 0;
+
+    if (h->svc) {
+      int skind = h->special.active ? h->special.kind
+                                    : host_special_focused_builtin_kind(h);
+      char vid[HOST_BUFFERS_VIEW_CAP] = "";
+
+      if (skind != HOST_SPECIAL_VIEW_NONE)
+        snprintf(vid, sizeof(vid), "%s",
+                 host_special_builtin_view_id(h, skind));
+      if (vid[0])
+        closed = host_utility_close_for_view(h, vid, usrc, uact);
+    }
+    if (!closed && h->special.pane[0])
+      closed = host_utility_close_for_pane_id(h, h->special.pane, usrc,
+                                               uact);
+    if (!closed && h->svc) {
+      const ServiceView *uv = service_client_view(h->svc);
+      const ServicePane *ap = uv ? service_active_pane(uv) : NULL;
+
+      if (ap && ap->id)
+        closed = host_utility_close_for_pane_id(h, ap->id, usrc, uact);
+    }
+    if (!closed && host_utility_on_active_pane(h))
+      host_utility_close_active(h, usrc, uact);
+  }
   if (host_describe_active(h))
     host_describe_close_ui(h, source, action);
   else if (host_about_active(h))

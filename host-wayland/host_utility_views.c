@@ -985,7 +985,7 @@ static void ascii_format_group(int verbose, int code, char *out,
   host_ascii_char_spec(code, spec, sizeof(spec));
   host_ascii_char_long(code, lng, sizeof(lng));
   if (verbose) {
-    char longpad[48];
+    char longpad[80];
 
     snprintf(longpad, sizeof(longpad), "%-26s", lng);
     /* Trim trailing spaces so log lines stay tidy. */
@@ -1103,7 +1103,7 @@ static int ascii_build_lines_for_width(const Host *h, int verbose, int cols,
     if (n < max)
       snprintf(lines[n++], HOST_UTILITY_LINE_CAP, "%s", hdr);
     for (r = 0; r < 32; r++) {
-      char row[1024];
+      char row[HOST_UTILITY_LINE_CAP];
 
       host_ascii_row_text(verbose, r, gpr, b, row, sizeof(row));
       if (n < max)
@@ -1567,6 +1567,40 @@ int host_utility_close_for_pane(Host *h, const ServicePane *p,
     return 1;
   }
   if (h->ascii_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, source, action);
+    return 1;
+  }
+  return 0;
+}
+
+int host_utility_close_for_pane_id(Host *h, const char *pane_id,
+                                   const char *source, const char *action) {
+  if (!h || !pane_id || !pane_id[0])
+    return 0;
+  if (h->describe_key_view.active && h->describe_key_view.pane[0] &&
+      strcmp(h->describe_key_view.pane, pane_id) == 0) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, source, action);
+    return 1;
+  }
+  if (h->ascii_view.active && h->ascii_view.pane[0] &&
+      strcmp(h->ascii_view.pane, pane_id) == 0) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, source, action);
+    return 1;
+  }
+  return 0;
+}
+
+int host_utility_close_for_view(Host *h, const char *view_id,
+                                const char *source, const char *action) {
+  if (!h || !view_id || !view_id[0])
+    return 0;
+  if (h->describe_key_view.active && h->describe_key_view.base_view[0] &&
+      strcmp(h->describe_key_view.base_view, view_id) == 0) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, source, action);
+    return 1;
+  }
+  if (h->ascii_view.active && h->ascii_view.base_view[0] &&
+      strcmp(h->ascii_view.base_view, view_id) == 0) {
     host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, source, action);
     return 1;
   }
