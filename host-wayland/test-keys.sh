@@ -100,6 +100,10 @@ export let tags = [
 EOT
 printf 'home\n' >"$HOME_DIR/homefile.txt"
 printf 'nested\n' >"$HOME_DIR/sub/nested.txt"
+# Default Dir sort is time-desc; pin mtimes so @home order is deterministic
+# (homefile first, then sub) regardless of filesystem timestamp granularity.
+touch -t 202001010000 "$HOME_DIR/sub" "$HOME_DIR/sub/nested.txt"
+touch -t 202001010001 "$HOME_DIR/homefile.txt"
 
 if [ -n "${TRICH_HOST_TEST_WAYLAND_SOCKET:-}" ] && [ -S "$TRICH_HOST_TEST_WAYLAND_SOCKET" ]; then
   ln -sf "$TRICH_HOST_TEST_WAYLAND_SOCKET" "$WL_RUNTIME/wayland-keys"
