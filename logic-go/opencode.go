@@ -1087,6 +1087,17 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 			sessionID = GetStr(info, "id")
 		}
 	}
+	// A per-buffer container is mid-create: its view still carries the
+	// pending-<buffer> placeholder until handleContainerSessionDone assigns
+	// the real session id. Ignore events for the not-yet-registered session so
+	// session.created/model.selected cannot spawn a duplicate view.
+	if sessionID != "" && s.vm != nil && s.vm.findExternal(adapterID, sessionID) == nil {
+		if entry := s.adapterEntryForID(adapterID); entry != nil && entry.Dynamic {
+			if ce := s.containerEntry(entry.BufferID); ce != nil && ce.Creating {
+				return false
+			}
+		}
+	}
 	changed := false
 	var rec *serviceViewRec
 	switch ev.Type {

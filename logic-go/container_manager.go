@@ -173,11 +173,18 @@ type containerBuffer struct {
 	Provider     string
 	Variant      string
 	Pending      bool
+	Creating     bool
 	State        string
 	ErrorMsg     string
 	Secrets      []string
+	Prompts      []containerPendingPrompt
 	closed       bool
 	cancel       context.CancelFunc
+}
+
+type containerPendingPrompt struct {
+	Text     string
+	Delivery string
 }
 
 type containerEvent struct {
@@ -987,6 +994,7 @@ func (s *contextService) handleContainerEnsureDone(e *containerBuffer, ev contai
 	title := e.Title
 	agent := e.Agent
 	modelID, provider, variant := e.Model, e.Provider, e.Variant
+	e.Creating = true
 	go func() {
 		res, cerr := s.createContainerSession(adapter, title, agent, modelID, provider, variant)
 		select {
@@ -1043,6 +1051,7 @@ func (s *contextService) createContainerSession(adapter OpenCodeAdapter, title, 
 }
 
 func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev containerEvent) {
+	e.Creating = false
 	if ev.Err != nil {
 		s.removeDynamicAdapter(e.AdapterID)
 		s.failContainerBuffer(e, ev.Err.Error(), true)
@@ -1095,6 +1104,28 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 		rec.Title = "Code: " + effTitle
 		rec.Surface = "code-session"
 	}
+	if len(e.Prompts) > 0 {
+		if entry := s.adapterEntryForID(e.AdapterID); entry != nil && entry.Adapter != nil {
+			for _, pending := range e.Prompts {
+				res, perr := entry.Adapter.Prompt(sid, pending.Text, pending.Delivery)
+				if perr != nil {
+					if rec != nil && rec.External != nil {
+						rec.External.Prompt.Active = false
+						rec.External.Error = "queued prompt failed: " + s.sanitizeContainerError(perr.Error())
+						rec.External.refreshDerived()
+					}
+					break
+				}
+				if rec != nil && rec.External != nil {
+					applyExternalPromptStarted(rec.External, pending.Delivery, pending.Text, res.SubmissionID)
+				}
+			}
+			if rec != nil && rec.External != nil {
+				rec.External.refreshDerived()
+			}
+		}
+		e.Prompts = nil
+	}
 	e.SessionIDs = []string{sid}
 	s.seq++
 	audit := &auditMeta{Source: "container", Actor: "adapter:" + e.AdapterID}
@@ -1130,6 +1161,8 @@ func (s *contextService) failContainerBuffer(e *containerBuffer, msg string, pub
 		clean = "container failed"
 	}
 	e.Pending = false
+	e.Creating = false
+	e.Prompts = nil
 	e.State = "error"
 	e.ErrorMsg = clean
 	seen := map[string]bool{}
@@ -1474,6 +1507,7 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		if variant == "" {
 			variant = e.Variant
 		}
+		e.Creating = true
 		go func() {
 			res, cerr := s.createContainerSession(adapter, title, agent, modelID, provider, variant)
 			select {

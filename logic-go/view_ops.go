@@ -2212,6 +2212,40 @@ func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, stri
 	return nil, "session_required", "code op needs a session or focused Code view"
 }
 
+func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID string) {
+	if ext == nil {
+		return
+	}
+	if delivery == "steer" {
+		ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{InboxID: subID, Text: text})
+		if ext.heldPrompts == nil {
+			ext.heldPrompts = make(map[string]string)
+		}
+		if subID != "" {
+			ext.heldPrompts[subID] = text
+		}
+		ext.Prompt.Active = true
+		if ext.Lane == "subagent" {
+			if ext.Status != "running" {
+				ext.Status = "running"
+			}
+		} else if ext.Status != "busy" {
+			ext.Status = "busy"
+		}
+		return
+	}
+	ext.Prompt.Last = text
+	ext.Prompt.LastID = subID
+	ext.Prompt.Active = true
+	if ext.Lane == "subagent" {
+		if ext.Status != "running" {
+			ext.Status = "running"
+		}
+	} else if ext.Status != "busy" {
+		ext.Status = "busy"
+	}
+}
+
 func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
@@ -2223,6 +2257,35 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 	}
 	ext := rec.External
 	sid := ext.SessionID
+	if (op == "code-prompt" || op == "code-steer") && ext.BufferID != "" &&
+		strings.HasPrefix(sid, "pending-") {
+		if entry := s.containerEntry(ext.BufferID); entry != nil && entry.Pending {
+			textV := jsonGet(req, "text")
+			if textV == nil || textV.Kind != JSONString || textV.Str == "" {
+				s.respondError(id, "invalid_request", op+" needs a non-empty string text", audit, nil)
+				return
+			}
+			if len(textV.Str) > 65536 {
+				s.respondError(id, "invalid_request", "prompt text is too large", audit, nil)
+				return
+			}
+			delivery := "queue"
+			if op == "code-steer" {
+				delivery = "steer"
+			}
+			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
+			s.seq++
+			snap := s.makeSnapshot(audit)
+			fields := map[string]any{
+				"ok": true, "view": s.snapView(&snap), "view_id": rec.ID,
+				"adapter_id": entry.AdapterID, "action": "session." + delivery + ".pending",
+				"session_id": sid, "pending": true,
+			}
+			s.respond(id, fields, audit)
+			s.publish(snap)
+			return
+		}
+	}
 	adapterEntry, code, msg := s.adapterForRec(rec, op)
 	if adapterEntry == nil {
 		fields := map[string]any{"op": op, "session_id": sid}
@@ -2256,34 +2319,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			text := textV.Str
 			subID := result.SubmissionID
 			apply = func() {
-				if delivery == "steer" {
-					ext.Prompt.Queued = append(ext.Prompt.Queued, externalQueuedPrompt{InboxID: subID, Text: text})
-					if ext.heldPrompts == nil {
-						ext.heldPrompts = make(map[string]string)
-					}
-					if subID != "" {
-						ext.heldPrompts[subID] = text
-					}
-					ext.Prompt.Active = true
-					if ext.Lane == "subagent" {
-						if ext.Status != "running" {
-							ext.Status = "running"
-						}
-					} else if ext.Status != "busy" {
-						ext.Status = "busy"
-					}
-				} else {
-					ext.Prompt.Last = text
-					ext.Prompt.LastID = subID
-					ext.Prompt.Active = true
-					if ext.Lane == "subagent" {
-						if ext.Status != "running" {
-							ext.Status = "running"
-						}
-					} else if ext.Status != "busy" {
-						ext.Status = "busy"
-					}
-				}
+				applyExternalPromptStarted(ext, delivery, text, subID)
 			}
 		}
 	case "code-interrupt":

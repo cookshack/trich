@@ -1568,6 +1568,17 @@ async function main() {
           dyn.variant === 'high',
           'explicit container create with model alongside fixture failed: ' +
           JSON.stringify(dyn).slice(0, 400))
+        const pendingGammaSid = dyn.view.views.find(v => v.id === dyn.view_id)
+          .external.session_id
+        const earlyPrompt = await coexistSvc.request('code-prompt', {
+          session: pendingGammaSid, text: 'early gamma prompt',
+          base_seq: dyn.seq,
+        })
+
+        check(pendingGammaSid.startsWith('pending-') && earlyPrompt.ok === true &&
+          earlyPrompt.pending === true && earlyPrompt.action === 'session.queue.pending',
+          'early prompt while container pending was not queued: ' +
+          JSON.stringify(earlyPrompt).slice(0, 400))
         const gammaAttached = await waitUntil(async () => {
           const rv = await coexistSvc.request('view')
 
@@ -1589,11 +1600,17 @@ async function main() {
         check(gammaView.external.model === 'deepseek-v4.1-flash:1214' &&
           gammaView.external.provider === 'ollama' &&
           gammaView.external.variant === 'high' &&
+          gammaView.external.prompt && gammaView.external.prompt.last === 'early gamma prompt' &&
+          gammaAttached.view.views.filter(v => v.kind === 'external-stream' &&
+            v.external.session_id === gammaSid).length === 1 &&
           gammaDomain && gammaDomain.model === 'deepseek-v4.1-flash:1214' &&
           gammaDomain.provider === 'ollama' && gammaDomain.variant === 'high',
           'container create model selection missing from view/domain: ' +
           JSON.stringify({ ext: gammaView.external, dom: gammaDomain }).slice(0, 500))
-        check(gammaModelCall && gammaModelCall.body && gammaModelCall.body.model &&
+        check(serverGamma.calls.some(c => c.method === 'POST' &&
+          c.path === '/api/session/' + gammaSid + '/prompt' &&
+          c.body && c.body.text === 'early gamma prompt') &&
+          gammaModelCall && gammaModelCall.body && gammaModelCall.body.model &&
           gammaModelCall.body.model.id === 'deepseek-v4.1-flash:1214' &&
           gammaModelCall.body.model.providerID === 'ollama' &&
           gammaModelCall.body.model.variant === 'high',

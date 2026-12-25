@@ -1599,8 +1599,11 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   session is created the service applies it with `SwitchModel` (the live
   opencode `/api/model` snapshot may still be empty at container startup, so
   container creates do not pre-validate against `ListModels`; opencode
-  resolves the selection once its catalog settles). D18 quit leaves
-  containers stopped/cleaned by the supervisor lifecycle as covered by
+  resolves the selection once its catalog settles). Prompt/steer submitted
+  while a container create is still pending are queued and flushed after the
+  session is created; session events for the not-yet-registered id are
+  suppressed so the create cannot spawn a duplicate Code view. D18 quit
+  leaves containers stopped/cleaned by the supervisor lifecycle as covered by
   `per-buffer-container-check.mjs`.
 - **Docs/tests**: `container_mount_test.go` and
   `per-buffer-container-check.mjs` cover default `../../bin` discovery,
