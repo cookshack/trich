@@ -46,18 +46,8 @@ done
   exit 1
 }
 C112_TOKEN_VALUE=$(cat "$C112_TOKEN")
-cat >"$C112_DIR/prep-close-dir.jsonl" <<'EOF'
-{"op":"hello"}
-{"op":"raw","request":{"op":"tab","action":"close"}}
-EOF
-node "$AGENT_CLI" --socket "$C112_SOCK" --token-file "$C112_TOKEN" --role command \
-  --session ses_112_prep_close <"$C112_DIR/prep-close-dir.jsonl" \
-  >"$C112_DIR/prep-close-dir.out" 2>"$C112_DIR/prep-close-dir.err"
-grep -q '"ok":true' "$C112_DIR/prep-close-dir.out" || {
-  echo "test: 112 prep close startup Dir tab failed" >&2
-  cat "$C112_DIR/prep-close-dir.out" "$C112_DIR/prep-close-dir.err" >&2 || true
-  exit 1
-}
+# Tabs were removed (156/157): service state is already single-area; no
+# legacy op=tab prep is needed or accepted.
 
 run_c112_host() {
   name=$1
@@ -218,7 +208,7 @@ if (step(2).pointers.length) fail('step 2 area-tab-bar click reached code pointe
 if (step(3).pointers.length) fail('step 3 focus restore reached code pointer: ' + JSON.stringify(step(3).pointers))
 for (const n of [ 4, 5 ]) {
   none(step(n).reqs, /op=code-row /, 'step ' + n)
-  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-1 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row) no_mutation=1$/, 'step ' + n)
+  one(step(n).pointers, /^info code_pointer action=noop source=pointer view=view-1 pane=pane-0 row=-?\d+ row_id="" click=1 action_index=-1 op="" reason=(header|no_row) no_mutation=1$/, 'step ' + n)
 }
 // Cursor probe: hand over code rows and clickable tab-strip/rows, default over blank.
 one(step(6).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 6')
@@ -227,7 +217,7 @@ one(step(8).cursors, /^info host_cursor kind=default .* source=probe /, 'step 8'
 one(step(10).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 10')
 // Single click selects by row_id with source=pointer, moving the highlight.
 one(step(9).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:5"$/, 'step 9')
-one(step(9).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-1 row=6 row_id="part:call_diff:diff:5" click=1 /, 'step 9')
+one(step(9).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-0 row=6 row_id="part:call_diff:diff:5" click=1 /, 'step 9')
 one(step(9).rrows, /action=select row=6 row_id=part:call_diff:diff:5 row_kind=diff-add/, 'step 9')
 one(step(9).rows, /row=6 row_id=part:call_diff:diff:5 kind=diff-add .*selected=1/, 'step 9')
 one(step(11).reqs, /op=code-row .*fields="action":"select","row_id":"permission:perm_1"$/, 'step 11')
@@ -442,7 +432,7 @@ for (let n = 1; n <= 3; n++)
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 one(step(2).reqs, /op=code-row .*fields="action":"select","row_id":"part:call_diff:diff:4"$/, 'step 2')
-one(step(2).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-1 row=5 row_id="part:call_diff:diff:4" /, 'step 2')
+one(step(2).pointers, /^info code_pointer action=select source=pointer view=view-1 pane=pane-0 row=5 row_id="part:call_diff:diff:4" /, 'step 2')
 one(step(2).rrows, /action=select row=5 row_id=part:call_diff:diff:4 row_kind=diff-del/, 'step 2')
 one(step(3).cursors, /^info host_cursor kind=pointer .* source=probe /, 'step 3')
 NODE
