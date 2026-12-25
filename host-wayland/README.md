@@ -941,6 +941,13 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   reason=prefix|resolved|cancel|...`; `host_status` text includes the pending
   bracket while shown (including core mode), with `tests/130-pending-status.sh`
   and `test-keys.sh` covering script/live rawkey paths and PPM evidence.
+  Todo 159 adds Bred `C-u` universal-argument pending tokens (`C-u`, `C-u C-x`,
+  repeated `C-u C-u`, profile prefixes) through the same display/precedence:
+  the armed argument is 4 after one `C-u` and multiplies by 4 on consecutive
+  `C-u`/`universal argument` commands (16, 64, ...), the next non-universal
+  command consumes it, and `Escape`/`C-g`/unbound/context-change/non-picker
+  prompt open clears and resets it; `C-u C-x v =` keeps its `vc equal branch`
+  path.
   The Man overlay participates in
   global `C-x`/`C-h`/`C-c` prefixes (so `C-x A-b` opens Buffers from Man);
   Options/Buffers/describe route globally through the same `C-x A-b` shortcut
@@ -1971,6 +1978,49 @@ plus a focused Enter-selection section covering
 unique partial match opens, multiple-match selected/first behavior, directory
 descend, exact/case-insensitive existing opens, unmatched create-once and
 open-dir partial match.
+
+Todo 159 adds Bred-compatible `C-u` universal argument for open file at point.
+`C-u` is the `universal argument` command/key (registry/describe metadata):
+one `C-u` arms `u = 4`, consecutive `C-u` multiplies (`u = 16`, ...), and the
+next command consumes/resets it; only `u == 4` (single `C-u`) enables
+`Prompt.file atPoint` parity, so `C-u C-x C-f` detects a token while
+`C-u C-u C-x C-f` opens the normal blank prompt. Detection runs only on a
+focused editable service view (`p.view.ed`; Dir/Code/output/Markdown/etc open
+the normal blank prompt) using the service point line/UTF-8-step column and
+mirrors Bred `U.urlAt`: empty line or cursor on a space yields none; scan left
+to a space, slice the suffix, strip ANSI SGR/erase (`ESC[...m`/`K`) sequences,
+and take the first space-delimited token; `~/` expands `$HOME` (trailing `/`)
+as a file URL, `/` is an absolute file URL, and generic scheme URLs parse; only
+`file:` yields a placeholder path (non-file URLs such as `https:` are ignored
+for the prompt per Bred; plain/relative tokens such as `foo.txt` are not
+URLs). File URL pathname semantics match Bred (query/fragment stripped,
+authority/`file://host` ignored for the local pathname, percent escapes such
+as `%20` decoded to the exact local path with NUL/control/invalid-UTF-8/
+oversized/relative rejection; malformed `%` stays literal; token punctuation
+is kept exactly as in the space token). The detected path is shown as a dim
+ghost placeholder in the prominent prompt panel's empty input (no raw path in
+additive logs); pressing Enter on an empty unchanged prompt opens that exact
+path through normal open-file normalization/106 active-cwd rules and existing
+files omit `create:true`, typing edits/replaces it normally, Tab/recents/
+descent/listing suggestions keep working, and Escape/`C-g` cancel with no
+request or mutation. `C-u C-x C-f`, `C-u` + `command run open file`, `C-u C-x
+C-f` via `A-x` execute selecting `open file` (the execute picker carries the
+armed arg to the selected command; cancel resets it), profile bindings, and
+live rawkey all reach the same prompt; prompt-local `C-u` still only clears
+text and never arms the universal argument, and normal `C-x C-f`/`open file`
+without `C-u` remains blank. Additive safe logs: `info host_prompt_open
+event=open kind=open-file source=key|command arg=N at_point=0|1 found=...
+protocol=file|http|... placeholder=0|1 placeholder_len=N no_mutation=1` and
+(for arg 4) `info host_open_at_point event=detect source=... arg=4 found=...
+protocol=... placeholder=... path_len=N reason=ok|no_url|non_file_url|
+empty_line|cursor_space|non_editable|oversized|invalid_path|invalid_utf8
+no_mutation=1`; no raw prompt/token/path is logged. `tests/183-cu-open-file-at-point.sh`
+covers URL/encoded/`~/`/absolute/ANSI/punctuation/relative/https/empty/space/
+oversized/NUL/invalid-UTF-8/Unicode/file-host/query cases, Enter/edit/Tab/
+cancel/no-mutation, command/A-x/profile variants, `C-u C-u`, pending/cancel,
+Dir non-editable, rawkey, describe metadata, and dark/light/modern/narrow/
+scale2 PPMs; `tests/086-open-prompts.sh`, `tests/099-globalkeys.sh`, and
+`test-keys.sh` extend the C-u/prompt coverage.
 
 ## M7-T14 — host command registry and A-x execute prompt
 

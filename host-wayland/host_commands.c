@@ -10007,7 +10007,7 @@ static const HostCommand host_commands[] = {
     host_cmd_edit, "unindent region", HOST_SURF_EDITABLE },
   { "untabify", "Expand tabs to spaces in buffer or region", "",
     HOST_CTX_SERVICE, host_cmd_edit, "untabify", HOST_SURF_EDITABLE },
-  { "universal argument", "Prefix next command with universal argument (C-u = 4)",
+  { "universal argument", "Prefix next command with universal argument, C-u = 4",
     "C-u", HOST_CTX_BOTH, host_cmd_universal_argument, NULL, HOST_SURF_ALL },
 };
 

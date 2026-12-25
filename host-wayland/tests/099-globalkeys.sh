@@ -160,7 +160,8 @@ for (const [ name, key, desc ] of [
   [ 'goto trich', 'A-g e', 'Open the Trich checkout directory' ],
   [ 'goto definition', 'A-g d', 'Jump to definition at point' ],
   [ 'goto home', 'A-g h', 'Open home directory' ],
-  [ 'goto line', 'A-g l', 'Jump to a line number' ]
+  [ 'goto line', 'A-g l', 'Jump to a line number' ],
+  [ 'universal argument', 'C-u', 'Prefix next command with universal argument, C-u = 4' ]
 ]) {
   has(2, new RegExp(' host_command_list .* name="' + name + '" key="' + key + '" contexts=service,core description="' + desc + '" modes=global$'), 'command list ' + name)
 }

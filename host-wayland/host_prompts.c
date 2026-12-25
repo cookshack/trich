@@ -4718,6 +4718,13 @@ void host_prompt_open(Host *h, const char *kind, const char *target,
     host_prompt_clear(h, "cancel");
   if (!host_quit_kind(kind))
     host_quit_state_reset(h);
+  /* Todo 159: a prompt opening is not a universal-argument consumer except
+   * the A-x execute/describe-command picker, which carries the argument to
+   * the selected command (Bred execute u closure). Reset stale armed arg on
+   * every other prompt open. */
+  if (!kind || (strcmp(kind, "execute") != 0 &&
+                strcmp(kind, "describe-command") != 0))
+    host_universal_reset(h);
   host_shrug_clear(h);
   host_question_clear(&h->host_prompt_question);
   host_prompt_mounts_reset(h);

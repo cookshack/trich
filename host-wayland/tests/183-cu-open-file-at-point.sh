@@ -397,7 +397,7 @@ const cmdList = lines.filter(l => l.startsWith('info host_command_list '))
 // No command list step in this script; describe-key proves binding + metadata.
 const sDesc = meta.steps.describe_cu
 has(step(sDesc.dkey).describe,
-    /^info describe_key key="C-u" command="universal argument" desc="Prefix next command with universal argument \(C-u = 4\)" context="service" mode=editable found=1$/,
+    /^info describe_key key="C-u" command="universal argument" desc="Prefix next command with universal argument, C-u = 4" context="service" mode=editable found=1$/,
     'describe-key C-u universal argument metadata')
 
 // Pending C-u/C-u C-x/C-u C-x v? display and cancel.

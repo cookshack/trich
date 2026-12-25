@@ -90,6 +90,8 @@ while [ "$i" -lt 60 ]; do
 done
 printf 'foobar foo foobaz\nfoo\n' >"$WORK/dabbrev.txt"
 printf 'alpha beta\n' >"$WORK/openline.txt"
+printf 'plain\n' >"$WORK/plain.txt"
+printf 'open %s/plain.txt end\n' "$WORK" >"$WORK/cu-source.txt"
 cat >"$WORK/TAGS.mjs" <<'EOT'
 export let tags = [
 {"_type": "tag", "name": "alpha", "path": "defs.txt", "pattern": "/^target line$/", "kind": "function"},
@@ -2152,6 +2154,46 @@ for fn_key in F1 F8 F12 F13 F24; do
   }
 done
 echo "test: PASS keys live F1/F8/F12/F13/F24 evdev boundary tokens + bindings"
+
+# ---- Live rawkey C-u universal argument open-file at point (todo 159).
+cat >"$DIR/cu-open.txt" <<EOF
+open-file cu-source.txt 1 1
+point 10
+rawkey 29 down
+rawkey 22 down
+rawkey 22 up
+rawkey 29 up
+rawkey 29 down
+rawkey 45 down
+rawkey 45 up
+rawkey 29 up
+rawkey 29 down
+rawkey 33 down
+rawkey 33 up
+rawkey 29 up
+key Enter
+EOF
+run_host cu-open --exit-after-ready --script "$DIR/cu-open.txt"
+grep -q '^info host_universal action=press arg=4 chain=1 source=key ' "$DIR/cu-open.out" || {
+  echo "test: keys live C-u universal press missing" >&2
+  grep -E 'host_universal|key source=|pending_sequence' "$DIR/cu-open.out" >&2 || true
+  exit 1
+}
+grep -q '^info pending_sequence action=show seq="C-u" context=service reason=prefix$' "$DIR/cu-open.out" || {
+  echo "test: keys live C-u pending show missing" >&2
+  exit 1
+}
+grep -q '^info host_open_at_point event=detect source=key arg=4 found=1 protocol=file placeholder=1 .* reason=ok ' "$DIR/cu-open.out" || {
+  echo "test: keys live C-u C-x C-f at-point detect missing" >&2
+  grep -E 'host_open_at_point|host_prompt_open|key source=' "$DIR/cu-open.out" | tail -20 >&2 || true
+  exit 1
+}
+grep -q "op=open-file .*\"path\":\"$WORK/plain.txt\",\"replace\":true" "$DIR/cu-open.out" || {
+  echo "test: keys live C-u Enter did not open plain.txt" >&2
+  grep 'window_request' "$DIR/cu-open.out" | tail -10 >&2 || true
+  exit 1
+}
+echo "test: PASS keys live C-u C-x C-f open-file at-point"
 
 # Token and absolute path non-leak across logs.
 for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do

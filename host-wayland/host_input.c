@@ -3234,9 +3234,11 @@ static int host_global_key_apply(Host *h, const char *seq) {
         host_pending_set(h, seq, "prefix");
         return 1;
       }
+      /* Other Bred commands receive/ignore the universal arg too: consume it
+       * and dispatch the remainder normally (e.g. C-u C-x d open-dir stays a
+       * normal prompt without at-point, C-u C-x C-s saves). */
       host_universal_reset(h);
-      host_key_empty(h, seq, "key");
-      return 1;
+      return host_apply_key_seq(h, cu_rest);
     }
   }
   if (strcmp(seq, "C-h k") == 0) {

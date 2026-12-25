@@ -22,6 +22,7 @@ printf 'backup\n' >"$FP_WORK/beta.txt~"
 printf 'backup\n' >"$FP_WORK/backup~"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$FP_WORK/parser.go"
 printf 'notes\n' >"$FP_WORK/notes.md"
+printf 'open /etc/passwd end\n' >"$FP_DIR/atpoint.txt"
 printf 'package sub\n' >"$FP_WORK/sub/util.go"
 printf 'hidden sub\n' >"$FP_WORK/sub/.subhidden"
 printf 'deep\n' >"$FP_WORK/sub/nested/deep.txt"
@@ -170,6 +171,12 @@ key C-x C-f
 text file:///etc/passwd
 key Tab
 key Escape
+open-file $FP_DIR/atpoint.txt 1 1
+point 7
+key C-u
+key C-x
+key C-f
+key Escape
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -200,10 +207,12 @@ const fs = require('fs')
 const file = process.argv[2]
 const lines = fs.readFileSync(file, 'utf8').split('\n')
 const steps = {}
-let pending = { prompts: [], completions: [], suggests: [], recents: [], errors: [], reqs: [], results: [], statuses: [], commands: [], commandsExec: [] }
+let pending = { prompts: [], opens: [], panels: [], completions: [], suggests: [], recents: [], errors: [], reqs: [], results: [], statuses: [], commands: [], commandsExec: [] }
 for (const line of lines) {
   if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_open_at_point ')) pending.opens.push(line)
+  else if (line.startsWith('info host_prompt_panel ')) pending.panels.push(line)
   else if (line.startsWith('info host_prompt_completion ')) pending.completions.push(line)
   else if (line.startsWith('info host_prompt_suggest ')) pending.suggests.push(line)
   else if (line.startsWith('info host_prompt_recent ')) pending.recents.push(line)
@@ -217,7 +226,7 @@ for (const line of lines) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { prompts: [], completions: [], suggests: [], recents: [], errors: [], reqs: [], results: [], statuses: [], commands: [], commandsExec: [] }
+      pending = { prompts: [], opens: [], panels: [], completions: [], suggests: [], recents: [], errors: [], reqs: [], results: [], statuses: [], commands: [], commandsExec: [] }
     }
   }
 }
@@ -338,6 +347,11 @@ one(step(111).prompts, /kind=open-file .*text="" event=edit$/, 'step110 C-u clea
 one(step(112).completions, /action=cycle text="alpha1\.txt" count=8 selection=0 candidate="alpha1\.txt" event=tab/, 'step111 cycle after clear')
 one(step(115).suggests, /kind=open-file text="file:\/\/\/etc\/passwd" .*count=0 .*reason=escape event=edit$/, 'step114 file scheme suggest')
 one(step(116).completions, /^info host_prompt_completion kind=open-file action=tab text="file:\/\/\/etc\/passwd" count=0 selection=-1 candidate="" event=tab$/, 'step115 file scheme tab')
+one(step(122).opens, /^info host_open_at_point event=detect source=key arg=4 found=1 protocol=file placeholder=1 .* reason=ok no_mutation=1$/, 'step121 C-u C-x C-f at-point')
+one(step(122).prompts, /^info host_prompt active=1 kind=open-file .* text="" event=open$/, 'step121 C-u prompt open empty')
+one(step(122).panels, /^info host_prompt_panel active=1 kind=open-file .* title="Open file"/, 'step121 C-u prompt panel')
+one(step(123).prompts, /kind=open-file .*event=cancel$/, 'step122 cancel C-u prompt')
+none(step(123).reqs, /op=open-file/, 'step122 cancel no request')
 console.log('  fileprompt completion/recent assertion PASS')
 NODE
 check_ppm_ink "$FP_STEPS/step-01.ppm" 800 400 100
