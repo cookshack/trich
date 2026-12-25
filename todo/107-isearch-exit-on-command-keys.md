@@ -1,6 +1,6 @@
 # 107 — Incremental search exits on non-search keys/commands like Trich (e.g. `C-f` ends isearch and moves forward)
 
-Status: in flight: agent/trich-todo-107-isearch-exit WIP `42eed7f` (2026-12-25; planner sync #78) — owner feedback 2026-12-24: isearch exits on non-search keys/commands like Trich (`C-f` ends isearch and moves forward); 099/101/106/111/116/120/121/125/127/064/070 merged baselines; WIP `42eed7f` search-local printable wins over profile bindings
+Status: done 2026-12-25 — merged `0221e7e` (rebased follow-up `42eed7f` onto main; earlier 107 implementation commits `fc1f8a8`/`0326223`/`1b1f56f` already in main): search-local map/exit-keeping-match logic in logic-go core/editkeys/editops + tests; host follow-up fixes search-local printable precedence over profile bindings in `host_input.c` isearch dispatch only, updates README and `test-keys.sh` live rawkey precedence test. Worker gate: focused Go + editor-keymap-check PASS, full login `make -C logic-go test` 61/61 PASS 61.8s, host focused 010 twice PASS, test-keys twice PASS, full `make -C host-wayland check` PASS 131 selected / host-unit 984/0 / 148.8s. Lead merged ff-only and rebuilt canonical host/Go fresh; residual C-u layer difference documented (service unbound vs live host universal prefix).
 Priority: p1
 Area: editor incremental search / prompt key dispatch / keymap parity
 Verified against: main `09062c5` (2026-12-25; planner sync #79; 107/113/155/156 in flight; 157 + owner-feedback 161-168 ready; includes merged 129/154/160 + bfa5698 queue reconcile bases)
