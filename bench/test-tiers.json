@@ -129,7 +129,9 @@
       "167-prompt-panel.sh",
       "168-dir-profile-go.sh",
       "169-dir-numeric-names.sh",
-      "171-close-all-buffers.sh"
+      "171-close-all-buffers.sh",
+      "172-goto-trich-cwd.sh",
+      "173-dir-size-highlight.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -244,14 +246,16 @@
       "167-prompt-panel.sh",
       "168-dir-profile-go.sh",
       "169-dir-numeric-names.sh",
-      "171-close-all-buffers.sh"
+      "171-close-all-buffers.sh",
+      "172-goto-trich-cwd.sh",
+      "173-dir-size-highlight.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 109,
+      "feature": 111,
       "toplevel": 5,
-      "full": 114,
-      "fast": 106
+      "full": 116,
+      "fast": 108
     }
   },
   "logic_go": {

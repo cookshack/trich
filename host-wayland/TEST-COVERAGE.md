@@ -362,7 +362,8 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   per-buffer current-directory host coverage.
   `tests/167-prompt-panel.sh` is the todo 138 prominent editable prompt
   panel coverage.  `tests/172-goto-trich-cwd.sh` is the todo 147 goto-trich
-  per-buffer-cwd absolute open-dir coverage.
+  per-buffer-cwd absolute open-dir coverage; `tests/173-dir-size-highlight.sh`
+  is the todo 144 Dir size thousands highlight coverage.
 
 ## Fast/full classification summary
 
