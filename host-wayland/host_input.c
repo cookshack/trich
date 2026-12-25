@@ -843,6 +843,15 @@ int host_scroll_flush(Host *h) {
     (void)host_assist_scroll_at(h, h->pointer_x, h->pointer_y, dy, "axis");
     return 1;
   }
+  if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+    if (dy != 0) {
+      if (host_describe_key_view_active(h))
+        (void)host_describe_key_view_scroll_by(h, dy, "axis");
+      else if (host_ascii_view_active(h))
+        (void)host_ascii_view_scroll_by(h, dy, "axis");
+    }
+    return 1;
+  }
   if (host_special_on_active_pane(h)) {
     if (host_describe_active(h)) {
       if (dy != 0)
@@ -1655,7 +1664,11 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     const ServiceView *v = service_client_view(h->svc);
     const ServiceViewEntry *ae = service_active_entry(v);
 
-    if (host_special_on_active_pane(h) && host_man_active(h) &&
+    if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+    if (host_utility_status_text(h, out, cap, log_safe))
+      return;
+  }
+  if (host_special_on_active_pane(h) && host_man_active(h) &&
         !h->host_prompt_active) {
       host_man_status_clean(h, out, cap, log_safe ? 0 : 1);
       return;
@@ -1972,6 +1985,10 @@ static void build_status_raw(Host *h, char *out, size_t cap, int log_safe) {
     }
     host_status_append_window_degraded(h, ae, out, cap);
     return;
+  }
+  if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+    if (host_utility_status_text(h, out, cap, log_safe))
+      return;
   }
   if (host_messages_active(h) && !h->host_prompt_active) {
     host_messages_status_text(h, out, cap, log_safe);
@@ -2525,6 +2542,7 @@ void draw_status(Host *h, ShmBuffer *b) {
   if (h->svc ||
       (h->core && (host_describe_active(h) || host_about_active(h) ||
                    host_describe_command_active(h) ||
+                   host_utility_on_active_pane(h) ||
                    h->host_shrug_active ||
                    h->pending_prefix[0] != '\0' ||
                    h->host_echo_kind != HOST_ECHO_NONE))) {
@@ -3095,6 +3113,14 @@ static int host_global_bury(Host *h, const char *key, const char *source) {
   if (h->host_prompt_active &&
       strcmp(h->host_prompt_kind, "describe-key") != 0)
     host_prompt_clear(h, "cancel");
+  if (host_utility_on_active_pane(h)) {
+    int kind = host_describe_key_view_active(h)
+                   ? HOST_UTILITY_KIND_DESCRIBE_KEY
+                   : HOST_UTILITY_KIND_ASCII;
+
+    host_utility_close_ui(h, kind, source ? source : "key", "bury");
+    return 1;
+  }
   if (h->svc) {
     (void)host_service_bury_action(h, source ? source : "key");
     return 1;
@@ -3501,7 +3527,8 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
                    h->options.active || host_buffers_active(h) ||
                    host_describe_active(h) || host_about_active(h) ||
                    host_describe_command_active(h) || host_man_active(h) ||
-                   host_vc_active(h) || host_docker_active(h);
+                   host_vc_active(h) || host_docker_active(h) ||
+                   host_utility_on_active_pane(h);
   if (h->pending_prefix[0] != '\0' &&
       h->host_prompt_active &&
       strcmp(h->host_prompt_kind, "describe-key") != 0 &&
@@ -3586,6 +3613,22 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
     host_search_exit_keep(h);
   if (h->svc && host_service_shortcut(h, key))
     return 1;
+  if (host_utility_on_active_pane(h)) {
+    if (host_key_seq_prefixed(h, key)) {
+      host_key_empty(h, key, "key");
+      return 1;
+    }
+    if (host_describe_key_view_active(h)) {
+      if (host_describe_key_view_page_key(h, key, "key"))
+        return 1;
+      return host_describe_key_view_key(h, key);
+    }
+    if (host_ascii_view_active(h)) {
+      if (host_ascii_view_page_key(h, key, "key"))
+        return 1;
+      return host_ascii_view_key(h, key);
+    }
+  }
   if (host_special_on_active_pane(h)) {
     if (host_options_active(h)) {
       if (host_key_seq_prefixed(h, key)) {
@@ -3825,6 +3868,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       }
       return host_prompt_text(h, text);
     }
+    if (host_utility_on_active_pane(h)) {
+      if (text && text[0] && !text[1]) {
+        char tok[2];
+
+        tok[0] = text[0];
+        tok[1] = '\0';
+        if (text[0] == ' ')
+          return host_apply_key_seq(h, "Space");
+        return host_apply_key_seq(h, tok);
+      }
+      return 1;
+    }
     if (host_special_on_active_pane(h)) {
       if (host_man_active(h)) {
         if (text && text[0] && !text[1]) {
@@ -3976,6 +4031,18 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       return host_apply_key_seq(h, tok);
     }
     return host_prompt_text(h, text);
+  }
+  if (host_utility_on_active_pane(h)) {
+    if (text && text[0] && !text[1]) {
+      char tok[2];
+
+      tok[0] = text[0];
+      tok[1] = '\0';
+      if (text[0] == ' ')
+        return host_apply_key_seq(h, "Space");
+      return host_apply_key_seq(h, tok);
+    }
+    return 1;
   }
   if (host_special_on_active_pane(h) && host_messages_active(h)) {
     if (text && text[0] && !text[1]) {
@@ -5562,6 +5629,32 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
 
     if (!pane || !pane[0])
       return 0;
+    if (h->svc) {
+      const ServiceView *sv = service_client_view(h->svc);
+      const ServicePane *tp = NULL;
+      int pi;
+
+      if (sv) {
+        for (pi = 0; pi < sv->n_panes; pi++) {
+          if (sv->panes[pi].id && strcmp(sv->panes[pi].id, pane) == 0) {
+            tp = &sv->panes[pi];
+            break;
+          }
+        }
+      }
+      if (tp && host_utility_view_visible_on_pane(h, tp)) {
+        printf("info host_scrollbar action=%s source=%s axis=%s target=pane "
+               "pane=%s pos=%d old=%d max=%d moved=%d\n",
+               action ? action : "scroll", source ? source : "",
+               is_h ? "x" : "y", pane, clamped, old, max_scroll, moved);
+        fflush(stdout);
+        if (moved && !is_h)
+          (void)host_utility_pane_scroll_to(
+              h, tp, clamped, source ? source : "scrollbar");
+        h->redraw_needed = 1;
+        return 1;
+      }
+    }
     printf("info host_scrollbar action=%s source=%s axis=%s target=pane "
            "pane=%s pos=%d old=%d max=%d moved=%d\n",
            action ? action : "scroll", source ? source : "",
@@ -5590,6 +5683,11 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
   if (clamped == old)
     return 1;
   if (target == HOST_SB_TARGET_SERVICE_LOCAL) {
+    if (host_utility_on_active_pane(h) && !is_h) {
+      (void)host_utility_pane_scroll_to(h, NULL, clamped,
+                                        source ? source : "scrollbar");
+      return 1;
+    }
     if (is_h)
       h->scroll_left = clamped;
     else
@@ -5598,6 +5696,11 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
     return 1;
   }
   if (target == HOST_SB_TARGET_CORE) {
+    if (host_utility_on_active_pane(h) && !is_h) {
+      (void)host_utility_pane_scroll_to(h, NULL, clamped,
+                                        source ? source : "scrollbar");
+      return 1;
+    }
     if (is_h)
       h->scroll_left = clamped;
     else
@@ -6008,6 +6111,22 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
         if (content_rows < 1)
           content_rows = 1;
         content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+        if (host_utility_view_visible_on_pane(h, p)) {
+          int total = 0;
+          int scroll = 0;
+
+          memset(&gv, 0, sizeof(gv));
+          pane_key[0] = '\0';
+          snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
+          if (host_utility_pane_metrics(h, p, &total, &scroll) &&
+              total > content_rows &&
+              host_sb_v_geom(s, x0, content_y0, x1, y1, total, content_rows,
+                             scroll, 0, 0, &gv) &&
+              host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_PANE, pane_key,
+                                 bx, by, click, source))
+            return 1;
+          continue;
+        }
         {
           int is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
           int body_y0 = content_y0 + (is_dir ? h->line_h : 0);
@@ -6065,6 +6184,19 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
       HostScrollbarGeom gv;
       HostScrollbarGeom gh;
 
+      if (host_utility_on_active_pane(h) && !h->host_prompt_active) {
+        int scroll = 0;
+
+        memset(&gv, 0, sizeof(gv));
+        if (host_utility_pane_metrics(h, NULL, &total, &scroll) &&
+            total > host_local_content_rows(h) &&
+            host_sb_v_geom(s, x0, y0, x1, y1, total,
+                           host_local_content_rows(h), scroll, 0, 0, &gv) &&
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_LOCAL, "", bx,
+                               by, click, source))
+          return 1;
+        return 0;
+      }
       if (h->windowed_on) {
         const ServiceViewEntry *ae = service_active_entry(v);
 
@@ -6091,6 +6223,25 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
         return 1;
       return 0;
     }
+  }
+  if (h->core && host_utility_on_active_pane(h) && !h->host_prompt_active) {
+    int x0 = h->margin_px;
+    int x1 = W - h->margin_px;
+    int y0 = host_local_content_y0(h);
+    int y1 = h->status_top;
+    int total = 0;
+    int scroll = 0;
+    HostScrollbarGeom gv;
+
+    memset(&gv, 0, sizeof(gv));
+    if (host_utility_pane_metrics(h, NULL, &total, &scroll) &&
+        total > h->vis_rows &&
+        host_sb_v_geom(s, x0, y0, x1, y1, total, h->vis_rows, scroll, 0, 0,
+                       &gv) &&
+        host_sb_geom_event(h, &gv, HOST_SB_TARGET_CORE, "", bx, by, click,
+                           source))
+      return 1;
+    return 0;
   }
   if (h->core && slice_current_index(h->core) >= 0) {
     int x0 = h->margin_px;
@@ -8132,6 +8283,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         if (p) {
           const ServiceViewEntry *ae = p->view
               ? service_view_find_entry(v, p->view) : NULL;
+
+          if (host_utility_view_visible_on_pane(h, p))
+            return;
           content_start = p->y + host_pane_modeline_rows(h, p);
 
           if (ae && ae->surface && strcmp(ae->surface, "dir") == 0) {
@@ -8249,6 +8403,9 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
     if (by >= h->content_top && by < h->status_top) {
       int local_y0 = host_local_content_y0(h);
       int row;
+
+      if (host_utility_on_active_pane(h))
+        return;
       const ServiceView *sv = h->svc ? service_client_view(h->svc) : NULL;
       int gutter_cols = h->svc ? host_service_local_gutter_cols(h, sv)
                                : host_core_gutter_cols(h);
@@ -8368,6 +8525,8 @@ static int host_cursor_desired_kind(Host *h) {
   if (!h->host_prompt_active && (h->svc || h->core) &&
       host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
     return HOST_CURSOR_KIND_POINTER;
+  if (host_utility_on_active_pane(h) && !h->host_prompt_active)
+    return HOST_CURSOR_KIND_DEFAULT;
   if (host_man_active(h))
     return host_man_link_hit_at(h, h->pointer_x, h->pointer_y) >= 0
                ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;

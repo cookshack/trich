@@ -1666,6 +1666,8 @@ int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
   int is_dir = host_pane_is_dir(h, p);
 
+  if (h && p && host_utility_view_visible_on_pane(h, p))
+    return base >= HOST_PANE_MODELINE_ROWS ? HOST_PANE_MODELINE_ROWS : base;
   if (is_dir) {
     (void)p;
     return 0;
@@ -1692,7 +1694,7 @@ int host_pane_content_rows(const Host *h, const ServicePane *p) {
   if (p && p->content_rows >= 0 && p->content_rows <= base &&
       p->content_rows == base - mr)
     rows = p->content_rows;
-  if (is_dir)
+  if (is_dir && !(h && p && host_utility_view_visible_on_pane(h, p)))
     rows -= 1;
   return rows > 0 ? rows : 1;
 }
@@ -1710,7 +1712,10 @@ int host_pane_render_rows(const Host *h, const ServicePane *p) {
   if (!p || (h && h->line_h <= 0))
     return 0;
   mr = host_pane_modeline_rows(h, p);
-  extra = host_pane_is_dir(h, p) ? 1 : 0;
+  extra = host_pane_is_dir(h, p) &&
+                  !(h && p && host_utility_view_visible_on_pane(h, p))
+              ? 1
+              : 0;
   rows = host_pane_base_rows(p) - mr - extra;
   avail = p->rows - mr - extra;
   if (avail < 0)
@@ -6505,6 +6510,20 @@ HostCmdResult host_service_bury_action(Host *h, const char *source) {
 
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
+  if (host_utility_on_active_pane(h)) {
+    const ServiceView *uv = service_client_view(h->svc);
+    const char *ufocus = uv && uv->focus ? uv->focus : "";
+
+    printf("info host_bury action=bury source=%s ok=1 result=ok "
+           "reason=closed_utility buried=%s focus=%s ring=%d base_seq=%d "
+           "seq=%d no_mutation=1\n",
+           source ? source : "key", ufocus, ufocus,
+           uv ? uv->n_ring : 0, uv ? uv->seq : 0, uv ? uv->seq : 0);
+    fflush(stdout);
+    host_utility_close_active(h, source ? source : "key", "bury");
+    h->redraw_needed = 1;
+    return HOST_CMD_OK;
+  }
   host_special_sync_ui(h);
   was_builtin = h->special.active &&
                 h->special.kind != HOST_SPECIAL_VIEW_NONE;
@@ -7013,6 +7032,16 @@ int host_close_buffer_ui_target(Host *h, const char *source,
     h->redraw_needed = 1;
     return 1;
   }
+  if (host_utility_on_active_pane(h)) {
+    const char *ukind = host_describe_key_view_active(h) ? "describe-key"
+                                                         : "ascii";
+
+    host_close_buffer_result_log(h, "close", source, action, "none", "special",
+                                 ukind, 1, 1, "closed_special", 0);
+    host_utility_close_active(h, source, action);
+    h->redraw_needed = 1;
+    return 1;
+  }
   if (!host_special_on_active_pane(h))
     return 0;
   kind = h->svc ? host_special_focused_builtin_kind(h) : h->special.kind;
@@ -7044,6 +7073,17 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
     return 0;
   source = source && source[0] ? source : "pointer";
   if (!h->svc) {
+    if (host_utility_on_active_pane(h)) {
+      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
+                                                           : "ascii";
+
+      host_close_buffer_result_log(h, "close", source, "close", "none",
+                                   "special", ukind, 1, 1, "closed_special",
+                                   0);
+      host_utility_close_active(h, source, "close");
+      h->redraw_needed = 1;
+      return 1;
+    }
     if (host_special_on_active_pane(h)) {
       int kind = h->special.kind;
 
@@ -7067,6 +7107,17 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
   if (pane_index >= 0 && pane_index < v->n_panes) {
     p = &v->panes[pane_index];
     e = p->view ? service_view_find_entry(v, p->view) : NULL;
+    if (host_utility_view_visible_on_pane(h, p)) {
+      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
+                                                           : "ascii";
+
+      host_close_buffer_result_log(h, "close", source, "close", "none",
+                                   "special", ukind, 1, 1, "closed_special",
+                                   0);
+      host_utility_close_for_pane(h, p, source, "close");
+      h->redraw_needed = 1;
+      return 1;
+    }
     bkind = host_special_pane_builtin_kind(h, p);
     if (bkind != HOST_SPECIAL_VIEW_NONE) {
       host_close_buffer_result_log(
@@ -7093,6 +7144,17 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
     return 0;
   }
   if (v->n_panes == 0) {
+    if (host_utility_on_active_pane(h)) {
+      const char *ukind = host_describe_key_view_active(h) ? "describe-key"
+                                                           : "ascii";
+
+      host_close_buffer_result_log(h, "close", source, "close", "none",
+                                   "special", ukind, 1, 1, "closed_special",
+                                   0);
+      host_utility_close_active(h, source, "close");
+      h->redraw_needed = 1;
+      return 1;
+    }
     e = service_active_entry(v);
     if (e && e->id && e->id[0])
       return host_close_buffer_entry_exec(h, e, source, "close");

@@ -9050,6 +9050,14 @@ int host_scroll_page_key(Host *h, const char *seq, const char *source) {
     return 0;
   if (h->pending_prefix[0] != '\0')
     host_pending_clear(h, "scroll_page");
+  if (host_utility_on_active_pane(h)) {
+    if (host_describe_key_view_active(h) &&
+        host_describe_key_view_page_key(h, seq, source ? source : "key"))
+      return 1;
+    if (host_ascii_view_active(h) &&
+        host_ascii_view_page_key(h, seq, source ? source : "key"))
+      return 1;
+  }
   if (host_special_on_active_pane(h) && host_docker_active(h))
     return host_docker_page_key(h, seq, source ? source : "key");
   if (h->svc) {
@@ -10599,36 +10607,48 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (content_y0 > y1)
       content_y0 = y1;
     ml_ok = host_mode_info_for_service_pane(v, p, &ml_mi, NULL);
-    ml_label_ok = !is_dir && ml_ok &&
-        host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml_g);
-    if (ml_label_ok) {
-      const char *nm = ae && ae->buffer_name && ae->buffer_name[0]
-                           ? ae->buffer_name
-                           : (ae && ae->title && ae->title[0]
-                                  ? ae->title
-                                  : (v->buffer_name ? v->buffer_name : ""));
+    {
+      int util_vis = host_utility_view_visible_on_pane(h, p);
 
-      if (ae && ae->has_builtin && ae->builtin_surface &&
-          (strcmp(ae->builtin_surface, "docker") == 0 ||
-           strcmp(ae->builtin_surface, "docker-details") == 0))
-        host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
-      else
-        host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
-      if (ae && ae->modified_on_disk) {
-        size_t lu = strlen(ml_label);
+      ml_label_ok = (!is_dir || util_vis) && ml_ok &&
+          host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &ml_g);
+      if (ml_label_ok) {
+        const char *nm = ae && ae->buffer_name && ae->buffer_name[0]
+                             ? ae->buffer_name
+                             : (ae && ae->title && ae->title[0]
+                                    ? ae->title
+                                    : (v->buffer_name ? v->buffer_name : ""));
 
-        if (lu + 8 < sizeof(ml_label))
-          strcat(ml_label, " [disk]");
+        if (util_vis) {
+          const char *ul = host_utility_modeline_label(h, p);
+
+          snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
+        }
+        else if (ae && ae->has_builtin && ae->builtin_surface &&
+            (strcmp(ae->builtin_surface, "docker") == 0 ||
+             strcmp(ae->builtin_surface, "docker-details") == 0))
+          host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
+        else
+          host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+        if (!util_vis && ae && ae->modified_on_disk) {
+          size_t lu = strlen(ml_label);
+
+          if (lu + 8 < sizeof(ml_label))
+            strcat(ml_label, " [disk]");
+        }
+        ml_dir[0] = '\0';
+        if (!util_vis && ae)
+          (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
+        host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label,
+                               ml_dir[0] ? ml_dir : NULL);
       }
-      ml_dir[0] = '\0';
-      if (ae)
-        (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
-      host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label,
-                             ml_dir[0] ? ml_dir : NULL);
     }
     if (content_rows < 1)
       continue;
-    is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
+    if (host_utility_view_visible_on_pane(h, p))
+      is_dir = 0;
+    else
+      is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
       int shift = host_prompt_panel_shift_rows(h, p);
 
@@ -10726,6 +10746,22 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (focused)
       buf_fill_color(b, x0, y0 + (has_tabs ? h->line_h : 0), x0 + s, y1,
                      pal->pane_focus_border);
+    if (host_utility_view_visible_on_pane(h, p)) {
+      int total = 0;
+      int uscroll = 0;
+      HostScrollbarGeom ugv;
+
+      host_utility_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                             content_rows);
+      memset(&ugv, 0, sizeof(ugv));
+      if (host_utility_pane_metrics(h, p, &total, &uscroll) &&
+          total > content_rows &&
+          host_sb_v_geom(s, x0, content_y0, x1, y1, total, content_rows,
+                         uscroll, 0, 0, &ugv))
+        host_draw_scrollbar(h, b, &ugv, HOST_SB_TARGET_SERVICE_PANE,
+                            pane_key);
+      continue;
+    }
     if (h->svc) {
       int bkind = host_special_pane_builtin_kind(h, p);
 
@@ -12937,7 +12973,8 @@ int host_modeline_close_pane_at(const Host *h, double lx, double ly,
           continue;
         if (by < g.row_y0 || by >= g.row_y1)
           continue;
-        if (host_pane_is_dir(h, p)) {
+        if (host_pane_is_dir(h, p) &&
+            !host_utility_view_visible_on_pane(h, p)) {
           HostDirHeaderGeom hg;
           int cols = host_pane_content_cols_for(h, p, ae);
           int text_x0 = x0 + 4 * s;
@@ -13412,6 +13449,7 @@ int host_visual_modal_active(const Host *h) {
       (h->special.active && !host_vc_active(h) &&
        !host_docker_active(h)) || h->man.active ||
       host_messages_active(h) || h->options.active || h->host_shrug_active ||
+      host_utility_on_active_pane(h) ||
       h->host_echo_kind != HOST_ECHO_NONE)
     return 1;
   return 0;
@@ -14915,7 +14953,13 @@ void render_buffer(Host *h, ShmBuffer *b) {
       }
       else if (h->core)
         ml_name = slice_current_name(h->core);
-      host_modeline_label(&ml_mi, ml_name, ml_label, sizeof(ml_label));
+      if (host_utility_on_active_pane(h)) {
+        const char *ul = host_utility_modeline_label(h, NULL);
+
+        snprintf(ml_label, sizeof(ml_label), "%s", ul ? ul : "");
+      }
+      else
+        host_modeline_label(&ml_mi, ml_name, ml_label, sizeof(ml_label));
       {
         char ml_dir[1024];
 
@@ -14949,6 +14993,21 @@ void render_buffer(Host *h, ShmBuffer *b) {
     draw_cursor(h, cb);
     if (local_disk_ok)
       host_disk_popup_draw_geom(h, cb, &local_disk_pg);
+    if (host_utility_on_active_pane(h)) {
+      int total = 0;
+      int uscroll = 0;
+      HostScrollbarGeom ugv;
+
+      host_utility_draw_core(h, cb);
+      memset(&ugv, 0, sizeof(ugv));
+      if (host_utility_pane_metrics(h, NULL, &total, &uscroll) &&
+          total > h->vis_rows &&
+          host_sb_v_geom(h->scale > 0 ? h->scale : 1, h->margin_px,
+                         h->content_top, cb->w - h->margin_px,
+                         h->status_top, total, h->vis_rows, uscroll, 0, 0,
+                         &ugv))
+        host_draw_scrollbar(h, cb, &ugv, HOST_SB_TARGET_CORE, "");
+    }
     if (host_describe_active(h))
       host_describe_draw_core(h, cb);
     if (host_about_active(h))

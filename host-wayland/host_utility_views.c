@@ -199,6 +199,15 @@ int host_utility_view_visible_on_pane(const Host *h,
 
 const char *host_utility_modeline_label(const Host *h,
                                         const ServicePane *p) {
+  if (!h)
+    return NULL;
+  if (!p) {
+    if (describe_key_visible_on_active(h))
+      return "Describe Key";
+    if (ascii_visible_on_active(h))
+      return "ASCII";
+    return NULL;
+  }
   if (describe_key_visible_on_pane(h, p))
     return "Describe Key";
   if (ascii_visible_on_pane(h, p))
@@ -572,8 +581,20 @@ int host_describe_key_view_source(Host *h, const char *source) {
   const char *code = "";
   int no_source = 0;
 
-  if (!h || !h->describe_key_view.active)
+  if (!h || !h->describe_key_view.active) {
+    printf("info describe_key_source action=source key=\"\" command=\"\" "
+           "file=\"\" line=unavailable ok=0 result=noop reason=no_view "
+           "source=%s no_mutation=1\n", src);
+    fflush(stdout);
     return 0;
+  }
+  if (!host_utility_on_active_pane(h)) {
+    printf("info describe_key_source action=source key=\"\" command=\"\" "
+           "file=\"\" line=unavailable ok=0 result=noop reason=not_visible "
+           "source=%s no_mutation=1\n", src);
+    fflush(stdout);
+    return 0;
+  }
   d = &h->describe_key_view;
   utility_log_text(d->key, esc_key, sizeof(esc_key));
   utility_log_text(d->command, esc_cmd, sizeof(esc_cmd));
@@ -1515,6 +1536,36 @@ void host_utility_close_ui(Host *h, int kind, const char *source,
     describe_key_close_ui(h, source, action);
   else if (kind == HOST_UTILITY_KIND_ASCII)
     ascii_close_ui(h, source, action);
+}
+
+int host_utility_close_active(Host *h, const char *source,
+                              const char *action) {
+  if (!h || !host_utility_on_active_pane(h))
+    return 0;
+  if (h->describe_key_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, source, action);
+    return 1;
+  }
+  if (h->ascii_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, source, action);
+    return 1;
+  }
+  return 0;
+}
+
+int host_utility_close_for_pane(Host *h, const ServicePane *p,
+                                const char *source, const char *action) {
+  if (!h || !p || !host_utility_view_visible_on_pane(h, p))
+    return 0;
+  if (h->describe_key_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, source, action);
+    return 1;
+  }
+  if (h->ascii_view.active) {
+    host_utility_close_ui(h, HOST_UTILITY_KIND_ASCII, source, action);
+    return 1;
+  }
+  return 0;
 }
 
 /* ---------- status / render / modeline ---------- */
