@@ -3577,7 +3577,7 @@ editable Ed buffers while preserving output identity/diagnostics/footer:
     rerun clears and rebuilds the output buffer; `shell interrupt` preserves
     current text/edits; edits never set `modified`/file-dirty indicators or
     open save/revert/close prompts.
-- Headless coverage: `tests/189-output-editable.sh` (motion/edit/delete/
+- Headless coverage: `tests/192-output-editable.sh` (motion/edit/delete/
   newline/mark/selection/clipboard/yank/kill/undo/redo/commands, save/save-as/
   revert no-op/no-disk/no-prompt, Compile diagnostics/Space/Backspace/e/o/n/p
   and g precedence, Shell running/exited g precedence, stream append
