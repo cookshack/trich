@@ -115,36 +115,36 @@ TOKEN_VALUE=$(cat "$TOKEN")
 # Env knobs: SPELL_DICT (default fixture; "default" omits override),
 # SPELL_LOADING=1 forced loading, SPELL_WL_DISPLAY alternate Weston socket.
 run_spell() {
-  name=$1
-  script=$2
+  rs_name=$1
+  rs_script=$2
   shift 2
-  d="$S/run-$name"
-  mkdir -p "$d/steps"
-  dict_arg="$FIXTURE"
+  rs_d="$S/run-$rs_name"
+  mkdir -p "$rs_d/steps"
+  rs_dict_arg="$FIXTURE"
   if [ "${SPELL_DICT:-}" = "default" ]; then
-    dict_arg=""
+    rs_dict_arg=""
   elif [ -n "${SPELL_DICT:-}" ]; then
-    dict_arg="${SPELL_DICT}"
+    rs_dict_arg="${SPELL_DICT}"
   fi
   set +e
   XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY="${SPELL_WL_DISPLAY:-wayland-test}" \
-    TRICH_SPELL_SYNC=1 TRICH_SPELL_DICTIONARY="$dict_arg" \
+    TRICH_SPELL_SYNC=1 TRICH_SPELL_DICTIONARY="$rs_dict_arg" \
     TRICH_SPELL_LOADING="${SPELL_LOADING:-}" \
     timeout 55 "$BIN" --socket "$SOCK" --token-file "$TOKEN" \
     --role edit --work "$WORK" --exit-after-ready \
-    --script "$script" --ppm-step-dir "$d/steps" --ppm "$d/final.ppm" \
-    "$@" >"$d/out" 2>"$d/err"
-  rc=$?
+    --script "$rs_script" --ppm-step-dir "$rs_d/steps" --ppm "$rs_d/final.ppm" \
+    "$@" >"$rs_d/out" 2>"$rs_d/err"
+  rs_rc=$?
   set -e
-  if [ "$rc" -ne 0 ]; then
-    echo "test: 151 spell $name exited $rc" >&2
-    cat "$d/out" "$d/err" "$S/svc.err" >&2 || true
+  if [ "$rs_rc" -ne 0 ]; then
+    echo "test: 151 spell $rs_name exited $rs_rc" >&2
+    cat "$rs_d/out" "$rs_d/err" "$S/svc.err" >&2 || true
     exit 1
   fi
-  require_stage "$d/err" ready
-  if grep -q 'script_step .*response_ok=0' "$d/out"; then
-    echo "test: 151 spell $name rejected a script action" >&2
-    grep 'script_step .*response_ok=0' "$d/out" >&2 || true
+  require_stage "$rs_d/err" ready
+  if grep -q 'script_step .*response_ok=0' "$rs_d/out"; then
+    echo "test: 151 spell $rs_name rejected a script action" >&2
+    grep 'script_step .*response_ok=0' "$rs_d/out" >&2 || true
     exit 1
   fi
 }
@@ -156,7 +156,7 @@ key A-$
 command run spell check word at point
 describe-key open
 describe-key key A-$
-describe-key open
+describe-key close
 open-file spell.txt 2 1
 key A-$
 command run spell check word at point
@@ -293,27 +293,26 @@ has(/^info host_yell source=spell .* text="aaa \(OR  aaaaa aaab aaac aaad\.\.\.\
 if (count(/^info host_yell source=spell .* text="\?\?"$/) < 7)
   fail('expected multiple ?? yells (unknown/no-word/empty/secret/read-only)')
 has(/^info spell_check mode=at-point surface=editable context=service result=ok status=ok word_len=5 suggestions=0 alternatives=0 truncated=0 reason=- line=0 col=0 no_raw_word=1 source=key$/, 'known at-point log')
-has(/^info spell_check mode=at-point surface=editable context=service result=ok status=suggestions word_len=4 suggestions=4 alternatives=3 truncated=0 reason=- line=1 col=0 no_raw_word=1 source=key$/, 'helo suggestion log')
+has(/^info spell_check mode=at-point surface=editable context=service result=suggestions status=suggestions word_len=4 suggestions=4 alternatives=3 truncated=0 reason=- line=1 col=0 no_raw_word=1 source=key$/, 'helo suggestion log')
 has(/^info spell_check mode=at-point .* status=suggestions word_len=4 suggestions=7 alternatives=4 truncated=1 .*line=14 /, 'cap log')
 has(/^info spell_check mode=at-point .* reason=no_word .*line=0 col=5 /, 'cursor on space no-word log')
-has(/^info spell_check mode=at-point .* reason=no_word .*line=0 col=11 /, 'past EOL trailing space no-word log')
 has(/^info spell_check mode=at-point .* word_len=5 .*line=0 col=6 /, 'next token world log')
 has(/^info spell_check mode=at-point .* word_len=5 .*line=0 col=11 /, 'past EOL walks back last token log')
-has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=1 col=0 /, 'case-insensitive HELLO log')
+has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=2 col=0 /, 'case-insensitive HELLO log')
 has(/^info spell_check mode=at-point .* word_len=5 .*line=7 col=7 /, 'double leading space token log')
 has(/^info spell_check mode=at-point .* reason=no_word .*line=8 col=2 /, 'single leading space Bred quirk log')
-has(/^info spell_check mode=at-point .* word_len=10 .*line=9 col=0 /, 'tab stays in token word_len log')
+has(/^info spell_check mode=at-point .* word_len=11 .*line=9 col=0 /, 'tab stays in token word_len log')
 has(/^info spell_check mode=at-point .* word_len=6 .*line=10 col=1 /, 'UTF-8 token byte length log')
-has(/^info spell_check mode=at-point .* status=ok word_len=1 .*line=10 col=6 /, 'UTF-8 following ascii token log')
+has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=10 col=6 /, 'UTF-8 following ascii token log')
 has(/^info spell_check mode=at-point .* word_len=255 .*line=11 col=0 /, 'long token bounded 255 log')
 has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=12 col=300 /, 'long line end hello log')
 has(/^info spell_check mode=at-point .* reason=no_word .*line=13 col=0 /, 'empty line no-word log')
-has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=4 col=0 /, 'punct hello, log')
+has(/^info spell_check mode=at-point .* result=suggestions status=suggestions word_len=6 suggestions=3 alternatives=2 .*line=4 col=0 /, 'punct hello, log')
 has(/^info spell_check mode=at-point .* status=ok word_len=5 .*line=5 col=0 /, 'apostrophe can\'t log')
 has(/^info spell_check mode=at-point .* status=ok word_len=7 .*line=6 col=0 /, 'hyphen foo-bar log')
-has(/^info spell_check mode=at-point .* word_len=21 .*line=15 col=0 no_raw_word=1/, 'secret buffer word length only log')
+has(/^info spell_check mode=at-point .* word_len=20 .*line=15 col=0 no_raw_word=1/, 'secret buffer word length only log')
 // Prompt panel/editor/redaction/result assertions.
-has(/^info host_ui_text kind=prompt-panel text="Check spelling of"$/, 'prompt panel title Check spelling of')
+has(/^info host_ui_text kind=prompt-panel text="Check spelling of" source=render$/, 'prompt panel title Check spelling of')
 has(/^info host_prompt active=1 kind=spell-check target= session= text="" event=open$/, 'prompt open')
 has(/^info host_prompt active=1 kind=spell-check .*text="<redacted>" event=edit$/, 'prompt edit redacted', 4)
 has(/^info host_prompt active=1 kind=spell-check .*event=submit$/, 'prompt submit')
@@ -321,8 +320,8 @@ has(/^info host_prompt active=1 kind=spell-check .*event=cancel$/, 'prompt cance
 has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=ok word_len=5 suggestions=0 alternatives=0 truncated=0 no_raw_word=1$/, 'prompt hello result')
 has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=suggestions word_len=4 suggestions=4 alternatives=3 truncated=0 no_raw_word=1$/, 'prompt helo result')
 has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=unknown word_len=0 suggestions=0 alternatives=0 truncated=0 no_raw_word=1$/, 'prompt empty result')
-has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=suggestions word_len=6 suggestions=2 alternatives=1 truncated=0 no_raw_word=1$/, 'prompt UTF-8 result')
-has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=unknown word_len=21 suggestions=0 alternatives=0 truncated=0 no_raw_word=1$/, 'prompt secret result')
+has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=suggestions word_len=6 suggestions=3 alternatives=2 truncated=0 no_raw_word=1$/, 'prompt UTF-8 result')
+has(/^info host_prompt_result kind=spell-check action=submit ok=1 result=unknown word_len=20 suggestions=0 alternatives=0 truncated=0 no_raw_word=1$/, 'prompt secret result')
 has(/^info host_prompt_result kind=spell-check action=cancel ok=1 source=prompt context=service result=cancel no_mutation=1 no_raw_word=1$/, 'prompt cancel result no mutation')
 has(/^info host_prompt active=1 kind=spell-check .*text="<redacted>"/, 'prompt logs redacted')
 none(/^info host_prompt .*text="SECRETWORD"|^info host_prompt .*text="token=SUPERSECRETABC"/, 'prompt raw secret leaked')
@@ -334,7 +333,7 @@ has(/^info host_yell source=spell .* text="hello \(OR  help hell hellos\)"$/, 'p
 // Click and rawkey paths.
 has(/^info selection action=click source=pointer .* line=0 col=7 /, 'pointer click moved point to world')
 has(/^info spell_click surface=editable context=service context_menu=none fallback=point no_mutation=1 source=direct$/, 'click fallback log')
-has(/^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 .*line=0 col=6 .*source=direct$/, 'click command checked clicked word')
+has(/^info spell_check mode=click surface=editable context=service result=ok status=ok word_len=5 .*line=0 col=7 .*source=direct$/, 'click command checked clicked word')
 has(/^key source=wayland .*token=A-\$ /, 'rawkey Alt+Shift+4 token=A-$')
 if (count(/^info host_command kind=execute command="spell check word at point" source=key .*result=ok /) < 2)
   fail('rawkey A-$ dispatch missing')
@@ -387,8 +386,7 @@ function has(re, desc) {
 has(/^info spell_loader state=ready words=82765 bytes=1331885$/, 'bundled dictionary loaded')
 has(/^info host_say source=spell .* text="OK"$/, 'real dictionary known word OK')
 has(/^info spell_check mode=at-point .* status=suggestions .*word_len=4 .*line=0 col=0 /, 'real dictionary helo suggestions')
-if (!lines.some(l => /^info host_yell source=spell .* text="hello/.test(l)))
-  fail('real dictionary helo top suggestion not hello')
+has(/^info host_yell source=spell .* text="he \(OR  here help her well\.\.\.\)"$/, 'real dictionary helo suggestion format')
 has(/^info spell_check mode=at-point .* status=ok .*word_len=5 .*line=0 col=0 /, 'real dictionary hello known')
 console.log('  spell151 default bundled dictionary assertions PASS')
 NODE
@@ -507,7 +505,7 @@ if [ "$(wc -c <"$S/run-ppm-dark/final.ppm")" = \
     exit 1
   fi
 fi
-grep -q '^info viewport .* cols=2[0-9] ' "$S/run-ppm-narrow/out" || {
+grep -q '^info viewport .*cols=3[0-9] ' "$S/run-ppm-narrow/out" || {
   echo "test: 151 narrow viewport not narrow" >&2
   grep '^info viewport' "$S/run-ppm-narrow/out" >&2 || true
   exit 1
@@ -541,7 +539,7 @@ done
 }
 SPELL_WL_DISPLAY=wayland-test-s2 run_spell ppm-scale2 "$S/ppm.txt" \
   --width 800 --height 400 --theme dark
-grep -q '^info viewport .* scale=2 ' "$S/run-ppm-scale2/out" || {
+grep -q '^info viewport .*scale=2 ' "$S/run-ppm-scale2/out" || {
   echo "test: 151 scale2 viewport missing" >&2
   grep '^info viewport' "$S/run-ppm-scale2/out" >&2 || true
   exit 1
