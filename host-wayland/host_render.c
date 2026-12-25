@@ -8837,6 +8837,19 @@ static int host_dir_pane_visible_rows(Host *h, const ServiceView *v,
   if (!h || !p)
     return 0;
   rows = host_pane_render_rows(h, p);
+  if (h->line_h <= 0) {
+    int mr = host_pane_modeline_rows(h, p);
+    int avail;
+
+    /* Pre-first-frame script/key: renderer geometry is not initialized yet,
+     * so derive the same clipped Dir body row count from pane metadata. */
+    rows = host_pane_base_rows(p) - mr - 1;
+    avail = p->rows - mr - 1;
+    if (avail < 0)
+      avail = 0;
+    if (rows > avail)
+      rows = avail;
+  }
   if (rows <= 0)
     return 0;
   if (host_prompt_panel_kind(h) && (!v || p == service_active_pane(v)))

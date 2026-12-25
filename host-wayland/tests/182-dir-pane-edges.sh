@@ -574,8 +574,8 @@ function panesUpTo(n) {
 // Steps 6-7 reset/scroll Dir; step 8 top edge, step 9 bottom edge.
 const p7 = panesUpTo(8)
 if (p7.length < 2) fail('split panes missing: ' + p7.length)
-const dirPane7 = p7.find(l => / active=1 /.test(l))
-const editPane7 = p7.find(l => !/ active=1 /.test(l))
+const dirPane7 = p7.find(l => / active=1$/.test(l))
+const editPane7 = p7.find(l => !/ active=1$/.test(l))
 if (!dirPane7 || !editPane7) fail('split active/inactive pane missing: ' + JSON.stringify(p7))
 if (Number(field(dirPane7, 'first_line')) !== 5) fail('Dir pane first_line want 5: ' + dirPane7)
 if (Number(field(editPane7, 'first_line')) !== 10) fail('edit pane first_line want 10: ' + editPane7)
@@ -594,7 +594,7 @@ if (Number(field(bot, 'target_index')) !== bottomTarget ||
   fail('split Dir bottom mismatch: ' + bot + ' want bottom=' + bottomTarget)
 for (const n of [ 8, 9 ]) {
   const ps = panesUpTo(n)
-  const edit = ps.find(l => !/ active=1 /.test(l))
+  const edit = ps.find(l => !/ active=1$/.test(l))
   if (!edit || Number(field(edit, 'first_line')) !== 10)
     fail('inactive editable pane changed on Dir edge step ' + n + ': ' + JSON.stringify(ps))
 }
@@ -610,7 +610,80 @@ console.log('  dir-pane-edges ' + mode + ' C split focus isolation PASS')
 NODE
   check_ppm_ink "$DIR/split.ppm" 800 400 100
 
-  # ---- Phase D: tiny pane with no visible Dir listing row -> safe no-op
+  # ---- Phase D: read-only role -> service capability_denied, no mutation/seq
+  cat >"$DIR/ro-prep.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"open-dir","path":"."}}
+{"op":"raw","request":{"op":"view-scroll","y":10}}
+EOF
+  node "$AGENT_CLI" --socket "$DP_SOCK" --token-file "$DP_TOKEN" --role command \
+    --session ses_dp_ro_prep <"$DIR/ro-prep.jsonl" \
+    >"$DIR/ro-prep.out" 2>"$DIR/ro-prep.err"
+  grep -q '"ok":true' "$DIR/ro-prep.out" || {
+    echo "test: 182 $dp_mode read-only prep failed" >&2
+    cat "$DIR/ro-prep.out" "$DIR/ro-prep.err" >&2 || true
+    exit 1
+  }
+  cat >"$DIR/readonly.txt" <<'EOF'
+key A-,
+key A-.
+command run top of pane
+EOF
+  run_dp_host readonly "$DIR/readonly.txt" 0 read-only
+  node - "$DIR/readonly.out" "$dp_mode" <<'NODE'
+const Fs = require('fs')
+const [ out, mode ] = process.argv.slice(2)
+const lines = Fs.readFileSync(out, 'utf8').split('\n')
+const steps = []
+let pending = []
+function fail(msg) { console.error('test: 182 ' + mode + ' D ' + msg); process.exit(1) }
+for (const line of lines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, logs: pending }; pending = [] }
+  }
+  else if (line.startsWith('info ')) pending.push(line)
+}
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function field(line, name) {
+  const m = line.match(new RegExp(' ' + name + '=([^ ]+)'))
+  return m ? m[1] : null
+}
+function seq(n) {
+  const m = step(n).line.match(/ seq=(\d+) /)
+  if (!m) fail('missing seq step ' + n)
+  return Number(m[1])
+}
+const hello = step(1).logs.find(l => /^info service_response id=hello ok=1 seq=\d+/.test(l))
+if (!hello) fail('missing hello seq')
+const baseSeq = Number(hello.match(/ seq=(\d+)/)[1])
+for (const n of [ 1, 2, 3 ]) {
+  if (seq(n) !== baseSeq) fail('read-only step ' + n + ' bumped seq: ' + step(n).line)
+  if (!/ response_ok=0 response_code=capability_denied /.test(step(n).line))
+    fail('read-only step ' + n + ' not capability_denied: ' + step(n).line)
+  const action = n === 2 ? 'bottom' : 'top'
+  const keyRe = n === 2 ? 'A-\\.' : 'A-,'
+  const source = n === 3 ? 'direct' : 'key'
+  const edge = step(n).logs.find(l => new RegExp('^info host_pane_edge action=' +
+    action + ' key=' + keyRe + ' source=' + source +
+    ' context=service mode=dir editable=0 ').test(l))
+  if (!edge) fail('read-only step ' + n + ' missing host_pane_edge log')
+  if (!/ response_ok=0 code=capability_denied result=error$/.test(edge))
+    fail('read-only step ' + n + ' edge not error: ' + edge + ' panes=' +
+      JSON.stringify(step(n).logs.filter(l => /service_pane|service_layout|viewport/.test(l)).slice(-6)))
+  if (!/ index=0 /.test(edge) || !/ moved=0 /.test(edge))
+    fail('read-only step ' + n + ' mutated cursor: ' + edge)
+  if (!/ first_line=10 first_line_after=10 scroll_x=0 scroll_x_after=0 /.test(edge))
+    fail('read-only step ' + n + ' scroll changed: ' + edge)
+  if (step(n).logs.some(l => /^info window_request .*op=view-scroll /.test(l)))
+    fail('read-only step ' + n + ' sent view-scroll')
+}
+if (!step(1).logs.some(l => /^info service_listing .* cursor=0 entries=95 /.test(l)))
+  fail('read-only initial Dir cursor/listing mismatch')
+console.log('  dir-pane-edges ' + mode + ' D read-only capability_denied no-mutation PASS')
+NODE
+
+  # ---- Phase E: tiny pane with no visible Dir listing row -> safe no-op
   cat >"$DIR/tiny.txt" <<'EOF'
 open-dir .
 dir sort name
@@ -660,79 +733,7 @@ for (const n of [ 4, 5, 6, 7 ]) {
     fail('tiny step ' + n + ' sent view-scroll')
   if (seq(n) !== base) fail('tiny step ' + n + ' changed seq')
 }
-console.log('  dir-pane-edges ' + mode + ' D tiny-pane no-visible-row no-op PASS')
-NODE
-
-  # ---- Phase E: read-only role -> service capability_denied, no mutation/seq
-  cat >"$DIR/ro-prep.jsonl" <<'EOF'
-{"op":"hello"}
-{"op":"raw","request":{"op":"open-dir","path":"."}}
-{"op":"raw","request":{"op":"view-scroll","y":10}}
-EOF
-  node "$AGENT_CLI" --socket "$DP_SOCK" --token-file "$DP_TOKEN" --role command \
-    --session ses_dp_ro_prep <"$DIR/ro-prep.jsonl" \
-    >"$DIR/ro-prep.out" 2>"$DIR/ro-prep.err"
-  grep -q '"ok":true' "$DIR/ro-prep.out" || {
-    echo "test: 182 $dp_mode read-only prep failed" >&2
-    cat "$DIR/ro-prep.out" "$DIR/ro-prep.err" >&2 || true
-    exit 1
-  }
-  cat >"$DIR/readonly.txt" <<'EOF'
-key A-,
-key A-.
-command run top of pane
-EOF
-  run_dp_host readonly "$DIR/readonly.txt" 0 read-only
-  node - "$DIR/readonly.out" "$dp_mode" <<'NODE'
-const Fs = require('fs')
-const [ out, mode ] = process.argv.slice(2)
-const lines = Fs.readFileSync(out, 'utf8').split('\n')
-const steps = []
-let pending = []
-function fail(msg) { console.error('test: 182 ' + mode + ' E ' + msg); process.exit(1) }
-for (const line of lines) {
-  if (line.startsWith('info script_step ')) {
-    const m = line.match(/index=(\d+)/)
-    if (m) { steps[Number(m[1])] = { line, logs: pending }; pending = [] }
-  }
-  else if (line.startsWith('info ')) pending.push(line)
-}
-function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
-function field(line, name) {
-  const m = line.match(new RegExp(' ' + name + '=([^ ]+)'))
-  return m ? m[1] : null
-}
-function seq(n) {
-  const m = step(n).line.match(/ seq=(\d+) /)
-  if (!m) fail('missing seq step ' + n)
-  return Number(m[1])
-}
-const hello = step(1).logs.find(l => /^info service_response id=hello ok=1 seq=\d+/.test(l))
-if (!hello) fail('missing hello seq')
-const baseSeq = Number(hello.match(/ seq=(\d+)/)[1])
-for (const n of [ 1, 2, 3 ]) {
-  if (seq(n) !== baseSeq) fail('read-only step ' + n + ' bumped seq: ' + step(n).line)
-  if (!/ response_ok=0 response_code=capability_denied /.test(step(n).line))
-    fail('read-only step ' + n + ' not capability_denied: ' + step(n).line)
-  const action = n === 1 ? 'top' : 'bottom'
-  const keyRe = n === 1 ? 'A-,' : 'A-\\.'
-  const source = n === 3 ? 'direct' : 'key'
-  const edge = step(n).logs.find(l => new RegExp('^info host_pane_edge action=' +
-    action + ' key=' + keyRe + ' source=' + source +
-    ' context=service mode=dir editable=0 ').test(l))
-  if (!edge) fail('read-only step ' + n + ' missing host_pane_edge log')
-  if (!/ response_ok=0 code=capability_denied result=error$/.test(edge))
-    fail('read-only step ' + n + ' edge not error: ' + edge)
-  if (!/ index=0 /.test(edge) || !/ moved=0 /.test(edge))
-    fail('read-only step ' + n + ' mutated cursor: ' + edge)
-  if (!/ first_line=10 first_line_after=10 scroll_x=0 scroll_x_after=0 /.test(edge))
-    fail('read-only step ' + n + ' scroll changed: ' + edge)
-  if (step(n).logs.some(l => /^info window_request .*op=view-scroll /.test(l)))
-    fail('read-only step ' + n + ' sent view-scroll')
-}
-if (!step(1).logs.some(l => /^info service_listing .* cursor=0 entries=95 /.test(l)))
-  fail('read-only initial Dir cursor/listing mismatch')
-console.log('  dir-pane-edges ' + mode + ' E read-only capability_denied no-mutation PASS')
+console.log('  dir-pane-edges ' + mode + ' E tiny-pane no-visible-row no-op PASS')
 NODE
 
   # Token/env-secret and samples/home absolute path non-leak across logs + PPM.

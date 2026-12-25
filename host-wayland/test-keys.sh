@@ -11,7 +11,8 @@
 # C-x C-c, C-h k, A-x and A-g still work through the real key path, and
 # modifier presses (Shift/Ctrl/Alt/Caps-as-Ctrl) never arm synthetic repeat
 # while printable/navigation keys still repeat and releases clear it. Also
-# checks live Alt+comma/Alt+period A-,/A-. pane-edge tokens and scroll-preserve,
+# checks live Alt+comma/Alt+period A-,/A-. pane-edge tokens and scroll-preserve
+# (editable + Dir),
 # live C-t add tab through the real xkb key path, and real function-key
 # F1-F24 tokenization (plain and C-/A-/C-A- chords), profile bindings
 # (F8 -> shell command in buffer), repeat suppression, pending-prefix
@@ -1402,7 +1403,59 @@ const scrolls = lines.filter(l => /^info window_request .*op=view-scroll /.test(
 if (scrolls.length !== 1) fail('expected one initial view-scroll, got ' + scrolls.length + ': ' + JSON.stringify(scrolls))
 console.log('  pane-edge live Alt+comma/period tokens + scroll-preserve PASS')
 NODE
-echo "test: PASS keys live xkb A-,/A-. pane edges"
+# Dir focused live Alt+comma/Alt+period pane edges select visible listing rows
+# through the same raw xkb path and keep first_line/scroll unchanged.
+cat >"$DIR/pane-edge-dir.txt" <<'EOF'
+open-dir .
+rawkey 56 down
+rawkey 51 down
+rawkey 51 up
+rawkey 56 up
+rawkey 56 down
+rawkey 52 down
+rawkey 52 up
+rawkey 56 up
+EOF
+run_host pane-edge-dir --exit-after-ready --script "$DIR/pane-edge-dir.txt"
+node - "$DIR/pane-edge-dir.out" <<'NODE'
+const Fs = require('fs')
+const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
+function fail(msg) { console.error('test: keys pane-edge-dir ' + msg); process.exit(1) }
+function field(line, name) {
+  const m = line.match(new RegExp(' ' + name + '=([^ ]+)'))
+  return m ? m[1] : null
+}
+const edges = lines.filter(l => l.startsWith('info host_pane_edge '))
+if (edges.length !== 2) fail('expected 2 Dir pane edge actions, got ' + edges.length + ': ' + JSON.stringify(edges))
+if (!/^info host_pane_edge action=top key=A-, source=key context=service mode=dir editable=0 /.test(edges[0]))
+  fail('Dir top edge header: ' + edges[0])
+if (!/^info host_pane_edge action=bottom key=A-\. source=key context=service mode=dir editable=0 /.test(edges[1]))
+  fail('Dir bottom edge header: ' + edges[1])
+const entries = Number(field(edges[0], 'entries'))
+const rows = Number(field(edges[0], 'rows'))
+if (!(entries > 0 && rows > 0)) fail('unexpected Dir entries/rows ' + entries + '/' + rows)
+const first = Number(field(edges[0], 'first_line'))
+if (Number(field(edges[0], 'target_index')) !== Math.min(first, entries - 1))
+  fail('Dir top edge target mismatch: ' + edges[0])
+const bottom = Math.min(first + rows - 1, entries - 1)
+if (Number(field(edges[1], 'index')) !== first ||
+    Number(field(edges[1], 'target_index')) !== bottom)
+  fail('Dir bottom edge target mismatch: ' + edges[1])
+for (const [ i, edge, want ] of [ [ 0, edges[0], Math.min(first, entries - 1) ],
+  [ 1, edges[1], bottom ] ]) {
+  for (const [ k, v ] of [ [ 'entries', entries ], [ 'rows', rows ],
+    [ 'target_index', want ], [ 'first_line', first ], [ 'first_line_after', first ],
+    [ 'scroll_x', 0 ], [ 'scroll_x_after', 0 ], [ 'response_ok', 1 ] ]) {
+    if (Number(field(edge, k)) !== v) fail('Dir edge ' + i + ' ' + k + ' want ' + v + ': ' + edge)
+  }
+  if (!/ result=ok$/.test(edge)) fail('Dir edge ' + i + ' result: ' + edge)
+  if (!lines.some(l => l.startsWith('info window_request ') && l.includes(' op=dir ') &&
+      l.includes('fields="action":"select","index":' + want + ',"view":"view-')))
+    fail('Dir edge ' + i + ' missing select request for ' + want)
+}
+console.log('  pane-edge-dir live Alt+comma/period visible-row + scroll-preserve PASS')
+NODE
+echo "test: PASS keys live xkb A-,/A-. pane edges (editable + Dir)"
 
 # ---- Assist sidebar command metadata + script on/off toggles (todo 026).
 cat >"$DIR/assist-meta.txt" <<'EOF'

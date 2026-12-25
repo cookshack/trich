@@ -5671,12 +5671,12 @@ visible status evidence and rendered frames.
 ## Pane edges (`top of pane` / `bottom of pane`, `A-,` / `A-.`)
 
 Electron Bred parity: `top of pane` (`A-,`) and `bottom of pane` (`A-.`)
-move the point to the first or last **visible** content line of the focused
-pane without changing the scroll position. Both are command-table entries
-(`contexts=service,core`, surfaces editable/core, modes `editable,core`), so
-`A-x` execute/filter, `describe-key`, profile bindings and `command run` find
-them; `A-<`/`A->` remain buffer start/end and existing buffer edge keys are
-unchanged.
+move the point to the first or last **visible** line of the focused pane
+without changing the scroll position. Both are command-table entries
+(`contexts=service,core`, surfaces editable/Dir/core, modes
+`editable,dir,core`), so `A-x` execute/filter, `describe-key`, profile
+bindings and `command run` find them; `A-<`/`A->` remain buffer start/end and
+existing buffer edge keys are unchanged.
 
 - **Key path**: `format_alt_token` maps XKB `comma`/`KP_Separator` to `A-,`
   and `period`/`KP_Decimal` to `A-.`; `host_apply_key_seq` routes `A-,`/`M-,`
@@ -5696,10 +5696,28 @@ unchanged.
   when no offset is available), so `--windowed-view` does not require a
   full-document buffer. The host sends `set-point` to that line start and
   suppresses cursor reveal (`Host.suppress_cursor_reveal`) so scroll stays
-  equal; selection/mark state follows normal `set-point` motion. Non-editable
-  Dir/Code/Output surfaces return `context_mismatch` with no request, state
-  mutation or `seq` bump; read-only roles are rejected by the service
-  (`capability_denied`) with no mutation or `seq` bump.
+  equal; selection/mark state follows normal `set-point` motion. Code/Output
+  surfaces remain `context_mismatch` with no request, state mutation or `seq`
+  bump; read-only roles are rejected by the service (`capability_denied`)
+  with no mutation or `seq` bump.
+- **Service Dir listings (legacy and `--windowed-view`)**: when the focused
+  pane is a Dir listing, the visible body rows come from the renderer's pane
+  geometry (`host_pane_render_rows`, already excluding the pinned path header
+  and clipped to the pane) minus any inline prompt/confirm shift and pane/status
+  clipping; a pane with no visible listing row (tiny one-row pane) is a safe
+  no-op. Target indices are global service row indices: top =
+  `clamp(first_line, 0, entries-1)`; bottom =
+  `min(first_line + rows - 1, entries-1)`. The host sends the existing service
+  `dir` request `{"action":"select","index":<target>,"view":"<id>"}` for the
+  focused Dir view, which keeps `first_line`/scroll unchanged because the
+  target is already visible (windowed listings align
+  `entries_window`/`entries_start` with the visible window). Marks, sort,
+  filter, history, pinned header rendering and inactive split panes are
+  preserved; empty listings and filter-no-match listings log a no-op with no
+  request or `seq` bump; aliases (`@samples`, `@home`) resolve to their Dir
+  views. Read-only roles reach the service and are rejected with
+  `capability_denied`, no mutation or `seq` bump. No `logic-go` production
+  change is needed because existing `dir select` suffices.
 - **Core standalone**: uses `h->scroll_top`/`h->vis_rows` and slice
   `line_bounds`, sends `set-point`, and restores `scroll_top`/`scroll_left`
   afterward so the viewport does not scroll. With no core buffer it is a
@@ -5709,20 +5727,29 @@ unchanged.
   `bottom of pane` commands are safe no-ops that still set the command name
   and never move point or mutate the buffer/trace. In host+core use the host
   resolves the visible edge from pane scroll state and sends `set-point`.
-- **Additive logs**: `info host_pane_edge action=top|bottom key=<A-,|A-.>
+- **Additive logs**: editable/core paths log
+  `info host_pane_edge action=top|bottom key=<A-,|A-.>
   source=key|direct|script|prompt context=service|core mode=... editable=1
   line=... target_line=... rows=... lines=... first_line=... first_line_after=...
   scroll_x=... scroll_x_after=... point_offset=... target_offset=... moved=...
   response_ok=... result=ok|error`; no-op paths log
-  `reason=not_editable|point_unavailable no_mutation=1`, and the standard
+  `reason=not_editable|point_unavailable no_mutation=1`. Focused Dir paths log
+  `mode=dir editable=0 index=... target_index=... entries=... empty=0|1
+  line=... target_line=... rows=... visible_start=... visible_end=...
+  window_start=... window_rows=... first_line=... first_line_after=...
+  scroll_x=... scroll_x_after=... moved=... response_ok=... code=...
+  result=ok|error`; empty/no-row no-ops add
+  `reason=empty|no_visible_rows no_mutation=1`. The standard
   `host_command kind=execute` entry records source/result. Tests:
   `tests/107-pane-edges.sh` (legacy/windowed mid-file scroll, `A-,`/`A-.`,
   `A-<`/`A->`, command table/`describe-key`/profile/script hooks/rawkey,
-  empty/short/single/empty-line/wide clamps, Dir/Code/read-only no-ops, core
-  standalone keys/commands with scroll preserved, PPM ink/logs/token
-  non-leak), the live xkb pane-edge section in `test-keys.sh`, and
-  `logic-go/pane_edge_test.go`.
-
+  empty/short/single/empty-line/wide clamps, Dir visible-row edges, Code/read-only
+  no-ops, core standalone keys/commands with scroll preserved, PPM ink/logs/token
+  non-leak), `tests/182-dir-pane-edges.sh` (Dir dispatch/scroll/marks/header,
+  long names, bounds/empty/filter/sort/aliases/prompt precedence, split pane
+  focus isolation, tiny pane no-op, read-only capability denial, legacy +
+  windowed, PPM/log/token/path non-leak), the live xkb editable + Dir pane-edge
+  section in `test-keys.sh`, and `logic-go/pane_edge_test.go`.
 
 ## Renderer hot path (todo 010)
 
