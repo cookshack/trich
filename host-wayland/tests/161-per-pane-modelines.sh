@@ -298,6 +298,14 @@ if (roles.get(meta.alphaId) !== 'text:text' ||
 // Dir/editable panes share row y but differ in pane x.
 const aMl = modelineFor(1, meta.alphaId), dMl = modelineFor(1, meta.dirId)
 const cMl = modelineFor(1, meta.codeId), pMl = modelineFor(1, meta.procId)
+if ((aMl.match(/ label="([^"]*)"/) || [])[1] !== 'alpha.txt')
+  fail('editable left label must be basename only: ' + aMl)
+if ((dMl.match(/ label="([^"]*)"/) || [])[1] !== '')
+  fail('Dir top-line label changed: ' + dMl)
+if ((cMl.match(/ label="([^"]*)"/) || [])[1] !== 'Fix parser')
+  fail('Code label changed: ' + cMl)
+if ((pMl.match(/ label="([^"]*)"/) || [])[1] !== 'top')
+  fail('processes label changed: ' + pMl)
 if (fnum(aMl, 'pane_y') !== fnum(dMl, 'pane_y') ||
     fnum(aMl, 'pane_x') === fnum(dMl, 'pane_x'))
   fail('vertical split modeline geometry wrong')
@@ -402,7 +410,7 @@ let d = diffs(dir + '/steps/main/step-04.ppm', dir + '/steps/main/step-05.ppm')
 if (!d.length) fail('edit did not change PPM')
 let inMl = 0
 for (const [x, y] of d) {
-  if (y < meta.top + meta.lineH) continue // global top bar/tab-bar save icon
+  if (y < meta.top) continue // global top status/echo bar above pane content
   const sx = x * meta.scale, sy = y * meta.scale
   if (sy >= ary && sy < ary + arh && sx >= apx && sx < apx + apw) inMl++
   else if (!inPane(apx, apy, apw, aph, x, y, meta.scale))
@@ -460,6 +468,8 @@ function fstr(line, key) { const m = line.match(new RegExp(' ' + key + '=([^ ]+)
 const alphaMl = modelines.find(l => fstr(l, 'pane') === meta.alphaId && / source=modeline$/.test(l))
 if (!alphaMl) fail('missing alpha modeline')
 if (!/ modified=0 disk=1 /.test(alphaMl)) fail('alpha modeline missing disk=1: ' + alphaMl)
+if ((alphaMl.match(/ label="([^"]*)"/) || [])[1] !== 'alpha.txt [disk]')
+  fail('alpha disk modeline label must keep basename + [disk]: ' + alphaMl)
 for (const p of [meta.dirId, meta.codeId, meta.procId]) {
   const l = modelines.find(x => fstr(x, 'pane') === p && / source=modeline$/.test(x))
   if (!l) fail('missing modeline ' + p)
@@ -576,6 +586,8 @@ for (const name of [ 'light', 'windowed', 'tiny', 'modern', 'narrow' ]) {
       const label = (l.match(/ label="([^"]*)"/) || [])[1] || ''
       if (/^(Text|Dir|Code|Rich|JavaScript|Go|CSS)[ :]/.test(label))
         fail(name + ' editable label has mode-name text: ' + l)
+      if (label !== 'alpha.txt' && label !== 'alpha.txt [disk]')
+        fail(name + ' editable label must be basename only: ' + l)
       if (name !== 'tiny' && name !== 'narrow' && !(/ dir_w=[1-9]/.test(l)))
         fail(name + ' editable dir missing: ' + l)
     }
@@ -1042,7 +1054,7 @@ for (const [pane, line] of last) {
 }
 const dirPane = panes.find(p => p.surface === 'dir')
 const alpha = panes.find(p => p.label === 'alpha.txt')
-const one = panes.find(p => p.label === 'sub/one.txt')
+const one = panes.find(p => p.label === 'one.txt')
 if (!dirPane || !alpha || !one)
   fail('pane metadata missing: ' + JSON.stringify(panes.map(p => [p.surface, p.label, p.dir])))
 for (const p of panes) {
@@ -1257,6 +1269,8 @@ for (const l of last.values()) {
     const label = fstr(l, 'label')
     if (/^(Text|Dir|Code|Rich)[ :]/.test(label))
       fail('scale2 editable label has mode-name prefix: ' + l)
+    if (label !== 'alpha.txt' && label !== 'one.txt')
+      fail('scale2 editable label must be basename only: ' + l)
     if (!(fnum(l, 'dir_w') > 0) || !fstr(l, 'dir').startsWith('~/proj'))
       fail('scale2 editable dir missing: ' + l)
     const dx = fnum(l, 'dir_x'), dw = fnum(l, 'dir_w')
@@ -1321,9 +1335,9 @@ const a2 = mlFor(2, meta.alpha.pane), o2 = mlFor(2, meta.one.pane)
 const a4 = mlFor(4, meta.alpha.pane), o4 = mlFor(4, meta.one.pane)
 if (fstr(a2, 'dir') !== '~/proj') fail('baseline alpha dir wrong: ' + a2)
 if (fstr(a4, 'dir') !== '~/proj/moved') fail('alpha dir did not update on save-as: ' + a4)
-if (!fstr(a4, 'label').includes('alpha-moved.txt') ||
+if (fstr(a4, 'label') !== 'alpha-moved.txt' ||
     /^Text[ :]/.test(fstr(a4, 'label')))
-  fail('alpha label did not update without mode-name text: ' + a4)
+  fail('alpha label did not update to basename without mode-name text: ' + a4)
 if (fstr(o2, 'dir') !== fstr(o4, 'dir') || fstr(o2, 'dir') !== '~/proj/sub')
   fail('other pane dir changed during alpha save-as: ' + o2 + ' | ' + o4)
 if (fstr(o2, 'label') !== fstr(o4, 'label'))

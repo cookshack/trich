@@ -169,8 +169,16 @@ no new dependencies.
   its pane rect with pane-local mode/save/modified/disk metadata; modeline
   pointer focus vs active no-op, modeline/content hit boundaries, pane-local
   scroll/damage, edit/undo/save and `[disk]` suffix only in the owning pane,
+  editable left label basename-only with right dir link intact,
   dark/light/windowed/scale/tiny PPMs, hidden-tab-bar/blank startup geometry,
   partial/full redraw parity and token non-leak.
+- `tests/191-modeline-basename.sh` — todo 161 focused editable modeline left
+  label basename-only coverage: service relative/nested/absolute/HOME file
+  buffers show basename only while the right home-shortened dir link stays
+  unchanged (PPM label+dir pixels), modified/save/undo and `[disk]` suffix keep
+  the basename, Dir/Markdown/About/output command labels stay unchanged, and
+  core/no-service scratch/nested scenario/absolute file-arg modelines keep
+  basename labels with right dir links and token/path non-leak.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs
