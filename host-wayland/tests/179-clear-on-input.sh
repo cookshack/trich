@@ -72,6 +72,8 @@ key q
 open-dir .
 yell Dir hot yell
 key j
+command run shrug
+key n
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
@@ -111,7 +113,7 @@ function blank() {
   return {
     reqs: [], events: [], statuses: [], yells: [], says: [], echoClear: [],
     prompts: [], results: [], opens: [], items: [], closes: [], keys: [],
-    coreInput: [], pending: []
+    coreInput: [], pending: [], shrugs: []
   }
 }
 let pending = blank()
@@ -123,6 +125,7 @@ for (const line of lines) {
   else if (line.startsWith('info host_yell ')) pending.yells.push(line)
   else if (line.startsWith('info host_say ')) pending.says.push(line)
   else if (line.startsWith('info host_echo_clear ')) pending.echoClear.push(line)
+  else if (line.startsWith('info host_shrug ')) pending.shrugs.push(line)
   else if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
   else if (line.startsWith('info host_prompt_result ')) pending.results.push(line)
   else if (line.startsWith('info messages_open ')) pending.opens.push(line)
@@ -151,7 +154,7 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 25; n++) {
+for (let n = 1; n <= 27; n++) {
   if (!steps[n] || !/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' missing/response_ok mismatch: ' + (steps[n] && steps[n].line))
 }
@@ -200,6 +203,9 @@ none(step(22).statuses, /Special view yell/, 'closing special view kept stale ye
 one(step(24).yells, /^info host_yell source=script .* surface=dir .* text="Dir hot yell"$/, 'Dir yell log')
 one(step(24).statuses, /^info host_status text="Dir hot yell" theme=dark$/, 'Dir yell status')
 none(step(25).statuses, /Dir hot yell/, 'Dir key input did not clear yell')
+one(step(26).shrugs, /^info host_shrug source=command .* context=service surface=dir /, 'shrug command log')
+one(step(26).statuses, /ツ/, 'shrug status visible')
+none(step(27).statuses, /ツ/, 'next key did not clear shrug status')
 
 function readPPM(file) {
   const buf = fs.readFileSync(file)
