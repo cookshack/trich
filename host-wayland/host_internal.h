@@ -1772,6 +1772,64 @@ typedef struct {
   char key[HOST_DISK_POPUP_KEY_CAP];
 } HostDiskPopupTracker;
 
+/* Todo 160 native Bred-style right-click context menu (window UI overlay only;
+ * never service/context/restore state). Items are built at open for the clicked
+ * pane/view target and dispatch through the existing command/service helpers. */
+#define HOST_CONTEXT_MENU_MAX_ITEMS 32
+#define HOST_CONTEXT_MENU_NAME_CAP 96
+#define HOST_CONTEXT_MENU_CMD_CAP 64
+#define HOST_CONTEXT_MENU_KEY_CAP 32
+#define HOST_CONTEXT_MENU_RENDER_KEY_CAP 512
+
+typedef enum {
+  HOST_CONTEXT_ITEM_ITEM = 0,
+  HOST_CONTEXT_ITEM_SEPARATOR,
+  HOST_CONTEXT_ITEM_ICON_PARENT,
+  HOST_CONTEXT_ITEM_ICON_BURY
+} HostContextItemKind;
+
+typedef struct {
+  int kind;
+  char name[HOST_CONTEXT_MENU_NAME_CAP];
+  char cmd[HOST_CONTEXT_MENU_CMD_CAP];
+  char key[HOST_CONTEXT_MENU_KEY_CAP];
+  int enabled;
+  /* Physical row/cell rectangle computed by host_context_menu_layout. */
+  int x0, y0, x1, y1;
+  int visible;
+} HostContextMenuItem;
+
+typedef struct {
+  int active;
+  char pane[96];
+  char view[128];
+  char surface[32];
+  int pane_known;
+  int view_known;
+  int editable;
+  int focused;
+  int click_px, click_py; /* physical click point */
+  int has_click;          /* click mapped inside the target view */
+  int x0, y0, x1, y1;     /* physical menu box */
+  int border, row_h, sep_h, icon_h, icon_w, pad_left, pad_right, pad_top, gap;
+  int content_y0, content_y1, content_h, view_h, scroll_px, max_scroll;
+  int n_items;
+  HostContextMenuItem items[HOST_CONTEXT_MENU_MAX_ITEMS];
+  int selected; /* item index (never separator), -1 when none */
+  int hover;    /* item index, -1 when none */
+  int click_line;
+  int click_col;
+  /* Set only while a menu action invokes the 151 spell-at-click command so
+   * the command checks the clicked word without moving point/selection. */
+  int click_dispatch;
+  int code_at_click;
+  int has_selection;
+  int clipboard_available;
+  int role_readonly;
+  int ring_count;
+  char render_key[HOST_CONTEXT_MENU_RENDER_KEY_CAP];
+} HostContextMenu;
+
 
 struct Host {
   Options opt;
@@ -2188,6 +2246,8 @@ struct Host {
   /* Todo 133 per-pane modified-on-disk popup render/log state (window-only;
    * never service/context/restore state). */
   HostDiskPopupTracker disk_popups[HOST_DISK_POPUP_MAX_PANES];
+  /* Todo 160 window-only right-click context menu overlay. */
+  HostContextMenu context_menu;
   /* Host-owned singleton VC/Git read buffer (pane-local special; read-only). */
   HostVc vc;
   /* Todo 136 host-only Docker Containers/Details view state (window-only;
@@ -3241,6 +3301,29 @@ int host_disk_popup_script(Host *h, char *rest);
 void host_disk_popup_log_sync(Host *h);
 int host_disk_popup_scene_hash(uint64_t ph,
                                const HostDiskPopupGeom *g);
+/* Todo 160 Bred-style right-click context menu: geometry/draw/hit/keys/actions. */
+int host_context_menu_open(Host *h, double lx, double ly, const char *source);
+void host_context_menu_cancel(Host *h, const char *reason, const char *source);
+int host_context_menu_active(const Host *h);
+int host_context_menu_layout(Host *h);
+int host_context_menu_pointer_press(Host *h, double lx, double ly,
+                                    const char *source);
+int host_context_menu_pointer_hover(Host *h, double lx, double ly,
+                                    const char *source);
+int host_context_menu_pointer_axis(Host *h, double dx, double dy,
+                                   const char *source);
+int host_context_menu_cursor_hit(const Host *h, double lx, double ly);
+int host_context_menu_click_target(const Host *h, int *line, int *col);
+int host_context_menu_key(Host *h, const char *key, const char *source);
+int host_context_menu_right_press(Host *h, double lx, double ly,
+                                  const char *source);
+void host_context_menu_right_release(Host *h, const char *source);
+void host_context_menu_validate(Host *h);
+void host_context_menu_draw(Host *h, ShmBuffer *b);
+uint64_t host_context_menu_scene_hash(uint64_t ph, const Host *h);
+int host_context_menu_script(Host *h, char *rest);
+int host_context_code_at_click(const Host *h, const ServiceViewEntry *ae,
+                               int line, int col);
 int host_modeline_close_pane_at(const Host *h, double lx, double ly,
                                 int *out_index);
 int host_modeline_close_request(Host *h, int pane_index,
@@ -3799,6 +3882,15 @@ void host_pointer_script_middle_up(Host *h, double lx, double ly,
                                    uint32_t time);
 void host_pointer_script_middle_click(Host *h, double lx, double ly,
                                       uint32_t time);
+void host_pointer_right_press(Host *h, uint32_t serial, uint32_t time,
+                              const char *source);
+void host_pointer_right_release(Host *h, uint32_t time, const char *source);
+void host_pointer_script_right_down(Host *h, double lx, double ly,
+                                    uint32_t time);
+void host_pointer_script_right_up(Host *h, double lx, double ly,
+                                  uint32_t time);
+void host_pointer_script_right_click(Host *h, double lx, double ly,
+                                     uint32_t time);
 void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
                                const char *source);
 void host_pointer_middle_release(Host *h, uint32_t time, const char *source);

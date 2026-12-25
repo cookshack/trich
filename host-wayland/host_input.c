@@ -394,6 +394,17 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
   }
   if (!isfinite(v))
     return;
+  if (host_context_menu_active(h)) {
+    double lines = v / AXIS_STEP_UNITS;
+
+    if (lines == 0.0 && v != 0.0)
+      lines = v > 0.0 ? 1.0 : -1.0;
+    (void)host_context_menu_pointer_axis(
+        h, axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? lines : 0.0,
+        axis == WL_POINTER_AXIS_VERTICAL_SCROLL ? lines : 0.0, "pointer");
+    fflush(stdout);
+    return;
+  }
   eff = host_axis_effective(h, axis);
   if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
     accum = &h->axis_accum_y;
@@ -2738,6 +2749,7 @@ static void keyboard_leave(void *data, struct wl_keyboard *keyboard,
   h->keyboard_focused = 0;
   h->repeat_key = 0;
   host_pending_clear(h, "focus_loss");
+  host_context_menu_cancel(h, "focus_lost", "keyboard_leave");
   host_pane_drag_cancel(h, "focus_loss");
   host_axis_abort_motion(h, "leave");
   host_primary_on_unfocus(h, serial, "keyboard_leave");
@@ -3600,6 +3612,8 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   host_shrug_clear(h);
   host_message_echo_clear(h);
   host_axis_abort_motion(h, "key");
+  if (host_context_menu_active(h))
+    return host_context_menu_key(h, key, "key");
 
   /* The describe-key prompt captures every key sequence verbatim. */
   if (h->host_prompt_active &&
@@ -3928,6 +3942,8 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     h->page_goal_valid = 0;
   }
   host_axis_abort_motion(h, "text");
+  if (h && host_context_menu_active(h))
+    return host_context_menu_key(h, text ? text : "", "text");
   if (h && h->pending_prefix[0] != '\0' && text && text[0] && !text[1]) {
     if (text[0] == ' ')
       return host_apply_key_seq(h, "Space");
@@ -4656,6 +4672,16 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
          pending_before[0] ? pending_before : "(none)");
   fflush(stdout);
 
+  if (pressed && host_context_menu_active(h) && !modifier_key) {
+    char ctok[96];
+    const char *src = token[0] ? token : (text[0] ? text : "");
+
+    snprintf(ctok, sizeof(ctok), "%s", src ? src : "");
+    if (is_repeat && h->repeat_key == key)
+      h->repeat_key = 0;
+    (void)host_context_menu_key(h, ctok, "key");
+    return 1;
+  }
   if (pressed) {
     if (ctrl && sym == XKB_KEY_q) {
       if (h->host_prompt_active)
@@ -6968,6 +6994,10 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
   host_cursor_leave(h, serial);
   h->pointer_in = 0;
   h->pointer_enter_serial = 0;
+  if (host_context_menu_active(h) && h->context_menu.hover >= 0) {
+    h->context_menu.hover = -1;
+    h->redraw_needed = 1;
+  }
   host_pane_drag_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
@@ -7034,6 +7064,13 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   (void)time;
   h->pointer_x = lx;
   h->pointer_y = ly;
+  if (host_context_menu_active(h)) {
+    host_cursor_update(h);
+    printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
+    fflush(stdout);
+    (void)host_context_menu_pointer_hover(h, lx, ly, "pointer");
+    return;
+  }
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
   host_confirm_update_hover(h, "motion");
@@ -7167,6 +7204,11 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   printf("info pointer_middle phase=press button=%u source=%s x=%.2f y=%.2f\n",
          (unsigned)BTN_MIDDLE, src, h->pointer_x, h->pointer_y);
   fflush(stdout);
+  if (host_context_menu_active(h)) {
+    host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
+                           "context_menu", 1, src);
+    return;
+  }
   if (!h->pointer_in) {
     host_middle_result_log(h, "noop", "none", "", "", 0, 0, 0, 0, 0, "none",
                            "pointer_outside", 1, src);
@@ -7356,6 +7398,77 @@ void host_pointer_script_middle_click(Host *h, double lx, double ly,
                                       uint32_t time) {
   host_pointer_script_middle_down(h, lx, ly, time);
   host_pointer_script_middle_up(h, lx, ly, time);
+}
+
+
+void host_pointer_right_press(Host *h, uint32_t serial, uint32_t time,
+                              const char *source) {
+  const char *src = source ? source : "pointer";
+
+  if (!h)
+    return;
+  (void)time;
+  if (serial)
+    h->last_input_serial = serial;
+  host_pending_clear(h, "pointer");
+  host_axis_abort_motion(h, "right");
+  printf("info pointer_right phase=press button=%u source=%s x=%.2f y=%.2f\n",
+         (unsigned)BTN_RIGHT, src, h->pointer_x, h->pointer_y);
+  fflush(stdout);
+  if (!h->pointer_in) {
+    printf("info host_context_menu event=noop reason=pointer_outside "
+           "source=%s\n", src);
+    fflush(stdout);
+    return;
+  }
+  (void)host_context_menu_right_press(h, h->pointer_x, h->pointer_y, src);
+  host_cursor_update(h);
+}
+
+void host_pointer_right_release(Host *h, uint32_t time, const char *source) {
+  (void)time;
+  if (!h)
+    return;
+  printf("info pointer_right phase=release button=%u source=%s x=%.2f "
+         "y=%.2f\n",
+         (unsigned)BTN_RIGHT, source ? source : "pointer", h->pointer_x,
+         h->pointer_y);
+  fflush(stdout);
+  host_context_menu_right_release(h, source ? source : "pointer");
+}
+
+void host_pointer_script_right_down(Host *h, double lx, double ly,
+                                    uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  printf("pointer button serial=0 button=%u state=pressed x=%.2f y=%.2f "
+         "source=script\n",
+         (unsigned)BTN_RIGHT, lx, ly);
+  fflush(stdout);
+  host_pointer_right_press(h, 0, time, "script");
+}
+
+void host_pointer_script_right_up(Host *h, double lx, double ly,
+                                  uint32_t time) {
+  if (!h)
+    return;
+  h->pointer_in = 1;
+  h->pointer_x = lx;
+  h->pointer_y = ly;
+  printf("pointer button serial=0 button=%u state=released x=%.2f y=%.2f "
+         "source=script\n",
+         (unsigned)BTN_RIGHT, lx, ly);
+  fflush(stdout);
+  host_pointer_right_release(h, time, "script");
+}
+
+void host_pointer_script_right_click(Host *h, double lx, double ly,
+                                     uint32_t time) {
+  host_pointer_script_right_down(h, lx, ly, time);
+  host_pointer_script_right_up(h, lx, ly, time);
 }
 
 
@@ -8042,6 +8155,11 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
 
   host_pending_clear(h, "pointer");
   host_axis_abort_motion(h, "click");
+  if (host_context_menu_active(h)) {
+    (void)host_context_menu_pointer_press(h, h->pointer_x, h->pointer_y,
+                                          "pointer");
+    return;
+  }
   {
     int ctl = host_window_control_at(h, h->pointer_x, h->pointer_y);
 
@@ -8643,6 +8761,12 @@ static int host_cursor_desired_kind(Host *h) {
 
   if (!h)
     return HOST_CURSOR_KIND_DEFAULT;
+  if (host_context_menu_active(h)) {
+    host_context_menu_validate(h);
+    if (host_context_menu_active(h))
+      return host_context_menu_cursor_hit(h, h->pointer_x, h->pointer_y)
+                 ? HOST_CURSOR_KIND_POINTER : HOST_CURSOR_KIND_DEFAULT;
+  }
   if (host_window_control_at(h, h->pointer_x, h->pointer_y) >= 0 ||
       host_assist_control_at(h, h->pointer_x, h->pointer_y))
     return HOST_CURSOR_KIND_POINTER;
@@ -9051,6 +9175,12 @@ static void pointer_button(void *data, struct wl_pointer *pointer,
       host_pointer_middle_press(h, serial, time, "pointer");
     else if (state == WL_POINTER_BUTTON_STATE_RELEASED)
       host_pointer_middle_release(h, time, "pointer");
+  }
+  else if (button == BTN_RIGHT) {
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED && h->pointer_in)
+      host_pointer_right_press(h, serial, time, "pointer");
+    else if (state == WL_POINTER_BUTTON_STATE_RELEASED)
+      host_pointer_right_release(h, time, "pointer");
   }
   host_cursor_refresh(h, "button");
 }

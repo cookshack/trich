@@ -900,6 +900,357 @@ static void test_disk_popup_geometry(void) {
   CHECK(g.marker_y1 > g.marker_y0 && g.text_h >= 38, "scale2 popup text");
 }
 
+static void context_menu_test_item(HostContextMenu *m, int kind,
+                                   const char *name, const char *cmd,
+                                   const char *key, int enabled) {
+  HostContextMenuItem *it;
+
+  if (!m || m->n_items >= HOST_CONTEXT_MENU_MAX_ITEMS)
+    return;
+  it = &m->items[m->n_items++];
+  memset(it, 0, sizeof(*it));
+  it->kind = kind;
+  it->enabled = enabled;
+  if (name)
+    snprintf(it->name, sizeof(it->name), "%s", name);
+  if (cmd)
+    snprintf(it->cmd, sizeof(it->cmd), "%s", cmd);
+  if (key)
+    snprintf(it->key, sizeof(it->key), "%s", key);
+}
+
+static void context_menu_test_build(Host *h) {
+  HostContextMenu *m = &h->context_menu;
+
+  memset(m, 0, sizeof(*m));
+  m->active = 1;
+  m->selected = -1;
+  m->hover = -1;
+  snprintf(m->pane, sizeof(m->pane), "%s", "pane-1");
+  snprintf(m->view, sizeof(m->view), "%s", "view-1");
+  snprintf(m->surface, sizeof(m->surface), "%s", "editable");
+  m->pane_known = 1;
+  m->view_known = 1;
+  m->editable = 1;
+  m->focused = 1;
+  m->has_selection = 1;
+  m->clipboard_available = 1;
+  m->click_px = 60;
+  m->click_py = 60;
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ICON_PARENT, "\xe2\x8b\x80",
+                         "parent", "", 1);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ICON_BURY, "\xe2\x9f\xb1",
+                         "bury", "", 1);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_SEPARATOR, "", "", "", 0);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM, "Cut", "cut", "C-w", 1);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM, "Copy", "copy", "A-w", 1);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM, "Paste", "paste", "C-y", 0);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_SEPARATOR, "", "", "", 0);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM, "Spell Check Word",
+                         "spell check word at click", "", 0);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_SEPARATOR, "", "", "", 0);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM,
+                         "Run This Line In Shell", "run this line", "", 1);
+  context_menu_test_item(m, HOST_CONTEXT_ITEM_ITEM,
+                         "Run This Line In Other Pane",
+                         "run this line in other pane", "", 1);
+}
+
+static void test_context_menu_layout_and_hash(void) {
+  Host h;
+  HostContextMenu *m;
+  uint64_t base;
+  int i;
+
+  memset(&h, 0, sizeof(h));
+  h.line_h = 19;
+  h.ascent_px = 14;
+  h.cell_w = 9.0;
+  h.width = 800;
+  h.height = 400;
+  h.content_top = 19;
+  h.status_top = 380;
+  h.margin_px = 8;
+  h.scale = 1;
+  h.palette_id = 0;
+  context_menu_test_build(&h);
+  m = &h.context_menu;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu layout active");
+  CHECK_INT(m->n_items, 11, "context menu item count");
+  CHECK_INT(m->x0, 60, "context menu anchors at click x");
+  CHECK_INT(m->y0, 60, "context menu anchors at click y");
+  CHECK(m->x1 > m->x0 && m->y1 > m->y0, "context menu positive size");
+  CHECK(m->x1 <= 800 && m->y1 <= 400, "context menu inside window");
+  CHECK_INT(m->border, 1, "context menu scale1 border");
+  CHECK_INT(m->row_h, 23, "context menu scale1 row height");
+  CHECK_INT(m->max_scroll, 0, "context menu fits at 800x400");
+  CHECK_INT(m->view_h, m->content_h, "context menu full content visible");
+  CHECK_INT(m->items[0].kind, HOST_CONTEXT_ITEM_ICON_PARENT,
+            "context menu parent icon kind");
+  CHECK_INT(m->items[1].kind, HOST_CONTEXT_ITEM_ICON_BURY,
+            "context menu bury icon kind");
+  CHECK_INT(m->items[0].y0, m->items[1].y0,
+            "context menu parent/bury share one icon row");
+  CHECK_INT(m->items[1].x0, m->items[0].x1,
+            "context menu icon row side by side");
+  CHECK_INT(m->items[2].x1 - m->items[2].x0,
+            m->items[3].x1 - m->items[3].x0,
+            "context menu separator spans content width");
+  CHECK(m->items[9].y0 >= m->items[4].y1, "context menu rows ordered");
+  for (i = 0; i < m->n_items; i++)
+    CHECK_INT(m->items[i].visible, 1, "context menu all rows visible");
+  CHECK_INT(host_context_menu_cursor_hit(&h, 200, 126), 1,
+            "context menu cursor hit enabled Copy row");
+  CHECK_INT(host_context_menu_cursor_hit(&h, 200, 172), 0,
+            "context menu cursor hit disabled Spell/Paste row");
+  CHECK_INT(host_context_menu_cursor_hit(&h, 5, 5), 0,
+            "context menu cursor hit outside");
+  {
+    int line = -1, col = -1;
+
+    m->click_line = 7;
+    m->click_col = 3;
+    m->has_click = 1;
+    CHECK_INT(host_context_menu_click_target(&h, &line, &col), 0,
+              "context menu click target inactive without dispatch");
+    m->click_dispatch = 1;
+    CHECK_INT(host_context_menu_click_target(&h, &line, &col), 1,
+              "context menu click target active during dispatch");
+    CHECK_INT(line, 7, "context menu click target line");
+    CHECK_INT(col, 3, "context menu click target col");
+    m->has_click = 0;
+    CHECK_INT(host_context_menu_click_target(&h, &line, &col), 0,
+              "context menu click target requires mapped click");
+    m->click_dispatch = 0;
+    m->has_click = 1;
+    CHECK_INT(host_context_menu_click_target(&h, &line, &col), 0,
+              "context menu click target cleared after dispatch");
+  }
+  {
+    int x0 = m->x0, y0 = m->y0, w = m->x1 - m->x0, hh = m->y1 - m->y0;
+    int cut_y = m->items[3].y0;
+
+    CHECK_INT(host_context_menu_layout(&h), 1, "context menu relayout");
+    CHECK_INT(m->x0, x0, "context menu x deterministic");
+    CHECK_INT(m->y0, y0, "context menu y deterministic");
+    CHECK_INT(m->x1 - m->x0, w, "context menu w deterministic");
+    CHECK_INT(m->y1 - m->y0, hh, "context menu h deterministic");
+    CHECK_INT(m->items[3].y0, cut_y, "context menu row y deterministic");
+  }
+
+  /* Bottom-right clamping stays inside the window with margin. */
+  m->click_px = 760;
+  m->click_py = 380;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu bottom-right layout");
+  CHECK(m->x0 >= 0 && m->y0 >= 0 && m->x1 <= 800 && m->y1 <= 400,
+        "context menu clamped inside window");
+  CHECK_INT(m->x0, 800 - (m->x1 - m->x0) - 10,
+            "context menu right clamp margin");
+  CHECK_INT(m->y0, 400 - (m->y1 - m->y0) - 10,
+            "context menu bottom clamp margin");
+
+  /* Narrow window clamps height, allows scroll, and hides clipped rows. */
+  m->click_px = 60;
+  m->click_py = 60;
+  h.width = 400;
+  h.height = 160;
+  h.status_top = 160;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu narrow layout");
+  CHECK(m->x1 <= 400 && m->y1 <= 160, "context menu narrow inside window");
+  CHECK_INT(m->y0, 10, "context menu narrow bottom clamp");
+  CHECK(m->max_scroll > 0, "context menu narrow scrollable");
+  CHECK(m->view_h < m->content_h, "context menu narrow clips content");
+  CHECK_INT(m->items[10].visible, 0, "context menu bottom row clipped");
+  m->scroll_px = 99999;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu scroll clamp layout");
+  CHECK_INT(m->scroll_px, m->max_scroll, "context menu scroll clamped to max");
+  CHECK_INT(m->items[10].visible, 1, "context menu bottom row visible scrolled");
+  CHECK_INT(m->items[0].visible, 0, "context menu top row hidden scrolled");
+  CHECK_INT(m->items[10].y1, m->content_y1,
+            "context menu bottom row aligned at scroll end");
+
+  /* Tiny window: both width and height clamp, menu remains drawable. */
+  h.width = 240;
+  h.height = 100;
+  h.status_top = 100;
+  m->scroll_px = 0;
+  m->click_px = 30;
+  m->click_py = 30;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu tiny layout");
+  CHECK(m->x0 >= 0 && m->y0 >= 0 && m->x1 <= 240 && m->y1 <= 100,
+        "context menu tiny clipped to window");
+  CHECK(m->x1 - m->x0 >= 4 && m->y1 - m->y0 >= 2,
+        "context menu tiny still visible");
+  CHECK(m->max_scroll > 0, "context menu tiny scrollable");
+
+  /* scale=2 physical geometry and hits. */
+  h.width = 800;
+  h.height = 400;
+  h.status_top = 760;
+  h.scale = 2;
+  h.line_h = 38;
+  h.cell_w = 18.0;
+  m->click_px = 120;
+  m->click_py = 120;
+  m->scroll_px = 0;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu scale2 layout");
+  CHECK_INT(m->border, 2, "context menu scale2 border");
+  CHECK_INT(m->row_h, 46, "context menu scale2 row height");
+  CHECK_INT(m->x0, 120, "context menu scale2 physical anchor x");
+  CHECK_INT(m->y0, 120, "context menu scale2 physical anchor y");
+  CHECK(m->x1 <= 1600 && m->y1 <= 800, "context menu scale2 inside window");
+  CHECK(m->x1 - m->x0 > 286, "context menu scale2 wider than scale1");
+  CHECK_INT(host_context_menu_cursor_hit(&h, 200, 126), 1,
+            "context menu scale2 logical cursor hit enabled row");
+  CHECK_INT(host_context_menu_cursor_hit(&h, 5, 5), 0,
+            "context menu scale2 cursor hit outside");
+
+  /* Scene hash deterministic and covers geometry/state/names/items. */
+  h.width = 800;
+  h.height = 400;
+  h.status_top = 380;
+  h.scale = 1;
+  h.line_h = 19;
+  h.cell_w = 9.0;
+  m->click_px = 60;
+  m->click_py = 60;
+  CHECK_INT(host_context_menu_layout(&h), 1, "context menu hash layout");
+  base = host_context_menu_scene_hash(1469598103934665603ULL, &h);
+  CHECK(base == host_context_menu_scene_hash(1469598103934665603ULL, &h),
+        "context menu scene hash deterministic");
+  m->selected = 4;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers selection");
+  m->selected = -1;
+  m->hover = 9;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers hover");
+  m->hover = -1;
+  m->scroll_px = 1;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers scroll");
+  m->scroll_px = 0;
+  m->x0++;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers geometry");
+  m->x0--;
+  snprintf(m->items[3].name, sizeof(m->items[3].name), "%s", "CutX");
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers item name");
+  snprintf(m->items[3].name, sizeof(m->items[3].name), "%s", "Cut");
+  snprintf(m->items[3].cmd, sizeof(m->items[3].cmd), "%s", "cutx");
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers item cmd");
+  snprintf(m->items[3].cmd, sizeof(m->items[3].cmd), "%s", "cut");
+  snprintf(m->items[3].key, sizeof(m->items[3].key), "%s", "C-x");
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers item key");
+  snprintf(m->items[3].key, sizeof(m->items[3].key), "%s", "C-w");
+  m->items[3].enabled = 0;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers item enabled");
+  m->items[3].enabled = 1;
+  m->active = 0;
+  CHECK(host_context_menu_scene_hash(1469598103934665603ULL, &h) != base,
+        "context menu scene hash covers active state");
+}
+
+static void test_context_menu_code_at_click(void) {
+  Host h;
+  ServiceViewEntry e;
+  char *lines[] = {
+    (char *)"printf LINE_OK",
+    (char *)"alpha two",
+    (char *)"`printf INLINE_OK` three",
+    (char *)"```",
+    (char *)"printf CODE_OK",
+    (char *)"```",
+    (char *)"plain tail"
+  };
+  char *window_lines[] = {
+    (char *)"```",
+    (char *)"printf CODE_OK",
+    (char *)"```",
+    (char *)"plain",
+    (char *)"`inline`"
+  };
+  char *unclosed_lines[] = {
+    (char *)"~~~",
+    (char *)"still fenced",
+    (char *)"tail"
+  };
+
+  memset(&h, 0, sizeof(h));
+  memset(&e, 0, sizeof(e));
+  e.id = (char *)"view-1";
+  e.kind = (char *)"editable";
+  e.surface = (char *)"document";
+  e.editable = 1;
+  e.lines = lines;
+  e.n_lines = 7;
+  e.line_count = 7;
+  CHECK_INT(host_context_code_at_click(&h, &e, 0, 3), 0,
+            "context code no code on plain line");
+  CHECK_INT(host_context_code_at_click(&h, &e, 1, 0), 0,
+            "context code alpha line no code");
+  CHECK_INT(host_context_code_at_click(&h, &e, 2, 0), 1,
+            "context code inline span opening backtick");
+  CHECK_INT(host_context_code_at_click(&h, &e, 2, 8), 1,
+            "context code inline span middle");
+  CHECK_INT(host_context_code_at_click(&h, &e, 2, 17), 1,
+            "context code inline span closing backtick");
+  CHECK_INT(host_context_code_at_click(&h, &e, 2, 18), 0,
+            "context code inline span ends after closing backtick");
+  CHECK_INT(host_context_code_at_click(&h, &e, 3, 0), 1,
+            "context code fenced opener line");
+  CHECK_INT(host_context_code_at_click(&h, &e, 4, 4), 1,
+            "context code fenced body line");
+  CHECK_INT(host_context_code_at_click(&h, &e, 5, 2), 1,
+            "context code fenced closer line");
+  CHECK_INT(host_context_code_at_click(&h, &e, 6, 1), 0,
+            "context code after fenced block");
+
+  /* Windowed metadata: lines[] holds only the negotiated window while
+   * global_line is offset by window_start_line. */
+  memset(&e, 0, sizeof(e));
+  e.id = (char *)"view-2";
+  e.kind = (char *)"editable";
+  e.surface = (char *)"document";
+  e.editable = 1;
+  e.lines = window_lines;
+  e.n_lines = 5;
+  e.line_count = 7;
+  e.has_window = 1;
+  e.window_start_line = 2;
+  e.window_line_count = 7;
+  CHECK_INT(host_context_code_at_click(&h, &e, 4, 3), 1,
+            "context code windowed fenced body");
+  CHECK_INT(host_context_code_at_click(&h, &e, 6, 1), 1,
+            "context code windowed inline span");
+  CHECK_INT(host_context_code_at_click(&h, &e, 6, 9), 0,
+            "context code windowed inline span outside");
+
+  /* Unclosed fences extend to end of buffer; non-editable surfaces return 0. */
+  memset(&e, 0, sizeof(e));
+  e.kind = (char *)"editable";
+  e.surface = (char *)"document";
+  e.editable = 1;
+  e.lines = unclosed_lines;
+  e.n_lines = 3;
+  e.line_count = 3;
+  CHECK_INT(host_context_code_at_click(&h, &e, 0, 0), 1,
+            "context code unclosed fence opener");
+  CHECK_INT(host_context_code_at_click(&h, &e, 2, 0), 1,
+            "context code unclosed fence extends to end");
+  e.kind = (char *)"dir";
+  e.editable = 0;
+  CHECK_INT(host_context_code_at_click(&h, &e, 1, 0), 0,
+            "context code non-editable surface ignored");
+  CHECK_INT(host_context_code_at_click(&h, NULL, 0, 0), 0,
+            "context code NULL entry ignored");
+}
+
+
 static void test_primary_helpers(void) {
   Host h;
   SliceCore *core;
@@ -1728,6 +2079,8 @@ int main(void) {
   test_ppm_writer();
   test_icon_font();
   test_disk_popup_geometry();
+  test_context_menu_layout_and_hash();
+  test_context_menu_code_at_click();
   test_primary_helpers();
   test_prompt_panel_geom();
   test_quit_prompt_state_isolation();

@@ -296,10 +296,10 @@ one(step(22).events, /window_event .*event=\["command","query-replace"\]/, 'quer
 one(step(23).misc, /service_response .*ok=1/, 'query replace prompt response')
 one(step(23).events, /window_event .*event=\["key","Escape"\]/, 'query replace Escape')
 
-// Filter/rank/history: pane has 5 results; history floats pane max to the
-// front of rank 0 only (dir open other pane stays rank 1 at the end).
-const paneResults = 'pane max|pane close|pane next|pane next or split|bottom of pane|dir open other pane|top of pane'
-one(step(24).overlays, /execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane max" results="pane max\|pane close\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|top of pane"/, 'pane overlay history order')
+// Filter/rank/history: pane matches include the run-line/code other-pane
+// commands; history floats pane max to the front of rank 0 only.
+const paneResults = 'pane max|pane close|pane next|pane next or split|bottom of pane|dir open other pane|run this code in other pane|run this line in other pane|top of pane'
+one(step(24).overlays, /execute_overlay active=1 kind=execute needle="pane" count=9 selection=0 command="pane max" results="pane max\|pane close\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|run this code in other pane\|run this line in other pane\|top of pane"/, 'pane overlay history order')
 one(step(25).overlays, /execute_overlay .* selection=1 command="pane close"/, 'key Down select')
 one(step(26).overlays, /execute_overlay .* selection=2 command="pane next"/, 'key C-n select')
 one(step(27).overlays, /execute_overlay .* selection=3 command="pane next or split"/, 'key C-n to 4th')
@@ -338,7 +338,7 @@ one(step(49).commands, /host_command kind=execute command="pane close" source=pr
 one(step(49).reqs, /op=pane .*"action":"close"/, 'submit pane close request')
 one([ step(49).line ], /panes=1 /, 'submit pane close panes=1')
 one(step(50).reqs, /op=pane .*"action":"split","orientation":"horizontal"/, 'split for select index')
-one(step(51).overlays, /execute_overlay .*needle="pane" count=7 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|top of pane"/, 'history newest pane close first')
+one(step(51).overlays, /execute_overlay .*needle="pane" count=9 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|run this code in other pane\|run this line in other pane\|top of pane"/, 'history newest pane close first')
 one(step(52).overlays, /execute_overlay .*selection=0 command="pane close"/, 'select index 0')
 one(step(53).overlays, /execute_overlay .*selection=0 command="pane close"/, 'script prev clamp first')
 one(step(54).overlays, /execute_overlay .*selection=1 command="pane max"/, 'script next')

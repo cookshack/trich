@@ -965,6 +965,8 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   if (service_client_view_updated(h->svc)) {
     uint64_t vh;
 
+    if (host_context_menu_active(h))
+      host_context_menu_validate(h);
     if (host_special_suppress_close(h) == 0)
       host_special_sync_ui(h);
     view_updated = 1;
@@ -1051,6 +1053,7 @@ static void usage(const char *argv0) {
           "                       (dir UI: dir refresh|up|back|move <d>|select <i>|sort <v>|filter <v>|open|create|mkdir|rename|copy|delete|mark|clear-marks|reveal|show-hidden [bool]|show-backups [bool]|chmod <mode> [path]|touch [path]|link <dest>|<target> <dest>)\n"
           "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-command [full|comm]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
           "                       (focused Dir keys/chords: n/p/Enter/^/g/F/m/u/U/t/s n/s s/s t/s h show hidden/s b show backups, M chmod prompt, l link prompt, T touch; command create file)\n"
+          "                       (context menu: open [x y]|click <x> <y>|hover <x> <y>|select <i>|activate [i]|key <k>|next|prev|down|up|enter|submit|cancel|close|scroll <delta>|status; also right-click-at|right-down-at|right-up-at <x> <y>)\n"
           "  --ppm-step-dir DIR   client mode: write DIR/step-NN.ppm after each script step\n"
           "  Global page scroll: A-v/Page_Up/PageUp up, C-v/Page_Down/PageDown down\n"
           "  (commands scroll up/down; editable text buffers move point with the\n"
@@ -1827,6 +1830,30 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
     else
       host_pointer_script_middle_click(h, lx, ly, time);
   }
+  else if (strcmp(cmd, "right-click-at") == 0 ||
+           strcmp(cmd, "right-down-at") == 0 ||
+           strcmp(cmd, "right-up-at") == 0) {
+    char *c = trim_script_rest(rest);
+    double lx;
+    double ly;
+    uint32_t time;
+    int has_time;
+    int shift;
+
+    if (!script_pointer_xy(&c, &lx, &ly))
+      return -1;
+    if (!script_parse_pointer_mods(&c, &time, &has_time, &shift))
+      return -1;
+    (void)shift;
+    if (!has_time)
+      time = host_pointer_script_next_time(h);
+    if (strcmp(cmd, "right-down-at") == 0)
+      host_pointer_script_right_down(h, lx, ly, time);
+    else if (strcmp(cmd, "right-up-at") == 0)
+      host_pointer_script_right_up(h, lx, ly, time);
+    else
+      host_pointer_script_right_click(h, lx, ly, time);
+  }
   else if (strcmp(cmd, "click-at") == 0 ||
            strcmp(cmd, "shift-click-at") == 0) {
     char *c = trim_script_rest(rest);
@@ -2550,6 +2577,10 @@ man_script_done:
   }
   else if (strcmp(cmd, "disk-popup") == 0) {
     if (host_disk_popup_script(h, rest) != 0)
+      return -1;
+  }
+  else if (strcmp(cmd, "context-menu") == 0) {
+    if (host_context_menu_script(h, rest) != 0)
       return -1;
   }
   else if (strcmp(cmd, "options") == 0) {

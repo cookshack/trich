@@ -234,7 +234,7 @@ one(nameLines, / name="close tab" key="" contexts=service description="Close act
 
 // Editable focus.
 one([ step(2).line ], /active_kind=editable active_title="parser.go"/, 'open parser.go editable')
-one(step(3).overlays, /execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|top of pane" .*mode=editable$/, 'editable pane overlay filter')
+one(step(3).overlays, /execute_overlay active=1 kind=execute needle="pane" count=9 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|run this code in other pane\|run this line in other pane\|top of pane" .*mode=editable$/, 'editable pane overlay filter')
 none(step(3).results, /host_prompt_result/, 'editable overlay open no result')
 const editableFull = namesFromOverlay(step(5).overlays, 'editable full overlay')
 if (editableFull.length < 40)
@@ -257,7 +257,7 @@ hasNone(editableFull, [
 one(step(7).overlays, /needle="save" count=4 selection=0 command="save" results="save\|save and exit\|save and relaunch\|save as" .*mode=editable$/, 'editable save filter')
 one(step(9).overlays, /needle="query replace" count=1 selection=0 command="query replace" results="query replace" .*mode=editable$/, 'editable query replace filter')
 one(step(11).overlays, /needle="dir" count=3 selection=0 command="dir open other pane" results="dir open other pane\|open dir\|open directory" .*mode=editable$/, 'editable dir filter excludes dir commands')
-one(step(13).overlays, /needle="code" count=3 selection=0 command="code" results="code\|new code session\|run this code in shell" .*mode=editable$/, 'editable code filter finds code/new code session/run this code in shell')
+one(step(13).overlays, /needle="code" count=4 selection=0 command="code" results="code\|new code session\|run this code in other pane\|run this code in shell" .*mode=editable$/, 'editable code filter finds code/new code session/run this code in shell')
 one(step(17).commands, /host_command kind=execute command="save" source=prompt context=service ok=1 result=ok .*mode=editable$/, 'editable Enter executes save')
 one(step(17).reqs, /op=save /, 'editable save request')
 const seqEditable = seqOf(step(17))

@@ -276,10 +276,12 @@ function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
 // 1: command table entries are Trich-like editable-only service commands.
 const listLines = step(1).lists
 one(listLines, / host_command_list .* name="run this line" key="" contexts=service .*modes=editable$/, 'run this line list entry')
+one(listLines, / host_command_list .* name="run this line in other pane" key="" contexts=service .*modes=editable$/, 'run this line other pane list entry')
 one(listLines, / host_command_list .* name="run this code in shell" key="" contexts=service .*modes=editable$/, 'run this code list entry')
+one(listLines, / host_command_list .* name="run this code in other pane" key="" contexts=service .*modes=editable$/, 'run this code other pane list entry')
 one(listLines, / host_command_list .* name="run this region in shell" key="" contexts=service .*modes=editable$/, 'run this region list entry')
-one(step(3).overlays, /execute_overlay .*needle="run this line" count=1 .*command="run this line"/, 'run this line overlay')
-one(step(5).overlays, /execute_overlay .*needle="run this code" count=1 .*command="run this code in shell"/, 'run this code overlay')
+one(step(3).overlays, /execute_overlay .*needle="run this line" count=2 .*command="run this line" results="run this line\|run this line in other pane"/, 'run this line overlay')
+one(step(5).overlays, /execute_overlay .*needle="run this code" count=2 .*command="run this code in other pane" results="run this code in other pane\|run this code in shell"/, 'run this code overlay')
 one(step(7).overlays, /execute_overlay .*needle="run this region" count=1 .*command="run this region in shell"/, 'run this region overlay')
 
 // 9-10: run this line runs the current line in source buffer cwd; command

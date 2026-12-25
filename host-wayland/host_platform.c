@@ -3032,6 +3032,7 @@ static ShmBuffer *pick_buffer(Host *h) {
 
 int host_apply_pending_resize(Host *h) {
   if (h->pending_resize && h->mapped) {
+    host_context_menu_cancel(h, "resize", "resize");
     if (h->buffers_allocated) {
       /* These callbacks belong to frames committed at the retired size. A
        * NULL commit tears down the surface content and the compositor does not

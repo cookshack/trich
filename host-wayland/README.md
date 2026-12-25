@@ -6673,10 +6673,11 @@ The host implements Bred `ext/spell` observable command parity offline in C
   with title `Check spelling of` (Enter trims/checks the bounded prompt text;
   Escape/C-g cancels with no mutation/log-redacted result); `spell check word
   at point` is bound to `A-$` (Alt+Shift+4, rawkey/script/profile/describe-key/
-  A-x/command-list dispatch); `spell check word at click` is the documented
-  context-click hook. The native host has no right-click context menu, so the
-  click command logs `spell_click ... context_menu=none fallback=point` and
-  checks the current/clicked point without mutating the buffer.
+  A-x/command-list dispatch); `spell check word at click` is the context-menu
+  hook (todo 160). When invoked from the context menu it checks the clicked
+  word without moving point/selection (`spell_click ... context_menu=click
+  fallback=none`); invoked directly it logs `context_menu=none fallback=point`
+  and checks the current point without mutating the buffer.
 - Word extraction mirrors Bred `wordAt(line, pos)`: space-delimited token;
   empty line or cursor exactly on a space yields no word (`??`, structured
   `reason=no_word`/`noop` log); cursor at token end or past EOL walks back to
@@ -6720,10 +6721,10 @@ The host implements Bred `ext/spell` observable command parity offline in C
   token/buffer non-leak. Existing `tests/099-globalkeys.sh` checks command-list
   metadata/describe-key/A-$ dispatch, `test-keys.sh` checks real rawkey
   Alt+Shift+4 + describe-key, and `tests/101-messages.sh` checks spell say/yell
-  Messages-view entries/redaction. Residual limitations: no native right-click
-  Spell Check Word context-menu item (click command uses the point fallback),
-  and no bigram compound suggestions (ASCII lowercase single-word dictionary
-  only).
+  Messages-view entries/redaction. The native right-click context menu (todo
+  160) exposes the Spell Check Word item and routes it through this click
+  command. Residual limitation: no bigram compound suggestions (ASCII
+  lowercase single-word dictionary only).
 
 ## Native Describe Key buffer and ASCII chart utility (todo 131)
 
@@ -6776,3 +6777,72 @@ and no service mutation ops); affected existing key/edit tests
 `171-close-all-buffers.sh`) now close the focused Describe Key view before
 continuing normal keys/actions, with their fixed step/PPM references and
 status/no-mutation log expectations adjusted, preserving original assertions.
+
+## Native right-click context menu (todo 160)
+
+The host implements a native Bred-compatible right-click context menu
+(`host_commands.c`/`host_render.c`/`host_input.c`/`host_internal.h`, no
+`logic-go` changes):
+
+- **Open/capture and geometry.** Wayland `BTN_RIGHT` press opens a window-local
+  `.bred-context` overlay at the pointer (release is logged as
+  `pointer_right phase=release` without side effects; middle/left/motion never
+  leak through while open, and right-click leaves buffer point/selection/source
+  untouched). The clicked pane/view/surface/buffer is captured at open so
+  actions run against that clicked pane even when another split pane is
+  focused. Geometry is derived from visible item names/key hints at the current
+  scale/zoom/narrow size, clamped inside the window, with vertical scrolling
+  (`scroll`, `max_scroll`, keyboard reveal) when taller than the window. Items
+  use the palette overlay background/border/selected colors (dark/light/
+  modern-dark/modern-light), item rows with name + key hint
+  (`host_context_menu_item ... name=... cmd=... key=...`), disabled styling,
+  separators, hover/active highlight, parent/bury icons, and partial/full
+  redraw parity with scene hashing.
+- **Items and actions.** Mode/surface items for Dir (`Edit`, `Open in Other
+  Pane`, `Refresh`), Markdown (`Edit Source`, `Reload`, plus `Open Link` when a
+  link is selected), Output (`Rerun Command` when idle), Processes (`Details`,
+  `Refresh`), and Code (`Prompt`, `Interrupt`); parent (`⋀`) and bury (`⟱`)
+  icon actions for service panes; Cut/Copy/Paste enabled by editable/selection/
+  clipboard state (read-only role never cuts/pastes) through the existing
+  clipboard/PRIMARY/editops commands; `Spell Check Word` routed to the 151
+  `spell check word at click` command at the clicked line/column; `Run This
+  Line In Shell` / `Run This Line In Other Pane` and, when code is detected at
+  the click (fenced block or inline backticks), `Run This Code In Shell` /
+  `Run This Code In Other Pane` routed through the existing shell-run service
+  requests (no host shell/git subprocess, other-pane placement uses pane
+  next/split and refocuses the clicked pane). Disabled items log
+  `event=disabled ... no_mutation=1` and never execute; enabled actions close
+  the menu, focus the clicked pane if needed, and perform exactly one
+  command/request (`event=action ... ok=... result=...`).
+- **Omitted items (documented).** Annotate is omitted because the current
+  read-only VC service contract has no annotate/blame view or command to open;
+  Hex is omitted because no real hex viewer command exists; Inspect Element /
+  Dom And Css Right are Electron devtools-only and intentionally not exposed in
+  the native host.
+- **Commands, keys, precedence and lifecycle.** `context menu` (unbound
+  default) opens at the pointer with a focused-pane fallback for
+  A-x/profile/describe-key/command-list parity. Script hooks:
+  `right-click-at`, `right-down-at`, `right-up-at`, and `context-menu
+  <open [x y]|click <x> <y>|hover <x> <y>|select <i>|activate [i]|key <k>|
+  next|prev|down|up|enter|submit|cancel|close|scroll <delta>|status>`.
+  Up/Down/Tab/C-n/C-p/Home/End/Enter/Space navigate/activate, Escape/C-g or
+  another key cancels safely with no mutation. Escape/C-g, outside click,
+  keyboard focus loss, compositor resize, pane/view close or change (service
+  snapshot validation), and scroll when the menu cannot scroll cancel/close
+  safely (`event=cancel reason=... no_mutation=1`). The menu takes pointer/key
+  precedence over prompts, popups, modeline and window controls; pointer
+  hover/click uses its exclusive hit rectangle and pointer cursor only switches
+  to pointer over enabled items. Logs are bounded/redacted and carry no
+  secrets, tokens, raw file contents or raw paths.
+- **Coverage.** `tests/184-context-menu.sh` covers open/cancel/key/outside/
+  disabled no-mutation and point/selection preservation, item set/key hints/
+  enable matrix, Cut/Copy/Paste action + enable transitions, Spell/Run Line/
+  Run Code/Other Pane command dispatch, clicked-pane targeting in splits,
+  parent/bury, Dir/Output mode items, clamp/narrow/tiny/scroll/cursor/scale2,
+  four-palette PPM colors, partial/full redraw parity, resize/view-close
+  invalidation, core/A-x/profile/describe-key/command parity, redaction/no
+  token/content leak, and `host_unit_tests.c` pure layout/hash/code-at-click
+  checks. Residual limitations: no Annotate/Hex/devtools items as above; the
+  menu models the built-in host surfaces rather than arbitrary plugin
+  `mode.context` declarations, and `host_context_code_at_click` bounds its
+  fence scan to the first 2048 lines.

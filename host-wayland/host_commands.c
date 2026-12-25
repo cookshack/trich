@@ -9045,11 +9045,11 @@ static void host_spell_no_word(Host *h, const char *mode, const char *source,
   h->redraw_needed = 1;
 }
 
-static const char *host_spell_service_line(Host *h,
-                                           const ServiceViewEntry *e,
-                                           size_t *len_out) {
+static const char *host_spell_service_line_at(Host *h,
+                                              const ServiceViewEntry *e,
+                                              int line,
+                                              size_t *len_out) {
   const char *text;
-  int line;
   size_t p;
   size_t len;
 
@@ -9057,7 +9057,8 @@ static const char *host_spell_service_line(Host *h,
     *len_out = 0;
   if (!e)
     return NULL;
-  line = e->point_line >= 0 ? e->point_line : 0;
+  if (line < 0)
+    line = 0;
   if (e->has_buffer_text && e->text) {
     text = e->text;
     len = strlen(text);
@@ -9148,6 +9149,9 @@ static HostCmdResult host_spell_at_point(Host *h, const char *mode,
   const char *src;
   int line = -1;
   int col = 0;
+  int click_ctx = 0;
+  int click_line = -1;
+  int click_col = 0;
   int have = 0;
 
   if (!h)
@@ -9155,9 +9159,12 @@ static HostCmdResult host_spell_at_point(Host *h, const char *mode,
   src = source ? source : host_action_source(h, "command");
   surface = host_command_surface_name(h);
   if (strcmp(mode ? mode : "", "click") == 0) {
-    printf("info spell_click surface=%s context=%s context_menu=none "
-           "fallback=point no_mutation=1 source=%s\n",
-           surface, host_spell_context_name(h), src);
+    if (host_context_menu_click_target(h, &click_line, &click_col))
+      click_ctx = 1;
+    printf("info spell_click surface=%s context=%s context_menu=%s "
+           "fallback=%s no_mutation=1 source=%s\n",
+           surface, host_spell_context_name(h),
+           click_ctx ? "click" : "none", click_ctx ? "none" : "point", src);
     fflush(stdout);
   }
   if (h->svc) {
@@ -9169,9 +9176,15 @@ static HostCmdResult host_spell_at_point(Host *h, const char *mode,
       host_spell_no_word(h, mode, src, surface, 0, 0, "not_editable");
       return HOST_CMD_NOOP;
     }
-    line = e->point_line >= 0 ? e->point_line : 0;
-    col = e->point_col >= 0 ? e->point_col : 0;
-    lt = host_spell_service_line(h, e, &llen);
+    if (click_ctx) {
+      line = click_line;
+      col = click_col;
+    }
+    else {
+      line = e->point_line >= 0 ? e->point_line : 0;
+      col = e->point_col >= 0 ? e->point_col : 0;
+    }
+    lt = host_spell_service_line_at(h, e, line, &llen);
     have = lt && lt != NULL &&
            host_spell_word_at_point(lt, llen, col, word, sizeof(word));
   }
@@ -9742,6 +9755,1779 @@ void host_command_source_info(const Host *h, const HostCommand *cmd,
   }
 }
 
+/* ---------- todo 160: Bred-style right-click context menu ---------- */
+
+static const char *host_context_entry_surface(const ServiceViewEntry *e) {
+  if (!e)
+    return "service";
+  if (e->has_builtin && e->builtin_surface) {
+    int dk = host_special_kind_for_surface(e->builtin_surface);
+
+    if (dk == HOST_SPECIAL_VIEW_DOCKER)
+      return "docker";
+    if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS)
+      return "docker-details";
+  }
+  if (host_entry_is_dir(e))
+    return "dir";
+  if (host_entry_is_code(e))
+    return "code";
+  if (host_entry_is_editable(e))
+    return "editable";
+  if (host_entry_is_output(e))
+    return "output";
+  if (host_entry_is_processes(e))
+    return "processes";
+  if (host_entry_is_markdown(e))
+    return "markdown";
+  return "service";
+}
+
+static HostContextMenuItem *host_context_add_item(HostContextMenu *m,
+                                                  int kind,
+                                                  const char *name,
+                                                  const char *cmd) {
+  HostContextMenuItem *it;
+
+  if (!m || m->n_items >= HOST_CONTEXT_MENU_MAX_ITEMS)
+    return NULL;
+  it = &m->items[m->n_items++];
+  memset(it, 0, sizeof(*it));
+  it->kind = kind;
+  it->enabled = 1;
+  if (name)
+    snprintf(it->name, sizeof(it->name), "%s", name);
+  if (cmd)
+    snprintf(it->cmd, sizeof(it->cmd), "%s", cmd);
+  return it;
+}
+
+static void host_context_add_separator(HostContextMenu *m) {
+  HostContextMenuItem *it;
+
+  if (!m || m->n_items <= 0)
+    return;
+  if (m->items[m->n_items - 1].kind == HOST_CONTEXT_ITEM_SEPARATOR)
+    return;
+  it = host_context_add_item(m, HOST_CONTEXT_ITEM_SEPARATOR, "", "");
+  if (it)
+    it->enabled = 0;
+}
+
+static int host_context_cmd_available(Host *h, const char *surface,
+                                      const char *cmd, const char **out_key,
+                                      int *out_ctx_ok) {
+  const HostCommand *c = host_command_find_name(h, cmd);
+
+  if (out_key)
+    *out_key = "";
+  if (out_ctx_ok)
+    *out_ctx_ok = 0;
+  if (!c)
+    return 0;
+  if (out_key)
+    *out_key = c->key ? c->key : "";
+  if (out_ctx_ok)
+    *out_ctx_ok = host_command_matches_surface(c, h, surface ? surface : "service");
+  return 1;
+}
+
+static int host_context_item_from_cmd(Host *h, HostContextMenu *m,
+                                      const char *surface, const char *name,
+                                      const char *cmd, int state_ok) {
+  HostContextMenuItem *it;
+  const char *key = "";
+  int ctx_ok = 0;
+  int found;
+
+  it = host_context_add_item(m, HOST_CONTEXT_ITEM_ITEM, name, cmd);
+  if (!it)
+    return 0;
+  found = host_context_cmd_available(h, surface, cmd, &key, &ctx_ok);
+  if (key && key[0])
+    snprintf(it->key, sizeof(it->key), "%s", key);
+  it->enabled = found && ctx_ok && state_ok;
+  return it->enabled;
+}
+
+static int host_context_entry_has_selection(Host *h,
+                                            const ServiceViewEntry *e) {
+  if (h && h->svc) {
+    if (!e || !e->has_mark || !e->mark_active)
+      return 0;
+    if (e->has_point_offset)
+      return e->mark != e->point_offset;
+    return 1;
+  }
+  if (h && h->core)
+    return slice_has_mark(h->core) && slice_mark_active(h->core) &&
+           slice_mark(h->core) != slice_point(h->core);
+  return 0;
+}
+
+static int host_context_clipboard_available(const Host *h) {
+  if (!h)
+    return 0;
+  if (h->clipboard_text && h->clipboard_len > 0)
+    return 1;
+  if (h->selection_available && h->selection_offer)
+    return 1;
+  return 0;
+}
+
+static int host_context_fence_open(const char *line, char *out_ch,
+                                   int *out_run) {
+  int indent = 0;
+  const char *p = line ? line : "";
+  char ch;
+  int run = 0;
+
+  while (*p == ' ' || *p == '\t') {
+    indent++;
+    p++;
+  }
+  if (!*p || indent > 3)
+    return 0;
+  ch = *p;
+  if (ch != '`' && ch != '~')
+    return 0;
+  while (p[run] == ch)
+    run++;
+  if (run < 3)
+    return 0;
+  if (ch == '`' && strchr(p + run, '`') != NULL)
+    return 0;
+  if (out_ch)
+    *out_ch = ch;
+  if (out_run)
+    *out_run = run;
+  return 1;
+}
+
+static int host_context_fence_close(const char *line, char ch, int run) {
+  int indent = 0;
+  const char *p = line ? line : "";
+  int r = 0;
+
+  while (*p == ' ' || *p == '\t') {
+    indent++;
+    p++;
+  }
+  if (!*p || indent > 3)
+    return 0;
+  while (p[r] == ch)
+    r++;
+  if (r < run)
+    return 0;
+  for (; p[r]; r++)
+    if (p[r] != ' ' && p[r] != '\t')
+      return 0;
+  return 1;
+}
+
+/* Bred WodeAt.codeAtCoords / service markdownCodeAt equivalent for the clicked
+ * editable line: fenced code block (open..close inclusive) or inline backtick
+ * span at the click column. Bounded scan; no mutation/requests. */
+int host_context_code_at_click(const Host *h, const ServiceViewEntry *ae,
+                               int line, int col) {
+  const char *lt;
+  int total;
+  int limit;
+  int i;
+  int idx = 0;
+
+  if (!ae || !host_entry_is_editable(ae) || line < 0)
+    return 0;
+  total = service_entry_line_count(ae);
+  if (total < 1)
+    return 0;
+  if (line >= total)
+    line = total - 1;
+  limit = total;
+  if (limit > 2048)
+    limit = 2048;
+  /* Walk fence blocks from the top (bounded) to know whether the clicked row
+   * sits inside one. */
+  i = 0;
+  while (i < limit && i <= line) {
+    char ch = 0;
+    int run = 0;
+    int close_line = -1;
+
+    lt = host_entry_line_for_render((Host *)h, ae, i);
+    if (!lt) {
+      i++;
+      continue;
+    }
+    if (!host_context_fence_open(lt, &ch, &run)) {
+      i++;
+      continue;
+    }
+    if (line == i)
+      return 1;
+    {
+      int j;
+
+      for (j = i + 1; j < limit; j++) {
+        const char *cl = host_entry_line_for_render((Host *)h, ae, j);
+
+        if (!cl)
+          break;
+        if (host_context_fence_close(cl, ch, run)) {
+          close_line = j;
+          break;
+        }
+      }
+    }
+    if (close_line < 0) {
+      /* Unclosed fence runs to the end of the buffer. */
+      return line > i ? 1 : 0;
+    }
+    if (line <= close_line)
+      return 1;
+    i = close_line + 1;
+  }
+  /* Not in a fence: inline backtick spans on the clicked line. */
+  lt = host_entry_line_for_render((Host *)h, ae, line);
+  if (!lt)
+    return 0;
+  {
+    const char *p = lt;
+
+    while (*p) {
+      int start;
+      int run;
+      const char *q;
+      int close_end = -1;
+
+      if (*p != '`') {
+        p++;
+        idx++;
+        continue;
+      }
+      start = idx;
+      run = 0;
+      while (*p == '`') {
+        run++;
+        p++;
+        idx++;
+      }
+      q = p;
+      {
+        int qidx = idx;
+
+        while (*q) {
+          if (*q == '`') {
+            const char *cs = q;
+            int cr = 0;
+            int cidx = qidx;
+
+            while (*q == '`') {
+              cr++;
+              q++;
+              qidx++;
+            }
+            if (cr == run) {
+              close_end = cidx + cr;
+              (void)cs;
+              break;
+            }
+          }
+          else {
+            q++;
+            qidx++;
+          }
+        }
+      }
+      if (close_end >= 0) {
+        if (col >= start && col < close_end)
+          return 1;
+        p = lt + close_end;
+        idx = close_end;
+      }
+      else
+        break;
+    }
+  }
+  return 0;
+}
+
+static int host_context_click_target(Host *h, const ServiceView *v,
+                                     const ServicePane *p,
+                                     const ServiceViewEntry *ae, int bx, int by,
+                                     int *out_line, int *out_col,
+                                     int *out_has) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int cell_w;
+  int line_h;
+  int cell_row;
+  int content_start;
+  int x0;
+  int base_x0;
+  int gutter_cols;
+  int gutter_right;
+  int text_x0;
+  int raw;
+  int scroll_x;
+  int line;
+  int col;
+
+  *out_line = 0;
+  *out_col = 0;
+  *out_has = 0;
+  if (!h || !p || !ae || !ae->editable || !host_entry_is_editable(ae))
+    return 0;
+  if (h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  line_h = h->line_h;
+  cell_w = (int)llround(h->cell_w);
+  cell_row = (by - h->content_top) / line_h;
+  content_start = p->y + host_pane_modeline_rows(h, p);
+  if (host_prompt_panel_kind(h) && p == service_active_pane(v))
+    content_start += host_prompt_panel_shift_rows(h, p);
+  line = p->first_line + (cell_row - content_start);
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  base_x0 = x0 + 4 * s;
+  gutter_cols = host_entry_gutter_cols(h, ae);
+  gutter_right = gutter_cols > 0
+                     ? base_x0 + (int)llround((double)gutter_cols * h->cell_w)
+                     : base_x0;
+  text_x0 = host_gutter_text_x0(h, base_x0, gutter_cols);
+  (void)cell_w;
+  if (cell_row < content_start) {
+    line = ae->point_line >= 0 ? ae->point_line : 0;
+    col = ae->point_col >= 0 ? ae->point_col : 0;
+    *out_line = line;
+    *out_col = col;
+    *out_has = 1;
+    return 1;
+  }
+  if (gutter_cols > 0 && bx < gutter_right)
+    raw = 0;
+  else
+    raw = (int)floor(((double)bx - (double)text_x0) / h->cell_w);
+  if (raw < 0)
+    raw = 0;
+  scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
+  col = raw + scroll_x;
+  if (line < 0)
+    line = 0;
+  if (service_entry_line_count(ae) > 0 &&
+      line >= service_entry_line_count(ae))
+    line = service_entry_line_count(ae) - 1;
+  *out_line = line;
+  *out_col = col;
+  *out_has = 1;
+  return 1;
+}
+
+static int host_context_find_click_pane(const Host *h, const ServiceView *v,
+                                        double lx, double ly,
+                                        const ServicePane **out_pane,
+                                        int *out_fallback) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int bx = (int)floor(lx * (double)s);
+  int by = (int)floor(ly * (double)s);
+  int i;
+
+  *out_pane = NULL;
+  if (out_fallback)
+    *out_fallback = 0;
+  if (!h || !v)
+    return 0;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    int x0;
+    int y0;
+    int x1;
+    int y1;
+
+    if (p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (bx >= x0 && bx < x1 && by >= y0 && by < y1) {
+      *out_pane = p;
+      return 1;
+    }
+  }
+  *out_pane = service_active_pane(v);
+  if (out_fallback && *out_pane)
+    *out_fallback = 1;
+  return *out_pane != NULL;
+}
+
+static int host_context_mode_items(Host *h, HostContextMenu *m,
+                                   const ServiceViewEntry *ae,
+                                   const char *surface) {
+  int count = 0;
+
+  if (!h || !m || !ae)
+    return 0;
+  if (host_entry_is_output(ae)) {
+    if (!ae->output_running && ae->output_command &&
+        ae->output_command[0]) {
+      host_context_item_from_cmd(h, m, surface, "Rerun Command",
+                                 "rerun command", 1);
+      count++;
+    }
+  }
+  else if (host_entry_is_dir(ae)) {
+    host_context_item_from_cmd(h, m, surface, "Edit", "dir edit", 1);
+    host_context_item_from_cmd(h, m, surface, "Open in Other Pane",
+                               "dir open other pane", 1);
+    host_context_item_from_cmd(h, m, surface, "Refresh", "dir refresh", 1);
+    count += 3;
+  }
+  else if (host_entry_is_markdown(ae)) {
+    host_context_item_from_cmd(h, m, surface, "Edit Source",
+                               "markdown edit", 1);
+    host_context_item_from_cmd(h, m, surface, "Reload", "markdown reload", 1);
+    if (h->host_markdown_view[0] && ae->id &&
+        strcmp(h->host_markdown_view, ae->id) == 0 &&
+        h->host_markdown_link >= 0) {
+      host_context_item_from_cmd(h, m, surface, "Open Link",
+                                 "markdown link open", 1);
+      count++;
+    }
+    count += 2;
+  }
+  else if (host_entry_is_processes(ae)) {
+    host_context_item_from_cmd(h, m, surface, "Details", "top detail", 1);
+    host_context_item_from_cmd(h, m, surface, "Refresh", "top refresh", 1);
+    count += 2;
+  }
+  else if (host_entry_is_code(ae)) {
+    host_context_item_from_cmd(h, m, surface, "Prompt", "code prompt", 1);
+    host_context_item_from_cmd(h, m, surface, "Interrupt", "code interrupt",
+                               1);
+    count += 2;
+  }
+  return count;
+}
+
+static void host_context_menu_log_items(const Host *h, const char *event,
+                                        const HostContextMenu *m) {
+  int i;
+
+  (void)h;
+  if (!m)
+    return;
+  for (i = 0; i < m->n_items; i++) {
+    const HostContextMenuItem *it = &m->items[i];
+    char name[HOST_CONTEXT_MENU_NAME_CAP];
+    char cmd[HOST_CONTEXT_MENU_CMD_CAP];
+    char key[HOST_CONTEXT_MENU_KEY_CAP];
+    const char *kind = "item";
+
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR)
+      kind = "separator";
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_PARENT)
+      kind = "icon-parent";
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_BURY)
+      kind = "icon-bury";
+    log_escape_text_limit(it->name, name, sizeof(name), 80);
+    log_escape_text_limit(it->cmd, cmd, sizeof(cmd), 60);
+    log_escape_text_limit(it->key, key, sizeof(key), 30);
+    printf("info host_context_menu_item event=%s index=%d kind=%s name=\"%s\" "
+           "cmd=\"%s\" key=\"%s\" enabled=%d visible=%d x=%d y=%d w=%d h=%d\n",
+           event ? event : "open", i, kind, name, cmd, key, it->enabled,
+           it->visible, it->x0, it->y0, it->x1 - it->x0, it->y1 - it->y0);
+    fflush(stdout);
+  }
+}
+
+static void host_context_menu_log_open(Host *h, const HostContextMenu *m,
+                                       const char *source, int fallback) {
+  char pane[128];
+  char view[160];
+  char surface[64];
+  int s = h && h->scale > 0 ? h->scale : 1;
+
+  if (!h || !m)
+    return;
+  log_escape_text_limit(m->pane, pane, sizeof(pane), 80);
+  log_escape_text_limit(m->view, view, sizeof(view), 120);
+  log_escape_text_limit(m->surface, surface, sizeof(surface), 40);
+  printf("info host_context_menu event=open source=%s pane=%s view=%s "
+         "surface=%s editable=%d focused=%d pane_known=%d view_known=%d "
+         "fallback=%d scale=%d click_x=%d click_y=%d x=%d y=%d w=%d h=%d "
+         "border=%d row_h=%d content_h=%d view_h=%d scroll=%d max_scroll=%d "
+         "rows=%d selected=%d items=%d click_line=%d click_col=%d has_click=%d "
+         "code_at_click=%d selection=%d clipboard=%d readonly_role=%d "
+         "ring=%d theme=%s\n",
+         source ? source : "pointer", pane[0] ? pane : "-", view[0] ? view : "-",
+         surface[0] ? surface : "-", m->editable, m->focused, m->pane_known,
+         m->view_known, fallback, s, m->click_px, m->click_py, m->x0, m->y0,
+         m->x1 - m->x0, m->y1 - m->y0, m->border, m->row_h, m->content_h,
+         m->view_h, m->scroll_px, m->max_scroll, m->n_items, m->selected,
+         m->n_items, m->click_line, m->click_col,
+         m->has_click, m->code_at_click, m->has_selection,
+         m->clipboard_available, m->role_readonly, m->ring_count,
+         host_theme_name(h));
+  fflush(stdout);
+  host_context_menu_log_items(h, "open", m);
+}
+
+int host_context_menu_layout(Host *h) {
+  HostContextMenu *m;
+  int s;
+  int W;
+  int H;
+  int cell = 0;
+  int line_h;
+  int widest = 0;
+  int sum_h = 0;
+  int i;
+  int margin;
+  int max_w;
+  int max_h;
+  int desired_w;
+  int desired_h;
+  int cur_y;
+  int box_w;
+  int box_h;
+  int bx;
+  int by;
+
+  if (!h)
+    return 0;
+  m = &h->context_menu;
+  if (!m->active)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width > 0 ? h->width * s : 0;
+  H = h->height > 0 ? h->height * s : 0;
+  if (W <= 0 || H <= 0)
+    return 0;
+  line_h = h->line_h > 0 ? h->line_h : 16 * s;
+  cell = (int)llround(h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s);
+  if (cell < 1)
+    cell = 1;
+  m->border = s;
+  m->row_h = line_h + 4 * s;
+  m->sep_h = 5 * s;
+  m->icon_h = m->row_h > 18 * s ? m->row_h : 18 * s;
+  m->icon_w = (int)llround(3.0 * (double)cell);
+  if (m->icon_w < 18 * s)
+    m->icon_w = 18 * s;
+  m->pad_left = 8 * s;
+  m->pad_right = 8 * s;
+  m->pad_top = 3 * s;
+  m->gap = 8 * s;
+  desired_w = 0;
+  for (i = 0; i < m->n_items; i++) {
+    HostContextMenuItem *it = &m->items[i];
+    int w = 0;
+
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR)
+      continue;
+    if (it->kind == HOST_CONTEXT_ITEM_ICON_PARENT ||
+        it->kind == HOST_CONTEXT_ITEM_ICON_BURY) {
+      w = 2 * m->icon_w;
+    }
+    else {
+      int name_cols = display_width_segment(it->name, strlen(it->name), NULL);
+      int key_cols = it->key[0]
+                         ? display_width_segment(it->key, strlen(it->key), NULL)
+                         : 0;
+
+      w = m->pad_left + name_cols * cell +
+          (key_cols > 0 ? m->gap + key_cols * cell : 0) + m->pad_right;
+    }
+    if (w > widest)
+      widest = w;
+  }
+  if (widest < 80 * s)
+    widest = 80 * s;
+  margin = 10 * s;
+  max_w = W - 2 * margin;
+  if (max_w < 8 * s)
+    max_w = W;
+  desired_w = widest < max_w ? widest : max_w;
+  if (desired_w < 4 * s)
+    desired_w = 4 * s;
+  /* Desired content height. Icons are one shared row. */
+  for (i = 0; i < m->n_items; i++) {
+    HostContextMenuItem *it = &m->items[i];
+
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR)
+      sum_h += m->sep_h;
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_PARENT) {
+      sum_h += m->icon_h;
+    }
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_BURY) {
+      /* paired with the preceding parent icon row */
+    }
+    else
+      sum_h += m->row_h;
+  }
+  desired_h = m->border * 2 + m->pad_top + sum_h;
+  max_h = H - 2 * margin;
+  if (max_h < m->border * 2 + m->pad_top + m->row_h)
+    max_h = H;
+  box_w = desired_w;
+  box_h = desired_h <= max_h ? desired_h : max_h;
+  if (box_h < m->border * 2 + m->pad_top + s)
+    box_h = m->border * 2 + m->pad_top + s;
+  if (box_h > H)
+    box_h = H;
+  bx = m->click_px;
+  by = m->click_py;
+  if (bx + box_w > W)
+    bx = W - box_w - margin;
+  if (by + box_h > H)
+    by = H - box_h - margin;
+  if (bx < 0)
+    bx = 0;
+  if (by < 0)
+    by = 0;
+  if (bx + box_w > W)
+    box_w = W - bx;
+  if (by + box_h > H)
+    box_h = H - by;
+  m->x0 = bx;
+  m->y0 = by;
+  m->x1 = bx + box_w;
+  m->y1 = by + box_h;
+  m->content_y0 = m->y0 + m->border + m->pad_top;
+  m->content_y1 = m->y1 - m->border;
+  if (m->content_y1 < m->content_y0)
+    m->content_y1 = m->content_y0;
+  m->view_h = m->content_y1 - m->content_y0;
+  m->content_h = sum_h;
+  m->max_scroll = sum_h > m->view_h ? sum_h - m->view_h : 0;
+  if (m->scroll_px < 0)
+    m->scroll_px = 0;
+  if (m->scroll_px > m->max_scroll)
+    m->scroll_px = m->max_scroll;
+  cur_y = m->content_y0 - m->scroll_px;
+  for (i = 0; i < m->n_items; i++) {
+    HostContextMenuItem *it = &m->items[i];
+
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR) {
+      it->x0 = m->x0 + m->border;
+      it->x1 = m->x1 - m->border;
+      it->y0 = cur_y;
+      it->y1 = cur_y + m->sep_h;
+      cur_y += m->sep_h;
+    }
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_PARENT) {
+      it->x0 = m->x0 + m->border + m->pad_left;
+      it->x1 = it->x0 + m->icon_w;
+      it->y0 = cur_y;
+      it->y1 = cur_y + m->icon_h;
+    }
+    else if (it->kind == HOST_CONTEXT_ITEM_ICON_BURY) {
+      it->x0 = m->x0 + m->border + m->pad_left + m->icon_w;
+      it->x1 = it->x0 + m->icon_w;
+      it->y0 = cur_y;
+      it->y1 = cur_y + m->icon_h;
+      cur_y += m->icon_h;
+    }
+    else {
+      it->x0 = m->x0 + m->border;
+      it->x1 = m->x1 - m->border;
+      it->y0 = cur_y;
+      it->y1 = cur_y + m->row_h;
+      cur_y += m->row_h;
+    }
+    it->visible = it->y1 > m->content_y0 && it->y0 < m->content_y1 &&
+                  it->x1 > it->x0 && it->y1 > it->y0;
+  }
+  return 1;
+}
+
+int host_context_menu_active(const Host *h) {
+  return h && h->context_menu.active;
+}
+
+static void host_context_menu_mark_dirty(Host *h) {
+  if (!h)
+    return;
+  h->redraw_needed = 1;
+  if (h->canvas_valid)
+    h->redraw_partial_ok = 1;
+}
+
+static void host_context_menu_close_clear(Host *h) {
+  if (!h)
+    return;
+  h->context_menu.active = 0;
+  h->context_menu.selected = -1;
+  h->context_menu.hover = -1;
+  h->context_menu.render_key[0] = '\0';
+  host_context_menu_mark_dirty(h);
+}
+
+void host_context_menu_cancel(Host *h, const char *reason, const char *source) {
+  char pane[128];
+  char view[160];
+  char reasonbuf[64];
+
+  if (!h || !h->context_menu.active)
+    return;
+  log_escape_text_limit(h->context_menu.pane, pane, sizeof(pane), 80);
+  log_escape_text_limit(h->context_menu.view, view, sizeof(view), 120);
+  log_escape_text_limit(reason ? reason : "", reasonbuf, sizeof(reasonbuf), 48);
+  printf("info host_context_menu event=cancel reason=%s source=%s pane=%s "
+         "view=%s surface=%s selected=%d hover=%d no_mutation=1\n",
+         reasonbuf[0] ? reasonbuf : "-", source ? source : "pointer",
+         pane[0] ? pane : "-", view[0] ? view : "-",
+         h->context_menu.surface[0] ? h->context_menu.surface : "-",
+         h->context_menu.selected, h->context_menu.hover);
+  fflush(stdout);
+  host_context_menu_close_clear(h);
+}
+
+void host_context_menu_validate(Host *h) {
+  HostContextMenu *m;
+
+  if (!h || !h->context_menu.active)
+    return;
+  m = &h->context_menu;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = NULL;
+    int i;
+
+    if (!v) {
+      host_context_menu_cancel(h, "detached", "validate");
+      return;
+    }
+    if (m->pane_known && m->pane[0]) {
+      for (i = 0; i < v->n_panes; i++) {
+        if (v->panes[i].id && strcmp(v->panes[i].id, m->pane) == 0) {
+          p = &v->panes[i];
+          break;
+        }
+      }
+      if (!p) {
+        host_context_menu_cancel(h, "pane_closed", "validate");
+        return;
+      }
+      if (m->view_known && m->view[0] &&
+          (!p->view || strcmp(p->view, m->view) != 0)) {
+        host_context_menu_cancel(h, "view_changed", "validate");
+        return;
+      }
+    }
+    if (m->view_known && m->view[0] &&
+        service_view_find_entry(v, m->view) == NULL) {
+      host_context_menu_cancel(h, "view_closed", "validate");
+      return;
+    }
+  }
+  else if (!h->core) {
+    host_context_menu_cancel(h, "closed", "validate");
+  }
+}
+
+int host_context_menu_open(Host *h, double lx, double ly, const char *source) {
+  HostContextMenu *m;
+  const ServiceView *v = NULL;
+  const ServicePane *p = NULL;
+  const ServiceViewEntry *ae = NULL;
+  const char *surface = "service";
+  int s;
+  int fallback = 0;
+  int editable = 0;
+  int focused = 0;
+  int has_sel = 0;
+  int has_clip = 0;
+  int role_ro = 0;
+  int ring = 0;
+  int click_line = 0;
+  int click_col = 0;
+  int has_click = 0;
+  int code_at_click = 0;
+  int mode_added = 0;
+  const char *src = source ? source : "pointer";
+  HostContextMenuItem *it;
+  const char *key = "";
+  int ctx_ok = 0;
+  int found;
+
+  if (!h)
+    return 0;
+  if (h->context_menu.active)
+    host_context_menu_cancel(h, "reopen", src);
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      (void)host_context_find_click_pane(h, v, lx, ly, &p, &fallback);
+      if (p && p->view)
+        ae = service_view_find_entry(v, p->view);
+      if (!ae)
+        ae = service_active_entry(v);
+    }
+    else {
+      ae = service_active_entry(v);
+      p = NULL;
+    }
+    if (ae) {
+      surface = host_context_entry_surface(ae);
+      editable = ae->editable && host_entry_is_editable(ae);
+      has_sel = host_context_entry_has_selection(h, ae);
+      ring = v->n_ring;
+    }
+    focused = p && p->id && v->active_pane &&
+              strcmp(p->id, v->active_pane) == 0;
+  }
+  else if (h->core) {
+    surface = "core";
+    editable = 1;
+    has_sel = host_context_entry_has_selection(h, NULL);
+  }
+  else {
+    return 0;
+  }
+  has_clip = host_context_clipboard_available(h);
+  role_ro = h->opt.role && strcmp(h->opt.role, "read-only") == 0;
+  m = &h->context_menu;
+  memset(m, 0, sizeof(*m));
+  m->active = 1;
+  m->selected = -1;
+  m->hover = -1;
+  snprintf(m->pane, sizeof(m->pane), "%s", p && p->id ? p->id : "");
+  snprintf(m->view, sizeof(m->view), "%s", ae && ae->id ? ae->id : "");
+  snprintf(m->surface, sizeof(m->surface), "%s", surface);
+  m->pane_known = p != NULL;
+  m->view_known = ae != NULL && ae->id && ae->id[0];
+  m->editable = editable;
+  m->focused = focused;
+  m->has_selection = has_sel;
+  m->clipboard_available = has_clip;
+  m->role_readonly = role_ro;
+  m->ring_count = ring;
+  s = h->scale > 0 ? h->scale : 1;
+  m->click_px = (int)floor(lx * (double)s);
+  m->click_py = (int)floor(ly * (double)s);
+  if (ae && editable) {
+    if (v && p)
+      host_context_click_target(h, v, p, ae, m->click_px, m->click_py,
+                                &click_line, &click_col, &has_click);
+    else {
+      click_line = ae->point_line >= 0 ? ae->point_line : 0;
+      click_col = ae->point_col >= 0 ? ae->point_col : 0;
+      has_click = 1;
+    }
+    if (h->svc)
+      code_at_click = host_context_code_at_click(h, ae, click_line, click_col);
+  }
+  m->click_line = click_line;
+  m->click_col = click_col;
+  m->has_click = has_click;
+  m->code_at_click = code_at_click;
+
+  /* Mode/surface context items (Bred mode.context equivalents). */
+  if (h->svc) {
+    mode_added = host_context_mode_items(h, m, ae, surface);
+    if (mode_added > 0)
+      host_context_add_separator(m);
+  }
+  /* Parent/bury icon row (only for a service pane target). */
+  if (h->svc && m->pane_known) {
+    it = host_context_add_item(m, HOST_CONTEXT_ITEM_ICON_PARENT,
+                               "\xe2\x8b\x80", "parent");
+    found = host_context_cmd_available(h, surface, "parent", &key, &ctx_ok);
+    if (it)
+      it->enabled = found && ctx_ok;
+    it = host_context_add_item(m, HOST_CONTEXT_ITEM_ICON_BURY,
+                               "\xe2\x9f\xb1", "bury");
+    found = host_context_cmd_available(h, surface, "bury", &key, &ctx_ok);
+    if (it)
+      it->enabled = found && ctx_ok;
+    host_context_add_separator(m);
+  }
+  /* Cut/Copy/Paste enable matrix: editable + selection + clipboard. */
+  host_context_item_from_cmd(h, m, surface, "Cut", "cut",
+                             editable && !role_ro && has_sel);
+  host_context_item_from_cmd(h, m, surface, "Copy", "copy",
+                             editable && has_sel);
+  host_context_item_from_cmd(h, m, surface, "Paste", "paste",
+                             editable && !role_ro && has_clip);
+  host_context_add_separator(m);
+  /* Spell Check Word (card 151 backend/command; disabled placeholder when the
+   * command is not registered yet). */
+  if (h->svc || editable) {
+    it = host_context_add_item(m, HOST_CONTEXT_ITEM_ITEM,
+                               "Spell Check Word",
+                               "spell check word at click");
+    found = host_context_cmd_available(h, surface, "spell check word at click",
+                                       &key, &ctx_ok);
+    if (it) {
+      if (key && key[0])
+        snprintf(it->key, sizeof(it->key), "%s", key);
+      it->enabled = found && ctx_ok && editable;
+    }
+    host_context_add_separator(m);
+  }
+  /* Run This Line/Code In Shell / Other Pane for editable targets. */
+  if (h->svc && editable) {
+    host_context_item_from_cmd(h, m, surface, "Run This Line In Shell",
+                               "run this line", 1);
+    host_context_item_from_cmd(h, m, surface, "Run This Line In Other Pane",
+                               "run this line in other pane", 1);
+    if (code_at_click) {
+      host_context_item_from_cmd(h, m, surface, "Run This Code In Shell",
+                                 "run this code in shell", 1);
+      host_context_item_from_cmd(h, m, surface,
+                                 "Run This Code In Other Pane",
+                                 "run this code in other pane", 1);
+    }
+    host_context_add_separator(m);
+  }
+  /* Hex omitted (no real hex viewer command); Inspect Element / Dom And Css
+   * Right are Electron devtools-only and omitted in native. */
+  while (m->n_items > 0 &&
+         m->items[m->n_items - 1].kind == HOST_CONTEXT_ITEM_SEPARATOR)
+    m->n_items--;
+  if (!host_context_menu_layout(h)) {
+    host_context_menu_close_clear(h);
+    return 0;
+  }
+  m->render_key[0] = '\0';
+  host_context_menu_log_open(h, m, src, fallback);
+  host_context_menu_mark_dirty(h);
+  return 1;
+}
+
+static int host_context_item_hit(const HostContextMenu *m, int bx, int by) {
+  int i;
+
+  if (!m || !m->active)
+    return -1;
+  if (bx < m->x0 || bx >= m->x1 || by < m->y0 || by >= m->y1)
+    return -1;
+  if (by < m->content_y0 || by >= m->content_y1)
+    return -1;
+  for (i = 0; i < m->n_items; i++) {
+    const HostContextMenuItem *it = &m->items[i];
+
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR || !it->visible)
+      continue;
+    if (bx >= it->x0 && bx < it->x1 && by >= it->y0 && by < it->y1)
+      return i;
+  }
+  return -1;
+}
+
+int host_context_menu_click_target(const Host *h, int *line, int *col) {
+  if (!h || !h->context_menu.click_dispatch || !h->context_menu.has_click)
+    return 0;
+  if (line)
+    *line = h->context_menu.click_line;
+  if (col)
+    *col = h->context_menu.click_col;
+  return 1;
+}
+
+int host_context_menu_cursor_hit(const Host *h, double lx, double ly) {
+  int s;
+  int bx;
+  int by;
+  int idx;
+
+  if (!h || !h->context_menu.active)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  idx = host_context_item_hit(&h->context_menu, bx, by);
+  if (idx < 0)
+    return 0;
+  return h->context_menu.items[idx].enabled ? 1 : 0;
+}
+
+static uint64_t host_context_hash_i64(uint64_t ph, long long v) {
+  const unsigned char *p = (const unsigned char *)&v;
+  size_t i;
+
+  for (i = 0; i < sizeof(v); i++) {
+    ph ^= (uint64_t)p[i];
+    ph *= 1099511628211ULL;
+  }
+  return ph;
+}
+
+static uint64_t host_context_hash_str(uint64_t ph, const char *s) {
+  const unsigned char *p = (const unsigned char *)(s ? s : "");
+
+  while (*p) {
+    ph ^= (uint64_t)*p++;
+    ph *= 1099511628211ULL;
+  }
+  ph ^= 0xffULL;
+  ph *= 1099511628211ULL;
+  return ph;
+}
+
+static uint64_t host_context_item_scene_hash(uint64_t ph,
+                                             const HostContextMenuItem *it) {
+  ph = host_context_hash_i64(ph, it->kind);
+  ph = host_context_hash_str(ph, it->name);
+  ph = host_context_hash_str(ph, it->cmd);
+  ph = host_context_hash_str(ph, it->key);
+  ph = host_context_hash_i64(ph, it->enabled);
+  ph = host_context_hash_i64(ph, it->visible);
+  ph = host_context_hash_i64(ph, it->x0);
+  ph = host_context_hash_i64(ph, it->y0);
+  ph = host_context_hash_i64(ph, it->x1);
+  ph = host_context_hash_i64(ph, it->y1);
+  return ph;
+}
+
+uint64_t host_context_menu_scene_hash(uint64_t ph, const Host *h) {
+  const HostContextMenu *m;
+  int i;
+
+  if (!h || !h->context_menu.active)
+    return host_context_hash_i64(ph, 0);
+  m = &h->context_menu;
+  ph = host_context_hash_i64(ph, 1);
+  ph = host_context_hash_i64(ph, m->x0);
+  ph = host_context_hash_i64(ph, m->y0);
+  ph = host_context_hash_i64(ph, m->x1);
+  ph = host_context_hash_i64(ph, m->y1);
+  ph = host_context_hash_i64(ph, m->n_items);
+  ph = host_context_hash_i64(ph, m->selected);
+  ph = host_context_hash_i64(ph, m->hover);
+  ph = host_context_hash_i64(ph, m->scroll_px);
+  ph = host_context_hash_i64(ph, m->max_scroll);
+  ph = host_context_hash_i64(ph, m->content_y0);
+  ph = host_context_hash_i64(ph, m->content_y1);
+  ph = host_context_hash_i64(ph, host_theme_cache_key(h));
+  ph = host_context_hash_i64(ph, h->scale);
+  for (i = 0; i < m->n_items; i++)
+    ph = host_context_item_scene_hash(ph, &m->items[i]);
+  return ph;
+}
+
+static void host_context_select_log(Host *h, const HostContextMenu *m,
+                                    int idx, const char *event,
+                                    const char *source) {
+  char name[HOST_CONTEXT_MENU_NAME_CAP];
+  char cmd[HOST_CONTEXT_MENU_CMD_CAP];
+  char key[HOST_CONTEXT_MENU_KEY_CAP];
+  const HostContextMenuItem *it;
+
+  if (!h || !m || idx < 0 || idx >= m->n_items)
+    return;
+  it = &m->items[idx];
+  log_escape_text_limit(it->name, name, sizeof(name), 80);
+  log_escape_text_limit(it->cmd, cmd, sizeof(cmd), 60);
+  log_escape_text_limit(it->key, key, sizeof(key), 30);
+  printf("info host_context_menu event=%s item=%d name=\"%s\" cmd=\"%s\" "
+         "key=\"%s\" enabled=%d source=%s\n",
+         event ? event : "select", idx, name, cmd, key, it->enabled,
+         source ? source : "key");
+  fflush(stdout);
+}
+
+static void host_context_ensure_visible(Host *h, int idx) {
+  HostContextMenu *m = &h->context_menu;
+  int guard = 0;
+
+  if (idx < 0 || idx >= m->n_items)
+    return;
+  while (guard++ < 4) {
+    int y0;
+    int y1;
+
+    (void)host_context_menu_layout(h);
+    y0 = m->items[idx].y0;
+    y1 = m->items[idx].y1;
+    if (y0 < m->content_y0) {
+      m->scroll_px -= (m->content_y0 - y0);
+      if (m->scroll_px < 0)
+        m->scroll_px = 0;
+    }
+    else if (y1 > m->content_y1) {
+      m->scroll_px += (y1 - m->content_y1);
+      if (m->scroll_px > m->max_scroll)
+        m->scroll_px = m->max_scroll;
+    }
+    else
+      break;
+  }
+  (void)host_context_menu_layout(h);
+}
+
+static int host_context_focus_target_pane(Host *h, const char *pane,
+                                          const char *source) {
+  const ServiceView *v;
+  char esc[256];
+  char fields[320];
+
+  if (!h || !h->svc || !pane || !pane[0])
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  if (v->active_pane && strcmp(v->active_pane, pane) == 0)
+    return 0;
+  if (json_escape_string(pane, esc, sizeof(esc)) != 0)
+    return -1;
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc);
+  printf("info host_context_menu event=focus pane=%s source=%s\n", esc,
+         source ? source : "context");
+  fflush(stdout);
+  return host_send_window_request(h, "focus", fields) ? 1 : -1;
+}
+
+static int host_context_run_source(Host *h, const char *source,
+                                   const char *kind, const char *view,
+                                   const char *pane, int other_pane,
+                                   int line, int has_line, int col,
+                                   int has_col, const char *action_source) {
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  char fields[768];
+  char esc_view[256];
+  char esc_pane[256];
+  size_t used;
+  int n;
+  int ok = 0;
+  int response_ok = 0;
+  const char *code = "";
+  int focus_rc = 0;
+  int split_ok = 1;
+  const char *src = action_source ? action_source : "context";
+
+  (void)source;
+  if (!h || !h->svc || !kind || !kind[0])
+    return 0;
+  if (!view || !view[0])
+    return 0;
+  v = service_client_view(h->svc);
+  ae = v ? service_view_find_entry(v, view) : NULL;
+  if (!ae || !ae->editable || !host_entry_is_editable(ae))
+    return 0;
+  if (other_pane && pane && pane[0]) {
+    focus_rc = host_context_focus_target_pane(h, pane, src);
+    if (focus_rc < 0)
+      return 0;
+    split_ok = host_pane_next_or_split_action(h, src) == HOST_CMD_OK;
+  }
+  used = (size_t)snprintf(fields, sizeof(fields),
+                          "\"surface\":\"shell\",\"action\":\"run\","
+                          "\"command_source\":\"%s\"", kind);
+  if (used >= sizeof(fields))
+    return 0;
+  if (json_escape_string(view, esc_view, sizeof(esc_view)) != 0)
+    return 0;
+  n = snprintf(fields + used, sizeof(fields) - used,
+               ",\"view\":\"%s\"", esc_view);
+  if (n < 0 || (size_t)n >= sizeof(fields) - used)
+    return 0;
+  used += (size_t)n;
+  if (has_line) {
+    n = snprintf(fields + used, sizeof(fields) - used, ",\"line\":%d", line);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  if (has_col && strcmp(kind, "code") == 0) {
+    n = snprintf(fields + used, sizeof(fields) - used, ",\"col\":%d", col);
+    if (n < 0 || (size_t)n >= sizeof(fields) - used)
+      return 0;
+    used += (size_t)n;
+  }
+  if (split_ok) {
+    ok = host_send_window_request(h, "shell-run", fields);
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+  }
+  v = service_client_view(h->svc);
+  printf("info host_runline command_source=%s line=%d col=%d start_line=-1 "
+         "end_line=-1 ok=%d response_ok=%d code=%s focus=%s target_view=\"%s\" "
+         "other_pane=%d split_ok=%d source=%s\n",
+         kind, has_line ? line : -1,
+         has_col && strcmp(kind, "code") == 0 ? col : -1,
+         ok, response_ok, code ? code : "",
+         v && v->focus ? v->focus : "", esc_view, other_pane, split_ok, src);
+  fflush(stdout);
+  if (other_pane && pane && pane[0]) {
+    if (json_escape_string(pane, esc_pane, sizeof(esc_pane)) == 0) {
+      snprintf(fields, sizeof(fields), "\"pane\":\"%s\"", esc_pane);
+      (void)host_send_window_request(h, "focus", fields);
+    }
+  }
+  return split_ok && ok && response_ok;
+}
+
+/* Dispatch one context menu item. Returns 1 if enabled/ran, 0 otherwise. */
+static int host_context_activate_item(Host *h, int idx, const char *source) {
+  HostContextMenu *m = &h->context_menu;
+  HostContextMenuItem item;
+  char pane[96];
+  char view[128];
+  char surface[32];
+  int click_line;
+  int click_col;
+  int code_at_click;
+  int editable;
+  int focus_rc = 0;
+  int focus_changed = 0;
+  int ok = 0;
+  int rc = 0;
+  const char *src = source ? source : "pointer";
+  char esc_name[HOST_CONTEXT_MENU_NAME_CAP];
+  char esc_cmd[HOST_CONTEXT_MENU_CMD_CAP];
+  const char *result = "ok";
+
+  if (!h || !m->active || idx < 0 || idx >= m->n_items)
+    return 0;
+  item = m->items[idx];
+  if (item.kind == HOST_CONTEXT_ITEM_SEPARATOR)
+    return 0;
+  log_escape_text_limit(item.name, esc_name, sizeof(esc_name), 80);
+  log_escape_text_limit(item.cmd, esc_cmd, sizeof(esc_cmd), 60);
+  if (!item.enabled) {
+    printf("info host_context_menu event=disabled pane=%s view=%s surface=%s "
+           "item=%d name=\"%s\" cmd=\"%s\" enabled=0 ok=0 result=disabled "
+           "no_mutation=1 source=%s\n",
+           m->pane[0] ? m->pane : "-", m->view[0] ? m->view : "-",
+           m->surface[0] ? m->surface : "-", idx, esc_name, esc_cmd, src);
+    fflush(stdout);
+    return 0;
+  }
+  snprintf(pane, sizeof(pane), "%s", m->pane);
+  snprintf(view, sizeof(view), "%s", m->view);
+  snprintf(surface, sizeof(surface), "%s", m->surface);
+  click_line = m->click_line;
+  click_col = m->click_col;
+  editable = m->editable;
+  code_at_click = m->code_at_click;
+  /* Close before dispatch: the action may open a prompt/view or replace the
+   * service snapshot. Mark render key empty; logs below carry the action. */
+  host_context_menu_close_clear(h);
+
+  if (strcmp(item.cmd, "run this line") == 0 ||
+      strcmp(item.cmd, "run this code in shell") == 0 ||
+      strcmp(item.cmd, "run this line in other pane") == 0 ||
+      strcmp(item.cmd, "run this code in other pane") == 0) {
+    const char *kind = strstr(item.cmd, "code") ? "code" : "line";
+    int other = strstr(item.cmd, "other pane") != NULL;
+
+    if (!h->svc || !editable) {
+      ok = 0;
+      result = "no_context";
+    }
+    else {
+      ok = host_context_run_source(h, src, kind, view, pane, other,
+                                   click_line, 1, click_col, 1, src);
+      result = ok ? "ok" : "failed";
+    }
+    focus_changed = 0;
+  }
+  else {
+    if (h->svc && pane[0]) {
+      focus_rc = host_context_focus_target_pane(h, pane, src);
+      if (focus_rc < 0) {
+        ok = 0;
+        result = "focus_failed";
+      }
+      focus_changed = focus_rc > 0 ? 1 : 0;
+    }
+    if (!(focus_rc < 0)) {
+      if (strcmp(item.cmd, "spell check word at click") == 0)
+        h->context_menu.click_dispatch = 1;
+      rc = host_execute_named(h, item.cmd, "context", "run");
+      h->context_menu.click_dispatch = 0;
+      ok = rc == 0;
+      result = rc == 0 ? "ok" : "unknown";
+      if (ok && h->svc) {
+        /* host_execute_named returns 0 for a known command; service response
+         * failure is reflected by the command handler/log. */
+        result = service_client_last_ok(h->svc) ? "ok" : "error";
+      }
+    }
+  }
+  printf("info host_context_menu event=action pane=%s view=%s surface=%s "
+         "item=%d name=\"%s\" cmd=\"%s\" enabled=1 ok=%d result=%s "
+         "focus_changed=%d source=%s no_mutation=0\n",
+         pane[0] ? pane : "-", view[0] ? view : "-",
+         surface[0] ? surface : "-", idx, esc_name, esc_cmd, ok,
+         result, focus_changed, src);
+  fflush(stdout);
+  (void)code_at_click;
+  host_context_menu_mark_dirty(h);
+  return 1;
+}
+
+int host_context_menu_pointer_press(Host *h, double lx, double ly,
+                                    const char *source) {
+  HostContextMenu *m;
+  int s;
+  int bx;
+  int by;
+  int idx;
+
+  if (!h || !h->context_menu.active)
+    return 0;
+  host_context_menu_validate(h);
+  if (!h->context_menu.active)
+    return 1;
+  m = &h->context_menu;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  if (bx < m->x0 || bx >= m->x1 || by < m->y0 || by >= m->y1) {
+    host_context_menu_cancel(h, "outside", source);
+    return 1;
+  }
+  idx = host_context_item_hit(m, bx, by);
+  if (idx < 0) {
+    /* Separator/padding/border click is consumed, menu stays open. */
+    return 1;
+  }
+  m->hover = idx;
+  if (!m->items[idx].enabled) {
+    (void)host_context_activate_item(h, idx, source);
+    host_context_menu_mark_dirty(h);
+    return 1;
+  }
+  m->selected = idx;
+  host_context_menu_mark_dirty(h);
+  (void)host_context_activate_item(h, idx, source);
+  return 1;
+}
+
+int host_context_menu_pointer_hover(Host *h, double lx, double ly,
+                                    const char *source) {
+  HostContextMenu *m;
+  int s;
+  int bx;
+  int by;
+  int idx;
+
+  if (!h || !h->context_menu.active)
+    return 0;
+  host_context_menu_validate(h);
+  if (!h->context_menu.active)
+    return 0;
+  m = &h->context_menu;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)floor(lx * (double)s);
+  by = (int)floor(ly * (double)s);
+  idx = host_context_item_hit(m, bx, by);
+  if (idx != m->hover) {
+    m->hover = idx;
+    if (idx >= 0)
+      host_context_select_log(h, m, idx, "hover", source ? source : "pointer");
+    host_context_menu_mark_dirty(h);
+  }
+  return 1;
+}
+
+int host_context_menu_pointer_axis(Host *h, double dx, double dy,
+                                   const char *source) {
+  HostContextMenu *m;
+
+  (void)dx;
+  if (!h || !h->context_menu.active)
+    return 0;
+  host_context_menu_validate(h);
+  if (!h->context_menu.active)
+    return 1;
+  m = &h->context_menu;
+  if (m->max_scroll > 0) {
+    int delta = (int)llround(dy * (double)m->row_h);
+
+    if (delta == 0)
+      delta = (dy > 0 ? 1 : (dy < 0 ? -1 : 0)) * m->row_h;
+    if (delta != 0) {
+      int old = m->scroll_px;
+
+      m->scroll_px += delta;
+      (void)host_context_menu_layout(h);
+      if (m->scroll_px != old) {
+        printf("info host_context_menu event=scroll pane=%s view=%s scroll=%d "
+               "max_scroll=%d source=%s\n",
+               m->pane[0] ? m->pane : "-", m->view[0] ? m->view : "-",
+               m->scroll_px, m->max_scroll, source ? source : "pointer");
+        fflush(stdout);
+        host_context_menu_mark_dirty(h);
+      }
+    }
+    return 1;
+  }
+  host_context_menu_cancel(h, "scroll", source);
+  return 1;
+}
+
+static int host_context_selectable(int kind) {
+  return kind == HOST_CONTEXT_ITEM_ITEM ||
+         kind == HOST_CONTEXT_ITEM_ICON_PARENT ||
+         kind == HOST_CONTEXT_ITEM_ICON_BURY;
+}
+
+static int host_context_next_enabled(const HostContextMenu *m, int from,
+                                     int dir) {
+  int i;
+
+  if (!m || m->n_items <= 0)
+    return -1;
+  i = from;
+  if (i < 0 || i >= m->n_items)
+    i = dir > 0 ? -1 : m->n_items;
+  for (;;) {
+    i += dir;
+    if (i < 0 || i >= m->n_items)
+      return -1;
+    if (host_context_selectable(m->items[i].kind) && m->items[i].enabled)
+      return i;
+  }
+}
+
+int host_context_menu_key(Host *h, const char *key, const char *source) {
+  HostContextMenu *m;
+  const char *src = source ? source : "key";
+  int idx = -1;
+
+  if (!h || !h->context_menu.active)
+    return 0;
+  host_context_menu_validate(h);
+  if (!h->context_menu.active)
+    return 1;
+  m = &h->context_menu;
+  if (!key)
+    key = "";
+  if (strcmp(key, "Escape") == 0 || strcmp(key, "Esc") == 0 ||
+      strcmp(key, "C-g") == 0) {
+    host_context_menu_cancel(h, "escape", src);
+    return 1;
+  }
+  if (strcmp(key, "Down") == 0 || strcmp(key, "ArrowDown") == 0 ||
+      strcmp(key, "Tab") == 0 || strcmp(key, "C-n") == 0) {
+    idx = host_context_next_enabled(m, m->selected, 1);
+    if (idx < 0)
+      idx = host_context_next_enabled(m, -1, 1);
+    if (idx >= 0) {
+      m->selected = idx;
+      m->hover = -1;
+      host_context_ensure_visible(h, idx);
+      host_context_select_log(h, m, idx, "select", src);
+      host_context_menu_mark_dirty(h);
+    }
+    return 1;
+  }
+  if (strcmp(key, "Up") == 0 || strcmp(key, "ArrowUp") == 0 ||
+      strcmp(key, "Back-Tab") == 0 || strcmp(key, "C-p") == 0) {
+    idx = host_context_next_enabled(m, m->selected, -1);
+    if (idx < 0)
+      idx = host_context_next_enabled(m, m->n_items, -1);
+    if (idx >= 0) {
+      m->selected = idx;
+      m->hover = -1;
+      host_context_ensure_visible(h, idx);
+      host_context_select_log(h, m, idx, "select", src);
+      host_context_menu_mark_dirty(h);
+    }
+    return 1;
+  }
+  if (strcmp(key, "Home") == 0) {
+    idx = host_context_next_enabled(m, -1, 1);
+    if (idx >= 0) {
+      m->selected = idx;
+      m->hover = -1;
+      host_context_ensure_visible(h, idx);
+      host_context_select_log(h, m, idx, "select", src);
+      host_context_menu_mark_dirty(h);
+    }
+    return 1;
+  }
+  if (strcmp(key, "End") == 0) {
+    idx = host_context_next_enabled(m, m->n_items, -1);
+    if (idx >= 0) {
+      m->selected = idx;
+      m->hover = -1;
+      host_context_ensure_visible(h, idx);
+      host_context_select_log(h, m, idx, "select", src);
+      host_context_menu_mark_dirty(h);
+    }
+    return 1;
+  }
+  if (strcmp(key, "Enter") == 0 || strcmp(key, "Return") == 0 ||
+      strcmp(key, "C-m") == 0 || strcmp(key, "Space") == 0) {
+    if (m->selected < 0 || m->selected >= m->n_items ||
+        !host_context_selectable(m->items[m->selected].kind) ||
+        !m->items[m->selected].enabled)
+      m->selected = host_context_next_enabled(m, -1, 1);
+    if (m->selected >= 0)
+      (void)host_context_activate_item(h, m->selected, src);
+    return 1;
+  }
+  /* Any other key closes the menu safely and is consumed (never mutates the
+   * underlying buffer). */
+  host_context_menu_cancel(h, "key_other", src);
+  return 1;
+}
+
+int host_context_menu_right_press(Host *h, double lx, double ly,
+                                  const char *source) {
+  if (!h)
+    return 0;
+  if (!h->pointer_in && !source)
+    return 0;
+  return host_context_menu_open(h, lx, ly, source ? source : "pointer");
+}
+
+void host_context_menu_right_release(Host *h, const char *source) {
+  if (!h)
+    return;
+  printf("info host_context_menu event=right_release source=%s\n",
+         source ? source : "pointer");
+  fflush(stdout);
+}
+
+static int host_context_split_word(char **cursor, char *out, size_t cap) {
+  char *p = cursor ? *cursor : NULL;
+  size_t n = 0;
+
+  if (!p || !out || cap == 0)
+    return 0;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (!*p)
+    return 0;
+  while (*p && *p != ' ' && *p != '\t') {
+    if (*p == '\\' && p[1]) {
+      p++;
+      if (n + 1 < cap)
+        out[n++] = *p++;
+    }
+    else if (n + 1 < cap)
+      out[n++] = *p++;
+    else
+      p++;
+  }
+  out[n] = '\0';
+  *cursor = p;
+  return 1;
+}
+
+static int host_context_parse_double(char **cursor, double *out) {
+  char *p = cursor ? *cursor : NULL;
+  char *end = NULL;
+  double v;
+
+  if (!p || !out)
+    return 0;
+  while (*p == ' ' || *p == '\t')
+    p++;
+  if (!*p)
+    return 0;
+  v = strtod(p, &end);
+  if (end == p)
+    return 0;
+  *out = v;
+  *cursor = end;
+  return 1;
+}
+
+int host_context_menu_script(Host *h, char *rest) {
+  char action[32];
+  char *c = rest;
+  char tok[64];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    double lx;
+    double ly;
+    int has_xy = 0;
+
+    if (host_context_parse_double(&c, &lx) &&
+        host_context_parse_double(&c, &ly))
+      has_xy = 1;
+    (void)tok;
+    if (!has_xy) {
+      if (h->pointer_in) {
+        lx = h->pointer_x;
+        ly = h->pointer_y;
+      }
+      else if (h->svc) {
+        const ServiceView *v = service_client_view(h->svc);
+        const ServicePane *p = service_active_pane(v);
+
+        if (!p)
+          return -1;
+        lx = (double)(h->margin_px +
+                      (int)llround((double)(p->x + 1) * h->cell_w)) /
+             (double)(h->scale > 0 ? h->scale : 1);
+        ly = (double)(h->content_top +
+                      (p->y + host_pane_modeline_rows(h, p) + 1) *
+                          h->line_h) /
+             (double)(h->scale > 0 ? h->scale : 1);
+      }
+      else
+        return -1;
+    }
+    return host_context_menu_open(h, lx, ly, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "click") == 0 || strcmp(action, "press") == 0) {
+    double lx;
+    double ly;
+
+    if (!host_context_parse_double(&c, &lx) ||
+        !host_context_parse_double(&c, &ly))
+      return -1;
+    return host_context_menu_pointer_press(h, lx, ly, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "hover") == 0) {
+    double lx;
+    double ly;
+
+    if (!host_context_parse_double(&c, &lx) ||
+        !host_context_parse_double(&c, &ly))
+      return -1;
+    return host_context_menu_pointer_hover(h, lx, ly, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "select") == 0) {
+    int idx;
+    char *end = NULL;
+    long n;
+
+    if (!host_context_split_word(&c, tok, sizeof(tok)))
+      return -1;
+    n = strtol(tok, &end, 10);
+    if (!end || *end != '\0' || n < 0)
+      return -1;
+    idx = (int)n;
+    if (!h->context_menu.active || idx >= h->context_menu.n_items)
+      return -1;
+    if (!host_context_selectable(h->context_menu.items[idx].kind) ||
+        !h->context_menu.items[idx].enabled)
+      return -1;
+    h->context_menu.selected = idx;
+    h->context_menu.hover = -1;
+    host_context_ensure_visible(h, idx);
+    host_context_select_log(h, &h->context_menu, idx, "select", "script");
+    host_context_menu_mark_dirty(h);
+    return 0;
+  }
+  if (strcmp(action, "activate") == 0) {
+    int idx = h->context_menu.selected;
+
+    if (host_context_split_word(&c, tok, sizeof(tok))) {
+      char *end = NULL;
+      long n = strtol(tok, &end, 10);
+
+      if (end && *end == '\0' && n >= 0)
+        idx = (int)n;
+    }
+    if (!h->context_menu.active || idx < 0 ||
+        idx >= h->context_menu.n_items)
+      return -1;
+    return host_context_activate_item(h, idx, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "key") == 0) {
+    if (!host_context_split_word(&c, tok, sizeof(tok)))
+      return -1;
+    return host_context_menu_key(h, tok, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "next") == 0 || strcmp(action, "prev") == 0 ||
+      strcmp(action, "down") == 0 || strcmp(action, "up") == 0) {
+    const char *k = (action[0] == 'n' || action[0] == 'd') ? "Down" : "Up";
+
+    return host_context_menu_key(h, k, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "enter") == 0 || strcmp(action, "submit") == 0) {
+    return host_context_menu_key(h, "Enter", "script") ? 0 : -1;
+  }
+  if (strcmp(action, "cancel") == 0 || strcmp(action, "close") == 0) {
+    host_context_menu_cancel(h, "script", "script");
+    return 0;
+  }
+  if (strcmp(action, "scroll") == 0) {
+    double delta;
+
+    if (!host_context_parse_double(&c, &delta))
+      return -1;
+    return host_context_menu_pointer_axis(h, 0.0, delta, "script") ? 0 : -1;
+  }
+  if (strcmp(action, "status") == 0) {
+    HostContextMenu *m = &h->context_menu;
+
+    printf("info host_context_menu_status active=%d pane=%s view=%s surface=%s "
+           "selected=%d hover=%d items=%d scroll=%d max_scroll=%d x=%d y=%d "
+           "w=%d h=%d\n",
+           m->active, m->active && m->pane[0] ? m->pane : "-",
+           m->active && m->view[0] ? m->view : "-",
+           m->active && m->surface[0] ? m->surface : "-", m->selected,
+           m->hover, m->active ? m->n_items : 0, m->scroll_px, m->max_scroll,
+           m->x0, m->y0, m->x1 - m->x0, m->y1 - m->y0);
+    fflush(stdout);
+    return 0;
+  }
+  return -1;
+}
+
+static HostCmdResult host_cmd_context_menu(Host *h, const char *arg) {
+  double lx = h ? h->pointer_x : 0.0;
+  double ly = h ? h->pointer_y : 0.0;
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!h->pointer_in && h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *p = service_active_pane(v);
+
+    if (p) {
+      int s = h->scale > 0 ? h->scale : 1;
+
+      lx = (double)(h->margin_px +
+                    (int)llround((double)(p->x + 1) * h->cell_w)) /
+           (double)s;
+      ly = (double)(h->content_top +
+                    (p->y + host_pane_modeline_rows(h, p) + 1) * h->line_h) /
+           (double)s;
+    }
+  }
+  else if (!h->pointer_in && h->core) {
+    int s = h->scale > 0 ? h->scale : 1;
+
+    lx = (double)(h->margin_px + (int)llround(4.0 * h->cell_w)) / (double)s;
+    ly = (double)(h->content_top + (h->line_h > 0 ? h->line_h : 1 * s)) /
+         (double)s;
+  }
+  return host_context_menu_open(h, lx, ly, "command") ? HOST_CMD_OK
+                                                       : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_run_source_other(Host *h, const char *arg) {
+  const char *kind = arg && arg[0] ? arg : "line";
+  const ServiceView *v;
+  const ServicePane *p;
+  const ServiceViewEntry *e;
+  char pane[96];
+  char view[128];
+  int ok;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  v = service_client_view(h->svc);
+  p = service_active_pane(v);
+  e = host_focused_entry(h);
+  if (!host_entry_is_editable(e))
+    return HOST_CMD_CONTEXT;
+  snprintf(pane, sizeof(pane), "%s", p && p->id ? p->id : "");
+  snprintf(view, sizeof(view), "%s", e->id ? e->id : "");
+  ok = host_context_run_source(h, "command", kind, view, pane, 1, 0, 0, 0,
+                               0, "command");
+  return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+}
 
 static const HostCommand host_commands[] = {
   { "about", "Open the About help buffer", "C-h a", HOST_CTX_BOTH,
@@ -9784,6 +11570,8 @@ static const HostCommand host_commands[] = {
     host_cmd_close_tab, NULL, HOST_SURF_ALL },
   { "compile", "Prompt for a compile command and run it in a buffer", "",
     HOST_CTX_SERVICE, host_cmd_compile, NULL, HOST_SURF_ALL },
+  { "context menu", "Open the right-click context menu at the pointer", "",
+    HOST_CTX_BOTH, host_cmd_context_menu, NULL, HOST_SURF_ALL },
   { "create file", "Create a file in Dir", "", HOST_CTX_SERVICE,
     host_cmd_dir_create_file, NULL, HOST_SURF_DIR },
   { "copy", "Copy region to kill ring and clipboard", "A-w",
@@ -9979,8 +11767,14 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_output_rerun, NULL, HOST_SURF_OUTPUT },
   { "run this code in shell", "Run code at point in shell", "",
     HOST_CTX_SERVICE, host_cmd_run_source, "code", HOST_SURF_EDITABLE },
+  { "run this code in other pane", "Run code at point in shell in another pane",
+    "", HOST_CTX_SERVICE, host_cmd_run_source_other, "code",
+    HOST_SURF_EDITABLE },
   { "run this line", "Run current line in shell", "",
     HOST_CTX_SERVICE, host_cmd_run_source, "line", HOST_SURF_EDITABLE },
+  { "run this line in other pane", "Run current line in shell in another pane",
+    "", HOST_CTX_SERVICE, host_cmd_run_source_other, "line",
+    HOST_SURF_EDITABLE },
   { "run this region in shell", "Run selected region in shell", "",
     HOST_CTX_SERVICE, host_cmd_run_source, "region", HOST_SURF_EDITABLE },
   { "quit", "Quit editor", "C-x C-c", HOST_CTX_BOTH, host_cmd_quit, NULL, HOST_SURF_ALL },

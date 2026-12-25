@@ -14761,6 +14761,7 @@ uint64_t host_view_visual_hash(const Host *h) {
       }
     }
   }
+  ph = host_context_menu_scene_hash(ph, h);
   return ph ? ph : 1;
 }
 
@@ -14931,6 +14932,234 @@ void host_disk_popup_log_sync(Host *h) {
                               cur[j].kind, cur[j].buffer, cur[j].focused,
                               NULL);
   }
+}
+
+
+
+/* ---------- todo 160: native Bred-style context menu draw ---------- */
+static uint64_t host_scene_mix(uint64_t h, uint64_t v);
+
+static void host_context_draw_icon(Host *h, ShmBuffer *b, int kind, int x0,
+                                   int y0, int x1, int y1, HostColor color,
+                                   int clip_x0, int clip_y0, int clip_x1,
+                                   int clip_y1) {
+  int w = x1 - x0;
+  int hh = y1 - y0;
+  int size;
+  int t;
+  int cx;
+  int cy;
+  int k;
+
+  if (w <= 2 || hh <= 2)
+    return;
+  size = w < hh ? w : hh;
+  if (size > 20 * (h->scale > 0 ? h->scale : 1))
+    size = 20 * (h->scale > 0 ? h->scale : 1);
+  if (size < 6)
+    size = 6;
+  t = h->scale > 0 ? h->scale : 1;
+  if (t < 1)
+    t = 1;
+  cx = x0 + w / 2;
+  cy = y0 + hh / 2;
+  for (k = 0; k < size / 2; k++) {
+    int half = (size / 2) - k;
+    int yy;
+    int xx;
+
+    if (kind == HOST_CONTEXT_ITEM_ICON_PARENT)
+      yy = cy - size / 4 + k;
+    else
+      yy = cy - size / 4 + k;
+    xx = cx - half / 2;
+    host_icon_fill(b, xx + (kind == HOST_CONTEXT_ITEM_ICON_PARENT ? k : 0),
+                   yy, xx + (kind == HOST_CONTEXT_ITEM_ICON_PARENT ? k : 0) + t,
+                   yy + t, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    xx = cx + half / 2;
+    host_icon_fill(b, xx - (kind == HOST_CONTEXT_ITEM_ICON_PARENT ? k : 0) - t,
+                   yy, xx - (kind == HOST_CONTEXT_ITEM_ICON_PARENT ? k : 0),
+                   yy + t, color, clip_x0, clip_y0, clip_x1, clip_y1);
+  }
+  if (kind == HOST_CONTEXT_ITEM_ICON_BURY) {
+    int by = cy + size / 4;
+
+    host_icon_fill(b, cx - t * 2, by, cx + t * 2, by + t, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+  }
+  else {
+    int by = cy + size / 10;
+
+    host_icon_fill(b, cx - t * 2, by, cx + t * 2, by + t, color, clip_x0,
+                   clip_y0, clip_x1, clip_y1);
+  }
+}
+
+void host_context_menu_draw(Host *h, ShmBuffer *b) {
+  HostContextMenu *m;
+  const HostPalette *pal;
+  int s;
+  int i;
+  int content_x0;
+  int content_x1;
+  int row_h;
+  int ascent;
+  int cell;
+  char rkey[512];
+
+  if (!h || !b || !h->context_menu.active)
+    return;
+  host_context_menu_validate(h);
+  if (!h->context_menu.active)
+    return;
+  if (!host_context_menu_layout(h))
+    return;
+  m = &h->context_menu;
+  pal = host_palette(h);
+  if (!pal)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  row_h = m->row_h > 0 ? m->row_h : 1;
+  ascent = h->ascent_px > 0 ? h->ascent_px : row_h * 3 / 4;
+  cell = (int)llround(h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s);
+  if (cell < 1)
+    cell = 1;
+  content_x0 = m->x0 + m->border;
+  content_x1 = m->x1 - m->border;
+  /* Bred 2px 2px 5px elevation shadow (bounded, clipped to window). */
+  if (m->x1 > m->x0 && m->y1 > m->y0)
+    buf_fill_color(b, m->x0 + 2 * s, m->y0 + 2 * s, m->x1 + 2 * s,
+                   m->y1 + 2 * s, pal->pane_divider);
+  buf_fill_color(b, m->x0, m->y0, m->x1, m->y1, pal->overlay_bg);
+  if (m->border > 0) {
+    buf_fill_color(b, m->x0, m->y0, m->x1, m->y0 + m->border,
+                   pal->overlay_border);
+    buf_fill_color(b, m->x0, m->y1 - m->border, m->x1, m->y1,
+                   pal->overlay_border);
+    buf_fill_color(b, m->x0, m->y0, m->x0 + m->border, m->y1,
+                   pal->overlay_border);
+    buf_fill_color(b, m->x1 - m->border, m->y0, m->x1, m->y1,
+                   pal->overlay_border);
+  }
+  for (i = 0; i < m->n_items; i++) {
+    HostContextMenuItem *it = &m->items[i];
+    int iy0;
+    int iy1;
+    int highlight;
+    HostColor fg;
+
+    if (!it->visible)
+      continue;
+    iy0 = it->y0 < m->content_y0 ? m->content_y0 : it->y0;
+    iy1 = it->y1 > m->content_y1 ? m->content_y1 : it->y1;
+    if (iy1 <= iy0)
+      continue;
+    if (it->kind == HOST_CONTEXT_ITEM_SEPARATOR) {
+      int ly = it->y0 + (it->y1 - it->y0) / 2;
+
+      if (ly < iy0)
+        ly = iy0;
+      if (ly + s > iy1)
+        ly = iy1 - s;
+      if (ly >= iy0)
+        buf_fill_color(b, content_x0 + m->pad_left / 2, ly,
+                       content_x1 - m->pad_left / 2, ly + s,
+                       pal->background);
+      continue;
+    }
+    highlight = (m->hover >= 0 && i == m->hover) ||
+                (m->hover < 0 && m->selected == i);
+    if (highlight && it->enabled)
+      buf_fill_color(b, it->x0, iy0, it->x1, iy1, pal->overlay_selected_bg);
+    if (it->kind == HOST_CONTEXT_ITEM_ICON_PARENT ||
+        it->kind == HOST_CONTEXT_ITEM_ICON_BURY) {
+      fg = it->enabled ? (highlight ? pal->text_emph : pal->text_primary)
+                       : pal->text_dim;
+
+      if (it->kind == HOST_CONTEXT_ITEM_ICON_BURY && it->x0 > content_x0 + 2 * s)
+        buf_fill_color(b, it->x0 - s, iy0, it->x0, iy1, pal->overlay_border);
+      host_context_draw_icon(h, b, it->kind, it->x0, iy0, it->x1, iy1, fg,
+                             content_x0, m->content_y0, content_x1,
+                             m->content_y1);
+    }
+    else {
+      int name_cols = display_width_segment(it->name, strlen(it->name), NULL);
+      int key_cols = it->key[0]
+                         ? display_width_segment(it->key, strlen(it->key), NULL)
+                         : 0;
+      int tx = content_x0 + m->pad_left;
+      int key_x = content_x1 - m->pad_right - key_cols * cell;
+      int name_x1 = key_cols > 0 ? key_x - m->gap : content_x1 - m->pad_right;
+      double baseline = (double)it->y0 + ((double)row_h + (double)ascent) / 2.0;
+      int clip_y0 = iy0;
+      int clip_y1 = iy1;
+
+      (void)name_cols;
+      fg = it->enabled ? (highlight ? pal->text_emph : pal->text_primary)
+                       : pal->text_dim;
+      if (name_x1 <= tx)
+        name_x1 = content_x1 - m->pad_right;
+      if (name_x1 > tx && it->name[0])
+        draw_text_run(h, b, it->name, strlen(it->name), (double)tx, baseline,
+                      tx, clip_y0, name_x1, clip_y1, fg, 0);
+      if (it->key[0] && key_x >= content_x0 + m->pad_left) {
+        HostColor kfg = it->enabled ? pal->text_dim : pal->text_dim;
+
+        draw_text_run(h, b, it->key, strlen(it->key), (double)key_x,
+                      baseline, key_x, clip_y0, content_x1 - m->pad_right,
+                      clip_y1, kfg, 0);
+      }
+    }
+  }
+  snprintf(rkey, sizeof(rkey),
+           "%s|%d|%d,%d,%d,%d|%d|%d|%d|%d|%d|%d|%d|%d",
+           host_theme_name(h), s, m->x0, m->y0, m->x1 - m->x0,
+           m->y1 - m->y0, m->n_items, m->selected, m->hover, m->scroll_px,
+           m->max_scroll, m->content_h, m->view_h, b->clip_active ? 1 : 0);
+  if (strcmp(rkey, m->render_key) != 0) {
+    snprintf(m->render_key, sizeof(m->render_key), "%s", rkey);
+    printf("info host_context_menu event=render theme=%s scale=%d x=%d y=%d "
+           "w=%d h=%d rows=%d visible_rows=%d items=%d selected=%d hover=%d "
+           "scroll=%d max_scroll=%d clip=%s bg_rgb=%d,%d,%d border_rgb=%d,%d,%d "
+           "selected_rgb=%d,%d,%d source=render\n",
+           host_theme_name(h), s, m->x0, m->y0, m->x1 - m->x0,
+           m->y1 - m->y0, m->n_items, m->view_h / row_h, m->n_items,
+           m->selected, m->hover, m->scroll_px, m->max_scroll,
+           b->clip_active ? "partial" : "full", pal->overlay_bg.r,
+           pal->overlay_bg.g, pal->overlay_bg.b, pal->overlay_border.r,
+           pal->overlay_border.g, pal->overlay_border.b,
+           pal->overlay_selected_bg.r, pal->overlay_selected_bg.g,
+           pal->overlay_selected_bg.b);
+    fflush(stdout);
+  }
+}
+
+static void host_context_menu_mix_rows(const Host *h, uint64_t *out, int n) {
+  const HostContextMenu *m;
+  int row_h;
+  int g0;
+  int g1;
+  int g;
+  uint64_t mh;
+
+  if (!h || !out || !h->context_menu.active)
+    return;
+  m = &h->context_menu;
+  row_h = h->line_h > 0 ? h->line_h : 1;
+  mh = host_context_menu_scene_hash(1469598103934665603ULL, h);
+  g0 = m->y0 / row_h;
+  {
+    int s = h->scale > 0 ? h->scale : 1;
+    int shadow_end = m->y1 + 2 * s;
+
+    g1 = (shadow_end + row_h - 1) / row_h;
+  }
+  if (g0 < 0)
+    g0 = 0;
+  if (g1 > n)
+    g1 = n;
+  for (g = g0; g < g1; g++)
+    out[g] = host_scene_mix(out[g], mh);
 }
 
 
@@ -15110,8 +15339,10 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     if (n > 0)
       out[0] = sh;
   }
-  if (!h->svc)
+  if (!h->svc) {
+    host_context_menu_mix_rows(h, out, n);
     return;
+  }
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0) {
     if (v && h->svc) {
@@ -15122,6 +15353,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       for (i = 0; i < n; i++)
         out[i] = host_scene_mix(out[i], lh);
     }
+    host_context_menu_mix_rows(h, out, n);
     return;
   }
   for (i = 0; i < n; i++)
@@ -15641,6 +15873,7 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       }
     }
   }
+  host_context_menu_mix_rows(h, out, n);
 }
 
 
@@ -16233,6 +16466,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
    * window-control/toolbar buttons extending onto the pane's first pixels do
    * not punch holes in the highlight. */
   draw_focused_pane_focus_chrome(h, cb);
+  host_context_menu_draw(h, cb);
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
     host_disk_popup_log_sync(h);
