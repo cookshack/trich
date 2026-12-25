@@ -628,7 +628,7 @@ int host_prompt_panel_shift_rows(const Host *h, const ServicePane *p) {
   }
   else if (p)
     return 0;
-  avail = p ? host_pane_content_rows(p) : host_local_content_rows(h);
+  avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
   if (avail < 1)
     avail = 1;
   max_panel = avail > 1 ? avail - 1 : 1;
@@ -869,7 +869,7 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->content_y0 = y_start + rows * line_h;
   if (g->content_y0 > y_limit)
     g->content_y0 = y_limit;
-  avail = p ? host_pane_content_rows(p) : host_local_content_rows(h);
+  avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
   if (avail < 1)
     avail = 1;
   g->content_rows = avail - rows;
