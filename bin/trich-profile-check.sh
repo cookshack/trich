@@ -1206,6 +1206,8 @@ expect_ok "schema valid bool global" sch_profile --global opt set core.throwOnWa
 expect_ok "schema valid minimap type" sch_profile opt set minimap.enabled false
 expect_ok "schema valid minimap text" sch_profile --string opt set minimap.text.type characters
 expect_ok "schema valid ruler" sch_profile opt set ruler.col 80
+expect_ok "schema valid ruler enabled profile" sch_profile opt set ruler.enabled false
+expect_ok "schema valid ruler enabled global" sch_profile --global opt set ruler.enabled true
 expect_ok "schema valid pr dirs" sch_profile opt set core.vc.github.pr.dirs '{"o/r":"/tmp/p"}'
 expect_ok "schema valid mounts" sch_profile opt set code.mounts.extra '["/mnt/a",{"path":"~/b","ro":1,"value":0}]'
 expect_ok "schema valid provider agent" sch_profile --string opt set code.provider.agent builder
@@ -1245,6 +1247,7 @@ for bad_cmd in \
   'opt set minimap.enabled "true"' \
   'opt set --string minimap.text.type simple' \
   'opt set ruler.col "80"' \
+  'opt set ruler.enabled "true"' \
   'opt set core.vc.github.pr.dirs []' \
   'opt set core.vc.github.pr.dirs "{\"o/r\":7}"' \
   'opt set code.mounts.extra "not-array"' \

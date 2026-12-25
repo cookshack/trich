@@ -105,6 +105,11 @@ export const OPTIONS_SCHEMA = Object.freeze({
     default: 100,
     source: 'ext/ruler/ruler.mjs',
   },
+  'ruler.enabled': {
+    type: 'bool',
+    default: true,
+    source: 'ext/ruler/ruler.mjs',
+  },
   'symbols.cache.enabled': {
     type: 'bool',
     default: true,

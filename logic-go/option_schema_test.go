@@ -167,6 +167,8 @@ func TestValidateOptionValueGo(t *testing.T) {
 		{"core.vc.github.pr.dirs", map[string]any{"o/r": "/tmp/p"}},
 		{"unknown.key", map[string]any{"anything": true}},
 		{"ruler.col", json.Number("80")},
+		{"ruler.enabled", true},
+		{"ruler.enabled", false},
 	}
 	for _, tc := range valid {
 		if ok, code, msg := ValidateOptionValue(tc.name, tc.value); !ok {
@@ -185,6 +187,8 @@ func TestValidateOptionValueGo(t *testing.T) {
 		{"core.theme.palette", "plaid"},
 		{"core.throwOnWarn.enabled", json.Number("1")},
 		{"minimap.text.type", "simple"},
+		{"ruler.enabled", json.Number("1")},
+		{"ruler.enabled", "true"},
 		{"code.mounts.extra", []any{map[string]any{"path": "relative"}}},
 		{"code.mounts.extra", []any{map[string]any{"path": "/ok", "ro": json.Number("2")}}},
 		{"code.mounts.extra", []any{map[string]any{"path": "/"}}},

@@ -18,6 +18,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -161,6 +162,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -384,6 +393,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 95,
+          "ruler.enabled": true,
           "shared.key": "init",
           "symbols.cache.enabled": true,
           "symbols.providers": [
@@ -576,6 +586,14 @@
               "init": 95
             },
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "shared.key": {
             "type": "str",
@@ -838,6 +856,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 90,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -987,6 +1006,14 @@
               "profile": 90
             },
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -1202,6 +1229,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -1377,6 +1405,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -1725,6 +1761,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -2008,6 +2045,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -3070,15 +3115,6 @@
             "layers": {
               "global": 100
             }
-          },
-          "z.unknown.101": {
-            "type": "int",
-            "source": "global",
-            "shadowed": false,
-            "sensitive": false,
-            "layers": {
-              "global": 101
-            }
           }
         },
         "layers": {
@@ -3255,6 +3291,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -3404,6 +3441,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -3592,6 +3637,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -3735,6 +3781,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",
@@ -3892,6 +3946,695 @@
         },
         "layers": {
           "global": {},
+          "profile": {},
+          "init": {}
+        },
+        "warnings": [
+          "option_value_invalid"
+        ]
+      }
+    },
+    {
+      "name": "ruler.enabled precedence",
+      "global": {
+        "ruler.enabled": false,
+        "ruler.col": 72
+      },
+      "profile": {
+        "ruler.enabled": true
+      },
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 72,
+          "ruler.enabled": true,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.field": "cpu_pct",
+          "top.units": "human"
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": 72
+            },
+            "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "profile",
+            "shadowed": true,
+            "sensitive": false,
+            "layers": {
+              "global": false,
+              "profile": true
+            },
+            "default": true
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.field": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
+          }
+        },
+        "layers": {
+          "global": {
+            "ruler.col": 72,
+            "ruler.enabled": false
+          },
+          "profile": {
+            "ruler.enabled": true
+          },
+          "init": {}
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "ruler.enabled invalid fallback",
+      "global": {
+        "ruler.enabled": false
+      },
+      "profile": {
+        "ruler.enabled": "yes"
+      },
+      "init": {},
+      "expected": {
+        "options": {
+          "code.model.agent": "deepseek/deepseek-v4.1-flash",
+          "code.provider.agent": "goat",
+          "code.variant.agent": "",
+          "core.throwOnWarn.enabled": false,
+          "core.vc.github.pr.dirs": {},
+          "minimap.enabled": true,
+          "minimap.text.type": "blocks",
+          "query.model.local": "mistral",
+          "query.search.url.prefix": "https://google.com/search?q=",
+          "ruler.col": 100,
+          "ruler.enabled": false,
+          "symbols.cache.enabled": true,
+          "symbols.providers": [
+            "lsp",
+            "index",
+            "tags",
+            "fallback"
+          ],
+          "top.commandMode": "full",
+          "top.hiddenColumns": [],
+          "top.intervalMs": 1000,
+          "top.showMemLines": true,
+          "top.showPerCpu": true,
+          "top.sort.field": "cpu_pct",
+          "top.units": "human"
+        },
+        "option_meta": {
+          "code.model.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "deepseek/deepseek-v4.1-flash"
+          },
+          "code.mounts.extra": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "dynamic": true
+          },
+          "code.provider.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "goat"
+          },
+          "code.variant.agent": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": ""
+          },
+          "core.fontSize": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "min": 6,
+            "max": 128
+          },
+          "core.theme.mode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "dark",
+              "light"
+            ]
+          },
+          "core.theme.palette": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "solarized",
+              "modern"
+            ]
+          },
+          "core.throwOnWarn.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false
+          },
+          "core.vc.github.pr.dirs": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": {},
+            "value_type": "str"
+          },
+          "minimap.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "minimap.text.type": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "blocks",
+            "enum": [
+              "blocks",
+              "characters"
+            ]
+          },
+          "query.model.local": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "mistral"
+          },
+          "query.search.url.prefix": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "https://google.com/search?q="
+          },
+          "ruler.col": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "global",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {
+              "global": false
+            },
+            "default": true
+          },
+          "symbols.cache.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "symbols.lsp": {
+            "type": "struct",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {}
+          },
+          "symbols.lsp.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": false,
+            "dynamic": true
+          },
+          "symbols.providers": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [
+              "lsp",
+              "index",
+              "tags",
+              "fallback"
+            ]
+          },
+          "top.commandMode": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "full",
+            "enum": [
+              "full",
+              "comm"
+            ]
+          },
+          "top.hiddenColumns": {
+            "type": "array",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": [],
+            "items": [
+              "pid",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "rss_bytes",
+              "shr_bytes",
+              "state",
+              "cpu_pct",
+              "mem_pct",
+              "time",
+              "comm",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.intervalMs": {
+            "type": "int",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": 1000,
+            "min": 100,
+            "max": 60000
+          },
+          "top.showMemLines": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.showPerCpu": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
+          },
+          "top.sort.direction": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "dynamic": true,
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "top.sort.field": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "cpu_pct",
+            "enum": [
+              "cpu_pct",
+              "mem_pct",
+              "rss_bytes",
+              "pid",
+              "ppid",
+              "time",
+              "comm",
+              "state",
+              "user",
+              "pr",
+              "ni",
+              "virt_bytes",
+              "shr_bytes",
+              "threads",
+              "profile",
+              "context",
+              "kind",
+              "ref"
+            ]
+          },
+          "top.units": {
+            "type": "str",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": "human",
+            "enum": [
+              "human",
+              "bytes"
+            ]
+          }
+        },
+        "layers": {
+          "global": {
+            "ruler.enabled": false
+          },
           "profile": {},
           "init": {}
         },
@@ -4096,6 +4839,7 @@
           "query.model.local": "mistral",
           "query.search.url.prefix": "https://google.com/search?q=",
           "ruler.col": 100,
+          "ruler.enabled": true,
           "symbols.cache.enabled": true,
           "symbols.providers": [
             "lsp",
@@ -4262,6 +5006,14 @@
             "sensitive": false,
             "layers": {},
             "default": 100
+          },
+          "ruler.enabled": {
+            "type": "bool",
+            "source": "default",
+            "shadowed": false,
+            "sensitive": false,
+            "layers": {},
+            "default": true
           },
           "symbols.cache.enabled": {
             "type": "bool",

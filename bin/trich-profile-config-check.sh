@@ -175,7 +175,7 @@ if (optKeys.join(",") !== [...optKeys].sort().join(",")) fail("options keys not 
 for (const k of [ "core.fontSize", "core.theme.mode", "code.mounts.extra" ])
   if (d.options[k] !== undefined) fail("dynamic default materialized " + k)
 if (d.options["minimap.enabled"] !== true || d.options["minimap.text.type"] !== "blocks"
-    || d.options["ruler.col"] !== 100
+    || d.options["ruler.col"] !== 100 || d.options["ruler.enabled"] !== true
     || d.options["core.throwOnWarn.enabled"] !== false
     || JSON.stringify(d.options["core.vc.github.pr.dirs"]) !== "{}"
     || d.options["code.provider.agent"] !== "goat"
@@ -200,6 +200,14 @@ const mm = d.option_meta["minimap.enabled"]
 if (mm.type !== "bool" || mm.default !== true || mm.source !== "default"
     || mm.shadowed !== false || mm.sensitive !== false
     || JSON.stringify(mm.layers) !== "{}") fail("static meta shape " + JSON.stringify(mm))
+const re = d.option_meta["ruler.enabled"]
+if (re.type !== "bool" || re.default !== true || re.source !== "default"
+    || re.shadowed !== false || re.sensitive !== false
+    || JSON.stringify(re.layers) !== "{}") fail("ruler enabled meta shape " + JSON.stringify(re))
+const rc = d.option_meta["ruler.col"]
+if (rc.type !== "int" || rc.default !== 100 || rc.source !== "default"
+    || rc.shadowed !== false || rc.sensitive !== false
+    || JSON.stringify(rc.layers) !== "{}") fail("ruler col meta shape " + JSON.stringify(rc))
 const fsmeta = d.option_meta["core.fontSize"]
 if (fsmeta.type !== "int" || fsmeta.min !== 6 || fsmeta.max !== 128
     || fsmeta.dynamic !== true || fsmeta.source !== "default"
@@ -665,8 +673,10 @@ cmp -s "$TMP/sc-fresh1.json" "$LAST_OUT" || fail "schema fresh output changed"
 assert_not_contains "schema fresh no warning" "$LAST_OUT" 'option_value_invalid'
 
 expect_ok "schema seed global ruler" sc_profile --global opt set ruler.col 80
+expect_ok "schema seed global ruler enabled" sc_profile --global opt set ruler.enabled false
 expect_ok "schema seed global minimap" sc_profile --global opt set minimap.enabled false
 expect_ok "schema seed profile ruler" sc_profile opt set ruler.col 90
+expect_ok "schema seed profile ruler enabled" sc_profile opt set ruler.enabled true
 expect_ok "schema seed profile minimap" sc_profile opt set minimap.enabled true
 expect_ok "schema seed profile bool" sc_profile opt set core.throwOnWarn.enabled true
 write_init "$SC_PROF/init.mjs" <<'INIT_EOF'
@@ -683,6 +693,11 @@ if (d.options["ruler.col"] !== 95) fail("ruler init value")
 const rm = d.option_meta["ruler.col"]
 if (rm.source !== "init" || rm.shadowed !== true) fail("ruler meta source/shadow " + JSON.stringify(rm))
 if (JSON.stringify(rm.layers) !== "{\"global\":80,\"init\":95}") fail("ruler layers " + JSON.stringify(rm.layers))
+if (d.options["ruler.enabled"] !== true) fail("ruler enabled profile precedence")
+const re = d.option_meta["ruler.enabled"]
+if (re.type !== "bool" || re.source !== "profile" || re.shadowed !== true
+    || re.layers.global !== false || re.layers.profile !== true)
+  fail("ruler enabled meta " + JSON.stringify(re))
 const mm = d.option_meta["minimap.enabled"]
 if (mm.source !== "profile" || mm.shadowed !== true) fail("minimap profile shadow " + JSON.stringify(mm))
 if (mm.layers.global !== false || mm.layers.profile !== true) fail("minimap layers")
@@ -699,6 +714,7 @@ if (rm.source !== "profile" || rm.shadowed !== true || rm.layers.global !== 80 |
 if (!d.warnings.some(w => w.code === "init_missing")) process.exit(3)
 ' || fail "schema persisted init value/meta contract"
 expect_ok "schema delete profile ruler" sc_profile opt delete ruler.col
+expect_ok "schema delete profile ruler enabled" sc_profile opt delete ruler.enabled
 expect_ok "schema delete profile minimap" sc_profile opt delete minimap.enabled
 expect_ok "schema global fallback" sc_config --no-write --json
 SC_PREC3="$LAST_OUT" node --input-type=module -e '
@@ -709,8 +725,12 @@ const rm = d.option_meta["ruler.col"]
 if (rm.source !== "global" || rm.shadowed !== false || rm.layers.global !== 80 || rm.layers.profile !== undefined) process.exit(2)
 const mm = d.option_meta["minimap.enabled"]
 if (mm.source !== "global" || mm.shadowed !== false || d.options["minimap.enabled"] !== false) process.exit(3)
+if (d.options["ruler.enabled"] !== false) process.exit(4)
+const re = d.option_meta["ruler.enabled"]
+if (re.source !== "global" || re.shadowed !== false || re.layers.global !== false || re.layers.profile !== undefined) process.exit(5)
 ' || fail "schema global fallback contract"
 expect_ok "schema delete global ruler" sc_profile --global opt delete ruler.col
+expect_ok "schema delete global ruler enabled" sc_profile --global opt delete ruler.enabled
 expect_ok "schema default fallback" sc_config --no-write --json
 SC_PREC4="$LAST_OUT" node --input-type=module -e '
 import Fs from "node:fs"
@@ -718,6 +738,9 @@ const d = JSON.parse(Fs.readFileSync(process.env.SC_PREC4, "utf8"))
 if (d.options["ruler.col"] !== 100) process.exit(1)
 const rm = d.option_meta["ruler.col"]
 if (rm.source !== "default" || rm.shadowed !== false || Object.keys(rm.layers).length !== 0) process.exit(2)
+if (d.options["ruler.enabled"] !== true) process.exit(3)
+const re = d.option_meta["ruler.enabled"]
+if (re.source !== "default" || re.shadowed !== false || Object.keys(re.layers).length !== 0) process.exit(4)
 ' || fail "schema default fallback contract"
 
 # Invalid known layer values are skipped with generic warning and fallback.

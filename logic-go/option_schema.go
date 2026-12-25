@@ -97,6 +97,9 @@ var optionSchemaGo = map[string]OptionSpec{
 	"ruler.col": {
 		Type: "int", HasDefault: true, Default: 100, Source: "ext/ruler/ruler.mjs",
 	},
+	"ruler.enabled": {
+		Type: "bool", HasDefault: true, Default: true, Source: "ext/ruler/ruler.mjs",
+	},
 	"symbols.cache.enabled": {
 		Type: "bool", HasDefault: true, Default: true,
 		Source: "logic-go/lsp_config.go parseLSPConfig",
