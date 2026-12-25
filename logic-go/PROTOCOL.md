@@ -453,7 +453,8 @@ fixture-driven service starts at the fixture's mutation count); on a restored
 service replay is asynchronous after the restored `seq` and events advance it.
 `restore-save`, `subscribe`, `state`/`view`, `hello`, `lifecycle status`,
 symbol queries (`symbol-at-point`, `definition`, `references`, `workspace-symbol`,
-`symbol-cancel`, cancelled/timed-out/ambiguous/failed opens), and reserved probes do not change `seq`. Failed ops, `base_seq` conflicts,
+`symbol-cancel`, cancelled/timed-out/ambiguous/failed opens), `docker`
+(list/details/cancel and deferred stop; all no-mutation), and reserved probes do not change `seq`. Failed ops, `base_seq` conflicts,
 unauthorized ops (`capability_denied`), read-only view rejections,
 unknown/reserved ops, `hello`,
 `state`, `view`, `subscribe`, `lifecycle` status, and reserved
@@ -487,6 +488,7 @@ to `edit`). A stdio connection keeps M3-T1 strict role behavior: requested
 | `restore-save` | denied | denied | yes |
 | `lifecycle` (`status`, `quit`) | denied | denied | yes |
 | top-level `quit` | denied | denied | yes |
+| `docker` (list/details/cancel; host-window `docker` capability; stop deferred) | denied | yes (host window) | yes (host window) |
 | reserved top-level `resize`, `set-point`, `scroll`, `attach`, `detach`, `propose` | `not_implemented` | `not_implemented` | `not_implemented` |
 
 Notes:
@@ -632,8 +634,11 @@ Success response:
                  "external-stream","listing","semantic-ops","opencode-adapter",
                  "code-config","restore","attention","dir-watch","view-window-v1",
                  "view-only-events","view-range","view-point","man","vc","vc-cancel",
-                 "symbol-navigation","builtin-buffers"],
+                 "symbol-navigation","builtin-buffers","docker"],
  "denied_capabilities":["shell","lsp","clipboard"],
+ "docker_access":{"granted":false,"actions":["list","details","cancel"],
+                  "stop":{"granted":false,"policy":"deferred",
+                          "reason":"owner_approval_required"}},
  "surface_kinds":["editable","external-stream","listing"],
  "view_schema":1,
  "reserved_ops":["resize","set-point","scroll","attach","detach","propose"],
@@ -659,7 +664,12 @@ by default (before `markdown`/`processes`); a legacy
 historical ordered list so the committed processes trace fixture stays
 byte-identical, and requesting `"builtin-buffers"` adds it to
 `negotiated_capabilities`. See "Persistent built-in surfaces (`builtin`,
-additive todo 098)" below.
+additive todo 098)" below. `hello` additionally advertises the additive
+`docker` capability (todo 135), accepts `"docker"` in `capabilities`, adds
+`"docker"` to `negotiated_capabilities` iff requested and granted, and always
+returns additive `docker_access` (`granted`, `actions`, deferred `stop`
+policy); see "Docker container service backend (`docker`, additive todo 135)"
+below.
 
 ## Opt-in LSP provider (todo 069)
 
@@ -820,6 +830,7 @@ for a future omnisearch queue are specified in
 | `view-point` | read-only | no | optional target (`view`/`session`/`path`/`dir`; default focused/current), `line` (required 0-based global line, non-negative int 0..1073741824), `col?` (0-based display cell, non-negative int 0..1073741824, default 0) | Read-only click mapping for editable (legacy or windowed) views: returns `{ok,view_id,line,col,offset,line_start,line_end,line_count,content_revision}` with exact host `offset_for_text`/`expand_line` display-cell semantics (8-column tab stops; click inside a tab stays before the tab unless `col` reaches the tab end; control/C0 and each UTF-8 rune/lead step including invalid bytes = 1 cell; past EOL clamps to `line_end`; past EOF clamps to `len(text)` matching `offset_for_text` and reports the last line). Uses the line index/`lineSlice` O(log N + line bytes) with no full-text copy/scan; never increments `seq`, mutates state/files, or publishes an event. Non-editable targets return `read_only_view` with view metadata (`view_id`/`kind`/`op`/`editable:false`); missing/negative/overflow/absurd (>1073741824) params return `invalid_request`; allows read-only. |
 | `man` | read-only | no | `page` (safe lowercase token string), optional `section` (1..9 with optional lowercase suffix, string or int), optional `timeout_ms` (1..30000, default 5000) | Bounded async read-only system man page render via `man -w`/`man -Tutf8 -P cat` (separate args, no shell): returns structured plain text/lines/title/section/path/sections/links plus caps/status flags (`ok:true` for ok/timed_out/cancelled); structured `invalid_request`/`not_found`/`man_ambiguous`/`man_failed` errors; never bumps `seq`, publishes events, mutates buffers/views, or persists to restore. |
 | `man-cancel` | read-only | no | optional `man_id` (assigned `man-N`) or `request_id` (original request id, string or number); neither cancels all in-flight reads for this client | Cancel matching running `man` reads owned by the calling client; responds `{ok,cancelled,cancelled_count,man_ids}`; unknown explicit target returns `not_found`; the cancelled read still receives one `ok:true` response with `cancelled:true,status:"cancelled"`. |
+| `docker` | edit (host-window `docker` capability) | no (read-only; stop deferred) | `action?` (`list` default, `details`, `stop`, `cancel`), `container?`/`container_id?` (strict 1..64 byte `[A-Za-z0-9][A-Za-z0-9_.-]*` ref for details/stop), `timeout_ms?` (1..30000, default 5000), `docker_id?`/`request_id?` for cancel | Additive host-window-only bounded Docker container service backend for Bred Containers/Details (companion host UI todo 136). List uses exact `ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`; details uses `ps --no-trunc --filter id=<ref> --format` seven Bred fields; stop validates ref then always returns deferred `capability_denied` (`capability:"docker-stop"`, `policy:"deferred"`, `reason:"owner_approval_required"`, `no_mutation:true`, no runtime invocation/mutation) pending owner approval; cancel kills matching running runtime process groups. No shell/no user args/formats/filters; filtered non-secret env; stdout 256 KiB/stderr 8 KiB never returned, rows <=256, columns sanitized/redacted/bounded; reuses `--opencode-runtime-kind auto|docker|podman`; structured `invalid_request`/`invalid_container`/`not_found`/`capability_denied`/`runtime_unavailable`/`docker_unavailable`/`event_failed`; async off-loop max 4 jobs; no `seq` bump/events/views/restore/state mutation; never logs/returns container rows/secrets/env/raw stderr. See "Docker container service backend (`docker`, additive todo 135)" below. |
 | `vc` | read-only (except edit/command `apply`) | yes for `apply` only | `action` (`info`/`status`/`log`/`diff`/`show`/`apply`), optional `path` (work-relative, absolute, `..`, or symlink path attempt; default active view target: editable file parent/repo, Dir listing path, Code worktree, output cwd, markdown source, else workspace root), optional `mode` (`head`/`unstaged`/`staged`, diff default `head`), optional `scope` (`file` default, `worktree`/`all`, `branch`; `commit` accepted for show; diff/show only), optional `untracked` bool (diff default true), optional `commit` (safe ref/hash, show only, default `HEAD`), optional `format` (`full` default or `one-line`, log only), optional `search` (bounded `-S` pickaxe term, 1..128 printable bytes, log only, never echoed/logged), optional `range` (safe ref or `A..B`/`A...B` range, <=128 bytes, log only; e.g. `main..HEAD`), optional `limit` (log commits 1..500; omitted = all commits up to the 500-commit/256KiB/4000-line safety cap, explicit value caps and sets `truncated` with a marker), optional `timeout_ms` (1..30000, default 5000), optional `base_seq` | Bounded async read-only VC/Git read via argv-exec `git` (no shell; filtered env; `--no-pager --no-ext-diff --no-textconv --no-color`; bounded process group). `info` returns repository branch/HEAD/upstream/detached/no_head/dirty summary, staged/unstaged/untracked/conflicted counts, and configured remote **name** only (never remote URLs/userinfo/credentials); `status` returns branch + changed files with index/worktree status codes and state (`staged`/`unstaged`/`staged+unstaged`/`untracked`/`conflicted`); `log` returns full (default) or one-line bounded commit data + pre-rendered log rows or status `no_head`: `commits[]` (`hash`, `full_hash`, `author`, `date`, `subject`, plus full-only bounded `refs`, `body_lines[]` and `body_truncated`), `log_lines[]` (`kind` in `commit-hash`/`refs`/`author`/`date`/`blank`/`subject`/`body`/`separator`/`oneline`/`truncated`, bounded `text`, `commit` index or -1), parallel `lines[]`/`line_kinds[]`, `format`, `search` bool, `range`, bounded by 500 commits, 256 KiB output, 4000 rows/512 bytes per row, 32 body lines/200 bytes each with visible truncation marker; `diff` returns bounded unified diff lines + parallel `line_kinds`, hunks with old/new ranges (`old_start`/`old_lines`/`new_start`/`new_lines`), `header`, `line`, `open_line`, `original_line`, and `action:"open-file"`, plus `binary`/`large`/`empty`/`truncated` flags and a bounded truncation marker. `scope:"file"` preserves single-file/subtree explicit behavior; `scope:"worktree"` (plain `vc equal`) diffs unstaged tracked files (worktree vs index, staged-only excluded) plus non-ignored untracked files with large-untracked skip notes and complete-file truncation; `scope:"branch"` (universal-argument equal) diffs working tree against `merge-base origin/main HEAD` with index fallback; `show` returns a bounded commit patch (`git show --no-prefix`) for `<`/`>` log navigation. Additive fields `scope`, `commit`, `commit_short`, `base`, `format`, `search`, `range`, `applied`, `reverse`, `log_lines`, `log_line_count`, `untracked_skipped`, per-hunk `path`, per-file `hunks`/`binary`/`large`, and `limits.max_tree_output_bytes`/`limits.max_untracked_bytes`/`limits.max_apply_bytes`/`limits.max_log_lines`/`limits.max_commit_body_lines`/`limits.max_search_bytes`/`limits.max_range_bytes`. `apply` is a bounded single-hunk mutation (`hunk`/`old_start`/`new_start`/`reverse`) available to edit/command roles; reconstructs a fresh diff for the path/scope, returns `already_applied` on reverse-check success, rejects `stale_hunk`/`unsaved_buffer`/`apply_failed` with `no_mutation:true`; read-only remains `capability_denied`; other mutations remain unsupported. Runs off the serialized loop with 4-job bound; structured errors `invalid_request`/`invalid_path`/`not_repository`/`outside_repository`/`not_found` (show missing commit)/`vc_failed`/`git_unavailable`/`event_failed`; git stderr/raw file contents/remote URLs/credentials/token and invalid search/range values are never logged or returned in errors; search terms are never echoed in responses or logs (only `search:true`). Never bumps `seq`, publishes events, mutates Git/buffers/views/files, or persists to restore. Read-only role allowed for read actions and denied `apply`; other mutating actions (`revert`/`stage`/`unstage`/`commit`/`reset`/`push`/`pull`/`stash`/`checkout`/`branch`/`merge`) return `capability_denied` for read-only and `unsupported` (`no_mutation:true`) for edit/command. Stale `base_seq` returns `conflict` with no job. |
 | `vc-cancel` | read-only | no | optional `vc_id` (assigned `vc-N`) or `request_id` (original request id, string or number); neither cancels all in-flight `vc` jobs for this client | Cancel matching running `vc` requests owned by the calling client; responds `{ok,cancelled,cancelled_count,vc_ids}`; unknown explicit target returns `not_found`; the cancelled original request still receives one `ok:true` response with `cancelled:true,status:"cancelled"` after the git process group is killed. |
 | `builtin` | edit | yes (`open`/`focus`/`select`) | `action` (`open` default, `focus`, `select`); for open/focus: `surface` (canonical built-in surface token, also accepted as `builtin`), optional `open_in:"current"\|"split"`, `orientation:"vertical"\|"horizontal"`, `replace?` bool; for select: target `view` or `surface` (default focused built-in), optional bounded `cursor` (0..1000000), `selected` (<=128 bytes control-free string), `line_count` (0..1000000), `base_seq` | Additive todo 098 persistent built-in surface lifecycle op. Opens/focuses the singleton service-owned record for `surface` in `about, options, samples, man, buffers, describe, describe-command, messages, vc` (`describe-buffer`/`describe-cmd` aliases normalize) with `kind:"builtin"`, canonical title/mode `"read-only"`/restore policy metadata; re-running reuses/focuses the existing record (never duplicates) preserving live per-view selection state and per-pane scroll; `open_in:"split"` duplicates the same view ID into a new pane with independent pane scroll; `replace:true` replaces the active pane's view (keeping the previous view in the MRU ring). `select` updates live-only bounded cursor/selected/line_count state (`changed:false`, no seq/publish when unchanged). Returns `ok, action, surface, kind, title, mode, restore_policy, view_id, created, reused, focus, pane, builtin:{surface,mode,restore_policy,cursor,selected?,line_count?}, view`; structured errors `invalid_request`/`builtin_not_found`/`view_not_found`/`event_failed`/`conflict`/`capability_denied` with `no_mutation:true` (no seq/event on errors). Host-rendered content is never stored/returned by the service (host slice 118). |
@@ -2696,6 +2707,98 @@ and every persisted/canonical artifact.
   attribution kind/profile/context/decision/reason/`no_mutation` only — never
   PID/comm/cmdline/env/raw paths/log contents/tokens/secrets.
 
+## Docker container service backend (`docker`, additive todo 135)
+
+The additive `docker` op is the host-window-only service backend for Bred's
+Docker Containers/Details commands (host UI/views/commands are companion todo
+136). The service executes only three fixed argv shapes with **no shell**, no
+user-supplied docker flags/filters/format strings, and returns sanitized,
+bounded data only; it never creates views, mutates canonical state/frame,
+advances `seq`, or persists container data to restore files/logs. Contract
+samples for host 136 live in `fixtures/docker/contract-samples.jsonl` and
+`fixtures/docker/CONTRACT.md`.
+
+- **Capability/roles:** `hello` advertises `"docker"`, accepts it in
+  `capabilities`, and returns `docker_access:{granted,actions:["list","details",
+  "cancel"],stop:{granted:false,policy:"deferred",reason:
+  "owner_approval_required"}}`; `"docker"` enters `negotiated_capabilities`
+  iff requested and granted. Grant requires role `edit`/`command` **and**
+  host-window authorization (stdio, or socket connection that presented the
+  `RUNTIME/host-token` as `hello.host_token`), identical to the 058/063
+  security boundary. `read-only`, agent/container and non-host socket clients
+  are denied with structured `capability_denied`
+  (`capability:"docker"` or generic role/op denial; `no_mutation:true`, no
+  `seq` bump). `hello` on a non-host socket reports
+  `reason:"host_window_required"`; a host stdio client that did not request
+  `"docker"` reports `reason:"capability_required"`.
+- **Actions:**
+  - `list` (default when `action` is omitted/null): requests
+    `<runtime> ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`.
+    Response `containers:[{id,name,image,image_short}]` in runtime `ps` order
+    (deterministic for the same runtime output), bounded to 256 rows. Optional
+    `timeout_ms` 1..30000 (default 5000). Every call is live (no cache).
+  - `details`: requires `container` (canonical; alias `container_id`; never the
+    envelope `id`) — a strict 1..64 byte ref matching
+    `[A-Za-z0-9][A-Za-z0-9_.-]*` (leading `-`, whitespace, control bytes,
+    shell metacharacters, `/`, over-long and empty refs are
+    `invalid_container` before any runtime invocation). Requests
+    `<runtime> ps --no-trunc --filter id=<ref> --format
+    '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}\t{{.CreatedAt}}\t{{.Command}}'`.
+    Response `container:{id,name,image,image_short,status,ports,created,command}`
+    (first row sorted by id then name if ambiguous); empty runtime result is
+    structured `not_found`. Optional `timeout_ms`.
+  - `stop`: requires the same validated `container` ref, then always returns
+    structured deferred `capability_denied` (`capability:"docker-stop"`,
+    `policy:"deferred"`, `reason:"owner_approval_required"`,
+    `stop_enabled:false`, `read_only:true`, `no_mutation:true`, no `seq`
+    bump); no runtime process is started and no container/state is mutated.
+    The future owner-approved argv contract is exactly `["stop", "<ref>"]`;
+    `stop_failed` is reserved for that gated path and is unreachable while
+    stop is deferred.
+  - `cancel`: optional `docker_id` and/or `request_id` (string or number);
+    omitted cancels all own running docker requests. Response
+    `{ok:true,action:"cancel",cancelled,cancelled_count,docker_ids,
+    no_mutation:true}`; the cancelled original request still settles once with
+    `status:"cancelled"`, `cancelled:true`, empty containers / `container:null`.
+    Unknown target -> `not_found`.
+- **Async/bounds/errors:** list/details run asynchronously off the serialized
+  loop (max 4 concurrent requests; 5th -> `event_failed`,
+  `reason:"max_concurrent"`, no mutation). Each response carries `docker_id`,
+  `runtime_kind` (`docker`|`podman`), `status` (`ok`|`timed_out`|`cancelled`),
+  `timed_out`, `cancelled`, `no_mutation:true`, `read_only:true`, `truncated`,
+  `output_truncated`, `rows_truncated`, `fields_truncated`, `output_bytes`,
+  `output_limit` (262144), `rows_limit` (256), `timeout_ms` and `limits`.
+  Runtime selection reuses `--opencode-runtime-kind auto|docker|podman`
+  (default `auto`: docker then podman fallback; explicit kind never falls
+  back). Missing runtime -> `runtime_unavailable` (`runtime_not_found` with
+  configured `runtime_kind`); selected runtime failure/start failure/daemon
+  connection failure -> `docker_unavailable` (`runtime_start_failed`,
+  `daemon_unavailable`, or `runtime_command_failed`). Runtime stdout is capped
+  at 256 KiB (incomplete trailing line dropped; `output_truncated`), stderr is
+  capped at 8 KiB and **never returned or logged**; runtime nonzero exits
+  return generic messages without stderr/path/secret echo. Timeout/cancel/
+  shutdown kill the runtime process group (`Setpgid` + `SIGKILL` to `-pid`);
+  timed-out/cancelled list/details settle with status flags and empty result.
+  Fields are sanitized with control-byte/whitespace normalization and
+  `sanitizeContainerText` redaction (passwords/tokens/basic/bearer/URLs/
+  absolute paths -> `[redacted]`/`[url]`/`[path]`) and bounded per column
+  (id 64, name 128, image 256, status 128, ports 512, created 128, command 512
+  bytes; `fields_truncated`).
+- **Environment/redaction/no-leak:** the runtime child receives only a small
+  non-secret allowlist (`PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, locale/
+  `TZ`/`NO_COLOR`, `XDG_*`, Docker/Podman client connection vars such as
+  `DOCKER_HOST`/`DOCKER_CONFIG`/`DOCKER_CONTEXT`/`CONTAINER_HOST`); `TRICH_*`,
+  tokens, secrets, passwords, API keys and all other service env values are
+  never passed. Service logs never contain container rows, ids, commands,
+  runtime stderr, env values or tokens; canonical state/frame/trace and
+  restore files never contain container data. Reuses existing
+  `--opencode-runtime-kind` flags (no new service flag).
+- **Coverage:** `docker_test.go` (targeted fake-runtime fixtures) and
+  `docker-check.mjs` stage 61 cover exact argv, filtered env, injection
+  denial, sanitization/redaction, caps/truncation, timeout/cancel/process
+  group cleanup, unavailable/fallback, capability/role denials, deferred stop,
+  no mutation and secret/log non-leak.
+
 ## Rendered Markdown view (`markdown`, `markdown-link`, additive todo 076)
 
 `kind:"markdown"` is an additive non-editable structured view inside the normal
@@ -2831,6 +2934,7 @@ closed/history-navigated like other views, and `close-buffer` supports them
 `no_attention`, `attention_not_found`, `invalid_path`, `already_exists`,
 `not_found`, `not_empty`, `file_exists`, `binary_file`, `already_open`,
 `file_not_found`, `man_ambiguous`, `man_failed`, `processes_required`,
+`invalid_container`, `runtime_unavailable`, `docker_unavailable`, `stop_failed`,
 `row_not_found`, `stale_row`, `action_out_of_scope`, `not_repository`, `outside_repository`, `git_unavailable`,
 `link_escape`, `link_not_found`, `link_unsupported`, `anchor_not_found`,
 `vc_failed`, `unsupported`.

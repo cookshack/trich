@@ -54,7 +54,7 @@ while [ "$#" -gt 0 ]; do
       echo "usage: logic-go/test.sh [--json PATH] [--jobs N] [--fast] [--only LIST] [--list]"
       echo "  Optional per-stage timing JSON (also env TRICH_LOGIC_TEST_JSON)."
       echo "  --jobs N (env TRICH_LOGIC_TEST_JOBS, default 3, range 1..8): bounded"
-      echo "  process/stage concurrency; 1 runs all 60 stages serially in order."
+      echo "  process/stage concurrency; 1 runs all 61 stages serially in order."
       echo "  Explicit --jobs/env overrides win; use 1-2 under heavy load."
       echo "  --fast: documented fast worker subset (does not replace full runs)."
       echo "  --only LIST: comma-separated stage numbers/ranges, e.g. 5,7,12-14."
@@ -150,6 +150,7 @@ STAGE_IDS=(
   "58/58"
   "59/59"
   "60/60"
+  "61/61"
 )
 STAGE_NAMES=(
   ""
@@ -213,6 +214,7 @@ STAGE_NAMES=(
   "todo 067 live pure-Go syntactic symbol index provider, overlay/watcher/cache, references/workspace-symbol checks"
   "todo 076 native markdown parser/render/view/links/restore checks"
   "todo 069 opt-in LSP provider mock/security/fallback/lifecycle/perf checks"
+  "todo 135 bounded host-window docker service op/security checks"
 )
 
 fast_contains() {
@@ -223,7 +225,7 @@ fast_contains() {
 }
 
 if [ "$list_only" -eq 1 ]; then
-  for seq in $(seq 1 60); do
+  for seq in $(seq 1 61); do
     tier=full
     fast_contains "$seq" && tier=fast
     printf '%s\t%s\t%s\t%s\n' "$seq" "${STAGE_IDS[$seq]}" "$tier" "${STAGE_NAMES[$seq]}"
@@ -246,7 +248,7 @@ elif [ -n "$only_spec" ]; then
         case "$lo$hi" in
           ''|*[!0-9]*) echo "test.sh: invalid --only token: $tok" >&2; exit 2 ;;
         esac
-        if [ "$lo" -lt 1 ] || [ "$hi" -gt 60 ] || [ "$lo" -gt "$hi" ]; then
+        if [ "$lo" -lt 1 ] || [ "$hi" -gt 61 ] || [ "$lo" -gt "$hi" ]; then
           echo "test.sh: --only range out of bounds: $tok" >&2; exit 2
         fi
         for ((seq = lo; seq <= hi; seq++)); do SELECTED+=("$seq"); done
@@ -255,7 +257,7 @@ elif [ -n "$only_spec" ]; then
         case "$tok" in
           ''|*[!0-9]*) echo "test.sh: invalid --only token: $tok" >&2; exit 2 ;;
         esac
-        if [ "$tok" -lt 1 ] || [ "$tok" -gt 60 ]; then
+        if [ "$tok" -lt 1 ] || [ "$tok" -gt 61 ]; then
           echo "test.sh: --only stage out of bounds: $tok" >&2; exit 2
         fi
         SELECTED+=("$tok")
@@ -263,13 +265,13 @@ elif [ -n "$only_spec" ]; then
     esac
   done
 else
-  for seq in $(seq 1 60); do SELECTED+=("$seq"); done
+  for seq in $(seq 1 61); do SELECTED+=("$seq"); done
 fi
 # Deduplicate and restore ascending order while preserving selected set.
 SEL_MAP=" "
 for seq in "${SELECTED[@]}"; do SEL_MAP="$SEL_MAP$seq "; done
 SELECTED=()
-for seq in $(seq 1 60); do
+for seq in $(seq 1 61); do
   case "$SEL_MAP" in
     *" $seq "*) SELECTED+=("$seq") ;;
   esac
@@ -306,7 +308,7 @@ FAILED_SEQS=""
 STAGE_BG_PIDS=()
 flush_logs() {
   local i log
-  for i in $(seq 1 60); do
+  for i in $(seq 1 61); do
     log="$stages_dir/$i.log"
     if [ -f "$log" ] && [ ! -e "$stages_dir/$i.printed" ]; then
       cat "$log"
@@ -322,7 +324,7 @@ write_timing_json() {
   stages_tsv="$tmp/stages.tsv"
   : >"$stages_tsv"
   local seq meta id name wall status
-  for seq in $(seq 1 60); do
+  for seq in $(seq 1 61); do
     meta="$stages_dir/$seq.meta"
     [ -f "$meta" ] || continue
     IFS=$'\t' read -r id name wall status <"$meta"
@@ -332,7 +334,7 @@ write_timing_json() {
   total_ms=$(( now_ms - script_start_ms ))
   [ "$total_ms" -ge 0 ] || total_ms=0
   STAGES_TSV="$stages_tsv" LOGIC_JSON_PATH="$json_path" \
-  TOTAL_WALL_MS="$total_ms" STAGE_TOTAL=60 LOGIC_MODE="$mode" \
+  TOTAL_WALL_MS="$total_ms" STAGE_TOTAL=61 LOGIC_MODE="$mode" \
   LOGIC_JOBS="$jobs" LOGIC_SELECTED="$selected_count" node <<'NODE' || true
 const fs = require('fs')
 const raw = fs.readFileSync(process.env.STAGES_TSV, 'utf8').trim()
@@ -877,6 +879,10 @@ stage_fn_60() {
 node "$dir/symbol-lsp-check.mjs" "$gobin"
 }
 
+stage_fn_61() {
+node "$dir/docker-check.mjs" "$gobin"
+}
+
 run_stage_task() {
   local seq=$1 fn=$2
   local id="${STAGE_IDS[$seq]}" name="${STAGE_NAMES[$seq]}"
@@ -971,7 +977,7 @@ run_parallel() {
 #   (jobs 1 remains the full serial order).
 # - Stage 4/6/8/48 consume cbin from stage 3; stage 1/3 finish before the pool.
 SERIAL_STAGES="14"
-POOL_ORDER=(53 38 36 11 19 17 13 41 35 23 28 32 37 29 31 39 33 34 48 4 25 30 15 44 12 24 22 5 6 7 8 9 10 16 18 20 21 27 40 43 45 46 47 49 50 51 52 54 55 56 57 58 59 60)
+POOL_ORDER=(53 38 36 11 19 17 13 41 35 23 28 32 37 29 31 39 33 34 48 4 25 30 15 44 12 24 22 5 6 7 8 9 10 16 18 20 21 27 40 43 45 46 47 49 50 51 52 54 55 56 57 58 59 60 61)
 # Share the C baseline compiled by stage 3 with scripts that compare against it
 # (each still compiles its own copy for standalone runs when the env is absent).
 export TRICH_C_BIN="$cbin"

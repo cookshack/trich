@@ -1239,7 +1239,7 @@ logic-go/test.sh --json /tmp/opencode/logic-go-timing.json
 make -C logic-go test
 ```
 
-`test.sh` keeps all 60 stages (including todo 059/062 `processes-check.mjs` attribution/security checks and later provider checks) and assertion coverage identical and prints a
+`test.sh` keeps all 61 stages (including todo 059/062 `processes-check.mjs` attribution/security checks, todo 135 `docker-check.mjs`, and later provider checks) and assertion coverage identical and prints a
 timing summary on stderr (total wall ms, stage count, slowest 5 stages) and,
 with `--json PATH` (or `TRICH_LOGIC_TEST_JSON`), writes path-free
 `trich-logic-go-test/v1` timing JSON:
@@ -1257,7 +1257,7 @@ with stage 14 (`# serial:14` warm standby) run alone after the pool so its
 25 ms host-load bound is deterministic (stages consuming the C baseline use
 stage 3's `TRICH_C_BIN`). Every other stage owns per-stage
 temp dirs/fixtures/sockets and runs under the bounded scheduler with clear
-per-stage log/failure attribution. Per-stage timing rows remain complete (60
+per-stage log/failure attribution. Per-stage timing rows remain complete (61
 rows on PASS), and `unrun` reports skipped
 stages on failure. Test scripts were also hardened against event-loop idle
 timers/cleanup races (`raceTimeout` clears shutdown deadlines) and the 1MiB
@@ -1269,7 +1269,7 @@ Direct runner concurrency/flake policy (todo 113): `test.sh`/`make -C
 logic-go test` now defaults to `--jobs 3` (was 6) so direct full runs no
 longer oversubscribe timing-sensitive stages under sibling work; explicit
 `--jobs N`/`TRICH_LOGIC_TEST_JOBS`, `--fast`, `--only`, `--list`, timing JSON
-and all 60 stage selections/counts are unchanged. There are no retries or
+and all stage selections/counts are unchanged (61 stages including stage 61 docker). There are no retries or
 hidden skips: first-run failures and stage logs are surfaced exactly as
 before. Under heavy sibling load prefer `--jobs 1`–`2` or the shared
 `bench/test-gate.mjs --full` orchestrator (explicit `--logic-jobs 3`, host 4,
@@ -1551,6 +1551,34 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   remains M5-T5 owner/host blocked; deterministic checks use a fake supervisor
   and mock opencode HTTP/SSE server.
 
+### Docker container service backend (todo 135)
+
+Additive host-window `docker` op for Bred's Docker Containers/Details commands
+(host UI/views/commands are companion todo 136; contract note
+`fixtures/docker/CONTRACT.md` and JSON samples
+`fixtures/docker/contract-samples.jsonl`). `hello` advertises `"docker"` and
+grants `docker_access` only for edit/command host-window connections (stdio or
+socket with `RUNTIME/host-token` as `hello.host_token`); read-only/agent/
+container clients are denied. Actions: `list` (default; exact Bred
+`ps --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}'`),
+`details` (`container`/`container_id` strict `[A-Za-z0-9][A-Za-z0-9_.-]*` ref,
+`ps --no-trunc --filter id=<ref> --format` seven Bred detail fields), `cancel`
+(`docker_id`/`request_id` or all own), and `stop` (validated ref then
+structured deferred `capability_denied` with `policy:"deferred"`,
+`reason:"owner_approval_required"`, no runtime process or mutation until the
+owner/lead approves destructive stop). No shell and no user-supplied docker
+args/filters/formats; reuses `--opencode-runtime-kind auto|docker|podman`
+(default auto docker->podman fallback, explicit no fallback). Runtime child
+env is a non-secret allowlist; stdout/stderr capped (256 KiB / 8 KiB, stderr
+never returned/logged); rows <=256; fields sanitized/redacted
+(`sanitizeContainerText`) and column-bounded; process-group kill on
+timeout/cancel/shutdown; max 4 concurrent async requests; structured errors
+`invalid_request`/`invalid_container`/`not_found`/`capability_denied`/
+`runtime_unavailable`/`docker_unavailable`/`event_failed` with no `seq` bump,
+no view/restore/state mutation, and no secret/env/raw-stderr leak. Covered by
+`docker_test.go` (fake-runtime fixture tests) and `docker-check.mjs` (stage
+61). `stop_failed` is reserved for a future approved stop path.
+
 ## Test runtime phase-2 results (todo 088 / 093)
 
 Phase-2 runtime results (todo 088; full evidence, commands and load context in
@@ -1573,7 +1601,7 @@ full serial order), supports `--fast` (27-stage documented worker subset),
 `--only LIST` (stage numbers/ranges), `--list` (lock-free stage/tier manifest)
 and `--json PATH`. Real runs still acquire the outer `with-heavy-lock`;
 help/list/argument validation do not. Timing JSON keeps
-`trich-logic-go-test/v1` and all 60 full-run rows, adding `mode`, `jobs`,
+`trich-logic-go-test/v1` and all 61 full-run rows, adding `mode`, `jobs`,
 `selected_count`; full `--fast`/`--only` runs report `unrun` as selected-total
 minus rows.
 
@@ -1602,9 +1630,9 @@ are retained as historical measurements, not the current default.
 
 The test-harness contract above is consumed by
 `bench/test-gate.mjs` (`--fast` runs `test.sh --fast --jobs 3`;
-`--full` runs all 60 stages with `--jobs 3` concurrently with host-wayland
+`--full` runs all 61 stages with `--jobs 3` concurrently with host-wayland
 at `--host-jobs 4` and m5/check). `test.sh --list` feeds coverage parity (`bench/test-coverage.mjs` /
-`bench/test-tiers.json` / `bench/TEST-TIERS.md`); all 60 stages remain mapped,
+`bench/test-tiers.json` / `bench/TEST-TIERS.md`); all 61 stages remain mapped,
 fast is a documented 27-stage subset, and no assertions were removed. Lock
 policy/coverage counts/runbook are in `bench/TEST-TIERS.md` and
 `bench/README.md`.

@@ -1550,9 +1550,9 @@ func (s *contextService) handleHello(req *JsonVal, id any, audit *auditMeta) {
 				"granted": false, "policy": "deferred", "reason": "owner_approval_required",
 			},
 		},
-		"view_schema": schema,
-		"reserved_ops":           reservedServiceOps,
-		"subscribe_queue_bound":  s.queueBound,
+		"view_schema":           schema,
+		"reserved_ops":          reservedServiceOps,
+		"subscribe_queue_bound": s.queueBound,
 		"legacy_v0": map[string]any{
 			"flag": "--protocol-version 0",
 			"note": "M2-T0 legacy JSONL op requests; default for --protocol stdio",
