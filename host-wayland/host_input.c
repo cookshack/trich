@@ -3056,43 +3056,8 @@ static int host_global_key_apply(Host *h, const char *seq) {
    * closing an unrelated underlying service buffer. Normal service/core
    * buffers still route through the close buffer command handler below. */
   if (strcmp(seq, "C-x k") == 0) {
-    if (h->host_prompt_active) {
-      char kind[96];
-
-      snprintf(kind, sizeof(kind), "%s",
-               h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
-      host_close_buffer_result_log(h, "close", "key", "close", "none",
-                                   "prompt", kind, 1, 1, "closed_prompt", 0);
-      host_prompt_clear(h, "cancel");
+    if (host_close_buffer_ui_target(h, "key", "close"))
       return 1;
-    }
-    if (host_special_on_active_pane(h)) {
-      const char *kind = "special";
-
-      if (host_buffers_active(h))
-        kind = "buffers";
-      else if (host_options_active(h))
-        kind = "options";
-      else if (host_describe_active(h))
-        kind = "describe";
-      else if (host_about_active(h))
-        kind = "about";
-      else if (host_describe_command_active(h))
-        kind = "describe-command";
-      else if (host_man_active(h))
-        kind = "man";
-      else if (host_vc_active(h))
-        kind = "vc";
-      else if (host_messages_active(h))
-        kind = "messages";
-      host_close_buffer_result_log(h, "close", "key", "close", "none",
-                                   "special", kind, 1, 1, "closed_special", 0);
-      if (h->svc && h->special.kind != HOST_SPECIAL_VIEW_NONE)
-        host_builtin_close_ui(h, h->special.kind, "key", "close");
-      else
-        host_special_close_ui(h, "key", "close");
-      return 1;
-    }
     return 0;
   }
   if (strncmp(seq, "C-u ", 4) == 0) {

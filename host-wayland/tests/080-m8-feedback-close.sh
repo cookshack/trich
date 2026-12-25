@@ -1200,7 +1200,7 @@ function seqOf(st) {
 }
 {
   const { lines, steps } = parse(dir + '/clean.out')
-  one(step(steps, 1, 'clean').list.map(l => l), / name="close buffer" key="C-x k" contexts=service description="Close active buffer" modes=editable,dir$/, 'close buffer command metadata')
+  one(step(steps, 1, 'clean').list.map(l => l), / name="close buffer" key="C-x k" contexts=service,core description="Close active buffer" modes=global$/, 'close buffer command metadata')
   one(step(steps, 1, 'clean').list.map(l => l), / name="close tab" key="" contexts=service description="Close active tab" modes=global$/, 'close tab unbound metadata')
   const alphaView = focusOf(step(steps, 2, 'clean'))
   const betaView = focusOf(step(steps, 3, 'clean'))

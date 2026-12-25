@@ -273,10 +273,6 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
     return;
   /* Preserve historical mode metadata for existing commands while their
    * surface bit still accepts rendered markdown (todo 076). */
-  if (strcmp(cmd->name, "close buffer") == 0) {
-    snprintf(out, cap, "editable,dir");
-    return;
-  }
   if (strcmp(cmd->name, "revert buffer") == 0) {
     snprintf(out, cap, "editable");
     return;
@@ -6940,6 +6936,47 @@ static const char *host_close_special_kind_name(int kind) {
 }
 
 
+/* Close the host-local prompt overlay or special/builtin buffer, if one is
+ * focused: shared by C-x k and the `close buffer` command so key/profile/
+ * command/script paths all dismiss prompts and built-in views consistently
+ * (normal prompt cancel logs; service-backed builtins run normal close-buffer
+ * semantics through host_builtin_close_ui). Returns 1 when a UI target was
+ * closed, 0 when the focused buffer is a service/core buffer handled by the
+ * service close-buffer path. */
+int host_close_buffer_ui_target(Host *h, const char *source,
+                                       const char *action) {
+  int kind;
+
+  if (!h)
+    return 0;
+  if (h->host_prompt_active) {
+    char pkind[96];
+
+    snprintf(pkind, sizeof(pkind), "%s",
+             h->host_prompt_kind[0] ? h->host_prompt_kind : "prompt");
+    host_close_buffer_result_log(h, "close", source, action, "none", "prompt",
+                                 pkind, 1, 1, "closed_prompt", 0);
+    host_prompt_clear(h, "cancel");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (!host_special_on_active_pane(h))
+    return 0;
+  kind = h->svc ? host_special_focused_builtin_kind(h) : h->special.kind;
+  if (kind == HOST_SPECIAL_VIEW_NONE)
+    kind = h->special.kind;
+  host_close_buffer_result_log(h, "close", source, action, "none", "special",
+                               host_close_special_kind_name(kind), 1, 1,
+                               "closed_special", 0);
+  if (h->svc && kind != HOST_SPECIAL_VIEW_NONE)
+    host_builtin_close_ui(h, kind, source, action);
+  else
+    host_special_close_ui(h, source, action);
+  h->redraw_needed = 1;
+  return 1;
+}
+
+
 /* Per-pane top-line close-x request: invokes normal close buffer semantics
  * for the targeted pane's buffer/view (never direct host state deletion or
  * close-tab), including host-special built-in close fallback and dirty
@@ -7033,30 +7070,57 @@ int host_modeline_close_request(Host *h, int pane_index, const char *source) {
 }
 
 
-/* Trich `close buffer`: remove the active editable or Dir buffer (and all its
- * views), not just its tab. Dirty file-backed buffers open the inline y/n
- * confirm (`close-buffer`); y saves the target then closes only if the save
- * succeeds, n discards+closes, Esc/C-g cancels. Clean, scratch and Dir buffers
- * close directly. `close tab` remains a separate command/script/tab-click
- * path. */
+/* Trich `close buffer`: remove the active buffer (and all its views), not
+ * just its tab, on every surface: editable (clean/scratch/dirty), Dir,
+ * Markdown, Code/external sessions, shell/compile output, top/processes,
+ * persistent builtins, and host-local prompts/special views. Dirty
+ * file-backed buffers open the inline y/n confirm (`close-buffer`); y saves
+ * the target then closes only if the save succeeds, n discards+closes,
+ * Esc/C-g cancels. Clean, scratch, Dir, Code, output, processes and builtins
+ * close directly via the service close-buffer contract. `close tab` remains
+ * a separate command/script/tab-click path. */
 static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
   const ServiceViewEntry *e;
+  const ServiceView *v;
   const char *source;
+  char view_id[160];
 
   (void)arg;
-  if (!h || !h->svc)
+  if (!h)
     return HOST_CMD_CONTEXT;
   source = h->host_active_source[0] ? h->host_active_source : "command";
-  e = host_focused_entry(h);
-  if ((!(host_entry_is_editable(e) || host_entry_is_dir(e) ||
-         host_entry_is_markdown(e))) || !e->id || !e->id[0]) {
-    host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0,
-                                 0, "not_closable", 1);
-    return HOST_CMD_CONTEXT;
-  }
-  if (host_close_buffer_entry_exec(h, e, source, "direct"))
+  if (host_close_buffer_ui_target(h, source, "direct"))
     return HOST_CMD_OK;
-  return HOST_CMD_FAILED;
+  if (!h->svc)
+    return HOST_CMD_CONTEXT;
+  e = host_focused_entry(h);
+  if (e && e->id && e->id[0]) {
+    if (host_close_buffer_entry_exec(h, e, source, "direct"))
+      return HOST_CMD_OK;
+    return HOST_CMD_FAILED;
+  }
+  view_id[0] = '\0';
+  v = service_client_view(h->svc);
+  if (v && v->focus && v->focus[0])
+    snprintf(view_id, sizeof(view_id), "%s", v->focus);
+  else if (v && v->active_view && v->active_view[0])
+    snprintf(view_id, sizeof(view_id), "%s", v->active_view);
+  else if (v && v->n_panes > 0) {
+    const ServicePane *ap = service_active_pane(v);
+
+    if (ap && ap->view && ap->view[0])
+      snprintf(view_id, sizeof(view_id), "%s", ap->view);
+  }
+  if (view_id[0]) {
+    if (host_close_buffer_send(h, view_id, "", source, "direct", "none")) {
+      host_log_tab_bar("ok", "close-buffer", v);
+      return HOST_CMD_OK;
+    }
+    return HOST_CMD_FAILED;
+  }
+  host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0, 0,
+                               "no_target", 1);
+  return HOST_CMD_CONTEXT;
 }
 
 
@@ -8923,9 +8987,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "capitalize word", HOST_SURF_EDITABLE },
   { "chmod", "Change mode of selected Dir entry", "M", HOST_CTX_SERVICE,
     host_cmd_dir_chmod, NULL, HOST_SURF_DIR },
-  { "close buffer", "Close active buffer", "C-x k", HOST_CTX_SERVICE,
-    host_cmd_close_buffer, NULL,
-    HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_MARKDOWN },
+  { "close buffer", "Close active buffer", "C-x k", HOST_CTX_BOTH,
+    host_cmd_close_buffer, NULL, HOST_SURF_ALL },
   { "close tab", "Close active tab", "", HOST_CTX_SERVICE,
     host_cmd_close_tab, NULL, HOST_SURF_ALL },
   { "compile", "Prompt for a compile command and run it in a buffer", "",

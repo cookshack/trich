@@ -227,7 +227,7 @@ for (const [ name, modes ] of [
   if (!l || l.indexOf(' modes=' + modes) < 0)
     fail('command list modes mismatch for ' + name + ': ' + l)
 }
-one(nameLines, / name="close buffer" key="C-x k" contexts=service description="Close active buffer" modes=editable,dir$/, 'command list close buffer metadata')
+one(nameLines, / name="close buffer" key="C-x k" contexts=service,core description="Close active buffer" modes=global$/, 'command list close buffer metadata')
 one(nameLines, / name="close tab" key="" contexts=service description="Close active tab" modes=global$/, 'command list close tab unbound metadata')
 
 // Editable focus.

@@ -254,7 +254,7 @@ for (const name of [ 'save', 'split', 'dir sort time', 'code row next' ]) {
     fail('command list metadata missing for ' + name + ': ' + l)
 }
 for (const [ name, key ] of [
-  [ 'close buffer', 'C-x k' ], [ 'close tab', '' ], [ 'previous tab', 'C-x C-p' ],
+  [ 'close tab', '' ], [ 'previous tab', 'C-x C-p' ],
   [ 'next tab', '' ], [ 'switch to buffer', 'C-x b' ], [ 'switch to tab 1', 'A-1' ],
   [ 'switch to tab 9', 'A-9' ], [ 'session previous', '' ]
 ]) {
@@ -262,6 +262,7 @@ for (const [ name, key ] of [
   if (!l || l.indexOf(' key="' + key + '" ') < 0 || !/contexts=service /.test(l))
     fail('command list key metadata mismatch for ' + name + ': ' + l)
 }
+one(names, / name="close buffer" key="C-x k" contexts=service,core description="Close active buffer" modes=global$/, 'close buffer all-surface metadata')
 one(step(2).line ? [ step(2).line ] : [], /active_kind=editable active_title="parser.go"/, 'open parser.go')
 
 // Save via overlay Enter; zoom in/out via overlay and script submit.

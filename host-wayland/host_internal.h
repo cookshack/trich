@@ -3311,6 +3311,8 @@ void host_close_buffer_result_log(Host *h, const char *phase,
 int host_close_buffer_send(Host *h, const char *view_id,
                                   const char *safe_path, const char *source,
                                   const char *action, const char *choice);
+int host_close_buffer_ui_target(Host *h, const char *source,
+                                       const char *action);
 void host_close_buffer_prompt_discard(Host *h, const char *source);
 int host_entry_is_file_backed(const ServiceViewEntry *e);
 int host_open_save_as_prompt(Host *h);
