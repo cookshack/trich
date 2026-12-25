@@ -6943,7 +6943,7 @@ static int host_close_buffer_entry_exec(Host *h, const ServiceViewEntry *e,
   host_close_buffer_safe_target(raw, safe, sizeof(safe));
   file_backed = host_entry_is_file_backed(e);
   if (file_backed && e->modified) {
-    host_prompt_open(h, "close-buffer", safe, view_id, "", "");
+    host_close_buffer_prompt_open(h, safe, view_id);
     host_close_buffer_result_log(h, "prompt", source, "prompt", "", view_id,
                                  safe, 1, 0, "", 1);
     printf("info host_prompt_result kind=close-buffer action=prompt "

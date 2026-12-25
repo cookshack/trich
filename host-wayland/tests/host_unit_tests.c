@@ -108,6 +108,109 @@ static void test_display_metrics(void) {
   CHECK_INT(host_tab_title_cells(NULL), 0, "null tab title cells");
 }
 
+static void set_stale_quit_state(Host *h) {
+  memset(h, 0, sizeof(*h));
+  h->host_quit_restart = 1;
+  snprintf(h->host_quit_source, sizeof(h->host_quit_source), "%s", "key");
+  snprintf(h->host_quit_keyseq, sizeof(h->host_quit_keyseq), "%s",
+           "C-x C-c");
+  snprintf(h->host_quit_kind, sizeof(h->host_quit_kind), "%s",
+           "quit-unsaved");
+  snprintf(h->host_quit_message, sizeof(h->host_quit_message), "%s",
+           "Save these files before restarting?");
+  h->host_quit_list_total = 2;
+  h->host_quit_list_shown = 2;
+  h->host_quit_list_count = 2;
+  snprintf(h->host_quit_list[0], sizeof(h->host_quit_list[0]), "%s",
+           "a.txt");
+  snprintf(h->host_quit_list[1], sizeof(h->host_quit_list[1]), "%s",
+           "b.txt");
+}
+
+static void check_quit_state_clean(const Host *h, const char *msg) {
+  CHECK_INT(h->host_quit_restart, 0, msg);
+  CHECK_STR(h->host_quit_source, "", msg);
+  CHECK_STR(h->host_quit_keyseq, "", msg);
+  CHECK_STR(h->host_quit_kind, "", msg);
+  CHECK_STR(h->host_quit_message, "", msg);
+  CHECK_INT(h->host_quit_list_total, 0, msg);
+  CHECK_INT(h->host_quit_list_shown, 0, msg);
+  CHECK_INT(h->host_quit_list_count, 0, msg);
+  CHECK_STR(h->host_quit_list[0], "", msg);
+  CHECK_STR(h->host_quit_list[1], "", msg);
+}
+
+static void test_quit_prompt_state_isolation(void) {
+  Host h;
+
+  /* Prompt clear resets quit metadata on non-cancel transitions too (for
+   * example submit/close flows), not only on explicit cancel. */
+  set_stale_quit_state(&h);
+  h.host_prompt_active = 1;
+  snprintf(h.host_prompt_kind, sizeof(h.host_prompt_kind), "%s",
+           "quit-unsaved");
+  h.host_prompt_confirm_selection = 2;
+  host_prompt_clear(&h, "submit");
+  CHECK_INT(h.host_prompt_active, 0, "quit submit clears active prompt");
+  CHECK_STR(h.host_prompt_kind, "", "quit submit clears prompt kind");
+  CHECK_INT(h.host_prompt_confirm_selection, 0,
+            "quit submit resets confirm selection");
+  check_quit_state_clean(&h, "quit submit clears quit guard state");
+
+  /* Any non-quit prompt clearing also discards stale quit guard fields. */
+  set_stale_quit_state(&h);
+  h.host_prompt_active = 1;
+  snprintf(h.host_prompt_kind, sizeof(h.host_prompt_kind), "%s",
+           "close-buffer");
+  host_prompt_clear(&h, "submit");
+  check_quit_state_clean(&h, "close-buffer submit clears stale quit state");
+
+  /* Opening a non-quit prompt after stale quit state (no active prompt)
+   * resets all quit metadata before populating close-buffer prompt fields. */
+  set_stale_quit_state(&h);
+  host_prompt_open(&h, "close-buffer", "a.txt", "view-1", "", "");
+  CHECK_INT(h.host_prompt_active, 1, "close-buffer prompt active");
+  CHECK_STR(h.host_prompt_kind, "close-buffer", "close-buffer kind");
+  CHECK_STR(h.host_prompt_target, "a.txt", "close-buffer target");
+  CHECK_STR(h.host_prompt_view, "view-1", "close-buffer view");
+  CHECK_INT(h.host_prompt_confirm_selection, 0,
+            "close-buffer confirm selection");
+  check_quit_state_clean(&h, "close-buffer open clears stale quit state");
+  host_prompt_clear(&h, "cancel");
+
+  /* Replacing an active quit guard prompt with a non-quit prompt cancels the
+   * old prompt and isolates the new close-buffer prompt completely. */
+  set_stale_quit_state(&h);
+  h.host_prompt_active = 1;
+  snprintf(h.host_prompt_kind, sizeof(h.host_prompt_kind), "%s",
+           "quit-unsaved");
+  h.host_prompt_confirm_selection = 1;
+  host_close_buffer_prompt_open(&h, "b.txt", "view-2");
+  CHECK_INT(h.host_prompt_active, 1, "replacement close-buffer active");
+  CHECK_STR(h.host_prompt_kind, "close-buffer", "replacement close-buffer kind");
+  CHECK_STR(h.host_prompt_target, "b.txt", "replacement close-buffer target");
+  CHECK_STR(h.host_prompt_view, "view-2", "replacement close-buffer view");
+  CHECK_INT(h.host_prompt_confirm_selection, 0,
+            "replacement confirm selection reset");
+  check_quit_state_clean(&h, "replacement clears quit state");
+  host_prompt_clear(&h, "cancel");
+
+  /* Quit prompt openers populate host_quit_* before host_prompt_open; opening
+   * a quit kind must preserve that metadata for the dialog/logs. */
+  set_stale_quit_state(&h);
+  host_prompt_open(&h, "quit-unsaved", "", "", "", "");
+  CHECK_INT(h.host_quit_restart, 1, "quit open preserves restart flag");
+  CHECK_STR(h.host_quit_source, "key", "quit open preserves source");
+  CHECK_STR(h.host_quit_keyseq, "C-x C-c", "quit open preserves keyseq");
+  CHECK_STR(h.host_quit_kind, "quit-unsaved", "quit open preserves kind");
+  CHECK_STR(h.host_quit_message, "Save these files before restarting?",
+            "quit open preserves message");
+  CHECK_INT(h.host_quit_list_count, 2, "quit open preserves list");
+  CHECK_STR(h.host_quit_list[1], "b.txt", "quit open preserves list item");
+  host_prompt_clear(&h, "cancel");
+  check_quit_state_clean(&h, "quit cancel clears quit state");
+}
+
 static void test_paths_man_actions(void) {
   char out[64], a[32], b[32];
   const char *reason = NULL;
@@ -868,6 +971,122 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(host_prompt_panel_kind(&h), 0, "execute overlay not a panel kind");
 }
 
+static void seed_stale_quit_state(Host *h) {
+  memset(h, 0, sizeof(*h));
+  h->host_prompt_active = 1;
+  snprintf(h->host_prompt_kind, sizeof(h->host_prompt_kind), "%s",
+           "quit-unsaved");
+  h->host_quit_restart = 1;
+  snprintf(h->host_quit_source, sizeof(h->host_quit_source), "%s", "key");
+  snprintf(h->host_quit_keyseq, sizeof(h->host_quit_keyseq), "%s",
+           "C-x C-c");
+  snprintf(h->host_quit_kind, sizeof(h->host_quit_kind), "%s",
+           "quit-unsaved");
+  snprintf(h->host_quit_message, sizeof(h->host_quit_message), "%s",
+           "Save these files before restarting?");
+  h->host_quit_list_total = 2;
+  h->host_quit_list_shown = 2;
+  h->host_quit_list_count = 2;
+  snprintf(h->host_quit_list[0], sizeof(h->host_quit_list[0]), "%s",
+           "a.txt");
+  snprintf(h->host_quit_list[1], sizeof(h->host_quit_list[1]), "%s",
+           "b.txt");
+  h->host_prompt_confirm_selection = 2;
+}
+
+static void check_quit_state_clean(const Host *h, const char *msg) {
+  int i;
+
+  CHECK_INT(h->host_quit_restart, 0, msg);
+  CHECK_STR(h->host_quit_source, "", msg);
+  CHECK_STR(h->host_quit_keyseq, "", msg);
+  CHECK_STR(h->host_quit_kind, "", msg);
+  CHECK_STR(h->host_quit_message, "", msg);
+  CHECK_INT(h->host_quit_list_total, 0, msg);
+  CHECK_INT(h->host_quit_list_shown, 0, msg);
+  CHECK_INT(h->host_quit_list_count, 0, msg);
+  for (i = 0; i < HOST_QUIT_LIST_MAX; i++)
+    CHECK_STR(h->host_quit_list[i], "", msg);
+}
+
+static void test_quit_prompt_state_isolation(void) {
+  Host h;
+
+  /* Explicit reset clears every quit-guard field and list entry. */
+  seed_stale_quit_state(&h);
+  host_quit_state_reset(&h);
+  check_quit_state_clean(&h, "quit state reset clears all fields/items");
+
+  /* Prompt clear on submit (not only cancel) discards quit metadata so a
+   * later close-buffer prompt cannot inherit a multi-buffer quit list. */
+  seed_stale_quit_state(&h);
+  host_prompt_clear(&h, "submit");
+  CHECK_INT(h.host_prompt_active, 0, "quit prompt submit clear inactive");
+  CHECK_STR(h.host_prompt_kind, "", "quit prompt submit clear kind");
+  CHECK_INT(h.host_prompt_confirm_selection, 0,
+            "quit prompt submit clear confirm selection");
+  check_quit_state_clean(&h, "quit prompt submit clear resets quit state");
+
+  /* Reopening close-buffer after stale quit state always resets quit fields
+   * and carries the single active target/view. */
+  seed_stale_quit_state(&h);
+  h.host_prompt_active = 0;
+  host_prompt_open(&h, "close-buffer", "a.txt", "view-1", "", "");
+  CHECK_INT(h.host_prompt_active, 1, "close-buffer prompt active");
+  CHECK_STR(h.host_prompt_kind, "close-buffer", "close-buffer prompt kind");
+  CHECK_STR(h.host_prompt_target, "a.txt", "close-buffer prompt target");
+  CHECK_STR(h.host_prompt_view, "view-1", "close-buffer prompt view");
+  CHECK_INT(h.host_prompt_confirm_selection, 0,
+            "close-buffer prompt selection reset");
+  check_quit_state_clean(&h, "close-buffer open clears stale quit state");
+
+  /* Replacing an active quit prompt with close-buffer cancels/reset the old
+   * quit guard prompt (no list/message/restart/source/keyseq leaks). */
+  seed_stale_quit_state(&h);
+  host_prompt_open(&h, "close-buffer", "a.txt", "view-1", "", "");
+  CHECK_INT(h.host_prompt_active, 1, "replace quit prompt active");
+  CHECK_STR(h.host_prompt_kind, "close-buffer", "replace quit prompt kind");
+  CHECK_STR(h.host_prompt_target, "a.txt", "replace quit prompt target");
+  check_quit_state_clean(&h, "replace quit prompt clears quit state");
+
+  /* Dirty close guard helper isolates close-buffer state from quit fields. */
+  seed_stale_quit_state(&h);
+  h.host_prompt_active = 0;
+  host_close_buffer_prompt_open(&h, "dirty.txt", "view-9");
+  CHECK_INT(h.host_prompt_active, 1, "close guard prompt active");
+  CHECK_STR(h.host_prompt_kind, "close-buffer",
+            "close guard prompt helper sets close-buffer kind");
+  CHECK_STR(h.host_prompt_target, "dirty.txt", "close guard target");
+  CHECK_STR(h.host_prompt_view, "view-9", "close guard view");
+  check_quit_state_clean(&h, "close guard helper clears stale quit state");
+
+  /* Quit prompt openers pre-populate host_quit_* before host_prompt_open;
+   * opening a quit kind preserves that metadata. */
+  memset(&h, 0, sizeof(h));
+  host_quit_state_reset(&h);
+  h.host_quit_restart = 1;
+  snprintf(h.host_quit_source, sizeof(h.host_quit_source), "%s", "key");
+  snprintf(h.host_quit_keyseq, sizeof(h.host_quit_keyseq), "%s",
+           "C-x C-c");
+  snprintf(h.host_quit_kind, sizeof(h.host_quit_kind), "%s",
+           "quit-unsaved");
+  snprintf(h.host_quit_message, sizeof(h.host_quit_message), "%s",
+           "Save these files before restarting?");
+  h.host_quit_list_total = 1;
+  h.host_quit_list_shown = 1;
+  h.host_quit_list_count = 1;
+  snprintf(h.host_quit_list[0], sizeof(h.host_quit_list[0]), "%s",
+           "a.txt");
+  host_prompt_open(&h, "quit-unsaved", "", "", "", "");
+  CHECK_STR(h.host_prompt_kind, "quit-unsaved", "quit prompt kind open");
+  CHECK_INT(h.host_quit_restart, 1, "quit kind open preserves restart");
+  CHECK_STR(h.host_quit_source, "key", "quit kind open preserves source");
+  CHECK_STR(h.host_quit_message, "Save these files before restarting?",
+            "quit kind open preserves message");
+  CHECK_INT(h.host_quit_list_count, 1, "quit kind open preserves list");
+  CHECK_STR(h.host_quit_list[0], "a.txt", "quit kind open preserves item");
+}
+
 static void test_buffers_filter_key_status(void) {
   Host h;
   char out[128];
@@ -977,6 +1196,7 @@ static void test_docker_helpers(void) {
 
 int main(void) {
   test_command_canon();
+  test_quit_prompt_state_isolation();
   test_function_key_names();
   test_display_metrics();
   test_paths_man_actions();
@@ -990,6 +1210,7 @@ int main(void) {
   test_disk_popup_geometry();
   test_primary_helpers();
   test_prompt_panel_geom();
+  test_quit_prompt_state_isolation();
   test_buffers_filter_key_status();
   test_docker_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);

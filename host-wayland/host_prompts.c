@@ -3969,6 +3969,7 @@ static void host_prompt_reset(Host *h) {
   host_file_prompt_reset(h);
   host_execute_selection_reset(h);
   host_question_clear(&h->host_prompt_question);
+  host_quit_state_reset(h);
 }
 
 
@@ -4287,7 +4288,6 @@ void host_prompt_clear(Host *h, const char *event) {
            h->host_prompt_kind, h->host_quit_restart,
            h->host_quit_source, msg, listbuf);
     fflush(stdout);
-    host_quit_state_reset(h);
   }
   if (strcmp(h->host_prompt_kind, "workspace-symbol") == 0)
     (void)host_workspace_symbol_closing(h, event);
@@ -4301,6 +4301,17 @@ void host_prompt_clear(Host *h, const char *event) {
 void host_prompt_open(Host *h, const char *kind, const char *target,
                              const char *view, const char *session,
                              const char *text) {
+  /* Quit guard state belongs only to an active quit-* prompt. Replacing an
+   * active quit prompt with a non-quit prompt cancels it cleanly (normal
+   * cancel logs/no mutation), and opening any non-quit prompt always discards
+   * stale quit metadata so close-buffer and other prompts can never inherit a
+   * quit message/list or restart/source/keyseq. Quit prompt openers populate
+   * host_quit_* before calling here, so preserve those fields for quit kinds. */
+  if (h->host_prompt_active && host_quit_kind(h->host_prompt_kind) &&
+      !host_quit_kind(kind))
+    host_prompt_clear(h, "cancel");
+  if (!host_quit_kind(kind))
+    host_quit_state_reset(h);
   host_shrug_clear(h);
   host_question_clear(&h->host_prompt_question);
   host_prompt_mounts_reset(h);
@@ -4977,21 +4988,22 @@ static int host_quit_collect_dirty(const Host *h,
 }
 
 
-static void host_quit_log_event(Host *h, const char *action,
-                                const char *choice, const char *state,
-                                const char *source) {
+static void host_quit_log_event_fields(const char *action, const char *choice,
+                                       const char *state, const char *source,
+                                       const char *kind, int restart,
+                                       const char *message,
+                                       char list[][HOST_QUIT_ITEM_CAP],
+                                       int count, int total, int shown) {
   char msg[256];
   char listbuf[512];
   size_t used = 0;
   int i;
 
-  if (!h)
-    return;
-  host_message_clean(h->host_quit_message, msg, sizeof(msg));
+  host_message_clean(message ? message : "", msg, sizeof(msg));
   listbuf[0] = '\0';
-  for (i = 0; i < h->host_quit_list_count; i++) {
+  for (i = 0; i < count; i++) {
     int n = snprintf(listbuf + used, sizeof(listbuf) - used, "%s%s",
-                     i ? " | " : "", h->host_quit_list[i]);
+                     i ? " | " : "", list[i]);
 
     if (n < 0 || (size_t)n >= sizeof(listbuf) - used)
       break;
@@ -4999,14 +5011,24 @@ static void host_quit_log_event(Host *h, const char *action,
   }
   printf("info host_quit action=%s kind=%s choice=%s restart=%d source=%s "
          "state=%s items=%d shown=%d truncated=%d message=\"%s\" list=\"%s\"\n",
-         action ? action : "", h->host_quit_kind[0] ? h->host_quit_kind : "-",
-         choice ? choice : "",
-         h->host_quit_restart, source ? source : h->host_quit_source,
-         state ? state : "", h->host_quit_list_total,
-         h->host_quit_list_shown,
-         h->host_quit_list_total > h->host_quit_list_shown ? 1 : 0, msg,
+         action ? action : "", kind && kind[0] ? kind : "-",
+         choice ? choice : "", restart, source ? source : "",
+         state ? state : "", total, shown, total > shown ? 1 : 0, msg,
          listbuf);
   fflush(stdout);
+}
+
+
+static void host_quit_log_event(Host *h, const char *action,
+                                const char *choice, const char *state,
+                                const char *source) {
+  if (!h)
+    return;
+  host_quit_log_event_fields(
+      action, choice, state, source ? source : h->host_quit_source,
+      h->host_quit_kind, h->host_quit_restart, h->host_quit_message,
+      h->host_quit_list, h->host_quit_list_count, h->host_quit_list_total,
+      h->host_quit_list_shown);
 }
 
 
@@ -5297,17 +5319,33 @@ static void host_quit_after_dirty_yes(Host *h) {
   int restart = h->host_quit_restart;
   char source[32];
   char keyseq[64];
+  char kind[sizeof(h->host_quit_kind)];
+  char message[sizeof(h->host_quit_message)];
+  char list[HOST_QUIT_LIST_MAX][HOST_QUIT_ITEM_CAP];
+  int total = h->host_quit_list_total;
+  int shown = h->host_quit_list_shown;
+  int count = h->host_quit_list_count;
+  int i;
 
   snprintf(source, sizeof(source), "%s", h->host_quit_source);
   snprintf(keyseq, sizeof(keyseq), "%s", h->host_quit_keyseq);
+  snprintf(kind, sizeof(kind), "%s", h->host_quit_kind);
+  snprintf(message, sizeof(message), "%s", h->host_quit_message);
+  memset(list, 0, sizeof(list));
+  for (i = 0; i < count && i < HOST_QUIT_LIST_MAX; i++)
+    snprintf(list[i], sizeof(list[i]), "%s", h->host_quit_list[i]);
   host_quit_log_event(h, "save", "yes", "saving", source);
+  /* Clearing the prompt resets quit guard state; preserve the pre-clear
+   * quit metadata for the save_failed/exit logs below. */
   host_prompt_clear(h, "submit");
   if (!host_service_save_all(h, "quit")) {
-    host_quit_log_event(h, "save_failed", "yes", "failed", source);
+    host_quit_log_event_fields("save_failed", "yes", "failed", source, kind,
+                               restart, message, list, count, total, shown);
     host_quit_state_reset(h);
     return;
   }
-  host_quit_log_event(h, "exit", "yes", "saved", source);
+  host_quit_log_event_fields("exit", "yes", "saved", source, kind, restart,
+                             message, list, count, total, shown);
   host_quit_apply_finish(h, restart, source, keyseq);
 }
 
@@ -5365,6 +5403,19 @@ int host_prompt_is_yesno(const char *kind) {
 
 int host_prompt_is_close_buffer(const char *kind) {
   return kind && strcmp(kind, "close-buffer") == 0;
+}
+
+
+/* Open the single-buffer close confirm with isolated prompt state: reset any
+ * quit-guard metadata first so the dialog always uses the close-buffer kind,
+ * active-target view id and "Save buffer before closing?" wording. */
+void host_close_buffer_prompt_open(Host *h, const char *safe_target,
+                                   const char *view_id) {
+  if (!h)
+    return;
+  host_quit_state_reset(h);
+  host_prompt_open(h, "close-buffer", safe_target ? safe_target : "",
+                   view_id ? view_id : "", "", "");
 }
 
 
