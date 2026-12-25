@@ -184,6 +184,12 @@ no new dependencies.
   colour token: PPM glyph mask/colour parity across dark/light/modern-dark/
   modern-light, focused/hover visibility, split panes, scale=2, narrow hide,
   and close-buffer click actions.
+- `tests/197-modeline-fill.sh` — todo 165 Bred-style modeline fill: PPM probes
+  assert the modeline bottom row is uniform `status_bg` with no
+  `status_border`/`pane_focus_border` strip across focused/unfocused/split,
+  Dir headers, output busy/exit modelines, core/no-service, all four palettes
+  and scale=2, while mode/save/close icons, labels, dir links and path text
+  stay visible.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs
@@ -1188,7 +1194,11 @@ M3-T6 rendering and routing:
   geometry accounts for the icon width.
   Panes have no tab strips: each non-Dir pane renders its own top modeline row
   (`HOST_PANE_MODELINE_ROWS=1`, one `line_h`) inside its pane rect, with that
-  pane's own mode icon, save/modified icon slot and visible label. Visible
+  pane's own mode icon, save/modified icon slot and visible label. The row is
+  a uniform `status_bg` fill across focused/unfocused panes with no 1px bottom
+  `status_border`/`pane_focus_border` strip (todo 165, Bred `.edMl` parity);
+  focus is conveyed by `text_emph` text/icons and the unrelated pane outer
+  focus borders/dividers remain. Visible
   labels carry only the buffer name/title (plus ` [disk]` when that pane's
   editable buffer is modified on disk); a leading service mode-name prefix
   (`Text`, `Dir`, `Code`, `Rich`, `JavaScript`, ...) is stripped so mode names
