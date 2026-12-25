@@ -165,10 +165,18 @@ func viewCurrentDirAttemptFor(core *SliceCore, rec *serviceViewRec) string {
 		}
 		return ""
 	case viewKindListing:
-		if rec.Dir != nil && rec.Dir.Path != "" && !isEphemeralAliasPath(rec.Dir.Path) {
+		// A bounded @home/@samples alias Dir has no absolute/host filesystem
+		// current dir: never inherit a stale rec.currentDir (newView seeds it
+		// from the previously active view). Host callers fall back to the
+		// absolute resolved open-dir target for alias/unknown Dir bases.
+		if rec.Dir != nil && rec.Dir.Path != "" {
+			if isEphemeralAliasPath(rec.Dir.Path) {
+				return ""
+			}
 			if clean, ok := normalizeCwdAttempt(rec.Dir.Path); ok {
 				return clean
 			}
+			return ""
 		}
 		if rec.currentDir != "" && !isEphemeralAliasPath(rec.currentDir) {
 			if clean, ok := normalizeCwdAttempt(rec.currentDir); ok {
@@ -218,18 +226,20 @@ func (s *contextService) viewCurrentDirAttempt(rec *serviceViewRec) string {
 }
 
 // activeViewRec prefers the active pane's shown view (the real focus source),
-// falling back to the focused view record.
+// falling back to the focused view record. This keeps path-command bases and
+// replace:true targets on the same pane even if a restored layout carries a
+// focus id from another pane.
 func (s *contextService) activeViewRec() *serviceViewRec {
 	if s == nil || s.vm == nil {
 		return nil
 	}
-	if s.vm.focus != "" {
-		if rec := s.vm.byID[s.vm.focus]; rec != nil {
+	if p := s.vm.activePaneState(); p != nil && p.View != "" {
+		if rec := s.vm.byID[p.View]; rec != nil {
 			return rec
 		}
 	}
-	if p := s.vm.activePaneState(); p != nil && p.View != "" {
-		if rec := s.vm.byID[p.View]; rec != nil {
+	if s.vm.focus != "" {
+		if rec := s.vm.byID[s.vm.focus]; rec != nil {
 			return rec
 		}
 	}
@@ -355,11 +365,23 @@ func (s *contextService) requestCurrentDirBase(req *JsonVal) (base string, rec *
 	return base, rec, "", ""
 }
 
+func requestRawIsAbsolute(raw string) bool {
+	return strings.HasPrefix(filepath.ToSlash(raw), "/")
+}
+
 // requestPathAttempt resolves a raw user path for an op request against its
-// target view current directory (or workspace base when requested).
+// target view current directory (or workspace base when requested). An
+// absolute path attempt is self-contained: it bypasses missing-base no_buffer
+// errors while still flowing through the downstream 075 path validation.
 func (s *contextService) requestPathAttempt(req *JsonVal, raw string) (string, *serviceViewRec, string, string) {
 	base, rec, code, msg := s.requestCurrentDirBase(req)
 	if code != "" {
+		if code == "no_buffer" && requestRawIsAbsolute(raw) {
+			if !pathAttemptOK(raw) {
+				return "", rec, "invalid_path", "invalid path attempt"
+			}
+			return joinCwdAttempt("", raw), rec, "", ""
+		}
 		return "", rec, code, msg
 	}
 	return joinCwdAttempt(base, raw), rec, "", ""

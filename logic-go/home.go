@@ -212,6 +212,10 @@ func (s *contextService) buildHomeAliasRecFromEntriesAt(norm string, entries []d
 			rec.Dir.Cursor = 0
 		}
 	}
+	// Bounded alias Dir buffers have no absolute filesystem current dir; clear
+	// any inherited newView activeCwd so host/profile path resolution falls
+	// back to the absolute resolved target.
+	rec.currentDir = ""
 	return rec
 }
 

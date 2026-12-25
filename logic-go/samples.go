@@ -253,6 +253,10 @@ func (s *contextService) buildSamplesAliasRec() (*serviceViewRec, error) {
 			}
 		}
 	}
+	// Bounded @samples alias Dir has no absolute filesystem current dir; clear
+	// any inherited newView activeCwd so host/profile path resolution falls
+	// back to the absolute resolved target.
+	rec.currentDir = ""
 	return rec, nil
 }
 

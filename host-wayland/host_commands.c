@@ -7592,6 +7592,89 @@ static int host_profile_abs_norm(const char *raw, char *out, size_t cap) {
 }
 
 
+/* Resolve the active pane's shown view entry first, matching service
+ * activeViewRec and replace:true pane targeting for split/restored layouts. */
+static const ServiceViewEntry *host_profile_active_entry(const Host *h) {
+  const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
+  const ServicePane *p = v ? service_active_pane(v) : NULL;
+
+  if (v && p && p->view && p->view[0]) {
+    const ServiceViewEntry *e = service_view_find_entry(v, p->view);
+
+    if (e)
+      return e;
+  }
+  return v ? service_active_entry(v) : NULL;
+}
+
+static int host_profile_dir_is_alias(const ServiceViewEntry *e) {
+  if (!e || !host_entry_is_dir(e))
+    return 0;
+  if (e->listing_path && e->listing_path[0] == '@')
+    return 1;
+  if (e->current_dir && e->current_dir[0] == '@')
+    return 1;
+  if (e->listing_header_path && e->listing_header_path[0] == '@')
+    return 1;
+  return 0;
+}
+
+/* Authoritative absolute filesystem base for an ordinary Dir listing entry.
+ * The service Dir header carries the canonical absolute path in its deepest
+ * segment for ordinary directories (ephemeral @home/@samples aliases keep
+ * virtual alias paths). This lets profile go resolve relative to the actual
+ * listing directory even when SurfaceView.current_dir is workspace-relative
+ * or host --work differs. Returns 0 for aliases/unknown bases; callers then
+ * send the absolute resolved target. */
+static int host_profile_dir_abs_base(const ServiceViewEntry *e, char *out,
+                                     size_t cap) {
+  const char *cand = NULL;
+
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
+  if (!e || !host_entry_is_dir(e) || host_profile_dir_is_alias(e))
+    return 0;
+  if (e->n_listing_header_segments > 0) {
+    const ServiceListingHeaderSegment *s =
+        &e->listing_header_segments[e->n_listing_header_segments - 1];
+
+    if (s->path && s->path[0] == '/' &&
+        (!s->kind || strcmp(s->kind, "alias") != 0)) {
+      int ok = 1;
+
+      if (s->kind && strcmp(s->kind, "root") == 0) {
+        /* A >dirHeaderMaxPathBytes path falls back to root-only metadata;
+         * only trust root "/" when the listing itself is root or workspace
+         * base ".". */
+        int genuine_root =
+            (e->listing_path &&
+             (strcmp(e->listing_path, "/") == 0 ||
+              strcmp(e->listing_path, ".") == 0)) ||
+            (e->current_dir &&
+             (strcmp(e->current_dir, "/") == 0 ||
+              strcmp(e->current_dir, ".") == 0));
+
+        if (!genuine_root)
+          ok = 0;
+      }
+      if (ok)
+        cand = s->path;
+    }
+  }
+  if (!cand && e->current_dir && e->current_dir[0] == '/')
+    cand = e->current_dir;
+  if (!cand && e->listing_path && e->listing_path[0] == '/')
+    cand = e->listing_path;
+  if (!cand)
+    return 0;
+  if (!host_profile_abs_norm(cand, out, cap) || out[0] != '/') {
+    out[0] = '\0';
+    return 0;
+  }
+  return 1;
+}
+
 static int host_profile_relative_from_work(const Host *h, const char *target,
                                            char *out, size_t cap) {
   char cwd[4096];
@@ -7609,6 +7692,8 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
   int common = 0;
   int i;
   size_t used = 0;
+  const ServiceViewEntry *ae =
+      h && h->svc ? host_profile_active_entry(h) : NULL;
 
   if (!target || !target[0] || cap < 2)
     return 0;
@@ -7626,8 +7711,17 @@ static int host_profile_relative_from_work(const Host *h, const char *target,
    * against the active buffer current dir, not the host --work root. Prefer
    * the active current dir as the relative base so profile go commands land
    * at their exact resolved_path regardless of which Dir/file is focused.
-   * Alias current dirs (@home/@samples) cannot be joined to an absolute base
-   * here; fall back to the absolute resolved path (service handles aliases). */
+   * Dir views use the authoritative absolute listing base from the service
+   * Dir header when available (works for relative/restored Dir paths and
+   * when host --work differs). Alias/unknown Dir bases and alias current dirs
+   * (@home/@samples) fall back to the absolute resolved path. */
+  if (ae && host_entry_is_dir(ae)) {
+    if (host_profile_dir_is_alias(ae))
+      return 0;
+    if (host_profile_dir_abs_base(ae, work_raw, sizeof(work_raw)))
+      goto have_base;
+    return 0;
+  }
   {
     char cur[1024];
     char cur_abs[4096];
@@ -7729,17 +7823,32 @@ static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
 
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
-  if (!arg || !arg[0])
+  if (!arg || !arg[0]) {
+    printf("info host_profile_command name=\"\" kind=go action=go target=\"\" ok=0 reason=missing_arg\n");
+    fflush(stdout);
     return HOST_CMD_FAILED;
+  }
   host_command_canon(arg, canon, sizeof(canon));
+  if (json_escape_string(canon, esc_name, sizeof(esc_name)) != 0)
+    snprintf(esc_name, sizeof(esc_name), "%s", "");
   idx = host_profile_command_find((const Host *)h, canon);
-  if (idx < 0)
+  if (idx < 0) {
+    printf("info host_profile_command name=\"%s\" kind=go action=go target=\"\" ok=0 reason=unknown_command\n",
+           esc_name);
+    fflush(stdout);
     return HOST_CMD_FAILED;
+  }
   pc = &h->profile.commands[idx];
   resolved = pc->resolved_path;
   rawpath = pc->path;
-  if (!resolved || !resolved[0])
+  if (!resolved || !resolved[0]) {
+    if (json_escape_string(pc->name, esc_name, sizeof(esc_name)) != 0)
+      snprintf(esc_name, sizeof(esc_name), "%s", "");
+    printf("info host_profile_command name=\"%s\" kind=go action=go target=\"\" ok=0 reason=missing_resolved\n",
+           esc_name);
+    fflush(stdout);
     return HOST_CMD_FAILED;
+  }
   if (stat(resolved, &st) == 0)
     is_dir = S_ISDIR(st.st_mode) ? 1 : 0;
   else if (pc->place ||
@@ -7752,8 +7861,14 @@ static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
   if (!host_profile_relative_from_work(h, resolved, target, sizeof(target)))
     snprintf(target, sizeof(target), "%s", resolved);
   if (json_escape_string(target, esc_path, sizeof(esc_path)) != 0 ||
-      json_escape_string(pc->name, esc_name, sizeof(esc_name)) != 0)
+      json_escape_string(pc->name, esc_name, sizeof(esc_name)) != 0) {
+    if (json_escape_string(pc->name, esc_name, sizeof(esc_name)) != 0)
+      snprintf(esc_name, sizeof(esc_name), "%s", "");
+    printf("info host_profile_command name=\"%s\" kind=go action=go target=\"\" ok=0 reason=invalid_target\n",
+           esc_name);
+    fflush(stdout);
     return HOST_CMD_FAILED;
+  }
   if (is_dir)
     snprintf(fields, sizeof(fields),
              "\"path\":\"%s\",\"replace\":true",
@@ -7766,8 +7881,12 @@ static HostCmdResult host_cmd_profile_go(Host *h, const char *arg) {
     ok = host_send_window_request(h, "open-dir", fields);
   else
     ok = host_send_window_request(h, "open-file", fields);
-  printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=%d\n",
-         esc_name, is_dir ? "open-dir" : "open-file", esc_path, ok);
+  if (ok)
+    printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=1\n",
+           esc_name, is_dir ? "open-dir" : "open-file", esc_path);
+  else
+    printf("info host_profile_command name=\"%s\" kind=go action=%s target=\"%s\" ok=0 reason=send_failed\n",
+           esc_name, is_dir ? "open-dir" : "open-file", esc_path);
   fflush(stdout);
   return ok ? HOST_CMD_OK : HOST_CMD_FAILED;
 }

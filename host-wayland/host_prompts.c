@@ -2132,9 +2132,26 @@ int host_entry_current_dir(const Host *h, const ServiceViewEntry *e,
   return host_current_dir_from_entry(h, e, out, cap);
 }
 
+/* Resolve the active pane's shown view entry first so host current-dir and
+ * profile-go bases match service activeViewRec/finishOpenDir pane targets. */
+static const ServiceViewEntry *host_active_view_entry(const ServiceView *v) {
+  const ServicePane *p;
+
+  if (!v)
+    return NULL;
+  p = service_active_pane(v);
+  if (p && p->view && p->view[0]) {
+    const ServiceViewEntry *e = service_view_find_entry(v, p->view);
+
+    if (e)
+      return e;
+  }
+  return service_active_entry(v);
+}
+
 int host_active_current_dir(const Host *h, char *out, size_t cap) {
   const ServiceView *v = h && h->svc ? service_client_view(h->svc) : NULL;
-  const ServiceViewEntry *e = v ? service_active_entry(v) : NULL;
+  const ServiceViewEntry *e = v ? host_active_view_entry(v) : NULL;
 
   if (!out || cap == 0)
     return 0;

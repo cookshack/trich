@@ -603,3 +603,188 @@ func TestCurrentDirSymbolDiskPathResolution(t *testing.T) {
 		t.Fatalf("symbol workspace-base path resolution = %q code=%s msg=%s", resolved, code, emsg)
 	}
 }
+
+func TestCurrentDirAliasNoStaleBaseAbsoluteOpen(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "tmp"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	prior := t.TempDir()
+	target := t.TempDir()
+	t.Setenv("HOME", home)
+
+	svc, ioc := newShellTestService(t, "", "edit")
+	// Open a real Dir first so newView would have inherited its activeCwd.
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": prior})
+	if r["ok"] != true {
+		t.Fatalf("open prior Dir failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != prior {
+		t.Fatalf("prior Dir current_dir = %q, want %s", got, prior)
+	}
+	// @home alias Dir must not inherit the prior Dir cwd.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home failed: %v", r)
+	}
+	homeView := r["view_id"].(string)
+	if got := cdCurrentDir(t, r, homeView); got != "" {
+		t.Fatalf("@home alias current_dir = %q, want empty (no absolute base)", got)
+	}
+	// Absolute open-dir from alias/empty base must not fail no_buffer even
+	// when the context has no legacy workspace root.
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": target, "replace": true})
+	if r["ok"] != true || r["path"] != target {
+		t.Fatalf("absolute open-dir from @home with empty WorkRoot = %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != target {
+		t.Fatalf("opened absolute Dir current_dir = %q, want %s", got, target)
+	}
+	// Relative path attempt on alias still reports missing base explicitly.
+	svc2, ioc2 := newShellTestService(t, "", "edit")
+	t.Setenv("HOME", home)
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "goto-home", "replace": true})
+	if r["ok"] != true {
+		t.Fatalf("goto-home svc2 failed: %v", r)
+	}
+	r = cdReq(t, svc2, ioc2, map[string]any{"op": "open-dir", "path": "tmp"})
+	if r["ok"] != false || r["code"] != "no_buffer" {
+		t.Fatalf("relative open-dir from @home empty base = %v, want no_buffer", r)
+	}
+
+	// @samples alias behaves the same: no inherited cwd and absolute open works.
+	samples := t.TempDir()
+	if err := os.WriteFile(filepath.Join(samples, "go.go"), []byte("package main\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc3, ioc3 := newShellTestService(t, "", "edit")
+	svc3.core.samplesRoot = samples
+	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": prior})
+	if r["ok"] != true {
+		t.Fatalf("open prior Dir svc3 failed: %v", r)
+	}
+	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": "@samples", "replace": true})
+	if r["ok"] != true || r["path"] != "@samples" {
+		t.Fatalf("open @samples alias failed: %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != "" {
+		t.Fatalf("@samples alias current_dir = %q, want empty", got)
+	}
+	r = cdReq(t, svc3, ioc3, map[string]any{"op": "open-dir", "path": target, "replace": true})
+	if r["ok"] != true || r["path"] != target {
+		t.Fatalf("absolute open-dir from @samples with empty WorkRoot = %v", r)
+	}
+}
+
+func TestCurrentDirRestoredRelativeAndAbsoluteDirs(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"sub", "sub/inner"} {
+		if err := os.MkdirAll(filepath.Join(work, filepath.FromSlash(d)), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	absOutside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(absOutside, "rel.txt"), []byte("x\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	// Relative restored Dir: path remains workspace-relative "sub", but the
+	// service still resolves children and absolute path attempts correctly.
+	svc, ioc := newShellTestService(t, work, "edit")
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "sub"})
+	if r["ok"] != true || r["path"] != "sub" {
+		t.Fatalf("open relative Dir sub failed: %v", r)
+	}
+	rf := svc.buildRestoreFile()
+	data, err := json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, ioc2 := newShellTestService(t, work, "edit")
+	if err := restored.loadRestoreBytes(data); err != nil {
+		t.Fatalf("restore relative Dir load failed: %v", err)
+	}
+	r = cdReq(t, restored, ioc2, map[string]any{"op": "view"})
+	dirID, _ := r["focus"].(string)
+	if dirID == "" {
+		dirID = restored.vm.activePaneState().View
+	}
+	if got := cdCurrentDir(t, r, dirID); got != "sub" {
+		t.Fatalf("restored relative Dir current_dir = %q, want sub", got)
+	}
+	r = cdReq(t, restored, ioc2, map[string]any{"op": "open-dir", "path": "inner"})
+	if r["ok"] != true || r["path"] != "sub/inner" {
+		t.Fatalf("relative open-dir from restored Dir = %v", r)
+	}
+	r = cdReq(t, restored, ioc2, map[string]any{"op": "open-dir", "path": absOutside, "replace": true})
+	if r["ok"] != true || r["path"] != absOutside {
+		t.Fatalf("absolute open-dir from restored relative Dir = %v", r)
+	}
+
+	// Absolute restored Dir round-trips and resolves relative paths in place.
+	svcAbs, iocAbs := newShellTestService(t, work, "edit")
+	r = cdReq(t, svcAbs, iocAbs, map[string]any{"op": "open-dir", "path": absOutside})
+	if r["ok"] != true || r["path"] != absOutside {
+		t.Fatalf("open absolute Dir failed: %v", r)
+	}
+	rf = svcAbs.buildRestoreFile()
+	data, err = json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restoredAbs, iocAbs2 := newShellTestService(t, work, "edit")
+	if err := restoredAbs.loadRestoreBytes(data); err != nil {
+		t.Fatalf("restore absolute Dir load failed: %v", err)
+	}
+	r = cdReq(t, restoredAbs, iocAbs2, map[string]any{"op": "open-file", "path": "rel.txt"})
+	if r["ok"] != true {
+		t.Fatalf("relative open-file from restored absolute Dir = %v", r)
+	}
+	if got := cdCurrentDir(t, r, r["view_id"].(string)); got != absOutside {
+		t.Fatalf("restored absolute Dir open-file current_dir = %q, want %s", got, absOutside)
+	}
+}
+
+func TestCurrentDirActivePaneBeatsMismatchedFocus(t *testing.T) {
+	work := t.TempDir()
+	for _, d := range []string{"a", "b"} {
+		if err := os.MkdirAll(filepath.Join(work, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+	r := cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "a"})
+	if r["ok"] != true {
+		t.Fatalf("open-dir a failed: %v", r)
+	}
+	viewA := r["view_id"].(string)
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-dir", "path": "../b"})
+	if r["ok"] != true || r["path"] != "b" {
+		t.Fatalf("open-dir ../b failed: %v", r)
+	}
+	viewB := r["view_id"].(string)
+	p := svc.vm.activePaneState()
+	if p == nil || p.View != viewB {
+		t.Fatalf("active pane view = %+v, want %s", p, viewB)
+	}
+	// Simulate a restored/mismatched layout where focus points at another
+	// pane's Dir view while the active pane shows viewB.
+	svc.vm.focus = viewA
+	req, msg := jsonParseText(`{"op":"open-dir","path":"."}`)
+	if req == nil {
+		t.Fatalf("parse request failed: %s", msg)
+	}
+	resolved, _, code, emsg := svc.requestPathAttempt(req, ".")
+	if code != "" || resolved != "b" {
+		t.Fatalf("mismatched focus path resolution = %q code=%s msg=%s, want b", resolved, code, emsg)
+	}
+	r = cdReq(t, svc, ioc, map[string]any{"op": "open-file", "path": "created.txt", "create": true})
+	if r["ok"] != true || r["path"] != "b/created.txt" {
+		t.Fatalf("open-file with mismatched focus = %v, want b/created.txt", r)
+	}
+	if _, err := os.Stat(filepath.Join(work, "b", "created.txt")); err != nil {
+		t.Fatalf("created file missing in active pane cwd b: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(work, "a", "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("created file unexpectedly in focus cwd a: %v", err)
+	}
+}
