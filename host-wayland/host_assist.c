@@ -3081,7 +3081,7 @@ static void assist_reveal_line(Host *h, int line) {
 
     if (!p || !p->id || !p->id[0])
       return;
-    rows = host_pane_content_rows(p);
+    rows = host_pane_content_rows(h, p);
     first = p->first_line;
     if (line >= first && line < first + rows)
       return;

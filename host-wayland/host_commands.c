@@ -488,7 +488,7 @@ int host_execute_geom(Host *h, int win_w, HostExecuteGeom *g) {
     int py0 = h->content_top + p->y * h->line_h;
     int py1 = h->content_top + (p->y + p->rows) * h->line_h;
     int has_tabs = 0;
-    int content_rows = host_pane_content_rows(p);
+    int content_rows = host_pane_content_rows(h, p);
     int content_y0;
     int content_bottom;
 
@@ -1086,12 +1086,34 @@ int host_pane_base_rows(const ServicePane *p) {
 }
 
 
-/* Validated per-pane modeline row count from additive layout viewport
- * metadata, falling back to the fixed host modeline row when absent/invalid.
- * The host always draws exactly HOST_PANE_MODELINE_ROWS top modeline row. */
-int host_pane_modeline_rows(const ServicePane *p) {
-  int base = host_pane_base_rows(p);
+/* A pane whose bound service entry is a Dir listing uses its pinned full
+ * path header row as the modeline equivalent (no separate modeline row). */
+int host_pane_is_dir(const Host *h, const ServicePane *p) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
 
+  if (!h || !p || !h->svc || !p->view)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v)
+    return 0;
+  e = service_view_find_entry(v, p->view);
+  return e && e->surface && strcmp(e->surface, "dir") == 0;
+}
+
+
+/* Validated per-pane modeline row count from additive layout viewport
+ * metadata, falling back to deterministic host values when absent/invalid.
+ * Dir panes have modeline_rows=0 (their path header is the top line); all
+ * other panes draw exactly HOST_PANE_MODELINE_ROWS top modeline row. */
+int host_pane_modeline_rows(const Host *h, const ServicePane *p) {
+  int base = host_pane_base_rows(p);
+  int is_dir = host_pane_is_dir(h, p);
+
+  if (is_dir) {
+    (void)p;
+    return 0;
+  }
   if (p && p->modeline_rows == HOST_PANE_MODELINE_ROWS &&
       base >= HOST_PANE_MODELINE_ROWS)
     return p->modeline_rows;
@@ -1099,33 +1121,42 @@ int host_pane_modeline_rows(const ServicePane *p) {
 }
 
 
-/* Content rows below the pane's own top modeline row (host geometry; service
- * pane rect rows/viewport_rows keep their wire meaning). Consumes validated
+/* Body content rows below the pane's top line (host geometry; service pane
+ * rect rows/viewport_rows keep their wire meaning). Consumes validated
  * additive content_rows metadata when it partitions base rows consistently,
- * else derives the legacy rows-minus-modeline value. */
-int host_pane_content_rows(const ServicePane *p) {
+ * else derives the fallback value. Dir panes accept modeline_rows=0/
+ * content_rows=rows and subtract their fixed path header row for the visible
+ * listing body rows; non-Dir keeps rows-minus-modeline. */
+int host_pane_content_rows(const Host *h, const ServicePane *p) {
   int base = host_pane_base_rows(p);
-  int mr = host_pane_modeline_rows(p);
+  int mr = host_pane_modeline_rows(h, p);
   int rows = base - mr;
+  int is_dir = host_pane_is_dir(h, p);
 
   if (p && p->content_rows >= 0 && p->content_rows <= base &&
       p->content_rows == base - mr)
     rows = p->content_rows;
+  if (is_dir)
+    rows -= 1;
   return rows > 0 ? rows : 1;
 }
 
 
-/* Rows actually available to render below the modeline inside the clipped pane
- * rect; zero for tiny one-row panes so the modeline is still visible without
- * overlapping content. */
+/* Rows actually available to render below the top chrome inside the clipped
+ * pane rect; zero for tiny one-row panes so the modeline is still visible
+ * without overlapping content. */
 int host_pane_render_rows(const Host *h, const ServicePane *p) {
+  int mr;
+  int extra;
   int rows;
   int avail;
 
   if (!p || (h && h->line_h <= 0))
     return 0;
-  rows = host_pane_base_rows(p) - host_pane_modeline_rows(p);
-  avail = p->rows - host_pane_modeline_rows(p);
+  mr = host_pane_modeline_rows(h, p);
+  extra = host_pane_is_dir(h, p) ? 1 : 0;
+  rows = host_pane_base_rows(p) - mr - extra;
+  avail = p->rows - mr - extra;
   if (avail < 0)
     avail = 0;
   if (rows > avail)
@@ -1274,7 +1305,7 @@ void host_reveal_cursor(Host *h) {
   if (line < 0)
     line = 0;
   first = p->first_line;
-  rows = host_pane_content_rows(p);
+  rows = host_pane_content_rows(h, p);
   target_y = first;
   if (h->opt.windowed_view && h->windowed_on &&
       (line < first || line >= first + rows)) {
@@ -1343,7 +1374,7 @@ void host_reveal_selection(Host *h) {
   if (!p)
     return;
   first = p->first_line;
-  rows = host_pane_content_rows(p);
+  rows = host_pane_content_rows(h, p);
   if (kind && strcmp(kind, "processes") == 0) {
     rows -= host_processes_header_rows(&ae->processes);
     if (rows < 1)
@@ -1521,7 +1552,7 @@ static void host_dir_toggle_marks(Host *h, const ServiceViewEntry *e,
     p = host_pane_for_entry(service_client_view(h->svc), e);
     if (p) {
       vp_first = p->first_line;
-      vp_rows = host_pane_content_rows(p);
+      vp_rows = host_pane_content_rows(h, p);
       filter_vp = 1;
     }
   }
@@ -1628,7 +1659,7 @@ static int host_scroll_to_edge(Host *h, int end) {
         return 0;
       lines = ae ? service_entry_line_count(ae) : 1;
       {
-        int pane_rows = host_pane_content_rows(p);
+        int pane_rows = host_pane_content_rows(h, p);
 
         if (ae && host_entry_is_processes(ae))
           pane_rows = host_processes_table_rows(&ae->processes, pane_rows);
@@ -2084,9 +2115,9 @@ const char *host_dir_header_segment_kind(const ServiceViewEntry *ae, int i) {
 int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
                                 HostDirHeaderGeom *g) {
   int n;
-  int clear_cols = (int)strlen(HOST_DIR_HEADER_CLEAR_LABEL);
   int cursor;
   int i;
+  int marks;
 
   if (!g)
     return 0;
@@ -2095,11 +2126,26 @@ int host_dir_header_geom(const ServiceViewEntry *ae, int cols,
   g->path_col = HOST_DIR_HEADER_PATH_COL;
   g->path_limit = g->cols;
   g->clear_start = -1;
+  g->close_start = -1;
   g->path_end = g->path_col;
   n = host_dir_header_segment_count(ae);
   g->n_segments = n;
-  if (g->cols >= g->path_col + 8 + clear_cols) {
-    g->clear_start = g->cols - clear_cols;
+  marks = ae && ae->n_listing_marks > 0;
+  /* Trailing close-x slot (Bred .bred-close over the top line), hidden on
+   * panes too narrow for a non-overlapping path area. The clear-marks tick
+   * icon is only present (geometry, pixels, hit target) while marks exist. */
+  g->close_w = HOST_DIR_HEADER_CLOSE_COLS;
+  if (g->cols >= g->path_col + 8 + g->close_w) {
+    g->close_present = 1;
+    g->close_start = g->cols - g->close_w;
+    g->path_limit = g->close_start - 1;
+  }
+  if (marks && g->close_present &&
+      g->cols >= g->path_col + 8 + HOST_DIR_HEADER_CLEAR_COLS + 1 +
+                    g->close_w) {
+    g->clear_present = 1;
+    g->clear_w = HOST_DIR_HEADER_CLEAR_COLS;
+    g->clear_start = g->close_start - 1 - g->clear_w;
     g->path_limit = g->clear_start - 1;
   }
   cursor = g->path_col;
@@ -2138,7 +2184,11 @@ int host_dir_header_hit(const ServiceViewEntry *ae, int cols, int scroll_x,
   if (!ae || col < 0 || scroll_x < 0)
     return 0;
   host_dir_header_geom(ae, cols, &g);
-  if (g.clear_start >= 0 && col >= g.clear_start && col < g.cols)
+  if (g.close_present && col >= g.close_start &&
+      col < g.close_start + g.close_w)
+    return 3;
+  if (g.clear_present && col >= g.clear_start &&
+      col < g.clear_start + g.clear_w)
     return 2;
   if (col < g.path_col || col >= g.path_limit)
     return 0;
@@ -2191,6 +2241,28 @@ int host_dir_header_click_request(Host *h, const ServiceViewEntry *ae,
     return 0;
   cols = host_pane_content_cols_for(h, p, ae);
   hit = host_dir_header_hit(ae, cols, scroll_x, col, &seg);
+  if (hit == 3) {
+    const ServiceView *cv = service_client_view(h->svc);
+    int index = -1;
+
+    if (cv && p) {
+      int ci;
+
+      for (ci = 0; ci < cv->n_panes; ci++)
+        if (&cv->panes[ci] == p || (cv->panes[ci].id && p->id &&
+                                    strcmp(cv->panes[ci].id, p->id) == 0)) {
+          index = ci;
+          break;
+        }
+    }
+    if (index >= 0)
+      return host_modeline_close_request(h, index, source);
+    printf("info dir_header_click action=close source=%s view=%s col=%d "
+           "reason=no_pane\n",
+           source ? source : "pointer", view, col);
+    fflush(stdout);
+    return 1;
+  }
   if (hit == 1 && seg >= 0) {
     const char *raw_path = host_dir_header_segment_path(ae, seg);
     const char *raw_label = host_dir_header_segment_label(ae, seg);
@@ -2616,7 +2688,7 @@ int host_dir_key(Host *h, const ServiceViewEntry *e, const char *tok) {
       strcmp(tok, "C-v") == 0 || strcmp(tok, "Page_Up") == 0 ||
       strcmp(tok, "PageUp") == 0 || strcmp(tok, "A-v") == 0) {
     const ServicePane *p = host_pane_for_entry(service_client_view(h->svc), e);
-    int rows = p ? host_pane_content_rows(p)
+    int rows = p ? host_pane_content_rows(h, p)
                  : host_local_content_rows(h);
     int page = rows > 1 ? rows - 1 : 1;
     int down = strcmp(tok, "Page_Down") == 0 ||
@@ -6282,29 +6354,20 @@ static HostCmdResult host_cmd_close_tab(Host *h, const char *arg) {
 }
 
 
-/* Trich `close buffer`: remove the active editable or Dir buffer (and all its
- * views), not just its tab. Dirty file-backed buffers open the inline y/n
- * confirm (`close-buffer`); y saves the target then closes only if the save
- * succeeds, n discards+closes, Esc/C-g cancels. Clean, scratch and Dir buffers
- * close directly. `close tab` remains a separate command/script/tab-click
- * path. */
-static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
-  const ServiceViewEntry *e;
-  const char *source;
+/* Shared close-buffer entry execution (normal close-buffer semantics: dirty
+ * inline close-buffer prompt, service close-buffer request, safe target log).
+ * Used by the `close buffer` command and the per-pane modeline close-x. */
+static int host_close_buffer_entry_exec(Host *h, const ServiceViewEntry *e,
+                                        const char *source, const char *action) {
   const char *raw;
   char safe[256];
   int file_backed;
 
-  (void)arg;
-  if (!h || !h->svc)
-    return HOST_CMD_CONTEXT;
-  source = h->host_active_source[0] ? h->host_active_source : "command";
-  e = host_focused_entry(h);
-  if ((!(host_entry_is_editable(e) || host_entry_is_dir(e) ||
-         host_entry_is_markdown(e))) || !e->id || !e->id[0]) {
-    host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0,
-                                 0, "not_closable", 1);
-    return HOST_CMD_CONTEXT;
+  if (!h || !e || !e->id || !e->id[0]) {
+    host_close_buffer_result_log(h, "close", source, action, "none",
+                                 e && e->id ? e->id : "", "", 0, 0,
+                                 "no_target", 1);
+    return 0;
   }
   if (host_entry_is_markdown(e) && e->markdown.source_path &&
       e->markdown.source_path[0])
@@ -6327,12 +6390,152 @@ static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
            "no_mutation=1\n",
            e->id, safe);
     fflush(stdout);
-    return HOST_CMD_OK;
+    return 1;
   }
-  if (host_close_buffer_send(h, e->id, safe, source, "direct", "none")) {
+  if (host_close_buffer_send(h, e->id, safe, source, action, "none")) {
     host_log_tab_bar("ok", "close-buffer", service_client_view(h->svc));
-    return HOST_CMD_OK;
+    return 1;
   }
+  return 0;
+}
+
+
+static const char *host_close_special_kind_name(int kind) {
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    return "buffers";
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    return "describe";
+  case HOST_SPECIAL_VIEW_ABOUT:
+    return "about";
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    return "describe-command";
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    return "options";
+  case HOST_SPECIAL_VIEW_MAN:
+    return "man";
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    return "messages";
+  case HOST_SPECIAL_VIEW_VC:
+    return "vc";
+  case HOST_SPECIAL_VIEW_SAMPLES:
+    return "samples";
+  default:
+    return "special";
+  }
+}
+
+
+/* Per-pane top-line close-x request: invokes normal close buffer semantics
+ * for the targeted pane's buffer/view (never direct host state deletion or
+ * close-tab), including host-special built-in close fallback and dirty
+ * close-buffer prompts. */
+int host_modeline_close_request(Host *h, int pane_index, const char *source) {
+  const ServiceView *v;
+  const ServicePane *p;
+  const ServiceViewEntry *e;
+  int bkind;
+
+  if (!h)
+    return 0;
+  source = source && source[0] ? source : "pointer";
+  if (!h->svc) {
+    if (host_special_on_active_pane(h)) {
+      int kind = h->special.kind;
+
+      host_close_buffer_result_log(
+          h, "close", source, "close", "none", "special",
+          host_close_special_kind_name(kind), 1, 1, "closed_special", 0);
+      host_special_close_ui(h, source, "close");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    host_close_buffer_result_log(h, "close", source, "close", "none", "core",
+                                 "core", 0, 0, "not_closable", 1);
+    return 0;
+  }
+  v = service_client_view(h->svc);
+  if (!v) {
+    host_close_buffer_result_log(h, "close", source, "close", "none", "", "",
+                                 0, 0, "no_target", 1);
+    return 0;
+  }
+  if (pane_index >= 0 && pane_index < v->n_panes) {
+    p = &v->panes[pane_index];
+    e = p->view ? service_view_find_entry(v, p->view) : NULL;
+    bkind = host_special_pane_builtin_kind(h, p);
+    if (bkind != HOST_SPECIAL_VIEW_NONE) {
+      host_close_buffer_result_log(
+          h, "close", source, "close", "none", "special",
+          host_close_special_kind_name(bkind), 1, 1, "closed_special", 0);
+      host_builtin_close_ui(h, bkind, source, "close");
+      h->redraw_needed = 1;
+      return 1;
+    }
+    if (e && e->id && e->id[0])
+      return host_close_buffer_entry_exec(h, e, source, "close");
+    if (p->view && p->view[0]) {
+      int ok = host_close_buffer_send(h, p->view, "", source, "close",
+                                      "none");
+
+      if (ok)
+        h->redraw_needed = 1;
+      return ok;
+    }
+    host_close_buffer_result_log(h, "close", source, "close", "none", "", "",
+                                 0, 0, "no_target", 1);
+    return 0;
+  }
+  if (v->n_panes == 0) {
+    e = service_active_entry(v);
+    if (e && e->id && e->id[0])
+      return host_close_buffer_entry_exec(h, e, source, "close");
+    if (v->focus && v->focus[0]) {
+      int ok = host_close_buffer_send(h, v->focus, "", source, "close",
+                                      "none");
+
+      if (ok)
+        h->redraw_needed = 1;
+      return ok;
+    }
+    if (v->active_view && v->active_view[0]) {
+      int ok = host_close_buffer_send(h, v->active_view, "", source, "close",
+                                      "none");
+
+      if (ok)
+        h->redraw_needed = 1;
+      return ok;
+    }
+  }
+  host_close_buffer_result_log(h, "close", source, "close", "none", "", "", 0,
+                               0, "no_target", 1);
+  return 0;
+}
+
+
+/* Trich `close buffer`: remove the active editable or Dir buffer (and all its
+ * views), not just its tab. Dirty file-backed buffers open the inline y/n
+ * confirm (`close-buffer`); y saves the target then closes only if the save
+ * succeeds, n discards+closes, Esc/C-g cancels. Clean, scratch and Dir buffers
+ * close directly. `close tab` remains a separate command/script/tab-click
+ * path. */
+static HostCmdResult host_cmd_close_buffer(Host *h, const char *arg) {
+  const ServiceViewEntry *e;
+  const char *source;
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  source = h->host_active_source[0] ? h->host_active_source : "command";
+  e = host_focused_entry(h);
+  if ((!(host_entry_is_editable(e) || host_entry_is_dir(e) ||
+         host_entry_is_markdown(e))) || !e->id || !e->id[0]) {
+    host_close_buffer_result_log(h, "direct", source, "close", "", "", "", 0,
+                                 0, "not_closable", 1);
+    return HOST_CMD_CONTEXT;
+  }
+  if (host_close_buffer_entry_exec(h, e, source, "direct"))
+    return HOST_CMD_OK;
   return HOST_CMD_FAILED;
 }
 

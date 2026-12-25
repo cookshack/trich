@@ -477,9 +477,13 @@ typedef struct {
 
 #define HOST_DIR_NAME_COL 55
 
-/* Trich-style Dir path header chrome above scrolling listing rows. */
+/* Trich-style Dir path header chrome above scrolling listing rows. The path
+ * row is the Dir pane's top modeline-equivalent line (no separate modeline
+ * row): right-aligned close x slot plus a conditional clear-marks icon shown
+ * only while the Dir buffer has marks. */
 #define HOST_DIR_HEADER_PATH_COL 3
-#define HOST_DIR_HEADER_CLEAR_LABEL "clear marks"
+#define HOST_DIR_HEADER_CLEAR_COLS 2
+#define HOST_DIR_HEADER_CLOSE_COLS 2
 #define HOST_DIR_HEADER_MAX_SEGS 64
 #define HOST_DIR_HEADER_PATH_MAX 4096
 
@@ -487,7 +491,12 @@ typedef struct {
   int cols;
   int path_col;
   int path_limit;
+  int clear_present;
   int clear_start;
+  int clear_w;
+  int close_present;
+  int close_start;
+  int close_w;
   int path_end;
   int n_segments;
   int seg_start[HOST_DIR_HEADER_MAX_SEGS];
@@ -2260,7 +2269,9 @@ typedef struct {
 } HostModeInfo;
 
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
- * and pointer hit-testing. All coordinates are clipped to the owning pane. */
+ * and pointer hit-testing. All coordinates are clipped to the owning pane.
+ * Right-side editable directory text sits before the close-x slot; both are
+ * part of the modeline/equivalent top-line geometry. */
 typedef struct {
   int pane_x0, pane_y0, pane_x1, pane_y1;
   int row_y0, row_y1;
@@ -2270,6 +2281,9 @@ typedef struct {
   int slot_px;
   int clickable;
   int pane_index;
+  int dir_x, dir_y, dir_w, dir_h, dir_cols;
+  int close_x, close_y, close_w, close_h;
+  int close_present;
 } HostModelineGeom;
 
 
@@ -2766,8 +2780,9 @@ int host_mode_info_for_service_pane(const ServiceView *v,
                                     const ServicePane *p,
                                     HostModeInfo *mi, int *out_focused);
 int host_pane_base_rows(const ServicePane *p);
+int host_pane_is_dir(const Host *h, const ServicePane *p);
 int host_pane_render_rows(const Host *h, const ServicePane *p);
-int host_pane_modeline_rows(const ServicePane *p);
+int host_pane_modeline_rows(const Host *h, const ServicePane *p);
 int host_pane_modeline_y0(const Host *h, const ServicePane *p);
 int host_local_content_rows(const Host *h);
 int host_local_content_y0(const Host *h);
@@ -2778,7 +2793,16 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
 int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
-                            const char *label);
+                            const char *label, const char *dir);
+void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int size,
+                                   int scale, HostColor color, int clip_x0,
+                                   int clip_y0, int clip_x1, int clip_y1);
+void host_draw_dir_clear_icon(ShmBuffer *b, int x, int y, int size,
+                              int scale, HostColor color, int clip_x0,
+                              int clip_y0, int clip_x1, int clip_y1);
+int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e, char *out,
+                           size_t cap);
+int host_modeline_core_dir_text(const Host *h, char *out, size_t cap);
 void host_mode_comment_tokens(const char *lang, char *line,
                                      size_t linecap, char *block,
                                      size_t blockcap);
@@ -3016,6 +3040,10 @@ int host_disk_popup_script(Host *h, char *rest);
 void host_disk_popup_log_sync(Host *h);
 int host_disk_popup_scene_hash(uint64_t ph,
                                const HostDiskPopupGeom *g);
+int host_modeline_close_pane_at(const Host *h, double lx, double ly,
+                                int *out_index);
+int host_modeline_close_request(Host *h, int pane_index,
+                                const char *source);
 void host_modeline_label(const HostModeInfo *mi, const char *name, char *out,
                          size_t cap);
 void render_buffer(Host *h, ShmBuffer *b);
@@ -3291,7 +3319,7 @@ int host_entry_is_processes(const ServiceViewEntry *e);
 const ServiceViewEntry *host_focused_entry(Host *h);
 int host_describe_key_input(Host *h, const char *seq);
 int host_open_describe_key(Host *h);
-int host_pane_content_rows(const ServicePane *p);
+int host_pane_content_rows(const Host *h, const ServicePane *p);
 void host_reveal_cursor(Host *h);
 void host_reveal_selection(Host *h);
 void host_reveal_after_op(Host *h, const char *op,

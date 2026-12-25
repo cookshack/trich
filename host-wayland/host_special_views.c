@@ -2343,7 +2343,7 @@ int host_man_page_rows(const Host *h) {
   int total = 0;
 
   if (p)
-    total = host_pane_content_rows(p);
+    total = host_pane_content_rows(h, p);
   else
     total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
@@ -5194,7 +5194,7 @@ static int host_options_page_rows(Host *h) {
   int rows;
 
   if (p)
-    rows = host_pane_content_rows(p);
+    rows = host_pane_content_rows(h, p);
   else
     rows = h ? host_local_content_rows(h) : 1;
   if (rows > 1)
@@ -5407,7 +5407,7 @@ int host_options_hit_at(Host *h, double lx, double ly,
     has_tabs = 0;
     (void)has_tabs;
     content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
-    content_rows = host_pane_content_rows(p);
+    content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
     content_bottom = content_y0 + content_rows * h->line_h;
@@ -5873,7 +5873,7 @@ static int host_messages_body_rows(Host *h) {
     const ServicePane *p = host_special_target_pane(h);
 
     if (p)
-      rows = host_pane_content_rows(p);
+      rows = host_pane_content_rows(h, p);
     else
       rows = host_local_content_rows(h);
   }
@@ -7641,7 +7641,7 @@ static int host_man_pane_geom(Host *h, double lx, double ly,
     y1 = h->content_top + (p->y + p->rows) * h->line_h;
     has_tabs = 0;
     (void)has_tabs;
-    content_rows = host_pane_content_rows(p);
+    content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
@@ -7934,7 +7934,7 @@ static int host_buffers_body_rows(Host *h) {
   int rows;
 
   if (p)
-    rows = host_pane_content_rows(p);
+    rows = host_pane_content_rows(h, p);
   else
     rows = h ? host_local_content_rows(h) : 1;
   if (rows < 1)
@@ -9055,7 +9055,7 @@ int host_buffers_hit_at(Host *h, double lx, double ly,
   has_tabs = 0;
   (void)has_tabs;
   content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
-  content_rows = host_pane_content_rows(p);
+  content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
   content_bottom = content_y0 + content_rows * h->line_h;
@@ -9624,7 +9624,7 @@ static int host_describe_body_rows(Host *h) {
     const ServicePane *p = host_describe_target_pane(h);
 
     if (p)
-      rows = host_pane_content_rows(p);
+      rows = host_pane_content_rows(h, p);
     else
       rows = host_local_content_rows(h);
   }
@@ -10245,7 +10245,7 @@ static int host_help_body_rows(Host *h, const ServicePane *p) {
   int rows = 1;
 
   if (p)
-    rows = host_pane_content_rows(p);
+    rows = host_pane_content_rows(h, p);
   else
     rows = h ? host_local_content_rows(h) : 1;
   if (rows < 1)
@@ -11231,7 +11231,7 @@ static int host_about_pane_geom(Host *h, double lx, double ly,
          (int)llround((double)(p->x + p->cols) * h->cell_w);
     y0 = h->content_top + p->y * h->line_h;
     y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    content_rows = host_pane_content_rows(p);
+    content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
@@ -12266,7 +12266,7 @@ int host_samples_page_key(Host *h, const char *seq, const char *source) {
   if (dir == 0)
     return 0;
   p = host_special_target_pane(h);
-  rows = p ? host_pane_content_rows(p)
+  rows = p ? host_pane_content_rows(h, p)
            : (h->line_h > 0 ? (h->status_top - h->content_top) / h->line_h : 1);
   if (rows < 1)
     rows = 1;

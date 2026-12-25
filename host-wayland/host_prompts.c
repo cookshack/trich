@@ -793,7 +793,7 @@ int host_confirm_shift_rows(const Host *h, const ServicePane *p) {
   int rows;
 
   if (p)
-    avail = host_pane_content_rows(p);
+    avail = host_pane_content_rows(h, p);
   else
     avail = h ? host_local_content_rows(h) : 1;
   rows = HOST_CONFIRM_INLINE_ROWS;

@@ -1551,7 +1551,7 @@ static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
         p = cand;
     }
   }
-  content_rows = p ? host_pane_content_rows(p) : (h->vis_rows > 0 ? h->vis_rows : 1);
+  content_rows = p ? host_pane_content_rows(h, p) : (h->vis_rows > 0 ? h->vis_rows : 1);
   if (content_rows < 1)
     content_rows = 1;
   header_rows = host_processes_header_rows(pr);

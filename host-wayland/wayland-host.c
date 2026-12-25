@@ -337,7 +337,7 @@ static void host_log_service_view(Host *h) {
            ae && ae->title ? ae->title : "",
            ap ? ap->scroll_x : 0, ap ? ap->first_line : 0,
            ap ? host_pane_content_cols_for(h, ap, ae) : 0,
-           ap ? host_pane_content_rows(ap) : 0);
+           ap ? host_pane_content_rows(h, ap) : 0);
     if (v->n_ring > 0) {
       char ringbuf[1024];
       size_t used = 0;
@@ -375,7 +375,7 @@ static void host_log_service_view(Host *h) {
              v->seq, p->id ? p->id : "", p->first_line, p->scroll_x,
              p->scroll_y, p->x, p->y, p->cols, p->rows,
              host_pane_content_cols_for(h, p, pe),
-             host_pane_content_rows(p),
+             host_pane_content_rows(h, p),
              p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0);
       if (h->opt.windowed_view && h->windowed_on) {
         const ServiceViewEntry *pe = p->view

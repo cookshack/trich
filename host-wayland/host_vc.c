@@ -1212,7 +1212,7 @@ int host_vc_page_rows(const Host *h) {
   if (h && h->svc && h->vc.active)
     p = host_special_pane_at((Host *)h, h->pointer_x, h->pointer_y, NULL);
   if (p)
-    total = host_pane_content_rows(p);
+    total = host_pane_content_rows(h, p);
   else
     total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
@@ -1226,7 +1226,7 @@ static int host_vc_pane_rows_for(const Host *h, const ServicePane *p) {
   int total = 0;
 
   if (p)
-    total = host_pane_content_rows(p);
+    total = host_pane_content_rows(h, p);
   else
     total = h ? host_local_content_rows(h) : 1;
   if (total < 1)
@@ -2237,7 +2237,7 @@ uint64_t host_vc_scene_row_hash(const Host *h, int grid_row, int row_h) {
   if (!p)
     return 0;
   y0 = h->content_top + p->y * h->line_h;
-  content_rows = host_pane_content_rows(p);
+  content_rows = host_pane_content_rows(h, p);
   if (content_rows < 1)
     content_rows = 1;
   content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
@@ -2331,7 +2331,7 @@ static int host_vc_pane_geom(Host *h, double lx, double ly,
          (int)llround((double)(p->x + p->cols) * h->cell_w);
     y0 = h->content_top + p->y * h->line_h;
     y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    content_rows = host_pane_content_rows(p);
+    content_rows = host_pane_content_rows(h, p);
     if (content_rows < 1)
       content_rows = 1;
     content_y0 = y0 + HOST_PANE_MODELINE_ROWS * h->line_h;
