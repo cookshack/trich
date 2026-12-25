@@ -123,7 +123,9 @@
       "161-per-pane-modelines.sh",
       "162-profile-go-cwd.sh",
       "163-top-options-polish.sh",
-      "164-symbol-polish.sh"
+      "164-symbol-polish.sh",
+      "165-code-profile-defaults.sh",
+      "166-modified-on-disk-popup.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -232,14 +234,16 @@
       "161-per-pane-modelines.sh",
       "162-profile-go-cwd.sh",
       "163-top-options-polish.sh",
-      "164-symbol-polish.sh"
+      "164-symbol-polish.sh",
+      "165-code-profile-defaults.sh",
+      "166-modified-on-disk-popup.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 103,
+      "feature": 105,
       "toplevel": 5,
-      "full": 108,
-      "fast": 100
+      "full": 110,
+      "fast": 102
     }
   },
   "logic_go": {
