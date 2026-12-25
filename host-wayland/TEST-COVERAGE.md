@@ -69,7 +69,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `120` current feature scripts are listed below, including recovered
+- All `121` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -394,7 +394,7 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/179-clear-on-input.sh` is the todo 134 clear-on-input status coverage;
   `tests/180-ruler-guide.sh` is the todo 137 editor ruler guide coverage;
   `tests/181-first-line-mode.sh` is the todo 149 first-line mode detection coverage.
-  `tests/182-dir-pane-edges.sh` is the todo 158 Dir top/bottom pane-edge coverage.
+  `tests/182-dir-pane-edges.sh` is the todo 158 Dir top/bottom pane-edge coverage;
   `tests/183-cu-open-file-at-point.sh` is the todo 159 Bred C-u universal-argument
   open-file at-point coverage (lead updates counts/bench manifest).
 

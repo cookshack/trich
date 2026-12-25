@@ -140,7 +140,8 @@
       "179-clear-on-input.sh",
       "180-ruler-guide.sh",
       "181-first-line-mode.sh",
-      "182-dir-pane-edges.sh"
+      "182-dir-pane-edges.sh",
+      "183-cu-open-file-at-point.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -266,14 +267,15 @@
       "179-clear-on-input.sh",
       "180-ruler-guide.sh",
       "181-first-line-mode.sh",
-      "182-dir-pane-edges.sh"
+      "182-dir-pane-edges.sh",
+      "183-cu-open-file-at-point.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 120,
+      "feature": 121,
       "toplevel": 5,
-      "full": 125,
-      "fast": 117
+      "full": 126,
+      "fast": 118
     }
   },
   "logic_go": {
