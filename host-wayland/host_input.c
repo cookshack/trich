@@ -4099,7 +4099,9 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
         return 1;
       }
     }
-    if (text && text[0] && !text[1]) {
+    /* Todo 107: active incremental search consumes printable text before
+     * profile/focused key bindings, matching mapSearch precedence. */
+    if (!host_search_prompt_active(h) && text && text[0] && !text[1]) {
       char tok[2];
 
       tok[0] = text[0];
@@ -4113,7 +4115,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
       const ServiceViewEntry *e = host_focused_entry(h);
       const char *label = text && text[0] && !text[1] ? text : "<text>";
 
-      if (!host_entry_is_editable(e)) {
+      if (!host_entry_is_editable(e) && !host_search_prompt_active(h)) {
         host_key_empty(h, label, "text");
         return 1;
       }
@@ -4211,7 +4213,7 @@ static int host_apply_text_input_impl(Host *h, const char *text) {
     }
     return 1;
   }
-  if (text && text[0] && !text[1]) {
+  if (!host_search_prompt_active(h) && text && text[0] && !text[1]) {
     char tok[2];
 
     tok[0] = text[0];
@@ -4720,7 +4722,10 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
        * modifiers, special keys) goes through the global/pending router in
        * host_apply_key_seq, matching script `key` actions. */
       if (plain_text && h->pending_prefix[0] == '\0') {
+        /* Todo 107: active isearch consumes printable chars before profile
+         * key bindings (mapSearch lookup precedes regular Em.look). */
         if (!(token[0] && !token[1] && !h->host_prompt_active &&
+              !host_search_prompt_active(h) &&
               host_profile_binding_apply(h, token, "key")))
           host_apply_text_input(h, text);
       }

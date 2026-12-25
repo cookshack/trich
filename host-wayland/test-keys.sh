@@ -1540,8 +1540,9 @@ if grep -q '^info host_assist action=key' "$DIR/assist-keys.out"; then
 fi
 echo "test: PASS keys assist visible non-focusable typing forwards to main pane"
 
-# ---- Todo 107: live isearch exit on C-f/C-x prefix, search-local C-w, and
-# safe no-op unbound keys with host status clearing.
+# ---- Todo 107: live isearch exit on C-f/C-x prefix, search-local C-w,
+# profile-binding precedence, and safe no-op unbound keys with host status
+# clearing.
 mkdir -p "$DIR/isearch-cf-steps"
 cat >"$DIR/isearch-cf.txt" <<'EOF'
 focus view-0
@@ -1638,7 +1639,39 @@ if grep '^info host_status ' "$DIR/isearch-local.out" | tail -n 1 | grep -q 'I-s
   grep '^info host_status ' "$DIR/isearch-local.out" | tail -3 >&2 || true
   exit 1
 fi
-echo "test: PASS keys live isearch C-w add-word + unbound C-u/A-q no-op + Escape cancel"
+echo "test: PASS keys live isearch C-w add-word + unbound A-q no-op + Escape cancel"
+
+# Todo 107: search-local printable keys win over profile bindings on both the
+# live keyboard path (rawkey x) and text-input path (text x).
+cat >"$DIR/isearch-profile.json" <<'EOF'
+{"schema":"trich-init/v1","profile":"Isearch","options":{},"commands":[],"bindings":[{"key":"x","command":"shrug"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$DIR/isearch-profile.json"
+cat >"$DIR/isearch-profile.txt" <<'EOF'
+focus view-0
+open-file isearch.txt 1 1
+key C-s
+text cat
+text x
+rawkey 45 down
+rawkey 45 up
+key Escape
+EOF
+run_host isearch-profile --exit-after-ready --script "$DIR/isearch-profile.txt" \
+  --profile-config "$DIR/isearch-profile.json"
+grep -q '^info host_status text="I-search: catxx' \
+  "$DIR/isearch-profile.out" || {
+  echo "test: keys isearch profile-bound printable did not append to query" >&2
+  grep -E 'host_status|profile_binding|window_event type=apply' \
+    "$DIR/isearch-profile.out" >&2 || true
+  exit 1
+}
+if grep -q '^info profile_binding key="x"' "$DIR/isearch-profile.out"; then
+  echo "test: keys isearch profile binding stole search-local printable key" >&2
+  grep 'profile_binding' "$DIR/isearch-profile.out" >&2 || true
+  exit 1
+fi
+echo "test: PASS keys live isearch printable wins over profile binding (keyboard+text)"
 
 cat >"$DIR/isearch-cx.txt" <<'EOF'
 focus view-0

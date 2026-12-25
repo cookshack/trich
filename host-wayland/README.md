@@ -897,8 +897,11 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   point and runs normally (forwarded keys do exit+execute in one service apply;
   host-owned actions such as `C-x` prefixes, `A-x`, page scroll/recenter, save/
   quit/tab/window shortcuts send the additive `search-exit` command first and
-  log `info host_search action=exit_keep`). Unbound keys (e.g. `C-u`) are
-  consumed no-ops that leave search active and do not edit the query. Escape
+  log `info host_search action=exit_keep`). Search-local printable input also
+  wins over profile bindings on printable keys. Unbound keys (e.g. `A-q`) are
+  consumed no-ops that leave search active and do not edit the query; service
+  `C-u` is the todo 159 universal-argument prefix and exits search like other
+  global prefixes. Escape
   cancels a core prompt or exits; C-g (`C-g`/Escape in the slice) cancels every
   core prompt/overlay; Ctrl+q exits. In service mode user quit/restart/close paths
   route through the safe guard, and when its inline prompt is active those
