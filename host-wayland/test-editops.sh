@@ -1751,6 +1751,12 @@ for (let i = 0; i < exp.length; i++) {
     for (let y = 0; y < h - 20; y++) {
       if (y >= focusTopY0 && y < chromeBottom)
         continue
+      // Todo 128: focused active-line underline now shares the cursor color;
+      // mask each content row's bottom underline pixel row so only the
+      // vertical cursor bars remain.
+      if (y >= chromeBottom &&
+          ((y - chromeBottom) % vp.lineH) === vp.lineH - 1)
+        continue
       for (let x = 12; x < w; x++) {
         // Inactive-line gutter numbers use the same blue as the cursor;
         // mask the gutter rects found in the info gutter logs.
