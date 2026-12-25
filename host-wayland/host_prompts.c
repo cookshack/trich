@@ -6739,6 +6739,36 @@ static int host_prompt_question_answer_json(Host *h, char *out, size_t cap) {
 }
 
 
+/* Log exact byte-preserved name/Dir op responses for dir-mkdir/dir-create and
+ * dir-rename/dir-copy prompt submits without normalizing the entered name. */
+static void host_prompt_dir_name_result_log(Host *h, const char *kind,
+                                            const char *action,
+                                            const char *name, int ok) {
+  int response_ok = 0;
+  const char *code = "send_failed";
+  const ServiceDirResponse *dr = NULL;
+  const char *target = name ? name : "";
+  char esc_target[512];
+
+  if (ok) {
+    response_ok = service_client_last_ok(h->svc);
+    code = service_client_last_code(h->svc);
+    dr = service_client_last_dir_response(h->svc);
+    if (dr && dr->target && dr->target[0])
+      target = dr->target;
+  }
+  host_dir_op_log(h, action, "prompt", name ? name : "", "", "", ok,
+                  response_ok, code,
+                  ok ? (response_ok ? "" : "response_error") : "send_failed",
+                  1);
+  log_escape_text(target, esc_target, sizeof(esc_target));
+  printf("info host_prompt_result kind=%s action=submit target=\"%s\" "
+         "ok=%d response_ok=%d code=%s\n",
+         kind ? kind : "", esc_target, ok, response_ok, code ? code : "");
+  fflush(stdout);
+}
+
+
 int host_prompt_submit(Host *h) {
   char fields[32768];
   char esc1[2048];
@@ -7467,6 +7497,7 @@ int host_prompt_submit(Host *h) {
   if (strcmp(kind, "dir-create") == 0 ||
       strcmp(kind, "dir-mkdir") == 0) {
     const char *action = strcmp(kind, "dir-create") == 0 ? "create" : "mkdir";
+    char namebuf[sizeof(h->host_prompt_text)];
 
     if (!h->host_prompt_text[0]) {
       host_prompt_clear(h, "cancel");
@@ -7475,6 +7506,7 @@ int host_prompt_submit(Host *h) {
     if (json_escape_string(h->host_prompt_text, esc1, sizeof(esc1)) != 0 ||
         json_escape_string(h->host_prompt_view, esc2, sizeof(esc2)) != 0)
       return 0;
+    snprintf(namebuf, sizeof(namebuf), "%s", h->host_prompt_text);
     snprintf(fields, sizeof(fields), "\"action\":\"%s\",\"name\":\"%s\"",
              action, esc1);
     if (h->host_prompt_view[0]) {
@@ -7485,11 +7517,13 @@ int host_prompt_submit(Host *h) {
     }
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "dir", fields);
+    host_prompt_dir_name_result_log(h, kind, action, namebuf, ok);
     return ok;
   }
   if (strcmp(kind, "dir-rename") == 0 ||
       strcmp(kind, "dir-copy") == 0) {
     const char *action = strcmp(kind, "dir-rename") == 0 ? "rename" : "copy";
+    char namebuf[sizeof(h->host_prompt_text)];
 
     if (!h->host_prompt_text[0]) {
       host_prompt_clear(h, "cancel");
@@ -7499,6 +7533,7 @@ int host_prompt_submit(Host *h) {
         json_escape_string(h->host_prompt_text, esc2, sizeof(esc2)) != 0 ||
         json_escape_string(h->host_prompt_view, esc3, sizeof(esc3)) != 0)
       return 0;
+    snprintf(namebuf, sizeof(namebuf), "%s", h->host_prompt_text);
     snprintf(fields, sizeof(fields),
              "\"action\":\"%s\",\"from\":\"%s\",\"to\":\"%s\"%s%s",
              action, esc1, esc2,
@@ -7512,6 +7547,7 @@ int host_prompt_submit(Host *h) {
     }
     host_prompt_clear(h, "submit");
     ok = host_send_window_request(h, "dir", fields);
+    host_prompt_dir_name_result_log(h, kind, action, namebuf, ok);
     return ok;
   }
   if (strcmp(kind, "dir-delete-confirm") == 0) {
