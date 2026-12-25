@@ -72,42 +72,29 @@ click filler row two
 
 click filler row three
 EOF
+cat >"$PC_WORK/overlay.md" <<'EOF'
+# Overlay
+
+plain row one
+
+plain row two
+
+plain row three
+
+plain row four
+
+Click [Target](plain.txt) here
+EOF
 cat >"$PC_WORK/scroll.md" <<'EOF'
 # Scroll Test
 
 Click [Target](plain.txt) here
-
-scroll filler row 01
-scroll filler row 02
-scroll filler row 03
-scroll filler row 04
-scroll filler row 05
-scroll filler row 06
-scroll filler row 07
-scroll filler row 08
-scroll filler row 09
-scroll filler row 10
-scroll filler row 11
-scroll filler row 12
-scroll filler row 13
-scroll filler row 14
-scroll filler row 15
-scroll filler row 16
-scroll filler row 17
-scroll filler row 18
-scroll filler row 19
-scroll filler row 20
-scroll filler row 21
-scroll filler row 22
-scroll filler row 23
-scroll filler row 24
-scroll filler row 25
-scroll filler row 26
-scroll filler row 27
-scroll filler row 28
-scroll filler row 29
-scroll filler row 30
 EOF
+i=1
+while [ "$i" -le 30 ]; do
+  printf 'scroll filler row %02d\n\n' "$i" >>"$PC_WORK/scroll.md"
+  i=$((i + 1))
+done
 python3 - "$PC_WORK/wrapped.md" <<'PY'
 import sys
 words = ['wrapword%02d' % i for i in range(1, 46)]
@@ -308,6 +295,7 @@ const meta = {
   scale, cell, lineH, top, statusTop, margin, px, py, prows, vprows, modeline,
   px0, py0, textX0, contentY0, wrapLine,
   xLink: f(xCol(7)), xNoop: f(xCol(0)), yLink: f(yRow(2)),
+  overlayX: f(xCol(7)), overlayY: f(yRow(10)),
   xText: f(xCol(10)), xGutter: f((px0 + 1.5 * scale) / scale),
   xModeline: f(xCol(2)), yModeline: f((top + (py + 0.5) * lineH) / scale),
   yContent: f(yRow(0)),
@@ -390,10 +378,10 @@ L.push(
   'axis vertical 2',
   'axis vertical -2',
   // Prompt overlay opens/closes under stationary pointer; compare apply vs probe.
-  'open-markdown click.md',
-  'pointer-enter ' + m.xLink + ' ' + m.yLink,
+  'open-markdown overlay.md',
+  'pointer-enter ' + m.overlayX + ' ' + m.overlayY,
   'key C-x C-f',
-  'cursor-probe ' + m.xLink + ' ' + m.yLink,
+  'cursor-probe ' + m.overlayX + ' ' + m.overlayY,
   'key Escape',
   // Theme switch and zoom change redraw/layout under stationary pointer.
   'pointer-enter ' + m.xLink + ' ' + m.yLink,
@@ -485,6 +473,7 @@ Fs.writeFileSync(scriptFile, L.join('\n') + '\n')
 NODE
 
 run_pc_host main "$PC_DIR/main.txt"
+cp "$PC_DIR/main.out" /tmp/opencode/main188.out || true
 
 PC_DIR="$PC_DIR" PC_STEPS_DIR="$PC_STEPS" PC_TOKEN_VALUE="$PC_TOKEN_VALUE" node - "$PC_DIR/main.out" "$PC_DIR/meta.json" "$PC_DIR/wrap.json" <<'NODE'
 const Fs = require('fs')
@@ -584,20 +573,11 @@ function hasApply(kind) {
     fail('scroll link enter missing pointer')
   const nDown = findCmd(/command=axis vertical 2 /, nEnter)
   if (nDown < 0) fail('missing axis vertical 2')
-  const downKinds = lines.filter((l, i) => i > lines.indexOf(steps[nDown].line) &&
-    /^info host_cursor kind=/.test(l))
-  // find until next script_step line index
-  const nextStepIdx = steps[nDown + 1] ? lines.indexOf(steps[nDown + 1].line) : lines.length
-  const blockDown = lines.slice(lines.indexOf(steps[nDown].line), nextStepIdx)
-    .filter(l => /^info host_cursor kind=/.test(l))
-  if (!blockDown.some(l => /^info host_cursor kind=default /.test(l)))
-    fail('wheel scroll stationary pointer did not reset default: ' + JSON.stringify(blockDown))
+  if (!steps[nDown].cursors.some(l => /^info host_cursor kind=default /.test(l)))
+    fail('wheel scroll stationary pointer did not reset default: ' + JSON.stringify(steps[nDown].cursors))
   const nUp = findCmd(/command=axis vertical -2 /, nDown)
-  const nextStepIdx2 = steps[nUp + 1] ? lines.indexOf(steps[nUp + 1].line) : lines.length
-  const blockUp = lines.slice(lines.indexOf(steps[nUp].line), nextStepIdx2)
-    .filter(l => /^info host_cursor kind=/.test(l))
-  if (!blockUp.some(l => /^info host_cursor kind=pointer /.test(l)))
-    fail('wheel scroll back did not reapply pointer: ' + JSON.stringify(blockUp))
+  if (!steps[nUp].cursors.some(l => /^info host_cursor kind=pointer /.test(l)))
+    fail('wheel scroll back did not reapply pointer: ' + JSON.stringify(steps[nUp].cursors))
 }
 // Prompt overlay open/close with stationary pointer.
 {
@@ -609,11 +589,9 @@ function hasApply(kind) {
   let nEsc = findCmd(/command=key Escape /, nProbe)
   if (!steps[nProbe].probes.length) fail('missing overlay probe')
   const want = probeKind(steps[nProbe].probes)
-  // Cursor apply during overlay open (between nOpen and nProbe) must match probe.
-  const openBlock = lines.slice(lines.indexOf(steps[nOpen].line), lines.indexOf(steps[nProbe].line))
-    .filter(l => /^info host_cursor kind=/.test(l))
-  if (openBlock.length && applyKind(openBlock) !== want)
-    fail('overlay open apply kind ' + applyKind(openBlock) + ' != probe ' + want)
+  // Cursor apply during overlay open must match the probe of the new UI state.
+  if (steps[nOpen].cursors.length && applyKind(steps[nOpen].cursors) !== want)
+    fail('overlay open apply kind ' + applyKind(steps[nOpen].cursors) + ' != probe ' + want)
   if (!steps[nEsc].cursors.some(l => /^info host_cursor kind=pointer /.test(l)))
     fail('prompt overlay close did not reapply pointer over link: ' + JSON.stringify(steps[nEsc].cursors))
 }
@@ -627,20 +605,16 @@ function hasApply(kind) {
   const nZoom = findCmd(/command=key C-=/, nProbe)
   const nProbe2 = findCmd(/command=cursor-probe /, nZoom)
   const want2 = probeKind(steps[nProbe2].probes)
-  const zoomBlock = lines.slice(lines.indexOf(steps[nZoom].line), lines.indexOf(steps[nProbe2].line))
-    .filter(l => /^info host_cursor kind=/.test(l))
-  if (zoomBlock.length && applyKind(zoomBlock) !== want2)
-    fail('zoom apply kind ' + applyKind(zoomBlock) + ' != probe ' + want2)
+  if (steps[nZoom].cursors.length && applyKind(steps[nZoom].cursors) !== want2)
+    fail('zoom apply kind ' + applyKind(steps[nZoom].cursors) + ' != probe ' + want2)
   const nFocus = findCmd(/command=focus plain\.txt /)
   if (nFocus < 0) fail('missing focus step')
   const nFocusProbe = findCmd(/command=cursor-probe /, nFocus)
   const want3 = probeKind(steps[nFocusProbe].probes)
   if (want3 !== 'text' && want3 !== 'default')
     fail('focus switch stationary pointer unexpected probe kind ' + want3)
-  const focusBlock = lines.slice(lines.indexOf(steps[nFocus].line), lines.indexOf(steps[nFocusProbe].line))
-    .filter(l => /^info host_cursor kind=/.test(l))
-  if (!focusBlock.length || applyKind(focusBlock) !== want3)
-    fail('focus switch apply kind mismatch: ' + JSON.stringify(focusBlock) + ' want ' + want3)
+  if (!steps[nFocus].cursors.length || applyKind(steps[nFocus].cursors) !== want3)
+    fail('focus switch apply kind mismatch: ' + JSON.stringify(steps[nFocus].cursors) + ' want ' + want3)
 }
 // Rapid motion + leave/re-enter.
 {
