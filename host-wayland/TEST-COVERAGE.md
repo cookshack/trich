@@ -69,10 +69,11 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `103` current feature scripts are listed below, including recovered
+- All current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
-  `163-top-options-polish.sh`, and todo 070 `164-symbol-polish.sh`; the
-  `144`–`164` series is continuous.
+  `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`, and
+  `165-code-profile-defaults.sh` (profile Code provider/model/variant
+  defaults for new sessions); the `144`–`165` series is continuous.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
@@ -82,6 +83,10 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   rune-boundary truncation, pointer/keyboard click parity, in-flight message
   and references timeout handling, light-font/zoomed PPMs, clean logs and
   token/path non-leak.
+- `165-code-profile-defaults.sh` covers profile/global Code
+  `code.provider.agent`/`code.model.agent`/`code.variant.agent` options
+  seeding new-session model defaults (with untouched no-option hosts preserving
+  the agent-only create request).
 
 ## Feature scripts (`tests/[0-9]*.sh`)
 
@@ -194,6 +199,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `162-profile-go-cwd.sh` | fast + full | E2E real-Wayland | Todo 106 profile go/place target resolution relative to active buffer current dir (not host `--work` root): focused Dir outside `--work` with profile `go`/place commands (home `:tmp/` place vs root `/tmp/` absolute `resolved_path`; custom `C-c t`/`C-c T` / `A-g t`/`A-g T`/`A-g L`-style bindings) sends distinct correct active-relative `open-dir` requests (`tmp` vs `../../root/tmp`, replace:true), logs `host_profile_command ... target="..." ok=1`, and preserves alias/absolute fallback; extends 085 profile-config coverage. |
 | `163-top-options-polish.sh` | fast + full | E2E real-Wayland | Todo 064 built-in top options/polish: top.* option schema values through profile layers (sampling interval, sort defaults, command mode full/comm, summary visibility, hidden columns, units), Options overlay display/toggle/set/delete/reset with validation, window-only bounded filter prompt history, expanded top sort commands/keyboard/click parity, dynamic header geometry, theme/font zoom, pending/prompt precedence, and secret/token non-leak in logs/PPM. |
 | `164-symbol-polish.sh` | fast + full | E2E real-Wayland | Todo 070 symbol overlay polish: goto-picker/workspace-symbol/references UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer click select/activate parity with keyboard, in-flight activation `searching` no-op messages, failed/references-timeout messages, light-theme/zoomed overlay PPMs, clean logs and token/absolute-path non-leak. |
+| `165-code-profile-defaults.sh` | fast + full | E2E real-Wayland | Profile/global `code.provider.agent`/`code.model.agent`/`code.variant.agent` options seed new Code session provider/model/variant defaults in `code-session` create requests and status/session logs; untouched hosts without code options still create with agent only. |
 
 ## Top-level suite cases (`--with-toplevel`)
 
@@ -331,7 +337,8 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   is todo 106 profile go/place active-cwd target coverage (with matching
   `tests/085-profile-config.sh` assertions); `tests/163-top-options-polish.sh`
   is todo 064 top options/polish coverage; `tests/164-symbol-polish.sh` is
-  the todo 070 host symbol overlay polish coverage; `tests/154-buffer-cwd.sh`
+  the todo 070 host symbol overlay polish coverage; `tests/165-code-profile-defaults.sh`
+  is profile Code provider/model/variant new-session defaults; `tests/154-buffer-cwd.sh`
   is the recovered todo 106 per-buffer current-directory host coverage.
 
 ## Fast/full classification summary

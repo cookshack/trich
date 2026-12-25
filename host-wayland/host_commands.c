@@ -11,6 +11,7 @@ static int host_command_surface(Host *h);
 static int host_command_find(const char *name);
 static int host_service_pane_next_action(Host *h);
 static PJson *pj_parse_value(PjParser *ps);
+static int host_profile_safe_str(const char *s, size_t max, int allow_empty);
 
 
 
@@ -5334,6 +5335,48 @@ void host_code_new_session_extra(const Host *h, char *out, size_t cap) {
       json_escape_string(h->code_default_variant, esc_v, sizeof(esc_v)) == 0)
     used += (size_t)snprintf(out + used, cap - used,
                              ",\"variant\":\"%s\"", esc_v);
+}
+
+/* Electron Bred's Code defaults come from the global/profile options
+ * code.provider.agent / code.model.agent / code.variant.agent. Seed the
+ * window defaults from the loaded options so an untouched native host still
+ * omits model fields, while a configured profile uses its provider/model for
+ * new Code sessions (the explicit model picker still overrides in memory). */
+static void host_code_option_str(const PJson *v, char *out, size_t cap,
+                                 size_t max_len) {
+  if (!out || cap == 0)
+    return;
+  if (v && v->kind == PJ_STR && v->str &&
+      host_profile_safe_str(v->str, max_len, 0))
+    snprintf(out, cap, "%s", v->str);
+  else
+    out[0] = '\0';
+}
+
+void host_code_defaults_apply_option(Host *h, const HostOption *o) {
+  if (!h || !o)
+    return;
+  if (strcmp(o->name, "code.provider.agent") == 0)
+    host_code_option_str(o->value, h->code_default_provider,
+                         sizeof(h->code_default_provider),
+                         HOST_CODE_ID_CAP - 1);
+  else if (strcmp(o->name, "code.model.agent") == 0)
+    host_code_option_str(o->value, h->code_default_model,
+                         sizeof(h->code_default_model),
+                         HOST_CODE_ID_CAP - 1);
+  else if (strcmp(o->name, "code.variant.agent") == 0)
+    host_code_option_str(o->value, h->code_default_variant,
+                         sizeof(h->code_default_variant),
+                         sizeof(h->code_default_variant) - 1);
+}
+
+void host_code_defaults_load_options(Host *h) {
+  int i;
+
+  if (!h)
+    return;
+  for (i = 0; i < h->options.count; i++)
+    host_code_defaults_apply_option(h, &h->options.items[i]);
 }
 
 static int host_code_script_target(Host *h, char *session, size_t scap,

@@ -3212,6 +3212,8 @@ void host_code_picker_open_model(Host *h, const ServiceViewEntry *e,
                                  const char *source);
 const char *host_code_new_session_agent(const Host *h);
 void host_code_new_session_extra(const Host *h, char *out, size_t cap);
+void host_code_defaults_apply_option(Host *h, const HostOption *o);
+void host_code_defaults_load_options(Host *h);
 int host_code_config_script(Host *h, char *rest, const char *session_forced);
 int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);

@@ -4268,6 +4268,7 @@ void host_options_load_from_root(Host *h, const PJson *root) {
         sizeof(h->options.items[0]), host_options_cmp);
   host_options_reapply_pending(h);
   host_processes_options_sync(h);
+  host_code_defaults_load_options(h);
   if (h->options.selection >= h->options.count)
     h->options.selection = h->options.count > 0 ? h->options.count - 1 : 0;
   if (h->options.selection < 0)
@@ -4946,6 +4947,7 @@ static void host_options_delete_index(Host *h, int idx, const char *source) {
   changed = host_option_recompute_effective(h, o);
   if (changed)
     host_options_apply_theme_effective(h, o);
+  host_code_defaults_apply_option(h, o);
   host_processes_options_sync(h);
   printf("info options_delete ok=1 action=delete name=\"%s\" type=%s "
          "scope=%s pending=%d effective_scope=%s changed=%d source=%s\n",
@@ -4982,6 +4984,7 @@ static int host_options_set_value(Host *h, int idx, int scope,
   changed = host_option_recompute_effective(h, o);
   if (changed)
     host_options_apply_theme_effective(h, o);
+  host_code_defaults_apply_option(h, o);
   host_processes_options_sync(h);
   printf("info options_set ok=1 action=set name=\"%s\" type=%s scope=%s "
          "pending=%d effective_scope=%s changed=%d source=%s\n",
