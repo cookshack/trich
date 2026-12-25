@@ -1506,8 +1506,10 @@ static void host_describe_report(Host *h, const char *key,
   char kbuf[256];
   char cbuf[256];
   char dbuf[512];
+  char keycopy[256];
   int found = cmd != NULL;
 
+  snprintf(keycopy, sizeof(keycopy), "%s", key ? key : "");
   log_escape_text(key ? key : "", kbuf, sizeof(kbuf));
   log_escape_text(found ? cmd->name : "", cbuf, sizeof(cbuf));
   log_escape_text(found ? cmd->description : "", dbuf, sizeof(dbuf));
@@ -1522,8 +1524,7 @@ static void host_describe_report(Host *h, const char *key,
            key ? key : "");
   h->host_prompt_cursor = strlen(h->host_prompt_text);
   host_prompt_clear(h, "submit");
-  host_describe_key_view_update(h, key ? key : "", cmd, surface, context,
-                                "key");
+  host_describe_key_view_update(h, keycopy, cmd, surface, context, "key");
   h->redraw_needed = 1;
 }
 

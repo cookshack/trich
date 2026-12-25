@@ -6192,8 +6192,8 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
             total > host_local_content_rows(h) &&
             host_sb_v_geom(s, x0, y0, x1, y1, total,
                            host_local_content_rows(h), scroll, 0, 0, &gv) &&
-            host_sb_geom_event(h, &gv, HOST_SB_TARGET_SERVICE_LOCAL, "", bx,
-                               by, click, source))
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_CORE, "", bx, by,
+                               click, source))
           return 1;
         return 0;
       }

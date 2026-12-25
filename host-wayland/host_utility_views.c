@@ -887,8 +887,6 @@ void host_ascii_char_acro(int code, char *out, size_t cap) {
     snprintf(out, cap, "%s", ascii_controls[code].acro);
   else if (code == 127)
     snprintf(out, cap, "%s", "DEL");
-  else if (code == 32)
-    snprintf(out, cap, "%s", "SP");
   else {
     out[0] = (char)code;
     out[1] = '\0';
@@ -1065,6 +1063,12 @@ void host_ascii_row_text(int verbose, int row, int groups_per_row, int block,
     if (used + strlen(group) + 1 <= cap)
       snprintf(out + used, cap - used, "%s", group);
   }
+  {
+    size_t ll = strlen(out);
+
+    while (ll > 0 && out[ll - 1] == ' ')
+      out[--ll] = '\0';
+  }
 }
 
 static int ascii_pane_cols(const Host *h, const ServicePane *p, int x0,
@@ -1207,6 +1211,7 @@ int host_ascii_view_open(Host *h, const char *source) {
   a = &h->ascii_view;
   if (h->describe_key_view.active)
     host_utility_close_ui(h, HOST_UTILITY_KIND_DESCRIBE_KEY, src, "close");
+  h->host_describe_status[0] = '\0';
   utility_pane_base_match(h, pane, base_view, &base_nopane);
   if (h->svc && !base_view[0] && !base_nopane) {
     printf("info ascii_open ok=0 active=0 reason=no_pane source=%s "
