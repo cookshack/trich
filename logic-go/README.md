@@ -1596,10 +1596,11 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   container ensures pass `importLimit=0` to avoid discovery racing duplicate
   views. Container creates accept optional `model`/`provider`/`variant`:
   the pending view carries the requested selection, and after the container
-  session is created the live model catalog validates it and `SwitchModel`
-  applies it; an invalid/unavailable selection fails the buffer with a
-  structured error/attention. D18 quit leaves containers stopped/cleaned by
-  the supervisor lifecycle as covered by
+  session is created the service applies it with `SwitchModel` (the live
+  opencode `/api/model` snapshot may still be empty at container startup, so
+  container creates do not pre-validate against `ListModels`; opencode
+  resolves the selection once its catalog settles). D18 quit leaves
+  containers stopped/cleaned by the supervisor lifecycle as covered by
   `per-buffer-container-check.mjs`.
 - **Docs/tests**: `container_mount_test.go` and
   `per-buffer-container-check.mjs` cover default `../../bin` discovery,

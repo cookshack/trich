@@ -997,17 +997,21 @@ func (s *contextService) handleContainerEnsureDone(e *containerBuffer, ev contai
 }
 
 // createContainerSession creates the opencode session for a per-buffer
-// container and applies any requested model selection once the live adapter
-// catalog is available. Invalid selections fail the pending create with a
-// structured error instead of leaving a session on the wrong model.
+// container and applies any requested model selection directly. The live
+// opencode model snapshot may still be empty immediately after container
+// startup (plugin settlement), so container creates cannot pre-validate
+// against ListModels; SwitchModel persists the selection and the server
+// resolves it against the settled catalog when the session runs.
 func (s *contextService) createContainerSession(adapter OpenCodeAdapter, title, agent, modelID, provider, variant string) (AdapterResult, error) {
 	modelRef := AdapterModelRef{}
 	if modelID != "" {
-		ref, code, msg := s.validateCodeModelSelection(adapter, modelID, provider, variant)
-		if code != "" {
-			return AdapterResult{}, fmt.Errorf("%s: %s", code, msg)
+		modelID = SanitizeCatalogText(modelID, MaxOpenCodeCatalogID)
+		provider = SanitizeCatalogText(provider, MaxOpenCodeCatalogID)
+		variant = SanitizeCatalogText(variant, 64)
+		if modelID == "" {
+			return AdapterResult{}, fmt.Errorf("invalid_request: model must be a non-empty string")
 		}
-		modelRef = ref
+		modelRef = AdapterModelRef{ID: modelID, ProviderID: provider, Variant: variant}
 	}
 	res, err := adapter.CreateSession(title, agent)
 	if err != nil {

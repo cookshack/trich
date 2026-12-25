@@ -1593,8 +1593,7 @@ async function main() {
           gammaDomain.provider === 'ollama' && gammaDomain.variant === 'high',
           'container create model selection missing from view/domain: ' +
           JSON.stringify({ ext: gammaView.external, dom: gammaDomain }).slice(0, 500))
-        check(serverGamma.calls.some(c => c.method === 'GET' && c.path === '/api/model') &&
-          gammaModelCall && gammaModelCall.body && gammaModelCall.body.model &&
+        check(gammaModelCall && gammaModelCall.body && gammaModelCall.body.model &&
           gammaModelCall.body.model.id === 'deepseek-v4.1-flash:1214' &&
           gammaModelCall.body.model.providerID === 'ollama' &&
           gammaModelCall.body.model.variant === 'high',
