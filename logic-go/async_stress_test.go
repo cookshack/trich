@@ -1362,7 +1362,7 @@ func TestAsyncStressSocketConcurrentLifecycleCycles(t *testing.T) {
 		for i := 0; i < shellMaxRunning; i++ {
 			res, err := edit.request(map[string]any{
 				"op": "shell-run", "surface": "shell",
-				"command":    stressSlowShellCommand("shellbound", "bound-output"),
+				"command":    stressSlowShellCommand("shellbound", fmt.Sprintf("bound-output-%d", i)),
 				"timeout_ms": 5000,
 			}, 3*time.Second)
 			if err != nil || res["ok"] != true {
