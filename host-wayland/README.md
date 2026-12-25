@@ -1804,11 +1804,36 @@ and ignored (`host_quit action=ignore ... reason=prompt_active`) and never
 bypass the prompt; another active host prompt blocks quit locally
 (`reason=other_prompt`) without overlap. While a quit prompt is active,
 `C-q`/Escape follow prompt key semantics (Escape cancels, C-q is an ignored
-prompt key). If the service is unavailable/disconnected when quit is requested
+prompt key), and `C-x k` cancels the active quit prompt only (normal prompt
+cancel logs/no mutation) without closing a buffer, saving, discarding or
+quitting. If the service is unavailable/disconnected when quit is requested
 the host exits without hanging. Restart confirmation preserves the origin
 source/key sequence and calls `host_restart_request` (code 7, `host_restart
 source=... ok=1`). Inline rendering extends the y/n band with the bounded list
 area (`host_prompt_dialog_list` logs item/shown/list-line/truncation counts).
+
+Quit-guard state isolation (todo 146): quit prompt metadata
+(`host_quit_restart/source/keyseq/kind/message/list_*`) belongs only to an
+active `quit-busy`/`quit-unsaved` prompt. Cancelling or dismissing the quit
+guard through any supported path (Escape, `C-g`, `c`/`C`, pointer
+No/Cancel, `C-x k` while the quit prompt is active, or replacing/cancelling it
+with another prompt/command) fully clears the quit prompt and all quit-guard
+state; prompt reset/clear on non-cancel transitions and `host_prompt_open`
+for non-quit kinds also discard any stale quit metadata. After a cancelled
+exit/restart, a later `C-x k` behaves like normal close-buffer: a clean,
+scratch or Dir active buffer closes directly with no prompt; one dirty
+file-backed active target opens only the single-buffer `close-buffer` prompt
+(kind `close-buffer`, target/active view only, `Save buffer before closing?`,
+no multi-buffer list and no quit wording/restart/source/keyseq state); other
+modified buffers remain open/modified. `y` saves only that active target and
+closes it only on save success (failure keeps it open dirty with yell/no close
+request), `n` discards only that active target, and Escape/`C-g`/`c`/pointer
+Cancel send no request or mutation. `host_close_buffer_prompt_open`
+centralises this isolation for the dirty close guard. Evidence is covered by
+`tests/174-cancelled-quit-close-buffer.sh` (multi-dirty, clean direct,
+restart/busy/quit-command/window-close origins, prompt-active `C-x k`,
+replacement via `C-h k`, pointer cancel/no/yes, save failure, PPM frames and
+token non-leak) plus host-unit state-isolation checks.
 
 Additive safe logs (never buffer text/tokens): `host_quit_prompt active=1
 kind=... restart=... source=... items=... shown=... truncated=... message=...
@@ -5299,9 +5324,13 @@ closes the host-local special UI without requests).
 Host dirty prompt: `close buffer` resolves the active editable or Dir entry;
 Dir buffers and clean/scratch (`*...`/unnamed) editable buffers close
 directly. File-backed modified buffers open the existing inline y/n confirm
-kind `close-buffer` with message
+kind `close-buffer` via `host_close_buffer_prompt_open`, which resets any
+quit-guard prompt/message/list/restart/source/keyseq state first and stores
+only the active target/view in `host_prompt_view`; the prompt carries message
 `Save buffer before closing?` (bounded/redacted target in prompt/logs, no
-legends; lowercase emphasized `yes`/`no`). `y`/`Enter` saves that active
+legends; lowercase emphasized `yes`/`no`) and close-buffer never renders the
+quit list (`host_prompt_dialog_list` is logged only for
+`quit-busy`/`quit-unsaved`). `y`/`Enter` saves that active
 target via the existing save path and sends `close-buffer` only when the save
 response succeeds; `n` discards and closes without saving; Esc/`C-g` cancels
 with no request/mutation. A save failure (for example a read-only file) keeps
@@ -5314,7 +5343,9 @@ view/path, ok/response_ok/code, focus/pane/seq, no_mutation) plus existing
 and `test-headless.sh` cover clean/split/multi-view close, close-tab
 separation, buffers list `C-x b`/`C-x A-b`, dirty y/n/Esc/save-failure/
 read-only discard, scratch direct, key metadata/describe-key/A-x, PPM/ink and
-capability-token non-leak.
+capability-token non-leak; `tests/174-cancelled-quit-close-buffer.sh` covers
+state isolation after cancelled quit/restart guards (including pointer
+cancel/no/yes and prompt-active `C-x k`).
 
 ## Native y/n inline confirmation prompt
 
@@ -5350,7 +5381,12 @@ its baseline with the buttons inside the band.
 For `quit-busy`/`quit-unsaved` lists, the message-and-buttons row stays at the
 top of the band and the saved/busy list follows on its own lines below it
 (Trich's `under` placement), viewport-clamped with the same list-count/log
-evidence as before.
+evidence as before. Other y/n confirms (including `close-buffer`) render no
+list even after a cancelled quit guard; their prompt state is isolated and
+`host_prompt_dialog_list` is emitted only for active quit kinds.
+`close-buffer` always uses the single-row `Save buffer before closing?`
+dialog (no list row); cancelling a quit prompt clears quit-guard prompt state
+so the next close confirm cannot inherit quit message/list/restart metadata.
 
 Choices are lowercase `yes`, `no`, and `cancel` (matching Trich's three-button
 confirm); the first letter (`y`/`n`/`c`) is drawn in the emph color and the
