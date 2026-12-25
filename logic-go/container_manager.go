@@ -163,6 +163,7 @@ type containerBuffer struct {
 	Runtime      string
 	Version      string
 	SessionID    string
+	Placeholder  string
 	ViewID       string
 	ViewIDs      []string
 	SessionIDs   []string
@@ -623,6 +624,7 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 		ViewID:      rec.ID,
 		ViewIDs:     []string{rec.ID},
 		SessionIDs:  []string{placeholder},
+		Placeholder: placeholder,
 		Title:       title,
 		Agent:       agent,
 		Model:       modelRef.ID,
@@ -1343,6 +1345,10 @@ func (s *contextService) scheduleRestoredContainers() {
 			mounts = resolved
 		}
 		workRel := workAbs
+		placeholder := ""
+		if strings.HasPrefix(first.External.SessionID, "pending-") {
+			placeholder = first.External.SessionID
+		}
 		entry := &containerBuffer{
 			BufferID:     bufferID,
 			WorkspaceID:  bufferID,
@@ -1359,6 +1365,7 @@ func (s *contextService) scheduleRestoredContainers() {
 			Model:        first.External.Model,
 			Provider:     first.External.Provider,
 			Variant:      first.External.Variant,
+			Placeholder:  placeholder,
 			Pending:      true,
 			State:        "resuming",
 		}

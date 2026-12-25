@@ -2155,6 +2155,24 @@ func (s *contextService) handleViewScroll(req *JsonVal, id any, audit *auditMeta
 	s.publish(snap)
 }
 
+// containerPlaceholderView maps a stale host prompt target (the temporary
+// pending-<buffer> session id a host saw before attach) to the buffer's live
+// view so prompts submitted just across the attach boundary still land.
+func (s *contextService) containerPlaceholderView(session string) *serviceViewRec {
+	if !strings.HasPrefix(session, "pending-") {
+		return nil
+	}
+	for _, entry := range s.containers {
+		if entry == nil || entry.closed || entry.Placeholder != session || entry.ViewID == "" {
+			continue
+		}
+		if rec := s.vm.byID[entry.ViewID]; rec != nil && rec.Kind == viewKindExternal && rec.External != nil {
+			return rec
+		}
+	}
+	return nil
+}
+
 func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, string, string) {
 	id, present, code, msg := s.adapterSelectors(req)
 	if code != "" {
@@ -2172,13 +2190,20 @@ func (s *contextService) resolveCodeSession(req *JsonVal) (*serviceViewRec, stri
 		if present {
 			rec := s.vm.findExternal(id, v.Str)
 			if rec == nil || rec.External == nil {
-				return nil, "session_not_found", "unknown opencode session: " + v.Str
+				rec = s.containerPlaceholderView(v.Str)
+				if rec == nil || s.adapterRefForExt(rec.External) != id {
+					return nil, "session_not_found", "unknown opencode session: " + v.Str
+				}
 			}
 			return rec, "", ""
 		}
 		matches := s.vm.findExternalBySession(v.Str)
 		if len(matches) == 0 {
-			return nil, "session_not_found", "unknown opencode session: " + v.Str
+			rec := s.containerPlaceholderView(v.Str)
+			if rec == nil {
+				return nil, "session_not_found", "unknown opencode session: " + v.Str
+			}
+			return rec, "", ""
 		}
 		if len(matches) > 1 {
 			return nil, "session_ambiguous",

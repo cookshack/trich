@@ -1618,6 +1618,18 @@ async function main() {
           JSON.stringify(serverGamma.calls.filter(c => c.path.includes('/model'))).slice(0, 500))
 
         serverGamma.resetCalls()
+        const stalePrompt = await coexistSvc.request('code-prompt', {
+          session: pendingGammaSid, text: 'stale pending prompt',
+        })
+
+        check(stalePrompt.ok === true &&
+          serverGamma.calls.some(c => c.method === 'POST' &&
+            c.path === '/api/session/' + gammaSid + '/prompt' &&
+            c.body && c.body.text === 'stale pending prompt'),
+          'stale pending session target did not resolve to attached view: ' +
+          JSON.stringify(stalePrompt).slice(0, 400))
+
+        serverGamma.resetCalls()
         const gammaPrompt = await coexistSvc.request('code-prompt', {
           session: gammaSid, text: 'gamma prompt',
         })
