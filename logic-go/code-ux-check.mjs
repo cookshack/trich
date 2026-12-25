@@ -1107,7 +1107,9 @@ async function testDuplicateAttentionTargeting(tempRoot) {
     check(paneByID('pane-0').view === mainView.id &&
       paneByID(subPane).view === subView.id &&
       r.view.layout.root.kind === 'split' &&
-      r.view.layout.tabs.length === 2,
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].id === 'tab-0' &&
+      r.view.layout.tab_bar_hidden === true,
       'split duplication layout mismatch: ' + JSON.stringify(r.view.layout))
     // Focus pane-0 (main) while the split pane actively shows sub.
     r = await svc.request({ v: 1, id: 'dup-focus-main', op: 'pane',

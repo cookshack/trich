@@ -894,12 +894,13 @@ async function testMax(root) {
     r = await svc.request('open-file', { base: 'workspace', path: 'delta.txt', base_seq: seq })
     seq = r.seq
     const deltaID = r.view_id
-    // Return to the split alpha/beta/gamma tab (tab 0).
-    r = await svc.request('tab', { action: 'select', tab_index: 0, base_seq: seq })
-    seq = r.seq
+    // open-file replaces the active pane (gamma) with delta in the single
+    // implicit area; gamma stays live detached in views/ring.
     check(r.ok === true && layoutPanes(r.view).length === 3 &&
       r.view.layout.active_pane === 'pane-2' &&
-      r.view.layout.focus === gammaID && r.view.layout.tabs.length === 2,
+      r.view.layout.focus === deltaID && r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].view === deltaID &&
+      editableView(r.view, 'gamma.txt') != null,
       'max setup mismatch: ' + JSON.stringify(r.view.layout))
 
     r = await svc.request('pane', {
@@ -919,9 +920,10 @@ async function testMax(root) {
       rootPane.history_index === 0 &&
       r.view.layout.active_pane === 'pane-0' &&
       r.view.layout.focus === alphaID &&
-      r.view.layout.tabs.length === 2 &&
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].id === 'tab-0' &&
       r.view.layout.tabs[0].view === alphaID &&
-      r.view.layout.tabs[1].view === deltaID,
+      r.view.layout.tab_bar_hidden === true,
       'named max kept target view/history/focus mismatch: ' +
       JSON.stringify(r.view.layout))
     check(layoutPanes(r.view).length === 1,
@@ -1042,8 +1044,9 @@ async function testDirAndCodeReopen(root) {
       listingView.listing.path === '.',
       'closed Dir view deleted or invalid: ' + JSON.stringify(listingView).slice(0, 300))
 
-    // Reopen the detached listing via existing open-dir current path: it opens
-    // in a fresh area tab, leaving the alpha tab layout untouched.
+    // Reopen the detached listing via existing open-dir current path: it
+    // replaces the active pane in place (no new tab/bar); alpha stays live
+    // detached in views/ring.
     r = await svc.request('open-dir', { base: 'workspace', path: '.', base_seq: seq })
     check(r.ok === true && r.view_id === listingID && r.seq === seq + 1,
       'reopen closed Dir view failed: ' + JSON.stringify(r).slice(0, 300))
@@ -1051,13 +1054,15 @@ async function testDirAndCodeReopen(root) {
     assertLayoutValid(r.view, 'reopen dir')
     const reopenedPane = r.view.layout.active_pane
 
-    check(r.view.layout.tabs.length === 2 &&
-      r.view.layout.active_tab_index === 1 &&
+    check(r.view.layout.tabs.length === 1 &&
+      r.view.layout.active_tab_index === 0 &&
+      r.view.layout.tab_bar_hidden === true &&
       r.view.layout.root.id === reopenedPane &&
       r.view.layout.root.view === listingID &&
-      r.view.layout.tabs[0].view === alphaID &&
-      r.view.layout.focus === listingID,
-      'reopened Dir tab mismatch: ' + JSON.stringify(r.view.layout))
+      r.view.layout.tabs[0].view === listingID &&
+      r.view.layout.focus === listingID &&
+      editableView(r.view, 'alpha.txt') != null,
+      'reopened Dir single-area mismatch: ' + JSON.stringify(r.view.layout))
 
     // Split it out again and close via dir target field.
     r = await svc.request('open-dir', {
@@ -1084,8 +1089,8 @@ async function testDirAndCodeReopen(root) {
     check(r.view.layout.root.kind === 'pane' &&
       r.view.layout.root.id === reopenedPane &&
       r.view.layout.root.view === listingID &&
-      r.view.layout.tabs.length === 2 &&
-      r.view.layout.tabs[0].view === alphaID,
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].view === listingID,
       'close dir target source pane mismatch: ' +
       JSON.stringify(r.view.layout))
     listingView = r.view.views.find(v => v.id === listingID)
@@ -1137,12 +1142,16 @@ async function testDirAndCodeReopen(root) {
       'close code session pane failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     assertLayoutValid(r.view, 'after code close')
-    // The split duplicated the Code view while the fixture's main Code area
-    // tab still shows it; close that source tab to detach the view.
-    r = await svc.request('tab', { action: 'close', view: mainID, base_seq: seq })
-    check(r.ok === true && r.changed === true && r.seq === seq + 1,
-      'close source code tab failed: ' + JSON.stringify(r).slice(0, 300))
-    seq = r.seq
+    // The fixture main Code view was already detached when open-file replaced
+    // the active pane; removed tab close is a structured unsupported no-op and
+    // must not mutate the live layout/seq.
+    const tabResp = await svc.request('tab', { action: 'close', view: mainID, base_seq: seq })
+    check(tabResp.ok === false && tabResp.code === 'unsupported' &&
+      tabResp.reason === 'tabs_removed' && tabResp.no_mutation === true &&
+      tabResp.seq === seq,
+      'removed code tab close mismatch: ' + JSON.stringify(tabResp).slice(0, 300))
+    r = await svc.request('view')
+    check(r.ok === true && r.seq === seq, 'post-tab view failed: ' + JSON.stringify(r).slice(0, 200))
     assertLayoutValid(r.view, 'after code tab close')
     let codeView = r.view.views.find(v => v.id === mainID)
 
@@ -1486,7 +1495,7 @@ async function testSocket(root) {
 
     r = await c.request({ v: 1, id: 'close-active', op: 'pane', action: 'close', base_seq: seq })
     check(r.ok === true && r.action === 'close' && r.seq === seq + 1 &&
-      r.closed_pane === 'pane-3' && r.pane === 'pane-2' && r.focus === betaID,
+      r.closed_pane === 'pane-2' && r.pane === 'pane-1' && r.focus === betaID,
       'socket close active failed: ' + JSON.stringify(r).slice(0, 400))
     const closeSeq = r.seq
 
@@ -1494,14 +1503,14 @@ async function testSocket(root) {
     assertLayoutValid(r.view, 'socket close')
     check(r.view.layout.root.kind === 'split' &&
       r.view.layout.root.orientation === 'vertical' &&
-      layoutPanes(r.view).map(p => p.id).join(',') === 'pane-1,pane-2',
+      layoutPanes(r.view).map(p => p.id).join(',') === 'pane-0,pane-1',
       'socket close collapse mismatch: ' + JSON.stringify(r.view.layout))
     const ev = await c.waitEvent(e => e.seq === closeSeq && e.event === 'update' &&
       e.view.layout.root.kind === 'split' &&
-      layoutPanes(e.view).map(p => p.id).join(',') === 'pane-1,pane-2',
+      layoutPanes(e.view).map(p => p.id).join(',') === 'pane-0,pane-1',
       'socket close update event', 3000)
 
-    check(ev.view.layout.focus === betaID && ev.view.layout.active_pane === 'pane-2',
+    check(ev.view.layout.focus === betaID && ev.view.layout.active_pane === 'pane-1',
       'socket close event focus mismatch: ' + JSON.stringify(ev.view.layout))
 
     // Read-only socket denial and stale conflict leave seq/layout unchanged.
@@ -1527,13 +1536,13 @@ async function testSocket(root) {
 
     r = await c.request({ v: 1, id: 'max', op: 'pane', action: 'max', base_seq: seq })
     check(r.ok === true && r.changed === true && r.seq === seq + 1 &&
-      r.pane === 'pane-2' && r.focus === betaID &&
-      r.closed_panes.join(',') === 'pane-1',
+      r.pane === 'pane-1' && r.focus === betaID &&
+      r.closed_panes.join(',') === 'pane-0',
       'socket max failed: ' + JSON.stringify(r).slice(0, 400))
     seq = r.seq
     assertLayoutValid(r.view, 'socket max')
     check(r.view.layout.root.kind === 'pane' &&
-      r.view.layout.root.id === 'pane-2' &&
+      r.view.layout.root.id === 'pane-1' &&
       paneTabs(r.view.layout.root).join(',') === betaID &&
       r.view.layout.focus === betaID &&
       editableView(r.view, 'alpha.txt') &&

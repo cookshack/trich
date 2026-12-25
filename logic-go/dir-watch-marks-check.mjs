@@ -532,7 +532,7 @@ async function testClosedReopen(root) {
     const openID = r.view_id
     let seq = r.seq
 
-    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed', open_in: 'split' })
     check(r.ok === true && r.view_id, 'open-dir closed failed')
     const closedID = r.view_id
     seq = r.seq
@@ -546,8 +546,8 @@ async function testClosedReopen(root) {
     check(r.marks.join(',') === 'closed/c.txt,closed/sub/c2.txt',
           'closed view initial marks mismatch: ' + JSON.stringify(r.marks))
 
-    r = await svc.request({ v: 1, id: 'close-closed', op: 'tab', action: 'close', view: closedID })
-    check(r.ok === true, 'close closed tab failed: ' + JSON.stringify(r).slice(0, 300))
+    r = await svc.request({ v: 1, id: 'close-closed', op: 'pane', action: 'close', view: closedID })
+    check(r.ok === true, 'close closed pane failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st1')
     check(r.dir_watch.watched === 1, 'closed tab still counted watched: ' + JSON.stringify(r.dir_watch))
@@ -573,7 +573,7 @@ async function testClosedReopen(root) {
 
     // Reopen normalizes/prunes marks immediately (descendant mark gone, valid
     // mark kept), and the catch-up watcher tick refreshes entries once.
-    r = await svc.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'closed', open_in: 'split' })
     check(r.ok === true && r.view_id === closedID, 'reopen closed failed: ' + JSON.stringify(r).slice(0, 300))
     const reopened = viewListing(r, closedID)
 

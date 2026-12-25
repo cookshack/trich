@@ -621,11 +621,9 @@ async function main() {
 
     if (expectedRows < 1)
       expectedRows = 1
-    if (((saved.layout.tabs && saved.layout.tabs.length > 0) || savedPane.view) &&
-      expectedRows > 1)
-      expectedRows--
-    // Each pane reserves one top modeline row inside its pane rect; the
-    // service clamp now uses content rows below that modeline row.
+    // No tab-bar row is reserved (single implicit tab/no bar): panes use the
+    // full content rows, and each pane reserves one top modeline row inside its
+    // pane rect; the service clamp now uses content rows below that modeline row.
     if (expectedRows > 1)
       expectedRows--
     const expectedScroll = Math.max(0, expectedLines - expectedRows)

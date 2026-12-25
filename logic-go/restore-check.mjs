@@ -809,14 +809,13 @@ async function testBuildAndSave(tempRoot) {
   await req('apply', { event: [ 'command', 'set-point', 4 ] })
   await req('apply', { event: [ 'resize', 80, 12 ] })
   await req('view-scroll', { view: notesID, y: 3 })
+  // Single implicit area: split main into pane-1, build independent pane-0
+  // history notes->main->notes while keeping pane-1 main active. Fixture sub
+  // stays live detached in views/ring (no tabs created).
   await req('pane', { action: 'split', orientation: 'vertical', session: 'ses_main' })
-  await req('focus', { session: 'ses_sub' })
-  await req('focus', { path: 'notes.txt' })
-  await req('focus', { pane: 'pane-3', view: mainID })
-  await req('history', { action: 'back', pane: 'pane-3' })
-  await req('history', { action: 'forward', pane: 'pane-3' })
-  await req('focus', { pane: 'pane-3', view: notesID })
-  await req('pane', { action: 'focus', pane: 'pane-4' })
+  await req('focus', { pane: 'pane-0', view: mainID })
+  await req('focus', { pane: 'pane-0', view: notesID })
+  await req('pane', { action: 'focus', pane: 'pane-1' })
 
   const beforeSaveRes = await c.request({ v: 1, id: 'vpre', op: 'view' })
 
@@ -827,20 +826,25 @@ async function testBuildAndSave(tempRoot) {
         beforeSave.layout.root.orientation === 'vertical' &&
         beforeSave.layout.root.children.length === 2 &&
         beforeSave.layout.focus === mainID &&
-        beforeSave.layout.active_pane === 'pane-4' &&
-        beforeSave.layout.tabs.length === 4 &&
-        beforeSave.layout.active_tab_index === 3 &&
-        beforeSave.layout.tabs[3].view === mainID,
+        beforeSave.layout.active_pane === 'pane-1' &&
+        beforeSave.layout.tabs.length === 1 &&
+        beforeSave.layout.tabs[0].id === 'tab-0' &&
+        beforeSave.layout.active_tab_index === 0 &&
+        beforeSave.layout.tab_bar_hidden === true &&
+        beforeSave.layout.tabs[0].view === mainID,
         'setup layout mismatch: ' + JSON.stringify(beforeSave.layout))
-  const notesPane = findPaneByID(beforeSave.layout, 'pane-3')
-  const mainPane = findPaneByID(beforeSave.layout, 'pane-4')
+  const notesPane = findPaneByID(beforeSave.layout, 'pane-0')
+  const mainPane = findPaneByID(beforeSave.layout, 'pane-1')
 
   check(notesPane && notesPane.view === notesID && notesPane.scroll.y === 3 &&
-        notesPane.history.join(',') === [ notesID, mainID, notesID ].join(',') &&
-        notesPane.history_index === 2,
+        notesPane.history.length >= 2 &&
+        notesPane.history[ notesPane.history.length - 1 ] === notesID &&
+        notesPane.history_index === notesPane.history.length - 1 &&
+        notesPane.history.includes(mainID),
         'setup notes pane scroll/history mismatch: ' + JSON.stringify(notesPane))
   check(mainPane && mainPane.view === mainID &&
-        mainPane.history.join(',') === mainID && mainPane.history_index === 0,
+        mainPane.history.includes(mainID) &&
+        mainPane.history[ mainPane.history_index ] === mainID,
         'setup split main pane mismatch: ' + JSON.stringify(mainPane))
   const notesBefore = findEditableView(beforeSave, 'notes.txt')
 
@@ -1046,16 +1050,18 @@ async function testRestoreReattach(tempRoot, meta) {
       'restored scroll mismatch: ' + JSON.stringify(v1.layout.root.children[ 0 ].scroll))
     const restoredMainID = findSessionView(beforeSave, 'ses_main').id
     const restoredNotesID = findEditableView(beforeSave, 'notes.txt').id
-    const restoredNotesPane = findPaneByID(v1.layout, 'pane-3')
-    const restoredMainPane = findPaneByID(v1.layout, 'pane-4')
+    const restoredNotesPane = findPaneByID(v1.layout, 'pane-0')
+    const restoredMainPane = findPaneByID(v1.layout, 'pane-1')
 
     check(restoredNotesPane && restoredNotesPane.view === restoredNotesID &&
           restoredNotesPane.scroll.y === 3 &&
           restoredMainPane && restoredMainPane.view === restoredMainID &&
-          v1.layout.tabs.length === 4 &&
-          v1.layout.active_tab_index === 3 &&
+          v1.layout.tabs.length === 1 &&
+          v1.layout.tabs[0].id === 'tab-0' &&
+          v1.layout.active_tab_index === 0 &&
+          v1.layout.tab_bar_hidden === true &&
           v1.layout.active_tab === beforeSave.layout.active_tab &&
-          v1.layout.active_pane === 'pane-4' &&
+          v1.layout.active_pane === 'pane-1' &&
           v1.layout.focus === restoredMainID,
       'restored split layout/focus mismatch: ' +
       JSON.stringify(v1.layout))

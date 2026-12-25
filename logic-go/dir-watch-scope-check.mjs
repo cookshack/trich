@@ -354,16 +354,17 @@ async function testStdioScope(root) {
     r = await svc.request({ v: 1, id: 'sub0', op: 'subscribe', since_seq: seq })
     check(r.ok === true && r.subscriber, 'subscribe failed: ' + JSON.stringify(r).slice(0, 300))
 
-    // Open a second Dir tab in a disjoint subtree, then close it.
-    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
+    // Open a second Dir view in a disjoint subtree in a split pane, then
+    // detach it by closing that pane.
+    r = await svc.request({ v: 1, id: 'od-closed', op: 'open-dir', base: 'workspace', path: 'closed', open_in: 'split' })
     check(r.ok === true && r.view_id, 'open closed failed: ' + JSON.stringify(r).slice(0, 300))
     const closedID = r.view_id
 
     seq = r.seq
     r = await status(svc, 'st2')
     check(r.dir_watch.watched === 2, 'watched want 2 got ' + JSON.stringify(r.dir_watch))
-    r = await svc.request({ v: 1, id: 'close-closed', op: 'tab', action: 'close', view: closedID })
-    check(r.ok === true, 'close closed tab failed: ' + JSON.stringify(r).slice(0, 300))
+    r = await svc.request({ v: 1, id: 'close-closed', op: 'pane', action: 'close', view: closedID })
+    check(r.ok === true, 'close closed pane failed: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st3')
     check(r.dir_watch.watched === 1, 'closed tab still counted watched: ' + JSON.stringify(r.dir_watch))
@@ -386,7 +387,7 @@ async function testStdioScope(root) {
           'closed Dir listing refreshed while closed')
 
     // Reopen re-attaches and resumes watching (catch-up watcher refresh).
-    r = await svc.request({ v: 1, id: 'reopen-closed', op: 'open-dir', base: 'workspace', path: 'closed' })
+    r = await svc.request({ v: 1, id: 'reopen-closed', op: 'open-dir', base: 'workspace', path: 'closed', open_in: 'split' })
     check(r.ok === true && r.view_id === closedID, 'reopen closed view mismatch: ' + JSON.stringify(r).slice(0, 300))
     seq = r.seq
     r = await status(svc, 'st4')
@@ -401,8 +402,9 @@ async function testStdioScope(root) {
           'reopen catch-up invalidation mismatch: ' + JSON.stringify(viewListing(ev, closedID)))
     seq = ev.seq
 
-    // Open a nested Dir view alongside the parent; rapid nested burst coalesces.
-    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', base: 'workspace', path: 'live/sub' })
+    // Open a nested Dir view alongside the parent in a split pane; rapid
+    // nested burst coalesces.
+    r = await svc.request({ v: 1, id: 'od-sub', op: 'open-dir', base: 'workspace', path: 'live/sub', open_in: 'split' })
     check(r.ok === true && r.view_id, 'open live/sub failed: ' + JSON.stringify(r).slice(0, 300))
     const subID = r.view_id
 
@@ -442,12 +444,12 @@ async function testStdioScope(root) {
           'nested burst emitted extra seq bump/event: seq=' + r.seq + ' want=' + seq +
           ' events=' + svc.events.length + ' want=' + afterBurst)
 
-    // Closing tabs decrements status to match the attached listings only.
-    r = await svc.request({ v: 1, id: 'close-sub', op: 'tab', action: 'close', view: subID })
-    check(r.ok === true, 'close sub tab failed')
+    // Closing panes decrements status to match the attached listings only.
+    r = await svc.request({ v: 1, id: 'close-sub', op: 'pane', action: 'close', view: subID })
+    check(r.ok === true, 'close sub pane failed')
     seq = r.seq
-    r = await svc.request({ v: 1, id: 'close-closed2', op: 'tab', action: 'close', view: closedID })
-    check(r.ok === true, 'close closed tab again failed')
+    r = await svc.request({ v: 1, id: 'close-closed2', op: 'pane', action: 'close', view: closedID })
+    check(r.ok === true, 'close closed pane again failed')
     seq = r.seq
     r = await status(svc, 'st6')
     check(r.dir_watch.watched === 1, 'watched want 1 after closes got ' + JSON.stringify(r.dir_watch))
@@ -508,16 +510,18 @@ async function testStdioScope(root) {
     r = await svc.request({ v: 1, id: 'focus-old', op: 'pane', action: 'focus', pane: paneBefore })
     check(r.ok === true, 'focus old pane failed')
     seq = r.seq
-    // Closing the area's last tab hides the bar but keeps the live Dir tab,
-    // panes, view and watcher attached underneath (always one implicit tab).
+    // Removed tab close is a structured unsupported no-op; the no-bar live
+    // Dir view/watcher stays attached and responsive.
     r = await svc.request({ v: 1, id: 'close-last', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true && r.changed === true && r.tabs === 1 &&
-          r.active_tab_index === 0 && r.tab_bar_hidden === true &&
-          r.view.layout.tab_bar_hidden === true,
-          'close last live tab failed: ' + JSON.stringify(r).slice(0, 300))
-    seq = r.seq
+    check(r.ok === false && r.code === 'unsupported' && r.reason === 'tabs_removed' &&
+          r.no_mutation === true && r.seq === seq,
+          'removed tab close mismatch: ' + JSON.stringify(r).slice(0, 300))
+    r = await svc.request({ v: 1, id: 'view-after-tab', op: 'view' })
+    check(r.ok === true && r.view.layout.tab_bar_hidden === true &&
+          r.view.layout.tabs.length === 1 && r.seq === seq,
+          'no-bar live layout mismatch: ' + JSON.stringify(r.view.layout).slice(0, 300))
     r = await status(svc, 'st9')
-    check(r.dir_watch.watched === 1, 'hidden live Dir tab stopped watching: ' + JSON.stringify(r.dir_watch))
+    check(r.dir_watch.watched === 1, 'live Dir view stopped watching: ' + JSON.stringify(r.dir_watch))
 
     Fs.writeFileSync(Path.join(work, 'live', 'sub', 'after-close.txt'), 'after\n', 'utf8')
     const hiddenEv = await svc.waitEvent(e => e.seq === seq + 1 && e.audit &&
@@ -694,16 +698,14 @@ async function testSocket(root) {
           'socket watch invalidation mismatch')
     seq = ev.seq
 
-    // Last-tab close hides the bar but keeps the live Dir tab/watcher attached
-    // and responsive (always one implicit live tab underneath).
+    // Removed tab close is a structured unsupported no-op; the no-bar live
+    // Dir view/watcher stays attached and responsive.
     r = await c.request({ v: 1, id: 'close', op: 'tab', action: 'close', view: liveID })
-    check(r.ok === true && r.changed === true && r.tabs === 1 &&
-          r.active_tab_index === 0 && r.tab_bar_hidden === true &&
-          r.view.layout.tab_bar_hidden === true,
-          'socket close last tab failed: ' + JSON.stringify(r).slice(0, 300))
-    seq = r.seq
+    check(r.ok === false && r.code === 'unsupported' && r.reason === 'tabs_removed' &&
+          r.no_mutation === true && r.seq === seq,
+          'socket removed tab close mismatch: ' + JSON.stringify(r).slice(0, 300))
     r = await status(c, 'st2')
-    check(r.dir_watch.watched === 1, 'socket hidden live tab stopped watching: ' + JSON.stringify(r.dir_watch))
+    check(r.dir_watch.watched === 1, 'socket live Dir view stopped watching: ' + JSON.stringify(r.dir_watch))
 
     Fs.writeFileSync(Path.join(ctx.work, 'live', 'ignored.txt'), 'IGNORED-SOCKET-SECRET\n', 'utf8')
     const hiddenEv = await c.waitEvent(e => e.seq === seq + 1 && e.audit &&
@@ -713,7 +715,7 @@ async function testSocket(root) {
       'socket hidden-bar Dir watch event', 2500)
     check(hiddenEv.view.layout.tab_bar_hidden === true &&
           hiddenEv.view.layout.tabs.length === 1,
-          'socket hidden-bar live event lost hidden state')
+          'socket no-bar live event lost hidden state')
     seq = hiddenEv.seq
 
     r = await c.request({ v: 1, id: 'reopen', op: 'open-dir', base: 'workspace', path: 'live' })

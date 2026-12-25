@@ -1041,9 +1041,13 @@ async function testLargeFileWindows(tempRoot) {
 
   check(inactiveEditable && inactiveEditable.lines == null && inactiveEditable.line_count >= 1,
         'inactive tab not metadata/line_count only')
-  r = await v2.request({ v: 1, op: 'tab', action: 'select', view: r.view.active_view })
-  check(r.ok === true, 'tab select failed')
-  assertWindowContract(r.view, 'tab select')
+  const activeBeforeTab = r.view.active_view
+  r = await v2.request({ v: 1, op: 'tab', action: 'select', view: activeBeforeTab })
+  check(r.ok === false && r.code === 'unsupported' && r.reason === 'tabs_removed' &&
+        r.no_mutation === true, 'removed tab op mismatch')
+  r = await v2.request({ v: 1, op: 'focus', view: activeBeforeTab })
+  check(r.ok === true, 'focus active view failed')
+  assertWindowContract(r.view, 'focus active')
   r = await v2.request({ v: 1, op: 'pane', action: 'focus', pane: panes[ 0 ].id })
   check(r.ok === true, 'pane focus failed')
   assertWindowContract(r.view, 'pane focus')
@@ -1494,20 +1498,21 @@ async function testRevisionAndDirtySemantics(tempRoot) {
   check(revOf(vr, editId) === rev0, 'open switching buffer changed edit revision')
   expectNoDirty(vr, editId, 'open switching buffer')
 
-  r = await client.request({ v: 1, op: 'tab', action: 'select', view: editId })
-  check(r.ok === true, 'tab select edit failed')
+  r = await client.request({ v: 1, op: 'focus', path: 'edit.txt' })
+  check(r.ok === true, 'focus edit failed')
   vr = await viewNow()
-  check(vr.active_view === editId && revOf(vr, editId) === rev0, 'tab select changed revision')
-  expectNoDirty(vr, editId, 'tab select')
+  check(vr.active_view === editId && revOf(vr, editId) === rev0, 'focus edit changed revision')
+  expectNoDirty(vr, editId, 'focus edit')
 
-  r = await client.request({ v: 1, op: 'tab', action: 'next' })
-  check(r.ok === true, 'tab next failed')
-  vr = await viewNow()
-  check(revOf(vr, editId) === rev0, 'tab next changed revision')
-  r = await client.request({ v: 1, op: 'tab', action: 'prev' })
-  check(r.ok === true, 'tab prev failed')
-  vr = await viewNow()
-  check(revOf(vr, editId) === rev0, 'tab prev changed revision')
+  // Removed tab next/prev are structured unsupported no-ops and never touch
+  // revisions or layout.
+  for (const action of [ 'next', 'prev' ]) {
+    r = await client.request({ v: 1, op: 'tab', action })
+    check(r.ok === false && r.code === 'unsupported' && r.reason === 'tabs_removed' &&
+          r.no_mutation === true, 'removed tab ' + action + ' mismatch')
+    vr = await viewNow()
+    check(revOf(vr, editId) === rev0, 'removed tab ' + action + ' changed revision')
+  }
 
   r = await client.request({ v: 1, op: 'pane', action: 'split', orientation: 'vertical' })
   check(r.ok === true, 'pane split failed')

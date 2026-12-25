@@ -433,16 +433,17 @@ async function testStdioUnified(tempRoot) {
     check(v.layout && v.layout.active_pane === v.layout.root.id &&
           v.layout.focus === mainView.id &&
           v.layout.root.kind === 'pane' && v.layout.root.rect.cols === 80 &&
-          v.layout.root.rect.y === 1 && v.layout.root.rect.rows === 22 &&
-          v.layout.tabs.length === 2 && v.layout.tabs[0].view === mainView.id &&
-          v.layout.tabs[1].view === subView.id &&
+          v.layout.root.rect.y === 0 && v.layout.root.rect.rows === 23 &&
+          v.layout.tabs.length === 1 && v.layout.tabs[0].id === 'tab-0' &&
+          v.layout.tabs[0].view === mainView.id &&
           v.layout.active_tab === v.layout.tabs[0].id &&
           v.layout.active_tab_index === 0 &&
+          v.layout.tab_bar_hidden === true &&
           v.layout.root.view === mainView.id &&
           v.layout.root.tabs === undefined &&
-          v.layout.root.viewport.rows === 22 &&
+          v.layout.root.viewport.rows === 23 &&
           v.layout.root.viewport.modeline_rows === 1 &&
-          v.layout.root.viewport.content_rows === 21,
+          v.layout.root.viewport.content_rows === 22,
           'initial layout mismatch: ' + JSON.stringify(v.layout))
     check(v.domain && v.domain.context.id === 'ctx-unified' &&
           v.domain.workspace.kind === 'workspace' &&
@@ -488,10 +489,11 @@ async function testStdioUnified(tempRoot) {
           'focus subagent failed: ' + JSON.stringify(r).slice(0, 250))
     seq = r.seq
     r = await request('tab', { action: 'next', base_seq: seq })
-    check(r.ok === true && r.view.layout.focus !== subView.id, 'tab next failed')
-    seq = r.seq
-    r = await request('tab', { action: 'select', view: mainView.id, base_seq: seq })
-    check(r.ok === true && r.view.layout.focus === mainView.id, 'tab select main failed')
+    check(r.ok === false && r.code === 'unsupported' && r.reason === 'tabs_removed' &&
+          r.no_mutation === true && r.seq === seq,
+          'removed tab next mismatch: ' + JSON.stringify(r).slice(0, 300))
+    r = await request('focus', { session: 'ses_main', base_seq: seq })
+    check(r.ok === true && r.view.layout.focus === mainView.id, 'focus main failed')
     seq = r.seq
 
     // Jump from Code to a file at line/col; edit/search/save in the same context.
@@ -507,10 +509,12 @@ async function testStdioUnified(tempRoot) {
           fileView.cursor.kind === 'point' &&
           v.layout.focus === fileViewID && v.layout.active_pane === v.layout.root.id &&
           v.layout.root.view === fileViewID &&
-          v.layout.tabs.length === 3 &&
-          v.layout.active_tab === v.layout.tabs[2].id &&
-          v.layout.active_tab_index === 2 &&
-          v.layout.tabs[2].view === fileViewID,
+          v.layout.tabs.length === 1 &&
+          v.layout.active_tab === v.layout.tabs[0].id &&
+          v.layout.active_tab_index === 0 &&
+          v.layout.tab_bar_hidden === true &&
+          v.layout.tabs[0].view === fileViewID &&
+          v.layout.root.rect.y === 0,
           'editable open-file view/point mismatch: ' + JSON.stringify(fileView && fileView.point) + ' focus=' + v.layout.focus)
     check(fileView.rows === undefined, 'editable view should use document payload not listing rows')
 
@@ -570,7 +574,7 @@ async function testStdioUnified(tempRoot) {
           v.layout.root.children[ 0 ].rect.x === 0 &&
           v.layout.root.children[ 1 ].rect.x === 40 &&
           v.layout.root.children[ 0 ].rect.cols + v.layout.root.children[ 1 ].rect.cols === 80 &&
-          v.layout.root.children[ 0 ].rect.y === 1 &&
+          v.layout.root.children[ 0 ].rect.y === 0 &&
           v.layout.active_pane === codePaneID,
           'split layout tree/rects mismatch: ' + JSON.stringify(v.layout.root))
 

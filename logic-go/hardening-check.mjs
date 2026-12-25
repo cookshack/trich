@@ -592,9 +592,9 @@ async function testProtocolClient(label, client, root, work, token, open) {
   await err('e-focus-pane', { v: 1, op: 'focus', pane: 'pane-999', base_seq: seq }, [ 'pane_not_found' ])
   await err('e-focus-path', { v: 1, op: 'focus', path: 'nope.txt', base_seq: seq }, [ 'view_not_found' ])
   await err('e-focus-dir', { v: 1, op: 'focus', dir: 'nope', base_seq: seq }, [ 'view_not_found' ])
-  await err('e-tab-view', { v: 1, op: 'tab', action: 'select', view: 'view-999', base_seq: seq }, [ 'view_not_found' ])
-  await err('e-tab-action', { v: 1, op: 'tab', action: 'bogus', base_seq: seq }, [ 'invalid_request' ])
-  await err('e-tab-close', { v: 1, op: 'tab', action: 'close', view: 'view-999', base_seq: seq }, [ 'view_not_found' ])
+  await err('e-tab-view', { v: 1, op: 'tab', action: 'select', view: 'view-999', base_seq: seq }, [ 'unsupported' ])
+  await err('e-tab-action', { v: 1, op: 'tab', action: 'bogus', base_seq: seq }, [ 'unsupported' ])
+  await err('e-tab-close', { v: 1, op: 'tab', action: 'close', view: 'view-999', base_seq: seq }, [ 'unsupported' ])
   await err('e-pane-focus', { v: 1, op: 'pane', action: 'focus', pane: 'pane-999', base_seq: seq }, [ 'pane_not_found' ])
   await err('e-pane-action', { v: 1, op: 'pane', action: 'bogus', base_seq: seq }, [ 'invalid_request' ])
   await err('e-history-action', { v: 1, op: 'history', action: 'bogus', base_seq: seq }, [ 'invalid_request' ])
@@ -1434,7 +1434,7 @@ async function watcherScenario(client, root, work, label, interval, token) {
   seq = ev.seq
 
   // Watched directory deleted then recreated is graceful and detected.
-  r = await client.request({ v: 1, id: 'od-eph', op: 'open-dir', path: 'ephemeral', base: 'workspace', base_seq: seq })
+  r = await client.request({ v: 1, id: 'od-eph', op: 'open-dir', path: 'ephemeral', base: 'workspace', open_in: 'split', base_seq: seq })
   check(r.ok === true && r.view_id, label + ': open ephemeral failed')
   const ephID = r.view_id
   seq = r.seq
@@ -1493,7 +1493,7 @@ async function watcherScenario(client, root, work, label, interval, token) {
   // A watched directory replaced by an outside-pointing symlink follows the
   // OS-resolved directory (path policy 075) and watches its entries without
   // leaking file contents or the capability token.
-  r = await client.request({ v: 1, id: 'od-swap', op: 'open-dir', path: 'swap', base: 'workspace', base_seq: seq })
+  r = await client.request({ v: 1, id: 'od-swap', op: 'open-dir', path: 'swap', base: 'workspace', open_in: 'split', base_seq: seq })
   check(r.ok === true && r.view_id, label + ': open swap failed')
   const swapID = r.view_id
   seq = r.seq

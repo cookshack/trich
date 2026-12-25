@@ -264,8 +264,11 @@ async function testFixtureCreate(tempRoot) {
 
     check(pane1.view === r1.view_id &&
       r1.view.layout.tabs.length === 1 &&
+      r1.view.layout.tabs[0].id === 'tab-0' &&
       r1.view.layout.tabs[0].view === r1.view_id &&
-      pane1.history.includes(r1.view_id), 'fixture default tab/history mismatch')
+      r1.view.layout.active_tab_index === 0 &&
+      r1.view.layout.tab_bar_hidden === true &&
+      pane1.history.includes(r1.view_id), 'fixture default single-area/history mismatch')
     const dom1 = findSessionDomain(r1.view, 'ses_created_1')
 
     check(dom1 && dom1.lane === 'main' && dom1.lane_kind === 'main' &&
@@ -302,13 +305,16 @@ async function testFixtureCreate(tempRoot) {
       'fixture second domain session missing')
     const pane2 = r2.view.layout.root
 
-    check(r2.view.layout.tabs.length === 2 &&
-      r2.view.layout.active_tab_index === 1 &&
-      r2.view.layout.tabs[1].view === r2.view_id &&
-      r2.view.layout.tabs[0].view === r1.view_id &&
+    check(r2.view.layout.tabs.length === 1 &&
+      r2.view.layout.tabs[0].id === 'tab-0' &&
+      r2.view.layout.active_tab_index === 0 &&
+      r2.view.layout.tab_bar_hidden === true &&
+      r2.view.layout.tabs[0].view === r2.view_id &&
+      r2.view.layout.root.view === r2.view_id &&
       pane2.view === r2.view_id &&
-      pane2.history.includes(r2.view_id),
-      'fixture second tab/history mismatch: ' + JSON.stringify(r2.view.layout).slice(0, 400))
+      pane2.history.includes(r2.view_id) &&
+      r2.view.views.some(v => v.id === r1.view_id),
+      'fixture second single-area/history mismatch: ' + JSON.stringify(r2.view.layout).slice(0, 400))
 
     const prompt = await svc.request('code-prompt', {
       text: 'hello new session', base_seq: r2.seq,
@@ -345,6 +351,10 @@ async function testFixtureCreate(tempRoot) {
         c.adapter === 'fake-opencode'),
       'fixture restore-save missing created container ref')
     check(restore.layout && restore.layout.focus === r2.view_id &&
+      restore.layout.tabs.length === 1 &&
+      restore.layout.tabs[0].id === 'tab-0' &&
+      restore.layout.active_tab_index === 0 &&
+      restore.layout.tab_bar_hidden === true &&
       JSON.stringify(restore.layout.root).includes(r2.view_id),
       'fixture restore-save missing created layout focus')
     console.log('code-session-check: PASS fixture create defaults/title/agent/2nd/focus/prompt/restore/state-frame')

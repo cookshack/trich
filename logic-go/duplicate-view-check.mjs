@@ -345,22 +345,24 @@ async function testEditableFocusTabTargeting(root) {
     r = await op(svc, 'open-file', { path: 'beta.txt' })
     const bID = r.view_id
 
-    check(r.view.layout.tabs.length === 2 && r.view.layout.active_tab_index === 1 &&
-      r.view.layout.tabs[0].view === aID && r.view.layout.tabs[1].view === bID &&
-      r.view.layout.root.view === bID && r.view.layout.root.tabs === undefined,
-      'open-file area tab setup mismatch: ' + JSON.stringify(r.view.layout))
+    check(r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].id === 'tab-0' &&
+      r.view.layout.tabs[0].view === bID &&
+      r.view.layout.active_tab_index === 0 &&
+      r.view.layout.tab_bar_hidden === true &&
+      r.view.layout.root.view === bID && r.view.layout.root.tabs === undefined &&
+      r.view.views.some(v => v.id === aID),
+      'open-file single-area setup mismatch: ' + JSON.stringify(r.view.layout))
 
-    // Split alpha into the active beta area tab: pane-0/beta stays untouched,
-    // fresh pane gets duplicated alpha and becomes active; other tab layout
-    // is unchanged.
+    // Split alpha into the active beta pane: pane-0/beta stays untouched,
+    // fresh pane gets duplicated alpha and becomes active.
     r = await op(svc, 'pane', {
       action: 'split', orientation: 'vertical', view: aID,
     })
-    check(r.pane !== r.view.layout.tabs[1].active_pane && r.focus === aID &&
-      r.view.layout.active_pane === r.pane,
+    check(r.pane !== r.view.layout.active_pane === false &&
+      r.focus === aID && r.view.layout.active_pane === r.pane,
       'split alpha focus/pane mismatch: ' + JSON.stringify(r).slice(0, 400))
-    const betaBeforeSplit = findPane(r.view, 'pane-1')
-    const alphaTabBefore = r.view.layout.tabs[0]
+    const betaBeforeSplit = findPane(r.view, 'pane-0')
 
     check(betaBeforeSplit && betaBeforeSplit.view === bID &&
       r.view.layout.root.kind === 'split' &&
@@ -368,7 +370,7 @@ async function testEditableFocusTabTargeting(root) {
       r.view.layout.root.children[0].view === bID &&
       r.view.layout.root.children[1].view === aID &&
       r.view.layout.root.children[0].tabs === undefined &&
-      alphaTabBefore.view === aID,
+      r.view.layout.tabs.length === 1,
       'split duplication layout mismatch: ' + JSON.stringify(r.view.layout))
     const p0Base = paneState(r.view.layout.root.children[0])
     const p1Base = paneState(r.view.layout.root.children[1])
@@ -379,125 +381,66 @@ async function testEditableFocusTabTargeting(root) {
     check(r.pane === splitPaneID && r.focus === aID &&
       r.view.layout.active_pane === splitPaneID,
       'focus active-pane showing duplicate mismatch: ' + JSON.stringify(r).slice(0, 400))
-    assertPaneUnchanged(r.view, 'pane-1', p0Base, 'focus showing')
+    assertPaneUnchanged(r.view, 'pane-0', p0Base, 'focus showing')
     assertPaneUnchanged(r.view, splitPaneID, p1Base, 'focus showing')
 
     // Focus source pane (beta): focus alpha must prefer split pane showing it.
-    r = await op(svc, 'pane', { action: 'focus', pane: 'pane-1' })
-    check(r.view.layout.active_pane === 'pane-1' && r.focus === bID,
-      'pane focus pane-1 mismatch: ' + JSON.stringify(r).slice(0, 300))
+    r = await op(svc, 'pane', { action: 'focus', pane: 'pane-0' })
+    check(r.view.layout.active_pane === 'pane-0' && r.focus === bID,
+      'pane focus pane-0 mismatch: ' + JSON.stringify(r).slice(0, 300))
     r = await op(svc, 'focus', { view: aID })
     check(r.pane === splitPaneID && r.focus === aID &&
       r.view.layout.active_pane === splitPaneID,
       'focus duplicate did not prefer actively showing pane: ' +
       JSON.stringify(r).slice(0, 400))
-    assertPaneUnchanged(r.view, 'pane-1', p0Base, 'focus showing preference')
+    assertPaneUnchanged(r.view, 'pane-0', p0Base, 'focus showing preference')
     assertPaneUnchanged(r.view, splitPaneID, p1Base, 'focus showing preference')
 
     // Explicit pane+view replaces that pane's view in place.
-    r = await op(svc, 'focus', { pane: 'pane-1', view: aID })
-    check(r.pane === 'pane-1' && r.focus === aID &&
-      r.view.layout.active_pane === 'pane-1' &&
-      findPane(r.view, 'pane-1').view === aID,
+    r = await op(svc, 'focus', { pane: 'pane-0', view: aID })
+    check(r.pane === 'pane-0' && r.focus === aID &&
+      r.view.layout.active_pane === 'pane-0' &&
+      findPane(r.view, 'pane-0').view === aID,
       'explicit pane+view focus mismatch: ' + JSON.stringify(r).slice(0, 400))
     assertPaneUnchanged(r.view, splitPaneID, p1Base, 'explicit pane+view')
 
     // Missing view in explicit pane is a structured error with no mutation.
     const seqBeforeError = svc.seq
-    const err = await svc.request('focus', { pane: 'pane-1', view: 'view-999' })
+    const err = await svc.request('focus', { pane: 'pane-0', view: 'view-999' })
 
     check(err.ok === false && err.code === 'view_not_found' && err.seq === seqBeforeError,
       'explicit pane+missing view error mismatch: ' + JSON.stringify(err).slice(0, 300))
     r = await op(svc, 'view')
     assertPaneUnchanged(r.view, splitPaneID, p1Base, 'explicit pane error no mutation')
 
-    // Area tab next/prev/select cycle complete tab layouts.
-    r = await op(svc, 'tab', { action: 'next' })
-    check(r.ok === true && r.view.layout.active_tab_index === 0 &&
-      r.view.layout.root.kind === 'pane' &&
-      r.view.layout.root.id === 'pane-0' && r.focus === aID,
-      'tab next layout swap mismatch: ' + JSON.stringify(r.view.layout))
-    r = await op(svc, 'tab', { action: 'prev' })
-    check(r.ok === true && r.view.layout.active_tab_index === 1 &&
-      r.view.layout.root.kind === 'split' && r.focus === aID,
-      'tab prev layout swap mismatch: ' + JSON.stringify(r.view.layout))
-    const activeTabID = r.view.layout.active_tab
-    r = await op(svc, 'tab', { action: 'select', tab_index: 0 })
-    check(r.view.layout.active_tab_index === 0 && r.view.layout.focus === aID &&
-      r.view.layout.tabs.length === 2,
-      'tab select index 0 mismatch')
-    r = await op(svc, 'tab', { action: 'select', tab_id: activeTabID })
-    check(r.view.layout.active_tab_index === 1 && r.view.layout.active_tab === activeTabID &&
-      r.view.layout.root.kind === 'split',
-      'tab select tab_id mismatch: ' + JSON.stringify(r.view.layout))
-    r = await op(svc, 'tab', { action: 'select', view: aID })
-    check(r.ok === true && r.view.layout.active_tab_index === 1 &&
-      r.view.layout.tabs[1].id === activeTabID,
-      'tab select by view mismatch: ' + JSON.stringify(r.view.layout))
+    // Removed area-tab operations are structured unsupported no-ops with no
+    // mutation, seq bump or tab growth; the MRU ring/focus switches views.
+    for (const [ action, fields ] of [
+      [ 'next', {} ], [ 'prev', {} ],
+      [ 'select', { view: aID } ], [ 'add', {} ], [ 'close', {} ],
+    ]) {
+      const before = await op(svc, 'view')
+      const beforeSeq = before.seq
+      const res = await svc.request('tab', { action, ...fields })
 
-    // Add tab duplicates the active split layout with fresh pane ids; source
-    // tab panes stay untouched; all layouts independent.
-    const sourceRootBefore = JSON.stringify(r.view.layout.root)
-    r = await op(svc, 'tab', { action: 'add' })
-    check(r.ok === true && r.view.layout.tabs.length === 3 &&
-      r.view.layout.active_tab_index === 2 && r.view.layout.root.kind === 'split' &&
-      r.view.layout.root.children[1].view === aID,
-      'add tab duplicate split layout mismatch: ' + JSON.stringify(r.view.layout))
-    const clonedIDs = r.view.layout.root.children.map(c => c.id)
-    check(clonedIDs[0] !== 'pane-1' && clonedIDs[1] !== splitPaneID &&
-      !clonedIDs.includes('pane-1') && !clonedIDs.includes(splitPaneID),
-      'add tab did not assign fresh pane ids: ' + clonedIDs.join(','))
-    r = await op(svc, 'tab', { action: 'select', tab_id: activeTabID })
-    check(JSON.stringify(r.view.layout.root) === sourceRootBefore,
-      'add tab mutated source tab layout')
+      check(res.ok === false && res.code === 'unsupported' &&
+        res.reason === 'tabs_removed' && res.no_mutation === true &&
+        res.seq === beforeSeq,
+        'removed tab ' + action + ' mismatch: ' + JSON.stringify(res).slice(0, 300))
+      const after = await op(svc, 'view')
 
-    // Close background alpha tab by tab_index: active split tab stays; alpha
-    // view still displayed by split tab, so ring preserves it.
-    const beforeCloseActive = r.view.layout.active_tab_index
-    r = await op(svc, 'tab', { action: 'close', tab_index: 0 })
-    check(r.ok === true && r.changed === true && r.view.layout.tabs.length === 2 &&
-      r.view.layout.active_tab_index === beforeCloseActive - 1,
-      'close background tab mismatch: ' + JSON.stringify(r.view.layout))
-    check(findPane(r.view, splitPaneID) != null,
-      'close background tab mutated active split tab')
-
-    // Close active tab: deterministic neighbor becomes active; views survive.
-    r = await op(svc, 'tab', { action: 'close' })
-    check(r.ok === true && r.view.layout.tabs.length === 1 &&
-      r.view.layout.active_tab_index === 0 &&
-      r.view.layout.root.kind === 'split',
-      'close active tab mismatch: ' + JSON.stringify(r.view.layout))
+      check(after.seq === beforeSeq &&
+        JSON.stringify(after.view.layout) === JSON.stringify(before.view.layout) &&
+        after.view.layout.tabs.length === 1,
+        'removed tab ' + action + ' mutated layout')
+    }
+    r = await op(svc, 'focus', { view: bID })
+    check(r.ok === true && r.focus === bID && r.view.layout.tabs.length === 1 &&
+      findPane(r.view, 'pane-0').view === bID,
+      'focus detached beta into active pane mismatch: ' + JSON.stringify(r).slice(0, 400))
     assertAllViewsPresent(r.view, [ aID, bID ], [ 'alpha.txt', 'beta.txt' ],
-      'tab close active')
-
-    // Last remaining functional area tab closes into hidden-bar/tabless live
-    // state: the tab/split panes/views stay exactly live beneath the hidden
-    // bar (always one implicit tab), bar visible false/no reserved row.
-    const lastClose = await op(svc, 'tab', { action: 'close' })
-    check(lastClose.ok === true && lastClose.changed === true &&
-      lastClose.tabs === 1 && lastClose.active_tab_index === 0 &&
-      lastClose.tab_bar_hidden === true &&
-      lastClose.closed_tab_id && lastClose.focus === aID &&
-      (lastClose.view.layout.tabs || []).length === 1 &&
-      lastClose.view.layout.active_tab !== undefined &&
-      lastClose.view.layout.active_tab_index === 0 &&
-      lastClose.view.layout.tab_bar_hidden === true &&
-      lastClose.view.layout.root.kind === 'split' &&
-      lastClose.view.layout.root.rect.y === 0 &&
-      lastClose.view.layout.root.children.length === 2 &&
-      lastClose.view.layout.root.children[1].view === aID,
-      'close last area tab hidden-live response mismatch: ' +
-      JSON.stringify(lastClose).slice(0, 400))
-    assertAllViewsPresent(lastClose.view, [ aID, bID ],
-      [ 'alpha.txt', 'beta.txt' ], 'close last tab')
-    const hiddenPrev = await svc.request('tab', { action: 'prev' })
-    const hiddenAfter = await op(svc, 'view')
-    check(hiddenPrev.ok === false && hiddenPrev.reason === 'tab_bar_hidden' &&
-      hiddenPrev.no_mutation === true &&
-      hiddenAfter.view.layout.tab_bar_hidden === true &&
-      (hiddenAfter.view.layout.tabs || []).length === 1,
-      'hidden-bar prev no-op mismatch: ' + JSON.stringify(hiddenPrev).slice(0, 400))
-    console.log('duplicate-view-check: PASS focus/tab select-next-prev-close targeting')
+      'removed tab ops')
+    console.log('duplicate-view-check: PASS focus/removed-tab noops/detached-ring targeting')
   }
   finally {
     await closeService(svc)
@@ -519,19 +462,18 @@ async function testHistoryScrollCloseMaxAndRestore(root) {
     let r = await op(svc, 'open-file', { path: 'alpha.txt' })
     const aID = r.view_id
 
-    r = await op(svc, 'open-file', { path: 'beta.txt' })
+    r = await op(svc, 'open-file', { path: 'beta.txt', open_in: 'split', orientation: 'vertical' })
     const bID = r.view_id
-    // Return to alpha tab and split beta into it: active tab root split has
-    // pane-0 alpha + duplicated beta; beta tab remains independent.
-    r = await op(svc, 'tab', { action: 'select', tab_index: 0 })
-    r = await op(svc, 'pane', {
-      action: 'split', orientation: 'vertical', view: bID,
-    })
-    const splitBetaID = r.pane
+    // open_in:split keeps alpha in pane-0 and places beta in pane-1 in the
+    // single area root.
+    const splitBetaID = r.view.layout.root.children[1].id
 
-    check(r.focus === bID && r.view.layout.root.kind === 'split' &&
+    check(r.view.layout.focus === bID && r.view.layout.root.kind === 'split' &&
       r.view.layout.root.children[0].view === aID &&
-      r.view.layout.root.children[1].view === bID,
+      r.view.layout.root.children[1].view === bID &&
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.active_tab_index === 0 &&
+      r.view.layout.tab_bar_hidden === true,
       'history/scroll split failed: ' + JSON.stringify(r.view.layout))
 
     // Independent per-pane history: pane-0 alpha->beta->back alpha->forward beta.
@@ -579,35 +521,39 @@ async function testHistoryScrollCloseMaxAndRestore(root) {
     assertPaneState(findPane(r.view, 'pane-0'), expectedP0, 'pre-restore pane-0')
     assertPaneState(findPane(r.view, splitBetaID), expectedP1, 'pre-restore split pane')
     check(r.view.layout.active_pane === 'pane-0' && r.view.layout.focus === aID &&
-      r.view.layout.active_tab_index === 0 && r.view.layout.tabs.length === 2,
+      r.view.layout.active_tab_index === 0 && r.view.layout.tabs.length === 1,
       'pre-restore layout mismatch: ' + JSON.stringify(r.view.layout))
 
-    // Save restore with area tabs, active split layout, per-pane history/scroll.
+    // Save restore with single implicit area root, split layout, per-pane
+    // history/scroll.
     r = await op(svc, 'restore-save')
     check(r.ok === true && Fs.existsSync(restorePath),
       'restore-save failed: ' + JSON.stringify(r).slice(0, 300))
     const saved = JSON.parse(Fs.readFileSync(restorePath, 'utf8'))
 
-    check(saved.layout.tabs.length === 2 && saved.layout.active_tab_index === 0 &&
+    check(saved.layout.tabs.length === 1 &&
+      saved.layout.tabs[0].id === 'tab-0' &&
+      saved.layout.active_tab_index === 0 &&
+      saved.layout.active_tab === 'tab-0' &&
+      saved.layout.tab_bar_hidden === true &&
       saved.layout.root.kind === 'split' &&
-      saved.layout.tabs[0].root.kind === 'split' &&
-      saved.layout.tabs[1].root.kind === 'pane',
-      'saved restore area tab layout mismatch: ' + JSON.stringify(saved.layout).slice(0, 500))
+      saved.layout.tabs[0].root.kind === 'split',
+      'saved restore single-area layout mismatch: ' + JSON.stringify(saved.layout).slice(0, 500))
     assertPaneState(findPaneInLayout(saved.layout, 'pane-0'), expectedP0,
       'saved restore pane-0')
     assertPaneState(findPaneInLayout(saved.layout, splitBetaID), expectedP1,
       'saved restore split pane')
-    check(findPaneInLayout(saved.layout, 'pane-1').view === bID,
-      'saved restore other tab pane mismatch')
     await closeService(svc)
     svc = null
 
-    // Reload and verify area tabs/layouts/focus/history/scroll survive.
+    // Reload and verify single-area layout/focus/history/scroll survive.
     svc = await openService(work, [], {
       contextId: contextID, role: 'command', restoreFile: restorePath,
     })
     r = await op(svc, 'view')
-    check(r.view.layout.tabs.length === 2 && r.view.layout.active_tab_index === 0 &&
+    check(r.view.layout.tabs.length === 1 &&
+      r.view.layout.active_tab_index === 0 &&
+      r.view.layout.tab_bar_hidden === true &&
       r.view.layout.active_pane === 'pane-0' && r.view.layout.focus === aID,
       'restored layout state mismatch: ' + JSON.stringify(r.view.layout).slice(0, 400))
     assertPaneState(findPane(r.view, 'pane-0'), expectedP0, 'restored pane-0')
@@ -623,24 +569,25 @@ async function testHistoryScrollCloseMaxAndRestore(root) {
     check(r.ok === true && r.closed_pane === splitBetaID && r.pane === 'pane-0' &&
       r.focus === aID && r.view.layout.root.kind === 'pane' &&
       r.view.layout.root.view === aID &&
-      r.view.layout.tabs.length === 2,
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].view === aID,
       'pane close duplicate view mismatch: ' + JSON.stringify(r).slice(0, 400))
     assertAllViewsPresent(r.view, [ aID, bID ], names, 'pane close duplicate')
 
-    // Split beta into the active tab again, then max via beta: target is the
-    // active showing pane (new split), closes pane-0, preserves beta tab.
+    // Split beta into the active pane again, then max via beta: target is the
+    // active showing pane (new split), closes pane-0, preserves other views.
     r = await op(svc, 'pane', {
       action: 'split', orientation: 'horizontal', view: bID,
     })
     const maxTarget = r.pane
-    const otherTabBefore = JSON.stringify(r.view.layout.tabs[1].root)
     r = await op(svc, 'pane', { action: 'max', view: bID })
     check(r.ok === true && r.pane === maxTarget && r.focus === bID &&
       (r.closed_panes || []).join(',') === 'pane-0' &&
       r.view.layout.root.kind === 'pane' &&
       r.view.layout.root.id === maxTarget &&
       r.view.layout.root.view === bID &&
-      JSON.stringify(r.view.layout.tabs[1].root) === otherTabBefore,
+      r.view.layout.tabs.length === 1 &&
+      r.view.layout.tabs[0].view === bID,
       'pane max duplicate active view mismatch: ' +
       JSON.stringify(r).slice(0, 500))
     assertAllViewsPresent(r.view, [ aID, bID ], names, 'pane max duplicate')
@@ -695,29 +642,29 @@ async function testAttentionDuplicateTargeting(root) {
     const mainID = loaded.main.id
     const subID = loaded.sub.id
 
-    check(loaded.r.view.layout.tabs.length === 2 &&
+    check(loaded.r.view.layout.tabs.length === 1 &&
       loaded.r.view.layout.tabs[0].view === mainID &&
-      loaded.r.view.layout.tabs[1].view === subID,
-      'fixture should create main/sub area tabs: ' +
+      loaded.r.view.layout.active_tab_index === 0 &&
+      loaded.r.view.layout.tab_bar_hidden === true &&
+      loaded.r.view.layout.root.view === mainID &&
+      loaded.r.view.views.some(v => v.id === subID),
+      'fixture should create single-area main with detached sub: ' +
       JSON.stringify(loaded.r.view.layout))
 
-    // Split sub into the active main tab: pane-0 keeps main, new pane shows sub
-    // and becomes active; sub tab layout remains untouched.
+    // Split sub into the active main pane: pane-0 keeps main, new pane shows sub
+    // and becomes active; no tab/root growth.
     let r = await op(svc, 'pane', {
       action: 'split', orientation: 'vertical', session: 'ses_sub',
     })
     const subPane = r.pane
-    const subTabBefore = JSON.stringify(r.view.layout.tabs[1].root)
 
     check(r.focus === subID && r.view.layout.root.kind === 'split' &&
       r.view.layout.root.children[0].view === mainID &&
-      r.view.layout.root.children[1].view === subID,
+      r.view.layout.root.children[1].view === subID &&
+      r.view.layout.tabs.length === 1,
       'attention split sub failed: ' + JSON.stringify(r.view.layout))
-    check(JSON.stringify(r.view.layout.tabs[1].root) === subTabBefore,
-      'attention split sub mutated sub tab layout')
 
-    // Attention sub: active split pane shows sub -> stays there (active-tab
-    // preference over the duplicate sub tab).
+    // Attention sub: active split pane shows sub -> stays there.
     const p0BeforeAtt = paneState(findPane(r.view, 'pane-0'))
     r = await op(svc, 'attention', { action: 'focus', attention_id: 'perm_sub_1' })
     check(r.focus === subID && r.view.layout.active_pane === subPane,
@@ -725,36 +672,37 @@ async function testAttentionDuplicateTargeting(root) {
       JSON.stringify(r).slice(0, 400))
     assertPaneUnchanged(r.view, 'pane-0', p0BeforeAtt, 'attention sub')
 
-    // Focus pane-0 (main), then attention main stays in active tab pane-0.
+    // Focus pane-0 (main), then attention main stays in pane-0.
     r = await op(svc, 'pane', { action: 'focus', pane: 'pane-0' })
     check(r.focus === mainID && r.view.layout.active_pane === 'pane-0',
       'attention focus pane-0 failed')
     r = await op(svc, 'attention', { action: 'focus', attention_id: 'perm_main_1' })
     check(r.focus === mainID && r.view.layout.active_pane === 'pane-0',
-      'attention main active-tab preference mismatch: ' +
+      'attention main active-pane preference mismatch: ' +
       JSON.stringify(r).slice(0, 400))
     assertPaneUnchanged(r.view, subPane, paneState(findPane(r.view, subPane)),
       'attention main unchanged')
 
-    // Select the sub area tab then attention main: switches to the main tab,
-    // picks pane-0 showing main (not the other tab duplicate).
-    r = await op(svc, 'tab', { action: 'select', tab_index: 1 })
-    check(r.focus === subID && r.view.layout.active_tab_index === 1 &&
-      r.view.layout.root.id === 'pane-1',
-      'attention select sub tab failed: ' + JSON.stringify(r.view.layout))
-    const subTabPaneBefore = paneState(findPane(r.view, 'pane-1'))
-    r = await op(svc, 'focus', { view: mainID })
-    check(r.pane === 'pane-0' && r.focus === mainID &&
-      r.view.layout.active_tab_index === 0 &&
-      r.view.layout.active_pane === 'pane-0',
-      'focus main from sub tab mismatch: ' + JSON.stringify(r).slice(0, 400))
+    // Duplicate sub into pane-0 via explicit pane targeting; active pane
+    // preference selects the actively focused duplicate, and attention sub
+    // keeps using the active pane showing sub without tabs.
+    r = await op(svc, 'focus', { pane: 'pane-0', view: subID })
+    check(r.focus === subID && r.view.layout.active_pane === 'pane-0' &&
+      findPane(r.view, 'pane-0').view === subID,
+      'duplicate sub into pane-0 failed: ' + JSON.stringify(r).slice(0, 400))
+    const p1Before = paneState(findPane(r.view, subPane))
     r = await op(svc, 'attention', { action: 'focus', attention_id: 'perm_sub_1' })
-    check(r.focus === subID && r.view.layout.active_tab_index === 0 &&
-      r.view.layout.active_pane === subPane,
-      'attention sub duplicate preference mismatch: ' +
+    check(r.focus === subID && r.view.layout.active_pane === 'pane-0' &&
+      r.view.layout.tabs.length === 1,
+      'attention sub active duplicate preference mismatch: ' +
       JSON.stringify(r).slice(0, 400))
-    r = await op(svc, 'tab', { action: 'select', tab_index: 1 })
-    assertPaneUnchanged(r.view, 'pane-1', subTabPaneBefore, 'attention sub tab intact')
+    assertPaneUnchanged(r.view, subPane, p1Before, 'attention active duplicate')
+    r = await op(svc, 'pane', { action: 'focus', pane: subPane })
+    check(r.focus === subID && r.view.layout.active_pane === subPane,
+      'focus sub split pane failed')
+    r = await op(svc, 'attention', { action: 'focus', attention_id: 'perm_sub_1' })
+    check(r.focus === subID && r.view.layout.active_pane === subPane,
+      'attention sub focused duplicate mismatch: ' + JSON.stringify(r).slice(0, 300))
     console.log('duplicate-view-check: PASS attention duplicate-view targeting')
   }
   finally {
