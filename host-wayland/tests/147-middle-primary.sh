@@ -614,6 +614,20 @@ if grep -q 'event=\["command","yank-text"\]' "$P109_DIR/svc-prompt.out"; then
 fi
 echo "test: PASS 109 editable prompt middle paste normalization/fallback/no-op"
 
+# ---- Phase 5a: collapse the earlier focus split back to one editable pane ----
+# todo 156 single-area keeps the split from svc-focus across host attaches;
+# close the active edit pane and reopen edit.txt in the remaining full-width
+# pane so the single-pane probe-svc click geometry applies below.
+cat >"$P109_DIR/svc-single.txt" <<'EOF'
+pane close
+open-file edit.txt 1 1
+EOF
+run_svc svc-single "$P109_DIR/svc-single.txt"
+grep -q '^info script_step index=2 .*active_pane=pane-0 panes=1 .*active_title="edit.txt"' "$P109_DIR/svc-single.out" || {
+  echo "test: 109 single-pane reset failed" >&2
+  grep 'script_step\|service_layout' "$P109_DIR/svc-single.out" >&2 || true; exit 1; }
+echo "test: PASS 109 reset split to single edit pane"
+
 # ---- Phase 5b: host --role read-only never dispatches buffer mutation ----
 printf 'clipboard primary-set text/plain;charset=utf-8 ROPASTE\nmiddle-click-at %s %s\n' \
   "$(node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8");const vp=t.match(/info viewport cols=\d+ rows=\d+ scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/);const g=t.match(/info gutter surface=(editable|core) .*/g).pop().split(" ");const f=n=>Number(g.find(x=>x.startsWith(n+"=")).slice(n.length+1));const sc=+vp[1],ce=+vp[2],lh=+vp[3];const x=((f("text_x0")+2.5*ce)/sc).toFixed(3),y=((f("top")+1.5*lh)/sc).toFixed(3);process.stdout.write(x+" "+y)' "$P109_DIR/probe-svc.out")" >"$P109_DIR/svc-ro.txt"
