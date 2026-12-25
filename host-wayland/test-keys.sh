@@ -1719,6 +1719,18 @@ rawkey 29 up
 rawkey 66 down
 rawkey 66 up
 rawkey 29 down
+rawkey 46 down
+rawkey 46 up
+rawkey 29 up
+rawkey 66 down
+rawkey 66 up
+rawkey 56 down
+rawkey 34 down
+rawkey 34 up
+rawkey 56 up
+rawkey 66 down
+rawkey 66 up
+rawkey 29 down
 rawkey 35 down
 rawkey 35 up
 rawkey 29 up
@@ -1766,6 +1778,16 @@ rawkey 37 down
 rawkey 37 up
 rawkey 66 down
 rawkey 66 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 29 down
+rawkey 66 down
+rawkey 66 up
+rawkey 29 up
 describe-key open
 describe-key key F8
 describe-key open
@@ -1888,6 +1910,42 @@ grep -q '^info host_shrug source=key seq="C-h F8" context=service surface=editab
   grep 'host_shrug' "$DIR/fn-live.out" >&2 || true
   exit 1
 }
+grep -q '^info host_key_empty seq="C-c F8" source=key context=service surface=editable mode=editable reason=no_command$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-c + F8 did not resolve/empty-key" >&2
+  grep -E 'pending_sequence|host_key_empty|host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_key_empty seq="A-g F8" source=key context=service surface=editable mode=editable reason=no_command$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending A-g + F8 did not resolve/empty-key" >&2
+  grep -E 'pending_sequence|host_key_empty|host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info pending_sequence action=clear seq="C-c" context=service reason=resolved$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-c + F8 left prefix wedged" >&2
+  grep -E 'pending_sequence|core pending' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info pending_sequence action=clear seq="A-g" context=service reason=resolved$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending A-g + F8 left prefix wedged" >&2
+  grep -E 'pending_sequence|core pending' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_shrug source=key seq="C-c F8" context=service surface=editable mode=editable ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-c + F8 did not shrug" >&2
+  grep 'host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_shrug source=key seq="A-g F8" context=service surface=editable mode=editable ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending A-g + F8 did not shrug" >&2
+  grep 'host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
 grep -q '^info describe_key key="F8" command="shell command in buffer" desc="Prompt for a shell command and run it in a buffer" context="service" mode=editable found=1$' \
   "$DIR/fn-live.out" || {
   echo "test: keys C-h k live F8 editable did not describe binding" >&2
@@ -1908,6 +1966,12 @@ grep -q '^info describe_key key="F8" command="shell command in buffer" .* contex
 }
 [ "$(grep -c '^info describe_key key="F8" command="shell command in buffer" .* context="service" mode=code found=1$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
   echo "test: keys C-h k live/script F8 Code describe count mismatch" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="C-F8" command="shrug" desc="Show the shrug in the status line" context="service" mode=code found=1$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys C-h k live chord C-F8 Code did not describe binding" >&2
   grep 'describe_key' "$DIR/fn-live.out" >&2 || true
   exit 1
 }

@@ -365,10 +365,10 @@ no new dependencies.
   `KEY_F13`..`F24` to media/XF86 keys), `C-F8`/`A-F8`/`C-A-F8` chord tokens,
   profile bindings (`F8` -> `shell command in buffer`, combo keys -> `shrug`,
   with rawkey and script `key F8` equivalence), function-key repeat
-  suppression, pending `C-x`/`C-h` + F8 empty-key/shrug resolution, and `C-h k`
-  describe-key capture (`found=1` bound editable/Dir/Code, `found=0`
-  unbound/lowercase `f8`, live `C-g`/Escape cancel, status lines and step/final
-  PPM evidence).
+  suppression, pending `C-x`/`C-h`/`C-c`/`A-g` + F8 empty-key/shrug resolution,
+  and `C-h k` describe-key capture (`found=1` bound editable/Dir/Code including
+  chord `C-F8`, `found=0` unbound/lowercase `f8`, live `C-g`/Escape cancel,
+  status lines and step/final PPM evidence).
 - `tests/130-pending-status.sh` — focused pending key-sequence display
   coverage for script `key` and live `rawkey` paths: `C-x`/`C-h`/`A-g`/Dir `s`
   pending tokens visible in the top bar, clear on bound resolution (`C-x o`,
