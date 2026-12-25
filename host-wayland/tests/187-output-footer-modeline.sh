@@ -134,8 +134,8 @@ key Enter
 shell-wait 5000
 key g
 shell-wait 5000
-key Space
-key Backspace
+command run output scroll down
+command run output scroll up
 command run shell command in buffer
 text sleep 5; exit 0
 key Enter

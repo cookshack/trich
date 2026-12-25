@@ -2257,6 +2257,58 @@ static void test_modeline_output_status(void) {
   CHECK_STR(mi.output_modeline, "exit ?", "output unknown modeline text");
 }
 
+static void test_output_editable_helpers(void) {
+  ServiceViewEntry out;
+  ServiceViewEntry ed;
+  ServiceViewEntry dir;
+  char dirbuf[256];
+  int c0 = -1;
+  int c1 = -1;
+
+  memset(&out, 0, sizeof(out));
+  memset(&ed, 0, sizeof(ed));
+  memset(&dir, 0, sizeof(dir));
+  out.kind = "output";
+  out.surface = "shell";
+  out.editable = 1;
+  out.line_count = 12;
+  out.buffer_name = "Shell: echo hi";
+  out.text = "one two\nthree\n";
+  out.has_buffer_text = 1;
+  out.has_mark = 1;
+  out.mark = 0;
+  out.mark_active = 1;
+  out.point_offset = 3;
+  out.has_point_offset = 1;
+  out.output_cwd = "/tmp/work/sub";
+  ed.kind = "editable";
+  ed.surface = "document";
+  ed.editable = 1;
+  ed.line_count = 2;
+  dir.kind = "dir";
+  dir.surface = "dir";
+  dir.line_count = 5;
+
+  CHECK_INT(host_entry_is_text_editable(&out), 1, "output text-editable");
+  CHECK_INT(host_entry_is_text_editable(&ed), 1, "editable text-editable");
+  CHECK_INT(host_entry_is_text_editable(&dir), 0, "dir not text-editable");
+  CHECK_INT(host_entry_gutter_cols(NULL, &out) > 0, 1,
+            "output participates in editable gutter");
+  CHECK_INT(host_entry_gutter_cols(NULL, &dir), 0, "dir has no gutter");
+  CHECK_INT(host_entry_is_file_backed(&out), 0, "output is not file-backed");
+  CHECK_INT(host_entry_is_file_backed(&ed), 0, "unnamed editable not file-backed");
+  CHECK_STR(out.kind, "output", "output keeps output kind");
+  CHECK_INT(host_service_selection_line(NULL, &out, NULL, 0, "one two", 7,
+                                        &c0, &c1), 1,
+            "output selection line uses service mark/point");
+  CHECK_INT(c0, 0, "output selection col0");
+  CHECK_INT(c1, 3, "output selection col1");
+  dirbuf[0] = '\0';
+  CHECK_INT(host_modeline_dir_text(NULL, &out, dirbuf, sizeof(dirbuf)), 1,
+            "output modeline dir from output_cwd");
+  CHECK(strstr(dirbuf, "sub") != NULL, "output modeline dir contains cwd leaf");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -2266,6 +2318,7 @@ int main(void) {
   test_escapes_axes();
   test_modeline_label();
   test_modeline_output_status();
+  test_output_editable_helpers();
   test_dir_size_format();
   test_active_line_palette();
   test_close_x_glyph_geometry();

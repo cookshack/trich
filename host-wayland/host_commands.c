@@ -268,6 +268,21 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
     return 0;
   if (surface == 0)
     return (cmd->surfaces & HOST_SURF_GLOBAL) != 0;
+  if (surface == HOST_SURF_OUTPUT &&
+      (cmd->surfaces & HOST_SURF_EDITABLE) != 0) {
+    /* Output views inherit Ed editing/clipboard/undo commands (todo 155),
+     * excluding commands that require a real document buffer/source. */
+    if (strcmp(cmd->name, "run this line") == 0 ||
+        strcmp(cmd->name, "run this code in shell") == 0 ||
+        strcmp(cmd->name, "run this region in shell") == 0 ||
+        strcmp(cmd->name, "query replace") == 0 ||
+        strcmp(cmd->name, "search forward") == 0 ||
+        strcmp(cmd->name, "search backward") == 0 ||
+        strcmp(cmd->name, "rich") == 0 ||
+        strcmp(cmd->name, "view") == 0)
+      return 0;
+    return 1;
+  }
   return (cmd->surfaces & surface) != 0;
 }
 
@@ -1285,6 +1300,9 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return (cmd->contexts & HOST_CTX_CORE) != 0;
   if ((cmd->contexts & HOST_CTX_SERVICE) == 0)
     return 0;
+  if (strcmp(surface, "output") == 0 &&
+      strcmp(cmd->name, "revert buffer") == 0)
+    return 1;
   if ((cmd->surfaces & HOST_SURF_MARKDOWN) != 0 && cmd->surfaces != HOST_SURF_ALL) {
     int bit = 0;
 
@@ -1342,7 +1360,8 @@ static int host_command_matches_surface(const HostCommand *cmd,
   if (strcmp(surface, "output") == 0 &&
       (strcmp(cmd->name, "run this line") == 0 ||
        strcmp(cmd->name, "run this code in shell") == 0 ||
-       strcmp(cmd->name, "run this region in shell") == 0))
+       strcmp(cmd->name, "run this region in shell") == 0 ||
+       strcmp(cmd->name, "rich") == 0 || strcmp(cmd->name, "view") == 0))
     return 0;
   if (strcmp(cmd->name, "rerun command") == 0 ||
       strcmp(cmd->name, "shell interrupt") == 0 ||

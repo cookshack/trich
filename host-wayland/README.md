@@ -854,13 +854,15 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   `A-v`/`Page_Up`/`PageUp` and `C-v`/`Page_Down`/`PageDown` (and commands
   `scroll up`/`scroll down` via A-x, command run, and describe-key aliases)
   scroll service/core/Code/Dir/output views by `vis_rows - 1` lines (min 1),
-  clamped at bounds. In editable service panes and the core slice buffer the
-  point moves with the viewport by the same page (display-column goal
-  preserved across consecutive page moves and clamped to shorter lines, like
-  Trich/CodeMirror), via `view-scroll` `dy` + `set-point` or the slice
-  `set-point` command, with cursor reveal/hscroll preserved; marks/selection
-  are unchanged. Non-editable Code/output/man views keep viewport-only page
-  scroll, while a focused Dir view moves its Dir point by a page and
+  clamped at bounds. In editable service panes, editable shell/compile output
+  views and the core slice buffer the point moves with the viewport by the same
+  page (display-column goal preserved across consecutive page moves and clamped
+  to shorter lines, like Trich/CodeMirror), via `view-scroll` `dy` +
+  `set-point` or the slice `set-point` command, with cursor reveal/hscroll
+  preserved; marks/selection are unchanged. Non-editable Code/man views keep
+  viewport-only page scroll (Compile output keeps its Bred `Space`/`Backspace`
+  viewport scroll overrides; see the editable output section), while a focused
+  Dir view moves its Dir point by a page and
   scrolls its viewport by the same page (`view-scroll` `dy` + `dir move
   delta=±page`, additive `host_dir_page` log); display/view buffers also
   accept the loose-standard `Space`/`Backspace` page aliases and `q` bury
@@ -893,8 +895,11 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   documented here as a **display/view buffer**: any focused non-editable
   surface such as Dir, top/processes, rendered Markdown, VC, Man, Options,
   Samples (the host-rendered persistent `builtin` record and the samples Dir
-  view), Buffers, Describe Buffer, Describe Command, About, Messages, and
-  shell/compile output. Across all of them `q` buries the current buffer via
+  view), Buffers, Describe Buffer, Describe Command, About, and Messages.
+  Shell/compile output views are editable transient buffers (see "Editable
+  shell/compile output buffers" below): they keep the `q` bury override but
+  route all other editable keys/selection/pointer through the editor surface.
+  Across the display buffers `q` buries the current buffer via
   existing safe bury semantics (`host_service_bury_action` / service MRU ring;
   never close/destroy/quit/discard state; single-buffer/no-context is a
   deterministic no-op with structured `host_bury`/`*_close` logs), `Space`
@@ -913,7 +918,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   old_start=... new_start=... moved=... clamped=... no_mutation=... ok=...`),
   Dir retains its intentional half-page viewport-only `Space`/`Backspace`
   (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
-  keys keep the Dir point/page behavior, Markdown/output/Samples page their
+  keys keep the Dir point/page behavior, Markdown/Samples page their
   viewport and log `host_scroll`/`host_samples_scroll`, VC/Man/Options/
   Buffers/Describe/About/Describe Command/Messages keep their existing
   page-size conventions and structured `*_scroll`/`*_select` logs. Public
@@ -921,7 +926,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   `Backspace` -> `scroll up` on display surfaces (Dir/output keep their
   surface-specific scroll commands), and the global page-scroll/describe-key
   docs list these aliases. Display views are never made editable and route no
-  display key/typing into the Go editable core.
+  display key/typing into the Go editable core; shell/compile output views are
+  separate editable transient buffers (todo 154/155, see below).
 - **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
   printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
   editing works); special keys map to core key tokens (`Enter`, `Tab`,
@@ -1254,12 +1260,14 @@ M3-T6 rendering and routing:
   modeline-equivalent focus/no-op log. Top-line rows and close/clear/path hit
   targets expose the pointer cursor while content rows keep their text/row
   cursor. Below the top line, clicks hit-test pane content rects, focus a
-  non-active pane, and send `set-point` only for editable surfaces. Dir panes
+  non-active pane, and send `set-point`/selection only for editable surfaces
+  (including editable shell/compile output views; output footers remain
+  display-only no-ops). Dir panes
   handle row mark/mode/open clicks (`info dir_click ...`); wheel/PageUp/
   PageDown send `view-scroll` for layout panes (Dir page keys move the point).
-  Keyboard input applies to the focused editable surface; external/listing
-  surfaces reject edits with `read_only_view` (shown in logs/responses, service
-  state unchanged).
+  Keyboard input applies to the focused editable surface (including editable
+  shell/compile output views); external/listing surfaces reject edits with
+  `read_only_view` (shown in logs/responses, service state unchanged).
 - `--script` covers focus/tab/pane/history/scroll/open-file/open-dir/dir and
   Code semantic ops including M4-T1 `code-open`/`code-question`, M5-T3
   `attention`/Dir ops/`open-file-new`/`code-answer`/`code-cancel-question`, M6
@@ -1498,8 +1506,9 @@ M5 host cockpit (M5-T3, pure service client):
   vertical frame split (side-by-side frames, vertical divider; native frame
   extension matching Electron Bred frames), `C-x o` runs editable core
   `open line` (inserts/replaces with one newline, point before the break, no
-  pane switch; Dir/Code/output and prompts reject/unbind it deterministically
-  with no mutation; `pane next` remains an unbound A-x/script command), `C-x b`
+  pane switch; Dir/Code and prompts reject/unbind it deterministically with no
+  mutation, while editable output views route it through the same editops
+  path; `pane next` remains an unbound A-x/script command), `C-x b`
   Switch to Buffer, `C-t` `add tab` (clones the active area tab layout and
   view into a new active area tab; works on editable/Dir/Code/global surfaces),
   `C-x C-p` previous tab (`next tab` remains a command with
@@ -3392,9 +3401,10 @@ line), and rely on the service to resolve the command and source-file cwd
 through the bounded shell runner. Output uses the shell/compile output view
 (`Shell: <command>`, status/exit/truncate fields, `g` rerun, `q` bury), which
 is an editable transient service buffer (todo 154; see the editable
-shell/compile output contract below). Host companion 155 wires editable output
-keys/selection/rendering; source resolution remains editable-buffer-only and
-read-only/Code/Dir/source role/cap/timeout/secret filtering is unchanged.
+shell/compile output contract below). Host 155 implements editable output
+keys/selection/rendering/clipboard/pointer; source resolution remains
+editable-buffer-only and read-only/Code/Dir/source role/cap/timeout/secret
+filtering is unchanged.
 Rerun repeats the resolved command text (not a re-read of the buffer). Shell-run output replaces the focused pane's buffer in place with no
 new tab (Bred `shellOrSpawn1`/`Pane.setBuf`), and matching idle surface+command
 runs reuse the same output view id; compile/`shell command in buffer` prompt
@@ -3511,11 +3521,70 @@ contract for host companion 155 (documented in full in
   cwd/output/diagnostics, no rerun, edits ephemeral/non-persisted).
 - This slice adds no host production changes. The shell runner remains the
   bounded one-shot `/bin/sh -c` contract (no persistent interactive stdin/scib
-  prompt process in the service): Enter/live-input behavior for scib remains
-  host 155's documented decision and must not invent an unsafe shell path;
-  editing/selecting output text never executes it. Preserve todo 150 pane
-  reuse/placement, todo 152 busy/exit footer/modeline overlay, diagnostics
-  continuing to parse edited lines, 106 cwd and 075/redaction/path policy.
+  prompt process in the service): editing/selecting output text never executes
+  it. Preserve todo 150 pane reuse/placement, todo 152 busy/exit
+  footer/modeline overlay, diagnostics continuing to parse edited lines, 106
+  cwd and 075/redaction/path policy.
+
+### Host editable output views (todo 155)
+
+The host now treats shell and compile (`scib`) output views as regular
+editable Ed buffers while preserving output identity/diagnostics/footer:
+
+- **Render/geometry**: output panes draw the normal editable line-number
+  gutter, active line underline/cursor cell, mark/region selection span
+  (using the same display-cell/wide/tab mapping as editable buffers), and
+  output modeline plus editable directory segment and busy/exit segment. The
+  pinned busy/exit footer geometry, content rows, scrollbar bounds, and
+  `host_output_footer`/`host_modeline`/`host_cursor` logs remain unchanged
+  above the footer. Output text stays plain readable (no lexical/tree-sitter
+  syntax coloring in this slice). Gutter/footer/modeline cells use the
+  default cursor; content uses the I-beam text cursor; output selection drag
+  uses the same pointer/primary publication path as editable buffers.
+- **Input/editable routing**: focused output keys go through the same
+  service `apply` key/type/command path and editops/clipboard helpers as
+  editable buffers (arrows/C-a/e/f/b/n/p word motions, Home/End buffer
+  edges, C-a/C-e line edges, typing/self-insert, Backspace/Delete/C-d,
+  Enter/C-j newline, indent/comment/whitespace/case/transpose edit commands,
+  C-space/mark/selection, A-w/C-w/C-y/A-y/C-k/A-d/A-Backspace, undo/redo,
+  save no-op). Host command filtering/target dispatch also exposes inherited
+  editable commands on the output surface (`save`/`save as`/`revert buffer`
+  reject locally as structured `not_file_buffer` no-mutation yells; `save
+  all`/quit never see output buffers; close/bury/split/pane/tab/modeline
+  behavior follows normal transient buffer rules).
+- **Documented key precedence** (Bred Shell/Compile overrides, tested):
+  - Both surfaces: `q` buries (existing Trich output override).
+  - Compile: `n`/`p` next/previous diagnostic, `e`/`Enter`/`C-m` edit
+    selected diagnostic line (missing/clean lines stay safe no-ops), `o` edit
+    in a vertical split, `Space`/`Backspace` viewport scroll. `g` is normal
+    editable self-insert on Compile.
+  - Shell: `g` reruns the finished command when exited (and no-ops/inserts on
+    restored placeholders with no command); while the child is still running
+    `g` self-inserts (Bred Shell `selfInsert` parity). `Enter` inserts a
+    newline and arrows are normal motions because the service runner is the
+    bounded one-shot `/bin/sh -c` contract with no live stdin/scib prompt;
+    `n`/`p` are normal self-insert (use `next error`/`previous error`
+    commands via A-x/command run/script for diagnostics on any output).
+  - `shell interrupt`, `next error`, `previous error`, `output scroll
+    down/up`, `rerun command` remain in the command registry (primary keys
+    `g`/`n`/`p`/`Space`/`Backspace` map to the mode overrides above).
+  - Read-only roles: host still sends selection/edit attempts to the service;
+    service returns `capability_denied` with no mutation/seq bump, and host
+    keeps rendering the last snapshot (`view-point`/navigation/selection read
+    access unchanged). Read-only output edits never mutate text/point/seq.
+  - Streaming/rerun: append preserves user point/mark/selection/edits/undo;
+    rerun clears and rebuilds the output buffer; `shell interrupt` preserves
+    current text/edits; edits never set `modified`/file-dirty indicators or
+    open save/revert/close prompts.
+- Headless coverage: `tests/189-output-editable.sh` (motion/edit/delete/
+  newline/mark/selection/clipboard/yank/kill/undo/redo/commands, save/save-as/
+  revert no-op/no-disk/no-prompt, Compile diagnostics/Space/Backspace/e/o/n/p
+  and g precedence, Shell running/exited g precedence, stream append
+  preservation, rerun clear, close/interrupt, pointer drag/selection/cursor/
+  footer/middle-paste PPM, legacy/windowed, light/modern/narrow/split/hidden/
+  scale2 PPM, read-only denial/no-mutation, secret/token non-leak), plus
+  updated `test-shell-compile.sh`, `tests/187-output-footer-modeline.sh`,
+  existing shell/runline/error/mouse-selection/pointer suites.
 
 ## Native shell/compile diagnostic navigation
 
@@ -3537,15 +3606,17 @@ openable diagnostic, skipping missing, directory, binary and invalid-syntax
 targets. Navigation **stops** at the ends (status `end`/`start`, matching
 Trich's `That's all`) rather than wrapping; no-errors, clean-line and
 non-openable cases return `ok:true` with a non-fatal `status` and no mutation.
-Host commands `next error` (key `n` in output mode) and `previous error` (key
-`p`) are available via `A-x`/execute and script (`command run ...` or
-`output-error next|prev|line N [view]`). A selected diagnostic is opened with
-the host's existing interactive `open-file` `replace:true` request at line/col
-(no prompt), so point, read-only, Code/Dir surface gating and windowed cursor
-reveal behavior are unchanged. Enter on an output view sends `action:"line"` for
-the clicked output line (or the top visible line), jumping only when that line
-is a diagnostic. With editable output buffers (todo 154) user text edits reset
-and lazily reparse diagnostics from the current edited lines; host 155 keeps
+Host commands `next error` and `previous error` are available via
+`A-x`/execute and script (`command run ...` or `output-error next|prev|line N
+[view]`); Compile mode keeps Bred keys `n`/`p`, while Shell output treats
+`n`/`p` as normal editable self-insert (use the commands/A-x on Shell). A
+selected diagnostic is opened with the host's existing interactive `open-file`
+`replace:true` request at line/col (no prompt), so point, read-only, Code/Dir
+surface gating and windowed cursor reveal behavior are unchanged. Compile
+`Enter`/`e` (and `o` for a split) sends `action:"line"` for the current output
+point line (clicked/keyboard-moved), jumping only when that line is a
+diagnostic; Shell `Enter` is an editable newline. User text edits reset and
+lazily reparse diagnostics from the current edited lines; host 155 keeps
 Enter/diagnostic navigation and renders the same footer/modeline overlay.
 Headless coverage: `test-shell-compile.sh` (existing behavior), `test-shell-errors.sh`
 (Go/gcc multi-error formats, stop/skip, A-x/script/keys, Enter, missing/escape,
@@ -3574,7 +3645,9 @@ Output modelines add a right-aligned busy/exit segment before the close slot
 (`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), clipped with trailing
 ellipsis on narrow panes and shown in `HostModelineGeom.busy_*`/additive
 `host_output_footer` logs (`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged
-`host_modeline` fields. Footer/modeline state and geometry are included in the
+`host_modeline` fields. Since todo 155 they also show the normal editable
+directory segment from `output_cwd`; output body rows render editable
+gutter/cursor/selection while footer clicks stay display-only no-ops. Footer/modeline state and geometry are included in the
 visual/row hashes so partial/full redraw and theme switches update both; service
 snapshots already carry running/exit/error/cwd, so no Go protocol or logic
 change is required. Headless coverage: `tests/187-output-footer-modeline.sh`
@@ -3601,10 +3674,11 @@ kill-ring/clipboard edits:
   point or replacing the active selection with point/mark left before the
   break), `/` (`insert /`), and `}` (`self insert and
   indent`, brace-language files reindent while other files plain-insert).
-  Non-editable Code/Dir/output surfaces and prompts keep their existing
+  Non-editable Code/Dir surfaces and prompts keep their existing
   Enter/C-j/Dir/Code routing and never send these editor commands; focused
-  Code/Dir/output key handling consumes/shrugs without `edit_command` or a
-  service apply event.
+  Code/Dir key handling consumes/shrugs without `edit_command` or a service
+  apply event. Editable shell/compile output views use the same editops/keys
+  (with the mode overrides above).
 - Commands (A-x registry, describe-key, editable mode only): `indent line`,
   `indent region`, `indent buffer`, `unindent line`, `unindent region`,
   `unindent buffer`, `indent rigidly`, `untabify`, `comment region`,
@@ -3642,9 +3716,9 @@ kill-ring/clipboard edits:
   buffer. Operations are bounded to 16 MiB input/output and are no-ops on
   empty text/no change; one undo step restores previous text/point/mark byte
   exactly. Read-only roles are `capability_denied`; focused Code/Dir views reject with
-  `read_only_view` and no seq bump (output views accept editops/indent/comment
-  commands as editable transient buffers per todo 154; host 155 wires host-side
-  output key routing).
+  `read_only_view` and no seq bump. Shell/compile output views accept
+  editops/indent/comment commands/key routing as editable transient buffers
+  (todo 154/155).
 - Newline/indent parity: `Enter` inserts `new line and indent` (selection
   replaced, cursor after inserted indentation), `C-j`/`A-j` insert plain
   `new line`, `C-x o` inserts/replaces with `open line` (one newline, cursor
@@ -3723,9 +3797,10 @@ completion (`js/wode-complete.mjs`, no popup) through `complete` / `A-/`:
   maps an active mark, updates modified/dirty/diffs/effects, and goes through
   the normal `word empty`/`That's all` echo status line with bounded/escaped
   host rendering (displayed as the bare message, without an `echo: ` prefix).
-- Safety: editable-only guard in host routes/validates; Code/Dir surfaces (and
-  output until host 155 wires editable output keys) log structured
-  `not_editable`/shrug with no mutation and no service apply event; open host prompts shrug `A-/`; read-only role and Dir/
+- Safety: editable-only guard in host routes/validates; Code/Dir surfaces log
+  structured `not_editable`/shrug with no mutation and no service apply event;
+  editable output views route through the same service edit path; open host
+  prompts shrug `A-/`; read-only role and Dir/
   Code focus reject through service `capability_denied`/`read_only_view` with
   no `seq` bump. `M-/` redo regression stays green.
 - Coverage: `tests/109-dabbrev-complete.sh` covers registry/A-x/describe-key/
@@ -3751,9 +3826,10 @@ the host with their canonical key tokens:
   `clipboard:{action:"delete-word",text,bytes}` payload which the host
   consumes like copy/cut to update/publish the Wayland CLIPBOARD selection
   (safe logs report action/bytes only, never buffer text). Non-editable
-  Code/Dir/output surfaces consume these keys locally with
+  Code/Dir surfaces consume these keys locally with
   `edit_command`/`clipboard ... not_editable no_mutation=1` and send no apply
-  event; read-only roles receive `capability_denied` without mutation.
+  event; editable shell/compile output views run them through the same editor
+  path; read-only roles receive `capability_denied` without mutation.
 - Commands (A-x execute, command run, C-h k describe-key, editable mode only):
   `delete next word` (`A-d`), `delete previous word` (`A-Backspace`),
   `capitalize word` (`A-c`), `lowercase word` (`A-l`), `uppercase word`
@@ -4474,10 +4550,12 @@ Wayland pointer press/motion/release path:
   `../logic-go/PROTOCOL.md`). Existing keyboard mark/point commands and
   `A-w`/`C-w`/`C-y`/C-g/Escape behavior are unchanged: copy/cut act on the
   exact selected region and C-g/Escape clear the active selection.
-- Selection starts only from editable text; tabs, scrollbars, window controls,
-  pane borders, prompts/overlays, Dir rows, Code rows and output keep their
-  existing click precedence. Additive logs are listed in "Additive logs" above;
-  they contain bounded escaped view/pane ids and offsets, never buffer text.
+- Selection starts from editable text, including editable shell/compile output
+  bodies (output footer chrome stays a display-only no-op); tabs, scrollbars,
+  window controls, pane borders, prompts/overlays, Dir rows and Code rows keep
+  their existing click precedence. Additive logs are listed in "Additive logs"
+  above; they contain bounded escaped view/pane ids and offsets, never buffer
+  text.
 
 Headless coverage: `tests/108-mouse-selection.sh` (core, legacy and windowed
 drag/shift/word/line/clear/outside/wide/tab/combining/scroll/start_line/copy/
@@ -4502,8 +4580,9 @@ scroll or prompt/overlay precedence:
   byte offset and reuses the existing `yank-text` insert path so the paste is
   one bounded edit/undo with normal point/mark (persistent inactive mark at the
   insert start), modified/seq/publish/redraw behavior. Service `--role
-  read-only` and non-editable Dir/Code/Markdown/output/special views only
-  focus/no-op.
+  read-only` and non-editable Dir/Code/Markdown/special views only
+  focus/no-op; editable shell/compile output bodies use the same PRIMARY paste
+  path (output footer chrome remains a no-op).
 - Active editable prompts/overlays paste at the prompt cursor through the
   existing prompt-editor normalization/caps (control bytes normalized to
   spaces, prompt text cap, invalid UTF-8 bytes fall back to `?`; no prompt
@@ -4573,8 +4652,10 @@ column. Service panes send `view-scroll` `dy` followed by `apply
 ["command","set-point",offset]` (using local text/window offset or the
 read-only `view-point` op for windowed gaps); core uses the slice `set-point`
 command. Cursor reveal and horizontal scroll run through the existing
-`service_hscroll`/`view-scroll` x path. Non-editable Code/output/man
-views stay viewport-only; a focused Dir view scrolls its viewport and moves
+`service_hscroll`/`view-scroll` x path. Editable shell/compile output views
+follow the same point-follow page path (except Compile's Bred
+Space/Backspace viewport overrides); non-editable Code/man views stay
+viewport-only; a focused Dir view scrolls its viewport and moves
 its point by the same page (`view-scroll` `dy` + `dir move delta=±page`) with
 `host_dir_page`, keeping marks/selection unchanged.
 Marks/selection are never mutated by page navigation. Commands

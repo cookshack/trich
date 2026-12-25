@@ -4711,7 +4711,7 @@ man_script_done:
     const char *action = strcmp(cmd, "delete-next-word") == 0
                              ? "delete-next-word" : "delete-previous-word";
 
-    if (!host_entry_is_editable(se)) {
+    if (!host_entry_is_text_editable(se)) {
       printf("info clipboard action=delete-word source=script ok=0 "
              "reason=not_editable no_mutation=1\n");
       fflush(stdout);

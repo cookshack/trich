@@ -126,8 +126,8 @@ command run shell command in buffer
 text pwd; seq 1 60; printf 'err\n' >&2; exit 3
 key Enter
 shell-wait 5000
-key Space
-key Backspace
+command run output scroll down
+command run output scroll up
 key g
 shell-wait 5000
 command run shell command in buffer
@@ -263,10 +263,10 @@ one(step(9).outputs, / service_output .*command="pwd; seq 1 60/, 'shell command 
 // 10: shell-wait completes the command and leaves output focused.
 one([ ...step(9).outputs, ...step(10).outputs ], / service_output .*kind=output surface=shell .*cwd=[^ ]*sub status=exited exit=3 running=0 .*truncated=0 bytes=\d+ limit=65536 timeout_ms=30000 restored=0 lines=6[0-9] /, 'shell output metadata')
 one([ step(10).line ], /active_kind=output active_title="Shell: pwd; seq 1 60/, 'shell output stays active')
-// 11-12: scroll down/up keys update the service pane first_line.
-one(step(11).reqs, /op=view-scroll .*"dy":/, 'Space scroll request')
-one(step(11).panes, / service_pane .*first_line=[1-9]/, 'Space scroll first_line')
-one(step(12).reqs, /op=view-scroll .*"dy":-/, 'Backspace scroll request')
+// 11-12: output scroll commands update the service pane first_line.
+one(step(11).reqs, /op=view-scroll .*"dy":/, 'output scroll down request')
+one(step(11).panes, / service_pane .*first_line=[1-9]/, 'output scroll down first_line')
+one(step(12).reqs, /op=view-scroll .*"dy":-/, 'output scroll up request')
 // 13-14: g reruns command in same output view.
 one(step(13).reqs, /op=shell-run .*"action":"rerun".*"view":"view-/, 'g rerun request')
 one([ ...step(13).outputs, ...step(14).outputs ], / service_output .*status=exited exit=3 running=0 /, 'g rerun completed')
@@ -290,26 +290,19 @@ one([ step(22).line ], /active_kind=output active_title="Compile: printf compile
 one(step(9).results, /^info host_prompt_result kind=shell action=submit command="/, 'shell prompt result')
 one(step(21).results, /^info host_prompt_result kind=compile action=submit command="printf compile-ok/, 'compile prompt result')
 
-// 23: typing into read-only output view is rejected locally by the host:
-// bounded host_key_empty (source=text) + shrug status, no service request/seq
-// bump, output view stays active, and no buffer/file/output text changes.
-one([ step(23).line ], /response_ok=1 response_code= active_kind=output active_title="Compile: printf compile-ok; exit 0"/, 'read-only output type rejected locally')
-if (seqOf(step(23)) !== seqOf(step(22)))
-  fail('read-only output type changed service seq: ' + seqOf(step(22)) + ' -> ' + seqOf(step(23)))
+// 23: typing into a compile output view edits the transient editable output
+// buffer (todo 154/155): normal service apply type, seq bumps, output stays
+// active, no host shrug, and the workspace file is untouched.
+one([ step(23).line ], /response_ok=1 response_code= active_kind=output active_title="Compile: printf compile-ok; exit 0"/, 'output type accepted')
+if (seqOf(step(23)) <= seqOf(step(22)))
+  fail('output type did not bump service seq: ' + seqOf(22) + ' -> ' + seqOf(23))
 if (focusOf(step(23)) !== focusOf(step(22)))
-  fail('read-only output type changed focus: ' + focusOf(step(22)) + ' -> ' + focusOf(step(23)))
-one(step(23).keyEmpty, /^info host_key_empty seq="Z" source=text context=service surface=output mode=output reason=no_command$/, 'read-only output text key_empty')
-one(step(23).shrugs, /^info host_shrug source=text seq="Z" context=service surface=output mode=output status=/, 'read-only output text shrug')
-none(step(23).reqs, /./, 'read-only output type no window_request')
-none(step(23).responses, /./, 'read-only output type no service_response')
-none(step(23).events, /./, 'read-only output type no service_event')
-none(step(23).outputs, /./, 'read-only output type no service_output change')
-const SHRUG = '¯\\\\_(ツ)_/¯'
-if (!step(23).statuses.some(l => l === 'info host_status text="' + SHRUG + '" theme=dark'))
-  fail('read-only output type status not bounded shrug: ' + JSON.stringify(step(23).statuses))
-none(step(23).statuses, /Host prompt|read_only_view|error/i, 'read-only output type status clean')
+  fail('output type changed focus: ' + focusOf(step(22)) + ' -> ' + focusOf(step(23)))
+none(step(23).keyEmpty, /seq="Z" source=text/, 'output type no key_empty')
+none(step(23).shrugs, /seq="Z"/, 'output type no shrug')
+one(step(23).responses, /^info service_response .* ok=1 /, 'output type service response ok')
 if (Fs.readFileSync(process.env.TMP + '/work/sub/a.txt', 'utf8') !== 'alpha\n')
-  fail('read-only output type changed workspace file')
+  fail('output type changed workspace file')
 // 24-25: q buries compile output (revealing shell), second q returns to sub/a.txt.
 one([ step(24).line ], /active_kind=output active_title="Shell: /, 'q reveals previous shell output')
 if (step(25).kind !== 'editable' || step(25).title !== 'sub/a.txt')
