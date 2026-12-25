@@ -11404,6 +11404,308 @@ void host_disk_popup_draw_geom(Host *h, ShmBuffer *b,
   }
 }
 
+/* ---------- todo 167: Bred-style column indicator overlay (`C<col>`) ----- */
+int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
+                               int clip_y1, double cell_w, int line_h,
+                               int scale, int display_col,
+                               HostColumnIndicatorGeom *g) {
+  int s = scale > 0 ? scale : 1;
+  int col;
+  int cell_px;
+  int pad;
+  int box_w;
+  int box_h;
+
+  if (!g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  col = display_col < 1 ? 1 : display_col;
+  g->col = col;
+  snprintf(g->text, sizeof(g->text), "C%d", col);
+  g->text_cols = display_width_segment(g->text, strlen(g->text), NULL);
+  if (g->text_cols < 1)
+    g->text_cols = 1;
+  g->border = s;
+  if (cell_w <= 0.0 || line_h < 1 || clip_x1 <= clip_x0 || clip_y1 <= clip_y0)
+    return 0;
+  cell_px = (int)llround(cell_w);
+  if (cell_px < 1)
+    cell_px = 1;
+  pad = 2 * s;
+  box_w = g->text_cols * cell_px + 2 * pad;
+  box_h = line_h;
+  /* Hide rather than clip/overlap on narrow or tiny content rects. */
+  if (box_w <= 0 || box_w > clip_x1 - clip_x0 || box_h > clip_y1 - clip_y0)
+    return 0;
+  g->content_x0 = clip_x0;
+  g->content_y0 = clip_y0;
+  g->content_x1 = clip_x1;
+  g->content_y1 = clip_y1;
+  g->box_x0 = clip_x1 - box_w;
+  g->box_y0 = clip_y0;
+  g->box_x1 = clip_x1;
+  g->box_y1 = clip_y0 + box_h;
+  g->text_x = g->box_x0 + pad;
+  g->text_y = g->box_y0;
+  g->text_w = g->text_cols * cell_px;
+  g->text_h = box_h;
+  g->visible = 1;
+  return 1;
+}
+
+
+int host_column_indicator_service_pane_geom(const Host *h,
+                                            const ServiceView *v,
+                                            const ServicePane *p,
+                                            int width_px,
+                                            HostColumnIndicatorGeom *g) {
+  const ServiceViewEntry *ae;
+  HostScrollbarGeom gv;
+  int s;
+  int x0, y0, x1, y1;
+  int focused;
+  int content_rows;
+  int content_y0;
+  int content_bottom;
+  int gutter_left;
+  int gutter_right;
+  int gutter_cols;
+  int gutter_lines;
+  int text_x0;
+  int text_x1;
+  int has_v = 0;
+  int pane_total;
+  int col0;
+
+  if (!g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (!h || !v || !p)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+  g->focused = focused;
+  if (p->cols <= 0 || p->rows <= 0)
+    return 0;
+  if (width_px <= 0)
+    width_px = h->width * s;
+  x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+  y0 = h->content_top + p->y * h->line_h;
+  x1 = h->margin_px + (int)llround((double)(p->x + p->cols) * h->cell_w);
+  y1 = h->content_top + (p->y + p->rows) * h->line_h;
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > width_px)
+    x1 = width_px;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  ae = p->view ? service_view_find_entry(v, p->view) : NULL;
+  /* Hidden for non-editable surfaces, output views, special/utility panes,
+   * and unfocused panes. */
+  if (!focused || !ae || !host_entry_is_editable(ae) ||
+      host_entry_is_output(ae) || host_entry_is_dir(ae) ||
+      host_entry_is_code(ae) || host_entry_is_markdown(ae) ||
+      host_entry_is_processes(ae) ||
+      host_utility_view_visible_on_pane(h, p) ||
+      host_special_pane_builtin_kind(h, p) != HOST_SPECIAL_VIEW_NONE ||
+      host_special_on_active_pane(h) || host_utility_on_active_pane(h))
+    return 0;
+  content_rows = host_pane_render_rows(h, p);
+  if (content_rows < 1)
+    return 0;
+  content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+  if (content_y0 > y1)
+    content_y0 = y1;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (content_bottom <= content_y0)
+    return 0;
+  gutter_left = x0 + 4 * s;
+  gutter_right = gutter_left;
+  if (ae && host_entry_is_text_editable(ae)) {
+    gutter_lines = host_entry_line_count_for_gutter((Host *)h, ae);
+    gutter_cols = host_gutter_cols_for_line_count(gutter_lines);
+    gutter_right = gutter_left +
+        (int)llround((double)gutter_cols * h->cell_w);
+    if (gutter_right > x1)
+      gutter_right = x1;
+    text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+    if (text_x0 > x1)
+      text_x0 = x1;
+    if (text_x0 <= gutter_right && gutter_right < x1)
+      text_x0 = gutter_right;
+  }
+  else
+    text_x0 = x0 + 4 * s;
+  memset(&gv, 0, sizeof(gv));
+  pane_total = service_entry_line_count(ae);
+  if (pane_total > 0 && content_y0 < y1)
+    has_v = host_sb_v_geom(s, x0, content_y0, x1, y1, pane_total,
+                           content_rows, p->first_line, 0, 0, &gv);
+  text_x1 = x1;
+  if (has_v) {
+    text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+    if (text_x1 < text_x0 + s)
+      text_x1 = x1;
+  }
+  col0 = host_service_cursor_display_col((Host *)h, v, ae, NULL, NULL, NULL);
+  if (col0 < 0)
+    col0 = 0;
+  host_column_indicator_geom(text_x0, content_y0, text_x1, content_bottom,
+                             h->cell_w, h->line_h, s, col0 + 1, g);
+  return g->visible;
+}
+
+
+int host_column_indicator_local_geom(const Host *h, int width_px,
+                                     HostColumnIndicatorGeom *g) {
+  const ServiceView *v = NULL;
+  const ServiceViewEntry *ae = NULL;
+  const char *text = NULL;
+  int s;
+  int line = 0;
+  int col0 = 0;
+  int gutter_cols;
+  int gutter_left;
+  int text_x0;
+  int text_x1;
+  int x0;
+  int x1;
+  int content_y0;
+  int content_bottom;
+  int local_rows;
+  int total = 0;
+  int has_v = 0;
+  HostScrollbarGeom gv;
+
+  if (!g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (!h)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  if (width_px <= 0)
+    width_px = h->width * s;
+  g->focused = 1;
+  if (h->special.active || h->man.active || h->options.active ||
+      host_utility_on_active_pane(h) || host_special_on_active_pane(h))
+    return 0;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+    if (!v || v->n_panes != 0 || !v->has_buffer)
+      return 0;
+    ae = service_active_entry(v);
+    if (ae && !host_entry_is_editable(ae))
+      return 0;
+    col0 = host_service_cursor_display_col((Host *)h, v, ae, NULL, NULL,
+                                           NULL);
+    gutter_cols = host_service_local_gutter_cols(h, v);
+    if (h->windowed_on && ae)
+      total = service_entry_line_count(ae);
+    else if (v->has_buffer_text && v->buffer_text)
+      total = count_lines(v->buffer_text, strlen(v->buffer_text));
+    else
+      total = v->n_visible;
+  }
+  else {
+    if (!h->core || slice_current_index(h->core) < 0)
+      return 0;
+    core_cursor_line_col(h, &line, &col0);
+    gutter_cols = host_core_gutter_cols(h);
+    text = slice_current_text(h->core);
+    total = count_lines(text ? text : "", text ? strlen(text) : 0);
+  }
+  if (col0 < 0)
+    col0 = 0;
+  content_y0 = host_local_content_y0(h);
+  local_rows = host_local_content_rows(h);
+  content_bottom = content_y0 + local_rows * h->line_h;
+  if (content_bottom > h->status_top)
+    content_bottom = h->status_top;
+  if (content_bottom <= content_y0)
+    return 0;
+  x0 = h->margin_px;
+  x1 = width_px - h->margin_px;
+  if (x1 <= x0)
+    return 0;
+  gutter_left = h->margin_px;
+  text_x0 = host_gutter_text_x0(h, gutter_left, gutter_cols);
+  memset(&gv, 0, sizeof(gv));
+  if (total > 0 && content_y0 < h->status_top)
+    has_v = host_sb_v_geom(s, x0, content_y0, x1, h->status_top, total,
+                           local_rows, h->scroll_top, 0, 0, &gv);
+  text_x1 = x1;
+  if (has_v) {
+    text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+    if (text_x1 < (h->svc ? text_x0 + s : x0 + s))
+      text_x1 = x1;
+  }
+  host_column_indicator_geom(text_x0, content_y0, text_x1, content_bottom,
+                             h->cell_w, h->line_h, s, col0 + 1, g);
+  return g->visible;
+}
+
+
+void host_draw_column_indicator(Host *h, ShmBuffer *b,
+                                const HostColumnIndicatorGeom *g) {
+  const HostPalette *pal;
+  int bw;
+  int cx0, cy0, cx1, cy1;
+  int lx1;
+  int by0;
+  int tx0, tx1, ty0, ty1;
+  double baseline;
+
+  if (!h || !b || !g || !g->visible)
+    return;
+  if (g->box_x1 <= g->box_x0 || g->box_y1 <= g->box_y0)
+    return;
+  pal = host_palette(h);
+  if (!pal)
+    return;
+  /* Bred `.bred-head-end` parity: fill (overlay_bg/status_bg), accent border
+   * on left+bottom only (top/right omitted), emphasis foreground text. */
+  buf_fill_color(b, g->box_x0, g->box_y0, g->box_x1, g->box_y1,
+                 pal->overlay_bg);
+  bw = g->border > 0 ? g->border : 1;
+  cx0 = g->box_x0 > g->content_x0 ? g->box_x0 : g->content_x0;
+  cy0 = g->box_y0 > g->content_y0 ? g->box_y0 : g->content_y0;
+  cx1 = g->box_x1 < g->content_x1 ? g->box_x1 : g->content_x1;
+  cy1 = g->box_y1 < g->content_y1 ? g->box_y1 : g->content_y1;
+  if (cx1 <= cx0 || cy1 <= cy0)
+    return;
+  lx1 = cx0 + bw;
+  if (lx1 > cx1)
+    lx1 = cx1;
+  buf_fill_color(b, cx0, cy0, lx1, cy1, pal->overlay_border);
+  by0 = cy1 - bw;
+  if (by0 < cy0)
+    by0 = cy0;
+  buf_fill_color(b, cx0, by0, cx1, cy1, pal->overlay_border);
+  tx0 = g->text_x;
+  if (tx0 < cx0 + bw)
+    tx0 = cx0 + bw;
+  tx1 = tx0 + g->text_w;
+  if (tx1 > cx1)
+    tx1 = cx1;
+  ty0 = cy0;
+  ty1 = by0;
+  if (ty1 > cy1)
+    ty1 = cy1;
+  if (tx1 > tx0 && ty1 > ty0 && g->text[0]) {
+    baseline = (double)g->box_y0 +
+               (double)(h->ascent_px > 0 ? h->ascent_px : h->line_h * 3 / 4);
+    draw_text_run(h, b, g->text, strlen(g->text), (double)tx0, baseline,
+                  tx0, ty0, tx1, ty1, pal->text_emph, 0);
+  }
+}
+
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -11983,6 +12285,16 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           }
         }
       }
+    }
+    {
+      HostColumnIndicatorGeom col_g;
+
+      /* Todo 167: overlay after pane content/cursor, below disk popup,
+       * scrollbars and later prompt/menu overlays. */
+      memset(&col_g, 0, sizeof(col_g));
+      if (host_column_indicator_service_pane_geom(h, v, p, b->w, &col_g) &&
+          col_g.visible)
+        host_draw_column_indicator(h, b, &col_g);
     }
     if (disk_pg_ok)
       host_disk_popup_draw_geom(h, b, &disk_pg);
@@ -14218,6 +14530,109 @@ static void host_log_modeline(Host *h) {
 }
 
 
+/* Todo 167: bounded, content-free column indicator geometry/color evidence. */
+static void host_log_column_indicator_line(const Host *h, const char *surface,
+                                           const char *pane, const char *view,
+                                           const HostColumnIndicatorGeom *g) {
+  const HostPalette *pal = host_palette(h);
+  char pb[128];
+  char vb[192];
+  char bg[16], bc[16], fg[16];
+  int focused = g ? g->focused : 0;
+  int visible = g ? g->visible : 0;
+  int col = g ? g->col : 0;
+  int text_cols = g ? g->text_cols : 0;
+
+  if (!h || h->opt.quiet_log)
+    return;
+  log_escape_text_limit(pane ? pane : "", pb, sizeof(pb), 80);
+  log_escape_text_limit(view ? view : "", vb, sizeof(vb), 120);
+  host_gutter_hex(pal->overlay_bg, bg, sizeof(bg));
+  host_gutter_hex(pal->overlay_border, bc, sizeof(bc));
+  host_gutter_hex(pal->text_emph, fg, sizeof(fg));
+  printf("info host_column_indicator surface=%s pane=%s view=\"%s\" "
+         "focused=%d visible=%d col=%d text=\"%s\" text_cols=%d "
+         "x=%d y=%d w=%d h=%d text_x=%d text_y=%d text_w=%d text_h=%d "
+         "clip_x=%d clip_y=%d clip_w=%d clip_h=%d border=%d "
+         "bg=%s border_color=%s fg=%s theme=%s scale=%d "
+         "source=column_indicator\n",
+         surface ? surface : "", pb[0] ? pb : "-", vb, focused, visible, col,
+         g && visible ? g->text : "", text_cols, g ? g->box_x0 : 0,
+         g ? g->box_y0 : 0,
+         g && visible ? g->box_x1 - g->box_x0 : 0,
+         g && visible ? g->box_y1 - g->box_y0 : 0, g ? g->text_x : 0,
+         g ? g->text_y : 0, g && visible ? g->text_w : 0,
+         g && visible ? g->text_h : 0, g ? g->content_x0 : 0,
+         g ? g->content_y0 : 0,
+         g && g->content_x1 > g->content_x0
+             ? g->content_x1 - g->content_x0 : 0,
+         g && g->content_y1 > g->content_y0
+             ? g->content_y1 - g->content_y0 : 0,
+         g ? g->border : 0, bg, bc, fg, host_theme_name(h),
+         h->scale > 0 ? h->scale : 1);
+}
+
+
+static void host_log_column_indicators(Host *h) {
+  const ServiceView *v;
+  const HostPalette *pal;
+  int s;
+  int W;
+  int i;
+
+  if (!h || h->opt.quiet_log)
+    return;
+  pal = host_palette(h);
+  if (!pal)
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  if (h->svc) {
+    v = service_client_view(h->svc);
+
+    if (v && v->n_panes > 0) {
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+        const ServiceViewEntry *ae = p->view
+            ? service_view_find_entry(v, p->view) : NULL;
+        HostColumnIndicatorGeom g;
+        const char *view = ae && ae->id ? ae->id
+                           : (p->view ? p->view : "");
+
+        memset(&g, 0, sizeof(g));
+        (void)host_column_indicator_service_pane_geom(h, v, p, W, &g);
+        host_log_column_indicator_line(h, "service", p->id ? p->id : "",
+                                       view, &g);
+      }
+      fflush(stdout);
+      return;
+    }
+    if (v && v->n_panes == 0 && v->has_buffer) {
+      HostColumnIndicatorGeom g;
+
+      memset(&g, 0, sizeof(g));
+      (void)host_column_indicator_local_geom(h, W, &g);
+      host_log_column_indicator_line(h, "service", "",
+                                     v->buffer_name ? v->buffer_name : "", &g);
+      fflush(stdout);
+      return;
+    }
+    host_log_column_indicator_line(h, "service", "", "", NULL);
+    fflush(stdout);
+    return;
+  }
+  if (h->core && slice_current_index(h->core) >= 0) {
+    HostColumnIndicatorGeom g;
+    const char *name = slice_current_name(h->core);
+
+    memset(&g, 0, sizeof(g));
+    (void)host_column_indicator_local_geom(h, W, &g);
+    host_log_column_indicator_line(h, "core", "", name ? name : "", &g);
+  }
+  fflush(stdout);
+}
+
+
 /* Additive output footer/modeline busy/exit evidence (todo 152): safe,
  * bounded, control-free log fields per shell/compile output pane. */
 static void host_log_output_footers(Host *h) {
@@ -14362,6 +14777,31 @@ static uint64_t host_visual_hash_str(uint64_t h, const char *s) {
 
 static uint64_t host_visual_hash_i64(uint64_t h, long long v) {
   return host_visual_hash_bytes(h, &v, sizeof(v));
+}
+
+
+/* Todo 167 column indicator visibility/text/geometry fingerprint included in
+ * view/scene hashes so column text or focus/narrow/scroll/theme/scale/
+ * resize/split geometry changes dirty the owning row for partial/full parity. */
+uint64_t host_column_indicator_scene_hash(uint64_t ph,
+                                          const HostColumnIndicatorGeom *g) {
+  if (!g || !g->visible)
+    return host_visual_hash_i64(ph, 0);
+  ph = host_visual_hash_i64(ph, 1);
+  ph = host_visual_hash_i64(ph, g->focused);
+  ph = host_visual_hash_i64(ph, g->col);
+  ph = host_visual_hash_str(ph, g->text);
+  ph = host_visual_hash_i64(ph, g->text_cols);
+  ph = host_visual_hash_i64(ph, g->box_x0);
+  ph = host_visual_hash_i64(ph, g->box_y0);
+  ph = host_visual_hash_i64(ph, g->box_x1);
+  ph = host_visual_hash_i64(ph, g->box_y1);
+  ph = host_visual_hash_i64(ph, g->text_x);
+  ph = host_visual_hash_i64(ph, g->text_y);
+  ph = host_visual_hash_i64(ph, g->text_w);
+  ph = host_visual_hash_i64(ph, g->text_h);
+  ph = host_visual_hash_i64(ph, g->border);
+  return ph;
 }
 
 
@@ -14526,6 +14966,8 @@ uint64_t host_view_visual_hash(const Host *h) {
   uint64_t ph = 1469598103934665603ULL;
   int i;
   int r;
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int W = h && h->width > 0 ? h->width * s : 0;
 
   if (!h || !h->svc || host_visual_modal_active(h))
     return 0;
@@ -14579,6 +15021,7 @@ uint64_t host_view_visual_hash(const Host *h) {
   if (v->n_panes == 0) {
     HostDiskPopupGeom lpg;
     HostRulerOptions rlo;
+    HostColumnIndicatorGeom lcig;
 
     host_ruler_options_resolve(h, NULL, &rlo);
     ph = host_visual_hash_i64(ph, rlo.enabled);
@@ -14590,6 +15033,9 @@ uint64_t host_view_visual_hash(const Host *h) {
     memset(&lpg, 0, sizeof(lpg));
     ph = host_disk_popup_scene_hash(ph, host_disk_popup_local_geom(h, &lpg) ?
                                          &lpg : NULL);
+    memset(&lcig, 0, sizeof(lcig));
+    (void)host_column_indicator_local_geom(h, W, &lcig);
+    ph = host_column_indicator_scene_hash(ph, &lcig);
   }
   for (i = 0; i < v->n_panes; i++) {
     const ServicePane *p = &v->panes[i];
@@ -14639,6 +15085,13 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_i64(ph, p->viewport_rows);
     ph = host_visual_hash_str(ph, p->view);
     ph = host_ruler_pane_hash(ph, h, ae, p);
+    {
+      HostColumnIndicatorGeom pcig;
+
+      memset(&pcig, 0, sizeof(pcig));
+      (void)host_column_indicator_service_pane_geom(h, v, p, W, &pcig);
+      ph = host_column_indicator_scene_hash(ph, &pcig);
+    }
     if (!ae)
       continue;
     ph = host_visual_hash_str(ph, ae->id);
@@ -15461,6 +15914,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     HostOutputFooterGeom out_fg;
     int out_fg_ok = 0;
     uint64_t pbase;
+    HostColumnIndicatorGeom cig;
+    uint64_t cih;
     int g0;
     int g1;
     int g;
@@ -15491,6 +15946,9 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
     is_dir = ae && ae->surface && strcmp(ae->surface, "dir") == 0;
     body_y0 = content_y0 + (is_dir ? row_h : 0);
     focused = p->id && v->active_pane && strcmp(p->id, v->active_pane) == 0;
+    memset(&cig, 0, sizeof(cig));
+    (void)host_column_indicator_service_pane_geom(h, v, p, w, &cig);
+    cih = host_column_indicator_scene_hash(1469598103934665603ULL, &cig);
     scroll_x = host_pane_scroll_x_clamped(h, v, p, ae);
     content_cols = host_pane_content_cols_for(h, p, ae);
     gutter_left = x0 + 4 * s;
@@ -15868,6 +16326,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
           rh = host_visual_hash_i64(rh, 0);
         rh = host_visual_hash_i64(rh, is_output);
       }
+      if (cig.visible && py < cig.box_y1 && py + row_h > cig.box_y0)
+        rh = host_scene_mix(rh, cih);
       out[g] = host_scene_mix(out[g], rh);
     }
   }
@@ -16336,11 +16796,15 @@ void render_buffer(Host *h, ShmBuffer *b) {
     HostModelineGeom ml_g;
     HostDiskPopupGeom local_disk_pg;
     int local_disk_ok;
+    HostColumnIndicatorGeom local_col_g;
+    int local_col_ok;
     char ml_label[256];
     const char *ml_name = "";
 
     memset(&local_disk_pg, 0, sizeof(local_disk_pg));
     local_disk_ok = host_disk_popup_local_geom(h, &local_disk_pg);
+    memset(&local_col_g, 0, sizeof(local_col_g));
+    local_col_ok = host_column_indicator_local_geom(h, cb->w, &local_col_g);
     if (host_mode_info_current(h, &ml_mi, NULL, NULL) &&
         host_core_modeline_geom(h, &ml_g)) {
       if (h->svc) {
@@ -16388,6 +16852,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
     }
     draw_buffer_rows(h, cb);
     draw_cursor(h, cb);
+    if (local_col_ok && local_col_g.visible)
+      host_draw_column_indicator(h, cb, &local_col_g);
     if (local_disk_ok)
       host_disk_popup_draw_geom(h, cb, &local_disk_pg);
     if (host_utility_on_active_pane(h)) {
@@ -16513,6 +16979,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_disk_popup_log_sync(h);
     host_log_modeline(h);
     host_log_output_footers(h);
+    host_log_column_indicators(h);
   }
   if (h->windowed_on && h->opt.quiet_log == 0) {
     printf("info service_render missing=%d payload=%zu ms=%.3f\n",

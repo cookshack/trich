@@ -2477,6 +2477,24 @@ typedef struct {
   int busy_x, busy_y, busy_w, busy_h, busy_cols;
 } HostModelineGeom;
 
+/* Bred-style `C<col>` column indicator overlay geometry (todo 167). Anchored
+ * at the top-right of the focused editable pane's content rect, in physical
+ * pixels, clipped to that rect. `col` is the 1-based display/visual column of
+ * the cursor (tabs expanded to 8-cell stops, wide chars 2 cells, combining 0,
+ * horizontal scroll does not change the document column). Visibility is 0
+ * for non-editable/unfocused/tiny/narrow panes. */
+typedef struct {
+  int visible;
+  int focused;
+  int col;
+  char text[24];
+  int text_cols;
+  int content_x0, content_y0, content_x1, content_y1;
+  int box_x0, box_y0, box_x1, box_y1;
+  int text_x, text_y, text_w, text_h;
+  int border;
+} HostColumnIndicatorGeom;
+
 
 typedef enum {
   HOST_CMD_OK = 0,
@@ -3052,6 +3070,22 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
                             const char *label, const char *dir);
+/* Todo 167 column indicator overlay helpers (host_render.c). */
+int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
+                               int clip_y1, double cell_w, int line_h,
+                               int scale, int display_col,
+                               HostColumnIndicatorGeom *g);
+int host_column_indicator_service_pane_geom(const Host *h,
+                                            const ServiceView *v,
+                                            const ServicePane *p,
+                                            int width_px,
+                                            HostColumnIndicatorGeom *g);
+int host_column_indicator_local_geom(const Host *h, int width_px,
+                                     HostColumnIndicatorGeom *g);
+void host_draw_column_indicator(Host *h, ShmBuffer *b,
+                                const HostColumnIndicatorGeom *g);
+uint64_t host_column_indicator_scene_hash(uint64_t ph,
+                                          const HostColumnIndicatorGeom *g);
 void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1);
