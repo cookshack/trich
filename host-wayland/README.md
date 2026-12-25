@@ -2071,9 +2071,10 @@ Todo 159 adds Bred-compatible `C-u` universal argument for open file at point.
 one `C-u` arms `u = 4`, consecutive `C-u` multiplies (`u = 16`, ...), and the
 next command consumes/resets it; only `u == 4` (single `C-u`) enables
 `Prompt.file atPoint` parity, so `C-u C-x C-f` detects a token while
-`C-u C-u C-x C-f` opens the normal blank prompt. Detection runs only on a
-focused editable service view (`p.view.ed`; Dir/Code/output/Markdown/etc open
-the normal blank prompt) using the service point line/UTF-8-step column and
+`C-u C-u C-x C-f` opens the normal blank prompt. Detection runs on a
+focused editable service view (`p.view.ed`, including editable transient
+shell/compile output views; Dir/Code/Markdown/etc open the normal blank
+prompt) using the service point line/UTF-8-step column and
 mirrors Bred `U.urlAt`: empty line or cursor on a space yields none; scan left
 to a space, slice the suffix, strip ANSI SGR/erase (`ESC[...m`/`K`) sequences,
 and take the first space-delimited token; `~/` expands `$HOME` (trailing `/`)
