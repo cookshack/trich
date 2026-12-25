@@ -13913,7 +13913,9 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   ph = host_visual_hash_i64(ph, h->width);
   ph = host_visual_hash_i64(ph, h->height);
   ph = host_assist_geometry_hash(ph, h);
-  ph = host_ruler_overrides_hash(ph, h);
+  /* Ruler guide state/geometry is row content (hashed per row in
+   * host_scene_build_rows), not structural head state: option/toggle or
+   * editable-view switches must stay eligible for partial row redraws. */
   ph = host_visual_hash_bytes(ph, &h->pointer_x, sizeof(h->pointer_x));
   ph = host_visual_hash_bytes(ph, &h->pointer_y, sizeof(h->pointer_y));
   ph = host_visual_hash_i64(ph, h->pointer_in);
@@ -13932,14 +13934,11 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   }
   for (i = 0; i < v->n_panes; i++) {
     const ServicePane *p = &v->panes[i];
-    const ServiceViewEntry *ae = p->view
-        ? service_view_find_entry(v, p->view) : NULL;
 
     ph = host_visual_hash_i64(ph, p->x);
     ph = host_visual_hash_i64(ph, p->y);
     ph = host_visual_hash_i64(ph, p->cols);
     ph = host_visual_hash_i64(ph, p->rows);
-    ph = host_ruler_pane_hash(ph, h, ae, p);
   }
   return ph ? ph : 1;
 }
