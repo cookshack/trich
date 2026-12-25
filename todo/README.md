@@ -1517,6 +1517,8 @@ palette baseline, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
 **Planner sync (2026-12-25 #88, trich):** main unchanged at `259556a`; active WIP **157** advanced `b16f195` (pane-resize fixture IDs, About max scroll split rows, fling reverse pane logs, unified code pane id, touch axis scroll bound, Dir key test mtimes after `72b214a`..`b16f195`) — 1 active, 3 slots open. Refresh 157 WIP/Verified `259556a`; README row/active/ready queue and sync note updated; no ready queued cards, no new cards (no new verified owner feedback). Next: wait for 157 or new owner feedback.
 
+**Planner sync (2026-12-25 #89, trich):** main advanced to `83746db`: **157** done/merged `88acaa4` (host no-tab removal/tests/docs, 19 commits rebased onto `b565d22`; ops `1b359a1` marked done + tiers manifest 209/159) and m4/m5 workflow fixture adaptations `2ca32f1`..`83746db` (single-area no-tab layout/current pane command set, remove tab-next step, Dir intermix sort selection, restore pane count 3). No active workers (0 active, 4 slots free); queue clear — all owner-feedback cards 161-168 done, no ready queued cards. Updated 157 Verified `83746db`, README active/ready queue + sync note; no new cards (no new verified owner feedback). Next: wait for new owner feedback/lead direction; lead can fill all 4 slots once new verified work is filed. Preserve 075 path-attempt policy, C host + Go logic service split, canonical contracts, 058/062/063 security/safe-action boundaries, 124 palette baseline, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
+
 ## Conflict and serialization rules
 
 ### Authoritative conflict taxonomy (applies to all current/queued/ready cards)
@@ -2038,9 +2040,9 @@ full suite once.
 
 ## Active work already in flight (do not duplicate)
 
-Active workers as of planner sync #88 2026-12-25 (main `259556a`): **157** remove tabs host WIP `b16f195` (`agent/trich-todo-157-remove-tabs-host`) — **1 active, 3 slots open**. Done: 167 `f797391`, 162 `ee3fc7f`, 164 `72b15eb`, 165 `8c17e40`, 155/161/163/166/168/156/113/107 + `bfa5698` queue baselines unchanged. **No ready queued cards** — cards 161-168 all done except active 157; next work needs new verified owner feedback or lead direction.
+Active workers as of planner sync #89 2026-12-25 (main `83746db`): **none — 0 active, 4 slots free**. Done: **157** merged `88acaa4` (host no-tab removal/tests/docs; ops `1b359a1`), plus m4/m5 workflow fixture adaptations `2ca32f1`..`83746db`; earlier 167 `f797391`, 162 `ee3fc7f`, 164 `72b15eb`, 165 `8c17e40`, 155/161/163/166/168/156/113/107 + `bfa5698` queue baselines unchanged. **Queue clear: no ready queued cards** — cards 161-168 all done; next work needs new verified owner feedback or lead direction.
 
-Owner-feedback ready queue (all p1): **none** — cards 161-168 are all done except in-flight **157** (host no-tabs WIP `0090548`). 3 slots open; waiting for new verified owner feedback/lead direction (parking-lot items remain unverified/decision-needed and are not launchable). When 157 lands, verify focused tests/PPMs and refresh tiers. Doc-only README/PROTOCOL/test-numbering edits are never launch blockers. Preserve 075 path-attempt policy, C host + Go logic service split, canonical contracts, 085/113 tiers, owner D9 budgets, 058/062/063 security/actions, per-pane modeline/current-dir/tabless contracts, 124 palette baseline, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
+Owner-feedback ready queue (all p1): **none** — cards 161-168 are all done (157 merged `88acaa4`); no active workers, 4 slots free. Waiting for new verified owner feedback/lead direction (parking-lot items remain unverified/decision-needed and are not launchable). Preserve 075 path-attempt policy, C host + Go logic service split, canonical contracts, 085/113 tiers, owner D9 budgets, 058/062/063 security/actions, per-pane modeline/current-dir/tabless contracts (156/157 landed), 124 palette baseline, and no `LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
 
 Todos 001-029 are merged (029 merged at `10e225041`,
 recorded on main `edb0d7fa4`) and the daily-driver queue is complete. Todo 028
