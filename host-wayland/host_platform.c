@@ -1955,15 +1955,70 @@ static const struct xdg_wm_base_listener wm_base_listener = {
 static void xdg_surface_configure(void *data, struct xdg_surface *xs,
                                   uint32_t serial) {
   Host *h = data;
+  int first_ack = !h->configured_acked;
 
   xdg_surface_ack_configure(xs, serial);
+  h->configured = 1;
   h->configured_acked = 1;
+  if (first_ack) {
+    printf("info configure_ack serial=%u mapped=%d\n", serial, h->mapped);
+    fflush(stdout);
+  }
 }
 
 
 static const struct xdg_surface_listener xdg_surface_listener = {
   .configure = xdg_surface_configure,
 };
+
+
+void host_toplevel_configure_state(Host *h, int32_t width, int32_t height,
+                                   int maximized, int fullscreen,
+                                   int resizing) {
+  int changed;
+  int size_changed = 0;
+
+  if (!h)
+    return;
+  changed = (h->max_state != maximized) ||
+            (h->fullscreen_state != fullscreen);
+  h->max_state = maximized;
+  h->fullscreen_state = fullscreen;
+  if (h->window_flags_applied)
+    h->window_state_configured = 1;
+  if (width > 0 && width != h->width) {
+    h->width = width;
+    changed = 1;
+    size_changed = 1;
+  }
+  if (height > 0 && height != h->height) {
+    h->height = height;
+    changed = 1;
+    size_changed = 1;
+  }
+  if (size_changed)
+    host_axis_abort_motion(h, "resize");
+  if (h->mapped) {
+    if (size_changed)
+      h->pending_resize = 1;
+    if (changed)
+      host_write_window_state(h);
+    /* A post-map configure (including a same-size GNOME workspace re-expose
+     * or maximize-state update) must schedule a deterministic full-damage
+     * present. Reallocating on same-size configure still flashes, so only a
+     * real size change sets pending_resize; the redraw path reuses buffers.
+     * Any configure also fulfills/defer-clears the post-map first-expose
+     * marker because this present is the guarantee itself. */
+    h->redraw_needed = 1;
+    h->present_force_damage = 1;
+    h->first_expose_pending = 0;
+  }
+  printf("info toplevel_configure width=%d height=%d maximized=%d "
+         "fullscreen=%d resizing=%d\n",
+         h->width, h->height, maximized, fullscreen, resizing);
+  fflush(stdout);
+  h->configured = 1;
+}
 
 
 static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
@@ -1984,40 +2039,8 @@ static void toplevel_configure(void *data, struct xdg_toplevel *toplevel,
     else if (*s == XDG_TOPLEVEL_STATE_RESIZING)
       resizing = 1;
   }
-  int changed = (h->max_state != maximized) ||
-                (h->fullscreen_state != fullscreen);
-  int size_changed = 0;
-
-  h->max_state = maximized;
-  h->fullscreen_state = fullscreen;
-  if (h->window_flags_applied)
-    h->window_state_configured = 1;
-  if (width > 0 && width != h->width) {
-    h->width = width;
-    changed = 1;
-    size_changed = 1;
-  }
-  if (height > 0 && height != h->height) {
-    h->height = height;
-    changed = 1;
-    size_changed = 1;
-  }
-  if (size_changed)
-    host_axis_abort_motion(h, "resize");
-  if (h->mapped) {
-    /* Desktop switches and maximized-state updates resend configure with the
-     * same logical size. Reallocating/attaching NULL then makes the window
-     * flash; only a real size change needs new shm buffers. */
-    if (size_changed)
-      h->pending_resize = 1;
-    if (changed)
-      host_write_window_state(h);
-  }
-  printf("info toplevel_configure width=%d height=%d maximized=%d "
-         "fullscreen=%d resizing=%d\n",
-         h->width, h->height, maximized, fullscreen, resizing);
-  fflush(stdout);
-  h->configured = 1;
+  host_toplevel_configure_state(h, width, height, maximized, fullscreen,
+                                resizing);
 }
 
 
@@ -2047,6 +2070,7 @@ static void frame_done(void *data, struct wl_callback *callback,
   HostFrameCb *fc = data;
   Host *h = fc ? fc->host : NULL;
   int frame_seq = fc ? fc->frame_seq : 0;
+  int first_done = h ? !h->frame_ready : 0;
 
   (void)time;
   if (callback)
@@ -2066,6 +2090,12 @@ static void frame_done(void *data, struct wl_callback *callback,
    * the latest committed frame. */
   if (frame_seq > 0)
     host_latency_frame_done(h, frame_seq);
+  if (first_done) {
+    printf("info frame_callback first=1 frame_seq=%d frame_pending=%d "
+           "mapped=%d\n",
+           frame_seq, h->frame_pending, h->mapped);
+    fflush(stdout);
+  }
 }
 
 
@@ -2974,13 +3004,32 @@ void host_apply_window_flags(Host *h) {
          h->fullscreen_state ? 1 : 0, h->opt.maximized, h->opt.fullscreen);
   fflush(stdout);
   host_write_window_state(h);
+  if (h->display && wl_display_flush(h->display) < 0 && errno != EAGAIN)
+    fprintf(stderr, "host: wl_display_flush failed after window flags: %s\n",
+            strerror(errno));
+}
+
+
+int host_startup_configure_ready(const Host *h) {
+  return h && h->configured && h->configured_acked;
+}
+
+
+int host_first_expose_ready(Host *h) {
+  if (!h || !h->first_expose_pending || !h->mapped || !h->buffers_allocated)
+    return 0;
+  if (h->pending_resize)
+    return 0;
+  if ((h->opt.maximized || h->opt.fullscreen) && !h->window_state_configured)
+    return 0;
+  return host_present_ready(h);
 }
 
 
 int wait_configure(Host *h) {
   double deadline = now_ms() + 3000.0;
 
-  while (!h->configured && !host_stop_requested()) {
+  while (!host_startup_configure_ready(h) && !host_stop_requested()) {
     double rem = deadline - now_ms();
     int r;
 
@@ -2993,6 +3042,13 @@ int wait_configure(Host *h) {
       fprintf(stderr, "host: Wayland dispatch failed waiting configure\n");
       return -1;
     }
+  }
+  /* Flush the ack_configure queued by the configure listener before buffers
+   * are allocated or the first buffer commit is prepared. */
+  if (h->display && wl_display_flush(h->display) < 0 && errno != EAGAIN) {
+    fprintf(stderr, "host: wl_display_flush failed after configure ack: %s\n",
+            strerror(errno));
+    return -1;
   }
   printf("info window=wayland app_id=trich title=trich "
          "logical=%dx%d scale=%d configure_serial_acked=%d\n",
@@ -3061,6 +3117,8 @@ int host_apply_pending_resize(Host *h) {
     if (buffer_alloc_all(h) != 0)
       return -1;
     h->redraw_needed = 1;
+    h->present_force_damage = 1;
+    h->first_expose_pending = 0;
   }
   else if (h->pending_resize && !h->mapped) {
     h->pending_resize = 0;
@@ -3108,11 +3166,17 @@ static void host_verify_buffer_parity(Host *h, const ShmBuffer *b,
 static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
   ShmBuffer *b;
   HostFrameCb *fc;
+  int force_damage;
   int damage_full;
   int damage_rows;
   int parity_pixels;
   int parity_rows;
 
+  if (first && !h->configured_acked) {
+    fprintf(stderr,
+            "host: first present requires an acked xdg_surface configure\n");
+    return -1;
+  }
   /* Pick up queued configure events (for example a maximize request sent just
    * after the first frame) before committing another buffer at the old size,
    * which xdg-shell rejects when the toplevel is now maximized. */
@@ -3120,6 +3184,7 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
     return -1;
   if (host_apply_pending_resize(h) != 0)
     return -1;
+  force_damage = h->present_force_damage;
   layout_sync(h);
   host_cursor_refresh(h, "redraw");
   b = pick_buffer(h);
@@ -3131,13 +3196,13 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
   host_latency_render_begin(h);
   render_buffer(h, b);
   host_latency_render_end(h);
-  if (!first && h->frame_full == 0 && h->frame_damage_full == 0 &&
-      h->frame_dirty_n == 0) {
+  if (!first && !force_damage && h->frame_full == 0 &&
+      h->frame_damage_full == 0 && h->frame_dirty_n == 0) {
     /* No visible row changed: skip attach/commit entirely. */
     h->redraw_needed = 0;
     return 0;
   }
-  damage_full = h->frame_full || h->frame_damage_full;
+  damage_full = force_damage || h->frame_full || h->frame_damage_full;
   damage_rows = 0;
   if (damage_full)
     damage_rows = b->h;
@@ -3176,10 +3241,11 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
   else if (!h->opt.quiet_log) {
     printf("info redraw buffer=%dx%d ink_pixels=%ld buffer_ink_pixels=%ld "
            "rows=%d cols=%d cursor_col=%d cursor_line=%d scroll=%d "
-           "scroll_x=%d full=%d bands=%d\n",
+           "scroll_x=%d full=%d bands=%d force=%d\n",
            b->w, b->h, h->ink_pixels, h->buffer_ink_pixels, h->vis_rows,
            h->vis_cols, h->cursor_x, h->cursor_y, h->scroll_top,
-           h->scroll_left, h->frame_full, h->frame_dirty_n);
+           h->scroll_left, h->frame_full, h->frame_dirty_n,
+           force_damage ? 1 : 0);
     fflush(stdout);
   }
   if (!commit) {
@@ -3187,6 +3253,7 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
      * copied to both idle shm buffers by render_buffer), logs are identical;
      * skip compositor attach/commit and frame-callback pacing. */
     h->redraw_needed = 0;
+    h->present_force_damage = 0;
     return 0;
   }
   wl_surface_set_buffer_scale(h->surface, (int32_t)h->scale);
@@ -3237,9 +3304,20 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
     h->scroll_async_frame_sent = 0;
   }
   h->redraw_needed = 0;
+  h->present_force_damage = 0;
+  if (!first)
+    h->first_expose_pending = 0;
   if (wl_display_flush(h->display) < 0) {
     fprintf(stderr, "host: wl_display_flush failed: %s\n", strerror(errno));
     return -1;
+  }
+  if (first) {
+    h->mapped = 1;
+    h->first_expose_pending = 1;
+    printf("info present_commit first=1 mapped=1 buffer=%dx%d "
+           "damage_full=%d frame_pending=%d flush=ok\n",
+           b->w, b->h, damage_full ? 1 : 0, h->frame_pending);
+    fflush(stdout);
   }
   host_latency_frame_present(h);
   if (first)
@@ -3249,7 +3327,10 @@ static int present_frame_impl(Host *h, int first, int dump_ppm, int commit) {
       fprintf(stderr, "host: wl_display_roundtrip failed on first present\n");
       return -1;
     }
-    h->mapped = 1;
+    printf("info present_roundtrip first=1 mapped=1 frame_pending=%d "
+           "pending_resize=%d redraw=%d\n",
+           h->frame_pending, h->pending_resize, h->redraw_needed);
+    fflush(stdout);
     mark(&h->tm, "first_present");
   }
   if (dump_ppm && h->opt.ppm_path) {

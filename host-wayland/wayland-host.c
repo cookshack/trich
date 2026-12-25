@@ -5075,6 +5075,14 @@ static int redraw_if_needed(Host *h) {
   host_scroll_flush(h);
   if (host_apply_pending_resize(h) != 0)
     return -1;
+  if (host_first_expose_ready(h)) {
+    h->first_expose_pending = 0;
+    h->redraw_needed = 1;
+    h->present_force_damage = 1;
+    printf("info first_expose trigger=post_map mapped=1 frame_pending=%d\n",
+           h->frame_pending);
+    fflush(stdout);
+  }
   host_cursor_refresh(h, "redraw");
   if (h->redraw_needed && host_present_ready(h)) {
     int pr = present_frame(h, 0, h->svc != NULL && h->opt.ppm_final);
@@ -5165,7 +5173,8 @@ static int event_loop(Host *h) {
        * While frame pacing or buffer rotation blocks it, poll must sleep
        * until the compositor frame-done/release or service/input fd becomes
        * readable instead of burning CPU in a zero-timeout loop. */
-      if (bench_ran || (h->redraw_needed && host_present_ready(h)))
+      if (bench_ran || (h->redraw_needed && host_present_ready(h)) ||
+          host_first_expose_ready(h))
         timeout = 0;
       else if (lat_timeout >= 0 && (timeout < 0 || lat_timeout < timeout))
         timeout = lat_timeout;

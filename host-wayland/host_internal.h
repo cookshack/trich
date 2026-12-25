@@ -1943,6 +1943,14 @@ struct Host {
   int fullscreen_state;
   int window_flags_applied;
   int window_state_configured;
+  /* Post-map first-expose guarantee (todo 171): after the initial mapped
+   * commit, schedule one full-damage re-present from the event loop so a
+   * compositor that ignored/deferred the initial commit still paints without
+   * waiting for an external expose/workspace switch. */
+  int first_expose_pending;
+  /* Force the next mapped present to attach/damage full even if no scene row
+   * changed (configure/re-expose/post-map presentation guarantee). */
+  int present_force_damage;
 
   ShmBuffer buffers[2];
   int buffers_allocated;
@@ -3991,6 +3999,11 @@ int shape_text(Host *h);
 int host_zoom_by(Host *h, int delta);
 int host_zoom_key(Host *h, const char *seq);
 void host_apply_window_flags(Host *h);
+int host_startup_configure_ready(const Host *h);
+void host_toplevel_configure_state(Host *h, int32_t width, int32_t height,
+                                   int maximized, int fullscreen,
+                                   int resizing);
+int host_first_expose_ready(Host *h);
 int wait_configure(Host *h);
 int host_apply_pending_resize(Host *h);
 void host_test_arm_pending_frame_cb(Host *h);
