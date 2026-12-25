@@ -1,6 +1,6 @@
 # 172 — Close x icons use regular text color (not red error color), like Bred
 
-Status: queued: ready (owner feedback 2026-12-25; planner sync #90) — owner: make the x icons regular color like Bred. the red is for things like errors that need attention.
+Status: done 2026-12-25 — merged `49c7234` (rebased 1198c88 onto 44494c3): window close uses `text_dim` matching other controls; modeline/Dir header close use focused `text_emph`/unfocused `text_primary`; no close icon uses SYN_ERROR red; shared 168 glyph geometry/stroke/scale/clipping/hit/visibility preserved, Dir clear tick and other error red uses unchanged; updated 195 (all palettes/focus/hover/scale2/window/modeline/Dir red-absence), 161/197, host_unit 1262/0, README/TEST-COVERAGE. Worker focused 195/161/127/129/177/196/197/075 PASS twice (serial reruns documented), full host attempt hit unrelated 184 timeout flake then 184 serial PASS; lead post-rebase host-unit 1262/0 + focused 195/161/197 PASS, canonical rebuilt fresh, tiers unchanged. Residual: full host parallel flake 075/129/184 passed serial; no new test number (195 extended).
 Priority: p1
 Area: host close-x glyph color / window control + modeline + Dir header close icons / palette semantics / tests+docs
 Verified against: main `6149ae7` (2026-12-25; planner sync #90; no active workers; includes merged 168 shared close-x glyph `48aebf9` and 129/161 modeline baselines)
