@@ -23,6 +23,12 @@ chmod 700 "$M7T5_RUNTIME"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$M7T5_WORK/parser.go"
 printf 'one\ntwo\nthree\n' >"$M7T5_WORK/sub/util.go"
 printf 'notes\n' >"$M7T5_WORK/notes.txt"
+# Make the sub directory newest so default time-desc (intermingled dirs/files)
+# selects it first for the Enter/^ navigation check.
+touch "$M7T5_WORK/sub"
+# Make sub genuinely newest so the intermingled time-desc first row is the
+# directory selected for the Enter/^ navigation checks below.
+touch "$M7T5_WORK/sub"
 "$GO_WRAPPER" --service socket --runtime-dir "$M7T5_RUNTIME" \
   --work "$M7T5_WORK" --context-id ctx-host-m7t5 --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
@@ -75,14 +81,14 @@ key s
 key s
 key s
 key n
-dir select 1
-key m
-key m
-key u
-key u
 dir select 0
 key m
+key m
+key u
+key u
 dir select 2
+key m
+dir select 1
 key m
 key t
 key U
@@ -262,19 +268,19 @@ eq(field(listing(23), 'entries'), '3', 'filter clear entries')
 
 // s n/s s chords via combined sequence and pending s prefix.
 req(24, /op=dir .*"action":"sort","value":"size"/, 'key s s sort size')
-eq(field(listing(24), 'sort'), 'size', 's s sort size listing')
+eq(field(listing(24), 'sort'), 'size-asc', 's s sort size listing')
 req(25, /op=dir .*"action":"sort","value":"name"/, 'key s n sort name')
-eq(field(listing(25), 'sort'), 'name', 's n sort name listing')
+eq(field(listing(25), 'sort'), 'name-asc', 's n sort name listing')
 one(step(26).pending, /^info core pending=s$/, 'key s pending prefix')
 req(27, /op=dir .*"action":"sort","value":"size"/, 'pending s + s sort size')
-eq(field(listing(27), 'sort'), 'size', 'pending s s listing')
+eq(field(listing(27), 'sort'), 'size-asc', 'pending s s listing')
 one(step(28).pending, /^info core pending=s$/, 'second key s pending prefix')
 req(29, /op=dir .*"action":"sort","value":"name"/, 'pending s + n sort name')
-eq(field(listing(29), 'sort'), 'name', 'pending s n listing')
+eq(field(listing(29), 'sort'), 'name-asc', 'pending s n listing')
 
 // Marks: m adds current only (idempotent), u removes current only, U clears,
 // t toggles every visible row's mark.
-req(30, /op=dir .*"action":"select","index":1/, 'select notes')
+req(30, /op=dir .*"action":"select","index":0/, 'select notes')
 req(31, /op=dir .*"action":"mark".*"view":"view-\d+"/, 'm mark notes')
 eq(markCount(31), 1, 'm mark count')
 eq(field(listing(31), 'marks'), work + '/notes.txt', 'm marks notes')
@@ -286,7 +292,7 @@ eq(field(listing(33), 'marks'), '', 'u clears current mark')
 eq(markCount(34), 0, 'u on unmarked row no-op')
 req(36, /op=dir .*"action":"mark"/, 'm mark sub')
 eq(field(listing(36), 'marks'), work + '/sub', 'start sub mark')
-req(37, /op=dir .*"action":"select","index":2/, 'select parser')
+req(37, /op=dir .*"action":"select","index":1/, 'select parser')
 req(38, /op=dir .*"action":"mark"/, 'm mark parser')
 eq(field(listing(38), 'marks'), work + '/parser.go,' + work + '/sub', 'two marks')
 eq(markCount(39), 3, 't toggle visible rows')

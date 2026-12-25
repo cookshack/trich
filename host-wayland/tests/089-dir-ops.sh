@@ -75,13 +75,13 @@ dir show-hidden false
 dir show-hidden
 dir select 5
 key T
-dir select 4
+dir select 3
 key m
-dir select 0
+dir select 4
 key m
 key T
 key U
-dir select 3
+dir select 2
 key M
 text 0600
 key Enter
@@ -117,7 +117,7 @@ dir reveal $HDO_WORK/visible.txt
 key l
 text linked.txt
 key Enter
-dir select 3
+dir select 2
 key m
 key l
 key U
@@ -287,7 +287,7 @@ eq(field(l, 'backup'), '0', 'default backup entry count')
 eq(field(l, 'entries'), '4', 'default visible entries')
 one(step(3).pending, /^info core pending=s$/, 'pending s prefix')
 req(4, /op=dir .*"action":"sort","value":"name"/, 's n sort name')
-eq(field(listing(4), 'sort'), 'name', 's n sort listing')
+eq(field(listing(4), 'sort'), 'name-asc', 's n sort listing')
 one(step(5).pending, /^info core pending=s$/, 'pending s before h')
 req(6, /op=dir .*"action":"show-hidden"/, 's h show-hidden request')
 l = listing(6)
@@ -331,9 +331,9 @@ req(17, /op=dir .*"action":"select","index":5/, 'select visible')
 req(18, new RegExp('op=dir .*"action":"touch","path":"' + wesc + '/visible.txt","view":"view-\\d+"'), 'T selected touch request')
 one(step(18).dirresp, new RegExp('service_dir_response .* action=touch .*target="' + wesc + '/visible.txt"'), 'selected touch response target')
 one(step(18).dirops, new RegExp('host_dir_op action=touch source=key target="' + wesc + '/visible.txt" .*response_ok=1'), 'selected touch log')
-req(19, /op=dir .*"action":"select","index":4/, 'select old')
+req(19, /op=dir .*"action":"select","index":3/, 'select old')
 req(20, /op=dir .*"action":"mark"/, 'mark old')
-req(21, /op=dir .*"action":"select","index":0/, 'select sub')
+req(21, /op=dir .*"action":"select","index":4/, 'select sub')
 req(22, /op=dir .*"action":"mark"/, 'mark sub')
 const touchReqs = step(23).reqs.filter(x => /op=dir .*"action":"touch"/.test(x))
 eq(touchReqs.length, 2, 'key T marked touch count')
@@ -346,7 +346,7 @@ one(step(23).dirops, new RegExp('host_dir_op action=touch source=key target="' +
 req(24, /op=dir .*"action":"clear-marks"/, 'U clear marks before chmod')
 
 // Chmod prompt on a dangling escape symlink: empty prefill, service error.
-req(25, /op=dir .*"action":"select","index":3/, 'select badlink')
+req(25, /op=dir .*"action":"select","index":2/, 'select badlink')
 one(step(26).prompts, new RegExp('host_prompt active=1 kind=dir-chmod target=' + wesc + '/badlink .*text="" event=open$'), 'chmod prompt open badlink')
 none(step(26).reqs, /op=dir /, 'chmod prompt open no request')
 one(step(26).dirops, new RegExp('host_dir_op action=chmod source=key target="' + wesc + '/badlink" mode= .*reason=prompt_open'), 'chmod prompt open log empty prefill')
@@ -428,7 +428,7 @@ one(step(60).results, /host_prompt_result kind=dir-link action=submit target="li
 one(step(60).dirops, /host_dir_op action=link source=prompt target="linked.txt" .*link_target="[^"]*\/visible\.txt" .*response_ok=0 code=already_exists/, 'link existing error host_dir_op')
 
 // Link with marks rejects cleanly; clear marks then touch via command.
-req(61, /op=dir .*"action":"select","index":3/, 'select badlink for mark')
+req(61, /op=dir .*"action":"select","index":2/, 'select badlink for mark')
 req(62, /op=dir .*"action":"mark"/, 'mark badlink')
 one(step(63).dirops, /host_dir_op action=link source=key .*ok=0 response_ok=0 .*reason=clear_marks_first/, 'link marks rejection')
 none(step(63).prompts, /kind=dir-link .*event=open/, 'link marks no prompt')
@@ -464,6 +464,7 @@ req(76, /op=dir .*"action":"show-hidden"/, 's h off after ops')
 eq(field(listing(76), 'show_hidden'), '0', 'show hidden off')
 eq(field(listing(76), 'entries'), '7', 'hidden off entries after ops')
 req(78, /op=dir .*"action":"sort","value":"size"/, 's s sort size')
+eq(field(listing(78), 'sort'), 'size-asc', 's s sort size listing')
 req(80, /op=dir .*"action":"sort","value":"time"/, 's t sort time')
 eq(field(listing(80), 'sort'), 'time-desc', 's t sort time listing')
 req(82, /op=dir .*"action":"sort","value":"name"/, 's n sort name')

@@ -19,7 +19,9 @@ mkdir -p "$M6_RUNTIME" "$M6_WORK/sub" "$M6_STEPS"
 chmod 700 "$M6_RUNTIME"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$M6_WORK/parser.go"
 printf 'a\n' >"$M6_WORK/a.txt"
-printf 'bb\n' >"$M6_WORK/b.txt"
+# Distinct size vs name ordering: size-asc interleaves parser.go before the
+# larger b.txt, while name-asc keeps a.txt,b.txt,parser.go.
+printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n' >"$M6_WORK/b.txt"
 printf 'package sub\n' >"$M6_WORK/sub/util.go"
 "$GO_WRAPPER" --service socket --runtime-dir "$M6_RUNTIME" --work "$M6_WORK" \
   --context-id ctx-host-m6 --role command --subscribe-queue 8 \
@@ -167,10 +169,10 @@ function eq(got, want, msg) {
   status(1, new RegExp('status: Dir ' + wesc))
 }
 req(3, /"action":"sort","value":"size","view":"view-\d+"/)
-eq(listing(3).sort, 'size', 'key s s sort size')
+eq(listing(3).sort, 'size-asc', 'key s s sort size')
 status(3, new RegExp('status: Dir ' + wesc))
 req(4, /"action":"sort","value":"name","view":"view-\d+"/)
-eq(listing(4).sort, 'name', 'key s n sort back to name')
+eq(listing(4).sort, 'name-asc', 'key s n sort back to name')
 prompt(5, new RegExp('kind=dir-filter target=' + wesc + ' session= text="" event=open$'))
 status(5, /Host prompt \[dir-filter\]/)
 prompt(6, /kind=dir-filter .*text="txt" event=edit$/)
@@ -183,7 +185,7 @@ req(9, /"action":"filter","value":"txt","view":"view-\d+"/)
   eq(l.filter, 'txt', 'filter submit listing filter')
   eq(l.entries, 2, 'filter submit listing entries')
   eq(l.lines, 2, 'filter submit listing lines')
-  eq(l.sort, 'name', 'filter submit keeps sort')
+  eq(l.sort, 'name-asc', 'filter submit keeps sort')
 }
 status(9, new RegExp('status: Dir ' + wesc + '  Filter: txt'))
 prompt(10, /kind=dir-filter .*text="txt" event=open$/)
@@ -231,10 +233,10 @@ req(22, /"action":"filter","value":""/)
   eq(l.lines, 4, 'script dir filter clear lines')
 }
 req(23, /"action":"sort","value":"size"/)
-eq(listing(23).sort, 'size', 'script dir sort size')
+eq(listing(23).sort, 'size-asc', 'script dir sort size')
 status(23, new RegExp('status: Dir ' + wesc))
 req(24, /"action":"sort","value":"name"/)
-eq(listing(24).sort, 'name', 'script dir sort name')
+eq(listing(24).sort, 'name-asc', 'script dir sort name')
 status(24, new RegExp('status: Dir ' + wesc))
 NODE
 check_ppm_ink "$M6_STEPS/step-04.ppm" 800 400 100
