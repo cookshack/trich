@@ -4,7 +4,7 @@ Status: in flight: agent/trich-todo-113-runner-stability WIP `4f2a38c` (2026-12-
 Priority: p1
 Area: test reliability / direct runner defaults / timing-sensitive flakes /
 worker runbook
-Verified against: main `bfa5698` (2026-12-25; planner sync #78; 107/113/155/156 in flight, 157 ready; 098/103/105/108/109/110/117/118/119/122 reconciled done in main; includes 142 `a6ab09d`, 146 `8fe5790`, 150 `6f8facf`, 104/153/154/160 merged baselines)
+Verified against: main `09062c5` (2026-12-25; planner sync #79; 107/113/155/156 in flight; 157 + owner-feedback 161-168 ready; includes merged 129/154/160 + bfa5698 queue reconcile bases)
 Touches: `host-wayland/{Makefile,test-headless.sh,tests/run.sh,README.md}`,
 `logic-go/{test.sh,README.md}`, `bench/{README.md,TEST-TIERS.md,timing wording}`;
 optional `m5/check.mjs` only if a verified orchestration bug.

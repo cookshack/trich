@@ -3,7 +3,7 @@
 Status: in flight: agent/trich-todo-107-isearch-exit WIP `42eed7f` (2026-12-25; planner sync #78) — owner feedback 2026-12-24: isearch exits on non-search keys/commands like Trich (`C-f` ends isearch and moves forward); 099/101/106/111/116/120/121/125/127/064/070 merged baselines; WIP `42eed7f` search-local printable wins over profile bindings
 Priority: p1
 Area: editor incremental search / prompt key dispatch / keymap parity
-Verified against: main `bfa5698` (2026-12-25; planner sync #78; 107/113/155/156 in flight, 157 ready; 098/103/105/108/109/110/117/118/119/122 reconciled done in main; includes 142 `a6ab09d`, 146 `8fe5790`, 150 `6f8facf`, 104/153/154/160 merged baselines)
+Verified against: main `09062c5` (2026-12-25; planner sync #79; 107/113/155/156 in flight; 157 + owner-feedback 161-168 ready; includes merged 129/154/160 + bfa5698 queue reconcile bases)
 Touches: `logic-go/{core.go,editkeys.go,editops.go if needed,PROTOCOL.md,README.md,*_test.go,editor-keymap-check.mjs,test.sh}`;
 `host-wayland/{host_input.c,host_render.c if status/settle needs
 adjustment,README.md,tests/010-core-host.sh,test-keys.sh,affected tests}`;
