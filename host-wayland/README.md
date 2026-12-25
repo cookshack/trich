@@ -278,7 +278,7 @@ no new dependencies.
   keys/timeout, hot/quiet/cleared status PPM, direct `code` focus/create and
   `code_unavailable` failure yell/no-blank, last-tab close to hidden-bar/tabless live
   tab state legacy and windowed), plus close-buffer parity coverage (`C-x k`/
-  `close buffer` removes the buffer and all views, close-tab still closes only
+  `close buffer` is global across all surfaces incl Code/container-backed/output/processes/prompt/builtin/Dir/Markdown/editable; removes the buffer and all views, dirty y/n save-success prompt, close-tab still closes only
   a tab, dirty `y`/`n`/Esc/save-failure/read-only discard prompt evidence,
   hidden-bar/tabless close-buffer fallback and legacy 0-tab restore state, split/multi-view
   fallback, key metadata/describe-key/A-x, PPM and token non-leak), plus
@@ -1930,13 +1930,17 @@ mutation, or seq bump.
 
 Commands:
 
-- Editable/Dir/global: `save`, `open file`, `parent`, `split` (horizontal pane
+- Global/all surfaces: `save`, `open file`, `parent`, `split` (horizontal pane
   split, top/bottom, matching Electron), `split frame` / `frame split` (vertical
   side-by-side frame split), `pane close`, `pane max`, `pane next` (unbound
   A-x/script command; `C-o` is `pane next or split`), `add tab` (`C-t`; clones
   the active area tab layout into a new tab and activates it), `next tab`,
-  `close buffer` (`C-x k`, focused
-  editable or Dir; removes the buffer and all its views, not just a tab), `close tab`
+  `close buffer` (`C-x k`, context service+core, modes global; works on every
+  focused buffer/view incl Code/external session cleanup via shared supervisor
+  stop, output cancel, processes sampler stop, prompt/special/builtin/Dir/
+  Markdown/editable; dirty editable confirms saves only on success; supervisor
+  failure stays open with `supervisor_error`/no mutation/retryable; removes all
+  views of the buffer, not just a tab), `close tab`
   (unbound by default; closes only the active area tab), `previous tab` (`C-x C-p`),
   `switch to buffer`
   (`C-x b`), `switch to next buffer`, `switch to previous buffer`,

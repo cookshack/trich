@@ -127,7 +127,8 @@
       "165-code-profile-defaults.sh",
       "166-modified-on-disk-popup.sh",
       "167-prompt-panel.sh",
-      "168-dir-profile-go.sh"
+      "168-dir-profile-go.sh",
+      "171-close-all-buffers.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -240,14 +241,15 @@
       "165-code-profile-defaults.sh",
       "166-modified-on-disk-popup.sh",
       "167-prompt-panel.sh",
-      "168-dir-profile-go.sh"
+      "168-dir-profile-go.sh",
+      "171-close-all-buffers.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 107,
+      "feature": 108,
       "toplevel": 5,
-      "full": 112,
-      "fast": 104
+      "full": 113,
+      "fast": 105
     }
   },
   "logic_go": {
