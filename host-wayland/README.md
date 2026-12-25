@@ -202,6 +202,7 @@ no new dependencies.
   hide, core/no-service fallback, partial/full redraw PPM byte parity,
   bounded content-free logs/hash and token/secret non-leak.
 - `tests/199-modeline-dir-link.sh` — todo 170 editable/core modeline
+- `tests/200-initial-window-presentation.sh` — todo 171 initial-window presentation/configure-ack/post-map first-expose redraw regression; real GNOME checklist and presentation contract are in `STARTUP-PRESENTATION.md`.
   right-dir per-segment links: home-shortened display preserved, each rendered
   component opens its absolute directory via existing `open-dir` request,
   separators/`~`/tail-fit ellipsis non-link, hover background highlight and

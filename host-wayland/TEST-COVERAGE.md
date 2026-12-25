@@ -1,6 +1,6 @@
 # Host-wayland test coverage matrix
 
-Current coverage for main `7928111` (includes todo 154 logic output-editable
+Current coverage for main `03a9943` (includes todo 154 logic output-editable
 buffers, todo 160 native right-click context menu `184-context-menu.sh`,
 todo 153 pointer cursor reset `188-pointer-cursor-reset.sh`, test 163
 top-options-polish, test 164 symbol-polish overlay UX, todo 064 top-bench and
@@ -15,18 +15,18 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 133 | 129 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 134 | 130 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 61 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **210** | **160** |
+| **total mapped entries** | **211** | **161** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **138**
-  cases: 133 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **139**
+  cases: 134 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **129 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **130 feature
   scripts** and explicitly skips 4 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`,
   `101-messages.sh`, and `186-spell-word-at-point.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -34,9 +34,9 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 61 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **210 full / 160 fast**.
+  mapped entries are **211 full / 161 fast**.
 - Coverage parity: counts above include new `192-output-editable.sh` and
-  `195-close-x-icon-match.sh` (`full=210`, `fast=158`, host `127/136`, logic
+  `195-close-x-icon-match.sh` (`full=211`, `fast=158`, host `127/136`, logic
   `27/61`, m5 `4/11`); lead updates `bench/test-tiers.json` to list them
   before `node bench/test-coverage.mjs` passes again.
 
@@ -73,7 +73,7 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `133` current feature scripts are listed below, including recovered
+- All `134` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -236,6 +236,7 @@ by both full and `--fast`; `full only (# fast: 0)` means skipped only by
 | `197-modeline-fill.sh` | fast + full | E2E real-Wayland | Todo 165 Bred-style modeline fill: PPM probes assert modeline bottom row is uniform `status_bg` with no `status_border`/`pane_focus_border` strip across focused/unfocused/split, Dir headers, output busy/exit modelines, core/no-service, all four palettes and scale=2 private Weston, while mode/save/close icons, labels, dir links and path text remain visible; host unit test checks row fill across all palettes/focus/scale. |
 | `198-column-indicator.sh` | fast + full | E2E real-Wayland | Todo 167/169 Bred-style column indicator overlay (`C<col>`) at the top-right of focused editable pane content (service panes + core local fallback), 0-based display/visual column (flush-left `C0`, column 1 `C1`, column 10 `C10`) across motions/edits/tab stops/wide chars/h-scroll, pointer click-through, prompt panel + context menu overlay precedence, split focus swap and non-editable Dir hiding, all four palettes, scale=2 private Weston, narrow/tiny hide, live theme update, partial/full redraw PPM byte parity, bounded content-free logs/hash and token/secret non-leak. |
 | `199-modeline-dir-link.sh` | fast + full | E2E real-Wayland | Todo 170 editable/core modeline right-dir per-segment links: home-shortened display preserved, each rendered component opens its absolute directory via existing open-dir request, separators/`~`/tail-fit ellipsis non-link, hover background highlight and hand cursor, tail truncation mapping, split focus, four palettes, scale=2 private Weston, core/no-service no-op boundary, PPM/log/pointer evidence and token/home-path non-leak. |
+| `200-initial-window-presentation.sh` | fast + full | E2E real-Wayland | Todo 171 initial-window presentation reliability: exit-after-ready configure/ack/commit/flush/roundtrip/PPM ordering, five live event-loop launches asserting post-map `first_expose` + forced full-damage redraw + frame callback without frame-wait timeout, maximized configure-gated redraw, bounded safe startup logs; GNOME repro checklist in `STARTUP-PRESENTATION.md`. |
 | `192-output-editable.sh` | fast + full | E2E real-Wayland | Todo 155 host shell/compile output views as regular editable buffers: gutter/active-line/cursor/selection render, motion/edit/delete/newline/mark/selection/clipboard/yank/kill/undo/redo/editops commands, stream append point/mark/selection preservation, rerun clear, Compile n/p/e/o/Enter/Space/Backspace diagnostics/footer overrides vs Shell g running self-insert/exited rerun precedence, q bury/close-buffer/shell interrupt, save/save-as/revert local `not_file_buffer` no-disk/no-prompt yells, read-only denial/no point/seq mutation, pointer drag selection/cursor text+default/footer no-op/middle PRIMARY paste PPM, legacy+windowed views, light/modern/narrow/split/hidden-tab/scale2 PPM/footer/modeline, secret/token non-leak. |
 | `196-active-line-cursor-orange.sh` | fast + full | E2E real-Wayland | Todo 164 active-line underline + cursor share the focused current-line gutter number orange (`active_line == cursor == gutter_active_fg`): core-local and service editable PPM probes across Solarized dark/light and modern dark/light, focused underline/cursor/gutter-number color parity, inactive-pane `active_line_dim` underline and documented dim-blue inactive gutter number, split focus swap, live theme switch, edit-cursor PPM change, token/secret non-leak. |
 | `193-no-tab-host.sh` | fast + full | E2E real-Wayland | Todo 157 focused host no-tab slice: no area tab bar/row/colors/icons/geometry/hit/cursor/logs, panes y=0 full rows with top modeline at content_top, no `op=tab`, no `host_tab_bar`/`host_tab_action`/`host_dir_tab`/`tab_icon`, command registry/A-x/describe-key omit tab commands and old `C-t`/`A-1..A-9`/`C-x C-p` keys are unbound safe no-ops; C-x b/buffers/bury/ring/close-buffer + pane split/focus/resize/history + open-file/Dir/runline/compile/builtin stay live; legacy/windowed-light/narrow PPMs no full-width tab fill, token non-leak. |
@@ -447,6 +448,9 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/199-modeline-dir-link.sh` is the todo 170 editable/core modeline
   right-dir per-segment open-dir link coverage (lead updates counts/bench
   manifest).
+  `tests/200-initial-window-presentation.sh` is the todo 171 deterministic
+  initial Wayland presentation/configure-ack/post-map redraw coverage
+  (GNOME checklist in `STARTUP-PRESENTATION.md`).
 
 ## Fast/full classification summary
 
