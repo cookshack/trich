@@ -234,8 +234,8 @@ const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = blank()
 function blank() {
-  return { commands: [], lists: [], outputs: [], panes: [], reqs: [],
-           overlays: [], runlines: [], prompts: [], results: [] }
+  return { commands: [], lists: [], outputs: [], footers: [], panes: [],
+           reqs: [], overlays: [], runlines: [], prompts: [], results: [] }
 }
 function fail(m) { console.error('test: runline ' + process.env.MODE + ' ' + m); process.exit(1) }
 function one(list, re, desc) {
@@ -250,6 +250,7 @@ for (const line of lines) {
   if (line.startsWith('info host_command kind=')) pending.commands.push(line)
   else if (line.startsWith('info host_command_list ')) pending.lists.push(line)
   else if (line.startsWith('info service_output ')) pending.outputs.push(line)
+  else if (line.startsWith('info host_output_footer ')) pending.footers.push(line)
   else if (line.startsWith('info service_pane ')) pending.panes.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info execute_overlay ')) pending.overlays.push(line)
@@ -391,6 +392,12 @@ if (runlineField(step(55), 'tabs') !== repeatTabs ||
 if (step(55).title !== "Shell: printf 'other-line\\n'")
   fail('different line title mismatch: ' + step(55).title)
 one([ step(56).line ], /active_kind=output active_title="Shell: printf 'other-line\\n'"/, 'different line output active')
+// Todo 152: runline/run-code/run-region output views carry busy/exit footer
+// and modeline indicator in both legacy and windowed modes.
+const allFooters = steps.flatMap(st => st ? st.footers : [])
+one(allFooters, /^info host_output_footer .*kind=shell state=busy running=1 .* footer_visible=1 .* footer_bg=1 footer_icon=wave footer_text="BUSY" .* modeline_busy="busy" /, 'runline busy footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'runline exit 0 footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=7 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=cross footer_text="7" .* modeline_busy="exit 7" /, 'runline exit 7 footer/modeline')
 
 if (process.env.MODE === 'windowed') {
   const all = Fs.readFileSync(process.env.DIR + '/run.out', 'utf8')

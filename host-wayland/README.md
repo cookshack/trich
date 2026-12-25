@@ -2312,7 +2312,11 @@ tree-sitter palette table. JSON mirrors/metadata live in
 `syntax/palette/{solarized_tokens,modern_tokens,palette_ui}.json` and are
 checked against the C registry by `syntax/palette/check_palette.py` (JSON/C
 parity, WCAG contrast against every background, pairwise distinctness,
-duplicate-color checks, modern neutral-light check).
+duplicate-color checks, modern neutral-light check). `prompt_bg` is also
+the host mapping for the Bred shell/compile busy background `--clr-busy`
+(`--clr-fill-aux-light`): Solarized dark `#084048` / light `#e8ead8` match
+Bred exactly, with modern dark `#1c2128` / light `#f6f8fa`; no new palette
+token or theme-engine change is added.
 
 A theme is per host window/session only: no persistence, no service context/
 `apply` request, no seq bump, and no change to canonical v0 `.state`/`.frame`/
@@ -3401,6 +3405,41 @@ the clicked output line (or the top visible line), jumping only when that line
 is a diagnostic. Headless coverage: `test-shell-compile.sh` (existing behavior)
 and `test-shell-errors.sh` (Go/gcc multi-error formats, stop/skip, A-x/script/
 keys, Enter, missing/escape, legacy + windowed reveal, token non-leak).
+
+## Shell/compile output busy/done footer and modeline indicator
+
+Shell/compile (`scib`/compile) output panes render a pinned bottom footer row
+inside the pane (Bred `.shell-exit-w`) below the scrollable output body. While
+`output_running`, a wave icon + `BUSY`
+on `prompt_bg` (the `--clr-busy` / `--clr-fill-aux-light` mapping above); after
+exit 0 a check icon + bold `0`; nonzero exit a cross icon + bold exit code;
+spawn/error a skull icon + `ERR <bounded safe message>` (control-free,
+credential-marker redacted, never raw token/secret); unknown/no-result `?`.
+The command directory from `output_cwd` is right-aligned with front/tail-safe
+truncation across narrow panes. The footer uses one compact row when the pane
+has room for its modeline, one body row and footer; tiny panes clamp it hidden.
+Content rows and scrollbar bounds shorten above the footer, wheel/scrollbar/
+body clicks stay on output rows, and footer clicks are display-only no-ops
+(`info host_output_footer_pointer action=noop ...`) with no point/diagnostic
+change. Host scroll clamps for footer output panes preserve the final output
+line inside the shortened body.
+
+Output modelines add a right-aligned busy/exit segment before the close slot
+(`busy`, `exit 0`, `exit <code>`, `exit err`, `exit ?`), clipped with trailing
+ellipsis on narrow panes and shown in `HostModelineGeom.busy_*`/additive
+`host_output_footer` logs (`modeline_busy`, `busy_x/y/w/h/cols`) plus unchanged
+`host_modeline` fields. Footer/modeline state and geometry are included in the
+visual/row hashes so partial/full redraw and theme switches update both; service
+snapshots already carry running/exit/error/cwd, so no Go protocol or logic
+change is required. Headless coverage: `tests/187-output-footer-modeline.sh`
+(running BUSY/busy bg/cwd right, exit 0/7/err/interrupt/rerun transitions,
+compile/scib/runline/run-code/region, scroll pinning/pixels/pointer/diagnostics,
+dark/light/modern-dark/modern-light/narrow/tiny/split/windowed/hidden-tab/scale2
+PPMs, partial/full parity, token/secret non-leak), plus footer/modeline
+assertions in `test-shell-compile.sh`, `test-shell-errors.sh`, `test-runline.sh`
+and `tests/139-prompt-editors.sh`, and in-process state/redaction checks in
+`host_unit_tests.c`.
+
 ## Native indentation, comment region, and whitespace editing
 
 The host command table and editable service core add Trich-like plain editing

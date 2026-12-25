@@ -201,8 +201,8 @@ const steps = []
 let pending = blank()
 function blank() {
   return { prompts: [], results: [], commands: [], lists: [], outputs: [],
-           panes: [], reqs: [], overlays: [], statuses: [], hostouts: [],
-           surfaces: [], reveals: [] }
+           footers: [], panes: [], reqs: [], overlays: [], statuses: [],
+           hostouts: [], surfaces: [], reveals: [] }
 }
 function fail(m) { console.error('test: errnav ' + m); process.exit(1) }
 function one(list, re, desc) {
@@ -219,6 +219,7 @@ for (const line of lines) {
   else if (line.startsWith('info host_command kind=')) pending.commands.push(line)
   else if (line.startsWith('info host_command_list ')) pending.lists.push(line)
   else if (line.startsWith('info service_output ')) pending.outputs.push(line)
+  else if (line.startsWith('info host_output_footer ')) pending.footers.push(line)
   else if (line.startsWith('info service_pane ')) pending.panes.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info execute_overlay ')) pending.overlays.push(line)
@@ -324,7 +325,11 @@ one(step(39).reqs, /op=open-file .*"path":"real.go","line":1,"col":1,"replace":t
 one(step(39).hostouts, / action=line view=view-[0-9]+ source=key .*status=selected .*path="real.go"/, 'Enter line log')
 one(step(39).hostouts, / action=open_error view=view-[0-9]+ source=key ok=1 .*point_line=0 point_col=0/, 'Enter open point log')
 
-console.log('  shell-errors legacy command/key/script/A-x/Enter assertions PASS')
+// Todo 152: diagnostics-bearing compile output keeps footer/modeline state.
+const allFooters = steps.flatMap(st => st ? st.footers : [])
+one(allFooters, /^info host_output_footer .*kind=compile state=busy running=1 .* footer_visible=1 .* footer_bg=1 footer_icon=wave footer_text="BUSY" .* modeline_busy="busy" /, 'compile diagnostics busy footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=compile state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'compile diagnostics exit0 footer/modeline')
+console.log('  shell-errors legacy command/key/script/A-x/Enter/footer assertions PASS')
 NODE
 
 # Save restore via command role and verify no token/output/diagnostic metadata
@@ -419,8 +424,8 @@ const lines = Fs.readFileSync(process.argv[2], 'utf8').split('\n')
 const steps = []
 let pending = blank()
 function blank() {
-  return { reqs: [], hostouts: [], reveals: [], outputs: [], windows: [],
-           panes: [], surfaces: [] }
+  return { reqs: [], hostouts: [], reveals: [], outputs: [], footers: [],
+           windows: [], panes: [], surfaces: [] }
 }
 function fail(m) { console.error('test: errnav windowed ' + m); process.exit(1) }
 function one(list, re, desc) {
@@ -432,6 +437,7 @@ for (const line of lines) {
   else if (line.startsWith('info host_output ')) pending.hostouts.push(line)
   else if (line.startsWith('info service_reveal ')) pending.reveals.push(line)
   else if (line.startsWith('info service_output ')) pending.outputs.push(line)
+  else if (line.startsWith('info host_output_footer ')) pending.footers.push(line)
   else if (line.startsWith('info service_window ')) pending.windows.push(line)
   else if (line.startsWith('info service_pane ')) pending.panes.push(line)
   else if (line.startsWith('info service_surface ')) pending.surfaces.push(line)
@@ -456,7 +462,9 @@ one(step(5).reveals, / service_reveal kind=cursor .*target=34 .*first_line=0 /, 
 one(step(5).surfaces, / service_surface .*buffer=main.go .*point_line=34 point_col=3/, 'windowed main.go point')
 if (step(5).kind !== 'editable' || step(5).title !== 'main.go')
   fail('windowed active mismatch: ' + step(5).kind + ' ' + step(5).title)
-console.log('  shell-errors windowed key/open-file/reveal assertions PASS')
+const wFooters = steps.flatMap(st => st ? st.footers : [])
+one(wFooters, /^info host_output_footer .*kind=compile state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'windowed compile footer/modeline')
+console.log('  shell-errors windowed key/open-file/reveal/footer assertions PASS')
 NODE
 
 for f in "$TMP"/run-windowed.out "$TMP"/run-windowed.err "$TMP"/svc.* "$WORK"/*.go "$WORK"/sub/*; do

@@ -193,7 +193,8 @@ const steps = {}
 let pending = blank()
 function blank() {
   return { prompts: [], cursors: [], pastes: [], results: [], errors: [],
-           reqs: [], events: [], clip: [], responses: [], outputs: [] }
+           reqs: [], events: [], clip: [], responses: [], outputs: [],
+           footers: [] }
 }
 for (const line of lines) {
   if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
@@ -206,6 +207,7 @@ for (const line of lines) {
   else if (line.startsWith('info clipboard ')) pending.clip.push(line)
   else if (line.startsWith('info service_response ')) pending.responses.push(line)
   else if (line.startsWith('info service_output ')) pending.outputs.push(line)
+  else if (line.startsWith('info host_output_footer ')) pending.footers.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
@@ -316,6 +318,9 @@ const shellOut2 = lines.filter(l => l.startsWith('info service_output ') &&
   l.includes('view=' + shellView2 + ' ') && /surface=shell/.test(l)).pop() || ''
 if (!/status=exited exit=0 running=0/.test(shellOut2))
   fail('repeated shell command exit status missing: ' + shellOut2)
+
+if (!lines.some(l => /^info host_output_footer .*kind=shell state=exit running=0 exit_code=0 status=exited .* footer_visible=1 .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /.test(l)))
+  fail('shell command exit 0 footer/modeline missing')
 // No service events leaked while any prompt was editing or cancelling.
 none(lines.filter(l => /^info window_event /.test(l)), /"(C-|A-|key|apply|set-point)/, 'prompt editing service leak')
 if (lines.some(l => /^info host_prompt_error /.test(l)))

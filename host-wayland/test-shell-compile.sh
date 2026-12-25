@@ -189,7 +189,7 @@ const steps = []
 let pending = blank()
 function blank() {
   return { prompts: [], results: [], commands: [], lists: [], outputs: [],
-           panes: [], reqs: [], overlays: [], statuses: [],
+           footers: [], panes: [], reqs: [], overlays: [], statuses: [],
            keyEmpty: [], shrugs: [], responses: [], events: [] }
 }
 function fail(m) { console.error('test: shell ' + m); process.exit(1) }
@@ -207,6 +207,7 @@ for (const line of lines) {
   else if (line.startsWith('info host_command kind=')) pending.commands.push(line)
   else if (line.startsWith('info host_command_list ')) pending.lists.push(line)
   else if (line.startsWith('info service_output ')) pending.outputs.push(line)
+  else if (line.startsWith('info host_output_footer ')) pending.footers.push(line)
   else if (line.startsWith('info service_pane ')) pending.panes.push(line)
   else if (line.startsWith('info window_request ')) pending.reqs.push(line)
   else if (line.startsWith('info execute_overlay ')) pending.overlays.push(line)
@@ -369,6 +370,13 @@ const compileRepeatedOuts = step(41).outputs.concat(step(42).outputs,
   .filter(l => l.includes('command="' + compileCmd + '"'))
 one(compileRepeatedOuts, / service_output .*surface=compile .*status=exited exit=0 running=0 /, 'repeated compile output completed')
 console.log('  shell/compile host command/prompt/history/output/keys assertions PASS')
+// Todo 152: shell/compile output views render bottom footer + modeline state.
+const allFooters = steps.flatMap(st => st ? st.footers : [])
+one(allFooters, /^info host_output_footer .*kind=shell state=busy running=1 exit_code=- status=running error="" footer_visible=1 .* footer_bg=1 footer_icon=wave footer_text="BUSY" .* modeline_busy="busy" /, 'shell busy footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=3 status=exited .* footer_bg=0 footer_icon=cross footer_text="3" .* modeline_busy="exit 3" /, 'shell exit 3 footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=compile state=exit running=0 exit_code=0 status=exited .* footer_bg=0 footer_icon=check footer_text="0" .* modeline_busy="exit 0" /, 'compile exit 0 footer/modeline')
+one(allFooters, /^info host_output_footer .*kind=shell state=exit running=0 exit_code=-1 status=interrupted .* footer_bg=0 footer_icon=cross footer_text="-1" .* modeline_busy="exit -1" /, 'shell interrupt footer/modeline')
+console.log('  shell/compile host command/prompt/history/output/footer/keys assertions PASS')
 NODE
 
 # PPM frames rendered with output ink for first output and compile views.

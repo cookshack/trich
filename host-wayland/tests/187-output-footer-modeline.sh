@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC1091
 # weight: 7000 (runner scheduling hint)
 set -eu
 
@@ -581,6 +582,7 @@ run_m187_host windowed "$M187/layout.txt" "$MAIN_SOCK" "$MAIN_TOKEN" \
 start_m187_svc hidden "$M187_WORK"
 HIDDEN_SOCK="$M187_SOCK"
 HIDDEN_TOKEN="$M187_TOKEN"
+HIDDEN_PID="$M187_SVC_PID"
 M187_SVC_PID=""
 run_m187_host hidden "$M187/layout.txt" "$HIDDEN_SOCK" "$HIDDEN_TOKEN" \
   --width 800 --height 400 --theme dark
@@ -723,6 +725,7 @@ printf 'nox\n' >"$M187_WORK/nox/a.txt"
 start_m187_svc error "$M187_WORK"
 ERR_SOCK="$M187_SOCK"
 ERR_TOKEN="$M187_TOKEN"
+ERR_PID="$M187_SVC_PID"
 M187_SVC_PID=""
 cat >"$M187/err-open.txt" <<'SCRIPT'
 open-file nox/a.txt 1 1
@@ -780,12 +783,18 @@ function countNot(im, color, x0, y0, x1, y1) {
     if (!eq(px(im, x, y), color)) n++
   return n
 }
+function countEq(im, color, x0, y0, x1, y1) {
+  let n = 0
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++)
+    if (eq(px(im, x, y), color)) n++
+  return n
+}
 const im = readPPM(dir + '/error.ppm')
 const fY = kv(err, 'footer_y'), fH = kv(err, 'footer_h')
 const ix = kv(err, 'icon_x'), iw = kv(err, 'icon_w')
 const tx = kv(err, 'text_x'), tw = kv(err, 'text_w')
 const bg = [0, 43, 54]
-if (!eq(px(im, (tx + tw + 8) * scale, (fY + fH / 2) * scale), bg))
+if (countEq(im, [8, 64, 72], 0, fY * scale, im.w, (fY + fH) * scale) !== 0)
   fail('error footer painted busy bg')
 if (countNot(im, bg, ix * scale, fY * scale, (ix + iw) * scale, (fY + fH) * scale) <= 0)
   fail('error skull icon has no ink')
@@ -831,14 +840,6 @@ key g
 shell-wait 5000
 SCRIPT
 start_parity_svc partial
-stop_m187_svc
-PARITY_PART_PID="$M187_SVC_PID"
-# start_parity_svc leaves M187_SVC_PID live; stop was wrong, restart cleanly
-if [ -n "${PARITY_PART_PID:-}" ]; then
-  kill -TERM "$PARITY_PART_PID" 2>/dev/null || true
-  wait "$PARITY_PART_PID" 2>/dev/null || true
-fi
-start_parity_svc partial
 run_m187_host parity-partial "$M187/parity.txt" "$PARITY_SOCK" "$PARITY_TOKEN" \
   --width 800 --height 360 --theme dark
 stop_m187_svc
@@ -870,30 +871,37 @@ fi
 echo "  partial/full output footer/modeline redraw parity PASS"
 
 # ---- 8. Token/secret non-leak + cleanup ------------------------------------
-kill -TERM "$MAIN_PID" 2>/dev/null || true
-wait "$MAIN_PID" 2>/dev/null || true
-kill -TERM "${HIDDEN_PID:-}" 2>/dev/null || true
-kill -TERM "$(cat /dev/null 2>/dev/null || true)" 2>/dev/null || true
-# Stop any remaining script-spawned services tracked by cleanup.
-for pid in $(pgrep -P "$$" 2>/dev/null || true); do
-  if [ "$pid" != "$$" ]; then
+MAIN_TOKEN_VALUE=$(cat "$MAIN_TOKEN" 2>/dev/null || true)
+HIDDEN_TOKEN_VALUE=$(cat "$HIDDEN_TOKEN" 2>/dev/null || true)
+ERR_TOKEN_VALUE=$(cat "$ERR_TOKEN" 2>/dev/null || true)
+for tok in "$MAIN_TOKEN_VALUE" "$HIDDEN_TOKEN_VALUE" "$ERR_TOKEN_VALUE"; do
+  if [ -z "$tok" ]; then
+    echo "test: 187 capability token missing before leak check" >&2
+    exit 1
+  fi
+done
+for pid in "$MAIN_PID" "${HIDDEN_PID:-}" "${ERR_PID:-}" "${M187_SVC_PID:-}"; do
+  if [ -n "$pid" ]; then
     kill -TERM "$pid" 2>/dev/null || true
   fi
 done
-LEAKS=$(find "$M187" -type f ! -path '*/runtime-*/*' ! -path '*/wl-s2/*' \
-  -print0 2>/dev/null | xargs -0 grep -l -aF "$M187_SECRET" 2>/dev/null || true)
+for pid in "$MAIN_PID" "${HIDDEN_PID:-}" "${ERR_PID:-}" "${M187_SVC_PID:-}"; do
+  if [ -n "$pid" ]; then
+    wait "$pid" 2>/dev/null || true
+  fi
+done
+FILES=$(find "$M187" -type f ! -path '*/runtime-*/*' ! -path '*/parity-runtime-*/*' \
+  ! -path '*/wl-s2/*' -print0 2>/dev/null)
+LEAKS=$(printf '%s' "$FILES" | xargs -0 -r grep -l -aF "$M187_SECRET" 2>/dev/null || true)
 if [ -n "$LEAKS" ]; then
   echo "test: 187 secret leaked into files: $LEAKS" >&2
   exit 1
 fi
-TOKEN_LEAKS=$(find "$M187" -type f ! -path '*/runtime-*/*' ! -path '*/wl-s2/*' \
-  -print0 2>/dev/null | xargs -0 grep -l -aF "$(cat "$MAIN_TOKEN" 2>/dev/null || true)" 2>/dev/null || true)
-if [ -z "$(cat "$MAIN_TOKEN" 2>/dev/null || true)" ]; then
-  echo "test: 187 main token missing before leak check" >&2
-  exit 1
-fi
-if [ -n "$TOKEN_LEAKS" ]; then
-  echo "test: 187 capability token leaked into files: $TOKEN_LEAKS" >&2
-  exit 1
-fi
+for tok in "$MAIN_TOKEN_VALUE" "$HIDDEN_TOKEN_VALUE" "$ERR_TOKEN_VALUE"; do
+  TOKEN_LEAKS=$(printf '%s' "$FILES" | xargs -0 -r grep -l -aF "$tok" 2>/dev/null || true)
+  if [ -n "$TOKEN_LEAKS" ]; then
+    echo "test: 187 capability token leaked into files: $TOKEN_LEAKS" >&2
+    exit 1
+  fi
+done
 echo "test: PASS output footer/modeline busy/exit/error (todo 152)"
