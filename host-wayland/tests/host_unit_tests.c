@@ -969,16 +969,10 @@ static void test_docker_helpers(void) {
   strcpy(d.rows[0].name, "very-long-container-name-over-28-cells-xyz");
   host_docker_layout_columns(&d, 24, &id_w, &name_w, &image_w, &prefix_w,
                              &icon_w);
-<<<<<<< HEAD
-  CHECK(id_w + name_w + image_w > 0, "docker narrow columns still positive");
-  CHECK(prefix_w + 2 + icon_w <= 24, "docker narrow columns prefix fits");
->>>>>>> 753924f (WIP 136: docker details sanitize/empty log/partial redraw + focused test 175 and unit tests (Loop-item: 136))
-=======
   CHECK(id_w >= 1 && id_w <= 12, "docker narrow id width bounded");
   CHECK(name_w >= 1 && name_w <= 28, "docker narrow name width bounded");
   CHECK(image_w >= 1 && image_w <= 128, "docker narrow image width bounded");
   CHECK(prefix_w >= 4 && icon_w > 0, "docker narrow columns positive");
->>>>>>> 984c0d6 (WIP 136: fix docker unit helper tests compile and narrow bounds (Loop-item: 136))
 }
 
 int main(void) {
