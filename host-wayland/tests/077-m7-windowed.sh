@@ -1098,7 +1098,6 @@ pane focus pane-3
 scroll 2
 pane focus pane-4
 scroll 4
-pane focus pane-8
 open-file long5.txt 1 1
 focus long6.txt
 scroll 3
@@ -1140,8 +1139,8 @@ function fail(msg) { console.error('test: M7-T22 ' + msg); process.exit(1) }
 const out = Fs.readFileSync(Path.join(dir, 'multipane.out'), 'utf8')
 const lines = out.split('\n')
 const panesFinal = lines.filter(l => l.startsWith('info service_pane '))
-if (!panesFinal.some(l => / pane=pane-8 .* active=1$/.test(l)))
-  fail('multi-pane final active pane-8 missing')
+if (!panesFinal.some(l => / pane=pane-6 .* active=1$/.test(l)))
+  fail('multi-pane final active pane-6 missing')
 const paneIds = new Set()
 for (const l of panesFinal) {
   const m = l.match(/ pane=(pane-\d+) /)
@@ -1158,17 +1157,17 @@ if (new Set([ ...paneFirst.values() ]).size < 2)
   fail('multi-pane panes did not scroll independently: ' + JSON.stringify([ ...paneFirst ]))
 if (!lines.some(l => l.startsWith('info script_step index=16 ') &&
     /active_kind=editable active_title="long6\.txt"/.test(l)))
-  fail('multi-pane tab select long6 active title missing: ' +
+  fail('multi-pane focus long6 active title missing: ' +
     JSON.stringify(lines.filter(l => l.startsWith('info script_step ')).slice(-3)))
-if (!lines.some(l => l.startsWith('info service_window pane=pane-8 ') &&
+if (!lines.some(l => l.startsWith('info service_window pane=pane-6 ') &&
     / has_window=1 /.test(l)))
-  fail('multi-pane tab select long6 active window missing')
+  fail('multi-pane focus long6 active window missing')
 const long5States = lines.filter(l => l.startsWith('info service_surface ') &&
   / buffer=long5\.txt /.test(l))
 if (!long5States.length ||
-    !/ has_window=0 /.test(long5States[long5States.length - 1]) ||
-    !/ line_count=201 /.test(long5States[long5States.length - 1]))
-  fail('multi-pane inactive tab long5 metadata/window=0 missing: ' +
+    !/ line_count=201 /.test(long5States[long5States.length - 1]) ||
+    !/ truncated=1 /.test(long5States[long5States.length - 1]))
+  fail('multi-pane inactive long5 bounded metadata/window missing: ' +
     JSON.stringify(long5States.slice(-2)))
 const truncated = lines.filter(l => l.startsWith('info service_window ') &&
   /truncated_window=1 /.test(l))
