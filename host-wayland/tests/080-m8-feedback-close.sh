@@ -1332,6 +1332,89 @@ function seqOf(st) {
 }
 NODE
 
+# Live function-key F8 profile binding + C-h k describe-key capture on the
+# close-buffer service fixture (real rawkey evdev keycode 66 / F8).
+cat >"$CB_DIR/fn-profile.json" <<'EOF'
+{"schema":"trich-init/v1","profile":"CloseFKeys","options":{},"commands":[],"bindings":[{"key":"F8","command":"shell command in buffer"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$CB_DIR/fn-profile.json"
+cat >"$CB_DIR/fn-keys.txt" <<'EOF'
+open-file alpha.txt 1 1
+rawkey 66 down
+rawkey 66 up
+key Escape
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 66 down
+rawkey 66 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 60 down
+rawkey 60 up
+EOF
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
+  timeout 25 "$BIN" --socket "$CB_SOCK" --token-file "$CB_TOKEN" \
+  --role edit --exit-after-ready --script "$CB_DIR/fn-keys.txt" \
+  --profile-config "$CB_DIR/fn-profile.json" --ppm "$CB_DIR/fn-keys.ppm" \
+  --width 800 --height 400 >"$CB_DIR/fn-keys.out" 2>"$CB_DIR/fn-keys.err"
+grep -q '^stage ready ' "$CB_DIR/fn-keys.err" || {
+  echo "test: close-buffer fn-keys host not ready" >&2
+  cat "$CB_DIR/fn-keys.err" >&2 || true
+  exit 1
+}
+grep -q '^info profile_config loaded=1 profile=CloseFKeys places=0 roots=0 commands=0 bindings=1 warnings=0 font_size_applied=0$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer fn-keys profile config summary missing" >&2
+  grep 'profile_config' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 keysym_name=F8 text=(none) state=pressed repeat=0 composing=0 ctrl=0 alt=0 shift=0 token=F8 modifier=0 pending=(none)$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer rawkey F8 did not tokenize token=F8" >&2
+  grep '^key source=' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info profile_binding key="F8" command="shell command in buffer" source=key$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer F8 profile binding did not dispatch" >&2
+  grep 'profile_binding' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_prompt active=1 kind=shell .* event=open$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer F8 did not open shell command prompt" >&2
+  grep 'host_prompt' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F8" command="shell command in buffer" desc="Prompt for a shell command and run it in a buffer" context="service" mode=editable found=1$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer C-h k real F8 describe report missing" >&2
+  grep 'describe_key' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F2" command="" desc="" context="service" mode=editable found=0$' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer C-h k unbound F2 describe report missing" >&2
+  grep 'describe_key' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+grep -q 'host_status text=".*\[describe_key: F2 -> unbound\]"' \
+  "$CB_DIR/fn-keys.out" || {
+  echo "test: close-buffer unbound F-key status missing" >&2
+  grep 'host_status.*describe_key' "$CB_DIR/fn-keys.out" >&2 || true
+  exit 1
+}
+check_ppm_ink "$CB_DIR/fn-keys.ppm" 800 400 100
+echo "test: PASS close-buffer live F8 profile binding + C-h k describe-key capture"
+
 for cb_f in "$CB_DIR"/*.out "$CB_DIR"/*.err "$CB_DIR"/svc.* "$CB_DIR"/scratch-svc.* "$CB_DIR"/*.ppm "$CB_DIR"/dirty-steps/*.ppm; do
   [ -f "$cb_f" ] || continue
   if grep -Fq "$CB_TOKEN_VALUE" "$cb_f" || grep -Fq "$CS_TOKEN_VALUE" "$cb_f"; then

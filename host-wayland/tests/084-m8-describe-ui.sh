@@ -556,7 +556,45 @@ fi
 if grep -q '^info core input=' "$TMP/core-cancel.out"; then
   echo "M8-T20 core cancel executed key" >&2; cat "$TMP/core-cancel.out" >&2; exit 1
 fi
-echo "test: PASS M8-T20 buffer ring/bury + C-h k describe-key service/sole/core under Weston"
+# Core/no-service F-key describe-key capture (unbound F2, bound F8 -> shrug)
+# and F8 profile binding dispatch through the key path.
+cat >"$TMP/core-fkey.json" <<'EOF'
+{"schema":"trich-init/v1","profile":"CoreFKeys","options":{},"commands":[],"bindings":[{"key":"F8","command":"shrug"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$TMP/core-fkey.json"
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 25 "$BIN" --exit-after-ready \
+  --profile-config "$TMP/core-fkey.json" --text "core fkey" \
+  --send-key C-h --send-key k --send-key F2 \
+  --send-key C-h --send-key k --send-key F8 --send-key F8 \
+  --ppm "$TMP/core-fkey.ppm" --width 800 --height 400 \
+  >"$TMP/core-fkey.out" 2>"$TMP/core-fkey.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || { echo "M8-T20 core fkey rc=$rc" >&2; cat "$TMP/core-fkey.out" "$TMP/core-fkey.err" >&2; exit 1; }
+grep -q '^info profile_config loaded=1 profile=CoreFKeys places=0 roots=0 commands=0 bindings=1 warnings=0 font_size_applied=0$' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey profile config summary missing" >&2; grep 'profile_config' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+grep -q '^info describe_key key="F2" command="" desc="" context="core" mode=core found=0$' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey unbound F2 report missing" >&2; grep 'describe_key' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+grep -q '^info describe_key key="F8" command="shrug" desc="Show the shrug in the status line" context="core" mode=core found=1$' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey bound F8 report missing" >&2; grep 'describe_key' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+grep -q 'host_status text=".*\[describe_key: F8 -> shrug\]"' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey bound status missing" >&2; grep 'host_status.*describe_key' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+grep -q '^info profile_binding key="F8" command="shrug" source=key$' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey F8 profile binding dispatch missing" >&2; grep 'profile_binding' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+grep -q '^info host_command kind=execute command="shrug" source=key context=core ok=1 result=ok response_ok=1 seq=0 reason=ok mode=core$' "$TMP/core-fkey.out" || {
+  echo "M8-T20 core fkey shrug command log missing" >&2; grep 'host_command' "$TMP/core-fkey.out" >&2 || true; exit 1
+}
+if grep -q '^info core input=' "$TMP/core-fkey.out"; then
+  echo "M8-T20 core fkey describe/binding executed core key input" >&2; cat "$TMP/core-fkey.out" >&2; exit 1
+fi
+check_ppm_ink "$TMP/core-fkey.ppm" 800 400 100
+echo "test: PASS M8-T20 buffer ring/bury + C-h k describe-key service/sole/core F-key under Weston"
 
 
 # M8-T21 interactive same-pane opens, Dir o next-pane/horizontal split,

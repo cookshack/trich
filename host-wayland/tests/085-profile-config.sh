@@ -125,6 +125,201 @@ grep -q 'window_request .*op=save ' "$PC_DIR/run.out" || {
 }
 check_ppm_ink "$PC_DIR/steps/step-01.ppm" 800 400 50
 
+# Function-key F1-F24 profile config parity: real rawkey F8 dispatch to
+# shell command in buffer, C-/A-/C-A- chord bindings, personal command key
+# F12, script key equivalence, describe-key capture, and rejection of
+# lowercase/malformed aliases (f8, C-f8, M-F8, F0, F08, F25, C--F8, c-F8).
+PC_FN_SECRET="FNKEY_PROFILE_SECRET_6b3d"
+printf 'fn\n' >"$PC_WORK/fn.txt"
+PC_FN_CFG="$PC_DIR/fn-profile.json"
+PC_FN_STEPS="$PC_DIR/fn-steps"
+mkdir -p "$PC_FN_STEPS"
+cat >"$PC_FN_CFG" <<EOF
+{"schema":"trich-init/v1","profile":"FnBindings","init_file":"$PC_DIR/init.mjs","options":{"auth.secret":"$PC_FN_SECRET"},"commands":[{"name":"go fn","kind":"go","key":"F12","description":"Open fn file","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false},{"name":"go bad","kind":"go","key":"f10","description":"Invalid lowercase key","path":"fn.txt","resolved_path":"$PC_WORK/fn.txt","place":false}],"bindings":[{"key":"F8","command":"shell command in buffer"},{"key":"F1","command":"shrug"},{"key":"F13","command":"shrug"},{"key":"F24","command":"shrug"},{"key":"C-F8","command":"shrug"},{"key":"A-F8","command":"shrug"},{"key":"C-A-F8","command":"shrug"},{"key":"f8","command":"save"},{"key":"F25","command":"save"},{"key":"F0","command":"save"},{"key":"F08","command":"save"},{"key":"M-F8","command":"save"},{"key":"C-f8","command":"save"},{"key":"C--F8","command":"save"},{"key":"c-F8","command":"save"}],"places":[],"roots":["$PC_WORK"],"warnings":[]}
+EOF
+chmod 600 "$PC_FN_CFG"
+cat >"$PC_DIR/fn-script.txt" <<'SCRIPT'
+command list
+open-file fn.txt 1 1
+rawkey 66 down
+rawkey 66 up
+key Escape
+key F8
+key Escape
+rawkey 29 down
+rawkey 66 down
+rawkey 66 up
+rawkey 29 up
+rawkey 56 down
+rawkey 66 down
+rawkey 66 up
+rawkey 56 up
+rawkey 29 down
+rawkey 56 down
+rawkey 66 down
+rawkey 66 up
+rawkey 56 up
+rawkey 29 up
+key F1
+key F13
+key F24
+key F12
+focus fn.txt
+describe-key open
+rawkey 66 down
+rawkey 66 up
+describe-key open
+describe-key key F8
+describe-key open
+describe-key key f8
+describe-key open
+describe-key key F2
+describe-key open
+describe-key key F25
+describe-key open
+describe-key key M-F8
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 40 "$BIN" \
+  --socket "$PC_SOCK" --token-file "$PC_TOKEN" --role edit \
+  --work "$PC_WORK" --profile-config "$PC_FN_CFG" --exit-after-ready \
+  --script "$PC_DIR/fn-script.txt" --ppm-step-dir "$PC_FN_STEPS" \
+  --ppm "$PC_DIR/fn.ppm" --width 800 --height 400 \
+  >"$PC_DIR/fn.out" 2>"$PC_DIR/fn.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: function-key profile host rc=$rc" >&2
+  cat "$PC_DIR/fn.out" "$PC_DIR/fn.err" >&2 || true
+  exit 1
+}
+grep -q '^stage ready ' "$PC_DIR/fn.err" || {
+  echo "test: function-key profile missing ready stage" >&2
+  cat "$PC_DIR/fn.err" >&2 || true
+  exit 1
+}
+if grep -q 'script_step .*response_ok=0' "$PC_DIR/fn.out"; then
+  echo "test: function-key profile script rejected a step" >&2
+  grep 'script_step .*response_ok=0' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+fi
+grep -q '^info profile_config loaded=1 profile=FnBindings places=0 roots=1 commands=1 bindings=8 warnings=0 font_size_applied=0$' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile config summary/parity count mismatch" >&2
+  grep 'profile_config' "$PC_DIR/fn.out" >&2 || true
+  cat "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command_list index=[0-9]* name="go fn" key="F12" contexts=service,core description="Open fn file" modes=global$' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile command key F12 not listed" >&2
+  grep 'host_command_list.*go fn' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+if grep -q 'host_command_list.*go bad' "$PC_DIR/fn.out"; then
+  echo "test: function-key profile loaded invalid lowercase command key f10" >&2
+  grep 'host_command_list.*go bad' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+fi
+grep -q '^key source=wayland keycode=66 keysym_name=F8 text=(none) state=pressed repeat=0 composing=0 ctrl=0 alt=0 shift=0 token=F8 modifier=0 pending=(none)$' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile rawkey F8 token missing" >&2
+  grep '^key source=' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 .* state=pressed .* ctrl=1 alt=0 shift=0 token=C-F8 ' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile C-F8 token missing" >&2
+  grep '^key source=' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 .* state=pressed .* ctrl=0 alt=1 shift=0 token=A-F8 ' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile A-F8 token missing" >&2
+  grep '^key source=' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 .* state=pressed .* ctrl=1 alt=1 shift=0 token=C-A-F8 ' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile C-A-F8 token missing" >&2
+  grep '^key source=' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info profile_binding key="F8" command="shell command in buffer" source=key$' "$PC_DIR/fn.out" || true)" -eq 2 ] || {
+  echo "test: function-key profile F8 raw/script binding dispatch count mismatch" >&2
+  grep 'profile_binding' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+for fn_key in C-F8 A-F8 C-A-F8 F1 F13 F24; do
+  grep -q "^info profile_binding key=\"$fn_key\" command=\"shrug\" source=key$" \
+    "$PC_DIR/fn.out" || {
+    echo "test: function-key profile binding $fn_key -> shrug missing" >&2
+    grep 'profile_binding' "$PC_DIR/fn.out" >&2 || true
+    exit 1
+  }
+done
+grep -q '^info profile_binding key="F12" command="go fn" source=key$' "$PC_DIR/fn.out" || {
+  echo "test: function-key profile F12 command binding dispatch missing" >&2
+  grep 'profile_binding' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_profile_command name="go fn" kind=go action=open-file target="fn.txt" ok=1$' \
+  "$PC_DIR/fn.out" || {
+  echo "test: function-key profile go fn target/action mismatch" >&2
+  grep 'host_profile_command' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info describe_key key="F8" command="shell command in buffer" .* context="service" mode=editable found=1$' "$PC_DIR/fn.out" || true)" -eq 2 ] || {
+  echo "test: function-key profile describe-key F8 raw/script count mismatch" >&2
+  grep 'describe_key' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+for fn_bad in f8 F2 F25 M-F8; do
+  grep -q "^info describe_key key=\"$fn_bad\" command=\"\" desc=\"\" context=\"service\" mode=editable found=0$" \
+    "$PC_DIR/fn.out" || {
+    echo "test: function-key profile describe-key invalid/unbound $fn_bad mismatch" >&2
+    grep 'describe_key' "$PC_DIR/fn.out" >&2 || true
+    exit 1
+  }
+done
+if grep -Eq '^info profile_binding key="(f8|F25|F0|F08|M-F8|C-f8|C--F8|c-F8)"' "$PC_DIR/fn.out"; then
+  echo "test: function-key profile dispatched an invalid F-key alias binding" >&2
+  grep 'profile_binding' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+fi
+grep -q 'host_status text=".*\[describe_key: F8 -> shell command in buffer\]"' "$PC_DIR/fn.out" || {
+  echo "test: function-key profile describe-key bound status missing" >&2
+  grep 'host_status.*describe_key' "$PC_DIR/fn.out" >&2 || true
+  exit 1
+}
+for fn_bad in f8 F2 F25 M-F8; do
+  grep -q "host_status text=\".*\[describe_key: $fn_bad -> unbound\]\"" "$PC_DIR/fn.out" || {
+    echo "test: function-key profile unbound status $fn_bad missing" >&2
+    grep 'host_status.*describe_key' "$PC_DIR/fn.out" >&2 || true
+    exit 1
+  }
+done
+if grep -Fq "$PC_FN_SECRET" "$PC_DIR/fn.out" "$PC_DIR/fn.err" \
+    "$PC_DIR/fn.ppm" "$PC_FN_STEPS"/*.ppm; then
+  echo "test: function-key profile leaked sensitive option value" >&2
+  exit 1
+fi
+if grep -Fq "$PC_TOKEN_VALUE" "$PC_DIR/fn.out" "$PC_DIR/fn.err" "$PC_DIR/fn.ppm"; then
+  echo "test: function-key profile leaked capability token" >&2
+  exit 1
+fi
+check_ppm_ink "$PC_DIR/fn.ppm" 800 400 100
+check_ppm_ink "$PC_FN_STEPS/step-03.ppm" 800 400 100
+if cmp -s "$PC_FN_STEPS/step-02.ppm" "$PC_FN_STEPS/step-03.ppm"; then
+  echo "test: function-key F8 shell prompt did not change rendered frame" >&2
+  exit 1
+fi
+if cmp -s "$PC_FN_STEPS/step-03.ppm" "$PC_FN_STEPS/step-05.ppm"; then
+  echo "test: function-key F8 shell prompt cancel did not change rendered frame" >&2
+  exit 1
+fi
+echo "test: PASS function-key profile F8/chords/command-key/describe-key parity + invalid alias rejection"
+
 # Profile go targets resolve relative to the active buffer current dir (todo
 # 106), not the host --work root; two absolute targets under different bases
 # must produce distinct correct relative requests.
