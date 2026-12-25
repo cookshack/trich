@@ -565,7 +565,7 @@ try {
     check(stext.includes('two') && !stext.includes('one') &&
           !stext.includes('EDIT') && second.entry.output.edited !== true &&
           second.entry.buffer && second.entry.buffer.point === 0 &&
-          second.entry.buffer.mark === undefined &&
+          second.entry.buffer.mark == null &&
           second.entry.buffer.mark_active !== true,
           'rerun did not replace/clear edited output: ' + stext)
     const long = await edit.request({
