@@ -1196,7 +1196,6 @@ static void test_docker_helpers(void) {
   CHECK(prefix_w >= 4 && icon_w > 0, "docker narrow columns positive");
 }
 
-EAD
 static void test_first_line_mode_detection(void) {
   char longline[9000];
   ServiceViewEntry e;
@@ -1436,7 +1435,6 @@ int main(void) {
   test_buffers_filter_key_status();
   test_message_echo_clear();
   test_docker_helpers();
-EAD
   test_first_line_mode_detection();
   test_ruler_geometry();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
