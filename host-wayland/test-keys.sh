@@ -82,6 +82,7 @@ printf 'cat dog cat bird cat\n' >"$WORK/isearch.txt"
 printf 'one\ntarget line\n' >"$WORK/defs.txt"
 printf '  x' >"$WORK/nl.txt"
 printf 'repeat\n' >"$WORK/repeat.txt"
+printf 'hello\n' >"$WORK/spell-keys.txt"
 i=0
 : >"$WORK/pane.txt"
 while [ "$i" -lt 60 ]; do
@@ -179,6 +180,8 @@ run_host() {
   shift
   set +e
   HOME="$HOME_DIR" XDG_RUNTIME_DIR="$WL_RUNTIME" WAYLAND_DISPLAY=wayland-keys \
+    TRICH_SPELL_SYNC="${TRICH_SPELL_SYNC:-}" \
+    TRICH_SPELL_DICTIONARY="${TRICH_SPELL_DICTIONARY:-}" \
     timeout -k 5 30 "$BIN" --socket "$SOCK" --token-file "$TOKEN" --role edit \
     --work "$WORK" --width 800 --height 400 "$@" \
     >"$DIR/$name.out" 2>"$DIR/$name.err"
@@ -2155,6 +2158,7 @@ for fn_key in F1 F8 F12 F13 F24; do
 done
 echo "test: PASS keys live F1/F8/F12/F13/F24 evdev boundary tokens + bindings"
 
+EAD
 # ---- Live rawkey C-u universal argument open-file at point (todo 159).
 cat >"$DIR/cu-open.txt" <<EOF
 open-file cu-source.txt 1 1
@@ -2194,6 +2198,51 @@ grep -q "op=open-file .*\"path\":\"$WORK/plain.txt\",\"replace\":true" "$DIR/cu-
   exit 1
 }
 echo "test: PASS keys live C-u C-x C-f open-file at-point"
+# ---- Live rawkey Alt+Shift+4 (A-$) spell check at point + describe-key.
+cat >"$DIR/spell-keys.txt" <<'EOF'
+open-file spell-keys.txt 1 1
+rawkey 56 down
+rawkey 42 down
+rawkey 5 down
+rawkey 5 up
+rawkey 42 up
+rawkey 56 up
+describe-key open
+describe-key key A-$
+describe-key close
+EOF
+TRICH_SPELL_SYNC=1 run_host spell-keys --exit-after-ready \
+  --script "$DIR/spell-keys.txt"
+grep -q '^key source=wayland keycode=5 .*alt=1 shift=1 .*token=A-\$ ' \
+  "$DIR/spell-keys.out" || {
+  echo "test: keys live Alt+Shift+4 did not tokenize A-$" >&2
+  grep '^key source=' "$DIR/spell-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_command kind=execute command="spell check word at point" source=key context=service ok=1 result=ok ' \
+  "$DIR/spell-keys.out" || {
+  echo "test: keys live A-$ did not dispatch spell check word at point" >&2
+  grep -E 'host_command|spell_check' "$DIR/spell-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info spell_check mode=at-point surface=editable context=service result=ok status=ok word_len=5 .*no_raw_word=1 source=key$' \
+  "$DIR/spell-keys.out" || {
+  echo "test: keys live A-$ spell_check log missing OK" >&2
+  grep 'spell_check' "$DIR/spell-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_say source=spell .* text="OK"$' "$DIR/spell-keys.out" || {
+  echo "test: keys live A-$ spell say OK missing" >&2
+  grep 'host_say' "$DIR/spell-keys.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="A-\$" command="spell check word at point" desc="Check spelling of the word at point" context="service" mode=[a-z]* found=1$' \
+  "$DIR/spell-keys.out" || {
+  echo "test: keys describe-key A-$ missing" >&2
+  grep 'describe_key key=' "$DIR/spell-keys.out" >&2 || true
+  exit 1
+}
+echo "test: PASS keys live A-$ spell check word at point + describe-key"
 
 # Token and absolute path non-leak across logs.
 for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do

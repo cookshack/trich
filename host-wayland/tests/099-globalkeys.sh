@@ -108,6 +108,11 @@ describe-key open
 describe-key key A-g s
 describe-key open
 describe-key key A-g r
+describe-key open
+describe-key key A-$
+describe-key close
+open-file lines.txt 1 1
+key A-$
 EOF
 set +e
 HOME="$GK_HOME" XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
@@ -161,9 +166,14 @@ for (const [ name, key, desc ] of [
   [ 'goto definition', 'A-g d', 'Jump to definition at point' ],
   [ 'goto home', 'A-g h', 'Open home directory' ],
   [ 'goto line', 'A-g l', 'Jump to a line number' ],
-  [ 'universal argument', 'C-u', 'Prefix next command with universal argument, C-u = 4' ]
+EAD
+  [ 'universal argument', 'C-u', 'Prefix next command with universal argument, C-u = 4' ],
+  [ 'spell check word', '', 'Check spelling of a word' ],
+  [ 'spell check word at click', '', 'Check spelling of the word at the click/point position (context-menu fallback)' ],
+  [ 'spell check word at point', 'A-$', 'Check spelling of the word at point' ]
 ]) {
-  has(2, new RegExp(' host_command_list .* name="' + name + '" key="' + key + '" contexts=service,core description="' + desc + '" modes=global$'), 'command list ' + name)
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  has(2, new RegExp(' host_command_list .* name="' + esc(name) + '" key="' + esc(key) + '" contexts=service,core description="' + esc(desc) + '" modes=global$'), 'command list ' + name)
 }
 has(5, /^info options_close action=close .* source=key$/, 'A-g l closes Options')
 has(5, /^info host_command kind=execute command="goto line" source=key context=service ok=1 result=ok /, 'A-g l registry dispatch')
@@ -256,6 +266,9 @@ has(57, /^info window_request .* op=open-file .*"path":"b\.txt","line":1,"col":1
 none(57, /^info host_references action=open /, 'profile A-g r must not hit find references')
 has(59, /^info describe_key key="A-g s" command="go src" desc="Open source file" context="service" mode=\w+ found=1$/, 'describe-key A-g s owner profile command')
 has(61, /^info describe_key key="A-g r" command="go review" desc="Open review file" context="service" mode=\w+ found=1$/, 'describe-key A-g r owner profile command')
+has(63, /^info describe_key key="A-\$" command="spell check word at point" desc="Check spelling of the word at point" context="service" mode=\w+ found=1$/, 'describe-key A-$')
+has(66, /^info host_command kind=execute command="spell check word at point" source=key context=service ok=1 result=ok /, 'A-$ spell key dispatch')
+has(66, /^info spell_check mode=at-point .* no_raw_word=1 source=key$/, 'A-$ spell_check log')
 console.log('  globalkeys A goto-line/A-g/C-o/profile/describe assertions PASS')
 NODE
 

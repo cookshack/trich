@@ -16,11 +16,18 @@ MY_SOCK="$MY_RUNTIME/context.sock"
 MY_TOKEN="$MY_RUNTIME/token"
 MY_STEPS="$MY_DIR/steps"
 MY_FIXTURE="$MY_DIR/empty.events.jsonl"
+MY_DICT="$MY_DIR/spell-dict.txt"
 mkdir -p "$MY_RUNTIME" "$MY_WORK" "$MY_STEPS"
 chmod 700 "$MY_RUNTIME"
 printf '{"type":"server.connected","data":{}}\n' >"$MY_FIXTURE"
 printf 'package parser\n' >"$MY_WORK/parser.go"
 printf 'notes\n' >"$MY_WORK/notes.txt"
+cat >"$MY_DICT" <<'EOF'
+hello 1000
+help 500
+hell 400
+hellos 10
+EOF
 "$GO_WRAPPER" --service socket --runtime-dir "$MY_RUNTIME" \
   --work "$MY_WORK" --context-id ctx-host-messages --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
@@ -98,9 +105,19 @@ messages status
 key A-x
 yell Overlay prompt yell
 key Escape
+open-file parser.go 1 1
+command run spell check word
+text helo
+key Enter
+command run spell check word
+text hello
+key Enter
+key C-h s
+messages list
 EOF
 set +e
-XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
+TRICH_SPELL_SYNC=1 TRICH_SPELL_DICTIONARY="$MY_DICT" \
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 45 "$BIN" \
   --socket "$MY_SOCK" --token-file "$MY_TOKEN" --role edit --work "$MY_WORK" \
   --exit-after-ready --script "$MY_DIR/script.txt" \
   --ppm-step-dir "$MY_STEPS" --ppm "$MY_DIR/messages.ppm" \
@@ -178,7 +195,7 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-for (let n = 1; n <= 76; n++) {
+for (let n = 1; n <= 85; n++) {
   if (!steps[n] || !/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' missing/response_ok mismatch')
 }
@@ -257,6 +274,18 @@ one(step(75).statuses, /^info host_status text="Overlay prompt yell" theme=dark$
 none(step(75).results, /action=cancel/, 'yell closed execute overlay early')
 one(step(76).prompts, /^info host_prompt active=1 kind=execute .* event=cancel$/, 'Escape cancels execute overlay')
 none(step(76).statuses, /Overlay prompt yell/, 'next key did not clear overlay yell')
+one(step(78).prompts, /^info host_prompt active=1 kind=spell-check .*text="" event=open$/, 'spell prompt open')
+one(step(79).prompts, /^info host_prompt active=1 kind=spell-check .*text="<redacted>" event=edit$/, 'spell prompt edit redacted')
+if (!/command=text <redacted> /.test(step(79).line))
+  fail('script_step leaked spell prompt text: ' + step(79).line)
+one(step(80).yells, /^info host_yell source=spell op= code= context=service surface=editable mode=editable hot_ms=5000 entries=[0-9]+ text="hello \(OR  help hell hellos\)"$/, 'spell misspelling yell')
+one(step(80).statuses, /^info host_status text="hello \(OR  help hell hellos\)"/, 'spell misspelling status')
+one(step(83).says, /^info host_say source=spell context=service surface=editable mode=editable entries=[0-9]+ text="OK"$/, 'spell known say')
+one(step(83).statuses, /^info host_status text="OK" theme=dark$/, 'spell known status')
+one(step(84).opens, /^info messages_open ok=1 active=1 pane=pane-[0-9]+ entries=41 scroll=[0-9]+ rows=17 source=key$/, 'spell messages open 41 entries')
+one(step(85).items, /^info messages_item .* type=yell .* source=spell text="hello \(OR  help hell hellos\)"$/, 'spell yell in messages list')
+one(step(85).items, /^info messages_item .* type=say .* source=spell text="OK"$/, 'spell say in messages list')
+none(step(85).items, /helo|SECRET/, 'spell raw prompt word leaked into messages list')
 
 function readPPM(file) {
   const buf = fs.readFileSync(file)
