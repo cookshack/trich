@@ -722,7 +722,10 @@ Options:
   redacted in `script_step` logs and sanitized/redacted in `host_say`/
   `host_yell`), pointer hooks `click-at <x> <y> [time] [shift]`,
   `pointer-down <x> <y> [time] [shift]`, `pointer-move <x> <y> [time]
-  [shift]`, `pointer-up <x> <y> [time] [shift]`,
+  [shift]`, `pointer-up <x> <y> [time] [shift]`, raw scripted pointer
+  enter/leave hooks `pointer-enter <x> <y>` and `pointer-leave` (same
+  enter/motion/leave state and cursor refresh path with a synthetic enter
+  serial; leave resets/hides the cursor),
   `drag-at <x1> <y1> <x2> <y2> [time] [shift]` (press, move, release),
   `shift-click-at <x> <y> [time] [shift]`, `double-click-at`/
   `triple-click-at <x> <y> [time] [shift]`,
@@ -984,9 +987,26 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   (clicking the top bar outside window controls opens A-x execute through the
   normal pointer path, logged as `info topbar_click action=execute ...`).
   Purely visual prompt overlays with no pointer click target keep the default
-  arrow. The cursor updates on pointer enter/motion and output-scale changes;
-  missing theme/kind falls back to `left_ptr`, and a missing theme/cursor falls
-  back silently to the compositor default without errors.
+  arrow. The desired kind is recomputed from current pointer/UI state and
+  reapplied on every pointer enter/motion/leave, button/click, wheel/axis
+  scroll, keyboard command/redraw/present, service view update, focus/tab/
+  pane/layout/modeline/overlay/prompt/theme/zoom/resize/scale change
+  (`host_cursor_refresh` after hover/scrollbar updates and from render/service/
+  pump paths; a no-change kind emits no repeat log). Pointer leave resets
+  logical state and explicitly hides the cursor with the valid enter serial
+  (`info host_cursor_reset reason=leave serial=<n> surface=null was_set=<0|1>
+  source=apply`), so re-enter re-applies the correct kind. Hit predicates are
+  scoped to the actual pane/row/cell: rendered Markdown links use the pane's
+  modeline/scroll geometry; Processes pointer only over clickable rows or
+  sortable header columns; Dir only over path-header segments/rows/
+  mark/chmod/open cells; utility panes in a multi-pane layout no longer mask
+  interactive non-utility panes; modeline/area-tab bounds stay clipped.
+  Missing action-cursor images (pointer/text/resize) fall back to the default
+  arrow image, never to the hand pointer; apply logs record
+  `source=apply reason=<enter|motion|button|click|redraw|service|scale|...>
+  fallback=<0|1> requested=<kind>` and logical state keeps the fallback
+  without repeated identical applies. A missing theme/cursor still falls back
+  silently to the compositor default without errors.
   The desktop cursor size/theme is resolved lazily once when a cursor is first
   needed (pointer enter/motion, output-scale change after pointer use, or a
   `cursor-probe` script step), never during first-paint/startup or
