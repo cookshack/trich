@@ -142,7 +142,7 @@ EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test \
   timeout 35 "$BIN" --socket "$M7T14_SOCK" --token-file "$M7T14_TOKEN" --role edit \
-  --exit-after-ready --script "$M7T14_DIR/script.txt" \
+  --work "$M7T14_WORK" --exit-after-ready --script "$M7T14_DIR/script.txt" \
   --ppm-step-dir "$M7T14_STEPS" --ppm "$M7T14_DIR/m7t14.ppm" \
   --width 800 --height 400 >"$M7T14_DIR/run.out" 2>"$M7T14_DIR/run.err"
 rc=$?
@@ -286,7 +286,8 @@ one(step(17).reqs, /op=pane .*"action":"max"/, 'pane max after frame split')
 // parent/open dir existing service request paths.
 one(step(18).reqs, new RegExp('op=open-dir .*"path":"' + work + '","replace":true,"reveal":"' + work + '/parser.go"'), 'parent combined open-dir reveal parser.go')
 none(step(18).reqs, /op=dir .*"action":"reveal"/, 'parent no redundant legacy reveal')
-one(step(19).reqs, /op=open-dir .*fields="path":"\.","replace":true,"base":"workspace"$/, 'open dir workspace-base explicit request')
+const escWork = work.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+one(step(19).reqs, new RegExp('op=open-dir .*"path":"' + escWork + '","replace":true'), 'open dir absolute workspace-root request')
 
 // Query replace via overlay Enter -> service editor query-replace prompt.
 one(step(21).overlays, /execute_overlay active=1 kind=execute needle="query replace" count=1 selection=0 command="query replace"/, 'query replace overlay filter')

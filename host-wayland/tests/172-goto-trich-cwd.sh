@@ -258,14 +258,8 @@ assertGoto(57, 'Code view', 'key')
 assertDir(58, app, 'Code view')
 // 59 Dir tmp -> 60 command run open dir (workspace root) -> 61 app.
 has(60, /^info host_command kind=execute command="open dir" source=direct context=service ok=1 result=ok /, 'open dir command')
-has(60, /^info window_request .* op=open-dir .*fields="path":"\.","replace":true,"base":"workspace"$/, 'open dir workspace base request')
-// The service legacy workspace base returns relative listing path "."; the
-// active current dir still resolves to the workspace root, never tmp.
-{
-  const dirs = step(61).logs.filter(l => l.startsWith('info host_current_dir '))
-  const raw = (dirs.length && (dirs[dirs.length - 1].match(/ current_dir="([^"]*)"/) || [])[1]) || ''
-  if (absDir(raw) !== app) fail('open dir workspace base current_dir=' + raw + ' want ' + app)
-}
+has(60, new RegExp('^info window_request .* op=open-dir .*fields="path":"' + app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '","replace":true$'), 'open dir absolute workspace-root request')
+assertDir(61, app, 'open dir workspace root from tmp')
 // 62 Dir tmp -> 63 command run goto trich -> 64 app.
 has(63, /^info host_command kind=execute command="goto trich" .* ok=1 result=ok /, 'command run goto trich')
 assertGoto(63, 'command run goto trich', 'direct')

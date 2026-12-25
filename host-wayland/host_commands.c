@@ -7598,16 +7598,25 @@ static HostCmdResult host_cmd_hscroll(Host *h, const char *arg) {
 
 
 static HostCmdResult host_cmd_open_dir(Host *h, const char *arg) {
+  char target[4096];
+  char esc[8192];
+  char fields[8600];
+
   (void)arg;
   if (!h->svc)
     return HOST_CMD_CONTEXT;
   /* Todo 147: "open dir" means the workspace root, not the active buffer's
-   * 106 current dir; request the service workspace base explicitly rather
-   * than relying on "." resolving against the active cwd. */
-  return host_send_window_request(
-             h, "open-dir",
-             "\"path\":\".\",\"replace\":true,\"base\":\"workspace\"")
-             ? HOST_CMD_OK : HOST_CMD_FAILED;
+   * 106 current dir; send the absolute normalized host file root rather than
+   * relying on "." resolving against whatever buffer is focused. */
+  if (!host_goto_abs_target(h->host_file_root, target, sizeof(target)))
+    snprintf(target, sizeof(target), "%s",
+             h->host_file_root[0] ? h->host_file_root : ".");
+  if (json_escape_string(target, esc, sizeof(esc)) != 0)
+    return HOST_CMD_FAILED;
+  snprintf(fields, sizeof(fields), "\"path\":\"%s\",\"replace\":true",
+           esc);
+  return host_send_window_request(h, "open-dir", fields) ? HOST_CMD_OK
+                                                         : HOST_CMD_FAILED;
 }
 
 
