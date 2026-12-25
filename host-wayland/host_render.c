@@ -8824,6 +8824,215 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
 }
 
 
+/* Visible Dir listing body rows for pane-edge targeting. Renderer geometry:
+ * host_pane_render_rows() already excludes the pinned Dir path header (and
+ * clips to the pane body); after that subtract inline prompt/confirm shift and
+ * clip to the pane/status rectangle. Tiny panes with no body row return 0 so
+ * pane edges stay deterministic no-ops. */
+static int host_dir_pane_visible_rows(Host *h, const ServiceView *v,
+                                      const ServicePane *p) {
+  int rows;
+  int shift = 0;
+
+  if (!h || !p)
+    return 0;
+  rows = host_pane_render_rows(h, p);
+  if (rows <= 0)
+    return 0;
+  if (host_prompt_panel_kind(h) && (!v || p == service_active_pane(v)))
+    shift = host_prompt_panel_shift_rows(h, p);
+  else if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+           p == host_confirm_pane(h))
+    shift = host_confirm_shift_rows(h, p);
+  else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v))
+    shift = 1;
+  rows -= shift;
+  if (rows <= 0)
+    return 0;
+  if (h->line_h > 0 && p->cols > 0 && p->rows > 0) {
+    int y0 = h->content_top + p->y * h->line_h;
+    int y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    int extra = host_pane_modeline_rows(h, p) + 1;
+    int y_start;
+    int avail;
+
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    y_start = y0 + (extra + shift) * h->line_h;
+    avail = (y1 - y_start) / h->line_h;
+    if (avail <= 0)
+      return 0;
+    if (rows > avail)
+      rows = avail;
+  }
+  return rows > 0 ? rows : 0;
+}
+
+
+static const ServicePane *host_dir_edge_pane(const ServiceView *v,
+                                             const ServiceViewEntry *ae) {
+  const ServicePane *ap;
+  int i;
+
+  if (!v || !ae || !ae->id)
+    return NULL;
+  ap = service_active_pane(v);
+  if (ap && ap->view && strcmp(ap->view, ae->id) == 0)
+    return ap;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+
+    if (p->view && strcmp(p->view, ae->id) == 0)
+      return p;
+  }
+  return NULL;
+}
+
+
+/* Dir pane edges (Bred topLine/lastVisibleLine): select the first/last
+ * visible real listing row through the existing service dir select action.
+ * The pinned path header is chrome, not a row; service row indices/select are
+ * global, so listing_entries_start only describes the windowed row buffer.
+ * Targets are inside [first_line, first_line+visible_rows-1], keeping scroll
+ * unchanged (service reveal and windowed host reveal both see them visible).
+ * Empty listings and panes with no visible body row are logged no-ops. */
+HostCmdResult host_dir_pane_edge_action(Host *h, int bottom,
+                                               const char *source,
+                                               const char *seq) {
+  const char *action = bottom ? "bottom" : "top";
+  const char *key = bottom ? "A-." : "A-,";
+  const char *src = source ? source : "command";
+  const char *mode = "dir";
+  const ServiceView *v;
+  const ServiceViewEntry *ae;
+  const ServicePane *p;
+  char kbuf[128];
+  char view[160];
+  char fields[512];
+  int entries;
+  int index;
+  int entries_start;
+  int window_rows;
+  int first = 0;
+  int scroll_x = 0;
+  int rows = 0;
+  int visible_start = 0;
+  int visible_end = -1;
+  int target;
+  int first_after;
+  int scroll_x_after;
+  int index_after;
+  int moved = 0;
+  int send_ok;
+  int response_ok = 1;
+  const char *code = "";
+  HostCmdResult result;
+
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  log_escape_text(seq && seq[0] ? seq : key, kbuf, sizeof(kbuf));
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  if (!host_entry_is_dir(ae)) {
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s editable=0 result=noop reason=not_editable "
+           "no_mutation=1\n", action, kbuf, src, mode);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  p = host_dir_edge_pane(v, ae);
+  entries = ae->listing_entries;
+  index = ae->listing_cursor;
+  entries_start = ae->listing_entries_start;
+  window_rows = ae->n_listing_entry_items;
+  if (p) {
+    first = p->first_line < 0 ? 0 : p->first_line;
+    scroll_x = p->scroll_x < 0 ? 0 : p->scroll_x;
+    rows = host_dir_pane_visible_rows(h, v, p);
+  }
+  if (entries <= 0) {
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s editable=0 index=%d target_index=-1 entries=0 empty=1 "
+           "rows=0 visible_start=0 visible_end=-1 window_start=%d "
+           "window_rows=%d first_line=%d first_line_after=%d scroll_x=%d "
+           "scroll_x_after=%d moved=0 response_ok=1 result=noop reason=empty "
+           "no_mutation=1\n",
+           action, kbuf, src, mode, index, entries_start, window_rows, first,
+           first, scroll_x, scroll_x);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (!p || rows <= 0) {
+    if (first >= entries)
+      first = entries - 1;
+    visible_start = first;
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s editable=0 index=%d target_index=-1 entries=%d empty=0 "
+           "rows=%d visible_start=%d visible_end=-1 window_start=%d "
+           "window_rows=%d first_line=%d first_line_after=%d scroll_x=%d "
+           "scroll_x_after=%d moved=0 response_ok=1 result=noop "
+           "reason=%s no_mutation=1\n",
+           action, kbuf, src, mode, index, entries, rows, visible_start,
+           entries_start, window_rows, first, first, scroll_x, scroll_x,
+           p ? "no_visible_rows" : "no_pane");
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  if (first >= entries)
+    first = entries - 1;
+  visible_start = first;
+  visible_end = first + rows - 1;
+  if (visible_end >= entries)
+    visible_end = entries - 1;
+  target = bottom ? visible_end : visible_start;
+  if (target < 0)
+    target = 0;
+  if (target >= entries)
+    target = entries - 1;
+  if (json_escape_string(ae->id ? ae->id : "", view, sizeof(view)) != 0) {
+    printf("info host_pane_edge action=%s key=%s source=%s context=service "
+           "mode=%s editable=0 index=%d target_index=%d entries=%d empty=0 "
+           "rows=%d visible_start=%d visible_end=%d window_start=%d "
+           "window_rows=%d first_line=%d first_line_after=%d scroll_x=%d "
+           "scroll_x_after=%d moved=0 response_ok=0 result=error "
+           "reason=encode_failed no_mutation=1\n",
+           action, kbuf, src, mode, index, target, entries, rows,
+           visible_start, visible_end, entries_start, window_rows, first,
+           first, scroll_x, scroll_x);
+    fflush(stdout);
+    return HOST_CMD_FAILED;
+  }
+  snprintf(fields, sizeof(fields),
+           "\"action\":\"select\",\"index\":%d,\"view\":\"%s\"", target, view);
+  send_ok = host_send_window_request(h, "dir", fields);
+  response_ok = send_ok ? service_client_last_ok(h->svc) : 0;
+  code = send_ok ? service_client_last_code(h->svc) : "send_failed";
+  v = service_client_view(h->svc);
+  ae = service_active_entry(v);
+  p = host_dir_edge_pane(v, ae);
+  first_after = (p && p->first_line >= 0) ? p->first_line : first;
+  scroll_x_after = (p && p->scroll_x >= 0) ? p->scroll_x : scroll_x;
+  index_after = (ae && host_entry_is_dir(ae)) ? ae->listing_cursor : index;
+  moved = index_after != index;
+  result = response_ok ? HOST_CMD_OK : HOST_CMD_FAILED;
+  printf("info host_pane_edge action=%s key=%s source=%s context=service "
+         "mode=%s editable=0 index=%d target_index=%d entries=%d empty=0 "
+         "line=%d target_line=%d rows=%d visible_start=%d visible_end=%d "
+         "window_start=%d window_rows=%d first_line=%d first_line_after=%d "
+         "scroll_x=%d scroll_x_after=%d moved=%d response_ok=%d code=%s "
+         "result=%s\n",
+         action, kbuf, src, mode, index, target, entries, index, target,
+         rows, visible_start, visible_end, entries_start, window_rows, first,
+         first_after, scroll_x, scroll_x_after, moved, response_ok,
+         code ? code : "", host_cmd_result_name(result));
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return result;
+}
+
+
 HostCmdResult host_pane_edge_action(Host *h, int bottom, const char *source,
                                            const char *seq) {
   const char *action = bottom ? "bottom" : "top";

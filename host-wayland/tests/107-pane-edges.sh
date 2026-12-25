@@ -3,10 +3,11 @@ set -eu
 
 . "$(dirname "$0")/lib.sh"
 
-# Top/bottom of pane (A-, / A-.): service editable legacy/windowed, core
-# standalone, command table/A-x/describe-key/profile/script hooks, real xkb
+# Top/bottom of pane (A-, / A-.): service editable legacy/windowed, Dir
+# visible-row selection (focused test 182 covers Dir deeply), core standalone,
+# command table/A-x/describe-key/profile/script hooks, real xkb
 # Alt+comma/period tokens, scroll-preserving/clamped multi-page/empty/short/
-# wide files, Dir/Code/read-only safe no-ops, PPM/log evidence, token non-leak.
+# wide files, Code/read-only safe no-ops, PPM/log evidence, token non-leak.
 PE_DIR="$TMP/pane-edges"
 PE_WORK="$PE_DIR/work"
 PE_CFG="$PE_DIR/profile-config.json"
@@ -196,7 +197,7 @@ for (const [ name, key, desc ] of [
 ]) {
   const escKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   has(1, new RegExp(' host_command_list .* name="' + name + '" key="' + escKey +
-    '" contexts=service,core description="' + desc + '" modes=editable,core$'),
+    '" contexts=service,core description="' + desc + '" modes=editable,dir,core$'),
     'command list ' + name)
 }
 has(4, /^info describe_key key="A-," command="top of pane" desc="Move to first visible line of focused pane" context="service" mode=editable found=1$/, 'describe A-,')
@@ -441,9 +442,11 @@ NODE
 
   check_ppm_ink "$DIR/bounds.ppm" 800 400 100
 
-  # ---- Phase C: Dir/Code non-editable keys/commands/script hooks are no-ops
+  # ---- Phase C: Dir pane edges select visible rows; Code remains a no-op
   cat >"$DIR/nonedit.txt" <<'EOF'
 open-dir .
+dir sort name
+dir select 0
 key A-,
 key A-.
 command run top of pane
@@ -483,27 +486,53 @@ function has(n, re, desc) {
   if (!step(n).logs.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(step(n).logs.slice(-12)))
 }
-if (lines.some(l => l.startsWith('info host_pane_edge ')))
-  fail('non-editable run called host_pane_edge')
-const dirSeq = seq(1)
-for (let n = 2; n <= 7; n++) {
-  if (seq(n) !== dirSeq) fail('Dir step ' + n + ' changed seq')
-  if (step(n).logs.some(l => /^info window_(event|request) /.test(l)))
-    fail('Dir step ' + n + ' sent service request/event')
-  has(n, /^info host_command kind=execute command="(top|bottom) of pane" .*context=service ok=0 result=context_mismatch /, 'Dir step ' + n + ' context mismatch')
+function field(line, name) {
+  const m = line.match(new RegExp(' ' + name + '=([^ ]+)'))
+  return m ? m[1] : null
 }
-if (!/ active_kind=listing active_title="Dir \//.test(step(1).logs.find(l => l.startsWith('info service_view ')) ? step(7).line : ''))
-  fail('Dir title missing')
-const codeSeq = seq(8)
-if (!/ active_kind=external-stream active_title="Code:/.test(step(8).line))
-  fail('Code focus missing: ' + step(8).line)
-for (let n = 9; n <= 14; n++) {
+if (!/ active_kind=listing active_title="Dir \//.test(step(3).line))
+  fail('Dir title missing: ' + step(3).line)
+for (const [ n, action, target, source ] of [
+  [ 4, 'top', 0, 'key' ], [ 5, 'bottom', 6, 'key' ],
+  [ 6, 'top', 0, 'direct' ], [ 7, 'bottom', 6, 'direct' ],
+  [ 8, 'top', 0, 'script' ], [ 9, 'bottom', 6, 'script' ]
+]) {
+  const cmd = action + ' of pane'
+  has(n, new RegExp('^info host_command kind=execute command="' + cmd +
+    '" source=' + source + ' context=service ok=1 result=ok .*mode=dir$'),
+    'Dir step ' + n + ' command')
+  const edge = step(n).logs.find(l => l.startsWith('info host_pane_edge '))
+  if (!edge || !new RegExp('^info host_pane_edge action=' + action +
+      ' key=A-' + (action === 'top' ? ',' : '\\.') + ' source=' + source +
+      ' context=service mode=dir editable=0 ').test(edge))
+    fail('Dir step ' + n + ' edge header: ' + edge)
+  for (const [ k, v ] of [ [ 'index', target === 0 ? (n === 4 ? 0 : 6) : 0 ],
+    [ 'target_index', target ], [ 'entries', 7 ], [ 'empty', 0 ],
+    [ 'first_line', 0 ], [ 'first_line_after', 0 ], [ 'scroll_x', 0 ],
+    [ 'scroll_x_after', 0 ], [ 'response_ok', 1 ] ]) {
+    if (Number(field(edge, k)) !== v)
+      fail('Dir step ' + n + ' ' + k + ' want ' + v + ': ' + edge)
+  }
+  if (!/ result=ok$/.test(edge)) fail('Dir step ' + n + ' result: ' + edge)
+  has(n, new RegExp('^info window_request .*op=dir .*fields="action":"select","index":' +
+    target + ',"view":"view-\\d+"$'), 'Dir step ' + n + ' select request')
+  if (step(n).logs.some(l => /^info window_request .*op=view-scroll /.test(l)))
+    fail('Dir step ' + n + ' sent view-scroll')
+  has(n, new RegExp('^info service_listing .* cursor=' + target + ' entries=7 '),
+    'Dir step ' + n + ' listing cursor ' + target)
+}
+const codeSeq = seq(10)
+if (!/ active_kind=external-stream active_title="Code:/.test(step(10).line))
+  fail('Code focus missing: ' + step(10).line)
+for (let n = 11; n <= 16; n++) {
   if (seq(n) !== codeSeq) fail('Code step ' + n + ' changed seq')
   if (step(n).logs.some(l => /^info window_(event|request) /.test(l)))
     fail('Code step ' + n + ' sent service request/event')
   has(n, /^info host_command kind=execute command="(top|bottom) of pane" .*context=service ok=0 result=context_mismatch /, 'Code step ' + n + ' context mismatch')
+  if (step(n).logs.some(l => l.startsWith('info host_pane_edge ')))
+    fail('Code step ' + n + ' called host_pane_edge')
 }
-console.log('  pane-edges ' + mode + ' C Dir/Code no-op PASS')
+console.log('  pane-edges ' + mode + ' C Dir visible-row edges / Code no-op PASS')
 NODE
   check_ppm_ink "$DIR/nonedit.ppm" 800 400 100
 
@@ -711,4 +740,4 @@ console.log('  pane-edges core standalone keys/commands/scroll-preserve PASS')
 NODE
 check_ppm_ink "$CORE_DIR/core.ppm" 800 300 100
 
-echo "test: PASS host pane edges top/bottom editable legacy/windowed + core + no-ops"
+echo "test: PASS host pane edges top/bottom editable legacy/windowed + Dir + core + Code no-op"

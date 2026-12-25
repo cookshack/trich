@@ -221,6 +221,8 @@ for (const [ name, modes ] of [
   [ 'save', 'editable,core' ], [ 'query replace', 'editable,core' ],
   [ 'dir refresh', 'dir' ], [ 'code prompt', 'code' ],
   [ 'open file', 'global' ], [ 'dark mode', 'global' ],
+  [ 'top of pane', 'editable,dir,core' ],
+  [ 'bottom of pane', 'editable,dir,core' ],
   [ 'dir open other pane', 'editable,dir,core' ]
 ]) {
   const l = nameLines.find(x => x.includes(' name="' + name + '"'))
@@ -270,7 +272,7 @@ none(step(19).events, /./, 'editable direct code row no event')
 
 // Dir focus.
 one([ step(20).line ], new RegExp('active_kind=listing active_title="Dir ' + wesc + '"'), 'open-dir Dir focus')
-one(step(21).overlays, /execute_overlay active=1 kind=execute needle="pane" count=5 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|dir open other pane" .*mode=dir$/, 'Dir pane overlay filter')
+one(step(21).overlays, /execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|top of pane" .*mode=dir$/, 'Dir pane overlay filter')
 const dirFull = namesFromOverlay(step(23).overlays, 'Dir full overlay')
 if (dirFull.length < 55)
   fail('Dir full overlay count ' + dirFull.length + ' < 55')
@@ -483,7 +485,7 @@ function names(n, desc) {
     fail(desc + ' missing results')
   return m[ 1 ] ? m[ 1 ].split('|') : []
 }
-one(step(1).overlays, /execute_overlay active=1 kind=execute needle="pane" count=5 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|dir open other pane" .*mode=dir$/, 'hidden startup Dir pane overlay')
+one(step(1).overlays, /execute_overlay active=1 kind=execute needle="pane" count=7 selection=0 command="pane close" results="pane close\|pane max\|pane next\|pane next or split\|bottom of pane\|dir open other pane\|top of pane" .*mode=dir$/, 'hidden startup Dir pane overlay')
 const full = names(3, 'global full overlay')
 if (full.length < 34)
   fail('global full overlay count ' + full.length + ' < 34')

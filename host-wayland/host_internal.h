@@ -3103,6 +3103,9 @@ int host_scroll_page_dir(Host *h, int dir, const char *source,
                                 const char *seq);
 HostCmdResult host_recenter_action(Host *h, const char *source,
                                           const char *seq);
+HostCmdResult host_dir_pane_edge_action(Host *h, int bottom,
+                                               const char *source,
+                                               const char *seq);
 HostCmdResult host_pane_edge_action(Host *h, int bottom, const char *source,
                                            const char *seq);
 int host_scroll_page_key(Host *h, const char *seq, const char *source);

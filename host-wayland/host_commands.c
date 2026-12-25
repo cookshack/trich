@@ -8221,6 +8221,9 @@ static HostCmdResult host_cmd_pane_edge(Host *h, const char *arg) {
   if (!h)
     return HOST_CMD_CONTEXT;
   if (h->svc) {
+    if (host_entry_is_dir(host_focused_entry(h)))
+      return host_dir_pane_edge_action(h, bottom, src,
+                                       bottom ? "A-." : "A-,");
     if (!host_command_service_editable(h))
       return HOST_CMD_CONTEXT;
     return host_pane_edge_action(h, bottom, src, bottom ? "A-." : "A-,");
@@ -9377,7 +9380,7 @@ static const HostCommand host_commands[] = {
     host_cmd_attention_show, NULL, HOST_SURF_ALL },
   { "bottom of pane", "Move to last visible line of focused pane", "A-.",
     HOST_CTX_BOTH, host_cmd_pane_edge, "bottom",
-    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+    (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE) },
   { "buffer enable ruler", "Toggle the editor ruler guide for the focused buffer",
     "", HOST_CTX_BOTH, host_cmd_buffer_enable_ruler, NULL,
     (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
@@ -9826,7 +9829,7 @@ static const HostCommand host_commands[] = {
     HOST_SURF_PROCESSES },
   { "top of pane", "Move to first visible line of focused pane", "A-,",
     HOST_CTX_BOTH, host_cmd_pane_edge, "top",
-    (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
+    (HOST_SURF_EDITABLE | HOST_SURF_DIR | HOST_SURF_CORE) },
   { "top level end", "Move to end of top-level block", "C-A-e",
     HOST_CTX_SERVICE, host_cmd_edit, "top level end", HOST_SURF_EDITABLE },
   { "top level start", "Move to start of top-level block", "C-A-a",
