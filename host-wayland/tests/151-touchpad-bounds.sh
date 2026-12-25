@@ -182,7 +182,11 @@ const stops = lines.filter(l => l.startsWith('info pointer axis_fling start=0 ')
 if (stops.length !== 1 || !/reason=bounds /.test(stops[0]))
   fail('fling did not stop cleanly at bounds: ' + JSON.stringify(stops))
 const activePane = (() => { const ss = lines.filter(l => l.startsWith('info script_step ')); const m = ss.length && ss[ss.length - 1].match(/ active_pane=([^ ]+)/); return m ? m[1] : '' })()
-const panes = lines.filter(l => /^info service_pane .* pane=pane-[0-9]+ /.test(l) && (!activePane || l.includes(' pane=' + activePane + ' ')))
+// Ignore the startup snapshot of the previous host's long.txt view; only
+// fling-bounds service_pane updates after open-file (script step 1) count.
+const flingStart = lines.findIndex(l => l.startsWith('info script_step index=1 '))
+const panes = lines.slice(flingStart > 0 ? flingStart : 0)
+  .filter(l => /^info service_pane .* pane=pane-[0-9]+ /.test(l) && (!activePane || l.includes(' pane=' + activePane + ' ')))
   .map(l => {
     const f = l.match(/ first_line=(-?\d+) scroll_x=(-?\d+) scroll_y=(-?\d+) /)
     if (!f) fail('bad service_pane line: ' + l)
