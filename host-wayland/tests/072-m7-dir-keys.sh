@@ -23,12 +23,12 @@ chmod 700 "$M7T5_RUNTIME"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$M7T5_WORK/parser.go"
 printf 'one\ntwo\nthree\n' >"$M7T5_WORK/sub/util.go"
 printf 'notes\n' >"$M7T5_WORK/notes.txt"
-# Make the sub directory newest so default time-desc (intermingled dirs/files)
-# selects it first for the Enter/^ navigation check.
-touch "$M7T5_WORK/sub"
-# Make sub genuinely newest so the intermingled time-desc first row is the
-# directory selected for the Enter/^ navigation checks below.
-touch "$M7T5_WORK/sub"
+# Make the sub directory deterministically newest so default time-desc
+# (intermingled dirs/files) selects it first for Enter/^ regardless of
+# filesystem timestamp granularity.
+touch -t 202001010000 "$M7T5_WORK/notes.txt" "$M7T5_WORK/parser.go" \
+  "$M7T5_WORK/sub/util.go"
+touch -t 202001010001 "$M7T5_WORK/sub"
 "$GO_WRAPPER" --service socket --runtime-dir "$M7T5_RUNTIME" \
   --work "$M7T5_WORK" --context-id ctx-host-m7t5 --role command \
   --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
