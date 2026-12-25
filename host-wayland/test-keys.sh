@@ -12,7 +12,11 @@
 # modifier presses (Shift/Ctrl/Alt/Caps-as-Ctrl) never arm synthetic repeat
 # while printable/navigation keys still repeat and releases clear it. Also
 # checks live Alt+comma/Alt+period A-,/A-. pane-edge tokens and scroll-preserve,
-# and covers live C-t add tab through the real xkb key path.
+# live C-t add tab through the real xkb key path, and real function-key
+# F1-F24 tokenization (plain and C-/A-/C-A- chords), profile bindings
+# (F8 -> shell command in buffer), repeat suppression, pending-prefix
+# empty-key resolution, script key equivalence and C-h k describe-key capture
+# across editable/Dir/Code including unbound/lowercase F keys.
 set -eu
 
 # Test-only host fast script steps (see tests/lib.sh).
@@ -1660,6 +1664,376 @@ if grep '^info host_status ' "$DIR/isearch-cxs.out" | tail -n 1 | grep -q 'I-sea
   exit 1
 fi
 echo "test: PASS keys live isearch C-x C-s exits, keeps match point, saves normally"
+
+# ---- Real function keys (F1-F24): live rawkey tokenization, profile bindings,
+# C-/A-/C-A- chords, repeat suppression, pending-prefix empty-key resolution,
+# script key equivalence and C-h k describe-key capture across surfaces.
+if [ ! -x "$SCRIPT_DIR/build/ppm-check" ]; then
+  make -C "$SCRIPT_DIR" build/ppm-check >/dev/null
+fi
+cat >"$DIR/fn-profile.json" <<'EOF'
+{"schema":"trich-init/v1","profile":"FnKeys","options":{},"commands":[],"bindings":[{"key":"F8","command":"shell command in buffer"},{"key":"F1","command":"shrug"},{"key":"F12","command":"shrug"},{"key":"F13","command":"shrug"},{"key":"F24","command":"shrug"},{"key":"C-F8","command":"shrug"},{"key":"A-F8","command":"shrug"},{"key":"C-A-F8","command":"shrug"}],"places":[],"roots":[],"warnings":[]}
+EOF
+chmod 600 "$DIR/fn-profile.json"
+mkdir -p "$DIR/fn-steps"
+cat >"$DIR/fn-live.txt" <<'EOF'
+focus view-0
+open-file a.txt 1 1
+rawkey 66 down
+repeat-status
+repeat-tick
+rawkey 66 up
+repeat-status
+repeat-tick
+key Escape
+key F8
+key Escape
+rawkey 29 down
+rawkey 66 down
+rawkey 66 up
+rawkey 29 up
+rawkey 56 down
+rawkey 66 down
+rawkey 66 up
+rawkey 56 up
+rawkey 29 down
+rawkey 56 down
+rawkey 66 down
+rawkey 66 up
+rawkey 56 up
+rawkey 29 up
+rawkey 59 down
+rawkey 59 up
+rawkey 88 down
+rawkey 88 up
+rawkey 29 down
+rawkey 45 down
+rawkey 45 up
+rawkey 29 up
+rawkey 66 down
+rawkey 66 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 66 down
+rawkey 66 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 66 down
+rawkey 66 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 60 down
+rawkey 60 up
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+key C-g
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+key Escape
+focus view-0
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 66 down
+rawkey 66 up
+focus ses_main
+rawkey 29 down
+rawkey 35 down
+rawkey 35 up
+rawkey 29 up
+rawkey 37 down
+rawkey 37 up
+rawkey 66 down
+rawkey 66 up
+describe-key open
+describe-key key F8
+describe-key open
+describe-key key F2
+describe-key open
+describe-key key f8
+EOF
+run_host fn-live --exit-after-ready --script "$DIR/fn-live.txt" \
+  --profile-config "$DIR/fn-profile.json" \
+  --ppm-step-dir "$DIR/fn-steps" --ppm "$DIR/fn-live.ppm"
+grep -q '^info profile_config loaded=1 profile=FnKeys places=0 roots=0 commands=0 bindings=8 warnings=0 font_size_applied=0$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys function-key profile config summary missing" >&2
+  grep 'profile_config' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 keysym_name=F8 text=(none) state=pressed repeat=0 composing=0 ctrl=0 alt=0 shift=0 token=F8 modifier=0 pending=(none)$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys rawkey F8 did not tokenize F8" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 keysym_name=F8 .* state=pressed .* ctrl=1 alt=0 shift=0 token=C-F8 ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys rawkey Ctrl+F8 did not tokenize C-F8" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 keysym_name=F8 .* state=pressed .* ctrl=0 alt=1 shift=0 token=A-F8 ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys rawkey Alt+F8 did not tokenize A-F8" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 .* state=pressed .* ctrl=1 alt=1 shift=0 token=C-A-F8 ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys rawkey Ctrl+Alt+F8 did not tokenize C-A-F8" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=59 keysym_name=F1 .* token=F1 ' "$DIR/fn-live.out" || {
+  echo "test: keys rawkey F1 did not tokenize F1" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=88 keysym_name=F12 .* token=F12 ' "$DIR/fn-live.out" || {
+  echo "test: keys rawkey F12 did not tokenize F12" >&2
+  grep '^key source=' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info profile_binding key="F8" command="shell command in buffer" source=key$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys F8 profile binding rawkey/script dispatch count mismatch" >&2
+  grep 'profile_binding' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info host_prompt active=1 kind=shell .* event=open$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys F8 shell command prompt open count mismatch" >&2
+  grep 'host_prompt active=1 kind=shell' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info host_command kind=execute command="shell command in buffer" source=key context=service ok=1 result=ok ' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys F8 shell command dispatch count mismatch" >&2
+  grep 'host_command.*shell command in buffer' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+for fn_key in C-F8 A-F8 C-A-F8 F1 F12; do
+  grep -q "^info profile_binding key=\"$fn_key\" command=\"shrug\" source=key$" \
+    "$DIR/fn-live.out" || {
+    echo "test: keys profile binding $fn_key -> shrug missing" >&2
+    grep 'profile_binding' "$DIR/fn-live.out" >&2 || true
+    exit 1
+  }
+done
+if grep -q '^key .*repeat=1' "$DIR/fn-live.out" ||
+   grep -q '^info key_repeat_state armed=1' "$DIR/fn-live.out" ||
+   grep -q '^info key_repeat_tick .*fired=1' "$DIR/fn-live.out"; then
+  echo "test: keys function key armed/emitted synthetic repeat" >&2
+  grep -E '^info key_repeat_state|^key .*repeat=1|^info key_repeat_tick' \
+    "$DIR/fn-live.out" >&2 || true
+  exit 1
+fi
+[ "$(grep -c '^info key_repeat_tick source=script fired=0 key=0 keysym_name=(none) reason=no_key$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys function-key repeat tick suppression count mismatch" >&2
+  grep '^info key_repeat_tick' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_key_empty seq="C-x F8" source=key context=service surface=editable mode=editable reason=no_command$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-x + F8 did not resolve/empty-key" >&2
+  grep -E 'pending_sequence|host_key_empty|host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_key_empty seq="C-h F8" source=key context=service surface=editable mode=editable reason=no_command$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-h + F8 did not resolve/empty-key" >&2
+  grep -E 'pending_sequence|host_key_empty|host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info pending_sequence action=clear seq="C-x" context=service reason=resolved$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-x + F8 left prefix wedged" >&2
+  grep -E 'pending_sequence|core pending' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info pending_sequence action=clear seq="C-h" context=service reason=resolved$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-h + F8 left prefix wedged" >&2
+  grep -E 'pending_sequence|core pending' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_shrug source=key seq="C-x F8" context=service surface=editable mode=editable ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-x + F8 did not shrug" >&2
+  grep 'host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info host_shrug source=key seq="C-h F8" context=service surface=editable mode=editable ' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys pending C-h + F8 did not shrug" >&2
+  grep 'host_shrug' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F8" command="shell command in buffer" desc="Prompt for a shell command and run it in a buffer" context="service" mode=editable found=1$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys C-h k live F8 editable did not describe binding" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F2" command="" desc="" context="service" mode=editable found=0$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys C-h k live F2 editable did not report unbound" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F8" command="shell command in buffer" .* context="service" mode=dir found=1$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys C-h k live F8 Dir did not describe binding" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info describe_key key="F8" command="shell command in buffer" .* context="service" mode=code found=1$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys C-h k live/script F8 Code describe count mismatch" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="F2" command="" desc="" context="service" mode=code found=0$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys describe-key key F2 Code did not report unbound" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q '^info describe_key key="f8" command="" desc="" context="service" mode=code found=0$' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys lowercase f8 was silently aliased to F8" >&2
+  grep 'describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q 'host_status text=".*\[describe_key: F8 -> shell command in buffer\]"' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys describe-key bound status line missing" >&2
+  grep 'host_status.*describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+grep -q 'host_status text=".*\[describe_key: F2 -> unbound\]"' \
+  "$DIR/fn-live.out" || {
+  echo "test: keys describe-key unbound status line missing" >&2
+  grep 'host_status.*describe_key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+[ "$(grep -c '^info host_prompt active=1 kind=describe-key .* event=cancel$' "$DIR/fn-live.out" || true)" -eq 2 ] || {
+  echo "test: keys describe-key live C-g/Escape cancel count mismatch" >&2
+  grep 'host_prompt active=1 kind=describe-key' "$DIR/fn-live.out" >&2 || true
+  exit 1
+}
+"$SCRIPT_DIR/build/ppm-check" ink "$DIR/fn-live.ppm" 800 400 100
+"$SCRIPT_DIR/build/ppm-check" ink "$DIR/fn-steps/step-03.ppm" 800 400 100
+"$SCRIPT_DIR/build/ppm-check" ink "$DIR/fn-steps/step-09.ppm" 800 400 100
+if cmp -s "$DIR/fn-steps/step-03.ppm" "$DIR/fn-steps/step-09.ppm"; then
+  echo "test: keys F8 shell prompt open/cancel did not change rendered frame" >&2
+  exit 1
+fi
+echo "test: PASS keys live F1-F24 tokens/profile bindings/chords/repeat/pending/describe-key"
+
+# F13-F24 evdev keycodes are media/XF86 in the stock us layout; run this
+# focused boundary pass with a test-only xkb extra symbols/inet override so
+# live rawkey keycodes 183..194 still exercise the XKB_KEY_F13..F24 path.
+XKB_FN_EXTRA="$DIR/xkb-fkeys"
+mkdir -p "$XKB_FN_EXTRA/symbols"
+if [ ! -f /usr/share/X11/xkb/symbols/inet ]; then
+  echo "test: keys missing system symbols/inet for F13-F24 boundary run" >&2
+  exit 1
+fi
+awk '
+/xkb_symbols "evdev"/ { in_evdev=1; print; next }
+in_evdev && /<FK1[3-9]>|<FK2[0-4]>/ { next }
+in_evdev && /^};/ {
+  print "    key <FK13> { [ F13 ] };"
+  print "    key <FK14> { [ F14 ] };"
+  print "    key <FK15> { [ F15 ] };"
+  print "    key <FK16> { [ F16 ] };"
+  print "    key <FK17> { [ F17 ] };"
+  print "    key <FK18> { [ F18 ] };"
+  print "    key <FK19> { [ F19 ] };"
+  print "    key <FK20> { [ F20 ] };"
+  print "    key <FK21> { [ F21 ] };"
+  print "    key <FK22> { [ F22 ] };"
+  print "    key <FK23> { [ F23 ] };"
+  print "    key <FK24> { [ F24 ] };"
+  print
+  in_evdev=0
+  next
+}
+{ print }
+' /usr/share/X11/xkb/symbols/inet >"$XKB_FN_EXTRA/symbols/inet"
+cat >"$DIR/fn-boundary.txt" <<'EOF'
+focus view-0
+open-file a.txt 1 1
+rawkey 59 down
+rawkey 59 up
+rawkey 66 down
+rawkey 66 up
+key Escape
+rawkey 88 down
+rawkey 88 up
+rawkey 183 down
+rawkey 183 up
+rawkey 194 down
+rawkey 194 up
+EOF
+(
+  export XKB_CONFIG_EXTRA_PATH="$XKB_FN_EXTRA"
+  run_host fn-boundary --exit-after-ready --script "$DIR/fn-boundary.txt" \
+    --profile-config "$DIR/fn-profile.json"
+)
+grep -q '^key source=wayland keycode=59 keysym_name=F1 .* token=F1 ' "$DIR/fn-boundary.out" || {
+  echo "test: keys boundary rawkey F1 token missing" >&2
+  grep '^key source=' "$DIR/fn-boundary.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=66 keysym_name=F8 .* token=F8 ' "$DIR/fn-boundary.out" || {
+  echo "test: keys boundary rawkey F8 token missing" >&2
+  grep '^key source=' "$DIR/fn-boundary.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=88 keysym_name=F12 .* token=F12 ' "$DIR/fn-boundary.out" || {
+  echo "test: keys boundary rawkey F12 token missing" >&2
+  grep '^key source=' "$DIR/fn-boundary.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=183 keysym_name=F13 .* token=F13 ' "$DIR/fn-boundary.out" || {
+  echo "test: keys boundary rawkey F13 token missing" >&2
+  grep '^key source=' "$DIR/fn-boundary.out" >&2 || true
+  exit 1
+}
+grep -q '^key source=wayland keycode=194 keysym_name=F24 .* token=F24 ' "$DIR/fn-boundary.out" || {
+  echo "test: keys boundary rawkey F24 token missing" >&2
+  grep '^key source=' "$DIR/fn-boundary.out" >&2 || true
+  exit 1
+}
+for fn_key in F1 F8 F12 F13 F24; do
+  grep -q "^info profile_binding key=\"$fn_key\" command=\"\(shrug\|shell command in buffer\)\" source=key$" \
+    "$DIR/fn-boundary.out" || {
+    echo "test: keys boundary profile binding $fn_key missing" >&2
+    grep 'profile_binding' "$DIR/fn-boundary.out" >&2 || true
+    exit 1
+  }
+done
+echo "test: PASS keys live F1/F8/F12/F13/F24 evdev boundary tokens + bindings"
 
 # Token and absolute path non-leak across logs.
 for f in "$DIR"/*.out "$DIR"/*.err "$DIR"/svc.*; do
