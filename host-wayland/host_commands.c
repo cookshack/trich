@@ -209,6 +209,14 @@ static int host_command_surface(Host *h) {
   e = host_focused_entry(h);
   if (!e)
     return 0;
+  if (e->has_builtin && e->builtin_surface) {
+    int dk = host_special_kind_for_surface(e->builtin_surface);
+
+    if (dk == HOST_SPECIAL_VIEW_DOCKER)
+      return HOST_SURF_DOCKER;
+    if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS)
+      return HOST_SURF_DOCKER_DETAILS;
+  }
   if (host_entry_is_dir(e))
     return HOST_SURF_DIR;
   if (host_entry_is_code(e))
@@ -242,6 +250,10 @@ const char *host_command_surface_name(Host *h) {
     return "processes";
   if (surface == HOST_SURF_MARKDOWN)
     return "markdown";
+  if (surface == HOST_SURF_DOCKER)
+    return "docker";
+  if (surface == HOST_SURF_DOCKER_DETAILS)
+    return "docker-details";
   return "global";
 }
 
@@ -263,9 +275,10 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap) {
   size_t used = 0;
-  int bits[7];
-  const char *names[7] = { "editable", "dir", "code", "core", "output",
-                           "processes", "markdown" };
+  int bits[9];
+  const char *names[9] = { "editable", "dir", "code", "core", "output",
+                           "processes", "markdown", "docker",
+                           "docker-details" };
   int i;
 
   out[0] = '\0';
@@ -284,14 +297,16 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
   bits[4] = HOST_SURF_OUTPUT;
   bits[5] = HOST_SURF_PROCESSES;
   bits[6] = HOST_SURF_MARKDOWN;
+  bits[7] = HOST_SURF_DOCKER;
+  bits[8] = HOST_SURF_DOCKER_DETAILS;
   if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
-                        bits[5] | bits[6])) ==
+                        bits[5] | bits[6] | bits[7] | bits[8])) ==
       (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
-       bits[6])) {
+       bits[6] | bits[7] | bits[8])) {
     snprintf(out, cap, "global");
     return;
   }
-  for (i = 0; i < 7; i++) {
+  for (i = 0; i < 9; i++) {
     int k;
 
     if ((cmd->surfaces & bits[i]) == 0)
@@ -1194,6 +1209,14 @@ static const char *host_describe_surface(const Host *h) {
   if (!h || !h->svc)
     return "core";
   e = host_focused_entry((Host *)h);
+  if (e && e->has_builtin && e->builtin_surface) {
+    int dk = host_special_kind_for_surface(e->builtin_surface);
+
+    if (dk == HOST_SPECIAL_VIEW_DOCKER)
+      return "docker";
+    if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS)
+      return "docker-details";
+  }
   if (host_entry_is_dir(e))
     return "dir";
   if (host_entry_is_code(e))
@@ -1235,6 +1258,17 @@ static int host_cmd_name_is_top_surface(const char *name) {
 }
 
 
+static int host_cmd_name_is_docker_surface(const char *name) {
+  if (!name)
+    return 0;
+  return strcmp(name, "refresh docker") == 0 ||
+         strcmp(name, "stop container") == 0 ||
+         strcmp(name, "show details") == 0 ||
+         strcmp(name, "show details other pane") == 0 ||
+         strcmp(name, "docker details") == 0;
+}
+
+
 static int host_command_matches_surface(const HostCommand *cmd,
                                         const Host *h, const char *surface) {
   if (!cmd)
@@ -1260,6 +1294,10 @@ static int host_command_matches_surface(const HostCommand *cmd,
       bit = HOST_SURF_PROCESSES;
     else if (strcmp(surface, "markdown") == 0)
       bit = HOST_SURF_MARKDOWN;
+    else if (strcmp(surface, "docker") == 0)
+      bit = HOST_SURF_DOCKER;
+    else if (strcmp(surface, "docker-details") == 0)
+      bit = HOST_SURF_DOCKER_DETAILS;
     else if (strcmp(surface, "global") == 0)
       bit = HOST_SURF_GLOBAL;
     return bit != 0 && (cmd->surfaces & bit) != 0;
@@ -1297,10 +1335,13 @@ static int host_command_matches_surface(const HostCommand *cmd,
       strcmp(cmd->name, "previous error") == 0 ||
       strncmp(cmd->name, "output ", 7) == 0)
     return strcmp(surface, "output") == 0;
+  if (host_cmd_name_is_docker_surface(cmd->name))
+    return strcmp(surface, "docker") == 0;
   if ((cmd->surfaces & HOST_SURF_EDITABLE) != 0 &&
       (cmd->surfaces & (HOST_SURF_DIR | HOST_SURF_CODE | HOST_SURF_GLOBAL |
                         HOST_SURF_CORE | HOST_SURF_OUTPUT |
-                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN)) == 0)
+                        HOST_SURF_PROCESSES | HOST_SURF_MARKDOWN |
+                        HOST_SURF_DOCKER | HOST_SURF_DOCKER_DETAILS)) == 0)
     return strcmp(surface, "editable") == 0;
   return 1;
 }
@@ -1375,11 +1416,15 @@ static const HostCommand *host_describe_find_command(const Host *h,
     else if (strcmp(key, "Space") == 0 &&
              (strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "docker") == 0 ||
+              strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll down";
     else if (strcmp(key, "Backspace") == 0 &&
              (strcmp(surface, "processes") == 0 ||
               strcmp(surface, "markdown") == 0 ||
+              strcmp(surface, "docker") == 0 ||
+              strcmp(surface, "docker-details") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll up";
     if (alias) {
@@ -1396,6 +1441,8 @@ static const HostCommand *host_describe_find_command(const Host *h,
       (strcmp(surface, "dir") == 0 ||
        strcmp(surface, "processes") == 0 ||
        strcmp(surface, "markdown") == 0 ||
+       strcmp(surface, "docker") == 0 ||
+       strcmp(surface, "docker-details") == 0 ||
        strcmp(surface, "output") == 0 ||
        strcmp(surface, "service") == 0)) {
     const HostCommand *bury = host_command_find_any((Host *)h, "bury");
@@ -8569,6 +8616,67 @@ static HostCmdResult host_cmd_messages(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_docker(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_open(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_docker_details(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_show_details(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_docker_refresh(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_docker_stop(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_stop(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_docker_show_details(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_show_details(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_docker_show_details_other(Host *h,
+                                                        const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  return host_docker_show_details_other(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
 static const ServiceViewEntry *host_top_focused_entry(Host *h) {
   const ServiceViewEntry *e;
 
@@ -9096,6 +9204,10 @@ static const HostCommand host_commands[] = {
     host_cmd_dir_key, "u", HOST_SURF_DIR },
   { "dir up", "Go to parent directory in Dir", "^", HOST_CTX_SERVICE,
     host_cmd_dir_key, "^", HOST_SURF_DIR },
+  { "docker", "Open Docker containers", "", HOST_CTX_SERVICE,
+    host_cmd_docker, NULL, HOST_SURF_ALL },
+  { "docker details", "Show Docker container details", "", HOST_CTX_SERVICE,
+    host_cmd_docker_details, NULL, HOST_SURF_DOCKER },
   { "execute command", "Execute a command by name", "A-x", HOST_CTX_BOTH,
     host_cmd_execute, NULL, HOST_SURF_ALL },
   { "frame split", "Split into side-by-side frames (vertical split)", "C-x 3",
@@ -9234,6 +9346,8 @@ static const HostCommand host_commands[] = {
   { "self insert and indent", "Insert character and reindent current line",
     "}", HOST_CTX_SERVICE, host_cmd_edit, "self insert and indent",
     HOST_SURF_EDITABLE },
+  { "refresh docker", "Refresh Docker containers", "g", HOST_CTX_SERVICE,
+    host_cmd_docker_refresh, NULL, HOST_SURF_DOCKER },
   { "save", "Save current buffer", "C-x C-s", HOST_CTX_BOTH, host_cmd_save,
     NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "save and exit", "Save all modified files and exit", "", HOST_CTX_BOTH,
@@ -9288,6 +9402,11 @@ static const HostCommand host_commands[] = {
     host_cmd_dir_visibility, "show-backups", HOST_SURF_DIR },
   { "show hidden", "Toggle Dir hidden entries", "s h", HOST_CTX_SERVICE,
     host_cmd_dir_visibility, "show-hidden", HOST_SURF_DIR },
+  { "show details", "Show selected Docker container details", "Enter",
+    HOST_CTX_SERVICE, host_cmd_docker_show_details, NULL, HOST_SURF_DOCKER },
+  { "show details other pane", "Show Docker container details in another pane",
+    "o", HOST_CTX_SERVICE, host_cmd_docker_show_details_other, NULL,
+    HOST_SURF_DOCKER },
   { "shrug", "Show the shrug in the status line", "", HOST_CTX_BOTH,
     host_cmd_shrug, NULL, HOST_SURF_ALL },
   { "shell command in buffer", "Prompt for a shell command and run it in a buffer",
@@ -9296,6 +9415,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_output_interrupt, NULL, HOST_SURF_OUTPUT },
   { "split", "Split into stacked panes (horizontal split, top/bottom)",
     "C-x 2", HOST_CTX_SERVICE, host_cmd_split, "horizontal", HOST_SURF_ALL },
+  { "stop container", "Stop selected Docker container", "s",
+    HOST_CTX_SERVICE, host_cmd_docker_stop, NULL, HOST_SURF_DOCKER },
   { "switch to buffer", "Switch to another open buffer", "C-x b",
     HOST_CTX_SERVICE, host_cmd_switch_buffer, NULL, HOST_SURF_ALL },
   { "switch to tab 1", "Switch active pane to tab 1", "A-1",
