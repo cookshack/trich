@@ -176,6 +176,11 @@ key C-u
 text printf 'EDITOR-OK' > prompt-out.txt
 key Enter
 shell-wait 5000
+key q
+command run shell command in buffer
+text printf 'EDITOR-OK' > prompt-out.txt
+key Enter
+shell-wait 5000
 EOF
 run_pe_host shell "$PE_DIR/shell.txt" \
   --ppm-step-dir "$PE_STEPS" --ppm "$PE_DIR/shell.ppm" \
@@ -223,7 +228,7 @@ function none(list, re, desc) {
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
 const count = Object.keys(steps).length
-if (count !== 87) fail('expected 87 shell steps, got ' + count)
+if (count !== 92) fail('expected 92 shell steps, got ' + count)
 // 3-13: mark/active region, cut, yank, undo/redo aliases, clear/cancel.
 one(step(4).prompts, /kind=shell .*text="hello world" event=edit$/, 'C-space logs edit')
 one(step(6).prompts, /kind=shell .*text="" event=edit$/, 'C-w cut selected region')
@@ -276,12 +281,41 @@ one(step(77).prompts, /kind=shell .*text=" " event=edit$/, 'C-q Space quoted ins
 one(step(79).prompts, /kind=shell .*text=" !" event=edit$/, 'C-q ! quoted insert')
 one(step(81).prompts, /kind=shell .*text="aé" event=edit$/, 'UTF-8 insert')
 one(step(83).prompts, /kind=shell .*text="abé" event=edit$/, 'UTF-8 insert at cursor')
-// 84-87: final shell command submits unchanged and runs.
+// 84-92: final shell command submits unchanged and runs; q returns to the
+// source editable and repeating the same command reuses the output view in
+// the same tab with no tab creep (todo 150).
 one(step(86).prompts, /kind=shell .*text="printf 'EDITOR-OK' > prompt-out\.txt" event=submit$/, 'shell submit text')
 one(step(86).reqs, /op=shell-run .*"surface":"shell".*"command":"printf 'EDITOR-OK' > prompt-out\.txt"/, 'shell-run request')
-one(step(86).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1/, 'shell submit result')
-if (!lines.some(l => /^info service_output .*kind=output surface=shell .*status=exited exit=0 running=0/.test(l)))
-  fail('shell command exit status missing')
+one(step(86).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= .*tabs=\d+ active_tab_index=\d+ tab_bar_hidden=0 active_view=view-\d+$/, 'shell submit result')
+const shellSubmit1 = (step(86).results.find(l => /kind=shell action=submit/.test(l)) || '')
+const shellView1 = (shellSubmit1.match(/active_view=(view-\d+)/) || [])[1] || ''
+const shellTabs1 = (shellSubmit1.match(/ tabs=(\d+) /) || [])[1] || ''
+const shellTabIdx1 = (shellSubmit1.match(/ active_tab_index=(\d+) /) || [])[1] || ''
+if (!shellView1 || !shellTabs1 || !shellTabIdx1)
+  fail('first shell submit missing active output/tab fields: ' + shellSubmit1)
+const shellOut1 = lines.find(l => l.startsWith('info service_output ') &&
+  l.includes('view=' + shellView1 + ' ') && /surface=shell/.test(l)) || ''
+if (!/status=exited exit=0 running=0/.test(shellOut1))
+  fail('first shell command exit status missing: ' + shellOut1)
+one(step(89).prompts, /^info host_prompt active=1 kind=shell .*event=open$/, 'second shell prompt open after q')
+one(step(91).reqs, /op=shell-run .*"surface":"shell".*"command":"printf 'EDITOR-OK' > prompt-out\.txt"/, 'repeated shell-run request')
+one(step(91).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= .*tabs=\d+ active_tab_index=\d+ tab_bar_hidden=0 active_view=view-\d+$/, 'repeated shell submit result')
+const shellSubmit2 = (step(91).results.find(l => /kind=shell action=submit/.test(l)) || '')
+const shellView2 = (shellSubmit2.match(/active_view=(view-\d+)/) || [])[1] || ''
+const shellTabs2 = (shellSubmit2.match(/ tabs=(\d+) /) || [])[1] || ''
+const shellTabIdx2 = (shellSubmit2.match(/ active_tab_index=(\d+) /) || [])[1] || ''
+if (shellView2 !== shellView1 || shellTabs2 !== shellTabs1 ||
+    shellTabIdx2 !== shellTabIdx1)
+  fail('repeated shell prompt did not reuse output view/no tab creep: ' +
+       JSON.stringify({ tabs1: shellTabs1, tabs2: shellTabs2,
+                        idx1: shellTabIdx1, idx2: shellTabIdx2,
+                        view1: shellView1, view2: shellView2 }))
+if (!step(92).line.includes('active_kind=output'))
+  fail('repeated shell output not active: ' + step(92).line)
+const shellOut2 = lines.filter(l => l.startsWith('info service_output ') &&
+  l.includes('view=' + shellView2 + ' ') && /surface=shell/.test(l)).pop() || ''
+if (!/status=exited exit=0 running=0/.test(shellOut2))
+  fail('repeated shell command exit status missing: ' + shellOut2)
 // No service events leaked while any prompt was editing or cancelling.
 none(lines.filter(l => /^info window_event /.test(l)), /"(C-|A-|key|apply|set-point)/, 'prompt editing service leak')
 if (lines.some(l => /^info host_prompt_error /.test(l)))

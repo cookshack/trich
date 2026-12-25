@@ -122,6 +122,10 @@ EOF
   cat >"$WORK/sel.sh" <<'EOF'
 printf 'sel-ok\n'
 EOF
+  cat >"$WORK/repeat.sh" <<'EOF'
+printf 'repeat-line\n'
+printf 'other-line\n'
+EOF
 
   PATH=/home/matt/tools/m2/go/bin:$PATH "$GO_WRAPPER" --service socket \
     --runtime-dir "$RUNTIME" --work "$WORK" --context-id "ctx-runline-$mode" \
@@ -194,6 +198,15 @@ run-code-region 2 4
 shell-wait 5000
 open-file lines.sh 1 1
 command run run this region in shell
+open-file repeat.sh 1 1
+command run run this line
+shell-wait 5000
+key q
+command run run this line
+shell-wait 5000
+key q
+run-line 1
+shell-wait 5000
 EOF
   set +e
   TRICH_SECRET_TOKEN=host-runline-secret API_KEY=host-runline-secret \
@@ -345,6 +358,39 @@ one(step(44).outputs.concat(step(45).outputs), / service_output .*status=exited 
 // 47: region command with no mark selection fails cleanly (still editable).
 one(step(47).commands, /host_command kind=execute command="run this region in shell" source=direct context=service ok=0 result=error response_ok=0/, 'no-selection region failed')
 if (step(47).kind !== 'editable') fail('no-selection region left editable: ' + step(47).line)
+
+// 48-56 (todo 150): repeated Run This Line replaces the focused editable pane
+// with no tab creep and reuses the matching output view; bury q returns to the
+// source editable in the same pane so the next run stays in the same tab.
+function runlineField(st, key) {
+  const l = st.runlines.find(x => x.startsWith('info host_runline ')) || ''
+  const m = l.match(new RegExp(' ' + key + '=([^ ]+)'))
+  return m ? m[1] : ''
+}
+const repeatTabs = runlineField(step(49), 'tabs')
+const firstRepeatView = runlineField(step(49), 'active_view')
+if (!repeatTabs || repeatTabs === '0' || !firstRepeatView)
+  fail('repeat runline log missing tabs/active_view: ' + JSON.stringify(step(49).runlines))
+if (step(49).kind !== 'output' || step(49).title !== "Shell: printf 'repeat-line\\n'")
+  fail('repeat first runline output mismatch: ' + step(49).kind + ' ' + step(49).title)
+one(step(49).reqs, /op=shell-run .*"command_source":"line"/, 'repeat first request')
+one([ step(50).line ], /active_kind=output active_title="Shell: printf 'repeat-line\\n'"/, 'repeat output active')
+if (runlineField(step(52), 'tabs') !== repeatTabs ||
+    runlineField(step(52), 'active_view') !== firstRepeatView)
+  fail('repeated runline added tab or new view: step49=' +
+       JSON.stringify({ tabs: repeatTabs, view: firstRepeatView }) +
+       ' step52=' + JSON.stringify({ tabs: runlineField(step(52), 'tabs'), view: runlineField(step(52), 'active_view') }))
+if (step(52).title !== "Shell: printf 'repeat-line\\n'")
+  fail('reused runline output title mismatch: ' + step(52).title)
+one([ step(53).line ], /active_kind=output active_title="Shell: printf 'repeat-line\\n'"/, 'reused output active')
+if (runlineField(step(55), 'tabs') !== repeatTabs ||
+    runlineField(step(55), 'active_view') === firstRepeatView ||
+    !runlineField(step(55), 'active_view'))
+  fail('different runline command added tab/reused old view: ' +
+       JSON.stringify({ tabs: runlineField(step(55), 'tabs'), view: runlineField(step(55), 'active_view') }))
+if (step(55).title !== "Shell: printf 'other-line\\n'")
+  fail('different line title mismatch: ' + step(55).title)
+one([ step(56).line ], /active_kind=output active_title="Shell: printf 'other-line\\n'"/, 'different line output active')
 
 if (process.env.MODE === 'windowed') {
   const all = Fs.readFileSync(process.env.DIR + '/run.out', 'utf8')
