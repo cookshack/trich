@@ -294,6 +294,145 @@ static void test_dir_header_geom(void) {
   CHECK(host_dir_header_target_reason(longp) == NULL, "max-size target allowed");
 }
 
+static void check_dir_size_segments(long long size, int want_n,
+                                    const char *const *want_text,
+                                    const int *want_hi, const char *desc) {
+  HostDirSizeSegment segs[HOST_DIR_SIZE_MAX_SEGMENTS];
+  int n;
+  int i;
+  char got[96] = "";
+  char full[96] = "";
+
+  n = host_dir_size_format(1, size, segs, HOST_DIR_SIZE_MAX_SEGMENTS);
+  checks++;
+  if (n != want_n) {
+    fprintf(stderr, "unit: FAIL %s: %lld segments got %d want %d\n",
+            desc, size, n, want_n);
+    failures++;
+    return;
+  }
+  for (i = 0; i < n; i++) {
+    if (i > 0)
+      strcat(got, "|");
+    strncat(got, segs[i].text, sizeof(got) - strlen(got) - 1);
+    strncat(full, segs[i].text, sizeof(full) - strlen(full) - 1);
+    CHECK_INT(segs[i].len, (int)strlen(segs[i].text),
+              "dir size segment len matches text");
+    CHECK_STR(segs[i].text, want_text[i], desc);
+    CHECK_INT(segs[i].highlight, want_hi[i], desc);
+  }
+  CHECK(strchr(full, ',') == NULL, "dir size has no comma separators");
+  if (strstr(got, "|") == NULL)
+    CHECK_STR(got, want_text[0], desc);
+}
+
+static void test_dir_size_format(void) {
+  static const char *const s_0[] = { "0" };
+  static const char *const s_1[] = { "1" };
+  static const char *const s_2[] = { "2" };
+  static const char *const s_9[] = { "9" };
+  static const char *const s_99[] = { "99" };
+  static const char *const s_999[] = { "999" };
+  static const char *const s_1000[] = { "1", "000" };
+  static const char *const s_1001[] = { "1", "001" };
+  static const char *const s_1234[] = { "1", "234" };
+  static const char *const s_9999[] = { "9", "999" };
+  static const char *const s_12345[] = { "12", "345" };
+  static const char *const s_99999[] = { "99", "999" };
+  static const char *const s_999999[] = { "999", "999" };
+  static const char *const s_1000000[] = { "1", "000", "000" };
+  static const char *const s_1000001[] = { "1", "000", "001" };
+  static const char *const s_1234567[] = { "1", "234", "567" };
+  static const char *const s_999999999[] = { "999", "999", "999" };
+  static const char *const s_1234567890[] = { "1234", "567", "890" };
+  static const char *const s_i64max[] = { "9223372036854", "775", "807" };
+  static const char *const s_neg1[] = { "-1" };
+  static const char *const s_negbig[] = { "-1234567" };
+  static const int hi_0[] = { 0 };
+  static const int hi_hi_plain[] = { 1, 0 };
+  static const int hi_plain_hi_plain[] = { 0, 1, 0 };
+  HostDirSizeSegment segs[HOST_DIR_SIZE_MAX_SEGMENTS];
+  Host h;
+  int id;
+  const HostPalette *pal;
+
+  check_dir_size_segments(0, 1, s_0, hi_0, "size 0 plain");
+  check_dir_size_segments(1, 1, s_1, hi_0, "size 1 plain");
+  check_dir_size_segments(2, 1, s_2, hi_0, "size 2 plain");
+  check_dir_size_segments(9, 1, s_9, hi_0, "size 9 plain");
+  check_dir_size_segments(99, 1, s_99, hi_0, "size 99 plain");
+  check_dir_size_segments(999, 1, s_999, hi_0, "size 999 plain");
+  check_dir_size_segments(1000, 2, s_1000, hi_hi_plain,
+                          "size 1000 highlighted 1 + plain 000");
+  check_dir_size_segments(1001, 2, s_1001, hi_hi_plain,
+                          "size 1001 highlighted 1 + plain 001");
+  check_dir_size_segments(1234, 2, s_1234, hi_hi_plain,
+                          "size 1234 highlighted 1 + plain 234");
+  check_dir_size_segments(9999, 2, s_9999, hi_hi_plain,
+                          "size 9999 highlighted 9 + plain 999");
+  check_dir_size_segments(12345, 2, s_12345, hi_hi_plain,
+                          "size 12345 highlighted 12 + plain 345");
+  check_dir_size_segments(99999, 2, s_99999, hi_hi_plain,
+                          "size 99999 highlighted 99 + plain 999");
+  check_dir_size_segments(999999, 2, s_999999, hi_hi_plain,
+                          "size 999999 highlighted 999 + plain 999");
+  check_dir_size_segments(1000000, 3, s_1000000, hi_plain_hi_plain,
+                          "size 1000000 plain 1 + highlighted padded 000 + plain 000");
+  check_dir_size_segments(1000001, 3, s_1000001, hi_plain_hi_plain,
+                          "size 1000001 plain 1 + highlighted padded 000 + plain 001");
+  check_dir_size_segments(1234567, 3, s_1234567, hi_plain_hi_plain,
+                          "size 1234567 plain 1 + highlighted 234 + plain 567");
+  check_dir_size_segments(999999999, 3, s_999999999, hi_plain_hi_plain,
+                          "size 999999999 plain 999 + highlighted 999 + plain 999");
+  check_dir_size_segments(1234567890LL, 3, s_1234567890, hi_plain_hi_plain,
+                          "size 1234567890 plain 1234 + highlighted 567 + plain 890");
+  check_dir_size_segments(9223372036854775807LL, 3, s_i64max,
+                          hi_plain_hi_plain, "size int64 max segments");
+  check_dir_size_segments(-1, 1, s_neg1, hi_0, "negative size plain");
+  check_dir_size_segments(-1234567, 1, s_negbig, hi_0,
+                          "negative million size plain like Bred");
+
+  CHECK_INT(host_dir_size_format(0, 1234567, segs,
+                                 HOST_DIR_SIZE_MAX_SEGMENTS), 1,
+            "unknown stat one segment");
+  CHECK_STR(segs[0].text, "?", "unknown stat size is ?");
+  CHECK_INT(segs[0].highlight, 0, "unknown stat ? plain");
+  CHECK_INT(host_dir_size_format(1, 1000, NULL, 3), 0,
+            "null segment output safe");
+  CHECK_INT(host_dir_size_format(1, 1000, segs, 0), 0,
+            "zero segment cap safe");
+
+  /* Bred --clr-syntax1 maps to palette syntax keyword: exact Solarized cyan
+   * #2aa198 in dark/light; modern keeps its existing keyword token. */
+  memset(&h, 0, sizeof(h));
+  for (id = 0; id < 4; id++) {
+    h.palette_id = id;
+    pal = host_palette(&h);
+    switch (id) {
+    case 0:
+    case 1:
+      CHECK_INT(pal->syntax[SYN_KEYWORD].r, 0x2a, "solarized syntax1 red");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].g, 0xa1, "solarized syntax1 green");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].b, 0x98, "solarized syntax1 blue");
+      break;
+    case 2:
+      CHECK_INT(pal->syntax[SYN_KEYWORD].r, 0xff, "modern-dark keyword red");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].g, 0x7b, "modern-dark keyword green");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].b, 0x72, "modern-dark keyword blue");
+      break;
+    default:
+      CHECK_INT(pal->syntax[SYN_KEYWORD].r, 0xcf, "modern-light keyword red");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].g, 0x22, "modern-light keyword green");
+      CHECK_INT(pal->syntax[SYN_KEYWORD].b, 0x2e, "modern-light keyword blue");
+      break;
+    }
+    CHECK(pal->syntax[SYN_KEYWORD].r != pal->text_primary.r ||
+          pal->syntax[SYN_KEYWORD].g != pal->text_primary.g ||
+          pal->syntax[SYN_KEYWORD].b != pal->text_primary.b,
+          "dir size highlight distinct from plain text");
+  }
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -778,6 +917,7 @@ int main(void) {
   test_css_syntax_meta();
   test_escapes_axes();
   test_modeline_label();
+  test_dir_size_format();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

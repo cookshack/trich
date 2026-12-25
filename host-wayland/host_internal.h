@@ -3384,6 +3384,18 @@ void host_reveal_after_op(Host *h, const char *op,
                                  const char *fields_json);
 int host_dir_mode_valid(const char *raw, char *out, size_t cap);
 int host_dir_parse_bool_word(const char *s, int *out);
+/* Bred dir-size-thou size cell segmentation (plain digits + highlighted
+ * thousands group). Returns contiguous segments; highlight marks the
+ * Bred syntax1-equivalent span (palette syntax keyword). */
+#define HOST_DIR_SIZE_MAX_SEGMENTS 3
+#define HOST_DIR_SIZE_SEG_TEXT 24
+typedef struct {
+  char text[HOST_DIR_SIZE_SEG_TEXT];
+  int len;
+  int highlight;
+} HostDirSizeSegment;
+int host_dir_size_format(int known, long long size,
+                         HostDirSizeSegment *out, int cap);
 void host_dir_op_log(Host *h, const char *action, const char *source,
                             const char *target, const char *mode,
                             const char *link_target, int ok, int response_ok,

@@ -8776,6 +8776,146 @@ static void host_dir_format_mode(uint32_t mode, char out[11]) {
 }
 
 
+static int host_dir_size_add(HostDirSizeSegment *out, int cap, int *n,
+                             const char *text, int highlight) {
+  size_t len;
+
+  if (!out || !n || *n >= cap)
+    return 0;
+  len = strlen(text);
+  if (len >= sizeof(out[*n].text))
+    len = sizeof(out[*n].text) - 1;
+  memcpy(out[*n].text, text, len);
+  out[*n].text[len] = '\0';
+  out[*n].len = (int)len;
+  out[*n].highlight = highlight;
+  (*n)++;
+  return 1;
+}
+
+
+int host_dir_size_format(int known, long long size,
+                         HostDirSizeSegment *out, int cap) {
+  char buf[32];
+  int n = 0;
+
+  if (!out || cap <= 0)
+    return 0;
+  if (!known) {
+    host_dir_size_add(out, cap, &n, "?", 0);
+    return n;
+  }
+  /* Mirror Bred js/dir.mjs makeF/size(): <1000 one plain span;
+   * 1000..999999 highlighted thousands group then 3-digit remainder;
+   * >=1000000 plain millions, padded 3-digit highlighted thousands group,
+   * then plain 3-digit remainder. No comma separators. Negative sizes are
+   * plain like Bred String(size), never a highlighted group. */
+  if (size < 1000) {
+    snprintf(buf, sizeof(buf), "%lld", size);
+    host_dir_size_add(out, cap, &n, buf, 0);
+    return n;
+  }
+  if (size < 1000000) {
+    snprintf(buf, sizeof(buf), "%lld", size / 1000);
+    host_dir_size_add(out, cap, &n, buf, 1);
+    snprintf(buf, sizeof(buf), "%03lld", size % 1000);
+    host_dir_size_add(out, cap, &n, buf, 0);
+    return n;
+  }
+  snprintf(buf, sizeof(buf), "%lld", size / 1000000);
+  host_dir_size_add(out, cap, &n, buf, 0);
+  snprintf(buf, sizeof(buf), "%03lld", (size % 1000000) / 1000);
+  host_dir_size_add(out, cap, &n, buf, 1);
+  snprintf(buf, sizeof(buf), "%03lld", size % 1000);
+  host_dir_size_add(out, cap, &n, buf, 0);
+  return n;
+}
+
+
+static void host_dir_draw_size(Host *h, ShmBuffer *b, int known,
+                               long long size, int scroll_x, int text_x0,
+                               int baseline, int clip_y0, int clip_y1,
+                               int clip_x1, HostColor plain) {
+  HostDirSizeSegment segs[HOST_DIR_SIZE_MAX_SEGMENTS];
+  char full[64];
+  size_t full_len = 0;
+  int nsegs;
+  int cw;
+  int used;
+  int col;
+  size_t draw_len;
+  double pen_x;
+  SyntaxSpan span;
+  int has_span = 0;
+  int cluster_map[64];
+  int i;
+
+  nsegs = host_dir_size_format(known, size, segs,
+                               HOST_DIR_SIZE_MAX_SEGMENTS);
+  if (nsegs <= 0)
+    return;
+  memset(&span, 0, sizeof(span));
+  span.cls = SYN_KEYWORD;
+  for (i = 0; i < nsegs; i++) {
+    size_t sl = (size_t)segs[i].len;
+
+    if (full_len + sl >= sizeof(full))
+      sl = sizeof(full) - 1 - full_len;
+    if (sl == 0)
+      continue;
+    memcpy(full + full_len, segs[i].text, sl);
+    if (segs[i].highlight) {
+      span.start = (int)full_len;
+      span.end = (int)(full_len + sl);
+      has_span = 1;
+    }
+    full_len += sl;
+  }
+  full[full_len] = '\0';
+  if (full_len == 0)
+    return;
+  cw = display_width_segment(full, full_len, NULL);
+  draw_len = full_len;
+  used = cw;
+  if (HOST_DIR_SIZE_W > 0 && cw > HOST_DIR_SIZE_W) {
+    size_t n = 0;
+    int u = 0;
+
+    while (n < full_len && u < HOST_DIR_SIZE_W) {
+      uint32_t cp = 0;
+      int valid = 0;
+      size_t step = host_utf8_decode(full, full_len, n, &cp, &valid);
+      int w = host_cp_display_width(cp, valid);
+
+      if (u + w > HOST_DIR_SIZE_W)
+        break;
+      u += w;
+      n += step;
+    }
+    draw_len = n;
+    used = u;
+    if (draw_len == 0)
+      return;
+  }
+  col = HOST_DIR_SIZE_COL + HOST_DIR_SIZE_W - used;
+  pen_x = (double)text_x0 + (double)(col - scroll_x) * h->cell_w;
+  if (has_span) {
+    if (span.start >= (int)draw_len)
+      has_span = 0;
+    else if (span.end > (int)draw_len)
+      span.end = (int)draw_len;
+  }
+  for (i = 0; i < (int)draw_len; i++)
+    cluster_map[i] = i;
+  /* Shape the full contiguous size string once, coloring only the
+   * highlighted span through the existing syntax keyword palette class
+   * (Bred --clr-syntax1 equivalence); plain digits inherit row color. */
+  draw_text_run_ex(h, b, full, draw_len, pen_x, (double)baseline, text_x0,
+                   clip_y0, clip_x1, clip_y1, plain, 0,
+                   has_span ? &span : NULL, has_span ? 1 : 0, cluster_map, 0);
+}
+
+
 static void host_dir_format_date(int64_t mtime, char *out, size_t cap) {
   static const char *months[12] = {
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -8990,7 +9130,6 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
     char modebuf[16];
     char userbuf[64];
     char groupbuf[64];
-    char sizebuf[64];
     char datebuf[64];
     uint32_t type = le->mode & 0170000u;
     HostColor name_color = pal->text_primary;
@@ -9007,7 +9146,6 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
     if (le->mode == 0) {
       snprintf(userbuf, sizeof(userbuf), "?");
       snprintf(groupbuf, sizeof(groupbuf), "?");
-      snprintf(sizebuf, sizeof(sizebuf), "?");
       snprintf(datebuf, sizeof(datebuf), "?");
     }
     else {
@@ -9019,16 +9157,14 @@ static void host_draw_dir_row(Host *h, ShmBuffer *b,
         snprintf(groupbuf, sizeof(groupbuf), "%s", le->group);
       else
         snprintf(groupbuf, sizeof(groupbuf), "%u", le->gid);
-      snprintf(sizebuf, sizeof(sizebuf), "%lld", (long long)le->size);
       host_dir_format_date(le->mtime, datebuf, sizeof(datebuf));
     }
     host_dir_draw_cell(h, b, userbuf, HOST_DIR_USER_COL, 8, 0, scroll_x,
                        text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
     host_dir_draw_cell(h, b, groupbuf, HOST_DIR_GROUP_COL, 8, 0, scroll_x,
                        text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
-    host_dir_draw_cell(h, b, sizebuf, HOST_DIR_SIZE_COL, HOST_DIR_SIZE_W, 1,
-                       scroll_x, text_x0, baseline, clip_y0, clip_y1,
-                       clip_x1, meta);
+    host_dir_draw_size(h, b, le->mode != 0, (long long)le->size, scroll_x,
+                       text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
     host_dir_draw_cell(h, b, datebuf, HOST_DIR_DATE_COL, 13, 0, scroll_x,
                        text_x0, baseline, clip_y0, clip_y1, clip_x1, meta);
     if (type == 0040000u)
