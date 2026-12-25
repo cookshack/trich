@@ -359,7 +359,16 @@ no new dependencies.
   non-leak, plus live rawkey pending `C-x` top-bar status/modifier-preserve/
   `C-x A-b` clear evidence and PPM frame changes, and live isearch exit
   coverage (`C-f`, `C-w` add-word, safe no-op `C-u`/`A-q`, `C-x C-f`/
-  `C-x C-s` prefix routing, status clear, PPM frame change).
+  `C-x C-s` prefix routing, status clear, PPM frame change), and real function
+  keys: live `rawkey` F1/F8/F12/F13/F24 tokenization (boundary F13-F24 uses a
+  test-only xkb extra `symbols/inet` override because stock evdev maps
+  `KEY_F13`..`F24` to media/XF86 keys), `C-F8`/`A-F8`/`C-A-F8` chord tokens,
+  profile bindings (`F8` -> `shell command in buffer`, combo keys -> `shrug`,
+  with rawkey and script `key F8` equivalence), function-key repeat
+  suppression, pending `C-x`/`C-h` + F8 empty-key/shrug resolution, and `C-h k`
+  describe-key capture (`found=1` bound editable/Dir/Code, `found=0`
+  unbound/lowercase `f8`, live `C-g`/Escape cancel, status lines and step/final
+  PPM evidence).
 - `tests/130-pending-status.sh` — focused pending key-sequence display
   coverage for script `key` and live `rawkey` paths: `C-x`/`C-h`/`A-g`/Dir `s`
   pending tokens visible in the top bar, clear on bound resolution (`C-x o`,
@@ -836,7 +845,18 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
 - **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
   printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
   editing works); special keys map to core key tokens (`Enter`, `Tab`,
-  `Backspace`, `Delete`, `Home`/`End`, arrows -> `C-b/f/p/n`); Ctrl chords map
+  `Backspace`, `Delete`, `Home`/`End`, arrows -> `C-b/f/p/n`); real function
+  keys `XKB_KEY_F1`..`XKB_KEY_F24` map to canonical tokens `F1`..`F24`
+  (keypad `XKB_KEY_KP_F1`..`KP_F4` alias `F1`..`F4`) without text/plain_text,
+  and modifier chords emit `C-F1`..`C-F24`, `A-F1`..`A-F24` and
+  `C-A-F1`..`C-A-F24` (no `M-` alias: init grammar and host profile validation
+  accept uppercase `F1`..`F24` with optional `C-`/`A-` prefixes only, rejecting
+  lowercase `f8`, `C-f8`, `M-F8`, `F0`, `F08`, `F25`, `C--F8` instead of
+  silently aliasing them). The same canonical token drives profile-binding
+  dispatch (`profile_binding key="F8" command="shell command in buffer"
+  source=key`) and `C-h k` describe-key capture (`describe_key key="F8" ...
+  found=1`, or `found=0`/`unbound` for unbound/lowercase F keys) exactly like
+  script `key F8`; key logs show `keysym_name=F8 token=F8`. Ctrl chords map
   to `C-a/e/f/b/n/p/d/g/s/x/u/z//`, Meta `>`/`<` to `A->`/`A-<`, Meta `,`/`.`
   to `A-,`/`A-.` (top/bottom of pane), and Meta `/` to `A-/` (completion;
   script/service `M-/` remains redo); `C-l` recenters
@@ -870,13 +890,14 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   Composing is bypassed while Ctrl/Alt is active. **Live repeat rules**:
   modifier-only keysyms (`host_modifier_keysym`: Shift/Control/Alt/Meta/
   Super/Hyper/Caps_Lock/Shift_Lock/Num_Lock/Scroll_Lock/ISO_Level3_Shift/
-  Mode_switch/group switches) never arm synthetic repeat; any other press
+  Mode_switch/group switches) and function keys (`host_function_key_name`:
+  F1-F24/keypad PF1-PF4) never arm synthetic repeat; any other press
   repeats only when it produces a token/text or is a navigation/editing key
   (arrows/Home/End/PageUp/PageDown/Backspace/Delete/Enter/Tab). A modifier
   press/release or a key release cancels the held repeat, and repeat ticks
-  never fire for a modifier or dispatch an empty token, so holding a
-  modifier during a pending prefix cannot spam `repeat=1` lines or consume
-  the prefix. Additive key diagnostics:
+  never fire for a modifier/function key or dispatch an empty token, so
+  holding a modifier or F key during a pending prefix cannot spam `repeat=1`
+  lines or consume the prefix. Additive key diagnostics:
   `key source=wayland ... shift=... token=... modifier=... pending=...` and
   `key_modifier keysym_name=... state=pressed pending=... preserved=1` on
   modifier presses that preserve a prefix. **Pending key-sequence display**:
@@ -1971,7 +1992,14 @@ no active cwd is available. Additive `info host_profile_command` evidence
 (`name="..." kind=go action=open-dir|open-file target="..." ok=1`) logs the
 safe relative target. `tests/085-profile-config.sh` and
 `tests/162-profile-go-cwd.sh` pin profile places/commands/bindings and
-active-cwd target resolution.
+active-cwd target resolution. Profile `bindings[]` and command `key` values
+use the canonical function-key grammar (`F1`–`F24` uppercase with `C-`/`A-`/
+`C-A-` prefixes); malformed/lowercase aliases are rejected on load instead of
+being silently retained, valid `F8`-style bindings dispatch through live
+rawkey and script `key F8` paths (e.g. `F8` -> `shell command in buffer`),
+and `C-h k` describe-key resolves them through the profile binding surface
+rules; `tests/080-m8-feedback-close.sh`, `084-m8-describe-ui.sh`,
+`085-profile-config.sh` and `test-keys.sh` cover these paths.
 
 `A-x` (and `M-x` as an alias token) opens the execute overlay when no host
 prompt is active. `format_alt_token` emits `A-<letter>` for real Alt+letter

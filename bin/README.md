@@ -716,6 +716,18 @@ config path. The input schema is
   legacy init.
 - `bindings`: `{key, command}` entries covering `bind(key, command)` and
   `Em.on(key, command)`.
+- Key-sequence grammar (shared with legacy `init.mjs`, the Go launcher
+  declarative loader, and host profile-config loading): spaces separate 1..16
+  printable ASCII tokens; each token is a common named key or a single
+  printable ASCII character, with optional uppercase `C-`/`A-` prefixes
+  (including `C-A-`). Named function keys are `F1`..`F24` uppercase only;
+  lowercase `f8`, `M-F8`/`m-f8` aliases, out-of-range `F0`/`F25`, leading-zero
+  `F08`, and malformed prefixes such as `C-f8`/`C--F8` are rejected with
+  `invalid_key` (never silently aliased). The host applies the same canonical
+  F-key validation when loading profile config bindings/command keys, and live
+  Wayland `XKB_KEY_F1`..`F24` presses (including `C-`/`A-`/`C-A-` chords)
+  tokenize to those canonical names for profile dispatch and `C-h k`
+  describe-key resolution.
 - `places`: `{name, path}` or `{name, path, key}` entries covering
   `place(name, path, key?)`/`Place.add`. With `key`, the loader also registers
   the `go <lower name>` command + binding exactly like legacy `place(..., key)`.
