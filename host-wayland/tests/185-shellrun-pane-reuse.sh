@@ -178,13 +178,13 @@ for (const n of [3, 4, 6, 7, 9, 10, 12, 15, 17, 20, 22, 25, 27, 30, 32, 33])
   if (step(n).response_ok !== 1)
     fail('step ' + n + ' response_ok=' + step(n).response_ok + ' line=' + step(n).line)
 
-// Every runline step stays in the single hidden startup tab (tabs=1,
-// active_tab_index=0, tab_bar_hidden=1) and focuses its output view.
+// Every runline step stays in the single no-tab startup area (main 156 reports
+// the implicit area hidden; host 157 may omit tab fields) and focuses output.
 const runlineSteps = [4, 7, 10, 33]
 for (const n of runlineSteps) {
   const rl = step(n).runlines.find(l => l.startsWith('info host_runline ')) || ''
   if (!rl) fail('step ' + n + ' missing host_runline log')
-  if (!/ tabs=1 active_tab_index=0 tab_bar_hidden=1 active_view=view-\d+$/.test(rl))
+  if (!/ (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(rl))
     fail('runline step ' + n + ' tabs/bar changed: ' + rl)
   if (step(n).kind !== 'output') fail('runline step ' + n + ' not output: ' + step(n).line)
 }
@@ -215,7 +215,7 @@ for (const n of [6, 9, 17, 22, 27, 32]) {
 const compile1 = step(15).results.find(l => l.startsWith('info host_prompt_result kind=compile')) || ''
 const compile2 = step(20).results.find(l => l.startsWith('info host_prompt_result kind=compile')) || ''
 for (const [n, res] of [[15, compile1], [20, compile2]]) {
-  if (!res || !/ action=submit command="printf compile-150" ok=1 response_ok=1 code= tabs=1 active_tab_index=0 tab_bar_hidden=1 active_view=view-\d+$/.test(res))
+  if (!res || !/ action=submit command="printf compile-150" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(res))
     fail('compile submit step ' + n + ' wrong: ' + res)
 }
 if (!compile1 || !compile2 ||
@@ -227,7 +227,7 @@ if (!compile1 || !compile2 ||
 const shell1 = step(25).results.find(l => l.startsWith('info host_prompt_result kind=shell')) || ''
 const shell2 = step(30).results.find(l => l.startsWith('info host_prompt_result kind=shell')) || ''
 for (const [n, res] of [[25, shell1], [30, shell2]]) {
-  if (!res || !/ action=submit command="printf shell-150" ok=1 response_ok=1 code= tabs=1 active_tab_index=0 tab_bar_hidden=1 active_view=view-\d+$/.test(res))
+  if (!res || !/ action=submit command="printf shell-150" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(res))
     fail('shell submit step ' + n + ' wrong: ' + res)
 }
 if (!shell1 || !shell2 || field(shell1, 'active_view') !== field(shell2, 'active_view'))
@@ -315,10 +315,10 @@ if (Object.keys(steps).length !== 10)
 for (let n = 1; n <= 10; n++)
   if (step(n).response_ok !== 1)
     fail('step ' + n + ' response_ok=' + step(n).response_ok + ' ' + step(n).line)
-// Startup Dir hidden tab + open-file lines.sh visible tab: tabs=2 active tab 1.
+// Startup Dir + open-file lines.sh stay in the single no-tab area (main 156).
 for (const n of [2, 5, 9]) {
   const rl = step(n).runlines.find(l => l.startsWith('info host_runline ')) || ''
-  if (!/ tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/.test(rl))
+  if (!/ (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(rl))
     fail('visible runline step ' + n + ' tabs/bar changed: ' + rl)
   if (step(n).kind !== 'output') fail('visible runline step ' + n + ' not output')
 }
@@ -381,7 +381,7 @@ const lines = Fs.readFileSync(process.env.PR_DIR + '/narrow.out', 'utf8').split(
 const rls = lines.filter(l => l.startsWith('info host_runline '))
 if (rls.length !== 2) { console.error('test: 185 narrow runline logs=' + rls.length); process.exit(1) }
 for (const rl of rls) {
-  if (!/ tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/.test(rl)) {
+  if (!/ (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(rl)) {
     console.error('test: 185 narrow tabs/bar changed: ' + rl); process.exit(1)
   }
 }
@@ -459,7 +459,7 @@ const lines = Fs.readFileSync(process.env.PR_DIR + '/scale.out', 'utf8').split('
 const rls = lines.filter(l => l.startsWith('info host_runline '))
 if (rls.length !== 2) { console.error('test: 185 scale runline logs=' + rls.length); process.exit(1) }
 for (const rl of rls)
-  if (!/ tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/.test(rl)) {
+  if (!/ (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/.test(rl)) {
     console.error('test: 185 scale tabs/bar changed: ' + rl); process.exit(1)
   }
 const view = (rls[0].match(/ active_view=(view-\d+)/) || [])[1] || ''

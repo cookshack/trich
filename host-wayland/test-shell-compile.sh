@@ -315,9 +315,9 @@ one([ ...step(29).outputs, ...step(30).outputs ], / service_output .*surface=she
 one([ step(30).line ], /active_kind=output active_title="Shell: sleep 5"/, 'interrupted output focus')
 
 // 31-46: repeated shell/compile prompt commands replace the current pane with
-// no tab creep and reuse the matching output view id (todo 150). The initial
-// open-file created the only visible tab next to the startup Dir tab: tabs=2,
-// active_tab_index=1, tab_bar_hidden=0.
+// no tab creep and reuse the matching output view id (todo 150). Main 156
+// single-area no-tab service reports one implicit area (tab_bar_hidden=1);
+// accept legacy no-tab omission from host 157 too.
 function allViewIds(stepsList, cmd) {
   const ids = new Set()
   for (const st of stepsList)
@@ -334,10 +334,10 @@ const shellResult31 = step(33).results.find(l => l.includes('kind=shell')) || ''
 const shellResult37 = step(37).results.find(l => l.includes('kind=shell')) || ''
 const compileResult41 = step(41).results.find(l => l.includes('kind=compile')) || ''
 const compileResult45 = step(45).results.find(l => l.includes('kind=compile')) || ''
-one([ shellResult31 ], /^info host_prompt_result kind=shell action=submit command="printf repeat-shell-ok" ok=1 response_ok=1 code= tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/, 'repeated shell submit log')
-one([ shellResult37 ], /^info host_prompt_result kind=shell action=submit command="printf repeat-shell-ok" ok=1 response_ok=1 code= tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/, 'second shell submit log')
-one([ compileResult41 ], /^info host_prompt_result kind=compile action=submit command="printf repeat-compile-ok" ok=1 response_ok=1 code= tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/, 'repeated compile submit log')
-one([ compileResult45 ], /^info host_prompt_result kind=compile action=submit command="printf repeat-compile-ok" ok=1 response_ok=1 code= tabs=2 active_tab_index=1 tab_bar_hidden=0 active_view=view-\d+$/, 'second compile submit log')
+one([ shellResult31 ], /^info host_prompt_result kind=shell action=submit command="printf repeat-shell-ok" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'repeated shell submit log')
+one([ shellResult37 ], /^info host_prompt_result kind=shell action=submit command="printf repeat-shell-ok" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'second shell submit log')
+one([ compileResult41 ], /^info host_prompt_result kind=compile action=submit command="printf repeat-compile-ok" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'repeated compile submit log')
+one([ compileResult45 ], /^info host_prompt_result kind=compile action=submit command="printf repeat-compile-ok" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'second compile submit log')
 const shellView31 = (shellResult31.match(/active_view=(view-\d+)/) || [])[1] || ''
 const shellView37 = (shellResult37.match(/active_view=(view-\d+)/) || [])[1] || ''
 const compileView41 = (compileResult41.match(/active_view=(view-\d+)/) || [])[1] || ''

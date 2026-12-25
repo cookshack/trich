@@ -288,11 +288,11 @@ one(step(83).prompts, /kind=shell .*text="abé" event=edit$/, 'UTF-8 insert at c
 // the same tab with no tab creep (todo 150).
 one(step(86).prompts, /kind=shell .*text="printf 'EDITOR-OK' > prompt-out\.txt" event=submit$/, 'shell submit text')
 one(step(86).reqs, /op=shell-run .*"surface":"shell".*"command":"printf 'EDITOR-OK' > prompt-out\.txt"/, 'shell-run request')
-one(step(86).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= .*tabs=\d+ active_tab_index=\d+ tab_bar_hidden=0 active_view=view-\d+$/, 'shell submit result')
+one(step(86).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'shell submit result')
 const shellSubmit1 = (step(86).results.find(l => /kind=shell action=submit/.test(l)) || '')
 const shellView1 = (shellSubmit1.match(/active_view=(view-\d+)/) || [])[1] || ''
-const shellTabs1 = (shellSubmit1.match(/ tabs=(\d+) /) || [])[1] || ''
-const shellTabIdx1 = (shellSubmit1.match(/ active_tab_index=(\d+) /) || [])[1] || ''
+const shellTabs1 = (shellSubmit1.match(/ tabs=(\d+) /) || [])[1] || '1'
+const shellTabIdx1 = (shellSubmit1.match(/ active_tab_index=(\d+) /) || [])[1] || '0'
 if (!shellView1 || !shellTabs1 || !shellTabIdx1)
   fail('first shell submit missing active output/tab fields: ' + shellSubmit1)
 const shellOut1 = lines.find(l => l.startsWith('info service_output ') &&
@@ -301,11 +301,11 @@ if (!/status=exited exit=0 running=0/.test(shellOut1))
   fail('first shell command exit status missing: ' + shellOut1)
 one(step(89).prompts, /^info host_prompt active=1 kind=shell .*event=open$/, 'second shell prompt open after q')
 one(step(91).reqs, /op=shell-run .*"surface":"shell".*"command":"printf 'EDITOR-OK' > prompt-out\.txt"/, 'repeated shell-run request')
-one(step(91).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= .*tabs=\d+ active_tab_index=\d+ tab_bar_hidden=0 active_view=view-\d+$/, 'repeated shell submit result')
+one(step(91).results, /kind=shell action=submit command="printf 'EDITOR-OK' > prompt-out\.txt" ok=1 response_ok=1 code= (tabs=1 active_tab_index=0 tab_bar_hidden=1 )?active_view=view-\d+$/, 'repeated shell submit result')
 const shellSubmit2 = (step(91).results.find(l => /kind=shell action=submit/.test(l)) || '')
 const shellView2 = (shellSubmit2.match(/active_view=(view-\d+)/) || [])[1] || ''
-const shellTabs2 = (shellSubmit2.match(/ tabs=(\d+) /) || [])[1] || ''
-const shellTabIdx2 = (shellSubmit2.match(/ active_tab_index=(\d+) /) || [])[1] || ''
+const shellTabs2 = (shellSubmit2.match(/ tabs=(\d+) /) || [])[1] || '1'
+const shellTabIdx2 = (shellSubmit2.match(/ active_tab_index=(\d+) /) || [])[1] || '0'
 if (shellView2 !== shellView1 || shellTabs2 !== shellTabs1 ||
     shellTabIdx2 !== shellTabIdx1)
   fail('repeated shell prompt did not reuse output view/no tab creep: ' +

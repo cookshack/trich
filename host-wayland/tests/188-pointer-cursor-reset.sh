@@ -383,7 +383,9 @@ L.push(
   'cursor-probe ' + w.onX + ' ' + w.y,
   'pointer-move ' + w.offX + ' ' + w.y,
   // Wheel scroll with stationary pointer: link leaves/re-enters under pointer.
+  // Main 156 no-tab reuses the pane (so prior scroll may persist); reset to top.
   'open-markdown scroll.md',
+  'key Home',
   'pointer-enter ' + m.xLink + ' ' + m.yLink,
   'axis vertical 2',
   'axis vertical -2',
