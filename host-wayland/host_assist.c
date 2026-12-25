@@ -102,7 +102,8 @@ static void assist_fit_text(const HostAssist *a, const char *src, char *dst,
     return;
   dst[0] = '\0';
   assist_clean_copy(src, tmp, sizeof(tmp));
-  maxcols = (a && a->sidebar_cols > 0) ? a->sidebar_cols - 1 : 0;
+  maxcols = (a && a->text_cols > 0) ? a->text_cols
+           : ((a && a->sidebar_cols > 0) ? a->sidebar_cols - 1 : 0);
   if (maxcols <= 0) {
     snprintf(dst, cap, "%s", tmp);
     return;
@@ -853,8 +854,9 @@ static int assist_footer_add_line(HostAssist *a, int sec, int row, int kind,
 
   if (!a || !segs || nsegs <= 0)
     return -1;
-  maxcols = a->sidebar_cols > 0 ? a->sidebar_cols - 1
-                                 : HOST_ASSIST_LINE_CAP - 1;
+  maxcols = a->text_cols > 0 ? a->text_cols
+           : (a->sidebar_cols > 0 ? a->sidebar_cols - 1
+                                  : HOST_ASSIST_LINE_CAP - 1);
   if (maxcols < 1)
     maxcols = 1;
   for (i = 0; i < nsegs; i++) {
@@ -1372,7 +1374,10 @@ static uint64_t assist_content_signature(Host *h) {
     sig = assist_hash_i64(sig, a->enabled);
     sig = assist_hash_i64(sig, a->visible);
     sig = assist_hash_i64(sig, a->sidebar_cols);
+    sig = assist_hash_i64(sig, a->text_cols);
     sig = assist_hash_i64(sig, a->content_rows);
+    sig = assist_hash_i64(sig, h ? h->scale : 1);
+    sig = assist_hash_i64(sig, h ? h->opt.size_px : 16);
     sig = assist_hash_i64(sig, a->vc_loaded);
     sig = assist_hash_i64(sig, a->vc_ok);
     sig = assist_hash_i64(sig, a->vc_dirty);
@@ -2694,11 +2699,233 @@ void host_assist_log(Host *h, const char *source, const char *event,
 
 /* ---------- prepare / draw ---------- */
 
+/* Bred assist.css --clr-fill equivalent (todo 148): Solarized dark/light map
+ * to status_bg (#15414b / #eee8d5, matching --clr-fill base02Light/base2 and
+ * the shared tab/overlay/gutter fill token); modern dark/light use the same
+ * existing neutral fill surface (#161b22 / #f6f8fa). No new palette token is
+ * introduced; Assist body uses palette background so the fill reads. */
+static HostColor assist_fill_color(const HostPalette *pal) {
+  return pal->status_bg;
+}
+
+/* CSS rem in Bred is 16px root; host font pixel size is size_px * scale, so
+ * 0.5rem = px/2, 0.25rem = px/4, 2rem = 2*px and a 1px CSS border = scale px.
+ * Insets clamp so narrow panes keep at least 4 cells of usable text width;
+ * cramped tiny panes drop vertical rhythm to preserve visible rows. */
+static void assist_update_metrics(Host *h) {
+  HostAssist *a;
+  int s;
+  int px;
+  int width;
+  int min_w;
+  int outer;
+  int box;
+  int inner_w;
+  int text_w;
+  int cols;
+  int line_h;
+  int rows;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  s = h->scale > 0 ? h->scale : 1;
+  px = (h->opt.size_px > 0 ? h->opt.size_px : 16) * s;
+  a->outer_pad_px = px / 2;
+  a->box_pad_x_px = px / 4;
+  a->box_pad_y_px = px / 4;
+  a->section_gap_px = px / 2;
+  a->end_spacer_px = 2 * px;
+  a->border_px = s > 0 ? s : 1;
+  a->inner_x0 = a->body_x0;
+  a->inner_x1 = a->body_x1;
+  a->text_x0 = a->body_x0;
+  a->text_x1 = a->body_x1;
+  a->text_cols = a->sidebar_cols > 0 ? a->sidebar_cols - 1 : 0;
+  if (a->text_cols < 1)
+    a->text_cols = 1;
+  if (a->visible && a->body_x1 > a->body_x0) {
+    width = a->body_x1 - a->body_x0;
+    min_w = (int)llround((h->cell_w > 0.0 ? h->cell_w
+                                          : (double)px * 0.6) * 4.0);
+    if (min_w < 1)
+      min_w = 1;
+    outer = a->outer_pad_px;
+    if (width - 2 * outer < min_w)
+      outer = width > min_w ? (width - min_w) / 2 : 0;
+    if (outer < 0)
+      outer = 0;
+    a->inner_x0 = a->body_x0 + outer;
+    a->inner_x1 = a->body_x1 - outer;
+    if (a->inner_x1 <= a->inner_x0) {
+      a->inner_x0 = a->body_x0;
+      a->inner_x1 = a->body_x1;
+    }
+    inner_w = a->inner_x1 - a->inner_x0;
+    box = a->box_pad_x_px;
+    if (inner_w - 2 * box < min_w)
+      box = inner_w > min_w ? (inner_w - min_w) / 2 : 0;
+    if (box < 0)
+      box = 0;
+    a->text_x0 = a->inner_x0 + box;
+    a->text_x1 = a->inner_x1 - box;
+    if (a->text_x1 <= a->text_x0) {
+      a->text_x0 = a->inner_x0;
+      a->text_x1 = a->inner_x1;
+    }
+    text_w = a->text_x1 - a->text_x0;
+    cols = (int)floor((double)text_w /
+                      (h->cell_w > 0.0 ? h->cell_w : 1.0));
+    if (cols < 1)
+      cols = 1;
+    a->text_cols = cols;
+  }
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  rows = (a->y1 > a->y0) ? (a->y1 - a->y0) / line_h : 1;
+  if (rows < 1)
+    rows = 1;
+  if (rows <= 3) {
+    /* Tiny/clamped pane: keep row geometry compact so content remains visible
+     * above the pinned footer; header fills/borders still render. */
+    a->outer_pad_px = 0;
+    a->box_pad_y_px = 0;
+    a->section_gap_px = 0;
+    a->end_spacer_px = 0;
+  }
+}
+
+static int assist_content_bottom(const HostAssist *a) {
+  if (!a)
+    return 0;
+  return a->footer_rows > 0 ? a->footer_y : a->y1;
+}
+
+static int assist_scroll_origin_y(const Host *h, const HostAssist *a) {
+  int y0;
+
+  if (!h || !a)
+    return 0;
+  y0 = a->y0;
+  if (a->scroll_top > 0 && a->scroll_top < a->n_geom)
+    return y0 - a->geom[a->scroll_top].band_y;
+  return y0;
+}
+
+static int assist_line_at_y(const Host *h, const HostAssist *a, int by) {
+  int origin;
+  int bottom;
+  int i;
+
+  if (!h || !a || !a->visible)
+    return -1;
+  origin = assist_scroll_origin_y(h, a);
+  bottom = assist_content_bottom(a);
+  if (by < a->y0 || by >= bottom)
+    return -1;
+  for (i = 0; i < a->n_geom; i++) {
+    int top = origin + a->geom[i].band_y;
+    int bot = top + a->geom[i].band_h;
+
+    if (by >= top && by < bot)
+      return i;
+  }
+  return -1;
+}
+
+static int assist_body_same_group(const HostAssistLine *a,
+                                  const HostAssistLine *b) {
+  if (!a || !b)
+    return 0;
+  if (a->kind == HOST_ASSIST_LINE_HEADER ||
+      a->kind == HOST_ASSIST_LINE_SECTION ||
+      b->kind == HOST_ASSIST_LINE_HEADER ||
+      b->kind == HOST_ASSIST_LINE_SECTION)
+    return 0;
+  if (a->section >= 0 || b->section >= 0)
+    return a->section >= 0 && a->section == b->section;
+  return 1;
+}
+
+/* Build the shared per-content-line geometry: outer top padding, 0.5rem gap
+ * before each section heading, 0.25rem padded header bands with --clr-fill,
+ * 0.25rem padded body groups with 1px fill border-bottom, and a 2rem end
+ * spacer after the last content group. */
+static void assist_build_line_geometry(Host *h) {
+  HostAssist *a;
+  int line_h;
+  int cursor = 0;
+  int n;
+  int i;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  line_h = h->line_h > 0 ? h->line_h : 1;
+  n = a->content_lines;
+  if (n > a->n_lines)
+    n = a->n_lines;
+  if (n > HOST_ASSIST_MAX_LINES)
+    n = HOST_ASSIST_MAX_LINES;
+  if (n < 0)
+    n = 0;
+  a->n_geom = 0;
+  a->content_height_px = 0;
+  for (i = 0; i < n; i++) {
+    const HostAssistLine *ln = &a->lines[i];
+    const HostAssistLine *prev = i > 0 ? &a->lines[i - 1] : NULL;
+    const HostAssistLine *next = i + 1 < n ? &a->lines[i + 1] : NULL;
+    HostAssistRowGeom *g = &a->geom[i];
+    int is_header = ln->kind == HOST_ASSIST_LINE_HEADER;
+    int is_section = ln->kind == HOST_ASSIST_LINE_SECTION;
+    int pre = 0;
+    int band_h = line_h;
+    int text_dy = 0;
+    int fill = 0;
+    int group_end = 0;
+
+    memset(g, 0, sizeof(*g));
+    g->border_y = -1;
+    g->text_x = is_header ? a->inner_x0 : a->text_x0;
+    if (is_header) {
+      pre = i == 0 ? a->outer_pad_px : 0;
+    }
+    else if (is_section) {
+      pre = (i == 0 ? a->outer_pad_px : 0) + a->section_gap_px;
+      band_h = line_h + 2 * a->box_pad_y_px;
+      text_dy = a->box_pad_y_px;
+      fill = 1;
+    }
+    else {
+      int same_prev = assist_body_same_group(prev, ln);
+
+      if (!same_prev)
+        pre = (i == 0 ? a->outer_pad_px : 0) + a->box_pad_y_px;
+      group_end = !assist_body_same_group(ln, next);
+    }
+    cursor += pre;
+    g->band_y = cursor;
+    g->band_h = band_h;
+    g->text_dy = text_dy;
+    g->fill = fill;
+    cursor += band_h;
+    if (group_end) {
+      g->border_y = cursor + a->box_pad_y_px;
+      g->border_h = a->border_px;
+      cursor += a->box_pad_y_px + a->border_px;
+    }
+    a->n_geom = i + 1;
+  }
+  cursor += a->end_spacer_px;
+  a->content_height_px = cursor;
+}
+
 static void assist_update_geometry(Host *h) {
   HostAssist *a;
   int rows = 1;
   int line_h;
   int i;
+  int viewport_h;
+  int max_scroll_px;
 
   if (!h)
     return;
@@ -2758,8 +2985,26 @@ static void assist_update_geometry(Host *h) {
             a->content_lines + a->footer_lines - 1;
     }
   }
-  a->scroll_max = a->content_lines > a->content_view_rows
-                      ? a->content_lines - a->content_view_rows : 0;
+  assist_update_metrics(h);
+  assist_build_line_geometry(h);
+  viewport_h = assist_content_bottom(a) - a->y0;
+  if (viewport_h < 0)
+    viewport_h = 0;
+  max_scroll_px = a->content_height_px - viewport_h;
+  a->scroll_max = 0;
+  if (max_scroll_px > 0 && a->n_geom > 1) {
+    int found = -1;
+
+    for (i = 1; i < a->n_geom; i++) {
+      if (a->geom[i].band_y >= max_scroll_px) {
+        found = i;
+        break;
+      }
+    }
+    if (found < 0)
+      found = a->n_geom - 1;
+    a->scroll_max = found;
+  }
   if (a->scroll_top > a->scroll_max)
     a->scroll_top = a->scroll_max;
   if (a->scroll_top < 0)
@@ -2774,6 +3019,7 @@ void host_assist_prepare(Host *h) {
     return;
   a = &h->assist;
   assist_vc_maybe_request(h, "state");
+  assist_update_metrics(h);
   sig = assist_content_signature(h);
   if (!a->built_valid || sig != a->built_sig) {
     a->built_sig = sig;
@@ -2882,35 +3128,35 @@ static void assist_draw_footer_line(Host *h, ShmBuffer *b, HostAssist *a,
     if (endb <= startb)
       continue;
     if (startb > prev_byte) {
-      double pen_x = (double)a->body_x0 +
+      double pen_x = (double)a->text_x0 +
                      (double)prev_col * h->cell_w;
 
       draw_text_run(h, b, ln->text + prev_byte, startb - prev_byte, pen_x,
-                    (double)baseline, a->body_x0, row_y, a->body_x1,
+                    (double)baseline, a->text_x0, row_y, a->text_x1,
                     row_y + h->line_h, base, bold);
     }
     if (c->style == HOST_ASSIST_CELL_ICON_BRANCH) {
-      int ix0 = a->body_x0 + (int)llround((double)start_col * h->cell_w);
-      int ix1 = a->body_x0 + (int)llround((double)end_col * h->cell_w);
+      int ix0 = a->text_x0 + (int)llround((double)start_col * h->cell_w);
+      int ix1 = a->text_x0 + (int)llround((double)end_col * h->cell_w);
 
       assist_draw_branch_icon(h, b, pal, ix0, ix1, row_y);
     }
     else {
-      double pen_x = (double)a->body_x0 +
+      double pen_x = (double)a->text_x0 +
                      (double)start_col * h->cell_w;
 
       draw_text_run(h, b, ln->text + startb, endb - startb, pen_x,
-                    (double)baseline, a->body_x0, row_y, a->body_x1,
+                    (double)baseline, a->text_x0, row_y, a->text_x1,
                     row_y + h->line_h, pal->dir_link, 1);
     }
     prev_byte = endb;
     prev_col = end_col;
   }
   if (prev_byte < len) {
-    double pen_x = (double)a->body_x0 + (double)prev_col * h->cell_w;
+    double pen_x = (double)a->text_x0 + (double)prev_col * h->cell_w;
 
     draw_text_run(h, b, ln->text + prev_byte, len - prev_byte, pen_x,
-                  (double)baseline, a->body_x0, row_y, a->body_x1,
+                  (double)baseline, a->text_x0, row_y, a->text_x1,
                   row_y + h->line_h, base, bold);
   }
 }
@@ -2932,45 +3178,83 @@ void host_assist_draw(Host *h, ShmBuffer *b) {
   y1 = a->y1 > b->h ? b->h : a->y1;
   if (y1 <= y0 || a->body_x1 <= a->body_x0)
     return;
-  buf_fill_color(b, a->sep_x0, y0, b->w, y1, pal->gutter_bg);
+  buf_fill_color(b, a->sep_x0, y0, b->w, y1, pal->background);
   if (a->sep_x1 > a->sep_x0)
     buf_fill_color(b, a->sep_x0, y0, a->sep_x1, y1, pal->pane_divider);
-  for (r = 0; r < a->content_view_rows; r++) {
-    int idx = a->scroll_top + r;
-    const HostAssistLine *ln;
-    int row_y;
-    int baseline;
-    HostColor color;
-    int bold;
+  {
+    HostColor fill_color = assist_fill_color(pal);
+    int bottom = assist_content_bottom(a);
+    int origin = assist_scroll_origin_y(h, a);
+    int i;
 
-    if (idx < 0 || idx >= a->content_lines || idx >= a->n_lines)
-      break;
-    ln = &a->lines[idx];
-    row_y = y0 + r * h->line_h;
-    baseline = row_y + h->ascent_px;
-    if (ln->kind == HOST_ASSIST_LINE_HEADER) {
-      color = pal->text_emph;
-      bold = 1;
+    if (bottom > y1)
+      bottom = y1;
+    if (bottom < y0)
+      bottom = y0;
+    for (i = 0; i < a->n_geom && i < a->n_lines; i++) {
+      const HostAssistRowGeom *g = &a->geom[i];
+      const HostAssistLine *ln = &a->lines[i];
+      int top;
+      int bot;
+      int baseline;
+      HostColor color;
+      int bold;
+
+      if (g->fill) {
+        top = origin + g->band_y;
+        bot = top + g->band_h;
+        if (top < y0)
+          top = y0;
+        if (bot > bottom)
+          bot = bottom;
+        if (bot > top)
+          buf_fill_color(b, a->inner_x0, top, a->inner_x1, bot,
+                         fill_color);
+      }
+      top = origin + g->band_y;
+      bot = top + g->band_h;
+      if (top < y0)
+        top = y0;
+      if (bot > bottom)
+        bot = bottom;
+      if (bot > top && ln->text[0]) {
+        baseline = origin + g->band_y + g->text_dy + h->ascent_px;
+        if (ln->kind == HOST_ASSIST_LINE_HEADER ||
+            ln->kind == HOST_ASSIST_LINE_SECTION) {
+          color = pal->text_emph;
+          bold = 1;
+        }
+        else if (ln->kind == HOST_ASSIST_LINE_DIM) {
+          color = pal->text_dim;
+          bold = 0;
+        }
+        else if (ln->current) {
+          color = pal->text_emph;
+          bold = 1;
+        }
+        else {
+          color = pal->text_primary;
+          bold = 0;
+        }
+        draw_text_run(h, b, ln->text, strlen(ln->text),
+                      (double)g->text_x, (double)baseline, g->text_x, top,
+                      a->text_x1 > g->text_x ? a->text_x1 : a->inner_x1,
+                      bot, color, bold);
+      }
+      if (g->border_y >= 0) {
+        int by = origin + g->border_y;
+
+        top = by;
+        bot = by + g->border_h;
+        if (top < y0)
+          top = y0;
+        if (bot > bottom)
+          bot = bottom;
+        if (bot > top)
+          buf_fill_color(b, a->inner_x0, top, a->inner_x1, bot,
+                         fill_color);
+      }
     }
-    else if (ln->kind == HOST_ASSIST_LINE_SECTION) {
-      color = pal->text_emph;
-      bold = 1;
-    }
-    else if (ln->kind == HOST_ASSIST_LINE_DIM) {
-      color = pal->text_dim;
-      bold = 0;
-    }
-    else if (ln->current) {
-      color = pal->text_emph;
-      bold = 1;
-    }
-    else {
-      color = pal->text_primary;
-      bold = 0;
-    }
-    draw_text_run(h, b, ln->text, strlen(ln->text), (double)a->body_x0,
-                  (double)baseline, a->body_x0, row_y,
-                  a->body_x1, row_y + h->line_h, color, bold);
   }
   if (a->footer_rows > 0) {
     int border_y = a->footer_y < y0 ? y0 : a->footer_y;
@@ -3153,8 +3437,8 @@ static int assist_footer_cell_at(const Host *h, const HostAssist *a,
 
     if (c->line != line_idx || c->action_kind == HOST_ASSIST_ACTION_NONE)
       continue;
-    x0 = a->body_x0 + (int)llround((double)c->col * h->cell_w);
-    x1 = a->body_x0 +
+    x0 = a->text_x0 + (int)llround((double)c->col * h->cell_w);
+    x1 = a->text_x0 +
          (int)llround((double)(c->col + c->cols) * h->cell_w);
     if (bx >= x0 && bx < x1)
       return i;
@@ -3652,7 +3936,6 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
   HostAssist *a;
   int s;
   int by;
-  int row;
   int idx;
 
   if (!h || delta == 0)
@@ -3664,10 +3947,8 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
   s = h->scale > 0 ? h->scale : 1;
   by = (int)(ly * (double)s);
   if (h->line_h > 0 && by < a->footer_y) {
-    row = (by - a->y0) / h->line_h;
-    idx = a->scroll_top + row;
-    if (row >= 0 && row < a->content_view_rows && idx >= 0 &&
-        idx < a->content_lines) {
+    idx = assist_line_at_y(h, a, by);
+    if (idx >= 0 && idx < a->content_lines && idx < a->n_lines) {
       const HostAssistLine *ln = &a->lines[idx];
 
       if (ln->section >= 0 && ln->section < a->n_key_sections) {
@@ -3705,7 +3986,6 @@ int host_assist_hit_action(const Host *h, double lx, double ly) {
   int s;
   int bx;
   int by;
-  int row;
   int idx;
   int fr;
 
@@ -3728,10 +4008,8 @@ int host_assist_hit_action(const Host *h, double lx, double ly) {
       return 0;
     return assist_footer_cell_at(h, a, idx, bx) >= 0;
   }
-  row = (by - a->y0) / h->line_h;
-  idx = a->scroll_top + row;
-  if (row < 0 || row >= a->content_view_rows || idx < 0 ||
-      idx >= a->content_lines)
+  idx = assist_line_at_y(h, a, by);
+  if (idx < 0 || idx >= a->content_lines || idx >= a->n_lines)
     return 0;
   return a->lines[idx].action_kind != HOST_ASSIST_ACTION_NONE;
 }
@@ -3741,7 +4019,6 @@ void host_assist_pointer_click(Host *h, double lx, double ly) {
   int s;
   int bx;
   int by;
-  int row;
   int idx;
   int fr;
 
@@ -3793,15 +4070,13 @@ void host_assist_pointer_click(Host *h, double lx, double ly) {
     }
     return;
   }
-  row = (by - a->y0) / h->line_h;
-  if (row < 0 || row >= a->content_view_rows) {
-    if (row >= a->content_view_rows)
-      assist_log_footer_action(h, "pointer", "click", HOST_ASSIST_ACTION_NONE,
-                               "", -1, -1, -1, 0, 0, "-", "no_action", 0, 1,
-                               "gap");
+  idx = assist_line_at_y(h, a, by);
+  if (idx < 0) {
+    assist_log_footer_action(h, "pointer", "click", HOST_ASSIST_ACTION_NONE,
+                             "", -1, -1, -1, 0, 0, "-", "no_action", 0, 1,
+                             "gap");
     return;
   }
-  idx = a->scroll_top + row;
   host_assist_activate_line(h, idx, "pointer");
 }
 
@@ -3853,6 +4128,196 @@ static void assist_log_sections(Host *h) {
   }
 }
 
+static const char *assist_line_kind_name(int kind) {
+  switch (kind) {
+  case HOST_ASSIST_LINE_HEADER:
+    return "header";
+  case HOST_ASSIST_LINE_SECTION:
+    return "section";
+  case HOST_ASSIST_LINE_DIM:
+    return "dim";
+  default:
+    return "text";
+  }
+}
+
+static void assist_log_geometry(Host *h) {
+  HostAssist *a;
+  int origin;
+  int bottom;
+  int i;
+
+  if (!h)
+    return;
+  a = &h->assist;
+  host_assist_prepare(h);
+  origin = assist_scroll_origin_y(h, a);
+  bottom = assist_content_bottom(a);
+  printf("info host_assist_geometry_summary inner_x0=%d inner_x1=%d "
+         "text_x0=%d text_x1=%d text_cols=%d top_pad=%d box_pad_x=%d "
+         "box_pad_y=%d section_gap=%d end_spacer=%d border=%d "
+         "content_height=%d origin_y=%d bottom_y=%d scroll_top=%d "
+         "scroll_max=%d n_lines=%d\n",
+         a->inner_x0, a->inner_x1, a->text_x0, a->text_x1, a->text_cols,
+         a->outer_pad_px, a->box_pad_x_px, a->box_pad_y_px,
+         a->section_gap_px, a->end_spacer_px, a->border_px,
+         a->content_height_px, origin, bottom, a->scroll_top,
+         a->scroll_max, a->n_geom);
+  fflush(stdout);
+  for (i = 0; i < a->n_geom && i < a->n_lines; i++) {
+    const HostAssistRowGeom *g = &a->geom[i];
+    const HostAssistLine *ln = &a->lines[i];
+    int sy = origin + g->band_y;
+    int border_sy = g->border_y >= 0 ? origin + g->border_y : -1;
+    int visible = sy < bottom && sy + g->band_h > a->y0;
+
+    printf("info host_assist_geometry line=%d kind=%s y=%d h=%d sy=%d "
+           "text_x=%d text_dy=%d fill=%d border_y=%d border_h=%d "
+           "section=%d row=%d current=%d action=%s visible=%d\n",
+           i, assist_line_kind_name(ln->kind), g->band_y, g->band_h, sy,
+           g->text_x, g->text_dy, g->fill, border_sy, g->border_h,
+           ln->section, ln->row, ln->current,
+           assist_action_kind_name(ln->action_kind), visible);
+  }
+  fflush(stdout);
+}
+
+uint64_t host_assist_band_hash(const Host *h, int band_y, int band_h) {
+  const HostAssist *a;
+  uint64_t ph = 1469598103934665603ULL;
+  int y0;
+  int y1;
+  int origin;
+  int i;
+  int band_end = band_y + band_h;
+
+  if (!h)
+    return 0;
+  a = &h->assist;
+  if (!a->visible)
+    return 0;
+  y0 = a->y0 < 0 ? 0 : a->y0;
+  y1 = a->y1;
+  if (band_end <= y0 || band_y >= y1)
+    return 0;
+  origin = assist_scroll_origin_y(h, a);
+  ph = assist_hash_i64(ph, 148);
+  ph = assist_hash_i64(ph, host_theme_cache_key(h));
+  ph = assist_hash_i64(ph, h->scale);
+  ph = assist_hash_i64(ph, a->sep_x0);
+  ph = assist_hash_i64(ph, a->sep_x1);
+  ph = assist_hash_i64(ph, a->body_x0);
+  ph = assist_hash_i64(ph, a->body_x1);
+  ph = assist_hash_i64(ph, a->inner_x0);
+  ph = assist_hash_i64(ph, a->inner_x1);
+  ph = assist_hash_i64(ph, a->text_x0);
+  ph = assist_hash_i64(ph, a->text_x1);
+  ph = assist_hash_i64(ph, a->y0);
+  ph = assist_hash_i64(ph, a->y1);
+  ph = assist_hash_i64(ph, a->footer_rows);
+  ph = assist_hash_i64(ph, a->footer_lines);
+  ph = assist_hash_i64(ph, a->footer_y);
+  ph = assist_hash_i64(ph, a->footer_display_n);
+  ph = assist_hash_i64(ph, a->content_lines);
+  ph = assist_hash_i64(ph, a->content_view_rows);
+  ph = assist_hash_i64(ph, a->scroll_max);
+  ph = assist_hash_i64(ph, a->n_geom);
+  ph = assist_hash_i64(ph, a->border_px);
+  for (i = 0; i < a->n_geom && i < a->n_lines; i++) {
+    const HostAssistRowGeom *g = &a->geom[i];
+    const HostAssistLine *ln = &a->lines[i];
+    int sy = origin + g->band_y;
+    int border_sy = g->border_y >= 0 ? origin + g->border_y : -1;
+    int touch = sy < band_end && sy + g->band_h > band_y;
+
+    if (border_sy >= 0 && border_sy < band_end &&
+        border_sy + g->border_h > band_y)
+      touch = 1;
+    if (!touch)
+      continue;
+    ph = assist_hash_i64(ph, 1);
+    ph = assist_hash_i64(ph, i);
+    ph = assist_hash_i64(ph, g->band_y);
+    ph = assist_hash_i64(ph, g->band_h);
+    ph = assist_hash_i64(ph, g->text_x);
+    ph = assist_hash_i64(ph, g->text_dy);
+    ph = assist_hash_i64(ph, g->fill);
+    ph = assist_hash_i64(ph, border_sy);
+    ph = assist_hash_i64(ph, g->border_h);
+    ph = assist_hash_i64(ph, ln->kind);
+    ph = assist_hash_i64(ph, ln->current);
+    ph = assist_hash_i64(ph, ln->action_kind);
+    ph = assist_hash_i64(ph, ln->action_index);
+    ph = assist_hash_i64(ph, ln->section);
+    ph = assist_hash_i64(ph, ln->row);
+    ph = assist_hash_str(ph, ln->text);
+  }
+  if (a->footer_rows > 0 && band_y < a->footer_y + a->footer_rows * h->line_h &&
+      band_end > a->footer_y) {
+    ph = assist_hash_i64(ph, 2);
+    for (i = 0; i < a->footer_rows && i < a->footer_display_n; i++) {
+      int idx = a->footer_display[i];
+      int row_y;
+      int j;
+
+      if (idx < 0 || idx >= a->n_lines)
+        continue;
+      row_y = a->footer_y + i * h->line_h;
+      if (row_y >= band_end || row_y + h->line_h <= band_y)
+        continue;
+      ph = assist_hash_i64(ph, idx);
+      ph = assist_hash_i64(ph, row_y);
+      ph = assist_hash_i64(ph, a->lines[idx].kind);
+      ph = assist_hash_i64(ph, a->lines[idx].current);
+      ph = assist_hash_str(ph, a->lines[idx].text);
+      for (j = 0; j < a->n_cells; j++) {
+        const HostAssistCell *c = &a->cells[j];
+
+        if (c->line != idx)
+          continue;
+        ph = assist_hash_i64(ph, j);
+        ph = assist_hash_i64(ph, c->col);
+        ph = assist_hash_i64(ph, c->cols);
+        ph = assist_hash_i64(ph, c->style);
+        ph = assist_hash_i64(ph, c->action_kind);
+        ph = assist_hash_i64(ph, c->target_len);
+        ph = assist_hash_i64(ph, (long long)c->target_fp);
+        ph = assist_hash_str(ph, c->scope);
+      }
+    }
+  }
+  if (a->content_lines > a->content_view_rows &&
+      a->content_view_rows > 0 && a->scroll_max > 0) {
+    int s = h->scale > 0 ? h->scale : 1;
+    int tx0 = h->width * s - 4 * s;
+    int tx1 = h->width * s - 2 * s;
+    int track_y1 = a->footer_rows > 0 ? a->footer_y : y1;
+    int track_len = track_y1 - y0;
+    int thumb_len = track_len * a->content_view_rows / a->content_lines;
+    int thumb_y;
+
+    if (tx0 < a->sep_x1)
+      tx0 = a->sep_x1;
+    if (tx1 > tx0 && track_len > 2 * s &&
+        band_y < track_y1 && band_end > y0) {
+      if (thumb_len < 3 * s)
+        thumb_len = 3 * s;
+      if (thumb_len > track_len)
+        thumb_len = track_len;
+      thumb_y = y0 + (int)((long long)(track_len - thumb_len) *
+                           a->scroll_top / a->scroll_max);
+      ph = assist_hash_i64(ph, 3);
+      ph = assist_hash_i64(ph, tx0);
+      ph = assist_hash_i64(ph, tx1);
+      ph = assist_hash_i64(ph, y0);
+      ph = assist_hash_i64(ph, track_y1);
+      ph = assist_hash_i64(ph, thumb_y);
+      ph = assist_hash_i64(ph, thumb_len);
+    }
+  }
+  return ph ? ph : 1;
+}
+
 static void assist_log_footer(Host *h) {
   HostAssist *a;
   int s;
@@ -3893,9 +4358,9 @@ static void assist_log_footer(Host *h) {
         break;
       }
     }
-    lx0 = ((double)a->body_x0 + (double)c->col * h->cell_w) /
+    lx0 = ((double)a->text_x0 + (double)c->col * h->cell_w) /
           (double)s;
-    lx1 = ((double)a->body_x0 +
+    lx1 = ((double)a->text_x0 +
            (double)(c->col + c->cols) * h->cell_w) / (double)s;
     ly = (double)(a->footer_y +
                   (fr >= 0 ? fr : 0) * h->line_h +
@@ -3959,6 +4424,12 @@ int host_assist_script(Host *h, const char *arg, const char *source) {
   if (strcmp(action, "sections") == 0) {
     layout_sync(h);
     assist_log_sections(h);
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(action, "geometry") == 0) {
+    layout_sync(h);
+    assist_log_geometry(h);
     h->redraw_needed = 1;
     return 1;
   }

@@ -1484,6 +1484,19 @@ typedef struct {
   int scroll;
 } HostAssistScroll;
 
+/* Bred Assist parity layout geometry (todo 148). One entry per flat content
+ * line; band_y/band_h/text_x are shared by draw, pointer hit-testing, wheel
+ * section routing, scroll reveal and partial-redraw row hashing. */
+typedef struct {
+  int band_y;
+  int band_h;
+  int text_x;
+  int text_dy;
+  int border_y;
+  int border_h;
+  int fill;
+} HostAssistRowGeom;
+
 typedef struct {
   int enabled;
   int width;
@@ -1526,6 +1539,23 @@ typedef struct {
   int dir_footer_len;
   char dir_footer_scope[16];
   unsigned long long dir_footer_fp;
+  /* Bred parity inner content/footer geometry + per-line layout (todo 148).
+   * CSS rem maps to the host font pixel size (size_px * scale): 0.5rem =
+   * px/2, 0.25rem = px/4, 2rem = 2*px, 1 CSS px border = scale px. */
+  int inner_x0;
+  int inner_x1;
+  int text_x0;
+  int text_x1;
+  int text_cols;
+  int outer_pad_px;
+  int box_pad_x_px;
+  int box_pad_y_px;
+  int section_gap_px;
+  int end_spacer_px;
+  int border_px;
+  int content_height_px;
+  int n_geom;
+  HostAssistRowGeom geom[HOST_ASSIST_MAX_LINES];
   /* Pinned bottom footer geometry/model (todo 110): content lines scroll in
    * the upper pane area; footer lines stay at the pane bottom as clickable
    * link cells. */
@@ -2934,6 +2964,7 @@ int host_assist_scroll_at(Host *h, double lx, double ly, int delta,
 int host_assist_hit_action(const Host *h, double lx, double ly);
 void host_assist_pointer_click(Host *h, double lx, double ly);
 void host_assist_log(Host *h, const char *source, const char *event, int force);
+uint64_t host_assist_band_hash(const Host *h, int band_y, int band_h);
 /* Async VC result hook called by host_vc_poll before stale-result handling:
  * consumes Assist's own vc info snapshot result (returns 1) and mirrors
  * viewer info/status/log/diff branch/head/dirty into the cached snapshot. */
