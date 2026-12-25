@@ -729,6 +729,47 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(host_prompt_panel_kind(&h), 0, "execute overlay not a panel kind");
 }
 
+static void test_buffers_filter_key_status(void) {
+  Host h;
+  char out[128];
+
+  memset(&h, 0, sizeof(h));
+  h.special.active = 1;
+  h.special.kind = HOST_SPECIAL_VIEW_BUFFERS;
+  h.buflist.filter_edit = 1;
+  h.buflist.prompt_mode = 1;
+  CHECK_INT(host_buffers_page_key(&h, "Backspace", "key"), 0,
+            "filter-edit Backspace is not a page key");
+  CHECK_INT(host_buffers_page_key(&h, "BS", "key"), 0,
+            "filter-edit BS alias is not a page key");
+  host_buffers_status_text(&h, out, sizeof(out), 0);
+  CHECK_STR(out, "Switch to Buffer", "empty prompt filter status");
+  host_buffers_status_text(&h, out, sizeof(out), 1);
+  CHECK_STR(out, "Switch to Buffer", "empty prompt log-safe status");
+  snprintf(h.buflist.filter, sizeof(h.buflist.filter), "%s", "f0");
+  host_buffers_status_text(&h, out, sizeof(out), 0);
+  CHECK_STR(out, "Switch to Buffer: f0", "prompt filter visible status");
+  host_buffers_status_text(&h, out, sizeof(out), 1);
+  CHECK_STR(out, "Switch to Buffer: <redacted>",
+            "prompt filter redacted status");
+  h.buflist.prompt_mode = 0;
+  h.buflist.filter_edit = 1;
+  host_buffers_status_text(&h, out, sizeof(out), 0);
+  CHECK_STR(out, "Buffers filter: f0", "Buffers filter edit visible status");
+  host_buffers_status_text(&h, out, sizeof(out), 1);
+  CHECK_STR(out, "Buffers filter: <redacted>",
+            "Buffers filter edit redacted status");
+  h.buflist.filter_edit = 0;
+  host_buffers_status_text(&h, out, sizeof(out), 0);
+  CHECK_STR(out, "Buffers: f0", "committed Buffers filter visible status");
+  host_buffers_status_text(&h, out, sizeof(out), 1);
+  CHECK_STR(out, "Buffers: <redacted>",
+            "committed Buffers filter redacted status");
+  h.buflist.filter[0] = '\0';
+  host_buffers_status_text(&h, out, sizeof(out), 0);
+  CHECK_STR(out, "Buffers", "unfiltered Buffers status");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -743,6 +784,7 @@ int main(void) {
   test_disk_popup_geometry();
   test_primary_helpers();
   test_prompt_panel_geom();
+  test_buffers_filter_key_status();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

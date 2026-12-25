@@ -4420,12 +4420,17 @@ ignore, and non-leak.
 Trich-compatible Switch to Buffer prompt (`prompt_mode` on `HostBuffers`):
 rows stay in service MRU order with the focused/current buffer moved last so
 the first selected row is another buffer; typing filters immediately by
-name/path/mode/kind, Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
+name/path/mode/kind, `Backspace` (and `BS`) deletes the previous UTF-8
+codepoint from the live filter (repeated Backspace clears the query and
+restores unfiltered rows; Backspace on an empty filter is a safe handled
+no-op, and filter editing never pages or moves the list selection), `C-u`
+clears the live filter, Up/Down/`j`/`k`/`n`/`p`/`C-n`/`C-p`/Home/End and page
 keys move the selection, Enter switches the active pane to the selected
 service view (including builtin rows, focused by view ID; the legacy Options
 pseudo row is core/no-service only) and cancels the prompt without changing the
 active view, Escape/`C-g` cancels/closes, `g` refreshes, and the filter text is
-never logged. Plain Wayland text input goes through the prompt filter; script
+never logged (redacted visible/log-safe status). Plain Wayland text input and
+live evdev/rawkey Backspace go through the prompt filter; script
 commands `buffers ...` act on the active list (`buffers prompt` opens the
 prompt, `buffers filter`, `buffers select`, `buffers activate`, `buffers
 refresh`, etc.), and `command run switch to buffer` opens it through the
@@ -4461,14 +4466,17 @@ for Code, blank otherwise), service view id, mode icon, mode name (`File`,
 only from the existing service view snapshot. Names/paths are bounded and control-sanitized; the list is capped
 at 128 displayed rows from at most 1024 scanned ring entries (truncation is
 reported in status/logs). `j`/`k`, `n`/`p`, `C-n`/`C-p`, arrows, `Home`/`End`,
-and page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace`) move
-the clamped selection and scroll the list; wheel axis also scrolls it.
+and page keys (`Page_Down`/`C-v`/`Space`, `Page_Up`/`A-v`/`Backspace` in list
+mode; while `f`/`/` filter editing is active, Backspace edits the filter
+instead of paging) move the clamped selection and scroll the list; wheel axis
+also scrolls it.
 `Enter` or a left click opens the selected service view into the current pane
 via a service `tab` `action:"select"` request with the explicit pane (or
 `focus` when no pane is available), then closes the special list. `g`
 refreshes from the current ring, `f`/`/` edits a live case-insensitive filter
-(`Enter` commit, `Escape` cancel/restore, `C-u` clear; filter text is never
-logged), `Escape`/`C-g` closes the active pane's list view, and `q`/`C-x C-b` bury the
+(`Enter` commit, `Escape` cancel/restore, `C-u` clear, `Backspace` deletes the
+previous UTF-8 filter character and is a safe no-op at empty; filter text is
+never logged), `Escape`/`C-g` closes the active pane's list view, and `q`/`C-x C-b` bury the
 focused view through the shared service ring; successful non-Buffers service
 requests auto-close only the active pane's list view. Because the list is a
 normal pane view, `C-h k`
@@ -4486,11 +4494,14 @@ Options-buffer focus, `g`, bury via `q` and `C-x C-b`, `C-x A-b`
 refresh, `C-h k` describe-key, `C-x C-j` global parent service close, profile
 binding, filter/text redaction, PPM changes, and token non-leak.
 `C-x b` Switch to Buffer is covered from Dir and editable views, filter typing
-and selection (name/path/mode), Up/Down/`n`/`p`/`C-n`/`C-p`/page movement,
-Enter switch, Escape/`C-g` cancel, refresh, related commands, `C-h k`
-describe-key, profile binding, script commands, no next-tab regression (the
-`next tab` command still works when run by name), MRU focus-last ordering,
-redaction and token non-leak.
+and selection (name/path/mode), Backspace filter editing (ASCII, UTF-8
+codepoints, repeated clear, empty no-op, rawkey evdev Backspace, `C-u` clear,
+redacted status/PPM and no page-up jump), Buffers `f`/`/` filter Backspace
+editing and committed-filter list-mode Backspace page-up,
+Up/Down/`n`/`p`/`C-n`/`C-p`/page movement, Enter switch, Escape/`C-g`
+cancel, refresh, related commands, `C-h k` describe-key, profile binding,
+script commands, no next-tab regression (the `next tab` command still works
+when run by name), MRU focus-last ordering, redaction and token non-leak.
 
 ## Persistent built-in pane buffers (todo 118)
 

@@ -19,6 +19,7 @@ while [ "$i" -le 10 ]; do
   i=$((i + 1))
 done
 printf 'sub file\n' >"$BUF_WORK/sub/x.txt"
+printf 'unicode filter row\n' >"$BUF_WORK/café笔记.txt"
 cat >"$BUF_DIR/profile.json" <<'EOF'
 {"schema":"trich-init/v1","profile":"BufProfile","options":{},"commands":[],"bindings":[{"key":"C-c b","command":"buffers"},{"key":"C-c s","command":"switch to buffer"}],"places":[],"roots":[],"warnings":[]}
 EOF
@@ -591,6 +592,241 @@ if cmp -s "$BUF_DIR/split-steps/step-03.ppm" "$BUF_DIR/split-steps/step-04.ppm";
   exit 1
 fi
 check_ppm_halves_ink "$BUF_DIR/split-steps/step-04.ppm" 800 400 1000
+# Todo 145: Backspace edits the Switch to Buffer (C-x b) prompt filter and the
+# Buffers f// filter instead of paging; UTF-8 codepoint deletion, repeated
+# Backspace clears, empty Backspace is a handled no-op, and non-editing
+# list-mode Backspace after committing a filter still pages up (todo 125).
+BUF_FILTER_STEPS="$BUF_DIR/filter-steps"
+mkdir -p "$BUF_FILTER_STEPS"
+BUF_FILTER_145_SECRET="FILTER145_SECRET_9e73"
+cat >"$BUF_DIR/filter-script.txt" <<SCRIPT
+open-file f01.txt 1 1
+open-file f02.txt 1 1
+open-file f03.txt 1 1
+open-file café笔记.txt 1 1
+key C-x
+key b
+buffers status
+text f03
+buffers status
+key Backspace
+buffers status
+key Down
+key Down
+key Backspace
+buffers status
+key Backspace
+buffers status
+key Backspace
+buffers status
+text f03
+buffers status
+key C-u
+buffers status
+text café
+buffers status
+key Backspace
+buffers status
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+buffers status
+text 笔记
+buffers status
+key Backspace
+buffers status
+key Backspace
+buffers status
+rawkey 14 down
+rawkey 14 up
+buffers status
+key Escape
+buffers status
+key C-x
+key b
+text f03
+rawkey 14 down
+rawkey 14 up
+buffers status
+rawkey 14 down
+rawkey 14 up
+buffers status
+text 03
+key Enter
+buffers status
+key C-x
+key b
+text $BUF_FILTER_145_SECRET
+key Backspace
+buffers status
+key C-u
+key Escape
+buffers open
+key f
+buffers status
+text f0
+buffers status
+key Backspace
+buffers status
+key Backspace
+buffers status
+key Backspace
+buffers status
+text 笔记
+key Backspace
+buffers status
+key Backspace
+buffers status
+key Escape
+buffers status
+key /
+text f03
+key Backspace
+buffers status
+key Enter
+buffers status
+key Backspace
+buffers status
+key Escape
+buffers status
+SCRIPT
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 50 "$BIN" \
+  --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role edit --work "$BUF_WORK" \
+  --exit-after-ready --script "$BUF_DIR/filter-script.txt" \
+  --ppm-step-dir "$BUF_FILTER_STEPS" --ppm "$BUF_DIR/filter.ppm" \
+  --width 800 --height 400 >"$BUF_DIR/filter.out" 2>"$BUF_DIR/filter.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: buffers filter host rc=$rc" >&2
+  cat "$BUF_DIR/filter.out" "$BUF_DIR/filter.err" >&2 || true
+  exit 1
+}
+if grep -q 'response_ok=0' "$BUF_DIR/filter.out"; then
+  echo "test: buffers filter script rejected an action" >&2
+  grep 'script_step .*response_ok=0' "$BUF_DIR/filter.out" >&2 || true
+  exit 1
+fi
+if grep -Fq "$BUF_FILTER_145_SECRET" "$BUF_DIR/filter.out" \
+    "$BUF_DIR/filter.err" "$BUF_DIR/filter.ppm" "$BUF_FILTER_STEPS"/*.ppm; then
+  echo "test: buffers filter text leaked into logs or PPM" >&2
+  exit 1
+fi
+if grep -Fq "$BUF_TOKEN_VALUE" "$BUF_DIR/filter.out" "$BUF_DIR/filter.err" \
+    "$BUF_DIR/filter.ppm" "$BUF_FILTER_STEPS"/*.ppm; then
+  echo "test: buffers filter leaked capability token" >&2
+  exit 1
+fi
+BUF_FILTER_STEPS="$BUF_FILTER_STEPS" node - "$BUF_DIR/filter.out" <<'NODE'
+const Fs = require('fs')
+const Path = require('path')
+const file = process.argv[2]
+const stepsDir = process.env.BUF_FILTER_STEPS
+const lines = Fs.readFileSync(file, 'utf8').split('\n')
+function fail(m) { console.error('test: buffers filter ' + m); process.exit(1) }
+const filters = lines.filter(l => l.startsWith('info buffers_filter '))
+const statuses = lines.filter(l => l.startsWith('info buffers_status '))
+const selects = lines.filter(l => l.startsWith('info buffers_select '))
+const activates = lines.filter(l => l.startsWith('info buffers_activate '))
+const opens = lines.filter(l => l.startsWith('info buffers_open '))
+const hostStatuses = lines.filter(l => l.startsWith('info host_status '))
+const steps = lines.filter(l => l.startsWith('info script_step '))
+if (!opens.some(l => / active=1 .* prompt_mode=1 .* source=key$/.test(l)))
+  fail('prompt open source=key missing')
+if (!opens.some(l => / active=1 .* prompt_mode=0 .* source=script$/.test(l)))
+  fail('Buffers open source=script missing')
+if (!statuses.some(l => / filter_edit=1 filter_len=3 /.test(l)))
+  fail('prompt status filter_edit=1 filter_len=3 missing')
+if (!statuses.some(l => / filter_edit=1 filter_len=2 /.test(l)))
+  fail('status filter_edit=1 filter_len=2 missing')
+if (!statuses.some(l => / filter_edit=0 .*filter_len=2 /.test(l)))
+  fail('committed list status filter_edit=0 filter_len=2 missing')
+// Exact ordered filter/edit/cancel/commit sequence: every Backspace deletes
+// one UTF-8 codepoint (é is 5->3, 记/笔 is 6->3->0); empty Backspace emits no
+// edit event; C-u clear, Escape cancel, Enter commit, and f// open remain.
+const seq = filters.map(l => {
+  const ev = (l.match(/ event=(\S+)/) || [])[1]
+  const len = Number((l.match(/ filter_len=(\d+)/) || [])[1])
+  const src = (l.match(/ source=(\S+)/) || [])[1]
+  return ev + ':' + len + ':' + src
+})
+const expected = [
+  'prompt:0:key',
+  'edit:3:key', 'edit:2:key', 'edit:1:key', 'edit:0:key',
+  'edit:3:key', 'clear:0:key',
+  'edit:5:key', 'edit:3:key', 'edit:2:key', 'edit:1:key', 'edit:0:key',
+  'edit:6:key', 'edit:3:key', 'edit:0:key',
+  'prompt:0:key', 'edit:3:key', 'edit:2:key', 'edit:1:key', 'edit:3:key',
+  'prompt:0:key', 'edit:21:key', 'edit:20:key', 'clear:0:key',
+  'open:0:key',
+  'edit:2:key', 'edit:1:key', 'edit:0:key',
+  'edit:6:key', 'edit:3:key', 'edit:0:key',
+  'cancel:0:key',
+  'open:0:key', 'edit:3:key', 'edit:2:key', 'commit:2:key'
+]
+if (JSON.stringify(seq) !== JSON.stringify(expected))
+  fail('filter event sequence mismatch:\n  got  ' + JSON.stringify(seq) + '\n  want ' + JSON.stringify(expected))
+const f03Edit = filters.find(l => / event=edit active=1 filter_len=3 .*count=1 /.test(l))
+if (!f03Edit) fail('f03 edit count=1 missing')
+const f0Edit = filters.find(l => / event=edit active=1 filter_len=2 .*count=9 /.test(l))
+if (!f0Edit) fail('f0 edit count=9 missing')
+const promptOpen = filters.find(l => / event=prompt active=1 filter_len=0 /.test(l))
+const openCount = (promptOpen.match(/ count=(\d+)/) || [])[1]
+if (!filters.some(l => / event=edit .* filter_len=0 .* selection=0 scroll=0 /.test(l) &&
+    l.includes(' count=' + openCount + ' ')))
+  fail('Backspace to empty did not restore unfiltered count=' + openCount)
+const fEdit = filters.find(l => / event=edit .* filter_len=1 /.test(l))
+if (!fEdit || !/ selection=0 scroll=0 /.test(fEdit))
+  fail('Backspace after selection move did not reset selection/scroll: ' + JSON.stringify(fEdit))
+const pageUps = selects.filter(l => / action=page-up source=key$/.test(l))
+if (pageUps.length !== 1)
+  fail('expected exactly one list-mode page-up Backspace, got ' + pageUps.length)
+const commitIdx = lines.findIndex(l => l.startsWith('info buffers_filter ') && / event=commit /.test(l))
+const pageUpIdx = lines.findIndex(l => l.startsWith('info buffers_select ') && / action=page-up source=key$/.test(l))
+if (!(commitIdx >= 0 && pageUpIdx > commitIdx))
+  fail('list-mode Backspace page-up not after commit')
+if (!lines.some(l => /^info script_step .*command=key Enter .*active_title="f03\.txt"/.test(l)))
+  fail('prompt filter Enter did not switch to f03.txt')
+if (!activates.some(l => / ok=1 action=enter .* op=tab response_ok=1 .* source=key$/.test(l)))
+  fail('prompt filter Enter activation missing')
+if (!lines.some(l => /^key source=wayland keycode=14 .*state=pressed .*token=Backspace /.test(l)))
+  fail('rawkey Backspace evdev token missing')
+if (!lines.some(l => /^info host_status text="Switch to Buffer: <redacted>"/))
+  fail('redacted Switch to Buffer status missing')
+if (!lines.some(l => /^info host_status text="Switch to Buffer" theme=/))
+  fail('empty Switch to Buffer status missing')
+if (!lines.some(l => /^info host_status text="Buffers filter: <redacted>"/))
+  fail('redacted Buffers filter status missing')
+if (!lines.some(l => /^info host_status text="Buffers: <redacted>"/))
+  fail('redacted committed Buffers filter status missing')
+if (!steps.some(l => /command=text <redacted>/.test(l)))
+  fail('filter text steps not redacted')
+// PPM changes across the first filter Backspace edit.
+const stepEvents = []
+let bucket = []
+for (const l of lines) {
+  if (l.startsWith('info script_step ')) {
+    const m = l.match(/ index=(\d+) command=(.*?) seq=/)
+    if (m) stepEvents.push({ n: Number(m[1]), cmd: m[2], logs: bucket })
+    bucket = []
+  } else bucket.push(l)
+}
+const typeStep = stepEvents.find(s => s.cmd === 'text <redacted>')
+if (!typeStep) fail('first text step missing')
+const bsStep = stepEvents.find(s => s.n > typeStep.n && s.cmd === 'key Backspace')
+if (!bsStep) fail('first Backspace step missing')
+if (!bsStep.logs.some(l => / event=edit .* filter_len=2 /.test(l)))
+  fail('first Backspace step did not edit filter to len=2')
+const stepFile = n => Path.join(stepsDir, 'step-' + String(n).padStart(2, '0') + '.ppm')
+if (!Fs.existsSync(stepFile(typeStep.n)) || !Fs.existsSync(stepFile(bsStep.n)))
+  fail('filter step PPM files missing')
+if (Fs.readFileSync(stepFile(typeStep.n)).equals(Fs.readFileSync(stepFile(bsStep.n))))
+  fail('filter Backspace did not change rendered PPM')
+console.log('  buffers filter/backspace assertions PASS')
+NODE
+check_ppm_ink "$BUF_DIR/filter.ppm" 800 400 100
 printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' >"$BUF_DIR/quit.jsonl"
 node "$AGENT_CLI" --socket "$BUF_SOCK" --token-file "$BUF_TOKEN" --role command \
   --session ses_buf_quit <"$BUF_DIR/quit.jsonl" \
