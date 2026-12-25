@@ -2158,7 +2158,6 @@ for fn_key in F1 F8 F12 F13 F24; do
 done
 echo "test: PASS keys live F1/F8/F12/F13/F24 evdev boundary tokens + bindings"
 
-EAD
 # ---- Live rawkey C-u universal argument open-file at point (todo 159).
 cat >"$DIR/cu-open.txt" <<EOF
 open-file cu-source.txt 1 1

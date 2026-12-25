@@ -166,7 +166,6 @@ for (const [ name, key, desc ] of [
   [ 'goto definition', 'A-g d', 'Jump to definition at point' ],
   [ 'goto home', 'A-g h', 'Open home directory' ],
   [ 'goto line', 'A-g l', 'Jump to a line number' ],
-EAD
   [ 'universal argument', 'C-u', 'Prefix next command with universal argument, C-u = 4' ],
   [ 'spell check word', '', 'Check spelling of a word' ],
   [ 'spell check word at click', '', 'Check spelling of the word at the click/point position (context-menu fallback)' ],
