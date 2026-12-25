@@ -3625,20 +3625,21 @@ int host_prompt_panel_pointer_click(Host *h, double lx, double ly) {
   line_h = g.line_h > 0 ? g.line_h : 1;
   prow = (by - g.y0) / line_h;
   if (g.input_rows > 0 && by >= g.input_y0 && by < g.input_y1) {
-    const char *text = h->host_prompt_text;
+    char copy[sizeof(h->host_prompt_text)];
     double cw = h->cell_w > 0.0 ? h->cell_w : 9.0 * (double)s;
     int raw = (int)floor(((double)bx - (double)g.input_text_x0) / cw) +
               g.scroll_col;
     size_t off;
 
+    snprintf(copy, sizeof(copy), "%s", h->host_prompt_text);
     if (raw < 0)
       raw = 0;
-    off = host_prompt_panel_click_offset(text, raw);
-    host_prompt_set_text(h, text, off);
+    off = host_prompt_panel_click_offset(copy, raw);
+    host_prompt_set_text(h, copy, off);
     host_prompt_log(h, "edit");
     printf("info prompt_pointer kind=%s action=cursor source=pointer "
            "row=%d index=%zu count=%d reason=input col=%d scroll_col=%d\n",
-           kind, prow, off, (int)strlen(text), raw, g.scroll_col);
+           kind, prow, off, (int)strlen(copy), raw, g.scroll_col);
     fflush(stdout);
     h->redraw_needed = 1;
     return 1;

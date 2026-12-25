@@ -639,6 +639,96 @@ static void test_primary_helpers(void) {
   slice_free(core);
 }
 
+static void test_prompt_panel_geom(void) {
+  Host h;
+  HostPromptPanelGeom g;
+  char longtext[160];
+
+  memset(&h, 0, sizeof(h));
+  h.scale = 1;
+  h.line_h = 19;
+  h.cell_w = 9.0;
+  h.width = 800;
+  h.height = 400;
+  h.margin_px = 8;
+  h.content_top = 19;
+  h.status_top = 381;
+  h.vis_rows = 18;
+  h.opt.size_px = 16;
+  h.host_prompt_active = 1;
+  strcpy(h.host_prompt_kind, "compile");
+  strcpy(h.host_prompt_dir, "/work/sub");
+  strcpy(h.host_prompt_text, "hello world");
+  h.host_prompt_cursor = 5;
+  CHECK_INT(host_prompt_panel_kind(&h), 1, "panel kind compile");
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 2, "compile panel two rows");
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "compile panel geom valid");
+  CHECK_INT(g.header_rows, 1, "panel header row partition");
+  CHECK_INT(g.input_rows, 1, "panel input row partition");
+  CHECK_INT(g.under_rows, 0, "compile panel no under rows");
+  CHECK_INT(g.content_shift_rows, 2, "panel content shift rows");
+  CHECK_INT(g.content_shift, 38, "panel content shift pixels");
+  CHECK_INT(g.y1 - g.y0, 38, "panel height two rows");
+  CHECK_INT(g.x0, 8, "panel full content width x0");
+  CHECK_INT(g.x1, 792, "panel full content width x1");
+  CHECK_INT(g.content_y0, g.y0 + g.content_shift, "panel content below");
+  CHECK_INT(g.content_rows, 16, "panel reduces content rows");
+  CHECK_INT(g.cursor_col, 5, "panel cursor display col");
+  CHECK_INT(g.scroll_col, 0, "panel initial no horizontal scroll");
+  CHECK_INT(g.cursor_x, g.input_text_x0 + 45, "panel cursor pixel position");
+  CHECK_STR(g.title, "Compile Command in /work/sub", "compile panel title");
+  CHECK_STR(g.icon_name, "compile", "compile panel icon name");
+  CHECK_INT(g.icon_kind, HOST_MODE_ICON_SHELL, "compile panel icon kind");
+  CHECK_INT(g.input_x0, g.x0, "panel input full width x0");
+  CHECK_INT(g.input_x1, g.x1, "panel input full width x1");
+  CHECK_INT(g.font_px, 16, "panel font px");
+
+  memset(longtext, 'a', sizeof(longtext) - 1);
+  longtext[sizeof(longtext) - 1] = '\0';
+  strcpy(h.host_prompt_text, longtext);
+  h.host_prompt_cursor = strlen(longtext);
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1,
+            "long input panel geom valid");
+  CHECK(g.cursor_col > g.input_cols, "long input cursor beyond visible cols");
+  CHECK_INT(g.scroll_col, g.cursor_col - g.input_cols + 1,
+            "long input horizontal scroll keeps cursor visible");
+  CHECK(g.cursor_x + 2 <= g.input_x1, "long input cursor remains inside field");
+
+  /* Tiny pane clamps the panel to one row (input row, header skipped) while
+   * still leaving one buffer row. */
+  memset(&h, 0, sizeof(h));
+  h.scale = 1;
+  h.line_h = 19;
+  h.cell_w = 9.0;
+  h.width = 320;
+  h.height = 110;
+  h.margin_px = 8;
+  h.content_top = 19;
+  h.status_top = 95;
+  h.vis_rows = 2;
+  h.opt.size_px = 16;
+  h.host_prompt_active = 1;
+  strcpy(h.host_prompt_kind, "shell");
+  strcpy(h.host_prompt_dir, "sub");
+  strcpy(h.host_prompt_text, "ls");
+  h.host_prompt_cursor = 2;
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 1, "tiny panel clamps to one row");
+  CHECK_INT(host_prompt_panel_geom(&h, 320, 110, &g), 1, "tiny panel geom valid");
+  CHECK_INT(g.header_rows, 0, "tiny panel skips header row");
+  CHECK_INT(g.input_rows, 1, "tiny panel keeps input row");
+  CHECK_INT(g.content_shift_rows, 1, "tiny panel shift one row");
+  CHECK_INT(g.content_rows, 1, "tiny panel leaves one buffer row");
+  CHECK_STR(g.title, "Shell Command in sub", "shell panel title");
+
+  strcpy(h.host_prompt_kind, "dir-delete-confirm");
+  CHECK_INT(host_prompt_panel_kind(&h), 0, "y/n confirm not a panel kind");
+  strcpy(h.host_prompt_kind, "goto-line");
+  CHECK_INT(host_prompt_panel_kind(&h), 0, "goto-line not a panel kind");
+  strcpy(h.host_prompt_kind, "execute");
+  CHECK_INT(host_prompt_panel_kind(&h), 0, "execute overlay not a panel kind");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -652,6 +742,7 @@ int main(void) {
   test_icon_font();
   test_disk_popup_geometry();
   test_primary_helpers();
+  test_prompt_panel_geom();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

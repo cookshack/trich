@@ -682,18 +682,10 @@ static void host_prompt_panel_title_build(const Host *h, char *out,
     snprintf(out, cap, "Compile Command in %s", dir);
   else if (strcmp(k, "shell") == 0)
     snprintf(out, cap, "Shell Command in %s", dir);
-  else if (strcmp(k, "open-file") == 0) {
-    if (strcmp(dir, ".") == 0)
-      snprintf(out, cap, "%s", "Open file");
-    else
-      snprintf(out, cap, "Open file in %s", dir);
-  }
-  else if (strcmp(k, "open-dir") == 0) {
-    if (strcmp(dir, ".") == 0)
-      snprintf(out, cap, "%s", "Open directory");
-    else
-      snprintf(out, cap, "Open directory in %s", dir);
-  }
+  else if (strcmp(k, "open-file") == 0)
+    snprintf(out, cap, "%s", "Open file");
+  else if (strcmp(k, "open-dir") == 0)
+    snprintf(out, cap, "%s", "Open directory");
   else if (strcmp(k, "save-as") == 0)
     snprintf(out, cap, "Save as");
   else if (strcmp(k, "dir-create") == 0)
