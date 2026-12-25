@@ -2664,6 +2664,86 @@ static void test_output_editable_helpers(void) {
   CHECK(strstr(dirbuf, "sub") != NULL, "output modeline dir contains cwd leaf");
 }
 
+static void test_startup_presentation_state(void) {
+  Host *h = calloc(1, sizeof(*h));
+
+  CHECK(h != NULL, "startup presentation host alloc");
+  if (!h)
+    return;
+  h->width = 640;
+  h->height = 240;
+
+  /* wait_configure must not accept a toplevel configure that has not been
+   * completed/acked by the matching xdg_surface.configure serial. */
+  CHECK_INT(host_startup_configure_ready(h), 0,
+            "configure not ready initially");
+  host_toplevel_configure_state(h, 0, 0, 0, 0, 0);
+  CHECK_INT(h->configured, 1, "toplevel configure marks configured");
+  CHECK_INT(h->configured_acked, 0, "toplevel configure does not ack");
+  CHECK_INT(host_startup_configure_ready(h), 0,
+            "configure not ready before xdg_surface ack");
+  h->configured_acked = 1;
+  CHECK_INT(host_startup_configure_ready(h), 1,
+            "configure ready after xdg_surface ack");
+
+  /* A same-size post-map configure (GNOME workspace re-expose) must request
+   * a forced full-damage present without reallocating shm buffers. */
+  h->mapped = 1;
+  h->redraw_needed = 0;
+  h->present_force_damage = 0;
+  h->pending_resize = 0;
+  h->first_expose_pending = 1;
+  host_toplevel_configure_state(h, 640, 240, 0, 0, 0);
+  CHECK_INT(h->pending_resize, 0, "same-size configure keeps buffers");
+  CHECK_INT(h->redraw_needed, 1, "same-size configure schedules redraw");
+  CHECK_INT(h->present_force_damage, 1,
+            "same-size configure forces full damage");
+  CHECK_INT(h->first_expose_pending, 0,
+            "configure fulfills deferred first-expose present");
+
+  /* A real post-map size/state change still sets pending_resize and records
+   * the configured window state once flags were applied. */
+  h->window_flags_applied = 1;
+  h->redraw_needed = 0;
+  h->present_force_damage = 0;
+  host_toplevel_configure_state(h, 1024, 640, 1, 0, 0);
+  CHECK_INT(h->pending_resize, 1, "size configure sets pending_resize");
+  CHECK_INT(h->width, 1024, "configure updates width");
+  CHECK_INT(h->height, 640, "configure updates height");
+  CHECK_INT(h->max_state, 1, "configure records maximized state");
+  CHECK_INT(h->window_state_configured, 1,
+            "configure marks window state configured");
+  CHECK_INT(h->redraw_needed, 1, "resize configure schedules redraw");
+
+  /* Post-map first-expose readiness obeys mapped/buffer/frame-pacing gates and
+   * waits for maximize/fullscreen configure when those flags were requested. */
+  memset(h, 0, sizeof(*h));
+  h->mapped = 1;
+  h->buffers_allocated = 1;
+  h->buffers[0].buffer = (struct wl_buffer *)h;
+  h->first_expose_pending = 1;
+  CHECK_INT(host_first_expose_ready(h), 1, "first-expose ready on free buffer");
+  h->frame_pending = HOST_FRAME_INFLIGHT_MAX;
+  CHECK_INT(host_first_expose_ready(h), 0,
+            "first-expose waits for frame pipeline slot");
+  h->frame_pending = 0;
+  h->buffers[0].busy = 1;
+  h->buffers[1].busy = 1;
+  CHECK_INT(host_first_expose_ready(h), 0,
+            "first-expose waits for idle shm buffer");
+  h->buffers[0].busy = 0;
+  h->opt.maximized = 1;
+  CHECK_INT(host_first_expose_ready(h), 0,
+            "maximized first-expose waits for state configure");
+  h->window_state_configured = 1;
+  CHECK_INT(host_first_expose_ready(h), 1,
+            "maximized first-expose ready after configure");
+  h->pending_resize = 1;
+  CHECK_INT(host_first_expose_ready(h), 0,
+            "first-expose defers to pending resize");
+  free(h);
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -2695,6 +2775,7 @@ int main(void) {
   test_first_line_mode_detection();
   test_ruler_geometry();
   test_column_indicator_geometry();
+  test_startup_presentation_state();
   test_utility_ascii_helpers();
   test_spell_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
