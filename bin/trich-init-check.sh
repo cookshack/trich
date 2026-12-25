@@ -482,6 +482,53 @@ assert_eq "user-like quiet made no writes" "$(tree_snapshot "$T_XDG")" "$SNAPSHO
 pass "user-like init config"
 
 # ---------------------------------------------------------------------------
+# function-key grammar parity: F1-F24 plus C-/A-/C-A- prefixes accepted,
+# lowercase/malformed spellings rejected
+# ---------------------------------------------------------------------------
+
+FKEY="$TMP/fkey"
+FKEY_HOME="$FKEY/home"
+FKEY_XDG="$FKEY/xdg"
+mkdir -p "$FKEY_HOME"
+FKEY_INIT="$TMP/fkey-init.mjs"
+write_init "$FKEY_INIT" <<'INIT_EOF'
+export function init({ go, bind }) {
+  for (let i = 1; i <= 24; i++) {
+    const key = 'F' + i
+    go(key, 'go f' + i, '~')
+    bind('C-' + key, 'go f' + i)
+    bind('A-' + key, 'go f' + i)
+    bind('C-A-' + key, 'go f' + i)
+  }
+}
+INIT_EOF
+expect_ok "function-key grammar fixture" env -u TRICH_NATIVE_PROFILE_DIR HOME="$FKEY_HOME" XDG_CONFIG_HOME="$FKEY_XDG" "$BIN" --init "$FKEY_INIT" --json
+FKEY_JSON="$TMP/fkey.json"
+cp "$LAST_OUT" "$FKEY_JSON"
+expect_ok "function-key grammar fixture deterministic" env -u TRICH_NATIVE_PROFILE_DIR HOME="$FKEY_HOME" XDG_CONFIG_HOME="$FKEY_XDG" "$BIN" --init "$FKEY_INIT" --json
+cmp -s "$FKEY_JSON" "$LAST_OUT" || fail "function-key grammar json changed between runs"
+[ ! -e "$FKEY_XDG" ] || fail "function-key grammar created XDG tree"
+FKEY_JSON="$FKEY_JSON" node --input-type=module -e '
+import Fs from "node:fs"
+const d = JSON.parse(Fs.readFileSync(process.env.FKEY_JSON, "utf8"))
+const fail = m => { console.error("assert: " + m); process.exit(1) }
+if (d.schema !== "trich-init/v1") fail("schema")
+if (d.commands.length !== 24) fail("command count " + d.commands.length)
+if (d.bindings.length !== 96) fail("binding count " + d.bindings.length)
+const ck = new Map(d.commands.map(c => [ c.name, c.key ]))
+const b = new Map(d.bindings.map(x => [ x.key, x.command ]))
+for (let i = 1; i <= 24; i++) {
+  const fn = "F" + i
+  if (ck.get("go f" + i) !== fn) fail("command key " + fn + " -> " + ck.get("go f" + i))
+  for (const p of [ "", "C-", "A-", "C-A-" ]) {
+    if (b.get(p + fn) !== "go f" + i) fail("binding " + p + fn + " -> " + b.get(p + fn))
+  }
+}
+if (d.warnings.length !== 0) fail("warnings " + JSON.stringify(d.warnings))
+' || fail "function-key grammar fixture contract"
+pass "function-key grammar F1-F24 + C-/A-/C-A-"
+
+# ---------------------------------------------------------------------------
 # --init override and default export
 # ---------------------------------------------------------------------------
 
@@ -651,6 +698,54 @@ export function init({ go }) {
 }
 INIT_EOF
 expect_error "$BAD_KEY_NEWLINE" 2 invalid_key "newline in key"
+
+BAD_KEY_LOWER_F8="$ERR/bad-key-lower-f8.mjs"
+write_init "$BAD_KEY_LOWER_F8" <<'INIT_EOF'
+export function init({ go }) {
+  go('f8', 'go bad', '~/src')
+}
+INIT_EOF
+expect_error "$BAD_KEY_LOWER_F8" 2 invalid_key "lowercase f8 rejected"
+
+BAD_KEY_LOWER_PREFIX="$ERR/bad-key-lower-prefix.mjs"
+write_init "$BAD_KEY_LOWER_PREFIX" <<'INIT_EOF'
+export function init({ go }) {
+  go('C-f8', 'go bad', '~/src')
+}
+INIT_EOF
+expect_error "$BAD_KEY_LOWER_PREFIX" 2 invalid_key "lowercase prefixed f8 rejected"
+
+BAD_KEY_M_F8="$ERR/bad-key-m-f8.mjs"
+write_init "$BAD_KEY_M_F8" <<'INIT_EOF'
+export function init({ bind }) {
+  bind('M-F8', 'go bad')
+}
+INIT_EOF
+expect_error "$BAD_KEY_M_F8" 2 invalid_key "M- F8 alias rejected"
+
+BAD_KEY_F25="$ERR/bad-key-f25.mjs"
+write_init "$BAD_KEY_F25" <<'INIT_EOF'
+export function init({ go }) {
+  go('F25', 'go bad', '~/src')
+}
+INIT_EOF
+expect_error "$BAD_KEY_F25" 2 invalid_key "F25 out of range rejected"
+
+BAD_KEY_F0="$ERR/bad-key-f0.mjs"
+write_init "$BAD_KEY_F0" <<'INIT_EOF'
+export function init({ go }) {
+  go('F0', 'go bad', '~/src')
+}
+INIT_EOF
+expect_error "$BAD_KEY_F0" 2 invalid_key "F0 rejected"
+
+BAD_KEY_DOUBLE_DASH="$ERR/bad-key-double-dash.mjs"
+write_init "$BAD_KEY_DOUBLE_DASH" <<'INIT_EOF'
+export function init({ go }) {
+  go('C--F8', 'go bad', '~/src')
+}
+INIT_EOF
+expect_error "$BAD_KEY_DOUBLE_DASH" 2 invalid_key "C--F8 rejected"
 
 BAD_CMD="$ERR/bad-command.mjs"
 write_init "$BAD_CMD" <<'INIT_EOF'

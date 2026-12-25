@@ -177,6 +177,47 @@ assert_empty "minimal declarative stderr" "$LAST_ERR"
 pass "defaults and minimal declarative init.json"
 
 # ---------------------------------------------------------------------------
+# function-key grammar fixture: F1-F24 + C-/A-/C-A- prefixes accepted
+# ---------------------------------------------------------------------------
+FKEY_DIR="$TMP/fkey-profile"
+mkdir -p "$FKEY_DIR"
+chmod 700 "$FKEY_DIR"
+node --input-type=module <<'NODE' | write_json "$FKEY_DIR/init.json"
+const go = []
+const bindings = []
+for (let i = 1; i <= 24; i++) {
+  const key = 'F' + i
+  go.push({ key, name: 'go f' + i, path: '~' })
+  for (const p of [ 'C-', 'A-', 'C-A-' ])
+    bindings.push({ key: p + key, command: 'go f' + i })
+}
+process.stdout.write(JSON.stringify({ schema: 'trich-init-input/v1', go, bindings }))
+NODE
+expect_ok "function-key declarative grammar" env -u TRICH_NATIVE_PROFILE_DIR \
+  HOME="$BASE_HOME" XDG_CONFIG_HOME="$BASE_XDG" \
+  "$INIT_BIN" --profile-dir "$FKEY_DIR" --json
+FKEY_OUT="$LAST_OUT" node --input-type=module -e '
+import Fs from "node:fs"
+const d = JSON.parse(Fs.readFileSync(process.env.FKEY_OUT, "utf8"))
+const fail = m => { console.error("assert: " + m); process.exit(1) }
+if (d.schema !== "trich-init/v1") fail("schema")
+if (d.commands.length !== 24) fail("command count " + d.commands.length)
+if (d.bindings.length !== 96) fail("binding count " + d.bindings.length)
+const ck = new Map(d.commands.map(c => [ c.name, c.key ]))
+const b = new Map(d.bindings.map(x => [ x.key, x.command ]))
+for (let i = 1; i <= 24; i++) {
+  const fn = "F" + i
+  if (ck.get("go f" + i) !== fn) fail("command key " + fn + " -> " + ck.get("go f" + i))
+  for (const p of [ "", "C-", "A-", "C-A-" ]) {
+    if (b.get(p + fn) !== "go f" + i) fail("binding " + p + fn + " -> " + b.get(p + fn))
+  }
+}
+if (d.warnings.length !== 0) fail("warnings " + JSON.stringify(d.warnings))
+' || fail "function-key declarative grammar contract"
+assert_empty "function-key declarative stderr" "$LAST_ERR"
+pass "function-key declarative grammar F1-F24 + C-/A-/C-A-"
+
+# ---------------------------------------------------------------------------
 # parity fixture: owner-shape 22 go / 9 bind / 10 keyed place + options,
 # Cmd.add open-path commands, explicit roots, missing path warning.
 # ---------------------------------------------------------------------------
@@ -470,6 +511,13 @@ expect_decl_error "section wrong type" 2 invalid_init_config '{"schema":"trich-i
 expect_decl_error "options wrong type" 2 invalid_init_config '{"schema":"trich-init-input/v1","options":[]}'
 expect_decl_error "invalid option name" 2 invalid_option_name "{\"schema\":\"trich-init-input/v1\",\"options\":{\"bad name\":\"$SECRET_ERR\"}}"
 expect_decl_error "invalid key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"C-c bad0","name":"go x","path":"~"}]}'
+expect_decl_error "invalid lowercase f8 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"f8","name":"go x","path":"~"}]}'
+expect_decl_error "invalid C-f8 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"C-f8","name":"go x","path":"~"}]}'
+expect_decl_error "invalid M-F8 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"M-F8","name":"go x","path":"~"}]}'
+expect_decl_error "invalid F25 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"F25","name":"go x","path":"~"}]}'
+expect_decl_error "invalid F0 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"F0","name":"go x","path":"~"}]}'
+expect_decl_error "invalid C--F8 key" 2 invalid_key '{"schema":"trich-init-input/v1","go":[{"key":"C--F8","name":"go x","path":"~"}]}'
+expect_decl_error "invalid binding lowercase f8 key" 2 invalid_key '{"schema":"trich-init-input/v1","bindings":[{"key":"f8","command":"save"}]}'
 expect_decl_error "invalid command name" 2 invalid_command '{"schema":"trich-init-input/v1","go":[{"key":"F1","name":" bad","path":"~"}]}'
 expect_decl_error "invalid place name" 2 invalid_place '{"schema":"trich-init-input/v1","places":[{"name":"bad\u0001","path":"~"}]}'
 expect_decl_error "invalid relative path" 2 invalid_path "{\"schema\":\"trich-init-input/v1\",\"go\":[{\"key\":\"F1\",\"name\":\"go x\",\"path\":\"relative/$SECRET_ERR\"}]}"

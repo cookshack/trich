@@ -255,6 +255,38 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 	if !wantWarn || len(cfg2.Roots) != 3 {
 		t.Fatalf("expected path_missing and roots home/missing-dir: roots=%v warnings=%v", cfg2.Roots, cfg2.Warnings)
 	}
+	// Function-key grammar: F1-F24 plus C-/A-/C-A- prefixes accepted.
+	var fkeyGo []any
+	var fkeyBinds []any
+	for i := 1; i <= 24; i++ {
+		fn := "F" + itoa(i)
+		fkeyGo = append(fkeyGo, map[string]any{"key": fn, "name": "go f" + itoa(i), "path": "~"})
+		for _, p := range []string{"C-", "A-", "C-A-"} {
+			fkeyBinds = append(fkeyBinds, map[string]any{"key": p + fn, "command": "go f" + itoa(i)})
+		}
+	}
+	cfgF, err := evaluateDeclarative(map[string]any{
+		"schema": "trich-init-input/v1", "go": fkeyGo, "bindings": fkeyBinds,
+	}, "Keys", "/tmp/init.json", home, false)
+	if err != nil {
+		t.Fatalf("function-key grammar: %v", err)
+	}
+	if len(cfgF.Commands) != 24 || len(cfgF.Bindings) != 96 {
+		t.Fatalf("function-key counts cmds=%d binds=%d", len(cfgF.Commands), len(cfgF.Bindings))
+	}
+	fkeyMap := map[string]string{}
+	for _, item := range cfgF.Bindings {
+		m := item.(map[string]any)
+		fkeyMap[m["key"].(string)] = m["command"].(string)
+	}
+	for i := 1; i <= 24; i++ {
+		fn := "F" + itoa(i)
+		for _, p := range []string{"", "C-", "A-", "C-A-"} {
+			if fkeyMap[p+fn] != "go f"+itoa(i) {
+				t.Fatalf("function-key binding %s%s = %q", p, fn, fkeyMap[p+fn])
+			}
+		}
+	}
 	// Validation/security error codes.
 	var deep any = map[string]any{"leaf": true}
 	for i := 0; i < 70; i++ {
@@ -270,6 +302,13 @@ func TestInitLoaderDeclarativeSecurityAndSemantics(t *testing.T) {
 		{map[string]any{"schema": "trich-init-input/v1", "options": map[string]any{"bad name": true}}, "invalid_option_name"},
 		{map[string]any{"schema": "trich-init-input/v1", "options": map[string]any{"ok": deep}}, "invalid_option_value"},
 		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "not-a-key", "name": "x", "path": filepath.Join(work, "a")}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "f8", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "C-f8", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "M-F8", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "F25", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "F0", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "C--F8", "name": "x", "path": "~"}}}, "invalid_key"},
+		{map[string]any{"schema": "trich-init-input/v1", "bindings": []any{map[string]any{"key": "f8", "command": "save"}}}, "invalid_key"},
 		{map[string]any{"schema": "trich-init-input/v1", "go": []any{map[string]any{"key": "C-x g", "name": "x", "path": "relative"}}}, "invalid_path"},
 		{map[string]any{"schema": "trich-init-input/v1", "roots": []any{file}}, "invalid_root"},
 	}
