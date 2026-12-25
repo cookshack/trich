@@ -93,6 +93,7 @@
 #include "host_processes.h"
 
 #include "host_docker.h"
+#include "host_utility_views.h"
 
 #include "trich_version.h"
 
@@ -2190,6 +2191,9 @@ struct Host {
    * below stays host-side; builtin_hard_close selects reset vs log-only
    * transition behavior in the surface close helpers. */
   HostSpecialView special;
+  /* Todo 131 host-local read-only utility overlays (Describe Key / ASCII). */
+  HostDescribeKeyView describe_key_view;
+  HostAsciiView ascii_view;
   int builtin_hard_close;
   char builtin_return_focus[HOST_BUFFERS_VIEW_CAP];
   int vc_builtin_pending;
@@ -2845,6 +2849,9 @@ const char *host_command_surface_name(Host *h);
 const char *host_command_mode_name(Host *h);
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap);
+void host_command_source_info(const Host *h, const HostCommand *cmd,
+                              char *file, size_t file_cap, int *line,
+                              char *symbol, size_t symbol_cap);
 int host_command_filter(Host *h, const char *needle,
                                const HostCommand **out, int max);
 int host_execute_selection_clamp(Host *h, int count);

@@ -1522,6 +1522,8 @@ static void host_describe_report(Host *h, const char *key,
            key ? key : "");
   h->host_prompt_cursor = strlen(h->host_prompt_text);
   host_prompt_clear(h, "submit");
+  host_describe_key_view_update(h, key ? key : "", cmd, surface, context,
+                                "key");
   h->redraw_needed = 1;
 }
 
@@ -8459,6 +8461,57 @@ static HostCmdResult host_cmd_describe_key(Host *h, const char *arg) {
 }
 
 
+static HostCmdResult host_cmd_ascii(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_ascii_view_open(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_toggle_verbose(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_ascii_view_toggle_verbose(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_utility_refresh(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (host_ascii_view_active(h) && host_utility_on_active_pane(h))
+    return host_ascii_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  if (host_describe_key_view_active(h) && host_utility_on_active_pane(h))
+    return host_describe_key_view_refresh(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+  return HOST_CMD_NOOP;
+}
+
+
+static HostCmdResult host_cmd_source(Host *h, const char *arg) {
+  const char *src = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  if (!host_describe_key_view_active(h)) {
+    printf("info describe_key_source action=source key=\"\" command=\"\" "
+           "file=\"\" line=unavailable ok=0 result=noop reason=no_view "
+           "source=%s no_mutation=1\n", src);
+    fflush(stdout);
+    return HOST_CMD_NOOP;
+  }
+  return host_describe_key_view_source(h, src) ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+
 static HostCmdResult host_cmd_execute(Host *h, const char *arg) {
   (void)arg;
   return host_execute_open(h, "") ? HOST_CMD_OK : HOST_CMD_FAILED;
@@ -9211,6 +9264,37 @@ static HostCmdResult host_cmd_vc_close(Host *h, const char *arg) {
   return HOST_CMD_NOOP;
 }
 
+/* Truthful source metadata for Describe Key / `s` -> source (todo 131).
+ * Built-in registry entries live in host-wayland/host_commands.c in the
+ * static host_commands[] table. Per-entry line numbers are not stored, so the
+ * line stays explicitly unavailable (0) rather than fabricated. Profile
+ * commands are declarative JSON with no host source location yet. */
+void host_command_source_info(const Host *h, const HostCommand *cmd,
+                              char *file, size_t file_cap, int *line,
+                              char *symbol, size_t symbol_cap) {
+  int total = 0;
+  const HostCommand *table = host_command_table(&total);
+
+  (void)h;
+  if (file && file_cap)
+    file[0] = '\0';
+  if (line)
+    *line = 0;
+  if (symbol && symbol_cap)
+    symbol[0] = '\0';
+  if (!cmd || !table)
+    return;
+  if (cmd >= table && cmd < table + total) {
+    if (file && file_cap)
+      snprintf(file, file_cap, "%s", "host-wayland/host_commands.c");
+    if (line)
+      *line = 0;
+    if (symbol && symbol_cap)
+      snprintf(symbol, symbol_cap, "%s", "host_commands[]");
+  }
+}
+
+
 static const HostCommand host_commands[] = {
   { "about", "Open the About help buffer", "C-h a", HOST_CTX_BOTH,
     host_cmd_about, NULL, HOST_SURF_ALL },
@@ -9218,6 +9302,8 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_add_tab, NULL, HOST_SURF_ALL },
   { "answer question", "Answer pending Code question", "q", HOST_CTX_SERVICE,
     host_cmd_code_answer_question, NULL, HOST_SURF_CODE },
+  { "ascii", "Show ASCII character table", "", HOST_CTX_BOTH,
+    host_cmd_ascii, NULL, HOST_SURF_ALL },
   { "assist", "Toggle the Assist sidebar", "", HOST_CTX_BOTH, host_cmd_assist,
     NULL, HOST_SURF_ALL },
   { "attention next", "Focus next pending attention", "C-x g",
@@ -9481,8 +9567,14 @@ static const HostCommand host_commands[] = {
   { "self insert and indent", "Insert character and reindent current line",
     "}", HOST_CTX_SERVICE, host_cmd_edit, "self insert and indent",
     HOST_SURF_EDITABLE },
+  { "refresh", "Refresh current read-only view", "", HOST_CTX_BOTH,
+    host_cmd_utility_refresh, NULL, HOST_SURF_ALL },
   { "refresh docker", "Refresh Docker containers", "g", HOST_CTX_SERVICE,
     host_cmd_docker_refresh, NULL, HOST_SURF_DOCKER },
+  { "source", "Open described command source location", "", HOST_CTX_BOTH,
+    host_cmd_source, NULL, HOST_SURF_ALL },
+  { "toggle verbose", "Toggle verbose ASCII table columns", "",
+    HOST_CTX_BOTH, host_cmd_toggle_verbose, NULL, HOST_SURF_ALL },
   { "save", "Save current buffer", "C-x C-s", HOST_CTX_BOTH, host_cmd_save,
     NULL, (HOST_SURF_EDITABLE | HOST_SURF_CORE) },
   { "save and exit", "Save all modified files and exit", "", HOST_CTX_BOTH,
@@ -9764,6 +9856,8 @@ static const HostCommand host_commands[] = {
   { "toggle comment region", "Toggle line comments on selected lines", "",
     HOST_CTX_SERVICE, host_cmd_edit, "toggle comment region",
     HOST_SURF_EDITABLE },
+  { "toggle verbose", "Toggle verbose ASCII table columns", "",
+    HOST_CTX_BOTH, host_cmd_toggle_verbose, NULL, HOST_SURF_ALL },
   { "trim", "Delete whitespace around point on line", "A-z",
     HOST_CTX_SERVICE, host_cmd_edit, "trim", HOST_SURF_EDITABLE },
   { "uncomment region", "Uncomment selected lines", "", HOST_CTX_SERVICE,

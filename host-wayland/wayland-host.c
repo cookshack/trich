@@ -2566,6 +2566,10 @@ man_script_done:
     if (host_docker_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "ascii") == 0) {
+    if (host_ascii_view_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "yell") == 0) {
     char *t = trim_script_rest(rest);
     char plain[1024];
@@ -4235,6 +4239,7 @@ man_script_done:
   }
   else if (strcmp(cmd, "describe-key") == 0) {
     char *c = rest;
+    char *whole = rest;
     char action[32];
 
     if (!split_script_word(&c, action, sizeof(action)))
@@ -4258,7 +4263,7 @@ man_script_done:
         return -1;
       host_prompt_clear(h, "cancel");
     }
-    else
+    else if (host_describe_key_view_script(h, whole) != 0)
       return -1;
   }
   else if (strcmp(cmd, "output-error") == 0) {
