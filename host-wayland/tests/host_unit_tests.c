@@ -1480,7 +1480,8 @@ static void test_utility_ascii_helpers(void) {
         "ascii default header hides verbose columns");
   host_ascii_row_text(0, 0, 4, 0, row, sizeof(row));
   CHECK(strstr(row, "  0  0   0 NUL") != NULL, "ascii default row 0 group");
-  CHECK(strstr(row, " 31 1f  37 US") != NULL, "ascii default row 0 end");
+  host_ascii_row_text(0, 31, 4, 0, row, sizeof(row));
+  CHECK(strstr(row, " 31 1f  37 US") != NULL, "ascii default row 31 group");
   CHECK(strstr(row, "127 7f 177 DEL") != NULL, "ascii default row 127");
   host_ascii_row_text(1, 1, 1, 0, row, sizeof(row));
   CHECK(strstr(row, "  1  1       1   1 SOH C-a") != NULL,

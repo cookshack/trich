@@ -6417,3 +6417,51 @@ modeline/cursor/active-line/selection pixel-preservation via ruler-only
 column diffs, command list/A-x/Options metadata/pending bridge/buffer override,
 partial-vs-full redraw parity with `--verify-frame-parity`, core-local ruler,
 and secret/token non-leak).
+
+## Native Describe Key buffer and ASCII chart utility (todo 131)
+
+Host-local utility buffers live in `host_utility_views.c`/`.h` as pane-local
+overlays attached to the current service focused view id (or the core buffer)
+without mutating service context, views, ring or `seq` and with no `logic-go`
+production changes. `C-h k` / `describe key` keeps the existing capture prompt
+flow (`Host prompt [describe-key]`, prefix support, Escape/C-g cancel, and the
+existing `info describe_key` result log/status badge); on resolution it
+opens or reuses a dedicated Describe Key view in the active pane. The view
+shows the key sequence, resolved command (or `(unbound)`), description,
+context, mode, command surfaces and found state; source metadata is derived
+truthfully from the host registry (`host-wayland/host_commands.c`, symbol
+`host_commands[]`, with line explicitly `(unavailable)` because per-entry
+lines are not stored; profile commands and unbound keys have no source).
+`s` is bound to Bred's `source` command: for a bound built-in command it sends
+an explicit `open-file` request (`replace:true`) for the truthful source file
+at line 1 when the line is unavailable; missing/profile source and core/no
+service paths produce a safe no-op/status (`Source unavailable`) instead of a
+request. Escape/C-g close, `q` buries, `g` refreshes, `s` sources, and
+Up/Down/j/k/C-n/C-p/PageUp/PageDown/Space/Backspace/Home/End scroll the view;
+`describe-key <open|key|cancel|status|close|bury|source|refresh|next|prev|page-down|page-up|top|bottom>`
+script hooks and `host_status`/modeline/scrollbar/pointer handling match
+existing help views. Closing or replacing the underlying special view closes
+its utility overlay so stale overlays never steal keys. The view is bounded,
+control-free and redacts status/log output.
+
+`ascii` (unbound default, discoverable via command list/A-x/describe key) opens
+or refocuses one reusable host-local, read-only/static ASCII view in the current
+pane, working in core and service contexts and across splits/focus/bury/close,
+with status/modeline labels and vertical scrollbar/wheel/page/scroll keys.
+The table covers codes 0..127 in Bred's 4x32 group order with columns D
+(decimal), H (hex), B (binary), O (octal), C (acronym/char), ctrl
+(`C-@`..`C-_`), spec escapes and long control names; default non-verbose hides
+the B/ctrl/spec/long columns and lays out 4 groups at 800px (adaptive 2 groups
+narrow), while `v`/`toggle verbose` shows all columns in a single bounded
+group with repeated headers (132 lines). `g`/`refresh` kills and rebuilds the
+bounded cache (`generation` increments), and script `ascii
+<open|status|close|bury|toggle-verbose|verbose-on|verbose-off|refresh|next|prev|page-down|page-up|top|bottom>`
+mirrors key/command paths. Rendering sanitizes UTF-8/controls and uses palette
+colors readable in dark/light/modern and scale2, with partial/full redraw and
+token/path non-leak checks. Headless coverage is `tests/178-describe-key-ascii.sh`
+(service main, core, profile no-source and missing-source fixtures, themes/
+scale2/narrow PPMs, scrollbar/wheel, source open/no-service/no-source, redaction
+and no service mutation ops); affected `tests/085-profile-config.sh` and
+`tests/091-core-editor.sh` close the Describe Key view after describing before
+continuing editor work, matching the new buffer semantics while preserving
+their original assertions.
