@@ -196,9 +196,9 @@ no new dependencies.
   checkout listing entries and non-tmp/sub active cwd from editable/Dir in a
   repo subdir, Dir and editable file in `~/tmp`, outside-workspace Dir,
   profile `A-g t` `go tmp` place (still lands tmp), `@home` alias Dir, split
-  panes, Markdown, shell output, Code, `command run open dir` (explicit
-  workspace base), `command run goto trich` and A-x execute; PPM ink and
-  token/secret non-leak.
+  panes, Markdown, shell output, Code, restored relative/absolute split Dir
+  with mismatched focus, `command run open dir` (explicit workspace base),
+  `command run goto trich` and A-x execute; PPM ink and token/secret non-leak.
 - `tests/164-symbol-polish.sh` — todo 070 native host symbol overlay UX polish:
   UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer/keyboard
   click select/activate parity, in-flight activation `searching` and references

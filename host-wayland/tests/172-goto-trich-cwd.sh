@@ -299,4 +299,183 @@ for f in "$GT_DIR"/*.out "$GT_DIR"/*.err "$GT_DIR"/svc.*; do
     exit 1
   fi
 done
-echo "test: PASS goto trich opens resolved checkout from every focused cwd/surface"
+# Restored relative/absolute split Dir with mismatched focus: A-g e from each
+# restored pane still opens the resolved checkout (not the relative Dir).
+cat >"$GT_DIR/main-quit.jsonl" <<'EOF'
+{"op":"hello"}
+{"op":"raw","request":{"op":"quit"}}
+EOF
+node "$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
+  --session ses_gt_main_quit <"$GT_DIR/main-quit.jsonl" \
+  >"$GT_DIR/main-quit.out" 2>"$GT_DIR/main-quit.err"
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || {
+  echo "test: 172 main service quit rc=$rc" >&2
+  cat "$GT_DIR/svc.err" >&2 || true
+  exit 1
+}
+GT_RESTORE="$GT_DIR/restore.json"
+cat >"$GT_DIR/build.jsonl" <<EOF
+{"op":"hello"}
+{"op":"raw","request":{"op":"open-dir","path":"$GT_APP/sub"}}
+{"op":"raw","request":{"op":"open-dir","path":"$GT_OUT","open_in":"split","orientation":"vertical"}}
+{"op":"raw","request":{"op":"restore-save"}}
+{"op":"raw","request":{"op":"quit"}}
+EOF
+HOME="$GT_HOME" "$GO_WRAPPER" --service socket --runtime-dir "$GT_RUNTIME" \
+  --work "$GT_APP" --context-id ctx-host-goto-trich-restore --role command \
+  --profile-config "$GT_CFG" --subscribe-queue 8 --response-queue 64 \
+  --dir-watch-interval 0 --restore-file "$GT_RESTORE" \
+  >"$GT_DIR/svc-build.out" 2>"$GT_DIR/svc-build.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$GT_SOCK" ] && [ "$i" -lt 400 ]; do
+  kill -0 "$SVC_PID" 2>/dev/null || { cat "$GT_DIR/svc-build.err" >&2; exit 1; }
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$GT_SOCK" ] || { cat "$GT_DIR/svc-build.err" >&2; exit 1; }
+set +e
+node "$AGENT_CLI" --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role command \
+  --session ses_gt_build <"$GT_DIR/build.jsonl" \
+  >"$GT_DIR/build.out" 2>"$GT_DIR/build.err"
+arc=$?
+set -e
+[ "$arc" -eq 0 ] || {
+  echo "test: 172 restore build agent-cli rc=$arc" >&2
+  cat "$GT_DIR/build.out" "$GT_DIR/build.err" "$GT_DIR/svc-build.err" >&2 || true
+  kill "$SVC_PID" 2>/dev/null || true
+  exit 1
+}
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || { echo "test: 172 restore build service rc=$rc" >&2; cat "$GT_DIR/svc-build.err" >&2 || true; exit 1; }
+[ -s "$GT_RESTORE" ] || { echo "test: 172 restore file missing" >&2; exit 1; }
+node - "$GT_RESTORE" "$GT_APP" "$GT_OUT" <<'NODE'
+const fs = require('fs')
+const [ file, app, outside ] = process.argv.slice(2)
+const r = JSON.parse(fs.readFileSync(file, 'utf8'))
+function walk(n, out) {
+  if (!n) return out
+  if (n.kind === 'pane') out.push(n)
+  for (const c of n.children || []) walk(c, out)
+  return out
+}
+const panes = walk(r.layout.root, [])
+const dirs = r.views.filter(v => v.kind === 'listing' && v.listing)
+const subView = dirs.find(v => v.listing.path === app + '/sub')
+const outView = dirs.find(v => v.listing.path === outside)
+if (!subView || !outView || panes.length < 2)
+  throw new Error('restore fixture mismatch: ' + JSON.stringify({ dirs: dirs.map(v => v.listing.path), panes: panes.length }))
+subView.listing.path = 'sub'
+subView.title = 'Dir sub'
+outView.title = 'Dir ' + outside
+let subPane = null
+for (const p of panes) if (p.view === subView.id) subPane = p
+if (!subPane) throw new Error('no restored pane showing sub view')
+r.layout.active_pane = subPane.id
+r.layout.focus = outView.id
+if (r.layout.tabs && r.layout.tabs[r.layout.active_tab_index || 0]) {
+  const tab = r.layout.tabs[r.layout.active_tab_index || 0]
+  if (tab.active_pane !== undefined) tab.active_pane = subPane.id
+  if (tab.focus !== undefined) tab.focus = outView.id
+}
+fs.writeFileSync(file, JSON.stringify(r), { mode: 0o600 })
+NODE
+HOME="$GT_HOME" "$GO_WRAPPER" --service socket --runtime-dir "$GT_RUNTIME" \
+  --work "$GT_APP" --context-id ctx-host-goto-trich-restore --role command \
+  --profile-config "$GT_CFG" --subscribe-queue 8 --response-queue 64 \
+  --dir-watch-interval 0 --restore-file "$GT_RESTORE" \
+  >"$GT_DIR/svc-rest.out" 2>"$GT_DIR/svc-rest.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$GT_SOCK" ] && [ "$i" -lt 400 ]; do
+  kill -0 "$SVC_PID" 2>/dev/null || { cat "$GT_DIR/svc-rest.err" >&2; exit 1; }
+  sleep 0.02; i=$((i + 1))
+done
+[ -S "$GT_SOCK" ] || { cat "$GT_DIR/svc-rest.err" >&2; exit 1; }
+cat >"$GT_DIR/restore-script.txt" <<'SCRIPT'
+current-dir
+key A-g
+key e
+current-dir
+key C-o
+current-dir
+key A-g
+key e
+current-dir
+SCRIPT
+set +e
+(cd "$GT_APP" && HOME="$GT_HOME" XDG_RUNTIME_DIR="$RUNTIME" \
+  WAYLAND_DISPLAY=wayland-test timeout 45 \
+  "$GT_APP/host-wayland/trich-host" \
+  --socket "$GT_SOCK" --token-file "$GT_TOKEN" --role edit \
+  --profile-config "$GT_CFG" --exit-after-ready \
+  --script "$GT_DIR/restore-script.txt" --ppm "$GT_DIR/rest.ppm" \
+  --width 800 --height 400) \
+  >"$GT_DIR/rest.out" 2>"$GT_DIR/rest.err"
+rc=$?
+set -e
+[ "$rc" -eq 0 ] || {
+  echo "test: 172 restore host rc=$rc" >&2
+  cat "$GT_DIR/rest.out" "$GT_DIR/rest.err" >&2 || true
+  exit 1
+}
+GT_APP="$GT_APP" node - "$GT_DIR/rest.out" "$GT_APP/sub" "$GT_OUT" <<'NODE'
+const fs = require('fs')
+const path = require('path')
+const [ out, , outsideRaw ] = process.argv.slice(2)
+const app = fs.realpathSync(process.env.GT_APP)
+const subWant = fs.realpathSync(path.resolve(app, 'sub'))
+const outside = fs.realpathSync(outsideRaw)
+const lines = fs.readFileSync(out, 'utf8').split('\n')
+const steps = []
+let pending = []
+function fail(m) { console.error('test: 172 restore ' + m); process.exit(1) }
+for (const line of lines) {
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) { steps[Number(m[1])] = { line, logs: pending }; pending = [] }
+  } else if (line.startsWith('info ') || line.startsWith('key source=')) pending.push(line)
+}
+function step(n) { if (!steps[n]) fail('missing step ' + n); return steps[n] }
+function has(n, re, desc) {
+  if (!step(n).logs.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(step(n).logs.slice(-10)))
+}
+function rawDir(n) {
+  const dirs = step(n).logs.filter(l => l.startsWith('info host_current_dir '))
+  if (!dirs.length) fail('missing current dir step ' + n)
+  return ((dirs[dirs.length - 1].match(/ current_dir="([^"]*)"/) || [])[1]) || ''
+}
+function absDir(raw) {
+  if (!raw) return ''
+  return fs.realpathSync(path.resolve(app, raw))
+}
+if (absDir(rawDir(1)) !== subWant) fail('restored active Dir=' + rawDir(1) + ' want sub')
+has(3, new RegExp('^info host_goto command="goto trich" target=trich key="A-g e" path="' + app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '" ok=1 response_ok=1 result=ok '), 'restored pane1 goto trich')
+if (!step(3).line.includes('active_title="Dir ' + app + '"')) fail('restored pane1 did not open app: ' + step(3).line)
+if (absDir(rawDir(4)) !== app) fail('restored pane1 current_dir=' + rawDir(4))
+has(5, /^info window_request .* op=focus /, 'C-o focuses restored second pane')
+if (absDir(rawDir(6)) !== outside) fail('restored second pane Dir=' + rawDir(6) + ' want outside')
+has(8, new RegExp('^info host_goto command="goto trich" target=trich key="A-g e" path="' + app.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '" ok=1 response_ok=1 result=ok '), 'restored pane2 goto trich')
+if (!step(8).line.includes('active_title="Dir ' + app + '"')) fail('restored pane2 did not open app: ' + step(8).line)
+if (absDir(rawDir(9)) !== app) fail('restored pane2 current_dir=' + rawDir(9))
+console.log('  goto trich restored-Dir split/focus-mismatch assertions PASS')
+NODE
+check_ppm_ink "$GT_DIR/rest.ppm" 800 400 100
+if grep -Fq "$GT_TOKEN_VALUE" "$GT_DIR"/*.out "$GT_DIR"/*.err "$GT_DIR"/svc.* 2>/dev/null; then
+  echo "test: 172 restore capability token leaked" >&2
+  exit 1
+fi
+if grep -Fq "$GT_SECRET" "$GT_DIR"/*.out "$GT_DIR"/*.err "$GT_DIR"/svc.* 2>/dev/null; then
+  echo "test: 172 restore secret leaked" >&2
+  exit 1
+fi
+echo "test: PASS goto trich opens resolved checkout Dir from every active cwd (todo 147)"
