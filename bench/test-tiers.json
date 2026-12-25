@@ -139,7 +139,8 @@
       "178-describe-key-ascii.sh",
       "179-clear-on-input.sh",
       "180-ruler-guide.sh",
-      "181-first-line-mode.sh"
+      "181-first-line-mode.sh",
+      "182-dir-pane-edges.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -264,14 +265,15 @@
       "178-describe-key-ascii.sh",
       "179-clear-on-input.sh",
       "180-ruler-guide.sh",
-      "181-first-line-mode.sh"
+      "181-first-line-mode.sh",
+      "182-dir-pane-edges.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 119,
+      "feature": 120,
       "toplevel": 5,
-      "full": 124,
-      "fast": 116
+      "full": 125,
+      "fast": 117
     }
   },
   "logic_go": {

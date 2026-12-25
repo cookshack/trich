@@ -527,7 +527,7 @@ node bench/build-loop.mjs \
 node bench/check-build-provenance.mjs
 
 # Reproducible routine capture (default; one m5/check + nested timing JSON,
-# no duplicated full host + logic-go run): host runs 119 features + 5 top-level
+# no duplicated full host + logic-go run): host runs 120 features + 5 top-level
 # scripts via runner --with-toplevel, logic-go emits 60 stage timings, m5/check
 # emits stage wall_ms and records cpuAffinity/perfAffinity/host_jobs.
 # TRICH_M5_PERF_AFFINITY pins only the unchanged m5-perf budget stage to one
@@ -711,12 +711,12 @@ node bench/perf-gate.mjs \
   --current /tmp/opencode/test-gate-full.json
 ```
 
-- Tiers: host fast 116/124 scripts (runner-native `# fast: 0` exclusions
-  077/078/101; full = all 119 feature + 5 top-level scripts), logic-go 27/61
+- Tiers: host fast 117/125 scripts (runner-native `# fast: 0` exclusions
+  077/078/101; full = all 120 feature + 5 top-level scripts), logic-go 27/61
   fast stages (full 61/61), m5 4/11 fast stages (`build`, `fixture`,
   `agent-cli-demo`, `contracts`; full 11/11 with `logic-go-test`/
   `host-wayland-check` explicitly replaced by orchestrator stages). Total
-  mapped entries: 196 full / 147 fast; `TEST-TIERS.md` is the committed count
+  mapped entries: 197 full / 148 fast; `TEST-TIERS.md` is the committed count
   matrix and `test-coverage.mjs` fails if live runners drift from the manifest
   or if fast references anything outside full / full skips anything silently.
 - Orchestration: one `build` prerequisite then longest-first bounded CPU-slot
@@ -823,7 +823,7 @@ refreshed `test-tiers.json`/`TEST-TIERS.md`/coverage selftest expectations for
 the landed host scripts 144–164 (including recovered 154 `per-buffer-cwd`,
 todo 064 163 `top-options-polish`, and todo 070 164 `symbol-polish`) and logic
 stage 55 name: coverage parity and `test-gate-selftest.mjs` pass
-(196 full / 147 fast mapped entries); future host test additions must refresh
+(197 full / 148 fast mapped entries); future host test additions must refresh
 manifest/matrix/selftest counts with negative coverage. Committed
 forward/latency/build/launcher
 benchmark artifacts still predate the drained repo history, so

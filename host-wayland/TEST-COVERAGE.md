@@ -69,7 +69,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `119` current feature scripts are listed below, including recovered
+- All `120` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -79,7 +79,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   `176-assist-spacing-headers.sh` is todo 148; `177-active-line-color.sh` is todo 128;
   `178-describe-key-ascii.sh` is todo 131 Describe Key/ASCII coverage;
   `179-clear-on-input.sh` is todo 134 clear-on-input status; `180-ruler-guide.sh` is todo 137 ruler;
-  `181-first-line-mode.sh` is todo 149 first-line mode detection.
+  `181-first-line-mode.sh` is todo 149 first-line mode detection;\n  `182-dir-pane-edges.sh` is todo 158 Dir top/bottom pane-edge coverage.
 - `163-top-options-polish.sh` covers the todo 064 top options/polish work:
   top.* option schema rows/layers, Options overlay display/toggle/set/delete/
   reset with validation, window-only filter prompt history, expanded top sort
