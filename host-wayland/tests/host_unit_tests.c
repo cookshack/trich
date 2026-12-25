@@ -677,6 +677,130 @@ static void test_active_line_palette(void) {
   }
 }
 
+static int px_is_color(const ShmBuffer *b, int x, int y, HostColor c) {
+  const unsigned char *p;
+
+  if (!b || x < 0 || y < 0 || x >= b->w || y >= b->h)
+    return 0;
+  p = b->data + (size_t)y * (size_t)b->stride + (size_t)x * 4;
+  return p[0] == c.b && p[1] == c.g && p[2] == c.r;
+}
+
+static void test_close_x_glyph_geometry(void) {
+  static const int dims[2] = { 1, 2 };
+  unsigned char win_px[240 * 80 * 4];
+  unsigned char ml_px[240 * 80 * 4];
+  Host h;
+  ShmBuffer wb;
+  ShmBuffer mb;
+  int id;
+  int di;
+
+  for (id = 0; id < 4; id++) {
+    for (di = 0; di < 2; di++) {
+      int s = dims[di];
+      int logical_w = 120;
+      int logical_h = 40;
+      int bw = WINDOW_CTRL_W_LOGICAL * s;
+      int bh = WINDOW_CTRL_H_LOGICAL * s;
+      int gap = WINDOW_CTRL_GAP_LOGICAL * s;
+      int margin = WINDOW_CTRL_MARGIN_LOGICAL * s;
+      int top = WINDOW_CTRL_TOP_LOGICAL * s;
+      int total = WINDOW_CTRL_COUNT * bw + (WINDOW_CTRL_COUNT - 1) * gap;
+      int win_x0 = logical_w * s - margin - total;
+      int bx = win_x0 + 3 * (bw + gap);
+      int wcx = bx + bw / 2;
+      int wcy = top + bh / 2;
+      int mcx = logical_w / 2;
+      int mcy = logical_h / 2;
+      const HostPalette *pal;
+      HostColor close_color;
+      int dx;
+      int dy;
+      int diff = 0;
+      int win_count = 0;
+      int ml_count = 0;
+
+      memset(&h, 0, sizeof(h));
+      h.palette_id = id;
+      h.scale = s;
+      h.width = logical_w;
+      h.height = logical_h;
+      memset(win_px, 0, sizeof(win_px));
+      memset(ml_px, 0, sizeof(ml_px));
+      memset(&wb, 0, sizeof(wb));
+      memset(&mb, 0, sizeof(mb));
+      wb.data = win_px;
+      wb.w = logical_w * s;
+      wb.h = logical_h * s;
+      wb.stride = wb.w * 4;
+      mb.data = ml_px;
+      mb.w = logical_w * s;
+      mb.h = logical_h * s;
+      mb.stride = mb.w * 4;
+      pal = host_palette(&h);
+      close_color = pal->syntax[SYN_ERROR];
+      draw_window_controls(&h, &wb);
+      host_draw_modeline_close_icon(&mb, mcx - 10, mcy - 10, 20, 20, s,
+                                    close_color, 0, 0, mb.w, mb.h);
+      CHECK(px_is_color(&wb, wcx, wcy, close_color) ||
+                px_is_color(&wb, wcx, wcy + 1, close_color),
+            "window close glyph draws SYN_ERROR ink at center");
+      CHECK(px_is_color(&mb, mcx, mcy, close_color) ||
+                px_is_color(&mb, mcx, mcy + 1, close_color),
+            "modeline close glyph draws SYN_ERROR ink at center");
+      for (dy = -12; dy <= 12; dy++) {
+        for (dx = -12; dx <= 12; dx++) {
+          int win_p = px_is_color(&wb, wcx + dx, wcy + dy, close_color);
+          int ml_p = px_is_color(&mb, mcx + dx, mcy + dy, close_color);
+
+          if (win_p)
+            win_count++;
+          if (ml_p)
+            ml_count++;
+          if (win_p != ml_p)
+            diff++;
+        }
+      }
+      CHECK(win_count > 0 && win_count == ml_count,
+            "window/modeline close glyph pixel counts match");
+      CHECK_INT(diff, 0, "window/modeline close glyph masks identical");
+      CHECK_INT(win_count, s == 1 ? 13 : 58,
+                "close glyph optical size/stroke per scale");
+    }
+  }
+  {
+    /* Slot clipping: drawing at the left edge with a narrow clip only paints
+     * pixels inside the supplied clip rectangle. */
+    HostColor white = { 255, 255, 255 };
+    unsigned char clip_px[64 * 32 * 4];
+    ShmBuffer cb;
+    int x;
+    int y;
+    int outside = 0;
+    int inside = 0;
+
+    memset(clip_px, 0, sizeof(clip_px));
+    memset(&cb, 0, sizeof(cb));
+    cb.data = clip_px;
+    cb.w = 64;
+    cb.h = 32;
+    cb.stride = 64 * 4;
+    host_draw_close_x_glyph(&cb, 16, 16, 1, white, 12, 12, 17, 21);
+    for (y = 0; y < cb.h; y++)
+      for (x = 0; x < cb.w; x++) {
+        if (!px_is_color(&cb, x, y, white))
+          continue;
+        if (x < 12 || x >= 17 || y < 12 || y >= 21)
+          outside++;
+        else
+          inside++;
+      }
+    CHECK(inside > 0, "clipped close glyph keeps in-clip ink");
+    CHECK_INT(outside, 0, "clipped close glyph draws no pixel outside clip");
+  }
+}
+
 static void test_ppm_writer(void) {
   char path[] = "/tmp/opencode/trich-unit-ppm-XXXXXX";
   unsigned char data[2 * 2 * 4] = {
@@ -760,7 +884,7 @@ static void test_icon_mode(ShmBuffer *b) {
                       1, white, 0, 0, b->w, b->h);
   CHECK(count_framebuffer_ink(b) > a, "procedural fallback icon draws ink");
   a = count_framebuffer_ink(b);
-  host_draw_modeline_close_icon(b, 4, 4, 14, 1, white, 0, 0, b->w, b->h);
+  host_draw_modeline_close_icon(b, 4, 4, 14, 14, 1, white, 0, 0, b->w, b->h);
   CHECK(count_framebuffer_ink(b) > a, "modeline close x icon draws ink");
   a = count_framebuffer_ink(b);
   host_draw_dir_clear_icon(b, 4, 4, 14, 1, white, 0, 0, b->w, b->h);
@@ -2144,6 +2268,7 @@ int main(void) {
   test_modeline_output_status();
   test_dir_size_format();
   test_active_line_palette();
+  test_close_x_glyph_geometry();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

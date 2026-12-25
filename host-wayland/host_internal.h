@@ -3051,7 +3051,10 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
                             const char *label, const char *dir);
-void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int size,
+void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
+                             HostColor color, int clip_x0, int clip_y0,
+                             int clip_x1, int clip_y1);
+void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,
                                    int scale, HostColor color, int clip_x0,
                                    int clip_y0, int clip_x1, int clip_y1);
 void host_draw_dir_clear_icon(ShmBuffer *b, int x, int y, int size,

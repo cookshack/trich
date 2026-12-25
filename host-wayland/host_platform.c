@@ -302,11 +302,9 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
         }
     }
     else {
-      for (t = -r; t <= r; t++)
-        for (d = 0; d < th; d++) {
-          buf_set_color(b, cx + t + d, cy + t, fg);
-          buf_set_color(b, cx + t + d, cy - t, fg);
-        }
+      /* Shared close-x glyph geometry/stroke/color source (todo 168): same
+       * renderer as the per-pane modeline and Dir header close slots. */
+      host_draw_close_x_glyph(b, cx, cy, s, fg, 0, 0, b->w, b->h);
     }
   }
 }

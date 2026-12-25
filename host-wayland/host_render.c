@@ -3662,32 +3662,50 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
 }
 
 
-/* Close-x glyph (Bred .ml-close/.bred-close style) drawn procedurally (no
- * external asset) inside the modeline close slot/header close slot. */
-void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int size,
-                                   int scale, HostColor color, int clip_x0,
-                                   int clip_y0, int clip_x1, int clip_y1) {
+/* Shared close-x glyph (todo 168): one geometry/stroke source for the
+ * window titlebar close control and the per-pane modeline / Dir header close
+ * slots. Geometry matches the window control's prior r=min(slot)/5,
+ * th=max(scale,1) diagonal loop keyed off the WINDOW_CTRL_* logical slot
+ * constants (radius 3 logical px at scale=1, (18*scale)/5 at scale>=2), so
+ * every close affordance has the same shape, stroke and optical size. The
+ * caller owns the colour token, slot/pane clipping and visibility rules. */
+void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
+                             HostColor color, int clip_x0, int clip_y0,
+                             int clip_x1, int clip_y1) {
+  int s = scale > 0 ? scale : 1;
+  int logical_min = WINDOW_CTRL_W_LOGICAL < WINDOW_CTRL_H_LOGICAL
+                        ? WINDOW_CTRL_W_LOGICAL
+                        : WINDOW_CTRL_H_LOGICAL;
+  int r = (logical_min * s) / 5;
+  int th = s > 1 ? s : 1;
   int t;
-  int i;
+  int d;
 
-  if (!b || size < 4)
+  if (!b)
     return;
-  t = 2 * (scale > 0 ? scale : 1);
-  if (t > size / 5)
-    t = size / 5;
-  if (t < 1)
-    t = 1;
-  for (i = 0; i < size; i++) {
-    int xx = x + i;
-    int yy = y + i;
-    int x2 = x + size - 1 - i;
-    int y2 = y + i;
+  if (r < 3 * s)
+    r = 3 * s;
+  for (t = -r; t <= r; t++)
+    for (d = 0; d < th; d++) {
+      int x = cx + t + d;
 
-    host_icon_fill(b, xx - t / 2, yy - t / 2, xx + t - t / 2,
-                   yy + t - t / 2, color, clip_x0, clip_y0, clip_x1, clip_y1);
-    host_icon_fill(b, x2 - t / 2, y2 - t / 2, x2 + t - t / 2,
-                   y2 + t - t / 2, color, clip_x0, clip_y0, clip_x1, clip_y1);
-  }
+      host_icon_fill(b, x, cy + t, x + 1, cy + t + 1, color, clip_x0,
+                     clip_y0, clip_x1, clip_y1);
+      host_icon_fill(b, x, cy - t, x + 1, cy - t + 1, color, clip_x0,
+                     clip_y0, clip_x1, clip_y1);
+    }
+}
+
+/* Per-pane modeline / Dir header close-slot icon: center the shared close-x
+ * glyph in the close slot rect and clip to the slot/pane intersection. */
+void host_draw_modeline_close_icon(ShmBuffer *b, int x, int y, int w, int h,
+                                   int scale, HostColor color,
+                                   int clip_x0, int clip_y0, int clip_x1,
+                                   int clip_y1) {
+  if (!b || w <= 0 || h <= 0)
+    return;
+  host_draw_close_x_glyph(b, x + w / 2, y + h / 2, scale, color, clip_x0,
+                          clip_y0, clip_x1, clip_y1);
 }
 
 /* Compact Dir clear-marks tick icon (Bred dir-h-clear tick.svg), drawn only
@@ -3800,25 +3818,15 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
   }
   if (g->close_present && g->close_w >= 6 && g->close_h >= 6 &&
       host_modeline_close_visible(h, g, focused)) {
-    int icon_size = h->line_h - 6 * s;
-    int cx;
-    int cy;
+    int clip_x0 = g->close_x > g->pane_x0 ? g->close_x : g->pane_x0;
+    int clip_x1 = g->close_x + g->close_w < g->pane_x1
+                      ? g->close_x + g->close_w
+                      : g->pane_x1;
 
-    if (icon_size < 6)
-      icon_size = 6;
-    if (icon_size > g->close_w - 2 * s)
-      icon_size = g->close_w - 2 * s;
-    if (icon_size > g->close_h - 2 * s)
-      icon_size = g->close_h - 2 * s;
-    if (icon_size >= 4) {
-      cx = g->close_x + (g->close_w - icon_size) / 2;
-      cy = g->close_y + (g->close_h - icon_size) / 2;
-      host_draw_modeline_close_icon(b, cx, cy, icon_size, s,
-                                    focused ? pal->text_emph
-                                            : pal->text_primary,
-                                    g->pane_x0, g->row_y0, g->pane_x1,
-                                    g->row_y1);
-    }
+    if (clip_x1 > clip_x0)
+      host_draw_modeline_close_icon(b, g->close_x, g->close_y, g->close_w,
+                                    g->close_h, s, pal->syntax[SYN_ERROR],
+                                    clip_x0, g->row_y0, clip_x1, g->row_y1);
   }
 }
 
@@ -10356,20 +10364,17 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
     int x0 = text_x0 + (int)llround((double)g.close_start * h->cell_w);
     int cw = (int)llround((double)g.close_w * h->cell_w);
     int csz = h->line_h - 6 * s;
+    int clip_x0 = x0 > text_x0 ? x0 : text_x0;
+    int clip_x1 = x0 + cw < text_x1 ? x0 + cw : text_x1;
 
     if (csz < 6)
       csz = 6;
     if (csz > cw - 2 * s)
       csz = cw - 2 * s;
-    if (csz >= 4) {
-      int cx = x0 + (cw - csz) / 2;
-      int cy = y0 + (h->line_h - csz) / 2;
-
-      host_draw_modeline_close_icon(b, cx, cy, csz, s,
-                                    focused ? pal->text_emph
-                                            : pal->text_primary,
-                                    text_x0, y0, text_x1, y0 + h->line_h);
-    }
+    if (csz >= 4 && clip_x1 > clip_x0)
+      host_draw_modeline_close_icon(b, x0, y0, cw, h->line_h, s,
+                                    pal->syntax[SYN_ERROR], clip_x0, y0,
+                                    clip_x1, y0 + h->line_h);
   }
 }
 
