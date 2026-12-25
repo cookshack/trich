@@ -149,7 +149,8 @@
       "188-pointer-cursor-reset.sh",
       "189-assist-restart.sh",
       "190-tilde-open-paths.sh",
-      "191-modeline-basename.sh"
+      "191-modeline-basename.sh",
+      "195-close-x-icon-match.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -283,14 +284,15 @@
       "188-pointer-cursor-reset.sh",
       "189-assist-restart.sh",
       "190-tilde-open-paths.sh",
-      "191-modeline-basename.sh"
+      "191-modeline-basename.sh",
+      "195-close-x-icon-match.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 129,
+      "feature": 130,
       "toplevel": 5,
-      "full": 134,
-      "fast": 125
+      "full": 135,
+      "fast": 126
     }
   },
   "logic_go": {

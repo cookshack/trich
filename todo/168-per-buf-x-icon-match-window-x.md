@@ -1,6 +1,6 @@
 # 168 — Per-buffer close x icon matches the window close x icon
 
-Status: queued: ready (owner feedback 2026-12-25; planner sync #79) — owner: make the per buf x icon the same as the window x icon.
+Status: done 2026-12-25 — merged `48aebf9` (rebased 9a9978a/d0a674f + renumber 48aebf9 onto b36e48b): shared `host_draw_close_x_glyph()` uses window control radius/stroke/optical geometry and SYN_ERROR color for window close, modeline close, Dir header close; visibility/focus/hover/narrow/split/scale2/clip actions preserved; host_unit compares pixel masks/colors across 4 palettes scale1/2; new focused `tests/195-close-x-icon-match.sh` PPM/log evidence, README/TEST-COVERAGE. Worker gates: build PASS, host-unit 1048/0 twice, focused 195/129/127/157 PASS twice, 191 modeline PASS; lead post-rebase build/host-unit PASS + canonical rebuilt fresh, tiers manifest 195 (207/157). Residual: old larger non-red close glyph expectations elsewhere may need review; 150/161/078 zero-tab baseline pending 157.
 Priority: p1
 Area: host close-x glyph sharing / modeline + Dir header close slots vs window control icon / tests+docs
 Verified against: main `082da0d` (2026-12-25; planner sync #82; 163 done `d8b2e4c`, 166 done `0ae213e`; in flight 155/157; ready 161/162/164/165/167/168; includes merged 156/113/107/129/154/160 bases)

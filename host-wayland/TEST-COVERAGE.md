@@ -1,6 +1,6 @@
 # Host-wayland test coverage matrix
 
-Current coverage for main `193dc31` (includes todo 154 logic output-editable
+Current coverage for main `48aebf9` (includes todo 154 logic output-editable
 buffers, todo 160 native right-click context menu `184-context-menu.sh`,
 todo 153 pointer cursor reset `188-pointer-cursor-reset.sh`, test 163
 top-options-polish, test 164 symbol-polish overlay UX, todo 064 top-bench and
@@ -15,18 +15,18 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 129 | 125 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 130 | 126 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
 | logic-go stages (`logic-go/test.sh`) | 61 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **206** | **156** |
+| **total mapped entries** | **207** | **157** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **134**
-  cases: 129 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **135**
+  cases: 130 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **125 feature
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **126 feature
   scripts** and explicitly skips 4 full-only stress/soak scripts tagged
   `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`,
   `101-messages.sh`, and `186-spell-word-at-point.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
@@ -34,8 +34,8 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
 - logic-go has 61 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **206 full / 156 fast**.
-- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=206`
+  mapped entries are **207 full / 157 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=207`
   `fast=134`, host `103/111`, logic `27/60`, m5 `4/11`).
 
 ### Runner defaults (todo 113)
@@ -71,7 +71,7 @@ verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `129` current feature scripts are listed below, including recovered
+- All `130` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
