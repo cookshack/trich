@@ -443,6 +443,16 @@ function startMockOpenCode(opts) {
         json({ data: Array.from(sessions.values()) })
         return
       }
+      if (req.method === 'GET' && p === '/api/model') {
+        json({ location: u.searchParams.get('location[directory]') || '', data: [
+          { id: 'deepseek-v4.1-flash:1214', modelID: 'deepseek-v4.1-flash:1214',
+            providerID: 'ollama', name: 'DeepSeek V4.1 Flash 12/14',
+            variants: [ { id: 'low' }, { id: 'high' } ], status: 'active', enabled: true },
+          { id: 'gpt-5', modelID: 'gpt-5', providerID: 'openai', name: 'GPT-5',
+            variants: [ { id: 'low' } ], status: 'active', enabled: true },
+        ] })
+        return
+      }
       if (req.method === 'POST' && p === '/api/session') {
         counter++
         const sid = opts.sessionPrefix + '_' + counter
@@ -468,6 +478,19 @@ function startMockOpenCode(opts) {
       }
       if (req.method === 'GET' && /^\/api\/session\/[^/]+\/(message|permission|form|question)$/.test(p)) {
         json({ data: [] })
+        return
+      }
+      if (req.method === 'POST' && /^\/api\/session\/[^/]+\/model$/.test(p)) {
+        const sid = decodeURIComponent(p.split('/')[ 3 ])
+        const s = sessions.get(sid)
+
+        if (!s) {
+          json({ error: 'not found' }, 404)
+          return
+        }
+        s.model = body && body.model ? body.model : null
+        res.writeHead(204)
+        res.end()
         return
       }
       if (req.method === 'POST' && /^\/api\/session\/[^/]+\/prompt$/.test(p)) {
@@ -1533,13 +1556,17 @@ async function main() {
           staticCreate.session_id,
           'static fixture create behavior changed: ' +
           JSON.stringify(staticCreate).slice(0, 400))
+        serverGamma.resetCalls()
         const dyn = await coexistSvc.request('code-session', {
           buffer_id: 'gamma-buf', container: true, title: 'Gamma',
+          model: 'deepseek-v4.1-flash:1214', provider: 'ollama', variant: 'high',
           base_seq: staticCreate.seq,
         })
 
-        check(dyn.ok === true && dyn.pending === true && dyn.buffer_id === 'gamma-buf',
-          'explicit container create alongside fixture failed: ' +
+        check(dyn.ok === true && dyn.pending === true && dyn.buffer_id === 'gamma-buf' &&
+          dyn.model === 'deepseek-v4.1-flash:1214' && dyn.provider === 'ollama' &&
+          dyn.variant === 'high',
+          'explicit container create with model alongside fixture failed: ' +
           JSON.stringify(dyn).slice(0, 400))
         const gammaAttached = await waitUntil(async () => {
           const rv = await coexistSvc.request('view')
@@ -1553,8 +1580,26 @@ async function main() {
             return rv
           return null
         }, 'gamma attached alongside static fixture', 4000, 15)
-        const gammaSid = gammaAttached.view.views.find(v => v.id === dyn.view_id)
-          .external.session_id
+        const gammaView = gammaAttached.view.views.find(v => v.id === dyn.view_id)
+        const gammaSid = gammaView.external.session_id
+        const gammaDomain = gammaAttached.view.domain.sessions.find(x => x.id === gammaSid)
+        const gammaModelCall = serverGamma.calls.find(c => c.method === 'POST' &&
+          c.path === '/api/session/' + gammaSid + '/model')
+
+        check(gammaView.external.model === 'deepseek-v4.1-flash:1214' &&
+          gammaView.external.provider === 'ollama' &&
+          gammaView.external.variant === 'high' &&
+          gammaDomain && gammaDomain.model === 'deepseek-v4.1-flash:1214' &&
+          gammaDomain.provider === 'ollama' && gammaDomain.variant === 'high',
+          'container create model selection missing from view/domain: ' +
+          JSON.stringify({ ext: gammaView.external, dom: gammaDomain }).slice(0, 500))
+        check(serverGamma.calls.some(c => c.method === 'GET' && c.path === '/api/model') &&
+          gammaModelCall && gammaModelCall.body && gammaModelCall.body.model &&
+          gammaModelCall.body.model.id === 'deepseek-v4.1-flash:1214' &&
+          gammaModelCall.body.model.providerID === 'ollama' &&
+          gammaModelCall.body.model.variant === 'high',
+          'container create model switch request mismatch: ' +
+          JSON.stringify(serverGamma.calls.filter(c => c.path.includes('/model'))).slice(0, 500))
 
         serverGamma.resetCalls()
         const gammaPrompt = await coexistSvc.request('code-prompt', {

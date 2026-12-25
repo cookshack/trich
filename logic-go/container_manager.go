@@ -169,6 +169,9 @@ type containerBuffer struct {
 	ContainerRef string
 	Title        string
 	Agent        string
+	Model        string
+	Provider     string
+	Variant      string
 	Pending      bool
 	State        string
 	ErrorMsg     string
@@ -516,7 +519,7 @@ func (s *contextService) allocateBufferID() string {
 	}
 }
 
-func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *auditMeta, title, agent string) {
+func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *auditMeta, title, agent, modelID, provider, variant string) {
 	bufferID := ""
 	if v := jsonGet(req, "buffer_id"); v != nil && v.Kind != JSONNull {
 		if v.Kind != JSONString || validBufferID(v.Str) == false {
@@ -553,6 +556,18 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	if bufferID == "" {
 		bufferID = s.allocateBufferID()
 	}
+	modelRef := AdapterModelRef{}
+	if modelID != "" {
+		modelID = SanitizeCatalogText(modelID, MaxOpenCodeCatalogID)
+		provider = SanitizeCatalogText(provider, MaxOpenCodeCatalogID)
+		variant = SanitizeCatalogText(variant, 64)
+		if modelID == "" {
+			s.respondError(id, "invalid_request", "model must be a non-empty string", audit,
+				map[string]any{"op": "code-session"})
+			return
+		}
+		modelRef = AdapterModelRef{ID: modelID, ProviderID: provider, Variant: variant}
+	}
 	adapterID := dynamicAdapterID(bufferID)
 	displayName := dynamicDisplayName(bufferID)
 	placeholder := "pending-" + bufferID
@@ -569,6 +584,9 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 		ext.ContainerRef = ""
 		ext.Title = title
 		ext.Agent = agent
+		if modelRef.ID != "" {
+			extApplyAgentModel(ext, "", modelRef, true)
+		}
 		ext.Reattach = "pending"
 		ext.Status = "idle"
 		ext.refreshDerived()
@@ -600,6 +618,9 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 		SessionIDs:  []string{placeholder},
 		Title:       title,
 		Agent:       agent,
+		Model:       modelRef.ID,
+		Provider:    modelRef.ProviderID,
+		Variant:     modelRef.Variant,
 		Pending:     true,
 		State:       "starting",
 	}
@@ -630,7 +651,7 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 	}()
 	s.seq++
 	snap := s.makeSnapshot(audit)
-	s.respond(id, map[string]any{
+	resp := map[string]any{
 		"ok":           true,
 		"view":         s.snapView(&snap),
 		"view_id":      rec.ID,
@@ -646,7 +667,13 @@ func (s *contextService) handleContainerCreate(req *JsonVal, id any, audit *audi
 		"pending":      true,
 		"created":      true,
 		"action":       "container.ensure",
-	}, audit)
+	}
+	if modelRef.ID != "" {
+		resp["model"] = modelRef.ID
+		resp["provider"] = modelRef.ProviderID
+		resp["variant"] = modelRef.Variant
+	}
+	s.respond(id, resp, audit)
 	s.publish(snap)
 }
 
@@ -959,13 +986,56 @@ func (s *contextService) handleContainerEnsureDone(e *containerBuffer, ev contai
 	adapter.Start(emit)
 	title := e.Title
 	agent := e.Agent
+	modelID, provider, variant := e.Model, e.Provider, e.Variant
 	go func() {
-		res, cerr := adapter.CreateSession(title, agent)
+		res, cerr := s.createContainerSession(adapter, title, agent, modelID, provider, variant)
 		select {
 		case s.containerEvents <- containerEvent{Kind: "session_done", Entry: e, Result: res, Err: cerr}:
 		case <-s.stopCh:
 		}
 	}()
+}
+
+// createContainerSession creates the opencode session for a per-buffer
+// container and applies any requested model selection once the live adapter
+// catalog is available. Invalid selections fail the pending create with a
+// structured error instead of leaving a session on the wrong model.
+func (s *contextService) createContainerSession(adapter OpenCodeAdapter, title, agent, modelID, provider, variant string) (AdapterResult, error) {
+	modelRef := AdapterModelRef{}
+	if modelID != "" {
+		ref, code, msg := s.validateCodeModelSelection(adapter, modelID, provider, variant)
+		if code != "" {
+			return AdapterResult{}, fmt.Errorf("%s: %s", code, msg)
+		}
+		modelRef = ref
+	}
+	res, err := adapter.CreateSession(title, agent)
+	if err != nil {
+		return AdapterResult{}, err
+	}
+	if modelRef.ID == "" {
+		return res, nil
+	}
+	mres, merr := adapter.SwitchModel(res.SessionID, modelRef)
+	if merr != nil {
+		return AdapterResult{}, fmt.Errorf("%s: %s", codeConfigErrorCode(merr, "adapter_error"), merr.Error())
+	}
+	if mres.Model != "" {
+		res.Model = mres.Model
+	} else {
+		res.Model = modelRef.ID
+	}
+	if mres.Provider != "" {
+		res.Provider = mres.Provider
+	} else {
+		res.Provider = modelRef.ProviderID
+	}
+	if mres.Variant != "" {
+		res.Variant = mres.Variant
+	} else {
+		res.Variant = modelRef.Variant
+	}
+	return res, nil
 }
 
 func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev containerEvent) {
@@ -1002,6 +1072,11 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 		}
 		ext.Title = effTitle
 		ext.Agent = e.Agent
+		if ev.Result.Model != "" {
+			extApplyAgentModel(ext, "", AdapterModelRef{
+				ID: ev.Result.Model, ProviderID: ev.Result.Provider, Variant: ev.Result.Variant,
+			}, true)
+		}
 		ext.Status = "idle"
 		ext.Reattach = "attached"
 		ext.Error = ""
@@ -1244,6 +1319,9 @@ func (s *contextService) scheduleRestoredContainers() {
 			ContainerRef: first.External.ContainerRef,
 			Title:        first.External.Title,
 			Agent:        first.External.Agent,
+			Model:        first.External.Model,
+			Provider:     first.External.Provider,
+			Variant:      first.External.Variant,
 			Pending:      true,
 			State:        "resuming",
 		}
@@ -1380,8 +1458,20 @@ func (s *contextService) handleContainerResumeDone(e *containerBuffer, ev contai
 		if rec.External.Title != "" {
 			title = rec.External.Title
 		}
+		modelID := rec.External.Model
+		if modelID == "" {
+			modelID = e.Model
+		}
+		provider := rec.External.Provider
+		if provider == "" {
+			provider = e.Provider
+		}
+		variant := rec.External.Variant
+		if variant == "" {
+			variant = e.Variant
+		}
 		go func() {
-			res, cerr := adapter.CreateSession(title, agent)
+			res, cerr := s.createContainerSession(adapter, title, agent, modelID, provider, variant)
 			select {
 			case s.containerEvents <- containerEvent{Kind: "session_done", Entry: e, Result: res, Err: cerr}:
 			case <-s.stopCh:

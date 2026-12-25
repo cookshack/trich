@@ -234,7 +234,10 @@ async function testFixture(tempRoot) {
       model: { id: 'claude-sonnet-4', providerID: 'anthropic', variant: 'high' },
     } },
   ])
-  const svc = await openService(work, [ '--opencode-fixture', fixture ], {
+  const svc = await openService(work, [
+    '--opencode-fixture', fixture,
+    '--opencode-supervisor', Path.join(tempRoot, 'no-supervisor'),
+  ], {
     role: 'command', contextId: 'ctx-fixture-config', restoreFile,
   })
 
@@ -428,9 +431,9 @@ async function testFixture(tempRoot) {
       base_seq: stateErr.seq,
     })
 
-    check(createContainer.ok === false && createContainer.code === 'invalid_request' &&
+    check(createContainer.ok === false && createContainer.code === 'supervisor_unavailable' &&
       createContainer.seq === stateErr.seq,
-      'create container+model mismatch: ' +
+      'create container+model without supervisor mismatch: ' +
       JSON.stringify(createContainer).slice(0, 400))
 
     const created = await svc.request('code-session', {

@@ -1594,9 +1594,12 @@ manifest adapters remain the explicit manual/test fallback and keep precedence.
   against fresh candidates and reports missing/ambiguous/foreign references as
   structured errors/attention rather than silently changing mounts. Fresh
   container ensures pass `importLimit=0` to avoid discovery racing duplicate
-  views. `model` selection is rejected for container creates
-  (`model selection is not supported for container create`); D18 quit leaves
-  containers stopped/cleaned by the supervisor lifecycle as covered by
+  views. Container creates accept optional `model`/`provider`/`variant`:
+  the pending view carries the requested selection, and after the container
+  session is created the live model catalog validates it and `SwitchModel`
+  applies it; an invalid/unavailable selection fails the buffer with a
+  structured error/attention. D18 quit leaves containers stopped/cleaned by
+  the supervisor lifecycle as covered by
   `per-buffer-container-check.mjs`.
 - **Docs/tests**: `container_mount_test.go` and
   `per-buffer-container-check.mjs` cover default `../../bin` discovery,

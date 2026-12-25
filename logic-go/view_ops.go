@@ -3284,12 +3284,6 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 		wantDynamic = true
 	}
 	if wantDynamic {
-		if createModel != "" {
-			s.respondError(id, "invalid_request",
-				"model selection is not supported for container create", audit,
-				map[string]any{"op": "code-session"})
-			return
-		}
 		if s.supervisor == nil || s.supervisor.available() == false {
 			msg := "container supervisor is not available"
 			if s.supervisor != nil && s.supervisor.unavailable != "" {
@@ -3299,7 +3293,7 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 				map[string]any{"op": "code-session"})
 			return
 		}
-		s.handleContainerCreate(req, id, audit, title, agent)
+		s.handleContainerCreate(req, id, audit, title, agent, createModel, createProvider, createVariant)
 		return
 	}
 	if s.staticAdaptersConfigured() == false && selPresent == false && s.supervisor != nil &&
