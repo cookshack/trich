@@ -146,7 +146,8 @@
       "185-shellrun-pane-reuse.sh",
       "186-spell-word-at-point.sh",
       "187-output-footer-modeline.sh",
-      "188-pointer-cursor-reset.sh"
+      "188-pointer-cursor-reset.sh",
+      "190-tilde-open-paths.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -277,14 +278,15 @@
       "184-context-menu.sh",
       "185-shellrun-pane-reuse.sh",
       "187-output-footer-modeline.sh",
-      "188-pointer-cursor-reset.sh"
+      "188-pointer-cursor-reset.sh",
+      "190-tilde-open-paths.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 126,
+      "feature": 127,
       "toplevel": 5,
-      "full": 131,
-      "fast": 122
+      "full": 132,
+      "fast": 123
     }
   },
   "logic_go": {
