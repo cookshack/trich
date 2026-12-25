@@ -148,7 +148,8 @@
       "187-output-footer-modeline.sh",
       "188-pointer-cursor-reset.sh",
       "189-assist-restart.sh",
-      "190-tilde-open-paths.sh"
+      "190-tilde-open-paths.sh",
+      "191-modeline-basename.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -281,14 +282,15 @@
       "187-output-footer-modeline.sh",
       "188-pointer-cursor-reset.sh",
       "189-assist-restart.sh",
-      "190-tilde-open-paths.sh"
+      "190-tilde-open-paths.sh",
+      "191-modeline-basename.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 128,
+      "feature": 129,
       "toplevel": 5,
-      "full": 133,
-      "fast": 124
+      "full": 134,
+      "fast": 125
     }
   },
   "logic_go": {
