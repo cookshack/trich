@@ -97,19 +97,24 @@ type UndoEntry struct {
 }
 
 type Buffer struct {
-	Name       string
+	Name string
 	// Cwd is this buffer's absolute current working directory (every buffer has
 	// one; there is no context-wide workspace root fallback). AbsPath is the
 	// absolute file path for file-backed / saved editable buffers; Name keeps
 	// the display/path-attempt form used by canonical state fixtures.
-	Cwd     string
-	AbsPath string
+	Cwd        string
+	AbsPath    string
 	Text       string
 	Point      int
 	HasMark    bool
 	Mark       int
 	MarkActive bool
 	Modified   bool
+	// Transient marks a non-file-backed editable buffer (shell/compile output
+	// views, todo 154). It carries editable text/point/mark/undo state but has
+	// no file path or disk save semantics; saveInto rejects it with
+	// not_file_buffer and it is never registered in SliceCore.Buffers.
+	Transient bool
 	// modifiedOnDisk is runtime-only view/status metadata (not persisted in
 	// canonical .state/.frame/.trace or restore files): set by the service
 	// file watcher when the workspace file stat differs from the buffer's last
@@ -141,15 +146,15 @@ type Buffer struct {
 }
 
 type SliceCore struct {
-	WorkRoot               string
-	samplesRoot            string
-	homeRoot               string
-	Buffers                []*Buffer
-	Current                int
-	NextID                 int
-	Cols                   int
-	Rows                   int
-	Echo                   string
+	WorkRoot    string
+	samplesRoot string
+	homeRoot    string
+	Buffers     []*Buffer
+	Current     int
+	NextID      int
+	Cols        int
+	Rows        int
+	Echo        string
 	// echoTouch increments on every echoSet call so user input can clear a
 	// stale echo unless the handler explicitly set (or reasserted) it.
 	echoTouch              uint64
@@ -1001,6 +1006,11 @@ func saveInto(core *SliceCore, targetArg *string, res *SliceResult) bool {
 	target := b.Name
 	if targetArg != nil && *targetArg != "" {
 		target = *targetArg
+	}
+	if b.Transient {
+		res.ErrorCode = "not_file_buffer"
+		failResult(res, "transient output buffer is not a file; save is rejected")
+		return false
 	}
 	if !pathAttemptOK(target) {
 		failResult(res, "invalid save path")

@@ -122,7 +122,7 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 		t.Fatalf("false status=%s exit=%v", out.Status, out.ExitCode)
 	}
 
-	// Stored views expose output metadata and read-only lines on the wire.
+	// Stored views expose output metadata and editable buffer fields on the wire.
 	viewID, _ := shellRun(t, svc, ioc, map[string]any{
 		"op": "shell-run", "surface": "compile",
 		"command": `printf 'compile-ok'`,
@@ -135,7 +135,8 @@ func TestShellRunOutputsAndExitStatuses(t *testing.T) {
 	for _, s := range view.Views {
 		if s.ID == viewID {
 			found = true
-			if s.Kind != viewKindOutput || s.Surface != shellSurfaceCompile || s.Editable {
+			if s.Kind != viewKindOutput || s.Surface != shellSurfaceCompile || !s.Editable ||
+				s.Buffer == nil || s.Point == nil || s.Modified {
 				t.Fatalf("output surface mismatch: %+v", s)
 			}
 			if s.Output == nil || s.Output.Kind != shellSurfaceCompile || s.Output.Status != shellStatusExited ||
@@ -346,16 +347,40 @@ func TestShellRunReadOnlyViewScrollAndRerun(t *testing.T) {
 	if !strings.Contains(strings.Join(out.lines, "\n"), "one") {
 		t.Fatalf("first run output missing: %#v", out.lines)
 	}
-	// Output view is read-only and rejects edits/saves/point mapping.
-	for _, req := range []map[string]any{
-		{"id": "edit", "op": "apply", "event": []any{"type", "Z"}},
-		{"id": "save", "op": "save"},
-		{"id": "point", "op": "view-point", "view": viewID, "line": 0, "col": 0},
-	} {
-		r := shellReq(t, svc, ioc, req)
-		if r["ok"] != false || r["code"] != "read_only_view" {
-			t.Fatalf("%s on output view not read-only: %v", req["id"], r)
-		}
+	// Output view is an editable transient buffer: edits/point work, file
+	// saves are rejected without touching disk, and rerun clears edits.
+	edit := shellReq(t, svc, ioc, map[string]any{
+		"id": "edit", "op": "apply", "event": []any{"type", "Z"},
+	})
+	if edit["ok"] != true {
+		t.Fatalf("edit on output view failed: %v", edit)
+	}
+	if !strings.HasPrefix(strings.Join(out.lines, "\n"), "Z$ cat") || !out.Edited {
+		t.Fatalf("output edit not reflected: edited=%v lines=%#v", out.Edited, out.lines)
+	}
+	save := shellReq(t, svc, ioc, map[string]any{"id": "save", "op": "save"})
+	if save["ok"] != false || save["code"] != "not_file_buffer" ||
+		save["editable"] != true || save["file"] != false || save["no_mutation"] != true {
+		t.Fatalf("save on output view not rejected as non-file: %v", save)
+	}
+	point := shellReq(t, svc, ioc, map[string]any{
+		"id": "point", "op": "view-point", "view": viewID, "line": 0, "col": 0,
+	})
+	if point["ok"] != true || point["offset"] != float64(0) || point["line"] != float64(0) ||
+		point["line_count"] != float64(len(out.lines)) {
+		t.Fatalf("view-point on output view failed: %v", point)
+	}
+	mark := shellReq(t, svc, ioc, map[string]any{
+		"id": "mark", "op": "apply", "event": []any{"command", "set-point", 0},
+	})
+	if mark["ok"] != true {
+		t.Fatalf("set-point on output failed: %v", mark)
+	}
+	mark = shellReq(t, svc, ioc, map[string]any{
+		"id": "mark2", "op": "apply", "event": []any{"command", "set-mark"},
+	})
+	if mark["ok"] != true || !out.buf.HasMark || out.buf.Mark != 0 || out.buf.Point != 0 {
+		t.Fatalf("set-mark on output failed: %v buf=%+v", mark, out.buf)
 	}
 	scroll := shellReq(t, svc, ioc, map[string]any{
 		"id": "scroll", "op": "view-scroll", "y": 1,
@@ -381,8 +406,11 @@ func TestShellRunReadOnlyViewScrollAndRerun(t *testing.T) {
 	}
 	out = waitShellDone(t, svc, viewID)
 	text := strings.Join(out.lines, "\n")
-	if strings.Contains(text, "one") || !strings.Contains(text, "two") {
+	if strings.Contains(text, "one") || strings.Contains(text, "Z$") || !strings.Contains(text, "two") {
 		t.Fatalf("rerun output not replaced: %q", text)
+	}
+	if out.Edited || out.buf == nil || out.buf.Point != 0 || out.buf.HasMark || len(out.buf.Undo) != 0 {
+		t.Fatalf("rerun did not reset editable output state: edited=%v buf=%+v", out.Edited, out.buf)
 	}
 
 	// Interrupt a long-running command.

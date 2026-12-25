@@ -2798,22 +2798,39 @@ func (vm *viewManager) buildSurfaceViewsModeForService(core *SliceCore, viewport
 			}
 		case viewKindOutput:
 			if rec.Output != nil {
-				sv.Output = rec.Output
+				out := rec.Output
+				sv.Output = out
 				sv.Title = rec.Title
+				// Shell/compile outputs are regular editable transient buffers
+				// (todo 154): expose editable:true plus the same buffer/point/
+				// cursor/selection shape as document buffers while preserving
+				// kind:"output" and output metadata for footer/rerun/n/p.
+				sv.Editable = true
+				b := out.ensureBuf()
+				if b != nil {
+					line, col := b.pointLineCol(b.Point)
+					cx, cy := cursorPositionForBuffer(b, cols, contentViewRows)
+					sv.Buffer = out.viewBuffer(windowed, rec.Title)
+					sv.Point = &viewPoint{Offset: b.Point, Line: line, Col: col}
+					sv.Cursor = viewCursorState{Kind: "point", Row: line, Col: col, Line: line, Offset: b.Point, X: cx, Y: cy}
+					sv.Selection = viewSelectionState{Kind: "none"}
+				}
+				sv.Modified = false
+				sv.ModifiedOnDisk = false
 				if windowed {
-					n := rec.Output.lineCount()
+					n := out.lineCount()
 					sv.LineCount = n
 					if isActive {
 						first := sv.Viewport.FirstLine
 						start := first - viewWindowOverscan
 						end := first + contentViewRows + viewWindowOverscan
 						w, _ := extractViewWindow(n, start, end, viewWindowOverscan, sv.ContentRevision, nil, &budget, func(i int) string {
-							return rec.Output.lineAt(i)
+							return out.lineAt(i)
 						})
 						sv.Window = &w
 					}
 				} else {
-					lines := rec.Output.linesSnapshot()
+					lines := out.linesSnapshot()
 					sv.Lines = lines
 					sv.LineCount = len(lines)
 				}
@@ -3453,9 +3470,10 @@ func viewPointLineWidth(line string) int {
 // handleViewPoint is the read-only click-map op for windowed hosts: map a
 // 0-based global line and display cell column to a byte offset using host
 // offset_for_text semantics, O(log N + line bytes) via the M7-T15 line index
-// and lineSlice (no full buffer text copy/scan). Editable views only; external/
-// listing targets return read_only_view with view metadata; no file/state/seq
-// mutation ever occurs.
+// and lineSlice (no full buffer text copy/scan). Editable views and editable
+// shell/compile output views are supported (todo 154); external/listing
+// targets return read_only_view with view metadata; no file/state/seq mutation
+// ever occurs.
 func (s *contextService) handleViewPoint(req *JsonVal, id any, audit *auditMeta) {
 	rec, code, msg := s.resolveRangeTarget(req, "view-point")
 	if rec == nil {
@@ -3483,19 +3501,26 @@ func (s *contextService) handleViewPoint(req *JsonVal, id any, audit *auditMeta)
 		}
 		col = n
 	}
-	if rec.Kind != viewKindEditable {
+	var b *Buffer
+	if rec.Kind == viewKindOutput && rec.Output != nil {
+		b = rec.Output.syncBufFromLines()
+	} else if rec.Kind == viewKindEditable {
+		for _, buf := range s.core.Buffers {
+			if buf.ID == rec.BufferID {
+				b = buf
+				break
+			}
+		}
+	} else {
 		s.respondReadOnlyView(id, audit, rec, "view-point")
 		return
 	}
-	var b *Buffer
-	for _, buf := range s.core.Buffers {
-		if buf.ID == rec.BufferID {
-			b = buf
-			break
-		}
-	}
 	if b == nil {
-		s.respondError(id, "view_not_found", "editable view has no buffer: "+rec.ID, audit, nil)
+		if rec.Kind == viewKindOutput {
+			s.respondError(id, "view_not_found", "output view has no editable state: "+rec.ID, audit, nil)
+		} else {
+			s.respondError(id, "view_not_found", "editable view has no buffer: "+rec.ID, audit, nil)
+		}
 		return
 	}
 	s.syncContentRevisions()

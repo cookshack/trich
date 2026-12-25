@@ -49,6 +49,10 @@ type shellViewState struct {
 	TimeoutMs   int    `json:"timeout_ms"`
 	Error       string `json:"error,omitempty"`
 	Restored    bool   `json:"restored,omitempty"`
+	// Edited is live transient edit metadata: true after the user mutates the
+	// editable output buffer text (apply/key/type), false after rerun/restore.
+	// It is never persisted and never marks a file dirty.
+	Edited bool `json:"edited,omitempty"`
 
 	DiagnosticCount      int               `json:"diagnostic_count"`
 	DiagnosticIndex      int               `json:"diagnostic_index"`
@@ -61,11 +65,21 @@ type shellViewState struct {
 	cancel     chan struct{}
 	cancelSent bool
 	diagParsed bool
-	// gen advances on actual visible output/status/diagnostic changes;
-	// copyLines caches the legacy lines[] copy keyed by gen.
-	gen       uint64
-	copyGen   uint64
-	copyLines []string
+	// buf holds the editable buffer state (text, point, mark, undo/redo) for
+	// this output view (todo 154). It is never a member of SliceCore.Buffers,
+	// so canonical .state/.frame and restore files never include output text.
+	buf *Buffer
+	// streamSuffix accumulates output appended since the last user text edit
+	// so undo/redo can preserve streamed output appended after the edit.
+	streamSuffix string
+	// gen advances on actual visible output/status/diagnostic/content changes;
+	// copyLines/textCache cache legacy lines[]/text snapshots keyed by gen.
+	gen          uint64
+	copyGen      uint64
+	copyLines    []string
+	textCache    string
+	textCacheGen uint64
+	textReady    bool
 }
 
 func (o *shellViewState) lineCount() int {
@@ -117,9 +131,209 @@ func (o *shellViewState) linesSnapshot() []string {
 	return o.copyLines
 }
 
+// shellMaxBufferBytes bounds the editable output buffer after user edits /
+// shell output appends. Stream output itself is capped at shellMaxOutputBytes;
+// user edits may grow the transient buffer only up to this bound.
+const shellMaxBufferBytes = 256 << 10
+
+// bufferName returns the transient editable buffer display name. It is never
+// a filesystem path and never persisted.
+func (o *shellViewState) bufferName() string {
+	surface := o.Kind
+	if surface != shellSurfaceCompile {
+		surface = shellSurfaceShell
+	}
+	if o.Command != "" {
+		return shellTitleFor(surface, o.Command)
+	}
+	if surface == shellSurfaceCompile {
+		return "Compile"
+	}
+	return "Shell"
+}
+
+// linesText returns the current output text (lines joined with newlines).
+func (o *shellViewState) linesText() string {
+	if o == nil || len(o.lines) == 0 {
+		return ""
+	}
+	return strings.Join(o.lines, "\n")
+}
+
+// textSnapshot returns a cached legacy full-text snapshot keyed by gen.
+func (o *shellViewState) textSnapshot() string {
+	if o == nil {
+		return ""
+	}
+	if !o.textReady || o.textCacheGen != o.gen {
+		o.textCache = o.linesText()
+		o.textCacheGen = o.gen
+		o.textReady = true
+	}
+	return o.textCache
+}
+
+// ensureBuf returns the editable Buffer backing this output view, creating it
+// from the current lines when needed. It is transient and never registered in
+// SliceCore.Buffers.
+func (o *shellViewState) ensureBuf() *Buffer {
+	if o == nil {
+		return nil
+	}
+	name := o.bufferName()
+	if o.buf == nil {
+		text := o.linesText()
+		o.buf = &Buffer{
+			Name: name, Text: text, Mode: "text", Transient: true,
+			lineStarts: buildLineStarts(text), textGen: 1,
+		}
+		return o.buf
+	}
+	o.buf.Transient = true
+	o.buf.Modified = false
+	if o.buf.Name != name {
+		o.buf.Name = name
+	}
+	return o.buf
+}
+
+// resetEditable starts a fresh transient editable buffer state (rerun/restore
+// or initial run): text from lines, point 0, no mark, empty undo/redo.
+func (o *shellViewState) resetEditable() {
+	if o == nil {
+		return
+	}
+	text := o.linesText()
+	o.buf = &Buffer{
+		Name: o.bufferName(), Text: text, Mode: "text", Transient: true,
+		lineStarts: buildLineStarts(text), textGen: 1,
+	}
+	o.streamSuffix = ""
+	o.Edited = false
+	o.textReady = false
+	o.copyLines = nil
+}
+
+// syncBufFromLines makes the editable buffer text match the authoritative
+// lines while preserving point/mark/undo (used defensively before an edit).
+func (o *shellViewState) syncBufFromLines() *Buffer {
+	b := o.ensureBuf()
+	if b == nil {
+		return nil
+	}
+	text := o.linesText()
+	if b.Text != text {
+		b.setText(text)
+		if b.Point > len(text) {
+			b.Point = len(text)
+		}
+		if b.HasMark && b.Mark > len(text) {
+			b.Mark = len(text)
+		}
+		b.invalidatePointCache()
+	}
+	b.Modified = false
+	b.Transient = true
+	return b
+}
+
+// appendBufferTextRaw appends s at the end of b without pushing undo or
+// marking modified (stream output append), preserving point/mark.
+func appendBufferTextRaw(b *Buffer, s string) {
+	if b == nil || s == "" {
+		return
+	}
+	oldLen := len(b.Text)
+	next := b.Text + s
+	b.replaceTextRange(oldLen, oldLen, s, next)
+}
+
+// commitEditableText publishes an accepted user edit from buf back into the
+// output lines metadata. textChanged drives content generation/edited state;
+// point/mark-only changes never bump content_revision or Edited.
+func (o *shellViewState) commitEditableText(textChanged bool) {
+	b := o.buf
+	if o == nil || b == nil {
+		return
+	}
+	if b.Point < 0 {
+		b.Point = 0
+	}
+	if b.Point > len(b.Text) {
+		b.Point = len(b.Text)
+	}
+	if b.HasMark {
+		if b.Mark < 0 {
+			b.Mark = 0
+		}
+		if b.Mark > len(b.Text) {
+			b.Mark = len(b.Text)
+		}
+	}
+	b.Modified = false
+	b.Transient = true
+	if !textChanged {
+		return
+	}
+	lines := splitContentLines(b.Text)
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	o.lines = lines
+	o.textReady = false
+	o.copyLines = nil
+	o.Edited = true
+	o.streamSuffix = ""
+	o.touch()
+}
+
+// viewBuffer builds the standard editable viewBuffer shape for this output
+// view (point/mark/selection endpoints). windowed omits full text like
+// editable views; legacy exposes the cached text snapshot.
+func (o *shellViewState) viewBuffer(windowed bool, name string) *viewBuffer {
+	b := o.ensureBuf()
+	if b == nil {
+		return nil
+	}
+	if name != "" && b.Name != name {
+		b.Name = name
+	}
+	var mark *int
+	if b.HasMark {
+		m := b.Mark
+		mark = &m
+	}
+	vb := &viewBuffer{
+		Name: b.Name, ID: b.ID, Mode: b.Mode, Modified: false,
+		Point: b.Point, Mark: mark, MarkActive: b.HasMark && b.MarkActive,
+	}
+	if windowed {
+		vb.omitText = true
+		line := o.lineAt(0)
+		if len(line) > viewWindowMaxLineBytes {
+			line = line[:viewWindowMaxLineBytes]
+		}
+		vb.FirstLine = line
+	} else {
+		vb.Text = o.textSnapshot()
+	}
+	return vb
+}
+
 func (o *shellViewState) appendOutput(chunk string) {
 	if o == nil || chunk == "" {
 		return
+	}
+	if o.buf != nil {
+		avail := shellMaxBufferBytes - len(o.buf.Text)
+		if avail <= 0 {
+			o.Truncated = true
+			return
+		}
+		if len(chunk) > avail {
+			chunk = chunk[:avail]
+			o.Truncated = true
+		}
 	}
 	if len(o.lines) == 0 {
 		o.lines = []string{""}
@@ -135,6 +349,10 @@ func (o *shellViewState) appendOutput(chunk string) {
 	if start < len(chunk) {
 		o.lines[len(o.lines)-1] += chunk[start:]
 	}
+	if o.buf != nil {
+		appendBufferTextRaw(o.buf, chunk)
+		o.streamSuffix += chunk
+	}
 	o.touch()
 }
 
@@ -144,10 +362,19 @@ func (o *shellViewState) appendLine(line string) {
 	}
 	if len(o.lines) == 0 {
 		o.lines = []string{line}
+		if o.buf != nil {
+			appendBufferTextRaw(o.buf, line)
+			o.streamSuffix += line
+		}
 		o.touch()
 		return
 	}
 	o.lines = append(o.lines, line)
+	if o.buf != nil {
+		delta := "\n" + line
+		appendBufferTextRaw(o.buf, delta)
+		o.streamSuffix += delta
+	}
 	o.touch()
 }
 
@@ -434,6 +661,7 @@ func (s *contextService) prepareShellView(rec *serviceViewRec, command, cwd stri
 	out.Error = ""
 	out.Restored = false
 	out.lines = []string{"$ " + command, ""}
+	out.resetEditable()
 	out.resetDiagnostics()
 	out.runID = runID
 	out.cancel = cancel
@@ -832,10 +1060,12 @@ func restoredShellTitle(surface string) string {
 }
 
 func restoredShellState(surface string) *shellViewState {
-	return &shellViewState{
+	o := &shellViewState{
 		Kind: surface, Status: shellStatusRestored, Restored: true,
 		OutputLimit: shellMaxOutputBytes, TimeoutMs: shellDefaultTimeoutMs,
 		DiagnosticIndex: -1, DiagnosticLimit: shellDiagMaxCount,
 		lines: []string{""}, gen: 1,
 	}
+	o.resetEditable()
+	return o
 }
