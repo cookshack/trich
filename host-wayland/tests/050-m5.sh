@@ -344,9 +344,10 @@ echo "test: PASS M5 script attention/dir file ops/marks/reveal/open-file-new und
 
 M5_STEPS_C="$M5_DIR/steps-c"
 cat >"$M5_DIR/script-c.txt" <<'EOF'
-dir select 0
+dir select 4
 key n
 key p
+key n
 key Enter
 key ^
 key g

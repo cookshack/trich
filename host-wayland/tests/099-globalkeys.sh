@@ -441,6 +441,7 @@ open-dir .
 key A-g
 key h
 key Down
+key Up
 key Return
 open-file $GK_WORK/lines.txt 2 1
 key A-g
@@ -499,17 +500,17 @@ function seq(n) {
 has(1, new RegExp(' active_title="Dir ' + escWork + '" '), 'open-dir workspace root')
 has(3, /^info host_goto command="goto home" target=home key="A-g h" path="~" ok=1 response_ok=1 result=ok files=2 context=service mode=dir source=key$/, 'goto home from Dir context')
 has(3, / active_kind=listing active_title="Dir ~" /, 'goto home Dir active')
-has(5, / active_kind=editable active_title="@home\/homefile.txt" /, 'home file opened from Dir listing')
-has(5, / host_modified_indicator .* buffer="@home\/homefile.txt"/, 'home file buffer opened')
-has(5, / host_status text="status: @home\/homefile.txt /, 'home file status')
-has(8, /^info host_goto_definition command="goto definition" target=definition key="A-g d" word="two" path="" line=0 col=0 ok=0 response_ok=0 result=noop reason=missing_tag context=service mode=editable source=key$/, 'missing tag structured log')
-has(8, /^info host_yell .* text="Missing: two"/, 'missing tag yell')
-none(8, /^info window_event /, 'missing tag no mutation')
-if (seq(8) !== seq(6)) fail('missing tag changed seq')
-has(11, /^info host_goto_definition command="goto definition" target=definition key="A-g d" word="" path="" line=0 col=0 ok=0 response_ok=0 result=noop reason=not_editable context=service mode=dir source=key$/, 'Dir goto definition noop')
-has(11, /^info host_yell .* text="goto definition: not editable"/, 'Dir goto definition yell')
-none(11, /^info window_request .* op=goto-definition /, 'Dir goto definition no request')
-if (seq(11) !== seq(9)) fail('Dir goto definition changed seq')
+has(6, / active_kind=editable active_title="@home\/homefile.txt" /, 'home file opened from Dir listing')
+has(6, / host_modified_indicator .* buffer="@home\/homefile.txt"/, 'home file buffer opened')
+has(6, / host_status text="status: @home\/homefile.txt /, 'home file status')
+has(9, /^info host_goto_definition command="goto definition" target=definition key="A-g d" word="two" path="" line=0 col=0 ok=0 response_ok=0 result=noop reason=missing_tag context=service mode=editable source=key$/, 'missing tag structured log')
+has(9, /^info host_yell .* text="Missing: two"/, 'missing tag yell')
+none(9, /^info window_event /, 'missing tag no mutation')
+if (seq(9) !== seq(7)) fail('missing tag changed seq')
+has(12, /^info host_goto_definition command="goto definition" target=definition key="A-g d" word="" path="" line=0 col=0 ok=0 response_ok=0 result=noop reason=not_editable context=service mode=dir source=key$/, 'Dir goto definition noop')
+has(12, /^info host_yell .* text="goto definition: not editable"/, 'Dir goto definition yell')
+none(12, /^info window_request .* op=goto-definition /, 'Dir goto definition no request')
+if (seq(12) !== seq(10)) fail('Dir goto definition changed seq')
 console.log('  globalkeys D goto home navigate/open and goto definition errors PASS')
 NODE
 
