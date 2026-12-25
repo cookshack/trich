@@ -1353,12 +1353,23 @@ M5 host cockpit (M5-T3, pure service client):
   row above listing rows. When the service
   provides entry metadata, focused and inactive Dir panes render Trich-like
   columns instead of the flat `name  kind  size` rows: mark column (`✓` on
-  marked rows), 10-char `ls` mode, user, group, right-aligned size,
+  marked rows), 10-char `ls` mode, user, group, right-aligned Bred-style size
+  (`dir-size-thou` thousands highlight: `<1000` plain; `1000..999999`
+  highlighted thousands group + plain 3-digit remainder; `>=1000000` plain
+  millions + padded 3-digit highlighted thousands group + plain 3-digit
+  remainder; digits only, no comma separators; unknown `mode==0` plain `?`),
   `Mon DD, HHhMM` UTC date (from mtime), and the name with a trailing `/` on
-  directories. Names are colored like Trich (cyan dirs, green files, violet
-  symlinks), symlinks show `→ target` with a red arrow when broken, selected
-  rows use the pane selection background, and marked rows share the fill
-  background. Clicking the mark tick toggles that row's mark without advancing;
+  directories. The highlight uses the existing `HostPalette.syntax[SYN_KEYWORD]`
+  token (Bred `--clr-syntax1`: Solarized cyan `#2aa198` in dark/light; the
+  existing modern keyword token `#ff7b72`/`#cf222e` in modern dark/light; no
+  palette/theme-engine change). Size segments are drawn in one contiguous
+  shaped run, keep fixed-width right alignment/clipping and pane scroll/scale
+  paths, and paint over the row fill so selected/marked backgrounds stay
+  behind both plain and highlighted digits. Names are colored like Trich
+  (cyan dirs, green files, violet symlinks), symlinks show `→ target` with a
+  red arrow when broken, selected rows use the pane selection background, and
+  marked rows share the fill background. Clicking the mark tick toggles that
+  row's mark without advancing;
   clicking the mode field opens chmod for that entry; clicking the other row
   cells selects and opens the entry (`dir open replace:true`). Listings never
   synthesize a `../` parent row; keyboard/actions retain parent navigation
@@ -1371,7 +1382,13 @@ M5 host cockpit (M5-T3, pure service client):
   line. `tests/150-dir-header.sh` covers absolute workspace/root/nested/
   @samples header clicks, row-click geometry below the header, clear-marks
   control, marks/selection/scroll/windowed bounds, no parent row, dark/light
-  PPM header link color and redaction; `tests/157-dir-header-absolute.sh`
+  PPM header link color and redaction; `tests/173-dir-size-highlight.sh`
+  covers Bred `dir-size-thou` row size segmentation/highlight boundaries
+  (2/4/18/999/1000/1234/12345/999999/1000000/1234567/999999999/1234567890,
+  clipped >9-digit width, directories/links/marked/selected rows, unknown
+  `mode==0` `?`), all four palette colors, live theme switch redraw,
+  partial/full redraw parity, narrow/x-scroll clipping, scale=2, pointer
+  size-cell hit and token/secret non-leak; `tests/157-dir-header-absolute.sh`
   covers every absolute element (root `/`, first prefix, workspace base,
   nested/current), exact absolute navigation/history, long-path truncation +
   horizontal-scroll hit-testing, blank no-op and PPM/token checks.
