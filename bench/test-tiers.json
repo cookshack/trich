@@ -142,6 +142,7 @@
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
       "183-cu-open-file-at-point.sh",
+      "184-context-menu.sh",
       "185-shellrun-pane-reuse.sh",
       "186-spell-word-at-point.sh",
       "187-output-footer-modeline.sh",
@@ -273,16 +274,17 @@
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
       "183-cu-open-file-at-point.sh",
+      "184-context-menu.sh",
       "185-shellrun-pane-reuse.sh",
       "187-output-footer-modeline.sh",
       "188-pointer-cursor-reset.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 125,
+      "feature": 126,
       "toplevel": 5,
-      "full": 130,
-      "fast": 121
+      "full": 131,
+      "fast": 122
     }
   },
   "logic_go": {

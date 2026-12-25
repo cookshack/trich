@@ -1,39 +1,41 @@
 # Host-wayland test coverage matrix
 
-Current coverage for main `1ae4c41` (includes test 163 top-options-polish and
-test 164 symbol-polish overlay UX, todo 064 top-bench and todo 070 symbol bench,
-recovered 154 per-buffer-current-dir coverage, test 162 profile-go-cwd and
-active-cwd target resolution, per-pane modelines through
-todo 127/fix161, 126, 120/121 follow-ups, 125 display-buffer keys, and
-112 phase-A manifest). Counts match committed `bench/test-tiers.json`; parity
-is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
+Current coverage for main `eff5601` (includes todo 154 logic output-editable
+buffers, todo 160 native right-click context menu `184-context-menu.sh`,
+todo 153 pointer cursor reset `188-pointer-cursor-reset.sh`, test 163
+top-options-polish, test 164 symbol-polish overlay UX, todo 064 top-bench and
+todo 070 symbol bench, recovered 154 per-buffer-current-dir coverage, test 162
+profile-go-cwd and active-cwd target resolution, per-pane modelines through
+todo 127/fix161, 126, 120/121 follow-ups, 125 display-buffer keys, and 112
+phase-A manifest). Counts match committed `bench/test-tiers.json`; parity is
+verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 `bench/TEST-TIERS.md` (todo 112 owns that file/manifest).
 
 ## Current counts
 
 | Component | Full | Fast worker subset |
 |---|---:|---:|
-| host-wayland feature scripts (`tests/[0-9]*.sh`) | 106 | 103 |
+| host-wayland feature scripts (`tests/[0-9]*.sh`) | 126 | 122 |
 | host-wayland top-level scheduled cases (`--with-toplevel`) | 5 | 0 |
-| logic-go stages (`logic-go/test.sh`) | 60 | 27 |
+| logic-go stages (`logic-go/test.sh`) | 61 | 27 |
 | m5/check stages (`m5/check.mjs`) | 11 | 4 |
-| **total mapped entries** | **182** | **134** |
+| **total mapped entries** | **203** | **153** |
 
-- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **111**
-  cases: 106 feature + 5 top-level, 0 skipped. The full orchestrator includes
+- Full host tier (`host-wayland/tests/run.sh --with-toplevel`) selects **131**
+  cases: 126 feature + 5 top-level, 0 skipped. The full orchestrator includes
   top-level host cases (`all_with_toplevel`); m5's `logic-go-test` and
   `host-wayland-check` are replaced by the top-level logic-go/host-wayland
   stages so full runs do not duplicate them.
-- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **103 feature
-  scripts** and explicitly skips 3 full-only stress/soak scripts tagged
-  `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`, and
-  `101-messages.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
+- Fast host tier (`host-wayland/tests/run.sh --fast`) selects **122 feature
+  scripts** and explicitly skips 4 full-only stress/soak scripts tagged
+  `# fast: 0`: `077-m7-windowed.sh`, `078-m7-tree-sitter.sh`,
+  `101-messages.sh`, and `186-spell-word-at-point.sh`. `bench/test-tiers.json` sets `host.fast_with_toplevel:
   false`, so the fast host selection includes 0 top-level cases; the full host
   tier runs all 5. `make check-fast` is the feature-only fast subset. There are
   no silent skips: selected/skipped counts and names are printed.
-- logic-go has 60 stages (27 fast); m5/check has 11 stages (4 fast). Total
-  mapped entries are **182 full / 134 fast**.
-- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=182`
+- logic-go has 61 stages (27 fast); m5/check has 11 stages (4 fast). Total
+  mapped entries are **203 full / 153 fast**.
+- Coverage parity: `node bench/test-coverage.mjs` **PASS** (`full=203`
   `fast=134`, host `103/111`, logic `27/60`, m5 `4/11`).
 
 ### Runner defaults (todo 113)
@@ -69,7 +71,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `125` current feature scripts are listed below, including recovered
+- All `126` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
