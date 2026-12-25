@@ -69,7 +69,7 @@ is verified by `node bench/test-coverage.mjs`, and the generated tier matrix is
 
 ### Completeness note
 
-- All `122` current feature scripts are listed below, including recovered
+- All `124` current feature scripts are listed below, including recovered
   `154-buffer-cwd.sh` (todo 106 host-fixtures recovery), todo 064
   `163-top-options-polish.sh`, todo 070 `164-symbol-polish.sh`,
   `165-code-profile-defaults.sh` (profile Code provider/model/variant
@@ -403,7 +403,6 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `tests/183-cu-open-file-at-point.sh` is the todo 159 Bred C-u universal-argument
   open-file at-point coverage (lead updates counts/bench manifest);
   `tests/185-shellrun-pane-reuse.sh` is the todo 150 shell-run pane placement/reuse coverage.
-  `tests/181-first-line-mode.sh` is the todo 149 first-line mode detection coverage;
   `tests/186-spell-word-at-point.sh` is the todo 151 Bred offline spell check
   word at point/prompt/click coverage (with extended `099-globalkeys.sh`,
   `101-messages.sh`, and `test-keys.sh` spell evidence).

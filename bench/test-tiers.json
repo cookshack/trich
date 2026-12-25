@@ -142,7 +142,9 @@
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
       "183-cu-open-file-at-point.sh",
-      "185-shellrun-pane-reuse.sh"
+      "185-shellrun-pane-reuse.sh",
+      "186-spell-word-at-point.sh",
+      "187-output-footer-modeline.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -270,14 +272,15 @@
       "181-first-line-mode.sh",
       "182-dir-pane-edges.sh",
       "183-cu-open-file-at-point.sh",
-      "185-shellrun-pane-reuse.sh"
+      "185-shellrun-pane-reuse.sh",
+      "187-output-footer-modeline.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 122,
+      "feature": 124,
       "toplevel": 5,
-      "full": 127,
-      "fast": 119
+      "full": 129,
+      "fast": 120
     }
   },
   "logic_go": {
