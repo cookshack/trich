@@ -3517,6 +3517,7 @@ int host_apply_text_input(Host *h, const char *text);
 int host_apply_command(Host *h, const char *name, const char *arg);
 int handle_key_event(Host *h, uint32_t key, uint32_t state,
                            int is_repeat);
+const char *host_function_key_name(xkb_keysym_t sym);
 int host_repeat_tick(Host *h, int force, const char *source);
 void host_repeat_status(Host *h);
 void pointer_click(Host *h, uint32_t serial);

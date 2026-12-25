@@ -8739,10 +8739,67 @@ static void host_profile_norm_seq(const char *raw, char *out, size_t cap) {
 }
 
 
+/* Canonical host profile function-key token parity with trich-init/launcher
+ * (`F1`..`F24`, optional uppercase `C-`/`A-` prefixes). Reject lowercase,
+ * out-of-range, leading-zero and non-grammar aliases (M-F8, c-F8, C-f8) so a
+ * hand-edited profile config cannot silently bind an inert spelling. Tokens
+ * that do not look like function-key names keep the existing printable-key
+ * acceptance. */
+static int host_profile_key_token_valid(const char *tok, size_t len) {
+  const char *last_dash = NULL;
+  const char *rest;
+  size_t restlen;
+  size_t i;
+
+  for (i = 0; i < len; i++) {
+    if (tok[i] == '-')
+      last_dash = tok + i;
+  }
+  rest = last_dash ? last_dash + 1 : tok;
+  restlen = (size_t)((tok + len) - rest);
+  if (restlen < 2 || (rest[0] != 'F' && rest[0] != 'f'))
+    return 1;
+  for (i = 1; i < restlen; i++) {
+    if (rest[i] < '0' || rest[i] > '9')
+      return 1;
+  }
+  if (last_dash) {
+    size_t plen = (size_t)(last_dash - tok);
+    size_t pos = 0;
+
+    if (plen == 0 || tok[plen - 1] == '-' || tok[0] == '-')
+      return 0;
+    while (pos < plen) {
+      size_t seg_start = pos;
+
+      while (pos < plen && tok[pos] != '-')
+        pos++;
+      if (pos - seg_start != 1 ||
+          (tok[seg_start] != 'C' && tok[seg_start] != 'A'))
+        return 0;
+      if (pos < plen)
+        pos++;
+    }
+  }
+  if (rest[0] == 'f')
+    return 0;
+  if (restlen == 2)
+    return rest[1] >= '1' && rest[1] <= '9';
+  if (restlen == 3) {
+    if (rest[1] == '1')
+      return rest[2] >= '0' && rest[2] <= '9';
+    if (rest[1] == '2')
+      return rest[2] >= '0' && rest[2] <= '4';
+  }
+  return 0;
+}
+
+
 static int host_profile_key_valid(const char *raw) {
   const char *p = raw ? raw : "";
   size_t len;
   int last_space = 0;
+  const char *tok;
 
   if (!raw || !raw[0] || strcmp(raw, " ") == 0)
     return 0;
@@ -8763,6 +8820,16 @@ static int host_profile_key_valid(const char *raw) {
       continue;
     }
     last_space = 0;
+  }
+  for (tok = raw; *tok;) {
+    const char *end = strchr(tok, ' ');
+    size_t n = end ? (size_t)(end - tok) : strlen(tok);
+
+    if (!host_profile_key_token_valid(tok, n))
+      return 0;
+    if (!end)
+      break;
+    tok = end + 1;
   }
   return 1;
 }

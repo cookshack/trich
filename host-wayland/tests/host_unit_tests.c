@@ -51,6 +51,21 @@ static void test_command_canon(void) {
   CHECK_STR(out, "a", "command canon respects cap");
 }
 
+static void test_function_key_names(void) {
+  CHECK_STR(host_function_key_name(XKB_KEY_F1), "F1", "function key F1");
+  CHECK_STR(host_function_key_name(XKB_KEY_F8), "F8", "function key F8");
+  CHECK_STR(host_function_key_name(XKB_KEY_F10), "F10", "function key F10");
+  CHECK_STR(host_function_key_name(XKB_KEY_F12), "F12", "function key F12");
+  CHECK_STR(host_function_key_name(XKB_KEY_F13), "F13", "function key F13");
+  CHECK_STR(host_function_key_name(XKB_KEY_F24), "F24", "function key F24");
+  CHECK_STR(host_function_key_name(XKB_KEY_KP_F1), "F1", "keypad PF1 maps F1");
+  CHECK_STR(host_function_key_name(XKB_KEY_KP_F4), "F4", "keypad PF4 maps F4");
+  CHECK(host_function_key_name(XKB_KEY_F25) == NULL, "F25 not tokenized");
+  CHECK(host_function_key_name(XKB_KEY_a) == NULL, "letter not function key");
+  CHECK(host_function_key_name(XKB_KEY_NoSymbol) == NULL,
+        "NoSymbol not function key");
+}
+
 static void test_display_metrics(void) {
   int adjust = -1;
   const char *s = "a\xe4\xb8\xad" "e\xcc\x81x"; /* a 中 e combining-acute x */
@@ -554,6 +569,7 @@ static void test_primary_helpers(void) {
 
 int main(void) {
   test_command_canon();
+  test_function_key_names();
   test_display_metrics();
   test_paths_man_actions();
   test_css_syntax_meta();

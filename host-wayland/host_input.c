@@ -3917,7 +3917,30 @@ int host_apply_command(Host *h, const char *name, const char *arg) {
 }
 
 
+/* Canonical function-key token ("F1".."F24") for XKB function keysyms,
+ * including keypad PF1..PF4 mapped onto F1..F4 when a layout supplies them.
+ * Returns NULL for non-function keysyms. */
+const char *host_function_key_name(xkb_keysym_t sym) {
+  static const char *const names[25] = {
+    NULL,
+    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11",
+    "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21",
+    "F22", "F23", "F24"
+  };
+
+  if (sym >= XKB_KEY_F1 && sym <= XKB_KEY_F24)
+    return names[(int)(sym - XKB_KEY_F1) + 1];
+  if (sym >= XKB_KEY_KP_F1 && sym <= XKB_KEY_KP_F4)
+    return names[(int)(sym - XKB_KEY_KP_F1) + 1];
+  return NULL;
+}
+
+
 static const char *special_key_token(xkb_keysym_t sym) {
+  const char *fkey = host_function_key_name(sym);
+
+  if (fkey)
+    return fkey;
   switch (sym) {
   case XKB_KEY_Return:
   case XKB_KEY_KP_Enter:
@@ -3964,9 +3987,12 @@ static const char *special_key_token(xkb_keysym_t sym) {
 
 static void format_ctrl_token(xkb_keysym_t sym, char *out, size_t cap) {
   xkb_keysym_t low = xkb_keysym_to_lower(sym);
+  const char *fkey = host_function_key_name(sym);
 
   out[0] = '\0';
-  if (sym == XKB_KEY_slash)
+  if (fkey)
+    snprintf(out, cap, "C-%s", fkey);
+  else if (sym == XKB_KEY_slash)
     snprintf(out, cap, "C-/");
   else if (sym == XKB_KEY_space)
     snprintf(out, cap, "C-space");
@@ -3986,18 +4012,24 @@ static void format_ctrl_token(xkb_keysym_t sym, char *out, size_t cap) {
 
 static void format_ctrl_alt_token(xkb_keysym_t sym, char *out, size_t cap) {
   xkb_keysym_t low = xkb_keysym_to_lower(sym);
+  const char *fkey = host_function_key_name(sym);
 
   out[0] = '\0';
-  if (low >= 'a' && low <= 'z')
+  if (fkey)
+    snprintf(out, cap, "C-A-%s", fkey);
+  else if (low >= 'a' && low <= 'z')
     snprintf(out, cap, "C-A-%c", (char)low);
 }
 
 
 static void format_alt_token(xkb_keysym_t sym, char *out, size_t cap) {
   xkb_keysym_t low = xkb_keysym_to_lower(sym);
+  const char *fkey = host_function_key_name(sym);
 
   out[0] = '\0';
-  if (sym == XKB_KEY_Delete || sym == XKB_KEY_KP_Delete)
+  if (fkey)
+    snprintf(out, cap, "A-%s", fkey);
+  else if (sym == XKB_KEY_Delete || sym == XKB_KEY_KP_Delete)
     snprintf(out, cap, "A-Delete");
   else if (sym == XKB_KEY_BackSpace)
     snprintf(out, cap, "A-Backspace");
@@ -4090,13 +4122,16 @@ static int host_nav_edit_keysym(xkb_keysym_t sym) {
 }
 
 
-/* Synthetic key repeat eligibility: bare modifiers never repeat, and a press
- * that produces neither token nor text only repeats when it is a navigation/
- * editing key. Modifier transitions and releases cancel any held repeat, so
- * repeat ticks only ever fire for printable or navigation/editing keys. */
+/* Synthetic key repeat eligibility: bare modifiers and function keys never
+ * repeat, and a press that produces neither token nor text only repeats when
+ * it is a navigation/editing key. Modifier transitions and releases cancel any
+ * held repeat, so repeat ticks only ever fire for printable or navigation/
+ * editing keys (function keys fire once per physical press). */
 static int host_key_repeat_eligible(xkb_keysym_t sym, int modifier_key,
                                     int has_token, int has_text) {
   if (modifier_key)
+    return 0;
+  if (host_function_key_name(sym))
     return 0;
   return has_token || has_text || host_nav_edit_keysym(sym);
 }
@@ -4136,6 +4171,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
   int shift = 0;
   int plain_text = 0;
   int modifier_key = 0;
+  int function_key = 0;
 
   if (pressed)
     host_axis_abort_motion(h, "key");
@@ -4189,6 +4225,7 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
   text[text_len] = '\0';
 
   modifier_key = host_modifier_keysym(sym);
+  function_key = host_function_key_name(sym) != NULL;
   if (pressed) {
     const char *special = NULL;
 
@@ -4243,9 +4280,10 @@ int handle_key_event(Host *h, uint32_t key, uint32_t state,
     }
   }
   if (is_repeat &&
-      (modifier_key || (token[0] == '\0' && text_len == 0))) {
-    /* A repeat tick must never emit a modifier event or dispatch an empty
-     * token; cancel the stale repeat key and stay quiet. */
+      (modifier_key || function_key || (token[0] == '\0' && text_len == 0))) {
+    /* A repeat tick must never emit a modifier event, spam/stick a function
+     * key, or dispatch an empty token; cancel the stale repeat key and stay
+     * quiet. */
     if (h->repeat_key == key)
       h->repeat_key = 0;
     return 0;
