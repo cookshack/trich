@@ -177,16 +177,17 @@ the runtime token over the entire result before writing JSON. Run
   (and `results/build-loop-baseline-run2.json` for the repeated run under
   shared-host load spikes).
 - `results/top-bench.json` — committed todo 064 top/monitor benchmark
-  (`trich-top-bench/v1`, clean capture at task-branch commit `f4a9bc4` on
-  2026-12-24, headless Weston 1024×640@1, deterministic 120-process procfs
-  fixture, 2 runs; loadavg `2.20/1.54/1.44` → `2.89/1.73/1.50`; separate
-  metrics: idle default-interval service CPU 0.94% p50 / RSS 15.85 MiB, host
-  CPU 0.62% / RSS 16.42 MiB; top `c` update service total 5.03 ms / render
-  3.48 ms / commit 0.02 ms / input→frame 19.69 ms; editor typing RTT with top
-  split open 6.46 ms service / 5.60 ms render / 23.28 ms input→frame; sampling
-  under 3 parallel nice-10 jobs 3 samples per 3.2 s window, 0 skipped, 23 ms
-  last scan p50, service CPU 1.88%, RSS 14.54 MiB; aggregate counts/timings
-  only, no process rows/PIDs/comm/cmdline/paths/tokens/secrets). Validated by
+  (`trich-top-bench/v1`, clean capture at task-branch commit `67e7e2f` atop
+  main `1f6498e` on 2026-12-25, headless Weston 1024×640@1, deterministic
+  120-process procfs fixture, 2 runs; loadavg `0.61/0.86/1.37` →
+  `0.66/0.86/1.35`; separate metrics: idle default-interval service CPU 1.25%
+  p50 / RSS 15.48 MiB, host CPU 0.31% / RSS 16.52 MiB; top `c` update service
+  total 10.27 ms / render 3.22 ms / commit 0.013 ms / input→frame 26.27 ms;
+  editor typing RTT with top split open 7.56 ms service / 4.27 ms render /
+  34.94 ms input→frame; sampling under 3 parallel nice-10 jobs 3 samples per
+  3.2 s window, 0 skipped, 6 ms last scan p50, service CPU 0.63%, RSS
+  14.30 MiB; aggregate counts/timings only, no process
+  rows/PIDs/comm/cmdline/paths/tokens/secrets). Validated by
   `check-perf-provenance.mjs` path/token/typed-text audit.
 - `results/render-hotpath-010.json` / `render-hotpath-010.md` — todo 010
   post-change build-loop/latency/parity measurements and cache bounds.

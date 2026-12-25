@@ -1480,13 +1480,14 @@ fixture/manifest caveats.
 
 ## Built-in top/monitor performance evidence (todo 064)
 
-Date: 2026-12-24. Capture commit: `f4a9bc473dcd4716341684c8f32aee6bf4fb9d20`
-(clean task branch at capture). Source of truth: `bench/results/top-bench.json`
+Date: 2026-12-25. Capture commit: `67e7e2f09a84840cf31eee8fe1e818bfd3e6dc00`
+(clean task branch atop main `1f6498e` at capture; includes 070 symbol schema
+and 164 tier docs counts). Source of truth: `bench/results/top-bench.json`
 (schema `trich-top-bench/v1`; `bench/top-bench.mjs --runs 2 --json
 bench/results/top-bench.json`). Headless Weston 1024×640 @ scale 1, deterministic
 checked-in generated 120-process procfs fixture (`generate-large.mjs`), Go
 context service + real C host, default `top.intervalMs` 1000 (no explicit
-`--proc-tick-ms`), loadavg `2.20/1.54/1.44` → `2.89/1.73/1.50`, 2 measured
+`--proc-tick-ms`), loadavg `0.61/0.86/1.37` → `0.66/0.86/1.35`, 2 measured
 runs, temp fixtures removed. Aggregate counts/timings only: no process rows,
 PIDs/comm/cmdlines/environment, paths, tokens or secrets are recorded.
 
@@ -1498,16 +1499,17 @@ node bench/top-bench.mjs --runs 2 --json bench/results/top-bench.json
 
 | Metric | p50 (2 runs) | min / max | Notes |
 | --- | ---: | ---: | --- |
-| Monitor idle service CPU / RSS (default 1000 ms interval) | 0.94% / 15.85 MiB | 0.94–1.25% / 15.85–15.86 MiB | 3.2 s window, 3 live `processes-update` logs per window; peak RSS same |
-| Monitor idle host CPU / RSS | 0.62% / 16.42 MiB | 0.62–0.63% / 16.42–16.98 MiB | attached host showing top, no input |
-| Top `c` update service total RTT | 5.03 ms | 5.03–5.81 ms | 7 command-mode toggles/run, 0 dropped inputs/frames |
-| Top update render / commit / input→frame | 3.48 ms / 0.02 ms / 19.69 ms | 3.48–4.07 / 0.02–0.02 / 19.69–21.28 ms | frame render 3.76 ms / frame flush 0.012 ms p50 |
-| Editor typing RTT with live top split open | 6.46 ms service RTT / 5.60 ms render | 6.46–7.69 / 5.60–6.28 ms | editable focused, 24 text inputs, top pane live, 0 conflicts/drops; input→frame 23.28 ms p50 |
-| Sampling under 3 parallel nice-10 CPU/mem jobs | 3 samples / 3.2 s, 0 skipped, 23 ms last scan | 3–3 samples, 23–25 ms | service CPU 1.88% p50, RSS peak 14.54 MiB p50; host busy 65.6% p50 / 75% max |
+| Monitor idle service CPU / RSS (default 1000 ms interval) | 1.25% / 15.48 MiB | 1.25–1.56% / 15.48–15.54 MiB | 3.2 s window, 3 live `processes-update` logs per window; peak RSS same |
+| Monitor idle host CPU / RSS | 0.31% / 16.52 MiB | 0.31–0.31% / 16.52–17.16 MiB | attached host showing top, no input |
+| Top `c` update service total RTT | 10.27 ms | 10.27–10.96 ms | 7 command-mode toggles/run, 0 dropped inputs/frames |
+| Top update render / commit / input→frame | 3.22 ms / 0.013 ms / 26.27 ms | 3.22–6.51 / 0.013–0.023 / 26.27–27.56 ms | frame render 3.30 ms / frame flush 0.012 ms p50 |
+| Editor typing RTT with live top split open | 7.56 ms service RTT / 4.27 ms render | 7.56–8.91 / 4.27–4.74 ms | editable focused, 24 text inputs, top pane live, 0 conflicts/drops; input→frame 34.94 ms p50 |
+| Sampling under 3 parallel nice-10 CPU/mem jobs | 3 samples / 3.2 s, 0 skipped, 6 ms last scan | 3–3 samples, 6–7 ms | service CPU 0.63% p50, RSS peak 14.30 MiB p50; host busy 38.8% p50 / 38.9% max |
 
 Sampling stayed at the default 1 Hz cadence with no backoff/coalescing under
 the parallel load (`sample_delta=3`, `skipped_backoff=0`,
-`samples_coalesced=0`), and the top-update path is dominated by the ~3.5 ms
-1024×640 host render/commit rather than config/reload work. Numbers are from
-the shared throttled container CPU and are valid for relative regression
-tracking; absolute values on a daily-driver host will differ.
+`samples_coalesced=0`); per-scan duration stayed <=7 ms, and the top-update
+path is dominated by the ~3.2–4.3 ms 1024×640 host render/commit rather than
+config/reload work. Numbers are from the shared throttled container CPU and
+are valid for relative regression tracking; absolute values on a daily-driver
+host will differ.
