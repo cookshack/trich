@@ -1601,53 +1601,25 @@ func (s *contextService) handleContainerClose(req *JsonVal, id any, audit *audit
 			map[string]any{"op": "code-session", "action": "close", "buffer_id": bufferID})
 		return
 	}
-	if entry.AdapterID == "" {
-		entry.AdapterID = dynamicAdapterID(entry.BufferID)
+	effectiveAdapter := entry.AdapterID
+	if effectiveAdapter == "" {
+		effectiveAdapter = dynamicAdapterID(entry.BufferID)
 	}
-	if requestedAdapter != "" && requestedAdapter != entry.AdapterID {
+	if requestedAdapter != "" && requestedAdapter != effectiveAdapter {
 		s.respondError(id, "invalid_request", "adapter_id does not match buffer_id", audit,
 			map[string]any{"op": "code-session", "action": "close", "buffer_id": bufferID})
 		return
 	}
-	if s.supervisor == nil || s.supervisor.available() == false {
-		msg := "container supervisor is not available"
-		if s.supervisor != nil && s.supervisor.unavailable != "" {
-			msg = s.supervisor.unavailable
-		}
-		s.respondError(id, "supervisor_error", s.sanitizeContainerError(msg), audit,
-			map[string]any{"op": "code-session", "action": "close",
-				"buffer_id": bufferID, "adapter_id": entry.AdapterID})
-		return
-	}
-	if entry.cancel != nil {
-		entry.cancel()
-	}
-	stopReq := containerSupervisorRequest{
-		Schema:      "trich-opencode-buffer-request/v1",
-		Action:      "stop",
-		RuntimeKind: s.containerCfg.runtimeKind,
-		ContextID:   s.contextID,
-		BufferID:    entry.BufferID,
-		WorkspaceID: entry.WorkspaceID,
-		Work:        entry.WorkAbs,
-		Mounts:      entry.Mounts,
-		MountsHash:  entry.MountsHash,
-	}
-	_, serr := s.supervisor.invoke(context.Background(), "stop", stopReq)
+	adapterID, containerName, serr := s.stopContainerEntry(entry)
 	if serr != nil {
 		s.respondError(id, "supervisor_error", s.sanitizeContainerError(serr.message), audit,
 			map[string]any{"op": "code-session", "action": "close",
-				"buffer_id": bufferID, "adapter_id": entry.AdapterID,
-				"container": entry.Container})
+				"buffer_id": bufferID, "adapter_id": adapterID,
+				"container": containerName})
 		return
 	}
-	adapterID := entry.AdapterID
-	containerName := entry.Container
-	s.removeDynamicAdapter(adapterID)
 	closedViews := s.removeContainerViews(entry.BufferID, adapterID)
-	entry.closed = true
-	entry.Secrets = nil
-	delete(s.containers, entry.BufferID)
+	s.finalizeContainerClose(entry, adapterID)
 	s.seq++
 	snap := s.makeSnapshot(audit)
 	s.respond(id, map[string]any{
@@ -1662,6 +1634,56 @@ func (s *contextService) handleContainerClose(req *JsonVal, id any, audit *audit
 		"focus":           s.vm.focus,
 	}, audit)
 	s.publish(snap)
+}
+
+// stopContainerEntry performs the shared supervisor stop preflight for
+// code-session close and close-buffer. It does not remove views/adapters/
+// container entries or mutate layouts/seq; callers finalize only after the
+// supervisor reports success so unavailable/failed stops stay no-mutation.
+func (s *contextService) stopContainerEntry(entry *containerBuffer) (string, string, *supervisorError) {
+	if entry == nil {
+		return "", "", nil
+	}
+	adapterID := entry.AdapterID
+	if adapterID == "" {
+		adapterID = dynamicAdapterID(entry.BufferID)
+	}
+	containerName := entry.Container
+	if s.supervisor == nil || s.supervisor.available() == false {
+		msg := "container supervisor is not available"
+		if s.supervisor != nil && s.supervisor.unavailable != "" {
+			msg = s.supervisor.unavailable
+		}
+		return adapterID, containerName, &supervisorError{code: "supervisor_unavailable", message: msg}
+	}
+	stopReq := containerSupervisorRequest{
+		Schema:      "trich-opencode-buffer-request/v1",
+		Action:      "stop",
+		RuntimeKind: s.containerCfg.runtimeKind,
+		ContextID:   s.contextID,
+		BufferID:    entry.BufferID,
+		WorkspaceID: entry.WorkspaceID,
+		Work:        entry.WorkAbs,
+		Mounts:      entry.Mounts,
+		MountsHash:  entry.MountsHash,
+	}
+	if entry.cancel != nil {
+		entry.cancel()
+	}
+	_, serr := s.supervisor.invoke(context.Background(), "stop", stopReq)
+	return adapterID, containerName, serr
+}
+
+// finalizeContainerClose removes the dynamic adapter, marks the entry closed,
+// clears secrets and drops the container map entry after a successful stop.
+func (s *contextService) finalizeContainerClose(entry *containerBuffer, adapterID string) {
+	if entry == nil {
+		return
+	}
+	s.removeDynamicAdapter(adapterID)
+	entry.closed = true
+	entry.Secrets = nil
+	delete(s.containers, entry.BufferID)
 }
 
 func (s *contextService) removeContainerViews(bufferID, adapterID string) []string {

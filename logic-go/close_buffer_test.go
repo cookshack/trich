@@ -533,21 +533,41 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 		t.Fatal("default close Dir left view/index present")
 	}
 
-	// Non-editable external Code view: unsupported no-op, no teardown/corruption.
+	// External Code view (static adapter, no container entry): close removes the
+	// Code buffer/view(s)/index and falls back to a deterministic live view; no
+	// adapter-wide close or unrelated view removal happens.
 	ext := svc.vm.createExternalView("fake-adapter", "Fake", "ses_close_safe", "", "Code", "build", "main", svc.core)
 	if ext == nil {
 		t.Fatal("createExternalView nil")
 	}
 	seq = svc.seq
-	events = ioc.eventCount()
 	r = closeBufferReq(t, svc, ioc,
 		`{"v":1,"id":"close-code","op":"close-buffer","view":"`+ext.ID+`"}`)
-	if r["ok"] != false || r["code"] != "unsupported_view_kind" ||
-		r["kind"] != "external-stream" || r["no_mutation"] != true {
+	if r["ok"] != true || r["action"] != "close-buffer" || r["changed"] != true ||
+		r["closed_view_id"] != ext.ID || r["closed_kind"] != "external-stream" ||
+		r["closed_session"] != "ses_close_safe" ||
+		r["closed_adapter"] != "Fake" ||
+		r["closed_adapter_id"] != "fake-adapter" ||
+		r["container_stopped"] != false || r["fallback_created"] != false {
 		t.Fatalf("close Code response = %v", r)
 	}
-	if svc.seq != seq || ioc.eventCount() != events || svc.vm.byID[ext.ID] == nil {
-		t.Fatalf("close Code mutated state")
+	if svc.seq != seq+1 || svc.vm.byID[ext.ID] != nil ||
+		svc.vm.findExternal("fake-adapter", "ses_close_safe") != nil {
+		t.Fatalf("close Code did not clean view/index/seq: seq %d->%d byID=%v",
+			seq, svc.seq, svc.vm.byID[ext.ID] != nil)
+	}
+	for _, id := range svc.vm.ringSnapshot() {
+		if id == ext.ID {
+			t.Fatalf("closed Code still in ring: %v", svc.vm.ringSnapshot())
+		}
+	}
+	for _, p := range svc.vm.allAreaPanes() {
+		if p.View == ext.ID {
+			t.Fatalf("closed Code still in pane %s", p.ID)
+		}
+	}
+	if svc.vm.focus == "" || svc.vm.focus == ext.ID || svc.vm.byID[svc.vm.focus] == nil {
+		t.Fatalf("close Code fallback focus = %q", svc.vm.focus)
 	}
 
 	// Read-only role: structured capability_denied, no mutation/seq bump.
@@ -573,5 +593,388 @@ func TestCloseBufferErrorsAndNonEditableReadOnlySafety(t *testing.T) {
 	if ro.seq != roSeq || roIO.eventCount() != roEvents ||
 		findBuffer(ro.core, "a.txt") < 0 || ro.vm.byID[roRec.ID] == nil {
 		t.Fatal("read-only close-buffer mutated state")
+	}
+}
+
+func newCloseAllTestService(t *testing.T, work string) (*contextService, *revealCaptureIO) {
+	t.Helper()
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-close-all", "edit", 8)
+	t.Cleanup(func() { svc.closeAsync() })
+	svc.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"edit"}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("hello failed: %v", r)
+	}
+	return svc, ioc
+}
+
+func writeCloseSupervisor(t *testing.T, dir, logPath string, fail bool) string {
+	t.Helper()
+	path := filepath.Join(dir, "fake-supervisor")
+	script := "#!/bin/sh\npayload=$(cat)\n"
+	if logPath != "" {
+		script += fmt.Sprintf("{ printf 'ARGS:%%s\\n' \"$*\"; printf 'STDIN:%%s\\n' \"$payload\"; } >> \"%s\"\n", logPath)
+	}
+	if fail {
+		script += "printf 'stop failed url=http://127.0.0.1:9/x path=/tmp/secret-dir/file token=SUP_TOKEN_SECRET_141\\n' >&2\nexit 1\n"
+	} else {
+		script += "printf '{\"schema\":\"trich-opencode-buffer/v1\",\"ok\":true,\"stopped\":true}\\n'\n"
+	}
+	if err := os.WriteFile(path, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func addCloseContainerFixture(t *testing.T, svc *contextService, work, bufferID, sessionID, containerName string, secrets []string) (*serviceViewRec, *containerBuffer, string) {
+	t.Helper()
+	adapterID := dynamicAdapterID(bufferID)
+	display := dynamicDisplayName(bufferID)
+	rec := svc.vm.createExternalView(adapterID, display, sessionID, "", "Session "+bufferID, "build", "main", svc.core)
+	rec.Surface = "code-session"
+	rec.Title = "Code: " + containerName
+	ext := rec.External
+	ext.adapterRef = adapterID
+	ext.Adapter = display
+	ext.AdapterID = adapterID
+	ext.BufferID = bufferID
+	ext.SessionID = sessionID
+	ext.ContainerRef = containerName
+	ext.bufferWork = work
+	rec.currentDir = work
+	if svc.adapters == nil {
+		svc.adapters = newAdapterRegistry()
+	}
+	svc.adapters.add(&adapterEntry{
+		ID: adapterID, Name: display, Adapter: &fixtureAdapter{name: display},
+		Dynamic: true, BufferID: bufferID,
+	})
+	entry := &containerBuffer{
+		BufferID: bufferID, WorkspaceID: bufferID, AdapterID: adapterID,
+		DisplayName: display, WorkRel: work, WorkAbs: work,
+		Mounts: []containerMount{}, MountsHash: mountsHash([]containerMount{}),
+		Container: containerName, ViewID: rec.ID, ViewIDs: []string{rec.ID},
+		SessionIDs: []string{sessionID}, State: "attached", Secrets: secrets,
+	}
+	svc.containers[bufferID] = entry
+	return rec, entry, adapterID
+}
+
+func TestCloseBufferCodeStaticViewsRestoreAndIndependence(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	svc, ioc := newRestoreAuditService(t, work, "command", "ctx-close-code-restore", restorePath, nil)
+	r := restoreAuditReq(t, svc, ioc, map[string]any{
+		"id": "open-a", "op": "open-file", "path": "a.txt",
+	})
+	if r["ok"] != true {
+		t.Fatalf("open a failed: %v", r)
+	}
+	aID, _ := r["view_id"].(string)
+	ext1 := svc.vm.createExternalView("static-a", "Static A", "ses_static_1", "", "One", "build", "main", svc.core)
+	ext2 := svc.vm.createExternalView("static-a", "Static A", "ses_static_2", "", "Two", "build", "main", svc.core)
+	if ext1 == nil || ext2 == nil {
+		t.Fatal("create external views failed")
+	}
+	seq := svc.seq
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-code","op":"close-buffer","view":"`+ext1.ID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != "external-stream" ||
+		r["closed_session"] != "ses_static_1" ||
+		r["closed_adapter"] != "Static A" || r["closed_adapter_id"] != "static-a" ||
+		r["container_stopped"] != false || r["changed"] != true {
+		t.Fatalf("close static Code response = %v", r)
+	}
+	if svc.seq != seq+1 {
+		t.Fatalf("close static Code did not advance seq: seq %d->%d",
+			seq, svc.seq)
+	}
+	if svc.vm.byID[ext1.ID] != nil || svc.vm.findExternal("static-a", "ses_static_1") != nil {
+		t.Fatal("closed static Code view/index remains")
+	}
+	if svc.vm.byID[ext2.ID] == nil || svc.vm.findExternal("static-a", "ses_static_2") == nil {
+		t.Fatal("closing one static Code session removed an unrelated session")
+	}
+	if svc.vm.byID[aID] == nil {
+		t.Fatal("closing static Code removed editable buffer")
+	}
+	closedIDs := responseStringSlice(t, r, "closed_view_ids")
+	if len(closedIDs) != 1 || closedIDs[0] != ext1.ID {
+		t.Fatalf("closed_view_ids = %v", closedIDs)
+	}
+	for _, p := range svc.vm.allAreaPanes() {
+		if p.View == ext1.ID {
+			t.Fatalf("closed static Code still in pane %s", p.ID)
+		}
+		for _, h := range p.History {
+			if h == ext1.ID {
+				t.Fatalf("closed static Code still in pane %s history", p.ID)
+			}
+		}
+	}
+	for _, id := range svc.vm.ringSnapshot() {
+		if id == ext1.ID {
+			t.Fatalf("closed static Code still in ring: %v", svc.vm.ringSnapshot())
+		}
+	}
+	data := saveRestoreAudit(t, svc, ioc, restorePath)
+	text := string(data)
+	if strings.Contains(text, ext1.ID) || strings.Contains(text, "ses_static_1") {
+		t.Fatalf("restore retained closed Code refs: %s", text)
+	}
+	if !strings.Contains(text, ext2.ID) || !strings.Contains(text, "ses_static_2") {
+		t.Fatalf("restore lost live other Code session: %s", text)
+	}
+	restored, rio := newRestoreAuditService(t, work, "command", "ctx-close-code-restore", restorePath, nil)
+	if loaded, err := restored.loadRestoreIfExists(restorePath); err != nil || loaded == false {
+		t.Fatalf("restoring after closed Code failed: loaded=%v err=%v", loaded, err)
+	}
+	if restored.vm.byID[ext1.ID] != nil || restored.vm.byID[ext2.ID] == nil {
+		t.Fatalf("restored Code refs wrong: closed=%v live=%v", restored.vm.byID[ext1.ID] != nil, restored.vm.byID[ext2.ID] != nil)
+	}
+	_ = rio
+}
+
+func TestCloseBufferCodeContainerStopSuccessMultipleViews(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newCloseAllTestService(t, work)
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	logPath := filepath.Join(t.TempDir(), "stop.log")
+	sup := writeCloseSupervisor(t, t.TempDir(), logPath, false)
+	svc.supervisor = &supervisorClient{path: sup}
+
+	ext1, entry1, adapterID := addCloseContainerFixture(t, svc, work, "buf-one", "ses_one", "c-one", []string{"secret-one"})
+	dup := svc.vm.newView(viewKindExternal, "code-session", "Code: dup")
+	dup.External = newExternalViewState(dup.ID, "ses_one_dup", "", "main", "main", "Dup", "build")
+	dup.External.adapterRef = adapterID
+	dup.External.Adapter = ext1.External.Adapter
+	dup.External.AdapterID = adapterID
+	dup.External.BufferID = "buf-one"
+	dup.External.ContainerRef = "c-one"
+	svc.vm.registerExternal(adapterID, "ses_one_dup", dup)
+	svc.vm.appendViewAsTab(svc.core, dup.ID, false)
+	entry1.ViewIDs = append(entry1.ViewIDs, dup.ID)
+	ext2, entry2, adapter2 := addCloseContainerFixture(t, svc, work, "buf-two", "ses_two", "c-two", []string{"secret-two"})
+
+	seq := svc.seq
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-container","op":"close-buffer","view":"`+ext1.ID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != "external-stream" ||
+		r["closed_session"] != "ses_one" || r["closed_external_buffer"] != "buf-one" ||
+		r["container_stopped"] != true || r["closed_container"] != "c-one" ||
+		r["changed"] != true {
+		t.Fatalf("close container Code response = %v", r)
+	}
+	closed := responseStringSlice(t, r, "closed_view_ids")
+	if len(closed) != 2 || (closed[0] != ext1.ID && closed[1] != ext1.ID) ||
+		(closed[0] != dup.ID && closed[1] != dup.ID) {
+		t.Fatalf("closed_view_ids = %v, want %s and %s", closed, ext1.ID, dup.ID)
+	}
+	if svc.seq != seq+1 {
+		t.Fatalf("close container seq = %d, want %d", svc.seq, seq+1)
+	}
+	if svc.vm.byID[ext1.ID] != nil || svc.vm.byID[dup.ID] != nil ||
+		svc.vm.findExternal(adapterID, "ses_one") != nil ||
+		svc.vm.findExternal(adapterID, "ses_one_dup") != nil {
+		t.Fatal("closed container views remain indexed")
+	}
+	if !entry1.closed || entry1.Secrets != nil || svc.containerEntry("buf-one") != nil {
+		t.Fatalf("closed container entry not finalized: closed=%v secrets=%v entry=%v",
+			entry1.closed, entry1.Secrets != nil, svc.containerEntry("buf-one"))
+	}
+	if svc.adapters.get(adapterID) != nil {
+		t.Fatal("closed container dynamic adapter remains registered")
+	}
+	if svc.vm.byID[ext2.ID] == nil || svc.vm.findExternal(adapter2, "ses_two") == nil {
+		t.Fatal("closing one Code container removed unrelated Code session")
+	}
+	if entry2.closed || entry2.Secrets == nil || svc.containerEntry("buf-two") != entry2 ||
+		svc.adapters.get(adapter2) == nil {
+		t.Fatal("closing one Code container corrupted unrelated container entry")
+	}
+	if svc.vm.byID[aID] == nil || svc.vm.focus == "" || svc.vm.focus == ext1.ID || svc.vm.focus == dup.ID {
+		t.Fatalf("fallback focus after container close = %q", svc.vm.focus)
+	}
+	logData, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logText := string(logData)
+	if !strings.Contains(logText, "ARGS:stop ") || !strings.Contains(logText, `"action":"stop"`) ||
+		!strings.Contains(logText, `"buffer_id":"buf-one"`) {
+		t.Fatalf("supervisor stop request missing: %s", logText)
+	}
+	if strings.Contains(logText, "buf-two") {
+		t.Fatalf("supervisor stop targeted unrelated buffer: %s", logText)
+	}
+	_ = ioc
+}
+
+func TestCloseBufferCodeContainerStopFailureUnavailableAndLastBuffer(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newCloseAllTestService(t, work)
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	logPath := filepath.Join(t.TempDir(), "stop-fail.log")
+	sup := writeCloseSupervisor(t, t.TempDir(), logPath, true)
+	svc.supervisor = &supervisorClient{path: sup}
+	ext, entry, adapterID := addCloseContainerFixture(t, svc, work, "buf-fail", "ses_fail", "c-fail", []string{"SUP_TOKEN_SECRET_141"})
+	seq := svc.seq
+	events := ioc.eventCount()
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-fail","op":"close-buffer","view":"`+ext.ID+`"}`)
+	if r["ok"] != false || r["code"] != "supervisor_error" || r["no_mutation"] != true ||
+		r["reason"] != "supervisor_stop_failed" {
+		t.Fatalf("close stop-failure response = %v", r)
+	}
+	errText, _ := r["error"].(string)
+	for _, leak := range []string{"SUP_TOKEN_SECRET_141", "/tmp/", "http://", "secret-dir"} {
+		if strings.Contains(errText, leak) {
+			t.Fatalf("stop-failure error leaked %q: %q", leak, errText)
+		}
+	}
+	if svc.seq != seq || ioc.eventCount() != events || svc.vm.byID[ext.ID] == nil ||
+		entry.closed || entry.Secrets == nil || svc.containerEntry("buf-fail") != entry ||
+		svc.adapters.get(adapterID) == nil || svc.vm.byID[aID] == nil {
+		t.Fatalf("stop-failure partial mutation: seq %d->%d events %d->%d view=%v entry=%v/%v adapter=%v",
+			seq, svc.seq, events, ioc.eventCount(), svc.vm.byID[ext.ID] != nil,
+			entry.closed, svc.containerEntry("buf-fail") != nil,
+			svc.adapters.get(adapterID) != nil)
+	}
+
+	// Supervisor unavailable: structured supervisor_error, no mutation/no stop.
+	svc.supervisor = &supervisorClient{unavailable: "container supervisor is not available"}
+	seq = svc.seq
+	events = ioc.eventCount()
+	r = closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-unavail","op":"close-buffer","view":"`+ext.ID+`"}`)
+	if r["ok"] != false || r["code"] != "supervisor_error" || r["no_mutation"] != true ||
+		r["reason"] != "supervisor_unavailable" {
+		t.Fatalf("close unavailable response = %v", r)
+	}
+	if svc.seq != seq || ioc.eventCount() != events || svc.vm.byID[ext.ID] == nil ||
+		entry.closed || svc.containerEntry("buf-fail") != entry {
+		t.Fatal("supervisor-unavailable close mutated state")
+	}
+
+	// Final Code buffer: last_buffer refusal happens before supervisor stop.
+	lastWork := t.TempDir()
+	lastSvc, lastIO := newCloseAllTestService(t, lastWork)
+	lastLog := filepath.Join(t.TempDir(), "stop-last.log")
+	lastSvc.supervisor = &supervisorClient{path: writeCloseSupervisor(t, t.TempDir(), lastLog, false)}
+	lastExt, lastEntry, lastAdapter := addCloseContainerFixture(t, lastSvc, lastWork, "buf-last", "ses_last", "c-last", []string{"last-secret"})
+	lastSeq := lastSvc.seq
+	lastEvents := lastIO.eventCount()
+	r = closeBufferReq(t, lastSvc, lastIO,
+		`{"v":1,"id":"close-last","op":"close-buffer","view":"`+lastExt.ID+`"}`)
+	if r["ok"] != false || r["reason"] != "last_buffer" || r["no_mutation"] != true {
+		t.Fatalf("last Code close response = %v", r)
+	}
+	if lastSvc.seq != lastSeq || lastIO.eventCount() != lastEvents ||
+		lastSvc.vm.byID[lastExt.ID] == nil || lastEntry.closed ||
+		lastSvc.containerEntry("buf-last") != lastEntry ||
+		lastSvc.adapters.get(lastAdapter) == nil {
+		t.Fatal("last Code buffer refusal mutated state")
+	}
+	if _, err := os.Stat(lastLog); !os.IsNotExist(err) {
+		t.Fatalf("last Code buffer refusal invoked supervisor stop: %v", err)
+	}
+}
+
+func TestCloseBufferOutputAndProcessesViews(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newShellTestService(t, work, "edit")
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	pidFile := filepath.Join(work, "shell.pid")
+	viewID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-long", "op": "shell-run", "surface": "shell",
+		"command": "echo $$ > shell.pid; exec sleep 30",
+	})
+	rec := shellOutputView(t, svc, viewID)
+	out := rec.Output
+	pidDeadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(pidFile); err == nil {
+			break
+		}
+		if time.Now().After(pidDeadline) {
+			t.Fatal("shell child did not write pid file")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	seq := svc.seq
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-shell","op":"close-buffer","view":"`+viewID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != viewKindOutput ||
+		r["output_terminated"] != true || r["changed"] != true {
+		t.Fatalf("close output response = %v", r)
+	}
+	if svc.seq != seq+1 || svc.vm.byID[viewID] != nil || svc.vm.byID[aID] == nil {
+		t.Fatalf("close output state wrong: seq %d->%d view=%v a=%v",
+			seq, svc.seq, svc.vm.byID[viewID] != nil, svc.vm.byID[aID] != nil)
+	}
+	if out.cancel != nil || !out.cancelSent || out.Running {
+		t.Fatalf("closed output state not canceled: cancel=%v sent=%v running=%v",
+			out.cancel != nil, out.cancelSent, out.Running)
+	}
+	done := make(chan struct{})
+	go func() {
+		svc.shellWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("closing output view did not terminate shell process")
+	}
+	for _, p := range svc.vm.allAreaPanes() {
+		if p.View == viewID {
+			t.Fatalf("closed output view still in pane %s", p.ID)
+		}
+	}
+
+	// Processes/top view close removes its record and stops the sampler.
+	pwork := t.TempDir()
+	writeCloseTestFiles(t, pwork, "a.txt")
+	pSvc, pIO := newProcTestService(t, pwork, procFixturePath(t, "tricky"), "edit", "host", true)
+	defer pSvc.closeAsync()
+	r = procCall(t, pSvc, pIO, `{"v":1,"id":"open-a","op":"open-file","path":"a.txt"}`)
+	if r["ok"] != true {
+		t.Fatalf("open-a in proc service failed: %v", r)
+	}
+	r = procCall(t, pSvc, pIO, `{"v":1,"id":"top","op":"top"}`)
+	if r["ok"] != true {
+		t.Fatalf("top failed: %v", r)
+	}
+	topID, _ := r["view_id"].(string)
+	if topID == "" {
+		topID = pSvc.vm.focus
+	}
+	topRec := pSvc.vm.byID[topID]
+	if topRec == nil || topRec.Kind != viewKindProcesses {
+		t.Fatalf("top view missing: %q %#v", topID, topRec)
+	}
+	pSvc.procManualTick = false
+	pSvc.startProcessesLiveSampler()
+	if pSvc.procSampler == nil {
+		t.Fatal("processes sampler did not start")
+	}
+	pSeq := pSvc.seq
+	r = procCall(t, pSvc, pIO, `{"v":1,"id":"close-top","op":"close-buffer","view":"`+topID+`"}`)
+	if r["ok"] != true || r["closed_kind"] != viewKindProcesses ||
+		r["closed_view_id"] != topID || r["changed"] != true {
+		t.Fatalf("close processes response = %v", r)
+	}
+	if pSvc.seq != pSeq+1 || pSvc.vm.byID[topID] != nil ||
+		pSvc.processesSingleton() != nil || pSvc.procSampler != nil {
+		t.Fatalf("close processes cleanup wrong: seq %d->%d view=%v singleton=%v sampler=%v",
+			pSeq, pSvc.seq, pSvc.vm.byID[topID] != nil,
+			pSvc.processesSingleton() != nil, pSvc.procSampler != nil)
+	}
+	if pSvc.vm.focus == "" || pSvc.vm.focus == topID || pSvc.vm.byID[pSvc.vm.focus] == nil {
+		t.Fatalf("close processes fallback focus = %q", pSvc.vm.focus)
 	}
 }

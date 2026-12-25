@@ -1011,14 +1011,19 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 	s.publish(snap)
 }
 
-// handleCloseBuffer implements Trich's `close buffer`: remove the targeted
-// editable buffer from core.Buffers, remove every editable view record for
-// that buffer from layout/history/ring/focus, and repair affected panes
-// deterministically. Other buffers keep their ids/text/undo/point/modified.
-// Closed views never remain referenced by layout/state/restore; if a pane would
-// become empty it takes the next live ring/stable view, or a fresh blank
-// *scratch* editable buffer/view when no live view remains. Non-editable views
-// and read-only roles are structured no-ops with no mutation or seq bump.
+// handleCloseBuffer implements Trich's `close buffer` for every service
+// buffer/view kind: editable document buffers, Dir listings, rendered
+// Markdown, persistent built-in views, Code/external sessions (static and
+// container-backed), shell/compile output views and top/processes views. It
+// removes the target buffer's view record(s) from layout/history/ring/focus
+// and repairs affected panes deterministically. Code container-backed views
+// stop their own container through the shared code-session supervisor stop
+// path (failures stay structured no-mutation); output views cancel/terminate
+// their owning shell run; processes views stop the sampler when unreferenced.
+// Other buffers/sessions keep their ids/text/undo/point/modified and never
+// lose their containers. Closed views never remain referenced by
+// layout/state/restore. Read-only roles and final-buffer close stay
+// structured no-ops with no mutation or seq bump.
 func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
@@ -1050,33 +1055,62 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			map[string]any{"op": "close-buffer", "no_mutation": true})
 		return
 	}
-	if target.Kind != viewKindEditable && target.Kind != viewKindListing &&
-		target.Kind != viewKindMarkdown && target.Kind != viewKindBuiltin {
+	closableKind := target.Kind == viewKindEditable ||
+		target.Kind == viewKindListing || target.Kind == viewKindMarkdown ||
+		target.Kind == viewKindBuiltin || target.Kind == viewKindExternal ||
+		target.Kind == viewKindOutput || target.Kind == viewKindProcesses
+	if !closableKind {
 		s.respondError(id, "unsupported_view_kind",
-			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing, rendered Markdown and persistent built-in buffers only",
+			fmt.Sprintf("view %s (%s) is not closable; close-buffer supports editable document, Dir listing, rendered Markdown, persistent built-in, Code/external, shell/compile output and top/processes buffers",
 				target.ID, target.Kind),
 			audit, map[string]any{
-				"view_id":     target.ID,
-				"kind":        target.Kind,
-				"op":          "close-buffer",
-				"editable":    false,
-				"supported":   []string{viewKindEditable, viewKindListing, viewKindMarkdown, viewKindBuiltin},
+				"view_id":  target.ID,
+				"kind":     target.Kind,
+				"op":       "close-buffer",
+				"editable": false,
+				"supported": []string{viewKindEditable, viewKindListing,
+					viewKindMarkdown, viewKindBuiltin, viewKindExternal,
+					viewKindOutput, viewKindProcesses},
 				"no_mutation": true,
 			})
 		return
 	}
 
 	// There is always at least one live buffer: closing the final remaining
-	// buffer/view is refused without mutation. Every buffer carries its own cwd;
-	// there is no empty-context launch fallback after startup.
+	// buffer/view is refused without mutation for every kind (including Code,
+	// output and processes) before any container stop or process teardown.
 	wouldClose := map[string]bool{}
-	if target.Kind == viewKindEditable {
+	switch target.Kind {
+	case viewKindEditable:
 		for _, rec := range s.vm.views {
 			if rec != nil && rec.Kind == viewKindEditable && rec.BufferID == target.BufferID {
 				wouldClose[rec.ID] = true
 			}
 		}
-	} else {
+	case viewKindExternal:
+		targetExt := target.External
+		targetAdapter := ""
+		targetSession := ""
+		targetBuffer := ""
+		if targetExt != nil {
+			targetAdapter = extAdapterRef(targetExt)
+			targetSession = targetExt.SessionID
+			targetBuffer = targetExt.BufferID
+		}
+		for _, rec := range s.vm.views {
+			if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+				continue
+			}
+			sameBuffer := targetBuffer != "" &&
+				rec.External.BufferID == targetBuffer
+			sameSession := targetSession != "" &&
+				rec.External.SessionID == targetSession &&
+				extAdapterRef(rec.External) == targetAdapter
+			if sameBuffer || sameSession {
+				wouldClose[rec.ID] = true
+			}
+		}
+	default:
 		wouldClose[target.ID] = true
 	}
 	remaining := 0
@@ -1094,9 +1128,46 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 		return
 	}
 
+	// Code container-backed views share the code-session close supervisor stop
+	// contract. Preflight the stop before touching any view/layout state so a
+	// missing/failed supervisor is a structured no-mutation error (retryable);
+	// unrelated sessions/containers are never stopped.
+	var containerEntry *containerBuffer
+	containerAdapterID := ""
+	containerName := ""
+	containerStopped := false
+	if target.Kind == viewKindExternal && target.External != nil &&
+		target.External.BufferID != "" {
+		containerEntry = s.containerEntry(target.External.BufferID)
+		if containerEntry != nil {
+			adapterID, cname, serr := s.stopContainerEntry(containerEntry)
+			containerAdapterID = adapterID
+			containerName = cname
+			if serr != nil {
+				reason := "supervisor_stop_failed"
+				if serr.code == "supervisor_unavailable" {
+					reason = "supervisor_unavailable"
+				}
+				s.respondError(id, "supervisor_error",
+					s.sanitizeContainerError(serr.message), audit,
+					map[string]any{
+						"op": "close-buffer", "view_id": target.ID,
+						"buffer_id":   containerEntry.BufferID,
+						"adapter_id":  adapterID,
+						"container":   cname,
+						"no_mutation": true,
+						"reason":      reason,
+					})
+				return
+			}
+			containerStopped = true
+		}
+	}
+
 	closedSet := make(map[string]bool)
 	closedIDs := make([]string, 0, 1)
 	var buf *Buffer
+	outputTerminated := false
 	if target.Kind == viewKindEditable {
 		bufIdx := -1
 		for i, b := range s.core.Buffers {
@@ -1142,11 +1213,24 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			delete(s.fileBaselines, buf.ID)
 		}
 	} else {
-		// Dir listing and persistent built-in views are Trich buffers too:
-		// closing one removes its view record/indexes (and watcher state for
-		// Dir) without touching document buffers or the filesystem.
-		closedSet[target.ID] = true
-		closedIDs = append(closedIDs, target.ID)
+		// Dir listing, Markdown, persistent built-in, Code/external, output and
+		// processes views are Trich buffers too: closing removes their view
+		// record(s)/indexes and cleans up their owning runtime (Dir watcher,
+		// shell process, Code container/session, processes sampler) without
+		// touching unrelated document buffers/filesystem.
+		for _, rec := range s.vm.views {
+			if rec != nil && wouldClose[rec.ID] && !closedSet[rec.ID] {
+				closedSet[rec.ID] = true
+				closedIDs = append(closedIDs, rec.ID)
+			}
+		}
+		if closedSet[target.ID] == false {
+			closedSet[target.ID] = true
+			closedIDs = append(closedIDs, target.ID)
+		}
+		if target.Kind == viewKindOutput {
+			outputTerminated = cancelShellOutputForClose(target.Output)
+		}
 		s.vm.ensureRing()
 	}
 
@@ -1194,6 +1278,16 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 		}
 	}
 	s.vm.ringRemoveSet(closedSet)
+	if target.Kind == viewKindExternal {
+		s.vm.rebuildExternalIndex()
+	}
+	if target.Kind == viewKindProcesses && s.processesSingleton() == nil {
+		s.stopProcessesSampler()
+		s.procScanner = nil
+	}
+	if containerEntry != nil && containerStopped {
+		s.finalizeContainerClose(containerEntry, containerAdapterID)
+	}
 
 	// Repair every area tab/pane's history and collect panes that showed a
 	// closed view so they can take a deterministic fallback view.
@@ -1504,12 +1598,48 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 		fields["closed_markdown"] = TruncBytes(target.Markdown.SourcePath, 200)
 	} else if target.Kind == viewKindBuiltin && target.Builtin != nil {
 		fields["closed_builtin"] = target.Builtin.Surface
+	} else if target.Kind == viewKindExternal && target.External != nil {
+		ext := target.External
+		fields["closed_session"] = TruncBytes(ext.SessionID, 200)
+		fields["closed_adapter"] = TruncBytes(ext.Adapter, 200)
+		fields["closed_adapter_id"] = TruncBytes(extAdapterRef(ext), 200)
+		if ext.BufferID != "" {
+			fields["closed_external_buffer"] = TruncBytes(ext.BufferID, 200)
+		}
+		fields["container_stopped"] = containerStopped
+		if containerStopped {
+			fields["closed_container"] = TruncBytes(containerName, 200)
+		}
+	} else if target.Kind == viewKindOutput {
+		fields["closed_surface"] = TruncBytes(target.Surface, 40)
+		fields["output_terminated"] = outputTerminated
+	} else if target.Kind == viewKindProcesses {
+		fields["closed_surface"] = TruncBytes(target.Surface, 40)
 	}
 	if p := s.vm.activePaneState(); p != nil {
 		fields["pane"] = p.ID
 	}
 	s.respond(id, fields, audit)
 	s.publish(snap)
+}
+
+// cancelShellOutputForClose signals a running shell/compile output's owning
+// process group to terminate and marks the state closed. The view record is
+// removed by the caller so later shell events are ignored; already-closed
+// cancel channels are never closed twice.
+func cancelShellOutputForClose(out *shellViewState) bool {
+	if out == nil {
+		return false
+	}
+	wasRunning := out.Running
+	if out.cancel != nil && !out.cancelSent {
+		out.cancelSent = true
+		close(out.cancel)
+		wasRunning = true
+	}
+	out.cancel = nil
+	out.Running = false
+	return wasRunning
 }
 
 func validBuiltinSelected(v string) bool {
