@@ -11558,6 +11558,7 @@ int host_column_indicator_service_pane_geom(const Host *h,
     col0 = 0;
   host_column_indicator_geom(text_x0, content_y0, text_x1, content_bottom,
                              h->cell_w, h->line_h, s, col0 + 1, g);
+  g->focused = focused;
   return g->visible;
 }
 
@@ -11647,6 +11648,7 @@ int host_column_indicator_local_geom(const Host *h, int width_px,
   }
   host_column_indicator_geom(text_x0, content_y0, text_x1, content_bottom,
                              h->cell_w, h->line_h, s, col0 + 1, g);
+  g->focused = 1;
   return g->visible;
 }
 

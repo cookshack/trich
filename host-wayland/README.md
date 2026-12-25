@@ -190,6 +190,13 @@ no new dependencies.
   Dir headers, output busy/exit modelines, core/no-service, all four palettes
   and scale=2, while mode/save/close icons, labels, dir links and path text
   stay visible.
+- `tests/198-column-indicator.sh` — todo 167 Bred-style column indicator
+  overlay `C<col>`: focused editable pane top-right box geometry/colors/text
+  across motions/edits/tab stops/wide chars/h-scroll, 1-based display column,
+  pointer click-through, prompt panel + context menu precedence, split focus
+  swap and non-editable Dir hiding, all four palettes, scale=2, narrow/tiny
+  hide, core/no-service fallback, partial/full redraw PPM byte parity,
+  bounded content-free logs/hash and token/secret non-leak.
 - `tests/162-profile-go-cwd.sh` — todo 106 profile `go`/place target
   resolution follows the active buffer current directory (not the host
   `--work` root): custom profile `go`/place commands (home `:tmp/` place vs
@@ -1237,6 +1244,23 @@ M3-T6 rendering and routing:
   save/mode icon slots (no clickable modeline icon): status/echo/prompt/yell/
   execute text starts at the left margin, and a top-bar click outside window
   controls opens A-x.
+  Focused editable pane content also carries a small Bred `.bred-head-end`-style
+  column indicator overlay `C<col>` at the top-right of the content rect (todo
+  167), drawn after pane content/cursor and below prompts/overlays/context
+  menu/disk popup/scrollbars. `col` is the cursor's 1-based display/visual
+  column from the existing column helpers: tabs expand to 8-cell stops, wide
+  glyphs are 2 cells, combining marks 0 cells, and horizontal scroll does not
+  subtract from the document column (`C1` initial). Hidden for unfocused panes
+  and non-editable surfaces (Dir/Code/output/Markdown/processes/special/
+  utility), and hidden on narrow/tiny content rects instead of clipping or
+  overlapping. The overlay is non-interactive: it never consumes layout rows
+  or changes viewport/scroll math, and pointer hits pass through to content.
+  It uses `overlay_bg`/`status_bg` fill, `overlay_border` left+bottom accent
+  (Bred border-top/right none), and `text_emph` text across all palettes and
+  scale. Geometry is exposed in bounded content-free
+  `info host_column_indicator ...` logs and hashed into view/scene row
+  fingerprints so column/geometry changes dirty the overlay row for
+  partial/full redraw parity.
   Layout splits
   follow the service wire schema:
   orientation `horizontal` stacks panes top/bottom (Electron Bred **pane**

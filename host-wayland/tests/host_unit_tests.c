@@ -2054,6 +2054,96 @@ static void test_ruler_geometry(void) {
                                 &g), 1, "ruler geometry re-enabled");
 }
 
+static void test_column_indicator_geometry(void) {
+  HostColumnIndicatorGeom g;
+  HostColumnIndicatorGeom h2;
+  uint64_t seed = 1469598103934665603ULL;
+  uint64_t h1;
+  uint64_t hv;
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 1,
+                                       &g), 1, "indicator C1 visible");
+  CHECK_INT(g.visible, 1, "indicator visible flag");
+  CHECK_INT(g.col, 1, "indicator 1-based col");
+  CHECK_STR(g.text, "C1", "indicator C1 text");
+  CHECK_INT(g.text_cols, 2, "indicator C1 cols");
+  CHECK_INT(g.border, 1, "indicator scale1 border");
+  CHECK_INT(g.text_w, 20, "indicator C1 text width");
+  CHECK_INT(g.box_x1, 500, "indicator right aligned to clip");
+  CHECK_INT(g.box_x0, 476, "indicator C1 box x = x1 - 24");
+  CHECK_INT(g.box_y0, 50, "indicator box top = clip top");
+  CHECK_INT(g.box_y1, 69, "indicator box height = line_h");
+  CHECK_INT(g.text_x, 478, "indicator text x padded 2");
+  CHECK_INT(g.text_y, 50, "indicator text y = box y");
+  CHECK_INT(g.text_h, 19, "indicator text h = line_h");
+  CHECK_INT(g.content_x0, 100, "indicator content clip x0");
+  CHECK_INT(g.content_x1, 500, "indicator content clip x1");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 42,
+                                       &g), 1, "indicator C42 visible");
+  CHECK_STR(g.text, "C42", "indicator C42 text");
+  CHECK_INT(g.text_cols, 3, "indicator C42 cols");
+  CHECK_INT(g.box_x0, 466, "indicator C42 wider box");
+  CHECK_INT(g.text_x, 468, "indicator C42 text x");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 0,
+                                       &g), 1, "indicator nonpositive col clamps");
+  CHECK_INT(g.col, 1, "indicator col clamps to 1");
+  CHECK_STR(g.text, "C1", "indicator clamped text C1");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 250, 20.0, 38, 2, 10,
+                                       &g), 1, "indicator scale2 visible");
+  CHECK_INT(g.border, 2, "indicator scale2 border 2");
+  CHECK_STR(g.text, "C10", "indicator scale2 C10 text");
+  CHECK_INT(g.text_cols, 3, "indicator scale2 text cols");
+  CHECK_INT(g.text_w, 60, "indicator scale2 text width");
+  CHECK_INT(g.box_x0, 500 - (60 + 8), "indicator scale2 padded box x");
+  CHECK_INT(g.box_y1, 88, "indicator scale2 box height 38");
+  CHECK_INT(g.text_x, 436, "indicator scale2 text x pad4");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 120, 200, 10.0, 19, 1, 1,
+                                       &g), 0, "indicator narrow clip hidden");
+  CHECK_INT(g.visible, 0, "indicator narrow visible=0");
+  CHECK_INT(g.col, 1, "indicator narrow still measures col");
+  CHECK_STR(g.text, "C1", "indicator narrow still measures text");
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 60, 10.0, 19, 1, 1,
+                                       &g), 0, "indicator short clip hidden");
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 0.0, 19, 1, 1,
+                                       &g), 0, "indicator zero cell hidden");
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 0, 1, 1,
+                                       &g), 0, "indicator zero line_h hidden");
+  CHECK_INT(host_column_indicator_geom(500, 50, 100, 200, 10.0, 19, 1, 1,
+                                       &g), 0, "indicator inverted clip hidden");
+
+  memset(&g, 0, sizeof(g));
+  CHECK_INT(host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 1,
+                                       &g), 1, "indicator hash baseline geom");
+  memcpy(&h2, &g, sizeof(h2));
+  h1 = host_column_indicator_scene_hash(seed, &g);
+  hv = host_column_indicator_scene_hash(seed, &h2);
+  CHECK(h1 == hv, "indicator scene hash deterministic");
+  memset(&h2, 0, sizeof(h2));
+  host_column_indicator_geom(100, 50, 500, 200, 10.0, 19, 1, 2, &h2);
+  CHECK(h1 != host_column_indicator_scene_hash(seed, &h2),
+        "indicator scene hash changes with col/text");
+  memset(&h2, 0, sizeof(h2));
+  CHECK(h1 != host_column_indicator_scene_hash(seed, &h2),
+        "indicator scene hash changes visible vs hidden");
+  h2.visible = 1;
+  CHECK(host_column_indicator_scene_hash(seed, &h2) !=
+        host_column_indicator_scene_hash(seed, &g),
+        "indicator scene hash includes geometry");
+  memset(&h2, 0, sizeof(h2));
+  CHECK(host_column_indicator_scene_hash(seed, &h2) ==
+        host_column_indicator_scene_hash(seed, NULL),
+        "indicator hidden/null hash stable");
+}
+
 static void test_utility_ascii_helpers(void) {
   char out[512];
   char row[512];
@@ -2432,6 +2522,7 @@ int main(void) {
   test_docker_helpers();
   test_first_line_mode_detection();
   test_ruler_geometry();
+  test_column_indicator_geometry();
   test_utility_ascii_helpers();
   test_spell_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
