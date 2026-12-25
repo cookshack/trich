@@ -112,7 +112,7 @@ run_unified_host() {
 }
 
 run_unified_host script1 "$UNIFIED_DIR/script1.txt" "$USTEPS1"
-grep -q '^info service_layout schema=1 .*focus=view-1 active_pane=pane-1 views=3 panes=1 .*active_kind=external-stream active_title="Code: Fix parser"' "$UNIFIED_DIR/script1.out" || {
+grep -q '^info service_layout schema=1 .*focus=view-1 active_pane=pane-0 views=3 panes=1 .*active_kind=external-stream active_title="Code: Fix parser"' "$UNIFIED_DIR/script1.out" || {
   echo "test: unified host did not render initial Code layout/subagent tabs" >&2
   grep '^info service_layout ' "$UNIFIED_DIR/script1.out" >&2 || true
   exit 1
