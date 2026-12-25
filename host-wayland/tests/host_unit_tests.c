@@ -1150,6 +1150,162 @@ static void test_docker_helpers(void) {
   CHECK(prefix_w >= 4 && icon_w > 0, "docker narrow columns positive");
 }
 
+static void test_first_line_mode_detection(void) {
+  char longline[9000];
+  ServiceViewEntry e;
+  ServiceView v;
+
+  /* Bred modeFromFirstLine shebang prefixes + node/gjs regex. */
+  CHECK_INT(syntax_detect_first_line("#!/bin/sh\necho hi\n", strlen("#!/bin/sh\necho hi\n")),
+            SYN_LANG_SHELL, "first-line #!/bin/sh shell");
+  CHECK_INT(syntax_detect_first_line("#!/bin/bash\necho hi\n", strlen("#!/bin/bash\necho hi\n")),
+            SYN_LANG_SHELL, "first-line #!/bin/bash shell");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env bash\necho hi\n", strlen("#!/usr/bin/env bash\necho hi\n")),
+            SYN_LANG_SHELL, "first-line env bash shell");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/make\nall:\n", strlen("#!/usr/bin/make\nall:\n")),
+            SYN_LANG_MAKE, "first-line make shebang");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env python\nprint(1)\n", strlen("#!/usr/bin/env python\nprint(1)\n")),
+            SYN_LANG_PYTHON, "first-line env python");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env python3\nprint(1)\n", strlen("#!/usr/bin/env python3\nprint(1)\n")),
+            SYN_LANG_PYTHON, "first-line env python3 prefix");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env node\nconst x=1\n", strlen("#!/usr/bin/env node\nconst x=1\n")),
+            SYN_LANG_JS, "first-line env node");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/node\nconst x=1\n", strlen("#!/usr/bin/node\nconst x=1\n")),
+            SYN_LANG_JS, "first-line /usr/bin/node");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env -S node\n", strlen("#!/usr/bin/env -S node\n")),
+            SYN_LANG_JS, "first-line env -S node");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env gjs\n", strlen("#!/usr/bin/env gjs\n")),
+            SYN_LANG_JS, "first-line env gjs");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env nodejs\n", strlen("#!/usr/bin/env nodejs\n")),
+            SYN_LANG_JS, "first-line nodejs matches oracle regex");
+  CHECK_INT(syntax_detect_first_line("#!/usr/bin/env sh\necho hi\n", strlen("#!/usr/bin/env sh\necho hi\n")),
+            SYN_LANG_PLAIN, "first-line env sh not recognized (Bred gap)");
+  CHECK_INT(syntax_detect_first_line("#!/bin/dash\necho hi\n", strlen("#!/bin/dash\necho hi\n")),
+            SYN_LANG_PLAIN, "first-line /bin/dash not recognized (Bred gap)");
+  CHECK_INT(syntax_detect_first_line("#!/bin/zsh\necho hi\n", strlen("#!/bin/zsh\necho hi\n")),
+            SYN_LANG_PLAIN, "first-line zsh not recognized (Bred gap)");
+  CHECK_INT(syntax_detect_first_line("#!/bin/sh\r\necho hi\r\n", strlen("#!/bin/sh\r\necho hi\r\n")),
+            SYN_LANG_SHELL, "first-line CRLF shebang");
+
+  /* Emacs modeline regex + host mode registry mapping. */
+  CHECK_INT(syntax_detect_first_line("# -*- mode: python -*-\nprint(1)\n", strlen("# -*- mode: python -*-\nprint(1)\n")),
+            SYN_LANG_PYTHON, "first-line modeline mode python");
+  CHECK_INT(syntax_detect_first_line("# -*- sh -*-\necho hi\n", strlen("# -*- sh -*-\necho hi\n")),
+            SYN_LANG_SHELL, "first-line modeline sh alias");
+  CHECK_INT(syntax_detect_first_line("# -*- JavaScript -*-\n", strlen("# -*- JavaScript -*-\n")),
+            SYN_LANG_JS, "first-line modeline case-lowered JS");
+  CHECK_INT(syntax_detect_first_line("# -*- mode:makefile -*-\n", strlen("# -*- mode:makefile -*-\n")),
+            SYN_LANG_MAKE, "first-line modeline no-space makefile");
+  CHECK_INT(syntax_detect_first_line("# -*-mode:python-*-\n", strlen("# -*-mode:python-*-\n")),
+            SYN_LANG_PYTHON, "first-line modeline compact python");
+  CHECK_INT(syntax_detect_first_line("# -*- mode: Python -*-\r\n", strlen("# -*- mode: Python -*-\r\n")),
+            SYN_LANG_PYTHON, "first-line modeline CRLF");
+  CHECK_INT(syntax_detect_first_line("# -*- unknownmode -*-\n", strlen("# -*- unknownmode -*-\n")),
+            SYN_LANG_PLAIN, "first-line modeline unknown ignored");
+  CHECK_INT(syntax_detect_first_line("# -*- nope -*- -*- python -*-\n", strlen("# -*- nope -*- -*- python -*-\n")),
+            SYN_LANG_PLAIN, "first-line modeline first unknown decides");
+  CHECK_INT(syntax_detect_first_line("plain\n# -*- python -*-\n", strlen("plain\n# -*- python -*-\n")),
+            SYN_LANG_PLAIN, "first-line detection only reads first line");
+
+  /* BOM / leading blank / empty / plain / binary safety. */
+  CHECK_INT(syntax_detect_first_line("\xef\xbb\xbf#!/bin/sh\n", strlen("\xef\xbb\xbf#!/bin/sh\n")),
+            SYN_LANG_PLAIN, "first-line BOM shebang not recognized");
+  CHECK_INT(syntax_detect_first_line("\n#!/bin/sh\n", strlen("\n#!/bin/sh\n")),
+            SYN_LANG_PLAIN, "first-line leading blank not recognized");
+  CHECK_INT(syntax_detect_first_line("", strlen("")), SYN_LANG_PLAIN,
+            "first-line empty");
+  CHECK_INT(syntax_detect_first_line("   \n#!/bin/sh\n", strlen("   \n#!/bin/sh\n")),
+            SYN_LANG_PLAIN, "first-line whitespace");
+  CHECK_INT(syntax_detect_first_line("plain text\n", strlen("plain text\n")), SYN_LANG_PLAIN,
+            "first-line plain text");
+  CHECK_INT(syntax_detect_first_line("#!/bin/sh\0\n", 11),
+            SYN_LANG_SHELL, "first-line NUL after prefix safe");
+  CHECK_INT(syntax_detect_first_line("\xff\xfe#!/bin/sh\n", strlen("\xff\xfe#!/bin/sh\n")),
+            SYN_LANG_PLAIN, "first-line invalid UTF-8 prefix safe");
+
+  /* Bounded first line: >4KiB does not crash, marker past cap ignored. */
+  memset(longline, 'a', sizeof(longline));
+  memcpy(longline, "#!/bin/sh", 9);
+  CHECK_INT(syntax_detect_first_line(longline, sizeof(longline)),
+            SYN_LANG_SHELL, "first-line long shebang bounded");
+  memset(longline, '#', sizeof(longline));
+  memcpy(longline + sizeof(longline) - 19, " -*- python -*-\n", 16);
+  CHECK_INT(syntax_detect_first_line(longline, sizeof(longline)),
+            SYN_LANG_PLAIN, "first-line modeline past cap ignored");
+  memset(longline, 'a', sizeof(longline));
+  longline[4095] = (char)0xc3;
+  longline[4096] = (char)0xa9;
+  CHECK_INT(syntax_detect_first_line(longline, sizeof(longline)),
+            SYN_LANG_PLAIN, "first-line truncation mid UTF-8 safe");
+
+  /* Filename/extension wins; content detection is fallback-only. */
+  CHECK_INT(syntax_detect_effective("a.sh", NULL, "#!/usr/bin/env python\n", 22),
+            SYN_LANG_SHELL, "effective .sh wins over python shebang");
+  CHECK_INT(syntax_detect_effective("a.py", NULL, "#!/bin/sh\n", 10),
+            SYN_LANG_PYTHON, "effective .py wins over sh shebang");
+  CHECK_INT(syntax_detect_effective("a.js", NULL, "#!/bin/sh\n", 10),
+            SYN_LANG_JS, "effective .js wins over sh shebang");
+  CHECK_INT(syntax_detect_effective("Makefile", NULL, "#!/bin/sh\n", 10),
+            SYN_LANG_MAKE, "effective Makefile wins");
+  CHECK_INT(syntax_detect_effective("a.md", NULL, "# -*- python -*-\n", 18),
+            SYN_LANG_MARKDOWN, "effective .md wins over modeline");
+  CHECK_INT(syntax_detect_effective("script", NULL, "#!/bin/sh\n", 10),
+            SYN_LANG_SHELL, "effective no-extension script fallback");
+  CHECK_INT(syntax_detect_effective("notes.txt", NULL,
+                                   "#!/usr/bin/env bash\n", 20),
+            SYN_LANG_SHELL, "effective .txt fallback shell");
+  CHECK_INT(syntax_detect_effective("notes.txt", NULL, "plain\n", 6),
+            SYN_LANG_PLAIN, "effective .txt plain stays text");
+
+  /* Entry/view metadata projections (legacy text/lines + windowed first_line). */
+  memset(&e, 0, sizeof(e));
+  e.buffer_name = (char *)"notes.txt";
+  e.title = (char *)"notes.txt";
+  e.has_buffer_text = 1;
+  e.text = (char *)"#!/usr/bin/env python\n";
+  CHECK_INT(host_entry_syntax_language(&e), SYN_LANG_PYTHON,
+            "entry legacy buffer text fallback");
+  memset(&e, 0, sizeof(e));
+  e.buffer_name = (char *)"notes.txt";
+  e.has_window = 1;
+  e.window_start_line = 5;
+  e.first_line = (char *)"#!/usr/bin/env bash";
+  e.lines = (char *[]){ (char *)"not the first line" };
+  e.n_lines = 1;
+  CHECK_INT(host_entry_syntax_language(&e), SYN_LANG_SHELL,
+            "entry windowed first_line metadata wins over window lines");
+  memset(&e, 0, sizeof(e));
+  e.buffer_name = (char *)"notes.txt";
+  e.has_window = 1;
+  e.lines = (char *[]){ (char *)"#!/bin/sh" };
+  e.n_lines = 1;
+  CHECK_INT(host_entry_syntax_language(&e), SYN_LANG_PLAIN,
+            "entry windowed window lines never treated as document first line");
+  memset(&e, 0, sizeof(e));
+  e.buffer_name = (char *)"notes.txt";
+  e.lines = (char *[]){ (char *)"# -*- sh -*-" };
+  e.n_lines = 1;
+  CHECK_INT(host_entry_syntax_language(&e), SYN_LANG_SHELL,
+            "entry legacy lines[0] fallback");
+  memset(&v, 0, sizeof(v));
+  v.buffer_name = (char *)"notes.txt";
+  v.first_line = (char *)"#!/usr/bin/make";
+  CHECK_INT(host_view_buffer_syntax_language(&v), SYN_LANG_MAKE,
+            "view windowed first_line metadata");
+  v.first_line = NULL;
+  v.has_buffer_text = 1;
+  v.buffer_text = (char *)"#!/usr/bin/env bash\n";
+  CHECK_INT(host_view_buffer_syntax_language(&v), SYN_LANG_SHELL,
+            "view legacy buffer_text fallback");
+  v.buffer_name = (char *)"notes.sh";
+  CHECK_INT(host_view_buffer_syntax_language(&v), SYN_LANG_SHELL,
+            "view filename precedence");
+  v.buffer_name = (char *)"notes.sh";
+  v.buffer_text = (char *)"#!/usr/bin/env python\n";
+  CHECK_INT(host_view_buffer_syntax_language(&v), SYN_LANG_SHELL,
+            "view .sh filename wins over content");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -1169,6 +1325,7 @@ int main(void) {
   test_quit_prompt_state_isolation();
   test_buffers_filter_key_status();
   test_docker_helpers();
+  test_first_line_mode_detection();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

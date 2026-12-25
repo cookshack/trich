@@ -2875,6 +2875,12 @@ void host_draw_selection_span(Host *h, ShmBuffer *b, int text_x0,
 int host_core_selection_line(Host *h, int line, const char *line_text,
                                     size_t line_len, int *col0, int *col1);
 SyntaxLang syntax_detect_language(const char *name, const char *alt);
+SyntaxLang syntax_detect_first_line(const char *text, size_t len);
+SyntaxLang syntax_detect_effective(const char *name, const char *alt,
+                                   const char *text, size_t len);
+SyntaxLang host_entry_syntax_language(const ServiceViewEntry *e);
+SyntaxLang host_view_buffer_syntax_language(const ServiceView *v);
+SyntaxLang host_core_syntax_language(Host *h);
 void host_mode_from_syntax(SyntaxLang lang, const char *surface,
                                   int modified, HostModeInfo *mi);
 void host_mode_info_for_entry(const ServiceViewEntry *e,

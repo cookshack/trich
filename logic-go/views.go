@@ -2361,6 +2361,26 @@ func contentLinesForBuffer(b *Buffer) []string {
 	return lines
 }
 
+// bufferFirstLineForMode returns a bounded first line for windowed view
+// metadata (todo 149): host first-line mode detection (shebang / Emacs
+// modeline) needs line 0 while windowed views omit full buffer.text. The cap
+// matches the host's 4 KiB bounded first-line helper and never splits a UTF-8
+// sequence. It is derived data only; buffer text is untouched.
+func bufferFirstLineForMode(b *Buffer) string {
+	if b == nil {
+		return ""
+	}
+	line := b.lineSlice(0)
+	if len(line) <= viewWindowMaxLineBytes {
+		return line
+	}
+	cut := viewWindowMaxLineBytes
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut]
+}
+
 func makeViewBuffer(b *Buffer) *viewBuffer {
 	return makeViewBufferMode(b, false)
 }
@@ -2385,6 +2405,7 @@ func makeViewBufferMode(b *Buffer, windowed bool) *viewBuffer {
 	}
 	if windowed {
 		vb.omitText = true
+		vb.FirstLine = bufferFirstLineForMode(b)
 	} else {
 		vb.Text = b.Text
 	}

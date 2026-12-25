@@ -333,6 +333,10 @@ type viewBuffer struct {
 	Mark       *int   `json:"mark"`
 	MarkActive bool   `json:"mark_active"`
 	Text       string `json:"text"`
+	// FirstLine is the bounded document first line (todo 149) for negotiated
+	// windowed views, letting the host derive first-line mode detection while
+	// full buffer.text stays omitted. Legacy encoding never emits it.
+	FirstLine string `json:"-"`
 	// omitText is set for negotiated view_schema 2 windowed views so full
 	// buffer.text is not shipped; legacy encoding keeps Text and exact bytes.
 	omitText bool
@@ -351,10 +355,11 @@ func (b viewBuffer) MarshalJSON() ([]byte, error) {
 		Point      int    `json:"point"`
 		Mark       *int   `json:"mark"`
 		MarkActive bool   `json:"mark_active"`
+		FirstLine  string `json:"first_line"`
 	}
 	return json.Marshal(windowBuffer{
 		Name: b.Name, ID: b.ID, Mode: b.Mode, Modified: b.Modified, Point: b.Point, Mark: b.Mark,
-		MarkActive: b.MarkActive,
+		MarkActive: b.MarkActive, FirstLine: b.FirstLine,
 	})
 }
 
@@ -853,6 +858,7 @@ func buildViewMode(core *SliceCore, seq int, windowed bool) View {
 		}
 		if windowed {
 			bufView.omitText = true
+			bufView.FirstLine = bufferFirstLineForMode(b)
 		} else {
 			bufView.Text = b.Text
 		}

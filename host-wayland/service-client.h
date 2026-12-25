@@ -399,6 +399,9 @@ typedef struct {
   int window_limit_overscan;
   char *text;
   int has_buffer_text;
+  /* Additive todo 149 windowed first-line metadata (bounded/derived): lets
+   * the host apply Bred first-line mode detection when full text is omitted. */
+  char *first_line;
   char *buffer_name;
   int modified;
   int modified_on_disk;
@@ -611,6 +614,7 @@ typedef struct {
   int cursor_y;
   char *buffer_text;
   int has_buffer_text;
+  char *first_line;
   char **visible_lines;
   int n_visible;
   int prompt_active;

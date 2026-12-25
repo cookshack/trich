@@ -899,6 +899,7 @@ static void entry_clear(ServiceViewEntry *e) {
     free(e->lines[i]);
   free(e->lines);
   free(e->text);
+  free(e->first_line);
   free(e->buffer_name);
   free(e->session_id);
   free(e->parent_session_id);
@@ -993,6 +994,7 @@ static void view_clear(ServiceView *v) {
 
   free(v->buffer_name);
   free(v->buffer_text);
+  free(v->first_line);
   for (i = 0; i < v->n_visible; i++)
     free(v->visible_lines[i]);
   free(v->visible_lines);
@@ -2028,6 +2030,12 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->text = dup_json_str(buf, "text");
         if (bt && bt->kind == J_STR)
           e->has_buffer_text = 1;
+        {
+          const JVal *fl = jget(buf, "first_line");
+
+          if (fl && fl->kind == J_STR)
+            e->first_line = xstrdup0(fl->str);
+        }
         if (mk && mk->kind == J_NUM) {
           const JVal *ma = jget(buf, "mark_active");
 
@@ -2456,6 +2464,12 @@ static void view_from_jval(ServiceView *v, const JVal *o) {
     v->buffer_text = xstrdup0(jstr(x, "text"));
     if (bt && bt->kind == J_STR)
       v->has_buffer_text = 1;
+    {
+      const JVal *fl = jget(x, "first_line");
+
+      if (fl && fl->kind == J_STR)
+        v->first_line = xstrdup0(fl->str);
+    }
     if (mk && mk->kind == J_NUM) {
       const JVal *ma = jget(x, "mark_active");
 

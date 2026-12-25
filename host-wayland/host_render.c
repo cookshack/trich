@@ -2303,6 +2303,269 @@ SyntaxLang syntax_detect_language(const char *name, const char *alt) {
 }
 
 
+/* ---------- Bred-compatible first-line mode detection (todo 149) ----------
+ * Mirrors Electron Bred `modeFromFirstLine` (js/wode-view.mjs): JavaScript
+ * node/gjs shebang regex, exact shell/make/python shebang prefixes in order,
+ * then an Emacs -*- ... -*- modeline whose key maps to a host mode. The scan
+ * is bounded to the first line (4 KiB, UTF-8 boundary safe) and never copies
+ * full file content. Filename/extension detection always wins; this is only a
+ * fallback when syntax_detect_language() yields PLAIN/text. */
+#define HOST_MODE_FIRST_LINE_CAP 4096
+
+static int host_mode_ascii_word(unsigned char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == '_';
+}
+
+static int host_mode_ascii_space(unsigned char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
+         c == '\v';
+}
+
+static size_t host_mode_first_line_len(const char *text, size_t len) {
+  size_t n = 0;
+
+  if (!text || len == 0)
+    return 0;
+  while (n < len && n < HOST_MODE_FIRST_LINE_CAP && text[n] != '\n')
+    n++;
+  if (n >= HOST_MODE_FIRST_LINE_CAP && n < len && text[n] != '\n') {
+    size_t cut = n;
+
+    /* Drop a trailing partial UTF-8 sequence without scanning the file. */
+    while (cut > 0 &&
+           ((unsigned char)text[cut] & 0xc0) == 0x80)
+      cut--;
+    n = cut;
+  }
+  return n;
+}
+
+static int host_mode_has_prefix(const char *line, size_t len,
+                                const char *prefix) {
+  size_t plen = strlen(prefix);
+
+  return len >= plen && memcmp(line, prefix, plen) == 0;
+}
+
+/* Bred JavaScript firstLine regex: ^#!.*\b(node|gjs) (dot stops at CR/LF
+ * and JS line separators; no trailing word boundary in the oracle). */
+static int host_mode_js_shebang(const char *line, size_t len) {
+  size_t limit = len;
+  size_t i;
+
+  if (len < 2 || line[0] != '#' || line[1] != '!')
+    return 0;
+  for (i = 2; i < limit; i++) {
+    unsigned char c = (unsigned char)line[i];
+
+    if (c == '\r' ||
+        (c == 0xe2 && i + 2 < limit &&
+         (unsigned char)line[i + 1] == 0x80 &&
+         ((unsigned char)line[i + 2] == 0xa8 ||
+          (unsigned char)line[i + 2] == 0xa9))) {
+      limit = i;
+      break;
+    }
+  }
+  for (i = 2; i < limit; i++) {
+    unsigned char prev = (unsigned char)line[i - 1];
+
+    if (host_mode_ascii_word(prev))
+      continue;
+    if (i + 4 <= limit && memcmp(line + i, "node", 4) == 0)
+      return 1;
+    if (i + 3 <= limit && memcmp(line + i, "gjs", 3) == 0)
+      return 1;
+  }
+  return 0;
+}
+
+/* Host mode registry equivalent of Bred Mode.get() for modeline keys.
+ * Aliases map to the existing HostModeInfo/SyntaxLang registry; unknown
+ * keys are ignored (Bred returns 0). */
+static SyntaxLang host_mode_from_registry_key(const char *key) {
+  if (strcmp(key, "text") == 0 || strcmp(key, "plain") == 0)
+    return SYN_LANG_PLAIN;
+  if (strcmp(key, "go") == 0)
+    return SYN_LANG_GO;
+  if (strcmp(key, "c") == 0)
+    return SYN_LANG_C;
+  if (strcmp(key, "javascript") == 0 || strcmp(key, "js") == 0)
+    return SYN_LANG_JS;
+  if (strcmp(key, "python") == 0)
+    return SYN_LANG_PYTHON;
+  if (strcmp(key, "json") == 0)
+    return SYN_LANG_JSON;
+  if (strcmp(key, "shell") == 0 || strcmp(key, "sh") == 0 ||
+      strcmp(key, "bash") == 0)
+    return SYN_LANG_SHELL;
+  if (strcmp(key, "markdown") == 0)
+    return SYN_LANG_MARKDOWN;
+  if (strcmp(key, "diff") == 0 || strcmp(key, "patch") == 0)
+    return SYN_LANG_DIFF;
+  if (strcmp(key, "sql") == 0)
+    return SYN_LANG_SQL;
+  if (strcmp(key, "html") == 0)
+    return SYN_LANG_HTML;
+  if (strcmp(key, "xml") == 0)
+    return SYN_LANG_XML;
+  if (strcmp(key, "makefile") == 0 || strcmp(key, "make") == 0)
+    return SYN_LANG_MAKE;
+  if (strcmp(key, "cmake") == 0)
+    return SYN_LANG_CMAKE;
+  if (strcmp(key, "css") == 0)
+    return SYN_LANG_CSS;
+  return SYN_LANG_PLAIN;
+}
+
+/* Bred modeline regex: /-\*-\s*(?:mode:\s*)?(\S+).*-\*-/ (mode value
+ * lowercased, accepted only when the mode exists). */
+static SyntaxLang host_mode_from_modeline(const char *line, size_t len) {
+  size_t i;
+
+  for (i = 0; i + 2 < len; i++) {
+    size_t p;
+    size_t tok_start;
+    size_t ws_end;
+    size_t close = (size_t)-1;
+    size_t token_end;
+    size_t k;
+    char key[64];
+
+    if (!(line[i] == '-' && line[i + 1] == '*' && line[i + 2] == '-'))
+      continue;
+    p = i + 3;
+    while (p < len && host_mode_ascii_space((unsigned char)line[p]))
+      p++;
+    if (p + 5 <= len && memcmp(line + p, "mode:", 5) == 0) {
+      p += 5;
+      while (p < len && host_mode_ascii_space((unsigned char)line[p]))
+        p++;
+    }
+    tok_start = p;
+    while (p < len && !host_mode_ascii_space((unsigned char)line[p]))
+      p++;
+    ws_end = p;
+    if (ws_end == tok_start)
+      continue;
+    for (k = tok_start + 1; k + 3 <= len; k++) {
+      if (line[k] == '-' && line[k + 1] == '*' && line[k + 2] == '-') {
+        close = k;
+        break;
+      }
+    }
+    if (close == (size_t)-1)
+      continue;
+    token_end = close < ws_end ? close : ws_end;
+    if (token_end <= tok_start || token_end - tok_start >= sizeof(key))
+      return SYN_LANG_PLAIN;
+    for (k = tok_start; k < token_end; k++) {
+      unsigned char c = (unsigned char)line[k];
+
+      key[k - tok_start] = (char)tolower(c);
+    }
+    key[token_end - tok_start] = '\0';
+    /* First regex match decides (Bred does not continue after an unknown
+     * mode key). */
+    return host_mode_from_registry_key(key);
+  }
+  return SYN_LANG_PLAIN;
+}
+
+SyntaxLang syntax_detect_first_line(const char *text, size_t len) {
+  size_t n = host_mode_first_line_len(text, len);
+
+  if (!text || n == 0)
+    return SYN_LANG_PLAIN;
+  if (host_mode_js_shebang(text, n))
+    return SYN_LANG_JS;
+  if (host_mode_has_prefix(text, n, "#!/bin/sh"))
+    return SYN_LANG_SHELL;
+  if (host_mode_has_prefix(text, n, "#!/bin/bash"))
+    return SYN_LANG_SHELL;
+  if (host_mode_has_prefix(text, n, "#!/usr/bin/env bash"))
+    return SYN_LANG_SHELL;
+  if (host_mode_has_prefix(text, n, "#!/usr/bin/make"))
+    return SYN_LANG_MAKE;
+  if (host_mode_has_prefix(text, n, "#!/usr/bin/env python"))
+    return SYN_LANG_PYTHON;
+  return host_mode_from_modeline(text, n);
+}
+
+SyntaxLang syntax_detect_effective(const char *name, const char *alt,
+                                   const char *text, size_t len) {
+  SyntaxLang lang = syntax_detect_language(name, alt);
+
+  if (lang == SYN_LANG_PLAIN)
+    lang = syntax_detect_first_line(text, len);
+  return lang;
+}
+
+static size_t host_mode_cstr_len(const char *s) {
+  return s ? strnlen(s, HOST_MODE_FIRST_LINE_CAP + 1) : 0;
+}
+
+SyntaxLang host_entry_syntax_language(const ServiceViewEntry *e) {
+  const char *path;
+  const char *text = NULL;
+  size_t len = 0;
+
+  if (!e)
+    return SYN_LANG_PLAIN;
+  path = (e->buffer_name && e->buffer_name[0])
+             ? e->buffer_name
+             : (e->title ? e->title : "");
+  if (e->first_line) {
+    text = e->first_line;
+    len = host_mode_cstr_len(text);
+  }
+  else if (!e->has_window) {
+    if (e->has_buffer_text && e->text) {
+      text = e->text;
+      len = host_mode_cstr_len(text);
+    }
+    else if (e->lines && e->n_lines > 0 && e->lines[0]) {
+      text = e->lines[0];
+      len = host_mode_cstr_len(text);
+    }
+  }
+  return syntax_detect_effective(path, e->title, text, len);
+}
+
+SyntaxLang host_view_buffer_syntax_language(const ServiceView *v) {
+  const char *path;
+  const char *text = NULL;
+  size_t len = 0;
+
+  if (!v)
+    return SYN_LANG_PLAIN;
+  path = v->buffer_name ? v->buffer_name : "";
+  if (v->first_line) {
+    text = v->first_line;
+    len = host_mode_cstr_len(text);
+  }
+  else if (v->has_buffer_text && v->buffer_text) {
+    text = v->buffer_text;
+    len = host_mode_cstr_len(text);
+  }
+  return syntax_detect_effective(path, NULL, text, len);
+}
+
+SyntaxLang host_core_syntax_language(Host *h) {
+  const char *name;
+  const char *text;
+  size_t len;
+
+  if (!h || !h->core || slice_current_index(h->core) < 0)
+    return SYN_LANG_PLAIN;
+  name = slice_current_name(h->core);
+  text = slice_current_text(h->core);
+  len = host_mode_cstr_len(text);
+  return syntax_detect_effective(name, NULL, text, len);
+}
+
+
 static const char *syntax_lang_name(int lang) {
   switch (lang) {
   case SYN_LANG_PLAIN:
@@ -2494,11 +2757,7 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
     }
   }
   if (host_entry_is_editable(e)) {
-    const char *path = (e->buffer_name && e->buffer_name[0])
-                           ? e->buffer_name
-                           : (e->title ? e->title : "");
-
-    host_mode_from_syntax(syntax_detect_language(path, e->title),
+    host_mode_from_syntax(host_entry_syntax_language(e),
                           "editable", e->modified ? 1 : 0, mi);
     return;
   }
@@ -2531,7 +2790,7 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
       host_mode_info_for_entry(e, mi);
     }
     else if (v->n_panes == 0 && v->has_buffer) {
-      host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+      host_mode_from_syntax(host_view_buffer_syntax_language(v),
                             "editable", v->modified ? 1 : 0, mi);
     }
     else
@@ -2543,10 +2802,9 @@ int host_mode_info_current(Host *h, HostModeInfo *mi,
     return 1;
   }
   if (h->core && slice_current_index(h->core) >= 0) {
-    const char *name = slice_current_name(h->core);
     int modified = slice_current_modified(h->core) ? 1 : 0;
 
-    host_mode_from_syntax(syntax_detect_language(name, NULL), "core",
+    host_mode_from_syntax(host_core_syntax_language(h), "core",
                           modified, mi);
     return 1;
   }
@@ -2575,7 +2833,7 @@ int host_mode_info_for_service_pane(const ServiceView *v,
     return mi && mi->valid ? 1 : 0;
   }
   if (v->n_panes == 0 && v->has_buffer) {
-    host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+    host_mode_from_syntax(host_view_buffer_syntax_language(v),
                           "editable", v->modified ? 1 : 0, mi);
     return mi && mi->valid ? 1 : 0;
   }
@@ -6437,7 +6695,7 @@ static void host_ts_prepare(Host *h) {
     name = (ae->buffer_name && ae->buffer_name[0]) ? ae->buffer_name
                                                     : "";
     title = ae->title ? ae->title : "";
-    lex_lang = syntax_detect_language(name, title);
+    lex_lang = host_entry_syntax_language(ae);
     lang = host_ts_bridge_lang(lex_lang);
     if (!host_ts_lang_allowed(lex_lang))
       return;
@@ -6591,7 +6849,7 @@ static void host_ts_prepare(Host *h) {
     if (!h->core || slice_current_index(h->core) < 0)
       return;
     name = slice_current_name(h->core);
-    lex_lang = syntax_detect_language(name, NULL);
+    lex_lang = host_core_syntax_language(h);
     lang = host_ts_bridge_lang(lex_lang);
     if (!host_ts_lang_allowed(lex_lang))
       return;
@@ -10450,7 +10708,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                                                  : ""));
 
         snprintf(doc, sizeof(doc), "src:%s", key);
-        src_lang = syntax_detect_language(nm, ae->title);
+        (void)nm;
+        src_lang = host_entry_syntax_language(ae);
       }
       if (h->windowed_on && ae) {
         size_t used = strlen(doc);
@@ -12801,7 +13060,7 @@ static void host_log_modeline(Host *h) {
 
       dirtext[0] = '\0';
       memset(&mi, 0, sizeof(mi));
-      host_mode_from_syntax(syntax_detect_language(v->buffer_name, NULL),
+      host_mode_from_syntax(host_view_buffer_syntax_language(v),
                             "service", v->modified ? 1 : 0, &mi);
       vbuf[0] = '\0';
       if (v->buffer_name)

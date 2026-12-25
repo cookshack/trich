@@ -2037,7 +2037,8 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     if (!v->has_buffer)
       return;
     name = v->buffer_name ? v->buffer_name : "";
-    lang = syntax_detect_language(name, NULL);
+    lang = ae ? host_entry_syntax_language(ae)
+              : host_view_buffer_syntax_language(v);
     if (h->windowed_on && ae)
       snprintf(doc, sizeof(doc), "buf:%s|rev=%d", name,
                service_entry_content_revision(ae));
@@ -2215,7 +2216,7 @@ void draw_buffer_rows(Host *h, ShmBuffer *b) {
     return;
   {
     const char *name = slice_current_name(h->core);
-    SyntaxLang lang = syntax_detect_language(name, NULL);
+    SyntaxLang lang = host_core_syntax_language(h);
     const char *text = slice_current_text(h->core);
     size_t len = strlen(text);
     int gutter_cols = host_core_gutter_cols(h);

@@ -9512,7 +9512,7 @@ static int host_describe_gather(Host *h, HostDescribeTarget *t) {
     if (v->n_panes == 0 && v->has_buffer) {
       const char *name = v->buffer_name ? v->buffer_name : "";
 
-      host_mode_from_syntax(syntax_detect_language(name, NULL), "editable",
+      host_mode_from_syntax(host_view_buffer_syntax_language(v), "editable",
                             v->modified ? 1 : 0, &t->mi);
       host_buffers_copy_safe(t->name, sizeof(t->name),
                              host_buffers_basename(name));
@@ -9537,7 +9537,7 @@ static int host_describe_gather(Host *h, HostDescribeTarget *t) {
     int col = 0;
 
     name = name ? name : "";
-    host_mode_from_syntax(syntax_detect_language(name, NULL), "core",
+    host_mode_from_syntax(host_core_syntax_language(h), "core",
                           slice_current_modified(h->core) ? 1 : 0, &t->mi);
     host_buffers_copy_safe(t->name, sizeof(t->name),
                            host_buffers_basename(name));
