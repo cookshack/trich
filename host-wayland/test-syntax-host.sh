@@ -1075,9 +1075,9 @@ open-file sample.go 1 1
 syntax-wait
 open-file sample.c 1 1 split
 syntax-wait
-pane focus pane-3
+pane focus pane-0
 syntax-wait
-pane focus pane-6
+pane focus pane-1
 syntax-wait
 open-file sample.json 1 1
 syntax-wait
@@ -1086,8 +1086,8 @@ syntax-wait
 open-file sample3.go 1 1
 syntax-wait
 command run syntax status
-pane focus pane-3
-pane close pane-6
+pane focus pane-0
+pane close pane-1
 EOF
 run_service slots "$TMP/slots.txt"
 
