@@ -382,8 +382,13 @@ function checkRow(label, im, ml, theme, scale, opts) {
   if (fnum(ml, 'close_visible') === 1) {
     const cr = { x: fnum(ml, 'close_x'), y: fnum(ml, 'close_y'),
                  w: fnum(ml, 'close_w'), h: fnum(ml, 'close_h') }
-    if (cr.w < 6 || countRect(im, cr, pal.err) <= 0)
-      fail(label + ' close-x not visible: ' + ml)
+    // Todo 172: close x uses regular modeline text colour (focused emph,
+    // unfocused primary), never the red SYN_ERROR error token.
+    const closeColor = fnum(ml, 'focused') === 1 ? pal.emph : pal.primary
+    if (cr.w < 6 || countRect(im, cr, closeColor) <= 0)
+      fail(label + ' close-x not visible in regular text colour: ' + ml)
+    if (countRect(im, cr, pal.err) !== 0)
+      fail(label + ' close-x drew red SYN_ERROR pixels: ' + ml)
   }
   // Text/label/status outside icon/save/close slots remains visible.
   const slots = [

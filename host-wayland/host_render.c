@@ -3564,7 +3564,8 @@ int host_core_modeline_geom(const Host *h, HostModelineGeom *g) {
  * th=max(scale,1) diagonal loop keyed off the WINDOW_CTRL_* logical slot
  * constants (radius 3 logical px at scale=1, (18*scale)/5 at scale>=2), so
  * every close affordance has the same shape, stroke and optical size. The
- * caller owns the colour token, slot/pane clipping and visibility rules. */
+ * caller owns the regular text/icon colour token (todo 172: never the red
+ * SYN_ERROR error token), slot/pane clipping and visibility rules. */
 void host_draw_close_x_glyph(ShmBuffer *b, int cx, int cy, int scale,
                              HostColor color, int clip_x0, int clip_y0,
                              int clip_x1, int clip_y1) {
@@ -3719,10 +3720,13 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                       ? g->close_x + g->close_w
                       : g->pane_x1;
 
+    /* Todo 172: Bred .bred-close uses regular --clr-text (filter-clr-text);
+     * close x follows the modeline regular icon/text mapping (focused
+     * text_emph, unfocused text_primary), never the red SYN_ERROR token. */
     if (clip_x1 > clip_x0)
       host_draw_modeline_close_icon(b, g->close_x, g->close_y, g->close_w,
-                                    g->close_h, s, pal->syntax[SYN_ERROR],
-                                    clip_x0, g->row_y0, clip_x1, g->row_y1);
+                                    g->close_h, s, icon_color, clip_x0,
+                                    g->row_y0, clip_x1, g->row_y1);
   }
 }
 
@@ -10262,6 +10266,10 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
     int csz = h->line_h - 6 * s;
     int clip_x0 = x0 > text_x0 ? x0 : text_x0;
     int clip_x1 = x0 + cw < text_x1 ? x0 + cw : text_x1;
+    /* Todo 172: Dir header close x follows the regular modeline text/icon
+     * mapping (focused text_emph, unfocused text_primary), matching Bred
+     * filter-clr-text; red SYN_ERROR stays reserved for errors/attention. */
+    HostColor close_color = focused ? pal->text_emph : pal->text_primary;
 
     if (csz < 6)
       csz = 6;
@@ -10269,8 +10277,8 @@ static void host_draw_dir_header(Host *h, ShmBuffer *b,
       csz = cw - 2 * s;
     if (csz >= 4 && clip_x1 > clip_x0)
       host_draw_modeline_close_icon(b, x0, y0, cw, h->line_h, s,
-                                    pal->syntax[SYN_ERROR], clip_x0, y0,
-                                    clip_x1, y0 + h->line_h);
+                                    close_color, clip_x0, y0, clip_x1,
+                                    y0 + h->line_h);
   }
 }
 

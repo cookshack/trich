@@ -1129,6 +1129,16 @@ function countNonBg(im, x0, y0, x1, y1, bg) {
     }
   return n
 }
+function countRGB(im, x0, y0, x1, y1, color) {
+  let n = 0
+  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(im.h, Math.ceil(y1)); y++)
+    for (let x = Math.max(0, Math.floor(x0)); x < Math.min(im.w, Math.ceil(x1)); x++) {
+      const i = (y * im.w + x) * 3
+      if (im.data[i] === color[0] && im.data[i + 1] === color[1] &&
+          im.data[i + 2] === color[2]) n++
+    }
+  return n
+}
 const stepFiles = fs.readdirSync(path.join(dir, 'steps-geom')).filter(f => /^step-\d+\.ppm$/.test(f)).sort()
 if (!stepFiles.length) fail('geom step PPMs missing')
 const im = readPPM(path.join(dir, 'steps-geom', stepFiles[stepFiles.length - 1]))
@@ -1146,6 +1156,24 @@ for (const p of [alpha, one]) {
                        fnum(l, 'close_x') + fnum(l, 'close_w'),
                        fnum(l, 'close_y') + fnum(l, 'close_h') - 2, bg)
   if (n <= 0) fail('focused close x icon has no pixels')
+  // Todo 172: focused modeline close x is regular text_emph, never red
+  // SYN_ERROR; no pane top row draws error-red close pixels.
+  const emph = [0xfd, 0xf6, 0xe3], err = [0xdc, 0x32, 0x2f]
+  const c = countRGB(im, fnum(l, 'close_x'), fnum(l, 'close_y') + 2,
+                      fnum(l, 'close_x') + fnum(l, 'close_w'),
+                      fnum(l, 'close_y') + fnum(l, 'close_h') - 2, emph)
+  if (c <= 0) fail('focused close x is not regular text_emph colour: ' + l)
+  if (countRGB(im, fnum(l, 'close_x'), fnum(l, 'close_y') + 2,
+               fnum(l, 'close_x') + fnum(l, 'close_w'),
+               fnum(l, 'close_y') + fnum(l, 'close_h') - 2, err) !== 0)
+    fail('focused close x drew red SYN_ERROR pixels: ' + l)
+  for (const p of [alpha, one, dirPane]) {
+    const pl = p.line
+    if (countRGB(im, fnum(pl, 'pane_x'), fnum(pl, 'row_y'),
+                 fnum(pl, 'pane_x') + fnum(pl, 'pane_w'),
+                 fnum(pl, 'row_y') + fnum(pl, 'row_h'), err) !== 0)
+      fail('pane top row drew red SYN_ERROR pixels for ' + p.label + ': ' + pl)
+  }
   const al = alpha.line
   const h = countNonBg(im, fnum(al, 'close_x'), fnum(al, 'close_y') + 2,
                        fnum(al, 'close_x') + fnum(al, 'close_w'),

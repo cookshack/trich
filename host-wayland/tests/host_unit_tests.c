@@ -737,12 +737,16 @@ static void test_close_x_glyph_geometry(void) {
       int mcx = logical_w / 2;
       int mcy = logical_h / 2;
       const HostPalette *pal;
-      HostColor close_color;
+      HostColor win_color;
+      HostColor ml_color;
+      HostColor err_color;
       int dx;
       int dy;
       int diff = 0;
       int win_count = 0;
       int ml_count = 0;
+      int win_err = 0;
+      int close_err = 0;
 
       memset(&h, 0, sizeof(h));
       h.palette_id = id;
@@ -762,21 +766,37 @@ static void test_close_x_glyph_geometry(void) {
       mb.h = logical_h * s;
       mb.stride = mb.w * 4;
       pal = host_palette(&h);
-      close_color = pal->syntax[SYN_ERROR];
+      /* Todo 172: window close matches the other window controls'
+       * regular text_dim colour; modeline/Dir close uses regular text
+       * colours (focused text_emph, unfocused text_primary), never the
+       * red SYN_ERROR error token. */
+      win_color = pal->text_dim;
+      ml_color = pal->text_emph;
+      err_color = pal->syntax[SYN_ERROR];
       draw_window_controls(&h, &wb);
       host_draw_modeline_close_icon(&mb, mcx - 10, mcy - 10, 20, 20, s,
-                                    close_color, 0, 0, mb.w, mb.h);
-      CHECK(px_is_color(&wb, wcx, wcy, close_color) ||
-                px_is_color(&wb, wcx, wcy + 1, close_color),
-            "window close glyph draws SYN_ERROR ink at center");
-      CHECK(px_is_color(&mb, mcx, mcy, close_color) ||
-                px_is_color(&mb, mcx, mcy + 1, close_color),
-            "modeline close glyph draws SYN_ERROR ink at center");
+                                    ml_color, 0, 0, mb.w, mb.h);
+      CHECK(px_is_color(&wb, wcx, wcy, win_color) ||
+                px_is_color(&wb, wcx, wcy + 1, win_color),
+            "window close glyph draws regular text_dim ink at center");
+      CHECK(px_is_color(&mb, mcx, mcy, ml_color) ||
+                px_is_color(&mb, mcx, mcy + 1, ml_color),
+            "modeline close glyph draws regular text ink at center");
+      for (dy = 0; dy < wb.h; dy++) {
+        for (dx = 0; dx < wb.w; dx++) {
+          if (px_is_color(&wb, dx, dy, err_color))
+            win_err++;
+        }
+      }
+      CHECK_INT(win_err, 0,
+                "window controls draw no SYN_ERROR/red pixels");
       for (dy = -12; dy <= 12; dy++) {
         for (dx = -12; dx <= 12; dx++) {
-          int win_p = px_is_color(&wb, wcx + dx, wcy + dy, close_color);
-          int ml_p = px_is_color(&mb, mcx + dx, mcy + dy, close_color);
+          int win_p = px_is_color(&wb, wcx + dx, wcy + dy, win_color);
+          int ml_p = px_is_color(&mb, mcx + dx, mcy + dy, ml_color);
 
+          if (px_is_color(&mb, mcx + dx, mcy + dy, err_color))
+            close_err++;
           if (win_p)
             win_count++;
           if (ml_p)
@@ -788,6 +808,8 @@ static void test_close_x_glyph_geometry(void) {
       CHECK(win_count > 0 && win_count == ml_count,
             "window/modeline close glyph pixel counts match");
       CHECK_INT(diff, 0, "window/modeline close glyph masks identical");
+      CHECK_INT(close_err, 0,
+                "modeline close glyph draws no SYN_ERROR/red pixels");
       CHECK_INT(win_count, s == 1 ? 13 : 58,
                 "close glyph optical size/stroke per scale");
     }
@@ -821,6 +843,82 @@ static void test_close_x_glyph_geometry(void) {
       }
     CHECK(inside > 0, "clipped close glyph keeps in-clip ink");
     CHECK_INT(outside, 0, "clipped close glyph draws no pixel outside clip");
+  }
+}
+
+static void test_close_x_row_color(void) {
+  static const int scales[2] = { 1, 2 };
+  unsigned char pixels[240 * 80 * 4];
+  Host h;
+  HostModelineGeom g;
+  ShmBuffer b;
+  int id;
+  int si;
+  int focused;
+
+  memset(&h, 0, sizeof(h));
+  memset(&g, 0, sizeof(g));
+  memset(pixels, 0, sizeof(pixels));
+  memset(&b, 0, sizeof(b));
+  b.data = pixels;
+  b.w = 240;
+  b.h = 80;
+  b.stride = b.w * 4;
+  for (id = 0; id < 4; id++) {
+    for (si = 0; si < 2; si++) {
+      int s = scales[si];
+
+      h.palette_id = id;
+      h.scale = s;
+      h.line_h = 19 * s;
+      h.ascent_px = 14 * s;
+      h.cell_w = 9.0 * (double)s;
+      h.pointer_in = 1;
+      h.pointer_x = 10.0;
+      h.pointer_y = 4.0;
+      memset(&g, 0, sizeof(g));
+      g.pane_x0 = 0;
+      g.pane_y0 = 0;
+      g.pane_x1 = 200 * s;
+      g.pane_y1 = h.line_h;
+      g.row_y0 = 0;
+      g.row_y1 = h.line_h;
+      g.close_present = 1;
+      g.close_x = 100 * s;
+      g.close_y = 0;
+      g.close_w = 22 * s;
+      g.close_h = h.line_h;
+      for (focused = 0; focused <= 1; focused++) {
+        const HostPalette *pal = host_palette(&h);
+        HostColor want = focused ? pal->text_emph : pal->text_primary;
+        HostColor other = focused ? pal->text_primary : pal->text_emph;
+        HostColor err = pal->syntax[SYN_ERROR];
+        int x;
+        int y;
+        int want_n = 0;
+        int other_n = 0;
+        int err_n = 0;
+
+        memset(pixels, 0, sizeof(pixels));
+        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL);
+        for (y = g.close_y; y < g.close_y + g.close_h; y++) {
+          for (x = g.close_x; x < g.close_x + g.close_w; x++) {
+            if (px_is_color(&b, x, y, want))
+              want_n++;
+            if (px_is_color(&b, x, y, other))
+              other_n++;
+            if (px_is_color(&b, x, y, err))
+              err_n++;
+          }
+        }
+        CHECK(want_n > 0,
+              "modeline close uses focused/unfocused regular text token");
+        CHECK_INT(other_n, 0,
+                  "modeline close uses the focus-mapped regular text token");
+        CHECK_INT(err_n, 0,
+                  "modeline close draws no SYN_ERROR/red pixels");
+      }
+    }
   }
 }
 
@@ -2500,6 +2598,7 @@ int main(void) {
   test_dir_size_format();
   test_active_line_palette();
   test_close_x_glyph_geometry();
+  test_close_x_row_color();
   test_modeline_row_fill();
   test_dir_header_geom();
   test_ppm_writer();

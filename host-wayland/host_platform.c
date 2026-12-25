@@ -251,8 +251,10 @@ void draw_window_controls(Host *h, ShmBuffer *b) {
     int th = s > 1 ? s : 1;
     int t;
     int d;
-    HostColor fg = i == WINDOW_CTRL_COUNT - 1 ? pal->syntax[SYN_ERROR]
-                                               : pal->text_dim;
+    /* Todo 172: the window titlebar close x uses the same regular control
+     * colour as the other window controls (text_dim; Bred regular
+     * --clr-text close icon equivalent), not SYN_ERROR/red. */
+    HostColor fg = pal->text_dim;
 
     if (r < 3 * s)
       r = 3 * s;

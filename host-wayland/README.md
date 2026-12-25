@@ -179,11 +179,14 @@ no new dependencies.
   the basename, Dir/Markdown/About/output command labels stay unchanged, and
   core/no-service scratch/nested scenario/absolute file-arg modelines keep
   basename labels with right dir links and token/path non-leak.
-- `tests/195-close-x-icon-match.sh` — todo 168 per-pane modeline/Dir close `x`
-  matches the window close control glyph/stroke/optical size/`SYN_ERROR`
-  colour token: PPM glyph mask/colour parity across dark/light/modern-dark/
-  modern-light, focused/hover visibility, split panes, scale=2, narrow hide,
-  and close-buffer click actions.
+- `tests/195-close-x-icon-match.sh` — todo 168/172 per-pane modeline/Dir close
+  `x` matches the window close control glyph/stroke/optical size and uses
+  regular text/icon colours like Bred (window close `text_dim` matching the
+  other window controls; modeline/Dir close focused `text_emph`, unfocused
+  `text_primary`), never red `SYN_ERROR`: PPM glyph mask/colour parity and red
+  absence across dark/light/modern-dark/modern-light, focused/unfocused/hover
+  visibility, split panes, scale=2, narrow hide, and close-buffer click
+  actions.
 - `tests/197-modeline-fill.sh` — todo 165 Bred-style modeline fill: PPM probes
   assert the modeline bottom row is uniform `status_bg` with no
   `status_border`/`pane_focus_border` strip across focused/unfocused/split,
@@ -2474,6 +2477,12 @@ state without reparsing theme-independent syntax spans.
 | `dir_link` | `#6c71c4` | `#6c71c4` | `#d2a8ff` | `#8250df` |
 | `dir_link_broken` | `#dc322f` | `#dc322f` | `#ff7b72` | `#cf222e` |
 
+Close `x` controls use regular text tokens like Bred (todo 172): the window
+titlebar close matches the other window controls (`text_dim`), while modeline
+and Dir header close `x` follow focused `text_emph` / unfocused `text_primary`;
+red `syntax[SYN_ERROR]` is reserved for actual errors/attention and is never
+used for close controls.
+
 Modern contrast (checked in `syntax/host_bridge_check.sh` and
 `syntax/acceptance_check.sh`): syntax token minimum contrast 5.16:1
 (modern-dark) and 4.63:1 (modern-light) against primary+extra backgrounds,
@@ -3376,12 +3385,19 @@ narrow/tiny/modern/scale2 PPMs and partial/full redraw parity.
 The per-pane modeline and Dir header close `x` share the window titlebar close
 control's procedural close-x glyph renderer/geometry (`host_draw_close_x_glyph`:
 same diagonal shape, stroke thickness and optical size from the logical
-`WINDOW_CTRL_*` slot dimensions at scale 1/2) and the same `SYN_ERROR` colour
-token; focused/hovered visibility, narrow hide, slot/pane clipping, close hit
-slots and close-buffer actions are unchanged (no separate hover/focus colour).
+`WINDOW_CTRL_*` slot dimensions at scale 1/2), but use regular text/icon colour
+tokens like Bred (todo 172; Bred `.bred-close` uses regular
+`filter-clr-text`/`--clr-text`): the window titlebar close control matches the
+other window controls' `pal->text_dim`, and the per-pane modeline / Dir header
+close `x` uses focused `pal->text_emph` / unfocused `pal->text_primary` (the
+same mapping as regular modeline text/icons). No close `x` uses red
+`pal->syntax[SYN_ERROR]`, which stays reserved for actual error/attention
+semantics (error syntax, broken links, diagnostic/error markers and status).
+Focused/hovered visibility, narrow hide, slot/pane clipping, close hit slots
+and close-buffer actions are unchanged (no separate hover colour).
 `tests/195-close-x-icon-match.sh` covers window vs modeline/Dir glyph pixel
-mask/colour parity across all four palettes, focus/hover visibility, split,
-scale=2, narrow hiding and close actions.
+mask/colour parity and red absence across all four palettes, focus/hover
+visibility, split, scale=2, narrow hiding and close actions.
 
 ### Modified-on-disk popup overlay (todo 133)
 
