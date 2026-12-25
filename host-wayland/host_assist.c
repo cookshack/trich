@@ -2742,8 +2742,6 @@ static void assist_update_metrics(Host *h) {
   a->text_x0 = a->body_x0;
   a->text_x1 = a->body_x1;
   a->text_cols = a->sidebar_cols > 0 ? a->sidebar_cols - 1 : 0;
-  if (a->text_cols < 1)
-    a->text_cols = 1;
   if (a->visible && a->body_x1 > a->body_x0) {
     width = a->body_x1 - a->body_x0;
     min_w = (int)llround((h->cell_w > 0.0 ? h->cell_w

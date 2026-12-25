@@ -150,6 +150,7 @@ fail() {
 cat >"$E_DIR/dir-probe.txt" <<'EOF'
 assist on
 open-dir .
+assist geometry
 assist status
 assist sections
 dir sort size
@@ -202,11 +203,19 @@ const x0 = Number(geom.x0)
 const x1 = Number(geom.x1)
 const line = Number(cs.first_row_line)
 if (!(line >= 0 && lineH > 0 && x1 > x0 && scale > 0)) fail('bad click geometry')
+const geomRows = lines.filter(l => l.startsWith('info host_assist_geometry '))
+  .map(fields)
+const rowGeom = geomRows.find(f => Number(f.line) === line)
+if (!rowGeom) fail('missing layout geometry for action row ' + line)
+const scrollMax = Number(geom.scroll_max)
+const scrollGeom = geomRows.find(f => Number(f.line) === scrollMax) || rowGeom
 const cx = ((x0 + x1) / 2) / scale
-const cy = (y0 + (line + 0.5) * lineH) / scale
+const cy = (y0 + Number(rowGeom.y) - Number(scrollGeom.y) +
+            Number(rowGeom.h) / 2) / scale
 const f = n => n.toFixed(3)
 fs.writeFileSync(Path.join(dir, 'dir-pointer.txt'), [
   'assist on',
+  'assist scroll bottom',
   'assist sections',
   'cursor-probe ' + f(cx) + ' ' + f(cy),
   'click-at ' + f(cx) + ' ' + f(cy),
@@ -250,7 +259,7 @@ if (!lines.some(l => /^info host_assist .* surface=code-session .* mode=code .* 
 console.log('  pointer Code Sessions click/focus/current assertions PASS')
 NODE
 check_ppm_ink "$E_DIR/dir-pointer.ppm" 800 400 50
-if cmp -s "$E_DIR/steps-pointer/step-03.ppm" "$E_DIR/steps-pointer/step-04.ppm"; then
+if cmp -s "$E_DIR/steps-pointer/step-04.ppm" "$E_DIR/steps-pointer/step-05.ppm"; then
   fail "pointer click PPM did not change"
 fi
 

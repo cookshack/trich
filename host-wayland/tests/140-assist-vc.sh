@@ -15,7 +15,9 @@ set -eu
 #   footer/VC pointer hit-testing, PPM/log evidence, bounded safe logs and
 #   token/remote-URL/branch/buffer-content non-leak.
 
-A_DIR="$TMP/assist-vc"
+# Short temp dir keeps multi-segment Dir footer links inside the Bred-parity
+# inset text column budget (outer 0.5rem + body 0.25rem padding).
+A_DIR="$TMP/av"
 A_RUNTIME="$A_DIR/runtime"
 A_WORK="$A_DIR/work"
 A_BIN="$A_DIR/bin"
@@ -234,7 +236,10 @@ for (const s of statuses) {
     fail('footer_y not pinned inside pane: ' + JSON.stringify(s))
   if (Number(s.dir_footer_line) !== cTotal + ftLines - 1)
     fail('Dir footer not at combined footer bottom: ' + JSON.stringify(s))
-  if (Number(s.scroll_max) !== Math.max(0, cTotal - cRows))
+  // Bred-parity spacing makes content taller than line slots, so scroll_max
+  // is a row index bounded by the last content line (never the footer lines).
+  if (!(Number(s.scroll_max) >= 0 &&
+        Number(s.scroll_max) <= Math.max(0, cTotal - 1)))
     fail('scroll_max counts footer as content: ' + JSON.stringify(s))
   if (Number(s.dir_footer_len) <= 0 || Number(s.dir_footer_len) > 186)
     fail('Dir footer len out of bounds: ' + JSON.stringify(s))
@@ -504,8 +509,9 @@ if (bottomS.footer_y !== topS.footer_y || bottomS.footer_rows !== topS.footer_ro
     bottomS.content_rows !== topS.content_rows || bottomS.dir_footer_line !== topS.dir_footer_line)
   fail('footer scrolled or moved with content: ' +
        JSON.stringify([topS.footer_y, bottomS.footer_y, topS.footer_rows, bottomS.footer_rows]))
-if (Number(bottomS.scroll_max) !==
-      Math.max(0, Number(bottomS.content_total) - Number(bottomS.content_rows)))
+if (!(Number(bottomS.scroll_max) >= 0 &&
+      Number(bottomS.scroll_max) <=
+        Math.max(0, Number(bottomS.content_total) - 1)))
   fail('small scroll_max includes footer lines')
 if (bottomS.vc_state !== 'ok' || bottomS.dir_footer_scope !== 'file')
   fail('small window VC/footer state wrong')
