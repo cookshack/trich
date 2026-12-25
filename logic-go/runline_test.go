@@ -519,6 +519,11 @@ func TestShellRunLineWindowedAndLegacy(t *testing.T) {
 				!strings.Contains(strings.Join(out.lines, "\n"), name+"-ok") {
 				t.Fatalf("%s line run mismatch: %q %s %v %#v", name, out.Command, out.Status, out.ExitCode, out.lines)
 			}
+			if len(svc.vm.tabs) != 1 || svc.vm.focus != viewID ||
+				svc.vm.activePaneState() == nil || svc.vm.activePaneState().View != viewID {
+				t.Fatalf("%s line run opened tab/kept wrong pane: tabs=%d focus=%q",
+					name, len(svc.vm.tabs), svc.vm.focus)
+			}
 			rec := shellOutputView(t, svc, viewID)
 			if !strings.HasPrefix(rec.Title, "Shell: ") {
 				t.Fatalf("%s title=%q", name, rec.Title)
@@ -537,4 +542,304 @@ func TestShellRunLineWindowedAndLegacy(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRunlineReplacesPaneAndReusesOutput(t *testing.T) {
+	for _, windowed := range []bool{false, true} {
+		name := "legacy"
+		if windowed {
+			name = "windowed"
+		}
+		t.Run(name, func(t *testing.T) {
+			work := t.TempDir()
+			if err := os.WriteFile(filepath.Join(work, "data.txt"), []byte("one\n"), 0666); err != nil {
+				t.Fatal(err)
+			}
+			content := "cat data.txt\nprintf 'second\\n'\n"
+			if err := os.WriteFile(filepath.Join(work, "lines.sh"), []byte(content), 0666); err != nil {
+				t.Fatal(err)
+			}
+			svc, ioc := newRunlineTestService(t, work, "edit", windowed)
+			runlineOpen(t, svc, ioc, "lines.sh", 1, 1)
+			editableRec := svc.vm.byID[svc.vm.focus]
+			if editableRec == nil || editableRec.Kind != viewKindEditable {
+				t.Fatalf("%s missing editable focus: %+v", name, editableRec)
+			}
+			var editableBuf *Buffer
+			for _, b := range svc.core.Buffers {
+				if b.ID == editableRec.BufferID {
+					editableBuf = b
+					break
+				}
+			}
+			if editableBuf == nil {
+				t.Fatal("editable buffer missing")
+			}
+			// Put point on line 2; explicit line-0 runs must not disturb it.
+			secondLineOffset := len("cat data.txt\n")
+			runlineSetPoint(t, svc, ioc, secondLineOffset)
+			bufTextBefore, bufPointBefore := editableBuf.Text, editableBuf.Point
+			if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() {
+				t.Fatalf("%s setup tabs=%d active=%d hidden=%v",
+					name, len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden())
+			}
+			tabID := svc.vm.tabs[0].ID
+			paneID := svc.vm.activePaneState().ID
+			viewsBefore := len(svc.vm.views)
+
+			oneID, out := runlineOutput(t, svc, ioc, map[string]any{
+				"op": "shell-run", "command_source": "line", "line": 0,
+			})
+			if out.Command != "cat data.txt" || out.Cwd != "." ||
+				out.Status != shellStatusExited || out.ExitCode == nil || *out.ExitCode != 0 ||
+				!strings.Contains(strings.Join(out.lines, "\n"), "one") {
+				t.Fatalf("%s line output mismatch: %+v", name, out)
+			}
+			if len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != tabID ||
+				svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+				svc.vm.activePaneState() == nil || svc.vm.activePaneState().ID != paneID ||
+				svc.vm.activePaneState().View != oneID || svc.vm.focus != oneID ||
+				len(svc.vm.views) != viewsBefore+1 {
+				t.Fatalf("%s line run added tab/mutated pane: tabs=%d tab0=%s activePane=%v focus=%q views=%d",
+					name, len(svc.vm.tabs), svc.vm.tabs[0].ID,
+					svc.vm.activePaneState(), svc.vm.focus, len(svc.vm.views))
+			}
+			if svc.vm.byID[editableRec.ID] == nil ||
+				editableBuf.Text != bufTextBefore || editableBuf.Point != bufPointBefore ||
+				editableBuf.Modified {
+				t.Fatalf("%s source buffer mutated: rec=%v text=%v point=%d/%d modified=%v",
+					name, svc.vm.byID[editableRec.ID] != nil,
+					editableBuf.Text == bufTextBefore, editableBuf.Point, bufPointBefore,
+					editableBuf.Modified)
+			}
+			ring := svc.vm.ringSnapshot()
+			if len(ring) < 2 || ring[0] != oneID || ring[1] != editableRec.ID {
+				t.Fatalf("%s ring after run=%v want [%s %s]", name, ring, oneID, editableRec.ID)
+			}
+
+			// Bury returns to the source editable in the same pane/tab; the
+			// output stays live in ring/views.
+			br := shellReq(t, svc, ioc, map[string]any{"id": "bury-1", "op": "bury"})
+			if br["ok"] != true || br["changed"] != true || svc.vm.focus != editableRec.ID ||
+				len(svc.vm.tabs) != 1 || svc.vm.activePaneState().View != editableRec.ID ||
+				svc.vm.byID[oneID] == nil {
+				t.Fatalf("%s bury did not return source: %v focus=%q", name, br, svc.vm.focus)
+			}
+
+			// Same command twice while idle reuses the same output view id and
+			// clears the previous output; no new view/tab.
+			if err := os.WriteFile(filepath.Join(work, "data.txt"), []byte("two\n"), 0666); err != nil {
+				t.Fatal(err)
+			}
+			viewsAfterFirst := len(svc.vm.views)
+			twoID, out2 := runlineOutput(t, svc, ioc, map[string]any{
+				"op": "shell-run", "command_source": "line", "line": 0,
+			})
+			if twoID != oneID {
+				t.Fatalf("%s line reuse id=%q want %q", name, twoID, oneID)
+			}
+			text := strings.Join(out2.lines, "\n")
+			if strings.Contains(text, "\none\n") || !strings.Contains(text, "two") ||
+				len(svc.vm.views) != viewsAfterFirst || len(svc.vm.tabs) != 1 ||
+				svc.vm.tabs[0].ID != tabID || svc.vm.focus != oneID {
+				t.Fatalf("%s reuse mutated layout/output: views=%d/%d tabs=%d focus=%q lines=%q",
+					name, viewsAfterFirst, len(svc.vm.views), len(svc.vm.tabs),
+					svc.vm.focus, text)
+			}
+
+			// Bury again, move point to line 2 and run via implicit cursor line:
+			// a different command creates a separate output buffer while still
+			// replacing the current pane (old output stays live detached).
+			br = shellReq(t, svc, ioc, map[string]any{"id": "bury-2", "op": "bury"})
+			if br["ok"] != true || br["changed"] != true || svc.vm.focus != editableRec.ID {
+				t.Fatalf("%s second bury failed: %v focus=%q", name, br, svc.vm.focus)
+			}
+			runlineSetPoint(t, svc, ioc, secondLineOffset)
+			viewsBeforeSecond := len(svc.vm.views)
+			threeID, out3 := runlineOutput(t, svc, ioc, map[string]any{
+				"op": "shell-run", "command_source": "line",
+			})
+			if threeID == oneID || out3.Command != "printf 'second\\n'" ||
+				!strings.Contains(strings.Join(out3.lines, "\n"), "second") ||
+				len(svc.vm.views) != viewsBeforeSecond+1 ||
+				len(svc.vm.tabs) != 1 || svc.vm.tabs[0].ID != tabID ||
+				svc.vm.focus != threeID || svc.vm.activePaneState().View != threeID ||
+				svc.vm.byID[oneID] == nil || svc.vm.paneContaining(oneID) != nil {
+				t.Fatalf("%s different command state wrong: id=%q/%q views=%d/%d tabs=%d focus=%q oldPane=%v",
+					name, threeID, oneID, viewsBeforeSecond, len(svc.vm.views),
+					len(svc.vm.tabs), svc.vm.focus, svc.vm.paneContaining(oneID))
+			}
+
+			// Bury and run the exact mark/point region text that matches the
+			// first command: it reuses that output buffer again, no new tab.
+			br = shellReq(t, svc, ioc, map[string]any{"id": "bury-3", "op": "bury"})
+			if br["ok"] != true || br["changed"] != true || svc.vm.focus != editableRec.ID {
+				t.Fatalf("%s third bury failed: %v focus=%q", name, br, svc.vm.focus)
+			}
+			runlineSetPoint(t, svc, ioc, 0)
+			runlineApplyCommand(t, svc, ioc, "set-mark")
+			runlineSetPoint(t, svc, ioc, len("cat data.txt"))
+			viewsBeforeRegion := len(svc.vm.views)
+			regionID, outRegion := runlineOutput(t, svc, ioc, map[string]any{
+				"op": "shell-run", "command_source": "region",
+			})
+			if regionID != oneID || outRegion.Command != "cat data.txt" ||
+				len(svc.vm.views) != viewsBeforeRegion ||
+				len(svc.vm.tabs) != 1 || svc.vm.focus != oneID {
+				t.Fatalf("%s region reuse mismatch: id=%q want=%q cmd=%q views=%d/%d tabs=%d",
+					name, regionID, oneID, outRegion.Command,
+					viewsBeforeRegion, len(svc.vm.views), len(svc.vm.tabs))
+			}
+		})
+	}
+}
+
+func TestShellRunPaneReuseSplitHiddenAndZeroTab(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "data.txt"), []byte("split-ok\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "a.sh"), []byte("cat data.txt\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "hidden.txt"), []byte("hidden-ok\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("split-pane", func(t *testing.T) {
+		svc, ioc := newRunlineTestService(t, work, "edit", false)
+		runlineOpen(t, svc, ioc, "a.sh", 1, 1)
+		sourceID := svc.vm.focus
+		if len(svc.vm.tabs) != 1 {
+			t.Fatalf("split setup tabs=%d", len(svc.vm.tabs))
+		}
+		r := shellReq(t, svc, ioc, map[string]any{
+			"id": "split", "op": "pane", "action": "split", "orientation": "vertical",
+		})
+		if r["ok"] != true {
+			t.Fatalf("pane split failed: %v", r)
+		}
+		panes := svc.vm.allPanes()
+		if len(panes) != 2 || len(svc.vm.tabs) != 1 {
+			t.Fatalf("split setup panes=%d tabs=%d", len(panes), len(svc.vm.tabs))
+		}
+		activeID := svc.vm.activePane
+		otherID := ""
+		for _, p := range panes {
+			if p.ID != activeID {
+				otherID = p.ID
+			}
+		}
+		if otherID == "" {
+			t.Fatalf("split missing other pane: %+v", panes)
+		}
+		viewID, out := runlineOutput(t, svc, ioc, map[string]any{
+			"op": "shell-run", "command_source": "line",
+		})
+		if !strings.Contains(strings.Join(out.lines, "\n"), "split-ok") {
+			t.Fatalf("split line output mismatch: %#v", out.lines)
+		}
+		other := svc.vm.findPane(otherID)
+		active := svc.vm.findPane(activeID)
+		if len(svc.vm.tabs) != 1 || len(svc.vm.allPanes()) != 2 ||
+			active == nil || active.View != viewID || svc.vm.focus != viewID ||
+			other == nil || other.View != sourceID || svc.vm.byID[sourceID] == nil {
+			t.Fatalf("split shell-run state active=%+v other=%+v tabs=%d focus=%q src=%q",
+				active, other, len(svc.vm.tabs), svc.vm.focus, sourceID)
+		}
+		// Burying the output restores the source only in the active pane.
+		br := shellReq(t, svc, ioc, map[string]any{"id": "bury", "op": "bury"})
+		if br["ok"] != true || br["changed"] != true || svc.vm.focus != sourceID ||
+			svc.vm.findPane(activeID).View != sourceID ||
+			svc.vm.findPane(otherID).View != sourceID || len(svc.vm.tabs) != 1 {
+			t.Fatalf("split bury state active=%+v other=%+v tabs=%d",
+				svc.vm.findPane(activeID), svc.vm.findPane(otherID), len(svc.vm.tabs))
+		}
+	})
+
+	t.Run("hidden-tab-bar", func(t *testing.T) {
+		svc, ioc := newRunlineTestService(t, work, "edit", false)
+		if err := svc.ensureStartupDirView(work); err != nil {
+			t.Fatalf("startup dir failed: %v", err)
+		}
+		if len(svc.vm.tabs) != 1 || !svc.vm.isTabBarHidden() {
+			t.Fatalf("startup hidden setup tabs=%d hidden=%v", len(svc.vm.tabs), svc.vm.isTabBarHidden())
+		}
+		if err := os.WriteFile(filepath.Join(work, "hidden.sh"), []byte("cat hidden.txt\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+		open := shellReq(t, svc, ioc, map[string]any{
+			"id": "open-hidden", "op": "open-file", "path": "hidden.sh",
+			"replace": true,
+		})
+		if open["ok"] != true || len(svc.vm.tabs) != 1 || !svc.vm.isTabBarHidden() {
+			t.Fatalf("hidden editable setup failed: %v tabs=%d hidden=%v",
+				open, len(svc.vm.tabs), svc.vm.isTabBarHidden())
+		}
+		sourceID := svc.vm.focus
+		viewID, out := runlineOutput(t, svc, ioc, map[string]any{
+			"op": "shell-run", "command_source": "line",
+		})
+		if !strings.Contains(strings.Join(out.lines, "\n"), "hidden-ok") {
+			t.Fatalf("hidden line output mismatch: %#v", out.lines)
+		}
+		lay, _, _ := svc.vm.buildLayout(svc.core)
+		if len(svc.vm.tabs) != 1 || !svc.vm.isTabBarHidden() || !lay.TabBarHidden ||
+			lay.Root == nil || lay.Root.Rect.Y != 0 || svc.vm.focus != viewID ||
+			svc.vm.activePaneState().View != viewID || svc.vm.byID[sourceID] == nil {
+			t.Fatalf("hidden shell-run wrong: tabs=%d hidden=%v layout=%+v focus=%q",
+				len(svc.vm.tabs), svc.vm.isTabBarHidden(), lay, svc.vm.focus)
+		}
+		br := shellReq(t, svc, ioc, map[string]any{"id": "bury-h", "op": "bury"})
+		if br["ok"] != true || br["changed"] != true || svc.vm.focus != sourceID ||
+			!svc.vm.isTabBarHidden() || len(svc.vm.tabs) != 1 {
+			t.Fatalf("hidden bury wrong: %v focus=%q hidden=%v tabs=%d",
+				br, svc.vm.focus, svc.vm.isTabBarHidden(), len(svc.vm.tabs))
+		}
+		reuseID, _ := runlineOutput(t, svc, ioc, map[string]any{
+			"op": "shell-run", "command_source": "line",
+		})
+		if reuseID != viewID || len(svc.vm.tabs) != 1 || !svc.vm.isTabBarHidden() ||
+			svc.vm.focus != viewID {
+			t.Fatalf("hidden reuse wrong: id=%q/%q tabs=%d hidden=%v focus=%q",
+				reuseID, viewID, len(svc.vm.tabs), svc.vm.isTabBarHidden(), svc.vm.focus)
+		}
+	})
+
+	t.Run("zero-tab-and-no-pane", func(t *testing.T) {
+		svc, ioc := newRunlineTestService(t, work, "edit", false)
+		if len(svc.vm.tabs) != 0 {
+			t.Fatalf("fresh service tabs=%d want 0-tab blank", len(svc.vm.tabs))
+		}
+		id, _ := shellRun(t, svc, ioc, map[string]any{
+			"id": "zero-run", "op": "shell-run", "surface": "shell",
+			"command": `printf 'zero\n'`,
+		})
+		waitShellDone(t, svc, id)
+		if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+			svc.vm.focus != id || len(svc.vm.allPanes()) != 1 ||
+			svc.vm.activePaneState().View != id {
+			t.Fatalf("0-tab shell-run wrong: tabs=%d active=%d hidden=%v focus=%q",
+				len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden(), svc.vm.focus)
+		}
+		// Defensive legacy edge: no current pane/root at all still creates a
+		// deterministic first live pane/tab.
+		svc2, ioc2 := newRunlineTestService(t, work, "edit", false)
+		svc2.vm.root = nil
+		svc2.vm.activePane = ""
+		svc2.vm.focus = ""
+		id2, _ := shellRun(t, svc2, ioc2, map[string]any{
+			"id": "nopane-run", "op": "shell-run", "surface": "shell",
+			"command": `printf 'nopane\n'`,
+		})
+		waitShellDone(t, svc2, id2)
+		if len(svc2.vm.tabs) != 1 || svc2.vm.activeTab != 0 ||
+			svc2.vm.focus != id2 || len(svc2.vm.allPanes()) != 1 ||
+			svc2.vm.activePaneState().View != id2 {
+			t.Fatalf("no-pane shell-run wrong: tabs=%d active=%d focus=%q panes=%d",
+				len(svc2.vm.tabs), svc2.vm.activeTab, svc2.vm.focus,
+				len(svc2.vm.allPanes()))
+		}
+	})
 }

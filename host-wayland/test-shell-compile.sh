@@ -146,6 +146,22 @@ text sleep 5
 key Enter
 command run shell interrupt
 shell-wait 5000
+command run shell command in buffer
+text printf repeat-shell-ok
+key Enter
+shell-wait 5000
+command run shell command in buffer
+text printf repeat-shell-ok
+key Enter
+shell-wait 5000
+command run compile
+text printf repeat-compile-ok
+key Enter
+shell-wait 5000
+command run compile
+text printf repeat-compile-ok
+key Enter
+shell-wait 5000
 EOF
 set +e
 XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-shell \

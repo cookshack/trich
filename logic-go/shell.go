@@ -234,6 +234,56 @@ func shellTitleFor(surface, command string) string {
 	return prefix + b.String()
 }
 
+// findShellOutputView resolves the reusable output buffer for a run of the
+// same surface+command (Bred shellOrSpawn1's SC: <command> match). Restored
+// output placeholders never match because their command is cleared. A matching
+// running view is returned first so the caller can reject with the Bred
+// "Command already running" no-mutation conflict instead of reusing/duplicating.
+func (vm *viewManager) findShellOutputView(surface, command string) *serviceViewRec {
+	if vm == nil || command == "" {
+		return nil
+	}
+	var idle *serviceViewRec
+	for _, rec := range vm.views {
+		if rec == nil || rec.Kind != viewKindOutput || rec.Output == nil {
+			continue
+		}
+		if rec.Surface != surface || rec.Output.Restored ||
+			rec.Output.Command != command {
+			continue
+		}
+		if rec.Output.Running {
+			return rec
+		}
+		if idle == nil {
+			idle = rec
+		}
+	}
+	return idle
+}
+
+// placeShellOutputView installs viewID in the active/focused pane by replacing
+// that pane's current view in place (Bred shellOrSpawn1 Pane.setBuf), without
+// adding an area tab or split. The previous view stays live in the ring/views.
+// A blank 0-tab startup pane becomes the deterministic first live area tab like
+// other open paths; the hidden-bar state of a live hidden tab is preserved.
+func (s *contextService) placeShellOutputView(viewID string) bool {
+	if s == nil || s.vm == nil || s.vm.byID[viewID] == nil {
+		return false
+	}
+	p := s.vm.activePaneState()
+	if p == nil {
+		return s.vm.appendViewAsTab(s.core, viewID, true) != nil
+	}
+	if len(s.vm.tabs) == 0 && s.vm.activeTab < 0 {
+		// 0-tab legacy blank layout: wrap the existing blank pane into the
+		// first live area tab without allocating a fresh pane.
+		s.vm.ensureActiveTab()
+		p = s.vm.activePaneState()
+	}
+	return s.vm.replaceActiveView(s.core, p, viewID, true)
+}
+
 func shellEnv() []string {
 	env := os.Environ()
 	out := make([]string, 0, len(env))
@@ -615,27 +665,47 @@ func (s *contextService) handleShellRun(req *JsonVal, id any, audit *auditMeta) 
 			return
 		}
 	}
-	if s.shellRunningCount() >= shellMaxRunning {
-		s.respondError(id, "event_failed",
-			fmt.Sprintf("too many running shell commands (max %d)", shellMaxRunning), audit, nil)
-		return
-	}
 	if v := jsonGet(req, "cwd"); v != nil && v.Kind != JSONNull {
 		s.respondError(id, "invalid_request",
 			"shell-run uses the owning buffer's current directory; command cwd overrides are not supported",
 			audit, map[string]any{"no_mutation": true})
 		return
 	}
+	// Same surface+command reuses its existing output buffer (Bred
+	// shellOrSpawn1/Pane.setBuf); a still-running match rejects with a
+	// structured no-mutation conflict before the concurrency bound/spawn.
+	rec := s.vm.findShellOutputView(surface, command)
+	if rec != nil && rec.Output.Running {
+		s.respondError(id, "event_failed", "Command already running", audit,
+			map[string]any{
+				"view_id": rec.ID, "status": rec.Output.Status,
+				"no_mutation": true,
+			})
+		return
+	}
+	if s.shellRunningCount() >= shellMaxRunning {
+		s.respondError(id, "event_failed",
+			fmt.Sprintf("too many running shell commands (max %d)", shellMaxRunning), audit, nil)
+		return
+	}
 	if timeoutMs == 0 {
 		timeoutMs = shellDefaultTimeoutMs
 	}
 
-	rec := s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
-	rec.currentDir = cwd
-	rec.Output = &shellViewState{
-		Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+	if rec == nil {
+		rec = s.vm.newView(viewKindOutput, surface, shellTitleFor(surface, command))
+		rec.Output = &shellViewState{
+			Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+		}
 	}
-	s.vm.appendViewAsTab(s.core, rec.ID, true)
+	rec.currentDir = cwd
+	if rec.Output == nil {
+		rec.Output = &shellViewState{
+			Kind: surface, OutputLimit: shellMaxOutputBytes, TimeoutMs: timeoutMs,
+		}
+	}
+	rec.Output.Kind = surface
+	s.placeShellOutputView(rec.ID)
 	s.prepareShellView(rec, command, cwd, timeoutMs)
 	s.seq++
 	snap := s.makeSnapshot(audit)

@@ -7439,6 +7439,7 @@ int host_prompt_submit(Host *h) {
     size_t n;
     int response_ok;
     const char *code;
+    const ServiceView *psv;
 
     s0 = h->host_prompt_text;
     while (*s0 == ' ' || *s0 == '\t' || *s0 == '\r' || *s0 == '\n')
@@ -7467,9 +7468,14 @@ int host_prompt_submit(Host *h) {
     ok = host_send_window_request(h, "shell-run", fields);
     response_ok = service_client_last_ok(h->svc);
     code = service_client_last_code(h->svc);
+    psv = service_client_view(h->svc);
     printf("info host_prompt_result kind=%s action=submit command=\"%s\" "
-           "ok=%d response_ok=%d code=%s\n",
-           kind, logcmd, ok, response_ok, code ? code : "");
+           "ok=%d response_ok=%d code=%s tabs=%d active_tab_index=%d "
+           "tab_bar_hidden=%d active_view=%s\n",
+           kind, logcmd, ok, response_ok, code ? code : "",
+           psv ? psv->n_tabs : 0, psv ? psv->active_tab_index : -1,
+           psv && psv->tab_bar_hidden ? 1 : 0,
+           psv && psv->active_view ? psv->active_view : "");
     fflush(stdout);
     return ok;
   }

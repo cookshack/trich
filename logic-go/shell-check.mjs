@@ -764,6 +764,210 @@ try {
     win.close()
   }
 
+  // Pane placement/reuse contract (todo 150): shell/compile/runline replace
+  // the current pane without adding tabs, reuse matching idle output buffers,
+  // reject matching running commands with no mutation, and keep detached
+  // source/previous output views live in views/ring.
+  {
+    Fs.writeFileSync(Path.join(work, 'runline', 'pane.txt'), 'first\n')
+    Fs.writeFileSync(Path.join(work, 'runline', 'pane.sh'),
+      "cat pane.txt\nprintf 'other\\n'\n")
+    Fs.writeFileSync(Path.join(work, 'runline', 'sleep.sh'), 'sleep 5\n')
+
+    const openReplace = async (path, line = 1, col = 1) => {
+      const r = await edit.request({
+        op: 'open-file', base: 'workspace', path, line, col, replace: true,
+      })
+      check(r.ok === true, 'pane reuse open-file failed: ' + JSON.stringify(r).slice(0, 250))
+      return r
+    }
+    const snapshotView = async () => {
+      const r = await edit.request({ op: 'view' })
+      if (!r.ok) fail('pane reuse view failed: ' + JSON.stringify(r).slice(0, 250))
+      return r.view
+    }
+    const layoutShape = v => ({
+      tabs: (v.layout && v.layout.tabs || []).map(t => t.id),
+      active: v.layout ? v.layout.active_tab_index : -1,
+      hidden: v.layout ? !!v.layout.tab_bar_hidden : false,
+      activeView: v.active_view || '',
+      focus: (v.layout && v.layout.focus) || '',
+    })
+    const entryOf = (v, id) => v.views.find(e => e.id === id) || null
+    const sameLayout = (before, after, label) => {
+      check(JSON.stringify(after.tabs) === JSON.stringify(before.tabs),
+            label + ' tabs changed ' + JSON.stringify(before.tabs) +
+            ' -> ' + JSON.stringify(after.tabs))
+      check(after.active === before.active,
+            label + ' active_tab_index changed ' + before.active + ' -> ' + after.active)
+      check(after.hidden === before.hidden,
+            label + ' tab_bar_hidden changed ' + before.hidden + ' -> ' + after.hidden)
+    }
+
+    await openReplace('runline/pane.sh', 1, 1)
+    const v0 = await snapshotView()
+    const baseLayout = layoutShape(v0)
+    const editableId = baseLayout.focus
+    const editableEntry = entryOf(v0, editableId)
+    check(editableEntry && editableEntry.kind === 'editable' &&
+          baseLayout.activeView === editableId,
+          'pane reuse source not editable: ' + JSON.stringify(baseLayout))
+    const viewsBefore = v0.views.length
+
+    // Run This Line replaces the focused editable pane; no tab is added.
+    let r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line', line: 0,
+    })
+    check(r.ok === true && r.view_id, 'pane reuse line run failed: ' +
+          JSON.stringify(r).slice(0, 250))
+    const firstOut = r.view_id
+    await waitDone(edit, firstOut)
+    const v1 = await snapshotView()
+    const l1 = layoutShape(v1)
+    sameLayout(baseLayout, l1, 'runline replace')
+    check(l1.activeView === firstOut && l1.focus === firstOut,
+          'runline did not focus output in place: ' + JSON.stringify(l1))
+    check(v1.views.length === viewsBefore + 1,
+          'runline view count ' + v1.views.length + ' want ' + (viewsBefore + 1))
+    check(v1.views.some(e => e.id === editableId && e.kind === 'editable'),
+          'runline dropped source editable view')
+    const ring1 = v1.ring || []
+    check(ring1[0] === firstOut && ring1.includes(editableId),
+          'runline ring mismatch: ' + JSON.stringify(ring1.slice(0, 4)))
+    let br = await edit.request({ op: 'bury' })
+    check(br.ok === true && br.changed === true && br.focus === editableId,
+          'bury did not return to source editable: ' + JSON.stringify(br).slice(0, 250))
+    const vb = await snapshotView()
+    sameLayout(baseLayout, layoutShape(vb), 'bury source')
+    check(layoutShape(vb).activeView === editableId,
+          'bury did not show source in same pane')
+
+    // Same command twice while idle reuses the same output view id, clears
+    // old output, updates timeout, and keeps the same tab/view count.
+    Fs.writeFileSync(Path.join(work, 'runline', 'pane.txt'), 'second\n')
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line', line: 0,
+      timeout_ms: 4321,
+    })
+    check(r.ok === true && r.view_id === firstOut,
+          'same command did not reuse output view: ' + JSON.stringify(r).slice(0, 300))
+    let done = await waitDone(edit, firstOut)
+    check(done.entry.output.timeout_ms === 4321,
+          'reused output timeout=' + done.entry.output.timeout_ms + ' want 4321')
+    const reusedText = done.entry.lines.join('\n')
+    check(reusedText.includes('second') && !reusedText.includes('first'),
+          'reused output not cleared: ' + reusedText)
+    const v2 = await snapshotView()
+    sameLayout(baseLayout, layoutShape(v2), 'same command reuse')
+    check(v2.views.length === viewsBefore + 1,
+          'same command created extra view: ' + v2.views.length)
+
+    // Different command creates its own output view but still replaces the
+    // current pane in the same tab; previous output stays live in views/ring.
+    br = await edit.request({ op: 'bury' })
+    check(br.ok === true && br.changed === true && br.focus === editableId,
+          'second bury failed: ' + JSON.stringify(br).slice(0, 250))
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line', line: 1,
+    })
+    check(r.ok === true && r.view_id && r.view_id !== firstOut,
+          'different command did not create separate output: ' +
+          JSON.stringify(r).slice(0, 300))
+    const secondOut = r.view_id
+    await waitDone(edit, secondOut)
+    const v3 = await snapshotView()
+    const l3 = layoutShape(v3)
+    sameLayout(baseLayout, l3, 'different command')
+    check(l3.activeView === secondOut && v3.views.length === viewsBefore + 2,
+          'different command layout/views wrong: ' +
+          JSON.stringify({ layout: l3, views: v3.views.length }))
+    check(v3.views.some(e => e.id === firstOut) &&
+          (v3.ring || []).includes(firstOut),
+          'previous output view dropped from views/ring')
+
+    // Compile surface: same command string as shell is a separate output
+    // buffer, replaces pane without new tab, and reuses on repeat.
+    r = await edit.request({
+      op: 'shell-run', surface: 'compile', command: "printf 'compile-pane\\n'",
+    })
+    check(r.ok === true && r.view_id && r.view_id !== firstOut,
+          'compile output reused shell output or failed')
+    const compOut = r.view_id
+    await waitDone(edit, compOut)
+    let vc = await snapshotView()
+    sameLayout(baseLayout, layoutShape(vc), 'compile replace')
+    check(layoutShape(vc).activeView === compOut &&
+          vc.views.length === viewsBefore + 3,
+          'compile replace layout/views wrong: ' +
+          JSON.stringify({ layout: layoutShape(vc), views: vc.views.length }))
+    r = await edit.request({
+      op: 'shell-run', surface: 'compile', command: "printf 'compile-pane\\n'",
+    })
+    check(r.ok === true && r.view_id === compOut,
+          'compile same command did not reuse: ' + JSON.stringify(r).slice(0, 300))
+    await waitDone(edit, compOut)
+    vc = await snapshotView()
+    sameLayout(baseLayout, layoutShape(vc), 'compile reuse')
+    check(vc.views.length === viewsBefore + 3,
+          'compile reuse created extra view: ' + vc.views.length)
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command: "printf 'compile-pane\\n'",
+    })
+    check(r.ok === true && r.view_id && r.view_id !== compOut,
+          'shell run reused compile output for same command string')
+    await waitDone(edit, r.view_id)
+    vc = await snapshotView()
+    sameLayout(baseLayout, layoutShape(vc), 'shell vs compile surface')
+    check(vc.views.length === viewsBefore + 4,
+          'shell surface duplicate view count wrong: ' + vc.views.length)
+
+    // Running matching command: structured "Command already running" yell
+    // with no mutation to seq/views/tabs/focus/output.
+    await openReplace('runline/sleep.sh', 1, 1)
+    const vs = await snapshotView()
+    const conflictLayout = layoutShape(vs)
+    const conflictEditable = conflictLayout.focus
+    const sleepEntry = entryOf(vs, conflictEditable)
+    check(sleepEntry && sleepEntry.kind === 'editable' && conflictEditable !== '',
+          'sleep source not editable')
+    r = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line', line: 0,
+      timeout_ms: 5000,
+    })
+    check(r.ok === true && r.view_id && r.shell && r.shell.running === true,
+          'sleep line run did not start: ' + JSON.stringify(r).slice(0, 300))
+    const sleepOut = r.view_id
+    br = await edit.request({ op: 'bury' })
+    check(br.ok === true && br.changed === true && br.focus === conflictEditable,
+          'running bury did not return source: ' + JSON.stringify(br).slice(0, 250))
+    const beforeConflict = await snapshotView()
+    const seqBeforeConflict = beforeConflict.seq
+    const viewsBeforeConflict = beforeConflict.views.length
+    const conflict = await edit.request({
+      op: 'shell-run', surface: 'shell', command_source: 'line', line: 0,
+      timeout_ms: 5000,
+    })
+    check(conflict.ok === false && conflict.code === 'event_failed' &&
+          /Command already running/.test(conflict.error || '') &&
+          conflict.no_mutation === true && conflict.view_id === sleepOut &&
+          conflict.status === 'running',
+          'running conflict mismatch: ' + JSON.stringify(conflict).slice(0, 350))
+    const afterConflict = await snapshotView()
+    check(afterConflict.seq === seqBeforeConflict &&
+          afterConflict.views.length === viewsBeforeConflict &&
+          layoutShape(afterConflict).focus === conflictEditable,
+          'running conflict mutated state: ' +
+          JSON.stringify({ seq: afterConflict.seq, views: afterConflict.views.length, focus: afterConflict.focus }))
+    sameLayout(conflictLayout, layoutShape(afterConflict), 'running conflict')
+    const ir = await edit.request({ op: 'shell-interrupt', view: sleepOut })
+    check(ir.ok === true && ir.interrupted === true,
+          'conflict interrupt failed: ' + JSON.stringify(ir).slice(0, 250))
+    const sdone = await waitDone(edit, sleepOut, 2500)
+    check(sdone.entry.output.status === 'interrupted',
+          'conflict interrupted status=' + sdone.entry.output.status)
+    console.log('  shell-run pane replace/reuse/conflict assertions PASS')
+  }
+
   // agent-cli semantic shell-run/shell-interrupt pass-through over runtime.
   {
     const cli = Path.resolve(Path.dirname(new URL(import.meta.url).pathname),

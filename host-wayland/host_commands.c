@@ -7575,11 +7575,15 @@ int host_run_source_send(Host *h, const char *source, int line,
   code = service_client_last_code(h->svc);
   nv = service_client_view(h->svc);
   printf("info host_runline command_source=%s line=%d col=%d start_line=%d "
-         "end_line=%d ok=%d response_ok=%d code=%s focus=%s\n",
+         "end_line=%d ok=%d response_ok=%d code=%s focus=%s tabs=%d "
+         "active_tab_index=%d tab_bar_hidden=%d active_view=%s\n",
          source, has_line ? line : -1, has_col ? col : -1,
          has_start ? start_line : -1, has_end ? end_line : -1,
          ok, response_ok, code ? code : "",
-         nv && nv->focus ? nv->focus : "");
+         nv && nv->focus ? nv->focus : "",
+         nv ? nv->n_tabs : 0, nv ? nv->active_tab_index : -1,
+         nv && nv->tab_bar_hidden ? 1 : 0,
+         nv && nv->active_view ? nv->active_view : "");
   fflush(stdout);
   return ok;
 }

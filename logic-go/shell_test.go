@@ -2,6 +2,7 @@ package logic
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -468,6 +469,102 @@ func TestShellRunRestoreNoSecrets(t *testing.T) {
 	}
 }
 
+func TestShellRunPaneReuseRestoreLayout(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("alpha\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	restorePath := filepath.Join(t.TempDir(), "restore.json")
+	svc, ioc := newShellTestService(t, work, "command")
+	svc.restorePath = restorePath
+	open := shellReq(t, svc, ioc, map[string]any{
+		"id": "open-a", "op": "open-file", "path": "a.txt",
+	})
+	if open["ok"] != true {
+		t.Fatalf("open-file failed: %v", open)
+	}
+	editableID := svc.vm.focus
+	if editableID == "" || len(svc.vm.tabs) != 1 {
+		t.Fatalf("open setup focus=%q tabs=%d", editableID, len(svc.vm.tabs))
+	}
+	outID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-restore", "op": "shell-run", "surface": "shell",
+		"command": `printf 'restore-ok\n'`,
+	})
+	waitShellDone(t, svc, outID)
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 ||
+		svc.vm.tabs[0].Focus != outID ||
+		svc.vm.activePaneState() == nil || svc.vm.activePaneState().View != outID ||
+		svc.vm.focus != outID || svc.vm.byID[editableID] == nil {
+		t.Fatalf("pre-restore reuse layout tabs=%d focus=%q pane=%+v editsrc=%v",
+			len(svc.vm.tabs), svc.vm.focus, svc.vm.activePaneState(),
+			svc.vm.byID[editableID] != nil)
+	}
+	rs := shellReq(t, svc, ioc, map[string]any{"id": "rs", "op": "restore-save"})
+	if rs["ok"] != true {
+		t.Fatalf("restore-save failed: %v", rs)
+	}
+	data, err := os.ReadFile(restorePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rf restoreFile
+	if err := json.Unmarshal(data, &rf); err != nil {
+		t.Fatal(err)
+	}
+	if len(rf.Layout.Tabs) != 1 || rf.Layout.ActiveTabIndex == nil ||
+		*rf.Layout.ActiveTabIndex != 0 || rf.Layout.TabBarHidden ||
+		rf.Layout.Root == nil || rf.Layout.Root.View != outID {
+		t.Fatalf("restore layout duplicated/changed tabs: %+v root=%+v",
+			rf.Layout, rf.Layout.Root)
+	}
+	seen := map[string]int{}
+	for _, rv := range rf.Views {
+		seen[rv.ID]++
+	}
+	if seen[editableID] != 1 || seen[outID] != 1 {
+		t.Fatalf("restore view records mismatch editable=%d output=%d", seen[editableID], seen[outID])
+	}
+	restored, rio := newShellTestService(t, work, "edit")
+	if _, err := restored.loadRestoreIfExists(restorePath); err != nil {
+		t.Fatalf("restore load failed: %v", err)
+	}
+	if len(restored.vm.tabs) != 1 || restored.vm.activeTab != 0 ||
+		restored.vm.focus != outID || restored.vm.isTabBarHidden() ||
+		restored.vm.activePaneState() == nil ||
+		restored.vm.activePaneState().View != outID ||
+		restored.vm.byID[editableID] == nil || restored.vm.byID[outID] == nil {
+		t.Fatalf("restored layout mismatch tabs=%d active=%d focus=%q hidden=%v edit=%v out=%v",
+			len(restored.vm.tabs), restored.vm.activeTab, restored.vm.focus,
+			restored.vm.isTabBarHidden(), restored.vm.byID[editableID] != nil,
+			restored.vm.byID[outID] != nil)
+	}
+	rec := shellOutputView(t, restored, outID)
+	if !rec.Output.Restored || rec.Output.Status != shellStatusRestored || rec.Output.Command != "" {
+		t.Fatalf("restored output state mismatch: %+v", rec.Output)
+	}
+	ring := restored.vm.ringSnapshot()
+	foundEditable, foundOutput := false, false
+	for _, id := range ring {
+		if id == editableID {
+			foundEditable = true
+		}
+		if id == outID {
+			foundOutput = true
+		}
+	}
+	if !foundEditable || !foundOutput {
+		t.Fatalf("restored ring missing live views: %v", ring)
+	}
+	rr := shellReq(t, restored, rio, map[string]any{
+		"id": "rerun-restored", "op": "shell-run", "action": "rerun", "view": outID,
+	})
+	if rr["ok"] != false || rr["code"] != "invalid_request" {
+		t.Fatalf("restored rerun not rejected: %v", rr)
+	}
+}
+
 func TestShellRunConcurrencyBound(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
@@ -476,7 +573,8 @@ func TestShellRunConcurrencyBound(t *testing.T) {
 	for i := 0; i < shellMaxRunning; i++ {
 		id, _ := shellRun(t, svc, ioc, map[string]any{
 			"id": "run" + string(rune('0'+i)), "op": "shell-run",
-			"surface": "shell", "command": `sleep 0.2`,
+			"surface": "shell",
+			"command": fmt.Sprintf("sleep 0.2 # distinct-%d", i),
 		})
 		ids = append(ids, id)
 	}
@@ -494,4 +592,172 @@ func TestShellRunConcurrencyBound(t *testing.T) {
 		}
 		return true
 	})
+}
+
+func TestShellRunPanePlacementReuseConflictAndDiagnostics(t *testing.T) {
+	t.Parallel()
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "data.txt"), []byte("one\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "diag.txt"), []byte("main.go:1:1: error: mystery\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	svc, ioc := newShellTestService(t, work, "edit")
+
+	// Fresh 0-tab startup: the first run creates a deterministic first live
+	// area tab/pane and places the output there instead of a 0-tab orphan.
+	viewsBefore := len(svc.vm.views)
+	oneID, r := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-one", "op": "shell-run", "surface": "shell",
+		"command": `cat data.txt`,
+	})
+	out := waitShellDone(t, svc, oneID)
+	if out.Cwd != "." || !strings.Contains(strings.Join(out.lines, "\n"), "one") {
+		t.Fatalf("first run output mismatch: %+v lines=%#v", out, out.lines)
+	}
+	if len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 || svc.vm.isTabBarHidden() ||
+		svc.vm.focus != oneID || len(svc.vm.views) != viewsBefore+1 {
+		t.Fatalf("fresh run placement tabs=%d active=%d hidden=%v focus=%q views=%d",
+			len(svc.vm.tabs), svc.vm.activeTab, svc.vm.isTabBarHidden(),
+			svc.vm.focus, len(svc.vm.views))
+	}
+	pane := svc.vm.activePaneState()
+	if pane == nil || pane.View != oneID {
+		t.Fatalf("fresh run active pane=%+v want %s", pane, oneID)
+	}
+	if oneView, _ := r["view_id"].(string); oneView != oneID {
+		t.Fatalf("response view_id=%q want %q", oneView, oneID)
+	}
+
+	// Different command: new output view replacing the current pane in the
+	// same tab (no new tab); the previous output stays live in views/ring.
+	twoID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-two", "op": "shell-run", "surface": "shell",
+		"command": `printf 'two\n'`,
+	})
+	waitShellDone(t, svc, twoID)
+	if twoID == oneID || len(svc.vm.tabs) != 1 || svc.vm.activeTab != 0 ||
+		svc.vm.focus != twoID || len(svc.vm.views) != viewsBefore+2 {
+		t.Fatalf("different command state tabs=%d focus=%q views=%d ids=%s/%s",
+			len(svc.vm.tabs), svc.vm.focus, len(svc.vm.views), oneID, twoID)
+	}
+	if pane := svc.vm.activePaneState(); pane == nil || pane.View != twoID {
+		t.Fatalf("different command pane=%+v want %s", pane, twoID)
+	}
+	if svc.vm.byID[oneID] == nil || svc.vm.paneContaining(oneID) != nil {
+		t.Fatalf("previous output not retained detached: rec=%v pane=%v",
+			svc.vm.byID[oneID] != nil, svc.vm.paneContaining(oneID))
+	}
+
+	// Same surface+command reuses the existing idle output view: same id,
+	// same view count/tab/pane, old output cleared, timeout updated.
+	if err := os.WriteFile(filepath.Join(work, "data.txt"), []byte("updated\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	reuseID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-one-again", "op": "shell-run", "surface": "shell",
+		"command": `cat data.txt`, "timeout_ms": 4321,
+	})
+	if reuseID != oneID {
+		t.Fatalf("same command reuse id=%q want %q", reuseID, oneID)
+	}
+	out = waitShellDone(t, svc, reuseID)
+	text := strings.Join(out.lines, "\n")
+	if strings.Contains(text, "\none\n") || !strings.Contains(text, "updated") ||
+		out.TimeoutMs != 4321 || out.OutputLimit != shellMaxOutputBytes ||
+		len(out.Diagnostics) != 0 || out.DiagnosticCount != 0 || out.DiagnosticIndex != -1 {
+		t.Fatalf("reuse did not clear/update output: %+v lines=%#v", out, out.lines)
+	}
+	if len(svc.vm.tabs) != 1 || len(svc.vm.views) != viewsBefore+2 ||
+		svc.vm.focus != oneID || svc.vm.byID[twoID] == nil {
+		t.Fatalf("reuse mutated layout/views tabs=%d views=%d focus=%q two=%v",
+			len(svc.vm.tabs), len(svc.vm.views), svc.vm.focus, svc.vm.byID[twoID] != nil)
+	}
+
+	// Same command on the compile surface is a separate buffer (surface is
+	// part of the match), still replacing the current pane without a new tab.
+	compID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-compile-same", "op": "shell-run", "surface": "compile",
+		"command": `cat data.txt`,
+	})
+	waitShellDone(t, svc, compID)
+	if compID == oneID || len(svc.vm.tabs) != 1 || len(svc.vm.views) != viewsBefore+3 ||
+		svc.vm.focus != compID {
+		t.Fatalf("compile surface reused shell view or tab: id=%q one=%q tabs=%d views=%d",
+			compID, oneID, len(svc.vm.tabs), len(svc.vm.views))
+	}
+
+	// Compile diagnostics are cleared/recomputed when the same output buffer
+	// is reused for the same command.
+	diagID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "diag-first", "op": "shell-run", "surface": "compile",
+		"command": `cat diag.txt`,
+	})
+	diagOut := waitShellDone(t, svc, diagID)
+	if diagOut.DiagnosticCount != 1 || len(diagOut.Diagnostics) != 1 ||
+		diagOut.DiagnosticIndex != -1 {
+		t.Fatalf("compile diagnostic setup mismatch: %+v", diagOut)
+	}
+	if err := os.WriteFile(filepath.Join(work, "diag.txt"), []byte("clean\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	diagID2, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "diag-second", "op": "shell-run", "surface": "compile",
+		"command": `cat diag.txt`,
+	})
+	if diagID2 != diagID {
+		t.Fatalf("compile reuse id=%q want %q", diagID2, diagID)
+	}
+	diagOut = waitShellDone(t, svc, diagID2)
+	diagText := strings.Join(diagOut.lines, "\n")
+	if diagOut.DiagnosticCount != 0 || len(diagOut.Diagnostics) != 0 ||
+		diagOut.DiagnosticIndex != -1 || diagOut.DiagnosticsTruncated ||
+		strings.Contains(diagText, "mystery") || !strings.Contains(diagText, "clean") {
+		t.Fatalf("compile reuse kept stale diagnostics: %+v lines=%#v", diagOut, diagOut.lines)
+	}
+
+	// Existing matching command still running: structured no-mutation
+	// conflict with Bred's "Command already running" yell; no view/tab/seq
+	// change and the running output keeps its state.
+	longID, _ := shellRun(t, svc, ioc, map[string]any{
+		"id": "run-long", "op": "shell-run", "surface": "shell",
+		"command": `sleep 5`, "timeout_ms": 5000,
+	})
+	longRec := shellOutputView(t, svc, longID)
+	if !longRec.Output.Running {
+		t.Fatal("long command not running for conflict test")
+	}
+	seqBefore := svc.seq
+	viewsBeforeConflict := len(svc.vm.views)
+	tabsBeforeConflict := len(svc.vm.tabs)
+	runIDBefore := longRec.Output.runID
+	linesBefore := strings.Join(longRec.Output.lines, "\n")
+	conflict := shellReq(t, svc, ioc, map[string]any{
+		"id": "run-long-again", "op": "shell-run", "surface": "shell",
+		"command": `sleep 5`, "timeout_ms": 5000,
+	})
+	if conflict["ok"] != false || conflict["code"] != "event_failed" ||
+		conflict["error"] != "Command already running" ||
+		conflict["no_mutation"] != true || conflict["view_id"] != longID ||
+		conflict["status"] != shellStatusRunning {
+		t.Fatalf("running reuse conflict response=%v", conflict)
+	}
+	if svc.seq != seqBefore || len(svc.vm.views) != viewsBeforeConflict ||
+		len(svc.vm.tabs) != tabsBeforeConflict ||
+		longRec.Output.runID != runIDBefore || !longRec.Output.Running ||
+		strings.Join(longRec.Output.lines, "\n") != linesBefore {
+		t.Fatalf("running conflict mutated state seq=%d/%d views=%d/%d tabs=%d/%d run=%d/%d",
+			seqBefore, svc.seq, viewsBeforeConflict, len(svc.vm.views),
+			tabsBeforeConflict, len(svc.vm.tabs), runIDBefore, longRec.Output.runID)
+	}
+	ir := shellReq(t, svc, ioc, map[string]any{
+		"id": "interrupt-long", "op": "shell-interrupt", "view": longID,
+	})
+	if ir["ok"] != true || ir["interrupted"] != true {
+		t.Fatalf("interrupt after conflict failed: %v", ir)
+	}
+	if out := waitShellDone(t, svc, longID); out.Status != shellStatusInterrupted {
+		t.Fatalf("interrupt status=%s want interrupted", out.Status)
+	}
 }
