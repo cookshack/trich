@@ -358,7 +358,7 @@ one(step(74).commands, /^info host_command kind=execute command="open directory"
 one(step(74).prompts, /^info host_prompt active=1 kind=open-dir .* event=open$/, 'command open directory opens prompt')
 noReq(74, /op=open-dir /, 'command open directory no direct request')
 one(step(75).prompts, /^info host_prompt active=1 kind=open-dir .* event=cancel$/, 'command open directory Escape cancel')
-hasReq(76, /op=open-dir .*fields="path":"[.]","replace":true/, 'open dir direct root preserved')
+hasReq(76, new RegExp('op=open-dir .*fields="path":"' + escWork + '","replace":true$'), 'open dir direct root absolute preserved')
 
 // End: describe-key on Dir surface reports C-x o unbound.
 one(step(78).describe, /^info describe_key key="C-x o" command="" desc="" context="service" mode=dir found=0$/, 'describe C-x o unbound on Dir')
