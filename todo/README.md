@@ -853,6 +853,8 @@ card. Workers do not edit this directory unless a card says so.
 | 140 | `A-g t` / profile `go` commands stay in place in certain Dir buffers | p1 | host profile-go relative base + logic-go per-buffer current-dir path resolution / tests+docs | `host-wayland/{host_commands.c,host_prompts.c,host_internal.h,README.md,TEST-COVERAGE.md,tests/085-profile-config.sh,tests/162-profile-go-cwd.sh,new focused Dir profile-go test}`; `logic-go/{current_dir.go,dir.go,dir_place.go,current_dir_test.go,dir_*test.go,PROTOCOL.md doc-only}` | owner feedback 2026-12-25: A-g t go tmp works in text bufs but stays in place in certain Dir bufs; alias/empty/relative Dir current_dir host fallback + requestPathAttempt requires base even for absolute target no_buffer; fix absolute request bypass, Dir alias/restored/split/focus resolution, host/service relative base parity; merged 106/116/127/124/064/070 baselines; split named host profile-go vs 129 Dir header/138 prompts/139 profile binding and logic current_dir/dir vs 130/098/132/135; parallel-safe with 098/113/130/132/135 | queued: ready (owner feedback 2026-12-25; no active workers) |
 | 141 | Close buffer (`C-x k`) available and working in all buffers (Code first) | p1 | host command metadata/dispatch + logic-go close-buffer all view kinds/session cleanup / tests+docs | `host-wayland/{host_commands.c,host_input.c,host_prompts.c,host_internal.h,host_render.c,wayland-host.c,README.md,TEST-COVERAGE.md,tests/073-m7-commands.sh,tests/080-m8-feedback-close.sh,tests/081-m8-command-filter.sh,code/special tests,new focused all-buffer close test}`; `logic-go/{view_ops.go,close_buffer_test.go,container_manager.go,builtin_views_test.go,tab_close_test.go,dynamic_buffers_test.go,restore.go if cleanup,PROTOCOL.md}` | owner feedback 2026-12-25: C-x k fails in Code buf, close buffer missing, should be available in all bufs; metadata only editable/dir/markdown, host_cmd_close_buffer rejects Code, handleCloseBuffer rejects external/output/processes; make global, close Code views + stop session via supervisor/code-session close cleanup, shell/output cleanup, all special/builtin views, preserve dirty confirm/last-buffer/role rules; Bred Buf.remove/onRemove parity; merged 062/063/080/104/142/159 baselines; split named close dispatch vs 131/133/134/136/137/138/139/140; logic named splits vs 098/130/132/135; parallel-safe with 113 and named splits | queued: ready (owner feedback 2026-12-25; no active workers) |
 | 142 | Dir `+` mkdir false `already_exists`: `02` collides with existing `2` | p1 | Dir mkdir prompt/host request + logic-go dir name/path resolution / tests+docs | `host-wayland/{host_commands.c,host_prompts.c,host_input.c,host_internal.h,README.md,TEST-COVERAGE.md,tests/072-m7-dir-keys.sh,tests/089-dir-ops.sh,new focused leading-zero Dir name test}`; `logic-go/{dir.go,dir_file_ops.go,fileops_confine.go,dir_*test.go,fileops_audit_test.go,PROTOCOL.md doc-only}` | owner feedback 2026-12-25: in dir `+` creating `02` says dir already exists though only `2` exists; names must be byte-exact, no leading-zero/numeric coercion in prompt/JSON/dirResolveChild/dirConfine/confinedRoot/openParent/Mkdirat; cover mkdir/create/rename/copy/link with 2/02/002/nested/absolute/relative; merged 064/070/124/106/116/075 baselines; split named Dir mkdir vs 129 header/130 viewport/140 profile-go/138 prompt panel; parallel-safe with 098/113/132/135 and named splits | queued: ready (owner feedback 2026-12-25; no active workers) |
+| 143 | Dir sort must intermix directories and files like Bred (remove dirs-first grouping; legacy `size` -> asc parity) | p1 | logic-go Dir sort comparator/legacy direction + host sort expectations / tests+docs | `logic-go/{dir.go,dir_*test.go,dir-sort-check.mjs,dir-latency-check.mjs,dir_cache_test.go,dir_visibility_test.go,PROTOCOL.md,README.md}`; `host-wayland/{host_commands.c if wording,README.md,TEST-COVERAGE.md,tests/060-m6-dir.sh,tests/072-m7-dir-keys.sh,tests/074-m7-panes.sh,tests/089-dir-ops.sh}` | owner feedback 2026-12-25: dirs sorted separately from files; owner says treat same like Bred, `s s` should intermingle dirs/files (example a size2, 096/ dir size4, b size18 -> ascending a, 096/, b); sortDirEntries forces dirs-first every mode and maps legacy size->desc vs Bred size->size-asc; remove kind grouping, fix legacy size asc/toggle/listing.sort, update tests/docs/PROTOCOL; merged 124/064/070/106/116/127 baselines; named splits in dir.go vs 130/140/142 and host tests vs 129/138/144; parallel-safe with 098/113/132/135 and named splits | queued: ready (owner feedback 2026-12-25; no active workers) |
+| 144 | Bred Dir file-size thousands highlight (`dir-size-thou` syntax1 color) | p1 | host renderer Dir size column segmentation/color / PPM+docs tests | `host-wayland/{host_render.c,host_internal.h,README.md,TEST-COVERAGE.md,new focused Dir size highlight test,affected Dir/PPM tests,host_unit_tests.c}`; `syntax/palette/*` only if documented Bred syntax1 mapping needs metadata | owner feedback 2026-12-25: missing Bred's Dir highlight on file size helps read size; Bred size() spans highlight thousands group(s) with dir-size-thou color var(--clr-syntax1), millions/remainder plain, no commas, right aligned, all row kinds; Trich host_draw_dir_row draws one plain %lld cell; implement exact segmented highlight in all palettes/scale/scroll/marked rows/PPM tests; merged 124/127/106/116 baselines; split named size draw vs 129 Dir header/modeline and 128 active-line/cursor palette; logic 098/113/130/132/135/140/142/143 production-disjoint | queued: ready (owner feedback 2026-12-25; no active workers) |
 
 An **owner feedback batch (098-123, with 116-123 follow-ups)** was added/modified 2026-12-24 against `main`
 `782c9d443`: **098** promotes every pane-filling built-in surface (About,
@@ -1368,6 +1370,34 @@ leading-zero/numeric coercion; host prompt/JSON/service path audit). All ready
 p1, no active workers, 4 slots free; recommended order: 129+130+132+133 first,
 then 138+139, 140+141, 135+136, 142, 128, 131, 134, 137, existing queue
 098/113/107/103-105; 118 waits on 098. No new cards beyond 128-142. Preserve 075 path-attempt policy,
+C host + Go service split, canonical contracts, 089/090/091 tiers, 086/091/
+093/112 artifacts, owner D9 budgets, 058/062/063 security/actions, per-pane
+modeline/current-dir/hidden-tab contracts, 124 palette baseline, and no
+`LEDGER.md`/`STATUS.md`/`DECISIONS.md` edits.
+
+**Planner sync (2026-12-25 #63, trich):** main still at `7767862` (planner
+sync #62; production tree `32f7e48` + 124 etc unchanged); no active workers,
+branch/worktree check clean (only `agent/trich-3641926a` at 7767862; older
+prunable non-worker worktrees/branches ignored). Captured two more
+owner-feedback p1 cards: **143** Dir sort must intermix directories and files
+like Bred — `logic-go/dir.go` `sortDirEntries` forces dirs-first for every
+mode and maps legacy `size` to size-desc while Bred `js/dir.mjs` sorts one
+combined list and maps `size`->`size-asc`; owner example `s s` with `a` size2,
+`096/` dir size4, `b` size18 expects ascending intermingled `a`,`096/`,`b`;
+remove kind grouping, fix legacy size asc/toggle/listing.sort, update Go/Node
+checks 060/072/074/089/PROTOCOL/README (coordinated with logic Dir cards
+130/140/142 via named `dir.go`/test splits); **144** Bred Dir file-size
+thousands highlight — Bred `size()` splits digits into plain/`dir-size-thou`
+(`--clr-syntax1`) spans (millions plain, thousands highlighted, remainder
+plain; no commas) while host `host_draw_dir_row` draws one plain `%lld` cell;
+implement exact segmented right-aligned highlight in all palettes/scale/
+scroll/marked rows/PPM tests (host_render.c named split vs 129 header and 128
+active-line/cursor palette; logic cards production-disjoint). Existing
+owner-feedback cards 128-142 unchanged; all ready p1, 4 slots free. Suggested
+launch next remains **129+130** and **132+133** first, then **138+139**,
+**140+141**, **143+144** (or 143/144 earlier as high-value small host/logic
+fixes if slots free), **135+136**, **142**, **128**, **131**, **134**, **137**,
+then existing queue 098/113/107/103-105. Preserve 075 path-attempt policy,
 C host + Go service split, canonical contracts, 089/090/091 tiers, 086/091/
 093/112 artifacts, owner D9 budgets, 058/062/063 security/actions, per-pane
 modeline/current-dir/hidden-tab contracts, 124 palette baseline, and no
@@ -1894,7 +1924,7 @@ full suite once.
 
 ## Active work already in flight (do not duplicate)
 
-Active workers as of planner sync 2026-12-25 #62 (main `fab8455`): **none**.
+Active workers as of planner sync 2026-12-25 #63 (main `7767862`): **none**.
 **124 is done/merged** via `9b339c1` + `6f90141` (shared palette registry +
 modern dark/light palette family + theme/palette switching core, CLI/command/
 script/Options `core.theme.palette`, syntax bridge palette unification,
@@ -1922,7 +1952,9 @@ init/profile binding + describe-key parity (`F1`-`F24`, e.g. owner F8
 commands like `A-g t` staying in place in certain Dir buffers; **141** close
 buffer `C-x k` available and working in all buffers (Code first, session
 cleanup); **142** Dir `+` mkdir false `already_exists` for `02` when `2`
-exists. Existing ready p1 cards remain **098**, **103** (serialize 105),
+exists; **143** Dir sort intermingling dirs/files like Bred (remove
+dirs-first, legacy `size` asc parity); **144** Bred Dir file-size thousands
+highlight (`dir-size-thou` syntax1 color). Existing ready p1 cards remain **098**, **103** (serialize 105),
 **104**, **105** (serialize 103), **107**, **109**, **110**, **113**, **117**,
 **119**, **122**; p2 **108**; **118** blocked on **098**. **4 slots free**.
 Suggested launch order: fill slots with highest-priority owner feedback first,
@@ -1931,14 +1963,16 @@ modeline/top-line full slice, host vs logic production disjoint) and
 **132 + 133** (Markdown disk popup contract + host UI) fill all 4 slots; next
 **138 + 139** (prominent prompt panel + F-key/describe fix; named host splits),
 **140 + 141** (Dir profile-go host+logic + close-buffer all buffers), **136 +
-135** (Docker UI/backend), **142** (Dir mkdir leading zero), **128** (palette
-active-line color), **131** (Describe Key buffer + ASCII), **134** (clear echo
-on typing), **137** (ruler), then existing ready cards 098/113/107/103-105 etc.
-Host cards 128/129/131/133/134/136/137/138/139/140/141/142 share
+135** (Docker UI/backend), **142** (Dir mkdir leading zero), **143** (Dir sort intermingle dirs/files
+like Bred), **144** (Dir size thousands highlight),
+**128** (palette active-line color), **131** (Describe Key buffer + ASCII),
+**134** (clear echo on typing), **137** (ruler), then existing ready cards
+098/113/107/103-105 etc.
+Host cards 128/129/131/133/134/136/137/138/139/140/141/142/144 share
 host_render/input/commands/prompts/README/PPM tests in different functions —
 use named function/hunk/test splits where launched in parallel or serialize;
-logic slices 130/132/135 and named logic dir/service hunks 140/141 are
-production-disjoint from host cards (service/views/PROTOCOL/docs only, named
+logic slices 130/132/135 and named logic dir/service hunks 140/141/142/143
+are production-disjoint from host cards (service/views/PROTOCOL/docs only, named
 splits vs 098/103/105). Preserve 075 path-attempt policy, C host + Go service
 split, canonical contracts, 089/090/091 test-tier harness, 086/091/093/112
 recaptured artifacts, owner D9 budgets, 058/062/063 security/safe-action
