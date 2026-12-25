@@ -1,6 +1,6 @@
 # 130 — Logic-go Dir pane viewport/scroll contract for top-line-as-modeline (`modeline_rows=0`)
 
-Status: queued: ready (owner feedback 2026-12-25; logic-go slice split from host card 129) — Dir panes have no extra modeline row host-side; service must report additive Dir `modeline_rows=0`/`content_rows=rows` and match Dir scroll/reveal/window math.
+Status: done 2026-12-25 — merged `e58b14f` (WIP 130 commits `16cc12a` + `e58b14f`: logic-go Dir panes emit additive `modeline_rows=0`/`content_rows=rows` (non-Dir 1/rows-1), surface-aware `paneTableRowsFor` Dir scroll/reveal/window math; pane_content_rows_test/parent_reveal/windowed-view-check/dir-latency checks + PROTOCOL/README; gates focused Go PASS, acceptance `go test . ./cmd/... ./internal/...` PASS, 6 focused logic checks PASS x2, `logic-go/test.sh --jobs 2` 60/60 PASS; branch `agent/trich-todo-130` merged ff-only; canonical rebuilt; host 129 consumes contract when merged).
 Priority: p1
 Area: logic-go layout/viewport additive metadata + Dir scroll/reveal/window math + PROTOCOL contract/tests
 Verified against: main `fab8455` (2026-12-25; includes 124 palette/theme `9b339c1`/`6f90141`, 064 `1ae4c41`, 070 `42a7704`, 127 per-pane modelines `330c28c`, 106 cwd `3674d3a`, 116 Dir header `0f18f2d`, 112/120/121/125/126/123/114/115/111/102/101/100/099/069 merged; no active workers)
