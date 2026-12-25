@@ -197,7 +197,7 @@ no new dependencies.
   repo subdir, Dir and editable file in `~/tmp`, outside-workspace Dir,
   profile `A-g t` `go tmp` place (still lands tmp), `@home` alias Dir, split
   panes, Markdown, shell output, Code, restored relative/absolute split Dir
-  with mismatched focus, `command run open dir` (explicit workspace base),
+  with mismatched focus, `command run open dir` (absolute workspace root),
   `command run goto trich` and A-x execute; PPM ink and token/secret non-leak.
 - `tests/164-symbol-polish.sh` — todo 070 native host symbol overlay UX polish:
   UTF-8 rune-boundary truncation with ellipsis and geometry fit, pointer/keyboard
@@ -4835,9 +4835,9 @@ special-buffer split/dismiss semantics:
   missing dirs, invalid paths and no-service contexts are structured
   `result=noop`/`failed` logs with no request or mutation and show a visible
   `host_yell` status message (OS/service path attempts decide access; no
-  app-level workspace confinement rejection). The separate `open dir` command sends the absolute
-  normalized host file root so it still targets the workspace root rather than
-  the active buffer cwd.
+  app-level workspace confinement rejection). The separate `open dir`
+  command sends the absolute normalized host file root so it still targets
+  the workspace root rather than the active buffer cwd.
 - `A-g h` (`goto home`) sends the service `goto-home` op instead of trusting
   the host path. The service canonicalizes `$HOME` once (rejecting symlinks,
   control bytes, missing paths, non-directories and unreadable dirs), keeps it
