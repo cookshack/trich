@@ -29,21 +29,22 @@ func (s *contextService) respondNotFileBuffer(id any, audit *auditMeta, rec *ser
 // outputEditSnapshot captures the editable buffer state needed to roll back a
 // failed output apply event atomically.
 type outputEditSnapshot struct {
-	text       string
-	point      int
-	hasMark    bool
-	mark       int
-	markActive bool
-	modified   bool
-	undo       []UndoEntry
-	redo       []UndoEntry
+	text            string
+	point           int
+	hasMark         bool
+	mark            int
+	markActive      bool
+	modified        bool
+	streamSuffixLen int
+	undo            []UndoEntry
+	redo            []UndoEntry
 }
 
 func snapshotOutputBuffer(b *Buffer) outputEditSnapshot {
 	snap := outputEditSnapshot{
 		point: b.Point, hasMark: b.HasMark, mark: b.Mark,
 		markActive: b.MarkActive, modified: b.Modified,
-		text: b.Text,
+		text: b.Text, streamSuffixLen: b.StreamSuffixLen,
 	}
 	snap.undo = append([]UndoEntry(nil), b.Undo...)
 	snap.redo = append([]UndoEntry(nil), b.Redo...)
@@ -63,9 +64,25 @@ func restoreOutputBuffer(b *Buffer, snap outputEditSnapshot) {
 	b.MarkActive = snap.markActive
 	b.Modified = false
 	b.Transient = true
+	b.StreamSuffixLen = snap.streamSuffixLen
 	b.Undo = snap.undo
 	b.Redo = snap.redo
 	b.invalidatePointCache()
+}
+
+// outputEventUndoRedo reports whether an apply event drives core undo/redo.
+func outputEventUndoRedo(ev SliceEvent) bool {
+	if ev.Type == SLICE_EVENT_COMMAND {
+		return ev.S1 == "undo" || ev.S1 == "redo"
+	}
+	if ev.Type != SLICE_EVENT_KEY {
+		return false
+	}
+	switch ev.S1 {
+	case "C-/", "C-z", "M-/", "C-x u", "C-x C-r", "C-x r":
+		return true
+	}
+	return false
 }
 
 // isOutputFileOnlyApplyEvent reports apply events that bind or write a file
@@ -120,7 +137,18 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 	}
 	snap := snapshotOutputBuffer(b)
 	oldText := b.Text
-	oldSuffix := out.streamSuffix
+	liveSuffix := out.streamSuffix
+	undoRedo := outputEventUndoRedo(ev)
+	if undoRedo {
+		// Snapshots pushed while navigating history record the live stream
+		// suffix length so a redo/undo can replace that suffix with the latest
+		// streamed bytes instead of duplicating it.
+		b.StreamSuffixLen = len(liveSuffix)
+	} else {
+		// A user text edit snapshots the full pre-edit text (including any
+		// streamed suffix) as logical text; only later stream bytes are suffix.
+		b.StreamSuffixLen = 0
+	}
 
 	// Bind the transient buffer as the core's current buffer for this single
 	// serialized event so every editable key/command/undo/selection op shares
@@ -159,11 +187,19 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 		return
 	}
 
-	// Undo/redo restores a pre-edit snapshot; keep stream output appended
-	// after that edit by re-attaching the bounded stream suffix.
-	if (res.Command == "undo" || res.Command == "redo") &&
-		b.Text != oldText && oldSuffix != "" {
-		appendBufferTextRaw(b, oldSuffix)
+	// Undo/redo restores a snapshot captured with some prefix of the live
+	// stream suffix already appended (redo snapshots capture it; undo
+	// snapshots at edit time carry none). Strip that captured suffix and
+	// re-append the current live suffix so streamed output is preserved
+	// exactly once across undo/redo.
+	if res.Command == "undo" || res.Command == "redo" {
+		if n := b.StreamSuffixLen; n > 0 && n <= len(b.Text) {
+			b.setText(b.Text[:len(b.Text)-n])
+		}
+		if liveSuffix != "" {
+			appendBufferTextRaw(b, liveSuffix)
+		}
+		b.StreamSuffixLen = len(liveSuffix)
 	}
 	if len(b.Text) > shellMaxBufferBytes {
 		restoreOutputBuffer(b, snap)
@@ -183,6 +219,12 @@ func (s *contextService) handleOutputApply(req *JsonVal, id any, audit *auditMet
 	b.Transient = true
 	out.buf = b
 	out.commitEditableText(changedText)
+	// Undo/redo above preserve the live stream suffix; a real user text edit
+	// integrates the old suffix into logical text and commit cleared it.
+	if res.Command == "undo" || res.Command == "redo" {
+		out.streamSuffix = liveSuffix
+	}
+	b.StreamSuffixLen = len(out.streamSuffix)
 	if changedText {
 		out.resetDiagnostics()
 		if wasParsed {

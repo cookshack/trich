@@ -94,6 +94,10 @@ type UndoEntry struct {
 	HasMark    bool
 	Mark       int
 	MarkActive bool
+	// StreamSuffixLen is runtime-only output-buffer metadata (todo 154): the
+	// byte length of trailing streamed output captured in Text, so undo/redo
+	// can replace it with the current live output suffix without duplication.
+	StreamSuffixLen int
 }
 
 type Buffer struct {
@@ -115,6 +119,10 @@ type Buffer struct {
 	// no file path or disk save semantics; saveInto rejects it with
 	// not_file_buffer and it is never registered in SliceCore.Buffers.
 	Transient bool
+	// StreamSuffixLen is runtime-only output-buffer metadata (todo 154): byte
+	// length of trailing streamed output appended after the last user edit.
+	// It is never persisted and is zero for file-backed buffers.
+	StreamSuffixLen int
 	// modifiedOnDisk is runtime-only view/status metadata (not persisted in
 	// canonical .state/.frame/.trace or restore files): set by the service
 	// file watcher when the workspace file stat differs from the buffer's last
@@ -476,12 +484,13 @@ func pushSnapshot(stack *[]UndoEntry, entry UndoEntry) {
 
 func snapshotOf(b *Buffer) UndoEntry {
 	return UndoEntry{
-		Text:       b.Text,
-		Point:      b.Point,
-		Modified:   b.Modified,
-		HasMark:    b.HasMark,
-		Mark:       b.Mark,
-		MarkActive: b.MarkActive,
+		Text:            b.Text,
+		Point:           b.Point,
+		Modified:        b.Modified,
+		HasMark:         b.HasMark,
+		Mark:            b.Mark,
+		MarkActive:      b.MarkActive,
+		StreamSuffixLen: b.StreamSuffixLen,
 	}
 }
 
@@ -1269,6 +1278,7 @@ func undoOrRedo(core *SliceCore, isRedo bool, res *SliceResult) {
 	b.HasMark = entry.HasMark
 	b.Mark = entry.Mark
 	b.MarkActive = entry.MarkActive
+	b.StreamSuffixLen = entry.StreamSuffixLen
 
 	resultDiff(res, "buffer."+b.Name+".text", valString(oldtext), valString(b.Text))
 	resultDiff(res, "buffer."+b.Name+".point", valInt(oldp), valInt(b.Point))

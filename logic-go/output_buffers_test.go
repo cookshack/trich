@@ -163,6 +163,9 @@ func TestOutputEditableShellAndCompileBufferOps(t *testing.T) {
 	if r["ok"] != true {
 		t.Fatalf("C-a failed: %v", r)
 	}
+	if r = outputApply(t, svc, ioc, []any{"command", "unset-mark"}); r["ok"] != true {
+		t.Fatalf("unset-mark before keyboard mark failed: %v", r)
+	}
 	r = outputApply(t, svc, ioc, []any{"key", "C-space"})
 	if r["ok"] != true {
 		t.Fatalf("C-space failed: %v", r)
@@ -178,6 +181,10 @@ func TestOutputEditableShellAndCompileBufferOps(t *testing.T) {
 	})
 	if r["ok"] != true || r["status"] != "selected" || r["path"] != "main.go" {
 		t.Fatalf("compile diagnostics navigation failed: %v", r)
+	}
+	// Clear the active keyboard mark so flush lines filters the whole buffer.
+	if r = outputApply(t, svc, ioc, []any{"command", "unset-mark"}); r["ok"] != true {
+		t.Fatalf("unset-mark before flush failed: %v", r)
 	}
 	r = outputApply(t, svc, ioc, []any{"command", "flush lines", "main.go:1:1"})
 	if r["ok"] != true || out.DiagnosticCount != 0 {

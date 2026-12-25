@@ -284,6 +284,7 @@ func (o *shellViewState) commitEditableText(textChanged bool) {
 	o.copyLines = nil
 	o.Edited = true
 	o.streamSuffix = ""
+	b.StreamSuffixLen = 0
 	o.touch()
 }
 
@@ -352,6 +353,7 @@ func (o *shellViewState) appendOutput(chunk string) {
 	if o.buf != nil {
 		appendBufferTextRaw(o.buf, chunk)
 		o.streamSuffix += chunk
+		o.buf.StreamSuffixLen = len(o.streamSuffix)
 	}
 	o.touch()
 }
@@ -365,6 +367,7 @@ func (o *shellViewState) appendLine(line string) {
 		if o.buf != nil {
 			appendBufferTextRaw(o.buf, line)
 			o.streamSuffix += line
+			o.buf.StreamSuffixLen = len(o.streamSuffix)
 		}
 		o.touch()
 		return
@@ -374,6 +377,7 @@ func (o *shellViewState) appendLine(line string) {
 		delta := "\n" + line
 		appendBufferTextRaw(o.buf, delta)
 		o.streamSuffix += delta
+		o.buf.StreamSuffixLen = len(o.streamSuffix)
 	}
 	o.touch()
 }
