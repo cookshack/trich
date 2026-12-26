@@ -965,6 +965,8 @@ int host_pump_service(Host *h, int timeout_ms, int wait_idle) {
   if (service_client_view_updated(h->svc)) {
     uint64_t vh;
 
+    if (host_visual_active(h))
+      host_visual_clear(h, "view_update");
     if (host_context_menu_active(h))
       host_context_menu_validate(h);
     if (host_special_suppress_close(h) == 0)

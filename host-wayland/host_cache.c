@@ -202,6 +202,7 @@ void host_render_caches_free(Host *h) {
   if (!h)
     return;
   host_render_caches_clear(h);
+  host_visual_cleanup(h);
   if (h->glyph_cache) {
     free(h->glyph_cache->entries);
     free(h->glyph_cache->head);

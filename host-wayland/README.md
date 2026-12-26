@@ -22,7 +22,7 @@ no new dependencies.
 
 ## Files
 
-- `wayland-host.c` + `host_{platform,render,cache,input,prompts,special_views,commands,clipboard,assist,processes,vc,markdown}.c`
+- `wayland-host.c` + `host_{platform,render,cache,input,prompts,special_views,commands,clipboard,assist,processes,vc,markdown,visual}.c`
   / `host_internal.h` + `host_processes.h` + `host_spell.c` / `host_spell.h` — host implementation split into cohesive modules:
   `wayland-host.c` keeps main/options/event loop/script wiring and service
   glue; `host_platform.c` owns Wayland/fonts/window/present, `host_render.c`
@@ -38,7 +38,10 @@ no new dependencies.
   (summary header, sortable windowed columns, cursor highlight, filter/refresh
   helpers); `host_vc.c` the todo 039 bounded read-only VC/Git viewer (diff/
   status/log/info special buffer, hunk navigation/open-source/scroll/click/
-  pointer cursor/partial scene hashing); `host_spell.c`/`.h` own the todo 151
+  pointer cursor/partial scene hashing); `host_visual.c` owns the universal
+  non-editable/UI text selection layer (per-frame text-run/fill capture,
+  virtual document, screen drag mapping, highlight/copy/PRIMARY);
+  `host_spell.c`/`.h` own the todo 151
   offline spell dictionary loader, Bred word-at-point extraction, bounded
   Damerau-Levenshtein lookup and `OK`/`(OR  ...)`/`??` result formatting;
   shared types/constants/prototypes live once in `host_internal.h`. Covers
@@ -4735,16 +4738,53 @@ Wayland pointer press/motion/release path:
   exact selected region and C-g/Escape clear the active selection.
 - Selection starts from editable text, including editable shell/compile output
   bodies (output footer chrome stays a display-only no-op); tabs, scrollbars,
-  window controls, pane borders, prompts/overlays, Dir rows and Code rows keep
-  their existing click precedence. Additive logs are listed in "Additive logs"
-  above; they contain bounded escaped view/pane ids and offsets, never buffer
+  window controls, pane borders and resize/split drags keep their existing
+  click precedence. Additive logs are listed in "Additive logs" above; they
+  contain bounded escaped view/pane ids and offsets, never editable buffer
   text.
 
+### Universal visible-UI text selection
+
+All host-rendered non-editable/UI text is also selectable with the same
+pointer drag gesture: Code transcripts/metadata/status strips, Dir,
+Processes, Man, VC, Markdown, About/Messages/Describe, Options/Buffers,
+modelines/top bar, prompt panels/inputs, pickers, menus and overlays.
+
+- During each render `host_visual.c` records visible text runs (text bytes,
+  pen position, baseline, scale, clip rect and draw order) and opaque fills.
+  A lazily built virtual document drops clipped/occluded characters (so text
+  hidden behind an overlay is never selectable/copied), sorts runs into visual
+  lines in reading order, clips to the actual draw rects and inserts gap
+  spaces between separate columns/runs. Scaled metadata/prompt text and
+  U+26A1 one-cell glyph advance are accounted for.
+- A left press over selectable text is held as a pending click until motion
+  exceeds 4 logical px: a drag starts a visual selection (highlighted with a
+  translucent `selection_bg` overlay over the selected characters), while a
+  click without drag replays the exact original action on release so Code
+  row/chip clicks, Dir open/mark, modeline controls, prompt input clicks,
+  picker rows, links and buttons keep working. Editable core/service text
+  keeps its byte-selection path untouched.
+- Releasing a drag logs the bounded selected text summary and publishes the
+  selection as PRIMARY while keyboard focused. `A-w`/`M-w` (and `command run
+  copy`/`A-x copy`) copy the visual selection to CLIPBOARD with the existing
+  `host_clipboard_prompt_set` path; `C-g`/`Escape` or any other key clears the
+  visual selection first, and wheel/axis scroll, right/middle click, pointer
+  press elsewhere, resize, focus/view updates clear it cleanly.
+- Additive logs: `info visual_selection action=start source=pointer
+  anchor=X,Y point=X,Y`; `action=select|copy source=... reason=... bytes=N
+  lines=N truncated=0|1 text="<bounded escaped visible text>"`; `action=clear
+  reason=...`; `action=cancel_pending reason=...`. Selection text in logs is
+  bounded/escaped (160 chars) for headless verification.
+
 Headless coverage: `tests/108-mouse-selection.sh` (core, legacy and windowed
-drag/shift/word/line/clear/outside/wide/tab/combining/scroll/start_line/copy/
-cut/PPM, margin and deterministic multi-click time checks, Dir non-editable
-regression) plus existing pointer/Dir/Code/execute/prompt scripts run by
-`make check`.
+editable drag/shift/word/line/clear/outside/wide/tab/combining/scroll/
+start_line/copy/cut/PPM, margin and deterministic multi-click time checks, plus
+Dir visible-text visual drag/A-w copy) and `tests/203-code-tooltip-meta.sh`
+(Code user-message/status-model visual selection, A-w clipboard copy, no Code
+row activation on drag, highlight PPM diff and C-g frame restoration),
+`tests/156-code-enter-prompt.sh` (open Code prompt panel input visual
+select/copy + C-g clear + Escape cancel) plus existing pointer/Dir/Code/
+execute/prompt scripts run by `make check`.
 
 ## Middle-click PRIMARY paste and selection publication
 

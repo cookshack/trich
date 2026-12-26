@@ -748,6 +748,11 @@ int host_primary_selection_text(Host *h, char **out, size_t *outlen,
     *truncated = 0;
   if (!h)
     return 0;
+  if (host_visual_active(h)) {
+    if (host_visual_selection_text(h, out, outlen, truncated, NULL))
+      return 1;
+    return 0;
+  }
   if (h->core) {
     const char *text;
     size_t total;
@@ -888,7 +893,7 @@ int host_primary_sync(Host *h, const char *source) {
 
   if (!h)
     return 0;
-  if (h->sel_drag_active) {
+  if (h->sel_drag_active || h->visual_sel.dragging) {
     h->primary_sel_sync_pending = 1;
     return 0;
   }
@@ -1873,6 +1878,11 @@ int host_service_clipboard_key(Host *h, const char *seq) {
 
   if (!h || !h->svc || !seq || !seq[0])
     return 0;
+  if (host_visual_active(h) &&
+      (strcmp(seq, "A-w") == 0 || strcmp(seq, "M-w") == 0)) {
+    (void)host_visual_copy_clipboard(h, "key", seq);
+    return 1;
+  }
   if (strcmp(seq, "C-space") == 0 || strcmp(seq, "C-@") == 0 ||
       strcmp(seq, "M-@") == 0)
     action = "mark-toggle";

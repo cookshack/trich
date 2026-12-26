@@ -405,6 +405,8 @@ static void host_pointer_axis_event_impl(Host *h, uint32_t time_raw,
     fflush(stdout);
     return;
   }
+  if (host_visual_active(h))
+    host_visual_clear(h, "scroll");
   eff = host_axis_effective(h, axis);
   if (eff == WL_POINTER_AXIS_VERTICAL_SCROLL) {
     accum = &h->axis_accum_y;
@@ -3748,6 +3750,19 @@ static int host_apply_key_seq_impl(Host *h, const char *seq) {
   if (h->host_prompt_active &&
       strcmp(h->host_prompt_kind, "describe-key") == 0)
     return host_describe_key_input(h, key);
+  if (h->visual_sel.press_pending)
+    host_visual_cancel_pending(h, "key");
+  if (host_visual_active(h)) {
+    if (strcmp(key, "A-w") == 0 || strcmp(key, "M-w") == 0) {
+      (void)host_visual_copy_clipboard(h, "key", key);
+      return 1;
+    }
+    if (strcmp(key, "C-g") == 0 || strcmp(key, "Escape") == 0) {
+      host_visual_clear(h, "key");
+      return 1;
+    }
+    host_visual_clear(h, "key");
+  }
 
   overlay_active = h->host_prompt_active || host_options_active(h) ||
                    h->options.active || host_buffers_active(h) ||
@@ -7221,6 +7236,10 @@ static void host_pointer_leave_state(Host *h, uint32_t serial) {
     h->context_menu.hover = -1;
     h->redraw_needed = 1;
   }
+  if (host_visual_pending_click(h))
+    host_visual_cancel_pending(h, "leave");
+  if (h->visual_sel.dragging)
+    host_visual_pointer_drag_finish(h, "leave");
   host_pane_drag_cancel(h, "leave");
   host_axis_abort_motion(h, "leave");
   host_confirm_update_hover(h, "leave");
@@ -7305,6 +7324,10 @@ static void host_pointer_motion_event(Host *h, uint32_t time, double lx,
   }
   printf("pointer motion x=%.2f y=%.2f\n", h->pointer_x, h->pointer_y);
   fflush(stdout);
+  if (host_visual_pointer_motion(h, lx, ly)) {
+    host_cursor_refresh(h, "motion");
+    return;
+  }
   host_confirm_update_hover(h, "motion");
   if (h->testbuf.drag_active)
     host_test_buf_drag_motion(h, lx, ly, "pointer");
@@ -7435,6 +7458,7 @@ void host_pointer_middle_press(Host *h, uint32_t serial, uint32_t time,
   (void)time;
   if (serial)
     h->last_input_serial = serial;
+  host_visual_clear(h, "middle_click");
   host_pending_clear(h, "pointer");
   host_axis_abort_motion(h, "middle");
   printf("info pointer_middle phase=press button=%u source=%s x=%.2f y=%.2f\n",
@@ -7642,6 +7666,7 @@ void host_pointer_right_press(Host *h, uint32_t serial, uint32_t time,
   (void)time;
   if (serial)
     h->last_input_serial = serial;
+  host_visual_clear(h, "right_click");
   host_pending_clear(h, "pointer");
   host_axis_abort_motion(h, "right");
   printf("info pointer_right phase=press button=%u source=%s x=%.2f y=%.2f\n",
@@ -7718,6 +7743,31 @@ static void host_pointer_press_event(Host *h, uint32_t serial, uint32_t time,
 static void host_pointer_release_event(Host *h, uint32_t time) {
   if (!h)
     return;
+  if (host_visual_pending_click(h)) {
+    uint32_t serial = 0;
+    int click_type = 1;
+    int shift = 0;
+    double lx = h->pointer_x;
+    double ly = h->pointer_y;
+    double cur_x = h->pointer_x;
+    double cur_y = h->pointer_y;
+
+    host_visual_take_pending_click(h, &serial, &click_type, &shift, &lx, &ly);
+    h->pointer_x = lx;
+    h->pointer_y = ly;
+    h->visual_press_bypass = 1;
+    host_pointer_press_impl(h, serial, click_type, shift);
+    h->visual_press_bypass = 0;
+    h->pointer_x = cur_x;
+    h->pointer_y = cur_y;
+    host_cursor_refresh(h, "button");
+    return;
+  }
+  if (h->visual_sel.dragging) {
+    host_visual_pointer_drag_finish(h, "drag");
+    host_cursor_refresh(h, "button");
+    return;
+  }
   if (h->testbuf.drag_active) {
     host_test_buf_drag_end(h, h->pointer_x, h->pointer_y, "pointer");
     return;
@@ -8411,6 +8461,42 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
   }
   printf("info click x=%d y=%d\n", lx, ly);
   fflush(stdout);
+  if (!h->visual_press_bypass)
+    host_visual_clear(h, "pointer");
+  if (!h->visual_press_bypass && h->line_h > 0 && h->cell_w > 0.0) {
+    int s = h->scale > 0 ? h->scale : 1;
+    int bx = (int)floor(h->pointer_x * (double)s);
+    int by = (int)floor(h->pointer_y * (double)s);
+    int skip = 0;
+    int editable = 0;
+    int overlay;
+
+    if (host_scrollbar_hit_at(h, bx, by))
+      skip = 1;
+    if (host_pane_split_hit(h, h->pointer_x, h->pointer_y, NULL))
+      skip = 1;
+    if (lx <= 6 || lx >= W - 6 || ly <= 6 || ly >= H - 6)
+      skip = 1;
+    overlay = h->host_prompt_active || host_special_on_active_pane(h) ||
+              host_utility_on_active_pane(h) || h->options.active ||
+              host_options_active(h) || host_buffers_active(h) ||
+              host_man_active(h) || host_vc_active(h) ||
+              host_docker_active(h) || host_describe_active(h) ||
+              host_about_active(h) || host_test_buf_active(h) ||
+              host_describe_command_active(h) || host_messages_active(h) ||
+              (h->core && slice_prompt_active(h->core));
+    if (!skip && !overlay && by >= host_local_content_y0(h)) {
+      PointerTarget pt;
+
+      if (host_pointer_target_at(h, h->pointer_x, h->pointer_y, 0, NULL,
+                                 NULL, &pt))
+        editable = 1;
+    }
+    if (!skip && !editable &&
+        host_visual_pointer_press(h, serial, click_type, shift,
+                                  h->pointer_x, h->pointer_y))
+      return;
+  }
   if (host_disk_popup_pointer_press(h, h->pointer_x, h->pointer_y, "pointer"))
     return;
   if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind)) {

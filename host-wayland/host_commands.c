@@ -8469,6 +8469,9 @@ static HostCmdResult host_cmd_clipboard(Host *h, const char *arg) {
   const char *action = arg ? arg : "copy";
   int r;
 
+  if (host_visual_active(h) && strcmp(action, "copy") == 0)
+    return host_visual_copy_clipboard(h, "command", NULL) ? HOST_CMD_OK
+                                                          : HOST_CMD_FAILED;
   if (!h->svc)
     return HOST_CMD_UNSUPPORTED;
   if (!host_command_service_editable(h))

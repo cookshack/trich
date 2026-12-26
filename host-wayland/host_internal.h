@@ -1928,6 +1928,43 @@ typedef struct {
 } HostContextMenu;
 
 
+/* Host-level visual text selection layer for non-editable/UI text. Renderer
+ * records visible text runs (and opaque fills for occlusion) each frame; the
+ * selection maps screen drag points through a lazily built virtual document.
+ * Editable core/service text keeps its existing byte-selection path. */
+#define HOST_VISUAL_MAX_RUNS 8192
+#define HOST_VISUAL_MAX_FILLS 8192
+#define HOST_VISUAL_TEXT_CAP (1024 * 1024)
+
+typedef struct {
+  int x0, x1, y0, y1;
+  int clip_x0, clip_y0, clip_x1, clip_y1;
+  double pen_x;
+  double baseline;
+  double scale;
+  int order;
+  int text_off;
+  int text_len;
+} VisualTextRun;
+
+typedef struct {
+  int x0, y0, x1, y1;
+  int order;
+} VisualOccRect;
+
+typedef struct {
+  int active;
+  int dragging;
+  int press_pending;
+  int press_click_type;
+  int press_shift;
+  uint32_t press_serial;
+  double press_lx, press_ly;
+  int anchor_x, anchor_y;
+  int point_x, point_y;
+  int has_anchor;
+} HostVisualSelection;
+
 struct Host {
   Options opt;
   char launch_cwd[4096];
@@ -2447,6 +2484,23 @@ struct Host {
   int sel_drag_last_point;
   int sel_drag_have_last;
   int sel_drag_skip_logged;
+  /* Visual text selection (host-rendered non-editable/UI text). Arrays are
+   * lazily allocated and retained per Host; freed on cleanup. */
+  VisualTextRun *visual_runs;
+  int visual_run_count;
+  int visual_run_cap;
+  char *visual_text;
+  int visual_text_len;
+  int visual_text_cap;
+  VisualOccRect *visual_fills;
+  int visual_fill_count;
+  int visual_fill_cap;
+  int visual_order;
+  int visual_collecting;
+  int visual_frame_w;
+  int visual_frame_h;
+  int visual_press_bypass;
+  HostVisualSelection visual_sel;
   uint32_t click_last_time;
   double click_last_x;
   double click_last_y;
@@ -3404,6 +3458,29 @@ int host_scroll_page_key_dir(const char *seq);
  * (Space/Backspace page aliases here; C-v/A-v/Page_Down/Page_Up); never used
  * for editable buffers/prompts. New display buffers must follow this rule. */
 int host_display_page_key_dir(const char *seq);
+/* Host visual (non-editable/UI) text selection. */
+void host_visual_frame_begin(Host *h, int w, int hgt);
+void host_visual_frame_end(Host *h);
+void host_visual_note_run(Host *h, const char *text, size_t len, double pen_x,
+                          double baseline, double scale, int clip_x0,
+                          int clip_y0, int clip_x1, int clip_y1);
+void host_visual_note_fill(Host *h, ShmBuffer *b, int x0, int y0, int x1,
+                           int y1);
+void host_visual_draw_selection(Host *h, ShmBuffer *b);
+void host_visual_cleanup(Host *h);
+int host_visual_active(const Host *h);
+int host_visual_pointer_press(Host *h, uint32_t serial, int click_type,
+                              int shift, double lx, double ly);
+int host_visual_pointer_motion(Host *h, double lx, double ly);
+int host_visual_pointer_drag_finish(Host *h, const char *reason);
+int host_visual_pending_click(const Host *h);
+void host_visual_take_pending_click(Host *h, uint32_t *serial, int *click_type,
+                                    int *shift, double *lx, double *ly);
+void host_visual_cancel_pending(Host *h, const char *reason);
+void host_visual_clear(Host *h, const char *reason);
+int host_visual_selection_text(Host *h, char **out, size_t *outlen,
+                               int *truncated, int *out_lines);
+int host_visual_copy_clipboard(Host *h, const char *source, const char *key);
 int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
                                   const ServiceView *v, int line,
                                   const char *line_text, size_t line_len,

@@ -11,7 +11,8 @@ set -eu
 # includes trailing newline when present), wide/combining/tab display cells,
 # horizontal scroll.x and scrolled/start_line window lines, outside-pane
 # motion/release no stray requests, exact A-w copy/C-w cut and C-g/Escape clear,
-# Dir non-editable drag untouched, plus selection PPM/log/offset evidence.
+# Dir read-only drag uses the host visual text layer and A-w copy, plus
+# selection PPM/log/offset evidence.
 SEL_DIR="$TMP/selmouse"
 SEL_RUNTIME="$SEL_DIR/runtime"
 SEL_WORK="$SEL_DIR/work"
@@ -291,6 +292,7 @@ for (const mode of [ 'legacy', 'windowed' ]) {
   write('dir-' + mode + '.txt', [
     'open-dir .',
     'drag-at ' + sv.dirX(2) + ' ' + sv.y(10) + ' ' + sv.dirX(4) + ' ' + sv.y(12),
+    'key A-w',
   ])
 }
 NODE
@@ -563,13 +565,20 @@ NODE
   grep -q '^info selection_drag skip=1 reason=outside ' "$SEL_DIR/outside-$mode.out" || {
     echo "test: sel $mode outside drag skip log missing" >&2
     grep 'selection_drag' "$SEL_DIR/outside-$mode.out" >&2 || true; exit 1; }
-  # Dir non-editable surface: drag must not start text selection
+  # Dir non-editable surface: drag selects visible host text (visual layer)
+  # and A-w copies it, not service editable set-selection/set-point.
   [ "$(grep -c 'window_event type=apply .*"command","set-selection"' "$SEL_DIR/dir-$mode.out" || true)" -eq 0 ] || {
     echo "test: sel $mode Dir drag dispatched set-selection" >&2
     grep 'window_event' "$SEL_DIR/dir-$mode.out" >&2 || true; exit 1; }
   [ "$(grep -c 'window_event type=apply .*"command","set-point"' "$SEL_DIR/dir-$mode.out" || true)" -eq 0 ] || {
     echo "test: sel $mode Dir drag dispatched set-point" >&2
     grep 'window_event' "$SEL_DIR/dir-$mode.out" >&2 || true; exit 1; }
+  grep -q '^info visual_selection action=select source=pointer reason=drag bytes=[1-9][0-9]* lines=[1-9][0-9]* truncated=0 text="' "$SEL_DIR/dir-$mode.out" || {
+    echo "test: sel $mode Dir visual selection log missing" >&2
+    grep '^info visual_selection ' "$SEL_DIR/dir-$mode.out" >&2 || true; exit 1; }
+  grep -q '^info clipboard action=copy source=key ok=1 bytes=[1-9][0-9]*$' "$SEL_DIR/dir-$mode.out" || {
+    echo "test: sel $mode Dir visual A-w copy missing" >&2
+    grep '^info clipboard ' "$SEL_DIR/dir-$mode.out" >&2 || true; exit 1; }
   # never leak buffer text in selection logs
   if grep -E '^info (selection|selection_drag) ' "$SEL_DIR"/*-$mode.out | grep -q 'alpha beta\|second line\|line20'; then
     echo "test: sel $mode selection logs leaked buffer text" >&2

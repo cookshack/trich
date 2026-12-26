@@ -891,6 +891,51 @@ if (!allExits.some(l => /^info host_exit reason=key seq="C-x C-c"$/.test(l)))
 console.log('  Code prompt C-x C-c cancel+continue quit assertions PASS')
 NODE
 
+# ---- 5c. Visual selection/copy in the open Code prompt panel ----
+cat >"$CEP_DIR/prompt-select.txt" <<'EOF'
+focus ses_main
+key Enter
+text draft quit prompt
+drag-at 18 372 190 372
+key A-w
+key C-g
+key Escape
+EOF
+run_cep_host prompt-select edit "$CEP_DIR/prompt-select.txt"
+node - "$CEP_DIR/prompt-select.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], visuals: [], clips: [], reqs: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info visual_selection ')) pending.visuals.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clips.push(line)
+  else if (line.startsWith('info window_request ')) pending.reqs.push(line)
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], visuals: [], clips: [], reqs: [] }
+    }
+  }
+}
+const fail = msg => { console.error('test: 156 prompt-select ' + msg); process.exit(1) }
+const one = (list, re, desc) => {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+one(steps[2].prompts, /^info host_prompt active=1 kind=code-prompt .*event=open$/, 'open Code prompt')
+one(steps[3].prompts, /^info host_prompt active=1 kind=code-prompt .*text="draft quit prompt" event=edit$/, 'draft edit')
+one(steps[4].visuals, /^info visual_selection action=select source=pointer reason=drag bytes=17 lines=1 truncated=0 text="draft quit prompt"$/, 'prompt input visual selection')
+if (steps[4].reqs.some(l => /op=code-prompt /.test(l)))
+  fail('prompt selection sent a code-prompt request')
+one(steps[5].clips, /^info clipboard action=copy source=key ok=1 bytes=17$/, 'prompt visual A-w copy')
+one(steps[6].visuals, /^info visual_selection action=clear reason=key$/, 'C-g clears prompt visual selection')
+one(steps[7].prompts, /^info host_prompt active=1 kind=code-prompt .*event=cancel$/, 'Escape still cancels prompt after selection clear')
+console.log('  Code prompt panel visual select/copy assertions PASS')
+NODE
+
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: 156 service died" >&2; exit 1; }
 cat >"$CEP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}

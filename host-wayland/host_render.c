@@ -318,6 +318,8 @@ static void fill_pixels32(ShmBuffer *b, int x0, int y0, int x1, int y1,
 
 void buf_fill_color(ShmBuffer *b, int x0, int y0, int x1, int y1,
                            HostColor c) {
+  if (b && b->host)
+    host_visual_note_fill(b->host, b, x0, y0, x1, y1);
   fill_pixels32(b, x0, y0, x1, y1, c.b, c.g, c.r);
 }
 
@@ -1196,6 +1198,9 @@ static void draw_text_run_ex(Host *h, ShmBuffer *b, const char *text,
 
   if (len == 0 || !h->hb_font || !h->hb_buf)
     return;
+  if (h->visual_collecting)
+    host_visual_note_run(h, text, len, pen_x, baseline, 1.0, clip_x0,
+                         clip_y0, clip_x1, clip_y1);
   if (b->clip_active &&
       host_clip_y_range_intersects(b, (int)floor(baseline) - base_px * 2,
                                   (int)ceil(baseline) + base_px * 2) == 0)
@@ -1315,6 +1320,9 @@ void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
   if (large_px < 1)
     large_px = 1;
   bold_dx = bold ? (s > 0 ? s : 1) : 0;
+  if (h->visual_collecting)
+    host_visual_note_run(h, text, len, pen_x, baseline, scale, clip_x0,
+                         clip_y0, clip_x1, clip_y1);
   if (b->clip_active &&
       host_clip_y_range_intersects(
           b, (int)floor(baseline) - large_px * 2,
@@ -17568,6 +17576,13 @@ static uint64_t host_scene_head_hash(Host *h, int w, int hgt) {
   ph = host_visual_hash_i64(ph, h->sb_drag_target);
   ph = host_visual_hash_str(ph, h->sb_drag_pane);
   ph = host_visual_hash_i64(ph, h->sel_drag_active);
+  ph = host_visual_hash_i64(ph, h->visual_sel.active);
+  ph = host_visual_hash_i64(ph, h->visual_sel.dragging);
+  ph = host_visual_hash_i64(ph, h->visual_sel.has_anchor);
+  ph = host_visual_hash_i64(ph, h->visual_sel.anchor_x);
+  ph = host_visual_hash_i64(ph, h->visual_sel.anchor_y);
+  ph = host_visual_hash_i64(ph, h->visual_sel.point_x);
+  ph = host_visual_hash_i64(ph, h->visual_sel.point_y);
   ph = host_visual_hash_i64(ph, h->pdrag_active);
   ph = host_visual_hash_i64(ph, v->n_panes);
   ph = host_visual_hash_i64(ph, v->n_splits);
@@ -18675,6 +18690,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
   reset_ink_stats(h, cb);
   host_syntax_pass_begin(h);
   host_ts_prepare(h);
+  host_visual_frame_begin(h, cb->w, cb->h);
   fill_pixels32(cb, 0, 0, cb->w, cb->h, pal->background.b,
                 pal->background.g, pal->background.r);
   if (sv && sv->n_panes > 0) {
@@ -18903,6 +18919,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
   draw_focused_pane_focus_chrome(h, cb);
   host_draw_hover_tooltip(h, cb);
   host_context_menu_draw(h, cb);
+  host_visual_draw_selection(h, cb);
+  host_visual_frame_end(h);
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
     host_disk_popup_log_sync(h);

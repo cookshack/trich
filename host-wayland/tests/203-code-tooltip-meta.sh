@@ -11,6 +11,7 @@ set -eu
 # - user/assistant message background highlights wrap their content width
 #   (short messages get compact boxes); role borders are 3px and text padding
 #   is symmetric;
+# - visual UI text selection drags Code user/status text and A-w copies it;
 # - hovering a Code message date shows a Bred-style bottom-left overlay
 #   tooltip (fill + text-colour border + padding) with the full local date,
 #   rather than expanding/changing the date inline, and switches the pointer
@@ -158,6 +159,19 @@ if (userTx < textX0) userTx = textX0
 const userAgent = physX(userTx + 2 * cell * metaScale)
 const userDate = physX(userTx + (8 + 4) * cell * metaScale)
 const hoverLine = 'pointer-move ' + f(assistantDate) + ' ' + f(rowY(3))
+// Visual selection coordinates: user message row 0 ("Fix the parser bug")
+// and the centered under-bar model name on the status row.
+const x0PxS = Math.round(margin + px * cell)
+const userTextRightS = Math.round(textX1 - scale - (3 + 8) * scale)
+const userTextStartS = userTextRightS - 18 * cell
+const userDragX0 = physX(userTextStartS + 0.2 * cell)
+const userDragX1 = physX(userTextRightS - 0.2 * cell)
+const statusRowIndexS = 5 + Math.ceil(100 / Math.max(4, pcols - 3))
+const statusModelX0S = Math.round(x0PxS + (textX1 - x0PxS) / 2 - 10 * cell)
+const statusModelX1S = Math.round(statusModelX0S + 20 * cell)
+const statusModelDragX0 = physX(statusModelX0S + 0.2 * cell)
+const statusModelDragX1 = physX(statusModelX1S - 0.2 * cell)
+const statusDragY = physX(top + (py + hasChrome + statusRowIndexS + 0.5) * lineH)
 fs.writeFileSync(process.argv[3], [
   'focus ses_main',
   'pointer-move 10 10',
@@ -173,6 +187,10 @@ fs.writeFileSync(process.argv[3], [
   'cursor-probe ' + f(assistantModel) + ' ' + f(rowY(3)),
   'cursor-probe ' + f(assistantText) + ' ' + f(rowY(2)),
   'cursor-probe ' + f(userDate) + ' ' + f(rowY(1)),
+  'drag-at ' + f(userDragX0) + ' ' + f(rowY(0)) + ' ' + f(userDragX1) + ' ' + f(rowY(0)),
+  'key A-w',
+  'drag-at ' + f(statusModelDragX0) + ' ' + f(statusDragY) + ' ' + f(statusModelDragX1) + ' ' + f(statusDragY),
+  'key C-g',
 ].join('\n') + '\n')
 fs.writeFileSync(process.argv[4], [
   'focus ses_main',
@@ -247,16 +265,18 @@ const [ outFile, stepsDir, geomFile ] = process.argv.slice(2)
 const geom = JSON.parse(fs.readFileSync(geomFile, 'utf8'))
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 const steps = {}
-let pending = { tooltips: [], rrows: [], cursors: [] }
+let pending = { tooltips: [], rrows: [], cursors: [], visuals: [], clips: [] }
 for (const line of lines) {
   if (line.startsWith('info host_tooltip ')) pending.tooltips.push(line)
   else if (line.startsWith('info service_response_row ')) pending.rrows.push(line)
   else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
+  else if (line.startsWith('info visual_selection ')) pending.visuals.push(line)
+  else if (line.startsWith('info clipboard ')) pending.clips.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { tooltips: [], rrows: [], cursors: [] }
+      pending = { tooltips: [], rrows: [], cursors: [], visuals: [], clips: [] }
     }
   }
 }
@@ -266,7 +286,7 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-for (let n = 1; n <= 14; n++) {
+for (let n = 1; n <= 18; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -332,6 +352,23 @@ one(step(13).cursors, /^info host_cursor kind=default .* source=probe /,
   'step 13 Code text cursor default')
 one(step(14).cursors, /^info host_cursor kind=help .* source=probe /,
   'step 14 user date tooltip cursor help')
+// Visual UI text selection covers Code transcript/status text; drag does not
+// trigger Code row selection, A-w copies the selected text, C-g clears it.
+one(step(15).visuals,
+  /^info visual_selection action=select source=pointer reason=drag bytes=18 lines=1 truncated=0 text="Fix the parser bug"$/,
+  'step 15 Code user message visual selection')
+if (step(15).rrows.some(l => /action=select /.test(l)))
+  fail('step 15 visual drag unexpectedly selected a Code row: ' + JSON.stringify(step(15).rrows))
+one(step(16).clips, /^info clipboard action=copy source=key ok=1 bytes=18$/,
+  'step 16 visual A-w clipboard copy')
+one(step(16).visuals,
+  /^info visual_selection action=copy source=key key=A-w ok=1 bytes=18 lines=1 truncated=0 text="Fix the parser bug"$/,
+  'step 16 visual copy log')
+one(step(17).visuals,
+  /^info visual_selection action=select source=pointer reason=drag bytes=20 lines=1 truncated=0 text="claude-sonnet-4:high"$/,
+  'step 17 Code status model visual selection')
+one(step(18).visuals, /^info visual_selection action=clear reason=key$/,
+  'step 18 C-g clears visual selection')
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -358,6 +395,9 @@ const userDateHover = readPPM(Path.join(stepsDir, 'step-07.ppm'))
 const leaves = readPPM(Path.join(stepsDir, 'step-08.ppm'))
 const selected = readPPM(Path.join(stepsDir, 'step-09.ppm'))
 const hoverAgain = readPPM(Path.join(stepsDir, 'step-10.ppm'))
+const userVisual = readPPM(Path.join(stepsDir, 'step-15.ppm'))
+const statusVisual = readPPM(Path.join(stepsDir, 'step-17.ppm'))
+const visualCleared = readPPM(Path.join(stepsDir, 'step-18.ppm'))
 if (Buffer.compare(baseline.data, leaves.data) !== 0)
   fail('pointer-leave did not restore baseline frame')
 if (Buffer.compare(baseline.data, selected.data) !== 0)
@@ -369,6 +409,11 @@ if (Buffer.compare(hover.data, hoverAgain.data) !== 0)
   fail('re-hovering assistant date after selection did not restore same frame')
 if (Buffer.compare(baseline.data, userDateHover.data) === 0)
   fail('user-meta date hover did not show tooltip frame')
+if (Buffer.compare(baseline.data, userVisual.data) === 0 ||
+    Buffer.compare(baseline.data, statusVisual.data) === 0)
+  fail('visual text selection did not highlight selected Code UI text')
+if (Buffer.compare(baseline.data, visualCleared.data) !== 0)
+  fail('C-g did not clear visual selection highlight frame')
 
 // Hover changes only the bottom overlay box, never the meta row above it
 // (the date must not expand/change inline). Check pixel bounds/colors too.
