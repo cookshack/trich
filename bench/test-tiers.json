@@ -305,10 +305,10 @@
     ],
     "fast_with_toplevel": false,
     "counts": {
-      "feature": 136,
+      "feature": 138,
       "toplevel": 5,
-      "full": 141,
-      "fast": 132
+      "full": 143,
+      "fast": 134
     }
   },
   "logic_go": {
