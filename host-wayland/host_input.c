@@ -9316,6 +9316,10 @@ static int host_cursor_desired_kind(Host *h) {
         if (ae && host_entry_is_code(ae)) {
           HostCodePaneGeom g;
 
+          /* Bred [data-hover] date tooltip uses cursor: help (arrow with a
+           * question mark rather than the hand pointer). */
+          if (host_code_time_hover_at(h))
+            return HOST_CURSOR_KIND_HELP;
           if (!host_code_pane_geom(h, v, p, ae, &g))
             return HOST_CURSOR_KIND_DEFAULT;
           if (by >= g.content_y0 && by < g.content_bottom) {

@@ -8,10 +8,14 @@ set -eu
 #   still select for action chips/metadata/keys; a meta row with no actions
 #   keeps identical pixels when selected);
 # - Code date/model metadata rows render at 0.9x buffer font like Bred;
+# - user/assistant message background highlights wrap their content width
+#   (short messages get compact boxes); role borders are 3px and text padding
+#   is symmetric;
 # - hovering a Code message date shows a Bred-style bottom-left overlay
 #   tooltip (fill + text-colour border + padding) with the full local date,
-#   rather than expanding/changing the date inline; leaving hides it and
-#   restores the exact frame; partial redraw matches --full-redraw.
+#   rather than expanding/changing the date inline, and switches the pointer
+#   to the help-arrow cursor; leaving hides it and restores the exact frame;
+#   partial redraw matches --full-redraw.
 C203_DIR="$TMP/code203"
 C203_RUNTIME="$C203_DIR/runtime"
 C203_WORK="$C203_DIR/work"
@@ -162,6 +166,9 @@ fs.writeFileSync(process.argv[3], [
   'code-row select part:msg_1:text:0:meta',
   hoverLine,
   'cursor-probe ' + f(assistantDate) + ' ' + f(rowY(3)),
+  'cursor-probe ' + f(assistantModel) + ' ' + f(rowY(3)),
+  'cursor-probe ' + f(assistantText) + ' ' + f(rowY(2)),
+  'cursor-probe ' + f(userDate) + ' ' + f(rowY(1)),
 ].join('\n') + '\n')
 fs.writeFileSync(process.argv[4], [
   'focus ses_main',
@@ -174,10 +181,13 @@ const x0Px = Math.round(margin + px * cell)
 const userBorderX1 = Math.round(textX1 - scale)
 const userBorderX0 = Math.round(userBorderX1 - 3 * scale)
 const userTextRight = Math.round(userBorderX1 - (3 + 8) * scale)
+// Content-sized boxes: user prompt is 18 cols, assistant reply is 15 cols.
+const userBgLeft = Math.round(userBorderX1 - 19 * scale - 18 * cell)
+const assistantBgRight = Math.round(textX0 + 15 * cell + 8 * scale)
 fs.writeFileSync(process.argv[5], JSON.stringify({
   cell, lineH, scale,
   textX0, textX1,
-  x0Px,
+  x0Px, userBgLeft, assistantBgRight,
   userRowY0: Math.round(top + (py + hasChrome + 0) * lineH),
   userRowY1: Math.round(top + (py + hasChrome + 1) * lineH),
   userMetaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
@@ -238,7 +248,7 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-for (let n = 1; n <= 11; n++) {
+for (let n = 1; n <= 14; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -294,9 +304,16 @@ if (step(9).tooltips.length)
 one(step(10).tooltips,
   new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
   'step 10 hover again')
-// Meta/text rows with no actions keep the default arrow cursor (not hand).
-one(step(11).cursors, /^info host_cursor kind=default .* source=probe /,
-  'step 11 Code meta row cursor default')
+// Bred [data-hover] date tooltip uses the help arrow cursor; model/meta text
+// and ordinary transcript rows keep the default arrow (never the hand).
+one(step(11).cursors, /^info host_cursor kind=help .* source=probe /,
+  'step 11 assistant date tooltip cursor help')
+one(step(12).cursors, /^info host_cursor kind=default .* source=probe /,
+  'step 12 Code model meta cursor default')
+one(step(13).cursors, /^info host_cursor kind=default .* source=probe /,
+  'step 13 Code text cursor default')
+one(step(14).cursors, /^info host_cursor kind=help .* source=probe /,
+  'step 14 user date tooltip cursor help')
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -423,6 +440,45 @@ if (userBorderW !== 3 * geom.scale)
   fail('user role border width mismatch: got ' + userBorderW +
        ' want ' + (3 * geom.scale))
 
+// Message background highlights wrap their content width (Bred message box):
+// the short assistant reply's fill ends after its text+padding, not at the
+// pane's right edge, and the short user prompt's fill starts near its text.
+const paneBg = [ 0x00, 0x2b, 0x36 ]
+let userBgMinX = 9999
+for (let y = geom.userRowY0; y < geom.userRowY1; y++) {
+  for (let x = geom.x0Px; x < geom.userBorderX0; x++) {
+    if (same(at(baseline, x, y), statusBg) && x < userBgMinX)
+      userBgMinX = x
+  }
+}
+if (Math.abs(userBgMinX - geom.userBgLeft) > 2 * geom.scale)
+  fail('user message highlight is not content-sized: bg starts ' + userBgMinX +
+       ' expected ' + geom.userBgLeft)
+let asstBgMaxX = -1, asstBgMinX = 9999
+for (let y = geom.assistantRowY0; y < geom.assistantRowY1; y++) {
+  for (let x = geom.x0Px; x < geom.textX1; x++) {
+    if (!same(at(baseline, x, y), statusBg)) continue
+    if (x > asstBgMaxX) asstBgMaxX = x
+    if (x < asstBgMinX) asstBgMinX = x
+  }
+}
+if (Math.abs(asstBgMaxX - (geom.assistantBgRight - 1)) > 2 * geom.scale ||
+    asstBgMaxX >= geom.textX1 - 10 * cell)
+  fail('assistant message highlight is not content-sized: bg ends ' +
+       asstBgMaxX + ' expected ' + (geom.assistantBgRight - 1) +
+       ' pane=' + geom.textX1)
+// Visible fill starts after the 3px role border (2px box inset + 3px).
+if (Math.abs(asstBgMinX - (geom.x0Px + 5 * geom.scale)) > geom.scale)
+  fail('assistant message highlight left edge mismatch: ' + asstBgMinX)
+const beyondPx = at(baseline, Math.floor(geom.textX1 - 4 * cell),
+                    Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2))
+if (!same(beyondPx, paneBg))
+  fail('assistant row beyond message box is not pane background: got ' +
+       JSON.stringify(beyondPx) + ' at ' +
+       Math.floor(geom.textX1 - 4 * cell) + ',' +
+       Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2) +
+       ' boxes=' + JSON.stringify(geom))
+
 // User message text aligns to the inner pad before the right role border
 // (no extra 2-cell right gap): its last ink is within one cell of the edge.
 let userTextMaxX = -1
@@ -453,7 +509,7 @@ for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
 if (tokenInk < 10 || tokenMaxX < geom.tokenX1 - 2 * cell)
   fail('bottom-right token/context strip ink missing: ink=' + tokenInk +
        ' maxX=' + tokenMaxX + ' region=' + geom.tokenX0 + '..' + geom.tokenX1)
-console.log('  Code meta tooltip/date-only hover/0.9x font/padding/border/tokens assertions PASS')
+console.log('  Code meta tooltip/date-only hover/help cursor/0.9x font/padding/border/compact boxes/tokens assertions PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \

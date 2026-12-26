@@ -12898,24 +12898,29 @@ static void host_code_model_text(const ServiceViewEntry *e, char *out,
     snprintf(out, cap, "%s", model);
 }
 
-static int host_code_user_block_cols(Host *h, const ServiceViewEntry *ae,
-                                     int li) {
+/* Widest rendered line in the contiguous run of rows with `kind` around `li`.
+ * Bred message boxes wrap their text, so short user/assistant/reasoning
+ * messages get compact content-sized highlights instead of full-width bars. */
+static int host_code_block_cols(Host *h, const ServiceViewEntry *ae,
+                                int li, const char *kind) {
   int lo = li, hi = li;
   int total = host_code_row_count(ae);
   int maxc = 0;
   int i;
 
+  if (!kind || !kind[0])
+    return 0;
   while (lo > 0) {
     const char *k = host_code_line_kind(ae, lo - 1);
 
-    if (!k || strcmp(k, "user") != 0)
+    if (!k || strcmp(k, kind) != 0)
       break;
     lo--;
   }
   while (hi + 1 < total) {
     const char *k = host_code_line_kind(ae, hi + 1);
 
-    if (!k || strcmp(k, "user") != 0)
+    if (!k || strcmp(k, kind) != 0)
       break;
     hi++;
   }
@@ -13145,6 +13150,10 @@ static int host_code_time_hover_row(const Host *h) {
 
   (void)host_code_time_hover_info(h, &li, NULL);
   return li;
+}
+
+int host_code_time_hover_at(const Host *h) {
+  return host_code_time_hover_info(h, NULL, NULL);
 }
 
 static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
@@ -13865,7 +13874,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
               code_fg_reason = 1;
             }
             if (is_user) {
-              int max_cols = host_code_user_block_cols(h, ae, li);
+              int max_cols = host_code_block_cols(h, ae, li, line_kind);
               int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
               int border = HOST_CODE_ROLE_BORDER_PX * s;
               int pad = HOST_CODE_INNER_PAD_PX * s;
@@ -13884,11 +13893,20 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 buf_fill_color(b, right - border, ry, right, ry1, accent);
             }
             else {
+              int max_cols = host_code_block_cols(h, ae, li, line_kind);
+              int border = HOST_CODE_ROLE_BORDER_PX * s;
+              int pad = HOST_CODE_INNER_PAD_PX * s;
               int bx0 = x0 + HOST_CODE_BOX_INSET_PX * s;
-              int bx1 = bx0 + HOST_CODE_ROLE_BORDER_PX * s;
+              int box_right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+              int bx1 = text_x0 +
+                        (int)llround((double)max_cols * h->cell_w) + pad;
 
-              buf_fill_color(b, bx0, ry, x1 - s, ry1, pal->status_bg);
-              buf_fill_color(b, bx0, ry, bx1, ry1, accent);
+              if (bx1 > box_right)
+                bx1 = box_right;
+              if (bx1 < bx0 + border)
+                bx1 = bx0 + border;
+              buf_fill_color(b, bx0, ry, bx1, ry1, pal->status_bg);
+              buf_fill_color(b, bx0, ry, bx0 + border, ry1, accent);
             }
           }
         }

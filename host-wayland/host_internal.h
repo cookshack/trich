@@ -572,6 +572,7 @@ typedef enum {
   HOST_CURSOR_KIND_DEFAULT = 0,
   HOST_CURSOR_KIND_POINTER,
   HOST_CURSOR_KIND_TEXT,
+  HOST_CURSOR_KIND_HELP,
   HOST_CURSOR_KIND_RESIZE_H,
   HOST_CURSOR_KIND_RESIZE_V,
   HOST_CURSOR_KIND_COUNT
@@ -3269,6 +3270,7 @@ int host_hover_tooltip_layout(const char *kind, const char *text,
                               HostHoverTooltipGeom *g);
 int host_hover_tooltip_geom(const Host *h, int width, int height,
                             HostHoverTooltipGeom *g);
+int host_code_time_hover_at(const Host *h);
 void host_draw_hover_tooltip(Host *h, ShmBuffer *b);
 uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
                                        const HostHoverTooltipGeom *g);

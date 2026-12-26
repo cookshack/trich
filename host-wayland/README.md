@@ -1083,7 +1083,10 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   execute overlay result rows inside the active pane, and Options buffer
   rows/details;
   `text` (`xterm`/`ibeam`) over editable service text and core text (outside
-  the gutter); `resize-h` (`col-resize`/`sb_h_double_arrow`/`ew-resize`/
+  the gutter); `help` (`help`/`question_arrow`/`whats_this`/`left_ptr_help`,
+  Bred `[data-hover]` `cursor: help` arrow-with-question-mark) over a Code
+  message date timestamp whose tooltip is hoverable; `resize-h`
+  (`col-resize`/`sb_h_double_arrow`/`ew-resize`/
   `split_h`, falling back to `pointer`) over vertical split dividers and
   `resize-v` (`row-resize`/`sb_v_double_arrow`/`ns-resize`/`split_v`,
   falling back to `pointer`) over horizontal split dividers, tracked while a
@@ -1106,8 +1109,8 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   sortable header columns; Dir only over path-header segments/rows/
   mark/chmod/open cells; utility panes in a multi-pane layout no longer mask
   interactive non-utility panes; modeline/area-tab bounds stay clipped.
-  Missing action-cursor images (pointer/text/resize) fall back to the default
-  arrow image, never to the hand pointer; apply logs record
+  Missing action-cursor images (pointer/text/help/resize) fall back to the
+  default arrow image, never to the hand pointer; apply logs record
   `source=apply reason=<enter|motion|button|click|redraw|service|scale|...>
   fallback=<0|1> requested=<kind>` and logical state keeps the fallback
   without repeated identical applies. A missing theme/cursor still falls back
@@ -1145,7 +1148,7 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   scale that does not make the cursor smaller than requested when possible.
   Buffer scale, viewport destination, image damage, and hotspot stay
   consistent with the output scale.
-  Additive `info host_cursor kind=<default|pointer|text|resize-h|resize-v> size=<n> scale=<n>
+  Additive `info host_cursor kind=<default|pointer|text|help|resize-h|resize-v> size=<n> scale=<n>
   buffer_scale=<n> image=<W>x<H> logical=<W>x<H> hotspot=<x>,<y>
   size_source=<env|gtk3|gtk4|xsettingsd|kde|kdeglobals|xresources|gsettings|default>
   theme_source=<...> viewport=<0|1>` logs are emitted on cursor apply; the
@@ -1648,9 +1651,10 @@ M5 host cockpit (M5-T3, pure service client):
   ops log `action=noop reason=unknown_action no_mutation=1` without sending a
   request. Header/area-tab-bar blank, blank space, and no-row/offscreen clicks are
   consumed with no mutation; the pointer cursor is the hand only over Code
-  rows that have clickable actions/chips (and rendered action chips) and
-  default over ordinary transcript text, agent/model metadata, status, header
-  and blank areas. Keyboard Code row navigation/
+  rows that have clickable actions/chips (and rendered action chips), the
+  help arrow only over the hoverable date timestamp span (tooltip) and default
+  over ordinary transcript text, agent/model metadata/model name, status,
+  header and blank areas. Keyboard Code row navigation/
   select/version/question/permission keys are unchanged; plain `Enter` opens
   the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
   cursor probes, permission/question/open-file/focus/unknown-action and
@@ -1666,7 +1670,11 @@ the pane, the left/right role accent border is 3px (was 2px), and all Code
 text starts at the shared 13px logical inset (box inset 2 + border 3 + inner
 pad 8) so left-aligned agent/tool/meta text has clear padding; user messages
 and user-meta rows align their text right edge to the same 8px inner pad
-inside the 3px right role border (no extra 2-cell right gap). Agent names show
+inside the 3px right role border (no extra 2-cell right gap). User, assistant
+and reasoning message background highlights wrap their content width like
+Bred message boxes (multiline blocks use the widest line; a short message gets
+a compact fill instead of a full-pane bar, making adjacent messages easier to
+tell apart). Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
 agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
@@ -1688,7 +1696,8 @@ text) with the full local `YYYY-MM-DD HH:MM:SS` date instead of expanding the
 date inline; leaving hides it and restores the exact frame. Only the timestamp
 text span itself is hoverable (`user-meta` date after `⚡<agent>`, or `text-meta`/
 `reasoning-meta` date before the model name), not the whole metadata row,
-model name or agent text. The Code busy status strip keeps the existing wave
+model name or agent text; while over that date span the pointer becomes the
+help arrow cursor (Bred `cursor: help`). The Code busy status strip keeps the existing wave
 symbol but draws it in the theme blue syntax/type accent (`SYN_TYPE`, e.g.
 Solarized `#268bd2`, modern-dark `#56d4dd`) instead of `text_primary` grey.
 Additive
@@ -1697,9 +1706,10 @@ y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
 is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
 bottom overlay pixels/log/geometry, date-only hover (model/agent/text no-op),
-default cursor over metadata rows, token/context strip values, inline-date
-frame preservation, hover off restoration, action-less selection PPM
-equality, 0.9x meta glyph width, partial/full parity and token non-leak.
+help cursor on date spans with default cursor on model/text rows, compact
+content-sized user/assistant highlights, token/context strip values,
+inline-date frame preservation, hover off restoration, action-less selection
+PPM equality, 0.9x meta glyph width, partial/full parity and token non-leak.
 `tests/204-code-busy-wave.sh` covers the theme-blue busy wave in dark and
 modern-dark palettes.
 

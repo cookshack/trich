@@ -318,6 +318,8 @@ const char *host_cursor_kind_name(int kind) {
     return "pointer";
   case HOST_CURSOR_KIND_TEXT:
     return "text";
+  case HOST_CURSOR_KIND_HELP:
+    return "help";
   case HOST_CURSOR_KIND_RESIZE_H:
     return "resize-h";
   case HOST_CURSOR_KIND_RESIZE_V:
@@ -1012,6 +1014,9 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
     "pointer", "hand2", "hand1", "hand", "pointing_hand",
   };
   static const char *const texts[] = { "xterm", "ibeam", "text" };
+  static const char *const helps[] = {
+    "help", "question_arrow", "whats_this", "left_ptr_help",
+  };
   static const char *const resize_h[] = {
     "col-resize", "sb_h_double_arrow", "ew-resize", "split_h",
   };
@@ -1031,6 +1036,9 @@ static struct wl_cursor *host_cursor_lookup(struct wl_cursor_theme *theme,
   else if (kind == HOST_CURSOR_KIND_TEXT)
     cursor = host_cursor_lookup_names(theme, texts,
                                       sizeof(texts) / sizeof(texts[0]));
+  else if (kind == HOST_CURSOR_KIND_HELP)
+    cursor = host_cursor_lookup_names(theme, helps,
+                                      sizeof(helps) / sizeof(helps[0]));
   else if (kind == HOST_CURSOR_KIND_RESIZE_H)
     cursor = host_cursor_lookup_names(theme, resize_h,
                                       sizeof(resize_h) / sizeof(resize_h[0]));
