@@ -598,6 +598,18 @@ int host_prompt_panel_kind(const Host *h) {
 }
 
 
+/* Code agent prompt/steer panel sits at the bottom of the active buffer;
+ * every other panel prompt keeps the existing top-of-pane placement. */
+int host_prompt_panel_bottom_kind(const Host *h) {
+  const char *k;
+
+  if (!h || !h->host_prompt_active)
+    return 0;
+  k = h->host_prompt_kind;
+  return strcmp(k, "code-prompt") == 0 || strcmp(k, "code-steer") == 0;
+}
+
+
 static int host_prompt_panel_under_desired(const Host *h) {
   const char *k;
 
@@ -888,16 +900,31 @@ int host_prompt_panel_geom(Host *h, int win_w, int win_h,
   g->pane_y1 = pane_y1;
   g->x0 = x0;
   g->x1 = x1;
-  g->y0 = y_start;
-  g->y1 = y_start + rows * line_h;
-  if (g->y1 > y_limit)
+  if (host_prompt_panel_bottom_kind(h)) {
     g->y1 = y_limit;
+    g->y0 = y_limit - rows * line_h;
+    if (g->y0 < y_start)
+      g->y0 = y_start;
+  }
+  else {
+    g->y0 = y_start;
+    g->y1 = y_start + rows * line_h;
+    if (g->y1 > y_limit)
+      g->y1 = y_limit;
+  }
   g->line_h = line_h;
-  g->content_shift_rows = rows;
-  g->content_shift = rows * line_h;
-  g->content_y0 = y_start + rows * line_h;
-  if (g->content_y0 > y_limit)
-    g->content_y0 = y_limit;
+  if (host_prompt_panel_bottom_kind(h)) {
+    g->content_shift_rows = 0;
+    g->content_shift = 0;
+    g->content_y0 = y_start;
+  }
+  else {
+    g->content_shift_rows = rows;
+    g->content_shift = rows * line_h;
+    g->content_y0 = y_start + rows * line_h;
+    if (g->content_y0 > y_limit)
+      g->content_y0 = y_limit;
+  }
   avail = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
   if (avail < 1)
     avail = 1;
@@ -9889,7 +9916,8 @@ static int host_context_click_target(Host *h, const ServiceView *v,
   cell_w = (int)llround(h->cell_w);
   cell_row = (by - h->content_top) / line_h;
   content_start = p->y + host_pane_modeline_rows(h, p);
-  if (host_prompt_panel_kind(h) && p == service_active_pane(v))
+  if (host_prompt_panel_kind(h) && p == service_active_pane(v) &&
+      !host_prompt_panel_bottom_kind(h))
     content_start += host_prompt_panel_shift_rows(h, p);
   line = p->first_line + (cell_row - content_start);
   x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);

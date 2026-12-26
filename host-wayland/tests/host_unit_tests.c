@@ -1836,6 +1836,39 @@ static void test_prompt_panel_geom(void) {
   CHECK_INT(g.content_rows, 1, "tiny panel leaves one buffer row");
   CHECK_STR(g.title, "Shell Command in sub", "shell panel title");
 
+  /* Code agent prompt/steer panels anchor to the bottom of the pane while
+   * other panel prompts stay at the top. */
+  memset(&h, 0, sizeof(h));
+  h.scale = 1;
+  h.line_h = 19;
+  h.cell_w = 9.0;
+  h.width = 800;
+  h.height = 400;
+  h.margin_px = 8;
+  h.content_top = 19;
+  h.status_top = 381;
+  h.vis_rows = 18;
+  h.opt.size_px = 16;
+  h.host_prompt_active = 1;
+  strcpy(h.host_prompt_kind, "code-prompt");
+  strcpy(h.host_prompt_text, "hello");
+  h.host_prompt_cursor = 5;
+  CHECK_INT(host_prompt_panel_kind(&h), 1, "code prompt is a panel kind");
+  CHECK_INT(host_prompt_panel_bottom_kind(&h), 1, "code prompt anchors bottom");
+  CHECK_INT(host_prompt_panel_shift_rows(&h, NULL), 2, "code prompt reserves two rows");
+  CHECK_INT(host_prompt_panel_geom(&h, 800, 400, &g), 1, "code prompt geom valid");
+  CHECK_INT(g.y1, 381, "code prompt panel bottom at pane bottom");
+  CHECK_INT(g.y0, 343, "code prompt panel starts two rows up");
+  CHECK_INT(g.input_y1, 381, "code prompt input row at bottom");
+  CHECK_INT(g.content_shift_rows, 0, "code prompt does not shift content down");
+  CHECK_INT(g.content_shift, 0, "code prompt content shift pixels zero");
+  CHECK_INT(g.content_y0, 38, "code prompt content stays at top");
+  CHECK_INT(g.content_rows, 16, "code prompt still reduces content rows");
+  strcpy(h.host_prompt_kind, "code-steer");
+  CHECK_INT(host_prompt_panel_bottom_kind(&h), 1, "code steer anchors bottom");
+  strcpy(h.host_prompt_kind, "compile");
+  CHECK_INT(host_prompt_panel_bottom_kind(&h), 0, "compile prompt stays top");
+
   strcpy(h.host_prompt_kind, "dir-delete-confirm");
   CHECK_INT(host_prompt_panel_kind(&h), 0, "y/n confirm not a panel kind");
   strcpy(h.host_prompt_kind, "goto-line");

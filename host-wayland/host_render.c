@@ -4822,7 +4822,8 @@ static int host_output_footer_pane_geom(const Host *h, const ServiceView *v,
   if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
     int shift = host_prompt_panel_shift_rows(h, p);
 
-    content_y0 += shift * line_h;
+    if (!host_prompt_panel_bottom_kind(h))
+      content_y0 += shift * line_h;
     content_rows -= shift;
     if (content_rows < 1)
       content_rows = 1;
@@ -10107,8 +10108,11 @@ static int host_pane_visible_rows(Host *h, const ServiceView *v,
     if (y1 > h->status_top)
       y1 = h->status_top;
     (void)has_tabs;
-    y_start = y0 + HOST_PANE_MODELINE_ROWS * h->line_h + shift * h->line_h;
+    y_start = y0 + HOST_PANE_MODELINE_ROWS * h->line_h +
+              (host_prompt_panel_bottom_kind(h) ? 0 : shift) * h->line_h;
     avail = (y1 - y_start) / h->line_h;
+    if (host_prompt_panel_bottom_kind(h))
+      avail -= shift;
     if (avail < 1)
       avail = 1;
     if (rows > avail)
@@ -10167,8 +10171,10 @@ static int host_dir_pane_visible_rows(Host *h, const ServiceView *v,
       y0 = h->content_top;
     if (y1 > h->status_top)
       y1 = h->status_top;
-    y_start = y0 + (extra + shift) * h->line_h;
+    y_start = y0 + (extra + (host_prompt_panel_bottom_kind(h) ? 0 : shift)) * h->line_h;
     avail = (y1 - y_start) / h->line_h;
+    if (host_prompt_panel_bottom_kind(h))
+      avail -= shift;
     if (avail <= 0)
       return 0;
     if (rows > avail)
@@ -12376,7 +12382,8 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
     if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
       int shift = host_prompt_panel_shift_rows(h, p);
 
-      content_y0 += shift * h->line_h;
+      if (!host_prompt_panel_bottom_kind(h))
+        content_y0 += shift * h->line_h;
       content_rows -= shift;
       if (content_rows < 1)
         content_rows = 1;
@@ -17353,9 +17360,11 @@ void render_buffer(Host *h, ShmBuffer *b) {
     else if (host_prompt_inline_goto_line(h))
       shift_rows = 1;
     if (shift_rows > 0) {
-      h->content_top += shift_rows * h->line_h;
-      if (h->content_top > h->status_top)
-        h->content_top = h->status_top;
+      if (!host_prompt_panel_bottom_kind(h)) {
+        h->content_top += shift_rows * h->line_h;
+        if (h->content_top > h->status_top)
+          h->content_top = h->status_top;
+      }
       if (h->vis_rows > shift_rows)
         h->vis_rows -= shift_rows;
       else

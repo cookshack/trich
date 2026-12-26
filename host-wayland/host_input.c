@@ -5250,7 +5250,8 @@ static int host_pointer_target_at(Host *h, double lx, double ly, int drag,
       has_tabs = 0;
       (void)has_tabs;
       content_start = p->y + host_pane_modeline_rows(h, p);
-      if (host_prompt_panel_kind(h) && p == service_active_pane(v))
+      if (host_prompt_panel_kind(h) && p == service_active_pane(v) &&
+          !host_prompt_panel_bottom_kind(h))
         content_start += host_prompt_panel_shift_rows(h, p);
       if (cell_row < content_start || cell_row >= p->y + p->rows)
         return 0;
@@ -7628,7 +7629,8 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
   if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
     int shift = host_prompt_panel_shift_rows(h, p);
 
-    content_y0 += shift * h->line_h;
+    if (!host_prompt_panel_bottom_kind(h))
+      content_y0 += shift * h->line_h;
     content_rows -= shift;
     if (content_rows < 1)
       content_rows = 1;

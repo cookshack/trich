@@ -540,8 +540,27 @@ if (!panelOf('save-as', 'Save as').length)
   fail('save-as panel parity missing')
 if (!panelOf('dir-filter', 'Filter directory').length)
   fail('dir-filter panel parity missing')
-if (!panelOf('code-prompt', 'Code Prompt').length)
+const codePanels = panelOf('code-prompt', 'Code Prompt')
+if (!codePanels.length)
   fail('code-prompt panel parity missing')
+{
+  const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+  const vm = vp.match(/line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+  const cp = codePanels[codePanels.length - 1]
+  const field = name => {
+    const m = cp.match(new RegExp('(?:^| )' + name + '=([0-9]+)(?: |$)'))
+    return m ? Number(m[1]) : NaN
+  }
+  if (!vm) fail('missing viewport for code-prompt bottom check')
+  const lineH = Number(vm[1]), statusTop = Number(vm[3])
+  const bottom = field('y') + field('h')
+  if (!(bottom <= statusTop && bottom >= statusTop - 2 * lineH) ||
+      field('input_y') + lineH !== bottom ||
+      field('content_shift') !== 0 || field('content_y') >= field('y'))
+    fail('code-prompt panel not anchored to pane bottom: ' + cp)
+  const compilePanels = panelOf('shell', 'Shell') || []
+  void compilePanels
+}
 if (panels.some(l => /kind=(goto-line|dir-delete-confirm|dir-delete)\b/.test(l)))
   fail('goto/y-n prompt incorrectly rendered as panel')
 if (!lines.some(l => l.startsWith('info host_prompt_band active=1 kind=goto-line ')))

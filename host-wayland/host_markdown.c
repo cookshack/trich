@@ -453,7 +453,8 @@ static int host_markdown_hit_pane(Host *h, const ServicePane *p,
   if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
     int shift = host_prompt_panel_shift_rows(h, p);
 
-    content_y0 += shift * h->line_h;
+    if (!host_prompt_panel_bottom_kind(h))
+      content_y0 += shift * h->line_h;
     content_rows -= shift;
     if (content_rows < 1)
       content_rows = 1;

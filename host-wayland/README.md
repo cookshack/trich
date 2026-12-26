@@ -6008,7 +6008,10 @@ dedicated paths and compose cleanly (they are never rendered as the panel;
 cancelling one restores the baseline frame and leaves their shift/priority
 intact). Prompt editing keys/history/recents/completion/clipboard/paste/
 submit/cancel/redaction and `compile`/`shell` history separation are
-unchanged.
+unchanged. The Code agent prompt/steer panels (`code-prompt`/`code-steer`)
+anchor to the bottom of the active pane (input row at the pane bottom, content
+stays top-aligned and loses the reserved rows) while every other panel prompt
+keeps the existing top-of-pane placement.
 
 Additive safe render/pointer logs (no prompt/secret text; bounded relative
 title/paths follow existing log policy): `info host_prompt_panel active=1

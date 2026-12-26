@@ -1840,7 +1840,8 @@ int host_processes_cursor_hit_at(Host *h, const ServiceViewEntry *ae,
   if (host_prompt_panel_kind(h) && h->svc) {
     const ServiceView *pv = service_client_view(h->svc);
 
-    if (pv && p == service_active_pane(pv))
+    if (pv && p == service_active_pane(pv) &&
+        !host_prompt_panel_bottom_kind(h))
       content_start += host_prompt_panel_shift_rows(h, p);
   }
   table_row = cell_row - content_start;
@@ -1881,7 +1882,8 @@ int host_processes_click(Host *h, const ServiceViewEntry *ae,
   if (host_prompt_panel_kind(h) && h->svc) {
     const ServiceView *pv = service_client_view(h->svc);
 
-    if (pv && p == service_active_pane(pv))
+    if (pv && p == service_active_pane(pv) &&
+        !host_prompt_panel_bottom_kind(h))
       content_start += host_prompt_panel_shift_rows(h, p);
   }
   table_row = cell_row - content_start;
