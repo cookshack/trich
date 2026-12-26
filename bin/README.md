@@ -396,7 +396,11 @@ Container names are compact and Bred-like: per-buffer containers are
 just `N`, so a typical name is `trich-code-1234567-1`), and legacy runtime
 containers are `trich-code-<7-digit owner token>`. Ownership still comes from
 the `trich.runtime`/`trich.context`/`trich.work`/`trich.buffer`/`trich.workspace`
-labels; old `trich-opencode-...` names remain scannable for cleanup/prune.
+labels. Persisted metadata/containers created before the compact rename under
+the old `trich-opencode-<context>[-<buffer>]-<digest>` names remain accepted
+for reuse/status/resume/stop/prune (with the same label and identity checks);
+stale old containers are replaced, and fresh containers always use the compact
+name. Old `trich-opencode-...` names also remain scannable for cleanup/prune.
 
 Container PID 1 init rule: default runs of the `opencode-bred` image keep its
 `ENTRYPOINT ["/usr/bin/tini", "--", "opencode"]` as PID 1 and pass no runtime

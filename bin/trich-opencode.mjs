@@ -406,6 +406,44 @@ function expectedBufferContainerName(runtime, context, bufferId) {
     + bufferNameToken(buf)
 }
 
+// Pre-compact names written by older launches (`trich-opencode-<context>-<digest>`
+// and `trich-opencode-<context>-<buffer>-<digest>`). Existing metadata/containers
+// under these names remain valid for reuse/stop/migration; new containers always
+// use the compact `trich-code-...` names.
+function legacyContainerName(runtime, context) {
+  const ctx = sanitizeContext(context)
+  const digest = sha256('trich-opencode-name:' + runtime + '\0' + context).slice(0, 12)
+
+  return 'trich-opencode-' + ctx + '-' + digest
+}
+
+function legacyBufferContainerName(runtime, context, bufferId) {
+  const ctx = sanitizeContext(context)
+  const buf = validateIdentity(bufferId, '--buffer-id')
+  const digest = sha256('trich-opencode-name:' + runtime + '\0' + context
+                        + '\0buffer\0' + bufferId).slice(0, 12)
+
+  return 'trich-opencode-' + ctx + '-' + buf + '-' + digest
+}
+
+function expectedContainerNames(runtime, context) {
+  return [ expectedContainerName(runtime, context),
+           legacyContainerName(runtime, context) ]
+}
+
+function expectedBufferContainerNames(runtime, context, bufferId) {
+  return [ expectedBufferContainerName(runtime, context, bufferId),
+           legacyBufferContainerName(runtime, context, bufferId) ]
+}
+
+function isExpectedContainerName(name, runtime, context) {
+  return expectedContainerNames(runtime, context).includes(name)
+}
+
+function isExpectedBufferContainerName(name, runtime, context, bufferId) {
+  return expectedBufferContainerNames(runtime, context, bufferId).includes(name)
+}
+
 function bufferIdentityStart(opts) {
   if (opts.bufferId == null && opts.workspaceId == null)
     return null
@@ -3070,7 +3108,7 @@ async function runCmd(opts) {
   if (meta != null) {
     const expected = expectedContainerName(runtime, meta.context)
 
-    if (meta.container != expected)
+    if (!isExpectedContainerName(meta.container, runtime, meta.context))
       throw new CliError('server metadata container "' + meta.container
                          + '" does not match runtime/context container "' + expected
                          + '"; refusing to reuse or stop', 2)
@@ -3181,10 +3219,11 @@ async function runCmd(opts) {
   if (meta == null) {
     if (rt == null)
       rt = detectRuntime(opts.runtimeKind)
-    const expected = expectedContainerName(runtime, context)
-    const info = inspectContainer(rt, expected)
+    for (const expected of expectedContainerNames(runtime, context)) {
+      const info = inspectContainer(rt, expected)
 
-    if (info.exists) {
+      if (!info.exists)
+        continue
       if (info.labelsKnown == false)
         throw new CliError('cannot verify labels of existing container ' + expected
                            + '; refusing to stop/replace it', 2)
@@ -3506,7 +3545,8 @@ async function ensureBufferCore(opts, spec) {
   if (meta != null) {
     const expectedMeta = expectedBufferContainerName(runtime, meta.context, meta.buffer_id)
 
-    if (meta.container != expectedMeta)
+    if (!isExpectedBufferContainerName(meta.container, runtime, meta.context,
+                                       meta.buffer_id))
       throw new CliError('server metadata container "' + meta.container
                          + '" does not match runtime/context/buffer container "'
                          + expectedMeta + '"; refusing to reuse or stop', 2)
@@ -3655,23 +3695,25 @@ async function ensureBufferCore(opts, spec) {
   if (meta == null) {
     if (rt == null)
       rt = detectRuntime(opts.runtimeKind)
-    const info = inspectContainer(rt, name)
+    for (const candidate of expectedBufferContainerNames(runtime, context, bufferId)) {
+      const info = inspectContainer(rt, candidate)
 
-    if (info.exists) {
+      if (!info.exists)
+        continue
       if (info.labelsKnown == false)
-        throw new CliError('cannot verify labels of existing container ' + name
+        throw new CliError('cannot verify labels of existing container ' + candidate
                            + '; refusing to stop/replace it', 2)
       if (labelsOwnedBuffer(info.labels, rhash, context, work, bufferId, workspaceId) == false)
-        throw new CliError('container ' + name
+        throw new CliError('container ' + candidate
                            + ' exists but is not owned by this runtime/context/buffer (foreign); '
                            + 'refusing to stop or replace it', 2)
-      const rm = runRuntime(rt.path, [ 'rm', '-f', name ], { timeoutMs: 15000 })
+      const rm = runRuntime(rt.path, [ 'rm', '-f', candidate ], { timeoutMs: 15000 })
 
       if (rm.status != 0) {
-        const after = inspectContainer(rt, name)
+        const after = inspectContainer(rt, candidate)
 
         if (after.exists)
-          throw new CliError('failed to remove stale owned container ' + name
+          throw new CliError('failed to remove stale owned container ' + candidate
                              + ': ' + runtimeTail(rm), 1)
       }
     }
@@ -4663,7 +4705,7 @@ async function stopLegacyCmd(runtime) {
   }
   const expected = expectedContainerName(runtime, meta.context)
 
-  if (meta.container != expected)
+  if (!isExpectedContainerName(meta.container, runtime, meta.context))
     throw new CliError('refusing to stop container "' + meta.container
                        + '": metadata container does not match runtime/context container "'
                        + expected + '"', 2)
@@ -4798,7 +4840,8 @@ async function stopOneBufferLocked(runtime, bufferId, requestedWorkspaceId, expl
                        + requestedWorkspaceId + '"', 2)
   const expected = expectedBufferContainerName(runtime, meta.context, meta.buffer_id)
 
-  if (meta.container != expected)
+  if (!isExpectedBufferContainerName(meta.container, runtime, meta.context,
+                                     meta.buffer_id))
     throw new CliError('refusing to stop container "' + meta.container
                        + '": metadata container does not match runtime/context/buffer container "'
                        + expected + '"', 2)
@@ -5631,7 +5674,8 @@ async function resumeCmdLocked(opts, runtime, ident) {
   }
   const expected = expectedBufferContainerName(runtime, meta.context, meta.buffer_id)
 
-  if (meta.container != expected)
+  if (!isExpectedBufferContainerName(meta.container, runtime, meta.context,
+                                     meta.buffer_id))
     throw new CliError('server metadata container "' + meta.container
                        + '" does not match expected container "' + expected
                        + '"; refusing to reuse or start', 2, 'refused')
@@ -5927,7 +5971,9 @@ async function pruneBufferDir(state, id, metadataDir) {
   }
   const expected = expectedBufferContainerName(runtime, meta.context, meta.buffer_id)
 
-  if (meta.buffer_id != id || meta.container != expected) {
+  if (meta.buffer_id != id || !isExpectedBufferContainerName(meta.container, runtime,
+                                                             meta.context,
+                                                             meta.buffer_id)) {
     out.skipped.push({ buffer_id: id, container: meta.container,
                        reason: 'metadata_mismatch' })
     return
@@ -6295,6 +6341,10 @@ export {
   buildBufferRunArgs,
   expectedContainerName,
   expectedBufferContainerName,
+  legacyContainerName,
+  legacyBufferContainerName,
+  expectedContainerNames,
+  expectedBufferContainerNames,
   validateIdentity,
   parseContainerArgs,
   parseLookupArgs,

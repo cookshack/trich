@@ -3979,6 +3979,339 @@ FAKE_RUNTIME_STATE_DIR="$STATE_M" "$LAUNCHER" stop --runtime "$RT_M" --all --jso
   || fail "mismatch fixture stop-all failed"
 pass "hardening concurrent ensure lock + race mismatch + created-only failure cleanup + absent/stopped stale mismatch starts"
 
+# 28. Pre-compact legacy trich-opencode-* metadata names: existing buffer/server
+#     containers remain valid for reuse/status/resume/stop/prune with label
+#     checks; fresh starts upgrade to compact names; stale legacy containers
+#     clean up; tampered/foreign legacy identity stays refused.
+STATE_LN="$TMP/state-legacy-name"
+RT_LN="$TMP/rt-legacy-name"
+HOME_LN="$TMP/home-legacy-name"
+WORK_LN="$HOME_LN/work"
+AUTH_LN="$HOME_LN/.local/share/opencode/auth.json"
+mkdir -p "$STATE_LN" "$HOME_LN/.local/share/opencode" "$WORK_LN"
+printf '{"test":{"type":"api","key":"sk-legacy-name-key"}}\n' >"$AUTH_LN"
+chmod 700 "$STATE_LN" "$HOME_LN" "$HOME_LN/.local/share" \
+  "$HOME_LN/.local/share/opencode" "$WORK_LN"
+chmod 600 "$AUTH_LN"
+CTX_LN=ctx-legacy
+BUF_LN=buf-legacy
+WS_LN=ws-legacy
+legacy_name() {
+  node -e '
+const crypto = require("crypto")
+const [ mode, rt, ctx, buf ] = process.argv.slice(1)
+const sanitize = s => {
+  const t = String(s).replace(/[^A-Za-z0-9_.-]/g, "-").replace(/^[^A-Za-z0-9]+/, "").slice(0, 20)
+  return t.length > 0 ? t : "ctx"
+}
+const sha = t => crypto.createHash("sha256").update(t).digest("hex")
+if (mode === "server") {
+  process.stdout.write("trich-opencode-" + sanitize(ctx) + "-"
+    + sha("trich-opencode-name:" + rt + "\0" + ctx).slice(0, 12))
+} else {
+  process.stdout.write("trich-opencode-" + sanitize(ctx) + "-" + buf + "-"
+    + sha("trich-opencode-name:" + rt + "\0" + ctx + "\0buffer\0" + buf).slice(0, 12))
+}
+' "$1" "$2" "$3" ${4:+"$4"}
+}
+LEGACY_LN=$(legacy_name buffer "$RT_LN" "$CTX_LN" "$BUF_LN")
+LN_ENSURE=(ensure --buffer-id "$BUF_LN" --workspace-id "$WS_LN" --runtime "$RT_LN" \
+  --context-id "$CTX_LN" --cwd "$WORK_LN" --auth-path "$AUTH_LN" --home "$HOME_LN" --json)
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-ensure1.json" 2>"$TMP/ln-ensure1.err" \
+  || { cat "$TMP/ln-ensure1.json" "$TMP/ln-ensure1.err" >&2; fail "legacy-name setup ensure failed"; }
+COMPACT_LN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$TMP/ln-ensure1.json")
+[ "$COMPACT_LN" != "$LEGACY_LN" ] || fail "compact and legacy container names collided"
+case "$COMPACT_LN" in trich-code-*) ;; *) fail "compact container name missing prefix: $COMPACT_LN" ;; esac
+case "$LEGACY_LN" in trich-opencode-*) ;; *) fail "legacy container name missing prefix: $LEGACY_LN" ;; esac
+node - "$STATE_LN/containers.json" "$RT_LN/opencode/buffers/$BUF_LN/server.json" \
+  "$COMPACT_LN" "$LEGACY_LN" <<'EOF' || fail "legacy buffer fixture rewrite failed"
+const fs = require('fs')
+const [ cf, mf, compact, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (!cs[compact]) process.exit(1)
+cs[legacy] = cs[compact]
+cs[legacy].name = legacy
+delete cs[compact]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = legacy
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+CALLS_LN1=$(wc -l <"$STATE_LN/calls.jsonl")
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-reuse.json" 2>"$TMP/ln-reuse.err" \
+  || { cat "$TMP/ln-reuse.json" "$TMP/ln-reuse.err" >&2; fail "legacy buffer ensure reuse failed"; }
+node - "$TMP/ln-reuse.json" "$TMP/ln-reuse.err" "$LEGACY_LN" "$COMPACT_LN" \
+  "$RT_LN/opencode/buffers/$BUF_LN/server.json" "$STATE_LN/containers.json" \
+  "$STATE_LN/calls.jsonl" "$CALLS_LN1" <<'EOF' || fail "legacy buffer ensure reuse invalid"
+const fs = require('fs')
+const [ jf, ef, legacy, compact, mf, cf, callsF, before ] = process.argv.slice(2)
+const fail = m => { console.error(m); process.exit(1) }
+const assert = (c, m) => { if (!c) fail(m) }
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+assert(j.action === 'reused', 'action ' + j.action)
+assert(j.container === legacy, 'container ' + j.container)
+assert(fs.readFileSync(ef, 'utf8').includes(legacy), 'stderr missing reused legacy name')
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+assert(meta.container === legacy, 'metadata container changed: ' + meta.container)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+assert(cs[legacy] && cs[legacy].status === 'running', 'legacy container not running')
+assert(!cs[compact], 'unexpected compact container')
+const calls = fs.readFileSync(callsF, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
+assert(!calls.slice(Number(before)).some(c => c.argv[0] === 'run'), 'legacy reuse started a container')
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" status --runtime "$RT_LN" \
+  --buffer-id "$BUF_LN" --json >"$TMP/ln-status.json" 2>"$TMP/ln-status.err" \
+  || { cat "$TMP/ln-status.json" "$TMP/ln-status.err" >&2; fail "legacy buffer status failed"; }
+node - "$TMP/ln-status.json" "$LEGACY_LN" "$BUF_LN" "$WS_LN" <<'EOF' || fail "legacy buffer status invalid"
+const fs = require('fs')
+const [ jf, legacy, buf, ws ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+if (j.state !== 'running' || j.running !== true || j.healthy !== true) process.exit(1)
+if (j.buffer_id !== buf || j.workspace_id !== ws || j.container !== legacy) process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" resume --runtime "$RT_LN" \
+  --buffer-id "$BUF_LN" --json >"$TMP/ln-resume.json" 2>"$TMP/ln-resume.err" \
+  || { cat "$TMP/ln-resume.json" "$TMP/ln-resume.err" >&2; fail "legacy buffer resume reuse failed"; }
+node - "$TMP/ln-resume.json" "$LEGACY_LN" <<'EOF' || fail "legacy buffer resume reuse invalid"
+const fs = require('fs')
+const [ jf, legacy ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+if (j.schema !== 'trich-opencode-ensure/v1' || j.action !== 'reused' || j.container !== legacy) process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" prune --runtime "$RT_LN" \
+  --context-id "$CTX_LN" --json >"$TMP/ln-prune.json" 2>"$TMP/ln-prune.err" \
+  || { cat "$TMP/ln-prune.json" "$TMP/ln-prune.err" >&2; fail "legacy buffer live prune failed"; }
+node - "$TMP/ln-prune.json" "$LEGACY_LN" "$BUF_LN" <<'EOF' || fail "legacy buffer live prune invalid"
+const fs = require('fs')
+const [ jf, legacy, buf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+if (j.schema !== 'trich-opencode-prune/v1' || j.errors.length !== 0) process.exit(1)
+if (!j.skipped.some(x => x.buffer_id === buf && x.container === legacy && x.reason === 'live')) process.exit(1)
+if (j.removed.some(x => x.container === legacy)) process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" stop --runtime "$RT_LN" \
+  --buffer-id "$BUF_LN" --json >"$TMP/ln-stop.json" 2>"$TMP/ln-stop.err" \
+  || { cat "$TMP/ln-stop.json" "$TMP/ln-stop.err" >&2; fail "legacy buffer stop failed"; }
+node - "$TMP/ln-stop.json" "$STATE_LN/containers.json" "$RT_LN" "$LEGACY_LN" \
+  "$BUF_LN" <<'EOF' || fail "legacy buffer stop invalid"
+const fs = require('fs')
+const [ jf, cf, rt, legacy, buf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+if (j.stopped !== true || j.container !== legacy || j.buffer_id !== buf) process.exit(1)
+if (j.runtime_dir !== rt) process.exit(1)
+if (!j.cleaned.includes('server.json') || !j.cleaned.includes('password')) process.exit(1)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (cs[legacy]) process.exit(1)
+if (fs.existsSync(rt + '/opencode/buffers/' + buf + '/server.json')) process.exit(1)
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-fresh.json" 2>"$TMP/ln-fresh.err" \
+  || { cat "$TMP/ln-fresh.json" "$TMP/ln-fresh.err" >&2; fail "legacy buffer fresh start failed"; }
+node - "$TMP/ln-fresh.json" "$COMPACT_LN" "$LEGACY_LN" \
+  "$RT_LN/opencode/buffers/$BUF_LN/server.json" "$STATE_LN/containers.json" <<'EOF' || fail "legacy buffer fresh start did not upgrade name"
+const fs = require('fs')
+const [ jf, compact, legacy, mf, cf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (j.action !== 'started' || j.container !== compact) process.exit(1)
+if (meta.container !== compact || !cs[compact] || cs[legacy]) process.exit(1)
+EOF
+# Stale legacy metadata/container is cleaned and replaced with compact name.
+node - "$STATE_LN/containers.json" "$RT_LN/opencode/buffers/$BUF_LN/server.json" \
+  "$COMPACT_LN" "$LEGACY_LN" <<'EOF' || fail "legacy stale fixture rewrite failed"
+const fs = require('fs')
+const [ cf, mf, compact, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+const rec = cs[compact]
+if (!rec) process.exit(1)
+try { process.kill(rec.pid, 'SIGTERM') } catch {}
+cs[legacy] = rec
+cs[legacy].name = legacy
+cs[legacy].status = 'exited'
+delete cs[compact]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = legacy
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-stale.json" 2>"$TMP/ln-stale.err" \
+  || { cat "$TMP/ln-stale.json" "$TMP/ln-stale.err" >&2; fail "stale legacy metadata replace failed"; }
+node - "$TMP/ln-stale.json" "$COMPACT_LN" "$LEGACY_LN" "$STATE_LN/containers.json" \
+  "$RT_LN/opencode/buffers/$BUF_LN/server.json" <<'EOF' || fail "stale legacy metadata replace invalid"
+const fs = require('fs')
+const [ jf, compact, legacy, cf, mf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+if (j.action !== 'started' || j.container !== compact) process.exit(1)
+if (!cs[compact] || cs[legacy] || meta.container !== compact) process.exit(1)
+EOF
+# Missing metadata with an owned stale legacy-name container: candidate cleanup
+# removes the legacy container and starts compact.
+node - "$STATE_LN/containers.json" "$COMPACT_LN" "$LEGACY_LN" <<'EOF' || fail "legacy orphan fixture rewrite failed"
+const fs = require('fs')
+const [ cf, compact, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+const rec = cs[compact]
+if (!rec) process.exit(1)
+try { process.kill(rec.pid, 'SIGTERM') } catch {}
+cs[legacy] = rec
+cs[legacy].name = legacy
+cs[legacy].status = 'exited'
+delete cs[compact]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+EOF
+rm -f "$RT_LN/opencode/buffers/$BUF_LN/server.json" "$RT_LN/opencode/buffers/$BUF_LN/password"
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-orphan.json" 2>"$TMP/ln-orphan.err" \
+  || { cat "$TMP/ln-orphan.json" "$TMP/ln-orphan.err" >&2; fail "legacy orphan metadata missing replace failed"; }
+node - "$TMP/ln-orphan.json" "$COMPACT_LN" "$LEGACY_LN" "$STATE_LN/containers.json" <<'EOF' || fail "legacy orphan metadata missing replace invalid"
+const fs = require('fs')
+const [ jf, compact, legacy, cf ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (j.action !== 'started' || j.container !== compact) process.exit(1)
+if (!cs[compact] || cs[legacy]) process.exit(1)
+EOF
+# Tampered legacy metadata name still refuses without runtime mutation.
+LEGACY_BAD=$(legacy_name buffer "$RT_LN" "$CTX_LN" "buf-other")
+META_LN="$RT_LN/opencode/buffers/$BUF_LN/server.json"
+node - "$META_LN" "$LEGACY_BAD" <<'EOF'
+const fs = require('fs')
+const [ mf, bad ] = process.argv.slice(2)
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = bad
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+META_LN_BAD_HASH=$(sha256sum "$META_LN" | awk '{print $1}')
+CALLS_LN_BAD=$(wc -l <"$STATE_LN/calls.jsonl")
+set +e
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-bad.out" 2>"$TMP/ln-bad.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "tampered legacy metadata exit $rc != 2"
+grep -q 'does not match runtime/context/buffer container' "$TMP/ln-bad.err" \
+  || fail "tampered legacy metadata refusal message"
+grep -q 'refusing to reuse or stop' "$TMP/ln-bad.err" \
+  || fail "tampered legacy metadata refusal hint"
+[ "$(sha256sum "$META_LN" | awk '{print $1}')" = "$META_LN_BAD_HASH" ] \
+  || fail "tampered legacy metadata changed"
+[ "$(wc -l <"$STATE_LN/calls.jsonl")" = "$CALLS_LN_BAD" ] \
+  || fail "tampered legacy metadata touched runtime"
+# Restore valid compact metadata, then verify foreign labels on a valid legacy
+# name are refused and never stopped.
+node - "$META_LN" "$COMPACT_LN" <<'EOF'
+const fs = require('fs')
+const [ mf, compact ] = process.argv.slice(2)
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = compact
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+node - "$STATE_LN/containers.json" "$META_LN" "$COMPACT_LN" "$LEGACY_LN" <<'EOF' || fail "foreign legacy fixture rewrite failed"
+const fs = require('fs')
+const [ cf, mf, compact, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (!cs[compact]) process.exit(1)
+cs[legacy] = cs[compact]
+cs[legacy].name = legacy
+cs[legacy].labels['trich.runtime'] = 'foreign-runtime-hash'
+delete cs[compact]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = legacy
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+set +e
+FAKE_RUNTIME_STATE_DIR="$STATE_LN" "$LAUNCHER" "${LN_ENSURE[@]}" \
+  >"$TMP/ln-foreign.out" 2>"$TMP/ln-foreign.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "foreign legacy container exit $rc != 2"
+grep -qi 'foreign\|not owned' "$TMP/ln-foreign.err" \
+  || fail "foreign legacy container refusal message"
+node - "$STATE_LN/containers.json" "$LEGACY_LN" <<'EOF' || fail "foreign legacy container touched"
+const fs = require('fs')
+const [ cf, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (!cs[legacy] || cs[legacy].status !== 'running') process.exit(1)
+EOF
+# Cleanup the deliberately foreign legacy fixture (test cleanup only).
+node - "$STATE_LN/containers.json" "$LEGACY_LN" <<'EOF'
+const fs = require('fs')
+const [ cf, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+const rec = cs[legacy]
+if (rec) try { process.kill(rec.pid, 'SIGTERM') } catch {}
+delete cs[legacy]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+EOF
+# Legacy runtime (non-buffer) server metadata reuse/status/stop.
+STATE_LS="$TMP/state-legacy-server"
+RT_LS="$TMP/rt-legacy-server"
+mkdir -p "$STATE_LS"
+chmod 700 "$STATE_LS"
+LEGACY_LS=$(legacy_name server "$RT_LS" "$CTX_LN")
+HOME="$HOME_LN" FAKE_RUNTIME_STATE_DIR="$STATE_LS" FAKE_NATIVE_OUT="$TMP/ls-native1" \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT_LS" \
+  --cwd "$WORK_LN" --context-id "$CTX_LN" -- --exit-after-ready \
+  >"$TMP/ls-run1.out" 2>"$TMP/ls-run1.err" \
+  || { cat "$TMP/ls-run1.out" "$TMP/ls-run1.err" >&2; fail "legacy server setup run failed"; }
+COMPACT_LS=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).container)' "$RT_LS/opencode/server.json")
+node - "$STATE_LS/containers.json" "$RT_LS/opencode/server.json" "$COMPACT_LS" "$LEGACY_LS" <<'EOF' || fail "legacy server fixture rewrite failed"
+const fs = require('fs')
+const [ cf, mf, compact, legacy ] = process.argv.slice(2)
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (!cs[compact]) process.exit(1)
+cs[legacy] = cs[compact]
+cs[legacy].name = legacy
+delete cs[compact]
+fs.writeFileSync(cf, JSON.stringify(cs, null, 2) + '\n', { mode: 0o600 })
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+meta.container = legacy
+fs.writeFileSync(mf, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 })
+EOF
+CALLS_LS=$(wc -l <"$STATE_LS/calls.jsonl")
+HOME="$HOME_LN" FAKE_RUNTIME_STATE_DIR="$STATE_LS" FAKE_NATIVE_OUT="$TMP/ls-native2" \
+  "$LAUNCHER" run --native-bin "$TMP/fake-native" --runtime "$RT_LS" \
+  --cwd "$WORK_LN" --context-id "$CTX_LN" -- --exit-after-ready \
+  >"$TMP/ls-run2.out" 2>"$TMP/ls-run2.err" \
+  || { cat "$TMP/ls-run2.out" "$TMP/ls-run2.err" >&2; fail "legacy server reuse failed"; }
+node - "$STATE_LS/calls.jsonl" "$CALLS_LS" "$RT_LS/opencode/server.json" \
+  "$LEGACY_LS" "$TMP/ls-native2" <<'EOF' || fail "legacy server reuse invalid"
+const fs = require('fs')
+const [ callsF, before, mf, legacy, nativeOut ] = process.argv.slice(2)
+const meta = JSON.parse(fs.readFileSync(mf, 'utf8'))
+if (meta.container !== legacy) process.exit(1)
+if (!fs.readFileSync(nativeOut, 'utf8').includes('ARG --runtime')) process.exit(1)
+const calls = fs.readFileSync(callsF, 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l))
+if (calls.slice(Number(before)).some(c => c.argv[0] === 'run')) process.exit(1)
+EOF
+HOME="$HOME_LN" FAKE_RUNTIME_STATE_DIR="$STATE_LS" "$LAUNCHER" status --runtime "$RT_LS" --json \
+  >"$TMP/ls-status.json" 2>"$TMP/ls-status.err" \
+  || { cat "$TMP/ls-status.json" "$TMP/ls-status.err" >&2; fail "legacy server status failed"; }
+node - "$TMP/ls-status.json" "$LEGACY_LS" <<'EOF' || fail "legacy server status invalid"
+const fs = require('fs')
+const [ jf, legacy ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+if (j.state !== 'running' || j.container !== legacy) process.exit(1)
+EOF
+HOME="$HOME_LN" FAKE_RUNTIME_STATE_DIR="$STATE_LS" "$LAUNCHER" stop --runtime "$RT_LS" --json \
+  >"$TMP/ls-stop.json" 2>"$TMP/ls-stop.err" \
+  || { cat "$TMP/ls-stop.json" "$TMP/ls-stop.err" >&2; fail "legacy server stop failed"; }
+node - "$TMP/ls-stop.json" "$STATE_LS/containers.json" "$LEGACY_LS" <<'EOF' || fail "legacy server stop invalid"
+const fs = require('fs')
+const [ jf, cf, legacy ] = process.argv.slice(2)
+const j = JSON.parse(fs.readFileSync(jf, 'utf8'))
+const cs = JSON.parse(fs.readFileSync(cf, 'utf8'))
+if (j.stopped !== true || j.container !== legacy || cs[legacy]) process.exit(1)
+EOF
+pass "pre-compact legacy trich-opencode-* metadata reuse/status/resume/prune/stop + upgrade/stale cleanup + foreign/tampered refusal"
+
 # 23. Container memory/swap/PIDs env overrides for regular run and per-buffer
 #     ensure: custom memory, swap defaulting to custom memory, explicit swap,
 #     custom pids, and empty-value fallback to documented defaults.
