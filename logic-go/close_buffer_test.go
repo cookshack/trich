@@ -998,3 +998,53 @@ func TestCloseBufferOutputAndProcessesViews(t *testing.T) {
 		t.Fatalf("close processes fallback focus = %q", pSvc.vm.focus)
 	}
 }
+
+func TestCloseBufferWindowContainerStopIsAsync(t *testing.T) {
+	work := t.TempDir()
+	writeCloseTestFiles(t, work, "a.txt")
+	svc, ioc := newCloseAllTestService(t, work)
+	aID := openCloseTestFile(t, svc, ioc, "a.txt")
+	logPath := filepath.Join(t.TempDir(), "stop-slow.log")
+	supDir := t.TempDir()
+	sup := filepath.Join(supDir, "fake-supervisor")
+	script := "#!/bin/sh\npayload=$(cat)\n" +
+		fmt.Sprintf("{ printf 'ARGS:%%s\\n' \"$*\"; printf 'STDIN:%%s\\n' \"$payload\"; } >> \"%s\"\n", logPath) +
+		"sleep 0.6\n" +
+		"printf '{\"schema\":\"trich-opencode-buffer/v1\",\"ok\":true,\"stopped\":true}\\n'\n"
+	if err := os.WriteFile(sup, []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	svc.supervisor = &supervisorClient{path: sup}
+	ext, entry, adapterID := addCloseContainerFixture(t, svc, work, "buf-slow", "ses_slow", "c-slow", []string{"secret-slow"})
+	seq := svc.seq
+	start := time.Now()
+	r := closeBufferReq(t, svc, ioc,
+		`{"v":1,"id":"close-fast","op":"close-buffer","view":"`+ext.ID+`","source":"window","actor":"window"}`)
+	elapsed := time.Since(start)
+	if r["ok"] != true || r["closed_kind"] != "external-stream" ||
+		r["closed_session"] != "ses_slow" || r["container_stop"] != "async" ||
+		r["container_stop_pending"] != true || r["container_stopped"] != false {
+		t.Fatalf("async close response = %v", r)
+	}
+	if elapsed > 400*time.Millisecond {
+		t.Fatalf("async window close-buffer blocked on container stop: %s", elapsed)
+	}
+	if svc.seq != seq+1 || svc.vm.byID[ext.ID] != nil || svc.vm.findExternal(adapterID, "ses_slow") != nil ||
+		svc.containerEntry("buf-slow") != nil || svc.adapters.get(adapterID) != nil ||
+		!entry.closed || entry.Secrets != nil || svc.vm.byID[aID] == nil {
+		t.Fatalf("async close did not detach container view immediately: seq %d->%d view=%v entry=%v closed=%v secrets=%v adapter=%v",
+			seq, svc.seq, svc.vm.byID[ext.ID] != nil, svc.containerEntry("buf-slow"),
+			entry.closed, entry.Secrets != nil, svc.adapters.get(adapterID))
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), `"action":"stop"`) &&
+			strings.Contains(string(data), `"buffer_id":"buf-slow"`) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	data, _ := os.ReadFile(logPath)
+	t.Fatalf("async supervisor stop did not run: %s", string(data))
+}

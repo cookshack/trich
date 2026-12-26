@@ -1757,7 +1757,9 @@ func (s *contextService) handleServiceRequest(req *JsonVal, id any, audit *audit
 			return
 		}
 	}
-	if (op == "open-dir" || op == "dir" || op == "goto-home" || op == "close-buffer" || op == "restore-save") && s.dirPending != nil {
+	if (op == "open-dir" || op == "dir" || op == "goto-home" ||
+		(op == "close-buffer" && s.closeBufferNeedsDirQueue(req)) ||
+		op == "restore-save") && s.dirPending != nil {
 		if len(s.dirQueued) >= dirAsyncQueueBound {
 			s.respondError(id, "queue_full", "directory request queue is full", audit,
 				map[string]any{"no_mutation": true, "queue_bound": dirAsyncQueueBound})

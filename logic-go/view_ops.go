@@ -666,9 +666,38 @@ func (s *contextService) handleTab(req *JsonVal, id any, audit *auditMeta) {
 // lose their containers. Closed views never remain referenced by
 // layout/state/restore. Read-only roles and final-buffer close stay
 // structured no-ops with no mutation or seq bump.
+// closeBufferNeedsDirQueue keeps Dir-listing closes ordered behind an
+// in-flight large directory read, while non-Dir buffer closes stay responsive.
+func (s *contextService) closeBufferNeedsDirQueue(req *JsonVal) bool {
+	if s == nil || s.vm == nil || req == nil {
+		return true
+	}
+	if jsonGet(req, "path") != nil || jsonGet(req, "session") != nil ||
+		jsonGet(req, "dir") != nil {
+		return true
+	}
+	var rec *serviceViewRec
+	if v := jsonGet(req, "view"); v != nil && v.Kind != JSONNull {
+		if v.Kind != JSONString {
+			return false
+		}
+		rec = s.vm.byID[v.Str]
+	} else if s.vm.focus != "" {
+		rec = s.vm.byID[s.vm.focus]
+	} else if p := s.vm.activePaneState(); p != nil && p.View != "" {
+		rec = s.vm.byID[p.View]
+	}
+	return rec != nil && rec.Kind == viewKindListing
+}
+
 func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
+	}
+	asyncClose := getStrReq(req, "source") == "window" ||
+		getStrReq(req, "actor") == "window"
+	if v := jsonGet(req, "async"); v != nil && v.Kind == JSONBool && v.Boolean {
+		asyncClose = true
 	}
 	if s.core == nil || s.vm == nil {
 		s.respondError(id, "event_failed", "close-buffer needs a view manager", audit, nil)
@@ -778,31 +807,41 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 	containerAdapterID := ""
 	containerName := ""
 	containerStopped := false
+	containerStopAsync := false
 	if target.Kind == viewKindExternal && target.External != nil &&
 		target.External.BufferID != "" {
 		containerEntry = s.containerEntry(target.External.BufferID)
 		if containerEntry != nil {
-			adapterID, cname, serr := s.stopContainerEntry(containerEntry)
-			containerAdapterID = adapterID
-			containerName = cname
-			if serr != nil {
-				reason := "supervisor_stop_failed"
-				if serr.code == "supervisor_unavailable" {
-					reason = "supervisor_unavailable"
+			if asyncClose {
+				containerAdapterID = containerEntry.AdapterID
+				if containerAdapterID == "" {
+					containerAdapterID = dynamicAdapterID(containerEntry.BufferID)
 				}
-				s.respondError(id, "supervisor_error",
-					s.sanitizeContainerError(serr.message), audit,
-					map[string]any{
-						"op": "close-buffer", "view_id": target.ID,
-						"buffer_id":   containerEntry.BufferID,
-						"adapter_id":  adapterID,
-						"container":   cname,
-						"no_mutation": true,
-						"reason":      reason,
-					})
-				return
+				containerName = containerEntry.Container
+				containerStopAsync = true
+			} else {
+				adapterID, cname, serr := s.stopContainerEntry(containerEntry)
+				containerAdapterID = adapterID
+				containerName = cname
+				if serr != nil {
+					reason := "supervisor_stop_failed"
+					if serr.code == "supervisor_unavailable" {
+						reason = "supervisor_unavailable"
+					}
+					s.respondError(id, "supervisor_error",
+						s.sanitizeContainerError(serr.message), audit,
+						map[string]any{
+							"op": "close-buffer", "view_id": target.ID,
+							"buffer_id":   containerEntry.BufferID,
+							"adapter_id":  adapterID,
+							"container":   cname,
+							"no_mutation": true,
+							"reason":      reason,
+						})
+					return
+				}
+				containerStopped = true
 			}
-			containerStopped = true
 		}
 	}
 
@@ -929,6 +968,8 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 	}
 	if containerEntry != nil && containerStopped {
 		s.finalizeContainerClose(containerEntry, containerAdapterID)
+	} else if containerEntry != nil && containerStopAsync {
+		s.stopContainerAsync(containerEntry, containerAdapterID)
 	}
 
 	// Repair every area tab/pane's history and collect panes that showed a
@@ -1249,6 +1290,10 @@ func (s *contextService) handleCloseBuffer(req *JsonVal, id any, audit *auditMet
 			fields["closed_external_buffer"] = TruncBytes(ext.BufferID, 200)
 		}
 		fields["container_stopped"] = containerStopped
+		if containerStopAsync {
+			fields["container_stop"] = "async"
+			fields["container_stop_pending"] = true
+		}
 		if containerStopped {
 			fields["closed_container"] = TruncBytes(containerName, 200)
 		}

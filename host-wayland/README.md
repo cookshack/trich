@@ -5836,6 +5836,15 @@ returns `conflict`, non-closable Code/output/special views return
 `unsupported_view_kind` with `no_mutation:true`, and read-only roles return
 `capability_denied`; all structured errors leave state/`seq` unchanged.
 Restore-save/state contain no closed refs and the restored layout validates.
+Window-origin `close-buffer` requests (`source`/`actor:"window"`, used by
+`C-x k` and the modeline close-x) detach and finalize container-backed Code
+views immediately and run the supervisor `stop` in the background, returning
+`container_stop:"async"`/`container_stop_pending:true` (and `container_stopped:false`)
+so Docker teardown never blocks the UI or serialized service loop. Direct
+non-window `close-buffer` requests keep the synchronous stop preflight and
+structured `supervisor_error` no-mutation contract. Non-Dir `close-buffer`
+also bypasses a pending large-Dir async read queue (only closing the pending
+Dir listing itself waits for the read to settle).
 
 Host prompts and built-in pane views are buffers too for `C-x k`:
 `close buffer` on a host prompt/overlay (A-x execute, pickers, file prompts,

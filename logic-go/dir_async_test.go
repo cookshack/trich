@@ -500,3 +500,58 @@ func TestDirWatchRefreshAsyncBackoffAndStatus(t *testing.T) {
 		t.Fatalf("changed scan did not reset stableFull: %d", st.stableFull)
 	}
 }
+
+func TestDirAsyncCloseBufferNonDirBypassesPendingDirQueue(t *testing.T) {
+	work := t.TempDir()
+	asyncTestDir(t, work, 600)
+	if err := os.WriteFile(filepath.Join(work, "edit.txt"), []byte("base\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	ioc := &revealCaptureIO{}
+	svc := newContextService(sliceNew(work), ioc, "ctx-dir-async-close", "command", 8)
+	t.Cleanup(func() { svc.closeAsync() })
+	svc.handleLine(`{"v":1,"id":"hello","op":"hello","protocol":"trich-context","protocol_version":1,"role":"command"}`)
+	if r := ioc.lastResponse(t); r["ok"] != true {
+		t.Fatalf("hello failed: %v", r)
+	}
+	r := asyncTestRequest(t, svc, ioc, "open-dir",
+		`{"v":1,"id":"open-dir","op":"open-dir","path":"."}`)
+	if r["ok"] != true {
+		t.Fatalf("open-dir failed: %v", r)
+	}
+	r = asyncTestRequest(t, svc, ioc, "open-file",
+		`{"v":1,"id":"open-file","op":"open-file","path":"edit.txt"}`)
+	if r["ok"] != true {
+		t.Fatalf("open-file failed: %v", r)
+	}
+	editID, _ := r["view_id"].(string)
+	dirID := svc.vm.byDirPath["."].ID
+	svc.dirAsyncReady = true
+	before := ioc.responseCount()
+	svc.handleLine(`{"v":1,"id":"refresh","op":"dir","view":"` + dirID + `","action":"refresh"}`)
+	if svc.dirPending == nil || ioc.responseCount() != before {
+		t.Fatalf("dir refresh did not enter pending state")
+	}
+	// Closing the focused editable buffer is not queued behind the large Dir
+	// read and responds immediately while the read stays pending.
+	r = asyncTestRequest(t, svc, ioc, "close-edit",
+		`{"v":1,"id":"close-edit","op":"close-buffer","view":"`+editID+`","source":"window","actor":"window"}`)
+	if r["ok"] != true || r["action"] != "close-buffer" || svc.dirPending == nil {
+		t.Fatalf("non-Dir close-buffer blocked or failed while dir pending: %v", r)
+	}
+	if svc.vm.byID[editID] != nil {
+		t.Fatal("closed editable view remains")
+	}
+	// Closing the pending Dir listing itself still queues until its read finishes.
+	beforeQueued := len(svc.dirQueued)
+	beforeResp := ioc.responseCount()
+	svc.handleLine(`{"v":1,"id":"close-dir","op":"close-buffer","view":"` + dirID + `","source":"window","actor":"window"}`)
+	if len(svc.dirQueued) != beforeQueued+1 || ioc.responseCount() != beforeResp {
+		t.Fatalf("Dir close-buffer was not queued behind pending Dir read")
+	}
+	res := <-svc.dirAsyncWorker.resCh
+	svc.handleDirReadResult(res)
+	if svc.dirPending != nil || len(svc.dirQueued) != 0 {
+		t.Fatalf("Dir queue did not drain after async read completion")
+	}
+}

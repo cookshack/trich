@@ -308,8 +308,15 @@ for (const leak of [token, secret]) {
 }
 const harness = require('child_process')
 // Supervisor log: 4 container creates, 4 stops, only our own buffers.
-const sup = fs.readFileSync(dir + '/sup.log', 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
-const stops = sup.filter(e => /^stop$/.test(e.argv[0] || '') || e.action === 'stop')
+let sup = []
+let stops = []
+const stopDeadline = Date.now() + 2000
+for (;;) {
+  sup = fs.readFileSync(dir + '/sup.log', 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l))
+  stops = sup.filter(e => /^stop$/.test(e.argv[0] || '') || e.action === 'stop')
+  if (stops.length >= 4 || Date.now() >= stopDeadline) break
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+}
 if (stops.length !== 4) fail('expected 4 supervisor stops got ' + stops.length + ': ' + JSON.stringify(sup))
 if (stops.some(s => !s.buffer_id) || new Set(stops.map(s => s.buffer_id)).size !== 4)
   fail('supervisor stops not distinct containers: ' + JSON.stringify(stops))

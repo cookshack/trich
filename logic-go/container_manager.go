@@ -1135,6 +1135,45 @@ func (s *contextService) handleContainerSessionDone(e *containerBuffer, ev conta
 	s.publish(snap)
 }
 
+// stopContainerAsync detaches and finalizes a closing container buffer
+// immediately, then runs the supervisor stop in the background so UI
+// close-buffer requests never block on Docker/container teardown.
+func (s *contextService) stopContainerAsync(entry *containerBuffer, adapterID string) {
+	if entry == nil {
+		return
+	}
+	if adapterID == "" {
+		adapterID = entry.AdapterID
+		if adapterID == "" {
+			adapterID = dynamicAdapterID(entry.BufferID)
+		}
+	}
+	supervisor := s.supervisor
+	cfg := s.containerCfg
+	req := containerSupervisorRequest{
+		Schema:      "trich-opencode-buffer-request/v1",
+		Action:      "stop",
+		RuntimeKind: cfg.runtimeKind,
+		ContextID:   s.contextID,
+		BufferID:    entry.BufferID,
+		WorkspaceID: entry.WorkspaceID,
+		Work:        entry.WorkAbs,
+		Mounts:      append([]containerMount(nil), entry.Mounts...),
+		MountsHash:  entry.MountsHash,
+		Image:       cfg.image,
+	}
+	if entry.cancel != nil {
+		entry.cancel()
+	}
+	s.finalizeContainerClose(entry, adapterID)
+	if supervisor == nil || supervisor.available() == false {
+		return
+	}
+	go func() {
+		_, _ = supervisor.invoke(context.Background(), "stop", req)
+	}()
+}
+
 func (s *contextService) stopContainerBestEffort(e *containerBuffer) {
 	if e == nil || s.supervisor == nil || s.supervisor.available() == false {
 		return
