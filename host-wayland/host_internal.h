@@ -2220,6 +2220,7 @@ struct Host {
   char code_picker_current_provider[HOST_CODE_ID_CAP];
   char code_picker_current_variant[64];
   char code_default_agent[HOST_CODE_ID_CAP];
+  int code_thinking_mode;
   char code_default_model[HOST_CODE_ID_CAP];
   char code_default_provider[HOST_CODE_ID_CAP];
   char code_default_variant[64];

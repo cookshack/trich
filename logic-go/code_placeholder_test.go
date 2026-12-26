@@ -14,7 +14,7 @@ func TestNewCodeViewWithoutPartsRendersPlaceholder(t *testing.T) {
 		t.Fatalf("empty new Code view rows = %+v", rows)
 	}
 	if len(lines) == 0 || !strings.Contains(lines[0], "No messages yet") ||
-		!strings.Contains(lines[0], "C-x p") {
+		!strings.Contains(lines[0], "Press Enter") {
 		t.Fatalf("empty new Code view placeholder = %q", lines)
 	}
 	// Existing non-empty Code sessions keep their parts/status rendering.

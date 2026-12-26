@@ -902,6 +902,8 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->first_line);
   free(e->buffer_name);
   free(e->session_id);
+  free(e->container_ref);
+  free(e->buffer_id);
   free(e->parent_session_id);
   free(e->lane);
   free(e->lane_kind);
@@ -1356,6 +1358,7 @@ static void parse_view_rows(ServiceViewEntry *e, const JVal *rows) {
     r->id = xstrdup0(rid);
     r->kind = dup_json_str(o, "kind");
     r->text = dup_json_str(o, "text");
+    r->time = (int64_t)jint(o, "time", 0);
     parse_row_cells(r, jget(o, "cells"));
     parse_row_actions(r, jget(o, "actions"));
   }
@@ -2120,6 +2123,8 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         const JVal *prompt = jget(ext, "prompt");
 
         e->session_id = dup_json_str(ext, "session_id");
+        e->container_ref = dup_json_str(ext, "container_ref");
+        e->buffer_id = dup_json_str(ext, "buffer_id");
         e->parent_session_id = dup_json_str(ext, "parent_session_id");
         e->lane = dup_json_str(ext, "lane");
         e->lane_kind = dup_json_str(ext, "lane_kind");

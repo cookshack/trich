@@ -436,6 +436,7 @@ type viewRowItem struct {
 	Cells   []viewCell       `json:"cells,omitempty"`
 	Mark    string           `json:"mark,omitempty"`
 	Status  string           `json:"status,omitempty"`
+	Time    int64            `json:"time,omitempty"`
 	Actions []map[string]any `json:"actions,omitempty"`
 	Hit     *viewHitRegion   `json:"hit,omitempty"`
 }

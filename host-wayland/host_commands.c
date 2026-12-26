@@ -3685,7 +3685,7 @@ static int host_code_row_activate_action(Host *h,
 
 /* Plain Enter/Return in a focused Code view opens a fresh Code prompt entry
  * for the active/selected Code session through the existing editor-backed
- * `code-prompt` host prompt path (same flow as C-x p / `code prompt`). */
+ * `code-prompt` host prompt path (same flow as `code prompt`). */
 static int host_code_enter_prompt_action(Host *h, const char *source) {
   char session[160];
   char view[96];
@@ -6641,8 +6641,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_open_code_new_prompt(h, "key", "");
     return 1;
   }
-  if (strcmp(seq, "C-x p") == 0)
-    return host_service_code_prompt_action(h, 0);
   if (strcmp(seq, "C-x v =") == 0) {
     (void)host_execute_named(h, "vc equal", "key", "run");
     return 1;
@@ -11466,7 +11464,7 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_edit, "count region", HOST_SURF_EDITABLE },
   { "code interrupt", "Interrupt focused Code session", "C-x i",
     HOST_CTX_SERVICE, host_cmd_code_interrupt, NULL, HOST_SURF_CODE },
-  { "code prompt", "Send prompt to Code session", "C-x p", HOST_CTX_SERVICE,
+  { "code prompt", "Send prompt to Code session", "", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "prompt", HOST_SURF_CODE },
   { "code row activate", "Activate selected Code row", "",
     HOST_CTX_SERVICE, host_cmd_code_row_activate, NULL, HOST_SURF_CODE },

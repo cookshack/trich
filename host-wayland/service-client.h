@@ -273,6 +273,7 @@ typedef struct {
   char *id;
   char *kind;
   char *text;
+  int64_t time;
   ServiceRowCell *cells;
   int n_cells;
   int n_actions;
@@ -413,6 +414,8 @@ typedef struct {
   int point_offset;
   int has_point_offset;
   char *session_id;
+  char *container_ref;
+  char *buffer_id;
   char *parent_session_id;
   char *lane;
   char *lane_kind;

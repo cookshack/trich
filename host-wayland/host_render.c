@@ -3036,6 +3036,13 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
+  if (e && host_entry_is_code(e)) {
+    const char *cname = e->container_ref && e->container_ref[0] ? e->container_ref : "docker";
+    const char *agent = e->agent && e->agent[0] ? e->agent : "build";
+    const char *glyph = h && h->code_thinking_mode == 1 ? "●" : (h && h->code_thinking_mode == 2 ? "○" : "◐");
+    snprintf(out, cap, "⬢ %s  @%s  +  %s  ↑ ↓", cname, agent, glyph);
+    return out[0] ? 1 : 0;
+  }
   if (!e || !host_entry_is_text_editable(e))
     return 0;
   raw[0] = '\0';
@@ -12260,6 +12267,15 @@ void host_draw_column_indicator(Host *h, ShmBuffer *b,
 }
 
 
+static int host_code_row_visible_mode(const char *kind, int mode) {
+  if (!kind) return 1;
+  if (strcmp(kind, "reasoning") == 0) return mode == 1;
+  if (strcmp(kind, "tool") == 0) return mode != 2;
+  if (strcmp(kind, "tool-output") == 0 || strcmp(kind, "tool-error") == 0 ||
+      strncmp(kind, "diff-", 5) == 0) return mode == 1;
+  return 1;
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -12358,6 +12374,14 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             (strcmp(ae->builtin_surface, "docker") == 0 ||
              strcmp(ae->builtin_surface, "docker-details") == 0))
           host_docker_modeline_label(h, ae, ml_label, sizeof(ml_label));
+        else if (ae && host_entry_is_code(ae)) {
+          char cdir[1024], cshort[1024];
+          cdir[0] = cshort[0] = '\0';
+          (void)host_entry_current_dir(h, ae, cdir, sizeof(cdir));
+          if (cdir[0]) (void)host_dir_short_home(cdir, cshort, sizeof(cshort));
+          if (cshort[0]) snprintf(ml_label, sizeof(ml_label), "%s", cshort);
+          else host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
+        }
         else
           host_modeline_label(&ml_mi, nm, ml_label, sizeof(ml_label));
         if (!util_vis && ae && ae->modified_on_disk) {
@@ -12623,10 +12647,23 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                              scroll_x, content_y0, focused,
                              focused || host_modeline_pointer_in_rect(
                                             h, x0, y0, x1, y1));
+      {
+      int code_map[4096];
+      int code_map_n = 0;
+      if (is_code && ae) {
+        int total = service_entry_line_count(ae), idx;
+        for (idx = p->first_line; idx < total && code_map_n < content_rows && code_map_n < 4096; idx++) {
+          const ServiceRow *sr = service_entry_row_at(ae, idx);
+          if (host_code_row_visible_mode(sr ? sr->kind : NULL, h->code_thinking_mode)) code_map[code_map_n++] = idx;
+        }
+      }
       for (r = 0; r < content_rows; r++) {
-        int li = p->first_line + r;
+        int li;
         const char *line_kind = NULL;
-        const char *line_text = host_entry_line_for_render(h, ae, li);
+        const char *line_text;
+        if (is_code && ae) { if (r >= code_map_n) continue; li = code_map[r]; }
+        else li = p->first_line + r;
+        line_text = host_entry_line_for_render(h, ae, li);
         size_t line_len;
         const SyntaxSpan *spans = NULL;
         int n_spans = 0;
@@ -12697,6 +12734,17 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
                            x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_replace_bg);
+          else if (line_kind && (strcmp(line_kind, "user") == 0 ||
+                   strcmp(line_kind, "text") == 0 || strcmp(line_kind, "reasoning") == 0)) {
+            int is_user = strcmp(line_kind, "user") == 0;
+            int is_sub = ae->surface && strcmp(ae->surface, "code-subagent") == 0;
+            int ry = body_y0 + r * h->line_h, ry1 = ry + h->line_h;
+            HostColor accent = is_sub ? pal->syntax[SYN_KEYWORD] :
+                (is_user ? pal->syntax[SYN_STRING] : pal->syntax[SYN_FUNCTION]);
+            buf_fill_color(b, x0 + 2 * s, ry, x1 - s, ry1, pal->status_bg);
+            if (is_user) buf_fill_color(b, x1 - 3 * s, ry, x1 - s, ry1, accent);
+            else buf_fill_color(b, x0 + 2 * s, ry, x0 + 4 * s, ry1, accent);
+          }
         }
         if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
           buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
@@ -12754,6 +12802,24 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                baseline, text_x0, body_y0, text_x1,
                                content_bottom, 1, spans, n_spans, ts_line,
                                scroll_x);
+          if (is_code && code_row && code_row->time > 0) {
+            time_t tt = (time_t)(code_row->time / 1000);
+            struct tm tmv;
+            char tfull[64], tsbuf[128];
+            int tw;
+            if (localtime_r(&tt, &tmv)) {
+              snprintf(tfull, sizeof(tfull), "%02dh%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+              if (line_kind && strcmp(line_kind, "user") == 0)
+                snprintf(tsbuf, sizeof(tsbuf), "@%s  %s", ae && ae->agent && ae->agent[0] ? ae->agent : "build", tfull);
+              else snprintf(tsbuf, sizeof(tsbuf), "%s", tfull);
+              tw = display_width_segment(tsbuf, strlen(tsbuf), NULL);
+              if (tw > 0) {
+                double tx = (double)x1 - (double)tw * h->cell_w - 4.0 * s;
+                if (tx > (double)text_x0)
+                  draw_text_run(h, b, tsbuf, strlen(tsbuf), tx, baseline, (int)tx, body_y0 + r * h->line_h, x1 - s, body_y0 + (r + 1) * h->line_h, pal->text_dim, 0);
+              }
+            }
+          }
         }
         if (is_code && li == code_sel && code_row &&
             code_row->n_actions > 0) {
@@ -12800,6 +12866,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           bx0 = gutter_left;
         buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
                        pal->gutter_border);
+      }
       }
     }
     if (out_footer)

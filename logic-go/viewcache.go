@@ -297,6 +297,7 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 			Row: 0, ID: style.baseID, Kind: style.kind, Text: style.prefix,
 			Cells: []viewCell{{Text: style.prefix, Kind: style.kind, Cols: len(style.prefix)}},
 			Hit:   &viewHitRegion{X: 0, Y: 0, Cols: len(style.prefix), Rows: 1},
+			Time:  p.Time,
 		}}
 	}
 	newCount := oldCount + len(parts) - 1
@@ -375,6 +376,9 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
 		} else {
 			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
+		}
+		if len(rows) > 0 {
+			rows[0].Time = p.Time
 		}
 		return rows
 	}
@@ -461,6 +465,9 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			addLine("part:"+p.ID+":tool-error", "tool-error", label+": "+msg, errActions)
 		}
 	}
+	if len(rows) > 0 && p.Time != 0 {
+		rows[0].Time = p.Time
+	}
 	return rows
 }
 
@@ -519,7 +526,7 @@ func renderExternalTailRows(ext *externalViewState, partsHaveRows bool) []viewRo
 	}
 	if partsHaveRows == false && len(ext.Permissions) == 0 && len(ext.Questions) == 0 && len(ext.Prompt.Queued) == 0 {
 		if ext.SessionID != "" || ext.Title != "" || ext.Agent != "" {
-			addLine("empty", "note", "No messages yet. Press C-x p to send a prompt.", nil)
+			addLine("empty", "note", "No messages yet. Press Enter to send a prompt.", nil)
 		} else {
 			addLine("empty", "note", "(no output)", nil)
 		}
