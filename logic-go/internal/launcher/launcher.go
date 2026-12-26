@@ -327,7 +327,11 @@ host options forwarded to trich-host (socket/token/role are set by launcher):
   --width N --height N     preferred logical surface size (overrides saved window size)
   --maximized --fullscreen request window state (overrides saved window state)
   --size PX                logical font pixel size
-  --theme dark|light       host color theme (default dark); interactive
+  --theme NAME             host color theme (default dark; dark|light Solarized
+                           aliases or family/named palette variants such as
+                           gruvbox-dark, catppuccin-mocha, nord-light,
+                           tokyo-night, kanagawa-wave, everforest-light);
+                           interactive
                            commands A-x light mode / A-x dark mode remember
                            the chosen theme (profile opt core.theme.mode)
                            and A-x options edits current options (target layer
@@ -712,6 +716,24 @@ func validateOpenCodeUrlOption(raw string) (string, error) {
 	return trimmed, nil
 }
 
+func validLauncherTheme(theme string) bool {
+	families := []string{"solarized", "modern", "gruvbox", "catppuccin",
+		"nord", "tokyo", "kanagawa", "everforest"}
+	switch theme {
+	case "dark", "light", "solarized", "modern", "gruvbox", "catppuccin",
+		"nord", "tokyo", "kanagawa", "everforest", "catppuccin-mocha",
+		"catppuccin-latte", "tokyo-night", "tokyo-day", "kanagawa-wave",
+		"kanagawa-lotus":
+		return true
+	}
+	for _, fam := range families {
+		if theme == fam+"-dark" || theme == fam+"-light" {
+			return true
+		}
+	}
+	return false
+}
+
 func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 	opts := &parsedArgs{
 		cmd: "launch", profile: ProfileDefault, service: parsedService{},
@@ -1045,11 +1067,12 @@ func parseArgs(argv []string, env map[string]string) (*parsedArgs, error) {
 		}
 		if arg == "--theme" {
 			if i+1 >= len(argv) {
-				return nil, cliErr("missing value for --theme (want dark|light)", 2)
+				return nil, cliErr("missing value for --theme (want dark|light or a named palette)", 2)
 			}
 			theme := argv[i+1]
-			if theme != "dark" && theme != "light" {
-				return nil, cliErr("invalid value for --theme: "+theme+" (want dark|light)", 2)
+			if !validLauncherTheme(theme) {
+				return nil, cliErr("invalid value for --theme: "+theme+
+					" (want dark|light or a named palette)", 2)
 			}
 			opts.hostArgs = append(opts.hostArgs, arg, theme)
 			i++

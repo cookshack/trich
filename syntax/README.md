@@ -80,16 +80,20 @@ and fallback rendering.
   CMake (`CMakeLists.txt`, `broken_cmake.cmake`) and CSS (`small.css`,
   `broken_css.css`) fixtures.
 - `palette/palette_data.h` — single shared palette registry consumed by
-  `host_bridge.c` and `host-wayland/host_render.c`: Solarized dark/light
-  (legacy aliases `dark`/`light`) and modern dark/light, UI slots + 17 lexical
-  classes + 14 tree-sitter token classes + backgrounds.
+  `host_bridge.c` and `host-wayland/host_render.c`: 16 built-in palettes across
+  eight dark/light families — Solarized (legacy aliases `dark`/`light`),
+  modern, gruvbox, catppuccin (Mocha/Latte), nord, tokyo (Night/Day), kanagawa
+  (Wave/Lotus), everforest — UI slots + 17 lexical classes + 14 tree-sitter
+  token classes + backgrounds.
 - `palette/solarized_tokens.json` — approved M7-T25 Solarized dark/light
   14-class palette (legacy parity), `palette/modern_tokens.json` — modern
   dark/light accessible 14-class token palette (>=4.5:1 body floor),
-  `palette/palette_ui.json` — UI/lexical metadata for all four palettes.
+  `palette/themes_tokens.json` — the 12 extended theme-pack token palettes
+  (gruvbox/catppuccin/nord/tokyo/kanagawa/everforest dark+light),
+  `palette/palette_ui.json` — UI/lexical metadata for all 16 palettes.
 - `palette/check_palette.py` — JSON/C parity, WCAG contrast against every
   background, duplicate-color and pairwise RGB distinctness checks for all
-  four palettes + UI/lexical metadata (used by both bridge and acceptance
+  16 palettes + UI/lexical metadata (used by both bridge and acceptance
   checks).
 - `Makefile`, `syntax_check.sh` — cached `-O2` static build and full check.
 - `build/` — untracked local cache (`build/libtrich_syntax.a`, objects, test
@@ -417,15 +421,19 @@ is a blocking test/convenience helper (`0` ready, `1` timeout, `-1` none).
 `trich_host_palette_get(TRICH_HOST_THEME_DARK|TRICH_HOST_THEME_LIGHT)` remains
 the Solarized compatibility API; `trich_host_palette_get_id()` accepts stable
 ids `TRICH_HOST_PALETTE_{SOLARIZED_DARK,SOLARIZED_LIGHT,MODERN_DARK,
-MODERN_LIGHT}` and `trich_host_palette_name()` returns the legacy/log name
-(`dark`/`light`/`modern-dark`/`modern-light`). Each returns a static 14-class
+MODERN_LIGHT,GRUVBOX_DARK,GRUVBOX_LIGHT,CATPPUCCIN_MOCHA,CATPPUCCIN_LATTE,
+NORD_DARK,NORD_LIGHT,TOKYO_NIGHT,TOKYO_DAY,KANAGAWA_WAVE,KANAGAWA_LOTUS,
+EVERFOREST_DARK,EVERFOREST_LIGHT}` and `trich_host_palette_name()` returns the
+legacy/log name (`dark`/`light` or canonical ids such as `modern-dark`,
+`catppuccin-mocha`, `tokyo-night`). Each returns a static 14-class
 table in `trich_syntax_class` order with RGB and `italic` flag (always 0:
 native renders comments upright), plus background primary/extra RGB
-(Solarized light extra `#eee8d5`, modern dark `#161b22`, modern light
-`#f6f8fa`). Both APIs are generated at runtime from the single registry
-`palette/palette_data.h`; there is no duplicate hardcoded table in
-`host_bridge.c`. The JSON mirrors `palette/solarized_tokens.json` and
-`palette/modern_tokens.json` plus UI/lexical `palette/palette_ui.json` are
+(Solarized light extra `#eee8d5`, modern/extended palettes carry their
+`status_bg` as extra background). Both APIs are generated at runtime from the
+single registry `palette/palette_data.h`; there is no duplicate hardcoded
+table in `host_bridge.c`. The JSON mirrors `palette/solarized_tokens.json`,
+`palette/modern_tokens.json`, `palette/themes_tokens.json` plus UI/lexical
+`palette/palette_ui.json` are
 verified by `palette/check_palette.py` from `--palette` / `--palette-ui`
 dumps: byte-exact color/style/background/UI/lexical parity, WCAG contrast
 >=3.5:1 for all 14 classes against every background (modern body plain
@@ -599,7 +607,7 @@ Make/CMake/CSS valid/broken/random/invalid UTF-8/CRLF/long-line, windowed global
 mapping including SQL/CSS, new allowlist disables, revision stale
 drop, cache, coalescing, timeout/cancel, destroy pending, 11 concurrent
 bridges, 64-cycle RSS, 1MB/10MB window bench, palette JSON/C parity + contrast
-(all four palettes + UI/lexical metadata),
+(all 16 palettes + UI/lexical metadata),
 deterministic dump SHA-256 repeats). `SYNTAX_CLEAN_BUILD=1 ./syntax_check.sh`
 cleans first. The Go/JSON/C pilot oracle is compiled into
 `build/syntax-check/pilot/`; `syntax-pilot/` itself is never written.
@@ -644,8 +652,8 @@ concise metric line per check:
   caps and line bytes cap all return FALLBACK with `span_count=0`,
   `spans=NULL`; timeout/cancel also assert zero spans.
 - **Palette/theme:** shared registry vs `palette/solarized_tokens.json`,
-  `palette/modern_tokens.json` and `palette/palette_ui.json` byte-exact parity
-  for Solarized dark/light and modern-dark/modern-light, WCAG contrast
+  `palette/modern_tokens.json`, `palette/themes_tokens.json` and
+  `palette/palette_ui.json` byte-exact parity for all 16 palettes, WCAG contrast
   >=3.5:1 on all backgrounds (modern body >=4.5:1, min 5.16/4.63), duplicate
   color rejection, pairwise RGB distinctness >=20 (modern min 35.6/29.1), no
   italic styling; cached spans keep the same SHA after a dark/light or

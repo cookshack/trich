@@ -46,6 +46,14 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 		*o.service.opencodeContainerTimeout != 2500 || *o.service.contextId != "ctx2" {
 		t.Fatalf("unexpected parsed opts: %+v", o)
 	}
+	for _, theme := range []string{"gruvbox-dark", "catppuccin-mocha",
+		"nord-light", "tokyo-night", "kanagawa-wave", "everforest-light",
+		"catppuccin-dark", "tokyo"} {
+		to, terr := parseArgs([]string{"--theme", theme}, env)
+		if terr != nil || !hasHostArg(to.hostArgs, "--theme") {
+			t.Fatalf("valid named theme %q rejected: %v", theme, terr)
+		}
+	}
 	// Aliases/subcommands.
 	for _, tc := range []struct {
 		args []string
@@ -82,8 +90,8 @@ func TestParseArgsModesAndValidation(t *testing.T) {
 		{[]string{"--open", "split"}, env, 2, "invalid value for --open: split (want top)"},
 		{[]string{"--open=top", "status"}, env, 2, "--open is only valid with launch or restart"},
 		{[]string{"--open", "top", "doctor"}, env, 2, "--open is only valid with launch or restart"},
-		{[]string{"--theme", "blue"}, env, 2, "invalid value for --theme: blue (want dark|light)"},
-		{[]string{"--theme"}, env, 2, "missing value for --theme (want dark|light)"},
+		{[]string{"--theme", "blue"}, env, 2, "invalid value for --theme: blue (want dark|light or a named palette)"},
+		{[]string{"--theme"}, env, 2, "missing value for --theme (want dark|light or a named palette)"},
 		{[]string{"--file-watch-interval", "-1"}, env, 2, "invalid value for --file-watch-interval"},
 		{[]string{"--file-watch-interval", "nope"}, env, 2, "invalid value for --file-watch-interval"},
 		{[]string{"--proc-root", ""}, env, 2, "invalid value for --proc-root"},

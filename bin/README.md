@@ -582,7 +582,7 @@ native options:
 | --- | --- | --- | --- |
 | `core.fontSize` | int | 6..128 | dynamic (host `--size`/display/saved zoom) |
 | `core.theme.mode` | str | enum `dark|light` | dynamic (host default/`--theme`) |
-| `core.theme.palette` | str | enum `solarized|modern` | dynamic (host palette family default `solarized`/`--theme` modern-dark/modern-light) |
+| `core.theme.palette` | str | enum `solarized|modern|gruvbox|catppuccin|nord|tokyo|kanagawa|everforest` | dynamic (host palette family default `solarized`/`--theme`) |
 | `code.mounts.extra` | array | default `[]` | dynamic; launcher mount validation stays authoritative |
 | `core.throwOnWarn.enabled` | bool | `false` | static default |
 | `minimap.enabled` | bool | `true` | static default |
@@ -609,8 +609,9 @@ native options:
 | `symbols.lsp` | struct | no static default | top-level LSP config object (deep validation in Go `lsp_config.go`); `symbols.order` alias remains opaque/preserved |
 
 `core.theme.palette` is the additive palette-family selection for the host
-named theme families (`solarized` legacy dark/light + `modern` modern-dark/
-modern-light); `core.theme.mode` remains the dark/light polarity and both are
+named theme families (`solarized` legacy dark/light, `modern`, `gruvbox`,
+`catppuccin`, `nord`, `tokyo`, `kanagawa`, `everforest` dark/light variants);
+`core.theme.mode` remains the dark/light polarity and both are
 dynamic host defaults (not materialized statically) with profile/global layer
 precedence preserved. Static defaults materialize into effective `options` (so `trich-profile-config`
 and the launcher expose the default layer). Dynamic defaults are marked

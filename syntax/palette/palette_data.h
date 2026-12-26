@@ -24,10 +24,13 @@
  *  14 everforest-dark  ("everforest-dark")
  *  15 everforest-light ("everforest-light")
  *
- * Solarized lexical classes preserve the M7-T12/M7-T25 host behavior and
- * Solarized tree-sitter classes preserve the M7-T18 bridge token palette;
- * modern uses the same accessible class colors for lexical UI and tree-sitter
- * spans so there is no theme/family divergence on a modern window.
+ * Eight families (16 palettes): Solarized (legacy dark/light), modern,
+ * gruvbox, catppuccin (Mocha/Latte), nord, tokyo (Night/Day), kanagawa
+ * (Wave/Lotus), everforest. Solarized lexical classes preserve the
+ * M7-T12/M7-T25 host behavior and Solarized tree-sitter classes preserve the
+ * M7-T18 bridge token palette; modern and the extended theme packs use the
+ * same class colors for lexical UI and tree-sitter spans so there is no
+ * theme/family divergence on a window.
  *
  * Active-line underline / cursor (Bred parity): active_line == cursor ==
  * gutter_active_fg in every palette (the focused current-line gutter number's

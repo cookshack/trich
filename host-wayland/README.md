@@ -606,10 +606,14 @@ Options:
 - `--text STRING` — scratch buffer text (default `Trich native host — shaping ok 0123`).
 - `--font FAMILY` — fontconfig family (default `DejaVu Sans Mono`).
 - `--theme NAME` — host color palette (default Solarized `dark`; legacy
-  `dark|light` Solarized aliases, `solarized-dark|solarized-light`,
-  `modern-dark|modern-light`; unknown names rejected with exit 2; M7-T12/todo
-  124). The palette is per-host-window/session only (no persistence; switching
-  does not touch service context state or canonical v0 contracts).
+  `dark|light` Solarized aliases, families `solarized|modern|gruvbox|
+  catppuccin|nord|tokyo|kanagawa|everforest`, and named variants such as
+  `solarized-dark|light`, `modern-dark|light`, `gruvbox-dark|light`,
+  `catppuccin-mocha|latte`, `nord-dark|light`, `tokyo-night|day`,
+  `kanagawa-wave|lotus`, `everforest-dark|light`; generic `<family>-dark|light`
+  aliases also resolve; unknown names rejected with exit 2; M7-T12/todo 124).
+  The palette is per-host-window/session only (no persistence; switching does
+  not touch service context state or canonical v0 contracts).
 - `--no-syntax` — disable all syntax coloring and render buffer text plain
   (same pixels as an unknown-language/plain buffer; log `engine=plain`).
 - `--lexical-syntax` — force the M7-T13 bounded lexical fallback baseline
@@ -2441,21 +2445,36 @@ capability-token non-leak.
 
 The renderer draws through `host_palette(h)`, generated from the single shared
 palette registry in `syntax/palette/palette_data.h` (also consumed by the
-tree-sitter bridge in `syntax/host_bridge.c`). The registry contains four
-built-in palettes in stable id order: Solarized dark (legacy `dark` /
-`solarized-dark`, id 0), Solarized light (legacy `light` / `solarized-light`,
-id 1), modern dark (`modern-dark`, id 2) and modern light (`modern-light`,
-id 3). Solarized preserves all existing default dark/light renderer bytes and
-PPM/tests; modern is a neutral layered accessible family (GitHub Primer-like
-surfaces, white/neutral dark/light backgrounds, not cream). The same
+tree-sitter bridge in `syntax/host_bridge.c`). The registry contains 16
+built-in palettes across eight families in stable id order: Solarized dark
+(legacy `dark` / `solarized-dark`, id 0) and light (legacy `light` /
+`solarized-light`, id 1), modern dark/light (`modern-dark`/`modern-light`,
+ids 2/3), gruvbox dark/light (`gruvbox-dark`/`gruvbox-light`, ids 4/5),
+Catppuccin Mocha/Latte (`catppuccin-mocha`/`catppuccin-latte`, ids 6/7), Nord
+dark/light (`nord-dark`/`nord-light`, ids 8/9), Tokyo Night/Day
+(`tokyo-night`/`tokyo-day`, ids 10/11), Kanagawa Wave/Lotus
+(`kanagawa-wave`/`kanagawa-lotus`, ids 12/13), and Everforest dark/light
+(`everforest-dark`/`everforest-light`, ids 14/15). Solarized preserves all
+existing default dark/light renderer bytes and PPM/tests; modern is a neutral
+layered accessible family (GitHub Primer-like surfaces, white/neutral
+dark/light backgrounds, not cream); the six theme packs add warm/earthy
+Gruvbox, soft pastel Catppuccin, arctic Nord, blue/purple Tokyo Night/Day,
+ink/beige Kanagawa, and forest Everforest dark/light anchors (e.g. Gruvbox
+`#282828`/`#fbf1c7`, Catppuccin `#1e1e2e`/`#eff1f5`, Nord
+`#2e3440`/`#eceff4`, Tokyo `#1a1b26`/`#e1e2e7`, Kanagawa
+`#1f1f28`/`#f2ecbc`, Everforest `#2d353b`/`#f3ead3`). The same
 family/mode drives UI slots, lexical syntax (`HostPalette.syntax`), Markdown/
 Man/VC/top/Dir/Code/prompts/overlays/tabs/top bar/gutters, and tree-sitter
 token classes via `trich_host_palette_get_id()`; there is no independent
 tree-sitter palette table. JSON mirrors/metadata live in
-`syntax/palette/{solarized_tokens,modern_tokens,palette_ui}.json` and are
-checked against the C registry by `syntax/palette/check_palette.py` (JSON/C
-parity, WCAG contrast against every background, pairwise distinctness,
-duplicate-color checks, modern neutral-light check). `prompt_bg` is also
+`syntax/palette/{solarized_tokens,modern_tokens,themes_tokens,palette_ui}.json`
+and are checked against the C registry by `syntax/palette/check_palette.py`
+(JSON/C parity for all 16 palettes, WCAG contrast against every background,
+pairwise distinctness, duplicate-color checks, modern neutral-light check).
+The legacy table below documents the four original palettes; all 16 use the
+same `active_line == cursor == gutter_active_fg` orange-accent relation and
+40%-blended `active_line_dim` rule, and Test Buf's native Theme Palette card
+shows every new theme name/roles/swatches/hex live. `prompt_bg` is also
 the host mapping for the Bred shell/compile busy background `--clr-busy`
 (`--clr-fill-aux-light`): Solarized dark `#084048` / light `#e8ead8` match
 Bred exactly, with modern dark `#1c2128` / light `#f6f8fa`; no new palette
@@ -2525,7 +2544,7 @@ is `#0d1117`/`#ffffff` with `#161b22`/`#f6f8fa` layered surfaces.
 
 Active-line underline and cursor follow Bred parity (todo 164): focused
 editable panes use the same orange as the focused current-line gutter number
-(`active_line == cursor == gutter_active_fg` in all four palettes), while
+(`active_line == cursor == gutter_active_fg` in all 16 palettes), while
 inactive editable panes use `active_line_dim`, derived as 40% of that orange
 blended over the background. This replaces the old blue cursor/active-line
 (`#268bd2`/`#58a6ff`/`#0969da`) and the earlier red-tinted/washed-out Solarized
@@ -2562,41 +2581,49 @@ pane-local overlays/prompts so overlays cannot erase it; focused panes keep
 
 Input/flags/commands/script/logs/options:
 
-- `--theme` accepts legacy `dark|light` (Solarized aliases) and named
-  `solarized-dark|solarized-light|modern-dark|modern-light`; unknown values are
-  rejected before display with exit 2 and an `unsupported --theme` message.
-  `solarized-*` aliases normalize to the legacy `dark`/`light` log names.
+- `--theme` accepts legacy `dark|light` (Solarized aliases), all eight family
+  names (`solarized`, `modern`, `gruvbox`, `catppuccin`, `nord`, `tokyo`,
+  `kanagawa`, `everforest`), canonical named variants (`solarized-dark|light`,
+  `modern-dark|light`, `gruvbox-dark|light`, `catppuccin-mocha|latte`,
+  `nord-dark|light`, `tokyo-night|day`, `kanagawa-wave|lotus`,
+  `everforest-dark|light`), and generic `<family>-<dark|light>` aliases;
+  unknown values are rejected before display with exit 2 and an
+  `unsupported --theme` message. `solarized-*` aliases normalize to the legacy
+  `dark`/`light` log names; named families log `theme=<canonical_id>`.
 - Commands in the M7-T14 registry (service and core, runnable via `A-x`, script
   `command run ...`, or direct execution; no new default key bindings):
   `dark mode` / `light mode` switch polarity within the active palette family,
-  `toggle theme` flips polarity within the active family, `modern theme` /
-  `solarized theme` switch family preserving polarity, and `next theme` /
-  `previous theme` cycle the four built-in palettes. `A-x light` still filters
-  uniquely to `light mode`.
-- Script command: `theme dark|light|solarized-dark|solarized-light|
-  modern-dark|modern-light|toggle|next|previous`. `theme dark|light` stay
-  legacy Solarized aliases; `toggle` flips polarity in the active family.
+  `toggle theme` flips polarity within the active family,
+  `modern theme` / `solarized theme` / `gruvbox theme` / `catppuccin theme` /
+  `nord theme` / `tokyo theme` / `kanagawa theme` / `everforest theme` switch
+  family preserving polarity, and `next theme` / `previous theme` cycle the 16
+  built-in palettes. `A-x light` still filters uniquely to `light mode`.
+- Script command: `theme <legacy|family|canonical|generic alias>|toggle|next|
+  previous`. `theme dark|light` stay legacy Solarized aliases; `toggle` flips
+  polarity in the active family.
 - No `--theme` option persists between sessions: a new host session starts at
   Solarized dark (or the profile/global `core.theme.palette` +
   `core.theme.mode` options), unaffected by another session's switches.
 - Options overlay adds the dynamic built-in `core.theme.palette` enum
-  `[solarized, modern]` (default Solarized, host family effective value)
-  alongside `core.theme.mode` `[dark, light]`. `Enter` toggles either option
-  immediately with redraw and `host_theme ... source=options`; profile/global
-  layer precedence (`init > profile > global > default`) and the
-  `option_changes` bridge map are preserved. Profile startup applies
-  `core.theme.palette` + `core.theme.mode` together (`--theme` overrides both);
-  invalid values warn and are ignored.
+  `[solarized, modern, gruvbox, catppuccin, nord, tokyo, kanagawa, everforest]`
+  (default Solarized, host family effective value) alongside
+  `core.theme.mode` `[dark, light]`. `Enter` toggles either option immediately
+  with redraw and `host_theme ... source=options` (palette cycles through all
+  eight families); profile/global layer precedence (`init > profile > global >
+  default`) and the `option_changes` bridge map are preserved. Profile startup
+  applies `core.theme.palette` + `core.theme.mode` together (`--theme`
+  overrides both); invalid values warn and are ignored.
 - Additive logs: `info host_theme theme=dark|light source=flag|command|script|
-  options|profile` (exact legacy contract) for Solarized; for named modern
-  palettes `theme=modern-dark|modern-light` plus `palette=modern mode=dark|light`
-  fields. `host_status` keeps the quoted `text="..."` and appends
-  `theme=<name>` (default Solarized unchanged); modern adds additive
-  `palette=modern mode=...`. `host_assist` logs the canonical theme name and its
-  cache key changes with palette id. Window-state bridge keeps legacy
-  `"theme":"dark|light"` polarity and adds additive
-  `"theme_palette":"solarized|modern"`; `option_changes` carries palette/mode
-  layer edits for the generic launcher store.
+  options|profile` (exact legacy contract) for Solarized; for named palettes
+  `theme=<canonical_id>` plus `palette=<family> mode=dark|light` fields.
+  `host_status` keeps the quoted `text="..."` and appends `theme=<name>`
+  (default Solarized unchanged); named families add additive
+  `palette=<family> mode=...`. `host_assist` logs the canonical theme name and
+  its cache key changes with palette id. Window-state bridge keeps legacy
+  `"theme":"dark|light"` polarity and adds additive `"theme_palette":"<family>"`
+  (`solarized|modern|gruvbox|catppuccin|nord|tokyo|kanagawa|everforest`);
+  `option_changes` carries palette/mode layer edits for the generic launcher
+  store.
 - `A-x` theme changes redraw immediately, reuse shm buffers, invalidate
   visual/assist hashes, and leave service state/seq and canonical v0 outputs
   untouched.
@@ -2623,11 +2650,13 @@ border/tab fill, zoom in/out, per-session (new host defaults dark after a light
 script), light scenario canonical v0 contracts unchanged, focused-pane top nb0
 bar in single-pane core/service and split layouts (active pane only, preserved
 under overlays, moved on pane focus; dark and light), and token non-leak.
-`tests/155-color-themes.sh` covers modern-dark/modern-light flag/alias/unknown
-rejection, script/`A-x` palette switching (family/mode/cycle/filter),
+`tests/155-color-themes.sh` covers modern + all six extended families
+(gruvbox/catppuccin/nord/tokyo/kanagawa/everforest dark+light) flag/alias/
+unknown rejection, script/`A-x` palette switching (family/mode/cycle/filter),
 Options `core.theme.palette`/`core.theme.mode` toggles and bridge metadata,
-profile/global palette precedence + `--theme` override, per-session isolation,
-`--no-syntax`, and modern palette PPM probes across editor tree-sitter/lexical,
+profile/global palette precedence + `--theme` override (including a new
+family profile), per-session isolation, `--no-syntax`, extended background/
+top-bar PPM probes, and modern palette PPM probes across editor tree-sitter/lexical,
 Dir/selected rows, split panes/divider/focus top bar, execute overlay and
 open-file prompt, Man, Markdown, Code diff/selected rows, VC diff/log,
 top/processes, Assist sidebar/footer, and token non-leak.
@@ -4914,7 +4943,7 @@ name/value/type/scope rows without a leading selection glyph (selection uses
 background fill), and bounded scrolling (`Up`/`Down`/`j`/`k`/`n`/`p`/`C-n`/`C-p`, `Home`/`End`,
 `Page_Down`/`Space`/`C-v`, `Page_Up`/`Backspace`/`A-v`; wheel scrolls it).
 Built-ins `core.fontSize` (int), `core.theme.mode` (str, enum dark/light) and
-`core.theme.palette` (str, enum solarized/modern) always show their current
+`core.theme.palette` (str, enum solarized/modern/gruvbox/catppuccin/nord/tokyo/kanagawa/everforest) always show their current
 effective host values/types, alongside bounded (max 64) profile-config
 options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
 `struct`). The scope column shows the effective source (`default`, `global`,
@@ -4922,8 +4951,8 @@ options with schema/inferred types (`bool`, `int`, `float`, `str`, `array`,
 `options profile`/`options global` open the buffer targeting that layer.
 
 `Enter` or a pointer click toggles a boolean option (`true`/`false`), toggles
-`core.theme.mode` between `dark`/`light` or `core.theme.palette` between
-`solarized`/`modern` (applying the combined host palette family/mode
+`core.theme.mode` between `dark`/`light` or `core.theme.palette` through the
+eight families (applying the combined host palette family/mode
 immediately with redraw and logs), and expands/collapses array/struct rows into
 indented pretty-printed JSON detail
 (bounded to 2 KiB / 24 lines with safe truncation). `t` switches the edit
@@ -4979,7 +5008,7 @@ reason=too_large`, removing any stale bridge instead of writing partial JSON.
 On the next launch `trich-profile-config` still applies `init.mjs` options over
 persisted values. The normal bridge keys (`width`, `height`, `size_px`,
 `theme`, `theme_palette`, ...) remain compatible (`theme` stays dark/light
-polarity; `theme_palette` is additive metadata); when `option_changes` owns
+polarity; `theme_palette` is the additive family name); when `option_changes` owns
 `core.theme.mode` or `core.theme.palette`
 or `core.fontSize` the launcher skips the top-level profile write so global
 edits/deletes stay in their layer, and it also skips a top-level theme/size_px
@@ -7081,7 +7110,7 @@ status fill and exact `#rrggbb` values, stacked for narrow panes; legacy
 Electron CSS `--clr-*`/`--theme-clr-*` labels are not used), Color Picker
 lines `#red;`/`#FF0000;`/`#ff0000;`, A-Z large cells with rules, and
 `The End.`. Layout/geometry/sections/targets/theme+role logs and bounded redacted logs
-are emitted for pointer/keyboard/script interactions, all four palettes,
+are emitted for pointer/keyboard/script interactions, all 16 palettes,
 scale=2 private Weston, narrow/tiny, splits, partial/full redraw parity and
 core/no-service fallback; `info test_buf_theme name="Solarized Dark" ...` and
 native `test_buf_token` role logs replace legacy CSS token names.

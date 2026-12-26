@@ -35,7 +35,7 @@ canonical relative-path fixtures stay unchanged.
   profile/global store (`trich-profile-store/v1`, lock+atomic writes, safety
   bounds) and shared option schema/layer merge mirrors of
   `bin/trich-option-schema.mjs` (including additive `core.theme.palette`
-  `solarized|modern` metadata alongside legacy `core.theme.mode`); parity
+  `solarized|modern|gruvbox|catppuccin|nord|tokyo|kanagawa|everforest` metadata alongside legacy `core.theme.mode`); parity
   fixtures under `fixtures/option_schema_*`
   and tests (`profile_store_test.go`, `option_schema_test.go`) support the
   085 Node-free launcher. See `../bin/PROFILE-STORE.md`.
