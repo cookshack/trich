@@ -7029,3 +7029,73 @@ The host implements a native Bred-compatible right-click context menu
   menu models the built-in host surfaces rather than arbitrary plugin
   `mode.context` declarations, and `host_context_code_at_click` bounds its
   fence scan to the first 2048 lines.
+
+## Native Test Buf (todo 173)
+
+`test buf` (unbound default; Bred's `test buffer` command name is intentionally
+native `test buf`; discoverable through A-x/profile bindings/`command run`) and
+the persistent service builtin surface `test-buf` titled `Test Buf` implement
+the native equivalent of Electron Bred's Test Buffer. The `move` command and
+clicking the Test Buf move box toggle the shared left/right alignment across
+all views of the same Test Buf; `test-buf` script hooks support
+`open|close|bury|status|refresh|move|next|prev|scroll N|page-down|page-up|top|bottom`.
+The host renders native rich sections without HTML/CSS/JS evaluation or
+external assets: bordered intro/list with clickable `Test Buf`/`Buffers`
+spans, hover circle (syntax3 fill/text border to syntax2 hover), embedded
+`Nested DIV`/`Nested JS` panels, per-pane view-state resizable box with drag
+handle (split clones the cloning pane size), click-to-move box, thinking
+full/mid/zen procedural icons, light/dark design panels with clickable
+`some words`/`yell`/split-control/Dir icon/Dir nav targets, three swatch
+columns mapping the palette tokens (stacked for narrow panes), Color Picker
+lines `#red;`/`#FF0000;`/`#ff0000;`, A-Z large cells with rules, and
+`The End.`. Layout/geometry/sections/targets/tokens and bounded redacted logs
+are emitted for pointer/keyboard/script interactions, all four palettes,
+scale=2 private Weston, narrow/tiny, splits, partial/full redraw parity and
+core/no-service fallback. Deliberate divergences from Electron Bred: nested
+`Nested DIV`/`Nested JS` buffers are embedded static panels rather than
+generic nested-buffer panes, CSS-only effects are mapped to native procedural
+icons/boxes/palette tokens, and read-only `Test Buf` uses the service builtin
+`identity` restore policy/ring semantics with singleton reuse (`test buf`
+refocuses the same record; `C-x k`/Escape closes it). Focused coverage is
+`tests/201-test-buf.sh` plus `host_unit_tests.c` pure layout/token/picker
+checks; redaction tests ensure secrets/env tokens never appear in logs/PPMs.
+
+## Native Test Buf rendering surface (todo 173)
+
+The host implements Bred's Test Buffer equivalent as a native rich read-only
+builtin surface titled **Test Buf** (service builtin surface `test-buf`,
+restore policy `identity`; the service slice and wire docs landed in
+`logic-go/`). The `test buf` command (unbound by default; Bred's `test buffer`
+name is intentionally native `test buf`) and direct service `builtin
+surface:"test-buf"` open/focus the singleton; `move` toggles the click-to-change
+widget across all views of the same buffer. Core/no-service hosts get the same
+local Test Buf surface without a service record.
+
+- **Content and layout.** Native equivalents of the bordered intro/list,
+  hover circle, embedded `Nested DIV`/`Nested JS` panels, resizable view-state
+  box, click-to-change box, thinking full/mid/zen procedural icons, light/dark
+  Design panels (yell words/button, split control, Dir icon/nav), three 33-entry
+  palette swatch columns mapping `--theme-clr-*`/`--clr-*` tokens through the
+  active native palette, `#red;`/`#FF0000;`/`#ff0000;` Color Picker lines,
+  A-Z large cells with rules, and centered `The End.`. Layout is generated
+  from the live pane width/rows with stacked swatches on narrow/tiny panes and
+  scale2 rendering via native line/glyph metrics.
+- **Interactions and state.** Pointer hover drives circle and pointer cursor
+  state; clicks on spans, buttons, mini-panels and Dir links run their native
+  commands safely (unavailable core actions log a context-mismatch no-op);
+  resize drag mutates per-pane view state and split clones the cloning pane's
+  size; move state is shared across views/panes while scroll is per-pane;
+  keyboard/script scrolling supports lines/pages/Home/End plus `q` bury and
+  Escape/close. Script hook: `test-buf
+  <open|close|bury|status|refresh|move|next|prev|scroll N|page-down|page-up|top|bottom>`.
+- **Parity and documented divergences.** Nested buffers are embedded static
+  panels rather than a generic nested-buffer runtime; CSS-only styling/effects
+  are rendered procedurally with native palette tokens/icons; `test-buf`
+  identity restore preserves the service record across host reconnect while
+  fresh opens reset host-local scroll/view state; no HTML/CSS/JS eval or
+  Electron assets are used. Logs are bounded and redact secret/token values.
+- **Coverage.** `tests/201-test-buf.sh` covers core/service open/reuse/bury/
+  close/reconnect, splits/shared move/clone resize, all four palettes (PPM
+  swatch token mapping), narrow/tiny stacked layout, scale2 private Weston,
+  partial/full redraw parity, interaction geometry/actions, modeline title and
+  redaction; `host_unit_tests.c` adds pure layout/token/geometry/parser checks.
