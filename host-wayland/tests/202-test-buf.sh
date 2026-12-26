@@ -82,9 +82,18 @@ function parseGeoms(text) {
       const k = kv(line)
       cur = {
         pane: k.pane, x0: +k.x0, y0: +k.y0, x1: +k.x1,
+        pane_x1: +k.pane_x1,
         content_y0: +k.content_y0, content_bottom: +k.content_bottom,
         cols: +k.cols, rows: +k.rows, cell: +k.cell, line_h: +k.line_h,
-        scroll: +k.scroll, scale: +k.scale, targets: {}, sections: null
+        scroll: +k.scroll, scale: +k.scale, targets: {}, sections: null,
+        has_sb: +k.has_sb,
+        sb: {
+          x0: +k.sb_x0, y0: +k.sb_y0, x1: +k.sb_x1, y1: +k.sb_y1,
+          track_y0: +k.sb_track_y0, track_y1: +k.sb_track_y1,
+          thumb_y0: +k.sb_thumb_y0, thumb_y1: +k.sb_thumb_y1,
+          total: +k.sb_total, visible: +k.sb_visible,
+          max: +k.sb_max, pos: +k.sb_pos
+        }
       }
       byPane[cur.pane] = cur
       list.push(cur)
@@ -227,6 +236,65 @@ function sectionsNeed(g) {
   if (!g.sections) fail('sections log missing for pane ' + g.pane)
   return g.sections
 }
+function checkScrollbarGeom(g, label) {
+  const sb = g.sb
+  if (g.has_sb !== 1) fail(label + ' missing has_sb=1')
+  if (sb.x1 !== g.pane_x1) fail(label + ' scrollbar not at pane right edge ' +
+    sb.x1 + ' vs ' + g.pane_x1)
+  if (sb.x0 !== g.x1) fail(label + ' content right ' + g.x1 +
+    ' not clear of scrollbar ' + sb.x0)
+  if (sb.x0 >= sb.x1) fail(label + ' empty scrollbar width')
+  if (sb.y0 !== g.content_y0) fail(label + ' scrollbar top ' + sb.y0 +
+    ' != content_y0 ' + g.content_y0)
+  if (sb.y1 <= sb.y0) fail(label + ' scrollbar height invalid')
+  if (!(sb.total > sb.visible) || sb.visible !== g.rows)
+    fail(label + ' scrollbar total/visible mismatch total=' + sb.total +
+      ' visible=' + sb.visible + ' rows=' + g.rows)
+  if (sb.max !== sb.total - sb.visible)
+    fail(label + ' scrollbar max mismatch ' + sb.max)
+  if (sb.track_y1 <= sb.track_y0 || sb.thumb_y1 <= sb.thumb_y0)
+    fail(label + ' scrollbar track/thumb invalid')
+  if (sb.thumb_y0 < sb.track_y0 || sb.thumb_y1 > sb.track_y1)
+    fail(label + ' scrollbar thumb outside track')
+}
+function sbThumb(g, scroll, scale) {
+  const sb = g.sb
+  const trackLen = sb.track_y1 - sb.track_y0
+  let len = Math.floor(trackLen * sb.visible / sb.total)
+  const minThumb = 18 * scale
+  if (len < minThumb) len = minThumb
+  if (len > trackLen) len = trackLen
+  let pos = sb.track_y0
+  if (sb.max > 0 && trackLen > len)
+    pos = sb.track_y0 + Math.floor(scroll * (trackLen - len) / sb.max)
+  return { y0: pos, y1: pos + len }
+}
+function checkScrollbarPixels(P, g, tokens, scale, scroll, label) {
+  const sb = g.sb
+  const xmid = Math.floor((sb.x0 + sb.x1) / 2)
+  const statusBg = tokens[1].rgb
+  const dim = tokens[3].rgb
+  const th = sbThumb(g, scroll, scale)
+  checkPx(P, xmid, sb.y0 + 4 * scale, dim, label + ' scrollbar arrow')
+  checkPx(P, xmid, Math.floor((th.y0 + th.y1) / 2), dim, label + ' scrollbar thumb')
+  let ty = Math.min(sb.track_y1 - 1, th.y1 + 2 * scale)
+  if (ty >= th.y1 && ty < sb.track_y1)
+    checkPx(P, xmid, ty, statusBg, label + ' scrollbar track')
+}
+function findModelineClose(text, surface) {
+  const lines = text.split('\n')
+  const line = lines.find(l => l.startsWith('info host_modeline surface=' + surface + ' '))
+  if (!line) fail('missing host_modeline for ' + surface)
+  const vp = lines.find(l => l.startsWith('info viewport ')) || ''
+  const scale = Number((vp.match(/ scale=(\d+)/) || [])[1]) || 1
+  const k = kv(line)
+  return {
+    x: (Number(k.close_x) + Number(k.close_w) / 2) / scale,
+    y: (Number(k.close_y) + Number(k.close_h) / 2) / scale,
+    close_present: Number(k.close_present),
+    close_visible: Number(k.close_visible)
+  }
+}
 
 // ---- generators -----------------------------------------------------------
 function genCoreInt(probe, outScript, outJson) {
@@ -292,9 +360,28 @@ function genCoreInt(probe, outScript, outJson) {
   }
   add('end', 'key End')
   add('home', 'key Home')
+  {
+    const sb = g.sb
+    const cx = (sb.x0 + sb.x1) / 2
+    const btn = sb.x1 - sb.x0
+    const ty = (sb.thumb_y0 + sb.thumb_y1) / 2
+    add('sbdown', 'click-at ' + xy(cx) + ' ' + xy(sb.y1 - 1.5 * btn))
+    add('sbkey', 'key Down')
+    add('sbdragdown', 'pointer-down ' + xy(cx) + ' ' + xy(ty))
+    add('sbdragmove', 'pointer-move ' + xy(cx) + ' ' + xy(ty + 30))
+    add('sbdragup', 'pointer-up ' + xy(cx) + ' ' + xy(ty + 30))
+    add('sbhome', 'key Home')
+  }
+  add('escafter', 'key Escape')
+  add('cgafter', 'key C-g')
+  add('qafter', 'key q')
   add('closek', 'key C-x k')
   add('reopen', 'command run test buf')
-  add('esc', 'key Escape')
+  add('bury', 'key C-x C-b')
+  add('reopen2', 'command run test buf')
+  add('cgafter2', 'key C-g')
+  add('escafter2', 'key Escape')
+  add('closek2', 'key C-x k')
   Fs.writeFileSync(outScript, lines.join('\n') + '\n')
   Fs.writeFileSync(outJson, JSON.stringify(steps, null, 2))
 }
@@ -308,8 +395,15 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_open ok=1 active=1/, 'testbuf open log')
   const open0 = (text.match(/info test_buf_open ok=1 .*refreshed=0/g) || []).length
   const open1 = (text.match(/info test_buf_open ok=1 .*refreshed=1/g) || []).length
-  if (open0 !== 2 || open1 !== 1)
+  if (open0 !== 3 || open1 !== 1)
     fail('core int open refresh counts got refreshed0=' + open0 + ' refreshed1=' + open1)
+  checkScrollbarGeom(g, 'core')
+  mustRe(text, /info host_scrollbar action=line-down source=pointer axis=y target=builtin pane= .*moved=1/, 'core scrollbar line-down')
+  mustRe(text, /info test_buf_scroll action=scroll pane=local delta=1 lines=\d+ .*moved=1 source=pointer/, 'core scrollbar scroll sync')
+  mustRe(text, /info test_buf_scroll action=scroll pane=local delta=1 lines=\d+ .*source=key/, 'core scrollbar key sync')
+  mustRe(text, /info scrollbar_drag action=start axis=y target=builtin/, 'core scrollbar drag start')
+  mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin .*moved=1/, 'core scrollbar drag')
+  mustRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/)
   mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=100 .*swatches_stacked=0/, 'core sections log')
   mustRe(text, /info test_buf_target name=circle section=2/, 'circle target log')
   mustRe(text, /info test_buf_token index=32 name="--clr-scroll-fill"/, 'token 32 log')
@@ -333,16 +427,22 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
     ['move cmd left', /info test_buf_move active=1 move=left move_count=2 .*source=command/],
     ['move right2', /info test_buf_move active=1 move=right move_count=3 .*source=command/],
     ['yell1', /info host_yell/],
-    ['close key', /info test_buf_close action=close .*source=key/],
+    ['close c-x k', /info test_buf_close action=close .*source=key/],
+    ['bury c-x c-b', /info test_buf_close action=bury .*source=key/],
     ['scroll moved', /info test_buf_scroll action=scroll pane=local delta=\d+ lines=100 .*moved=1 source=key/],
     ['scroll end', /info test_buf_scroll action=scroll pane=local delta=2147483647 lines=102 scroll=83 /],
-    ['scroll home', /info test_buf_scroll action=scroll pane=local delta=-2147483647 lines=102 scroll=0 /],
-    ['close c-x k', /info test_buf_close action=close .*source=key/]
+    ['scroll home', /info test_buf_scroll action=scroll pane=local delta=-2147483647 lines=102 scroll=0 /]
   ]) mustRe(text, re, desc)
   const yellN = (text.match(/info host_yell/g) || []).length
   if (yellN < 2) fail('core expected >=2 yell logs got ' + yellN)
   const closeN = (text.match(/info test_buf_close action=close/g) || []).length
-  if (closeN < 2) fail('core close count ' + closeN)
+  if (closeN !== 2) fail('core close count ' + closeN)
+  const buryN = (text.match(/info test_buf_close action=bury/g) || []).length
+  if (buryN !== 1) fail('core bury count ' + buryN)
+  const firstCloseIdx = text.indexOf('info test_buf_close')
+  const qIdx = text.indexOf('info host_key_empty seq="q"')
+  if (firstCloseIdx < 0 || qIdx < 0 || firstCloseIdx < qIdx)
+    fail('core Escape/C-g/q closed/buried Test Buf before explicit close/bury')
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'core secret redaction')
   mustNotRe(text, /script_step .*response_ok=0/, 'core rejected script step')
 
@@ -360,6 +460,21 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   checkPx(Popen, cp.x, cp.y, sy3, 'core circle normal fill')
   checkPx(Phover, cp.x, cp.y, sy2, 'core circle hover fill')
   checkPx(Pleave, cp.x, cp.y, sy3, 'core circle leave fill')
+  checkScrollbarPixels(Popen, g, tokens, g.scale, 0, 'core')
+  {
+    const parsed = parseSteps(text)
+    const scrolls = stepScrolls(parsed)
+    const scSpace = scrolls[steps.space1]
+    if (!(scSpace > 0)) fail('core space scroll not recorded')
+    const Pscroll = readPpm(ppmPath(stepsDir, steps.space1))
+    checkScrollbarPixels(Pscroll, g, tokens, g.scale, scSpace, 'core scrolled')
+    const oldTh = sbThumb(g, 0, g.scale)
+    const newTh = sbThumb(g, scSpace, g.scale)
+    const xmid = Math.floor((g.sb.x0 + g.sb.x1) / 2)
+    if (oldTh.y1 < newTh.y0 || oldTh.y0 > newTh.y1)
+      checkPx(Pscroll, xmid, Math.floor((oldTh.y0 + oldTh.y1) / 2),
+        tokens[1].rgb, 'core scrollbar old thumb cleared')
+  }
   const P1 = readPpm(ppmPath(stepsDir, steps.move1)).raw
   const P2 = readPpm(ppmPath(stepsDir, steps.movecmd)).raw
   const P3 = readPpm(ppmPath(stepsDir, steps.move2)).raw
@@ -414,6 +529,7 @@ function valPalette(outFile, stepsDir, theme, width, height) {
   const scrolls = stepScrolls(parsed)
   const found = [new Set(), new Set(), new Set()]
   const bg = tokens[0].rgb
+  checkScrollbarGeom(g, 'palette ' + theme)
   for (let i = 1; i <= parsed.max; i++) {
     const P = readPpm(ppmPath(stepsDir, i))
     const expectW = width * g.scale
@@ -423,6 +539,9 @@ function valPalette(outFile, stepsDir, theme, width, height) {
         ' want ' + expectW + 'x' + expectH)
     if (inkCount(P, bg) < 200)
       fail('palette ' + theme + ' step ' + i + ' PPM too empty')
+    if (i === 1)
+      checkScrollbarPixels(P, g, tokens, g.scale, scrolls[1] || 0,
+        'palette ' + theme)
     const sc = scrolls[i]
     for (const col of [1, 2]) {
       for (let t = 0; t < 33; t++) {
@@ -466,6 +585,7 @@ function valNarrow(outFile, stepsDir, width, height, label) {
   mustRe(text, /info test_buf_open ok=1 active=1/, label + ' open')
   mustRe(text, /info test_buf_sections .*swatches_stacked=1/, label + ' sections')
   mustRe(text, /info test_buf_scroll action=scroll .*moved=1/, label + ' scroll')
+  checkScrollbarGeom(g, label)
   const parsed = parseSteps(text)
   const bg = tokens[0].rgb
   for (let i = 1; i <= parsed.max; i++) {
@@ -544,12 +664,43 @@ function genSvcMain(probe, outScript, outJson) {
   }
   add('space3', 'key Space')
   add('space4', 'key Space')
-  add('bury', 'key q')
+  add('esc_active', 'key Escape')
+  add('cg_active', 'key C-g')
+  add('q_active', 'key q')
+  add('bury', 'key C-x C-b')
   add('reopen1', 'command run test buf')
-  add('esc', 'key Escape')
-  add('reopen2', 'command run test buf')
+  add('esc2', 'key Escape')
+  add('cg2', 'key C-g')
   add('closek', 'key C-x k')
+  add('reopen2', 'command run test buf')
+  add('cxb_out', 'key C-x b')
+  add('cxb_select_a', 'buffers select a.txt')
+  add('cxb_out_enter', 'key Enter')
+  add('cxb_back', 'key C-x b')
+  add('cxb_select_tb', 'buffers select Test Buf')
+  add('cxb_back_enter', 'key Enter')
+  add('buffers_key', 'key C-x A-b')
+  add('buffers_select', 'buffers select Test Buf')
+  add('buffers_activate', 'buffers activate')
+  {
+    const mc = findModelineClose(text, 'testbuf')
+    if (mc.close_present !== 1 || mc.close_visible !== 1)
+      fail('service probe modeline testbuf close not visible')
+    add('mlclose', 'click-at ' + xy(mc.x) + ' ' + xy(mc.y))
+  }
   add('reopen3', 'command run test buf')
+  {
+    const sb = g.sb
+    const cx = (sb.x0 + sb.x1) / 2
+    const btn = sb.x1 - sb.x0
+    const ty = (sb.thumb_y0 + sb.thumb_y1) / 2
+    add('sbdown', 'click-at ' + xy(cx) + ' ' + xy(sb.y1 - 1.5 * btn))
+    add('sbkey', 'key Down')
+    add('sbdragdown', 'pointer-down ' + xy(cx) + ' ' + xy(ty))
+    add('sbdragmove', 'pointer-move ' + xy(cx) + ' ' + xy(ty + 30))
+    add('sbdragup', 'pointer-up ' + xy(cx) + ' ' + xy(ty + 30))
+    add('sbhome', 'key Home')
+  }
   add('home_buffers', 'key Home')
   {
     const p = c('intro-buffers', 0, true)
@@ -568,10 +719,24 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_open ok=1 active=1 pane=pane-0 lines=100 .*refreshed=1/, 'svc open reuse')
   mustRe(text, /info test_buf_close action=bury pane=pane-0/, 'svc bury')
   mustRe(text, /info test_buf_close action=close /, 'svc close')
+  mustRe(text, /info test_buf_close action=close .*source=pointer/, 'svc modeline close')
   mustRe(text, /info window_request .*op=builtin .*"action":"open","surface":"test-buf"/, 'svc builtin open request')
   mustRe(text, /info host_command kind=execute command="buffers" source=pointer context=service ok=1/, 'svc buffers click')
   mustRe(text, /info test_buf_hover active=1 target=circle pane=pane-0/, 'svc hover circle')
   mustRe(text, /info test_buf_hover active=0 target=none pane=- source=leave/, 'svc hover leave')
+  mustRe(text, /info host_key_empty seq="q" source=key context=service surface=test-buf/, 'svc q shrug')
+  mustRe(text, /info buffers_select .*kind=builtin mode=View/, 'svc buffers list builtin row')
+  mustRe(text, /info buffers_select .*kind=editable mode=File/, 'svc C-x b select file row')
+  mustRe(text, /info buffers_activate ok=1 action=activate .*kind=builtin mode=View/, 'svc buffers activate builtin')
+  mustRe(text, /info buffers_activate ok=1 action=enter .*kind=editable mode=File/, 'svc C-x b switch to file')
+  mustRe(text, /info buffers_activate ok=1 action=enter .*kind=builtin mode=View/, 'svc C-x b switch back Test Buf')
+  mustRe(text, /info buffers_filter event=prompt active=1 .*source=key/, 'svc C-x b prompt')
+  mustRe(text, /info host_modeline surface=testbuf .*focused=1/, 'svc modeline restored focus')
+  mustRe(text, /info host_scrollbar action=line-down source=pointer axis=y target=builtin pane=pane-0 .*moved=1/, 'svc scrollbar line-down')
+  mustRe(text, /info test_buf_scroll action=scroll pane=pane-0 delta=1 lines=\d+ .*moved=1 source=pointer/, 'svc scrollbar scroll sync')
+  mustRe(text, /info test_buf_scroll action=scroll pane=pane-0 delta=1 lines=\d+ .*source=key/, 'svc scrollbar key sync')
+  mustRe(text, /info scrollbar_drag action=start axis=y target=builtin pane=pane-0/, 'svc scrollbar drag start')
+  mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin pane=pane-0 .*moved=1/, 'svc scrollbar drag')
   for (const [desc, re] of [
     ['nested-div', /info test_buf_action action=nested-div target=nested-div pane=pane-0/],
     ['nested-js', /info test_buf_action action=nested-js target=nested-js pane=pane-0/],
@@ -591,6 +756,15 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   if (opens0 < 3) fail('svc main expected refreshed=0 >=3 got ' + opens0)
   const open1 = (text.match(/info test_buf_open ok=1 .*refreshed=1/g) || []).length
   if (open1 < 2) fail('svc main expected refreshed=1 >=2 got ' + open1)
+  const closeN = (text.match(/info test_buf_close action=close .*source=(key|pointer)/g) || []).length
+  if (closeN !== 2) fail('svc main explicit close count ' + closeN)
+  const buryN = (text.match(/info test_buf_close action=bury/g) || []).length
+  if (buryN !== 1) fail('svc main bury count ' + buryN)
+  const firstCloseIdx = text.indexOf('info test_buf_close')
+  const qIdx = text.indexOf('info host_key_empty seq="q"')
+  if (firstCloseIdx < 0 || qIdx < 0 || firstCloseIdx < qIdx)
+    fail('svc Escape/C-g/q closed/buried Test Buf before explicit close/bury')
+  checkScrollbarGeom(g, 'svc')
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'svc main secret')
   mustNotRe(text, /response_ok=0/, 'svc main rejected step')
   mustNotRe(text, /^info service_response .*ok=0/m, 'svc main service error')
@@ -606,6 +780,15 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   checkPx(Popen, cp.x, cp.y, sy3, 'svc circle normal')
   checkPx(Phover, cp.x, cp.y, sy2, 'svc circle hover')
   checkPx(Pleave, cp.x, cp.y, sy3, 'svc circle leave')
+  checkScrollbarPixels(Popen, g, tokens, g.scale, 0, 'svc')
+  {
+    const parsed = parseSteps(text)
+    const scrolls = stepScrolls(parsed)
+    const scSpace = scrolls[steps.space1]
+    if (!(scSpace > 0)) fail('svc space scroll not recorded')
+    const Pscroll = readPpm(ppmPath(stepsDir, steps.space1))
+    checkScrollbarPixels(Pscroll, g, tokens, g.scale, scSpace, 'svc scrolled')
+  }
   const P1 = readPpm(ppmPath(stepsDir, steps.move1)).raw
   const P2 = readPpm(ppmPath(stepsDir, steps.movecmd)).raw
   const P3 = readPpm(ppmPath(stepsDir, steps.move2)).raw
@@ -682,6 +865,8 @@ function genSvcSplit(probe, outScript, outJson) {
   if (!p0 || !p1) fail('split probe missing pane geometry')
   const sec0 = sectionsNeed(p0)
   const sec1 = sectionsNeed(p1)
+  checkScrollbarGeom(p0, 'split pane0')
+  checkScrollbarGeom(p1, 'split pane1')
   const max0 = Math.max(0, sec0.total_rows - p0.rows)
   const max1 = Math.max(0, sec1.total_rows - p1.rows)
   const page0 = p0.rows - 1
@@ -794,6 +979,10 @@ function valSvcSplit(outFile, stepsDir, stepsJson, probe) {
 
 function valDirect(outFile, stepsDir) {
   const text = read(outFile)
+  const { byPane } = parseGeoms(text)
+  const g = Object.values(byPane)[0]
+  if (!g) fail('direct missing geometry')
+  checkScrollbarGeom(g, 'direct')
   mustRe(text, /info host_modeline surface=testbuf .*label="Test Buf"/, 'direct title Test Buf')
   mustRe(text, /info test_buf_open ok=1 active=1/, 'direct open')
   mustRe(text, /info test_buf_close action=(bury|close) /, 'direct close/bury')
@@ -1011,8 +1200,10 @@ cat >"$TB_DIR/script-redraw.txt" <<'EOF'
 command run test buf
 key Space
 key Home
+key C-g
 key Escape
 text X
+key C-x k
 EOF
 run_core redraw-normal "$TB_DIR/script-redraw.txt" 800 400 dark
 run_core redraw-full "$TB_DIR/script-redraw.txt" 800 400 dark --full-redraw
@@ -1066,7 +1257,7 @@ must_not "$TB_DIR/scale2/out" 'TB201_SECRET' 'scale2 secret'
 # 6. Service builtin lifecycle: open/reuse/split-less click/bury/close/ring.
 # =====================================================================
 start_svc main
-printf 'command run test buf\nkey Escape\n' >"$TB_DIR/probe-svc.txt"
+printf 'command run test buf\nkey C-x k\n' >"$TB_DIR/probe-svc.txt"
 run_svc_host probe-svc "$TB_DIR/probe-svc.txt" 800 400 dark
 cp "$TB_DIR/probe-svc/out" "$TB_DIR/probe-svc.out"
 node "$HELPER" gen-svc-main "$TB_DIR/probe-svc.out" \
@@ -1137,14 +1328,16 @@ grep -q '"ok":true' "$TB_DIR/direct-open.out" || {
   cat "$TB_DIR/direct-open.out" "$TB_DIR/direct-open.err" >&2 || true
   fail "direct service builtin open failed"
 }
-printf 'command run test buf\nkey q\ncommand run test buf\n' >"$TB_DIR/script-direct1.txt"
+printf 'command run test buf\nkey Escape\nkey C-g\nkey q\nkey C-x C-b\ncommand run test buf\n' >"$TB_DIR/script-direct1.txt"
 run_svc_host direct1 "$TB_DIR/script-direct1.txt" 800 400 dark
 node "$HELPER" val-direct "$TB_DIR/direct1/out" "$TB_DIR/direct1/steps"
 must "$TB_DIR/direct1/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reuse open'
 must "$TB_DIR/direct1/out" 'active_title="Test Buf"' 'direct active title step'
 must "$TB_DIR/direct1/out" 'info test_buf_close action=bury' 'direct bury'
+must "$TB_DIR/direct1/out" 'info host_key_empty seq="q" source=key context=service' 'direct q shrug'
+must "$TB_DIR/direct1/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reuse after bury'
 # reconnect new host on same service: service builtin record persists (identity)
-printf 'command run test buf\nkey Escape\ncommand run test buf\n' >"$TB_DIR/script-direct2.txt"
+printf 'command run test buf\nkey C-x k\ncommand run test buf\n' >"$TB_DIR/script-direct2.txt"
 run_svc_host direct2 "$TB_DIR/script-direct2.txt" 800 400 dark
 must "$TB_DIR/direct2/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reconnect reuse'
 must "$TB_DIR/direct2/out" 'info test_buf_close action=close' 'direct escape close'

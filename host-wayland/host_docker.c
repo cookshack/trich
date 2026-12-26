@@ -844,6 +844,48 @@ static int docker_details_rows(const Host *h) {
   return h && h->vis_rows > 1 ? h->vis_rows - 1 : 1;
 }
 
+int host_docker_scrollbar_metrics(const Host *h, int details,
+                                  int content_rows, int *total,
+                                  int *scroll, int *visible) {
+  int n = 0;
+  int rows;
+  int max_scroll;
+  int pos;
+
+  if (!h)
+    return 0;
+  rows = content_rows > 0 ? content_rows : 1;
+  if (details) {
+    char lines[HOST_DOCKER_DETAIL_LINES][HOST_DOCKER_LINE_CAP];
+
+    n = docker_detail_lines(&h->docker, lines, HOST_DOCKER_DETAIL_LINES);
+    pos = h->docker.details_scroll;
+    if (visible)
+      *visible = rows;
+  }
+  else {
+    n = h->docker.n_rows;
+    pos = h->docker.scroll;
+    if (visible)
+      *visible = rows > 1 ? rows - 1 : 1;
+  }
+  if (n < 0)
+    n = 0;
+  rows = visible ? *visible : rows;
+  if (rows < 1)
+    rows = 1;
+  max_scroll = n > rows ? n - rows : 0;
+  if (pos < 0)
+    pos = 0;
+  if (pos > max_scroll)
+    pos = max_scroll;
+  if (total)
+    *total = n;
+  if (scroll)
+    *scroll = pos;
+  return 1;
+}
+
 static void docker_details_clamp_scroll(Host *h) {
   char lines[HOST_DOCKER_DETAIL_LINES][HOST_DOCKER_LINE_CAP];
   int n;

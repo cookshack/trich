@@ -593,7 +593,8 @@ static int host_sb_drag_matches(const Host *h, int target,
                                 const char *pane) {
   if (!h || h->sb_drag_axis == 0 || h->sb_drag_target != target)
     return 0;
-  if (target == HOST_SB_TARGET_SERVICE_PANE)
+  if (target == HOST_SB_TARGET_SERVICE_PANE ||
+      target == HOST_SB_TARGET_BUILTIN)
     return strcmp(h->sb_drag_pane, pane ? pane : "") == 0;
   return 1;
 }
@@ -11866,6 +11867,11 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   HostSpecialView saved = h->special;
   int saved_scroll;
   int pane_scroll = p && p->first_line > 0 ? p->first_line : 0;
+  int full_x1 = x1;
+  int has_sb = 0;
+  int sb_scale = h && h->scale > 0 ? h->scale : 1;
+  HostScrollbarGeom bgv;
+  char pane_key[96];
 
   if (!h || !b || !p || kind == HOST_SPECIAL_VIEW_NONE)
     return;
@@ -11880,6 +11886,17 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
     if (p->id)
       snprintf(h->special.panes[0], sizeof(h->special.panes[0]), "%s", p->id);
     host_builtin_scroll_field_set(h, kind, pane_scroll);
+  }
+  memset(&bgv, 0, sizeof(bgv));
+  if (kind != HOST_SPECIAL_VIEW_MAN && kind != HOST_SPECIAL_VIEW_VC) {
+    has_sb = host_builtin_scrollbar_geom(h, kind, p, x0, y0, full_x1, y1,
+                                         content_y0, content_rows, &bgv);
+    if (has_sb && kind != HOST_SPECIAL_VIEW_TEST_BUF) {
+      int nx1 = full_x1 - SCROLLBAR_W_LOGICAL * sb_scale;
+
+      if (nx1 > x0 + 2 * sb_scale)
+        x1 = nx1;
+    }
   }
   switch (kind) {
   case HOST_SPECIAL_VIEW_ABOUT:
@@ -11929,6 +11946,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
     break;
   default:
     break;
+  }
+  if (has_sb) {
+    snprintf(pane_key, sizeof(pane_key), "%s", p->id ? p->id : "");
+    host_draw_scrollbar(h, b, &bgv, HOST_SB_TARGET_BUILTIN, pane_key);
   }
   if (h->svc) {
     host_builtin_scroll_field_set(h, kind, saved_scroll);
@@ -18327,6 +18348,38 @@ void render_buffer(Host *h, ShmBuffer *b) {
         srows = 1;
       host_vc_draw_pane(h, cb, NULL, sx0, sy0, sx1, sy1, sy0, srows, 0,
                         1);
+    }
+    {
+      int skind = HOST_SPECIAL_VIEW_NONE;
+
+      if (host_describe_active(h))
+        skind = HOST_SPECIAL_VIEW_DESCRIBE;
+      else if (host_about_active(h))
+        skind = HOST_SPECIAL_VIEW_ABOUT;
+      else if (host_test_buf_active(h))
+        skind = HOST_SPECIAL_VIEW_TEST_BUF;
+      else if (host_describe_command_active(h))
+        skind = HOST_SPECIAL_VIEW_DESCRIBE_COMMAND;
+      else if (host_messages_active(h))
+        skind = HOST_SPECIAL_VIEW_MESSAGES;
+      else if (host_options_active(h))
+        skind = HOST_SPECIAL_VIEW_OPTIONS;
+      else if (host_samples_active(h))
+        skind = HOST_SPECIAL_VIEW_SAMPLES;
+      if (skind != HOST_SPECIAL_VIEW_NONE) {
+        int sx0 = h->margin_px;
+        int sx1 = cb->w - h->margin_px;
+        int sy0 = h->content_top;
+        int sy1 = h->status_top;
+        int srows = (sy1 - sy0) / (h->line_h > 0 ? h->line_h : 1);
+        HostScrollbarGeom sgv;
+
+        if (srows < 1)
+          srows = 1;
+        if (host_builtin_scrollbar_geom(h, skind, NULL, sx0, sy0, sx1, sy1,
+                                        sy0, srows, &sgv))
+          host_draw_scrollbar(h, cb, &sgv, HOST_SB_TARGET_BUILTIN, "");
+      }
     }
     h->content_top = saved_content_top;
     h->vis_rows = saved_vis_rows;

@@ -5904,6 +5904,8 @@ static const char *host_sb_target_name(int target) {
     return "man";
   case HOST_SB_TARGET_VC:
     return "vc";
+  case HOST_SB_TARGET_BUILTIN:
+    return "builtin";
   default:
     return "none";
   }
@@ -5973,6 +5975,41 @@ static int host_sb_apply(Host *h, int target, const char *pane, int is_h,
     ok = host_send_window_request(h, "view-scroll", fields);
     h->redraw_needed = 1;
     return ok;
+  }
+  if (target == HOST_SB_TARGET_BUILTIN) {
+    int kind = HOST_SPECIAL_VIEW_NONE;
+    int moved = clamped != old;
+
+    if (is_h)
+      return 0;
+    if (h->svc) {
+      const ServiceView *sv = service_client_view(h->svc);
+
+      if (sv && pane && pane[0]) {
+        int pi;
+
+        for (pi = 0; pi < sv->n_panes; pi++) {
+          if (sv->panes[pi].id &&
+              strcmp(sv->panes[pi].id, pane) == 0) {
+            kind = host_special_pane_builtin_kind(h, &sv->panes[pi]);
+            break;
+          }
+        }
+      }
+    }
+    if (kind == HOST_SPECIAL_VIEW_NONE)
+      kind = host_special_focused_builtin_kind(h);
+    printf("info host_scrollbar action=%s source=%s axis=y target=builtin "
+           "pane=%s pos=%d old=%d max=%d moved=%d\n",
+           action ? action : "scroll", source ? source : "",
+           pane ? pane : "", clamped, old, max_scroll, moved);
+    fflush(stdout);
+    if (!moved)
+      return 1;
+    if (host_builtin_scrollbar_apply(h, kind, pane, clamped, old, max_scroll,
+                                     source, action))
+      return 1;
+    return 0;
   }
   printf("info host_scrollbar action=%s source=%s axis=%s target=%s "
          "pos=%d old=%d max=%d moved=%d\n",
@@ -6178,6 +6215,121 @@ static int host_sb_geom_event(Host *h, const HostScrollbarGeom *g, int target,
 }
 
 
+static int host_builtin_scrollbar_pointer_at(Host *h, int bx, int by,
+                                             int click, const char *source) {
+  int s;
+  int W;
+  HostScrollbarGeom gv;
+
+  if (!h || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  if (h->svc) {
+    const ServiceView *v = service_client_view(h->svc);
+    int i;
+
+    if (!v)
+      return 0;
+    if (v->n_panes > 0) {
+      for (i = 0; i < v->n_panes; i++) {
+        const ServicePane *p = &v->panes[i];
+        int bkind = host_special_pane_builtin_kind(h, p);
+        int x0, y0, x1, y1;
+        int content_y0, content_rows;
+        HostSpecialView saved;
+        int ok;
+
+        if (bkind == HOST_SPECIAL_VIEW_NONE ||
+            bkind == HOST_SPECIAL_VIEW_MAN ||
+            bkind == HOST_SPECIAL_VIEW_VC)
+          continue;
+        if (p->cols <= 0 || p->rows <= 0)
+          continue;
+        x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+        x1 = h->margin_px +
+             (int)llround((double)(p->x + p->cols) * h->cell_w);
+        y0 = h->content_top + p->y * h->line_h;
+        y1 = h->content_top + (p->y + p->rows) * h->line_h;
+        if (x0 < 0)
+          x0 = 0;
+        if (x1 > W)
+          x1 = W;
+        if (y0 < h->content_top)
+          y0 = h->content_top;
+        if (y1 > h->status_top)
+          y1 = h->status_top;
+        if (x1 <= x0 || y1 <= y0)
+          continue;
+        content_rows = host_pane_content_rows(h, p);
+        if (content_rows < 1)
+          content_rows = 1;
+        content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+        if (content_y0 > y1)
+          content_y0 = y1;
+        if (host_prompt_panel_kind(h) && p == service_active_pane(v)) {
+          int shift = host_prompt_panel_shift_rows(h, p);
+
+          if (!host_prompt_panel_bottom_kind(h))
+            content_y0 += shift * h->line_h;
+          content_rows -= shift;
+          if (content_rows < 1)
+            content_rows = 1;
+        }
+        if (host_prompt_inline_goto_line(h) &&
+            p == service_active_pane(v)) {
+          content_y0 += h->line_h;
+          content_rows -= 1;
+          if (content_rows < 1)
+            content_rows = 1;
+        }
+        saved = h->special;
+        h->special.active = 1;
+        h->special.kind = bkind;
+        snprintf(h->special.pane, sizeof(h->special.pane), "%s",
+                 p->id ? p->id : "");
+        h->special.n_panes = 1;
+        memset(h->special.panes, 0, sizeof(h->special.panes));
+        if (p->id)
+          snprintf(h->special.panes[0], sizeof(h->special.panes[0]), "%s",
+                   p->id);
+        ok = host_builtin_scrollbar_geom(h, bkind, p, x0, y0, x1, y1,
+                                         content_y0, content_rows, &gv);
+        h->special = saved;
+        if (ok &&
+            host_sb_geom_event(h, &gv, HOST_SB_TARGET_BUILTIN,
+                               p->id ? p->id : "", bx, by, click, source))
+          return 1;
+      }
+      return 0;
+    }
+  }
+  if (!h->svc && h->special.active &&
+      h->special.kind != HOST_SPECIAL_VIEW_NONE &&
+      h->special.kind != HOST_SPECIAL_VIEW_MAN &&
+      h->special.kind != HOST_SPECIAL_VIEW_VC) {
+    int x0 = h->margin_px;
+    int x1 = W - h->margin_px;
+    int y0 = h->content_top;
+    int y1 = h->status_top;
+    int content_y0;
+    int content_rows;
+
+    if (x1 <= x0 || y1 <= y0)
+      return 0;
+    content_y0 = host_local_content_y0(h);
+    content_rows = host_local_content_rows(h);
+    if (content_rows < 1)
+      content_rows = 1;
+    if (host_builtin_scrollbar_geom(h, h->special.kind, NULL, x0, y0, x1, y1,
+                                    content_y0, content_rows, &gv) &&
+        host_sb_geom_event(h, &gv, HOST_SB_TARGET_BUILTIN, "", bx, by,
+                           click, source))
+      return 1;
+  }
+  return 0;
+}
+
 static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
                                          const char *source) {
   int s;
@@ -6187,6 +6339,8 @@ static int host_scrollbar_pointer_common(Host *h, int bx, int by, int click,
     return 0;
   s = h->scale > 0 ? h->scale : 1;
   W = h->width * s;
+  if (host_builtin_scrollbar_pointer_at(h, bx, by, click, source))
+    return 1;
   if ((host_buffers_active(h) || host_messages_active(h)) &&
       (!h->svc ||
        host_special_pane_at(h, h->pointer_x, h->pointer_y, NULL) != NULL))

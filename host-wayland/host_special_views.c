@@ -35,6 +35,24 @@ static void host_test_buf_close_ui(Host *h, const char *source,
 static void host_test_buf_build_layout(const Host *h, const char *pane,
                                        int content_cols,
                                        HostTestBufLayout *lay);
+typedef struct {
+  HostTestBufLayout lay;
+  const ServicePane *p;
+  char pane[HOST_TEST_BUF_PANE_CAP];
+  int x0;
+  int x1;
+  int y0;
+  int y1;
+  int content_y0;
+  int content_rows;
+  int content_bottom;
+  int cols;
+  int scroll;
+  int pane_x1;
+  int has_sb;
+  HostScrollbarGeom sb;
+} HostTestBufHit;
+static int host_test_buf_active_geom(Host *h, HostTestBufHit *g);
 static void host_describe_command_close_ui(Host *h, const char *source,
                                            const char *action);
 static void host_messages_close_ui(Host *h, const char *source,
@@ -12592,14 +12610,30 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
              h->docker.details_short_id[0] ? h->docker.details_short_id
                                            : h->docker.details_target_id);
     break;
-  case HOST_SPECIAL_VIEW_SAMPLES:
-    break;
-  case HOST_SPECIAL_VIEW_TEST_BUF: {
-    HostTestBufLayout lay;
+  case HOST_SPECIAL_VIEW_SAMPLES: {
+    char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+    const ServicePane *p = host_special_target_pane(h);
 
-    host_test_buf_build_layout(h, "local", 80, &lay);
-    cursor = h->testbuf.scroll;
-    line_count = lay.total_rows;
+    cursor = p && p->first_line > 0 ? p->first_line : 0;
+    line_count = host_samples_model_lines(h, lines,
+                                          HOST_DESCRIBE_MAX_LINES);
+    break;
+  }
+  case HOST_SPECIAL_VIEW_TEST_BUF: {
+    HostTestBufHit tg;
+
+    if (host_test_buf_active_geom(h, &tg)) {
+      cursor = tg.scroll;
+      line_count = tg.lay.total_rows;
+    }
+    else {
+      HostTestBufLayout lay;
+      const ServicePane *tp = host_special_target_pane(h);
+
+      host_test_buf_build_layout(h, tp ? tp->id : "local", 80, &lay);
+      cursor = h->testbuf.scroll;
+      line_count = lay.total_rows;
+    }
     break;
   }
   default:
@@ -12629,21 +12663,6 @@ void host_builtin_selection_sync_ui(Host *h, int kind) {
 
 
 /* ---------- Todo 173 native Test Buf (Bred Test Buffer equivalent) ---------- */
-
-typedef struct {
-  HostTestBufLayout lay;
-  const ServicePane *p;
-  char pane[HOST_TEST_BUF_PANE_CAP];
-  int x0;
-  int x1;
-  int y0;
-  int y1;
-  int content_y0;
-  int content_rows;
-  int content_bottom;
-  int cols;
-  int scroll;
-} HostTestBufHit;
 
 int host_test_buf_active(const Host *h) {
   return h && h->special.active &&
@@ -12725,6 +12744,9 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
                                     int content_rows, HostTestBufHit *g) {
   int scroll = 0;
   int s;
+  int pane_x0;
+  int pane_x1;
+  HostScrollbarGeom sb;
 
   if (!h || !g)
     return 0;
@@ -12732,6 +12754,8 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
   g->p = p;
   snprintf(g->pane, sizeof(g->pane), "%s", pane_id ? pane_id : "local");
   s = h->scale > 0 ? h->scale : 1;
+  pane_x0 = x0;
+  pane_x1 = x1;
   /* Match the host pane text origin (4 logical px left inset; the script
    * click grid uses the same origin for non-editable buffers). */
   x0 += 4 * s;
@@ -12739,6 +12763,7 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
     x0 = x1 > 0 ? x1 - 1 : 0;
   g->x0 = x0;
   g->x1 = x1;
+  g->pane_x1 = pane_x1;
   g->y0 = y0;
   g->y1 = y1;
   g->content_y0 = content_y0;
@@ -12748,7 +12773,7 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
     g->content_bottom = y1;
   if (g->content_bottom <= g->content_y0 || x1 <= x0)
     return 0;
-  g->cols = host_test_buf_cols_for(h, x0, x1);
+  g->cols = host_test_buf_cols_for(h, x0, pane_x1);
   scroll = p ? (p->first_line > 0 ? p->first_line : 0)
              : (h->testbuf.scroll > 0 ? h->testbuf.scroll : 0);
   g->scroll = scroll;
@@ -12758,6 +12783,56 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
                     ? g->lay.total_rows - g->content_rows : 0;
   if (g->scroll < 0)
     g->scroll = 0;
+  /* Reserve the normal right-edge vertical scrollbar strip whenever the
+   * rendered Test Buf overflows the visible pane rows. Rebuild the layout
+   * for the narrower content width so rich content/targets stay clear of
+   * the scrollbar exactly like a normal scrollable buffer pane. */
+  memset(&sb, 0, sizeof(sb));
+  if (g->lay.total_rows > g->content_rows &&
+      host_sb_v_geom(s, pane_x0, content_y0, pane_x1, y1,
+                     g->lay.total_rows, g->content_rows, g->scroll, 0, 0,
+                     &sb)) {
+    int content_x1 = pane_x1 - SCROLLBAR_W_LOGICAL * s;
+    int cols;
+    HostTestBufLayout lay2;
+    HostScrollbarGeom sb2;
+
+    if (content_x1 < x0 + s)
+      content_x1 = pane_x1;
+    cols = host_test_buf_cols_for(h, x0, content_x1);
+    host_test_buf_build_layout(h, g->pane, cols, &lay2);
+    if (content_x1 != pane_x1 && lay2.total_rows > g->content_rows) {
+      if (g->scroll > lay2.total_rows - g->content_rows)
+        g->scroll = lay2.total_rows - g->content_rows;
+      if (g->scroll < 0)
+        g->scroll = 0;
+      g->x1 = content_x1;
+      g->cols = cols;
+      g->lay = lay2;
+      memset(&sb2, 0, sizeof(sb2));
+      if (host_sb_v_geom(s, pane_x0, content_y0, pane_x1, y1,
+                         g->lay.total_rows, g->content_rows, g->scroll, 0,
+                         0, &sb2)) {
+        g->sb = sb2;
+        g->has_sb = 1;
+      }
+    }
+    else if (content_x1 == pane_x1 && lay2.total_rows > g->content_rows) {
+      g->sb = sb;
+      g->has_sb = 1;
+    }
+  }
+  if (!g->has_sb) {
+    /* No valid scrollbar geometry: keep full pane width/content. */
+    g->x1 = pane_x1;
+    g->cols = host_test_buf_cols_for(h, x0, pane_x1);
+    host_test_buf_build_layout(h, g->pane, g->cols, &g->lay);
+    if (g->scroll > g->lay.total_rows - g->content_rows)
+      g->scroll = g->lay.total_rows > g->content_rows
+                      ? g->lay.total_rows - g->content_rows : 0;
+    if (g->scroll < 0)
+      g->scroll = 0;
+  }
   return 1;
 }
 
@@ -12871,13 +12946,15 @@ static const HostTestBufTarget *host_test_buf_hit_geom(
   return host_test_buf_target_at(&g->lay, g->scroll, row, col);
 }
 
-static int host_test_buf_active_geom(Host *h, HostTestBufHit *g) {
+static int host_test_buf_pane_geom(Host *h, const ServicePane *p,
+                                   const char *pane_override,
+                                   HostTestBufHit *g) {
   const ServiceView *v;
-  const ServicePane *p = NULL;
   int s;
   int W;
   int x0, x1, y0, y1;
   int content_y0, content_rows;
+  char pane_id[HOST_TEST_BUF_PANE_CAP];
 
   if (!h || !g)
     return 0;
@@ -12885,9 +12962,6 @@ static int host_test_buf_active_geom(Host *h, HostTestBufHit *g) {
   W = h->width * s;
   v = h->svc ? service_client_view(h->svc) : NULL;
   if (v && v->n_panes > 0) {
-    p = service_active_pane(v);
-    if (!p || !p->id || !host_special_has_pane(h, p->id))
-      p = host_special_target_pane(h);
     if (!p || !p->id)
       return 0;
     x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
@@ -12937,13 +13011,127 @@ static int host_test_buf_active_geom(Host *h, HostTestBufHit *g) {
     return 0;
   if (content_y0 < y0)
     content_y0 = y0;
-  {
-    char pane_id[HOST_TEST_BUF_PANE_CAP];
-
+  if (pane_override && pane_override[0])
+    snprintf(pane_id, sizeof(pane_id), "%s", pane_override);
+  else
     host_test_buf_pane_key(h, p, pane_id, sizeof(pane_id));
-    return host_test_buf_build_geom(h, p, pane_id, x0, y0, x1, y1,
-                                    content_y0, content_rows, g);
+  return host_test_buf_build_geom(h, p, pane_id, x0, y0, x1, y1,
+                                  content_y0, content_rows, g);
+}
+
+static int host_test_buf_active_geom(Host *h, HostTestBufHit *g) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+
+  if (!h || !g)
+    return 0;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->n_panes > 0) {
+    p = service_active_pane(v);
+    if (!p || !p->id || !host_special_has_pane(h, p->id))
+      p = host_special_target_pane(h);
   }
+  return host_test_buf_pane_geom(h, p, NULL, g);
+}
+
+static int host_test_buf_scroll_by_pane(Host *h, const ServicePane *p,
+                                        int delta, const char *source) {
+  HostTestBufHit g;
+  char pane[HOST_TEST_BUF_PANE_CAP];
+  int before;
+  int rows;
+  int max_scroll;
+  int moved;
+  int scroll;
+
+  if (!h || delta == 0)
+    return 0;
+  if (p && p->id && p->id[0])
+    snprintf(pane, sizeof(pane), "%s", p->id);
+  else if (!h->svc)
+    snprintf(pane, sizeof(pane), "local");
+  else {
+    const ServicePane *tp = host_special_target_pane(h);
+
+    host_test_buf_pane_key(h, tp, pane, sizeof(pane));
+  }
+  if (!host_test_buf_pane_geom(h, p, pane, &g)) {
+    HostTestBufLayout lay;
+
+    host_test_buf_build_layout(h, pane, 80, &lay);
+    memset(&g, 0, sizeof(g));
+    g.lay = lay;
+    g.content_rows = h->svc ? 1 : host_local_content_rows(h);
+    if (g.content_rows < 1)
+      g.content_rows = 1;
+    g.scroll = h->testbuf.scroll;
+    snprintf(g.pane, sizeof(g.pane), "%s", pane);
+  }
+  rows = g.content_rows;
+  max_scroll = g.lay.total_rows > rows ? g.lay.total_rows - rows : 0;
+  before = h->svc ? g.scroll : h->testbuf.scroll;
+  if (h->svc && p && p->id && p->id[0]) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *ap = v ? service_active_pane(v) : NULL;
+
+    if (!ap || !ap->id || strcmp(ap->id, p->id) != 0) {
+      const char *src = source ? source : "scroll";
+      int want;
+
+      if (before + delta < 0)
+        want = 0;
+      else if (before + delta > max_scroll)
+        want = max_scroll;
+      else
+        want = before + delta;
+      moved = want != before;
+      if (moved) {
+        char esc[128];
+        char fields[256];
+
+        if (json_escape_string(p->id, esc, sizeof(esc)) == 0) {
+          snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", esc,
+                   want);
+          (void)host_send_window_request(h, "view-scroll", fields);
+        }
+        host_special_scroll_cache_set(h, HOST_SPECIAL_VIEW_TEST_BUF, p->id,
+                                      want);
+        h->redraw_needed = 1;
+      }
+      printf("info test_buf_scroll action=scroll pane=%s delta=%d lines=%d "
+             "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d "
+             "source=%s\n",
+             g.pane[0] ? g.pane : "-", delta, g.lay.total_rows, want, before,
+             rows, max_scroll, moved, src);
+      fflush(stdout);
+      return moved;
+    }
+  }
+  h->testbuf.scroll = before;
+  {
+    long long want = (long long)before + (long long)delta;
+
+    if (want < 0)
+      want = 0;
+    if (want > max_scroll)
+      want = max_scroll;
+    scroll = (int)want;
+    h->testbuf.scroll = scroll;
+  }
+  moved = scroll != before;
+  if (h->svc) {
+    if (moved)
+      host_builtin_scroll_sync_ui(h, scroll, source);
+    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_TEST_BUF);
+  }
+  printf("info test_buf_scroll action=scroll pane=%s delta=%d lines=%d "
+         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         g.pane[0] ? g.pane : "-", delta, g.lay.total_rows, scroll, before,
+         rows, max_scroll, moved, source ? source : "scroll");
+  fflush(stdout);
+  if (moved)
+    h->redraw_needed = 1;
+  return moved;
 }
 
 static void host_test_buf_log_status(Host *h, const char *event,
@@ -13021,12 +13209,18 @@ static void host_test_buf_log_geometry(Host *h, const char *source) {
 
   if (!h || !host_test_buf_active_geom(h, &g))
     return;
-  printf("info test_buf_geometry pane=%s x0=%d y0=%d x1=%d content_y0=%d "
-         "content_bottom=%d cols=%d rows=%d cell=%.2f line_h=%d scroll=%d "
-         "scale=%d focused=1 source=%s\n",
-         g.pane[0] ? g.pane : "-", g.x0, g.y0, g.x1, g.content_y0,
-         g.content_bottom, g.lay.content_cols, g.content_rows,
+  printf("info test_buf_geometry pane=%s x0=%d y0=%d x1=%d pane_x1=%d "
+         "content_y0=%d content_bottom=%d cols=%d rows=%d cell=%.2f "
+         "line_h=%d scroll=%d scale=%d has_sb=%d sb_x0=%d sb_y0=%d "
+         "sb_x1=%d sb_y1=%d sb_track_y0=%d sb_track_y1=%d sb_thumb_y0=%d "
+         "sb_thumb_y1=%d sb_total=%d sb_visible=%d sb_max=%d sb_pos=%d "
+         "focused=1 source=%s\n",
+         g.pane[0] ? g.pane : "-", g.x0, g.y0, g.x1, g.pane_x1,
+         g.content_y0, g.content_bottom, g.lay.content_cols, g.content_rows,
          h->cell_w, h->line_h, g.scroll, h->scale > 0 ? h->scale : 1,
+         g.has_sb, g.sb.x0, g.sb.y0, g.sb.x1, g.sb.y1, g.sb.track_y0,
+         g.sb.track_y1, g.sb.thumb_pos, g.sb.thumb_pos + g.sb.thumb_len,
+         g.sb.total, g.sb.visible, g.sb.max_scroll, g.sb.pos,
          source ? source : "");
   for (i = 0; i < g.lay.n_targets; i++) {
     const HostTestBufTarget *t = &g.lay.targets[i];
@@ -13538,57 +13732,12 @@ void host_test_buf_drag_end(Host *h, double lx, double ly,
 }
 
 int host_test_buf_scroll_by(Host *h, int delta, const char *source) {
-  HostTestBufHit g;
   const ServicePane *p;
-  char pane[HOST_TEST_BUF_PANE_CAP];
-  int before;
-  int rows;
-  int max_scroll;
-  int moved;
 
   if (!host_test_buf_active(h) || delta == 0)
     return 0;
   p = host_special_target_pane(h);
-  host_test_buf_pane_key(h, p, pane, sizeof(pane));
-  if (!host_test_buf_active_geom(h, &g)) {
-    HostTestBufLayout lay;
-
-    host_test_buf_build_layout(h, pane, 80, &lay);
-    memset(&g, 0, sizeof(g));
-    g.lay = lay;
-    g.content_rows = h->svc ? 1 : host_local_content_rows(h);
-    if (g.content_rows < 1)
-      g.content_rows = 1;
-    g.scroll = h->testbuf.scroll;
-  }
-  rows = g.content_rows;
-  max_scroll = g.lay.total_rows > rows ? g.lay.total_rows - rows : 0;
-  before = h->svc ? g.scroll : h->testbuf.scroll;
-  h->testbuf.scroll = before;
-  {
-    long long want = (long long)before + (long long)delta;
-
-    if (want < 0)
-      want = 0;
-    if (want > max_scroll)
-      want = max_scroll;
-    h->testbuf.scroll = (int)want;
-  }
-  moved = h->testbuf.scroll != before;
-  if (h->svc) {
-    if (moved)
-      host_builtin_scroll_sync_ui(h, h->testbuf.scroll, source);
-    host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_TEST_BUF);
-  }
-  printf("info test_buf_scroll action=scroll pane=%s delta=%d lines=%d "
-         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
-         g.pane[0] ? g.pane : "-", delta, g.lay.total_rows,
-         h->testbuf.scroll, before, rows, max_scroll, moved,
-         source ? source : "scroll");
-  fflush(stdout);
-  if (moved)
-    h->redraw_needed = 1;
-  return moved;
+  return host_test_buf_scroll_by_pane(h, p, delta, source);
 }
 
 int host_test_buf_page_key(Host *h, const char *seq, const char *source) {
@@ -13894,4 +14043,218 @@ void host_test_buf_draw_core(Host *h, ShmBuffer *b) {
     content_rows = 1;
   host_test_buf_draw_pane(h, b, NULL, x0, y0, x1, y1, content_y0,
                           content_rows, 0, 1);
+}
+
+/* Shared vertical scrollbar geometry for host-rendered builtin/special panes
+ * (About/Options/Buffers/Describe/Describe Cmd/Messages/Samples/Docker/Test
+ * Buf). Man/VC keep their specialized bars. Uses the pane's service scroll
+ * position when a pane is provided so split panes stay independent, and keeps
+ * the exact same host_sb_v_geom palette/arrow/thumb geometry as normal panes. */
+int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
+                                int x0, int y0, int x1, int y1,
+                                int content_y0, int content_rows,
+                                HostScrollbarGeom *g) {
+  int s;
+  int total = 0;
+  int scroll = 0;
+  int visible;
+  int sb_y0 = content_y0;
+  int sb_y1 = y1;
+  int max_scroll;
+
+  if (!h || !g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (kind == HOST_SPECIAL_VIEW_NONE || kind == HOST_SPECIAL_VIEW_MAN ||
+      kind == HOST_SPECIAL_VIEW_VC)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  visible = content_rows > 0 ? content_rows : 1;
+  if (kind == HOST_SPECIAL_VIEW_TEST_BUF) {
+    HostTestBufHit tg;
+    char pane[HOST_TEST_BUF_PANE_CAP];
+
+    if (p && p->id && p->id[0])
+      snprintf(pane, sizeof(pane), "%s", p->id);
+    else
+      host_test_buf_pane_key(h, p, pane, sizeof(pane));
+    if (!host_test_buf_build_geom(h, p, pane, x0, y0, x1, y1, content_y0,
+                                  content_rows, &tg))
+      return 0;
+    if (!tg.has_sb)
+      return 0;
+    *g = tg.sb;
+    return 1;
+  }
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT: {
+    HostAboutModel m;
+
+    total = host_about_build_model(h, &m);
+    scroll = h->svc && p ? p->first_line : h->about.scroll;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_DESCRIBE: {
+    char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+    HostDescribeTarget t;
+
+    total = host_describe_build_lines(h, &t, lines,
+                                      HOST_DESCRIBE_MAX_LINES);
+    scroll = h->svc && p ? p->first_line : h->describe.scroll;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND: {
+    char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+
+    total = host_describe_command_build_lines(h, lines,
+                                              HOST_DESCRIBE_MAX_LINES);
+    scroll = h->svc && p ? p->first_line : h->dcmd.scroll;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_BUFFERS: {
+    HostBuffersRow rows[HOST_BUFFERS_MAX_ROWS];
+    int all = 0;
+    int truncated = 0;
+
+    total = host_buffers_collect(h, rows, HOST_BUFFERS_MAX_ROWS, &all,
+                                 &truncated);
+    scroll = h->svc && p ? p->first_line : h->buflist.scroll;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    total = h->options.count;
+    scroll = h->svc && p ? p->first_line : h->options.scroll;
+    if (content_rows > 1) {
+      sb_y0 = content_y0 + h->line_h;
+      visible = content_rows - 1;
+    }
+    break;
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    total = h->msglog.count;
+    scroll = h->svc && p ? p->first_line : h->messages.scroll;
+    break;
+  case HOST_SPECIAL_VIEW_SAMPLES: {
+    char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
+
+    total = host_samples_model_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+    scroll = p ? p->first_line : 0;
+    break;
+  }
+  case HOST_SPECIAL_VIEW_DOCKER:
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS: {
+    int vis = visible;
+
+    if (!host_docker_scrollbar_metrics(h,
+                                       kind == HOST_SPECIAL_VIEW_DOCKER_DETAILS,
+                                       content_rows, &total, &scroll, &vis))
+      return 0;
+    visible = vis;
+    if (kind == HOST_SPECIAL_VIEW_DOCKER && content_rows > 1)
+      sb_y0 = content_y0 + h->line_h;
+    break;
+  }
+  default:
+    return 0;
+  }
+  if (total <= 0 || visible <= 0 || total <= visible)
+    return 0;
+  max_scroll = total - visible;
+  if (scroll < 0)
+    scroll = 0;
+  if (scroll > max_scroll)
+    scroll = max_scroll;
+  return host_sb_v_geom(s, x0, sb_y0, x1, sb_y1, total, visible, scroll, 0,
+                        0, g);
+}
+
+int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
+                                 int value, int old, int max_scroll,
+                                 const char *source, const char *action) {
+  int delta;
+  const char *src = source && source[0] ? source : "scrollbar";
+  const char *act = action && action[0] ? action : "scroll";
+
+  if (!h || kind == HOST_SPECIAL_VIEW_NONE)
+    return 0;
+  if (value < 0)
+    value = 0;
+  if (value > max_scroll)
+    value = max_scroll;
+  delta = value - old;
+  if (kind == HOST_SPECIAL_VIEW_TEST_BUF) {
+    const ServicePane *p = NULL;
+
+    if (h->svc && pane && pane[0]) {
+      const ServiceView *v = service_client_view(h->svc);
+      int i;
+
+      if (v) {
+        for (i = 0; i < v->n_panes; i++) {
+          if (v->panes[i].id && strcmp(v->panes[i].id, pane) == 0) {
+            p = &v->panes[i];
+            break;
+          }
+        }
+      }
+    }
+    if (!p)
+      p = host_special_target_pane(h);
+    return host_test_buf_scroll_by_pane(h, p, delta, src);
+  }
+  if (h->svc && pane && pane[0]) {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServicePane *tp = NULL;
+    const ServicePane *ap = v ? service_active_pane(v) : NULL;
+    int i;
+
+    if (v) {
+      for (i = 0; i < v->n_panes; i++) {
+        if (v->panes[i].id && strcmp(v->panes[i].id, pane) == 0) {
+          tp = &v->panes[i];
+          break;
+        }
+      }
+    }
+    if (tp && (!ap || !ap->id || strcmp(ap->id, tp->id) != 0)) {
+      char esc[128];
+      char fields[256];
+
+      if (json_escape_string(tp->id, esc, sizeof(esc)) == 0) {
+        snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d", esc,
+                 value);
+        (void)host_send_window_request(h, "view-scroll", fields);
+        host_special_scroll_cache_set(h, kind, tp->id, value);
+        h->redraw_needed = 1;
+      }
+      return 1;
+    }
+  }
+  switch (kind) {
+  case HOST_SPECIAL_VIEW_ABOUT:
+    return host_about_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_DESCRIBE:
+    return host_describe_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_DESCRIBE_COMMAND:
+    return host_describe_command_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_BUFFERS:
+    return host_buffers_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_MESSAGES:
+    return host_messages_scroll_by(h, delta, src);
+  case HOST_SPECIAL_VIEW_OPTIONS:
+    host_options_select_index(h, value, act, src);
+    return 1;
+  case HOST_SPECIAL_VIEW_SAMPLES:
+    if (h->svc) {
+      host_builtin_scroll_sync_ui(h, value, src);
+      host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_SAMPLES);
+      h->redraw_needed = 1;
+      return 1;
+    }
+    return 0;
+  case HOST_SPECIAL_VIEW_DOCKER:
+  case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
+    return host_docker_scroll_by(h, delta, src);
+  default:
+    return 0;
+  }
 }

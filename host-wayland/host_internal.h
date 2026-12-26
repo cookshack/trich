@@ -2728,7 +2728,8 @@ typedef enum {
   HOST_SB_TARGET_SERVICE_LOCAL,
   HOST_SB_TARGET_CORE,
   HOST_SB_TARGET_MAN,
-  HOST_SB_TARGET_VC
+  HOST_SB_TARGET_VC,
+  HOST_SB_TARGET_BUILTIN
 } HostSbTarget;
 
 
@@ -4061,6 +4062,20 @@ void host_test_buf_draw_rich(Host *h, ShmBuffer *b,
                              int scroll, int focused);
 int host_test_buf_clone_pane(Host *h, const char *from_pane,
                              const char *to_pane);
+/* Shared host-rendered builtin/special vertical scrollbar geometry/draw/apply.
+ * Covers About/Options/Buffers/Describe/DescribeCommand/Messages/Samples/
+ * Docker/Test Buf (Man/VC keep their specialized bars) in service panes and
+ * core/no-service local panes. */
+int host_builtin_scrollbar_geom(Host *h, int kind, const ServicePane *p,
+                                int x0, int y0, int x1, int y1,
+                                int content_y0, int content_rows,
+                                HostScrollbarGeom *g);
+int host_builtin_scrollbar_apply(Host *h, int kind, const char *pane,
+                                 int value, int old, int max_scroll,
+                                 const char *source, const char *action);
+int host_docker_scrollbar_metrics(const Host *h, int details,
+                                  int content_rows, int *total,
+                                  int *scroll, int *visible);
 int host_describe_command_active(const Host *h);
 int host_describe_command_prompt_open(Host *h, const char *source);
 int host_describe_command_open(Host *h, const char *name,
