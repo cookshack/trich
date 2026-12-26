@@ -377,6 +377,7 @@ function genCoreInt(probe, outScript, outJson) {
   add('escafter', 'key Escape')
   add('cgafter', 'key C-g')
   add('qafter', 'key q')
+  add('reopenq', 'command run test buf')
   add('closek', 'key C-x k')
   add('reopen', 'command run test buf')
   add('bury', 'key C-x C-b')
@@ -397,7 +398,7 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_open ok=1 active=1/, 'testbuf open log')
   const open0 = (text.match(/info test_buf_open ok=1 .*refreshed=0/g) || []).length
   const open1 = (text.match(/info test_buf_open ok=1 .*refreshed=1/g) || []).length
-  if (open0 !== 3 || open1 !== 1)
+  if (open0 !== 4 || open1 !== 1)
     fail('core int open refresh counts got refreshed0=' + open0 + ' refreshed1=' + open1)
   checkScrollbarGeom(g, 'core')
   mustRe(text, /info host_scrollbar action=line-down source=pointer axis=y target=builtin pane= .*moved=1/, 'core scrollbar line-down')
@@ -406,7 +407,7 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info scrollbar_drag action=start axis=y target=builtin/, 'core scrollbar drag start')
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin .*moved=1/, 'core scrollbar drag')
   mustRe(text, /info test_buf_scroll action=scroll pane=local .*moved=1 source=axis/, 'core scrollbar wheel sync')
-  mustRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/)
+  mustNotRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/, 'core q no longer shrugs')
   mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=100 .*swatches_stacked=0/, 'core sections log')
   mustRe(text, /info test_buf_target name=circle section=2/, 'circle target log')
   mustRe(text, /info test_buf_token index=32 name="--clr-scroll-fill"/, 'token 32 log')
@@ -441,11 +442,11 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   const closeN = (text.match(/info test_buf_close action=close/g) || []).length
   if (closeN !== 2) fail('core close count ' + closeN)
   const buryN = (text.match(/info test_buf_close action=bury/g) || []).length
-  if (buryN !== 1) fail('core bury count ' + buryN)
-  const firstCloseIdx = text.indexOf('info test_buf_close')
-  const qIdx = text.indexOf('info host_key_empty seq="q"')
-  if (firstCloseIdx < 0 || qIdx < 0 || firstCloseIdx < qIdx)
-    fail('core Escape/C-g/q closed/buried Test Buf before explicit close/bury')
+  if (buryN !== 2) fail('core bury count ' + buryN)
+  const firstClose = (text.match(/info test_buf_close [^\n]*/) || [''])[0]
+  if (!/action=bury /.test(firstClose))
+    fail('core Escape/C-g closed Test Buf before q bury: ' + firstClose)
+  mustRe(text, /info test_buf_close action=bury .*source=key/, 'core q bury source=key')
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'core secret redaction')
   mustNotRe(text, /script_step .*response_ok=0/, 'core rejected script step')
 
@@ -670,6 +671,7 @@ function genSvcMain(probe, outScript, outJson) {
   add('esc_active', 'key Escape')
   add('cg_active', 'key C-g')
   add('q_active', 'key q')
+  add('reopen_q', 'command run test buf')
   add('bury', 'key C-x C-b')
   add('reopen1', 'command run test buf')
   add('esc2', 'key Escape')
@@ -728,7 +730,8 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   mustRe(text, /info host_command kind=execute command="buffers" source=pointer context=service ok=1/, 'svc buffers click')
   mustRe(text, /info test_buf_hover active=1 target=circle pane=pane-0/, 'svc hover circle')
   mustRe(text, /info test_buf_hover active=0 target=none pane=- source=leave/, 'svc hover leave')
-  mustRe(text, /info host_key_empty seq="q" source=key context=service surface=test-buf/, 'svc q shrug')
+  mustNotRe(text, /info host_key_empty seq="q" source=key context=service surface=test-buf/, 'svc q no longer shrugs')
+  mustRe(text, /info test_buf_close action=bury .*source=key/, 'svc q bury source=key')
   mustRe(text, /info buffers_select .*kind=builtin mode=View/, 'svc buffers list builtin row')
   mustRe(text, /info buffers_select .*kind=editable mode=File/, 'svc C-x b select file row')
   mustRe(text, /info buffers_activate ok=1 action=activate .*kind=builtin mode=View/, 'svc buffers activate builtin')
@@ -760,15 +763,14 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   const opens0 = (text.match(/info test_buf_open ok=1 .*refreshed=0/g) || []).length
   if (opens0 < 3) fail('svc main expected refreshed=0 >=3 got ' + opens0)
   const open1 = (text.match(/info test_buf_open ok=1 .*refreshed=1/g) || []).length
-  if (open1 < 2) fail('svc main expected refreshed=1 >=2 got ' + open1)
+  if (open1 < 3) fail('svc main expected refreshed=1 >=3 got ' + open1)
   const closeN = (text.match(/info test_buf_close action=close .*source=(key|pointer)/g) || []).length
   if (closeN !== 2) fail('svc main explicit close count ' + closeN)
   const buryN = (text.match(/info test_buf_close action=bury/g) || []).length
-  if (buryN !== 1) fail('svc main bury count ' + buryN)
-  const firstCloseIdx = text.indexOf('info test_buf_close')
-  const qIdx = text.indexOf('info host_key_empty seq="q"')
-  if (firstCloseIdx < 0 || qIdx < 0 || firstCloseIdx < qIdx)
-    fail('svc Escape/C-g/q closed/buried Test Buf before explicit close/bury')
+  if (buryN !== 2) fail('svc main bury count ' + buryN)
+  const firstClose = (text.match(/info test_buf_close [^\n]*/) || [''])[0]
+  if (!/action=bury /.test(firstClose))
+    fail('svc Escape/C-g closed Test Buf before q bury: ' + firstClose)
   checkScrollbarGeom(g, 'svc')
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'svc main secret')
   mustNotRe(text, /response_ok=0/, 'svc main rejected step')
@@ -991,6 +993,9 @@ function valDirect(outFile, stepsDir) {
   mustRe(text, /info host_modeline surface=testbuf .*label="Test Buf"/, 'direct title Test Buf')
   mustRe(text, /info test_buf_open ok=1 active=1/, 'direct open')
   mustRe(text, /info test_buf_close action=(bury|close) /, 'direct close/bury')
+  const directBuryN = (text.match(/info test_buf_close action=bury/g) || []).length
+  if (directBuryN < 2) fail('direct expected q + explicit bury count got ' + directBuryN)
+  mustNotRe(text, /info host_key_empty seq="q" source=key context=service/, 'direct q no longer shrugs')
   mustRe(text, /active_title="Test Buf"/, 'direct active title')
   mustRe(text, /window_request .*op=builtin/, 'direct builtin op')
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'direct secret')
@@ -1333,13 +1338,12 @@ grep -q '"ok":true' "$TB_DIR/direct-open.out" || {
   cat "$TB_DIR/direct-open.out" "$TB_DIR/direct-open.err" >&2 || true
   fail "direct service builtin open failed"
 }
-printf 'command run test buf\nkey Escape\nkey C-g\nkey q\nkey C-x C-b\ncommand run test buf\n' >"$TB_DIR/script-direct1.txt"
+printf 'command run test buf\nkey Escape\nkey C-g\nkey q\ncommand run test buf\nkey C-x C-b\ncommand run test buf\n' >"$TB_DIR/script-direct1.txt"
 run_svc_host direct1 "$TB_DIR/script-direct1.txt" 800 400 dark
 node "$HELPER" val-direct "$TB_DIR/direct1/out" "$TB_DIR/direct1/steps"
 must "$TB_DIR/direct1/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reuse open'
 must "$TB_DIR/direct1/out" 'active_title="Test Buf"' 'direct active title step'
 must "$TB_DIR/direct1/out" 'info test_buf_close action=bury' 'direct bury'
-must "$TB_DIR/direct1/out" 'info host_key_empty seq="q" source=key context=service' 'direct q shrug'
 must "$TB_DIR/direct1/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reuse after bury'
 # reconnect new host on same service: service builtin record persists (identity)
 printf 'command run test buf\nkey C-x k\ncommand run test buf\n' >"$TB_DIR/script-direct2.txt"

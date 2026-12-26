@@ -192,6 +192,10 @@ top-tick
 top-sort mem
 top-filter proc-
 top-select 5
+key End
+key Home
+key Down
+key Up
 key Space
 key Backspace
 SCRIPT
@@ -235,6 +239,10 @@ key q
 buffers open
 buffers select Samples
 buffers activate
+key End
+key Home
+key n
+key p
 key Space
 key Backspace
 key q
@@ -252,6 +260,14 @@ key Space
 key Backspace
 key q
 about open
+key Space
+key Backspace
+key q
+command run test buf
+key End
+key Home
+key Down
+key Up
 key Space
 key Backspace
 key q
@@ -443,8 +459,14 @@ has(mainLines, /^info man_scroll action=page-down delta=\d+ line_index=[1-9]\d* 
 has(mainLines, /^info man_scroll action=page-up delta=-\d+ line_index=\d+ .* source=key$/, 'Man Backspace page up')
 has(mainLines, /^info vc_scroll action=page-down .* source=key$/, 'VC Space page down')
 has(mainLines, /^info vc_scroll action=page-up .* source=key$/, 'VC Backspace page up')
+has(mainLines, /^info host_samples_scroll action=bottom source=key seq=End kind=samples .* moved=1 /, 'Samples End bottom')
+has(mainLines, /^info host_samples_scroll action=top source=key seq=Home kind=samples .* moved=1 /, 'Samples Home top')
+has(mainLines, /^info host_samples_scroll action=line-down source=key seq=n kind=samples .* moved=1 /, 'Samples n line down')
+has(mainLines, /^info host_samples_scroll action=line-up source=key seq=p kind=samples .* moved=1 /, 'Samples p line up')
 has(mainLines, /^info host_samples_scroll action=down source=key seq=Space kind=samples .* moved=1 /, 'Samples Space page down')
 has(mainLines, /^info host_samples_scroll action=up source=key seq=Backspace kind=samples .* moved=1 /, 'Samples Backspace page up')
+has(mainLines, /^info test_buf_scroll action=scroll .* moved=1 source=key/, 'Test Buf usual scroll keys')
+has(mainLines, /^info test_buf_close action=bury .*source=key/, 'Test Buf q bury')
 has(mainLines, /^info options_select .* action=page-down source=key$/, 'Options Space page down')
 has(mainLines, /^info options_select .* action=page-up source=key$/, 'Options Backspace page up')
 has(mainLines, /^info buffers_select .* action=page-down source=key$/, 'Buffers Space page down')
@@ -465,6 +487,14 @@ has(smallLines, /^info describe_command_scroll action=scroll delta=-\d+ .* moved
 // Top main table paging: bounded at top/bottom, cursor/filter/sort preserved.
 const procScrolls = mainLines.filter(l => /^info host_processes_scroll /.test(l))
 check(procScrolls.length >= 28, 'top process page log count ' + procScrolls.length)
+check(procScrolls.some(l => /^info host_processes_scroll action=bottom source=key seq=End kind=processes .*moved=1 /.test(l)),
+  'top End bottom missing')
+check(procScrolls.some(l => /^info host_processes_scroll action=top source=key seq=Home kind=processes .*moved=1 /.test(l)),
+  'top Home top missing')
+check(procScrolls.some(l => /^info host_processes_scroll action=line-down source=key seq=Down kind=processes .*moved=1 /.test(l)),
+  'top Down line scroll missing')
+check(procScrolls.some(l => /^info host_processes_scroll action=line-up source=key seq=Up kind=processes .*moved=1 /.test(l)),
+  'top Up line scroll missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=down source=key seq=Space kind=processes .*moved=1 /.test(l)),
   'top Space move down missing')
 check(procScrolls.some(l => /^info host_processes_scroll action=up source=key seq=Backspace kind=processes .*moved=1 /.test(l)),
@@ -491,7 +521,7 @@ check(mainText.includes('TRICH_SECRET_SHOULD_NOT_BE_READ') === false &&
 check(mainLines.some(l => /^info host_processes_overlay action=detail-close source=key state=closed$/.test(l)),
   'top overlay q did not close detail overlay')
 // Overlay q keeps processes focused; all other q keys bury back to note.
-let qTotal = 0, qOverlay = 0, qNote = 0, qBuffers = 0
+let qTotal = 0, qOverlay = 0, qNote = 0, qBuffers = 0, qTestBuf = 0
 for (const st of main.list) {
   if (!/^key q$/.test(st.command)) continue
   qTotal++
@@ -499,10 +529,13 @@ for (const st of main.list) {
   if (st.kind === 'processes' && /active_title="top"/.test(st.line)) qOverlay++
   else if (st.kind === 'editable' && /active_title="note\.txt"/.test(st.line)) qNote++
   else if (st.kind === 'builtin' && /active_title="Buffers"/.test(st.line)) qBuffers++
+  else if (st.kind === 'builtin' && /active_title="Test Buf"/.test(st.line)) qTestBuf++
   else fail('q did not bury to note/next view or close overlay: ' + st.line)
 }
-check(qTotal >= 14 && qOverlay === 1 && qBuffers === 1 && qNote === qTotal - 2,
-  'q bury matrix mismatch total=' + qTotal + ' overlay=' + qOverlay + ' buffers=' + qBuffers + ' note=' + qNote)
+check(qTotal >= 15 && qOverlay === 1 && qBuffers === 1 && qTestBuf === 1 &&
+      qNote === qTotal - 3,
+  'q bury matrix mismatch total=' + qTotal + ' overlay=' + qOverlay +
+  ' buffers=' + qBuffers + ' testbuf=' + qTestBuf + ' note=' + qNote)
 
 // Top single-buffer q on a fresh workspace/ring is a safe deterministic no-op.
 if (!smallLines.some(l => /^info host_bury action=bury source=key ok=0 result=noop reason=single_buffer no_mutation=1 /.test(l)))

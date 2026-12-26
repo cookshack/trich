@@ -3351,8 +3351,10 @@ int host_core_max_scroll_x(Host *h);
 void update_scroll(Host *h);
 int host_scroll_by(Host *h, int delta);
 int host_scroll_page_key_dir(const char *seq);
-/* Display/view buffer loose page standard (todo 125): Space/Backspace plus
- * C-v/A-v and Page_Down/Page_Up aliases; never used for editable buffers. */
+/* Display/view ("div") buffer loose standard (todo 125): every non-editable
+ * display buffer gets q safe bury plus usual line/page/Home/End scroll keys
+ * (Space/Backspace page aliases here; C-v/A-v/Page_Down/Page_Up); never used
+ * for editable buffers/prompts. New display buffers must follow this rule. */
 int host_display_page_key_dir(const char *seq);
 int host_service_selection_line(Host *h, const ServiceViewEntry *ae,
                                   const ServiceView *v, int line,

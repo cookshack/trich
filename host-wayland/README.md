@@ -368,13 +368,14 @@ no new dependencies.
   no-ops, non-processes editable/Dir no-op plus Dir `s n`/`s t` parity, and
   PPM/log evidence.
 - `tests/160-display-buffer-keys.sh` — focused todo 125 uniform display/view
-  buffer loose standard: `q` bury, `Space` page down, `Backspace` page up
-  across top (main table only below procps header, bounded top/bottom, cursor/
-  filter/sort preserved, safe `host_processes_scroll` logs), Dir, Markdown,
-  VC, Man, shell output, Samples, Options, Buffers, Describe Buffer, About,
-  Describe Command and Messages; top single-buffer `q` no-op, detail-overlay
-  `q` close precedence, editable/prompt/y-n non-interference, describe-key
-  mapping, dark/light PPM/step evidence, and token/process-secret non-leak.
+  ("div") buffer loose standard: `q` bury and the usual line/page/Home/End
+  scroll keys across top (main table below procps header, bounded top/bottom,
+  cursor/filter/sort preserved, safe `host_processes_scroll` logs), Dir,
+  Markdown, VC, Man, shell output, Samples, Options, Buffers, Describe Buffer,
+  About, Describe Command, Messages and Test Buf; top single-buffer `q`
+  no-op, detail-overlay `q` close precedence, editable/prompt/y-n
+  non-interference, describe-key mapping, dark/light PPM/step evidence, and
+  token/process-secret non-leak.
 - `tests/145-top-layout-cmdline.sh` — focused todo 120 procps layout and
   full-command coverage: multi-line summary band ink (title/Tasks/per-CPU/
   Mem/Swap/state/header), header-aware column-header click at row 7, inert
@@ -916,44 +917,57 @@ WAYLAND_DISPLAY=wayland-test ./trich-host --exit-after-ready --ppm frame.ppm
   history) keep `n`/`p` as typed characters. Man keeps `n`/`p` for
   next/previous section and `C-n`/`C-p` for line scroll, and Dir/output
   `n`/`p` bindings remain unchanged.
-- **Display/view buffer loose standard (non-editable buffers; todo 125):** the
-  owner's working term "div buf" (as opposed to an editable "ed buf") is
+- **Display/view buffer loose standard (non-editable "div" buffers; todo 125):**
+  the owner's working term "div buf" (as opposed to an editable "ed buf") is
   documented here as a **display/view buffer**: any focused non-editable
   surface such as Dir, top/processes, rendered Markdown, VC, Man, Options,
   Samples (the host-rendered persistent `builtin` record and the samples Dir
-  view), Buffers, Describe Buffer, Describe Command, About, and Messages.
-  Shell/compile output views are editable transient buffers (see "Editable
-  shell/compile output buffers" below): they keep the `q` bury override but
-  route all other editable keys/selection/pointer through the editor surface.
-  Across the display buffers `q` buries the current buffer via
-  existing safe bury semantics (`host_service_bury_action` / service MRU ring;
-  never close/destroy/quit/discard state; single-buffer/no-context is a
-  deterministic no-op with structured `host_bury`/`*_close` logs), `Space`
-  (and `" "`) pages down, and `Backspace` pages up, alongside the existing
-  `C-v`/`Page_Down`/`PageDown` and `A-v`/`Page_Up`/`PageUp` aliases. The shared
-  `host_display_page_key_dir()` helper recognizes those display page keys only
-  after editable/prompt/overlay dispatch, so editable buffers and prompts keep
-  Space/Backspace as text-edit keys, y/n confirmations and overlays keep their
-  local precedence (overlay `q` closes the overlay), and the Code cockpit
-  keeps its own `Space` row-select / `Enter` prompt / `q` question bindings.
-  Page steps follow each surface's legitimate viewport: top pages the
-  process-table viewport below the fixed summary/column header rows (via the
-  `processes` `scroll` action, preserving cursor/selection/filter/sort and
-  clamping at top/bottom; `info host_processes_scroll action=down|up
-  source=... seq=... kind=processes page=... rows=... table_rows=...
-  old_start=... new_start=... moved=... clamped=... no_mutation=... ok=...`),
+  view), Buffers, Describe Buffer, Describe Command, About, Messages, Docker
+  Containers/Details, Describe Key/ASCII utility views, and Test Buf (plus any
+  future persistent/display builtin). Shell/compile output views are editable
+  transient buffers (see "Editable shell/compile output buffers" below): they
+  keep the `q` bury override but route all other editable keys/selection/
+  pointer through the editor surface.
+  **Category rule:** every display/view buffer must provide `q` safe bury and
+  the usual scroll keys. Across these surfaces `q` buries the current buffer
+  via existing safe bury semantics (`host_service_bury_action` / service MRU
+  ring; never close/destroy/quit/discard state; single-buffer/no-context is a
+  deterministic no-op with structured `host_bury`/`*_close` logs), and the
+  usual scroll keys are line scroll `Up`/`Down`/`C-p`/`C-n`/`j`/`k` (plus
+  `n`/`p` where not reserved for surface semantics), page scroll
+  `Space`/`" "` down and `Backspace` up alongside `Page_Down`/`PageDown`/
+  `C-v` and `Page_Up`/`PageUp`/`A-v`, and `Home`/`A-<` top plus `End`/`A->`
+  bottom. Surface-specific exceptions preserve their meaning: Man keeps
+  `n`/`p` for next/previous section and VC uses `n`/`p` for hunk movement;
   Dir retains its intentional half-page viewport-only `Space`/`Backspace`
   (`host_dir_page ... mode=half`, no Dir cursor move) while `C-v`/`A-v`/Page
-  keys keep the Dir point/page behavior, Markdown/Samples page their
-  viewport and log `host_scroll`/`host_samples_scroll`, VC/Man/Options/
-  Buffers/Describe/About/Describe Command/Messages keep their existing
-  page-size conventions and structured `*_scroll`/`*_select` logs. Public
-  `describe-key` resolves `q` -> `bury`, `Space` -> `scroll down` and
-  `Backspace` -> `scroll up` on display surfaces (Dir/output keep their
-  surface-specific scroll commands), and the global page-scroll/describe-key
-  docs list these aliases. Display views are never made editable and route no
-  display key/typing into the Go editable core; shell/compile output views are
-  separate editable transient buffers (todo 154/155, see below).
+  keys keep the Dir point/page behavior; list views (Options, Buffers, Docker
+  Containers) move selection by line/page; top detail/log overlays keep local
+  `q` close; shell/compile output views remain editable transient buffers.
+  The shared `host_display_page_key_dir()` helper recognizes display page keys
+  only after editable/prompt/overlay dispatch, so editable buffers and prompts
+  keep Space/Backspace as text-edit keys, y/n confirmations and overlays keep
+  their local precedence (overlay `q` closes the overlay), and the Code
+  cockpit keeps its own `Space` row-select / `Enter` prompt / `q` question
+  bindings. Page/line steps follow each surface's legitimate viewport: top
+  pages/scrolls the process-table viewport below the fixed summary/column
+  header rows (via the `processes` `scroll` action, preserving
+  cursor/selection/filter/sort and clamping at top/bottom; `info
+  host_processes_scroll action=down|up|line-down|line-up|top|bottom
+  source=... seq=... kind=processes page=... rows=... table_rows=...
+  old_start=... new_start=... moved=... clamped=... no_mutation=... ok=...`),
+  Markdown/Samples scroll their viewport and log
+  `host_scroll`/`host_samples_scroll`, Test Buf logs `test_buf_scroll`, and
+  VC/Man/Options/Buffers/Describe/About/Describe Command/Messages/Docker/
+  Describe Key/ASCII keep their existing page-size conventions and structured
+  `*_scroll`/`*_select` logs. Public `describe-key` resolves `q` -> `bury`,
+  `Space` -> `scroll down` and `Backspace` -> `scroll up` on display surfaces
+  (Dir/output keep their surface-specific scroll commands), and the global
+  page-scroll/describe-key docs list these aliases. Display views are never
+  made editable and route no display key/typing into the Go editable core;
+  when adding a new display/view surface, implement this `q`/scroll contract,
+  extend `tests/160-display-buffer-keys.sh` (or its focused surface test), and
+  document any intentional exception here.
 - **Keyboard/text (`xkbcommon` path -> core)**: composed/UTF-8 text and normal
   printable chars go through `slice_insert` (`SLICE_EVENT_TYPE`, so prompt
   editing works); special keys map to core key tokens (`Enter`, `Tab`,
@@ -5074,8 +5088,9 @@ redaction and token non-leak.
 
 ## Persistent built-in pane buffers (todo 118)
 
-About, Options, Samples, Man, Buffers, Describe Buffer, Describe Cmd, Messages
-and VC are service-owned persistent `kind:"builtin"` view records (todo 098 in
+About, Options, Samples, Man, Buffers, Describe Buffer, Describe Cmd, Messages,
+Docker and Test Buf (plus VC) are service-owned persistent `kind:"builtin"` view
+records (todo 098 in
 `logic-go/PROTOCOL.md`): stable view ID, canonical kind/surface/title/read-only
 mode/restore policy, shared MRU ring and `layout`/tabs/panes entries. The
 service stores only identity/layout/ring/scroll and bounded live
@@ -7056,12 +7071,14 @@ are emitted for pointer/keyboard/script interactions, all four palettes,
 scale=2 private Weston, narrow/tiny, splits, partial/full redraw parity and
 core/no-service fallback.
 
-`Test Buf` behaves like a regular read-only persistent display buffer, not a
-destructive overlay: `Escape`/`C-g` are normal keyboard-quit keys (they never
-close/bury the buffer) and `q` is an ordinary unbound key (shared shrug), while
-standard display keys/actions remain (`Up`/`Down`/`C-n`/`C-p`/`j`/`k`/`n`/`p`,
-`Page_Up`/`Page_Down`/`A-v`/`C-v`, `Space`/`Backspace`, `Home`/`End`/`A-<`/
-`A->`, `C-l`, mouse wheel, and `g` refresh). Buffer lifecycle uses the normal
+`Test Buf` behaves like a regular read-only persistent display/view ("div")
+buffer, not a destructive overlay: `Escape`/`C-g` are normal keyboard-quit
+keys (they never close/bury the buffer), while `q` buries it through the
+display/view-buffer loose standard (`host_service_bury_action` in service mode
+or host close/bury UI in core) and the usual scroll keys work
+(`Up`/`Down`/`C-n`/`C-p`/`j`/`k`/`n`/`p`, `Page_Up`/`Page_Down`/`A-v`/`C-v`,
+`Space`/`Backspace`, `Home`/`End`/`A-<`/`A->`, `C-l`, mouse wheel, and `g`
+refresh). Buffer lifecycle uses the normal
 global commands and buffer ring: `C-x k`/`close buffer` and the pane modeline
 close `x` remove the service builtin record through close-buffer semantics,
 `C-x C-b` buries it while keeping the singleton record in the ring, `C-x b`

@@ -991,12 +991,12 @@ int host_markdown_key(Host *h, const ServiceViewEntry *e, const char *tok,
   if (!h || !e || !tok)
     return 0;
   if (strcmp(tok, "j") == 0 || strcmp(tok, "Down") == 0 ||
-      strcmp(tok, "C-n") == 0) {
+      strcmp(tok, "C-n") == 0 || strcmp(tok, "n") == 0) {
     host_scroll_by(h, 1);
     return 1;
   }
   if (strcmp(tok, "k") == 0 || strcmp(tok, "Up") == 0 ||
-      strcmp(tok, "C-p") == 0) {
+      strcmp(tok, "C-p") == 0 || strcmp(tok, "p") == 0) {
     host_scroll_by(h, -1);
     return 1;
   }

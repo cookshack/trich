@@ -1514,27 +1514,20 @@ int host_processes_toggle_mem_lines(Host *h, int visible, int has_visible,
  * `scroll` action (which clamps against max(1, paneRows - headerRows) and
  * preserves cursor/selection/filter/sort). Logs only structural counts, never
  * process rows, comm, PIDs, cmdlines, filters, or secrets. */
-static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
-                                    int dir, const char *tok,
-                                    const char *source) {
+static int host_processes_main_metrics(Host *h, const ServiceViewEntry *e,
+                                       const ServiceProcesses **out_pr,
+                                       int *out_table_rows,
+                                       int *out_total_rows,
+                                       int *out_old_start) {
   const ServiceView *v;
   const ServicePane *p = NULL;
   const ServiceProcesses *pr;
-  char kbuf[64];
-  char extra[64];
   int i;
   int content_rows;
   int header_rows;
   int table_rows;
   int total_rows;
   int old_start;
-  int max_start;
-  long long raw_target;
-  int target;
-  int clamped;
-  int moved;
-  int ok = 0;
-  const char *src = source && source[0] ? source : "key";
 
   if (!h || !h->svc || !e || !e->has_processes)
     return 0;
@@ -1551,7 +1544,8 @@ static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
         p = cand;
     }
   }
-  content_rows = p ? host_pane_content_rows(h, p) : (h->vis_rows > 0 ? h->vis_rows : 1);
+  content_rows = p ? host_pane_content_rows(h, p)
+                   : (h->vis_rows > 0 ? h->vis_rows : 1);
   if (content_rows < 1)
     content_rows = 1;
   header_rows = host_processes_header_rows(pr);
@@ -1560,8 +1554,39 @@ static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
     table_rows = 1;
   total_rows = pr->row_count > 0 ? pr->row_count : 0;
   old_start = pr->row_start > 0 ? pr->row_start : 0;
+  if (out_pr)
+    *out_pr = pr;
+  if (out_table_rows)
+    *out_table_rows = table_rows;
+  if (out_total_rows)
+    *out_total_rows = total_rows;
+  if (out_old_start)
+    *out_old_start = old_start;
+  return 1;
+}
+
+static int host_processes_main_scroll(Host *h, const ServiceViewEntry *e,
+                                      long long step, int page,
+                                      const char *action, const char *tok,
+                                      const char *source) {
+  char kbuf[64];
+  char extra[64];
+  int table_rows;
+  int total_rows;
+  int old_start;
+  int max_start;
+  long long raw_target;
+  int target;
+  int clamped;
+  int moved;
+  int ok = 0;
+  const char *src = source && source[0] ? source : "key";
+
+  if (!host_processes_main_metrics(h, e, NULL, &table_rows, &total_rows,
+                                   &old_start))
+    return 0;
   max_start = total_rows > table_rows ? total_rows - table_rows : 0;
-  raw_target = (long long)old_start + (long long)dir * table_rows;
+  raw_target = (long long)old_start + step;
   target = raw_target < 0 ? 0 : (raw_target > max_start ? max_start
                                                        : (int)raw_target);
   clamped = target != raw_target;
@@ -1578,11 +1603,28 @@ static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
   printf("info host_processes_scroll action=%s source=%s seq=%s "
          "kind=processes page=%d rows=%d table_rows=%d old_start=%d "
          "new_start=%d moved=%d clamped=%d no_mutation=%d ok=%d\n",
-         dir > 0 ? "down" : "up", src, kbuf, table_rows, total_rows,
-         table_rows, old_start, target, moved, clamped,
+         action ? action : (step > 0 ? "down" : "up"), src, kbuf, page,
+         total_rows, table_rows, old_start, target, moved, clamped,
          moved ? 0 : 1, moved ? (ok ? 1 : 0) : 1);
   fflush(stdout);
   return ok;
+}
+
+static int host_processes_main_page(Host *h, const ServiceViewEntry *e,
+                                    int dir, const char *tok,
+                                    const char *source) {
+  int table_rows;
+  int total_rows;
+  int old_start;
+
+  if (!host_processes_main_metrics(h, e, NULL, &table_rows, &total_rows,
+                                   &old_start))
+    return 0;
+  (void)total_rows;
+  (void)old_start;
+  return host_processes_main_scroll(h, e, (long long)dir * table_rows,
+                                    table_rows, dir > 0 ? "down" : "up", tok,
+                                    source);
 }
 
 int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
@@ -1646,6 +1688,25 @@ int host_processes_key(Host *h, const ServiceViewEntry *e, const char *tok,
       (void)host_processes_main_page(h, e, dir, tok, src);
       return 1;
     }
+  }
+  if (strcmp(tok, "Down") == 0 || strcmp(tok, "C-n") == 0 ||
+      strcmp(tok, "j") == 0 || strcmp(tok, "n") == 0) {
+    (void)host_processes_main_scroll(h, e, 1, 1, "line-down", tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "Up") == 0 || strcmp(tok, "C-p") == 0 ||
+      strcmp(tok, "k") == 0 || strcmp(tok, "p") == 0) {
+    (void)host_processes_main_scroll(h, e, -1, 1, "line-up", tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "Home") == 0 || strcmp(tok, "A-<") == 0) {
+    (void)host_processes_main_scroll(h, e, -0x7fffffffLL, 0, "top", tok, src);
+    return 1;
+  }
+  if (strcmp(tok, "End") == 0 || strcmp(tok, "A->") == 0) {
+    (void)host_processes_main_scroll(h, e, 0x7fffffffLL, 0, "bottom", tok,
+                                     src);
+    return 1;
   }
   if (strcmp(tok, "c") == 0) {
     (void)host_processes_toggle_command(h, NULL, src);

@@ -12411,22 +12411,59 @@ int host_samples_active(const Host *h) {
   return 1;
 }
 
-/* Display-buffer loose standard for the host-rendered Samples builtin
- * surface (todo 125): Space/page-down and Backspace/page-up scroll the model
- * viewport with the shared display page helper; q uses existing safe bury. */
-int host_samples_page_key(Host *h, const char *seq, const char *source) {
+/* Display/view ("div") buffer rule (todo 125): every non-editable buffer gets
+ * q bury and the usual scroll keys (line, page, Home/End). Host-rendered
+ * Samples uses this shared viewport helper for line and page movement. */
+static int host_samples_scroll_step(Host *h, long long step, int page,
+                                    const char *action, const char *seq,
+                                    const char *source) {
   char lines[HOST_DESCRIBE_MAX_LINES][HOST_DESCRIBE_LINE_CAP];
   const ServicePane *p;
   char kbuf[64];
-  int dir;
   int n;
   int rows;
-  int page;
   int old_scroll;
   int max_scroll;
+  long long raw_target;
   int target;
   int moved;
   int clamped;
+
+  p = host_special_target_pane(h);
+  rows = p ? host_pane_content_rows(h, p)
+           : (h->line_h > 0 ? (h->status_top - h->content_top) / h->line_h : 1);
+  if (rows < 1)
+    rows = 1;
+  n = host_samples_model_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
+  max_scroll = n > rows ? n - rows : 0;
+  old_scroll = p && p->first_line > 0 ? p->first_line : 0;
+  if (old_scroll > max_scroll)
+    old_scroll = max_scroll;
+  raw_target = (long long)old_scroll + step;
+  target = raw_target < 0 ? 0
+           : (raw_target > max_scroll ? max_scroll : (int)raw_target);
+  clamped = target != raw_target;
+  moved = target != old_scroll;
+  if (moved)
+    host_builtin_scroll_sync_ui(h, target, source ? source : "key");
+  log_escape_text(seq, kbuf, sizeof(kbuf));
+  printf("info host_samples_scroll action=%s source=%s seq=%s kind=samples "
+         "page=%d rows=%d lines=%d old_scroll=%d scroll=%d max_scroll=%d "
+         "moved=%d clamped=%d no_mutation=%d\n",
+         action ? action : "scroll", source ? source : "key", kbuf, page,
+         rows, n, old_scroll, target, max_scroll, moved, clamped,
+         moved ? 0 : 1);
+  fflush(stdout);
+  if (moved)
+    h->redraw_needed = 1;
+  return 1;
+}
+
+int host_samples_page_key(Host *h, const char *seq, const char *source) {
+  const ServicePane *p;
+  int dir;
+  int rows;
+  int page;
 
   if (!host_samples_active(h) || !seq || !seq[0])
     return 0;
@@ -12441,35 +12478,9 @@ int host_samples_page_key(Host *h, const char *seq, const char *source) {
   if (rows < 1)
     rows = 1;
   page = rows > 1 ? rows - 1 : 1;
-  n = host_samples_model_lines(h, lines, HOST_DESCRIBE_MAX_LINES);
-  max_scroll = n > rows ? n - rows : 0;
-  old_scroll = p && p->first_line > 0 ? p->first_line : 0;
-  if (old_scroll > max_scroll)
-    old_scroll = max_scroll;
-  target = old_scroll + (dir > 0 ? page : -page);
-  clamped = 0;
-  if (target < 0) {
-    target = 0;
-    clamped = 1;
-  }
-  else if (target > max_scroll) {
-    target = max_scroll;
-    clamped = 1;
-  }
-  moved = target != old_scroll;
-  if (moved)
-    host_builtin_scroll_sync_ui(h, target, source ? source : "key");
-  log_escape_text(seq, kbuf, sizeof(kbuf));
-  printf("info host_samples_scroll action=%s source=%s seq=%s kind=samples "
-         "page=%d rows=%d lines=%d old_scroll=%d scroll=%d max_scroll=%d "
-         "moved=%d clamped=%d no_mutation=%d\n",
-         dir > 0 ? "down" : "up", source ? source : "key", kbuf, page,
-         rows, n, old_scroll, target, max_scroll, moved, clamped,
-         moved ? 0 : 1);
-  fflush(stdout);
-  if (moved)
-    h->redraw_needed = 1;
-  return 1;
+  return host_samples_scroll_step(h, (long long)dir * page, page,
+                                  dir > 0 ? "down" : "up", seq,
+                                  source ? source : "key");
 }
 
 int host_samples_key(Host *h, const char *seq) {
@@ -12486,8 +12497,26 @@ int host_samples_key(Host *h, const char *seq) {
       host_special_dismiss_active(h, "key", "bury");
     return 1;
   }
+  if (strcmp(seq, "Down") == 0 || strcmp(seq, "C-n") == 0 ||
+      strcmp(seq, "j") == 0 || strcmp(seq, "n") == 0) {
+    host_samples_scroll_step(h, 1, 1, "line-down", seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "Up") == 0 || strcmp(seq, "C-p") == 0 ||
+      strcmp(seq, "k") == 0 || strcmp(seq, "p") == 0) {
+    host_samples_scroll_step(h, -1, 1, "line-up", seq, "key");
+    return 1;
+  }
   if (host_samples_page_key(h, seq, "key"))
     return 1;
+  if (strcmp(seq, "Home") == 0 || strcmp(seq, "A-<") == 0) {
+    host_samples_scroll_step(h, -0x7fffffff, 0, "top", seq, "key");
+    return 1;
+  }
+  if (strcmp(seq, "End") == 0 || strcmp(seq, "A->") == 0) {
+    host_samples_scroll_step(h, 0x7fffffff, 0, "bottom", seq, "key");
+    return 1;
+  }
   host_key_empty(h, seq, "key");
   return 1;
 }
@@ -13770,16 +13799,24 @@ int host_test_buf_key(Host *h, const char *seq) {
 
   if (!host_test_buf_active(h) || !seq)
     return 0;
-  /* Test Buf is a regular read-only display buffer: Escape/C-g are the
-   * normal keyboard-quit keys (clear transient state, never close/bury) and
-   * q is an ordinary unbound key routed through the shared shrug path. Close
-   * and bury remain explicit global commands (C-x k / C-x C-b / A-x). */
+  /* Test Buf is a regular read-only display/view ("div") buffer: Escape/C-g
+   * are the normal keyboard-quit keys (clear transient state, never
+   * close/bury), while q buries through the shared display-buffer rule
+   * (service ring in service mode, host close/bury UI in core). Close and
+   * explicit bury also remain available through C-x k / C-x C-b / A-x. */
   if (strcmp(seq, "Escape") == 0 || strcmp(seq, "Esc") == 0 ||
       strcmp(seq, "C-g") == 0) {
     if (h->host_prompt_active)
       host_prompt_clear(h, "cancel");
     h->pending_prefix[0] = '\0';
     h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(seq, "q") == 0) {
+    if (h->svc)
+      (void)host_service_bury_action(h, "key");
+    else
+      host_test_buf_close_ui(h, "key", "bury");
     return 1;
   }
   if (strcmp(seq, "g") == 0) {

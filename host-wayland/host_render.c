@@ -10202,11 +10202,12 @@ int host_scroll_page_key_dir(const char *seq) {
   return 0;
 }
 
-/* Uniform loose standard for non-editable display/view buffers (todo 125):
- * Space pages down and Backspace pages up alongside the existing C-v/A-v and
- * Page_Down/Page_Up aliases. Editable buffers and prompts keep Space/Backspace
- * as editing keys, so this helper is used only by display surfaces (never by
- * host_scroll_page_key_dir before editable dispatch). */
+/* Display/view ("div") buffer loose standard (todo 125): all non-editable
+ * display buffers provide q safe bury and the usual line/page/Home/End scroll
+ * keys; this helper recognizes the Space/Backspace page aliases alongside
+ * C-v/A-v and Page_Down/Page_Up. Editable buffers and prompts keep
+ * Space/Backspace as editing keys, so this helper is used only by display
+ * surfaces (never by host_scroll_page_key_dir before editable dispatch). */
 int host_display_page_key_dir(const char *seq) {
   int dir = host_scroll_page_key_dir(seq);
 
