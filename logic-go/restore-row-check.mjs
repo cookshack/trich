@@ -759,10 +759,10 @@ async function main() {
           const pSub = findSessionView(firstView, 'ses_sub')
 
           check(pSub && pSub.rows.map(x => x.id).join(',') ===
-            'empty,reattach,status',
+            'reattach,status',
             'pending sub rows mismatch: ' +
             JSON.stringify(pSub && pSub.rows.map(x => x.id)))
-          checkSelected(firstView, 'ses_sub', 0, 'empty',
+          checkSelected(firstView, 'ses_sub', 0, 'reattach',
             'pending default sub row state')
           const stP = await handle.rq('state')
 
@@ -1231,10 +1231,10 @@ async function main() {
         const pExt = findSessionView(first.view, 'ses_http')
 
         check(pExt && pExt.external.reattach === 'pending' &&
-          pExt.rows.map(x => x.id).join(',') === 'empty,reattach,status',
+          pExt.rows.map(x => x.id).join(',') === 'reattach,status',
           'http restored pending rows mismatch: ' +
           JSON.stringify(pExt && pExt.rows.map(x => x.id)))
-        checkSelected(first.view, 'ses_http', 2, 'status',
+        checkSelected(first.view, 'ses_http', 1, 'status',
           'http restored pending clamp')
         const stP = await restoreSvc.rq('state')
 
