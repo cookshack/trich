@@ -13268,6 +13268,9 @@ static void host_test_buf_log_tokens(Host *h, const char *source) {
 
   if (!pal)
     return;
+  printf("info test_buf_theme name=\"%s\" family=%s mode=%s source=%s\n",
+         host_test_buf_theme_name(h), host_theme_family_name(h),
+         host_theme_mode_name(h), source ? source : "");
   for (i = 0; i < HOST_TEST_BUF_SWATCH_ROWS; i++) {
     HostColor c = host_test_buf_token_color(pal, i);
 

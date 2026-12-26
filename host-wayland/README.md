@@ -7063,13 +7063,19 @@ spans, hover circle (syntax3 fill/text border to syntax2 hover), embedded
 `Nested DIV`/`Nested JS` panels, per-pane view-state resizable box with drag
 handle (split clones the cloning pane size), click-to-move box, thinking
 full/mid/zen procedural icons, light/dark design panels with clickable
-`some words`/`yell`/split-control/Dir icon/Dir nav targets, three swatch
-columns mapping the palette tokens (stacked for narrow panes), Color Picker
+`some words`/`yell`/split-control/Dir icon/Dir nav targets, a native Trich
+Theme Palette card (current theme name plus 33 native `HostPalette` roles
+such as `background`/`status_bg`/`prompt_bg`/`pane_focus_border`/`text_*`/
+`cursor`/`active_line`/`gutter_*`/`dir_*`/`selection_bg`/`diff_*` and
+`syntax.*`; each row shows the role name, swatch on background, swatch on
+status fill and exact `#rrggbb` values, stacked for narrow panes; legacy
+Electron CSS `--clr-*`/`--theme-clr-*` labels are not used), Color Picker
 lines `#red;`/`#FF0000;`/`#ff0000;`, A-Z large cells with rules, and
-`The End.`. Layout/geometry/sections/targets/tokens and bounded redacted logs
+`The End.`. Layout/geometry/sections/targets/theme+role logs and bounded redacted logs
 are emitted for pointer/keyboard/script interactions, all four palettes,
 scale=2 private Weston, narrow/tiny, splits, partial/full redraw parity and
-core/no-service fallback.
+core/no-service fallback; `info test_buf_theme name="Solarized Dark" ...` and
+native `test_buf_token` role logs replace legacy CSS token names.
 
 `Test Buf` behaves like a regular read-only persistent display/view ("div")
 buffer, not a destructive overlay: `Escape`/`C-g` are normal keyboard-quit

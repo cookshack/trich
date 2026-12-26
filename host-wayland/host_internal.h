@@ -4044,6 +4044,7 @@ void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
 const HostTestBufTarget *host_test_buf_target_at(
     const HostTestBufLayout *layout, int scroll, int row, int col);
 const char *host_test_buf_target_name(int kind);
+const char *host_test_buf_theme_name(const Host *h);
 const char *host_test_buf_token_name(int index);
 HostColor host_test_buf_token_color(const HostPalette *pal, int index);
 void host_test_buf_box_default(int content_cols, int *w, int *h);

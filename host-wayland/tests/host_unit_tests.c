@@ -2806,7 +2806,7 @@ static void test_test_buf_helpers(void) {
 
   host_test_buf_layout_build(&lay, 80, 0, 0, 0);
   CHECK_INT(lay.content_cols, 80, "testbuf layout cols");
-  CHECK_INT(lay.total_rows, 100, "testbuf layout total rows wide");
+  CHECK_INT(lay.total_rows, 101, "testbuf layout total rows wide");
   CHECK_INT(lay.swatches_stacked, 0, "testbuf swatches side by side wide");
   CHECK_INT(lay.box_w, 50, "testbuf default box width");
   CHECK_INT(lay.box_h, 4, "testbuf default box height");
@@ -2868,15 +2868,28 @@ static void test_test_buf_helpers(void) {
   host_test_buf_box_default(6, &id, &kind);
   CHECK(id >= 1 && kind == 4, "testbuf box default tiny clamps");
 
-  CHECK_STR(host_test_buf_token_name(0), "--theme-clr-base03",
-            "testbuf token 0");
-  CHECK_STR(host_test_buf_token_name(14), "--theme-clr-green",
-            "testbuf token 14");
-  CHECK_STR(host_test_buf_token_name(15), "--clr-text", "testbuf token 15");
-  CHECK_STR(host_test_buf_token_name(32), "--clr-scroll-fill",
-            "testbuf token 32");
+  CHECK_STR(host_test_buf_token_name(0), "background",
+            "testbuf native palette role 0");
+  CHECK_STR(host_test_buf_token_name(8), "text_dim",
+            "testbuf native palette role 8");
+  CHECK_STR(host_test_buf_token_name(24), "syntax.plain",
+            "testbuf native palette role 24");
+  CHECK_STR(host_test_buf_token_name(32), "syntax.error",
+            "testbuf native palette role 32");
   CHECK_STR(host_test_buf_token_name(-1), "", "testbuf token negative");
   CHECK_STR(host_test_buf_token_name(33), "", "testbuf token out of range");
+  memset(&h, 0, sizeof(h));
+  CHECK_STR(host_test_buf_theme_name(&h), "Solarized Dark",
+            "testbuf theme name solarized dark");
+  h.palette_id = 1;
+  CHECK_STR(host_test_buf_theme_name(&h), "Solarized Light",
+            "testbuf theme name solarized light");
+  h.palette_id = 2;
+  CHECK_STR(host_test_buf_theme_name(&h), "Modern Dark",
+            "testbuf theme name modern dark");
+  h.palette_id = 3;
+  CHECK_STR(host_test_buf_theme_name(&h), "Modern Light",
+            "testbuf theme name modern light");
 
   memset(&h, 0, sizeof(h));
   for (id = 0; id < 4; id++) {
@@ -2889,21 +2902,21 @@ static void test_test_buf_helpers(void) {
     CHECK(host_test_buf_token_color(pal, 0).r == pal->background.r &&
               host_test_buf_token_color(pal, 0).g == pal->background.g &&
               host_test_buf_token_color(pal, 0).b == pal->background.b,
-          "testbuf token base03 maps background");
-    CHECK(host_test_buf_token_color(pal, 6).r == pal->text_emph.r &&
-              host_test_buf_token_color(pal, 6).g == pal->text_emph.g &&
-              host_test_buf_token_color(pal, 6).b == pal->text_emph.b,
-          "testbuf token base3 maps text_emph");
-    CHECK(host_test_buf_token_color(pal, 7).r ==
-                  pal->syntax[SYN_CONSTANT].r &&
-              host_test_buf_token_color(pal, 24).r ==
+          "testbuf role 0 maps background");
+    CHECK(host_test_buf_token_color(pal, 9).r == pal->text_emph.r &&
+              host_test_buf_token_color(pal, 9).g == pal->text_emph.g &&
+              host_test_buf_token_color(pal, 9).b == pal->text_emph.b,
+          "testbuf role 9 maps text_emph");
+    CHECK(host_test_buf_token_color(pal, 26).r ==
+                  pal->syntax[SYN_KEYWORD].r &&
+              host_test_buf_token_color(pal, 27).r ==
                   pal->syntax[SYN_STRING].r &&
-              host_test_buf_token_color(pal, 25).r ==
-                  pal->syntax[SYN_KEYWORD].r,
-          "testbuf theme/clr tokens map palette syntax");
-    CHECK(host_test_buf_token_color(pal, 28).r == pal->cursor.r &&
-              host_test_buf_token_color(pal, 32).r == pal->pane_divider.r,
-          "testbuf clr point/scroll tokens map palette");
+              host_test_buf_token_color(pal, 24).r ==
+                  pal->syntax[SYN_PLAIN].r,
+          "testbuf native palette roles map palette syntax");
+    CHECK(host_test_buf_token_color(pal, 10).r == pal->cursor.r &&
+              host_test_buf_token_color(pal, 5).r == pal->pane_divider.r,
+          "testbuf native palette roles map cursor/divider");
     for (j = 0; j < HOST_TEST_BUF_SWATCH_ROWS; j++) {
       HostColor cj = host_test_buf_token_color(pal, j);
       int k;

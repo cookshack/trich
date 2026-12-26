@@ -120,6 +120,12 @@ function parseGeoms(text) {
   return { byPane, list, tokens }
 }
 
+function tokenRgb(tokens, name) {
+  for (const t of Object.values(tokens))
+    if (t.name === name) return t.rgb
+  fail('missing native palette role ' + name)
+}
+
 function parseSteps(text) {
   const steps = {}
   let pending = []
@@ -272,8 +278,8 @@ function sbThumb(g, scroll, scale) {
 function checkScrollbarPixels(P, g, tokens, scale, scroll, label) {
   const sb = g.sb
   const xmid = Math.floor((sb.x0 + sb.x1) / 2)
-  const statusBg = tokens[1].rgb
-  const dim = tokens[3].rgb
+  const statusBg = tokenRgb(tokens, 'status_bg')
+  const dim = tokenRgb(tokens, 'text_dim')
   const th = sbThumb(g, scroll, scale)
   checkPx(P, xmid, sb.y0 + 4 * scale, dim, label + ' scrollbar arrow')
   checkPx(P, xmid, Math.floor((th.y0 + th.y1) / 2), dim, label + ' scrollbar thumb')
@@ -408,9 +414,11 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin .*moved=1/, 'core scrollbar drag')
   mustRe(text, /info test_buf_scroll action=scroll pane=local .*moved=1 source=axis/, 'core scrollbar wheel sync')
   mustNotRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/, 'core q no longer shrugs')
-  mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=100 .*swatches_stacked=0/, 'core sections log')
+  mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=101 .*swatches_stacked=0/, 'core sections log')
   mustRe(text, /info test_buf_target name=circle section=2/, 'circle target log')
-  mustRe(text, /info test_buf_token index=32 name="--clr-scroll-fill"/, 'token 32 log')
+  mustRe(text, /info test_buf_token index=32 name="syntax.error"/, 'token 32 log')
+  mustRe(text, /info test_buf_theme name="Solarized Dark" family=solarized mode=dark/, 'core theme log')
+  mustNotRe(text, /--(?:theme-)?clr-/, 'core native palette names')
   mustRe(text, /info test_buf_hover active=1 target=circle pane=/, 'hover circle log')
   mustRe(text, /info test_buf_hover active=0 target=none pane=- source=leave/, 'leave hover log')
   for (const [desc, re] of [
@@ -433,9 +441,9 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
     ['yell1', /info host_yell/],
     ['close c-x k', /info test_buf_close action=close .*source=key/],
     ['bury c-x c-b', /info test_buf_close action=bury .*source=key/],
-    ['scroll moved', /info test_buf_scroll action=scroll pane=local delta=\d+ lines=100 .*moved=1 source=key/],
-    ['scroll end', /info test_buf_scroll action=scroll pane=local delta=2147483647 lines=102 scroll=83 /],
-    ['scroll home', /info test_buf_scroll action=scroll pane=local delta=-2147483647 lines=102 scroll=0 /]
+    ['scroll moved', /info test_buf_scroll action=scroll pane=local delta=\d+ lines=101 .*moved=1 source=key/],
+    ['scroll end', /info test_buf_scroll action=scroll pane=local delta=2147483647 lines=103 scroll=84 /],
+    ['scroll home', /info test_buf_scroll action=scroll pane=local delta=-2147483647 lines=103 scroll=0 /]
   ]) mustRe(text, re, desc)
   const yellN = (text.match(/info host_yell/g) || []).length
   if (yellN < 2) fail('core expected >=2 yell logs got ' + yellN)
@@ -450,9 +458,9 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustNotRe(text, /secret|SECRET|TB201_SECRET/i, 'core secret redaction')
   mustNotRe(text, /script_step .*response_ok=0/, 'core rejected script step')
 
-  const sy3 = tokens[24].rgb
-  const sy2 = tokens[25].rgb
-  const bg = tokens[0].rgb
+  const sy3 = tokenRgb(tokens, 'syntax.string')
+  const sy2 = tokenRgb(tokens, 'syntax.keyword')
+  const bg = tokenRgb(tokens, 'background')
   const Popen = readPpm(ppmPath(stepsDir, steps.axenter))
   const Phover = readPpm(ppmPath(stepsDir, steps.hover))
   const Pleave = readPpm(ppmPath(stepsDir, steps.leave))
@@ -477,7 +485,7 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
     const xmid = Math.floor((g.sb.x0 + g.sb.x1) / 2)
     if (oldTh.y1 < newTh.y0 || oldTh.y0 > newTh.y1)
       checkPx(Pscroll, xmid, Math.floor((oldTh.y0 + oldTh.y1) / 2),
-        tokens[1].rgb, 'core scrollbar old thumb cleared')
+        tokenRgb(tokens, 'status_bg'), 'core scrollbar old thumb cleared')
   }
   const P1 = readPpm(ppmPath(stepsDir, steps.move1)).raw
   const P2 = readPpm(ppmPath(stepsDir, steps.movecmd)).raw
@@ -501,7 +509,7 @@ function genPaletteScript(outScript) {
 
 function swatchSample(g, i, col, scroll) {
   const sec = sectionsNeed(g)
-  const row = sec.design_row + 15 + i
+  const row = sec.design_row + 16 + i
   if (row < scroll || row >= scroll + g.rows) return null
   const cols = g.cols
   const colW = Math.floor(cols / 3)
@@ -524,7 +532,7 @@ function valPalette(outFile, stepsDir, theme, width, height) {
   const g = Object.values(byPane)[0]
   if (!g) fail('palette ' + theme + ' missing geometry')
   const sec = sectionsNeed(g)
-  if (sec.total_rows !== 100 || sec.swatches_stacked !== 0)
+  if (sec.total_rows !== 101 || sec.swatches_stacked !== 0)
     fail('palette ' + theme + ' layout unexpected rows=' + sec.total_rows +
       ' stacked=' + sec.swatches_stacked)
   if (Object.keys(tokens).length !== 33)
@@ -532,7 +540,7 @@ function valPalette(outFile, stepsDir, theme, width, height) {
   const parsed = parseSteps(text)
   const scrolls = stepScrolls(parsed)
   const found = [new Set(), new Set(), new Set()]
-  const bg = tokens[0].rgb
+  const bg = tokenRgb(tokens, 'background')
   checkScrollbarGeom(g, 'palette ' + theme)
   for (let i = 1; i <= parsed.max; i++) {
     const P = readPpm(ppmPath(stepsDir, i))
@@ -580,7 +588,7 @@ function valNarrow(outFile, stepsDir, width, height, label) {
   if (g.cols >= 60) fail(label + ' expected narrow cols got ' + g.cols)
   const alphaCols = Math.max(1, Math.min(13, Math.floor(g.cols / 4)))
   const gridRows = Math.ceil(26 / alphaCols) * 2
-  const expectedRows = 36 + (14 + (1 + 33) * 3) + 1 + 4 + 1 +
+  const expectedRows = 36 + (14 + 1 + (1 + 33) * 3) + 1 + 4 + 1 +
     (3 + gridRows) + 1 + 2
   if (sec.total_rows !== expectedRows)
     fail(label + ' expected stacked rows ' + expectedRows + ' got ' +
@@ -591,7 +599,7 @@ function valNarrow(outFile, stepsDir, width, height, label) {
   mustRe(text, /info test_buf_scroll action=scroll .*moved=1/, label + ' scroll')
   checkScrollbarGeom(g, label)
   const parsed = parseSteps(text)
-  const bg = tokens[0].rgb
+  const bg = tokenRgb(tokens, 'background')
   for (let i = 1; i <= parsed.max; i++) {
     const P = readPpm(ppmPath(stepsDir, i))
     if (P.w !== width || P.h !== height)
@@ -721,8 +729,8 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   const { byPane, tokens } = parseGeoms(text)
   const g = Object.values(byPane)[gPaneFromText(text)] || Object.values(byPane)[0]
   const steps = JSON.parse(read(stepsJson))
-  mustRe(text, /info test_buf_open ok=1 active=1 pane=pane-0 lines=100 .*refreshed=0/, 'svc open fresh')
-  mustRe(text, /info test_buf_open ok=1 active=1 pane=pane-0 lines=100 .*refreshed=1/, 'svc open reuse')
+  mustRe(text, /info test_buf_open ok=1 active=1 pane=pane-0 lines=101 .*refreshed=0/, 'svc open fresh')
+  mustRe(text, /info test_buf_open ok=1 active=1 pane=pane-0 lines=101 .*refreshed=1/, 'svc open reuse')
   mustRe(text, /info test_buf_close action=bury pane=pane-0/, 'svc bury')
   mustRe(text, /info test_buf_close action=close /, 'svc close')
   mustRe(text, /info test_buf_close action=close .*source=pointer/, 'svc modeline close')
@@ -776,10 +784,10 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   mustNotRe(text, /response_ok=0/, 'svc main rejected step')
   mustNotRe(text, /^info service_response .*ok=0/m, 'svc main service error')
 
-  const bg = tokens[0].rgb
-  const fill = tokens[1].rgb
-  const sy3 = tokens[24].rgb
-  const sy2 = tokens[25].rgb
+  const bg = tokenRgb(tokens, 'background')
+  const fill = tokenRgb(tokens, 'status_bg')
+  const sy3 = tokenRgb(tokens, 'syntax.string')
+  const sy2 = tokenRgb(tokens, 'syntax.keyword')
   const cp = coords(g, needTarget(g, 'circle'), 0, false)
   const Popen = readPpm(ppmPath(stepsDir, steps.open))
   const Phover = readPpm(ppmPath(stepsDir, steps.hover))
@@ -933,8 +941,8 @@ function valSvcSplit(outFile, stepsDir, stepsJson, probe) {
   mustRe(text, /info window_request .*op=pane .*"action":"split"/, 'split request')
   mustNotRe(text, /response_ok=0/, 'split rejected')
   mustNotRe(text, /^info service_response .*ok=0/m, 'split service error')
-  const bg = tokens[0].rgb
-  const fill = tokens[1].rgb
+  const bg = tokenRgb(tokens, 'background')
+  const fill = tokenRgb(tokens, 'status_bg')
   const moveRow = (p0.sections.move_row + 1) + 0.5 + 0.5 // inner box center row = move_row+1.5
   const rowAbs = p0.sections.move_row + 1.5
   function moveProbeX(g, side) {
@@ -1150,10 +1158,20 @@ must_not "$TB_DIR/core-int/err" 'TB201_SECRET' 'core err secret redaction'
 # =====================================================================
 node "$HELPER" gen-palette "$TB_DIR/script-palette.txt"
 for theme in dark light modern-dark modern-light; do
+  case "$theme" in
+    dark) tname="Solarized Dark" ;;
+    light) tname="Solarized Light" ;;
+    modern-dark) tname="Modern Dark" ;;
+    modern-light) tname="Modern Light" ;;
+  esac
   run_core "palette-$theme" "$TB_DIR/script-palette.txt" 800 400 "$theme"
   node "$HELPER" val-palette "$TB_DIR/palette-$theme/out" \
     "$TB_DIR/palette-$theme/steps" "$theme" 800 400
-  must "$TB_DIR/palette-$theme/out" "info test_buf_token index=0 name=\"--theme-clr-base03\"" "palette $theme token log"
+  must "$TB_DIR/palette-$theme/out" "info test_buf_theme name=\"$tname\"" "palette $theme theme log"
+  must "$TB_DIR/palette-$theme/out" 'info test_buf_token index=0 name="background"' "palette $theme token 0 log"
+  must "$TB_DIR/palette-$theme/out" 'info test_buf_token index=32 name="syntax.error"' "palette $theme token 32 log"
+  must_not "$TB_DIR/palette-$theme/out" '--clr-' "palette $theme legacy clr label"
+  must_not "$TB_DIR/palette-$theme/out" '--theme-clr-' "palette $theme legacy theme label"
   must_not "$TB_DIR/palette-$theme/out" 'TB201_SECRET' "palette $theme secret"
 done
 node - "$TB_DIR" <<'NODE'
@@ -1170,6 +1188,10 @@ function tokens(theme) {
     if (m) map[Number(m[1])] = { name: m[2], rgb: [Number(m[3]), Number(m[4]), Number(m[5])] }
   }
   if (Object.keys(map).length !== 33) fail(theme + ' token count ' + Object.keys(map).length)
+  if (map[0].name !== 'background' || map[32].name !== 'syntax.error')
+    fail(theme + ' native palette role endpoints ' + map[0].name + '/' + map[32].name)
+  for (let i = 0; i < 33; i++)
+    if (/^--/.test(map[i].name)) fail(theme + ' legacy CSS label ' + map[i].name)
   return map
 }
 const t = {}

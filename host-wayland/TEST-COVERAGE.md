@@ -481,7 +481,7 @@ Fast tier skips `logic-go-test`, `agent-cli-socket-demo`, `host-wayland-check`,
   `C-x k`/modeline close remove, `C-x C-b` bury keeps ring record, `C-x b`
   and Buffers list/activate switch back, split shared move state + per-pane
   scroll/resize clone), direct service `builtin surface:"test-buf"` reconnect
-  persistence, all four palettes with 33x2 swatch PPM token mapping,
+  persistence, all four palettes with 33x2 native Theme Palette role swatch/hex PPM mapping and `test_buf_theme`/native role logs (no legacy `--clr-*` labels),
   narrow/tiny stacked layout, scale2 private Weston, real right-edge vertical
   scrollbar geometry/colors/PPM arrow+thumb+track/click/drag/key scroll sync
   and partial/full redraw PPM parity, shared About builtin scrollbar gap

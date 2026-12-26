@@ -18570,28 +18570,36 @@ const char *host_test_buf_target_name(int kind) {
   }
 }
 
-static const char *const tb_theme_token_names[15] = {
-  "--theme-clr-base03", "--theme-clr-base02", "--theme-clr-base01",
-  "--theme-clr-base00", "--theme-clr-base1",  "--theme-clr-base2",
-  "--theme-clr-base3",  "--theme-clr-yellow", "--theme-clr-orange",
-  "--theme-clr-red",    "--theme-clr-magenta", "--theme-clr-violet",
-  "--theme-clr-blue",   "--theme-clr-cyan",   "--theme-clr-green",
+/* Native Trich palette roles (the shared HostPalette registry), not legacy
+ * Electron CSS custom-property names: a compact semantic summary of the
+ * current theme surfaced by Test Buf's Palette card. */
+static const char *const tb_native_palette_roles[HOST_TEST_BUF_SWATCH_ROWS] = {
+  "background",       "status_bg",       "status_border",
+  "prompt_bg",        "prompt_border",   "pane_divider",
+  "pane_focus_border", "text_primary",   "text_dim",
+  "text_emph",        "cursor",          "active_line",
+  "active_line_dim",  "gutter_bg",       "gutter_fg",
+  "gutter_active_fg", "dir_selected_bg", "selection_bg",
+  "diff_add_bg",      "diff_del_bg",     "diff_replace_bg",
+  "dir_dir",          "dir_file",        "dir_link",
+  "syntax.plain",     "syntax.comment",  "syntax.keyword",
+  "syntax.string",    "syntax.number",   "syntax.type",
+  "syntax.function",  "syntax.constant", "syntax.error",
 };
 
-static const char *const tb_clr_token_names[18] = {
-  "--clr-text",        "--clr-text-light", "--clr-fill",
-  "--clr-light",       "--clr-nb3",        "--clr-nb0",
-  "--clr-emph",        "--clr-syntax5",    "--clr-syntax4",
-  "--clr-syntax3",     "--clr-syntax2",    "--clr-syntax1",
-  "--clr-syntax0",     "--clr-point",      "--clr-point-border",
-  "--clr-point-current", "--clr-scroll",   "--clr-scroll-fill",
-};
+const char *host_test_buf_theme_name(const Host *h) {
+  switch (host_theme_palette_id(h)) {
+  case TRICH_PALETTE_SOLARIZED_DARK: return "Solarized Dark";
+  case TRICH_PALETTE_SOLARIZED_LIGHT: return "Solarized Light";
+  case TRICH_PALETTE_MODERN_DARK: return "Modern Dark";
+  case TRICH_PALETTE_MODERN_LIGHT: return "Modern Light";
+  default: return "Solarized Dark";
+  }
+}
 
 const char *host_test_buf_token_name(int index) {
-  if (index >= 0 && index < 15)
-    return tb_theme_token_names[index];
-  if (index >= 15 && index < HOST_TEST_BUF_SWATCH_ROWS)
-    return tb_clr_token_names[index - 15];
+  if (index >= 0 && index < HOST_TEST_BUF_SWATCH_ROWS)
+    return tb_native_palette_roles[index];
   return "";
 }
 
@@ -18604,36 +18612,36 @@ HostColor host_test_buf_token_color(const HostPalette *pal, int index) {
   case 0: return pal->background;
   case 1: return pal->status_bg;
   case 2: return pal->status_border;
-  case 3: return pal->text_dim;
-  case 4: return pal->gutter_fg;
-  case 5: return pal->text_primary;
-  case 6: return pal->text_emph;
-  case 7: return pal->syntax[SYN_CONSTANT];
-  case 8: return pal->syntax[SYN_FUNCTION];
-  case 9: return pal->syntax[SYN_ERROR];
-  case 10: return pal->syntax[SYN_COMMENT];
-  case 11: return pal->syntax[SYN_NUMBER];
-  case 12: return pal->syntax[SYN_TYPE];
-  case 13: return pal->syntax[SYN_KEYWORD];
-  case 14: return pal->syntax[SYN_STRING];
-  case 15: return pal->text_primary;
-  case 16: return pal->text_dim;
-  case 17: return pal->status_bg;
-  case 18: return pal->prompt_bg;
-  case 19: return pal->dir_selected_bg;
-  case 20: return pal->selection_bg;
-  case 21: return pal->text_emph;
-  case 22: return pal->syntax[5];
-  case 23: return pal->syntax[4];
-  case 24: return pal->syntax[3];
-  case 25: return pal->syntax[2];
-  case 26: return pal->syntax[1];
-  case 27: return pal->syntax[0];
-  case 28: return pal->cursor;
-  case 29: return pal->pane_focus_border;
-  case 30: return pal->active_line;
-  case 31: return pal->overlay_border;
-  case 32: return pal->pane_divider;
+  case 3: return pal->prompt_bg;
+  case 4: return pal->prompt_border;
+  case 5: return pal->pane_divider;
+  case 6: return pal->pane_focus_border;
+  case 7: return pal->text_primary;
+  case 8: return pal->text_dim;
+  case 9: return pal->text_emph;
+  case 10: return pal->cursor;
+  case 11: return pal->active_line;
+  case 12: return pal->active_line_dim;
+  case 13: return pal->gutter_bg;
+  case 14: return pal->gutter_fg;
+  case 15: return pal->gutter_active_fg;
+  case 16: return pal->dir_selected_bg;
+  case 17: return pal->selection_bg;
+  case 18: return pal->diff_add_bg;
+  case 19: return pal->diff_del_bg;
+  case 20: return pal->diff_replace_bg;
+  case 21: return pal->dir_dir;
+  case 22: return pal->dir_file;
+  case 23: return pal->dir_link;
+  case 24: return pal->syntax[SYN_PLAIN];
+  case 25: return pal->syntax[SYN_COMMENT];
+  case 26: return pal->syntax[SYN_KEYWORD];
+  case 27: return pal->syntax[SYN_STRING];
+  case 28: return pal->syntax[SYN_NUMBER];
+  case 29: return pal->syntax[SYN_TYPE];
+  case 30: return pal->syntax[SYN_FUNCTION];
+  case 31: return pal->syntax[SYN_CONSTANT];
+  case 32: return pal->syntax[SYN_ERROR];
   default: return pal->text_primary;
   }
 }
@@ -18897,9 +18905,9 @@ void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
   tb_add_design_targets(&l, l.design_row + 8, text_x, 1);
   l.swatches_stacked = content_cols < 72;
   if (l.swatches_stacked)
-    l.design_h = 14 + (1 + HOST_TEST_BUF_SWATCH_ROWS) * 3;
+    l.design_h = 14 + 1 + (1 + HOST_TEST_BUF_SWATCH_ROWS) * 3;
   else
-    l.design_h = 14 + 1 + HOST_TEST_BUF_SWATCH_ROWS;
+    l.design_h = 14 + 2 + HOST_TEST_BUF_SWATCH_ROWS;
   row += l.design_h + 1;
 
   /* 8. Color Picker test lines. */
@@ -19648,22 +19656,9 @@ static void tb_draw_design_panel(const TB *c, int panel_row, int dark) {
   }
 }
 
-static void tb_draw_swatch_row(const TB *c, int abs_row, int col,
-                               int swatch_cols, int show_swatch,
-                               HostColor label_color, int dark_col,
-                               HostColor bg, int col_x1) {
-  const HostPalette *pal = c->pal;
-  int token = abs_row; /* caller passes row offset token index separately */
-
-  (void)token;
-  (void)pal;
-  (void)col;
-  (void)swatch_cols;
-  (void)show_swatch;
-  (void)label_color;
-  (void)dark_col;
-  (void)bg;
-  (void)col_x1;
+static void tb_swatch_hex(HostColor c, char out[8]) {
+  snprintf(out, 8, "#%02x%02x%02x", (unsigned)c.r, (unsigned)c.g,
+           (unsigned)c.b);
 }
 
 static void tb_draw_swatches(const TB *c) {
@@ -19672,14 +19667,17 @@ static void tb_draw_swatches(const TB *c) {
   int sw_start = c->lay->design_row + 14;
   int i;
   int stacked = c->lay->swatches_stacked;
+  char theme[96];
+
+  snprintf(theme, sizeof(theme), "Palette: %s", host_test_buf_theme_name(c->h));
+  tb_text_centered(c, sw_start, theme, pal->text_emph);
 
   if (stacked) {
     int g;
+    const char *titles[3] = { "Role", "On background", "On fill" };
 
     for (g = 0; g < 3; g++) {
-      int gh_row = sw_start + g * (1 + HOST_TEST_BUF_SWATCH_ROWS);
-      const char *title = g == 0 ? "Names"
-                                 : (g == 1 ? "Swatches" : "Swatches (dark)");
+      int gh_row = sw_start + 1 + g * (1 + HOST_TEST_BUF_SWATCH_ROWS);
       HostColor bg = g == 2 ? pal->status_bg : pal->background;
       HostColor label = g == 2 ? pal->text_emph : pal->text_primary;
 
@@ -19689,7 +19687,7 @@ static void tb_draw_swatches(const TB *c) {
                                             HOST_TEST_BUF_SWATCH_ROWS),
                 bg, c->x0, c->content_y0, c->x1, c->content_bottom);
       }
-      tb_text_at(c, 1, gh_row, title, pal->text_emph);
+      tb_text_at(c, 1, gh_row, titles[g], pal->text_emph);
       for (i = 0; i < HOST_TEST_BUF_SWATCH_ROWS; i++) {
         int tr = gh_row + 1 + i;
         const char *name = host_test_buf_token_name(i);
@@ -19699,6 +19697,7 @@ static void tb_draw_swatches(const TB *c) {
         }
         else {
           HostColor sc = host_test_buf_token_color(pal, i);
+          char hex[8];
           int s_x = tb_col_x(c, 1);
           int s_y = tb_row_y(c, tr) + 2 * c->s;
           int s_w = (int)llround(3.0 * c->h->cell_w);
@@ -19706,25 +19705,27 @@ static void tb_draw_swatches(const TB *c) {
 
           if (s_h < 2)
             s_h = 2;
+          tb_swatch_hex(sc, hex);
           tb_fill(c->b, s_x, s_y, s_x + s_w, s_y + s_h, sc, c->x0,
                   c->content_y0, c->x1, c->content_bottom);
           tb_box(c->b, s_x, s_y, s_x + s_w, s_y + s_h, 1 * c->s, sc,
                  g == 2 ? pal->text_dim : pal->status_border, c->x0,
                  c->content_y0, c->x1, c->content_bottom);
-          tb_text_at(c, 5, tr, name, label);
+          tb_text_at(c, 5, tr, hex, label);
         }
       }
     }
     return;
   }
 
-  /* Three side-by-side columns. */
+  /* Three side-by-side columns: role name, swatch on background, swatch on
+   * the status/fill surface, with exact #rrggbb values beside each swatch. */
   {
     int col_w = cols / 3;
     int col_x[3];
     int col_w_use[3];
     int sw_cols;
-    const char *titles[3] = { "Names", "Swatches", "Swatches (dark)" };
+    const char *titles[3] = { "Role", "On background", "On fill" };
 
     if (col_w < 1)
       col_w = 1;
@@ -19740,18 +19741,20 @@ static void tb_draw_swatches(const TB *c) {
     if (sw_cols > col_w_use[1] - 1)
       sw_cols = 1;
     for (i = 0; i < 3; i++)
-      tb_text_at(c, col_x[i] + 1, sw_start, titles[i],
+      tb_text_at(c, col_x[i] + 1, sw_start + 1, titles[i],
                  i == 2 ? pal->text_emph : pal->text_dim);
-    tb_fill(c->b, tb_col_x(c, col_x[2]), tb_row_y(c, sw_start),
+    tb_fill(c->b, tb_col_x(c, col_x[2]), tb_row_y(c, sw_start + 1),
             tb_col_x(c, col_x[2] + col_w_use[2]),
-            tb_row_y(c, sw_start + 1 + HOST_TEST_BUF_SWATCH_ROWS),
+            tb_row_y(c, sw_start + 2 + HOST_TEST_BUF_SWATCH_ROWS),
             pal->status_bg, c->x0, c->content_y0, c->x1, c->content_bottom);
     for (i = 0; i < HOST_TEST_BUF_SWATCH_ROWS; i++) {
-      int tr = sw_start + 1 + i;
+      int tr = sw_start + 2 + i;
       const char *name = host_test_buf_token_name(i);
       HostColor sc = host_test_buf_token_color(pal, i);
+      char hex[8];
       int j;
 
+      tb_swatch_hex(sc, hex);
       tb_text_at(c, col_x[0] + 1, tr, name, pal->text_primary);
       for (j = 1; j < 3; j++) {
         int s_x = tb_col_x(c, col_x[j] + 1);
@@ -19774,7 +19777,7 @@ static void tb_draw_swatches(const TB *c) {
           int yy = tb_row_y(c, tr);
           double baseline = (double)yy + (double)c->h->ascent_px;
 
-          draw_text_run(c->h, c->b, name, strlen(name),
+          draw_text_run(c->h, c->b, hex, strlen(hex),
                         (double)tb_col_x(c, label_col), baseline, lx0,
                         c->content_y0, lx1, c->content_bottom, label, 0);
         }
@@ -19920,5 +19923,4 @@ void host_test_buf_draw_rich(Host *h, ShmBuffer *b,
   tb_draw_picker(&c);
   tb_draw_alpha(&c);
   tb_draw_end(&c);
-  (void)tb_draw_swatch_row;
 }
