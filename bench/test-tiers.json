@@ -156,7 +156,9 @@
       "199-modeline-dir-link.sh",
       "200-initial-window-presentation.sh",
       "201-code-per-dir.sh",
-      "202-test-buf.sh"
+      "202-test-buf.sh",
+      "203-code-tooltip-meta.sh",
+      "204-code-busy-wave.sh"
     ],
     "toplevel_scripts": [
       "test-clipboard.sh",
@@ -297,7 +299,9 @@
       "199-modeline-dir-link.sh",
       "200-initial-window-presentation.sh",
       "201-code-per-dir.sh",
-      "202-test-buf.sh"
+      "202-test-buf.sh",
+      "203-code-tooltip-meta.sh",
+      "204-code-busy-wave.sh"
     ],
     "fast_with_toplevel": false,
     "counts": {
