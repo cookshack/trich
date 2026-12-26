@@ -5864,7 +5864,7 @@ static int host_quit_open_dirty_prompt(Host *h, int restart,
 static int host_quit_cancels_code_prompt(const Host *h) {
   const char *k;
 
-  if (!h || !h->host_prompt_active || !h->host_prompt_kind)
+  if (!h || !h->host_prompt_active)
     return 0;
   k = h->host_prompt_kind;
   return strcmp(k, "code-prompt") == 0 || strcmp(k, "code-steer") == 0 ||
