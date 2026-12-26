@@ -677,7 +677,8 @@ async function scenarioSemanticSuccess(tempRoot) {
   check(r.ok === true && r.adapter === 'fake-opencode' &&
         r.action === 'session.prompt' && r.delivery === 'steer' &&
         r.session_id === 'ses_main' && typeof r.submission_id === 'string' &&
-        findSessionView(r.view, 'ses_main').external.prompt.last === 'Run semantic prompt' &&
+        findSessionView(r.view, 'ses_main').external.prompt.queued.some(
+          q => q.text === 'Run semantic prompt') &&
         r.audit && r.audit.actor === actor,
         'code-prompt mismatch: ' + JSON.stringify(r).slice(0, 350))
   r = await step({ op: 'code-steer', session: 'ses_main', text: 'Steer semantic' },
