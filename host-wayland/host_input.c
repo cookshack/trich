@@ -3105,6 +3105,10 @@ static int host_key_global_prefix_token(const Host *h, const char *seq) {
   if (strcmp(seq, "C-x") == 0 || strcmp(seq, "C-h") == 0 ||
       strcmp(seq, "C-c") == 0 || strcmp(seq, "A-g") == 0)
     return 1;
+  /* Todo 173 integration: after freeing C-x v from Code steer, keep C-x v
+   * as the VC prefix token for all service contexts (C-x v L/l/S/s/=/v/o...). */
+  if (strcmp(seq, "C-x v") == 0 && h && h->svc)
+    return 1;
   if (h && h->svc && !h->host_prompt_active &&
       !host_special_on_active_pane((Host *)h) &&
       (strcmp(seq, "C-u") == 0 || strcmp(seq, "C-u C-x") == 0 ||
