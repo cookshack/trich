@@ -1408,8 +1408,10 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return strcmp(surface, "output") == 0;
   if (host_cmd_name_is_docker_surface(cmd->name))
     return strcmp(surface, "docker") == 0;
+  if (strcmp(surface, "test-buf") == 0)
+    return (cmd->surfaces & HOST_SURF_TEST_BUF) != 0;
   if (cmd->surfaces == HOST_SURF_TEST_BUF)
-    return strcmp(surface, "test-buf") == 0;
+    return 0;
   if ((cmd->surfaces & HOST_SURF_EDITABLE) != 0 &&
       (cmd->surfaces & (HOST_SURF_DIR | HOST_SURF_CODE | HOST_SURF_GLOBAL |
                         HOST_SURF_CORE | HOST_SURF_OUTPUT |
@@ -1492,6 +1494,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
               strcmp(surface, "markdown") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
+              strcmp(surface, "test-buf") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll down";
     else if (strcmp(key, "Backspace") == 0 &&
@@ -1499,6 +1502,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
               strcmp(surface, "markdown") == 0 ||
               strcmp(surface, "docker") == 0 ||
               strcmp(surface, "docker-details") == 0 ||
+              strcmp(surface, "test-buf") == 0 ||
               strcmp(surface, "service") == 0))
       alias = "scroll up";
     if (alias) {
@@ -1517,6 +1521,7 @@ static const HostCommand *host_describe_find_command(const Host *h,
        strcmp(surface, "markdown") == 0 ||
        strcmp(surface, "docker") == 0 ||
        strcmp(surface, "docker-details") == 0 ||
+       strcmp(surface, "test-buf") == 0 ||
        strcmp(surface, "output") == 0 ||
        strcmp(surface, "service") == 0)) {
     const HostCommand *bury = host_command_find_any((Host *)h, "bury");

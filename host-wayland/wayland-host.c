@@ -1050,6 +1050,7 @@ static void usage(const char *argv0) {
           "                       (man UI: man open [page [section]]|query|submit|run|wait|timeout|next|prev|section-next|section-prev|section|link-next|link-prev|open-link|scroll|refresh|cancel|close|status)\n"
           "                       (vc UI: vc open <info|status|log|diff> [path] [mode]|wait [ms]|timeout <ms>|next|prev|hunk <n>|open [n]|scroll up|down|page-up|page-down|top|bottom [n]|refresh|bury|cancel|close|status)\n"
           "                       (samples: samples open|status; opens samples Dir in the current pane)\n"
+          "                       (test-buf: test-buf open|close|bury|status|refresh|move|next|prev|page-down|page-up|top|bottom)\n"
           "                       (options UI: options open|list|next|prev|select <n|name>|toggle [name]|detail [name]|expand|collapse|refresh|close|status)\n"
           "                       (dir UI: dir refresh|up|back|move <d>|select <i>|sort <v>|filter <v>|open|create|mkdir|rename|copy|delete|mark|clear-marks|reveal|show-hidden [bool]|show-backups [bool]|chmod <mode> [path]|touch [path]|link <dest>|<target> <dest>)\n"
           "                       (top UI: top [split [vertical|horizontal]]|top-sort <key> [asc|desc]|top-filter <text>|top-clear-filter|top-move <delta>|top-select <row|id:<row_id>>|top-refresh|top-tick|top-close|top-toggle-command [full|comm]|top-detail [close|next|prev|scroll N]|top-copy [pid|detail]|top-focus-session|top-open-log|top-log [close|next|prev|scroll N])\n"
@@ -4977,6 +4978,8 @@ static int run_host_script(Host *h) {
           strcmp(cmd_copy, "buffers") == 0 ||
           strcmp(cmd_copy, "describe-buffer") == 0 ||
           strcmp(cmd_copy, "about") == 0 ||
+          strcmp(cmd_copy, "test-buf") == 0 ||
+          strcmp(cmd_copy, "testbuf") == 0 ||
           strcmp(cmd_copy, "describe-command") == 0) {
         char *cp = rest;
         char act[24];
@@ -5006,7 +5009,7 @@ static int run_host_script(Host *h) {
                   strcmp(h->host_prompt_kind, "describe-command") == 0)) ||
                 h->options.active || host_options_active(h) ||
                 host_buffers_active(h) || host_describe_active(h) ||
-                host_about_active(h) ||
+                host_about_active(h) || host_test_buf_active(h) ||
                 host_describe_command_active(h) ||
                 host_messages_active(h))) {
         snprintf(stepcmd, sizeof(stepcmd), "%.80s <redacted>", cmd_copy);

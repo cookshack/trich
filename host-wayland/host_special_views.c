@@ -12953,6 +12953,16 @@ static void host_test_buf_log_status(Host *h, const char *event,
 
   if (!h)
     return;
+  if (!host_test_buf_active(h)) {
+    printf("info test_buf_%s active=0 pane= cols=0 lines=0 section_rows=0 "
+           "scroll=0 rows=0 move=%s move_count=%d resizes=%d hover=none "
+           "refreshed=%d source=%s\n",
+           event ? event : "status", h->testbuf.move_right ? "right" : "left",
+           h->testbuf.move_count, h->testbuf.resizes_n, refreshed,
+           source ? source : "");
+    fflush(stdout);
+    return;
+  }
   ok = host_test_buf_active_geom(h, &g);
   if (!ok) {
     HostTestBufLayout lay;
@@ -13264,8 +13274,10 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
   case HOST_TEST_BUF_TARGET_INTRO_SPLIT:
   case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT:
   case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK:
-    host_test_buf_log_action(h, t, "split", g.pane, src, 1, 0);
-    (void)host_execute_named(h, "split", src, "run");
+    host_test_buf_log_action(h, t, "split", g.pane, src, h->svc ? 1 : 0,
+                             h->svc ? 0 : 1);
+    if (h->svc)
+      (void)host_execute_named(h, "split", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF:
@@ -13274,8 +13286,10 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_INTRO_BUFFERS:
-    host_test_buf_log_action(h, t, "buffers", g.pane, src, 1, 0);
-    (void)host_execute_named(h, "buffers", src, "run");
+    host_test_buf_log_action(h, t, "buffers", g.pane, src, h->svc ? 1 : 0,
+                             h->svc ? 0 : 1);
+    if (h->svc)
+      (void)host_execute_named(h, "buffers", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_NESTED_DIV:
@@ -13307,14 +13321,17 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
         (t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT ||
          t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_DARK)
             ? "dir-icon" : "dir-nav",
-        g.pane, src, 1, 0);
-    (void)host_execute_named(h, "open dir", src, "run");
+        g.pane, src, h->svc ? 1 : 0, h->svc ? 0 : 1);
+    if (h->svc)
+      (void)host_execute_named(h, "open dir", src, "run");
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
   case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
-    host_test_buf_log_action(h, t, "dir-nav", g.pane, src, 1, 0);
-    (void)host_execute_named(h, "goto home", src, "run");
+    host_test_buf_log_action(h, t, "dir-nav", g.pane, src, h->svc ? 1 : 0,
+                             h->svc ? 0 : 1);
+    if (h->svc)
+      (void)host_execute_named(h, "goto home", src, "run");
     h->redraw_needed = 1;
     return 1;
   default:
@@ -13570,10 +13587,11 @@ int host_test_buf_scroll_by(Host *h, int delta, const char *source) {
       host_builtin_scroll_sync_ui(h, h->testbuf.scroll, source);
     host_builtin_selection_sync_ui(h, HOST_SPECIAL_VIEW_TEST_BUF);
   }
-  printf("info test_buf_scroll action=scroll delta=%d lines=%d scroll=%d "
-         "old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
-         delta, g.lay.total_rows, h->testbuf.scroll, before, rows,
-         max_scroll, moved, source ? source : "scroll");
+  printf("info test_buf_scroll action=scroll pane=%s delta=%d lines=%d "
+         "scroll=%d old_scroll=%d rows=%d max_scroll=%d moved=%d source=%s\n",
+         g.pane[0] ? g.pane : "-", delta, g.lay.total_rows,
+         h->testbuf.scroll, before, rows, max_scroll, moved,
+         source ? source : "scroll");
   fflush(stdout);
   if (moved)
     h->redraw_needed = 1;

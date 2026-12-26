@@ -8510,6 +8510,12 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
                                      "pointer");
       return;
     }
+    if (host_test_buf_active(h) && h->svc &&
+        service_client_view(h->svc)->n_panes <= 0) {
+      (void)host_test_buf_pointer_press(h, h->pointer_x, h->pointer_y,
+                                        "pointer");
+      return;
+    }
     if (h->svc && service_client_view(h->svc)->n_panes > 0) {
       const ServiceView *v = service_client_view(h->svc);
       int cell_col = (int)floor(((double)bx - (double)h->margin_px) / h->cell_w);
