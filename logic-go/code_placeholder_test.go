@@ -22,7 +22,7 @@ func TestNewCodeViewWithoutPartsHasNoHintRow(t *testing.T) {
 	// Existing non-empty Code sessions keep their parts/status rendering.
 	ext.Parts = []*externalPart{{ID: "u1", Type: "user", Text: "hello"}}
 	rows, _ = buildExternalRows(ext)
-	if len(rows) < 2 || !strings.HasPrefix(rows[0].Text, "You: hello") {
+	if len(rows) < 2 || rows[0].Text != "hello" {
 		t.Fatalf("populated Code view rows = %+v", rows)
 	}
 }

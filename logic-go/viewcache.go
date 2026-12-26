@@ -69,7 +69,7 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	base := "part:" + p.ID
 	switch p.Type {
 	case "user":
-		return externalMultilineStyle{kind: "user", prefix: "You: ", baseID: base, incremental: true}, true
+		return externalMultilineStyle{kind: "user", baseID: base, incremental: true}, true
 	case "text":
 		return externalMultilineStyle{kind: "text", baseID: base, incremental: true}, true
 	case "reasoning":

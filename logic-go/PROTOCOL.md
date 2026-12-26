@@ -1179,9 +1179,9 @@ objects live in `layout` and `domain`:
     {
       "id": "view-0", "kind": "external-stream", "surface": "code-session",
       "title": "Code: Fix parser", "editable": false,
-      "lines": ["You: Fix the parser bug", "..."], "line_count": 8,
+      "lines": ["Fix the parser bug", "..."], "line_count": 8,
       "rows": [{"row": 0, "id": "part:inbox_1", "kind": "user",
-                "text": "You: Fix the parser bug", "cells": [...], "hit": {...}}],
+                "text": "Fix the parser bug", "cells": [...], "hit": {...}}],
       "cursor": {"kind": "none", "row": 0, "col": 0, "line": 0, "offset": 0, "x": 0, "y": 0},
       "selection": {"kind": "none", "row": 0},
       "actions": [{"op": "code-prompt", "session": "ses_main", "label": "Prompt"}],
