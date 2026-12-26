@@ -980,13 +980,11 @@ int host_visual_pointer_motion(Host *h, double lx, double ly) {
 }
 
 int host_visual_pointer_drag_finish(Host *h, const char *reason) {
-  const HostVisualSelection *v;
   int s;
   int px, py;
 
   if (!h || !h->visual_sel.dragging)
     return 0;
-  v = &h->visual_sel;
   s = h->scale > 0 ? h->scale : 1;
   px = (int)floor(h->pointer_x * (double)s);
   py = (int)floor(h->pointer_y * (double)s);
