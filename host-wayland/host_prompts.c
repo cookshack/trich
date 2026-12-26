@@ -5857,20 +5857,6 @@ static int host_quit_open_dirty_prompt(Host *h, int restart,
 }
 
 
-/* Code prompt/steer panels (and the New Code Session prompt) are inline
- * composition UI owned by the Code buffer, not a modal confirmation: C-x C-c
- * / C-x C-z cancels the draft prompt and continues the normal safe-quit
- * sequence instead of being blocked as other_prompt. */
-static int host_quit_cancels_code_prompt(const Host *h) {
-  const char *k;
-
-  if (!h || !h->host_prompt_active)
-    return 0;
-  k = h->host_prompt_kind;
-  return strcmp(k, "code-prompt") == 0 || strcmp(k, "code-steer") == 0 ||
-         strcmp(k, "code-new") == 0;
-}
-
 int host_quit_request_event(Host *h, int restart, const char *source,
                             const char *keyseq) {
   const char *src = source && source[0] ? source : "command";
@@ -5885,11 +5871,6 @@ int host_quit_request_event(Host *h, int restart, const char *source,
            h->host_prompt_kind, restart, src);
     fflush(stdout);
     return 1;
-  }
-  if (host_quit_cancels_code_prompt(h)) {
-    /* Discard the Code prompt draft; the normal quit flow below then opens
-     * quit-busy/quit-unsaved or exits cleanly with the original keyseq. */
-    host_prompt_clear(h, "cancel");
   }
   if (h->host_prompt_active) {
     printf("info host_quit action=ignore kind=%s choice= restart=%d "

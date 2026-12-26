@@ -303,12 +303,13 @@ EOF
 run_host dirty-about "$GK_ROOT/dirty-about.txt"
 must "$H_OUT" 'info host_quit action=open kind=quit-unsaved choice= restart=0 source=key state=prompting items=1 shown=1 truncated=0 message="Save these files before quitting?" list="a.txt"' "dirty About quit open from special"
 must "$H_OUT" '^info host_prompt_dialog active=1 kind=quit-unsaved .*inline=1 .*key_hints=y/n/c ' "dirty About inline prompt render"
-must "$H_OUT" '^info host_quit action=ignore kind=quit-unsaved choice= restart=0 source=key state=prompting reason=prompt_active$' "dirty About second C-x C-c ignored safely"
+must_not "$H_OUT" '^info host_quit action=ignore kind=quit-unsaved .*reason=prompt_active$' "dirty About second C-x C-c not ignored"
+count_is "$H_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=0 source=key state=cancelled ' 2 "dirty About second C-x C-c cancel + Escape cancel"
 must "$H_OUT" '^info host_quit action=cancel kind=quit-unsaved choice=no restart=0 source=key state=cancelled .*no_mutation=1$' "dirty About Escape cancel"
 must "$H_OUT" '^info about_status active=1 .*source=script$' "About survives cancelled dirty quit"
 must "$H_OUT" '^info host_quit action=discard kind=quit-unsaved choice=no restart=0 source=key state=discarding' "dirty About discard no"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "dirty About discard exit"
-count_is "$H_OUT" '^info host_quit action=open kind=quit-unsaved ' 2 "dirty About fresh retry prompt count"
+count_is "$H_OUT" '^info host_quit action=open kind=quit-unsaved ' 3 "dirty About fresh retry prompt count"
 must_not "$H_OUT" 'host_key_empty' "dirty About no key_empty"
 must_not "$H_OUT" 'read_only_view' "dirty About no read_only_view"
 [ "$(cat "$GD_WORK/a.txt")" = "alpha" ] || fail "dirty About discard mutated disk"
@@ -834,7 +835,6 @@ start_svc prompts "$EMPTY_FIX" "$GS_WORK"
 cat >"$GK_ROOT/prompt-global.txt" <<'EOF'
 open-file a.txt 1 1
 key C-x C-f
-key C-x C-c
 key A-x
 key Escape
 key C-x C-f
@@ -848,7 +848,6 @@ key C-x
 key C-c
 EOF
 run_host prompt-global "$GK_ROOT/prompt-global.txt"
-must "$H_OUT" '^info host_quit action=ignore kind=open-file choice= restart=0 source=key state=blocked reason=other_prompt$' "prompt C-x C-c safe other_prompt block"
 must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=open$' "prompt open-file open"
 must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=cancel$' "prompt cancelled by global action"
 count_is "$H_OUT" '^info host_prompt active=1 kind=execute .*event=open$' 1 "prompt A-x global execute open"
@@ -858,6 +857,21 @@ must "$H_OUT" '^info host_prompt active=1 kind=open-file .*text="draft" event=ed
 must_not "$H_OUT" 'host_key_empty seq="C-x C-s"' "prompt C-x C-s not key_empty"
 must_not "$H_OUT" 'host_key_empty seq="A-\$"' "prompt A-\$ not key_empty"
 count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "prompt test final exit"
+svc_alive
+
+# C-x C-c is a global key in every prompt: cancels the active prompt then
+# runs the normal safe quit (clean exit here), with no other_prompt block.
+cat >"$GK_ROOT/prompt-quit.txt" <<'EOF'
+open-file a.txt 1 1
+key C-x C-f
+key C-x C-c
+EOF
+run_host prompt-quit "$GK_ROOT/prompt-quit.txt"
+must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=open$' "prompt-quit open-file open"
+must "$H_OUT" '^info host_prompt active=1 kind=open-file .*event=cancel$' "prompt-quit open-file cancelled"
+must_not "$H_OUT" '^info host_quit action=ignore ' "prompt-quit no other_prompt block"
+count_is "$H_OUT" '^info host_exit reason=key seq="C-x C-c"$' 1 "prompt-quit clean exit"
+must_not "$H_OUT" 'host_key_empty' "prompt-quit no key_empty"
 svc_alive
 
 # y/n prompt local y/n/c and describe-key verbatim capture preserved.

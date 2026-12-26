@@ -2031,13 +2031,15 @@ Prompt order matches Electron Bred:
    yells a bounded `N/M saves failed: name[, ...]` message; a later `C-x C-c`
    starts the sequence fresh.
 
-Second close/quit/restart requests while a quit prompt is active are logged
-and ignored (`host_quit action=ignore ... reason=prompt_active`) and never
-bypass the prompt; another active host prompt blocks quit locally
-(`reason=other_prompt`) without overlap, except open Code prompts
-(`code-prompt`/`code-steer`/`code-new`), which are cancelled (normal prompt
-cancel log) and the safe quit/busy/dirty sequence continues with the original
-keyseq instead of failing. While a quit prompt is active,
+Second pointer window-close/restart requests while a quit prompt is active are
+logged and ignored (`host_quit action=ignore ... reason=prompt_active`) and
+never bypass the prompt; other non-key callers while another host prompt is
+active log `reason=other_prompt` without overlap. As global keys,
+`C-x C-c`/`C-x C-z` cancel any active prompt first (normal prompt cancel log;
+`describe-key` keeps its verbatim capture) and then run the one safe
+quit/busy/dirty sequence with the original keyseq, so they work from every
+prompt/overlay and from a quit prompt (which restarts the safe quit sequence)
+rather than failing. While a quit prompt is active,
 `C-q`/Escape follow prompt key semantics (Escape cancels, C-q is an ignored
 prompt key), and `C-x k` cancels the active quit prompt only (normal prompt
 cancel logs/no mutation) without closing a buffer, saving, discarding or
@@ -5582,10 +5584,10 @@ special-buffer split/dismiss semantics:
   Options/Buffers/Man/VC/Messages/Docker/Samples/Describe/Describe Cmd/About,
   Describe Key/ASCII utility views, prompts/overlays and core/no-service. Clean
   hosts exit immediately, dirty buffers open `quit-unsaved`, busy Code agents
-  open `quit-busy`, a second quit request while a quit prompt is active logs
-  `reason=prompt_active`, and another active host prompt safely logs
-  `reason=other_prompt` without overlap (except Code prompt/steer/new-session
-  prompts, which are cancelled and the quit sequence proceeds). `C-x C-s` (save), `C-x C-f` (open-file),
+  open `quit-busy`; `C-x C-c`/`C-x C-z` cancel any active prompt before running
+  the safe quit sequence (describe-key keeps verbatim capture; pointer/toplevel
+  duplicate close while a quit prompt is active still logs `reason=prompt_active`).
+  `C-x C-s` (save), `C-x C-f` (open-file),
   `C-x k` (close buffer), `C-x C-b` (bury), `C-x A-b` (buffers), `C-x C-j`
   (parent), `C-o` (pane next/split), `C-h k`/`C-h a`/`C-h C-a`/`C-h c`/
   `C-h b`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`

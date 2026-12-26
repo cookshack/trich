@@ -3341,12 +3341,13 @@ static int host_global_key_apply(Host *h, const char *seq) {
   if (!h->host_prompt_active &&
       host_profile_binding_apply(h, seq, "key"))
     return 1;
-  /* C-x C-c quit and C-x C-z quit alias use the one safe host quit path from
-   * every surface (service, core/no-service, special/utility, overlays) with
-   * source=key and the resolved key sequence; an active non-quit prompt keeps
-   * its documented other_prompt block. */
+  /* C-x C-c quit and C-x C-z quit alias are global keys from every surface:
+   * like C-x C-f/C-x C-s/A-x they cancel any active prompt (describe-key
+   * verbatim capture is handled earlier) and then run the one safe host quit
+   * path with source=key and the resolved key sequence. */
   if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
     host_universal_reset(h);
+    host_global_prompt_cancel(h);
     (void)host_quit_request_event(h, 0, "key", seq);
     return 1;
   }

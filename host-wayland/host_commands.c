@@ -6568,6 +6568,9 @@ int host_service_shortcut(Host *h, const char *seq) {
     return 0;
   universal_arg = host_universal_take(h, seq);
   if (strcmp(seq, "C-x C-c") == 0 || strcmp(seq, "C-x C-z") == 0) {
+    if (h->host_prompt_active &&
+        strcmp(h->host_prompt_kind, "describe-key") != 0)
+      host_prompt_clear(h, "cancel");
     (void)host_quit_request_event(h, 0, "key", seq);
     return 1;
   }
