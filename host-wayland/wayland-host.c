@@ -1023,6 +1023,7 @@ static void usage(const char *argv0) {
           "  --fullscreen         request fullscreen toplevel after initial configure\n"
           "  --window-state-file PATH  write window state JSON on configure/exit (0600)\n"
           "  --profile-config FILE  load trich-init/v1 profile config (places/commands/bindings/options)\n"
+          "  --code-history-file PATH  persistent Code prompt history (default: $XDG_STATE_HOME/trich/code-history)\n"
           "  --samples-dir DIR    bundled samples directory (default: samples; env TRICH_SAMPLES_DIR)\n"
           "  --ppm PATH           write presented surface as P6 PPM\n"
           "  --primary-text TEXT  offer TEXT as PRIMARY selection while focused\n"
@@ -1176,6 +1177,13 @@ static int parse_args(int argc, char **argv, Options *o) {
       o->profile_config_path = argv[++i];
       if (o->profile_config_path[0] == '\0') {
         fprintf(stderr, "host: --profile-config requires a non-empty path\n");
+        return -1;
+      }
+    }
+    else if (strcmp(argv[i], "--code-history-file") == 0 && i + 1 < argc) {
+      o->code_history_file = argv[++i];
+      if (o->code_history_file[0] == '\0') {
+        fprintf(stderr, "host: --code-history-file requires a non-empty path\n");
         return -1;
       }
     }
@@ -5846,6 +5854,7 @@ int main(int argc, char **argv) {
     fflush(stdout);
   }
   (void)host_profile_config_load(h);
+  host_code_history_load(h);
   host_profile_bridge_apply(h);
   host_assist_state_load(h);
   if (h->opt.theme) {

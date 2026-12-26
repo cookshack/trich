@@ -339,9 +339,10 @@ no new dependencies.
   disk. Overwrite?` prompt y/Enter overwrite vs n/Esc/C-g cancel with no
   write/flag loss, clean/dirty revert clearing the indicator, PPM/log/token
   non-leak), plus Code prompt/steer editing parity and history coverage
-  (`tests/111-code-prompt-history.sh`: per-session bounded/newest-first Code
-  prompt+steer recall, draft save/restore, duplicate suppression, session
-  isolation, empty/cancel/service-error behavior, shell/compile isolation,
+  (`tests/111-code-prompt-history.sh`: global bounded/newest-first Code
+  prompt+steer recall shared across sessions and persistent across host
+  restarts, draft save/restore, duplicate suppression, empty/cancel/
+  service-error behavior, shell/compile isolation,
   save-as/open-file A-b/M-b/A-f/M-f/C-k, and host prompt C-y paste covering
   internal/kill-ring precedence, single-line normalization, UTF-8 cursor
   movement/cap-safe truncation, no-service-event paste and secret-safe logs).
@@ -1439,22 +1440,24 @@ M5 host cockpit (M5-T3, pure service client):
   `host_recent` and `host_prompt_result`; logs are bounded/escaped, recents are
   bounded (16), never persisted, and never include secrets/tokens.
 - **Code prompt/steer history (readline parity):** `code-prompt` and
-  `code-steer` keep one bounded (32) newest-first in-memory history per Code
-  session id (`host_prompt_session`), isolated across sessions/eviction LRU
-  with at most 8 session buckets. The chosen split is a single unified
-  per-session list (not Electron's separate `code`/`code.chat` lists): the
-  first main prompt, later `code-prompt` entries and `code-steer` entries all
-  share recall, newest first. Consecutive duplicate of the newest entry is
-  ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/
+  `code-steer` share one bounded (32) newest-first global history across every
+  Code session/buffer, matching Bred's shared `code`/`code.chat` prompt recall
+  instead of per-session isolation. Consecutive duplicate of the newest entry
+  is ignored (`action=duplicate`). `A-p`/`Up`/`C-p` recalls older, `A-n`/`Down`/
   `C-n` newer; the in-progress draft is saved on first older move and restored
   when moving past newest; reopening starts at the newest/draft cursor.
   Submit trims whitespace, rejects empty with
   `host_prompt_error ... reason=empty_prompt` (no request, prompt stays open,
   no history add), records trimmed non-empty text even if the service denies
   the request, then clears the prompt/reset cursor; Escape/`C-g` cancel never
-  adds entries or corrupts history. Shell/compile keep their existing separate
-  per-kind histories unchanged. History is memory-only (never persisted to
-  restore/profile/snapshots); additive metadata logs
+  adds entries or corrupts history. The global list persists across host
+  restarts as one prompt per line (mode 0600) at
+  `$XDG_STATE_HOME/trich/code-history` (fallback
+  `~/.local/state/trich/code-history`), overridable with
+  `--code-history-file PATH` or `TRICH_CODE_HISTORY_FILE`; scripted/headless
+  hosts stay isolated unless a file is explicitly supplied. Shell/compile keep
+  their existing separate per-kind histories unchanged. History is never
+  written into restore/profile/service snapshots; additive metadata logs
   `host_prompt_history kind=... action=add|duplicate|prev|next|prev_empty|
   next_empty session=... index=... count=...` never include entry text, while
   existing escaped `host_prompt`/`host_prompt_cursor` logs remain the UI trace.
@@ -1588,7 +1591,7 @@ M5 host cockpit (M5-T3, pure service client):
   `j`/`k`/Down/Up scroll, `[`/`]`
   previous/next `code-row` move, `Space` select current row, `Enter`/`Return`/
   `C-m` open a fresh Code prompt entry (`code-prompt`, same editor-backed
-  prompt buffer and per-session Code prompt/steer history as `code prompt`;
+  prompt buffer and global persistent Code prompt/steer history as `code prompt`;
   submits the normal `code-prompt` request to the active/selected Code
   session, auto-steering with `delivery:"steer"` while that session is busy; no `code-row activate`/`open-file` on plain Enter; logs
   `info host_code_prompt action=open kind=code-prompt session=... view=...

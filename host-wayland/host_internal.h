@@ -167,10 +167,10 @@ typedef struct {
 
 #define HOST_CLIPBOARD_MAX_BYTES (256u * 1024u)
 
-/* Per-session Code prompt/steer history: bounded, in memory only (window UI
- * state; never persisted to restore/profile/snapshots or logged verbatim). */
+/* Global persistent Code prompt/steer history: bounded newest-first list shared
+ * across Code sessions/buffers and persisted to a host state file (never
+ * logged verbatim or written into restore/profile/service snapshots). */
 #define HOST_CODE_HISTORY_MAX 32
-#define HOST_CODE_HISTORY_SESSION_MAX 8
 #define HOST_CODE_HISTORY_TEXT_CAP 2048
 #define HOST_PROMPT_SESSION_CAP 160
 
@@ -980,6 +980,7 @@ typedef struct {
   int fullscreen;
   const char *window_state_file;
   const char *profile_config_path;
+  const char *code_history_file;
   const char *samples_dir;
   const char *latency_samples_path;
   const char *latency_bench_path;
@@ -1745,16 +1746,6 @@ typedef struct {
 } HostAssist;
 
 
-/* One Code session's prompt/steer recall list (newest first). */
-typedef struct {
-  int active;
-  char session[HOST_PROMPT_SESSION_CAP];
-  char entries[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
-  int count;
-  unsigned long long used;
-} HostCodePromptHistory;
-
-
 typedef struct {
   long ink;
   long buffer_ink;
@@ -2249,8 +2240,9 @@ struct Host {
                           [HOST_PROCESS_FILTER_TEXT_CAP];
   int proc_filter_history_count;
   int proc_filter_history_index;
-  HostCodePromptHistory host_code_prompt_history[HOST_CODE_HISTORY_SESSION_MAX];
-  unsigned long long host_code_prompt_history_clock;
+  char host_code_history[HOST_CODE_HISTORY_MAX][HOST_CODE_HISTORY_TEXT_CAP];
+  int host_code_history_count;
+  int host_code_history_loaded;
   /* Window-only last clicked output line (Enter on a diagnostic line). */
   int host_output_line;
   char host_output_line_view[128];
@@ -3545,6 +3537,7 @@ int host_session_cycle(Host *h, int dir, const char *action);
 int host_session_select(Host *h, const char *target,
                                const char *action);
 void host_prompt_log(Host *h, const char *event);
+void host_code_history_load(Host *h);
 void host_prompt_error_log(Host *h, const char *reason);
 int host_file_path_has_control(const char *s);
 int host_path_join(char *out, size_t cap, const char *a,

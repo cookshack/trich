@@ -4191,53 +4191,151 @@ static void host_prompt_history_recall(Host *h, int dir) {
 }
 
 
-/* Per-session Code prompt/steer history: one bounded newest-first list per
- * service session id, shared by code-prompt and code-steer submissions. The
- * list lives only in Host memory and logs metadata (never entry text). */
-static HostCodePromptHistory *host_code_history_lookup(
-    Host *h, const char *session, int create) {
-  const char *key = session ? session : "";
-  int free_idx = -1;
-  int i;
+/* Global persistent Code prompt/steer history: one bounded newest-first list
+ * shared by every Code session/buffer, persisted outside restore/service
+ * snapshots. Prompt text is never logged raw, only metadata/counts. */
+static int host_code_history_path(const Host *h, char *out, size_t cap) {
+  const char *env;
+  const char *xdg;
+  const char *home;
+  int n;
 
+  if (!out || cap == 0)
+    return 0;
+  out[0] = '\0';
   if (!h)
-    return NULL;
-  for (i = 0; i < HOST_CODE_HISTORY_SESSION_MAX; i++) {
-    HostCodePromptHistory *sh = &h->host_code_prompt_history[i];
-
-    if (sh->active && strcmp(sh->session, key) == 0) {
-      sh->used = ++h->host_code_prompt_history_clock;
-      return sh;
-    }
-    if (!sh->active && free_idx < 0)
-      free_idx = i;
+    return 0;
+  if (h->opt.code_history_file && h->opt.code_history_file[0]) {
+    snprintf(out, cap, "%s", h->opt.code_history_file);
+    return out[0] ? 1 : 0;
   }
-  if (!create)
-    return NULL;
-  if (free_idx >= 0) {
-    i = free_idx;
+  env = getenv("TRICH_CODE_HISTORY_FILE");
+  if (env && env[0]) {
+    snprintf(out, cap, "%s", env);
+    return out[0] ? 1 : 0;
   }
-  else {
-    int lru = 0;
-
-    for (i = 1; i < HOST_CODE_HISTORY_SESSION_MAX; i++) {
-      if (h->host_code_prompt_history[i].used <
-          h->host_code_prompt_history[lru].used)
-        lru = i;
-    }
-    i = lru;
+  /* Scripted/headless test hosts stay isolated unless they opt into a file
+   * explicitly; interactive hosts persist by default. */
+  if (h->opt.script_path && h->opt.script_path[0])
+    return 0;
+  xdg = getenv("XDG_STATE_HOME");
+  home = getenv("HOME");
+  if (xdg && xdg[0] == '/')
+    n = snprintf(out, cap, "%s/trich/code-history", xdg);
+  else if (home && home[0])
+    n = snprintf(out, cap, "%s/.local/state/trich/code-history", home);
+  else
+    return 0;
+  if (n <= 0 || (size_t)n >= cap) {
+    out[0] = '\0';
+    return 0;
   }
-  {
-    HostCodePromptHistory *sh = &h->host_code_prompt_history[i];
-
-    memset(sh, 0, sizeof(*sh));
-    sh->active = 1;
-    snprintf(sh->session, sizeof(sh->session), "%s", key);
-    sh->used = ++h->host_code_prompt_history_clock;
-    return sh;
-  }
+  return 1;
 }
 
+static void host_code_history_mkdir_parent(const char *path) {
+  char tmp[4096];
+  size_t len;
+  char *p;
+
+  if (!path || !path[0])
+    return;
+  snprintf(tmp, sizeof(tmp), "%s", path);
+  len = strlen(tmp);
+  while (len > 1 && tmp[len - 1] == '/')
+    tmp[--len] = '\0';
+  p = strrchr(tmp, '/');
+  if (!p || p == tmp)
+    return;
+  *p = '\0';
+  for (char *q = tmp + 1; *q; q++) {
+    if (*q == '/') {
+      *q = '\0';
+      (void)mkdir(tmp, 0700);
+      *q = '/';
+    }
+  }
+  (void)mkdir(tmp, 0700);
+}
+
+void host_code_history_load(Host *h) {
+  char path[4096];
+  char line[HOST_CODE_HISTORY_TEXT_CAP + 256];
+  FILE *f;
+  int count = 0;
+
+  if (!h || h->host_code_history_loaded)
+    return;
+  h->host_code_history_loaded = 1;
+  if (!host_code_history_path(h, path, sizeof(path)))
+    return;
+  f = fopen(path, "r");
+  if (!f) {
+    printf("info host_prompt_history_file action=load count=0 ok=0\n");
+    fflush(stdout);
+    return;
+  }
+  while (count < HOST_CODE_HISTORY_MAX && fgets(line, sizeof(line), f)) {
+    size_t len = strlen(line);
+
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+      line[--len] = '\0';
+    if (len == 0)
+      continue;
+    if (len >= HOST_CODE_HISTORY_TEXT_CAP - 1) {
+      int ch;
+
+      while ((ch = fgetc(f)) != EOF && ch != '\n')
+        ;
+      continue;
+    }
+    snprintf(h->host_code_history[count], HOST_CODE_HISTORY_TEXT_CAP,
+             "%s", line);
+    count++;
+  }
+  fclose(f);
+  h->host_code_history_count = count;
+  printf("info host_prompt_history_file action=load count=%d ok=1\n", count);
+  fflush(stdout);
+}
+
+static void host_code_history_save(Host *h) {
+  char path[4096];
+  char tmp[4200];
+  FILE *f;
+  int i;
+  int ok = 0;
+
+  if (!h)
+    return;
+  if (!host_code_history_path(h, path, sizeof(path)))
+    return;
+  host_code_history_mkdir_parent(path);
+  snprintf(tmp, sizeof(tmp), "%s.tmp.%ld", path, (long)getpid());
+  f = fopen(tmp, "w");
+  if (f) {
+    (void)chmod(tmp, 0600);
+    ok = 1;
+    for (i = 0; i < h->host_code_history_count; i++) {
+      if (fputs(h->host_code_history[i], f) == EOF ||
+          fputc('\n', f) == EOF) {
+        ok = 0;
+        break;
+      }
+    }
+    if (fclose(f) != 0)
+      ok = 0;
+    if (ok) {
+      if (rename(tmp, path) != 0)
+        ok = 0;
+    }
+    if (!ok)
+      (void)unlink(tmp);
+  }
+  printf("info host_prompt_history_file action=save count=%d ok=%d\n",
+         h->host_code_history_count, ok);
+  fflush(stdout);
+}
 
 static void host_code_history_log(Host *h, const char *action,
                                   int index, int count) {
@@ -4251,37 +4349,33 @@ static void host_code_history_log(Host *h, const char *action,
   fflush(stdout);
 }
 
-
 static void host_code_history_add(Host *h, const char *text) {
-  HostCodePromptHistory *sh;
   int i;
 
   if (!host_prompt_is_code_kind(h) || !text || !text[0])
     return;
-  sh = host_code_history_lookup(h, h->host_prompt_session, 1);
-  if (!sh)
-    return;
-  if (sh->count > 0 && strcmp(sh->entries[0], text) == 0) {
-    host_code_history_log(h, "duplicate", 0, sh->count);
+  if (h->host_code_history_count > 0 &&
+      strcmp(h->host_code_history[0], text) == 0) {
+    host_code_history_log(h, "duplicate", 0, h->host_code_history_count);
     return;
   }
-  if (sh->count < HOST_CODE_HISTORY_MAX)
-    sh->count++;
-  for (i = sh->count - 1; i > 0; i--)
-    memcpy(sh->entries[i], sh->entries[i - 1], sizeof(sh->entries[i]));
-  snprintf(sh->entries[0], sizeof(sh->entries[0]), "%s", text);
-  host_code_history_log(h, "add", 0, sh->count);
+  if (h->host_code_history_count < HOST_CODE_HISTORY_MAX)
+    h->host_code_history_count++;
+  for (i = h->host_code_history_count - 1; i > 0; i--)
+    memcpy(h->host_code_history[i], h->host_code_history[i - 1],
+           sizeof(h->host_code_history[i]));
+  snprintf(h->host_code_history[0], sizeof(h->host_code_history[0]),
+           "%s", text);
+  host_code_history_log(h, "add", 0, h->host_code_history_count);
+  host_code_history_save(h);
 }
 
-
 static void host_code_history_recall(Host *h, int dir) {
-  HostCodePromptHistory *sh;
   int count;
 
   if (!host_prompt_is_code_kind(h))
     return;
-  sh = host_code_history_lookup(h, h->host_prompt_session, 0);
-  count = sh ? sh->count : 0;
+  count = h->host_code_history_count;
   if (count <= 0) {
     host_code_history_log(h, dir < 0 ? "prev_empty" : "next_empty", -1, 0);
     return;
@@ -4298,16 +4392,18 @@ static void host_code_history_recall(Host *h, int dir) {
     else {
       return;
     }
-    host_prompt_set_text(h, sh->entries[h->host_prompt_history_index],
-                         strlen(sh->entries[h->host_prompt_history_index]));
+    host_prompt_set_text(h,
+                         h->host_code_history[h->host_prompt_history_index],
+                         strlen(h->host_code_history[h->host_prompt_history_index]));
   }
   else {
     if (h->host_prompt_history_index < 0)
       return;
     if (h->host_prompt_history_index > 0) {
       h->host_prompt_history_index--;
-      host_prompt_set_text(h, sh->entries[h->host_prompt_history_index],
-                           strlen(sh->entries[h->host_prompt_history_index]));
+      host_prompt_set_text(
+          h, h->host_code_history[h->host_prompt_history_index],
+          strlen(h->host_code_history[h->host_prompt_history_index]));
     }
     else {
       h->host_prompt_history_index = -1;

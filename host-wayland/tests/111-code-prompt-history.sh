@@ -4,9 +4,10 @@ set -eu
 . "$(dirname "$0")/lib.sh"
 
 # 111. Code prompt/steer editing parity and prompt history:
-#     per-session in-memory Code prompt/steer history (32 bounded newest-first,
-#     consecutive duplicate suppression, draft save/restore, reopen reset,
-#     cancel/empty-safe, service-error retention, session isolation), shared
+#     global persistent Code prompt/steer history shared across sessions and
+#     host restarts (32 bounded newest-first, consecutive duplicate suppression,
+#     draft save/restore, reopen reset, cancel/empty-safe, service-error
+#     retention, cross-session/restart persistence), shared
 #     prompt editing (C-y clipboard paste with Wayland/internal precedence and
 #     no service events, CR/LF/TAB/control single-line normalization, UTF-8
 #     cursor stepping and cap-safe truncation, A-b/M-b/A-f/M-f word movement,
@@ -132,6 +133,7 @@ key C-g
 focus ses_sub
 key Enter
 key A-p
+key A-n
 text sub one
 key Enter
 key Enter
@@ -189,9 +191,9 @@ function none(list, re, desc) {
   if (list.some(l => re.test(l)))
     fail(desc + ' unexpected ' + re + ' in ' + JSON.stringify(list.filter(l => re.test(l))))
 }
-if (Object.keys(steps).length !== 65)
-  fail('expected 65 script steps, got ' + Object.keys(steps).length)
-for (let n = 1; n <= 65; n++) {
+if (Object.keys(steps).length !== 66)
+  fail('expected 66 script steps, got ' + Object.keys(steps).length)
+for (let n = 1; n <= 66; n++) {
   const st = step(n)
   if (!/response_ok=1 /.test(st.line))
     fail('step ' + n + ' response_ok mismatch: ' + st.line)
@@ -247,15 +249,17 @@ none(step(50).reqs, /op=code-prompt|op=code-steer/, 'empty submit no request')
 none(step(50).histories, /action=add/, 'empty submit no history add')
 none(step(50).prompts, /event=(submit|cancel)/, 'empty submit prompt stays open')
 one(step(51).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'empty submit history intact')
-// Session isolation: ses_sub starts empty and ses_main still has its own list.
+// Global history: ses_sub sees ses_main's entries, and ses_main sees ses_sub's.
 one(step(54).prompts, /kind=code-prompt target=ses_sub session=ses_sub text="" event=open$/, 'ses_sub open')
-one(step(55).histories, /kind=code-prompt action=prev_empty session=ses_sub index=-1 count=0$/, 'ses_sub empty history')
-one(step(57).histories, /action=add session=ses_sub index=0 count=1$/, 'ses_sub add')
-one(step(57).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
-one(step(59).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall')
-one(step(63).histories, /action=prev session=ses_main index=0 count=4$/, 'ses_main isolated history')
-one(step(63).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_main newest recall')
-one(step(64).prompts, /kind=code-prompt .*text="" event=history$/, 'ses_main draft restore')
+one(step(55).histories, /kind=code-prompt action=prev session=ses_sub index=0 count=4$/, 'ses_sub global history')
+one(step(55).prompts, /kind=code-prompt .*text="steer beta" event=history$/, 'ses_sub recalls global newest')
+one(step(56).histories, /kind=code-prompt action=next session=ses_sub index=-1 count=4$/, 'ses_sub draft restore')
+one(step(58).histories, /action=add session=ses_sub index=0 count=5$/, 'ses_sub add global')
+one(step(58).reqs, /op=code-prompt .*"session":"ses_sub","text":"sub one"$/, 'ses_sub request')
+one(step(60).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_sub recall newest')
+one(step(64).histories, /action=prev session=ses_main index=0 count=5$/, 'ses_main sees shared history')
+one(step(64).prompts, /kind=code-prompt .*text="sub one" event=history$/, 'ses_main recalls shared newest')
+one(step(65).prompts, /kind=code-prompt .*text="" event=history$/, 'ses_main draft restore')
 const reqText = Object.values(steps).flatMap(s => s.reqs)
 const cp = reqText.filter(l => /op=code-prompt /.test(l))
 const cs = reqText.filter(l => /op=code-steer /.test(l))
@@ -702,6 +706,62 @@ if (lines.some(l => /^info host_prompt_history kind=(shell|compile) /.test(l)))
 if (!lines.some(l => /^info host_prompt_history kind=code-prompt action=add session=ses_main index=0 count=1$/.test(l)))
   fail('Code history add missing before shell/compile checks')
 console.log('  shell/compile history isolation assertions PASS')
+NODE
+
+# ---- 9. Persistent Code history across host restart + sessions ----------
+CPH_HIST_FILE="$CPH_DIR/code-history.txt"
+cat >"$CPH_DIR/persist-write.txt" <<'EOF'
+focus ses_main
+key Enter
+text persisted alpha
+key Enter
+key Enter
+text persisted beta
+key Enter
+key Escape
+EOF
+run_cph_host persist-write edit "$CPH_DIR/persist-write.txt" \
+  --code-history-file "$CPH_HIST_FILE" --width 800 --height 300
+[ -s "$CPH_HIST_FILE" ] || {
+  echo "test: 111 persisted history file missing" >&2
+  exit 1
+}
+[ "$(stat -c '%a' "$CPH_HIST_FILE")" = "600" ] || {
+  echo "test: 111 persisted history file mode want 600 got $(stat -c '%a' "$CPH_HIST_FILE")" >&2
+  exit 1
+}
+cat >"$CPH_DIR/persist-read.txt" <<'EOF'
+focus ses_sub
+key Enter
+key A-p
+key A-p
+key Escape
+EOF
+run_cph_host persist-read edit "$CPH_DIR/persist-read.txt" \
+  --code-history-file "$CPH_HIST_FILE" --width 800 --height 300
+node - "$CPH_DIR/persist-read.out" "$CPH_HIST_FILE" <<'NODE'
+const fs = require('fs')
+const out = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const hist = fs.readFileSync(process.argv[3], 'utf8')
+function fail(msg) { console.error('test: 111 persist ' + msg); process.exit(1) }
+const rec = out.filter(l => /^info host_prompt_history kind=code-prompt action=prev /.test(l))
+const prompts = out.filter(l => /^info host_prompt .*event=history$/.test(l))
+if (rec.length !== 2) fail('expected 2 persisted recalls got ' + JSON.stringify(rec))
+if (!/action=prev session=ses_sub index=0 count=2$/.test(rec[0]) ||
+    !/action=prev session=ses_sub index=1 count=2$/.test(rec[1]))
+  fail('persisted recall metadata mismatch: ' + JSON.stringify(rec))
+if (!/text="persisted beta" event=history$/.test(prompts[0]) ||
+    !/text="persisted alpha" event=history$/.test(prompts[1]))
+  fail('persisted recall order mismatch: ' + JSON.stringify(prompts))
+if (!out.some(l => /^info host_prompt_history_file action=load count=2 ok=1$/.test(l)))
+  fail('persisted history load log missing')
+if (hist.split('\n')[0] !== 'persisted beta' ||
+    hist.split('\n')[1] !== 'persisted alpha')
+  fail('persisted history file content/order mismatch')
+if (out.filter(l => /^info host_prompt_history( |_file )/.test(l))
+         .some(l => /persisted (alpha|beta)/.test(l)))
+  fail('persisted prompt text leaked into history metadata')
+console.log('  persistent Code history across restart/session assertions PASS')
 NODE
 
 # ---- Global checks: workspace, token, no secret in paste/clipboard -------
