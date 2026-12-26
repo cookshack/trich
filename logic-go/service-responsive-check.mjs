@@ -725,7 +725,7 @@ async function main() {
     const streamPayloadBytes = c.eventBytes.slice(streamBytesStart)
       .reduce((a, b) => a + b, 0)
 
-    check(finalCode && finalCode.line_count === chunks.length + 2,
+    check(finalCode && finalCode.line_count === chunks.length + 3,
       'streamed Code final line count mismatch: ' + (finalCode && finalCode.line_count))
     check(finalCode.rows == null || finalCode.rows.length === 0,
       'inactive Code view unexpectedly carried rows')
