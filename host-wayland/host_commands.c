@@ -9148,7 +9148,16 @@ static HostCmdResult host_cmd_yell(Host *h, const char *arg) {
   (void)arg;
   if (!h)
     return HOST_CMD_CONTEXT;
-  host_yell(h, host_action_source(h, "command"), "Test of Mess.yell");
+  {
+    const char *src = host_action_source(h, "command");
+
+    /* Preserve the command-source yell log contract for prompt/command/key
+     * dispatch while keeping pointer clicks (Test Buf yell button) tagged
+     * with their pointer source. */
+    if (!src || strcmp(src, "pointer") != 0)
+      src = "command";
+    host_yell(h, src, "Test of Mess.yell");
+  }
   return HOST_CMD_OK;
 }
 
