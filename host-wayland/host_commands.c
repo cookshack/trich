@@ -6692,8 +6692,6 @@ int host_service_shortcut(Host *h, const char *seq) {
     (void)host_execute_named(h, "vc close", "key", "run");
     return 1;
   }
-  if (strcmp(seq, "C-x v") == 0)
-    return host_service_code_prompt_action(h, 1);
   if (strcmp(seq, "C-x i") == 0)
     return host_service_code_interrupt_action(h);
   if (strcmp(seq, "C-x C-f") == 0) {
@@ -7380,6 +7378,22 @@ static HostCmdResult host_cmd_code_prompt(Host *h, const char *arg) {
              ? HOST_CMD_OK : HOST_CMD_NOOP;
 }
 
+
+static HostCmdResult host_cmd_code_thinking(Host *h, const char *arg) {
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  h->code_thinking_mode = (h->code_thinking_mode + 1) % 3;
+  printf("info host_code_thinking action=cycle mode=%s source=%s\n",
+         h->code_thinking_mode == 0 ? "mid" :
+         (h->code_thinking_mode == 1 ? "full" : "zen"),
+         source ? source : "command");
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return HOST_CMD_OK;
+}
 
 static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {
   (void)arg;
@@ -11486,8 +11500,10 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_code_key, "j", HOST_SURF_CODE },
   { "code scroll up", "Scroll focused Code view up", "k", HOST_CTX_SERVICE,
     host_cmd_code_key, "k", HOST_SURF_CODE },
-  { "code steer", "Steer running Code session", "C-x v", HOST_CTX_SERVICE,
+  { "code steer", "Steer running Code session", "", HOST_CTX_SERVICE,
     host_cmd_code_prompt, "steer", HOST_SURF_CODE },
+  { "toggle thinking", "Cycle Code thinking detail level", "t",
+    HOST_CTX_SERVICE, host_cmd_code_thinking, NULL, HOST_SURF_CODE },
   { "complete", "Complete word before point from buffer text", "A-/",
     HOST_CTX_SERVICE, host_cmd_edit, "complete", HOST_SURF_EDITABLE },
   { "cut", "Cut region to kill ring and clipboard", "C-w",

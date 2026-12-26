@@ -109,15 +109,15 @@ key Enter
 key A-p
 key A-p
 key C-g
-key C-x v
+command run code steer
 text steer alpha
 key Enter
-key C-x v
+command run code steer
 key A-p
 key A-n
 text steer beta
 key Enter
-key C-x v
+command run code steer
 key A-p
 key A-p
 key A-n

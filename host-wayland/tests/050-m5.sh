@@ -104,7 +104,7 @@ focus ses_main
 key Enter
 text review diff
 key Enter
-key C-x v
+command run code steer
 text tighten
 key Enter
 key C-x i
