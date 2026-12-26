@@ -7054,12 +7054,43 @@ lines `#red;`/`#FF0000;`/`#ff0000;`, A-Z large cells with rules, and
 `The End.`. Layout/geometry/sections/targets/tokens and bounded redacted logs
 are emitted for pointer/keyboard/script interactions, all four palettes,
 scale=2 private Weston, narrow/tiny, splits, partial/full redraw parity and
-core/no-service fallback. Deliberate divergences from Electron Bred: nested
-`Nested DIV`/`Nested JS` buffers are embedded static panels rather than
-generic nested-buffer panes, CSS-only effects are mapped to native procedural
-icons/boxes/palette tokens, and read-only `Test Buf` uses the service builtin
-`identity` restore policy/ring semantics with singleton reuse (`test buf`
-refocuses the same record; `C-x k`/Escape closes it). Focused coverage is
-`tests/202-test-buf.sh` plus `host_unit_tests.c` pure layout/token/picker
-checks; redaction tests ensure secrets/env tokens never appear in logs/PPMs.
+core/no-service fallback.
+
+`Test Buf` behaves like a regular read-only persistent display buffer, not a
+destructive overlay: `Escape`/`C-g` are normal keyboard-quit keys (they never
+close/bury the buffer) and `q` is an ordinary unbound key (shared shrug), while
+standard display keys/actions remain (`Up`/`Down`/`C-n`/`C-p`/`j`/`k`/`n`/`p`,
+`Page_Up`/`Page_Down`/`A-v`/`C-v`, `Space`/`Backspace`, `Home`/`End`/`A-<`/
+`A->`, `C-l`, mouse wheel, and `g` refresh). Buffer lifecycle uses the normal
+global commands and buffer ring: `C-x k`/`close buffer` and the pane modeline
+close `x` remove the service builtin record through close-buffer semantics,
+`C-x C-b` buries it while keeping the singleton record in the ring, `C-x b`
+and `C-x A-b` Buffers switch/activate it like any other buffer, `A-x` commands
+route normally, and reopening reuses the record (`refreshed=1`) until it is
+explicitly closed. Whenever the rendered Test Buf is taller than the pane it
+gets a real right-edge vertical scrollbar (normal pane palette/arrows/thumb/
+hover/drag geometry, scale2/narrow/tiny/split safe) wired bidirectionally to
+Test Buf scroll state: thumb/track/arrow click, drag, wheel, and keyboard
+scroll stay in sync in both service (`view-scroll` + builtin selection sync)
+and core/no-service modes, and the rich content/targets reserve the scrollbar
+strip so they never underlap it.
+
+The same shared right-edge scrollbar helper covers the other host-rendered
+scrollable builtins/special views in service panes and core local panes:
+About, Options, Buffers, Describe Buffer, Describe Cmd, Messages, Samples,
+Docker Containers/Details, and Test Buf; Man and VC keep their existing
+specialized scrollbars (also service/core). Residual scope: host-local modal
+overlays/pickers (search results, execute/describe-command pickers, prompts)
+remain transient overlays rather than scrollable buffers, and nested embedded
+Test Buf panels stay static rich panels.
+
+Deliberate divergences from Electron Bred: nested `Nested DIV`/`Nested JS`
+buffers are embedded static panels rather than generic nested-buffer panes,
+CSS-only effects are mapped to native procedural icons/boxes/palette tokens,
+and read-only `Test Buf` uses the service builtin `identity` restore
+policy/ring semantics with singleton reuse (`test buf` refocuses the same
+record; `C-x k`/modeline close removes it, `C-x C-b` buries it). Focused
+coverage is `tests/202-test-buf.sh` plus `host_unit_tests.c` pure
+layout/token/picker checks; redaction tests ensure secrets/env tokens never
+appear in logs/PPMs.
 

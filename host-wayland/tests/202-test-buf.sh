@@ -371,6 +371,8 @@ function genCoreInt(probe, outScript, outJson) {
     add('sbdragmove', 'pointer-move ' + xy(cx) + ' ' + xy(ty + 30))
     add('sbdragup', 'pointer-up ' + xy(cx) + ' ' + xy(ty + 30))
     add('sbhome', 'key Home')
+    add('sbwheel', 'axis vertical 3')
+    add('sbhome2', 'key Home')
   }
   add('escafter', 'key Escape')
   add('cgafter', 'key C-g')
@@ -403,6 +405,7 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_scroll action=scroll pane=local delta=1 lines=\d+ .*source=key/, 'core scrollbar key sync')
   mustRe(text, /info scrollbar_drag action=start axis=y target=builtin/, 'core scrollbar drag start')
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin .*moved=1/, 'core scrollbar drag')
+  mustRe(text, /info test_buf_scroll action=scroll pane=local .*moved=1 source=axis/, 'core scrollbar wheel sync')
   mustRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/)
   mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=100 .*swatches_stacked=0/, 'core sections log')
   mustRe(text, /info test_buf_target name=circle section=2/, 'circle target log')
@@ -700,6 +703,7 @@ function genSvcMain(probe, outScript, outJson) {
     add('sbdragmove', 'pointer-move ' + xy(cx) + ' ' + xy(ty + 30))
     add('sbdragup', 'pointer-up ' + xy(cx) + ' ' + xy(ty + 30))
     add('sbhome', 'key Home')
+    add('sbwheel', 'axis vertical 3')
   }
   add('home_buffers', 'key Home')
   {
@@ -737,6 +741,7 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_scroll action=scroll pane=pane-0 delta=1 lines=\d+ .*source=key/, 'svc scrollbar key sync')
   mustRe(text, /info scrollbar_drag action=start axis=y target=builtin pane=pane-0/, 'svc scrollbar drag start')
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin pane=pane-0 .*moved=1/, 'svc scrollbar drag')
+  mustRe(text, /info test_buf_scroll action=scroll pane=pane-0 .*moved=1 source=axis/, 'svc scrollbar wheel sync')
   for (const [desc, re] of [
     ['nested-div', /info test_buf_action action=nested-div target=nested-div pane=pane-0/],
     ['nested-js', /info test_buf_action action=nested-js target=nested-js pane=pane-0/],
@@ -1340,9 +1345,38 @@ must "$TB_DIR/direct1/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'dir
 printf 'command run test buf\nkey C-x k\ncommand run test buf\n' >"$TB_DIR/script-direct2.txt"
 run_svc_host direct2 "$TB_DIR/script-direct2.txt" 800 400 dark
 must "$TB_DIR/direct2/out" 'info test_buf_open ok=1 active=1 .*refreshed=1' 'direct reconnect reuse'
-must "$TB_DIR/direct2/out" 'info test_buf_close action=close' 'direct escape close'
+must "$TB_DIR/direct2/out" 'info test_buf_close action=close' 'direct close'
 must "$TB_DIR/direct2/out" 'info test_buf_open ok=1 active=1 .*refreshed=0' 'direct recreate after close'
 must_not "$TB_DIR/direct2/out" 'TB201_SECRET' 'direct secret'
+stop_svc
+
+# =====================================================================
+# 9. Shared host-rendered builtin scrollbar gap (About/Options core+service).
+# =====================================================================
+cat >"$TB_DIR/script-about-sb-core.txt" <<'EOF'
+key C-h a
+click-at 785 379
+key Down
+EOF
+run_core about-sb-core "$TB_DIR/script-about-sb-core.txt" 800 400 dark
+must "$TB_DIR/about-sb-core/out" 'info host_scrollbar action=line-down source=pointer axis=y target=builtin pane= .*pos=1 old=0 max=11 moved=1' 'core About scrollbar line-down'
+must "$TB_DIR/about-sb-core/out" 'info about_scroll action=scroll delta=1 lines=30 scroll=1 old_scroll=0 rows=19 max_scroll=11 moved=1 source=pointer' 'core About scrollbar sync'
+must "$TB_DIR/about-sb-core/out" 'info about_scroll action=scroll delta=1 lines=30 scroll=2 old_scroll=1 rows=19 max_scroll=11 moved=1 source=key' 'core About key sync'
+must_not "$TB_DIR/about-sb-core/out" 'TB201_SECRET' 'core About scrollbar secret'
+
+stop_svc
+start_svc builtin-sb
+cat >"$TB_DIR/script-builtin-sb.txt" <<'EOF'
+key C-h a
+click-at 782 359
+key Down
+key C-x k
+EOF
+run_svc_host builtin-sb "$TB_DIR/script-builtin-sb.txt" 800 400 dark
+must "$TB_DIR/builtin-sb/out" 'info host_scrollbar action=line-down source=pointer axis=y target=builtin pane=pane-0 .*moved=1' 'service About scrollbar line-down'
+must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=1 old_scroll=0 rows=18 max_scroll=13 moved=1 source=pointer' 'service About scrollbar sync'
+must "$TB_DIR/builtin-sb/out" 'info about_scroll action=scroll delta=1 lines=31 scroll=2 old_scroll=1 rows=18 max_scroll=13 moved=1 source=key' 'service About key sync'
+must_not "$TB_DIR/builtin-sb/out" 'TB201_SECRET' 'service builtin scrollbar secret'
 stop_svc
 
 echo "test: PASS 202 test-buf rich native Test Buf"
