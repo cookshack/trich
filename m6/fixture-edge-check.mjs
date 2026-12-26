@@ -194,9 +194,12 @@ const EXPECTED_ATTENTION = [
 ]
 
 const ALPHA_ROWS_INITIAL = [
-  'You: Alpha delivered prompt',
+  'Alpha delivered prompt',
+  '',
   'Alpha streamed',
+  '',
   'Thinking: reason alpha',
+  '',
   'Tool read [completed] filePath=alpha.go',
   '  alpha line 7 content',
   'Permission: edit alpha.go [id=perm_a1]',
@@ -209,7 +212,9 @@ const ALPHA_ROWS_INITIAL = [
 
 const BETA_ROWS_INITIAL = [
   'Beta answer',
+  '',
   'Partial stream',
+  '',
   'Tool bash [running] {"command":"go test ./..."}',
   'Permission: write beta.txt [id=perm_b1]',
   'Question: Choose scope [id=form_beta]',
@@ -805,13 +810,17 @@ async function main() {
     expectEqual(alpha0.lines, ALPHA_ROWS_INITIAL, 'alpha rendered rows')
     expectEqual(beta0.lines, BETA_ROWS_INITIAL, 'beta rendered rows')
     expectEqual(alpha0.rows.map(r => r.id), [
-      'part:inbox_a_delivered', 'part:msg_a1:text:0', 'part:msg_a1:reason:0',
+      'part:inbox_a_delivered', 'part:inbox_a_delivered:meta',
+      'part:msg_a1:text:0', 'part:msg_a1:text:0:meta',
+      'part:msg_a1:reason:0', 'part:msg_a1:reason:0:meta',
       'part:call_a_read', 'part:call_a_read:out', 'permission:perm_a1',
       'permission:perm_a_op', 'question:q_alpha', 'question:form_a_op',
       'queued:inbox_a_held', 'status',
     ], 'alpha row ids')
     expectEqual(beta0.rows.map(r => r.id), [
-      'part:msg_b1:text:0', 'part:msg_b_stream:text:1', 'part:call_b_stream',
+      'part:msg_b1:text:0', 'part:msg_b1:text:0:meta',
+      'part:msg_b_stream:text:1', 'part:msg_b_stream:text:1:meta',
+      'part:call_b_stream',
       'permission:perm_b1', 'question:form_beta', 'question:form_b_op',
       'queued:inbox_b_held', 'status',
     ], 'beta row ids')
