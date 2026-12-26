@@ -2034,7 +2034,10 @@ Prompt order matches Electron Bred:
 Second close/quit/restart requests while a quit prompt is active are logged
 and ignored (`host_quit action=ignore ... reason=prompt_active`) and never
 bypass the prompt; another active host prompt blocks quit locally
-(`reason=other_prompt`) without overlap. While a quit prompt is active,
+(`reason=other_prompt`) without overlap, except open Code prompts
+(`code-prompt`/`code-steer`/`code-new`), which are cancelled (normal prompt
+cancel log) and the safe quit/busy/dirty sequence continues with the original
+keyseq instead of failing. While a quit prompt is active,
 `C-q`/Escape follow prompt key semantics (Escape cancels, C-q is an ignored
 prompt key), and `C-x k` cancels the active quit prompt only (normal prompt
 cancel logs/no mutation) without closing a buffer, saving, discarding or
@@ -5581,7 +5584,8 @@ special-buffer split/dismiss semantics:
   hosts exit immediately, dirty buffers open `quit-unsaved`, busy Code agents
   open `quit-busy`, a second quit request while a quit prompt is active logs
   `reason=prompt_active`, and another active host prompt safely logs
-  `reason=other_prompt` without overlap. `C-x C-s` (save), `C-x C-f` (open-file),
+  `reason=other_prompt` without overlap (except Code prompt/steer/new-session
+  prompts, which are cancelled and the quit sequence proceeds). `C-x C-s` (save), `C-x C-f` (open-file),
   `C-x k` (close buffer), `C-x C-b` (bury), `C-x A-b` (buffers), `C-x C-j`
   (parent), `C-o` (pane next/split), `C-h k`/`C-h a`/`C-h C-a`/`C-h c`/
   `C-h b`/`C-h s`/`C-h u`, `A-x`/`M-x` (execute), `A-$` (spell), the `A-g`

@@ -844,6 +844,53 @@ cmp -s "$CEP_WORK/parser.go" "$CEP_DIR/parser.before" || {
   exit 1
 }
 
+# ---- 5b. C-x C-c from an open Code prompt cancels draft and continues quit --
+cat >"$CEP_DIR/quit-code-prompt.txt" <<'EOF'
+focus ses_sub
+key Enter
+text draft quit prompt
+key C-x C-c
+key y
+EOF
+run_cep_host quit-code-prompt edit "$CEP_DIR/quit-code-prompt.txt"
+node - "$CEP_DIR/quit-code-prompt.out" <<'NODE'
+const fs = require('fs')
+const lines = fs.readFileSync(process.argv[2], 'utf8').split('\n')
+const steps = {}
+let pending = { prompts: [], quits: [], exits: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_prompt ')) pending.prompts.push(line)
+  else if (line.startsWith('info host_quit ')) pending.quits.push(line)
+  else if (line.startsWith('info host_exit ')) pending.exits.push(line)
+  if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { prompts: [], quits: [], exits: [] }
+    }
+  }
+}
+const fail = msg => { console.error('test: 156 quit-code-prompt ' + msg); process.exit(1) }
+const one = (list, re, desc) => {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-8)))
+}
+const none = (list, re, desc) => {
+  if (list.some(l => re.test(l))) fail(desc + ' unexpected ' + re)
+}
+one(steps[2].prompts, /^info host_prompt active=1 kind=code-prompt .*event=open$/, 'open Code prompt')
+one(steps[3].prompts, /^info host_prompt active=1 kind=code-prompt .*text="draft quit prompt" event=edit$/, 'draft edit')
+one(steps[4].prompts, /^info host_prompt active=1 kind=code-prompt .*event=cancel$/, 'C-x C-c cancels Code prompt draft')
+one(steps[4].prompts, /^info host_prompt active=1 kind=quit-busy .*event=open$/, 'C-x C-c continues to safe quit prompt')
+one(steps[4].quits, /^info host_quit action=open kind=quit-busy choice= restart=0 source=key state=prompting /, 'quit-busy opened from Code prompt C-x C-c')
+none(steps[4].exits, /^info host_exit /, 'did not exit before busy confirmation')
+one(steps[5].quits, /^info host_quit action=proceed kind=quit-busy choice=yes restart=0 source=key state=checking_files /, 'busy proceed')
+const allExits = Object.values(steps).flatMap(s => s.exits)
+if (!allExits.some(l => /^info host_exit reason=key seq="C-x C-c"$/.test(l)))
+  fail('quit did not complete with original C-x C-c keyseq: ' + JSON.stringify(allExits))
+console.log('  Code prompt C-x C-c cancel+continue quit assertions PASS')
+NODE
+
 kill -0 "$SVC_PID" 2>/dev/null || { echo "test: 156 service died" >&2; exit 1; }
 cat >"$CEP_DIR/quit.jsonl" <<'EOF'
 {"op":"hello"}
