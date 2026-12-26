@@ -2826,6 +2826,11 @@ void host_mode_info_for_entry(const ServiceViewEntry *e,
                     "Docker Details", "", "text", HOST_MODE_ICON_BADGE, "D");
       return;
     }
+    if (dk == HOST_SPECIAL_VIEW_TEST_BUF) {
+      host_mode_set(mi, "testbuf", "testbuf", "Test Buf", "", "text",
+                    HOST_MODE_ICON_BADGE, "T");
+      return;
+    }
   }
   if (host_entry_is_editable(e)) {
     host_mode_from_syntax(host_entry_syntax_language(e),
@@ -10086,6 +10091,8 @@ int host_scroll_by(Host *h, int delta) {
       return host_describe_scroll_by(h, delta, "scroll");
     if (host_about_active(h))
       return host_about_scroll_by(h, delta, "scroll");
+    if (host_test_buf_active(h))
+      return host_test_buf_scroll_by(h, delta, "scroll");
     if (host_describe_command_active(h))
       return host_describe_command_scroll_by(h, delta, "scroll");
     if (host_buffers_active(h))
@@ -11821,6 +11828,8 @@ static int host_builtin_scroll_field_get(const Host *h, int kind) {
     return h->docker.scroll;
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
     return h->docker.details_scroll;
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    return h->testbuf.scroll;
   default:
     return 0;
   }
@@ -11857,6 +11866,9 @@ static void host_builtin_scroll_field_set(Host *h, int kind, int v) {
     break;
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
     h->docker.details_scroll = v;
+    break;
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    h->testbuf.scroll = v;
     break;
   default:
     break;
@@ -11927,6 +11939,10 @@ static void host_draw_builtin_pane_for(Host *h, ShmBuffer *b,
   case HOST_SPECIAL_VIEW_DOCKER_DETAILS:
     host_docker_draw_pane(h, b, NULL, p, x0, y0, x1, y1, content_y0,
                           content_rows, has_tabs, focused);
+    break;
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    host_test_buf_draw_pane(h, b, p, x0, y0, x1, y1, content_y0,
+                            content_rows, has_tabs, focused);
     break;
   default:
     break;
@@ -18088,6 +18104,8 @@ void render_buffer(Host *h, ShmBuffer *b) {
       host_describe_draw_core(h, cb);
     if (host_about_active(h))
       host_about_draw_core(h, cb);
+    if (host_test_buf_active(h))
+      host_test_buf_draw_core(h, cb);
     if (host_describe_command_active(h))
       host_describe_command_draw_core(h, cb);
     if (host_messages_active(h)) {
@@ -18265,4 +18283,1402 @@ int write_ppm(const ShmBuffer *b, const char *path) {
   free(row);
   fclose(f);
   return 0;
+}
+
+
+/* ---------- Todo 173 native Test Buf rich-section helpers ---------- */
+
+static int tb_strw(const char *s) {
+  return s && s[0] ? display_width_segment(s, strlen(s), NULL) : 0;
+}
+
+static int tb_box_x_for(int content_cols) {
+  return content_cols >= 10 ? 2 : 0;
+}
+
+void host_test_buf_box_default(int content_cols, int *w, int *h) {
+  int maxw;
+
+  if (content_cols < 1)
+    content_cols = 1;
+  maxw = content_cols - 4;
+  if (maxw > HOST_TEST_BUF_RESIZE_DEFAULT_W)
+    maxw = HOST_TEST_BUF_RESIZE_DEFAULT_W;
+  if (maxw < HOST_TEST_BUF_RESIZE_MIN_W) {
+    maxw = content_cols - 2;
+    if (maxw < 4)
+      maxw = content_cols;
+  }
+  if (w)
+    *w = maxw > 0 ? maxw : 1;
+  if (h)
+    *h = HOST_TEST_BUF_RESIZE_DEFAULT_H;
+}
+
+const char *host_test_buf_target_name(int kind) {
+  switch (kind) {
+  case HOST_TEST_BUF_TARGET_INTRO_SPLIT: return "intro-split";
+  case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF: return "intro-test-buf";
+  case HOST_TEST_BUF_TARGET_INTRO_BUFFERS: return "intro-buffers";
+  case HOST_TEST_BUF_TARGET_CIRCLE: return "circle";
+  case HOST_TEST_BUF_TARGET_NESTED_DIV: return "nested-div";
+  case HOST_TEST_BUF_TARGET_NESTED_JS: return "nested-js";
+  case HOST_TEST_BUF_TARGET_RESIZE_HANDLE: return "resize-handle";
+  case HOST_TEST_BUF_TARGET_MOVE_BOX: return "move";
+  case HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT: return "yell-words-light";
+  case HOST_TEST_BUF_TARGET_YELL_WORDS_DARK: return "yell-words-dark";
+  case HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT: return "yell-button-light";
+  case HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK: return "yell-button-dark";
+  case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT:
+    return "split-control-light";
+  case HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK:
+    return "split-control-dark";
+  case HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT: return "dir-icon-light";
+  case HOST_TEST_BUF_TARGET_DIR_ICON_DARK: return "dir-icon-dark";
+  case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT: return "dir-nav-light";
+  case HOST_TEST_BUF_TARGET_DIR_NAV_DARK: return "dir-nav-dark";
+  case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT:
+    return "dir-nav-root-light";
+  case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK: return "dir-nav-root-dark";
+  default: return "none";
+  }
+}
+
+static const char *const tb_theme_token_names[15] = {
+  "--theme-clr-base03", "--theme-clr-base02", "--theme-clr-base01",
+  "--theme-clr-base00", "--theme-clr-base1",  "--theme-clr-base2",
+  "--theme-clr-base3",  "--theme-clr-yellow", "--theme-clr-orange",
+  "--theme-clr-red",    "--theme-clr-magenta", "--theme-clr-violet",
+  "--theme-clr-blue",   "--theme-clr-cyan",   "--theme-clr-green",
+};
+
+static const char *const tb_clr_token_names[18] = {
+  "--clr-text",        "--clr-text-light", "--clr-fill",
+  "--clr-light",       "--clr-nb3",        "--clr-nb0",
+  "--clr-emph",        "--clr-syntax5",    "--clr-syntax4",
+  "--clr-syntax3",     "--clr-syntax2",    "--clr-syntax1",
+  "--clr-syntax0",     "--clr-point",      "--clr-point-border",
+  "--clr-point-current", "--clr-scroll",   "--clr-scroll-fill",
+};
+
+const char *host_test_buf_token_name(int index) {
+  if (index >= 0 && index < 15)
+    return tb_theme_token_names[index];
+  if (index >= 15 && index < HOST_TEST_BUF_SWATCH_ROWS)
+    return tb_clr_token_names[index - 15];
+  return "";
+}
+
+HostColor host_test_buf_token_color(const HostPalette *pal, int index) {
+  HostColor fallback = { 0, 0, 0 };
+
+  if (!pal)
+    return fallback;
+  switch (index) {
+  case 0: return pal->background;
+  case 1: return pal->status_bg;
+  case 2: return pal->status_border;
+  case 3: return pal->text_dim;
+  case 4: return pal->gutter_fg;
+  case 5: return pal->text_primary;
+  case 6: return pal->text_emph;
+  case 7: return pal->syntax[SYN_CONSTANT];
+  case 8: return pal->syntax[SYN_FUNCTION];
+  case 9: return pal->syntax[SYN_ERROR];
+  case 10: return pal->syntax[SYN_COMMENT];
+  case 11: return pal->syntax[SYN_NUMBER];
+  case 12: return pal->syntax[SYN_TYPE];
+  case 13: return pal->syntax[SYN_KEYWORD];
+  case 14: return pal->syntax[SYN_STRING];
+  case 15: return pal->text_primary;
+  case 16: return pal->text_dim;
+  case 17: return pal->status_bg;
+  case 18: return pal->prompt_bg;
+  case 19: return pal->dir_selected_bg;
+  case 20: return pal->selection_bg;
+  case 21: return pal->text_emph;
+  case 22: return pal->syntax[5];
+  case 23: return pal->syntax[4];
+  case 24: return pal->syntax[3];
+  case 25: return pal->syntax[2];
+  case 26: return pal->syntax[1];
+  case 27: return pal->syntax[0];
+  case 28: return pal->cursor;
+  case 29: return pal->pane_focus_border;
+  case 30: return pal->active_line;
+  case 31: return pal->overlay_border;
+  case 32: return pal->pane_divider;
+  default: return pal->text_primary;
+  }
+}
+
+int host_test_buf_parse_picker(const char *text, HostColor *out) {
+  const char *p;
+  size_t n;
+  int i;
+
+  if (!out)
+    return 0;
+  out->r = 0;
+  out->g = 0;
+  out->b = 0;
+  if (!text)
+    return 0;
+  while (*text == ' ' || *text == '\t')
+    text++;
+  if (*text != '#')
+    return 0;
+  p = text + 1;
+  n = strlen(p);
+  if (n > 0 && p[n - 1] == ';')
+    n--;
+  if (n == 3 && (p[0] == 'r' || p[0] == 'R') &&
+      (p[1] == 'e' || p[1] == 'E') && (p[2] == 'd' || p[2] == 'D')) {
+    out->r = 255;
+    return 1;
+  }
+  if (n != 6)
+    return 0;
+  {
+    unsigned int v = 0;
+
+    for (i = 0; i < 6; i++) {
+      char c = p[i];
+      unsigned int d;
+
+      if (c >= '0' && c <= '9')
+        d = (unsigned int)(c - '0');
+      else if (c >= 'a' && c <= 'f')
+        d = (unsigned int)(c - 'a' + 10);
+      else if (c >= 'A' && c <= 'F')
+        d = (unsigned int)(c - 'A' + 10);
+      else
+        return 0;
+      v = (v << 4) | d;
+    }
+    out->r = (unsigned char)((v >> 16) & 0xff);
+    out->g = (unsigned char)((v >> 8) & 0xff);
+    out->b = (unsigned char)(v & 0xff);
+  }
+  return 1;
+}
+
+static void tb_add_target(HostTestBufLayout *l, int kind, int section,
+                          int row0, int row1, int col0, int col1) {
+  HostTestBufTarget *t;
+
+  if (!l || l->n_targets >= HOST_TEST_BUF_TARGET_MAX)
+    return;
+  if (col0 < 0)
+    col0 = 0;
+  if (col1 > l->content_cols)
+    col1 = l->content_cols;
+  if (col1 <= col0)
+    return;
+  t = &l->targets[l->n_targets++];
+  memset(t, 0, sizeof(*t));
+  t->kind = kind;
+  t->section = section;
+  t->row0 = row0;
+  t->row1 = row1;
+  t->col0 = col0;
+  t->col1 = col1;
+  snprintf(t->name, sizeof(t->name), "%s", host_test_buf_target_name(kind));
+}
+
+static void tb_add_design_targets(HostTestBufLayout *l, int panel_row,
+                                  int text_x, int dark) {
+  int r = panel_row;
+  int prefix;
+  int link_off;
+
+  /* Line 0: "Text containing some words that you can click." */
+  prefix = tb_strw("Text containing ");
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_YELL_WORDS_DARK
+                     : HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT,
+                8, r, r + 1, text_x + prefix, text_x + prefix + 10);
+  /* Line 1: "A button: [yell]" */
+  link_off = text_x + tb_strw("A button: ");
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK
+                     : HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT,
+                8, r + 1, r + 2, link_off, link_off + 6);
+  /* Line 2: "A control: [split mini-panel]" */
+  link_off = text_x + tb_strw("A control: ");
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK
+                     : HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT,
+                8, r + 2, r + 3, link_off, link_off + 12);
+  /* Line 3: "An icon: [dir mini-panel]" */
+  link_off = text_x + tb_strw("An icon: ");
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_DIR_ICON_DARK
+                     : HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT,
+                8, r + 3, r + 4, link_off, link_off + 8);
+  /* Line 4: "Dir nav: Home / root" */
+  link_off = text_x + tb_strw("Dir nav: ");
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_DIR_NAV_DARK
+                     : HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT,
+                8, r + 4, r + 5, link_off, link_off + 4);
+  tb_add_target(l,
+                dark ? HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK
+                     : HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT,
+                8, r + 4, r + 5, link_off + 7, link_off + 11);
+}
+
+void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
+                                int box_w, int box_h, int move_right) {
+  HostTestBufLayout l;
+  int row;
+  int text_x;
+  int panel_x;
+  int panel_w;
+  int alpha_cols;
+  int grid_rows;
+  int def_w = 0;
+  int def_h = 0;
+
+  if (!out)
+    return;
+  memset(&l, 0, sizeof(l));
+  if (content_cols < 1)
+    content_cols = 1;
+  l.content_cols = content_cols;
+  l.move_right = move_right ? 1 : 0;
+  host_test_buf_box_default(content_cols, &def_w, &def_h);
+  if (box_w <= 0)
+    box_w = def_w;
+  if (box_h <= 0)
+    box_h = def_h;
+  if (box_w < 4)
+    box_w = 4;
+  if (box_w > content_cols - 2 && content_cols > 6)
+    box_w = content_cols - 2;
+  if (box_w > content_cols)
+    box_w = content_cols;
+  if (box_h < 2)
+    box_h = 2;
+  if (box_h > HOST_TEST_BUF_RESIZE_MAX_H)
+    box_h = HOST_TEST_BUF_RESIZE_MAX_H;
+  l.box_w = box_w;
+  l.box_h = box_h;
+
+  row = 1;
+
+  /* 1. Bordered intro/list. */
+  l.intro_row = row;
+  l.intro_h = 7;
+  text_x = content_cols >= 8 ? 3 : 1;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_INTRO_SPLIT, 1, row + 2,
+                row + 3, text_x + 3, text_x + 3 + 17);
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_INTRO_TEST_BUF, 1, row + 4,
+                row + 5, text_x + 11, text_x + 11 + 8);
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_INTRO_BUFFERS, 1, row + 5,
+                row + 6, text_x + tb_strw("   You can look in the "),
+                text_x + tb_strw("   You can look in the ") + 11);
+  row += l.intro_h + 1;
+
+  /* 2. Hover circle demo. */
+  l.circle_row = row;
+  l.circle_h = 3;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_CIRCLE, 2, row, row + 3,
+                content_cols > 5 ? content_cols - 5 : 0, content_cols);
+  row += l.circle_h + 1;
+
+  /* 3. Embedded nested panels. */
+  l.nested_div_row = row;
+  l.nested_div_h = 3;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_NESTED_DIV, 3, row, row + 3, 0,
+                content_cols);
+  row += l.nested_div_h;
+  l.nested_js_row = row;
+  l.nested_js_h = 5;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_NESTED_JS, 4, row, row + 5, 0,
+                content_cols);
+  row += l.nested_js_h + 1;
+
+  /* 4. Resizable view-state box. */
+  l.resize_row = row;
+  l.resize_h = box_h;
+  {
+    int bx = tb_box_x_for(content_cols);
+    int handle_w = box_w >= 4 ? 2 : 1;
+
+    if (bx + box_w > content_cols)
+      box_w = content_cols - bx;
+    if (box_w < 1)
+      box_w = 1;
+    l.box_w = box_w;
+    tb_add_target(&l, HOST_TEST_BUF_TARGET_RESIZE_HANDLE, 5,
+                  row + box_h - 1, row + box_h,
+                  bx + box_w - handle_w, bx + box_w);
+  }
+  row += l.resize_h + 1;
+
+  /* 5. Click-to-change move box. */
+  l.move_row = row;
+  l.move_h = 3;
+  {
+    int outer_w = content_cols - 4;
+    int outer_x;
+    int inner_w;
+
+    if (outer_w > 44)
+      outer_w = 44;
+    if (outer_w < 8)
+      outer_w = content_cols - 2 > 2 ? content_cols - 2 : content_cols;
+    if (outer_w < 1)
+      outer_w = 1;
+    outer_x = (content_cols - outer_w) / 2;
+    inner_w = outer_w - 4;
+    if (inner_w > 20)
+      inner_w = 20;
+    if (inner_w < 8)
+      inner_w = outer_w - 2 > 2 ? outer_w - 2 : outer_w;
+    if (inner_w < 1)
+      inner_w = 1;
+    {
+      int inner_x = outer_x +
+                    (l.move_right ? outer_w - 2 - inner_w : 2);
+
+      if (inner_x < 0)
+        inner_x = 0;
+      if (inner_x + inner_w > content_cols)
+        inner_w = content_cols - inner_x;
+      if (inner_w < 1)
+        inner_w = 1;
+      tb_add_target(&l, HOST_TEST_BUF_TARGET_MOVE_BOX, 6, row + 1,
+                    row + 2, inner_x, inner_x + inner_w);
+    }
+  }
+  row += l.move_h + 1;
+
+  /* 6. Thinking icons. */
+  l.icons_row = row;
+  l.icons_h = 4;
+  row += l.icons_h + 1;
+
+  /* 7. Design section: heading/rule, light + dark panels, swatches. */
+  l.design_row = row;
+  panel_x = content_cols >= 8 ? 2 : 0;
+  panel_w = content_cols - panel_x * 2;
+  if (panel_w < 4)
+    panel_w = content_cols;
+  text_x = panel_x + (panel_w >= 12 ? 2 : 0);
+  tb_add_design_targets(&l, l.design_row + 2, text_x, 0);
+  tb_add_design_targets(&l, l.design_row + 8, text_x, 1);
+  l.swatches_stacked = content_cols < 60;
+  if (l.swatches_stacked)
+    l.design_h = 14 + (1 + HOST_TEST_BUF_SWATCH_ROWS) * 3;
+  else
+    l.design_h = 14 + 1 + HOST_TEST_BUF_SWATCH_ROWS;
+  row += l.design_h + 1;
+
+  /* 8. Color Picker test lines. */
+  l.picker_row = row;
+  l.picker_h = 4;
+  row += l.picker_h + 1;
+
+  /* 9. Alphabet A-Z large cells with horizontal rules. */
+  l.alpha_row = row;
+  alpha_cols = content_cols / 4;
+  if (alpha_cols < 1)
+    alpha_cols = 1;
+  if (alpha_cols > 13)
+    alpha_cols = 13;
+  grid_rows = ((26 + alpha_cols - 1) / alpha_cols) * 2;
+  l.alpha_h = 3 + grid_rows;
+  row += l.alpha_h + 1;
+
+  /* 10. Centered The End. */
+  l.end_row = row;
+  l.end_h = 2;
+  row += l.end_h;
+  l.total_rows = row;
+
+  *out = l;
+}
+
+const HostTestBufTarget *host_test_buf_target_at(
+    const HostTestBufLayout *layout, int scroll, int row, int col) {
+  int abs_row;
+  int i;
+
+  if (!layout || row < 0 || col < 0)
+    return NULL;
+  abs_row = scroll + row;
+  for (i = 0; i < layout->n_targets; i++) {
+    const HostTestBufTarget *t = &layout->targets[i];
+
+    if (abs_row >= t->row0 && abs_row < t->row1 &&
+        col >= t->col0 && col < t->col1)
+      return t;
+  }
+  return NULL;
+}
+
+static const HostTestBufTarget *tb_find_target(
+    const HostTestBufLayout *layout, int kind) {
+  int i;
+
+  if (!layout)
+    return NULL;
+  for (i = 0; i < layout->n_targets; i++)
+    if (layout->targets[i].kind == kind)
+      return &layout->targets[i];
+  return NULL;
+}
+
+static void tb_fill(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                    HostColor c, int cx0, int cy0, int cx1, int cy1) {
+  if (x0 < cx0)
+    x0 = cx0;
+  if (y0 < cy0)
+    y0 = cy0;
+  if (x1 > cx1)
+    x1 = cx1;
+  if (y1 > cy1)
+    y1 = cy1;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  if (x0 < 0)
+    x0 = 0;
+  if (y0 < 0)
+    y0 = 0;
+  if (x1 > b->w)
+    x1 = b->w;
+  if (y1 > b->h)
+    y1 = b->h;
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  buf_fill_color(b, x0, y0, x1, y1, c);
+}
+
+static void tb_box(ShmBuffer *b, int x0, int y0, int x1, int y1, int bw,
+                   HostColor fill, HostColor border, int cx0, int cy0,
+                   int cx1, int cy1) {
+  if (x1 <= x0 || y1 <= y0)
+    return;
+  if (bw < 1)
+    bw = 1;
+  tb_fill(b, x0, y0, x1, y1, fill, cx0, cy0, cx1, cy1);
+  tb_fill(b, x0, y0, x1, y0 + bw, border, cx0, cy0, cx1, cy1);
+  tb_fill(b, x0, y1 - bw, x1, y1, border, cx0, cy0, cx1, cy1);
+  tb_fill(b, x0, y0, x0 + bw, y1, border, cx0, cy0, cx1, cy1);
+  tb_fill(b, x1 - bw, y0, x1, y1, border, cx0, cy0, cx1, cy1);
+}
+
+typedef struct {
+  Host *h;
+  ShmBuffer *b;
+  const HostPalette *pal;
+  const HostTestBufLayout *lay;
+  const char *pane;
+  int x0;
+  int x1;
+  int content_y0;
+  int content_bottom;
+  int content_rows;
+  int scroll;
+  int s;
+  int focused;
+} TB;
+
+static int tb_col_x(const TB *c, int col) {
+  return c->x0 + (int)llround((double)col * c->h->cell_w);
+}
+
+static int tb_row_y(const TB *c, int abs_row) {
+  return c->content_y0 + (abs_row - c->scroll) * c->h->line_h;
+}
+
+static int tb_row_visible(const TB *c, int abs_row) {
+  int y = tb_row_y(c, abs_row);
+
+  return y + c->h->line_h > c->content_y0 && y < c->content_bottom;
+}
+
+static void tb_text_at(const TB *c, int col, int abs_row, const char *text,
+                       HostColor color) {
+  double pen_x;
+  double baseline;
+  int y;
+
+  if (!text || !text[0] || !tb_row_visible(c, abs_row))
+    return;
+  y = tb_row_y(c, abs_row);
+  pen_x = (double)tb_col_x(c, col);
+  baseline = (double)y + (double)c->h->ascent_px;
+  draw_text_run(c->h, c->b, text, strlen(text), pen_x, baseline, c->x0,
+                c->content_y0, c->x1, c->content_bottom, color, 0);
+}
+
+static void tb_text_centered(const TB *c, int abs_row, const char *text,
+                             HostColor color) {
+  double w;
+  double pen_x;
+  double baseline;
+  int y;
+
+  if (!text || !text[0] || !tb_row_visible(c, abs_row))
+    return;
+  y = tb_row_y(c, abs_row);
+  w = (double)tb_strw(text) * c->h->cell_w;
+  pen_x = (double)c->x0 +
+          ((double)(c->x1 - c->x0) - w) / 2.0;
+  if (pen_x < (double)c->x0)
+    pen_x = (double)c->x0;
+  baseline = (double)y + (double)c->h->ascent_px;
+  draw_text_run(c->h, c->b, text, strlen(text), pen_x, baseline, c->x0,
+                c->content_y0, c->x1, c->content_bottom, color, 0);
+}
+
+static void tb_rule(const TB *c, int abs_row, int col0, int col1) {
+  int y;
+
+  if (!tb_row_visible(c, abs_row))
+    return;
+  y = tb_row_y(c, abs_row) + c->h->line_h / 2;
+  tb_fill(c->b, tb_col_x(c, col0), y, tb_col_x(c, col1), y + c->s,
+          c->pal->status_border, c->x0, c->content_y0, c->x1,
+          c->content_bottom);
+}
+
+static int tb_hover_is(const Host *h, int kind, const char *pane) {
+  if (!h || h->testbuf.hover_kind != kind)
+    return 0;
+  if (!pane)
+    pane = "";
+  return strcmp(h->testbuf.hover_pane, pane) == 0;
+}
+
+static void tb_circle_draw(ShmBuffer *b, int cx, int cy, int r,
+                           HostColor color, int cx0, int cy0, int cx1,
+                           int cy1) {
+  int dy;
+
+  if (r < 1)
+    return;
+  for (dy = -r; dy <= r; dy++) {
+    double half = sqrt((double)(r * r - dy * dy));
+    int x0 = cx - (int)half;
+    int x1 = cx + (int)half + 1;
+
+    tb_fill(b, x0, cy + dy, x1, cy + dy + 1, color, cx0, cy0, cx1, cy1);
+  }
+}
+
+void host_test_buf_draw_icon(ShmBuffer *b, int kind, int x, int y, int size,
+                             int scale, HostColor color, int clip_x0,
+                             int clip_y0, int clip_x1, int clip_y1) {
+  int t;
+  int cx;
+  int cy;
+  int r;
+
+  if (!b || size < 4 || scale < 1)
+    return;
+  t = 2 * scale;
+  if (t > size / 5)
+    t = size / 5;
+  if (t < 1)
+    t = 1;
+  cx = x + size / 2;
+  cy = y + size / 2;
+  r = size / 2 - 1;
+  if (r < 2)
+    r = 2;
+  switch (kind) {
+  case HOST_TEST_BUF_ICON_THINKING_FULL: {
+    int rr = r;
+    int dot = t > 2 ? t : 2;
+
+    if (rr > size / 2 - 1)
+      rr = size / 2 - 1;
+    tb_circle_draw(b, cx, cy, rr, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    tb_circle_draw(b, cx, cy, rr - t, color, clip_x0, clip_y0, clip_x1,
+                   clip_y1);
+    /* hollow ring: repaint interior with? we cannot erase; draw dots instead
+     * with clipped ring segments by using two rings is not enough. Draw
+     * three filled dots + outer ring segments as small blocks. */
+    tb_fill(b, cx - rr - 1, cy - t, cx - rr + t - 1, cy + t, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx + rr - t + 1, cy - t, cx + rr + 1, cy + t, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx - t, cy - rr - 1, cx + t, cy - rr + t - 1, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx - t, cy + rr - t + 1, cx + t, cy + rr + 1, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    /* inner dots (keep away from ring) */
+    if (size >= 12) {
+      tb_fill(b, cx - dot, cy - dot, cx + dot, cy + dot, color, clip_x0,
+              clip_y0, clip_x1, clip_y1);
+      tb_fill(b, cx - size / 4 - dot / 2, cy - dot / 2,
+              cx - size / 4 + dot / 2, cy + dot / 2, color, clip_x0,
+              clip_y0, clip_x1, clip_y1);
+      tb_fill(b, cx + size / 4 - dot / 2, cy - dot / 2,
+              cx + size / 4 + dot / 2, cy + dot / 2, color, clip_x0,
+              clip_y0, clip_x1, clip_y1);
+    }
+    break;
+  }
+  case HOST_TEST_BUF_ICON_THINKING_MID: {
+    int rr = r;
+
+    tb_fill(b, cx - rr, cy - rr, cx - rr + t, cy + rr, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx - rr, cy - rr, cx + rr, cy - rr + t, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx + rr - t, cy - rr, cx + rr, cy + rr / 2, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, cx - rr / 2, cy + rr - t, cx + rr, cy + rr, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    if (size >= 10)
+      tb_fill(b, cx - size / 6, cy - size / 6, cx + size / 6, cy + size / 6,
+              color, clip_x0, clip_y0, clip_x1, clip_y1);
+    break;
+  }
+  case HOST_TEST_BUF_ICON_THINKING_ZEN: {
+    int rr = r;
+
+    /* concentric circle / zen mark */
+    for (int dy = -rr; dy <= rr; dy++) {
+      int yy = cy + dy;
+
+      if (dy == -rr || dy == rr || dy == 0 ||
+          (dy > -rr && dy < rr && (dy == -rr / 2 || dy == rr / 2))) {
+        int x0 = cx - rr;
+        int x1 = cx + rr + 1;
+
+        if (dy == 0 || dy == -rr / 2 || dy == rr / 2) {
+          x0 = cx - rr / 2;
+          x1 = cx + rr / 2 + 1;
+        }
+        tb_fill(b, x0, yy, x1, yy + 1, color, clip_x0, clip_y0, clip_x1,
+                clip_y1);
+      }
+    }
+    tb_fill(b, cx - t, cy - rr, cx + t, cy + rr + 1, color, clip_x0, clip_y0,
+            clip_x1, clip_y1);
+    break;
+  }
+  case HOST_TEST_BUF_ICON_SPLIT:
+    tb_fill(b, x, y, x + size, y + t, color, clip_x0, clip_y0, clip_x1,
+            clip_y1);
+    tb_fill(b, x, y + size - t, x + size, y + size, color, clip_x0, clip_y0,
+            clip_x1, clip_y1);
+    tb_fill(b, x, y, x + t, y + size, color, clip_x0, clip_y0, clip_x1,
+            clip_y1);
+    tb_fill(b, x + size - t, y, x + size, y + size, color, clip_x0, clip_y0,
+            clip_x1, clip_y1);
+    tb_fill(b, cx - t / 2, y, cx + (t + 1) / 2, y + size, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    break;
+  case HOST_TEST_BUF_ICON_DIR: {
+    int body_y = y + size / 4;
+    int tab_w = size * 45 / 100;
+
+    tb_fill(b, x + size / 12, y + size / 8, x + size / 12 + tab_w, body_y,
+            color, clip_x0, clip_y0, clip_x1, clip_y1);
+    tb_fill(b, x + size / 12, body_y, x + size - size / 12, body_y + t,
+            color, clip_x0, clip_y0, clip_x1, clip_y1);
+    tb_fill(b, x + size / 12, y + size - size / 8 - t,
+            x + size - size / 12, y + size - size / 8, color, clip_x0,
+            clip_y0, clip_x1, clip_y1);
+    tb_fill(b, x + size / 12, body_y, x + size / 12 + t,
+            y + size - size / 8, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    tb_fill(b, x + size - size / 12 - t, body_y, x + size - size / 12,
+            y + size - size / 8, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    break;
+  }
+  case HOST_TEST_BUF_ICON_RESIZE: {
+    int i;
+    int step = size / 4;
+
+    if (step < 1)
+      step = 1;
+    for (i = 0; i < 4; i++) {
+      int off = i * step;
+
+      tb_fill(b, x + size - off - t, y + size - t, x + size - off,
+              y + size, color, clip_x0, clip_y0, clip_x1, clip_y1);
+      tb_fill(b, x + size - t, y + size - off - t, x + size,
+              y + size - off, color, clip_x0, clip_y0, clip_x1, clip_y1);
+    }
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+static void tb_draw_intro(const TB *c) {
+  int r = c->lay->intro_row;
+  int bx = 1;
+  int bx1 = c->lay->content_cols - 1;
+  int text_x = c->lay->content_cols >= 8 ? 3 : 1;
+  int bw = 2 * c->s;
+  int top;
+  int bot;
+
+  if (bx1 <= bx)
+    bx1 = bx + 1;
+  top = tb_row_y(c, r);
+  bot = tb_row_y(c, r + c->lay->intro_h);
+  tb_box(c->b, tb_col_x(c, bx), top, tb_col_x(c, bx1), bot, bw,
+         c->pal->background, c->pal->status_bg, c->x0, c->content_y0, c->x1,
+         c->content_bottom);
+  tb_text_at(c, text_x, r, "This is a DIV.", c->pal->text_emph);
+  tb_text_at(c, text_x, r + 2, "1. ", c->pal->text_primary);
+  {
+    const HostTestBufTarget *t =
+        tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_SPLIT);
+
+    if (t)
+      tb_text_at(c, t->col0, r + 2, "Splitting the pane", c->pal->dir_link);
+    tb_text_at(c, text_x + 3 + 17, r + 2,
+               " shows the same buffer in both panes.",
+               c->pal->text_primary);
+  }
+  tb_text_at(c, text_x, r + 3,
+             "2. Any change to the buffer in one pane should show in the "
+             "other pane.",
+             c->pal->text_primary);
+  tb_text_at(c, text_x, r + 4, "3. Running ", c->pal->text_primary);
+  {
+    const HostTestBufTarget *t =
+        tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_TEST_BUF);
+
+    if (t)
+      tb_text_at(c, t->col0, r + 4, "Test Buf", c->pal->dir_link);
+    tb_text_at(c, t->col1, r + 4, " again focuses this same host buffer.",
+               c->pal->text_primary);
+  }
+  tb_text_at(c, text_x, r + 5, "   You can look in the ",
+             c->pal->text_primary);
+  {
+    const HostTestBufTarget *t =
+        tb_find_target(c->lay, HOST_TEST_BUF_TARGET_INTRO_BUFFERS);
+
+    if (t)
+      tb_text_at(c, t->col0, r + 5, "buffer list", c->pal->dir_link);
+    tb_text_at(c, t->col1, r + 5, " to confirm.", c->pal->text_primary);
+  }
+}
+
+static void tb_draw_circle(const TB *c) {
+  int r = c->lay->circle_row;
+  int cols = c->lay->content_cols;
+  int text_x = cols >= 8 ? 3 : 1;
+  int row_y;
+  int diam;
+  int cx;
+  int cy;
+  HostColor fill;
+  HostColor border;
+
+  tb_text_at(c, text_x, r + 1, "This is also a DIV.",
+             c->pal->text_primary);
+  row_y = tb_row_y(c, r);
+  diam = (int)llround((double)c->h->line_h * 2.0);
+  if ((double)diam > (double)4.0 * c->h->cell_w)
+    diam = (int)llround(4.0 * c->h->cell_w);
+  if (diam < 6)
+    diam = 6;
+  if (diam > c->h->line_h * 3)
+    diam = c->h->line_h * 3;
+  cx = tb_col_x(c, cols) - 2 * c->s - diam / 2;
+  cy = row_y + (c->h->line_h * 3) / 2;
+  if (tb_hover_is(c->h, HOST_TEST_BUF_TARGET_CIRCLE, c->pane))
+    fill = c->pal->syntax[SYN_KEYWORD]; /* syntax2 hover */
+  else
+    fill = c->pal->syntax[SYN_STRING]; /* syntax3 fill */
+  border = c->pal->text_primary;
+  tb_circle_draw(c->b, cx, cy, diam / 2, border, c->x0, c->content_y0,
+                 c->x1, c->content_bottom);
+  tb_circle_draw(c->b, cx, cy, diam / 2 - (2 * c->s > 0 ? 2 * c->s : 1),
+                 fill, c->x0, c->content_y0, c->x1, c->content_bottom);
+}
+
+static void tb_nested_panel_geom(const TB *c, int hrows, int *px, int *pw,
+                                 int *py, int *ph) {
+  int cols = c->lay->content_cols;
+  int w = cols - 6;
+  int x;
+
+  if (w > 46)
+    w = 46;
+  if (w < 10)
+    w = cols - 2;
+  if (w < 1)
+    w = 1;
+  x = cols - 2 - w;
+  if (x < 0)
+    x = 0;
+  if (x + w > cols)
+    w = cols - x;
+  *px = x;
+  *pw = w;
+  *py = 0;
+  *ph = hrows;
+}
+
+static void tb_draw_nested(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r;
+  int px, pw, dummy0, dummy1;
+  int bw = 1 * c->s;
+
+  /* Nested DIV panel (embedded static adaptation). */
+  r = c->lay->nested_div_row;
+  tb_nested_panel_geom(c, c->lay->nested_div_h, &px, &pw, &dummy0, &dummy1);
+  tb_box(c->b, tb_col_x(c, px), tb_row_y(c, r), tb_col_x(c, px + pw),
+         tb_row_y(c, r + c->lay->nested_div_h), bw, pal->status_bg,
+         pal->status_border, c->x0, c->content_y0, c->x1, c->content_bottom);
+  tb_text_at(c, px + 1, r, "Nested DIV", pal->text_emph);
+  tb_text_at(c, px + 1, r + 1, "Hello from a nested DIV buffer",
+             pal->text_primary);
+
+  /* Nested JS panel (embedded editable-looking snippet adaptation). */
+  r = c->lay->nested_js_row;
+  tb_nested_panel_geom(c, c->lay->nested_js_h, &px, &pw, &dummy0, &dummy1);
+  tb_box(c->b, tb_col_x(c, px), tb_row_y(c, r), tb_col_x(c, px + pw),
+         tb_row_y(c, r + c->lay->nested_js_h), bw, pal->status_bg,
+         pal->status_border, c->x0, c->content_y0, c->x1, c->content_bottom);
+  tb_text_at(c, px + 1, r, "Nested JS", pal->text_emph);
+  tb_text_at(c, px + 1, r + 1, "function", pal->syntax[SYN_KEYWORD]);
+  tb_text_at(c, px + 1 + 9, r + 1, "hello() {", pal->text_primary);
+  tb_text_at(c, px + 1, r + 2, "  console.log(", pal->text_primary);
+  tb_text_at(c, px + 1 + 14, r + 2, "'hi'", pal->syntax[SYN_STRING]);
+  tb_text_at(c, px + 1 + 18, r + 2, ")", pal->text_primary);
+  tb_text_at(c, px + 1, r + 3, "}", pal->text_primary);
+}
+
+static void tb_draw_resize(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r = c->lay->resize_row;
+  int bx = tb_box_x_for(c->lay->content_cols);
+  int bw_cols = c->lay->box_w;
+  int bh_rows = c->lay->box_h;
+  int text_x = bx + (bw_cols >= 12 ? 2 : 1);
+  int handle_cols = bw_cols >= 4 ? 2 : 1;
+  int hx;
+  int hy;
+  int hs;
+
+  if (bx + bw_cols > c->lay->content_cols)
+    bw_cols = c->lay->content_cols - bx;
+  if (bw_cols < 1)
+    bw_cols = 1;
+  tb_box(c->b, tb_col_x(c, bx), tb_row_y(c, r),
+         tb_col_x(c, bx + bw_cols), tb_row_y(c, r + bh_rows), 1 * c->s,
+         pal->status_bg, pal->status_border, c->x0, c->content_y0, c->x1,
+         c->content_bottom);
+  tb_text_at(c, text_x, r, "This can be resized.", pal->text_emph);
+  if (bh_rows >= 2)
+    tb_text_at(c, text_x, r + 1,
+               "The size is view state (per pane), not buffer state.",
+               pal->text_primary);
+  if (bh_rows >= 3)
+    tb_text_at(c, text_x, r + 2,
+               "Each pane resizes independently; split clones pane size.",
+               pal->text_primary);
+  if (bh_rows >= 4)
+    tb_text_at(c, text_x, r + 3, "Drag the bottom-right handle.",
+               pal->text_dim);
+  hx = tb_col_x(c, bx + bw_cols - handle_cols);
+  hy = tb_row_y(c, r + bh_rows - 1);
+  hs = c->h->line_h;
+  if (hs < 6)
+    hs = 6;
+  if (hs > (int)llround((double)handle_cols * c->h->cell_w))
+    hs = (int)llround((double)handle_cols * c->h->cell_w);
+  if (hs >= 6)
+    host_test_buf_draw_icon(c->b, HOST_TEST_BUF_ICON_RESIZE,
+                            hx + (int)llround((double)handle_cols * c->h->cell_w) - hs,
+                            hy + (c->h->line_h - hs) / 2, hs, c->s,
+                            pal->text_primary, c->x0, c->content_y0, c->x1,
+                            c->content_bottom);
+}
+
+static void tb_draw_move(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r = c->lay->move_row;
+  int cols = c->lay->content_cols;
+  int outer_w = cols - 4;
+  int outer_x;
+  int inner_w;
+  int inner_x;
+  int t;
+
+  if (outer_w > 44)
+    outer_w = 44;
+  if (outer_w < 8)
+    outer_w = cols - 2 > 2 ? cols - 2 : cols;
+  if (outer_w < 1)
+    outer_w = 1;
+  outer_x = (cols - outer_w) / 2;
+  inner_w = outer_w - 4;
+  if (inner_w > 20)
+    inner_w = 20;
+  if (inner_w < 8)
+    inner_w = outer_w - 2 > 2 ? outer_w - 2 : outer_w;
+  if (inner_w < 1)
+    inner_w = 1;
+  inner_x = outer_x + (c->lay->move_right ? outer_w - 2 - inner_w : 2);
+  if (inner_x < 0)
+    inner_x = 0;
+  if (inner_x + inner_w > cols)
+    inner_w = cols - inner_x;
+  if (inner_w < 1)
+    inner_w = 1;
+
+  tb_box(c->b, tb_col_x(c, outer_x), tb_row_y(c, r),
+         tb_col_x(c, outer_x + outer_w), tb_row_y(c, r + 3), 1 * c->s,
+         pal->status_bg, pal->status_border, c->x0, c->content_y0, c->x1,
+         c->content_bottom);
+  tb_box(c->b, tb_col_x(c, inner_x), tb_row_y(c, r + 1),
+         tb_col_x(c, inner_x + inner_w), tb_row_y(c, r + 2), 1 * c->s,
+         pal->background, pal->text_primary, c->x0, c->content_y0, c->x1,
+         c->content_bottom);
+  t = tb_strw("Click to change.");
+  if (inner_w > t + 2) {
+    tb_text_at(c, inner_x + 2, r + 1, "Click to change.", pal->text_primary);
+  }
+  else {
+    tb_text_at(c, inner_x + 1, r + 1, "Click to change.",
+               pal->text_primary);
+  }
+}
+
+static void tb_draw_icons(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r = c->lay->icons_row;
+  int cols = c->lay->content_cols;
+  int y = tb_row_y(c, r + 1);
+  int isz = c->h->line_h * 2 - 6 * c->s;
+  int i;
+  const char *labels = "Thinking full  \xc2\xb7  Thinking mid  \xc2\xb7  Zen";
+
+  if (isz < 6)
+    isz = 6;
+  if (isz > 32 * c->s)
+    isz = 32 * c->s;
+  tb_text_centered(c, r, "Icons", pal->text_emph);
+  for (i = 0; i < 3; i++) {
+    int cx = tb_col_x(c, cols) - (int)llround((double)cols * c->h->cell_w);
+    int x;
+
+    /* Evenly spaced across content width using thirds. */
+    {
+      int third = (int)llround((double)cols * c->h->cell_w / 3.0);
+
+      x = c->x0 + i * third + (third - isz) / 2;
+    }
+    if (x < c->x0)
+      x = c->x0;
+    (void)cx;
+    host_test_buf_draw_icon(c->b,
+                            i == 0 ? HOST_TEST_BUF_ICON_THINKING_FULL
+                                   : (i == 1
+                                          ? HOST_TEST_BUF_ICON_THINKING_MID
+                                          : HOST_TEST_BUF_ICON_THINKING_ZEN),
+                            x, y + (c->h->line_h * 2 - isz) / 2, isz, c->s,
+                            i == 0 ? pal->syntax[SYN_KEYWORD]
+                                   : (i == 1 ? pal->syntax[SYN_STRING]
+                                             : pal->syntax[SYN_TYPE]),
+                            c->x0, c->content_y0, c->x1, c->content_bottom);
+  }
+  if (c->h->line_h > 0)
+    tb_text_centered(c, r + 3, labels, pal->text_dim);
+}
+
+static void tb_draw_design_panel(const TB *c, int panel_row, int dark) {
+  const HostPalette *pal = c->pal;
+  int cols = c->lay->content_cols;
+  int panel_x = cols >= 8 ? 2 : 0;
+  int panel_w = cols - panel_x * 2;
+  int text_x;
+  int bw = 1 * c->s;
+  HostColor bg = dark ? pal->status_bg : pal->background;
+  HostColor fg = dark ? pal->text_emph : pal->text_primary;
+  HostColor panel_border = pal->status_border;
+  HostColor link = pal->dir_link;
+  const HostTestBufTarget *tw, *tb, *ts, *td, *tn, *tr;
+  int r = panel_row;
+
+  if (panel_w < 4)
+    panel_w = cols;
+  text_x = panel_x + (panel_w >= 12 ? 2 : 0);
+  tb_fill(c->b, tb_col_x(c, panel_x), tb_row_y(c, r),
+          tb_col_x(c, panel_x + panel_w), tb_row_y(c, r + 6), bg, c->x0,
+          c->content_y0, c->x1, c->content_bottom);
+  tb_box(c->b, tb_col_x(c, panel_x), tb_row_y(c, r),
+         tb_col_x(c, panel_x + panel_w), tb_row_y(c, r + 6), bw, bg,
+         panel_border, c->x0, c->content_y0, c->x1, c->content_bottom);
+
+  tw = tb_find_target(c->lay, dark ? HOST_TEST_BUF_TARGET_YELL_WORDS_DARK
+                                   : HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT);
+  tb = tb_find_target(c->lay, dark ? HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK
+                                   : HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT);
+  ts = tb_find_target(c->lay, dark ? HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK
+                                   : HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT);
+  td = tb_find_target(c->lay, dark ? HOST_TEST_BUF_TARGET_DIR_ICON_DARK
+                                   : HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT);
+  tn = tb_find_target(c->lay, dark ? HOST_TEST_BUF_TARGET_DIR_NAV_DARK
+                                   : HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT);
+  tr = tb_find_target(c->lay,
+                      dark ? HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK
+                           : HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT);
+
+  /* Line 0 */
+  if (tw) {
+    tb_text_at(c, text_x, r, "Text containing ", fg);
+    tb_text_at(c, tw->col0, r, "some words", link);
+    tb_text_at(c, tw->col1, r, " that you can click.", fg);
+  }
+  else
+    tb_text_at(c, text_x, r, "Text containing some words that you can click.",
+               fg);
+
+  /* Line 1: button */
+  tb_text_at(c, text_x, r + 1, "A button: ", fg);
+  if (tb) {
+    HostColor bfill = dark ? pal->background : pal->status_bg;
+    HostColor bborder = dark ? pal->text_primary : pal->status_border;
+
+    tb_box(c->b, tb_col_x(c, tb->col0), tb_row_y(c, r + 1),
+           tb_col_x(c, tb->col1), tb_row_y(c, r + 2), bw, bfill, bborder,
+           c->x0, c->content_y0, c->x1, c->content_bottom);
+    tb_text_at(c, tb->col0 + 1, r + 1, "yell", fg);
+  }
+  else
+    tb_text_at(c, text_x + 10, r + 1, "yell", link);
+
+  /* Line 2: control mini-panel with split icon */
+  tb_text_at(c, text_x, r + 2, "A control: ", fg);
+  if (ts) {
+    HostColor mfill = dark ? pal->background : pal->status_bg;
+    int ix = tb_col_x(c, ts->col0) + 1 * c->s;
+    int isz = c->h->line_h - 4 * c->s;
+    int iy;
+
+    tb_box(c->b, tb_col_x(c, ts->col0), tb_row_y(c, r + 2),
+           tb_col_x(c, ts->col1), tb_row_y(c, r + 3), bw, mfill,
+           pal->status_border, c->x0, c->content_y0, c->x1,
+           c->content_bottom);
+    if (isz < 4)
+      isz = 4;
+    iy = tb_row_y(c, r + 2) + (c->h->line_h - isz) / 2;
+    host_test_buf_draw_icon(c->b, HOST_TEST_BUF_ICON_SPLIT, ix, iy, isz,
+                            c->s, fg, c->x0, c->content_y0, c->x1,
+                            c->content_bottom);
+    tb_text_at(c, ts->col0 + 3, r + 2, "split", fg);
+  }
+
+  /* Line 3: dir icon mini-panel */
+  tb_text_at(c, text_x, r + 3, "An icon: ", fg);
+  if (td) {
+    HostColor mfill = dark ? pal->background : pal->status_bg;
+    int ix = tb_col_x(c, td->col0) + 1 * c->s;
+    int isz = c->h->line_h - 4 * c->s;
+    int iy;
+
+    tb_box(c->b, tb_col_x(c, td->col0), tb_row_y(c, r + 3),
+           tb_col_x(c, td->col1), tb_row_y(c, r + 4), bw, mfill,
+           pal->status_border, c->x0, c->content_y0, c->x1,
+           c->content_bottom);
+    if (isz < 4)
+      isz = 4;
+    iy = tb_row_y(c, r + 3) + (c->h->line_h - isz) / 2;
+    host_test_buf_draw_icon(c->b, HOST_TEST_BUF_ICON_DIR, ix, iy, isz, c->s,
+                            dark ? link : pal->dir_dir, c->x0,
+                            c->content_y0, c->x1, c->content_bottom);
+    tb_text_at(c, td->col0 + 3, r + 3, "Dir", fg);
+  }
+
+  /* Line 4: Dir nav (clickable dir segments) */
+  tb_text_at(c, text_x, r + 4, "Dir nav: ", fg);
+  if (tn && tr) {
+    tb_text_at(c, tn->col0, r + 4, "Home", link);
+    tb_text_at(c, tn->col1, r + 4, " /", pal->text_dim);
+    tb_text_at(c, tr->col0, r + 4, "root", link);
+  }
+}
+
+static void tb_draw_swatch_row(const TB *c, int abs_row, int col,
+                               int swatch_cols, int show_swatch,
+                               HostColor label_color, int dark_col,
+                               HostColor bg, int col_x1) {
+  const HostPalette *pal = c->pal;
+  int token = abs_row; /* caller passes row offset token index separately */
+
+  (void)token;
+  (void)pal;
+  (void)col;
+  (void)swatch_cols;
+  (void)show_swatch;
+  (void)label_color;
+  (void)dark_col;
+  (void)bg;
+  (void)col_x1;
+}
+
+static void tb_draw_swatches(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int cols = c->lay->content_cols;
+  int sw_start = c->lay->design_row + 14;
+  int i;
+  int stacked = c->lay->swatches_stacked;
+
+  if (stacked) {
+    int g;
+
+    for (g = 0; g < 3; g++) {
+      int gh_row = sw_start + g * (1 + HOST_TEST_BUF_SWATCH_ROWS);
+      const char *title = g == 0 ? "Names"
+                                 : (g == 1 ? "Swatches" : "Swatches (dark)");
+      HostColor bg = g == 2 ? pal->status_bg : pal->background;
+      HostColor label = g == 2 ? pal->text_emph : pal->text_primary;
+
+      if (g > 0) {
+        tb_fill(c->b, tb_col_x(c, 0), tb_row_y(c, gh_row),
+                tb_col_x(c, cols), tb_row_y(c, gh_row + 1 +
+                                            HOST_TEST_BUF_SWATCH_ROWS),
+                bg, c->x0, c->content_y0, c->x1, c->content_bottom);
+      }
+      tb_text_at(c, 1, gh_row, title, pal->text_emph);
+      for (i = 0; i < HOST_TEST_BUF_SWATCH_ROWS; i++) {
+        int tr = gh_row + 1 + i;
+        const char *name = host_test_buf_token_name(i);
+
+        if (g == 0) {
+          tb_text_at(c, 1, tr, name, label);
+        }
+        else {
+          HostColor sc = host_test_buf_token_color(pal, i);
+          int s_x = tb_col_x(c, 1);
+          int s_y = tb_row_y(c, tr) + 2 * c->s;
+          int s_w = (int)llround(3.0 * c->h->cell_w);
+          int s_h = c->h->line_h - 4 * c->s;
+
+          if (s_h < 2)
+            s_h = 2;
+          tb_fill(c->b, s_x, s_y, s_x + s_w, s_y + s_h, sc, c->x0,
+                  c->content_y0, c->x1, c->content_bottom);
+          tb_box(c->b, s_x, s_y, s_x + s_w, s_y + s_h, 1 * c->s, sc,
+                 g == 2 ? pal->text_dim : pal->status_border, c->x0,
+                 c->content_y0, c->x1, c->content_bottom);
+          tb_text_at(c, 5, tr, name, label);
+        }
+      }
+    }
+    return;
+  }
+
+  /* Three side-by-side columns. */
+  {
+    int col_w = cols / 3;
+    int col_x[3];
+    int col_w_use[3];
+    int sw_cols;
+    const char *titles[3] = { "Names", "Swatches", "Swatches (dark)" };
+
+    if (col_w < 1)
+      col_w = 1;
+    col_x[0] = 0;
+    col_x[1] = col_w;
+    col_x[2] = col_w * 2;
+    col_w_use[0] = col_w;
+    col_w_use[1] = col_w;
+    col_w_use[2] = cols - col_w * 2;
+    if (col_w_use[2] < 1)
+      col_w_use[2] = 1;
+    sw_cols = col_w >= 12 ? 2 : 1;
+    if (sw_cols > col_w_use[1] - 1)
+      sw_cols = 1;
+    for (i = 0; i < 3; i++)
+      tb_text_at(c, col_x[i] + 1, sw_start, titles[i],
+                 i == 2 ? pal->text_emph : pal->text_dim);
+    tb_fill(c->b, tb_col_x(c, col_x[2]), tb_row_y(c, sw_start),
+            tb_col_x(c, col_x[2] + col_w_use[2]),
+            tb_row_y(c, sw_start + 1 + HOST_TEST_BUF_SWATCH_ROWS),
+            pal->status_bg, c->x0, c->content_y0, c->x1, c->content_bottom);
+    for (i = 0; i < HOST_TEST_BUF_SWATCH_ROWS; i++) {
+      int tr = sw_start + 1 + i;
+      const char *name = host_test_buf_token_name(i);
+      HostColor sc = host_test_buf_token_color(pal, i);
+      int j;
+
+      tb_text_at(c, col_x[0] + 1, tr, name, pal->text_primary);
+      for (j = 1; j < 3; j++) {
+        int s_x = tb_col_x(c, col_x[j] + 1);
+        int s_y = tb_row_y(c, tr) + 2 * c->s;
+        int s_w = (int)llround((double)sw_cols * c->h->cell_w);
+        int s_h = c->h->line_h - 4 * c->s;
+        int label_col = col_x[j] + 1 + sw_cols + 1;
+        HostColor label = j == 2 ? pal->text_emph : pal->text_primary;
+        int lx0 = tb_col_x(c, col_x[j] + 1);
+        int lx1 = tb_col_x(c, col_x[j] + col_w_use[j]);
+
+        if (s_h < 2)
+          s_h = 2;
+        tb_fill(c->b, s_x, s_y, s_x + s_w, s_y + s_h, sc, c->x0,
+                c->content_y0, c->x1, c->content_bottom);
+        tb_box(c->b, s_x, s_y, s_x + s_w, s_y + s_h, 1 * c->s, sc,
+               j == 2 ? pal->text_dim : pal->status_border, c->x0,
+               c->content_y0, c->x1, c->content_bottom);
+        if (label_col < col_x[j] + col_w_use[j] && tb_row_visible(c, tr)) {
+          int yy = tb_row_y(c, tr);
+          double baseline = (double)yy + (double)c->h->ascent_px;
+
+          draw_text_run(c->h, c->b, name, strlen(name),
+                        (double)tb_col_x(c, label_col), baseline, lx0,
+                        c->content_y0, lx1, c->content_bottom, label, 0);
+        }
+      }
+    }
+  }
+}
+
+static void tb_draw_picker(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r = c->lay->picker_row;
+  const char *lines[3] = { "#red;", "#FF0000;", "#ff0000;" };
+  int i;
+
+  tb_text_centered(c, r, "Color Picker", pal->text_emph);
+  for (i = 0; i < 3; i++) {
+    HostColor parsed = { 0, 0, 0 };
+    int ok = host_test_buf_parse_picker(lines[i], &parsed);
+    int row = r + 1 + i;
+    int s_x = tb_col_x(c, 3);
+    int s_y = tb_row_y(c, row) + 2 * c->s;
+    int s_w = (int)llround(2.0 * c->h->cell_w);
+    int s_h = c->h->line_h - 4 * c->s;
+
+    if (s_h < 2)
+      s_h = 2;
+    if (ok && tb_row_visible(c, row)) {
+      tb_fill(c->b, s_x, s_y, s_x + s_w, s_y + s_h, parsed, c->x0,
+              c->content_y0, c->x1, c->content_bottom);
+      tb_box(c->b, s_x, s_y, s_x + s_w, s_y + s_h, 1 * c->s, parsed,
+             pal->status_border, c->x0, c->content_y0, c->x1,
+             c->content_bottom);
+    }
+    tb_text_at(c, 6, row, lines[i], ok ? parsed : pal->text_primary);
+  }
+}
+
+static void tb_draw_alpha(const TB *c) {
+  const HostPalette *pal = c->pal;
+  int r = c->lay->alpha_row;
+  int cols = c->lay->content_cols;
+  int alpha_cols = cols / 4;
+  int i;
+
+  if (alpha_cols < 1)
+    alpha_cols = 1;
+  if (alpha_cols > 13)
+    alpha_cols = 13;
+  tb_text_at(c, cols >= 8 ? 3 : 1, r,
+             "Here's the alphabet to fill some space:", pal->text_primary);
+  tb_rule(c, r + 1, 2, cols > 2 ? cols - 2 : cols);
+  for (i = 0; i < 26; i++) {
+    int cc = (i % alpha_cols) * 4;
+    int rr = r + 2 + (i / alpha_cols) * 2;
+    int cell_x0 = tb_col_x(c, cc);
+    int cell_x1 = tb_col_x(c, cc + 4);
+    int cell_y0 = tb_row_y(c, rr);
+    int cell_y1 = cell_y0 + c->h->line_h * 2;
+    char ch[2];
+
+    ch[0] = (char)('A' + i);
+    ch[1] = '\0';
+    if (cell_y1 <= c->content_y0 || cell_y0 >= c->content_bottom)
+      continue;
+    tb_box(c->b, cell_x0 + c->s, cell_y0 + c->s, cell_x1 - c->s,
+           cell_y1 - c->s, 1 * c->s,
+           (i % 2) ? pal->status_bg : pal->background, pal->status_border,
+           c->x0, c->content_y0, c->x1, c->content_bottom);
+    {
+      double scale = 1.7;
+      double glyph_w = (double)c->h->cell_w * scale;
+      double pen_x = (double)cell_x0 +
+                     ((double)(cell_x1 - cell_x0) - glyph_w) / 2.0;
+      double baseline = (double)cell_y0 + (double)c->h->line_h * 1.65;
+
+      if (pen_x < (double)cell_x0)
+        pen_x = (double)cell_x0;
+      draw_text_run_scaled(c->h, c->b, ch, 1, pen_x, baseline, scale, 1,
+                           c->x0, c->content_y0, c->x1, c->content_bottom,
+                           pal->text_emph);
+    }
+  }
+  {
+    int grid_rows = ((26 + alpha_cols - 1) / alpha_cols) * 2;
+
+    tb_rule(c, r + 2 + grid_rows, 2, cols > 2 ? cols - 2 : cols);
+  }
+}
+
+static void tb_draw_end(const TB *c) {
+  tb_text_centered(c, c->lay->end_row + 1, "The End.",
+                   c->pal->text_emph);
+}
+
+void host_test_buf_draw_rich(Host *h, ShmBuffer *b,
+                             const HostTestBufLayout *layout,
+                             const char *pane_id, int x0, int y0, int x1,
+                             int y1, int content_y0, int content_rows,
+                             int scroll, int focused) {
+  const HostPalette *pal;
+  TB c;
+  int content_bottom;
+
+  if (!h || !b || !layout)
+    return;
+  pal = host_palette(h);
+  if (!pal)
+    return;
+  content_bottom = content_y0 + content_rows * h->line_h;
+  if (content_bottom > y1)
+    content_bottom = y1;
+  if (x1 <= x0 || content_bottom <= content_y0)
+    return;
+  memset(&c, 0, sizeof(c));
+  c.h = h;
+  c.b = b;
+  c.pal = pal;
+  c.lay = layout;
+  c.pane = pane_id ? pane_id : "";
+  c.x0 = x0;
+  c.x1 = x1;
+  c.content_y0 = content_y0;
+  c.content_bottom = content_bottom;
+  c.content_rows = content_rows;
+  c.scroll = scroll;
+  c.s = h->scale > 0 ? h->scale : 1;
+  c.focused = focused;
+  (void)y0;
+  tb_draw_intro(&c);
+  tb_draw_circle(&c);
+  tb_draw_nested(&c);
+  tb_draw_resize(&c);
+  tb_draw_move(&c);
+  tb_draw_icons(&c);
+  /* Design heading/rule */
+  tb_text_centered(&c, layout->design_row, "Design", pal->text_emph);
+  tb_rule(&c, layout->design_row + 1, 2,
+          layout->content_cols > 2 ? layout->content_cols - 2
+                                   : layout->content_cols);
+  tb_draw_design_panel(&c, layout->design_row + 2, 0);
+  tb_draw_design_panel(&c, layout->design_row + 8, 1);
+  tb_draw_swatches(&c);
+  tb_draw_picker(&c);
+  tb_draw_alpha(&c);
+  tb_draw_end(&c);
+  (void)tb_draw_swatch_row;
 }
