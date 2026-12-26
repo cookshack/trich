@@ -7057,7 +7057,7 @@ generic nested-buffer panes, CSS-only effects are mapped to native procedural
 icons/boxes/palette tokens, and read-only `Test Buf` uses the service builtin
 `identity` restore policy/ring semantics with singleton reuse (`test buf`
 refocuses the same record; `C-x k`/Escape closes it). Focused coverage is
-`tests/201-test-buf.sh` plus `host_unit_tests.c` pure layout/token/picker
+`tests/202-test-buf.sh` plus `host_unit_tests.c` pure layout/token/picker
 checks; redaction tests ensure secrets/env tokens never appear in logs/PPMs.
 
 ## Native Test Buf rendering surface (todo 173)
@@ -7094,7 +7094,7 @@ local Test Buf surface without a service record.
   identity restore preserves the service record across host reconnect while
   fresh opens reset host-local scroll/view state; no HTML/CSS/JS eval or
   Electron assets are used. Logs are bounded and redact secret/token values.
-- **Coverage.** `tests/201-test-buf.sh` covers core/service open/reuse/bury/
+- **Coverage.** `tests/202-test-buf.sh` covers core/service open/reuse/bury/
   close/reconnect, splits/shared move/clone resize, all four palettes (PPM
   swatch token mapping), narrow/tiny stacked layout, scale2 private Weston,
   partial/full redraw parity, interaction geometry/actions, modeline title and

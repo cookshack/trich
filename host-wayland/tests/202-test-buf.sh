@@ -2,7 +2,7 @@
 # weight: 5200
 set -eu
 
-# 201. Todo 173 native Test Buf (Bred Test Buffer equivalent):
+# 202. Todo 173 native Test Buf (Bred Test Buffer equivalent):
 # core/no-service host-local + service builtin `test-buf` titled `Test Buf`,
 # all rich sections, interactions/geometry (hover circle, resize view-state
 # box/clone, shared click/move toggle across split panes, clickable spans,
@@ -23,7 +23,7 @@ printf 'alpha line\n' >"$WORK/a.txt"
 printf '{"type":"server.connected","data":{}}\n' >"$TB_FIX"
 
 fail() {
-  echo "test: 201 test-buf $*" >&2
+  echo "test: 202 test-buf $*" >&2
   exit 1
 }
 must() {
@@ -31,7 +31,7 @@ must() {
   tb_pat=$2
   tb_desc=$3
   grep -q -E -- "$tb_pat" "$tb_file" || {
-    echo "test: 201 test-buf $tb_desc missing /$tb_pat/ in $tb_file" >&2
+    echo "test: 202 test-buf $tb_desc missing /$tb_pat/ in $tb_file" >&2
     grep -E '^info (test_buf|host_command|script_step|redraw|viewport|window_request|host_yell|execute_overlay)' "$tb_file" >&2 | tail -80 || true
     fail "$tb_desc"
   }
@@ -41,7 +41,7 @@ must_not() {
   tb_pat=$2
   tb_desc=$3
   if grep -q -E -- "$tb_pat" "$tb_file"; then
-    echo "test: 201 test-buf $tb_desc unexpected /$tb_pat/" >&2
+    echo "test: 202 test-buf $tb_desc unexpected /$tb_pat/" >&2
     grep -E -- "$tb_pat" "$tb_file" >&2 | tail -40 || true
     fail "$tb_desc"
   fi
@@ -1152,4 +1152,4 @@ must "$TB_DIR/direct2/out" 'info test_buf_open ok=1 active=1 .*refreshed=0' 'dir
 must_not "$TB_DIR/direct2/out" 'TB201_SECRET' 'direct secret'
 stop_svc
 
-echo "test: PASS 201 test-buf rich native Test Buf"
+echo "test: PASS 202 test-buf rich native Test Buf"
