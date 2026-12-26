@@ -750,14 +750,14 @@ async function testMockHttp(tempRoot) {
     })
 
     check(prompt.ok === true && prompt.seq === viewAfterSse.seq + 1 &&
-      prompt.session_id === 'ses_mock_created_1' && prompt.delivery === 'queue' &&
+      prompt.session_id === 'ses_mock_created_1' && prompt.delivery === 'steer' &&
       prompt.submission_id === 'msg_mock_1' && prompt.adapter === 'http-opencode',
       'mock prompt on focused created view failed: ' + JSON.stringify(prompt).slice(0, 400))
     const promptReq = mock.prompts[ 0 ]
 
     check(promptReq && promptReq.path === '/api/session/ses_mock_created_1/prompt' &&
       promptReq.auth === basicAuth && promptReq.body &&
-      promptReq.body.text === 'http prompt' && promptReq.body.delivery === 'queue',
+      promptReq.body.text === 'http prompt' && promptReq.body.delivery === 'steer',
       'mock prompt request mismatch: ' + JSON.stringify(promptReq))
 
     // Title best-effort: server title wins; missing server title falls back.

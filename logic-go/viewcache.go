@@ -77,7 +77,7 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	case "error":
 		return externalMultilineStyle{kind: "error", prefix: "Error: ", baseID: base, incremental: true}, true
 	case "synthetic":
-		return externalMultilineStyle{kind: "note", prefix: "Note: ", baseID: base}, true
+		return externalMultilineStyle{kind: "note", baseID: base}, true
 	case "skill":
 		return externalMultilineStyle{kind: "note", prefix: "Skill " + p.Description + ": ", baseID: base, incremental: true}, true
 	case "instructions":
@@ -90,15 +90,43 @@ func externalMultilineStyleFor(p *externalPart) (externalMultilineStyle, bool) {
 	return externalMultilineStyle{}, false
 }
 
+func clipExternalNote(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) > 200 {
+		text = string(runes[:200])
+	}
+	return strings.TrimSpace(text)
+}
+
+func syntheticDisplayText(p *externalPart) string {
+	if p == nil {
+		return ""
+	}
+	// Synthetic messages are context markers, not transcript prose: like
+	// Bred's Notes.synthetic, show only the clipped description on one line
+	// and omit ones with no description (e.g. system reminders).
+	return clipExternalNote(p.Description)
+}
+
+func externalThinkingMode(ext *externalViewState) string {
+	if ext == nil {
+		return "full"
+	}
+	switch ext.Thinking {
+	case "zen", "mid", "full":
+		return ext.Thinking
+	default:
+		return "full"
+	}
+}
+
 func externalMultilineDisplayText(p *externalPart) string {
 	if p == nil {
 		return ""
 	}
 	if p.Type == "synthetic" {
-		if p.Text == "" {
-			return p.Description
-		}
-		return p.Text
+		return syntheticDisplayText(p)
 	}
 	return p.Text
 }
@@ -120,9 +148,27 @@ func externalMultilineLine(prefix string, idx int, raw string) string {
 	return raw
 }
 
-func externalPartRowCount(p *externalPart) int {
+func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 	if p == nil {
 		return 0
+	}
+	mode := externalThinkingMode(ext)
+	if p.Type == "reasoning" && mode != "full" {
+		return 0
+	}
+	if p.Type == "synthetic" {
+		if syntheticDisplayText(p) == "" {
+			return 0
+		}
+		return 1
+	}
+	if p.Type == "tool" {
+		if mode == "zen" {
+			return 0
+		}
+		if mode == "mid" {
+			return 1
+		}
 	}
 	if _, ok := externalMultilineStyleFor(p); ok {
 		return externalMultilineCount(externalMultilineDisplayText(p))
@@ -370,13 +416,23 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	if p == nil {
 		return rows
 	}
+	mode := externalThinkingMode(ext)
+	if p.Type == "reasoning" && mode != "full" {
+		return rows
+	}
+	if p.Type == "synthetic" {
+		text := syntheticDisplayText(p)
+		if text != "" {
+			addLine("part:"+p.ID, "note", text, nil)
+		}
+		if len(rows) > 0 {
+			rows[0].Time = p.Time
+		}
+		return rows
+	}
 	if style, ok := externalMultilineStyleFor(p); ok {
 		text := externalMultilineDisplayText(p)
-		if p.Type == "synthetic" {
-			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
-		} else {
-			addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
-		}
+		addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
 		if len(rows) > 0 {
 			rows[0].Time = p.Time
 		}
@@ -384,6 +440,9 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	}
 	switch p.Type {
 	case "tool":
+		if mode == "zen" {
+			return rows
+		}
 		summary := ""
 		switch in := p.Input.(type) {
 		case map[string]any:
@@ -421,6 +480,12 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 			}
 		}
 		addLine("part:"+p.ID, "tool", head, actions)
+		if mode == "mid" {
+			if len(rows) > 0 {
+				rows[0].Time = p.Time
+			}
+			return rows
+		}
 		for di, dl := range p.Diff {
 			dkind := "diff-" + dl.Kind
 			if dl.Kind == "" {
@@ -715,6 +780,7 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 	style, styleOK := externalMultilineStyleFor(p)
 	prevInit := b.initialized
 	if prevInit && p.appendOnly && styleOK && style.incremental &&
+		!(p.Type == "reasoning" && externalThinkingMode(e) != "full") &&
 		b.textGen >= p.appendStartTextGen && len(p.Text) >= len(b.text) {
 		suffix := p.Text[len(b.text):]
 		oldCount := b.rowCount
@@ -739,7 +805,7 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 		b.text = p.Text
 		return true
 	}
-	count := externalPartRowCount(p)
+	count := externalPartRowCount(e, p)
 	b.rowCount = count
 	if b.materialized {
 		b.rows = renderExternalPartRows(e, p)
@@ -865,6 +931,20 @@ func (e *externalViewState) ensureRender(full bool) uint64 {
 
 func (e *externalViewState) ensureRenderFull() uint64 {
 	return e.ensureRender(true)
+}
+
+func (e *externalViewState) invalidateRenderCache() {
+	if e == nil {
+		return
+	}
+	for _, p := range e.Parts {
+		if p != nil {
+			p.dirtyQueued = false
+		}
+	}
+	e.dirtyParts = nil
+	e.renderCache = nil
+	e.viewGen++
 }
 
 func (e *externalViewState) cachedRowCount() int {

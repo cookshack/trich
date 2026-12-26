@@ -2271,6 +2271,17 @@ func applyExternalPromptStarted(ext *externalViewState, delivery, text, subID st
 	}
 }
 
+func codePromptDelivery(ext *externalViewState, op string) string {
+	if op == "code-steer" {
+		return "steer"
+	}
+	if op == "code-prompt" && ext != nil &&
+		(ext.Prompt.Active || ext.Status == "busy" || ext.Status == "running") {
+		return "steer"
+	}
+	return "queue"
+}
+
 func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *auditMeta) {
 	if !s.precondition(req, id, audit) {
 		return
@@ -2294,10 +2305,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 				s.respondError(id, "invalid_request", "prompt text is too large", audit, nil)
 				return
 			}
-			delivery := "queue"
-			if op == "code-steer" {
-				delivery = "steer"
-			}
+			delivery := codePromptDelivery(ext, op)
 			entry.Prompts = append(entry.Prompts, containerPendingPrompt{Text: textV.Str, Delivery: delivery})
 			s.seq++
 			snap := s.makeSnapshot(audit)
@@ -2335,10 +2343,7 @@ func (s *contextService) handleCodeOp(op string, req *JsonVal, id any, audit *au
 			s.respondError(id, "invalid_request", "prompt text is too large", audit, nil)
 			return
 		}
-		delivery := "queue"
-		if op == "code-steer" {
-			delivery = "steer"
-		}
+		delivery := codePromptDelivery(ext, op)
 		result, err = adapter.Prompt(sid, textV.Str, delivery)
 		if err == nil {
 			text := textV.Str
@@ -3078,6 +3083,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			"session_id": ext.SessionID, "agent": ext.Agent,
 			"model": ext.Model, "provider": ext.Provider,
 			"variant": ext.Variant, "status": ext.Status,
+			"thinking":   externalThinkingMode(ext),
 			"adapter_id": s.adapterRefForExt(ext),
 		}
 		if e := s.adapterEntryForID(s.adapterRefForExt(ext)); e != nil {
@@ -3087,6 +3093,47 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 		return
 	}
 	if !s.precondition(req, id, audit) {
+		return
+	}
+	if action == "thinking" {
+		mode := ""
+		for _, key := range []string{"mode", "thinking"} {
+			v, errMsg := codeSessionTextField(req, key, "", 16)
+			if errMsg != "" {
+				s.respondError(id, "invalid_request", errMsg, audit,
+					map[string]any{"op": "code-config", "action": "thinking"})
+				return
+			}
+			if v != "" {
+				mode = v
+				break
+			}
+		}
+		if mode != "mid" && mode != "full" && mode != "zen" {
+			s.respondError(id, "invalid_request",
+				"thinking mode must be mid, full, or zen", audit,
+				map[string]any{"op": "code-config", "action": "thinking"})
+			return
+		}
+		rec, code, msg := s.resolveCodeSession(req)
+		if rec == nil {
+			s.respondError(id, code, msg, audit,
+				map[string]any{"op": "code-config", "action": "thinking"})
+			return
+		}
+		ext := rec.External
+		if ext.Thinking != mode {
+			ext.Thinking = mode
+			ext.invalidateRenderCache()
+		}
+		s.seq++
+		snap := s.makeSnapshot(audit)
+		fields := map[string]any{
+			"ok": true, "action": "code.thinking", "view": s.snapView(&snap),
+			"view_id": rec.ID, "session_id": ext.SessionID, "thinking": mode,
+		}
+		s.respond(id, fields, audit)
+		s.publish(snap)
 		return
 	}
 	if action == "agent" {
@@ -3252,7 +3299,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 		return
 	}
 	s.respondError(id, "invalid_request",
-		fmt.Sprintf("unknown code-config action: %s (supported: list, status, agent, model)",
+		fmt.Sprintf("unknown code-config action: %s (supported: list, status, agent, model, thinking)",
 			TruncBytes(action, 40)), audit, map[string]any{"op": "code-config"})
 }
 

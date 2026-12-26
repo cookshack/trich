@@ -903,6 +903,7 @@ static void entry_clear(ServiceViewEntry *e) {
   free(e->buffer_name);
   free(e->session_id);
   free(e->container_ref);
+  free(e->thinking);
   free(e->buffer_id);
   free(e->parent_session_id);
   free(e->lane);
@@ -2125,6 +2126,7 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->session_id = dup_json_str(ext, "session_id");
         e->container_ref = dup_json_str(ext, "container_ref");
         e->buffer_id = dup_json_str(ext, "buffer_id");
+        e->thinking = dup_json_str(ext, "thinking");
         e->parent_session_id = dup_json_str(ext, "parent_session_id");
         e->lane = dup_json_str(ext, "lane");
         e->lane_kind = dup_json_str(ext, "lane_kind");

@@ -7379,6 +7379,70 @@ static HostCmdResult host_cmd_code_prompt(Host *h, const char *arg) {
 }
 
 
+static const char *host_code_thinking_mode_name(int mode) {
+  if (mode == 1)
+    return "full";
+  if (mode == 2)
+    return "zen";
+  return "mid";
+}
+
+static int host_code_thinking_fields(const ServiceViewEntry *e, int mode,
+                                     char *fields, size_t cap) {
+  char esc_s[320];
+  char esc_v[160];
+
+  if (!e || !e->session_id || !e->session_id[0] || !fields || cap == 0)
+    return 0;
+  if (json_escape_string(e->session_id, esc_s, sizeof(esc_s)) != 0)
+    return 0;
+  if (json_escape_string(e->id ? e->id : "", esc_v, sizeof(esc_v)) != 0)
+    return 0;
+  if ((size_t)snprintf(fields, cap,
+                       "\"action\":\"thinking\",\"session\":\"%s\","
+                       "\"view\":\"%s\",\"mode\":\"%s\"",
+                       esc_s, esc_v, host_code_thinking_mode_name(mode)) >= cap)
+    return 0;
+  return 1;
+}
+
+void host_code_thinking_sync(Host *h) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  const char *want;
+  const char *have;
+  char fields[1024];
+
+  if (!h || !h->svc || !host_input_async_enabled(h))
+    return;
+  v = service_client_view(h->svc);
+  if (!v)
+    return;
+  e = service_active_entry(v);
+  if (!e || !host_entry_is_code(e) || !e->session_id || !e->session_id[0])
+    return;
+  want = host_code_thinking_mode_name(h->code_thinking_mode);
+  have = e->thinking && e->thinking[0] ? e->thinking : "full";
+  if (strcmp(have, want) == 0) {
+    if (e->id &&
+        strcmp(h->code_thinking_sync_view, e->id) == 0)
+      h->code_thinking_sync_view[0] = '\0';
+    return;
+  }
+  if (e->id && strcmp(h->code_thinking_sync_view, e->id) == 0 &&
+      h->code_thinking_sync_mode == h->code_thinking_mode)
+    return;
+  if (!host_code_thinking_fields(e, h->code_thinking_mode, fields,
+                                 sizeof(fields)))
+    return;
+  if (host_input_enqueue_window(h, "code-config", fields)) {
+    if (e->id)
+      snprintf(h->code_thinking_sync_view,
+               sizeof(h->code_thinking_sync_view), "%s", e->id);
+    h->code_thinking_sync_mode = h->code_thinking_mode;
+  }
+}
+
 static HostCmdResult host_cmd_code_thinking(Host *h, const char *arg) {
   const char *source = host_action_source(h, "command");
 
@@ -7386,11 +7450,34 @@ static HostCmdResult host_cmd_code_thinking(Host *h, const char *arg) {
   if (!h || !h->svc)
     return HOST_CMD_CONTEXT;
   h->code_thinking_mode = (h->code_thinking_mode + 1) % 3;
+  h->code_thinking_sync_view[0] = '\0';
   printf("info host_code_thinking action=cycle mode=%s source=%s\n",
-         h->code_thinking_mode == 0 ? "mid" :
-         (h->code_thinking_mode == 1 ? "full" : "zen"),
+         host_code_thinking_mode_name(h->code_thinking_mode),
          source ? source : "command");
   fflush(stdout);
+  {
+    const ServiceView *v = service_client_view(h->svc);
+    const ServiceViewEntry *e = service_active_entry(v);
+    char fields[1024];
+
+    if (!e || !host_entry_is_code(e))
+      e = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
+    if (e && host_code_thinking_fields(e, h->code_thinking_mode, fields,
+                                       sizeof(fields))) {
+      if (host_input_async_enabled(h)) {
+        if (host_input_enqueue_window(h, "code-config", fields)) {
+          if (e->id)
+            snprintf(h->code_thinking_sync_view,
+                     sizeof(h->code_thinking_sync_view), "%s", e->id);
+          h->code_thinking_sync_mode = h->code_thinking_mode;
+        }
+        else
+          (void)host_send_window_request(h, "code-config", fields);
+      }
+      else
+        (void)host_send_window_request(h, "code-config", fields);
+    }
+  }
   h->redraw_needed = 1;
   return HOST_CMD_OK;
 }

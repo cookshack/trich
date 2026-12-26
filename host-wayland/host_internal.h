@@ -2221,6 +2221,8 @@ struct Host {
   char code_picker_current_variant[64];
   char code_default_agent[HOST_CODE_ID_CAP];
   int code_thinking_mode;
+  char code_thinking_sync_view[128];
+  int code_thinking_sync_mode;
   char code_default_model[HOST_CODE_ID_CAP];
   char code_default_provider[HOST_CODE_ID_CAP];
   char code_default_variant[64];
@@ -3661,6 +3663,7 @@ void host_code_new_session_extra(const Host *h, char *out, size_t cap);
 void host_code_defaults_apply_option(Host *h, const HostOption *o);
 void host_code_defaults_load_options(Host *h);
 void host_code_initial_prompt(Host *h);
+void host_code_thinking_sync(Host *h);
 int host_code_config_script(Host *h, char *rest, const char *session_forced);
 int host_entry_is_dir(const ServiceViewEntry *e);
 int host_entry_is_code(const ServiceViewEntry *e);

@@ -12267,15 +12267,6 @@ void host_draw_column_indicator(Host *h, ShmBuffer *b,
 }
 
 
-static int host_code_row_visible_mode(const char *kind, int mode) {
-  if (!kind) return 1;
-  if (strcmp(kind, "reasoning") == 0) return mode == 1;
-  if (strcmp(kind, "tool") == 0) return mode != 2;
-  if (strcmp(kind, "tool-output") == 0 || strcmp(kind, "tool-error") == 0 ||
-      strncmp(kind, "diff-", 5) == 0) return mode == 1;
-  return 1;
-}
-
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -12647,23 +12638,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                              scroll_x, content_y0, focused,
                              focused || host_modeline_pointer_in_rect(
                                             h, x0, y0, x1, y1));
-      {
-      int code_map[4096];
-      int code_map_n = 0;
-      if (is_code && ae) {
-        int total = service_entry_line_count(ae), idx;
-        for (idx = p->first_line; idx < total && code_map_n < content_rows && code_map_n < 4096; idx++) {
-          const ServiceRow *sr = service_entry_row_at(ae, idx);
-          if (host_code_row_visible_mode(sr ? sr->kind : NULL, h->code_thinking_mode)) code_map[code_map_n++] = idx;
-        }
-      }
       for (r = 0; r < content_rows; r++) {
-        int li;
+        int li = p->first_line + r;
         const char *line_kind = NULL;
-        const char *line_text;
-        if (is_code && ae) { if (r >= code_map_n) continue; li = code_map[r]; }
-        else li = p->first_line + r;
-        line_text = host_entry_line_for_render(h, ae, li);
+        const char *line_text = host_entry_line_for_render(h, ae, li);
         size_t line_len;
         const SyntaxSpan *spans = NULL;
         int n_spans = 0;
@@ -12866,7 +12844,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           bx0 = gutter_left;
         buf_fill_color(b, bx0, content_y0, gutter_right, content_bottom,
                        pal->gutter_border);
-      }
       }
     }
     if (out_footer)

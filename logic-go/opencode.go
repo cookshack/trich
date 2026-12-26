@@ -650,6 +650,7 @@ type externalViewState struct {
 	Model             string                `json:"model,omitempty"`
 	Provider          string                `json:"provider,omitempty"`
 	Variant           string                `json:"variant,omitempty"`
+	Thinking          string                `json:"thinking,omitempty"`
 	Status            string                `json:"status"`
 	Error             string                `json:"error,omitempty"`
 	Reattach          string                `json:"reattach,omitempty"`

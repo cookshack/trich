@@ -974,9 +974,6 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 		case "synthetic":
 			desc := ocmodel.GetStr(m, "description")
 			text := ocmodel.GetStr(m, "text")
-			if desc == "" {
-				desc = "synthetic"
-			}
 			events = append(events, ocmodel.OpenCodeEvent{Type: "session.synthetic", Data: map[string]any{
 				"sessionID": msid, "id": mid, "text": text, "description": desc,
 			}})

@@ -416,6 +416,7 @@ typedef struct {
   char *session_id;
   char *container_ref;
   char *buffer_id;
+  char *thinking;
   char *parent_session_id;
   char *lane;
   char *lane_kind;
