@@ -158,6 +158,7 @@ Coverage parity: PASS
 | feature | `202-test-buf.sh` | fast+full |
 | feature | `203-code-tooltip-meta.sh` | fast+full |
 | feature | `204-code-busy-wave.sh` | fast+full |
+| feature | `205-code-hscroll-message-anchor.sh` | fast+full |
 | toplevel | `test-clipboard.sh` | full |
 | toplevel | `test-saveas.sh` | full |
 | toplevel | `test-editops-legacy.sh` | full |

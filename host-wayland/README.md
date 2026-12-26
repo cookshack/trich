@@ -1664,6 +1664,9 @@ M5 host cockpit (M5-T3, pure service client):
   token/path non-leak), `tests/203-code-tooltip-meta.sh` (no selected-row bg,
   0.9x metadata date/model font, date-span-only bottom overlay date tooltip)
   and `tests/204-code-busy-wave.sh` (Code busy wave uses theme blue accent) and
+  `tests/205-code-hscroll-message-anchor.sh` (wrapped message rows keep their
+  text anchored to compact boxes under horizontal scroll; long tool rows scroll
+  and selection/copy stays intact) and
   `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
@@ -1680,7 +1683,12 @@ a compact fill instead of a full-pane bar, making adjacent messages easier to
 tell apart). Regular user/assistant/reasoning message text wraps inside that
 box at the pane width (service-side wrap width = pane cols - 3; wrapped
 continuation rows keep the same colour, box width and scroll/selection row
-model), so long agent responses no longer clip at the pane edge. Agent names show
+model), so long agent responses no longer clip at the pane edge. Wrapped
+message/meta/status rows stay anchored to the pane when a horizontal scroll is
+active for a long tool/output line (their boxes and text do not shift out from
+each other or clip leading characters), and switching a pane to a different
+view resets pane scroll X/Y instead of leaking the previous buffer's offset
+(for example a long source line's horizontal scroll into Code). Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
 agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message

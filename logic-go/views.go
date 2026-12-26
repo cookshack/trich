@@ -1137,6 +1137,13 @@ func (vm *viewManager) activateView(core *SliceCore, p *paneState, viewID string
 	if _, n := vm.findPaneNode(p.ID); n == nil {
 		return false
 	}
+	if p.View != viewID {
+		// Pane scroll belongs to the view it was scrolling; don't leak a
+		// horizontal/vertical offset into a different buffer (e.g. a Code
+		// transcript inheriting an offset from a long source line).
+		p.ScrollX = 0
+		p.ScrollY = 0
+	}
 	p.View = viewID
 	vm.activePane = p.ID
 	vm.focus = viewID

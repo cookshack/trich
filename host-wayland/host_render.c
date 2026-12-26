@@ -13796,6 +13796,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         int code_meta = 0;
         int code_status = 0;
         int code_user = 0;
+        int code_scroll_x = scroll_x;
         int code_text_x = text_x0;
 
         if (is_dir) {
@@ -13870,6 +13871,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                    strcmp(line_kind, "text") == 0 ||
                    strcmp(line_kind, "reasoning") == 0)) {
             int is_user = strcmp(line_kind, "user") == 0;
+            /* Wrapped transcript message rows and their compact boxes are
+             * anchored to the pane, so a horizontal scroll meant for long
+             * tool/output lines must not shift their text out of the box. */
+            code_scroll_x = 0;
             int is_reason = strcmp(line_kind, "reasoning") == 0;
             int is_sub = ae->surface &&
                 strcmp(ae->surface, "code-subagent") == 0;
@@ -13977,7 +13982,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)text_x0, baseline, text_x0,
                                        body_y0, text_x1, content_bottom, 1,
-                                       spans, n_spans, ts_line, scroll_x,
+                                       spans, n_spans, ts_line, code_scroll_x,
                                        code_fg);
           else if (is_code && code_status)
             host_code_draw_status_row(h, b, ae, baseline, text_x0, text_x1,
@@ -13990,13 +13995,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             draw_expanded_line_colored(h, b, line_text, line_len,
                                        (double)code_text_x, baseline, text_x0,
                                        body_y0, text_x1, content_bottom, 1,
-                                       spans, n_spans, ts_line, scroll_x,
+                                       spans, n_spans, ts_line, code_scroll_x,
                                        pal->text_primary);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
                                content_bottom, 1, spans, n_spans, ts_line,
-                               scroll_x);
+                               code_scroll_x);
 
         }
         if (is_code && li == code_sel && code_row &&

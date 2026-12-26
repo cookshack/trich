@@ -312,3 +312,28 @@ func TestBufferRingRestoreAndRemove(t *testing.T) {
 	vm.ringRemoveSet(map[string]bool{a.ID: true})
 	assertRing(t, "remove set", vm.ringSnapshot(), []string{c.ID, b.ID})
 }
+
+func TestActivateViewResetsPaneScrollOnViewChange(t *testing.T) {
+	t.Parallel()
+	vm := newViewManager()
+	a := vm.newView(viewKindEditable, "document", "a.txt")
+	b := vm.newView(viewKindEditable, "document", "b.txt")
+	p := vm.activePaneState()
+	if p == nil {
+		t.Fatal("missing active pane")
+	}
+	if !vm.activateView(nil, p, a.ID, false) {
+		t.Fatal("activate a failed")
+	}
+	p.ScrollX = 7
+	p.ScrollY = 3
+	if !vm.activateView(nil, p, a.ID, false) || p.ScrollX != 7 || p.ScrollY != 3 {
+		t.Fatalf("same-view activation lost pane scroll: x=%d y=%d", p.ScrollX, p.ScrollY)
+	}
+	if !vm.activateView(nil, p, b.ID, false) {
+		t.Fatal("activate b failed")
+	}
+	if p.ScrollX != 0 || p.ScrollY != 0 {
+		t.Fatalf("view switch leaked pane scroll: x=%d y=%d", p.ScrollX, p.ScrollY)
+	}
+}
