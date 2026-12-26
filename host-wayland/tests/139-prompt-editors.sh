@@ -543,7 +543,7 @@ NODE
 
 # ---- 2b. Copy aliases, mark exchange, active-mark C-g vs cancel --------
 cat >"$PE_DIR/copycancel.txt" <<'EOF'
-open-file a.txt 1 1
+focus ses_main
 key Enter
 text alpha beta
 key C-space
@@ -642,7 +642,7 @@ NODE
 
 # ---- 3. Pending prefixes inside prompts + clipboard normalization/security ----
 cat >"$PE_DIR/prefixclip.txt" <<'EOF'
-open-file a.txt 1 1
+focus ses_main
 key Enter
 text abc
 key C-x
@@ -759,9 +759,9 @@ one(step(30).prompts, /kind=shell .*text="PE_CLIP_SECRET_087 value" event=edit$/
 one(step(32).prompts, /kind=shell .*text="secret-token-xyz" event=edit$/, 'shell secret typed')
 one(step(33).prompts, /kind=shell .*text="secret-token-xyz" event=cancel$/, 'shell secret cancel')
 // All prompt editing/prefix handling stayed host-local: only the initial
-// open-file script step sent a service request; no apply/key/type events.
+// focus script step sent a service request; no apply/key/type events.
 const reqs = Object.values(steps).flatMap(s => s.reqs)
-if (reqs.length !== 1 || !/op=open-file .*"path":"a\.txt"/.test(reqs[0]))
+if (reqs.length !== 1 || !/op=focus .*"view":"view-1"/.test(reqs[0]))
   fail('unexpected service requests during prompt editing: ' + JSON.stringify(reqs))
 const events = Object.values(steps).flatMap(s => s.events)
 if (events.some(l => /event=\["(key|type)"|"apply"/.test(l)))
