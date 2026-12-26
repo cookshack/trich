@@ -2145,6 +2145,9 @@ struct Host {
   int host_echo_kind;
   char host_echo_text[HOST_MESSAGE_TEXT_CAP];
   double host_echo_hot_until_ms;
+  /* Last logged bottom hover-tooltip text (empty when hidden); window UI
+   * only, safe date text, for additive host_tooltip change logging. */
+  char host_tooltip_log_text[128];
   /* Todo 134 user-input echo clearing: nested key/text/command/execute
    * dispatch guard + generation counter bumped when input forwards an apply
    * or a command produces fresh echo feedback. Host-handled input that left
@@ -2601,6 +2604,22 @@ typedef struct {
   int code_up_x, code_up_y, code_up_w, code_up_h;
   int code_down_x, code_down_y, code_down_w, code_down_h;
 } HostModelineGeom;
+
+/* Bred-style bottom hover tooltip (`[data-hover]` overlay). Anchored to the
+ * window bottom-left with fill background, text border and padding, shown
+ * while the pointer hovers a hoverable element (currently Code meta dates)
+ * instead of changing text inline. Geometry is in physical pixels and shared
+ * by drawing, scene hashing/partial redraw and additive logs. */
+typedef struct {
+  int visible;
+  int kind;
+  char kind_name[16];
+  char text[96];
+  int x0, y0, x1, y1;
+  int text_x, text_y, text_w, text_h;
+  int border, pad;
+  int font_px;
+} HostHoverTooltipGeom;
 
 typedef enum {
   HOST_CODE_ML_NONE = 0,
@@ -3230,6 +3249,17 @@ int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
 int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
                                     const char *source);
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly);
+double host_code_meta_font_scale(void);
+int host_code_meta_font_px(const Host *h);
+int host_hover_tooltip_layout(const char *kind, const char *text,
+                              int font_px, int line_h, double cell_w,
+                              int scale, int width, int height,
+                              HostHoverTooltipGeom *g);
+int host_hover_tooltip_geom(const Host *h, int width, int height,
+                            HostHoverTooltipGeom *g);
+void host_draw_hover_tooltip(Host *h, ShmBuffer *b);
+uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
+                                       const HostHoverTooltipGeom *g);
 int host_code_modeline_hit_at(const Host *h, double lx, double ly,
                               int *out_pane_index, int *out_control);
 int host_code_modeline_click(Host *h, double lx, double ly,

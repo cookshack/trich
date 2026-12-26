@@ -3021,6 +3021,67 @@ static void test_test_buf_helpers(void) {
   }
 }
 
+
+static void test_hover_tooltip_layout_and_meta_font(void) {
+  Host h;
+  HostHoverTooltipGeom g;
+  uint64_t hidden_hash;
+  uint64_t shown_hash;
+
+  memset(&h, 0, sizeof(h));
+  h.scale = 1;
+  h.opt.size_px = 16;
+  CHECK(host_code_meta_font_scale() > 0.89 &&
+        host_code_meta_font_scale() < 0.91,
+        "Code meta date/model font scale is 0.9 like Bred");
+  CHECK_INT(host_code_meta_font_px(&h), 14,
+            "Code meta font px at 16px scale1");
+  h.scale = 2;
+  CHECK_INT(host_code_meta_font_px(&h), 29,
+            "Code meta font px at 16px scale2");
+  h.scale = 1;
+  CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
+                                      16, 19, 9.0, 1, 800, 400, &g),
+            1, "tooltip layout succeeds");
+  CHECK_INT(g.visible, 1, "tooltip visible");
+  CHECK_STR(g.kind_name, "date", "tooltip kind date");
+  CHECK_STR(g.text, "2026-12-26 09:12:34", "tooltip text");
+  CHECK_INT(g.border, 1, "tooltip border scale1");
+  CHECK_INT(g.pad, 8, "tooltip padding scale1");
+  CHECK_INT(g.x0, 0, "tooltip left flush");
+  CHECK_INT(g.y0, 363, "tooltip bottom anchored y0");
+  CHECK_INT(g.y1, 400, "tooltip bottom anchored y1");
+  CHECK_INT(g.x1, 189, "tooltip content width + padding/border");
+  CHECK_INT(g.text_x, 9, "tooltip text x");
+  CHECK_INT(g.text_y, 372, "tooltip text top y");
+  CHECK_INT(g.text_w, 171, "tooltip natural text width");
+  CHECK_INT(g.text_h, 19, "tooltip line height");
+  CHECK_INT(g.font_px, 16, "tooltip full font px");
+  hidden_hash = host_hover_tooltip_scene_hash(
+      1469598103934665603ULL, NULL);
+  shown_hash = host_hover_tooltip_scene_hash(
+      1469598103934665603ULL, &g);
+  CHECK(hidden_hash != shown_hash, "tooltip scene hash covers visibility");
+  CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
+                                      32, 38, 18.0, 2, 800, 400, &g),
+            1, "tooltip layout scale2 succeeds");
+  CHECK_INT(g.border, 2, "tooltip border scale2");
+  CHECK_INT(g.pad, 16, "tooltip padding scale2");
+  CHECK_INT(g.x1, 378, "tooltip width scale2");
+  CHECK_INT(g.y0, 326, "tooltip y0 scale2");
+  CHECK_INT(g.text_x, 18, "tooltip text x scale2");
+  CHECK_INT(g.text_y, 344, "tooltip text y scale2");
+  CHECK_INT(g.text_w, 342, "tooltip text width scale2");
+  CHECK_INT(host_hover_tooltip_layout("date", "2026-12-26 09:12:34",
+                                      16, 19, 9.0, 1, 100, 400, &g),
+            1, "narrow tooltip layout succeeds");
+  CHECK_INT(g.x1, 100, "narrow tooltip clamped to window width");
+  CHECK_INT(g.text_w, 90, "narrow tooltip text width clipped");
+  CHECK_INT(host_hover_tooltip_layout("date", "", 16, 19, 9.0, 1,
+                                      800, 400, &g),
+            0, "empty tooltip text rejected");
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -3037,6 +3098,7 @@ int main(void) {
   test_close_x_row_color();
   test_modeline_row_fill();
   test_modeline_dir_segment_hover();
+  test_hover_tooltip_layout_and_meta_font();
   test_dir_header_geom();
   test_ppm_writer();
   test_icon_font();

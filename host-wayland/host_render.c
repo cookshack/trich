@@ -1286,10 +1286,11 @@ void draw_text_run(Host *h, ShmBuffer *b, const char *text, size_t len,
 }
 
 
-/* Draw text larger than the buffer font, optionally faux-bold by stamping
- * each glyph with a small horizontal offset. Shaping uses the normal face
- * size/advances, then glyph bitmaps are rasterized at the scaled size and the
- * face is restored before returning so normal rendering stays untouched. */
+/* Draw text at a scale (larger overlays/prompts, or smaller Code message
+ * metadata), optionally faux-bold by stamping each glyph with a small
+ * horizontal offset. Shaping uses the normal face size/advances, then glyph
+ * bitmaps are rasterized at the scaled size and the face is restored before
+ * returning so normal rendering stays untouched. */
 void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
                                  size_t len, double pen_x, double baseline,
                                  double scale, int bold, int clip_x0,
@@ -1306,8 +1307,8 @@ void draw_text_run_scaled(Host *h, ShmBuffer *b, const char *text,
 
   if (len == 0 || !h->hb_font || !h->hb_buf || !h->face || base_px < 1)
     return;
-  if (scale < 1.0)
-    scale = 1.0;
+  if (scale < 0.25)
+    scale = 0.25;
   large_px = (int)llround((double)base_px * scale);
   if (large_px < 1)
     large_px = 1;
@@ -4450,16 +4451,21 @@ fail:
   return 1;
 }
 
-static int host_code_time_hover_row(const Host *h) {
+static int host_code_time_hover_info(const Host *h, int *out_li,
+                                     int64_t *out_time) {
   const ServiceView *v;
   int s, bx, by, W, i;
 
+  if (out_li)
+    *out_li = -1;
+  if (out_time)
+    *out_time = 0;
   if (!h || !h->svc || !h->pointer_in || h->line_h <= 0 ||
       h->cell_w <= 0.0)
-    return -1;
+    return 0;
   v = service_client_view(h->svc);
   if (!v || v->n_panes <= 0)
-    return -1;
+    return 0;
   s = h->scale > 0 ? h->scale : 1;
   bx = (int)(h->pointer_x * (double)s);
   by = (int)(h->pointer_y * (double)s);
@@ -4490,25 +4496,42 @@ static int host_code_time_hover_row(const Host *h) {
       continue;
     cy0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
     if (by < cy0 || by >= y1)
-      return -1;
+      return 0;
     r = (by - cy0) / h->line_h;
     if (r < 0 || r >= host_pane_content_rows(h, p))
-      return -1;
+      return 0;
     li = p->first_line + r;
     row = service_entry_row_at(e, li);
     if (!row)
-      return -1;
-    if (row->time > 0)
-      return li;
+      return 0;
+    if (row->time > 0) {
+      if (out_li)
+        *out_li = li;
+      if (out_time)
+        *out_time = row->time;
+      return 1;
+    }
     if (row->kind) {
       size_t kn = strlen(row->kind);
 
-      if (kn > 5 && strcmp(row->kind + kn - 5, "-meta") == 0)
-        return li;
+      if (kn > 5 && strcmp(row->kind + kn - 5, "-meta") == 0) {
+        if (out_li)
+          *out_li = li;
+        if (out_time)
+          *out_time = row->time;
+        return 1;
+      }
     }
-    return -1;
+    return 0;
   }
-  return -1;
+  return 0;
+}
+
+static int host_code_time_hover_row(const Host *h) {
+  int li = -1;
+
+  (void)host_code_time_hover_info(h, &li, NULL);
+  return li;
 }
 
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly) {
@@ -12989,7 +13012,7 @@ static int host_code_user_block_cols(Host *h, const ServiceViewEntry *ae,
   return maxc;
 }
 
-static void host_code_format_ts(int64_t ms, int hover, char *out,
+static void host_code_format_ts(int64_t ms, int full, char *out,
                                 size_t cap) {
   time_t tt = ms > 0 ? (time_t)(ms / 1000) : time(NULL);
   struct tm tmv;
@@ -12999,13 +13022,28 @@ static void host_code_format_ts(int64_t ms, int hover, char *out,
   out[0] = '\0';
   if (!localtime_r(&tt, &tmv))
     return;
-  if (hover)
+  if (full)
     snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d",
              tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
              tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
   else
     snprintf(out, cap, "%02dh%02d:%02d",
              tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+}
+
+/* Bred Code message metadata footer/date line is 0.9rem (90% of the buffer
+ * font); keep the shared geometry/hit math in one helper so tests can assert
+ * it directly. */
+double host_code_meta_font_scale(void) {
+  return 0.9;
+}
+
+int host_code_meta_font_px(const Host *h) {
+  int s = h && h->scale > 0 ? h->scale : 1;
+  int base = h && h->opt.size_px > 0 ? h->opt.size_px : 16;
+
+  return (int)llround((double)base * (double)s *
+                      host_code_meta_font_scale());
 }
 
 static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
@@ -13018,9 +13056,11 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
   int is_user = kind && strcmp(kind, "user-meta") == 0;
   int is_reason = kind && strcmp(kind, "reasoning-meta") == 0;
   int is_sub = ae && ae->surface && strcmp(ae->surface, "code-subagent") == 0;
-  int hover = host_code_time_hover_row(h) == li;
+  double scale = host_code_meta_font_scale();
   HostColor accent;
 
+  (void)li;
+  (void)x0;
   if (is_user)
     accent = is_sub ? pal->syntax[SYN_FUNCTION] : pal->syntax[SYN_STRING];
   else
@@ -13030,7 +13070,7 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
     char line[512];
     int tw;
 
-    host_code_format_ts(row ? row->time : 0, hover, tbuf, sizeof(tbuf));
+    host_code_format_ts(row ? row->time : 0, 0, tbuf, sizeof(tbuf));
     if (is_user) {
       const char *agent = ae && ae->agent && ae->agent[0]
                               ? ae->agent : "build";
@@ -13039,31 +13079,156 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
 
       snprintf(line, sizeof(line), "@%s  %s", agent, tbuf);
       tw = display_width_segment(line, strlen(line), NULL);
-      tx = (double)right - (double)tw * h->cell_w - 2.0 * h->cell_w;
+      tx = (double)right -
+           (double)tw * h->cell_w * scale -
+           2.0 * h->cell_w;
       if (tx < (double)text_x0)
         tx = (double)text_x0;
-      draw_text_run(h, b, line, strlen(line), tx, baseline, text_x0,
-                    row_y, text_x1, row_y + h->line_h, accent, 0);
+      draw_text_run_scaled(h, b, line, strlen(line), tx, baseline, scale, 0,
+                           text_x0, row_y, text_x1, row_y + h->line_h,
+                           accent);
       return;
     }
     snprintf(line, sizeof(line), "%s", tbuf);
-    draw_text_run(h, b, line, strlen(line), (double)text_x0, baseline,
-                  text_x0, row_y, text_x1, row_y + h->line_h, accent, 0);
+    draw_text_run_scaled(h, b, line, strlen(line), (double)text_x0, baseline,
+                         scale, 0, text_x0, row_y, text_x1,
+                         row_y + h->line_h, accent);
     if (!is_reason) {
       char model[256];
 
       host_code_model_text(ae, model, sizeof(model));
       if (model[0]) {
         int used = display_width_segment(line, strlen(line), NULL);
-        double mx = (double)text_x0 + (double)(used + 2) * h->cell_w;
+        double mx = (double)text_x0 +
+                    (double)used * h->cell_w * scale +
+                    2.0 * h->cell_w;
 
         if (mx < (double)text_x1)
-          draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0,
-                        row_y, text_x1, row_y + h->line_h, pal->text_dim,
-                        0);
+          draw_text_run_scaled(h, b, model, strlen(model), mx, baseline,
+                               scale, 0, text_x0, row_y, text_x1,
+                               row_y + h->line_h, pal->text_dim);
       }
     }
   }
+}
+
+/* Pure bottom-left Bred-style hover tooltip layout shared by drawing,
+ * geometry logs and unit checks. Coordinates are physical pixels. */
+int host_hover_tooltip_layout(const char *kind, const char *text,
+                              int font_px, int line_h, double cell_w,
+                              int scale, int width, int height,
+                              HostHoverTooltipGeom *g) {
+  int s = scale > 0 ? scale : 1;
+  int border = s;
+  int pad = 8 * s;
+  int cols, text_w, box_w, box_h;
+
+  if (!g)
+    return 0;
+  memset(g, 0, sizeof(*g));
+  if (!text || !text[0] || line_h < 1 || cell_w <= 0.0 || width < 1 ||
+      height < 1)
+    return 0;
+  cols = display_width_segment(text, strlen(text), NULL);
+  if (cols < 1)
+    cols = 1;
+  text_w = (int)llround((double)cols * cell_w);
+  box_w = text_w + 2 * (pad + border);
+  if (box_w > width)
+    box_w = width;
+  box_h = line_h + 2 * (pad + border);
+  if (box_h > height)
+    box_h = height;
+  g->visible = 1;
+  g->kind = kind && strcmp(kind, "date") == 0 ? 1 : 0;
+  snprintf(g->kind_name, sizeof(g->kind_name), "%s",
+           kind && kind[0] ? kind : "tooltip");
+  snprintf(g->text, sizeof(g->text), "%s", text);
+  g->x0 = 0;
+  g->y0 = height - box_h;
+  g->x1 = box_w;
+  g->y1 = height;
+  g->border = border;
+  g->pad = pad;
+  g->font_px = font_px;
+  g->text_x = g->x0 + border + pad;
+  g->text_y = g->y0 + border + pad;
+  g->text_h = line_h;
+  g->text_w = text_w;
+  if (g->text_x + g->text_w > g->x1 - border)
+    g->text_w = g->x1 - border - g->text_x;
+  if (g->text_w < 0)
+    g->text_w = 0;
+  return 1;
+}
+
+int host_hover_tooltip_geom(const Host *h, int width, int height,
+                            HostHoverTooltipGeom *g) {
+  int s, li;
+  int64_t time_ms;
+  char text[48];
+
+  if (g)
+    memset(g, 0, sizeof(*g));
+  if (!h || !g || !h->pointer_in || !h->svc || width < 1 || height < 1)
+    return 0;
+  if (h->host_prompt_active || host_context_menu_active(h) ||
+      host_special_on_active_pane(h) || host_utility_on_active_pane(h) ||
+      h->man.active || h->options.active || host_test_buf_active(h) ||
+      h->pdrag_active || h->sel_drag_active)
+    return 0;
+  if (!host_code_time_hover_info(h, &li, &time_ms))
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  host_code_format_ts(time_ms, 1, text, sizeof(text));
+  if (!host_hover_tooltip_layout("date", text,
+                                 h->opt.size_px > 0 ? h->opt.size_px * s : 16 * s,
+                                 h->line_h, h->cell_w, s, width, height, g))
+    return 0;
+  (void)li;
+  return 1;
+}
+
+void host_draw_hover_tooltip(Host *h, ShmBuffer *b) {
+  const HostPalette *pal;
+  HostHoverTooltipGeom g;
+  int inner_y0, inner_y1, text_x1;
+  double baseline;
+
+  if (!h || !b || !b->data)
+    return;
+  if (!host_hover_tooltip_geom(h, b->w, b->h, &g) || !g.visible)
+    return;
+  pal = host_palette(h);
+  if (!pal || g.x1 <= g.x0 || g.y1 <= g.y0)
+    return;
+  /* Bred .bred-hoverW/.bred-hover: fill surface, 1px text-colour border on
+   * all four sides, 0.5rem padding, anchored at the bottom-left over UI. */
+  buf_fill_color(b, g.x0, g.y0, g.x1, g.y1, pal->status_bg);
+  if (g.border > 0) {
+    int bx1 = g.x0 + g.border > g.x1 ? g.x1 : g.x0 + g.border;
+    int by1 = g.y0 + g.border > g.y1 ? g.y1 : g.y0 + g.border;
+    int by0 = g.y1 - g.border < g.y0 ? g.y0 : g.y1 - g.border;
+    int bx0 = g.x1 - g.border < g.x0 ? g.x0 : g.x1 - g.border;
+
+    buf_fill_color(b, g.x0, g.y0, g.x1, by1, pal->text_primary);
+    buf_fill_color(b, g.x0, by0, g.x1, g.y1, pal->text_primary);
+    buf_fill_color(b, g.x0, g.y0, bx1, g.y1, pal->text_primary);
+    buf_fill_color(b, bx0, g.y0, g.x1, g.y1, pal->text_primary);
+  }
+  inner_y0 = g.y0 + g.border;
+  inner_y1 = g.y1 - g.border;
+  if (inner_y1 <= inner_y0 || g.x1 <= g.border)
+    return;
+  text_x1 = g.x1 - g.border;
+  if (text_x1 <= g.text_x || !g.text[0])
+    return;
+  baseline = (double)g.text_y + (double)h->ascent_px;
+  if (baseline > (double)inner_y1)
+    baseline = (double)inner_y1;
+  draw_text_run(h, b, g.text, strlen(g.text), (double)g.text_x, baseline,
+                g.text_x, inner_y0, text_x1, inner_y1,
+                pal->text_primary, 0);
 }
 
 static void host_code_draw_status_row(Host *h, ShmBuffer *b,
@@ -13618,10 +13783,6 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
                          body_y0 + (r + 1) * h->line_h,
                          pal->dir_selected_bg);
-        if (is_code && li == code_sel)
-          buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h, x1 - s,
-                         body_y0 + (r + 1) * h->line_h,
-                         pal->code_selected_bg);
         line_len = strlen(line_text);
         if (h->windowed_on)
           h->window_render_payload += line_len;
@@ -16263,6 +16424,28 @@ static uint64_t host_visual_hash_i64(uint64_t h, long long v) {
 }
 
 
+uint64_t host_hover_tooltip_scene_hash(uint64_t ph,
+                                       const HostHoverTooltipGeom *g) {
+  if (!g || !g->visible)
+    return host_visual_hash_i64(ph, 0);
+  ph = host_visual_hash_i64(ph, 1);
+  ph = host_visual_hash_str(ph, g->kind_name);
+  ph = host_visual_hash_str(ph, g->text);
+  ph = host_visual_hash_i64(ph, g->x0);
+  ph = host_visual_hash_i64(ph, g->y0);
+  ph = host_visual_hash_i64(ph, g->x1);
+  ph = host_visual_hash_i64(ph, g->y1);
+  ph = host_visual_hash_i64(ph, g->text_x);
+  ph = host_visual_hash_i64(ph, g->text_y);
+  ph = host_visual_hash_i64(ph, g->text_w);
+  ph = host_visual_hash_i64(ph, g->text_h);
+  ph = host_visual_hash_i64(ph, g->border);
+  ph = host_visual_hash_i64(ph, g->pad);
+  ph = host_visual_hash_i64(ph, g->font_px);
+  return ph;
+}
+
+
 /* Todo 167 column indicator visibility/text/geometry fingerprint included in
  * view/scene hashes so column text or focus/narrow/scroll/theme/scale/
  * resize/split geometry changes dirty the owning row for partial/full parity. */
@@ -17850,6 +18033,28 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       }
     }
   }
+  {
+    HostHoverTooltipGeom tg;
+    uint64_t th;
+    int tg0, tg1, t;
+
+    memset(&tg, 0, sizeof(tg));
+    th = host_hover_tooltip_scene_hash(1469598103934665603ULL,
+        host_hover_tooltip_geom(h, w, hgt, &tg) ? &tg : NULL);
+    if (tg.visible && tg.y1 > tg.y0 && tg.x1 > tg.x0) {
+      int ty0 = tg.y0 < 0 ? 0 : tg.y0;
+      int ty1 = tg.y1 > hgt ? hgt : tg.y1;
+
+      tg0 = ty0 / row_h;
+      tg1 = (ty1 + row_h - 1) / row_h;
+      if (tg0 < 0)
+        tg0 = 0;
+      if (tg1 > n)
+        tg1 = n;
+      for (t = tg0; t < tg1; t++)
+        out[t] = host_scene_mix(out[t], th);
+    }
+  }
   host_context_menu_mix_rows(h, out, n);
 }
 
@@ -18135,6 +18340,40 @@ static int host_scene_rows_alloc(Host *h, int n) {
     h->scene_rows_cap = cap;
   }
   return 1;
+}
+
+
+static void host_log_hover_tooltip(Host *h, int width, int height) {
+  HostHoverTooltipGeom g;
+  char esc[256];
+  int visible;
+
+  if (!h)
+    return;
+  memset(&g, 0, sizeof(g));
+  visible = host_hover_tooltip_geom(h, width, height, &g);
+  if (visible) {
+    if (strcmp(h->host_tooltip_log_text, g.text) != 0) {
+      log_escape_text_limit(g.text, esc, sizeof(esc), 160);
+      printf("info host_tooltip visible=1 kind=%s text=\"%s\" "
+             "x=%d y=%d w=%d h=%d text_x=%d text_y=%d text_w=%d text_h=%d "
+             "border=%d pad=%d font_px=%d scale=%d source=hover\n",
+             g.kind_name, esc, g.x0, g.y0, g.x1 - g.x0, g.y1 - g.y0,
+             g.text_x, g.text_y, g.text_w, g.text_h, g.border, g.pad,
+             g.font_px, h->scale > 0 ? h->scale : 1);
+      snprintf(h->host_tooltip_log_text, sizeof(h->host_tooltip_log_text),
+               "%s", g.text);
+      fflush(stdout);
+    }
+  }
+  else if (h->host_tooltip_log_text[0]) {
+    printf("info host_tooltip visible=0 kind=date text=\"\" "
+           "x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 "
+           "border=0 pad=0 font_px=0 scale=%d source=hover\n",
+           h->scale > 0 ? h->scale : 1);
+    h->host_tooltip_log_text[0] = '\0';
+    fflush(stdout);
+  }
 }
 
 
@@ -18485,6 +18724,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
    * window-control/toolbar buttons extending onto the pane's first pixels do
    * not punch holes in the highlight. */
   draw_focused_pane_focus_chrome(h, cb);
+  host_draw_hover_tooltip(h, cb);
   host_context_menu_draw(h, cb);
   if (h->opt.quiet_log == 0) {
     host_log_modified_indicators(h);
@@ -18492,6 +18732,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_log_modeline(h);
     host_log_output_footers(h);
     host_log_column_indicators(h);
+    host_log_hover_tooltip(h, cb->w, cb->h);
   }
   if (h->windowed_on && h->opt.quiet_log == 0) {
     printf("info service_render missing=%d payload=%zu ms=%.3f\n",

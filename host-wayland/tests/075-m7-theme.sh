@@ -6,7 +6,7 @@ set -eu
 # M7-T12 host light/dark theme: palette table, --theme flag (core+service),
 # A-x light mode/dark mode/toggle theme commands, script theme dark|light|toggle,
 # additive host_theme/host_status theme= and host_command logs, PPM probe
-# pixels, light Dir selected/Code diff/Code selected/host prompt/overlay/panes/
+# pixels, light Dir selected/Code diff/Code selected state/host prompt/overlay/panes/
 # split/zoom fills and readable ink, per-session only, token non-leak.
 M7T12_DIR="$TMP/m7t12"
 M7T12_RUNTIME="$M7T12_DIR/runtime"
@@ -665,8 +665,13 @@ if (count(codeShot, lightText, 0, 20, codeShot.w, codeShot.h) < 40)
   fail('light Code text ink missing')
 
 const selectedCodeShot = step(9)
-if (count(selectedCodeShot, selectBg, 0, 20, selectedCodeShot.w, selectedCodeShot.h) < 1000)
-  fail('light Code selected row fill missing')
+// Code transcript row selection no longer paints a per-row background
+// highlight (selection still drives action chips/metadata/keys); the Code
+// shot must remain on the light palette with readable text.
+if (count(selectedCodeShot, lightBg, 0, 0, selectedCodeShot.w, selectedCodeShot.h) < 20000)
+  fail('light Code selected shot lacks light background')
+if (count(selectedCodeShot, lightText, 0, 20, selectedCodeShot.w, selectedCodeShot.h) < 40)
+  fail('light Code selected shot text ink missing')
 
 const splitShot = step(10)
 if (count(splitShot, border, 0, 20, splitShot.w, splitShot.h) < 100)
@@ -685,8 +690,10 @@ assertFocusedTopBand(splitShot, paneRect(splitVp, splitActive), splitVp,
                      'light split active pane')
 if (countTopBand(splitShot, paneRect(splitVp, splitInactive), splitVp, blue) !== 0)
   fail('light split unfocused pane has focused top bar blue pixels')
-if (count(splitShot, selectBg, 0, 20, splitShot.w, splitShot.h) < 1000)
-  fail('light split focused tab fill missing')
+if (count(splitShot, lightBg, 0, 20, splitShot.w, splitShot.h) < 15000)
+  fail('light split shot lacks light background')
+if (count(splitShot, lightText, 0, 20, splitShot.w, splitShot.h) < 40)
+  fail('light split shot text ink missing')
 if (count(splitShot, oldDarkBg, 0, 0, splitShot.w, splitShot.h) !== 0 ||
     count(splitShot, oldDarkBar, 0, 0, splitShot.w, splitShot.h) !== 0 ||
     count(splitShot, darkBar, 0, 0, splitShot.w, splitShot.h) !== 0)

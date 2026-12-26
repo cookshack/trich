@@ -723,10 +723,11 @@ for (const theme of [ 'dark', 'light' ]) {
   checkModern('s-man-' + theme, theme, [
     [ p.text, 20 ], [ p.emph, 20 ], [ p.blue, 2 ],
   ], 'man headings/body/links')
-  // Code diff/selected rows (fixture Code session).
+  // Code diff rows (fixture Code session); row selection intentionally has no
+  // per-row background highlight.
   checkModern('s-code-' + theme, theme, [
-    [ p.diffAddBg, 20 ], [ p.diffDelBg, 20 ], [ p.selected, 20 ],
-  ], 'Code diff add/del + selected row')
+    [ p.diffAddBg, 20 ], [ p.diffDelBg, 20 ],
+  ], 'Code diff add/del rows')
   // VC diff/log rows.
   checkModern('s-vc-' + theme, theme, [
     [ p.diffAddBg, 20 ], [ p.text, 20 ], [ p.bar, 1000 ],

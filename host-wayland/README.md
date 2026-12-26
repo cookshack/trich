@@ -1633,8 +1633,11 @@ M5 host cockpit (M5-T3, pure service client):
   already-selected row again, double-clicking a row (select then activate
   once), or clicking a rendered inline action chip activates; the second press
   of a double-click after an activation is consumed as a bounded no-op
-  (`reason=double_click_consumed`) so it never double-fires. The selected row
-  renders deterministic bracketed action chips (`[Allow once] [Always allow]
+  (`reason=double_click_consumed`) so it never double-fires. Selected Code
+  rows do not paint a per-row background highlight; selection still drives the
+  action chips, row metadata, keyboard/pointer activation and exact-line/focus
+  actions. The selected row renders deterministic bracketed action chips
+  (`[Allow once] [Always allow]
   [Reject]`, `[Skip]`, `[Open <file> at line N]`, `[Focus session]`) after its
   text; clicking a chip activates that exact action. All row actions are
   preserved in the host struct: open-file/focus chips use additive `code-row
@@ -1649,9 +1652,27 @@ M5 host cockpit (M5-T3, pure service client):
   select/version/question/permission keys are unchanged; plain `Enter` opens
   the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
   cursor probes, permission/question/open-file/focus/unknown-action and
-  token/path non-leak) and `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
+  token/path non-leak), `tests/203-code-tooltip-meta.sh` (no selected-row bg,
+  0.9x metadata date/model font, bottom overlay date hover tooltip) and
+  `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
+
+Code message metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the
+date/model footer lines) render at 0.9x the buffer font like Bred (unit
+helpers `host_code_meta_font_scale`/`host_code_meta_font_px`), while the Code
+under-bar status/model row keeps normal buffer size. Hovering a Code message
+date shows a Bred-style bottom-left overlay tooltip (status/fill background,
+1px text-colour border on all sides, 8px logical padding, full `core.fontSize`
+text) with the full local `YYYY-MM-DD HH:MM:SS` date instead of expanding the
+date inline; leaving hides it and restores the exact frame. Additive
+change-only logs: `info host_tooltip visible=1|0 kind=date text="..." x=...
+y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
+pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
+is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
+bottom overlay pixels/log/geometry, inline-date-frame preservation, hover off
+restoration, action-less selection PPM equality, 0.9x meta glyph width,
+partial/full parity and token non-leak.
 
 D19 boundary: this host renders and routes service surfaces but is not the
 oracle for text editing (Electron Bred remains the text-editing oracle) or for
@@ -2566,7 +2587,7 @@ probes across dark/light/modern-dark/modern-light, split focus swap, live theme
 switch, partial/full redraw parity, cursor geometry, gutter-number color
 parity, and token/secret non-leak).
 
-Photorealism/behavior notes: focused Dir rows, Code selected rows, host prompts
+Photorealism/behavior notes: focused Dir rows, Code selected-row state (action chips/metadata; no row-bg highlight), host prompts
 (status fill + top border), execute/session-picker/attention overlays, pane
 focus borders, dividers, split panes, zoom and cursor all use the active
 palette. The shared palette table retains `tab_bg`/`tab_bg_focused`/`tab_text`
@@ -2644,7 +2665,7 @@ mode`/`dark mode` in core and service (byte-equal revert to dark), command
 list/filter/select/submit for `light mode`/`dark mode`/`toggle theme`, script
 `theme dark|toggle|light`, PPM toggle/revert equality checks, additive
 `host_theme`/`host_command`/`host_status theme=` checks, light focused Dir
-selected row, Code `diff-add`/`diff-del` and selected row, host prompt status
+selected row, Code `diff-add`/`diff-del` rows (selected-row bg removed), host prompt status
 fill/border, execute overlay fill/border/selection, split panes/divider/focus
 border/tab fill, zoom in/out, per-session (new host defaults dark after a light
 script), light scenario canonical v0 contracts unchanged, focused-pane top nb0
@@ -2658,7 +2679,7 @@ profile/global palette precedence + `--theme` override (including a new
 family profile), per-session isolation, `--no-syntax`, extended background/
 top-bar PPM probes, and modern palette PPM probes across editor tree-sitter/lexical,
 Dir/selected rows, split panes/divider/focus top bar, execute overlay and
-open-file prompt, Man, Markdown, Code diff/selected rows, VC diff/log,
+open-file prompt, Man, Markdown, Code diff rows (selected-row bg removed), VC diff/log,
 top/processes, Assist sidebar/footer, and token non-leak.
 
 ## M7-T13 — token-span renderer + bounded lexical fallback

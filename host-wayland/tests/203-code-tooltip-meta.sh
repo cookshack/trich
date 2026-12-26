@@ -1,0 +1,340 @@
+#!/bin/sh
+set -eu
+
+. "$(dirname "$0")/lib.sh"
+
+# 203. Code transcript UI polish:
+# - selected Code rows no longer paint a per-row background highlight (rows
+#   still select for action chips/metadata/keys; a meta row with no actions
+#   keeps identical pixels when selected);
+# - Code date/model metadata rows render at 0.9x buffer font like Bred;
+# - hovering a Code message date shows a Bred-style bottom-left overlay
+#   tooltip (fill + text-colour border + padding) with the full local date,
+#   rather than expanding/changing the date inline; leaving hides it and
+#   restores the exact frame; partial redraw matches --full-redraw.
+C203_DIR="$TMP/code203"
+C203_RUNTIME="$C203_DIR/runtime"
+C203_WORK="$C203_DIR/work"
+C203_SOCK="$C203_RUNTIME/context.sock"
+C203_TOKEN="$C203_RUNTIME/token"
+C203_FIXTURE="$C203_DIR/code-meta.events.jsonl"
+C203_STEPS="$C203_DIR/steps"
+C203_P_STEPS="$C203_DIR/psteps"
+C203_P_FULL_STEPS="$C203_DIR/psteps-full"
+mkdir -p "$C203_RUNTIME" "$C203_WORK" "$C203_STEPS" \
+         "$C203_P_STEPS" "$C203_P_FULL_STEPS"
+chmod 700 "$C203_RUNTIME"
+printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$C203_WORK/parser.go"
+printf 'one\ntwo\nthree\n' >"$C203_WORK/notes.txt"
+# Deterministic idle Code session fixture: one assistant text message with a
+# fixed created timestamp so the meta row has a stable full-date hover and
+# no busy-wave animation phase can perturb PPM comparisons.
+cat >"$C203_FIXTURE" <<'FIX'
+{"type":"server.connected","data":{}}
+{"type":"session.created","data":{"sessionID":"ses_main","title":"Meta tooltip","agent":"build"}}
+{"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
+{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"Assistant reply"}}
+{"type":"session.idle","data":{"sessionID":"ses_main"}}
+FIX
+"$GO_WRAPPER" --service socket --runtime-dir "$C203_RUNTIME" \
+  --work "$C203_WORK" --context-id ctx-host-code203 --role command \
+  --subscribe-queue 8 --response-queue 64 --dir-watch-interval 0 \
+  --opencode-fixture "$C203_FIXTURE" \
+  >"$C203_DIR/svc.out" 2>"$C203_DIR/svc.err" &
+SVC_PID=$!
+i=0
+while [ ! -S "$C203_SOCK" ] && [ "$i" -lt 250 ]; do
+  if ! kill -0 "$SVC_PID" 2>/dev/null; then
+    echo "test: 203 service exited early" >&2
+    cat "$C203_DIR/svc.err" >&2 || true
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+[ -S "$C203_SOCK" ] || {
+  echo "test: 203 service socket missing" >&2
+  cat "$C203_DIR/svc.err" >&2 || true
+  exit 1
+}
+C203_TOKEN_VALUE=$(cat "$C203_TOKEN")
+
+run_c203_host() {
+  name=$1
+  out=$2
+  steps=$3
+  script=$4
+  shift 4
+  set +e
+  XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+    --socket "$C203_SOCK" --token-file "$C203_TOKEN" --role edit \
+    --exit-after-ready --script "$script" \
+    --ppm-step-dir "$steps" --ppm "$out" --width 800 --height 400 \
+    --no-syntax "$@" >"$C203_DIR/$name.out" 2>"$C203_DIR/$name.err"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "test: 203 host $name exited $rc" >&2
+    cat "$C203_DIR/$name.out" "$C203_DIR/$name.err" >&2 || true
+    exit 1
+  fi
+  if grep -q 'response_ok=0' "$C203_DIR/$name.out"; then
+    echo "test: 203 host $name rejected a script action" >&2
+    grep 'script_step .*response_ok=0' "$C203_DIR/$name.out" >&2 || true
+    exit 1
+  fi
+  if grep -q 'frame_parity_mismatch' "$C203_DIR/$name.out"; then
+    echo "test: 203 host $name frame parity mismatch" >&2
+    grep -n 'frame_parity_mismatch' "$C203_DIR/$name.out" >&2 || true
+    exit 1
+  fi
+}
+
+# Probe active pane/viewport geometry, then generate pointer/select script.
+# Row 1 is `text-meta` (`part:msg_1:text:0:meta`) with fixed created time
+# 1700000000000 and actions=0.
+cat >"$C203_DIR/probe.txt" <<'EOS'
+focus ses_main
+pointer-move 10 10
+EOS
+set +e
+XDG_RUNTIME_DIR="$RUNTIME" WAYLAND_DISPLAY=wayland-test timeout 30 "$BIN" \
+  --socket "$C203_SOCK" --token-file "$C203_TOKEN" --role edit \
+  --exit-after-ready --script "$C203_DIR/probe.txt" \
+  --ppm "$C203_DIR/probe.ppm" --width 800 --height 400 --no-syntax \
+  >"$C203_DIR/probe.out" 2>"$C203_DIR/probe.err"
+prc=$?
+set -e
+if [ "$prc" -ne 0 ]; then
+  echo "test: 203 probe host exited $prc" >&2
+  cat "$C203_DIR/probe.out" "$C203_DIR/probe.err" >&2 || true
+  exit 1
+fi
+node - "$C203_DIR/probe.out" "$C203_DIR/script.txt" "$C203_DIR/parity.txt" "$C203_DIR/geom.json" <<'NODE'
+const fs = require('fs')
+const text = fs.readFileSync(process.argv[2], 'utf8')
+const vp = text.match(/info viewport cols=(\d+) rows=(\d+) scale=(\d+) cell=([0-9.]+) line_h=(\d+) content_top=(\d+) status_top=(\d+)/)
+if (!vp) throw new Error('203 probe missing viewport geometry')
+const scale = Number(vp[3])
+const cell = Number(vp[4])
+const lineH = Number(vp[5])
+const top = Number(vp[6])
+const panes = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
+const p = panes.find(x => x[8] === '1') || panes[panes.length - 1]
+if (!p) throw new Error('203 probe missing active pane geometry')
+const px = Number(p[1]), py = Number(p[2]), prows = Number(p[4]), vprows = Number(p[6])
+const hasChrome = prows > 1 && vprows < prows ? 1 : 0
+const margin = 8 * scale
+const x0 = margin + px * cell
+const xAt = (col) => (x0 + 4 * scale + (col + 0.5) * cell) / scale
+const yAt = (row) => (top + (py + hasChrome + row + 0.5) * lineH) / scale
+const f = (n) => n.toFixed(3)
+const hoverLine = 'pointer-move ' + f(xAt(1)) + ' ' + f(yAt(1))
+fs.writeFileSync(process.argv[3], [
+  'focus ses_main',
+  'pointer-move 10 10',
+  hoverLine,
+  'pointer-leave',
+  'code-row select part:msg_1:text:0:meta',
+  hoverLine,
+].join('\n') + '\n')
+fs.writeFileSync(process.argv[4], [
+  'focus ses_main',
+  'pointer-move 10 10',
+  hoverLine,
+  'pointer-leave',
+  hoverLine,
+].join('\n') + '\n')
+fs.writeFileSync(process.argv[5], JSON.stringify({
+  cell,
+  lineH,
+  metaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
+  metaRowY1: Math.round(top + (py + hasChrome + 2) * lineH),
+}) + '\n')
+NODE
+
+run_c203_host main "$C203_DIR/main.ppm" "$C203_STEPS" "$C203_DIR/script.txt" --verify-frame-parity
+run_c203_host pnormal "$C203_DIR/pnormal.ppm" "$C203_P_STEPS" "$C203_DIR/parity.txt" --verify-frame-parity
+run_c203_host pfull "$C203_DIR/pfull.ppm" "$C203_P_FULL_STEPS" "$C203_DIR/parity.txt" --verify-frame-parity --full-redraw
+
+for f in "$C203_P_STEPS"/step-*.ppm; do
+  base=$(basename "$f")
+  if ! cmp -s "$f" "$C203_P_FULL_STEPS/$base"; then
+    echo "test: 203 partial/full PPM differs: $base" >&2
+    exit 1
+  fi
+done
+if grep -q '^info redraw .*full=0 ' "$C203_DIR/pfull.out"; then
+  echo "test: 203 --full-redraw emitted partial redraw" >&2
+  exit 1
+fi
+
+node - "$C203_DIR/main.out" "$C203_STEPS" "$C203_DIR/geom.json" <<'NODE'
+const fs = require('fs')
+const Path = require('path')
+const [ outFile, stepsDir, geomFile ] = process.argv.slice(2)
+const geom = JSON.parse(fs.readFileSync(geomFile, 'utf8'))
+const lines = fs.readFileSync(outFile, 'utf8').split('\n')
+const steps = {}
+let pending = { tooltips: [], rrows: [] }
+for (const line of lines) {
+  if (line.startsWith('info host_tooltip ')) pending.tooltips.push(line)
+  else if (line.startsWith('info service_response_row ')) pending.rrows.push(line)
+  else if (line.startsWith('info script_step ')) {
+    const m = line.match(/index=(\d+)/)
+    if (m) {
+      steps[Number(m[1])] = { line, ...pending }
+      pending = { tooltips: [], rrows: [] }
+    }
+  }
+}
+function fail(msg) { console.error('test: 203 ' + msg); process.exit(1) }
+function step(n) { if (!steps[n]) fail('missing script step ' + n); return steps[n] }
+function one(list, re, desc) {
+  if (!list.some(l => re.test(l)))
+    fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
+}
+for (let n = 1; n <= 6; n++) {
+  if (!/response_ok=1 /.test(step(n).line))
+    fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
+}
+const pad = (n) => String(n).padStart(2, '0')
+const dt = new Date(1700000000000)
+const fullDate = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()) +
+  ' ' + pad(dt.getHours()) + ':' + pad(dt.getMinutes()) + ':' + pad(dt.getSeconds())
+const shortTime = pad(dt.getHours()) + 'h' + pad(dt.getMinutes()) + ':' + pad(dt.getSeconds())
+// Step 2 baseline has no tooltip; step 3 hover shows the full local date in a
+// bottom-left overlay (kind=date, text-colour border, status_bg fill).
+if (step(2).tooltips.length)
+  fail('baseline pointer unexpectedly showed a tooltip: ' + JSON.stringify(step(2).tooltips))
+one(step(3).tooltips,
+  new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate +
+             '" x=0 y=\\d+ w=\\d+ h=\\d+ text_x=\\d+ text_y=\\d+ text_w=\\d+ text_h=\\d+ border=1 pad=8 font_px=16 scale=1 source=hover$'),
+  'step 3 hover tooltip')
+const tipLine = step(3).tooltips.find(l => /^info host_tooltip visible=1 /.test(l))
+const tm = tipLine.match(/x=(\d+) y=(\d+) w=(\d+) h=(\d+) text_x=(\d+) text_y=(\d+) text_w=(\d+) text_h=(\d+) border=(\d+) pad=(\d+) font_px=(\d+)/)
+if (!tm) fail('step 3 tooltip fields unparsable: ' + tipLine)
+const tipX = Number(tm[1]), tipY = Number(tm[2]), tipW = Number(tm[3]), tipH = Number(tm[4])
+if (tipX !== 0 || tipY + tipH !== 400 || tipH < 30 || tipW < 120)
+  fail('step 3 tooltip not bottom-left overlay: ' + tipLine)
+if (Number(tm[5]) !== 9 || Number(tm[6]) !== tipY + 9 || Number(tm[7]) <= 0 ||
+    Number(tm[8]) !== 19 || Number(tm[9]) !== 1 || Number(tm[10]) !== 8 ||
+    Number(tm[11]) !== 16)
+  fail('step 3 tooltip padding/border/font mismatch: ' + tipLine)
+// Step 4 pointer-leave hides the tooltip.
+one(step(4).tooltips,
+  /^info host_tooltip visible=0 kind=date text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
+  'step 4 tooltip hide')
+// Step 5 selects the action-less meta row: selection response is logged and
+// the frame stays byte-identical (no selected-row background highlight).
+one(step(5).rrows,
+  /action=select row=1 row_id=part:msg_1:text:0:meta row_kind=text-meta/,
+  'step 5 meta row select')
+// Step 6 hovers the same row again.
+one(step(6).tooltips,
+  new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
+  'step 6 hover again')
+
+function readPPM(file) {
+  const d = fs.readFileSync(file)
+  if (d.toString('ascii', 0, 2) !== 'P6') fail('bad PPM magic ' + file)
+  let pos = 3
+  const tok = () => {
+    while (pos < d.length && /\s/.test(String.fromCharCode(d[pos]))) pos++
+    const s = pos
+    while (pos < d.length && !/\s/.test(String.fromCharCode(d[pos]))) pos++
+    return d.toString('ascii', s, pos)
+  }
+  const w = Number(tok()), h = Number(tok()), max = Number(tok())
+  if (max !== 255) fail('bad PPM max ' + file)
+  pos++
+  const data = d.subarray(pos)
+  if (data.length !== w * h * 3) fail('bad PPM payload ' + file)
+  return { w, h, data }
+}
+const baseline = readPPM(Path.join(stepsDir, 'step-02.ppm'))
+const hover = readPPM(Path.join(stepsDir, 'step-03.ppm'))
+const leaves = readPPM(Path.join(stepsDir, 'step-04.ppm'))
+const selected = readPPM(Path.join(stepsDir, 'step-05.ppm'))
+if (Buffer.compare(baseline.data, leaves.data) !== 0)
+  fail('pointer-leave did not restore baseline frame')
+if (Buffer.compare(baseline.data, selected.data) !== 0)
+  fail('selecting an action-less Code meta row changed the frame (highlighted-line bg not removed)')
+
+// Hover changes only the bottom overlay box, never the meta row above it
+// (the date must not expand/change inline). Check pixel bounds/colors too.
+const at = (im, x, y) => {
+  const i = (y * im.w + x) * 3
+  return [im.data[i], im.data[i + 1], im.data[i + 2]]
+}
+const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]
+const textPrimary = [ 0x93, 0xa1, 0xa1 ]   // Solarized dark --clr-text / border/text
+const statusBg = [ 0x15, 0x41, 0x4b ]      // Solarized dark --clr-fill
+let diffCount = 0
+for (let y = 0; y < hover.h; y++) {
+  for (let x = 0; x < hover.w; x++) {
+    if (!same(at(baseline, x, y), at(hover, x, y))) {
+      diffCount++
+      if (y < tipY || y >= tipY + tipH || x < tipX || x >= tipX + tipW)
+        fail('tooltip frame diff outside bottom overlay at ' + x + ',' + y)
+    }
+  }
+}
+if (diffCount < 500) fail('hover tooltip frame diff too small: ' + diffCount)
+if (!same(at(hover, 10, 399), textPrimary) ||
+    !same(at(hover, 0, 380), textPrimary) ||
+    !same(at(hover, 10, 365), statusBg))
+  fail('tooltip border/background colors mismatch: bottom=' +
+       JSON.stringify(at(hover, 10, 399)) + ' left=' +
+       JSON.stringify(at(hover, 0, 380)) + ' fill=' +
+       JSON.stringify(at(hover, 10, 365)))
+let innerTextInk = 0
+for (let y = tipY + 9; y < tipY + tipH - 9; y++)
+  for (let x = 9; x < tipW - 9; x++)
+    if (same(at(hover, x, y), textPrimary)) innerTextInk++
+if (innerTextInk < 30) fail('tooltip inner text ink missing: ' + innerTextInk)
+
+// Metadata row 1 renders the short timestamp at 0.9x the buffer font like
+// Bred: its ink width is clearly below a full-size 8-character cell run.
+const cell = geom.cell
+let minX = 9999, maxX = -1
+for (let y = geom.metaRowY0; y < geom.metaRowY1; y++) {
+  for (let x = 12; x < 400; x++) {
+    const p = at(baseline, x, y)
+    if (p[0] === 0 && p[1] === 43 && p[2] === 54) continue
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+  }
+}
+const metaInk = maxX - minX + 1
+const fullRun = cell * shortTime.length
+if (metaInk <= 0 || metaInk >= fullRun * 0.95 || metaInk < fullRun * 0.7)
+  fail('Code meta row is not 0.9x font (' + shortTime + ' ink=' + metaInk +
+       ' full=' + fullRun.toFixed(1) + ')')
+console.log('  Code meta tooltip/0.9x font/no selected-row bg assertions PASS')
+NODE
+
+if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \
+   "$C203_DIR"/svc.* 2>/dev/null; then
+  echo "test: 203 capability token leaked" >&2
+  exit 1
+fi
+printf '{"op":"hello"}\n{"op":"raw","request":{"op":"quit"}}\n' |
+  node "$AGENT_CLI" --socket "$C203_SOCK" --token-file "$C203_TOKEN" \
+    --role command --session ses_c203_quit \
+    >"$C203_DIR/quit.out" 2>"$C203_DIR/quit.err"
+set +e
+wait "$SVC_PID"
+rc=$?
+set -e
+SVC_PID=""
+[ "$rc" -eq 0 ] || {
+  echo "test: 203 service quit exit want 0 got $rc" >&2
+  cat "$C203_DIR/svc.err" >&2 || true
+  exit 1
+}
+[ ! -e "$C203_SOCK" ] && [ ! -e "$C203_TOKEN" ] || {
+  echo "test: 203 service cleanup incomplete" >&2
+  exit 1
+}
+echo "test: PASS 203 Code meta font/tooltip/bottom overlay/no selected-row bg under Weston"
