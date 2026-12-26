@@ -8864,19 +8864,21 @@ static void host_code_picker_header(const Host *h, char *out, size_t cap) {
   if (!h || !out || cap == 0)
     return;
   if (strcmp(h->host_prompt_kind, "code-agent-picker") == 0) {
-    snprintf(out, cap, "Code agent");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code agent");
     return;
   }
   if (h->code_picker_stage == 0)
-    snprintf(out, cap, "Code model: provider");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code model: provider");
   else if (h->code_picker_stage == 1)
-    snprintf(out, cap, "Code model: %s", h->code_picker_provider);
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code model: %s",
+             h->code_picker_provider);
   else if (h->code_picker_model_index >= 0 &&
            h->code_picker_model_index < h->code_model_count)
-    snprintf(out, cap, "Code variant: %s/%s", h->code_picker_provider,
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code variant: %s/%s",
+             h->code_picker_provider,
              h->code_models[h->code_picker_model_index].id);
   else
-    snprintf(out, cap, "Code variant");
+    snprintf(out, cap, HOST_CODE_AGENT_GLYPH " Code variant");
 }
 
 void host_code_picker_draw(Host *h, ShmBuffer *b) {
@@ -8924,11 +8926,23 @@ void host_code_picker_draw(Host *h, ShmBuffer *b) {
   {
     char title[400];
     double baseline = (double)y0 + (double)h->ascent_px;
+    double tx = (double)(x0 + 6 * s);
+    const char *body = title;
 
     snprintf(title, sizeof(title), "%s  (%d items)", header, count);
     host_ui_text_log(h, "code-picker", title);
-    draw_text_run(h, b, title, strlen(title), (double)(x0 + 6 * s), baseline,
-                  x0, y0, x1, y1, pal->text_emph, 0);
+    /* ⚡ renders with a one-cell monospace advance (as in user-meta rows);
+     * draw it separately so plain draw_text_run does not insert a wide-cell
+     * gap before the title text. */
+    if (strncmp(body, HOST_CODE_AGENT_GLYPH, 3) == 0) {
+      draw_text_run(h, b, HOST_CODE_AGENT_GLYPH, 3, tx, baseline,
+                    x0, y0, x1, y1, pal->text_emph, 0);
+      tx += h->cell_w;
+      body += 3;
+    }
+    if (body[0])
+      draw_text_run(h, b, body, strlen(body), tx, baseline,
+                    x0, y0, x1, y1, pal->text_emph, 0);
   }
   rows = (y1 - y0) / (h->line_h > 0 ? h->line_h : 1) - header_row;
   if (rows < 1)

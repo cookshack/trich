@@ -25,10 +25,11 @@ func fixtureDefaultAgents() []AdapterAgentInfo {
 func fixtureDefaultModels() []AdapterModelInfo {
 	return []AdapterModelInfo{
 		{ID: "gpt-5", ModelID: "gpt-5", ProviderID: "openai", Name: "GPT-5",
-			Variants: []string{"low", "medium", "high"}, Status: "active", Enabled: true},
+			Variants: []string{"low", "medium", "high"}, Status: "active", Enabled: true,
+			ContextLimit: 128000},
 		{ID: "claude-sonnet-4", ModelID: "claude-sonnet-4", ProviderID: "anthropic",
 			Name: "Claude Sonnet 4", Variants: []string{"low", "high"},
-			Status: "active", Enabled: true},
+			Status: "active", Enabled: true, ContextLimit: 200000},
 	}
 }
 
@@ -464,6 +465,7 @@ func (s *contextService) configureAdapter(opts OpenCodeAdapterOptions) error {
 	}
 	reg.add(entry)
 	s.adapters = reg
+	s.seedAdapterModelLimits(entry)
 	s.vm.adapterName = a.Name()
 	s.extEvents = newExternalEventQueue()
 	emit := s.adapterEmitFunc(legacyPrimaryAdapterID)
@@ -660,18 +662,21 @@ type externalViewState struct {
 	Questions         []externalQuestion    `json:"questions"`
 	PendingQuestion   *externalQuestion     `json:"pending_question,omitempty"`
 	Prompt            externalPromptPayload `json:"prompt"`
+	LastTokens        int64                 `json:"last_tokens,omitempty"`
+	ContextLimit      int64                 `json:"context_limit,omitempty"`
 
-	adapterRef    string
-	bufferWork    string
-	mountRefs     []string
-	restoreError  string
-	partIdx       map[string]int
-	toolNames     map[string]string
-	toolInputs    map[string]any
-	toolStreaming map[string]bool
-	toolFragments map[string]string
-	heldPrompts   map[string]string
-	stopped       bool
+	contextModelKey string
+	adapterRef      string
+	bufferWork      string
+	mountRefs       []string
+	restoreError    string
+	partIdx         map[string]int
+	toolNames       map[string]string
+	toolInputs      map[string]any
+	toolStreaming   map[string]bool
+	toolFragments   map[string]string
+	heldPrompts     map[string]string
+	stopped         bool
 
 	// External-stream row cursor/selection (view JSON only, never canonical
 	// .state/.frame). Selection is tracked by row_id so live stream updates can
@@ -950,6 +955,124 @@ func extApplyAgentModel(ext *externalViewState, agent string, model AdapterModel
 	return changed
 }
 
+func externalTokenNumber(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		if x > 0 && x < 1e15 {
+			return int64(x)
+		}
+	case float32:
+		if x > 0 && x < 1e15 {
+			return int64(x)
+		}
+	case int:
+		if x > 0 {
+			return int64(x)
+		}
+	case int64:
+		if x > 0 {
+			return x
+		}
+	case int32:
+		if x > 0 {
+			return int64(x)
+		}
+	case json.Number:
+		if n, err := x.Int64(); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 0
+}
+
+func externalTokensTotal(v any) int64 {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return 0
+	}
+	total := externalTokenNumber(m["input"]) +
+		externalTokenNumber(m["output"]) +
+		externalTokenNumber(m["reasoning"])
+	if cache, ok := m["cache"].(map[string]any); ok {
+		total += externalTokenNumber(cache["read"]) +
+			externalTokenNumber(cache["write"])
+	}
+	return total
+}
+
+func modelContextLimitKey(provider, model string) string {
+	return provider + "\x00" + model
+}
+
+func (s *contextService) rememberAdapterModelLimits(entry *adapterEntry, models []AdapterModelInfo) {
+	if entry == nil {
+		return
+	}
+	if entry.modelContextLimits == nil {
+		entry.modelContextLimits = make(map[string]int64)
+	}
+	for _, m := range models {
+		if m.ContextLimit <= 0 {
+			continue
+		}
+		for _, id := range []string{m.ID, m.ModelID} {
+			if id == "" {
+				continue
+			}
+			if m.ProviderID != "" {
+				entry.modelContextLimits[modelContextLimitKey(m.ProviderID, id)] = m.ContextLimit
+			}
+			entry.modelContextLimits[modelContextLimitKey("", id)] = m.ContextLimit
+		}
+	}
+}
+
+func (s *contextService) seedAdapterModelLimits(entry *adapterEntry) {
+	if entry == nil || entry.Adapter == nil {
+		return
+	}
+	if a, ok := entry.Adapter.(*fixtureAdapter); ok {
+		a.mu.Lock()
+		models := append([]AdapterModelInfo(nil), a.models...)
+		a.mu.Unlock()
+		s.rememberAdapterModelLimits(entry, models)
+	}
+}
+
+func (s *contextService) applyExternalContextLimit(adapterID string, ext *externalViewState) bool {
+	if ext == nil {
+		return false
+	}
+	key := ""
+	if ext.Model != "" {
+		key = modelContextLimitKey(ext.Provider, ext.Model)
+	}
+	entry := s.adapterEntryForID(adapterID)
+	if entry != nil && entry.modelContextLimits == nil {
+		s.seedAdapterModelLimits(entry)
+	}
+	var limit int64
+	if ext.Model != "" && entry != nil && entry.modelContextLimits != nil {
+		limit = entry.modelContextLimits[key]
+		if limit <= 0 {
+			limit = entry.modelContextLimits[modelContextLimitKey("", ext.Model)]
+		}
+	}
+	if ext.contextModelKey != key {
+		ext.contextModelKey = key
+		if ext.ContextLimit != limit {
+			ext.ContextLimit = limit
+			return true
+		}
+		return false
+	}
+	if limit > 0 && ext.ContextLimit != limit {
+		ext.ContextLimit = limit
+		return true
+	}
+	return false
+}
+
 func getStringSlice(m map[string]any, key string) []string {
 	if m == nil {
 		return nil
@@ -1124,6 +1247,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if extApplyAgentModel(ext, agent, modelRef, hasModel) {
 			changed = true
 		}
+		if s.applyExternalContextLimit(adapterID, ext) {
+			changed = true
+		}
 		if parentID != "" && parentID != sessionID {
 			if ext.ParentSessionID != parentID {
 				ext.ParentSessionID = parentID
@@ -1205,6 +1331,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		if extApplyAgentModel(rec.External, agent, modelRef, hasModel) {
 			changed = true
 		}
+		if s.applyExternalContextLimit(adapterID, rec.External) {
+			changed = true
+		}
 	case "session.agent.selected":
 		if sessionID == "" {
 			return false
@@ -1224,6 +1353,9 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 		rec = s.existingOrMain(adapterID, sessionID)
 		if modelRef, ok := ExternalModelRefFromData(data); ok {
 			if extApplyAgentModel(rec.External, "", modelRef, true) {
+				changed = true
+			}
+			if s.applyExternalContextLimit(adapterID, rec.External) {
 				changed = true
 			}
 		}
@@ -1269,6 +1401,17 @@ func (s *contextService) applyOpenCodeEventCore(ev OpenCodeEvent, publish bool, 
 	case "session.idle":
 		rec = s.existingOrMain(adapterID, sessionID)
 		changed = extSetIdle(rec.External, false) || changed
+	case "session.step.ended":
+		rec = s.existingOrMain(adapterID, sessionID)
+		ext := rec.External
+		if total := externalTokensTotal(data["tokens"]); total > 0 &&
+			ext.LastTokens != total {
+			ext.LastTokens = total
+			changed = true
+		}
+		if s.applyExternalContextLimit(adapterID, ext) {
+			changed = true
+		}
 	case "session.step.failed":
 		rec = s.existingOrMain(adapterID, sessionID)
 		ext := rec.External

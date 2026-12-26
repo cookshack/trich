@@ -1748,7 +1748,8 @@ static int run_script_command(Host *h, const char *cmd, char *rest) {
       const ServiceViewEntry *sae = p->view
           ? service_view_find_entry(v, p->view) : NULL;
       int base_x0 = h->margin_px + (int)llround((double)p->x * h->cell_w) +
-                    4 * s;
+                    (sae && host_entry_is_code(sae)
+                         ? HOST_CODE_TEXT_OFFSET_PX : 4) * s;
       int gutter_cols = host_entry_gutter_cols(h, sae);
 
       bx = host_gutter_text_x0(h, base_x0, gutter_cols) +

@@ -1364,14 +1364,31 @@ func (a *httpOpenCodeAdapter) ListModels() ([]ocmodel.AdapterModelInfo, error) {
 				}
 			}
 		}
+		contextLimit := 0
+		if limit, ok := ocmodel.MapGet(m, "limit"); ok {
+			contextLimit = ocmodel.GetInt(limit, "context")
+		}
+		if contextLimit <= 0 {
+			contextLimit = ocmodel.GetInt(m, "contextLimit")
+		}
+		if contextLimit <= 0 {
+			contextLimit = ocmodel.GetInt(m, "context_limit")
+		}
+		if contextLimit <= 0 {
+			contextLimit = ocmodel.GetInt(m, "context")
+		}
+		if contextLimit < 0 {
+			contextLimit = 0
+		}
 		info := ocmodel.AdapterModelInfo{
-			ID:         ocmodel.GetStr(m, "id"),
-			ModelID:    ocmodel.GetStr(m, "modelID"),
-			ProviderID: ocmodel.GetStr(m, "providerID"),
-			Name:       ocmodel.GetStr(m, "name"),
-			Variants:   variants,
-			Status:     ocmodel.GetStr(m, "status"),
-			Enabled:    enabled,
+			ID:           ocmodel.GetStr(m, "id"),
+			ModelID:      ocmodel.GetStr(m, "modelID"),
+			ProviderID:   ocmodel.GetStr(m, "providerID"),
+			Name:         ocmodel.GetStr(m, "name"),
+			Variants:     variants,
+			Status:       ocmodel.GetStr(m, "status"),
+			Enabled:      enabled,
+			ContextLimit: int64(contextLimit),
 		}
 		if ocmodel.SanitizeCatalogText(info.ID, ocmodel.MaxOpenCodeCatalogID) == "" &&
 			ocmodel.SanitizeCatalogText(info.ModelID, ocmodel.MaxOpenCodeCatalogID) == "" {

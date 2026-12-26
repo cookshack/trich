@@ -150,6 +150,9 @@ type adapterEntry struct {
 	Failed        string
 	ReattachDelay time.Duration
 	ImportLimit   int
+	// Model context-window limits remembered from the adapter catalog (keyed
+	// by provider/model and bare model); used for Code under-bar context %.
+	modelContextLimits map[string]int64
 }
 
 type adapterDiagnosticsProvider interface {
@@ -722,6 +725,7 @@ func (s *contextService) configureManifestAdapters(opts OpenCodeAdapterOptions) 
 			e.Adapter = nil
 		}
 		reg.add(e)
+		s.seedAdapterModelLimits(e)
 	}
 	s.adapters = reg
 	if e := reg.primaryEntry(); e != nil {

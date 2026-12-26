@@ -425,6 +425,8 @@ typedef struct {
   char *model;
   char *provider;
   char *variant;
+  long long last_tokens;
+  long long context_limit;
   char *ext_title;
   char *reattach;
   char *error;

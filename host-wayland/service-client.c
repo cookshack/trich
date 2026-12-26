@@ -2135,6 +2135,8 @@ static void parse_view_entries(ServiceView *v, const JVal *arr) {
         e->model = dup_json_str(ext, "model");
         e->provider = dup_json_str(ext, "provider");
         e->variant = dup_json_str(ext, "variant");
+        e->last_tokens = (long long)jint(ext, "last_tokens", 0);
+        e->context_limit = (long long)jint(ext, "context_limit", 0);
         e->ext_title = dup_json_str(ext, "title");
         e->reattach = dup_json_str(ext, "reattach");
         e->error = dup_json_str(ext, "error");

@@ -4802,9 +4802,11 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                      pal->background);
     icx = g->code_agent_x + pad;
     icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
-    host_draw_code_ml_icon(h, b, HOST_CODE_ML_AGENT, icx, icy, icon_size,
-                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
-                           g->row_y1);
+    (void)icy;
+    /* Bred agent icon: Unicode ⚡ (U+26A1) beside build/plan. */
+    draw_text_run(h, b, HOST_CODE_AGENT_GLYPH, 3,
+                  (double)icx, baseline, g->code_agent_x, g->row_y0,
+                  g->code_agent_x + g->code_agent_w, g->row_y1, c, 0);
     agent = e->agent && e->agent[0] ? e->agent : "build";
     if (agent[0])
       draw_text_run(h, b, agent, strlen(agent),
@@ -12964,6 +12966,21 @@ int host_code_meta_font_px(const Host *h) {
                       host_code_meta_font_scale());
 }
 
+/* Display columns for Code labels containing Bred's ⚡ (U+26A1). The host
+ * wide-glyph table counts 2600..27bf as 2 cells, but DejaVu Sans Mono draws
+ * U+26A1 with one monospace advance, so account for that when aligning. */
+static int host_code_text_cols(const char *s) {
+  int cols = display_width_segment(s, strlen(s), NULL);
+  const char *p = s ? s : "";
+
+  while ((p = strstr(p, HOST_CODE_AGENT_GLYPH)) != NULL) {
+    if (cols > 0)
+      cols--;
+    p += 3;
+  }
+  return cols;
+}
+
 /* Shared layout for a Code metadata/date row (`user-meta`, `text-meta`,
  * `reasoning-meta`) used by drawing and timestamp-only hover hit-testing. */
 typedef struct {
@@ -13000,17 +13017,17 @@ static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
     char prefix[256];
     int tw, right, pcols;
 
-    snprintf(prefix, sizeof(prefix), "@%s  ", agent);
+    snprintf(prefix, sizeof(prefix), HOST_CODE_AGENT_GLYPH "%s  ", agent);
     snprintf(l->line, sizeof(l->line), "%s%s", prefix, l->tbuf);
-    tw = display_width_segment(l->line, strlen(l->line), NULL);
+    tw = host_code_text_cols(l->line);
     l->line_cols = tw;
     right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+    right -= (HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX) * s;
     l->line_x = (double)right -
-                (double)tw * h->cell_w * l->scale -
-                2.0 * h->cell_w;
+                (double)tw * h->cell_w * l->scale;
     if (l->line_x < (double)text_x0)
       l->line_x = (double)text_x0;
-    pcols = display_width_segment(prefix, strlen(prefix), NULL);
+    pcols = host_code_text_cols(prefix);
     l->date_x0 = l->line_x + (double)pcols * h->cell_w * l->scale;
     l->date_x1 = l->line_x + (double)tw * h->cell_w * l->scale;
   } else {
@@ -13097,7 +13114,7 @@ static int host_code_time_hover_info(const Host *h, int *out_li,
     row = service_entry_row_at(e, li);
     if (!row || !row->kind || !host_code_kind_is_meta(row->kind))
       return 0;
-    text_x0 = x0 + 4 * s;
+    text_x0 = x0 + HOST_CODE_TEXT_OFFSET_PX * s;
     text_x1 = x1;
     pane_total = service_entry_line_count(e);
     memset(&gv, 0, sizeof(gv));
@@ -13276,6 +13293,32 @@ void host_draw_hover_tooltip(Host *h, ShmBuffer *b) {
                 pal->text_primary, 0);
 }
 
+/* Bred under-bar token/context text: `T:<tokens> <pct>%`, `T:<tokens>`,
+ * `<pct>%` (0% when a context limit is known but no tokens yet), or empty. */
+static void host_code_tokens_text(const ServiceViewEntry *ae, char *out,
+                                  size_t cap) {
+  long long last_tokens = ae ? ae->last_tokens : 0;
+  long long context_limit = ae ? ae->context_limit : 0;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (last_tokens < 0)
+    last_tokens = 0;
+  if (context_limit < 0)
+    context_limit = 0;
+  if (last_tokens > 0 && context_limit > 0) {
+    long long pct = (long long)floor(
+        ((double)last_tokens / (double)context_limit) * 100.0 + 0.5);
+
+    snprintf(out, cap, "T:%lld %lld%%", last_tokens, pct);
+  }
+  else if (last_tokens > 0)
+    snprintf(out, cap, "T:%lld", last_tokens);
+  else if (context_limit > 0)
+    snprintf(out, cap, "0%%");
+}
+
 static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                                       const ServiceViewEntry *ae,
                                       double baseline, int text_x0,
@@ -13304,15 +13347,35 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
                   text_x1, row_y + h->line_h, pal->syntax[SYN_KEYWORD], 0);
   }
   host_code_model_text(ae, model, sizeof(model));
-  if (model[0]) {
-    int mw = display_width_segment(model, strlen(model), NULL);
+  {
+    int mw = model[0] ? display_width_segment(model, strlen(model), NULL) : 0;
     double mx = (double)x0 + (double)(x1 - x0) * 0.5 -
                 (double)mw * h->cell_w * 0.5;
+    char tokens[80];
 
     if (mx < (double)text_x0)
       mx = (double)text_x0;
-    draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
-                  text_x1, row_y + h->line_h, pal->text_dim, 0);
+    if (model[0])
+      draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
+                    text_x1, row_y + h->line_h, pal->text_dim, 0);
+    host_code_tokens_text(ae, tokens, sizeof(tokens));
+    if (tokens[0]) {
+      int tw = display_width_segment(tokens, strlen(tokens), NULL);
+      double tx = (double)text_x1 - (double)s -
+                  (double)tw * h->cell_w;
+      double min_x = (double)text_x0;
+
+      if (model[0]) {
+        double me = mx + (double)mw * h->cell_w + 2.0 * h->cell_w;
+
+        if (me > min_x)
+          min_x = me;
+      }
+      if (tx >= min_x && tx < (double)text_x1)
+        draw_text_run(h, b, tokens, strlen(tokens), tx, baseline, text_x0,
+                      row_y, text_x1, row_y + h->line_h,
+                      pal->syntax[SYN_KEYWORD], 0);
+    }
   }
 }
 
@@ -13505,8 +13568,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
       if (text_x0 <= gutter_right && gutter_right < x1)
         text_x0 = gutter_right;
     }
-    else
-      text_x0 = x0 + 4 * s;
+    else {
+      int code_surface = ae && ae->kind &&
+                         strcmp(ae->kind, "external-stream") == 0;
+
+      text_x0 = x0 + (code_surface ? HOST_CODE_TEXT_OFFSET_PX : 4) * s;
+    }
     if (editable_gutter)
       host_log_gutter(h, "editable", p->id ? p->id : "",
                       ae && ae->id ? ae->id : "", gutter_lines, number_width,
@@ -13800,15 +13867,14 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
             if (is_user) {
               int max_cols = host_code_user_block_cols(h, ae, li);
               int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
-              int border = 2 * s;
-              int pad = 2 * s;
-              int text_right = right - border - pad -
-                               (int)llround(2.0 * h->cell_w);
+              int border = HOST_CODE_ROLE_BORDER_PX * s;
+              int pad = HOST_CODE_INNER_PAD_PX * s;
+              int text_right = right - border - pad;
               int block_left = text_right -
                                (int)llround((double)max_cols * h->cell_w);
 
-              if (block_left < text_x0 + pad)
-                block_left = text_x0 + pad;
+              if (block_left < text_x0)
+                block_left = text_x0;
               code_user = 1;
               code_text_x = block_left;
               if (block_left - pad < right)
@@ -13818,8 +13884,11 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                 buf_fill_color(b, right - border, ry, right, ry1, accent);
             }
             else {
-              buf_fill_color(b, x0 + 2 * s, ry, x1 - s, ry1, pal->status_bg);
-              buf_fill_color(b, x0 + 2 * s, ry, x0 + 4 * s, ry1, accent);
+              int bx0 = x0 + HOST_CODE_BOX_INSET_PX * s;
+              int bx1 = bx0 + HOST_CODE_ROLE_BORDER_PX * s;
+
+              buf_fill_color(b, bx0, ry, x1 - s, ry1, pal->status_bg);
+              buf_fill_color(b, bx0, ry, bx1, ry1, accent);
             }
           }
         }
@@ -16807,6 +16876,8 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_str(ph, ae->container_ref);
     ph = host_visual_hash_str(ph, ae->model);
     ph = host_visual_hash_str(ph, ae->variant);
+    ph = host_visual_hash_i64(ph, ae->last_tokens);
+    ph = host_visual_hash_i64(ph, ae->context_limit);
     ph = host_visual_hash_str(ph, ae->status);
     ph = host_visual_hash_i64(ph, ae->prompt_active);
     ph = host_visual_hash_i64(ph, h->code_thinking_mode);
@@ -17644,8 +17715,12 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       if (text_x0 <= gutter_right && gutter_right < x1)
         text_x0 = gutter_right;
     }
-    else
-      text_x0 = x0 + 4 * s;
+    else {
+      int code_surface = ae && ae->kind &&
+                         strcmp(ae->kind, "external-stream") == 0;
+
+      text_x0 = x0 + (code_surface ? HOST_CODE_TEXT_OFFSET_PX : 4) * s;
+    }
     memset(&gv, 0, sizeof(gv));
     memset(&gh, 0, sizeof(gh));
     pane_total = ae ? service_entry_line_count(ae) : 0;
@@ -17857,6 +17932,8 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_str(pbase, ae->container_ref);
       pbase = host_visual_hash_str(pbase, ae->model);
       pbase = host_visual_hash_str(pbase, ae->variant);
+      pbase = host_visual_hash_i64(pbase, ae->last_tokens);
+      pbase = host_visual_hash_i64(pbase, ae->context_limit);
       pbase = host_visual_hash_str(pbase, ae->status);
       pbase = host_visual_hash_i64(pbase, ae->prompt_active);
       pbase = host_visual_hash_i64(pbase, h->code_thinking_mode);
@@ -18390,6 +18467,33 @@ static int host_scene_rows_alloc(Host *h, int n) {
 }
 
 
+static void host_log_code_tokens(Host *h) {
+  const ServiceView *v;
+
+  if (!h || !h->svc)
+    return;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return;
+  for (int i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    char text[80];
+
+    if (!e || !host_entry_is_code(e))
+      continue;
+    host_code_tokens_text(e, text, sizeof(text));
+    if (!text[0] && e->last_tokens <= 0 && e->context_limit <= 0)
+      continue;
+    printf("info host_code_tokens view=%s session=%s tokens=%lld "
+           "context_limit=%lld text=\"%s\"\n",
+           e->id ? e->id : "", e->session_id ? e->session_id : "",
+           (long long)e->last_tokens, (long long)e->context_limit, text);
+  }
+  fflush(stdout);
+}
+
 static void host_log_hover_tooltip(Host *h, int width, int height) {
   HostHoverTooltipGeom g;
   char esc[256];
@@ -18779,6 +18883,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
     host_log_modeline(h);
     host_log_output_footers(h);
     host_log_column_indicators(h);
+    host_log_code_tokens(h);
     host_log_hover_tooltip(h, cb->w, cb->h);
   }
   if (h->windowed_on && h->opt.quiet_log == 0) {

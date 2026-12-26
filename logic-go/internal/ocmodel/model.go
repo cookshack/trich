@@ -29,13 +29,14 @@ type AdapterAgentInfo struct {
 }
 
 type AdapterModelInfo struct {
-	ID         string   `json:"id"`
-	ModelID    string   `json:"model_id,omitempty"`
-	ProviderID string   `json:"provider_id"`
-	Name       string   `json:"name,omitempty"`
-	Variants   []string `json:"variants,omitempty"`
-	Status     string   `json:"status,omitempty"`
-	Enabled    bool     `json:"enabled"`
+	ID           string   `json:"id"`
+	ModelID      string   `json:"model_id,omitempty"`
+	ProviderID   string   `json:"provider_id"`
+	Name         string   `json:"name,omitempty"`
+	Variants     []string `json:"variants,omitempty"`
+	Status       string   `json:"status,omitempty"`
+	Enabled      bool     `json:"enabled"`
+	ContextLimit int64    `json:"context_limit,omitempty"`
 }
 
 type AdapterModelRef struct {
@@ -107,6 +108,9 @@ func CopyAdapterModels(in []AdapterModelInfo) []AdapterModelInfo {
 		}
 		m.Name = SanitizeCatalogText(m.Name, MaxOpenCodeCatalogName)
 		m.Status = SanitizeCatalogText(m.Status, 32)
+		if m.ContextLimit < 0 {
+			m.ContextLimit = 0
+		}
 		if len(m.Variants) > MaxOpenCodeVariants {
 			m.Variants = m.Variants[:MaxOpenCodeVariants]
 		}

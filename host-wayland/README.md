@@ -1647,8 +1647,10 @@ M5 host cockpit (M5-T3, pure service client):
   (answer actions open the existing question prompt), and unknown/new action
   ops log `action=noop reason=unknown_action no_mutation=1` without sending a
   request. Header/area-tab-bar blank, blank space, and no-row/offscreen clicks are
-  consumed with no mutation; the pointer cursor is the hand over Code rows and
-  action chips and default over header/blank. Keyboard Code row navigation/
+  consumed with no mutation; the pointer cursor is the hand only over Code
+  rows that have clickable actions/chips (and rendered action chips) and
+  default over ordinary transcript text, agent/model metadata, status, header
+  and blank areas. Keyboard Code row navigation/
   select/version/question/permission keys are unchanged; plain `Enter` opens
   the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
   cursor probes, permission/question/open-file/focus/unknown-action and
@@ -1659,15 +1661,32 @@ M5 host cockpit (M5-T3, pure service client):
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
 
-Code message metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the
-date/model footer lines) render at 0.9x the buffer font like Bred (unit
-helpers `host_code_meta_font_scale`/`host_code_meta_font_px`), while the Code
-under-bar status/model row keeps normal buffer size. Hovering a Code message
+Code transcript layout uses Bred-like spacing: message boxes start 2px inside
+the pane, the left/right role accent border is 3px (was 2px), and all Code
+text starts at the shared 13px logical inset (box inset 2 + border 3 + inner
+pad 8) so left-aligned agent/tool/meta text has clear padding; user messages
+and user-meta rows align their text right edge to the same 8px inner pad
+inside the 3px right role border (no extra 2-cell right gap). Agent names show
+Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
+the Code modeline agent control, user-message agent/date footer and
+agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
+metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the date/model
+footer lines) render at 0.9x the buffer font like Bred (unit helpers
+`host_code_meta_font_scale`/`host_code_meta_font_px`); the user-meta footer
+uses `⚡<agent>  <date>`. The Code under-bar status/model row keeps normal
+buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
+`T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
+`external.last_tokens`/`external.context_limit`; service `session.step.ended`
+session tokens sum input+output+reasoning+cache read/write (zero totals do
+not clear), and model context limits come from the adapter catalog
+`limit.context` (`context_limit`, fixture defaults 128000/200000), exposed as
+`info host_code_tokens view=... session=... tokens=... context_limit=...
+text="..."`. Hovering a Code message
 date shows a Bred-style bottom-left overlay tooltip (status/fill background,
 1px text-colour border on all sides, 8px logical padding, full `core.fontSize`
 text) with the full local `YYYY-MM-DD HH:MM:SS` date instead of expanding the
 date inline; leaving hides it and restores the exact frame. Only the timestamp
-text span itself is hoverable (`user-meta` date after `@agent`, or `text-meta`/
+text span itself is hoverable (`user-meta` date after `⚡<agent>`, or `text-meta`/
 `reasoning-meta` date before the model name), not the whole metadata row,
 model name or agent text. The Code busy status strip keeps the existing wave
 symbol but draws it in the theme blue syntax/type accent (`SYN_TYPE`, e.g.
@@ -1678,8 +1697,9 @@ y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
 is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
 bottom overlay pixels/log/geometry, date-only hover (model/agent/text no-op),
-inline-date-frame preservation, hover off restoration, action-less selection
-PPM equality, 0.9x meta glyph width, partial/full parity and token non-leak.
+default cursor over metadata rows, token/context strip values, inline-date
+frame preservation, hover off restoration, action-less selection PPM
+equality, 0.9x meta glyph width, partial/full parity and token non-leak.
 `tests/204-code-busy-wave.sh` covers the theme-blue busy wave in dark and
 modern-dark palettes.
 

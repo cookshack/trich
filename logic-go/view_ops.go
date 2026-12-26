@@ -3000,17 +3000,17 @@ func codeConfigErrorCode(err error, fallback string) string {
 	return "adapter_error"
 }
 
-func (s *contextService) validateCodeModelSelection(adapter OpenCodeAdapter,
-	modelID, providerID, variant string) (AdapterModelRef, string, string) {
+func (s *contextService) validateCodeModelSelectionWithLimit(adapter OpenCodeAdapter,
+	modelID, providerID, variant string) (AdapterModelRef, int64, string, string) {
 	modelID = SanitizeCatalogText(modelID, MaxOpenCodeCatalogID)
 	providerID = SanitizeCatalogText(providerID, MaxOpenCodeCatalogID)
 	variant = SanitizeCatalogText(variant, 64)
 	if modelID == "" {
-		return AdapterModelRef{}, "invalid_request", "model must be a non-empty string"
+		return AdapterModelRef{}, 0, "invalid_request", "model must be a non-empty string"
 	}
 	models, err := adapter.ListModels()
 	if err != nil {
-		return AdapterModelRef{}, codeConfigErrorCode(err, "adapter_error"), err.Error()
+		return AdapterModelRef{}, 0, codeConfigErrorCode(err, "adapter_error"), err.Error()
 	}
 	var matched *AdapterModelInfo
 	for i := range models {
@@ -3025,7 +3025,7 @@ func (s *contextService) validateCodeModelSelection(adapter OpenCodeAdapter,
 		break
 	}
 	if matched == nil {
-		return AdapterModelRef{}, "model_not_found",
+		return AdapterModelRef{}, 0, "model_not_found",
 			"unknown opencode model: " + TruncBytes(modelID, 120)
 	}
 	if variant != "" {
@@ -3037,12 +3037,19 @@ func (s *contextService) validateCodeModelSelection(adapter OpenCodeAdapter,
 			}
 		}
 		if ok == false {
-			return AdapterModelRef{}, "variant_unsupported",
+			return AdapterModelRef{}, 0, "variant_unsupported",
 				"model " + TruncBytes(matched.ID, 80) + " has no variant " +
 					TruncBytes(variant, 64)
 		}
 	}
-	return AdapterModelRef{ID: matched.ID, ProviderID: matched.ProviderID, Variant: variant}, "", ""
+	return AdapterModelRef{ID: matched.ID, ProviderID: matched.ProviderID, Variant: variant},
+		matched.ContextLimit, "", ""
+}
+
+func (s *contextService) validateCodeModelSelection(adapter OpenCodeAdapter,
+	modelID, providerID, variant string) (AdapterModelRef, string, string) {
+	ref, _, code, msg := s.validateCodeModelSelectionWithLimit(adapter, modelID, providerID, variant)
+	return ref, code, msg
 }
 
 func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMeta) {
@@ -3110,6 +3117,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 					})
 				return
 			}
+			s.rememberAdapterModelLimits(entry, models)
 			fields["models"] = models
 		}
 		s.respond(id, fields, audit)
@@ -3286,7 +3294,8 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			})
 			return
 		}
-		ref, code, msg := s.validateCodeModelSelection(entry.Adapter, modelID, provider, variant)
+		ref, contextLimit, code, msg := s.validateCodeModelSelectionWithLimit(
+			entry.Adapter, modelID, provider, variant)
 		if code != "" {
 			s.respondError(id, code, msg, audit, map[string]any{
 				"op": "code-config", "action": "model",
@@ -3298,6 +3307,11 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 		}
 		ext := rec.External
 		sid := ext.SessionID
+		if contextLimit > 0 {
+			s.rememberAdapterModelLimits(entry, []AdapterModelInfo{{
+				ID: ref.ID, ProviderID: ref.ProviderID, ContextLimit: contextLimit,
+			}})
+		}
 		result, err := entry.Adapter.SwitchModel(sid, ref)
 		if err != nil {
 			s.respondError(id, codeConfigErrorCode(err, "adapter_error"),
@@ -3323,6 +3337,7 @@ func (s *contextService) handleCodeConfigOp(req *JsonVal, id any, audit *auditMe
 			ext.Provider = ref.ProviderID
 		}
 		ext.Variant = ref.Variant
+		s.applyExternalContextLimit(entry.ID, ext)
 		ext.refreshDerived()
 		s.seq++
 		snap := s.makeSnapshot(audit)
@@ -3515,8 +3530,11 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 	}
 	adapter := selected.Adapter
 	var modelRef AdapterModelRef
+	var createModelLimit int64
 	if createModel != "" {
-		ref, code, msg := s.validateCodeModelSelection(adapter, createModel, createProvider, createVariant)
+		ref, limit, code, msg := s.validateCodeModelSelectionWithLimit(
+			adapter, createModel, createProvider, createVariant)
+		createModelLimit = limit
 		if code != "" {
 			s.respondError(id, code, msg, audit,
 				map[string]any{"adapter": selected.displayName(), "adapter_id": selected.ID,
@@ -3580,6 +3598,13 @@ func (s *contextService) handleCodeSessionOp(req *JsonVal, id any, audit *auditM
 				ext.Provider = modelRef.ProviderID
 			}
 			ext.Variant = modelRef.Variant
+			if createModelLimit > 0 {
+				s.rememberAdapterModelLimits(selected, []AdapterModelInfo{{
+					ID: modelRef.ID, ProviderID: modelRef.ProviderID,
+					ContextLimit: createModelLimit,
+				}})
+			}
+			s.applyExternalContextLimit(selected.ID, ext)
 		}
 		if ext.Lane == "main" || ext.Lane == "" {
 			ext.Lane = "main"

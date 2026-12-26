@@ -80,6 +80,7 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 				{
 					"id": "claude-sonnet-4", "modelID": "claude-sonnet-4", "providerID": "anthropic",
 					"name": "Claude \x00 Sonnet", "status": "active", "enabled": true,
+					"limit": map[string]any{"context": 200000},
 					"variants": []any{
 						map[string]any{"id": "low"},
 						map[string]any{"id": "high"},
@@ -151,7 +152,7 @@ func TestHTTPAdapterCatalogAndSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(models) != ocmodel.MaxOpenCodeModels || models[0].ID != "claude-sonnet-4" ||
-		models[0].Name != "Claude  Sonnet" ||
+		models[0].Name != "Claude  Sonnet" || models[0].ContextLimit != 200000 ||
 		len(models[0].Variants) != 3 || models[0].Variants[0] != "low" ||
 		models[0].Variants[1] != "high" || models[0].Variants[2] != "plain" ||
 		models[1].Enabled != false || len(models[1].Variants) != 2 ||

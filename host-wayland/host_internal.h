@@ -2567,6 +2567,18 @@ typedef struct {
 
 #define HOST_MODELINE_DIR_MAX_SEGS 64
 
+/* Code transcript spacing (logical pixels): role-coloured message boxes start
+ * at pane inset, their accent border is 3px, and text sits 8px inside the
+ * border so left-aligned agent text has comfortable padding. User text/meta
+ * aligns to the same right padding inside the role border. */
+#define HOST_CODE_BOX_INSET_PX 2
+#define HOST_CODE_ROLE_BORDER_PX 3
+#define HOST_CODE_INNER_PAD_PX 8
+#define HOST_CODE_TEXT_OFFSET_PX \
+  (HOST_CODE_BOX_INSET_PX + HOST_CODE_ROLE_BORDER_PX + HOST_CODE_INNER_PAD_PX)
+/* Bred Util.iconAgent() Unicode symbol (U+26A1) shown beside agent names. */
+#define HOST_CODE_AGENT_GLYPH "\xE2\x9A\xA1"
+
 /* Per-pane modeline row geometry (physical pixels) shared by drawing, logs
  * and pointer hit-testing. All coordinates are clipped to the owning pane.
  * Right-side editable directory text sits before the close-x slot; both are

@@ -7867,7 +7867,7 @@ static int host_code_pane_geom(Host *h, const ServiceView *v,
       content_rows = 1;
   }
   g->x0 = x0;
-  g->text_x0 = x0 + 4 * s;
+  g->text_x0 = x0 + HOST_CODE_TEXT_OFFSET_PX * s;
   g->y0 = y0;
   g->content_y0 = content_y0;
   g->content_rows = content_rows;
@@ -9321,9 +9321,12 @@ static int host_cursor_desired_kind(Host *h) {
           if (by >= g.content_y0 && by < g.content_bottom) {
             int r = (by - g.content_y0) / h->line_h;
             int li = p->first_line + r;
+            const ServiceRow *row = r >= 0 && r < g.content_rows
+                ? service_entry_row_at(ae, li) : NULL;
 
-            if (r >= 0 && r < g.content_rows &&
-                service_entry_row_at(ae, li) != NULL)
+            /* Hand cursor only on rows with clickable actions/chips; normal
+             * transcript text, agent/model metadata and status keep default. */
+            if (row && row->n_actions > 0)
               return HOST_CURSOR_KIND_POINTER;
           }
           return HOST_CURSOR_KIND_DEFAULT;

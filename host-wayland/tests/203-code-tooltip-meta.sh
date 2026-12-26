@@ -34,9 +34,10 @@ cat >"$C203_FIXTURE" <<'FIX'
 {"type":"session.created","data":{"sessionID":"ses_main","title":"Meta tooltip","agent":"build"}}
 {"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"inbox_1","item":{"type":"user","payload":{"text":"Fix the parser bug"}}},"created":1700000000000}
 {"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"inbox_1"},"created":1700000000000}
-{"type":"session.model.selected","data":{"sessionID":"ses_main","model":{"id":"deepseek-v4.1-flash","providerID":"goat","variant":"high"}}}
+{"type":"session.model.selected","data":{"sessionID":"ses_main","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}}
 {"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
 {"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"Assistant reply"}}
+{"type":"session.step.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","tokens":{"input":1000,"output":200,"reasoning":50,"cache":{"read":300,"write":50}}},"created":1700000000001}
 {"type":"session.idle","data":{"sessionID":"ses_main"}}
 FIX
 "$GO_WRAPPER" --service socket --runtime-dir "$C203_RUNTIME" \
@@ -94,8 +95,8 @@ run_c203_host() {
 }
 
 # Probe active pane/viewport geometry, then generate pointer/select script.
-# Rows: 0 user, 1 user-meta (@build + date), 2 text, 3 text-meta (date +
-# model `deepseek-v4.1-flash:high`), 4 status; fixed created 1700000000000.
+# Rows: 0 user, 1 user-meta (⚡build + date), 2 text, 3 text-meta (date +
+# model `claude-sonnet-4:high`), 4 status; fixed created 1700000000000.
 cat >"$C203_DIR/probe.txt" <<'EOS'
 focus ses_main
 pointer-move 10 10
@@ -128,7 +129,8 @@ if (!p) throw new Error('203 probe missing active pane geometry')
 const px = Number(p[1]), py = Number(p[2]), pcols = Number(p[3]), prows = Number(p[4]), vprows = Number(p[6])
 const hasChrome = prows > 1 && vprows < prows ? 1 : 0
 const margin = 8 * scale
-const textX0 = margin + px * cell + 4 * scale
+// Code transcript text inset: box inset 2 + role border 3 + inner pad 8.
+const textX0 = margin + px * cell + 13 * scale
 const textX1 = margin + (px + pcols) * cell
 const metaScale = 0.9
 const dateW = 8 * cell * metaScale
@@ -139,10 +141,11 @@ const assistantDate = physX(textX0 + dateW * 0.5)
 const modelStart = textX0 + dateW + 2 * cell
 const assistantModel = physX(modelStart + 2 * cell)
 const assistantText = physX(textX0 + 4 * cell)
-// user-meta line is right aligned: "@build  HHhMM:SS" = 16 columns.
+// user-meta line is right aligned: "⚡build  HHhMM:SS" = 16 columns, inside
+// the same role-border/inner-pad right padding as user message text.
 const userLineW = 16 * cell * metaScale
-const right = textX1 - scale
-let userTx = right - userLineW - 2 * cell
+const right = textX1 - scale - (3 + 8) * scale
+let userTx = right - userLineW
 if (userTx < textX0) userTx = textX0
 const userAgent = physX(userTx + 2 * cell * metaScale)
 const userDate = physX(userTx + (8 + 4) * cell * metaScale)
@@ -158,6 +161,7 @@ fs.writeFileSync(process.argv[3], [
   'pointer-leave',
   'code-row select part:msg_1:text:0:meta',
   hoverLine,
+  'cursor-probe ' + f(assistantDate) + ' ' + f(rowY(3)),
 ].join('\n') + '\n')
 fs.writeFileSync(process.argv[4], [
   'focus ses_main',
@@ -166,13 +170,27 @@ fs.writeFileSync(process.argv[4], [
   'pointer-leave',
   hoverLine,
 ].join('\n') + '\n')
+const x0Px = Math.round(margin + px * cell)
+const userBorderX1 = Math.round(textX1 - scale)
+const userBorderX0 = Math.round(userBorderX1 - 3 * scale)
+const userTextRight = Math.round(userBorderX1 - (3 + 8) * scale)
 fs.writeFileSync(process.argv[5], JSON.stringify({
   cell, lineH, scale,
   textX0, textX1,
-  userRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
-  userRowY1: Math.round(top + (py + hasChrome + 2) * lineH),
+  x0Px,
+  userRowY0: Math.round(top + (py + hasChrome + 0) * lineH),
+  userRowY1: Math.round(top + (py + hasChrome + 1) * lineH),
+  userMetaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
+  userMetaRowY1: Math.round(top + (py + hasChrome + 2) * lineH),
+  assistantRowY0: Math.round(top + (py + hasChrome + 2) * lineH),
+  assistantRowY1: Math.round(top + (py + hasChrome + 3) * lineH),
   assistantMetaRowY0: Math.round(top + (py + hasChrome + 3) * lineH),
   assistantMetaRowY1: Math.round(top + (py + hasChrome + 4) * lineH),
+  statusRowY0: Math.round(top + (py + hasChrome + 4) * lineH),
+  statusRowY1: Math.round(top + (py + hasChrome + 5) * lineH),
+  userBorderX0, userBorderX1, userTextRight,
+  tokenX0: Math.round(textX1 - scale - 9 * cell),
+  tokenX1: Math.round(textX1 - scale),
   modelX0: Math.round(modelStart),
   modelX1: Math.round(modelStart + 8 * cell),
 }) + '\n')
@@ -201,15 +219,16 @@ const [ outFile, stepsDir, geomFile ] = process.argv.slice(2)
 const geom = JSON.parse(fs.readFileSync(geomFile, 'utf8'))
 const lines = fs.readFileSync(outFile, 'utf8').split('\n')
 const steps = {}
-let pending = { tooltips: [], rrows: [] }
+let pending = { tooltips: [], rrows: [], cursors: [] }
 for (const line of lines) {
   if (line.startsWith('info host_tooltip ')) pending.tooltips.push(line)
   else if (line.startsWith('info service_response_row ')) pending.rrows.push(line)
+  else if (line.startsWith('info host_cursor ')) pending.cursors.push(line)
   else if (line.startsWith('info script_step ')) {
     const m = line.match(/index=(\d+)/)
     if (m) {
       steps[Number(m[1])] = { line, ...pending }
-      pending = { tooltips: [], rrows: [] }
+      pending = { tooltips: [], rrows: [], cursors: [] }
     }
   }
 }
@@ -219,7 +238,7 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-for (let n = 1; n <= 10; n++) {
+for (let n = 1; n <= 11; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -250,7 +269,7 @@ if (Number(tm[5]) !== 9 || Number(tm[6]) !== tipY + 9 || Number(tm[7]) <= 0 ||
 one(step(4).tooltips,
   /^info host_tooltip visible=0 kind=date text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
   'step 4 model hover hides tooltip')
-// Step 5 assistant text row, step 6 user-meta @agent text: neither date spans,
+// Step 5 assistant text row, step 6 user-meta agent text: neither date spans,
 // so no tooltip events appear.
 if (step(5).tooltips.length)
   fail('step 5 non-date text row hover showed tooltip: ' + JSON.stringify(step(5).tooltips))
@@ -275,6 +294,9 @@ if (step(9).tooltips.length)
 one(step(10).tooltips,
   new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
   'step 10 hover again')
+// Meta/text rows with no actions keep the default arrow cursor (not hand).
+one(step(11).cursors, /^info host_cursor kind=default .* source=probe /,
+  'step 11 Code meta row cursor default')
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -355,12 +377,17 @@ for (let y = geom.assistantMetaRowY0; y < geom.assistantMetaRowY1; y++)
     if (!(p[0] === 0 && p[1] === 43 && p[2] === 54)) modelInk++
   }
 if (modelInk < 10) fail('model text ink missing on assistant text-meta row: ' + modelInk)
+// Bottom-right token/context strip uses step tokens (1000+200+50+300+50=1600)
+// and the fixture model catalog context limit (claude-sonnet-4 = 200000).
+if (!/^info host_code_tokens .* tokens=1600 context_limit=200000 text="T:1600 1%"/m.test(
+      fs.readFileSync(outFile, 'utf8')))
+  fail('missing/failed host_code_tokens context strip evidence')
 
-// User-meta row 1 renders "@build  HHhMM:SS" at 0.9x buffer font like Bred:
+// User-meta row 1 renders "⚡build  HHhMM:SS" at 0.9x buffer font like Bred:
 // total ink width is clearly below a full-size 16-character cell run.
 const cell = geom.cell
 let minX = 9999, maxX = -1
-for (let y = geom.userRowY0; y < geom.userRowY1; y++) {
+for (let y = geom.userMetaRowY0; y < geom.userMetaRowY1; y++) {
   for (let x = Math.floor(geom.textX0); x < Math.floor(geom.textX1 - 2 * geom.scale); x++) {
     const p = at(baseline, x, y)
     if (p[0] === 0 && p[1] === 43 && p[2] === 54) continue
@@ -373,7 +400,60 @@ const fullRun = cell * 16
 if (metaInk <= 0 || metaInk >= fullRun * 0.95 || metaInk < fullRun * 0.7)
   fail('Code meta row is not 0.9x font (user-meta ink=' + metaInk +
        ' full=' + fullRun.toFixed(1) + ')')
-console.log('  Code meta tooltip/date-only hover/0.9x font/no selected-row bg assertions PASS')
+
+// Role accent borders are 3px logical (Solarized dark: assistant
+// SYN_FUNCTION orange, user SYN_STRING green).
+const assistantAccent = [ 0xcb, 0x4b, 0x16 ]
+const userAccent = [ 0x85, 0x99, 0x00 ]
+const row2Mid = Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2)
+let assistantBorderW = 0
+for (let x = geom.x0Px + 2 * geom.scale; x < geom.x0Px + 12 * geom.scale; x++) {
+  if (!same(at(baseline, x, row2Mid), assistantAccent)) break
+  assistantBorderW++
+}
+if (assistantBorderW !== 3 * geom.scale)
+  fail('assistant role border width mismatch: got ' + assistantBorderW +
+       ' want ' + (3 * geom.scale))
+const row0Mid = Math.floor((geom.userRowY0 + geom.userRowY1) / 2)
+let userBorderW = 0
+for (let x = geom.userBorderX0; x < geom.userBorderX1; x++) {
+  if (same(at(baseline, x, row0Mid), userAccent)) userBorderW++
+}
+if (userBorderW !== 3 * geom.scale)
+  fail('user role border width mismatch: got ' + userBorderW +
+       ' want ' + (3 * geom.scale))
+
+// User message text aligns to the inner pad before the right role border
+// (no extra 2-cell right gap): its last ink is within one cell of the edge.
+let userTextMaxX = -1
+for (let y = geom.userRowY0; y < geom.userRowY1; y++) {
+  for (let x = Math.floor(geom.textX0); x < geom.userBorderX0; x++) {
+    const p = at(baseline, x, y)
+    if (p[0] === 0 && p[1] === 43 && p[2] === 54) continue
+    if (p[0] === 0x15 && p[1] === 0x41 && p[2] === 0x4b) continue
+    if (x > userTextMaxX) userTextMaxX = x
+  }
+}
+if (userTextMaxX < geom.userTextRight - cell)
+  fail('user message has extra right padding: last ink x=' + userTextMaxX +
+       ' text edge=' + geom.userTextRight + ' cell=' + cell)
+
+// Bottom-right token strip renders in the status row (cyan like Bred's
+// syntax1 / existing OK status) at the right edge.
+const tokenCyan = [ 0x2a, 0xa1, 0x98 ]
+let tokenInk = 0, tokenMaxX = -1
+for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
+  for (let x = geom.tokenX0; x < geom.tokenX1; x++) {
+    if (same(at(baseline, x, y), tokenCyan)) {
+      tokenInk++
+      if (x > tokenMaxX) tokenMaxX = x
+    }
+  }
+}
+if (tokenInk < 10 || tokenMaxX < geom.tokenX1 - 2 * cell)
+  fail('bottom-right token/context strip ink missing: ink=' + tokenInk +
+       ' maxX=' + tokenMaxX + ' region=' + geom.tokenX0 + '..' + geom.tokenX1)
+console.log('  Code meta tooltip/date-only hover/0.9x font/padding/border/tokens assertions PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \
