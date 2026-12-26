@@ -205,8 +205,10 @@ static int host_command_rank(const char *name, const char *needle) {
 static int host_command_surface(Host *h) {
   const ServiceViewEntry *e;
 
-  if (!h || !h->svc)
+  if (!h)
     return HOST_SURF_CORE;
+  if (!h->svc)
+    return host_test_buf_active(h) ? HOST_SURF_TEST_BUF : HOST_SURF_CORE;
   e = host_focused_entry(h);
   if (!e)
     return 0;
@@ -217,6 +219,8 @@ static int host_command_surface(Host *h) {
       return HOST_SURF_DOCKER;
     if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS)
       return HOST_SURF_DOCKER_DETAILS;
+    if (dk == HOST_SPECIAL_VIEW_TEST_BUF)
+      return HOST_SURF_TEST_BUF;
   }
   if (host_entry_is_dir(e))
     return HOST_SURF_DIR;
@@ -255,6 +259,8 @@ const char *host_command_surface_name(Host *h) {
     return "docker";
   if (surface == HOST_SURF_DOCKER_DETAILS)
     return "docker-details";
+  if (surface == HOST_SURF_TEST_BUF)
+    return "test-buf";
   return "global";
 }
 
@@ -291,10 +297,10 @@ static int host_command_surface_match(const HostCommand *cmd, int surface) {
 void host_command_modes_text(const HostCommand *cmd, char *out,
                                     size_t cap) {
   size_t used = 0;
-  int bits[9];
-  const char *names[9] = { "editable", "dir", "code", "core", "output",
-                           "processes", "markdown", "docker",
-                           "docker-details" };
+  int bits[10];
+  const char *names[10] = { "editable", "dir", "code", "core", "output",
+                            "processes", "markdown", "docker",
+                            "docker-details", "test-buf" };
   int i;
 
   out[0] = '\0';
@@ -315,14 +321,15 @@ void host_command_modes_text(const HostCommand *cmd, char *out,
   bits[6] = HOST_SURF_MARKDOWN;
   bits[7] = HOST_SURF_DOCKER;
   bits[8] = HOST_SURF_DOCKER_DETAILS;
+  bits[9] = HOST_SURF_TEST_BUF;
   if ((cmd->surfaces & (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] |
-                        bits[5] | bits[6] | bits[7] | bits[8])) ==
+                        bits[5] | bits[6] | bits[7] | bits[8] | bits[9])) ==
       (bits[0] | bits[1] | bits[2] | bits[3] | bits[4] | bits[5] |
-       bits[6] | bits[7] | bits[8])) {
+       bits[6] | bits[7] | bits[8] | bits[9])) {
     snprintf(out, cap, "global");
     return;
   }
-  for (i = 0; i < 9; i++) {
+  for (i = 0; i < 10; i++) {
     int k;
 
     if ((cmd->surfaces & bits[i]) == 0)
@@ -1267,6 +1274,8 @@ static const char *host_describe_surface(const Host *h) {
       return "docker";
     if (dk == HOST_SPECIAL_VIEW_DOCKER_DETAILS)
       return "docker-details";
+    if (dk == HOST_SPECIAL_VIEW_TEST_BUF)
+      return "test-buf";
   }
   if (host_entry_is_dir(e))
     return "dir";
@@ -1399,6 +1408,8 @@ static int host_command_matches_surface(const HostCommand *cmd,
     return strcmp(surface, "output") == 0;
   if (host_cmd_name_is_docker_surface(cmd->name))
     return strcmp(surface, "docker") == 0;
+  if (cmd->surfaces == HOST_SURF_TEST_BUF)
+    return strcmp(surface, "test-buf") == 0;
   if ((cmd->surfaces & HOST_SURF_EDITABLE) != 0 &&
       (cmd->surfaces & (HOST_SURF_DIR | HOST_SURF_CODE | HOST_SURF_GLOBAL |
                         HOST_SURF_CORE | HOST_SURF_OUTPUT |
@@ -7018,6 +7029,8 @@ static const char *host_close_special_kind_name(int kind) {
     return "vc";
   case HOST_SPECIAL_VIEW_SAMPLES:
     return "samples";
+  case HOST_SPECIAL_VIEW_TEST_BUF:
+    return "test-buf";
   default:
     return "special";
   }
@@ -8751,6 +8764,21 @@ static HostCmdResult host_cmd_switch_selected_buffer(Host *h,
                                                 : HOST_CMD_FAILED;
 }
 
+
+static HostCmdResult host_cmd_test_buf(Host *h, const char *arg) {
+  (void)arg;
+  if (!h || (!h->svc && !h->core))
+    return HOST_CMD_CONTEXT;
+  return host_test_buf_open(h, "command") ? HOST_CMD_OK : HOST_CMD_NOOP;
+}
+
+static HostCmdResult host_cmd_move(Host *h, const char *arg) {
+  (void)arg;
+  if (!h)
+    return HOST_CMD_CONTEXT;
+  return host_test_buf_move_toggle(h, "command") ? HOST_CMD_OK
+                                                 : HOST_CMD_NOOP;
+}
 
 static HostCmdResult host_cmd_about(Host *h, const char *arg) {
   (void)arg;
@@ -12040,6 +12068,10 @@ static const HostCommand host_commands[] = {
     HOST_CTX_SERVICE, host_cmd_split, "vertical", HOST_SURF_ALL },
   { "syntax status", "Show syntax status (tree-sitter or lexical fallback)", "", HOST_CTX_BOTH,
     host_cmd_syntax, NULL, HOST_SURF_ALL },
+  { "test buf", "Open Test Buf rendering test buffer", "", HOST_CTX_BOTH,
+    host_cmd_test_buf, NULL, HOST_SURF_ALL },
+  { "move", "Toggle Test Buf click-to-change alignment", "", HOST_CTX_BOTH,
+    host_cmd_move, NULL, HOST_SURF_TEST_BUF },
   { "modern theme", "Switch to modern palette family (keep polarity)", "",
     HOST_CTX_BOTH, host_cmd_theme, "modern", HOST_SURF_ALL },
   { "solarized theme", "Switch to Solarized palette family (keep polarity)",
