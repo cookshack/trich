@@ -900,7 +900,7 @@ static void test_close_x_row_color(void) {
         int err_n = 0;
 
         memset(pixels, 0, sizeof(pixels));
-        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL);
+        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL, NULL);
         for (y = g.close_y; y < g.close_y + g.close_h; y++) {
           for (x = g.close_x; x < g.close_x + g.close_w; x++) {
             if (px_is_color(&b, x, y, want))
@@ -961,7 +961,7 @@ static void test_modeline_row_fill(void) {
         int border = 0;
 
         memset(pixels, 0, sizeof(pixels));
-        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL);
+        host_draw_modeline_row(&h, &b, NULL, &g, focused, NULL, NULL, NULL);
         for (y = g.row_y0; y < g.row_y1; y++) {
           for (x = g.pane_x0; x < g.pane_x1; x++) {
             if (!px_is_color(&b, x, y, pal->status_bg))
@@ -1038,7 +1038,7 @@ static void test_modeline_dir_segment_hover(void) {
    * the uniform status_bg row fill. */
   h.pointer_x = (double)g.dir_x + 4.5 * h.cell_w;
   h.pointer_y = (double)g.dir_y + 5.0;
-  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef");
+  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef", NULL);
   for (y = g.row_y0; y < g.row_y1; y++) {
     for (x = g.dir_x + 3 * 9; x < g.dir_x + 6 * 9; x++)
       CHECK(px_is_color(&b, x, y, pal->background),
@@ -1051,7 +1051,7 @@ static void test_modeline_dir_segment_hover(void) {
   /* Hovering the separator (column 2) leaves the row unhighlighted. */
   memset(pixels, 0, sizeof(pixels));
   h.pointer_x = (double)g.dir_x + 2.5 * h.cell_w;
-  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef");
+  host_draw_modeline_row(&h, &b, NULL, &g, 1, NULL, "ab/cdef", NULL);
   for (y = g.row_y0; y < g.row_y1; y++)
     for (x = g.dir_x; x < g.dir_x + g.dir_w; x++)
       CHECK(px_is_color(&b, x, y, pal->status_bg),

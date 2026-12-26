@@ -7443,43 +7443,185 @@ void host_code_thinking_sync(Host *h) {
   }
 }
 
-static HostCmdResult host_cmd_code_thinking(Host *h, const char *arg) {
-  const char *source = host_action_source(h, "command");
+static void host_code_cycle_thinking(Host *h, const char *source) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  char fields[1024];
 
-  (void)arg;
   if (!h || !h->svc)
-    return HOST_CMD_CONTEXT;
+    return;
   h->code_thinking_mode = (h->code_thinking_mode + 1) % 3;
   h->code_thinking_sync_view[0] = '\0';
   printf("info host_code_thinking action=cycle mode=%s source=%s\n",
          host_code_thinking_mode_name(h->code_thinking_mode),
          source ? source : "command");
   fflush(stdout);
-  {
-    const ServiceView *v = service_client_view(h->svc);
-    const ServiceViewEntry *e = service_active_entry(v);
-    char fields[1024];
-
-    if (!e || !host_entry_is_code(e))
-      e = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
-    if (e && host_code_thinking_fields(e, h->code_thinking_mode, fields,
-                                       sizeof(fields))) {
-      if (host_input_async_enabled(h)) {
-        if (host_input_enqueue_window(h, "code-config", fields)) {
-          if (e->id)
-            snprintf(h->code_thinking_sync_view,
-                     sizeof(h->code_thinking_sync_view), "%s", e->id);
-          h->code_thinking_sync_mode = h->code_thinking_mode;
-        }
-        else
-          (void)host_send_window_request(h, "code-config", fields);
+  v = service_client_view(h->svc);
+  e = service_active_entry(v);
+  if (!e || !host_entry_is_code(e))
+    e = host_find_code_entry(h, NULL, NULL, 0, NULL, 0);
+  if (e && host_code_thinking_fields(e, h->code_thinking_mode, fields,
+                                     sizeof(fields))) {
+    if (host_input_async_enabled(h)) {
+      if (host_input_enqueue_window(h, "code-config", fields)) {
+        if (e->id)
+          snprintf(h->code_thinking_sync_view,
+                   sizeof(h->code_thinking_sync_view), "%s", e->id);
+        h->code_thinking_sync_mode = h->code_thinking_mode;
       }
       else
         (void)host_send_window_request(h, "code-config", fields);
     }
+    else
+      (void)host_send_window_request(h, "code-config", fields);
   }
   h->redraw_needed = 1;
+}
+
+static HostCmdResult host_cmd_code_thinking(Host *h, const char *arg) {
+  const char *source = host_action_source(h, "command");
+
+  (void)arg;
+  if (!h || !h->svc)
+    return HOST_CMD_CONTEXT;
+  host_code_cycle_thinking(h, source);
   return HOST_CMD_OK;
+}
+
+static const char *host_code_ml_control_name(int control) {
+  switch (control) {
+  case HOST_CODE_ML_DOCKER:
+    return "docker";
+  case HOST_CODE_ML_AGENT:
+    return "agent";
+  case HOST_CODE_ML_PLUS:
+    return "plus";
+  case HOST_CODE_ML_THINKING:
+    return "thinking";
+  case HOST_CODE_ML_UP:
+    return "nav-up";
+  case HOST_CODE_ML_DOWN:
+    return "nav-down";
+  default:
+    return "none";
+  }
+}
+
+static int host_code_modeline_jump(Host *h, const ServiceView *v,
+                                   const ServicePane *p,
+                                   const ServiceViewEntry *e, int dir) {
+  char pane_esc[128];
+  char fields[256];
+  int cur = p ? p->first_line : 0;
+  int rows = p ? host_pane_content_rows(h, p) : 1;
+  int total = host_code_row_count(e);
+  int max_scroll = total > rows ? total - rows : 0;
+  int target = dir < 0 ? 0 : max_scroll;
+  int i;
+
+  if (!h || !p || !e)
+    return 0;
+  if (dir < 0) {
+    int best = -1;
+
+    for (i = 0; i < e->n_rows; i++) {
+      const ServiceRow *r = &e->rows[i];
+
+      if (r->kind && strcmp(r->kind, "user") == 0 && r->row < cur &&
+          r->row > best)
+        best = r->row;
+    }
+    target = best >= 0 ? best : 0;
+  }
+  else {
+    int best = -1;
+
+    for (i = 0; i < e->n_rows; i++) {
+      const ServiceRow *r = &e->rows[i];
+
+      if (r->kind && strcmp(r->kind, "user") == 0 && r->row > cur &&
+          (best < 0 || r->row < best))
+        best = r->row;
+    }
+    target = best >= 0 ? best : max_scroll;
+  }
+  if (target < 0)
+    target = 0;
+  if (target > max_scroll)
+    target = max_scroll;
+  if (!p->id || json_escape_string(p->id, pane_esc, sizeof(pane_esc)) != 0)
+    return 0;
+  snprintf(fields, sizeof(fields), "\"pane\":\"%s\",\"y\":%d",
+           pane_esc, target);
+  return host_send_window_request(h, "view-scroll", fields) &&
+         service_client_last_ok(h->svc);
+}
+
+int host_code_modeline_click(Host *h, double lx, double ly,
+                             const char *source) {
+  const ServiceView *v;
+  const ServiceViewEntry *e;
+  const ServicePane *p;
+  char pane_buf[128];
+  char view_buf[160];
+  char ctl_buf[24];
+  int idx = -1;
+  int control = HOST_CODE_ML_NONE;
+  int ok = 1;
+  const char *action = "click";
+  const char *src = source && source[0] ? source : "pointer";
+
+  if (!h || !h->svc)
+    return 0;
+  if (!host_code_modeline_hit_at(h, lx, ly, &idx, &control))
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || idx < 0 || idx >= v->n_panes)
+    return 0;
+  p = &v->panes[idx];
+  e = p->view ? service_view_find_entry(v, p->view) : NULL;
+  if (!e || !host_entry_is_code(e))
+    return 0;
+  snprintf(pane_buf, sizeof(pane_buf), "%s", p->id ? p->id : "-");
+  snprintf(view_buf, sizeof(view_buf), "%s", e->id ? e->id : "-");
+  snprintf(ctl_buf, sizeof(ctl_buf), "%s", host_code_ml_control_name(control));
+  switch (control) {
+  case HOST_CODE_ML_DOCKER:
+    action = "docker";
+    ok = host_docker_open(h, src);
+    break;
+  case HOST_CODE_ML_AGENT:
+    action = "agent-picker";
+    host_code_picker_open_agent(h, e, src);
+    ok = h->host_prompt_active &&
+         strcmp(h->host_prompt_kind, "code-agent-picker") == 0;
+    break;
+  case HOST_CODE_ML_PLUS:
+    action = "prompt";
+    ok = host_code_enter_prompt_action(h, src);
+    break;
+  case HOST_CODE_ML_THINKING:
+    action = "cycle";
+    host_code_cycle_thinking(h, src);
+    break;
+  case HOST_CODE_ML_UP:
+    action = "prev-message";
+    ok = host_code_modeline_jump(h, v, p, e, -1);
+    break;
+  case HOST_CODE_ML_DOWN:
+    action = "next-message";
+    ok = host_code_modeline_jump(h, v, p, e, 1);
+    break;
+  default:
+    return 0;
+  }
+  printf("info host_code_modeline_click control=%s action=%s pane=%s "
+         "view=%s ok=%d source=%s mode=%s\n",
+         ctl_buf, action, pane_buf, view_buf, ok, src,
+         host_code_thinking_mode_name(h->code_thinking_mode));
+  fflush(stdout);
+  h->redraw_needed = 1;
+  return 1;
 }
 
 static HostCmdResult host_cmd_code_interrupt(Host *h, const char *arg) {

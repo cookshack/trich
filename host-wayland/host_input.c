@@ -8312,6 +8312,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
         host_modeline_close_request(h, close_idx, "pointer");
         return;
       }
+      if (host_code_modeline_click(h, h->pointer_x, h->pointer_y, "pointer"))
+        return;
       if (host_modeline_dir_hit_at(h, h->pointer_x, h->pointer_y,
                                    &dir_pane, &dir_seg, &dir_in) &&
           dir_seg >= 0) {
@@ -8467,6 +8469,8 @@ static void host_pointer_press_impl(Host *h, uint32_t serial, int click_type,
           host_modeline_close_request(h, close_idx, "pointer");
           return;
         }
+        if (host_code_modeline_click(h, h->pointer_x, h->pointer_y, "pointer"))
+          return;
         if (cell_row < content_start) {
           int dir_pane = -1;
           int dir_seg = -1;
@@ -8874,6 +8878,9 @@ static int host_cursor_desired_kind(Host *h) {
   }
   if (!h->host_prompt_active && (h->svc || h->core) &&
       host_modeline_close_pane_at(h, h->pointer_x, h->pointer_y, NULL))
+    return HOST_CURSOR_KIND_POINTER;
+  if (!h->host_prompt_active &&
+      host_code_modeline_hit_at(h, h->pointer_x, h->pointer_y, NULL, NULL))
     return HOST_CURSOR_KIND_POINTER;
   has_panes = host_cursor_has_service_panes(h);
   if (!has_panes && host_utility_on_active_pane(h) && !h->host_prompt_active)

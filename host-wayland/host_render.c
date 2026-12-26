@@ -3036,13 +3036,8 @@ int host_modeline_dir_text(const Host *h, const ServiceViewEntry *e,
   if (!out || cap == 0)
     return 0;
   out[0] = '\0';
-  if (e && host_entry_is_code(e)) {
-    const char *cname = e->container_ref && e->container_ref[0] ? e->container_ref : "docker";
-    const char *agent = e->agent && e->agent[0] ? e->agent : "build";
-    const char *glyph = h && h->code_thinking_mode == 1 ? "●" : (h && h->code_thinking_mode == 2 ? "○" : "◐");
-    snprintf(out, cap, "⬢ %s  @%s  +  %s  ↑ ↓", cname, agent, glyph);
-    return out[0] ? 1 : 0;
-  }
+  if (e && host_entry_is_code(e))
+    return 0;
   if (!e || !host_entry_is_text_editable(e))
     return 0;
   raw[0] = '\0';
@@ -3731,6 +3726,184 @@ static void host_modeline_layout_right(const Host *h, HostModelineGeom *g,
     g->text_x1 = g->pane_x1;
 }
 
+static void host_code_ml_rect_clear(int *x, int *y, int *w, int *h) {
+  if (x) *x = 0;
+  if (y) *y = 0;
+  if (w) *w = 0;
+  if (h) *h = 0;
+}
+
+static void host_code_ml_set(int *x, int *y, int *w, int *h,
+                             int rx, int ry, int rw, int rh) {
+  if (x) *x = rx;
+  if (y) *y = ry;
+  if (w) *w = rw;
+  if (h) *h = rh;
+}
+
+static int host_code_ml_line_hit(int bx, int by, int x, int y, int w, int h) {
+  return w > 0 && h > 0 && bx >= x && bx < x + w && by >= y && by < y + h;
+}
+
+static int host_code_modeline_hover(const Host *h, const HostModelineGeom *g) {
+  int s, bx, by;
+
+  if (!h || !g || !g->code_controls || !h->pointer_in)
+    return HOST_CODE_ML_NONE;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  if (by < g->row_y0 || by >= g->row_y1)
+    return HOST_CODE_ML_NONE;
+  if (host_code_ml_line_hit(bx, by, g->code_docker_x, g->code_docker_y,
+                            g->code_docker_w, g->code_docker_h))
+    return HOST_CODE_ML_DOCKER;
+  if (host_code_ml_line_hit(bx, by, g->code_agent_x, g->code_agent_y,
+                            g->code_agent_w, g->code_agent_h))
+    return HOST_CODE_ML_AGENT;
+  if (host_code_ml_line_hit(bx, by, g->code_plus_x, g->code_plus_y,
+                            g->code_plus_w, g->code_plus_h))
+    return HOST_CODE_ML_PLUS;
+  if (host_code_ml_line_hit(bx, by, g->code_think_x, g->code_think_y,
+                            g->code_think_w, g->code_think_h))
+    return HOST_CODE_ML_THINKING;
+  if (host_code_ml_line_hit(bx, by, g->code_up_x, g->code_up_y,
+                            g->code_up_w, g->code_up_h))
+    return HOST_CODE_ML_UP;
+  if (host_code_ml_line_hit(bx, by, g->code_down_x, g->code_down_y,
+                            g->code_down_w, g->code_down_h))
+    return HOST_CODE_ML_DOWN;
+  return HOST_CODE_ML_NONE;
+}
+
+/* Bred-style Code modeline right controls: docker link, agent, plus/new
+ * prompt, thinking level and previous/next message arrows. Geometry is shared
+ * by drawing and pointer hit-testing. */
+static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
+                                      const ServiceViewEntry *e) {
+  const char *container, *agent;
+  int s, right, icon_size, btn, gap, pad, avail;
+  int dcols, acols;
+  int dw, aw, total;
+  int y0, y1;
+
+  if (!h || !g || !e || !host_entry_is_code(e))
+    return;
+  s = h->scale > 0 ? h->scale : 1;
+  y0 = g->row_y0;
+  y1 = g->row_y1;
+  g->code_controls = 1;
+  g->code_hover = HOST_CODE_ML_NONE;
+  host_code_ml_rect_clear(&g->code_docker_x, &g->code_docker_y,
+                          &g->code_docker_w, &g->code_docker_h);
+  host_code_ml_rect_clear(&g->code_agent_x, &g->code_agent_y,
+                          &g->code_agent_w, &g->code_agent_h);
+  host_code_ml_rect_clear(&g->code_plus_x, &g->code_plus_y,
+                          &g->code_plus_w, &g->code_plus_h);
+  host_code_ml_rect_clear(&g->code_think_x, &g->code_think_y,
+                          &g->code_think_w, &g->code_think_h);
+  host_code_ml_rect_clear(&g->code_up_x, &g->code_up_y,
+                          &g->code_up_w, &g->code_up_h);
+  host_code_ml_rect_clear(&g->code_down_x, &g->code_down_y,
+                          &g->code_down_w, &g->code_down_h);
+  right = g->close_present ? g->close_x - 2 * s : g->pane_x1 - 2 * s;
+  if (right > g->pane_x1)
+    right = g->pane_x1;
+  icon_size = g->icon_h;
+  if (icon_size < 6)
+    icon_size = h->line_h - 4 * s;
+  if (icon_size < 6)
+    icon_size = 6;
+  btn = icon_size + 4 * s;
+  pad = 2 * s;
+  gap = s > 0 ? s : 1;
+  if (right - btn >= g->text_x) {
+    host_code_ml_set(&g->code_down_x, &g->code_down_y,
+                     &g->code_down_w, &g->code_down_h,
+                     right - btn, y0, btn, y1 - y0);
+    right -= btn + gap;
+  }
+  if (right - btn >= g->text_x) {
+    host_code_ml_set(&g->code_up_x, &g->code_up_y,
+                     &g->code_up_w, &g->code_up_h,
+                     right - btn, y0, btn, y1 - y0);
+    right -= btn + gap;
+  }
+  if (right - btn >= g->text_x) {
+    host_code_ml_set(&g->code_think_x, &g->code_think_y,
+                     &g->code_think_w, &g->code_think_h,
+                     right - btn, y0, btn, y1 - y0);
+    right -= btn + gap;
+  }
+  if (right - btn >= g->text_x) {
+    host_code_ml_set(&g->code_plus_x, &g->code_plus_y,
+                     &g->code_plus_w, &g->code_plus_h,
+                     right - btn, y0, btn, y1 - y0);
+    right -= btn + gap;
+  }
+  if (right - 2 * s > g->text_x)
+    right -= 2 * s;
+  container = e->container_ref && e->container_ref[0]
+                  ? e->container_ref : "docker";
+  agent = e->agent && e->agent[0] ? e->agent : "build";
+  dcols = display_width_segment(container, strlen(container), NULL);
+  if (dcols > 20)
+    dcols = 20;
+  acols = display_width_segment(agent, strlen(agent), NULL);
+  if (acols > 12)
+    acols = 12;
+  if (dcols < 1)
+    dcols = 1;
+  if (acols < 1)
+    acols = 1;
+  avail = right - g->text_x;
+  if (avail < 0)
+    avail = 0;
+  dw = 2 * pad + icon_size + gap +
+       (int)llround((double)dcols * h->cell_w);
+  aw = 2 * pad + icon_size + gap +
+       (int)llround((double)acols * h->cell_w);
+  total = dw + aw + gap;
+  while (total > avail && (acols > 0 || dcols > 0)) {
+    if (acols >= dcols && acols > 0)
+      acols--;
+    else if (dcols > 0)
+      dcols--;
+    else
+      break;
+    dw = 2 * pad + icon_size + gap +
+         (int)llround((double)dcols * h->cell_w);
+    aw = 2 * pad + icon_size + gap +
+         (int)llround((double)acols * h->cell_w);
+    total = dw + aw + gap;
+  }
+  if (acols > 0 && aw <= avail) {
+    host_code_ml_set(&g->code_agent_x, &g->code_agent_y,
+                     &g->code_agent_w, &g->code_agent_h,
+                     right - aw, y0, aw, y1 - y0);
+    right -= aw + gap;
+    avail = right - g->text_x;
+  }
+  else {
+    acols = 0;
+  }
+  if (dcols > 0 && dw <= avail) {
+    host_code_ml_set(&g->code_docker_x, &g->code_docker_y,
+                     &g->code_docker_w, &g->code_docker_h,
+                     right - dw, y0, dw, y1 - y0);
+    right -= dw + gap;
+  }
+  else {
+    dcols = 0;
+  }
+  g->text_x1 = right > g->text_x ? right : g->text_x;
+  if (g->text_x1 > g->pane_x1)
+    g->text_x1 = g->pane_x1;
+  g->code_hover = host_code_modeline_hover(h, g);
+  (void)acols;
+  (void)dcols;
+}
+
 static int host_modeline_pointer_in_rect(const Host *h, int x0, int y0,
                                          int x1, int y1) {
   int s;
@@ -3773,6 +3946,7 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
   const ServiceViewEntry *ae = NULL;
   char dir[1024];
   int editable = 0;
+  int is_code = 0;
 
   if (!h || !p || !g || h->line_h <= 0 || h->cell_w <= 0.0)
     return 0;
@@ -3877,9 +4051,14 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
           snprintf(busy, sizeof(busy), "%s", omi.output_modeline);
         }
       }
+      else if (ae && host_entry_is_code(ae)) {
+        is_code = 1;
+      }
     }
     host_modeline_layout_right(h, g, editable, dir[0] ? dir : NULL,
                                busy[0] ? busy : NULL);
+    if (is_code)
+      host_modeline_layout_code(h, g, ae);
   }
   g->dir_seg_hover = host_modeline_dir_hover_seg(h, g);
   g->clickable = p->id && p->id[0] ? 1 : 0;
@@ -4223,11 +4402,141 @@ fail:
   return 1;
 }
 
+static int host_code_time_hover_row(const Host *h) {
+  const ServiceView *v;
+  int s, bx, by, W, i;
+
+  if (!h || !h->svc || !h->pointer_in || h->line_h <= 0 ||
+      h->cell_w <= 0.0)
+    return -1;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return -1;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    int x0, x1, y0, y1, cy0, r, li;
+    const ServiceRow *row;
+
+    if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (bx < x0 || bx >= x1 || by < y0 || by >= y1)
+      continue;
+    cy0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+    if (by < cy0 || by >= y1)
+      return -1;
+    r = (by - cy0) / h->line_h;
+    if (r < 0 || r >= host_pane_content_rows(h, p))
+      return -1;
+    li = p->first_line + r;
+    row = service_entry_row_at(e, li);
+    return row && row->time > 0 ? li : -1;
+  }
+  return -1;
+}
+
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly) {
   int in_dir = 0;
 
+  if (host_code_modeline_hit_at(h, lx, ly, NULL, NULL))
+    return 1;
+  if (host_code_time_hover_row(h) >= 0)
+    return 1;
   (void)host_modeline_dir_hit_at(h, lx, ly, NULL, NULL, &in_dir);
   return in_dir;
+}
+
+int host_code_modeline_hit_at(const Host *h, double lx, double ly,
+                              int *out_pane_index, int *out_control) {
+  const ServiceView *v;
+  int s, bx, by, W, i;
+
+  if (out_pane_index)
+    *out_pane_index = -1;
+  if (out_control)
+    *out_control = HOST_CODE_ML_NONE;
+  if (!h || !h->svc || h->line_h <= 0 || h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(lx * (double)s);
+  by = (int)(ly * (double)s);
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    HostModelineGeom g;
+    int x0, y0, x1, y1, ctl;
+
+    if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (!host_pane_modeline_geom(h, v, p, x0, y0, x1, y1, &g))
+      continue;
+    if (!g.code_controls || by < g.row_y0 || by >= g.row_y1)
+      continue;
+    if (host_code_ml_line_hit(bx, by, g.code_docker_x, g.code_docker_y,
+                              g.code_docker_w, g.code_docker_h))
+      ctl = HOST_CODE_ML_DOCKER;
+    else if (host_code_ml_line_hit(bx, by, g.code_agent_x, g.code_agent_y,
+                                   g.code_agent_w, g.code_agent_h))
+      ctl = HOST_CODE_ML_AGENT;
+    else if (host_code_ml_line_hit(bx, by, g.code_plus_x, g.code_plus_y,
+                                   g.code_plus_w, g.code_plus_h))
+      ctl = HOST_CODE_ML_PLUS;
+    else if (host_code_ml_line_hit(bx, by, g.code_think_x, g.code_think_y,
+                                   g.code_think_w, g.code_think_h))
+      ctl = HOST_CODE_ML_THINKING;
+    else if (host_code_ml_line_hit(bx, by, g.code_up_x, g.code_up_y,
+                                   g.code_up_w, g.code_up_h))
+      ctl = HOST_CODE_ML_UP;
+    else if (host_code_ml_line_hit(bx, by, g.code_down_x, g.code_down_y,
+                                   g.code_down_w, g.code_down_h))
+      ctl = HOST_CODE_ML_DOWN;
+    else
+      ctl = HOST_CODE_ML_NONE;
+    if (ctl != HOST_CODE_ML_NONE) {
+      if (out_pane_index)
+        *out_pane_index = i;
+      if (out_control)
+        *out_control = ctl;
+      return 1;
+    }
+  }
+  return 0;
 }
 
 /* Shared close-x glyph (todo 168): one geometry/stroke source for the
@@ -4319,9 +4628,262 @@ void host_draw_dir_clear_icon(ShmBuffer *b, int x, int y, int size,
 }
 
 
+static void host_code_ml_seg(ShmBuffer *b, int x0, int y0, int x1, int y1,
+                             int t, HostColor c, int cx0, int cy0, int cx1,
+                             int cy1) {
+  int dx = x1 - x0, dy = y1 - y0;
+  int steps = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+  int i;
+
+  if (t < 1)
+    t = 1;
+  if (steps < 1)
+    steps = 1;
+  for (i = 0; i <= steps; i++) {
+    int px = x0 + (dx * i) / steps;
+    int py = y0 + (dy * i) / steps;
+
+    host_icon_fill(b, px - t / 2, py - t / 2, px + (t + 1) / 2,
+                   py + (t + 1) / 2, c, cx0, cy0, cx1, cy1);
+  }
+}
+
+/* Small native icons for the Code header controls (matching Bred's
+ * docker/plus/thinking/up/down SVGs without external image assets). */
+static void host_draw_code_ml_icon(Host *h, ShmBuffer *b, int control,
+                                   int x, int y, int size, int s,
+                                   HostColor color, int cx0, int cy0,
+                                   int cx1, int cy1) {
+  int t = size / 8;
+  int gap = size / 12;
+
+  if (t < 1)
+    t = 1;
+  if (gap < 1)
+    gap = 1;
+  if (control == HOST_CODE_ML_AGENT) {
+    host_draw_mode_icon(h, b, HOST_MODE_ICON_ROBOT, "robot", NULL, x, y, size,
+                        s, color, cx0, cy0, cx1, cy1);
+    return;
+  }
+  if (control == HOST_CODE_ML_DOCKER) {
+    int bw = size / 4;
+    int bh = size / 5;
+    int gx = x + size * 22 / 100;
+    int gy = y + size * 16 / 100;
+    int i, j;
+
+    if (bw < 2)
+      bw = 2;
+    if (bh < 2)
+      bh = 2;
+    for (j = 0; j < 3; j++)
+      for (i = 0; i < 2; i++)
+        host_icon_fill(b, gx + i * (bw + gap), gy + j * (bh + gap),
+                       gx + i * (bw + gap) + bw, gy + j * (bh + gap) + bh,
+                       color, cx0, cy0, cx1, cy1);
+    host_code_ml_seg(b, x + size / 8, y + size * 78 / 100,
+                     x + size * 86 / 100, y + size * 78 / 100, t, color,
+                     cx0, cy0, cx1, cy1);
+    host_code_ml_seg(b, x + size / 5, y + size * 88 / 100,
+                     x + size * 72 / 100, y + size * 88 / 100, t, color,
+                     cx0, cy0, cx1, cy1);
+    return;
+  }
+  if (control == HOST_CODE_ML_PLUS) {
+    int cx = x + size / 2;
+    int cy = y + size / 2;
+    int r = size * 34 / 100;
+
+    host_icon_fill(b, cx - r, cy - t / 2, cx + r + 1, cy + (t + 1) / 2,
+                   color, cx0, cy0, cx1, cy1);
+    host_icon_fill(b, cx - t / 2, cy - r, cx + (t + 1) / 2, cy + r + 1,
+                   color, cx0, cy0, cx1, cy1);
+    return;
+  }
+  if (control == HOST_CODE_ML_THINKING) {
+    int cx = x + size / 2;
+    int cy = y + size / 2;
+    int r = size * 36 / 100;
+    int px, py, mode = h ? h->code_thinking_mode : 0;
+
+    if (r < 3)
+      r = 3;
+    for (py = -r; py <= r; py++) {
+      for (px = -r; px <= r; px++) {
+        int d2 = px * px + py * py;
+        int outer = d2 <= r * r;
+        int inner_r = r - t;
+        int inner = inner_r > 0 && d2 < inner_r * inner_r;
+
+        if (!outer)
+          continue;
+        if (mode == 1 || (mode == 0 && px >= 0) || !inner)
+          host_icon_fill(b, cx + px, cy + py, cx + px + 1, cy + py + 1,
+                         color, cx0, cy0, cx1, cy1);
+      }
+    }
+    return;
+  }
+  if (control == HOST_CODE_ML_UP || control == HOST_CODE_ML_DOWN) {
+    int cx = x + size / 2;
+    int top = y + size * 24 / 100;
+    int bot = y + size * 76 / 100;
+    int wing = size * 26 / 100;
+    int mid = (top + bot) / 2;
+
+    if (control == HOST_CODE_ML_UP) {
+      host_code_ml_seg(b, cx, bot, cx, top, t > 1 ? t : s, color,
+                       cx0, cy0, cx1, cy1);
+      host_code_ml_seg(b, cx - wing, mid - wing / 2, cx, top,
+                       t > 1 ? t : s, color, cx0, cy0, cx1, cy1);
+      host_code_ml_seg(b, cx + wing, mid - wing / 2, cx, top,
+                       t > 1 ? t : s, color, cx0, cy0, cx1, cy1);
+    }
+    else {
+      host_code_ml_seg(b, cx, top, cx, bot, t > 1 ? t : s, color,
+                       cx0, cy0, cx1, cy1);
+      host_code_ml_seg(b, cx - wing, mid + wing / 2, cx, bot,
+                       t > 1 ? t : s, color, cx0, cy0, cx1, cy1);
+      host_code_ml_seg(b, cx + wing, mid + wing / 2, cx, bot,
+                       t > 1 ? t : s, color, cx0, cy0, cx1, cy1);
+    }
+    return;
+  }
+}
+
+static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
+                                             const HostModelineGeom *g,
+                                             const ServiceViewEntry *e,
+                                             int focused, HostColor fg) {
+  const HostPalette *pal = host_palette(h);
+  int s = h->scale > 0 ? h->scale : 1;
+  int icon_size = g->icon_h;
+  int pad = 2 * s;
+  int gap = s > 0 ? s : 1;
+  double baseline = (double)g->row_y0 + (double)h->ascent_px;
+  const char *container;
+  const char *agent;
+  int cols, icx, icy;
+
+  if (!g->code_controls || !e)
+    return;
+  if (icon_size < 6)
+    icon_size = h->line_h - 4 * s;
+  if (icon_size < 6)
+    icon_size = 6;
+
+  if (g->code_docker_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_DOCKER
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_DOCKER)
+      buf_fill_color(b, g->code_docker_x, g->row_y0,
+                     g->code_docker_x + g->code_docker_w, g->row_y1,
+                     pal->background);
+    icx = g->code_docker_x + pad;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOCKER, icx, icy, icon_size,
+                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
+                           g->row_y1);
+    container = e->container_ref && e->container_ref[0]
+                    ? e->container_ref : "docker";
+    cols = (int)floor((double)(g->code_docker_w -
+                       (2 * pad + icon_size + gap)) / h->cell_w);
+    if (cols > 0) {
+      char fit[160];
+      int fcols = host_modeline_fit_head(container, cols, fit, sizeof(fit));
+
+      if (fcols > 0 && fit[0])
+        draw_text_run(h, b, fit, strlen(fit),
+                      (double)(icx + icon_size + gap), baseline,
+                      g->code_docker_x, g->row_y0,
+                      g->code_docker_x + g->code_docker_w, g->row_y1,
+                      c, 0);
+    }
+  }
+  if (g->code_agent_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_AGENT
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_AGENT)
+      buf_fill_color(b, g->code_agent_x, g->row_y0,
+                     g->code_agent_x + g->code_agent_w, g->row_y1,
+                     pal->background);
+    icx = g->code_agent_x + pad;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_AGENT, icx, icy, icon_size,
+                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
+                           g->row_y1);
+    agent = e->agent && e->agent[0] ? e->agent : "build";
+    cols = (int)floor((double)(g->code_agent_w -
+                       (2 * pad + icon_size + gap)) / h->cell_w);
+    if (cols > 0) {
+      char fit[80];
+      int fcols = host_modeline_fit_head(agent, cols, fit, sizeof(fit));
+
+      if (fcols > 0 && fit[0])
+        draw_text_run(h, b, fit, strlen(fit),
+                      (double)(icx + icon_size + gap), baseline,
+                      g->code_agent_x, g->row_y0,
+                      g->code_agent_x + g->code_agent_w, g->row_y1,
+                      c, 0);
+    }
+  }
+  if (g->code_plus_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_PLUS
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_PLUS)
+      buf_fill_color(b, g->code_plus_x, g->row_y0,
+                     g->code_plus_x + g->code_plus_w, g->row_y1,
+                     pal->background);
+    icx = g->code_plus_x + (g->code_plus_w - icon_size) / 2;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_PLUS, icx, icy, icon_size, s,
+                           c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
+  }
+  if (g->code_think_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_THINKING
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_THINKING)
+      buf_fill_color(b, g->code_think_x, g->row_y0,
+                     g->code_think_x + g->code_think_w, g->row_y1,
+                     pal->background);
+    icx = g->code_think_x + (g->code_think_w - icon_size) / 2;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_THINKING, icx, icy, icon_size,
+                           s, c, g->pane_x0, g->row_y0, g->pane_x1,
+                           g->row_y1);
+  }
+  if (g->code_up_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_UP
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_UP)
+      buf_fill_color(b, g->code_up_x, g->row_y0,
+                     g->code_up_x + g->code_up_w, g->row_y1,
+                     pal->background);
+    icx = g->code_up_x + (g->code_up_w - icon_size) / 2;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_UP, icx, icy, icon_size, s,
+                           c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
+  }
+  if (g->code_down_w > 0) {
+    HostColor c = g->code_hover == HOST_CODE_ML_DOWN
+                      ? pal->text_emph : fg;
+    if (g->code_hover == HOST_CODE_ML_DOWN)
+      buf_fill_color(b, g->code_down_x, g->row_y0,
+                     g->code_down_x + g->code_down_w, g->row_y1,
+                     pal->background);
+    icx = g->code_down_x + (g->code_down_w - icon_size) / 2;
+    icy = g->row_y0 + (g->row_y1 - g->row_y0 - icon_size) / 2;
+    host_draw_code_ml_icon(h, b, HOST_CODE_ML_DOWN, icx, icy, icon_size, s,
+                           c, g->pane_x0, g->row_y0, g->pane_x1, g->row_y1);
+  }
+  (void)focused;
+}
+
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
-                            const char *label, const char *dir) {
+                            const char *label, const char *dir,
+                            const ServiceViewEntry *code_entry) {
   const HostPalette *pal;
   int s;
   HostColor fg;
@@ -4360,6 +4922,8 @@ void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
     draw_text_run(h, b, label, strlen(label), (double)g->text_x, baseline,
                   g->text_x, g->row_y0, g->text_x1, shadow, fg, 0);
   }
+  if (code_entry && g->code_controls)
+    host_draw_code_modeline_controls(h, b, g, code_entry, focused, fg);
   if (dir && dir[0] && g->dir_w > 0 && g->dir_cols > 0) {
     char fit[1024];
 
@@ -7118,12 +7682,14 @@ static void expanded_cell_slice(const char *s, size_t len, int start_cells,
 }
 
 
-void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
-                               size_t len, double pen_x, double baseline,
-                               int clip_x0, int clip_y0, int clip_x1,
-                               int clip_y1, int is_buffer,
-                               const SyntaxSpan *spans, int n_spans,
-                               int ts_classes, int scroll_cells) {
+static void draw_expanded_line_colored(Host *h, ShmBuffer *b,
+                                       const char *src, size_t len,
+                                       double pen_x, double baseline,
+                                       int clip_x0, int clip_y0, int clip_x1,
+                                       int clip_y1, int is_buffer,
+                                       const SyntaxSpan *spans, int n_spans,
+                                       int ts_classes, int scroll_cells,
+                                       HostColor base_color) {
   const HostPalette *pal = host_palette(h);
   const HostExpansionEntry *entry;
   const char *disp;
@@ -7157,7 +7723,7 @@ void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
     draw_pen = pen_x - (double)sub_cells * h->cell_w;
     if (end > skip)
       draw_text_run(h, b, disp + skip, end - skip, draw_pen, baseline,
-                    clip_x0, clip_y0, clip_x1, clip_y1, pal->text_primary,
+                    clip_x0, clip_y0, clip_x1, clip_y1, base_color,
                     is_buffer);
     return;
   }
@@ -7168,8 +7734,23 @@ void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
   draw_pen = pen_x - (double)sub_cells * h->cell_w;
   if (end > skip)
     draw_text_run_ex(h, b, disp + skip, end - skip, draw_pen, baseline,
-                     clip_x0, clip_y0, clip_x1, clip_y1, pal->text_primary,
+                     clip_x0, clip_y0, clip_x1, clip_y1, base_color,
                      is_buffer, spans, n_spans, map + skip, ts_classes);
+  (void)pal;
+}
+
+void draw_expanded_line(Host *h, ShmBuffer *b, const char *src,
+                               size_t len, double pen_x, double baseline,
+                               int clip_x0, int clip_y0, int clip_x1,
+                               int clip_y1, int is_buffer,
+                               const SyntaxSpan *spans, int n_spans,
+                               int ts_classes, int scroll_cells) {
+  const HostPalette *pal = host_palette(h);
+
+  draw_expanded_line_colored(h, b, src, len, pen_x, baseline, clip_x0,
+                             clip_y0, clip_x1, clip_y1, is_buffer, spans,
+                             n_spans, ts_classes, scroll_cells,
+                             pal->text_primary);
 }
 
 
@@ -12385,7 +12966,7 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         if (!util_vis && ae)
           (void)host_modeline_dir_text(h, ae, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row(h, b, &ml_mi, &ml_g, focused, ml_label,
-                               ml_dir[0] ? ml_dir : NULL);
+                               ml_dir[0] ? ml_dir : NULL, ae);
       }
     }
     if (content_rows < 1)
@@ -12649,6 +13230,9 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         const ServiceRow *dir_row = NULL;
         const ServiceListingEntry *dir_entry = NULL;
         const ServiceRow *code_row = NULL;
+        HostColor code_fg = pal->text_primary;
+        HostColor code_accent = pal->text_dim;
+        int code_fg_reason = 0;
 
         if (is_dir) {
           dir_row = service_entry_row_at(ae, li);
@@ -12713,15 +13297,33 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                            x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_replace_bg);
           else if (line_kind && (strcmp(line_kind, "user") == 0 ||
-                   strcmp(line_kind, "text") == 0 || strcmp(line_kind, "reasoning") == 0)) {
+                   strcmp(line_kind, "text") == 0 ||
+                   strcmp(line_kind, "reasoning") == 0)) {
             int is_user = strcmp(line_kind, "user") == 0;
-            int is_sub = ae->surface && strcmp(ae->surface, "code-subagent") == 0;
+            int is_reason = strcmp(line_kind, "reasoning") == 0;
+            int is_sub = ae->surface &&
+                strcmp(ae->surface, "code-subagent") == 0;
             int ry = body_y0 + r * h->line_h, ry1 = ry + h->line_h;
-            HostColor accent = is_sub ? pal->syntax[SYN_KEYWORD] :
-                (is_user ? pal->syntax[SYN_STRING] : pal->syntax[SYN_FUNCTION]);
+            HostColor accent;
+
+            /* Bred: main user cyan, main assistant/reasoning violet; in a
+             * subagent lane assistant/reasoning green and lane-user violet. */
+            if (is_user)
+              accent = is_sub ? pal->syntax[SYN_FUNCTION]
+                              : pal->syntax[SYN_STRING];
+            else
+              accent = is_sub ? pal->syntax[SYN_KEYWORD]
+                              : pal->syntax[SYN_FUNCTION];
+            code_accent = accent;
+            if (is_reason) {
+              code_fg = accent;
+              code_fg_reason = 1;
+            }
             buf_fill_color(b, x0 + 2 * s, ry, x1 - s, ry1, pal->status_bg);
-            if (is_user) buf_fill_color(b, x1 - 3 * s, ry, x1 - s, ry1, accent);
-            else buf_fill_color(b, x0 + 2 * s, ry, x0 + 4 * s, ry1, accent);
+            if (is_user)
+              buf_fill_color(b, x1 - 3 * s, ry, x1 - s, ry1, accent);
+            else
+              buf_fill_color(b, x0 + 2 * s, ry, x0 + 4 * s, ry1, accent);
           }
         }
         if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
@@ -12775,6 +13377,12 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                0, scroll_x, text_x0, (int)llround(baseline),
                                body_y0, content_bottom, text_x1,
                                pal->text_dim);
+          else if (code_fg_reason)
+            draw_expanded_line_colored(h, b, line_text, line_len,
+                                       (double)text_x0, baseline, text_x0,
+                                       body_y0, text_x1, content_bottom, 1,
+                                       spans, n_spans, ts_line, scroll_x,
+                                       code_fg);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
@@ -12783,18 +13391,43 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
           if (is_code && code_row && code_row->time > 0) {
             time_t tt = (time_t)(code_row->time / 1000);
             struct tm tmv;
-            char tfull[64], tsbuf[128];
-            int tw;
+            char tfull[64], tdate[64], tsbuf[160];
+            int tw, hover;
             if (localtime_r(&tt, &tmv)) {
-              snprintf(tfull, sizeof(tfull), "%02dh%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
-              if (line_kind && strcmp(line_kind, "user") == 0)
-                snprintf(tsbuf, sizeof(tsbuf), "@%s  %s", ae && ae->agent && ae->agent[0] ? ae->agent : "build", tfull);
-              else snprintf(tsbuf, sizeof(tsbuf), "%s", tfull);
+              snprintf(tfull, sizeof(tfull), "%02dh%02d:%02d",
+                       tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+              snprintf(tdate, sizeof(tdate),
+                       "%04d-%02d-%02d %02d:%02d:%02d",
+                       tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+                       tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+              hover = host_code_time_hover_row(h) == li;
+              if (hover)
+                snprintf(tsbuf, sizeof(tsbuf), "%s", tdate);
+              else if (line_kind && strcmp(line_kind, "user") == 0)
+                snprintf(tsbuf, sizeof(tsbuf), "@%s  %s",
+                         ae && ae->agent && ae->agent[0]
+                             ? ae->agent : "build", tfull);
+              else
+                snprintf(tsbuf, sizeof(tsbuf), "%s", tfull);
               tw = display_width_segment(tsbuf, strlen(tsbuf), NULL);
               if (tw > 0) {
                 double tx = (double)x1 - (double)tw * h->cell_w - 4.0 * s;
-                if (tx > (double)text_x0)
-                  draw_text_run(h, b, tsbuf, strlen(tsbuf), tx, baseline, (int)tx, body_y0 + r * h->line_h, x1 - s, body_y0 + (r + 1) * h->line_h, pal->text_dim, 0);
+                int ty0 = body_y0 + r * h->line_h;
+                int ty1 = ty0 + h->line_h;
+
+                if (tx > (double)text_x0) {
+                  if (hover)
+                    buf_fill_color(b, (int)tx - 2 * s, ty0, x1 - s, ty1,
+                                   pal->status_bg);
+                  draw_text_run(h, b, tsbuf, strlen(tsbuf), tx, baseline,
+                                (int)tx, ty0, x1 - s, ty1,
+                                line_kind &&
+                                        (strcmp(line_kind, "user") == 0 ||
+                                         strcmp(line_kind, "text") == 0 ||
+                                         strcmp(line_kind, "reasoning") == 0)
+                                    ? code_accent : pal->text_dim,
+                                0);
+                }
               }
             }
           }
@@ -15683,6 +16316,10 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_str(ph, ae->title);
     ph = host_visual_hash_str(ph, ae->buffer_name);
     ph = host_visual_hash_str(ph, ae->current_dir);
+    ph = host_visual_hash_str(ph, ae->agent);
+    ph = host_visual_hash_str(ph, ae->container_ref);
+    ph = host_visual_hash_i64(ph, h->code_thinking_mode);
+    ph = host_visual_hash_i64(ph, host_code_time_hover_row(h));
     ph = host_visual_hash_str(ph, ae->listing_path);
     ph = host_visual_hash_str(ph, ae->listing_header_icon);
     ph = host_visual_hash_str(ph, ae->listing_header_path);
@@ -16614,6 +17251,12 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         pbase = host_visual_hash_i64(pbase, pml_g.dir_cols);
         pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_count);
         pbase = host_visual_hash_i64(pbase, pml_g.dir_seg_hover);
+        pbase = host_visual_hash_i64(pbase, pml_g.code_controls);
+        pbase = host_visual_hash_i64(pbase, pml_g.code_hover);
+        pbase = host_visual_hash_i64(pbase,
+                                     host_code_modeline_hit_at(h,
+                                         h->pointer_x, h->pointer_y,
+                                         NULL, NULL));
         {
           int ds_i;
 
@@ -16719,6 +17362,10 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_str(pbase, ae->surface);
       pbase = host_visual_hash_str(pbase, ae->title);
       pbase = host_visual_hash_str(pbase, ae->buffer_name);
+      pbase = host_visual_hash_str(pbase, ae->agent);
+      pbase = host_visual_hash_str(pbase, ae->container_ref);
+      pbase = host_visual_hash_i64(pbase, h->code_thinking_mode);
+      pbase = host_visual_hash_i64(pbase, host_code_time_hover_row(h));
       if (ae->has_processes)
         pbase = host_visual_hash_i64(pbase,
                                      (long long)host_processes_visual_sig(ae));
@@ -16860,8 +17507,10 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
         }
         if (is_code) {
           int code_sel = host_code_row_selected_index(ae);
+          const ServiceRow *cr = service_entry_row_at(ae, li);
 
           rh = host_visual_hash_str(rh, host_code_line_kind(ae, li));
+          rh = host_visual_hash_i64(rh, cr ? cr->time : 0);
           rh = host_visual_hash_i64(rh, li == code_sel);
         }
         if (ae && (ae->editable || is_output) && line) {
@@ -17389,7 +18038,7 @@ void render_buffer(Host *h, ShmBuffer *b) {
         ml_dir[0] = '\0';
         (void)host_modeline_core_dir_text(h, ml_dir, sizeof(ml_dir));
         host_draw_modeline_row(h, cb, &ml_mi, &ml_g, 1, ml_label,
-                               ml_dir[0] ? ml_dir : NULL);
+                               ml_dir[0] ? ml_dir : NULL, NULL);
       }
     }
     h->content_top += HOST_PANE_MODELINE_ROWS * h->line_h;

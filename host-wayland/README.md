@@ -2197,9 +2197,8 @@ Commands:
   one-line pickaxe prompt), `vc refresh` (`C-x v r`), `vc next hunk` (`C-x v n`),
   `vc prev hunk` (`C-x v p`), `vc next commit` (`>` in Equal patches),
   `vc previous commit` (`<` in Equal patches), `vc open` (`C-x v o`),
-  `vc close` (`C-x v q`; on focused Code the exact `C-x v` code-steer binding
-  is preserved; non-Code surfaces use `C-x v` as a pending VC prefix; no new
-  default `A-g` bindings),
+  `vc close` (`C-x v q`; all service surfaces including Code use `C-x v` as a
+  pending VC prefix; no new default `A-g` bindings),
   `open dir` (unbound direct workspace-root Dir; kept separate from Electron
   `open directory`), `open line` (`C-x o`, editable), `goto trich` (`A-g e`),
   `goto definition` (`A-g d`), `find references` (unbound by default;
@@ -4352,9 +4351,8 @@ prompt), `vc log search one-line` (`C-x v s`, compact `-S` pickaxe prompt),
 single-hunk apply/reverse), `vc next commit` (`>`), `vc previous commit`
 (`<`), `vc open` (`C-x v o`), and `vc close` (`C-x v q`) are registered for
 all service surfaces and work through A-x, script, profile bindings, and
-`C-h k` describe-key. On focused Code the existing exact `C-x v` code-steer
-key is preserved; all other service surfaces treat `C-x v` as a pending
-prefix (`C-x v =`, etc.) with normal pending status display; `C-u` is a
+`C-h k` describe-key. All service surfaces, including Code, treat `C-x v` as a
+pending prefix (`C-x v =`, etc.) with normal pending status display; `C-u` is a
 universal-argument pending prefix for `C-u C-x v =`. Opening the VC view is
 pane-local (same special buffer model as Man/Options/Buffers), keeps pane
 focus/split/bury semantics and editor editing keys intact outside the VC

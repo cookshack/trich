@@ -2495,7 +2495,27 @@ typedef struct {
   /* Additive right-aligned output busy/exit segment before the close slot
    * (Bred .ml-busy; todo 152). Zero for non-output modelines. */
   int busy_x, busy_y, busy_w, busy_h, busy_cols;
+  /* Bred-style Code header controls: docker link, agent control, plus/new
+   * prompt icon, thinking icon and previous/next message arrows. */
+  int code_controls;
+  int code_hover;
+  int code_docker_x, code_docker_y, code_docker_w, code_docker_h;
+  int code_agent_x, code_agent_y, code_agent_w, code_agent_h;
+  int code_plus_x, code_plus_y, code_plus_w, code_plus_h;
+  int code_think_x, code_think_y, code_think_w, code_think_h;
+  int code_up_x, code_up_y, code_up_w, code_up_h;
+  int code_down_x, code_down_y, code_down_w, code_down_h;
 } HostModelineGeom;
+
+typedef enum {
+  HOST_CODE_ML_NONE = 0,
+  HOST_CODE_ML_DOCKER,
+  HOST_CODE_ML_AGENT,
+  HOST_CODE_ML_PLUS,
+  HOST_CODE_ML_THINKING,
+  HOST_CODE_ML_UP,
+  HOST_CODE_ML_DOWN
+} HostCodeModelineControl;
 
 /* Bred-style `C<col>` column indicator overlay geometry (todo 167). Anchored
  * at the top-right of the focused editable pane's content rect, in physical
@@ -3073,7 +3093,8 @@ int host_pane_modeline_geom(const Host *h, const ServiceView *v,
 int host_core_modeline_geom(const Host *h, HostModelineGeom *g);
 void host_draw_modeline_row(Host *h, ShmBuffer *b, const HostModeInfo *mi,
                             const HostModelineGeom *g, int focused,
-                            const char *label, const char *dir);
+                            const char *label, const char *dir,
+                            const ServiceViewEntry *code_entry);
 /* Todo 167/169 column indicator overlay helpers (host_render.c); display_col
  * is 0-based (flush-left display column 0 shows C0). */
 int host_column_indicator_geom(int clip_x0, int clip_y0, int clip_x1,
@@ -3109,6 +3130,10 @@ int host_modeline_dir_hit_at(const Host *h, double lx, double ly,
 int host_modeline_dir_click_request(Host *h, int pane_index, int seg,
                                     const char *source);
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly);
+int host_code_modeline_hit_at(const Host *h, double lx, double ly,
+                              int *out_pane_index, int *out_control);
+int host_code_modeline_click(Host *h, double lx, double ly,
+                             const char *source);
 void host_mode_comment_tokens(const char *lang, char *line,
                                      size_t linecap, char *block,
                                      size_t blockcap);
