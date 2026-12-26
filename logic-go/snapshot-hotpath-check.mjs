@@ -397,7 +397,7 @@ async function main() {
       const r = await c.rq('view')
       const e = findExt(r.view, 'ses_sub')
 
-      return e && e.line_count === deltas + 2 ? r : null
+      return e && e.line_count === deltas + 3 ? r : null
     }, 'inactive subagent rows built', 8000, 5)
     const preSubView = await c.rq('view')
     const subEntry = findExt(preSubView.view, 'ses_sub')
@@ -405,7 +405,7 @@ async function main() {
     check(subEntry != null && subEntry.window == null && subEntry.lines == null &&
       (subEntry.rows == null || subEntry.rows.length === 0),
       'inactive windowed subagent carried window/lines/rows')
-    check(subEntry.line_count === deltas + 2, 'inactive subagent line_count mismatch: ' +
+    check(subEntry.line_count === deltas + 3, 'inactive subagent line_count mismatch: ' +
       subEntry.line_count)
 
     // Start the active main text part, then burst N deltas and interleave
@@ -480,7 +480,7 @@ async function main() {
 
     check(finalMain != null && finalMain.external.parts.some(p => p.id === 'msg_burst:text:0' &&
       p.text === expected), 'final view missing exact coalesced transcript text')
-    check(finalMain.line_count === deltas + 2, 'main line_count want ' + (deltas + 2) +
+    check(finalMain.line_count === deltas + 3, 'main line_count want ' + (deltas + 2) +
       ' got ' + finalMain.line_count)
     check(finalViewResp.view.buffer && finalViewResp.view.buffer.name === 'edit.txt',
       'focus changed off editable unexpectedly')
@@ -565,7 +565,7 @@ async function main() {
     }, 'active long Code window', 4000, 5)
     const activeEntry = findExt(activeView.view, 'ses_long')
 
-    check(activeEntry.line_count === deltas + 3, 'active line_count want ' + (deltas + 3) +
+    check(activeEntry.line_count === deltas + 4, 'active line_count want ' + (deltas + 4) +
       ' got ' + activeEntry.line_count)
     check(activeEntry.window.lines.length <= 256 && activeEntry.rows.length <= 256,
           'active Code window/rows not bounded')
@@ -574,7 +574,7 @@ async function main() {
     const rowSel = await c.rq('code-row', { session: 'ses_long', action: 'select', row_id: 'status' })
 
     check(rowSel.ok === true && rowSel.row_id === 'status' &&
-      rowSel.row === deltas + 2, 'active code-row select status stale: ' + JSON.stringify(rowSel).slice(0, 200))
+      rowSel.row === deltas + 3, 'active code-row select status stale: ' + JSON.stringify(rowSel).slice(0, 200))
     const activeChunks = Array.from({ length: 200 }, (_, i) => 'active ' + i + ' line\n')
     const activeExpected = expected + 'one more row\n' + activeChunks.join('')
     const activeStart = nowMs()
@@ -604,8 +604,8 @@ async function main() {
     const finalActiveEntry = findExt(finalActive.view, 'ses_long')
 
     check(finalActiveEntry.window != null &&
-      finalActiveEntry.line_count === deltas + 203 &&
-      finalActiveEntry.window.line_count === deltas + 203,
+      finalActiveEntry.line_count === deltas + 204 &&
+      finalActiveEntry.window.line_count === deltas + 204,
       'active final line_count mismatch: ' + JSON.stringify({
         line: finalActiveEntry.line_count, window: finalActiveEntry.window &&
           finalActiveEntry.window.line_count,

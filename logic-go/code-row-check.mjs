@@ -751,19 +751,19 @@ async function testLiveSelection(tempRoot) {
       const rv = await svc.request('view')
       const v = findView(rv.view, 'ses_live')
 
-      return v.rows.length === 2 &&
+      return v.rows.length === 3 &&
         v.rows[ 0 ].id === 'part:inbox_live' ? rv : null
     }, 'live content row', 4000, 10)
     let r = viewBase
     let liveView = findView(r.view, 'ses_live')
     let seq = r.seq
 
-    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,status',
+    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,part:inbox_live:meta,status',
       'live initial rows mismatch: ' + JSON.stringify(liveView.rows.map(x => x.id)))
     // Select last row (status).
     r = await svc.request({ v: 1, id: 'live-select-status', op: 'code-row',
       action: 'select', session: 'ses_live', row_id: 'status', base_seq: seq })
-    check(r.ok === true && r.row === 1 && r.row_id === 'status',
+    check(r.ok === true && r.row === 2 && r.row_id === 'status',
       'live status select mismatch: ' + JSON.stringify(r).slice(0, 400))
     seq = r.seq
 
@@ -777,14 +777,14 @@ async function testLiveSelection(tempRoot) {
       const rv = await svc.request('view')
       const v = findView(rv.view, 'ses_live')
 
-      return v.rows.length === 3 &&
+      return v.rows.length === 4 &&
         v.rows.some(x => x.id === 'permission:perm_live') ? rv : null
     }, 'live permission row', 4000, 10)
     liveView = findView(viewWithPerm.view, 'ses_live')
-    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,permission:perm_live,status',
+    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,part:inbox_live:meta,permission:perm_live,status',
       'live permission row order mismatch: ' + JSON.stringify(liveView.rows.map(x => x.id)))
-    check(liveView.cursor.row === 2 && liveView.cursor.row_id === 'status' &&
-      liveView.selection.row === 2 && liveView.selection.row_id === 'status',
+    check(liveView.cursor.row === 3 && liveView.cursor.row_id === 'status' &&
+      liveView.selection.row === 3 && liveView.selection.row_id === 'status',
       'live selection not preserved by row_id: ' +
       JSON.stringify({ cursor: liveView.cursor, selection: liveView.selection }))
 
@@ -798,14 +798,14 @@ async function testLiveSelection(tempRoot) {
       const rv = await svc.request('view')
       const v = findView(rv.view, 'ses_live')
 
-      return v.rows.length === 2 ? rv : null
+      return v.rows.length === 3 ? rv : null
     }, 'live permission removed', 4000, 10)
     liveView = findView(viewNoPerm.view, 'ses_live')
     seq = viewNoPerm.seq
-    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,status' &&
-      liveView.selection.row === 1 &&
+    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,part:inbox_live:meta,status' &&
+      liveView.selection.row === 2 &&
       liveView.selection.row_id === 'status' &&
-      liveView.cursor.row === 1 && liveView.cursor.row_id === 'status',
+      liveView.cursor.row === 2 && liveView.cursor.row_id === 'status',
       'live selection after removal mismatch: ' +
       JSON.stringify({ cursor: liveView.cursor, selection: liveView.selection }))
 
@@ -819,7 +819,7 @@ async function testLiveSelection(tempRoot) {
       const rv = await svc.request('view')
       const v = findView(rv.view, 'ses_live')
 
-      return v.rows.length === 3 &&
+      return v.rows.length === 4 &&
         v.rows.some(x => x.id === 'permission:perm_clamp') ? rv : null
     }, 'live permission for clamp', 4000, 10)
 
@@ -827,7 +827,7 @@ async function testLiveSelection(tempRoot) {
     r = await svc.request({ v: 1, id: 'live-select-perm', op: 'code-row',
       action: 'select', session: 'ses_live', row_id: 'permission:perm_clamp',
       base_seq: seq })
-    check(r.ok === true && r.row === 1 && r.row_id === 'permission:perm_clamp',
+    check(r.ok === true && r.row === 2 && r.row_id === 'permission:perm_clamp',
       'live perm select mismatch: ' + JSON.stringify(r).slice(0, 400))
     seq = r.seq
     mock.broadcast({
@@ -839,14 +839,14 @@ async function testLiveSelection(tempRoot) {
       const rv = await svc.request('view')
       const v = findView(rv.view, 'ses_live')
 
-      return v.rows.length === 2 ? rv : null
+      return v.rows.length === 3 ? rv : null
     }, 'live permission removed for clamp', 4000, 10)
     liveView = findView(viewClamped.view, 'ses_live')
-    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,status' &&
+    check(liveView.rows.map(x => x.id).join(',') === 'part:inbox_live,part:inbox_live:meta,status' &&
       liveView.selection.kind === 'row' &&
-      liveView.selection.row === 1 &&
+      liveView.selection.row === 2 &&
       liveView.selection.row_id === 'status' &&
-      liveView.cursor.row === 1 && liveView.cursor.row_id === 'status',
+      liveView.cursor.row === 2 && liveView.cursor.row_id === 'status',
       'live selection clamp mismatch: ' +
       JSON.stringify({ cursor: liveView.cursor, selection: liveView.selection,
                        rows: liveView.rows.map(x => x.id) }))
@@ -856,7 +856,7 @@ async function testLiveSelection(tempRoot) {
     r = await svc.request({ v: 1, id: 'live-move', op: 'code-row',
       action: 'move', delta: -1, session: 'ses_live', base_seq: seq })
     check(r.ok === true && r.seq === seq + 1 &&
-      r.row === 0 && r.row_id === 'part:inbox_live',
+      r.row === 1 && r.row_id === 'part:inbox_live:meta',
       'live move mismatch: ' + JSON.stringify(r).slice(0, 400))
     const state = await svc.request('state')
     const raw = svc.s.allRaw.join('\n')

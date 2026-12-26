@@ -3225,6 +3225,9 @@ static int host_file_prompt_recent(Host *h, int delta, const char *event) {
 
 /* ---------- prompt overlay/picker pointer geometry + hit-testing ---------- */
 
+static int host_code_picker_submit(Host *h);
+static void host_code_picker_ensure_visible(Host *h);
+
 typedef struct {
   const char *kind;
   int row;
@@ -3241,6 +3244,8 @@ static int host_prompt_overlay_kind(const char *kind) {
                   strcmp(kind, "references-list") == 0 ||
                   strcmp(kind, "session-picker") == 0 ||
                   strcmp(kind, "attention-overlay") == 0 ||
+                  strcmp(kind, "code-agent-picker") == 0 ||
+                  strcmp(kind, "code-model-picker") == 0 ||
                   strcmp(kind, "open-recent") == 0);
 }
 
@@ -3316,6 +3321,42 @@ static int host_prompt_overlay_hit_at(Host *h, double lx, double ly,
       return 1;
     }
     top = h->host_prompt_mounts_scroll;
+    if (top < 0)
+      top = 0;
+    hit->index = top + row - 1;
+    if (hit->index < 0 || hit->index >= count) {
+      hit->index = -1;
+      hit->reason = "blank";
+      return 1;
+    }
+    hit->clickable = 1;
+    hit->reason = "row";
+    return 1;
+  }
+  if (strcmp(kind, "code-agent-picker") == 0 ||
+      strcmp(kind, "code-model-picker") == 0) {
+    int count = host_code_picker_count(h);
+    int sel = h->code_picker_selection;
+    int top = h->code_picker_scroll;
+    int rows = max_rows;
+
+    hit->count = count;
+    if (count <= 0) {
+      hit->reason = "empty";
+      return 1;
+    }
+    if (sel < 0)
+      sel = 0;
+    if (sel >= count)
+      sel = count - 1;
+    if (rows < 1)
+      rows = 1;
+    if (top < 0)
+      top = 0;
+    if (top > sel)
+      top = sel;
+    if (top + rows > count)
+      top = count - rows;
     if (top < 0)
       top = 0;
     hit->index = top + row - 1;
@@ -3808,6 +3849,16 @@ int host_prompt_overlay_pointer_click(Host *h, double lx, double ly) {
                             hit.reason);
     host_prompt_code_mounts_focus(h, 1, "pointer");
     host_prompt_code_mounts_toggle(h, idx, "pointer");
+    h->redraw_needed = 1;
+    return 1;
+  }
+  if (strcmp(kind, "code-agent-picker") == 0 ||
+      strcmp(kind, "code-model-picker") == 0) {
+    host_prompt_pointer_log(kind, "activate", hit.row, idx, hit.count,
+                            hit.reason);
+    h->code_picker_selection = idx;
+    host_code_picker_ensure_visible(h);
+    (void)host_code_picker_submit(h);
     h->redraw_needed = 1;
     return 1;
   }

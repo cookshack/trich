@@ -1055,7 +1055,7 @@ async function main() {
           const rv = await liveSvc.rq('view')
           const v = findSessionView(rv.view, 'ses_http')
 
-          return v && v.rows.length === 2 &&
+          return v && v.rows.length === 3 &&
             v.rows[ 0 ].id === 'part:inbox_http' ? rv : null
         }, 'mock live content row', 4000, 10)
         let seq = baseView.seq
@@ -1064,7 +1064,7 @@ async function main() {
           base_seq: seq,
         })
 
-        check(r.ok === true && r.row === 1 && r.row_id === 'status',
+        check(r.ok === true && r.row === 2 && r.row_id === 'status',
           'http live status select mismatch: ' + JSON.stringify(r).slice(0, 400))
         seq = r.seq
 
@@ -1077,11 +1077,11 @@ async function main() {
           const rv = await liveSvc.rq('view')
           const v = findSessionView(rv.view, 'ses_http')
 
-          return v && v.rows.length === 3 &&
+          return v && v.rows.length === 4 &&
             v.rows.some(x => x.id === 'permission:perm_http') ? rv : null
         }, 'http live permission row', 4000, 10)
 
-        checkSelected(withPerm.view, 'ses_http', 2, 'status',
+        checkSelected(withPerm.view, 'ses_http', 3, 'status',
           'http live row_id preserve on append')
         liveMock.broadcast({
           type: 'permission.replied',
@@ -1092,10 +1092,10 @@ async function main() {
           const rv = await liveSvc.rq('view')
           const v = findSessionView(rv.view, 'ses_http')
 
-          return v && v.rows.length === 2 ? rv : null
+          return v && v.rows.length === 3 ? rv : null
         }, 'http live permission removed', 4000, 10)
 
-        checkSelected(withoutPerm.view, 'ses_http', 1, 'status',
+        checkSelected(withoutPerm.view, 'ses_http', 2, 'status',
           'http live row_id preserve on removal')
 
         liveMock.broadcast({
@@ -1107,7 +1107,7 @@ async function main() {
           const rv = await liveSvc.rq('view')
           const v = findSessionView(rv.view, 'ses_http')
 
-          return v && v.rows.length === 3 &&
+          return v && v.rows.length === 4 &&
             v.rows.some(x => x.id === 'permission:perm_http_clamp') ? rv : null
         }, 'http live permission clamp row', 4000, 10)
 
@@ -1116,7 +1116,7 @@ async function main() {
           action: 'select', session: 'ses_http',
           row_id: 'permission:perm_http_clamp', base_seq: seq,
         })
-        check(r.ok === true && r.row === 1 &&
+        check(r.ok === true && r.row === 2 &&
           r.row_id === 'permission:perm_http_clamp',
           'http live clamp select mismatch')
         liveMock.broadcast({
@@ -1128,10 +1128,10 @@ async function main() {
           const rv = await liveSvc.rq('view')
           const v = findSessionView(rv.view, 'ses_http')
 
-          return v && v.rows.length === 2 ? rv : null
+          return v && v.rows.length === 3 ? rv : null
         }, 'http live permission clamp removal', 4000, 10)
 
-        checkSelected(clamped.view, 'ses_http', 1, 'status',
+        checkSelected(clamped.view, 'ses_http', 2, 'status',
           'http live explicit clamp')
 
         liveMock.broadcast({

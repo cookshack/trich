@@ -623,8 +623,8 @@ func TestInactiveWindowedExternalUsesLightDescriptorsAndCacheBounds(t *testing.T
 	if extEntry.Window != nil || extEntry.Rows != nil {
 		t.Fatal("inactive windowed external entry carries window/rows")
 	}
-	if extEntry.LineCount != lines+2 {
-		t.Fatalf("inactive external line_count=%d want %d", extEntry.LineCount, lines+2)
+	if extEntry.LineCount != lines+3 {
+		t.Fatalf("inactive external line_count=%d want %d", extEntry.LineCount, lines+3)
 	}
 	if extEntry.Cursor.Kind != "row" || extEntry.Selection.Kind != "row" {
 		t.Fatalf("inactive external missing row cursor/selection: %+v %+v",
@@ -642,8 +642,8 @@ func TestInactiveWindowedExternalUsesLightDescriptorsAndCacheBounds(t *testing.T
 			t.Fatalf("inactive streaming update materialized block %d", i)
 		}
 	}
-	if rec.External.cachedRowCount() != lines+3 {
-		t.Fatalf("inactive stream line_count=%d want %d", rec.External.cachedRowCount(), lines+3)
+	if rec.External.cachedRowCount() != lines+4 {
+		t.Fatalf("inactive stream line_count=%d want %d", rec.External.cachedRowCount(), lines+4)
 	}
 
 	// Making it active materializes rows and yields a bounded window.
@@ -659,7 +659,7 @@ func TestInactiveWindowedExternalUsesLightDescriptorsAndCacheBounds(t *testing.T
 	if activeEntry == nil || activeEntry.Window == nil || len(activeEntry.Rows) == 0 {
 		t.Fatalf("active windowed external entry missing window/rows: %+v", activeEntry)
 	}
-	if activeEntry.LineCount != lines+3 || activeEntry.Window.LineCount != lines+3 {
+	if activeEntry.LineCount != lines+4 || activeEntry.Window.LineCount != lines+4 {
 		t.Fatalf("active line_count mismatch: %d / %d", activeEntry.LineCount, activeEntry.Window.LineCount)
 	}
 	if len(activeEntry.Window.Lines) > viewWindowMaxLines {

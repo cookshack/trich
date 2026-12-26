@@ -3737,6 +3737,8 @@ static int host_code_enter_prompt_action(Host *h, const char *source) {
   return 1;
 }
 
+static void host_code_cycle_thinking(Host *h, const char *source);
+
 static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   char fields[1024];
   char esc[512];
@@ -3755,6 +3757,10 @@ static int host_code_key(Host *h, const ServiceViewEntry *e, const char *tok) {
   if (strcmp(tok, "k") == 0 || strcmp(tok, "Up") == 0 ||
       strcmp(tok, "C-p") == 0) {
     host_scroll_by(h, -1);
+    return 1;
+  }
+  if (strcmp(tok, "t") == 0) {
+    host_code_cycle_thinking(h, "key");
     return 1;
   }
   if (strcmp(tok, "[") == 0) {

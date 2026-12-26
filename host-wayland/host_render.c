@@ -3857,11 +3857,7 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
                   ? e->container_ref : "docker";
   agent = e->agent && e->agent[0] ? e->agent : "build";
   dcols = display_width_segment(container, strlen(container), NULL);
-  if (dcols > 20)
-    dcols = 20;
   acols = display_width_segment(agent, strlen(agent), NULL);
-  if (acols > 12)
-    acols = 12;
   if (dcols < 1)
     dcols = 1;
   if (acols < 1)
@@ -3874,42 +3870,28 @@ static void host_modeline_layout_code(const Host *h, HostModelineGeom *g,
   aw = 2 * pad + icon_size + gap +
        (int)llround((double)acols * h->cell_w);
   total = dw + aw + gap;
-  while (total > avail && (acols > 0 || dcols > 0)) {
-    if (acols >= dcols && acols > 0)
-      acols--;
-    else if (dcols > 0)
-      dcols--;
-    else
-      break;
-    dw = 2 * pad + icon_size + gap +
-         (int)llround((double)dcols * h->cell_w);
-    aw = 2 * pad + icon_size + gap +
-         (int)llround((double)acols * h->cell_w);
-    total = dw + aw + gap;
-  }
-  if (acols > 0 && aw <= avail) {
+  /* Whole docker/agent words always: never ellipsize these labels. If a
+   * very narrow pane cannot hold a label beside the left mode/title area,
+   * omit that label rather than truncating it or swallowing the icon/title
+   * focus target. */
+  if (right - aw >= g->text_x) {
     host_code_ml_set(&g->code_agent_x, &g->code_agent_y,
                      &g->code_agent_w, &g->code_agent_h,
                      right - aw, y0, aw, y1 - y0);
     right -= aw + gap;
-    avail = right - g->text_x;
   }
-  else {
-    acols = 0;
-  }
-  if (dcols > 0 && dw <= avail) {
+  if (right - dw >= g->text_x) {
     host_code_ml_set(&g->code_docker_x, &g->code_docker_y,
                      &g->code_docker_w, &g->code_docker_h,
                      right - dw, y0, dw, y1 - y0);
     right -= dw + gap;
   }
-  else {
-    dcols = 0;
-  }
   g->text_x1 = right > g->text_x ? right : g->text_x;
   if (g->text_x1 > g->pane_x1)
     g->text_x1 = g->pane_x1;
   g->code_hover = host_code_modeline_hover(h, g);
+  (void)total;
+  (void)avail;
   (void)acols;
   (void)dcols;
 }
@@ -4458,7 +4440,17 @@ static int host_code_time_hover_row(const Host *h) {
       return -1;
     li = p->first_line + r;
     row = service_entry_row_at(e, li);
-    return row && row->time > 0 ? li : -1;
+    if (!row)
+      return -1;
+    if (row->time > 0)
+      return li;
+    if (row->kind) {
+      size_t kn = strlen(row->kind);
+
+      if (kn > 5 && strcmp(row->kind + kn - 5, "-meta") == 0)
+        return li;
+    }
+    return -1;
   }
   return -1;
 }
@@ -4774,7 +4766,7 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
   double baseline = (double)g->row_y0 + (double)h->ascent_px;
   const char *container;
   const char *agent;
-  int cols, icx, icy;
+  int icx, icy;
 
   if (!g->code_controls || !e)
     return;
@@ -4797,19 +4789,12 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                            g->row_y1);
     container = e->container_ref && e->container_ref[0]
                     ? e->container_ref : "docker";
-    cols = (int)floor((double)(g->code_docker_w -
-                       (2 * pad + icon_size + gap)) / h->cell_w);
-    if (cols > 0) {
-      char fit[160];
-      int fcols = host_modeline_fit_head(container, cols, fit, sizeof(fit));
-
-      if (fcols > 0 && fit[0])
-        draw_text_run(h, b, fit, strlen(fit),
-                      (double)(icx + icon_size + gap), baseline,
-                      g->code_docker_x, g->row_y0,
-                      g->code_docker_x + g->code_docker_w, g->row_y1,
-                      c, 0);
-    }
+    if (container[0])
+      draw_text_run(h, b, container, strlen(container),
+                    (double)(icx + icon_size + gap), baseline,
+                    g->code_docker_x, g->row_y0,
+                    g->code_docker_x + g->code_docker_w, g->row_y1,
+                    c, 0);
   }
   if (g->code_agent_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_AGENT
@@ -4824,19 +4809,12 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                            s, c, g->pane_x0, g->row_y0, g->pane_x1,
                            g->row_y1);
     agent = e->agent && e->agent[0] ? e->agent : "build";
-    cols = (int)floor((double)(g->code_agent_w -
-                       (2 * pad + icon_size + gap)) / h->cell_w);
-    if (cols > 0) {
-      char fit[80];
-      int fcols = host_modeline_fit_head(agent, cols, fit, sizeof(fit));
-
-      if (fcols > 0 && fit[0])
-        draw_text_run(h, b, fit, strlen(fit),
-                      (double)(icx + icon_size + gap), baseline,
-                      g->code_agent_x, g->row_y0,
-                      g->code_agent_x + g->code_agent_w, g->row_y1,
-                      c, 0);
-    }
+    if (agent[0])
+      draw_text_run(h, b, agent, strlen(agent),
+                    (double)(icx + icon_size + gap), baseline,
+                    g->code_agent_x, g->row_y0,
+                    g->code_agent_x + g->code_agent_w, g->row_y1,
+                    c, 0);
   }
   if (g->code_plus_w > 0) {
     HostColor c = g->code_hover == HOST_CODE_ML_PLUS
@@ -12869,6 +12847,186 @@ void host_draw_column_indicator(Host *h, ShmBuffer *b,
 }
 
 
+static int host_code_kind_is_meta(const char *kind) {
+  size_t n;
+
+  if (!kind)
+    return 0;
+  n = strlen(kind);
+  return n > 5 && strcmp(kind + n - 5, "-meta") == 0;
+}
+
+static void host_code_model_text(const ServiceViewEntry *e, char *out,
+                                 size_t cap) {
+  const char *model;
+  const char *variant;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!e)
+    return;
+  model = e->model && e->model[0] ? e->model : "";
+  if (!model[0])
+    return;
+  variant = e->variant && e->variant[0] &&
+            strcmp(e->variant, "default") != 0
+                ? e->variant : "";
+  if (variant[0])
+    snprintf(out, cap, "%s:%s", model, variant);
+  else
+    snprintf(out, cap, "%s", model);
+}
+
+static int host_code_user_block_cols(Host *h, const ServiceViewEntry *ae,
+                                     int li) {
+  int lo = li, hi = li;
+  int total = host_code_row_count(ae);
+  int maxc = 0;
+  int i;
+
+  while (lo > 0) {
+    const char *k = host_code_line_kind(ae, lo - 1);
+
+    if (!k || strcmp(k, "user") != 0)
+      break;
+    lo--;
+  }
+  while (hi + 1 < total) {
+    const char *k = host_code_line_kind(ae, hi + 1);
+
+    if (!k || strcmp(k, "user") != 0)
+      break;
+    hi++;
+  }
+  for (i = lo; i <= hi; i++) {
+    const char *ln = host_entry_line_for_render(h, ae, i);
+    int c;
+
+    if (!ln)
+      continue;
+    c = display_width_segment(ln, strlen(ln), NULL);
+    if (c > maxc)
+      maxc = c;
+  }
+  return maxc;
+}
+
+static void host_code_format_ts(int64_t ms, int hover, char *out,
+                                size_t cap) {
+  time_t tt = ms > 0 ? (time_t)(ms / 1000) : time(NULL);
+  struct tm tmv;
+
+  if (!out || cap == 0)
+    return;
+  out[0] = '\0';
+  if (!localtime_r(&tt, &tmv))
+    return;
+  if (hover)
+    snprintf(out, cap, "%04d-%02d-%02d %02d:%02d:%02d",
+             tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+             tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+  else
+    snprintf(out, cap, "%02dh%02d:%02d",
+             tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+}
+
+static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
+                                    const ServiceViewEntry *ae,
+                                    const ServiceRow *row, int li,
+                                    const char *kind, double baseline,
+                                    int text_x0, int text_x1, int x0, int x1,
+                                    int row_y, int s) {
+  const HostPalette *pal = host_palette(h);
+  int is_user = kind && strcmp(kind, "user-meta") == 0;
+  int is_reason = kind && strcmp(kind, "reasoning-meta") == 0;
+  int is_sub = ae && ae->surface && strcmp(ae->surface, "code-subagent") == 0;
+  int hover = host_code_time_hover_row(h) == li;
+  HostColor accent;
+
+  if (is_user)
+    accent = is_sub ? pal->syntax[SYN_FUNCTION] : pal->syntax[SYN_STRING];
+  else
+    accent = is_sub ? pal->syntax[SYN_KEYWORD] : pal->syntax[SYN_FUNCTION];
+  {
+    char tbuf[80];
+    char line[512];
+    int tw;
+
+    host_code_format_ts(row ? row->time : 0, hover, tbuf, sizeof(tbuf));
+    if (is_user) {
+      const char *agent = ae && ae->agent && ae->agent[0]
+                              ? ae->agent : "build";
+      int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+      double tx;
+
+      snprintf(line, sizeof(line), "@%s  %s", agent, tbuf);
+      tw = display_width_segment(line, strlen(line), NULL);
+      tx = (double)right - (double)tw * h->cell_w - 2.0 * h->cell_w;
+      if (tx < (double)text_x0)
+        tx = (double)text_x0;
+      draw_text_run(h, b, line, strlen(line), tx, baseline, text_x0,
+                    row_y, text_x1, row_y + h->line_h, accent, 0);
+      return;
+    }
+    snprintf(line, sizeof(line), "%s", tbuf);
+    draw_text_run(h, b, line, strlen(line), (double)text_x0, baseline,
+                  text_x0, row_y, text_x1, row_y + h->line_h, accent, 0);
+    if (!is_reason) {
+      char model[256];
+
+      host_code_model_text(ae, model, sizeof(model));
+      if (model[0]) {
+        int used = display_width_segment(line, strlen(line), NULL);
+        double mx = (double)text_x0 + (double)(used + 2) * h->cell_w;
+
+        if (mx < (double)text_x1)
+          draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0,
+                        row_y, text_x1, row_y + h->line_h, pal->text_dim,
+                        0);
+      }
+    }
+  }
+}
+
+static void host_code_draw_status_row(Host *h, ShmBuffer *b,
+                                      const ServiceViewEntry *ae,
+                                      double baseline, int text_x0,
+                                      int text_x1, int x0, int x1, int row_y,
+                                      int s) {
+  const HostPalette *pal = host_palette(h);
+  int busy = ae && ((ae->status &&
+                     (strcmp(ae->status, "busy") == 0 ||
+                      strcmp(ae->status, "running") == 0)) ||
+                    ae->prompt_active);
+  int icon_size = h->line_h - 6 * s;
+  char model[256];
+
+  if (icon_size < 7)
+    icon_size = 7;
+  if (busy) {
+    host_output_icon_draw(h, b, "wave", text_x0,
+                          row_y + (h->line_h - icon_size) / 2, icon_size, s,
+                          pal->text_primary, pal->status_bg, text_x0, row_y,
+                          text_x1, row_y + h->line_h);
+  }
+  else {
+    draw_text_run(h, b, "OK", 2, (double)text_x0, baseline, text_x0, row_y,
+                  text_x1, row_y + h->line_h, pal->syntax[SYN_KEYWORD], 0);
+  }
+  host_code_model_text(ae, model, sizeof(model));
+  if (model[0]) {
+    int mw = display_width_segment(model, strlen(model), NULL);
+    double mx = (double)x0 + (double)(x1 - x0) * 0.5 -
+                (double)mw * h->cell_w * 0.5;
+
+    if (mx < (double)text_x0)
+      mx = (double)text_x0;
+    draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
+                  text_x1, row_y + h->line_h, pal->text_dim, 0);
+  }
+}
+
 static void draw_service_panes(Host *h, ShmBuffer *b) {
   const HostPalette *pal = host_palette(h);
   const ServiceView *v;
@@ -13254,6 +13412,10 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         HostColor code_fg = pal->text_primary;
         HostColor code_accent = pal->text_dim;
         int code_fg_reason = 0;
+        int code_meta = 0;
+        int code_status = 0;
+        int code_user = 0;
+        int code_text_x = text_x0;
 
         if (is_dir) {
           dir_row = service_entry_row_at(ae, li);
@@ -13301,7 +13463,13 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
         }
         if (is_code) {
           line_kind = host_code_line_kind(ae, li);
-          if (line_kind && strcmp(line_kind, "diff-add") == 0)
+          if (line_kind && host_code_kind_is_meta(line_kind)) {
+            code_meta = 1;
+          }
+          else if (line_kind && strcmp(line_kind, "status") == 0) {
+            code_status = 1;
+          }
+          else if (line_kind && strcmp(line_kind, "diff-add") == 0)
             buf_fill_color(b, x0 + 2 * s, body_y0 + r * h->line_h,
                            x1 - s, body_y0 + (r + 1) * h->line_h,
                            pal->diff_add_bg);
@@ -13340,11 +13508,30 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
               code_fg = accent;
               code_fg_reason = 1;
             }
-            buf_fill_color(b, x0 + 2 * s, ry, x1 - s, ry1, pal->status_bg);
-            if (is_user)
-              buf_fill_color(b, x1 - 3 * s, ry, x1 - s, ry1, accent);
-            else
+            if (is_user) {
+              int max_cols = host_code_user_block_cols(h, ae, li);
+              int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+              int border = 2 * s;
+              int pad = 2 * s;
+              int text_right = right - border - pad -
+                               (int)llround(2.0 * h->cell_w);
+              int block_left = text_right -
+                               (int)llround((double)max_cols * h->cell_w);
+
+              if (block_left < text_x0 + pad)
+                block_left = text_x0 + pad;
+              code_user = 1;
+              code_text_x = block_left;
+              if (block_left - pad < right)
+                buf_fill_color(b, block_left - pad, ry, right, ry1,
+                               pal->status_bg);
+              if (right - border < right)
+                buf_fill_color(b, right - border, ry, right, ry1, accent);
+            }
+            else {
+              buf_fill_color(b, x0 + 2 * s, ry, x1 - s, ry1, pal->status_bg);
               buf_fill_color(b, x0 + 2 * s, ry, x0 + 4 * s, ry1, accent);
+            }
           }
         }
         if (is_dir && dir_entry && host_dir_row_marked(ae, dir_entry->path))
@@ -13404,54 +13591,25 @@ static void draw_service_panes(Host *h, ShmBuffer *b) {
                                        body_y0, text_x1, content_bottom, 1,
                                        spans, n_spans, ts_line, scroll_x,
                                        code_fg);
+          else if (is_code && code_status)
+            host_code_draw_status_row(h, b, ae, baseline, text_x0, text_x1,
+                                      x0, x1, body_y0 + r * h->line_h, s);
+          else if (is_code && code_meta)
+            host_code_draw_meta_row(h, b, ae, code_row, li, line_kind,
+                                    baseline, text_x0, text_x1, x0, x1,
+                                    body_y0 + r * h->line_h, s);
+          else if (is_code && code_user)
+            draw_expanded_line_colored(h, b, line_text, line_len,
+                                       (double)code_text_x, baseline, text_x0,
+                                       body_y0, text_x1, content_bottom, 1,
+                                       spans, n_spans, ts_line, scroll_x,
+                                       pal->text_primary);
           else
             draw_expanded_line(h, b, line_text, line_len, (double)text_x0,
                                baseline, text_x0, body_y0, text_x1,
                                content_bottom, 1, spans, n_spans, ts_line,
                                scroll_x);
-          if (is_code && code_row && code_row->time > 0) {
-            time_t tt = (time_t)(code_row->time / 1000);
-            struct tm tmv;
-            char tfull[64], tdate[64], tsbuf[160];
-            int tw, hover;
-            if (localtime_r(&tt, &tmv)) {
-              snprintf(tfull, sizeof(tfull), "%02dh%02d:%02d",
-                       tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
-              snprintf(tdate, sizeof(tdate),
-                       "%04d-%02d-%02d %02d:%02d:%02d",
-                       tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
-                       tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
-              hover = host_code_time_hover_row(h) == li;
-              if (hover)
-                snprintf(tsbuf, sizeof(tsbuf), "%s", tdate);
-              else if (line_kind && strcmp(line_kind, "user") == 0)
-                snprintf(tsbuf, sizeof(tsbuf), "@%s  %s",
-                         ae && ae->agent && ae->agent[0]
-                             ? ae->agent : "build", tfull);
-              else
-                snprintf(tsbuf, sizeof(tsbuf), "%s", tfull);
-              tw = display_width_segment(tsbuf, strlen(tsbuf), NULL);
-              if (tw > 0) {
-                double tx = (double)x1 - (double)tw * h->cell_w - 4.0 * s;
-                int ty0 = body_y0 + r * h->line_h;
-                int ty1 = ty0 + h->line_h;
 
-                if (tx > (double)text_x0) {
-                  if (hover)
-                    buf_fill_color(b, (int)tx - 2 * s, ty0, x1 - s, ty1,
-                                   pal->status_bg);
-                  draw_text_run(h, b, tsbuf, strlen(tsbuf), tx, baseline,
-                                (int)tx, ty0, x1 - s, ty1,
-                                line_kind &&
-                                        (strcmp(line_kind, "user") == 0 ||
-                                         strcmp(line_kind, "text") == 0 ||
-                                         strcmp(line_kind, "reasoning") == 0)
-                                    ? code_accent : pal->text_dim,
-                                0);
-                }
-              }
-            }
-          }
         }
         if (is_code && li == code_sel && code_row &&
             code_row->n_actions > 0) {
@@ -16340,6 +16498,10 @@ uint64_t host_view_visual_hash(const Host *h) {
     ph = host_visual_hash_str(ph, ae->current_dir);
     ph = host_visual_hash_str(ph, ae->agent);
     ph = host_visual_hash_str(ph, ae->container_ref);
+    ph = host_visual_hash_str(ph, ae->model);
+    ph = host_visual_hash_str(ph, ae->variant);
+    ph = host_visual_hash_str(ph, ae->status);
+    ph = host_visual_hash_i64(ph, ae->prompt_active);
     ph = host_visual_hash_i64(ph, h->code_thinking_mode);
     ph = host_visual_hash_i64(ph, host_code_time_hover_row(h));
     ph = host_visual_hash_str(ph, ae->listing_path);
@@ -17386,6 +17548,10 @@ static void host_scene_build_rows(Host *h, int w, int hgt, uint64_t *out,
       pbase = host_visual_hash_str(pbase, ae->buffer_name);
       pbase = host_visual_hash_str(pbase, ae->agent);
       pbase = host_visual_hash_str(pbase, ae->container_ref);
+      pbase = host_visual_hash_str(pbase, ae->model);
+      pbase = host_visual_hash_str(pbase, ae->variant);
+      pbase = host_visual_hash_str(pbase, ae->status);
+      pbase = host_visual_hash_i64(pbase, ae->prompt_active);
       pbase = host_visual_hash_i64(pbase, h->code_thinking_mode);
       pbase = host_visual_hash_i64(pbase, host_code_time_hover_row(h));
       if (ae->has_processes)

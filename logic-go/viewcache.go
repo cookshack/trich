@@ -148,6 +148,26 @@ func externalMultilineLine(prefix string, idx int, raw string) string {
 	return raw
 }
 
+func externalPartHasMeta(ext *externalViewState, p *externalPart) bool {
+	if p == nil {
+		return false
+	}
+	switch p.Type {
+	case "user", "text":
+		return true
+	case "reasoning":
+		return externalThinkingMode(ext) == "full"
+	}
+	return false
+}
+
+func externalMetaKind(typ string) string {
+	if typ == "" {
+		return "meta"
+	}
+	return typ + "-meta"
+}
+
 func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 	if p == nil {
 		return 0
@@ -171,7 +191,11 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 		}
 	}
 	if _, ok := externalMultilineStyleFor(p); ok {
-		return externalMultilineCount(externalMultilineDisplayText(p))
+		n := externalMultilineCount(externalMultilineDisplayText(p))
+		if externalPartHasMeta(ext, p) {
+			n++
+		}
+		return n
 	}
 	if p.Type != "tool" {
 		return 0
@@ -336,6 +360,13 @@ func lastRawText(text string) string {
 
 func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style externalMultilineStyle, suffix string) {
 	parts := strings.Split(suffix, "\n")
+	var footer viewRowItem
+	hasFooter := len(b.rows) > 0 &&
+		strings.HasSuffix(b.rows[len(b.rows)-1].Kind, "-meta")
+	if hasFooter {
+		footer = b.rows[len(b.rows)-1]
+		b.rows = b.rows[:len(b.rows)-1]
+	}
 	oldCount := len(b.rows)
 	if oldCount == 0 {
 		oldCount = 1
@@ -343,7 +374,6 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 			Row: 0, ID: style.baseID, Kind: style.kind, Text: style.prefix,
 			Cells: []viewCell{{Text: style.prefix, Kind: style.kind, Cols: len(style.prefix)}},
 			Hit:   &viewHitRegion{X: 0, Y: 0, Cols: len(style.prefix), Rows: 1},
-			Time:  p.Time,
 		}}
 	}
 	newCount := oldCount + len(parts) - 1
@@ -380,6 +410,19 @@ func appendMultilineBlockRows(b *externalRowBlock, p *externalPart, style extern
 		})
 		if b.idMap != nil {
 			b.idMap[rid] = idx
+		}
+	}
+	if hasFooter {
+		i := len(b.rows)
+		footer.Row = i
+		if footer.Hit != nil {
+			h := *footer.Hit
+			h.Y = i
+			footer.Hit = &h
+		}
+		b.rows = append(b.rows, footer)
+		if b.idMap != nil && footer.ID != "" {
+			b.idMap[footer.ID] = i
 		}
 	}
 	if len(parts) > 1 {
@@ -433,7 +476,12 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 	if style, ok := externalMultilineStyleFor(p); ok {
 		text := externalMultilineDisplayText(p)
 		addMultiline("part:"+p.ID, style.kind, style.prefix, text, nil)
-		if len(rows) > 0 {
+		if externalPartHasMeta(ext, p) {
+			addLine("part:"+p.ID+":meta", externalMetaKind(p.Type), "", nil)
+			if len(rows) > 0 {
+				rows[len(rows)-1].Time = p.Time
+			}
+		} else if len(rows) > 0 {
 			rows[0].Time = p.Time
 		}
 		return rows
@@ -795,7 +843,7 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 			b.rowCount = len(b.rows)
 		} else {
 			if oldCount < 1 {
-				b.rowCount = externalMultilineCount(p.Text)
+				b.rowCount = externalPartRowCount(e, p)
 			} else {
 				b.rowCount += strings.Count(suffix, "\n")
 			}

@@ -954,6 +954,7 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 		if msid == "" {
 			msid = sid
 		}
+		created := int64(mapGetTime(m))
 		switch typ {
 		case "user":
 			payload, _ := ocmodel.MapGet(m, "payload")
@@ -963,23 +964,23 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 			}
 			if text != "" {
 				events = append(events,
-					ocmodel.OpenCodeEvent{Type: "session.inbox.enqueued", Data: map[string]any{
+					ocmodel.OpenCodeEvent{Type: "session.inbox.enqueued", Created: created, Data: map[string]any{
 						"sessionID": msid, "inboxID": mid,
 						"item": map[string]any{"type": "user", "payload": map[string]any{"text": text}},
 					}},
-					ocmodel.OpenCodeEvent{Type: "session.inbox.delivered", Data: map[string]any{
+					ocmodel.OpenCodeEvent{Type: "session.inbox.delivered", Created: created, Data: map[string]any{
 						"sessionID": msid, "inboxID": mid,
 					}})
 			}
 		case "synthetic":
 			desc := ocmodel.GetStr(m, "description")
 			text := ocmodel.GetStr(m, "text")
-			events = append(events, ocmodel.OpenCodeEvent{Type: "session.synthetic", Data: map[string]any{
+			events = append(events, ocmodel.OpenCodeEvent{Type: "session.synthetic", Created: created, Data: map[string]any{
 				"sessionID": msid, "id": mid, "text": text, "description": desc,
 			}})
 		case "system":
 			if text := ocmodel.GetStr(m, "text"); text != "" {
-				events = append(events, ocmodel.OpenCodeEvent{Type: "session.instructions.updated", Data: map[string]any{
+				events = append(events, ocmodel.OpenCodeEvent{Type: "session.instructions.updated", Created: created, Data: map[string]any{
 					"sessionID": msid, "text": text,
 				}})
 			}
@@ -993,11 +994,11 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 				ctype := ocmodel.GetStr(cm, "type")
 				switch ctype {
 				case "text":
-					events = append(events, ocmodel.OpenCodeEvent{Type: "session.text.ended", Data: map[string]any{
+					events = append(events, ocmodel.OpenCodeEvent{Type: "session.text.ended", Created: created, Data: map[string]any{
 						"sessionID": msid, "assistantMessageID": mid, "ordinal": i, "text": ocmodel.GetStr(cm, "text"),
 					}})
 				case "reasoning":
-					events = append(events, ocmodel.OpenCodeEvent{Type: "session.reasoning.ended", Data: map[string]any{
+					events = append(events, ocmodel.OpenCodeEvent{Type: "session.reasoning.ended", Created: created, Data: map[string]any{
 						"sessionID": msid, "assistantMessageID": mid, "ordinal": i, "text": ocmodel.GetStr(cm, "text"),
 					}})
 				case "tool":
@@ -1013,18 +1014,18 @@ func (a *httpOpenCodeAdapter) collectHistoryEvents(sid string) ([]ocmodel.OpenCo
 					if md == nil {
 						md = map[string]any{}
 					}
-					events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.called", Data: map[string]any{
+					events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.called", Created: created, Data: map[string]any{
 						"sessionID": msid, "assistantMessageID": mid, "id": tid, "name": name,
 						"input": input, "metadata": md,
 					}})
 					content := historyToolContent(state)
 					if status == "completed" {
-						events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.success", Data: map[string]any{
+						events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.success", Created: created, Data: map[string]any{
 							"sessionID": msid, "assistantMessageID": mid, "id": tid, "name": name,
 							"content": content, "metadata": md,
 						}})
 					} else if status == "error" {
-						events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.failed", Data: map[string]any{
+						events = append(events, ocmodel.OpenCodeEvent{Type: "session.tool.failed", Created: created, Data: map[string]any{
 							"sessionID": msid, "assistantMessageID": mid, "id": tid, "name": name,
 							"content": content, "error": state["error"], "metadata": md,
 						}})
