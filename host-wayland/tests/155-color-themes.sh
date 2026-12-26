@@ -119,15 +119,15 @@ for spec in \
   tokyo-night:tokyo:dark tokyo-day:tokyo:light \
   kanagawa-wave:kanagawa:dark kanagawa-lotus:kanagawa:light \
   everforest-dark:everforest:dark everforest-light:everforest:light; do
-  name=${spec%%:*}
+  base=${spec%%:*}
   rest=${spec#*:}
   fam=${rest%%:*}
   mode=${rest#*:}
-  run_core "ext-$name" --theme "$name"
-  grep -q "^info host_theme theme=$name source=flag palette=$fam mode=$mode$" \
-    "$CT_DIR/core/ext-$name.out" || {
-      echo "test: 155 $name flag log missing" >&2
-      cat "$CT_DIR/core/ext-$name.out" >&2
+  run_core "ext-$base" --theme "$base"
+  grep -q "^info host_theme theme=$base source=flag palette=$fam mode=$mode$" \
+    "$CT_DIR/core/ext-$base.out" || {
+      echo "test: 155 $base flag log missing" >&2
+      cat "$CT_DIR/core/ext-$base.out" >&2
       exit 1
     }
 done
