@@ -13258,14 +13258,15 @@ static void host_test_buf_log_sections(Host *h, const char *source) {
   }
   else
     lay = g.lay;
-  printf("info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 "
-         "icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 "
+  printf("info test_buf_sections intro=1 circle=1 embedded=2 resize=1 move=1 "
+         "icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 emph=2 "
          "total_rows=%d swatches_stacked=%d intro_row=%d circle_row=%d "
-         "nested_div_row=%d nested_js_row=%d resize_row=%d resize_w=%d "
+         "embedded_panel_row=%d embedded_code_row=%d resize_row=%d resize_w=%d "
          "resize_h=%d move_row=%d icons_row=%d design_row=%d picker_row=%d "
          "alpha_row=%d end_row=%d source=%s\n",
          lay.total_rows, lay.swatches_stacked, lay.intro_row, lay.circle_row,
-         lay.nested_div_row, lay.nested_js_row, lay.resize_row, lay.box_w,
+         lay.embedded_panel_row, lay.embedded_code_row, lay.resize_row,
+         lay.box_w,
          lay.box_h, lay.move_row, lay.icons_row, lay.design_row,
          lay.picker_row, lay.alpha_row, lay.end_row,
          source ? source : "");
@@ -13554,12 +13555,13 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
     (void)host_execute_named(h, "buffers", src, "run");
     h->redraw_needed = 1;
     return 1;
-  case HOST_TEST_BUF_TARGET_NESTED_DIV:
-  case HOST_TEST_BUF_TARGET_NESTED_JS:
-    host_test_buf_log_action(h, t,
-                             t->kind == HOST_TEST_BUF_TARGET_NESTED_DIV
-                                 ? "nested-div" : "nested-js",
-                             g.pane, src, 1, 1);
+  case HOST_TEST_BUF_TARGET_EMBEDDED_PANEL:
+  case HOST_TEST_BUF_TARGET_EMBEDDED_CODE:
+    host_test_buf_log_action(
+        h, t,
+        t->kind == HOST_TEST_BUF_TARGET_EMBEDDED_PANEL
+            ? "embedded-panel" : "embedded-code",
+        g.pane, src, 1, 1);
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_RESIZE_HANDLE:

@@ -2847,9 +2847,9 @@ static void test_test_buf_helpers(void) {
             tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT) != NULL &&
             tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK) != NULL,
         "testbuf design dir nav targets");
-  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_NESTED_DIV) != NULL &&
-            tb_find(&lay, HOST_TEST_BUF_TARGET_NESTED_JS) != NULL,
-        "testbuf nested targets");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_EMBEDDED_PANEL) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_EMBEDDED_CODE) != NULL,
+        "testbuf embedded targets");
   m0 = tb_find(&lay, HOST_TEST_BUF_TARGET_MOVE_BOX);
   host_test_buf_layout_build(&moved, 80, 0, 0, 1);
   CHECK_INT(moved.move_right, 1, "testbuf move layout right flag");

@@ -331,8 +331,8 @@ function genCoreInt(probe, outScript, outJson) {
   add('leave', 'pointer-leave')
   for (const [key, target] of [
     ['testbuf', 'intro-test-buf'], ['buffers', 'intro-buffers'],
-    ['split', 'intro-split'], ['nesteddiv', 'nested-div'],
-    ['nestedjs', 'nested-js']
+    ['split', 'intro-split'], ['embeddedpanel', 'embedded-panel'],
+    ['embeddedcode', 'embedded-code']
   ]) {
     const p = c(target, 0, true)
     add(key, 'click-at ' + xy(p.x) + ' ' + xy(p.y))
@@ -414,7 +414,7 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin .*moved=1/, 'core scrollbar drag')
   mustRe(text, /info test_buf_scroll action=scroll pane=local .*moved=1 source=axis/, 'core scrollbar wheel sync')
   mustNotRe(text, /info host_key_empty seq="q" source=key context=core surface=test-buf/, 'core q no longer shrugs')
-  mustRe(text, /info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 total_rows=101 .*swatches_stacked=0/, 'core sections log')
+  mustRe(text, /info test_buf_sections intro=1 circle=1 embedded=2 resize=1 move=1 icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 emph=2 total_rows=101 .*swatches_stacked=0/, 'core sections log')
   mustRe(text, /info test_buf_target name=circle section=2/, 'circle target log')
   mustRe(text, /info test_buf_token index=32 name="syntax.error"/, 'token 32 log')
   mustRe(text, /info test_buf_theme name="Solarized Dark" family=solarized mode=dark/, 'core theme log')
@@ -422,8 +422,8 @@ function valCoreInt(outFile, stepsDir, stepsJson) {
   mustRe(text, /info test_buf_hover active=1 target=circle pane=/, 'hover circle log')
   mustRe(text, /info test_buf_hover active=0 target=none pane=- source=leave/, 'leave hover log')
   for (const [desc, re] of [
-    ['nested-div action', /info test_buf_action action=nested-div target=nested-div/],
-    ['nested-js action', /info test_buf_action action=nested-js target=nested-js/],
+    ['embedded-panel action', /info test_buf_action action=embedded-panel target=embedded-panel/],
+    ['embedded-code action', /info test_buf_action action=embedded-code target=embedded-code/],
     ['test-buf action', /info test_buf_action action=test-buf target=intro-test-buf/],
     ['buffers action', /info test_buf_action action=buffers target=intro-buffers/],
     ['split action', /info test_buf_action action=split target=/],
@@ -640,14 +640,14 @@ function genSvcMain(probe, outScript, outJson) {
   }
   add('leave', 'pointer-leave')
   for (const [key, target] of [
-    ['reuse', 'intro-test-buf'], ['nesteddiv', 'nested-div']
+    ['reuse', 'intro-test-buf'], ['embeddedpanel', 'embedded-panel']
   ]) {
     const p = c(target, 0, true)
     add(key, 'click-at ' + xy(p.x) + ' ' + xy(p.y))
   }
   {
-    const p = c('nested-js', 0, true)
-    add('nestedjs', 'click-at ' + xy(p.x) + ' ' + xy(p.y))
+    const p = c('embedded-code', 0, true)
+    add('embeddedcode', 'click-at ' + xy(p.x) + ' ' + xy(p.y))
   }
   add('space1', 'key Space')
   {
@@ -754,8 +754,8 @@ function valSvcMain(outFile, stepsDir, stepsJson) {
   mustRe(text, /info host_scrollbar action=drag source=pointer axis=y target=builtin pane=pane-0 .*moved=1/, 'svc scrollbar drag')
   mustRe(text, /info test_buf_scroll action=scroll pane=pane-0 .*moved=1 source=axis/, 'svc scrollbar wheel sync')
   for (const [desc, re] of [
-    ['nested-div', /info test_buf_action action=nested-div target=nested-div pane=pane-0/],
-    ['nested-js', /info test_buf_action action=nested-js target=nested-js pane=pane-0/],
+    ['embedded-panel', /info test_buf_action action=embedded-panel target=embedded-panel pane=pane-0/],
+    ['embedded-code', /info test_buf_action action=embedded-code target=embedded-code pane=pane-0/],
     ['test-buf', /info test_buf_action action=test-buf target=intro-test-buf pane=pane-0/],
     ['move', /info test_buf_action action=move target=move pane=pane-0/],
     ['yell', /info test_buf_action action=yell target=yell-/],

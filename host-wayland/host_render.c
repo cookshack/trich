@@ -18890,8 +18890,8 @@ const char *host_test_buf_target_name(int kind) {
   case HOST_TEST_BUF_TARGET_INTRO_TEST_BUF: return "intro-test-buf";
   case HOST_TEST_BUF_TARGET_INTRO_BUFFERS: return "intro-buffers";
   case HOST_TEST_BUF_TARGET_CIRCLE: return "circle";
-  case HOST_TEST_BUF_TARGET_NESTED_DIV: return "nested-div";
-  case HOST_TEST_BUF_TARGET_NESTED_JS: return "nested-js";
+  case HOST_TEST_BUF_TARGET_EMBEDDED_PANEL: return "embedded-panel";
+  case HOST_TEST_BUF_TARGET_EMBEDDED_CODE: return "embedded-code";
   case HOST_TEST_BUF_TARGET_RESIZE_HANDLE: return "resize-handle";
   case HOST_TEST_BUF_TARGET_MOVE_BOX: return "move";
   case HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT: return "yell-words-light";
@@ -19176,17 +19176,17 @@ void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
                 content_cols > 5 ? content_cols - 5 : 0, content_cols);
   row += l.circle_h + 1;
 
-  /* 3. Embedded nested panels. */
-  l.nested_div_row = row;
-  l.nested_div_h = 3;
-  tb_add_target(&l, HOST_TEST_BUF_TARGET_NESTED_DIV, 3, row, row + 3, 0,
+  /* 3. Embedded native panels. */
+  l.embedded_panel_row = row;
+  l.embedded_panel_h = 3;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_EMBEDDED_PANEL, 3, row, row + 3, 0,
                 content_cols);
-  row += l.nested_div_h;
-  l.nested_js_row = row;
-  l.nested_js_h = 5;
-  tb_add_target(&l, HOST_TEST_BUF_TARGET_NESTED_JS, 4, row, row + 5, 0,
+  row += l.embedded_panel_h;
+  l.embedded_code_row = row;
+  l.embedded_code_h = 5;
+  tb_add_target(&l, HOST_TEST_BUF_TARGET_EMBEDDED_CODE, 4, row, row + 5, 0,
                 content_cols);
-  row += l.nested_js_h + 1;
+  row += l.embedded_code_h + 1;
 
   /* 4. Resizable view-state box. */
   l.resize_row = row;
@@ -19619,7 +19619,7 @@ static void tb_draw_intro(const TB *c) {
   tb_box(c->b, tb_col_x(c, bx), top, tb_col_x(c, bx1), bot, bw,
          c->pal->background, c->pal->status_bg, c->x0, c->content_y0, c->x1,
          c->content_bottom);
-  tb_text_at(c, text_x, r, "This is a DIV.", c->pal->text_emph);
+  tb_text_at(c, text_x, r, "This is a Test Buf.", c->pal->text_emph);
   tb_text_at(c, text_x, r + 2, "1. ", c->pal->text_primary);
   {
     const HostTestBufTarget *t =
@@ -19682,7 +19682,7 @@ static void tb_draw_circle(const TB *c) {
   HostColor fill;
   HostColor border;
 
-  tb_text_at(c, text_x, r + 1, "This is also a DIV.",
+  tb_text_at(c, text_x, r + 1, "This is also a Test Buf.",
              c->pal->text_primary);
   row_y = tb_row_y(c, r);
   diam = (int)llround((double)c->h->line_h * 2.0);
@@ -19734,23 +19734,25 @@ static void tb_draw_nested(const TB *c) {
   int px, pw, dummy0, dummy1;
   int bw = 1 * c->s;
 
-  /* Nested DIV panel (embedded static adaptation). */
-  r = c->lay->nested_div_row;
-  tb_nested_panel_geom(c, c->lay->nested_div_h, &px, &pw, &dummy0, &dummy1);
+  /* Embedded panel (static native rich-content sample). */
+  r = c->lay->embedded_panel_row;
+  tb_nested_panel_geom(c, c->lay->embedded_panel_h, &px, &pw, &dummy0,
+                       &dummy1);
   tb_box(c->b, tb_col_x(c, px), tb_row_y(c, r), tb_col_x(c, px + pw),
-         tb_row_y(c, r + c->lay->nested_div_h), bw, pal->status_bg,
+         tb_row_y(c, r + c->lay->embedded_panel_h), bw, pal->status_bg,
          pal->status_border, c->x0, c->content_y0, c->x1, c->content_bottom);
-  tb_text_at(c, px + 1, r, "Nested DIV", pal->text_emph);
-  tb_text_at(c, px + 1, r + 1, "Hello from a nested DIV buffer",
+  tb_text_at(c, px + 1, r, "Embedded panel", pal->text_emph);
+  tb_text_at(c, px + 1, r + 1, "Hello from an embedded panel",
              pal->text_primary);
 
-  /* Nested JS panel (embedded editable-looking snippet adaptation). */
-  r = c->lay->nested_js_row;
-  tb_nested_panel_geom(c, c->lay->nested_js_h, &px, &pw, &dummy0, &dummy1);
+  /* Embedded code (small syntax-highlighted sample). */
+  r = c->lay->embedded_code_row;
+  tb_nested_panel_geom(c, c->lay->embedded_code_h, &px, &pw, &dummy0,
+                       &dummy1);
   tb_box(c->b, tb_col_x(c, px), tb_row_y(c, r), tb_col_x(c, px + pw),
-         tb_row_y(c, r + c->lay->nested_js_h), bw, pal->status_bg,
+         tb_row_y(c, r + c->lay->embedded_code_h), bw, pal->status_bg,
          pal->status_border, c->x0, c->content_y0, c->x1, c->content_bottom);
-  tb_text_at(c, px + 1, r, "Nested JS", pal->text_emph);
+  tb_text_at(c, px + 1, r, "Embedded code", pal->text_emph);
   tb_text_at(c, px + 1, r + 1, "function", pal->syntax[SYN_KEYWORD]);
   tb_text_at(c, px + 1 + 9, r + 1, "hello() {", pal->text_primary);
   tb_text_at(c, px + 1, r + 2, "  console.log(", pal->text_primary);
@@ -19906,7 +19908,7 @@ static void tb_draw_design_panel(const TB *c, int panel_row, int dark) {
   int text_x;
   int bw = 1 * c->s;
   HostColor bg = dark ? pal->status_bg : pal->background;
-  HostColor fg = dark ? pal->text_emph : pal->text_primary;
+  HostColor fg = pal->text_primary;
   HostColor panel_border = pal->status_border;
   HostColor link = pal->dir_link;
   const HostTestBufTarget *tw, *tb, *ts, *td, *tn, *tr;
@@ -20009,6 +20011,12 @@ static void tb_draw_design_panel(const TB *c, int panel_row, int dark) {
     tb_text_at(c, tn->col1, r + 4, " /", pal->text_dim);
     tb_text_at(c, tr->col0, r + 4, "root", link);
   }
+
+  /* Line 5: native emphasis text sample (Bred .bold equivalent = text_emph
+   * colour; native keeps normal font weight so geometry stays stable). */
+  tb_text_at(c, text_x, r + 5, "Emphasis: ", fg);
+  tb_text_at(c, text_x + tb_strw("Emphasis: "), r + 5,
+             "This is emph text.", pal->text_emph);
 }
 
 static void tb_swatch_hex(HostColor c, char out[8]) {

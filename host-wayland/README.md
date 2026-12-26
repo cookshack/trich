@@ -7128,10 +7128,12 @@ all views of the same Test Buf; `test-buf` script hooks support
 The host renders native rich sections without HTML/CSS/JS evaluation or
 external assets: bordered intro/list with clickable `Test Buf`/`Buffers`
 spans, hover circle (syntax3 fill/text border to syntax2 hover), embedded
-`Nested DIV`/`Nested JS` panels, per-pane view-state resizable box with drag
+`Embedded panel`/`Embedded code` panels (native text, no Electron-div terminology), per-pane view-state resizable box with drag
 handle (split clones the cloning pane size), click-to-move box, thinking
 full/mid/zen procedural icons, light/dark design panels with clickable
-`some words`/`yell`/split-control/Dir icon/Dir nav targets, a native Trich
+`some words`/`yell`/split-control/Dir icon/Dir nav targets, an explicit
+emphasis sample (`Emphasis: This is emph text.` using the `text_emph` role in
+both Design panels), a native Trich
 Theme Palette card (current theme name plus 33 native `HostPalette` roles
 such as `background`/`status_bg`/`prompt_bg`/`pane_focus_border`/`text_*`/
 `cursor`/`active_line`/`gutter_*`/`dir_*`/`selection_bg`/`diff_*` and
@@ -7175,8 +7177,8 @@ overlays/pickers (search results, execute/describe-command pickers, prompts)
 remain transient overlays rather than scrollable buffers, and nested embedded
 Test Buf panels stay static rich panels.
 
-Deliberate divergences from Electron Bred: nested `Nested DIV`/`Nested JS`
-buffers are embedded static panels rather than generic nested-buffer panes,
+Deliberate divergences from Electron Bred: embedded `Embedded panel`/`Embedded
+code` content is static native panels rather than generic nested-buffer panes,
 CSS-only effects are mapped to native procedural icons/boxes/palette tokens,
 and read-only `Test Buf` uses the service builtin `identity` restore
 policy/ring semantics with singleton reuse (`test buf` refocuses the same

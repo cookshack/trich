@@ -1338,8 +1338,8 @@ typedef enum {
   HOST_TEST_BUF_TARGET_INTRO_TEST_BUF,
   HOST_TEST_BUF_TARGET_INTRO_BUFFERS,
   HOST_TEST_BUF_TARGET_CIRCLE,
-  HOST_TEST_BUF_TARGET_NESTED_DIV,
-  HOST_TEST_BUF_TARGET_NESTED_JS,
+  HOST_TEST_BUF_TARGET_EMBEDDED_PANEL,
+  HOST_TEST_BUF_TARGET_EMBEDDED_CODE,
   HOST_TEST_BUF_TARGET_RESIZE_HANDLE,
   HOST_TEST_BUF_TARGET_MOVE_BOX,
   HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT,
@@ -1375,8 +1375,8 @@ typedef struct {
   int swatches_stacked;
   int intro_row, intro_h;
   int circle_row, circle_h;
-  int nested_div_row, nested_div_h;
-  int nested_js_row, nested_js_h;
+  int embedded_panel_row, embedded_panel_h;
+  int embedded_code_row, embedded_code_h;
   int resize_row, resize_h;
   int move_row, move_h;
   int icons_row, icons_h;
