@@ -1653,7 +1653,8 @@ M5 host cockpit (M5-T3, pure service client):
   the fresh Code prompt entry instead of activating the selected row. Coverage: `tests/112-code-click-rows.sh` (legacy + `--windowed-view`, PPM,
   cursor probes, permission/question/open-file/focus/unknown-action and
   token/path non-leak), `tests/203-code-tooltip-meta.sh` (no selected-row bg,
-  0.9x metadata date/model font, bottom overlay date hover tooltip) and
+  0.9x metadata date/model font, date-span-only bottom overlay date tooltip)
+  and `tests/204-code-busy-wave.sh` (Code busy wave uses theme blue accent) and
   `tests/156-code-enter-prompt.sh` (Enter/Return/C-m
   prompt entry, precedence, offscreen/no-row/no-session/subagent/read-only,
   history parity, command row activation, PPM/log/token non-leak).
@@ -1665,14 +1666,22 @@ under-bar status/model row keeps normal buffer size. Hovering a Code message
 date shows a Bred-style bottom-left overlay tooltip (status/fill background,
 1px text-colour border on all sides, 8px logical padding, full `core.fontSize`
 text) with the full local `YYYY-MM-DD HH:MM:SS` date instead of expanding the
-date inline; leaving hides it and restores the exact frame. Additive
+date inline; leaving hides it and restores the exact frame. Only the timestamp
+text span itself is hoverable (`user-meta` date after `@agent`, or `text-meta`/
+`reasoning-meta` date before the model name), not the whole metadata row,
+model name or agent text. The Code busy status strip keeps the existing wave
+symbol but draws it in the theme blue syntax/type accent (`SYN_TYPE`, e.g.
+Solarized `#268bd2`, modern-dark `#56d4dd`) instead of `text_primary` grey.
+Additive
 change-only logs: `info host_tooltip visible=1|0 kind=date text="..." x=...
 y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
 is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
-bottom overlay pixels/log/geometry, inline-date-frame preservation, hover off
-restoration, action-less selection PPM equality, 0.9x meta glyph width,
-partial/full parity and token non-leak.
+bottom overlay pixels/log/geometry, date-only hover (model/agent/text no-op),
+inline-date-frame preservation, hover off restoration, action-less selection
+PPM equality, 0.9x meta glyph width, partial/full parity and token non-leak.
+`tests/204-code-busy-wave.sh` covers the theme-blue busy wave in dark and
+modern-dark palettes.
 
 D19 boundary: this host renders and routes service surfaces but is not the
 oracle for text editing (Electron Bred remains the text-editing oracle) or for

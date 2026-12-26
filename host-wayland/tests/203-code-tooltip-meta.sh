@@ -26,12 +26,15 @@ mkdir -p "$C203_RUNTIME" "$C203_WORK" "$C203_STEPS" \
 chmod 700 "$C203_RUNTIME"
 printf 'package parser\n\nfunc parse() {\n\treturn "bad"\n}\n' >"$C203_WORK/parser.go"
 printf 'one\ntwo\nthree\n' >"$C203_WORK/notes.txt"
-# Deterministic idle Code session fixture: one assistant text message with a
-# fixed created timestamp so the meta row has a stable full-date hover and
-# no busy-wave animation phase can perturb PPM comparisons.
+# Deterministic idle Code session fixture: one user turn + assistant reply,
+# fixed created timestamps, and a selected model so user-meta/agent and
+# text-meta/date+model rows all render deterministically.
 cat >"$C203_FIXTURE" <<'FIX'
 {"type":"server.connected","data":{}}
 {"type":"session.created","data":{"sessionID":"ses_main","title":"Meta tooltip","agent":"build"}}
+{"type":"session.inbox.enqueued","data":{"sessionID":"ses_main","inboxID":"inbox_1","item":{"type":"user","payload":{"text":"Fix the parser bug"}}},"created":1700000000000}
+{"type":"session.inbox.delivered","data":{"sessionID":"ses_main","inboxID":"inbox_1"},"created":1700000000000}
+{"type":"session.model.selected","data":{"sessionID":"ses_main","model":{"id":"deepseek-v4.1-flash","providerID":"goat","variant":"high"}}}
 {"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
 {"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"Assistant reply"}}
 {"type":"session.idle","data":{"sessionID":"ses_main"}}
@@ -91,8 +94,8 @@ run_c203_host() {
 }
 
 # Probe active pane/viewport geometry, then generate pointer/select script.
-# Row 1 is `text-meta` (`part:msg_1:text:0:meta`) with fixed created time
-# 1700000000000 and actions=0.
+# Rows: 0 user, 1 user-meta (@build + date), 2 text, 3 text-meta (date +
+# model `deepseek-v4.1-flash:high`), 4 status; fixed created 1700000000000.
 cat >"$C203_DIR/probe.txt" <<'EOS'
 focus ses_main
 pointer-move 10 10
@@ -122,18 +125,36 @@ const top = Number(vp[6])
 const panes = [ ...text.matchAll(/^info service_pane .* x=(-?\d+) y=(-?\d+) cols=(\d+) rows=(\d+) viewport_cols=(\d+) viewport_row_span=(\d+) active=(\d+)/gm) ]
 const p = panes.find(x => x[8] === '1') || panes[panes.length - 1]
 if (!p) throw new Error('203 probe missing active pane geometry')
-const px = Number(p[1]), py = Number(p[2]), prows = Number(p[4]), vprows = Number(p[6])
+const px = Number(p[1]), py = Number(p[2]), pcols = Number(p[3]), prows = Number(p[4]), vprows = Number(p[6])
 const hasChrome = prows > 1 && vprows < prows ? 1 : 0
 const margin = 8 * scale
-const x0 = margin + px * cell
-const xAt = (col) => (x0 + 4 * scale + (col + 0.5) * cell) / scale
-const yAt = (row) => (top + (py + hasChrome + row + 0.5) * lineH) / scale
+const textX0 = margin + px * cell + 4 * scale
+const textX1 = margin + (px + pcols) * cell
+const metaScale = 0.9
+const dateW = 8 * cell * metaScale
+const rowY = (row) => (top + (py + hasChrome + row + 0.5) * lineH) / scale
+const physX = (x) => x / scale
 const f = (n) => n.toFixed(3)
-const hoverLine = 'pointer-move ' + f(xAt(1)) + ' ' + f(yAt(1))
+const assistantDate = physX(textX0 + dateW * 0.5)
+const modelStart = textX0 + dateW + 2 * cell
+const assistantModel = physX(modelStart + 2 * cell)
+const assistantText = physX(textX0 + 4 * cell)
+// user-meta line is right aligned: "@build  HHhMM:SS" = 16 columns.
+const userLineW = 16 * cell * metaScale
+const right = textX1 - scale
+let userTx = right - userLineW - 2 * cell
+if (userTx < textX0) userTx = textX0
+const userAgent = physX(userTx + 2 * cell * metaScale)
+const userDate = physX(userTx + (8 + 4) * cell * metaScale)
+const hoverLine = 'pointer-move ' + f(assistantDate) + ' ' + f(rowY(3))
 fs.writeFileSync(process.argv[3], [
   'focus ses_main',
   'pointer-move 10 10',
   hoverLine,
+  'pointer-move ' + f(assistantModel) + ' ' + f(rowY(3)),
+  'pointer-move ' + f(assistantText) + ' ' + f(rowY(2)),
+  'pointer-move ' + f(userAgent) + ' ' + f(rowY(1)),
+  'pointer-move ' + f(userDate) + ' ' + f(rowY(1)),
   'pointer-leave',
   'code-row select part:msg_1:text:0:meta',
   hoverLine,
@@ -146,10 +167,14 @@ fs.writeFileSync(process.argv[4], [
   hoverLine,
 ].join('\n') + '\n')
 fs.writeFileSync(process.argv[5], JSON.stringify({
-  cell,
-  lineH,
-  metaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
-  metaRowY1: Math.round(top + (py + hasChrome + 2) * lineH),
+  cell, lineH, scale,
+  textX0, textX1,
+  userRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
+  userRowY1: Math.round(top + (py + hasChrome + 2) * lineH),
+  assistantMetaRowY0: Math.round(top + (py + hasChrome + 3) * lineH),
+  assistantMetaRowY1: Math.round(top + (py + hasChrome + 4) * lineH),
+  modelX0: Math.round(modelStart),
+  modelX1: Math.round(modelStart + 8 * cell),
 }) + '\n')
 NODE
 
@@ -194,7 +219,7 @@ function one(list, re, desc) {
   if (!list.some(l => re.test(l)))
     fail(desc + ' missing ' + re + ' in ' + JSON.stringify(list.slice(-4)))
 }
-for (let n = 1; n <= 6; n++) {
+for (let n = 1; n <= 10; n++) {
   if (!/response_ok=1 /.test(step(n).line))
     fail('step ' + n + ' response_ok mismatch: ' + step(n).line)
 }
@@ -202,15 +227,14 @@ const pad = (n) => String(n).padStart(2, '0')
 const dt = new Date(1700000000000)
 const fullDate = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate()) +
   ' ' + pad(dt.getHours()) + ':' + pad(dt.getMinutes()) + ':' + pad(dt.getSeconds())
-const shortTime = pad(dt.getHours()) + 'h' + pad(dt.getMinutes()) + ':' + pad(dt.getSeconds())
-// Step 2 baseline has no tooltip; step 3 hover shows the full local date in a
-// bottom-left overlay (kind=date, text-colour border, status_bg fill).
+// Step 2 baseline has no tooltip; step 3 hovers only the assistant timestamp
+// text span and shows the full local date in the bottom-left overlay.
 if (step(2).tooltips.length)
   fail('baseline pointer unexpectedly showed a tooltip: ' + JSON.stringify(step(2).tooltips))
 one(step(3).tooltips,
   new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate +
              '" x=0 y=\\d+ w=\\d+ h=\\d+ text_x=\\d+ text_y=\\d+ text_w=\\d+ text_h=\\d+ border=1 pad=8 font_px=16 scale=1 source=hover$'),
-  'step 3 hover tooltip')
+  'step 3 assistant date hover tooltip')
 const tipLine = step(3).tooltips.find(l => /^info host_tooltip visible=1 /.test(l))
 const tm = tipLine.match(/x=(\d+) y=(\d+) w=(\d+) h=(\d+) text_x=(\d+) text_y=(\d+) text_w=(\d+) text_h=(\d+) border=(\d+) pad=(\d+) font_px=(\d+)/)
 if (!tm) fail('step 3 tooltip fields unparsable: ' + tipLine)
@@ -221,19 +245,36 @@ if (Number(tm[5]) !== 9 || Number(tm[6]) !== tipY + 9 || Number(tm[7]) <= 0 ||
     Number(tm[8]) !== 19 || Number(tm[9]) !== 1 || Number(tm[10]) !== 8 ||
     Number(tm[11]) !== 16)
   fail('step 3 tooltip padding/border/font mismatch: ' + tipLine)
-// Step 4 pointer-leave hides the tooltip.
+// Step 4 hovers the model name on the same meta row: no tooltip, hide logged
+// because the date tooltip was visible in step 3.
 one(step(4).tooltips,
   /^info host_tooltip visible=0 kind=date text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
-  'step 4 tooltip hide')
-// Step 5 selects the action-less meta row: selection response is logged and
-// the frame stays byte-identical (no selected-row background highlight).
-one(step(5).rrows,
-  /action=select row=1 row_id=part:msg_1:text:0:meta row_kind=text-meta/,
-  'step 5 meta row select')
-// Step 6 hovers the same row again.
-one(step(6).tooltips,
+  'step 4 model hover hides tooltip')
+// Step 5 assistant text row, step 6 user-meta @agent text: neither date spans,
+// so no tooltip events appear.
+if (step(5).tooltips.length)
+  fail('step 5 non-date text row hover showed tooltip: ' + JSON.stringify(step(5).tooltips))
+if (step(6).tooltips.length)
+  fail('step 6 user-meta agent text hover showed tooltip: ' + JSON.stringify(step(6).tooltips))
+// Step 7 hovers the user-meta date span: tooltip shows again.
+one(step(7).tooltips,
   new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
-  'step 6 hover again')
+  'step 7 user date hover tooltip')
+// Step 8 pointer-leave hides the tooltip.
+one(step(8).tooltips,
+  /^info host_tooltip visible=0 kind=date text="" x=0 y=0 w=0 h=0 text_x=0 text_y=0 text_w=0 text_h=0 border=0 pad=0 font_px=0 scale=1 source=hover$/,
+  'step 8 tooltip hide')
+// Step 9 selects the action-less assistant meta row: selection response is
+// logged and the frame stays byte-identical (no selected-row background).
+one(step(9).rrows,
+  /action=select row=3 row_id=part:msg_1:text:0:meta row_kind=text-meta/,
+  'step 9 meta row select')
+if (step(9).tooltips.length)
+  fail('step 9 selection unexpectedly logged tooltip: ' + JSON.stringify(step(9).tooltips))
+// Step 10 hovers the assistant date again.
+one(step(10).tooltips,
+  new RegExp('^info host_tooltip visible=1 kind=date text="' + fullDate + '" '),
+  'step 10 hover again')
 
 function readPPM(file) {
   const d = fs.readFileSync(file)
@@ -254,12 +295,23 @@ function readPPM(file) {
 }
 const baseline = readPPM(Path.join(stepsDir, 'step-02.ppm'))
 const hover = readPPM(Path.join(stepsDir, 'step-03.ppm'))
-const leaves = readPPM(Path.join(stepsDir, 'step-04.ppm'))
-const selected = readPPM(Path.join(stepsDir, 'step-05.ppm'))
+const modelHover = readPPM(Path.join(stepsDir, 'step-04.ppm'))
+const agentHover = readPPM(Path.join(stepsDir, 'step-06.ppm'))
+const userDateHover = readPPM(Path.join(stepsDir, 'step-07.ppm'))
+const leaves = readPPM(Path.join(stepsDir, 'step-08.ppm'))
+const selected = readPPM(Path.join(stepsDir, 'step-09.ppm'))
+const hoverAgain = readPPM(Path.join(stepsDir, 'step-10.ppm'))
 if (Buffer.compare(baseline.data, leaves.data) !== 0)
   fail('pointer-leave did not restore baseline frame')
 if (Buffer.compare(baseline.data, selected.data) !== 0)
   fail('selecting an action-less Code meta row changed the frame (highlighted-line bg not removed)')
+if (Buffer.compare(baseline.data, modelHover.data) !== 0 ||
+    Buffer.compare(baseline.data, agentHover.data) !== 0)
+  fail('non-date meta hover changed frame (tooltip should be date-only)')
+if (Buffer.compare(hover.data, hoverAgain.data) !== 0)
+  fail('re-hovering assistant date after selection did not restore same frame')
+if (Buffer.compare(baseline.data, userDateHover.data) === 0)
+  fail('user-meta date hover did not show tooltip frame')
 
 // Hover changes only the bottom overlay box, never the meta row above it
 // (the date must not expand/change inline). Check pixel bounds/colors too.
@@ -294,12 +346,22 @@ for (let y = tipY + 9; y < tipY + tipH - 9; y++)
     if (same(at(hover, x, y), textPrimary)) innerTextInk++
 if (innerTextInk < 30) fail('tooltip inner text ink missing: ' + innerTextInk)
 
-// Metadata row 1 renders the short timestamp at 0.9x the buffer font like
-// Bred: its ink width is clearly below a full-size 8-character cell run.
+// Assistant text-meta row 3 must actually render its model name beyond the
+// date span, proving the model-hover step 4 was over real non-date text.
+let modelInk = 0
+for (let y = geom.assistantMetaRowY0; y < geom.assistantMetaRowY1; y++)
+  for (let x = geom.modelX0; x < geom.modelX1; x++) {
+    const p = at(baseline, x, y)
+    if (!(p[0] === 0 && p[1] === 43 && p[2] === 54)) modelInk++
+  }
+if (modelInk < 10) fail('model text ink missing on assistant text-meta row: ' + modelInk)
+
+// User-meta row 1 renders "@build  HHhMM:SS" at 0.9x buffer font like Bred:
+// total ink width is clearly below a full-size 16-character cell run.
 const cell = geom.cell
 let minX = 9999, maxX = -1
-for (let y = geom.metaRowY0; y < geom.metaRowY1; y++) {
-  for (let x = 12; x < 400; x++) {
+for (let y = geom.userRowY0; y < geom.userRowY1; y++) {
+  for (let x = Math.floor(geom.textX0); x < Math.floor(geom.textX1 - 2 * geom.scale); x++) {
     const p = at(baseline, x, y)
     if (p[0] === 0 && p[1] === 43 && p[2] === 54) continue
     if (x < minX) minX = x
@@ -307,11 +369,11 @@ for (let y = geom.metaRowY0; y < geom.metaRowY1; y++) {
   }
 }
 const metaInk = maxX - minX + 1
-const fullRun = cell * shortTime.length
+const fullRun = cell * 16
 if (metaInk <= 0 || metaInk >= fullRun * 0.95 || metaInk < fullRun * 0.7)
-  fail('Code meta row is not 0.9x font (' + shortTime + ' ink=' + metaInk +
+  fail('Code meta row is not 0.9x font (user-meta ink=' + metaInk +
        ' full=' + fullRun.toFixed(1) + ')')
-console.log('  Code meta tooltip/0.9x font/no selected-row bg assertions PASS')
+console.log('  Code meta tooltip/date-only hover/0.9x font/no selected-row bg assertions PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \

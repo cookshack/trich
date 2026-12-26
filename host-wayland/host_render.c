@@ -9,6 +9,7 @@ static void host_man_draw_pane(Host *h, ShmBuffer *b,
                                int x1, int y1, int content_y0,
                                int content_rows, int has_tabs, int focused);
 static void host_log_modeline(Host *h);
+static int host_code_time_hover_row(const Host *h);
 static int host_digits_for_lines(int line_count);
 static int host_gutter_cols_for_line_count(int line_count);
 
@@ -4449,89 +4450,6 @@ fail:
          seg, reason ? reason : "failed");
   fflush(stdout);
   return 1;
-}
-
-static int host_code_time_hover_info(const Host *h, int *out_li,
-                                     int64_t *out_time) {
-  const ServiceView *v;
-  int s, bx, by, W, i;
-
-  if (out_li)
-    *out_li = -1;
-  if (out_time)
-    *out_time = 0;
-  if (!h || !h->svc || !h->pointer_in || h->line_h <= 0 ||
-      h->cell_w <= 0.0)
-    return 0;
-  v = service_client_view(h->svc);
-  if (!v || v->n_panes <= 0)
-    return 0;
-  s = h->scale > 0 ? h->scale : 1;
-  bx = (int)(h->pointer_x * (double)s);
-  by = (int)(h->pointer_y * (double)s);
-  W = h->width * s;
-  for (i = 0; i < v->n_panes; i++) {
-    const ServicePane *p = &v->panes[i];
-    const ServiceViewEntry *e = p->view
-        ? service_view_find_entry(v, p->view) : NULL;
-    int x0, x1, y0, y1, cy0, r, li;
-    const ServiceRow *row;
-
-    if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
-      continue;
-    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
-    x1 = h->margin_px +
-         (int)llround((double)(p->x + p->cols) * h->cell_w);
-    y0 = h->content_top + p->y * h->line_h;
-    y1 = h->content_top + (p->y + p->rows) * h->line_h;
-    if (x0 < 0)
-      x0 = 0;
-    if (x1 > W)
-      x1 = W;
-    if (y0 < h->content_top)
-      y0 = h->content_top;
-    if (y1 > h->status_top)
-      y1 = h->status_top;
-    if (bx < x0 || bx >= x1 || by < y0 || by >= y1)
-      continue;
-    cy0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
-    if (by < cy0 || by >= y1)
-      return 0;
-    r = (by - cy0) / h->line_h;
-    if (r < 0 || r >= host_pane_content_rows(h, p))
-      return 0;
-    li = p->first_line + r;
-    row = service_entry_row_at(e, li);
-    if (!row)
-      return 0;
-    if (row->time > 0) {
-      if (out_li)
-        *out_li = li;
-      if (out_time)
-        *out_time = row->time;
-      return 1;
-    }
-    if (row->kind) {
-      size_t kn = strlen(row->kind);
-
-      if (kn > 5 && strcmp(row->kind + kn - 5, "-meta") == 0) {
-        if (out_li)
-          *out_li = li;
-        if (out_time)
-          *out_time = row->time;
-        return 1;
-      }
-    }
-    return 0;
-  }
-  return 0;
-}
-
-static int host_code_time_hover_row(const Host *h) {
-  int li = -1;
-
-  (void)host_code_time_hover_info(h, &li, NULL);
-  return li;
 }
 
 int host_modeline_dir_pointer_redraw(const Host *h, double lx, double ly) {
@@ -13046,6 +12964,172 @@ int host_code_meta_font_px(const Host *h) {
                       host_code_meta_font_scale());
 }
 
+/* Shared layout for a Code metadata/date row (`user-meta`, `text-meta`,
+ * `reasoning-meta`) used by drawing and timestamp-only hover hit-testing. */
+typedef struct {
+  int is_user;
+  int is_reason;
+  int is_sub;
+  double scale;
+  char tbuf[80];
+  char line[512];
+  char model[256];
+  int line_cols;
+  double line_x;
+  double date_x0;
+  double date_x1;
+  double model_x;
+  int has_model;
+} HostCodeMetaLayout;
+
+static void host_code_meta_layout(const Host *h, const ServiceViewEntry *ae,
+                                  const ServiceRow *row, const char *kind,
+                                  int text_x0, int text_x1, int x0, int x1,
+                                  int s, HostCodeMetaLayout *l) {
+  memset(l, 0, sizeof(*l));
+  (void)x0;
+  l->is_user = kind && strcmp(kind, "user-meta") == 0;
+  l->is_reason = kind && strcmp(kind, "reasoning-meta") == 0;
+  l->is_sub = ae && ae->surface &&
+              strcmp(ae->surface, "code-subagent") == 0;
+  l->scale = host_code_meta_font_scale();
+  host_code_format_ts(row ? row->time : 0, 0, l->tbuf, sizeof(l->tbuf));
+  if (l->is_user) {
+    const char *agent = ae && ae->agent && ae->agent[0]
+                            ? ae->agent : "build";
+    char prefix[256];
+    int tw, right, pcols;
+
+    snprintf(prefix, sizeof(prefix), "@%s  ", agent);
+    snprintf(l->line, sizeof(l->line), "%s%s", prefix, l->tbuf);
+    tw = display_width_segment(l->line, strlen(l->line), NULL);
+    l->line_cols = tw;
+    right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
+    l->line_x = (double)right -
+                (double)tw * h->cell_w * l->scale -
+                2.0 * h->cell_w;
+    if (l->line_x < (double)text_x0)
+      l->line_x = (double)text_x0;
+    pcols = display_width_segment(prefix, strlen(prefix), NULL);
+    l->date_x0 = l->line_x + (double)pcols * h->cell_w * l->scale;
+    l->date_x1 = l->line_x + (double)tw * h->cell_w * l->scale;
+  } else {
+    int tw = display_width_segment(l->tbuf, strlen(l->tbuf), NULL);
+
+    snprintf(l->line, sizeof(l->line), "%s", l->tbuf);
+    l->line_cols = tw;
+    l->line_x = (double)text_x0;
+    l->date_x0 = l->line_x;
+    l->date_x1 = l->line_x + (double)tw * h->cell_w * l->scale;
+    if (!l->is_reason) {
+      host_code_model_text(ae, l->model, sizeof(l->model));
+      if (l->model[0]) {
+        l->model_x = l->date_x1 + 2.0 * h->cell_w;
+        l->has_model = 1;
+      }
+    }
+  }
+  if (l->date_x0 < (double)text_x0)
+    l->date_x0 = (double)text_x0;
+  if (l->date_x1 > (double)text_x1)
+    l->date_x1 = (double)text_x1;
+  if (l->date_x1 < l->date_x0)
+    l->date_x1 = l->date_x0;
+}
+
+/* Resolve the hovered Code metadata date: only the timestamp text span (not
+ * the whole row/model/agent) gets the hover tooltip. */
+static int host_code_time_hover_info(const Host *h, int *out_li,
+                                     int64_t *out_time) {
+  const ServiceView *v;
+  int s, bx, by, W, i;
+
+  if (out_li)
+    *out_li = -1;
+  if (out_time)
+    *out_time = 0;
+  if (!h || !h->svc || !h->pointer_in || h->line_h <= 0 ||
+      h->cell_w <= 0.0)
+    return 0;
+  v = service_client_view(h->svc);
+  if (!v || v->n_panes <= 0)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  bx = (int)(h->pointer_x * (double)s);
+  by = (int)(h->pointer_y * (double)s);
+  W = h->width * s;
+  for (i = 0; i < v->n_panes; i++) {
+    const ServicePane *p = &v->panes[i];
+    const ServiceViewEntry *e = p->view
+        ? service_view_find_entry(v, p->view) : NULL;
+    int x0, x1, y0, y1, cy0, r, li, text_x0, text_x1, content_rows;
+    int pane_total, has_v = 0;
+    HostScrollbarGeom gv;
+    const ServiceRow *row;
+    HostCodeMetaLayout ml;
+    double px;
+
+    if (!e || !host_entry_is_code(e) || p->cols <= 0 || p->rows <= 0)
+      continue;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    if (x0 < 0)
+      x0 = 0;
+    if (x1 > W)
+      x1 = W;
+    if (y0 < h->content_top)
+      y0 = h->content_top;
+    if (y1 > h->status_top)
+      y1 = h->status_top;
+    if (bx < x0 || bx >= x1 || by < y0 || by >= y1)
+      continue;
+    cy0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+    if (by < cy0 || by >= y1)
+      return 0;
+    r = (by - cy0) / h->line_h;
+    content_rows = host_pane_content_rows(h, p);
+    if (r < 0 || r >= content_rows || content_rows < 1)
+      return 0;
+    li = p->first_line + r;
+    row = service_entry_row_at(e, li);
+    if (!row || !row->kind || !host_code_kind_is_meta(row->kind))
+      return 0;
+    text_x0 = x0 + 4 * s;
+    text_x1 = x1;
+    pane_total = service_entry_line_count(e);
+    memset(&gv, 0, sizeof(gv));
+    if (pane_total > 0 && cy0 < y1)
+      has_v = host_sb_v_geom(s, x0, cy0, x1, y1, pane_total, content_rows,
+                             p->first_line, 0, 0, &gv);
+    if (has_v) {
+      text_x1 = x1 - SCROLLBAR_W_LOGICAL * s;
+      if (text_x1 < text_x0 + s)
+        text_x1 = x1;
+    }
+    host_code_meta_layout(h, e, row, row->kind, text_x0, text_x1, x0, x1,
+                          s, &ml);
+    px = h->pointer_x * (double)s;
+    if (px < ml.date_x0 || px >= ml.date_x1)
+      return 0;
+    if (out_li)
+      *out_li = li;
+    if (out_time)
+      *out_time = row->time;
+    return 1;
+  }
+  return 0;
+}
+
+static int host_code_time_hover_row(const Host *h) {
+  int li = -1;
+
+  (void)host_code_time_hover_info(h, &li, NULL);
+  return li;
+}
+
 static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
                                     const ServiceViewEntry *ae,
                                     const ServiceRow *row, int li,
@@ -13053,63 +13137,24 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
                                     int text_x0, int text_x1, int x0, int x1,
                                     int row_y, int s) {
   const HostPalette *pal = host_palette(h);
-  int is_user = kind && strcmp(kind, "user-meta") == 0;
-  int is_reason = kind && strcmp(kind, "reasoning-meta") == 0;
-  int is_sub = ae && ae->surface && strcmp(ae->surface, "code-subagent") == 0;
-  double scale = host_code_meta_font_scale();
+  HostCodeMetaLayout l;
   HostColor accent;
 
   (void)li;
-  (void)x0;
-  if (is_user)
-    accent = is_sub ? pal->syntax[SYN_FUNCTION] : pal->syntax[SYN_STRING];
+  host_code_meta_layout(h, ae, row, kind, text_x0, text_x1, x0, x1, s, &l);
+  if (l.is_user)
+    accent = l.is_sub ? pal->syntax[SYN_FUNCTION]
+                      : pal->syntax[SYN_STRING];
   else
-    accent = is_sub ? pal->syntax[SYN_KEYWORD] : pal->syntax[SYN_FUNCTION];
-  {
-    char tbuf[80];
-    char line[512];
-    int tw;
-
-    host_code_format_ts(row ? row->time : 0, 0, tbuf, sizeof(tbuf));
-    if (is_user) {
-      const char *agent = ae && ae->agent && ae->agent[0]
-                              ? ae->agent : "build";
-      int right = (text_x1 > text_x0 ? text_x1 : x1 - s) - s;
-      double tx;
-
-      snprintf(line, sizeof(line), "@%s  %s", agent, tbuf);
-      tw = display_width_segment(line, strlen(line), NULL);
-      tx = (double)right -
-           (double)tw * h->cell_w * scale -
-           2.0 * h->cell_w;
-      if (tx < (double)text_x0)
-        tx = (double)text_x0;
-      draw_text_run_scaled(h, b, line, strlen(line), tx, baseline, scale, 0,
-                           text_x0, row_y, text_x1, row_y + h->line_h,
-                           accent);
-      return;
-    }
-    snprintf(line, sizeof(line), "%s", tbuf);
-    draw_text_run_scaled(h, b, line, strlen(line), (double)text_x0, baseline,
-                         scale, 0, text_x0, row_y, text_x1,
-                         row_y + h->line_h, accent);
-    if (!is_reason) {
-      char model[256];
-
-      host_code_model_text(ae, model, sizeof(model));
-      if (model[0]) {
-        int used = display_width_segment(line, strlen(line), NULL);
-        double mx = (double)text_x0 +
-                    (double)used * h->cell_w * scale +
-                    2.0 * h->cell_w;
-
-        if (mx < (double)text_x1)
-          draw_text_run_scaled(h, b, model, strlen(model), mx, baseline,
-                               scale, 0, text_x0, row_y, text_x1,
-                               row_y + h->line_h, pal->text_dim);
-      }
-    }
-  }
+    accent = l.is_sub ? pal->syntax[SYN_KEYWORD]
+                      : pal->syntax[SYN_FUNCTION];
+  draw_text_run_scaled(h, b, l.line, strlen(l.line), l.line_x, baseline,
+                       l.scale, 0, text_x0, row_y, text_x1,
+                       row_y + h->line_h, accent);
+  if (!l.is_user && l.has_model && l.model_x < (double)text_x1)
+    draw_text_run_scaled(h, b, l.model, strlen(l.model), l.model_x, baseline,
+                         l.scale, 0, text_x0, row_y, text_x1,
+                         row_y + h->line_h, pal->text_dim);
 }
 
 /* Pure bottom-left Bred-style hover tooltip layout shared by drawing,
@@ -13247,10 +13292,12 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
   if (icon_size < 7)
     icon_size = 7;
   if (busy) {
+    /* Theme blue accent (Bred syntax-blue/type slot) on the existing wave
+     * symbol so the busy indicator follows every palette/theme. */
     host_output_icon_draw(h, b, "wave", text_x0,
                           row_y + (h->line_h - icon_size) / 2, icon_size, s,
-                          pal->text_primary, pal->status_bg, text_x0, row_y,
-                          text_x1, row_y + h->line_h);
+                          pal->syntax[SYN_TYPE], pal->status_bg, text_x0,
+                          row_y, text_x1, row_y + h->line_h);
   }
   else {
     draw_text_run(h, b, "OK", 2, (double)text_x0, baseline, text_x0, row_y,
