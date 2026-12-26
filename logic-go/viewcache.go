@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // External-stream row/render cache (todo 025).
@@ -135,6 +136,95 @@ func externalMultilineCount(text string) int {
 	return 1 + strings.Count(text, "\n")
 }
 
+// Bred wraps regular user/assistant/reasoning message text inside its message
+// box (white-space: pre-wrap; overflow-wrap: anywhere). Service-side wrapping
+// keeps row indices/selection/scroll coherent across the host.
+func externalPartWrapsMessage(ext *externalViewState, p *externalPart) bool {
+	if ext == nil || ext.wrapCols < 4 || p == nil {
+		return false
+	}
+	switch p.Type {
+	case "user", "text", "reasoning":
+		return true
+	}
+	return false
+}
+
+func wrapExternalMessageLine(line string, width int) []string {
+	if width < 1 || mdStringWidth(line) <= width {
+		return []string{line}
+	}
+	out := make([]string, 0, 2)
+	start := 0
+	for start < len(line) {
+		w := 0
+		pos := start
+		lastSpace := -1
+		lastSpaceNext := -1
+		for pos < len(line) {
+			r, size := utf8.DecodeRuneInString(line[pos:])
+			if size <= 0 {
+				size = 1
+			}
+			rw := mdRuneWidth(r)
+			if w+rw > width && pos > start {
+				break
+			}
+			if r == ' ' || r == '\t' {
+				lastSpace = pos
+				lastSpaceNext = pos + size
+			}
+			w += rw
+			pos += size
+		}
+		if pos >= len(line) {
+			out = append(out, line[start:])
+			break
+		}
+		cut := pos
+		next := pos
+		if lastSpace > start {
+			cut = lastSpace
+			next = lastSpaceNext
+		}
+		if cut <= start {
+			_, size := utf8.DecodeRuneInString(line[start:])
+			if size <= 0 {
+				size = 1
+			}
+			cut = start + size
+			next = cut
+		}
+		out = append(out, line[start:cut])
+		start = next
+	}
+	if len(out) == 0 {
+		return []string{line}
+	}
+	return out
+}
+
+func externalMultilineDisplayLines(ext *externalViewState, p *externalPart,
+	prefix, text string) []string {
+	rawLines := splitNormalizedLines(text)
+	out := make([]string, 0, len(rawLines))
+	wrap := externalPartWrapsMessage(ext, p)
+	for i, raw := range rawLines {
+		display := externalMultilineLine(prefix, i, raw)
+		if wrap && mdStringWidth(display) > ext.wrapCols {
+			out = append(out, wrapExternalMessageLine(display, ext.wrapCols)...)
+		} else {
+			out = append(out, display)
+		}
+	}
+	return out
+}
+
+func externalMultilineDisplayCount(ext *externalViewState, p *externalPart,
+	prefix, text string) int {
+	return len(externalMultilineDisplayLines(ext, p, prefix, text))
+}
+
 func externalMultilineLine(prefix string, idx int, raw string) string {
 	if idx == 0 {
 		if prefix != "" {
@@ -190,8 +280,9 @@ func externalPartRowCount(ext *externalViewState, p *externalPart) int {
 			return 1
 		}
 	}
-	if _, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineCount(externalMultilineDisplayText(p))
+	if style, ok := externalMultilineStyleFor(p); ok {
+		n := externalMultilineDisplayCount(ext, p, style.prefix,
+			externalMultilineDisplayText(p))
 		if externalPartHasMeta(ext, p) {
 			n++
 		}
@@ -232,12 +323,13 @@ func multilineIDIndex(base string, count int, id string) (int, bool) {
 	return idx, true
 }
 
-func externalPartRowIDAt(p *externalPart, local int) string {
+func externalPartRowIDAt(ext *externalViewState, p *externalPart, local int) string {
 	if p == nil {
 		return ""
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineCount(externalMultilineDisplayText(p))
+		n := externalMultilineDisplayCount(ext, p, style.prefix,
+			externalMultilineDisplayText(p))
 		if local < 0 || local >= n {
 			return ""
 		}
@@ -288,12 +380,13 @@ func externalPartRowIDAt(p *externalPart, local int) string {
 	return ""
 }
 
-func externalPartRowLocalIndex(p *externalPart, id string) (int, bool) {
+func externalPartRowLocalIndex(ext *externalViewState, p *externalPart, id string) (int, bool) {
 	if p == nil {
 		return 0, false
 	}
 	if style, ok := externalMultilineStyleFor(p); ok {
-		n := externalMultilineCount(externalMultilineDisplayText(p))
+		n := externalMultilineDisplayCount(ext, p, style.prefix,
+			externalMultilineDisplayText(p))
 		return multilineIDIndex(style.baseID, n, id)
 	}
 	if p.Type != "tool" {
@@ -446,9 +539,8 @@ func renderExternalPartRows(ext *externalViewState, p *externalPart) []viewRowIt
 		rows = append(rows, r)
 	}
 	addMultiline := func(id, kind, prefix, text string, actions []map[string]any) {
-		lines := splitNormalizedLines(text)
-		for i, ln := range lines {
-			display := externalMultilineLine(prefix, i, ln)
+		lines := externalMultilineDisplayLines(ext, p, prefix, text)
+		for i, display := range lines {
 			rid := id
 			if len(lines) > 1 {
 				rid = fmt.Sprintf("%s:%d", id, i)
@@ -828,6 +920,7 @@ func (c *externalRenderCache) updateBlock(e *externalViewState, p *externalPart,
 	style, styleOK := externalMultilineStyleFor(p)
 	prevInit := b.initialized
 	if prevInit && p.appendOnly && styleOK && style.incremental &&
+		!externalPartWrapsMessage(e, p) &&
 		!(p.Type == "reasoning" && externalThinkingMode(e) != "full") &&
 		b.textGen >= p.appendStartTextGen && len(p.Text) >= len(b.text) {
 		suffix := p.Text[len(b.text):]
@@ -979,6 +1072,33 @@ func (e *externalViewState) ensureRender(full bool) uint64 {
 
 func (e *externalViewState) ensureRenderFull() uint64 {
 	return e.ensureRender(true)
+}
+
+// setWrapCols sets the pane-derived message wrap width (in columns). A change
+// invalidates materialized rows so line counts/IDs rebuild at the new width;
+// the caller syncs revisions/layout afterward.
+func (e *externalViewState) setWrapCols(cols int) bool {
+	if e == nil {
+		return false
+	}
+	w := 0
+	if cols > 0 {
+		// Host Code text starts 13px inside the pane (~2 columns) and the
+		// assistant/user box keeps inner padding on the right; reserve 3.
+		w = cols - 3
+		if w < 4 {
+			w = 4
+		}
+		if w > 4096 {
+			w = 4096
+		}
+	}
+	if e.wrapCols == w {
+		return false
+	}
+	e.wrapCols = w
+	e.invalidateRenderCache()
+	return true
 }
 
 func (e *externalViewState) invalidateRenderCache() {
@@ -1175,7 +1295,7 @@ func (e *externalViewState) findRowIndexByID(id string) (int, bool) {
 				return c.offsets[bi] + li, true
 			}
 		}
-		if li, ok := externalPartRowLocalIndex(b.part, id); ok && li < b.rowCount {
+		if li, ok := externalPartRowLocalIndex(e, b.part, id); ok && li < b.rowCount {
 			return c.offsets[bi] + li, true
 		}
 	}
@@ -1212,7 +1332,7 @@ func (e *externalViewState) rowIDAt(idx int) string {
 			return b.rows[li].ID
 		}
 		if b.part != nil {
-			return externalPartRowIDAt(b.part, li)
+			return externalPartRowIDAt(e, b.part, li)
 		}
 		return ""
 	}

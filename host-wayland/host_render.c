@@ -9,6 +9,7 @@ static void host_man_draw_pane(Host *h, ShmBuffer *b,
                                int x1, int y1, int content_y0,
                                int content_rows, int has_tabs, int focused);
 static void host_log_modeline(Host *h);
+static HostColor host_code_nb3_color(const HostPalette *pal);
 static int host_code_time_hover_row(const Host *h);
 static int host_digits_for_lines(int line_count);
 static int host_gutter_cols_for_line_count(int line_count);
@@ -4794,8 +4795,8 @@ static void host_draw_code_modeline_controls(Host *h, ShmBuffer *b,
                     c, 0);
   }
   if (g->code_agent_w > 0) {
-    HostColor c = g->code_hover == HOST_CODE_ML_AGENT
-                      ? pal->text_emph : fg;
+    /* Bred .code-h-right .code-agent keeps --clr-nb3 even on hover. */
+    HostColor c = host_code_nb3_color(pal);
     if (g->code_hover == HOST_CODE_ML_AGENT)
       buf_fill_color(b, g->code_agent_x, g->row_y0,
                      g->code_agent_x + g->code_agent_w, g->row_y1,
@@ -12876,6 +12877,13 @@ static int host_code_kind_is_meta(const char *kind) {
   return n > 5 && strcmp(kind + n - 5, "-meta") == 0;
 }
 
+/* Bred --clr-nb3 (palette red/error accent) colours Code agent and model
+ * identifiers so the active build/plan and model stand out in the header,
+ * under-bar and assistant metadata. */
+static HostColor host_code_nb3_color(const HostPalette *pal) {
+  return pal->syntax[SYN_ERROR];
+}
+
 static void host_code_model_text(const ServiceViewEntry *e, char *out,
                                  size_t cap) {
   const char *model;
@@ -13180,7 +13188,7 @@ static void host_code_draw_meta_row(Host *h, ShmBuffer *b,
   if (!l.is_user && l.has_model && l.model_x < (double)text_x1)
     draw_text_run_scaled(h, b, l.model, strlen(l.model), l.model_x, baseline,
                          l.scale, 0, text_x0, row_y, text_x1,
-                         row_y + h->line_h, pal->text_dim);
+                         row_y + h->line_h, host_code_nb3_color(pal));
 }
 
 /* Pure bottom-left Bred-style hover tooltip layout shared by drawing,
@@ -13366,7 +13374,7 @@ static void host_code_draw_status_row(Host *h, ShmBuffer *b,
       mx = (double)text_x0;
     if (model[0])
       draw_text_run(h, b, model, strlen(model), mx, baseline, text_x0, row_y,
-                    text_x1, row_y + h->line_h, pal->text_dim, 0);
+                    text_x1, row_y + h->line_h, host_code_nb3_color(pal), 0);
     host_code_tokens_text(ae, tokens, sizeof(tokens));
     if (tokens[0]) {
       int tw = display_width_segment(tokens, strlen(tokens), NULL);

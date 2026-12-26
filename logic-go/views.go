@@ -2929,13 +2929,71 @@ func (s *contextService) buildServiceViewMode(windowed bool) View {
 	return s.buildServiceViewModeFor(windowed, true)
 }
 
+func (vm *viewManager) viewPaneColsFor(rec *serviceViewRec, viewports map[string]*viewPaneViewport) int {
+	cols := 80
+	if vm == nil || rec == nil {
+		return cols
+	}
+	if p := vm.paneShowingView(rec.ID); p != nil {
+		if vp := viewports[p.ID]; vp != nil && vp.Cols > 0 {
+			cols = vp.Cols
+		}
+	}
+	if p := vm.paneContaining(rec.ID); p != nil {
+		if vp := viewports[p.ID]; vp != nil && vp.Cols > 0 {
+			cols = vp.Cols
+		}
+	}
+	return cols
+}
+
+func (s *contextService) applyExternalWrapWidths(viewports map[string]*viewPaneViewport) bool {
+	if s == nil || s.vm == nil {
+		return false
+	}
+	changed := false
+	for _, rec := range s.vm.views {
+		if rec == nil || rec.Kind != viewKindExternal || rec.External == nil {
+			continue
+		}
+		cols := s.vm.viewPaneColsFor(rec, viewports)
+		if rec.External.setWrapCols(cols) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func (s *contextService) syncExternalWrapWidthsForRec(rec *serviceViewRec) {
+	if s == nil || s.vm == nil || rec == nil ||
+		rec.Kind != viewKindExternal || rec.External == nil {
+		return
+	}
+	_, viewports, _ := s.vm.buildLayout(s.core)
+	cols := s.vm.viewPaneColsFor(rec, viewports)
+	rec.External.setWrapCols(cols)
+}
+
 func (s *contextService) buildServiceViewModeFor(windowed bool, procGranted bool) View {
-	s.syncContentRevisions()
+	var layout ServiceLayout
+	var viewports map[string]*viewPaneViewport
+	var scrolls map[string]*viewScroll
+
+	if s.vm != nil {
+		layout, viewports, scrolls = s.vm.buildLayout(s.core)
+		if s.applyExternalWrapWidths(viewports) {
+			s.syncContentRevisions()
+			layout, viewports, scrolls = s.vm.buildLayout(s.core)
+		} else {
+			s.syncContentRevisions()
+		}
+	} else {
+		s.syncContentRevisions()
+	}
 	v := buildViewMode(s.core, s.seq, windowed)
 	if s.vm == nil {
 		return v
 	}
-	layout, viewports, scrolls := s.vm.buildLayout(s.core)
 	if windowed {
 		v.ViewSchema = 2
 	} else {
@@ -3045,6 +3103,7 @@ func (s *contextService) handleViewRange(req *JsonVal, id any, audit *auditMeta)
 			getLine = func(i int) string { return "" }
 			break
 		}
+		s.syncExternalWrapWidthsForRec(rec)
 		rec.External.ensureRender(false)
 		lineCount = rec.External.cachedRowCount()
 		getLine = func(i int) string { return rec.External.lineAtPrepared(i) }

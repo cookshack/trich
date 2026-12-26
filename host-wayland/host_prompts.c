@@ -9011,7 +9011,8 @@ void host_code_picker_draw(Host *h, ShmBuffer *b) {
                 strcmp(h->code_models[h->code_picker_model_index].id,
                        h->code_picker_current_model) == 0;
     }
-    snprintf(line, sizeof(line), "%s %s%s", idx == sel ? ">" : " ", label,
+    /* Selection uses the row background + text_emph colour; no "> " marker. */
+    snprintf(line, sizeof(line), "%s%s", label,
              current ? "  [current]" : "");
     used = strlen(line);
     (void)used;

@@ -358,11 +358,20 @@ function sanitizeContext(context) {
   return cut.length > 0 ? cut : 'ctx'
 }
 
-function expectedContainerName(runtime, context) {
-  const ctx = sanitizeContext(context)
-  const digest = sha256('trich-opencode-name:' + runtime + '\0' + context).slice(0, 12)
+const CODE_CONTAINER_PREFIX = 'trich-code-'
 
-  return 'trich-opencode-' + ctx + '-' + digest
+// Short, stable, Bred-like container name: trich-code-<owner digits>-<buffer>.
+// The owner token derives from runtime/context, so the same runtime+context
+// reuses the same legacy name and the same buffer suffix stays stable across
+// restarts; labels still carry the full context/buffer/workspace identity.
+function containerOwnerToken(runtime, context) {
+  const digest = sha256('trich-opencode-name:' + runtime + '\0' + context)
+  const n = parseInt(digest.slice(0, 8), 16) % 10000000
+  return String(n).padStart(7, '0')
+}
+
+function expectedContainerName(runtime, context) {
+  return CODE_CONTAINER_PREFIX + containerOwnerToken(runtime, context)
 }
 
 function validateIdentity(value, label) {
@@ -372,13 +381,29 @@ function validateIdentity(value, label) {
   return value
 }
 
-function expectedBufferContainerName(runtime, context, bufferId) {
-  const ctx = sanitizeContext(context)
-  const buf = validateIdentity(bufferId, '--buffer-id')
-  const digest = sha256('trich-opencode-name:' + runtime + '\0' + context
-                        + '\0buffer\0' + bufferId).slice(0, 12)
+function bufferNameToken(bufferId) {
+  // Generated ids (`buf-1`, `buf-2`, ...) become the compact numeric tail used
+  // by Bred (`bred-code-<pid>-<id>`); explicit non-numeric ids keep a bounded
+  // sanitized label, with a short digest suffix if truncation was needed.
+  const m = /^buf-([0-9]{1,16})$/.exec(bufferId)
+  if (m)
+    return m[1]
+  const safe = String(bufferId).replace(/[^A-Za-z0-9_.-]/g, '-')
+    .replace(/^[^A-Za-z0-9]+/, '') || 'buf'
+  if (safe.length <= 12) {
+    if (/^[0-9]+$/.test(safe))
+      return 'id-' + safe
+    return safe
+  }
+  const tail = sha256('trich-opencode-name-buffer:' + bufferId).slice(0, 4)
+  return safe.slice(0, 7) + '-' + tail
+}
 
-  return 'trich-opencode-' + ctx + '-' + buf + '-' + digest
+function expectedBufferContainerName(runtime, context, bufferId) {
+  const buf = validateIdentity(bufferId, '--buffer-id')
+
+  return CODE_CONTAINER_PREFIX + containerOwnerToken(runtime, context) + '-'
+    + bufferNameToken(buf)
 }
 
 function bufferIdentityStart(opts) {
@@ -4386,6 +4411,13 @@ function safeLabelPath(work) {
 }
 
 function scannedNameMatches(runtime, name, context, bufferId) {
+  if (name.startsWith('trich-code-')) {
+    if (bufferId == null)
+      return name == expectedContainerName(runtime, context)
+    return name == expectedBufferContainerName(runtime, context, bufferId)
+  }
+  // Legacy long `trich-opencode-...` names remain scannable for cleanup of
+  // containers created before the compact naming scheme.
   if (name.startsWith('trich-opencode-') == false)
     return true
   if (bufferId == null) {

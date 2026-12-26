@@ -41,6 +41,8 @@ cat >"$C203_FIXTURE" <<'FIX'
 {"type":"session.model.selected","data":{"sessionID":"ses_main","model":{"id":"claude-sonnet-4","providerID":"anthropic","variant":"high"}}}
 {"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0},"created":1700000000000}
 {"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","ordinal":0,"text":"Assistant reply"}}
+{"type":"session.text.started","data":{"sessionID":"ses_main","assistantMessageID":"msg_2","ordinal":0},"created":1700000000001}
+{"type":"session.text.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_2","ordinal":0,"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"},"created":1700000000001}
 {"type":"session.step.ended","data":{"sessionID":"ses_main","assistantMessageID":"msg_1","tokens":{"input":1000,"output":200,"reasoning":50,"cache":{"read":300,"write":50}}},"created":1700000000001}
 {"type":"session.idle","data":{"sessionID":"ses_main"}}
 FIX
@@ -100,7 +102,9 @@ run_c203_host() {
 
 # Probe active pane/viewport geometry, then generate pointer/select script.
 # Rows: 0 user, 1 user-meta (⚡build + date), 2 text, 3 text-meta (date +
-# model `claude-sonnet-4:high`), 4 status; fixed created 1700000000000.
+# model `claude-sonnet-4:high`), then the second 100-column assistant text
+# wraps into N rows (pane cols - 3), its text-meta footer, status last; fixed
+# created 1700000000000.
 cat >"$C203_DIR/probe.txt" <<'EOS'
 focus ses_main
 pointer-move 10 10
@@ -184,10 +188,23 @@ const userTextRight = Math.round(userBorderX1 - (3 + 8) * scale)
 // Content-sized boxes: user prompt is 18 cols, assistant reply is 15 cols.
 const userBgLeft = Math.round(userBorderX1 - 19 * scale - 18 * cell)
 const assistantBgRight = Math.round(textX0 + 15 * cell + 8 * scale)
+// Long assistant response wraps at wrap width = pane cols - 3 (100 x cells).
+const wrapW = Math.max(4, pcols - 3)
+const longRows = Math.ceil(100 / wrapW)
+const statusRowIndex = 5 + longRows
+const longBgRight = Math.min(Math.round(textX0 + wrapW * cell + 8 * scale),
+                             Math.round(textX1 - scale))
+// Status-row model is centred in the pane ("claude-sonnet-4:high" = 20 cols).
+const statusModelX0 = Math.round(x0Px + (textX1 - x0Px) / 2 - 10 * cell)
+const statusModelX1 = Math.round(statusModelX0 + 20 * cell)
 fs.writeFileSync(process.argv[5], JSON.stringify({
-  cell, lineH, scale,
+  cell, lineH, scale, hasChrome,
   textX0, textX1,
   x0Px, userBgLeft, assistantBgRight,
+  wrapW, longRows, longBgRight,
+  modelineRowY0: Math.round(top + py * lineH),
+  modelineRowY1: Math.round(top + (py + 1) * lineH),
+  statusModelX0, statusModelX1,
   userRowY0: Math.round(top + (py + hasChrome + 0) * lineH),
   userRowY1: Math.round(top + (py + hasChrome + 1) * lineH),
   userMetaRowY0: Math.round(top + (py + hasChrome + 1) * lineH),
@@ -196,8 +213,9 @@ fs.writeFileSync(process.argv[5], JSON.stringify({
   assistantRowY1: Math.round(top + (py + hasChrome + 3) * lineH),
   assistantMetaRowY0: Math.round(top + (py + hasChrome + 3) * lineH),
   assistantMetaRowY1: Math.round(top + (py + hasChrome + 4) * lineH),
-  statusRowY0: Math.round(top + (py + hasChrome + 4) * lineH),
-  statusRowY1: Math.round(top + (py + hasChrome + 5) * lineH),
+  longRowY0: Math.round(top + (py + hasChrome + 4) * lineH),
+  statusRowY0: Math.round(top + (py + hasChrome + statusRowIndex) * lineH),
+  statusRowY1: Math.round(top + (py + hasChrome + statusRowIndex + 1) * lineH),
   userBorderX0, userBorderX1, userTextRight,
   tokenX0: Math.round(textX1 - scale - 9 * cell),
   tokenX1: Math.round(textX1 - scale),
@@ -387,13 +405,34 @@ if (innerTextInk < 30) fail('tooltip inner text ink missing: ' + innerTextInk)
 
 // Assistant text-meta row 3 must actually render its model name beyond the
 // date span, proving the model-hover step 4 was over real non-date text.
-let modelInk = 0
+// Bred colours agent/model identifiers with --clr-nb3 (Solarized red #dc322f).
+const nb3 = [ 0xdc, 0x32, 0x2f ]
+let modelInk = 0, modelNb3 = 0
 for (let y = geom.assistantMetaRowY0; y < geom.assistantMetaRowY1; y++)
   for (let x = geom.modelX0; x < geom.modelX1; x++) {
     const p = at(baseline, x, y)
     if (!(p[0] === 0 && p[1] === 43 && p[2] === 54)) modelInk++
+    if (same(p, nb3)) modelNb3++
   }
 if (modelInk < 10) fail('model text ink missing on assistant text-meta row: ' + modelInk)
+if (modelNb3 < 10)
+  fail('assistant meta model is not nb3 red: nb3=' + modelNb3 + ' ink=' + modelInk)
+// Code modeline agent control ("⚡build") uses nb3 too.
+let modelineNb3 = 0
+if (geom.hasChrome) {
+  for (let y = geom.modelineRowY0; y < geom.modelineRowY1; y++)
+    for (let x = geom.x0Px; x < geom.textX1; x++)
+      if (same(at(baseline, x, y), nb3)) modelineNb3++
+  if (modelineNb3 < 10)
+    fail('Code modeline agent name is not nb3 red: nb3=' + modelineNb3)
+}
+// Under-bar status model name uses nb3 red.
+let statusModelNb3 = 0
+for (let y = geom.statusRowY0; y < geom.statusRowY1; y++)
+  for (let x = geom.statusModelX0; x < geom.statusModelX1; x++)
+    if (same(at(baseline, x, y), nb3)) statusModelNb3++
+if (statusModelNb3 < 10)
+  fail('Code status model name is not nb3 red: nb3=' + statusModelNb3)
 // Bottom-right token/context strip uses step tokens (1000+200+50+300+50=1600)
 // and the fixture model catalog context limit (claude-sonnet-4 = 200000).
 if (!/^info host_code_tokens .* tokens=1600 context_limit=200000 text="T:1600 1%"/m.test(
@@ -479,6 +518,27 @@ if (!same(beyondPx, paneBg))
        Math.floor((geom.assistantRowY0 + geom.assistantRowY1) / 2) +
        ' boxes=' + JSON.stringify(geom))
 
+// Long regular assistant responses wrap inside their boxes: each wrapped
+// row has text ink and the box covers the wrap width (not clipped at pane).
+for (let k = 0; k < geom.longRows; k++) {
+  const y0 = geom.longRowY0 + k * geom.lineH
+  const y1 = Math.round(y0 + geom.lineH)
+  let ink = 0
+  let bgMax = -1
+  for (let y = y0; y < y1; y++) {
+    for (let x = Math.floor(geom.textX0); x < Math.floor(geom.textX1); x++) {
+      const p = at(baseline, x, y)
+      if (p[0] === 0x93 && p[1] === 0xa1 && p[2] === 0xa1) ink++
+      if (same(p, statusBg) && x > bgMax) bgMax = x
+    }
+  }
+  if (ink < 10)
+    fail('wrapped assistant row ' + k + ' has no text ink: ' + ink)
+  if (Math.abs(bgMax - (geom.longBgRight - 1)) > 2 * geom.scale)
+    fail('wrapped assistant row ' + k + ' box right mismatch: ' + bgMax +
+         ' expected ' + (geom.longBgRight - 1))
+}
+
 // User message text aligns to the inner pad before the right role border
 // (no extra 2-cell right gap): its last ink is within one cell of the edge.
 let userTextMaxX = -1
@@ -509,7 +569,7 @@ for (let y = geom.statusRowY0; y < geom.statusRowY1; y++) {
 if (tokenInk < 10 || tokenMaxX < geom.tokenX1 - 2 * cell)
   fail('bottom-right token/context strip ink missing: ink=' + tokenInk +
        ' maxX=' + tokenMaxX + ' region=' + geom.tokenX0 + '..' + geom.tokenX1)
-console.log('  Code meta tooltip/date-only hover/help cursor/0.9x font/padding/border/compact boxes/tokens assertions PASS')
+console.log('  Code meta tooltip/date-only hover/help cursor/nb3 names/0.9x font/padding/border/compact boxes/wrap/tokens assertions PASS')
 NODE
 
 if grep -Fq "$C203_TOKEN_VALUE" "$C203_DIR"/*.out "$C203_DIR"/*.err \

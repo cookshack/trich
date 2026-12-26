@@ -752,6 +752,7 @@ func (s *contextService) buildRestoreFile() restoreFile {
 					Blocked: pr.Blocked,
 				}
 				if ext.rowExplicit {
+					s.syncExternalWrapWidthsForRec(rec)
 					rows, _ := buildExternalRows(ext)
 					if idx, ok := ext.rowSelectionIndex(rows); ok {
 						row := idx
@@ -4427,6 +4428,7 @@ func (s *contextService) markReattachAttached(rec *serviceViewRec) bool {
 	}
 	ext.refreshDerived()
 	if ext.rowExplicit {
+		s.syncExternalWrapWidthsForRec(rec)
 		rows, _ := buildExternalRows(ext)
 		ext.reconcileRowSelection(rows)
 	}

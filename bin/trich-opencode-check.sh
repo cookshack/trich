@@ -1161,9 +1161,8 @@ CTX4=ctx-foreign
 FOREIGN_NAME=$(node -e '
 const crypto=require("crypto");
 const [rt,ctx]=process.argv.slice(1);
-const safe=String(ctx).replace(/[^A-Za-z0-9_.-]/g,"-").replace(/^[^A-Za-z0-9]+/,"").slice(0,20)||"ctx";
-const h=crypto.createHash("sha256").update("trich-opencode-name:"+rt+"\0"+ctx).digest("hex").slice(0,12);
-process.stdout.write("trich-opencode-"+safe+"-"+h)
+const h=parseInt(crypto.createHash("sha256").update("trich-opencode-name:"+rt+"\0"+ctx).digest("hex").slice(0,8),16)%10000000;
+process.stdout.write("trich-code-"+String(h).padStart(7,"0"))
 ' "$RT4" "$CTX4")
 node - "$STATE4/containers.json" "$FOREIGN_NAME" <<'EOF'
 const fs = require('fs')
@@ -2412,12 +2411,15 @@ node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[
 RT_RES_INC="$TMP/rt-resume-inc"
 mkdir -p "$RT_RES_INC/opencode/buffers/buf-inc"
 chmod 700 "$RT_RES_INC" "$RT_RES_INC/opencode" "$RT_RES_INC/opencode/buffers" "$RT_RES_INC/opencode/buffers/buf-inc"
-node - "$RT_RES_INC/opencode/buffers/buf-inc/server.json" "$WORK_A" <<'EOF'
+node - "$RT_RES_INC/opencode/buffers/buf-inc/server.json" "$WORK_A" "$RT_RES_INC" <<'EOF'
 const fs = require('fs')
-const [ f, work ] = process.argv.slice(2)
+const crypto = require('crypto')
+const [ f, work, rt ] = process.argv.slice(2)
+const owner = parseInt(crypto.createHash('sha256').update('trich-opencode-name:' + rt + '\0ctx').digest('hex').slice(0, 8), 16) % 10000000
+const container = 'trich-code-' + String(owner).padStart(7, '0') + '-buf-inc'
 fs.writeFileSync(f, JSON.stringify({
   url: 'http://127.0.0.1:45999', port: 45999, pid: 1,
-  container: 'trich-opencode-ctx-buf-inc-123456789012', runtime: 'docker',
+  container, runtime: 'docker',
   work, context: 'ctx', image: 'opencode-bred', version: '2.4.4',
   buffer_id: 'buf-inc', workspace_id: 'ws-inc',
 }, null, 2) + '\n', { mode: 0o600 })
@@ -2442,15 +2444,18 @@ for bad in badsecret badmount; do
   chmod 700 "$RT_RES_BAD" "$RT_RES_BAD/opencode" "$RT_RES_BAD/opencode/buffers" \
     "$RT_RES_BAD/opencode/buffers/buf-$bad"
 done
-node - "$RT_RES_BAD/opencode/buffers" "$WORK_A" <<'EOF'
+node - "$RT_RES_BAD/opencode/buffers" "$WORK_A" "$RT_RES_BAD" <<'EOF'
 const fs = require('fs')
 const path = require('path')
-const [ base, work ] = process.argv.slice(2)
+const crypto = require('crypto')
+const [ base, work, rt ] = process.argv.slice(2)
+const owner = parseInt(crypto.createHash('sha256').update('trich-opencode-name:' + rt + '\0ctx').digest('hex').slice(0, 8), 16) % 10000000
 const mk = (id, extra) => {
   const mounts = [ { path: 'relative:bad', ro: 0 } ]
+  const token = id.length <= 12 ? id : id.slice(0, 7) + '-' + crypto.createHash('sha256').update('trich-opencode-name-buffer:' + id).digest('hex').slice(0, 4)
   const meta = {
     url: 'http://127.0.0.1:45999', port: 45999, pid: 1,
-    container: 'trich-opencode-ctx-' + id + '-123456789012', runtime: 'docker',
+    container: 'trich-code-' + String(owner).padStart(7, '0') + '-' + token, runtime: 'docker',
     work, context: 'ctx', image: 'opencode-bred', version: '2.4.4',
     buffer_id: id, workspace_id: 'ws-' + id,
     worktree: '/tmp/wt', data_dir: '/tmp/data', auth_path: '/tmp/auth', home: '/tmp',

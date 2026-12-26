@@ -1413,7 +1413,11 @@ objects live in `layout` and `domain`:
   are delivered through the same serialized loop, update the affected external
   view (and parent/subagent lanes/attention), increment `seq`, and publish an
   update snapshot with audit `{source:"opencode", actor:"adapter:<name>"}`.
-  External views additively expose `last_tokens` (latest session
+  External Code transcript rows wrap regular `user`, `text` and `reasoning`
+  message lines to the pane width (wrap width = pane columns - 3, reserving
+  the host Code box inset/border/padding); wrapped continuation rows keep the
+  part's `kind`/meta footer and unique `:<n>` row ids, and rebuild when the pane
+  width changes. External views additively expose `last_tokens` (latest session
   `session.step.ended` token sum: input+output+reasoning+cache.read+cache.write,
   ignoring zero totals) and `context_limit` (selected model's catalog
   `limit.context`, seeded from fixture models and remembered from

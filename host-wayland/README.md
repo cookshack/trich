@@ -1674,14 +1674,22 @@ inside the 3px right role border (no extra 2-cell right gap). User, assistant
 and reasoning message background highlights wrap their content width like
 Bred message boxes (multiline blocks use the widest line; a short message gets
 a compact fill instead of a full-pane bar, making adjacent messages easier to
-tell apart). Agent names show
+tell apart). Regular user/assistant/reasoning message text wraps inside that
+box at the pane width (service-side wrap width = pane cols - 3; wrapped
+continuation rows keep the same colour, box width and scroll/selection row
+model), so long agent responses no longer clip at the pane edge. Agent names show
 Bred's Unicode `⚡` (`Util.iconAgent()`, U+26A1, 1 monospace advance) beside
 the Code modeline agent control, user-message agent/date footer and
 agent/model picker headers (`⚡ Code agent`, `⚡ Code model...`). Code message
 metadata rows (`user-meta`, `text-meta`, `reasoning-meta`: the date/model
 footer lines) render at 0.9x the buffer font like Bred (unit helpers
 `host_code_meta_font_scale`/`host_code_meta_font_px`); the user-meta footer
-uses `⚡<agent>  <date>`. The Code under-bar status/model row keeps normal
+uses `⚡<agent>  <date>`. Bred's `--clr-nb3` accent (palette error/red) colours the
+Code modeline agent name (`⚡<agent>`), the assistant metadata-row model name
+and the under-bar status model name so build/plan and model identifiers stand
+out, while dates keep their role accent and the status OK/busy glyph its
+status colour. Agent/model/variant picker selection uses the row fill plus
+`text_emph` colour without a `"> "` row prefix. The Code under-bar status/model row keeps normal
 buffer size and adds Bred's right-aligned token/context strip (`T:<tokens>`,
 `T:<tokens> <pct>%`, or `0%` when a context limit is known) from additive
 `external.last_tokens`/`external.context_limit`; service `session.step.ended`
@@ -1706,10 +1714,12 @@ y=... w=... h=... text_x=... text_y=... text_w=... text_h=... border=...
 pad=... font_px=... scale=... source=hover`; tooltip visibility/text/geometry
 is included in scene row hashes. `tests/203-code-tooltip-meta.sh` covers the
 bottom overlay pixels/log/geometry, date-only hover (model/agent/text no-op),
-help cursor on date spans with default cursor on model/text rows, compact
-content-sized user/assistant highlights, token/context strip values,
-inline-date frame preservation, hover off restoration, action-less selection
-PPM equality, 0.9x meta glyph width, partial/full parity and token non-leak.
+help cursor on date spans with default cursor on model/text rows, nb3 modeline
+agent/status/meta model colours, compact content-sized user/assistant
+highlights, long-response wrapping into multiple boxed rows, token/context
+strip values, inline-date frame preservation, hover off restoration,
+action-less selection PPM equality, 0.9x meta glyph width, partial/full parity
+and token non-leak.
 `tests/204-code-busy-wave.sh` covers the theme-blue busy wave in dark and
 modern-dark palettes.
 

@@ -391,6 +391,13 @@ structured `supervisor_unavailable` with no mutation. `--opencode-url` and
 `--opencode-fixture` remain explicit static/manual/test fallbacks and keep
 precedence for normal creates when configured.
 
+Container names are compact and Bred-like: per-buffer containers are
+`trich-code-<7-digit owner token>-<buffer token>` (generated `buf-N` ids use
+just `N`, so a typical name is `trich-code-1234567-1`), and legacy runtime
+containers are `trich-code-<7-digit owner token>`. Ownership still comes from
+the `trich.runtime`/`trich.context`/`trich.work`/`trich.buffer`/`trich.workspace`
+labels; old `trich-opencode-...` names remain scannable for cleanup/prune.
+
 Container PID 1 init rule: default runs of the `opencode-bred` image keep its
 `ENTRYPOINT ["/usr/bin/tini", "--", "opencode"]` as PID 1 and pass no runtime
 `--init` (no double init). Docker/Podman `--entrypoint` replaces that image

@@ -2689,6 +2689,7 @@ func (s *contextService) handleCodeRowOp(req *JsonVal, id any, audit *auditMeta)
 		s.respondError(id, code, msg, audit, nil)
 		return
 	}
+	s.syncExternalWrapWidthsForRec(rec)
 	ext := rec.External
 	rows, _ := buildExternalRows(ext)
 	if len(rows) == 0 {

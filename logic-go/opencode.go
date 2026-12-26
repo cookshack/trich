@@ -691,6 +691,9 @@ type externalViewState struct {
 	renderCache *externalRenderCache
 	dirtyParts  []*externalPart
 	viewGen     uint64
+	// wrapCols is the pane-aware wrap width for regular message text; 0
+	// disables wrapping (direct/unit use). Set by the service from pane cols.
+	wrapCols int
 }
 
 func newExternalViewState(viewID, sessionID, parentID, lane, laneKind, title, agent string) *externalViewState {
