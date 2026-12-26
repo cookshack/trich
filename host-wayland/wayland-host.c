@@ -2567,6 +2567,10 @@ man_script_done:
     if (host_about_script(h, rest) != 0)
       return -1;
   }
+  else if (strcmp(cmd, "test-buf") == 0 || strcmp(cmd, "testbuf") == 0) {
+    if (host_test_buf_script(h, rest) != 0)
+      return -1;
+  }
   else if (strcmp(cmd, "describe-command") == 0) {
     if (host_describe_command_script(h, rest) != 0)
       return -1;

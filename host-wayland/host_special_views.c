@@ -12724,12 +12724,19 @@ static int host_test_buf_build_geom(Host *h, const ServicePane *p,
                                     int x1, int y1, int content_y0,
                                     int content_rows, HostTestBufHit *g) {
   int scroll = 0;
+  int s;
 
   if (!h || !g)
     return 0;
   memset(g, 0, sizeof(*g));
   g->p = p;
   snprintf(g->pane, sizeof(g->pane), "%s", pane_id ? pane_id : "local");
+  s = h->scale > 0 ? h->scale : 1;
+  /* Match the host pane text origin (4 logical px left inset; the script
+   * click grid uses the same origin for non-editable buffers). */
+  x0 += 4 * s;
+  if (x0 >= x1)
+    x0 = x1 > 0 ? x1 - 1 : 0;
   g->x0 = x0;
   g->x1 = x1;
   g->y0 = y0;
@@ -12864,24 +12871,98 @@ static const HostTestBufTarget *host_test_buf_hit_geom(
   return host_test_buf_target_at(&g->lay, g->scroll, row, col);
 }
 
+static int host_test_buf_active_geom(Host *h, HostTestBufHit *g) {
+  const ServiceView *v;
+  const ServicePane *p = NULL;
+  int s;
+  int W;
+  int x0, x1, y0, y1;
+  int content_y0, content_rows;
+
+  if (!h || !g)
+    return 0;
+  s = h->scale > 0 ? h->scale : 1;
+  W = h->width * s;
+  v = h->svc ? service_client_view(h->svc) : NULL;
+  if (v && v->n_panes > 0) {
+    p = service_active_pane(v);
+    if (!p || !p->id || !host_special_has_pane(h, p->id))
+      p = host_special_target_pane(h);
+    if (!p || !p->id)
+      return 0;
+    x0 = h->margin_px + (int)llround((double)p->x * h->cell_w);
+    x1 = h->margin_px +
+         (int)llround((double)(p->x + p->cols) * h->cell_w);
+    y0 = h->content_top + p->y * h->line_h;
+    y1 = h->content_top + (p->y + p->rows) * h->line_h;
+    content_rows = host_pane_content_rows(h, p);
+    if (content_rows < 1)
+      content_rows = 1;
+    content_y0 = y0 + host_pane_modeline_rows(h, p) * h->line_h;
+    if (h->host_prompt_active && host_prompt_is_yesno(h->host_prompt_kind) &&
+        p == host_confirm_pane(h)) {
+      int shift = host_confirm_shift_rows(h, p);
+
+      content_y0 += shift * h->line_h;
+      content_rows -= shift;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+    else if (host_prompt_inline_goto_line(h) && p == service_active_pane(v)) {
+      content_y0 += h->line_h;
+      content_rows -= 1;
+      if (content_rows < 1)
+        content_rows = 1;
+    }
+  }
+  else {
+    x0 = h->margin_px;
+    x1 = W - h->margin_px;
+    y0 = h->content_top;
+    y1 = h->status_top;
+    content_y0 = host_local_content_y0(h);
+    content_rows = host_local_content_rows(h);
+    if (content_rows < 1)
+      content_rows = 1;
+  }
+  if (x0 < 0)
+    x0 = 0;
+  if (x1 > W)
+    x1 = W;
+  if (y0 < h->content_top)
+    y0 = h->content_top;
+  if (y1 > h->status_top)
+    y1 = h->status_top;
+  if (x1 <= x0 || y1 <= y0)
+    return 0;
+  if (content_y0 < y0)
+    content_y0 = y0;
+  {
+    char pane_id[HOST_TEST_BUF_PANE_CAP];
+
+    host_test_buf_pane_key(h, p, pane_id, sizeof(pane_id));
+    return host_test_buf_build_geom(h, p, pane_id, x0, y0, x1, y1,
+                                    content_y0, content_rows, g);
+  }
+}
+
 static void host_test_buf_log_status(Host *h, const char *event,
                                      const char *source, int refreshed) {
   HostTestBufHit g;
-  const ServicePane *p;
-  char pane[HOST_TEST_BUF_PANE_CAP];
+  int ok;
 
   if (!h)
     return;
-  p = host_special_target_pane(h);
-  host_test_buf_pane_key(h, p, pane, sizeof(pane));
-  if (p && host_test_buf_build_geom(h, p, pane, 0, 0, 80, 20, 0, 10, &g)) {
-    /* layout only; actual geometry is recomputed on draw/hit */
-  }
-  else {
+  ok = host_test_buf_active_geom(h, &g);
+  if (!ok) {
     HostTestBufLayout lay;
+    char pane[HOST_TEST_BUF_PANE_CAP];
 
+    host_test_buf_pane_key(h, host_special_target_pane(h), pane,
+                           sizeof(pane));
     host_test_buf_build_layout(h, pane, 80, &lay);
     memset(&g, 0, sizeof(g));
+    snprintf(g.pane, sizeof(g.pane), "%s", pane);
     g.lay = lay;
     g.content_rows = 10;
     g.scroll = h->testbuf.scroll;
@@ -12889,25 +12970,62 @@ static void host_test_buf_log_status(Host *h, const char *event,
   printf("info test_buf_%s active=1 pane=%s cols=%d lines=%d section_rows=%d "
          "scroll=%d rows=%d move=%s move_count=%d resizes=%d hover=%s "
          "refreshed=%d source=%s\n",
-         event ? event : "status", pane, g.lay.content_cols,
-         g.lay.total_rows, g.lay.total_rows, h->testbuf.scroll,
-         g.content_rows, h->testbuf.move_right ? "right" : "left",
-         h->testbuf.move_count, h->testbuf.resizes_n,
+         event ? event : "status", g.pane[0] ? g.pane : "-",
+         g.lay.content_cols, g.lay.total_rows, g.lay.total_rows,
+         h->svc ? g.scroll : h->testbuf.scroll, g.content_rows,
+         h->testbuf.move_right ? "right" : "left", h->testbuf.move_count,
+         h->testbuf.resizes_n,
          host_test_buf_target_name(h->testbuf.hover_kind),
          refreshed, source ? source : "");
   fflush(stdout);
 }
 
 static void host_test_buf_log_sections(Host *h, const char *source) {
+  HostTestBufHit g;
   HostTestBufLayout lay;
 
   if (!h)
     return;
-  host_test_buf_build_layout(h, "local", 80, &lay);
+  if (!host_test_buf_active_geom(h, &g)) {
+    host_test_buf_build_layout(h, "local", 80, &lay);
+  }
+  else
+    lay = g.lay;
   printf("info test_buf_sections intro=1 circle=1 nested=2 resize=1 move=1 "
          "icons=3 design=2 swatches=3 picker=3 alpha=26 end=1 "
-         "total_rows=%d swatches_stacked=%d source=%s\n",
-         lay.total_rows, lay.swatches_stacked, source ? source : "");
+         "total_rows=%d swatches_stacked=%d intro_row=%d circle_row=%d "
+         "nested_div_row=%d nested_js_row=%d resize_row=%d resize_w=%d "
+         "resize_h=%d move_row=%d icons_row=%d design_row=%d picker_row=%d "
+         "alpha_row=%d end_row=%d source=%s\n",
+         lay.total_rows, lay.swatches_stacked, lay.intro_row, lay.circle_row,
+         lay.nested_div_row, lay.nested_js_row, lay.resize_row, lay.box_w,
+         lay.box_h, lay.move_row, lay.icons_row, lay.design_row,
+         lay.picker_row, lay.alpha_row, lay.end_row,
+         source ? source : "");
+  fflush(stdout);
+}
+
+static void host_test_buf_log_geometry(Host *h, const char *source) {
+  HostTestBufHit g;
+  int i;
+
+  if (!h || !host_test_buf_active_geom(h, &g))
+    return;
+  printf("info test_buf_geometry pane=%s x0=%d y0=%d x1=%d content_y0=%d "
+         "content_bottom=%d cols=%d rows=%d cell=%.2f line_h=%d scroll=%d "
+         "scale=%d focused=1 source=%s\n",
+         g.pane[0] ? g.pane : "-", g.x0, g.y0, g.x1, g.content_y0,
+         g.content_bottom, g.lay.content_cols, g.content_rows,
+         h->cell_w, h->line_h, g.scroll, h->scale > 0 ? h->scale : 1,
+         source ? source : "");
+  for (i = 0; i < g.lay.n_targets; i++) {
+    const HostTestBufTarget *t = &g.lay.targets[i];
+
+    printf("info test_buf_target name=%s section=%d row0=%d row1=%d col0=%d "
+           "col1=%d pane=%s source=%s\n",
+           t->name, t->section, t->row0, t->row1, t->col0, t->col1,
+           g.pane[0] ? g.pane : "-", source ? source : "");
+  }
   fflush(stdout);
 }
 
@@ -13011,10 +13129,11 @@ int host_test_buf_open(Host *h, const char *source) {
     if (p)
       host_test_buf_pane_key(h, p, pane, sizeof(pane));
   }
-  if (host_test_buf_build_geom(h, p, pane, 0, 0, 800, 400, 0, 20, &g)) {
-    /* layout computed for status */
+  if (host_test_buf_active_geom(h, &g)) {
+    h->testbuf.last_lines = g.lay.total_rows;
+    snprintf(pane, sizeof(pane), "%s", g.pane);
   }
-  {
+  else {
     HostTestBufLayout lay;
 
     host_test_buf_build_layout(h, pane, 80, &lay);
@@ -13022,12 +13141,15 @@ int host_test_buf_open(Host *h, const char *source) {
   }
   printf("info test_buf_open ok=1 active=1 pane=%s lines=%d scroll=%d "
          "move=%s refreshed=%d source=%s\n",
-         pane, h->testbuf.last_lines, h->testbuf.scroll,
+         pane, h->testbuf.last_lines,
+         h->svc ? ((g.content_rows > 0) ? g.scroll : h->testbuf.scroll)
+                : h->testbuf.scroll,
          h->testbuf.move_right ? "right" : "left", was ? 1 : 0,
          source ? source : "");
   fflush(stdout);
   host_test_buf_log_status(h, "status", source ? source : "open", was ? 1 : 0);
   host_test_buf_log_sections(h, source ? source : "open");
+  host_test_buf_log_geometry(h, source ? source : "open");
   host_test_buf_log_tokens(h, source ? source : "open");
   h->redraw_needed = 1;
   return 1;
@@ -13135,7 +13257,7 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
     h->redraw_needed = 1;
     return 1;
   case HOST_TEST_BUF_TARGET_MOVE_BOX:
-    host_test_buf_move_toggle(h, src);
+    (void)host_execute_named(h, "move", src, "run");
     host_test_buf_log_action(h, t, "move", g.pane, src, 1, 0);
     h->redraw_needed = 1;
     return 1;
@@ -13178,16 +13300,21 @@ int host_test_buf_pointer_click(Host *h, double lx, double ly,
     return 1;
   case HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT:
   case HOST_TEST_BUF_TARGET_DIR_ICON_DARK:
-  case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
-  case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
   case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT:
   case HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK:
-    host_test_buf_log_action(h, t,
-                             t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT ||
-                                     t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_DARK
-                                 ? "dir-icon" : "dir-nav",
-                             g.pane, src, 1, 0);
+    host_test_buf_log_action(
+        h, t,
+        (t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT ||
+         t->kind == HOST_TEST_BUF_TARGET_DIR_ICON_DARK)
+            ? "dir-icon" : "dir-nav",
+        g.pane, src, 1, 0);
     (void)host_execute_named(h, "open dir", src, "run");
+    h->redraw_needed = 1;
+    return 1;
+  case HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT:
+  case HOST_TEST_BUF_TARGET_DIR_NAV_DARK:
+    host_test_buf_log_action(h, t, "dir-nav", g.pane, src, 1, 0);
+    (void)host_execute_named(h, "goto home", src, "run");
     h->redraw_needed = 1;
     return 1;
   default:
@@ -13413,7 +13540,7 @@ int host_test_buf_scroll_by(Host *h, int delta, const char *source) {
     return 0;
   p = host_special_target_pane(h);
   host_test_buf_pane_key(h, p, pane, sizeof(pane));
-  if (!host_test_buf_build_geom(h, p, pane, 0, 0, 800, 400, 0, 20, &g)) {
+  if (!host_test_buf_active_geom(h, &g)) {
     HostTestBufLayout lay;
 
     host_test_buf_build_layout(h, pane, 80, &lay);
@@ -13426,9 +13553,7 @@ int host_test_buf_scroll_by(Host *h, int delta, const char *source) {
   }
   rows = g.content_rows;
   max_scroll = g.lay.total_rows > rows ? g.lay.total_rows - rows : 0;
-  before = h->svc ? (p && p->first_line >= 0 ? p->first_line
-                                             : h->testbuf.scroll)
-                  : h->testbuf.scroll;
+  before = h->svc ? g.scroll : h->testbuf.scroll;
   h->testbuf.scroll = before;
   {
     long long want = (long long)before + (long long)delta;
@@ -13541,6 +13666,93 @@ int host_test_buf_key(Host *h, const char *seq) {
   return 1;
 }
 
+int host_test_buf_script(Host *h, char *rest) {
+  char *c = rest;
+  char action[32];
+
+  if (!h)
+    return -1;
+  if (!split_script_word(&c, action, sizeof(action)))
+    return -1;
+  if (strcmp(action, "open") == 0) {
+    if (!host_test_buf_open(h, "script"))
+      return -1;
+  }
+  else if (strcmp(action, "close") == 0) {
+    if (h->svc)
+      host_builtin_close_ui(h, HOST_SPECIAL_VIEW_TEST_BUF, "script",
+                            "close");
+    else
+      host_test_buf_close_ui(h, "script", "close");
+  }
+  else if (strcmp(action, "bury") == 0) {
+    if (h->svc) {
+      HostCmdResult br = host_service_bury_action(h, "script");
+
+      if (br == HOST_CMD_FAILED || br == HOST_CMD_CONTEXT)
+        return -1;
+    }
+    else
+      host_test_buf_close_ui(h, "script", "bury");
+  }
+  else if (strcmp(action, "status") == 0) {
+    host_test_buf_log_status(h, "status", "script", 0);
+  }
+  else if (strcmp(action, "refresh") == 0 ||
+           strcmp(action, "reload") == 0) {
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    host_test_buf_log_status(h, "status", "script", 1);
+  }
+  else if (strcmp(action, "move") == 0 ||
+           strcmp(action, "toggle-move") == 0) {
+    if (!host_test_buf_active(h))
+      return -1;
+    (void)host_test_buf_move_toggle(h, "script");
+  }
+  else if (strcmp(action, "next") == 0 || strcmp(action, "down") == 0) {
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    host_test_buf_scroll_by(h, 1, "script");
+  }
+  else if (strcmp(action, "prev") == 0 || strcmp(action, "up") == 0) {
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    host_test_buf_scroll_by(h, -1, "script");
+  }
+  else if (strcmp(action, "page-down") == 0 ||
+           strcmp(action, "page-up") == 0) {
+    const ServicePane *p;
+    int body;
+
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    p = host_special_target_pane(h);
+    body = p ? host_pane_content_rows(h, p) : host_local_content_rows(h);
+    if (body > 1)
+      body--;
+    if (body < 1)
+      body = 1;
+    host_test_buf_scroll_by(h,
+                            strcmp(action, "page-down") == 0 ? body : -body,
+                            "script");
+  }
+  else if (strcmp(action, "top") == 0 || strcmp(action, "home") == 0) {
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    host_test_buf_scroll_by(h, -0x7fffffff, "script");
+  }
+  else if (strcmp(action, "bottom") == 0 || strcmp(action, "end") == 0) {
+    if (!host_test_buf_active(h) && !host_test_buf_open(h, "script"))
+      return -1;
+    host_test_buf_scroll_by(h, 0x7fffffff, "script");
+  }
+  else
+    return -1;
+  h->redraw_needed = 1;
+  return 0;
+}
+
 static void host_test_buf_close_ui(Host *h, const char *source,
                                    const char *action) {
   int lines = 0;
@@ -13549,12 +13761,20 @@ static void host_test_buf_close_ui(Host *h, const char *source,
   if (!host_test_buf_active(h))
     return;
   {
-    HostTestBufLayout lay;
+    HostTestBufHit g;
 
-    host_test_buf_build_layout(h, "local", 80, &lay);
-    lines = lay.total_rows;
+    if (host_test_buf_active_geom(h, &g)) {
+      lines = g.lay.total_rows;
+      scroll = h->svc ? g.scroll : h->testbuf.scroll;
+    }
+    else {
+      HostTestBufLayout lay;
+
+      host_test_buf_build_layout(h, "local", 80, &lay);
+      lines = lay.total_rows;
+      scroll = h->testbuf.scroll;
+    }
   }
-  scroll = h->testbuf.scroll;
   printf("info test_buf_close action=%s pane=%s lines=%d scroll=%d "
          "move=%s resizes=%d source=%s\n",
          action ? action : "close",
@@ -13612,8 +13832,8 @@ void host_test_buf_draw_pane(Host *h, ShmBuffer *b,
       g.scroll = 0;
     h->testbuf.scroll = g.scroll;
   }
-  host_test_buf_draw_rich(h, b, &g.lay, pane, x0, y0, x1, y1, content_y0,
-                          content_rows, g.scroll, focused);
+  host_test_buf_draw_rich(h, b, &g.lay, pane, g.x0, g.y0, g.x1, g.y1,
+                          content_y0, content_rows, g.scroll, focused);
 }
 
 void host_test_buf_draw_core(Host *h, ShmBuffer *b) {

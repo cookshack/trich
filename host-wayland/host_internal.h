@@ -4022,6 +4022,7 @@ int host_test_buf_open(Host *h, const char *source);
 int host_test_buf_scroll_by(Host *h, int delta, const char *source);
 int host_test_buf_page_key(Host *h, const char *seq, const char *source);
 int host_test_buf_key(Host *h, const char *seq);
+int host_test_buf_script(Host *h, char *rest);
 int host_test_buf_move_toggle(Host *h, const char *source);
 int host_test_buf_pointer_press(Host *h, double lx, double ly,
                                 const char *source);

@@ -2777,6 +2777,232 @@ static void test_startup_presentation_state(void) {
   free(h);
 }
 
+static const HostTestBufTarget *tb_find(const HostTestBufLayout *lay, int kind) {
+  int i;
+
+  for (i = 0; i < lay->n_targets; i++)
+    if (lay->targets[i].kind == kind)
+      return &lay->targets[i];
+  return NULL;
+}
+
+static void test_test_buf_helpers(void) {
+  HostTestBufLayout lay;
+  HostTestBufLayout narrow;
+  HostTestBufLayout moved;
+  const HostTestBufTarget *t;
+  const HostTestBufTarget *m0;
+  const HostTestBufTarget *m1;
+  Host h;
+  int id;
+  int colors[4];
+  HostColor c;
+  unsigned char pixels[64 * 64 * 4];
+  ShmBuffer b;
+  int kind;
+  int ink;
+  int x;
+  int y;
+
+  host_test_buf_layout_build(&lay, 80, 0, 0, 0);
+  CHECK_INT(lay.content_cols, 80, "testbuf layout cols");
+  CHECK_INT(lay.total_rows, 100, "testbuf layout total rows wide");
+  CHECK_INT(lay.swatches_stacked, 0, "testbuf swatches side by side wide");
+  CHECK_INT(lay.box_w, 50, "testbuf default box width");
+  CHECK_INT(lay.box_h, 4, "testbuf default box height");
+  CHECK(lay.n_targets >= 18, "testbuf layout target count");
+  t = tb_find(&lay, HOST_TEST_BUF_TARGET_INTRO_SPLIT);
+  CHECK(t != NULL, "testbuf intro split target");
+  if (t) {
+    CHECK_INT(host_test_buf_target_at(&lay, 0, t->row0, t->col0)->kind,
+              HOST_TEST_BUF_TARGET_INTRO_SPLIT, "testbuf hit split target");
+    CHECK_INT(host_test_buf_target_at(&lay, 1, t->row0 - 1, t->col0)->kind,
+              HOST_TEST_BUF_TARGET_INTRO_SPLIT, "testbuf hit scrolled target");
+    CHECK(host_test_buf_target_at(&lay, 0, t->row0, t->col1) == NULL,
+          "testbuf hit target right edge exclusive");
+    CHECK(host_test_buf_target_at(&lay, 0, t->row0 - 1, t->col0) == NULL,
+          "testbuf hit above target miss");
+  }
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_CIRCLE) != NULL,
+        "testbuf circle target");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_RESIZE_HANDLE) != NULL,
+        "testbuf resize handle target");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_MOVE_BOX) != NULL,
+        "testbuf move target");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_YELL_WORDS_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_YELL_WORDS_DARK) != NULL,
+        "testbuf design yell words targets both panels");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_YELL_BUTTON_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_YELL_BUTTON_DARK) != NULL,
+        "testbuf design yell button targets");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_SPLIT_CONTROL_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_SPLIT_CONTROL_DARK) != NULL,
+        "testbuf design split control targets");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_ICON_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_ICON_DARK) != NULL,
+        "testbuf design dir icon targets");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_DARK) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_LIGHT) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_DIR_NAV_ROOT_DARK) != NULL,
+        "testbuf design dir nav targets");
+  CHECK(tb_find(&lay, HOST_TEST_BUF_TARGET_NESTED_DIV) != NULL &&
+            tb_find(&lay, HOST_TEST_BUF_TARGET_NESTED_JS) != NULL,
+        "testbuf nested targets");
+  m0 = tb_find(&lay, HOST_TEST_BUF_TARGET_MOVE_BOX);
+  host_test_buf_layout_build(&moved, 80, 0, 0, 1);
+  CHECK_INT(moved.move_right, 1, "testbuf move layout right flag");
+  m1 = tb_find(&moved, HOST_TEST_BUF_TARGET_MOVE_BOX);
+  CHECK(m0 && m1 && m1->col0 > m0->col0,
+        "testbuf move target toggles left/right");
+
+  host_test_buf_layout_build(&narrow, 30, 0, 0, 0);
+  CHECK_INT(narrow.swatches_stacked, 1, "testbuf narrow stacks swatches");
+  CHECK(narrow.total_rows > lay.total_rows, "testbuf narrow taller");
+  host_test_buf_layout_build(&narrow, 10, 0, 0, 0);
+  CHECK(narrow.total_rows > 0 && narrow.n_targets > 0,
+        "testbuf tiny layout builds");
+  host_test_buf_box_default(80, &id, &kind);
+  CHECK_INT(id, 50, "testbuf box default wide w");
+  CHECK_INT(kind, 4, "testbuf box default wide h");
+  host_test_buf_box_default(6, &id, &kind);
+  CHECK(id >= 1 && kind == 4, "testbuf box default tiny clamps");
+
+  CHECK_STR(host_test_buf_token_name(0), "--theme-clr-base03",
+            "testbuf token 0");
+  CHECK_STR(host_test_buf_token_name(14), "--theme-clr-green",
+            "testbuf token 14");
+  CHECK_STR(host_test_buf_token_name(15), "--clr-text", "testbuf token 15");
+  CHECK_STR(host_test_buf_token_name(32), "--clr-scroll-fill",
+            "testbuf token 32");
+  CHECK_STR(host_test_buf_token_name(-1), "", "testbuf token negative");
+  CHECK_STR(host_test_buf_token_name(33), "", "testbuf token out of range");
+
+  memset(&h, 0, sizeof(h));
+  for (id = 0; id < 4; id++) {
+    const HostPalette *pal;
+    int uniq = 0;
+    int j;
+
+    h.palette_id = id;
+    pal = host_palette(&h);
+    CHECK(host_test_buf_token_color(pal, 0).r == pal->background.r &&
+              host_test_buf_token_color(pal, 0).g == pal->background.g &&
+              host_test_buf_token_color(pal, 0).b == pal->background.b,
+          "testbuf token base03 maps background");
+    CHECK(host_test_buf_token_color(pal, 6).r == pal->text_emph.r &&
+              host_test_buf_token_color(pal, 6).g == pal->text_emph.g &&
+              host_test_buf_token_color(pal, 6).b == pal->text_emph.b,
+          "testbuf token base3 maps text_emph");
+    CHECK(host_test_buf_token_color(pal, 7).r ==
+                  pal->syntax[SYN_CONSTANT].r &&
+              host_test_buf_token_color(pal, 24).r ==
+                  pal->syntax[SYN_STRING].r &&
+              host_test_buf_token_color(pal, 25).r ==
+                  pal->syntax[SYN_KEYWORD].r,
+          "testbuf theme/clr tokens map palette syntax");
+    CHECK(host_test_buf_token_color(pal, 28).r == pal->cursor.r &&
+              host_test_buf_token_color(pal, 32).r == pal->pane_divider.r,
+          "testbuf clr point/scroll tokens map palette");
+    for (j = 0; j < HOST_TEST_BUF_SWATCH_ROWS; j++) {
+      HostColor cj = host_test_buf_token_color(pal, j);
+      int k;
+      int seen = 0;
+
+      for (k = 0; k < j; k++) {
+        HostColor ck = host_test_buf_token_color(pal, k);
+
+        if (ck.r == cj.r && ck.g == cj.g && ck.b == cj.b)
+          seen = 1;
+      }
+      if (!seen)
+        uniq++;
+    }
+    colors[id] = uniq;
+    CHECK(uniq >= 8, "testbuf swatches distinct across palette");
+  }
+  CHECK(colors[0] > 0 && colors[1] > 0 && colors[2] > 0 && colors[3] > 0,
+        "testbuf all palettes have swatches");
+
+  CHECK_INT(host_test_buf_parse_picker("#red;", &c), 1,
+            "testbuf picker named red");
+  CHECK_INT(c.r, 255, "testbuf picker named red r");
+  CHECK_INT(c.g, 0, "testbuf picker named red g");
+  CHECK_INT(c.b, 0, "testbuf picker named red b");
+  CHECK_INT(host_test_buf_parse_picker("#FF0000;", &c), 1,
+            "testbuf picker upper hex");
+  CHECK_INT(c.r, 255, "testbuf picker upper hex r");
+  CHECK_INT(c.g, 0, "testbuf picker upper hex g");
+  CHECK_INT(host_test_buf_parse_picker("#ff0000;", &c), 1,
+            "testbuf picker lower hex");
+  CHECK_INT(c.r, 255, "testbuf picker lower hex r");
+  CHECK_INT(host_test_buf_parse_picker("#12345;", &c), 0,
+            "testbuf picker rejects short hex");
+  CHECK_INT(host_test_buf_parse_picker("#gg0000;", &c), 0,
+            "testbuf picker rejects bad hex");
+
+  memset(pixels, 0, sizeof(pixels));
+  memset(&b, 0, sizeof(b));
+  b.data = pixels;
+  b.w = 64;
+  b.h = 64;
+  b.stride = 64 * 4;
+  for (kind = HOST_TEST_BUF_ICON_THINKING_FULL;
+       kind <= HOST_TEST_BUF_ICON_RESIZE; kind++) {
+    HostColor white = { 255, 255, 255 };
+    int outside = 0;
+
+    memset(pixels, 0, sizeof(pixels));
+    host_test_buf_draw_icon(&b, kind, 16, 16, 24, 1, white, 10, 10, 50, 50);
+    ink = 0;
+    for (y = 0; y < b.h; y++) {
+      for (x = 0; x < b.w; x++) {
+        const unsigned char *p = b.data + (size_t)y * b.stride + (size_t)x * 4;
+
+        if (p[0] || p[1] || p[2]) {
+          ink++;
+          if (x < 10 || x >= 50 || y < 10 || y >= 50)
+            outside++;
+        }
+      }
+    }
+    CHECK(ink > 0, "testbuf icon kind draws ink");
+    CHECK_INT(outside, 0, "testbuf icon clip respected");
+  }
+
+  memset(&h, 0, sizeof(h));
+  {
+    ServiceViewEntry e;
+
+    memset(&e, 0, sizeof(e));
+    e.kind = "builtin";
+    e.surface = "test-buf";
+    e.has_builtin = 1;
+    e.builtin_surface = "test-buf";
+    e.title = "Test Buf";
+    e.buffer_name = "Test Buf";
+    {
+      HostModeInfo mi;
+
+      memset(&mi, 0, sizeof(mi));
+      host_mode_info_for_entry(&e, &mi);
+      CHECK_STR(mi.mode_key, "testbuf", "testbuf modeline mode key");
+      CHECK_STR(mi.mode_name, "Test Buf", "testbuf modeline mode name");
+      CHECK_INT(host_command_find_name(&h, "test buf") != NULL, 1,
+                "test buf command registered");
+      CHECK_INT(host_command_find_name(&h, "move") != NULL, 1,
+                "move command registered");
+      CHECK_STR(host_command_find_name(&h, "test buf")->key, "",
+                "test buf command has no default key");
+      CHECK_STR(host_command_find_name(&h, "move")->key, "",
+                "move command has no default key");
+      CHECK_STR(host_command_find_name(&h, "test buf")->description,
+                "Open Test Buf rendering test buffer",
+                "test buf command description");
+    }
+  }
+}
+
 int main(void) {
   test_command_canon();
   test_function_key_names();
@@ -2811,6 +3037,7 @@ int main(void) {
   test_startup_presentation_state();
   test_utility_ascii_helpers();
   test_spell_helpers();
+  test_test_buf_helpers();
   printf("unit: host in-process checks=%d failures=%d\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }

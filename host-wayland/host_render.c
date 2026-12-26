@@ -18669,7 +18669,7 @@ void host_test_buf_layout_build(HostTestBufLayout *out, int content_cols,
   text_x = panel_x + (panel_w >= 12 ? 2 : 0);
   tb_add_design_targets(&l, l.design_row + 2, text_x, 0);
   tb_add_design_targets(&l, l.design_row + 8, text_x, 1);
-  l.swatches_stacked = content_cols < 60;
+  l.swatches_stacked = content_cols < 72;
   if (l.swatches_stacked)
     l.design_h = 14 + (1 + HOST_TEST_BUF_SWATCH_ROWS) * 3;
   else
