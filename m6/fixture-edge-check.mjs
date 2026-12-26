@@ -854,7 +854,7 @@ async function main() {
     })
 
     check(r.ok === true && r.adapter === 'fake-opencode' &&
-      r.action === 'session.prompt' && r.delivery === 'queue' &&
+      r.action === 'session.prompt' && r.delivery === 'steer' &&
       r.session_id === 'ses_beta' && r.submission_id === 'fake-inbox-1' &&
       r.seq === seq + 1,
       'code-prompt response mismatch: ' + JSON.stringify(r).slice(0, 400))
@@ -863,9 +863,11 @@ async function main() {
 
     expectEqual(betaNow.external.prompt, {
       active: true,
-      last: 'Beta follow-up',
-      last_id: 'fake-inbox-1',
-      queued: [ { inbox_id: 'inbox_b_held', text: 'Beta held prompt' } ],
+      last: '',
+      queued: [
+        { inbox_id: 'inbox_b_held', text: 'Beta held prompt' },
+        { inbox_id: 'fake-inbox-1', text: 'Beta follow-up' },
+      ],
       blocked: 'permission',
     }, 'beta prompt after code-prompt')
     expectEqual(findView(r.view, 'ses_alpha').external.prompt, ALPHA_PROMPT_INITIAL,
