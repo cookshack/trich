@@ -515,7 +515,7 @@ key F
 text b
 key Escape
 focus ses_main
-key C-x p
+key Enter
 text steer draft
 key Escape
 open-file $PP_WORK/a.txt 1 1

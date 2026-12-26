@@ -102,7 +102,7 @@ key C-x a
 text 0
 key Enter
 focus ses_main
-key C-x p
+key Enter
 text active prompt
 key Enter
 key q
@@ -174,8 +174,8 @@ none(step(15).codePrompts, /code-prompt/, 'y-n prompt Enter is not Code Enter')
 none(step(15).reqs, /op=code-prompt |op=code-row /, 'y-n prompt no Code Enter request')
 none(step(15).exits, /^info host_exit /, 'y-n cancel does not exit')
 const allCodePrompts = Object.values(steps).flatMap(s => s.codePrompts)
-if (allCodePrompts.length)
-  fail('precedence steps unexpectedly reached Code Enter log: ' + JSON.stringify(allCodePrompts))
+if (allCodePrompts.length !== 1)
+  fail('expected exactly one Code Enter open log, got ' + JSON.stringify(allCodePrompts))
 const codeOpen = Object.values(steps).flatMap(s => s.prompts)
   .filter(l => /kind=code-prompt /.test(l) && /event=open$/.test(l))
 if (codeOpen.length !== 1)

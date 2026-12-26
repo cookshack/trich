@@ -101,7 +101,7 @@ text created-by-host
 save
 key C-x C-j
 focus ses_main
-key C-x p
+key Enter
 text review diff
 key Enter
 key C-x v

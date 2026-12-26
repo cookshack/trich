@@ -78,7 +78,7 @@ code-new Script Session Title
 code-new
 key C-x n
 key Enter
-key C-x p
+key Enter
 text prompt new session
 key Enter
 EOF

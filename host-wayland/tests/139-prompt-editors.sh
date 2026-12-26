@@ -379,14 +379,14 @@ key C-z
 key End
 key Enter
 focus ses_main
-key C-x p
+key Enter
 text alpha beta
 key C-space
 key Home
 key C-w
 key C-y
 key Enter
-key C-x p
+key Enter
 key Up
 key C-u
 key Escape
@@ -544,7 +544,7 @@ NODE
 # ---- 2b. Copy aliases, mark exchange, active-mark C-g vs cancel --------
 cat >"$PE_DIR/copycancel.txt" <<'EOF'
 open-file a.txt 1 1
-key C-x p
+key Enter
 text alpha beta
 key C-space
 key Home
@@ -558,7 +558,7 @@ key End
 key C-x C-x
 key C-g
 key C-g
-key C-x p
+key Enter
 text gamma delta
 key C-space
 key Home
@@ -566,7 +566,7 @@ key M-w
 key C-u
 key C-y
 key Escape
-key C-x p
+key Enter
 text gamma delta
 key Home
 key A-Delete
@@ -643,7 +643,7 @@ NODE
 # ---- 3. Pending prefixes inside prompts + clipboard normalization/security ----
 cat >"$PE_DIR/prefixclip.txt" <<'EOF'
 open-file a.txt 1 1
-key C-x p
+key Enter
 text abc
 key C-x
 key u

@@ -78,17 +78,17 @@ run_cph_host() {
 # ---- 1. Code prompt/steer history editing + isolation -------------------
 cat >"$CPH_DIR/history.txt" <<'EOF'
 focus ses_main
-key C-x p
+key Enter
 key Space
 text prompt one
 key Space
 key Enter
-key C-x p
+key Enter
 key A-p
 key A-n
 text prompt two
 key Enter
-key C-x p
+key Enter
 text draft text
 key A-p
 key A-p
@@ -99,13 +99,13 @@ key A-n
 key Up
 key Down
 key C-g
-key C-x p
+key Enter
 key A-p
 key Escape
-key C-x p
+key Enter
 text prompt two
 key Enter
-key C-x p
+key Enter
 key A-p
 key A-p
 key C-g
@@ -123,22 +123,22 @@ key A-p
 key A-n
 key A-n
 key C-g
-key C-x p
+key Enter
 key Space
 key Space
 key Enter
 key A-p
 key C-g
 focus ses_sub
-key C-x p
+key Enter
 key A-p
 text sub one
 key Enter
-key C-x p
+key Enter
 key A-p
 key C-g
 focus ses_main
-key C-x p
+key Enter
 key A-p
 key A-n
 key Escape
@@ -393,14 +393,14 @@ key C-space
 point 5
 key A-w
 focus ses_main
-key C-x p
+key Enter
 key C-y
 key Escape
 clipboard set line1\nline2\tend
-key C-x p
+key Enter
 key C-y
 key Escape
-key C-x p
+key Enter
 text AB
 key Left
 clipboard set xé😀y
@@ -415,7 +415,7 @@ key Right
 key Right
 key Right
 key Escape
-key C-x p
+key Enter
 clipboard clear
 key C-y
 key Escape
@@ -492,7 +492,7 @@ NODE
 # ---- 4. Prompt paste never logs content or sends service events --------
 cat >"$CPH_DIR/paste-secret.txt" <<'EOF'
 focus ses_main
-key C-x p
+key Enter
 clipboard set PASTESECRET\nvalue
 key C-y
 key Escape
@@ -526,7 +526,7 @@ NODE
 CPH_LONG=$(node -e 'process.stdout.write("a".repeat(3000))')
 cat >"$CPH_DIR/paste-long.txt" <<'EOF'
 focus ses_main
-key C-x p
+key Enter
 key C-y
 key Escape
 EOF
@@ -563,12 +563,12 @@ NODE
   echo 'focus ses_main'
   i=1
   while [ "$i" -le 34 ]; do
-    echo 'key C-x p'
+    echo 'key Enter'
     echo "text p$i"
     echo 'key Enter'
     i=$((i + 1))
   done
-  echo 'key C-x p'
+  echo 'key Enter'
   i=1
   while [ "$i" -le 33 ]; do
     echo 'key A-p'
@@ -608,10 +608,10 @@ NODE
 # ---- 7. Service-error submit keeps history ------------------------------
 cat >"$CPH_DIR/readonly.txt" <<'EOF'
 focus ses_main
-key C-x p
+key Enter
 text denied prompt
 key Enter
-key C-x p
+key Enter
 key Up
 key Escape
 EOF
@@ -654,7 +654,7 @@ NODE
 # ---- 8. Shell/compile histories stay separate and unchanged -------------
 cat >"$CPH_DIR/shellcompile.txt" <<'EOF'
 focus ses_main
-key C-x p
+key Enter
 text code-only
 key Enter
 command run shell command in buffer
