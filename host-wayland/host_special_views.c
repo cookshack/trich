@@ -13621,15 +13621,16 @@ int host_test_buf_key(Host *h, const char *seq) {
 
   if (!host_test_buf_active(h) || !seq)
     return 0;
-  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "C-g") == 0) {
-    host_special_dismiss_active(h, "key", "close");
-    return 1;
-  }
-  if (strcmp(seq, "q") == 0) {
-    if (h->svc)
-      (void)host_service_bury_action(h, "key");
-    else
-      host_test_buf_close_ui(h, "key", "bury");
+  /* Test Buf is a regular read-only display buffer: Escape/C-g are the
+   * normal keyboard-quit keys (clear transient state, never close/bury) and
+   * q is an ordinary unbound key routed through the shared shrug path. Close
+   * and bury remain explicit global commands (C-x k / C-x C-b / A-x). */
+  if (strcmp(seq, "Escape") == 0 || strcmp(seq, "Esc") == 0 ||
+      strcmp(seq, "C-g") == 0) {
+    if (h->host_prompt_active)
+      host_prompt_clear(h, "cancel");
+    h->pending_prefix[0] = '\0';
+    h->redraw_needed = 1;
     return 1;
   }
   if (strcmp(seq, "g") == 0) {
