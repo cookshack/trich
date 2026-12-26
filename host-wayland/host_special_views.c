@@ -3245,6 +3245,33 @@ static PJson *pj_make_str(const char *s) {
 }
 
 
+static PJson *pj_make_theme_palette_enum(void) {
+  int n = host_theme_family_count();
+  PJson *v;
+  int i;
+
+  if (n <= 0)
+    return NULL;
+  v = calloc(1, sizeof(*v));
+  if (!v)
+    return NULL;
+  v->kind = PJ_ARR;
+  v->items = calloc((size_t)n, sizeof(*v->items));
+  if (!v->items) {
+    free(v);
+    return NULL;
+  }
+  for (i = 0; i < n; i++) {
+    v->items[i] = pj_make_str(host_theme_family_name_at(i));
+    if (!v->items[i]) {
+      pj_free(v);
+      return NULL;
+    }
+  }
+  v->n = n;
+  return v;
+}
+
 static PJson *pj_make_str_enum2(const char *a, const char *b) {
   PJson *v = calloc(1, sizeof(*v));
 
@@ -4191,7 +4218,7 @@ void host_options_sync_effective_values(Host *h) {
     if (idx >= 0) {
       o = &h->options.items[host_options_find(h, "core.theme.palette")];
       if (!o->enum_values)
-        o->enum_values = pj_make_str_enum2("solarized", "modern");
+        o->enum_values = pj_make_theme_palette_enum();
       pj_free(o->value);
       o->value = pj_clone(v);
       pending_idx = host_options_pending_find(h, "core.theme.palette");
@@ -4626,8 +4653,7 @@ static void host_options_apply_theme_effective(Host *h, HostOption *o) {
                                                host_theme_family_name(h));
   mode = host_options_effective_theme_value(h, "core.theme.mode",
                                             host_theme_mode_name(h));
-  if ((strcmp(palette, "solarized") != 0 &&
-       strcmp(palette, "modern") != 0) ||
+  if (!host_theme_family_valid(palette) ||
       (strcmp(mode, "dark") != 0 && strcmp(mode, "light") != 0))
     return;
   if (strcmp(host_theme_family_name(h), palette) == 0 &&
@@ -4845,7 +4871,21 @@ static void host_options_toggle_palette(Host *h, int idx,
   else {
     cur = host_theme_family_name(h);
   }
-  next = strcmp(cur, "modern") == 0 ? "solarized" : "modern";
+  {
+    int n = host_theme_family_count();
+    int cur_i = -1;
+    int i;
+
+    for (i = 0; i < n; i++) {
+      if (strcmp(cur, host_theme_family_name_at(i)) == 0) {
+        cur_i = i;
+        break;
+      }
+    }
+    if (cur_i < 0)
+      cur_i = 0;
+    next = n > 0 ? host_theme_family_name_at((cur_i + 1) % n) : "solarized";
+  }
   nv = pj_make_str(next);
   if (!nv)
     return;

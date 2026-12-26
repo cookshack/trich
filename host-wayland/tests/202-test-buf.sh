@@ -7,7 +7,7 @@ set -eu
 # all rich sections, interactions/geometry (hover circle, resize view-state
 # box/clone, shared click/move toggle across split panes, clickable spans,
 # design/yell/split/Dir nav, palette swatch columns, picker, alphabet, end),
-# all 4 palettes/scale2/narrow/tiny/split/focus/theme switch/scroll/
+# all 16 palettes/scale2/narrow/tiny/split/focus/theme switch/scroll/
 # partial+full redraw/PPM/log redaction, no external assets/eval.
 
 # shellcheck disable=SC1091
@@ -1154,15 +1154,30 @@ must_not "$TB_DIR/core-int/out" 'API_KEY=' 'core log env redaction'
 must_not "$TB_DIR/core-int/err" 'TB201_SECRET' 'core err secret redaction'
 
 # =====================================================================
-# 2. All four palettes: sections/tokens/swatch PPM pixel mapping + switch.
+# 2. All 16 palettes: sections/native roles/swatch PPM pixel mapping + switch.
 # =====================================================================
 node "$HELPER" gen-palette "$TB_DIR/script-palette.txt"
-for theme in dark light modern-dark modern-light; do
+for theme in dark light modern-dark modern-light \
+    gruvbox-dark gruvbox-light catppuccin-mocha catppuccin-latte \
+    nord-dark nord-light tokyo-night tokyo-day \
+    kanagawa-wave kanagawa-lotus everforest-dark everforest-light; do
   case "$theme" in
     dark) tname="Solarized Dark" ;;
     light) tname="Solarized Light" ;;
     modern-dark) tname="Modern Dark" ;;
     modern-light) tname="Modern Light" ;;
+    gruvbox-dark) tname="Gruvbox Dark" ;;
+    gruvbox-light) tname="Gruvbox Light" ;;
+    catppuccin-mocha) tname="Catppuccin Mocha" ;;
+    catppuccin-latte) tname="Catppuccin Latte" ;;
+    nord-dark) tname="Nord Dark" ;;
+    nord-light) tname="Nord Light" ;;
+    tokyo-night) tname="Tokyo Night" ;;
+    tokyo-day) tname="Tokyo Day" ;;
+    kanagawa-wave) tname="Kanagawa Wave" ;;
+    kanagawa-lotus) tname="Kanagawa Lotus" ;;
+    everforest-dark) tname="Everforest Dark" ;;
+    everforest-light) tname="Everforest Light" ;;
   esac
   run_core "palette-$theme" "$TB_DIR/script-palette.txt" 800 400 "$theme"
   node "$HELPER" val-palette "$TB_DIR/palette-$theme/out" \
@@ -1178,7 +1193,10 @@ node - "$TB_DIR" <<'NODE'
 const Fs = require('fs')
 const Path = require('path')
 const dir = process.argv[2]
-const themes = ['dark', 'light', 'modern-dark', 'modern-light']
+const themes = ['dark', 'light', 'modern-dark', 'modern-light',
+  'gruvbox-dark', 'gruvbox-light', 'catppuccin-mocha', 'catppuccin-latte',
+  'nord-dark', 'nord-light', 'tokyo-night', 'tokyo-day',
+  'kanagawa-wave', 'kanagawa-lotus', 'everforest-dark', 'everforest-light']
 function fail(m) { console.error('test: 201 palette theme ' + m); process.exit(1) }
 function tokens(theme) {
   const out = Fs.readFileSync(Path.join(dir, 'palette-' + theme, 'out'), 'utf8')
@@ -1196,14 +1214,21 @@ function tokens(theme) {
 }
 const t = {}
 for (const th of themes) t[th] = tokens(th)
-for (const pair of [['dark', 'light'], ['modern-dark', 'modern-light'], ['dark', 'modern-dark']]) {
+for (const pair of [['dark', 'light'], ['modern-dark', 'modern-light'],
+  ['gruvbox-dark', 'gruvbox-light'], ['catppuccin-mocha', 'catppuccin-latte'],
+  ['nord-dark', 'nord-light'], ['tokyo-night', 'tokyo-day'],
+  ['kanagawa-wave', 'kanagawa-lotus'], ['everforest-dark', 'everforest-light'],
+  ['dark', 'modern-dark'], ['modern-dark', 'gruvbox-dark'],
+  ['gruvbox-dark', 'catppuccin-mocha'], ['catppuccin-mocha', 'nord-dark'],
+  ['nord-dark', 'tokyo-night'], ['tokyo-night', 'kanagawa-wave'],
+  ['kanagawa-wave', 'everforest-dark']]) {
   const a = t[pair[0]], b = t[pair[1]]
   let diff = 0
   for (let i = 0; i < 33; i++)
     if (a[i].rgb.join(',') !== b[i].rgb.join(',')) diff++
   if (diff === 0) fail(pair.join(' vs ') + ' token colors identical')
 }
-console.log('  four palette token maps differ/PASS')
+console.log('  sixteen palette token maps differ/PASS')
 NODE
 
 # =====================================================================

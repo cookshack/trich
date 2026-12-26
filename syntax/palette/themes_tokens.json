@@ -1,0 +1,795 @@
+{
+  "version": 1,
+  "name": "trich-theme-packs-token-palette",
+  "threshold_normal": 3.5,
+  "min_rgb_distance": 20.0,
+  "body_text_min_contrast": 4.5,
+  "classes": [
+    "plain",
+    "comment",
+    "keyword",
+    "string",
+    "number",
+    "type",
+    "function",
+    "variable",
+    "constant",
+    "regexp",
+    "preprocessor",
+    "meta",
+    "operator",
+    "error"
+  ],
+  "backgrounds": {
+    "gruvbox-dark": {
+      "primary": "#282828",
+      "extra": [
+        "#32302f"
+      ]
+    },
+    "gruvbox-light": {
+      "primary": "#fbf1c7",
+      "extra": [
+        "#ebdbb2"
+      ]
+    },
+    "catppuccin-mocha": {
+      "primary": "#1e1e2e",
+      "extra": [
+        "#181825"
+      ]
+    },
+    "catppuccin-latte": {
+      "primary": "#eff1f5",
+      "extra": [
+        "#e6e9ef"
+      ]
+    },
+    "nord-dark": {
+      "primary": "#2e3440",
+      "extra": [
+        "#3b4252"
+      ]
+    },
+    "nord-light": {
+      "primary": "#eceff4",
+      "extra": [
+        "#e5e9f0"
+      ]
+    },
+    "tokyo-night": {
+      "primary": "#1a1b26",
+      "extra": [
+        "#16161e"
+      ]
+    },
+    "tokyo-day": {
+      "primary": "#e1e2e7",
+      "extra": [
+        "#d0d2d9"
+      ]
+    },
+    "kanagawa-wave": {
+      "primary": "#1f1f28",
+      "extra": [
+        "#16161d"
+      ]
+    },
+    "kanagawa-lotus": {
+      "primary": "#f2ecbc",
+      "extra": [
+        "#e7dba0"
+      ]
+    },
+    "everforest-dark": {
+      "primary": "#2d353b",
+      "extra": [
+        "#343f44"
+      ]
+    },
+    "everforest-light": {
+      "primary": "#f3ead3",
+      "extra": [
+        "#eae1c7"
+      ]
+    }
+  },
+  "themes": {
+    "gruvbox-dark": {
+      "plain": {
+        "color": "#ebdbb2",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#8c8774",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#fb4934",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#b8bb26",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#d3869b",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#fabd2f",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#fe8019",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#d5c4a1",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#d79921",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#83a598",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#8ec07c",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#b47483",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#bdae93",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#e45649",
+        "style": "normal"
+      }
+    },
+    "gruvbox-light": {
+      "plain": {
+        "color": "#3c3836",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#6f6256",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#9d0006",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#7f700e",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#8f3f71",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#076678",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#af3a03",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#504945",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#99651c",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#215a6b",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#7a406b",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#855a7a",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#454b33",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#cc241d",
+        "style": "normal"
+      }
+    },
+    "catppuccin-mocha": {
+      "plain": {
+        "color": "#cdd6f4",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#9399b2",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#cba6f7",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#a6e3a1",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#fab387",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#89b4fa",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#89dceb",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#bac2de",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#f9e2af",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#f5c2e7",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#b4befe",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#f2cdcd",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#a6adc8",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#f38ba8",
+        "style": "normal"
+      }
+    },
+    "catppuccin-latte": {
+      "plain": {
+        "color": "#4c4f69",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#6c6f85",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#8839ef",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#3e8830",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#c25a00",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#1e66f5",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#20858e",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#5c5f77",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#9a6b00",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#c148b0",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#626ede",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#9a4a9e",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#605664",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#d20f39",
+        "style": "normal"
+      }
+    },
+    "nord-dark": {
+      "plain": {
+        "color": "#d8dee9",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#a3abb8",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#81a1c1",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#a3be8c",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#ae92ad",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#8fbcbb",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#88c0d0",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#ebe5f0",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#ebcb8b",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#d08d6c",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#c393a8",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#cc8e81",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#eafaeb",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#cc8a97",
+        "style": "normal"
+      }
+    },
+    "nord-light": {
+      "plain": {
+        "color": "#2e3440",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#5c6678",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#5c78ad",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#5b833f",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#8a5d99",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#3b7f8f",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#436c87",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#3b4252",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#8a6a1f",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#b35c3a",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#745e92",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#9b4f8a",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#4c566a",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#b55c73",
+        "style": "normal"
+      }
+    },
+    "tokyo-night": {
+      "plain": {
+        "color": "#c0caf5",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#737aa2",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#bb9af7",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#9ece6a",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#ff9e64",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#7aa2f7",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#7dcfff",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#a9b1d6",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#e0af68",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#f5ab72",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#89e3fb",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#9d7cd8",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#bdb8d2",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#f7768e",
+        "style": "normal"
+      }
+    },
+    "tokyo-day": {
+      "plain": {
+        "color": "#2d3f6e",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#5a6488",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#7f47e0",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#586f3d",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#a4550a",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#2866cc",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#007197",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#456389",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#806546",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#c12c74",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#7847bd",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#a3439c",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#4f5879",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#ca244a",
+        "style": "normal"
+      }
+    },
+    "kanagawa-wave": {
+      "plain": {
+        "color": "#dcd7ba",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#727d61",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#957fb8",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#98bb6c",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#ffa066",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#7e9cd8",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#7fb4ca",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#c8c093",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#e6c384",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#f7a27a",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#9380a3",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#d27e99",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#c6c2a8",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#d14641",
+        "style": "normal"
+      }
+    },
+    "kanagawa-lotus": {
+      "plain": {
+        "color": "#545464",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#6e6a5e",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#624c83",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#64754a",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#a95b0a",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#4d699b",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#4e747f",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#4a4a52",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#826d39",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#a6547f",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#7a5a92",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#915377",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#393d52",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#c83a57",
+        "style": "normal"
+      }
+    },
+    "everforest-dark": {
+      "plain": {
+        "color": "#d3c6aa",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#859e81",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#e67e80",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#a7c080",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#d699b6",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#7fbbb3",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#e69875",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#b8b5a1",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#dbbc7f",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#83c092",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#b4a7d1",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#d0a0a3",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#b9bab6",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#e67462",
+        "style": "normal"
+      }
+    },
+    "everforest-light": {
+      "plain": {
+        "color": "#5c6a72",
+        "style": "normal"
+      },
+      "comment": {
+        "color": "#6e7479",
+        "style": "normal"
+      },
+      "keyword": {
+        "color": "#a44a9e",
+        "style": "normal"
+      },
+      "string": {
+        "color": "#6f7905",
+        "style": "normal"
+      },
+      "number": {
+        "color": "#ba571b",
+        "style": "normal"
+      },
+      "type": {
+        "color": "#3279ad",
+        "style": "normal"
+      },
+      "function": {
+        "color": "#487c82",
+        "style": "normal"
+      },
+      "variable": {
+        "color": "#4d565c",
+        "style": "normal"
+      },
+      "constant": {
+        "color": "#986b26",
+        "style": "normal"
+      },
+      "regexp": {
+        "color": "#b74f7a",
+        "style": "normal"
+      },
+      "preprocessor": {
+        "color": "#8f5b9e",
+        "style": "normal"
+      },
+      "meta": {
+        "color": "#ae5567",
+        "style": "normal"
+      },
+      "operator": {
+        "color": "#4e464e",
+        "style": "normal"
+      },
+      "error": {
+        "color": "#cb4254",
+        "style": "normal"
+      }
+    }
+  }
+}

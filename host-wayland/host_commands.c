@@ -12129,10 +12129,22 @@ static const HostCommand host_commands[] = {
     host_cmd_test_buf, NULL, HOST_SURF_ALL },
   { "move", "Toggle Test Buf click-to-change alignment", "", HOST_CTX_BOTH,
     host_cmd_move, NULL, HOST_SURF_TEST_BUF },
+  { "catppuccin theme", "Switch to Catppuccin palette family (keep polarity)",
+    "", HOST_CTX_BOTH, host_cmd_theme, "catppuccin", HOST_SURF_ALL },
+  { "everforest theme", "Switch to Everforest palette family (keep polarity)",
+    "", HOST_CTX_BOTH, host_cmd_theme, "everforest", HOST_SURF_ALL },
+  { "gruvbox theme", "Switch to Gruvbox palette family (keep polarity)", "",
+    HOST_CTX_BOTH, host_cmd_theme, "gruvbox", HOST_SURF_ALL },
+  { "kanagawa theme", "Switch to Kanagawa palette family (keep polarity)", "",
+    HOST_CTX_BOTH, host_cmd_theme, "kanagawa", HOST_SURF_ALL },
+  { "nord theme", "Switch to Nord palette family (keep polarity)", "",
+    HOST_CTX_BOTH, host_cmd_theme, "nord", HOST_SURF_ALL },
   { "modern theme", "Switch to modern palette family (keep polarity)", "",
     HOST_CTX_BOTH, host_cmd_theme, "modern", HOST_SURF_ALL },
   { "solarized theme", "Switch to Solarized palette family (keep polarity)",
     "", HOST_CTX_BOTH, host_cmd_theme, "solarized", HOST_SURF_ALL },
+  { "tokyo theme", "Switch to Tokyo palette family (keep polarity)", "",
+    HOST_CTX_BOTH, host_cmd_theme, "tokyo", HOST_SURF_ALL },
   { "next theme", "Cycle to the next built-in palette", "", HOST_CTX_BOTH,
     host_cmd_theme, "next", HOST_SURF_ALL },
   { "previous theme", "Cycle to the previous built-in palette", "",
@@ -13304,11 +13316,10 @@ int host_profile_config_load(Host *h) {
     {
       PJson *tp = pj_get(options, "core.theme.palette");
 
-      if (tp && tp->kind == PJ_STR &&
-          (strcmp(tp->str, "solarized") == 0 ||
-           strcmp(tp->str, "modern") == 0)) {
+      if (tp && tp->kind == PJ_STR && host_theme_family_valid(tp->str)) {
         h->opt.profile_palette_set = 1;
-        h->opt.profile_palette = strcmp(tp->str, "modern") == 0;
+        snprintf(h->opt.profile_palette_name,
+                 sizeof(h->opt.profile_palette_name), "%s", tp->str);
       }
       else if (tp) {
         fprintf(stderr, "host: warning: profile config ignored invalid core.theme.palette\n");

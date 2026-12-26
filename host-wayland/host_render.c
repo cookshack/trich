@@ -82,17 +82,75 @@ const char *host_theme_name(const Host *h) {
   return def->legacy_theme ? def->legacy_theme : def->canonical_id;
 }
 
-static int host_theme_resolve_name(const char *name) {
-  if (!name)
+int host_theme_family_count(void) {
+  int count = 0;
+  int id;
+
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++)
+    if (strcmp(trich_palette_defs[id].mode, "dark") == 0)
+      count++;
+  return count;
+}
+
+const char *host_theme_family_name_at(int index) {
+  int id;
+
+  if (index < 0)
+    return "";
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    if (strcmp(trich_palette_defs[id].mode, "dark") != 0)
+      continue;
+    if (index-- == 0)
+      return trich_palette_defs[id].family;
+  }
+  return "";
+}
+
+int host_theme_family_base_id(const char *family) {
+  int id;
+
+  if (!family)
     return -1;
-  if (strcmp(name, "dark") == 0 || strcmp(name, "solarized-dark") == 0)
-    return TRICH_PALETTE_SOLARIZED_DARK;
-  if (strcmp(name, "light") == 0 || strcmp(name, "solarized-light") == 0)
-    return TRICH_PALETTE_SOLARIZED_LIGHT;
-  if (strcmp(name, "modern-dark") == 0)
-    return TRICH_PALETTE_MODERN_DARK;
-  if (strcmp(name, "modern-light") == 0)
-    return TRICH_PALETTE_MODERN_LIGHT;
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+
+    if (strcmp(def->mode, "dark") == 0 && strcmp(def->family, family) == 0)
+      return id;
+  }
+  return -1;
+}
+
+int host_theme_family_valid(const char *family) {
+  return host_theme_family_base_id(family) >= 0;
+}
+
+static int host_theme_resolve_name(const char *name) {
+  int id;
+
+  if (!name || !name[0])
+    return -1;
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+
+    if (def->canonical_id && strcmp(name, def->canonical_id) == 0)
+      return id;
+  }
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+
+    if (def->legacy_theme && strcmp(name, def->legacy_theme) == 0)
+      return id;
+  }
+  /* Also accept generic <family>-<mode> aliases (e.g. catppuccin-dark,
+   * tokyo-light, kanagawa-dark) alongside canonical flavor names. */
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+    const TrichPaletteDef *def = &trich_palette_defs[id];
+    char alias[96];
+
+    snprintf(alias, sizeof(alias), "%s-%s", def->family, def->mode);
+    if (strcmp(name, alias) == 0)
+      return id;
+  }
   return -1;
 }
 
@@ -138,16 +196,16 @@ int host_theme_apply(Host *h, const char *theme, const char *source) {
   else if (strcmp(theme, "previous") == 0 || strcmp(theme, "prev") == 0) {
     id = (cur + TRICH_PALETTE_COUNT - 1) % TRICH_PALETTE_COUNT;
   }
-  else if (strcmp(theme, "solarized") == 0) {
-    id = (cur % 2);
-  }
-  else if (strcmp(theme, "modern") == 0) {
-    id = 2 + (cur % 2);
-  }
   else {
-    id = host_theme_resolve_name(theme);
-    if (id < 0)
-      return 0;
+    int base = host_theme_family_base_id(theme);
+
+    if (base >= 0)
+      id = base + (cur % 2);
+    else {
+      id = host_theme_resolve_name(theme);
+      if (id < 0)
+        return 0;
+    }
   }
   return host_theme_set_id(h, id, source);
 }
@@ -163,16 +221,13 @@ int host_theme_apply_mode(Host *h, int light, const char *source) {
 
 int host_theme_apply_family_mode(Host *h, const char *family,
                                  const char *mode, const char *source) {
-  int fam;
+  int fav;
   int light;
 
   if (!h || !family || !mode)
     return 0;
-  if (strcmp(family, "solarized") == 0)
-    fam = 0;
-  else if (strcmp(family, "modern") == 0)
-    fam = 1;
-  else
+  fav = host_theme_family_base_id(family);
+  if (fav < 0)
     return 0;
   if (strcmp(mode, "dark") == 0)
     light = 0;
@@ -180,7 +235,7 @@ int host_theme_apply_family_mode(Host *h, const char *family,
     light = 1;
   else
     return 0;
-  return host_theme_set_id(h, fam * 2 + light, source);
+  return host_theme_set_id(h, fav + light, source);
 }
 
 
@@ -18593,6 +18648,18 @@ const char *host_test_buf_theme_name(const Host *h) {
   case TRICH_PALETTE_SOLARIZED_LIGHT: return "Solarized Light";
   case TRICH_PALETTE_MODERN_DARK: return "Modern Dark";
   case TRICH_PALETTE_MODERN_LIGHT: return "Modern Light";
+  case TRICH_PALETTE_GRUVBOX_DARK: return "Gruvbox Dark";
+  case TRICH_PALETTE_GRUVBOX_LIGHT: return "Gruvbox Light";
+  case TRICH_PALETTE_CATPPUCCIN_MOCHA: return "Catppuccin Mocha";
+  case TRICH_PALETTE_CATPPUCCIN_LATTE: return "Catppuccin Latte";
+  case TRICH_PALETTE_NORD_DARK: return "Nord Dark";
+  case TRICH_PALETTE_NORD_LIGHT: return "Nord Light";
+  case TRICH_PALETTE_TOKYO_NIGHT: return "Tokyo Night";
+  case TRICH_PALETTE_TOKYO_DAY: return "Tokyo Day";
+  case TRICH_PALETTE_KANAGAWA_WAVE: return "Kanagawa Wave";
+  case TRICH_PALETTE_KANAGAWA_LOTUS: return "Kanagawa Lotus";
+  case TRICH_PALETTE_EVERFOREST_DARK: return "Everforest Dark";
+  case TRICH_PALETTE_EVERFOREST_LIGHT: return "Everforest Light";
   default: return "Solarized Dark";
   }
 }

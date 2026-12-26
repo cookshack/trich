@@ -112,6 +112,37 @@ run_core modern-dark --theme modern-dark
 run_core modern-light --theme modern-light
 run_core modern-dark-nosyntax --theme modern-dark --no-syntax "$CT_WORK/parser.go"
 run_core modern-dark-syntax --theme modern-dark "$CT_WORK/parser.go"
+for spec in \
+  gruvbox-dark:gruvbox:dark gruvbox-light:gruvbox:light \
+  catppuccin-mocha:catppuccin:dark catppuccin-latte:catppuccin:light \
+  nord-dark:nord:dark nord-light:nord:light \
+  tokyo-night:tokyo:dark tokyo-day:tokyo:light \
+  kanagawa-wave:kanagawa:dark kanagawa-lotus:kanagawa:light \
+  everforest-dark:everforest:dark everforest-light:everforest:light; do
+  name=${spec%%:*}
+  rest=${spec#*:}
+  fam=${rest%%:*}
+  mode=${rest#*:}
+  run_core "ext-$name" --theme "$name"
+  grep -q "^info host_theme theme=$name source=flag palette=$fam mode=$mode$" \
+    "$CT_DIR/core/ext-$name.out" || {
+      echo "test: 155 $name flag log missing" >&2
+      cat "$CT_DIR/core/ext-$name.out" >&2
+      exit 1
+    }
+done
+run_core alias-catppuccin-dark --theme catppuccin-dark
+grep -q '^info host_theme theme=catppuccin-mocha source=flag palette=catppuccin mode=dark$' \
+  "$CT_DIR/core/alias-catppuccin-dark.out" || {
+    echo "test: 155 catppuccin-dark generic alias log missing" >&2
+    exit 1
+  }
+run_core alias-tokyo-light --theme tokyo-light
+grep -q '^info host_theme theme=tokyo-day source=flag palette=tokyo mode=light$' \
+  "$CT_DIR/core/alias-tokyo-light.out" || {
+    echo "test: 155 tokyo-light generic alias log missing" >&2
+    exit 1
+  }
 
 grep -q '^info host_theme theme=dark source=flag$' "$CT_DIR/core/default.out" || {
   echo "test: 155 default dark log missing" >&2
@@ -212,7 +243,28 @@ if (count(syn, kw) <= count(nosyn, kw))
   fail('--no-syntax did not remove modern keyword tokens')
 if (count(nosyn, modernDarkBg) <= 0)
   fail('--no-syntax missing modern background')
-console.log('  modern palette core flag/alias/unknown/PPM probes PASS')
+const extraThemes = {
+  'gruvbox-dark': [ [ 40, 40, 40 ], [ 50, 48, 47 ] ],
+  'gruvbox-light': [ [ 251, 241, 199 ], [ 235, 219, 178 ] ],
+  'catppuccin-mocha': [ [ 30, 30, 46 ], [ 24, 24, 37 ] ],
+  'catppuccin-latte': [ [ 239, 241, 245 ], [ 230, 233, 239 ] ],
+  'nord-dark': [ [ 46, 52, 64 ], [ 59, 66, 82 ] ],
+  'nord-light': [ [ 236, 239, 244 ], [ 229, 233, 240 ] ],
+  'tokyo-night': [ [ 26, 27, 38 ], [ 22, 22, 30 ] ],
+  'tokyo-day': [ [ 225, 226, 231 ], [ 208, 210, 217 ] ],
+  'kanagawa-wave': [ [ 31, 31, 40 ], [ 22, 22, 29 ] ],
+  'kanagawa-lotus': [ [ 242, 236, 188 ], [ 231, 219, 160 ] ],
+  'everforest-dark': [ [ 45, 53, 59 ], [ 52, 63, 68 ] ],
+  'everforest-light': [ [ 243, 234, 211 ], [ 234, 225, 199 ] ],
+}
+for (const [ name, [ bg, bar ] ] of Object.entries(extraThemes)) {
+  const it = im('ext-' + name)
+  if (!eq(px(it, 795, 100), bg) || !eq(px(it, 5, 5), bar))
+    fail(name + ' background/top-bar probe mismatch')
+  if (count(it, bg) < 10000)
+    fail(name + ' background missing')
+}
+console.log('  modern + extended palette core flag/alias/unknown/PPM probes PASS')
 NODE
 
 # ---------- Service fixture service (proc root, fixture, fake man) ----------
@@ -332,11 +384,13 @@ has(/^info host_theme theme=modern-light source=command palette=modern mode=ligh
     'A-x next theme cycle')
 has(/^info execute_overlay active=1 .*needle="modern theme".*command="modern theme" results="modern theme"/,
     'modern theme filter overlay')
-const list = lines.filter(l => /^info host_command_list .* name="(modern|solarized|next|previous|toggle) theme"/.test(l))
-if (list.length < 5)
+const list = lines.filter(l => /^info host_command_list .* name="(modern|solarized|gruvbox|catppuccin|nord|tokyo|kanagawa|everforest|next|previous|toggle) theme"/.test(l))
+if (list.length < 11)
   fail('command list missing palette switch commands: ' + JSON.stringify(list))
-if (!list.some(l => /name="modern theme" .*key="" .*contexts=service,core /.test(l)))
-  fail('modern theme metadata wrong: ' + JSON.stringify(list))
+for (const fam of ['modern', 'solarized', 'gruvbox', 'catppuccin', 'nord', 'tokyo', 'kanagawa', 'everforest']) {
+  if (!list.some(l => l.includes('name="' + fam + ' theme" ') && /key="" .*contexts=service,core /.test(l)))
+    fail(fam + ' theme metadata wrong: ' + JSON.stringify(list))
+}
 if (!lines.some(l => /host_command kind=execute command="modern theme" source=prompt .*ok=1/.test(l)))
   fail('modern theme execution log missing')
 has(/^info host_theme theme=dark source=command$/, 'A-x solarized theme family switch')
@@ -393,10 +447,10 @@ NODE
 
 # Profile palette/mode startup + explicit flag override + global/profile layer fallback.
 cat >"$CT_DIR/profile-modern.json" <<'JSON'
-{"schema":"trich-init/v1","profile":"Modern","options":{"core.theme.palette":"modern","core.theme.mode":"light"},"option_meta":{"core.theme.palette":{"type":"str","enum":["solarized","modern"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"modern"}},"core.theme.mode":{"type":"str","enum":["dark","light"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"light"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Modern","options":{"core.theme.palette":"modern","core.theme.mode":"light"},"option_meta":{"core.theme.palette":{"type":"str","enum":["solarized","modern","gruvbox","catppuccin","nord","tokyo","kanagawa","everforest"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"modern"}},"core.theme.mode":{"type":"str","enum":["dark","light"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"light"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
 JSON
 cat >"$CT_DIR/profile-global.json" <<'JSON'
-{"schema":"trich-init/v1","profile":"Modern","options":{"core.theme.palette":"solarized","core.theme.mode":"light"},"option_meta":{"core.theme.palette":{"type":"str","enum":["solarized","modern"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"global":"modern","profile":"solarized"}},"core.theme.mode":{"type":"str","enum":["dark","light"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"global":"light","profile":"light"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
+{"schema":"trich-init/v1","profile":"Modern","options":{"core.theme.palette":"solarized","core.theme.mode":"light"},"option_meta":{"core.theme.palette":{"type":"str","enum":["solarized","modern","gruvbox","catppuccin","nord","tokyo","kanagawa","everforest"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"global":"modern","profile":"solarized"}},"core.theme.mode":{"type":"str","enum":["dark","light"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"global":"light","profile":"light"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
 JSON
 chmod 600 "$CT_DIR/profile-modern.json" "$CT_DIR/profile-global.json"
 mkdir -p "$CT_DIR/scripts-p"
@@ -453,6 +507,15 @@ run_cfg profile-modern "$CT_DIR/profile-modern.json" ""
 grep -q '^info host_theme theme=modern-light source=profile palette=modern mode=light$' "$CT_DIR/profile-modern.out" || {
   echo "test: 155 profile modern palette did not apply" >&2
   cat "$CT_DIR/profile-modern.out" >&2; exit 1
+}
+cat >"$CT_DIR/profile-gruvbox.json" <<'JSON'
+{"schema":"trich-init/v1","profile":"Gruvbox","options":{"core.theme.palette":"gruvbox","core.theme.mode":"light"},"option_meta":{"core.theme.palette":{"type":"str","enum":["solarized","modern","gruvbox","catppuccin","nord","tokyo","kanagawa","everforest"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"gruvbox"}},"core.theme.mode":{"type":"str","enum":["dark","light"],"dynamic":true,"source":"profile","shadowed":false,"sensitive":false,"layers":{"profile":"light"}}},"commands":[],"bindings":[],"places":[],"roots":[],"warnings":[]}
+JSON
+chmod 600 "$CT_DIR/profile-gruvbox.json"
+run_cfg profile-gruvbox "$CT_DIR/profile-gruvbox.json" ""
+grep -q '^info host_theme theme=gruvbox-light source=profile palette=gruvbox mode=light$' "$CT_DIR/profile-gruvbox.out" || {
+  echo "test: 155 profile gruvbox palette did not apply" >&2
+  cat "$CT_DIR/profile-gruvbox.out" >&2; exit 1
 }
 run_cfg profile-override "$CT_DIR/profile-modern.json" "" --theme solarized-dark
 grep -q '^info host_theme theme=dark source=flag$' "$CT_DIR/profile-override.out" || {

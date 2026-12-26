@@ -592,7 +592,7 @@ static void test_config_palette_lifecycle(void) {
     const trich_host_palette *ml =
         trich_host_palette_get_id(TRICH_HOST_PALETTE_MODERN_LIGHT);
     CHECK(md != NULL && ml != NULL, "modern palettes present");
-    CHECK(trich_host_palette_get_id((trich_host_palette_id)7) == NULL,
+    CHECK(trich_host_palette_get_id((trich_host_palette_id)TRICH_HOST_PALETTE_COUNT) == NULL,
           "invalid palette id rejected");
     if (md && ml) {
       CHECK(md->background_primary.r == 0x0d &&

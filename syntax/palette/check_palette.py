@@ -82,6 +82,14 @@ def check_tokens(c_path, palette_dir):
     files = [
         ('solarized_tokens.json', ('dark', 'light')),
         ('modern_tokens.json', ('modern-dark', 'modern-light')),
+        ('themes_tokens.json', (
+            'gruvbox-dark', 'gruvbox-light',
+            'catppuccin-mocha', 'catppuccin-latte',
+            'nord-dark', 'nord-light',
+            'tokyo-night', 'tokyo-day',
+            'kanagawa-wave', 'kanagawa-lotus',
+            'everforest-dark', 'everforest-light',
+        )),
     ]
     for fname, themes in files:
         data = json.loads((palette_dir / fname).read_text(encoding='utf-8'))
@@ -276,7 +284,8 @@ def main():
                      f'{v[0]:.2f}/{v[1]:.2f}/{v[2]:.2f}/{v[3]:.2f}/{v[4]:.3f}')
     print('palette: PASS JSON parity + WCAG contrast/distinctness + '
           'active-line=cursor=gutter_active_fg/dim-cursor relations '
-          '(14 classes x 4 palettes + UI/lexical metadata) ' + ' '.join(parts))
+          '(14 classes x %d palettes + UI/lexical metadata) ' % len(ustats) +
+          ' '.join(parts))
     return 0
 
 

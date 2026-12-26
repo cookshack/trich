@@ -1021,7 +1021,7 @@ static void test_palette_internal(void) {
   CHECK(dark != NULL && light != NULL, "palette themes present");
   CHECK(trich_host_palette_get((trich_host_theme)7) == NULL,
         "invalid theme rejected");
-  CHECK(trich_host_palette_get_id((trich_host_palette_id)7) == NULL,
+  CHECK(trich_host_palette_get_id((trich_host_palette_id)TRICH_HOST_PALETTE_COUNT) == NULL,
         "invalid palette id rejected");
   for (t = 0; t < TRICH_HOST_PALETTE_COUNT; t++)
     all[ t ] = trich_host_palette_get_id((trich_host_palette_id)t);
@@ -1093,13 +1093,14 @@ static void test_palette_internal(void) {
       }
     }
   }
-  printf("acceptance palette themes=4 dark_min_contrast=%.2f "
+  printf("acceptance palette themes=%d dark_min_contrast=%.2f "
          "light_min_contrast=%.2f modern_dark_min_contrast=%.2f "
          "modern_light_min_contrast=%.2f dark_min_dist=%.1f "
          "light_min_dist=%.1f modern_dark_min_dist=%.1f "
          "modern_light_min_dist=%.1f comment_italic=0 PASS\n",
-         min_contrast[ 0 ], min_contrast[ 1 ], min_contrast[ 2 ],
-         min_contrast[ 3 ], min_dist[ 0 ], min_dist[ 1 ], min_dist[ 2 ],
+         TRICH_HOST_PALETTE_COUNT, min_contrast[ 0 ], min_contrast[ 1 ],
+         min_contrast[ 2 ], min_contrast[ 3 ], min_dist[ 0 ], min_dist[ 1 ],
+         min_dist[ 2 ],
          min_dist[ 3 ]);
 }
 

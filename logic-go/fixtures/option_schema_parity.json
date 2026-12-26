@@ -99,7 +99,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -514,7 +520,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -939,7 +951,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -1330,7 +1348,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -1982,7 +2006,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -3378,7 +3408,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -3718,7 +3754,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -4057,7 +4099,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -4403,7 +4451,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {
@@ -4943,7 +4997,13 @@
             "dynamic": true,
             "enum": [
               "solarized",
-              "modern"
+              "modern",
+              "gruvbox",
+              "catppuccin",
+              "nord",
+              "tokyo",
+              "kanagawa",
+              "everforest"
             ]
           },
           "core.throwOnWarn.enabled": {

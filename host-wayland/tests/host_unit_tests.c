@@ -3,6 +3,7 @@
  * or spawning trich-host per case.  Assertions mirror the equivalent E2E
  * checks in feature scripts (kept in the full tier as well). */
 #include "host_internal.h"
+#include "palette/palette_data.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2795,7 +2796,7 @@ static void test_test_buf_helpers(void) {
   const HostTestBufTarget *m1;
   Host h;
   int id;
-  int colors[4];
+  int colors[TRICH_PALETTE_COUNT];
   HostColor c;
   unsigned char pixels[64 * 64 * 4];
   ShmBuffer b;
@@ -2879,20 +2880,24 @@ static void test_test_buf_helpers(void) {
   CHECK_STR(host_test_buf_token_name(-1), "", "testbuf token negative");
   CHECK_STR(host_test_buf_token_name(33), "", "testbuf token out of range");
   memset(&h, 0, sizeof(h));
-  CHECK_STR(host_test_buf_theme_name(&h), "Solarized Dark",
-            "testbuf theme name solarized dark");
-  h.palette_id = 1;
-  CHECK_STR(host_test_buf_theme_name(&h), "Solarized Light",
-            "testbuf theme name solarized light");
-  h.palette_id = 2;
-  CHECK_STR(host_test_buf_theme_name(&h), "Modern Dark",
-            "testbuf theme name modern dark");
-  h.palette_id = 3;
-  CHECK_STR(host_test_buf_theme_name(&h), "Modern Light",
-            "testbuf theme name modern light");
+  {
+    static const char *const names[TRICH_PALETTE_COUNT] = {
+      "Solarized Dark", "Solarized Light", "Modern Dark", "Modern Light",
+      "Gruvbox Dark", "Gruvbox Light", "Catppuccin Mocha",
+      "Catppuccin Latte", "Nord Dark", "Nord Light", "Tokyo Night",
+      "Tokyo Day", "Kanagawa Wave", "Kanagawa Lotus", "Everforest Dark",
+      "Everforest Light"
+    };
+
+    for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
+      h.palette_id = id;
+      CHECK_STR(host_test_buf_theme_name(&h), names[id],
+                "testbuf theme display name");
+    }
+  }
 
   memset(&h, 0, sizeof(h));
-  for (id = 0; id < 4; id++) {
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++) {
     const HostPalette *pal;
     int uniq = 0;
     int j;
@@ -2934,8 +2939,8 @@ static void test_test_buf_helpers(void) {
     colors[id] = uniq;
     CHECK(uniq >= 8, "testbuf swatches distinct across palette");
   }
-  CHECK(colors[0] > 0 && colors[1] > 0 && colors[2] > 0 && colors[3] > 0,
-        "testbuf all palettes have swatches");
+  for (id = 0; id < TRICH_PALETTE_COUNT; id++)
+    CHECK(colors[id] > 0, "testbuf all palettes have swatches");
 
   CHECK_INT(host_test_buf_parse_picker("#red;", &c), 1,
             "testbuf picker named red");

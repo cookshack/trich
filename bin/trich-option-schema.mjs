@@ -64,7 +64,8 @@ export const OPTIONS_SCHEMA = Object.freeze({
   },
   'core.theme.palette': {
     type: 'str',
-    enum: [ 'solarized', 'modern' ],
+    enum: [ 'solarized', 'modern', 'gruvbox', 'catppuccin', 'nord', 'tokyo',
+            'kanagawa', 'everforest' ],
     dynamic: true,
     source: 'host palette family default (solarized) / --theme flag',
   },

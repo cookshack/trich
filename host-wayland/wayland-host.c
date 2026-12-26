@@ -1009,7 +1009,9 @@ static void usage(const char *argv0) {
           "  --text STRING        scratch buffer text when no FILE (default: UTF-8 sample)\n"
           "  --font FAMILY        fontconfig family (default: \"DejaVu Sans Mono\")\n"
           "  --theme NAME         host color palette (default: dark; dark|light=solarized\n"
-          "                       aliases, solarized-dark|light, modern-dark|modern-light)\n"
+          "                       aliases; families solarized|modern|gruvbox|catppuccin|nord|\n"
+          "                       tokyo|kanagawa|everforest; named variants like\n"
+          "                       catppuccin-mocha|catppuccin-latte|tokyo-night|tokyo-day)\n"
           "  --no-syntax          disable all syntax coloring (plain render)\n"
           "  --lexical-syntax     force M7-T13 lexical fallback (no tree-sitter)\n"
           "  --syntax-timeout-ms N tree-sitter parse/query timeout ms (0=off, default 100)\n"
@@ -1353,8 +1355,8 @@ static int parse_args(int argc, char **argv, Options *o) {
   }
   if (o->theme && !host_theme_name_valid(o->theme)) {
     fprintf(stderr, "host: unsupported --theme: %s "
-            "(want dark|light|solarized-dark|solarized-light|"
-            "modern-dark|modern-light)\n", o->theme);
+            "(want dark|light, a family name, or a named palette variant)\n",
+            o->theme);
     return -1;
   }
   if (o->size_px < HOST_FONT_MIN_PX || o->size_px > HOST_FONT_MAX_PX) {
@@ -5862,8 +5864,8 @@ int main(int argc, char **argv) {
   }
   else if (h->opt.profile_theme || h->opt.profile_palette_set) {
     const char *family = h->opt.profile_palette_set &&
-                                 h->opt.profile_palette
-                             ? "modern"
+                                 h->opt.profile_palette_name[0]
+                             ? h->opt.profile_palette_name
                              : "solarized";
     const char *mode = h->opt.profile_theme_light ? "light" : "dark";
     (void)host_theme_apply_family_mode(h, family, mode, "profile");

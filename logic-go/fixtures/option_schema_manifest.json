@@ -43,7 +43,13 @@
       "type": "str",
       "enum": [
         "solarized",
-        "modern"
+        "modern",
+        "gruvbox",
+        "catppuccin",
+        "nord",
+        "tokyo",
+        "kanagawa",
+        "everforest"
       ],
       "dynamic": true,
       "source": "host palette family default (solarized) / --theme flag"
@@ -125,7 +131,7 @@
         "comm"
       ],
       "default": "full",
-      "source": "built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md §6.2)"
+      "source": "built-in top displayed command mode (redacted cmdline stays bounded; PROCESSES.md \u00a76.2)"
     },
     "top.hiddenColumns": {
       "type": "array",

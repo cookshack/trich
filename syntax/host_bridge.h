@@ -105,15 +105,28 @@ typedef enum {
   TRICH_HOST_THEME_LIGHT = 1
 } trich_host_theme;
 
-/* Built-in palette IDs (stable order: solarized dark/light, modern dark/light).
- * Legacy dark/light map to the Solarized family; modern-dark/modern-light are
- * the named modern family with accessible dark/light variants. */
+/* Built-in palette IDs (stable order: solarized dark/light, modern dark/light,
+ * then gruvbox, catppuccin, nord, tokyo, kanagawa, everforest pairs).
+ * Legacy dark/light map to the Solarized family; named families keep
+ * accessible dark/light variants. */
 typedef enum {
   TRICH_HOST_PALETTE_SOLARIZED_DARK = 0,
   TRICH_HOST_PALETTE_SOLARIZED_LIGHT = 1,
   TRICH_HOST_PALETTE_MODERN_DARK = 2,
   TRICH_HOST_PALETTE_MODERN_LIGHT = 3,
-  TRICH_HOST_PALETTE_COUNT = 4
+  TRICH_HOST_PALETTE_GRUVBOX_DARK = 4,
+  TRICH_HOST_PALETTE_GRUVBOX_LIGHT = 5,
+  TRICH_HOST_PALETTE_CATPPUCCIN_MOCHA = 6,
+  TRICH_HOST_PALETTE_CATPPUCCIN_LATTE = 7,
+  TRICH_HOST_PALETTE_NORD_DARK = 8,
+  TRICH_HOST_PALETTE_NORD_LIGHT = 9,
+  TRICH_HOST_PALETTE_TOKYO_NIGHT = 10,
+  TRICH_HOST_PALETTE_TOKYO_DAY = 11,
+  TRICH_HOST_PALETTE_KANAGAWA_WAVE = 12,
+  TRICH_HOST_PALETTE_KANAGAWA_LOTUS = 13,
+  TRICH_HOST_PALETTE_EVERFOREST_DARK = 14,
+  TRICH_HOST_PALETTE_EVERFOREST_LIGHT = 15,
+  TRICH_HOST_PALETTE_COUNT = 16
 } trich_host_palette_id;
 
 typedef struct {
