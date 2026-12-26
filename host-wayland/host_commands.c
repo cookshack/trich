@@ -7307,7 +7307,7 @@ static HostCmdResult host_cmd_code(Host *h, const char *arg) {
   char session[160];
   char view[96];
   char esc[256];
-  char fields[2048];
+  char fields[8192];
   const ServiceViewEntry *e;
 
   (void)arg;
